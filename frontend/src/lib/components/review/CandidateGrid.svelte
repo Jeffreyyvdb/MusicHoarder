@@ -1,5 +1,6 @@
 <script lang="ts">
   import { Check } from '@lucide/svelte';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { Spinner } from '#lib/components/ui/spinner/index.js';
   import { providerColor, type ReviewCandidate } from '#lib/review-helpers.ts';
   import { cn } from '#lib/utils.ts';
@@ -9,6 +10,8 @@
     candidates: ReviewCandidate[];
     pickedKey: string | null;
     loading?: boolean;
+    error?: string | null;
+    onretry?: () => void | Promise<void>;
     onpick: (c: ReviewCandidate) => void;
     /** Single-column cards (a narrow pane). Defaults to a responsive 2-col grid. */
     single?: boolean;
@@ -25,6 +28,8 @@
     candidates,
     pickedKey,
     loading = false,
+    error = null,
+    onretry,
     onpick,
     single = false,
     readonly = false,
@@ -51,7 +56,17 @@
 
 {#if layout === 'rows'}
   <!-- A single-choice list: the pick is the trailing checkmark, the score sits beside it. -->
-  {#if loading && candidates.length === 0}
+  {#if error && candidates.length === 0}
+    <LoadErrorState
+      variant="row"
+      grouped={false}
+      title="Couldn't load candidates"
+      detail={error}
+      retrying={loading}
+      announceChannel="tag-review-detail-error"
+      onRetry={() => onretry?.()}
+    />
+  {:else if loading && candidates.length === 0}
     <!-- The empty answer's box, so "no matches" lands without moving the fields below. -->
     <div class="text-subheadline text-muted-foreground flex items-center gap-2 px-4 py-3">
       <Spinner class="size-4" /> Loading candidates…
@@ -104,6 +119,16 @@
       {/each}
     </div>
   {/if}
+{:else if error && candidates.length === 0}
+  <LoadErrorState
+    variant="banner"
+    class="mx-0"
+    title="Couldn't load candidates"
+    detail={error}
+    retrying={loading}
+    announceChannel="tag-review-detail-error"
+    onRetry={() => onretry?.()}
+  />
 {:else if loading && candidates.length === 0}
   <!-- The empty answer's box, so "no matches" lands without moving the field diff below. -->
   <div

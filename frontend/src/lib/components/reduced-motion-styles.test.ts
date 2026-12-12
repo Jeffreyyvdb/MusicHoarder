@@ -68,6 +68,8 @@ describe('shared loaders and skeletons under reduced motion', () => {
 });
 
 describe('ongoing status indicators (WCAG 2.2 SC 2.2.2)', () => {
+  const appCss = readFrontend('app.css');
+
   it('replaces infinite pulsing dots in ImportPipelineDrawer and AlbumPage', () => {
     const drawer = readFrontend('lib/components/pipeline/ImportPipelineDrawer.svelte');
     const albumPage = readFrontend('lib/components/file-browser/AlbumPage.svelte');
@@ -76,6 +78,33 @@ describe('ongoing status indicators (WCAG 2.2 SC 2.2.2)', () => {
     expect(albumPage).not.toContain('animate-pulse');
     expect(albumPage).toContain('Tracing how it got here…');
     expect(albumPage).toContain('Checking providers…');
+  });
+
+  it('keeps .mh-v2-pulse static or finite within 5s with a visible ring in app.css', () => {
+    const pulseBlock = blockAfter(appCss, '.mh-v2-pulse {');
+    expect(pulseBlock).not.toContain('infinite');
+    expect(pulseBlock).toMatch(/box-shadow:\s*0\s+0\s+0\s+[1-9]\d*px/);
+    const finiteAnim = pulseBlock.match(/animation:\s*[\w-]+\s+([\d.]+)s\b[^;]*\b(\d+)\s*;/);
+    if (finiteAnim) {
+      expect(Number(finiteAnim[1]) * Number(finiteAnim[2])).toBeLessThanOrEqual(5);
+    }
+  });
+
+  it('renders a static working halo in StateDot.svelte without animate-pulse', () => {
+    const stateDot = readFrontend('lib/components/background-work/StateDot.svelte');
+    expect(stateDot).not.toContain('animate-pulse');
+    expect(stateDot).toContain("state === 'working'");
+    expect(stateDot).toContain('STATE_WORD[state]');
+  });
+
+  it('caps .mh-eq.is-playing animation to 5 seconds or less in app.css', () => {
+    const eqBlock = blockAfter(appCss, '.mh-eq.is-playing > i {');
+    expect(eqBlock).not.toContain('infinite');
+    const match = eqBlock.match(/animation:\s*mh-eq\s+([\d.]+)s\s+ease-in-out\s+(\d+)/);
+    expect(match, '.mh-eq.is-playing > i should declare a finite mh-eq animation').not.toBeNull();
+    const totalSeconds = Number(match![1]) * Number(match![2]);
+    expect(totalSeconds).toBeGreaterThan(0);
+    expect(totalSeconds).toBeLessThanOrEqual(5);
   });
 });
 

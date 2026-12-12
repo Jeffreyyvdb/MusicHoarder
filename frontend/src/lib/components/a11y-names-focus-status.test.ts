@@ -4,7 +4,13 @@ import { parse, type AST } from 'svelte/compiler';
 import { render } from 'svelte/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mediaFocusRingClass } from '#lib/utils.ts';
-import type { DirectoryMatchNode } from '#lib/api-client.ts';
+import type {
+  AlbumSummary,
+  ApiSong,
+  DirectoryMatchNode,
+  ProviderCategoryDto
+} from '#lib/api-client.ts';
+import { formatCount } from '#lib/formatters.ts';
 import DirectoryTreeRow from './directories/DirectoryTreeRow.svelte';
 import { FavouriteButton } from './ui/favourite-button/index.ts';
 import VideoControlBar from './file-browser/VideoControlBar.svelte';
@@ -47,6 +53,13 @@ const mockState = {
 
 vi.mock('$app/navigation', () => ({
   goto: vi.fn()
+}));
+
+vi.mock('$app/state', () => ({
+  page: {
+    url: new URL('http://localhost/library?artist=The+Neon+Echoes'),
+    data: {}
+  }
 }));
 
 vi.mock('#lib/hooks/is-mobile.svelte.ts', () => ({
@@ -99,7 +112,8 @@ vi.mock('#lib/stores/player.svelte.ts', () => ({
     setVolume: vi.fn(),
     toggleMute: vi.fn(),
     dismissMiniPlayer: vi.fn(),
-    restoreMiniPlayer: vi.fn()
+    restoreMiniPlayer: vi.fn(),
+    shuffleFor: vi.fn(() => false)
   }
 }));
 
@@ -126,17 +140,25 @@ vi.mock('#lib/stores/playback-sync.svelte.ts', () => ({
   }
 }));
 
-const mockSongsById = new Map<number, { id: number }>();
+const mockSongsById = new Map<number, { id: number; likedAtUtc?: string | null }>();
 
 vi.mock('#lib/stores/songs.svelte.ts', () => ({
   songsStore: {
     songsById: mockSongsById,
-    likedAtOf: () => (mockState.isCurrentSongLiked ? '2026-01-01T00:00:00Z' : null),
+    likedAtOf: (song?: { likedAtUtc?: string | null }) =>
+      song && 'likedAtUtc' in song
+        ? (song.likedAtUtc ?? null)
+        : mockState.isCurrentSongLiked
+          ? '2026-01-01T00:00:00Z'
+          : null,
+    playStatsOf: () => ({ playCount: 0, lastPlayedAtUtc: null }),
     toggleLike: vi.fn()
   }
 }));
 
 const { default: MiniPlayer } = await import('./MiniPlayer.svelte');
+const { default: ProviderModulesPanel } = await import('./settings/ProviderModulesPanel.svelte');
+const { default: LibraryArtistDetailV2 } = await import('./v2/LibraryArtistDetailV2.svelte');
 
 function isAriaHidden(element: AST.RegularElement): boolean {
   return element.attributes.some(
@@ -247,7 +269,7 @@ describe('MiniPlayer accessible names, phrasing markup, and slider focus rings',
     expect(ariaLabelMatch![1]).toContain('Open now playing');
   });
 
-  it('desktop seek and volume sliders apply mediaFocusRingClass and volume reveals fill/thumb on focus-visible', () => {
+  it('desktop seek and volume sliders apply mediaFocusRingClass and volume highlights fill and scales resting thumb on focus-visible', () => {
     mockState.isMobile = false;
     const { body } = render(MiniPlayer);
 
@@ -268,7 +290,8 @@ describe('MiniPlayer accessible names, phrasing markup, and slider focus rings',
       expect(volumeRoot).toContain(token);
     }
     expect(volumeInner).toContain('group-focus-visible:bg-primary');
-    expect(volumeInner).toContain('group-focus-visible:opacity-100');
+    expect(volumeInner).toContain('group-focus-visible:scale-125');
+    expect(volumeInner).not.toContain('opacity-0');
   });
 
   it('seek slider announces 0:00 at track start and exposes aria-disabled when seeking is unavailable', () => {
@@ -640,7 +663,7 @@ describe('Toggle primitives and binary controls ARIA name/state contract', () =>
     const markup = searchBlock![1];
 
     expect(markup).toContain('aria-label="Search library"');
-    expect(markup).toContain('aria-expanded={searchOpen}');
+    expect(markup).toContain('aria-expanded={compactSearchOpen}');
     expect(markup).not.toContain('aria-pressed');
     expect(markup).not.toContain('Close search');
   });
@@ -686,4 +709,129 @@ describe('Toggle primitives and binary controls ARIA name/state contract', () =>
     expect(followingBtn![0]).not.toContain('aria-pressed');
     expect(followingBtn![0]).toContain("current={following ? 'Following' : 'Follow'}");
   });
+});
+
+describe('Button aria-label alignment with visible text (WCAG 2.2 SC 2.5.3)', () => {
+  it('ProviderModulesPanel reset button starts aria-label with the contiguous visible "Reset defaults" text', () => {
+    const categories: ProviderCategoryDto[] = [
+      {
+        id: 'enrichment',
+        label: 'Enrichment',
+        description: 'Metadata lookup sources.',
+        supportsOrdering: true,
+        providers: [
+          {
+            id: 'enrichment:acoustid',
+            category: 'enrichment',
+            displayName: 'AcoustID',
+            description: 'Audio fingerprint lookup.',
+            enabled: false,
+            defaultEnabled: true,
+            enabledOverridden: true,
+            priority: 100,
+            defaultPriority: 100,
+            priorityOverridden: false,
+            supportsOrdering: true,
+            ready: true,
+            readinessReason: null,
+            settingsTab: null,
+            settingsGroup: null,
+            updatedAtUtc: null
+          }
+        ]
+      }
+    ];
+
+    const { body } = render(ProviderModulesPanel, {
+      props: {
+        categories,
+        onCategoriesChange: vi.fn()
+      }
+    });
+
+    const resetButton = body.match(
+      /<button\b[^>]*aria-label="([^"]+)"[^>]*>([\s\S]*?Reset defaults[\s\S]*?)<\/button>/
+    );
+    expect(resetButton).not.toBeNull();
+    const [, ariaLabel, inner] = resetButton!;
+    const visibleText = textFromHtml(inner);
+
+    expect(visibleText).toBe('Reset defaults');
+    expect(ariaLabel).toBe('Reset defaults for Enrichment');
+    expect(ariaLabel.toLowerCase().startsWith(visibleText.toLowerCase())).toBe(true);
+  });
+
+  it.each([
+    { count: 1, expectedCountLabel: formatCount(1, 'song') },
+    { count: 3, expectedCountLabel: formatCount(3, 'song') },
+    { count: 1200, expectedCountLabel: formatCount(1200, 'song') }
+  ])(
+    'LibraryArtistDetailV2 liked songs button starts aria-label with contiguous visible text for $count song(s)',
+    ({ count, expectedCountLabel }) => {
+      const artistName = 'The Neon Echoes';
+      const songs: ApiSong[] = Array.from({ length: count }, (_, idx) => ({
+        id: idx + 1,
+        sourcePath: `/music/track-${idx + 1}.flac`,
+        fileName: `track-${idx + 1}.flac`,
+        fileSizeBytes: 1024,
+        title: `Track ${idx + 1}`,
+        artist: artistName,
+        album: 'Night Tapes',
+        duration: 180,
+        likedAtUtc: '2026-01-01T00:00:00Z'
+      })) as ApiSong[];
+
+      const scopedAlbums: AlbumSummary[] = [
+        {
+          key: 'night-tapes',
+          folderKeys: ['night-tapes'],
+          nameKey: 'the neon echoes::night tapes',
+          title: 'Night Tapes',
+          artist: artistName,
+          year: 2024,
+          coverUrl: null,
+          songCount: songs.length,
+          songs
+        } as unknown as AlbumSummary
+      ];
+
+      const { body } = render(LibraryArtistDetailV2, {
+        props: {
+          artistName,
+          scopedAlbums,
+          albumStatuses: new Map(),
+          albumFilterLoading: false,
+          albumFilterError: false,
+          albumFilterRetrying: false,
+          onRetryAlbumFilter: vi.fn(),
+          albumSort: 'recent',
+          onAlbumSortChange: vi.fn(),
+          unreleasedOnly: false,
+          onUnreleasedOnlyChange: vi.fn(),
+          unreleasedActive: false,
+          canFilterUnreleased: false,
+          unreleasedDetail: '',
+          unreleasedCount: 0,
+          isLoading: false,
+          libraryPending: false
+        }
+      });
+
+      const likedSection = body.match(
+        /<section\b[^>]*aria-labelledby="artist-liked-heading"[^>]*>([\s\S]*?)<\/section>/
+      );
+      expect(likedSection).not.toBeNull();
+
+      const likedButton = likedSection![1].match(
+        /<button\b[^>]*aria-label="([^"]+)"[^>]*>([\s\S]*?)<\/button>/
+      );
+      expect(likedButton).not.toBeNull();
+      const [, ariaLabel, inner] = likedButton!;
+      const visibleText = textFromHtml(inner);
+
+      expect(visibleText).toBe(`${expectedCountLabel} By ${artistName}`);
+      expect(ariaLabel).toBe(`${expectedCountLabel} by ${artistName}, play liked songs`);
+      expect(ariaLabel.toLowerCase().startsWith(visibleText.toLowerCase())).toBe(true);
+    }
+  );
 });

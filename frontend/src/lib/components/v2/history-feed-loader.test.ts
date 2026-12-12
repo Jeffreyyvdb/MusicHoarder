@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { HistoryCategory, HistoryFeedResponse, HistorySummary } from '#lib/api-client.ts';
+import {
+  ApiError,
+  type HistoryCategory,
+  type HistoryFeedResponse,
+  type HistorySummary
+} from '#lib/api-client.ts';
 import { createHistoryFeedLoader, type HistoryDateWindow } from './history-feed-loader.ts';
 
 function deferred<T>() {
@@ -81,6 +86,7 @@ describe('createHistoryFeedLoader', () => {
       onError: (msg) => {
         error = msg;
       },
+      onLoadMoreErrorChange: vi.fn(),
       onAppendPage: (nextSummaries, cursor) => {
         summaries = nextSummaries;
         nextCursor = cursor;
@@ -124,6 +130,7 @@ describe('createHistoryFeedLoader', () => {
     let nextCursor: string | null = 'cursor-1';
     let loadingMore = false;
     let error: string | null = null;
+    let loadMoreError: string | null = null;
 
     const loadMoreReq = deferred<HistoryFeedResponse>();
     const newLoadReq = deferred<HistoryFeedResponse>();
@@ -149,6 +156,9 @@ describe('createHistoryFeedLoader', () => {
       onError: (msg) => {
         error = msg;
       },
+      onLoadMoreErrorChange: (msg) => {
+        loadMoreError = msg;
+      },
       onAppendPage: (nextSummaries, cursor) => {
         summaries = nextSummaries;
         nextCursor = cursor;
@@ -166,6 +176,7 @@ describe('createHistoryFeedLoader', () => {
     await paginationPromise;
 
     expect(error).toBeNull();
+    expect(loadMoreError).toBeNull();
     expect(loadingMore).toBe(false);
   });
 
@@ -196,6 +207,7 @@ describe('createHistoryFeedLoader', () => {
       onEmptyWindow: vi.fn(),
       onForbidden: vi.fn(),
       onError: vi.fn(),
+      onLoadMoreErrorChange: vi.fn(),
       onAppendPage: (nextSummaries, cursor) => {
         summaries = nextSummaries;
         nextCursor = cursor;
@@ -221,5 +233,142 @@ describe('createHistoryFeedLoader', () => {
     expect(loadingMore).toBe(false);
     expect(summaries.map((s) => s.id)).toEqual(['row-1', 'row-2']);
     expect(nextCursor).toBe('cursor-2');
+  });
+
+  it('routes loadMore errors to onLoadMoreErrorChange, preserves loaded rows and cursor, and clears on retry', async () => {
+    let summaries: HistorySummary[] = [makeSummary('row-1'), makeSummary('row-2')];
+    let nextCursor: string | null = 'cursor-1';
+    let loadingMore = false;
+    let loadMoreError: string | null = null;
+    const onError = vi.fn();
+    const onLoadMoreErrorChange = vi.fn((msg: string | null) => {
+      loadMoreError = msg;
+    });
+
+    const firstAttempt = deferred<HistoryFeedResponse>();
+    const retryAttempt = deferred<HistoryFeedResponse>();
+    let callCount = 0;
+
+    const loader = createHistoryFeedLoader({
+      getDateWindow: () => ({ from: '2026-12-01' }),
+      getSelectedCategories: () => undefined,
+      getProblemsOnly: () => false,
+      getSummaries: () => summaries,
+      getNextCursor: () => nextCursor,
+      fetchPage: () => {
+        callCount += 1;
+        return callCount === 1 ? firstAttempt.promise : retryAttempt.promise;
+      },
+      onLoadingChange: vi.fn(),
+      onLoadingMoreChange: (next) => {
+        loadingMore = next;
+      },
+      onLoadSuccess: vi.fn(),
+      onEmptyWindow: vi.fn(),
+      onForbidden: vi.fn(),
+      onError,
+      onLoadMoreErrorChange,
+      onAppendPage: (nextSummaries, cursor) => {
+        summaries = nextSummaries;
+        nextCursor = cursor;
+      }
+    });
+
+    const p1 = loader.loadMore();
+    firstAttempt.reject(new Error('Gateway timeout'));
+    await p1;
+
+    expect(onError).not.toHaveBeenCalled();
+    expect(loadMoreError).toBe('Gateway timeout');
+    expect(loadingMore).toBe(false);
+    expect(summaries.map((s) => s.id)).toEqual(['row-1', 'row-2']);
+    expect(nextCursor).toBe('cursor-1');
+
+    // Retrying clears loadMoreError immediately and appends from the preserved cursor.
+    const p2 = loader.loadMore();
+    expect(loadMoreError).toBeNull();
+    expect(loadingMore).toBe(true);
+
+    retryAttempt.resolve(makeFeed([makeSummary('row-3')], 'cursor-2'));
+    await p2;
+
+    expect(onError).not.toHaveBeenCalled();
+    expect(loadMoreError).toBeNull();
+    expect(loadingMore).toBe(false);
+    expect(summaries.map((s) => s.id)).toEqual(['row-1', 'row-2', 'row-3']);
+    expect(nextCursor).toBe('cursor-2');
+  });
+
+  it('clears loadMoreError when a new load starts after a filter change', async () => {
+    const summaries: HistorySummary[] = [makeSummary('row-1')];
+    const nextCursor: string | null = 'cursor-1';
+    let loadMoreError: string | null = null;
+    const onError = vi.fn();
+
+    const failedPage = deferred<HistoryFeedResponse>();
+    const freshLoad = deferred<HistoryFeedResponse>();
+
+    const loader = createHistoryFeedLoader({
+      getDateWindow: () => ({ from: '2026-12-01' }),
+      getSelectedCategories: () => undefined,
+      getProblemsOnly: () => false,
+      getSummaries: () => summaries,
+      getNextCursor: () => nextCursor,
+      fetchPage: (params) => (params.cursor ? failedPage.promise : freshLoad.promise),
+      onLoadingChange: vi.fn(),
+      onLoadingMoreChange: vi.fn(),
+      onLoadSuccess: vi.fn(),
+      onEmptyWindow: vi.fn(),
+      onForbidden: vi.fn(),
+      onError,
+      onLoadMoreErrorChange: (msg) => {
+        loadMoreError = msg;
+      },
+      onAppendPage: vi.fn()
+    });
+
+    const p1 = loader.loadMore();
+    failedPage.reject(new Error('Temporary outage'));
+    await p1;
+    expect(loadMoreError).toBe('Temporary outage');
+
+    const p2 = loader.load();
+    expect(loadMoreError).toBeNull();
+    freshLoad.resolve(makeFeed([makeSummary('row-new')], null));
+    await p2;
+
+    expect(loadMoreError).toBeNull();
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it('routes HTTP 403 ApiError from loadMore to onForbidden without calling onError', async () => {
+    const onForbidden = vi.fn();
+    const onError = vi.fn();
+    let loadMoreError: string | null = null;
+
+    const loader = createHistoryFeedLoader({
+      getDateWindow: () => ({ from: '2026-12-01' }),
+      getSelectedCategories: () => undefined,
+      getProblemsOnly: () => false,
+      getSummaries: () => [makeSummary('row-1')],
+      getNextCursor: () => 'cursor-1',
+      fetchPage: () => Promise.reject(new ApiError('Forbidden', null, 403)),
+      onLoadingChange: vi.fn(),
+      onLoadingMoreChange: vi.fn(),
+      onLoadSuccess: vi.fn(),
+      onEmptyWindow: vi.fn(),
+      onForbidden,
+      onError,
+      onLoadMoreErrorChange: (msg) => {
+        loadMoreError = msg;
+      },
+      onAppendPage: vi.fn()
+    });
+
+    await loader.loadMore();
+
+    expect(onForbidden).toHaveBeenCalledTimes(1);
+    expect(onError).not.toHaveBeenCalled();
+    expect(loadMoreError).toBeNull();
   });
 });

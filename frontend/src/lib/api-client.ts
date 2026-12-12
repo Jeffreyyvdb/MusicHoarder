@@ -1,11 +1,15 @@
 import {
   createPasskey,
-  getPasskeyAssertion,
   signalAccountPasskeys,
-  signalUnknownPasskey,
-  type AssertionMode,
   type PasskeySignalInfo
 } from '#lib/webauthn-client.ts';
+import {
+  loginWithPasskey,
+  PasskeyRefusedError,
+  requestMagicLink,
+  UnknownPasskeyError,
+  type RequestLinkResult
+} from '#lib/auth/login-client.ts';
 import type {
   BackgroundJobDetail,
   BackgroundJobId,
@@ -55,7 +59,12 @@ export {
   getSongStreamUrl,
   getSongVideoStreamUrl,
   isOwnCoverUrl,
-  toPlayerSong
+  loginWithPasskey,
+  PasskeyRefusedError,
+  requestMagicLink,
+  toPlayerSong,
+  UnknownPasskeyError,
+  type RequestLinkResult
 };
 
 export interface ApiStats {
@@ -4946,14 +4955,6 @@ export interface AuthMe {
   displayName: string | null;
 }
 
-export interface RequestLinkResult {
-  ok: boolean;
-  /** Present only in dev / Console-fallback mode so devs can click without email. */
-  magicLinkUrl?: string | null;
-  /** True when the server has no email service — the link was written to the server logs instead. */
-  magicLinkInLogs?: boolean;
-}
-
 export async function fetchCurrentUser(): Promise<AuthMe | null> {
   const response = await fetch(`${API_PREFIX}/api/auth/me`, { cache: 'no-store' });
   if (response.status === 401) return null;
@@ -4967,30 +4968,6 @@ export async function updateDisplayName(displayName: string | null): Promise<Aut
     method: 'PATCH',
     body: JSON.stringify({ displayName })
   });
-}
-
-export async function requestMagicLink(
-  email: string,
-  options: { fromApp?: boolean } = {}
-): Promise<RequestLinkResult> {
-  const response = await fetch(`${API_PREFIX}/api/auth/request-link`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    // `client: "app"` makes the emailed link open a page that hands the token to the app
-    // (`musichoarder://auth`) instead of signing in the browser the mail app opened.
-    body: JSON.stringify(options.fromApp ? { email, client: 'app' } : { email }),
-    cache: 'no-store'
-  });
-  if (response.status === 503) return { ok: false };
-  const body = (await response.json().catch(() => ({}))) as {
-    magicLinkUrl?: string | null;
-    magicLinkInLogs?: boolean;
-  };
-  return {
-    ok: true,
-    magicLinkUrl: body.magicLinkUrl ?? null,
-    magicLinkInLogs: body.magicLinkInLogs ?? false
-  };
 }
 
 /** One signed-in account in this browser, as reported by the account switcher. */
@@ -5100,62 +5077,6 @@ export async function registerPasskey(displayName: string): Promise<PasskeyView>
     );
   }
   return (await completeRes.json()) as PasskeyView;
-}
-
-/** The server refused the passkey that was picked (as opposed to a cancelled or failed request). */
-export class PasskeyRefusedError extends Error {
-  constructor(message = 'Passkey sign-in failed.') {
-    super(message);
-    this.name = 'PasskeyRefusedError';
-  }
-}
-
-/** The passkey this sign-in used is not on any account (it was removed here). */
-export class UnknownPasskeyError extends PasskeyRefusedError {
-  constructor() {
-    super('That passkey was removed from its account. Sign in another way, then add a new one.');
-    this.name = 'UnknownPasskeyError';
-  }
-}
-
-/**
- * Signs in with an existing passkey. On success the session cookie is set; caller should navigate.
- * `mode.mediation: "conditional"` waits for the person to pick a passkey from the email field's
- * autofill instead of opening a sheet; abort it through `mode.signal` before starting another.
- */
-export async function loginWithPasskey(mode: AssertionMode = {}): Promise<void> {
-  const beginRes = await fetch(`${WEBAUTHN_PREFIX}/authenticate/begin`, {
-    method: 'POST',
-    cache: 'no-store',
-    signal: mode.signal
-  });
-  await throwIfFailed(
-    '/api/auth/webauthn/authenticate/begin',
-    beginRes,
-    'Could not start passkey sign-in. Try again in a moment.'
-  );
-  const options = (await beginRes.json()) as Record<string, unknown>;
-
-  const assertion = await getPasskeyAssertion(options, mode);
-
-  const completeRes = await fetch(`${WEBAUTHN_PREFIX}/authenticate/complete`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(assertion),
-    cache: 'no-store'
-  });
-  if (!completeRes.ok) {
-    const body = (await completeRes.json().catch(() => ({}))) as { error?: string };
-    if (body.error === 'unknown_credential') {
-      // Tell the password manager, so it stops offering a passkey that can never work.
-      await signalUnknownPasskey(
-        typeof options.rpId === 'string' ? options.rpId : '',
-        assertion.id
-      );
-      throw new UnknownPasskeyError();
-    }
-    throw new PasskeyRefusedError();
-  }
 }
 
 /**

@@ -60,4 +60,28 @@ describe('mh-target-min WCAG 2.2 SC 2.5.8 target size utility', () => {
     expect(anchorMatch![0]).toContain('pointer-coarse:min-h-11');
     expect(anchorMatch![0]).toContain('pointer-coarse:min-w-11');
   });
+
+  it('applies mh-target-min to TrackList artist and album links and wraps truncated text in an inner span', () => {
+    const src = readFileSync(
+      resolve(SRC_ROOT, 'lib/components/file-browser/TrackList.svelte'),
+      'utf8'
+    );
+
+    const artistMatch = src.match(/<a\b[^>]*href=\{artistHref\(song\)\}[\s\S]*?<\/a>/);
+    expect(artistMatch).not.toBeNull();
+    expect(artistMatch![0]).toMatch(/\bmh-target-min\b/);
+    expect(artistMatch![0]).toMatch(/\bmax-w-full\b/);
+    expect(artistMatch![0]).toMatch(
+      /<span\b[^>]*class="[^"]*\btruncate\b[^"]*"[^>]*>[\s\S]*?artistOf\(song\)/
+    );
+
+    const albumMatch = src.match(/<a\b[^>]*href=\{albumHref\(song\)\}[\s\S]*?<\/a>/);
+    expect(albumMatch).not.toBeNull();
+    expect(albumMatch![0]).toMatch(/@xl:mh-target-min\b/);
+    expect(albumMatch![0]).toMatch(/\bmax-w-full\b/);
+    expect(albumMatch![0]).not.toMatch(/@xl:block\b/);
+    expect(albumMatch![0]).toMatch(
+      /<span\b[^>]*class="[^"]*\btruncate\b[^"]*"[^>]*>[\s\S]*?song\.album/
+    );
+  });
 });
