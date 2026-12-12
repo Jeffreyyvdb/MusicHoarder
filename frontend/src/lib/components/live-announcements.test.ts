@@ -5,14 +5,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import LiveAnnouncer from './LiveAnnouncer.svelte';
 import VideoOsd from './file-browser/VideoOsd.svelte';
 import { Root as AlertRoot } from './ui/alert/index.ts';
+import { EmptyState } from './ui/empty-state/index.ts';
 import { SheetStatusNotice } from './ui/sheet-status-notice/index.ts';
 import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
 import {
+  albumGradeAnnouncement,
+  albumProviderMatchAnnouncement,
   discoverSearchAnnouncement,
   historySummaryAnnouncement,
   incomingChatAnnouncement,
   libraryOfflineAnnouncement,
   musicVideoAuditAnnouncement,
+  peoplePickerStatusAnnouncement,
   pipelineActivityFailureAnnouncement,
   pipelineActivityMilestoneAnnouncement,
   pipelineStateAnnouncement,
@@ -48,6 +52,7 @@ vi.mock('$app/navigation', () => ({
 }));
 
 const { default: PageToolbarV2 } = await import('./v2/PageToolbarV2.svelte');
+const { default: PeoplePicker } = await import('./chat/PeoplePicker.svelte');
 
 describe('LiveAnnouncer component', () => {
   beforeEach(() => {
@@ -674,5 +679,85 @@ describe('LoadErrorState adoption and live status wiring across views', () => {
     );
     expect(wishlist).toContain('bind:ref={albumFillToggleRef}');
     expect(wishlist).toMatch(/<h2[\s\S]*?bind:this=\{requestedHeadingRef\}[\s\S]*?tabindex="-1"/);
+  });
+
+  it('formats album provider match, album grade, and people picker announcements concisely', () => {
+    expect(albumProviderMatchAnnouncement('linked')).toBe('Album linked to providers.');
+    expect(albumProviderMatchAnnouncement('localOnly')).toBe(
+      'No provider match found. Album is local only.'
+    );
+    expect(albumProviderMatchAnnouncement('error')).toBe('Could not check provider matches.');
+    expect(albumProviderMatchAnnouncement('pending')).toBe('Still checking provider matches.');
+
+    expect(albumGradeAnnouncement({ graded: true, verdict: 'Good', score: 92 })).toBe(
+      'Graded Good, score 92.'
+    );
+    expect(albumGradeAnnouncement({ graded: true, verdict: 'Excellent', score: null })).toBe(
+      'Graded Excellent.'
+    );
+    expect(albumGradeAnnouncement({ graded: false })).toBe('Grading complete.');
+
+    expect(peoplePickerStatusAnnouncement('sam', 0, 8)).toBe('No people match "sam".');
+    expect(peoplePickerStatusAnnouncement('sam', 1, 8)).toBe('1 person matching "sam".');
+    expect(peoplePickerStatusAnnouncement('al', 3, 8)).toBe('3 people matching "al".');
+    expect(peoplePickerStatusAnnouncement('', 8, 8)).toBe('Showing all 8 people.');
+    expect(peoplePickerStatusAnnouncement('', 1, 1)).toBe('Showing all 1 person.');
+    expect(peoplePickerStatusAnnouncement('', 0, 0)).toBe('');
+  });
+
+  it('supports optional role prop on EmptyState and mounts a persistent status region in PeoplePicker', () => {
+    const defaultEmpty = render(EmptyState, { props: { title: 'Nothing here' } });
+    expect(defaultEmpty.body).toContain('role="status"');
+
+    const mutedEmpty = render(EmptyState, { props: { title: 'No one by that name', role: null } });
+    expect(mutedEmpty.body).not.toContain('role="status"');
+
+    const picker = render(PeoplePicker, {
+      props: {
+        people: [
+          { id: 'u1', name: 'Alice', email: 'alice@example.com', isAdmin: false },
+          { id: 'u2', name: 'Bob', email: 'bob@example.com', isAdmin: false }
+        ],
+        onpick: () => {}
+      }
+    });
+    expect(picker.body).toMatch(
+      /<span class="sr-only" role="status" aria-live="polite" aria-atomic="true"><\/span>/
+    );
+  });
+
+  it('wires InstanceSettingsCard, AlbumPage, and PeoplePicker live announcements without duplicate regions', () => {
+    const instanceSettings = readSrc('lib/components/settings/InstanceSettingsCard.svelte');
+    expect(instanceSettings).toContain("channel: 'instance-settings-unsaved'");
+    expect(instanceSettings).toContain('throttleMs: 1000');
+    expect(instanceSettings).toContain("channel: 'instance-settings-save'");
+    expect(instanceSettings).toContain("channel: 'instance-settings-error'");
+    expect(instanceSettings).toContain('announceChannel="instance-settings-load-error"');
+    expect(instanceSettings).toContain("channel: 'instance-settings-load-error'");
+    expect(instanceSettings).toContain("politeness: 'polite'");
+    expect(instanceSettings).toContain("politeness: 'assertive'");
+    expect(instanceSettings).toContain("liveAnnouncer.announce('Discarded unsaved changes.'");
+    expect(instanceSettings).not.toContain('aria-live="polite"');
+    expect(instanceSettings).not.toMatch(/<StatusLine(?![^>]*role=\{null\})/);
+    expect(instanceSettings.match(/<StatusLine[^>]*role=\{null\}/g)?.length).toBe(3);
+
+    const albumPage = readSrc('lib/components/file-browser/AlbumPage.svelte');
+    expect(albumPage).toContain("channel: 'album-provider-match'");
+    expect(albumPage).toContain('albumProviderMatchAnnouncement(d.status)');
+    expect(albumPage).toContain("albumProviderMatchAnnouncement('error')");
+    expect(albumPage).toContain("channel: 'album-grade'");
+    expect(albumPage).toContain('albumGradeAnnouncement(albumGrade)');
+    expect(albumPage).toContain("liveAnnouncer.announce('Could not grade this album.'");
+    expect(albumPage).toContain("politeness: 'polite'");
+    expect(albumPage).toContain("politeness: 'assertive'");
+
+    const peoplePicker = readSrc('lib/components/chat/PeoplePicker.svelte');
+    expect(peoplePicker).toContain('peoplePickerStatusAnnouncement(');
+    expect(peoplePicker).toContain(
+      '<span class="sr-only" role="status" aria-live="polite" aria-atomic="true">{liveStatus}</span>'
+    );
+    expect(peoplePicker).toMatch(
+      /<EmptyState[\s\S]*?role=\{null\}[\s\S]*?title="No one by that name"/
+    );
   });
 });
