@@ -547,7 +547,20 @@ for (const forcedColors of ['none', 'active'] as const) {
     .evaluate((el) => (el as HTMLElement).click());
   await page.waitForURL(`**${swipeTarget.path}`);
   await page.getByRole('heading', { name: swipeTarget.heading, exact: true }).first().waitFor();
-  await page.waitForLoadState('networkidle');
+  // The loading skeleton can be taller than the page that replaces it, which would move the
+  // scroll offset under the gesture.
+  await page.waitForFunction(
+    () => !document.querySelector('[data-mh-content] [data-slot="skeleton"]')
+  );
+  const outgoingTop = await page
+    .locator('[data-mh-content] [data-scroll-area-viewport]')
+    .first()
+    .evaluate((el) => {
+      // A demo account's page may fit the screen, and then there is no offset to keep.
+      (el.firstElementChild as HTMLElement).style.minHeight = '1600px';
+      el.scrollTop = el.scrollHeight;
+      return el.scrollTop;
+    });
   const touch = (eventType: string, clientX: number) =>
     page.evaluate(
       ({ type, x }) => {
@@ -588,21 +601,12 @@ for (const forcedColors of ['none', 'active'] as const) {
   await touch('touchcancel', 180);
   await page.waitForFunction(() => !document.querySelector('[data-mh-back-preview]'));
   check('cancelled swipe Back keeps the page', new URL(page.url()).pathname === swipeTarget.path);
-  // Scroll and sample right before committing so async data loads (e.g. skeleton -> empty state)
-  // cannot shrink the viewport between measurement and the outgoing copy snapshot.
-  const outgoingTop = await page
-    .locator('[data-mh-content] [data-scroll-area-viewport]')
-    .first()
-    .evaluate((el) => {
-      el.scrollTop = el.scrollHeight;
-      return el.scrollTop;
-    });
   await touch('touchstart', 5);
   await touch('touchmove', 220);
   const leavingTop = await touch('touchend', 220);
   check(
     'outgoing swipe copy keeps the bottom scroll offset',
-    leavingTop === outgoingTop,
+    outgoingTop > 0 && leavingTop === outgoingTop,
     `${leavingTop} vs ${outgoingTop}`
   );
   await page.waitForURL('**/overview');
