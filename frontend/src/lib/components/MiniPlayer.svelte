@@ -815,12 +815,12 @@
           >
             <div
               class={cn(
-                'bg-foreground/20 relative h-[3px] w-full overflow-hidden rounded-full transition-[height] duration-150 ease-out group-hover/seek:h-[7px] group-focus-visible/seek:h-[7px] motion-reduce:transition-none',
+                'bg-slider-track relative h-[3px] w-full overflow-hidden rounded-full transition-[height] duration-150 ease-out group-hover/seek:h-[7px] group-focus-visible/seek:h-[7px] motion-reduce:transition-none forced-colors:border forced-colors:border-[CanvasText]',
                 seekDragging && 'h-[7px]'
               )}
             >
               <div
-                class="bg-foreground/45 group-hover/seek:bg-primary group-focus-visible/seek:bg-primary absolute inset-0 origin-left rounded-full transition-colors"
+                class="bg-foreground group-hover/seek:bg-primary group-focus-visible/seek:bg-primary absolute inset-0 origin-left rounded-full transition-colors"
                 style="transform: scaleX({progress})"
               ></div>
               {#if isBusy}
@@ -831,9 +831,10 @@
               {/if}
             </div>
             <div
+              aria-hidden="true"
               class={cn(
-                'border-ring pointer-events-none absolute size-3 -translate-x-1/2 rounded-full border bg-white opacity-0 shadow-sm transition-opacity group-hover/seek:opacity-100 group-focus-visible/seek:opacity-100 pointer-coarse:opacity-100',
-                seekDragging && 'opacity-100'
+                'border-ring pointer-events-none absolute size-2.5 -translate-x-1/2 rounded-full border bg-white shadow-sm transition-transform duration-150 group-hover/seek:scale-125 group-focus-visible/seek:scale-125 motion-reduce:transition-none',
+                seekDragging && 'scale-125'
               )}
               style="left: {progress * 100}%"
             ></div>
@@ -925,14 +926,17 @@
                 onpointermove={onVolumePointerMove}
                 onkeydown={onVolumeKeyDown}
               >
-                <div class="bg-foreground/15 relative h-1 w-full overflow-hidden rounded-full">
+                <div
+                  class="bg-slider-track relative h-1 w-full overflow-hidden rounded-full forced-colors:border forced-colors:border-[CanvasText]"
+                >
                   <div
-                    class="bg-foreground/55 group-hover:bg-primary group-focus-visible:bg-primary absolute inset-0 origin-left rounded-full transition-colors"
+                    class="bg-foreground group-hover:bg-primary group-focus-visible:bg-primary absolute inset-0 origin-left rounded-full transition-colors"
                     style="transform: scaleX({playerStore.volume})"
                   ></div>
                 </div>
                 <div
-                  class="border-ring pointer-events-none absolute size-3 -translate-x-1/2 rounded-full border bg-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+                  aria-hidden="true"
+                  class="border-ring pointer-events-none absolute size-2.5 -translate-x-1/2 rounded-full border bg-white shadow-sm transition-transform duration-150 group-hover:scale-125 group-focus-visible:scale-125 motion-reduce:transition-none"
                   style="left: {playerStore.volume * 100}%"
                 ></div>
               </div>

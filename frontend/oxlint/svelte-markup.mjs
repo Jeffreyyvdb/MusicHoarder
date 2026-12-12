@@ -1,15 +1,16 @@
-// local/sideways-scroller, local/no-class-opacity, local/no-tailwind-v3-utilities,
-// local/no-substring-search, local/no-match-in-filter and local/no-empty-state-load-error for the
-// markup of .svelte files, which oxlint's JS plugins never see (they get the <script> blocks only,
-// and cannot report outside them). The class rules check the same strings the rule does there:
-// class attribute text, and string and template literals in markup expressions. The search rules
-// check the expressions in markup, such as an {#each}.
+// local/sideways-scroller, local/no-class-opacity, local/no-px-font-size, local/no-px-line-height,
+// local/no-tailwind-v3-utilities, local/no-substring-search, local/no-match-in-filter and
+// local/no-empty-state-load-error for the markup of .svelte files, which oxlint's JS plugins never
+// see (they get the <script> blocks only, and cannot report outside them). The class rules check
+// the same strings the rule does there: class attribute text, and string and template literals in
+// markup expressions. The search rules check the expressions in markup, such as an {#each}.
 // Usage: bun oxlint/svelte-markup.mjs [dir | file.svelte...]   (default: src)
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { parse } from 'svelte/compiler';
 import {
   hasPxFontSize,
+  hasPxLineHeight,
   hasTailwindV3Utility,
   hasTokenOpacity,
   isSidewaysWithoutY,
@@ -17,6 +18,7 @@ import {
   OPACITY_EXEMPT_FILE,
   opacityMessage,
   pxFontSizeMessage,
+  pxLineHeightMessage,
   sidewaysMessage,
   substringSearchMessage,
   TAILWIND_V3_EXEMPT_PREFIX,
@@ -151,6 +153,7 @@ export function checkSvelteMarkup(path, source) {
   const relPath = relative('.', path);
   const opacity = relPath !== OPACITY_EXEMPT_FILE && /\/[\d[]/.test(source);
   const pxFontSize = /text-\[[^\]]*px/.test(source);
+  const pxLineHeight = /(?:leading-|\/)\[[^\]]*px/.test(source);
   const tailwindV3 =
     !relPath.startsWith(TAILWIND_V3_EXEMPT_PREFIX) &&
     (/bg-gradient-to-/.test(source) || /![a-z-]/.test(source));
@@ -159,6 +162,7 @@ export function checkSvelteMarkup(path, source) {
   if (
     !opacity &&
     !pxFontSize &&
+    !pxLineHeight &&
     !tailwindV3 &&
     !search &&
     !emptyStateError &&
@@ -185,6 +189,8 @@ export function checkSvelteMarkup(path, source) {
       problems.push(`${path}:${line}:${column}: local(no-class-opacity): ${opacityMessage}`);
     if (pxFontSize && inClassContext && hasPxFontSize(text))
       problems.push(`${path}:${line}:${column}: local(no-px-font-size): ${pxFontSizeMessage}`);
+    if (pxLineHeight && inClassContext && hasPxLineHeight(text))
+      problems.push(`${path}:${line}:${column}: local(no-px-line-height): ${pxLineHeightMessage}`);
     if (tailwindV3 && inClassContext && hasTailwindV3Utility(text))
       problems.push(
         `${path}:${line}:${column}: local(no-tailwind-v3-utilities): ${tailwindV3Message}`
