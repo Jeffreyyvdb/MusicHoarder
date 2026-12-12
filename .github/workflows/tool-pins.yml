@@ -106,10 +106,21 @@ jobs:
           joined=$(IFS=,; echo "${summary[*]}")
           joined=${joined//,/ and }
           slug=$(printf '%s' "$joined" | tr -c 'a-zA-Z0-9.' '-')
+          branch="deps/tool-pins-$slug"
+          status=0
+          git ls-remote --exit-code --heads origin "$branch" > /dev/null || status=$?
+          if [ "$status" -eq 0 ]; then
+            echo "Branch $branch already exists; a PR for this bump is open or was closed on purpose."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          elif [ "$status" -ne 2 ]; then
+            echo "::error::Failed to query remote branch $branch (git ls-remote exited $status)"
+            exit "$status"
+          fi
           {
             echo "changed=true"
             echo "summary=$joined"
-            echo "branch=deps/tool-pins-$slug"
+            echo "branch=$branch"
           } >> "$GITHUB_OUTPUT"
 
       - name: Set up Docker Buildx
@@ -124,7 +135,6 @@ jobs:
           file: Dockerfile
           push: false
           cache-from: type=gha,scope=ci-docker-api
-          cache-to: type=gha,mode=max,scope=ci-docker-api
 
       - name: Validate Dockerfile.api-base build
         if: steps.find.outputs.changed == 'true'
@@ -134,7 +144,6 @@ jobs:
           file: Dockerfile.api-base
           push: false
           cache-from: type=gha,scope=ci-docker-api-base
-          cache-to: type=gha,mode=max,scope=ci-docker-api-base
 
       - name: Open a pull request
         if: steps.find.outputs.changed == 'true'
