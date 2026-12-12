@@ -156,7 +156,7 @@ jobs:
       - name: Lint and format check
         run: bun run lint
 
-      - name: Type-check Capacitor config
+      - name: Type-check mobile scripts, offline modules, and tests
         run: bun run check
 
       - name: Test the offline page's player

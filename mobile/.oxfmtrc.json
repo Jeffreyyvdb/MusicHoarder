@@ -12,6 +12,7 @@
     "node_modules/**",
     "plugin/**",
     "store/**",
-    "www/**"
+    "www/index.html",
+    "www/overview"
   ]
 }
