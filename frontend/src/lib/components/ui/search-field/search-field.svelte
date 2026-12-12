@@ -3,6 +3,7 @@
   import SearchIcon from '@lucide/svelte/icons/search';
   import XIcon from '@lucide/svelte/icons/x';
   import { cn, type WithElementRef } from '#lib/utils.js';
+  import { glassField } from '#lib/glass/field.svelte.ts';
 
   type Props = WithElementRef<
     Omit<HTMLInputAttributes, 'type' | 'value' | 'class'>,
@@ -47,6 +48,7 @@
     'bg-input border-control-border has-[input:focus-visible]:border-ring has-[input:focus-visible]:ring-ring relative flex h-11 min-w-0 items-center rounded-full border transition-[border-color,box-shadow] has-[input:focus-visible]:ring-2 md:h-8',
     className
   )}
+  {@attach glassField()}
 >
   <SearchIcon
     aria-hidden="true"

@@ -61,6 +61,7 @@
   import SwitchRow from '#lib/components/settings/SwitchRow.svelte';
   import { avatar } from '#lib/components/v2/AccountAvatar.svelte';
   import { hardwareMode } from '#lib/hardware/hardware-mode.svelte.ts';
+  import { glassMode } from '#lib/glass/glass-mode.svelte.ts';
   import { looping } from '#lib/looping.svelte.ts';
 
   // The account panel: who you are, the other accounts this browser remembers, the
@@ -176,6 +177,15 @@
 
   // The hardware skin's design is Shu Ding's SPEC-01 (MIT); the menu credits it with a link.
   const SPEC01_URL = 'https://github.com/shuding/spec-01';
+  // The Glass theme is Bilal Abdullah Gürşen's Liquid Glass UI (MIT), ported to Svelte.
+  const LIQUID_GLASS_URL = 'https://github.com/bilalgursen/liquid-glass';
+  const glassSublabel = $derived(
+    !glassMode.enabled || glassMode.active
+      ? 'Controls of liquid glass that bend the page behind them'
+      : hardwareMode.active
+        ? 'Shows once Hardware is off'
+        : 'Off while your device asks for less transparency or more contrast'
+  );
 </script>
 
 {#snippet hardwareCredit()}
@@ -185,6 +195,15 @@
     rel="noopener noreferrer"
     class="text-primary underline underline-offset-2">SPEC-01</a
   > by Shu Ding (MIT), built on Vercel's UI SDK and set in IBM Plex Mono.
+{/snippet}
+
+{#snippet glassCredit()}
+  The glass is <a
+    href={LIQUID_GLASS_URL}
+    target="_blank"
+    rel="noopener noreferrer"
+    class="text-primary underline underline-offset-2">Liquid Glass UI</a
+  > by Bilal Abdullah Gürşen (MIT). It needs WebGL2; without it, controls keep their usual look.
 {/snippet}
 
 {#snippet storageBar(heightClass: string)}
@@ -358,6 +377,15 @@
         />
       </div>
 
+      <GroupedList.Section footer={glassCredit}>
+        <SwitchRow
+          label="Liquid Glass"
+          sublabel={glassSublabel}
+          checked={glassMode.enabled}
+          onCheckedChange={(v) => glassMode.setEnabled(v)}
+        />
+      </GroupedList.Section>
+
       <!-- The hardware skin: an easter egg, so the switch exists only once someone has found it
            (the Konami code, or "spec-01" in search). The credit is the kit's author's. -->
       {#if hardwareMode.unlocked}
@@ -526,6 +554,13 @@
         {/each}
       </div>
     </DropdownMenuPrimitive.RadioGroup>
+    <DropdownMenu.CheckboxItem
+      checked={glassMode.enabled}
+      closeOnSelect={false}
+      onCheckedChange={(v) => glassMode.setEnabled(v)}
+    >
+      Liquid Glass
+    </DropdownMenu.CheckboxItem>
     {#if hardwareMode.unlocked}
       <!-- The hardware skin's switches, once the egg is found (see the sheet above). -->
       <DropdownMenu.CheckboxItem

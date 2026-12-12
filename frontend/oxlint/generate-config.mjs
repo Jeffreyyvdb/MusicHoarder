@@ -63,12 +63,16 @@ const pluginOf = (rule) => rule.split('/')[0];
 const SOURCES = ['src/**/*.ts', 'src/**/*.svelte'];
 const TESTS = ['src/**/*.test.ts'];
 
-const HARDWARE_PATTERNS = [
+// The skins' switches: only the places that turn a skin on or off read them. Everything else asks
+// for a look (skinLook, glassSurface), so a skin can never change what a component renders.
+const SKIN_PATTERNS = [
   { group: ['**/hardware-mode.svelte*'], importNames: ['hardwareMode'] },
-  { group: ['**/hardware/behaviors/active*'], importNames: ['skinActive'] }
+  { group: ['**/hardware/behaviors/active*'], importNames: ['skinActive'] },
+  { group: ['**/glass/glass-mode.svelte*'], importNames: ['glassMode', 'glassActive'] }
 ];
-const HARDWARE_EXEMPT = [
+const SKIN_EXEMPT = [
   'src/lib/hardware/**',
+  'src/lib/glass/**',
   'src/routes/+layout.svelte',
   'src/lib/components/v2/AccountPanel.svelte',
   'src/lib/components/CommandPalette.svelte'
@@ -92,14 +96,14 @@ function restrictedImportOverrides() {
   return [
     {
       files: SOURCES,
-      excludeFiles: [...HARDWARE_EXEMPT, FLY_HOME],
-      ...rule({ patterns: [...HARDWARE_PATTERNS, CAPACITOR_PATTERN], paths: [FLY_PATH] })
+      excludeFiles: [...SKIN_EXEMPT, FLY_HOME],
+      ...rule({ patterns: [...SKIN_PATTERNS, CAPACITOR_PATTERN], paths: [FLY_PATH] })
     },
     {
-      files: HARDWARE_EXEMPT,
+      files: SKIN_EXEMPT,
       ...rule({ patterns: [CAPACITOR_PATTERN], paths: [FLY_PATH] })
     },
-    { files: [FLY_HOME], ...rule({ patterns: [...HARDWARE_PATTERNS, CAPACITOR_PATTERN] }) }
+    { files: [FLY_HOME], ...rule({ patterns: [...SKIN_PATTERNS, CAPACITOR_PATTERN] }) }
   ];
 }
 

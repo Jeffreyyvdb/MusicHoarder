@@ -533,6 +533,7 @@
                   {#if needsReview}
                     <Badge
                       variant="warning"
+                      glass={false}
                       class="min-h-0 shrink-0 px-1.5 py-px"
                       title="Match uncertain — needs review">Review</Badge
                     >

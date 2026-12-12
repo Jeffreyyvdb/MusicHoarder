@@ -893,6 +893,7 @@
   </DropdownMenu.Trigger>
   <DropdownMenu.Content
     customAnchor={menuAnchor}
+    detached
     side="bottom"
     align="start"
     class="w-60 pointer-coarse:w-72"

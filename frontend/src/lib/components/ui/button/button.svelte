@@ -87,6 +87,9 @@
 </script>
 
 <script lang="ts">
+  import { glassSurface } from '#lib/glass/glass.svelte.ts';
+  import type { GlassMaterial } from 'liquid-glass-svelte';
+
   let {
     class: className,
     variant = 'default',
@@ -100,6 +103,23 @@
     children,
     ...restProps
   }: ButtonProps = $props();
+
+  // Under the Glass theme a filled button is tinted glass (its colour is its own background) and a
+  // grey or translucent one is clear glass. Ghost and link buttons have no surface to make glass.
+  const GLASS: Partial<Record<NonNullable<ButtonVariant>, GlassMaterial>> = {
+    default: 'tinted',
+    destructive: 'tinted',
+    outline: 'clear',
+    gray: 'clear',
+    tinted: 'clear',
+    bordered: 'clear',
+    secondary: 'clear',
+    subtle: 'clear'
+  };
+  const material = $derived(GLASS[variant ?? 'default']);
+  const surface = $derived(
+    material ? glassSurface(() => ({ material, disabled: disabled || busy })) : undefined
+  );
 
   function suppressClick(event: MouseEvent) {
     event.preventDefault();
@@ -120,6 +140,7 @@
     tabindex={busy ? 0 : disabled ? -1 : undefined}
     onclick={disabled || busy ? suppressClick : onclick}
     {...restProps}
+    {@attach surface}
   >
     {@render children?.()}
   </a>
@@ -135,6 +156,7 @@
     aria-busy={busy ? 'true' : undefined}
     onclick={busy ? suppressClick : onclick}
     {...restProps}
+    {@attach surface}
   >
     {@render children?.()}
   </button>

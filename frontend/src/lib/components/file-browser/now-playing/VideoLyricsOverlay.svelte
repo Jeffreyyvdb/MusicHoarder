@@ -2,6 +2,8 @@
   import { AlertCircle, Loader2 } from '@lucide/svelte';
   import type { LyricsDoc } from '#lib/lyrics/lyrics-doc.svelte.ts';
   import { parseLrc } from '#lib/lyrics/parse-lrc.ts';
+  import { glassSurface } from '#lib/glass/glass.svelte.ts';
+  import { chromeGlass } from '#lib/glass/surfaces.ts';
 
   const {
     doc,
@@ -74,6 +76,7 @@
       class="pointer-events-auto inline-flex h-9 items-center justify-center rounded-full border border-white/60 bg-white/15 px-4 text-sm font-medium text-white transition-colors hover:bg-white/25 focus-visible:ring-2 focus-visible:ring-white/80 focus-visible:outline-hidden pointer-coarse:h-11"
       data-drag-ignore
       onclick={handleRetry}
+      {@attach glassSurface(chromeGlass)}
     >
       Retry
     </button>

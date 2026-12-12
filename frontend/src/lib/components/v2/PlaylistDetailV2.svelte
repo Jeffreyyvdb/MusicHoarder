@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { glassSurface } from '#lib/glass/glass.svelte.ts';
+  import { panelGlass } from '#lib/glass/surfaces.ts';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import {
@@ -413,6 +415,7 @@
         "after:bg-separator after:absolute after:right-0 after:bottom-0 after:left-[76px] after:h-(--hairline) after:content-[''] md:after:left-[68px]"
     )}
     style:transform={offset ? `translateY(${offset}px)` : undefined}
+    {@attach dragging ? glassSurface({ ...panelGlass, blur: 4 }) : undefined}
   >
     <button
       type="button"

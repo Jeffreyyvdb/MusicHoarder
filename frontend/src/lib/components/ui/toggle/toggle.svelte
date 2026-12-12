@@ -46,6 +46,7 @@
 <script lang="ts">
   import { Toggle as TogglePrimitive } from 'bits-ui';
   import { cn } from '#lib/utils.js';
+  import { glassPressed } from '#lib/glass/glass-controls.svelte.ts';
 
   let {
     ref = $bindable(null),
@@ -66,4 +67,5 @@
   data-slot="toggle"
   class={cn(toggleVariants({ variant, size }), className)}
   {...restProps}
+  {@attach glassPressed(() => pressed)}
 />

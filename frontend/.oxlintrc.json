@@ -34,126 +34,126 @@
     "unicorn/no-nested-ternary": "off", // the formatter owns this (eslint-config-prettier turned it off)
     "unicorn/number-literal-case": "off", // the formatter owns this (eslint-config-prettier turned it off)
     "typescript/no-unsafe-class-instance-assignment": "off", // oxlint 1.96 lists it but oxlint-tsgolint 7.0.2009 does not implement it, so type-aware linting aborts with "unknown rule"; drop this line once a tsgolint release ships it
-    "eslint/capitalized-comments": "off", // 2100 findings
-    "eslint/class-methods-use-this": "off", // 40 findings
-    "eslint/complexity": "off", // 32 findings
+    "eslint/capitalized-comments": "off", // 2115 findings
+    "eslint/class-methods-use-this": "off", // 43 findings
+    "eslint/complexity": "off", // 35 findings
     "eslint/default-case": "off", // 27 findings
-    "eslint/eqeqeq": "off", // 257 findings
-    "eslint/func-style": "off", // 2967 findings
-    "eslint/id-length": "off", // 3172 findings
-    "eslint/init-declarations": "off", // 159 findings
+    "eslint/eqeqeq": "off", // 265 findings
+    "eslint/func-style": "off", // 3126 findings
+    "eslint/id-length": "off", // 3389 findings
+    "eslint/init-declarations": "off", // 188 findings
     "eslint/max-classes-per-file": "off", // 16 findings
-    "eslint/max-lines": "off", // 93 findings
-    "eslint/max-lines-per-function": "off", // 351 findings
-    "eslint/max-params": "off", // 99 findings
-    "eslint/max-statements": "off", // 772 findings
-    "eslint/no-await-in-loop": "off", // 85 findings
-    "eslint/no-bitwise": "off", // 64 findings
-    "eslint/no-console": "off", // 22 findings
-    "eslint/no-continue": "off", // 128 findings
-    "eslint/no-div-regex": "off", // 2 findings
+    "eslint/max-lines": "off", // 108 findings
+    "eslint/max-lines-per-function": "off", // 407 findings
+    "eslint/max-params": "off", // 107 findings
+    "eslint/max-statements": "off", // 882 findings
+    "eslint/no-await-in-loop": "off", // 115 findings
+    "eslint/no-bitwise": "off", // 65 findings
+    "eslint/no-console": "off", // 27 findings
+    "eslint/no-continue": "off", // 176 findings
+    "eslint/no-div-regex": "off", // 3 findings
     "eslint/no-duplicate-imports": "off", // 9 findings
-    "eslint/no-empty-function": "off", // 231 findings
-    "eslint/no-eq-null": "off", // 257 findings
+    "eslint/no-empty-function": "off", // 254 findings
+    "eslint/no-eq-null": "off", // 265 findings
     "eslint/no-implicit-coercion": "off", // 23 findings
     "eslint/no-inline-comments": "off", // 177 findings
-    "eslint/no-magic-numbers": "off", // 10470 findings
-    "eslint/no-negated-condition": "off", // 73 findings
-    "eslint/no-nested-ternary": "off", // 137 findings
-    "eslint/no-plusplus": "off", // 263 findings
+    "eslint/no-magic-numbers": "off", // 11376 findings
+    "eslint/no-negated-condition": "off", // 82 findings
+    "eslint/no-nested-ternary": "off", // 139 findings
+    "eslint/no-plusplus": "off", // 314 findings
     "eslint/no-promise-executor-return": "off", // 72 findings
-    "eslint/no-shadow": "off", // 18 findings
-    "eslint/no-ternary": "off", // 2007 findings
-    "eslint/no-undefined": "off", // 496 findings
-    "eslint/no-use-before-define": "off", // 398 findings
-    "eslint/no-void": "off", // 461 findings
-    "eslint/one-var": "off", // 7354 findings
-    "eslint/prefer-destructuring": "off", // 176 findings
-    "eslint/prefer-named-capture-group": "off", // 98 findings
+    "eslint/no-shadow": "off", // 17 findings
+    "eslint/no-ternary": "off", // 2096 findings
+    "eslint/no-undefined": "off", // 555 findings
+    "eslint/no-use-before-define": "off", // 394 findings
+    "eslint/no-void": "off", // 482 findings
+    "eslint/one-var": "off", // 8071 findings
+    "eslint/prefer-destructuring": "off", // 182 findings
+    "eslint/prefer-named-capture-group": "off", // 119 findings
     "eslint/prefer-template": "off", // 15 findings
-    "eslint/require-await": "off", // 402 findings
-    "eslint/require-unicode-regexp": "off", // 447 findings
-    "eslint/sort-imports": "off", // 1925 findings
-    "eslint/sort-keys": "off", // 4118 findings
-    "import/consistent-type-specifier-style": "off", // 593 findings
-    "import/exports-last": "off", // 1094 findings
-    "import/group-exports": "off", // 1860 findings
-    "import/max-dependencies": "off", // 99 findings
+    "eslint/require-await": "off", // 418 findings
+    "eslint/require-unicode-regexp": "off", // 515 findings
+    "eslint/sort-imports": "off", // 2090 findings
+    "eslint/sort-keys": "off", // 4476 findings
+    "import/consistent-type-specifier-style": "off", // 620 findings
+    "import/exports-last": "off", // 1125 findings
+    "import/group-exports": "off", // 1967 findings
+    "import/max-dependencies": "off", // 104 findings
     "import/newline-after-import": "off", // 6 findings
     "import/no-cycle": "off", // 5 findings
-    "import/no-named-export": "off", // 2066 findings
-    "import/no-namespace": "off", // 197 findings
-    "import/no-nodejs-modules": "off", // 97 findings
-    "import/prefer-default-export": "off", // 65 findings
-    "jsdoc/require-param": "off", // 969 findings
-    "jsdoc/require-returns": "off", // 979 findings
-    "node/no-sync": "off", // 238 findings
-    "oxc/no-async-await": "off", // 1801 findings
+    "import/no-named-export": "off", // 2193 findings
+    "import/no-namespace": "off", // 216 findings
+    "import/no-nodejs-modules": "off", // 125 findings
+    "import/prefer-default-export": "off", // 72 findings
+    "jsdoc/require-param": "off", // 1013 findings
+    "jsdoc/require-returns": "off", // 1029 findings
+    "node/no-sync": "off", // 322 findings
+    "oxc/no-async-await": "off", // 1896 findings
     "oxc/no-map-spread": "off", // 21 findings
-    "oxc/no-optional-chaining": "off", // 1481 findings
-    "oxc/no-rest-spread-properties": "off", // 680 findings
-    "promise/always-return": "off", // 59 findings
-    "promise/avoid-new": "off", // 102 findings
-    "promise/catch-or-return": "off", // 10 findings
-    "promise/prefer-await-to-callbacks": "off", // 33 findings
-    "promise/prefer-await-to-then": "off", // 156 findings
-    "promise/prefer-catch": "off", // 22 findings
-    "typescript/array-type": "off", // 19 findings
-    "typescript/consistent-type-definitions": "off", // 313 findings
-    "typescript/consistent-type-imports": "off", // 22 findings
-    "typescript/explicit-function-return-type": "off", // 2291 findings
-    "typescript/explicit-member-accessibility": "off", // 587 findings
-    "typescript/explicit-module-boundary-types": "off", // 254 findings
-    "typescript/method-signature-style": "off", // 96 findings
+    "oxc/no-optional-chaining": "off", // 1628 findings
+    "oxc/no-rest-spread-properties": "off", // 705 findings
+    "promise/always-return": "off", // 64 findings
+    "promise/avoid-new": "off", // 108 findings
+    "promise/catch-or-return": "off", // 11 findings
+    "promise/prefer-await-to-callbacks": "off", // 38 findings
+    "promise/prefer-await-to-then": "off", // 185 findings
+    "promise/prefer-catch": "off", // 26 findings
+    "typescript/array-type": "off", // 22 findings
+    "typescript/consistent-type-definitions": "off", // 354 findings
+    "typescript/consistent-type-imports": "off", // 30 findings
+    "typescript/explicit-function-return-type": "off", // 2425 findings
+    "typescript/explicit-member-accessibility": "off", // 624 findings
+    "typescript/explicit-module-boundary-types": "off", // 257 findings
+    "typescript/method-signature-style": "off", // 108 findings
     "typescript/no-base-to-string": "off", // 4 findings
-    "typescript/no-confusing-void-expression": "off", // 176 findings
+    "typescript/no-confusing-void-expression": "off", // 186 findings
     "typescript/no-deprecated": "off", // 16 findings
     "typescript/no-dynamic-delete": "off", // 6 findings
     "typescript/no-misused-spread": "off", // 3 findings
-    "typescript/no-non-null-assertion": "off", // 306 findings
-    "typescript/no-unnecessary-type-assertion": "off", // 33 findings
-    "typescript/no-unnecessary-type-conversion": "off", // 7 findings
-    "typescript/no-unsafe-assignment": "off", // 103 findings
-    "typescript/no-unsafe-call": "off", // 61 findings
-    "typescript/no-unsafe-member-access": "off", // 301 findings
-    "typescript/no-unsafe-return": "off", // 71 findings
-    "typescript/no-unsafe-type-assertion": "off", // 384 findings
+    "typescript/no-non-null-assertion": "off", // 327 findings
+    "typescript/no-unnecessary-type-assertion": "off", // 35 findings
+    "typescript/no-unnecessary-type-conversion": "off", // 8 findings
+    "typescript/no-unsafe-assignment": "off", // 159 findings
+    "typescript/no-unsafe-call": "off", // 235 findings
+    "typescript/no-unsafe-member-access": "off", // 505 findings
+    "typescript/no-unsafe-return": "off", // 88 findings
+    "typescript/no-unsafe-type-assertion": "off", // 424 findings
     "typescript/parameter-properties": "off", // 11 findings
-    "typescript/prefer-readonly": "off", // 18 findings
-    "typescript/prefer-readonly-parameter-types": "off", // 2634 findings
+    "typescript/prefer-readonly": "off", // 19 findings
+    "typescript/prefer-readonly-parameter-types": "off", // 2888 findings
     "typescript/prefer-string-starts-ends-with": "off", // 4 findings
-    "typescript/promise-function-async": "off", // 256 findings
-    "typescript/require-await": "off", // 215 findings
-    "typescript/strict-boolean-expressions": "off", // 570 findings
-    "typescript/strict-void-return": "off", // 280 findings
-    "typescript/unbound-method": "off", // 39 findings
-    "unicorn/catch-error-name": "off", // 194 findings
+    "typescript/promise-function-async": "off", // 298 findings
+    "typescript/require-await": "off", // 231 findings
+    "typescript/strict-boolean-expressions": "off", // 633 findings
+    "typescript/strict-void-return": "off", // 297 findings
+    "typescript/unbound-method": "off", // 50 findings
+    "unicorn/catch-error-name": "off", // 195 findings
     "unicorn/consistent-existence-index-check": "off", // 22 findings
-    "unicorn/consistent-function-scoping": "off", // 156 findings
+    "unicorn/consistent-function-scoping": "off", // 164 findings
     "unicorn/escape-case": "off", // 2 findings
     "unicorn/explicit-length-check": "off", // 11 findings
-    "unicorn/import-style": "off", // 34 findings
+    "unicorn/import-style": "off", // 45 findings
     "unicorn/max-nested-calls": "off", // 86 findings
-    "unicorn/no-array-callback-reference": "off", // 51 findings
+    "unicorn/no-array-callback-reference": "off", // 53 findings
     "unicorn/no-array-for-each": "off", // 28 findings
     "unicorn/no-array-reverse": "off", // 4 findings
-    "unicorn/no-array-sort": "off", // 86 findings
-    "unicorn/no-await-expression-member": "off", // 30 findings
-    "unicorn/no-negated-condition": "off", // 73 findings
-    "unicorn/no-null": "off", // 3478 findings
+    "unicorn/no-array-sort": "off", // 88 findings
+    "unicorn/no-await-expression-member": "off", // 31 findings
+    "unicorn/no-negated-condition": "off", // 82 findings
+    "unicorn/no-null": "off", // 3677 findings
     "unicorn/no-useless-fallback-in-spread": "off", // 3 findings
-    "unicorn/no-useless-undefined": "off", // 81 findings
-    "unicorn/numeric-separators-style": "off", // 123 findings
+    "unicorn/no-useless-undefined": "off", // 98 findings
+    "unicorn/numeric-separators-style": "off", // 128 findings
     "unicorn/prefer-at": "off", // 21 findings
     "unicorn/prefer-code-point": "off", // 11 findings
-    "unicorn/prefer-dom-node-dataset": "off", // 18 findings
+    "unicorn/prefer-dom-node-dataset": "off", // 22 findings
     "unicorn/prefer-global-this": "off", // 71 findings
     "unicorn/prefer-math-min-max": "off", // 3 findings
     "unicorn/prefer-number-coercion": "off", // 19 findings
-    "unicorn/prefer-number-properties": "off", // 32 findings
+    "unicorn/prefer-number-properties": "off", // 35 findings
     "unicorn/prefer-set-has": "off", // 15 findings
     "unicorn/prefer-string-raw": "off", // 14 findings
-    "unicorn/prefer-string-replace-all": "off", // 50 findings
+    "unicorn/prefer-string-replace-all": "off", // 53 findings
     "unicorn/switch-case-braces": "off" // 333 findings
   },
   "overrides": [
@@ -177,20 +177,20 @@
         "vitest/consistent-vitest-vi": "error",
         "vitest/expect-expect": "error",
         "vitest/hoisted-apis-on-top": "error",
-        "vitest/max-expects": "off", // 837 findings
+        "vitest/max-expects": "off", // 1201 findings
         "vitest/max-nested-describe": "error",
         "vitest/no-alias-methods": "error",
         "vitest/no-commented-out-tests": "error",
-        "vitest/no-conditional-expect": "off", // 58 findings
-        "vitest/no-conditional-in-test": "off", // 480 findings
+        "vitest/no-conditional-expect": "off", // 60 findings
+        "vitest/no-conditional-in-test": "off", // 538 findings
         "vitest/no-conditional-tests": "error",
         "vitest/no-disabled-tests": "error",
         "vitest/no-duplicate-hooks": "error",
         "vitest/no-focused-tests": "error",
-        "vitest/no-hooks": "off", // 164 findings
+        "vitest/no-hooks": "off", // 182 findings
         "vitest/no-identical-title": "error",
         "vitest/no-import-node-test": "error",
-        "vitest/no-importing-vitest-globals": "off", // 283 findings
+        "vitest/no-importing-vitest-globals": "off", // 314 findings
         "vitest/no-interpolation-in-snapshots": "error",
         "vitest/no-large-snapshots": "error",
         "vitest/no-mocks-import": "error",
@@ -202,49 +202,49 @@
         "vitest/no-unneeded-async-expect-function": "error",
         "vitest/padding-around-after-all-blocks": "error",
         "vitest/padding-around-after-each-blocks": "off", // 11 findings
-        "vitest/padding-around-all": "off", // 2671 findings
+        "vitest/padding-around-all": "off", // 2914 findings
         "vitest/padding-around-before-all-blocks": "error",
         "vitest/padding-around-before-each-blocks": "off", // 9 findings
         "vitest/padding-around-describe-blocks": "off", // 1 finding
-        "vitest/padding-around-expect-groups": "off", // 2647 findings
+        "vitest/padding-around-expect-groups": "off", // 2890 findings
         "vitest/padding-around-test-blocks": "off", // 13 findings
         "vitest/prefer-called-exactly-once-with": "error",
-        "vitest/prefer-called-once": "off", // 160 findings
-        "vitest/prefer-called-times": "off", // 63 findings
+        "vitest/prefer-called-once": "off", // 194 findings
+        "vitest/prefer-called-times": "off", // 67 findings
         "vitest/prefer-called-with": "off", // 25 findings
         "vitest/prefer-comparison-matcher": "error",
-        "vitest/prefer-describe-function-title": "off", // 313 findings
+        "vitest/prefer-describe-function-title": "off", // 333 findings
         "vitest/prefer-each": "off", // 5 findings
         "vitest/prefer-equality-matcher": "error",
-        "vitest/prefer-expect-assertions": "off", // 2462 findings
-        "vitest/prefer-expect-resolves": "off", // 73 findings
+        "vitest/prefer-expect-assertions": "off", // 2658 findings
+        "vitest/prefer-expect-resolves": "off", // 82 findings
         "vitest/prefer-expect-type-of": "off", // 2 findings
         "vitest/prefer-hooks-in-order": "error",
         "vitest/prefer-hooks-on-top": "error",
-        "vitest/prefer-import-in-mock": "off", // 181 findings
+        "vitest/prefer-import-in-mock": "off", // 271 findings
         "vitest/prefer-importing-vitest-globals": "error",
-        "vitest/prefer-lowercase-title": "off", // 109 findings
+        "vitest/prefer-lowercase-title": "off", // 143 findings
         "vitest/prefer-mock-promise-shorthand": "error",
         "vitest/prefer-mock-return-shorthand": "off", // 4 findings
         "vitest/prefer-snapshot-hint": "error",
         "vitest/prefer-spy-on": "error",
-        "vitest/prefer-strict-boolean-matchers": "off", // 6 findings
-        "vitest/prefer-strict-equal": "off", // 1044 findings
+        "vitest/prefer-strict-boolean-matchers": "off", // 10 findings
+        "vitest/prefer-strict-equal": "off", // 1096 findings
         "vitest/prefer-to-be": "error",
-        "vitest/prefer-to-be-falsy": "off", // 540 findings
+        "vitest/prefer-to-be-falsy": "off", // 612 findings
         "vitest/prefer-to-be-object": "error",
-        "vitest/prefer-to-be-truthy": "off", // 472 findings
+        "vitest/prefer-to-be-truthy": "off", // 526 findings
         "vitest/prefer-to-contain": "error",
         "vitest/prefer-to-have-been-called-times": "error",
         "vitest/prefer-to-have-length": "off", // 14 findings
         "vitest/prefer-todo": "error",
         "vitest/require-awaited-expect-poll": "error",
-        "vitest/require-hook": "off", // 35 findings
+        "vitest/require-hook": "off", // 45 findings
         "vitest/require-local-test-context-for-concurrent-snapshots": "error",
-        "vitest/require-mock-type-parameters": "off", // 786 findings
-        "vitest/require-test-timeout": "off", // 2456 findings
+        "vitest/require-mock-type-parameters": "off", // 911 findings
+        "vitest/require-test-timeout": "off", // 2652 findings
         "vitest/require-to-throw-message": "off", // 6 findings
-        "vitest/require-top-level-describe": "off", // 102 findings
+        "vitest/require-top-level-describe": "off", // 109 findings
         "vitest/valid-describe-callback": "error",
         "vitest/valid-expect": [
           "error",
@@ -253,30 +253,30 @@
           }
         ],
         "vitest/valid-expect-in-promise": "error",
-        "vitest/valid-title": "off", // 2 findings
+        "vitest/valid-title": "off", // 3 findings
         "vitest/warn-todo": "error",
         "eslint/no-new": "off", // 2 findings
-        "eslint/no-script-url": "off", // 4 findings
-        "eslint/no-template-curly-in-string": "off", // 16 findings
+        "eslint/no-script-url": "off", // 5 findings
+        "eslint/no-template-curly-in-string": "off", // 18 findings
         "eslint/no-unsafe-optional-chaining": "off", // 3 findings
-        "import/first": "off", // 20 findings
+        "import/first": "off", // 28 findings
         "node/callback-return": "off", // 8 findings
-        "node/no-top-level-await": "off", // 20 findings
-        "promise/param-names": "off", // 40 findings
+        "node/no-top-level-await": "off", // 30 findings
+        "promise/param-names": "off", // 50 findings
         "typescript/no-extraneous-class": "off", // 11 findings
         "typescript/no-floating-promises": "off", // 3 findings
-        "typescript/prefer-regexp-exec": "off", // 20 findings
+        "typescript/prefer-regexp-exec": "off", // 28 findings
         "typescript/prefer-return-this-type": "off", // 2 findings
         "typescript/require-array-sort-compare": "off", // 8 findings
-        "unicorn/error-message": "off", // 1 finding
+        "unicorn/error-message": "off", // 2 findings
         "unicorn/explicit-timer-delay": "off", // 7 findings
         "unicorn/new-for-builtins": "off", // 1 finding
         "unicorn/no-new-array": "off", // 2 findings
         "unicorn/no-this-assignment": "off", // 5 findings
         "unicorn/no-useless-spread": "off", // 6 findings
-        "unicorn/no-zero-fractions": "off", // 9 findings
-        "unicorn/prefer-import-meta-properties": "off", // 8 findings
-        "unicorn/prefer-response-static-json": "off", // 13 findings
+        "unicorn/no-zero-fractions": "off", // 20 findings
+        "unicorn/prefer-import-meta-properties": "off", // 10 findings
+        "unicorn/prefer-response-static-json": "off", // 19 findings
         "unicorn/relative-url-style": "off" // 1 finding
       }
     },
@@ -288,7 +288,7 @@
         "import/no-self-import": "off", // 1 finding
         "import/no-unassigned-import": "off", // 3 findings
         "import/unambiguous": "off", // 8 findings
-        "unicorn/filename-case": "off", // 207 findings
+        "unicorn/filename-case": "off", // 223 findings
         "unicorn/no-array-reduce": "off", // 3 findings
         "unicorn/no-document-cookie": "off", // 2 findings
         "unicorn/no-useless-collection-argument": "off", // 1 finding
@@ -312,19 +312,19 @@
         "import/no-default-export": "off", // 3 findings
         "jsdoc/require-param-type": "off", // 1 finding
         "jsdoc/require-returns-type": "off", // 3 findings
-        "node/no-process-env": "off", // 7 findings
+        "node/no-process-env": "off", // 13 findings
         "promise/no-nesting": "off", // 2 findings
-        "typescript/consistent-return": "off", // 18 findings
+        "typescript/consistent-return": "off", // 21 findings
         "typescript/no-import-type-side-effects": "off", // 1 finding
-        "typescript/no-invalid-void-type": "off", // 2 findings
+        "typescript/no-invalid-void-type": "off", // 4 findings
         "typescript/no-unnecessary-boolean-literal-compare": "off", // 3 findings
-        "typescript/no-unsafe-argument": "off", // 58 findings
+        "typescript/no-unsafe-argument": "off", // 68 findings
         "typescript/non-nullable-type-assertion-style": "off", // 2 findings
         "typescript/only-throw-error": "off", // 6 findings
-        "typescript/prefer-for-of": "off", // 3 findings
+        "typescript/prefer-for-of": "off", // 19 findings
         "typescript/prefer-nullish-coalescing": "off", // 43 findings
         "typescript/switch-exhaustiveness-check": "off", // 26 findings
-        "typescript/use-unknown-in-catch-callback-variable": "off", // 2 findings
+        "typescript/use-unknown-in-catch-callback-variable": "off", // 3 findings
         "unicorn/custom-error-definition": "off", // 2 findings
         "unicorn/no-lonely-if": "off", // 2 findings
         "unicorn/no-typeof-undefined": "off", // 1 finding
@@ -333,7 +333,7 @@
         "unicorn/prefer-add-event-listener": "off", // 7 findings
         "unicorn/prefer-default-parameters": "off", // 1 finding
         "unicorn/prefer-dom-node-append": "off", // 4 findings
-        "unicorn/prefer-export-from": "off", // 250 findings
+        "unicorn/prefer-export-from": "off", // 263 findings
         "unicorn/prefer-logical-operator-over-ternary": "off", // 1 finding
         "unicorn/prefer-modern-math-apis": "off", // 2 findings
         "unicorn/prefer-spread": "off", // 16 findings
@@ -438,6 +438,7 @@
       "files": ["src/**/*.ts", "src/**/*.svelte"],
       "excludeFiles": [
         "src/lib/hardware/**",
+        "src/lib/glass/**",
         "src/routes/+layout.svelte",
         "src/lib/components/v2/AccountPanel.svelte",
         "src/lib/components/CommandPalette.svelte",
@@ -455,6 +456,10 @@
               {
                 "group": ["**/hardware/behaviors/active*"],
                 "importNames": ["skinActive"]
+              },
+              {
+                "group": ["**/glass/glass-mode.svelte*"],
+                "importNames": ["glassMode", "glassActive"]
               },
               {
                 "group": ["@capacitor/*"],
@@ -475,6 +480,7 @@
     {
       "files": [
         "src/lib/hardware/**",
+        "src/lib/glass/**",
         "src/routes/+layout.svelte",
         "src/lib/components/v2/AccountPanel.svelte",
         "src/lib/components/CommandPalette.svelte"
@@ -514,6 +520,10 @@
               {
                 "group": ["**/hardware/behaviors/active*"],
                 "importNames": ["skinActive"]
+              },
+              {
+                "group": ["**/glass/glass-mode.svelte*"],
+                "importNames": ["glassMode", "glassActive"]
               },
               {
                 "group": ["@capacitor/*"],

@@ -17,7 +17,15 @@
     "eslint/no-underscore-dangle": [
       "error",
       {
-        "allow": ["__perf", "__mhCspViolation"]
+        "allow": [
+          "__perf",
+          "__mhCspViolation",
+          "__controls",
+          "__fieldsProbe",
+          "__moved",
+          "__overlays",
+          "__probe"
+        ]
       }
     ]
   }

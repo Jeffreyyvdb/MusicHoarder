@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { glassSurface } from '#lib/glass/glass.svelte.ts';
+  import { barGlass } from '#lib/glass/surfaces.ts';
   import { onMount, tick } from 'svelte';
   import { page } from '$app/state';
   import { Loader2 } from '@lucide/svelte';
@@ -429,6 +431,7 @@
       aria-label="Unsaved changes"
       data-slot="instance-sticky-save-bar"
       class="border-separator bg-card/95 sticky bottom-[calc(var(--mh-content-pad,0px)+0.75rem)] z-20 mx-4 rounded-xl border px-4 py-3 shadow-sm backdrop-blur-md motion-reduce:transition-none md:mx-0"
+      {@attach glassSurface(barGlass)}
     >
       <div class="flex flex-wrap items-center justify-between gap-3">
         <p class="text-subheadline text-foreground md:text-sm" aria-live="polite">

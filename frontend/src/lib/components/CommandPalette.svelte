@@ -122,6 +122,7 @@
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { indexForSearch, rankBySearch, searchTerms } from '#lib/search/match.ts';
   import { cn } from '#lib/utils.ts';
+  import { glassOverlay } from '#lib/glass/glass-overlay.svelte.ts';
   import { toast } from 'svelte-sonner';
   import { hardwareMode, isSecretPhrase } from '#lib/hardware/hardware-mode.svelte.ts';
   import {
@@ -572,6 +573,7 @@
       // Phone: the whole screen, a plain page rather than a floating card.
       'max-md:bg-background max-md:inset-0 max-md:h-dvh max-md:max-h-none max-md:w-full max-md:max-w-none max-md:translate-x-0 max-md:translate-y-0 max-md:rounded-none max-md:pt-[env(safe-area-inset-top)] max-md:shadow-none max-md:ring-0'
     )}
+    bodyClass="flex flex-1 flex-col gap-0 p-0"
   >
     <Dialog.Title class="sr-only">Search everywhere</Dialog.Title>
     <Dialog.Description class="sr-only">
@@ -584,7 +586,11 @@
       shouldFilter={false}
       bind:value={highlighted}
       onkeydowncapture={onKeydownCapture}
-      class="max-md:bg-background h-auto min-h-0 flex-1 max-md:rounded-none! max-md:p-0 md:max-h-[80vh]"
+      class={cn(
+        'max-md:bg-background h-auto min-h-0 flex-1 max-md:rounded-none! max-md:p-0 md:max-h-[80vh]',
+        // Under the Glass theme the pane's glass is the palette's surface.
+        glassOverlay.on && 'bg-transparent max-md:bg-transparent'
+      )}
     >
       <div class="flex items-center gap-2 max-md:px-3 max-md:pt-2 max-md:pb-1">
         <div class="min-w-0 flex-1">

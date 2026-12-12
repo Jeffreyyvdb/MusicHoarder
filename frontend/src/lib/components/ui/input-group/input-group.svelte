@@ -1,6 +1,7 @@
 <script lang="ts">
   import { cn, type WithElementRef } from '#lib/utils.js';
   import type { HTMLAttributes } from 'svelte/elements';
+  import { glassField } from '#lib/glass/field.svelte.ts';
 
   let {
     ref = $bindable(null),
@@ -19,6 +20,7 @@
     className
   )}
   {...props}
+  {@attach glassField()}
 >
   {@render children?.()}
 </div>
