@@ -630,7 +630,7 @@
    data attributes on the same element:
      data-mh-bar     tabs | toolbar | none — who owns the bottom slot on compact (bottomBar store);
                      the Inbox decision toolbar takes the tab bar's slot at the tab bar's size
-     data-mh-player  1 | 0 — the MiniPlayer is up
+     data-mh-player  1 | minimized | 0 — the MiniPlayer is up, minimized to its restore pill, or absent
      data-mh-drawer  1 | 0 — the desktop pipeline drawer is open (it pads the inset itself)
    The tab bar, the decision toolbar and the MiniPlayer all position from these vars, and the ONE
    rule below derives `--mh-content-pad` from them, so a height changes in one place. The offset
@@ -657,14 +657,21 @@
 [data-slot='sidebar-wrapper'][data-mh-player='1'] {
   --mh-player-space: calc(var(--mh-player-h) + 8px);
 }
-/* md+ has no tab bar: only the centred MiniPlayer (64px at bottom-3) needs clearing, and not while
-   the pipeline drawer is open — the inset already pads for the drawer, which covers the player. */
+[data-slot='sidebar-wrapper'][data-mh-player='minimized'] {
+  --mh-player-space: 52px;
+}
+/* md+ has no tab bar: only the centred MiniPlayer (64px at bottom-3) or its minimized restore pill
+   (44px h-11 at bottom-3) needs clearing, and not while the pipeline drawer is open — the inset
+   already pads for the drawer, which covers the player. */
 @media (width >= 48rem) {
   [data-slot='sidebar-wrapper'] {
     --mh-content-pad: 0px;
   }
   [data-slot='sidebar-wrapper'][data-mh-player='1']:not([data-mh-drawer='1']) {
     --mh-content-pad: 88px;
+  }
+  [data-slot='sidebar-wrapper'][data-mh-player='minimized']:not([data-mh-drawer='1']) {
+    --mh-content-pad: 64px;
   }
 }
 
@@ -687,6 +694,9 @@
 :root:has([data-slot='sidebar-wrapper'][data-mh-player='1']) {
   --mh-toast-player: calc(max(56px, calc(18px + 2.375rem * var(--mh-dt, 1))) + 8px);
 }
+:root:has([data-slot='sidebar-wrapper'][data-mh-player='minimized']) {
+  --mh-toast-player: 52px;
+}
 
 /* Public marketing and prose routes (PublicPageShell) scroll the document behind the sticky
    LandingNav (56px mobile / 48px md+ plus its 1px border and safe-area-inset-top). Adding an 8px
@@ -701,26 +711,34 @@
 }
 
 /* Page content scrolls behind the floating MiniPlayer / tab bar and under PageToolbarV2 (plus any
-   secondary sticky sub-header). Every vertical ScrollArea viewport inside the main content area
+   secondary sticky sub-header or bottom sticky save/composer bar). Every vertical ScrollArea
+   viewport (and native scrollport opting in via `data-mh-scrollport`) inside the main content area
    (marked `data-mh-content` in AppShellV2) reserves top scroll-padding from `--mh-navbar-h`
    (written by PageToolbarV2) and `--mh-subheader-h` (set by containers with a secondary sticky
-   bar) plus an 8px focus-ring buffer, and bottom scroll-padding/padding from `--mh-content-pad`.
+   bar) plus an 8px focus-ring buffer, and bottom scroll-padding from `--mh-content-pad` plus
+   `--mh-sticky-bar-pad` (set by containers with an active sticky bottom bar).
    Scoped so portaled dialogs / command palette / the sidebar are untouched; resolves to 0 wherever
    the custom properties are unset. Horizontal-only ScrollAreas (the overview's shelves) are
    skipped: they never scroll vertically, so the clearance would only open a gap under the row.
    Panes ending above a bar of their own (`data-mh-no-clearance`, e.g. an Inbox detail over its
-   action bar) still clear PageToolbarV2 at the top while keeping bottom clearance at 0px. */
+   action bar or ChatThread) still clear PageToolbarV2 at the top and any `--mh-sticky-bar-pad` at
+   the bottom while keeping `--mh-content-pad` bottom padding at 0px. */
 :is([data-mh-content], [data-mh-back-preview])
-  [data-slot='scroll-area']:not([data-orientation='horizontal'])
-  > .cn-scroll-area-viewport {
+  :is(
+    [data-slot='scroll-area']:not([data-orientation='horizontal']) > .cn-scroll-area-viewport,
+    [data-mh-scrollport]
+  ) {
   scroll-padding-top: calc(var(--mh-navbar-h, 0px) + var(--mh-subheader-h, 0px) + 8px);
-  scroll-padding-bottom: 0px;
+  scroll-padding-bottom: var(--mh-sticky-bar-pad, 0px);
 }
 :is([data-mh-content], [data-mh-back-preview])
-  [data-slot='scroll-area']:not([data-orientation='horizontal'], [data-mh-no-clearance])
-  > .cn-scroll-area-viewport {
+  :is(
+    [data-slot='scroll-area']:not([data-orientation='horizontal'], [data-mh-no-clearance])
+      > .cn-scroll-area-viewport,
+    [data-mh-scrollport]:not([data-mh-no-clearance])
+  ) {
   padding-bottom: var(--mh-content-pad, 0px);
-  scroll-padding-bottom: var(--mh-content-pad, 0px);
+  scroll-padding-bottom: calc(var(--mh-content-pad, 0px) + var(--mh-sticky-bar-pad, 0px));
 }
 
 /* The glass material, for the controls that float over content ONLY: the tab bar, the search

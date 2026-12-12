@@ -29,8 +29,8 @@
   import { navGroupsFor, surfaceFor } from '#lib/nav.ts';
   import { refreshInboxQueueCounts } from '#lib/stores/nav-badges.svelte.ts';
 
-  type Props = { children: Snippet };
-  const { children }: Props = $props();
+  type Props = { children: Snippet; topBanner?: Snippet };
+  const { children, topBanner }: Props = $props();
 
   // The three banners report pipeline/grading/update state — owner concerns their endpoints would
   // just 403/empty for anyone else. Demo counts as "anyone else" here even though it keeps the
@@ -109,10 +109,12 @@
   // What occupies the bottom of the screen, as data attributes on the Sidebar.Provider wrapper;
   // app.css derives --mh-content-pad and every floating bar's offset from them.
   const drawerOpen = $derived(!isFriend && pipelineOverlay.isOpen);
-  const playerShowing = $derived(
-    Boolean(
-      playerStore.currentSong && !playerStore.isPanelMounted && !playerStore.isMiniPlayerDismissed
-    )
+  const playerState = $derived<'1' | 'minimized' | '0'>(
+    playerStore.currentSong && !playerStore.isPanelMounted
+      ? playerStore.isMiniPlayerDismissed
+        ? 'minimized'
+        : '1'
+      : '0'
   );
 
   // A grouped page (a hub, Settings) paints its own background, but the column behind it shows
@@ -136,7 +138,7 @@
 <Sidebar.Provider
   style={bottomBar.height ? `--mh-bar-h: ${bottomBar.height}px` : ''}
   data-mh-bar={bottomBar.kind}
-  data-mh-player={playerShowing ? '1' : '0'}
+  data-mh-player={playerState}
   data-mh-drawer={drawerOpen ? '1' : '0'}
 >
   <!-- Skip link: the first Tab stop on every page, hidden until focused. Without it a keyboard
@@ -154,6 +156,7 @@
     )}
   >
     <AppTopBarV2 />
+    {@render topBanner?.()}
     {#if !isFriend}
       <LibraryOfflineBanner bind:visible={offlineVisible} />
       <QualityGradingErrorBanner bind:visible={gradingErrorVisible} suppressed={offlineVisible} />

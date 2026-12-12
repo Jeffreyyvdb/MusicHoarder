@@ -149,6 +149,7 @@
   // container so pane switches preserve unsaved drafts and staged removals in memory.
   let instanceMounted = $state(untrack(() => section === 'instance' && canSee('instance')));
   let instanceDirty = $state(false);
+  let instanceStickyBarHeight = $state(0);
   let instanceCard = $state<{ discardAll: () => void } | null>(null);
   let instanceScrollViewport = $state<HTMLElement | null>(null);
   let leaveDialogOpen = $state(false);
@@ -166,6 +167,22 @@
       instanceScrollViewport.scrollTop = 0;
     }
     wasInstanceSection = isInstance;
+  });
+
+  $effect(() => {
+    const viewport = instanceScrollViewport;
+    if (!viewport) return;
+    if (instanceDirty && instanceStickyBarHeight > 0) {
+      viewport.style.setProperty(
+        '--mh-sticky-bar-pad',
+        `calc(${instanceStickyBarHeight}px + 0.75rem + 8px)`
+      );
+    } else {
+      viewport.style.setProperty('--mh-sticky-bar-pad', '0px');
+    }
+    return () => {
+      viewport.style.removeProperty('--mh-sticky-bar-pad');
+    };
   });
 
   function handleBeforeUnload(event: BeforeUnloadEvent) {
@@ -499,6 +516,7 @@
                 bind:this={instanceCard}
                 active={section === 'instance'}
                 bind:dirty={instanceDirty}
+                bind:stickyBarHeight={instanceStickyBarHeight}
               />
             {/snippet}
           </LazyOverlay>

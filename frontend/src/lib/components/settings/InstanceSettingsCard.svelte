@@ -39,9 +39,11 @@
     active?: boolean;
     /** Bound by the parent to show an unsaved indicator and guard leaving /settings. */
     dirty?: boolean;
+    /** Measured height (px) of the active sticky save bar so the scrollport can reserve bottom scroll-padding. */
+    stickyBarHeight?: number;
   };
 
-  let { active = true, dirty = $bindable(false) }: Props = $props();
+  let { active = true, dirty = $bindable(false), stickyBarHeight = $bindable(0) }: Props = $props();
 
   /**
    * Keys and integrations an admin can set here instead of in the server's environment. The
@@ -115,6 +117,23 @@
 
   $effect(() => {
     dirty = hasChanges;
+  });
+
+  $effect(() => {
+    const el = hasChanges ? stickySaveBarEl : null;
+    if (!el || typeof ResizeObserver === 'undefined') {
+      stickyBarHeight = 0;
+      return;
+    }
+    const ro = new ResizeObserver(([entry]) => {
+      const next = Math.round(entry.borderBoxSize[0]?.blockSize ?? entry.contentRect.height);
+      if (stickyBarHeight !== next) stickyBarHeight = next;
+    });
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      stickyBarHeight = 0;
+    };
   });
 
   $effect(() => {
