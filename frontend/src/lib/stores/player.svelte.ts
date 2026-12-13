@@ -2631,6 +2631,17 @@ export const playerStore = {
     if (remote) return remote.song !== null;
     return currentSong !== null && queueIndex >= 0;
   },
+  /**
+   * Artwork for a step through the local queue, without copying the whole upcoming list.
+   * There is no adjacent cover for a restart, a radio pick still to come or a remote session.
+   */
+  previewStep(step: 'next' | 'previous'): PlayerSong | null {
+    if (!queueEditable()) return null;
+    if (step === 'next') return queue[queueIndex + 1] ?? null;
+    return previousAction(audioEl?.currentTime ?? currentTime, queueIndex) === 'previous'
+      ? queue[queueIndex - 1]
+      : null;
+  },
   /** Now Playing's Shuffle button is lit. Off while the session plays elsewhere (see below). */
   get shuffle() {
     return remoteView() ? false : shuffleOn;

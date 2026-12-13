@@ -15,6 +15,7 @@
   import { Button } from '#lib/components/ui/button/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import NowPlayingArt from '#lib/components/file-browser/now-playing/NowPlayingArt.svelte';
+  import SwipeableArtwork from '#lib/components/file-browser/now-playing/SwipeableArtwork.svelte';
   import VolumeControl from '#lib/components/file-browser/now-playing/VolumeControl.svelte';
   import {
     arrive,
@@ -172,12 +173,12 @@
 {/snippet}
 
 {#snippet coverArt(size: number, className: string, playing = artPlaying)}
-  <NowPlayingArt
+  <SwipeableArtwork
+    active={isCurrentlyLoaded}
     artist={trackArtist}
     title={albumTitle}
     {coverUrl}
     {size}
-    corner={12}
     {playing}
     class={className}
   />
@@ -419,15 +420,7 @@
               data-drag-handle={onClose ? '' : undefined}
             >
               <div class="w-[min(100%,calc(100svh-120px))]" data-mh-np="screen" bind:this={artEl}>
-                <NowPlayingArt
-                  artist={trackArtist}
-                  title={albumTitle}
-                  {coverUrl}
-                  size={360}
-                  corner={12}
-                  playing={artPlaying}
-                  class="w-full"
-                />
+                {@render coverArt(360, 'w-full')}
               </div>
             </div>
           {/if}

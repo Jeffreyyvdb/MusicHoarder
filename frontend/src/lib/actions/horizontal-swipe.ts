@@ -1,8 +1,7 @@
 import { EDGE } from '#lib/actions/edge-swipe-back.ts';
 
 /**
- * Shared touch-tracking and scroll-locking mechanics for horizontal item-action swipes
- * (`swipeReply`, `swipeRow`).
+ * Shared touch tracking for row actions, chat replies and Now Playing artwork.
  *
  * Touch events rather than pointer events: `touch-action: pan-y pinch-zoom` still lets iOS scroll a
  * sideways swipe that drifts slightly down and cancel the pointer mid-gesture. A non-passive
@@ -25,9 +24,7 @@ export type HorizontalSwipeMove = {
   sign: SwipeSign;
 };
 
-export type HorizontalSwipeEnd = {
-  travel: number;
-  armed: boolean;
+export type HorizontalSwipeEnd = HorizontalSwipeMove & {
   /** Release velocity along the swipe direction in px/ms (from the last two samples). */
   vx: number;
   /** Time in ms between the last touchmove sample and touchend/touchcancel. */
@@ -42,8 +39,10 @@ export type HorizontalSwipeCancel = {
 };
 
 export type HorizontalSwipeConfig = {
-  /** Swipe direction: `1` for rightward (leading), `-1` for leftward (trailing). */
-  sign: () => SwipeSign;
+  /** With 'both', sign follows the finger across the start point and travel is absolute. */
+  sign: () => SwipeSign | 'both';
+  /** Match an enclosing gesture's decision point when the two share a touch surface. */
+  slop?: number;
   /** Travel distance in px at which the gesture becomes armed. */
   commitDistance: () => number;
   /** When true, no gestures start and `touchAction` is restored. */
@@ -52,7 +51,7 @@ export type HorizontalSwipeConfig = {
   isBusy?: () => boolean;
   /** Called when a valid single-finger touch starts (before slop/axis decision). */
   onStart?: () => void;
-  /** Called once the gesture crosses `SLOP` along the configured horizontal direction. */
+  /** Called once the gesture crosses the slop along the configured horizontal direction. */
   onDecide?: () => void;
   /** Called whenever `armed` flips during an active swipe. */
   onArmedChange?: (armed: boolean) => void;
@@ -78,6 +77,7 @@ type ActiveGesture = {
   x0: number;
   y0: number;
   decided: boolean;
+  sign: SwipeSign;
   travel: number;
   armed: boolean;
   /** The last sample, for the two-sample release velocity. */
@@ -165,7 +165,7 @@ export function createHorizontalSwipe(
     if (config.isBusy?.()) return;
     const touch = e.touches[0];
     // The installed app's edge swipe back owns a touch that starts at the left edge.
-    if (config.sign() === 1 && touch.clientX <= EDGE) return;
+    if (config.sign() !== -1 && touch.clientX <= EDGE) return;
     swallowClick = false;
     config.onStart?.();
     gesture = {
@@ -173,6 +173,7 @@ export function createHorizontalSwipe(
       x0: touch.clientX,
       y0: touch.clientY,
       decided: false,
+      sign: 1,
       travel: 0,
       armed: false,
       x: touch.clientX,
@@ -184,11 +185,13 @@ export function createHorizontalSwipe(
   function onTouchMove(e: TouchEvent) {
     const g = gesture;
     if (!g) return;
+    if (e.touches.length > 1) return cancel();
     const touch = findTouch(e.changedTouches, g.id);
     if (!touch) return;
     const dx = touch.clientX - g.x0;
     const dy = touch.clientY - g.y0;
-    const sign = config.sign();
+    const direction = config.sign();
+    const sign = direction === 'both' ? (dx < 0 ? -1 : 1) : direction;
     const travel = dx * sign;
     if (!g.decided) {
       // Ours only when it moves sideways, the right way, before it moves down.
@@ -198,8 +201,8 @@ export function createHorizontalSwipe(
       // vertical scroll whose first sample jitters a pixel the right way must still scroll.
       const clearlySideways = travel >= 4 && Math.abs(dx) >= 2 * Math.abs(dy);
       if (clearlySideways && e.cancelable) e.preventDefault();
-      if (Math.hypot(dx, dy) < SLOP) return;
-      if (!sideways) {
+      if (Math.hypot(dx, dy) < (config.slop ?? SLOP)) return;
+      if (!sideways || !e.cancelable) {
         gesture = null;
         return;
       }
@@ -211,6 +214,7 @@ export function createHorizontalSwipe(
     if (dt > 0) g.vx = ((touch.clientX - g.x) * sign) / dt;
     g.x = touch.clientX;
     g.t = e.timeStamp;
+    g.sign = sign;
     g.travel = travel;
     const armed = travel >= config.commitDistance();
     if (armed !== g.armed) {
@@ -228,6 +232,7 @@ export function createHorizontalSwipe(
     swallowClick = true;
     armSwallowExpiry();
     config.onEnd({
+      sign: g.sign,
       travel: g.travel,
       armed: g.armed,
       vx: g.vx,
