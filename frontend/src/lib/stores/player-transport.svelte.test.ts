@@ -103,6 +103,34 @@ async function freshStore() {
 /** Let loadAndPlay's awaited range probe settle. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
+describe('previewStep', () => {
+  it('previews the live queue, including a Play next insertion, without starting it', async () => {
+    const player = await freshStore();
+    await player.startQueue(QUEUE, 1);
+    expect(player.previewStep('next')?.id).toBe(3);
+    player.addToQueue(song(4), 'next');
+    expect(player.previewStep('next')?.id).toBe(4);
+    expect(player.currentSong?.id).toBe(2);
+    player.playNext();
+    await settle();
+    expect(player.currentSong?.id).toBe(4);
+    expect(player.previewStep('previous')?.id).toBe(2);
+    expect(player.previewStep('next')?.id).toBe(3);
+  });
+
+  it('shows no adjacent song for a restart or an empty tail', async () => {
+    const player = await freshStore();
+    await player.startQueue(QUEUE);
+    expect(player.previewStep('previous')).toBeNull();
+    await player.startQueue(QUEUE, 2);
+    expect(player.previewStep('next')).toBeNull();
+    audio.currentTime = 3;
+    expect(player.previewStep('previous')?.id).toBe(2);
+    audio.currentTime = 3.1;
+    expect(player.previewStep('previous')).toBeNull();
+  });
+});
+
 describe('playPrevious', () => {
   it('restarts the current track once it is more than 3s in', async () => {
     const player = await freshStore();
