@@ -59,7 +59,7 @@
       class="relative select-none"
       use:artworkSwipe={{
         songId: active ? (playerStore.currentSong?.id ?? null) : null,
-        loading: playerStore.loadingSong !== null,
+        loadingSongId: playerStore.loadingSong?.id ?? null,
         onstart: () => (held = covers(true)),
         hasPreview: (direction) => Boolean(held?.[direction]),
         onstep: step,

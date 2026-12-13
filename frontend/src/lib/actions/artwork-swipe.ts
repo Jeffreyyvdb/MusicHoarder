@@ -4,9 +4,12 @@ import { prefersReducedMotion } from '#lib/motion.ts';
 
 type Step = 'next' | 'previous';
 
+/** A deliberate flick toward the next cover or back toward the current one, in px/ms. */
+const FLICK_SPEED = 0.5;
+
 type ArtworkSwipe = {
   songId: number | null;
-  loading: boolean;
+  loadingSongId: number | null;
   onstart: () => void;
   hasPreview: (step: Step) => boolean;
   /** Run the transport command. Return true if the previewed cover is coming in. */
@@ -32,13 +35,15 @@ export function artworkSwipe(rail: HTMLElement, options: ArtworkSwipe) {
 
   function rest() {
     // The browser may still be checking the stream. Hold the preview until it succeeds or fails.
-    if (goal && options.loading) return;
+    if (goal && options.loadingSongId !== null) return;
     goal = 0;
     paint(0);
     options.onrest();
   }
 
   function settle(target = 0, speed = 0) {
+    cancelAnimationFrame(frame);
+    frame = 0;
     goal = target;
     if (prefersReducedMotion() || offset === goal) {
       paint(goal);
@@ -70,7 +75,9 @@ export function artworkSwipe(rail: HTMLElement, options: ArtworkSwipe) {
   const swipe = createHorizontalSwipe(rail, {
     sign: () => 'both',
     slop: DRAG_SLOP,
-    isDisabled: () => options.songId === null || options.loading,
+    requireCancelable: true,
+    // The preview and the loaded song can disagree until the browser accepts the new stream.
+    isDisabled: () => options.songId === null || options.loadingSongId !== null,
     commitDistance: () => Math.max(48, width * 0.25),
     onDecide() {
       // Catch a settling cover at its current position, relative to the now-active song.
@@ -82,15 +89,15 @@ export function artworkSwipe(rail: HTMLElement, options: ArtworkSwipe) {
       options.onstart();
     },
     onMove({ sign, travel }) {
-      const x = origin + sign * travel;
-      const preview = options.hasPreview(x < 0 ? 'next' : 'previous');
-      paint(preview ? Math.max(-width, Math.min(width, x)) : x * 0.2);
+      const preview = options.hasPreview(sign < 0 ? 'next' : 'previous');
+      const x = origin + sign * travel * (preview ? 1 : 0.2);
+      paint(Math.max(-width, Math.min(width, x)));
     },
     onEnd({ sign, travel, armed, vx, sinceLastMove, cancelled }) {
       const velocity = sinceLastMove < 80 ? vx : 0;
-      const flick = travel >= 28 && velocity >= 0.5;
+      const flick = travel >= 28 && velocity >= FLICK_SPEED;
       const step = sign < 0 ? 'next' : 'previous';
-      if (!cancelled && (armed || flick) && options.onstep(step)) {
+      if (!cancelled && velocity > -FLICK_SPEED && (armed || flick) && options.onstep(step)) {
         settle(sign * width, velocity);
       } else {
         settle();
@@ -102,9 +109,14 @@ export function artworkSwipe(rail: HTMLElement, options: ArtworkSwipe) {
   return {
     update(next: ArtworkSwipe) {
       if (next.songId !== options.songId) swipe.cancel();
+      const pending = options.loadingSongId;
       options = next;
       swipe.update();
-      if (goal && !frame && !options.loading) rest();
+      if (!goal || next.loadingSongId !== null) return;
+      // A failed probe leaves the old song loaded. Return from the visible offset, even
+      // if the spring is still moving. A second copy of the same song can succeed.
+      if (pending !== null && next.songId !== null && next.songId !== pending) settle();
+      else if (!frame) rest();
     },
     destroy() {
       cancelAnimationFrame(frame);

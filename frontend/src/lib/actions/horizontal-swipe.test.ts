@@ -32,10 +32,15 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function touch(type: string, x: number, y: number, { ms = 16, fingers = 1, id = 3 } = {}): Event {
+function touch(
+  type: string,
+  x: number,
+  y: number,
+  { ms = 16, fingers = 1, id = 3, cancelable = true } = {}
+): Event {
   clock += ms;
   const t = { identifier: id, clientX: x, clientY: y };
-  const e = new Event(type, { cancelable: true });
+  const e = new Event(type, { cancelable });
   const lifted = type === 'touchend' || type === 'touchcancel';
   Object.defineProperty(e, 'timeStamp', { value: clock });
   return Object.assign(e, {
@@ -123,6 +128,20 @@ describe('contentChildren', () => {
 });
 
 describe('createHorizontalSwipe', () => {
+  it('keeps row and reply swipes after scroll drift but lets artwork yield to scrolling', () => {
+    for (const requireCancelable of [undefined, true]) {
+      const { controller, onEnd } = attach({ requireCancelable });
+      node.dispatchEvent(touch('touchstart', 100, 200));
+      node.dispatchEvent(touch('touchmove', 106, 204));
+      node.dispatchEvent(touch('touchmove', 111, 207, { cancelable: false }));
+      node.dispatchEvent(touch('touchmove', 220, 216, { cancelable: false }));
+      node.dispatchEvent(touch('touchend', 220, 216));
+      if (requireCancelable) expect(onEnd).not.toHaveBeenCalled();
+      else expect(onEnd).toHaveBeenCalledWith(expect.objectContaining({ armed: true }));
+      controller.destroy();
+    }
+  });
+
   it('locks scroll before SLOP only when movement is clearly sideways', () => {
     const { onDecide } = attach();
     node.dispatchEvent(touch('touchstart', 100, 200, { ms: 0 }));

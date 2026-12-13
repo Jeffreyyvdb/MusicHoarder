@@ -47,7 +47,7 @@ function touch(type: string, dx = 0, dy = 0, ms = 16, fingers = 1) {
 function attach() {
   const options = {
     songId: 1,
-    loading: false,
+    loadingSongId: null,
     onstart: vi.fn(),
     hasPreview: vi.fn(() => true),
     onstep: vi.fn(() => true),
@@ -111,6 +111,17 @@ describe('Now Playing artwork', () => {
     expect(options.onstep).not.toHaveBeenCalled();
   });
 
+  it('cancels a long drag when the finger flicks back toward the current cover', () => {
+    const { options } = attach();
+    touch('touchstart');
+    touch('touchmove', -300);
+    touch('touchmove', -110);
+    touch('touchend', -110);
+    vi.advanceTimersByTime(500);
+    expect(options.onstep).not.toHaveBeenCalled();
+    expect(rail.style.transform).toBe('');
+  });
+
   it('springs back on cancellation, a second finger, or a track change mid-drag', () => {
     const { options, action } = attach();
     for (const cancel of [
@@ -153,14 +164,39 @@ describe('Now Playing artwork', () => {
     touch('touchstart');
     touch('touchmove', -160, 0, 300);
     touch('touchend', -160);
-    action.update({ ...options, loading: true });
+    action.update({ ...options, loadingSongId: 2 });
     vi.advanceTimersByTime(500);
     expect(rail.style.transform).toBe('translate3d(-400px, 0, 0)');
     expect(options.onrest).not.toHaveBeenCalled();
+    touch('touchstart');
+    touch('touchmove', -180);
+    touch('touchend', -180);
+    expect(options.onstep).toHaveBeenCalledOnce();
     action.update({ ...options, songId: 2 });
     expect(rail.style.transform).toBe('');
     expect(options.onrest).toHaveBeenCalledOnce();
   });
+
+  it.each([64, 500])(
+    'springs back from the visible offset if loading fails after %i ms',
+    (delay) => {
+      const { action, options } = attach();
+      touch('touchstart');
+      touch('touchmove', -160);
+      touch('touchend', -160);
+      action.update({ ...options, loadingSongId: 2 });
+      vi.advanceTimersByTime(delay);
+      const before = rail.style.transform;
+      action.update(options);
+      expect(rail.style.transform).toBe(before);
+      vi.advanceTimersByTime(64);
+      expect(rail.style.transform).not.toBe('');
+      expect(rail.style.transform).not.toBe(before);
+      vi.advanceTimersByTime(400);
+      expect(rail.style.transform).toBe('');
+      expect(options.onrest).toHaveBeenCalledOnce();
+    }
+  );
 
   it('can catch a fast slide without overshooting or letting the old animation reset a new drag', () => {
     const { action, options } = attach();

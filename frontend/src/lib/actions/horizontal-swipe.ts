@@ -43,6 +43,8 @@ export type HorizontalSwipeConfig = {
   sign: () => SwipeSign | 'both';
   /** Match an enclosing gesture's decision point when the two share a touch surface. */
   slop?: number;
+  /** Yield to an already-scrolling browser. Row actions still accept a little scroll drift. */
+  requireCancelable?: boolean;
   /** Travel distance in px at which the gesture becomes armed. */
   commitDistance: () => number;
   /** When true, no gestures start and `touchAction` is restored. */
@@ -202,7 +204,7 @@ export function createHorizontalSwipe(
       const clearlySideways = travel >= 4 && Math.abs(dx) >= 2 * Math.abs(dy);
       if (clearlySideways && e.cancelable) e.preventDefault();
       if (Math.hypot(dx, dy) < (config.slop ?? SLOP)) return;
-      if (!sideways || !e.cancelable) {
+      if (!sideways || (config.requireCancelable && !e.cancelable)) {
         gesture = null;
         return;
       }
