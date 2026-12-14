@@ -110,8 +110,8 @@ app.build_configurations.each do |config|
   settings = config.build_settings
   settings['PRODUCT_BUNDLE_IDENTIFIER'] = '$(MH_BUNDLE_ID)'
   settings['CODE_SIGN_ENTITLEMENTS'] = 'App/App.entitlements'
-  # The intent the widget's buttons run is compiled into the app, which still starts on iOS 15,
-  # where the AppIntents framework does not exist.
+  # The intent the widget's buttons run is compiled into the app, which still starts on iOS 16,
+  # where the iOS 17 AppIntents symbols must be weakly linked.
   settings['OTHER_LDFLAGS'] = ['$(inherited)', '-weak_framework', 'AppIntents']
 end
 
@@ -150,7 +150,7 @@ widget_settings = {
   'CURRENT_PROJECT_VERSION' => '1',
   'GENERATE_INFOPLIST_FILE' => 'NO',
   'INFOPLIST_FILE' => 'Widgets/Info.plist',
-  # Interactive widgets (a button that runs an intent) start with iOS 17. The app stays on 15:
+  # Interactive widgets (a button that runs an intent) start with iOS 17. The app stays on 16:
   # an older iPhone gets the app without its widgets.
   'IPHONEOS_DEPLOYMENT_TARGET' => '17.0',
   'LD_RUNPATH_SEARCH_PATHS' => ['$(inherited)', '@executable_path/Frameworks', '@executable_path/../../Frameworks'],
@@ -237,7 +237,7 @@ dangling = text.scan(/\b[0-9A-F]{24}\b/).uniq - defined
 abort("The project names objects it does not hold: #{dangling.join(', ')}") unless dangling.empty?
 
 first_target = text[/IPHONEOS_DEPLOYMENT_TARGET = ([0-9.]+)/, 1]
-unless first_target == '15.0'
+unless first_target == '16.0'
   abort("The first deployment target in the file is #{first_target}: `cap sync` would write it into CapApp-SPM.")
 end
 

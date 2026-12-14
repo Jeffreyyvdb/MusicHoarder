@@ -120,11 +120,7 @@ public class PushPlugin: CAPPlugin, CAPBridgedPlugin, NotificationHandlerProtoco
     @objc func setBadge(_ call: CAPPluginCall) {
         let count = max(0, call.getInt("count") ?? 0)
         DispatchQueue.main.async {
-            if #available(iOS 16.0, *) {
-                UNUserNotificationCenter.current().setBadgeCount(count, withCompletionHandler: nil)
-            } else {
-                UIApplication.shared.applicationIconBadgeNumber = count
-            }
+            UNUserNotificationCenter.current().setBadgeCount(count, withCompletionHandler: nil)
             call.resolve()
         }
     }

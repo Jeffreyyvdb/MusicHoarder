@@ -433,7 +433,7 @@ into `project.pbxproj` by `scripts/add-widget-target.rb` (`gem install xcodeproj
 `ruby scripts/add-widget-target.rb`; a second run changes nothing). Add a source file to the
 extension there, or in Xcode. One thing to keep: `bun run sync` reads the first
 `IPHONEOS_DEPLOYMENT_TARGET` in that file for the generated `CapApp-SPM/Package.swift`, so the
-app's 15.0 has to stay above the extension's 17.0. The script checks it.
+app's 16.0 has to stay above the extension's 17.0. The script checks it.
 
 ### What only an iPhone proves
 
