@@ -1,10 +1,4 @@
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
-using MusicHoarder.Api.AppleMusic;
-using MusicHoarder.Api.CoverArtArchive;
-using MusicHoarder.Api.Deezer;
 using MusicHoarder.Api.Enrichment;
-using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.Spotify;
 
@@ -61,7 +55,6 @@ public sealed class ExternalCoverArtFetcher : IExternalCoverArtFetcher
     private readonly IProviderRegistry _providerRegistry;
     private readonly ILogger<ExternalCoverArtFetcher> _logger;
 
-    [ActivatorUtilitiesConstructor]
     public ExternalCoverArtFetcher(
         IEnumerable<ICoverArtProvider> providers,
         ISpotifyAppCredentialsProvider spotifyCredentials,
@@ -71,33 +64,6 @@ public sealed class ExternalCoverArtFetcher : IExternalCoverArtFetcher
         _providers = providers.ToList();
         _spotifyCredentials = spotifyCredentials;
         _providerRegistry = providerRegistry;
-        _logger = logger;
-    }
-
-    /// <summary>
-    /// Direct constructor used by legacy tests that wire the four upstream clients manually without DI.
-    /// </summary>
-    public ExternalCoverArtFetcher(
-        ICoverArtArchiveClient coverArtArchive,
-        ISpotifyCatalogSearchService spotifyCatalog,
-        ISpotifyAppCredentialsProvider spotifyCredentials,
-        IDeezerCatalogService deezer,
-        IAppleMusicCatalogService appleMusic,
-        HttpClient imageHttpClient,
-        IOptions<MusicEnricherOptions> options,
-        ILogger<ExternalCoverArtFetcher> logger,
-        IProviderRegistry? providerRegistry = null)
-    {
-        var downloader = new CoverImageDownloader(imageHttpClient, options, NullLogger<CoverImageDownloader>.Instance);
-        _providers =
-        [
-            new SpotifyCoverArtProvider(spotifyCatalog, spotifyCredentials, downloader),
-            new CoverArtArchiveCoverProvider(coverArtArchive, downloader),
-            new DeezerCoverArtProvider(deezer, downloader),
-            new AppleMusicCoverArtProvider(appleMusic, downloader),
-        ];
-        _spotifyCredentials = spotifyCredentials;
-        _providerRegistry = providerRegistry ?? CreateDefaultRegistry(options);
         _logger = logger;
     }
 
@@ -148,9 +114,6 @@ public sealed class ExternalCoverArtFetcher : IExternalCoverArtFetcher
         return new ExternalCoverArtFetchResult(cover, failed);
     }
 
-    internal static string UpgradeItunesArtworkUrl(string url) =>
-        AppleMusicCoverArtProvider.UpgradeItunesArtworkUrl(url);
-
     private async Task<(FetchedCoverArt? Cover, bool Failed)> TryProviderAsync(
         string source, Func<Task<FetchedCoverArt?>> fetch)
     {
@@ -173,15 +136,4 @@ public sealed class ExternalCoverArtFetcher : IExternalCoverArtFetcher
             return (null, true);
         }
     }
-
-    private static StaticProviderRegistry CreateDefaultRegistry(IOptions<MusicEnricherOptions> options) =>
-        new StaticProviderRegistry()
-            .Register(ProviderModuleIds.CoverSpotify, ProviderCategory.AlbumCover, 100,
-                options.Value.EnableExternalCoverArtFetch && options.Value.EnableSpotifyCovers)
-            .Register(ProviderModuleIds.CoverArtArchive, ProviderCategory.AlbumCover, 200,
-                options.Value.EnableExternalCoverArtFetch && options.Value.EnableCoverArtArchiveCovers)
-            .Register(ProviderModuleIds.CoverDeezer, ProviderCategory.AlbumCover, 300,
-                options.Value.EnableExternalCoverArtFetch && options.Value.EnableDeezerCovers)
-            .Register(ProviderModuleIds.CoverAppleMusic, ProviderCategory.AlbumCover, 400,
-                options.Value.EnableExternalCoverArtFetch && options.Value.EnableAppleMusicCovers);
 }

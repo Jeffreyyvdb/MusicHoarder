@@ -6,6 +6,7 @@ using MusicHoarder.Api.CoverArtArchive;
 using MusicHoarder.Api.Deezer;
 using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Options;
+using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.Spotify;
 
 namespace MusicHoarder.Api.Tests.Artwork;
@@ -338,7 +339,7 @@ public class ExternalCoverArtFetcherTests
     [InlineData("https://is1.example/x/100x100bb.png", "https://is1.example/x/3000x3000bb.png")]
     [InlineData("https://is1.example/x/600x600bb.jpg", "https://is1.example/x/600x600bb.jpg")]
     public void UpgradeItunesArtworkUrlRewritesOnlyTheThumbnailSegment(string input, string expected)
-        => Assert.Equal(expected, ExternalCoverArtFetcher.UpgradeItunesArtworkUrl(input));
+        => Assert.Equal(expected, AppleMusicCoverArtProvider.UpgradeItunesArtworkUrl(input));
 
     private static ExternalCoverArtFetcher CreateFetcher(
         StubCaa caa,
@@ -357,13 +358,33 @@ public class ExternalCoverArtFetcherTests
         };
         configure?.Invoke(options);
 
-        return new ExternalCoverArtFetcher(
-            caa,
-            spotify ?? new StubSpotifyCatalog(),
-            new StubCredentials(spotifyCredentials),
-            deezer, apple,
+        var wrappedOptions = Microsoft.Extensions.Options.Options.Create(options);
+        var credentials = new StubCredentials(spotifyCredentials);
+        var downloader = new CoverImageDownloader(
             new HttpClient(http ?? new UrlKeyedImageHandler()),
-            Microsoft.Extensions.Options.Options.Create(options),
+            wrappedOptions,
+            NullLogger<CoverImageDownloader>.Instance);
+        ICoverArtProvider[] providers =
+        [
+            new SpotifyCoverArtProvider(spotify ?? new StubSpotifyCatalog(), credentials, downloader),
+            new CoverArtArchiveCoverProvider(caa, downloader),
+            new DeezerCoverArtProvider(deezer, downloader),
+            new AppleMusicCoverArtProvider(apple, downloader),
+        ];
+        var registry = new StaticProviderRegistry()
+            .Register(ProviderModuleIds.CoverSpotify, ProviderCategory.AlbumCover, 100,
+                options.EnableExternalCoverArtFetch && options.EnableSpotifyCovers)
+            .Register(ProviderModuleIds.CoverArtArchive, ProviderCategory.AlbumCover, 200,
+                options.EnableExternalCoverArtFetch && options.EnableCoverArtArchiveCovers)
+            .Register(ProviderModuleIds.CoverDeezer, ProviderCategory.AlbumCover, 300,
+                options.EnableExternalCoverArtFetch && options.EnableDeezerCovers)
+            .Register(ProviderModuleIds.CoverAppleMusic, ProviderCategory.AlbumCover, 400,
+                options.EnableExternalCoverArtFetch && options.EnableAppleMusicCovers);
+
+        return new ExternalCoverArtFetcher(
+            providers,
+            credentials,
+            registry,
             NullLogger<ExternalCoverArtFetcher>.Instance);
     }
 
