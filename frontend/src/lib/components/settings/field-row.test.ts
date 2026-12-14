@@ -67,19 +67,23 @@ describe('field-wiring helpers', () => {
 
   it('validates PeopleCard grant fields per scope', () => {
     expect(validateGrantFields('album', '', '')).toEqual({
-      artistError: 'Enter the artist name.',
-      albumError: 'Enter the album title.'
+      artistError: null,
+      albumError: 'Pick an album from your library.'
     });
     expect(validateGrantFields('album', 'Daft Punk', '  ')).toEqual({
       artistError: null,
-      albumError: 'Enter the album title.'
+      albumError: 'Pick an album from your library.'
+    });
+    expect(validateGrantFields('album', '  ', 'Discovery')).toEqual({
+      artistError: null,
+      albumError: 'Pick an album from your library.'
     });
     expect(validateGrantFields('album', 'Daft Punk', 'Discovery')).toEqual({
       artistError: null,
       albumError: null
     });
     expect(validateGrantFields('artist', '', '')).toEqual({
-      artistError: 'Enter the artist name.',
+      artistError: 'Pick an artist from your library.',
       albumError: null
     });
     expect(validateGrantFields('artist', 'Daft Punk', '')).toEqual({
