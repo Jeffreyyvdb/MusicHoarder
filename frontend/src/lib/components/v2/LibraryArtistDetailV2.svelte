@@ -1,7 +1,8 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { page } from '$app/state';
-  import { Heart } from '@lucide/svelte';
+  import { Disc3, Heart } from '@lucide/svelte';
+  import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
@@ -33,6 +34,7 @@
     type ApiSong,
     type ArtistRelease
   } from '#lib/api-client.ts';
+  import { applyBrowseFilter } from '#lib/browse-filter.ts';
   import { formatCount, formatDuration } from '#lib/formatters.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { canRequestMusic } from '#lib/auth/capabilities.ts';
@@ -272,8 +274,14 @@
     const tracks = `${artistSongs.length} track${artistSongs.length === 1 ? '' : 's'}`;
     return `${albums} · ${tracks}${unreleasedActive ? ' · Unreleased only' : ''}`;
   });
+  /** Whether the user owns at least one built track by this artist in the unfiltered library. */
+  const ownsArtistInLibrary = $derived(
+    artistSongs.length > 0 ||
+      (unreleasedActive &&
+        applyBrowseFilter(songsStore.builtSongs, { artist: artistName }).length > 0)
+  );
   /** Loaded, and none of this artist's songs are here: a followed artist's page is catalog only. */
-  const ownsNothing = $derived(artistSongs.length === 0 && !artistPending && !albumFilterError);
+  const ownsNothing = $derived(!ownsArtistInLibrary && !artistPending && !albumFilterError);
   /** The hero's line: what you have of them (or that you have nothing yet), and the follow. */
   const heroMeta = $derived.by(() => {
     const following = showCatalog && artistPage.data?.follow ? 'Following' : null;
@@ -380,6 +388,19 @@
       onplay={() => playQueue(list, index, playbackSource)}
     />
   </li>
+{/snippet}
+
+{#snippet artistAlbumsEmpty()}
+  {#if unreleasedActive && !ownsNothing}
+    <EmptyState
+      icon={Disc3}
+      title="No unreleased releases for this artist"
+      hint={`${artistName} has releases in your library, but none match Unreleased only.`}
+      action={{ label: 'Show all releases', onclick: () => onUnreleasedOnlyChange(false) }}
+    />
+  {:else}
+    <EmptyState icon={Disc3} title="No albums" />
+  {/if}
 {/snippet}
 
 <!-- Artist view: a pushed page (Back → wherever you came from, else Artists). -->
@@ -601,6 +622,7 @@
             statuses={albumStatuses}
             menu
             showArtistLink={false}
+            empty={artistAlbumsEmpty}
           />
         </div>
       </section>
