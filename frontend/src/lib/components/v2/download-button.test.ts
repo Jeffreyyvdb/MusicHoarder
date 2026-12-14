@@ -135,6 +135,26 @@ describe('DownloadButton', () => {
     const { body } = render(DownloadButton, { props: { collection, songs } });
     expect(body).toContain('data-download-state="partial-error"');
     expect(body).toContain('Not enough space on iPhone, 2 of 4 songs downloaded');
+    expect(body).toContain('<circle class="text-warning-text"');
+    expect(body).toContain('bg-warning');
+    expect(body).toContain('text-black');
+    expect(body).not.toContain('<circle class="text-warning"');
+    expect(body).not.toContain('text-white');
+  });
+
+  it('renders high-contrast destructive ring and badge classes for error-severity partial failures', () => {
+    setLibrary([
+      { id: 1, state: 'ready' },
+      { id: 2, state: 'ready' },
+      { id: 3, state: 'failed', failure: 'network' },
+      { id: 4, state: 'failed', failure: 'server' }
+    ]);
+    const { body } = render(DownloadButton, { props: { collection, songs } });
+    expect(body).toContain('data-download-state="partial-error"');
+    expect(body).toContain('Connection interrupted, 2 of 4 songs downloaded');
+    expect(body).toContain('<circle class="text-destructive-text"');
+    expect(body).toContain('bg-destructive text-destructive-foreground');
+    expect(body).not.toContain('<circle class="text-destructive"');
   });
 
   it('renders update state when partial has newly added unfetched songs and no failures', () => {
