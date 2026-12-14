@@ -161,6 +161,12 @@ const count = (songs) => (songs === 1 ? '1 song' : `${songs} songs`);
 
 const openSongs = () => collections.find((collection) => collection.id === openId)?.songs ?? [];
 
+function cancelScrub() {
+  if (!scrubbing) return;
+  scrubbing = false;
+  drawPlayer();
+}
+
 function wirePlayer() {
   byId('back').addEventListener('click', () => {
     openId = null;
@@ -178,11 +184,6 @@ function wirePlayer() {
     if (!scrubbing) return;
     scrubbing = false;
     player?.seek(Number(scrubber.value));
-  };
-  const cancelScrub = () => {
-    if (!scrubbing) return;
-    scrubbing = false;
-    drawPlayer();
   };
   scrubber.addEventListener('input', () => {
     scrubbing = true;
@@ -213,7 +214,7 @@ function drawPlayer() {
     activeSongId = songId;
     scrubbing = false;
   }
-  const visible = Boolean(song) && byId('connect').hidden;
+  const visible = Boolean(song && byId('connect').hidden);
   byId('player').hidden = !visible;
   document.body.classList.toggle('has-player', visible);
   const notice = visible ? (player?.error ?? null) : null;
