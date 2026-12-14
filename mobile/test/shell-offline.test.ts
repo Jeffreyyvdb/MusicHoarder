@@ -67,6 +67,7 @@ async function mountShell(options: HarnessOptions = {}) {
   const elements = {
     main: makeElement('main', false),
     downloads: makeElement('downloads', true),
+    player: makeElement('player', !musicInUse),
     offline: makeElement('offline', true),
     connect: makeElement('connect', true),
     address: makeElement('address', false),
@@ -283,5 +284,58 @@ describe('mobile/www/index.html server verification', () => {
     expect(fetchCalls).toEqual(['https://music.example.com/manifest.webmanifest']);
     expect(navigatedTo).toEqual([]);
     expect(elements['downloads-retry'].disabled).toBe(false);
+  });
+
+  test('Change server hides #player and Back restores Downloads without #offline flash', async () => {
+    const { elements } = await mountShell({
+      hasDownloads: true,
+      musicInUse: true
+    });
+    expect(elements.downloads.hidden).toBe(false);
+    expect(elements.player.hidden).toBe(false);
+
+    // Track every assignment to offline.hidden to ensure #offline never flashes.
+    let offlineShown = false;
+    let offlineHidden = elements.offline.hidden;
+    Object.defineProperty(elements.offline, 'hidden', {
+      get: () => offlineHidden,
+      set: (value: boolean) => {
+        offlineHidden = value;
+        if (!value) offlineShown = true;
+      }
+    });
+
+    elements['downloads-other'].click();
+    expect(elements.connect.hidden).toBe(false);
+    expect(elements.downloads.hidden).toBe(true);
+    expect(elements.player.hidden).toBe(true);
+    expect(elements.cancel.hidden).toBe(false);
+
+    elements.cancel.click();
+    expect(elements.connect.hidden).toBe(true);
+    expect(elements.downloads.hidden).toBe(false);
+    expect(elements.player.hidden).toBe(false);
+    expect(offlineShown).toBe(false);
+
+    await flush();
+    expect(elements.downloads.hidden).toBe(false);
+    expect(elements.player.hidden).toBe(false);
+    expect(offlineShown).toBe(false);
+  });
+
+  test('Use another server from #offline still returns to #offline on Back', async () => {
+    const { elements } = await mountShell({
+      hasDownloads: false,
+      musicInUse: false
+    });
+    expect(elements.offline.hidden).toBe(false);
+
+    elements.other.click();
+    expect(elements.connect.hidden).toBe(false);
+    expect(elements.offline.hidden).toBe(true);
+
+    elements.cancel.click();
+    expect(elements.connect.hidden).toBe(true);
+    expect(elements.offline.hidden).toBe(false);
   });
 });

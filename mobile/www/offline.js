@@ -49,6 +49,8 @@ let player = null;
 let collections = [];
 /** @type {string | null} */
 let openId = null;
+/** @type {number | null} */
+let activeSongId = null;
 let scrubbing = false;
 
 /** Whether music is loaded here, which a reload of the page would interrupt. */
@@ -169,20 +171,59 @@ function wirePlayer() {
   byId('previous').addEventListener('click', () => player?.previous());
   byId('toggle').addEventListener('click', () => player?.toggle());
   byId('next').addEventListener('click', () => player?.next());
+  byId('player-error-dismiss').addEventListener('click', () => player?.clearError());
+  byId('player-error-retry').addEventListener('click', () => player?.retry());
   const scrubber = byIdAs('scrubber', HTMLInputElement);
-  scrubber.addEventListener('input', () => {
-    scrubbing = true;
-  });
-  scrubber.addEventListener('change', () => {
+  const commitScrub = () => {
+    if (!scrubbing) return;
     scrubbing = false;
     player?.seek(Number(scrubber.value));
+  };
+  const cancelScrub = () => {
+    if (!scrubbing) return;
+    scrubbing = false;
+    drawPlayer();
+  };
+  scrubber.addEventListener('input', () => {
+    scrubbing = true;
+    const preview = Number(scrubber.value);
+    byId('time-elapsed').textContent = clock(preview);
+    if (player) {
+      scrubber.setAttribute('aria-valuetext', `${clock(preview)} of ${clock(player.duration)}`);
+    }
   });
+  scrubber.addEventListener('pointerup', commitScrub);
+  scrubber.addEventListener('touchend', commitScrub);
+  scrubber.addEventListener('change', () => {
+    if (scrubbing) {
+      commitScrub();
+    } else if (player?.current && Math.round(player.position) !== Number(scrubber.value)) {
+      player.seek(Number(scrubber.value));
+    }
+  });
+  scrubber.addEventListener('pointercancel', cancelScrub);
+  scrubber.addEventListener('touchcancel', cancelScrub);
+  scrubber.addEventListener('blur', cancelScrub);
 }
 
 function drawPlayer() {
   const song = player?.current;
-  byId('player').hidden = !song;
-  document.body.classList.toggle('has-player', Boolean(song));
+  const songId = song?.id ?? null;
+  if (songId !== activeSongId) {
+    activeSongId = songId;
+    scrubbing = false;
+  }
+  const visible = Boolean(song) && byId('connect').hidden;
+  byId('player').hidden = !visible;
+  document.body.classList.toggle('has-player', visible);
+  const notice = visible ? (player?.error ?? null) : null;
+  const banner = byId('player-error');
+  banner.hidden = !notice;
+  document.body.classList.toggle('has-player-error', Boolean(notice));
+  if (notice) {
+    byId('player-error-text').textContent = notice.message;
+    byId('player-error-retry').hidden = notice.kind !== 'stopped';
+  }
   if (!player || !song) return;
   byId('now-title').textContent = song.title;
   byId('now-artist').textContent = song.artist;
@@ -191,6 +232,7 @@ function drawPlayer() {
   byId('icon-play').toggleAttribute('hidden', player.playing);
   byId('icon-pause').toggleAttribute('hidden', !player.playing);
   byIdAs('next', HTMLButtonElement).disabled = !player.hasNext;
+  byId('time-duration').textContent = clock(player.duration);
   if (!scrubbing) {
     const scrubber = byIdAs('scrubber', HTMLInputElement);
     scrubber.max = String(Math.max(1, Math.round(player.duration)));
@@ -199,6 +241,7 @@ function drawPlayer() {
       'aria-valuetext',
       `${clock(player.position)} of ${clock(player.duration)}`
     );
+    byId('time-elapsed').textContent = clock(player.position);
   }
   markPlaying();
 }
