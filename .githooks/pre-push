@@ -246,6 +246,7 @@ if ((${#frontend[@]} || frontend_deleted_code)); then
         step lint-markup bun oxlint/svelte-markup.mjs "${svelte[@]}" || frontend_failed=1
       fi
       step typecheck typecheck || frontend_failed=1
+      step typecheck-sw node_modules/.bin/tsrs --noEmit -p src/service-worker/tsconfig.json --pretty false || frontend_failed=1
     fi
   fi
 fi
