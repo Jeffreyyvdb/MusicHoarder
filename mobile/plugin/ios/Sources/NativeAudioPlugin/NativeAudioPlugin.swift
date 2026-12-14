@@ -50,7 +50,7 @@ public class NativeAudioPlugin: CAPPlugin, CAPBridgedPlugin, AudioEngineDelegate
         NotificationCenter.default.addObserver(
             forName: ShellServerPlugin.changedNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            SkipOutbox.forThisApp()?.forgetAll()
+            SkipOutboxCoordinator.shared.forgetAll()
             guard let self, let engine = self.engine else { return }
             engine.shutdown()
             self.engine = nil
@@ -182,22 +182,20 @@ public class NativeAudioPlugin: CAPPlugin, CAPBridgedPlugin, AudioEngineDelegate
     }
 
     @objc func pendingSkips(_ call: CAPPluginCall) {
-        DispatchQueue.main.async {
-            call.resolve(["skips": SkipOutbox.forThisApp()?.pending() ?? []])
+        SkipOutboxCoordinator.shared.pending { skips in
+            call.resolve(["skips": skips])
         }
     }
 
     @objc func clearSkips(_ call: CAPPluginCall) {
         let ids = call.getArray("ids")?.compactMap { $0 as? String } ?? []
-        DispatchQueue.main.async {
-            SkipOutbox.forThisApp()?.forget(ids: ids)
+        SkipOutboxCoordinator.shared.forget(ids: ids) {
             call.resolve()
         }
     }
 
     @objc func forgetSkips(_ call: CAPPluginCall) {
-        DispatchQueue.main.async {
-            SkipOutbox.forThisApp()?.forgetAll()
+        SkipOutboxCoordinator.shared.forgetAll {
             call.resolve()
         }
     }

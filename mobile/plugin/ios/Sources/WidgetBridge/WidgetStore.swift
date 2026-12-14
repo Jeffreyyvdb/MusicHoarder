@@ -52,6 +52,12 @@ public struct WidgetStore {
         FileManager.default.fileExists(atPath: url(of: art).path)
     }
 
+    /// Every valid cover currently in `art/`.
+    public func storedArt() -> Set<ArtFile> {
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: artFolder.path)) ?? []
+        return Set(files.compactMap { ArtFile(relativePath: "art/\($0)") })
+    }
+
     // MARK: - Writing (the app process only)
 
     /// False when what is stored already says the same, and nothing was written.
