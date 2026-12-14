@@ -53,6 +53,10 @@ const mockSongsState = {
 
 const mockPlaylistsState = {
   byId: new Map<number, LibraryPlaylist>([[42, testPlaylist]]),
+  isLoading: false,
+  hasLoaded: true,
+  error: null as string | null,
+  load: vi.fn(),
   revalidate: vi.fn(),
   reorder: vi.fn()
 };
@@ -124,10 +128,85 @@ beforeEach(() => {
   mockSongsState.error = null;
   mockSongsState.isLoading = false;
   mockPlaylistsState.byId = new Map<number, LibraryPlaylist>([[42, testPlaylist]]);
+  mockPlaylistsState.isLoading = false;
+  mockPlaylistsState.hasLoaded = true;
+  mockPlaylistsState.error = null;
+  mockPlaylistsState.load.mockReset();
   mockPlaylistsState.reorder.mockReset();
 });
 
 describe('PlaylistDetailV2 error state', () => {
+  it('renders loading spinner before playlists have loaded when there is no error', () => {
+    mockPlaylistsState.byId = new Map();
+    mockPlaylistsState.hasLoaded = false;
+    mockPlaylistsState.isLoading = false;
+    mockPlaylistsState.error = null;
+
+    const { body } = render(PlaylistDetailV2, { props: { id: 42 } });
+
+    expect(body).toContain('role="status"');
+    expect(body).toContain('Loading playlist…');
+    expect(body).not.toContain('role="alert"');
+    expect(body).not.toContain('Playlist not found');
+  });
+
+  it('renders LoadErrorState with Retry when initial playlist load fails', () => {
+    mockPlaylistsState.byId = new Map();
+    mockPlaylistsState.hasLoaded = false;
+    mockPlaylistsState.isLoading = false;
+    mockPlaylistsState.error = 'Service unavailable';
+
+    const { body } = render(PlaylistDetailV2, { props: { id: 42 } });
+
+    expect(body).toContain('role="alert"');
+    expect(body).toContain("Couldn't load playlist");
+    expect(body).toContain('Service unavailable');
+    expect(body).toContain('Retry');
+    expect(body).not.toContain('Loading playlist…');
+    expect(body).not.toContain('Playlist not found');
+  });
+
+  it('keeps LoadErrorState visible with Retry disabled while retrying a failed playlist load', () => {
+    mockPlaylistsState.byId = new Map();
+    mockPlaylistsState.hasLoaded = false;
+    mockPlaylistsState.isLoading = true;
+    mockPlaylistsState.error = 'Service unavailable';
+
+    const { body } = render(PlaylistDetailV2, { props: { id: 42 } });
+
+    expect(body).toContain('role="alert"');
+    expect(body).toContain("Couldn't load playlist");
+    expect(body).toContain('Retry');
+    expect(body).toContain('disabled');
+    expect(body).not.toContain('Loading playlist…');
+  });
+
+  it('renders Playlist not found EmptyState when playlists have loaded and the playlist is missing', () => {
+    mockPlaylistsState.byId = new Map();
+    mockPlaylistsState.hasLoaded = true;
+    mockPlaylistsState.isLoading = false;
+    mockPlaylistsState.error = null;
+
+    const { body } = render(PlaylistDetailV2, { props: { id: 42 } });
+
+    expect(body).toContain('Playlist not found');
+    expect(body).not.toContain('role="alert"');
+    expect(body).not.toContain('Loading playlist…');
+  });
+
+  it('renders Playlist not found EmptyState when a silent refresh fails after playlists have loaded', () => {
+    mockPlaylistsState.byId = new Map();
+    mockPlaylistsState.hasLoaded = true;
+    mockPlaylistsState.isLoading = false;
+    mockPlaylistsState.error = 'Service unavailable';
+
+    const { body } = render(PlaylistDetailV2, { props: { id: 42 } });
+
+    expect(body).toContain('Playlist not found');
+    expect(body).not.toContain('role="alert"');
+    expect(body).not.toContain('Loading playlist…');
+  });
+
   it('renders LoadErrorState with Retry instead of EmptyState when songsStore.error is set and zero songs are loaded', () => {
     mockSongsState.error = 'Service unavailable';
     mockSongsState.isLoading = false;
