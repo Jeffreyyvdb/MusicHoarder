@@ -2,6 +2,7 @@
   import { untrack, type Snippet } from 'svelte';
   import { afterNavigate, beforeNavigate, goto, invalidate } from '$app/navigation';
   import { page } from '$app/state';
+  import { toast } from 'svelte-sonner';
   import LazyOverlay from '#lib/components/LazyOverlay.svelte';
   import AppShellV2 from '#lib/components/v2/AppShellV2.svelte';
   import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
@@ -378,7 +379,12 @@
     if (openingOffline) return;
     openingOffline = true;
     try {
-      await openOfflineDownloads();
+      const opened = await openOfflineDownloads();
+      if (!opened) {
+        toast.error('Couldn’t open your downloads');
+      }
+    } catch {
+      toast.error('Couldn’t open your downloads');
     } finally {
       openingOffline = false;
     }

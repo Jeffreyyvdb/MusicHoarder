@@ -11,6 +11,7 @@ let mockLibrary: DownloadLibrary = {
 
 let canRetryFailed = true;
 
+vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 vi.mock('svelte-sonner', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }));
 vi.mock('#lib/stores/songs.svelte.ts', () => ({
   songsStore: { albums: [], songsById: new Map() }
@@ -51,7 +52,7 @@ beforeEach(() => {
 });
 
 describe('DownloadsCard', () => {
-  it('shows failure summary and interactive Retry failed downloads row when failed > 0', () => {
+  it('shows failure summary and Sign in again row when only auth failures exist', () => {
     mockLibrary = {
       songs: new Map([
         [1, entry('ready', null)],
@@ -66,11 +67,46 @@ describe('DownloadsCard', () => {
     const { body } = render(DownloadsCard);
     expect(body).toContain('2 songs could not be downloaded');
     expect(body).toContain('Session expired — sign in again');
-    expect(body).toContain('Retry failed downloads');
+    expect(body).toContain('Sign in again');
+    expect(body).not.toContain('Retry failed downloads');
     expect(body).toContain('<button');
   });
 
-  it('omits Retry failed downloads row when no songs have failed', () => {
+  it('shows Retry failed downloads row when only non-auth failures exist', () => {
+    mockLibrary = {
+      songs: new Map([
+        [1, entry('ready', null)],
+        [2, entry('failed', 'network')]
+      ]),
+      collections: [{ id: 'album:1', title: 'In Rainbows', subtitle: '', songIds: [1, 2] }],
+      bytes: 42_000_000,
+      waitsForWifi: false
+    };
+
+    const { body } = render(DownloadsCard);
+    expect(body).toContain('1 song could not be downloaded');
+    expect(body).toContain('Retry failed downloads');
+    expect(body).not.toContain('Sign in again');
+  });
+
+  it('shows both Sign in again and Retry failed downloads when auth and non-auth failures coexist', () => {
+    mockLibrary = {
+      songs: new Map([
+        [1, entry('ready', null)],
+        [2, entry('failed', 'auth')],
+        [3, entry('failed', 'network')]
+      ]),
+      collections: [{ id: 'album:1', title: 'In Rainbows', subtitle: '', songIds: [1, 2, 3] }],
+      bytes: 42_000_000,
+      waitsForWifi: false
+    };
+
+    const { body } = render(DownloadsCard);
+    expect(body).toContain('Sign in again');
+    expect(body).toContain('Retry failed downloads');
+  });
+
+  it('omits recovery rows when no songs have failed', () => {
     mockLibrary = {
       songs: new Map([[1, entry('ready', null)]]),
       collections: [{ id: 'album:1', title: 'In Rainbows', subtitle: '', songIds: [1] }],
@@ -80,13 +116,17 @@ describe('DownloadsCard', () => {
 
     const { body } = render(DownloadsCard);
     expect(body).toContain('1 song');
+    expect(body).not.toContain('Sign in again');
     expect(body).not.toContain('Retry failed downloads');
   });
 
-  it('offers no retry on an app build whose plugin cannot do it', () => {
+  it('offers Sign in again for auth failures but no retry on an app build whose plugin cannot retryFailed', () => {
     canRetryFailed = false;
     mockLibrary = {
-      songs: new Map([[2, entry('failed', 'space')]]),
+      songs: new Map([
+        [2, entry('failed', 'space')],
+        [3, entry('failed', 'auth')]
+      ]),
       collections: [],
       bytes: 0,
       waitsForWifi: false
@@ -94,6 +134,7 @@ describe('DownloadsCard', () => {
 
     const { body } = render(DownloadsCard);
     expect(body).toContain('could not be downloaded');
+    expect(body).toContain('Sign in again');
     expect(body).not.toContain('Retry failed downloads');
   });
 });

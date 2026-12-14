@@ -223,4 +223,55 @@ describe('downloadsStore', () => {
     expect(store.stateOf(2)).toBe('ready');
     expect(store.stateOf(3)).toBe('ready');
   });
+
+  it('bypasses the same-account guard when open is called with force: true', async () => {
+    const { device, finish } = phone();
+    let openCalls = 0;
+    const cap = (
+      window as unknown as {
+        Capacitor: {
+          nativePromise: (plugin: string, method: string, options: unknown) => unknown;
+        };
+      }
+    ).Capacitor;
+    const original = cap.nativePromise;
+    cap.nativePromise = (plugin: string, method: string, options: unknown) => {
+      if (plugin === 'Downloads' && method === 'open') {
+        openCalls += 1;
+        for (const each of device.songs) {
+          if (each.state === 'failed' && each.failure === 'auth') {
+            each.state = 'waiting';
+            each.failure = null;
+          }
+        }
+      }
+      return original(plugin, method, options);
+    };
+
+    const store = await load();
+    await store.open('me');
+    await store.open('me');
+    expect(openCalls).toBe(1);
+
+    await store.keep(album, [song(1), song(2)]);
+    await finish(1, 'failed', 'auth');
+    await finish(2, 'failed', 'space');
+
+    await store.open('me', { force: true });
+    expect(openCalls).toBe(2);
+    expect(store.library.songs.get(1)).toMatchObject({ state: 'waiting', failure: null });
+    expect(store.library.songs.get(2)).toMatchObject({ state: 'failed', failure: 'space' });
+  });
+
+  it('rejects on forced open failure while keeping normal open non-throwing', async () => {
+    phone();
+    const cap = (
+      window as unknown as { Capacitor: { nativePromise: (...a: unknown[]) => unknown } }
+    ).Capacitor;
+    cap.nativePromise = () => Promise.reject(new Error('bridge error'));
+
+    const store = await load();
+    await expect(store.open('me')).resolves.toBeUndefined();
+    await expect(store.open('me', { force: true })).rejects.toThrow('bridge error');
+  });
 });

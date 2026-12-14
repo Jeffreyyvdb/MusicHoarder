@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { goto } from '$app/navigation';
   import {
     ArrowDownToLine,
     CircleAlert,
@@ -14,6 +13,7 @@
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import type { ApiSong } from '#lib/api-client.ts';
+  import { recoverDownloadAuth } from '#lib/download-auth-recovery.ts';
   import {
     DOWNLOAD_RING_CIRCUMFERENCE,
     DOWNLOAD_RING_RADIUS,
@@ -85,6 +85,8 @@
 
   let statusOpen = $state(false);
   let removeOpen = $state(false);
+  let keeping = $state(false);
+  let recoveringAuth = $state(false);
 
   $effect(() => {
     if (statusOpen && (status.kind === 'none' || status.kind === 'ready')) {
@@ -100,6 +102,32 @@
     }
   }
 
+  async function keepCollection(retrying: boolean) {
+    if (keeping) return;
+    keeping = true;
+    try {
+      await downloadsStore.keep(collection, songs);
+      const waitingForWifi = downloadsStore.library.waitsForWifi;
+      if (retrying) {
+        toast(waitingForWifi ? `Queued ${collection.title}` : `Retrying ${collection.title}`, {
+          description: waitingForWifi
+            ? 'Waiting for Wi-Fi to download.'
+            : 'Downloads run over Wi-Fi only.'
+        });
+      } else {
+        toast(waitingForWifi ? `Queued ${collection.title}` : `Downloading ${collection.title}`, {
+          description: waitingForWifi
+            ? 'Waiting for Wi-Fi to download.'
+            : `${formatBytesShort(estimatedBytes)}, over Wi-Fi only.`
+        });
+      }
+    } catch {
+      toast.error('Couldn’t change your downloads');
+    } finally {
+      keeping = false;
+    }
+  }
+
   function press() {
     if (status.kind === 'ready') {
       removeOpen = true;
@@ -109,20 +137,13 @@
       statusOpen = true;
       return;
     }
-    toast(`Downloading ${collection.title}`, {
-      description: `${formatBytesShort(estimatedBytes)}, over Wi-Fi only.`
-    });
-    void run(downloadsStore.keep(collection, songs));
+    void keepCollection(false);
   }
 
   function retryCollection() {
+    const retrying = hasFailures;
     statusOpen = false;
-    toast(hasFailures ? `Retrying ${collection.title}` : `Downloading ${collection.title}`, {
-      description: downloadsStore.library.waitsForWifi
-        ? 'Waiting for Wi-Fi to download.'
-        : 'Downloads run over Wi-Fi only.'
-    });
-    void run(downloadsStore.keep(collection, songs));
+    void keepCollection(retrying);
   }
 
   function removeCollection() {
@@ -130,9 +151,15 @@
     void run(downloadsStore.remove(collection.id));
   }
 
-  function signInAgain() {
+  async function signInAgain() {
+    if (recoveringAuth) return;
+    recoveringAuth = true;
     statusOpen = false;
-    void goto('/login');
+    try {
+      await recoverDownloadAuth();
+    } finally {
+      recoveringAuth = false;
+    }
   }
 </script>
 
@@ -328,7 +355,13 @@
           </Button>
         {:else if status.kind === 'partial' && failureSummary}
           {#if failureSummary.hasAuthFailure}
-            <Button variant="default" size="pill" class="w-full" onclick={signInAgain}>
+            <Button
+              variant="default"
+              size="pill"
+              class="w-full"
+              disabled={recoveringAuth}
+              onclick={() => void signInAgain()}
+            >
               Sign in again
             </Button>
           {:else if failureSummary.failedCount > 0}

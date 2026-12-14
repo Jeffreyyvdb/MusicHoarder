@@ -78,18 +78,25 @@ export const downloadsStore = {
     return library;
   },
 
-  /** This account is signed in: show its downloads, and go on with the unfinished ones. */
-  async open(userId: string): Promise<void> {
+  /**
+   * This account is signed in: show its downloads, and go on with the unfinished ones.
+   * Pass `{ force: true }` to refresh native cookies and retry `.auth` failures even when
+   * this account is already open.
+   */
+  async open(userId: string, options?: { force?: boolean }): Promise<void> {
     const plugin = downloadsPlugin();
-    if (!plugin || account === userId) return;
+    if (!plugin || (!options?.force && account === userId)) return;
     account = userId;
     if (!listening) {
       listening = true;
       plugin.listen('changed', () => void ask('library').catch(() => {}));
     }
-    await ask('open', { owner: `${location.origin}|${userId}` }).catch(() => {
+    try {
+      await ask('open', { owner: `${location.origin}|${userId}` });
+    } catch (err) {
       account = null;
-    });
+      if (options?.force) throw err;
+    }
   },
 
   /** Where this song's download stands, or null when it was never asked for. */
