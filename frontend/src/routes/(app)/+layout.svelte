@@ -30,11 +30,7 @@
   import { setLoopingContext } from '#lib/looping.svelte.ts';
   import { isInstalledApp } from '#lib/hooks/viewport-insets.svelte.ts';
   import { nativePlatform } from '#lib/native/shell.ts';
-  import {
-    canOpenOfflineDownloads,
-    openOfflineDownloads,
-    shouldShowOfflineDownloadsBanner
-  } from '#lib/native/downloads.ts';
+  import { canOpenOfflineDownloads, openOfflineDownloads } from '#lib/native/downloads.ts';
   import { onPushOpened } from '#lib/native/push.ts';
   import { watchNativeSkips } from '#lib/native/skips.ts';
   import { startSkipOutbox } from '#lib/skip-outbox.ts';
@@ -351,12 +347,7 @@
   let openingOffline = $state(false);
   const canSwitchOffline = canOpenOfflineDownloads();
   const showOfflineDownloadsBanner = $derived(
-    shouldShowOfflineDownloadsBanner({
-      offline: isOffline,
-      available: downloadsStore.available,
-      canOpenOffline: canSwitchOffline,
-      library: downloadsStore.library
-    })
+    isOffline && downloadsStore.available && canSwitchOffline && downloadsStore.hasReady
   );
   $effect(() => {
     if (!downloadsStore.available || !canSwitchOffline) return;

@@ -137,9 +137,11 @@
   // Downloaded chip includes albums, playlists, and single tracks saved via `keepSong` even when
   // they sit outside `trackListSongs`.
   const downloadedSongs = $derived.by(() => {
-    if (!downloadsStore.available || downloadsStore.library.songs.size === 0) return [];
+    if (!downloadsStore.available) return [];
+    const ids = downloadsStore.downloadedSongIds;
+    if (ids.size === 0) return [];
     const list: ApiSong[] = [];
-    for (const id of downloadsStore.library.songs.keys()) {
+    for (const id of ids) {
       const song = songsStore.songsById.get(id);
       if (song) list.push(song);
     }
@@ -166,7 +168,7 @@
     chips: () => chips,
     onChipsChange: setChips,
     likedAtOf: (s) => songsStore.likedAtOf(s),
-    isDownloaded: (s) => downloadsStore.stateOf(s.id) !== null
+    isDownloaded: (s) => downloadsStore.downloadedSongIds.has(s.id)
   });
 
   const playbackSource = $derived.by(() => {

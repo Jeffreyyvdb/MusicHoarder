@@ -21,6 +21,21 @@ vi.mock('#lib/stores/downloads.svelte.ts', () => ({
         waitsForWifi: mockState.waitsForWifi
       };
     },
+    get downloadedCollectionIds(): ReadonlySet<string> {
+      return new Set();
+    },
+    get downloadedSongIds(): ReadonlySet<number> {
+      return new Set();
+    },
+    get readyPickedSongIds(): readonly number[] {
+      return [];
+    },
+    get hasReady(): boolean {
+      return mockState.state === 'ready';
+    },
+    get waitsForWifi(): boolean {
+      return mockState.waitsForWifi;
+    },
     stateOf: () => mockState.state
   }
 }));

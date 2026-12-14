@@ -21,6 +21,24 @@ vi.mock('#lib/stores/downloads.svelte.ts', () => ({
     get library() {
       return mockLibrary;
     },
+    get downloadedCollectionIds(): ReadonlySet<string> {
+      return new Set(mockLibrary.collections.map((c) => c.id));
+    },
+    get downloadedSongIds(): ReadonlySet<number> {
+      return new Set(mockLibrary.songs.keys());
+    },
+    get readyPickedSongIds(): readonly number[] {
+      return [];
+    },
+    get hasReady(): boolean {
+      for (const song of mockLibrary.songs.values()) {
+        if (song.state === 'ready') return true;
+      }
+      return false;
+    },
+    get waitsForWifi(): boolean {
+      return mockLibrary.waitsForWifi;
+    },
     sizeOf: () => 184_000_000,
     statusOf: (collectionId: string, songs: readonly ApiSong[]) => {
       const kept = mockLibrary.collections.find((c) => c.id === collectionId);
