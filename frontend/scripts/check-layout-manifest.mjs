@@ -30,8 +30,11 @@ while (queue.length > 0) {
 
 const expectedDynamicModules = [
   'src/lib/components/v2/AccountPanel.svelte',
+  'src/lib/components/v2/AccountButtonDesktopMenu.svelte',
+  'src/lib/components/v2/AppSidebarV2.svelte',
   'src/lib/components/v2/ChangeServerDialogs.svelte',
   'src/lib/components/v2/SongDetailHost.svelte',
+  'src/lib/components/MiniPlayer.svelte',
   'src/lib/components/CommandPalette.svelte',
   'src/lib/components/chat/SendToSheet.svelte',
   'src/lib/components/pipeline/ImportPipelineDrawer.svelte',
@@ -43,8 +46,13 @@ const expectedDynamicModules = [
 
 const forbiddenInStaticGraph = [
   'AccountPanel.svelte',
+  'AccountButtonDesktopMenu.svelte',
+  'AppSidebarV2.svelte',
   'ChangeServerDialogs.svelte',
   'SongDetailHost.svelte',
+  'MiniPlayer.svelte',
+  'DevicePicker.svelte',
+  'library-feed.ts',
   'TrackPanel.svelte',
   'VideoWatchTab.svelte',
   'CommandPalette.svelte',
