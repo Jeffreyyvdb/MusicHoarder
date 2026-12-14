@@ -75,7 +75,7 @@
 </script>
 
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { poll } from '#lib/poll.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { Badge } from '#lib/components/ui/badge/index.ts';
@@ -88,6 +88,7 @@
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
+  import { Skeleton, SkeletonRegion } from '#lib/components/ui/skeleton/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { cn } from '#lib/utils.ts';
@@ -148,7 +149,9 @@
   import {
     isWishlistDownloadDisabled,
     retryFailedSummary,
-    wishlistCountLabel
+    wishlistCountLabel,
+    wishlistDownloadDisabledReason,
+    type WishlistSettingsStatus
   } from '#lib/wishlist-copy.ts';
   import { formatCount, formatRelativeFuture, formatRelativeTime } from '#lib/formatters.ts';
   import {
@@ -293,32 +296,70 @@
   let completionRunning = $state(false);
 
   // md+ stacks Downloads and Sources above the items, each from its own request. Until both have
-  // answered the page shows one spinner, so a section landing late never pushes the list down.
+  // answered the page shows a desktop skeleton, so a section landing late never pushes the list
+  // down. Retries keep the settled flags true so retrying one section stays in place.
   let sourcesSettled = $state(false);
   let settingsSettled = $state(false);
+  let sourcesStatus = $state<WishlistSettingsStatus>('loading');
+  let sourcesError = $state<string | null>(null);
+  let sourcesRetrying = $state(false);
+  let settingsStatus = $state<WishlistSettingsStatus>('loading');
+  let settingsError = $state<string | null>(null);
+  let settingsRetrying = $state(false);
 
   async function loadSources() {
+    if (sourcesStatus === 'error') {
+      sourcesRetrying = true;
+    } else if (!sourcesSettled) {
+      sourcesStatus = 'loading';
+    }
     try {
       const result = await fetchWishlistSources();
       sources = result.sources;
-    } catch {
-      // Non-fatal — the item list is the primary view.
+      sourcesError = null;
+      sourcesStatus = 'ready';
+    } catch (err) {
+      sourcesError =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Check your connection and try again to manage synced playlists.';
+      sourcesStatus = 'error';
     } finally {
+      sourcesRetrying = false;
       sourcesSettled = true;
     }
   }
 
   async function loadSettings() {
+    if (settingsStatus === 'error') {
+      settingsRetrying = true;
+    } else if (!settingsSettled) {
+      settingsStatus = 'loading';
+    }
     try {
       const settings = await fetchSettings();
       downloadsEnabled = settings.downloads.enabled;
       autoDownload = settings.downloads.autoDownload;
       albumCompletion = settings.downloads.albumCompletion ?? false;
-    } catch {
-      // Non-fatal — the download buttons still work; we just can't show the auto-download state.
+      settingsError = null;
+      settingsStatus = 'ready';
+    } catch (err) {
+      settingsError =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Auto-download and album completion controls are temporarily unavailable.';
+      settingsStatus = 'error';
     } finally {
+      settingsRetrying = false;
       settingsSettled = true;
     }
+  }
+
+  async function retryWishlistLoad(): Promise<void> {
+    const retries: Promise<void>[] = [loadItems()];
+    if (settingsStatus === 'error') retries.push(loadSettings());
+    if (sourcesStatus === 'error') retries.push(loadSources());
+    await Promise.all(retries);
   }
 
   // Every switch on this page is bound through a getter/setter: it shows the request's intent
@@ -516,8 +557,10 @@
   $effect(() => () => wishlistLoader.abort());
 
   $effect(() => {
-    void loadSources();
-    void loadSettings();
+    untrack(() => {
+      void loadSources();
+      void loadSettings();
+    });
   });
 
   // Reload the item list whenever the status filter changes.
@@ -799,14 +842,14 @@
     isWishlistDownloadDisabled({ downloadsEnabled, triggering, downloadingNow })
   );
   const downloadsDisabledTitle = $derived(
-    downloadsEnabled === false
-      ? 'Wishlist downloads are turned off in server configuration.'
-      : undefined
+    wishlistDownloadDisabledReason({ downloadsEnabled, settingsStatus })
   );
   // Show the toggle/hint only when the feature is available on this deployment.
   const showAutoDownloadControl = $derived(
     admin && downloadsEnabled === true && autoDownload !== null
   );
+  const showDownloadsError = $derived(admin && settingsStatus === 'error' && !errorIsPermission);
+  const showSourcesError = $derived(sourcesStatus === 'error' && !errorIsPermission);
   const sectionsPending = $derived(!compact && !(sourcesSettled && settingsSettled));
   const autoDownloadOff = $derived(showAutoDownloadControl && autoDownload === false);
   const showCheckAlbums = $derived(albumCompletion === true && showAutoDownloadControl);
@@ -817,7 +860,9 @@
   // explains the list (auto-download off: pending tracks wait) rides in the subtitle. md+ has the
   // room and keeps both sections inline.
   let settingsOpen = $state(false);
-  const showSettingsRow = $derived(showAutoDownloadControl || sources.length > 0);
+  const showSettingsRow = $derived(
+    showAutoDownloadControl || showDownloadsError || sources.length > 0 || showSourcesError
+  );
   $effect(() => {
     if (!compact) settingsOpen = false;
   });
@@ -1049,25 +1094,55 @@
     {#if !compact && !sectionsPending}
       <!-- Downloads: the two deployment switches as list rows (a switch belongs in a row), each
            saying what it does — a hover title never reaches a phone. -->
-      {#if showAutoDownloadControl}
+      {#if showAutoDownloadControl || showDownloadsError}
         {@render sectionHeader('Downloads')}
         <div role="group" aria-label="Downloads" class="md:max-w-3xl">
-          {@render downloadsRows('md:px-7')}
+          {#if showDownloadsError}
+            <LoadErrorState
+              variant="row"
+              grouped={false}
+              class="md:px-7"
+              title="Couldn't load download settings"
+              detail={settingsError}
+              onRetry={loadSettings}
+              retrying={settingsRetrying}
+              announceChannel="wishlist-settings-error"
+            />
+          {:else}
+            {@render downloadsRows('md:px-7')}
+          {/if}
         </div>
-        <div class="text-footnote text-muted-foreground space-y-1 px-4 pt-1.5 md:px-7 md:text-xs">
-          {@render downloadsNote()}
-        </div>
+        {#if showAutoDownloadControl}
+          <div class="text-footnote text-muted-foreground space-y-1 px-4 pt-1.5 md:px-7 md:text-xs">
+            {@render downloadsNote()}
+          </div>
+        {/if}
       {/if}
 
       <!-- Sources -->
-      {#if sources.length > 0}
-        {@render sectionHeader('Sources', sources.length)}
+      {#if sources.length > 0 || showSourcesError}
+        {@render sectionHeader('Sources', sources.length > 0 ? sources.length : undefined)}
         <div role="group" aria-label="Sources" class="md:max-w-3xl">
-          {@render sourcesRows('md:px-7')}
+          {#if showSourcesError}
+            <LoadErrorState
+              variant="row"
+              grouped={false}
+              class="md:px-7"
+              title="Couldn't load playlist sources"
+              detail={sourcesError}
+              onRetry={loadSources}
+              retrying={sourcesRetrying}
+              announceChannel="wishlist-sources-error"
+            />
+          {:else}
+            {@render sourcesRows('md:px-7')}
+          {/if}
         </div>
-        <p class="text-footnote text-muted-foreground px-4 pt-1.5 md:px-7 md:text-xs">
-          {SOURCES_NOTE}
-        </p>
+        {#if sources.length > 0 && !showSourcesError}
+          <p class="text-footnote text-muted-foreground px-4 pt-1.5 md:px-7 md:text-xs">
+            {SOURCES_NOTE}
+          </p>
+        {/if}
       {/if}
     {/if}
 
@@ -1085,13 +1160,43 @@
         variant="empty"
         title="Couldn't load wishlist"
         detail={error}
-        onRetry={() => loadItems()}
+        onRetry={retryWishlistLoad}
         retrying={loading}
         announceChannel="wishlist-error"
       />
     {:else if sectionsPending}
-      <!-- Nothing yet: a spinner here would be pushed down when the sections above it land. -->
-      <span role="status" class="sr-only">Loading the wishlist…</span>
+      <SkeletonRegion label="Loading the wishlist…" announceChannel="wishlist-loading" class="pb-8">
+        <div class="px-4 pt-5 md:max-w-3xl md:px-7">
+          <Skeleton class="mb-2 h-4 w-24" />
+          <div class="space-y-3 py-2">
+            {#each Array(2) as _, i (i)}
+              <div class="flex items-center justify-between gap-4 py-1.5">
+                <div class="min-w-0 flex-1 space-y-1.5">
+                  <Skeleton class="h-4 w-36" />
+                  <Skeleton class="h-3 w-64 max-w-full" />
+                </div>
+                <Skeleton class="h-6 w-11 shrink-0 rounded-full" />
+              </div>
+            {/each}
+          </div>
+        </div>
+        <div class="px-4 pt-6 md:px-7">
+          <Skeleton class="mb-2 h-4 w-24" />
+          <div class="space-y-1">
+            {#each Array(5) as _, i (i)}
+              <div class="flex min-h-14 items-center gap-3 py-2">
+                <Skeleton class="size-10 shrink-0 rounded-sm" />
+                <div class="min-w-0 flex-1 space-y-1.5">
+                  <Skeleton class="h-4 w-48 max-w-full" />
+                  <Skeleton class="h-3 w-64 max-w-full" />
+                </div>
+                <Skeleton class="h-3.5 w-10 shrink-0" />
+                <Skeleton class="h-5 w-20 shrink-0 rounded-full" />
+              </div>
+            {/each}
+          </div>
+        </div>
+      </SkeletonRegion>
     {:else if loading}
       <div role="status" class="flex items-center justify-center py-12">
         <Loader2 class="text-muted-foreground size-6 animate-spin" aria-hidden="true" />
@@ -1213,29 +1318,53 @@
           {@render feedbackBanner(sheetBanner, () => (sheetBanner = null))}
         </div>
       {/if}
-      {#if showAutoDownloadControl}
+      {#if showAutoDownloadControl || showDownloadsError}
         <GroupedList.Section
           header="Downloads"
-          footer={hasDownloadsNote ? downloadsFooter : undefined}
+          footer={showAutoDownloadControl && hasDownloadsNote ? downloadsFooter : undefined}
         >
-          {@render downloadsRows('')}
-          {#if showCheckAlbums}
-            <!-- The More menu's "Check albums now", beside the switch it belongs to. -->
-            <GroupedList.Row disabled={completionRunning} onclick={onRunCompletionNow}>
-              <span class="text-body text-primary flex items-center gap-2">
-                {#if completionRunning}<Loader2
-                    class="size-4 animate-spin"
-                    aria-hidden="true"
-                  />{:else}<Disc3 class="size-4" aria-hidden="true" />{/if}
-                Check albums now
-              </span>
-            </GroupedList.Row>
+          {#if showDownloadsError}
+            <LoadErrorState
+              variant="row"
+              grouped={false}
+              title="Couldn't load download settings"
+              detail={settingsError}
+              onRetry={loadSettings}
+              retrying={settingsRetrying}
+              announceChannel="wishlist-settings-error"
+            />
+          {:else}
+            {@render downloadsRows('')}
+            {#if showCheckAlbums}
+              <!-- The More menu's "Check albums now", beside the switch it belongs to. -->
+              <GroupedList.Row disabled={completionRunning} onclick={onRunCompletionNow}>
+                <span class="text-body text-primary flex items-center gap-2">
+                  {#if completionRunning}<Loader2
+                      class="size-4 animate-spin"
+                      aria-hidden="true"
+                    />{:else}<Disc3 class="size-4" aria-hidden="true" />{/if}
+                  Check albums now
+                </span>
+              </GroupedList.Row>
+            {/if}
           {/if}
         </GroupedList.Section>
       {/if}
-      {#if sources.length > 0}
-        <GroupedList.Section header="Sources" footer={SOURCES_NOTE}>
-          {@render sourcesRows('')}
+      {#if sources.length > 0 || showSourcesError}
+        <GroupedList.Section header="Sources" footer={showSourcesError ? undefined : SOURCES_NOTE}>
+          {#if showSourcesError}
+            <LoadErrorState
+              variant="row"
+              grouped={false}
+              title="Couldn't load playlist sources"
+              detail={sourcesError}
+              onRetry={loadSources}
+              retrying={sourcesRetrying}
+              announceChannel="wishlist-sources-error"
+            />
+          {:else}
+            {@render sourcesRows('')}
+          {/if}
         </GroupedList.Section>
       {/if}
     </div>

@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest';
 import {
   isWishlistDownloadDisabled,
   retryFailedSummary,
-  wishlistCountLabel
+  wishlistCountLabel,
+  wishlistDownloadDisabledReason
 } from '#lib/wishlist-copy.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -93,5 +94,61 @@ describe('isWishlistDownloadDisabled', () => {
     expect(matches.length).toBe(2);
     expect(src).toContain('downloadsEnabled === false');
     expect(src).not.toContain('MusicEnricher:EnableWishlistDownloads');
+  });
+});
+
+describe('wishlistDownloadDisabledReason', () => {
+  it('explains when settings are still loading', () => {
+    expect(
+      wishlistDownloadDisabledReason({
+        downloadsEnabled: null,
+        settingsStatus: 'loading'
+      })
+    ).toBe('Checking download settings…');
+  });
+
+  it('explains when settings failed to load', () => {
+    expect(
+      wishlistDownloadDisabledReason({
+        downloadsEnabled: null,
+        settingsStatus: 'error'
+      })
+    ).toBe("Couldn't verify download settings. Retry in Downloads.");
+  });
+
+  it('explains when downloads are disabled in server configuration', () => {
+    expect(
+      wishlistDownloadDisabledReason({
+        downloadsEnabled: false,
+        settingsStatus: 'ready'
+      })
+    ).toBe('Wishlist downloads are turned off in server configuration.');
+  });
+
+  it('omits a disabled reason when downloads are enabled', () => {
+    expect(
+      wishlistDownloadDisabledReason({
+        downloadsEnabled: true,
+        settingsStatus: 'ready'
+      })
+    ).toBeUndefined();
+    expect(
+      wishlistDownloadDisabledReason({
+        downloadsEnabled: true,
+        settingsStatus: 'error'
+      })
+    ).toBeUndefined();
+  });
+
+  it('wires section error rows, distinct announce channels, desktop skeletons, and combined retry in WishlistV2.svelte', () => {
+    const src = readFileSync(resolve(HERE, 'components/v2/WishlistV2.svelte'), 'utf8');
+    expect(src).toContain('wishlistDownloadDisabledReason({ downloadsEnabled, settingsStatus })');
+    expect(src).toContain('announceChannel="wishlist-settings-error"');
+    expect(src).toContain('announceChannel="wishlist-sources-error"');
+    expect(src).toContain('announceChannel="wishlist-loading"');
+    expect(src).toContain('<SkeletonRegion');
+    expect(src).toContain('onRetry={retryWishlistLoad}');
+    expect(src).toContain('showDownloadsError');
+    expect(src).toContain('showSourcesError');
   });
 });
