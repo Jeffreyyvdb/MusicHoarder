@@ -42,8 +42,8 @@ bash scripts/check-workflow-permissions.sh                        # verify GitHu
 bash scripts/check-action-pinning.sh                              # verify GitHub Actions workflows and composite actions pin external uses to commit SHAs
 bash scripts/check-dockerfile-pinning.sh                          # verify Dockerfiles pin external FROM, COPY --from=, and RUN --mount=...,from= images to tag@sha256 digests
 bash scripts/check-workflow-timeouts.sh                           # verify GitHub Actions jobs declare calibrated timeout-minutes (1-60m)
-bash scripts/check-workflow-concurrency.sh                        # verify main-push and scheduled workflows do not set unconditional cancel-in-progress: true
-bash scripts/lint-shell-and-workflows.sh                          # shellcheck + actionlint + action & Dockerfile pinning (matches CI)
+bash scripts/check-workflow-concurrency.sh                        # verify push-to-main, schedule, and workflow_run workflows avoid unsafe cancel-in-progress and unfiltered shared concurrency groups
+bash scripts/lint-shell-and-workflows.sh                          # shellcheck + actionlint + action & Dockerfile pinning + concurrency tests (matches CI)
 bash scripts/install-git-hooks.sh                                 # enable local git hooks (sets git config core.hooksPath .githooks)
 docker build -f Dockerfile .                                      # validate API image build locally
 docker build -f Dockerfile.api-base .                             # validate API base image build locally

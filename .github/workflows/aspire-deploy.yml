@@ -36,8 +36,20 @@ permissions:
 
 # Edge builds queue rather than overlap (GitHub keeps only the newest pending run, so a burst of
 # merges deploys once at the end). A release build has its own group and never waits on them.
+# Ineligible workflow_run completions (failed, cancelled, non-push, or fork PR) are routed to a
+# unique per-run group so they never evict a queued edge deploy before `jobs.gate.if` skips them.
 concurrency:
-  group: aspire-deploy-${{ inputs.version != '' && 'release' || 'edge' }}
+  group: >-
+    aspire-deploy-${{
+      inputs.version != '' && 'release' ||
+      ((github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'workflow_run' &&
+         github.event.workflow_run.event == 'push' &&
+         github.event.workflow_run.conclusion == 'success' &&
+         github.event.workflow_run.head_repository.full_name == github.repository))
+       && 'edge'
+       || format('ignored-{0}', github.run_id))
+    }}
   cancel-in-progress: false
 
 jobs:

@@ -40,9 +40,10 @@ jobs:
 
   workflow-permissions:
     # Fails if any workflow under .github/workflows/ omits top-level `permissions:`, grants
-    # top-level write scopes, omits/exceeds calibrated job `timeout-minutes`, or sets unconditional
-    # `cancel-in-progress: true` on `push` to `main` or `schedule` triggers. Pure bash, no toolchain
-    # needed.
+    # top-level write scopes, omits/exceeds calibrated job `timeout-minutes`, sets unconditional
+    # `cancel-in-progress: true` on `push` to `main`, `schedule`, or `workflow_run` triggers, or
+    # uses an unfiltered shared top-level `concurrency.group` on a `workflow_run` workflow. Pure
+    # bash, no toolchain needed.
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
