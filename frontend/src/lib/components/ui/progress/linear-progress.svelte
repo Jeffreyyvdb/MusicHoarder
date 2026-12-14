@@ -34,8 +34,8 @@
     appearance: none;
     display: block;
     inline-size: 100%;
-    block-size: 0.25rem;
-    border: 0;
+    block-size: 0.375rem;
+    border: 1px solid var(--control-border);
     border-radius: 9999px;
     overflow: hidden;
     background-color: var(--muted);

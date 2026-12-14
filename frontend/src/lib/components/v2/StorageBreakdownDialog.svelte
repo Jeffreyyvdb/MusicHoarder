@@ -156,7 +156,7 @@
           {/if}
         </div>
         <div
-          class="bg-muted mt-3 flex h-3 overflow-hidden rounded-full"
+          class="bg-muted border-control-border mt-3 flex h-3 overflow-hidden rounded-full border"
           role="img"
           aria-label="Storage by type"
         >
@@ -213,7 +213,7 @@
             {@const meta = originMeta(o.key)}
             <GroupedList.Row label={meta.label}>
               <span
-                class="bg-muted mt-1.5 mb-0.5 block h-1.5 w-full overflow-hidden rounded-full"
+                class="bg-muted border-control-border mt-1.5 mb-0.5 block h-1.5 w-full overflow-hidden rounded-full border"
                 aria-hidden="true"
               >
                 <span
@@ -245,7 +245,7 @@
                 >{v.samplePath}</span
               >
               <span
-                class="bg-muted mt-1.5 block h-1.5 w-full overflow-hidden rounded-full"
+                class="bg-muted border-control-border mt-1.5 block h-1.5 w-full overflow-hidden rounded-full border"
                 aria-hidden="true"
               >
                 <span
