@@ -52,6 +52,7 @@
   import PlaylistCover from '#lib/components/v2/PlaylistCover.svelte';
   import PlaylistNameSheet from '#lib/components/v2/PlaylistNameSheet.svelte';
   import { fetchArtistImages, getArtistImageUrl, type ArtistPortrait } from '#lib/api-client.ts';
+  import { useSearchStatusAnnouncer } from '#lib/hooks/search-status-announcer.svelte.ts';
   import { canRequestMusic, isAdmin } from '#lib/auth/capabilities.ts';
   import { formatCount } from '#lib/formatters.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
@@ -276,6 +277,17 @@
   const isLoading = $derived(songsStore.isLoading && !songsStore.loaded);
   const loadError = $derived(songsStore.error && songsStore.songs.length === 0);
   const totalUnfiltered = $derived(feed.pinned.length + feed.items.length);
+
+  useSearchStatusAnnouncer({
+    channel: 'your-library-search',
+    query: () => query,
+    shown: () => queriedTotalCount,
+    total: () => totalUnfiltered,
+    singular: 'item',
+    plural: 'items',
+    loading: () => isLoading,
+    error: () => Boolean(loadError)
+  });
 
   const toolbarMeta = $derived.by(() => {
     if (isLoading) return null;
@@ -872,6 +884,7 @@
     {:else if queriedTotalCount === 0}
       {#if query.trim()}
         <EmptyState
+          role={null}
           icon={Search}
           title={`No results for “${query.trim()}”`}
           hint={effectiveFilter

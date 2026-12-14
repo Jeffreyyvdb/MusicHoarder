@@ -17,6 +17,7 @@
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
+  import { useSearchStatusAnnouncer } from '#lib/hooks/search-status-announcer.svelte.ts';
   import { cn } from '#lib/utils.ts';
   import { Loader2, ChevronRight, ArrowUpDown, FolderSearch, FolderOpen } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
@@ -310,6 +311,17 @@
         ? undefined
         : `${matchedPct}% enriched · ${enriched.toLocaleString()} of ${total.toLocaleString()} files`
   );
+
+  useSearchStatusAnnouncer({
+    channel: 'directories-search',
+    query: () => query,
+    shown: () => visibleChildren.length,
+    total: () => children.length,
+    singular: 'folder',
+    plural: 'folders',
+    loading: () => isLoading,
+    error: () => Boolean(error)
+  });
 </script>
 
 <!-- The chip set, in whichever band holds it: the phone's pinned strip scrolls sideways (shrink-0
@@ -542,6 +554,7 @@
         {:else}
           <!-- A dead end always offers the way back out: clearing whichever narrowed it. -->
           <EmptyState
+            role={query.trim() ? null : undefined}
             icon={FolderSearch}
             title={query.trim() ? 'No matching folders' : 'No folders in this filter'}
             hint={query.trim()

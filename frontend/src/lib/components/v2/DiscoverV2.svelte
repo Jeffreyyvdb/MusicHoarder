@@ -22,9 +22,9 @@
     type DiscoverPlaylistDetail
   } from '#lib/api-client.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
+  import { useSearchStatusAnnouncer } from '#lib/hooks/search-status-announcer.svelte.ts';
   import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
   import { tabMemory } from '#lib/stores/tab-memory.svelte.ts';
-  import { discoverSearchAnnouncement } from '#lib/announcements.ts';
   import { albumTint } from '#lib/album-tint.ts';
   import { computeInitials, formatCompactCount } from '#lib/formatters.ts';
   import { toast } from 'svelte-sonner';
@@ -43,7 +43,6 @@
 
   let searchQuery = $state('');
   let debouncedSearch = $state('');
-  let hadSearch = $state(false);
 
   // ── Detail state ──────────────────────────────────────────────────────────
   // The open playlist is a page of its own: /discover?playlist=spotify:<id>, a push from the grid,
@@ -137,9 +136,7 @@
   $effect(() => {
     const q = searchQuery;
     const id = setTimeout(() => {
-      const trimmed = q.trim();
-      if (trimmed) hadSearch = true;
-      debouncedSearch = trimmed;
+      debouncedSearch = q.trim();
     }, 300);
     return () => clearTimeout(id);
   });
@@ -291,13 +288,16 @@
     return debouncedSearch ? `${n} matching “${debouncedSearch}”` : `Most followed · ${n}`;
   });
 
-  const searchStatusText = $derived.by(() => {
-    if (loadingPlaylists || playlistsError) return null;
-    if (debouncedSearch) return discoverSearchAnnouncement(debouncedSearch, playlists.length);
-    if (hadSearch) {
-      return `Showing ${playlists.length} ${playlists.length === 1 ? 'playlist' : 'playlists'}.`;
-    }
-    return null;
+  useSearchStatusAnnouncer({
+    channel: 'discover-search',
+    query: () => debouncedSearch,
+    shown: () => playlists.length,
+    total: () => playlists.length,
+    singular: 'playlist',
+    plural: 'playlists',
+    loading: () => loadingPlaylists,
+    error: () => Boolean(playlistsError),
+    enabled: () => !playlistParam
   });
 
   // The cover's tint fills an empty cover (no artwork) — identity lives in the art.
@@ -532,7 +532,6 @@
         meta={gridMeta}
         metaFrom="lg"
         matches={{ shown: playlists.length, total: playlists.length }}
-        statusText={searchStatusText}
       >
         {#snippet search()}
           <SearchField bind:value={searchQuery} label="Search playlists" />

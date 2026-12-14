@@ -16,6 +16,7 @@
   import { buildArtistGroups, fetchArtistImages, type ArtistPortrait } from '#lib/api-client.ts';
   import { formatCount } from '#lib/formatters.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
+  import { useSearchStatusAnnouncer } from '#lib/hooks/search-status-announcer.svelte.ts';
   import { canRequestMusic, isAdmin } from '#lib/auth/capabilities.ts';
   import {
     artistHref,
@@ -128,6 +129,17 @@
     const detail = sharedBySuffix.replace(/^ · /, '');
     return { shown: filteredArtists.length, total: artistGroups.length, detail };
   });
+
+  useSearchStatusAnnouncer({
+    channel: 'library-artists-search',
+    query: () => query,
+    shown: () => filteredArtists.length,
+    total: () => artistGroups.length,
+    singular: 'artist',
+    plural: 'artists',
+    loading: () => libraryPending,
+    error: () => Boolean(loadError && songCount === 0)
+  });
 </script>
 
 {#snippet searchField()}
@@ -177,6 +189,7 @@
 {#snippet artistsEmpty()}
   {#if query.trim()}
     <EmptyState
+      role={null}
       icon={Search}
       title={`No results for “${query.trim()}”`}
       hint="Check the spelling or try another search."

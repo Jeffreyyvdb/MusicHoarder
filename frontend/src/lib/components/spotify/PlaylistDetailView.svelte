@@ -18,6 +18,7 @@
   import PaginationControls from './PaginationControls.svelte';
   import TrackListSkeleton from './TrackListSkeleton.svelte';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
+  import { useSearchStatusAnnouncer } from '#lib/hooks/search-status-announcer.svelte.ts';
   import { heroTitle } from '#lib/components/discover/hero-title.ts';
   import { tabMemory } from '#lib/stores/tab-memory.svelte.ts';
   import { filterBySearch, indexForSearch, searchTerms } from '#lib/search/match.ts';
@@ -116,6 +117,17 @@
 
   const trackIndex = $derived(indexForSearch(tracks, (t) => [t.title, t.artist, t.album]));
   const filteredTracks = $derived(filterBySearch(trackIndex, searchTerms(searchQuery)));
+
+  useSearchStatusAnnouncer({
+    channel: 'spotify-playlist-tracks-search',
+    query: () => searchQuery,
+    shown: () => filteredTracks.length,
+    total: () => tracks.length,
+    singular: 'track',
+    plural: 'tracks',
+    loading: () => isLoading,
+    error: () => Boolean(error)
+  });
 
   function toggleExpand(id: string) {
     const next = new Set(expandedMatchIds);
@@ -298,6 +310,7 @@
       {#if filteredTracks.length === 0}
         {#if searchQuery}
           <EmptyState
+            role={null}
             icon={ListMusic}
             title={tracks.length < total ? 'No matches on this page' : 'No matching tracks'}
             hint={tracks.length < total
