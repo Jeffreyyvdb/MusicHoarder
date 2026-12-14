@@ -686,6 +686,87 @@ public class SpotifyLibraryComparisonServiceTests
     }
 
     [Fact]
+    public async Task UpsertMatchesForTracks_WithPreloadedTrackIndex_MatchesThreeParameterOverload()
+    {
+        (string? SpotifyId, string Artist, string Title)[] library =
+        [
+            ("sp:exact-id", "Daft Punk", "One More Time"),
+            (null, "The Weeknd", "Blinding Lights"),
+            (null, "Radiohead", "Paranoid Android"),
+        ];
+
+        IReadOnlyList<SpotifyTrackItem> inputTracks =
+        [
+            LikedAt("sp:exact-id", "Daft Punk", "One More Time", Day(1)),
+            LikedAt("sp:exact-meta", "The Weeknd", "Blinding Lights", Day(2)),
+            LikedAt("sp:fuzzy", "Radiohead", "Paranoid Androyd", Day(3)),
+            LikedAt("sp:none", "Completely Unknown Artist", "No Such Track", Day(4)),
+        ];
+
+        var api = new StubSpotifyApiService(Feed());
+
+        await using var baselineDb = CreateDb();
+        SeedTracks(baselineDb, library);
+        var baselineService = CreateService(baselineDb, api);
+        var baselineResult = await baselineService.UpsertMatchesForTracksAsync(
+            inputTracks, SpotifyLibraryComparisonService.SourcePlaylistExport);
+
+        await using var preloadedDb = CreateDb();
+        SeedTracks(preloadedDb, library);
+        var preloadedService = CreateService(preloadedDb, api);
+        var preloadedIndex = await preloadedService.LoadTrackIndexAsync();
+        Assert.NotNull(preloadedIndex);
+
+        var preloadedResult = await preloadedService.UpsertMatchesForTracksAsync(
+            inputTracks, SpotifyLibraryComparisonService.SourcePlaylistExport, preloadedIndex);
+
+        Assert.Equal(baselineResult.Count, preloadedResult.Count);
+        foreach (var (spotifyId, expected) in baselineResult)
+        {
+            Assert.True(preloadedResult.TryGetValue(spotifyId, out var actual));
+            Assert.Equal(expected, actual);
+        }
+
+        var baselineRows = await baselineDb.SpotifyTrackLibraryMatches
+            .AsNoTracking()
+            .OrderBy(r => r.SpotifyTrackId)
+            .Select(r => new
+            {
+                r.SpotifyTrackId,
+                r.MatchStatus,
+                r.MatchedSongId,
+                r.MatchConfidence,
+                r.MatchedTitle,
+                r.MatchedArtist,
+                r.MatchedEnrichmentStatus,
+                r.Source,
+            })
+            .ToListAsync();
+
+        var preloadedRows = await preloadedDb.SpotifyTrackLibraryMatches
+            .AsNoTracking()
+            .OrderBy(r => r.SpotifyTrackId)
+            .Select(r => new
+            {
+                r.SpotifyTrackId,
+                r.MatchStatus,
+                r.MatchedSongId,
+                r.MatchConfidence,
+                r.MatchedTitle,
+                r.MatchedArtist,
+                r.MatchedEnrichmentStatus,
+                r.Source,
+            })
+            .ToListAsync();
+
+        Assert.Equal(baselineRows, preloadedRows);
+
+        var emptyResult = await preloadedService.UpsertMatchesForTracksAsync(
+            [], SpotifyLibraryComparisonService.SourcePlaylistExport, preloadedIndex);
+        Assert.Empty(emptyResult);
+    }
+
+    [Fact]
     public async Task SyncLikedSongsMatches_MultiPageWithAutoLike_ClearsChangeTrackerBetweenPages()
     {
         const int totalTracks = 150;
