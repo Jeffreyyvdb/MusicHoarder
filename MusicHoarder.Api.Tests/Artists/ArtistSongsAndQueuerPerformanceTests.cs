@@ -492,4 +492,294 @@ public class ArtistSongsAndQueuerPerformanceTests
                 CollectNodeTypes(child, target);
         }
     }
+
+    [Fact]
+    public async Task ReadBiggestEditionAsync_FetchesConcurrentlyBoundedTo4_AndBreaksTiesByInputOrder()
+    {
+        await using var db = NewContext();
+        var deezer = new DelayedDeezerCatalogService(TimeSpan.FromMilliseconds(25));
+        deezer.Albums["ed-0"] = Album("ed-0", "Discovery", "Daft Punk", "One", "Two", "Three");
+        deezer.Albums["ed-1"] = Album("ed-1", "Discovery (Alt 1)", "Daft Punk", "One", "Two", "Three");
+        deezer.Albums["ed-2"] = Album("ed-2", "Discovery (Alt 2)", "Daft Punk", "One", "Two", "Three");
+        deezer.Albums["ed-3"] = Album("ed-3", "Discovery (Alt 3)", "Daft Punk", "One", "Two", "Three");
+        deezer.Albums["ed-4"] = Album("ed-4", "Discovery (5th ignored)", "Daft Punk", "One", "Two", "Three", "Four", "Five");
+
+        // Make the earliest edition finish last to prove tie-breaking uses input order, not completion order.
+        deezer.PerAlbumDelay["ed-0"] = TimeSpan.FromMilliseconds(60);
+        deezer.PerAlbumDelay["ed-1"] = TimeSpan.FromMilliseconds(15);
+        deezer.PerAlbumDelay["ed-2"] = TimeSpan.FromMilliseconds(15);
+        deezer.PerAlbumDelay["ed-3"] = TimeSpan.FromMilliseconds(15);
+
+        var queuer = new ArtistReleaseQueuer(
+            db, deezer, new NoIdentities(),
+            Microsoft.Extensions.Options.Options.Create(EnricherOptions()),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<ArtistReleaseQueuer>.Instance);
+
+        var best = await queuer.ReadBiggestEditionAsync(["ed-0", "ed-1", "ed-2", "ed-3", "ed-4"], default);
+
+        Assert.NotNull(best);
+        Assert.Equal("ed-0", best.Id);
+        Assert.Equal(4, deezer.AlbumCallCount);
+        Assert.InRange(deezer.PeakConcurrency, 2, 4);
+    }
+
+    [Fact]
+    public async Task ResolveIsrcsAsync_FetchesConcurrentlyBoundedTo4_StopsOnProviderError_AndPreservesResolvedIsrcs()
+    {
+        await using var db = NewContext();
+        var deezer = new DelayedDeezerCatalogService(TimeSpan.FromMilliseconds(25));
+        var ids = Enumerable.Range(0, 20).Select(i => $"t-{i}").ToList();
+        foreach (var id in ids)
+        {
+            deezer.TracksById[id] = new MusicHoarder.Api.Deezer.DeezerCatalogTrack(
+                id, $"Track {id}", "Daft Punk", "Discovery", 2020, 1, 200_000, $"ISRC-{id}");
+        }
+
+        // Let the first 4 concurrent lookups succeed, then fail t-4 with a provider outage error.
+        var resolvedFirstWave = 0;
+        var firstWaveDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        deezer.PerTrackDelay["t-0"] = TimeSpan.FromMilliseconds(20);
+        deezer.PerTrackDelay["t-1"] = TimeSpan.FromMilliseconds(20);
+        deezer.PerTrackDelay["t-2"] = TimeSpan.FromMilliseconds(20);
+        deezer.PerTrackDelay["t-3"] = TimeSpan.FromMilliseconds(20);
+        deezer.OnTrackResolved = id =>
+        {
+            if (id is "t-0" or "t-1" or "t-2" or "t-3" && Interlocked.Increment(ref resolvedFirstWave) == 4)
+                firstWaveDone.TrySetResult();
+        };
+        deezer.TrackFailureForId = id => id == "t-4" ? new HttpRequestException("Deezer 503") : null;
+        deezer.BeforeTrackLookup = async (id, ct) =>
+        {
+            if (id == "t-4")
+                await firstWaveDone.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+        };
+
+        var queuer = new ArtistReleaseQueuer(
+            db, deezer, new NoIdentities(),
+            Microsoft.Extensions.Options.Options.Create(EnricherOptions()),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<ArtistReleaseQueuer>.Instance);
+
+        var isrcs = await queuer.ResolveIsrcsAsync(ids, default);
+
+        Assert.InRange(deezer.PeakConcurrency, 2, 4);
+        Assert.True(deezer.TrackCallCount < ids.Count,
+            $"Expected provider error to cancel remaining ISRC lookups, but ran {deezer.TrackCallCount}/{ids.Count}.");
+        Assert.Equal("ISRC-t-0", isrcs["t-0"]);
+        Assert.Equal("ISRC-t-1", isrcs["t-1"]);
+        Assert.Equal("ISRC-t-2", isrcs["t-2"]);
+        Assert.Equal("ISRC-t-3", isrcs["t-3"]);
+        Assert.DoesNotContain("t-4", isrcs.Keys);
+    }
+
+    [Fact]
+    public async Task QueueBatchAsync_ColdCache10Releases_UsesBoundedConcurrencyAndBatchedSaveChanges()
+    {
+        const int releaseCount = 10;
+        const int editionsPerRelease = 4;
+        const int tracksPerRelease = 10;
+        const int delayMs = 25;
+
+        var interceptor = new SaveChangesCountingInterceptor();
+        await using var db = new MusicHoarderDbContext(
+            new DbContextOptionsBuilder<MusicHoarderDbContext>()
+                .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
+                .AddInterceptors(interceptor)
+                .Options);
+        var deezer = BuildColdCacheFake(releaseCount, editionsPerRelease, tracksPerRelease, delayMs);
+        var queuer = new ArtistReleaseQueuer(
+            db, deezer, new NoIdentities(),
+            Microsoft.Extensions.Options.Options.Create(EnricherOptions()),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<ArtistReleaseQueuer>.Instance);
+
+        var requests = Enumerable.Range(0, releaseCount)
+            .Select(r => new ReleaseQueueRequest(
+                Key: $"rel-{r}",
+                EditionIds: Enumerable.Range(0, editionsPerRelease).Select(e => $"rel-{r}-ed-{e}").ToArray(),
+                Kind: ArtistReleaseKinds.Album))
+            .ToList();
+
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var batch = await queuer.QueueBatchAsync(
+            Owner, "Daft Punk", requests, WishlistItemOrigin.ArtistRequest,
+            trackBudget: 500, requeueFailed: true, default);
+        sw.Stop();
+
+        Assert.Equal(0, batch.SkippedReleases);
+        Assert.Equal(releaseCount, batch.Results.Count);
+        Assert.Equal(releaseCount * tracksPerRelease, batch.Results.Sum(r => r.Result.Queued));
+
+        var savedItems = await db.WishlistItems.IgnoreQueryFilters().ToListAsync();
+        Assert.Equal(releaseCount * tracksPerRelease, savedItems.Count);
+        Assert.All(savedItems, item => Assert.False(string.IsNullOrWhiteSpace(item.Isrc)));
+
+        // Bounded concurrency: >1 concurrent calls and never exceeding 4.
+        Assert.InRange(deezer.PeakConcurrency, 2, 4);
+
+        // Sequential minimum for 40 album + 100 ISRC lookups at 25ms is 3,500ms; bounded concurrency
+        // should stay well below sequential execution.
+        const long sequentialFloorMs = (releaseCount * editionsPerRelease + releaseCount * tracksPerRelease) * delayMs;
+        Assert.True(sw.ElapsedMilliseconds < sequentialFloorMs,
+            $"Expected concurrent batch ({sw.ElapsedMilliseconds}ms) to beat sequential floor ({sequentialFloorMs}ms).");
+
+        // SaveChangesAsync scales with window count (3 windows x 2 saves = 6), not release count (10 x 2 = 20).
+        Assert.InRange(interceptor.SaveChangesCount, 1, 6);
+    }
+
+    [Fact]
+    public async Task QueueBatchAsync_PreservesErrorIsolationBudgetStoppingAndWindowDeduplication()
+    {
+        await using var db = NewContext();
+        var deezer = new FakeDeezerCatalogService();
+        deezer.Albums["a1"] = Album("a1", "Album One", "Daft Punk", "Track 1", "Track 2", "Track 3");
+        deezer.Albums["a2"] = Album("a2", "Album Two", "Daft Punk", "Track 3", "Track 4", "Track 5");
+        deezer.Albums["a3"] = Album("a3", "Album Three", "Daft Punk", "Track 6", "Track 7");
+        var queuer = Queuer(db, deezer);
+
+        var requests = new List<ReleaseQueueRequest>
+        {
+            new("empty", [], ArtistReleaseKinds.Album),
+            new("missing", ["nope"], ArtistReleaseKinds.Album),
+            new("r1", ["a1"], ArtistReleaseKinds.Album),
+            new("r2", ["a2"], ArtistReleaseKinds.Album),
+            new("r3", ["a3"], ArtistReleaseKinds.Album),
+        };
+
+        // Budget of 4: r1 queues 3 (remaining 1), r2 skips Track 3 (already queued in same window),
+        // queues Track 4 (remaining 0) and caps Track 5, and r3 is skipped.
+        var batch = await queuer.QueueBatchAsync(
+            Owner, "Daft Punk", requests, WishlistItemOrigin.ArtistRequest,
+            trackBudget: 4, requeueFailed: true, default);
+
+        Assert.Equal(1, batch.SkippedReleases);
+        Assert.Equal(4, batch.Results.Count);
+        Assert.Equal("No edition ids.", batch.Results[0].Result.Error);
+        Assert.NotNull(batch.Results[1].Result.Error);
+        Assert.Equal((3, 0, 0), (batch.Results[2].Result.Queued, batch.Results[2].Result.AlreadyQueued, batch.Results[2].Result.Capped));
+        Assert.Equal((1, 1, 1), (batch.Results[3].Result.Queued, batch.Results[3].Result.AlreadyQueued, batch.Results[3].Result.Capped));
+        Assert.Equal(4, await db.WishlistItems.IgnoreQueryFilters().CountAsync());
+    }
+
+    private static DelayedDeezerCatalogService BuildColdCacheFake(
+        int releaseCount, int editionsPerRelease, int tracksPerRelease, int delayMs)
+    {
+        var deezer = new DelayedDeezerCatalogService(TimeSpan.FromMilliseconds(delayMs));
+        for (var r = 0; r < releaseCount; r++)
+        {
+            for (var e = 0; e < editionsPerRelease; e++)
+            {
+                var id = $"rel-{r}-ed-{e}";
+                var trackCount = e == editionsPerRelease - 1 ? tracksPerRelease : tracksPerRelease - 1;
+                var tracks = Enumerable.Range(1, trackCount)
+                    .Select(t => new MusicHoarder.Api.Deezer.DeezerAlbumTrackItem(1, t, $"Album {r} Track {t}", 200_000, $"{id}-t{t}"))
+                    .ToList();
+                deezer.Albums[id] = new MusicHoarder.Api.Deezer.DeezerAlbumDetail(
+                    id, $"Album {r}", "Daft Punk", 2020, $"https://cdn/{id}.jpg", tracks);
+                foreach (var t in tracks)
+                {
+                    deezer.TracksById[t.Id!] = new MusicHoarder.Api.Deezer.DeezerCatalogTrack(
+                        t.Id!, t.Title!, "Daft Punk", $"Album {r}", 2020, t.TrackNumber, 200_000, $"ISRC{r:D2}{t.TrackNumber:D4}");
+                }
+            }
+        }
+        return deezer;
+    }
+
+    private sealed class SaveChangesCountingInterceptor : SaveChangesInterceptor
+    {
+        private int _count;
+        public int SaveChangesCount => Volatile.Read(ref _count);
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref _count);
+            return base.SavingChangesAsync(eventData, result, cancellationToken);
+        }
+    }
+
+    private sealed class DelayedDeezerCatalogService(TimeSpan delay) : MusicHoarder.Api.Deezer.IDeezerCatalogService
+    {
+        private int _inFlight;
+        private int _peakConcurrency;
+        private int _albumCalls;
+        private int _trackCalls;
+
+        public Dictionary<string, MusicHoarder.Api.Deezer.DeezerAlbumDetail> Albums { get; } = new(StringComparer.Ordinal);
+        public Dictionary<string, MusicHoarder.Api.Deezer.DeezerCatalogTrack> TracksById { get; } = new(StringComparer.Ordinal);
+        public Dictionary<string, TimeSpan> PerAlbumDelay { get; } = new(StringComparer.Ordinal);
+        public Dictionary<string, TimeSpan> PerTrackDelay { get; } = new(StringComparer.Ordinal);
+        public Func<string, CancellationToken, Task>? BeforeTrackLookup { get; set; }
+        public Action<string>? OnTrackResolved { get; set; }
+        public Func<string, Exception?>? TrackFailureForId { get; set; }
+
+        public int PeakConcurrency => Volatile.Read(ref _peakConcurrency);
+        public int AlbumCallCount => Volatile.Read(ref _albumCalls);
+        public int TrackCallCount => Volatile.Read(ref _trackCalls);
+
+        private void EnterCall()
+        {
+            var current = Interlocked.Increment(ref _inFlight);
+            while (true)
+            {
+                var seen = Volatile.Read(ref _peakConcurrency);
+                if (current <= seen) break;
+                if (Interlocked.CompareExchange(ref _peakConcurrency, current, seen) == seen) break;
+            }
+        }
+
+        private void ExitCall() => Interlocked.Decrement(ref _inFlight);
+
+        public async Task<MusicHoarder.Api.Deezer.DeezerAlbumDetail?> GetAlbumAsync(string albumId, CancellationToken ct = default)
+        {
+            Interlocked.Increment(ref _albumCalls);
+            EnterCall();
+            try
+            {
+                var wait = PerAlbumDelay.TryGetValue(albumId, out var custom) ? custom : delay;
+                if (wait > TimeSpan.Zero) await Task.Delay(wait, ct);
+                return Albums.GetValueOrDefault(albumId);
+            }
+            finally
+            {
+                ExitCall();
+            }
+        }
+
+        public async Task<MusicHoarder.Api.Deezer.DeezerCatalogTrack?> LookupByIdAsync(string id, CancellationToken ct = default)
+        {
+            Interlocked.Increment(ref _trackCalls);
+            EnterCall();
+            try
+            {
+                if (BeforeTrackLookup is not null) await BeforeTrackLookup(id, ct);
+                var wait = PerTrackDelay.TryGetValue(id, out var custom) ? custom : delay;
+                if (wait > TimeSpan.Zero) await Task.Delay(wait, ct);
+                if (TrackFailureForId?.Invoke(id) is { } failure) throw failure;
+                var track = TracksById.GetValueOrDefault(id);
+                OnTrackResolved?.Invoke(id);
+                return track;
+            }
+            finally
+            {
+                ExitCall();
+            }
+        }
+
+        public Task<MusicHoarder.Api.Deezer.DeezerCatalogTrack?> LookupByIsrcAsync(string isrc, CancellationToken ct = default) => Task.FromResult<MusicHoarder.Api.Deezer.DeezerCatalogTrack?>(null);
+        public Task<IReadOnlyList<MusicHoarder.Api.Deezer.DeezerCatalogTrack>> SearchTracksAsync(string query, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<MusicHoarder.Api.Deezer.DeezerCatalogTrack>>([]);
+        public Task<IReadOnlyList<MusicHoarder.Api.Deezer.DeezerCatalogTrack>> SearchTracksAsync(string query, int limit, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<MusicHoarder.Api.Deezer.DeezerCatalogTrack>>([]);
+        public Task<string?> GetPreviewUrlAsync(string id, CancellationToken ct = default) => Task.FromResult<string?>(null);
+        public Task<IReadOnlyList<MusicHoarder.Api.Deezer.DeezerAlbumCandidate>> SearchAlbumCandidatesAsync(string artist, string album, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<MusicHoarder.Api.Deezer.DeezerAlbumCandidate>>([]);
+        public Task<IReadOnlyList<MusicHoarder.Api.Deezer.DeezerArtistCandidate>> SearchArtistCandidatesAsync(string name, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<MusicHoarder.Api.Deezer.DeezerArtistCandidate>>([]);
+        public Task<IReadOnlyList<MusicHoarder.Api.Deezer.DeezerArtistCandidate>> SearchArtistsAsync(string query, int limit, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<MusicHoarder.Api.Deezer.DeezerArtistCandidate>>([]);
+        public Task<IReadOnlyList<MusicHoarder.Api.Deezer.DeezerAlbumCandidate>> SearchAlbumsAsync(string query, int limit, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<MusicHoarder.Api.Deezer.DeezerAlbumCandidate>>([]);
+        public Task<IReadOnlyList<MusicHoarder.Api.Deezer.DeezerCatalogTrack>?> GetArtistTopTracksAsync(string artistId, int limit, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<MusicHoarder.Api.Deezer.DeezerCatalogTrack>?>([]);
+        public Task<MusicHoarder.Api.Deezer.DeezerArtistCandidate?> GetArtistAsync(string artistId, CancellationToken ct = default) => Task.FromResult<MusicHoarder.Api.Deezer.DeezerArtistCandidate?>(null);
+        public Task<IReadOnlyList<MusicHoarder.Api.Deezer.DeezerArtistRelease>?> GetArtistReleasesAsync(string artistId, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<MusicHoarder.Api.Deezer.DeezerArtistRelease>?>([]);
+        public Task<string?> SearchAlbumIdAsync(string artist, string album, CancellationToken ct = default) => Task.FromResult<string?>(null);
+        public Task<MusicHoarder.Api.Deezer.DeezerPlaylistSummary?> GetPlaylistAsync(string id, CancellationToken ct = default) => Task.FromResult<MusicHoarder.Api.Deezer.DeezerPlaylistSummary?>(null);
+        public Task<MusicHoarder.Api.Deezer.DeezerPlaylistTracksResult> GetPlaylistTracksAsync(string id, int? maxTracks = null, CancellationToken ct = default) => Task.FromResult(new MusicHoarder.Api.Deezer.DeezerPlaylistTracksResult([], true));
+    }
 }
