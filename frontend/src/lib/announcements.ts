@@ -25,6 +25,12 @@ export function versionUpdateAnnouncement(version: string): string {
   return `MusicHoarder ${version} is available.`;
 }
 
+export function offlineDownloadsAnnouncement(): string {
+  return 'You’re offline. Play your downloaded music without a connection.';
+}
+
+export { playbackTransferAnnouncement } from '#lib/playback-sync/session.ts';
+
 function summarizeChatMessage(message: ChatMessage): string {
   const raw =
     message.text?.trim() ||
