@@ -99,7 +99,7 @@ public sealed partial class LyricsTimingCheckService(
                 logger.LogError(ex, "Lyrics timing check sweep failed.");
                 status?.Failing(
                     BackgroundJobIds.Lyrics, ex, DateTime.UtcNow.AddSeconds(options.CurrentValue.SweepIdleSeconds));
-                await DelayAsync(stoppingToken);
+                await BackgroundDelay.DelayAsync(TimeSpan.FromSeconds(options.CurrentValue.SweepIdleSeconds), stoppingToken);
                 continue;
             }
 
@@ -108,21 +108,8 @@ public sealed partial class LyricsTimingCheckService(
 
             ReportIdle();
 
-            if (!await DelayAsync(stoppingToken))
+            if (!await BackgroundDelay.DelayAsync(TimeSpan.FromSeconds(options.CurrentValue.SweepIdleSeconds), stoppingToken))
                 break;
-        }
-    }
-
-    private async Task<bool> DelayAsync(CancellationToken ct)
-    {
-        try
-        {
-            await Task.Delay(TimeSpan.FromSeconds(options.CurrentValue.SweepIdleSeconds), ct);
-            return true;
-        }
-        catch (OperationCanceledException)
-        {
-            return false;
         }
     }
 
