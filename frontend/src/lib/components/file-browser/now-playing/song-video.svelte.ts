@@ -39,6 +39,8 @@ export class SongVideo {
    */
   generation = $state(0);
   busy = $state(false);
+  /** Monotonic sequence counter for offset writes so stale responses never overwrite newer taps. */
+  private offsetSeq = 0;
 
   /** Ready and its file is actually on disk — fileMissing means the stream endpoint would 404. */
   get playable(): boolean {
@@ -53,6 +55,7 @@ export class SongVideo {
    */
   load(id: number): () => void {
     untrack(() => {
+      this.offsetSeq += 1;
       this.songId = id;
       this.info = null;
       this.settled = false;
@@ -113,31 +116,39 @@ export class SongVideo {
     }
   }
 
-  async nudge(deltaMs: number): Promise<void> {
+  async nudge(deltaMs: number): Promise<boolean> {
     const id = this.songId;
-    if (id === null) return;
+    if (id === null) return false;
+    const seq = ++this.offsetSeq;
     const next = this.offsetMs + deltaMs;
     this.offsetMs = next; // optimistic — nudging should feel live
     try {
       const info = await setSongVideoOffset(id, next);
-      if (this.songId !== id) return;
+      if (this.songId !== id || this.offsetSeq !== seq) return true;
       this.info = info;
       this.offsetMs = info.syncOffsetMs;
+      return true;
     } catch {
-      if (this.songId === id) this.offsetMs = this.info?.syncOffsetMs ?? 0;
+      if (this.songId !== id || this.offsetSeq !== seq) return true;
+      this.offsetMs = this.info?.syncOffsetMs ?? 0;
+      return false;
     }
   }
 
-  async resetAuto(): Promise<void> {
+  async resetAuto(): Promise<boolean> {
     const id = this.songId;
-    if (id === null) return;
+    if (id === null) return false;
+    const seq = ++this.offsetSeq;
     try {
       const info = await resetSongVideoOffset(id);
-      if (this.songId !== id) return;
+      if (this.songId !== id || this.offsetSeq !== seq) return true;
       this.info = info;
       this.offsetMs = info.syncOffsetMs;
+      return true;
     } catch {
-      /* keep current */
+      if (this.songId !== id || this.offsetSeq !== seq) return true;
+      this.offsetMs = this.info?.syncOffsetMs ?? 0;
+      return false;
     }
   }
 
@@ -148,6 +159,7 @@ export class SongVideo {
     try {
       await deleteSongVideo(id);
       if (this.songId !== id) return;
+      this.offsetSeq += 1;
       this.info = null;
       this.offsetMs = 0;
     } finally {
