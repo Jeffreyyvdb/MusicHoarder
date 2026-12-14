@@ -1,6 +1,7 @@
 // local/sideways-scroller, local/no-class-opacity, local/no-px-font-size, local/no-px-line-height,
 // local/no-tailwind-v3-utilities, local/no-substring-search, local/no-match-in-filter,
-// local/no-empty-state-load-error and local/no-color-only-inline-link for the markup of .svelte
+// local/no-empty-state-load-error, local/no-color-only-inline-link and
+// local/no-coarse-only-target-expansion for the markup of .svelte
 // files, which oxlint's JS plugins never see (they get the <script> blocks only, and cannot report
 // outside them). The class rules check the same strings the rule does there: class attribute text,
 // and string and template literals in markup expressions. The search rules check the expressions in
@@ -154,6 +155,76 @@ function collectColorOnlyInlineLinks(node, inProse, hasProseSibling, found) {
   return found;
 }
 
+const INTERACTIVE_ELEMENTS = new Set(['a', 'button', 'label', 'summary']);
+const COARSE_TARGET_EXPANSION =
+  /^pointer-coarse:(?:min-h-|min-w-|h-|size-|after:-?(?:inset|top|bottom))/;
+const NON_RESTING_VARIANT = /(?:^|:)(?:pointer-coarse|hover|focus|focus-visible|active):/;
+const TAILWIND_HEIGHT_SCALE = /^(?:min-h|h|size)-(\d+(?:\.\d+)?)$/;
+const ARBITRARY_HEIGHT_PX = /^(?:min-h|h|size)-\[(\d+(?:\.\d+)?)px\]$/;
+const ARBITRARY_HEIGHT_REM = /^(?:min-h|h|size)-\[(\d+(?:\.\d+)?)rem\]$/;
+const VERTICAL_PADDING = /^py?-(?:(\d+(?:\.\d+)?)|\[(\d+(?:\.\d+)?)px\])$/;
+export const coarseOnlyTargetExpansionMessage =
+  'Interactive elements using `pointer-coarse:` target expansion must also guarantee at least a 24px desktop target via `mh-target-min` (or an explicit >=24px height/min-height) for WCAG 2.2 SC 2.5.8.';
+
+function hasDesktopTargetMin(tokens) {
+  for (const token of tokens) {
+    if (NON_RESTING_VARIANT.test(token)) continue;
+    const rawUtility = token.slice(token.lastIndexOf(':') + 1);
+    const utility = rawUtility.endsWith('!') ? rawUtility.slice(0, -1) : rawUtility;
+    if (utility === 'mh-target-min') return true;
+    const scale = TAILWIND_HEIGHT_SCALE.exec(utility);
+    if (scale && Number(scale[1]) >= 6) return true;
+    const px = ARBITRARY_HEIGHT_PX.exec(utility);
+    if (px && Number(px[1]) >= 24) return true;
+    const rem = ARBITRARY_HEIGHT_REM.exec(utility);
+    if (rem && Number(rem[1]) >= 1.5) return true;
+    const pad = VERTICAL_PADDING.exec(utility);
+    if (pad && (pad[1] !== undefined ? Number(pad[1]) >= 1 : Number(pad[2]) >= 4)) return true;
+  }
+  return false;
+}
+
+function hasCoarseOnlyTargetExpansion(elementNode) {
+  const classAttr = (elementNode.attributes ?? []).find(
+    (attr) => attr.type === 'Attribute' && attr.name === 'class'
+  );
+  if (!classAttr) return false;
+  const strings = collectStrings(classAttr.value, true, false, []);
+  const tokens = strings.flatMap(([, text]) => text.split(/\s+/).filter(Boolean));
+  if (!tokens.some((token) => COARSE_TARGET_EXPANSION.test(token))) return false;
+  return !hasDesktopTargetMin(tokens);
+}
+
+/**
+ * Adds [start offset, message] for each interactive element using `pointer-coarse:` target
+ * expansion without `mh-target-min` or an explicit >=24px desktop height. Inline `<a>` links
+ * inside `<p>` are exempt under WCAG 2.2 SC 2.5.8's Inline exception.
+ */
+function collectCoarseOnlyTargetExpansions(node, inParagraph, found) {
+  if (Array.isArray(node)) {
+    for (const child of node) collectCoarseOnlyTargetExpansions(child, inParagraph, found);
+    return found;
+  }
+  if (!node || typeof node !== 'object') return found;
+  if (
+    node.type === 'RegularElement' &&
+    INTERACTIVE_ELEMENTS.has(node.name) &&
+    !(node.name === 'a' && inParagraph) &&
+    hasCoarseOnlyTargetExpansion(node)
+  ) {
+    found.push([
+      node.start,
+      `local(no-coarse-only-target-expansion): ${coarseOnlyTargetExpansionMessage}`
+    ]);
+  }
+  const childInParagraph = inParagraph || (node.type === 'RegularElement' && node.name === 'p');
+  for (const [key, child] of Object.entries(node)) {
+    if (key === 'metadata' || key === 'parent') continue;
+    collectCoarseOnlyTargetExpansions(child, childInParagraph, found);
+  }
+  return found;
+}
+
 /** Whether `node` holds a call to matchesQuery anywhere below it. */
 function callsMatchesQuery(node) {
   if (Array.isArray(node)) return node.some(callsMatchesQuery);
@@ -210,6 +281,7 @@ export function checkSvelteMarkup(path, source) {
   const emptyStateError = /EmptyState/.test(source) && /TriangleAlert|AlertCircle/.test(source);
   const inlineLink =
     /<a\b/.test(source) && /text-primary/.test(source) && /hover:underline/.test(source);
+  const coarseTarget = /pointer-coarse:/.test(source);
   if (
     !opacity &&
     !pxFontSize &&
@@ -218,6 +290,7 @@ export function checkSvelteMarkup(path, source) {
     !search &&
     !emptyStateError &&
     !inlineLink &&
+    !coarseTarget &&
     !/overflow-x-/.test(source)
   )
     return [];
@@ -230,6 +303,11 @@ export function checkSvelteMarkup(path, source) {
     }
   if (inlineLink)
     for (const [start, message] of collectColorOnlyInlineLinks(fragment, false, false, [])) {
+      const [line, column] = lineColumn(source, start);
+      problems.push(`${path}:${line}:${column}: ${message}`);
+    }
+  if (coarseTarget)
+    for (const [start, message] of collectCoarseOnlyTargetExpansions(fragment, false, [])) {
       const [line, column] = lineColumn(source, start);
       problems.push(`${path}:${line}:${column}: ${message}`);
     }
