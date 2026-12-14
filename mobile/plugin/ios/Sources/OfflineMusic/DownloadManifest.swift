@@ -156,6 +156,21 @@ public struct DownloadManifest: Codable, Equatable, Sendable {
         songs[id] = song
     }
 
+    /// Transition every `.waiting` song to `.failed` with `failure`, leaving `.ready` and
+    /// already-`.failed` songs unchanged.
+    @discardableResult
+    public mutating func failAllWaiting(because failure: DownloadSong.Failure) -> Int {
+        var count = 0
+        for id in songs.keys {
+            guard var song = songs[id], song.state == .waiting else { continue }
+            song.state = .failed
+            song.failure = failure
+            songs[id] = song
+            count += 1
+        }
+        return count
+    }
+
     /// A file that should be there is not: fetch it again.
     public mutating func lost(song id: Int) {
         songs[id]?.state = .waiting
