@@ -6,6 +6,7 @@ import {
   type ArtistSuggestion,
   type FollowedArtist
 } from '#lib/api-client.ts';
+import { baseCollator } from '#lib/collation.ts';
 
 /**
  * What following a suggestion came to. `needs-choice`: the catalog lists more than one artist of the
@@ -102,9 +103,7 @@ class ArtistShelves {
     // A refresh still in flight was asked before this follow existed; its answer would undo it.
     this.#token++;
     const others = (this.follows ?? []).filter((f) => f.id !== follow.id);
-    this.follows = [...others, follow].sort((a, b) =>
-      a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
-    );
+    this.follows = [...others, follow].sort((a, b) => baseCollator.compare(a.name, b.name));
     this.suggestions = (this.suggestions ?? []).filter((s) => s.artist !== artist);
   }
 }
