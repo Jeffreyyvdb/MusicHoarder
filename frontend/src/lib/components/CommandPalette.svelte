@@ -58,6 +58,7 @@
   import * as Dialog from '#lib/components/ui/dialog/index.ts';
   import { navGroupsFor, tabsFor } from '#lib/nav.ts';
   import { canRequestMusic, isAdmin, isDemo } from '#lib/auth/capabilities.ts';
+  import { isApplePlatform } from '#lib/keyboard.ts';
   import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
   import { commandPalette } from '#lib/stores/command-palette.svelte.ts';
   import { parseMusicLink } from '#lib/music-link.ts';
@@ -191,11 +192,7 @@
   let listEl = $state<HTMLElement | null>(null);
   const canPreview = previewAvailable();
 
-  const modifierHint = $derived(
-    typeof navigator !== 'undefined' && /mac|iphone|ipad|ipod/i.test(navigator.platform)
-      ? '⌘↵'
-      : 'Ctrl ↵'
-  );
+  const modifierHint = $derived(isApplePlatform() ? '⌘↵' : 'Ctrl ↵');
 
   // Asked for once, for exactly that text: editing the field forgets it, so typing back to the same
   // words does not search the catalog again unasked.
