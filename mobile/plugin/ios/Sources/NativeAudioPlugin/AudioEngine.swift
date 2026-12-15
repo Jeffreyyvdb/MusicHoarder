@@ -308,7 +308,7 @@ final class AudioEngine: NSObject {
 
     func setRate(_ value: Float) {
         rate = value
-        if #available(iOS 16.0, *) { player.defaultRate = value }
+        player.defaultRate = value
         if player.timeControlStatus != .paused { player.rate = value }
         updateNowPlaying()
     }
