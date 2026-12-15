@@ -42,6 +42,12 @@ public struct DownloadSnapshot: Equatable, Sendable {
         self.artByCoverURL = artByCoverURL
         self.hasReadySongs = hasReadySongs
     }
+
+    /// Whether this snapshot's owner belongs to the same HTTP(S) origin as `serverURL`.
+    public func belongs(toServerOrigin serverURL: URL?) -> Bool {
+        guard let owner else { return false }
+        return DownloadStore.owner(owner, matchesServerOrigin: serverURL)
+    }
 }
 
 /// Where one account's downloads are kept. The only type that knows a path or a file name.
@@ -99,6 +105,42 @@ public final class DownloadStore {
         values.isExcludedFromBackup = true
         try? folder.setResourceValues(values)
         return folder
+    }
+
+    /// Normalized `scheme://host[:port]` origin for an HTTP(S) URL, omitting default ports.
+    public static func serverOrigin(of url: URL) -> String? {
+        guard let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http",
+              let host = url.host?.lowercased(), !host.isEmpty else { return nil }
+        var parts = URLComponents()
+        parts.scheme = scheme
+        parts.host = host
+        let defaultPort = scheme == "https" ? 443 : 80
+        if let port = url.port, port != defaultPort {
+            parts.port = port
+        }
+        return parts.url?.absoluteString
+    }
+
+    /// Extracts and normalizes the `<origin>` prefix from an owner formatted as `<origin>|<userId>`.
+    public static func ownerOrigin(of owner: String) -> String? {
+        guard let separator = owner.firstIndex(of: "|") else { return nil }
+        let prefix = String(owner[..<separator])
+        guard let url = URL(string: prefix),
+              let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              components.path.isEmpty || components.path == "/",
+              components.query == nil,
+              components.fragment == nil,
+              components.user == nil,
+              components.password == nil else { return nil }
+        return serverOrigin(of: url)
+    }
+
+    /// Whether `owner`'s origin prefix matches the HTTP(S) origin of `serverURL`.
+    public static func owner(_ owner: String, matchesServerOrigin serverURL: URL?) -> Bool {
+        guard let serverURL,
+              let expected = serverOrigin(of: serverURL),
+              let actual = ownerOrigin(of: owner) else { return false }
+        return actual == expected
     }
 
     public func audioFile(_ song: DownloadSong) -> URL {

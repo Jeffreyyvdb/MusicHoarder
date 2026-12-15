@@ -45,6 +45,7 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin {
                     }
                 }
             )
+            center.attach(serverURL: self.bridge?.config.serverURL)
             // What finished while the app was away is handed over now.
             center.wake()
         }
@@ -57,8 +58,10 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin {
     /// the bundled page (`errorPath`).
     private func giveUpOnFirstPage() {
         guard let webView = bridge?.webView, webView.isLoading,
-              webView.backForwardList.currentItem == nil,
-              DownloadCenter.shared.snapshot.hasReadySongs else { return }
+              webView.backForwardList.currentItem == nil else { return }
+        let snapshot = DownloadCenter.shared.snapshot
+        guard snapshot.hasReadySongs,
+              snapshot.belongs(toServerOrigin: bridge?.config.serverURL) else { return }
         webView.stopLoading()
     }
 
@@ -90,7 +93,8 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func library(_ call: CAPPluginCall) {
         DownloadCenter.shared.library { [weak self] snapshot in
             guard let self else { return }
-            call.resolve(self.library(from: snapshot))
+            let effective = snapshot.belongs(toServerOrigin: self.bridge?.config.serverURL) ? snapshot : .empty
+            call.resolve(self.library(from: effective))
         }
     }
 
