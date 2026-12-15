@@ -579,7 +579,7 @@
                   >
                   {#if kind === 'song'}
                     <label
-                      class="text-subheadline text-muted-foreground ml-1 inline-flex items-center gap-2 md:text-xs"
+                      class="mh-target-min text-subheadline text-muted-foreground ml-1 gap-2 md:text-xs"
                     >
                       <input
                         id={`unsupported-${k}`}
