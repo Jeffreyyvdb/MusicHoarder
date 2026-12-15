@@ -21,6 +21,8 @@
         --tint: #006b1f;
         --on-tint: #ffffff;
         --error: #b71824;
+        --error-bg: #ffdad6;
+        --error-fg: #93000a;
         --field: rgb(118 118 128 / 0.12);
       }
       @media (prefers-color-scheme: dark) {
@@ -31,6 +33,8 @@
           --tint: #2fbd55;
           --on-tint: #000000;
           --error: #ff6961;
+          --error-bg: rgb(255 105 97 / 0.18);
+          --error-fg: #ffd9d6;
           --field: rgb(118 118 128 / 0.24);
         }
       }
@@ -51,8 +55,9 @@
       main {
         box-sizing: border-box;
         width: 100%;
-        padding: calc(env(safe-area-inset-top) + 12vh) 24px calc(32px + env(safe-area-inset-bottom));
-        max-width: 400px;
+        padding: calc(env(safe-area-inset-top) + 12vh) calc(24px + env(safe-area-inset-right))
+          calc(32px + env(safe-area-inset-bottom)) calc(24px + env(safe-area-inset-left));
+        max-width: calc(400px + env(safe-area-inset-left) + env(safe-area-inset-right));
       }
       h1 {
         font-size: 1.25rem;
@@ -125,12 +130,16 @@
       #downloads {
         box-sizing: border-box;
         width: 100%;
-        max-width: 640px;
-        padding: calc(env(safe-area-inset-top) + 16px) 16px calc(24px + env(safe-area-inset-bottom));
+        max-width: calc(640px + env(safe-area-inset-left) + env(safe-area-inset-right));
+        padding: calc(env(safe-area-inset-top) + 16px) calc(16px + env(safe-area-inset-right))
+          calc(24px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));
         text-align: left;
       }
       .has-player #downloads {
-        padding-bottom: calc(160px + env(safe-area-inset-bottom));
+        padding-bottom: calc(180px + env(safe-area-inset-bottom));
+      }
+      .has-player.has-player-error #downloads {
+        padding-bottom: calc(240px + env(safe-area-inset-bottom));
       }
       #downloads h1,
       #downloads h2 {
@@ -209,10 +218,45 @@
         position: fixed;
         inset: auto 0 0;
         box-sizing: border-box;
-        padding: 10px 16px calc(8px + env(safe-area-inset-bottom));
+        padding: 10px calc(16px + env(safe-area-inset-right))
+          calc(8px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));
         background: var(--bg);
         border-top: 1px solid var(--field);
         text-align: left;
+      }
+      #player-error {
+        box-sizing: border-box;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        max-width: 640px;
+        margin: 0 auto 8px;
+        padding: 8px 12px;
+        border-radius: 8px;
+        background: var(--error-bg);
+        color: var(--error-fg);
+        font-size: 0.8125rem;
+        line-height: 1.35;
+      }
+      #player-error-text {
+        min-width: 0;
+      }
+      .player-error-actions {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        flex: none;
+      }
+      #player-error button {
+        width: auto;
+        min-height: 32px;
+        padding: 4px 8px;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--error-fg);
+        font-size: 0.8125rem;
+        font-weight: 600;
       }
       #player .bar {
         display: flex;
@@ -221,7 +265,7 @@
         max-width: 640px;
         margin: 0 auto;
       }
-      #player button {
+      #player .bar button {
         flex: none;
         display: grid;
         place-items: center;
@@ -231,7 +275,7 @@
         background: transparent;
         color: var(--fg);
       }
-      #player button:disabled {
+      #player .bar button:disabled {
         opacity: 0.3;
       }
       #player svg {
@@ -241,12 +285,22 @@
       }
       #scrubber {
         display: block;
-        min-height: 32px;
+        min-height: 28px;
         max-width: 640px;
         margin: 0 auto;
         padding: 0;
         background: transparent;
         accent-color: var(--tint);
+      }
+      #player .times {
+        display: flex;
+        justify-content: space-between;
+        max-width: 640px;
+        margin: 2px auto 8px;
+        color: var(--muted);
+        font-size: 0.75rem;
+        line-height: 1.2;
+        font-variant-numeric: tabular-nums;
       }
     </style>
   </head>
@@ -309,7 +363,18 @@
     </section>
 
     <section id="player" aria-label="Player" hidden>
+      <div id="player-error" role="status" aria-live="polite" hidden>
+        <span id="player-error-text"></span>
+        <span class="player-error-actions">
+          <button id="player-error-retry" type="button" hidden>Retry</button>
+          <button id="player-error-dismiss" type="button">Dismiss</button>
+        </span>
+      </div>
       <input id="scrubber" type="range" min="0" max="1" value="0" aria-label="Position" />
+      <div class="times">
+        <span id="time-elapsed">0:00</span>
+        <span id="time-duration">0:00</span>
+      </div>
       <div class="bar">
         <img id="now-cover" alt="" src="data:," />
         <span class="words">
@@ -343,6 +408,7 @@
 
         var main = document.querySelector('main');
         var downloads = document.getElementById('downloads');
+        var playerEl = document.getElementById('player');
         var offline = document.getElementById('offline');
         var form = document.getElementById('connect');
         var input = document.getElementById('address');
@@ -350,6 +416,7 @@
         var submit = document.getElementById('submit');
         var cancel = document.getElementById('cancel');
         var server = null;
+        var returnToDownloads = false;
         // Loaded only where there can be downloads. The rest of this page has to work without it:
         // Android serves this one file when a server cannot be reached, and no script beside it.
         var music = null;
@@ -372,13 +439,31 @@
         var localNetworkBlocked = false;
 
         function showConnect(canGoBack) {
+          returnToDownloads = !downloads.hidden;
           offline.hidden = true;
           downloads.hidden = true;
+          if (playerEl) playerEl.hidden = true;
           main.hidden = false;
           form.hidden = false;
           cancel.hidden = !canGoBack;
           error.textContent = '';
           input.focus();
+        }
+
+        function closeConnect() {
+          if (returnToDownloads) {
+            returnToDownloads = false;
+            form.hidden = true;
+            offline.hidden = true;
+            main.hidden = true;
+            downloads.hidden = false;
+            if (playerEl && music && music.isInUse()) playerEl.hidden = false;
+            loadMusic().then(function (shown) {
+              if (!shown && !downloads.hidden) showOffline();
+            });
+            return;
+          }
+          showOffline();
         }
 
         function hasMethod(pluginName, methodName) {
@@ -513,7 +598,7 @@
           });
         });
 
-        cancel.addEventListener('click', showOffline);
+        cancel.addEventListener('click', closeConnect);
         document.getElementById('other').addEventListener('click', function () {
           showConnect(true);
         });
