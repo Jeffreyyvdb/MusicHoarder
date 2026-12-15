@@ -111,6 +111,9 @@ describe('MiniPlayer pending transfer feedback', () => {
     expect(body).toContain('pointer-fine:w-[138px]');
     expect(body).toContain('aria-label="Switching to Safari on iPhone…. Choose a device"');
     expect(body).toContain('aria-busy="true"');
+    expect(body).not.toMatch(
+      /<button[^>]*aria-label="Switching to Safari on iPhone…[^"]*aria-live=/
+    );
     expect(body).toContain('animate-spin motion-reduce:animate-none');
     expect(body).toContain('>iPhone<');
   });
@@ -126,6 +129,9 @@ describe('MiniPlayer pending transfer feedback', () => {
 
     expect(body).toContain('aria-label="Switching to Safari on iPhone…. Choose a device"');
     expect(body).toContain('aria-busy="true"');
+    expect(body).not.toMatch(
+      /<button[^>]*aria-label="Switching to Safari on iPhone…[^"]*aria-live=/
+    );
     expect(body).toContain('animate-spin motion-reduce:animate-none');
     expect(body).toContain('Switching to Safari on iPhone…');
   });
