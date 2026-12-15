@@ -677,7 +677,7 @@
             onclick={() => (storageUsage.dialogOpen = true)}
           >
             <span
-              class="bg-muted flex h-[3px] min-w-0 flex-1 overflow-hidden rounded-full"
+              class="bg-muted border-control-border flex h-1.5 min-w-0 flex-1 overflow-hidden rounded-full border"
               aria-hidden="true"
             >
               {#each storage.segments as segment (segment.key)}
