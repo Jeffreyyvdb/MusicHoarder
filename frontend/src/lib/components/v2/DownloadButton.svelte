@@ -188,7 +188,7 @@
           stroke-width="2.5"
         />
         <circle
-          class={topSeverity === 'warning' ? 'text-warning' : 'text-destructive'}
+          class={topSeverity === 'warning' ? 'text-warning-text' : 'text-destructive-text'}
           cx="22"
           cy="22"
           r={DOWNLOAD_RING_RADIUS}
@@ -208,7 +208,7 @@
       <span
         aria-hidden="true"
         class={topSeverity === 'warning'
-          ? 'bg-warning absolute -top-0.5 -right-0.5 flex size-4 items-center justify-center rounded-full text-white shadow-xs'
+          ? 'bg-warning absolute -top-0.5 -right-0.5 flex size-4 items-center justify-center rounded-full text-black shadow-xs'
           : 'bg-destructive text-destructive-foreground absolute -top-0.5 -right-0.5 flex size-4 items-center justify-center rounded-full shadow-xs'}
       >
         <TriangleAlert class="size-2.5" />
