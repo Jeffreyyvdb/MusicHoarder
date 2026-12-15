@@ -84,4 +84,52 @@ describe('mh-target-min WCAG 2.2 SC 2.5.8 target size utility', () => {
       /<span\b[^>]*class="[^"]*\btruncate\b[^"]*"[^>]*>[\s\S]*?song\.album/
     );
   });
+
+  it('applies md:mh-target-min to LandingNav desktop links while preserving mobile hidden and 44px touch targets', () => {
+    const src = readFileSync(resolve(SRC_ROOT, 'lib/components/landing/LandingNav.svelte'), 'utf8');
+    const linkMatch = src.match(/const\s+link\s*=\s*'([^']+)'/);
+    expect(linkMatch).not.toBeNull();
+    const cls = linkMatch![1];
+    expect(cls).toMatch(/\bhidden\b/);
+    expect(cls).toMatch(/\bmd:mh-target-min\b/);
+    expect(cls).not.toMatch(/(?:^|\s)mh-target-min(?:\s|$)/);
+    expect(cls).toContain('pointer-coarse:min-h-11');
+    expect(cls).toContain('pointer-coarse:min-w-11');
+  });
+
+  it('applies mh-target-min to the grader-trial unsupported checkbox label while keeping the checkbox size-4', () => {
+    const src = readFileSync(resolve(SRC_ROOT, 'routes/(app)/grader-trial/+page.svelte'), 'utf8');
+    const labelMatch = src.match(/<label\b[^>]*>[\s\S]*?unsupported-\$\{k\}[\s\S]*?<\/label>/);
+    expect(labelMatch).not.toBeNull();
+    expect(labelMatch![0]).toMatch(/\bmh-target-min\b/);
+    expect(labelMatch![0]).toMatch(/<input\b[^>]*class="[^"]*\bsize-4\b[^"]*"/);
+  });
+
+  it('applies mh-target-min to the InboxTagReviewV2 status Tooltip.Trigger button', () => {
+    const src = readFileSync(
+      resolve(SRC_ROOT, 'lib/components/v2/inbox/InboxTagReviewV2.svelte'),
+      'utf8'
+    );
+    const triggerMatch = src.match(/<Tooltip\.Trigger[\s\S]*?>/);
+    expect(triggerMatch).not.toBeNull();
+    expect(triggerMatch![0]).toMatch(/\bmh-target-min\b/);
+  });
+
+  it('applies mh-target-min to the quality removable issue filter pill while preserving coarse-pointer touch expansion', () => {
+    const src = readFileSync(resolve(SRC_ROOT, 'routes/(app)/quality/+page.svelte'), 'utf8');
+    const pillMatch = src.match(/\{#snippet\s+issuePill\(\)\}[\s\S]*?\{\/snippet\}/);
+    expect(pillMatch).not.toBeNull();
+    expect(pillMatch![0]).toMatch(/\bmh-target-min\b/);
+    expect(pillMatch![0]).toContain('pointer-coarse:after:-inset-x-2');
+    expect(pillMatch![0]).toContain('pointer-coarse:after:-inset-y-2.5');
+  });
+
+  it('applies mh-target-min to the directories hero filter legend button while preserving coarse-pointer touch expansion', () => {
+    const src = readFileSync(resolve(SRC_ROOT, 'routes/(app)/directories/+page.svelte'), 'utf8');
+    const btnMatch = src.match(/<button\b[^>]*onclick=\{\(\) => \(filter = target\)\}[\s\S]*?>/);
+    expect(btnMatch).not.toBeNull();
+    expect(btnMatch![0]).toMatch(/\bmh-target-min\b/);
+    expect(btnMatch![0]).toContain('pointer-coarse:after:-inset-x-1.5');
+    expect(btnMatch![0]).toContain('pointer-coarse:after:-inset-y-[13px]');
+  });
 });

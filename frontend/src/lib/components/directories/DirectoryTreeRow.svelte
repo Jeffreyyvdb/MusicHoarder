@@ -206,7 +206,7 @@
        figures are in the tooltip and, per folder, in the badges and counts beside it. -->
   <span
     aria-hidden="true"
-    class="bg-muted hidden h-[6px] w-28 shrink-0 overflow-hidden rounded-full md:flex"
+    class="bg-muted border-control-border hidden h-[6px] w-28 shrink-0 overflow-hidden rounded-full border md:flex"
     title={`in library ${written} · matched ${matchedNotWritten} · review ${node.needsReview} · failed ${node.failed} · queued ${node.pending}`}
   >
     <span class="bg-primary h-full" style="width: {pct(written)}%"></span>

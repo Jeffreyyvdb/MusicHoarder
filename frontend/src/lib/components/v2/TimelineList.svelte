@@ -115,7 +115,7 @@
                 href={ev.searchUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                class="text-primary relative inline-flex items-center gap-1 font-mono underline decoration-dotted underline-offset-2 pointer-coarse:after:absolute pointer-coarse:after:-inset-x-1 pointer-coarse:after:-inset-y-[13px]"
+                class="mh-target-min text-primary relative gap-1 font-mono underline decoration-dotted underline-offset-2 pointer-coarse:after:absolute pointer-coarse:after:-inset-x-1 pointer-coarse:after:-inset-y-[13px]"
                 >“{ev.searchQuery}”<ExternalLink class="size-3" strokeWidth={2} /></a
               >
             {:else}

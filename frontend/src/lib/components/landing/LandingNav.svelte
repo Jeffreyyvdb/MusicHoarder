@@ -35,7 +35,7 @@
   // where a tablet still has a finger): the controls grow to 44px, the text links grow their hit
   // area with padding rather than their type.
   const link =
-    'text-muted-foreground hover:text-foreground hidden text-nav transition-colors md:inline-flex md:items-center md:justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:px-1';
+    'text-muted-foreground hover:text-foreground hidden text-nav transition-colors md:mh-target-min md:justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:px-1';
 </script>
 
 <!-- The page's own navigation bar, floating over the content as it scrolls: the one piece of glass

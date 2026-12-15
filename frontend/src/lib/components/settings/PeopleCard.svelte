@@ -26,6 +26,7 @@
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import FieldRow from '#lib/components/settings/FieldRow.svelte';
   import PeopleLibraryPicker from '#lib/components/settings/PeopleLibraryPicker.svelte';
   import SwitchRow from '#lib/components/settings/SwitchRow.svelte';
@@ -86,6 +87,9 @@
   let invites = $state<FriendInviteView[]>(cache?.invites ?? []);
   let friends = $state<FriendView[]>(cache?.friends ?? []);
   let isLoading = $state(cache === null);
+  let hasLoaded = $state(cache !== null);
+  let loadError = $state<string | null>(null);
+  let isRetrying = $state(false);
 
   // Freshly minted links by invite id — the only place a URL can be shown from.
   let mintedUrls = $state<Record<string, string>>(cache?.mintedUrls ?? {});
@@ -97,7 +101,7 @@
   let isCreating = $state(false);
 
   $effect(() => {
-    if (isLoading) return;
+    if (!hasLoaded || isLoading || loadError !== null) return;
     cache = {
       invites: $state.snapshot(invites),
       friends: $state.snapshot(friends),
@@ -105,15 +109,36 @@
     };
   });
 
-  async function refresh() {
+  let refreshSeq = 0;
+
+  async function refresh(opts?: { retrying?: boolean }) {
+    const seq = ++refreshSeq;
+    if (opts?.retrying) isRetrying = true;
     try {
       const [i, f] = await Promise.all([listFriendInvites(), listFriends()]);
+      if (seq !== refreshSeq) return;
       invites = i;
       friends = f;
+      hasLoaded = true;
+      loadError = null;
+      cache = {
+        invites: $state.snapshot(invites),
+        friends: $state.snapshot(friends),
+        mintedUrls: $state.snapshot(mintedUrls)
+      };
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not load people.');
+      if (seq !== refreshSeq) return;
+      const message = describePeopleError(err, 'Could not load people.');
+      if (hasLoaded) {
+        toast.error(message);
+      } else {
+        loadError = message;
+      }
     } finally {
-      isLoading = false;
+      if (seq === refreshSeq) {
+        isLoading = false;
+        isRetrying = false;
+      }
     }
   }
 
@@ -459,11 +484,22 @@
   <!-- ── One person ────────────────────────────────────────────────────────── -->
   {#if !person}
     <GroupedList.Section
-      footer={isLoading ? undefined : 'They may have been removed from this server’s list.'}
+      footer={hasLoaded ? 'They may have been removed from this server’s list.' : undefined}
     >
       {#if isLoading}
         {@render loadingRow('Loading…')}
-      {:else}
+      {:else if !hasLoaded && loadError !== null}
+        <LoadErrorState
+          variant="row"
+          grouped={false}
+          title="Couldn’t load this person"
+          detail={loadError}
+          retryLabel="Try again"
+          retrying={isRetrying}
+          announceChannel="people-load-error"
+          onRetry={() => refresh({ retrying: true })}
+        />
+      {:else if hasLoaded}
         <GroupedList.Row label="This person isn’t on this server" disabled />
       {/if}
     </GroupedList.Section>
@@ -800,6 +836,19 @@
   {#if isLoading}
     <GroupedList.Section headingLevel={2} header="People">
       {@render loadingRow('Loading people…')}
+    </GroupedList.Section>
+  {:else if !hasLoaded && loadError !== null}
+    <GroupedList.Section headingLevel={2} header="People">
+      <LoadErrorState
+        variant="row"
+        grouped={false}
+        title="Couldn’t load people"
+        detail={loadError}
+        retryLabel="Try again"
+        retrying={isRetrying}
+        announceChannel="people-load-error"
+        onRetry={() => refresh({ retrying: true })}
+      />
     </GroupedList.Section>
   {:else if friends.length === 0}
     <GroupedList.Section

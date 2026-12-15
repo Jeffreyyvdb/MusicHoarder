@@ -68,10 +68,10 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
 
     /// The transfer each job is waiting for. An answer from any other one is an old one's.
     private var active: [DownloadJob: URLSessionTask] = [:]
-    /// Every transfer is handed to iOS at once: the session wakes nobody (`sessionSendsLaunchEvents`),
-    /// so one held back here would wait until the app is opened again. The session itself runs
-    /// `httpMaximumConnectionsPerHost` of them at a time.
-    private var scheduler = DownloadScheduler(maxConcurrent: .max)
+    /// Bounded to `defaultMaxConcurrent` (6) so the session pipeline stays full without submitting
+    /// every waiting song at once. Because `sessionSendsLaunchEvents` is false, batches beyond the
+    /// active window start when the user returns to the app.
+    private var scheduler = DownloadScheduler(maxConcurrent: DownloadScheduler.defaultMaxConcurrent)
     private var retries: [DownloadJob: Int] = [:]
     private let network = NWPathMonitor()
     /// Only mobile data is there to fetch with, and that is never used.
@@ -169,7 +169,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
         active.removeAll()
         retries.removeAll()
         cachedCookies = nil
-        scheduler.prune(wanted: [])
+        scheduler.halt()
         store = nil
         UserDefaults.standard.removeObject(forKey: Self.ownerKey)
         publishSnapshot()
@@ -206,13 +206,13 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
                 self.active.removeAll()
                 self.retries.removeAll()
                 self.cachedCookies = nil
-                self.scheduler.prune(wanted: [])
+                self.scheduler.halt()
                 self.store = DownloadStore(parent: parent, owner: owner)
                 UserDefaults.standard.set(owner, forKey: Self.ownerKey)
                 self.postFilesChanged()
             }
             // Signed in again: what stopped at the sign-in page can go on.
-            if (self.store?.retryFailed(only: .auth) ?? 0) > 0 { self.notifyChange() }
+            if ((try? self.store?.retryFailed(only: .auth)) ?? 0) > 0 { self.notifyChange() }
             let snap = self.publishSnapshot()
             self.resumeOnQueue()
             DispatchQueue.main.async { completion(snap) }
@@ -233,64 +233,105 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
         _ collection: DownloadCollection,
         songs: [DownloadSong],
         appending: Bool,
-        completion: @escaping (DownloadSnapshot) -> Void
+        completion: @escaping (Result<DownloadSnapshot, Error>) -> Void
     ) {
         queue.async { [weak self] in
             guard let self else { return }
             self.retries = [:] // asked for again, by hand
-            self.store?.keep(collection, songs: songs, appending: appending)
+            do {
+                try self.store?.keep(collection, songs: songs, appending: appending)
+            } catch {
+                self.publishSnapshot()
+                self.notifyChange()
+                DispatchQueue.main.async { completion(.failure(error)) }
+                return
+            }
             let snap = self.publishSnapshot()
             self.resumeOnQueue()
             self.notifyChange()
-            DispatchQueue.main.async { completion(snap) }
+            DispatchQueue.main.async { completion(.success(snap)) }
         }
     }
 
-    func retryFailed(completion: @escaping (DownloadSnapshot) -> Void) {
+    func retryFailed(completion: @escaping (Result<DownloadSnapshot, Error>) -> Void) {
         queue.async { [weak self] in
             guard let self else { return }
             self.retries = [:]
-            self.store?.retryFailed()
+            do {
+                try self.store?.retryFailed()
+            } catch {
+                self.publishSnapshot()
+                self.notifyChange()
+                DispatchQueue.main.async { completion(.failure(error)) }
+                return
+            }
             let snap = self.publishSnapshot()
             self.resumeOnQueue()
             self.notifyChange()
-            DispatchQueue.main.async { completion(snap) }
+            DispatchQueue.main.async { completion(.success(snap)) }
         }
     }
 
-    func remove(collection id: String, completion: @escaping (DownloadSnapshot) -> Void) {
+    func remove(collection id: String, completion: @escaping (Result<DownloadSnapshot, Error>) -> Void) {
         queue.async { [weak self] in
             guard let self else { return }
-            self.store?.remove(collection: id)
+            var saveError: Error?
+            do {
+                try self.store?.remove(collection: id)
+            } catch {
+                saveError = error
+            }
             self.cancelUnwanted()
             let snap = self.publishSnapshot()
             self.postFilesChanged()
             self.notifyChange()
-            DispatchQueue.main.async { completion(snap) }
+            if let saveError {
+                DispatchQueue.main.async { completion(.failure(saveError)) }
+            } else {
+                DispatchQueue.main.async { completion(.success(snap)) }
+            }
         }
     }
 
-    func remove(song id: Int, completion: @escaping (DownloadSnapshot) -> Void) {
+    func remove(song id: Int, completion: @escaping (Result<DownloadSnapshot, Error>) -> Void) {
         queue.async { [weak self] in
             guard let self else { return }
-            self.store?.remove(song: id)
+            var saveError: Error?
+            do {
+                try self.store?.remove(song: id)
+            } catch {
+                saveError = error
+            }
             self.cancelUnwanted()
             let snap = self.publishSnapshot()
             self.postFilesChanged()
             self.notifyChange()
-            DispatchQueue.main.async { completion(snap) }
+            if let saveError {
+                DispatchQueue.main.async { completion(.failure(saveError)) }
+            } else {
+                DispatchQueue.main.async { completion(.success(snap)) }
+            }
         }
     }
 
-    func removeAll(completion: @escaping (DownloadSnapshot) -> Void) {
+    func removeAll(completion: @escaping (Result<DownloadSnapshot, Error>) -> Void) {
         queue.async { [weak self] in
             guard let self else { return }
-            self.store?.removeAll()
+            var removeError: Error?
+            do {
+                try self.store?.removeAll()
+            } catch {
+                removeError = error
+            }
             self.cancelUnwanted()
             let snap = self.publishSnapshot()
             self.postFilesChanged()
             self.notifyChange()
-            DispatchQueue.main.async { completion(snap) }
+            if let removeError {
+                DispatchQueue.main.async { completion(.failure(removeError)) }
+            } else {
+                DispatchQueue.main.async { completion(.success(snap)) }
+            }
         }
     }
 
@@ -438,6 +479,20 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
         scheduler.prune(wanted: wanted)
     }
 
+    /// Cancels all active transfers, clears pending work, and marks every remaining waiting song
+    /// as failed due to `.space` so no further downloads start until the user retries.
+    private func haltQueueForSpace() {
+        for task in active.values {
+            task.cancel()
+        }
+        active.removeAll()
+        retries.removeAll()
+        scheduler.halt()
+        _ = try? store?.failAllWaiting(because: .space)
+        publishSnapshot()
+        notifyChange()
+    }
+
     // MARK: - URLSessionDownloadDelegate
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
@@ -471,7 +526,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
                 case .retry:
                     retries[job, default: 0] += 1 // still waiting: `didComplete` starts it again
                 case .fail(let reason):
-                    store.failed(song: id, from: url, because: reason)
+                    try store.failed(song: id, from: url, because: reason)
                     publishSnapshot()
                 }
             case .art(_, let cover):
@@ -481,8 +536,10 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
                 }
             }
         } catch {
-            if case .song(_, let id, let url) = job {
-                store.failed(song: id, from: url, because: .space)
+            if DownloadStore.isOutOfSpaceError(error) {
+                haltQueueForSpace()
+            } else if case .song(_, let id, let url) = job {
+                try? store.failed(song: id, from: url, because: .network)
                 publishSnapshot()
             }
         }
@@ -499,16 +556,22 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
         let code = (error as? URLError)?.code
         // Cancelled is the user's doing, or iOS's for an app that was swiped away: it stays
         // waiting, and the next `open` starts it again.
-        if case .song(_, let id, let url) = job, let error, code != .cancelled {
+        if let error, code != .cancelled {
             let full = code == .cannotWriteToFile || code == .cannotCreateFile
-                || (error as NSError).domain == NSPOSIXErrorDomain && (error as NSError).code == Int(ENOSPC)
-            store.failed(song: id, from: url, because: full ? .space : .network)
-            publishSnapshot()
+                || DownloadStore.isOutOfSpaceError(error)
+            if full {
+                haltQueueForSpace()
+                return
+            }
+            if case .song(_, let id, let url) = job {
+                try? store.failed(song: id, from: url, because: .network)
+                publishSnapshot()
+            }
         } else if error == nil, let tries = retries[job], isStillWanted(job),
                   (task.response as? HTTPURLResponse)?.statusCode != 401 {
             let retryGeneration = generation
             queue.asyncAfter(deadline: .now() + Double(tries) * 5) { [weak self] in
-                guard let self, self.generation == retryGeneration else { return }
+                guard let self, self.generation == retryGeneration, self.retries[job] == tries else { return }
                 self.resumeOnQueue()
             }
         }

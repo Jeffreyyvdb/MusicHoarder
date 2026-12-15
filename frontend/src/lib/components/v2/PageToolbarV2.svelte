@@ -123,11 +123,6 @@
      * desktop bar must match. Defaults to the page's own surface (`surfaceFor`).
      */
     grouped?: boolean;
-    /**
-     * Optional explicit status text announced politely through the toolbar's persistent
-     * `role="status"` region (e.g. server-side search results where `shown === total`).
-     */
-    statusText?: string | null;
     /** Heading element level for the toolbar title. Defaults to `'h1'`. */
     headingTag?: 'h1' | 'h2' | 'h3';
   };
@@ -135,7 +130,7 @@
   /**
    * How much of a list a search or filter leaves. While `shown` differs from `total` the subtitle
    * reads "<shown> of <total>", then `detail` (what `meta` says besides its count), in place of
-   * `meta`; it shows from md even when `metaFrom` is lg, and is announced politely.
+   * `meta`; it shows from md even when `metaFrom` is lg.
    */
   type Matches = { shown: number; total: number; detail?: string };
 
@@ -172,7 +167,6 @@
     collapseAfter,
     titleLabel,
     grouped,
-    statusText,
     headingTag = 'h1'
   }: Props = $props();
 
@@ -181,7 +175,6 @@
       ? `${matches.shown.toLocaleString()} of ${matches.total.toLocaleString()}`
       : null
   );
-  const liveStatus = $derived(statusText ?? matchCount ?? '');
   const shownMeta = $derived(
     matchCount ? [matchCount, matches?.detail].filter(Boolean).join(' · ') : meta
   );
@@ -653,9 +646,6 @@
     {/if}
   </header>
 {/if}
-
-<!-- The count changes as someone types while focus stays in the field: say it without moving focus. -->
-<span class="sr-only" role="status" aria-live="polite" aria-atomic="true">{liveStatus}</span>
 
 <style>
   /* The scroll edge: no bar background — a band behind the bar that is solid page colour at

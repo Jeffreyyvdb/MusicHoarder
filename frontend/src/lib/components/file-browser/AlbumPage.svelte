@@ -1397,7 +1397,9 @@
                 </span>
                 <span class="hidden items-center gap-2 @3xl:flex">
                   {#if matchValue != null}
-                    <span class="bg-secondary h-1 flex-1 overflow-hidden rounded-full">
+                    <span
+                      class="bg-secondary border-control-border h-1.5 flex-1 overflow-hidden rounded-full border"
+                    >
                       <span
                         class="bg-muted-foreground block h-full rounded-full"
                         style="width: {matchValue * 100}%;"

@@ -60,6 +60,12 @@ public struct DownloadSnapshot: Equatable, Sendable {
 /// other's songs, and a folder name says nothing about either. Not in iCloud backups: it can all be
 /// fetched again, and runs to gigabytes.
 public final class DownloadStore {
+    public typealias ManifestWriter = (_ data: Data, _ url: URL, _ atomic: Bool) throws -> Void
+
+    public static let defaultManifestWriter: ManifestWriter = { data, url, atomic in
+        try data.write(to: url, options: atomic ? .atomic : [])
+    }
+
     public let owner: String
     public let root: URL
     public private(set) var manifest: DownloadManifest
@@ -69,9 +75,15 @@ public final class DownloadStore {
     private var presentArtFiles: Set<String>
     /// Cached SHA-256 filenames (`<hash>.jpg`) keyed by cover URL so repeated lookups avoid hashing.
     private var artNameCache: [String: String] = [:]
+    private let manifestWriter: ManifestWriter
 
-    public init(parent: URL, owner: String) {
+    public init(
+        parent: URL,
+        owner: String,
+        manifestWriter: @escaping ManifestWriter = DownloadStore.defaultManifestWriter
+    ) {
         self.owner = owner
+        self.manifestWriter = manifestWriter
         root = parent.appendingPathComponent(Self.hash(owner), isDirectory: true)
         let stored = try? Data(contentsOf: root.appendingPathComponent("manifest.json"))
         manifest = stored.flatMap { try? JSONDecoder().decode(DownloadManifest.self, from: $0) }
@@ -203,16 +215,16 @@ public final class DownloadStore {
 
     // MARK: - Writing
 
-    public func keep(_ collection: DownloadCollection, songs: [DownloadSong], appending: Bool) {
-        discard(manifest.keep(collection, songs: songs, appending: appending))
+    public func keep(_ collection: DownloadCollection, songs: [DownloadSong], appending: Bool) throws {
+        try discard(manifest.keep(collection, songs: songs, appending: appending))
     }
 
-    public func remove(collection id: String) {
-        discard(manifest.remove(collection: id))
+    public func remove(collection id: String) throws {
+        try discard(manifest.remove(collection: id))
     }
 
-    public func remove(song id: Int) {
-        discard(manifest.remove(song: id))
+    public func remove(song id: Int) throws {
+        try discard(manifest.remove(song: id))
     }
 
     /// Take the file a transfer left at `temporary`. Throws when the disk refuses it.
@@ -222,7 +234,7 @@ public final class DownloadStore {
         try move(temporary, to: file)
         let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
         manifest.arrived(song: id, from: url, bytes: Int64(size))
-        save()
+        try save()
     }
 
     public func takeArt(_ temporary: URL, cover: String) throws {
@@ -233,23 +245,50 @@ public final class DownloadStore {
         presentArtFiles.insert(name)
     }
 
-    public func failed(song id: Int, from url: String, because failure: DownloadSong.Failure) {
+    public func failed(song id: Int, from url: String, because failure: DownloadSong.Failure) throws {
         manifest.failed(song: id, from: url, because: failure)
-        save()
+        try save()
     }
 
     @discardableResult
-    public func retryFailed(only reason: DownloadSong.Failure? = nil) -> Int {
-        let count = manifest.retryFailed(only: reason)
-        if count > 0 { save() }
+    public func failAllWaiting(because failure: DownloadSong.Failure) throws -> Int {
+        let count = manifest.failAllWaiting(because: failure)
+        if count > 0 { try save() }
         return count
     }
 
-    public func removeAll() {
+    @discardableResult
+    public func retryFailed(only reason: DownloadSong.Failure? = nil) throws -> Int {
+        let count = manifest.retryFailed(only: reason)
+        if count > 0 { try save() }
+        return count
+    }
+
+    public func removeAll() throws {
         manifest = DownloadManifest()
         presentArtFiles.removeAll()
         artNameCache.removeAll()
-        try? FileManager.default.removeItem(at: root)
+        if exists(root) {
+            try FileManager.default.removeItem(at: root)
+        }
+    }
+
+    /// Returns `true` only for actual storage-exhaustion errors (`NSFileWriteOutOfSpaceError` or
+    /// `POSIXError.ENOSPC`), including when wrapped via `NSUnderlyingErrorKey`.
+    public static func isOutOfSpaceError(_ error: Error) -> Bool {
+        var current: NSError? = error as NSError
+        var depth = 0
+        while let nsError = current, depth < 8 {
+            if nsError.domain == NSCocoaErrorDomain && nsError.code == NSFileWriteOutOfSpaceError {
+                return true
+            }
+            if nsError.domain == NSPOSIXErrorDomain && nsError.code == Int(ENOSPC) {
+                return true
+            }
+            current = nsError.userInfo[NSUnderlyingErrorKey] as? NSError
+            depth += 1
+        }
+        return false
     }
 
     // MARK: - Helpers
@@ -267,10 +306,9 @@ public final class DownloadStore {
         Set(manifest.songs.values.compactMap(\.artwork) + manifest.collections.compactMap(\.artwork))
     }
 
-    /// The manifest is written before a file goes: one that names a missing file would be fetched
-    /// again, and a file no manifest names would never be found.
-    private func discard(_ files: [String]) {
-        save()
+    /// Unreferenced audio and artwork files are removed before writing `manifest.json` so disk
+    /// space is reclaimed before the atomic manifest write executes when storage is full.
+    private func discard(_ files: [String]) throws {
         let kept = Set(manifest.songs.values.filter { $0.state == .ready }.map(\.fileName))
         let audio = root.appendingPathComponent("audio", isDirectory: true)
         for file in files where !kept.contains(file) {
@@ -283,12 +321,31 @@ public final class DownloadStore {
             try? FileManager.default.removeItem(at: art.appendingPathComponent(file))
             presentArtFiles.remove(file)
         }
+        try save()
     }
 
-    private func save() {
-        guard let data = try? JSONEncoder().encode(manifest) else { return }
-        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        try? data.write(to: root.appendingPathComponent("manifest.json"), options: .atomic)
+    private func save() throws {
+        let data = try JSONEncoder().encode(manifest)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let manifestURL = root.appendingPathComponent("manifest.json")
+        do {
+            try manifestWriter(data, manifestURL, true)
+        } catch {
+            guard Self.isOutOfSpaceError(error),
+                  let existingSize = existingFileSize(at: manifestURL),
+                  data.count <= existingSize else {
+                throw error
+            }
+            try manifestWriter(data, manifestURL, false)
+        }
+    }
+
+    private func existingFileSize(at url: URL) -> Int? {
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let size = attributes[.size] as? NSNumber else {
+            return nil
+        }
+        return size.intValue
     }
 
     private func move(_ from: URL, to file: URL) throws {

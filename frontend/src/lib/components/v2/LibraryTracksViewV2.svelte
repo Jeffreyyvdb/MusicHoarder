@@ -52,6 +52,7 @@
   import { parseBrowseFilter, applyBrowseFilter, browseFilterLabel } from '#lib/browse-filter.ts';
   import { formatCount, formatFileSize, formatTotalDuration } from '#lib/formatters.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
+  import { useSearchStatusAnnouncer } from '#lib/hooks/search-status-announcer.svelte.ts';
   import { isAdmin } from '#lib/auth/capabilities.ts';
   import {
     createEmptyLibraryController,
@@ -266,6 +267,17 @@
     if (libraryPending) return null;
     const head = formatCount(listView.sorted.length, 'track');
     return listDetail ? `${head} · ${listDetail}` : head;
+  });
+
+  useSearchStatusAnnouncer({
+    channel: 'library-tracks-search',
+    query: () => query,
+    shown: () => listView.sorted.length,
+    total: () => listView.songs.length,
+    singular: 'track',
+    plural: 'tracks',
+    loading: () => libraryPending,
+    error: () => Boolean(loadError && songCount === 0)
   });
 </script>
 
@@ -511,6 +523,7 @@
     <!-- In Favourites, clearing the filters would leave Favourites for My tracks: offer the search. -->
     {@const filtersOn = listView.hasFilters && !favouritesView}
     <EmptyState
+      role={null}
       icon={Search}
       title={`No results for “${query.trim()}”`}
       hint={filtersOn
