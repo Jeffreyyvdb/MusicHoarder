@@ -4,7 +4,6 @@ import {
   HISTORY_TINT_EDGE,
   historyFilterSummary,
   isDefaultHistoryFilter,
-  isProblem,
   resolveHistoryEmptyState,
   type HistoryFilterState,
   type HistoryRangeKey
@@ -69,10 +68,7 @@ describe('isDefaultHistoryFilter', () => {
 });
 
 describe('tints', () => {
-  it('marks only warnings and errors as problems, and only they get an edge', () => {
-    expect(isProblem('warn')).toBe(true);
-    expect(isProblem('err')).toBe(true);
-    expect(isProblem('ok')).toBe(false);
+  it('gives an edge to error tints and leaves ok empty', () => {
     expect(HISTORY_TINT_EDGE.ok).toBe('');
     expect(HISTORY_TINT_EDGE.err).not.toBe('');
   });

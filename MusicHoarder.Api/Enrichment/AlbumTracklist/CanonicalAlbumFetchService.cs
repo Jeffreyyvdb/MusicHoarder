@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
+using MusicHoarder.Api.BackgroundWork;
 using MusicHoarder.Api.Matching;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
@@ -80,7 +81,7 @@ public sealed class CanonicalAlbumFetchService(
             var waited = providerRegistry is not null
                 ? await providerRegistry.WaitForChangeOrDelayAsync(
                     ProviderCategory.AlbumTracklist, TimeSpan.FromSeconds(currentIdle), stoppingToken, observedChange)
-                : await DelayIdleAsync(currentIdle, stoppingToken);
+                : await BackgroundDelay.DelayAsync(TimeSpan.FromSeconds(currentIdle), stoppingToken);
             if (!waited)
                 break;
 
@@ -534,19 +535,6 @@ public sealed class CanonicalAlbumFetchService(
         row.FetchedAtUtc = checkedAt;
         row.NextRetryAfterUtc = nextRetry;
         row.ValidationSignature = null;
-    }
-
-    private static async Task<bool> DelayIdleAsync(int seconds, CancellationToken stoppingToken)
-    {
-        try
-        {
-            await Task.Delay(TimeSpan.FromSeconds(seconds), stoppingToken);
-            return true;
-        }
-        catch (OperationCanceledException)
-        {
-            return false;
-        }
     }
 
     private sealed record UnvalidatedAlbum(

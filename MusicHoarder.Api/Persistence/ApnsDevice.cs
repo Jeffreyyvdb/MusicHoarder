@@ -17,6 +17,12 @@ public enum ApnsEnvironment
 /// </summary>
 public interface IPushTarget
 {
+    long Id { get; }
+
+    Guid UserId { get; }
+
+    DateTime CreatedAtUtc { get; }
+
     DateTime? LastDeliveredAtUtc { get; set; }
 
     /// <summary>Consecutive failed deliveries that were not a definitive "gone"; pruned past a cap.</summary>

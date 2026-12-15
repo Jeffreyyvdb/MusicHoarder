@@ -130,7 +130,6 @@ describe('libraryFeedStore 10,000-song regression & benchmark', () => {
     vi.setSystemTime(new Date('2026-06-01T00:00:00Z'));
 
     const baseSpy = vi.spyOn(libraryFeedModule, 'buildLibraryFeedBase');
-    const fullBuildSpy = vi.spyOn(libraryFeedModule, 'buildLibraryFeed');
 
     const { songsStore } = await import('./songs.svelte.ts');
     const { playlistsStore } = await import('./playlists.svelte.ts');
@@ -151,7 +150,6 @@ describe('libraryFeedStore 10,000-song regression & benchmark', () => {
     const feed = libraryFeedStore.feedFor(true);
     const initialLikedCount = feed.likedCount;
     expect(initialLikedCount).toBe(1000);
-    expect(fullBuildSpy).not.toHaveBeenCalled();
 
     // Reset spy after initial load so we count only interaction-triggered rebuilds.
     baseSpy.mockClear();
@@ -224,7 +222,6 @@ describe('libraryFeedStore 10,000-song regression & benchmark', () => {
     const playBaseRebuilds = baseSpy.mock.calls.length;
 
     expect(playBaseRebuilds).toBe(0);
-    expect(fullBuildSpy).not.toHaveBeenCalled();
 
     console.log(
       `[10k libraryFeed] ${ITERATIONS} toggleLike: total=${likeElapsedMs.toFixed(2)}ms avg=${(likeElapsedMs / ITERATIONS).toFixed(2)}ms baseRebuilds=${likeBaseRebuilds} itemsRefChanges=${likeItemsRefChanges} | ${ITERATIONS} notePlayed: total=${playElapsedMs.toFixed(2)}ms avg=${(playElapsedMs / ITERATIONS).toFixed(2)}ms baseRebuilds=${playBaseRebuilds}`

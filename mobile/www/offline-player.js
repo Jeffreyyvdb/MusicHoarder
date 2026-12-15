@@ -18,6 +18,7 @@ const RESTART_AFTER_S = 3;
  * @typedef {{ loadId: number, seq: number, index: number, status: string, position: number,
  *   duration?: number, ended?: boolean, trail?: string[], upcoming?: string[] }} PlayerState
  * @typedef {{ loadId: number, index: number }} PlaybackError
+ * @typedef {{ kind: 'skipped' | 'stopped', song: Song, message: string }} PlaybackNotice
  * @typedef {{ id: number, command: string, time?: number }} RemotePress
  */
 
@@ -27,6 +28,7 @@ export class OfflinePlayer {
   playing = false;
   position = 0;
   duration = 0;
+  /** @type {PlaybackNotice | null} */ error = null;
 
   /** Where in `queue` the device's trail starts. */
   #base = 0;
@@ -82,21 +84,43 @@ export class OfflinePlayer {
   start(songs, index = 0) {
     this.queue = [...songs];
     this.#failures = 0;
+    this.error = null;
     this.#load(index);
+  }
+
+  clearError() {
+    if (!this.error) return;
+    this.error = null;
+    this.#onchange();
+  }
+
+  retry() {
+    if (!this.current) return;
+    this.#failures = 0;
+    this.error = null;
+    this.#load(this.index, true);
   }
 
   toggle() {
     if (!this.current) return;
+    if (this.error?.kind === 'stopped') {
+      this.retry();
+      return;
+    }
     this.playing = !this.playing;
     this.#send(this.playing ? 'play' : 'pause', { seq: ++this.#seq });
     this.#onchange();
   }
 
   next() {
-    if (this.hasNext) this.#load(this.index + 1);
+    if (this.hasNext) {
+      this.error = null;
+      this.#load(this.index + 1);
+    }
   }
 
   previous() {
+    this.error = null;
     if (this.index > 0 && this.position <= RESTART_AFTER_S) this.#load(this.index - 1);
     else this.seek(0);
   }
@@ -142,12 +166,16 @@ export class OfflinePlayer {
     if (index !== this.index && this.queue[index]) {
       this.index = index;
       this.#failures = 0;
+      this.error = null;
       this.#sendUpcoming(state.index);
     }
     this.playing = state.status !== 'paused' && !state.ended;
     this.position = state.position;
     this.duration = state.duration || this.current.duration || 0;
-    if (state.status === 'playing') this.#failures = 0;
+    if (state.status === 'playing') {
+      this.#failures = 0;
+      if (this.error?.kind === 'stopped') this.error = null;
+    }
     // The device ran out with songs still to come: one of them failed while it waited, which makes
     // the device drop it and everything behind it.
     if (state.ended && this.hasNext) {
@@ -163,12 +191,30 @@ export class OfflinePlayer {
    */
   #failed(error) {
     if (error?.loadId !== this.#loadId || this.#base + error.index !== this.index) return;
+    const failed = this.current;
     this.#failures += 1;
     if (this.hasNext && this.#failures < this.queue.length) {
+      this.error = failed
+        ? {
+            kind: 'skipped',
+            song: failed,
+            message: `Skipped ${failed.title}. File could not be played.`
+          }
+        : null;
       this.#load(this.index + 1, this.playing);
       return;
     }
     this.playing = false;
+    this.error = failed
+      ? {
+          kind: 'stopped',
+          song: failed,
+          message:
+            this.#failures > 1
+              ? 'Playback stopped. Downloaded tracks could not be played.'
+              : `Couldn’t play ${failed.title}. File could not be played.`
+        }
+      : null;
     this.#send('pause', { seq: ++this.#seq });
     this.#onchange();
   }

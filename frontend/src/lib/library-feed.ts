@@ -166,13 +166,6 @@ export type BuildLibraryFeedBaseInput = {
   songsById: ReadonlyMap<number, ApiSong>;
 };
 
-export type BuildLibraryFeedInput = BuildLibraryFeedBaseInput & {
-  /** Play-stats reader (live overlay over fetched songs). */
-  playStatsOf: PlayStatsLookup;
-  /** Like-timestamp reader (live overlay over fetched songs). */
-  likedAtOf?: (song: ApiSong) => string | null | undefined;
-};
-
 export type LibraryFeedBase = {
   isAdmin: boolean;
   /** Base collection items computed from server-fetched song fields. */
@@ -562,69 +555,6 @@ export function applyLibraryFeedPlayStats(
 }
 
 /**
- * Builds the complete, un-filtered Library feed (pinned items + interleaved collections) with
- * recency and added timestamps computed consistently across playlists, albums, and artists.
- */
-export function buildLibraryFeed(input: BuildLibraryFeedInput): LibraryFeed {
-  const {
-    isAdmin,
-    trackListSongs,
-    albums,
-    artists,
-    playlists,
-    songsById,
-    playStatsOf,
-    likedAtOf = (song: ApiSong) => song.likedAtUtc
-  } = input;
-
-  const base = buildLibraryFeedBase({
-    isAdmin,
-    trackListSongs,
-    albums,
-    artists,
-    playlists,
-    songsById
-  });
-
-  let likedCount = 0;
-  const playOverrides = new Map<
-    number,
-    { playCount?: number | null; lastPlayedAtUtc?: string | null }
-  >();
-
-  function collectPlayOverride(song: ApiSong) {
-    if (playOverrides.has(song.id)) return;
-    const stats = playStatsOf(song);
-    if (stats.lastPlayedAtUtc !== baseLastPlayedAtUtc(song)) {
-      playOverrides.set(song.id, stats);
-    }
-  }
-
-  for (const song of trackListSongs) {
-    if (likedAtOf(song)) likedCount += 1;
-    if (isAdmin && isSpotifyLiked(song)) collectPlayOverride(song);
-  }
-  for (const album of albums) {
-    for (const song of album.songs) collectPlayOverride(song);
-  }
-  for (const playlist of playlists) {
-    for (const songId of playlist.songIds) {
-      const song = songsById.get(songId);
-      if (song) collectPlayOverride(song);
-    }
-  }
-
-  return {
-    pinned: buildLibraryPinned(base, likedCount),
-    items: applyLibraryFeedPlayStats(base, playOverrides),
-    localTrackCount: base.localTrackCount,
-    localNeedsReviewCount: base.localNeedsReviewCount,
-    likedCount,
-    hasSynced: base.hasSynced
-  };
-}
-
-/**
  * Builds the synthetic "Downloaded Songs" virtual collection for individually downloaded tracks
  * (the `PICKED` collection in `downloadsStore`).
  */
@@ -777,37 +707,6 @@ export type QueryLibraryFeedOptions = QueryLibraryPinnedOptions & {
   sort: LibrarySort;
 };
 
-function queryLibraryPinnedWithTerms(
-  pinned: readonly LibraryPinnedItem[],
-  filter: LibraryFilter | null,
-  terms: readonly string[],
-  downloadedCollectionIds?: ReadonlySet<string>
-): LibraryPinnedItem[] {
-  const filteredPinned = pinned.filter((item) =>
-    pinnedMatchesFilter(item, filter, downloadedCollectionIds)
-  );
-  return terms.length === 0
-    ? filteredPinned
-    : filterBySearch(indexForSearch(filteredPinned, pinnedSearchFields, pinnedSearchCache), terms);
-}
-
-function queryLibraryItemsWithTerms(
-  items: readonly LibraryCollectionItem[],
-  filter: LibraryFilter | null,
-  sort: LibrarySort,
-  terms: readonly string[],
-  downloadedCollectionIds?: ReadonlySet<string>
-): LibraryCollectionItem[] {
-  const filteredItems = items.filter((item) =>
-    itemMatchesFilter(item, filter, downloadedCollectionIds)
-  );
-  const matchedItems =
-    terms.length === 0
-      ? filteredItems
-      : filterBySearch(indexForSearch(filteredItems, itemSearchFields, itemSearchCache), terms);
-  return [...matchedItems].sort((a, b) => compareLibraryItems(a, b, sort));
-}
-
 /**
  * Applies the active filter pill and multi-term search query to pinned rows without touching or
  * re-sorting collection items.
@@ -816,12 +715,13 @@ export function queryLibraryPinned(
   pinned: readonly LibraryPinnedItem[],
   options: QueryLibraryPinnedOptions
 ): LibraryPinnedItem[] {
-  return queryLibraryPinnedWithTerms(
-    pinned,
-    options.filter,
-    searchTerms(options.query),
-    options.downloadedCollectionIds
+  const terms = searchTerms(options.query);
+  const filteredPinned = pinned.filter((item) =>
+    pinnedMatchesFilter(item, options.filter, options.downloadedCollectionIds)
   );
+  return terms.length === 0
+    ? filteredPinned
+    : filterBySearch(indexForSearch(filteredPinned, pinnedSearchFields, pinnedSearchCache), terms);
 }
 
 /**
@@ -831,43 +731,15 @@ export function queryLibraryItems(
   items: readonly LibraryCollectionItem[],
   options: QueryLibraryFeedOptions
 ): LibraryCollectionItem[] {
-  return queryLibraryItemsWithTerms(
-    items,
-    options.filter,
-    options.sort,
-    searchTerms(options.query),
-    options.downloadedCollectionIds
-  );
-}
-
-/**
- * Applies the active filter pill, sort order, and multi-term search query to a {@link LibraryFeed}.
- * Pinned items stay pinned above the interleaved collection when they match both filter and search.
- */
-export function queryLibraryFeed(
-  feed: LibraryFeed,
-  options: QueryLibraryFeedOptions
-): { pinned: LibraryPinnedItem[]; items: LibraryCollectionItem[]; totalCount: number } {
   const terms = searchTerms(options.query);
-  const pinned = queryLibraryPinnedWithTerms(
-    feed.pinned,
-    options.filter,
-    terms,
-    options.downloadedCollectionIds
+  const filteredItems = items.filter((item) =>
+    itemMatchesFilter(item, options.filter, options.downloadedCollectionIds)
   );
-  const items = queryLibraryItemsWithTerms(
-    feed.items,
-    options.filter,
-    options.sort,
-    terms,
-    options.downloadedCollectionIds
-  );
-
-  return {
-    pinned,
-    items,
-    totalCount: pinned.length + items.length
-  };
+  const matchedItems =
+    terms.length === 0
+      ? filteredItems
+      : filterBySearch(indexForSearch(filteredItems, itemSearchFields, itemSearchCache), terms);
+  return [...matchedItems].sort((a, b) => compareLibraryItems(a, b, options.sort));
 }
 
 // ── Persisted UI preferences (safe against SSR, private-mode, quota errors) ──

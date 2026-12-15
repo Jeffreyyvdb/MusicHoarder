@@ -111,41 +111,25 @@ describe('Alert component role alignment', () => {
 });
 
 describe('PageToolbarV2 status region', () => {
-  it('announces explicit statusText even when matches.shown === matches.total', () => {
-    const { body } = render(PageToolbarV2, {
-      props: {
-        title: 'Discover',
-        matches: { shown: 4, total: 4 },
-        statusText: '4 playlists matching "ambient".'
-      }
-    });
-    expect(body).toContain(
-      '<span class="sr-only" role="status" aria-live="polite" aria-atomic="true">4 playlists matching "ambient".</span>'
-    );
-  });
-
-  it('falls back to matchCount when statusText is omitted and shown differs from total', () => {
+  it('renders filtered match counts visually without a competing role="status" live region', () => {
     const { body } = render(PageToolbarV2, {
       props: {
         title: 'Tracks',
         matches: { shown: 3, total: 10 }
       }
     });
-    expect(body).toMatch(
-      /<span class="sr-only" role="status" aria-live="polite" aria-atomic="true">3 of 10<\/span>/
-    );
+    expect(body).toContain('3 of 10');
+    expect(body).not.toContain('role="status"');
   });
 
-  it('renders an empty persistent role="status" region when neither statusText nor filtered matches apply', () => {
+  it('omits role="status" when matches are unfiltered so liveAnnouncer is the single polite live region', () => {
     const { body } = render(PageToolbarV2, {
       props: {
         title: 'Discover',
         matches: { shown: 10, total: 10 }
       }
     });
-    expect(body).toMatch(
-      /<span class="sr-only" role="status" aria-live="polite" aria-atomic="true"><\/span>/
-    );
+    expect(body).not.toContain('role="status"');
   });
 });
 
@@ -899,6 +883,76 @@ describe('LoadErrorState adoption and live status wiring across views', () => {
     expect(peoplePicker).toMatch(
       /<EmptyState[\s\S]*?role=\{null\}[\s\S]*?title="No one by that name"/
     );
+  });
+
+  it('wires useSearchStatusAnnouncer across all nine search views and mutes search-miss EmptyState roles', () => {
+    const views: { path: string; channels: string[]; emptyStatePattern?: RegExp }[] = [
+      {
+        path: 'lib/components/v2/LibraryTracksViewV2.svelte',
+        channels: ['library-tracks-search'],
+        emptyStatePattern: /<EmptyState[\s\S]*?role=\{null\}[\s\S]*?No results for/
+      },
+      {
+        path: 'lib/components/v2/LibraryAlbumsViewV2.svelte',
+        channels: ['library-albums-search'],
+        emptyStatePattern: /<EmptyState[\s\S]*?role=\{null\}[\s\S]*?No results for/
+      },
+      {
+        path: 'lib/components/v2/LibraryArtistsViewV2.svelte',
+        channels: ['library-artists-search'],
+        emptyStatePattern: /<EmptyState[\s\S]*?role=\{null\}[\s\S]*?No results for/
+      },
+      {
+        path: 'lib/components/v2/YourLibraryV2.svelte',
+        channels: ['your-library-search'],
+        emptyStatePattern: /<EmptyState[\s\S]*?role=\{null\}[\s\S]*?No results for/
+      },
+      {
+        path: 'lib/components/v2/PlaylistsV2.svelte',
+        channels: ['playlists-search'],
+        emptyStatePattern: /<EmptyState[\s\S]*?role=\{null\}[\s\S]*?No results for/
+      },
+      {
+        path: 'lib/components/v2/DiscoverV2.svelte',
+        channels: ['discover-search']
+      },
+      {
+        path: 'routes/(app)/directories/+page.svelte',
+        channels: ['directories-search'],
+        emptyStatePattern:
+          /<EmptyState[\s\S]*?role=\{query\.trim\(\) \? null : undefined\}[\s\S]*?No matching folders/
+      },
+      {
+        path: 'routes/(app)/spotify/+page.svelte',
+        channels: ['spotify-liked-search', 'spotify-playlists-search'],
+        emptyStatePattern: /<EmptyState[\s\S]*?role=\{null\}[\s\S]*?No matching playlists/
+      },
+      {
+        path: 'lib/components/spotify/PlaylistDetailView.svelte',
+        channels: ['spotify-playlist-tracks-search'],
+        emptyStatePattern: /<EmptyState[\s\S]*?role=\{null\}[\s\S]*?No matching tracks/
+      }
+    ];
+
+    for (const view of views) {
+      const src = readSrc(view.path);
+      expect(src, `${view.path} should import useSearchStatusAnnouncer`).toContain(
+        'useSearchStatusAnnouncer'
+      );
+      for (const channel of view.channels) {
+        expect(src, `${view.path} should announce on channel ${channel}`).toContain(
+          `channel: '${channel}'`
+        );
+      }
+      if (view.emptyStatePattern) {
+        expect(src, `${view.path} should mute search-miss EmptyState role`).toMatch(
+          view.emptyStatePattern
+        );
+      }
+    }
+
+    const spotifyPage = readSrc('routes/(app)/spotify/+page.svelte');
+    expect(spotifyPage).toMatch(/<EmptyState[\s\S]*?role=\{null\}[\s\S]*?No matches on this page/);
   });
 
   it('formats playback transfer and offline downloads announcements without button chrome', () => {

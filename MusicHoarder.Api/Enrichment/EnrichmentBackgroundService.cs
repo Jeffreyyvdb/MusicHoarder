@@ -488,7 +488,7 @@ public class EnrichmentBackgroundService(
                         return;
                     sourcesChangedAt = await registry.GetLatestChangeAsync(providers.Select(p => p.ModuleId), ct);
                     if (!providers.Any(p => p.SupportsSyncedLyrics))
-                        query = query.Where(s => s.PlainLyrics == null || s.PlainLyrics == "");
+                        query = query.WhereMissingPlainLyrics();
                 }
 
                 var now = DateTime.UtcNow;

@@ -13,6 +13,7 @@
   import { playlistSubtitle } from '#lib/playlists.ts';
   import { filterBySearch, indexForSearch, searchTerms } from '#lib/search/match.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
+  import { useSearchStatusAnnouncer } from '#lib/hooks/search-status-announcer.svelte.ts';
   import { playlistsStore } from '#lib/stores/playlists.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
 
@@ -42,6 +43,17 @@
   const own = $derived(matching.filter((p) => !p.source));
   const synced = $derived(matching.filter((p) => p.source));
   const total = $derived(playlistsStore.playlists.length);
+
+  useSearchStatusAnnouncer({
+    channel: 'playlists-search',
+    query: () => query,
+    shown: () => matching.length,
+    total: () => total,
+    singular: 'playlist',
+    plural: 'playlists',
+    loading: () => isInitialLoading,
+    error: () => Boolean(playlistsStore.error && !playlistsStore.hasLoaded)
+  });
   const meta = $derived(
     !playlistsStore.hasLoaded
       ? playlistsStore.error
@@ -138,6 +150,7 @@
       />
     {:else if matching.length === 0}
       <EmptyState
+        role={null}
         icon={Search}
         title={`No results for “${query.trim()}”`}
         action={{ label: 'Clear search', onclick: () => (query = '') }}

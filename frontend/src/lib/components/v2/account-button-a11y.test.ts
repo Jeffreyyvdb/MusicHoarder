@@ -7,6 +7,7 @@ import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
 let mobileFlag = false;
 let boundTriggerRef: HTMLElement | null = null;
 const captured: {
+  desktopMenu?: unknown;
   changeServerDialogs?: unknown;
   dialogClose?: (event: Event) => void;
   alertDialogClose?: (event: Event) => void;
@@ -66,7 +67,9 @@ vi.mock('#lib/components/LazyOverlay.svelte', () => ({
     renderer: unknown,
     props?: { children?: (r: unknown, component: unknown) => void; load?: () => Promise<unknown> }
   ) => {
-    if (String(props?.load).includes('ChangeServerDialogs')) {
+    if (String(props?.load).includes('AccountButtonDesktopMenu')) {
+      props?.children?.(renderer, captured.desktopMenu);
+    } else if (String(props?.load).includes('ChangeServerDialogs')) {
       props?.children?.(renderer, captured.changeServerDialogs);
     }
   }
@@ -164,6 +167,9 @@ captured.changeServerDialogs = changeServerDialogsModule.default;
 const { SERVER_ERROR_MESSAGES, announceServerError, resolveServerErrorMessage } =
   changeServerDialogsModule;
 
+const { default: AccountButtonDesktopMenu } = await import('./AccountButtonDesktopMenu.svelte');
+captured.desktopMenu = AccountButtonDesktopMenu;
+
 const { default: AccountButton } = await import('./AccountButton.svelte');
 
 function makeFakeTrigger(isConnected: boolean) {
@@ -249,10 +255,15 @@ describe('AccountButton server dialog focus restoration', () => {
 
   it('binds triggerEl on both the mobile button and desktop DropdownMenu.Trigger', () => {
     const source = readFileSync(join(import.meta.dirname, 'AccountButton.svelte'), 'utf8');
+    const desktopMenuSource = readFileSync(
+      join(import.meta.dirname, 'AccountButtonDesktopMenu.svelte'),
+      'utf8'
+    );
 
     expect(source).toContain('let triggerEl = $state<HTMLElement | null>(null);');
     expect(source).toContain('bind:this={triggerEl}');
-    expect(source).toContain('bind:ref={triggerEl}');
+    expect(source).toContain('bind:triggerEl');
+    expect(desktopMenuSource).toContain('bind:ref={triggerEl}');
     expect(source).toContain('onCloseAutoFocus={restoreTriggerFocus}');
   });
 });
