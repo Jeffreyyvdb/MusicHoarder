@@ -71,8 +71,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # would make every bump reinstall ffmpeg. Here neither bump touches the apt layer: a yt-dlp bump
 # replaces the yt-dlp layer, and a deno bump the deno layer (and, on the classic image store, the
 # yt-dlp layer above it).
-ARG DENO_VERSION=v2.9.8
-ARG DENO_SHA256=e890975bc2549807bbcc0b584ffafda72cc7c93349dd99c80483dd784f6c4609
+ARG DENO_VERSION=v2.9.9
+ARG DENO_SHA256=96d071a7efe3104f3aab665ea4cfd7be8268a9b0e1ecdb4648b0108da91dd909
 RUN curl -fsSL "https://github.com/denoland/deno/releases/download/${DENO_VERSION}/deno-x86_64-unknown-linux-gnu.zip" -o /tmp/deno.zip \
     && echo "${DENO_SHA256}  /tmp/deno.zip" | sha256sum -c - \
     && unzip -o /tmp/deno.zip -d /usr/local/bin \
