@@ -6,6 +6,8 @@ using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Quality;
 using MusicHoarder.Api.Settings;
+using Npgsql;
+using NpgsqlTypes;
 
 namespace MusicHoarder.Api.BackgroundWork.Insights;
 
@@ -213,224 +215,141 @@ public sealed class QualityGradingInsight(
         return new DetailData(summary, current, histogram, outdated, dailyByVerdict);
     }
 
+    private const string GradeableSongsCte = """
+        gradeable_songs AS (
+            SELECT s."Id", s."EnrichedAtUtc"
+            FROM "Songs" s
+            WHERE s."OwnerUserId" = @libraryOwnerId
+              AND s."DeletedAtUtc" IS NULL
+              AND NOT s."IsSynthetic"
+              AND NOT s."IsDuplicate"
+              AND s."EnrichmentStatus" IN (@matched, @needsReview)
+        )
+        """;
+
+    private const string GradeOwnerWhereClause = """WHERE g."OwnerUserId" = @ownerUserId""";
+    private const string GradeOwnerAndClause = """AND g."OwnerUserId" = @ownerUserId""";
+    private const string SubqueryGradeOwnerAndClause = """AND g2."OwnerUserId" = @ownerUserId""";
+
+    private static object[] WithOptionalOwner(Guid? filterUserId, params object[] baseParameters)
+        => filterUserId is { } ownerId
+            ? [.. baseParameters, new NpgsqlParameter<Guid>("ownerUserId", ownerId)]
+            : baseParameters;
+
     private static async Task<SummaryCountsSqlRow> QuerySummaryCountsSqlAsync(
         MusicHoarderDbContext context, Guid libraryOwnerId, Guid? filterUserId, CancellationToken ct)
     {
         if (filterUserId is { } filterOwnerId && filterOwnerId != libraryOwnerId)
             return new SummaryCountsSqlRow();
 
-        const int matched = (int)EnrichmentStatus.Matched;
-        const int needsReview = (int)EnrichmentStatus.NeedsReview;
+        var ownerWhere = filterUserId.HasValue ? GradeOwnerWhereClause : string.Empty;
+        var sql = $"""
+            WITH {GradeableSongsCte},
+            latest_grade AS (
+                SELECT DISTINCT ON (g."SongId")
+                    g."SongId",
+                    g."Id",
+                    g."GradedAtUtc"
+                FROM "SongQualityGrades" g
+                INNER JOIN gradeable_songs gs ON gs."Id" = g."SongId"
+                {ownerWhere}
+                ORDER BY g."SongId", g."GradedAtUtc" DESC, g."Id" DESC
+            )
+            SELECT
+                COUNT(*)::int AS "Gradeable",
+                COUNT(*) FILTER (
+                    WHERE lg."Id" IS NULL
+                       OR (gs."EnrichedAtUtc" IS NOT NULL AND lg."GradedAtUtc" < gs."EnrichedAtUtc")
+                )::int AS "SqlWaiting"
+            FROM gradeable_songs gs
+            LEFT JOIN latest_grade lg ON lg."SongId" = gs."Id"
+            """;
 
-        SummaryCountsSqlRow? row;
-        if (filterUserId is { } scopedOwnerId)
-        {
-            row = await context.Database
-                .SqlQuery<SummaryCountsSqlRow>($"""
-                    WITH gradeable_songs AS (
-                        SELECT s."Id", s."EnrichedAtUtc"
-                        FROM "Songs" s
-                        WHERE s."OwnerUserId" = {scopedOwnerId}
-                          AND s."DeletedAtUtc" IS NULL
-                          AND NOT s."IsSynthetic"
-                          AND NOT s."IsDuplicate"
-                          AND s."EnrichmentStatus" IN ({matched}, {needsReview})
-                    ),
-                    latest_grade AS (
-                        SELECT DISTINCT ON (g."SongId")
-                            g."SongId",
-                            g."Id",
-                            g."GradedAtUtc"
-                        FROM "SongQualityGrades" g
-                        INNER JOIN gradeable_songs gs ON gs."Id" = g."SongId"
-                        WHERE g."OwnerUserId" = {scopedOwnerId}
-                        ORDER BY g."SongId", g."GradedAtUtc" DESC, g."Id" DESC
-                    )
-                    SELECT
-                        COUNT(*)::int AS "Gradeable",
-                        COUNT(*) FILTER (
-                            WHERE lg."Id" IS NULL
-                               OR (gs."EnrichedAtUtc" IS NOT NULL AND lg."GradedAtUtc" < gs."EnrichedAtUtc")
-                        )::int AS "SqlWaiting"
-                    FROM gradeable_songs gs
-                    LEFT JOIN latest_grade lg ON lg."SongId" = gs."Id"
-                    """)
-                .SingleOrDefaultAsync(ct);
-        }
-        else
-        {
-            row = await context.Database
-                .SqlQuery<SummaryCountsSqlRow>($"""
-                    WITH gradeable_songs AS (
-                        SELECT s."Id", s."EnrichedAtUtc"
-                        FROM "Songs" s
-                        WHERE s."OwnerUserId" = {libraryOwnerId}
-                          AND s."DeletedAtUtc" IS NULL
-                          AND NOT s."IsSynthetic"
-                          AND NOT s."IsDuplicate"
-                          AND s."EnrichmentStatus" IN ({matched}, {needsReview})
-                    ),
-                    latest_grade AS (
-                        SELECT DISTINCT ON (g."SongId")
-                            g."SongId",
-                            g."Id",
-                            g."GradedAtUtc"
-                        FROM "SongQualityGrades" g
-                        INNER JOIN gradeable_songs gs ON gs."Id" = g."SongId"
-                        ORDER BY g."SongId", g."GradedAtUtc" DESC, g."Id" DESC
-                    )
-                    SELECT
-                        COUNT(*)::int AS "Gradeable",
-                        COUNT(*) FILTER (
-                            WHERE lg."Id" IS NULL
-                               OR (gs."EnrichedAtUtc" IS NOT NULL AND lg."GradedAtUtc" < gs."EnrichedAtUtc")
-                        )::int AS "SqlWaiting"
-                    FROM gradeable_songs gs
-                    LEFT JOIN latest_grade lg ON lg."SongId" = gs."Id"
-                    """)
-                .SingleOrDefaultAsync(ct);
-        }
+        var row = await context.Database
+            .SqlQueryRaw<SummaryCountsSqlRow>(
+                sql,
+                WithOptionalOwner(
+                    filterUserId,
+                    new NpgsqlParameter<Guid>("libraryOwnerId", libraryOwnerId),
+                    new NpgsqlParameter<int>("matched", (int)EnrichmentStatus.Matched),
+                    new NpgsqlParameter<int>("needsReview", (int)EnrichmentStatus.NeedsReview)))
+            .SingleOrDefaultAsync(ct);
 
         return row ?? new SummaryCountsSqlRow();
     }
 
     private static async Task<DetailCountsSqlRow> QueryDetailCountsSqlAsync(
-        MusicHoarderDbContext context, Guid libraryOwnerId, Guid? filterUserId, string currentModel, CancellationToken ct)
+        MusicHoarderDbContext context, Guid libraryOwnerId, Guid? filterUserId, string? currentModel, CancellationToken ct)
     {
         if (filterUserId is { } filterOwnerId && filterOwnerId != libraryOwnerId)
             return new DetailCountsSqlRow();
 
-        const int matched = (int)EnrichmentStatus.Matched;
-        const int needsReview = (int)EnrichmentStatus.NeedsReview;
-        const int promptVersion = QualityGradingPrompt.Version;
-        const int ungradeable = (int)SongQualityVerdict.Ungradeable;
-        const int wrong = (int)SongQualityVerdict.Wrong;
-        const int questionable = (int)SongQualityVerdict.Questionable;
-        const int good = (int)SongQualityVerdict.Good;
-        const int excellent = (int)SongQualityVerdict.Excellent;
+        var ownerWhere = filterUserId.HasValue ? GradeOwnerWhereClause : string.Empty;
+        var sql = $"""
+            WITH {GradeableSongsCte},
+            latest_grade AS (
+                SELECT DISTINCT ON (g."SongId")
+                    g."SongId",
+                    g."Id",
+                    g."GradedAtUtc",
+                    g."Score",
+                    g."Verdict",
+                    g."PromptVersion",
+                    g."Model"
+                FROM "SongQualityGrades" g
+                INNER JOIN gradeable_songs gs ON gs."Id" = g."SongId"
+                {ownerWhere}
+                ORDER BY g."SongId", g."GradedAtUtc" DESC, g."Id" DESC
+            ),
+            classified AS (
+                SELECT
+                    (lg."Id" IS NOT NULL AND (gs."EnrichedAtUtc" IS NULL OR lg."GradedAtUtc" >= gs."EnrichedAtUtc")) AS is_current,
+                    lg."Verdict",
+                    lg."Score",
+                    lg."PromptVersion",
+                    lg."Model",
+                    LEAST(9, GREATEST(0, COALESCE(lg."Score", 0)) / 10) AS bucket
+                FROM gradeable_songs gs
+                LEFT JOIN latest_grade lg ON lg."SongId" = gs."Id"
+            )
+            SELECT
+                COUNT(*)::int AS "Gradeable",
+                COUNT(*) FILTER (WHERE NOT is_current)::int AS "SqlWaiting",
+                COUNT(*) FILTER (WHERE is_current AND "Verdict" = @excellent)::int AS "Excellent",
+                COUNT(*) FILTER (WHERE is_current AND "Verdict" = @good)::int AS "Good",
+                COUNT(*) FILTER (WHERE is_current AND "Verdict" = @questionable)::int AS "Questionable",
+                COUNT(*) FILTER (WHERE is_current AND "Verdict" = @wrong)::int AS "Wrong",
+                COUNT(*) FILTER (WHERE is_current AND "Verdict" = @ungradeable)::int AS "Ungradeable",
+                COUNT(*) FILTER (WHERE is_current AND ("PromptVersion" <> @promptVersion OR "Model" IS DISTINCT FROM @currentModel))::int AS "Outdated",
+                COUNT(*) FILTER (WHERE is_current AND "Verdict" <> @ungradeable AND bucket = 0)::int AS "B0",
+                COUNT(*) FILTER (WHERE is_current AND "Verdict" <> @ungradeable AND bucket = 1)::int AS "B1",
+                COUNT(*) FILTER (WHERE is_current AND "Verdict" <> @ungradeable AND bucket = 2)::int AS "B2",
+                COUNT(*) FILTER (WHERE is_current AND "Verdict" <> @ungradeable AND bucket = 3)::int AS "B3",
+                COUNT(*) FILTER (WHERE is_current AND "Verdict" <> @ungradeable AND bucket = 4)::int AS "B4",
+                COUNT(*) FILTER (WHERE is_current AND "Verdict" <> @ungradeable AND bucket = 5)::int AS "B5",
+                COUNT(*) FILTER (WHERE is_current AND "Verdict" <> @ungradeable AND bucket = 6)::int AS "B6",
+                COUNT(*) FILTER (WHERE is_current AND "Verdict" <> @ungradeable AND bucket = 7)::int AS "B7",
+                COUNT(*) FILTER (WHERE is_current AND "Verdict" <> @ungradeable AND bucket = 8)::int AS "B8",
+                COUNT(*) FILTER (WHERE is_current AND "Verdict" <> @ungradeable AND bucket = 9)::int AS "B9"
+            FROM classified
+            """;
 
-        DetailCountsSqlRow? row;
-        if (filterUserId is { } scopedOwnerId)
-        {
-            row = await context.Database
-                .SqlQuery<DetailCountsSqlRow>($"""
-                    WITH gradeable_songs AS (
-                        SELECT s."Id", s."EnrichedAtUtc"
-                        FROM "Songs" s
-                        WHERE s."OwnerUserId" = {scopedOwnerId}
-                          AND s."DeletedAtUtc" IS NULL
-                          AND NOT s."IsSynthetic"
-                          AND NOT s."IsDuplicate"
-                          AND s."EnrichmentStatus" IN ({matched}, {needsReview})
-                    ),
-                    latest_grade AS (
-                        SELECT DISTINCT ON (g."SongId")
-                            g."SongId",
-                            g."Id",
-                            g."GradedAtUtc",
-                            g."Score",
-                            g."Verdict",
-                            g."PromptVersion",
-                            g."Model"
-                        FROM "SongQualityGrades" g
-                        INNER JOIN gradeable_songs gs ON gs."Id" = g."SongId"
-                        WHERE g."OwnerUserId" = {scopedOwnerId}
-                        ORDER BY g."SongId", g."GradedAtUtc" DESC, g."Id" DESC
-                    ),
-                    classified AS (
-                        SELECT
-                            (lg."Id" IS NOT NULL AND (gs."EnrichedAtUtc" IS NULL OR lg."GradedAtUtc" >= gs."EnrichedAtUtc")) AS is_current,
-                            lg."Verdict",
-                            lg."Score",
-                            lg."PromptVersion",
-                            lg."Model",
-                            LEAST(9, GREATEST(0, COALESCE(lg."Score", 0)) / 10) AS bucket
-                        FROM gradeable_songs gs
-                        LEFT JOIN latest_grade lg ON lg."SongId" = gs."Id"
-                    )
-                    SELECT
-                        COUNT(*)::int AS "Gradeable",
-                        COUNT(*) FILTER (WHERE NOT is_current)::int AS "SqlWaiting",
-                        COUNT(*) FILTER (WHERE is_current AND "Verdict" = {excellent})::int AS "Excellent",
-                        COUNT(*) FILTER (WHERE is_current AND "Verdict" = {good})::int AS "Good",
-                        COUNT(*) FILTER (WHERE is_current AND "Verdict" = {questionable})::int AS "Questionable",
-                        COUNT(*) FILTER (WHERE is_current AND "Verdict" = {wrong})::int AS "Wrong",
-                        COUNT(*) FILTER (WHERE is_current AND "Verdict" = {ungradeable})::int AS "Ungradeable",
-                        COUNT(*) FILTER (WHERE is_current AND ("PromptVersion" <> {promptVersion} OR "Model" IS DISTINCT FROM {currentModel}))::int AS "Outdated",
-                        COUNT(*) FILTER (WHERE is_current AND "Verdict" <> {ungradeable} AND bucket = 0)::int AS "B0",
-                        COUNT(*) FILTER (WHERE is_current AND "Verdict" <> {ungradeable} AND bucket = 1)::int AS "B1",
-                        COUNT(*) FILTER (WHERE is_current AND "Verdict" <> {ungradeable} AND bucket = 2)::int AS "B2",
-                        COUNT(*) FILTER (WHERE is_current AND "Verdict" <> {ungradeable} AND bucket = 3)::int AS "B3",
-                        COUNT(*) FILTER (WHERE is_current AND "Verdict" <> {ungradeable} AND bucket = 4)::int AS "B4",
-                        COUNT(*) FILTER (WHERE is_current AND "Verdict" <> {ungradeable} AND bucket = 5)::int AS "B5",
-                        COUNT(*) FILTER (WHERE is_current AND "Verdict" <> {ungradeable} AND bucket = 6)::int AS "B6",
-                        COUNT(*) FILTER (WHERE is_current AND "Verdict" <> {ungradeable} AND bucket = 7)::int AS "B7",
-                        COUNT(*) FILTER (WHERE is_current AND "Verdict" <> {ungradeable} AND bucket = 8)::int AS "B8",
-                        COUNT(*) FILTER (WHERE is_current AND "Verdict" <> {ungradeable} AND bucket = 9)::int AS "B9"
-                    FROM classified
-                    """)
-                .SingleOrDefaultAsync(ct);
-        }
-        else
-        {
-            row = await context.Database
-                .SqlQuery<DetailCountsSqlRow>($"""
-                    WITH gradeable_songs AS (
-                        SELECT s."Id", s."EnrichedAtUtc"
-                        FROM "Songs" s
-                        WHERE s."OwnerUserId" = {libraryOwnerId}
-                          AND s."DeletedAtUtc" IS NULL
-                          AND NOT s."IsSynthetic"
-                          AND NOT s."IsDuplicate"
-                          AND s."EnrichmentStatus" IN ({matched}, {needsReview})
-                    ),
-                    latest_grade AS (
-                        SELECT DISTINCT ON (g."SongId")
-                            g."SongId",
-                            g."Id",
-                            g."GradedAtUtc",
-                            g."Score",
-                            g."Verdict",
-                            g."PromptVersion",
-                            g."Model"
-                        FROM "SongQualityGrades" g
-                        INNER JOIN gradeable_songs gs ON gs."Id" = g."SongId"
-                        ORDER BY g."SongId", g."GradedAtUtc" DESC, g."Id" DESC
-                    ),
-                    classified AS (
-                        SELECT
-                            (lg."Id" IS NOT NULL AND (gs."EnrichedAtUtc" IS NULL OR lg."GradedAtUtc" >= gs."EnrichedAtUtc")) AS is_current,
-                            lg."Verdict",
-                            lg."Score",
-                            lg."PromptVersion",
-                            lg."Model",
-                            LEAST(9, GREATEST(0, COALESCE(lg."Score", 0)) / 10) AS bucket
-                        FROM gradeable_songs gs
-                        LEFT JOIN latest_grade lg ON lg."SongId" = gs."Id"
-                    )
-                    SELECT
-                        COUNT(*)::int AS "Gradeable",
-                        COUNT(*) FILTER (WHERE NOT is_current)::int AS "SqlWaiting",
-                        COUNT(*) FILTER (WHERE is_current AND "Verdict" = {excellent})::int AS "Excellent",
-                        COUNT(*) FILTER (WHERE is_current AND "Verdict" = {good})::int AS "Good",
-                        COUNT(*) FILTER (WHERE is_current AND "Verdict" = {questionable})::int AS "Questionable",
-                        COUNT(*) FILTER (WHERE is_current AND "Verdict" = {wrong})::int AS "Wrong",
-                        COUNT(*) FILTER (WHERE is_current AND "Verdict" = {ungradeable})::int AS "Ungradeable",
-                        COUNT(*) FILTER (WHERE is_current AND ("PromptVersion" <> {promptVersion} OR "Model" IS DISTINCT FROM {currentModel}))::int AS "Outdated",
-                        COUNT(*) FILTER (WHERE is_current AND "Verdict" <> {ungradeable} AND bucket = 0)::int AS "B0",
-                        COUNT(*) FILTER (WHERE is_current AND "Verdict" <> {ungradeable} AND bucket = 1)::int AS "B1",
-                        COUNT(*) FILTER (WHERE is_current AND "Verdict" <> {ungradeable} AND bucket = 2)::int AS "B2",
-                        COUNT(*) FILTER (WHERE is_current AND "Verdict" <> {ungradeable} AND bucket = 3)::int AS "B3",
-                        COUNT(*) FILTER (WHERE is_current AND "Verdict" <> {ungradeable} AND bucket = 4)::int AS "B4",
-                        COUNT(*) FILTER (WHERE is_current AND "Verdict" <> {ungradeable} AND bucket = 5)::int AS "B5",
-                        COUNT(*) FILTER (WHERE is_current AND "Verdict" <> {ungradeable} AND bucket = 6)::int AS "B6",
-                        COUNT(*) FILTER (WHERE is_current AND "Verdict" <> {ungradeable} AND bucket = 7)::int AS "B7",
-                        COUNT(*) FILTER (WHERE is_current AND "Verdict" <> {ungradeable} AND bucket = 8)::int AS "B8",
-                        COUNT(*) FILTER (WHERE is_current AND "Verdict" <> {ungradeable} AND bucket = 9)::int AS "B9"
-                    FROM classified
-                    """)
-                .SingleOrDefaultAsync(ct);
-        }
+        var row = await context.Database
+            .SqlQueryRaw<DetailCountsSqlRow>(
+                sql,
+                WithOptionalOwner(
+                    filterUserId,
+                    new NpgsqlParameter<Guid>("libraryOwnerId", libraryOwnerId),
+                    new NpgsqlParameter<int>("matched", (int)EnrichmentStatus.Matched),
+                    new NpgsqlParameter<int>("needsReview", (int)EnrichmentStatus.NeedsReview),
+                    new NpgsqlParameter<int>("promptVersion", QualityGradingPrompt.Version),
+                    new NpgsqlParameter<int>("ungradeable", (int)SongQualityVerdict.Ungradeable),
+                    new NpgsqlParameter<int>("wrong", (int)SongQualityVerdict.Wrong),
+                    new NpgsqlParameter<int>("questionable", (int)SongQualityVerdict.Questionable),
+                    new NpgsqlParameter<int>("good", (int)SongQualityVerdict.Good),
+                    new NpgsqlParameter<int>("excellent", (int)SongQualityVerdict.Excellent),
+                    new NpgsqlParameter("currentModel", NpgsqlDbType.Text) { Value = (object?)currentModel ?? DBNull.Value }))
+            .SingleOrDefaultAsync(ct);
 
         return row ?? new DetailCountsSqlRow();
     }
@@ -441,105 +360,71 @@ public sealed class QualityGradingInsight(
         if (filterUserId is { } filterOwnerId && filterOwnerId != libraryOwnerId)
             return [];
 
-        const int matched = (int)EnrichmentStatus.Matched;
-        const int needsReview = (int)EnrichmentStatus.NeedsReview;
-        const int ungradeable = (int)SongQualityVerdict.Ungradeable;
-
-        if (filterUserId is { } scopedOwnerId)
-        {
-            return await context.Database
-                .SqlQuery<MaybeBlankGradeSqlRow>($"""
-                    SELECT
-                        g."Verdict" AS "Verdict",
-                        g."Summary" AS "Summary",
-                        g."RawResponseJson" AS "RawResponseJson",
-                        g."PromptVersion" AS "PromptVersion",
-                        g."Model" AS "Model"
-                    FROM "SongQualityGrades" g
-                    INNER JOIN "Songs" s ON s."Id" = g."SongId"
-                    WHERE g."OwnerUserId" = {scopedOwnerId}
-                      AND g."Verdict" = {ungradeable}
-                      AND (g."Summary" IS NULL OR g."Summary" = '')
-                      AND s."OwnerUserId" = {scopedOwnerId}
-                      AND s."DeletedAtUtc" IS NULL
-                      AND NOT s."IsSynthetic"
-                      AND NOT s."IsDuplicate"
-                      AND s."EnrichmentStatus" IN ({matched}, {needsReview})
-                      AND (s."EnrichedAtUtc" IS NULL OR g."GradedAtUtc" >= s."EnrichedAtUtc")
-                      AND NOT EXISTS (
-                          SELECT 1
-                          FROM "SongQualityGrades" g2
-                          WHERE g2."SongId" = g."SongId"
-                            AND g2."OwnerUserId" = {scopedOwnerId}
-                            AND (
-                                g2."GradedAtUtc" > g."GradedAtUtc"
-                                OR (g2."GradedAtUtc" = g."GradedAtUtc" AND g2."Id" > g."Id")
-                            )
-                      )
-                    """)
-                .ToListAsync(ct);
-        }
+        var ownerAnd = filterUserId.HasValue ? GradeOwnerAndClause : string.Empty;
+        var subqueryOwnerAnd = filterUserId.HasValue ? SubqueryGradeOwnerAndClause : string.Empty;
+        var sql = $"""
+            SELECT
+                g."Verdict" AS "Verdict",
+                g."Summary" AS "Summary",
+                g."RawResponseJson" AS "RawResponseJson",
+                g."PromptVersion" AS "PromptVersion",
+                g."Model" AS "Model"
+            FROM "SongQualityGrades" g
+            INNER JOIN "Songs" s ON s."Id" = g."SongId"
+            WHERE g."Verdict" = @ungradeable
+              {ownerAnd}
+              AND (g."Summary" IS NULL OR g."Summary" = '')
+              AND s."OwnerUserId" = @libraryOwnerId
+              AND s."DeletedAtUtc" IS NULL
+              AND NOT s."IsSynthetic"
+              AND NOT s."IsDuplicate"
+              AND s."EnrichmentStatus" IN (@matched, @needsReview)
+              AND (s."EnrichedAtUtc" IS NULL OR g."GradedAtUtc" >= s."EnrichedAtUtc")
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM "SongQualityGrades" g2
+                  WHERE g2."SongId" = g."SongId"
+                    {subqueryOwnerAnd}
+                    AND (
+                        g2."GradedAtUtc" > g."GradedAtUtc"
+                        OR (g2."GradedAtUtc" = g."GradedAtUtc" AND g2."Id" > g."Id")
+                    )
+              )
+            """;
 
         return await context.Database
-            .SqlQuery<MaybeBlankGradeSqlRow>($"""
-                SELECT
-                    g."Verdict" AS "Verdict",
-                    g."Summary" AS "Summary",
-                    g."RawResponseJson" AS "RawResponseJson",
-                    g."PromptVersion" AS "PromptVersion",
-                    g."Model" AS "Model"
-                FROM "SongQualityGrades" g
-                INNER JOIN "Songs" s ON s."Id" = g."SongId"
-                WHERE g."Verdict" = {ungradeable}
-                  AND (g."Summary" IS NULL OR g."Summary" = '')
-                  AND s."OwnerUserId" = {libraryOwnerId}
-                  AND s."DeletedAtUtc" IS NULL
-                  AND NOT s."IsSynthetic"
-                  AND NOT s."IsDuplicate"
-                  AND s."EnrichmentStatus" IN ({matched}, {needsReview})
-                  AND (s."EnrichedAtUtc" IS NULL OR g."GradedAtUtc" >= s."EnrichedAtUtc")
-                  AND NOT EXISTS (
-                      SELECT 1
-                      FROM "SongQualityGrades" g2
-                      WHERE g2."SongId" = g."SongId"
-                        AND (
-                            g2."GradedAtUtc" > g."GradedAtUtc"
-                            OR (g2."GradedAtUtc" = g."GradedAtUtc" AND g2."Id" > g."Id")
-                        )
-                  )
-                """)
+            .SqlQueryRaw<MaybeBlankGradeSqlRow>(
+                sql,
+                WithOptionalOwner(
+                    filterUserId,
+                    new NpgsqlParameter<Guid>("libraryOwnerId", libraryOwnerId),
+                    new NpgsqlParameter<int>("matched", (int)EnrichmentStatus.Matched),
+                    new NpgsqlParameter<int>("needsReview", (int)EnrichmentStatus.NeedsReview),
+                    new NpgsqlParameter<int>("ungradeable", (int)SongQualityVerdict.Ungradeable)))
             .ToListAsync(ct);
     }
 
     private static async Task<ActivitySummarySqlRow> QueryActivitySummarySqlAsync(
         MusicHoarderDbContext context, Guid? filterUserId, DateTime monthAgo, DateTime weekAgo, CancellationToken ct)
     {
-        ActivitySummarySqlRow? row;
-        if (filterUserId is { } scopedOwnerId)
-        {
-            row = await context.Database
-                .SqlQuery<ActivitySummarySqlRow>($"""
-                    SELECT
-                        MIN(g."GradedAtUtc") AS "Oldest",
-                        MAX(g."GradedAtUtc") FILTER (WHERE g."GradedAtUtc" > {monthAgo}) AS "LastWorkedAtUtc",
-                        COUNT(*) FILTER (WHERE g."GradedAtUtc" > {weekAgo})::int AS "Rate7dCount"
-                    FROM "SongQualityGrades" g
-                    WHERE g."OwnerUserId" = {scopedOwnerId}
-                    """)
-                .SingleOrDefaultAsync(ct);
-        }
-        else
-        {
-            row = await context.Database
-                .SqlQuery<ActivitySummarySqlRow>($"""
-                    SELECT
-                        MIN(g."GradedAtUtc") AS "Oldest",
-                        MAX(g."GradedAtUtc") FILTER (WHERE g."GradedAtUtc" > {monthAgo}) AS "LastWorkedAtUtc",
-                        COUNT(*) FILTER (WHERE g."GradedAtUtc" > {weekAgo})::int AS "Rate7dCount"
-                    FROM "SongQualityGrades" g
-                    """)
-                .SingleOrDefaultAsync(ct);
-        }
+        var ownerWhere = filterUserId.HasValue ? GradeOwnerWhereClause : string.Empty;
+        var sql = $"""
+            SELECT
+                MIN(g."GradedAtUtc") AS "Oldest",
+                MAX(g."GradedAtUtc") FILTER (WHERE g."GradedAtUtc" > @monthAgo) AS "LastWorkedAtUtc",
+                COUNT(*) FILTER (WHERE g."GradedAtUtc" > @weekAgo)::int AS "Rate7dCount"
+            FROM "SongQualityGrades" g
+            {ownerWhere}
+            """;
+
+        var row = await context.Database
+            .SqlQueryRaw<ActivitySummarySqlRow>(
+                sql,
+                WithOptionalOwner(
+                    filterUserId,
+                    new NpgsqlParameter<DateTime>("monthAgo", monthAgo),
+                    new NpgsqlParameter<DateTime>("weekAgo", weekAgo)))
+            .SingleOrDefaultAsync(ct);
 
         return row ?? new ActivitySummarySqlRow();
     }
@@ -547,70 +432,53 @@ public sealed class QualityGradingInsight(
     private static async Task<List<DailyTotalSqlRow>> QueryDailyTotalsSqlAsync(
         MusicHoarderDbContext context, Guid? filterUserId, DateTime startUtc, DateTime endExclusiveUtc, CancellationToken ct)
     {
-        if (filterUserId is { } scopedOwnerId)
-        {
-            return await context.Database
-                .SqlQuery<DailyTotalSqlRow>($"""
-                    SELECT
-                        DATE_TRUNC('day', g."GradedAtUtc", 'UTC') AS "DayUtc",
-                        COUNT(*)::int AS "Count"
-                    FROM "SongQualityGrades" g
-                    WHERE g."OwnerUserId" = {scopedOwnerId}
-                      AND g."GradedAtUtc" >= {startUtc}
-                      AND g."GradedAtUtc" < {endExclusiveUtc}
-                    GROUP BY 1
-                    ORDER BY 1
-                    """)
-                .ToListAsync(ct);
-        }
+        var ownerAnd = filterUserId.HasValue ? GradeOwnerAndClause : string.Empty;
+        var sql = $"""
+            SELECT
+                DATE_TRUNC('day', g."GradedAtUtc", 'UTC') AS "DayUtc",
+                COUNT(*)::int AS "Count"
+            FROM "SongQualityGrades" g
+            WHERE g."GradedAtUtc" >= @startUtc
+              AND g."GradedAtUtc" < @endExclusiveUtc
+              {ownerAnd}
+            GROUP BY 1
+            ORDER BY 1
+            """;
 
         return await context.Database
-            .SqlQuery<DailyTotalSqlRow>($"""
-                SELECT
-                    DATE_TRUNC('day', g."GradedAtUtc", 'UTC') AS "DayUtc",
-                    COUNT(*)::int AS "Count"
-                FROM "SongQualityGrades" g
-                WHERE g."GradedAtUtc" >= {startUtc}
-                  AND g."GradedAtUtc" < {endExclusiveUtc}
-                GROUP BY 1
-                ORDER BY 1
-                """)
+            .SqlQueryRaw<DailyTotalSqlRow>(
+                sql,
+                WithOptionalOwner(
+                    filterUserId,
+                    new NpgsqlParameter<DateTime>("startUtc", startUtc),
+                    new NpgsqlParameter<DateTime>("endExclusiveUtc", endExclusiveUtc)))
             .ToListAsync(ct);
     }
 
     private static async Task<List<DailyVerdictSqlRow>> QueryDailyVerdictsSqlAsync(
         MusicHoarderDbContext context, Guid? filterUserId, DateTime startUtc, DateTime endExclusiveUtc, CancellationToken ct)
     {
-        if (filterUserId is { } scopedOwnerId)
-        {
-            return await context.Database
-                .SqlQuery<DailyVerdictSqlRow>($"""
-                    SELECT
-                        DATE_TRUNC('day', g."GradedAtUtc", 'UTC') AS "DayUtc",
-                        g."Verdict" AS "Verdict",
-                        COUNT(*)::int AS "Count"
-                    FROM "SongQualityGrades" g
-                    WHERE g."OwnerUserId" = {scopedOwnerId}
-                      AND g."GradedAtUtc" >= {startUtc}
-                      AND g."GradedAtUtc" < {endExclusiveUtc}
-                    GROUP BY 1, g."Verdict"
-                    ORDER BY 1, g."Verdict"
-                    """)
-                .ToListAsync(ct);
-        }
+        var ownerAnd = filterUserId.HasValue ? GradeOwnerAndClause : string.Empty;
+        var sql = $"""
+            SELECT
+                DATE_TRUNC('day', g."GradedAtUtc", 'UTC') AS "DayUtc",
+                g."Verdict" AS "Verdict",
+                COUNT(*)::int AS "Count"
+            FROM "SongQualityGrades" g
+            WHERE g."GradedAtUtc" >= @startUtc
+              AND g."GradedAtUtc" < @endExclusiveUtc
+              {ownerAnd}
+            GROUP BY 1, g."Verdict"
+            ORDER BY 1, g."Verdict"
+            """;
 
         return await context.Database
-            .SqlQuery<DailyVerdictSqlRow>($"""
-                SELECT
-                    DATE_TRUNC('day', g."GradedAtUtc", 'UTC') AS "DayUtc",
-                    g."Verdict" AS "Verdict",
-                    COUNT(*)::int AS "Count"
-                FROM "SongQualityGrades" g
-                WHERE g."GradedAtUtc" >= {startUtc}
-                  AND g."GradedAtUtc" < {endExclusiveUtc}
-                GROUP BY 1, g."Verdict"
-                ORDER BY 1, g."Verdict"
-                """)
+            .SqlQueryRaw<DailyVerdictSqlRow>(
+                sql,
+                WithOptionalOwner(
+                    filterUserId,
+                    new NpgsqlParameter<DateTime>("startUtc", startUtc),
+                    new NpgsqlParameter<DateTime>("endExclusiveUtc", endExclusiveUtc)))
             .ToListAsync(ct);
     }
 
