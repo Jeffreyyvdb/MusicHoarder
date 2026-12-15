@@ -38,6 +38,7 @@ public sealed class LibraryPlaylistExporter(
     ILogger<LibraryPlaylistExporter> logger) : ILibraryPlaylistExporter
 {
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
+    private readonly SemaphoreSlim _runGate = new(1, 1);
 
     public async Task<LibraryPlaylistExportResult> RunAsync(CancellationToken ct = default)
     {
@@ -47,14 +48,14 @@ public sealed class LibraryPlaylistExporter(
         if (playlistsDir is null)
             return new LibraryPlaylistExportResult(0, 0, 0);
 
-        await PlaylistFolder.Lock.WaitAsync(ct);
+        await _runGate.WaitAsync(ct);
         try
         {
             return await RunCoreAsync(playlistsDir, ct);
         }
         finally
         {
-            PlaylistFolder.Lock.Release();
+            _runGate.Release();
         }
     }
 
@@ -74,7 +75,38 @@ public sealed class LibraryPlaylistExporter(
         }
     }
 
+    private sealed record PreparedPlaylist(
+        int PlaylistId,
+        string Name,
+        string? SnapshotExportFilePath,
+        IReadOnlyList<M3uEntry> Entries,
+        string Content);
+
     private async Task<LibraryPlaylistExportResult> RunCoreAsync(string playlistsDir, CancellationToken ct)
+    {
+        // Phase 1 (unlocked): run read-only EF Core queries and build M3U content outside
+        // PlaylistFolder.Lock so interactive playlist/wishlist mutations never stall behind them.
+        var prepared = await PrepareAsync(playlistsDir, ct);
+        if (prepared.Count == 0)
+            return new LibraryPlaylistExportResult(0, 0, 0);
+
+        // Phase 2: stage each changed playlist outside PlaylistFolder.Lock, then commit one
+        // playlist at a time under PlaylistFolder.Lock.
+        int written = 0, unchanged = 0, removed = 0;
+        var now = DateTime.UtcNow;
+        foreach (var item in prepared)
+        {
+            ct.ThrowIfCancellationRequested();
+            var (itemWritten, itemUnchanged, itemRemoved) = await CommitPlaylistAsync(playlistsDir, item, now, ct);
+            written += itemWritten;
+            unchanged += itemUnchanged;
+            removed += itemRemoved;
+        }
+
+        return new LibraryPlaylistExportResult(written, unchanged, removed);
+    }
+
+    private async Task<List<PreparedPlaylist>> PrepareAsync(string playlistsDir, CancellationToken ct)
     {
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
@@ -83,19 +115,22 @@ public sealed class LibraryPlaylistExporter(
         // Oldest first, so when two playlists share a name the older one keeps the plain file name.
         var playlists = await db.Playlists
             .IgnoreQueryFilters()
+            .AsNoTracking()
             .Include(p => p.Entries)
             .Where(p => p.OwnerUserId == ownerId && p.ExportToLibrary)
             .OrderBy(p => p.Id)
             .ToListAsync(ct);
         if (playlists.Count == 0)
-            return new LibraryPlaylistExportResult(0, 0, 0);
+            return [];
 
         var sourceIds = playlists.Where(p => p.WishlistSourceId != null).Select(p => p.WishlistSourceId!.Value).ToList();
-        var sources = await db.WishlistSources
-            .IgnoreQueryFilters()
-            .AsNoTracking()
-            .Where(s => s.OwnerUserId == ownerId && sourceIds.Contains(s.Id))
-            .ToDictionaryAsync(s => s.Id, ct);
+        var sources = sourceIds.Count == 0
+            ? new Dictionary<int, WishlistSource>()
+            : await db.WishlistSources
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(s => s.OwnerUserId == ownerId && sourceIds.Contains(s.Id))
+                .ToDictionaryAsync(s => s.Id, ct);
 
         var refs = await PlaylistTracks.LoadRefsAsync(db, playlists, sources, ct);
         var candidates = refs.Values.SelectMany(r => r).Where(r => r.SongId != null).Select(r => r.SongId!.Value).ToList();
@@ -103,17 +138,7 @@ public sealed class LibraryPlaylistExporter(
         var songIdMap = built.ToDictionary(kv => kv.Key, kv => kv.Value.Id);
         var builtById = built.Values.DistinctBy(s => s.Id).ToDictionary(s => s.Id);
 
-        // Playlist sync's files are its own; never take one of their names.
-        var reserved = await db.ExportedPlaylists
-            .IgnoreQueryFilters()
-            .AsNoTracking()
-            .Where(e => e.OwnerUserId == ownerId && e.FilePath != "")
-            .Select(e => e.FilePath)
-            .ToListAsync(ct);
-        var used = new HashSet<string>(reserved.Select(Path.GetFileName).OfType<string>(), StringComparer.OrdinalIgnoreCase);
-
-        int written = 0, unchanged = 0, removed = 0;
-        var now = DateTime.UtcNow;
+        var prepared = new List<PreparedPlaylist>(playlists.Count);
         foreach (var playlist in playlists)
         {
             ct.ThrowIfCancellationRequested();
@@ -121,43 +146,193 @@ public sealed class LibraryPlaylistExporter(
             var name = playlist.WishlistSourceId is { } sid && sources.TryGetValue(sid, out var source)
                 ? source.Name
                 : playlist.Name;
-            var fileName = UniqueFileName(PlaylistFolder.FileStem(name, "Playlist"), playlist.ExportFilePath, used);
-            var filePath = Path.Combine(playlistsDir, fileName);
-
             var tracks = PlaylistTracks.Resolve(refs[playlist.Id], songIdMap);
             var entries = tracks.SongIds
                 .Select(id => builtById[id])
                 .Select(s => new M3uEntry(s.DestinationPath, s.Artist, s.Title, s.DurationSeconds))
                 .ToList();
-
             var content = M3uPlaylistWriter.BuildContent(playlistsDir, entries);
-            if (File.Exists(filePath) && await File.ReadAllTextAsync(filePath, Utf8NoBom, ct) == content)
-            {
-                unchanged++;
-            }
-            else
-            {
-                await writer.WriteAsync(filePath, playlistsDir, entries, ct);
-                written++;
-                logger.LogInformation("Exported playlist {PlaylistId}: {Count} tracks → {Path}", playlist.Id, entries.Count, filePath);
-            }
 
-            // A rename leaves the old file behind. Compared without case: on a case-insensitive share
-            // "mix.m3u8" and "Mix.m3u8" are the file just written.
-            if (!string.IsNullOrEmpty(playlist.ExportFilePath)
-                && !string.Equals(playlist.ExportFilePath, filePath, StringComparison.OrdinalIgnoreCase)
-                && PlaylistFolder.TryDelete(playlist.ExportFilePath, playlistsDir, logger))
-            {
-                removed++;
-            }
-
-            if (!string.Equals(playlist.ExportFilePath, filePath, StringComparison.Ordinal))
-                playlist.ExportFilePath = filePath;
-            playlist.ExportedAtUtc = now;
+            prepared.Add(new PreparedPlaylist(playlist.Id, name, playlist.ExportFilePath, entries, content));
         }
 
-        await db.SaveChangesAsync(ct);
-        return new LibraryPlaylistExportResult(written, unchanged, removed);
+        return prepared;
+    }
+
+    private async Task<(int Written, int Unchanged, int Removed)> CommitPlaylistAsync(
+        string playlistsDir,
+        PreparedPlaylist item,
+        DateTime now,
+        CancellationToken ct)
+    {
+        var snapshotPath = item.SnapshotExportFilePath;
+        var unchangedOutsideLock = false;
+        var stem = PlaylistFolder.FileStem(item.Name, "Playlist");
+        if (!string.IsNullOrEmpty(snapshotPath)
+            && Path.GetFileName(snapshotPath) is { } snapshotFileName
+            && IsNamedAfter(snapshotFileName, stem)
+            && File.Exists(snapshotPath))
+        {
+            try
+            {
+                if (await File.ReadAllTextAsync(snapshotPath, Utf8NoBom, ct) == item.Content)
+                    unchangedOutsideLock = true;
+            }
+            catch (IOException)
+            {
+                // The file may have been removed or replaced concurrently; fall through to staging.
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // Fall through to staging / locked path.
+            }
+        }
+
+        string? stagedPath = null;
+        try
+        {
+            if (!unchangedOutsideLock)
+            {
+                stagedPath = Path.Combine(playlistsDir, $".mh-export-{item.PlaylistId}-{Guid.NewGuid():N}.tmp");
+                await writer.WriteAsync(stagedPath, playlistsDir, item.Entries, ct);
+            }
+
+            await PlaylistFolder.Lock.WaitAsync(ct);
+            try
+            {
+                using var scope = scopeFactory.CreateScope();
+                var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
+                var ownerId = ownerLookup.OwnerUserId;
+
+                var playlist = await db.Playlists
+                    .IgnoreQueryFilters()
+                    .FirstOrDefaultAsync(p => p.Id == item.PlaylistId && p.OwnerUserId == ownerId, ct);
+                if (playlist is null || !playlist.ExportToLibrary)
+                    return (0, 0, 0);
+
+                var used = await LoadReservedFileNamesAsync(db, ownerId, playlist.Id, ct);
+
+                var effectiveName = playlist.WishlistSourceId is null ? playlist.Name : item.Name;
+                var fileName = UniqueFileName(PlaylistFolder.FileStem(effectiveName, "Playlist"), playlist.ExportFilePath, used);
+                var filePath = Path.Combine(playlistsDir, fileName);
+
+                var isUnchanged = false;
+                if (unchangedOutsideLock
+                    && string.Equals(filePath, snapshotPath, StringComparison.Ordinal)
+                    && File.Exists(filePath))
+                {
+                    isUnchanged = true;
+                }
+                else if (File.Exists(filePath) && await File.ReadAllTextAsync(filePath, Utf8NoBom, ct) == item.Content)
+                {
+                    isUnchanged = true;
+                }
+
+                int written = 0, unchanged = 0, removed = 0;
+                if (isUnchanged)
+                {
+                    unchanged = 1;
+                }
+                else
+                {
+                    if (stagedPath is not null && File.Exists(stagedPath))
+                    {
+                        Directory.CreateDirectory(playlistsDir);
+                        File.Move(stagedPath, filePath, overwrite: true);
+                        stagedPath = null;
+                    }
+                    else
+                    {
+                        await writer.WriteAsync(filePath, playlistsDir, item.Entries, ct);
+                    }
+
+                    written = 1;
+                    logger.LogInformation("Exported playlist {PlaylistId}: {Count} tracks → {Path}", playlist.Id, item.Entries.Count, filePath);
+                }
+
+                // A rename leaves the old file behind. Compared without case: on a case-insensitive share
+                // "mix.m3u8" and "Mix.m3u8" are the file just written.
+                if (!string.IsNullOrEmpty(playlist.ExportFilePath)
+                    && !string.Equals(playlist.ExportFilePath, filePath, StringComparison.OrdinalIgnoreCase)
+                    && PlaylistFolder.TryDelete(playlist.ExportFilePath, playlistsDir, logger))
+                {
+                    removed = 1;
+                }
+
+                if (!string.Equals(playlist.ExportFilePath, filePath, StringComparison.Ordinal))
+                    playlist.ExportFilePath = filePath;
+                playlist.ExportedAtUtc = now;
+
+                await db.SaveChangesAsync(ct);
+                return (written, unchanged, removed);
+            }
+            finally
+            {
+                PlaylistFolder.Lock.Release();
+            }
+        }
+        finally
+        {
+            CleanupStagedFile(stagedPath);
+        }
+    }
+
+    private static async Task<HashSet<string>> LoadReservedFileNamesAsync(
+        MusicHoarderDbContext db,
+        Guid ownerId,
+        int excludePlaylistId,
+        CancellationToken ct)
+    {
+        // Playlist sync's files are its own; never take one of their names.
+        var synced = await db.ExportedPlaylists
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(e => e.OwnerUserId == ownerId && e.FilePath != "")
+            .Select(e => e.FilePath)
+            .ToListAsync(ct);
+
+        // Other local playlists' files are theirs too.
+        var local = await db.Playlists
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(p => p.OwnerUserId == ownerId && p.Id != excludePlaylistId && p.ExportFilePath != null && p.ExportFilePath != "")
+            .Select(p => p.ExportFilePath!)
+            .ToListAsync(ct);
+
+        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var path in synced)
+        {
+            if (Path.GetFileName(path) is { Length: > 0 } name)
+                used.Add(name);
+        }
+        foreach (var path in local)
+        {
+            if (Path.GetFileName(path) is { Length: > 0 } name)
+                used.Add(name);
+        }
+        return used;
+    }
+
+    private void CleanupStagedFile(string? stagedPath)
+    {
+        if (string.IsNullOrEmpty(stagedPath))
+            return;
+
+        TryDeleteTempFile(stagedPath);
+        TryDeleteTempFile(stagedPath + ".tmp");
+    }
+
+    private void TryDeleteTempFile(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+                File.Delete(path);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to clean up staged playlist temp file {Path}", path);
+        }
     }
 
     /// <summary>

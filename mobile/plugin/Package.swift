@@ -43,6 +43,11 @@ let package = Package(
             name: "OfflineMusicTests",
             dependencies: ["OfflineMusic"],
             path: "ios/Tests/OfflineMusicTests"
+        ),
+        .testTarget(
+            name: "NativeAudioPluginTests",
+            dependencies: ["NativeAudioPlugin", "WidgetBridge"],
+            path: "ios/Tests/NativeAudioPluginTests"
         )
     ]
 )

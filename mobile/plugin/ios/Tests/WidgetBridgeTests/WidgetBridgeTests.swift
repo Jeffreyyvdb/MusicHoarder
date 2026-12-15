@@ -315,4 +315,31 @@ final class WidgetBridgeTests: XCTestCase {
         outbox.append(songId: 4, accountId: "account-a", position: 2, source: "system")
         XCTAssertEqual(outbox.pending().count, 1)
     }
+
+    func test_store_storedArtListsValidCoversOnly() throws {
+        let store = temporaryStore()
+        let first = try XCTUnwrap(art)
+        let second = try XCTUnwrap(ArtFile(sha256Hex: String(repeating: "cd", count: 32)))
+        XCTAssertTrue(store.storedArt().isEmpty)
+
+        XCTAssertTrue(store.storeArt(Data([1]), as: first))
+        XCTAssertTrue(store.storeArt(Data([2]), as: second))
+        try Data([3]).write(to: store.root.appendingPathComponent("art/not-a-hash.jpg"))
+
+        XCTAssertEqual(store.storedArt(), [first, second])
+    }
+
+    func test_nowPlaying_agreesUsesTolerance() {
+        let base = track(.background(transport(playing: true, position: 10)))
+        let drifted = track(.background(Transport(
+            playing: true, position: 12.0, duration: 201, rate: 1,
+            asOf: asOf.addingTimeInterval(2), canNext: true, canPrevious: false)))
+        let sought = track(.background(Transport(
+            playing: true, position: 20.0, duration: 201, rate: 1,
+            asOf: asOf.addingTimeInterval(2), canNext: true, canPrevious: false)))
+
+        XCTAssertTrue(base.agrees(with: drifted))
+        XCTAssertFalse(base.agrees(with: sought))
+        XCTAssertFalse(base.agrees(with: track(.needsApp)))
+    }
 }

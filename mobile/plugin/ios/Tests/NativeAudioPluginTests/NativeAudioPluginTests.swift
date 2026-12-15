@@ -1,0 +1,430 @@
+import UIKit
+import XCTest
+@testable import NativeAudioPlugin
+import WidgetBridge
+
+final class NativeAudioPluginTests: XCTestCase {
+    private let artA = ArtFile(sha256Hex: String(repeating: "aa", count: 32))!
+    private let artB = ArtFile(sha256Hex: String(repeating: "bb", count: 32))!
+    private let asOf = Date(timeIntervalSince1970: 1_763_337_600)
+
+    private func temporaryStore() -> WidgetStore {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("widget-publisher-tests-\(UUID().uuidString)", isDirectory: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+        return WidgetStore(root: root)
+    }
+
+    private func temporaryOutbox() -> SkipOutbox {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("skip-coordinator-tests-\(UUID().uuidString)", isDirectory: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        return SkipOutbox(file: folder.appendingPathComponent("skips.json"))
+    }
+
+    private func makeTestImage(color: UIColor = .systemBlue) -> UIImage {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8), format: format).image { ctx in
+            color.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
+        }
+    }
+
+    private func trackSnapshot(
+        title: String = "Song",
+        art: ArtFile? = nil,
+        playing: Bool = true,
+        position: Double = 10,
+        at date: Date? = nil
+    ) -> NowPlaying {
+        .track(
+            TrackInfo(title: title, artist: "Artist", album: "Album", art: art),
+            .background(Transport(
+                playing: playing,
+                position: position,
+                duration: 200,
+                rate: 1,
+                asOf: date ?? asOf,
+                canNext: true,
+                canPrevious: false
+            ))
+        )
+    }
+
+    private func flush(_ publisher: WidgetPublisher) {
+        let done = expectation(description: "flush widget publisher")
+        publisher.flush { done.fulfill() }
+        wait(for: [done], timeout: 5)
+    }
+
+    // MARK: - WidgetPublisher
+
+    func testWidgetPublisherRunsDiskIOOffMainThreadAndSeedsArtCache() throws {
+        let store = temporaryStore()
+        XCTAssertTrue(store.storeArt(Data([0xFF, 0xD8]), as: artA))
+
+        let lock = NSLock()
+        var ioCalls = 0
+        var sawMainThread = false
+        let publisher = WidgetPublisher(
+            store: store,
+            reloadTimelines: { _ in },
+            reloadAllTimelines: {},
+            onIO: {
+                lock.lock()
+                ioCalls += 1
+                if Thread.isMainThread { sawMainThread = true }
+                lock.unlock()
+            }
+        )
+        flush(publisher)
+
+        XCTAssertGreaterThanOrEqual(ioCalls, 1)
+        XCTAssertFalse(sawMainThread)
+        XCTAssertTrue(publisher.hasArt(artA))
+        XCTAssertFalse(publisher.hasArt(artB))
+
+        // Removing the art folder proves hasArt reads purely from the in-memory cache without disk I/O.
+        try FileManager.default.removeItem(at: store.root.appendingPathComponent("art", isDirectory: true))
+        XCTAssertTrue(publisher.hasArt(artA))
+    }
+
+    func testWidgetPublisherSkipsAgreeingNowPlayingWritesAndReloads() {
+        let store = temporaryStore()
+        let lock = NSLock()
+        var ioCalls = 0
+        var reloads: [String] = []
+        var sawMainThread = false
+
+        let publisher = WidgetPublisher(
+            store: store,
+            reloadTimelines: { kind in
+                lock.lock()
+                reloads.append(kind)
+                lock.unlock()
+            },
+            reloadAllTimelines: {},
+            onIO: {
+                lock.lock()
+                ioCalls += 1
+                if Thread.isMainThread { sawMainThread = true }
+                lock.unlock()
+            }
+        )
+        flush(publisher)
+        let baselineIO = ioCalls
+
+        // First publish writes to disk and reloads NowPlaying once.
+        let initial = trackSnapshot(position: 10, at: asOf)
+        publisher.publish(initial)
+        flush(publisher)
+        XCTAssertEqual(reloads, [WidgetKind.nowPlaying])
+        XCTAssertEqual(ioCalls, baselineIO + 1)
+
+        // Second publish with an agreeing snapshot (2s later, +2s position) does zero extra writes or reloads.
+        let agreeing = trackSnapshot(position: 12, at: asOf.addingTimeInterval(2))
+        publisher.publish(agreeing)
+        flush(publisher)
+        XCTAssertEqual(reloads, [WidgetKind.nowPlaying])
+        XCTAssertEqual(ioCalls, baselineIO + 1)
+
+        // Two back-to-back agreeing publishes while queued also write and reload only once.
+        let sought = trackSnapshot(position: 90, at: asOf.addingTimeInterval(2))
+        let soughtAgreeing = trackSnapshot(position: 90.5, at: asOf.addingTimeInterval(2.5))
+        publisher.publish(sought)
+        publisher.publish(soughtAgreeing)
+        flush(publisher)
+        XCTAssertEqual(reloads, [WidgetKind.nowPlaying, WidgetKind.nowPlaying])
+        XCTAssertEqual(ioCalls, baselineIO + 2)
+        XCTAssertFalse(sawMainThread)
+    }
+
+    func testWidgetPublisherKeepDeduplicatesAndUpdatesArtCacheOnPruneAndClear() throws {
+        let store = temporaryStore()
+        let lock = NSLock()
+        var ioCalls = 0
+        var reloads: [String] = []
+        var clearReloads = 0
+        var sawMainThread = false
+
+        let publisher = WidgetPublisher(
+            store: store,
+            reloadTimelines: { kind in
+                lock.lock()
+                reloads.append(kind)
+                lock.unlock()
+            },
+            reloadAllTimelines: {
+                lock.lock()
+                clearReloads += 1
+                lock.unlock()
+            },
+            onIO: {
+                lock.lock()
+                ioCalls += 1
+                if Thread.isMainThread { sawMainThread = true }
+                lock.unlock()
+            }
+        )
+        flush(publisher)
+        let baselineIO = ioCalls
+
+        // Concurrent keep calls for the same ArtFile deduplicate to one disk write and notify both on main.
+        let firstDone = expectation(description: "first keep")
+        let secondDone = expectation(description: "second keep")
+        let image = makeTestImage()
+        publisher.keep(image, as: artA) { ok in
+            XCTAssertTrue(Thread.isMainThread)
+            XCTAssertTrue(ok)
+            firstDone.fulfill()
+        }
+        publisher.keep(image, as: artA) { ok in
+            XCTAssertTrue(Thread.isMainThread)
+            XCTAssertTrue(ok)
+            secondDone.fulfill()
+        }
+        wait(for: [firstDone, secondDone], timeout: 5)
+        XCTAssertEqual(ioCalls, baselineIO + 1)
+        XCTAssertTrue(publisher.hasArt(artA))
+
+        // Publishing the same shelf twice writes and reloads only once.
+        let item = try XCTUnwrap(ShelfItem(id: "alb-1", title: "Album", subtitle: "Artist", art: artA, path: "/album/1"))
+        let shelf = Shelf(items: [item])
+        publisher.publish(shelf)
+        flush(publisher)
+        XCTAssertEqual(reloads, [WidgetKind.lastPlayed])
+        let afterFirstShelfIO = ioCalls
+
+        publisher.publish(shelf)
+        flush(publisher)
+        XCTAssertEqual(reloads, [WidgetKind.lastPlayed])
+        XCTAssertEqual(ioCalls, afterFirstShelfIO)
+
+        // Clearing removes all files and resets cachedArt.
+        publisher.clear()
+        flush(publisher)
+        XCTAssertFalse(publisher.hasArt(artA))
+        XCTAssertEqual(clearReloads, 1)
+        XCTAssertEqual(store.readNowPlaying(), .nothing)
+        XCTAssertEqual(store.readShelf(), .empty)
+        XCTAssertFalse(sawMainThread)
+    }
+
+    func testWidgetPublisherPublishCompletionRunsOnMainAfterDiskWrite() {
+        let store = temporaryStore()
+        let publisher = WidgetPublisher(
+            store: store,
+            reloadTimelines: { _ in },
+            reloadAllTimelines: {}
+        )
+        let snapshot = trackSnapshot(title: "Flushed Song", position: 42, at: asOf)
+        let done = expectation(description: "publish completion")
+
+        publisher.publish(snapshot) {
+            XCTAssertTrue(Thread.isMainThread)
+            XCTAssertEqual(store.readNowPlaying(), snapshot)
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 5)
+    }
+
+    // MARK: - SkipOutboxCoordinator
+
+    func testSkipOutboxCoordinatorRunsAllIOOffMainThread() {
+        let outbox = temporaryOutbox()
+        let lock = NSLock()
+        var ioCalls = 0
+        var sawMainThread = false
+
+        let coordinator = SkipOutboxCoordinator(outbox: outbox) {
+            lock.lock()
+            ioCalls += 1
+            if Thread.isMainThread { sawMainThread = true }
+            lock.unlock()
+        }
+
+        let appendDone = expectation(description: "append")
+        var firstId = ""
+        coordinator.append(songId: 10, accountId: "acct", position: 12.5, source: "widget", at: asOf) { id in
+            XCTAssertTrue(Thread.isMainThread)
+            firstId = id
+            appendDone.fulfill()
+        }
+        coordinator.append(songId: 20, accountId: "acct", position: 30, source: "system", at: asOf)
+        wait(for: [appendDone], timeout: 5)
+
+        let pendingDone = expectation(description: "pending")
+        coordinator.pending { entries in
+            XCTAssertTrue(Thread.isMainThread)
+            XCTAssertEqual(entries.compactMap { $0["songId"] as? Int }, [10, 20])
+            pendingDone.fulfill()
+        }
+        wait(for: [pendingDone], timeout: 5)
+
+        let forgetDone = expectation(description: "forget")
+        coordinator.forget(ids: [firstId]) {
+            XCTAssertTrue(Thread.isMainThread)
+            forgetDone.fulfill()
+        }
+        wait(for: [forgetDone], timeout: 5)
+
+        let afterForgetDone = expectation(description: "pending after forget")
+        coordinator.pending { entries in
+            XCTAssertEqual(entries.compactMap { $0["songId"] as? Int }, [20])
+            afterForgetDone.fulfill()
+        }
+        wait(for: [afterForgetDone], timeout: 5)
+
+        let forgetAllDone = expectation(description: "forgetAll")
+        coordinator.forgetAll {
+            XCTAssertTrue(Thread.isMainThread)
+            forgetAllDone.fulfill()
+        }
+        wait(for: [forgetAllDone], timeout: 5)
+
+        let emptyDone = expectation(description: "pending empty")
+        coordinator.pending { entries in
+            XCTAssertTrue(entries.isEmpty)
+            emptyDone.fulfill()
+        }
+        wait(for: [emptyDone], timeout: 5)
+
+        XCTAssertEqual(ioCalls, 7)
+        XCTAssertFalse(sawMainThread)
+    }
+
+    // MARK: - AudioEngine
+
+    func testAudioEngineLoadArtworkDiscardsStaleLocalDecodesOffMain() {
+        let store = temporaryStore()
+        let publisher = WidgetPublisher(store: store, reloadTimelines: { _ in }, reloadAllTimelines: {})
+        let skips = SkipOutboxCoordinator(outbox: temporaryOutbox())
+
+        let coverUrlA = URL(string: "https://music.example.com/covers/a.jpg")!
+        let coverUrlB = URL(string: "https://music.example.com/covers/b.jpg")!
+        let localA = URL(fileURLWithPath: "/tmp/cover-a.jpg")
+        let localB = URL(fileURLWithPath: "/tmp/cover-b.jpg")
+        let imageA = makeTestImage(color: .systemRed)
+        let imageB = makeTestImage(color: .systemGreen)
+
+        let trackADecodeStarted = expectation(description: "track A decode started")
+        let trackADecodeFinished = expectation(description: "track A decode finished")
+        let allowTrackAFinish = DispatchSemaphore(value: 0)
+        let lock = NSLock()
+        var sawMainThread = false
+
+        let engine = AudioEngine(
+            widgets: publisher,
+            skips: skips,
+            localArtLookup: { url in
+                if url == coverUrlA { return localA }
+                if url == coverUrlB { return localB }
+                return nil
+            },
+            decodeImage: { file in
+                if Thread.isMainThread {
+                    lock.lock()
+                    sawMainThread = true
+                    lock.unlock()
+                }
+                if file == localA {
+                    trackADecodeStarted.fulfill()
+                    allowTrackAFinish.wait()
+                    trackADecodeFinished.fulfill()
+                    return imageA
+                }
+                if file == localB {
+                    return imageB
+                }
+                return nil
+            }
+        )
+        addTeardownBlock { engine.shutdown() }
+
+        let trackA = Track(
+            url: URL(string: "https://music.example.com/tracks/1")!,
+            title: "Track A", artist: "Artist", album: "Album A",
+            artworkUrl: coverUrlA, songId: 1, accountId: "acct"
+        )
+        let trackB = Track(
+            url: URL(string: "https://music.example.com/tracks/2")!,
+            title: "Track B", artist: "Artist", album: "Album B",
+            artworkUrl: coverUrlB, songId: 2, accountId: "acct"
+        )
+
+        engine.load(trackA, position: 0, autoplay: false, loadId: 1, seq: 1)
+        wait(for: [trackADecodeStarted], timeout: 5)
+
+        // Rapidly switch to Track B while Track A's local cover is still decoding.
+        engine.load(trackB, position: 0, autoplay: false, loadId: 2, seq: 2)
+
+        // Wait until Track B's artwork has been assigned on the main thread.
+        let deadline = Date().addingTimeInterval(5)
+        while engine.artwork?.url != coverUrlB && Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+        }
+        XCTAssertEqual(engine.artwork?.url, coverUrlB)
+
+        // Now allow Track A's stale decode to finish and dispatch back to main.
+        allowTrackAFinish.signal()
+        wait(for: [trackADecodeFinished], timeout: 5)
+        let settled = expectation(description: "main after stale track A")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { settled.fulfill() }
+        wait(for: [settled], timeout: 5)
+
+        // Track B's artwork must remain active; Track A must have been discarded.
+        XCTAssertEqual(engine.artwork?.url, coverUrlB)
+        XCTAssertFalse(sawMainThread)
+    }
+
+    func testAudioEngineWidgetCommandWritesNowPlayingBeforeDone() {
+        let store = temporaryStore()
+        let publisher = WidgetPublisher(store: store, reloadTimelines: { _ in }, reloadAllTimelines: {})
+        let skips = SkipOutboxCoordinator(outbox: temporaryOutbox())
+        let engine = AudioEngine(widgets: publisher, skips: skips, localArtLookup: { _ in nil })
+        addTeardownBlock { engine.shutdown() }
+
+        let track = Track(
+            url: URL(string: "https://music.example.com/tracks/99")!,
+            title: "Widget Song", artist: "Widget Artist", album: "Widget Album",
+            artworkUrl: nil, songId: 99, accountId: "acct"
+        )
+        engine.load(track, position: 0, autoplay: false, loadId: 1, seq: 1)
+
+        let done = expectation(description: "widget command done")
+        engine.widgetCommand(.pause) { carriedOut in
+            XCTAssertTrue(Thread.isMainThread)
+            XCTAssertTrue(carriedOut)
+            if case .track(let info, .background(let transport)) = store.readNowPlaying() {
+                XCTAssertEqual(info.title, "Widget Song")
+                XCTAssertFalse(transport.playing)
+            } else {
+                XCTFail("Expected written now-playing snapshot on disk before widgetCommand completion")
+            }
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 5)
+    }
+
+    // MARK: - Main-thread dispatch overhead benchmarks
+
+    func testMeasureMainThreadDispatchOverhead() {
+        let store = temporaryStore()
+        let publisher = WidgetPublisher(store: store, reloadTimelines: { _ in }, reloadAllTimelines: {})
+        let coordinator = SkipOutboxCoordinator(outbox: temporaryOutbox())
+        let snapshot = trackSnapshot(position: 10, at: asOf)
+        publisher.publish(snapshot)
+        flush(publisher)
+
+        measure {
+            _ = publisher.hasArt(artA)
+            publisher.publish(snapshot)
+            coordinator.append(songId: 1, accountId: "acct", position: 5, source: "system")
+        }
+
+        let drain = expectation(description: "drain skips")
+        coordinator.flush { drain.fulfill() }
+        wait(for: [drain], timeout: 10)
+    }
+}

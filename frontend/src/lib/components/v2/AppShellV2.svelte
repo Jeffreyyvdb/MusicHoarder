@@ -2,10 +2,8 @@
   import { untrack, type Snippet } from 'svelte';
   import * as Sidebar from '#lib/components/ui/sidebar/index.ts';
   import SkipLink from '#lib/components/SkipLink.svelte';
-  import AppSidebarV2 from '#lib/components/v2/AppSidebarV2.svelte';
   import AppTopBarV2 from '#lib/components/v2/AppTopBarV2.svelte';
   import BottomNavV2 from '#lib/components/v2/BottomNavV2.svelte';
-  import MiniPlayer from '#lib/components/MiniPlayer.svelte';
   import LazyOverlay from '#lib/components/LazyOverlay.svelte';
   import LibraryOfflineBanner from '#lib/components/LibraryOfflineBanner.svelte';
   import QualityGradingErrorBanner from '#lib/components/QualityGradingErrorBanner.svelte';
@@ -126,6 +124,7 @@
   // notice. Each banner reports its underlying state up; lower priorities are
   // suppressed while a higher one is visible.
   let offlineVisible = $state(false);
+  let sidebarOpen = $state(true);
   let contentEl = $state<HTMLElement | null>(null);
   beforeNavigate(({ from, shallow, willUnload }) => {
     if (from && !shallow && !willUnload && contentEl && isMobile.current && isInstalledApp())
@@ -136,6 +135,7 @@
 </script>
 
 <Sidebar.Provider
+  bind:open={sidebarOpen}
   style={bottomBar.height ? `--mh-bar-h: ${bottomBar.height}px` : ''}
   data-mh-bar={bottomBar.kind}
   data-mh-player={playerState}
@@ -144,7 +144,21 @@
   <!-- Skip link: the first Tab stop on every page, hidden until focused. Without it a keyboard
        user walked ~30 sidebar and top-bar stops before reaching any page content. -->
   <SkipLink targetId="mh-content" target={contentEl} />
-  <AppSidebarV2 />
+  <LazyOverlay
+    active={!isMobile.current}
+    keepMounted={true}
+    load={() => import('#lib/components/v2/AppSidebarV2.svelte')}
+  >
+    {#snippet fallback()}
+      {#if sidebarOpen}
+        <div
+          aria-hidden="true"
+          data-slot="sidebar-gap"
+          class="relative hidden w-(--sidebar-width) shrink-0 bg-transparent md:block"
+        ></div>
+      {/if}
+    {/snippet}
+  </LazyOverlay>
   <!-- On compact the global top bar is gone (each page's nav bar replaces it), so the column owns
        the top safe-area inset once: 0 in the installed app with its `default` status bar, needed
        in fullscreen and landscape. The md+ top bar pads it itself. -->
@@ -200,5 +214,9 @@
   <!-- MiniPlayer is the global playback UI; it hides itself while Now Playing is open. Its audio
        element is owned by the store (not the DOM), so playback survives re-renders, navigation
        and resize. It positions from the same geometry vars as the tab bar. -->
-  <MiniPlayer />
+  <LazyOverlay
+    active={Boolean(playerStore.currentSong)}
+    keepMounted={true}
+    load={() => import('#lib/components/MiniPlayer.svelte')}
+  />
 </Sidebar.Provider>

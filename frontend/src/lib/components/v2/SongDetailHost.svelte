@@ -5,11 +5,8 @@
   import { Loader2 } from '@lucide/svelte';
   import { page } from '$app/state';
   import { Button } from '#lib/components/ui/button/index.ts';
+  import LazyOverlay from '#lib/components/LazyOverlay.svelte';
   import TrackPanel from '#lib/components/file-browser/TrackPanel.svelte';
-  import CatalogTrackPanel from '#lib/components/file-browser/CatalogTrackPanel.svelte';
-  import ShareWithFriendDialog from '#lib/components/file-browser/ShareWithFriendDialog.svelte';
-  import AddToPlaylistSheet from '#lib/components/v2/AddToPlaylistSheet.svelte';
-  import ReportDownloadSheet from '#lib/components/v2/ReportDownloadSheet.svelte';
   import VideoBackdrop from '#lib/components/v2/VideoBackdrop.svelte';
   import { SongVideo } from '#lib/components/file-browser/now-playing/song-video.svelte.ts';
   import {
@@ -500,12 +497,46 @@
             bind:watching={videoWatching}
           />
         {:else if catalog}
-          <CatalogTrackPanel
-            song={catalog}
-            requestedMode={songDetail.target?.mode}
-            requestSeq={songDetail.target?.seq ?? 0}
-            onClose={() => songDetail.close()}
-          />
+          {@const catalogSong = catalog}
+          <LazyOverlay
+            active={Boolean(catalog)}
+            load={() => import('#lib/components/file-browser/CatalogTrackPanel.svelte')}
+            keepMounted={false}
+            errorMessage={null}
+          >
+            {#snippet children(CatalogTrackPanelView)}
+              <CatalogTrackPanelView
+                song={catalogSong}
+                requestedMode={songDetail.target?.mode}
+                requestSeq={songDetail.target?.seq ?? 0}
+                onClose={() => songDetail.close()}
+              />
+            {/snippet}
+            {#snippet fallback()}
+              <div
+                class="text-subheadline text-muted-foreground flex h-full items-center justify-center gap-2"
+              >
+                <Loader2
+                  class="size-4 animate-spin motion-reduce:animate-none"
+                  aria-hidden="true"
+                />
+                Loading track…
+              </div>
+            {/snippet}
+            {#snippet error(retry)}
+              <div class="flex h-full flex-col items-center justify-center gap-4 px-8 text-center">
+                <p class="text-body text-muted-foreground max-w-xs text-balance">
+                  Couldn’t load this song.
+                </p>
+                <div class="flex gap-3">
+                  <Button variant="gray" size="pill" onclick={() => songDetail.close()}
+                    >Close</Button
+                  >
+                  <Button variant="gray" size="pill" onclick={retry}>Retry</Button>
+                </div>
+              </div>
+            {/snippet}
+          </LazyOverlay>
         {:else if detailState === 'error'}
           <div class="flex h-full flex-col items-center justify-center gap-4 px-8 text-center">
             <p class="text-body text-muted-foreground max-w-xs text-balance">
@@ -539,26 +570,61 @@
 </DialogPrimitive.Root>
 
 {#if playlistAdd}
-  <AddToPlaylistSheet
-    bind:open={playlistAddOpen}
-    nested
-    songIds={[playlistAdd.songId]}
-    label={playlistAdd.title}
-  />
+  {@const target = playlistAdd}
+  <LazyOverlay
+    active={playlistAddOpen}
+    load={() => import('#lib/components/v2/AddToPlaylistSheet.svelte')}
+    keepMounted={true}
+    onError={() => (playlistAddOpen = false)}
+  >
+    {#snippet children(AddToPlaylistSheetView)}
+      <AddToPlaylistSheetView
+        bind:open={playlistAddOpen}
+        nested
+        songIds={[target.songId]}
+        label={target.title}
+      />
+    {/snippet}
+  </LazyOverlay>
 {/if}
 
 {#if report && isAdmin(page.data.user)}
-  <ReportDownloadSheet bind:open={reportOpen} nested songId={report.songId} label={report.title} />
+  {@const target = report}
+  <LazyOverlay
+    active={reportOpen}
+    load={() => import('#lib/components/v2/ReportDownloadSheet.svelte')}
+    keepMounted={true}
+    onError={() => (reportOpen = false)}
+  >
+    {#snippet children(ReportDownloadSheetView)}
+      <ReportDownloadSheetView
+        bind:open={reportOpen}
+        nested
+        songId={target.songId}
+        label={target.title}
+      />
+    {/snippet}
+  </LazyOverlay>
 {/if}
 
 {#if friendShare && isAdmin(page.data.user)}
-  <ShareWithFriendDialog
-    bind:open={friendShareOpen}
-    nested
-    artist={friendShare.artist}
-    album={friendShare.album}
-    onnavigate={() => songDetail.close()}
-  />
+  {@const target = friendShare}
+  <LazyOverlay
+    active={friendShareOpen}
+    load={() => import('#lib/components/file-browser/ShareWithFriendDialog.svelte')}
+    keepMounted={true}
+    onError={() => (friendShareOpen = false)}
+  >
+    {#snippet children(ShareWithFriendDialogView)}
+      <ShareWithFriendDialogView
+        bind:open={friendShareOpen}
+        nested
+        artist={target.artist}
+        album={target.album}
+        onnavigate={() => songDetail.close()}
+      />
+    {/snippet}
+  </LazyOverlay>
 {/if}
 
 <style>

@@ -19,6 +19,7 @@ import {
   type LibraryPlaylist,
   type PlaylistSongsResult
 } from '#lib/api-client.ts';
+import { baseCollator } from '#lib/collation.ts';
 
 let playlists = $state<LibraryPlaylist[]>([]);
 let canExport = $state(false);
@@ -72,7 +73,7 @@ function upsert(playlist: LibraryPlaylist): LibraryPlaylist {
 }
 
 function byName(a: LibraryPlaylist, b: LibraryPlaylist): number {
-  return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || a.id - b.id;
+  return baseCollator.compare(a.name, b.name) || a.id - b.id;
 }
 
 async function create(name: string, songIds: number[] = []): Promise<LibraryPlaylist> {

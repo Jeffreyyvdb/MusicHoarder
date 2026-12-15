@@ -25,7 +25,6 @@
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { replaceUrl } from '#lib/navigation/replace-url.ts';
   import { prefersReducedMotion } from '#lib/motion.ts';
-  import { isAbortError } from '#lib/quality-poll.ts';
   import { createGradingRunController } from '#lib/quality/grading-run.svelte.ts';
   import { qualityProgressStore } from '#lib/stores/quality-progress.svelte.ts';
   import {
@@ -34,7 +33,7 @@
     issueLabel,
     qualityCategoryLabel
   } from '#lib/quality-ui.ts';
-  import { cn } from '#lib/utils.ts';
+  import { cn, isAbortError } from '#lib/utils.ts';
   import { ChevronDown, History, Loader2, RefreshCw, Sparkles, X } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
   import { onMount, tick, untrack } from 'svelte';

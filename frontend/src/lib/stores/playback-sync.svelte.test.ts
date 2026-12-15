@@ -281,10 +281,12 @@ async function boot(
   user: Parameters<typeof import('./playback-sync.svelte').playbackSync.start>[0] = USER
 ) {
   const player = await import('./player.svelte');
+  const { liveAnnouncer } = await import('./live-announcer.svelte');
+  liveAnnouncer.reset();
   const { playbackSync } = await import('./playback-sync.svelte');
   playbackSync.start(user);
   await flush(); // the tab's id settles, the stream opens
-  return { ...player, playbackSync };
+  return { ...player, playbackSync, liveAnnouncer };
 }
 
 function reports(): PlaybackStateReport[] {
@@ -1428,5 +1430,112 @@ describe('reactive pending transfer state', () => {
     await flush();
     expect(playbackSync.transferringTo).toBeNull();
     expect(playbackSync.transferringLine).toBeNull();
+  });
+});
+
+describe('live announcer playback transfer updates', () => {
+  it('does not announce pre-existing remote playback state on initial snapshot hydration', async () => {
+    const { liveAnnouncer } = await boot();
+
+    api.handlers!.onSnapshot({
+      session: remoteSession({ activeDeviceId: PHONE, isPlaying: true }),
+      devices: [phoneDevice]
+    });
+    await flush();
+
+    expect(liveAnnouncer.politeMessage).toBe('');
+    expect(liveAnnouncer.assertiveMessage).toBe('');
+  });
+
+  it('announces transfer start and settled remote state once through liveAnnouncer even when MiniPlayer is dismissed', async () => {
+    const { playerStore, playbackSync, liveAnnouncer } = await boot();
+    api.handlers!.onSnapshot({ session: null, devices: [phoneDevice] });
+    await playerStore.startQueue(QUEUE, 0);
+    await flush(100);
+    playerStore.dismissMiniPlayer();
+    expect(playerStore.isMiniPlayerDismissed).toBe(true);
+
+    const announceSpy = vi.spyOn(liveAnnouncer, 'announce');
+    let resolveCmd!: (id: string) => void;
+    api.sendPlaybackCommand.mockImplementationOnce(
+      () => new Promise<string>((resolve) => (resolveCmd = resolve))
+    );
+
+    playbackSync.transferTo(PHONE);
+    playbackSync.transferTo(PHONE);
+
+    expect(liveAnnouncer.politeMessage).toBe('Switching to Safari on iPhone…');
+    expect(announceSpy).toHaveBeenCalledTimes(1);
+    expect(announceSpy).toHaveBeenCalledWith('Switching to Safari on iPhone…', {
+      politeness: 'polite',
+      channel: 'playback-transfer'
+    });
+
+    resolveCmd('cmd-phone');
+    await flush();
+    api.handlers!.onSession(remoteSession({ activeDeviceId: PHONE, isPlaying: true }));
+
+    expect(liveAnnouncer.politeMessage).toBe('Playing on Safari on iPhone');
+    expect(announceSpy).toHaveBeenCalledTimes(2);
+    expect(announceSpy).toHaveBeenLastCalledWith('Playing on Safari on iPhone', {
+      politeness: 'polite',
+      channel: 'playback-transfer'
+    });
+
+    // Subsequent heartbeats with the same settled state do not re-announce.
+    api.handlers!.onSession(
+      remoteSession({ activeDeviceId: PHONE, isPlaying: true, positionMs: 50_000 })
+    );
+    expect(announceSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('announces once when playback moves to a remote device after hydration', async () => {
+    const { playbackSync, liveAnnouncer } = await boot();
+    api.handlers!.onSnapshot({ session: null, devices: [phoneDevice] });
+    const announceSpy = vi.spyOn(liveAnnouncer, 'announce');
+
+    api.handlers!.onSession(remoteSession({ activeDeviceId: PHONE, isPlaying: true }));
+    expect(playbackSync.isRemote).toBe(true);
+    expect(liveAnnouncer.politeMessage).toBe('Playing on Safari on iPhone');
+    expect(announceSpy).toHaveBeenCalledTimes(1);
+
+    // Pause/resume heartbeats on the same remote device do not spam the transfer channel.
+    api.handlers!.onSession(remoteSession({ activeDeviceId: PHONE, isPlaying: false }));
+    expect(announceSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves unrelated live-region messages when returning to local playback or on transfer failure', async () => {
+    const { playerStore, playbackSync, liveAnnouncer } = await boot();
+    api.handlers!.onSnapshot({ session: null, devices: [phoneDevice] });
+    api.fetchPlayback.mockResolvedValue({ session: null, devices: [phoneDevice] });
+    await playerStore.startQueue(QUEUE, 0);
+    await flush(100);
+
+    api.sendPlaybackCommand.mockRejectedValueOnce(new Error('unreachable'));
+    playbackSync.transferTo(PHONE);
+    expect(liveAnnouncer.politeMessage).toBe('Switching to Safari on iPhone…');
+
+    liveAnnouncer.announce('Other status message', {
+      politeness: 'polite',
+      channel: 'other-channel'
+    });
+    await flush();
+
+    // Transfer failure clears local dedup guard without clearing unrelated live-region text.
+    expect(playbackSync.transferringTo).toBeNull();
+    expect(liveAnnouncer.politeMessage).toBe('Other status message');
+
+    // Retrying the transfer announces again.
+    api.sendPlaybackCommand.mockResolvedValueOnce('cmd-retry');
+    playbackSync.transferTo(PHONE);
+    expect(liveAnnouncer.politeMessage).toBe('Switching to Safari on iPhone…');
+
+    // Returning to local via playHere preserves unrelated messages on other channels.
+    liveAnnouncer.announce('Unrelated polite note', {
+      politeness: 'polite',
+      channel: 'other-channel'
+    });
+    playbackSync.playHere();
+    expect(liveAnnouncer.politeMessage).toBe('Unrelated polite note');
   });
 });

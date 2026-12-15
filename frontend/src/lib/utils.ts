@@ -126,6 +126,10 @@ export function blurAfterPointerClick(event: MouseEvent): void {
   if (event.detail > 0) (event.currentTarget as HTMLElement | null)?.blur();
 }
 
+export function isAbortError(err: unknown): boolean {
+  return (err instanceof DOMException || err instanceof Error) && err.name === 'AbortError';
+}
+
 export type WithoutChild<T> = T extends { child?: unknown } ? Omit<T, 'child'> : T;
 export type WithoutChildren<T> = T extends { children?: unknown } ? Omit<T, 'children'> : T;
 export type WithoutChildrenOrChild<T> = WithoutChildren<WithoutChild<T>>;

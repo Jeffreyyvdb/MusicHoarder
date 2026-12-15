@@ -223,6 +223,20 @@
     if (await startFetch(url)) urlInput = '';
   }
 
+  async function onNudge(deltaMs: number) {
+    const ok = await video.nudge(deltaMs);
+    if (!ok) {
+      toast.error('Could not save sync offset', { description: 'Try again in a moment.' });
+    }
+  }
+
+  async function onResetAuto() {
+    const ok = await video.resetAuto();
+    if (!ok) {
+      toast.error('Could not reset sync alignment', { description: 'Try again in a moment.' });
+    }
+  }
+
   function formatBytes(bytes: number | null): string {
     if (bytes == null) return 'Size unknown';
     return `${(bytes / 1024 / 1024).toFixed(0)} MB`;
@@ -328,13 +342,13 @@
               variant="gray"
               class="h-11 rounded-full tabular-nums md:h-8"
               aria-label={`Nudge the video ${nudge.label}`}
-              onclick={() => video.nudge(nudge.ms)}
+              onclick={() => void onNudge(nudge.ms)}
             >
               {nudge.label}
             </Button>
           {/each}
         </div>
-        <GroupedList.Row onclick={() => video.resetAuto()} icon={RotateCcw}>
+        <GroupedList.Row onclick={() => void onResetAuto()} icon={RotateCcw}>
           <span class="text-body text-primary md:text-sm">Reset to automatic alignment</span>
         </GroupedList.Row>
       </GroupedList.Section>
@@ -531,9 +545,14 @@
       onAction: async () => {
         try {
           await video.remove();
-        } finally {
           // The list marks the removed video as current: ask again once it is gone.
           listFor = null;
+          return true;
+        } catch {
+          toast.error('Could not remove the video', {
+            description: 'Try again in a moment.'
+          });
+          return false;
         }
       }
     }
