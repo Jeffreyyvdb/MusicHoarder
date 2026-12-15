@@ -46,6 +46,7 @@
   import { libraryFeedStore } from '#lib/stores/library-feed.svelte.ts';
   import { storageUsage } from '#lib/stores/storage-usage.svelte.ts';
   import { storageSummary } from '#lib/storage-usage-meta.ts';
+  import { disclosureProps } from '#lib/disclosure.ts';
   import { cn } from '#lib/utils.ts';
 
   // Desktop sidebar: consumer-first top navigation, scrollable "Your Library" with mini filters
@@ -166,7 +167,7 @@
   }
 
   // ── Server & Pipeline footer (collapsed by default) ────────────────────────
-  let serverOpen = $state(false);
+  let { serverOpen = $bindable(false) }: { serverOpen?: boolean } = $props();
 
   const storage = $derived(storageSummary(storageUsage.snapshot, storageUsage.computing));
   const indexing = $derived(admin && pipelineOverlay.isAnyRunning);
@@ -525,8 +526,7 @@
             <button
               type="button"
               data-mh-server-footer-toggle=""
-              aria-expanded={serverOpen}
-              aria-controls="sidebar-server-menu"
+              {...disclosureProps(serverOpen, 'sidebar-server-menu')}
               onclick={() => (serverOpen = !serverOpen)}
               class={cn(
                 'flex min-h-7 w-full items-center gap-2 rounded-md px-2 py-1 text-left transition-colors',
