@@ -442,28 +442,38 @@ export function createTrackListView(opts: {
 
   const filtered = $derived(applyChips(searched, chips, predicates));
 
+  const NON_DOWNLOADED_CHIP_KEYS: readonly ChipKey[] = CHIP_KEYS.filter(
+    (key) => key !== 'downloaded'
+  );
+
   let cachedCountsSongs: ApiSong[] | null = null;
   let cachedCountsQuery = '';
   let cachedCountsChips: readonly ChipKey[] = [];
   let cachedCountsValue: Record<ChipKey, number> | null = null;
 
+  let cachedDownloadedSongs: ApiSong[] | null = null;
+  let cachedDownloadedQuery = '';
+  let cachedDownloadedChips: readonly ChipKey[] = [];
+  let cachedDownloadedCount: number | null = null;
+
   /**
-   * Per-chip counts computed in one shared pass over `filtered`: every active chip reports
-   * `filtered.length` (excluding itself and re-applying is a no-op), and every inactive chip is
-   * counted against `filtered` once. Memoized on `(songs, searchQuery, chips)` in addition to
-   * `$derived.by` so non-browser runtimes (e.g. SSR/Node tests where `$derived.by` does not
-   * memoize outside a render context) also compute counts once. Not with a `likedAtOf` or
-   * `isDownloaded` overlay: a live state change alters what those chips match without replacing
-   * `songs`, so that key would go stale, and only `$derived.by` (which tracks the overlay's reads)
-   * memoizes.
+   * Per-chip counts for the seven non-download chips computed in one shared pass over `filtered`:
+   * every active chip reports `filtered.length` (excluding itself and re-applying is a no-op), and
+   * every inactive chip is counted against `filtered` once. Memoized on `(songs, searchQuery, chips)`
+   * in addition to `$derived.by` so non-browser runtimes (e.g. SSR/Node tests where `$derived.by`
+   * does not memoize outside a render context) also compute counts once. The `downloaded` chip is
+   * isolated into its own `$derived.by` below so static chip counts stay memoized even when
+   * `opts.isDownloaded` is provided.
    */
-  const countsMemoizable = opts.likedAtOf === undefined && opts.isDownloaded === undefined;
+  const countsMemoizable = opts.likedAtOf === undefined;
   const chipCounts = $derived.by((): Record<ChipKey, number> => {
     const currentSongs = songs;
     const currentQuery = searchQuery;
     const currentChips = chips;
+    const canUseCache =
+      countsMemoizable && !(opts.isDownloaded !== undefined && currentChips.includes('downloaded'));
     if (
-      countsMemoizable &&
+      canUseCache &&
       cachedCountsValue !== null &&
       cachedCountsSongs === currentSongs &&
       cachedCountsQuery === currentQuery &&
@@ -485,7 +495,7 @@ export function createTrackListView(opts: {
       unreleased: 0
     };
     const inactive: Array<readonly [ChipKey, (s: ApiSong) => boolean]> = [];
-    for (const key of CHIP_KEYS) {
+    for (const key of NON_DOWNLOADED_CHIP_KEYS) {
       if (active.has(key)) {
         counts[key] = currentFiltered.length;
       } else {
@@ -505,6 +515,39 @@ export function createTrackListView(opts: {
     cachedCountsChips = [...currentChips];
     cachedCountsValue = counts;
     return counts;
+  });
+
+  const downloadedCountMemoizable = opts.isDownloaded === undefined;
+  const downloadedChipCount = $derived.by((): number => {
+    const currentSongs = songs;
+    const currentQuery = searchQuery;
+    const currentChips = chips;
+    if (
+      downloadedCountMemoizable &&
+      cachedDownloadedCount !== null &&
+      cachedDownloadedSongs === currentSongs &&
+      cachedDownloadedQuery === currentQuery &&
+      sameChips(cachedDownloadedChips, currentChips)
+    ) {
+      return cachedDownloadedCount;
+    }
+
+    const currentFiltered = filtered;
+    let count = 0;
+    if (currentChips.includes('downloaded')) {
+      count = currentFiltered.length;
+    } else if (currentFiltered.length > 0) {
+      const predicate = predicates.downloaded;
+      for (const song of currentFiltered) {
+        if (predicate(song)) count += 1;
+      }
+    }
+
+    cachedDownloadedSongs = currentSongs;
+    cachedDownloadedQuery = currentQuery;
+    cachedDownloadedChips = [...currentChips];
+    cachedDownloadedCount = count;
+    return count;
   });
 
   const sorted = $derived.by(() => {
@@ -603,7 +646,7 @@ export function createTrackListView(opts: {
      * chip's count is the current result count, since excluding itself and re-applying is a no-op.
      */
     countFor(key: ChipKey): number {
-      return chipCounts[key];
+      return key === 'downloaded' ? downloadedChipCount : chipCounts[key];
     },
 
     isChipActive(key: ChipKey): boolean {

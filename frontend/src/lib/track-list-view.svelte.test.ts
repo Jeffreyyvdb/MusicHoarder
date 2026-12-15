@@ -791,4 +791,50 @@ describe('text and null-last sorting', () => {
     expect(v.filtered.map((s) => s.id)).toEqual([3]);
     expect(v.countFor('downloaded')).toBe(1);
   });
+
+  it('recomputes only the downloaded chip count when isDownloaded changes without re-evaluating the seven other chip predicates', () => {
+    const rows = [
+      spotifySong(1),
+      localSong(2),
+      addedSong(3),
+      song(4, { hasSyncedLyrics: true, hasMusicVideo: true })
+    ];
+    const downloadedIds = new Set<number>([1]);
+    const otherKeys = CHIP_KEYS.filter((key) => key !== 'downloaded');
+    const spies = Object.fromEntries(
+      otherKeys.map((key) => [key, vi.spyOn(CHIP_PREDICATES, key)])
+    ) as Record<Exclude<ChipKey, 'downloaded'>, ReturnType<typeof vi.spyOn>>;
+
+    try {
+      const v = createTrackListView({
+        songs: () => rows,
+        searchQuery: () => '',
+        chips: () => [],
+        isDownloaded: (s) => downloadedIds.has(s.id)
+      });
+
+      // Initial pass computes all 8 chips.
+      expect(v.countFor('downloaded')).toBe(1);
+      expect(v.countFor('spotify-liked')).toBe(1);
+      expect(v.countFor('local')).toBe(1);
+      expect(v.countFor('added')).toBe(1);
+      expect(v.countFor('lyrics')).toBe(1);
+      expect(v.countFor('video')).toBe(1);
+      for (const key of otherKeys) {
+        expect(spies[key]).toHaveBeenCalledTimes(rows.length);
+        spies[key].mockClear();
+      }
+
+      // Mutating the isDownloaded source updates downloaded count with zero re-evaluations of the 7 other predicates.
+      downloadedIds.add(2);
+      downloadedIds.add(4);
+      expect(v.countFor('downloaded')).toBe(3);
+      for (const key of otherKeys) {
+        void v.countFor(key);
+        expect(spies[key]).not.toHaveBeenCalled();
+      }
+    } finally {
+      for (const key of otherKeys) spies[key].mockRestore();
+    }
+  });
 });

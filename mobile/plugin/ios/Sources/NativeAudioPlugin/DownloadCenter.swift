@@ -1,6 +1,7 @@
 import Foundation
 import Network
 import OfflineMusic
+import UIKit
 
 /// Fetches what the active account's `DownloadStore` is waiting for, and answers the player's
 /// question whether a track is on the device.
@@ -20,6 +21,10 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
     private static let ownerKey = "MusicHoarderDownloadsOwner"
     /// An error of the server's own (a restart, a slow disk) is tried again this often per song.
     private static let serverRetries = 2
+    /// Coalesce dirty manifest flushes over a short debounce window (or every 25 songs in `DownloadStore`).
+    private static let manifestFlushDelay: TimeInterval = 1.0
+    /// Coalesce rapid song-completion `filesChanged` notifications matching `DownloadsPlugin.announceChange()`.
+    private static let filesChangedDelay: TimeInterval = 0.3
 
     /// Serial background queue isolating all `DownloadStore` disk I/O and transfer bookkeeping.
     private let queue = DispatchQueue(label: "com.musichoarder.downloads.io", qos: .utility)
@@ -76,10 +81,25 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
     private let network = NWPathMonitor()
     /// Only mobile data is there to fetch with, and that is never used.
     private var waitsForWifi = false
+    /// Pending coalesced manifest flush scheduled on `queue`.
+    private var manifestFlushWorkItem: DispatchWorkItem?
+    /// Background task keeping the process alive while flushing `manifest.json` on background entry.
+    private var backgroundFlushTask: UIBackgroundTaskIdentifier = .invalid
+    /// Coalesces rapid `filesChanged` notifications on the main thread during bulk completions.
+    private let filesChangedCoalescer = NotificationCoalescer(delay: DownloadCenter.filesChangedDelay, queue: .main) {
+        NotificationCenter.default.post(name: DownloadCenter.filesChanged, object: nil)
+    }
 
     override private init() {
         super.init()
-        serverObserver = NotificationCenter.default.addObserver(
+        let nc = NotificationCenter.default
+        nc.addObserver(self, selector: #selector(handleAppWillResignActive),
+                       name: UIApplication.willResignActiveNotification, object: nil)
+        nc.addObserver(self, selector: #selector(handleAppDidEnterBackground),
+                       name: UIApplication.didEnterBackgroundNotification, object: nil)
+        nc.addObserver(self, selector: #selector(handleAppWillTerminate),
+                       name: UIApplication.willTerminateNotification, object: nil)
+        serverObserver = nc.addObserver(
             forName: ShellServerPlugin.changedNotification, object: nil, queue: nil
         ) { [weak self] _ in
             self?.detach()
@@ -93,8 +113,9 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
                DownloadStore.owner(owner, matchesServerOrigin: serverURL),
                let parent = self.parent {
                 self.store = DownloadStore(parent: parent, owner: owner)
+                self.scheduleManifestFlushIfNeeded()
                 self.publishSnapshot()
-                self.postFilesChanged()
+                self.postFilesChanged(immediate: true)
                 self.notifyChange()
             }
         }
@@ -111,6 +132,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
     }
 
     deinit {
+        NotificationCenter.default.removeObserver(self)
         if let serverObserver {
             NotificationCenter.default.removeObserver(serverObserver)
         }
@@ -145,8 +167,9 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
             guard let owner = UserDefaults.standard.string(forKey: Self.ownerKey) else { return }
             if DownloadStore.owner(owner, matchesServerOrigin: serverURL), let parent = self.parent {
                 self.store = DownloadStore(parent: parent, owner: owner)
+                self.scheduleManifestFlushIfNeeded()
                 self.publishSnapshot()
-                self.postFilesChanged()
+                self.postFilesChanged(immediate: true)
                 self.notifyChange()
             } else {
                 self.detachOnQueue()
@@ -163,6 +186,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
     }
 
     private func detachOnQueue() {
+        flushManifestIfNeeded()
         generation &+= 1
         let detachedGeneration = generation
         for task in active.values { task.cancel() }
@@ -173,7 +197,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
         store = nil
         UserDefaults.standard.removeObject(forKey: Self.ownerKey)
         publishSnapshot()
-        postFilesChanged()
+        postFilesChanged(immediate: true)
         notifyChange()
         session.getAllTasks { [weak self] tasks in
             self?.queue.async {
@@ -201,6 +225,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
                 self.parent = DownloadStore.parentForThisApp()
             }
             if self.store?.owner != owner, let parent = self.parent {
+                self.flushManifestIfNeeded()
                 self.generation &+= 1
                 for task in self.active.values { task.cancel() }
                 self.active.removeAll()
@@ -208,11 +233,15 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
                 self.cachedCookies = nil
                 self.scheduler.halt()
                 self.store = DownloadStore(parent: parent, owner: owner)
+                self.scheduleManifestFlushIfNeeded()
                 UserDefaults.standard.set(owner, forKey: Self.ownerKey)
-                self.postFilesChanged()
+                self.postFilesChanged(immediate: true)
             }
             // Signed in again: what stopped at the sign-in page can go on.
-            if ((try? self.store?.retryFailed(only: .auth)) ?? 0) > 0 { self.notifyChange() }
+            if ((try? self.store?.retryFailed(only: .auth)) ?? 0) > 0 {
+                self.scheduleManifestFlushIfNeeded()
+                self.notifyChange()
+            }
             let snap = self.publishSnapshot()
             self.resumeOnQueue()
             DispatchQueue.main.async { completion(snap) }
@@ -246,6 +275,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
                 DispatchQueue.main.async { completion(.failure(error)) }
                 return
             }
+            self.scheduleManifestFlushIfNeeded()
             let snap = self.publishSnapshot()
             self.resumeOnQueue()
             self.notifyChange()
@@ -265,6 +295,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
                 DispatchQueue.main.async { completion(.failure(error)) }
                 return
             }
+            self.scheduleManifestFlushIfNeeded()
             let snap = self.publishSnapshot()
             self.resumeOnQueue()
             self.notifyChange()
@@ -281,9 +312,10 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
             } catch {
                 saveError = error
             }
+            self.scheduleManifestFlushIfNeeded()
             self.cancelUnwanted()
             let snap = self.publishSnapshot()
-            self.postFilesChanged()
+            self.postFilesChanged(immediate: true)
             self.notifyChange()
             if let saveError {
                 DispatchQueue.main.async { completion(.failure(saveError)) }
@@ -302,9 +334,10 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
             } catch {
                 saveError = error
             }
+            self.scheduleManifestFlushIfNeeded()
             self.cancelUnwanted()
             let snap = self.publishSnapshot()
-            self.postFilesChanged()
+            self.postFilesChanged(immediate: true)
             self.notifyChange()
             if let saveError {
                 DispatchQueue.main.async { completion(.failure(saveError)) }
@@ -323,9 +356,10 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
             } catch {
                 removeError = error
             }
+            self.scheduleManifestFlushIfNeeded()
             self.cancelUnwanted()
             let snap = self.publishSnapshot()
-            self.postFilesChanged()
+            self.postFilesChanged(immediate: true)
             self.notifyChange()
             if let removeError {
                 DispatchQueue.main.async { completion(.failure(removeError)) }
@@ -355,9 +389,72 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
         DispatchQueue.main.async { onChange() }
     }
 
-    private func postFilesChanged() {
-        DispatchQueue.main.async {
-            NotificationCenter.default.post(name: Self.filesChanged, object: nil)
+    private func postFilesChanged(immediate: Bool = false) {
+        if immediate {
+            filesChangedCoalescer.triggerImmediately()
+        } else {
+            filesChangedCoalescer.schedule()
+        }
+    }
+
+    // MARK: - Coalesced Manifest Persistence
+
+    /// Schedules a coalesced manifest flush on `queue` when the store has unflushed mutations,
+    /// or cancels any pending timer if the store already flushed (for example at the 25-song threshold).
+    private func scheduleManifestFlushIfNeeded() {
+        guard store?.isDirty == true else {
+            manifestFlushWorkItem?.cancel()
+            manifestFlushWorkItem = nil
+            return
+        }
+        guard manifestFlushWorkItem == nil else { return }
+        let workItem = DispatchWorkItem { [weak self] in
+            self?.flushManifestIfNeeded()
+        }
+        manifestFlushWorkItem = workItem
+        queue.asyncAfter(deadline: .now() + Self.manifestFlushDelay, execute: workItem)
+    }
+
+    /// Cancels any scheduled debounce timer and immediately flushes dirty manifest state on `queue`.
+    private func flushManifestIfNeeded() {
+        manifestFlushWorkItem?.cancel()
+        manifestFlushWorkItem = nil
+        do {
+            try store?.flushIfNeeded()
+        } catch {
+            if DownloadStore.isOutOfSpaceError(error) { haltQueueForSpace() }
+        }
+    }
+
+    @objc private func handleAppWillResignActive() {
+        queue.async { [weak self] in
+            self?.flushManifestIfNeeded()
+        }
+    }
+
+    @objc private func handleAppDidEnterBackground() {
+        if backgroundFlushTask == .invalid {
+            backgroundFlushTask = UIApplication.shared.beginBackgroundTask(withName: "flush-downloads-manifest") { [weak self] in
+                self?.endBackgroundFlushTask()
+            }
+        }
+        queue.async { [weak self] in
+            self?.flushManifestIfNeeded()
+            DispatchQueue.main.async {
+                self?.endBackgroundFlushTask()
+            }
+        }
+    }
+
+    private func endBackgroundFlushTask() {
+        guard backgroundFlushTask != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(backgroundFlushTask)
+        backgroundFlushTask = .invalid
+    }
+
+    @objc private func handleAppWillTerminate() {
+        queue.sync {
+            self.flushManifestIfNeeded()
         }
     }
 
@@ -521,12 +618,14 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
                         other.cancel()
                     }
                     retries[job] = nil
+                    scheduleManifestFlushIfNeeded()
                     publishSnapshot()
                     postFilesChanged()
                 case .retry:
                     retries[job, default: 0] += 1 // still waiting: `didComplete` starts it again
                 case .fail(let reason):
                     try store.failed(song: id, from: url, because: reason)
+                    scheduleManifestFlushIfNeeded()
                     publishSnapshot()
                 }
             case .art(_, let cover):
@@ -540,6 +639,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
                 haltQueueForSpace()
             } else if case .song(_, let id, let url) = job {
                 try? store.failed(song: id, from: url, because: .network)
+                scheduleManifestFlushIfNeeded()
                 publishSnapshot()
             }
         }
@@ -565,6 +665,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
             }
             if case .song(_, let id, let url) = job {
                 try? store.failed(song: id, from: url, because: .network)
+                scheduleManifestFlushIfNeeded()
                 publishSnapshot()
             }
         } else if error == nil, let tries = retries[job], isStillWanted(job),
@@ -576,6 +677,9 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
             }
         }
         drainPendingOnQueue()
+        if active.isEmpty {
+            flushManifestIfNeeded()
+        }
         notifyChange()
     }
 }

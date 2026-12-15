@@ -1,5 +1,8 @@
+import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiSong } from '#lib/api-client.ts';
+import type { DownloadState } from '#lib/native/downloads.ts';
+import { downloadsStore as staticDownloadsStore } from './downloads.svelte.ts';
 
 vi.mock('$app/env', () => ({ browser: true }));
 vi.mock('svelte-sonner', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }));
@@ -40,6 +43,7 @@ function phone(plugins = ['Downloads', 'NativeAudio']) {
     }[],
     collections: [] as { id: string; title: string; songIds: number[] }[],
     owner: null as string | null,
+    waitsForWifi: false,
     changed: () => {}
   };
   const answer = () => ({
@@ -47,7 +51,8 @@ function phone(plugins = ['Downloads', 'NativeAudio']) {
     bytes: device.songs.reduce(
       (sum, each) => sum + (each.state === 'ready' ? (each.bytes ?? 0) : 0),
       0
-    )
+    ),
+    waitsForWifi: device.waitsForWifi
   });
   vi.stubGlobal('location', new URL('https://music.example.com/overview'));
   vi.stubGlobal('document', { hidden: false, addEventListener: () => {} });
@@ -84,6 +89,13 @@ function phone(plugins = ['Downloads', 'NativeAudio']) {
           device.collections = device.collections.filter((each) => each.id !== targetId);
           const named = new Set(device.collections.flatMap((each) => each.songIds));
           device.songs = device.songs.filter((each) => named.has(each.id));
+        }
+        if (method === 'removeSong') {
+          const targetId = (options as unknown as { id: number }).id;
+          device.songs = device.songs.filter((each) => each.id !== targetId);
+          device.collections = device.collections
+            .map((each) => ({ ...each, songIds: each.songIds.filter((id) => id !== targetId) }))
+            .filter((each) => each.songIds.length > 0);
         }
         if (method === 'removeAll') Object.assign(device, { songs: [], collections: [] });
         if (method === 'retryFailed') {
@@ -273,5 +285,160 @@ describe('downloadsStore', () => {
     const store = await load();
     await expect(store.open('me')).resolves.toBeUndefined();
     await expect(store.open('me', { force: true })).rejects.toThrow('bridge error');
+  });
+});
+
+describe('downloadsStore fine-grained reactive slices', () => {
+  it('isolates 50 song transitions without invalidating collection/song ID sets or unrelated song slots', async () => {
+    const { device, finish } = phone();
+    const store = staticDownloadsStore;
+    await store.open('reactive-user');
+
+    const queuedSongs = Array.from({ length: 50 }, (_, idx) => song(idx + 1));
+    await store.keep(album, queuedSongs);
+
+    let collectionIdsRuns = 0;
+    let songIdsRuns = 0;
+    let readyPickedRuns = 0;
+    let hasReadyRuns = 0;
+    let waitsForWifiRuns = 0;
+    const perSongRuns = Array.from({ length: 50 }, () => 0);
+    const observedStates: (DownloadState | null)[] = Array.from({ length: 50 }, () => null);
+
+    const cleanup = $effect.root(() => {
+      $effect(() => {
+        void store.downloadedCollectionIds;
+        collectionIdsRuns += 1;
+      });
+      $effect(() => {
+        void store.downloadedSongIds;
+        songIdsRuns += 1;
+      });
+      $effect(() => {
+        void store.readyPickedSongIds;
+        readyPickedRuns += 1;
+      });
+      $effect(() => {
+        void store.hasReady;
+        hasReadyRuns += 1;
+      });
+      $effect(() => {
+        void store.waitsForWifi;
+        waitsForWifiRuns += 1;
+      });
+      for (let i = 0; i < 50; i++) {
+        const id = i + 1;
+        $effect(() => {
+          observedStates[i] = store.stateOf(id);
+          perSongRuns[i] += 1;
+        });
+      }
+    });
+
+    try {
+      flushSync();
+      expect(collectionIdsRuns).toBe(1);
+      expect(songIdsRuns).toBe(1);
+      expect(readyPickedRuns).toBe(1);
+      expect(hasReadyRuns).toBe(1);
+      expect(waitsForWifiRuns).toBe(1);
+      expect(perSongRuns.every((count) => count === 1)).toBe(true);
+      expect(observedStates.every((state) => state === 'waiting')).toBe(true);
+
+      const initialCollectionIds = store.downloadedCollectionIds;
+      const initialSongIds = store.downloadedSongIds;
+      const initialReadyPicked = store.readyPickedSongIds;
+
+      // Transition all 50 queued album songs from waiting -> ready one by one.
+      for (let id = 1; id <= 50; id++) {
+        await finish(id, 'ready');
+        flushSync();
+        expect(perSongRuns[id - 1]).toBe(2);
+        expect(observedStates[id - 1]).toBe('ready');
+      }
+
+      // Collection and song ID sets never changed reference or triggered subscribers.
+      expect(collectionIdsRuns).toBe(1);
+      expect(songIdsRuns).toBe(1);
+      expect(store.downloadedCollectionIds).toBe(initialCollectionIds);
+      expect(store.downloadedSongIds).toBe(initialSongIds);
+
+      // No PICKED_COLLECTION_ID song was ready, so readyPickedSongIds never updated.
+      expect(readyPickedRuns).toBe(1);
+      expect(store.readyPickedSongIds).toBe(initialReadyPicked);
+
+      // hasReady flipped once (false -> true on song 1); waitsForWifi never flipped.
+      expect(hasReadyRuns).toBe(2);
+      expect(store.hasReady).toBe(true);
+      expect(waitsForWifiRuns).toBe(1);
+
+      // Every song's stateOf subscriber ran exactly twice (initial waiting + its own ready).
+      expect(perSongRuns.every((count) => count === 2)).toBe(true);
+
+      // Queueing a picked song in waiting does not update readyPickedSongIds until it becomes ready.
+      await store.keepSong(song(101));
+      flushSync();
+      expect(collectionIdsRuns).toBe(2);
+      expect(songIdsRuns).toBe(2);
+      expect(readyPickedRuns).toBe(1);
+
+      await finish(101, 'ready');
+      flushSync();
+      expect(readyPickedRuns).toBe(2);
+      expect(store.readyPickedSongIds).toEqual([101]);
+
+      // Toggling waitsForWifi updates only waitsForWifi.
+      device.waitsForWifi = true;
+      device.changed();
+      await vi.waitFor(() => {
+        if (!store.waitsForWifi) throw new Error('waiting');
+      });
+      flushSync();
+      expect(waitsForWifiRuns).toBe(2);
+      expect(collectionIdsRuns).toBe(2);
+      expect(songIdsRuns).toBe(2);
+      expect(readyPickedRuns).toBe(2);
+
+      // Eviction on removeSong, remove, removeAll, and forget notifies subscribers and resets state.
+      await store.removeSong(101);
+      flushSync();
+      expect(store.stateOf(101)).toBeNull();
+      expect(store.readyPickedSongIds).toEqual([]);
+
+      await store.remove(album.id);
+      flushSync();
+      expect(store.stateOf(1)).toBeNull();
+      expect(observedStates[0]).toBeNull();
+      expect(store.hasReady).toBe(false);
+      expect(store.downloadedCollectionIds.size).toBe(0);
+      expect(store.downloadedSongIds.size).toBe(0);
+
+      await store.keepSong(song(202));
+      await finish(202, 'ready');
+      flushSync();
+      expect(store.stateOf(202)).toBe('ready');
+
+      await store.removeAll();
+      flushSync();
+      expect(store.stateOf(202)).toBeNull();
+      expect(store.downloadedSongIds.size).toBe(0);
+
+      await store.keepSong(song(303));
+      await finish(303, 'ready');
+      flushSync();
+      expect(store.stateOf(303)).toBe('ready');
+
+      await store.forget();
+      flushSync();
+      expect(store.stateOf(303)).toBeNull();
+      expect(store.downloadedCollectionIds.size).toBe(0);
+      expect(store.downloadedSongIds.size).toBe(0);
+      expect(store.readyPickedSongIds).toEqual([]);
+      expect(store.hasReady).toBe(false);
+      expect(store.waitsForWifi).toBe(false);
+    } finally {
+      cleanup();
+      await store.forget();
+    }
   });
 });
