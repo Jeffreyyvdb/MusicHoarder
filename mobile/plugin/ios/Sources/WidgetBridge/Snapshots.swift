@@ -110,7 +110,7 @@ public enum NowPlaying: Equatable {
         return .track(info, .needsApp)
     }
 
-    func agrees(with other: NowPlaying) -> Bool {
+    public func agrees(with other: NowPlaying) -> Bool {
         switch (self, other) {
         case (.track(let mine, .background(let left)), .track(let theirs, .background(let right))):
             return mine == theirs && left.agrees(with: right)
