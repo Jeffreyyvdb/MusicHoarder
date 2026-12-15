@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Threading.Channels;
 using Microsoft.EntityFrameworkCore;
@@ -41,9 +42,12 @@ public sealed class InboxNameSuggestionRefresher(
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    private readonly SemaphoreSlim _write = new(1, 1);
+    private readonly ConcurrentDictionary<Guid, OwnerSlot> _owners = new();
+    private long _globalGeneration;
     private readonly Channel<bool> _wake = Channel.CreateBounded<bool>(
         new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
+
+    private OwnerSlot SlotFor(Guid ownerUserId) => _owners.GetOrAdd(ownerUserId, static _ => new OwnerSlot());
 
     public async Task<InboxNameCounts> CountAsync(Guid ownerUserId, CancellationToken ct = default)
     {
@@ -88,33 +92,48 @@ public sealed class InboxNameSuggestionRefresher(
     /// otherwise. Forgetting the stamp is what makes the removal safe: a decision that changed nothing
     /// the stamp covers (a dismissal of two spellings of one key), or a detection that stored a newer
     /// row just before a heal removed every split album, is put right by that next detection instead
-    /// of standing until some unrelated write. Under the write lock, so a detection that started
-    /// before the decision cannot write its rows back after.
+    /// of standing until some unrelated write. Acquires only the affected owner's commit lock (or all
+    /// tracked owner commit locks in ascending <see cref="Guid"/> order for <see cref="InboxNameDecision.EveryOwner"/>)
+    /// and bumps the generation counter so any in-flight detection that started before the decision
+    /// discards its stale rows rather than writing them back after.
     /// </summary>
     public async Task SettleAsync(Guid ownerUserId, InboxNameDecision? decision, CancellationToken ct = default)
     {
-        await _write.WaitAsync(ct);
-        try
+        var everyOwner = decision?.EveryOwner ?? false;
+        if (everyOwner)
         {
-            using var scope = scopes.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
-            var everyOwner = decision?.EveryOwner ?? false;
-            if (decision is not null)
+            SlotFor(ownerUserId);
+            var locks = _owners.OrderBy(static kv => kv.Key).Select(static kv => kv.Value.CommitLock).ToList();
+            var acquired = new List<SemaphoreSlim>(locks.Count);
+            try
             {
-                var rows = await db.InboxNameSuggestions.IgnoreQueryFilters()
-                    .Where(r => r.Kind == decision.Kind && (everyOwner || r.OwnerUserId == ownerUserId))
-                    .ToListAsync(ct);
-                db.InboxNameSuggestions.RemoveRange(rows.Where(decision.Settles));
+                foreach (var commitLock in locks)
+                {
+                    await commitLock.WaitAsync(ct);
+                    acquired.Add(commitLock);
+                }
+                Interlocked.Increment(ref _globalGeneration);
+                await CommitSettleAsync(ownerUserId, decision, everyOwner: true, ct);
             }
-            foreach (var set in await db.InboxNameSuggestionSets.IgnoreQueryFilters()
-                         .Where(s => everyOwner || s.OwnerUserId == ownerUserId)
-                         .ToListAsync(ct))
-                set.InputStamp = null;
-            await db.SaveChangesAsync(ct);
+            finally
+            {
+                for (var i = acquired.Count - 1; i >= 0; i--)
+                    acquired[i].Release();
+            }
         }
-        finally
+        else
         {
-            _write.Release();
+            var slot = SlotFor(ownerUserId);
+            await slot.CommitLock.WaitAsync(ct);
+            try
+            {
+                Interlocked.Increment(ref slot.Generation);
+                await CommitSettleAsync(ownerUserId, decision, everyOwner: false, ct);
+            }
+            finally
+            {
+                slot.CommitLock.Release();
+            }
         }
 
         if (decision is null)
@@ -123,45 +142,143 @@ public sealed class InboxNameSuggestionRefresher(
             Wake();
     }
 
+    private async Task CommitSettleAsync(Guid ownerUserId, InboxNameDecision? decision, bool everyOwner, CancellationToken ct)
+    {
+        using var scope = scopes.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
+        if (decision is not null)
+        {
+            var rows = await db.InboxNameSuggestions.IgnoreQueryFilters()
+                .Where(r => r.Kind == decision.Kind && (everyOwner || r.OwnerUserId == ownerUserId))
+                .ToListAsync(ct);
+            db.InboxNameSuggestions.RemoveRange(rows.Where(decision.Settles));
+        }
+        foreach (var set in await db.InboxNameSuggestionSets.IgnoreQueryFilters()
+                     .Where(s => everyOwner || s.OwnerUserId == ownerUserId)
+                     .ToListAsync(ct))
+            set.InputStamp = null;
+        await db.SaveChangesAsync(ct);
+    }
+
     /// <summary>Asks the loop to look again now rather than at its next poll.</summary>
     public void Wake() => _wake.Writer.TryWrite(true);
 
     /// <summary>
     /// Detects the owner's suggestions again unless their stored stamp still matches the inputs.
-    /// Returns whether it detected.
+    /// Runs stamping and detection outside any lock so interactive <see cref="SettleAsync"/> calls and
+    /// other owners are never blocked, coalesces concurrent refreshes for the same owner and generation,
+    /// and acquires the owner's commit lock only to verify the generation guards and write rows.
+    /// Returns whether it detected and committed.
     /// </summary>
-    public async Task<bool> RefreshAsync(Guid ownerUserId, CancellationToken ct = default)
+    public Task<bool> RefreshAsync(Guid ownerUserId, CancellationToken ct = default)
     {
-        await _write.WaitAsync(ct);
+        ct.ThrowIfCancellationRequested();
+        var slot = SlotFor(ownerUserId);
+        InFlightRefresh? existing = null;
+        InFlightRefresh? created = null;
+        lock (slot.CoalesceGate)
+        {
+            var ownerGen = Volatile.Read(ref slot.Generation);
+            var globalGen = Volatile.Read(ref _globalGeneration);
+            if (slot.InFlight is { } current
+                && current.OwnerGeneration == ownerGen
+                && current.GlobalGeneration == globalGen)
+            {
+                existing = current;
+            }
+            else
+            {
+                created = new InFlightRefresh(
+                    ownerGen,
+                    globalGen,
+                    new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously));
+                slot.InFlight = created;
+            }
+        }
+
+        if (existing is not null)
+            return existing.Completion.Task.WaitAsync(ct);
+
+        _ = ExecuteCoalescedRefreshAsync(ownerUserId, slot, created!);
+        return created!.Completion.Task.WaitAsync(ct);
+    }
+
+    private async Task ExecuteCoalescedRefreshAsync(Guid ownerUserId, OwnerSlot slot, InFlightRefresh entry)
+    {
         try
         {
-            using var scope = scopes.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
-            var detector = scope.ServiceProvider.GetRequiredService<IInboxNameDetector>();
+            var detected = await RefreshCoreAsync(ownerUserId, slot, entry.OwnerGeneration, entry.GlobalGeneration);
+            ClearInFlight(slot, entry);
+            entry.Completion.TrySetResult(detected);
+        }
+        catch (Exception ex)
+        {
+            ClearInFlight(slot, entry);
+            entry.Completion.TrySetException(ex);
+            // Observe the faulted task in case every caller cancelled its WaitAsync(ct) before completion.
+            _ = entry.Completion.Task.Exception;
+        }
+    }
 
-            var stamp = await detector.StampAsync(ownerUserId, ct);
-            var set = await db.InboxNameSuggestionSets.IgnoreQueryFilters()
-                .FirstOrDefaultAsync(s => s.OwnerUserId == ownerUserId, ct);
-            if (set?.InputStamp is not null && stamp is not null && set.InputStamp.AsSpan().SequenceEqual(stamp))
+    private static void ClearInFlight(OwnerSlot slot, InFlightRefresh entry)
+    {
+        lock (slot.CoalesceGate)
+        {
+            if (ReferenceEquals(slot.InFlight, entry))
+                slot.InFlight = null;
+        }
+    }
+
+    private async Task<bool> RefreshCoreAsync(Guid ownerUserId, OwnerSlot slot, long ownerGen, long globalGen)
+    {
+        byte[]? stamp;
+        InboxNameReports reports;
+        using (var readScope = scopes.CreateScope())
+        {
+            var db = readScope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
+            var detector = readScope.ServiceProvider.GetRequiredService<IInboxNameDetector>();
+
+            stamp = await detector.StampAsync(ownerUserId);
+            var storedStamp = await db.InboxNameSuggestionSets.IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(s => s.OwnerUserId == ownerUserId)
+                .Select(s => s.InputStamp)
+                .FirstOrDefaultAsync();
+            if (storedStamp is not null && stamp is not null && storedStamp.AsSpan().SequenceEqual(stamp))
                 return false;
 
             // The split-album report is the library owner's whoever reads it: only an admin's rows may hold it.
             var isAdmin = await db.Users.IgnoreQueryFilters()
-                .AnyAsync(u => u.Id == ownerUserId && u.Role == UserRole.Admin, ct);
-            var reports = await detector.DetectAsync(ownerUserId, splitAlbums: isAdmin, ct);
+                .AnyAsync(u => u.Id == ownerUserId && u.Role == UserRole.Admin);
+            reports = await detector.DetectAsync(ownerUserId, splitAlbums: isAdmin);
+        }
 
+        await slot.CommitLock.WaitAsync();
+        try
+        {
+            if (Volatile.Read(ref slot.Generation) != ownerGen
+                || Volatile.Read(ref _globalGeneration) != globalGen)
+            {
+                Wake();
+                return false;
+            }
+
+            using var writeScope = scopes.CreateScope();
+            var db = writeScope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
             db.InboxNameSuggestions.RemoveRange(
-                await db.InboxNameSuggestions.IgnoreQueryFilters().Where(r => r.OwnerUserId == ownerUserId).ToListAsync(ct));
+                await db.InboxNameSuggestions.IgnoreQueryFilters().Where(r => r.OwnerUserId == ownerUserId).ToListAsync());
             db.InboxNameSuggestions.AddRange(Rows(ownerUserId, reports));
-            set ??= db.InboxNameSuggestionSets.Add(new InboxNameSuggestionSet { OwnerUserId = ownerUserId }).Entity;
+            var set = await db.InboxNameSuggestionSets.IgnoreQueryFilters()
+                .FirstOrDefaultAsync(s => s.OwnerUserId == ownerUserId)
+                ?? db.InboxNameSuggestionSets.Add(new InboxNameSuggestionSet { OwnerUserId = ownerUserId }).Entity;
             set.InputStamp = stamp;
             set.ComputedAtUtc = time.GetUtcNow().UtcDateTime;
-            await db.SaveChangesAsync(ct);
+            await db.SaveChangesAsync();
             return true;
         }
         finally
         {
-            _write.Release();
+            slot.CommitLock.Release();
         }
     }
 
@@ -326,4 +443,17 @@ public sealed class InboxNameSuggestionRefresher(
             return false;
         }
     }
+
+    private sealed class OwnerSlot
+    {
+        public SemaphoreSlim CommitLock { get; } = new(1, 1);
+        public Lock CoalesceGate { get; } = new();
+        public long Generation;
+        public InFlightRefresh? InFlight;
+    }
+
+    private sealed record InFlightRefresh(
+        long OwnerGeneration,
+        long GlobalGeneration,
+        TaskCompletionSource<bool> Completion);
 }
