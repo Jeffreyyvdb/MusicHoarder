@@ -51,7 +51,7 @@
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import PlaylistCover from '#lib/components/v2/PlaylistCover.svelte';
   import PlaylistNameSheet from '#lib/components/v2/PlaylistNameSheet.svelte';
-  import { fetchArtistImages, getArtistImageUrl, type ArtistPortrait } from '#lib/api-client.ts';
+  import { useArtistPortraits } from '#lib/library/artist-portraits.svelte.ts';
   import { canRequestMusic, isAdmin } from '#lib/auth/capabilities.ts';
   import { formatCount } from '#lib/formatters.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
@@ -170,29 +170,7 @@
   });
 
   // Bulk-fetch artist portraits for the interleaved artist rows/cards.
-  let artistPortraits = $state<ReadonlyMap<string, ArtistPortrait>>(new Map());
-  const artistLabelsKey = $derived(songsStore.leadArtistGroups.map((g) => g.label).join('\u0001'));
-  $effect(() => {
-    const key = artistLabelsKey;
-    if (key === '') {
-      artistPortraits = new Map();
-      return;
-    }
-    let cancelled = false;
-    // eslint-disable-next-line local/no-silent-fetch-catch -- artist portraits fall back cleanly to album art / initials
-    void fetchArtistImages(key.split('\u0001'))
-      .then((map) => {
-        if (!cancelled) artistPortraits = map;
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  });
-
-  function artistPortraitFor(label: string): string {
-    return artistPortraits.get(label)?.url ?? getArtistImageUrl(label);
-  }
+  const artistPortraits = useArtistPortraits(() => songsStore.leadArtistGroups.map((g) => g.label));
 
   const feed = $derived(libraryFeedStore.feedFor(admin));
 
@@ -516,7 +494,7 @@
     <Cover
       artist={item.artist.coverArtist}
       title={item.artist.coverTitle}
-      coverUrl={artistPortraitFor(item.artist.label)}
+      coverUrl={artistPortraits.urlFor(item.artist.label)}
       fallbackUrl={item.artist.coverUrl}
       {size}
       corner={mode === 'list' ? 28 : 90}

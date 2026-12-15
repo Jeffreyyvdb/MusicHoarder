@@ -694,4 +694,68 @@ final class OfflineMusicTests: XCTestCase {
         wait(for: [noDuplicateExpectation], timeout: 1.0)
         XCTAssertEqual(deliveredCount, 2)
     }
+
+    func testServerOriginNormalizationAndOwnerOriginMatching() throws {
+        XCTAssertEqual(
+            DownloadStore.serverOrigin(of: try XCTUnwrap(URL(string: "https://MUSIC.EXAMPLE.COM:443/overview"))),
+            "https://music.example.com"
+        )
+        XCTAssertEqual(
+            DownloadStore.serverOrigin(of: try XCTUnwrap(URL(string: "http://music.example.com:80/api"))),
+            "http://music.example.com"
+        )
+        XCTAssertEqual(
+            DownloadStore.serverOrigin(of: try XCTUnwrap(URL(string: "https://music.example.com:8443/overview"))),
+            "https://music.example.com:8443"
+        )
+        XCTAssertNil(DownloadStore.serverOrigin(of: try XCTUnwrap(URL(string: "capacitor://localhost"))))
+
+        XCTAssertEqual(
+            DownloadStore.ownerOrigin(of: "https://music.example.com|user-1"),
+            "https://music.example.com"
+        )
+        XCTAssertEqual(
+            DownloadStore.ownerOrigin(of: "https://music.example.com:8443|user|with|pipes"),
+            "https://music.example.com:8443"
+        )
+        XCTAssertNil(DownloadStore.ownerOrigin(of: "https://music.example.com"))
+        XCTAssertNil(DownloadStore.ownerOrigin(of: "https://music.example.com/path|user-1"))
+        XCTAssertNil(DownloadStore.ownerOrigin(of: "server|me"))
+
+        let serverA = try XCTUnwrap(URL(string: "https://a.example.com/overview"))
+        let serverB = try XCTUnwrap(URL(string: "https://b.example.com/overview"))
+        let serverAPort = try XCTUnwrap(URL(string: "https://a.example.com:8443/overview"))
+        let bundled = try XCTUnwrap(URL(string: "capacitor://localhost"))
+
+        XCTAssertTrue(DownloadStore.owner("https://a.example.com|user-1", matchesServerOrigin: serverA))
+        XCTAssertTrue(DownloadStore.owner("https://A.EXAMPLE.COM:443|user-1", matchesServerOrigin: serverA))
+        XCTAssertFalse(DownloadStore.owner("https://a.example.com|user-1", matchesServerOrigin: serverB))
+        XCTAssertFalse(DownloadStore.owner("https://a.example.com|user-1", matchesServerOrigin: serverAPort))
+        XCTAssertFalse(DownloadStore.owner("https://a.example.com|user-1", matchesServerOrigin: bundled))
+        XCTAssertFalse(DownloadStore.owner("https://a.example.com|user-1", matchesServerOrigin: nil))
+    }
+
+    func testSnapshotBelongsOnlyToItsServerOriginAndDiskFilesSurviveReopen() throws {
+        let serverA = try XCTUnwrap(URL(string: "https://a.example.com/overview"))
+        let serverB = try XCTUnwrap(URL(string: "https://b.example.com/overview"))
+        let ownerA = "https://a.example.com|user-1"
+
+        let first = store(ownerA)
+        first.keep(album("a"), songs: [song(1)], appending: false)
+        try deliver(1, to: first)
+
+        let snapA = first.snapshot()
+        XCTAssertTrue(snapA.hasReadySongs)
+        XCTAssertTrue(snapA.belongs(toServerOrigin: serverA))
+        XCTAssertFalse(snapA.belongs(toServerOrigin: serverB))
+        XCTAssertFalse(snapA.belongs(toServerOrigin: nil))
+        XCTAssertFalse(DownloadSnapshot.empty.belongs(toServerOrigin: serverA))
+
+        // Reopening Server A's store later restores previously downloaded files from disk.
+        let reopened = store(ownerA)
+        let restored = reopened.snapshot()
+        XCTAssertTrue(restored.hasReadySongs)
+        XCTAssertTrue(restored.belongs(toServerOrigin: serverA))
+        XCTAssertEqual(restored.readyAudioByURL[url(1)], reopened.localAudio(for: url(1)))
+    }
 }
