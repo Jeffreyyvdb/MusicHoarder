@@ -99,6 +99,58 @@ console.log(
   `(app) layout static JS graph: ${staticVisited.size} chunks, ${(rawTotal / 1024).toFixed(2)} KB raw (${(gzipTotal / 1024).toFixed(2)} KB gzip)`
 );
 
+// Verify SongDetailHost.svelte keeps secondary Now Playing tabs and action/admin sheets out of its
+// initial static closure and emits them as dynamic chunks.
+const songDetailKey = 'src/lib/components/v2/SongDetailHost.svelte';
+const songDetailExpectedDynamic = [
+  'src/lib/components/file-browser/VideoWatchTab.svelte',
+  'src/lib/components/file-browser/now-playing/NowPlayingInfo.svelte',
+  'src/lib/components/file-browser/now-playing/NowPlayingLyrics.svelte',
+  'src/lib/components/file-browser/now-playing/VideoLyricsOverlay.svelte',
+  'src/lib/components/file-browser/now-playing/NowPlayingQueue.svelte',
+  'src/lib/components/file-browser/now-playing/ManageVideoSheet.svelte',
+  'src/lib/components/file-browser/now-playing/LyricsCompareSheet.svelte',
+  'src/lib/components/file-browser/CatalogTrackPanel.svelte',
+  'src/lib/components/file-browser/ShareWithFriendDialog.svelte',
+  'src/lib/components/v2/AddToPlaylistSheet.svelte',
+  'src/lib/components/v2/ReportDownloadSheet.svelte'
+];
+
+const songDetailStaticVisited = new Set();
+const songDetailQueue = [songDetailKey];
+while (songDetailQueue.length > 0) {
+  const key = songDetailQueue.shift();
+  if (songDetailStaticVisited.has(key) || !manifest[key]) continue;
+  songDetailStaticVisited.add(key);
+  for (const imp of manifest[key].imports ?? []) {
+    songDetailQueue.push(imp);
+  }
+}
+
+for (const mod of songDetailExpectedDynamic) {
+  const entry = manifest[mod];
+  if (!entry) {
+    errors.push(`Expected Now Playing dynamic chunk missing from manifest: ${mod}`);
+  } else if (!entry.isDynamicEntry) {
+    errors.push(`Expected Now Playing manifest entry to be a dynamic entry: ${mod}`);
+  }
+  if (songDetailStaticVisited.has(mod)) {
+    errors.push(`Forbidden secondary view re-entered SongDetailHost static graph: ${mod}`);
+  }
+}
+
+const songDetailExclusive = [...songDetailStaticVisited].filter((k) => !staticVisited.has(k));
+let npRawTotal = 0;
+let npGzipTotal = 0;
+for (const key of songDetailExclusive) {
+  const buf = readFileSync(join(clientDir, manifest[key].file));
+  npRawTotal += buf.length;
+  npGzipTotal += gzipSync(buf, { level: 9 }).length;
+}
+console.log(
+  `SongDetailHost exclusive JS graph (vs nodes/2): ${songDetailExclusive.length} chunks, ${(npRawTotal / 1024).toFixed(2)} KB raw (${(npGzipTotal / 1024).toFixed(2)} KB gzip-9)`
+);
+
 if (errors.length > 0) {
   throw new Error(
     `Layout bundle manifest check failed:\n${errors.map((e) => `  - ${e}`).join('\n')}`

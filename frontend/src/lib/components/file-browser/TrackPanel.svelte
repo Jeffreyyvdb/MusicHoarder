@@ -1,5 +1,6 @@
 <script lang="ts">
   import {
+    AlertCircle,
     ChevronRight,
     Info,
     ListMusic,
@@ -13,24 +14,18 @@
   import { page } from '$app/state';
   import { goto } from '$app/navigation';
   import { toast } from 'svelte-sonner';
+  import LazyOverlay from '#lib/components/LazyOverlay.svelte';
+  import { Button } from '#lib/components/ui/button/index.ts';
   import { FavouriteButton } from '#lib/components/ui/favourite-button/index.ts';
   import SongTransport from '#lib/components/file-browser/SongTransport.svelte';
-  import VideoWatchTab, {
-    type VideoHousing
-  } from '#lib/components/file-browser/VideoWatchTab.svelte';
+  import type { VideoHousing } from '#lib/components/file-browser/VideoWatchTab.svelte';
   import { skinHousing } from '#lib/hardware/hardware-mode.svelte.ts';
-  import NowPlayingInfo from '#lib/components/file-browser/now-playing/NowPlayingInfo.svelte';
   import AirPlayButton from '#lib/components/file-browser/now-playing/AirPlayButton.svelte';
   import NowPlayingLayout, {
     type QueuePreviewEntry
   } from '#lib/components/file-browser/now-playing/NowPlayingLayout.svelte';
   import NowPlayingModeButton from '#lib/components/file-browser/now-playing/NowPlayingModeButton.svelte';
-  import VideoLyricsOverlay from '#lib/components/file-browser/now-playing/VideoLyricsOverlay.svelte';
-  import NowPlayingLyrics from '#lib/components/file-browser/now-playing/NowPlayingLyrics.svelte';
   import NowPlayingMoreMenu from '#lib/components/file-browser/now-playing/NowPlayingMoreMenu.svelte';
-  import NowPlayingQueue from '#lib/components/file-browser/now-playing/NowPlayingQueue.svelte';
-  import ManageVideoSheet from '#lib/components/file-browser/now-playing/ManageVideoSheet.svelte';
-  import LyricsCompareSheet from '#lib/components/file-browser/now-playing/LyricsCompareSheet.svelte';
   import ActionSheet from '#lib/components/file-browser/now-playing/ActionSheet.svelte';
   import {
     lyricsAvailability,
@@ -738,13 +733,38 @@
   </p>
 {/snippet}
 
+{#snippet tabLoading(label: string)}
+  <div class="text-subheadline text-muted-foreground flex flex-1 items-center justify-center gap-2">
+    <Loader2 class="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+    {label}
+  </div>
+{/snippet}
+
+{#snippet tabError(message: string, retry: () => void)}
+  <div class="flex flex-1 flex-col items-center justify-center gap-3 py-8 text-center">
+    <AlertCircle class="text-destructive-text size-8" aria-hidden="true" />
+    <p class="text-subheadline text-muted-foreground">{message}</p>
+    <Button variant="gray" class="h-9 rounded-full px-4 pointer-coarse:h-11" onclick={retry}>
+      Retry
+    </Button>
+  </div>
+{/snippet}
+
 {#snippet videoLyrics()}
-  <VideoLyricsOverlay
-    doc={viewerDoc}
-    currentTimeMs={isCurrentlyLoaded ? playerStore.currentTime * 1000 : null}
-    secondarySynced={ai.secondarySynced}
-    secondaryPlain={ai.secondaryPlain}
-  />
+  <LazyOverlay
+    active={content === 'lyrics-video'}
+    load={() => import('#lib/components/file-browser/now-playing/VideoLyricsOverlay.svelte')}
+    keepMounted={false}
+  >
+    {#snippet children(VideoLyricsOverlayView)}
+      <VideoLyricsOverlayView
+        doc={viewerDoc}
+        currentTimeMs={isCurrentlyLoaded ? playerStore.currentTime * 1000 : null}
+        secondarySynced={ai.secondarySynced}
+        secondaryPlain={ai.secondaryPlain}
+      />
+    {/snippet}
+  </LazyOverlay>
 {/snippet}
 
 {#snippet videoHousing(housing: VideoHousing)}
@@ -756,65 +776,123 @@
   {/await}
 {/snippet}
 
-<!-- The swapping region: the compact middle, or the lg right column. Info stays mounted (hidden)
-     so its lazy loads settle once per song however often the mode changes. -->
+<!-- The swapping region: the compact middle, or the lg right column. Each secondary mode loads
+     lazily on first activation; Info stays mounted (hidden) once loaded so its lazy fetches
+     settle once per song however often the mode changes. -->
 {#snippet modeContent()}
   {@const monitor = skinHousing(videoHousing)}
-  {#if content === 'lyrics'}
-    <NowPlayingLyrics
-      {ai}
-      {song}
-      {lrclibDoc}
-      {aiDoc}
-      {isOwner}
-      {isCurrentlyLoaded}
-      wide={wide.current}
-      {lrclibUrl}
-    />
-  {:else if (content === 'video' || content === 'lyrics-video') && video.playable}
-    <!-- The whole middle (the whole column at lg) is the clip's stage: the watch view fits the
-         picture into it, with the status line right under the picture. -->
-    <div class={cn('flex min-h-0 flex-1 flex-col', !wide.current && 'px-4 py-3')}>
-      <VideoWatchTab
-        songId={song.id}
-        offsetMs={video.offsetMs}
-        generation={video.generation}
-        title={trackTitle}
-        artist={trackArtist}
-        fallbackDuration={song.durationSeconds ?? 0}
-        caption={videoLine ? videoCaption : undefined}
-        housing={monitor}
-        lyricsVisible={content === 'lyrics-video'}
-        lyricsAvailability={lyrics}
-        onToggleLyrics={pressLyrics}
-        lyricsOverlay={videoLyrics}
-        syncedLyrics={viewerDoc.synced}
-        secondarySynced={ai.secondarySynced}
-        onPlayRequest={handlePlayToggle}
+  {@const videoActive = (content === 'video' || content === 'lyrics-video') && video.playable}
+  <LazyOverlay
+    active={content === 'lyrics'}
+    load={() => import('#lib/components/file-browser/now-playing/NowPlayingLyrics.svelte')}
+    keepMounted={false}
+    errorMessage={null}
+  >
+    {#snippet children(NowPlayingLyricsView)}
+      <NowPlayingLyricsView
+        {ai}
+        {song}
+        {lrclibDoc}
+        {aiDoc}
+        {isOwner}
+        {isCurrentlyLoaded}
+        wide={wide.current}
+        {lrclibUrl}
       />
-    </div>
-  {:else if content === 'queue'}
-    <NowPlayingQueue wide={wide.current} />
-  {/if}
+    {/snippet}
+    {#snippet fallback()}
+      {@render tabLoading('Loading lyrics…')}
+    {/snippet}
+    {#snippet error(retry)}
+      {@render tabError('Couldn’t load lyrics.', retry)}
+    {/snippet}
+  </LazyOverlay>
+  <LazyOverlay
+    active={videoActive}
+    load={() => import('#lib/components/file-browser/VideoWatchTab.svelte')}
+    keepMounted={false}
+    errorMessage={null}
+  >
+    {#snippet children(VideoWatchTabView)}
+      <!-- The whole middle (the whole column at lg) is the clip's stage: the watch view fits the
+           picture into it, with the status line right under the picture. -->
+      <div class={cn('flex min-h-0 flex-1 flex-col', !wide.current && 'px-4 py-3')}>
+        <VideoWatchTabView
+          songId={song.id}
+          offsetMs={video.offsetMs}
+          generation={video.generation}
+          title={trackTitle}
+          artist={trackArtist}
+          fallbackDuration={song.durationSeconds ?? 0}
+          caption={videoLine ? videoCaption : undefined}
+          housing={monitor}
+          lyricsVisible={content === 'lyrics-video'}
+          lyricsAvailability={lyrics}
+          onToggleLyrics={pressLyrics}
+          lyricsOverlay={videoLyrics}
+          syncedLyrics={viewerDoc.synced}
+          secondarySynced={ai.secondarySynced}
+          onPlayRequest={handlePlayToggle}
+        />
+      </div>
+    {/snippet}
+    {#snippet fallback()}
+      {@render tabLoading('Loading video…')}
+    {/snippet}
+    {#snippet error(retry)}
+      {@render tabError('Couldn’t load video player.', retry)}
+    {/snippet}
+  </LazyOverlay>
+  <LazyOverlay
+    active={content === 'queue'}
+    load={() => import('#lib/components/file-browser/now-playing/NowPlayingQueue.svelte')}
+    keepMounted={false}
+    errorMessage={null}
+  >
+    {#snippet children(NowPlayingQueueView)}
+      <NowPlayingQueueView wide={wide.current} />
+    {/snippet}
+    {#snippet fallback()}
+      {@render tabLoading('Loading queue…')}
+    {/snippet}
+    {#snippet error(retry)}
+      {@render tabError('Couldn’t load queue.', retry)}
+    {/snippet}
+  </LazyOverlay>
   <div class={cn('flex min-h-0 flex-1 flex-col', content !== 'info' && 'hidden')}>
-    <NowPlayingInfo
-      {album}
-      {song}
-      {trackIndex}
+    <LazyOverlay
       active={content === 'info'}
-      {isOwner}
-      {trackTitle}
-      {trackArtist}
-      {artistHref}
-      {albumHref}
-      lyricsStatus={ai.lyricsStatus}
-      lyricsOrigin={lrclibDoc.origin}
-      geniusSongId={lrclibDoc.geniusSongId}
-      {formatLabel}
-      onNavigate={onClose}
-      {onResetEnrichment}
-      {timelineHref}
-    />
+      load={() => import('#lib/components/file-browser/now-playing/NowPlayingInfo.svelte')}
+      keepMounted={true}
+      errorMessage={null}
+    >
+      {#snippet children(NowPlayingInfoView)}
+        <NowPlayingInfoView
+          {album}
+          {song}
+          {trackIndex}
+          active={content === 'info'}
+          {isOwner}
+          {trackTitle}
+          {trackArtist}
+          {artistHref}
+          {albumHref}
+          lyricsStatus={ai.lyricsStatus}
+          lyricsOrigin={lrclibDoc.origin}
+          geniusSongId={lrclibDoc.geniusSongId}
+          {formatLabel}
+          onNavigate={onClose}
+          {onResetEnrichment}
+          {timelineHref}
+        />
+      {/snippet}
+      {#snippet fallback()}
+        {@render tabLoading('Loading song info…')}
+      {/snippet}
+      {#snippet error(retry)}
+        {@render tabError('Couldn’t load song info.', retry)}
+      {/snippet}
+    </LazyOverlay>
   </div>
 {/snippet}
 
@@ -865,15 +943,24 @@
 />
 
 {#if !wide.current && ai.canCompare}
-  <LyricsCompareSheet
-    bind:open={compareOpen}
-    {ai}
-    songId={song.id}
-    {lrclibDoc}
-    {aiDoc}
-    {isCurrentlyLoaded}
-    {lrclibUrl}
-  />
+  <LazyOverlay
+    active={!wide.current && ai.canCompare && compareOpen}
+    load={() => import('#lib/components/file-browser/now-playing/LyricsCompareSheet.svelte')}
+    keepMounted={true}
+    onError={() => (compareOpen = false)}
+  >
+    {#snippet children(LyricsCompareSheetView)}
+      <LyricsCompareSheetView
+        bind:open={compareOpen}
+        {ai}
+        songId={song.id}
+        {lrclibDoc}
+        {aiDoc}
+        {isCurrentlyLoaded}
+        {lrclibUrl}
+      />
+    {/snippet}
+  </LazyOverlay>
 {/if}
 
 {#if ai.canEnhance}
@@ -893,5 +980,18 @@
     actions={lyricsOfferActions}
   />
   <ActionSheet bind:open={videoOfferOpen} title={videoOfferTitle} actions={videoOfferActions} />
-  <ManageVideoSheet bind:open={manageVideoOpen} {video} title={`${trackTitle} — ${trackArtist}`} />
+  <LazyOverlay
+    active={isOwner && manageVideoOpen}
+    load={() => import('#lib/components/file-browser/now-playing/ManageVideoSheet.svelte')}
+    keepMounted={true}
+    onError={() => (manageVideoOpen = false)}
+  >
+    {#snippet children(ManageVideoSheetView)}
+      <ManageVideoSheetView
+        bind:open={manageVideoOpen}
+        {video}
+        title={`${trackTitle} — ${trackArtist}`}
+      />
+    {/snippet}
+  </LazyOverlay>
 {/if}
