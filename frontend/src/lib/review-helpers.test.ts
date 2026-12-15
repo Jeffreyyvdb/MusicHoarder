@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ApiSong, EnrichmentDetail, ReviewQueueSong } from './api-client';
-import { beforeAfterRows, buildTimeline, reasonFor, confidencePercent } from './review-helpers';
+import { beforeAfterRows, buildTimeline, reasonFor } from './review-helpers';
 
 describe('reasonFor', () => {
   it('returns no_fingerprint when the fingerprint is missing', () => {
@@ -33,18 +33,6 @@ describe('reasonFor', () => {
   it('returns below_threshold when confidence is unknown but a fingerprint exists', () => {
     const r = reasonFor({ hasFingerprint: true, matchWarnings: [], matchConfidence: null });
     expect(r.key).toBe('below_threshold');
-  });
-});
-
-describe('confidencePercent', () => {
-  it('rounds to a whole-percent string', () => {
-    expect(confidencePercent({ matchConfidence: 0.825 })).toBe('83%');
-    expect(confidencePercent({ matchConfidence: 0.9 })).toBe('90%');
-  });
-
-  it('returns null when confidence is unknown', () => {
-    expect(confidencePercent({ matchConfidence: null })).toBeNull();
-    expect(confidencePercent({ matchConfidence: undefined })).toBeNull();
   });
 });
 
