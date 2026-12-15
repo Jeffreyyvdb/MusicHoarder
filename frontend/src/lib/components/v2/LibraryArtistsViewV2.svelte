@@ -13,7 +13,8 @@
   import ArtistShelvesV2 from '#lib/components/v2/ArtistShelvesV2.svelte';
   import UnreleasedFilterMenuItem from '#lib/components/v2/UnreleasedFilterMenuItem.svelte';
   import { artistShelves } from '#lib/stores/artist-shelves.svelte.ts';
-  import { buildArtistGroups, fetchArtistImages, type ArtistPortrait } from '#lib/api-client.ts';
+  import { buildArtistGroups } from '#lib/api-client.ts';
+  import { useArtistPortraits } from '#lib/library/artist-portraits.svelte.ts';
   import { formatCount } from '#lib/formatters.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { useSearchStatusAnnouncer } from '#lib/hooks/search-status-announcer.svelte.ts';
@@ -86,26 +87,7 @@
   // Artist portraits: one bulk request per label set (cached rows come back at once and point
   // straight at the CDN — no per-tile redirect through the proxy). Refetched when the group set
   // changes; the ETag makes a repeat visit a 304 per chunk.
-  let artistPortraits = $state<ReadonlyMap<string, ArtistPortrait>>(new Map());
-  const artistLabelsKey = $derived(artistGroups.map((g) => g.label).join('\u0001'));
-  $effect(() => {
-    const key = artistLabelsKey;
-    if (key === '') {
-      artistPortraits = new Map();
-      return;
-    }
-    let cancelled = false;
-    void fetchArtistImages(key.split('\u0001'))
-      .then((map) => {
-        if (!cancelled) artistPortraits = map;
-      })
-      .catch(() => {
-        // Best-effort: tiles fall back to the per-name endpoint.
-      });
-    return () => {
-      cancelled = true;
-    };
-  });
+  const artistPortraits = useArtistPortraits(() => artistGroups.map((g) => g.label));
 
   const totalTracks = $derived(unreleased.releaseScoped.length);
   const artistCount = $derived(artistGroups.length);
@@ -243,7 +225,7 @@
           groups={filteredArtists}
           hrefFor={artistHref}
           {isLoading}
-          portraits={artistPortraits}
+          portraits={artistPortraits.portraits}
           indexSuppressed={showArtistShelves && artistShelvesInView}
           empty={artistsEmpty}
         />

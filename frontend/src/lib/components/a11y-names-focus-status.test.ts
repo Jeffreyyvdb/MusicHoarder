@@ -475,6 +475,58 @@ describe('DirectoryTreeRow accessible names and status text', () => {
     );
     expect(source).toContain('{enrichLabel}');
   });
+
+  it('renders non-expandable leaf folders inside a div without a row button or aria-expanded, while keeping expandable folders as buttons', () => {
+    const leafNode: DirectoryMatchNode = {
+      ...sampleNode,
+      name: 'EmptyFolder',
+      path: '/music/EmptyFolder',
+      total: 0,
+      matched: 0,
+      notMatched: 0,
+      done: 0,
+      needsReview: 0,
+      failed: 0,
+      pending: 0,
+      matchedPct: 0,
+      directFileCount: 0,
+      children: []
+    };
+
+    const { body: leafBody } = render(DirectoryTreeRow, {
+      props: { node: leafNode }
+    });
+
+    expect(leafBody).toContain('EmptyFolder');
+    expect(leafBody).not.toContain('aria-expanded=');
+    expect(leafBody).not.toMatch(/<button\b[^>]*>[\s\S]*?EmptyFolder[\s\S]*?<\/button>/);
+    expect(leafBody).toMatch(
+      /<div\b[^>]*class="[^"]*cursor-default[^"]*"[^>]*style="--depth:\s*0;?"[^>]*>[\s\S]*?EmptyFolder/
+    );
+    expect(leafBody).not.toMatch(/<div\b[^>]*focus-ring-inset[^>]*>[\s\S]*?EmptyFolder/);
+
+    // Expandable via directFileCount > 0 renders a native button with aria-expanded="false".
+    const { body: expandableFilesBody } = render(DirectoryTreeRow, {
+      props: { node: sampleNode }
+    });
+    expect(expandableFilesBody).toMatch(
+      /<button\b[^>]*type="button"[^>]*aria-expanded="false"[^>]*>[\s\S]*?Albums[\s\S]*?<\/button>/
+    );
+
+    // Expandable via child folders (directFileCount === 0, children.length > 0) also renders a button.
+    const parentNode: DirectoryMatchNode = {
+      ...leafNode,
+      name: 'ParentFolder',
+      path: '/music/ParentFolder',
+      children: [leafNode]
+    };
+    const { body: expandableChildrenBody } = render(DirectoryTreeRow, {
+      props: { node: parentNode }
+    });
+    expect(expandableChildrenBody).toMatch(
+      /<button\b[^>]*type="button"[^>]*aria-expanded="false"[^>]*>[\s\S]*?ParentFolder[\s\S]*?<\/button>/
+    );
+  });
 });
 
 describe('Semantic ARIA patterns across catalog, settings, and Spotify components', () => {

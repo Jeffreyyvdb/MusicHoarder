@@ -49,7 +49,11 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
     /// The web view's cookies that belong to a URL: the session cookie authorises a stream.
     private var cookies: ((@escaping ([HTTPCookie]) -> Void) -> Void)?
     private var cachedCookies: [HTTPCookie]?
-    private var cookieFetchInFlight = false
+    /// Generation of an in-flight cookie fetch; a bump on detach/open lets the new server fetch immediately.
+    private var cookieFetchGeneration: UInt64?
+    /// Incremented on every store detach or owner switch so stale async callbacks are ignored.
+    private var generation: UInt64 = 0
+    private var serverObserver: NSObjectProtocol?
 
     private lazy var session: URLSession = {
         let config = URLSessionConfiguration.background(withIdentifier: Self.sessionIdentifier)
@@ -75,10 +79,19 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
 
     override private init() {
         super.init()
+        serverObserver = NotificationCenter.default.addObserver(
+            forName: ShellServerPlugin.changedNotification, object: nil, queue: nil
+        ) { [weak self] _ in
+            self?.detach()
+        }
         queue.async { [weak self] in
             guard let self else { return }
             self.parent = DownloadStore.parentForThisApp()
-            if let owner = UserDefaults.standard.string(forKey: Self.ownerKey), let parent = self.parent {
+            if let owner = UserDefaults.standard.string(forKey: Self.ownerKey),
+               let serverRaw = UserDefaults.standard.string(forKey: ShellServerPlugin.storageKey),
+               let serverURL = URL(string: serverRaw),
+               DownloadStore.owner(owner, matchesServerOrigin: serverURL),
+               let parent = self.parent {
                 self.store = DownloadStore(parent: parent, owner: owner)
                 self.publishSnapshot()
                 self.postFilesChanged()
@@ -97,6 +110,12 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
         network.start(queue: queue)
     }
 
+    deinit {
+        if let serverObserver {
+            NotificationCenter.default.removeObserver(serverObserver)
+        }
+    }
+
     /// Registers plugin callbacks without racing against background queue readers.
     func setCallbacks(
         onChange: (() -> Void)?,
@@ -106,6 +125,61 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
             guard let self else { return }
             self.onChange = onChange
             self.cookies = cookies
+        }
+    }
+
+    /// Verifies the active or persisted download owner against the attached web view's server
+    /// origin, opening the persisted store only when it matches and detaching any mismatch.
+    func attach(serverURL: URL?) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            if self.parent == nil {
+                self.parent = DownloadStore.parentForThisApp()
+            }
+            if let store = self.store {
+                if !DownloadStore.owner(store.owner, matchesServerOrigin: serverURL) {
+                    self.detachOnQueue()
+                }
+                return
+            }
+            guard let owner = UserDefaults.standard.string(forKey: Self.ownerKey) else { return }
+            if DownloadStore.owner(owner, matchesServerOrigin: serverURL), let parent = self.parent {
+                self.store = DownloadStore(parent: parent, owner: owner)
+                self.publishSnapshot()
+                self.postFilesChanged()
+                self.notifyChange()
+            } else {
+                self.detachOnQueue()
+            }
+        }
+    }
+
+    /// Detaches the active store and cancels all active and pending transfers without deleting
+    /// downloaded files on disk, so signing back in to the original server can reuse them.
+    func detach() {
+        queue.async { [weak self] in
+            self?.detachOnQueue()
+        }
+    }
+
+    private func detachOnQueue() {
+        generation &+= 1
+        let detachedGeneration = generation
+        for task in active.values { task.cancel() }
+        active.removeAll()
+        retries.removeAll()
+        cachedCookies = nil
+        scheduler.prune(wanted: [])
+        store = nil
+        UserDefaults.standard.removeObject(forKey: Self.ownerKey)
+        publishSnapshot()
+        postFilesChanged()
+        notifyChange()
+        session.getAllTasks { [weak self] tasks in
+            self?.queue.async {
+                guard let self, self.generation == detachedGeneration else { return }
+                for task in tasks { task.cancel() }
+            }
         }
     }
 
@@ -127,11 +201,12 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
                 self.parent = DownloadStore.parentForThisApp()
             }
             if self.store?.owner != owner, let parent = self.parent {
+                self.generation &+= 1
                 for task in self.active.values { task.cancel() }
                 self.active.removeAll()
                 self.retries.removeAll()
                 self.cachedCookies = nil
-                self.scheduler.clearPending()
+                self.scheduler.prune(wanted: [])
                 self.store = DownloadStore(parent: parent, owner: owner)
                 UserDefaults.standard.set(owner, forKey: Self.ownerKey)
                 self.postFilesChanged()
@@ -272,9 +347,11 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
     }
 
     private func resumeOnQueue() {
+        let expectedGeneration = generation
         session.getAllTasks { [weak self] tasks in
             self?.queue.async {
-                self?.start(besides: tasks)
+                guard let self, self.generation == expectedGeneration else { return }
+                self.start(besides: tasks)
             }
         }
     }
@@ -310,13 +387,14 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
         guard scheduler.hasPendingToStart else { return }
         if let cookies = cachedCookies {
             startPending(cookies: cookies)
-        } else if !cookieFetchInFlight, let fetch = cookies {
-            cookieFetchInFlight = true
+        } else if cookieFetchGeneration != generation, let fetch = cookies {
+            let fetchGeneration = generation
+            cookieFetchGeneration = fetchGeneration
             DispatchQueue.main.async {
                 fetch { [weak self] found in
                     self?.queue.async {
-                        guard let self else { return }
-                        self.cookieFetchInFlight = false
+                        guard let self, self.generation == fetchGeneration else { return }
+                        self.cookieFetchGeneration = nil
                         self.cachedCookies = found
                         self.startPending(cookies: found)
                     }
@@ -426,8 +504,10 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
             publishSnapshot()
         } else if error == nil, let tries = retries[job], isStillWanted(job),
                   (task.response as? HTTPURLResponse)?.statusCode != 401 {
+            let retryGeneration = generation
             queue.asyncAfter(deadline: .now() + Double(tries) * 5) { [weak self] in
-                self?.resumeOnQueue()
+                guard let self, self.generation == retryGeneration else { return }
+                self.resumeOnQueue()
             }
         }
         drainPendingOnQueue()

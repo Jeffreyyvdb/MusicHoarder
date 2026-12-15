@@ -16,10 +16,12 @@ import {
   incomingChatAnnouncement,
   libraryOfflineAnnouncement,
   musicVideoAuditAnnouncement,
+  offlineDownloadsAnnouncement,
   peoplePickerStatusAnnouncement,
   pipelineActivityFailureAnnouncement,
   pipelineActivityMilestoneAnnouncement,
   pipelineStateAnnouncement,
+  playbackTransferAnnouncement,
   qualityGradingErrorAnnouncement,
   qualityListAnnouncement,
   quoteJumpAnnouncement,
@@ -951,5 +953,85 @@ describe('LoadErrorState adoption and live status wiring across views', () => {
 
     const spotifyPage = readSrc('routes/(app)/spotify/+page.svelte');
     expect(spotifyPage).toMatch(/<EmptyState[\s\S]*?role=\{null\}[\s\S]*?No matches on this page/);
+  });
+
+  it('formats playback transfer and offline downloads announcements without button chrome', () => {
+    const offline = offlineDownloadsAnnouncement();
+    expect(offline).toBe('You’re offline. Play your downloaded music without a connection.');
+    expect(offline).not.toContain('Open Downloads');
+
+    expect(playbackTransferAnnouncement('Switching to Safari on iPhone…')).toBe(
+      'Switching to Safari on iPhone…'
+    );
+    expect(playbackTransferAnnouncement('  Playing on MacBook  ')).toBe('Playing on MacBook');
+    expect(playbackTransferAnnouncement('   ')).toBeNull();
+    expect(playbackTransferAnnouncement(null)).toBeNull();
+    expect(playbackTransferAnnouncement(undefined)).toBeNull();
+  });
+
+  it('removes aria-live from device buttons in MiniPlayer and TrackPanel while keeping aria-busy, and routes offline downloads banner in (app)/+layout.svelte through liveAnnouncer', () => {
+    const miniPlayer = readSrc('lib/components/MiniPlayer.svelte');
+    expect(miniPlayer).not.toContain('aria-live={transferring');
+    expect(miniPlayer.match(/aria-busy=\{transferring \? 'true' : undefined\}/g)).toHaveLength(2);
+    for (const button of miniPlayer.match(/<button[\s\S]*?<\/button>/g) ?? []) {
+      expect(button).not.toContain('aria-live=');
+    }
+
+    const trackPanel = readSrc('lib/components/file-browser/TrackPanel.svelte');
+    expect(trackPanel).toContain("aria-busy={transferring ? 'true' : undefined}");
+    expect(trackPanel).not.toContain('aria-live="polite"');
+    for (const button of trackPanel.match(/<button[\s\S]*?<\/button>/g) ?? []) {
+      expect(button).not.toContain('aria-live=');
+    }
+
+    const appLayout = readSrc('routes/(app)/+layout.svelte');
+    expect(appLayout).not.toContain('role="status"');
+    expect(appLayout).toContain('offlineDownloadsAnnouncement()');
+    expect(appLayout).toContain("channel: 'banner-offline-downloads'");
+    expect(appLayout).toContain("politeness: 'polite'");
+    expect(appLayout).toContain('let lastAnnounced: string | null = null;');
+  });
+
+  it('announces offline downloads status once on activation and resets the guard without clearing unrelated live messages', () => {
+    liveAnnouncer.reset();
+    let lastAnnounced: string | null = null;
+    const syncOfflineBanner = (show: boolean) => {
+      if (!show) {
+        lastAnnounced = null;
+        return;
+      }
+      const message = offlineDownloadsAnnouncement();
+      if (message === lastAnnounced) return;
+      lastAnnounced = message;
+      liveAnnouncer.announce(message, {
+        politeness: 'polite',
+        channel: 'banner-offline-downloads'
+      });
+    };
+
+    const announceSpy = vi.spyOn(liveAnnouncer, 'announce');
+    syncOfflineBanner(false);
+    expect(liveAnnouncer.politeMessage).toBe('');
+    expect(announceSpy).not.toHaveBeenCalled();
+
+    syncOfflineBanner(true);
+    syncOfflineBanner(true);
+    expect(liveAnnouncer.politeMessage).toBe(
+      'You’re offline. Play your downloaded music without a connection.'
+    );
+    expect(announceSpy).toHaveBeenCalledTimes(1);
+
+    liveAnnouncer.announce('Other channel status', {
+      politeness: 'polite',
+      channel: 'other-channel'
+    });
+    syncOfflineBanner(false);
+    expect(liveAnnouncer.politeMessage).toBe('Other channel status');
+
+    syncOfflineBanner(true);
+    expect(liveAnnouncer.politeMessage).toBe(
+      'You’re offline. Play your downloaded music without a connection.'
+    );
+    expect(announceSpy).toHaveBeenCalledTimes(3);
   });
 });
