@@ -605,8 +605,13 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
             case .song(_, let id, let url):
                 // A sign-in page answers 200 as well.
                 // 206 is iOS picking up a transfer that broke off; the file is whole all the same.
-                if status == 200 || status == 206,
-                   type.hasPrefix("audio/") || type == "application/octet-stream" {
+                switch SongDownloadDisposition.classify(
+                    status: status,
+                    mimeType: response?.mimeType,
+                    attempt: retries[job, default: 0],
+                    maxServerRetries: Self.serverRetries
+                ) {
+                case .accept:
                     try store.take(location, song: id, from: url)
                     // A start that did not know this one was done may have asked again.
                     if let other = active[job], other.taskIdentifier != downloadTask.taskIdentifier {
@@ -616,14 +621,10 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
                     scheduleManifestFlushIfNeeded()
                     publishSnapshot()
                     postFilesChanged()
-                } else if (status >= 500 || status == 429), retries[job, default: 0] < Self.serverRetries {
+                case .retry:
                     retries[job, default: 0] += 1 // still waiting: `didComplete` starts it again
-                } else if status == 401 {
-                    try store.failed(song: id, from: url, because: .auth)
-                    scheduleManifestFlushIfNeeded()
-                    publishSnapshot()
-                } else {
-                    try store.failed(song: id, from: url, because: status == 403 || status == 404 ? .gone : .server)
+                case .fail(let reason):
+                    try store.failed(song: id, from: url, because: reason)
                     scheduleManifestFlushIfNeeded()
                     publishSnapshot()
                 }

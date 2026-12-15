@@ -9,6 +9,7 @@
     buildDownloadCollectionRows,
     type DownloadCollectionRow
   } from '#lib/components/settings/downloads-list.ts';
+  import { recoverDownloadAuth } from '#lib/download-auth-recovery.ts';
   import { dominantLibraryFailure, formatSongCount } from '#lib/download-status.ts';
   import { formatBytesShort } from '#lib/formatters.ts';
   import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
@@ -18,10 +19,14 @@
   // What is kept on this phone, sorted largest first, with selective and remove-all actions.
   // Only in the iPhone app.
   const library = $derived(downloadsStore.library);
-  const states = $derived([...library.songs.values()].map((song) => song.state));
-  const ready = $derived(states.filter((state) => state === 'ready').length);
-  const waiting = $derived(states.filter((state) => state === 'waiting').length);
-  const failed = $derived(states.filter((state) => state === 'failed').length);
+  const songs = $derived([...library.songs.values()]);
+  const ready = $derived(songs.filter((song) => song.state === 'ready').length);
+  const waiting = $derived(songs.filter((song) => song.state === 'waiting').length);
+  const failed = $derived(songs.filter((song) => song.state === 'failed').length);
+  const authFailed = $derived(
+    songs.filter((song) => song.state === 'failed' && song.failure === 'auth').length
+  );
+  const nonAuthFailed = $derived(failed - authFailed);
   const dominant = $derived(dominantLibraryFailure(library));
 
   const summaryLabel = $derived(
@@ -61,6 +66,17 @@
   }
 
   let retrying = $state(false);
+  let recoveringAuth = $state(false);
+
+  async function signInAgain() {
+    if (recoveringAuth) return;
+    recoveringAuth = true;
+    try {
+      await recoverDownloadAuth();
+    } finally {
+      recoveringAuth = false;
+    }
+  }
 
   async function retryFailed() {
     if (retrying) return;
@@ -110,7 +126,14 @@
         <span class="text-muted-foreground tabular-nums">{formatBytesShort(library.bytes)}</span>
       {/snippet}
     </GroupedList.Row>
-    {#if failed > 0 && downloadsStore.canRetryFailed}
+    {#if authFailed > 0}
+      <GroupedList.Row
+        onclick={() => void signInAgain()}
+        label="Sign in again"
+        busy={recoveringAuth}
+      />
+    {/if}
+    {#if nonAuthFailed > 0 && downloadsStore.canRetryFailed}
       <GroupedList.Row
         onclick={() => void retryFailed()}
         label="Retry failed downloads"

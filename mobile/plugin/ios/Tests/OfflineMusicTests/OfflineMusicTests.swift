@@ -954,6 +954,68 @@ final class OfflineMusicTests: XCTestCase {
         XCTAssertEqual(deliveredCount, 2)
     }
 
+    func testSongDownloadDispositionClassifiesHtmlLoginResponsesAsAuth() {
+        // 200/206 HTML responses from login pages or SSO proxies map to .auth so re-auth retries them.
+        XCTAssertEqual(
+            SongDownloadDisposition.classify(status: 200, mimeType: "text/html", attempt: 0, maxServerRetries: 2),
+            .fail(.auth)
+        )
+        XCTAssertEqual(
+            SongDownloadDisposition.classify(status: 206, mimeType: "text/html", attempt: 0, maxServerRetries: 2),
+            .fail(.auth)
+        )
+        XCTAssertEqual(
+            SongDownloadDisposition.classify(status: 200, mimeType: "application/xhtml+xml", attempt: 0, maxServerRetries: 2),
+            .fail(.auth)
+        )
+        XCTAssertEqual(
+            SongDownloadDisposition.classify(status: 200, mimeType: " TEXT/HTML ", attempt: 0, maxServerRetries: 2),
+            .fail(.auth)
+        )
+
+        // Valid audio and octet-stream responses are accepted.
+        XCTAssertEqual(
+            SongDownloadDisposition.classify(status: 200, mimeType: "audio/flac", attempt: 0, maxServerRetries: 2),
+            .accept
+        )
+        XCTAssertEqual(
+            SongDownloadDisposition.classify(status: 206, mimeType: "application/octet-stream", attempt: 0, maxServerRetries: 2),
+            .accept
+        )
+
+        // Non-HTML unexpected 200 responses still record .server.
+        XCTAssertEqual(
+            SongDownloadDisposition.classify(status: 200, mimeType: "application/json", attempt: 0, maxServerRetries: 2),
+            .fail(.server)
+        )
+        XCTAssertEqual(
+            SongDownloadDisposition.classify(status: 200, mimeType: nil, attempt: 0, maxServerRetries: 2),
+            .fail(.server)
+        )
+
+        // Existing HTTP error mappings remain intact.
+        XCTAssertEqual(
+            SongDownloadDisposition.classify(status: 401, mimeType: "text/html", attempt: 0, maxServerRetries: 2),
+            .fail(.auth)
+        )
+        XCTAssertEqual(
+            SongDownloadDisposition.classify(status: 403, mimeType: "text/html", attempt: 0, maxServerRetries: 2),
+            .fail(.gone)
+        )
+        XCTAssertEqual(
+            SongDownloadDisposition.classify(status: 404, mimeType: "text/html", attempt: 0, maxServerRetries: 2),
+            .fail(.gone)
+        )
+        XCTAssertEqual(
+            SongDownloadDisposition.classify(status: 429, mimeType: "text/plain", attempt: 0, maxServerRetries: 2),
+            .retry
+        )
+        XCTAssertEqual(
+            SongDownloadDisposition.classify(status: 500, mimeType: "text/plain", attempt: 2, maxServerRetries: 2),
+            .fail(.server)
+        )
+    }
+
     func testServerOriginNormalizationAndOwnerOriginMatching() throws {
         XCTAssertEqual(
             DownloadStore.serverOrigin(of: try XCTUnwrap(URL(string: "https://MUSIC.EXAMPLE.COM:443/overview"))),
