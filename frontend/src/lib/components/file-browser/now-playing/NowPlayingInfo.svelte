@@ -112,6 +112,25 @@
   let enrichOutcome = $state<string | null>(null);
   let enrichError = $state<string | null>(null);
 
+  let copyTimer: ReturnType<typeof setTimeout> | null = null;
+  let resetTimer: ReturnType<typeof setTimeout> | null = null;
+  let enrichTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function clearActionTimers() {
+    if (copyTimer !== null) {
+      clearTimeout(copyTimer);
+      copyTimer = null;
+    }
+    if (resetTimer !== null) {
+      clearTimeout(resetTimer);
+      resetTimer = null;
+    }
+    if (enrichTimer !== null) {
+      clearTimeout(enrichTimer);
+      enrichTimer = null;
+    }
+  }
+
   // The track's detail (provider attempts, the fingerprint, and the descriptive tags the song list
   // does not carry) is loaded lazily when a section that shows it is first viewed, and refetched
   // when the song changes.
@@ -221,7 +240,7 @@
 
   // Reflect an in-flight upgrade as a disabled button label.
   const upgradeActiveLabel = $derived.by(() => {
-    const u = enrichmentDetail?.upgrade;
+    const u = songDetail?.upgrade;
     if (!u?.active) return null;
     switch (u.status) {
       case 'Queued':
@@ -238,7 +257,7 @@
   });
 
   const upgradeTerminalNote = $derived.by(() => {
-    const u = enrichmentDetail?.upgrade;
+    const u = songDetail?.upgrade;
     if (!u || u.active) return null;
     if (u.status === 'NotFound') return 'No better copy found on Soulseek.';
     if (u.status === 'Failed') return u.error ? `Upgrade failed — ${u.error}` : 'Upgrade failed.';
@@ -249,6 +268,7 @@
 
   async function handleFindBetterQuality() {
     if (upgradeRequesting || !song) return;
+    const id = song.id;
     upgradeRequesting = true;
     upgradeError = null;
     liveAnnouncer.announce('Searching for better quality…', {
@@ -256,36 +276,51 @@
       channel: 'now-playing-upgrade'
     });
     try {
-      await soulseek.requestUpgrade({ songId: song.id });
+      await soulseek.requestUpgrade({ songId: id });
+      if (id !== song.id) return;
       loadedSongId = null; // force a refetch so the button reflects the new active state
-      await loadEnrichmentDetail(song.id, section);
+      await loadEnrichmentDetail(id, section);
     } catch (err) {
+      if (id !== song.id) return;
       upgradeError = err instanceof Error ? err.message : 'Failed to queue upgrade';
       liveAnnouncer.announce(upgradeError, {
         politeness: 'assertive',
         channel: 'now-playing-upgrade'
       });
     } finally {
-      upgradeRequesting = false;
+      if (id === song.id) {
+        upgradeRequesting = false;
+      }
     }
   }
 
   // AI quality grade for the Enrichment tab — loaded lazily, refetched per song.
   let quality = $state<SongQualityGradeView | null>(null);
   let qualityLoadedId = $state<number | null>(null);
+  const songQuality = $derived(qualityLoadedId === song.id ? quality : null);
   let gradeBusy = $state(false);
+  let gradeError = $state<string | null>(null);
   let copied = $state(false);
 
   async function handleCopyDossier() {
+    const id = song.id;
     try {
-      await copyQualitySongDossier(song.id);
+      await copyQualitySongDossier(id);
+      if (id !== song.id) return;
       copied = true;
       liveAnnouncer.announce('Dossier copied.', {
         politeness: 'polite',
         channel: 'now-playing-copy'
       });
-      setTimeout(() => (copied = false), 1500);
+      if (copyTimer !== null) clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => {
+        copyTimer = null;
+        if (id !== song.id) return;
+        copied = false;
+      }, 1500);
     } catch {
+      if (id !== song.id) return;
+      toast.error('Failed to copy dossier');
       liveAnnouncer.announce('Failed to copy dossier.', {
         politeness: 'assertive',
         channel: 'now-playing-copy'
@@ -309,28 +344,38 @@
   });
 
   async function handleGradeNow() {
+    if (gradeBusy) return;
+    const id = song.id;
     gradeBusy = true;
-    liveAnnouncer.announce(quality?.graded ? 'Re-grading track…' : 'Grading track…', {
+    gradeError = null;
+    liveAnnouncer.announce(songQuality?.graded ? 'Re-grading track…' : 'Grading track…', {
       politeness: 'polite',
       channel: 'now-playing-grade'
     });
     try {
-      await gradeSong(song.id);
-      quality = await fetchSongQualityGrade(song.id);
-      qualityLoadedId = song.id;
+      await gradeSong(id);
+      if (id !== song.id) return;
+      const grade = await fetchSongQualityGrade(id);
+      if (id !== song.id) return;
+      quality = grade;
+      qualityLoadedId = id;
       liveAnnouncer.announce(
-        quality?.graded
-          ? `Graded ${quality.verdict}, score ${quality.score}.`
-          : 'Grading complete.',
+        grade.graded ? `Graded ${grade.verdict}, score ${grade.score}.` : 'Grading complete.',
         { politeness: 'polite', channel: 'now-playing-grade' }
       );
-    } catch {
+    } catch (err) {
+      if (id !== song.id) return;
+      const message = err instanceof Error && err.message ? err.message : 'Failed to grade track';
+      gradeError = message;
+      toast.error(message);
       liveAnnouncer.announce('Failed to grade track.', {
         politeness: 'assertive',
         channel: 'now-playing-grade'
       });
     } finally {
-      gradeBusy = false;
+      if (id === song.id) {
+        gradeBusy = false;
+      }
     }
   }
 
@@ -364,6 +409,8 @@
   const totalTracks = $derived(album.trackCount);
 
   async function handleResetEnrichment() {
+    if (resetState === 'loading') return;
+    const id = song.id;
     resetState = 'loading';
     resetError = null;
     liveAnnouncer.announce('Resetting metadata…', {
@@ -371,22 +418,32 @@
       channel: 'now-playing-reset'
     });
     try {
-      await resetSongEnrichment(song.id);
+      await resetSongEnrichment(id);
+      if (id !== song.id) return;
       resetState = 'success';
       liveAnnouncer.announce('Metadata reset.', {
         politeness: 'polite',
         channel: 'now-playing-reset'
       });
       onResetEnrichment?.();
-      setTimeout(() => (resetState = 'idle'), 3000);
+      if (resetTimer !== null) clearTimeout(resetTimer);
+      resetTimer = setTimeout(() => {
+        resetTimer = null;
+        if (id !== song.id) return;
+        resetState = 'idle';
+      }, 3000);
     } catch (err) {
+      if (id !== song.id) return;
       resetState = 'error';
       resetError = err instanceof Error ? err.message : 'Failed to reset enrichment';
       liveAnnouncer.announce(resetError, {
         politeness: 'assertive',
         channel: 'now-playing-reset'
       });
-      setTimeout(() => {
+      if (resetTimer !== null) clearTimeout(resetTimer);
+      resetTimer = setTimeout(() => {
+        resetTimer = null;
+        if (id !== song.id) return;
         resetState = 'idle';
         resetError = null;
       }, 5000);
@@ -394,6 +451,8 @@
   }
 
   async function handleEnrichNow() {
+    if (enrichState === 'loading') return;
+    const id = song.id;
     enrichState = 'loading';
     enrichError = null;
     enrichOutcome = null;
@@ -404,7 +463,8 @@
     try {
       // reset=true gives a clean re-run from scratch and returns the exact outcome —
       // works even when the automatic pipeline is disabled.
-      const result = await enrichSong(song.id, true);
+      const result = await enrichSong(id, true);
+      if (id !== song.id) return;
       enrichState = 'success';
       enrichOutcome = result.outcome;
       liveAnnouncer.announce(result.outcome || 'Done.', {
@@ -412,18 +472,25 @@
         channel: 'now-playing-enrich'
       });
       onResetEnrichment?.();
-      setTimeout(() => {
+      if (enrichTimer !== null) clearTimeout(enrichTimer);
+      enrichTimer = setTimeout(() => {
+        enrichTimer = null;
+        if (id !== song.id) return;
         enrichState = 'idle';
         enrichOutcome = null;
       }, 4000);
     } catch (err) {
+      if (id !== song.id) return;
       enrichState = 'error';
       enrichError = err instanceof Error ? err.message : 'Failed to enrich song';
       liveAnnouncer.announce(enrichError, {
         politeness: 'assertive',
         channel: 'now-playing-enrich'
       });
-      setTimeout(() => {
+      if (enrichTimer !== null) clearTimeout(enrichTimer);
+      enrichTimer = setTimeout(() => {
+        enrichTimer = null;
+        if (id !== song.id) return;
         enrichState = 'idle';
         enrichError = null;
       }, 5000);
@@ -431,7 +498,7 @@
   }
 
   const matchValue = $derived.by(() => {
-    const v = song.matchConfidence ?? enrichmentDetail?.matchConfidence;
+    const v = song.matchConfidence ?? songDetail?.matchConfidence;
     return typeof v === 'number' ? Math.max(0, Math.min(1, v)) : null;
   });
 
@@ -676,6 +743,28 @@
 
   // Reset clears matches, lyrics and the AI documents — destructive, so it asks first.
   let confirmResetOpen = $state(false);
+
+  // NowPlayingInfo stays mounted across track changes so mode-switch caches persist,
+  // so every transient action state and pending timer must reset when the active song changes
+  // (and timers must clear on unmount).
+  $effect(() => {
+    void song.id;
+    clearActionTimers();
+    resetState = 'idle';
+    resetError = null;
+    enrichState = 'idle';
+    enrichOutcome = null;
+    enrichError = null;
+    upgradeRequesting = false;
+    upgradeError = null;
+    gradeBusy = false;
+    gradeError = null;
+    copied = false;
+    confirmResetOpen = false;
+    return () => {
+      clearActionTimers();
+    };
+  });
 </script>
 
 {#snippet rows(list: Row[])}
@@ -891,26 +980,28 @@
         <GroupedList.Row label="Matched via" value={song.matchedBy ?? '—'} />
       </GroupedList.Section>
 
-      <GroupedList.Section header="AI quality">
+      <GroupedList.Section header="AI quality" footer={gradeError ?? undefined}>
         <GroupedList.Row label="Verdict">
-          {#if quality?.graded}
-            {#if quality.summary}
+          {#if songQuality?.graded}
+            {#if songQuality.summary}
               <span class="text-subheadline text-muted-foreground mt-0.5 md:text-xs"
-                >{quality.summary}</span
+                >{songQuality.summary}</span
               >
             {/if}
-            {#if quality.issues && quality.issues.length > 0}
+            {#if songQuality.issues && songQuality.issues.length > 0}
               <span class="mt-1.5 flex flex-wrap gap-1">
-                {#each quality.issues as issue, i (i)}
+                {#each songQuality.issues as issue, i (i)}
                   <Badge variant="secondary" class="font-mono">{issue.code}</Badge>
                 {/each}
               </span>
             {/if}
-            {#if quality.model || quality.gradedAtUtc}
+            {#if songQuality.model || songQuality.gradedAtUtc}
               <span class="text-footnote text-muted-foreground mt-1">
                 {[
-                  quality.model,
-                  quality.gradedAtUtc ? `Graded ${formatDateTime(quality.gradedAtUtc)}` : null
+                  songQuality.model,
+                  songQuality.gradedAtUtc
+                    ? `Graded ${formatDateTime(songQuality.gradedAtUtc)}`
+                    : null
                 ]
                   .filter(Boolean)
                   .join(' · ')}
@@ -920,16 +1011,16 @@
             <span class="text-subheadline text-muted-foreground md:text-xs">Not graded yet.</span>
           {/if}
           {#snippet trailing()}
-            {#if quality?.graded}
-              <Badge variant={verdictVariant(quality.verdict)}
-                >{quality.verdict} · {quality.score}</Badge
+            {#if songQuality?.graded}
+              <Badge variant={verdictVariant(songQuality.verdict)}
+                >{songQuality.verdict} · {songQuality.score}</Badge
               >
             {/if}
           {/snippet}
         </GroupedList.Row>
         <GroupedList.Row onclick={handleGradeNow} disabled={gradeBusy} icon={Sparkles}>
           <span class="text-body text-primary md:text-sm"
-            >{quality?.graded ? 'Re-grade' : 'Grade now'}</span
+            >{songQuality?.graded ? 'Re-grade' : 'Grade now'}</span
           >
           {#snippet trailing()}
             {#if gradeBusy}<Loader2
@@ -992,14 +1083,14 @@
         {#if soulseekConfigured}
           <GroupedList.Row
             onclick={handleFindBetterQuality}
-            disabled={upgradeRequesting || enrichmentDetail?.upgrade?.active === true}
+            disabled={upgradeRequesting || songDetail?.upgrade?.active === true}
             icon={Search}
           >
             <span class="text-body text-primary md:text-sm"
               >{upgradeActiveLabel ?? 'Find better quality'}</span
             >
             {#snippet trailing()}
-              {#if upgradeRequesting || enrichmentDetail?.upgrade?.active}
+              {#if upgradeRequesting || songDetail?.upgrade?.active}
                 <Loader2 class="text-muted-foreground size-4 animate-spin" aria-hidden="true" />
               {/if}
             {/snippet}

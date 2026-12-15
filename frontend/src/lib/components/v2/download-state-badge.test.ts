@@ -52,18 +52,41 @@ describe('DownloadStateBadge', () => {
     );
 
     mockState.state = 'waiting';
-    expect(render(DownloadStateBadge, { props: { songId: 1 } }).body).toContain(
-      'aria-label="Downloading"'
-    );
+    const downloading = render(DownloadStateBadge, { props: { songId: 1 } }).body;
+    expect(downloading).toContain('role="img"');
+    expect(downloading).toContain('aria-label="Downloading"');
+    expect(downloading).toContain('text-muted-foreground');
+    expect(downloading).not.toContain('text-warning-text');
+    expect(downloading).not.toContain('animate-spin');
 
     mockState.waitsForWifi = true;
-    expect(render(DownloadStateBadge, { props: { songId: 1 } }).body).toContain(
-      'aria-label="Waiting for Wi-Fi to download"'
-    );
+    const waitingWifi = render(DownloadStateBadge, { props: { songId: 1 } }).body;
+    expect(waitingWifi).toContain('role="img"');
+    expect(waitingWifi).toContain('aria-label="Waiting for Wi-Fi to download"');
+    expect(waitingWifi).toContain('text-warning-text');
+    expect(waitingWifi).not.toContain('text-muted-foreground');
+    expect(waitingWifi).not.toContain('animate-spin');
+    expect(waitingWifi).not.toBe(downloading);
 
     mockState.state = 'failed';
     expect(render(DownloadStateBadge, { props: { songId: 1 } }).body).toContain(
       'aria-label="Download failed"'
     );
+  });
+
+  it('applies custom class overrides to both waiting states', () => {
+    mockState.state = 'waiting';
+    const downloading = render(DownloadStateBadge, {
+      props: { songId: 1, class: 'size-3' }
+    }).body;
+    expect(downloading).toContain('size-3');
+    expect(downloading).not.toContain('size-3.5');
+
+    mockState.waitsForWifi = true;
+    const waitingWifi = render(DownloadStateBadge, {
+      props: { songId: 1, class: 'size-3' }
+    }).body;
+    expect(waitingWifi).toContain('size-3');
+    expect(waitingWifi).not.toContain('size-3.5');
   });
 });

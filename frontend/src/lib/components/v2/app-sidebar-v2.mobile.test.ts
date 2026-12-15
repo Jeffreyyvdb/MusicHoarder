@@ -13,7 +13,6 @@ const feedForMock = vi.fn(() => ({
   likedCount: 0,
   hasSynced: false
 }));
-const queryLibraryFeedMock = vi.fn();
 const queryLibraryItemsMock = vi.fn(() => []);
 const queryLibraryPinnedMock = vi.fn(() => []);
 
@@ -98,7 +97,6 @@ vi.mock('#lib/stores/library-feed.svelte.ts', () => ({
 
 vi.mock('#lib/library-feed.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('#lib/library-feed.ts')>()),
-  queryLibraryFeed: queryLibraryFeedMock,
   queryLibraryItems: queryLibraryItemsMock,
   queryLibraryPinned: queryLibraryPinnedMock
 }));
@@ -108,7 +106,6 @@ const { default: AppSidebarV2 } = await import('./AppSidebarV2.svelte');
 describe('AppSidebarV2 mobile guard', () => {
   it('does not read libraryFeedStore or query the library feed while sidebar.isMobile is true', () => {
     feedForMock.mockClear();
-    queryLibraryFeedMock.mockClear();
     queryLibraryItemsMock.mockClear();
     queryLibraryPinnedMock.mockClear();
 
@@ -117,7 +114,6 @@ describe('AppSidebarV2 mobile guard', () => {
 
     expect(mobileRender.body).not.toContain('Your Library');
     expect(feedForMock).not.toHaveBeenCalled();
-    expect(queryLibraryFeedMock).not.toHaveBeenCalled();
     expect(queryLibraryItemsMock).not.toHaveBeenCalled();
     expect(queryLibraryPinnedMock).not.toHaveBeenCalled();
 
@@ -126,7 +122,6 @@ describe('AppSidebarV2 mobile guard', () => {
 
     expect(desktopRender.body).toContain('Your Library');
     expect(feedForMock).toHaveBeenCalledWith(true);
-    expect(queryLibraryFeedMock).not.toHaveBeenCalled();
     expect(queryLibraryPinnedMock).toHaveBeenCalled();
     expect(queryLibraryItemsMock).toHaveBeenCalled();
   });

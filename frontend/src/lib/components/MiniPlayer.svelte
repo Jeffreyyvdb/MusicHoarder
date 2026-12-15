@@ -525,7 +525,6 @@
                 type="button"
                 aria-label={`${deviceLine}. Choose a device`}
                 aria-busy={transferring ? 'true' : undefined}
-                aria-live={transferring ? 'polite' : undefined}
                 class={cn(
                   'text-footnote focus-visible:ring-ring flex min-w-0 items-start gap-1 rounded-md text-left focus-visible:ring-2 focus-visible:outline-hidden',
                   deviceTone

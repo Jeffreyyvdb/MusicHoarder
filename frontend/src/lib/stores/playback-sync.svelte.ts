@@ -39,6 +39,7 @@ import { isCatalogSong } from '#lib/catalog-song.ts';
 import { isDemo } from '#lib/auth/capabilities.ts';
 import type { SessionUser } from '#lib/auth/session-types.ts';
 import { isInstalledApp } from '#lib/hooks/viewport-insets.svelte.ts';
+import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
 import {
   claimTabDeviceId,
   describeDevice,
@@ -58,6 +59,7 @@ import {
   landedCommands,
   mayAutoResume,
   nowPlayingElsewhere,
+  playbackTransferAnnouncement,
   resolveAdoptQueue,
   sessionLine,
   sessionPlace,
@@ -112,6 +114,7 @@ export const CLAIM_RETRY_WINDOW_MS = 60_000;
 export const SEEK_SETTLE_MS = 250;
 /** How often a remote song's position moves on screen (the local player writes at 10 Hz). */
 const TICK_MS = 200;
+const PLAYBACK_TRANSFER_CHANNEL = 'playback-transfer';
 
 type StepAction = 'none' | 'next' | 'previous';
 
@@ -165,6 +168,8 @@ let gateWaiters: ((ok: boolean) => void)[] = [];
 let claimSince = 0;
 /** A transfer this tab asked for: drives inline switching UI and suppresses the superseded toast. */
 let transferringTo = $state<string | null>(null);
+/** Deduplicates consecutive live-region announcements on the playback-transfer channel. */
+let lastAnnouncedTransfer: string | null = null;
 /**
  * A session sent here (a transfer) is being picked up: `play()` has been called and has not
  * answered. The claim goes out only once it plays, so until then the session still names the
@@ -373,12 +378,26 @@ function claiming(): boolean {
   return claimPending || adopting !== null;
 }
 
+function announceTransfer(statusLine: string | null): void {
+  const message = playbackTransferAnnouncement(statusLine);
+  if (!message || message === lastAnnouncedTransfer) return;
+  lastAnnouncedTransfer = message;
+  liveAnnouncer.announce(message, {
+    politeness: 'polite',
+    channel: PLAYBACK_TRANSFER_CHANNEL
+  });
+}
+
 // ── applying what the server says ─────────────────────────────────────────────
 
 function applySession(next: PlaybackSession | null, kind: 'snapshot' | 'session'): void {
   if (kind === 'session') {
     if (!next || !shouldApplySession(next.version, lastVersion, 'session')) return;
   }
+  const isInitialSnapshot = kind === 'snapshot' && !hasSnapshot;
+  const wasTransferring = transferringTo !== null;
+  const prevMode = mode;
+  const prevActiveDeviceId = session?.activeDeviceId ?? null;
   // A reconnect's snapshot (the server ends every stream after a few minutes) mostly repeats the
   // session already shown; only a change clears a scrub waiting on a remembered session.
   if (next?.version !== session?.version) rememberedSeekMs = null;
@@ -391,6 +410,18 @@ function applySession(next: PlaybackSession | null, kind: 'snapshot' | 'session'
   expireClaim();
   settleCommands();
   checkSuperseded();
+  if (isInitialSnapshot) {
+    lastAnnouncedTransfer = mode === 'remote' ? playbackTransferAnnouncement(line) : null;
+  } else if (transferringTo === null) {
+    if (
+      mode === 'remote' &&
+      (wasTransferring || prevMode !== 'remote' || next?.activeDeviceId !== prevActiveDeviceId)
+    ) {
+      announceTransfer(line);
+    } else if (mode === 'local') {
+      lastAnnouncedTransfer = null;
+    }
+  }
   if (next && startedElsewhere) yieldCatalogPlayback(next);
 }
 
@@ -723,6 +754,7 @@ function claim(inResponseTo?: string): void {
   optimistic = null;
   rememberedSeekMs = null;
   transferringTo = null;
+  lastAnnouncedTransfer = null;
   scheduleReport({ claim: true, inResponseTo });
 }
 
@@ -795,6 +827,7 @@ function adoptHere(s: PlaybackSession, step: StepAction): Promise<PlayOutcome> |
 function playHere(step: StepAction = 'none'): Promise<PlayOutcome> {
   if (!enabled) return Promise.resolve('failed');
   transferringTo = null;
+  lastAnnouncedTransfer = null;
   if (mode === 'local' && localPlayback.song) {
     // Already here: just make sure it plays.
     if (localPlayback.playing()) return Promise.resolve('played');
@@ -852,7 +885,10 @@ async function send(
       disable();
       return;
     }
-    if (command === 'transfer' && transferringTo === targetDeviceId) transferringTo = null;
+    if (command === 'transfer' && transferringTo === targetDeviceId) {
+      transferringTo = null;
+      lastAnnouncedTransfer = null;
+    }
     optimistic = null;
     // The session moved or ended since this screen last heard: catch up rather than complain.
     const stale =
@@ -872,6 +908,7 @@ function watch(command: PendingCommand, name: string, seq: number): void {
     pending.delete(command.commandId);
     if (command.command === 'transfer' && transferringTo === command.targetDeviceId) {
       transferringTo = null;
+      lastAnnouncedTransfer = null;
     }
     if (pending.size === 0 && seekTimer === null) optimistic = null;
     couldNotReach(command.command, name);
@@ -924,6 +961,7 @@ function transferTo(targetDeviceId: string): void {
     return;
   }
   transferringTo = targetDeviceId;
+  announceTransfer(transferringLine);
   void send('transfer', targetDeviceId, null);
 }
 
@@ -1081,6 +1119,7 @@ function start(user: SessionUser | null | undefined): void {
   enabled = true;
   hasSnapshot = false;
   lastVersion = null;
+  lastAnnouncedTransfer = null;
 
   const described = describeDevice(navigator.userAgent ?? '', {
     installed: isInstalledApp(),
@@ -1179,6 +1218,7 @@ function disable(): void {
   optimistic = null;
   rememberedSeekMs = null;
   transferringTo = null;
+  lastAnnouncedTransfer = null;
   releaseGate(true);
 }
 

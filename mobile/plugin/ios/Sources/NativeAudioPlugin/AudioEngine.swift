@@ -93,14 +93,40 @@ final class AudioEngine: NSObject {
     /// Commands the page has not picked up yet, each with what to do once it is dealt with.
     private var pendingRemotes: [Int: () -> Void] = [:]
 
-    private var artwork: (url: URL, image: MPMediaItemArtwork, picture: UIImage)?
-    private let widgets = WidgetPublisher.shared
-    private let skips = SkipOutbox.forThisApp()
+    private(set) var artwork: (url: URL, image: MPMediaItemArtwork, picture: UIImage)?
+    private let widgets: WidgetPublisher
+    private let skips: SkipOutboxCoordinator
+    private let localArtLookup: (URL) -> URL?
+    private let decodeImage: (URL) -> UIImage?
+    private let artworkQueue = DispatchQueue(
+        label: "com.musichoarder.artwork.decode",
+        qos: .utility,
+        attributes: .concurrent
+    )
+    private var artworkGeneration = 0
     private var artworkTask: URLSessionDataTask?
     /// The lock-screen handlers added here, so `shutdown()` can take them off again.
     private var remoteTargets: [(MPRemoteCommand, Any)] = []
 
-    override init() {
+    override convenience init() {
+        self.init(
+            widgets: .shared,
+            skips: .shared,
+            localArtLookup: { DownloadCenter.shared.localArt(for: $0) },
+            decodeImage: { UIImage(contentsOfFile: $0.path) }
+        )
+    }
+
+    init(
+        widgets: WidgetPublisher,
+        skips: SkipOutboxCoordinator = .shared,
+        localArtLookup: @escaping (URL) -> URL? = { DownloadCenter.shared.localArt(for: $0) },
+        decodeImage: @escaping (URL) -> UIImage? = { UIImage(contentsOfFile: $0.path) }
+    ) {
+        self.widgets = widgets
+        self.skips = skips
+        self.localArtLookup = localArtLookup
+        self.decodeImage = decodeImage
         super.init()
         player.automaticallyWaitsToMinimizeStalling = true
         observations.append(player.observe(\.timeControlStatus) { [weak self] _, _ in
@@ -282,7 +308,7 @@ final class AudioEngine: NSObject {
 
     func setRate(_ value: Float) {
         rate = value
-        if #available(iOS 16.0, *) { player.defaultRate = value }
+        player.defaultRate = value
         if player.timeControlStatus != .paused { player.rate = value }
         updateNowPlaying()
     }
@@ -303,6 +329,10 @@ final class AudioEngine: NSObject {
         upcoming = []
         trail = []
         endedAtTail = false
+        artworkGeneration += 1
+        artworkTask?.cancel()
+        artworkTask = nil
+        artwork = nil
         endBackgroundTask()
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         refreshRemoteCommands()
@@ -732,9 +762,9 @@ final class AudioEngine: NSObject {
             // run of the main queue would still name the song before.
             let leaving = ([current].compactMap { $0 } + upcoming).first { $0.item === playing }?.track
             if let songId = leaving?.songId, let accountId = leaving?.accountId {
-                skips?.append(songId: songId, accountId: accountId,
-                              position: player.currentTime().seconds,
-                              source: fromWidget ? "widget" : "system")
+                skips.append(songId: songId, accountId: accountId,
+                             position: player.currentTime().seconds,
+                             source: fromWidget ? "widget" : "system")
             }
             player.advanceToNextItem()
             if wantsPlay { startPlayback() }
@@ -778,9 +808,12 @@ final class AudioEngine: NSObject {
 
     /// Tell the widgets what the device is doing. Called on every change the lock screen hears
     /// of, and never on the position tick: a widget works the position out from when this was
-    /// written. A snapshot that says what is already stored costs a file read.
-    private func publishToWidgets() {
-        guard let current, !loadPending, widgets.hasSharedContainer else { return }
+    /// written. A snapshot that says what is already stored is skipped in memory with no disk I/O.
+    private func publishToWidgets(completion: (() -> Void)? = nil) {
+        guard let current, !loadPending, widgets.hasSharedContainer else {
+            completion?()
+            return
+        }
         let track = current.track
         var art = track.artworkUrl.flatMap(WidgetPublisher.artFile(for:))
         if let file = art, !widgets.hasArt(file) {
@@ -804,7 +837,8 @@ final class AudioEngine: NSObject {
                 rate: Double(rate),
                 asOf: Date(),
                 canNext: nextEnabledByPage || !upcoming.isEmpty,
-                canPrevious: previousEnabledByPage))))
+                canPrevious: previousEnabledByPage))),
+            completion: completion)
     }
 
     /// A press on a Home Screen widget, which takes the lock screen's path: the page first, the
@@ -836,8 +870,10 @@ final class AudioEngine: NSObject {
             settled = true
         }
         if settled {
-            publishToWidgets()
-            return done(true)
+            publishToWidgets {
+                done(true)
+            }
+            return
         }
         if Date() >= deadline {
             // Only a Play that stayed silent is a failure the widget must show.
@@ -851,18 +887,43 @@ final class AudioEngine: NSObject {
 
     private func loadArtwork() {
         guard let url = current?.track.artworkUrl else {
+            artworkGeneration += 1
             artworkTask?.cancel()
+            artworkTask = nil
             artwork = nil
             return
         }
-        if artwork?.url == url { return }
+        if artwork?.url == url {
+            artworkGeneration += 1
+            artworkTask?.cancel()
+            artworkTask = nil
+            return
+        }
+        artworkGeneration += 1
+        let generation = artworkGeneration
         artworkTask?.cancel()
-        if let image = DownloadCenter.shared.localArt(for: url).flatMap({ UIImage(contentsOfFile: $0.path) }) {
-            artwork = (url, MPMediaItemArtwork(boundsSize: image.size) { _ in image }, image)
-            return // `trackChanged`, the caller, publishes it
+        artworkTask = nil
+        if let localFile = localArtLookup(url) {
+            let decode = decodeImage
+            artworkQueue.async { [weak self] in
+                guard let image = decode(localFile) else { return }
+                let art = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+                DispatchQueue.main.async {
+                    guard let self,
+                          self.artworkGeneration == generation,
+                          self.current?.track.artworkUrl == url
+                    else { return }
+                    self.artwork = (url, art, image)
+                    self.updateNowPlaying()
+                }
+            }
+            return
         }
         withCookies { [weak self] cookies in
-            guard let self, self.current?.track.artworkUrl == url else { return }
+            guard let self,
+                  self.artworkGeneration == generation,
+                  self.current?.track.artworkUrl == url
+            else { return }
             var request = URLRequest(url: url)
             request.httpShouldHandleCookies = false
             for (name, value) in HTTPCookie.requestHeaderFields(with: Self.cookies(cookies, for: url)) {
@@ -872,7 +933,10 @@ final class AudioEngine: NSObject {
                 guard let data, let image = UIImage(data: data) else { return }
                 let art = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
                 DispatchQueue.main.async {
-                    guard let self, self.current?.track.artworkUrl == url else { return }
+                    guard let self,
+                          self.artworkGeneration == generation,
+                          self.current?.track.artworkUrl == url
+                    else { return }
                     self.artwork = (url, art, image)
                     self.updateNowPlaying()
                 }

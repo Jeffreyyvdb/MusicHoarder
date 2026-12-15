@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
@@ -106,56 +107,27 @@ public static class PushEndpoints
         if (!WebPushCrypto.IsValidSubscriptionKeys(p256dh, auth))
             return Results.BadRequest(new { error = "invalid_subscription", message = "The subscription is missing valid keys." });
 
-        var existing = await db.WebPushSubscriptions.FirstOrDefaultAsync(s => s.UserId == me.Id && s.Endpoint == endpoint, ct);
-        WebPushSubscription? added = null;
-        if (existing is null)
-        {
-            var currentCount = await db.WebPushSubscriptions.CountAsync(s => s.UserId == me.Id, ct);
-            if (currentCount >= PushDispatcher.MaxSubscriptionsPerUser)
-            {
-                var toEvict = await db.WebPushSubscriptions
-                    .Where(s => s.UserId == me.Id)
-                    .OrderBy(s => s.LastDeliveredAtUtc ?? s.CreatedAtUtc)
-                    .ThenBy(s => s.Id)
-                    .Take(currentCount - PushDispatcher.MaxSubscriptionsPerUser + 1)
-                    .ToListAsync(ct);
-                db.WebPushSubscriptions.RemoveRange(toEvict);
-            }
-
-            added = db.WebPushSubscriptions.Add(new WebPushSubscription
+        return await SaveRegistrationAsync(
+            db,
+            http,
+            db.WebPushSubscriptions,
+            me.Id,
+            PushDispatcher.MaxSubscriptionsPerUser,
+            s => s.UserId == me.Id && s.Endpoint == endpoint,
+            () => new WebPushSubscription
             {
                 UserId = me.Id,
                 Endpoint = endpoint!,
                 P256dh = p256dh!,
                 Auth = auth!,
                 CreatedAtUtc = DateTime.UtcNow,
-            }).Entity;
-        }
-        else
-        {
-            existing.P256dh = p256dh!;
-            existing.Auth = auth!;
-            existing.FailureCount = 0;
-        }
-
-        try
-        {
-            await db.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateException ex) when (IsUniqueViolation(ex))
-        {
-            // The same browser saved it twice at once; the other request's row stands.
-            added = null;
-        }
-
-        // Not cancellable once the row is in: a client that goes away now must not leave a
-        // registration behind for a session that was revoked meanwhile.
-        if (!await SessionStillActiveAsync(db, http, CancellationToken.None))
-        {
-            if (added is not null) await TakeBackAsync(db, added, CancellationToken.None);
-            return Unauthenticated();
-        }
-        return Results.NoContent();
+            },
+            existing =>
+            {
+                existing.P256dh = p256dh!;
+                existing.Auth = auth!;
+            },
+            ct);
     }
 
     internal static async Task<IResult> Unsubscribe(
@@ -201,54 +173,22 @@ public static class PushEndpoints
         if (ApnsDeviceToken.Normalize(body.Token) is not { } token || environment is not { } service)
             return Results.BadRequest(new { error = "invalid_device", message = "The app's notification token is not valid." });
 
-        var existing = await db.ApnsDevices.FirstOrDefaultAsync(d => d.UserId == me.Id && d.Token == token, ct);
-        ApnsDevice? added = null;
-        if (existing is null)
-        {
-            var currentCount = await db.ApnsDevices.CountAsync(d => d.UserId == me.Id, ct);
-            if (currentCount >= PushDispatcher.MaxDevicesPerUser)
-            {
-                var toEvict = await db.ApnsDevices
-                    .Where(d => d.UserId == me.Id)
-                    .OrderBy(d => d.LastDeliveredAtUtc ?? d.CreatedAtUtc)
-                    .ThenBy(d => d.Id)
-                    .Take(currentCount - PushDispatcher.MaxDevicesPerUser + 1)
-                    .ToListAsync(ct);
-                db.ApnsDevices.RemoveRange(toEvict);
-            }
-
-            added = db.ApnsDevices.Add(new ApnsDevice
+        return await SaveRegistrationAsync(
+            db,
+            http,
+            db.ApnsDevices,
+            me.Id,
+            PushDispatcher.MaxDevicesPerUser,
+            d => d.UserId == me.Id && d.Token == token,
+            () => new ApnsDevice
             {
                 UserId = me.Id,
                 Token = token,
                 Environment = service,
                 CreatedAtUtc = DateTime.UtcNow,
-            }).Entity;
-        }
-        else
-        {
-            existing.Environment = service;
-            existing.FailureCount = 0;
-        }
-
-        try
-        {
-            await db.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateException ex) when (IsUniqueViolation(ex))
-        {
-            // The same app saved it twice at once; the other request's row stands.
-            added = null;
-        }
-
-        // Not cancellable once the row is in: a client that goes away now must not leave a
-        // registration behind for a session that was revoked meanwhile.
-        if (!await SessionStillActiveAsync(db, http, CancellationToken.None))
-        {
-            if (added is not null) await TakeBackAsync(db, added, CancellationToken.None);
-            return Unauthenticated();
-        }
-        return Results.NoContent();
+            },
+            existing => existing.Environment = service,
+            ct);
     }
 
     internal static async Task<IResult> RemoveDevice(
@@ -284,6 +224,61 @@ public static class PushEndpoints
                 Urgent: true),
             ct);
         return Results.Ok(new { Subscriptions = result.Targets, result.Delivered });
+    }
+
+    private static async Task<IResult> SaveRegistrationAsync<T>(
+        MusicHoarderDbContext db,
+        HttpContext http,
+        DbSet<T> set,
+        Guid userId,
+        int maxPerUser,
+        Expression<Func<T, bool>> lookup,
+        Func<T> create,
+        Action<T> update,
+        CancellationToken ct) where T : class, IPushTarget
+    {
+        var existing = await set.FirstOrDefaultAsync(lookup, ct);
+        T? added = null;
+        if (existing is null)
+        {
+            var currentCount = await set.CountAsync(x => x.UserId == userId, ct);
+            if (currentCount >= maxPerUser)
+            {
+                var toEvict = await set
+                    .Where(x => x.UserId == userId)
+                    .OrderBy(x => x.LastDeliveredAtUtc ?? x.CreatedAtUtc)
+                    .ThenBy(x => x.Id)
+                    .Take(currentCount - maxPerUser + 1)
+                    .ToListAsync(ct);
+                set.RemoveRange(toEvict);
+            }
+
+            added = set.Add(create()).Entity;
+        }
+        else
+        {
+            update(existing);
+            existing.FailureCount = 0;
+        }
+
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (IsUniqueViolation(ex))
+        {
+            // The same browser or app saved it twice at once; the other request's row stands.
+            added = null;
+        }
+
+        // Not cancellable once the row is in: a client that goes away now must not leave a
+        // registration behind for a session that was revoked meanwhile.
+        if (!await SessionStillActiveAsync(db, http, CancellationToken.None))
+        {
+            if (added is not null) await TakeBackAsync(db, added, CancellationToken.None);
+            return Unauthenticated();
+        }
+        return Results.NoContent();
     }
 
     /// <summary>

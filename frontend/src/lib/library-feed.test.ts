@@ -4,11 +4,9 @@ import {
   applyLibraryFeedPlayStats,
   availableLibraryFilters,
   buildDownloadedSongsItem,
-  buildLibraryFeed,
   buildLibraryFeedBase,
   buildLibraryPinned,
   compareLibraryItems,
-  queryLibraryFeed,
   queryLibraryItems,
   queryLibraryPinned,
   readLibrarySort,
@@ -93,11 +91,6 @@ function playlist(
   };
 }
 
-const defaultPlayStats = (s: ApiSong) => ({
-  playCount: s.playCount ?? 0,
-  lastPlayedAtUtc: s.lastPlayedAtUtc ?? null
-});
-
 describe('summarizeScannedLocalFiles', () => {
   it('strictly counts originKind === Scanned tracks and their NeedsReview subset', () => {
     const songs = [
@@ -113,7 +106,7 @@ describe('summarizeScannedLocalFiles', () => {
   });
 });
 
-describe('buildLibraryFeed & queryLibraryFeed', () => {
+describe('library feed building & querying', () => {
   const s1 = song({
     id: 1,
     artist: 'Neon Harbor',
@@ -215,35 +208,37 @@ describe('buildLibraryFeed & queryLibraryFeed', () => {
   ]);
 
   it('pins Liked Songs and Local Files for admins, and hides Local Files + Spotify Liked for friends', () => {
-    const adminFeed = buildLibraryFeed({
+    const adminBase = buildLibraryFeedBase({
       isAdmin: true,
       trackListSongs: [s1, s2, s3, s4],
       albums,
       artists,
       playlists,
-      songsById,
-      playStatsOf: defaultPlayStats
+      songsById
     });
+    const adminLikedCount = [s1, s2, s3, s4].filter((s) => Boolean(s.likedAtUtc)).length;
+    const adminPinned = buildLibraryPinned(adminBase, adminLikedCount);
 
-    expect(adminFeed.pinned.map((p) => p.kind)).toEqual(['pinned-liked', 'pinned-local']);
-    expect(adminFeed.likedCount).toBe(2);
-    expect(adminFeed.localTrackCount).toBe(2);
-    expect(adminFeed.localNeedsReviewCount).toBe(1);
-    expect(adminFeed.items.some((i) => i.kind === 'spotify-liked')).toBe(true);
+    expect(adminPinned.map((p) => p.kind)).toEqual(['pinned-liked', 'pinned-local']);
+    expect(adminPinned[0].trackCount).toBe(2);
+    expect(adminBase.localTrackCount).toBe(2);
+    expect(adminBase.localNeedsReviewCount).toBe(1);
+    expect(adminBase.items.some((i) => i.kind === 'spotify-liked')).toBe(true);
 
-    const friendFeed = buildLibraryFeed({
+    const friendBase = buildLibraryFeedBase({
       isAdmin: false,
       trackListSongs: [s1, s2, s4],
       albums,
       artists,
       playlists,
-      songsById,
-      playStatsOf: defaultPlayStats
+      songsById
     });
+    const friendLikedCount = [s1, s2, s4].filter((s) => Boolean(s.likedAtUtc)).length;
+    const friendPinned = buildLibraryPinned(friendBase, friendLikedCount);
 
-    expect(friendFeed.pinned.map((p) => p.kind)).toEqual(['pinned-liked']);
-    expect(friendFeed.localTrackCount).toBe(0);
-    expect(friendFeed.items.some((i) => i.kind === 'spotify-liked')).toBe(false);
+    expect(friendPinned.map((p) => p.kind)).toEqual(['pinned-liked']);
+    expect(friendBase.localTrackCount).toBe(0);
+    expect(friendBase.items.some((i) => i.kind === 'spotify-liked')).toBe(false);
     expect(availableLibraryFilters({ isAdmin: false, hasSynced: true })).not.toContain('local');
     expect(availableLibraryFilters({ isAdmin: true, hasSynced: true })).toEqual([
       'playlists',
@@ -254,35 +249,37 @@ describe('buildLibraryFeed & queryLibraryFeed', () => {
     ]);
   });
 
-  it('sorts by Recents using live playStatsOf overrides, Recently added, and Alphabetical', () => {
+  it('sorts by Recents using live playStats overrides, Recently added, and Alphabetical', () => {
     // Override s1 with a brand-new live play timestamp newer than s2
-    const feed = buildLibraryFeed({
+    const base = buildLibraryFeedBase({
       isAdmin: true,
       trackListSongs: [s1, s2, s3, s4],
       albums,
       artists,
       playlists,
-      songsById,
-      playStatsOf: (s) =>
-        s.id === 1 ? { playCount: 6, lastPlayedAtUtc: '2026-03-15T18:00:00Z' } : defaultPlayStats(s)
+      songsById
     });
+    const items = applyLibraryFeedPlayStats(
+      base,
+      new Map([[1, { playCount: 6, lastPlayedAtUtc: '2026-03-15T18:00:00Z' }]])
+    );
 
-    const recents = queryLibraryFeed(feed, { filter: 'albums', sort: 'recents', query: '' });
-    expect(recents.items.map((i) => i.title)).toEqual([
+    const recents = queryLibraryItems(items, { filter: 'albums', sort: 'recents', query: '' });
+    expect(recents.map((i) => i.title)).toEqual([
       'Midnight Transit',
       'Paper Satellites',
       'Homogenic'
     ]);
 
-    const added = queryLibraryFeed(feed, { filter: 'albums', sort: 'added', query: '' });
-    expect(added.items.map((i) => i.title)).toEqual([
+    const added = queryLibraryItems(items, { filter: 'albums', sort: 'added', query: '' });
+    expect(added.map((i) => i.title)).toEqual([
       'Homogenic',
       'Paper Satellites',
       'Midnight Transit'
     ]);
 
-    const alpha = queryLibraryFeed(feed, { filter: 'albums', sort: 'alphabetical', query: '' });
-    expect(alpha.items.map((i) => i.title)).toEqual([
+    const alpha = queryLibraryItems(items, { filter: 'albums', sort: 'alphabetical', query: '' });
+    expect(alpha.map((i) => i.title)).toEqual([
       'Homogenic',
       'Midnight Transit',
       'Paper Satellites'
@@ -290,71 +287,85 @@ describe('buildLibraryFeed & queryLibraryFeed', () => {
   });
 
   it('filters cleanly by Playlists, Albums, Artists, Local, and Synced, and clears on re-tap', () => {
-    const feed = buildLibraryFeed({
+    const base = buildLibraryFeedBase({
       isAdmin: true,
       trackListSongs: [s1, s2, s3, s4],
       albums,
       artists,
       playlists,
-      songsById,
-      playStatsOf: defaultPlayStats
+      songsById
     });
+    const pinned = buildLibraryPinned(base, 2);
 
     expect(toggleLibraryFilter(null, 'albums')).toBe('albums');
     expect(toggleLibraryFilter('albums', 'albums')).toBeNull();
     expect(toggleLibraryFilter('albums', 'playlists')).toBe('playlists');
 
-    const playlistsOnly = queryLibraryFeed(feed, {
+    const playlistsPinned = queryLibraryPinned(pinned, { filter: 'playlists', query: '' });
+    const playlistsItems = queryLibraryItems(base.items, {
       filter: 'playlists',
       sort: 'recents',
       query: ''
     });
-    expect(playlistsOnly.pinned.map((p) => p.kind)).toEqual(['pinned-liked']);
-    expect(
-      playlistsOnly.items.every((i) => i.kind === 'playlist' || i.kind === 'spotify-liked')
-    ).toBe(true);
+    expect(playlistsPinned.map((p) => p.kind)).toEqual(['pinned-liked']);
+    expect(playlistsItems.every((i) => i.kind === 'playlist' || i.kind === 'spotify-liked')).toBe(
+      true
+    );
 
-    const localOnly = queryLibraryFeed(feed, { filter: 'local', sort: 'recents', query: '' });
-    expect(localOnly.pinned.map((p) => p.kind)).toEqual(['pinned-local']);
-    expect(localOnly.items.map((i) => i.title).sort()).toEqual([
+    const localPinned = queryLibraryPinned(pinned, { filter: 'local', query: '' });
+    const localItems = queryLibraryItems(base.items, {
+      filter: 'local',
+      sort: 'recents',
+      query: ''
+    });
+    expect(localPinned.map((p) => p.kind)).toEqual(['pinned-local']);
+    expect(localItems.map((i) => i.title).sort()).toEqual([
       'Kestrel Bay',
       'Midnight Grooves',
       'Paper Satellites'
     ]);
 
-    const syncedOnly = queryLibraryFeed(feed, { filter: 'synced', sort: 'recents', query: '' });
-    expect(syncedOnly.pinned).toEqual([]);
-    expect(syncedOnly.items.map((i) => i.title).sort()).toEqual([
-      'Midnight Grooves',
-      'Spotify Liked'
-    ]);
+    const syncedPinned = queryLibraryPinned(pinned, { filter: 'synced', query: '' });
+    const syncedItems = queryLibraryItems(base.items, {
+      filter: 'synced',
+      sort: 'recents',
+      query: ''
+    });
+    expect(syncedPinned).toEqual([]);
+    expect(syncedItems.map((i) => i.title).sort()).toEqual(['Midnight Grooves', 'Spotify Liked']);
 
-    const artistsOnly = queryLibraryFeed(feed, {
+    const artistsPinned = queryLibraryPinned(pinned, { filter: 'artists', query: '' });
+    const artistsItems = queryLibraryItems(base.items, {
       filter: 'artists',
       sort: 'alphabetical',
       query: ''
     });
-    expect(artistsOnly.pinned).toEqual([]);
-    expect(artistsOnly.items.map((i) => i.title)).toEqual(['Björk', 'Kestrel Bay', 'Neon Harbor']);
+    expect(artistsPinned).toEqual([]);
+    expect(artistsItems.map((i) => i.title)).toEqual(['Björk', 'Kestrel Bay', 'Neon Harbor']);
   });
 
   it('supports accent-folded multi-term search across pinned and collection items', () => {
-    const feed = buildLibraryFeed({
+    const base = buildLibraryFeedBase({
       isAdmin: true,
       trackListSongs: [s1, s2, s3, s4],
       albums,
       artists,
       playlists,
-      songsById,
-      playStatsOf: defaultPlayStats
+      songsById
     });
+    const pinned = buildLibraryPinned(base, 2);
 
-    const accent = queryLibraryFeed(feed, { filter: null, sort: 'recents', query: 'bjork' });
-    expect(accent.pinned).toEqual([]);
-    expect(accent.items.map((i) => i.title).sort()).toEqual(['Björk', 'Homogenic']);
+    const accentPinned = queryLibraryPinned(pinned, { filter: null, query: 'bjork' });
+    const accentItems = queryLibraryItems(base.items, {
+      filter: null,
+      sort: 'recents',
+      query: 'bjork'
+    });
+    expect(accentPinned).toEqual([]);
+    expect(accentItems.map((i) => i.title).sort()).toEqual(['Björk', 'Homogenic']);
 
-    const localSearch = queryLibraryFeed(feed, { filter: null, sort: 'recents', query: 'watched' });
-    expect(localSearch.pinned.map((p) => p.kind)).toEqual(['pinned-local']);
+    const localSearchPinned = queryLibraryPinned(pinned, { filter: null, query: 'watched' });
+    expect(localSearchPinned.map((p) => p.kind)).toEqual(['pinned-local']);
   });
 });
 
@@ -411,7 +422,7 @@ describe('artist signals', () => {
       originKind: 'Scanned',
       lastPlayedAtUtc: '2026-03-01T00:00:00Z'
     });
-    const feed = buildLibraryFeed({
+    const base = buildLibraryFeedBase({
       isAdmin: true,
       trackListSongs: [solo, guest],
       albums: [
@@ -423,10 +434,9 @@ describe('artist signals', () => {
       songsById: new Map([
         [10, solo],
         [11, guest]
-      ]),
-      playStatsOf: defaultPlayStats
+      ])
     });
-    const alice = feed.items.find((i) => i.kind === 'artist' && i.title === 'Alice');
+    const alice = base.items.find((i) => i.kind === 'artist' && i.title === 'Alice');
     expect(alice?.hasLocal).toBe(true);
     expect(alice?.lastPlayedAtMs).toBe(Date.parse('2026-03-01T00:00:00Z'));
   });
@@ -499,7 +509,7 @@ describe('compareLibraryItems & search cache regressions', () => {
     expect(localeCompareSpy).not.toHaveBeenCalled();
   });
 
-  it('reuses WeakMap-cached search entries across repeated queryLibraryFeed calls on the same feed', () => {
+  it('reuses WeakMap-cached search entries across repeated queryLibraryItems and queryLibraryPinned calls on the same feed', () => {
     const s1 = song({
       id: 101,
       artist: 'Neon Harbor',
@@ -515,8 +525,8 @@ describe('compareLibraryItems & search cache regressions', () => {
       album: 'Homogenic'
     });
 
-    const buildFeed = () =>
-      buildLibraryFeed({
+    const buildFeed = () => {
+      const base = buildLibraryFeedBase({
         isAdmin: true,
         trackListSongs: [s1, s2],
         albums: [
@@ -531,35 +541,73 @@ describe('compareLibraryItems & search cache regressions', () => {
         songsById: new Map([
           [101, s1],
           [102, s2]
-        ]),
-        playStatsOf: defaultPlayStats
+        ])
       });
+      return {
+        pinned: buildLibraryPinned(base, 1),
+        items: base.items
+      };
+    };
 
     const feed = buildFeed();
     const normalizeSpy = vi.spyOn(String.prototype, 'normalize');
 
-    // First search populates both pinned and collection item WeakMap caches.
-    const first = queryLibraryFeed(feed, { filter: null, sort: 'recents', query: 'bjork' });
-    expect(first.items.map((i) => i.title).sort()).toEqual(['Björk', 'Homogenic']);
+    // First searches populate both collection item and pinned WeakMap caches.
+    const firstItems = queryLibraryItems(feed.items, {
+      filter: null,
+      sort: 'recents',
+      query: 'bjork'
+    });
+    expect(firstItems.map((i) => i.title).sort()).toEqual(['Björk', 'Homogenic']);
+    expect(normalizeSpy.mock.calls.length).toBeGreaterThan(1);
+
+    normalizeSpy.mockClear();
+    const firstPinned = queryLibraryPinned(feed.pinned, { filter: null, query: 'bjork' });
+    expect(firstPinned).toEqual([]);
     expect(normalizeSpy.mock.calls.length).toBeGreaterThan(1);
 
     // Subsequent queries on the same feed only normalize the query string itself.
     normalizeSpy.mockClear();
-    const second = queryLibraryFeed(feed, { filter: null, sort: 'alphabetical', query: 'neon' });
-    expect(second.items.map((i) => i.title)).toEqual(['Midnight Transit', 'Neon Harbor']);
+    const secondItems = queryLibraryItems(feed.items, {
+      filter: null,
+      sort: 'alphabetical',
+      query: 'neon'
+    });
+    expect(secondItems.map((i) => i.title)).toEqual(['Midnight Transit', 'Neon Harbor']);
     expect(normalizeSpy).toHaveBeenCalledTimes(1);
 
     // Filter changes on the same feed also hit both pinned and item caches.
     normalizeSpy.mockClear();
-    const third = queryLibraryFeed(feed, { filter: 'local', sort: 'recents', query: 'watched' });
-    expect(third.pinned.map((p) => p.kind)).toEqual(['pinned-local']);
+    const thirdPinned = queryLibraryPinned(feed.pinned, { filter: 'local', query: 'watched' });
+    expect(thirdPinned.map((p) => p.kind)).toEqual(['pinned-local']);
+    expect(normalizeSpy).toHaveBeenCalledTimes(1);
+
+    normalizeSpy.mockClear();
+    const thirdItems = queryLibraryItems(feed.items, {
+      filter: 'local',
+      sort: 'recents',
+      query: 'neon'
+    });
+    expect(thirdItems.map((i) => i.title).sort()).toEqual(['Midnight Transit', 'Neon Harbor']);
     expect(normalizeSpy).toHaveBeenCalledTimes(1);
 
     // A rebuilt feed with fresh item objects indexes the new objects normally.
-    normalizeSpy.mockClear();
     const rebuiltFeed = buildFeed();
-    const fourth = queryLibraryFeed(rebuiltFeed, { filter: null, sort: 'recents', query: 'bjork' });
-    expect(fourth.items.map((i) => i.title).sort()).toEqual(['Björk', 'Homogenic']);
+    normalizeSpy.mockClear();
+    const fourthItems = queryLibraryItems(rebuiltFeed.items, {
+      filter: null,
+      sort: 'recents',
+      query: 'bjork'
+    });
+    expect(fourthItems.map((i) => i.title).sort()).toEqual(['Björk', 'Homogenic']);
+    expect(normalizeSpy.mock.calls.length).toBeGreaterThan(1);
+
+    normalizeSpy.mockClear();
+    const fourthPinned = queryLibraryPinned(rebuiltFeed.pinned, {
+      filter: 'local',
+      query: 'watched'
+    });
+    expect(fourthPinned.map((p) => p.kind)).toEqual(['pinned-local']);
     expect(normalizeSpy.mock.calls.length).toBeGreaterThan(1);
   });
 });
@@ -666,34 +714,23 @@ describe('buildLibraryFeedBase + incremental overlays', () => {
     [4, s4]
   ]);
 
-  it('produces bit-for-bit identical output to buildLibraryFeed across admin/friend modes, likes, and plays', () => {
+  it('computes admin and friend outputs, like counts, and play-stat overlays accurately', () => {
+    const s1PlayedAt = '2026-03-15T18:00:00Z';
+    const s2PlayedAt = '2026-03-16T09:00:00Z';
     const playOverrides = new Map([
-      [1, { playCount: 6, lastPlayedAtUtc: '2026-03-15T18:00:00Z' }],
-      [2, { playCount: 4, lastPlayedAtUtc: '2026-03-16T09:00:00Z' }]
+      [1, { playCount: 6, lastPlayedAtUtc: s1PlayedAt }],
+      [2, { playCount: 4, lastPlayedAtUtc: s2PlayedAt }]
     ]);
     const likeOverrides = new Map<number, string | null>([
       [1, null],
       [2, '2026-03-16T10:00:00Z'],
       [4, '2026-03-16T11:00:00Z']
     ]);
-
     const likedAtOf = (s: ApiSong) =>
       likeOverrides.has(s.id) ? likeOverrides.get(s.id) : (s.likedAtUtc ?? null);
-    const playStatsOf = (s: ApiSong) => playOverrides.get(s.id) ?? defaultPlayStats(s);
 
     for (const isAdmin of [true, false]) {
       const trackListSongs = isAdmin ? [s1, s2, s3, s4] : [s1, s2, s4];
-      const expected = buildLibraryFeed({
-        isAdmin,
-        trackListSongs,
-        albums,
-        artists,
-        playlists,
-        songsById,
-        playStatsOf,
-        likedAtOf
-      });
-
       const base = buildLibraryFeedBase({
         isAdmin,
         trackListSongs,
@@ -703,16 +740,41 @@ describe('buildLibraryFeedBase + incremental overlays', () => {
         songsById
       });
       const likedCount = trackListSongs.filter((s) => Boolean(likedAtOf(s))).length;
-      const actual = {
-        pinned: buildLibraryPinned(base, likedCount),
-        items: applyLibraryFeedPlayStats(base, playOverrides),
-        localTrackCount: base.localTrackCount,
-        localNeedsReviewCount: base.localNeedsReviewCount,
-        likedCount,
-        hasSynced: base.hasSynced
-      };
+      const pinned = buildLibraryPinned(base, likedCount);
+      const items = applyLibraryFeedPlayStats(base, playOverrides);
+      const byId = new Map(items.map((item) => [item.id, item]));
 
-      expect(actual).toEqual(expected);
+      expect(likedCount).toBe(2);
+      expect(base.hasSynced).toBe(true);
+      expect(pinned[0]).toMatchObject({ kind: 'pinned-liked', trackCount: 2 });
+
+      if (isAdmin) {
+        expect(pinned.map((p) => p.kind)).toEqual(['pinned-liked', 'pinned-local']);
+        expect(pinned[1]).toMatchObject({
+          kind: 'pinned-local',
+          trackCount: 2,
+          needsReviewCount: 1
+        });
+        expect(base.localTrackCount).toBe(2);
+        expect(base.localNeedsReviewCount).toBe(1);
+        expect(byId.get('virtual:spotify-liked')?.lastPlayedAtMs).toBe(Date.parse(s1PlayedAt));
+      } else {
+        expect(pinned.map((p) => p.kind)).toEqual(['pinned-liked']);
+        expect(base.localTrackCount).toBe(0);
+        expect(base.localNeedsReviewCount).toBe(0);
+        expect(byId.has('virtual:spotify-liked')).toBe(false);
+      }
+
+      expect(byId.get('album:/music/neon-harbor/midnight-transit')?.lastPlayedAtMs).toBe(
+        Date.parse(s1PlayedAt)
+      );
+      expect(byId.get('album:/music/kestrel-bay/paper-satellites')?.lastPlayedAtMs).toBe(
+        Date.parse(s2PlayedAt)
+      );
+      expect(byId.get('artist:Neon Harbor')?.lastPlayedAtMs).toBe(Date.parse(s2PlayedAt));
+      expect(byId.get('artist:Kestrel Bay')?.lastPlayedAtMs).toBe(Date.parse(s2PlayedAt));
+      expect(byId.get('playlist:10')?.lastPlayedAtMs).toBe(Date.parse(s2PlayedAt));
+      expect(byId.get('playlist:11')?.lastPlayedAtMs).toBe(0);
     }
   });
 
@@ -761,33 +823,6 @@ describe('buildLibraryFeedBase + incremental overlays', () => {
     }
   });
 
-  it('split queryLibraryPinned and queryLibraryItems match queryLibraryFeed', () => {
-    const feed = buildLibraryFeed({
-      isAdmin: true,
-      trackListSongs: [s1, s2, s3, s4],
-      albums,
-      artists,
-      playlists,
-      songsById,
-      playStatsOf: defaultPlayStats
-    });
-
-    const cases = [
-      { filter: null, sort: 'recents', query: '' },
-      { filter: 'playlists', sort: 'added', query: '' },
-      { filter: 'local', sort: 'alphabetical', query: '' },
-      { filter: null, sort: 'recents', query: 'bjork' },
-      { filter: null, sort: 'recents', query: 'watched' }
-    ] as const;
-
-    for (const opts of cases) {
-      const combined = queryLibraryFeed(feed, opts);
-      const pinned = queryLibraryPinned(feed.pinned, opts);
-      const items = queryLibraryItems(feed.items, opts);
-      expect({ pinned, items, totalCount: pinned.length + items.length }).toEqual(combined);
-    }
-  });
-
   it('exposes the Downloaded filter pill only when hasDownloaded is true and filters downloaded collections', () => {
     expect(
       availableLibraryFilters({ isAdmin: false, hasSynced: false, hasDownloaded: true })
@@ -796,15 +831,15 @@ describe('buildLibraryFeedBase + incremental overlays', () => {
       availableLibraryFilters({ isAdmin: false, hasSynced: false, hasDownloaded: false })
     ).not.toContain('downloaded');
 
-    const feed = buildLibraryFeed({
+    const base = buildLibraryFeedBase({
       isAdmin: true,
       trackListSongs: [s1, s2, s3, s4],
       albums,
       artists,
       playlists,
-      songsById,
-      playStatsOf: defaultPlayStats
+      songsById
     });
+    const pinned = buildLibraryPinned(base, 1);
 
     const pickedItem = buildDownloadedSongsItem([s1.id, s4.id], songsById);
     expect(pickedItem).toMatchObject({
@@ -817,7 +852,7 @@ describe('buildLibraryFeedBase + incremental overlays', () => {
       songIds: [s1.id, s4.id]
     });
 
-    const allItems = [...feed.items, pickedItem];
+    const allItems = [...base.items, pickedItem];
     const downloadedCollectionIds = new Set([
       'favourites',
       `album:${albums[0].key}`,
@@ -835,7 +870,7 @@ describe('buildLibraryFeedBase + incremental overlays', () => {
     expect(unfiltered.some((i) => i.kind === 'downloaded-songs')).toBe(false);
 
     // Downloaded filter shows downloaded Favourites (pinned), album, playlist, and Downloaded Songs.
-    const dlPinned = queryLibraryPinned(feed.pinned, {
+    const dlPinned = queryLibraryPinned(pinned, {
       filter: 'downloaded',
       query: '',
       downloadedCollectionIds
