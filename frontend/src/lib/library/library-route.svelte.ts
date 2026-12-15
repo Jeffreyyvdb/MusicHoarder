@@ -9,7 +9,11 @@ import {
   type GroupSummary
 } from '#lib/api-client.ts';
 import { canRequestMusic } from '#lib/auth/capabilities.ts';
-import { emptyLibraryState } from '#lib/library/empty-library-actions.ts';
+import {
+  emptyLibraryState,
+  type EmptyLibraryHandlers,
+  type EmptyLibrarySurface
+} from '#lib/library/empty-library-actions.ts';
 import { replaceUrl } from '#lib/navigation/replace-url.ts';
 import { isAnyUnreleasedSong, isUnreleasedSong } from '#lib/release-status.ts';
 import { shuffleScopes } from '#lib/shuffle-prefs.ts';
@@ -55,7 +59,7 @@ export function useSongsStoreLifecycle(): void {
 /**
  * Empty-library scan controller + localized empty state copy for one library view.
  */
-export function createEmptyLibraryController(kind: 'tracks' | 'albums' | 'artists') {
+export function createEmptyLibraryController(kind: EmptyLibrarySurface) {
   let scanning = $state(false);
   const canAddFromLink = $derived(canRequestMusic(page.data.user));
 
@@ -76,17 +80,20 @@ export function createEmptyLibraryController(kind: 'tracks' | 'albums' | 'artist
     }
   }
 
-  const copy = $derived(
-    emptyLibraryState(page.data.user, kind, {
-      onScan: () => void handleScan(),
-      scanning,
-      onAddFromLink: canAddFromLink ? () => addLinkDialog.open() : undefined
-    })
-  );
+  const handlers = $derived<EmptyLibraryHandlers>({
+    onScan: () => void handleScan(),
+    scanning,
+    onAddFromLink: canAddFromLink ? () => addLinkDialog.open() : undefined
+  });
+
+  const copy = $derived(emptyLibraryState(page.data.user, kind, handlers));
 
   return {
     get copy() {
       return copy;
+    },
+    get handlers() {
+      return handlers;
     },
     get scanning() {
       return scanning;
