@@ -109,32 +109,28 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin {
             id: id, title: raw["title"] as? String ?? "", subtitle: raw["subtitle"] as? String ?? "",
             artwork: Self.webAddress(raw["artwork"]), songIds: songs.map(\.id))
         let append = call.getBool("append") ?? false
-        DownloadCenter.shared.keep(collection, songs: songs, appending: append) { [weak self] snapshot in
-            guard let self else { return }
-            call.resolve(self.library(from: snapshot))
+        DownloadCenter.shared.keep(collection, songs: songs, appending: append) { [weak self] result in
+            self?.finish(call, with: result)
         }
     }
 
     @objc func removeCollection(_ call: CAPPluginCall) {
         let id = call.getString("id") ?? ""
-        DownloadCenter.shared.remove(collection: id) { [weak self] snapshot in
-            guard let self else { return }
-            call.resolve(self.library(from: snapshot))
+        DownloadCenter.shared.remove(collection: id) { [weak self] result in
+            self?.finish(call, with: result)
         }
     }
 
     @objc func removeSong(_ call: CAPPluginCall) {
         let id = call.getInt("id") ?? -1
-        DownloadCenter.shared.remove(song: id) { [weak self] snapshot in
-            guard let self else { return }
-            call.resolve(self.library(from: snapshot))
+        DownloadCenter.shared.remove(song: id) { [weak self] result in
+            self?.finish(call, with: result)
         }
     }
 
     @objc func removeAll(_ call: CAPPluginCall) {
-        DownloadCenter.shared.removeAll { [weak self] snapshot in
-            guard let self else { return }
-            call.resolve(self.library(from: snapshot))
+        DownloadCenter.shared.removeAll { [weak self] result in
+            self?.finish(call, with: result)
         }
     }
 
@@ -155,13 +151,22 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc func retryFailed(_ call: CAPPluginCall) {
-        DownloadCenter.shared.retryFailed { [weak self] snapshot in
-            guard let self else { return }
-            call.resolve(self.library(from: snapshot))
+        DownloadCenter.shared.retryFailed { [weak self] result in
+            self?.finish(call, with: result)
         }
     }
 
     // MARK: - Helpers
+
+    private func finish(_ call: CAPPluginCall, with result: Result<DownloadSnapshot, Error>) {
+        switch result {
+        case .success(let snapshot):
+            call.resolve(library(from: snapshot))
+        case .failure(let error):
+            let code = DownloadStore.isOutOfSpaceError(error) ? "space" : nil
+            call.reject(error.localizedDescription, code, error)
+        }
+    }
 
     private func library(from snapshot: DownloadSnapshot) -> JSObject {
         guard snapshot.owner != nil else {

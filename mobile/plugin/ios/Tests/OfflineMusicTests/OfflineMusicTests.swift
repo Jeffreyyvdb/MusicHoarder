@@ -24,8 +24,11 @@ final class OfflineMusicTests: XCTestCase {
         DownloadCollection(id: id, title: id, subtitle: "", artwork: nil, songIds: [])
     }
 
-    private func store(_ owner: String = "server|me") -> DownloadStore {
-        DownloadStore(parent: parent, owner: owner)
+    private func store(
+        _ owner: String = "server|me",
+        manifestWriter: @escaping DownloadStore.ManifestWriter = DownloadStore.defaultManifestWriter
+    ) -> DownloadStore {
+        DownloadStore(parent: parent, owner: owner, manifestWriter: manifestWriter)
     }
 
     /// A finished transfer: a file somewhere temporary, handed to the store.
@@ -37,7 +40,7 @@ final class OfflineMusicTests: XCTestCase {
 
     func testADownloadedSongIsFoundByItsStreamAddressAfterARestart() throws {
         let first = store()
-        first.keep(album("a"), songs: [song(1), song(2)], appending: false)
+        try first.keep(album("a"), songs: [song(1), song(2)], appending: false)
         try deliver(1, to: first)
 
         let next = store()
@@ -51,53 +54,53 @@ final class OfflineMusicTests: XCTestCase {
 
     func testASongTwoCollectionsShareStaysUntilBothAreGone() throws {
         let store = store()
-        store.keep(album("a"), songs: [song(1), song(2)], appending: false)
-        store.keep(album("p"), songs: [song(2)], appending: false)
+        try store.keep(album("a"), songs: [song(1), song(2)], appending: false)
+        try store.keep(album("p"), songs: [song(2)], appending: false)
         try deliver(1, to: store)
         try deliver(2, to: store)
         let first = try XCTUnwrap(store.localAudio(for: url(1)))
 
-        store.remove(collection: "a")
+        try store.remove(collection: "a")
         XCTAssertFalse(FileManager.default.fileExists(atPath: first.path))
         XCTAssertNotNil(store.localAudio(for: url(2)))
 
-        store.remove(collection: "p")
+        try store.remove(collection: "p")
         XCTAssertNil(store.localAudio(for: url(2)))
         XCTAssertTrue(store.manifest.songs.isEmpty)
     }
 
     func testAskingAgainBringsAChangedPlaylistUpToDateAndKeepsWhatIsHere() throws {
         let store = store()
-        store.keep(album("p"), songs: [song(1), song(2)], appending: false)
+        try store.keep(album("p"), songs: [song(1), song(2)], appending: false)
         try deliver(1, to: store)
-        store.failed(song: 2, from: url(2), because: .server)
+        try store.failed(song: 2, from: url(2), because: .server)
         XCTAssertEqual(store.manifest.songs[2]?.failure, .server)
 
-        store.keep(album("p"), songs: [song(3), song(2), song(1)], appending: false)
+        try store.keep(album("p"), songs: [song(3), song(2), song(1)], appending: false)
         XCTAssertNotNil(store.localAudio(for: url(1)))
         XCTAssertEqual(store.manifest.waiting.map(\.id), [2, 3])
         XCTAssertEqual(store.manifest.collections.map(\.songIds), [[3, 2, 1]])
 
-        store.keep(album("p"), songs: [song(3)], appending: false)
+        try store.keep(album("p"), songs: [song(3)], appending: false)
         XCTAssertNil(store.localAudio(for: url(1)))
     }
 
-    func testPickedSongsAddUpInOneCollection() {
+    func testPickedSongsAddUpInOneCollection() throws {
         let store = store()
-        store.keep(album("songs"), songs: [song(1)], appending: true)
-        store.keep(album("songs"), songs: [song(2)], appending: true)
-        store.keep(album("songs"), songs: [song(1)], appending: true)
+        try store.keep(album("songs"), songs: [song(1)], appending: true)
+        try store.keep(album("songs"), songs: [song(2)], appending: true)
+        try store.keep(album("songs"), songs: [song(1)], appending: true)
         XCTAssertEqual(store.manifest.collections.map(\.songIds), [[1, 2]])
 
-        store.remove(song: 1)
-        store.remove(song: 2)
+        try store.remove(song: 1)
+        try store.remove(song: 2)
         XCTAssertTrue(store.manifest.collections.isEmpty)
     }
 
     func testATransferForASongNoLongerWantedLeavesNothing() throws {
         let store = store()
-        store.keep(album("a"), songs: [song(1)], appending: false)
-        store.remove(collection: "a")
+        try store.keep(album("a"), songs: [song(1)], appending: false)
+        try store.remove(collection: "a")
         try deliver(1, to: store)
         XCTAssertNil(store.localAudio(for: url(1)))
         XCTAssertTrue(store.manifest.songs.isEmpty)
@@ -105,10 +108,10 @@ final class OfflineMusicTests: XCTestCase {
 
     func testASongFromANewAddressReplacesTheOldFile() throws {
         let store = store()
-        store.keep(album("a"), songs: [song(1)], appending: false)
+        try store.keep(album("a"), songs: [song(1)], appending: false)
         try deliver(1, to: store)
         let converted = url(1) + "?format=wav"
-        store.keep(album("a"), songs: [song(1, url: converted, ext: "wav")], appending: false)
+        try store.keep(album("a"), songs: [song(1, url: converted, ext: "wav")], appending: false)
         XCTAssertNil(store.localAudio(for: url(1)))
         try deliver(1, to: store) // the old transfer, late
         XCTAssertEqual(store.manifest.songs[1]?.state, .waiting)
@@ -118,7 +121,7 @@ final class OfflineMusicTests: XCTestCase {
 
     func testAMissingFileIsFetchedAgain() throws {
         let first = store()
-        first.keep(album("a"), songs: [song(1)], appending: false)
+        try first.keep(album("a"), songs: [song(1)], appending: false)
         try deliver(1, to: first)
         try FileManager.default.removeItem(at: try XCTUnwrap(first.localAudio(for: url(1))))
         XCTAssertEqual(store().manifest.waiting.map(\.id), [1])
@@ -126,25 +129,25 @@ final class OfflineMusicTests: XCTestCase {
 
     func testAccountsDoNotSeeEachOthersSongs() throws {
         let mine = store("server|me")
-        mine.keep(album("a"), songs: [song(1)], appending: false)
+        try mine.keep(album("a"), songs: [song(1)], appending: false)
         try deliver(1, to: mine)
         let theirs = store("server|them")
         XCTAssertNil(theirs.localAudio(for: url(1)))
-        theirs.removeAll()
+        try theirs.removeAll()
         XCTAssertNotNil(store("server|me").localAudio(for: url(1)))
     }
 
     func testACoverStaysWhileSomethingNamesIt() throws {
         let cover = "https://music.example.com/cover/1"
         let store = store()
-        store.keep(album("a"), songs: [song(1, art: cover)], appending: false)
+        try store.keep(album("a"), songs: [song(1, art: cover)], appending: false)
         XCTAssertEqual(store.missingArt(), [cover])
         let temporary = parent.appendingPathComponent("cover")
         try Data("image".utf8).write(to: temporary)
         try store.takeArt(temporary, cover: cover)
         XCTAssertNotNil(store.localArt(for: cover))
         XCTAssertTrue(store.missingArt().isEmpty)
-        store.remove(collection: "a")
+        try store.remove(collection: "a")
         XCTAssertNil(store.localArt(for: cover))
     }
 
@@ -158,8 +161,8 @@ final class OfflineMusicTests: XCTestCase {
         let sharedCover = "https://music.example.com/cover/shared"
         let uniqueCover = "https://music.example.com/cover/unique"
         let first = store()
-        first.keep(album("a"), songs: [song(1, art: uniqueCover), song(2, art: sharedCover)], appending: false)
-        first.keep(album("b"), songs: [song(3, art: sharedCover)], appending: false)
+        try first.keep(album("a"), songs: [song(1, art: uniqueCover), song(2, art: sharedCover)], appending: false)
+        try first.keep(album("b"), songs: [song(3, art: sharedCover)], appending: false)
         XCTAssertEqual(first.missingArt(), [sharedCover, uniqueCover])
 
         for (name, cover) in [("shared", sharedCover), ("unique", uniqueCover)] {
@@ -174,7 +177,7 @@ final class OfflineMusicTests: XCTestCase {
 
         // Removing collection "a" discards uniqueCover from disk and the in-memory index,
         // while keeping sharedCover referenced by collection "b".
-        first.remove(collection: "a")
+        try first.remove(collection: "a")
         XCTAssertFalse(FileManager.default.fileExists(atPath: uniqueFile.path))
         XCTAssertNil(first.localArt(for: uniqueCover))
         XCTAssertNotNil(first.localArt(for: sharedCover))
@@ -187,7 +190,7 @@ final class OfflineMusicTests: XCTestCase {
         XCTAssertTrue(reloaded.missingArt().isEmpty)
 
         // removeAll clears the in-memory index as well as disk.
-        reloaded.removeAll()
+        try reloaded.removeAll()
         XCTAssertNil(reloaded.localArt(for: sharedCover))
         XCTAssertTrue(reloaded.snapshot().artByCoverURL.isEmpty)
     }
@@ -201,7 +204,7 @@ final class OfflineMusicTests: XCTestCase {
         let cover = "https://music.example.com/cover/album-1"
         let collection = DownloadCollection(id: "a", title: "Album A", subtitle: "Artist", artwork: cover, songIds: [])
         let store = store()
-        store.keep(collection, songs: [song(1, art: cover), song(2, art: cover)], appending: false)
+        try store.keep(collection, songs: [song(1, art: cover), song(2, art: cover)], appending: false)
         try deliver(1, to: store)
         let tmpCover = parent.appendingPathComponent("cover-a")
         try Data("webp".utf8).write(to: tmpCover)
@@ -218,7 +221,7 @@ final class OfflineMusicTests: XCTestCase {
         XCTAssertNil(snap.readyAudioByURL[url(2)])
         XCTAssertEqual(snap.artByCoverURL[cover], store.localArt(for: cover))
 
-        store.remove(collection: "a")
+        try store.remove(collection: "a")
         let cleared = store.snapshot(waitsForWifi: false)
         XCTAssertFalse(cleared.hasReadySongs)
         XCTAssertTrue(cleared.readyAudioByURL.isEmpty)
@@ -332,7 +335,7 @@ final class OfflineMusicTests: XCTestCase {
             id: "big-playlist", title: "Big Playlist", subtitle: "500 tracks",
             artwork: covers[0], songIds: songs.map(\.id)
         )
-        store.keep(playlist, songs: songs, appending: false)
+        try store.keep(playlist, songs: songs, appending: false)
         for (index, cover) in covers.enumerated() {
             let tmp = parent.appendingPathComponent("cover-\(index)")
             try Data("img".utf8).write(to: tmp)
@@ -351,17 +354,17 @@ final class OfflineMusicTests: XCTestCase {
 
     func testAuthFailuresResetSelectivelyAndRetryFailedResetsAllFailures() throws {
         let first = store()
-        first.keep(album("a"), songs: [song(1), song(2), song(3)], appending: false)
+        try first.keep(album("a"), songs: [song(1), song(2), song(3)], appending: false)
         try deliver(1, to: first)
-        first.failed(song: 2, from: url(2), because: .auth)
-        first.failed(song: 3, from: url(3), because: .space)
+        try first.failed(song: 2, from: url(2), because: .auth)
+        try first.failed(song: 3, from: url(3), because: .space)
 
         XCTAssertEqual(first.manifest.songs[2]?.state, .failed)
         XCTAssertEqual(first.manifest.songs[2]?.failure, .auth)
         XCTAssertEqual(first.manifest.songs[3]?.failure, .space)
 
         // Selective retry (used on open(owner:)) resets only .auth failures.
-        XCTAssertEqual(first.retryFailed(only: .auth), 1)
+        XCTAssertEqual(try first.retryFailed(only: .auth), 1)
         let afterAuthRetry = store()
         XCTAssertEqual(afterAuthRetry.manifest.songs[1]?.state, .ready)
         XCTAssertEqual(afterAuthRetry.manifest.songs[2]?.state, .waiting)
@@ -370,11 +373,241 @@ final class OfflineMusicTests: XCTestCase {
         XCTAssertEqual(afterAuthRetry.manifest.songs[3]?.failure, .space)
 
         // Full retryFailed resets remaining failed songs without touching ready ones.
-        XCTAssertEqual(afterAuthRetry.retryFailed(), 1)
+        XCTAssertEqual(try afterAuthRetry.retryFailed(), 1)
         let afterFullRetry = store()
         XCTAssertEqual(afterFullRetry.manifest.songs[1]?.state, .ready)
         XCTAssertEqual(afterFullRetry.manifest.songs[3]?.state, .waiting)
         XCTAssertNil(afterFullRetry.manifest.songs[3]?.failure)
+    }
+
+    func testBulkSpaceFailureTransitionsOnlyWaitingSongsAndPersistsAcrossReload() throws {
+        let first = store()
+        try first.keep(album("a"), songs: [song(1), song(2), song(3), song(4)], appending: false)
+        try deliver(1, to: first)
+        try first.failed(song: 2, from: url(2), because: .auth)
+
+        let transitioned = try first.failAllWaiting(because: .space)
+        XCTAssertEqual(transitioned, 2)
+        XCTAssertTrue(first.manifest.waiting.isEmpty)
+
+        let reloaded = store()
+        XCTAssertEqual(reloaded.manifest.songs[1]?.state, .ready)
+        XCTAssertNil(reloaded.manifest.songs[1]?.failure)
+        XCTAssertEqual(reloaded.manifest.songs[2]?.state, .failed)
+        XCTAssertEqual(reloaded.manifest.songs[2]?.failure, .auth)
+        XCTAssertEqual(reloaded.manifest.songs[3]?.state, .failed)
+        XCTAssertEqual(reloaded.manifest.songs[3]?.failure, .space)
+        XCTAssertEqual(reloaded.manifest.songs[4]?.state, .failed)
+        XCTAssertEqual(reloaded.manifest.songs[4]?.failure, .space)
+    }
+
+    func testSchedulerBoundsToDefaultMaxConcurrentAndHaltsCleanlyOnSpaceError() throws {
+        let first = store()
+        let tracks = (1...12).map { song($0) }
+        try first.keep(album("a"), songs: tracks, appending: false)
+
+        let wanted = Set(first.manifest.waiting.map { DownloadJob.song(owner: first.owner, id: $0.id, url: $0.url) })
+        var scheduler = DownloadScheduler()
+        XCTAssertEqual(scheduler.maxConcurrent, DownloadScheduler.defaultMaxConcurrent)
+        XCTAssertEqual(scheduler.maxConcurrent, 6)
+
+        scheduler.reconcile(wanted: wanted, active: [])
+        let batch = scheduler.takeNextBatch()
+        XCTAssertEqual(batch.count, DownloadScheduler.defaultMaxConcurrent)
+        XCTAssertEqual(scheduler.active.count, DownloadScheduler.defaultMaxConcurrent)
+        XCTAssertEqual(scheduler.pending.count, 6)
+        XCTAssertFalse(scheduler.hasPendingToStart)
+
+        // First active task hits a .space error: halt returns all active jobs to cancel, clears
+        // pending work, and bulk-fails every remaining waiting song.
+        let toCancel = scheduler.halt()
+        XCTAssertEqual(toCancel, Set(batch))
+        XCTAssertTrue(scheduler.active.isEmpty)
+        XCTAssertTrue(scheduler.pending.isEmpty)
+        XCTAssertFalse(scheduler.hasPendingToStart)
+        XCTAssertTrue(scheduler.takeNextBatch().isEmpty)
+
+        XCTAssertEqual(try first.failAllWaiting(because: .space), 12)
+        XCTAssertTrue(first.manifest.waiting.isEmpty)
+
+        // Cancelled tasks finishing afterward must not start any new pending jobs.
+        for cancelled in toCancel {
+            scheduler.complete(cancelled)
+            XCTAssertFalse(scheduler.hasPendingToStart)
+            XCTAssertTrue(scheduler.takeNextBatch().isEmpty)
+        }
+    }
+
+    func testIsOutOfSpaceErrorClassifiesOnlyStorageExhaustionErrors() {
+        let cocoaOutOfSpace = NSError(domain: NSCocoaErrorDomain, code: NSFileWriteOutOfSpaceError)
+        let posixOutOfSpace = NSError(domain: NSPOSIXErrorDomain, code: Int(ENOSPC))
+        let wrappedOutOfSpace = NSError(
+            domain: NSCocoaErrorDomain,
+            code: NSFileWriteUnknownError,
+            userInfo: [NSUnderlyingErrorKey: posixOutOfSpace]
+        )
+        let permissionDenied = NSError(domain: NSCocoaErrorDomain, code: NSFileWriteNoPermissionError)
+        let missingFile = NSError(domain: NSCocoaErrorDomain, code: NSFileNoSuchFileError)
+
+        XCTAssertTrue(DownloadStore.isOutOfSpaceError(cocoaOutOfSpace))
+        XCTAssertTrue(DownloadStore.isOutOfSpaceError(posixOutOfSpace))
+        XCTAssertTrue(DownloadStore.isOutOfSpaceError(wrappedOutOfSpace))
+        XCTAssertFalse(DownloadStore.isOutOfSpaceError(permissionDenied))
+        XCTAssertFalse(DownloadStore.isOutOfSpaceError(missingFile))
+    }
+
+    func testRemoveCollectionDeletesFilesBeforeSavingAndFallsBackOnAtomicOutOfSpace() throws {
+        let cover = "https://music.example.com/cover/delete-collection"
+        var failAtomicWithOutOfSpace = false
+        var observedAudioExistedDuringSave: Bool?
+        var observedArtExistedDuringSave: Bool?
+        var writeAttempts: [Bool] = []
+        var audioURLToCheck: URL?
+        var artURLToCheck: URL?
+
+        let first = store(manifestWriter: { data, url, atomic in
+            writeAttempts.append(atomic)
+            if let audioURL = audioURLToCheck {
+                observedAudioExistedDuringSave = FileManager.default.fileExists(atPath: audioURL.path)
+            }
+            if let artURL = artURLToCheck {
+                observedArtExistedDuringSave = FileManager.default.fileExists(atPath: artURL.path)
+            }
+            if failAtomicWithOutOfSpace && atomic {
+                throw NSError(domain: NSCocoaErrorDomain, code: NSFileWriteOutOfSpaceError)
+            }
+            try DownloadStore.defaultManifestWriter(data, url, atomic)
+        })
+
+        try first.keep(album("a"), songs: [song(1, art: cover), song(2, art: cover)], appending: false)
+        try deliver(1, to: first)
+        try deliver(2, to: first)
+        let tmpCover = parent.appendingPathComponent("cover-del-col")
+        try Data("image-bytes".utf8).write(to: tmpCover)
+        try first.takeArt(tmpCover, cover: cover)
+
+        audioURLToCheck = try XCTUnwrap(first.localAudio(for: url(1)))
+        artURLToCheck = try XCTUnwrap(first.localArt(for: cover))
+        writeAttempts.removeAll()
+        failAtomicWithOutOfSpace = true
+
+        try first.remove(collection: "a")
+
+        XCTAssertEqual(observedAudioExistedDuringSave, false)
+        XCTAssertEqual(observedArtExistedDuringSave, false)
+        XCTAssertEqual(writeAttempts, [true, false])
+
+        // Reloading must not re-queue the deleted songs.
+        let reloaded = store()
+        XCTAssertTrue(reloaded.manifest.songs.isEmpty)
+        XCTAssertTrue(reloaded.manifest.collections.isEmpty)
+        XCTAssertTrue(reloaded.manifest.waiting.isEmpty)
+    }
+
+    func testRemoveSongDeletesFilesBeforeSavingAndFallsBackOnAtomicOutOfSpace() throws {
+        var failAtomicWithENOSPC = false
+        var observedAudioExistedDuringSave: Bool?
+        var writeAttempts: [Bool] = []
+        var audioURLToCheck: URL?
+
+        let first = store(manifestWriter: { data, url, atomic in
+            writeAttempts.append(atomic)
+            if let audioURL = audioURLToCheck {
+                observedAudioExistedDuringSave = FileManager.default.fileExists(atPath: audioURL.path)
+            }
+            if failAtomicWithENOSPC && atomic {
+                throw NSError(domain: NSPOSIXErrorDomain, code: Int(ENOSPC))
+            }
+            try DownloadStore.defaultManifestWriter(data, url, atomic)
+        })
+
+        try first.keep(album("songs"), songs: [song(1), song(2)], appending: false)
+        try deliver(1, to: first)
+        try deliver(2, to: first)
+
+        audioURLToCheck = try XCTUnwrap(first.localAudio(for: url(1)))
+        writeAttempts.removeAll()
+        failAtomicWithENOSPC = true
+
+        try first.remove(song: 1)
+
+        XCTAssertEqual(observedAudioExistedDuringSave, false)
+        XCTAssertEqual(writeAttempts, [true, false])
+
+        let reloaded = store()
+        XCTAssertNil(reloaded.manifest.songs[1])
+        XCTAssertEqual(reloaded.manifest.songs[2]?.state, .ready)
+        XCTAssertTrue(reloaded.manifest.waiting.isEmpty)
+    }
+
+    func testNonAtomicFallbackSkipsWhenManifestGrowsOrErrorIsNotOutOfSpace() throws {
+        var simulatedError: NSError?
+        var writeAttempts: [Bool] = []
+
+        let first = store(manifestWriter: { data, url, atomic in
+            writeAttempts.append(atomic)
+            if let error = simulatedError, atomic {
+                throw error
+            }
+            try DownloadStore.defaultManifestWriter(data, url, atomic)
+        })
+
+        try first.keep(album("a"), songs: [song(1)], appending: false)
+        try deliver(1, to: first)
+
+        // Adding songs grows manifest.json beyond existingFileSize -> must NOT fall back to non-atomic.
+        writeAttempts.removeAll()
+        simulatedError = NSError(domain: NSCocoaErrorDomain, code: NSFileWriteOutOfSpaceError)
+        XCTAssertThrowsError(try first.keep(album("b"), songs: [song(2), song(3)], appending: false)) { error in
+            XCTAssertTrue(DownloadStore.isOutOfSpaceError(error))
+        }
+        XCTAssertEqual(writeAttempts, [true])
+
+        // Non-space error even when the manifest shrinks -> must NOT fall back to non-atomic.
+        let second = store("server|other", manifestWriter: { data, url, atomic in
+            writeAttempts.append(atomic)
+            if let error = simulatedError, atomic {
+                throw error
+            }
+            try DownloadStore.defaultManifestWriter(data, url, atomic)
+        })
+        simulatedError = nil
+        try second.keep(album("a"), songs: [song(1)], appending: false)
+        try deliver(1, to: second)
+
+        writeAttempts.removeAll()
+        simulatedError = NSError(domain: NSCocoaErrorDomain, code: NSFileWriteNoPermissionError)
+        XCTAssertThrowsError(try second.remove(collection: "a")) { error in
+            let nsError = error as NSError
+            XCTAssertEqual(nsError.domain, NSCocoaErrorDomain)
+            XCTAssertEqual(nsError.code, NSFileWriteNoPermissionError)
+        }
+        XCTAssertEqual(writeAttempts, [true])
+    }
+
+    func testSaveFailurePropagatesToCallersInsteadOfFailingSilently() throws {
+        var alwaysFail = false
+        let first = store(manifestWriter: { data, url, atomic in
+            if alwaysFail {
+                throw NSError(domain: NSCocoaErrorDomain, code: NSFileWriteOutOfSpaceError)
+            }
+            try DownloadStore.defaultManifestWriter(data, url, atomic)
+        })
+
+        try first.keep(album("a"), songs: [song(1), song(2)], appending: false)
+        try deliver(1, to: first)
+
+        alwaysFail = true
+
+        XCTAssertThrowsError(try first.remove(song: 1)) { error in
+            XCTAssertTrue(DownloadStore.isOutOfSpaceError(error))
+        }
+        XCTAssertThrowsError(try first.remove(collection: "a")) { error in
+            XCTAssertTrue(DownloadStore.isOutOfSpaceError(error))
+        }
+        XCTAssertThrowsError(try first.keep(album("b"), songs: [song(3)], appending: false)) { error in
+            XCTAssertTrue(DownloadStore.isOutOfSpaceError(error))
+        }
     }
 
     func testServerOriginNormalizationAndOwnerOriginMatching() throws {
@@ -423,7 +656,7 @@ final class OfflineMusicTests: XCTestCase {
         let ownerA = "https://a.example.com|user-1"
 
         let first = store(ownerA)
-        first.keep(album("a"), songs: [song(1)], appending: false)
+        try first.keep(album("a"), songs: [song(1)], appending: false)
         try deliver(1, to: first)
 
         let snapA = first.snapshot()
