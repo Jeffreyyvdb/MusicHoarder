@@ -513,6 +513,7 @@ describe('LoadErrorState adoption and live status wiring across views', () => {
     expect(lyricsPanel).toContain("channel: 'lyrics-error'");
     expect(lyricsPanel).toContain("politeness: 'assertive'");
     expect(lyricsPanel).toContain("channel: 'lyrics-recheck'");
+    expect(lyricsPanel).toContain("channel: 'lyrics-recheck-error'");
 
     const sharePage = readSrc('routes/share/[token]/+page.svelte');
     expect(sharePage).toContain("channel: 'share-lyrics-load'");
