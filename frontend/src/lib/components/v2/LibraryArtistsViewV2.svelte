@@ -161,8 +161,22 @@
     <EmptyState
       icon={Search}
       title={`No results for “${query.trim()}”`}
-      hint="Check the spelling or try another search."
-      action={{ label: 'Clear search', onclick: () => (query = '') }}
+      hint={unreleased.active
+        ? 'Nothing matches both the search and the filters.'
+        : 'Check the spelling or try another search.'}
+      action={unreleased.active
+        ? { label: 'Clear filters', onclick: () => (unreleased.only = false) }
+        : { label: 'Clear search', onclick: () => (query = '') }}
+      secondaryActions={unreleased.active
+        ? [{ label: 'Clear search', onclick: () => (query = '') }]
+        : undefined}
+    />
+  {:else if unreleased.active}
+    <EmptyState
+      icon={Users}
+      title="No unreleased artists"
+      hint="Unreleased only is active. Show all artists to see your full library."
+      action={{ label: 'Show all artists', onclick: () => (unreleased.only = false) }}
     />
   {:else}
     <EmptyState
