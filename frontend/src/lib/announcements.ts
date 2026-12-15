@@ -25,6 +25,12 @@ export function versionUpdateAnnouncement(version: string): string {
   return `MusicHoarder ${version} is available.`;
 }
 
+export function offlineDownloadsAnnouncement(): string {
+  return 'You’re offline. Play your downloaded music without a connection.';
+}
+
+export { playbackTransferAnnouncement } from '#lib/playback-sync/session.ts';
+
 function summarizeChatMessage(message: ChatMessage): string {
   const raw =
     message.text?.trim() ||
@@ -213,16 +219,40 @@ export function albumGradeAnnouncement(grade: {
   return 'Grading complete.';
 }
 
+export type SearchStatusAnnouncementOptions = {
+  query: string;
+  shown: number;
+  total: number;
+  singular: string;
+  plural: string;
+};
+
+/**
+ * Format a polite search/filter status message for screen readers:
+ * - Cleared query (`query.trim() === ''`): announces restored total (or `''` when total <= 0).
+ * - Zero matches: `No <plural> match "<query>".`
+ * - Non-zero matches: `<shown> <singular|plural> matching "<query>".`
+ */
+export function searchStatusAnnouncement({
+  query,
+  shown,
+  total,
+  singular,
+  plural
+}: SearchStatusAnnouncementOptions): string {
+  const trimmed = query.trim();
+  if (!trimmed) {
+    if (total <= 0) return '';
+    return `Showing all ${total.toLocaleString()} ${total === 1 ? singular : plural}.`;
+  }
+  if (shown === 0) return `No ${plural} match "${trimmed}".`;
+  return `${shown.toLocaleString()} ${shown === 1 ? singular : plural} matching "${trimmed}".`;
+}
+
 export function peoplePickerStatusAnnouncement(
   query: string,
   shown: number,
   total: number
 ): string {
-  const trimmed = query.trim();
-  if (!trimmed) {
-    if (total <= 0) return '';
-    return `Showing all ${total.toLocaleString()} ${total === 1 ? 'person' : 'people'}.`;
-  }
-  if (shown === 0) return `No people match "${trimmed}".`;
-  return `${shown.toLocaleString()} ${shown === 1 ? 'person' : 'people'} matching "${trimmed}".`;
+  return searchStatusAnnouncement({ query, shown, total, singular: 'person', plural: 'people' });
 }

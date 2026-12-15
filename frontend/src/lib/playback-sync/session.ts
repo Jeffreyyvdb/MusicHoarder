@@ -305,6 +305,12 @@ export function transferPlace(name: string | null | undefined, sameBrowser: bool
   return devicePlatform(trimmed) ?? trimmed;
 }
 
+/** Button-free screen-reader announcement copy for playback transfer and remote status lines. */
+export function playbackTransferAnnouncement(statusLine: string | null | undefined): string | null {
+  const trimmed = statusLine?.trim();
+  return trimmed ? trimmed : null;
+}
+
 /**
  * Picking a session up here: the queue resolved against this device's library — every row it
  * holds, built or not (the web's whole `/songs` list, Android's whole `/songs` dump), so the two

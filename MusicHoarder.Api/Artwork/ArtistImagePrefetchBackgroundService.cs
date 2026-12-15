@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using MusicHoarder.Api.BackgroundWork;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Providers;
@@ -44,7 +45,7 @@ public sealed class ArtistImagePrefetchBackgroundService(
         }
 
         // Let startup (migrations, the first scan) settle before reading catalogs.
-        if (!await DelayAsync(TimeSpan.FromSeconds(30), stoppingToken)) return;
+        if (!await BackgroundDelay.DelayAsync(TimeSpan.FromSeconds(30), stoppingToken)) return;
 
         var lastSweep = DateTime.MinValue;
         while (!stoppingToken.IsCancellationRequested)
@@ -91,7 +92,7 @@ public sealed class ArtistImagePrefetchBackgroundService(
                     prefetcher.Release(name);
                 }
 
-                if (!await DelayAsync(FetchInterval, stoppingToken)) return;
+                if (!await BackgroundDelay.DelayAsync(FetchInterval, stoppingToken)) return;
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -141,18 +142,5 @@ public sealed class ArtistImagePrefetchBackgroundService(
 
         if (enqueued > 0)
             logger.LogInformation("Artist image sweep enqueued {Count} portraits (queue now {Pending})", enqueued, prefetcher.PendingCount);
-    }
-
-    private static async Task<bool> DelayAsync(TimeSpan delay, CancellationToken ct)
-    {
-        try
-        {
-            await Task.Delay(delay, ct);
-            return true;
-        }
-        catch (OperationCanceledException)
-        {
-            return false;
-        }
     }
 }

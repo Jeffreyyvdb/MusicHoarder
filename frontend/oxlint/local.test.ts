@@ -570,3 +570,73 @@ describe('no-color-only-inline-link in .svelte markup', () => {
     expect(problems.every((p) => p.includes('mh-inline-link'))).toBe(true);
   });
 });
+
+describe('no-unguarded-aria-controls in .svelte markup', () => {
+  it('flags static and dynamic unguarded aria-controls pointing to {#if}-mounted targets', () => {
+    const source = [
+      '<button type="button" aria-expanded={serverOpen} aria-controls="sidebar-server-menu">Server</button>',
+      '{#if serverOpen}<div id="sidebar-server-menu">Menu</div>{/if}',
+      '{#snippet disclosure()}',
+      '  <button type="button" aria-expanded={expanded} aria-controls={compareId}>Compare</button>',
+      '{/snippet}',
+      '{#if expanded}<div id={compareId}>Panel</div>{/if}'
+    ].join('\n');
+
+    const problems = checkSvelteMarkup('Disclosure.svelte', source);
+    expect(problems.map((p) => p.split(': ').slice(0, 2).join(': '))).toEqual([
+      'Disclosure.svelte:1:50: local(no-unguarded-aria-controls)',
+      'Disclosure.svelte:4:50: local(no-unguarded-aria-controls)'
+    ]);
+    expect(problems.every((p) => p.includes('disclosureProps'))).toBe(true);
+  });
+
+  it('allows disclosureProps spreads, guarded ternaries/logical expressions, always-mounted targets, and cross-component targets', () => {
+    const source = [
+      '<button type="button" {...disclosureProps(serverOpen, "sidebar-server-menu")}>Server</button>',
+      '{#if serverOpen}<div id="sidebar-server-menu">Menu</div>{/if}',
+      '<button type="button" aria-expanded={open} aria-controls={open ? menuId : undefined}>Theme</button>',
+      '{#if open}<div id={menuId}>Options</div>{/if}',
+      '<button type="button" aria-expanded={open} aria-controls={open && panelId}>Info</button>',
+      '{#if open}<div id={panelId}>Details</div>{/if}',
+      '<ul id="always-mounted"></ul>',
+      '<button type="button" aria-expanded={more} aria-controls="always-mounted">More</button>',
+      '{#if items.length > 0}',
+      '  <CatalogTrackRows id="catalog-artist-popular-list" />',
+      '  {#if items.length > 5}',
+      '    <button type="button" aria-expanded={expanded} aria-controls="catalog-artist-popular-list">See more</button>',
+      '  {/if}',
+      '{/if}',
+      '<button type="button" aria-controls={sidebar.contentId}>Toggle sidebar</button>'
+    ].join('\n');
+
+    expect(checkSvelteMarkup('Valid.svelte', source)).toEqual([]);
+  });
+});
+
+describe('no-coarse-only-target-expansion in .svelte markup', () => {
+  const source = [
+    '<button type="button" class="relative inline-flex items-center px-2.5 py-0.5 text-xs pointer-coarse:after:absolute pointer-coarse:after:-inset-y-2.5">Clear</button>',
+    '<a href="/docs" class="inline-flex items-center text-nav pointer-coarse:min-h-11">Docs</a>',
+    '<button type="button" class="mh-target-min relative pointer-coarse:after:absolute pointer-coarse:after:-inset-y-2.5">Clear</button>',
+    '<a href="/docs" class="hidden md:mh-target-min pointer-coarse:min-h-11">Docs</a>',
+    '<button type="button" class="min-h-6 pointer-coarse:after:absolute pointer-coarse:after:-inset-y-2">Sort</button>',
+    '<button type="button" class="h-8 rounded-full px-3 pointer-coarse:h-11">Play</button>',
+    '<p>Read <a href="/compose" class="inline-flex items-center pointer-coarse:min-h-11">compose</a>.</p>',
+    '<button type="button" class="min-h-5 pointer-coarse:after:absolute pointer-coarse:after:-inset-y-2">Too short</button>'
+  ].join('\n');
+
+  it('reports interactive elements expanding only under pointer-coarse without >=24px desktop target', () => {
+    expect(
+      checkSvelteMarkup('Controls.svelte', source).map((p) => p.split(': ').slice(0, 2).join(': '))
+    ).toEqual([
+      'Controls.svelte:1:1: local(no-coarse-only-target-expansion)',
+      'Controls.svelte:2:1: local(no-coarse-only-target-expansion)',
+      'Controls.svelte:8:1: local(no-coarse-only-target-expansion)'
+    ]);
+  });
+
+  it('mentions mh-target-min in the diagnostic message', () => {
+    const problems = checkSvelteMarkup('Controls.svelte', source);
+    expect(problems.every((p) => p.includes('mh-target-min'))).toBe(true);
+  });
+});

@@ -16,10 +16,12 @@ import {
   incomingChatAnnouncement,
   libraryOfflineAnnouncement,
   musicVideoAuditAnnouncement,
+  offlineDownloadsAnnouncement,
   peoplePickerStatusAnnouncement,
   pipelineActivityFailureAnnouncement,
   pipelineActivityMilestoneAnnouncement,
   pipelineStateAnnouncement,
+  playbackTransferAnnouncement,
   qualityGradingErrorAnnouncement,
   qualityListAnnouncement,
   quoteJumpAnnouncement,
@@ -109,41 +111,25 @@ describe('Alert component role alignment', () => {
 });
 
 describe('PageToolbarV2 status region', () => {
-  it('announces explicit statusText even when matches.shown === matches.total', () => {
-    const { body } = render(PageToolbarV2, {
-      props: {
-        title: 'Discover',
-        matches: { shown: 4, total: 4 },
-        statusText: '4 playlists matching "ambient".'
-      }
-    });
-    expect(body).toContain(
-      '<span class="sr-only" role="status" aria-live="polite" aria-atomic="true">4 playlists matching "ambient".</span>'
-    );
-  });
-
-  it('falls back to matchCount when statusText is omitted and shown differs from total', () => {
+  it('renders filtered match counts visually without a competing role="status" live region', () => {
     const { body } = render(PageToolbarV2, {
       props: {
         title: 'Tracks',
         matches: { shown: 3, total: 10 }
       }
     });
-    expect(body).toMatch(
-      /<span class="sr-only" role="status" aria-live="polite" aria-atomic="true">3 of 10<\/span>/
-    );
+    expect(body).toContain('3 of 10');
+    expect(body).not.toContain('role="status"');
   });
 
-  it('renders an empty persistent role="status" region when neither statusText nor filtered matches apply', () => {
+  it('omits role="status" when matches are unfiltered so liveAnnouncer is the single polite live region', () => {
     const { body } = render(PageToolbarV2, {
       props: {
         title: 'Discover',
         matches: { shown: 10, total: 10 }
       }
     });
-    expect(body).toMatch(
-      /<span class="sr-only" role="status" aria-live="polite" aria-atomic="true"><\/span>/
-    );
+    expect(body).not.toContain('role="status"');
   });
 });
 
@@ -897,5 +883,155 @@ describe('LoadErrorState adoption and live status wiring across views', () => {
     expect(peoplePicker).toMatch(
       /<EmptyState[\s\S]*?role=\{null\}[\s\S]*?title="No one by that name"/
     );
+  });
+
+  it('wires useSearchStatusAnnouncer across all nine search views and mutes search-miss EmptyState roles', () => {
+    const views: { path: string; channels: string[]; emptyStatePattern?: RegExp }[] = [
+      {
+        path: 'lib/components/v2/LibraryTracksViewV2.svelte',
+        channels: ['library-tracks-search'],
+        emptyStatePattern: /<EmptyState[\s\S]*?role=\{null\}[\s\S]*?No results for/
+      },
+      {
+        path: 'lib/components/v2/LibraryAlbumsViewV2.svelte',
+        channels: ['library-albums-search'],
+        emptyStatePattern: /<EmptyState[\s\S]*?role=\{null\}[\s\S]*?No results for/
+      },
+      {
+        path: 'lib/components/v2/LibraryArtistsViewV2.svelte',
+        channels: ['library-artists-search'],
+        emptyStatePattern: /<EmptyState[\s\S]*?role=\{null\}[\s\S]*?No results for/
+      },
+      {
+        path: 'lib/components/v2/YourLibraryV2.svelte',
+        channels: ['your-library-search'],
+        emptyStatePattern: /<EmptyState[\s\S]*?role=\{null\}[\s\S]*?No results for/
+      },
+      {
+        path: 'lib/components/v2/PlaylistsV2.svelte',
+        channels: ['playlists-search'],
+        emptyStatePattern: /<EmptyState[\s\S]*?role=\{null\}[\s\S]*?No results for/
+      },
+      {
+        path: 'lib/components/v2/DiscoverV2.svelte',
+        channels: ['discover-search']
+      },
+      {
+        path: 'routes/(app)/directories/+page.svelte',
+        channels: ['directories-search'],
+        emptyStatePattern:
+          /<EmptyState[\s\S]*?role=\{query\.trim\(\) \? null : undefined\}[\s\S]*?No matching folders/
+      },
+      {
+        path: 'routes/(app)/spotify/+page.svelte',
+        channels: ['spotify-liked-search', 'spotify-playlists-search'],
+        emptyStatePattern: /<EmptyState[\s\S]*?role=\{null\}[\s\S]*?No matching playlists/
+      },
+      {
+        path: 'lib/components/spotify/PlaylistDetailView.svelte',
+        channels: ['spotify-playlist-tracks-search'],
+        emptyStatePattern: /<EmptyState[\s\S]*?role=\{null\}[\s\S]*?No matching tracks/
+      }
+    ];
+
+    for (const view of views) {
+      const src = readSrc(view.path);
+      expect(src, `${view.path} should import useSearchStatusAnnouncer`).toContain(
+        'useSearchStatusAnnouncer'
+      );
+      for (const channel of view.channels) {
+        expect(src, `${view.path} should announce on channel ${channel}`).toContain(
+          `channel: '${channel}'`
+        );
+      }
+      if (view.emptyStatePattern) {
+        expect(src, `${view.path} should mute search-miss EmptyState role`).toMatch(
+          view.emptyStatePattern
+        );
+      }
+    }
+
+    const spotifyPage = readSrc('routes/(app)/spotify/+page.svelte');
+    expect(spotifyPage).toMatch(/<EmptyState[\s\S]*?role=\{null\}[\s\S]*?No matches on this page/);
+  });
+
+  it('formats playback transfer and offline downloads announcements without button chrome', () => {
+    const offline = offlineDownloadsAnnouncement();
+    expect(offline).toBe('You’re offline. Play your downloaded music without a connection.');
+    expect(offline).not.toContain('Open Downloads');
+
+    expect(playbackTransferAnnouncement('Switching to Safari on iPhone…')).toBe(
+      'Switching to Safari on iPhone…'
+    );
+    expect(playbackTransferAnnouncement('  Playing on MacBook  ')).toBe('Playing on MacBook');
+    expect(playbackTransferAnnouncement('   ')).toBeNull();
+    expect(playbackTransferAnnouncement(null)).toBeNull();
+    expect(playbackTransferAnnouncement(undefined)).toBeNull();
+  });
+
+  it('removes aria-live from device buttons in MiniPlayer and TrackPanel while keeping aria-busy, and routes offline downloads banner in (app)/+layout.svelte through liveAnnouncer', () => {
+    const miniPlayer = readSrc('lib/components/MiniPlayer.svelte');
+    expect(miniPlayer).not.toContain('aria-live={transferring');
+    expect(miniPlayer.match(/aria-busy=\{transferring \? 'true' : undefined\}/g)).toHaveLength(2);
+    for (const button of miniPlayer.match(/<button[\s\S]*?<\/button>/g) ?? []) {
+      expect(button).not.toContain('aria-live=');
+    }
+
+    const trackPanel = readSrc('lib/components/file-browser/TrackPanel.svelte');
+    expect(trackPanel).toContain("aria-busy={transferring ? 'true' : undefined}");
+    expect(trackPanel).not.toContain('aria-live="polite"');
+    for (const button of trackPanel.match(/<button[\s\S]*?<\/button>/g) ?? []) {
+      expect(button).not.toContain('aria-live=');
+    }
+
+    const appLayout = readSrc('routes/(app)/+layout.svelte');
+    expect(appLayout).not.toContain('role="status"');
+    expect(appLayout).toContain('offlineDownloadsAnnouncement()');
+    expect(appLayout).toContain("channel: 'banner-offline-downloads'");
+    expect(appLayout).toContain("politeness: 'polite'");
+    expect(appLayout).toContain('let lastAnnounced: string | null = null;');
+  });
+
+  it('announces offline downloads status once on activation and resets the guard without clearing unrelated live messages', () => {
+    liveAnnouncer.reset();
+    let lastAnnounced: string | null = null;
+    const syncOfflineBanner = (show: boolean) => {
+      if (!show) {
+        lastAnnounced = null;
+        return;
+      }
+      const message = offlineDownloadsAnnouncement();
+      if (message === lastAnnounced) return;
+      lastAnnounced = message;
+      liveAnnouncer.announce(message, {
+        politeness: 'polite',
+        channel: 'banner-offline-downloads'
+      });
+    };
+
+    const announceSpy = vi.spyOn(liveAnnouncer, 'announce');
+    syncOfflineBanner(false);
+    expect(liveAnnouncer.politeMessage).toBe('');
+    expect(announceSpy).not.toHaveBeenCalled();
+
+    syncOfflineBanner(true);
+    syncOfflineBanner(true);
+    expect(liveAnnouncer.politeMessage).toBe(
+      'You’re offline. Play your downloaded music without a connection.'
+    );
+    expect(announceSpy).toHaveBeenCalledTimes(1);
+
+    liveAnnouncer.announce('Other channel status', {
+      politeness: 'polite',
+      channel: 'other-channel'
+    });
+    syncOfflineBanner(false);
+    expect(liveAnnouncer.politeMessage).toBe('Other channel status');
+
+    syncOfflineBanner(true);
+    expect(liveAnnouncer.politeMessage).toBe(
+      'You’re offline. Play your downloaded music without a connection.'
+    );
+    expect(announceSpy).toHaveBeenCalledTimes(3);
   });
 });

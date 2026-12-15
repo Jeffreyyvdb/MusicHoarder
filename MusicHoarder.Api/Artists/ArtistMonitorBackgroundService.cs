@@ -29,7 +29,7 @@ public sealed class ArtistMonitorBackgroundService(
         }
 
         // Let startup (migrations, the first scan) settle before reading catalogs.
-        if (!await DelayAsync(TimeSpan.FromMinutes(2), stoppingToken)) return;
+        if (!await BackgroundDelay.DelayAsync(TimeSpan.FromMinutes(2), stoppingToken)) return;
 
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -67,21 +67,8 @@ public sealed class ArtistMonitorBackgroundService(
 
             var waited = providerRegistry is not null
                 ? await providerRegistry.WaitForChangeOrDelayAsync(ProviderCategory.ArtistDiscography, interval, stoppingToken, observedChange)
-                : await DelayAsync(interval, stoppingToken);
+                : await BackgroundDelay.DelayAsync(interval, stoppingToken);
             if (!waited) return;
-        }
-    }
-
-    private static async Task<bool> DelayAsync(TimeSpan delay, CancellationToken ct)
-    {
-        try
-        {
-            await Task.Delay(delay, ct);
-            return true;
-        }
-        catch (OperationCanceledException)
-        {
-            return false;
         }
     }
 }

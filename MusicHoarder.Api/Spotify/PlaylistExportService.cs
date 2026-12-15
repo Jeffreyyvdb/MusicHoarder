@@ -111,6 +111,7 @@ public sealed class PlaylistExportService(
         // playlist mutations and local library exports never stall behind network I/O or matching.
         var prepared = new List<PreparedCollection>();
         var confirmedMissing = new List<Subscription>();
+        TrackIndex? trackIndex = null;
 
         foreach (var sub in subscriptions)
         {
@@ -157,7 +158,10 @@ public sealed class PlaylistExportService(
                 continue;
             }
 
-            var entries = await ResolveEntriesAsync(tracks, ct);
+            if (tracks.Count > 0)
+                trackIndex ??= await comparison.LoadTrackIndexAsync(ct);
+
+            var entries = await ResolveEntriesAsync(tracks, trackIndex, ct);
             prepared.Add(new PreparedCollection(sub.Id, sub.Kind, sub.SpotifyPlaylistId, name, tracks.Count, entries));
         }
 
@@ -474,13 +478,16 @@ public sealed class PlaylistExportService(
     /// fresh via the comparison matcher (the cache can be stale as songs get built), keeps only
     /// confident <see cref="ComparisonMatchStatus.InLibrary"/> matches that are actually built.
     /// </summary>
-    private async Task<List<M3uEntry>> ResolveEntriesAsync(IReadOnlyList<SpotifyTrackItem> tracks, CancellationToken ct)
+    private async Task<List<M3uEntry>> ResolveEntriesAsync(
+        IReadOnlyList<SpotifyTrackItem> tracks,
+        TrackIndex? trackIndex,
+        CancellationToken ct)
     {
         if (tracks.Count == 0)
             return [];
 
         var matches = await comparison.UpsertMatchesForTracksAsync(
-            tracks, SpotifyLibraryComparisonService.SourcePlaylistExport, ct);
+            tracks, SpotifyLibraryComparisonService.SourcePlaylistExport, trackIndex, ct);
 
         var matchedSongIds = matches.Values
             .Where(m => string.Equals(m.MatchStatus, nameof(ComparisonMatchStatus.InLibrary), StringComparison.OrdinalIgnoreCase)

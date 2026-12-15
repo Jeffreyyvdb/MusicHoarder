@@ -37,11 +37,6 @@ export function reasonFor(
   return { key: 'below_threshold', label: 'Needs review', tint: 'info' };
 }
 
-/** "82%" for 0.82; null when confidence is unknown. */
-export function confidencePercent(track: Pick<ApiSong, 'matchConfidence'>): string | null {
-  return track.matchConfidence != null ? `${Math.round(track.matchConfidence * 100)}%` : null;
-}
-
 /** Friendly source label for a provider name (handles backend enum + demo names). */
 export function providerLabel(name: string | null | undefined): string {
   switch (name) {

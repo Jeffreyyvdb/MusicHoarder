@@ -293,14 +293,14 @@ internal sealed class TrackIndexEntry
     }
 }
 
-internal sealed class TrackIndex
+public sealed class TrackIndex
 {
     /// <summary>
     /// The index of <paramref name="ownerId"/>'s live songs. Filters by owner explicitly and bypasses the
     /// ambient query filter: its callers run in background work, where the request's user is gone and the
     /// filter would fall back to <see cref="Guid.Empty"/>, match no song and so match nothing.
     /// </summary>
-    public static async Task<TrackIndex> LoadAsync(MusicHoarderDbContext db, Guid ownerId, CancellationToken ct)
+    internal static async Task<TrackIndex> LoadAsync(MusicHoarderDbContext db, Guid ownerId, CancellationToken ct)
     {
         var tracks = await db.Songs
             .IgnoreQueryFilters()
@@ -321,9 +321,9 @@ internal sealed class TrackIndex
 
     private ArtistFuzzyGroup[]? _artistGroups;
 
-    public IReadOnlyList<TrackIndexEntry> Entries { get; }
-    public Dictionary<string, List<TrackIndexEntry>> BySpotifyId { get; }
-    public Dictionary<string, List<TrackIndexEntry>> ByNormalizedArtistTitle { get; }
+    internal IReadOnlyList<TrackIndexEntry> Entries { get; }
+    internal Dictionary<string, List<TrackIndexEntry>> BySpotifyId { get; }
+    internal Dictionary<string, List<TrackIndexEntry>> ByNormalizedArtistTitle { get; }
     internal bool HasArtistGroups => _artistGroups is not null;
 
     /// <summary>
@@ -334,7 +334,7 @@ internal sealed class TrackIndex
     internal IReadOnlyList<ArtistFuzzyGroup> ArtistGroups =>
         _artistGroups ?? LazyInitializer.EnsureInitialized(ref _artistGroups, BuildArtistGroups);
 
-    public TrackIndex(IReadOnlyList<TrackIndexEntry> entries)
+    internal TrackIndex(IReadOnlyList<TrackIndexEntry> entries)
     {
         Entries = entries;
 

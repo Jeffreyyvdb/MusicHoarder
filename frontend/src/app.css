@@ -150,8 +150,9 @@
   --secondary-hover: rgb(120 120 128 / 0.24);
   --secondary-foreground: #000000;
   --muted: rgb(118 118 128 / 0.12);
-  /* 6.35:1 on white, 5.69 on grouped, 4.97 on a --muted field over grouped. */
-  --muted-foreground: #5f5f64;
+  /* 7.18:1 on white, 6.44 on grouped, 5.63 on --muted over grouped, 5.38 on --secondary over
+     grouped, 5.08 on worst-case light --chrome. */
+  --muted-foreground: #57575c;
   /* Tertiary text — the one step below --muted-foreground, replacing the old opacity ladder
      (opacity multiplied an already-muted grey down to 1.8–3.5:1). 5.23:1 on white, 4.69 on
      grouped. Never on a fill: 4.09 on --muted over grouped. */
@@ -188,7 +189,7 @@
   --chart-1: oklch(0.5 0.17 145);
   --chart-2: oklch(0.55 0.14 200);
   --chart-3: oklch(0.5 0.14 280);
-  --chart-4: oklch(0.65 0.14 60);
+  --chart-4: oklch(0.58 0.14 60);
   --chart-5: oklch(0.55 0.16 330);
   --radius: 0.625rem;
   --sidebar: #f5f5f7;
@@ -203,7 +204,7 @@
   --surface-sunken: #f2f2f7;
   /* Glass for the controls that float (tab bar, search circle, mini player, bar-item circles,
      bottom decision toolbars) — see .mh-chrome below. The fill is opaque enough that the worst
-     case (over a black cover) keeps the tint at 4.75:1 and muted text at 4.49. */
+     case (over a black cover) keeps the tint at 4.75:1 and muted text at 5.08. */
   --chrome: rgb(255 255 255 / 0.85);
   --chrome-rim: rgb(0 0 0 / 0.08);
   --chrome-solid: #f9f9f9;
@@ -242,8 +243,9 @@
   --secondary-hover: rgb(120 120 128 / 0.4);
   --secondary-foreground: #ffffff;
   --muted: rgb(118 118 128 / 0.24);
-  /* 8.16:1 on black, 6.61 on #1C1C1E, 5.42 on #2C2C2E. */
-  --muted-foreground: #a1a1a6;
+  /* 10.28:1 on black, 8.33 on #1C1C1E, 6.82 on #2C2C2E; 6.29 on --muted over #1C1C1E, 5.23 over
+     #2C2C2E; 5.59 on --secondary over #1C1C1E, 4.72 over #2C2C2E. */
+  --muted-foreground: #b5b5ba;
   /* 6.44:1 on black, 5.22 on #1C1C1E — but 4.27 on #2C2C2E, so [data-elevated] lifts it. */
   --muted-foreground-dim: #8e8e93;
   --accent: rgb(118 118 128 / 0.18);
@@ -271,9 +273,9 @@
   --ring-destructive: #ff6961;
   --chart-1: oklch(0.65 0.2 145);
   --chart-2: oklch(0.6 0.15 200);
-  --chart-3: oklch(0.55 0.15 280);
+  --chart-3: oklch(0.67 0.15 280);
   --chart-4: oklch(0.7 0.15 60);
-  --chart-5: oklch(0.6 0.18 330);
+  --chart-5: oklch(0.68 0.18 330);
   --sidebar: #1c1c1e;
   --sidebar-foreground: #ffffff;
   --sidebar-primary: #2fbd55;
@@ -283,7 +285,7 @@
   --sidebar-border: #2c2c2e;
   --sidebar-ring: #2fbd55;
   --surface-sunken: #1c1c1e;
-  /* Over a white cover (worst case): tint 4.81:1, muted 4.60, label 11.84 — without the tab bar's
+  /* Over a white cover (worst case): tint 4.81:1, muted 5.80, label 11.84 — without the tab bar's
      selection lozenge, which lightens the backdrop under the active label (see --tab-active). */
   --chrome: rgb(28 28 30 / 0.88);
   --chrome-rim: rgb(255 255 255 / 0.14);
@@ -348,8 +350,8 @@
     --switch-off: rgb(120 120 128 / 0.5);
   }
   .dark {
-    /* 12.47:1 on black, 8.28 on #2C2C2E. */
-    --muted-foreground: #c7c7cc;
+    /* 16.73:1 on black, 11.10 on #2C2C2E, 6.82 on --muted and 5.62 on --secondary over #2C2C2E. */
+    --muted-foreground: #e5e5ea;
     /* 9.50:1 on black, 6.30 on #2C2C2E. */
     --muted-foreground-dim: #aeaeb2;
     /* 5.05:1 against black, 4.09 against #1C1C1E. */

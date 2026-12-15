@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { configDefaults, defineConfig } from 'vitest/config';
@@ -21,7 +22,16 @@ import { configDefaults, defineConfig } from 'vitest/config';
 const invariants = process.env.MH_INVARIANTS === '1';
 
 const SONGS_CLIENT_RE =
-  /\/(?:songs|library-feed|playlists|dedup-queue|queue-count|quality-detail-loader|tag-review-detail-loader|pipeline-controls|overview-shelves|viewport-fill)(?:\.svelte(?:\.(?:bench\.)?test)?|\.toggle-like\.bench\.test)\.ts$/;
+  /\/(?:songs|library-feed|playlists|dedup-queue|queue-count|quality-detail-loader|tag-review-detail-loader|pipeline-controls|overview-shelves|viewport-fill|search-status-announcer|artist-portraits\.client)(?:\.svelte(?:\.(?:bench\.)?test)?|\.toggle-like\.bench\.test)\.ts$/;
+const ARTIST_PORTRAITS_TEST_RE = /\/artist-portraits\.svelte\.test\.ts$/;
+const ARTIST_PORTRAITS_REAL = join(
+  import.meta.dirname,
+  'src/lib/library/artist-portraits.svelte.ts'
+);
+const ARTIST_PORTRAITS_CLIENT_VIRTUAL = join(
+  import.meta.dirname,
+  'src/lib/library/artist-portraits.client.svelte.ts'
+);
 const SVELTE_CLIENT_ENTRY = join(import.meta.dirname, 'node_modules/svelte/src/index-client.js');
 const SVELTE_REACTIVITY_CLIENT_ENTRY = join(
   import.meta.dirname,
@@ -34,16 +44,35 @@ export default defineConfig({
       name: 'songs-svelte-client',
       enforce: 'pre',
       resolveId(source, importer) {
+        if (
+          source === ARTIST_PORTRAITS_CLIENT_VIRTUAL ||
+          source.endsWith('/artist-portraits.client.svelte.ts')
+        ) {
+          return ARTIST_PORTRAITS_CLIENT_VIRTUAL;
+        }
+        if (importer && ARTIST_PORTRAITS_TEST_RE.test(importer)) {
+          if (source === './artist-portraits.svelte.ts') return ARTIST_PORTRAITS_CLIENT_VIRTUAL;
+          if (source === 'svelte') return SVELTE_CLIENT_ENTRY;
+          if (source === 'svelte/reactivity') return SVELTE_REACTIVITY_CLIENT_ENTRY;
+        }
         if (importer && SONGS_CLIENT_RE.test(importer)) {
           if (source === 'svelte') return SVELTE_CLIENT_ENTRY;
           if (source === 'svelte/reactivity') return SVELTE_REACTIVITY_CLIENT_ENTRY;
+        }
+        return null;
+      },
+      load(id) {
+        if (id === ARTIST_PORTRAITS_CLIENT_VIRTUAL) {
+          return readFileSync(ARTIST_PORTRAITS_REAL, 'utf8');
         }
         return null;
       }
     },
     svelte({
       dynamicCompileOptions: ({ filename }) =>
-        SONGS_CLIENT_RE.test(filename) ? { generate: 'client' } : undefined
+        SONGS_CLIENT_RE.test(filename) || ARTIST_PORTRAITS_TEST_RE.test(filename)
+          ? { generate: 'client' }
+          : undefined
     })
   ],
   test: {

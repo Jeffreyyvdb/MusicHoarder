@@ -11,7 +11,6 @@
     Loader2
   } from '@lucide/svelte';
   import { page } from '$app/state';
-  import { toast } from 'svelte-sonner';
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
@@ -32,14 +31,13 @@
     toPlayerSong,
     topAlbumsByRecency,
     topKSeededOrder,
-    triggerEnrichmentScan,
     type ApiSong,
     type GroupSummary
   } from '#lib/api-client.ts';
-  import { canRequestMusic, isAdmin } from '#lib/auth/capabilities.ts';
+  import { isAdmin } from '#lib/auth/capabilities.ts';
   import { formatCount } from '#lib/formatters.ts';
-  import { emptyLibraryState } from '#lib/library/empty-library-actions.ts';
   import { albumHref } from '#lib/library/last-played.ts';
+  import { createEmptyLibraryController } from '#lib/library/library-route.svelte.ts';
   import {
     overviewFilterEmptyState,
     overviewFilterHref,
@@ -63,7 +61,6 @@
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { replaceUrl } from '#lib/navigation/replace-url.ts';
   import { playlistSubtitle } from '#lib/playlists.ts';
-  import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { pipelineOverlay } from '#lib/stores/pipeline-overlay.svelte.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
@@ -81,9 +78,6 @@
   const compact = $derived(isMobile.current);
   const user = $derived(page.data.user);
   const admin = $derived(isAdmin(user));
-  const canAddFromLink = $derived(canRequestMusic(user));
-
-  let scanning = $state(false);
 
   const homeFilters = $derived<readonly { id: HomeFilter; label: string }[]>([
     { id: 'all', label: 'All' },
@@ -103,45 +97,19 @@
     void replaceUrl(overviewFilterHref(page.url, next, admin));
   }
 
-  async function handleScan() {
-    if (scanning) return;
-    scanning = true;
-    try {
-      const res = await triggerEnrichmentScan();
-      if (res.ok) {
-        pipelineOverlay.setOpen(true);
-      } else {
-        toast.error(res.message);
-      }
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to start library scan');
-    } finally {
-      scanning = false;
-    }
-  }
-
-  const emptyCopy = $derived(
-    emptyLibraryState(user, 'overview', {
-      onScan: () => void handleScan(),
-      scanning,
-      onAddFromLink: canAddFromLink ? () => addLinkDialog.open() : undefined
-    })
-  );
+  const emptyController = createEmptyLibraryController('overview');
+  const emptyCopy = $derived(emptyController.copy);
 
   const recentsEmptyCopy = $derived(
     overviewFilterEmptyState('recents', user, {
-      onScan: () => void handleScan(),
-      scanning,
-      onAddFromLink: canAddFromLink ? () => addLinkDialog.open() : undefined,
+      ...emptyController.handlers,
       onShowAll: () => setFilter('all')
     })
   );
 
   const discoverEmptyCopy = $derived(
     overviewFilterEmptyState('discover', user, {
-      onScan: () => void handleScan(),
-      scanning,
-      onAddFromLink: canAddFromLink ? () => addLinkDialog.open() : undefined,
+      ...emptyController.handlers,
       onShowAll: () => setFilter('all')
     })
   );

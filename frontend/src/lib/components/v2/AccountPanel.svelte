@@ -189,7 +189,10 @@
 
 {#snippet storageBar(heightClass: string)}
   <span
-    class={cn('bg-muted flex w-full overflow-hidden rounded-full', heightClass)}
+    class={cn(
+      'bg-muted border-control-border flex w-full overflow-hidden rounded-full border',
+      heightClass
+    )}
     aria-hidden="true"
   >
     {#each storageSegments as segment (segment.key)}
@@ -578,7 +581,7 @@
           <span class="text-muted-foreground text-xs tabular-nums">{storageLabel}</span>
         </span>
         {#if storageSegments.length}
-          {@render storageBar('h-1')}
+          {@render storageBar('h-1.5')}
         {/if}
       </DropdownMenu.Item>
       {#if folders.length}

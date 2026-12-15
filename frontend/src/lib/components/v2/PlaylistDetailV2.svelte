@@ -97,8 +97,11 @@
       ? orderedSongs
       : orderedSongs.filter((s) => !pendingRemoval.has(removalKey(playlist.id, s.id)))
   );
+  const showPlaylistLoadError = $derived(
+    !playlist && Boolean(playlistsStore.error) && !playlistsStore.hasLoaded
+  );
   const isLoadingPlaylist = $derived(
-    !playlist && (playlistsStore.isLoading || !playlistsStore.hasLoaded)
+    !playlist && !showPlaylistLoadError && (playlistsStore.isLoading || !playlistsStore.hasLoaded)
   );
   const isLoadingTracks = $derived(
     Boolean(playlist) && songs.length === 0 && songsStore.isLoading && songsStore.songs.length === 0
@@ -516,14 +519,7 @@
 {#if !playlist}
   <ScrollArea class="min-h-0 flex-1">
     <PageToolbarV2 title="Playlist" back={desktopBack} />
-    {#if playlistsStore.isLoading || !playlistsStore.hasLoaded}
-      <p
-        role="status"
-        class="text-subheadline text-muted-foreground flex items-center justify-center gap-2 py-16"
-      >
-        <Loader2 class="size-4 animate-spin" aria-hidden="true" /> Loading playlist…
-      </p>
-    {:else if playlistsStore.error}
+    {#if showPlaylistLoadError}
       <LoadErrorState
         variant="empty"
         title="Couldn't load playlist"
@@ -532,6 +528,13 @@
         announceChannel="playlist-detail-error"
         onRetry={() => playlistsStore.load()}
       />
+    {:else if isLoadingPlaylist}
+      <p
+        role="status"
+        class="text-subheadline text-muted-foreground flex items-center justify-center gap-2 py-16"
+      >
+        <Loader2 class="size-4 animate-spin" aria-hidden="true" /> Loading playlist…
+      </p>
     {:else}
       <EmptyState
         icon={ListVideo}

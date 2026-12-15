@@ -220,10 +220,6 @@ export const HISTORY_TINT_EDGE: Record<HistoryTint, string> = {
   err: 'bg-destructive'
 };
 
-export function isProblem(tint: HistoryTint): boolean {
-  return tint === 'warn' || tint === 'err';
-}
-
 export type HistoryRangeKey = '1' | '7' | '30' | 'custom';
 
 export const HISTORY_RANGES: { key: HistoryRangeKey; label: string }[] = [

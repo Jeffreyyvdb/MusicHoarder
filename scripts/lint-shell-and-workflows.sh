@@ -25,6 +25,7 @@ shell_scripts=(
   scripts/check-aspire-compose-drift.sh
   scripts/check-dockerfile-pinning.sh
   scripts/test-check-dockerfile-pinning.sh
+  scripts/check-workflow-cache-isolation.sh
   scripts/check-workflow-concurrency.sh
   scripts/test-check-workflow-concurrency.sh
   scripts/check-workflow-permissions.sh

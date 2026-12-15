@@ -53,6 +53,7 @@
   import FeatureSetupNotice from '#lib/components/settings/FeatureSetupNotice.svelte';
   import { sectionHref } from '#lib/components/settings/sections.ts';
   import { filterBySearch, indexForSearch, searchTerms } from '#lib/search/match.ts';
+  import { useSearchStatusAnnouncer } from '#lib/hooks/search-status-announcer.svelte.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
 
   const statusResource = createAsyncResource(
@@ -437,6 +438,30 @@
     filterBySearch(playlistIndex, searchTerms(playlistSearchQuery))
   );
 
+  useSearchStatusAnnouncer({
+    channel: 'spotify-liked-search',
+    query: () => likedSearchQuery,
+    shown: () => filteredLikedSongs.length,
+    total: () => likedSongs.length,
+    singular: 'liked song',
+    plural: 'liked songs',
+    loading: () => isLoadingLiked,
+    error: () => Boolean(likedError),
+    enabled: () => spotifyTab === 'liked' && Boolean(status?.connected) && !selectedPlaylist
+  });
+
+  useSearchStatusAnnouncer({
+    channel: 'spotify-playlists-search',
+    query: () => playlistSearchQuery,
+    shown: () => filteredPlaylists.length,
+    total: () => playlists.length,
+    singular: 'playlist',
+    plural: 'playlists',
+    loading: () => isLoadingPlaylists,
+    error: () => Boolean(playlistsError),
+    enabled: () => spotifyTab === 'playlists' && Boolean(status?.connected) && !selectedPlaylist
+  });
+
   // A liked-songs search covers only the songs loaded so far, so its count says so.
   const searchMatches = $derived(
     spotifyTab === 'liked'
@@ -792,6 +817,7 @@
                 />
               {:else}
                 <EmptyState
+                  role={null}
                   icon={Heart}
                   title={compact ? 'No matches' : 'No matches on this page'}
                   hint={compact
@@ -830,6 +856,7 @@
         {:else if filteredPlaylists.length === 0}
           {#if playlistSearchQuery}
             <EmptyState
+              role={null}
               icon={ListMusic}
               title="No matching playlists"
               hint={`Nothing matches “${playlistSearchQuery}”.`}

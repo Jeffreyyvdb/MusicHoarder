@@ -1,7 +1,6 @@
 <script lang="ts">
   import { page } from '$app/state';
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
-  import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import { isAdmin } from '#lib/auth/capabilities.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { canSetServer } from '#lib/native/shell.ts';
@@ -143,22 +142,42 @@
       {@render accountPanel('sheet')}
     </BottomSheet.Root>
   {:else}
-    <DropdownMenu.Root bind:open>
-      <DropdownMenu.Trigger
-        bind:ref={triggerEl}
-        aria-label={label}
-        class={cn(
-          'grid size-8 shrink-0 place-items-center rounded-full focus-visible:outline-hidden',
-          'focus-visible:ring-ring focus-visible:ring-2',
-          className
-        )}
-      >
-        {@render avatar(name, user.email, 'size-7 text-nav-xs')}
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Content align="end" class="w-72" {onCloseAutoFocus}>
-        {@render accountPanel('menu')}
-      </DropdownMenu.Content>
-    </DropdownMenu.Root>
+    <LazyOverlay
+      active={!isMobile.current}
+      keepMounted={true}
+      load={() => import('#lib/components/v2/AccountButtonDesktopMenu.svelte')}
+    >
+      {#snippet children(DesktopMenu)}
+        <DesktopMenu
+          bind:open
+          bind:triggerEl={() => triggerEl ?? undefined, (el) => (triggerEl = el ?? null)}
+          {label}
+          {name}
+          email={user.email}
+          class={className}
+          {onCloseAutoFocus}
+        >
+          {@render accountPanel('menu')}
+        </DesktopMenu>
+      {/snippet}
+      {#snippet fallback()}
+        <button
+          bind:this={triggerEl}
+          type="button"
+          aria-label={label}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          onclick={() => (open = true)}
+          class={cn(
+            'grid size-8 shrink-0 place-items-center rounded-full focus-visible:outline-hidden',
+            'focus-visible:ring-ring focus-visible:ring-2',
+            className
+          )}
+        >
+          {@render avatar(name, user.email, 'size-7 text-nav-xs')}
+        </button>
+      {/snippet}
+    </LazyOverlay>
   {/if}
 
   <LazyOverlay
