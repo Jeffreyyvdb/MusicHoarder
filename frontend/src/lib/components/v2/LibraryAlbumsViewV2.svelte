@@ -27,6 +27,7 @@
   import { parseBrowseFilter, browseFilterLabel } from '#lib/browse-filter.ts';
   import { formatCount } from '#lib/formatters.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
+  import { useSearchStatusAnnouncer } from '#lib/hooks/search-status-announcer.svelte.ts';
   import { isAdmin } from '#lib/auth/capabilities.ts';
   import {
     albumHref,
@@ -238,6 +239,18 @@
     const detail = `${year}${sharedBySuffix}`.replace(/^ · /, '');
     return { shown: filteredAlbums.length, total: scopedAlbums.length, detail };
   });
+
+  useSearchStatusAnnouncer({
+    channel: 'library-albums-search',
+    query: () => query,
+    shown: () => filteredAlbums.length,
+    total: () => scopedAlbums.length,
+    singular: 'album',
+    plural: 'albums',
+    loading: () => libraryPending || albumFilterLoading,
+    error: () => Boolean((loadError && songCount === 0) || albumFilterError),
+    enabled: () => !albumKey && !isArtistView
+  });
 </script>
 
 {#snippet searchField()}
@@ -255,6 +268,7 @@
     />
   {:else if query.trim()}
     <EmptyState
+      role={null}
       icon={Search}
       title={`No results for “${query.trim()}”`}
       hint={unreleased.active
