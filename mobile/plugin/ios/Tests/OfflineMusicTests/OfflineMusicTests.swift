@@ -610,6 +610,350 @@ final class OfflineMusicTests: XCTestCase {
         }
     }
 
+    func testFailedBatchFlushKeepsPendingChangesForRetry() throws {
+        var full = false
+        let first = store(manifestWriter: { data, url, atomic in
+            if full { throw NSError(domain: NSCocoaErrorDomain, code: NSFileWriteOutOfSpaceError) }
+            try DownloadStore.defaultManifestWriter(data, url, atomic)
+        })
+        try first.keep(album("a"), songs: [song(1), song(2)], appending: false)
+        try deliver(1, to: first)
+        try first.failed(song: 2, from: url(2), because: .auth)
+
+        full = true
+        XCTAssertThrowsError(try first.flushIfNeeded()) { error in
+            XCTAssertTrue(DownloadStore.isOutOfSpaceError(error))
+        }
+        XCTAssertTrue(first.isDirty)
+        XCTAssertEqual(first.manifestWriteCount, 1)
+
+        full = false
+        XCTAssertTrue(try first.flushIfNeeded())
+        XCTAssertFalse(first.isDirty)
+        XCTAssertEqual(first.manifestWriteCount, 2)
+        let reloaded = store()
+        XCTAssertEqual(reloaded.manifest.songs[1]?.state, .ready)
+        XCTAssertEqual(reloaded.manifest.songs[2]?.failure, .auth)
+    }
+
+    func testCoalescedFlushReducesDiskWritesFor500SongsAnd25Covers() throws {
+        let first = store()
+        let covers = (1...25).map { "https://music.example.com/cover/\($0)" }
+        let songs = (1...500).map { id in
+            song(id, art: covers[(id - 1) % covers.count])
+        }
+        let playlist = DownloadCollection(
+            id: "bulk-500", title: "Bulk 500", subtitle: "500 tracks",
+            artwork: covers[0], songIds: songs.map(\.id)
+        )
+        try first.keep(playlist, songs: songs, appending: false)
+        XCTAssertEqual(first.manifestWriteCount, 1)
+
+        for (index, cover) in covers.enumerated() {
+            let tmp = parent.appendingPathComponent("cover-\(index)")
+            try Data("img-\(index)".utf8).write(to: tmp)
+            try first.takeArt(tmp, cover: cover)
+        }
+        // Delivering artwork never rewrites manifest.json.
+        XCTAssertEqual(first.manifestWriteCount, 1)
+
+        for id in 1...499 {
+            try deliver(id, to: first)
+        }
+        XCTAssertTrue(first.isDirty)
+        XCTAssertLessThan(first.manifestWriteCount, 25)
+
+        try deliver(500, to: first)
+        try first.flushIfNeeded()
+        XCTAssertFalse(first.isDirty)
+        XCTAssertLessThan(first.manifestWriteCount, 25)
+
+        // Verify manifest.json itself persists all 500 ready songs (not just disk reconciliation).
+        let rawManifest = try Data(contentsOf: first.root.appendingPathComponent("manifest.json"))
+        let decoded = try JSONDecoder().decode(DownloadManifest.self, from: rawManifest)
+        XCTAssertEqual(decoded.songs.values.filter { $0.state == .ready }.count, 500)
+
+        let reloaded = store()
+        let snap = reloaded.snapshot()
+        XCTAssertEqual(snap.songs.count, 500)
+        XCTAssertEqual(snap.readyAudioByURL.count, 500)
+        XCTAssertEqual(snap.artByCoverURL.count, 25)
+        XCTAssertTrue(snap.hasReadySongs)
+        XCTAssertTrue(reloaded.missingArt().isEmpty)
+    }
+
+    func testInitReconcilesWaitingSongWhoseAudioFileAlreadyExistsOnDisk() throws {
+        let first = store()
+        try first.keep(album("a"), songs: [song(1), song(2), song(3)], appending: false)
+
+        // Deliver song 1 without flushing manifest.json to simulate a crash mid-batch.
+        try deliver(1, to: first)
+        XCTAssertTrue(first.isDirty)
+
+        // Confirm manifest.json on disk still records song 1 as .waiting.
+        let beforeCrashData = try Data(contentsOf: first.root.appendingPathComponent("manifest.json"))
+        let beforeCrashManifest = try JSONDecoder().decode(DownloadManifest.self, from: beforeCrashData)
+        XCTAssertEqual(beforeCrashManifest.songs[1]?.state, .waiting)
+
+        // Place an empty 0-byte file for song 2; reconciliation must ignore invalid empty files.
+        let emptyFile = first.audioFile(song(2))
+        try FileManager.default.createDirectory(
+            at: emptyFile.deletingLastPathComponent(), withIntermediateDirectories: true
+        )
+        try Data().write(to: emptyFile)
+
+        // Reload store after simulated crash.
+        let recovered = store()
+        XCTAssertEqual(recovered.manifest.songs[1]?.state, .ready)
+        XCTAssertEqual(recovered.manifest.songs[1]?.bytes, 7)
+        XCTAssertEqual(recovered.localAudio(for: url(1)), recovered.audioFile(song(1)))
+        XCTAssertEqual(recovered.manifest.songs[2]?.state, .waiting)
+        XCTAssertNil(recovered.localAudio(for: url(2)))
+        XCTAssertEqual(recovered.manifest.songs[3]?.state, .waiting)
+
+        let snap = recovered.snapshot()
+        XCTAssertEqual(snap.readyAudioByURL[url(1)], recovered.audioFile(song(1)))
+        XCTAssertEqual(snap.readyBytes, 7)
+        XCTAssertTrue(snap.hasReadySongs)
+
+        // Flushing persists the reconciled state back to manifest.json.
+        XCTAssertTrue(recovered.isDirty)
+        XCTAssertTrue(try recovered.flushIfNeeded())
+        let afterFlushData = try Data(contentsOf: recovered.root.appendingPathComponent("manifest.json"))
+        let afterFlushManifest = try JSONDecoder().decode(DownloadManifest.self, from: afterFlushData)
+        XCTAssertEqual(afterFlushManifest.songs[1]?.state, .ready)
+        XCTAssertEqual(afterFlushManifest.songs[1]?.bytes, 7)
+    }
+
+    func testIncrementalSnapshotMatchesFullRebuildAcrossAllMutations() throws {
+        func assertMatchesFullRebuild(
+            _ store: DownloadStore,
+            waitsForWifi: Bool = false,
+            file: StaticString = #filePath,
+            line: UInt = #line
+        ) {
+            let snap = store.snapshot(waitsForWifi: waitsForWifi)
+            var expectedAudio: [String: URL] = [:]
+            var expectedArt: [String: URL] = [:]
+            var expectedBytes: Int64 = 0
+
+            for song in store.manifest.songs.values {
+                if song.state == .ready {
+                    expectedBytes += song.bytes
+                    if expectedAudio[song.url] == nil {
+                        expectedAudio[song.url] = store.audioFile(song)
+                    }
+                }
+                if let cover = song.artwork, expectedArt[cover] == nil {
+                    let artURL = store.artFile(cover)
+                    if FileManager.default.fileExists(atPath: artURL.path) {
+                        expectedArt[cover] = artURL
+                    }
+                }
+            }
+            for collection in store.manifest.collections {
+                if let cover = collection.artwork, expectedArt[cover] == nil {
+                    let artURL = store.artFile(cover)
+                    if FileManager.default.fileExists(atPath: artURL.path) {
+                        expectedArt[cover] = artURL
+                    }
+                }
+            }
+
+            XCTAssertEqual(snap.readyAudioByURL, expectedAudio, file: file, line: line)
+            XCTAssertEqual(snap.artByCoverURL, expectedArt, file: file, line: line)
+            XCTAssertEqual(snap.readyBytes, expectedBytes, file: file, line: line)
+            XCTAssertEqual(snap.hasReadySongs, !expectedAudio.isEmpty, file: file, line: line)
+            XCTAssertEqual(snap.waitsForWifi, waitsForWifi, file: file, line: line)
+        }
+
+        let store = store()
+        let sharedCover = "https://music.example.com/cover/shared"
+        let uniqueCover = "https://music.example.com/cover/unique"
+        let collectionCover = "https://music.example.com/cover/collection"
+
+        assertMatchesFullRebuild(store)
+
+        try store.keep(
+            album("a"),
+            songs: [song(1, art: uniqueCover), song(2, art: sharedCover)],
+            appending: false
+        )
+        assertMatchesFullRebuild(store)
+
+        try deliver(1, to: store)
+        assertMatchesFullRebuild(store)
+
+        let tmpShared = parent.appendingPathComponent("cover-shared")
+        try Data("shared".utf8).write(to: tmpShared)
+        try store.takeArt(tmpShared, cover: sharedCover)
+        assertMatchesFullRebuild(store)
+
+        try store.failed(song: 2, from: url(2), because: .server)
+        assertMatchesFullRebuild(store)
+
+        let collectionB = DownloadCollection(
+            id: "b", title: "Album B", subtitle: "Artist", artwork: collectionCover, songIds: []
+        )
+        try store.keep(collectionB, songs: [song(3, art: sharedCover)], appending: false)
+        assertMatchesFullRebuild(store, waitsForWifi: true)
+
+        let tmpCollection = parent.appendingPathComponent("cover-collection")
+        try Data("collection".utf8).write(to: tmpCollection)
+        try store.takeArt(tmpCollection, cover: collectionCover)
+        assertMatchesFullRebuild(store)
+
+        try deliver(3, to: store)
+        assertMatchesFullRebuild(store)
+
+        try store.retryFailed()
+        assertMatchesFullRebuild(store)
+
+        try deliver(2, to: store)
+        assertMatchesFullRebuild(store)
+
+        try store.keep(collectionB, songs: [song(4, art: uniqueCover)], appending: true)
+        assertMatchesFullRebuild(store)
+
+        try store.remove(song: 1)
+        assertMatchesFullRebuild(store)
+
+        try store.remove(collection: "a")
+        assertMatchesFullRebuild(store)
+
+        try store.removeAll()
+        assertMatchesFullRebuild(store)
+    }
+
+    func testBeforeAndAfterBenchmarkFor500SongCompletionsAndSnapshots() throws {
+        let covers = (1...25).map { "https://music.example.com/cover/\($0)" }
+        let songs = (1...500).map { id in
+            song(id, art: covers[(id - 1) % covers.count])
+        }
+        let playlist = DownloadCollection(
+            id: "bench-playlist", title: "Benchmark 500", subtitle: "500 tracks",
+            artwork: covers[0], songIds: songs.map(\.id)
+        )
+
+        // Pre-stage temporary audio files outside the timed loops.
+        var beforeTempFiles: [URL] = []
+        var afterTempFiles: [URL] = []
+        beforeTempFiles.reserveCapacity(500)
+        afterTempFiles.reserveCapacity(500)
+        for id in 1...500 {
+            let payload = Data("audio-payload-\(id)".utf8)
+            let beforeTmp = parent.appendingPathComponent("before-\(id).tmp")
+            let afterTmp = parent.appendingPathComponent("after-\(id).tmp")
+            try payload.write(to: beforeTmp)
+            try payload.write(to: afterTmp)
+            beforeTempFiles.append(beforeTmp)
+            afterTempFiles.append(afterTmp)
+        }
+
+        // Baseline ("before"): per-song immediate manifest write (flushThreshold = 1).
+        let beforeStore = DownloadStore(parent: parent, owner: "bench|before", flushThreshold: 1)
+        try beforeStore.keep(playlist, songs: songs, appending: false)
+        for (index, cover) in covers.enumerated() {
+            let tmp = parent.appendingPathComponent("before-cover-\(index)")
+            try Data("img".utf8).write(to: tmp)
+            try beforeStore.takeArt(tmp, cover: cover)
+        }
+        let beforeStart = ProcessInfo.processInfo.systemUptime
+        for id in 1...500 {
+            try beforeStore.take(beforeTempFiles[id - 1], song: id, from: url(id))
+            _ = beforeStore.snapshot()
+        }
+        let beforeElapsed = ProcessInfo.processInfo.systemUptime - beforeStart
+        let beforeBytes = beforeStore.manifestBytesWritten
+        let beforeWrites = beforeStore.manifestWriteCount
+
+        // Optimized ("after"): coalesced manifest writes (default threshold = 25) + incremental snapshots.
+        let afterStore = DownloadStore(parent: parent, owner: "bench|after")
+        try afterStore.keep(playlist, songs: songs, appending: false)
+        for (index, cover) in covers.enumerated() {
+            let tmp = parent.appendingPathComponent("after-cover-\(index)")
+            try Data("img".utf8).write(to: tmp)
+            try afterStore.takeArt(tmp, cover: cover)
+        }
+        let afterStart = ProcessInfo.processInfo.systemUptime
+        for id in 1...500 {
+            try afterStore.take(afterTempFiles[id - 1], song: id, from: url(id))
+            _ = afterStore.snapshot()
+        }
+        try afterStore.flushIfNeeded()
+        let afterElapsed = ProcessInfo.processInfo.systemUptime - afterStart
+        let afterBytes = afterStore.manifestBytesWritten
+        let afterWrites = afterStore.manifestWriteCount
+
+        XCTAssertEqual(beforeWrites, 501)
+        XCTAssertLessThanOrEqual(afterWrites, 25)
+        XCTAssertGreaterThan(beforeBytes, 0)
+        XCTAssertGreaterThan(afterBytes, 0)
+        XCTAssertGreaterThanOrEqual(Double(beforeBytes) / Double(afterBytes), 10.0)
+        XCTAssertLessThan(afterElapsed, beforeElapsed)
+        XCTAssertEqual(afterStore.snapshot().readyAudioByURL.count, 500)
+        XCTAssertEqual(afterStore.snapshot().artByCoverURL.count, 25)
+    }
+
+    func testNotificationCoalescerCoalescesRapidCompletionsAndPostsImmediately() {
+        let ioQueue = DispatchQueue(label: "test.downloads.io")
+        var deliveredCount = 0
+        var deliveredOnMain = true
+        var onDelivery: (() -> Void)?
+
+        let coalescer = NotificationCoalescer(delay: 0.3, queue: .main) {
+            deliveredCount += 1
+            if !Thread.isMainThread {
+                deliveredOnMain = false
+            }
+            onDelivery?()
+        }
+
+        // 1. Rapid burst of 50 completions within 300ms coalesces into a single main-thread notification.
+        let burstExpectation = expectation(description: "coalesced burst delivers once")
+        onDelivery = { burstExpectation.fulfill() }
+
+        ioQueue.async {
+            for _ in 0..<50 {
+                coalescer.schedule()
+            }
+        }
+        wait(for: [burstExpectation], timeout: 1.0)
+
+        // Wait briefly past the window to confirm no second notification fires.
+        let settleExpectation = expectation(description: "no duplicate notification after burst")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            settleExpectation.fulfill()
+        }
+        wait(for: [settleExpectation], timeout: 1.0)
+        XCTAssertEqual(deliveredCount, 1)
+        XCTAssertTrue(deliveredOnMain)
+
+        // 2. Immediate trigger (used by remove/open) fires immediately and cancels any pending coalesced post.
+        let immediateExpectation = expectation(description: "immediate trigger delivers right away")
+        let triggerTime = ProcessInfo.processInfo.systemUptime
+        var immediateElapsed: TimeInterval = 0
+        onDelivery = {
+            immediateElapsed = ProcessInfo.processInfo.systemUptime - triggerTime
+            immediateExpectation.fulfill()
+        }
+
+        ioQueue.async {
+            coalescer.schedule()
+            coalescer.triggerImmediately()
+        }
+        wait(for: [immediateExpectation], timeout: 0.2)
+        XCTAssertLessThan(immediateElapsed, 0.2)
+
+        // Wait past the original 300ms coalescing window to ensure the cancelled work item does not fire.
+        let noDuplicateExpectation = expectation(description: "cancelled scheduled work item does not fire")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            noDuplicateExpectation.fulfill()
+        }
+        wait(for: [noDuplicateExpectation], timeout: 1.0)
+        XCTAssertEqual(deliveredCount, 2)
+    }
+
     func testServerOriginNormalizationAndOwnerOriginMatching() throws {
         XCTAssertEqual(
             DownloadStore.serverOrigin(of: try XCTUnwrap(URL(string: "https://MUSIC.EXAMPLE.COM:443/overview"))),

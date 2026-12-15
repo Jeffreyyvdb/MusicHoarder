@@ -66,34 +66,72 @@ public final class DownloadStore {
         try data.write(to: url, options: atomic ? .atomic : [])
     }
 
+    public static let defaultFlushThreshold = 25
+
     public let owner: String
     public let root: URL
+    public let flushThreshold: Int
     public private(set) var manifest: DownloadManifest
+    public private(set) var dirtyMutationCount = 0
+    public var isDirty: Bool { dirtyMutationCount > 0 }
+
+    internal private(set) var manifestWriteCount = 0
+    internal private(set) var manifestBytesWritten: Int64 = 0
+
+    private let audioDir: URL
+    private let artDir: URL
 
     /// Filenames currently present under `root/art/`, populated once at init and kept in sync on
     /// `takeArt`, `discard`, and `removeAll` so cover lookups never stat disk.
     private var presentArtFiles: Set<String>
     /// Cached SHA-256 filenames (`<hash>.jpg`) keyed by cover URL so repeated lookups avoid hashing.
     private var artNameCache: [String: String] = [:]
+
+    /// Incrementally maintained snapshot indices updated in O(1) on transfer completions and
+    /// rebuilt only on structural mutations (`init`, `keep`, `remove`, `removeAll`).
+    private var readyAudioByURL: [String: URL] = [:]
+    private var artByCoverURL: [String: URL] = [:]
+    private var readyBytes: Int64 = 0
+    private var namedArtCounts: [String: Int] = [:]
+
     private let manifestWriter: ManifestWriter
 
     public init(
         parent: URL,
         owner: String,
+        flushThreshold: Int = defaultFlushThreshold,
         manifestWriter: @escaping ManifestWriter = DownloadStore.defaultManifestWriter
     ) {
-        self.owner = owner
         self.manifestWriter = manifestWriter
+        self.owner = owner
+        self.flushThreshold = max(1, flushThreshold)
         root = parent.appendingPathComponent(Self.hash(owner), isDirectory: true)
+        audioDir = root.appendingPathComponent("audio", isDirectory: true)
+        artDir = root.appendingPathComponent("art", isDirectory: true)
         let stored = try? Data(contentsOf: root.appendingPathComponent("manifest.json"))
         manifest = stored.flatMap { try? JSONDecoder().decode(DownloadManifest.self, from: $0) }
             ?? DownloadManifest()
-        let artDir = root.appendingPathComponent("art", isDirectory: true)
         presentArtFiles = Set((try? FileManager.default.contentsOfDirectory(atPath: artDir.path)) ?? [])
-        // Believe the disk: a song whose file is gone is fetched again, not shown as playable.
-        for song in manifest.songs.values where song.state == .ready && !exists(audioFile(song)) {
-            manifest.lost(song: song.id)
+        // Believe the disk: a ready song whose file is gone is fetched again, and a waiting song
+        // whose audio file already landed before an unflushed crash is promoted to ready.
+        var reconciled = false
+        for song in Array(manifest.songs.values) {
+            let file = audioDir.appendingPathComponent(song.fileName)
+            if song.state == .ready && !exists(file) {
+                manifest.lost(song: song.id)
+                reconciled = true
+            } else if song.state == .waiting && exists(file),
+                      let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+                      values.isRegularFile == true,
+                      let size = values.fileSize, size > 0 {
+                manifest.arrived(song: song.id, from: song.url, bytes: Int64(size))
+                reconciled = true
+            }
         }
+        if reconciled {
+            dirtyMutationCount = 1
+        }
+        rebuildIndices()
     }
 
     public static func parentForThisApp() -> URL? {
@@ -144,66 +182,39 @@ public final class DownloadStore {
     }
 
     public func audioFile(_ song: DownloadSong) -> URL {
-        root.appendingPathComponent("audio", isDirectory: true).appendingPathComponent(song.fileName)
+        audioDir.appendingPathComponent(song.fileName)
     }
 
     public func artFile(_ cover: String) -> URL {
-        root.appendingPathComponent("art", isDirectory: true).appendingPathComponent(cachedArtName(for: cover))
+        artDir.appendingPathComponent(cachedArtName(for: cover))
     }
 
     /// The downloaded file behind a track's stream address, or nil when it has to be streamed.
     public func localAudio(for url: String) -> URL? {
-        guard let song = manifest.songs.values.first(where: { $0.url == url && $0.state == .ready })
-        else { return nil }
-        return audioFile(song)
+        readyAudioByURL[url]
     }
 
     public func localArt(for cover: String) -> URL? {
         let name = cachedArtName(for: cover)
         guard presentArtFiles.contains(name) else { return nil }
-        return root.appendingPathComponent("art", isDirectory: true).appendingPathComponent(name)
+        return artDir.appendingPathComponent(name)
     }
 
     /// The covers the manifest names that are not here yet.
     public func missingArt() -> Set<String> {
-        namedArt().filter { !presentArtFiles.contains(cachedArtName(for: $0)) }
+        var missing: Set<String> = []
+        for cover in namedArtCounts.keys where artByCoverURL[cover] == nil {
+            missing.insert(cover)
+        }
+        return missing
     }
 
-    /// Builds an immutable snapshot for O(1) main-thread reads without touching disk or recomputing hashes.
+    /// Builds an immutable snapshot for O(1) main-thread reads without scanning songs/collections
+    /// to rebuild lookup maps, touching disk, or recomputing hashes.
     public func snapshot(waitsForWifi: Bool = false) -> DownloadSnapshot {
-        let allSongs = Array(manifest.songs.values)
-        var readyAudioByURL: [String: URL] = [:]
-        var artByCoverURL: [String: URL] = [:]
-        var readyBytes: Int64 = 0
-        let audioDir = root.appendingPathComponent("audio", isDirectory: true)
-        let artDir = root.appendingPathComponent("art", isDirectory: true)
-
-        for song in allSongs {
-            if song.state == .ready {
-                readyBytes += song.bytes
-                if readyAudioByURL[song.url] == nil {
-                    readyAudioByURL[song.url] = audioDir.appendingPathComponent(song.fileName)
-                }
-            }
-            if let cover = song.artwork, artByCoverURL[cover] == nil {
-                let name = cachedArtName(for: cover)
-                if presentArtFiles.contains(name) {
-                    artByCoverURL[cover] = artDir.appendingPathComponent(name)
-                }
-            }
-        }
-        for collection in manifest.collections {
-            if let cover = collection.artwork, artByCoverURL[cover] == nil {
-                let name = cachedArtName(for: cover)
-                if presentArtFiles.contains(name) {
-                    artByCoverURL[cover] = artDir.appendingPathComponent(name)
-                }
-            }
-        }
-
-        return DownloadSnapshot(
+        DownloadSnapshot(
             owner: owner,
-            songs: allSongs,
+            songs: Array(manifest.songs.values),
             collections: manifest.collections,
             readyBytes: readyBytes,
             waitsForWifi: waitsForWifi,
@@ -230,24 +241,31 @@ public final class DownloadStore {
     /// Take the file a transfer left at `temporary`. Throws when the disk refuses it.
     public func take(_ temporary: URL, song id: Int, from url: String) throws {
         guard let song = manifest.songs[id], song.url == url else { return }
+        let previousBytes = song.state == .ready ? song.bytes : 0
         let file = audioFile(song)
         try move(temporary, to: file)
-        let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-        manifest.arrived(song: id, from: url, bytes: Int64(size))
-        try save()
+        let size = Int64(try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0)
+        manifest.arrived(song: id, from: url, bytes: size)
+        readyBytes += size - previousBytes
+        if readyAudioByURL[url] == nil {
+            readyAudioByURL[url] = file
+        }
+        try markDirty()
     }
 
     public func takeArt(_ temporary: URL, cover: String) throws {
-        guard namedArt().contains(cover) else { return }
+        guard (namedArtCounts[cover] ?? 0) > 0 else { return }
         let name = cachedArtName(for: cover)
-        let destination = root.appendingPathComponent("art", isDirectory: true).appendingPathComponent(name)
+        let destination = artDir.appendingPathComponent(name)
         try move(temporary, to: destination)
         presentArtFiles.insert(name)
+        artByCoverURL[cover] = destination
     }
 
     public func failed(song id: Int, from url: String, because failure: DownloadSong.Failure) throws {
+        guard let song = manifest.songs[id], song.url == url, song.state == .waiting else { return }
         manifest.failed(song: id, from: url, because: failure)
-        try save()
+        try markDirty()
     }
 
     @discardableResult
@@ -264,10 +282,23 @@ public final class DownloadStore {
         return count
     }
 
+    /// Persists pending per-song transfer updates to `manifest.json` if dirty.
+    @discardableResult
+    public func flushIfNeeded() throws -> Bool {
+        guard isDirty else { return false }
+        try save()
+        return true
+    }
+
     public func removeAll() throws {
         manifest = DownloadManifest()
         presentArtFiles.removeAll()
         artNameCache.removeAll()
+        readyAudioByURL.removeAll()
+        artByCoverURL.removeAll()
+        namedArtCounts.removeAll()
+        readyBytes = 0
+        dirtyMutationCount = 0
         if exists(root) {
             try FileManager.default.removeItem(at: root)
         }
@@ -293,6 +324,42 @@ public final class DownloadStore {
 
     // MARK: - Helpers
 
+    private func rebuildIndices() {
+        readyAudioByURL.removeAll(keepingCapacity: true)
+        artByCoverURL.removeAll(keepingCapacity: true)
+        namedArtCounts.removeAll(keepingCapacity: true)
+        readyBytes = 0
+
+        for song in manifest.songs.values {
+            if song.state == .ready {
+                readyBytes += song.bytes
+                if readyAudioByURL[song.url] == nil {
+                    readyAudioByURL[song.url] = audioDir.appendingPathComponent(song.fileName)
+                }
+            }
+            if let cover = song.artwork {
+                namedArtCounts[cover, default: 0] += 1
+                if artByCoverURL[cover] == nil {
+                    let name = cachedArtName(for: cover)
+                    if presentArtFiles.contains(name) {
+                        artByCoverURL[cover] = artDir.appendingPathComponent(name)
+                    }
+                }
+            }
+        }
+        for collection in manifest.collections {
+            if let cover = collection.artwork {
+                namedArtCounts[cover, default: 0] += 1
+                if artByCoverURL[cover] == nil {
+                    let name = cachedArtName(for: cover)
+                    if presentArtFiles.contains(name) {
+                        artByCoverURL[cover] = artDir.appendingPathComponent(name)
+                    }
+                }
+            }
+        }
+    }
+
     private func cachedArtName(for cover: String) -> String {
         if let cached = artNameCache[cover] {
             return cached
@@ -302,26 +369,28 @@ public final class DownloadStore {
         return name
     }
 
-    private func namedArt() -> Set<String> {
-        Set(manifest.songs.values.compactMap(\.artwork) + manifest.collections.compactMap(\.artwork))
-    }
-
     /// Unreferenced audio and artwork files are removed before writing `manifest.json` so disk
     /// space is reclaimed before the atomic manifest write executes when storage is full.
     private func discard(_ files: [String]) throws {
         let kept = Set(manifest.songs.values.filter { $0.state == .ready }.map(\.fileName))
-        let audio = root.appendingPathComponent("audio", isDirectory: true)
         for file in files where !kept.contains(file) {
-            try? FileManager.default.removeItem(at: audio.appendingPathComponent(file))
+            try? FileManager.default.removeItem(at: audioDir.appendingPathComponent(file))
         }
-        let named = Set(namedArt().map(cachedArtName(for:)))
-        let art = root.appendingPathComponent("art", isDirectory: true)
+        rebuildIndices()
+        let named = Set(namedArtCounts.keys.map(cachedArtName(for:)))
         let obsoleteArt = presentArtFiles.subtracting(named)
         for file in obsoleteArt {
-            try? FileManager.default.removeItem(at: art.appendingPathComponent(file))
+            try? FileManager.default.removeItem(at: artDir.appendingPathComponent(file))
             presentArtFiles.remove(file)
         }
         try save()
+    }
+
+    private func markDirty() throws {
+        dirtyMutationCount += 1
+        if dirtyMutationCount >= flushThreshold {
+            try save()
+        }
     }
 
     private func save() throws {
@@ -338,6 +407,9 @@ public final class DownloadStore {
             }
             try manifestWriter(data, manifestURL, false)
         }
+        manifestWriteCount += 1
+        manifestBytesWritten += Int64(data.count)
+        dirtyMutationCount = 0
     }
 
     private func existingFileSize(at url: URL) -> Int? {
