@@ -1,12 +1,20 @@
 #!/usr/bin/env bash
 #
-# Guards GitHub Actions workflows against unconditional `cancel-in-progress: true` on workflows
-# triggered by `push` to `main` or `schedule`.
+# Guards GitHub Actions workflows against:
+#   1. Unconditional `cancel-in-progress: true` on workflows triggered by `push` to `main`,
+#      `schedule`, or `workflow_run`.
+#   2. Unfiltered shared top-level `concurrency.group` values on `workflow_run` workflows, which
+#      allow failed, cancelled, non-push, or fork-PR completions to evict queued runs before
+#      job-level `if:` conditions skip them.
 #
-# Rapid merges to `main` or overlapping scheduled runs should let active runs finish so shared
-# caches (NuGet, Bun, pip, Gradle, Buildx) stay warm and CodeQL SARIF uploads complete, while
-# superseded `pull_request` runs can still cancel via:
+# Rapid merges to `main`, overlapping scheduled runs, or `workflow_run` pipelines should let active
+# runs finish so shared caches (NuGet, Bun, pip, Gradle, Buildx) stay warm, CodeQL SARIF uploads
+# complete, and deployments finish cleanly, while superseded `pull_request` runs can still cancel:
 #   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+#
+# For `workflow_run` workflows with top-level `concurrency`, route non-matching completions into a
+# unique per-run group (for example, checking `github.event.workflow_run.conclusion` and falling
+# back to `github.run_id`).
 #
 # Usage:
 #   bash scripts/check-workflow-concurrency.sh [workflows-dir]
@@ -66,6 +74,35 @@ pattern_matches_main() {
   [[ "main" == $pat ]]
 }
 
+workflow_run_group_is_safe() {
+  local group="$1"
+  local has_expr=0
+  local has_run_id=0
+  local has_conditional=0
+  local has_wf_run_filter=0
+
+  if [[ "$group" == *"\${{"* && "$group" == *"}}"* ]]; then
+    has_expr=1
+  fi
+  if [ "$has_expr" -eq 1 ] && [[ "$group" =~ (github\.run_id|github\.event\.workflow_run\.id) ]]; then
+    has_run_id=1
+  fi
+  if [[ "$group" == *'&&'* || "$group" == *'||'* ]]; then
+    has_conditional=1
+  fi
+  if [ "$has_expr" -eq 1 ] && [[ "$group" =~ github\.event\.workflow_run\.conclusion ]]; then
+    has_wf_run_filter=1
+  fi
+
+  if [ "$has_run_id" -eq 0 ]; then
+    return 1
+  fi
+  if [ "$has_conditional" -eq 1 ] && [ "$has_wf_run_filter" -eq 0 ]; then
+    return 1
+  fi
+  return 0
+}
+
 check_file() {
   local file="$1"
   local rel="${file#"$ROOT"/}"
@@ -80,13 +117,38 @@ check_file() {
   local push_has_tags=0
   local triggers_push_main=0
   local triggers_schedule=0
+  local triggers_workflow_run=0
   local in_concurrency=0
   local concurrency_indent=-1
+  local has_top_level_group=0
+  local top_level_group=""
+  local in_top_group_block=0
+  local top_group_block_indent=-1
   local unconditional_cancel=0
   local in_block_scalar=0
   local block_scalar_indent=-1
   local file_fail=0
-  local line stripped indent no_comment rhs inner entry key val val_lc item sub_rhs reasons
+  local line stripped indent no_comment rhs inner key val val_lc item sub_rhs reasons
+  local -a reason_list=()
+
+  parse_inline_concurrency() {
+    local inline="$1"
+    local is_top_level="$2"
+    local group_val=""
+
+    if [[ "$inline" =~ (^|,)[[:space:]]*[\'\"]?cancel-in-progress[\'\"]?[[:space:]]*:[[:space:]]*[\'\"]?[Tt][Rr][Uu][Ee][\'\"]?[[:space:]]*(,|$) ]]; then
+      unconditional_cancel=1
+    fi
+
+    if [ "$is_top_level" -eq 1 ] && [[ "$inline" =~ (^|,)[[:space:]]*[\'\"]?group[\'\"]?[[:space:]]*:[[:space:]]*(.*)$ ]]; then
+      group_val="${BASH_REMATCH[2]}"
+      if [[ "$group_val" =~ ^(.*),[[:space:]]*[\'\"]?cancel-in-progress[\'\"]?[[:space:]]*:.*$ ]]; then
+        group_val="${BASH_REMATCH[1]}"
+      fi
+      has_top_level_group=1
+      top_level_group="$(strip_quotes "$(trim "$group_val")")"
+    fi
+  }
 
   finalize_push() {
     if [ "$in_push" -eq 1 ]; then
@@ -114,6 +176,22 @@ check_file() {
     fi
 
     indent="$(leading_spaces "$line")"
+    no_comment="$(trim "${stripped%%#*}")"
+
+    if [ "$in_top_group_block" -eq 1 ]; then
+      if [ "$indent" -gt "$top_group_block_indent" ]; then
+        if [ -n "$no_comment" ]; then
+          if [ -n "$top_level_group" ]; then
+            top_level_group="${top_level_group} ${no_comment}"
+          else
+            top_level_group="$no_comment"
+          fi
+        fi
+        continue
+      fi
+      in_top_group_block=0
+      top_group_block_indent=-1
+    fi
 
     if [ "$in_block_scalar" -eq 1 ]; then
       if [ "$indent" -gt "$block_scalar_indent" ]; then
@@ -122,8 +200,6 @@ check_file() {
       in_block_scalar=0
       block_scalar_indent=-1
     fi
-
-    no_comment="$(trim "${stripped%%#*}")"
 
     if [ "$in_on" -eq 1 ]; then
       if [ "$indent" -eq 0 ]; then
@@ -141,6 +217,8 @@ check_file() {
             key="$(strip_quotes "$(trim "${no_comment%%:*}")")"
             if [ "$key" = "schedule" ]; then
               triggers_schedule=1
+            elif [ "$key" = "workflow_run" ]; then
+              triggers_workflow_run=1
             elif [ "$key" = "push" ]; then
               in_push=1
               push_sub_indent=-1
@@ -149,6 +227,15 @@ check_file() {
               push_branches_match_main=0
               push_branches_ignore_main=0
               push_has_tags=0
+            fi
+          elif [[ "$no_comment" =~ ^-[[:space:]]*(.+)$ ]]; then
+            item="$(strip_quotes "$(trim "${BASH_REMATCH[1]}")")"
+            if [ "$item" = "push" ]; then
+              triggers_push_main=1
+            elif [ "$item" = "schedule" ]; then
+              triggers_schedule=1
+            elif [ "$item" = "workflow_run" ]; then
+              triggers_workflow_run=1
             fi
           fi
         elif [ "$in_push" -eq 1 ] && [ "$indent" -gt "$on_indent" ]; then
@@ -232,6 +319,17 @@ check_file() {
           if [ "$val_lc" = "true" ]; then
             unconditional_cancel=1
           fi
+        elif [ "$concurrency_indent" -eq 0 ] && [[ "$no_comment" =~ ^group:[[:space:]]*(.*)$ ]]; then
+          val="$(trim "${BASH_REMATCH[1]}")"
+          has_top_level_group=1
+          if [ -z "$val" ] || [[ "$val" =~ ^[\|\>][+-]?[0-9]*$ ]]; then
+            top_level_group=""
+          else
+            top_level_group="$(strip_quotes "$val")"
+          fi
+          in_top_group_block=1
+          top_group_block_indent="$indent"
+          continue
         fi
         if [[ "$no_comment" =~ :[[:space:]]*[\|\>][+-]?[0-9]*$ ]]; then
           in_block_scalar=1
@@ -256,6 +354,8 @@ check_file() {
             triggers_push_main=1
           elif [ "$item" = "schedule" ]; then
             triggers_schedule=1
+          elif [ "$item" = "workflow_run" ]; then
+            triggers_workflow_run=1
           fi
         done
       else
@@ -264,6 +364,8 @@ check_file() {
           triggers_push_main=1
         elif [ "$item" = "schedule" ]; then
           triggers_schedule=1
+        elif [ "$item" = "workflow_run" ]; then
+          triggers_workflow_run=1
         fi
       fi
       continue
@@ -278,19 +380,21 @@ check_file() {
       elif [[ "$rhs" =~ ^\{(.*)\}$ ]]; then
         inner="$(trim "${BASH_REMATCH[1]}")"
         if [ -n "$inner" ]; then
-          IFS=',' read -r -a pairs <<< "$inner"
-          for entry in "${pairs[@]}"; do
-            entry="$(trim "$entry")"
-            [ -n "$entry" ] || continue
-            [[ "$entry" == *:* ]] || continue
-            key="$(strip_quotes "$(trim "${entry%%:*}")")"
-            val="$(strip_quotes "$(trim "${entry#*:}")")"
-            val_lc="${val,,}"
-            if [ "$key" = "cancel-in-progress" ] && [ "$val_lc" = "true" ]; then
-              unconditional_cancel=1
-            fi
-          done
+          if [ "$indent" -eq 0 ]; then
+            parse_inline_concurrency "$inner" 1
+          else
+            parse_inline_concurrency "$inner" 0
+          fi
         fi
+      elif [ "$indent" -eq 0 ]; then
+        has_top_level_group=1
+        if [[ "$rhs" =~ ^[\|\>][+-]?[0-9]*$ ]]; then
+          top_level_group=""
+        else
+          top_level_group="$(strip_quotes "$rhs")"
+        fi
+        in_top_group_block=1
+        top_group_block_indent=0
       fi
       continue
     fi
@@ -303,16 +407,33 @@ check_file() {
 
   finalize_push
 
-  if [ "$unconditional_cancel" -eq 1 ] && { [ "$triggers_push_main" -eq 1 ] || [ "$triggers_schedule" -eq 1 ]; }; then
-    if [ "$triggers_push_main" -eq 1 ] && [ "$triggers_schedule" -eq 1 ]; then
-      reasons="push to main and schedule"
-    elif [ "$triggers_push_main" -eq 1 ]; then
-      reasons="push to main"
+  if [ "$unconditional_cancel" -eq 1 ] && { [ "$triggers_push_main" -eq 1 ] || [ "$triggers_schedule" -eq 1 ] || [ "$triggers_workflow_run" -eq 1 ]; }; then
+    reason_list=()
+    if [ "$triggers_push_main" -eq 1 ]; then
+      reason_list+=("push to main")
+    fi
+    if [ "$triggers_schedule" -eq 1 ]; then
+      reason_list+=("schedule")
+    fi
+    if [ "$triggers_workflow_run" -eq 1 ]; then
+      reason_list+=("workflow_run")
+    fi
+    if [ "${#reason_list[@]}" -eq 1 ]; then
+      reasons="${reason_list[0]}"
+    elif [ "${#reason_list[@]}" -eq 2 ]; then
+      reasons="${reason_list[0]} and ${reason_list[1]}"
     else
-      reasons="schedule"
+      reasons="${reason_list[0]}, ${reason_list[1]}, and ${reason_list[2]}"
     fi
     printf "::error file=%s::Workflow triggers on %s and sets unconditional 'cancel-in-progress: true'. Restrict cancellation to pull requests (e.g. \"cancel-in-progress: \${{ github.event_name == 'pull_request' }}\") or set 'cancel-in-progress: false'.\n" "$rel" "$reasons"
     file_fail=1
+  fi
+
+  if [ "$triggers_workflow_run" -eq 1 ] && [ "$has_top_level_group" -eq 1 ]; then
+    if ! workflow_run_group_is_safe "$top_level_group"; then
+      printf "::error file=%s::Workflow triggers on workflow_run and uses an unfiltered shared top-level concurrency.group ('%s'). Isolate non-matching workflow_run completions into a unique per-run group (e.g. using github.event.workflow_run.conclusion and github.run_id) so failed, cancelled, non-push, or fork-PR runs cannot evict queued runs.\n" "$rel" "$top_level_group"
+      file_fail=1
+    fi
   fi
 
   if [ "$file_fail" -ne 0 ]; then
@@ -330,4 +451,4 @@ if [ "$fail" -ne 0 ]; then
 fi
 
 echo "workflow concurrency check passed ✓"
-echo "  - checked ${checked} workflows: none set unconditional cancel-in-progress: true on push-to-main or schedule triggers"
+echo "  - checked ${checked} workflows: push-to-main, schedule, and workflow_run concurrency guardrails satisfied"
