@@ -6,6 +6,7 @@ name: PR title
 on:
   pull_request:
     types: [opened, edited, reopened, synchronize]
+  merge_group:
 
 permissions: {}
 
@@ -16,8 +17,14 @@ jobs:
     steps:
       - name: Title is a Conventional Commit
         env:
+          EVENT_NAME: ${{ github.event_name }}
           TITLE: ${{ github.event.pull_request.title }}
         run: |
+          set -euo pipefail
+          if [ "${EVENT_NAME}" = "merge_group" ]; then
+            echo "Skipping PR title check on merge_group (validated before entering the merge queue)."
+            exit 0
+          fi
           if ! grep -Eq '^(feat|fix|perf|refactor|docs|test|chore|style|build|ci|revert)(\([^()]+\))?!?: .+' <<<"$TITLE"; then
             echo "::error::PR title is not a Conventional Commit: \"$TITLE\". Use type(scope): subject, e.g. fix(playback): keep the queue on reload. The squash commit's subject decides the release."
             exit 1
