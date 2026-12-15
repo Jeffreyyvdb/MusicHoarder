@@ -636,6 +636,135 @@ public class PlaylistExportServiceTests
         Assert.True(sw.ElapsedMilliseconds >= 200);
     }
 
+    [Fact]
+    public async Task RunExport_MultipleSubscribedPlaylists_LoadsTrackIndexOncePerRun()
+    {
+        using var temp = new TempDir();
+        await using var db = CreateDb();
+        SeedBuilt(db, id: 1, spotifyId: "sp:1", artist: "Artist A", title: "First", dest: Path.Combine(temp.Root, "Artist A", "First.flac"));
+        SeedBuilt(db, id: 2, spotifyId: "sp:2", artist: "Artist B", title: "Second", dest: Path.Combine(temp.Root, "Artist B", "Second.flac"));
+        SeedBuilt(db, id: 3, spotifyId: "sp:3", artist: "Artist C", title: "Third", dest: Path.Combine(temp.Root, "Artist C", "Third.flac"));
+
+        Subscribe(db, ExportedPlaylistKind.Playlist, "pl:1", "Mix One");
+        Subscribe(db, ExportedPlaylistKind.Playlist, "pl:2", "Mix Two");
+        Subscribe(db, ExportedPlaylistKind.Playlist, "pl:3", "Mix Three");
+        await db.SaveChangesAsync();
+
+        var api = new StubApi(
+            liked: new SpotifyLikedSongsResponse(0, 0, 50, []),
+            playlists: new SpotifyPlaylistsResponse(
+            [
+                new SpotifyPlaylistItem("pl:1", "Mix One", null, null, 2, "me"),
+                new SpotifyPlaylistItem("pl:2", "Mix Two", null, null, 2, "me"),
+                new SpotifyPlaylistItem("pl:3", "Mix Three", null, null, 2, "me"),
+            ]),
+            tracksFor: id => id switch
+            {
+                "pl:1" => new SpotifyPlaylistTracksResponse(2, 0, 50,
+                    [Track("sp:1", "Artist A", "First"), Track("sp:miss-1", "Unknown X", "Missing One")]),
+                "pl:2" => new SpotifyPlaylistTracksResponse(2, 0, 50,
+                    [Track("sp:2", "Artist B", "Second"), Track("sp:miss-2", "Unknown Y", "Missing Two")]),
+                "pl:3" => new SpotifyPlaylistTracksResponse(2, 0, 50,
+                    [Track("sp:3", "Artist C", "Third"), Track("sp:1", "Artist A", "First")]),
+                _ => new SpotifyPlaylistTracksResponse(0, 0, 50, []),
+            });
+
+        var scopeFactory = new TestScopeFactory(db);
+        var owner = new TestOwnerLookupService();
+        var innerComparison = new SpotifyLibraryComparisonService(
+            api, scopeFactory, owner,
+            new NoOpLikeEnqueuer(), new NoOpTrackSyncEnqueuer(),
+            Microsoft.Extensions.Options.Options.Create(new SpotifyOptions()),
+            NullLogger<SpotifyLibraryComparisonService>.Instance);
+
+        var loadIndexCalls = 0;
+        var receivedIndexes = new List<TrackIndex?>();
+        var comparison = new InterceptingComparisonService(
+            innerComparison,
+            onUpsertAsync: _ => Task.CompletedTask,
+            onLoadTrackIndex: () => loadIndexCalls++,
+            onUpsertWithIndex: idx => receivedIndexes.Add(idx));
+
+        var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        {
+            DestinationDirectory = temp.Root,
+            PlaylistsFolderName = "Playlists",
+        });
+
+        var exportService = new PlaylistExportService(
+            api, comparison, scopeFactory, owner, new M3uPlaylistWriter(), options,
+            NullLogger<PlaylistExportService>.Instance);
+
+        var result = await exportService.RunExportAsync();
+
+        Assert.True(result.Ran);
+        Assert.Equal(3, result.PlaylistsWritten);
+        Assert.Equal(6, result.TotalTracks);
+        Assert.Equal(4, result.MatchedTracks);
+        Assert.Equal(1, loadIndexCalls);
+        Assert.Equal(3, receivedIndexes.Count);
+        Assert.All(receivedIndexes, Assert.NotNull);
+        Assert.Single(receivedIndexes.Distinct());
+    }
+
+    [Fact]
+    public async Task RunExport_EmptyDeletedOrFailingPlaylists_DoesNotLoadTrackIndex()
+    {
+        using var temp = new TempDir();
+        await using var db = CreateDb();
+        SeedBuilt(db, id: 1, spotifyId: "sp:1", artist: "Artist A", title: "First", dest: Path.Combine(temp.Root, "Artist A", "First.flac"));
+
+        Subscribe(db, ExportedPlaylistKind.Playlist, "pl:empty", "Empty Mix");
+        Subscribe(db, ExportedPlaylistKind.Playlist, "pl:gone", "Deleted Mix");
+        Subscribe(db, ExportedPlaylistKind.Playlist, "pl:fail", "Failing Mix");
+        await db.SaveChangesAsync();
+
+        var api = new StubApi(
+            liked: new SpotifyLikedSongsResponse(0, 0, 50, []),
+            playlists: new SpotifyPlaylistsResponse(
+            [
+                new SpotifyPlaylistItem("pl:empty", "Empty Mix", null, null, 0, "me"),
+                new SpotifyPlaylistItem("pl:fail", "Failing Mix", null, null, 5, "me"),
+            ]),
+            tracksFor: id => id switch
+            {
+                "pl:empty" => new SpotifyPlaylistTracksResponse(0, 0, 50, []),
+                "pl:fail" => throw new HttpRequestException("Spotify 502"),
+                _ => new SpotifyPlaylistTracksResponse(0, 0, 50, []),
+            });
+
+        var scopeFactory = new TestScopeFactory(db);
+        var owner = new TestOwnerLookupService();
+        var innerComparison = new SpotifyLibraryComparisonService(
+            api, scopeFactory, owner,
+            new NoOpLikeEnqueuer(), new NoOpTrackSyncEnqueuer(),
+            Microsoft.Extensions.Options.Options.Create(new SpotifyOptions()),
+            NullLogger<SpotifyLibraryComparisonService>.Instance);
+
+        var loadIndexCalls = 0;
+        var comparison = new InterceptingComparisonService(
+            innerComparison,
+            onUpsertAsync: _ => Task.CompletedTask,
+            onLoadTrackIndex: () => loadIndexCalls++);
+
+        var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        {
+            DestinationDirectory = temp.Root,
+            PlaylistsFolderName = "Playlists",
+        });
+
+        var exportService = new PlaylistExportService(
+            api, comparison, scopeFactory, owner, new M3uPlaylistWriter(), options,
+            NullLogger<PlaylistExportService>.Instance);
+
+        var result = await exportService.RunExportAsync();
+
+        Assert.True(result.Ran);
+        Assert.Equal(1, result.PlaylistsWritten);
+        Assert.Equal(0, result.TotalTracks);
+        Assert.Equal(0, loadIndexCalls);
+    }
+
     #region Helpers
 
     private static SpotifyTrackItem Track(string id, string artist, string title) =>
@@ -865,13 +994,29 @@ public class PlaylistExportServiceTests
 
     private sealed class InterceptingComparisonService(
         ISpotifyLibraryComparisonService inner,
-        Func<CancellationToken, Task> onUpsertAsync) : ISpotifyLibraryComparisonService
+        Func<CancellationToken, Task> onUpsertAsync,
+        Action? onLoadTrackIndex = null,
+        Action<TrackIndex?>? onUpsertWithIndex = null) : ISpotifyLibraryComparisonService
     {
+        public Task<TrackIndex?> LoadTrackIndexAsync(CancellationToken ct = default)
+        {
+            onLoadTrackIndex?.Invoke();
+            return inner.LoadTrackIndexAsync(ct);
+        }
+
         public async Task<IReadOnlyDictionary<string, SpotifyLibraryMatchInfo>> UpsertMatchesForTracksAsync(
             IReadOnlyList<SpotifyTrackItem> tracks, string source, CancellationToken ct = default)
         {
             await onUpsertAsync(ct);
             return await inner.UpsertMatchesForTracksAsync(tracks, source, ct);
+        }
+
+        public async Task<IReadOnlyDictionary<string, SpotifyLibraryMatchInfo>> UpsertMatchesForTracksAsync(
+            IReadOnlyList<SpotifyTrackItem> tracks, string source, TrackIndex? preloadedIndex, CancellationToken ct = default)
+        {
+            onUpsertWithIndex?.Invoke(preloadedIndex);
+            await onUpsertAsync(ct);
+            return await inner.UpsertMatchesForTracksAsync(tracks, source, preloadedIndex, ct);
         }
 
         public Task<SpotifyComparisonResponse> CompareAsync(int offset = 0, int limit = 50, ComparisonMatchStatus? matchStatus = null, CancellationToken ct = default) =>
