@@ -432,7 +432,8 @@ jobs:
 
   docker-build:
     # Validates affected Dockerfiles with Buildx (push: false) using read-only permissions and
-    # zero secrets so fork PRs execute safely against warm main GHA layer caches.
+    # zero secrets so fork PRs execute safely against warm main GHA layer caches; only pushes to
+    # main export (cache-to) GHA caches, keeping PR and merge_group runs read-only.
     name: docker-build (${{ matrix.target.name }})
     needs: docker-changes
     if: needs.docker-changes.outputs.has_targets == 'true'
@@ -458,7 +459,7 @@ jobs:
           file: ${{ matrix.target.file }}
           push: false
           cache-from: type=gha,scope=ci-docker-${{ matrix.target.name }}
-          cache-to: type=gha,mode=max,scope=ci-docker-${{ matrix.target.name }}
+          cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && format('type=gha,mode=max,scope=ci-docker-{0}', matrix.target.name) || '' }}
 
       - uses: ./.github/actions/budget
         with:
@@ -486,6 +487,57 @@ jobs:
           fi
           if [ "${BUILD_RESULT}" != "success" ] && [ "${BUILD_RESULT}" != "skipped" ]; then
             echo "::error::docker-build did not succeed or skip cleanly (result: ${BUILD_RESULT})."
+            exit 1
+          fi
+
+  ci-gate:
+    # Stable aggregate status check over all required CI jobs so ruleset 16612368 only has to
+    # require `ci-gate` (plus `conventional-commit` from pr-title.yml). Fails unless every
+    # dependency finishes with `success`. `invariants` and `z3-invariants` are intentionally excluded.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs:
+      - compose-drift
+      - workflow-permissions
+      - shell-and-workflow-lint
+      - dotnet
+      - frontend
+      - spotiflac
+      - perf
+      - docker-builds-gate
+    if: always()
+    steps:
+      - name: Check required CI job results
+        env:
+          COMPOSE_DRIFT_RESULT: ${{ needs.compose-drift.result }}
+          WORKFLOW_PERMISSIONS_RESULT: ${{ needs.workflow-permissions.result }}
+          SHELL_AND_WORKFLOW_LINT_RESULT: ${{ needs.shell-and-workflow-lint.result }}
+          DOTNET_RESULT: ${{ needs.dotnet.result }}
+          FRONTEND_RESULT: ${{ needs.frontend.result }}
+          SPOTIFLAC_RESULT: ${{ needs.spotiflac.result }}
+          PERF_RESULT: ${{ needs.perf.result }}
+          DOCKER_BUILDS_GATE_RESULT: ${{ needs.docker-builds-gate.result }}
+        run: |
+          set -euo pipefail
+          failed=0
+          check_job() {
+            local name="$1"
+            local result="$2"
+            echo "${name}: ${result}"
+            if [ "${result}" != "success" ]; then
+              echo "::error::${name} did not succeed (result: ${result})."
+              failed=1
+            fi
+          }
+          check_job "compose-drift" "${COMPOSE_DRIFT_RESULT}"
+          check_job "workflow-permissions" "${WORKFLOW_PERMISSIONS_RESULT}"
+          check_job "shell-and-workflow-lint" "${SHELL_AND_WORKFLOW_LINT_RESULT}"
+          check_job "dotnet" "${DOTNET_RESULT}"
+          check_job "frontend" "${FRONTEND_RESULT}"
+          check_job "spotiflac" "${SPOTIFLAC_RESULT}"
+          check_job "perf" "${PERF_RESULT}"
+          check_job "docker-builds-gate" "${DOCKER_BUILDS_GATE_RESULT}"
+          if [ "${failed}" -ne 0 ]; then
             exit 1
           fi
 
