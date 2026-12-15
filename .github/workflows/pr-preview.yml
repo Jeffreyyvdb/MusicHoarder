@@ -300,6 +300,48 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
+
+      - name: Read Playwright version
+        id: playwright-version
+        working-directory: perf
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./node_modules/playwright-core/package.json').version")"
+          if [[ -z "$version" || "$version" == "undefined" ]]; then
+            echo "::error::Failed to read playwright-core version from perf/node_modules/playwright-core/package.json." >&2
+            exit 1
+          fi
+          echo "version=${version}" >>"$GITHUB_OUTPUT"
+
+      # Cache ~/.cache/ms-playwright keyed on the exact playwright-core version and perf/bun.lock.
+      # Manual workflow_dispatch runs check out the PR head under the main ref, so use read-only
+      # restore to avoid writing untrusted data into the main cache scope.
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        if: github.event_name != 'workflow_dispatch'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}-${{ hashFiles('perf/bun.lock') }}
+
+      - name: Restore Playwright browsers (read-only)
+        id: playwright-cache-restore
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}-${{ hashFiles('perf/bun.lock') }}
+
+      # OS libraries live outside ~/.cache/ms-playwright, so always install them on fresh runners.
+      - name: Install Playwright OS dependencies
+        working-directory: perf
+        run: node node_modules/playwright-core/cli.js install-deps chromium
+
+      - name: Install Playwright Chromium
+        if: steps.playwright-cache.outputs.cache-hit != 'true' && steps.playwright-cache-restore.outputs.cache-hit != 'true'
+        working-directory: perf
+        run: node node_modules/playwright-core/cli.js install chromium
+
       - name: Check the preview
         working-directory: perf
         env:
@@ -313,7 +355,6 @@ jobs:
           fi
           # Keep URL format in sync with scripts/dokploy-preview.sh (host="pr-${PR}-${PREVIEW_BASE_DOMAIN}").
           PREVIEW_URL="https://pr-${PR}-${PREVIEW_BASE_DOMAIN}"
-          node node_modules/playwright-core/cli.js install --with-deps chromium
           node src/web/preview-checks.ts "$PREVIEW_URL"
 
   teardown:
