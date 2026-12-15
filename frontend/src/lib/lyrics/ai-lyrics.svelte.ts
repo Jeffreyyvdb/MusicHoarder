@@ -148,6 +148,8 @@ type SongState = {
   translationStale: boolean;
   /** Progress of the combined "Enhance with AI" run: the stage in flight, then the outcome banner. */
   enhanceState: EnhanceState;
+  enhanceStep: number | null;
+  enhanceTotalSteps: number | null;
   enhanceError: string | null;
 };
 
@@ -167,6 +169,8 @@ function freshState(song: ApiSong | null): SongState {
     lyricsView: 'original',
     translationStale: false,
     enhanceState: 'idle',
+    enhanceStep: null,
+    enhanceTotalSteps: null,
     enhanceError: null
   };
 }
@@ -227,6 +231,8 @@ export function createAiLyrics(opts: {
     enhanceTimer = setTimeout(() => {
       enhanceTimer = null;
       own.enhanceState = 'idle';
+      own.enhanceStep = null;
+      own.enhanceTotalSteps = null;
       own.enhanceError = null;
     }, ms);
   }
@@ -541,6 +547,12 @@ export function createAiLyrics(opts: {
     get enhanceState() {
       return shown.enhanceState;
     },
+    get enhanceStep() {
+      return shown.enhanceStep;
+    },
+    get enhanceTotalSteps() {
+      return shown.enhanceTotalSteps;
+    },
     get enhanceError() {
       return shown.enhanceError;
     },
@@ -697,10 +709,18 @@ export function createAiLyrics(opts: {
       if (enhanceTimer) clearTimeout(enhanceTimer);
       enhanceTimer = null;
       state.enhanceError = null;
+      state.enhanceStep = null;
+      state.enhanceTotalSteps = null;
+
+      const plannedTotal = (canTranscribe ? 1 : 0) + (canTranslate ? 1 : 0);
+      let step = 0;
 
       let transcribeFailure: string | null = null;
       if (canTranscribe) {
+        step += 1;
         state.enhanceState = 'transcribing';
+        state.enhanceStep = step;
+        state.enhanceTotalSteps = plannedTotal;
         try {
           await runTranscribe(state, id);
         } catch (err) {
@@ -711,7 +731,10 @@ export function createAiLyrics(opts: {
 
       let translateFailure: string | null = null;
       if (canTranslate) {
+        step += 1;
         state.enhanceState = 'translating';
+        state.enhanceStep = step;
+        state.enhanceTotalSteps = Math.max(plannedTotal, step);
         try {
           await runTranslate(state, id);
         } catch (err) {
@@ -719,6 +742,9 @@ export function createAiLyrics(opts: {
         }
       }
       if (!live(state)) return;
+
+      state.enhanceStep = null;
+      state.enhanceTotalSteps = null;
 
       // A failed re-sync is the outcome to report even when the translation landed: the timing is what the
       // button is pressed for, and "Done" over unchanged lyrics reads as "the AI found nothing to fix". It
@@ -735,45 +761,70 @@ export function createAiLyrics(opts: {
       settleEnhance(3000);
     },
 
-    /** Choose the player default; optimistic, reverting on failure, regenerating a stale translation. */
-    async setPreferred(source: LyricsSource) {
-      const id = song.id;
-      const state = own;
-      if (!live(state)) return;
-      if (state.preferredSource === source || state.preferSaving) return;
-      const previous = state.preferredSource;
-      state.preferredSource = source; // optimistic
-      state.preferSaving = true;
-      try {
-        const r = await api.setPreferredLyricsSource(id, source);
-        if (!wroteFor(state, id)) return; // another song, or a newer visit to this one, is on screen
-        edits += 1;
-        // The flip changed which lyrics are displayed — regenerate a now-stale translation so the
-        // stacked pronunciation/translation always matches what's on screen. (False also syncs:
-        // flipping back to the source the translation was generated from makes it fresh again.)
-        if (state.translation != null) {
-          state.translationStale = r.lyricsTranslationStale === true;
-          if (state.translationStale && !enhanceBusy) {
-            state.enhanceState = 'translating';
-            void runTranslate(state, id)
-              .then(() => {
-                if (!live(state)) return;
-                state.enhanceState = 'success';
-                settleEnhance(3000);
-              })
-              .catch((err) => {
-                if (!live(state)) return;
-                state.enhanceState = 'error';
-                state.enhanceError = err instanceof Error ? err.message : 'Translation failed';
-                settleEnhance(6000);
-              });
-          }
-        }
-      } catch {
-        if (live(state)) state.preferredSource = previous; // revert on failure
-      } finally {
-        state.preferSaving = false;
-      }
-    }
+    setPreferred
   };
+
+  /** Choose the player default; optimistic, reverting on failure, regenerating a stale translation. */
+  async function setPreferred(source: LyricsSource) {
+    const id = song.id;
+    const state = own;
+    if (!live(state)) return;
+    if (state.preferredSource === source || state.preferSaving) return;
+    const previous = state.preferredSource;
+    state.preferredSource = source; // optimistic
+    state.preferSaving = true;
+    try {
+      const r = await api.setPreferredLyricsSource(id, source);
+      if (!wroteFor(state, id)) return; // another song, or a newer visit to this one, is on screen
+      edits += 1;
+      // The flip changed which lyrics are displayed — regenerate a now-stale translation so the
+      // stacked pronunciation/translation always matches what's on screen. (False also syncs:
+      // flipping back to the source the translation was generated from makes it fresh again.)
+      if (state.translation != null) {
+        state.translationStale = r.lyricsTranslationStale === true;
+        if (state.translationStale && !enhanceBusy) {
+          if (enhanceTimer) clearTimeout(enhanceTimer);
+          enhanceTimer = null;
+          state.enhanceError = null;
+          state.enhanceState = 'translating';
+          state.enhanceStep = 1;
+          state.enhanceTotalSteps = 1;
+          void runTranslate(state, id)
+            .then(() => {
+              if (!live(state)) return;
+              state.enhanceState = 'success';
+              state.enhanceStep = null;
+              state.enhanceTotalSteps = null;
+              settleEnhance(3000);
+            })
+            .catch((err) => {
+              if (!live(state)) return;
+              state.enhanceState = 'error';
+              state.enhanceStep = null;
+              state.enhanceTotalSteps = null;
+              state.enhanceError = err instanceof Error ? err.message : 'Translation failed';
+              settleEnhance(6000);
+            });
+        }
+      }
+    } catch (err) {
+      if (live(state)) {
+        state.preferredSource = previous; // revert on failure
+        const description =
+          err instanceof Error && err.message.trim() ? err.message.trim() : undefined;
+        toast.error("Couldn't switch lyrics source", {
+          description,
+          action: {
+            label: 'Retry',
+            onClick: () => {
+              if (!live(state)) return;
+              void setPreferred(source);
+            }
+          }
+        });
+      }
+    } finally {
+      state.preferSaving = false;
+    }
+  }
 }
