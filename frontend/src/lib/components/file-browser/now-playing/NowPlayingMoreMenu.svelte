@@ -16,6 +16,7 @@
     Timer,
     UserPlus
   } from '@lucide/svelte';
+  import { toast } from 'svelte-sonner';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import type { ApiSong } from '#lib/api-client.ts';
   import type { AiLyrics } from '#lib/lyrics/ai-lyrics.svelte.ts';
@@ -48,6 +49,8 @@
     isOwner: boolean;
     /** The song is the one loaded in the player (Hide player applies to it). */
     isCurrent: boolean;
+    /** Whether the lyrics panel is currently mounted to show inline recheck feedback. */
+    isLyricsVisible?: boolean;
     ai: AiLyrics;
     /** The document the lyrics viewer shows (AI or LRCLIB) — Synced / Plain acts on it. */
     viewerDoc: LyricsDoc;
@@ -75,6 +78,7 @@
     song,
     isOwner,
     isCurrent,
+    isLyricsVisible = true,
     ai,
     viewerDoc,
     lrclibDoc,
@@ -123,6 +127,26 @@
     shareLink({ known: known?.id === song.id ? known.link : null, songId: song.id, scope: 'song' });
     // Whatever happens next, a link exists afterwards: look again on the next open.
     known = null;
+  }
+
+  async function recheckLyrics() {
+    const id = song.id;
+    onShowLyrics();
+    const outcome = await lrclibDoc.recheck();
+    if (song.id !== id || outcome.status !== 'error') return;
+    // LyricsPanel renders and announces lrclibDoc's inline error when mounted for lrclibDoc
+    // (as the active viewer or in the compare split). Fall back to a toast if it cannot display it.
+    const panelDisplaysLrclib =
+      isLyricsVisible &&
+      (viewerDoc === lrclibDoc || ai.comparing) &&
+      !lrclibDoc.hasSynced &&
+      !(ai.isInstrumental && !viewerDoc.hasAny);
+    if (!panelDisplaysLrclib) {
+      toast.error(
+        outcome.message,
+        outcome.retryable ? { description: 'Try again in a moment.' } : undefined
+      );
+    }
   }
 </script>
 
@@ -212,10 +236,7 @@
         {#if canRecheck}
           <DropdownMenu.Item
             disabled={lrclibDoc.recheckState === 'checking'}
-            onSelect={() => {
-              onShowLyrics();
-              void lrclibDoc.recheck();
-            }}
+            onSelect={() => void recheckLyrics()}
           >
             <RefreshCw />
             {recheckLabel}
