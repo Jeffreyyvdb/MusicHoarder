@@ -21,10 +21,16 @@
      * mouse, as the share of the bar it sits at; null when it leaves. The video player hangs its
      * frame preview on it.
      */
-    onscrub?: (at: { time: number; ratio: number } | null) => void;
+    onscrub?: (at: { time: number; ratio: number } | null, dragging?: boolean) => void;
+    /**
+     * Optional override invoked when a hovering mouse leaves the scrubber track without dragging.
+     * When provided, the caller controls hover dismissal (e.g. keeping a hoverable preview open
+     * across a shared pointer region); when omitted, `onscrub(null)` runs immediately.
+     */
+    onScrubLeave?: () => void;
   };
 
-  const { isActive, fallbackDuration = 0, onSeek, onscrub }: Props = $props();
+  const { isActive, fallbackDuration = 0, onSeek, onscrub, onScrubLeave }: Props = $props();
 
   // Drives the thumb + thickened track on a touch drag, which produces no `:hover` at all
   // (Tailwind gates `hover:` behind `@media (hover: hover)`).
@@ -67,7 +73,7 @@
     } else {
       previewRatio = ratio;
     }
-    onscrub?.({ time: ratio * effectiveDuration, ratio });
+    onscrub?.({ time: ratio * effectiveDuration, ratio }, true);
   }
 
   function onPointerDown(e: PointerEvent) {
@@ -84,7 +90,7 @@
     if (!target.hasPointerCapture(e.pointerId)) {
       if (e.pointerType !== 'mouse' || !onscrub) return;
       const ratio = ratioAt(target, e.clientX);
-      if (ratio !== null) onscrub({ time: ratio * effectiveDuration, ratio });
+      if (ratio !== null) onscrub({ time: ratio * effectiveDuration, ratio }, false);
       return;
     }
     seekToClientX(target, e.clientX);
@@ -99,7 +105,7 @@
       onSeek?.(pendingRatio * effectiveDuration);
     }
     // A mouse is still over the bar after a drag, so its hover preview stays.
-    if (e.pointerType !== 'mouse' || e.type === 'pointercancel') onscrub?.(null);
+    if (e.pointerType !== 'mouse' || e.type === 'pointercancel') onscrub?.(null, false);
   }
 
   function onKeyDown(e: KeyboardEvent) {
@@ -145,7 +151,10 @@
   onpointercancel={onPointerUp}
   onlostpointercapture={onPointerUp}
   onpointerleave={(e) => {
-    if (!dragging && e.pointerType === 'mouse') onscrub?.(null);
+    if (!dragging && e.pointerType === 'mouse') {
+      if (onScrubLeave) onScrubLeave();
+      else onscrub?.(null, false);
+    }
   }}
   onkeydown={onKeyDown}
 >

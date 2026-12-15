@@ -27,7 +27,9 @@ let capturedOnCloseAutoFocus: ((event: Event) => void) | undefined;
 let capturedPanelProps: CapturedPanelProps | undefined;
 let renderPanelInOverlay = false;
 let renderFallbackInOverlay = false;
+let renderDesktopMenuFallback = false;
 let storageDialogOpen = false;
+const desktopMenuHolder: { component?: unknown } = {};
 
 vi.mock('$app/state', () => ({
   page: {
@@ -120,20 +122,33 @@ vi.mock('#lib/components/ui/dropdown-menu/index.ts', () => ({
 
 vi.mock('#lib/components/LazyOverlay.svelte', () => ({
   default: (renderer: unknown, props: CapturedOverlay) => {
-    const index = capturedOverlays.length;
     capturedOverlays.push(props);
-    if (index === 0 && renderPanelInOverlay) {
-      props.children?.(renderer, (_r: unknown, panelProps: CapturedPanelProps) => {
-        capturedPanelProps = panelProps;
-      });
-    } else if (index === 0 && renderFallbackInOverlay) {
-      props.fallback?.(renderer);
+    const loadSource = String(props.load);
+    if (loadSource.includes('AccountButtonDesktopMenu')) {
+      if (renderDesktopMenuFallback) {
+        props.fallback?.(renderer);
+      } else {
+        props.children?.(renderer, desktopMenuHolder.component);
+      }
+      return;
+    }
+    if (loadSource.includes('AccountPanel')) {
+      if (renderPanelInOverlay) {
+        props.children?.(renderer, (_r: unknown, panelProps: CapturedPanelProps) => {
+          capturedPanelProps = panelProps;
+        });
+      } else if (renderFallbackInOverlay) {
+        props.fallback?.(renderer);
+      }
     }
   }
 }));
 
 import { initialsOf } from '#lib/components/v2/AccountAvatar.svelte';
 import AccountButton from '#lib/components/v2/AccountButton.svelte';
+import AccountButtonDesktopMenu from '#lib/components/v2/AccountButtonDesktopMenu.svelte';
+
+desktopMenuHolder.component = AccountButtonDesktopMenu;
 
 describe('AccountAvatar', () => {
   it('computes two-letter uppercase initials from display name or email fallback', () => {
@@ -154,6 +169,7 @@ describe('AccountButton lazy overlay boundaries and focus handoff', () => {
     storageDialogOpen = false;
     renderPanelInOverlay = false;
     renderFallbackInOverlay = false;
+    renderDesktopMenuFallback = false;
     capturedOverlays = [];
     capturedOnCloseAutoFocus = undefined;
     capturedPanelProps = undefined;
@@ -164,12 +180,32 @@ describe('AccountButton lazy overlay boundaries and focus handoff', () => {
 
     expect(body).toContain('aria-label="Account: Alice Example"');
     expect(body).toContain('>AL</span>');
-    expect(capturedOverlays).toHaveLength(2);
-    expect(capturedOverlays[0].active).toBe(false);
-    expect(capturedOverlays[0].keepMounted).toBe(true);
-    expect(capturedOverlays[1].active).toBe(false);
-    expect(capturedOverlays[1].keepMounted).toBe(true);
-    expect(capturedOverlays[0].fallback).toBeTypeOf('function');
+    expect(capturedOverlays).toHaveLength(3);
+    const desktopMenuOverlay = capturedOverlays.find((o) =>
+      String(o.load).includes('AccountButtonDesktopMenu')
+    )!;
+    const panelOverlay = capturedOverlays.find((o) => String(o.load).includes('AccountPanel'))!;
+    const serverOverlay = capturedOverlays.find((o) =>
+      String(o.load).includes('ChangeServerDialogs')
+    )!;
+    expect(desktopMenuOverlay.active).toBe(true);
+    expect(desktopMenuOverlay.keepMounted).toBe(true);
+    expect(desktopMenuOverlay.fallback).toBeTypeOf('function');
+    expect(panelOverlay.active).toBe(false);
+    expect(panelOverlay.keepMounted).toBe(true);
+    expect(panelOverlay.fallback).toBeTypeOf('function');
+    expect(serverOverlay.active).toBe(false);
+    expect(serverOverlay.keepMounted).toBe(true);
+  });
+
+  it('renders the lightweight desktop avatar fallback button while AccountButtonDesktopMenu is loading', () => {
+    renderDesktopMenuFallback = true;
+    const { body } = render(AccountButton, { props: { class: 'ml-1' } });
+
+    expect(body).toContain('aria-label="Account: Alice Example"');
+    expect(body).toContain('aria-haspopup="menu"');
+    expect(body).toContain('aria-expanded="false"');
+    expect(body).toContain('>AL</span>');
   });
 
   it('renders a minimal accessible loading fallback while AccountPanel is fetching', () => {

@@ -470,7 +470,7 @@ public sealed class MusicVideoCandidatePrefetchService(
         // Let startup (migrations, the first scan) settle before searching.
         var settle = TimeSpan.FromMinutes(2);
         status?.Idle(BackgroundJobIds.MusicVideos, DateTime.UtcNow + settle);
-        if (!await DelayAsync(settle, stoppingToken)) return;
+        if (!await BackgroundDelay.DelayAsync(settle, stoppingToken)) return;
 
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -497,20 +497,7 @@ public sealed class MusicVideoCandidatePrefetchService(
 
             // Never a hot loop: a pass that overran its interval still pauses before the next.
             var wait = TimeSpan.FromMinutes(minutes) - passStarted.Elapsed;
-            if (!await DelayAsync(wait > MinimumPause ? wait : MinimumPause, stoppingToken)) return;
-        }
-    }
-
-    private static async Task<bool> DelayAsync(TimeSpan delay, CancellationToken ct)
-    {
-        try
-        {
-            await Task.Delay(delay, ct);
-            return true;
-        }
-        catch (OperationCanceledException)
-        {
-            return false;
+            if (!await BackgroundDelay.DelayAsync(wait > MinimumPause ? wait : MinimumPause, stoppingToken)) return;
         }
     }
 }

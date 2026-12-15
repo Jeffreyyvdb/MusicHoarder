@@ -12,6 +12,7 @@
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
+  import { LinearProgress } from '#lib/components/ui/progress/index.ts';
   import type { ApiSong } from '#lib/api-client.ts';
   import { recoverDownloadAuth } from '#lib/download-auth-recovery.ts';
   import {
@@ -214,7 +215,7 @@
           stroke-width="2.5"
         />
         <circle
-          class={topSeverity === 'warning' ? 'text-warning' : 'text-destructive'}
+          class={topSeverity === 'warning' ? 'text-warning-text' : 'text-destructive-text'}
           cx="22"
           cy="22"
           r={DOWNLOAD_RING_RADIUS}
@@ -234,7 +235,7 @@
       <span
         aria-hidden="true"
         class={topSeverity === 'warning'
-          ? 'bg-warning absolute -top-0.5 -right-0.5 flex size-4 items-center justify-center rounded-full text-white shadow-xs'
+          ? 'bg-warning absolute -top-0.5 -right-0.5 flex size-4 items-center justify-center rounded-full text-black shadow-xs'
           : 'bg-destructive text-destructive-foreground absolute -top-0.5 -right-0.5 flex size-4 items-center justify-center rounded-full shadow-xs'}
       >
         <TriangleAlert class="size-2.5" />
@@ -282,12 +283,12 @@
                 {status.ready} of {formatSongCount(status.total)} downloaded. Downloads continue in the
                 background.
               </p>
-              <div class="bg-muted mt-3 h-1.5 w-full overflow-hidden rounded-full">
-                <div
-                  class="bg-primary h-full rounded-full transition-[width] duration-300"
-                  style="width: {Math.round(ring.progress * 100)}%"
-                ></div>
-              </div>
+              <LinearProgress
+                value={status.ready}
+                max={status.total}
+                label={`Download progress for ${collection.title}`}
+                class="mt-3"
+              />
             </div>
           </div>
         {:else if status.kind === 'partial' && failureSummary}

@@ -15,7 +15,8 @@ dotnet format whitespace MusicHoarder.slnx --verify-no-changes  # check C# forma
 dotnet format whitespace perf/seed/MusicHoarder.PerfSeed.csproj --verify-no-changes
 dotnet format whitespace MusicHoarder.slnx                      # auto-format C# whitespace in place
 dotnet format whitespace perf/seed/MusicHoarder.PerfSeed.csproj
-cd frontend && bun run check    # svelte-check + TypeScript
+cd frontend && bun run check    # svelte-check (app) + tsrs (service worker)
+cd frontend && bun run check:sw # tsrs type check for src/service-worker only
 cd frontend && bun run lint     # oxfmt --check, oxlint (with this repo's local/* rules), markup checks
 cd frontend && bun run format   # oxfmt in place
 cd frontend && bun run test     # vitest

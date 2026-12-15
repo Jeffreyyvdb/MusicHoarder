@@ -1,4 +1,5 @@
 import type { PlaylistCollection } from '#lib/api-client.ts';
+import { baseCollator, defaultCollator } from '#lib/collation.ts';
 import { formatRelativeTime } from '#lib/formatters.ts';
 import { poll } from '#lib/poll.ts';
 
@@ -34,9 +35,9 @@ function kindRank(kind: PlaylistCollection['kind']): number {
 export function compareCollections(a: PlaylistCollection, b: PlaylistCollection): number {
   const rankDiff = kindRank(a.kind) - kindRank(b.kind);
   if (rankDiff !== 0) return rankDiff;
-  const nameDiff = a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+  const nameDiff = baseCollator.compare(a.name, b.name);
   if (nameDiff !== 0) return nameDiff;
-  return collectionKey(a).localeCompare(collectionKey(b));
+  return defaultCollator.compare(collectionKey(a), collectionKey(b));
 }
 
 /**

@@ -101,8 +101,15 @@ internal static class EnrichmentQueries
             .Where(s => s.LyricsStatus == LyricsStatus.NotFound
                 || s.LyricsStatus == LyricsStatus.Failed
                 || (s.LyricsStatus == LyricsStatus.Fetched
-                    && (s.SyncedLyrics == null || s.SyncedLyrics == string.Empty)));
+                    && !s.HasSyncedLyrics));
     }
+
+    /// <summary>
+    /// Filters to songs without stored plain lyrics text, using the stored presence boolean
+    /// so PostgreSQL never detoasts <see cref="SongMetadata.PlainLyrics"/>.
+    /// </summary>
+    public static IQueryable<SongMetadata> WhereMissingPlainLyrics(this IQueryable<SongMetadata> query)
+        => query.Where(s => !s.HasPlainLyrics);
 
     /// <summary>
     /// Filters to retryable provider attempts for currently-enabled providers: either a rate-limited

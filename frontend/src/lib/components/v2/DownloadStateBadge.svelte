@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { CircleAlert, CircleArrowDown, Loader2 } from '@lucide/svelte';
+  import { ArrowDownToLine, CircleAlert, CircleArrowDown, WifiOff } from '@lucide/svelte';
   import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
   import { cn } from '#lib/utils.ts';
 
@@ -21,15 +21,17 @@
       role="img"
       aria-label="Downloaded"
     />
-  {:else if state === 'waiting'}
-    <Loader2
-      class={cn(
-        'text-muted-foreground size-3.5 shrink-0',
-        !waitsForWifi && 'animate-spin',
-        className
-      )}
+  {:else if state === 'waiting' && waitsForWifi}
+    <WifiOff
+      class={cn('text-warning-text size-3.5 shrink-0', className)}
       role="img"
-      aria-label={waitsForWifi ? 'Waiting for Wi-Fi to download' : 'Downloading'}
+      aria-label="Waiting for Wi-Fi to download"
+    />
+  {:else if state === 'waiting'}
+    <ArrowDownToLine
+      class={cn('text-muted-foreground size-3.5 shrink-0', className)}
+      role="img"
+      aria-label="Downloading"
     />
   {:else}
     <CircleAlert

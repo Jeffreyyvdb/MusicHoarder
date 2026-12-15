@@ -193,7 +193,7 @@
     <Sidebar.Header class="gap-1 px-2 pt-2 pb-1">
       <Sidebar.Menu>
         <Sidebar.MenuItem>
-          <Sidebar.MenuButton size="lg" tooltipContent="MusicHoarder">
+          <Sidebar.MenuButton size="lg">
             {#snippet child({ props })}
               <a {...props} href={APP_HOME}>
                 <BrandMark class="size-[30px]" aria-hidden="true" data-mh-decor="brand" />

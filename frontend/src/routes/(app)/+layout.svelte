@@ -3,11 +3,13 @@
   import { afterNavigate, beforeNavigate, goto, invalidate } from '$app/navigation';
   import { page } from '$app/state';
   import { toast } from 'svelte-sonner';
+  import { offlineDownloadsAnnouncement } from '#lib/announcements.ts';
   import LazyOverlay from '#lib/components/LazyOverlay.svelte';
   import AppShellV2 from '#lib/components/v2/AppShellV2.svelte';
   import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
   import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
   import { chatStore } from '#lib/stores/chat.svelte.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { signOutPrompt } from '#lib/stores/sign-out-prompt.svelte.ts';
   import { sendTo } from '#lib/stores/send-to.svelte.ts';
   import { readPendingShare, toSearchParams } from '#lib/chat/pending-share.ts';
@@ -359,6 +361,20 @@
       library: downloadsStore.library
     })
   );
+  let lastAnnounced: string | null = null;
+  $effect(() => {
+    if (!showOfflineDownloadsBanner) {
+      lastAnnounced = null;
+      return;
+    }
+    const message = offlineDownloadsAnnouncement();
+    if (message === lastAnnounced) return;
+    lastAnnounced = message;
+    liveAnnouncer.announce(message, {
+      politeness: 'polite',
+      channel: 'banner-offline-downloads'
+    });
+  });
   $effect(() => {
     if (!downloadsStore.available || !canSwitchOffline) return;
     isOffline = !navigator.onLine;
@@ -426,7 +442,6 @@
     {#if showOfflineDownloadsBanner}
       <div
         data-mh-banner=""
-        role="status"
         class="border-separator text-muted-foreground text-nav flex min-h-9 shrink-0 items-center gap-2.5 border-b px-4 py-1.5 sm:px-7"
       >
         <span class="bg-warning size-1.5 shrink-0 rounded-full" aria-hidden="true"></span>
