@@ -68,3 +68,121 @@ export function dismissResumeChip(
     seekToStart: hadChip && reason === 'start-over'
   };
 }
+
+export interface ScrubPosition {
+  time: number;
+  ratio: number;
+}
+
+export interface ScrubPreviewState {
+  /** Active scrub position shown by the preview, or null when hidden. */
+  position: ScrubPosition | null;
+  /** Whether a mouse pointer is currently hovering the preview overlay. */
+  previewHovered: boolean;
+  /**
+   * True after Escape dismisses the preview while the pointer stays inside the shared scrub
+   * region. Suppresses reopening on hover jitter until the pointer leaves the region or begins
+   * dragging.
+   */
+  dismissed: boolean;
+}
+
+export interface ScrubPreviewDismissResult {
+  next: ScrubPreviewState;
+  /** True when an active preview was dismissed and Escape should not fall through. */
+  dismissed: boolean;
+}
+
+export function createScrubPreviewState(): ScrubPreviewState {
+  return {
+    position: null,
+    previewHovered: false,
+    dismissed: false
+  };
+}
+
+/** Updates the preview position on mouse hover unless suppressed by an Escape dismissal. */
+export function scrubPreviewHover(
+  state: ScrubPreviewState,
+  position: ScrubPosition
+): ScrubPreviewState {
+  if (state.dismissed) return state;
+  return {
+    position,
+    previewHovered: state.previewHovered,
+    dismissed: false
+  };
+}
+
+/** Updates the preview position on pointer drag, clearing any prior Escape dismissal. */
+export function scrubPreviewDrag(
+  state: ScrubPreviewState,
+  position: ScrubPosition
+): ScrubPreviewState {
+  return {
+    position,
+    previewHovered: state.previewHovered,
+    dismissed: false
+  };
+}
+
+/** Marks the preview overlay as hovered while preserving the frozen scrub position. */
+export function scrubPreviewEnterOverlay(state: ScrubPreviewState): ScrubPreviewState {
+  if (state.position === null || state.previewHovered) return state;
+  return {
+    position: state.position,
+    previewHovered: true,
+    dismissed: state.dismissed
+  };
+}
+
+/** Clears the overlay hover flag without dismissing the preview while still inside the region. */
+export function scrubPreviewLeaveOverlay(state: ScrubPreviewState): ScrubPreviewState {
+  if (!state.previewHovered) return state;
+  return {
+    position: state.position,
+    previewHovered: false,
+    dismissed: state.dismissed
+  };
+}
+
+/**
+ * Clears Escape suppression when a mouse pointer enters the shared scrub region from outside
+ * (for example, after Escape unmounted a hovered preview above the scrubber track).
+ */
+export function scrubPreviewEnterRegion(state: ScrubPreviewState): ScrubPreviewState {
+  if (!state.dismissed) return state;
+  return {
+    position: state.position,
+    previewHovered: state.previewHovered,
+    dismissed: false
+  };
+}
+
+/** Clears the preview and resets Escape suppression when the pointer leaves the shared region. */
+export function scrubPreviewLeaveRegion(): ScrubPreviewState {
+  return createScrubPreviewState();
+}
+
+/** Resets preview state on lifecycle transitions (track change, hidden controls, drag cancel). */
+export function resetScrubPreview(): ScrubPreviewState {
+  return createScrubPreviewState();
+}
+
+/**
+ * Dismisses an active scrub preview on Escape without moving pointer hover or keyboard focus,
+ * keeping it suppressed until the pointer leaves the shared scrub region or starts a drag.
+ */
+export function dismissScrubPreview(state: ScrubPreviewState): ScrubPreviewDismissResult {
+  if (state.position === null) {
+    return { next: state, dismissed: false };
+  }
+  return {
+    next: {
+      position: null,
+      previewHovered: false,
+      dismissed: true
+    },
+    dismissed: true
+  };
+}
