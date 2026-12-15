@@ -11,7 +11,7 @@
 
   const available = $derived(downloadsStore.available);
   const state = $derived(available ? downloadsStore.stateOf(songId) : null);
-  const waitsForWifi = $derived(state === 'waiting' && downloadsStore.library.waitsForWifi);
+  const waitsForWifi = $derived(state === 'waiting' && downloadsStore.waitsForWifi);
 </script>
 
 {#if available && state}

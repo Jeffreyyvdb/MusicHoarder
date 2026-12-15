@@ -4,6 +4,7 @@
  * and `available === false` everywhere but in an iPhone app that has the `Downloads` plugin.
  */
 
+import { createSubscriber } from 'svelte/reactivity';
 import { coverThumbUrl, toPlayerSong, type ApiSong } from '#lib/api-client.ts';
 import { formatOf } from '#lib/audio-formats.ts';
 import {
@@ -11,6 +12,7 @@ import {
   downloadsPlugin,
   EMPTY_DOWNLOADS,
   FAVOURITES_COLLECTION_ID,
+  hasReadyDownload,
   parseDownloads,
   PICKED_COLLECTION_ID,
   type DownloadCollection,
@@ -41,13 +43,163 @@ const PICKED: DownloadCollection = {
 /** 16-bit stereo at 48 kHz, which is what the server converts to. */
 const WAV_BYTES_PER_SECOND = 192_000;
 
+const EMPTY_COLLECTION_IDS: ReadonlySet<string> = new Set();
+const EMPTY_SONG_IDS: ReadonlySet<number> = new Set();
+const EMPTY_READY_PICKED: readonly number[] = [];
+
+/**
+ * Per-song reactive slot following the pattern in `viewport-fill.svelte.ts`: reading `stateOf(id)`
+ * subscribes only to that song's signal instead of the full `library` snapshot.
+ */
+class SongStateSlot {
+  #state: DownloadState | null;
+  #update: (() => void) | undefined;
+  #subscribe: () => void;
+
+  constructor(initial: DownloadState | null, onUnsubscribe: () => void) {
+    this.#state = initial;
+    this.#subscribe = createSubscriber((update) => {
+      this.#update = update;
+      return () => {
+        this.#update = undefined;
+        onUnsubscribe();
+      };
+    });
+  }
+
+  get value(): DownloadState | null {
+    this.#subscribe();
+    return this.#state;
+  }
+
+  peek(): DownloadState | null {
+    return this.#state;
+  }
+
+  set(next: DownloadState | null): void {
+    if (this.#state === next) return;
+    this.#state = next;
+    this.#update?.();
+  }
+}
+
 let library = $state.raw<DownloadLibrary>(EMPTY_DOWNLOADS);
+let downloadedCollectionIds = $state.raw<ReadonlySet<string>>(EMPTY_COLLECTION_IDS);
+let downloadedSongIds = $state.raw<ReadonlySet<number>>(EMPTY_SONG_IDS);
+let readyPickedSongIds = $state.raw<readonly number[]>(EMPTY_READY_PICKED);
+let hasReady = $state(false);
+let waitsForWifi = $state(false);
+const songStateSlots = new Map<number, SongStateSlot>();
+
 let account: string | null = null;
 let listening = false;
 
+function createSlot(songId: number, initial: DownloadState | null): SongStateSlot {
+  const slot = new SongStateSlot(initial, () => {
+    if (slot.peek() === null && songStateSlots.get(songId) === slot) {
+      songStateSlots.delete(songId);
+    }
+  });
+  return slot;
+}
+
+function sameCollectionIdSet(
+  prev: ReadonlySet<string>,
+  collections: DownloadLibrary['collections']
+): ReadonlySet<string> | null {
+  if (collections.length === 0) {
+    return prev.size === 0 ? null : EMPTY_COLLECTION_IDS;
+  }
+  const next = new Set<string>();
+  for (const collection of collections) next.add(collection.id);
+  if (next.size !== prev.size) return next;
+  for (const id of next) {
+    if (!prev.has(id)) return next;
+  }
+  return null;
+}
+
+function sameSongIdSet(
+  prev: ReadonlySet<number>,
+  songs: DownloadLibrary['songs']
+): ReadonlySet<number> | null {
+  if (songs.size === 0) {
+    return prev.size === 0 ? null : EMPTY_SONG_IDS;
+  }
+  if (songs.size === prev.size) {
+    let changed = false;
+    for (const id of songs.keys()) {
+      if (!prev.has(id)) {
+        changed = true;
+        break;
+      }
+    }
+    if (!changed) return null;
+  }
+  return new Set(songs.keys());
+}
+
+function nextReadyPicked(prev: readonly number[], next: DownloadLibrary): readonly number[] | null {
+  const picked = next.collections.find((collection) => collection.id === PICKED_COLLECTION_ID);
+  if (!picked || picked.songIds.length === 0) {
+    return prev.length === 0 ? null : EMPTY_READY_PICKED;
+  }
+  const ready: number[] = [];
+  for (const id of picked.songIds) {
+    if (next.songs.get(id)?.state === 'ready') ready.push(id);
+  }
+  if (ready.length === 0) {
+    return prev.length === 0 ? null : EMPTY_READY_PICKED;
+  }
+  if (ready.length === prev.length) {
+    let same = true;
+    for (let i = 0; i < ready.length; i++) {
+      if (ready[i] !== prev[i]) {
+        same = false;
+        break;
+      }
+    }
+    if (same) return null;
+  }
+  return ready;
+}
+
+function applyLibrary(next: DownloadLibrary): void {
+  library = next;
+
+  const updatedCollections = sameCollectionIdSet(downloadedCollectionIds, next.collections);
+  if (updatedCollections !== null) downloadedCollectionIds = updatedCollections;
+
+  const updatedSongs = sameSongIdSet(downloadedSongIds, next.songs);
+  if (updatedSongs !== null) downloadedSongIds = updatedSongs;
+
+  const updatedReadyPicked = nextReadyPicked(readyPickedSongIds, next);
+  if (updatedReadyPicked !== null) readyPickedSongIds = updatedReadyPicked;
+
+  const nextHasReady = hasReadyDownload(next);
+  if (hasReady !== nextHasReady) hasReady = nextHasReady;
+
+  if (waitsForWifi !== next.waitsForWifi) waitsForWifi = next.waitsForWifi;
+
+  for (const [id, song] of next.songs) {
+    const slot = songStateSlots.get(id);
+    if (slot) {
+      slot.set(song.state);
+    } else {
+      songStateSlots.set(id, createSlot(id, song.state));
+    }
+  }
+  for (const [id, slot] of songStateSlots) {
+    if (!next.songs.has(id)) {
+      slot.set(null);
+      songStateSlots.delete(id);
+    }
+  }
+}
+
 async function ask(method: string, options?: Record<string, unknown>): Promise<void> {
   const plugin = downloadsPlugin();
-  if (plugin) library = parseDownloads(await plugin.call(method, options));
+  if (plugin) applyLibrary(parseDownloads(await plugin.call(method, options)));
 }
 
 function request(song: ApiSong, fallbackArtist: string): DownloadRequest {
@@ -77,6 +229,21 @@ export const downloadsStore = {
   get library(): DownloadLibrary {
     return library;
   },
+  get downloadedCollectionIds(): ReadonlySet<string> {
+    return downloadedCollectionIds;
+  },
+  get downloadedSongIds(): ReadonlySet<number> {
+    return downloadedSongIds;
+  },
+  get readyPickedSongIds(): readonly number[] {
+    return readyPickedSongIds;
+  },
+  get hasReady(): boolean {
+    return hasReady;
+  },
+  get waitsForWifi(): boolean {
+    return waitsForWifi;
+  },
 
   /** This account is signed in: show its downloads, and go on with the unfinished ones. */
   async open(userId: string): Promise<void> {
@@ -94,7 +261,15 @@ export const downloadsStore = {
 
   /** Where this song's download stands, or null when it was never asked for. */
   stateOf(songId: number): DownloadState | null {
-    return library.songs.get(songId)?.state ?? null;
+    let slot = songStateSlots.get(songId);
+    if (!$effect.tracking()) {
+      return slot?.peek() ?? null;
+    }
+    if (!slot) {
+      slot = createSlot(songId, null);
+      songStateSlots.set(songId, slot);
+    }
+    return slot.value;
   },
 
   /** About how much room these songs take. A converted one is stored as WAV, whatever it was. */
@@ -159,7 +334,7 @@ export const downloadsStore = {
   /** The account left this phone, and its music with it. */
   async forget(): Promise<void> {
     await ask('removeAll').catch(() => {});
-    library = EMPTY_DOWNLOADS;
+    applyLibrary(EMPTY_DOWNLOADS);
     account = null;
   }
 };
