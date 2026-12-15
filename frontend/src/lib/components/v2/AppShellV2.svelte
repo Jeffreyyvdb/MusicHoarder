@@ -1,6 +1,9 @@
 <script lang="ts">
   import { untrack, type Snippet } from 'svelte';
+  import { Pause, Play } from '@lucide/svelte';
+  import { Button } from '#lib/components/ui/button/index.ts';
   import * as Sidebar from '#lib/components/ui/sidebar/index.ts';
+  import { transportPlayAriaLabel } from '#lib/playback-status.ts';
   import SkipLink from '#lib/components/SkipLink.svelte';
   import AppTopBarV2 from '#lib/components/v2/AppTopBarV2.svelte';
   import BottomNavV2 from '#lib/components/v2/BottomNavV2.svelte';
@@ -158,6 +161,42 @@
         ></div>
       {/if}
     {/snippet}
+    {#snippet error(retry, info)}
+      {#if sidebarOpen}
+        <aside
+          aria-label="Sidebar unavailable"
+          data-slot="sidebar-error"
+          class="border-sidebar-border bg-sidebar text-sidebar-foreground hidden h-svh w-(--sidebar-width) shrink-0 flex-col justify-center border-r p-4 md:flex"
+        >
+          <div role="alert" class="flex flex-col gap-3">
+            <div class="space-y-1">
+              <p class="text-sm font-semibold">Couldn’t load navigation</p>
+              <p class="text-muted-foreground text-xs leading-relaxed">
+                {info.isChunkError
+                  ? 'A newer version of MusicHoarder may be available. Try again, reload the app, or collapse the sidebar to use top tabs.'
+                  : 'Check your connection and try again, or collapse the sidebar to use top tabs.'}
+              </p>
+            </div>
+            <div class="flex flex-col gap-2">
+              <Button variant="gray" size="sm" class="w-full" onclick={retry}>Retry</Button>
+              {#if info.isChunkError}
+                <Button variant="outline" size="sm" class="w-full" onclick={info.reload}>
+                  Reload app
+                </Button>
+              {/if}
+              <Button
+                variant="ghost"
+                size="sm"
+                class="w-full"
+                onclick={() => (sidebarOpen = false)}
+              >
+                Collapse sidebar
+              </Button>
+            </div>
+          </div>
+        </aside>
+      {/if}
+    {/snippet}
   </LazyOverlay>
   <!-- On compact the global top bar is gone (each page's nav bar replaces it), so the column owns
        the top safe-area inset once: 0 in the installed app with its `default` status bar, needed
@@ -218,5 +257,94 @@
     active={Boolean(playerStore.currentSong)}
     keepMounted={true}
     load={() => import('#lib/components/MiniPlayer.svelte')}
-  />
+  >
+    {#snippet fallback()}
+      {#if playerStore.currentSong && !playerStore.isPanelMounted}
+        {@const song = playerStore.currentSong}
+        <div
+          role="status"
+          aria-live="polite"
+          data-mh-mini-fallback=""
+          class={cn(
+            'mh-glass mh-chrome fixed z-40 flex items-center gap-3',
+            isMobile.current
+              ? 'right-[max(16px,env(safe-area-inset-right))] bottom-(--mh-player-bottom) left-[max(16px,env(safe-area-inset-left))] h-(--mh-player-h) rounded-full px-3.5'
+              : 'bottom-3 left-1/2 h-16 w-[calc(100%-1.5rem)] max-w-3xl -translate-x-1/2 rounded-2xl px-4'
+          )}
+        >
+          <Button
+            variant="ghost"
+            size="icon"
+            class="size-11 shrink-0 md:size-9"
+            onclick={() => playerStore.togglePlay()}
+            aria-label={transportPlayAriaLabel(playerStore.playbackStatus)}
+          >
+            {#if playerStore.playbackStatus === 'playing'}
+              <Pause class="size-5" fill="currentColor" strokeWidth={1.5} />
+            {:else}
+              <Play class="size-5 translate-x-px" fill="currentColor" strokeWidth={1.5} />
+            {/if}
+          </Button>
+          <div class="flex min-w-0 flex-1 flex-col">
+            <span class="truncate text-sm font-semibold">{song.title}</span>
+            <span class="text-muted-foreground truncate text-xs">
+              {song.artist ? `${song.artist} · Loading player…` : 'Loading player…'}
+            </span>
+          </div>
+        </div>
+      {/if}
+    {/snippet}
+    {#snippet error(retry, info)}
+      {#if playerStore.currentSong && !playerStore.isPanelMounted}
+        {@const song = playerStore.currentSong}
+        <div
+          role="alert"
+          data-mh-mini-error=""
+          class={cn(
+            'mh-glass mh-chrome fixed z-40 flex items-center gap-2',
+            isMobile.current
+              ? 'right-[max(16px,env(safe-area-inset-right))] bottom-(--mh-player-bottom) left-[max(16px,env(safe-area-inset-left))] h-(--mh-player-h) rounded-full px-3'
+              : 'bottom-3 left-1/2 h-16 w-[calc(100%-1.5rem)] max-w-3xl -translate-x-1/2 rounded-2xl px-4'
+          )}
+        >
+          <Button
+            variant="ghost"
+            size="icon"
+            class="size-11 shrink-0 md:size-9"
+            onclick={() => playerStore.togglePlay()}
+            aria-label={transportPlayAriaLabel(playerStore.playbackStatus)}
+          >
+            {#if playerStore.playbackStatus === 'playing'}
+              <Pause class="size-5" fill="currentColor" strokeWidth={1.5} />
+            {:else}
+              <Play class="size-5 translate-x-px" fill="currentColor" strokeWidth={1.5} />
+            {/if}
+          </Button>
+          <div class="flex min-w-0 flex-1 flex-col">
+            <span class="truncate text-sm font-semibold">{song.title}</span>
+            <span class="text-muted-foreground truncate text-xs">
+              {info.isChunkError
+                ? 'Player update needed — retry or reload'
+                : 'Couldn’t load full player'}
+            </span>
+          </div>
+          <div class="flex shrink-0 items-center gap-1.5">
+            <Button variant="gray" size="sm" class="h-8 rounded-full px-3" onclick={retry}>
+              Retry
+            </Button>
+            {#if info.isChunkError}
+              <Button
+                variant="outline"
+                size="sm"
+                class="h-8 rounded-full px-3"
+                onclick={info.reload}
+              >
+                Reload app
+              </Button>
+            {/if}
+          </div>
+        </div>
+      {/if}
+    {/snippet}
+  </LazyOverlay>
 </Sidebar.Provider>
