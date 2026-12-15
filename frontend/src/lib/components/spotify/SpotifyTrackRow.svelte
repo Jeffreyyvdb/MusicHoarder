@@ -2,6 +2,7 @@
   import type { SpotifyApiTrack, SpotifyLibraryMatchStatus } from '#lib/api-client.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
+  import { disclosureProps } from '#lib/disclosure.ts';
   import { formatDate } from '#lib/formatters.ts';
   import {
     Music,
@@ -63,8 +64,7 @@
 {#snippet disclosure(extra: string)}
   <button
     type="button"
-    aria-expanded={expanded}
-    aria-controls={compareId}
+    {...disclosureProps(expanded, compareId)}
     aria-label={expanded ? 'Hide the comparison' : 'Compare with the possible match'}
     class="text-muted-foreground hover:text-foreground focus-ring relative grid shrink-0 place-items-center rounded-full {extra}"
     onclick={toggleCompare}
