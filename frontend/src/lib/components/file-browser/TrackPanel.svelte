@@ -301,9 +301,18 @@
     else toast('Still no lyrics found for this track');
   }
 
-  function findVideo() {
-    void video.fetch();
+  async function findVideo(): Promise<boolean> {
+    const id = song.id;
+    const ok = await video.fetch();
+    if (song.id !== id) return true;
+    if (!ok) {
+      toast.error('Could not start the video search', {
+        description: 'Try again in a moment.'
+      });
+      return false;
+    }
     toast('Looking for a video — it shows up when it’s ready');
+    return true;
   }
 
   function showLyrics() {
