@@ -13,6 +13,12 @@ let mockLibrary: DownloadLibrary = {
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 vi.mock('svelte-sonner', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }));
+vi.mock('#lib/components/ui/bottom-sheet/index.ts', () => {
+  const PassThrough = (renderer: unknown, props?: { children?: (r: unknown) => void }) => {
+    props?.children?.(renderer);
+  };
+  return { Root: PassThrough, Action: PassThrough };
+});
 vi.mock('#lib/stores/downloads.svelte.ts', () => ({
   downloadsStore: {
     get available() {
@@ -161,5 +167,47 @@ describe('DownloadButton', () => {
     const { body } = render(DownloadButton, { props: { collection, songs } });
     expect(body).toContain('data-download-state="ready"');
     expect(body).toContain('In Rainbows is downloaded');
+  });
+
+  it('renders a native progress element with value, max, and aria-label in the active download status sheet', () => {
+    setLibrary(
+      [
+        { id: 1, state: 'ready' },
+        { id: 2, state: 'ready' },
+        { id: 3, state: 'waiting' },
+        { id: 4, state: 'waiting' }
+      ],
+      false
+    );
+    const { body } = render(DownloadButton, { props: { collection, songs } });
+    expect(body).toMatch(
+      /<progress[^>]*\bvalue="2"[^>]*\bmax="4"[^>]*\baria-label="Download progress for In Rainbows"[^>]*>/
+    );
+    expect(body).not.toContain('style="width:');
+  });
+
+  it('omits the progress element from the status sheet when waiting for Wi-Fi or showing failures', () => {
+    setLibrary(
+      [
+        { id: 1, state: 'ready' },
+        { id: 2, state: 'waiting' },
+        { id: 3, state: 'waiting' },
+        { id: 4, state: 'waiting' }
+      ],
+      true
+    );
+    expect(render(DownloadButton, { props: { collection, songs } }).body).not.toContain(
+      '<progress'
+    );
+
+    setLibrary([
+      { id: 1, state: 'ready' },
+      { id: 2, state: 'ready' },
+      { id: 3, state: 'failed', failure: 'space' },
+      { id: 4, state: 'failed', failure: 'auth' }
+    ]);
+    expect(render(DownloadButton, { props: { collection, songs } }).body).not.toContain(
+      '<progress'
+    );
   });
 });
