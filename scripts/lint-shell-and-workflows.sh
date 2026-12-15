@@ -32,6 +32,7 @@ shell_scripts=(
   scripts/install-git-hooks.sh
   scripts/lint-shell-and-workflows.sh
   scripts/looping-validate-triage.sh
+  scripts/sync-main-ruleset.sh
   .githooks/commit-msg
   .githooks/pre-push
   frontend/scripts/ci-checks.sh
