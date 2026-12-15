@@ -27,7 +27,7 @@
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import PlaylistCover from '#lib/components/v2/PlaylistCover.svelte';
   import PlaylistNameSheet from '#lib/components/v2/PlaylistNameSheet.svelte';
-  import { fetchArtistImages, getArtistImageUrl, type ArtistPortrait } from '#lib/api-client.ts';
+  import { useArtistPortraits } from '#lib/library/artist-portraits.svelte.ts';
   import { isLibraryRoot, navGroupsFor, resolveNav } from '#lib/nav.ts';
   import { APP_HOME } from '#lib/app-home.ts';
   import { canRequestMusic, isAdmin, isDemo } from '#lib/auth/capabilities.ts';
@@ -46,6 +46,7 @@
   import { libraryFeedStore } from '#lib/stores/library-feed.svelte.ts';
   import { storageUsage } from '#lib/stores/storage-usage.svelte.ts';
   import { storageSummary } from '#lib/storage-usage-meta.ts';
+  import { disclosureProps } from '#lib/disclosure.ts';
   import { cn } from '#lib/utils.ts';
 
   // Desktop sidebar: consumer-first top navigation, scrollable "Your Library" with mini filters
@@ -110,35 +111,11 @@
   const visibleRows = $derived(sidebarItems.slice(0, SIDEBAR_ROW_CAP));
 
   // Bulk-fetch portraits for the artist rows the sidebar shows, not every artist in the library.
-  let artistPortraits = $state<ReadonlyMap<string, ArtistPortrait>>(new Map());
-  const artistLabelsKey = $derived(
+  const artistPortraits = useArtistPortraits(() =>
     sidebar.isMobile
-      ? ''
-      : visibleRows
-          .flatMap((item) => (item.kind === 'artist' ? [item.artist.label] : []))
-          .join('\u0001')
+      ? []
+      : visibleRows.flatMap((item) => (item.kind === 'artist' ? [item.artist.label] : []))
   );
-  $effect(() => {
-    const key = artistLabelsKey;
-    if (key === '') {
-      artistPortraits = new Map();
-      return;
-    }
-    let cancelled = false;
-    // eslint-disable-next-line local/no-silent-fetch-catch -- sidebar artist portraits fall back to album art
-    void fetchArtistImages(key.split('\u0001'))
-      .then((map) => {
-        if (!cancelled) artistPortraits = map;
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  });
-
-  function artistPortraitFor(label: string): string {
-    return artistPortraits.get(label)?.url ?? getArtistImageUrl(label);
-  }
 
   async function createPlaylist(name: string) {
     const playlist = await playlistsStore.create(name);
@@ -166,7 +143,7 @@
   }
 
   // ── Server & Pipeline footer (collapsed by default) ────────────────────────
-  let serverOpen = $state(false);
+  let { serverOpen = $bindable(false) }: { serverOpen?: boolean } = $props();
 
   const storage = $derived(storageSummary(storageUsage.snapshot, storageUsage.computing));
   const indexing = $derived(admin && pipelineOverlay.isAnyRunning);
@@ -498,7 +475,7 @@
               <Cover
                 artist={item.artist.coverArtist}
                 title={item.artist.coverTitle}
-                coverUrl={artistPortraitFor(item.artist.label)}
+                coverUrl={artistPortraits.urlFor(item.artist.label)}
                 fallbackUrl={item.artist.coverUrl}
                 size={36}
                 corner={18}
@@ -525,8 +502,7 @@
             <button
               type="button"
               data-mh-server-footer-toggle=""
-              aria-expanded={serverOpen}
-              aria-controls="sidebar-server-menu"
+              {...disclosureProps(serverOpen, 'sidebar-server-menu')}
               onclick={() => (serverOpen = !serverOpen)}
               class={cn(
                 'flex min-h-7 w-full items-center gap-2 rounded-md px-2 py-1 text-left transition-colors',

@@ -678,7 +678,6 @@
           )}
           aria-label={`${deviceLine}. Choose a device`}
           aria-busy={transferring ? 'true' : undefined}
-          aria-live="polite"
         >
           {#if transferring}
             <Loader2
