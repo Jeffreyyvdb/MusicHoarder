@@ -76,6 +76,48 @@ public class QualityAggregationPostgresTests
     }
 
     [PostgresFact]
+    public async Task GetOverview_AndGetDirectories_Unscoped_MatchInMemoryPayload()
+    {
+        await using var pg = await PostgresTestDatabase.CreateAsync();
+        await SeedOverviewParityAsync(pg);
+
+        var inMemOptions = new DbContextOptionsBuilder<MusicHoarderDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options;
+        await using (var seedMem = new MusicHoarderDbContext(inMemOptions))
+            await SeedOverviewParityAsync(seedMem);
+
+        foreach (var model in new[] { CurrentModel, string.Empty })
+        {
+            var opts = Opts(model: model);
+
+            JsonObject pgOverview, memOverview, pgDirs, memDirs;
+            await using (var pgDb = pg.NewContext())
+            {
+                Assert.Null(pgDb.CurrentFilterUserId);
+                pgOverview = ToJsonObject(await QualityEndpoints.GetOverview(pgDb, opts, CancellationToken.None));
+                pgDirs = ToJsonObject(await QualityEndpoints.GetDirectories(pgDb, CancellationToken.None));
+            }
+            await using (var memDb = new MusicHoarderDbContext(inMemOptions))
+            {
+                Assert.Null(memDb.CurrentFilterUserId);
+                memOverview = ToJsonObject(await QualityEndpoints.GetOverview(memDb, opts, CancellationToken.None));
+                memDirs = ToJsonObject(await QualityEndpoints.GetDirectories(memDb, CancellationToken.None));
+            }
+
+            Assert.Equal(memOverview.ToJsonString(WebJson), pgOverview.ToJsonString(WebJson));
+            Assert.Equal(memDirs.ToJsonString(WebJson), pgDirs.ToJsonString(WebJson));
+
+            // Unscoped rollups include both Owner's and OtherUser's graded songs and directories.
+            Assert.Equal(7, pgOverview["library"]!["graded"]!.GetValue<int>());
+            var dirNames = pgDirs["directories"]!.AsArray()
+                .Select(d => d!["directory"]!.GetValue<string>())
+                .ToHashSet(StringComparer.Ordinal);
+            Assert.Contains("/music/rock", dirNames);
+            Assert.Contains("/foreign/dir", dirNames);
+        }
+    }
+
+    [PostgresFact]
     public async Task GetOverview_CapsDirectoriesAt200_WhileGetDirectories_ReturnsAll()
     {
         await using var pg = await PostgresTestDatabase.CreateAsync();
