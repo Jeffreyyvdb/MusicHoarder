@@ -27,7 +27,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release semver (e.g. 1.9.2): tags :X.Y.Z, :X.Y, :X and :latest, no redeploy. Blank: an edge build that redeploys our instance."
+        description: "Release semver (e.g. 1.9.2 or v1.9.2): tags :X.Y.Z, :X.Y, :X and :latest, no redeploy. Blank: an edge build that redeploys our instance."
         required: false
         default: ""
 
@@ -142,7 +142,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # A release builds its own tag; an edge run builds the exact CI-verified commit.
-          ref: ${{ inputs.version != '' && format('v{0}', inputs.version) || needs.gate.outputs.target_sha }}
+          ref: ${{ inputs.version != '' && (startsWith(inputs.version, 'v') && format('refs/tags/{0}', inputs.version) || format('refs/tags/v{0}', inputs.version)) || needs.gate.outputs.target_sha }}
           # Tags, so an edge build can name the release it follows (git describe).
           fetch-depth: 0
           persist-credentials: false
@@ -356,7 +356,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.version != '' && format('v{0}', inputs.version) || needs.gate.outputs.target_sha }}
+          ref: ${{ inputs.version != '' && (startsWith(inputs.version, 'v') && format('refs/tags/{0}', inputs.version) || format('refs/tags/v{0}', inputs.version)) || needs.gate.outputs.target_sha }}
           persist-credentials: false
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1

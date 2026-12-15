@@ -25,6 +25,33 @@ public sealed class LyricsInsight(
 
     private sealed record AiQueueSong(int Id, int? DurationSeconds, int? DurationMs);
 
+    internal sealed record FactGroupRow(
+        LyricsStatus LyricsStatus,
+        LyricsOrigin LyricsOrigin,
+        bool? IsInstrumental,
+        bool HasSynced,
+        bool HasPlain,
+        bool HasTranscribedSynced,
+        bool HasTranscribedPlain,
+        PreferredLyricsSource PreferredLyricsSource,
+        TranscriptionStatus TranscriptionStatus,
+        bool TranscriptionAlignedToReference,
+        bool HasOffset,
+        bool Searchable,
+        int Songs);
+
+    internal sealed record RecentTranscribedRow(
+        DateTime At,
+        TranscriptionStatus TranscriptionStatus,
+        bool HasSynced,
+        bool TranscriptionAlignedToReference);
+
+    internal sealed record AiSyncMapRow(
+        int Id,
+        DateTime Added,
+        bool HasLrc,
+        TranscriptionStatus TranscriptionStatus);
+
     private sealed record Data(
         DateTime Now,
         LyricsTimingOptions Options,
@@ -45,12 +72,8 @@ public sealed class LyricsInsight(
     private static IQueryable<SongMetadata> AiDueQueue(MusicHoarderDbContext context, LyricsTimingOptions opts)
         => context.Songs.AsNoTracking().WhereDueForAutoSync().WhereFitsBackgroundAudioCeiling(opts.BackgroundAudioCeilingSeconds);
 
-    private async Task<Data> LoadAsync(MusicHoarderDbContext context, CancellationToken ct)
-    {
-        var now = time.GetUtcNow().UtcDateTime;
-        var opts = options.CurrentValue;
-
-        var factGroups = await context.Songs.AsNoTracking()
+    internal static IQueryable<FactGroupRow> FactGroupsQuery(MusicHoarderDbContext context)
+        => context.Songs.AsNoTracking()
             .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic && !s.IsDuplicate)
             .ExcludingDemoTenant()
             .GroupBy(s => new
@@ -58,31 +81,83 @@ public sealed class LyricsInsight(
                 s.LyricsStatus,
                 s.LyricsOrigin,
                 s.IsInstrumental,
-                HasSynced = s.SyncedLyrics != null && s.SyncedLyrics != "",
-                HasPlain = s.PlainLyrics != null && s.PlainLyrics != "",
-                HasTranscribedSynced = s.TranscribedSyncedLyrics != null && s.TranscribedSyncedLyrics != "",
-                HasTranscribedPlain = s.TranscribedPlainLyrics != null && s.TranscribedPlainLyrics != "",
+                HasSynced = s.HasSyncedLyrics,
+                HasPlain = s.HasPlainLyrics,
+                // Guarded with HasTranscribedLyrics so PostgreSQL short-circuits and never detoasts
+                // Transcribed* text columns for rows without a stored transcription.
+                // Keep the ternary form so EF Core translates it to SQL CASE WHEN rather than AND.
+#pragma warning disable IDE0075
+                HasTranscribedSynced = s.HasTranscribedLyrics
+                    ? (s.TranscribedSyncedLyrics != null && s.TranscribedSyncedLyrics != "")
+                    : false,
+                HasTranscribedPlain = s.HasTranscribedLyrics
+                    ? (s.TranscribedPlainLyrics != null && s.TranscribedPlainLyrics != "")
+                    : false,
+#pragma warning restore IDE0075
                 s.PreferredLyricsSource,
                 s.TranscriptionStatus,
                 s.TranscriptionAlignedToReference,
                 HasOffset = s.LyricsSyncOffsetMs != null,
                 Searchable = !string.IsNullOrWhiteSpace(s.Title) && !string.IsNullOrWhiteSpace(s.Artist),
             })
-            .Select(g => new { g.Key, Songs = g.Count() })
-            .ToListAsync(ct);
+            .Select(g => new FactGroupRow(
+                g.Key.LyricsStatus,
+                g.Key.LyricsOrigin,
+                g.Key.IsInstrumental,
+                g.Key.HasSynced,
+                g.Key.HasPlain,
+                g.Key.HasTranscribedSynced,
+                g.Key.HasTranscribedPlain,
+                g.Key.PreferredLyricsSource,
+                g.Key.TranscriptionStatus,
+                g.Key.TranscriptionAlignedToReference,
+                g.Key.HasOffset,
+                g.Key.Searchable,
+                g.Count()));
+
+    internal static IQueryable<RecentTranscribedRow> RecentTranscribedQuery(
+        MusicHoarderDbContext context, DateTime monthAgo)
+        => context.Songs.AsNoTracking()
+            .Where(s => s.TranscribedAtUtc > monthAgo)
+            .Select(s => new RecentTranscribedRow(
+                s.TranscribedAtUtc!.Value,
+                s.TranscriptionStatus,
+#pragma warning disable IDE0075
+                s.HasTranscribedLyrics
+                    ? (s.TranscribedSyncedLyrics != null && s.TranscribedSyncedLyrics != "")
+                    : false,
+#pragma warning restore IDE0075
+                s.TranscriptionAlignedToReference));
+
+    internal static IQueryable<AiSyncMapRow> AiSyncMapQuery(MusicHoarderDbContext context)
+        => context.Songs.AsNoTracking()
+            .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic)
+            .ExcludingDemoTenant()
+            .OrderBy(LyricsTimingQueries.AddedAt).ThenBy(s => s.Id)
+            .Select(s => new AiSyncMapRow(
+                s.Id,
+                s.AcquiredAtUtc ?? s.IndexedAtUtc,
+                s.HasSyncedLyrics,
+                s.TranscriptionStatus));
+
+    private async Task<Data> LoadAsync(MusicHoarderDbContext context, CancellationToken ct)
+    {
+        var now = time.GetUtcNow().UtcDateTime;
+        var opts = options.CurrentValue;
+
+        var factGroups = await FactGroupsQuery(context).ToListAsync(ct);
 
         var outcomes = LyricsOutcomes.Segments.ToDictionary(s => s.Key, _ => 0);
         var synced = 0;
-        foreach (var group in factGroups)
+        foreach (var k in factGroups)
         {
-            var k = group.Key;
             var outcome = LyricsOutcomes.Classify(new LyricsFacts(
                 k.LyricsStatus, k.LyricsOrigin, k.IsInstrumental, k.HasSynced, k.HasPlain, k.HasTranscribedSynced,
                 k.HasTranscribedPlain, k.PreferredLyricsSource, k.TranscriptionStatus, k.TranscriptionAlignedToReference,
                 k.HasOffset, k.Searchable));
-            outcomes[outcome.Key] += group.Songs;
+            outcomes[outcome.Key] += k.Songs;
             if (outcome.ShowsSyncedLyrics)
-                synced += group.Songs;
+                synced += k.Songs;
         }
 
         var queue = await AiDueQueue(context, opts)
@@ -97,16 +172,7 @@ public sealed class LyricsInsight(
         var oldestSpend = await context.TranscriptionAudioSpends.AsNoTracking().MinAsync(e => (DateTime?)e.AtUtc, ct);
 
         var monthAgo = now.AddDays(-DailyBuckets);
-        var transcribed = await context.Songs.AsNoTracking()
-            .Where(s => s.TranscribedAtUtc > monthAgo)
-            .Select(s => new
-            {
-                At = s.TranscribedAtUtc!.Value,
-                s.TranscriptionStatus,
-                HasSynced = s.TranscribedSyncedLyrics != null && s.TranscribedSyncedLyrics != "",
-                s.TranscriptionAlignedToReference,
-            })
-            .ToListAsync(ct);
+        var transcribed = await RecentTranscribedQuery(context, monthAgo).ToListAsync(ct);
         var shifted = await context.Songs.AsNoTracking()
             .Where(s => s.LyricsSyncStatus == LyricsSyncStatus.Corrected && s.LyricsSyncCheckedAtUtc > monthAgo)
             .Select(s => s.LyricsSyncCheckedAtUtc!.Value)
@@ -275,18 +341,7 @@ public sealed class LyricsInsight(
     private async Task<LibraryMapPanelDto> AiSyncMapAsync(Data d, CancellationToken ct)
     {
         var waiting = d.AiQueue.Select(s => s.Id).ToHashSet();
-        var songs = await db.Songs.AsNoTracking()
-            .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic)
-            .ExcludingDemoTenant()
-            .OrderBy(LyricsTimingQueries.AddedAt).ThenBy(s => s.Id)
-            .Select(s => new
-            {
-                s.Id,
-                Added = s.AcquiredAtUtc ?? s.IndexedAtUtc,
-                HasLrc = s.SyncedLyrics != null && s.SyncedLyrics != "",
-                s.TranscriptionStatus,
-            })
-            .ToListAsync(ct);
+        var songs = await AiSyncMapQuery(db).ToListAsync(ct);
 
         var items = songs.Select(s => new MapItem(
             s.Added,

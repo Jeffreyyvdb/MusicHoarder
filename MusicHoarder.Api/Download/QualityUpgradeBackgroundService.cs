@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using MusicHoarder.Api.BackgroundWork;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Providers;
@@ -128,7 +129,7 @@ public class QualityUpgradeBackgroundService(
                 logger.LogError(ex, "Upgrade merge sweep failed");
             }
 
-            if (!await DelayAsync(MergeSweepInterval, ct))
+            if (!await BackgroundDelay.DelayAsync(MergeSweepInterval, ct))
                 return;
         }
     }
@@ -159,21 +160,8 @@ public class QualityUpgradeBackgroundService(
             }
 
             var minutes = Math.Clamp(options.CurrentValue.QualityUpgradeSweepIntervalMinutes, 1, 1440);
-            if (!await DelayAsync(TimeSpan.FromMinutes(minutes), ct))
+            if (!await BackgroundDelay.DelayAsync(TimeSpan.FromMinutes(minutes), ct))
                 return;
-        }
-    }
-
-    private static async Task<bool> DelayAsync(TimeSpan delay, CancellationToken ct)
-    {
-        try
-        {
-            await Task.Delay(delay, ct);
-            return true;
-        }
-        catch (OperationCanceledException)
-        {
-            return false;
         }
     }
 }

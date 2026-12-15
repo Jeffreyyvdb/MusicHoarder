@@ -27,13 +27,19 @@ export function normalizeFieldErrors(error: string | string[] | null | undefined
   return items.map((item) => item.trim()).filter(Boolean);
 }
 
-/** Validates the required Artist / Album inputs for a PeopleCard share grant. */
+/** Validates the selected library Artist / Album for a PeopleCard share grant. */
 export function validateGrantFields(
   scope: GrantScope,
   artist: string,
   album: string
 ): { artistError: string | null; albumError: string | null } {
-  const artistError = scope !== 'library' && !artist.trim() ? 'Enter the artist name.' : null;
-  const albumError = scope === 'album' && !album.trim() ? 'Enter the album title.' : null;
-  return { artistError, albumError };
+  if (scope === 'album') {
+    const albumError = !artist.trim() || !album.trim() ? 'Pick an album from your library.' : null;
+    return { artistError: null, albumError };
+  }
+  if (scope === 'artist') {
+    const artistError = !artist.trim() ? 'Pick an artist from your library.' : null;
+    return { artistError, albumError: null };
+  }
+  return { artistError: null, albumError: null };
 }

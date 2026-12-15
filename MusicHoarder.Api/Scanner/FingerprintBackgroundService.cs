@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using MusicHoarder.Api.BackgroundWork;
 using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Jobs;
 using MusicHoarder.Api.Options;
@@ -53,7 +54,7 @@ public class FingerprintBackgroundService(
             {
                 if (!sourceAvailable)
                 {
-                    if (!await DelayIdleAsync(opts.FingerprintIdleDelaySeconds, stoppingToken)) break;
+                    if (!await BackgroundDelay.DelayAsync(TimeSpan.FromSeconds(opts.FingerprintIdleDelaySeconds), stoppingToken)) break;
                     continue;
                 }
 
@@ -290,19 +291,6 @@ public class FingerprintBackgroundService(
             return null;
         var normalized = opts.DownloadDirectory.Replace('\\', '/').TrimEnd('/');
         return normalized.Length == 0 ? null : normalized + "/";
-    }
-
-    private static async Task<bool> DelayIdleAsync(int seconds, CancellationToken stoppingToken)
-    {
-        try
-        {
-            await Task.Delay(TimeSpan.FromSeconds(seconds), stoppingToken);
-            return true;
-        }
-        catch (OperationCanceledException)
-        {
-            return false;
-        }
     }
 
     private async Task<int> CountPendingAsync(CancellationToken ct)

@@ -912,6 +912,13 @@
   }
 
   function onWindowKeyDown(e: KeyboardEvent) {
+    if (e.key === 'Escape' && !e.defaultPrevented && controlBar?.dismissScrubPreview()) {
+      // Dismiss an active scrub preview first without moving pointer hover or keyboard focus,
+      // leaving expanded fullscreen mode or any parent dialog open until a second Escape press.
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     if (expanded && e.key === 'Escape') {
       // Let Escape dismiss the focused resume chip first; the next press exits fullscreen.
       if (resumedAt !== null && osdFocused) return;
@@ -1004,12 +1011,15 @@
   }
 
   // ── Scrubbing ──────────────────────────────────────────────────────────────────────────────
+  let controlBar = $state<ReturnType<typeof VideoControlBar> | null>(null);
   let scrub = $state<{ time: number; ratio: number } | null>(null);
   function onScrub(at: { time: number; ratio: number } | null) {
     scrub = at;
     if (at) {
       clearResumeChip('seek');
       wakeControls();
+    } else if (isPlaying) {
+      scheduleHide();
     }
   }
 </script>
@@ -1228,6 +1238,7 @@
     {/if}
 
     <VideoControlBar
+      bind:this={controlBar}
       {expanded}
       visible={controlsVisible}
       isCurrent={isCurrentSong}

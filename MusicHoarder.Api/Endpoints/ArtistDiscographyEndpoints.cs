@@ -122,38 +122,28 @@ public static class ArtistDiscographyEndpoints
         if (string.IsNullOrWhiteSpace(body.Artist) || body.Releases is not { Count: > 0 })
             return Results.BadRequest(new { message = "artist and at least one release are required" });
 
-        var quota = await MemberQuotas.RequestsAsync(db, opts, QuotaHolder.Of(currentUser), ct);
+        var holder = QuotaHolder.Of(currentUser);
+        var quota = await MemberQuotas.RequestsAsync(db, opts, holder, ct);
         if (quota.IsFull)
             return MemberQuotas.RequestRefusal(quota);
 
         var budget = Math.Max(1, opts.ArtistRequestMaxTracks);
-        var quotaSpent = false;
-        var results = new List<AcquireReleaseResult>(body.Releases.Count);
         var skipped = Math.Max(0, body.Releases.Count - 200);
-        foreach (var release in body.Releases.Take(200))
-        {
-            // Budget spent: reading the rest from the catalog would only be to report them as capped.
-            if (budget <= 0 || quotaSpent)
-            {
-                skipped++;
-                continue;
-            }
+        var requests = body.Releases
+            .Take(200)
+            .Select(r => new ReleaseQueueRequest(r.Key, r.EditionIds, ArtistDiscography.KindOf(r.Kind)))
+            .ToList();
 
-            if (release.EditionIds is not { Count: > 0 })
-            {
-                results.Add(new AcquireReleaseResult(release.Key, null, 0, 0, 0, 0, 0, "No edition ids."));
-                continue;
-            }
+        var batch = await queuer.QueueBatchAsync(
+            currentUser.UserId, body.Artist.Trim(), requests,
+            WishlistItemOrigin.ArtistRequest, budget, requeueFailed: true, ct, knownHolder: holder);
 
-            var result = await queuer.QueueAsync(
-                currentUser.UserId, body.Artist.Trim(), release.EditionIds, ArtistDiscography.KindOf(release.Kind),
-                WishlistItemOrigin.ArtistRequest, budget, requeueFailed: true, ct);
-            budget -= result.Queued;
-            quotaSpent |= result.HitRequestQuota;
-            results.Add(new AcquireReleaseResult(
-                release.Key, result.Title, result.Queued, result.Requeued, result.AlreadyOwned,
-                result.AlreadyQueued, result.Capped, result.Error));
-        }
+        skipped += batch.SkippedReleases;
+        var results = batch.Results
+            .Select(item => new AcquireReleaseResult(
+                item.Key, item.Result.Title, item.Result.Queued, item.Result.Requeued,
+                item.Result.AlreadyOwned, item.Result.AlreadyQueued, item.Result.Capped, item.Result.Error))
+            .ToList();
 
         var queued = results.Sum(r => r.Queued + r.Requeued);
         var jobStarted = queued > 0 && DownloadKick.For(jobManager, currentUser.UserId, out _);

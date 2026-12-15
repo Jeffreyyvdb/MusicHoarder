@@ -471,7 +471,11 @@ public class InboxNameSuggestionRefresherTests
             new DbContextOptionsBuilder<MusicHoarderDbContext>().UseInMemoryDatabase(name).Options);
     }
 
-    private static ServiceProvider Services(Func<MusicHoarderDbContext> database, IInboxNameDetector? detector = null)
+    private static ServiceProvider Services(
+        Func<MusicHoarderDbContext> database,
+        IInboxNameDetector? detector = null,
+        int pollSeconds = 1,
+        int minRecheckSeconds = 1)
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -480,7 +484,7 @@ public class InboxNameSuggestionRefresherTests
             new MusicEnricherOptions
             {
                 SourceDirectory = "/source", DestinationDirectory = "/dest",
-                InboxNameSuggestionPollSeconds = 1, InboxNameSuggestionMinRecheckSeconds = 1,
+                InboxNameSuggestionPollSeconds = pollSeconds, InboxNameSuggestionMinRecheckSeconds = minRecheckSeconds,
             }));
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<BackgroundWorkStatus>();
@@ -546,6 +550,309 @@ public class InboxNameSuggestionRefresherTests
         using var scope = services.CreateScope();
         return (await scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>().InboxNameSuggestionSets
             .AsNoTracking().FirstOrDefaultAsync(s => s.OwnerUserId == Owner))?.ComputedAtUtc;
+    }
+
+    [Fact]
+    public async Task SettleAsync_completes_immediately_for_same_and_other_owner_while_DetectAsync_is_blocked()
+    {
+        var secondOwner = Guid.NewGuid();
+        var detectEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var detectRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var detector = new GatedDetector(
+            onDetect: async (owner, _) =>
+            {
+                if (owner == Owner)
+                {
+                    detectEntered.TrySetResult();
+                    await detectRelease.Task;
+                }
+                return ClusterReports(2);
+            });
+
+        using var services = Services(InMemory(), detector);
+        using (var scope = services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
+            SeedUsers(db);
+            db.Users.Add(new User { Id = secondOwner, Email = "admin2@example.com", EmailNormalized = "ADMIN2@EXAMPLE.COM", Role = UserRole.Admin });
+            await db.SaveChangesAsync();
+        }
+        var refresher = services.GetRequiredService<InboxNameSuggestionRefresher>();
+
+        // Seed initial stored rows for both owners without blocking.
+        detector.BypassGate = true;
+        detector.Stamp = [1];
+        await refresher.CountAsync(Owner);
+        await refresher.CountAsync(secondOwner);
+
+        // Start a blocked detection for Owner.
+        detector.BypassGate = false;
+        detector.Stamp = [2];
+        var refreshTask = refresher.RefreshAsync(Owner);
+        await detectEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.False(refreshTask.IsCompleted);
+
+        // Both the same owner and another owner settle immediately while DetectAsync is still blocked.
+        await refresher.SettleAsync(Owner, new InboxNameDecision.ArtistNames(["Artist 0"])).WaitAsync(TimeSpan.FromSeconds(5));
+        await refresher.SettleAsync(secondOwner, new InboxNameDecision.ArtistNames(["Artist 0"])).WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.False(refreshTask.IsCompleted);
+        Assert.Equal(1, (await refresher.CountAsync(Owner)).Artists);
+        Assert.Equal(1, (await refresher.CountAsync(secondOwner)).Artists);
+
+        detectRelease.TrySetResult();
+        Assert.False(await refreshTask.WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
+    [Fact]
+    public async Task A_stale_refresh_discards_its_result_after_SettleAsync_and_triggers_a_followup_refresh()
+    {
+        var firstDetectEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstDetectRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var followupCompleted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var detectCount = 0;
+
+        var detector = new GatedDetector(
+            onDetect: async (_, _) =>
+            {
+                var call = Interlocked.Increment(ref detectCount);
+                if (call == 1)
+                    return ClusterReports(2);
+                if (call == 2)
+                {
+                    firstDetectEntered.TrySetResult();
+                    await firstDetectRelease.Task;
+                    // Stale snapshot taken before the settle still includes Artist 0.
+                    return ClusterReports(2);
+                }
+                // Follow-up refresh after settle sees only the remaining cluster (Artist 1).
+                var report = new ArtistDuplicateReport(
+                    [new ArtistDuplicateCluster("Artist 1", [new ArtistNameStat("Artist 1", 1, [])], [])],
+                    []);
+                followupCompleted.TrySetResult();
+                return new InboxNameReports(report, [], []);
+            });
+
+        using var services = Services(InMemory(), detector, pollSeconds: 60, minRecheckSeconds: 60);
+        using (var scope = services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
+            SeedUsers(db);
+            await db.SaveChangesAsync();
+        }
+        var refresher = services.GetRequiredService<InboxNameSuggestionRefresher>();
+
+        // Initial detection (call 1) stores Artist 0 and Artist 1.
+        detector.Stamp = [1];
+        Assert.Equal(2, (await refresher.CountAsync(Owner)).Artists);
+
+        // Start a refresh (call 2) that blocks inside DetectAsync.
+        detector.Stamp = [2];
+        var staleRefresh = refresher.RefreshAsync(Owner);
+        await firstDetectEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        // Settle Artist 0 while call 2 is in flight.
+        await refresher.SettleAsync(Owner, new InboxNameDecision.ArtistNames(["Artist 0"]));
+        Assert.Equal(1, (await refresher.CountAsync(Owner)).Artists);
+
+        // Release the stale detection; it must discard its stale rows, not restore Artist 0, and wake the loop.
+        firstDetectRelease.TrySetResult();
+        Assert.False(await staleRefresh.WaitAsync(TimeSpan.FromSeconds(5)));
+
+        var afterDiscard = await refresher.ReadArtistsAsync(Owner);
+        Assert.Single(afterDiscard.Clusters);
+        Assert.DoesNotContain(afterDiscard.Clusters.SelectMany(c => c.Variants), v => v.Name == "Artist 0");
+
+        // Starting the background loop with a 60 s poll consumes the Wake() signal immediately and runs call 3.
+        detector.Stamp = [3];
+        await ((IHostedService)refresher).StartAsync(CancellationToken.None);
+        try
+        {
+            await followupCompleted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var deadline = DateTime.UtcNow.AddSeconds(5);
+            while (DateTime.UtcNow < deadline)
+            {
+                using var scope = services.CreateScope();
+                var storedStamp = (await scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>()
+                    .InboxNameSuggestionSets.AsNoTracking().FirstAsync(s => s.OwnerUserId == Owner)).InputStamp;
+                if (storedStamp is not null && storedStamp.SequenceEqual(new byte[] { 3 }))
+                    break;
+                await Task.Delay(20);
+            }
+            Assert.Equal(1, (await refresher.CountAsync(Owner)).Artists);
+            using (var scope = services.CreateScope())
+            {
+                var storedStamp = (await scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>()
+                    .InboxNameSuggestionSets.AsNoTracking().FirstAsync(s => s.OwnerUserId == Owner)).InputStamp;
+                Assert.Equal(new byte[] { 3 }, storedStamp);
+            }
+        }
+        finally
+        {
+            await ((IHostedService)refresher).StopAsync(CancellationToken.None);
+        }
+    }
+
+    [Fact]
+    public async Task SplitAlbumsHealed_invalidates_in_flight_detections_across_all_owners_without_deadlocking()
+    {
+        var secondAdmin = Guid.NewGuid();
+        var ownerEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var detector = new GatedDetector(
+            onDetect: async (owner, splitAlbums) =>
+            {
+                if (owner == Owner)
+                    ownerEntered.TrySetResult();
+                else if (owner == secondAdmin)
+                    secondEntered.TrySetResult();
+                await release.Task;
+                return SplitAlbumReports(splitAlbums ? 1 : 0);
+            });
+
+        using var services = Services(InMemory(), detector);
+        using (var scope = services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
+            SeedUsers(db);
+            db.Users.Add(new User { Id = secondAdmin, Email = "admin2@example.com", EmailNormalized = "ADMIN2@EXAMPLE.COM", Role = UserRole.Admin });
+            await db.SaveChangesAsync();
+        }
+        var refresher = services.GetRequiredService<InboxNameSuggestionRefresher>();
+
+        // Seed split-album suggestions for both admins without blocking.
+        detector.BypassGate = true;
+        detector.Stamp = [1];
+        Assert.Single(await refresher.ReadSplitAlbumsAsync(Owner));
+        Assert.Single(await refresher.ReadSplitAlbumsAsync(secondAdmin));
+
+        // Start concurrent in-flight detections for both admins.
+        detector.BypassGate = false;
+        detector.Stamp = [2];
+        var ownerRefresh = refresher.RefreshAsync(Owner);
+        var secondRefresh = refresher.RefreshAsync(secondAdmin);
+        await Task.WhenAll(ownerEntered.Task, secondEntered.Task).WaitAsync(TimeSpan.FromSeconds(5));
+
+        // Concurrent EveryOwner settles from both admins must acquire locks in ascending Guid order without deadlocking.
+        await Task.WhenAll(
+            refresher.SettleAsync(Owner, new InboxNameDecision.SplitAlbumsHealed()),
+            refresher.SettleAsync(secondAdmin, new InboxNameDecision.SplitAlbumsHealed()))
+            .WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Empty(await refresher.ReadSplitAlbumsAsync(Owner));
+        Assert.Empty(await refresher.ReadSplitAlbumsAsync(secondAdmin));
+
+        // Release both stale detections; both must discard their stale split-album rows.
+        release.TrySetResult();
+        var results = await Task.WhenAll(ownerRefresh, secondRefresh).WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.All(results, Assert.False);
+        Assert.Empty(await refresher.ReadSplitAlbumsAsync(Owner));
+        Assert.Empty(await refresher.ReadSplitAlbumsAsync(secondAdmin));
+    }
+
+    [Fact]
+    public async Task Concurrent_refreshes_coalesce_per_owner_while_a_null_decision_revert_runs_a_fresh_detection()
+    {
+        var firstEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var detectCalls = 0;
+
+        var detector = new GatedDetector(
+            onDetect: async (_, _) =>
+            {
+                var call = Interlocked.Increment(ref detectCalls);
+                if (call == 1)
+                {
+                    firstEntered.TrySetResult();
+                    await firstRelease.Task;
+                    return ClusterReports(1);
+                }
+                // Call 2 is the post-revert detection after SettleAsync(Owner, null).
+                return ClusterReports(3);
+            });
+
+        using var services = Services(InMemory(), detector);
+        using (var scope = services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
+            SeedUsers(db);
+            await db.SaveChangesAsync();
+        }
+        var refresher = services.GetRequiredService<InboxNameSuggestionRefresher>();
+
+        // Two simultaneous cold-cache reads for the same owner coalesce into a single DetectAsync call.
+        var readA = refresher.CountAsync(Owner);
+        await firstEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var readB = refresher.CountAsync(Owner);
+
+        firstRelease.TrySetResult();
+        var counts = await Task.WhenAll(readA, readB).WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(1, Volatile.Read(ref detectCalls));
+        Assert.All(counts, c => Assert.Equal(1, c.Artists));
+
+        // Now start another blocked detection, and run a null-decision revert while it is in flight.
+        var staleEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var staleRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var phase2Calls = 0;
+        detector.OnDetect = async (_, _) =>
+        {
+            var call = Interlocked.Increment(ref phase2Calls);
+            if (call == 1)
+            {
+                staleEntered.TrySetResult();
+                await staleRelease.Task;
+                return ClusterReports(1);
+            }
+            return ClusterReports(3);
+        };
+        detector.Stamp = [2];
+
+        var staleRefresh = refresher.RefreshAsync(Owner);
+        await staleEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        // Null-decision SettleAsync must not coalesce onto the stale pre-settle detection.
+        await refresher.SettleAsync(Owner, null).WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(3, (await refresher.CountAsync(Owner)).Artists);
+
+        staleRelease.TrySetResult();
+        Assert.False(await staleRefresh.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal(3, (await refresher.CountAsync(Owner)).Artists);
+    }
+
+    private static InboxNameReports ClusterReports(int count) => new(
+        new ArtistDuplicateReport(
+            [.. Enumerable.Range(0, count).Select(i => new ArtistDuplicateCluster($"Artist {i}", [new ArtistNameStat($"Artist {i}", 1, [])], []))],
+            []),
+        [],
+        []);
+
+    private static InboxNameReports SplitAlbumReports(int count) => new(
+        new ArtistDuplicateReport([], []),
+        [],
+        [.. Enumerable.Range(0, count).Select(i => new AlbumSplitGroup(
+            $"artist-{i}",
+            $"album-{i}",
+            2,
+            1,
+            ["rel-a", "rel-b"],
+            [$"/dest/a{i}", $"/dest/b{i}"],
+            new AlbumIdentity($"Album {i}", $"Artist {i}", 2020, false, 1, "Album", null, "rel-a", null, null)))]);
+
+    private sealed class GatedDetector(Func<Guid, bool, Task<InboxNameReports>> onDetect) : IInboxNameDetector
+    {
+        public volatile byte[]? Stamp;
+        public volatile bool BypassGate;
+        public Func<Guid, bool, Task<InboxNameReports>> OnDetect { get; set; } = onDetect;
+
+        public Task<InboxNameReports> DetectAsync(Guid ownerUserId, bool splitAlbums, CancellationToken ct = default) =>
+            BypassGate
+                ? Task.FromResult(splitAlbums ? SplitAlbumReports(1) with { Artists = ClusterReports(2).Artists } : ClusterReports(2))
+                : OnDetect(ownerUserId, splitAlbums);
+
+        public Task<byte[]?> StampAsync(Guid ownerUserId, CancellationToken ct = default) => Task.FromResult(Stamp);
+        public Task<string?> ActivityAsync(CancellationToken ct = default) => Task.FromResult<string?>(null);
     }
 
     /// <summary>Inputs a test sets by hand; the stamp read can be made to fail once.</summary>

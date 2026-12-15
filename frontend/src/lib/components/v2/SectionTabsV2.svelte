@@ -144,12 +144,13 @@
   {/if}
   <span>{tab.label}</span>
   {#if tab.count != null}
-    <!-- Muted on the track; on the raised pill the count keeps the label's colour, since the
-         muted grey on the dark #636366 thumb would fall to about 2.3:1. -->
+    <!-- Muted on the track without nesting a second bg-muted fill; on the raised pill the count
+         keeps the label's colour, since the muted grey on the dark #636366 thumb would fall to
+         about 2.3:1. -->
     <span
       class={cn(
-        'text-nav-count rounded-full px-1.5 py-px font-normal tabular-nums',
-        isActive ? 'bg-foreground/10' : 'bg-muted text-muted-foreground'
+        'text-nav-count rounded-full border px-1.5 py-px font-normal tabular-nums',
+        isActive ? 'bg-foreground/10 border-transparent' : 'border-separator text-muted-foreground'
       )}>{typeof tab.count === 'number' ? tab.count.toLocaleString() : tab.count}</span
     >
   {/if}

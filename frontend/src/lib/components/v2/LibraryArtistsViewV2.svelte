@@ -17,6 +17,7 @@
   import { useArtistPortraits } from '#lib/library/artist-portraits.svelte.ts';
   import { formatCount } from '#lib/formatters.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
+  import { useSearchStatusAnnouncer } from '#lib/hooks/search-status-announcer.svelte.ts';
   import { canRequestMusic, isAdmin } from '#lib/auth/capabilities.ts';
   import {
     artistHref,
@@ -110,6 +111,17 @@
     const detail = sharedBySuffix.replace(/^ · /, '');
     return { shown: filteredArtists.length, total: artistGroups.length, detail };
   });
+
+  useSearchStatusAnnouncer({
+    channel: 'library-artists-search',
+    query: () => query,
+    shown: () => filteredArtists.length,
+    total: () => artistGroups.length,
+    singular: 'artist',
+    plural: 'artists',
+    loading: () => libraryPending,
+    error: () => Boolean(loadError && songCount === 0)
+  });
 </script>
 
 {#snippet searchField()}
@@ -159,10 +171,25 @@
 {#snippet artistsEmpty()}
   {#if query.trim()}
     <EmptyState
+      role={null}
       icon={Search}
       title={`No results for “${query.trim()}”`}
-      hint="Check the spelling or try another search."
-      action={{ label: 'Clear search', onclick: () => (query = '') }}
+      hint={unreleased.active
+        ? 'Nothing matches both the search and the filters.'
+        : 'Check the spelling or try another search.'}
+      action={unreleased.active
+        ? { label: 'Clear filters', onclick: () => (unreleased.only = false) }
+        : { label: 'Clear search', onclick: () => (query = '') }}
+      secondaryActions={unreleased.active
+        ? [{ label: 'Clear search', onclick: () => (query = '') }]
+        : undefined}
+    />
+  {:else if unreleased.active}
+    <EmptyState
+      icon={Users}
+      title="No unreleased artists"
+      hint="Unreleased only is active. Show all artists to see your full library."
+      action={{ label: 'Show all artists', onclick: () => (unreleased.only = false) }}
     />
   {:else}
     <EmptyState

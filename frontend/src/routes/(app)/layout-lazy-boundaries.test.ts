@@ -13,8 +13,12 @@ const LAYOUT_ENTRY = resolve(SRC_ROOT, 'routes/(app)/+layout.svelte');
  */
 const FORBIDDEN_STATIC_MODULES = [
   'src/lib/components/v2/AccountPanel.svelte',
+  'src/lib/components/v2/AccountButtonDesktopMenu.svelte',
+  'src/lib/components/v2/AppSidebarV2.svelte',
   'src/lib/components/v2/ChangeServerDialogs.svelte',
   'src/lib/components/v2/SongDetailHost.svelte',
+  'src/lib/components/MiniPlayer.svelte',
+  'src/lib/components/playback-sync/DevicePicker.svelte',
   'src/lib/components/file-browser/TrackPanel.svelte',
   'src/lib/components/file-browser/now-playing/VideoWatchTab.svelte',
   'src/lib/components/CommandPalette.svelte',
@@ -25,8 +29,12 @@ const FORBIDDEN_STATIC_MODULES = [
   'src/lib/components/settings/SwitchRow.svelte',
   'src/lib/components/ui/dialog/index.ts',
   'src/lib/components/ui/alert-dialog/index.ts',
+  'src/lib/components/ui/dropdown-menu/index.ts',
+  'src/lib/components/ui/tooltip/index.ts',
+  'src/lib/components/ui/tooltip/index.js',
   'src/lib/components/ui/input/index.ts',
   'src/lib/components/ui/label/index.ts',
+  'src/lib/library-feed.ts',
   'src/lib/auth/sign-out.ts',
   'src/lib/auth/switch-account.ts',
   'src/lib/webmcp/listen-tools.ts',
@@ -68,6 +76,7 @@ function resolveImport(fromFile: string, specifier: string): string | null {
 
   const attempts = [
     candidate,
+    ...(candidate.endsWith('.js') ? [`${candidate.slice(0, -3)}.ts`] : []),
     `${candidate}.ts`,
     `${candidate}.js`,
     `${candidate}.svelte`,
@@ -145,9 +154,11 @@ describe('(app) layout lazy boundaries', () => {
     expect(buttonGraph.has('src/lib/components/v2/AccountAvatar.svelte')).toBe(true);
     for (const forbidden of [
       'src/lib/components/v2/AccountPanel.svelte',
+      'src/lib/components/v2/AccountButtonDesktopMenu.svelte',
       'src/lib/components/v2/ChangeServerDialogs.svelte',
       'src/lib/components/ui/dialog/index.ts',
       'src/lib/components/ui/alert-dialog/index.ts',
+      'src/lib/components/ui/dropdown-menu/index.ts',
       'src/lib/components/ui/input/index.ts',
       'src/lib/components/ui/label/index.ts'
     ]) {

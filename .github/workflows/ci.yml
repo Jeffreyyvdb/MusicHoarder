@@ -40,8 +40,9 @@ jobs:
 
   workflow-permissions:
     # Fails if any workflow under .github/workflows/ omits top-level `permissions:`, grants
-    # top-level write scopes, omits/exceeds calibrated job `timeout-minutes`, or sets unconditional
-    # `cancel-in-progress: true` on `push` to `main` or `schedule` triggers. Pure bash, no toolchain
+    # top-level write scopes, omits/exceeds calibrated job `timeout-minutes`, sets unconditional
+    # `cancel-in-progress: true` on `push` to `main` or `schedule` triggers, or writes caches from
+    # a PR ref checkout under `workflow_dispatch` or `pull_request_target`. Pure bash, no toolchain
     # needed.
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -59,6 +60,9 @@ jobs:
 
       - name: Check workflow concurrency
         run: bash scripts/check-workflow-concurrency.sh
+
+      - name: Check workflow cache isolation
+        run: bash scripts/check-workflow-cache-isolation.sh
 
       - uses: ./.github/actions/budget
         with:
@@ -428,7 +432,8 @@ jobs:
 
   docker-build:
     # Validates affected Dockerfiles with Buildx (push: false) using read-only permissions and
-    # zero secrets so fork PRs execute safely against warm main GHA layer caches.
+    # zero secrets so fork PRs execute safely against warm main GHA layer caches; only pushes to
+    # main export (cache-to) GHA caches, keeping PR and merge_group runs read-only.
     name: docker-build (${{ matrix.target.name }})
     needs: docker-changes
     if: needs.docker-changes.outputs.has_targets == 'true'
@@ -454,7 +459,7 @@ jobs:
           file: ${{ matrix.target.file }}
           push: false
           cache-from: type=gha,scope=ci-docker-${{ matrix.target.name }}
-          cache-to: type=gha,mode=max,scope=ci-docker-${{ matrix.target.name }}
+          cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && format('type=gha,mode=max,scope=ci-docker-{0}', matrix.target.name) || '' }}
 
       - uses: ./.github/actions/budget
         with:

@@ -209,7 +209,7 @@
                   >
                     {#if storageSegments.length > 0}
                       <span
-                        class="bg-muted mt-1.5 mb-0.5 flex h-1 w-full overflow-hidden rounded-full"
+                        class="bg-muted border-control-border mt-1.5 mb-0.5 flex h-1.5 w-full overflow-hidden rounded-full border"
                         aria-hidden="true"
                       >
                         {#each storageSegments as segment (segment.key)}

@@ -32,6 +32,22 @@ public sealed record ReleaseQueueResult(
     public static ReleaseQueueResult Failed(string error) => new(null, null, 0, 0, 0, 0, 0, Error: error);
 }
 
+/// <summary>One release requested in a batch acquisition.</summary>
+public sealed record ReleaseQueueRequest(
+    string? Key,
+    IReadOnlyList<string> EditionIds,
+    ArtistReleaseKinds Kind);
+
+/// <summary>Per-release outcome paired with the caller's release key.</summary>
+public sealed record BatchReleaseQueueItem(
+    string? Key,
+    ReleaseQueueResult Result);
+
+/// <summary>Outcome of a windowed batch acquisition.</summary>
+public sealed record ReleaseBatchQueueResult(
+    IReadOnlyList<BatchReleaseQueueItem> Results,
+    int SkippedReleases);
+
 /// <summary>
 /// Queues one catalog release's missing tracks as wishlist items — the shared step behind "Get album",
 /// "Get discography" and a followed artist's new release. Everything downstream (the downloader, the
@@ -62,6 +78,12 @@ public sealed class ArtistReleaseQueuer(
 
     /// <summary>Tracks whose ISRC is looked up on Deezer when Spotify could not identify them.</summary>
     private const int MaxIsrcLookups = 40;
+
+    /// <summary>Maximum concurrent Deezer catalog requests per queuer operation.</summary>
+    private const int DeezerMaxConcurrency = 4;
+
+    /// <summary>Releases prefetched and persisted together per lookahead window in <see cref="QueueBatchAsync"/>.</summary>
+    private const int BatchWindowSize = 4;
 
     /// <param name="artistName">The library's (or the follow's) name for the artist.</param>
     /// <param name="editionIds">The release's catalog ids; the edition with the most tracks is used.</param>
@@ -349,6 +371,535 @@ public sealed class ArtistReleaseQueuer(
     }
 
     /// <summary>
+    /// Queues multiple catalog releases in bounded lookahead windows so Deezer edition fetches and ISRC
+    /// lookups execute concurrently (bounded to <see cref="DeezerMaxConcurrency"/>) while canonical album
+    /// upserts, existing-wishlist reads, and wishlist persistence are batched per window.
+    /// </summary>
+    public async Task<ReleaseBatchQueueResult> QueueBatchAsync(
+        Guid ownerId,
+        string artistName,
+        IReadOnlyList<ReleaseQueueRequest> releases,
+        WishlistItemOrigin origin,
+        int trackBudget,
+        bool requeueFailed,
+        CancellationToken ct,
+        QuotaHolder? knownHolder = null)
+    {
+        if (releases.Count == 0)
+            return new ReleaseBatchQueueResult([], 0);
+
+        var opts = options.Value;
+        var shared = LibraryOwner.Owns(ownerId);
+        var holder = knownHolder ?? await QuotaHolder.OfAsync(db, ownerId, ct);
+        var artistSongs = await ArtistSongsAsync(ownerId, artistName, ct);
+
+        var remainingBudget = Math.Max(0, trackBudget);
+        var quotaSpent = false;
+        var skipped = 0;
+        var results = new List<BatchReleaseQueueItem>(releases.Count);
+
+        for (var windowStart = 0; windowStart < releases.Count; windowStart += BatchWindowSize)
+        {
+            if (remainingBudget <= 0 || quotaSpent)
+            {
+                skipped += releases.Count - windowStart;
+                break;
+            }
+
+            var windowCount = Math.Min(BatchWindowSize, releases.Count - windowStart);
+
+            // Phase A: Prefetch all edition details across this window concurrently (DB-free).
+            var editionWork = new List<(int WindowIndex, int EditionSlot, string EditionId)>(windowCount * MaxEditionsRead);
+            var editionSlots = new DeezerAlbumDetail?[windowCount][];
+            for (var i = 0; i < windowCount; i++)
+            {
+                var req = releases[windowStart + i];
+                if (req.EditionIds is not { Count: > 0 })
+                    continue;
+
+                var ids = req.EditionIds
+                    .Where(id => !string.IsNullOrWhiteSpace(id))
+                    .Distinct(StringComparer.Ordinal)
+                    .Take(MaxEditionsRead)
+                    .ToList();
+                editionSlots[i] = new DeezerAlbumDetail?[ids.Count];
+                for (var slot = 0; slot < ids.Count; slot++)
+                    editionWork.Add((i, slot, ids[slot]));
+            }
+
+            if (editionWork.Count > 0)
+            {
+                await Parallel.ForEachAsync(
+                    editionWork,
+                    new ParallelOptions
+                    {
+                        MaxDegreeOfParallelism = DeezerMaxConcurrency,
+                        CancellationToken = ct,
+                    },
+                    async (work, itemCt) =>
+                    {
+                        try
+                        {
+                            editionSlots[work.WindowIndex]![work.EditionSlot] =
+                                await deezer.GetAlbumAsync(work.EditionId, itemCt);
+                        }
+                        catch (HttpRequestException)
+                        {
+                            // An edition that cannot be read whole is passed over, never queued in part.
+                        }
+                    });
+            }
+
+            var windowEntries = new WindowEntry[windowCount];
+            var validEntries = new List<WindowEntry>(windowCount);
+            for (var i = 0; i < windowCount; i++)
+            {
+                var req = releases[windowStart + i];
+                if (req.EditionIds is not { Count: > 0 })
+                {
+                    windowEntries[i] = WindowEntry.Failed(req, ReleaseQueueResult.Failed("No edition ids."));
+                    continue;
+                }
+
+                var detail = SelectBiggestEdition(editionSlots[i]);
+                if (detail is null || detail.Tracks.Count == 0 || string.IsNullOrWhiteSpace(detail.Title))
+                {
+                    windowEntries[i] = WindowEntry.Failed(
+                        req, ReleaseQueueResult.Failed("The catalog did not return this release's tracklist."));
+                    continue;
+                }
+
+                var albumArtist = string.IsNullOrWhiteSpace(detail.Artist) ? artistName : detail.Artist!;
+                var entry = WindowEntry.Valid(req, detail, albumArtist);
+                windowEntries[i] = entry;
+                validEntries.Add(entry);
+            }
+
+            if (validEntries.Count == 0)
+            {
+                foreach (var entry in windowEntries)
+                    results.Add(new BatchReleaseQueueItem(entry.Request.Key, entry.ErrorResult!));
+                continue;
+            }
+
+            // Phase B: Batch-load and upsert CanonicalAlbums once for the window (single-threaded EF Core).
+            var now = DateTime.UtcNow;
+            if (shared)
+            {
+                var artistKeys = validEntries.Select(e => e.ArtistKey).Distinct(StringComparer.Ordinal).ToList();
+                var albumKeys = validEntries.Select(e => e.AlbumKey).Distinct(StringComparer.Ordinal).ToList();
+                var loadedCanonicals = await db.CanonicalAlbums
+                    .Include(a => a.Tracks)
+                    .Where(a => artistKeys.Contains(a.ArtistKey) && albumKeys.Contains(a.AlbumKey))
+                    .ToListAsync(ct);
+
+                var canonicalByKey = new Dictionary<(string ArtistKey, string AlbumKey), CanonicalAlbum>();
+                foreach (var row in loadedCanonicals)
+                    canonicalByKey[(row.ArtistKey, row.AlbumKey)] = row;
+
+                var anyCanonicalDirty = false;
+                foreach (var entry in validEntries)
+                {
+                    var key = (entry.ArtistKey, entry.AlbumKey);
+                    canonicalByKey.TryGetValue(key, out var row);
+                    if (row is { Status: CanonicalAlbumStatus.Fetched } && row.Tracks.Count >= entry.Detail!.Tracks.Count)
+                    {
+                        entry.Canonical = row;
+                        continue;
+                    }
+
+                    if (row is null)
+                    {
+                        row = new CanonicalAlbum { ArtistKey = entry.ArtistKey, AlbumKey = entry.AlbumKey };
+                        db.CanonicalAlbums.Add(row);
+                    }
+                    else
+                    {
+                        if (row.Id != 0)
+                            db.CanonicalAlbumTracks.RemoveRange(row.Tracks);
+                        row.Tracks.Clear();
+                    }
+
+                    PopulateCanonical(row, entry.Detail!, entry.AlbumArtist, now);
+                    canonicalByKey[key] = row;
+                    entry.Canonical = row;
+                    anyCanonicalDirty = true;
+                }
+
+                if (anyCanonicalDirty)
+                    await db.SaveChangesAsync(ct);
+
+                foreach (var entry in validEntries)
+                    entry.CanonicalId = entry.Canonical!.Id;
+            }
+            else
+            {
+                foreach (var entry in validEntries)
+                {
+                    entry.Canonical = Unshared(entry.Detail!, entry.AlbumArtist);
+                    entry.CanonicalId = null;
+                }
+            }
+
+            // Phase C: Batch-load existing WishlistItems across the window and compute in-memory owned matches.
+            foreach (var entry in validEntries)
+            {
+                var canonical = entry.Canonical!;
+                entry.OrderedTracks = canonical.Tracks.OrderBy(t => t.DiscNumber).ThenBy(t => t.TrackNumber).ToList();
+                var albumKey = canonical.AlbumKey;
+                var albumSongs = artistSongs
+                    .Where(s => TitleNormalizer.NormalizeForSearch(s.Album) == albumKey)
+                    .Select(s => new OwnedTrackInfo(s.Id, s.MusicBrainzId, s.DiscNumber, s.TrackNumber, s.Title))
+                    .ToList();
+                entry.Matched = AlbumOwnedTrackMatcher.Match(entry.OrderedTracks, albumSongs, opts.IdentityTitleThreshold);
+                entry.OwnedTitles = entry.Request.Kind is ArtistReleaseKinds.Single or ArtistReleaseKinds.Ep
+                    ? artistSongs.Select(s => TitleNormalizer.NormalizeForSearch(s.Title)).Where(k => k.Length > 0).ToHashSet(StringComparer.Ordinal)
+                    : [];
+                entry.TrackArtists = entry.Detail!.Tracks
+                    .Where(t => !string.IsNullOrWhiteSpace(t.Title))
+                    .GroupBy(t => TitleNormalizer.NormalizeForSearch(t.Title))
+                    .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+                entry.AlbumTitle = canonical.DisplayTitle is null ? null : Truncate(canonical.DisplayTitle, 512);
+            }
+
+            var ownItems = db.WishlistItems.IgnoreQueryFilters().Where(w => w.OwnerUserId == ownerId);
+            if (shared)
+            {
+                var canonicalIds = validEntries.Select(e => e.CanonicalId!.Value).Distinct().ToList();
+                var windowExisting = await ownItems
+                    .Where(w => w.CanonicalAlbumId != null && canonicalIds.Contains(w.CanonicalAlbumId.Value))
+                    .ToListAsync(ct);
+                var byCanonical = windowExisting
+                    .GroupBy(w => w.CanonicalAlbumId!.Value)
+                    .ToDictionary(g => g.Key, g => g.ToList());
+                foreach (var entry in validEntries)
+                    entry.Existing = byCanonical.TryGetValue(entry.CanonicalId!.Value, out var list) ? list : [];
+            }
+            else
+            {
+                var albumTitles = validEntries
+                    .Select(e => e.AlbumTitle)
+                    .OfType<string>()
+                    .Distinct(StringComparer.Ordinal)
+                    .ToList();
+                var windowExisting = albumTitles.Count > 0
+                    ? await ownItems
+                        .Where(w => w.CanonicalAlbumId == null
+                            && w.Album != null && albumTitles.Contains(w.Album)
+                            && (w.Origin == WishlistItemOrigin.ArtistRequest || w.Origin == WishlistItemOrigin.ArtistMonitor))
+                        .ToListAsync(ct)
+                    : [];
+                foreach (var entry in validEntries)
+                {
+                    var releaseTracks = entry.TrackArtists.Values
+                        .Select(t => ClaimKey(entry.TrackArtist(t), t.Title))
+                        .OfType<(string, string)>()
+                        .ToHashSet();
+                    entry.Existing = windowExisting
+                        .Where(w => string.Equals(w.Album, entry.AlbumTitle, StringComparison.Ordinal)
+                            && ClaimKey(w.Artist, w.Title) is { } key && releaseTracks.Contains(key))
+                        .ToList();
+                }
+            }
+
+            foreach (var entry in validEntries)
+            {
+                entry.ExistingKeys = entry.Existing
+                    .Select(w => TitleNormalizer.NormalizeForSearch(w.Title))
+                    .Where(k => k.Length > 0)
+                    .ToHashSet(StringComparer.Ordinal);
+            }
+
+            // Phase D: Unlocked metadata preview + Spotify ID resolution + concurrent Deezer ISRC lookups.
+            var previewRoom = await MemberQuotas.RequestsAsync(db, opts, holder, ct);
+            var baseClaims = await ClaimsAsync(ownerId, ct);
+            var previewBudgetLeft = remainingBudget;
+            var previewQuotaLeft = previewRoom.Remaining;
+            var previewTracks = new HashSet<(string, string)>(baseClaims.Tracks);
+            var previewDeezerIds = new HashSet<string>(baseClaims.DeezerIds, StringComparer.Ordinal);
+            var previewSpotifyIds = new HashSet<string>(baseClaims.SpotifyIds, StringComparer.Ordinal);
+            var windowIsrcIds = new List<string>();
+            var windowIsrcSet = new HashSet<string>(StringComparer.Ordinal);
+
+            foreach (var entry in validEntries)
+            {
+                if (previewBudgetLeft <= 0 || previewQuotaLeft <= 0)
+                    continue;
+
+                var previewRequeues = requeueFailed
+                    ? Math.Min(
+                        previewQuotaLeft,
+                        entry.Existing.Count(w => w.Status == WishlistItemStatus.NotFound
+                            || (w.Status == WishlistItemStatus.Failed && w.NextAttemptAtUtc is null)))
+                    : 0;
+                previewQuotaLeft -= previewRequeues;
+                var releasePreviewBudget = Math.Min(previewBudgetLeft, Math.Max(0, previewQuotaLeft));
+                if (releasePreviewBudget <= 0)
+                    continue;
+
+                var previewMissing = new List<(CanonicalAlbumTrack Track, string Artist, string? DeezerId)>();
+                foreach (var track in entry.OrderedTracks)
+                {
+                    if (previewMissing.Count >= releasePreviewBudget) break;
+                    if (string.IsNullOrWhiteSpace(track.Title)) continue;
+                    var titleKey = TitleNormalizer.NormalizeForSearch(track.Title);
+                    if (entry.Matched.ContainsKey(track.Id) || (titleKey.Length > 0 && entry.OwnedTitles.Contains(titleKey)))
+                        continue;
+                    if (titleKey.Length > 0 && entry.ExistingKeys.Contains(titleKey))
+                        continue;
+                    var source = entry.TrackArtists.GetValueOrDefault(titleKey);
+                    var trackArtist = entry.TrackArtist(source);
+                    var deezerId = source?.Id;
+                    if ((deezerId is not null && previewDeezerIds.Contains(deezerId))
+                        || (ClaimKey(trackArtist, track.Title) is { } claim && previewTracks.Contains(claim)))
+                        continue;
+
+                    previewMissing.Add((track, trackArtist, deezerId));
+                    if (ClaimKey(trackArtist, track.Title) is { } claimed) previewTracks.Add(claimed);
+                    if (deezerId is not null) previewDeezerIds.Add(deezerId);
+                }
+
+                previewBudgetLeft -= previewMissing.Count;
+                previewQuotaLeft -= previewMissing.Count;
+
+                if (previewMissing.Count == 0)
+                    continue;
+
+                // SpotifyAlbumCompletionIdentityResolver reads db.SpotifySettings, so keep Spotify lookups
+                // sequential outside Parallel.ForEachAsync (and still before acquiring the admission lock).
+                entry.SpotifyIds = await ResolveSpotifyIdsAsync(
+                    entry.Canonical!, previewMissing.Select(m => m.Track).ToList(), previewSpotifyIds, ct);
+
+                var releaseIsrcCount = 0;
+                foreach (var m in previewMissing)
+                {
+                    if (entry.SpotifyIds.ContainsKey(m.Track.Id) || m.DeezerId is null)
+                        continue;
+                    if (releaseIsrcCount >= MaxIsrcLookups)
+                        break;
+                    releaseIsrcCount++;
+                    if (windowIsrcSet.Add(m.DeezerId))
+                        windowIsrcIds.Add(m.DeezerId);
+                }
+            }
+
+            var windowIsrcs = windowIsrcIds.Count > 0
+                ? await ResolveIsrcsCoreAsync(windowIsrcIds, ct)
+                : new Dictionary<string, string>(StringComparer.Ordinal);
+
+            // Phase E: Acquire the per-account admission lock once for the window and persist in one SaveChangesAsync.
+            using var admission = await MemberQuotas.AdmitRequestsAsync(db, opts, holder, ct);
+            var room = admission.Room.Remaining;
+
+            if (requeueFailed && admission.Room.Limit is not null)
+            {
+                var uniqueExisting = new Dictionary<int, WishlistItem>();
+                foreach (var item in validEntries.SelectMany(e => e.Existing))
+                    uniqueExisting.TryAdd(item.Id, item);
+
+                if (uniqueExisting.Count > 0)
+                {
+                    var existingIds = uniqueExisting.Keys.ToList();
+                    var fresh = await db.WishlistItems
+                        .IgnoreQueryFilters()
+                        .AsNoTracking()
+                        .Where(w => existingIds.Contains(w.Id))
+                        .Select(w => new { w.Id, w.Status, w.NextAttemptAtUtc })
+                        .ToDictionaryAsync(w => w.Id, w => (w.Status, w.NextAttemptAtUtc), ct);
+
+                    foreach (var (id, item) in uniqueExisting)
+                    {
+                        if (!fresh.TryGetValue(id, out var current))
+                        {
+                            db.Entry(item).State = EntityState.Detached;
+                            continue;
+                        }
+
+                        var tracked = db.Entry(item);
+                        tracked.Property(w => w.Status).OriginalValue = current.Status;
+                        tracked.Property(w => w.Status).CurrentValue = current.Status;
+                        tracked.Property(w => w.Status).IsModified = false;
+                        tracked.Property(w => w.NextAttemptAtUtc).OriginalValue = current.NextAttemptAtUtc;
+                        tracked.Property(w => w.NextAttemptAtUtc).CurrentValue = current.NextAttemptAtUtc;
+                        tracked.Property(w => w.NextAttemptAtUtc).IsModified = false;
+                    }
+                }
+            }
+
+            var claims = admission.Room.Limit is not null
+                ? await SyncClaimsAsync(ownerId, ct)
+                : await ClaimsAsync(ownerId, ct);
+
+            var windowHasWrites = false;
+            foreach (var entry in windowEntries)
+            {
+                if (remainingBudget <= 0 || quotaSpent)
+                {
+                    skipped++;
+                    continue;
+                }
+
+                if (entry.ErrorResult is { } error)
+                {
+                    results.Add(new BatchReleaseQueueItem(entry.Request.Key, error));
+                    continue;
+                }
+
+                int requeued = 0, capped = 0;
+                var hitQuota = false;
+                if (requeueFailed && entry.Existing.Count > 0)
+                {
+                    foreach (var item in entry.Existing)
+                    {
+                        if (db.Entry(item).State == EntityState.Detached)
+                            continue;
+                        if (item.Status != WishlistItemStatus.NotFound
+                            && !(item.Status == WishlistItemStatus.Failed && item.NextAttemptAtUtc is null))
+                            continue;
+                        if (requeued == room)
+                        {
+                            capped++;
+                            hitQuota = true;
+                            continue;
+                        }
+                        item.Requeue(now);
+                        if (ClaimKey(item.Artist, item.Title) is { } requeuedClaim)
+                            claims.Tracks.Add(requeuedClaim);
+                        requeued++;
+                    }
+                }
+
+                room -= requeued;
+
+                var missing = new List<(CanonicalAlbumTrack Track, string Artist, string? DeezerId)>();
+                int alreadyOwned = 0, alreadyQueued = 0;
+                foreach (var track in entry.OrderedTracks)
+                {
+                    if (string.IsNullOrWhiteSpace(track.Title)) continue;
+                    var titleKey = TitleNormalizer.NormalizeForSearch(track.Title);
+                    if (entry.Matched.ContainsKey(track.Id) || (titleKey.Length > 0 && entry.OwnedTitles.Contains(titleKey)))
+                    {
+                        alreadyOwned++;
+                        continue;
+                    }
+
+                    if (titleKey.Length > 0 && entry.ExistingKeys.Contains(titleKey))
+                    {
+                        alreadyQueued++;
+                        continue;
+                    }
+
+                    var source = entry.TrackArtists.GetValueOrDefault(titleKey);
+                    var trackArtist = entry.TrackArtist(source);
+                    var deezerId = source?.Id;
+                    if ((deezerId is not null && claims.DeezerIds.Contains(deezerId))
+                        || (ClaimKey(trackArtist, track.Title) is { } claim && claims.Tracks.Contains(claim)))
+                    {
+                        alreadyQueued++;
+                        continue;
+                    }
+
+                    missing.Add((track, trackArtist, deezerId));
+                }
+
+                var releaseBudget = Math.Min(remainingBudget, room);
+                if (missing.Count > releaseBudget)
+                {
+                    capped += missing.Count - releaseBudget;
+                    hitQuota |= releaseBudget < remainingBudget;
+                    missing = missing.Take(releaseBudget).ToList();
+                }
+
+                if (missing.Count > 0)
+                {
+                    foreach (var (track, trackArtist, deezerId) in missing)
+                    {
+                        if (ClaimKey(trackArtist, track.Title) is { } claim) claims.Tracks.Add(claim);
+                        var usableDeezerId = deezerId is not null && claims.DeezerIds.Add(deezerId) ? deezerId : null;
+                        var usableSpotifyId = entry.SpotifyIds.TryGetValue(track.Id, out var sid) && claims.SpotifyIds.Add(sid) ? sid : null;
+                        db.WishlistItems.Add(new WishlistItem
+                        {
+                            OwnerUserId = ownerId,
+                            WishlistSourceId = null,
+                            Origin = origin,
+                            CanonicalAlbumId = entry.CanonicalId,
+                            Title = Truncate(track.Title!, 512),
+                            Artist = Truncate(trackArtist, 512),
+                            Album = entry.AlbumTitle,
+                            DurationMs = track.DurationMs ?? 0,
+                            AlbumArt = entry.Canonical!.CoverArtUrl is null ? null : Truncate(entry.Canonical.CoverArtUrl, 1024),
+                            SpotifyTrackId = usableSpotifyId,
+                            DeezerTrackId = usableDeezerId,
+                            Isrc = usableDeezerId is not null ? windowIsrcs.GetValueOrDefault(usableDeezerId) : null,
+                            Status = WishlistItemStatus.Pending,
+                            CreatedAtUtc = now,
+                            UpdatedAtUtc = now,
+                        });
+                    }
+                }
+
+                if (requeued > 0 || missing.Count > 0)
+                    windowHasWrites = true;
+
+                room -= missing.Count;
+                remainingBudget -= missing.Count;
+                quotaSpent |= hitQuota;
+
+                logger.LogInformation(
+                    "Artist release {Artist} - {Album}: queued {Queued}, requeued {Requeued}, owned {Owned}, already queued {AlreadyQueued}, capped {Capped}",
+                    entry.AlbumArtist, entry.Canonical!.DisplayTitle, missing.Count, requeued, alreadyOwned, alreadyQueued, capped);
+
+                results.Add(new BatchReleaseQueueItem(
+                    entry.Request.Key,
+                    new ReleaseQueueResult(
+                        entry.Canonical.DisplayTitle, entry.CanonicalId, missing.Count, requeued,
+                        alreadyOwned, alreadyQueued, capped, hitQuota)));
+            }
+
+            if (windowHasWrites)
+                await db.SaveChangesAsync(ct);
+        }
+
+        return new ReleaseBatchQueueResult(results, skipped);
+    }
+
+    private sealed class WindowEntry
+    {
+        public required ReleaseQueueRequest Request { get; init; }
+        public ReleaseQueueResult? ErrorResult { get; init; }
+        public DeezerAlbumDetail? Detail { get; init; }
+        public string AlbumArtist { get; init; } = "";
+        public string ArtistKey { get; init; } = "";
+        public string AlbumKey { get; init; } = "";
+        public CanonicalAlbum? Canonical { get; set; }
+        public int? CanonicalId { get; set; }
+        public List<CanonicalAlbumTrack> OrderedTracks { get; set; } = [];
+        public Dictionary<int, int> Matched { get; set; } = new();
+        public HashSet<string> OwnedTitles { get; set; } = [];
+        public Dictionary<string, DeezerAlbumTrackItem> TrackArtists { get; set; } = new(StringComparer.Ordinal);
+        public string? AlbumTitle { get; set; }
+        public List<WishlistItem> Existing { get; set; } = [];
+        public HashSet<string> ExistingKeys { get; set; } = [];
+        public Dictionary<int, string> SpotifyIds { get; set; } = new();
+
+        public string TrackArtist(DeezerAlbumTrackItem? source) =>
+            string.IsNullOrWhiteSpace(source?.Artist) ? AlbumArtist : source!.Artist!;
+
+        public static WindowEntry Failed(ReleaseQueueRequest request, ReleaseQueueResult error) =>
+            new() { Request = request, ErrorResult = error };
+
+        public static WindowEntry Valid(ReleaseQueueRequest request, DeezerAlbumDetail detail, string albumArtist) =>
+            new()
+            {
+                Request = request,
+                Detail = detail,
+                AlbumArtist = albumArtist,
+                ArtistKey = TitleNormalizer.NormalizeForSearch(albumArtist),
+                AlbumKey = TitleNormalizer.NormalizeForSearch(detail.Title),
+            };
+    }
+
+    /// <summary>
     /// The release in the canonical album's shape, for the matching below, and never saved. Its tracks
     /// are numbered so the matcher and the identity resolver can name them.
     /// </summary>
@@ -377,22 +928,47 @@ public sealed class ArtistReleaseQueuer(
         return album;
     }
 
-    private async Task<DeezerAlbumDetail?> ReadBiggestEditionAsync(IReadOnlyList<string> editionIds, CancellationToken ct)
+    internal async Task<DeezerAlbumDetail?> ReadBiggestEditionAsync(IReadOnlyList<string> editionIds, CancellationToken ct)
     {
-        DeezerAlbumDetail? best = null;
-        foreach (var id in editionIds.Where(i => !string.IsNullOrWhiteSpace(i)).Distinct(StringComparer.Ordinal).Take(MaxEditionsRead))
-        {
-            DeezerAlbumDetail? detail;
-            try
-            {
-                detail = await deezer.GetAlbumAsync(id, ct);
-            }
-            catch (HttpRequestException)
-            {
-                // An edition that cannot be read whole is passed over, never queued in part.
-                continue;
-            }
+        var ids = editionIds
+            .Where(i => !string.IsNullOrWhiteSpace(i))
+            .Distinct(StringComparer.Ordinal)
+            .Take(MaxEditionsRead)
+            .ToList();
+        if (ids.Count == 0)
+            return null;
 
+        var details = new DeezerAlbumDetail?[ids.Count];
+        await Parallel.ForEachAsync(
+            Enumerable.Range(0, ids.Count),
+            new ParallelOptions
+            {
+                MaxDegreeOfParallelism = DeezerMaxConcurrency,
+                CancellationToken = ct,
+            },
+            async (slot, itemCt) =>
+            {
+                try
+                {
+                    details[slot] = await deezer.GetAlbumAsync(ids[slot], itemCt);
+                }
+                catch (HttpRequestException)
+                {
+                    // An edition that cannot be read whole is passed over, never queued in part.
+                }
+            });
+
+        return SelectBiggestEdition(details);
+    }
+
+    private static DeezerAlbumDetail? SelectBiggestEdition(DeezerAlbumDetail?[]? details)
+    {
+        if (details is null)
+            return null;
+
+        DeezerAlbumDetail? best = null;
+        foreach (var detail in details)
+        {
             if (detail is not null && (best is null || detail.Tracks.Count > best.Tracks.Count))
                 best = detail;
         }
@@ -428,6 +1004,15 @@ public sealed class ArtistReleaseQueuer(
             row.Tracks.Clear();
         }
 
+        PopulateCanonical(row, detail, albumArtist, now);
+
+        // The tracks need their ids before the matcher can pair them with owned songs.
+        await db.SaveChangesAsync(ct);
+        return row;
+    }
+
+    private static void PopulateCanonical(CanonicalAlbum row, DeezerAlbumDetail detail, string albumArtist, DateTime now)
+    {
         row.DisplayTitle = detail.Title;
         row.DisplayArtist = albumArtist;
         row.Year = detail.Year;
@@ -452,10 +1037,6 @@ public sealed class ArtistReleaseQueuer(
                 CorroborationCount = 1,
             });
         }
-
-        // The tracks need their ids before the matcher can pair them with owned songs.
-        await db.SaveChangesAsync(ct);
-        return row;
     }
 
     // "Get discography" and a monitor pass queue many releases through one (scoped) queuer. The
@@ -569,21 +1150,62 @@ public sealed class ArtistReleaseQueuer(
     /// The ISRC of each Deezer track Spotify could not identify — the lossless provider can still find
     /// a source from it. Bounded; a track past the bound simply falls through to the provider chain.
     /// </summary>
-    private async Task<Dictionary<string, string>> ResolveIsrcsAsync(IEnumerable<string?> deezerIds, CancellationToken ct)
+    internal Task<Dictionary<string, string>> ResolveIsrcsAsync(IEnumerable<string?> deezerIds, CancellationToken ct)
+    {
+        var ids = deezerIds
+            .OfType<string>()
+            .Distinct(StringComparer.Ordinal)
+            .Take(MaxIsrcLookups)
+            .ToList();
+        return ResolveIsrcsCoreAsync(ids, ct);
+    }
+
+    private async Task<Dictionary<string, string>> ResolveIsrcsCoreAsync(IReadOnlyList<string> ids, CancellationToken ct)
     {
         var found = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var id in deezerIds.OfType<string>().Distinct(StringComparer.Ordinal).Take(MaxIsrcLookups))
+        if (ids.Count == 0)
+            return found;
+
+        var resolved = new string?[ids.Count];
+        using var lookupCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        try
         {
-            try
-            {
-                var track = await deezer.LookupByIdAsync(id, ct);
-                if (!string.IsNullOrWhiteSpace(track?.Isrc)) found[id] = track!.Isrc!;
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                logger.LogDebug(ex, "Deezer ISRC lookup failed for track {Id}", id);
-                break;
-            }
+            await Parallel.ForEachAsync(
+                Enumerable.Range(0, ids.Count),
+                new ParallelOptions
+                {
+                    MaxDegreeOfParallelism = DeezerMaxConcurrency,
+                    CancellationToken = lookupCts.Token,
+                },
+                async (slot, itemCt) =>
+                {
+                    var id = ids[slot];
+                    try
+                    {
+                        var track = await deezer.LookupByIdAsync(id, itemCt);
+                        if (!string.IsNullOrWhiteSpace(track?.Isrc))
+                            resolved[slot] = track!.Isrc!;
+                    }
+                    catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                    {
+                        // Cancelled because another concurrent lookup hit a provider outage error.
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        logger.LogDebug(ex, "Deezer ISRC lookup failed for track {Id}", id);
+                        await lookupCts.CancelAsync();
+                    }
+                });
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            // Expected when lookupCts cancels remaining lookups after a provider outage error.
+        }
+
+        for (var i = 0; i < ids.Count; i++)
+        {
+            if (resolved[i] is { } isrc)
+                found[ids[i]] = isrc;
         }
 
         return found;

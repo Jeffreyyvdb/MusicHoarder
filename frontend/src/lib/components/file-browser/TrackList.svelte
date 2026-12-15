@@ -266,7 +266,7 @@
     aria-pressed={view.sortKey === k}
     onclick={() => handleSort(k, label)}
     class={cn(
-      'text-nav-xs relative flex min-h-5 items-center gap-1 font-medium transition-colors',
+      'text-nav-xs relative flex min-h-6 items-center gap-1 font-medium transition-colors',
       // Text-hugging buttons in a short header row: grow the tap height invisibly on touch
       // (an iPad at md+) rather than the visible row.
       "pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-[14px] pointer-coarse:after:content-['']",
@@ -314,7 +314,7 @@
       <div
         data-mh-tracks-head=""
         class={cn(
-          'border-border text-muted-foreground bg-background sticky top-[var(--mh-navbar-h,0px)] z-10 grid items-center gap-3 border-b px-7 py-2.5',
+          'border-border text-muted-foreground bg-background sticky top-[var(--mh-navbar-h,0px)] z-10 grid items-center gap-3 border-b px-7 py-2',
           GRID
         )}
       >
@@ -329,7 +329,7 @@
           aria-pressed={view.sortKey === 'dur'}
           onclick={() => handleSort('dur', 'Duration')}
           class={cn(
-            'relative flex min-h-5 items-center justify-end gap-1 transition-colors',
+            'relative flex min-h-6 items-center justify-end gap-1 transition-colors',
             "pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-[14px] pointer-coarse:after:content-['']",
             view.sortKey === 'dur' ? 'text-primary' : 'text-muted-foreground hover:text-foreground'
           )}

@@ -1,5 +1,5 @@
 <script module lang="ts">
-  import type { FriendInviteView, FriendView } from '#lib/api-client.ts';
+  import type { AlbumSummaryDto, FriendInviteView, FriendView } from '#lib/api-client.ts';
 
   // The last lists this component loaded. The People list and each person are separate pages (a
   // push remounts it), so a page opens on what was just shown and refreshes behind it instead of
@@ -11,6 +11,10 @@
     friends: FriendView[];
     mintedUrls: Record<string, string>;
   } | null = null;
+
+  // Owner library albums loaded lazily when a person detail page opens. Cached across person
+  // navigations so returning to People and opening another person does not refetch the catalog.
+  let catalogCache: AlbumSummaryDto[] | null = null;
 </script>
 
 <script lang="ts">
@@ -22,10 +26,17 @@
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import FieldRow from '#lib/components/settings/FieldRow.svelte';
+  import PeopleLibraryPicker from '#lib/components/settings/PeopleLibraryPicker.svelte';
   import SwitchRow from '#lib/components/settings/SwitchRow.svelte';
   import { COPY_FAILED_MESSAGE, copyText } from '#lib/components/settings/copy-text.ts';
   import { validateGrantFields, type GrantScope } from '#lib/components/settings/field-wiring.ts';
+  import {
+    derivePickerArtists,
+    sortPickerAlbums,
+    type PickerSelection
+  } from '#lib/components/settings/people-library-picker.ts';
   import {
     describeInviteCreatedOutcome,
     describePeopleError,
@@ -39,6 +50,7 @@
   import {
     createFriendGrant,
     createFriendInvite,
+    fetchAlbums,
     listFriendInvites,
     listFriends,
     removeFriend,
@@ -75,6 +87,9 @@
   let invites = $state<FriendInviteView[]>(cache?.invites ?? []);
   let friends = $state<FriendView[]>(cache?.friends ?? []);
   let isLoading = $state(cache === null);
+  let hasLoaded = $state(cache !== null);
+  let loadError = $state<string | null>(null);
+  let isRetrying = $state(false);
 
   // Freshly minted links by invite id — the only place a URL can be shown from.
   let mintedUrls = $state<Record<string, string>>(cache?.mintedUrls ?? {});
@@ -86,7 +101,7 @@
   let isCreating = $state(false);
 
   $effect(() => {
-    if (isLoading) return;
+    if (!hasLoaded || isLoading || loadError !== null) return;
     cache = {
       invites: $state.snapshot(invites),
       friends: $state.snapshot(friends),
@@ -94,15 +109,36 @@
     };
   });
 
-  async function refresh() {
+  let refreshSeq = 0;
+
+  async function refresh(opts?: { retrying?: boolean }) {
+    const seq = ++refreshSeq;
+    if (opts?.retrying) isRetrying = true;
     try {
       const [i, f] = await Promise.all([listFriendInvites(), listFriends()]);
+      if (seq !== refreshSeq) return;
       invites = i;
       friends = f;
+      hasLoaded = true;
+      loadError = null;
+      cache = {
+        invites: $state.snapshot(invites),
+        friends: $state.snapshot(friends),
+        mintedUrls: $state.snapshot(mintedUrls)
+      };
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not load people.');
+      if (seq !== refreshSeq) return;
+      const message = describePeopleError(err, 'Could not load people.');
+      if (hasLoaded) {
+        toast.error(message);
+      } else {
+        loadError = message;
+      }
     } finally {
-      isLoading = false;
+      if (seq === refreshSeq) {
+        isLoading = false;
+        isRetrying = false;
+      }
     }
   }
 
@@ -198,9 +234,42 @@
   }
 
   // ── grants ─────────────────────────────────────────────────────────────────
+  let catalogAlbums = $state<AlbumSummaryDto[]>(catalogCache ?? []);
+  let catalogLoaded = $state(catalogCache !== null);
+  let catalogLoading = $state(false);
+  let catalogError = $state<string | null>(null);
+
+  const sortedCatalogAlbums = $derived(sortPickerAlbums(catalogAlbums));
+  const catalogArtists = $derived(derivePickerArtists(catalogAlbums));
+
+  async function loadCatalog() {
+    if (catalogLoading) return;
+    catalogLoading = true;
+    catalogError = null;
+    try {
+      const loaded = await fetchAlbums();
+      catalogAlbums = loaded;
+      catalogCache = loaded;
+      catalogLoaded = true;
+    } catch (err) {
+      const message = describePeopleError(err, 'Could not load your library.');
+      catalogError = message;
+      liveAnnouncer.announce(message, {
+        politeness: 'assertive',
+        channel: 'people-picker'
+      });
+    } finally {
+      catalogLoading = false;
+    }
+  }
+
+  $effect(() => {
+    if (!personId || catalogLoaded || catalogLoading || catalogError) return;
+    void loadCatalog();
+  });
+
   let grantScope = $state<Record<string, GrantScope>>({});
-  let grantArtist = $state<Record<string, string>>({});
-  let grantAlbum = $state<Record<string, string>>({});
+  let grantSelection = $state<Record<string, PickerSelection | null>>({});
   let grantArtistError = $state<Record<string, string | null>>({});
   let grantAlbumError = $state<Record<string, string | null>>({});
   let grantBusy = $state<string | null>(null);
@@ -216,8 +285,10 @@
 
   async function handleAddGrant(friend: FriendView) {
     const scope = scopeOf(friend.id);
-    const artist = (grantArtist[friend.id] ?? '').trim();
-    const album = (grantAlbum[friend.id] ?? '').trim();
+    const selected = grantSelection[friend.id] ?? null;
+    const artist =
+      scope === 'library' ? '' : selected && selected.scope === scope ? selected.artist.trim() : '';
+    const album = scope === 'album' && selected?.scope === 'album' ? selected.album.trim() : '';
     const { artistError, albumError } = validateGrantFields(scope, artist, album);
     if (artistError || albumError) {
       grantArtistError = { ...grantArtistError, [friend.id]: artistError };
@@ -232,9 +303,12 @@
         artist: scope === 'library' ? undefined : artist,
         album: scope === 'album' ? album : undefined
       });
-      grantArtist = { ...grantArtist, [friend.id]: '' };
-      grantAlbum = { ...grantAlbum, [friend.id]: '' };
+      grantSelection = { ...grantSelection, [friend.id]: null };
       toast.success('Shared.');
+      liveAnnouncer.announce('Shared.', {
+        politeness: 'polite',
+        channel: 'people-picker'
+      });
       await refresh();
     } catch (err) {
       toast.error(describePeopleError(err, 'Could not share that.'));
@@ -410,11 +484,22 @@
   <!-- ── One person ────────────────────────────────────────────────────────── -->
   {#if !person}
     <GroupedList.Section
-      footer={isLoading ? undefined : 'They may have been removed from this server’s list.'}
+      footer={hasLoaded ? 'They may have been removed from this server’s list.' : undefined}
     >
       {#if isLoading}
         {@render loadingRow('Loading…')}
-      {:else}
+      {:else if !hasLoaded && loadError !== null}
+        <LoadErrorState
+          variant="row"
+          grouped={false}
+          title="Couldn’t load this person"
+          detail={loadError}
+          retryLabel="Try again"
+          retrying={isRetrying}
+          announceChannel="people-load-error"
+          onRetry={() => refresh({ retrying: true })}
+        />
+      {:else if hasLoaded}
         <GroupedList.Row label="This person isn’t on this server" disabled />
       {/if}
     </GroupedList.Section>
@@ -505,6 +590,7 @@
             value={scopeOf(friend.id)}
             onchange={(e) => {
               grantScope = { ...grantScope, [friend.id]: e.currentTarget.value as GrantScope };
+              grantSelection = { ...grantSelection, [friend.id]: null };
               clearGrantErrors(friend.id);
             }}
           >
@@ -513,46 +599,63 @@
             <option value="library">The entire library</option>
           </select>
         </FieldRow>
-        {#if scopeOf(friend.id) !== 'library'}
-          <FieldRow
-            label="Artist"
-            for="grant-artist-{friend.id}"
-            error={grantArtistError[friend.id]}
-          >
+        {#if scopeOf(friend.id) === 'album'}
+          <FieldRow label="Album" for="grant-picker-{friend.id}" error={grantAlbumError[friend.id]}>
             {#snippet control({ describedBy, invalid })}
-              <Input
-                id="grant-artist-{friend.id}"
-                autocomplete="off"
-                enterkeyhint="next"
-                value={grantArtist[friend.id] ?? ''}
-                aria-invalid={invalid}
-                aria-describedby={describedBy}
-                oninput={(e) => {
-                  grantArtist = { ...grantArtist, [friend.id]: e.currentTarget.value };
-                  if (grantArtistError[friend.id]) {
-                    grantArtistError = { ...grantArtistError, [friend.id]: null };
-                  }
+              <PeopleLibraryPicker
+                id="grant-picker-{friend.id}"
+                scope="album"
+                albums={sortedCatalogAlbums}
+                artists={catalogArtists}
+                grants={friend.grants}
+                loading={catalogLoading}
+                loadError={catalogError}
+                onRetry={() => void loadCatalog()}
+                selected={grantSelection[friend.id] ?? null}
+                onSelect={(selection) => {
+                  grantSelection = { ...grantSelection, [friend.id]: selection };
+                  clearGrantErrors(friend.id);
                 }}
+                onClear={() => {
+                  grantSelection = { ...grantSelection, [friend.id]: null };
+                  clearGrantErrors(friend.id);
+                }}
+                onQueryChange={() => clearGrantErrors(friend.id)}
+                {describedBy}
+                {invalid}
+                busy={grantBusy === friend.id}
               />
             {/snippet}
           </FieldRow>
-        {/if}
-        {#if scopeOf(friend.id) === 'album'}
-          <FieldRow label="Album" for="grant-album-{friend.id}" error={grantAlbumError[friend.id]}>
+        {:else if scopeOf(friend.id) === 'artist'}
+          <FieldRow
+            label="Artist"
+            for="grant-picker-{friend.id}"
+            error={grantArtistError[friend.id]}
+          >
             {#snippet control({ describedBy, invalid })}
-              <Input
-                id="grant-album-{friend.id}"
-                autocomplete="off"
-                enterkeyhint="done"
-                value={grantAlbum[friend.id] ?? ''}
-                aria-invalid={invalid}
-                aria-describedby={describedBy}
-                oninput={(e) => {
-                  grantAlbum = { ...grantAlbum, [friend.id]: e.currentTarget.value };
-                  if (grantAlbumError[friend.id]) {
-                    grantAlbumError = { ...grantAlbumError, [friend.id]: null };
-                  }
+              <PeopleLibraryPicker
+                id="grant-picker-{friend.id}"
+                scope="artist"
+                albums={sortedCatalogAlbums}
+                artists={catalogArtists}
+                grants={friend.grants}
+                loading={catalogLoading}
+                loadError={catalogError}
+                onRetry={() => void loadCatalog()}
+                selected={grantSelection[friend.id] ?? null}
+                onSelect={(selection) => {
+                  grantSelection = { ...grantSelection, [friend.id]: selection };
+                  clearGrantErrors(friend.id);
                 }}
+                onClear={() => {
+                  grantSelection = { ...grantSelection, [friend.id]: null };
+                  clearGrantErrors(friend.id);
+                }}
+                onQueryChange={() => clearGrantErrors(friend.id)}
+                {describedBy}
+                {invalid}
+                busy={grantBusy === friend.id}
               />
             {/snippet}
           </FieldRow>
@@ -733,6 +836,19 @@
   {#if isLoading}
     <GroupedList.Section headingLevel={2} header="People">
       {@render loadingRow('Loading people…')}
+    </GroupedList.Section>
+  {:else if !hasLoaded && loadError !== null}
+    <GroupedList.Section headingLevel={2} header="People">
+      <LoadErrorState
+        variant="row"
+        grouped={false}
+        title="Couldn’t load people"
+        detail={loadError}
+        retryLabel="Try again"
+        retrying={isRetrying}
+        announceChannel="people-load-error"
+        onRetry={() => refresh({ retrying: true })}
+      />
     </GroupedList.Section>
   {:else if friends.length === 0}
     <GroupedList.Section

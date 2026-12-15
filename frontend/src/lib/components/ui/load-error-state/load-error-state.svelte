@@ -60,8 +60,9 @@
   }
 </script>
 
-{#snippet rowContent()}
+{#snippet rowContent(rowClass?: string)}
   <GroupedList.Row
+    class={rowClass}
     role="alert"
     aria-live={announce ? 'off' : undefined}
     icon={TriangleAlert}
@@ -88,7 +89,7 @@
       {@render rowContent()}
     </GroupedList.Section>
   {:else}
-    {@render rowContent()}
+    {@render rowContent(className)}
   {/if}
 {:else if variant === 'banner'}
   <div

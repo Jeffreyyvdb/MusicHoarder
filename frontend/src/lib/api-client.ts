@@ -4769,22 +4769,6 @@ export type SoulseekUpgradeStatus =
   /** A provider was unreachable and nothing after it had a better copy; the sweep retries soon. */
   | 'Deferred';
 
-export interface SoulseekUpgrade {
-  id: number;
-  songId: number;
-  songArtist?: string | null;
-  songTitle?: string | null;
-  songExtension?: string | null;
-  songBitrate?: number | null;
-  status: string;
-  candidateQualityScore?: number | null;
-  candidateInfoJson?: string | null;
-  error?: string | null;
-  createdAtUtc: string;
-  updatedAtUtc: string;
-  completedAtUtc?: string | null;
-}
-
 /** Target one song by id, or a whole album by artist + album. */
 export interface SoulseekUpgradeRequest {
   songId?: number;
@@ -4830,18 +4814,6 @@ export const soulseek = {
     return requestJson<SoulseekUpgradeResult>('/api/soulseek/upgrades', {
       method: 'POST',
       body: JSON.stringify(body)
-    });
-  },
-  listUpgrades(status?: string, limit?: number): Promise<SoulseekUpgrade[]> {
-    const params = new URLSearchParams();
-    if (status) params.set('status', status);
-    if (limit != null) params.set('limit', String(limit));
-    const qs = params.toString();
-    return requestJson<SoulseekUpgrade[]>(`/api/soulseek/upgrades${qs ? `?${qs}` : ''}`);
-  },
-  cancelUpgrade(id: number): Promise<{ cancelled: boolean }> {
-    return requestJson<{ cancelled: boolean }>(`/api/soulseek/upgrades/${id}`, {
-      method: 'DELETE'
     });
   }
 };
