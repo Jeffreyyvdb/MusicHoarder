@@ -656,7 +656,7 @@ final class OfflineMusicTests: XCTestCase {
         let ownerA = "https://a.example.com|user-1"
 
         let first = store(ownerA)
-        first.keep(album("a"), songs: [song(1)], appending: false)
+        try first.keep(album("a"), songs: [song(1)], appending: false)
         try deliver(1, to: first)
 
         let snapA = first.snapshot()
