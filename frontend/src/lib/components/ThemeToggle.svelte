@@ -8,6 +8,7 @@
     createThemeMenu,
     type ThemeMode
   } from '#lib/components/theme-toggle-menu.svelte.ts';
+  import { disclosureProps } from '#lib/disclosure.ts';
 
   type Props = {
     class?: string;
@@ -95,8 +96,7 @@
     aria-label="Change theme"
     title="Change theme"
     aria-haspopup="menu"
-    aria-expanded={menu.open}
-    aria-controls={menu.open ? menuId : undefined}
+    {...disclosureProps(menu.open, menuId)}
     onclick={menu.toggle}
     onkeydown={menu.handleTriggerKeydown}
   >
