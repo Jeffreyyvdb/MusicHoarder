@@ -769,7 +769,7 @@ public static class LyricsTimingQueries
             .Where(s => s.DeletedAtUtc == null)
             .Where(s => !s.IsSynthetic)
             .ExcludingDemoTenant()
-            .Where(s => s.SyncedLyrics != null && s.SyncedLyrics != string.Empty);
+            .Where(s => s.HasSyncedLyrics);
 
     /// <summary>
     /// Songs whose timing the background probe may spend budget on: eligible, the library owner's, and still
@@ -845,7 +845,7 @@ public static class LyricsTimingQueries
                     && s.LyricsSyncStatus == LyricsSyncStatus.Suspect
                     && s.LyricsSyncProbeAttempts > 0
                     && s.TranscriptionStatus == TranscriptionStatus.NotRequested
-                    && s.PlainLyrics != null && s.PlainLyrics != string.Empty)
+                    && s.HasPlainLyrics)
                 || (s.PreferredLyricsSource == PreferredLyricsSource.Transcribed
                     && s.TranscriptionStatus == TranscriptionStatus.Completed
                     && s.TranscriptionAlignedToReference
@@ -866,16 +866,16 @@ public static class LyricsTimingQueries
             .OnlyLibraryOwner()
             .Where(s => !s.IsDuplicate)
             .Where(s => s.EnrichmentStatus == EnrichmentStatus.Matched || s.EnrichmentStatus == EnrichmentStatus.NeedsReview)
-            .Where(s => s.SyncedLyrics == null || s.SyncedLyrics == string.Empty)
+            .Where(s => !s.HasSyncedLyrics)
             .Where(s => s.DurationSeconds > 0 || s.DurationMs > 0)
-            .Where(s => s.IsInstrumental != true || (s.PlainLyrics != null && s.PlainLyrics != string.Empty))
+            .Where(s => s.IsInstrumental != true || s.HasPlainLyrics)
             .Where(s => s.LyricsStatus == LyricsStatus.Fetched
                 || s.LyricsStatus == LyricsStatus.NotFound
                 || s.LyricsStatus == LyricsStatus.Failed
                 || (s.LyricsStatus == LyricsStatus.NotFetched
                     && (string.IsNullOrWhiteSpace(s.Title) || string.IsNullOrWhiteSpace(s.Artist))))
             .Where(s => s.TranscriptionStatus == TranscriptionStatus.NotRequested
-                || (s.PlainLyrics != null && s.PlainLyrics != string.Empty
+                || (s.HasPlainLyrics
                     && s.LyricsTextChangedAtUtc != s.TranscriptionWordsStampUtc));
 
     public static IQueryable<SongMetadata> WhereFitsBackgroundAudioCeiling(
