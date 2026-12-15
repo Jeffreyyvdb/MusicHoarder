@@ -640,3 +640,52 @@ describe('no-coarse-only-target-expansion in .svelte markup', () => {
     expect(problems.every((p) => p.includes('mh-target-min'))).toBe(true);
   });
 });
+
+describe('no-generic-aria-label in .svelte markup', () => {
+  it('flags aria-label and aria-labelledby on role-less span, div, and non-link Badge elements', () => {
+    const source = [
+      '<span aria-label="Explicit">E</span>',
+      '<div aria-busy="true" aria-label="Loading">...</div>',
+      '<span aria-labelledby="heading-id">·</span>',
+      '<div aria-labelledby="section-id">Content</div>',
+      '<Badge variant="outline" aria-label="AI synced">AI</Badge>',
+      '<Badge aria-labelledby="badge-heading">AI</Badge>',
+      '<span role="presentation" aria-label="Hidden role">E</span>',
+      '<div role="none" aria-label="None role">...</div>'
+    ].join('\n');
+
+    const problems = checkSvelteMarkup('GenericLabel.svelte', source);
+    expect(problems.map((p) => p.split(': ').slice(0, 2).join(': '))).toEqual([
+      'GenericLabel.svelte:1:7: local(no-generic-aria-label)',
+      'GenericLabel.svelte:2:23: local(no-generic-aria-label)',
+      'GenericLabel.svelte:3:7: local(no-generic-aria-label)',
+      'GenericLabel.svelte:4:6: local(no-generic-aria-label)',
+      'GenericLabel.svelte:5:26: local(no-generic-aria-label)',
+      'GenericLabel.svelte:6:8: local(no-generic-aria-label)',
+      'GenericLabel.svelte:7:27: local(no-generic-aria-label)',
+      'GenericLabel.svelte:8:18: local(no-generic-aria-label)'
+    ]);
+    expect(problems.every((p) => p.includes('srDescription'))).toBe(true);
+  });
+
+  it('allows explicit roles, Badge with href/role/srDescription, spreads, and semantic elements', () => {
+    const source = [
+      '<div role="status" aria-label="Loading">...</div>',
+      '<div role="group" aria-labelledby="group-heading">...</div>',
+      '<span role="img" aria-label="Downloaded"><Check aria-hidden="true" /></span>',
+      '<div role={dynamicRole} aria-label="Dynamic">...</div>',
+      '<Badge href="/tracks" aria-label="View tracks">Tracks</Badge>',
+      '<Badge {href} aria-label="View tracks">Tracks</Badge>',
+      '<Badge role="status" aria-label="Synced">AI</Badge>',
+      '<Badge srDescription=". Details">AI</Badge>',
+      '<span {...restProps} aria-label="Spread span">E</span>',
+      '<div {...props} aria-labelledby="spread-heading">Content</div>',
+      '<Badge {...restProps} aria-label="Spread badge">AI</Badge>',
+      '<button type="button" aria-label="Close">×</button>',
+      '<section aria-labelledby="sec-heading">Body</section>',
+      '<span><span aria-hidden="true">E</span><span class="sr-only">Explicit</span></span>'
+    ].join('\n');
+
+    expect(checkSvelteMarkup('ValidLabels.svelte', source)).toEqual([]);
+  });
+});
