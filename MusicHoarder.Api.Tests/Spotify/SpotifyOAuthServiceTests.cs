@@ -465,6 +465,111 @@ public class SpotifyOAuthServiceTests
     }
 
     [Fact]
+    public async Task RefreshAccessToken_WithoutCredentials_ReturnsFailed()
+    {
+        await using var db = CreateDb();
+        db.SpotifySettings.Add(new SpotifySettings
+        {
+            OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
+            RefreshToken = "existing-refresh",
+        });
+        await db.SaveChangesAsync();
+
+        var callCount = 0;
+        var handler = new FakeHttpHandler(HttpStatusCode.OK, "{}", () => callCount++);
+        var service = CreateService(db, handler);
+
+        var result = await service.RefreshAccessTokenAsync();
+
+        Assert.False(result.Success);
+        Assert.Equal("Spotify credentials not configured.", result.Error);
+        Assert.Equal(0, callCount);
+    }
+
+    [Fact]
+    public async Task RefreshAccessToken_WithoutRefreshTokenOrCredentials_ReturnsNoRefreshTokenError()
+    {
+        await using var db = CreateDb();
+        var service = CreateService(db);
+
+        var result = await service.RefreshAccessTokenAsync();
+
+        Assert.False(result.Success);
+        Assert.Equal("No refresh token available.", result.Error);
+    }
+
+    [Fact]
+    public async Task RefreshAccessToken_FailedResponse_ReturnsStatusCodeError()
+    {
+        await using var db = CreateDb();
+        db.SpotifySettings.Add(new SpotifySettings
+        {
+            OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
+            ClientId = "client-id",
+            ClientSecret = "client-secret",
+            RefreshToken = "existing-refresh",
+        });
+        await db.SaveChangesAsync();
+
+        var handler = new FakeHttpHandler(
+            HttpStatusCode.BadRequest,
+            "{\"error\":\"invalid_grant\",\"error_description\":\"Refresh token revoked\"}");
+        var service = CreateService(db, handler);
+
+        var result = await service.RefreshAccessTokenAsync();
+
+        Assert.False(result.Success);
+        Assert.Equal("Token refresh failed: BadRequest", result.Error);
+    }
+
+    [Fact]
+    public async Task RefreshAccessToken_NullJsonPayload_ReturnsParseError()
+    {
+        await using var db = CreateDb();
+        db.SpotifySettings.Add(new SpotifySettings
+        {
+            OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
+            ClientId = "client-id",
+            ClientSecret = "client-secret",
+            RefreshToken = "existing-refresh",
+        });
+        await db.SaveChangesAsync();
+
+        var handler = new FakeHttpHandler(HttpStatusCode.OK, "null");
+        var service = CreateService(db, handler);
+
+        var result = await service.RefreshAccessTokenAsync();
+
+        Assert.False(result.Success);
+        Assert.Equal("Failed to parse refresh token response.", result.Error);
+    }
+
+    [Fact]
+    public async Task RefreshAccessToken_WhenCanceled_PropagatesOperationCanceledException()
+    {
+        await using var db = CreateDb();
+        db.SpotifySettings.Add(new SpotifySettings
+        {
+            OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
+            ClientId = "client-id",
+            ClientSecret = "client-secret",
+            RefreshToken = "existing-refresh",
+        });
+        await db.SaveChangesAsync();
+
+        using var cts = new CancellationTokenSource();
+        var handler = new DelegateHttpHandler((_, ct) =>
+        {
+            cts.Cancel();
+            ct.ThrowIfCancellationRequested();
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+        });
+        var service = CreateService(db, handler);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.RefreshAccessTokenAsync(cts.Token));
+    }
+
+    [Fact]
     public async Task EnsureValidToken_NotConnected_DoesNotRefresh()
     {
         await using var db = CreateDb();
@@ -535,6 +640,13 @@ public class SpotifyOAuthServiceTests
                 Content = new StringContent(responseBody, System.Text.Encoding.UTF8, "application/json"),
             });
         }
+    }
+
+    private sealed class DelegateHttpHandler(
+        Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> sendAsync) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => sendAsync(request, cancellationToken);
     }
 
     private sealed class SpotifyScopeFactory(MusicHoarderDbContext db) : IServiceScopeFactory
