@@ -42,7 +42,7 @@ public static class MusicVideoAutoPick
         if (songMs is not > 0)
             return null;
 
-        var artistKeys = MusicVideoDownloader.ArtistKeys(artist ?? string.Empty);
+        var artistKeys = MusicVideoCandidateRanker.ArtistKeys(artist ?? string.Empty);
         var songSeconds = songMs.Value / 1000.0;
         var maxBytes = gates.MaxClipMb * 1024L * 1024L;
 
@@ -51,7 +51,7 @@ public static class MusicVideoAutoPick
             && !c.SquareSource
             && c.Score >= gates.MinScore
             // Explicitly `is true`: a blank artist reads null here and can still score full marks.
-            && MusicVideoDownloader.NamesAnArtist(
+            && MusicVideoCandidateRanker.NamesAnArtist(
                 new MusicVideoDownloader.SearchCandidate(c.VideoId, c.Title, c.Channel, c.DurationSeconds),
                 artistKeys) is true
             && c.DurationSeconds is { } seconds
