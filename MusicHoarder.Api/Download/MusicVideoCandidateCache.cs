@@ -46,7 +46,7 @@ public class MusicVideoCandidateCache(
 
     /// <summary>
     /// How candidates are ranked. A stored list carries the scores and the order of the ranking that
-    /// searched it, so a change to <see cref="MusicVideoDownloader.ScoreCandidate"/> that should reach
+    /// searched it, so a change to <see cref="MusicVideoCandidateRanker.ScoreCandidate"/> that should reach
     /// stored lists bumps this: every list then fails <see cref="IsServable"/> and is searched again
     /// (the picker on open, the prefetch for recent songs), keeping the probes already measured.
     /// 2: a candidate must name one of the song's artists, and title tokens match whole words
