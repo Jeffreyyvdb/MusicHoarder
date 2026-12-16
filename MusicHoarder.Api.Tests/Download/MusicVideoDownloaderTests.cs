@@ -44,6 +44,25 @@ public class MusicVideoDownloaderTests
         Assert.Equal("Artist [Official Audio]", MusicVideoDownloader.BuildSearchTerms("Artist", "[Official Audio]"));
     }
 
+    [Theory]
+    [InlineData("babychiefdoit", "Lyrical Lemonade, BabyChiefDoit - Riley", "babychiefdoit Riley")] // artist matched ignoring case
+    [InlineData("Artist", "Artist - Song - Remix", "Artist Song - Remix")] // only the first spaced dash ends the credit
+    [InlineData("Artist", "Artist-Song", "Artist Artist-Song")] // an unspaced dash is no credit
+    public void BuildSearchTerms_DropsOnlyACreditPrefixThatNamesTheArtist(string artist, string title, string expected)
+    {
+        Assert.Equal(expected, MusicVideoDownloader.BuildSearchTerms(artist, title));
+    }
+
+    [Theory]
+    [InlineData("Song (Official Video) [4K]", "Song")]
+    [InlineData("Song (HD) (Explicit)", "Song")]
+    [InlineData("Song (Lunchbreak Freestyle)", "Song (Lunchbreak Freestyle)")]
+    [InlineData("Song (Mahdi)", "Song (Mahdi)")] // "hd" counts only as a whole word
+    public void StripNoiseSegments_RemovesUploadNoiseButKeepsSubtitles(string title, string expected)
+    {
+        Assert.Equal(expected, MusicVideoDownloader.StripNoiseSegments(title));
+    }
+
     [Fact]
     public void BuildFormat_CapsHeightAndPrefersMp4()
     {
@@ -164,6 +183,39 @@ public class MusicVideoDownloaderTests
                 > MusicVideoDownloader.ScoreCandidate(wild, 212_000, target));
     }
 
+    [Theory]
+    [InlineData(185, 15)] // 15 s shorter: the same recording
+    [InlineData(290, 15)] // 90 s longer: an intro and an outro
+    [InlineData(184, 0)]
+    [InlineData(291, 0)]
+    [InlineData(100, 0)] // half the song is not yet a wild mismatch
+    [InlineData(99, -25)]
+    [InlineData(500, 0)] // nor is two and a half times it
+    [InlineData(501, -25)]
+    public void ScoreCandidate_DurationWindowBoundaries(int videoSeconds, int expectedDelta)
+    {
+        var target = Target("Artist", "Song");
+        var timed = new MusicVideoDownloader.SearchCandidate("a", "Song", "Artist", videoSeconds);
+        var untimed = new MusicVideoDownloader.SearchCandidate("b", "Song", "Artist", null);
+
+        Assert.Equal(
+            expectedDelta,
+            MusicVideoDownloader.ScoreCandidate(timed, 200_000, target)
+                - MusicVideoDownloader.ScoreCandidate(untimed, 200_000, target));
+    }
+
+    [Fact]
+    public void RankCandidates_KeepsACandidateScoringExactlyZero()
+    {
+        // +30 title, +20 "music video", -50 audio-only marker.
+        var target = Target("Artist", "Song");
+        var candidate = new MusicVideoDownloader.SearchCandidate(
+            "x", "Artist - Song (Music Video) (Official Audio)", "Artist", null);
+
+        Assert.Equal(0, MusicVideoDownloader.ScoreCandidate(candidate, null, target));
+        Assert.Single(MusicVideoDownloader.RankCandidates([candidate], null, target));
+    }
+
     // Production, 2026-11-24: a same-title song by someone else took full title credit, the
     // official-video bonus and the length bonus, and won the ranking.
     [Theory]
@@ -260,6 +312,17 @@ public class MusicVideoDownloaderTests
         Assert.Equal(75, MusicVideoDownloader.ScoreCandidate(candidate, 200_000, Target(artist, "Song")));
     }
 
+    [Theory]
+    [InlineData("Juice WRLD", "JuiceWRLD - Lucid Dreams (Official Video)", true)]
+    [InlineData("Tay-K", "TayK - The Race", true)]
+    [InlineData("T I", "TI - Song", false)] // a run-together name under three letters is too ambiguous
+    public void NamesAnArtist_ReadsAMultiWordNameWrittenRunTogether(string artist, string videoTitle, bool expected)
+    {
+        var candidate = new MusicVideoDownloader.SearchCandidate("x", videoTitle, "Some Uploader", 200);
+
+        Assert.Equal(expected, MusicVideoDownloader.NamesAnArtist(candidate, MusicVideoDownloader.ArtistKeys(artist)));
+    }
+
     [Fact]
     public void ArtistKeys_SplitsEveryJoinerOfACreditAndKeepsTheWholeName()
     {
@@ -299,6 +362,16 @@ public class MusicVideoDownloaderTests
     [InlineData("Black Sabbath", "Black Sabbath", new[] { "black", "sabbath" })]
     [InlineData("Artist", "Song ft. Guest", new[] { "guest", "song" })]
     public void TitleTokens_KeepShortWordsAndDigitsAndFoldPunctuation(string artist, string title, string[] expected)
+    {
+        Assert.Equal(expected, Tokens(artist, title).Order().ToArray());
+    }
+
+    [Theory]
+    [InlineData("babychiefdoit", "Lyrical Lemonade, BabyChiefDoit - Riley", new[] { "riley" })] // artist matched ignoring case
+    [InlineData("Artist", "Other Band - Song Name", new[] { "band", "name", "other", "song" })] // prefix does not name the artist
+    [InlineData("", "Other Band - Song Name", new[] { "band", "name", "other", "song" })] // no artist to look for
+    [InlineData("Artist", "Artist - Song - Remix", new[] { "remix", "song" })] // only the first spaced dash ends the credit
+    public void TitleTokens_DropOnlyACreditPrefixThatNamesTheArtist(string artist, string title, string[] expected)
     {
         Assert.Equal(expected, Tokens(artist, title).Order().ToArray());
     }
