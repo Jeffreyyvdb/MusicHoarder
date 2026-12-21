@@ -261,7 +261,7 @@ tester.run('no-class-opacity', rules['no-class-opacity'], {
     "const c = 'text-muted-foreground-dim bg-secondary hover:bg-accent';",
     "const c = 'bg-primary/50 text-primary/80 bg-black/40';",
     "const c = 'focus-ring focus-ring-inset focus-ring-destructive focus-visible:ring-ring';",
-    "const c = 'aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 ring-destructive/30';",
+    "const c = 'aria-invalid:border-border-destructive aria-invalid:ring-1 aria-invalid:ring-ring-destructive ring-destructive/30';",
     'const c = `text-foreground ${on}`;'
   ],
   invalid: [
@@ -275,7 +275,13 @@ tester.run('no-class-opacity', rules['no-class-opacity'], {
     { code: "const c = 'focus-visible:ring-destructive/20';", errors: 1 },
     { code: "const c = 'dark:focus-visible:ring-destructive/40';", errors: 1 },
     { code: "const c = 'has-[select:focus-visible]:ring-ring/50';", errors: 1 },
-    { code: "const c = 'focus:ring-ring/[.5]';", errors: 1 }
+    { code: "const c = 'focus:ring-ring/[.5]';", errors: 1 },
+    { code: "const c = 'aria-invalid:border-destructive/50';", errors: 1 },
+    { code: "const c = 'dark:aria-invalid:border-destructive/50!';", errors: 1 },
+    { code: "const c = 'aria-invalid:ring-destructive/20';", errors: 1 },
+    { code: "const c = 'dark:aria-invalid:ring-destructive/40';", errors: 1 },
+    { code: "const c = 'has-[[data-slot][aria-invalid=true]]:ring-destructive/40';", errors: 1 },
+    { code: "const c = 'aria-invalid:border-border-destructive/[.5]';", errors: 1 }
   ]
 });
 
@@ -348,7 +354,10 @@ describe('no-class-opacity in .svelte markup', () => {
     '<p class="text-muted-foreground/[.35]">d</p>',
     '<button class="focus-visible:ring-ring/50 focus-ring">e</button>',
     '<button class="dark:focus-visible:ring-destructive/40">f</button>',
-    '<button class="focus-ring aria-invalid:ring-destructive/20">g</button>'
+    '<button class="focus-ring aria-invalid:ring-destructive/20">g</button>',
+    '<input class="dark:aria-invalid:border-destructive/50" />',
+    '<input class="dark:aria-invalid:ring-destructive/40" />',
+    '<input class="aria-invalid:border-border-destructive aria-invalid:ring-1 aria-invalid:ring-ring-destructive" />'
   ].join('\n');
 
   it('reports each dimmed token in a class at its own line and column', () => {
@@ -357,7 +366,10 @@ describe('no-class-opacity in .svelte markup', () => {
       'Row.svelte:3:25',
       'Row.svelte:5:11',
       'Row.svelte:6:16',
-      'Row.svelte:7:16'
+      'Row.svelte:7:16',
+      'Row.svelte:8:16',
+      'Row.svelte:9:15',
+      'Row.svelte:10:15'
     ]);
   });
 

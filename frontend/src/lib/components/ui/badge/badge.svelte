@@ -4,7 +4,7 @@
 
   export const badgeVariants = tv(
     {
-      base: 'min-h-5 gap-1 rounded-full border border-transparent px-2 py-0.5 text-caption-1 transition-[color,background-color,border-color,box-shadow] has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&>svg]:size-3! focus-ring aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive group/badge inline-flex w-fit shrink-0 items-center justify-center overflow-hidden whitespace-nowrap transition-colors [&>svg]:pointer-events-none',
+      base: 'min-h-5 gap-1 rounded-full border border-transparent px-2 py-0.5 text-caption-1 transition-[color,background-color,border-color,box-shadow] has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&>svg]:size-3! focus-ring aria-invalid:ring-1 aria-invalid:ring-ring-destructive aria-invalid:border-border-destructive group/badge inline-flex w-fit shrink-0 items-center justify-center overflow-hidden whitespace-nowrap transition-colors [&>svg]:pointer-events-none',
       variants: {
         variant: {
           default: 'bg-primary text-primary-foreground [a]:hover:bg-primary/80',

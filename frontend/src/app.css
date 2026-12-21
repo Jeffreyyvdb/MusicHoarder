@@ -174,6 +174,8 @@
      --separator, which is translucent like UIKit's. */
   --border: #e5e5ea;
   --control-border: #8a8a8e;
+  /* 5.39:1 on white, 4.83:1 on grouped (#f2f2f7). */
+  --border-destructive: #cc272e;
   /* 4.52:1 on white, 4.30 on --chrome-solid, 4.05 on grouped, 3.20 worst-case light .mh-chrome
      glass, and 4.64 against --foreground active fill. */
   --slider-track: #76767a;
@@ -260,6 +262,8 @@
   --warning-text: #ff9f0a;
   --border: #2c2c2e;
   --control-border: #7c7c80;
+  /* 7.45:1 on black, 6.03:1 on #1c1c1e, 4.94:1 on #2c2c2e elevated dialogs. */
+  --border-destructive: #ff6961;
   /* 6.44:1 on black, 5.22 on --chrome-solid, 4.27 on #2C2C2E, 3.63 worst-case dark .mh-chrome
      glass, and 3.26 against --foreground active fill. */
   --slider-track: #8e8e93;
@@ -328,6 +332,8 @@
     --border: #8a8a8e;
     /* 5.99:1 against white. */
     --control-border: #636366;
+    /* 8.21:1 on white, 7.36:1 on grouped. */
+    --border-destructive: #9f0f1a;
     /* 6.35:1 on white, 6.03 on --chrome-solid. */
     --slider-track: #5f5f64;
     --separator: #8a8a8e;
@@ -358,6 +364,8 @@
     --border: #7c7c80;
     /* 5.93:1 against #1C1C1E, 4.85 against #2C2C2E. */
     --control-border: #98989d;
+    /* 9.21:1 on black, 7.46:1 on #1C1C1E, 6.11:1 on #2C2C2E. */
+    --border-destructive: #ff8a82;
     /* 6.61:1 on #1C1C1E, 5.42 on #2C2C2E. */
     --slider-track: #a1a1a6;
     --separator: #7c7c80;
@@ -513,6 +521,7 @@
   --color-tab-active: var(--tab-active);
   --color-border: var(--border);
   --color-control-border: var(--control-border);
+  --color-border-destructive: var(--border-destructive);
   --color-slider-track: var(--slider-track);
   --color-separator: var(--separator);
   --color-input: var(--input);
@@ -935,6 +944,7 @@ body:has(.mh-np[data-state='open']) [data-sonner-toast]:not([data-visible='false
   --primary-foreground: #000000;
   --ring: #ffffff;
   --ring-destructive: #ffc2be;
+  --border-destructive: #ffc2be;
   --warning-text: #ffc266;
   --destructive-text: #ffc2be;
   --muted-foreground: var(--np-secondary);
