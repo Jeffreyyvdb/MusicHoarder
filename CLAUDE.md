@@ -45,7 +45,8 @@ bash scripts/check-dockerfile-pinning.sh                          # verify Docke
 bash scripts/check-workflow-timeouts.sh                           # verify GitHub Actions jobs declare calibrated timeout-minutes (1-60m)
 bash scripts/check-workflow-concurrency.sh                        # verify push-to-main, schedule, and workflow_run workflows avoid unsafe cancel-in-progress and unfiltered shared concurrency groups
 bash scripts/check-workflow-cache-isolation.sh                    # verify workflow_dispatch/pull_request_target PR-checkout jobs isolate Buildx, Bun, and .NET caches
-bash scripts/lint-shell-and-workflows.sh                          # shellcheck + actionlint + action & Dockerfile pinning + concurrency tests (matches CI)
+bash scripts/test-looping-validate-triage.sh                      # verify Looping triage patch allowlist and artifact validator
+bash scripts/lint-shell-and-workflows.sh                          # shellcheck + actionlint + action & Dockerfile pinning + concurrency & triage tests (matches CI)
 bash scripts/sync-main-ruleset.sh --check                         # compare live GitHub ruleset 16612368 against .github/rulesets/main.json (read-only)
 bash scripts/sync-main-ruleset.sh --apply                         # apply .github/rulesets/main.json to live GitHub ruleset 16612368 (run only after PR merges to main)
 bash scripts/install-git-hooks.sh                                 # enable local git hooks (sets git config core.hooksPath .githooks)

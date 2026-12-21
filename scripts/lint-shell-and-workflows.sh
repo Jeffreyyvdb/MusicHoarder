@@ -33,6 +33,7 @@ shell_scripts=(
   scripts/install-git-hooks.sh
   scripts/lint-shell-and-workflows.sh
   scripts/looping-validate-triage.sh
+  scripts/test-looping-validate-triage.sh
   scripts/sync-main-ruleset.sh
   .githooks/commit-msg
   .githooks/pre-push
@@ -59,4 +60,7 @@ bash "$ROOT/scripts/test-check-dockerfile-pinning.sh"
 echo "Running workflow concurrency regression tests..."
 bash "$ROOT/scripts/test-check-workflow-concurrency.sh"
 
-echo "shellcheck, actionlint, action pinning, Dockerfile pinning, and workflow concurrency checks passed"
+echo "Running Looping triage validation regression tests..."
+bash "$ROOT/scripts/test-looping-validate-triage.sh"
+
+echo "shellcheck, actionlint, action pinning, Dockerfile pinning, workflow concurrency, and triage validation checks passed"
