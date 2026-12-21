@@ -207,6 +207,7 @@
   let albumFillItems = $state<WishlistItem[]>([]);
   let albumFillTotal = $state(0);
   let albumFillOpen = $state(false);
+  const albumFillId = $props.id();
   let loadingMoreUser = $state(false);
   let loadingMoreAlbumFill = $state(false);
   let loadMoreUserError = $state<string | null>(null);
@@ -1268,7 +1269,7 @@
             bind:ref={albumFillToggleRef}
             class="md:px-7"
             onclick={() => (albumFillOpen = !albumFillOpen)}
-            aria-expanded={albumFillOpen}
+            disclosure={{ open: albumFillOpen, controls: albumFillId }}
             label="Album fill"
             value={visibleAlbumFillTotal.toLocaleString()}
             sublabel="Tracks queued to complete albums you already own part of"
@@ -1283,7 +1284,7 @@
             {/snippet}
           </GroupedList.Row>
           {#if albumFillOpen}
-            <ul bind:this={albumFillListRef} aria-label="Album fill">
+            <ul id={albumFillId} bind:this={albumFillListRef} aria-label="Album fill">
               {#each visibleAlbumFill as item (item.id)}
                 {@render itemRow(item)}
               {/each}

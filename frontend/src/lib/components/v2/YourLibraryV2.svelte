@@ -54,6 +54,7 @@
   import { useSearchStatusAnnouncer } from '#lib/hooks/search-status-announcer.svelte.ts';
   import { useArtistPortraits } from '#lib/library/artist-portraits.svelte.ts';
   import { canRequestMusic, isAdmin } from '#lib/auth/capabilities.ts';
+  import { disclosureProps } from '#lib/disclosure.ts';
   import { formatCount } from '#lib/formatters.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import {
@@ -382,10 +383,11 @@
     const rect = button.getBoundingClientRect();
     openMenu(item, { x: rect.left, y: rect.bottom }, button);
   }
+  const searchFieldId = $props.id();
 </script>
 
 {#snippet searchField()}
-  <SearchField bind:value={query} label="Search in Your Library" />
+  <SearchField id={searchFieldId} bind:value={query} label="Search in Your Library" />
 {/snippet}
 
 {#snippet createMenu()}
@@ -758,7 +760,7 @@
           variant="ghost"
           size="icon"
           aria-label="Search library"
-          aria-expanded={compactSearchOpen}
+          {...disclosureProps(compactSearchOpen, searchFieldId)}
           onclick={toggleSearch}
         >
           {#if compactSearchOpen}

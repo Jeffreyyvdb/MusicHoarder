@@ -1101,7 +1101,7 @@
 
       <!-- Recent activity + Just landed: side by side from lg. -->
       <div class="grid grid-cols-1 items-start gap-7 lg:grid-cols-2 lg:gap-6">
-        <GroupedList.Section headingLevel={2} class="min-w-0">
+        <GroupedList.Section id="pipeline-recent-activity" headingLevel={2} class="min-w-0">
           {#snippet header()}
             {@render sectionHeader('Recent activity', { href: '/history', label: 'Open History' })}
           {/snippet}
@@ -1123,7 +1123,7 @@
               <!-- Expands in place, in the page's own scroller. -->
               <GroupedList.Row
                 onclick={() => (showAllActivity = !showAllActivity)}
-                aria-expanded={showAllActivity}
+                disclosure={{ open: showAllActivity, controls: 'pipeline-recent-activity' }}
               >
                 <span class="text-body text-primary md:text-sm">
                   {showAllActivity ? 'Show fewer' : `Show all ${allRecent.length.toLocaleString()}`}
