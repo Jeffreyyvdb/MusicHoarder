@@ -1061,10 +1061,11 @@
                   >{/if}
               </span>
               {#if tracklist?.trackCountContested}
-                <TriangleAlert
-                  class="text-warning-text size-4 shrink-0"
-                  aria-label="Sources disagree on length"
-                />
+                <TriangleAlert class="text-warning-text size-4 shrink-0" aria-hidden="true" /><span
+                  class="sr-only"
+                >
+                  · Sources disagree on length</span
+                >
               {/if}
               <ChevronRight class="text-muted-foreground-dim size-4 shrink-0" aria-hidden="true" />
             </button>
@@ -1269,7 +1270,9 @@
           <span class="hidden @3xl:block">Size</span>
           <span class="hidden @3xl:block">Match</span>
           <span class="text-right"
-            ><Clock class="-mt-0.5 inline size-3" aria-label="Duration" /></span
+            ><Clock class="-mt-0.5 inline size-3" aria-hidden="true" /><span class="sr-only"
+              >Duration</span
+            ></span
           >
           <span aria-hidden="true"></span>
         </div>
