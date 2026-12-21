@@ -155,7 +155,9 @@
 
   // Provider-link status per album (linked / localOnly / pending) for the grid corner badges.
   let albumStatuses = $state<Map<string, AlbumStatusInfo>>(new Map());
-  const statusAlbums = $derived(albumKey ? [] : isAlbumFilterActive ? scopedAlbums : allAlbums);
+  const statusAlbums = $derived(
+    isUnifiedLibraryRoot || albumKey ? [] : isAlbumFilterActive ? scopedAlbums : allAlbums
+  );
   const albumIdentityKey = $derived(
     statusAlbums.map((a) => `${a.artist}\u0000${a.title}`).join('\u0001')
   );
@@ -249,7 +251,7 @@
     plural: 'albums',
     loading: () => libraryPending || albumFilterLoading,
     error: () => Boolean((loadError && songCount === 0) || albumFilterError),
-    enabled: () => !albumKey && !isArtistView
+    enabled: () => !isUnifiedLibraryRoot && !albumKey && !isArtistView
   });
 </script>
 
