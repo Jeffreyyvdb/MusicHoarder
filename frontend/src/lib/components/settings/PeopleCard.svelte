@@ -43,6 +43,7 @@
     validateInviteEmail
   } from '#lib/components/settings/people-invite.ts';
   import { createOptimisticCommitter, sameSet } from '#lib/components/settings/optimistic.ts';
+  import { activeMenuContainer, captureListRemovalHandoff } from '#lib/focus-handoff.ts';
   import { personHref } from '#lib/components/settings/sections.ts';
   import { avatar } from '#lib/components/v2/AccountAvatar.svelte';
   import { formatDate } from '#lib/formatters.ts';
@@ -223,13 +224,38 @@
     setTimeout(() => (copiedId = null), 2000);
   }
 
+  let grantsSectionEl = $state<HTMLElement | null>(null);
+  let pendingInvitesSectionEl = $state<HTMLElement | null>(null);
+  let suppressInviteAutoFocusId: string | null = null;
+
+  function handleInviteMenuCloseAutoFocus(inviteId: string, e: Event) {
+    if (suppressInviteAutoFocusId !== inviteId) return;
+    e.preventDefault();
+    suppressInviteAutoFocusId = null;
+  }
+
   async function handleRevokeInvite(invite: FriendInviteView) {
+    const removedIndex = invites.findIndex((i) => i.id === invite.id);
+    suppressInviteAutoFocusId = invite.id;
+    const handoff = captureListRemovalHandoff({
+      containers: [pendingInvitesSectionEl, activeMenuContainer()],
+      keys: invites.map((i) => i.id),
+      removedIndex,
+      resolveItem: (id) =>
+        pendingInvitesSectionEl?.querySelector<HTMLElement>(`[data-invite-menu="${id}"]`),
+      fallbacks: [() => document.getElementById('invite-email')]
+    });
     try {
       await revokeFriendInvite(invite.id);
       toast.success(`Invite for ${invite.email} revoked.`);
       await refresh();
+      await handoff.complete();
     } catch (err) {
       toast.error(describePeopleError(err, 'Could not revoke the invite.'));
+    } finally {
+      if (suppressInviteAutoFocusId === invite.id) {
+        suppressInviteAutoFocusId = null;
+      }
     }
   }
 
@@ -318,9 +344,19 @@
   }
 
   async function handleRevokeGrant(friend: FriendView, grant: FriendGrantView) {
+    const removedIndex = friend.grants.findIndex((g) => g.id === grant.id);
+    const handoff = captureListRemovalHandoff({
+      containers: grantsSectionEl,
+      keys: friend.grants.map((g) => g.id),
+      removedIndex,
+      resolveItem: (id) =>
+        grantsSectionEl?.querySelector<HTMLElement>(`[data-grant-revoke="${id}"]`),
+      fallbacks: [() => document.getElementById(`grant-scope-${friend.id}`)]
+    });
     try {
       await revokeFriendGrant(friend.id, grant.id);
       await refresh();
+      await handoff.complete();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not revoke that grant.');
     }
@@ -558,6 +594,7 @@
 
       <!-- What is shared with them, and how to share more. -->
       <GroupedList.Section
+        bind:ref={grantsSectionEl}
         headingLevel={2}
         header="Shared with {name}"
         footer="Stopping a share hides it from them on their next refresh."
@@ -568,6 +605,7 @@
               <Button
                 variant="ghost"
                 size="icon"
+                data-grant-revoke={grant.id}
                 class="text-muted-foreground -my-2 -mr-2 rounded-full pointer-coarse:size-11"
                 aria-label={`Stop sharing ${grantLabel(grant)} with ${friend.email}`}
                 title="Stop sharing"
@@ -757,7 +795,11 @@
 
   <!-- ── Pending invites ─────────────────────────────────────────────────────── -->
   {#if invites.length > 0}
-    <GroupedList.Section headingLevel={2} header="Pending invites">
+    <GroupedList.Section
+      bind:ref={pendingInvitesSectionEl}
+      headingLevel={2}
+      header="Pending invites"
+    >
       {#each invites as invite (invite.id)}
         <GroupedList.Row label={invite.email} sublabel="Expires {formatDate(invite.expiresAtUtc)}">
           {#snippet trailing()}
@@ -766,6 +808,7 @@
                 {#snippet child({ props })}
                   <Button
                     {...props}
+                    data-invite-menu={invite.id}
                     variant="ghost"
                     size="icon"
                     class="-my-2 -mr-2 pointer-coarse:size-11"
@@ -775,7 +818,11 @@
                   </Button>
                 {/snippet}
               </DropdownMenu.Trigger>
-              <DropdownMenu.Content align="end" class="min-w-56">
+              <DropdownMenu.Content
+                align="end"
+                class="min-w-56"
+                onCloseAutoFocus={(e) => handleInviteMenuCloseAutoFocus(invite.id, e)}
+              >
                 <!-- Two rotations, each saying whether it emails: the invite form's switch is
                      for new invites only. -->
                 <DropdownMenu.Item
