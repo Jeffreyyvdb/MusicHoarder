@@ -1,6 +1,10 @@
 <script lang="ts" generics="T extends Component<never> = Component">
   import { untrack, type Component, type Snippet } from 'svelte';
   import { toast } from 'svelte-sonner';
+  import {
+    announceLazyOverlayError,
+    announceLazyOverlayLoading
+  } from '#lib/components/lazy-overlay-announce.ts';
 
   /**
    * Loads an interaction-gated overlay or drill-in component on first activation so its chunk stays
@@ -16,6 +20,12 @@
     keepMounted?: boolean;
     onError?: (err: unknown) => void;
     errorMessage?: string | null;
+    /** Optional polite screen-reader announcement emitted when `active` starts loading the chunk. */
+    loadingAnnouncement?: string | null;
+    /** Optional assertive screen-reader announcement emitted when the chunk fails to load. */
+    errorAnnouncement?: string | null;
+    /** Optional `liveAnnouncer` channel key shared by this overlay's opt-in announcements. */
+    announceChannel?: string;
     /** Optional render snippet receiving the loaded component so callers can pass props or bindings. */
     children?: Snippet<[T]>;
     /** Optional loading UI shown while `active` is true and the chunk is still being fetched. */
@@ -30,6 +40,9 @@
     keepMounted = true,
     onError,
     errorMessage = "Couldn't load that view. Check your connection and try again.",
+    loadingAnnouncement,
+    errorAnnouncement,
+    announceChannel,
     children,
     fallback,
     error
@@ -58,6 +71,7 @@
     void attempt;
     if (Loaded || loading || failed) return;
     loading = true;
+    announceLazyOverlayLoading(loadingAnnouncement, announceChannel);
     void untrack(() => load())
       .then((mod) => {
         if (!destroyed) Loaded = mod.default;
@@ -66,6 +80,7 @@
         if (destroyed) return;
         failed = true;
         onError?.(err);
+        announceLazyOverlayError(errorAnnouncement, announceChannel);
         if (errorMessage) toast.error(errorMessage);
       })
       .finally(() => {

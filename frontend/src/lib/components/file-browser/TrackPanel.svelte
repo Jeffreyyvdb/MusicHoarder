@@ -1,6 +1,5 @@
 <script lang="ts">
   import {
-    AlertCircle,
     ChevronRight,
     Info,
     ListMusic,
@@ -15,8 +14,9 @@
   import { goto } from '$app/navigation';
   import { toast } from 'svelte-sonner';
   import LazyOverlay from '#lib/components/LazyOverlay.svelte';
-  import { Button } from '#lib/components/ui/button/index.ts';
   import { FavouriteButton } from '#lib/components/ui/favourite-button/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
+  import { SheetStatusNotice } from '#lib/components/ui/sheet-status-notice/index.ts';
   import SongTransport from '#lib/components/file-browser/SongTransport.svelte';
   import type { VideoHousing } from '#lib/components/file-browser/VideoWatchTab.svelte';
   import { skinHousing } from '#lib/hardware/hardware-mode.svelte.ts';
@@ -733,21 +733,24 @@
   </p>
 {/snippet}
 
-{#snippet tabLoading(label: string)}
-  <div class="text-subheadline text-muted-foreground flex flex-1 items-center justify-center gap-2">
-    <Loader2 class="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-    {label}
-  </div>
+{#snippet tabLoading(label: string, channel: string)}
+  <SheetStatusNotice
+    kind="loading"
+    message={label}
+    announceChannel={channel}
+    class="flex-1 py-0"
+    spinnerClass="motion-reduce:animate-none"
+  />
 {/snippet}
 
-{#snippet tabError(message: string, retry: () => void)}
-  <div class="flex flex-1 flex-col items-center justify-center gap-3 py-8 text-center">
-    <AlertCircle class="text-destructive-text size-8" aria-hidden="true" />
-    <p class="text-subheadline text-muted-foreground">{message}</p>
-    <Button variant="gray" class="h-9 rounded-full px-4 pointer-coarse:h-11" onclick={retry}>
-      Retry
-    </Button>
-  </div>
+{#snippet tabError(message: string, retry: () => void, channel: string)}
+  <LoadErrorState
+    variant="empty"
+    title={message}
+    onRetry={retry}
+    announceChannel={channel}
+    class="flex-1 justify-center py-8"
+  />
 {/snippet}
 
 {#snippet videoLyrics()}
@@ -801,10 +804,10 @@
       />
     {/snippet}
     {#snippet fallback()}
-      {@render tabLoading('Loading lyrics…')}
+      {@render tabLoading('Loading lyrics…', 'track-panel-lyrics-loading')}
     {/snippet}
     {#snippet error(retry)}
-      {@render tabError('Couldn’t load lyrics.', retry)}
+      {@render tabError('Couldn’t load lyrics.', retry, 'track-panel-lyrics-error')}
     {/snippet}
   </LazyOverlay>
   <LazyOverlay
@@ -837,10 +840,10 @@
       </div>
     {/snippet}
     {#snippet fallback()}
-      {@render tabLoading('Loading video…')}
+      {@render tabLoading('Loading video…', 'track-panel-video-loading')}
     {/snippet}
     {#snippet error(retry)}
-      {@render tabError('Couldn’t load video player.', retry)}
+      {@render tabError('Couldn’t load video player.', retry, 'track-panel-video-error')}
     {/snippet}
   </LazyOverlay>
   <LazyOverlay
@@ -853,10 +856,10 @@
       <NowPlayingQueueView wide={wide.current} />
     {/snippet}
     {#snippet fallback()}
-      {@render tabLoading('Loading queue…')}
+      {@render tabLoading('Loading queue…', 'track-panel-queue-loading')}
     {/snippet}
     {#snippet error(retry)}
-      {@render tabError('Couldn’t load queue.', retry)}
+      {@render tabError('Couldn’t load queue.', retry, 'track-panel-queue-error')}
     {/snippet}
   </LazyOverlay>
   <div class={cn('flex min-h-0 flex-1 flex-col', content !== 'info' && 'hidden')}>
@@ -887,10 +890,10 @@
         />
       {/snippet}
       {#snippet fallback()}
-        {@render tabLoading('Loading song info…')}
+        {@render tabLoading('Loading song info…', 'track-panel-info-loading')}
       {/snippet}
       {#snippet error(retry)}
-        {@render tabError('Couldn’t load song info.', retry)}
+        {@render tabError('Couldn’t load song info.', retry, 'track-panel-info-error')}
       {/snippet}
     </LazyOverlay>
   </div>

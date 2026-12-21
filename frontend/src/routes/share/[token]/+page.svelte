@@ -35,7 +35,9 @@
   import type { Stage } from '#lib/components/file-browser/now-playing/mode-motion.ts';
   import VideoBackdrop, { type VideoBackdropSource } from '#lib/components/v2/VideoBackdrop.svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { SegmentedControl } from '#lib/components/ui/segmented-control/index.ts';
+  import { SheetStatusNotice } from '#lib/components/ui/sheet-status-notice/index.ts';
   import { formatOf } from '#lib/audio-formats.ts';
   import { DYNAMIC_TYPE_CHANGE, dynamicTypeScale } from '#lib/dynamic-type.ts';
   import { formatCount, formatDuration } from '#lib/formatters.ts';
@@ -804,46 +806,38 @@
                 {/key}
               {/snippet}
               {#snippet fallback()}
-                <div
-                  class="text-subheadline text-muted-foreground flex flex-1 items-center justify-center gap-2"
-                >
-                  <Loader2 class="size-4 animate-spin" aria-hidden="true" /> Loading lyrics…
-                </div>
+                <SheetStatusNotice
+                  kind="loading"
+                  message="Loading lyrics…"
+                  announceChannel="share-lyrics-loading"
+                  class="flex-1 py-0"
+                />
               {/snippet}
               {#snippet error(retry)}
-                <div
-                  class="flex flex-1 flex-col items-center justify-center gap-3 py-8 text-center"
-                >
-                  <AlertCircle class="text-destructive-text size-8" aria-hidden="true" />
-                  <p class="text-subheadline text-muted-foreground">Couldn’t load lyrics.</p>
-                  <Button
-                    variant="gray"
-                    class="h-9 rounded-full px-4 pointer-coarse:h-11"
-                    onclick={retry}
-                  >
-                    Retry
-                  </Button>
-                </div>
+                <LoadErrorState
+                  variant="empty"
+                  title="Couldn’t load lyrics."
+                  onRetry={retry}
+                  announceChannel="share-lyrics-error"
+                  class="flex-1 justify-center py-8"
+                />
               {/snippet}
             </LazyOverlay>
           {:else if lyricsLoading}
-            <div
-              class="text-subheadline text-muted-foreground flex flex-1 items-center justify-center gap-2"
-            >
-              <Loader2 class="size-4 animate-spin" aria-hidden="true" /> Loading lyrics…
-            </div>
+            <SheetStatusNotice
+              kind="loading"
+              message="Loading lyrics…"
+              announceChannel="share-lyrics-loading"
+              class="flex-1 py-0"
+            />
           {:else if lyricsError}
-            <div class="flex flex-1 flex-col items-center justify-center gap-3 py-8 text-center">
-              <AlertCircle class="text-destructive-text size-8" aria-hidden="true" />
-              <p class="text-subheadline text-muted-foreground">Couldn’t load lyrics.</p>
-              <Button
-                variant="gray"
-                class="h-9 rounded-full px-4 pointer-coarse:h-11"
-                onclick={retryLyrics}
-              >
-                Retry
-              </Button>
-            </div>
+            <LoadErrorState
+              variant="empty"
+              title="Couldn’t load lyrics."
+              onRetry={retryLyrics}
+              announceChannel="share-lyrics-error"
+              class="flex-1 justify-center py-8"
+            />
           {/if}
         </div>
       </div>
@@ -874,24 +868,21 @@
             />
           {/snippet}
           {#snippet fallback()}
-            <div
-              class="text-subheadline text-muted-foreground flex flex-1 items-center justify-center gap-2"
-            >
-              <Loader2 class="size-4 animate-spin" aria-hidden="true" /> Loading video…
-            </div>
+            <SheetStatusNotice
+              kind="loading"
+              message="Loading video…"
+              announceChannel="share-video-loading"
+              class="flex-1 py-0"
+            />
           {/snippet}
           {#snippet error(retry)}
-            <div class="flex flex-1 flex-col items-center justify-center gap-3 py-8 text-center">
-              <AlertCircle class="text-destructive-text size-8" aria-hidden="true" />
-              <p class="text-subheadline text-muted-foreground">Couldn’t load video player.</p>
-              <Button
-                variant="gray"
-                class="h-9 rounded-full px-4 pointer-coarse:h-11"
-                onclick={retry}
-              >
-                Retry
-              </Button>
-            </div>
+            <LoadErrorState
+              variant="empty"
+              title="Couldn’t load video player."
+              onRetry={retry}
+              announceChannel="share-video-error"
+              class="flex-1 justify-center py-8"
+            />
           {/snippet}
         </LazyOverlay>
       </div>

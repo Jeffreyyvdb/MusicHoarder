@@ -20,6 +20,7 @@
   import { Button } from '#lib/components/ui/button/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
+  import { SheetStatusNotice } from '#lib/components/ui/sheet-status-notice/index.ts';
   import { createAsyncResource } from '#lib/async-resource.svelte.ts';
   import { isAdmin } from '#lib/auth/capabilities.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
@@ -448,11 +449,12 @@
             retrying={isLoading}
           />
         {:else if isLoading}
-          <div
-            class="text-muted-foreground text-body md:text-nav flex items-center justify-center gap-2 py-10"
-          >
-            <Loader2 class="size-4 animate-spin" aria-hidden="true" /> Loading quality rollups…
-          </div>
+          <SheetStatusNotice
+            kind="loading"
+            message="Loading quality rollups…"
+            announceChannel="quality-rollups-loading"
+            class="text-body md:text-nav"
+          />
         {:else if overview && lib}
           {#if narrow}
             <!-- Drill-down, level 1. -->
