@@ -77,15 +77,13 @@ export function shareSongTarget(
   opts: { album?: ShareAlbumInfo | null; nested?: boolean } = {}
 ): ShareTarget {
   const albumTitle = song.album?.trim() || null;
-  const resolvedAlbum: ShareAlbumInfo | null =
-    opts.album !== undefined
-      ? opts.album
-      : albumTitle
-        ? {
-            title: albumTitle,
-            artist: (song.albumArtist ?? song.artist ?? '').trim() || artistOf(song)
-          }
-        : null;
+  const defaultAlbum: ShareAlbumInfo | null = albumTitle
+    ? {
+        title: albumTitle,
+        artist: (song.albumArtist ?? song.artist ?? '').trim() || artistOf(song)
+      }
+    : null;
+  const { album: resolvedAlbum = defaultAlbum, nested } = opts;
 
   return {
     scope: 'song',
@@ -95,7 +93,7 @@ export function shareSongTarget(
     subtitle: song.artist ?? song.albumArtist ?? null,
     coverUrl: song.hasCoverArt ? getSongCoverUrl(song.id, 120) : null,
     album: resolvedAlbum,
-    nested: opts.nested
+    nested
   };
 }
 
