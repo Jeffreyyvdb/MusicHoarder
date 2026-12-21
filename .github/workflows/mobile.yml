@@ -45,6 +45,7 @@ jobs:
       - uses: ./.github/actions/setup-bun-cached
         with:
           working-directory: mobile
+          read-only-cache: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
 
       # Capacitor 9's CLI (`cap sync`) refuses to run on Node older than 24.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -135,6 +136,7 @@ jobs:
       - uses: ./.github/actions/setup-bun-cached
         with:
           working-directory: mobile
+          read-only-cache: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
 
       # Capacitor 9's CLI (`cap sync`) refuses to run on Node older than 24.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0

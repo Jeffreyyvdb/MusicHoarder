@@ -44,7 +44,7 @@ bash scripts/check-action-pinning.sh                              # verify GitHu
 bash scripts/check-dockerfile-pinning.sh                          # verify Dockerfiles pin external FROM, COPY --from=, and RUN --mount=...,from= images to tag@sha256 digests
 bash scripts/check-workflow-timeouts.sh                           # verify GitHub Actions jobs declare calibrated timeout-minutes (1-60m)
 bash scripts/check-workflow-concurrency.sh                        # verify push-to-main, schedule, and workflow_run workflows avoid unsafe cancel-in-progress and unfiltered shared concurrency groups
-bash scripts/check-workflow-cache-isolation.sh                    # verify workflow_dispatch/pull_request_target PR-checkout jobs isolate Buildx, Bun, and .NET caches
+bash scripts/check-workflow-cache-isolation.sh                    # verify workflow_dispatch/pull_request_target PR-checkout jobs isolate caches and pull_request workflows do not introduce ungated Buildx, Bun, .NET, pip, or actions/cache writes
 bash scripts/lint-shell-and-workflows.sh                          # shellcheck + actionlint + action & Dockerfile pinning + concurrency tests (matches CI)
 bash scripts/sync-main-ruleset.sh --check                         # compare live GitHub ruleset 16612368 against .github/rulesets/main.json (read-only)
 bash scripts/sync-main-ruleset.sh --apply                         # apply .github/rulesets/main.json to live GitHub ruleset 16612368 (run only after PR merges to main)

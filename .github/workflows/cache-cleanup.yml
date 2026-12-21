@@ -1,0 +1,160 @@
+# Prunes non-main GitHub Actions caches so repository cache usage stays well below the 10 GB quota
+# and `main` Docker Buildx, NuGet, Bun, and pip caches remain warm without eviction.
+#
+# Runs:
+#   - On `pull_request` `closed` (same-repo PRs): removes `refs/pull/<n>/{merge,head}` and the PR's
+#     head branch cache (never `refs/heads/main`).
+#   - On branch `delete` (non-`main`): removes `refs/heads/<branch>` caches.
+#   - On `schedule` (every 6 hours) and `workflow_dispatch`: sweeps `refs/heads/dependabot/*` caches
+#     (including ~680 MB `Linux-nuget-*` caches created by GitHub's managed Automatic Dependency
+#     Submission runs), closed `refs/pull/*` caches (including fork PRs), and caches for deleted
+#     non-`main` branches.
+#
+# Never deletes any cache scoped to `refs/heads/main`.
+name: Cache cleanup
+
+on:
+  pull_request:
+    types: [closed]
+  delete:
+  schedule:
+    - cron: "37 */6 * * *" # every 6 hours
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only list non-main caches that would be deleted"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# Event-driven PR/branch cleanups run per target so concurrent PR closes do not drop each other;
+# scheduled and manual sweeps serialize cleanly without cancelling an in-flight sweep.
+concurrency:
+  group: >-
+    cache-cleanup-${{
+      github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) ||
+      (github.event_name == 'delete' && format('branch-{0}', github.event.ref) || 'sweep')
+    }}
+  cancel-in-progress: false
+
+jobs:
+  prune-caches:
+    name: Prune non-main caches
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Fork PR closes have a read-only GITHUB_TOKEN; the scheduled sweep cleans up their caches.
+    if: >-
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'delete' && github.event.ref_type == 'branch' && github.event.ref != 'main') ||
+      github.event_name == 'schedule' ||
+      github.event_name == 'workflow_dispatch'
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Prune non-main GitHub Actions caches
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          DELETE_REF: ${{ github.event.ref }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && '1' || '' }}
+        run: |
+          set -euo pipefail
+
+          caches_json="$(gh api --paginate "/repos/${REPO}/actions/caches?per_page=100" | jq -s '[.[].actions_caches[]?]')"
+          total_caches="$(jq 'length' <<< "$caches_json")"
+          echo "Found ${total_caches} total cache entries in ${REPO}."
+
+          if [ "$total_caches" -eq 0 ]; then
+            exit 0
+          fi
+
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            if [ -z "$PR_NUMBER" ]; then
+              echo "::error::Missing PR number on pull_request event."
+              exit 1
+            fi
+            targets_json="$(jq -c \
+              --arg pr "$PR_NUMBER" \
+              --arg head_ref "$PR_HEAD_REF" \
+              '[.[] | select(
+                .ref != "refs/heads/main" and (
+                  .ref == ("refs/pull/" + $pr + "/merge") or
+                  .ref == ("refs/pull/" + $pr + "/head") or
+                  ($head_ref != "" and $head_ref != "main" and .ref == ("refs/heads/" + $head_ref))
+                )
+              )]' <<< "$caches_json")"
+          elif [ "$EVENT_NAME" = "delete" ]; then
+            if [ -z "$DELETE_REF" ] || [ "$DELETE_REF" = "main" ]; then
+              echo "Skipping delete event for ref '${DELETE_REF}'."
+              exit 0
+            fi
+            targets_json="$(jq -c \
+              --arg branch "$DELETE_REF" \
+              '[.[] | select(.ref != "refs/heads/main" and .ref == ("refs/heads/" + $branch))]' \
+              <<< "$caches_json")"
+          else
+            # schedule or workflow_dispatch: prune refs/heads/dependabot/* (including managed NuGet
+            # submission caches), closed refs/pull/* caches, and deleted non-main branch caches.
+            open_prs_json="$(gh api --paginate "/repos/${REPO}/pulls?state=open&per_page=100" | jq -s '[.[][]?.number | tostring]')"
+            branches_json="$(gh api --paginate "/repos/${REPO}/branches?per_page=100" | jq -s '[.[][]?.name]')"
+            targets_json="$(jq -c \
+              --argjson open_prs "$open_prs_json" \
+              --argjson branches "$branches_json" \
+              '[.[] | select(
+                .ref != "refs/heads/main" and (
+                  (.ref | startswith("refs/heads/dependabot/")) or
+                  ((.ref | test("^refs/pull/[0-9]+/")) and
+                    ((.ref | capture("^refs/pull/(?<n>[0-9]+)/").n) as $pr | ($open_prs | index($pr) == null))) or
+                  ((.ref | startswith("refs/heads/")) and
+                    ((.ref | sub("^refs/heads/"; "")) as $b | ($b != "main") and ($branches | index($b) == null)))
+                )
+              )]' <<< "$caches_json")"
+          fi
+
+          target_count="$(jq 'length' <<< "$targets_json")"
+          if [ "$target_count" -eq 0 ]; then
+            echo "No matching non-main caches to prune."
+            exit 0
+          fi
+
+          deleted=0
+          bytes_reclaimed=0
+          while IFS=$'\t' read -r cache_id cache_ref cache_key cache_size; do
+            # Defense in depth: never delete refs/heads/main under any circumstance.
+            if [ "$cache_ref" = "refs/heads/main" ]; then
+              echo "::error::Refusing to delete main cache ${cache_id} (${cache_key})."
+              exit 1
+            fi
+
+            size_mb=$(( (cache_size + 524288) / 1048576 ))
+            if [ -n "$DRY_RUN" ]; then
+              echo "[dry-run] Would delete cache ${cache_id}: ref=${cache_ref} key=${cache_key} (${size_mb} MB)"
+              deleted=$((deleted + 1))
+              bytes_reclaimed=$((bytes_reclaimed + cache_size))
+              continue
+            fi
+
+            echo "Deleting cache ${cache_id}: ref=${cache_ref} key=${cache_key} (${size_mb} MB)"
+            if err="$(gh api --method DELETE "/repos/${REPO}/actions/caches/${cache_id}" 2>&1)"; then
+              deleted=$((deleted + 1))
+              bytes_reclaimed=$((bytes_reclaimed + cache_size))
+            elif [[ "$err" == *"404"* || "$err" == *"Not Found"* ]]; then
+              echo "Cache ${cache_id} was already deleted or evicted."
+            else
+              echo "::warning::Failed to delete cache ${cache_id} (${cache_ref}): ${err}"
+            fi
+          done < <(jq -r '.[] | [.id, .ref, .key, (.size_in_bytes // 0)] | @tsv' <<< "$targets_json")
+
+          reclaimed_mb=$(( (bytes_reclaimed + 524288) / 1048576 ))
+          if [ -n "$DRY_RUN" ]; then
+            echo "[dry-run] Matched ${deleted} non-main cache entries (~${reclaimed_mb} MB)."
+          else
+            echo "Pruned ${deleted} non-main cache entries (~${reclaimed_mb} MB reclaimed)."
+          fi
