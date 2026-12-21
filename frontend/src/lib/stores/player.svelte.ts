@@ -40,6 +40,7 @@ import {
   queuedRange,
   queuedSongs,
   removeUpcoming,
+  restoreUpcoming,
   type QueueEdit,
   type QueuedBlock
 } from '#lib/player-queue.ts';
@@ -1676,6 +1677,14 @@ function setShuffleFor(scope: ShuffleScope, on: boolean) {
 /** What adding to the queue did, so the caller can say so. */
 export type QueueAddOutcome = 'queued' | 'started' | 'elsewhere';
 
+/** Snapshot of a single upcoming track removed from the queue, so Undo can put it back. */
+export interface RemovedQueueItem {
+  song: PlayerSong;
+  position: number;
+  wasQueued: boolean;
+  unshuffledIndex: number | null;
+}
+
 function applyQueueEdit(edit: QueueEdit<PlayerSong>) {
   queue = edit.queue;
   queuedBlock = edit.block;
@@ -1706,14 +1715,55 @@ function addToQueue(song: PlayerSong, where: 'next' | 'last' = 'last'): QueueAdd
   return 'queued';
 }
 
-/** Remove the upcoming song at `position` (0 is the one that plays next). */
-function removeFromQueue(position: number) {
-  if (!queueEditable()) return;
-  const removed = queue[queueIndex + 1 + position];
+/**
+ * Remove the upcoming song at `position` (0 is the one that plays next).
+ * Returns a snapshot so the caller can restore it on Undo, or `null` when uneditable/out of range.
+ */
+function removeFromQueue(position: number): RemovedQueueItem | null {
+  if (!queueEditable()) return null;
+  const at = queueIndex + 1 + position;
+  if (position < 0 || at >= queue.length) return null;
+  const removed = queue[at];
+  const live = queuedRange(queueIndex, queuedBlock);
+  const wasQueued = at >= live.from && at < live.end;
+  const unshuffledIndex = unshuffledQueue ? unshuffledQueue.indexOf(removed) : -1;
   // Under Shuffle, the list's own order is what turning it off goes back to: a song taken out of
   // the queue must not come back with it.
-  if (unshuffledQueue && removed) unshuffledQueue = unshuffledQueue.filter((s) => s !== removed);
+  if (unshuffledQueue && unshuffledIndex >= 0) {
+    unshuffledQueue = [
+      ...unshuffledQueue.slice(0, unshuffledIndex),
+      ...unshuffledQueue.slice(unshuffledIndex + 1)
+    ];
+  }
   applyQueueEdit(removeUpcoming(queue, queueIndex, queuedBlock, position));
+  return {
+    song: removed,
+    position,
+    wasQueued,
+    unshuffledIndex: unshuffledIndex >= 0 ? unshuffledIndex : null
+  };
+}
+
+/**
+ * Put a single previously removed upcoming song back into the queue.
+ * Returns whether the song was restored.
+ */
+function restoreRemovedFromQueue(snapshot: RemovedQueueItem): boolean {
+  if (!queueEditable()) return false;
+  const entry = snapshot.wasQueued ? { ...snapshot.song } : snapshot.song;
+  if (snapshot.wasQueued) addedByHand.add(entry);
+  if (unshuffledQueue && snapshot.unshuffledIndex !== null && !unshuffledQueue.includes(entry)) {
+    const insertAt = Math.max(0, Math.min(snapshot.unshuffledIndex, unshuffledQueue.length));
+    unshuffledQueue = [
+      ...unshuffledQueue.slice(0, insertAt),
+      entry,
+      ...unshuffledQueue.slice(insertAt)
+    ];
+  }
+  applyQueueEdit(
+    restoreUpcoming(queue, queueIndex, queuedBlock, entry, snapshot.position, snapshot.wasQueued)
+  );
+  return true;
 }
 
 /** Move the upcoming song at `from` so it plays at `to` (both counted from the next song). */
@@ -2699,6 +2749,7 @@ export const playerStore = {
   },
   addToQueue,
   removeFromQueue,
+  restoreRemovedFromQueue,
   moveInQueue,
   clearAddedToQueue,
   restoreAddedToQueue,

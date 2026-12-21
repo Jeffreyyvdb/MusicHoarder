@@ -143,8 +143,18 @@
   }
 
   function remove(pos: number, song: PlayerSong) {
-    playerStore.removeFromQueue(pos);
+    const removed = playerStore.removeFromQueue(pos);
+    if (!removed) return;
     announcement = formatQueueRemoveAnnouncement(song.title);
+    scheduleUndoableToast({
+      message: 'Removed from queue',
+      description: song.title,
+      onUndo: () => {
+        if (playerStore.restoreRemovedFromQueue(removed)) {
+          announcement = formatQueueRestoreAnnouncement(1);
+        }
+      }
+    });
   }
 
   function clearQueue() {

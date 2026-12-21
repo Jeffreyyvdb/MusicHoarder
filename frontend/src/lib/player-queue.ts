@@ -81,6 +81,52 @@ export function removeUpcoming<T>(
 }
 
 /**
+ * Put a previously removed upcoming song back at `position`, clamped to the current upcoming
+ * length. Hand-added songs stay inside `queuedBlock`; base list songs stay outside it even if the
+ * queue shifted before Undo.
+ */
+export function restoreUpcoming<T>(
+  queue: readonly T[],
+  index: number,
+  block: QueuedBlock,
+  song: T,
+  position: number,
+  wasQueued: boolean
+): QueueEdit<T> {
+  const live = queuedRange(index, block);
+  if (index < 0) return { queue: queue.slice(), block: live };
+  const hasLive = live.end > live.from;
+  const upcomingLength = Math.max(0, queue.length - index - 1);
+  const clampedPos = Math.max(0, Math.min(position, upcomingLength));
+  let at = Math.min(index + 1 + clampedPos, queue.length);
+  let nextBlock: QueuedBlock;
+
+  if (wasQueued) {
+    if (hasLive) {
+      at = Math.max(live.from, Math.min(at, live.end));
+      nextBlock = { from: live.from, end: live.end + 1 };
+    } else {
+      at = Math.min(index + 1, queue.length);
+      nextBlock = { from: at, end: at + 1 };
+    }
+  } else if (!hasLive) {
+    nextBlock = { from: index + 1, end: index + 1 };
+  } else if (at < live.from) {
+    nextBlock = { from: live.from + 1, end: live.end + 1 };
+  } else if (at < live.end) {
+    at = live.end;
+    nextBlock = live;
+  } else {
+    nextBlock = live;
+  }
+
+  return {
+    queue: [...queue.slice(0, at), song, ...queue.slice(at)],
+    block: nextBlock
+  };
+}
+
+/**
  * Move the upcoming song at `from` so it ends up at `to`. An added song stays added when it lands
  * at the block's edge; any song dropped inside the block becomes one of the added ones.
  */
