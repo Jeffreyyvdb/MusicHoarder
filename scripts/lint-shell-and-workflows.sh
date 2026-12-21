@@ -29,6 +29,7 @@ shell_scripts=(
   scripts/check-workflow-concurrency.sh
   scripts/test-check-workflow-concurrency.sh
   scripts/check-workflow-permissions.sh
+  scripts/test-check-workflow-permissions.sh
   scripts/check-workflow-timeouts.sh
   scripts/install-git-hooks.sh
   scripts/lint-shell-and-workflows.sh
@@ -59,4 +60,7 @@ bash "$ROOT/scripts/test-check-dockerfile-pinning.sh"
 echo "Running workflow concurrency regression tests..."
 bash "$ROOT/scripts/test-check-workflow-concurrency.sh"
 
-echo "shellcheck, actionlint, action pinning, Dockerfile pinning, and workflow concurrency checks passed"
+echo "Running workflow permissions regression tests..."
+bash "$ROOT/scripts/test-check-workflow-permissions.sh"
+
+echo "shellcheck, actionlint, action pinning, Dockerfile pinning, workflow concurrency, and workflow permissions checks passed"
