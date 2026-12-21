@@ -1282,22 +1282,19 @@ public static class SongsEndpoints
         if (!StreamFormats.TryParse(format, out var streamFormat))
             return Results.BadRequest(new { message = "Unknown stream format." });
 
-        var filePath = ResolveAudioFilePath(destinationPath, sourcePath);
-
-        if (filePath is null)
-            return includePaths
-                ? Results.NotFound(new
-                {
-                    message = "Audio file not found on disk.",
-                    sourcePath,
-                    destinationPath
-                })
-                : Results.NotFound(new { message = "Audio file not found on disk." });
+        if (string.IsNullOrEmpty(destinationPath) && string.IsNullOrEmpty(sourcePath))
+            return AudioFileNotFound(sourcePath, destinationPath, includePaths);
 
         if (streamFormat == StreamFormat.Wav)
         {
+            var wavPath = await RunMediaIoAsync(
+                () => ResolveAudioFilePath(destinationPath, sourcePath),
+                ct);
+            if (wavPath is null)
+                return AudioFileNotFound(sourcePath, destinationPath, includePaths);
+
             // A body that stays generic: the share endpoints serve this to anonymous callers.
-            var frames = await decoder.CountFramesAsync(filePath, ct);
+            var frames = await decoder.CountFramesAsync(wavPath, ct);
             if (frames is not > 0)
                 return Results.Problem(
                     detail: "The server could not read this track to convert it.",
@@ -1306,9 +1303,18 @@ public static class SongsEndpoints
                 return Results.Problem(
                     detail: "This track is too long to convert for playback.",
                     statusCode: StatusCodes.Status422UnprocessableEntity);
-            return new WavStreamResult(filePath, frames.Value, decoder, decodePool);
+            return new WavStreamResult(wavPath, frames.Value, decoder, decodePool);
         }
 
+        var opened = await RunMediaIoAsync(
+            () => TryOpenAudioStream(destinationPath, sourcePath, ct),
+            ct,
+            onCanceled: static result => result?.Stream.Dispose());
+
+        if (opened is null)
+            return AudioFileNotFound(sourcePath, destinationPath, includePaths);
+
+        var (stream, filePath) = opened.Value;
         var mimeType = Path.GetExtension(filePath)?.ToLowerInvariant() switch
         {
             ".mp3" => "audio/mpeg",
@@ -1324,15 +1330,103 @@ public static class SongsEndpoints
             _ => "application/octet-stream"
         };
 
-        var stream = new FileStream(
-            filePath,
-            FileMode.Open,
-            FileAccess.Read,
-            FileShare.Read,
-            bufferSize: 65536,
-            useAsync: true);
-
         return Results.Stream(stream, contentType: mimeType, enableRangeProcessing: true);
+    }
+
+    private static IResult AudioFileNotFound(string? sourcePath, string? destinationPath, bool includePaths) =>
+        includePaths
+            ? Results.NotFound(new
+            {
+                message = "Audio file not found on disk.",
+                sourcePath,
+                destinationPath
+            })
+            : Results.NotFound(new { message = "Audio file not found on disk." });
+
+    private static (FileStream Stream, string FilePath)? TryOpenAudioStream(
+        string? destinationPath,
+        string? sourcePath,
+        CancellationToken ct)
+    {
+        if (!string.IsNullOrEmpty(destinationPath))
+        {
+            var destStream = TryOpenMediaReadStream(destinationPath, ct);
+            if (destStream is not null)
+                return (destStream, destinationPath);
+        }
+
+        if (!string.IsNullOrEmpty(sourcePath) && !string.Equals(sourcePath, destinationPath, StringComparison.Ordinal))
+        {
+            var sourceStream = TryOpenMediaReadStream(sourcePath, ct);
+            if (sourceStream is not null)
+                return (sourceStream, sourcePath);
+        }
+
+        return null;
+    }
+
+    internal static FileStream? TryOpenMediaReadStream(string path, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        try
+        {
+            var stream = new FileStream(
+                path,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.Read,
+                bufferSize: 65536,
+                options: FileOptions.Asynchronous | FileOptions.SequentialScan);
+
+            if (ct.IsCancellationRequested)
+            {
+                stream.Dispose();
+                ct.ThrowIfCancellationRequested();
+            }
+
+            return stream;
+        }
+        catch (FileNotFoundException)
+        {
+            return null;
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return null;
+        }
+    }
+
+    // Bounds concurrent blocking media file I/O (audio/video stream opens, existence checks) so
+    // playback bursts on slow NAS storage cannot saturate Kestrel request threads. Kept separate
+    // from CoverIoGate so album-grid cover scans cannot starve playback. Aborted requests exit at
+    // the semaphore wait before touching disk, and streams opened just before cancellation are
+    // disposed immediately.
+    internal static readonly int MaxMediaIoConcurrency = Math.Clamp(Environment.ProcessorCount, 4, 16);
+    internal static readonly SemaphoreSlim MediaIoGate = new(MaxMediaIoConcurrency, MaxMediaIoConcurrency);
+
+    internal static async Task<T> RunMediaIoAsync<T>(
+        Func<T> work,
+        CancellationToken ct,
+        Action<T>? onCanceled = null)
+    {
+        await MediaIoGate.WaitAsync(ct).ConfigureAwait(false);
+        T result;
+        try
+        {
+            result = await Task.Run(work, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            MediaIoGate.Release();
+        }
+
+        if (ct.IsCancellationRequested)
+        {
+            onCanceled?.Invoke(result);
+            ct.ThrowIfCancellationRequested();
+        }
+
+        return result;
     }
 
     // Bounds concurrent blocking cover I/O (directory scans, file stats, TagLib reads) so album-grid
