@@ -301,7 +301,9 @@ describe('downloads reactivity benchmark (K=50, M=500, N=5000)', () => {
       }
     });
 
-    await downloadsStore.open('delta-bench-user', { force: true });
+    vi.resetModules();
+    const { downloadsStore: deltaStore } = await import('#lib/stores/downloads.svelte.ts');
+    await deltaStore.open('delta-bench-user', { force: true });
     expect(libraryCalls).toBe(0);
 
     let readyBytes = 0;
@@ -331,9 +333,9 @@ describe('downloads reactivity benchmark (K=50, M=500, N=5000)', () => {
     );
 
     expect(libraryCalls).toBe(0);
-    expect(downloadsStore.library.bytes).toBe(TICKS * 10_000_000);
-    expect(downloadsStore.stateOf(1)).toBe('ready');
-    expect(downloadsStore.stateOf(TICKS)).toBe('ready');
-    expect(downloadsStore.stateOf(TICKS + 1)).toBe('waiting');
+    expect(deltaStore.library.bytes).toBe(TICKS * 10_000_000);
+    expect(deltaStore.stateOf(1)).toBe('ready');
+    expect(deltaStore.stateOf(TICKS)).toBe('ready');
+    expect(deltaStore.stateOf(TICKS + 1)).toBe('waiting');
   });
 });
