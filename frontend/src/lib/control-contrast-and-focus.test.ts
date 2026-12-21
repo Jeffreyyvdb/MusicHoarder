@@ -9,9 +9,11 @@ import Button from './components/ui/button/button.svelte';
 import Input from './components/ui/input/input.svelte';
 import InputGroup from './components/ui/input-group/input-group.svelte';
 import SearchField from './components/ui/search-field/search-field.svelte';
+import SegmentedControl from './components/ui/segmented-control/segmented-control.svelte';
 import Switch from './components/ui/switch/switch.svelte';
 import Textarea from './components/ui/textarea/textarea.svelte';
 import Toggle from './components/ui/toggle/toggle.svelte';
+import SectionTabsV2 from './components/v2/SectionTabsV2.svelte';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const appCssPath = resolve(here, '../app.css');
@@ -627,5 +629,256 @@ describe('semantic --slider-track token contrast (WCAG 2.2 SC 1.4.11)', () => {
         }
       }
     }
+  });
+});
+
+describe('semantic --segmented-thumb-border token contrast (WCAG 2.2 SC 1.4.11)', () => {
+  it('exposes --color-segmented-thumb-border in @theme inline', () => {
+    expect(tokens.theme['--color-segmented-thumb-border']).toBe('var(--segmented-thumb-border)');
+  });
+
+  it('clears 3.0:1 against composited track and thumb in light and light prefers-contrast: more', () => {
+    const lightBorder = tokens.light['--segmented-thumb-border'];
+    expect(lightBorder).toBe('#76767a');
+    expect(contrastRatio(lightBorder, tokens.light['--segmented-thumb'])).toBeGreaterThanOrEqual(
+      3.0
+    );
+
+    for (const surface of ['--background', '--background-grouped', '--card', '--card-elevated']) {
+      const track = compositeRgbaOverHex(tokens.light['--muted'], tokens.light[surface]);
+      expect(contrastRatio(lightBorder, track)).toBeGreaterThanOrEqual(3.0);
+    }
+
+    // Preserve WCAG 2.2 SC 1.4.3 text contrast (>= 4.5:1) on active thumb and muted track.
+    expect(
+      contrastRatio(tokens.light['--foreground'], tokens.light['--segmented-thumb'])
+    ).toBeGreaterThanOrEqual(4.5);
+    const lightGroupedTrack = compositeRgbaOverHex(
+      tokens.light['--muted'],
+      tokens.light['--background-grouped']
+    );
+    expect(
+      contrastRatio(tokens.light['--muted-foreground'], lightGroupedTrack)
+    ).toBeGreaterThanOrEqual(4.5);
+
+    const lightHcBorder = tokens.lightHighContrast['--segmented-thumb-border'];
+    expect(lightHcBorder).toBe('#57575c');
+    expect(
+      contrastRatio(lightHcBorder, tokens.lightHighContrast['--segmented-thumb'])
+    ).toBeGreaterThanOrEqual(7.0);
+    for (const surface of ['--background', '--background-grouped']) {
+      const hcTrack = compositeRgbaOverHex(
+        tokens.lightHighContrast['--muted'],
+        tokens.lightHighContrast[surface]
+      );
+      expect(contrastRatio(lightHcBorder, hcTrack)).toBeGreaterThanOrEqual(5.0);
+    }
+  });
+
+  it('clears 3.0:1 against composited track and thumb in dark and dark prefers-contrast: more', () => {
+    const darkBorder = tokens.dark['--segmented-thumb-border'];
+    expect(darkBorder).toBe('#c7c7cc');
+    expect(contrastRatio(darkBorder, tokens.dark['--segmented-thumb'])).toBeGreaterThanOrEqual(3.0);
+
+    for (const surface of ['--background', '--card', '--card-elevated']) {
+      const track = compositeRgbaOverHex(tokens.dark['--muted'], tokens.dark[surface]);
+      expect(contrastRatio(darkBorder, track)).toBeGreaterThanOrEqual(3.0);
+    }
+
+    // Toggle variant="segmented" dark translucent fill (white/14) over dark track (white/8) on #2c2c2e.
+    const toggleDarkTrack = compositeRgbaOverHex(
+      'rgb(255 255 255 / 0.08)',
+      tokens.dark['--card-elevated']
+    );
+    const toggleDarkThumb = compositeRgbaOverHex('rgb(255 255 255 / 0.14)', toggleDarkTrack);
+    expect(contrastRatio(darkBorder, toggleDarkTrack)).toBeGreaterThanOrEqual(3.0);
+    expect(contrastRatio(darkBorder, toggleDarkThumb)).toBeGreaterThanOrEqual(3.0);
+
+    // Preserve WCAG 2.2 SC 1.4.3 text contrast (>= 4.5:1) on dark thumb and elevated muted track.
+    expect(
+      contrastRatio(tokens.dark['--foreground'], tokens.dark['--segmented-thumb'])
+    ).toBeGreaterThanOrEqual(4.5);
+    const darkElevatedTrack = compositeRgbaOverHex(
+      tokens.dark['--muted'],
+      tokens.dark['--card-elevated']
+    );
+    expect(
+      contrastRatio(tokens.dark['--muted-foreground'], darkElevatedTrack)
+    ).toBeGreaterThanOrEqual(4.5);
+
+    const darkHcBorder = tokens.darkHighContrast['--segmented-thumb-border'];
+    expect(darkHcBorder).toBe('#e5e5ea');
+    expect(
+      contrastRatio(darkHcBorder, tokens.darkHighContrast['--segmented-thumb'])
+    ).toBeGreaterThanOrEqual(4.5);
+    for (const surface of ['--background', '--card', '--card-elevated']) {
+      const hcTrack = compositeRgbaOverHex(
+        tokens.darkHighContrast['--muted'],
+        tokens.darkHighContrast[surface]
+      );
+      expect(contrastRatio(darkHcBorder, hcTrack)).toBeGreaterThanOrEqual(6.5);
+    }
+  });
+
+  it('clears 3.0:1 against stacked track and thumb in Now Playing and Now Playing prefers-contrast: more', () => {
+    const npBorder = tokens.nowPlaying['--segmented-thumb-border'];
+    expect(npBorder).toBe('#ffffff');
+
+    // Worst-case dim70 (#464646) and 0.73 dim scrim (#454545) floors.
+    for (const dimFloor of ['#464646', '#454545']) {
+      const track = compositeRgbaOverHex(tokens.nowPlaying['--muted'], dimFloor);
+      const thumb = compositeRgbaOverHex(tokens.nowPlaying['--segmented-thumb'], track);
+      expect(contrastRatio(npBorder, track)).toBeGreaterThanOrEqual(3.0);
+      expect(contrastRatio(npBorder, thumb)).toBeGreaterThanOrEqual(3.0);
+    }
+
+    // Toggle variant="segmented" in Now Playing (white/14 over white/8 on dim70).
+    const toggleNpTrack = compositeRgbaOverHex('rgb(255 255 255 / 0.08)', '#464646');
+    const toggleNpThumb = compositeRgbaOverHex('rgb(255 255 255 / 0.14)', toggleNpTrack);
+    expect(contrastRatio(npBorder, toggleNpTrack)).toBeGreaterThanOrEqual(3.0);
+    expect(contrastRatio(npBorder, toggleNpThumb)).toBeGreaterThanOrEqual(3.0);
+
+    const npHcBorder = tokens.nowPlayingHighContrast['--segmented-thumb-border'];
+    expect(npHcBorder).toBe('#ffffff');
+    // 0.80 high-contrast dim scrim over pure white produces rgb(51,51,51) (#333333).
+    const npHcTrack = compositeRgbaOverHex(tokens.nowPlayingHighContrast['--muted'], '#333333');
+    const npHcThumb = compositeRgbaOverHex(
+      tokens.nowPlayingHighContrast['--segmented-thumb'],
+      npHcTrack
+    );
+    expect(contrastRatio(npHcBorder, npHcTrack)).toBeGreaterThanOrEqual(3.0);
+    expect(contrastRatio(npHcBorder, npHcThumb)).toBeGreaterThanOrEqual(3.0);
+  });
+
+  it('renders border-segmented-thumb-border, forced-colors borders, active/inactive text contrast, and focus rings across all four segmented primitives', () => {
+    // 1. SegmentedControl
+    const segmentedHtml = render(SegmentedControl, {
+      props: {
+        items: [
+          { value: 'a', label: 'First' },
+          { value: 'b', label: 'Second' }
+        ],
+        value: 'a',
+        label: 'View switcher',
+        role: 'radiogroup'
+      }
+    }).body;
+    const thumbMatch = /<span[^>]*data-slot="segmented-control-thumb"[^>]*class="([^"]+)"/.exec(
+      segmentedHtml
+    );
+    expect(thumbMatch, 'SegmentedControl thumb should render').not.toBeNull();
+    const thumbCls = thumbMatch?.[1] ?? '';
+    expect(hasToken(thumbCls, 'border')).toBe(true);
+    expect(hasToken(thumbCls, 'border-segmented-thumb-border')).toBe(true);
+    expect(hasToken(thumbCls, 'forced-colors:border-2')).toBe(true);
+    expect(hasToken(thumbCls, 'forced-colors:border-[CanvasText]')).toBe(true);
+
+    const buttonMatches = [
+      ...segmentedHtml.matchAll(/<button[^>]*data-state="(active|inactive)"[^>]*class="([^"]+)"/g)
+    ];
+    expect(buttonMatches).toHaveLength(2);
+    const activeBtnCls = buttonMatches.find((m) => m[1] === 'active')?.[2] ?? '';
+    const inactiveBtnCls = buttonMatches.find((m) => m[1] === 'inactive')?.[2] ?? '';
+    expect(hasToken(activeBtnCls, 'text-foreground')).toBe(true);
+    expect(hasToken(activeBtnCls, 'text-muted-foreground')).toBe(false);
+    expect(hasToken(activeBtnCls, 'focus-visible:ring-2')).toBe(true);
+    expect(hasToken(activeBtnCls, 'focus-visible:ring-ring')).toBe(true);
+    expect(hasToken(inactiveBtnCls, 'text-muted-foreground')).toBe(true);
+    expect(hasToken(inactiveBtnCls, 'focus-visible:ring-2')).toBe(true);
+
+    // 2. SectionTabsV2
+    const tabsHtml = render(SectionTabsV2, {
+      props: {
+        tabs: [
+          { id: 'overview', label: 'Overview', href: '/overview' },
+          { id: 'tracks', label: 'Tracks', href: '/tracks' }
+        ],
+        active: 'overview',
+        label: 'Library views'
+      }
+    }).body;
+    const linkMatches = [...tabsHtml.matchAll(/<a[^>]*class="([^"]+)"/g)];
+    expect(linkMatches).toHaveLength(2);
+    const activeTabCls = linkMatches[0]?.[1] ?? '';
+    const inactiveTabCls = linkMatches[1]?.[1] ?? '';
+    expect(hasToken(activeTabCls, 'border')).toBe(true);
+    expect(hasToken(activeTabCls, 'border-segmented-thumb-border')).toBe(true);
+    expect(hasToken(activeTabCls, 'text-foreground')).toBe(true);
+    expect(hasToken(activeTabCls, 'forced-colors:border-2')).toBe(true);
+    expect(hasToken(activeTabCls, 'forced-colors:border-[CanvasText]')).toBe(true);
+    expect(hasToken(activeTabCls, 'focus-visible:ring-2')).toBe(true);
+    expect(hasToken(activeTabCls, 'focus-visible:ring-ring')).toBe(true);
+    expect(hasToken(inactiveTabCls, 'border')).toBe(true);
+    expect(hasToken(inactiveTabCls, 'border-transparent')).toBe(true);
+    expect(hasToken(inactiveTabCls, 'text-muted-foreground')).toBe(true);
+
+    // 3. Toggle variant="segmented"
+    const segmentedToggleHtml = render(Toggle, {
+      props: { variant: 'segmented', pressed: true }
+    }).body;
+    const toggleCls = /class="([^"]+)"/.exec(segmentedToggleHtml)?.[1] ?? '';
+    expect(hasToken(toggleCls, 'border')).toBe(true);
+    expect(hasToken(toggleCls, 'border-transparent')).toBe(true);
+    expect(hasToken(toggleCls, 'data-[state=on]:border-segmented-thumb-border')).toBe(true);
+    expect(hasToken(toggleCls, 'aria-pressed:border-segmented-thumb-border')).toBe(true);
+    expect(hasToken(toggleCls, 'data-[state=on]:forced-colors:border-2')).toBe(true);
+    expect(hasToken(toggleCls, 'data-[state=on]:forced-colors:border-[CanvasText]')).toBe(true);
+    expect(hasToken(toggleCls, 'aria-pressed:forced-colors:border-2')).toBe(true);
+    expect(hasToken(toggleCls, 'aria-pressed:forced-colors:border-[CanvasText]')).toBe(true);
+    expect(hasToken(toggleCls, 'dark:data-[state=on]:bg-white/[0.14]')).toBe(true);
+    expect(hasToken(toggleCls, 'dark:aria-pressed:bg-white/[0.14]')).toBe(true);
+    expect(hasToken(toggleCls, 'text-muted-foreground')).toBe(true);
+    expect(hasToken(toggleCls, 'data-[state=on]:text-foreground')).toBe(true);
+    expect(hasToken(toggleCls, 'aria-pressed:text-foreground')).toBe(true);
+    expect(hasToken(toggleCls, 'focus-ring')).toBe(true);
+
+    // 4. AccountPanel Appearance picker (AST assertion)
+    const accountPanelSrc = readFileSync(
+      resolve(here, 'components/v2/AccountPanel.svelte'),
+      'utf8'
+    );
+    const accountPanelAst = parseSvelte(accountPanelSrc, { modern: true });
+    let appearanceRadioItemCls: string | null = null;
+
+    const findAppearanceRadio = (node: unknown, inAppearanceGroup: boolean): void => {
+      if (Array.isArray(node)) {
+        for (const item of node) findAppearanceRadio(item, inAppearanceGroup);
+        return;
+      }
+      if (!node || typeof node !== 'object') return;
+      const record = node as Record<string, unknown>;
+      const attrs = Array.isArray(record.attributes) ? record.attributes : [];
+      const isAppearanceGroup =
+        record.type === 'Component' &&
+        record.name === 'DropdownMenuPrimitive.RadioGroup' &&
+        readStaticAttr(attrs, 'aria-label')?.trim() === 'Appearance';
+
+      if (
+        inAppearanceGroup &&
+        record.type === 'Component' &&
+        record.name === 'DropdownMenuPrimitive.RadioItem'
+      ) {
+        appearanceRadioItemCls = readStaticAttr(attrs, 'class');
+        return;
+      }
+      for (const [key, value] of Object.entries(record)) {
+        if (key === 'metadata' || key === 'parent') continue;
+        findAppearanceRadio(value, inAppearanceGroup || isAppearanceGroup);
+      }
+    };
+
+    findAppearanceRadio(accountPanelAst.fragment, false);
+    expect(appearanceRadioItemCls, 'AccountPanel Appearance RadioItem should exist').not.toBeNull();
+    const radioCls = appearanceRadioItemCls ?? '';
+    expect(hasToken(radioCls, 'border')).toBe(true);
+    expect(hasToken(radioCls, 'border-transparent')).toBe(true);
+    expect(hasToken(radioCls, 'text-muted-foreground')).toBe(true);
+    expect(hasToken(radioCls, 'data-[state=checked]:bg-segmented-thumb')).toBe(true);
+    expect(hasToken(radioCls, 'data-[state=checked]:border-segmented-thumb-border')).toBe(true);
+    expect(hasToken(radioCls, 'data-[state=checked]:text-foreground')).toBe(true);
+    expect(hasToken(radioCls, 'data-[state=checked]:forced-colors:border-2')).toBe(true);
+    expect(hasToken(radioCls, 'data-[state=checked]:forced-colors:border-[CanvasText]')).toBe(true);
+    expect(hasToken(radioCls, 'data-highlighted:ring-2')).toBe(true);
+    expect(hasToken(radioCls, 'data-highlighted:ring-ring')).toBe(true);
   });
 });

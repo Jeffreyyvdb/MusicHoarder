@@ -80,6 +80,7 @@
   --input: rgb(27 27 25 / 0.06);
   --switch-off: #3b3b37;
   --segmented-thumb: #fbfaf8;
+  --segmented-thumb-border: #73726c;
   --ring: #c42a08;
   --radius: 0.625rem;
   --sidebar: #f3f2ee;
@@ -186,6 +187,7 @@
   --input: rgb(236 235 229 / 0.07);
   --switch-off: #11110f;
   --segmented-thumb: #4a4a45;
+  --segmented-thumb-border: #c4c3bc;
   --ring: #ff6b3d;
   --sidebar: #22221f;
   --sidebar-foreground: #ecebe5;
@@ -266,6 +268,7 @@
     --mh-tray-dim: #3a3a36;
     --separator: rgb(27 27 25 / 0.4);
     --border: #8a8a84;
+    --segmented-thumb-border: #52514c;
     --mh-tick: #5c5c54;
   }
   :root[data-mh-skin='hardware'].dark,
@@ -276,6 +279,7 @@
     --mh-tray-dim: #ecebe5;
     --separator: rgb(236 235 229 / 0.4);
     --border: #6a6a64;
+    --segmented-thumb-border: #e2e1da;
     --mh-tick: #c4c3bc;
   }
   /* The MH-1's case is light in either theme. */

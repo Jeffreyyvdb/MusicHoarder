@@ -183,6 +183,8 @@
      position plus the tint fill, which is the iOS model; Increase Contrast adds a ring. */
   --switch-off: rgb(120 120 128 / 0.16);
   --segmented-thumb: #ffffff;
+  /* 4.52:1 vs #ffffff thumb, 3.94:1 vs --muted on white, 3.54:1 on grouped #f2f2f7. */
+  --segmented-thumb-border: #76767a;
   --ring: #006b1f;
   /* 5.39:1 on white, 4.83:1 on grouped (#f2f2f7). */
   --ring-destructive: #cc272e;
@@ -268,6 +270,8 @@
   --switch-off: rgb(120 120 128 / 0.32);
   /* White label on it 5.99:1. */
   --segmented-thumb: #636366;
+  /* 3.56:1 vs #636366 thumb, 6.32:1 minimum vs --muted on #2c2c2e. */
+  --segmented-thumb-border: #c7c7cc;
   --ring: #2fbd55;
   /* 7.45:1 on black, 6.03:1 on #1c1c1e, 4.94:1 on #2c2c2e elevated dialogs. */
   --ring-destructive: #ff6961;
@@ -348,6 +352,8 @@
     --accent: rgb(116 116 128 / 0.14);
     --sidebar-accent: rgb(116 116 128 / 0.18);
     --switch-off: rgb(120 120 128 / 0.5);
+    /* 7.18:1 vs #ffffff thumb, 5.01:1 minimum vs light high-contrast track. */
+    --segmented-thumb-border: #57575c;
   }
   .dark {
     /* 16.73:1 on black, 11.10 on #2C2C2E, 6.82 on --muted and 5.62 on --secondary over #2C2C2E. */
@@ -378,6 +384,8 @@
     --accent: rgb(118 118 128 / 0.32);
     --sidebar-accent: rgb(118 118 128 / 0.36);
     --switch-off: rgb(120 120 128 / 0.58);
+    /* 4.77:1 vs #636366 thumb, 6.80:1 minimum vs dark high-contrast track. */
+    --segmented-thumb-border: #e5e5ea;
   }
   .dark [data-elevated],
   .dark[data-elevated] {
@@ -518,6 +526,7 @@
   --color-input: var(--input);
   --color-switch-off: var(--switch-off);
   --color-segmented-thumb: var(--segmented-thumb);
+  --color-segmented-thumb-border: var(--segmented-thumb-border);
   --color-ring: var(--ring);
   --color-ring-destructive: var(--ring-destructive);
   --color-chart-1: var(--chart-1);
@@ -951,6 +960,8 @@ body:has(.mh-np[data-state='open']) [data-sonner-toast]:not([data-visible='false
      against white active fill. */
   --slider-track: #929297;
   --segmented-thumb: rgb(255 255 255 / 0.28);
+  /* 7.11:1 vs stacked rgb(88 88 88) track and 3.59:1 vs stacked rgb(135 135 135) thumb on dim70. */
+  --segmented-thumb-border: #ffffff;
   /* Shared video scrim contrast floor tokens (0.73 matches DIM_UNKNOWN in cover-dim.ts,
      keeping pure white frames at <= 69/255 equivalent grey so white clears 9.4:1, secondary
      5.8:1, tertiary 4.6:1, and inactive theater lyrics 4.2:1). */
@@ -1002,6 +1013,8 @@ body:has(.mh-np[data-state='open']) [data-sonner-toast]:not([data-visible='false
     --border: rgb(255 255 255 / 0.45);
     /* 5.71:1 on the 0.80 high-contrast dim floor rgb(51,51,51), 4.34 on rgb(69,69,69). */
     --slider-track: #aeaeb2;
+    /* 9.29:1 vs track and 4.23:1 vs thumb on the 0.80 high-contrast dim floor. */
+    --segmented-thumb-border: #ffffff;
   }
 }
 /* Increase Contrast and Reduce Transparency both ask for less of the picture showing through:

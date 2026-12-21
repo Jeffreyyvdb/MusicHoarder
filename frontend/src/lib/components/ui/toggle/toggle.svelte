@@ -14,7 +14,7 @@
         // variant lives over artwork (lyrics views, the share page), where a
         // translucent segment picks up the cover colour and a grey slab would not.
         segmented:
-          'rounded-full bg-transparent font-medium text-muted-foreground hover:bg-transparent hover:text-foreground data-[state=on]:bg-segmented-thumb data-[state=on]:text-foreground data-[state=on]:shadow-[0_1px_2px_rgb(0_0_0/0.12)] aria-pressed:bg-segmented-thumb aria-pressed:text-foreground dark:data-[state=on]:bg-white/[0.14] dark:aria-pressed:bg-white/[0.14] dark:data-[state=on]:shadow-none'
+          'rounded-full border border-transparent bg-transparent font-medium text-muted-foreground hover:bg-transparent hover:text-foreground data-[state=on]:bg-segmented-thumb data-[state=on]:border-segmented-thumb-border data-[state=on]:text-foreground data-[state=on]:shadow-[0_1px_2px_rgb(0_0_0/0.12)] data-[state=on]:forced-colors:border-2 data-[state=on]:forced-colors:border-[CanvasText] aria-pressed:bg-segmented-thumb aria-pressed:border-segmented-thumb-border aria-pressed:text-foreground aria-pressed:forced-colors:border-2 aria-pressed:forced-colors:border-[CanvasText] dark:data-[state=on]:bg-white/[0.14] dark:aria-pressed:bg-white/[0.14] dark:data-[state=on]:shadow-none'
       },
       size: {
         default:
