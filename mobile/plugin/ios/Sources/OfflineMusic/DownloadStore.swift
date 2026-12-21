@@ -11,17 +11,23 @@ public struct DownloadSnapshot: Equatable, Sendable {
     public let readyAudioByURL: [String: URL]
     public let artByCoverURL: [String: URL]
     public let hasReadySongs: Bool
+    public let version: Int
 
-    public static let empty = DownloadSnapshot(
-        owner: nil,
-        songs: [],
-        collections: [],
-        readyBytes: 0,
-        waitsForWifi: false,
-        readyAudioByURL: [:],
-        artByCoverURL: [:],
-        hasReadySongs: false
-    )
+    public static let empty = DownloadSnapshot.empty(version: 0)
+
+    public static func empty(version: Int) -> DownloadSnapshot {
+        DownloadSnapshot(
+            owner: nil,
+            songs: [],
+            collections: [],
+            readyBytes: 0,
+            waitsForWifi: false,
+            readyAudioByURL: [:],
+            artByCoverURL: [:],
+            hasReadySongs: false,
+            version: version
+        )
+    }
 
     public init(
         owner: String?,
@@ -31,7 +37,8 @@ public struct DownloadSnapshot: Equatable, Sendable {
         waitsForWifi: Bool,
         readyAudioByURL: [String: URL],
         artByCoverURL: [String: URL],
-        hasReadySongs: Bool
+        hasReadySongs: Bool,
+        version: Int = 0
     ) {
         self.owner = owner
         self.songs = songs
@@ -41,6 +48,7 @@ public struct DownloadSnapshot: Equatable, Sendable {
         self.readyAudioByURL = readyAudioByURL
         self.artByCoverURL = artByCoverURL
         self.hasReadySongs = hasReadySongs
+        self.version = version
     }
 
     /// Whether this snapshot's owner belongs to the same HTTP(S) origin as `serverURL`.
@@ -91,7 +99,7 @@ public final class DownloadStore {
     /// rebuilt only on structural mutations (`init`, `keep`, `remove`, `removeAll`).
     private var readyAudioByURL: [String: URL] = [:]
     private var artByCoverURL: [String: URL] = [:]
-    private var readyBytes: Int64 = 0
+    public private(set) var readyBytes: Int64 = 0
     private var namedArtCounts: [String: Int] = [:]
 
     private let manifestWriter: ManifestWriter
@@ -211,7 +219,7 @@ public final class DownloadStore {
 
     /// Builds an immutable snapshot for O(1) main-thread reads without scanning songs/collections
     /// to rebuild lookup maps, touching disk, or recomputing hashes.
-    public func snapshot(waitsForWifi: Bool = false) -> DownloadSnapshot {
+    public func snapshot(waitsForWifi: Bool = false, version: Int = 0) -> DownloadSnapshot {
         DownloadSnapshot(
             owner: owner,
             songs: Array(manifest.songs.values),
@@ -220,7 +228,8 @@ public final class DownloadStore {
             waitsForWifi: waitsForWifi,
             readyAudioByURL: readyAudioByURL,
             artByCoverURL: artByCoverURL,
-            hasReadySongs: !readyAudioByURL.isEmpty
+            hasReadySongs: !readyAudioByURL.isEmpty,
+            version: version
         )
     }
 

@@ -30,6 +30,8 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin {
     /// A long list finishes many songs a second when they are small; the page redraws once.
     private static let changeDelay: TimeInterval = 0.3
 
+    /// Serial background queue for coalescing change notifications and building delta payloads off main.
+    private let payloadQueue = DispatchQueue(label: "com.musichoarder.downloads.payload", qos: .userInitiated)
     private var changePending = false
 
     override public func load() {
@@ -66,12 +68,20 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     private func announceChange() {
-        guard !changePending else { return }
-        changePending = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.changeDelay) { [weak self] in
-            guard let self else { return }
-            self.changePending = false
-            self.notifyListeners("changed", data: [:])
+        payloadQueue.async { [weak self] in
+            guard let self, !self.changePending else { return }
+            self.changePending = true
+            self.payloadQueue.asyncAfter(deadline: .now() + Self.changeDelay) { [weak self] in
+                guard let self else { return }
+                self.changePending = false
+                DownloadCenter.shared.drainDelta { [weak self] delta in
+                    guard let self, let delta else { return }
+                    let payload = Self.deltaPayload(from: delta)
+                    DispatchQueue.main.async {
+                        self.notifyListeners("changed", data: payload)
+                    }
+                }
+            }
         }
     }
 
@@ -84,17 +94,28 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin {
             call.reject("An owner is needed.")
             return
         }
-        DownloadCenter.shared.open(owner: owner) { [weak self] snapshot in
-            guard let self else { return }
-            call.resolve(self.library(from: snapshot))
+        let compact = call.getBool("compact") ?? false
+        let portablePath = makePortablePathResolver()
+        DownloadCenter.shared.open(owner: owner) { snapshot in
+            let payload = Self.libraryPayload(from: snapshot, compact: compact, portablePath: portablePath)
+            DispatchQueue.main.async {
+                call.resolve(payload)
+            }
         }
     }
 
     @objc func library(_ call: CAPPluginCall) {
-        DownloadCenter.shared.library { [weak self] snapshot in
-            guard let self else { return }
-            let effective = snapshot.belongs(toServerOrigin: self.bridge?.config.serverURL) ? snapshot : .empty
-            call.resolve(self.library(from: effective))
+        let compact = call.getBool("compact") ?? false
+        let serverURL = bridge?.config.serverURL
+        let portablePath = makePortablePathResolver()
+        DownloadCenter.shared.library { snapshot in
+            let effective = snapshot.belongs(toServerOrigin: serverURL)
+                ? snapshot
+                : .empty(version: snapshot.version)
+            let payload = Self.libraryPayload(from: effective, compact: compact, portablePath: portablePath)
+            DispatchQueue.main.async {
+                call.resolve(payload)
+            }
         }
     }
 
@@ -109,28 +130,36 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin {
             id: id, title: raw["title"] as? String ?? "", subtitle: raw["subtitle"] as? String ?? "",
             artwork: Self.webAddress(raw["artwork"]), songIds: songs.map(\.id))
         let append = call.getBool("append") ?? false
-        DownloadCenter.shared.keep(collection, songs: songs, appending: append) { [weak self] result in
-            self?.finish(call, with: result)
+        let compact = call.getBool("compact") ?? false
+        let portablePath = makePortablePathResolver()
+        DownloadCenter.shared.keep(collection, songs: songs, appending: append) { result in
+            Self.finish(call, with: result, compact: compact, portablePath: portablePath)
         }
     }
 
     @objc func removeCollection(_ call: CAPPluginCall) {
         let id = call.getString("id") ?? ""
-        DownloadCenter.shared.remove(collection: id) { [weak self] result in
-            self?.finish(call, with: result)
+        let compact = call.getBool("compact") ?? false
+        let portablePath = makePortablePathResolver()
+        DownloadCenter.shared.remove(collection: id) { result in
+            Self.finish(call, with: result, compact: compact, portablePath: portablePath)
         }
     }
 
     @objc func removeSong(_ call: CAPPluginCall) {
         let id = call.getInt("id") ?? -1
-        DownloadCenter.shared.remove(song: id) { [weak self] result in
-            self?.finish(call, with: result)
+        let compact = call.getBool("compact") ?? false
+        let portablePath = makePortablePathResolver()
+        DownloadCenter.shared.remove(song: id) { result in
+            Self.finish(call, with: result, compact: compact, portablePath: portablePath)
         }
     }
 
     @objc func removeAll(_ call: CAPPluginCall) {
-        DownloadCenter.shared.removeAll { [weak self] result in
-            self?.finish(call, with: result)
+        let compact = call.getBool("compact") ?? false
+        let portablePath = makePortablePathResolver()
+        DownloadCenter.shared.removeAll { result in
+            Self.finish(call, with: result, compact: compact, portablePath: portablePath)
         }
     }
 
@@ -151,58 +180,140 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc func retryFailed(_ call: CAPPluginCall) {
-        DownloadCenter.shared.retryFailed { [weak self] result in
-            self?.finish(call, with: result)
+        let compact = call.getBool("compact") ?? false
+        let portablePath = makePortablePathResolver()
+        DownloadCenter.shared.retryFailed { result in
+            Self.finish(call, with: result, compact: compact, portablePath: portablePath)
         }
     }
 
     // MARK: - Helpers
 
-    private func finish(_ call: CAPPluginCall, with result: Result<DownloadSnapshot, Error>) {
-        switch result {
-        case .success(let snapshot):
-            call.resolve(library(from: snapshot))
-        case .failure(let error):
-            let code = DownloadStore.isOutOfSpaceError(error) ? "space" : nil
-            call.reject(error.localizedDescription, code, error)
+    private func makePortablePathResolver() -> (URL) -> String? {
+        { [weak bridge = self.bridge] file in
+            bridge?.portablePath(fromLocalURL: file)?.absoluteString
         }
     }
 
-    private func library(from snapshot: DownloadSnapshot) -> JSObject {
+    private static func finish(
+        _ call: CAPPluginCall,
+        with result: Result<DownloadSnapshot, Error>,
+        compact: Bool,
+        portablePath: (URL) -> String?
+    ) {
+        switch result {
+        case .success(let snapshot):
+            let payload = libraryPayload(from: snapshot, compact: compact, portablePath: portablePath)
+            DispatchQueue.main.async {
+                call.resolve(payload)
+            }
+        case .failure(let error):
+            let code = DownloadStore.isOutOfSpaceError(error) ? "space" : nil
+            DispatchQueue.main.async {
+                call.reject(error.localizedDescription, code, error)
+            }
+        }
+    }
+
+    /// Assembles the JS dictionary for a full library snapshot. Pure and safe to run off
+    /// `DispatchQueue.main`. When `compact` is `true`, unread fields (`url`, `duration`, `artwork`,
+    /// `cover`) are omitted; by default (`compact: false`) all existing fields are returned.
+    static func libraryPayload(
+        from snapshot: DownloadSnapshot,
+        compact: Bool = false,
+        portablePath: (URL) -> String? = { _ in nil }
+    ) -> JSObject {
         guard snapshot.owner != nil else {
-            return ["songs": JSArray(), "collections": JSArray(), "bytes": 0, "waitsForWifi": false]
+            return [
+                "songs": JSArray(),
+                "collections": JSArray(),
+                "bytes": 0,
+                "waitsForWifi": false,
+                "version": snapshot.version
+            ]
         }
         var portableCoverCache: [String: String] = [:]
         func cover(_ artwork: String?) -> String? {
-            guard let artwork, let file = snapshot.artByCoverURL[artwork] else { return nil }
+            guard !compact, let artwork, let file = snapshot.artByCoverURL[artwork] else { return nil }
             if let cached = portableCoverCache[artwork] { return cached }
-            guard let portable = bridge?.portablePath(fromLocalURL: file)?.absoluteString else { return nil }
+            guard let portable = portablePath(file) else { return nil }
             portableCoverCache[artwork] = portable
             return portable
         }
         let songs = snapshot.songs.map { song -> JSValue in
             var entry: JSObject = [
-                "id": song.id, "url": song.url, "title": song.title, "artist": song.artist,
-                "album": song.album, "state": song.state.rawValue, "bytes": Double(song.bytes)
+                "id": song.id,
+                "title": song.title,
+                "artist": song.artist,
+                "album": song.album,
+                "state": song.state.rawValue,
+                "bytes": Double(song.bytes)
             ]
-            if let duration = song.duration { entry["duration"] = duration }
             if let failure = song.failure { entry["failure"] = failure.rawValue }
-            if let artwork = song.artwork { entry["artwork"] = artwork }
-            if let cover = cover(song.artwork) { entry["cover"] = cover }
+            if !compact {
+                entry["url"] = song.url
+                if let duration = song.duration { entry["duration"] = duration }
+                if let artwork = song.artwork { entry["artwork"] = artwork }
+                if let cover = cover(song.artwork) { entry["cover"] = cover }
+            }
             return entry
         }
         let collections = snapshot.collections.map { collection -> JSValue in
             var entry: JSObject = [
-                "id": collection.id, "title": collection.title, "subtitle": collection.subtitle,
+                "id": collection.id,
+                "title": collection.title,
+                "subtitle": collection.subtitle,
                 "songIds": collection.songIds.map { $0 as JSValue }
             ]
             if let cover = cover(collection.artwork) { entry["cover"] = cover }
             return entry
         }
         return [
-            "songs": songs, "collections": collections,
-            "bytes": Double(snapshot.readyBytes), "waitsForWifi": snapshot.waitsForWifi
+            "songs": songs,
+            "collections": collections,
+            "bytes": Double(snapshot.readyBytes),
+            "waitsForWifi": snapshot.waitsForWifi,
+            "version": snapshot.version
         ]
+    }
+
+    /// Assembles the O(K) delta payload emitted on `"changed"`. Safe to run off `DispatchQueue.main`.
+    static func deltaPayload(from delta: DownloadDelta) -> JSObject {
+        let songs = delta.songs.map { song -> JSValue in
+            var entry: JSObject = [
+                "id": song.id,
+                "title": song.title,
+                "artist": song.artist,
+                "album": song.album,
+                "state": song.state.rawValue,
+                "bytes": Double(song.bytes)
+            ]
+            if let failure = song.failure { entry["failure"] = failure.rawValue }
+            return entry
+        }
+        var payload: JSObject = [
+            "version": delta.version,
+            "baseVersion": delta.baseVersion,
+            "bytes": Double(delta.bytes),
+            "waitsForWifi": delta.waitsForWifi,
+            "songs": songs,
+            "removedSongIds": delta.removedSongIds.map { $0 as JSValue },
+            "fullSync": delta.fullSync
+        ]
+        if let collections = delta.collections {
+            payload["collections"] = collections.map { collection -> JSValue in
+                [
+                    "id": collection.id,
+                    "title": collection.title,
+                    "subtitle": collection.subtitle,
+                    "songIds": collection.songIds.map { $0 as JSValue }
+                ] as JSObject
+            }
+        }
+        if delta.coverArrived {
+            payload["coverArrived"] = true
+        }
+        return payload
     }
 
     private static func webAddress(_ raw: Any?) -> String? {

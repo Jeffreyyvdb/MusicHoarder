@@ -81,6 +81,8 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
     private let network = NWPathMonitor()
     /// Only mobile data is there to fetch with, and that is never used.
     private var waitsForWifi = false
+    /// Tracks monotonic library versions and O(K) changed song/collection deltas on `queue`.
+    private let deltaAccumulator = DownloadDeltaAccumulator()
     /// Pending coalesced manifest flush scheduled on `queue`.
     private var manifestFlushWorkItem: DispatchWorkItem?
     /// Background task keeping the process alive while flushing `manifest.json` on background entry.
@@ -114,6 +116,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
                let parent = self.parent {
                 self.store = DownloadStore(parent: parent, owner: owner)
                 self.scheduleManifestFlushIfNeeded()
+                self.deltaAccumulator.recordFullSync()
                 self.publishSnapshot()
                 self.postFilesChanged(immediate: true)
                 self.notifyChange()
@@ -125,6 +128,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
                 && !path.usesInterfaceType(.wifi)
             guard waits != self.waitsForWifi else { return }
             self.waitsForWifi = waits
+            self.deltaAccumulator.recordSummaryChanged()
             self.publishSnapshot()
             self.notifyChange()
         }
@@ -168,6 +172,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
             if DownloadStore.owner(owner, matchesServerOrigin: serverURL), let parent = self.parent {
                 self.store = DownloadStore(parent: parent, owner: owner)
                 self.scheduleManifestFlushIfNeeded()
+                self.deltaAccumulator.recordFullSync()
                 self.publishSnapshot()
                 self.postFilesChanged(immediate: true)
                 self.notifyChange()
@@ -196,6 +201,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
         scheduler.halt()
         store = nil
         UserDefaults.standard.removeObject(forKey: Self.ownerKey)
+        deltaAccumulator.recordFullSync()
         publishSnapshot()
         postFilesChanged(immediate: true)
         notifyChange()
@@ -218,6 +224,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
     // MARK: - What the page asks for
 
     /// This account is the one signed in. Picks up whatever an earlier start left unfinished.
+    /// Invokes `completion` on `queue` (off `DispatchQueue.main`) so payload assembly stays off main.
     func open(owner: String, completion: @escaping (DownloadSnapshot) -> Void) {
         queue.async { [weak self] in
             guard let self else { return }
@@ -235,26 +242,44 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
                 self.store = DownloadStore(parent: parent, owner: owner)
                 self.scheduleManifestFlushIfNeeded()
                 UserDefaults.standard.set(owner, forKey: Self.ownerKey)
+                self.deltaAccumulator.recordFullSync()
                 self.postFilesChanged(immediate: true)
             }
             // Signed in again: what stopped at the sign-in page can go on.
+            let authFailedIds = self.store?.manifest.songs.values
+                .filter { $0.state == .failed && $0.failure == .auth }
+                .map(\.id) ?? []
             if ((try? self.store?.retryFailed(only: .auth)) ?? 0) > 0 {
+                self.deltaAccumulator.recordSongsChanged(authFailedIds)
                 self.scheduleManifestFlushIfNeeded()
-                self.notifyChange()
             }
             let snap = self.publishSnapshot()
+            self.deltaAccumulator.markSynced()
             self.resumeOnQueue()
-            DispatchQueue.main.async { completion(snap) }
+            completion(snap)
         }
     }
 
     /// What is on the device. Asked on `queue`, so a page that loads before the store has been read
-    /// from disk gets the answer after it, not an empty library.
+    /// from disk gets the answer after it, not an empty library. Invokes `completion` on `queue`.
     func library(completion: @escaping (DownloadSnapshot) -> Void) {
         queue.async { [weak self] in
             guard let self else { return }
             let snap = self.snapshot
-            DispatchQueue.main.async { completion(snap) }
+            self.deltaAccumulator.markSynced()
+            completion(snap)
+        }
+    }
+
+    /// Drains the accumulated O(K) delta on `queue` and invokes `completion` on `queue` (off main).
+    func drainDelta(completion: @escaping (DownloadDelta?) -> Void) {
+        queue.async { [weak self] in
+            guard let self else {
+                completion(nil)
+                return
+            }
+            let delta = self.deltaAccumulator.drain(from: self.store, waitsForWifi: self.waitsForWifi)
+            completion(delta)
         }
     }
 
@@ -267,19 +292,29 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
         queue.async { [weak self] in
             guard let self else { return }
             self.retries = [:] // asked for again, by hand
+            let previousSongIds = Set(self.store?.manifest.songs.keys.map { $0 } ?? [])
             do {
                 try self.store?.keep(collection, songs: songs, appending: appending)
             } catch {
+                self.deltaAccumulator.recordFullSync()
                 self.publishSnapshot()
                 self.notifyChange()
-                DispatchQueue.main.async { completion(.failure(error)) }
+                completion(.failure(error))
                 return
             }
+            let currentSongIds = Set(self.store?.manifest.songs.keys.map { $0 } ?? [])
+            let removed = previousSongIds.subtracting(currentSongIds)
+            let changed = Set(songs.map(\.id)).intersection(currentSongIds)
+            self.deltaAccumulator.recordStructuralChange(
+                changedSongIds: changed,
+                removedSongIds: removed,
+                collectionsChanged: true
+            )
             self.scheduleManifestFlushIfNeeded()
             let snap = self.publishSnapshot()
+            self.deltaAccumulator.markSynced()
             self.resumeOnQueue()
-            self.notifyChange()
-            DispatchQueue.main.async { completion(.success(snap)) }
+            completion(.success(snap))
         }
     }
 
@@ -287,40 +322,56 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
         queue.async { [weak self] in
             guard let self else { return }
             self.retries = [:]
+            let failedIds = self.store?.manifest.songs.values
+                .filter { $0.state == .failed }
+                .map(\.id) ?? []
             do {
                 try self.store?.retryFailed()
             } catch {
+                self.deltaAccumulator.recordFullSync()
                 self.publishSnapshot()
                 self.notifyChange()
-                DispatchQueue.main.async { completion(.failure(error)) }
+                completion(.failure(error))
                 return
+            }
+            if !failedIds.isEmpty {
+                self.deltaAccumulator.recordSongsChanged(failedIds)
             }
             self.scheduleManifestFlushIfNeeded()
             let snap = self.publishSnapshot()
+            self.deltaAccumulator.markSynced()
             self.resumeOnQueue()
-            self.notifyChange()
-            DispatchQueue.main.async { completion(.success(snap)) }
+            completion(.success(snap))
         }
     }
 
     func remove(collection id: String, completion: @escaping (Result<DownloadSnapshot, Error>) -> Void) {
         queue.async { [weak self] in
             guard let self else { return }
+            let previousSongIds = Set(self.store?.manifest.songs.keys.map { $0 } ?? [])
             var saveError: Error?
             do {
                 try self.store?.remove(collection: id)
             } catch {
                 saveError = error
             }
+            let currentSongIds = Set(self.store?.manifest.songs.keys.map { $0 } ?? [])
+            let removed = previousSongIds.subtracting(currentSongIds)
+            self.deltaAccumulator.recordStructuralChange(
+                changedSongIds: [],
+                removedSongIds: removed,
+                collectionsChanged: true
+            )
             self.scheduleManifestFlushIfNeeded()
             self.cancelUnwanted()
             let snap = self.publishSnapshot()
             self.postFilesChanged(immediate: true)
-            self.notifyChange()
             if let saveError {
-                DispatchQueue.main.async { completion(.failure(saveError)) }
+                self.notifyChange()
+                completion(.failure(saveError))
             } else {
-                DispatchQueue.main.async { completion(.success(snap)) }
+                self.deltaAccumulator.markSynced()
+                completion(.success(snap))
             }
         }
     }
@@ -328,21 +379,30 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
     func remove(song id: Int, completion: @escaping (Result<DownloadSnapshot, Error>) -> Void) {
         queue.async { [weak self] in
             guard let self else { return }
+            let previousSongIds = Set(self.store?.manifest.songs.keys.map { $0 } ?? [])
             var saveError: Error?
             do {
                 try self.store?.remove(song: id)
             } catch {
                 saveError = error
             }
+            let currentSongIds = Set(self.store?.manifest.songs.keys.map { $0 } ?? [])
+            let removed = previousSongIds.subtracting(currentSongIds)
+            self.deltaAccumulator.recordStructuralChange(
+                changedSongIds: [],
+                removedSongIds: removed,
+                collectionsChanged: true
+            )
             self.scheduleManifestFlushIfNeeded()
             self.cancelUnwanted()
             let snap = self.publishSnapshot()
             self.postFilesChanged(immediate: true)
-            self.notifyChange()
             if let saveError {
-                DispatchQueue.main.async { completion(.failure(saveError)) }
+                self.notifyChange()
+                completion(.failure(saveError))
             } else {
-                DispatchQueue.main.async { completion(.success(snap)) }
+                self.deltaAccumulator.markSynced()
+                completion(.success(snap))
             }
         }
     }
@@ -356,15 +416,17 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
             } catch {
                 removeError = error
             }
+            self.deltaAccumulator.recordFullSync()
             self.scheduleManifestFlushIfNeeded()
             self.cancelUnwanted()
             let snap = self.publishSnapshot()
             self.postFilesChanged(immediate: true)
-            self.notifyChange()
             if let removeError {
-                DispatchQueue.main.async { completion(.failure(removeError)) }
+                self.notifyChange()
+                completion(.failure(removeError))
             } else {
-                DispatchQueue.main.async { completion(.success(snap)) }
+                self.deltaAccumulator.markSynced()
+                completion(.success(snap))
             }
         }
     }
@@ -377,7 +439,8 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
 
     @discardableResult
     private func publishSnapshot() -> DownloadSnapshot {
-        let next = store?.snapshot(waitsForWifi: waitsForWifi) ?? .empty
+        let version = deltaAccumulator.version
+        let next = store?.snapshot(waitsForWifi: waitsForWifi, version: version) ?? .empty(version: version)
         snapshotLock.lock()
         _snapshot = next
         snapshotLock.unlock()
@@ -385,8 +448,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
     }
 
     private func notifyChange() {
-        guard let onChange else { return }
-        DispatchQueue.main.async { onChange() }
+        onChange?()
     }
 
     private func postFilesChanged(immediate: Bool = false) {
@@ -585,7 +647,12 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
         active.removeAll()
         retries.removeAll()
         scheduler.halt()
-        _ = try? store?.failAllWaiting(because: .space)
+        let waitingIds = store?.manifest.songs.values
+            .filter { $0.state == .waiting }
+            .map(\.id) ?? []
+        if ((try? store?.failAllWaiting(because: .space)) ?? 0) > 0 {
+            deltaAccumulator.recordSongsChanged(waitingIds)
+        }
         publishSnapshot()
         notifyChange()
     }
@@ -618,6 +685,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
                         other.cancel()
                     }
                     retries[job] = nil
+                    deltaAccumulator.recordSongChanged(id)
                     scheduleManifestFlushIfNeeded()
                     publishSnapshot()
                     postFilesChanged()
@@ -625,12 +693,14 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
                     retries[job, default: 0] += 1 // still waiting: `didComplete` starts it again
                 case .fail(let reason):
                     try store.failed(song: id, from: url, because: reason)
+                    deltaAccumulator.recordSongChanged(id)
                     scheduleManifestFlushIfNeeded()
                     publishSnapshot()
                 }
             case .art(_, let cover):
                 if status == 200 || status == 206, type.hasPrefix("image/") {
                     try store.takeArt(location, cover: cover)
+                    deltaAccumulator.recordCoverArrived()
                     publishSnapshot()
                 }
             }
@@ -639,6 +709,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
                 haltQueueForSpace()
             } else if case .song(_, let id, let url) = job {
                 try? store.failed(song: id, from: url, because: .network)
+                deltaAccumulator.recordSongChanged(id)
                 scheduleManifestFlushIfNeeded()
                 publishSnapshot()
             }
@@ -665,6 +736,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
             }
             if case .song(_, let id, let url) = job {
                 try? store.failed(song: id, from: url, because: .network)
+                deltaAccumulator.recordSongChanged(id)
                 scheduleManifestFlushIfNeeded()
                 publishSnapshot()
             }
