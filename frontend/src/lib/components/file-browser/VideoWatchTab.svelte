@@ -23,6 +23,7 @@
   import { videoClipEndedAnnouncement } from '#lib/announcements.ts';
   import { getSongVideoStreamUrl } from '#lib/media-urls.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
+  import type { SharePlaybackBridge } from '#lib/share-playback-bridge.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import { canTriggerCharacterShortcut } from '#lib/keyboard.ts';
   import { seekTargetForKey } from '#lib/player-seek.ts';
@@ -86,6 +87,7 @@
     artist,
     streamUrl,
     isCurrent,
+    playback,
     fallbackDuration = 0,
     generation = 0,
     caption,
@@ -108,6 +110,8 @@
     streamUrl?: string;
     /** Override whether this song is the active player stream (share links match streamUrl too). */
     isCurrent?: boolean;
+    /** Optional standalone playback bridge (used by `/share/[token]`). */
+    playback?: SharePlaybackBridge;
     /** Track length in seconds, used for the timeline before the song is loaded. */
     fallbackDuration?: number;
     /** Bumped when a refetched file lands, so a failed or ended clip gets a clean slate. */
@@ -138,6 +142,7 @@
     onPlayRequest: () => void;
   } = $props();
 
+  const player = $derived(playback ?? playerStore);
   const follower = createVideoFollower();
   const uid = $props.id();
   const fullscreenTitleId = `${uid}-title`;
@@ -265,8 +270,8 @@
     });
   });
 
-  const isCurrentSong = $derived(isCurrent ?? playerStore.currentSong?.id === songId);
-  const isPlaying = $derived(isCurrentSong && playerStore.isPlaying);
+  const isCurrentSong = $derived(isCurrent ?? player.currentSong?.id === songId);
+  const isPlaying = $derived(isCurrentSong && player.isPlaying);
 
   let wasClipOverNotice = false;
   $effect(() => {
@@ -280,7 +285,7 @@
     wasClipOverNotice = showingClipOver;
   });
   const effectiveDuration = $derived(
-    isCurrentSong && playerStore.duration > 0 ? playerStore.duration : fallbackDuration
+    isCurrentSong && player.duration > 0 ? player.duration : fallbackDuration
   );
 
   // ── Native WebVTT captions ─────────────────────────────────────────────────────────────────
@@ -356,7 +361,7 @@
   $effect(() => {
     const el = videoEl;
     if (!el) return;
-    if (isCurrentSong && playerStore.isPlaying && !clipOver) {
+    if (isCurrentSong && player.isPlaying && !clipOver) {
       void el.play().catch(() => {});
     } else {
       el.pause();
@@ -366,7 +371,7 @@
   $effect(() => {
     const el = videoEl;
     if (!el || !isCurrentSong) return;
-    const mapped = playerStore.currentTime + offsetMs / 1000;
+    const mapped = player.currentTime + offsetMs / 1000;
 
     if (mapped < 0) {
       // Song position precedes the clip's start — hold the first frame until it catches up.
@@ -391,7 +396,7 @@
       now: performance.now()
     });
     if (step.kind === 'seek') el.currentTime = step.to;
-    if (playerStore.isPlaying && el.paused) {
+    if (player.isPlaying && el.paused) {
       void el.play().catch(() => {});
     }
   });
@@ -401,7 +406,7 @@
   $effect(() => {
     const el = videoEl;
     if (!el) return;
-    const rate = playerStore.playbackRate;
+    const rate = player.playbackRate;
     el.defaultPlaybackRate = rate;
     el.playbackRate = rate;
   });
@@ -536,23 +541,23 @@
 
   $effect(() => {
     const key = resumeKey;
-    if (!isCurrentSong || !playerStore.speedAdjustable || effectiveDuration <= 0) return;
+    if (!isCurrentSong || !player.speedAdjustable || effectiveDuration <= 0) return;
     if (resumeChecked === key) return;
     untrack(() => {
       resumeChecked = key;
       lastSavedBucket = -1;
       clearResumeChip('song-change');
-      if (playerStore.currentTime > RESUME_IF_BEFORE_S) return;
+      if (player.currentTime > RESUME_IF_BEFORE_S) return;
       const at = readResume(key, effectiveDuration);
       if (at === null) return;
-      playerStore.seek(at);
+      player.seek(at);
       resumedAt = at;
     });
   });
 
   $effect(() => {
     void resumeKey;
-    if (!isCurrentSong || !playerStore.speedAdjustable) {
+    if (!isCurrentSong || !player.speedAdjustable) {
       untrack(() => {
         clearResumeChip('song-change');
       });
@@ -569,8 +574,8 @@
   });
 
   $effect(() => {
-    const time = playerStore.currentTime;
-    if (!isCurrentSong || !playerStore.speedAdjustable || resumeChecked !== resumeKey) return;
+    const time = player.currentTime;
+    if (!isCurrentSong || !player.speedAdjustable || resumeChecked !== resumeKey) return;
     const bucket = Math.floor(time / RESUME_SAVE_EVERY_S);
     if (bucket === lastSavedBucket) return;
     lastSavedBucket = bucket;
@@ -580,15 +585,15 @@
   $effect(
     () => () =>
       untrack(() => {
-        if (isCurrentSong && playerStore.speedAdjustable && resumeChecked === resumeKey) {
-          saveResume(resumeKey, playerStore.currentTime, effectiveDuration);
+        if (isCurrentSong && player.speedAdjustable && resumeChecked === resumeKey) {
+          saveResume(resumeKey, player.currentTime, effectiveDuration);
         }
       })
   );
 
   function startOver() {
     const shouldSeek = clearResumeChip('start-over');
-    if (shouldSeek && isCurrentSong && playerStore.speedAdjustable) playerStore.seek(0);
+    if (shouldSeek && isCurrentSong && player.speedAdjustable) player.seek(0);
   }
 
   function dismissResume() {
@@ -616,7 +621,7 @@
     const { by, total } = burst.press(direction, performance.now());
     if (by !== 0) {
       clearResumeChip('seek');
-      playerStore.seek(Math.max(0, Math.min(effectiveDuration, playerStore.currentTime + by)));
+      player.seek(Math.max(0, Math.min(effectiveDuration, player.currentTime + by)));
     }
     skipHint = { total, key: ++hintKey };
     if (skipHintTimer) clearTimeout(skipHintTimer);
@@ -624,14 +629,14 @@
   }
 
   function showVolume() {
-    volumeHint = { level: playerStore.volume, key: ++hintKey };
+    volumeHint = { level: player.volume, key: ++hintKey };
     if (volumeHintTimer) clearTimeout(volumeHintTimer);
     volumeHintTimer = setTimeout(() => (volumeHint = null), HINT_MS);
   }
 
   function nudgeVolume(by: number) {
     // Snapped to 5% steps, so a level set by dragging the slider lands back on the grid.
-    playerStore.setVolume(Math.round((playerStore.volume + by) * 20) / 20);
+    player.setVolume(Math.round((player.volume + by) * 20) / 20);
     showVolume();
   }
 
@@ -646,11 +651,11 @@
     cancelHoldTimer();
     holdTimer = setTimeout(() => {
       holdTimer = null;
-      if (!isPlaying || !playerStore.speedAdjustable || holding) return;
-      rateBeforeHold = playerStore.playbackRate;
+      if (!isPlaying || !player.speedAdjustable || holding) return;
+      rateBeforeHold = player.playbackRate;
       holding = true;
       onActivate?.();
-      playerStore.setPlaybackRate(HOLD_RATE);
+      player.setPlaybackRate(HOLD_RATE);
     }, HOLD_MS);
   }
 
@@ -664,12 +669,12 @@
     cancelHoldTimer();
     if (!holding) return false;
     holding = false;
-    playerStore.setPlaybackRate(rateBeforeHold);
+    player.setPlaybackRate(rateBeforeHold);
     return true;
   }
 
   $effect(() => {
-    if (holding && (!isPlaying || !playerStore.speedAdjustable)) releaseHold();
+    if (holding && (!isPlaying || !player.speedAdjustable)) releaseHold();
   });
   $effect(() => () => untrack(releaseHold));
 
@@ -702,14 +707,14 @@
   // The sync effects only play the element while the song plays and pause it while it does not,
   // so a play or pause that disagrees with the player came from the floating window's own button.
   function onVideoPlay() {
-    if (pipActive && isCurrentSong && !playerStore.isPlaying) void playerStore.resume();
+    if (pipActive && isCurrentSong && !player.isPlaying) void player.resume();
   }
   function onVideoPause() {
-    if (!pipActive || !isCurrentSong || !playerStore.isPlaying || clipOver) return;
+    if (!pipActive || !isCurrentSong || !player.isPlaying || clipOver) return;
     // The clip ended on its own: the song keeps playing, so do not pause it.
     if (videoEl?.ended) return;
-    if (playerStore.currentTime + offsetMs / 1000 < 0) return;
-    playerStore.pause();
+    if (player.currentTime + offsetMs / 1000 < 0) return;
+    player.pause();
   }
 
   // ── Fullscreen ─────────────────────────────────────────────────────────────────────────────
@@ -777,7 +782,7 @@
   }
 
   function togglePlayback() {
-    if (isCurrentSong) playerStore.togglePlay();
+    if (isCurrentSong) player.togglePlay();
     else onPlayRequest();
   }
 
@@ -962,15 +967,14 @@
         return;
       case 'm':
       case 'M':
-        if (!playerStore.speedAdjustable || !canTriggerCharacterShortcut(e, { owner: frameEl }))
-          return;
+        if (!player.speedAdjustable || !canTriggerCharacterShortcut(e, { owner: frameEl })) return;
         e.preventDefault();
-        playerStore.toggleMute();
+        player.toggleMute();
         showVolume();
         return;
       case 'ArrowUp':
       case 'ArrowDown':
-        if (!playerStore.speedAdjustable) return;
+        if (!player.speedAdjustable) return;
         e.preventDefault();
         nudgeVolume(e.key === 'ArrowUp' ? 0.05 : -0.05);
         return;
@@ -983,12 +987,12 @@
         return;
     }
     if (!canSeek) return;
-    const next = seekTargetForKey(e.key, playerStore.currentTime, effectiveDuration);
+    const next = seekTargetForKey(e.key, player.currentTime, effectiveDuration);
     if (next === null) return;
     e.preventDefault();
     clearResumeChip('seek');
     wakeControls();
-    playerStore.seek(next);
+    player.seek(next);
   }
 
   function onWindowKeyUp(e: KeyboardEvent) {
@@ -1243,6 +1247,7 @@
       visible={controlsVisible}
       isCurrent={isCurrentSong}
       playing={isPlaying}
+      {playback}
       {fallbackDuration}
       duration={effectiveDuration}
       previewSrc={streamUrl ?? getSongVideoStreamUrl(songId)}
