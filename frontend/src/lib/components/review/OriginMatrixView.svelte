@@ -45,7 +45,7 @@
           >
             <span class="text-nav">{row.label}</span>
             {#if row.missing}
-              <span class="text-muted-foreground-dim text-nav-xs ml-1.5">missing</span>
+              <span class="text-muted-foreground text-nav-xs ml-1.5">missing</span>
             {/if}
           </Table.Head>
           {#each row.cells as cell, ci (matrix.columns[ci].key)}
