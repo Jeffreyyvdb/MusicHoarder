@@ -57,7 +57,6 @@
     createPlaylistReorderQueue,
     formatPlaylistMoveAnnouncement,
     playlistReorderBounds,
-    playlistRowMoveCapabilities,
     type PendingPlaylistOrder
   } from './playlist-reorder.ts';
 
@@ -161,7 +160,7 @@
   const visible = $derived(songs.slice(0, pagination.shown));
   const reorderBounds = $derived(playlistReorderBounds(playlist, songs, visible.length));
 
-  // ── Reorder (drag, keyboard & menu) ─────────────────────────────────────────
+  // ── Reorder (drag & keyboard handle) ───────────────────────────────────────
   const reorderQueue = createPlaylistReorderQueue(
     (playlistId, songIds) => playlistsStore.reorder(playlistId, songIds),
     {
@@ -187,12 +186,7 @@
   });
   $effect(() => () => reorder.destroy());
 
-  function moveRow(
-    from: number,
-    to: number,
-    song: ApiSong,
-    focusAttr?: 'data-playlist-handle' | 'data-playlist-menu'
-  ) {
+  function moveRow(from: number, to: number, song: ApiSong, focusAttr?: 'data-playlist-handle') {
     const currentPlaylist = playlist;
     const bounds = reorderBounds;
     if (!currentPlaylist || !bounds) return;
@@ -403,7 +397,6 @@
   {@const isLoaded = playerStore.currentSong?.id === song.id}
   {@const isReorderable =
     reorderBounds !== null && index >= reorderBounds.start && index < reorderBounds.end}
-  {@const moveCaps = playlistRowMoveCapabilities(index, reorderBounds)}
   {@const dragging = reorder.activePos === index}
   {@const offset = reorder.offsetFor(index)}
   <li
@@ -478,18 +471,7 @@
       {song}
       onplay={() => playQueue(songs, index)}
       onremove={added.has(song.id) ? () => void removeSong(song) : undefined}
-      onmoveup={moveCaps.canMoveUp
-        ? () => moveRow(index, index - 1, song, 'data-playlist-menu')
-        : undefined}
-      onmovedown={moveCaps.canMoveDown
-        ? () => moveRow(index, index + 1, song, 'data-playlist-menu')
-        : undefined}
-      onmovetotop={moveCaps.canMoveToTop && reorderBounds
-        ? () => moveRow(index, reorderBounds.start, song, 'data-playlist-menu')
-        : undefined}
-      triggerProps={isReorderable
-        ? { 'data-playlist-menu': index, 'data-drag-ignore': '' }
-        : undefined}
+      triggerProps={isReorderable ? { 'data-drag-ignore': '' } : undefined}
     />
     {#if isReorderable}
       <button

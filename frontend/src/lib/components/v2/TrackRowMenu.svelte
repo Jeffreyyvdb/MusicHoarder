@@ -3,14 +3,10 @@
   import { page } from '$app/state';
   import {
     ArrowDownToLine,
-    ChevronDown,
-    ChevronsUp,
-    ChevronUp,
     Disc3,
     Flag,
     Heart,
     HeartOff,
-    History,
     Info,
     ListEnd,
     ListMinus,
@@ -18,21 +14,18 @@
     ListStart,
     Mic2,
     Play,
-    Send,
     Share,
-    Trash2,
-    UsersRound
+    Trash2
   } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
   import type { LongPressPoint } from '#lib/actions/long-press.ts';
   import LazyOverlay from '#lib/components/LazyOverlay.svelte';
   import { RowActionMenuShell, type RowAction } from '#lib/components/ui/row-action-menu/index.ts';
   import { albumKeyForSong, type ApiSong } from '#lib/api-client.ts';
-  import { can, isAdmin } from '#lib/auth/capabilities.ts';
+  import { isAdmin } from '#lib/auth/capabilities.ts';
   import { formatBytesShort } from '#lib/formatters.ts';
-  import { findShareLink, shareLink, type ShareLink } from '#lib/share-links.ts';
   import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
-  import { sendTo, sendToSong } from '#lib/stores/send-to.svelte.ts';
+  import { shareSheet, shareSongTarget } from '#lib/stores/share-sheet.svelte.ts';
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { artistOf, titleOf } from '#lib/track-list-view.svelte.ts';
@@ -46,9 +39,8 @@
   //   1. Play · Play next · Add to queue (a row's swipe right is the twin of the last)
   //   2. Add to / Remove from favourites · Add to playlist… · Download (iPhone app) · Go to album ·
   //      Go to artist
-  //   3. Song info · Share link… · Send to… · Share with a friend… · View timeline
-  // and, on a playlist's own page, Remove from playlist — destructive, so last and on its own; for
-  // the owner, on a track MusicHoarder downloaded, Report wrong download… (it removes the track).
+  //   3. Song info · Share… · Remove from playlist (playlist page) · Report wrong download…
+  //      (owner, downloaded track)
   type Props = {
     song: ApiSong;
     /**
@@ -64,13 +56,7 @@
     showArtist?: boolean;
     /** On a playlist's page, for a song added there: removes it from that playlist. */
     onremove?: () => void;
-    /** On a playlist's page: moves this row up one position within its reorderable section. */
-    onmoveup?: () => void;
-    /** On a playlist's page: moves this row down one position within its reorderable section. */
-    onmovedown?: () => void;
-    /** On a playlist's page: moves this row to the top of its reorderable section. */
-    onmovetotop?: () => void;
-    /** Extra attributes forwarded to the ⋯ trigger (e.g. `data-playlist-menu`, `data-drag-ignore`). */
+    /** Extra attributes forwarded to the ⋯ trigger (e.g. `data-drag-ignore`). */
     triggerProps?: Record<string, unknown>;
     /** Forwarded to `RowActionMenuShell` for custom focus return on close. */
     onCloseAutoFocus?: (e: Event) => void;
@@ -85,9 +71,6 @@
     showAlbum = true,
     showArtist = true,
     onremove,
-    onmoveup,
-    onmovedown,
-    onmovetotop,
     triggerProps,
     onCloseAutoFocus,
     class: className
@@ -98,7 +81,6 @@
   // Public links and grants are the library owner's to hand out; neither exists for someone
   // else's rows.
   const canShare = $derived(admin);
-  const canShareWithPeople = $derived(admin && can(user, 'ManageOwnShares'));
   // Only a download can be reported and removed: a file from the owner's own music folder is never
   // deleted by MusicHoarder, so the server would refuse it.
   const canReport = $derived(admin && song.originKind === 'Downloaded');
@@ -117,34 +99,9 @@
     shell?.openAt(point);
   }
 
-  // ── Share link… ───────────────────────────────────────────────────────────────
-  // Opening the menu only LOOKS for a link this song already has (see share-links.ts): minting on
-  // open published a public link every time an admin opened a menu for anything else. With a link
-  // in hand, Share link… opens the share sheet straight from the tap; without one it mints then.
-  let known = $state<{ id: number; link: ShareLink | null } | null>(null);
-
-  function lookUpShare() {
-    if (!canShare || known?.id === song.id) return;
-    const id = song.id;
-    void findShareLink([id], 'song').then((link) => {
-      if (song.id === id) known = { id, link };
-    });
-  }
-
-  function share() {
-    shareLink({ known: known?.id === song.id ? known.link : null, songId: song.id, scope: 'song' });
-    // Whatever happens next, a link exists afterwards: look again on the next open.
-    known = null;
-  }
-
-  // ── the rest ───────────────────────────────────────────────────────────────
+  // ── overlays ───────────────────────────────────────────────────────────────
   // Loaded and mounted on first use via LazyOverlay (kept mounted afterwards so close animations
   // and focus restoration stay intact; resets on chunk load failure so retry works).
-  let friendsOpen = $state(false);
-  function openFriends() {
-    friendsOpen = true;
-  }
-
   let playlistOpen = $state(false);
   function openAddToPlaylist() {
     playlistOpen = true;
@@ -188,24 +145,6 @@
     songDetail.open(song.id, albumKey, { mode: 'info' });
   }
 
-  let suppressAutoFocus = false;
-
-  function runMove(action: () => void) {
-    // Let the caller return focus to the moved row's menu trigger instead of bits-ui
-    // restoring focus to the pre-move DOM position.
-    suppressAutoFocus = true;
-    action();
-  }
-
-  function handleCloseAutoFocus(e: Event) {
-    if (suppressAutoFocus) {
-      e.preventDefault();
-      suppressAutoFocus = false;
-      return;
-    }
-    onCloseAutoFocus?.(e);
-  }
-
   // Read only once the menu or sheet is open, so a row that is never opened never builds it.
   const groups = $derived.by((): RowAction[][] => {
     const playback: RowAction[] = [
@@ -245,34 +184,14 @@
     }
     const about: RowAction[] = [{ label: 'Song info', icon: Info, run: songInfo }];
     if (canShare) {
-      about.push(
-        { label: 'Share link…', icon: Share, run: share },
-        { label: 'Send to…', icon: Send, run: () => sendTo.show(sendToSong(song)) }
-      );
-    }
-    if (canShareWithPeople && song.album) {
-      about.push({ label: 'Share with a friend…', icon: UsersRound, run: openFriends });
-    }
-    if (admin) {
       about.push({
-        label: 'View timeline',
-        icon: History,
-        run: () => void goto(`/track/${song.id}`)
+        label: 'Share…',
+        icon: Share,
+        run: () => shareSheet.show(shareSongTarget(song))
       });
     }
-    const reorder: RowAction[] = [];
-    if (onmoveup) {
-      reorder.push({ label: 'Move up', icon: ChevronUp, run: () => runMove(onmoveup) });
-    }
-    if (onmovedown) {
-      reorder.push({ label: 'Move down', icon: ChevronDown, run: () => runMove(onmovedown) });
-    }
-    if (onmovetotop) {
-      reorder.push({ label: 'Move to top', icon: ChevronsUp, run: () => runMove(onmovetotop) });
-    }
-    const removal: RowAction[] = [];
     if (onremove) {
-      removal.push({
+      about.push({
         label: 'Remove from playlist',
         icon: ListMinus,
         run: onremove,
@@ -280,14 +199,14 @@
       });
     }
     if (canReport) {
-      removal.push({
+      about.push({
         label: 'Report wrong download…',
         icon: Flag,
         run: openReport,
         destructive: true
       });
     }
-    return [playback, library, about, reorder, removal].filter((group) => group.length > 0);
+    return [playback, library, about].filter((group) => group.length > 0);
   });
 </script>
 
@@ -299,10 +218,7 @@
   {triggerProps}
   sheetTitle={title}
   sheetDescription={[artistOf(song), song.album].filter(Boolean).join(' · ')}
-  onOpenChange={(next) => {
-    if (next) lookUpShare();
-  }}
-  onCloseAutoFocus={handleCloseAutoFocus}
+  {onCloseAutoFocus}
 />
 
 <LazyOverlay
@@ -324,22 +240,3 @@
     <ReportDownloadSheetView bind:open={reportOpen} songId={song.id} label={title} />
   {/snippet}
 </LazyOverlay>
-
-{#if song.album}
-  {@const albumName = song.album}
-  <!-- Grants are per album (or wider), so sharing a song with someone shares its album; the sheet
-       names the album it is about to share. -->
-  <LazyOverlay
-    active={friendsOpen}
-    load={() => import('#lib/components/file-browser/ShareWithFriendDialog.svelte')}
-    onError={() => (friendsOpen = false)}
-  >
-    {#snippet children(ShareWithFriendDialogView)}
-      <ShareWithFriendDialogView
-        bind:open={friendsOpen}
-        artist={(song.albumArtist ?? song.artist ?? '').trim() || artistOf(song)}
-        album={albumName}
-      />
-    {/snippet}
-  </LazyOverlay>
-{/if}
