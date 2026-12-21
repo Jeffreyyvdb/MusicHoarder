@@ -12,6 +12,15 @@
 #   - `./.github/actions/setup-bun-cached` and `./.github/actions/setup-dotnet-cached` steps must
 #     set `read-only-cache` to `'true'` (or an expression that evaluates to `'true'` whenever
 #     `github.event_name != 'pull_request'`).
+#   - `actions/cache` and `actions/cache/save` steps must be gated with a positive `if` on
+#     `github.event_name == 'pull_request'` (`actions/cache/restore` is read-only and allowed).
+#   - `actions/setup-node`, `actions/setup-python`, `actions/setup-java`, and `actions/setup-dotnet`
+#     steps with a non-empty `with.cache` value other than `false` must be gated with a positive
+#     `if` on `github.event_name == 'pull_request'`.
+#   - `gradle/actions/setup-gradle` steps must be gated with a positive `if` on
+#     `github.event_name == 'pull_request'`, set `cache-disabled: true`, or set `cache-read-only`
+#     to `true` (or an expression that evaluates to `true` whenever
+#     `github.event_name != 'pull_request'`).
 #
 # Usage:
 #   bash scripts/check-workflow-cache-isolation.sh [workflows-dir]
@@ -65,6 +74,8 @@ strip_quotes() {
 is_pr_only_if() {
   local cond
   trim "$1"
+  strip_quotes "$REPLY"
+  trim "$REPLY"
   cond="$REPLY"
   [ -n "$cond" ] || return 1
 
@@ -158,6 +169,33 @@ is_safe_read_only_cache() {
   return 1
 }
 
+is_yaml_true() {
+  local val unquoted val_lc
+
+  trim "$1"
+  val="$REPLY"
+  strip_quotes "$val"
+  trim "$REPLY"
+  unquoted="$REPLY"
+  val_lc="${unquoted,,}"
+  [ "$val_lc" = "true" ]
+}
+
+is_setup_cache_enabled() {
+  local val unquoted val_lc
+
+  trim "$1"
+  val="$REPLY"
+  strip_quotes "$val"
+  trim "$REPLY"
+  unquoted="$REPLY"
+  val_lc="${unquoted,,}"
+  if [ -z "$val_lc" ] || [ "$val_lc" = "false" ]; then
+    return 1
+  fi
+  return 0
+}
+
 check_file() {
   local file="$1"
   local rel="${file#"$ROOT"/}"
@@ -184,6 +222,12 @@ check_file() {
   local step_cache_to=""
   local step_has_read_only_cache=0
   local step_read_only_cache=""
+  local step_has_cache=0
+  local step_cache=""
+  local step_has_cache_disabled=0
+  local step_cache_disabled=""
+  local step_has_cache_read_only=0
+  local step_cache_read_only=""
   local in_block_scalar=0
   local block_scalar_indent=-1
   local file_fail=0
@@ -206,6 +250,18 @@ check_file() {
       read-only-cache)
         step_has_read_only_cache=1
         step_read_only_cache="$wval"
+        ;;
+      cache)
+        step_has_cache=1
+        step_cache="$wval"
+        ;;
+      cache-disabled)
+        step_has_cache_disabled=1
+        step_cache_disabled="$wval"
+        ;;
+      cache-read-only)
+        step_has_cache_read_only=1
+        step_cache_read_only="$wval"
         ;;
     esac
   }
@@ -286,6 +342,29 @@ check_file() {
           job_findings+=("Job '${current_job}' (${step_label}) invokes '${step_uses}' with unsafe 'read-only-cache: ${step_read_only_cache}'. Set \"read-only-cache: \${{ github.event_name != 'pull_request' && 'true' || 'false' }}\" (or 'true') so default-branch caches are not poisoned.")
         fi
       fi
+    elif [[ "$step_uses" == "actions/cache" || "$step_uses" == actions/cache@* || "$step_uses" == "actions/cache/save" || "$step_uses" == actions/cache/save@* ]]; then
+      if ! is_pr_only_if "$step_if"; then
+        job_findings+=("Job '${current_job}' (${step_label}) invokes '${step_uses}' without gating on \"github.event_name == 'pull_request'\". Gate it with \"if: github.event_name == 'pull_request'\" (and use 'actions/cache/restore' for non-pull_request runs) so default-branch caches are not poisoned.")
+      fi
+    elif [[ "$step_uses" == "actions/setup-node" || "$step_uses" == actions/setup-node@* || \
+            "$step_uses" == "actions/setup-python" || "$step_uses" == actions/setup-python@* || \
+            "$step_uses" == "actions/setup-java" || "$step_uses" == actions/setup-java@* || \
+            "$step_uses" == "actions/setup-dotnet" || "$step_uses" == actions/setup-dotnet@* ]]; then
+      if [ "$step_has_cache" -eq 1 ] && is_setup_cache_enabled "$step_cache" && ! is_pr_only_if "$step_if"; then
+        job_findings+=("Job '${current_job}' (${step_label}) invokes '${step_uses}' with 'cache: ${step_cache}' without gating on \"github.event_name == 'pull_request'\". Gate the step with \"if: github.event_name == 'pull_request'\" or omit 'cache' so default-branch caches are not poisoned.")
+      fi
+    elif [[ "$step_uses" == "gradle/actions/setup-gradle" || "$step_uses" == gradle/actions/setup-gradle@* ]]; then
+      if ! is_pr_only_if "$step_if"; then
+        if [ "$step_has_cache_disabled" -eq 1 ] && is_yaml_true "$step_cache_disabled"; then
+          :
+        elif [ "$step_has_cache_read_only" -eq 1 ] && is_safe_read_only_cache "$step_cache_read_only"; then
+          :
+        elif [ "$step_has_cache_read_only" -eq 1 ]; then
+          job_findings+=("Job '${current_job}' (${step_label}) invokes '${step_uses}' with unsafe 'cache-read-only: ${step_cache_read_only}'. Gate the step with \"if: github.event_name == 'pull_request'\", set \"cache-disabled: true\", or set \"cache-read-only: \${{ github.event_name != 'pull_request' }}\" (or 'true') so default-branch caches are not poisoned.")
+        else
+          job_findings+=("Job '${current_job}' (${step_label}) invokes '${step_uses}' without isolating its cache. Gate the step with \"if: github.event_name == 'pull_request'\", set \"cache-disabled: true\", or set \"cache-read-only: \${{ github.event_name != 'pull_request' }}\" (or 'true') so default-branch caches are not poisoned.")
+        fi
+      fi
     fi
 
     in_step=0
@@ -300,6 +379,12 @@ check_file() {
     step_cache_to=""
     step_has_read_only_cache=0
     step_read_only_cache=""
+    step_has_cache=0
+    step_cache=""
+    step_has_cache_disabled=0
+    step_cache_disabled=""
+    step_has_cache_read_only=0
+    step_cache_read_only=""
   }
 
   finalize_job() {
@@ -451,7 +536,7 @@ check_file() {
                     trim "${no_comment#*:}"
                     val="$REPLY"
                     if [[ "$val" =~ ^[\|\>][+-]?[0-9]*$ ]]; then
-                      if [ "$key" = "cache-to" ]; then
+                      if [ "$key" = "cache-to" ] || [ "$key" = "cache" ] || [ "$key" = "cache-disabled" ] || [ "$key" = "cache-read-only" ]; then
                         record_with_entry "$key" "<block-scalar>"
                       fi
                       in_block_scalar=1
@@ -574,4 +659,4 @@ if [ "$fail" -ne 0 ]; then
 fi
 
 echo "workflow cache isolation check passed ✓"
-echo "  - checked ${checked_files} workflows (${checked_pr_jobs} PR-checkout jobs under workflow_dispatch/pull_request_target): all Buildx, Bun, and .NET caches are isolated"
+echo "  - checked ${checked_files} workflows (${checked_pr_jobs} PR-checkout jobs under workflow_dispatch/pull_request_target): all Buildx, Bun, .NET, actions/cache, setup-action, and Gradle caches are isolated"
