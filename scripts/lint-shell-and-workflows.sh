@@ -32,6 +32,8 @@ shell_scripts=(
   scripts/check-workflow-timeouts.sh
   scripts/install-git-hooks.sh
   scripts/lint-shell-and-workflows.sh
+  scripts/looping-apply-verification.sh
+  scripts/test-looping-apply-verification.sh
   scripts/looping-validate-triage.sh
   scripts/sync-main-ruleset.sh
   .githooks/commit-msg
@@ -59,4 +61,7 @@ bash "$ROOT/scripts/test-check-dockerfile-pinning.sh"
 echo "Running workflow concurrency regression tests..."
 bash "$ROOT/scripts/test-check-workflow-concurrency.sh"
 
-echo "shellcheck, actionlint, action pinning, Dockerfile pinning, and workflow concurrency checks passed"
+echo "Running looping verification verdict regression tests..."
+bash "$ROOT/scripts/test-looping-apply-verification.sh"
+
+echo "shellcheck, actionlint, action pinning, Dockerfile pinning, workflow concurrency, and looping verdict checks passed"
