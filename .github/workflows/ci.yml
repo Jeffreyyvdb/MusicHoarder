@@ -195,9 +195,14 @@ jobs:
       - name: Lint, type check, test and build (side by side)
         run: scripts/ci-checks.sh
 
+      # 120 since 2026-12-21: the 90 s budget was set when the frontend had 106 test files
+      # (45cfd3e5). Main now has 362 test files (~3,340 tests), and scripts/ci-checks.sh runs ~103 s
+      # locally on a 4-core runner (with lint/check + build and test in parallel), so PR #1356 went
+      # over at 92 s with every check passing and no measurable slowdown vs main. 120 s leaves room
+      # for runner variance while still catching a real regression.
       - uses: ./.github/actions/budget
         with:
-          seconds: 90
+          seconds: 120
 
   invariants:
     # The exhaustive and state-space invariant checkers (MusicHoarder.Api.Tests/Invariants and the
