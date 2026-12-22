@@ -6,9 +6,11 @@
 
 import { createSubscriber } from 'svelte/reactivity';
 import { coverThumbUrl, toPlayerSong, type ApiSong } from '#lib/api-client.ts';
-import { formatOf } from '#lib/audio-formats.ts';
+import { formatOf, transcodedStreamUrl } from '#lib/audio-formats.ts';
+import { DOWNLOAD_QUALITY_STORAGE_KEY, readDownloadQuality } from '#lib/download-quality.ts';
 import {
   canRetryFailedDownloads,
+  deviceStorage,
   downloadsPlugin,
   EMPTY_DOWNLOADS,
   FAVOURITES_COLLECTION_ID,
@@ -23,7 +25,8 @@ import {
   type DownloadState
 } from '#lib/native/downloads.ts';
 import { hasMethod } from '#lib/native/shell.ts';
-import { playerStore } from '#lib/stores/player.svelte.ts';
+import type { StreamQuality } from '#lib/playback-quality.ts';
+import { playerStore, type PlayerSong } from '#lib/stores/player.svelte.ts';
 
 export { FAVOURITES_COLLECTION_ID, PICKED_COLLECTION_ID };
 
@@ -321,9 +324,35 @@ function handleChanged(raw: unknown): void {
   applyDelta(delta);
 }
 
+/** What the user picked, for the songs that are not on the phone yet. */
+let quality = $state<StreamQuality>(readDownloadQuality());
+/** Whether this app build can keep anything but the original. */
+let picksQuality = $state(false);
+
+/**
+ * How `song` is kept in `wanted` quality: the version, and about how big it is. A song that is
+ * already as small as the compressed version would be is kept as it is.
+ */
+function versionOf(song: ApiSong, playable: PlayerSong, wanted: StreamQuality) {
+  const { url, converted } = playerStore.sourceFor(playable);
+  const seconds = song.durationSeconds ?? 0;
+  const original = {
+    url,
+    source: undefined,
+    extension: converted ? 'wav' : (formatOf(song.extension) ?? ''),
+    bytes: converted ? seconds * WAV_BYTES_PER_SECOND : song.fileSizeBytes
+  };
+  if (wanted === 'original' || !picksQuality || seconds <= 0) return original;
+  const bytes = seconds * wanted * 125; // kbit/s to bytes per second
+  if (bytes >= original.bytes) return original;
+  // AAC on both platforms: every phone the app runs on plays it from a file.
+  const source = transcodedStreamUrl(playable.streamUrl, 'aac', wanted, false);
+  return { url, source, extension: 'm4a', bytes };
+}
+
 function request(song: ApiSong, fallbackArtist: string): DownloadRequest {
   const playable = toPlayerSong(song, fallbackArtist);
-  const { url, converted } = playerStore.sourceFor(playable);
+  const { url, source, extension } = versionOf(song, playable, quality);
   const absolute = (path: string) => new URL(path, location.href).href;
   const cover = coverThumbUrl(playable.coverUrl, 512);
   return {
@@ -334,7 +363,8 @@ function request(song: ApiSong, fallbackArtist: string): DownloadRequest {
     album: playable.album ?? '',
     artwork: cover ? absolute(cover) : null,
     duration: song.durationSeconds ?? null,
-    extension: converted ? 'wav' : (formatOf(song.extension) ?? '')
+    extension,
+    ...(source ? { source: absolute(source) } : {})
   };
 }
 
@@ -388,6 +418,7 @@ export const downloadsStore = {
     }
     try {
       await ask('open', { owner: `${location.origin}|${userId}` });
+      picksQuality = (await deviceStorage()).compressed;
     } catch (err) {
       account = null;
       if (options?.force) throw err;
@@ -416,12 +447,28 @@ export const downloadsStore = {
     return slot.value;
   },
 
+  /** False on an app build that only keeps originals. */
+  get picksQuality(): boolean {
+    return picksQuality;
+  },
+  /** The quality new downloads are kept in. Songs that are already here stay as they are. */
+  get quality(): StreamQuality {
+    return picksQuality ? quality : 'original';
+  },
+  setQuality(next: StreamQuality): void {
+    quality = next;
+    try {
+      localStorage.setItem(DOWNLOAD_QUALITY_STORAGE_KEY, String(next));
+    } catch {
+      // Quota or privacy mode: remembered for this page only.
+    }
+  },
+
   /** About how much room these songs take. A converted one is stored as WAV, whatever it was. */
-  sizeOf(songs: readonly ApiSong[]): number {
+  sizeOf(songs: readonly ApiSong[], wanted: StreamQuality = quality): number {
     let bytes = 0;
     for (const song of songs) {
-      const { converted } = playerStore.sourceFor(toPlayerSong(song, fallbackArtistOf(song)));
-      bytes += converted ? (song.durationSeconds ?? 0) * WAV_BYTES_PER_SECOND : song.fileSizeBytes;
+      bytes += versionOf(song, toPlayerSong(song, fallbackArtistOf(song)), wanted).bytes;
     }
     return bytes;
   },

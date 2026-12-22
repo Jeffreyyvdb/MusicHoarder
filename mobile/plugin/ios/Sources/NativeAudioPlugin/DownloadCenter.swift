@@ -629,7 +629,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
 
     private func wanted() -> Set<DownloadJob> {
         guard let store else { return [] }
-        let songs = store.manifest.waiting.map { DownloadJob.song(owner: store.owner, id: $0.id, url: $0.url) }
+        let songs = store.manifest.waiting.map { DownloadJob.song(owner: store.owner, id: $0.id, url: $0.address) }
         return Set(songs + store.missingArt().map { DownloadJob.art(owner: store.owner, cover: $0) })
     }
 
@@ -638,7 +638,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
         switch job {
         case .song(_, let id, let url):
             guard let song = store.manifest.songs[id] else { return false }
-            return song.state == .waiting && song.url == url
+            return song.state == .waiting && song.address == url
         case .art(_, let cover):
             return store.localArt(for: cover) == nil && store.missingArt().contains(cover)
         }
@@ -845,8 +845,8 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
                 ) {
                 case .accept:
                     try store.take(location, song: id, from: url)
-                    if let file = store.localAudio(for: url) {
-                        insertReadyAudio(file, for: url)
+                    if let stream = store.manifest.songs[id]?.url, let file = store.localAudio(for: stream) {
+                        insertReadyAudio(file, for: stream)
                     }
                     // A start that did not know this one was done may have asked again.
                     if let other = active[job], other.taskIdentifier != downloadTask.taskIdentifier {

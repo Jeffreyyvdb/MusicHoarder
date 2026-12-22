@@ -10,6 +10,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -85,6 +86,13 @@ final class DownloadManifest {
 
         long bytes;
 
+        /**
+         * Where the file comes from when that is not {@code url}: a smaller, compressed version of
+         * the song. The player still finds it by {@code url}.
+         */
+        @Nullable
+        String source;
+
         Song(
             int id,
             String url,
@@ -96,6 +104,16 @@ final class DownloadManifest {
             String fileExtension
         ) {
             this(id, url, title, artist, album, artwork, duration, safeExtension(fileExtension), State.WAITING, null, 0L);
+        }
+
+        Song from(@Nullable String source) {
+            this.source = source;
+            return this;
+        }
+
+        /** What a transfer asks for, and answers to. */
+        String address() {
+            return source == null ? url : source;
         }
 
         Song(
@@ -125,7 +143,11 @@ final class DownloadManifest {
         }
 
         Song copy() {
-            return new Song(id, url, title, artist, album, artwork, duration, fileExtension, state, failure, bytes);
+            return withExtension(fileExtension);
+        }
+
+        Song withExtension(String extension) {
+            return new Song(id, url, title, artist, album, artwork, duration, extension, state, failure, bytes).from(source);
         }
 
         String fileName() {
@@ -149,6 +171,7 @@ final class DownloadManifest {
             JSONObject obj = new JSONObject();
             obj.put("id", id);
             obj.put("url", url);
+            if (source != null) obj.put("source", source);
             obj.put("title", title);
             obj.put("artist", artist);
             obj.put("album", album);
@@ -178,7 +201,8 @@ final class DownloadManifest {
             State state = State.fromWire(obj.optString("state", "waiting"));
             Failure failure = obj.isNull("failure") ? null : Failure.fromWire(obj.optString("failure", null));
             long bytes = Math.max(0L, obj.optLong("bytes", 0L));
-            return new Song(id, url, title, artist, album, artwork, duration, ext, state, failure, bytes);
+            String source = obj.isNull("source") ? null : obj.optString("source", null);
+            return new Song(id, url, title, artist, album, artwork, duration, ext, state, failure, bytes).from(source);
         }
     }
 
@@ -281,18 +305,24 @@ final class DownloadManifest {
     /**
      * Keep {@code collection}, holding exactly these songs, or these as well when {@code appending}.
      * Asking again is how a changed playlist is brought up to date and a failed song retried: what
-     * is here already stays. Returns the filenames nothing names any more.
+     * is here already stays, in the quality it was downloaded in. Returns the filenames nothing
+     * names any more.
      */
     List<String> keep(Collection collection, List<Song> wanted, boolean appending) {
         List<String> obsolete = new ArrayList<>();
         for (Song song : wanted) {
             Song held = songs.get(song.id);
-            if (held == null || !held.url.equals(song.url) || !held.fileExtension.equals(song.fileExtension)) {
+            boolean stays = held != null
+                && held.url.equals(song.url)
+                && (Objects.equals(held.source, song.source)
+                    ? held.fileExtension.equals(song.fileExtension)
+                    : held.state == State.READY);
+            if (!stays) {
                 if (held != null) obsolete.add(held.fileName());
                 songs.put(song.id, song.copy());
                 continue;
             }
-            Song updated = song.copy();
+            Song updated = song.withExtension(held.fileExtension).from(held.source);
             updated.state = held.state == State.READY ? State.READY : State.WAITING;
             updated.failure = null;
             updated.bytes = held.bytes;
@@ -346,7 +376,7 @@ final class DownloadManifest {
 
     void arrived(int id, String url, long bytes) {
         Song song = songs.get(id);
-        if (song == null || !song.url.equals(url)) return;
+        if (song == null || !song.address().equals(url)) return;
         song.state = State.READY;
         song.failure = null;
         song.bytes = Math.max(0L, bytes);
@@ -354,7 +384,7 @@ final class DownloadManifest {
 
     void failed(int id, String url, Failure failure) {
         Song song = songs.get(id);
-        if (song == null || !song.url.equals(url) || song.state != State.WAITING) return;
+        if (song == null || !song.address().equals(url) || song.state != State.WAITING) return;
         song.state = State.FAILED;
         song.failure = failure;
     }

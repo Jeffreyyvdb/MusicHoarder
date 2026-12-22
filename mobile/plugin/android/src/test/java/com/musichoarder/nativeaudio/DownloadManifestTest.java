@@ -75,6 +75,30 @@ public class DownloadManifestTest {
     }
 
     @Test
+    public void keep_leaves_a_ready_song_in_its_quality_and_changes_one_that_is_not_here() {
+        DownloadManifest manifest = new DownloadManifest();
+        DownloadManifest.Song original = song(1, "flac");
+        String source = original.url + "?format=aac&bitrate=320";
+        manifest.keep(collection("a", 1, 2), Arrays.asList(original, song(2, "flac")), false);
+        manifest.arrived(1, original.url, 4096L);
+
+        manifest.keep(
+            collection("a", 1, 2),
+            Arrays.asList(song(1, "m4a").from(source), song(2, "m4a").from(source)),
+            false
+        );
+
+        assertEquals("1.flac", manifest.song(1).fileName());
+        assertEquals(DownloadManifest.State.READY, manifest.song(1).state);
+        assertEquals("2.m4a", manifest.song(2).fileName());
+        assertEquals(source, manifest.waiting().get(0).address());
+        manifest.arrived(2, manifest.song(2).url, 10L); // an old transfer of the original
+        assertEquals(DownloadManifest.State.WAITING, manifest.song(2).state);
+        manifest.arrived(2, source, 10L);
+        assertEquals(DownloadManifest.State.READY, manifest.song(2).state);
+    }
+
+    @Test
     public void keep_appending_merges_without_duplicates() {
         DownloadManifest manifest = new DownloadManifest();
         manifest.keep(collection("songs", 1), Collections.singletonList(song(1, "flac")), true);

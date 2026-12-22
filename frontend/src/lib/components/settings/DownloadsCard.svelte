@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DownloadQualityRows from './DownloadQualityRows.svelte';
   import SwitchRow from './SwitchRow.svelte';
   import { offlineStore } from '#lib/stores/offline.svelte.ts';
   import { offlineSync } from '#lib/stores/offline-sync.svelte.ts';
@@ -15,6 +16,7 @@
   import { recoverDownloadAuth } from '#lib/download-auth-recovery.ts';
   import { dominantLibraryFailure, formatSongCount } from '#lib/download-status.ts';
   import { formatBytesShort } from '#lib/formatters.ts';
+  import { formatStreamQuality } from '#lib/playback-quality.ts';
   import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
   import { playlistsStore } from '#lib/stores/playlists.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
@@ -59,6 +61,7 @@
     })
   );
 
+  let qualityOpen = $state(false);
   let removeAllOpen = $state(false);
   let pendingRemove = $state<DownloadCollectionRow | null>(null);
   let removeOneOpen = $state(false);
@@ -148,6 +151,21 @@
         disabled={offlineStore.active}
         onCheckedChange={(value) => offlineSync.setPreference('videos', value)}
       />
+    {/if}
+    {#if downloadsStore.picksQuality}
+      <GroupedList.Row
+        label="Download quality"
+        sublabel="For new downloads. Music already on this phone stays as it is."
+        value={formatStreamQuality(downloadsStore.quality)}
+        chevron
+        disclosure={{ open: qualityOpen, controls: 'download-quality-options' }}
+        onclick={() => (qualityOpen = !qualityOpen)}
+      />
+      {#if qualityOpen}
+        <div id="download-quality-options">
+          <DownloadQualityRows class="pl-8" />
+        </div>
+      {/if}
     {/if}
     <GroupedList.Row label={summaryLabel} sublabel={summarySublabel}>
       {#snippet trailing()}

@@ -491,7 +491,7 @@ final class DownloadCenter {
             List<DownloadManifest.Song> waiting = store.manifest().waiting();
             if (!waiting.isEmpty()) {
                 DownloadManifest.Song next = waiting.get(0);
-                return WorkItem.song(generation, store.owner(), next.id, next.url, store.tmpDir());
+                return WorkItem.song(generation, store.owner(), next.id, next.address(), store.tmpDir());
             }
             Set<String> missingArt = store.missingArt();
             for (String cover : missingArt) {
@@ -511,8 +511,9 @@ final class DownloadCenter {
             }
             try {
                 store.take(tempFile, item.songId, item.url);
-                File file = store.localAudio(item.url);
-                if (file != null) insertReadyAudio(file, item.url);
+                DownloadManifest.Song song = store.manifest().song(item.songId);
+                File file = song == null ? null : store.localAudio(song.url);
+                if (file != null) insertReadyAudio(file, song.url);
                 deltaAccumulator.recordSongChanged(item.songId);
                 updateWaitsForWifiFlag();
                 postFilesChanged(false);

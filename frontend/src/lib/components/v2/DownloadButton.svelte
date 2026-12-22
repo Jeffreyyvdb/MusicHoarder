@@ -27,7 +27,7 @@
     summarizeCollectionFailures
   } from '#lib/download-status.ts';
   import { formatBytesShort } from '#lib/formatters.ts';
-  import { freeDeviceBytes, type DownloadCollection } from '#lib/native/downloads.ts';
+  import { deviceStorage, type DownloadCollection } from '#lib/native/downloads.ts';
   import DownloadSizeSheet from './DownloadSizeSheet.svelte';
   import { offlineStore } from '#lib/stores/offline.svelte.ts';
   import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
@@ -113,7 +113,7 @@
   /** Downloads what is missing, after showing its size when that is a lot. */
   async function startDownload(retrying: boolean) {
     const plan = planDownload(songs, downloadsStore.library, downloadsStore.sizeOf);
-    const freeBytes = await freeDeviceBytes();
+    const { freeBytes } = await deviceStorage();
     if (needsSizeCheck(plan.bytes, freeBytes)) {
       sizeCheck = { plan, freeBytes, retrying };
       sizeOpen = true;
@@ -420,7 +420,7 @@
       title={collection.title}
       {plan}
       {freeBytes}
-      onDownload={() => void keepCollection(retrying, plan.bytes)}
+      onDownload={(bytes) => void keepCollection(retrying, bytes)}
     />
   {/if}
 

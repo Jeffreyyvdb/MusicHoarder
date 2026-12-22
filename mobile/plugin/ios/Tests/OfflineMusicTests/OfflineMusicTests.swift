@@ -587,6 +587,38 @@ final class OfflineMusicTests: XCTestCase {
         XCTAssertFalse(DownloadStore.isOutOfSpaceError(missingFile))
     }
 
+    func testACompressedSongIsFetchedFromItsSourceAndFoundByItsStreamAddress() throws {
+        let source = url(1) + "?format=aac&bitrate=320"
+        let small = DownloadSong(id: 1, url: url(1), title: "", artist: "", album: "", artwork: nil,
+                                 duration: nil, fileExtension: "m4a", source: source)
+        let first = store()
+        try first.keep(album("a"), songs: [small], appending: false)
+        XCTAssertEqual(first.manifest.waiting.map(\.address), [source])
+
+        try deliver(1, to: first) // an old transfer of the original: not what is wanted now
+        XCTAssertNil(first.localAudio(for: url(1)))
+        try deliver(1, to: first, from: source)
+        XCTAssertEqual(first.localAudio(for: url(1))?.pathExtension, "m4a")
+        try first.flushIfNeeded()
+        XCTAssertEqual(store().localAudio(for: url(1))?.pathExtension, "m4a")
+
+        // Asked for again in another quality: what is here stays.
+        try first.keep(album("a"), songs: [song(1), song(2)], appending: false)
+        XCTAssertEqual(first.localAudio(for: url(1))?.pathExtension, "m4a")
+        XCTAssertEqual(first.manifest.waiting.map(\.id), [2])
+    }
+
+    func testChangingTheQualityAppliesToSongsThatAreNotHereYet() throws {
+        let first = store()
+        try first.keep(album("a"), songs: [song(1)], appending: false)
+        try first.failed(song: 1, from: url(1), because: .network)
+        let small = DownloadSong(id: 1, url: url(1), title: "", artist: "", album: "", artwork: nil,
+                                 duration: nil, fileExtension: "m4a", source: url(1) + "?format=aac&bitrate=128")
+        try first.keep(album("a"), songs: [small], appending: false)
+        XCTAssertEqual(first.manifest.waiting.map(\.fileName), ["1.m4a"])
+        XCTAssertEqual(first.manifest.waiting.map(\.address), [url(1) + "?format=aac&bitrate=128"])
+    }
+
     func testAFileErrorOnlyMeansAFullPhoneWhenThereIsNoRoom() {
         let noSpace = NSError(domain: NSPOSIXErrorDomain, code: Int(ENOSPC))
         let plenty: Int64 = 149_000_000_000

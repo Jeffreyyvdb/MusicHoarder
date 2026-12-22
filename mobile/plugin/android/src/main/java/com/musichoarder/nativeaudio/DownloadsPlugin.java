@@ -261,6 +261,7 @@ public class DownloadsPlugin extends Plugin {
     @PluginMethod
     public void storage(PluginCall call) {
         JSObject payload = new JSObject();
+        payload.put("compressed", true); // this build downloads a song from its `source`
         payload.put("freeBytes", getContext().getNoBackupFilesDir().getUsableSpace());
         call.resolve(payload);
     }
@@ -450,6 +451,6 @@ public class DownloadsPlugin extends Plugin {
             artwork,
             duration,
             raw.optString("extension", "")
-        );
+        ).from(raw.isNull("source") ? null : webAddress(raw.optString("source", null)));
     }
 }

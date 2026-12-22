@@ -250,13 +250,13 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     /// The room left on the phone, for the page to show before a long download. No `freeBytes`
-    /// when iOS does not say.
+    /// when iOS does not say. `compressed`: this build downloads a song from its `source`.
     @objc func storage(_ call: CAPPluginCall) {
         payloadQueue.async {
             let free = DownloadCenter.freeBytes()
             DispatchQueue.main.async {
-                guard let free else { return call.resolve([:]) }
-                call.resolve(["freeBytes": Double(free)])
+                guard let free else { return call.resolve(["compressed": true]) }
+                call.resolve(["compressed": true, "freeBytes": Double(free)])
             }
         }
     }
@@ -404,6 +404,6 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin {
             id: id, url: url, title: raw["title"] as? String ?? "",
             artist: raw["artist"] as? String ?? "", album: raw["album"] as? String ?? "",
             artwork: webAddress(raw["artwork"]), duration: (raw["duration"] as? NSNumber)?.doubleValue,
-            fileExtension: raw["extension"] as? String ?? "")
+            fileExtension: raw["extension"] as? String ?? "", source: webAddress(raw["source"]))
     }
 }

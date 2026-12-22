@@ -4,23 +4,32 @@
   import { Button } from '#lib/components/ui/button/index.ts';
   import { formatSongCount, type DownloadPlan } from '#lib/download-status.ts';
   import { formatBytesShort } from '#lib/formatters.ts';
+  import DownloadQualityRows from '#lib/components/settings/DownloadQualityRows.svelte';
+  import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
 
-  // Asked before a download that takes a lot of room: how big it is, and whether it fits.
+  // Asked before a download that takes a lot of room: how big it is in each quality, and whether
+  // it fits.
   type Props = {
     open: boolean;
     title: string;
     plan: DownloadPlan;
     /** Null when the app does not say. */
     freeBytes: number | null;
-    onDownload: () => void;
+    onDownload: (bytes: number) => void;
   };
   let { open = $bindable(), title, plan, freeBytes, onDownload }: Props = $props();
 
-  const fits = $derived(freeBytes === null || plan.bytes <= freeBytes);
+  // Follows the choice made here; `plan.bytes` is the size when the sheet opened.
+  const bytes = $derived(
+    downloadsStore.picksQuality
+      ? downloadsStore.sizeOf(plan.songs, downloadsStore.quality)
+      : plan.bytes
+  );
+  const fits = $derived(freeBytes === null || bytes <= freeBytes);
 
   function download() {
     open = false;
-    onDownload();
+    onDownload(bytes);
   }
 </script>
 
@@ -40,7 +49,7 @@
       </div>
       <div class="min-w-0">
         <h3 class="text-headline text-foreground tabular-nums">
-          About {formatBytesShort(plan.bytes)}
+          About {formatBytesShort(bytes)}
         </h3>
         <p class="text-footnote text-muted-foreground mt-1 leading-relaxed tabular-nums">
           {formatSongCount(plan.songs.length)} to download over Wi-Fi.
@@ -52,6 +61,14 @@
         </p>
       </div>
     </div>
+
+    {#if downloadsStore.picksQuality}
+      <div class="bg-card overflow-hidden rounded-xl">
+        <DownloadQualityRows
+          detail={(quality) => formatBytesShort(downloadsStore.sizeOf(plan.songs, quality))}
+        />
+      </div>
+    {/if}
 
     <div class="flex flex-col gap-2">
       <Button variant="default" size="pill" class="w-full" onclick={download}>
