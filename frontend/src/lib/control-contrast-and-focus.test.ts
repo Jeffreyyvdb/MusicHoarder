@@ -5,7 +5,9 @@ import { parse, type AtRule, type Container, type Rule } from 'postcss';
 import { parse as parseSvelte } from 'svelte/compiler';
 import { render } from 'svelte/server';
 import { describe, expect, it } from 'vitest';
+import Badge from './components/ui/badge/badge.svelte';
 import Button from './components/ui/button/button.svelte';
+import GroupedListRow from './components/ui/grouped-list/grouped-list-row.svelte';
 import Input from './components/ui/input/input.svelte';
 import InputGroup from './components/ui/input-group/input-group.svelte';
 import SearchField from './components/ui/search-field/search-field.svelte';
@@ -187,13 +189,13 @@ describe('shared control primitives render semantic borders and focus rings', ()
     const input = render(Input, { props: { type: 'email' } }).body;
     expect(input).toContain('border-control-border');
     expect(input).toContain('focus-visible:border-ring');
-    expect(input).toContain('aria-invalid:border-destructive');
+    expect(input).toContain('aria-invalid:border-border-destructive');
     expect(input).not.toContain('border-transparent');
 
     const textarea = render(Textarea).body;
     expect(textarea).toContain('border-control-border');
     expect(textarea).toContain('focus-visible:border-ring');
-    expect(textarea).toContain('aria-invalid:border-destructive');
+    expect(textarea).toContain('aria-invalid:border-border-destructive');
     expect(textarea).not.toContain('border-transparent');
 
     const inputGroup = render(InputGroup).body;
@@ -214,10 +216,12 @@ describe('shared control primitives render semantic borders and focus rings', ()
   });
 
   it('applies border-control-border and focus-ring on Button (bordered) and Toggle (outline)', () => {
+    const borderBorderTokenRe = /(?:^|[\s"':])border-border(?=$|[\s"'])/;
+
     const borderedButton = render(Button, { props: { variant: 'bordered' } }).body;
     expect(borderedButton).toContain('border-control-border');
     expect(borderedButton).toContain('focus-ring');
-    expect(borderedButton).not.toContain('border-border');
+    expect(borderedButton).not.toMatch(borderBorderTokenRe);
     expect(borderedButton).not.toContain('border-transparent');
 
     const borderedLink = render(Button, {
@@ -225,13 +229,13 @@ describe('shared control primitives render semantic borders and focus rings', ()
     }).body;
     expect(borderedLink).toContain('border-control-border');
     expect(borderedLink).toContain('focus-ring');
-    expect(borderedLink).not.toContain('border-border');
+    expect(borderedLink).not.toMatch(borderBorderTokenRe);
     expect(borderedLink).not.toContain('border-transparent');
 
     const outlineToggle = render(Toggle, { props: { variant: 'outline' } }).body;
     expect(outlineToggle).toContain('border-control-border');
     expect(outlineToggle).toContain('focus-ring');
-    expect(outlineToggle).not.toContain('border-border');
+    expect(outlineToggle).not.toMatch(borderBorderTokenRe);
   });
 
   it('migrates all six feature outlined controls onto Button bordered without border-border on interactive controls', () => {
@@ -372,6 +376,123 @@ describe('shared control primitives render semantic borders and focus rings', ()
     expect(commandItemSrc).toContain('data-selected:ring-2');
     expect(commandItemSrc).toContain('data-selected:ring-inset');
     expect(commandItemSrc).toContain('data-selected:ring-ring');
+  });
+
+  it('renders solid border-border-destructive and ring-ring-destructive without translucent aria-invalid modifiers across all eight UI primitives', () => {
+    const translucentAriaInvalidRe = /aria-invalid[^\s"']*:(?:border|ring)-[^\s"']*\/[\d[]/;
+
+    const input = render(Input, { props: { type: 'email', 'aria-invalid': true } }).body;
+    expect(input).toContain('aria-invalid:border-border-destructive');
+    expect(input).toContain('aria-invalid:ring-ring-destructive');
+    expect(input).toContain('focus-ring');
+    expect(input).toContain('focus-visible:border-ring');
+    expect(input).not.toMatch(translucentAriaInvalidRe);
+
+    const textarea = render(Textarea, { props: { 'aria-invalid': true } }).body;
+    expect(textarea).toContain('aria-invalid:border-border-destructive');
+    expect(textarea).toContain('aria-invalid:ring-ring-destructive');
+    expect(textarea).toContain('focus-ring');
+    expect(textarea).toContain('focus-visible:border-ring');
+    expect(textarea).not.toMatch(translucentAriaInvalidRe);
+
+    const sw = render(Switch, { props: { checked: false, 'aria-invalid': true } }).body;
+    expect(sw).toContain('aria-invalid:border-border-destructive!');
+    expect(sw).toContain('aria-invalid:ring-ring-destructive');
+    expect(sw).toContain('focus-ring');
+    expect(sw).not.toMatch(translucentAriaInvalidRe);
+
+    const button = render(Button, { props: { 'aria-invalid': true } }).body;
+    expect(button).toContain('aria-invalid:border-border-destructive');
+    expect(button).toContain('aria-invalid:ring-ring-destructive');
+    expect(button).toContain('focus-ring');
+    expect(button).not.toMatch(translucentAriaInvalidRe);
+
+    const inputGroup = render(InputGroup).body;
+    expect(inputGroup).toContain('has-[[data-slot][aria-invalid=true]]:border-border-destructive');
+    expect(inputGroup).toContain('has-[[data-slot][aria-invalid=true]]:ring-ring-destructive');
+    expect(inputGroup).toContain('has-[[data-slot=input-group-control]:focus-visible]:border-ring');
+    expect(inputGroup).not.toMatch(translucentAriaInvalidRe);
+
+    const badge = render(Badge, { props: { 'aria-invalid': true } }).body;
+    expect(badge).toContain('aria-invalid:border-border-destructive');
+    expect(badge).toContain('aria-invalid:ring-ring-destructive');
+    expect(badge).toContain('focus-ring');
+    expect(badge).not.toMatch(translucentAriaInvalidRe);
+
+    const toggle = render(Toggle, { props: { 'aria-invalid': true } }).body;
+    expect(toggle).toContain('aria-invalid:border-border-destructive');
+    expect(toggle).toContain('aria-invalid:ring-ring-destructive');
+    expect(toggle).toContain('focus-ring');
+    expect(toggle).not.toMatch(translucentAriaInvalidRe);
+
+    const groupedRow = render(GroupedListRow, { props: { label: 'Server' } }).body.replaceAll(
+      '&quot;',
+      '"'
+    );
+    expect(groupedRow).toContain(
+      'has-[:is(input,textarea)[aria-invalid="true"]]:ring-ring-destructive'
+    );
+    expect(groupedRow).toContain(
+      'has-[:is(input,textarea)[aria-invalid="true"]:focus-visible]:ring-ring'
+    );
+    expect(groupedRow).not.toMatch(translucentAriaInvalidRe);
+  });
+});
+
+describe('semantic --border-destructive and --ring-destructive contrast (WCAG 2.2 SC 1.4.11)', () => {
+  it('exposes --color-border-destructive and --color-ring-destructive in @theme inline', () => {
+    expect(tokens.theme['--color-border-destructive']).toBe('var(--border-destructive)');
+    expect(tokens.theme['--color-ring-destructive']).toBe('var(--ring-destructive)');
+  });
+
+  it('defines --border-destructive across all themes while keeping --destructive fill at #cc272e', () => {
+    expect(tokens.light['--border-destructive']).toBe('#cc272e');
+    expect(tokens.dark['--border-destructive']).toBe('#ff6961');
+    expect(tokens.lightHighContrast['--border-destructive']).toBe('#9f0f1a');
+    expect(tokens.darkHighContrast['--border-destructive']).toBe('#ff8a82');
+    expect(tokens.nowPlaying['--border-destructive']).toBe('#ffc2be');
+
+    expect(tokens.light['--destructive']).toBe('#cc272e');
+    expect(tokens.dark['--destructive']).toBe('#cc272e');
+    expect(
+      contrastRatio(tokens.light['--destructive'], tokens.light['--destructive-foreground'])
+    ).toBeGreaterThanOrEqual(5.38);
+    expect(
+      contrastRatio(tokens.dark['--destructive'], tokens.dark['--destructive-foreground'])
+    ).toBeGreaterThanOrEqual(5.38);
+  });
+
+  it.each([
+    ['light', tokens.light, 4.82],
+    ['dark', tokens.dark, 4.94],
+    ['light prefers-contrast: more', tokens.lightHighContrast, 7.35],
+    ['dark prefers-contrast: more', tokens.darkHighContrast, 6.11]
+  ])(
+    'clears >= 3.0:1 for --border-destructive and --ring-destructive across all surfaces in %s mode',
+    (_label, themeTokens, minExpected) => {
+      const border = themeTokens['--border-destructive'];
+      const ring = themeTokens['--ring-destructive'];
+      expect(border).toBeDefined();
+      expect(ring).toBeDefined();
+
+      for (const surface of ['--background', '--background-grouped', '--card', '--card-elevated']) {
+        const surfaceColor = themeTokens[surface];
+        expect(surfaceColor).toBeDefined();
+        expect(contrastRatio(border, surfaceColor)).toBeGreaterThanOrEqual(3.0);
+        expect(contrastRatio(border, surfaceColor)).toBeGreaterThanOrEqual(minExpected);
+        expect(contrastRatio(ring, surfaceColor)).toBeGreaterThanOrEqual(3.0);
+        expect(contrastRatio(ring, surfaceColor)).toBeGreaterThanOrEqual(minExpected);
+      }
+    }
+  );
+
+  it('clears >= 3.0:1 in Now Playing vibrancy mode against black and dim floor', () => {
+    const border = tokens.nowPlaying['--border-destructive'];
+    const ring = tokens.nowPlaying['--ring-destructive'];
+    for (const surface of [tokens.nowPlaying['--background'], '#464646']) {
+      expect(contrastRatio(border, surface)).toBeGreaterThanOrEqual(3.0);
+      expect(contrastRatio(ring, surface)).toBeGreaterThanOrEqual(3.0);
+    }
   });
 });
 

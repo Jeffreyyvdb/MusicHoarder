@@ -20,9 +20,18 @@ describe('GroupedList.Row', () => {
     expect(decoded).toContain('has-[:is(input,textarea):focus-visible]:ring-ring');
     expect(decoded).toContain('has-[:is(input,textarea):focus-visible]:ring-2');
     expect(decoded).toContain('has-[:is(input,textarea):focus-visible]:ring-inset');
-    expect(decoded).toContain('has-[:is(input,textarea)[aria-invalid="true"]]:ring-destructive');
+    expect(decoded).toContain(
+      'has-[:is(input,textarea)[aria-invalid="true"]]:ring-ring-destructive'
+    );
     expect(decoded).toContain('has-[:is(input,textarea)[aria-invalid="true"]]:ring-1');
     expect(decoded).toContain('has-[:is(input,textarea)[aria-invalid="true"]]:ring-inset');
+    expect(decoded).toContain(
+      'has-[:is(input,textarea)[aria-invalid="true"]:focus-visible]:ring-ring'
+    );
+    expect(decoded).not.toContain(
+      'has-[:is(input,textarea)[aria-invalid="true"]]:ring-destructive'
+    );
+    expect(decoded).not.toMatch(/aria-invalid[^\s"']*:(?:border|ring)-[^\s"']*\/[\d[]/);
   });
 
   it('omits aria-expanded and aria-controls when disclosure is not provided', () => {
