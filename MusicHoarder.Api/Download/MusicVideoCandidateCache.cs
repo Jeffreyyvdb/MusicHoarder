@@ -22,8 +22,9 @@ public record CachedVideoCandidate(
     long? EstimatedBytes,
     bool SquareSource);
 
-/// <summary>A song's candidates and when they were searched.</summary>
-public record VideoCandidateList(IReadOnlyList<CachedVideoCandidate> Candidates, DateTime SearchedAtUtc);
+/// <summary>A song's candidates and when they were searched. <paramref name="Refusal"/> is why YouTube or yt-dlp did not answer, null when it did.</summary>
+public record VideoCandidateList(
+    IReadOnlyList<CachedVideoCandidate> Candidates, DateTime SearchedAtUtc, string? Refusal = null);
 
 /// <summary>
 /// Remembers each song's music-video candidates in <see cref="SongVideoCandidateSet"/>, so the picker
@@ -41,18 +42,20 @@ public class MusicVideoCandidateCache(
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    /// <summary>What a search that found nothing is recorded as; see <see cref="SearchAsync"/>.</summary>
+    /// <summary>What an answered search with no plausible candidate is recorded as; see <see cref="SearchAsync"/>.</summary>
     public const string NoCandidatesError = "the search found no candidates";
 
     /// <summary>
     /// How candidates are ranked. A stored list carries the scores and the order of the ranking that
     /// searched it, so a change to <see cref="MusicVideoCandidateRanker.ScoreCandidate"/> that should reach
     /// stored lists bumps this: every list then fails <see cref="IsServable"/> and is searched again
-    /// (the picker on open, the prefetch for recent songs), keeping the probes already measured.
+    /// (the picker on open, the prefetch at its <c>MusicVideoReRankBatchSize</c> pace), keeping the
+    /// probes already measured.
     /// 2: a candidate must name one of the song's artists, and title tokens match whole words
     ///    including 1- and 2-character tokens (lists from before carry no version).
+    /// 3: the artist's own verified channel earns what "official video" in the title does.
     /// </summary>
-    internal const int RankingVersion = 2;
+    internal const int RankingVersion = 3;
 
     /// <summary>
     /// The search a list answers: what <see cref="IMusicVideoDownloader.SuggestAsync"/> is given about
@@ -63,11 +66,30 @@ public class MusicVideoCandidateCache(
         QueryKeyFor(song.Artist, song.Title, song.DurationMs, song.DurationSeconds);
 
     /// <summary>The same key from just the fields it reads, for a pass over the whole library that loads no more.</summary>
-    internal static string QueryKeyFor(string? artist, string? title, int? durationMs, int? durationSeconds)
+    internal static string QueryKeyFor(
+        string? artist, string? title, int? durationMs, int? durationSeconds, int rankingVersion = RankingVersion)
     {
-        var text = $"{artist}\n{title}\n{durationMs ?? durationSeconds * 1000}\nranking {RankingVersion}";
+        var text = $"{artist}\n{title}\n{durationMs ?? durationSeconds * 1000}\nranking {rankingVersion}";
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
     }
+
+    /// <summary>
+    /// Whether <paramref name="queryKey"/> is this same search under an earlier ranking: the song has not
+    /// changed, only <see cref="RankingVersion"/> has.
+    /// </summary>
+    internal static bool IsFromEarlierRanking(
+        string queryKey, string? artist, string? title, int? durationMs, int? durationSeconds)
+    {
+        for (var version = RankingVersion - 1; version >= FirstKeyedRankingVersion; version--)
+        {
+            if (queryKey == QueryKeyFor(artist, title, durationMs, durationSeconds, version))
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>The first ranking whose lists carry their version in the key.</summary>
+    private const int FirstKeyedRankingVersion = 2;
 
     /// <summary>
     /// The remembered list for <paramref name="song"/>, or null when there is none worth serving: never
@@ -95,37 +117,47 @@ public class MusicVideoCandidateCache(
     /// of a video carry over (a video's picture does not change). With <paramref name="probeTop"/>, the
     /// leading <c>MusicVideoProbeCandidates</c> still unmeasured are probed first, one at a time —
     /// the background prefetch's job; the endpoint leaves probing to its per-candidate requests.
-    /// An empty search is recorded as a failure, not remembered. Search errors propagate; a failure
-    /// to store does not.
+    /// A search with nothing to show is recorded as a failure, not remembered; one YouTube refused also
+    /// says so in <see cref="VideoCandidateList.Refusal"/>. Other search errors propagate; a failure to
+    /// store does not.
     /// </summary>
     public async Task<VideoCandidateList> SearchAsync(
         MusicHoarderDbContext db, SongMetadata song, string? currentVideoId, bool probeTop, CancellationToken ct)
     {
-        var found = await downloader.SuggestAsync(
-            new MusicVideoFetchRequest(
-                currentVideoId, PinIsExplicit: false,
-                song.Artist ?? string.Empty, song.Title ?? string.Empty,
-                song.DurationMs ?? song.DurationSeconds * 1000),
-            ct);
+        IReadOnlyList<MusicVideoCandidate> found;
+        string? refusal = null;
+        try
+        {
+            found = await downloader.SuggestAsync(
+                new MusicVideoFetchRequest(
+                    currentVideoId, PinIsExplicit: false,
+                    song.Artist ?? string.Empty, song.Title ?? string.Empty,
+                    song.DurationMs ?? song.DurationSeconds * 1000),
+                ct);
+        }
+        catch (MusicVideoSearchRefusedException ex)
+        {
+            found = [];
+            refusal = ex.Message;
+        }
 
         var row = await SetOf(db, song.Id).FirstOrDefaultAsync(ct);
 
-        // Nothing but the pinned current video (which the search adds itself) means the search
-        // found nothing — and an empty answer is also what a refused search looks like (a bot
-        // challenge, a rate limit: yt-dlp prints nothing and the search reads no results). Never
-        // remember it as "no candidates", or the picker would show that for weeks instead of
-        // searching; and never let it hide a good list remembered earlier.
+        // Nothing but the pinned current video (which the search adds itself) means the search was
+        // refused, or was answered with no plausible video of this song. Never remember either as "no
+        // candidates", or the picker would show that for weeks instead of searching; and never let it
+        // hide a good list remembered earlier.
         if (found.All(c => c.VideoId == currentVideoId))
         {
             if (row is null || !IsServable(row, QueryKeyFor(song)))
-                await RecordFailureAsync(db, song, NoCandidatesError, ct);
+                await RecordFailureAsync(db, song, refusal ?? NoCandidatesError, ct);
             else
             {
                 // The good list stays; the schedule still learns that the search came back empty.
                 Schedule(row, song, MusicVideoSearchOutcome.Empty, time.GetUtcNow().UtcDateTime);
                 await TrySaveAsync(db, song.Id, ct);
             }
-            return new VideoCandidateList([], time.GetUtcNow().UtcDateTime);
+            return new VideoCandidateList([], time.GetUtcNow().UtcDateTime, refusal);
         }
 
         var measured = row is null

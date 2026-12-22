@@ -1059,6 +1059,16 @@ public class MusicEnricherOptions
     public int MusicVideoCandidatePrefetchBatchSize { get; set; } = 20;
 
     /// <summary>
+    /// How many of a pass's songs may be ones searched again only because the candidate ranking changed.
+    /// Such a change makes the whole library due at once, and yt-dlp puts YouTube's limit for a session
+    /// without an account at about 300 videos an hour. 5 songs every 5 minutes, with at most 3 probes
+    /// each, stays under 180. New songs and songs whose schedule came round go first and never wait
+    /// behind these. 0 leaves such songs to their own schedule.
+    /// </summary>
+    [Range(0, 500)]
+    public int MusicVideoReRankBatchSize { get; set; } = 5;
+
+    /// <summary>
     /// When true the candidate prefetch downloads a song's music video by itself once a candidate
     /// passes every gate of <see cref="MusicVideoAutoPick"/> (a measured moving clip by the song's
     /// own artist, the right length and size). Default OFF: clips cost disk, about 60 MB each, so a
@@ -1069,8 +1079,9 @@ public class MusicEnricherOptions
 
     /// <summary>
     /// The lowest <see cref="MusicVideoCandidateRanker.ScoreCandidate"/> score a candidate needs to be
-    /// picked automatically. 75 is the best a right-artist candidate can score (full title match,
-    /// "official (music) video", length in range), so the default takes only those.
+    /// picked automatically. 75 is the best a candidate can score (full title match, "official (music)
+    /// video" in the title or the artist's own verified channel, length in range), so the default takes
+    /// only those. Parodies and fan uploads that name the artist reach 45 to 65.
     /// </summary>
     [Range(0, 100)]
     public int MusicVideoAutoDownloadMinScore { get; set; } = 75;
