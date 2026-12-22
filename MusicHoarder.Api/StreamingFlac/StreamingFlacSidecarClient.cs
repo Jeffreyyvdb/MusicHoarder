@@ -18,8 +18,9 @@ public enum AcquireStatus
     /// <summary>The sidecar answered (or hung) but the acquisition failed — timeout, non-2xx, community-server 5xx. A transient error.</summary>
     Error,
 
-    /// <summary>The sidecar could not be reached at all (name resolution failed, connection refused) —
-    /// typically the container is down or mid-redeploy. Nothing was attempted against the track.</summary>
+    /// <summary>Nothing was attempted against the track: the sidecar could not be reached at all (name
+    /// resolution failed, connection refused — down or mid-redeploy), or it reported that the gateway
+    /// behind it gives it no session.</summary>
     Unavailable,
 }
 
@@ -48,8 +49,9 @@ public sealed class StreamingFlacSidecarClient(
     /// Asks the sidecar to acquire <paramref name="spotifyUrl"/> as a single lossless file named
     /// <c>{filenameStem}.flac</c> inside <paramref name="outputDir"/> (the shared staging dir, mounted
     /// into the sidecar at the same absolute path). <paramref name="isrc"/>, when known, is that track's
-    /// ISRC, for the sidecar to use when it cannot resolve one itself. Maps a downed/timing-out sidecar
-    /// to <see cref="AcquireStatus.Error"/> and "no lossless source" to <see cref="AcquireStatus.NotFound"/>.
+    /// ISRC, for the sidecar to use when it cannot resolve one itself. Maps a timing-out sidecar to
+    /// <see cref="AcquireStatus.Error"/>, "no lossless source" to <see cref="AcquireStatus.NotFound"/>, and
+    /// a downed sidecar or one without a provider session to <see cref="AcquireStatus.Unavailable"/>.
     /// </summary>
     public async Task<AcquireResult> AcquireAsync(
         string spotifyUrl, string? isrc, string outputDir, string filenameStem, CancellationToken ct)
@@ -149,6 +151,9 @@ public sealed class StreamingFlacSidecarClient(
 
                 case "not_found":
                     return AcquireResult.NotFound(error ?? "no lossless source");
+
+                case "unavailable":
+                    return AcquireResult.Unreachable(error ?? "provider session unavailable");
 
                 default:
                     return AcquireResult.Errored(error ?? "sidecar error");

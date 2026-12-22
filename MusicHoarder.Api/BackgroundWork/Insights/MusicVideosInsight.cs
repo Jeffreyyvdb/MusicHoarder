@@ -115,12 +115,14 @@ public sealed class MusicVideosInsight(
         new("clip", "A confident pick", BackgroundTone.Neutral),
         new("no-clip", "Candidates, none confident", BackgroundTone.Muted),
         new("empty", "Found nothing, or failed", BackgroundTone.Warning),
+        new("unmeasured", "Not measured yet", BackgroundTone.Pending),
     ];
 
     private static int SeriesOf(MusicVideoSearchOutcome outcome) => outcome switch
     {
         MusicVideoSearchOutcome.Clip => 0,
         MusicVideoSearchOutcome.NoClip => 1,
+        MusicVideoSearchOutcome.Unmeasured => 3,
         _ => 2,
     };
 
@@ -148,6 +150,8 @@ public sealed class MusicVideosInsight(
                     "A candidate passes every check a download needs; it waits for its download."),
                 new("no-clip", "Candidates, none confident", Outcome(MusicVideoSearchOutcome.NoClip), BackgroundTone.Muted,
                     "A person can still choose one from the list."),
+                new("unmeasured", "Not measured yet", Outcome(MusicVideoSearchOutcome.Unmeasured), BackgroundTone.Pending,
+                    "A leading candidate could not be checked, so the song is searched again within a week."),
                 new("empty", "Found nothing, or failed", Outcome(MusicVideoSearchOutcome.Empty), BackgroundTone.Warning,
                     "Searched again on a back-off that doubles with each empty search."),
                 new("never", "Not searched yet", d.NeverSearched, BackgroundTone.Pending),
@@ -182,7 +186,7 @@ public sealed class MusicVideosInsight(
 
         var coming = OutcomeSeriesPanel(
             "Searches coming due, next 30 days",
-            "When each searched song is searched again, by what its last search found: a clip every 30 or 180 days, no clip every 7 or 120, nothing found on a back-off from 1 to 180. Searches already due are counted on today.",
+            "When each searched song is searched again, by what its last search found: a clip every 30 or 180 days, no clip every 7 or 120, not measured every 1 or 7, nothing found on a back-off from 1 to 180. Searches already due are counted on today.",
             TimeBuckets.FillForward(
                 b.Now, ForwardDays, OutcomeSeries.Length,
                 searchedInScope.Select(s => (s.Due ? b.Now : s.Set!.NextSearchAtUtc!.Value, SeriesOf(s.Verdict!.Outcome), 1.0))));
@@ -192,6 +196,10 @@ public sealed class MusicVideosInsight(
         var due = inScope.Count(s => s.Due);
         var dueAgain = inScope.Count(s => s.Due && s.Set is not null);
         var later = searchedInScope.Count(s => !s.Due && s.Set!.NextSearchAtUtc!.Value >= b.Now.Date.AddDays(ForwardDays));
+        var reRank = inScope.Count(s => s.ReRankOnly);
+        var reRankPerDay = opts.MusicVideoCandidatePrefetchIntervalMinutes > 0
+            ? (double)opts.MusicVideoReRankBatchSize * 1440 / opts.MusicVideoCandidatePrefetchIntervalMinutes
+            : 0;
         var failed = searchedInScope.Count(s => s.Set!.SearchErrored);
         var perPassPerDay = opts.MusicVideoCandidatePrefetchIntervalMinutes > 0
             ? (double)opts.MusicVideoCandidatePrefetchBatchSize * 1440 / opts.MusicVideoCandidatePrefetchIntervalMinutes
@@ -209,6 +217,9 @@ public sealed class MusicVideosInsight(
                 opts.MusicVideoCandidatePrefetchIntervalMinutes > 0
                     ? $"songs every {BackgroundText.Count(opts.MusicVideoCandidatePrefetchIntervalMinutes)} min, at most {BackgroundText.Count(perPassPerDay)} a day"
                     : "the search is switched off"),
+            BackgroundPanels.Count(
+                "Due for a new ranking", reRank,
+                $"part of due now; at most {BackgroundText.Count(reRankPerDay)} a day, behind everything else"),
             BackgroundPanels.Count(
                 "Failed searches", failed,
                 "YouTube or yt-dlp errored; tried again on the back-off",

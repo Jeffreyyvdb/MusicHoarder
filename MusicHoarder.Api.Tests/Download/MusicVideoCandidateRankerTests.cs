@@ -243,6 +243,82 @@ public class MusicVideoCandidateRankerTests
         Assert.Equal(75, MusicVideoCandidateRanker.ScoreCandidate(right, 200_000, Target(artist, title)));
     }
 
+    // Real search rows, 2026-12-22: the artist's own upload without the words "official video".
+    [Theory]
+    [InlineData("Kendrick Lamar", "HUMBLE.", "Kendrick Lamar - HUMBLE.", "Kendrick Lamar")]
+    [InlineData("Drake", "Hotline Bling", "Drake - Hotline Bling", "Drake")]
+    [InlineData("GBNGA", "2026", "GBNGA - 2026", "GBNGA")]
+    [InlineData("Westside Gunn", "DON PISTOLA", "DON PISTOLA", "WestsideGunn")] // written run-together
+    [InlineData("Playboi Carti", "Magnolia", "Playboi Carti - Magnolia (Explicit) [4K]", "PlayboiCartiVEVO")]
+    [InlineData("A$AP Rocky", "Praise The Lord (Da Shine)", "A$AP Rocky - Praise The Lord (Da Shine) ft. Skepta", "A$AP Rocky")]
+    [InlineData("Lil Kleine & Ronnie Flex", "Drank & Drugs", "Lil Kleine & Ronnie Flex - Drank & Drugs (prod. Jack $hirak)", "Lil Kleine")]
+    [InlineData("Juice WRLD", "Lucid Dreams", "Juice WRLD - Lucid Dreams (Directed by Cole Bennett)", "Juice WRLD")]
+    public void ScoreCandidate_TheArtistsOwnChannel_NeedsNoOfficialVideoInTheTitle(
+        string artist, string title, string videoTitle, string channel)
+    {
+        var own = new MusicVideoDownloader.SearchCandidate("own", videoTitle, channel, 200, ChannelVerified: true);
+
+        Assert.Equal(75, MusicVideoCandidateRanker.ScoreCandidate(own, 200_000, Target(artist, title)));
+        // The same words on a channel without YouTube's badge are what a fan would write.
+        Assert.Equal(45, MusicVideoCandidateRanker.ScoreCandidate(
+            own with { ChannelVerified = false }, 200_000, Target(artist, title)));
+    }
+
+    [Theory]
+    // Someone else's channel, badge or not.
+    [InlineData("Drake", "Hotline Bling", "Drake - Hotline Bling (Parody)", "Bart Baker", true)]
+    [InlineData("Drake", "Hotline Bling", "Drake - Hotline Bling PARODY", "Drake Parodies", true)]
+    [InlineData("Drake", "Hotline Bling", "Drake - Hotline Bling", "Drake & Friends", true)]
+    [InlineData("Drake", "Hotline Bling", "Drake - Hotline Bling", "Drake Media", false)]
+    [InlineData("Kendrick Lamar", "HUMBLE.", "HUMBLE - Kendrick Lamar (DAMN)", "Kendrick Lamar Spotlight", false)]
+    [InlineData("Kendrick Lamar", "HUMBLE.", "Kendrick Lamar - HUMBLE. [Lyrics]", "Aquila", true)]
+    [InlineData("Radiohead", "Lotus Flower", "Lotus Flower | Radiohead | From The Basement", "From The Basement", true)]
+    // The artist's own channel, but not this song's video.
+    [InlineData("Drake", "Hotline Bling", "Hotline Bling (Parody)", "Drake", true)]
+    [InlineData("Kendrick Lamar", "HUMBLE.", "Kendrick Lamar - DNA./HUMBLE.", "Kendrick Lamar", true)]
+    [InlineData("Kendrick Lamar", "HUMBLE.", "HUMBLE. (Behind the Scenes Video)", "Kendrick Lamar", true)]
+    [InlineData("Radiohead", "Lotus Flower", "Lotus Flower (From the Basement)", "Radiohead", true)]
+    [InlineData("Playboi Carti", "Magnolia", "Playboi Carti - Magnolia (Audio)", "Playboi Carti", true)]
+    [InlineData("Playboi Carti", "Magnolia", "Playboi Carti - Magnolia (Remix)", "Playboi Carti", true)]
+    [InlineData("Playboi Carti", "Magnolia", "Playboi Carti - Magnolia (Live at Rolling Loud)", "Playboi Carti", true)]
+    [InlineData("Playboi Carti", "Magnolia", "Playboi Carti - Magnolia Lyrics", "Playboi Carti", true)]
+    [InlineData("Kendrick Lamar", "LOVE.", "Kendrick Lamar - All The Love", "Kendrick Lamar", true)]
+    [InlineData("Gucci Mane", "She on GO", "Gucci Mane - She Be Puttin' On", "Gucci Mane", true)]
+    [InlineData("Nelcon", "Munchen", "Munchen", "Nelcon - Topic", true)]
+    public void ScoreCandidate_WithoutOfficialVideo_AnythingButTheArtistsOwnVideoStaysUnderTheBar(
+        string artist, string title, string videoTitle, string channel, bool verified)
+    {
+        var candidate = new MusicVideoDownloader.SearchCandidate("x", videoTitle, channel, 200, ChannelVerified: verified);
+
+        Assert.True(MusicVideoCandidateRanker.ScoreCandidate(candidate, 200_000, Target(artist, title)) < 75);
+    }
+
+    [Fact]
+    public void ScoreCandidate_TheArtistsOwnChannel_AddsNothingToAnOfficialVideo()
+    {
+        // On top of each other they would lift a half-matched title over the bar.
+        var target = Target("Artist", "Money Trees");
+        var official = new MusicVideoDownloader.SearchCandidate(
+            "x", "Artist - Money Trees (Official Video)", "Artist", 200, ChannelVerified: true);
+
+        Assert.Equal(75, MusicVideoCandidateRanker.ScoreCandidate(official, 200_000, target));
+        Assert.Equal(60, MusicVideoCandidateRanker.ScoreCandidate(
+            official with { Title = "Artist - Money (Official Video)" }, 200_000, target));
+    }
+
+    [Fact]
+    public void RankCandidates_PutsTheVideoAheadOfTheChannelsOwnStillImageUpload()
+    {
+        var candidates = new List<MusicVideoDownloader.SearchCandidate>
+        {
+            new("cover", "HUMBLE.", "Kendrick Lamar", 177, ChannelVerified: true),
+            new("video", "Kendrick Lamar - HUMBLE. (Official Video)", "Kendrick Lamar", 184, ChannelVerified: true),
+        };
+
+        Assert.Equal(["video", "cover"], MusicVideoCandidateRanker.RankCandidates(
+            candidates, 177_000, Target("Kendrick Lamar", "HUMBLE.")).Select(c => c.Id));
+    }
+
     [Theory]
     [InlineData("NAV", "Navigate The Night (Official Video)", "Navigation Records")] // a word, not a substring
     [InlineData("Future", "Song (Official Video)", "Futures Market")]

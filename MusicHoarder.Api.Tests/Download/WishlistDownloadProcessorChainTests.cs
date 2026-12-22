@@ -142,25 +142,30 @@ public class WishlistDownloadProcessorChainTests
     }
 
     [Fact]
-    public async Task Chain_UnavailableThenTransientError_FailsWithBackoff()
+    public async Task Chain_UnavailableThenTransientError_WaitsLongerWithoutUsingAnAttempt()
     {
-        // The fallback was reached and genuinely failed: that is a counted attempt with backoff, and
-        // the chain stops there as before.
+        // The preferred provider was never asked, so a failing fallback must not use up the track's
+        // attempts: an outage longer than the attempt cap would park every wanted song. The fallback
+        // did fail, though, so it is not asked again every base delay either.
         await using var db = CreateDbContext();
-        db.WishlistItems.Add(MakePending("t1"));
+        var pending = MakePending("t1");
+        pending.AttemptCount = 4; // one short of the cap
+        db.WishlistItems.Add(pending);
         await db.SaveChangesAsync();
 
         var spotiflac = new NamedFakeProvider("spotiflac", _ => DownloadResult.ProviderUnavailable("dns"));
         var ytdlp = new NamedFakeProvider("yt-dlp", _ => DownloadResult.Failed("Sign in to confirm"));
         var processor = CreateProcessor([spotiflac, ytdlp], ["spotiflac", "yt-dlp"]);
 
+        var before = DateTime.UtcNow;
         await processor.ProcessBatchAsync(db, Owner, default);
 
         var item = await db.WishlistItems.IgnoreQueryFilters().SingleAsync();
         Assert.Equal(WishlistItemStatus.Failed, item.Status);
-        Assert.Equal(1, item.AttemptCount);
-        Assert.Equal("Sign in to confirm", item.LastError);
-        Assert.NotNull(item.NextAttemptAtUtc);
+        Assert.Equal(4, item.AttemptCount);
+        Assert.Equal("spotiflac unavailable: yt-dlp failed: Sign in to confirm", item.LastError);
+        // The wait before the last counted attempt: 30 min doubled three times.
+        Assert.InRange(item.NextAttemptAtUtc!.Value, before.AddMinutes(239), DateTime.UtcNow.AddMinutes(241));
     }
 
     [Fact]

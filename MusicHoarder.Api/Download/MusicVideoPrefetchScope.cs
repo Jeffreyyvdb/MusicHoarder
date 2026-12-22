@@ -150,6 +150,17 @@ public static class MusicVideoPrefetchScope
         || set.QueryKey != MusicVideoCandidateCache.QueryKeyFor(song.Artist, song.Title, song.DurationMs, song.DurationSeconds);
 
     /// <summary>
+    /// Whether a due song is due only because the ranking changed, while its own schedule says later. One
+    /// <see cref="MusicVideoCandidateCache.RankingVersion"/> bump makes every stored list due at once, so the
+    /// pass takes these at their own pace (<c>MusicVideoReRankBatchSize</c>).
+    /// </summary>
+    public static bool IsReRankOnly(PrefetchSong song, PrefetchSet? set, DateTime now) =>
+        set?.NextSearchAtUtc is { } next
+        && next > now
+        && MusicVideoCandidateCache.IsFromEarlierRanking(
+            set.QueryKey, song.Artist, song.Title, song.DurationMs, song.DurationSeconds);
+
+    /// <summary>
     /// Whether an in-scope song's stored candidate set is eligible to drain directly into automatic
     /// downloads without re-searching: no video row of any status, not due for a fresh search (so
     /// not missing, overdue, or out of date), and the last search succeeded with candidates. Shared

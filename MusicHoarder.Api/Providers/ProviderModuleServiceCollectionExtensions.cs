@@ -288,6 +288,26 @@ public static class ProviderModuleServiceCollectionExtensions
 
         services.AddSingleton<IProviderDescriptor>(sp =>
         {
+            var trans = sp.GetRequiredService<IOptionsMonitor<LyricsTranscriptionOptions>>();
+            return new ProviderModuleDescriptor(
+                ProviderModuleIds.LyricsGeminiTranscription,
+                ProviderCategory.Lyrics,
+                "Gemini Transcribe",
+                "Writes out songs that have no official lyrics, in place of Whisper. Needs AI Transcription & Sync, which takes over when Gemini is busy. Billed by Google.",
+                () => 450,
+                () => true,
+                supportsOrdering: false,
+                checkReadiness: _ => Task.FromResult(
+                    string.IsNullOrWhiteSpace(trans.CurrentValue.GeminiApiKey)
+                        ? ProviderReadiness.NotConfigured(
+                            "Add your Gemini API key in Keys and integrations.",
+                            settingsTab: "instance",
+                            settingsGroup: "lyrics")
+                        : ProviderReadiness.Ready));
+        });
+
+        services.AddSingleton<IProviderDescriptor>(sp =>
+        {
             var trans = sp.GetRequiredService<IOptionsMonitor<LyricsTranslationOptions>>();
             var grading = sp.GetRequiredService<IOptionsMonitor<QualityGradingOptions>>();
             return new ProviderModuleDescriptor(
