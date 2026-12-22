@@ -180,11 +180,12 @@ internal static class LibraryWriteRollUp
             e.IsAlbumIdentityField,
             e.WrittenAtUtc);
 
-    /// <summary>Turns the cover event's <c>NewValue</c> ("written" / "fetched:spotify") into feed prose.</summary>
+    /// <summary>Turns the cover event's <c>NewValue</c> ("written" / "manual" / "fetched:spotify") into feed prose.</summary>
     private static string? DescribeCoverSource(string? newValue) => newValue switch
     {
         null or "" => null,
         "written" => "From the source folder's own artwork",
+        "manual" => "Uploaded manually",
         var v when v.StartsWith("fetched:", StringComparison.Ordinal) => $"Fetched from {v["fetched:".Length..]}",
         _ => null,
     };
