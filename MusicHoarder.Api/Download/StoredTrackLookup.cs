@@ -153,7 +153,7 @@ internal static class StoredTrackLookup
                 s.Id, s.AudioAssetId, s.SourcePath, s.FileName, s.SourceReleasedAtUtc != null,
                 s.Title, s.OriginalMetadataCaptured ? s.OriginalTitle : null, s.Artist, s.Album, s.OriginalAlbum,
                 s.SpotifyId, s.OriginalMetadataCaptured ? s.OriginalSpotifyId : null,
-                s.Isrc, s.OriginalMetadataCaptured ? s.OriginalIsrc : null, s.EnrichmentStatus, s.DuplicateOfId,
+                s.Isrc, s.OriginalMetadataCaptured ? s.OriginalIsrc : null, s.IsManuallyApproved, s.MatchWarnings, s.EnrichmentStatus, s.DuplicateOfId,
                 s.DurationMs, s.DurationSeconds, s.Fingerprint, s.HasCoverArt))
             .ToListAsync(ct);
 
@@ -246,7 +246,8 @@ internal static class StoredTrackLookup
                 [song.Isrc, .. byTrack.Select(f => f.Isrc)],
                 upgraded.Contains(song.Id) ? [] : [.. requestsForIt.Select(f => f.SourceVideoId)],
                 song.OriginalSpotifyId,
-                song.OriginalIsrc));
+                song.OriginalIsrc,
+                song.IsApproved || song.MatchWarnings?.Contains("isrc_mismatch", StringComparison.Ordinal) == true));
         }
 
         // The library owner's downloads become songs only at the next scan; until then the request is all there is.
@@ -289,7 +290,7 @@ internal static class StoredTrackLookup
     private sealed record Song(
         int Id, int? AssetId, string SourcePath, string FileName, bool IsReleased,
         string? Title, string? OriginalTitle, string? Artist, string? Album, string? OriginalAlbum,
-        string? SpotifyId, string? OriginalSpotifyId, string? Isrc, string? OriginalIsrc, EnrichmentStatus Status, int? KeeperId,
+        string? SpotifyId, string? OriginalSpotifyId, string? Isrc, string? OriginalIsrc, bool IsApproved, string? MatchWarnings, EnrichmentStatus Status, int? KeeperId,
         int? DurationMs, int? DurationSeconds, string? Fingerprint, bool HasCoverArt);
 
     /// <summary>What an item asks for, normalized. <see cref="VideoId"/> is set for a pinned request, and is then all that counts.</summary>
@@ -327,7 +328,7 @@ internal static class StoredTrackLookup
     private sealed class Known(
         StoredTrack file, bool isTaggedCopy, bool isDoubtful, string? artist, string?[] titles, string?[] otherNames,
         string?[] albums, string?[] spotifyIds, string?[] deezerIds, string?[] isrcs, string?[] videoIds,
-        string? originalSpotifyId = null, string? originalIsrc = null)
+        string? originalSpotifyId = null, string? originalIsrc = null, bool matchedAgainstIsrc = false)
     {
         public StoredTrack File { get; } = file;
         public bool IsTaggedCopy { get; } = isTaggedCopy;
@@ -345,14 +346,18 @@ internal static class StoredTrackLookup
 
         /// <summary>
         /// The ids the file arrived with name another track. Enrichment replaces a song's ids with those of its
-        /// match, so a clean edit matched to the explicit recording still shows what it is here.
+        /// match, so a clean edit matched to the explicit recording still shows what it is here. A match made by hand
+        /// can go against the file's own ISRC.
         /// </summary>
         public bool WasTaggedAsAnotherTrack(Request request)
         {
             var isrc = ProviderIdentity.NormalizeIsrc(originalIsrc);
             if (isrc.Length > 0 && request.Isrc.Length > 0)
                 return isrc != request.Isrc;
-            return !string.IsNullOrWhiteSpace(originalSpotifyId) && request.SpotifyId is { } spotifyId && originalSpotifyId != spotifyId;
+            if (!string.IsNullOrWhiteSpace(originalSpotifyId) && request.SpotifyId is { } spotifyId)
+                return originalSpotifyId != spotifyId;
+            // Without an ISRC in the request, the shared id is only as good as the match that gave it to the song.
+            return isrc.Length > 0 && (matchedAgainstIsrc || Isrcs.Any(i => i != isrc));
         }
 
         public bool UnrequestedCleanEdit(Request request) =>

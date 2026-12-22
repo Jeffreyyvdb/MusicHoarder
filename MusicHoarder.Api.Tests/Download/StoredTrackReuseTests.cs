@@ -89,6 +89,31 @@ public sealed class StoredTrackReuseTests : IDisposable
             s.CaptureOriginalMetadata();
             (s.OriginalSpotifyId, s.OriginalIsrc) = ("other", null);
         }),
+        ("request has no ISRC, file was tagged with another one than its match", false, (s, w, _) =>
+        {
+            s.CaptureOriginalMetadata();
+            (s.OriginalSpotifyId, s.OriginalIsrc, w.Isrc) = (null, "USXYZ9900001", null);
+        }),
+        ("request has no ISRC, file was matched by hand", false, (s, w, _) =>
+        {
+            s.CaptureOriginalMetadata();
+            s.OriginalSpotifyId = null;
+            s.LockManualApproval();
+            w.Isrc = null;
+        }),
+        ("request has no ISRC, file was matched against its own", false, (s, w, _) =>
+        {
+            s.CaptureOriginalMetadata();
+            s.OriginalSpotifyId = null;
+            s.MatchWarnings = "[\"isrc_mismatch\"]";
+            w.Isrc = null;
+        }),
+        ("request has no ISRC, file kept the one it was tagged with", true, (s, w, _) =>
+        {
+            s.CaptureOriginalMetadata();
+            s.OriginalSpotifyId = null;
+            w.Isrc = null;
+        }),
         ("file was tagged with the same ISRC from another release", true, (s, _, _) =>
         {
             s.CaptureOriginalMetadata();
