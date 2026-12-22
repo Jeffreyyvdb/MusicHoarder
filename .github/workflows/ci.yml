@@ -40,11 +40,12 @@ jobs:
 
   workflow-permissions:
     # Fails if any workflow under .github/workflows/ omits top-level `permissions:`, grants
-    # top-level write scopes, omits/exceeds calibrated job `timeout-minutes`, sets unconditional
-    # `cancel-in-progress: true` on `push` to `main`, `schedule`, or `workflow_run` triggers,
-    # uses an unfiltered shared top-level `concurrency.group` on a `workflow_run` workflow,
-    # writes caches from a PR ref checkout under `workflow_dispatch` or `pull_request_target`, or
-    # introduces ungated cache writes in a `pull_request` workflow.
+    # top-level write scopes, runs a read-only `actions/checkout` step without
+    # `persist-credentials: false`, omits/exceeds calibrated job `timeout-minutes`, sets
+    # unconditional `cancel-in-progress: true` on `push` to `main`, `schedule`, or `workflow_run`
+    # triggers, uses an unfiltered shared top-level `concurrency.group` on a `workflow_run`
+    # workflow, writes caches from a PR ref checkout under `workflow_dispatch` or
+    # `pull_request_target`, or introduces ungated cache writes in a `pull_request` workflow.
     # Pure bash, no toolchain needed.
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -122,6 +123,8 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/budget
 
       - name: Setup .NET
