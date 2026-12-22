@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { SharePlaybackBridge } from '#lib/share-playback-bridge.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import { isPlaybackBusy } from '#lib/playback-status.ts';
   import { seekTargetForKey } from '#lib/player-seek.ts';
@@ -8,6 +9,8 @@
   type Props = {
     /** Whether this is the currently-loaded track. When false, the fill locks at 0%. */
     isActive: boolean;
+    /** Optional standalone playback bridge (used by lazy video controls on `/share/[token]`). */
+    playback?: SharePlaybackBridge;
     /** Optional fixed duration (seconds) override when no audio is loaded. */
     fallbackDuration?: number;
     /**
@@ -30,7 +33,15 @@
     onScrubLeave?: () => void;
   };
 
-  const { isActive, fallbackDuration = 0, onSeek, onscrub, onScrubLeave }: Props = $props();
+  const {
+    isActive,
+    playback,
+    fallbackDuration = 0,
+    onSeek,
+    onscrub,
+    onScrubLeave
+  }: Props = $props();
+  const player = $derived(playback ?? playerStore);
 
   // Drives the thumb + thickened track on a touch drag, which produces no `:hover` at all
   // (Tailwind gates `hover:` behind `@media (hover: hover)`).
@@ -40,24 +51,20 @@
   let previewRatio = $state<number | null>(null);
 
   const effectiveDuration = $derived(
-    isActive && playerStore.duration > 0 ? playerStore.duration : fallbackDuration
+    isActive && player.duration > 0 ? player.duration : fallbackDuration
   );
   const effectiveCurrentTime = $derived(
-    isActive
-      ? playerStore.currentTime
-      : previewRatio !== null
-        ? previewRatio * effectiveDuration
-        : 0
+    isActive ? player.currentTime : previewRatio !== null ? previewRatio * effectiveDuration : 0
   );
   const progress = $derived(
     isActive && effectiveDuration > 0
-      ? Math.max(0, Math.min(1, playerStore.currentTime / effectiveDuration))
+      ? Math.max(0, Math.min(1, player.currentTime / effectiveDuration))
       : previewRatio !== null
         ? previewRatio
         : 0
   );
   const canSeek = $derived((isActive || onSeek != null) && effectiveDuration > 0);
-  const isBuffering = $derived(isActive && isPlaybackBusy(playerStore.playbackStatus));
+  const isBuffering = $derived(isActive && isPlaybackBusy(player.playbackStatus));
 
   function ratioAt(target: HTMLElement, clientX: number): number | null {
     const rect = target.getBoundingClientRect();
@@ -69,7 +76,7 @@
     const ratio = ratioAt(target, clientX);
     if (ratio === null) return;
     if (isActive) {
-      playerStore.seek(ratio * effectiveDuration);
+      player.seek(ratio * effectiveDuration);
     } else {
       previewRatio = ratio;
     }
@@ -114,7 +121,7 @@
     if (next === null) return;
     e.preventDefault();
     if (isActive) {
-      playerStore.seek(next);
+      player.seek(next);
     } else {
       onSeek?.(next);
     }

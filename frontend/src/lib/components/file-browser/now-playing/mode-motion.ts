@@ -1,4 +1,4 @@
-import { EASE_OUT, prefersReducedMotion } from '#lib/motion.ts';
+import { EASE_OUT, prefersReducedMotion } from '#lib/motion-prefs.ts';
 
 /**
  * The wide Now Playing's mode changes, choreographed. The right column's view is the lead: it
