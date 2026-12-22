@@ -75,6 +75,7 @@
   let missingCheckedId = $state<number | null>(null);
   let missingCheckSeq = 0;
   let missingCheckInFlightId: number | null = null;
+  const technicalDetailsId = $props.id();
   const waitingOnMissingCheck = $derived(songsStore.loaded && !song && missingCheckedId !== songId);
 
   const songsReady = $derived(
@@ -578,7 +579,7 @@
         >
           <GroupedList.Row
             onclick={() => (technicalDetailsOpen = !technicalDetailsOpen)}
-            aria-expanded={technicalDetailsOpen}
+            disclosure={{ open: technicalDetailsOpen, controls: technicalDetailsId }}
             label="Technical details"
             sublabel="Fingerprint hash, MusicBrainz recording ID, and library paths"
           >
@@ -594,25 +595,27 @@
             {/snippet}
           </GroupedList.Row>
           {#if technicalDetailsOpen}
-            {#if detail?.fingerprint}
-              <!-- The fingerprint is long: the row shows its head and copies the whole thing. -->
-              {@render copyRow(
-                'Fingerprint',
-                `${detail.fingerprint.slice(0, 22)}…`,
-                detail.fingerprint
-              )}
-            {/if}
-            {#if song.musicBrainzId}
-              {@render copyRow('MusicBrainz recording', song.musicBrainzId, song.musicBrainzId)}
-            {/if}
-            {#if sourcePath}
-              {@render copyRow('Source path', sourcePath, sourcePath)}
-            {/if}
-            {#if destinationPath}
-              {@render copyRow('Library path', destinationPath, destinationPath)}
-            {:else}
-              <GroupedList.Row label="Library path" value="Not built yet" />
-            {/if}
+            <div id={technicalDetailsId}>
+              {#if detail?.fingerprint}
+                <!-- The fingerprint is long: the row shows its head and copies the whole thing. -->
+                {@render copyRow(
+                  'Fingerprint',
+                  `${detail.fingerprint.slice(0, 22)}…`,
+                  detail.fingerprint
+                )}
+              {/if}
+              {#if song.musicBrainzId}
+                {@render copyRow('MusicBrainz recording', song.musicBrainzId, song.musicBrainzId)}
+              {/if}
+              {#if sourcePath}
+                {@render copyRow('Source path', sourcePath, sourcePath)}
+              {/if}
+              {#if destinationPath}
+                {@render copyRow('Library path', destinationPath, destinationPath)}
+              {:else}
+                <GroupedList.Row label="Library path" value="Not built yet" />
+              {/if}
+            </div>
           {/if}
         </GroupedList.Section>
       {/if}

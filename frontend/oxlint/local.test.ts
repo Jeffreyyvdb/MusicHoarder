@@ -613,6 +613,42 @@ describe('no-unguarded-aria-controls in .svelte markup', () => {
   });
 });
 
+describe('no-unlinked-aria-expanded and no-static-aria-expanded in .svelte markup', () => {
+  it('flags unlinked manual aria-expanded and static aria-expanded literals', () => {
+    const source = [
+      '<button type="button" aria-expanded={open}>Toggle</button>',
+      '<GroupedList.Row onclick={toggle} aria-expanded={isOpen} label="Details" />',
+      '<Button aria-haspopup="menu" aria-expanded="false">More</Button>',
+      '<button type="button" aria-expanded="true" aria-controls="panel">Always</button>',
+      '<button type="button" aria-haspopup="menu" aria-expanded={false}>Speed</button>'
+    ].join('\n');
+
+    const problems = checkSvelteMarkup('Disclosure.svelte', source);
+    expect(problems.map((p) => p.split(': ').slice(0, 2).join(': '))).toEqual([
+      'Disclosure.svelte:1:23: local(no-unlinked-aria-expanded)',
+      'Disclosure.svelte:2:35: local(no-unlinked-aria-expanded)',
+      'Disclosure.svelte:3:30: local(no-static-aria-expanded)',
+      'Disclosure.svelte:4:23: local(no-static-aria-expanded)',
+      'Disclosure.svelte:5:44: local(no-static-aria-expanded)'
+    ]);
+  });
+
+  it('exempts disclosureProps spreads, GroupedList.Row disclosure, sibling aria-controls, aria-haspopup triggers, and combobox inputs', () => {
+    const source = [
+      '<button type="button" {...disclosureProps(open, panelId)}>Toggle</button>',
+      '{#if open}<div id={panelId}>Body</div>{/if}',
+      '<GroupedList.Row onclick={toggle} disclosure={{ open, controls: panelId }} label="Details" />',
+      '<button type="button" aria-expanded={open} aria-controls={open ? panelId : undefined}>Guarded</button>',
+      '<button type="button" aria-haspopup="menu" aria-expanded={menuOpen} aria-busy={loading || undefined}>More</button>',
+      '<button type="button" aria-haspopup="dialog" aria-expanded={sheetOpen}>Account</button>',
+      '<Command.Input aria-expanded={open} />',
+      '<input role="combobox" aria-expanded={open} />'
+    ].join('\n');
+
+    expect(checkSvelteMarkup('Valid.svelte', source)).toEqual([]);
+  });
+});
+
 describe('no-coarse-only-target-expansion in .svelte markup', () => {
   const source = [
     '<button type="button" class="relative inline-flex items-center px-2.5 py-0.5 text-xs pointer-coarse:after:absolute pointer-coarse:after:-inset-y-2.5">Clear</button>',
