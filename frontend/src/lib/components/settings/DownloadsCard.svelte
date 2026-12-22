@@ -163,7 +163,11 @@
       />
       {#if qualityOpen}
         <div id="download-quality-options">
-          <DownloadQualityRows class="pl-8" />
+          <DownloadQualityRows
+            quality={downloadsStore.quality}
+            onPick={(quality) => downloadsStore.setQuality(quality)}
+            class="pl-8"
+          />
         </div>
       {/if}
     {/if}

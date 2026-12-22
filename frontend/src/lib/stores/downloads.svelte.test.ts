@@ -206,6 +206,15 @@ describe('downloadsStore', () => {
     expect(store.stateOf(1)).toBeNull();
   });
 
+  it('knows the picked quality counts once the room was asked for, even before it opened', async () => {
+    phone(undefined, ['storage']);
+    const store = await load();
+    store.setQuality(320);
+    expect(store.quality).toBe('original');
+    expect(await store.freeBytes()).toBe(5000);
+    expect(store.quality).toBe(320);
+  });
+
   it('fetches a compressed version, and keeps one that is already small as it is', async () => {
     const { device } = phone(undefined, ['storage']);
     const store = await load();

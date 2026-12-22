@@ -418,7 +418,7 @@ export const downloadsStore = {
     }
     try {
       await ask('open', { owner: `${location.origin}|${userId}` });
-      picksQuality = (await deviceStorage()).compressed;
+      await this.freeBytes();
     } catch (err) {
       account = null;
       if (options?.force) throw err;
@@ -445,6 +445,13 @@ export const downloadsStore = {
       songStateSlots.set(songId, slot);
     }
     return slot.value;
+  },
+
+  /** Room left on the phone, null when the app does not say. Also learns whether it can compress. */
+  async freeBytes(): Promise<number | null> {
+    const storage = await deviceStorage();
+    picksQuality = storage.compressed;
+    return storage.freeBytes;
   },
 
   /** False on an app build that only keeps originals. */

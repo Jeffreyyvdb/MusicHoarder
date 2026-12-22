@@ -19,17 +19,22 @@
   };
   let { open = $bindable(), title, plan, freeBytes, onDownload }: Props = $props();
 
-  // Follows the choice made here; `plan.bytes` is the size when the sheet opened.
+  // Only looked at until Download is tapped, so Cancel leaves the saved quality alone. A new plan
+  // starts from the saved one again.
+  let picked = $derived.by(() => {
+    void plan;
+    return downloadsStore.quality;
+  });
   const bytes = $derived(
-    downloadsStore.picksQuality
-      ? downloadsStore.sizeOf(plan.songs, downloadsStore.quality)
-      : plan.bytes
+    downloadsStore.picksQuality ? downloadsStore.sizeOf(plan.songs, picked) : plan.bytes
   );
   const fits = $derived(freeBytes === null || bytes <= freeBytes);
 
   function download() {
+    const size = bytes;
+    if (downloadsStore.picksQuality) downloadsStore.setQuality(picked);
     open = false;
-    onDownload(bytes);
+    onDownload(size);
   }
 </script>
 
@@ -65,6 +70,8 @@
     {#if downloadsStore.picksQuality}
       <div class="bg-card overflow-hidden rounded-xl">
         <DownloadQualityRows
+          quality={picked}
+          onPick={(quality) => (picked = quality)}
           detail={(quality) => formatBytesShort(downloadsStore.sizeOf(plan.songs, quality))}
         />
       </div>
