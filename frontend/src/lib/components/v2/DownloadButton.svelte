@@ -107,22 +107,25 @@
     }
   }
 
-  let sizeCheck = $state<{ plan: DownloadPlan; freeBytes: number | null; retrying: boolean }>();
+  /** The list as it was when the user asked for it: what the sheet shows is what is downloaded. */
+  type Asked = { collection: DownloadCollection; songs: readonly ApiSong[]; retrying: boolean };
+  let sizeCheck = $state.raw<{ asked: Asked; plan: DownloadPlan; freeBytes: number | null }>();
   let sizeOpen = $state(false);
 
   /** Downloads what is missing, after showing its size when that is a lot. */
   async function startDownload(retrying: boolean) {
-    const plan = planDownload(songs, downloadsStore.library, downloadsStore.sizeOf);
+    const asked: Asked = { collection, songs: [...songs], retrying };
+    const plan = planDownload(asked.songs, downloadsStore.library, downloadsStore.sizeOf);
     const { freeBytes } = await deviceStorage();
     if (needsSizeCheck(plan.bytes, freeBytes)) {
-      sizeCheck = { plan, freeBytes, retrying };
+      sizeCheck = { asked, plan, freeBytes };
       sizeOpen = true;
       return;
     }
-    await keepCollection(retrying, plan.bytes);
+    await keepCollection(asked, plan.bytes);
   }
 
-  async function keepCollection(retrying: boolean, bytes: number) {
+  async function keepCollection({ collection, songs, retrying }: Asked, bytes: number) {
     if (keeping) return;
     keeping = true;
     try {
@@ -414,13 +417,13 @@
   </BottomSheet.Root>
 
   {#if sizeCheck}
-    {@const { plan, freeBytes, retrying } = sizeCheck}
+    {@const { asked, plan, freeBytes } = sizeCheck}
     <DownloadSizeSheet
       bind:open={sizeOpen}
-      title={collection.title}
+      title={asked.collection.title}
       {plan}
       {freeBytes}
-      onDownload={(bytes) => void keepCollection(retrying, bytes)}
+      onDownload={(bytes) => void keepCollection(asked, bytes)}
     />
   {/if}
 

@@ -302,6 +302,14 @@ final class DownloadStore {
         return count;
     }
 
+    /** {@code wanted} says how some failed songs are asked for now; the others go as they were. */
+    void retryFailed(List<DownloadManifest.Song> wanted) throws IOException {
+        manifest.askAgain(wanted);
+        manifest.retryFailed(null);
+        rebuildIndices();
+        save();
+    }
+
     boolean flushIfNeeded() throws IOException {
         if (!isDirty()) return false;
         save();

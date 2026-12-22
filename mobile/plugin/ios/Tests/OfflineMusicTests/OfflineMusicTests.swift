@@ -617,6 +617,16 @@ final class OfflineMusicTests: XCTestCase {
         try first.keep(album("a"), songs: [small], appending: false)
         XCTAssertEqual(first.manifest.waiting.map(\.fileName), ["1.m4a"])
         XCTAssertEqual(first.manifest.waiting.map(\.address), [url(1) + "?format=aac&bitrate=128"])
+
+        // The same from Settings, for whatever failed; the rest is retried as it was.
+        try first.keep(album("b"), songs: [song(2), song(3)], appending: false)
+        try deliver(3, to: first)
+        for song in first.manifest.waiting { try first.failed(song: song.id, from: song.address, because: .network) }
+        try first.retryFailed(as: [song(1), DownloadSong(
+            id: 3, url: url(3), title: "", artist: "", album: "", artwork: nil, duration: nil,
+            fileExtension: "m4a", source: url(3) + "?format=aac&bitrate=128")])
+        XCTAssertEqual(first.manifest.waiting.map(\.address), [url(1), url(2)])
+        XCTAssertEqual(first.localAudio(for: url(3))?.pathExtension, "flac")
     }
 
     func testAFileErrorOnlyMeansAFullPhoneWhenThereIsNoRoom() {
@@ -641,7 +651,10 @@ final class OfflineMusicTests: XCTestCase {
         let outside = parent.appendingPathComponent("CFNetworkDownload_def456.tmp")
         for file in [leftover, other, outside] { try Data("x".utf8).write(to: file) }
 
-        XCTAssertEqual(DownloadSpace.removeLeftovers(inCaches: parent), 1)
+        // It may be a finished transfer iOS has yet to hand over.
+        XCTAssertEqual(DownloadSpace.removeLeftovers(inCaches: parent), 0)
+        let later = Date().addingTimeInterval(2 * 24 * 60 * 60)
+        XCTAssertEqual(DownloadSpace.removeLeftovers(inCaches: parent, now: later), 1)
 
         XCTAssertFalse(FileManager.default.fileExists(atPath: leftover.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: other.path))

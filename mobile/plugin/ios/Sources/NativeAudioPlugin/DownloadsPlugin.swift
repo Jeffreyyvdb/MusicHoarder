@@ -241,10 +241,12 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
+    /// `songs`, when given: how those are asked for now, for example in another quality.
     @objc func retryFailed(_ call: CAPPluginCall) {
+        let songs = (call.getArray("songs") ?? []).compactMap { ($0 as? JSObject).flatMap(Self.song) }
         let compact = call.getBool("compact") ?? false
         let portablePath = makePortablePathResolver()
-        DownloadCenter.shared.retryFailed { result in
+        DownloadCenter.shared.retryFailed(as: songs) { result in
             Self.finish(call, with: result, compact: compact, portablePath: portablePath)
         }
     }

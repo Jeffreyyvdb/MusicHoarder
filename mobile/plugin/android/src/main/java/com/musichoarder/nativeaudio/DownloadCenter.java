@@ -24,6 +24,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -110,6 +111,11 @@ final class DownloadCenter {
         }
     }
 
+    /**
+     * Server errors per song. Kept here and not in the worker, which starts over after each one: a
+     * song the server can never deliver would otherwise hold up every song after it.
+     */
+    final Map<Integer, Integer> serverRetries = new ConcurrentHashMap<>();
     private final Context context;
     private final File downloadsParent;
     private final ExecutorService io = Executors.newSingleThreadExecutor(r -> {
@@ -240,6 +246,7 @@ final class DownloadCenter {
                 flushQuietly();
                 generation++;
                 cancelWork();
+                serverRetries.clear();
                 store = new DownloadStore(downloadsParent, owner);
                 flushQuietly();
                 preferences().edit().putString(KEY_OWNER, owner).apply();
@@ -300,6 +307,7 @@ final class DownloadCenter {
             }
             Set<Integer> previousIds = new HashSet<>(store.manifest().songs().keySet());
             try {
+                serverRetries.clear();
                 store.keep(collection, songs, appending);
             } catch (IOException e) {
                 deltaAccumulator.recordFullSync();
@@ -325,7 +333,7 @@ final class DownloadCenter {
         });
     }
 
-    void retryFailed(ResultCallback callback) {
+    void retryFailed(List<DownloadManifest.Song> wanted, ResultCallback callback) {
         io.execute(() -> {
             if (store == null) {
                 DownloadStore.Snapshot snap = makeSnapshot();
@@ -338,7 +346,8 @@ final class DownloadCenter {
                 if (song.state == DownloadManifest.State.FAILED) failedIds.add(song.id);
             }
             try {
-                store.retryFailed(null);
+                serverRetries.clear();
+                store.retryFailed(wanted);
             } catch (IOException e) {
                 deltaAccumulator.recordFullSync();
                 notifyChange();

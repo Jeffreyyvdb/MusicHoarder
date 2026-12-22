@@ -106,6 +106,10 @@ function phone(plugins = ['Downloads', 'NativeAudio'], methods: string[] = []) {
         if (method === 'retryFailed') {
           for (const each of device.songs) {
             if (each.state === 'failed') {
+              Object.assign(
+                each,
+                options.songs?.find((song) => song.id === each.id)
+              );
               each.state = 'waiting';
               each.failure = null;
             }
@@ -224,6 +228,23 @@ describe('downloadsStore', () => {
     });
     expect(device.songs[1]).toMatchObject({ extension: 'mp3' });
     expect(device.songs[1]?.source).toBeUndefined();
+    store.setQuality('original');
+  });
+
+  it('retries failed songs in the quality picked since', async () => {
+    const { device, finish } = phone(undefined, ['storage']);
+    const store = await load();
+    await store.open('me');
+    const lossless = { ...song(1), fileSizeBytes: 30_000_000 };
+    await store.keep(album, [lossless]);
+    await finish(1, 'failed', 'network');
+    expect(device.songs[0]?.source).toBeUndefined();
+
+    store.setQuality(128);
+    await vi.waitFor(() => expect(store.stateOf(1)).toBe('failed'));
+    await store.retryFailed(new Map([[1, lossless]]));
+    expect(device.songs[0]).toMatchObject({ state: 'waiting', extension: 'm4a' });
+    expect(device.songs[0]?.source).toContain('bitrate=128');
     store.setQuality('original');
   });
 

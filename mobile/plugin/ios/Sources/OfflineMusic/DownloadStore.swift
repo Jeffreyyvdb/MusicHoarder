@@ -320,6 +320,14 @@ public final class DownloadStore {
         return count
     }
 
+    /// `wanted` says how some of the failed songs are asked for now; the others go as they were.
+    public func retryFailed(as wanted: [DownloadSong]) throws {
+        manifest.askAgain(wanted)
+        manifest.retryFailed()
+        rebuildIndices()
+        try save()
+    }
+
     /// Persists pending per-song transfer updates to `manifest.json` if dirty.
     @discardableResult
     public func flushIfNeeded() throws -> Bool {

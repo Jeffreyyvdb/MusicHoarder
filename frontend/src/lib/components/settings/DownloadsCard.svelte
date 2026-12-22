@@ -88,7 +88,7 @@
     if (retrying) return;
     retrying = true;
     try {
-      await downloadsStore.retryFailed();
+      await downloadsStore.retryFailed(songsStore.songsById);
       const waitsForWifi = downloadsStore.library.waitsForWifi;
       toast(waitsForWifi ? 'Queued failed downloads' : 'Retrying failed downloads', {
         description: waitsForWifi

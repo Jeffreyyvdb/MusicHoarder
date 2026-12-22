@@ -519,8 +519,18 @@ export const downloadsStore = {
     return canRetryFailedDownloads();
   },
 
-  /** Moves every failed song back to waiting so the device fetches them again. */
-  retryFailed: () => ask('retryFailed'),
+  /**
+   * Moves every failed song back to waiting so the device fetches them again, in the quality picked
+   * now for those that `known` has.
+   */
+  retryFailed(known: ReadonlyMap<number, ApiSong> = new Map()): Promise<void> {
+    const songs: DownloadRequest[] = [];
+    for (const [id, { state }] of library.songs) {
+      const song = state === 'failed' && picksQuality ? known.get(id) : undefined;
+      if (song) songs.push(request(song, fallbackArtistOf(song)));
+    }
+    return ask('retryFailed', songs.length > 0 ? { songs } : undefined);
+  },
 
   /** The account left this phone, and its music with it. */
   async forget(): Promise<void> {

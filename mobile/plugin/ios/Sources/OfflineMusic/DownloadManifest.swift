@@ -198,6 +198,11 @@ public struct DownloadManifest: Codable, Equatable, Sendable {
         songs[id]?.bytes = 0
     }
 
+    /// Ask again for the failed songs among `wanted`, as they are asked for now.
+    public mutating func askAgain(_ wanted: [DownloadSong]) {
+        for song in wanted where songs[song.id]?.state == .failed { songs[song.id] = song }
+    }
+
     /// Move failed songs back to waiting so they are fetched again. When `only` is given, only
     /// songs that failed for that reason are reset (e.g. `.auth` once a valid session returns).
     @discardableResult

@@ -261,6 +261,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
                 self.deltaAccumulator.recordSongsChanged(authFailedIds)
                 self.scheduleManifestFlushIfNeeded()
             }
+            self.retrySpaceFailuresIfThereIsRoom()
             self.syncLookupIndex()
             let snap = self.makeSnapshot()
             self.deltaAccumulator.markSynced()
@@ -382,7 +383,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
         }
     }
 
-    func retryFailed(completion: @escaping (Result<DownloadSnapshot, Error>) -> Void) {
+    func retryFailed(as wanted: [DownloadSong], completion: @escaping (Result<DownloadSnapshot, Error>) -> Void) {
         queue.async { [weak self] in
             guard let self else { return }
             self.forgetRetries()
@@ -390,7 +391,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
                 .filter { $0.state == .failed }
                 .map(\.id) ?? []
             do {
-                try self.store?.retryFailed()
+                try self.store?.retryFailed(as: wanted)
             } catch {
                 self.deltaAccumulator.recordFullSync()
                 self.notifyChange()
@@ -662,7 +663,8 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
     }
 
     private func start(besides tasks: [URLSessionTask]) {
-        if tasks.isEmpty, let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first {
+        // `active` too: an answer from before another start does not know that one's transfers.
+        if tasks.isEmpty, active.isEmpty, let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first {
             DownloadSpace.removeLeftovers(inCaches: caches)
         }
         let wanted = wanted()
@@ -785,6 +787,16 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
         return values?.volumeAvailableCapacity.map { Int64($0) }
     }
 
+    /// Room was made since, or there always was: builds before `DownloadSpace` called any file error
+    /// a full phone.
+    private func retrySpaceFailuresIfThereIsRoom() {
+        guard let store, let free = Self.freeBytes(), free >= DownloadSpace.roomAgain else { return }
+        let ids = store.manifest.songs.values.filter { $0.failure == .space }.map(\.id)
+        guard !ids.isEmpty else { return }
+        _ = try? store.retryFailed(only: .space)
+        deltaAccumulator.recordSongsChanged(ids)
+    }
+
     private func isFull(after error: Error) -> Bool {
         DownloadSpace.isFull(after: error, freeBytes: Self.freeBytes())
     }
@@ -815,9 +827,9 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
         let waitingIds = store?.manifest.songs.values
             .filter { $0.state == .waiting }
             .map(\.id) ?? []
-        if ((try? store?.failAllWaiting(because: .space)) ?? 0) > 0 {
-            deltaAccumulator.recordSongsChanged(waitingIds)
-        }
+        // They failed even when a full phone has no room to write that down.
+        _ = try? store?.failAllWaiting(because: .space)
+        if !waitingIds.isEmpty { deltaAccumulator.recordSongsChanged(waitingIds) }
         syncLookupIndex()
         notifyChange()
     }

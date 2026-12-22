@@ -409,6 +409,14 @@ final class DownloadManifest {
         song.bytes = 0L;
     }
 
+    /** Ask again for the failed songs among {@code wanted}, as they are asked for now. */
+    void askAgain(List<Song> wanted) {
+        for (Song song : wanted) {
+            Song held = songs.get(song.id);
+            if (held != null && held.state == State.FAILED) songs.put(song.id, song.copy());
+        }
+    }
+
     /**
      * Move failed songs back to waiting so they are fetched again. When {@code onlyReason} is
      * non-null, only songs that failed for that reason are reset.

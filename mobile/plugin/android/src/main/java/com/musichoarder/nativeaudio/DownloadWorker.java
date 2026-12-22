@@ -9,7 +9,6 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
@@ -43,7 +42,7 @@ public final class DownloadWorker extends Worker {
     @Override
     public Result doWork() {
         DownloadCenter center = DownloadCenter.get(getApplicationContext());
-        Map<Integer, Integer> serverRetries = new HashMap<>();
+        Map<Integer, Integer> serverRetries = center.serverRetries;
         Set<String> skippedArt = new HashSet<>();
 
         try {
