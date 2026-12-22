@@ -30,6 +30,13 @@
     onmove(to);
   }
 
+  function runRemove() {
+    // Let NowPlayingQueue hand focus to a sibling row or empty-state anchor instead of bits-ui
+    // trying to refocus the unmounted trigger.
+    suppressAutoFocus = true;
+    onremove();
+  }
+
   function handleCloseAutoFocus(e: Event) {
     if (!suppressAutoFocus) return;
     e.preventDefault();
@@ -49,7 +56,7 @@
       reorder.push({ label: 'Move to top', icon: ChevronsUp, run: () => runMove(section.start) });
     }
     const removal: RowAction[] = [
-      { label: 'Remove from queue', icon: Trash2, run: onremove, destructive: true }
+      { label: 'Remove from queue', icon: Trash2, run: runRemove, destructive: true }
     ];
     return [reorder, removal].filter((group) => group.length > 0);
   });

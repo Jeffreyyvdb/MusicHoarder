@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { createRawSnippet } from 'svelte';
 import { render } from 'svelte/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -77,5 +80,59 @@ describe('PageToolbarV2 headingTag', () => {
     expect(inlineH3).toContain('text-headline');
     expect(inlineH3).toContain('Alex');
     expect(compactInlineH3).not.toContain('<h1');
+  });
+});
+
+describe('PageToolbarV2 lazy more menu', () => {
+  beforeEach(() => {
+    mobileViewport = false;
+  });
+
+  it('does not statically import dropdown-menu and dynamically imports PageToolbarMoreMenu.svelte', () => {
+    const src = readFileSync(join(import.meta.dirname, 'PageToolbarV2.svelte'), 'utf8');
+    const staticImports = (src.match(/^\s*import\b[\s\S]*?from\s+['"][^'"]+['"];/gm) ?? []).join(
+      '\n'
+    );
+
+    expect(staticImports).not.toContain('dropdown-menu');
+    expect(staticImports).not.toContain('PageToolbarMoreMenu');
+    expect(src).toContain("import('./PageToolbarMoreMenu.svelte')");
+  });
+
+  it('renders the lightweight More trigger during SSR when more is provided and omits it otherwise', () => {
+    const withoutMoreDesktop = render(PageToolbarV2, { props: { title: 'Settings' } }).body;
+    expect(withoutMoreDesktop).not.toContain('aria-label="More"');
+
+    const more = createRawSnippet(() => ({
+      render: () => '<div>Action</div>'
+    }));
+
+    const withMoreDesktop = render(PageToolbarV2, {
+      props: { title: 'Clean edits', more }
+    }).body;
+    expect(withMoreDesktop).toContain('aria-label="More"');
+    expect(withMoreDesktop).toContain('aria-haspopup="menu"');
+    expect(withMoreDesktop).toContain('aria-expanded="false"');
+    expect(withMoreDesktop).toContain('data-slot="button"');
+
+    mobileViewport = true;
+    const withMoreCompact = render(PageToolbarV2, {
+      props: { title: 'Clean edits', more }
+    }).body;
+    expect(withMoreCompact).toContain('aria-label="More"');
+    expect(withMoreCompact).toContain('aria-haspopup="menu"');
+    expect(withMoreCompact).toContain('aria-expanded="false"');
+    expect(withMoreCompact).toContain('nav-items');
+  });
+
+  it('renders DropdownMenu trigger in PageToolbarMoreMenu during SSR', async () => {
+    const { default: PageToolbarMoreMenu } = await import('./PageToolbarMoreMenu.svelte');
+    const children = createRawSnippet(() => ({
+      render: () => '<div>Item</div>'
+    }));
+
+    const { body } = render(PageToolbarMoreMenu, { props: { children } });
+    expect(body).toContain('aria-label="More"');
+    expect(body).toContain('data-slot="dropdown-menu-trigger"');
   });
 });

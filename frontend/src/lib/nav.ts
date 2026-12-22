@@ -38,6 +38,9 @@ import Workflow from '@lucide/svelte/icons/workflow';
 import { APP_HOME } from '#lib/app-home.ts';
 import { canRequestMusic, isAdmin, isDemo } from '#lib/auth/capabilities.ts';
 import type { SessionUser } from '#lib/auth/session-types.ts';
+import { isInboxHub, param, strip, surfaceFor, under } from './nav-surface.ts';
+
+export { isInboxHub, surfaceFor };
 
 /**
  * THE nav source of truth.
@@ -59,25 +62,9 @@ import type { SessionUser } from '#lib/auth/session-types.ts';
  *   Manage — the machinery, plus the numbers it produces and the knobs it takes.
  */
 
-/** Drop a trailing slash so '/library/' matches '/library'. */
-function strip(pathname: string): string {
-  return pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
-}
-
 /** The path part of an href, so '/inbox?tab=review' yields '/inbox'. */
 function pathOf(href: string): string {
   return strip(href.split('?')[0]);
-}
-
-/**
- * Exact path or any child of it. Slash-guarded on purpose: the previous matchers used raw
- * `startsWith`, under which '/tracks' would also claim a hypothetical '/tracksomething'.
- */
-function under(base: string): (url: ReadonlyURL) => boolean {
-  return (url) => {
-    const path = strip(url.pathname);
-    return path === base || path.startsWith(base + '/');
-  };
 }
 
 const CATALOG_PATH = '/catalog';
@@ -664,21 +651,6 @@ export function resolveNav(url: ReadonlyURL): NavMatch | null {
 }
 
 /**
- * True when a URL is the Inbox hub — the list of queues shown at a bare /inbox on every screen
- * size — rather than one of the queues.
- *
- * `?song=` counts as a queue even without `?tab=`: `/inbox?song=<id>` is a live deep link into
- * Tag review (the track timeline builds one), and treating it as the hub would drop the song.
- */
-export function isInboxHub(url: ReadonlyURL): boolean {
-  return (
-    strip(url.pathname) === '/inbox' &&
-    !url.searchParams.has('tab') &&
-    !url.searchParams.has('song')
-  );
-}
-
-/**
  * One tab of the compact tab bar.
  *
  * Option A consumer-first navigation:
@@ -751,12 +723,6 @@ function listenItem(id: string): NavItem {
   const item = LISTEN.items.find((i) => i.id === id);
   if (!item) throw new Error(`nav: no Listen item '${id}'`);
   return item;
-}
-
-/** A non-blank query parameter, trimmed — the same test LibraryV2 applies before acting on one. */
-function param(url: ReadonlyURL, name: string): string | null {
-  const raw = url.searchParams.get(name)?.trim();
-  return raw ? raw : null;
 }
 
 /**
@@ -928,49 +894,4 @@ export function backFor(url: ReadonlyURL, user: NavAudience): NavBack | null {
   }
 
   return { label: match.group.label, href: match.group.hub };
-}
-
-/**
- * Pages whose whole body is inset grouped sections at every width, and so paint
- * `bg-background-grouped` themselves: the hubs, Settings, the Manage machinery pages, and a track's
- * timeline (an info page: Match, File, Identifiers sections, like Now Playing's Info).
- */
-const GROUPED_PAGES: readonly string[] = [
-  '/add',
-  '/manage',
-  '/settings',
-  '/track',
-  '/pipeline',
-  '/quality',
-  '/album-quality',
-  '/clean-edits',
-  '/grader-trial',
-  '/performance',
-  '/stats',
-  '/history',
-  '/shares',
-  '/reports'
-];
-
-/**
- * Which page background a URL sits on. Grouped pages (hubs, Settings, the Manage pages built from
- * inset sections) use the iOS grouped grey in light mode, so the installed app's status bar —
- * painted from theme-color — and the nav bar's scroll edge have to follow. This must agree with
- * what each page actually paints, in both directions. Now Playing's media appearance is not a URL
- * property; theme-surface holds that override.
- */
-export function surfaceFor(url: ReadonlyURL, isCompact: boolean): 'plain' | 'grouped' {
-  if (GROUPED_PAGES.some((base) => under(base)(url))) return 'grouped';
-  if (!under('/inbox')(url)) return 'plain';
-
-  // The merge queues (artist names, albums) are decision cards on the grouped background at every
-  // width. The other queues are plain lists — master-detail on a desktop — but on a phone their
-  // pushed detail (a song or a duplicate group) is a grouped page of its own. The Inbox hub is
-  // grouped at every width.
-  const tab = url.searchParams.get('tab');
-  if (tab === 'artists' || tab === 'albums') return 'grouped';
-  if (isInboxHub(url)) return 'grouped';
-  if (!isCompact) return 'plain';
-  const detail = tab === 'dupes' ? param(url, 'group') : param(url, 'song');
-  return detail ? 'grouped' : 'plain';
 }

@@ -16,8 +16,6 @@
     filterPickerArtists,
     formatAlbumMeta,
     formatArtistMeta,
-    indexPickerAlbums,
-    indexPickerArtists,
     isAlbumCoveredByGrants,
     isArtistCoveredByGrants,
     MAX_PICKER_RESULTS,
@@ -82,14 +80,11 @@
 
   $effect(() => () => cancelScheduledClose());
 
-  const albumIndex = $derived(indexPickerAlbums(albums));
-  const artistIndex = $derived(indexPickerArtists(artists));
-
   const matchingAlbums = $derived(
-    scope === 'album' ? filterPickerAlbums(albumIndex, query, MAX_PICKER_RESULTS) : []
+    scope === 'album' ? filterPickerAlbums(albums, query, MAX_PICKER_RESULTS) : []
   );
   const matchingArtists = $derived(
-    scope === 'artist' ? filterPickerArtists(artistIndex, query, MAX_PICKER_RESULTS) : []
+    scope === 'artist' ? filterPickerArtists(artists, query, MAX_PICKER_RESULTS) : []
   );
 
   const resultCount = $derived(scope === 'album' ? matchingAlbums.length : matchingArtists.length);
@@ -332,12 +327,22 @@
 {/snippet}
 
 {#if loading && albums.length === 0}
-  <div
-    class="border-control-border bg-input text-muted-foreground flex h-11 items-center gap-2 rounded-lg border px-3 text-base md:h-8 md:px-2.5 md:text-sm"
-    role="status"
-  >
-    <Loader2 class="size-4 shrink-0 animate-spin" aria-hidden="true" />
-    <span>Loading your library…</span>
+  <div class="relative w-full">
+    <input
+      {id}
+      type="text"
+      disabled
+      aria-busy="true"
+      aria-describedby={describedBy}
+      class="border-control-border bg-input h-11 w-full cursor-not-allowed rounded-lg border px-3 text-base md:h-8 md:px-2.5 md:text-sm"
+    />
+    <div
+      role="status"
+      class="text-muted-foreground pointer-events-none absolute inset-0 flex items-center gap-2 px-3 text-base md:px-2.5 md:text-sm"
+    >
+      <Loader2 class="size-4 shrink-0 animate-spin" aria-hidden="true" />
+      <span>Loading your library…</span>
+    </div>
   </div>
 {:else if loadError && albums.length === 0}
   <div
@@ -399,6 +404,7 @@
           aria-invalid={invalid}
           aria-describedby={describedBy}
           aria-expanded={open}
+          aria-labelledby={null}
           aria-busy={busy || undefined}
           class={query.length > 0 ? 'pr-8' : undefined}
           onfocus={() => (open = true)}

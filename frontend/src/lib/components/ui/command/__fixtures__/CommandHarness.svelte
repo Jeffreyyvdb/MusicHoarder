@@ -4,16 +4,24 @@
   let {
     label = 'Search commands',
     listLabel = 'Search results',
-    useCustomChild = false
+    useCustomChild = false,
+    ariaExpanded,
+    ariaLabelledBy
   }: {
     label?: string;
     listLabel?: string;
     useCustomChild?: boolean;
+    ariaExpanded?: boolean | 'true' | 'false' | null;
+    ariaLabelledBy?: string | null;
   } = $props();
 </script>
 
 <Command.Root {label} shouldFilter={false}>
-  <Command.Input placeholder="Search" />
+  <Command.Input
+    placeholder="Search"
+    aria-expanded={ariaExpanded}
+    aria-labelledby={ariaLabelledBy}
+  />
   {#if useCustomChild}
     <Command.List aria-label={listLabel}>
       {#snippet child({ props })}
