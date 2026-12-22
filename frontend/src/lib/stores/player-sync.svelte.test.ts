@@ -597,6 +597,7 @@ describe('the reload restore', () => {
       radioSeedId: 1,
       radioExhausted: false,
       shuffle: false,
+      repeat: 'off',
       miniPlayerDismissed: false,
       savedAt
     });

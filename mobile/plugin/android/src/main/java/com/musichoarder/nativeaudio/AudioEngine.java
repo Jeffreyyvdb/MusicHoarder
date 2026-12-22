@@ -284,6 +284,10 @@ final class AudioEngine implements Player.Listener {
         player.setVolume(volume);
     }
 
+    void setRepeatMode(String mode) {
+        player.setRepeatMode("one".equals(mode) ? Player.REPEAT_MODE_ONE : Player.REPEAT_MODE_OFF);
+    }
+
     void stop() {
         loadId += 1;
         loaded = false;
@@ -414,7 +418,7 @@ final class AudioEngine implements Player.Listener {
 
     @Override
     public void onPositionDiscontinuity(@NonNull Player.PositionInfo oldPosition, @NonNull Player.PositionInfo newPosition, int reason) {
-        if (reason == Player.DISCONTINUITY_REASON_SEEK) emitState();
+        if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION) emitState();
     }
 
     private void emit(String event, JSObject data) {
