@@ -132,7 +132,6 @@ let isPlaying = $state(false);
 let bufferingVisible = $state(false);
 let reconnecting = $state(false);
 let playbackFailed = $state(false);
-let playbackErrorState = $state<string | null>(null);
 let currentTime = $state(0);
 let duration = $state(0);
 let volumeState = $state(1);
@@ -783,7 +782,6 @@ function recoverStream(): boolean {
     retriedFrom = lastPlayedPosition;
     reconnecting = true;
     playbackFailed = false;
-    playbackErrorState = null;
     clearBuffering();
     if (recoveryTimer !== null) clearTimeout(recoveryTimer);
     recoveryTimer = afterDelay(delay, () => {
@@ -810,12 +808,10 @@ function stopTrying() {
   if (audioEl && !audioEl.paused) audioEl.pause();
   isPlaying = false;
   setPlaybackState('paused');
-  const reason = song ? cannotPlay(song) : 'Playback failed.';
   playbackFailed = true;
-  playbackErrorState = reason;
   if (song) {
     toast.error('Playback failed', {
-      description: reason,
+      description: cannotPlay(song),
       action: { label: 'Retry', onClick: () => retry() }
     });
   }
@@ -873,7 +869,6 @@ function loadSource(el: PlayerAudio, song: PlayerSong) {
   clearBuffering();
   reconnecting = false;
   playbackFailed = false;
-  playbackErrorState = null;
   lastPlayedPosition = 0;
   sourceHasPlayed = false;
   sourceNeedsReload = false;
@@ -1032,7 +1027,6 @@ function ensureAudioEl(): PlayerAudio | null {
     skipsInARow = 0;
     reconnecting = false;
     playbackFailed = false;
-    playbackErrorState = null;
     clearRecovery(); // a stall that came back by itself needs no reload
     clearBuffering();
   });
@@ -1100,7 +1094,6 @@ function playElement(options: { quietBlock?: boolean } = {}): Promise<PlayOutcom
   const el = audioEl;
   if (!el) return Promise.resolve('failed');
   playbackFailed = false;
-  playbackErrorState = null;
   if (
     wantsPlayback &&
     (!sourceHasPlayed || (typeof el.readyState === 'number' && el.readyState < 3))
@@ -1939,7 +1932,6 @@ function localPause() {
   wantsPlayback = false;
   reconnecting = false;
   playbackFailed = false;
-  playbackErrorState = null;
   clearRecovery();
   clearBuffering();
   audioEl?.pause();
@@ -1958,7 +1950,6 @@ function resume() {
 function localResume() {
   ensureAudioEl();
   playbackFailed = false;
-  playbackErrorState = null;
   reconnecting = false;
   if (currentSong) sync?.playIntent();
   reloadIfGivenUp();
@@ -1976,7 +1967,6 @@ function retry() {
   const song = currentSong;
   if (!el || !song) return;
   playbackFailed = false;
-  playbackErrorState = null;
   reconnecting = false;
   clearRecovery();
   clearBuffering();
@@ -2108,7 +2098,6 @@ function stop() {
   wantsPlayback = false;
   reconnecting = false;
   playbackFailed = false;
-  playbackErrorState = null;
   clearRecovery();
   clearBuffering();
   sourceIsConverted = false;
@@ -2634,9 +2623,6 @@ export const playerStore = {
   },
   get playbackStatus(): PlaybackStatus {
     return currentPlaybackStatus();
-  },
-  get playbackError(): string | null {
-    return remoteView() ? null : playbackErrorState;
   },
   get currentTime() {
     const remote = remoteView();

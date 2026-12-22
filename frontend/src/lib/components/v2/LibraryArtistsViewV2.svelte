@@ -8,12 +8,13 @@
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { SearchField } from '#lib/components/ui/search-field/index.ts';
+  import { Skeleton, SkeletonRegion } from '#lib/components/ui/skeleton/index.ts';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import LibraryArtistsGridV2 from '#lib/components/v2/LibraryArtistsGridV2.svelte';
   import ArtistShelvesV2 from '#lib/components/v2/ArtistShelvesV2.svelte';
   import UnreleasedFilterMenuItem from '#lib/components/v2/UnreleasedFilterMenuItem.svelte';
   import { artistShelves } from '#lib/stores/artist-shelves.svelte.ts';
-  import { buildArtistGroups } from '#lib/api-client.ts';
+  import { buildArtistGroups, type GroupSummary } from '#lib/api-client.ts';
   import { useArtistPortraits } from '#lib/library/artist-portraits.svelte.ts';
   import { formatCount } from '#lib/formatters.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
@@ -30,7 +31,7 @@
     useSongDeepLink,
     useSongsStoreLifecycle
   } from '#lib/library/library-route.svelte.ts';
-  import { filterBySearch, indexForSearch, searchTerms } from '#lib/search/match.ts';
+  import { filterRowsBySearch, type SearchEntry } from '#lib/search/match.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
 
   const isMobile = new IsMobile();
@@ -74,7 +75,7 @@
       ? songsStore.leadArtistGroups
       : buildArtistGroups(unreleased.releaseScoped, { primaryOnly: artistMode === 'primary' })
   );
-  const artistSearchIndex = $derived(indexForSearch(artistGroups, (g) => [g.label]));
+  const artistSearchCache = new WeakMap<GroupSummary, SearchEntry<GroupSummary>>();
   // Following and suggestions sit above the grid for whoever may request music, and step
   // aside while a search is typed: then the grid is the answer.
   const showArtistShelves = $derived(canRequestMusic(page.data.user) && query.trim() === '');
@@ -82,7 +83,9 @@
   // The grid (even its skeleton) waits until the shelves above it have answered, so they never
   // land on top of a grid already on screen and push it down.
   const shelvesPending = $derived(showArtistShelves && !artistShelves.settled);
-  const filteredArtists = $derived.by(() => filterBySearch(artistSearchIndex, searchTerms(query)));
+  const filteredArtists = $derived(
+    filterRowsBySearch(artistGroups, query, (g) => [g.label], artistSearchCache)
+  );
 
   // Artist portraits: one bulk request per label set (cached rows come back at once and point
   // straight at the CDN — no per-tile redirect through the proxy). Refetched when the group set
@@ -245,7 +248,37 @@
         />
       </div>
     {:else}
-      <span role="status" class="sr-only">Loading artists…</span>
+      <div class="pb-4 md:px-7 md:py-5">
+        <SkeletonRegion label="Loading artists…" announceChannel="library-artists-loading">
+          {#if compact}
+            <ul>
+              {#each Array(10) as _, i (i)}
+                <li class="flex min-h-14 items-center gap-3 px-4">
+                  <Skeleton class="size-11 shrink-0 rounded-full" />
+                  <div class="flex-1 space-y-1.5">
+                    <Skeleton class="h-3.5 w-1/2" />
+                    <Skeleton class="h-3 w-1/3" />
+                  </div>
+                </li>
+              {/each}
+            </ul>
+          {:else}
+            <div
+              class="grid grid-cols-4 gap-x-4 gap-y-6 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7"
+            >
+              {#each Array(14) as _, i (i)}
+                <div class="flex flex-col items-center gap-2 p-1">
+                  <Skeleton class="aspect-square w-full rounded-full" />
+                  <div class="w-full space-y-1.5 px-0.5">
+                    <Skeleton class="mx-auto h-3 w-3/4" />
+                    <Skeleton class="mx-auto h-3 w-1/2" />
+                  </div>
+                </div>
+              {/each}
+            </div>
+          {/if}
+        </SkeletonRegion>
+      </div>
     {/if}
   </ScrollArea>
 {/if}

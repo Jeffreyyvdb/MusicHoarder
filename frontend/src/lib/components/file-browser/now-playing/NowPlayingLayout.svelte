@@ -284,7 +284,9 @@
         class="np-grabber relative mx-auto flex h-3 w-24 justify-center transition-opacity duration-200 after:absolute after:inset-x-0 after:-top-4 after:-bottom-4 focus-visible:outline-hidden"
         onclick={onClose}
       >
-        <span class="bg-foreground/35 mt-1.5 block h-[5px] w-9 rounded-full"></span>
+        <span
+          class="bg-sheet-grabber mt-1.5 block h-[5px] w-9 rounded-full forced-colors:bg-[CanvasText]"
+        ></span>
       </button>
     {/if}
     <div class="flex h-14 items-center gap-1 px-2">

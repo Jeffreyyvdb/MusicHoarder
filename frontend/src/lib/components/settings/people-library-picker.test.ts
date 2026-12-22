@@ -1,6 +1,7 @@
 import { render } from 'svelte/server';
 import { describe, expect, it } from 'vitest';
 import type { AlbumSummaryDto, FriendGrantView } from '#lib/api-client.ts';
+import { indexForSearch, rankBySearch, searchTerms, type SearchEntry } from '#lib/search/match.ts';
 import PeopleLibraryPicker from './PeopleLibraryPicker.svelte';
 import {
   derivePickerArtists,
@@ -8,12 +9,11 @@ import {
   filterPickerArtists,
   formatAlbumMeta,
   formatArtistMeta,
-  indexPickerAlbums,
-  indexPickerArtists,
   isAlbumCoveredByGrants,
   isArtistCoveredByGrants,
   MAX_PICKER_RESULTS,
-  sortPickerAlbums
+  sortPickerAlbums,
+  type PickerArtist
 } from './people-library-picker.ts';
 
 function makeAlbum(
@@ -144,31 +144,28 @@ describe('people-library-picker helpers', () => {
 
   it('filters albums by title, artist, and folded diacritics and caps results at 25', () => {
     const sorted = sortPickerAlbums(SAMPLE_ALBUMS);
-    const index = indexPickerAlbums(sorted);
 
-    expect(filterPickerAlbums(index, 'rainbows').map((a) => a.title)).toEqual([
+    expect(filterPickerAlbums(sorted, 'rainbows').map((a) => a.title)).toEqual([
       'In Rainbows',
       'In Rainbows Disk 2'
     ]);
-    expect(filterPickerAlbums(index, 'bjork').map((a) => a.title)).toEqual(['Homogenic']);
-    expect(filterPickerAlbums(index, 'radiohead ok').map((a) => a.title)).toEqual(['OK Computer']);
-    expect(filterPickerAlbums(index, 'nonexistent')).toEqual([]);
+    expect(filterPickerAlbums(sorted, 'bjork').map((a) => a.title)).toEqual(['Homogenic']);
+    expect(filterPickerAlbums(sorted, 'radiohead ok').map((a) => a.title)).toEqual(['OK Computer']);
+    expect(filterPickerAlbums(sorted, 'nonexistent')).toEqual([]);
 
     const manyAlbums = Array.from({ length: 40 }, (_, i) =>
       makeAlbum({ key: `k-${i}`, title: `Rainbow Session ${i}`, artist: 'Radiohead' })
     );
-    const manyIndex = indexPickerAlbums(manyAlbums);
-    expect(filterPickerAlbums(manyIndex, '')).toHaveLength(MAX_PICKER_RESULTS);
-    expect(filterPickerAlbums(manyIndex, 'rainbow')).toHaveLength(MAX_PICKER_RESULTS);
+    expect(filterPickerAlbums(manyAlbums, '')).toHaveLength(MAX_PICKER_RESULTS);
+    expect(filterPickerAlbums(manyAlbums, 'rainbow')).toHaveLength(MAX_PICKER_RESULTS);
   });
 
   it('filters artists by folded name and caps results at 25', () => {
     const artists = derivePickerArtists(SAMPLE_ALBUMS);
-    const index = indexPickerArtists(artists);
 
-    expect(filterPickerArtists(index, 'radio').map((a) => a.name)).toEqual(['Radiohead']);
-    expect(filterPickerArtists(index, 'bjork').map((a) => a.name)).toEqual(['Björk']);
-    expect(filterPickerArtists(index, 'unknown')).toEqual([]);
+    expect(filterPickerArtists(artists, 'radio').map((a) => a.name)).toEqual(['Radiohead']);
+    expect(filterPickerArtists(artists, 'bjork').map((a) => a.name)).toEqual(['Björk']);
+    expect(filterPickerArtists(artists, 'unknown')).toEqual([]);
 
     const manyArtists = Array.from({ length: 35 }, (_, i) => ({
       key: `band-${i}`,
@@ -176,8 +173,55 @@ describe('people-library-picker helpers', () => {
       albumCount: 1,
       trackCount: 8
     }));
-    const manyIndex = indexPickerArtists(manyArtists);
-    expect(filterPickerArtists(manyIndex, 'band')).toHaveLength(MAX_PICKER_RESULTS);
+    expect(filterPickerArtists(manyArtists, 'band')).toHaveLength(MAX_PICKER_RESULTS);
+  });
+
+  it('skips normalization on empty queries, reuses WeakMap entries on appends, and matches rankBySearch', () => {
+    const albums = sortPickerAlbums(SAMPLE_ALBUMS);
+    const albumCache = new WeakMap<AlbumSummaryDto, SearchEntry<AlbumSummaryDto>>();
+    expect(filterPickerAlbums(albums, '', MAX_PICKER_RESULTS, albumCache)).toEqual(albums);
+    expect(filterPickerAlbums(albums, '   ', MAX_PICKER_RESULTS, albumCache)).toEqual(albums);
+    for (const album of albums) expect(albumCache.has(album)).toBe(false);
+
+    const matchedAlbums = filterPickerAlbums(albums, 'rainbows', MAX_PICKER_RESULTS, albumCache);
+    const expectedAlbums = rankBySearch(
+      indexForSearch(albums, (a) => [a.title, a.artist]),
+      searchTerms('rainbows'),
+      MAX_PICKER_RESULTS
+    );
+    expect(matchedAlbums).toEqual(expectedAlbums);
+    const cachedFirst = albumCache.get(albums[0]);
+    expect(cachedFirst).toBeDefined();
+
+    const appendedAlbum = makeAlbum({
+      key: 'rh-rain',
+      title: 'Rainbow Live',
+      artist: 'Radiohead'
+    });
+    const appendedAlbums = [...albums, appendedAlbum];
+    expect(filterPickerAlbums(appendedAlbums, 'rainbow', MAX_PICKER_RESULTS, albumCache)).toEqual(
+      rankBySearch(
+        indexForSearch(appendedAlbums, (a) => [a.title, a.artist]),
+        searchTerms('rainbow'),
+        MAX_PICKER_RESULTS
+      )
+    );
+    expect(albumCache.get(albums[0])).toBe(cachedFirst);
+    expect(albumCache.has(appendedAlbum)).toBe(true);
+
+    const artists = derivePickerArtists(SAMPLE_ALBUMS);
+    const artistCache = new WeakMap<PickerArtist, SearchEntry<PickerArtist>>();
+    expect(filterPickerArtists(artists, '', MAX_PICKER_RESULTS, artistCache)).toEqual(artists);
+    for (const artist of artists) expect(artistCache.has(artist)).toBe(false);
+
+    expect(filterPickerArtists(artists, 'bjork', MAX_PICKER_RESULTS, artistCache)).toEqual(
+      rankBySearch(
+        indexForSearch(artists, (a) => [a.name]),
+        searchTerms('bjork'),
+        MAX_PICKER_RESULTS
+      )
+    );
+    expect(artistCache.has(artists[0])).toBe(true);
   });
 
   it('formats album and artist secondary metadata lines', () => {
@@ -315,6 +359,33 @@ describe('PeopleLibraryPicker SSR rendering', () => {
     expect(body).toContain('In Rainbows');
     expect(body).toContain('Radiohead · 2007 · 10 tracks');
     expect(body).toContain('aria-label="Clear selected album In Rainbows"');
+  });
+
+  it('renders selected artist chip with portrait URL, album count, and clear button', () => {
+    const { body } = render(PeopleLibraryPicker, {
+      props: {
+        id: 'grant-picker-5b',
+        scope: 'artist',
+        albums: SAMPLE_ALBUMS,
+        artists,
+        grants: [],
+        onRetry: () => {},
+        selected: {
+          scope: 'artist',
+          key: 'radiohead',
+          artist: 'Radiohead',
+          albumCount: 3
+        },
+        onSelect: () => {},
+        onClear: () => {}
+      }
+    });
+
+    expect(body).toContain('data-slot="library-picker-chip"');
+    expect(body).toContain('/api/artists/image?name=Radiohead');
+    expect(body).toContain('Radiohead');
+    expect(body).toContain('3 albums');
+    expect(body).toContain('aria-label="Clear selected artist Radiohead"');
   });
 
   it('renders inline retry state on catalog load failure instead of free-text fallback', () => {

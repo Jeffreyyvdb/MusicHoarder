@@ -17,11 +17,25 @@ public static partial class ArchiveFormat
     public static IReadOnlyList<ArchivedPlaylist> ParseMetadata(Stream json, string sourceBaseUrl)
     {
         using var doc = JsonDocument.Parse(json);
-        if (doc.RootElement.ValueKind != JsonValueKind.Object)
+        return ExtractMetadata(doc.RootElement, sourceBaseUrl);
+    }
+
+    public static async Task<IReadOnlyList<ArchivedPlaylist>> ParseMetadataAsync(
+        Stream json,
+        string sourceBaseUrl,
+        CancellationToken ct = default)
+    {
+        using var doc = await JsonDocument.ParseAsync(json, cancellationToken: ct);
+        return ExtractMetadata(doc.RootElement, sourceBaseUrl);
+    }
+
+    private static List<ArchivedPlaylist> ExtractMetadata(JsonElement root, string sourceBaseUrl)
+    {
+        if (root.ValueKind != JsonValueKind.Object)
             return [];
 
         var playlists = new List<ArchivedPlaylist>();
-        foreach (var entry in doc.RootElement.EnumerateObject())
+        foreach (var entry in root.EnumerateObject())
         {
             if (!IsSpotifyId(entry.Name) || entry.Value.ValueKind != JsonValueKind.Object)
                 continue;
@@ -81,8 +95,20 @@ public static partial class ArchiveFormat
     public static IReadOnlyList<ArchivedTrack> ParseTracks(Stream json)
     {
         using var doc = JsonDocument.Parse(json);
-        if (doc.RootElement.ValueKind != JsonValueKind.Object
-            || !doc.RootElement.TryGetProperty("tracks", out var tracks)
+        return ExtractTracks(doc.RootElement);
+    }
+
+    /// <summary>Asynchronously reads tracks of an archived <c>pretty/{id}.json</c>. Local files and episodes have no track URL and are skipped.</summary>
+    public static async Task<IReadOnlyList<ArchivedTrack>> ParseTracksAsync(Stream json, CancellationToken ct = default)
+    {
+        using var doc = await JsonDocument.ParseAsync(json, cancellationToken: ct);
+        return ExtractTracks(doc.RootElement);
+    }
+
+    private static List<ArchivedTrack> ExtractTracks(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object
+            || !root.TryGetProperty("tracks", out var tracks)
             || tracks.ValueKind != JsonValueKind.Array)
             return [];
 
