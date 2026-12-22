@@ -302,7 +302,9 @@ internal static class StoredTrackLookup
         /// <summary>Null for an item no stored file can answer: pinned to a URL that names no YouTube video.</summary>
         public static Request? From(WishlistItem item)
         {
-            if (item.SourceUrl is not null && string.IsNullOrWhiteSpace(item.YouTubeVideoId))
+            // A source picked by hand is wanted as picked; the item's video id may still name an earlier one.
+            if (item.PreferredDownloadProvider is not null
+                || (item.SourceUrl is not null && string.IsNullOrWhiteSpace(item.YouTubeVideoId)))
                 return null;
             return new Request(
                 item.Id,

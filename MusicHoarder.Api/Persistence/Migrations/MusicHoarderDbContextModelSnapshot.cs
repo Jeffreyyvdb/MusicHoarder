@@ -3602,6 +3602,14 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("OwnerUserId")
                     .HasColumnType("uuid");
 
+                b.Property<string>("PreferredDownloadProvider")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)");
+
+                b.Property<string>("ProviderAttemptsJson")
+                    .HasMaxLength(4096)
+                    .HasColumnType("character varying(4096)");
+
                 b.Property<string>("SourceUrl")
                     .HasMaxLength(2048)
                     .HasColumnType("character varying(2048)");

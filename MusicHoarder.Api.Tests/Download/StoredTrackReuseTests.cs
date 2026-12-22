@@ -65,6 +65,7 @@ public sealed class StoredTrackReuseTests : IDisposable
         ("length off by two seconds", true, (_, w, _) => w.DurationMs += 2_000),
         ("live request asks for the live song", true, (s, w, _) => { s.Title += " (Live)"; w.Title += " - Live"; }),
 
+        ("source picked by hand", false, (_, w, _) => w.PreferredDownloadProvider = "yt-dlp"),
         ("no shared id, same names", false, (s, w, _) => { s.SpotifyId = "other"; w.Isrc = null; }),
         ("same Spotify id but another ISRC", false, (_, w, _) => w.Isrc = "USXYZ9900001"),
         ("ISRC on the wrong song", false, (s, _, _) => { s.SpotifyId = null; s.Title = "Something Else"; }),

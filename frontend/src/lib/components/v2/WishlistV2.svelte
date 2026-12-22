@@ -81,6 +81,7 @@
   import { Badge } from '#lib/components/ui/badge/index.ts';
   import FilterChip from '#lib/components/v2/FilterChip.svelte';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
+  import WishlistSourcePickerSheet from '#lib/components/v2/WishlistSourcePickerSheet.svelte';
   import { Switch } from '#lib/components/ui/switch/index.ts';
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
@@ -114,6 +115,7 @@
     Lock,
     Disc3,
     Ellipsis,
+    Search,
     SlidersHorizontal,
     TriangleAlert,
     X
@@ -705,6 +707,14 @@
     if (busy) next.add(id);
     else next.delete(id);
     busyItems = next;
+  }
+
+  let pickerItem = $state<WishlistItem | null>(null);
+  let pickerOpen = $state(false);
+
+  function openSourcePicker(item: WishlistItem) {
+    pickerItem = item;
+    pickerOpen = true;
   }
 
   async function onRetry(item: WishlistItem) {
@@ -1483,6 +1493,13 @@
   </AlertDialog.Content>
 </AlertDialog.Root>
 
+<WishlistSourcePickerSheet
+  bind:open={pickerOpen}
+  item={pickerItem}
+  {admin}
+  onPicked={() => void loadItems()}
+/>
+
 {#snippet downloadsRows(rowClass: string)}
   <GroupedList.Row
     class={rowClass}
@@ -1683,27 +1700,44 @@
               : ''}
           </span>
         </div>
-        {#if item.lastError && failed}
+        {#if (item.lastError || (admin && item.providerAttempts?.length)) && failed}
           {#if admin}
-            {@const why = describeDownloadError(item.lastError)}
-            <p class="text-footnote mt-0.5 md:text-xs">
-              <span class="text-destructive-text">{why.summary}</span>
-              {#if why.next}<span class="text-muted-foreground"> {why.next}</span>{/if}
-            </p>
-            <!-- The raw worker output, readable on a phone (a title tooltip never shows there). -->
-            <details class="text-footnote relative z-10 md:text-xs">
-              <!-- 44pt tall on touch (it was 34): the raw error is one tap away, so that tap must land. -->
-              <summary
-                class="text-muted-foreground hover:text-foreground w-fit cursor-pointer py-1 select-none pointer-coarse:flex pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:items-center pointer-coarse:py-0"
-              >
-                Details
-              </summary>
-              <pre
-                class="bg-muted text-muted-foreground text-nav-xs mt-0.5 mb-1 max-h-40 overflow-auto rounded-md p-2 font-mono leading-snug break-all whitespace-pre-wrap">{item.lastError}</pre>
-            </details>
-          {:else}
-            {@const why = describeDownloadError(item.lastError)}
-            <p class="text-footnote text-destructive-text mt-0.5 md:text-xs">{why.summary}</p>
+            {#if item.lastError}
+              {@const why = describeDownloadError(item.lastError)}
+              <p class="text-footnote mt-0.5 md:text-xs">
+                <span class="text-destructive-text">{why.summary}</span>
+                {#if why.next}<span class="text-muted-foreground"> {why.next}</span>{/if}
+              </p>
+            {/if}
+            {#if item.providerAttempts && item.providerAttempts.length > 0}
+              <div class="text-footnote text-muted-foreground mt-0.5 space-y-0.5 md:text-xs">
+                {#each item.providerAttempts as attempt, idx (`${attempt.provider}-${idx}`)}
+                  <div class="truncate">
+                    <span class="text-foreground font-medium">{attempt.provider}:</span>
+                    {' '}{attempt.status === 'NotFound'
+                      ? attempt.error || 'Not found'
+                      : attempt.error
+                        ? `${attempt.status} (${attempt.error})`
+                        : attempt.status}
+                  </div>
+                {/each}
+              </div>
+            {/if}
+            {#if item.lastError}
+              <!-- The raw worker output, readable on a phone (a title tooltip never shows there). -->
+              <details class="text-footnote relative z-10 md:text-xs">
+                <!-- 44pt tall on touch (it was 34): the raw error is one tap away, so that tap must land. -->
+                <summary
+                  class="text-muted-foreground hover:text-foreground w-fit cursor-pointer py-1 select-none pointer-coarse:flex pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:items-center pointer-coarse:py-0"
+                >
+                  Details
+                </summary>
+                <pre
+                  class="bg-muted text-muted-foreground text-nav-xs mt-0.5 mb-1 max-h-40 overflow-auto rounded-md p-2 font-mono leading-snug break-all whitespace-pre-wrap">{item.lastError}</pre>
+              </details>
+            {/if}
+          {:else if item.lastError}
+            <p class="text-footnote text-destructive-text mt-0.5 md:text-xs">{item.lastError}</p>
           {/if}
         {/if}
         {#if item.status === 'Failed'}
@@ -1757,6 +1791,9 @@
               </DropdownMenu.Item>
             {/if}
             {#if failed}
+              <DropdownMenu.Item onSelect={() => openSourcePicker(item)}>
+                <Search /> Pick source
+              </DropdownMenu.Item>
               <DropdownMenu.Item onSelect={() => onRetry(item)}>
                 <RotateCw /> Retry
               </DropdownMenu.Item>
@@ -1805,6 +1842,16 @@
         </Badge>
 
         {#if failed}
+          <Button
+            variant="outline"
+            size="sm"
+            class="h-8 shrink-0 gap-1 px-2.5 text-xs font-medium"
+            disabled={busy}
+            onclick={() => openSourcePicker(item)}
+          >
+            <Search class="size-3.5 shrink-0" aria-hidden="true" />
+            Pick source
+          </Button>
           <Button
             variant="ghost"
             size="icon"

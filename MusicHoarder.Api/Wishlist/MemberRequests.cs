@@ -23,6 +23,78 @@ public static class MemberRequests
 
     public const string DownloadFailed = "The download did not succeed.";
     public const string NothingFound = "No download was found for this track.";
+    public const string ProviderUnavailable = "A download provider is temporarily unreachable.";
+    public const string RateLimited = "Downloads are temporarily rate-limited. Try again later.";
+    public const string GeoBlocked = "This track is blocked in the server's region.";
+    public const string AgeRestricted = "This track is age-restricted and could not be downloaded.";
+    public const string PrivateSource = "This track's source is private or no longer available.";
+    public const string TimedOut = "The download timed out. Try again later.";
+
+    /// <summary>
+    /// Maps raw provider errors to a safe, categorized failure message for non-admin callers
+    /// without leaking host paths, cookies, hostnames, provider names, or raw worker stderr.
+    /// </summary>
+    public static string CategorizeError(
+        string? lastError,
+        string status,
+        IReadOnlyList<WishlistProviderAttempt>? attempts = null)
+    {
+        if (string.Equals(status, nameof(WishlistItemStatus.NotFound), StringComparison.OrdinalIgnoreCase))
+            return NothingFound;
+
+        if (!string.IsNullOrWhiteSpace(lastError))
+        {
+            var raw = lastError;
+
+            if (raw.Contains("429", StringComparison.OrdinalIgnoreCase)
+                || raw.Contains("too many requests", StringComparison.OrdinalIgnoreCase)
+                || raw.Contains("rate limit", StringComparison.OrdinalIgnoreCase)
+                || raw.Contains("rate-limit", StringComparison.OrdinalIgnoreCase)
+                || raw.Contains("quota", StringComparison.OrdinalIgnoreCase))
+                return RateLimited;
+
+            if (raw.Contains("available in your country", StringComparison.OrdinalIgnoreCase)
+                || raw.Contains("geo-block", StringComparison.OrdinalIgnoreCase)
+                || raw.Contains("geo-restrict", StringComparison.OrdinalIgnoreCase)
+                || raw.Contains("blocked in your", StringComparison.OrdinalIgnoreCase))
+                return GeoBlocked;
+
+            if (raw.Contains("age-restrict", StringComparison.OrdinalIgnoreCase)
+                || raw.Contains("age restrict", StringComparison.OrdinalIgnoreCase)
+                || raw.Contains("confirm your age", StringComparison.OrdinalIgnoreCase))
+                return AgeRestricted;
+
+            if (raw.Contains("private video", StringComparison.OrdinalIgnoreCase)
+                || raw.Contains("video is private", StringComparison.OrdinalIgnoreCase)
+                || raw.Contains("video unavailable", StringComparison.OrdinalIgnoreCase)
+                || raw.Contains("has been removed", StringComparison.OrdinalIgnoreCase)
+                || raw.Contains("copyright", StringComparison.OrdinalIgnoreCase))
+                return PrivateSource;
+
+            if (raw.Contains("timed out", StringComparison.OrdinalIgnoreCase)
+                || raw.Contains("timeout", StringComparison.OrdinalIgnoreCase)
+                || raw.Contains("reset by peer", StringComparison.OrdinalIgnoreCase))
+                return TimedOut;
+
+            if (raw.Contains(" unavailable", StringComparison.OrdinalIgnoreCase)
+                || raw.Contains("unreachable", StringComparison.OrdinalIgnoreCase)
+                || raw.Contains("connection refused", StringComparison.OrdinalIgnoreCase)
+                || raw.Contains("name or service not known", StringComparison.OrdinalIgnoreCase))
+                return ProviderUnavailable;
+
+            if (raw.Contains("no results", StringComparison.OrdinalIgnoreCase)
+                || raw.Contains("not found", StringComparison.OrdinalIgnoreCase)
+                || raw.Contains("no acceptable", StringComparison.OrdinalIgnoreCase)
+                || raw.Contains("only clean edit", StringComparison.OrdinalIgnoreCase)
+                || raw.Contains("no lossless source", StringComparison.OrdinalIgnoreCase))
+                return NothingFound;
+        }
+
+        if (attempts is { Count: > 0 } && attempts.All(a => string.Equals(a.Status, "Unavailable", StringComparison.OrdinalIgnoreCase)))
+            return ProviderUnavailable;
+
+        return DownloadFailed;
+    }
 
     /// <summary>
     /// The same rule as <see cref="DownloadOwners"/>: outside hosted storage a download is built into
