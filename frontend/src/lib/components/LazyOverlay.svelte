@@ -2,6 +2,10 @@
   import { untrack, type Component, type Snippet } from 'svelte';
   import { toast } from 'svelte-sonner';
   import {
+    announceLazyOverlayError,
+    announceLazyOverlayLoading
+  } from '#lib/components/lazy-overlay-announce.ts';
+  import {
     createLazyOverlayController,
     type LazyOverlayErrorInfo
   } from './lazy-overlay-controller.ts';
@@ -22,6 +26,12 @@
     retryDelayMs?: number;
     onError?: (err: unknown) => void;
     errorMessage?: string | null;
+    /** Optional polite screen-reader announcement emitted when `active` starts loading the chunk. */
+    loadingAnnouncement?: string | null;
+    /** Optional assertive screen-reader announcement emitted when the chunk fails to load. */
+    errorAnnouncement?: string | null;
+    /** Optional `liveAnnouncer` channel key shared by this overlay's opt-in announcements. */
+    announceChannel?: string;
     /** Optional render snippet receiving the loaded component so callers can pass props or bindings. */
     children?: Snippet<[T]>;
     /** Optional loading UI shown while `active` is true and the chunk is still being fetched. */
@@ -38,6 +48,9 @@
     retryDelayMs = 400,
     onError,
     errorMessage = "Couldn't load that view. Check your connection and try again.",
+    loadingAnnouncement,
+    errorAnnouncement,
+    announceChannel,
     children,
     fallback,
     error
@@ -65,6 +78,9 @@
       load: () => load(),
       maxAutoRetries,
       retryDelayMs,
+      onLoadStart: () => {
+        announceLazyOverlayLoading(loadingAnnouncement, announceChannel);
+      },
       onLoaded: (component) => {
         Loaded = component;
       },
@@ -75,6 +91,7 @@
       },
       onExhaustedError: (err) => {
         onError?.(err);
+        announceLazyOverlayError(errorAnnouncement, announceChannel);
         if (errorMessage) toast.error(errorMessage);
       }
     })

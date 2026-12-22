@@ -26,10 +26,12 @@
 
   let wasComputing = false;
   let lastAnnouncedError: string | null = null;
+  let announcedEmpty = false;
   $effect(() => {
     if (!storageUsage.dialogOpen) {
       wasComputing = false;
       lastAnnouncedError = null;
+      announcedEmpty = false;
       return;
     }
     if (computing && !wasComputing) {
@@ -48,6 +50,18 @@
       });
     }
     lastAnnouncedError = errorMessage;
+
+    if (!snap && !computing && !error) {
+      if (!announcedEmpty) {
+        liveAnnouncer.announce('No measurement yet.', {
+          politeness: 'polite',
+          channel: 'storage-breakdown-empty'
+        });
+        announcedEmpty = true;
+      }
+    } else {
+      announcedEmpty = false;
+    }
   });
 
   // The bar is drawn against the volume when one could be probed, so the unfilled remainder reads as
@@ -113,6 +127,8 @@
 
   {#if !snap && computing}
     <div
+      role="status"
+      aria-live="off"
       class="text-muted-foreground flex flex-col items-center justify-center gap-2 px-8 py-12 text-center"
     >
       <Loader2 class="size-5 animate-spin" aria-hidden="true" />
@@ -123,10 +139,17 @@
     </div>
   {:else if !snap}
     <div class="text-muted-foreground flex flex-col items-center gap-4 px-8 py-12 text-center">
-      <span class="text-callout flex items-center gap-2 md:text-sm">
-        <AlertTriangle class="text-warning-text size-4 shrink-0" aria-hidden="true" />
-        {error ?? 'No measurement yet.'}
-      </span>
+      {#if error}
+        <span role="alert" aria-live="off" class="text-callout flex items-center gap-2 md:text-sm">
+          <AlertTriangle class="text-warning-text size-4 shrink-0" aria-hidden="true" />
+          {error}
+        </span>
+      {:else}
+        <span role="status" aria-live="off" class="text-callout flex items-center gap-2 md:text-sm">
+          <AlertTriangle class="text-warning-text size-4 shrink-0" aria-hidden="true" />
+          No measurement yet.
+        </span>
+      {/if}
       <Button
         variant="gray"
         size="pill"

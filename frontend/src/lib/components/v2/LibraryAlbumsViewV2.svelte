@@ -333,6 +333,8 @@
     active={Boolean(albumKey)}
     keepMounted={false}
     load={() => import('#lib/components/file-browser/AlbumPage.svelte')}
+    loadingAnnouncement="Loading album…"
+    announceChannel="library-album-loading"
   >
     {#snippet children(AlbumPageView)}
       <AlbumPageView album={openAlbum} isLoading={isLoading || libraryPending} />
@@ -341,6 +343,8 @@
       <ScrollArea class="min-h-0 flex-1">
         <PageToolbarV2 title="Album" largeTitle={false} back={desktopBack} />
         <div
+          role="status"
+          aria-live="off"
           class="text-muted-foreground text-subheadline flex items-center justify-center p-8 md:text-sm"
         >
           Loading album…
@@ -365,6 +369,8 @@
     active={isArtistView && Boolean(artistName)}
     keepMounted={false}
     load={() => import('#lib/components/v2/LibraryArtistDetailV2.svelte')}
+    loadingAnnouncement="Loading artist…"
+    announceChannel="library-artist-loading"
   >
     {#snippet children(ArtistDetailView)}
       <ArtistDetailView
@@ -391,6 +397,8 @@
       <ScrollArea class="min-h-0 flex-1">
         <PageToolbarV2 title={artistName} largeTitle={false} back={desktopBack} />
         <div
+          role="status"
+          aria-live="off"
           class="text-muted-foreground text-subheadline flex items-center justify-center p-8 md:text-sm"
         >
           Loading artist…

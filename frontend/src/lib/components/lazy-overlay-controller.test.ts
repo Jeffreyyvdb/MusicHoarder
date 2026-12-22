@@ -216,4 +216,47 @@ describe('createLazyOverlayController', () => {
 
     controller.destroy();
   });
+
+  it('invokes onLoadStart on initial activation, reconnect, and manual retry, but not on background auto-retry', async () => {
+    let online = true;
+    const onLoadStart = vi.fn();
+    const onExhaustedError = vi.fn();
+
+    const controller = createLazyOverlayController({
+      load: async () => {
+        throw new Error('transient');
+      },
+      maxAutoRetries: 1,
+      retryDelayMs: 200,
+      isOnline: () => online,
+      onLoadStart,
+      onLoaded: vi.fn(),
+      onStateChange: vi.fn(),
+      onExhaustedError
+    });
+
+    controller.setActive(true);
+    await flushMicrotasks();
+    expect(onLoadStart).toHaveBeenCalledTimes(1);
+
+    // Background auto-retry stays in the loading state and does not re-fire onLoadStart.
+    vi.advanceTimersByTime(200);
+    await flushMicrotasks();
+    expect(onLoadStart).toHaveBeenCalledTimes(1);
+    expect(onExhaustedError).toHaveBeenCalledTimes(1);
+
+    // Online reconnect transitions from failed back to loading and fires onLoadStart.
+    online = true;
+    controller.handleOnline();
+    await flushMicrotasks();
+    expect(onLoadStart).toHaveBeenCalledTimes(2);
+    expect(onExhaustedError).toHaveBeenCalledTimes(2);
+
+    // Explicit manual retry fires onLoadStart again.
+    controller.retry();
+    await flushMicrotasks();
+    expect(onLoadStart).toHaveBeenCalledTimes(3);
+
+    controller.destroy();
+  });
 });
