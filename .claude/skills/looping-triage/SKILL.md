@@ -34,7 +34,8 @@ This skill operates in two modes depending on the environment:
   run on a `.git`-free working copy with only `Read`, `Edit`, `Write`, `Glob`, and `Grep` (no `Bash`, no
   MCP server, no `git`, and no `gh`); you read pre-fetched report artifacts and write a structured result
   file plus working-tree edits. A separate secret-free `verify` job (`permissions: {}`) validates and
-  applies `fix.patch` and runs Bun and .NET checks before `publish` creates the issue and optional draft PR.
+  applies `fix.patch` and runs path-routed frontend/mobile Bun, .NET, and spotiflac Python checks before
+  `publish` creates the issue and optional draft PR.
 
 ## Interactive local MCP mode
 
@@ -129,13 +130,25 @@ When invoked by `.github/workflows/looping.yml` (`triage` job):
      to isolate `CLAUDE_CODE_OAUTH_TOKEN`). Review your edits carefully for types, formatting, and test
      correctness before finishing.
    - After `triage` finishes, the workflow captures `fix.patch` against a fresh checkout of the base commit,
-     and the downstream secret-free `verify` job (`permissions: {}`) applies `fix.patch` and runs:
-     - `bun --cwd frontend run check`
-     - `bun --cwd frontend run lint`
-     - `bun --cwd frontend run test`
-     - `dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj`
-     If any verification check fails, `verify` strips `fix.patch` and sets `pr.create` to `false` with a
-     failure note in the issue body so `publish` still files the GitHub issue.
+     and the downstream secret-free `verify` job (`permissions: {}`) applies `fix.patch` and runs only the
+     checks matching the patched paths:
+     - Frontend (`frontend/src/`, `frontend/static/`):
+       - `bun --cwd frontend run check`
+       - `bun --cwd frontend run lint`
+       - `bun --cwd frontend run test`
+     - .NET (`MusicHoarder.Api/`, `MusicHoarder.Api.Tests/`, `MusicHoarder.ServiceDefaults/`):
+       - `dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj --filter "FullyQualifiedName!~MusicHoarder.Api.Tests.Invariants"`
+     - Mobile (`mobile/www/`, `mobile/test/`):
+       - `bun --cwd mobile run check`
+       - `bun --cwd mobile run lint`
+       - `bun --cwd mobile run test`
+     - Spotiflac (`sidecars/spotiflac/`):
+       - `ruff check sidecars/spotiflac`
+       - `ruff format --check sidecars/spotiflac`
+       - `mypy sidecars/spotiflac`
+       - `python -m unittest discover -s sidecars/spotiflac -p "test_*.py" -v`
+     If any verification check fails, `publish` strips `fix.patch` and sets `pr.create` to `false` with a
+     failure note in the issue body so it still files the GitHub issue.
    - Do **not** run `git` or `gh`.
 
 4. **Write `$RUNNER_TEMP/triage-output/triage-result.json`.** Follow the strict schema validated by

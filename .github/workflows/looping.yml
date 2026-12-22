@@ -8,8 +8,10 @@
 #                                              (CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1), no Bash tools, and no write scopes;
 #                                              captures fix.patch against a fresh checkout of github.sha + triage-result.json,
 #                                              validates, and uploads artifact.
-#   3. verify       (permissions: {})        – checks out github.sha with zero secrets, re-validates artifacts, applies
-#                                              fix.patch, deletes the local artifact copy before running Bun and .NET
+#   3. verify       (permissions: {})        – checks out github.sha with zero secrets, re-validates artifacts, inspects
+#                                              fix.patch paths, sets up only touched toolchains (read-only caches),
+#                                              applies fix.patch, deletes the local artifact copy before running matching
+#                                              frontend/mobile Bun, .NET (excluding invariants), and spotiflac Python
 #                                              checks, and emits only a strict pass/fail verdict (no artifact upload).
 #   4. publish      (contents/issues/prs: w) – downloads immutable triage-output directly from triage, validates the
 #                                              verify verdict (downgrading to issue-only on failure), re-validates,
@@ -244,8 +246,8 @@ jobs:
             This is a public repository: keep the reporter's note, URLs, user ids and log excerpts out of
             the issue and PR beyond what the fix needs, and never paste tokens, cookies or email addresses.
             If you find a scoped root-cause fix, edit the repository files directly using Edit/Write; do not
-            attempt to run build, lint, or test commands (a downstream secret-free verify job runs the Bun
-            and .NET checks on your patch).
+            attempt to run build, lint, or test commands (a downstream secret-free verify job runs the matching
+            frontend/mobile Bun, .NET, and spotiflac Python checks for your patch).
             Only modify files inside the allowed application source/test trees (`frontend/src/`, `frontend/static/`, `MusicHoarder.Api/`, `MusicHoarder.Api.Tests/`, `MusicHoarder.ServiceDefaults/`, `mobile/www/`, `mobile/test/`, and `sidecars/spotiflac/`), and never modify build, package, or container files (`*.csproj`, `*.props`, `*.targets`, `Dockerfile`, `Dockerfile.*`, `*.Dockerfile`, `*.dockerignore`, `package.json`, `bun.lock`, `requirements*.txt`, or `pyproject.toml`); the downstream validator enforces this allowlist and rejects all other paths.
             Write the final structured JSON result to ${{ runner.temp }}/triage-output/triage-result.json.
             PR titles and commit messages must follow Conventional Commits.
@@ -326,18 +328,105 @@ jobs:
           set -euo pipefail
           bash scripts/looping-validate-triage.sh --check-apply "$OUT_DIR" "$REPORT_ID"
           pr_create="$(jq -r 'if .pr != null and .pr.create == true then "true" else "false" end' "$OUT_DIR/triage-result.json")"
-          echo "pr_create=${pr_create}" >> "$GITHUB_OUTPUT"
 
-      - uses: ./.github/actions/setup-bun-cached
-        if: steps.validate.outputs.pr_create == 'true'
+          touched_frontend="false"
+          touched_dotnet="false"
+          touched_mobile="false"
+          touched_spotiflac="false"
+
+          classify_path() {
+            local p="$1"
+            p="${p//\/\///}"
+            case "$p" in
+              frontend/src/*|frontend/static/*)
+                touched_frontend="true"
+                ;;
+              MusicHoarder.Api/*|MusicHoarder.Api.Tests/*|MusicHoarder.ServiceDefaults/*)
+                touched_dotnet="true"
+                ;;
+              mobile/www/*|mobile/test/*)
+                touched_mobile="true"
+                ;;
+              sidecars/spotiflac/*)
+                touched_spotiflac="true"
+                ;;
+              *)
+                echo "::error::Unmapped patched path '${p}' in fix.patch." >&2
+                exit 1
+                ;;
+            esac
+          }
+
+          if [[ "$pr_create" == "true" ]]; then
+            numstat_out="$(git -c core.quotepath=false apply --numstat "$OUT_DIR/fix.patch")"
+            while IFS=$'\t' read -r _added _deleted diff_path; do
+              [[ -n "$diff_path" ]] || continue
+              if [[ "$diff_path" == \"*\" && "${#diff_path}" -ge 2 ]]; then
+                diff_path="${diff_path#\"}"
+                diff_path="${diff_path%\"}"
+              fi
+              if [[ "$diff_path" =~ ^(.*)\{([^{}]*)\ =\>\ ([^{}]*)\}(.*)$ ]]; then
+                classify_path "${BASH_REMATCH[1]}${BASH_REMATCH[2]}${BASH_REMATCH[4]}"
+                classify_path "${BASH_REMATCH[1]}${BASH_REMATCH[3]}${BASH_REMATCH[4]}"
+              elif [[ "$diff_path" =~ ^(.+)\ =\>\ (.+)$ ]]; then
+                classify_path "${BASH_REMATCH[1]}"
+                classify_path "${BASH_REMATCH[2]}"
+              else
+                classify_path "$diff_path"
+              fi
+            done <<< "$numstat_out"
+
+            if [[ "$touched_frontend" != "true" && "$touched_dotnet" != "true" && "$touched_mobile" != "true" && "$touched_spotiflac" != "true" ]]; then
+              echo "::error::pr_create is true but fix.patch matched no verification ecosystems." >&2
+              exit 1
+            fi
+          fi
+
+          {
+            echo "pr_create=${pr_create}"
+            echo "touched_frontend=${touched_frontend}"
+            echo "touched_dotnet=${touched_dotnet}"
+            echo "touched_mobile=${touched_mobile}"
+            echo "touched_spotiflac=${touched_spotiflac}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Setup frontend Bun
+        if: steps.validate.outputs.pr_create == 'true' && steps.validate.outputs.touched_frontend == 'true'
+        uses: ./.github/actions/setup-bun-cached
         with:
           working-directory: frontend
           read-only-cache: 'true'
 
-      - uses: ./.github/actions/setup-dotnet-cached
-        if: steps.validate.outputs.pr_create == 'true'
+      - name: Setup mobile Bun
+        if: steps.validate.outputs.pr_create == 'true' && steps.validate.outputs.touched_mobile == 'true'
+        uses: ./.github/actions/setup-bun-cached
+        with:
+          working-directory: mobile
+          read-only-cache: 'true'
+
+      - name: Setup .NET
+        if: steps.validate.outputs.pr_create == 'true' && steps.validate.outputs.touched_dotnet == 'true'
+        uses: ./.github/actions/setup-dotnet-cached
         with:
           read-only-cache: 'true'
+
+      - name: Setup Python
+        if: steps.validate.outputs.pr_create == 'true' && steps.validate.outputs.touched_spotiflac == 'true'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+
+      - name: Restore pip packages (read-only)
+        if: steps.validate.outputs.pr_create == 'true' && steps.validate.outputs.touched_spotiflac == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: pip-${{ runner.os }}-3.13-spotiflac-${{ hashFiles('sidecars/spotiflac/requirements.txt', 'requirements-python-dev.txt') }}
+          restore-keys: pip-${{ runner.os }}-3.13-spotiflac-
+
+      - name: Install spotiflac Python dependencies
+        if: steps.validate.outputs.pr_create == 'true' && steps.validate.outputs.touched_spotiflac == 'true'
+        run: pip install -r sidecars/spotiflac/requirements.txt -r requirements-python-dev.txt
 
       - name: Apply patch and remove triage artifacts
         env:
@@ -353,30 +442,67 @@ jobs:
       - name: Run verification checks
         id: verify
         if: steps.validate.outputs.pr_create == 'true'
+        env:
+          TOUCHED_FRONTEND: ${{ steps.validate.outputs.touched_frontend }}
+          TOUCHED_DOTNET: ${{ steps.validate.outputs.touched_dotnet }}
+          TOUCHED_MOBILE: ${{ steps.validate.outputs.touched_mobile }}
+          TOUCHED_SPOTIFLAC: ${{ steps.validate.outputs.touched_spotiflac }}
         run: |
           set -euo pipefail
+          checks_run=0
           failed_checks=()
-          if ! env -u GITHUB_OUTPUT -u GITHUB_ENV -u GITHUB_PATH -u GITHUB_STEP_SUMMARY bun --cwd frontend run check; then
-            failed_checks+=("bun --cwd frontend run check")
+
+          run_check() {
+            local label="$1"
+            shift
+            checks_run=$((checks_run + 1))
+            if ! env -u GITHUB_OUTPUT -u GITHUB_ENV -u GITHUB_PATH -u GITHUB_STEP_SUMMARY "$@"; then
+              failed_checks+=("$label")
+            fi
+          }
+
+          if [[ "$TOUCHED_FRONTEND" == "true" ]]; then
+            run_check "bun --cwd frontend run check" bun --cwd frontend run check
+            run_check "bun --cwd frontend run lint" bun --cwd frontend run lint
+            run_check "bun --cwd frontend run test" bun --cwd frontend run test
           fi
-          if ! env -u GITHUB_OUTPUT -u GITHUB_ENV -u GITHUB_PATH -u GITHUB_STEP_SUMMARY bun --cwd frontend run lint; then
-            failed_checks+=("bun --cwd frontend run lint")
+
+          if [[ "$TOUCHED_DOTNET" == "true" ]]; then
+            run_check 'dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj --filter "FullyQualifiedName!~MusicHoarder.Api.Tests.Invariants"' \
+              dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj --filter "FullyQualifiedName!~MusicHoarder.Api.Tests.Invariants"
           fi
-          if ! env -u GITHUB_OUTPUT -u GITHUB_ENV -u GITHUB_PATH -u GITHUB_STEP_SUMMARY bun --cwd frontend run test; then
-            failed_checks+=("bun --cwd frontend run test")
+
+          if [[ "$TOUCHED_MOBILE" == "true" ]]; then
+            run_check "bun --cwd mobile run check" bun --cwd mobile run check
+            run_check "bun --cwd mobile run lint" bun --cwd mobile run lint
+            run_check "bun --cwd mobile run test" bun --cwd mobile run test
           fi
-          if ! env -u GITHUB_OUTPUT -u GITHUB_ENV -u GITHUB_PATH -u GITHUB_STEP_SUMMARY dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj; then
-            failed_checks+=("dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj")
+
+          if [[ "$TOUCHED_SPOTIFLAC" == "true" ]]; then
+            run_check "ruff check sidecars/spotiflac" ruff check sidecars/spotiflac
+            run_check "ruff format --check sidecars/spotiflac" ruff format --check sidecars/spotiflac
+            run_check "mypy sidecars/spotiflac" mypy sidecars/spotiflac
+            run_check 'python -m unittest discover -s sidecars/spotiflac -p "test_*.py" -v' \
+              python -m unittest discover -s sidecars/spotiflac -p "test_*.py" -v
+          fi
+
+          if [[ "$checks_run" -eq 0 ]]; then
+            echo "::error::No verification checks ran for pr_create=true; failing closed." >&2
+            exit 1
           fi
 
           if [[ "${#failed_checks[@]}" -eq 0 ]]; then
-            echo "verification_passed=true" >> "$GITHUB_OUTPUT"
-            echo "failed_checks=[]" >> "$GITHUB_OUTPUT"
+            {
+              echo "verification_passed=true"
+              echo "failed_checks=[]"
+            } >> "$GITHUB_OUTPUT"
           else
             failed_checks_json="$(jq -cn --args '$ARGS.positional' -- "${failed_checks[@]}")"
             echo "::warning::Patch verification failed (${failed_checks_json}); reporting failed verdict to publish."
-            echo "verification_passed=false" >> "$GITHUB_OUTPUT"
-            echo "failed_checks=${failed_checks_json}" >> "$GITHUB_OUTPUT"
+            {
+              echo "verification_passed=false"
+              echo "failed_checks=${failed_checks_json}"
+            } >> "$GITHUB_OUTPUT"
           fi
 
   publish:

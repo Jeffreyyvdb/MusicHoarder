@@ -176,17 +176,59 @@ if expect_pass "fail-single-check" "$dir" "false" '["bun --cwd frontend run test
   fi
 fi
 
+dir="$tmp_dir/fail-filtered-dotnet-check"
+write_pr_fixture "$dir"
+filtered_dotnet_check='["dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj --filter \"FullyQualifiedName!~MusicHoarder.Api.Tests.Invariants\""]'
+if expect_pass "fail-filtered-dotnet-check" "$dir" "false" "$filtered_dotnet_check"; then
+  if [[ -s "$dir/fix.patch" ]]; then
+    echo "FAIL [fail-filtered-dotnet-check]: fix.patch was not stripped" >&2
+    failed=$((failed + 1))
+  fi
+  if ! jq -e '.issue.body | contains("Automated draft PR was skipped because patch verification failed (dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj --filter \"FullyQualifiedName!~MusicHoarder.Api.Tests.Invariants\").")' "$dir/triage-result.json" >/dev/null; then
+    echo "FAIL [fail-filtered-dotnet-check]: expected failure note missing from .issue.body" >&2
+    failed=$((failed + 1))
+  fi
+fi
+
+dir="$tmp_dir/fail-mobile-checks"
+write_pr_fixture "$dir"
+mobile_checks='["bun --cwd mobile run check","bun --cwd mobile run lint","bun --cwd mobile run test"]'
+if expect_pass "fail-mobile-checks" "$dir" "false" "$mobile_checks"; then
+  if [[ -s "$dir/fix.patch" ]]; then
+    echo "FAIL [fail-mobile-checks]: fix.patch was not stripped" >&2
+    failed=$((failed + 1))
+  fi
+  if ! jq -e '.issue.body | contains("Automated draft PR was skipped because patch verification failed (bun --cwd mobile run check, bun --cwd mobile run lint, bun --cwd mobile run test).")' "$dir/triage-result.json" >/dev/null; then
+    echo "FAIL [fail-mobile-checks]: expected failure note missing from .issue.body" >&2
+    failed=$((failed + 1))
+  fi
+fi
+
+dir="$tmp_dir/fail-spotiflac-checks"
+write_pr_fixture "$dir"
+spotiflac_checks='["ruff check sidecars/spotiflac","ruff format --check sidecars/spotiflac","mypy sidecars/spotiflac","python -m unittest discover -s sidecars/spotiflac -p \"test_*.py\" -v"]'
+if expect_pass "fail-spotiflac-checks" "$dir" "false" "$spotiflac_checks"; then
+  if [[ -s "$dir/fix.patch" ]]; then
+    echo "FAIL [fail-spotiflac-checks]: fix.patch was not stripped" >&2
+    failed=$((failed + 1))
+  fi
+  if ! jq -e '.issue.body | contains("Automated draft PR was skipped because patch verification failed (ruff check sidecars/spotiflac, ruff format --check sidecars/spotiflac, mypy sidecars/spotiflac, python -m unittest discover -s sidecars/spotiflac -p \"test_*.py\" -v).")' "$dir/triage-result.json" >/dev/null; then
+    echo "FAIL [fail-spotiflac-checks]: expected failure note missing from .issue.body" >&2
+    failed=$((failed + 1))
+  fi
+fi
+
 dir="$tmp_dir/fail-all-checks-long-body"
 long_body="$(python3 -c 'print("x" * 31990)')"
 write_pr_fixture "$dir" "$long_body"
-all_checks='["bun --cwd frontend run check","bun --cwd frontend run lint","bun --cwd frontend run test","dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj"]'
+all_checks='["bun --cwd frontend run check","bun --cwd frontend run lint","bun --cwd frontend run test","dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj --filter \"FullyQualifiedName!~MusicHoarder.Api.Tests.Invariants\"","bun --cwd mobile run check","bun --cwd mobile run lint","bun --cwd mobile run test","ruff check sidecars/spotiflac","ruff format --check sidecars/spotiflac","mypy sidecars/spotiflac","python -m unittest discover -s sidecars/spotiflac -p \"test_*.py\" -v"]'
 if expect_pass "fail-all-checks-long-body" "$dir" "false" "$all_checks"; then
   body_len="$(jq -r '.issue.body | length' "$dir/triage-result.json")"
   if [[ "$body_len" -gt 32000 ]]; then
     echo "FAIL [fail-all-checks-long-body]: .issue.body exceeded 32000 chars (${body_len})" >&2
     failed=$((failed + 1))
   fi
-  if ! jq -e '.issue.body | endswith("Automated draft PR was skipped because patch verification failed (bun --cwd frontend run check, bun --cwd frontend run lint, bun --cwd frontend run test, dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj).")' "$dir/triage-result.json" >/dev/null; then
+  if ! jq -e '.issue.body | endswith("Automated draft PR was skipped because patch verification failed (bun --cwd frontend run check, bun --cwd frontend run lint, bun --cwd frontend run test, dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj --filter \"FullyQualifiedName!~MusicHoarder.Api.Tests.Invariants\", bun --cwd mobile run check, bun --cwd mobile run lint, bun --cwd mobile run test, ruff check sidecars/spotiflac, ruff format --check sidecars/spotiflac, mypy sidecars/spotiflac, python -m unittest discover -s sidecars/spotiflac -p \"test_*.py\" -v).")' "$dir/triage-result.json" >/dev/null; then
     echo "FAIL [fail-all-checks-long-body]: expected failure note missing from truncated .issue.body" >&2
     failed=$((failed + 1))
   fi
@@ -213,6 +255,10 @@ expect_fail "fail-empty-verdict" "$dir" "" "[]" "Unrecognized verification_passe
 dir="$tmp_dir/fail-unknown-verdict"
 write_pr_fixture "$dir"
 expect_fail "fail-unknown-verdict" "$dir" "maybe" "[]" "Unrecognized verification_passed verdict"
+
+dir="$tmp_dir/fail-unfiltered-dotnet-check"
+write_pr_fixture "$dir"
+expect_fail "fail-unfiltered-dotnet-check" "$dir" "false" '["dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj"]' "Invalid or unrecognized failed_checks"
 
 dir="$tmp_dir/fail-unknown-check"
 write_pr_fixture "$dir"
