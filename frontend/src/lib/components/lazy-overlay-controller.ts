@@ -19,6 +19,7 @@ export type LazyOverlayControllerOptions<T> = {
   isOnline?: () => boolean;
   schedule?: (fn: () => void, delayMs: number) => ReturnType<typeof setTimeout>;
   cancelSchedule?: (id: ReturnType<typeof setTimeout>) => void;
+  onLoadStart?: () => void;
   onLoaded: (component: T) => void;
   onStateChange: (state: LazyOverlayState) => void;
   onExhaustedError: (err: unknown, isChunkError: boolean) => void;
@@ -71,10 +72,13 @@ export function createLazyOverlayController<T>(
     }
   }
 
-  function startLoad() {
+  function startLoad(isAutoRetry = false) {
     if (destroyed || !active || loaded || loading || failed) return;
     clearRetryTimer();
     loading = true;
+    if (!isAutoRetry) {
+      options.onLoadStart?.();
+    }
     const token = ++runToken;
 
     void Promise.resolve()
@@ -103,7 +107,7 @@ export function createLazyOverlayController<T>(
           retryTimer = schedule(() => {
             retryTimer = null;
             if (!destroyed && active && !loaded && !failed) {
-              startLoad();
+              startLoad(true);
             }
           }, delay);
           return;

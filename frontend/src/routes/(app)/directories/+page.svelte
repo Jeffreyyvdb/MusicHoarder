@@ -16,10 +16,11 @@
   import { SearchField } from '#lib/components/ui/search-field/index.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
+  import { SheetStatusNotice } from '#lib/components/ui/sheet-status-notice/index.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { useSearchStatusAnnouncer } from '#lib/hooks/search-status-announcer.svelte.ts';
   import { cn } from '#lib/utils.ts';
-  import { Loader2, ChevronRight, ArrowUpDown, FolderSearch, FolderOpen } from '@lucide/svelte';
+  import { ChevronRight, ArrowUpDown, FolderSearch, FolderOpen } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
   import { SvelteSet } from 'svelte/reactivity';
 
@@ -530,12 +531,12 @@
       class="px-2 py-2 md:px-4"
     >
       {#if isLoading}
-        <div
-          class="text-muted-foreground text-body flex min-h-[40vh] items-center justify-center gap-2 md:text-sm"
-        >
-          <Loader2 class="size-4 animate-spin" aria-hidden="true" />
-          Loading directory tree…
-        </div>
+        <SheetStatusNotice
+          kind="loading"
+          message="Loading directory tree…"
+          announceChannel="directories-tree-loading"
+          class="text-body min-h-[40vh] py-0 md:text-sm"
+        />
       {:else if error}
         <LoadErrorState
           variant="empty"
