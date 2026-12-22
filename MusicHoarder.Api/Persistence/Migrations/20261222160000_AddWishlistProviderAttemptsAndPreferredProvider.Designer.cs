@@ -12,15 +12,15 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace MusicHoarder.Api.Persistence.Migrations;
 
 [DbContext(typeof(MusicHoarderDbContext))]
-[Migration("20261222140000_AddWishlistProviderAttemptsAndPreferredProvider")]
-partial class _20261222140000_AddWishlistProviderAttemptsAndPreferredProvider
+[Migration("20261222160000_AddWishlistProviderAttemptsAndPreferredProvider")]
+partial class _20261222160000_AddWishlistProviderAttemptsAndPreferredProvider
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
     {
 #pragma warning disable 612, 618
         modelBuilder
-            .HasAnnotation("ProductVersion", "11.0.0")
+            .HasAnnotation("ProductVersion", "11.0.1")
             .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -2432,6 +2432,9 @@ partial class _20261222140000_AddWishlistProviderAttemptsAndPreferredProvider
 
                 b.Property<string>("ReleaseTypes")
                     .HasColumnType("text");
+
+                b.Property<bool>("ReusedStoredFile")
+                    .HasColumnType("boolean");
 
                 b.Property<string>("RomanizedPlainLyrics")
                     .HasColumnType("text");

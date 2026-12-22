@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace MusicHoarder.Api.Persistence.Migrations;
 
 /// <inheritdoc />
-public partial class _20261222140000_AddWishlistProviderAttemptsAndPreferredProvider : Migration
+public partial class _20261222160000_AddWishlistProviderAttemptsAndPreferredProvider : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
