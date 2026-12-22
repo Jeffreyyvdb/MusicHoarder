@@ -190,6 +190,13 @@ export function indexForSearch<T>(
   return rows.map((value) => searchEntryFor(value, fieldsOf, cache));
 }
 
+function matchesHaystack(haystack: string, terms: readonly string[]): boolean {
+  for (const term of terms) {
+    if (!haystack.includes(term)) return false;
+  }
+  return true;
+}
+
 /**
  * Every row matching `terms`, in index order — what a list filter wants (it shows all of them, so
  * relevance would only shuffle a list the user is reading). `terms` empty returns every row.
@@ -198,32 +205,63 @@ export function filterBySearch<T>(index: readonly SearchEntry<T>[], terms: reado
   if (terms.length === 0) return index.map((entry) => entry.value);
   const out: T[] = [];
   for (const entry of index) {
-    if (matchesTerms([entry.haystack], terms)) out.push(entry.value);
+    if (matchesHaystack(entry.haystack, terms)) out.push(entry.value);
   }
   return out;
 }
 
 /**
- * The best `limit` rows for `terms`, most relevant first.
+ * Filter `rows` lazily in a single pass, short-circuiting before any normalization when `query`
+ * has no terms.
  *
- * Equal scores fall back to the shorter row (an exact-ish match has less text around it, so “Best
- * Friend” outranks “Best Friend (Remix)”), then to the index order, which keeps the list stable.
+ * When `query` is empty (or contains no searchable terms), `rows` is returned directly without
+ * copying or calling `fieldsOf`; callers that sort or mutate the result must copy it first.
+ * When `cache` is provided, unchanged row objects reuse their cached {@link SearchEntry}.
  */
-export function rankBySearch<T>(
-  index: readonly SearchEntry<T>[],
+export function filterRowsBySearch<T>(
+  rows: T[],
+  query: string | readonly string[],
+  fieldsOf: (row: T) => (string | null | undefined)[],
+  cache?: WeakMap<T & object, SearchEntry<T>>
+): T[];
+export function filterRowsBySearch<T>(
+  rows: readonly T[],
+  query: string | readonly string[],
+  fieldsOf: (row: T) => (string | null | undefined)[],
+  cache?: WeakMap<T & object, SearchEntry<T>>
+): readonly T[];
+export function filterRowsBySearch<T>(
+  rows: readonly T[],
+  query: string | readonly string[],
+  fieldsOf: (row: T) => (string | null | undefined)[],
+  cache?: WeakMap<T & object, SearchEntry<T>>
+): readonly T[] {
+  const terms = typeof query === 'string' ? searchTerms(query) : query;
+  if (terms.length === 0) return rows;
+  const out: T[] = [];
+  for (const row of rows) {
+    const entry = searchEntryFor(row, fieldsOf, cache);
+    if (matchesHaystack(entry.haystack, terms)) out.push(entry.value);
+  }
+  return out;
+}
+
+function rankEntries<T>(
+  count: number,
+  entryAt: (index: number) => SearchEntry<T>,
   terms: readonly string[],
   limit: number
 ): T[] {
   if (terms.length === 0 || !(limit > 0)) return [];
-  const cap = Number.isFinite(limit) ? Math.floor(limit) : index.length;
+  const cap = Number.isFinite(limit) ? Math.floor(limit) : count;
   if (cap <= 0) return [];
 
-  if (cap >= index.length) {
+  if (cap >= count) {
     const scored: { value: T; score: number; length: number; order: number }[] = [];
-    for (let i = 0; i < index.length; i++) {
-      const entry = index[i];
+    for (let i = 0; i < count; i++) {
+      const entry = entryAt(i);
       // Cheap reject first: the joined haystack rules out most of a library per term.
-      if (!matchesTerms([entry.haystack], terms)) continue;
+      if (!matchesHaystack(entry.haystack, terms)) continue;
       const score = scoreFields(entry.fields, terms);
       if (score === 0) continue;
       scored.push({ value: entry.value, score, length: entry.haystack.length, order: i });
@@ -236,10 +274,10 @@ export function rankBySearch<T>(
   // monotonically, a new candidate beats an existing entry iff its score is higher or its score
   // ties with a strictly shorter haystack; ties on both always rank after earlier entries.
   const top: { value: T; score: number; length: number }[] = [];
-  for (let i = 0; i < index.length; i++) {
-    const entry = index[i];
+  for (let i = 0; i < count; i++) {
+    const entry = entryAt(i);
     // Cheap reject first: the joined haystack rules out most of a library per term.
-    if (!matchesTerms([entry.haystack], terms)) continue;
+    if (!matchesHaystack(entry.haystack, terms)) continue;
     const score = scoreFields(entry.fields, terms);
     if (score === 0) continue;
     const length = entry.haystack.length;
@@ -261,4 +299,39 @@ export function rankBySearch<T>(
     top[lo] = candidate;
   }
   return top.map((s) => s.value);
+}
+
+/**
+ * The best `limit` rows for `terms`, most relevant first.
+ *
+ * Equal scores fall back to the shorter row (an exact-ish match has less text around it, so “Best
+ * Friend” outranks “Best Friend (Remix)”), then to the index order, which keeps the list stable.
+ */
+export function rankBySearch<T>(
+  index: readonly SearchEntry<T>[],
+  terms: readonly string[],
+  limit: number
+): T[] {
+  return rankEntries(index.length, (i) => index[i], terms, limit);
+}
+
+/**
+ * Return up to `limit` matching rows ranked by relevance, or `rows.slice(0, limit)` when `query`
+ * has no terms — without calling `fieldsOf` or normalizing any row on an empty query.
+ *
+ * When `cache` is provided, unchanged row objects reuse their cached {@link SearchEntry}.
+ */
+export function rankRowsBySearch<T>(
+  rows: readonly T[],
+  query: string | readonly string[],
+  fieldsOf: (row: T) => (string | null | undefined)[],
+  limit: number,
+  cache?: WeakMap<T & object, SearchEntry<T>>
+): T[] {
+  if (!(limit > 0)) return [];
+  const cap = Number.isFinite(limit) ? Math.floor(limit) : rows.length;
+  if (cap <= 0) return [];
+  const terms = typeof query === 'string' ? searchTerms(query) : query;
+  if (terms.length === 0) return rows.slice(0, cap);
+  return rankEntries(rows.length, (i) => searchEntryFor(rows[i], fieldsOf, cache), terms, cap);
 }

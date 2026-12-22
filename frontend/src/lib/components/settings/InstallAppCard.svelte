@@ -2,6 +2,7 @@
   import { HousePlus, Share, X } from '@lucide/svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
+  import { captureBannerDismissHandoff } from '#lib/focus-handoff.ts';
   import { isInstalledApp } from '#lib/hooks/viewport-insets.svelte.ts';
   import { isIosSafari } from '#lib/ios-safari.ts';
 
@@ -17,6 +18,7 @@
   const DISMISS_KEY = 'mh-install-hint-dismissed';
 
   let visible = $state(false);
+  let sectionEl = $state<HTMLElement | null>(null);
 
   $effect(() => {
     let dismissed = false;
@@ -29,12 +31,28 @@
   });
 
   function dismiss() {
+    const nextSection = sectionEl?.nextElementSibling as HTMLElement | null;
+    const prevSection = sectionEl?.previousElementSibling as HTMLElement | null;
+    const handoff = captureBannerDismissHandoff({
+      containers: sectionEl,
+      fallbacks: [
+        () =>
+          nextSection?.querySelector<HTMLElement>(
+            'button:not([disabled]), a[href], input:not([disabled]), [tabindex="-1"]'
+          ),
+        () =>
+          prevSection?.querySelector<HTMLElement>(
+            'button:not([disabled]), a[href], input:not([disabled]), [tabindex="-1"]'
+          )
+      ]
+    });
     visible = false;
     try {
       localStorage.setItem(DISMISS_KEY, '1');
     } catch {
       // hidden for this visit only
     }
+    void handoff.complete();
   }
 </script>
 
@@ -42,6 +60,7 @@
   <!-- The one thing iOS will not tell them, in the footer: a Home Screen web app has its own
        cookie jar. -->
   <GroupedList.Section
+    bind:ref={sectionEl}
     headingLevel={2}
     header="Home Screen app"
     footer="The Home Screen app keeps its own sign-in, separate from Safari’s, so you sign in once more inside it. Email sign-in links always open in Safari, so a passkey is the quickest way in: add one under Passkeys above, then choose Sign in with a passkey in the app."

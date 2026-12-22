@@ -115,6 +115,18 @@ public interface ILibraryScopeResolver
     }
 
     /// <summary>
+    /// Lightweight point lookup for endpoints that only need authorization and ownership slice
+    /// (such as video info/stream and like/unlike) — avoids fetching any song content columns on
+    /// owned rows and projects only grant-matching fields on shared rows.
+    /// </summary>
+    async Task<LibrarySlice?> ResolveSongSliceAsync(
+        MusicHoarderDbContext db, int songId, CancellationToken ct)
+    {
+        var found = await ResolveSongAsync(db, songId, ct);
+        return found?.Slice;
+    }
+
+    /// <summary>
     /// Lightweight point lookup for <c>POST /songs/{id}/played</c> — fetches only the scalar tag
     /// columns snapshotted into <see cref="ListeningEvent"/>, skipping fingerprints, lyrics, and
     /// other wide columns.
@@ -211,11 +223,45 @@ public sealed class LibraryScopeResolver(
         if (set is null || !SharedLibraryGrantResolver.Matches(set, row.LibraryBuildStatus, row.AlbumArtist, row.Artist, row.Album))
             return null;
 
-        var names = await LoadGrantorNamesAsync(db, [row.OwnerUserId], ct);
+        // Stream and cover endpoints never read GrantorDisplayName, so skip the extra Users round-trip.
         return (
             new SongMediaRef(row.Id, row.IsSynthetic, row.SourcePath, row.DestinationPath,
                 row.LastModifiedUtc, row.LibraryBuiltAtUtc, row.HasCoverArt, row.CoverUpdatedAtUtc),
-            new LibrarySlice(row.OwnerUserId, IsSelf: false, GrantorDisplayName: names.GetValueOrDefault(row.OwnerUserId)));
+            new LibrarySlice(row.OwnerUserId, IsSelf: false, GrantorDisplayName: null));
+    }
+
+    public async Task<LibrarySlice?> ResolveSongSliceAsync(
+        MusicHoarderDbContext db, int songId, CancellationToken ct)
+    {
+        var callerId = currentUser.UserId;
+        if (callerId == Guid.Empty)
+            return null;
+
+        var owns = await db.Songs.AsNoTracking()
+            .AnyAsync(s => s.Id == songId && s.DeletedAtUtc == null, ct);
+        if (owns)
+            return SelfSlice(callerId);
+
+        var sets = await grants.ResolveAsync(db, callerId, ct);
+        if (sets.Count == 0)
+            return null;
+
+        var row = await db.Songs.IgnoreQueryFilters().AsNoTracking()
+            .Where(s => s.Id == songId && s.DeletedAtUtc == null && !s.IsDuplicate && !s.IsSynthetic)
+            .Select(s => new
+            {
+                s.OwnerUserId, s.LibraryBuildStatus, s.AlbumArtist, s.Artist, s.Album,
+            })
+            .FirstOrDefaultAsync(ct);
+        if (row is null)
+            return null;
+
+        var set = sets.FirstOrDefault(x => x.OwnerUserId == row.OwnerUserId);
+        if (set is null || !SharedLibraryGrantResolver.Matches(set, row.LibraryBuildStatus, row.AlbumArtist, row.Artist, row.Album))
+            return null;
+
+        // Slice-only callers never read GrantorDisplayName, so skip the extra Users round-trip.
+        return new LibrarySlice(row.OwnerUserId, IsSelf: false, GrantorDisplayName: null);
     }
 
     public async Task<(SongPlayRef Song, LibrarySlice Slice)?> ResolveSongForPlayAsync(

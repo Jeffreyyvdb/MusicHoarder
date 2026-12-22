@@ -1,5 +1,5 @@
 import type { AlbumSummaryDto, FriendGrantView } from '#lib/api-client.ts';
-import { indexForSearch, rankBySearch, searchTerms, type SearchEntry } from '#lib/search/match.ts';
+import { rankRowsBySearch, type SearchEntry } from '#lib/search/match.ts';
 
 /** Cap rendered dropdown rows per query so filtering stays responsive on large libraries. */
 export const MAX_PICKER_RESULTS = 25;
@@ -110,38 +110,30 @@ export function isArtistCoveredByGrants(
   return false;
 }
 
-/** Index albums by title (primary) and artist (secondary) for fast multi-term search. */
-export function indexPickerAlbums(
-  albums: readonly AlbumSummaryDto[]
-): SearchEntry<AlbumSummaryDto>[] {
-  return indexForSearch(albums, (album) => [album.title, album.artist]);
-}
+const albumSearchCache = new WeakMap<AlbumSummaryDto, SearchEntry<AlbumSummaryDto>>();
+const artistSearchCache = new WeakMap<PickerArtist, SearchEntry<PickerArtist>>();
 
-/** Index artists by name for fast multi-term search. */
-export function indexPickerArtists(artists: readonly PickerArtist[]): SearchEntry<PickerArtist>[] {
-  return indexForSearch(artists, (artist) => [artist.name]);
-}
+const pickerAlbumFields = (album: AlbumSummaryDto) => [album.title, album.artist];
+const pickerArtistFields = (artist: PickerArtist) => [artist.name];
 
 /** Return up to `limit` matching albums ranked by relevance, or the first `limit` when empty. */
 export function filterPickerAlbums(
-  index: readonly SearchEntry<AlbumSummaryDto>[],
+  albums: readonly AlbumSummaryDto[],
   query: string,
-  limit: number = MAX_PICKER_RESULTS
+  limit: number = MAX_PICKER_RESULTS,
+  cache: WeakMap<AlbumSummaryDto, SearchEntry<AlbumSummaryDto>> = albumSearchCache
 ): AlbumSummaryDto[] {
-  const terms = searchTerms(query);
-  if (terms.length === 0) return index.slice(0, limit).map((entry) => entry.value);
-  return rankBySearch(index, terms, limit);
+  return rankRowsBySearch(albums, query, pickerAlbumFields, limit, cache);
 }
 
 /** Return up to `limit` matching artists ranked by relevance, or the first `limit` when empty. */
 export function filterPickerArtists(
-  index: readonly SearchEntry<PickerArtist>[],
+  artists: readonly PickerArtist[],
   query: string,
-  limit: number = MAX_PICKER_RESULTS
+  limit: number = MAX_PICKER_RESULTS,
+  cache: WeakMap<PickerArtist, SearchEntry<PickerArtist>> = artistSearchCache
 ): PickerArtist[] {
-  const terms = searchTerms(query);
-  if (terms.length === 0) return index.slice(0, limit).map((entry) => entry.value);
-  return rankBySearch(index, terms, limit);
+  return rankRowsBySearch(artists, query, pickerArtistFields, limit, cache);
 }
 
 /** Secondary metadata line for an album picker row (`Radiohead · 2007 · 10 tracks`). */
