@@ -65,11 +65,19 @@ export function createEmptyLibraryController(kind: EmptyLibrarySurface) {
 
   async function handleScan() {
     if (scanning) return;
+    const opener =
+      typeof document !== 'undefined' &&
+      typeof HTMLElement !== 'undefined' &&
+      document.activeElement instanceof HTMLElement &&
+      document.activeElement !== document.body &&
+      document.activeElement !== document.documentElement
+        ? document.activeElement
+        : null;
     scanning = true;
     try {
       const res = await triggerEnrichmentScan();
       if (res.ok) {
-        pipelineOverlay.setOpen(true);
+        pipelineOverlay.setOpen(true, { opener });
       } else {
         toast.error(res.message);
       }

@@ -234,7 +234,7 @@ describe('PlaylistDetailV2 error state', () => {
     expect(body).toContain('disabled');
   });
 
-  it('renders EmptyState when there is no error and the playlist has zero songs', () => {
+  it('renders EmptyState with Add tracks action when there is no error and the playlist has zero songs', () => {
     mockSongsState.error = null;
     mockSongsState.isLoading = false;
     mockSongsState.songs = [];
@@ -242,7 +242,31 @@ describe('PlaylistDetailV2 error state', () => {
     const { body } = render(PlaylistDetailV2, { props: { id: 42 } });
 
     expect(body).toContain('This playlist is empty');
+    expect(body).toContain('Add tracks');
+    expect(body).toContain('aria-label="Add tracks"');
+    expect(body).not.toContain('Pick Add to playlist…');
     expect(body).not.toContain('role="alert"');
+  });
+
+  it('renders Add tracks action on empty synced playlists and toolbar button on populated playlists', () => {
+    const emptySynced: LibraryPlaylist = {
+      ...testPlaylist,
+      id: 98,
+      songIds: [],
+      addedSongIds: [],
+      missingCount: 0,
+      source: { type: 'spotifyPlaylist', url: 'https://open.spotify.com/playlist/98' }
+    } as unknown as LibraryPlaylist;
+    mockPlaylistsState.byId = new Map([[98, emptySynced]]);
+    mockSongsState.songs = [];
+    mockSongsState.songsById = new Map();
+
+    const { body } = render(PlaylistDetailV2, { props: { id: 98 } });
+
+    expect(body).toContain('Nothing here yet');
+    expect(body).toContain('Add tracks');
+    expect(body).toContain('aria-label="Add tracks"');
+    expect(body).not.toContain('from any track’s ⋯ menu');
   });
 });
 

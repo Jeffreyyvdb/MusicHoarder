@@ -9,6 +9,7 @@
     Menu,
     Pencil,
     Play,
+    Plus,
     Trash2
   } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
@@ -21,6 +22,7 @@
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
+  import AddTracksSheet from '#lib/components/v2/AddTracksSheet.svelte';
   import DownloadButton from '#lib/components/v2/DownloadButton.svelte';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import PlaylistCover from '#lib/components/v2/PlaylistCover.svelte';
@@ -38,6 +40,7 @@
     type ApiSong
   } from '#lib/api-client.ts';
   import { formatDuration, formatTotalDuration } from '#lib/formatters.ts';
+  import { activeMenuContainer, captureListRemovalHandoff } from '#lib/focus-handoff.ts';
   import { createDragReorder } from '#lib/hooks/drag-reorder.svelte.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { missingLabel, playlistKindLabel, trackCountLabel, sourceLabel } from '#lib/playlists.ts';
@@ -252,9 +255,18 @@
   const menus: Record<number, RowMenu | undefined> = {};
 
   // ── editing ─────────────────────────────────────────────────────────────────
+  let addTracksOpen = $state(false);
   let renameOpen = $state(false);
   let deleteOpen = $state(false);
   let heroTitleEl = $state<HTMLElement | null>(null);
+  let tracksListEl = $state<HTMLUListElement | null>(null);
+  let suppressRemoveAutoFocusSongId: number | null = null;
+
+  function handleMenuCloseAutoFocus(songId: number, e: Event) {
+    if (suppressRemoveAutoFocusSongId !== songId) return;
+    e.preventDefault();
+    suppressRemoveAutoFocusSongId = null;
+  }
 
   async function commitRemoveSong(playlistId: number, song: ApiSong) {
     const key = removalKey(playlistId, song.id);
@@ -276,7 +288,23 @@
     const playlistName = playlist.name;
     const key = removalKey(playlistId, song.id);
     if (pendingRemoval.has(key)) return;
+    const removedIndex = visible.findIndex((s) => s.id === song.id);
+    suppressRemoveAutoFocusSongId = song.id;
+    const handoff = captureListRemovalHandoff({
+      containers: [tracksListEl, activeMenuContainer()],
+      keys: visible.map((s) => s.id),
+      removedIndex,
+      resolveItem: (songId) =>
+        tracksListEl?.querySelector<HTMLElement>(
+          `li[data-playlist-song-id="${songId}"] button[aria-haspopup]`
+        ) ??
+        tracksListEl?.querySelector<HTMLElement>(
+          `li[data-playlist-song-id="${songId}"] [data-row-main]`
+        ),
+      fallbacks: [() => heroTitleEl]
+    });
     setPendingRemoval(key, true);
+    void handoff.complete();
     scheduleUndoableToast({
       message: `Removed from ${playlistName}`,
       description: titleOf(song),
@@ -364,6 +392,9 @@
 
 {#snippet moreItems()}
   {#if playlist}
+    <DropdownMenu.Item onSelect={() => (addTracksOpen = true)}>
+      <Plus /> Add tracks…
+    </DropdownMenu.Item>
     {#if !playlist.source}
       <DropdownMenu.Item onSelect={() => (renameOpen = true)}>
         <Pencil /> Rename…
@@ -400,6 +431,7 @@
   {@const dragging = reorder.activePos === index}
   {@const offset = reorder.offsetFor(index)}
   <li
+    data-playlist-song-id={song.id}
     use:longpress={{
       onlongpress: (p) => menus[song.id]?.openAt(p),
       disabled: reorder.isDragging
@@ -472,6 +504,7 @@
       onplay={() => playQueue(songs, index)}
       onremove={added.has(song.id) ? () => void removeSong(song) : undefined}
       triggerProps={isReorderable ? { 'data-drag-ignore': '' } : undefined}
+      onCloseAutoFocus={(e) => handleMenuCloseAutoFocus(song.id, e)}
     />
     {#if isReorderable}
       <button
@@ -536,7 +569,19 @@
       collapseAfter={heroTitleEl}
       back={desktopBack}
       more={moreItems}
-    />
+    >
+      {#snippet actions()}
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="Add tracks"
+          title="Add tracks"
+          onclick={() => (addTracksOpen = true)}
+        >
+          <Plus />
+        </Button>
+      {/snippet}
+    </PageToolbarV2>
 
     <div
       class="flex flex-col items-center px-4 pt-2 text-center md:flex-row md:items-end md:gap-7 md:px-7 md:text-left"
@@ -555,7 +600,8 @@
       >
         <h2
           bind:this={heroTitleEl}
-          class="text-title-2 md:text-title-1 max-w-full text-balance md:leading-tight"
+          tabindex="-1"
+          class="text-title-2 md:text-title-1 focus-visible:ring-ring max-w-full rounded-sm text-balance focus-visible:ring-2 focus-visible:outline-hidden md:leading-tight"
         >
           {playlist.name}
         </h2>
@@ -607,18 +653,20 @@
             icon={ListVideo}
             title="Nothing here yet"
             hint={playlist.missingCount > 0
-              ? 'None of its tracks are in your library yet. They play here as the wishlist brings them in.'
-              : 'Tracks you add from any track’s ⋯ menu play here too.'}
+              ? 'None of its tracks are in your library yet. They play here as the wishlist brings them in, or you can add tracks from your library now.'
+              : 'Add tracks from your library to play them here.'}
+            action={{ label: 'Add tracks', icon: Plus, onclick: () => (addTracksOpen = true) }}
           />
         {:else}
           <EmptyState
             icon={ListVideo}
             title="This playlist is empty"
-            hint="Pick Add to playlist… from any track’s ⋯ menu, in My tracks, an album or Now Playing."
+            hint="Add tracks from your library to start building this playlist."
+            action={{ label: 'Add tracks', icon: Plus, onclick: () => (addTracksOpen = true) }}
           />
         {/if}
       {:else}
-        <ul aria-label="Tracks">
+        <ul bind:this={tracksListEl} aria-label="Tracks">
           {#each visible as song, index (song.id)}
             {#if index === firstAddedIndex && index > 0}
               <li class="px-4 pt-5 pb-1 md:px-2" role="presentation">
@@ -641,6 +689,8 @@
       {/if}
     </div>
   </ScrollArea>
+
+  <AddTracksSheet bind:open={addTracksOpen} {playlist} />
 
   <PlaylistNameSheet
     bind:open={renameOpen}

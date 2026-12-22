@@ -1,4 +1,6 @@
+using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -7,6 +9,7 @@ using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Tests.Artwork;
+using MusicHoarder.Api.Tests.Persistence;
 using System.IO.Abstractions;
 using System.IO.Abstractions.TestingHelpers;
 using System.Reflection;
@@ -1211,6 +1214,256 @@ public class LibraryBuilderServiceTests
         Assert.False(fileSystem.File.Exists("/dest/Artist/2026 - Album/01 - Track.opus"));
     }
 
+    [Fact]
+    public async Task ProcessNextBatchAsync_PositionGuard_HandlesMultiFolderBatch()
+    {
+        var fileSystem = new MockFileSystem(new Dictionary<string, MockFileData>
+        {
+            ["/dest/Artist A/2026 - Album A/01 - Track.flac"] = new("flac-a"),
+            ["/source/a-new.opus"] = new("opus-a"),
+            ["/dest/Artist B/2026 - Album B/01 - Track.opus"] = new("opus-b"),
+            ["/source/b-new.flac"] = new("flac-b"),
+            ["/source/c-new.mp3"] = new("mp3-c"),
+        });
+
+        await using var db = CreateDbContext();
+        var occupantA = CreateMatchedSong("/source/a-old.flac", 10, artist: "Artist A", albumArtist: "Artist A", album: "Album A", libraryBuildStatus: LibraryBuildStatus.Done);
+        occupantA.Extension = ".flac";
+        occupantA.DestinationPath = "/dest/Artist A/2026 - Album A/01 - Track.flac";
+        var candidateA = CreateMatchedSong("/source/a-new.opus", 5, artist: "Artist A", albumArtist: "Artist A", album: "Album A");
+        candidateA.Extension = ".opus";
+
+        var occupantB = CreateMatchedSong("/source/b-old.opus", 5, artist: "Artist B", albumArtist: "Artist B", album: "Album B", libraryBuildStatus: LibraryBuildStatus.Done);
+        occupantB.Extension = ".opus";
+        occupantB.DestinationPath = "/dest/Artist B/2026 - Album B/01 - Track.opus";
+        var candidateB = CreateMatchedSong("/source/b-new.flac", 10, artist: "Artist B", albumArtist: "Artist B", album: "Album B");
+        candidateB.Extension = ".flac";
+
+        var candidateC = CreateMatchedSong("/source/c-new.mp3", 8, artist: "Artist C", albumArtist: "Artist C", album: "Album C");
+
+        db.Songs.AddRange(occupantA, candidateA, occupantB, candidateB, candidateC);
+        await db.SaveChangesAsync();
+
+        var service = CreateService(db, fileSystem, new RecordingTagWriter());
+        var result = await service.ProcessNextBatchAsync(Guid.NewGuid());
+
+        Assert.Equal(2, result.TotalTracks);
+        Assert.Equal(2, result.Done);
+
+        var storedA = await db.Songs.SingleAsync(s => s.Id == candidateA.Id);
+        Assert.True(storedA.IsDuplicate);
+        Assert.Equal(occupantA.Id, storedA.DuplicateOfId);
+        Assert.False(fileSystem.File.Exists("/dest/Artist A/2026 - Album A/01 - Track.opus"));
+
+        var storedB = await db.Songs.SingleAsync(s => s.Id == candidateB.Id);
+        Assert.False(storedB.IsDuplicate);
+        Assert.Equal(LibraryBuildStatus.Done, storedB.LibraryBuildStatus);
+        Assert.True(fileSystem.File.Exists("/dest/Artist B/2026 - Album B/01 - Track.flac"));
+
+        var storedC = await db.Songs.SingleAsync(s => s.Id == candidateC.Id);
+        Assert.False(storedC.IsDuplicate);
+        Assert.Equal(LibraryBuildStatus.Done, storedC.LibraryBuildStatus);
+        Assert.True(fileSystem.File.Exists("/dest/Artist C/2026 - Album C/01 - Track.mp3"));
+    }
+
+    [Fact]
+    public async Task ProcessNextBatchAsync_PositionGuard_DoesNotLeakNestedSubfolderOccupantIntoParentFolder()
+    {
+        // A built track in a nested subfolder shares the parent folder's prefix, but direct-child
+        // filtering must keep it from colliding with a candidate in the parent folder — even when
+        // both parent and nested folders are present in the same batch.
+        const string parentPath = "/dest/Artist/2026 - Album/01 - Track.opus";
+        const string nestedOccupantPath = "/dest/Artist/2026 - Album/Bonus/01 - Track.flac";
+        const string nestedCandidatePath = "/dest/Artist/2026 - Album/Bonus/01 - Track.opus";
+
+        var fileSystem = new MockFileSystem(new Dictionary<string, MockFileData>
+        {
+            [nestedOccupantPath] = new("flac-nested"),
+            ["/source/parent.opus"] = new("opus-parent"),
+            ["/source/nested.opus"] = new("opus-nested"),
+        });
+
+        await using var db = CreateDbContext();
+        var nestedOccupant = CreateMatchedSong("/source/nested-old.flac", 10, libraryBuildStatus: LibraryBuildStatus.Done);
+        nestedOccupant.Extension = ".flac";
+        nestedOccupant.DestinationPath = nestedOccupantPath;
+
+        var parentCandidate = CreateMatchedSong("/source/parent.opus", 5);
+        parentCandidate.Extension = ".opus";
+
+        var nestedCandidate = CreateMatchedSong("/source/nested.opus", 5);
+        nestedCandidate.Extension = ".opus";
+
+        db.Songs.AddRange(nestedOccupant, parentCandidate, nestedCandidate);
+        await db.SaveChangesAsync();
+
+        var service = CreateService(
+            db,
+            fileSystem,
+            new RecordingTagWriter(),
+            wrapPathResolver: inner => new OverridePathResolver(
+                inner,
+                new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["/source/parent.opus"] = parentPath,
+                    ["/source/nested.opus"] = nestedCandidatePath,
+                }));
+
+        var result = await service.ProcessNextBatchAsync(Guid.NewGuid());
+
+        Assert.Equal(1, result.TotalTracks);
+        Assert.Equal(1, result.Done);
+
+        var storedParent = await db.Songs.SingleAsync(s => s.Id == parentCandidate.Id);
+        Assert.False(storedParent.IsDuplicate);
+        Assert.Equal(LibraryBuildStatus.Done, storedParent.LibraryBuildStatus);
+        Assert.True(fileSystem.File.Exists(parentPath));
+
+        var storedNested = await db.Songs.SingleAsync(s => s.Id == nestedCandidate.Id);
+        Assert.True(storedNested.IsDuplicate);
+        Assert.Equal(nestedOccupant.Id, storedNested.DuplicateOfId);
+        Assert.False(fileSystem.File.Exists(nestedCandidatePath));
+    }
+
+    [PostgresFact]
+    public async Task ProcessNextBatchAsync_Postgres_BatchesPositionGuardIntoOneIndexBackedProjectedQuery()
+    {
+        await using var pg = await PostgresTestDatabase.CreateAsync();
+
+        // Seed a catalog large enough for Postgres's planner to prefer IX_Songs_DestinationPath over a Seq Scan.
+        const int backgroundSongs = 2000;
+        var seedSongs = new List<SongMetadata>(backgroundSongs + 8);
+        for (var i = 0; i < backgroundSongs; i++)
+        {
+            var song = CreateMatchedSong(
+                $"/source/bg/album-{i / 10}/track-{i}.flac",
+                1000 + i,
+                title: $"Background Track {i}",
+                artist: $"Background Artist {i / 10}",
+                albumArtist: $"Background Artist {i / 10}",
+                album: $"Background Album {i / 10}",
+                trackNumber: (i % 10) + 1,
+                libraryBuildStatus: LibraryBuildStatus.Done);
+            song.Extension = ".flac";
+            song.DestinationPath = $"/dest/Background Artist {i / 10}/2026 - Background Album {i / 10}/{(i % 10) + 1:D2} - Background Track {i}.flac";
+            seedSongs.Add(song);
+        }
+
+        // Three target folders for the position guard + one exact-path occupant for the cross-batch path guard.
+        var occupantA = CreateMatchedSong("/source/a-old.flac", 10, artist: "Artist A", albumArtist: "Artist A", album: "Album A", libraryBuildStatus: LibraryBuildStatus.Done);
+        occupantA.Extension = ".flac";
+        occupantA.DestinationPath = "/dest/Artist A/2026 - Album A/01 - Track.flac";
+
+        var occupantB = CreateMatchedSong("/source/b-old.opus", 5, artist: "Artist B", albumArtist: "Artist B", album: "Album B", libraryBuildStatus: LibraryBuildStatus.Done);
+        occupantB.Extension = ".opus";
+        occupantB.DestinationPath = "/dest/Artist B/2026 - Album B/01 - Track.opus";
+
+        var pathOccupant = CreateMatchedSong("/source/path-old.mp3", 10, title: "Path Track", artist: "Artist P", albumArtist: "Artist P", album: "Album P", libraryBuildStatus: LibraryBuildStatus.Done);
+        pathOccupant.TrackNumber = null;
+        pathOccupant.DestinationPath = "/dest/Artist P/2026 - Album P/Path Track.mp3";
+
+        var candidateA = CreateMatchedSong("/source/a-new.opus", 5, artist: "Artist A", albumArtist: "Artist A", album: "Album A");
+        candidateA.Extension = ".opus";
+
+        var candidateB = CreateMatchedSong("/source/b-new.flac", 10, artist: "Artist B", albumArtist: "Artist B", album: "Album B");
+        candidateB.Extension = ".flac";
+
+        var candidateC = CreateMatchedSong("/source/c-new.mp3", 8, artist: "Artist C", albumArtist: "Artist C", album: "Album C");
+
+        var pathCandidate = CreateMatchedSong("/source/path-new.mp3", 5, title: "Path Track", artist: "Artist P", albumArtist: "Artist P", album: "Album P");
+        pathCandidate.TrackNumber = null;
+
+        seedSongs.AddRange([occupantA, occupantB, pathOccupant, candidateA, candidateB, candidateC, pathCandidate]);
+
+        await using (var seedDb = pg.NewContext())
+        {
+            seedDb.Songs.AddRange(seedSongs);
+            await seedDb.SaveChangesAsync();
+            await seedDb.Database.ExecuteSqlRawAsync("""ANALYZE "Songs";""");
+        }
+
+        var fileSystem = new MockFileSystem(new Dictionary<string, MockFileData>
+        {
+            [occupantA.DestinationPath] = new("flac-a"),
+            [occupantB.DestinationPath] = new("opus-b"),
+            [pathOccupant.DestinationPath] = new("mp3-p"),
+            ["/source/a-new.opus"] = new("opus-a"),
+            ["/source/b-new.flac"] = new("flac-b"),
+            ["/source/c-new.mp3"] = new("mp3-c"),
+            ["/source/path-new.mp3"] = new("mp3-p-new"),
+        });
+
+        var interceptor = new SqlCaptureInterceptor();
+        var tagWriter = new RecordingTagWriter();
+        await using var dummyDb = pg.NewContext();
+        var service = CreateService(
+            dummyDb,
+            fileSystem,
+            tagWriter,
+            scopeFactoryOverride: new PostgresScopeFactory(pg, tagWriter, interceptor));
+
+        var result = await service.ProcessNextBatchAsync(Guid.NewGuid());
+
+        Assert.Equal(2, result.TotalTracks);
+        Assert.Equal(2, result.Done);
+
+        // Verify the position guard ran a single parameterized query across all 3 distinct folders.
+        var positionGuardQueries = interceptor.Captured
+            .Where(q => q.Sql.Contains("FROM \"Songs\" ", StringComparison.Ordinal)
+                && (q.Sql.Contains("\"DestinationPath\" LIKE ", StringComparison.OrdinalIgnoreCase)
+                    || q.Sql.Contains("\"DestinationPath\" ^@ ", StringComparison.Ordinal)))
+            .ToList();
+        var positionQuery = Assert.Single(positionGuardQueries);
+        Assert.True(positionQuery.Parameters.Count >= 3, $"Expected >= 3 parameterized folder prefixes, got {positionQuery.Parameters.Count}");
+        Assert.DoesNotContain("/dest/Artist A/", positionQuery.Sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("/dest/Artist B/", positionQuery.Sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("/dest/Artist C/", positionQuery.Sql, StringComparison.Ordinal);
+
+        // Verify narrow 9-column projection on position guard (no wide SongMetadata columns).
+        var positionSelectClause = ExtractSelectClause(positionQuery.Sql);
+        foreach (var col in new[] { "\"Id\"", "\"OwnerUserId\"", "\"DestinationPath\"", "\"DiscNumber\"", "\"TrackNumber\"", "\"Title\"", "\"FileSizeBytes\"", "\"Extension\"", "\"Bitrate\"" })
+            Assert.Contains(col, positionSelectClause, StringComparison.Ordinal);
+        foreach (var wideCol in new[] { "\"Fingerprint\"", "\"PlainLyrics\"", "\"SyncedLyrics\"", "\"LastWrittenTagsJson\"", "\"LyricsLineTimingJson\"" })
+            Assert.DoesNotContain(wideCol, positionSelectClause, StringComparison.Ordinal);
+
+        // Verify narrow 7-column projection on cross-batch path guard.
+        var pathGuardQueries = interceptor.Captured
+            .Where(q => q.Sql.Contains("FROM \"Songs\" ", StringComparison.Ordinal)
+                && q.Sql.Contains("\"DestinationPath\" = ANY (", StringComparison.Ordinal))
+            .ToList();
+        var pathQuery = Assert.Single(pathGuardQueries);
+        var pathSelectClause = ExtractSelectClause(pathQuery.Sql);
+        foreach (var col in new[] { "\"Id\"", "\"OwnerUserId\"", "\"DestinationPath\"", "\"Title\"", "\"FileSizeBytes\"", "\"Extension\"", "\"Bitrate\"" })
+            Assert.Contains(col, pathSelectClause, StringComparison.Ordinal);
+        foreach (var wideCol in new[] { "\"Fingerprint\"", "\"PlainLyrics\"", "\"SyncedLyrics\"", "\"LastWrittenTagsJson\"", "\"LyricsLineTimingJson\"", "\"DiscNumber\"", "\"TrackNumber\"" })
+            Assert.DoesNotContain(wideCol, pathSelectClause, StringComparison.Ordinal);
+
+        // Verify EXPLAIN plans use IX_Songs_DestinationPath without a Seq Scan.
+        await using var explainDb = pg.NewContext();
+        await explainDb.Database.OpenConnectionAsync();
+        var conn = explainDb.Database.GetDbConnection();
+
+        foreach (var captured in new[] { positionQuery, pathQuery })
+        {
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = "EXPLAIN (FORMAT JSON) " + captured.Sql;
+            foreach (var (name, value) in captured.Parameters)
+            {
+                var p = cmd.CreateParameter();
+                p.ParameterName = name;
+                p.Value = value ?? DBNull.Value;
+                cmd.Parameters.Add(p);
+            }
+
+            var json = (string)(await cmd.ExecuteScalarAsync())!;
+            var (nodeTypes, indexNames) = CollectPlanDetails(json);
+
+            Assert.DoesNotContain("Seq Scan", nodeTypes);
+            Assert.Contains(nodeTypes, t => t is "Index Scan" or "Index Only Scan" or "Bitmap Index Scan");
+            Assert.Contains("IX_Songs_DestinationPath", indexNames);
+        }
+    }
+
     // --- NeedsReview guard (issue #329 hot-loop) ---
 
     [Fact]
@@ -1968,6 +2221,87 @@ public class LibraryBuilderServiceTests
 
         public string ResolveLegacyPath(SongMetadata song) =>
             song.SourcePath == sourcePath ? escapingPath : inner.ResolveLegacyPath(song);
+    }
+
+    private sealed class OverridePathResolver(
+        IDestinationPathResolver inner, IReadOnlyDictionary<string, string> overrides) : IDestinationPathResolver
+    {
+        public string ResolvePath(SongMetadata song) =>
+            overrides.TryGetValue(song.SourcePath, out var path) ? path : inner.ResolvePath(song);
+
+        public string ResolvePath(SongMetadata song, AlbumIdentity? albumIdentity) =>
+            overrides.TryGetValue(song.SourcePath, out var path) ? path : inner.ResolvePath(song, albumIdentity);
+
+        public string ResolveLegacyPath(SongMetadata song) =>
+            overrides.TryGetValue(song.SourcePath, out var path) ? path : inner.ResolveLegacyPath(song);
+    }
+
+    private sealed class PostgresScopeFactory(
+        PostgresTestDatabase pg, ILibraryTagWriter tagWriter, IInterceptor interceptor) : IServiceScopeFactory
+    {
+        public IServiceScope CreateScope()
+        {
+            var db = pg.NewContext(interceptors: interceptor);
+            return new DisposableScope(db, new SingleScopeProvider(db, tagWriter));
+        }
+
+        private sealed class DisposableScope(MusicHoarderDbContext db, IServiceProvider provider) : IServiceScope
+        {
+            public IServiceProvider ServiceProvider { get; } = provider;
+
+            public void Dispose() => db.Dispose();
+        }
+    }
+
+    private sealed record CapturedQuery(string Sql, List<(string Name, object? Value)> Parameters);
+
+    private sealed class SqlCaptureInterceptor : DbCommandInterceptor
+    {
+        public List<CapturedQuery> Captured { get; } = [];
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            var parameters = new List<(string, object?)>();
+            foreach (DbParameter p in command.Parameters)
+                parameters.Add((p.ParameterName, p.Value));
+            Captured.Add(new CapturedQuery(command.CommandText, parameters));
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
+
+    private static string ExtractSelectClause(string sql)
+    {
+        var fromIndex = sql.IndexOf("FROM ", StringComparison.OrdinalIgnoreCase);
+        Assert.True(fromIndex > 0, $"Expected FROM clause in SQL: {sql}");
+        return sql[..fromIndex];
+    }
+
+    private static (List<string> NodeTypes, List<string> IndexNames) CollectPlanDetails(string explainJson)
+    {
+        var nodeTypes = new List<string>();
+        var indexNames = new List<string>();
+        using var doc = JsonDocument.Parse(explainJson);
+        foreach (var root in doc.RootElement.EnumerateArray())
+        {
+            if (root.TryGetProperty("Plan", out var plan))
+                Walk(plan, nodeTypes, indexNames);
+        }
+        return (nodeTypes, indexNames);
+
+        static void Walk(JsonElement node, List<string> types, List<string> indexes)
+        {
+            if (node.TryGetProperty("Node Type", out var typeProp) && typeProp.GetString() is { } t)
+                types.Add(t);
+            if (node.TryGetProperty("Index Name", out var indexProp) && indexProp.GetString() is { } idx)
+                indexes.Add(idx);
+            if (node.TryGetProperty("Plans", out var children))
+            {
+                foreach (var child in children.EnumerateArray())
+                    Walk(child, types, indexes);
+            }
+        }
     }
 
     internal static LibraryBuilderService CreateService(

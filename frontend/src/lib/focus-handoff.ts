@@ -96,6 +96,24 @@ export function resolveFocusTarget(candidates: Iterable<FocusTargetCandidate>): 
 
 const DEFAULT_FOCUS_OPTIONS: FocusOptions = { preventScroll: true };
 
+/** Selector for the primary `<main>` landmark anchor in `AppShellV2`. */
+export const MAIN_CONTENT_SELECTOR = '#mh-content';
+
+const MENU_CONTAINER_SELECTOR =
+  '[data-slot="dropdown-menu-content"], [data-slot="bottom-sheet-content"], [role="menu"]';
+
+/**
+ * Returns the closest open portaled menu or action-sheet container holding `document.activeElement`,
+ * or `null` when focus is not inside one (or during SSR). Include this in `containers` when a
+ * destructive action is invoked from a portaled row menu so focus capture sees the active menu item.
+ */
+export function activeMenuContainer(): HTMLElement | null {
+  if (typeof document === 'undefined') return null;
+  const active = document.activeElement;
+  if (!active || typeof (active as Element).closest !== 'function') return null;
+  return (active as Element).closest<HTMLElement>(MENU_CONTAINER_SELECTOR);
+}
+
 /**
  * Captures whether keyboard focus currently lives inside `containers` before a state transition
  * that may unmount them. Call `moveAfterTick(...)` after triggering the state change to hand focus
@@ -129,4 +147,120 @@ export function captureFocusHandoff(
   }
 
   return { hadFocus, shouldMove, moveAfterTick };
+}
+
+export type ListRemovalHandoffOptions<K> = {
+  /** Container(s) that may currently hold focus for the row being removed (e.g. list + open menu). */
+  containers: FocusContainer | readonly FocusContainer[];
+  /** Ordered item keys before the removal occurs. */
+  keys: readonly K[];
+  /** Index of the item being removed within `keys`. */
+  removedIndex: number;
+  /**
+   * Resolves the focusable element for a remaining sibling item key after Svelte `tick()`.
+   * Evaluated for the next sibling (`keys[removedIndex + 1]`) first, then the previous sibling
+   * (`keys[removedIndex - 1]`).
+   */
+  resolveItem: (key: K) => HTMLElement | null | undefined;
+  /** Ordered fallback targets when no sibling item can be focused (e.g. empty list). */
+  fallbacks?: readonly FocusTargetCandidate[];
+  /** Optional focus options (defaults to `{ preventScroll: true }`). */
+  focusOptions?: FocusOptions;
+};
+
+export type ListRemovalHandoff<K> = FocusHandoff & {
+  /** Next sibling key captured before removal, if any. */
+  readonly nextKey: K | undefined;
+  /** Previous sibling key captured before removal, if any. */
+  readonly previousKey: K | undefined;
+  /**
+   * Waits for Svelte's `tick()`, re-verifies focus eligibility, and moves focus to the next
+   * sibling item, then the previous sibling item, then `fallbacks` in order.
+   */
+  complete(options?: FocusOptions): Promise<HTMLElement | null>;
+};
+
+/**
+ * Captures focus before removing an item from a list and prepares a post-`tick()` handoff to the
+ * next sibling row, then the previous sibling row, then section fallbacks (WCAG 2.2 SC 2.4.3).
+ */
+export function captureListRemovalHandoff<K>(
+  options: ListRemovalHandoffOptions<K>
+): ListRemovalHandoff<K> {
+  const handoff = captureFocusHandoff(options.containers);
+  const inBounds = options.removedIndex >= 0 && options.removedIndex < options.keys.length;
+  const nextKey = inBounds ? options.keys[options.removedIndex + 1] : undefined;
+  const previousKey = inBounds ? options.keys[options.removedIndex - 1] : undefined;
+
+  function complete(focusOptions?: FocusOptions): Promise<HTMLElement | null> {
+    const candidates: FocusTargetCandidate[] = [];
+    if (nextKey !== undefined) {
+      candidates.push(() => options.resolveItem(nextKey));
+    }
+    if (previousKey !== undefined) {
+      candidates.push(() => options.resolveItem(previousKey));
+    }
+    if (options.fallbacks) {
+      candidates.push(...options.fallbacks);
+    }
+    return handoff.moveAfterTick(candidates, focusOptions ?? options.focusOptions);
+  }
+
+  return {
+    ...handoff,
+    nextKey,
+    previousKey,
+    complete
+  };
+}
+
+export type BannerDismissHandoffOptions = {
+  /** The dismissible banner, preview bar, or tip card container(s). */
+  containers: FocusContainer | readonly FocusContainer[];
+  /** Ordered fallback candidates to focus after the banner unmounts. */
+  fallbacks?: readonly FocusTargetCandidate[];
+  /**
+   * Whether to append `#mh-content` as the final fallback candidate. Defaults to `true` for
+   * page-level banners; set to `false` inside sheets or dialogs so focus stays within the active
+   * modal surface.
+   */
+  fallbackToMain?: boolean;
+  /** Optional focus options (defaults to `{ preventScroll: true }`). */
+  focusOptions?: FocusOptions;
+};
+
+export type BannerDismissHandoff = FocusHandoff & {
+  /**
+   * Waits for Svelte's `tick()`, re-verifies focus eligibility, and moves focus to the first
+   * eligible fallback candidate (appending `#mh-content` when `fallbackToMain` is `true`).
+   */
+  complete(options?: FocusOptions): Promise<HTMLElement | null>;
+};
+
+/**
+ * Captures focus inside a dismissible banner, preview bar, or tip card before unmounting it and
+ * hands focus to ordered fallback candidates (defaulting to `#mh-content` for page-level banners).
+ */
+export function captureBannerDismissHandoff(
+  options: BannerDismissHandoffOptions
+): BannerDismissHandoff {
+  const handoff = captureFocusHandoff(options.containers);
+  const fallbackToMain = options.fallbackToMain ?? true;
+
+  function complete(focusOptions?: FocusOptions): Promise<HTMLElement | null> {
+    const candidates: FocusTargetCandidate[] = [...(options.fallbacks ?? [])];
+    if (fallbackToMain) {
+      candidates.push(() =>
+        typeof document !== 'undefined'
+          ? document.querySelector<HTMLElement>(MAIN_CONTENT_SELECTOR)
+          : null
+      );
+    }
+    return handoff.moveAfterTick(candidates, focusOptions ?? options.focusOptions);
+  }
+
+  return {
+    ...handoff,
+    complete
+  };
 }
