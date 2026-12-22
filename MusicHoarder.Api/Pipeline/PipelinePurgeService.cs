@@ -27,6 +27,7 @@ public class PipelinePurgeService(
     JobManager jobManager,
     PurgeStatusTracker tracker,
     StagedSourceReleaseTracker releaseTracker,
+    Assets.AudioAssetRegistry assetRegistry,
     ILogger<PipelinePurgeService> logger) : IPipelinePurgeService
 {
     private const int FileDeleteConcurrency = 4;
@@ -58,6 +59,7 @@ public class PipelinePurgeService(
             var songsWithFiles = songs
                 .Where(s => !string.IsNullOrWhiteSpace(s.DestinationPath) && !s.IsSourceReleased)
                 .ToList();
+            songsWithFiles = await WithoutFilesOthersPlayAsync(songsWithFiles, songsWithFiles, ct);
             tracker.SetTotals(songs.Count, songsWithFiles.Count);
 
             var (filesDeleted, filesFailed) = await DeleteDestinationFilesAsync(songsWithFiles, destinationRoot, ct);
@@ -98,7 +100,8 @@ public class PipelinePurgeService(
                 .IgnoreQueryFilters()
                 .Where(s => s.OwnerUserId == ownerUserId)
                 .ToListAsync(ct);
-            var songsWithFiles = songs.Where(s => !string.IsNullOrWhiteSpace(s.DestinationPath)).ToList();
+            var songsWithFiles = await WithoutFilesOthersPlayAsync(
+                songs.Where(s => !string.IsNullOrWhiteSpace(s.DestinationPath)).ToList(), songs, ct);
             tracker.SetTotals(songs.Count, songsWithFiles.Count);
 
             var (filesDeleted, filesFailed) = await DeleteDestinationFilesAsync(songsWithFiles, destinationRoot, ct);
@@ -121,6 +124,21 @@ public class PipelinePurgeService(
         {
             ResumePipelineSteps();
         }
+    }
+
+    /// <summary>
+    /// Drops the songs whose library copy is also a stored file that a song outside
+    /// <paramref name="leaving"/> plays, in any library, and marks the assets of the rest purged before
+    /// their files go.
+    /// </summary>
+    private async Task<List<SongMetadata>> WithoutFilesOthersPlayAsync(
+        List<SongMetadata> withFiles, List<SongMetadata> leaving, CancellationToken ct)
+    {
+        using var claim = await Assets.AudioAssetRegistry.ClaimAsync(ct);
+        var kept = await assetRegistry.PurgeForSongsAsync(
+            db, withFiles.Select(s => s.DestinationPath!).ToList(), leaving.Select(s => s.Id).ToHashSet(), ct);
+        await db.SaveChangesAsync(ct);
+        return kept.Count == 0 ? withFiles : withFiles.Where(s => !kept.Contains(s.DestinationPath!)).ToList();
     }
 
     private void PausePipelineSteps()

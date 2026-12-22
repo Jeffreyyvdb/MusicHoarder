@@ -240,8 +240,9 @@ public sealed class HostedLibraryBuilder(
     }
 
     /// <summary>
-    /// A row whose source was released has only its destination copy, and that copy is tag-written, so
-    /// it is never read here. A content-store file is named by its hash and needs no read either.
+    /// A row whose source was released has only its destination copy: it plays from there, and the
+    /// adoption job hashes it, throttled, in its own time (<see cref="AudioAssetAdoptionQueries.WhereAdoptable"/>).
+    /// A content-store file is named by its hash and needs no read either.
     /// </summary>
     private bool NeedsRead(SongMetadata song)
         => song.AudioAssetId is null

@@ -107,9 +107,12 @@ public class SongReportService(
                     "The downloaded file could not be deleted, so the song was left in the library.");
             }
 
-            // The library copy. Only ever under the destination root (the cleaner refuses anything
-            // else), and a failure leaves an orphan file rather than a song that comes back.
-            if (!string.IsNullOrWhiteSpace(song.DestinationPath))
+            // The library copy, unless it is a stored file another song plays too. The scanner never reads
+            // the destination root, so the song stays gone with the file left there. Only ever under that
+            // root (the cleaner refuses anything else), and a failure leaves an orphan file rather than a
+            // song that comes back.
+            if (!string.IsNullOrWhiteSpace(song.DestinationPath)
+                && await assetRegistry.TryPurgeForSongAsync(db, song.DestinationPath, song.Id, ct))
             {
                 try
                 {

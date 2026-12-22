@@ -5,6 +5,7 @@ using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Tests.Assets;
 using MusicHoarder.Api.Pipeline;
 using System.IO.Abstractions;
 using System.IO.Abstractions.TestingHelpers;
@@ -191,6 +192,7 @@ public class PipelinePurgeServiceTests
             new JobManager(),
             tracker,
             new StagedSourceReleaseTracker(),
+            TestAudioAssets.Registry(options),
             NullLogger<PipelinePurgeService>.Instance);
 
         var result = await service.ResetPostFingerprintAsync(Guid.NewGuid(), MusicHoarder.Api.Auth.WellKnownUsers.OwnerId);
@@ -228,6 +230,7 @@ public class PipelinePurgeServiceTests
             jobManager,
             new PurgeStatusTracker(),
             new StagedSourceReleaseTracker(),
+            TestAudioAssets.Registry(options),
             NullLogger<PipelinePurgeService>.Instance);
 
         await service.ResetPostFingerprintAsync(Guid.NewGuid(), MusicHoarder.Api.Auth.WellKnownUsers.OwnerId);
@@ -279,6 +282,7 @@ public class PipelinePurgeServiceTests
                 new JobManager(),
                 new PurgeStatusTracker(),
                 new StagedSourceReleaseTracker(),
+                TestAudioAssets.Registry(options),
                 NullLogger<PipelinePurgeService>.Instance);
 
             var result = await service.ResetPostFingerprintAsync(Guid.NewGuid(), MusicHoarder.Api.Auth.WellKnownUsers.OwnerId);
@@ -348,6 +352,47 @@ public class PipelinePurgeServiceTests
         Assert.NotNull(reloaded.SourceReleasedAtUtc);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Purging_a_library_keeps_a_stored_library_copy_another_library_plays(bool purgeAll)
+    {
+        const string shared = "/dest/Artist/Album/01 - Shared.flac";
+        const string alone = "/dest/Artist/Album/02 - Alone.flac";
+        var fileSystem = new MockFileSystem(new Dictionary<string, MockFileData>
+        {
+            [shared] = new("shared"),
+            [alone] = new("alone"),
+        });
+        await using var db = CreateDbContext();
+        var sharedAsset = new AudioAsset { Sha256 = "a", StoragePath = shared, SizeBytes = 1, Container = "flac" };
+        var aloneAsset = new AudioAsset { Sha256 = "b", StoragePath = alone, SizeBytes = 1, Container = "flac" };
+        foreach (var (path, asset) in new[] { (shared, sharedAsset), (alone, aloneAsset) })
+        {
+            var mine = CreateEnrichedSong("/downloads/" + Path.GetFileName(path));
+            mine.MarkBuildDone(path);
+            mine.AudioAsset = asset;
+            db.Songs.Add(mine);
+        }
+        var theirs = CreateEnrichedSong(shared);
+        theirs.OwnerUserId = Guid.NewGuid();
+        theirs.AudioAsset = sharedAsset;
+        db.Songs.Add(theirs);
+        await db.SaveChangesAsync();
+
+        var (service, _) = CreateService(db, fileSystem);
+        var owner = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId;
+        var result = purgeAll
+            ? await service.PurgeAllAsync(Guid.NewGuid(), owner)
+            : await service.ResetPostFingerprintAsync(Guid.NewGuid(), owner);
+
+        Assert.Equal((1, 0), (result.FilesDeleted, result.FilesFailed));
+        Assert.True(fileSystem.File.Exists(shared));
+        Assert.False(fileSystem.File.Exists(alone));
+        Assert.Null(sharedAsset.PurgedAtUtc);
+        Assert.NotNull(aloneAsset.PurgedAtUtc);
+    }
+
     private sealed class AnonymousUserAccessor : MusicHoarder.Api.Auth.ICurrentUserAccessor
     {
         public MusicHoarder.Api.Auth.CurrentUser? User => null;
@@ -378,6 +423,7 @@ public class PipelinePurgeServiceTests
             new JobManager(),
             tracker,
             new StagedSourceReleaseTracker(),
+            TestAudioAssets.Registry(options),
             NullLogger<PipelinePurgeService>.Instance);
         return (service, tracker);
     }
