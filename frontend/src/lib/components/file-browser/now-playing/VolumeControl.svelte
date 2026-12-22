@@ -84,7 +84,8 @@
     aria-valuenow={Math.round(level * 100)}
     aria-valuetext={`${Math.round(level * 100)}%`}
     class={cn(
-      'group/vol relative flex h-4 min-w-0 flex-1 cursor-pointer touch-none items-center rounded-full select-none',
+      'group/vol relative flex h-6 min-w-0 flex-1 cursor-pointer touch-none items-center rounded-full select-none',
+      feel === 'slide' && "after:absolute after:inset-x-0 after:-inset-y-1 after:content-['']",
       mediaFocusRingClass
     )}
     onpointerdown={(e) => {

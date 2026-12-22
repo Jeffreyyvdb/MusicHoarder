@@ -67,4 +67,4 @@ bash "$ROOT/scripts/test-check-workflow-cache-isolation.sh"
 echo "Running budget action regression tests..."
 bash "$ROOT/scripts/test-budget-action.sh"
 
-echo "shellcheck, actionlint, action pinning, Dockerfile pinning, workflow concurrency, workflow cache isolation, and budget action checks passed"
+echo "shellcheck, actionlint, action pinning, Dockerfile pinning, workflow concurrency, cache isolation, and budget action checks passed"

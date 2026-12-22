@@ -4,6 +4,7 @@
   import PlaybackSpeedSubmenu from '#lib/components/file-browser/now-playing/PlaybackSpeedSubmenu.svelte';
   import VideoSubmenu from '#lib/components/file-browser/now-playing/VideoSubmenu.svelte';
   import type { LyricsDoc } from '#lib/lyrics/lyrics-doc.svelte.ts';
+  import type { SharePlaybackBridge } from '#lib/share-playback-bridge.ts';
 
   let {
     open = $bindable(true),
@@ -13,7 +14,8 @@
     lyricsView,
     onLyricsViewChange,
     onShowLyrics,
-    hasVideo
+    hasVideo,
+    playback
   }: {
     open?: boolean;
     hasLyricsMenu: boolean;
@@ -23,6 +25,7 @@
     onLyricsViewChange: (v: 'original' | 'pronunciation' | 'translation') => void;
     onShowLyrics: () => void;
     hasVideo: boolean;
+    playback?: SharePlaybackBridge;
   } = $props();
 </script>
 
@@ -36,5 +39,5 @@
   {#if hasVideo}
     <VideoSubmenu playable />
   {/if}
-  <PlaybackSpeedSubmenu />
+  <PlaybackSpeedSubmenu {playback} />
 </NowPlayingMoreMenuShell>

@@ -1418,4 +1418,99 @@ describe('the queue', () => {
     expect(playerStore.restoreAddedToQueue([])).toBe(false);
     expect(playerStore.upNextAdded).toBe(0);
   });
+
+  it('snapshots and restores a single removed hand-added or list song', async () => {
+    const { playerStore } = await loadPlayer();
+    await playerStore.startQueue(album, 0);
+    playerStore.addToQueue(song(9));
+    playerStore.addToQueue(song(8));
+    // upNext: [9, 8 | 2, 3, 4, 5]
+
+    const removedAdded = playerStore.removeFromQueue(0);
+    expect(removedAdded).not.toBeNull();
+    expect(removedAdded?.wasQueued).toBe(true);
+    expect(removedAdded?.position).toBe(0);
+    expect(upNextIds(playerStore)).toEqual([8, 2, 3, 4, 5]);
+    expect(playerStore.upNextAdded).toBe(1);
+
+    expect(playerStore.restoreRemovedFromQueue(removedAdded!)).toBe(true);
+    expect(upNextIds(playerStore)).toEqual([9, 8, 2, 3, 4, 5]);
+    expect(playerStore.upNextAdded).toBe(2);
+
+    const removedList = playerStore.removeFromQueue(3);
+    expect(removedList).not.toBeNull();
+    expect(removedList?.wasQueued).toBe(false);
+    expect(removedList?.song.id).toBe(3);
+    expect(upNextIds(playerStore)).toEqual([9, 8, 2, 4, 5]);
+    expect(playerStore.upNextAdded).toBe(2);
+
+    expect(playerStore.restoreRemovedFromQueue(removedList!)).toBe(true);
+    expect(upNextIds(playerStore)).toEqual([9, 8, 2, 3, 4, 5]);
+    expect(playerStore.upNextAdded).toBe(2);
+  });
+
+  it('restoring a song removed under Shuffle brings it back in order when Shuffle goes off', async () => {
+    const { playerStore } = await loadPlayer();
+    await playerStore.startQueue(album, 0);
+    playerStore.toggleShuffle();
+
+    const removed = playerStore.removeFromQueue(0);
+    expect(removed).not.toBeNull();
+    expect(removed?.unshuffledIndex).not.toBeNull();
+    expect(upNextIds(playerStore)).not.toContain(removed!.song.id);
+
+    expect(playerStore.restoreRemovedFromQueue(removed!)).toBe(true);
+    expect(upNextIds(playerStore)).toContain(removed!.song.id);
+
+    playerStore.toggleShuffle();
+    expect(upNextIds(playerStore)).toEqual([2, 3, 4, 5]);
+  });
+
+  it('safely clamps restoreRemovedFromQueue after playback advances or queue edits', async () => {
+    const { playerStore } = await loadPlayer();
+    await playerStore.startQueue(album, 0);
+    playerStore.addToQueue(song(9));
+    playerStore.addToQueue(song(8));
+    // upNext: [9, 8 | 2, 3, 4, 5]
+
+    // Remove the last list track, then advance playback near the end before Undo.
+    const removedLast = playerStore.removeFromQueue(5);
+    expect(removedLast?.song.id).toBe(5);
+    playerStore.skipToInQueue(3); // skips to song 3; upNext is [4]
+    await vi.waitFor(() => expect(playerStore.currentSong?.id).toBe(3));
+    expect(upNextIds(playerStore)).toEqual([4]);
+
+    expect(playerStore.restoreRemovedFromQueue(removedLast!)).toBe(true);
+    expect(upNextIds(playerStore)).toEqual([4, 5]);
+    expect(playerStore.upNextAdded).toBe(0);
+
+    // Removing a hand-added track and then clearing the queue still restores it into Next in queue.
+    playerStore.addToQueue(song(10));
+    playerStore.addToQueue(song(11));
+    const removedQueued = playerStore.removeFromQueue(1);
+    expect(removedQueued?.wasQueued).toBe(true);
+    playerStore.clearAddedToQueue();
+    expect(playerStore.upNextAdded).toBe(0);
+
+    expect(playerStore.restoreRemovedFromQueue(removedQueued!)).toBe(true);
+    expect(upNextIds(playerStore)).toEqual([11, 4, 5]);
+    expect(playerStore.upNextAdded).toBe(1);
+  });
+
+  it('returns null/false when queue is unloaded or position is out of range', async () => {
+    const { playerStore } = await loadPlayer();
+    expect(playerStore.removeFromQueue(0)).toBeNull();
+    expect(
+      playerStore.restoreRemovedFromQueue({
+        song: song(9),
+        position: 0,
+        wasQueued: true,
+        unshuffledIndex: null
+      })
+    ).toBe(false);
+
+    await playerStore.startQueue(album, 0);
+    expect(playerStore.removeFromQueue(-1)).toBeNull();
+    expect(playerStore.removeFromQueue(99)).toBeNull();
+  });
 });

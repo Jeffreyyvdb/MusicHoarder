@@ -64,6 +64,19 @@ export interface DownloadLibrary {
   bytes: number;
   /** Songs are waiting, and the phone is on mobile data, which downloads never use. */
   waitsForWifi: boolean;
+  /** Monotonic version counter from the native store, when reported. */
+  version?: number;
+}
+
+export interface DownloadDelta {
+  version: number;
+  baseVersion: number;
+  fullSync: boolean;
+  bytes: number;
+  waitsForWifi: boolean;
+  songs: ReadonlyMap<number, DownloadLibrarySong>;
+  removedSongIds: readonly number[];
+  collections: readonly DownloadLibraryCollection[] | null;
 }
 
 export const EMPTY_DOWNLOADS: DownloadLibrary = {
@@ -114,11 +127,9 @@ function list(value: unknown): Record<string, unknown>[] {
     : [];
 }
 
-/** The boundary: what the app answers is read field by field, never trusted as a shape. */
-export function parseDownloads(raw: unknown): DownloadLibrary {
-  const { songs, collections, bytes, waitsForWifi } = (raw ?? {}) as Record<string, unknown>;
+function parseSongs(rawSongs: unknown): Map<number, DownloadLibrarySong> {
   const byId = new Map<number, DownloadLibrarySong>();
-  for (const { id, state, failure, bytes: songBytes, title, artist, album } of list(songs)) {
+  for (const { id, state, failure, bytes: songBytes, title, artist, album } of list(rawSongs)) {
     if (typeof id !== 'number') continue;
     byId.set(id, {
       state: state === 'ready' || state === 'failed' ? state : 'waiting',
@@ -132,23 +143,75 @@ export function parseDownloads(raw: unknown): DownloadLibrary {
       album: typeof album === 'string' ? album : ''
     });
   }
+  return byId;
+}
+
+function parseCollections(rawCollections: unknown): DownloadLibraryCollection[] {
+  return list(rawCollections).flatMap(({ id, title, subtitle, songIds }) =>
+    typeof id === 'string'
+      ? [
+          {
+            id,
+            title: typeof title === 'string' ? title : '',
+            subtitle: typeof subtitle === 'string' ? subtitle : '',
+            songIds: Array.isArray(songIds)
+              ? songIds.filter((each): each is number => typeof each === 'number')
+              : []
+          }
+        ]
+      : []
+  );
+}
+
+function parseVersion(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : undefined;
+}
+
+/** The boundary: what the app answers is read field by field, never trusted as a shape. */
+export function parseDownloads(raw: unknown): DownloadLibrary {
+  const { songs, collections, bytes, waitsForWifi, version } = (raw ?? {}) as Record<
+    string,
+    unknown
+  >;
+  const parsedVersion = parseVersion(version);
   return {
-    songs: byId,
-    collections: list(collections).flatMap(({ id, title, subtitle, songIds }) =>
-      typeof id === 'string'
-        ? [
-            {
-              id,
-              title: typeof title === 'string' ? title : '',
-              subtitle: typeof subtitle === 'string' ? subtitle : '',
-              songIds: Array.isArray(songIds)
-                ? songIds.filter((each): each is number => typeof each === 'number')
-                : []
-            }
-          ]
-        : []
-    ),
+    songs: parseSongs(songs),
+    collections: parseCollections(collections),
     bytes: typeof bytes === 'number' && bytes > 0 ? bytes : 0,
-    waitsForWifi: waitsForWifi === true
+    waitsForWifi: waitsForWifi === true,
+    ...(parsedVersion !== undefined ? { version: parsedVersion } : {})
+  };
+}
+
+/**
+ * Parses a coalesced `"changed"` event payload. Returns `null` for empty `{}` payloads from older
+ * iOS builds or malformed events so the store falls back to `library()`.
+ */
+export function parseDownloadDelta(raw: unknown): DownloadDelta | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const {
+    version,
+    baseVersion,
+    fullSync,
+    bytes,
+    waitsForWifi,
+    songs,
+    removedSongIds,
+    collections
+  } = raw as Record<string, unknown>;
+  const parsedVersion = parseVersion(version);
+  const parsedBaseVersion = parseVersion(baseVersion);
+  if (parsedVersion === undefined || parsedBaseVersion === undefined) return null;
+  return {
+    version: parsedVersion,
+    baseVersion: parsedBaseVersion,
+    fullSync: fullSync === true,
+    bytes: typeof bytes === 'number' && bytes > 0 ? bytes : 0,
+    waitsForWifi: waitsForWifi === true,
+    songs: parseSongs(songs),
+    removedSongIds: Array.isArray(removedSongIds)
+      ? removedSongIds.filter((id): id is number => typeof id === 'number')
+      : [],
+    collections: Array.isArray(collections) ? parseCollections(collections) : null
   };
 }

@@ -2,6 +2,7 @@
   import type { Component, Snippet } from 'svelte';
   import type { HTMLAnchorAttributes, HTMLButtonAttributes } from 'svelte/elements';
   import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
+  import { disclosureProps } from '#lib/disclosure.ts';
   import { cn, type WithElementRef } from '#lib/utils.js';
 
   type Props = WithElementRef<
@@ -36,6 +37,11 @@
     busy?: boolean;
     /** The current item of a list used as navigation (the md+ Settings pane list). */
     selected?: boolean;
+    /**
+     * Disclosure trigger state: emits `aria-expanded` and conditional `aria-controls` via
+     * `disclosureProps` so collapsed rows never reference an unmounted panel `id`.
+     */
+    disclosure?: { open: boolean; controls: string };
   };
 
   let {
@@ -55,6 +61,7 @@
     disabled = false,
     busy = false,
     selected = false,
+    disclosure,
     class: className,
     ...restProps
   }: Props = $props();
@@ -99,7 +106,7 @@
     'group/grouped-row relative grid w-full grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center px-4 py-2 text-left focus-visible:outline-hidden',
     sublabel ? 'min-h-14' : 'min-h-11',
     'after:bg-separator after:col-start-2 after:col-end-5 after:row-start-1 after:-mr-4 after:-mb-2 after:h-(--hairline) after:self-end last:after:hidden',
-    'has-[:is(input,textarea)[aria-invalid="true"]]:ring-destructive has-[:is(input,textarea)[aria-invalid="true"]]:ring-1 has-[:is(input,textarea)[aria-invalid="true"]]:ring-inset',
+    'has-[:is(input,textarea)[aria-invalid="true"]]:ring-ring-destructive has-[:is(input,textarea)[aria-invalid="true"]]:ring-1 has-[:is(input,textarea)[aria-invalid="true"]]:ring-inset',
     'has-[:is(input,textarea):focus-visible]:ring-ring has-[:is(input,textarea):focus-visible]:ring-2 has-[:is(input,textarea):focus-visible]:ring-inset',
     'has-[:is(input,textarea)[aria-invalid="true"]:focus-visible]:ring-ring has-[:is(input,textarea)[aria-invalid="true"]:focus-visible]:ring-2',
     tag !== 'div' &&
@@ -111,6 +118,7 @@
     busy && 'opacity-50',
     className
   )}
+  {...disclosure ? disclosureProps(disclosure.open, disclosure.controls) : {}}
   {...restProps}
 >
   {#if leading}

@@ -4,6 +4,7 @@ import {
   EMPTY_DOWNLOADS,
   hasReadyDownload,
   openOfflineDownloads,
+  parseDownloadDelta,
   parseDownloads,
   type DownloadLibrary
 } from './downloads.ts';
@@ -164,5 +165,94 @@ describe('parseDownloads', () => {
       subtitle: '',
       songIds: [7]
     });
+    expect(lib.version).toBeUndefined();
+  });
+
+  it('parses monotonic version when reported by native plugin', () => {
+    const lib = parseDownloads({
+      songs: [],
+      collections: [],
+      bytes: 0,
+      waitsForWifi: false,
+      version: 42
+    });
+    expect(lib.version).toBe(42);
+  });
+});
+
+describe('parseDownloadDelta', () => {
+  it('returns null for legacy empty payloads or missing version fields', () => {
+    expect(parseDownloadDelta(undefined)).toBeNull();
+    expect(parseDownloadDelta(null)).toBeNull();
+    expect(parseDownloadDelta({})).toBeNull();
+    expect(parseDownloadDelta({ version: 5 })).toBeNull();
+    expect(parseDownloadDelta({ baseVersion: 4 })).toBeNull();
+    expect(parseDownloadDelta({ version: -1, baseVersion: 0 })).toBeNull();
+    expect(parseDownloadDelta({ version: 1.5, baseVersion: 1 })).toBeNull();
+  });
+
+  it('parses a coalesced delta payload with changed songs, removals, and optional collections', () => {
+    const delta = parseDownloadDelta({
+      version: 12,
+      baseVersion: 10,
+      fullSync: false,
+      bytes: 45_000_000,
+      waitsForWifi: true,
+      songs: [
+        {
+          id: 3,
+          state: 'ready',
+          bytes: 15_000_000,
+          title: 'Song 3',
+          artist: 'Artist',
+          album: 'Album'
+        },
+        {
+          id: 4,
+          state: 'failed',
+          failure: 'network',
+          bytes: 0,
+          title: 'Song 4',
+          artist: 'Artist',
+          album: 'Album'
+        }
+      ],
+      removedSongIds: [9, 'ignored', 10]
+    });
+
+    expect(delta).not.toBeNull();
+    expect(delta?.version).toBe(12);
+    expect(delta?.baseVersion).toBe(10);
+    expect(delta?.fullSync).toBe(false);
+    expect(delta?.bytes).toBe(45_000_000);
+    expect(delta?.waitsForWifi).toBe(true);
+    expect(delta?.collections).toBeNull();
+    expect(delta?.removedSongIds).toEqual([9, 10]);
+    expect(delta?.songs.get(3)).toEqual({
+      state: 'ready',
+      failure: null,
+      bytes: 15_000_000,
+      title: 'Song 3',
+      artist: 'Artist',
+      album: 'Album'
+    });
+    expect(delta?.songs.get(4)).toMatchObject({ state: 'failed', failure: 'network' });
+  });
+
+  it('parses fullSync and collections when present', () => {
+    const delta = parseDownloadDelta({
+      version: 2,
+      baseVersion: 1,
+      fullSync: true,
+      bytes: 0,
+      waitsForWifi: false,
+      songs: [],
+      removedSongIds: [],
+      collections: [{ id: 'album:1', title: 'A', subtitle: 'B', songIds: [1, 2] }]
+    });
+    expect(delta?.fullSync).toBe(true);
+    expect(delta?.collections).toEqual([
+      { id: 'album:1', title: 'A', subtitle: 'B', songIds: [1, 2] }
+    ]);
   });
 });

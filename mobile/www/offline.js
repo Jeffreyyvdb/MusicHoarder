@@ -13,7 +13,12 @@ import { OfflinePlayer, playable, shuffled } from './offline-player.js';
  * }} CapacitorBridge
  */
 
-const cap = /** @type {Window & { Capacitor?: CapacitorBridge }} */ (window).Capacitor;
+/** @returns {CapacitorBridge | undefined} */
+function bridge() {
+  return typeof window === 'undefined'
+    ? undefined
+    : /** @type {Window & { Capacitor?: CapacitorBridge }} */ (window).Capacitor;
+}
 
 /** @param {string} id @returns {HTMLElement} */
 function byId(id) {
@@ -36,6 +41,7 @@ function byIdAs(id, ctor) {
 
 /** @param {string} name @returns {Plugin | null} */
 function plugin(name) {
+  const cap = bridge();
   if (!cap?.PluginHeaders?.some((header) => header.name === name)) return null;
   return {
     call: (method, options) => cap.nativePromise(name, method, options ?? {}),
@@ -47,6 +53,8 @@ function plugin(name) {
 let player = null;
 /** @type {ReturnType<typeof playable>} */
 let collections = [];
+/** @type {Set<number>} */
+let readySongIds = new Set();
 /** @type {string | null} */
 let openId = null;
 /** @type {number | null} */
@@ -56,6 +64,39 @@ let scrubbing = false;
 /** Whether music is loaded here, which a reload of the page would interrupt. */
 export const isInUse = () => player?.current != null;
 
+/**
+ * Whether a `"changed"` event payload affects playable offline downloads (a song entered or left
+ * the `ready` state, collections changed, a cover arrived, or the payload is a full sync / legacy
+ * empty object).
+ * @param {unknown} delta
+ * @param {ReadonlySet<number>} currentReadyIds
+ * @returns {boolean}
+ */
+export function shouldRefreshFromDelta(delta, currentReadyIds) {
+  if (!delta || typeof delta !== 'object') return true;
+  const payload = /** @type {Record<string, unknown>} */ (delta);
+  if (typeof payload.version !== 'number') return true;
+  if (payload.fullSync === true) return true;
+  if (payload.coverArrived === true) return true;
+  if (Array.isArray(payload.collections)) return true;
+
+  const songs = Array.isArray(payload.songs) ? payload.songs : [];
+  for (const item of songs) {
+    if (!item || typeof item !== 'object') continue;
+    const song = /** @type {Record<string, unknown>} */ (item);
+    if (song.state === 'ready') return true;
+    if (typeof song.cover === 'string') return true;
+    if (typeof song.id === 'number' && currentReadyIds.has(song.id)) return true;
+  }
+
+  const removed = Array.isArray(payload.removedSongIds) ? payload.removedSongIds : [];
+  for (const id of removed) {
+    if (typeof id === 'number' && currentReadyIds.has(id)) return true;
+  }
+
+  return false;
+}
+
 /** Shows the downloads. False when there are none to show, or this build cannot have any. */
 export async function showDownloads() {
   const downloads = plugin('Downloads');
@@ -63,13 +104,17 @@ export async function showDownloads() {
   if (!downloads || !audio) return false;
   const read = async () => {
     collections = playable(await downloads.call('library').catch(() => null));
+    readySongIds = new Set(collections.flatMap((collection) => collection.songs.map((s) => s.id)));
   };
   await read();
   if (collections.length === 0) return false;
 
   if (!player) {
     player = new OfflinePlayer(audio, drawPlayer);
-    downloads.listen('changed', () => void read().then(draw));
+    downloads.listen('changed', (delta) => {
+      if (!shouldRefreshFromDelta(delta, readySongIds)) return;
+      void read().then(draw);
+    });
     wirePlayer();
     await player.adopt(collections.flatMap((collection) => collection.songs));
   }
