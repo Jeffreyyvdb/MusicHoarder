@@ -53,4 +53,27 @@ describe('OriginMatrixView', () => {
     expect(body.match(/scope="col"/g)).toHaveLength(3);
     expect(body.match(/scope="row"/g)).toHaveLength(1);
   });
+
+  it('renders empty cells with an aria-hidden middle dot and sr-only No value text', () => {
+    const emptyMatrix: OriginMatrix = {
+      columns: matrix.columns,
+      rows: [
+        {
+          field: 'genre',
+          label: 'Genre',
+          missing: true,
+          cells: [
+            { value: null, winning: false, pct: null },
+            { value: 'Electronic', winning: true, pct: 100 }
+          ]
+        }
+      ]
+    };
+
+    const { body } = render(OriginMatrixView, { props: { matrix: emptyMatrix } });
+
+    expect(body).toContain('<span aria-hidden="true">·</span>');
+    expect(body).toContain('<span class="sr-only">No value</span>');
+    expect(body).not.toContain('aria-label="No value"');
+  });
 });

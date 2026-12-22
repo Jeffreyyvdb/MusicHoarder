@@ -87,13 +87,10 @@
   </div>
 
   {#if page.loading && !data}
-    <div
-      class="flex gap-3 overflow-hidden px-4 pt-2 md:px-0"
-      aria-busy="true"
-      aria-label="Loading the discography"
-    >
+    <div class="flex gap-3 overflow-hidden px-4 pt-2 md:px-0" role="status" aria-busy="true">
+      <span class="sr-only">Loading the discography</span>
       {#each { length: 5 } as _, i (i)}
-        <div class="flex w-[140px] shrink-0 flex-col gap-2 md:w-[160px]">
+        <div class="flex w-[140px] shrink-0 flex-col gap-2 md:w-[160px]" aria-hidden="true">
           <div
             class="bg-muted aspect-square animate-pulse rounded-md motion-reduce:animate-none"
           ></div>
