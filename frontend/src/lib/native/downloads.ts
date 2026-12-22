@@ -121,18 +121,6 @@ export function hasReadyDownload(library: DownloadLibrary): boolean {
   return false;
 }
 
-/** Whether the in-app offline banner offering "Open Downloads" should be shown. */
-export function shouldShowOfflineDownloadsBanner(state: {
-  offline: boolean;
-  available: boolean;
-  canOpenOffline: boolean;
-  library: DownloadLibrary;
-}): boolean {
-  return (
-    state.offline && state.available && state.canOpenOffline && hasReadyDownload(state.library)
-  );
-}
-
 function list(value: unknown): Record<string, unknown>[] {
   return Array.isArray(value)
     ? value.filter((item): item is Record<string, unknown> => typeof item === 'object' && !!item)

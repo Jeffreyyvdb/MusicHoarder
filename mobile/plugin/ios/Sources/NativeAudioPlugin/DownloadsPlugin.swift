@@ -61,9 +61,7 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin {
     private func giveUpOnFirstPage() {
         guard let webView = bridge?.webView, webView.isLoading,
               webView.backForwardList.currentItem == nil else { return }
-        let snapshot = DownloadCenter.shared.snapshot
-        guard snapshot.hasReadySongs,
-              snapshot.belongs(toServerOrigin: bridge?.config.serverURL) else { return }
+        guard DownloadCenter.shared.hasReadySongs(forServerOrigin: bridge?.config.serverURL) else { return }
         webView.stopLoading()
     }
 

@@ -1080,6 +1080,191 @@ final class OfflineMusicTests: XCTestCase {
         XCTAssertEqual(restored.readyAudioByURL[url(1)], reopened.localAudio(for: url(1)))
     }
 
+    func testDownloadSchedulerHandlesOutOfOrderPendingCompletionCompactionPruneAndHalt() {
+        let jobs: [DownloadJob] = (1...24).map { .song(owner: "me", id: $0, url: url($0)) }
+        var scheduler = DownloadScheduler(maxConcurrent: 4)
+        scheduler.reconcile(wanted: Set(jobs), active: [])
+
+        let initial = scheduler.takeNextBatch()
+        XCTAssertEqual(initial, Array(jobs[0..<4]))
+
+        // Complete still-pending jobs out of order (first pending, middle pending, last pending).
+        let tombstoned: Set<DownloadJob> = [jobs[4], jobs[12], jobs[23]]
+        for job in tombstoned {
+            scheduler.complete(job)
+        }
+        let expectedRemaining = jobs.dropFirst(4).filter { !tombstoned.contains($0) }
+        XCTAssertEqual(scheduler.pending, Array(expectedRemaining))
+
+        // Drain the rest in batches, crossing the >50% compaction threshold.
+        var dispatched = initial
+        var inFlight = initial
+        while !inFlight.isEmpty {
+            let finished = inFlight.removeFirst()
+            scheduler.complete(finished)
+            let next = scheduler.takeNextBatch()
+            inFlight.append(contentsOf: next)
+            dispatched.append(contentsOf: next)
+        }
+        XCTAssertEqual(dispatched.count, jobs.count - tombstoned.count)
+        XCTAssertTrue(dispatched.allSatisfy { !tombstoned.contains($0) })
+        XCTAssertEqual(dispatched, jobs.filter { !tombstoned.contains($0) })
+        XCTAssertTrue(scheduler.active.isEmpty)
+        XCTAssertTrue(scheduler.pending.isEmpty)
+        XCTAssertFalse(scheduler.hasPendingToStart)
+
+        // Completing every still-pending job leaves only tombstones: hasPendingToStart must be false.
+        scheduler.reconcile(wanted: Set(jobs.prefix(10)), active: [])
+        let firstBatch = scheduler.takeNextBatch()
+        for pendingJob in jobs[4..<10] {
+            scheduler.complete(pendingJob)
+        }
+        scheduler.complete(firstBatch[0])
+        XCTAssertEqual(scheduler.availableSlots, 1)
+        XCTAssertFalse(scheduler.hasPendingToStart)
+        XCTAssertTrue(scheduler.pending.isEmpty)
+        XCTAssertTrue(scheduler.takeNextBatch().isEmpty)
+
+        // Prune after advancing pendingHead, clearPending, and halt all maintain consistent state.
+        scheduler.reconcile(wanted: Set(jobs), active: [])
+        let activeBatch = scheduler.takeNextBatch()
+        let keepAfterPrune = Set([activeBatch[0], jobs[10], jobs[15], jobs[20]])
+        scheduler.prune(wanted: keepAfterPrune)
+        XCTAssertEqual(scheduler.active, [activeBatch[0]])
+        XCTAssertEqual(scheduler.pending, [jobs[10], jobs[15], jobs[20]])
+        XCTAssertTrue(scheduler.hasPendingToStart)
+
+        scheduler.clearPending()
+        XCTAssertTrue(scheduler.pending.isEmpty)
+        XCTAssertFalse(scheduler.hasPendingToStart)
+        XCTAssertEqual(scheduler.active, [activeBatch[0]])
+
+        let halted = scheduler.halt()
+        XCTAssertEqual(halted, [activeBatch[0]])
+        XCTAssertTrue(scheduler.active.isEmpty)
+        XCTAssertTrue(scheduler.pending.isEmpty)
+        XCTAssertFalse(scheduler.hasPendingToStart)
+    }
+
+    func testDownloadSchedulerDrains2000JobsInPriorityOrderWithLinearScaling() {
+        var wanted: Set<DownloadJob> = []
+        wanted.reserveCapacity(2000)
+        for i in 1...1900 {
+            wanted.insert(.song(owner: "me", id: i, url: url(i)))
+        }
+        for i in 1...100 {
+            wanted.insert(.art(owner: "me", cover: String(format: "https://music.example.com/cover/%04d", i)))
+        }
+
+        var scheduler = DownloadScheduler(maxConcurrent: DownloadScheduler.defaultMaxConcurrent)
+        scheduler.reconcile(wanted: wanted, active: [])
+
+        let start = ProcessInfo.processInfo.systemUptime
+        var inFlight = scheduler.takeNextBatch()
+        var dispatched = inFlight
+        dispatched.reserveCapacity(2000)
+        var peakActive = scheduler.active.count
+        var inFlightHead = 0
+        while inFlightHead < inFlight.count {
+            let finished = inFlight[inFlightHead]
+            inFlightHead += 1
+            scheduler.complete(finished)
+            let next = scheduler.takeNextBatch()
+            inFlight.append(contentsOf: next)
+            dispatched.append(contentsOf: next)
+            peakActive = max(peakActive, scheduler.active.count)
+        }
+        let elapsed = ProcessInfo.processInfo.systemUptime - start
+
+        XCTAssertEqual(peakActive, DownloadScheduler.defaultMaxConcurrent)
+        XCTAssertEqual(dispatched.count, 2000)
+        XCTAssertTrue(scheduler.active.isEmpty)
+        XCTAssertTrue(scheduler.pending.isEmpty)
+        XCTAssertFalse(scheduler.hasPendingToStart)
+        XCTAssertEqual(dispatched, wanted.sorted(by: DownloadJob.isOrderedBefore))
+        XCTAssertLessThan(elapsed, 2.0)
+    }
+
+    func testIncrementalLookupUpdatesWithoutRetainedSnapshotsMatchStoreSnapshot() throws {
+        var failNextManifestWrite = false
+        let owner = "https://music.example.com|user-1"
+        let first = store(owner, manifestWriter: { data, url, atomic in
+            if failNextManifestWrite {
+                throw NSError(domain: NSPOSIXErrorDomain, code: Int(ENOSPC))
+            }
+            try DownloadStore.defaultManifestWriter(data, url, atomic)
+        })
+
+        let covers = (1...25).map { "https://music.example.com/cover/\($0)" }
+        let songs = (1...500).map { id in
+            song(id, art: covers[(id - 1) % covers.count])
+        }
+        let playlist = DownloadCollection(
+            id: "bulk-lookup", title: "Bulk Lookup", subtitle: "500 tracks",
+            artwork: covers[0], songIds: songs.map(\.id)
+        )
+
+        var readyAudioIndex: [String: URL] = [:]
+        var artIndex: [String: URL] = [:]
+        func syncFromStore() {
+            let index = first.lookupIndex()
+            XCTAssertEqual(index.owner, owner)
+            readyAudioIndex = index.readyAudioByURL
+            artIndex = index.artByCoverURL
+        }
+
+        try first.keep(playlist, songs: songs, appending: false)
+        syncFromStore()
+
+        for (index, cover) in covers.enumerated() {
+            let tmp = parent.appendingPathComponent("bulk-cover-\(index)")
+            try Data("img-\(index)".utf8).write(to: tmp)
+            try first.takeArt(tmp, cover: cover)
+            if let file = first.localArt(for: cover) {
+                artIndex[cover] = file
+            }
+        }
+
+        // Complete 499 songs with O(1) incremental lookup updates and no retained snapshot.
+        for id in 1...499 {
+            try deliver(id, to: first)
+            if let file = first.localAudio(for: url(id)), readyAudioIndex[url(id)] == nil {
+                readyAudioIndex[url(id)] = file
+            }
+        }
+
+        let afterBulk = first.snapshot(waitsForWifi: false)
+        XCTAssertEqual(readyAudioIndex, afterBulk.readyAudioByURL)
+        XCTAssertEqual(artIndex, afterBulk.artByCoverURL)
+        XCTAssertEqual(!readyAudioIndex.isEmpty, afterBulk.hasReadySongs)
+        XCTAssertEqual(first.lookupIndex().readyAudioByURL, afterBulk.readyAudioByURL)
+        XCTAssertEqual(first.lookupIndex().artByCoverURL, afterBulk.artByCoverURL)
+
+        // Simulate ENOSPC on the 500th song's threshold flush: take() already moved the file and
+        // updated readyAudioByURL before markDirty() threw, so syncing via lookupIndex() keeps it visible.
+        failNextManifestWrite = true
+        XCTAssertThrowsError(try deliver(500, to: first)) { error in
+            XCTAssertTrue(DownloadStore.isOutOfSpaceError(error))
+        }
+        syncFromStore()
+        XCTAssertEqual(readyAudioIndex[url(500)], first.localAudio(for: url(500)))
+        XCTAssertEqual(readyAudioIndex.count, 500)
+        XCTAssertEqual(readyAudioIndex, first.snapshot().readyAudioByURL)
+
+        failNextManifestWrite = false
+        try first.remove(song: 1)
+        syncFromStore()
+        XCTAssertEqual(readyAudioIndex, first.snapshot().readyAudioByURL)
+        XCTAssertEqual(artIndex, first.snapshot().artByCoverURL)
+
+        try first.removeAll()
+        syncFromStore()
+        XCTAssertTrue(readyAudioIndex.isEmpty)
+        XCTAssertTrue(artIndex.isEmpty)
+        XCTAssertEqual(readyAudioIndex, first.snapshot().readyAudioByURL)
+        XCTAssertEqual(artIndex, first.snapshot().artByCoverURL)
+    }
+
     func testDownloadDeltaAccumulatorCoalescesOnlyChangedSongsAndTracksMonotonicVersions() throws {
         let store = store()
         let accumulator = DownloadDeltaAccumulator()

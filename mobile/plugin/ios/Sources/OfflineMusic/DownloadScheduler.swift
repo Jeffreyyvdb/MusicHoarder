@@ -58,10 +58,18 @@ public struct DownloadScheduler: Sendable {
 
     public let maxConcurrent: Int
     public private(set) var active: Set<DownloadJob> = []
-    public private(set) var pending: [DownloadJob] = []
+    private var pendingStorage: [DownloadJob] = []
+    private var pendingHead: Int = 0
+    private var pendingSet: Set<DownloadJob> = []
 
     public init(maxConcurrent: Int = defaultMaxConcurrent) {
         self.maxConcurrent = max(1, maxConcurrent)
+    }
+
+    /// Remaining pending jobs in dispatch priority order.
+    public var pending: [DownloadJob] {
+        guard pendingHead < pendingStorage.count, !pendingSet.isEmpty else { return [] }
+        return pendingStorage[pendingHead...].filter { pendingSet.contains($0) }
     }
 
     public var availableSlots: Int {
@@ -69,32 +77,48 @@ public struct DownloadScheduler: Sendable {
     }
 
     public var hasPendingToStart: Bool {
-        availableSlots > 0 && !pending.isEmpty
+        availableSlots > 0 && !pendingSet.isEmpty
     }
 
     /// Replaces tracked active and pending jobs from the latest wanted set and live tasks.
     public mutating func reconcile(wanted: Set<DownloadJob>, active live: Set<DownloadJob>) {
         active = live
-        pending = wanted
+        let ordered = wanted
             .filter { !live.contains($0) }
             .sorted(by: DownloadJob.isOrderedBefore)
+        pendingStorage = ordered
+        pendingHead = 0
+        pendingSet = Set(ordered)
     }
 
     /// Drops any active or pending jobs that are no longer wanted.
     public mutating func prune(wanted: Set<DownloadJob>) {
         active = active.intersection(wanted)
-        pending.removeAll { !wanted.contains($0) }
+        pendingSet = pendingSet.intersection(wanted)
+        if pendingSet.isEmpty {
+            pendingStorage.removeAll()
+            pendingHead = 0
+        } else {
+            pendingStorage = pendingStorage[pendingHead...].filter { pendingSet.contains($0) }
+            pendingHead = 0
+        }
     }
 
-    /// Marks a job finished (or unstartable), freeing its active slot.
+    /// Marks a job finished (or unstartable), freeing its active slot in O(1).
     public mutating func complete(_ job: DownloadJob) {
         active.remove(job)
-        pending.removeAll { $0 == job }
+        pendingSet.remove(job)
+        if pendingSet.isEmpty && !pendingStorage.isEmpty {
+            pendingStorage.removeAll()
+            pendingHead = 0
+        }
     }
 
     /// Clears all pending jobs (for example, when switching accounts).
     public mutating func clearPending() {
-        pending.removeAll()
+        pendingStorage.removeAll()
+        pendingHead = 0
+        pendingSet.removeAll()
     }
 
     /// Clears all active and pending jobs (for example, when halting on a storage error) and
@@ -103,19 +127,37 @@ public struct DownloadScheduler: Sendable {
     public mutating func halt() -> Set<DownloadJob> {
         let previouslyActive = active
         active.removeAll()
-        pending.removeAll()
+        pendingStorage.removeAll()
+        pendingHead = 0
+        pendingSet.removeAll()
         return previouslyActive
     }
 
     /// Pops up to `availableSlots` jobs from `pending`, marks them active, and returns them.
     public mutating func takeNextBatch() -> [DownloadJob] {
-        let count = min(availableSlots, pending.count)
-        guard count > 0 else { return [] }
-        let batch = Array(pending.prefix(count))
-        pending.removeFirst(count)
-        for job in batch {
+        let limit = availableSlots
+        guard limit > 0, !pendingSet.isEmpty else { return [] }
+        var batch: [DownloadJob] = []
+        batch.reserveCapacity(min(limit, pendingSet.count))
+        while batch.count < limit, !pendingSet.isEmpty, pendingHead < pendingStorage.count {
+            let job = pendingStorage[pendingHead]
+            pendingHead += 1
+            guard pendingSet.remove(job) != nil else { continue }
             active.insert(job)
+            batch.append(job)
         }
+        compactPendingIfNeeded()
         return batch
+    }
+
+    private mutating func compactPendingIfNeeded() {
+        if pendingSet.isEmpty || pendingHead >= pendingStorage.count {
+            pendingStorage.removeAll()
+            pendingHead = 0
+            pendingSet.removeAll()
+        } else if pendingHead > pendingStorage.count / 2 {
+            pendingStorage.removeFirst(pendingHead)
+            pendingHead = 0
+        }
     }
 }

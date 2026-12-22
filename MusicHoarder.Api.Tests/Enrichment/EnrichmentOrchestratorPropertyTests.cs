@@ -5,7 +5,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
-using MusicHoarder.Api.Settings;
+using MusicHoarder.Api.Providers;
 using static MusicHoarder.Api.Tests.Enrichment.EnrichmentOrchestratorTests;
 
 namespace MusicHoarder.Api.Tests.Enrichment;
@@ -88,33 +88,19 @@ public class EnrichmentOrchestratorPropertyTests
             EnableTrackerProvider = false,
         });
         var o = options.Value;
+        var registry = new StaticProviderRegistry()
+            .Register(ProviderModuleIds.EnrichmentAcoustId, ProviderCategory.Enrichment, 100, o.EnableAcoustIdProvider)
+            .Register(ProviderModuleIds.EnrichmentMusicBrainz, ProviderCategory.Enrichment, 200, o.EnableMusicBrainzWebProvider)
+            .Register(ProviderModuleIds.EnrichmentSpotify, ProviderCategory.Enrichment, 200, o.EnableSpotifyApiProvider)
+            .Register(ProviderModuleIds.EnrichmentTracker, ProviderCategory.Enrichment, 300, o.EnableTrackerProvider);
         return new EnrichmentOrchestrator(
             new SingleContextScopeFactory(db),
             providers,
-            new NoLyrics(),
-            new NoLyrics(),
-            new NoLyrics(),
             options,
-            new FixedSettings(new EffectiveSettings(
-                o.EnableAcoustIdProvider, o.EnableMusicBrainzWebProvider, o.EnableSpotifyApiProvider,
-                o.EnableTrackerProvider, o.EnableDeezerProvider, o.EnableAppleMusicProvider,
-                QualityGradingEnabled: false, AutoDownloadWishlist: false, AlbumCompletionEnabled: false,
-                ReleaseStagedSourcesEnabled: false, UpdatedAtUtc: null)),
             TestPipelineMetrics.Create(),
-            NullLogger<EnrichmentOrchestrator>.Instance);
-    }
-
-    private sealed class NoLyrics : ILrcLibService, IGeniusLyricsService, IAppleMusicLyricsService
-    {
-        public Task<LyricsResult?> FetchLyricsAsync(SongMetadata song, CancellationToken ct = default) =>
-            Task.FromResult<LyricsResult?>(null);
-    }
-
-    private sealed class FixedSettings(EffectiveSettings settings) : IRuntimeSettingsService
-    {
-        public Task<EffectiveSettings> GetAsync(CancellationToken ct = default) => Task.FromResult(settings);
-        public Task<EffectiveSettings> UpdateAsync(RuntimeSettingsUpdate update, CancellationToken ct = default) =>
-            Task.FromResult(settings);
+            NullLogger<EnrichmentOrchestrator>.Instance,
+            registry,
+            new LyricsFetcher([], registry));
     }
 
     private sealed class SingleContextScopeFactory(MusicHoarderDbContext db) : IServiceScopeFactory, IServiceScope, IServiceProvider

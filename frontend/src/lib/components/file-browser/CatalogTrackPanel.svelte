@@ -1,20 +1,20 @@
 <script lang="ts">
-  import { ChevronRight, CircleCheck, ListMusic, Plus } from '@lucide/svelte';
+  import { CircleCheck, ListMusic, Plus } from '@lucide/svelte';
   import type { Snippet } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { Spinner } from '#lib/components/ui/spinner/index.ts';
   import SongTransport from '#lib/components/file-browser/SongTransport.svelte';
   import AirPlayButton from '#lib/components/file-browser/now-playing/AirPlayButton.svelte';
-  import NowPlayingLayout, {
-    type QueuePreviewEntry
-  } from '#lib/components/file-browser/now-playing/NowPlayingLayout.svelte';
+  import NowPlayingLayout from '#lib/components/file-browser/now-playing/NowPlayingLayout.svelte';
+  import NowPlayingModeButton from '#lib/components/file-browser/now-playing/NowPlayingModeButton.svelte';
   import NowPlayingQueue from '#lib/components/file-browser/now-playing/NowPlayingQueue.svelte';
+  import NowPlayingSourceLink from '#lib/components/file-browser/now-playing/NowPlayingSourceLink.svelte';
+  import { buildQueuePreview } from '#lib/components/file-browser/now-playing/queue-preview.ts';
   import type { Stage } from '#lib/components/file-browser/now-playing/mode-motion.ts';
   import { catalogAdds } from '#lib/catalog-adds.svelte.ts';
   import { playerStore, type PlayerSong } from '#lib/stores/player.svelte.ts';
   import type { DetailMode } from '#lib/stores/song-detail.svelte.ts';
-  import { cn } from '#lib/utils.ts';
 
   type Props = {
     song: PlayerSong & { catalogId: string };
@@ -41,15 +41,13 @@
   });
   const stage = $derived<Stage>(showQueue && queueAvailable ? 'queue' : null);
 
-  const queuePreview = $derived<QueuePreviewEntry[]>(
-    isLoaded && queueAvailable
-      ? playerStore.upNext.slice(0, wide.current ? 5 : 3).map((entry, index) => ({
-          id: entry.id,
-          title: entry.title,
-          artist: entry.artist,
-          onSelect: () => playerStore.skipToInQueue(index)
-        }))
-      : []
+  const queuePreview = $derived(
+    buildQueuePreview({
+      enabled: isLoaded && queueAvailable,
+      wide: wide.current,
+      upNext: playerStore.upNext,
+      onSelect: (index) => playerStore.skipToInQueue(index)
+    })
   );
 
   const track = $derived(catalogAdds.track(song.catalogId));
@@ -113,27 +111,13 @@
   <div class="flex items-center justify-evenly" data-mh-rocker>
     <AirPlayButton visible={isLoaded} />
     {#if queueAvailable}
-      {@const active = stage === 'queue'}
-      <button
-        type="button"
-        class={cn(
-          'focus-visible:ring-ring flex size-11 items-center justify-center rounded-full transition-colors focus-visible:ring-2 focus-visible:outline-hidden',
-          active ? 'text-foreground' : 'text-muted-foreground pointer-fine:hover:text-foreground'
-        )}
-        aria-pressed={active}
-        aria-label="Queue"
-        title="Queue"
-        onclick={() => (showQueue = !active)}
-      >
-        <span
-          class={cn(
-            'flex h-8 w-11 items-center justify-center rounded-full transition-colors duration-200',
-            active && 'bg-[var(--np-fill)]'
-          )}
-        >
-          <ListMusic class="size-[22px]" />
-        </span>
-      </button>
+      <NowPlayingModeButton
+        label="Queue"
+        icon={ListMusic}
+        active={stage === 'queue'}
+        wide={wide.current}
+        onclick={() => (showQueue = !showQueue)}
+      />
     {/if}
   </div>
 {/snippet}
@@ -145,22 +129,7 @@
 {/snippet}
 
 {#snippet sourceLink()}
-  {#if playbackSource}
-    <div class="flex min-w-0 flex-1 justify-center">
-      <a
-        href={playbackSource.href}
-        onclick={onClose}
-        data-drag-ignore
-        class="text-subheadline focus-visible:ring-ring inline-flex min-h-11 min-w-0 items-center gap-1 rounded-lg px-3 font-semibold focus-visible:ring-2 focus-visible:outline-hidden pointer-fine:hover:underline"
-        aria-label={`Started from ${playbackSource.label}. Open source`}
-      >
-        <span class="truncate">{playbackSource.label}</span>
-        <ChevronRight class="text-muted-foreground size-3.5 shrink-0" />
-      </a>
-    </div>
-  {:else}
-    <div class="flex-1"></div>
-  {/if}
+  <NowPlayingSourceLink source={playbackSource} onNavigate={onClose} />
 {/snippet}
 
 <NowPlayingLayout
