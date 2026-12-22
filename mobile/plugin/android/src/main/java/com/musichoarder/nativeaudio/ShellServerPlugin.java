@@ -186,6 +186,7 @@ public class ShellServerPlugin extends Plugin {
             // nothing on the new one.
             WidgetPublisher.get(activity).clear();
             SkipOutbox.get(activity).forgetAll();
+            DownloadCenter.get(activity).detach();
             activity.recreate();
         }, 100);
     }

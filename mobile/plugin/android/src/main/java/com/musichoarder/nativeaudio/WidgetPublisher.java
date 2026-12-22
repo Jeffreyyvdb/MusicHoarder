@@ -3,11 +3,14 @@ package com.musichoarder.nativeaudio;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import androidx.annotation.Nullable;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.InputStream;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -150,28 +153,43 @@ final class WidgetPublisher {
 
     @Nullable
     private static byte[] download(String url) throws Exception {
-        Request request = new Request.Builder().url(url).build();
-        try (Response response = AuthorisedHttp.client().newCall(request).execute()) {
-            if (!response.isSuccessful() || response.body() == null) return null;
-            byte[] bytes = response.body().source().readByteArray();
-            if (bytes.length > MAX_COVER_BYTES) return null;
-            BitmapFactory.Options bounds = new BitmapFactory.Options();
-            bounds.inJustDecodeBounds = true;
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
-            BitmapFactory.Options options = new BitmapFactory.Options();
-            int shortSide = Math.min(bounds.outWidth, bounds.outHeight);
-            options.inSampleSize = 1;
-            while (shortSide / (options.inSampleSize * 2) >= ART_PX) options.inSampleSize *= 2;
-            Bitmap decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);
-            if (decoded == null) return null;
-            int side = Math.min(decoded.getWidth(), decoded.getHeight());
-            Bitmap square = Bitmap.createBitmap(decoded, (decoded.getWidth() - side) / 2, (decoded.getHeight() - side) / 2, side, side);
-            Bitmap scaled = side > ART_PX ? Bitmap.createScaledBitmap(square, ART_PX, ART_PX, true) : square;
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            scaled.compress(Bitmap.CompressFormat.JPEG, 88, out);
-            return out.toByteArray();
+        byte[] bytes;
+        if (url.startsWith("file://")) {
+            String path = Uri.parse(url).getPath();
+            if (path == null) return null;
+            File file = new File(path);
+            if (!file.isFile() || file.length() > MAX_COVER_BYTES) return null;
+            try (InputStream in = new FileInputStream(file)) {
+                ByteArrayOutputStream bufferOut = new ByteArrayOutputStream();
+                byte[] buf = new byte[8192];
+                int read;
+                while ((read = in.read(buf)) != -1) bufferOut.write(buf, 0, read);
+                bytes = bufferOut.toByteArray();
+            }
+        } else {
+            Request request = new Request.Builder().url(url).build();
+            try (Response response = AuthorisedHttp.client().newCall(request).execute()) {
+                if (!response.isSuccessful() || response.body() == null) return null;
+                bytes = response.body().source().readByteArray();
+            }
         }
+        if (bytes.length > MAX_COVER_BYTES) return null;
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        int shortSide = Math.min(bounds.outWidth, bounds.outHeight);
+        options.inSampleSize = 1;
+        while (shortSide / (options.inSampleSize * 2) >= ART_PX) options.inSampleSize *= 2;
+        Bitmap decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);
+        if (decoded == null) return null;
+        int side = Math.min(decoded.getWidth(), decoded.getHeight());
+        Bitmap square = Bitmap.createBitmap(decoded, (decoded.getWidth() - side) / 2, (decoded.getHeight() - side) / 2, side, side);
+        Bitmap scaled = side > ART_PX ? Bitmap.createScaledBitmap(square, ART_PX, ART_PX, true) : square;
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        scaled.compress(Bitmap.CompressFormat.JPEG, 88, out);
+        return out.toByteArray();
     }
 
     /** Called by the plugin when it has landed the shelf's covers and replaced shelf.json. */
