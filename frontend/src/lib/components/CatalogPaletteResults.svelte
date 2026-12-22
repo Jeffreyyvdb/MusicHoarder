@@ -140,8 +140,9 @@
 {#snippet explicitBadge()}
   <span
     class="text-caption-2 text-muted-foreground border-border shrink-0 rounded-[3px] border px-1 leading-4"
-    aria-label="Explicit">E</span
   >
+    <span aria-hidden="true">E</span><span class="sr-only">Explicit</span>
+  </span>
 {/snippet}
 
 {#snippet artistRow(artist: CatalogArtistHit)}
