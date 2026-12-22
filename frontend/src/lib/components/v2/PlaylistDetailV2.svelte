@@ -9,6 +9,7 @@
     Menu,
     Pencil,
     Play,
+    Plus,
     Trash2
   } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
@@ -21,6 +22,7 @@
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
+  import AddTracksSheet from '#lib/components/v2/AddTracksSheet.svelte';
   import DownloadButton from '#lib/components/v2/DownloadButton.svelte';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import PlaylistCover from '#lib/components/v2/PlaylistCover.svelte';
@@ -259,6 +261,7 @@
   const menus: Record<number, RowMenu | undefined> = {};
 
   // ── editing ─────────────────────────────────────────────────────────────────
+  let addTracksOpen = $state(false);
   let renameOpen = $state(false);
   let deleteOpen = $state(false);
   let heroTitleEl = $state<HTMLElement | null>(null);
@@ -395,6 +398,9 @@
 
 {#snippet moreItems()}
   {#if playlist}
+    <DropdownMenu.Item onSelect={() => (addTracksOpen = true)}>
+      <Plus /> Add tracks…
+    </DropdownMenu.Item>
     {#if !playlist.source}
       <DropdownMenu.Item onSelect={() => (renameOpen = true)}>
         <Pencil /> Rename…
@@ -581,7 +587,19 @@
       collapseAfter={heroTitleEl}
       back={desktopBack}
       more={moreItems}
-    />
+    >
+      {#snippet actions()}
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="Add tracks"
+          title="Add tracks"
+          onclick={() => (addTracksOpen = true)}
+        >
+          <Plus />
+        </Button>
+      {/snippet}
+    </PageToolbarV2>
 
     <div
       class="flex flex-col items-center px-4 pt-2 text-center md:flex-row md:items-end md:gap-7 md:px-7 md:text-left"
@@ -653,14 +671,16 @@
             icon={ListVideo}
             title="Nothing here yet"
             hint={playlist.missingCount > 0
-              ? 'None of its tracks are in your library yet. They play here as the wishlist brings them in.'
-              : 'Tracks you add from any track’s ⋯ menu play here too.'}
+              ? 'None of its tracks are in your library yet. They play here as the wishlist brings them in, or you can add tracks from your library now.'
+              : 'Add tracks from your library to play them here.'}
+            action={{ label: 'Add tracks', icon: Plus, onclick: () => (addTracksOpen = true) }}
           />
         {:else}
           <EmptyState
             icon={ListVideo}
             title="This playlist is empty"
-            hint="Pick Add to playlist… from any track’s ⋯ menu, in My tracks, an album or Now Playing."
+            hint="Add tracks from your library to start building this playlist."
+            action={{ label: 'Add tracks', icon: Plus, onclick: () => (addTracksOpen = true) }}
           />
         {/if}
       {:else}
@@ -687,6 +707,8 @@
       {/if}
     </div>
   </ScrollArea>
+
+  <AddTracksSheet bind:open={addTracksOpen} {playlist} />
 
   <PlaylistNameSheet
     bind:open={renameOpen}
