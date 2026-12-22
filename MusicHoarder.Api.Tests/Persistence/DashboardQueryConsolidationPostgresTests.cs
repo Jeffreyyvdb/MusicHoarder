@@ -109,8 +109,6 @@ public class DashboardQueryConsolidationPostgresTests
 
         pgPayload.Remove("generatedAtUtc");
         memPayload.Remove("generatedAtUtc");
-        NormalizeTiedProviders(pgPayload);
-        NormalizeTiedProviders(memPayload);
         Assert.Equal(
             memPayload.ToJsonString(new JsonSerializerOptions { WriteIndented = true }),
             pgPayload.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
@@ -120,19 +118,6 @@ public class DashboardQueryConsolidationPostgresTests
         Assert.Equal(3, pgPayload["totals"]!["distinctAlbums"]!.GetValue<int>());
         var topArtists = pgPayload["top"]!["artists"]!.AsArray().Select(a => a!["name"]!.GetValue<string>()).ToList();
         Assert.Equal(["Artist A", "Foreign Artist"], topArtists);
-
-        static void NormalizeTiedProviders(JsonObject payload)
-        {
-            if (payload["quality"]?["byProvider"] is not JsonArray providers)
-                return;
-            var sorted = providers
-                .Select(n => n!.DeepClone())
-                .OrderByDescending(n => n["matched"]!.GetValue<int>())
-                .ThenByDescending(n => n["total"]!.GetValue<int>())
-                .ThenBy(n => n["provider"]!.GetValue<string>(), StringComparer.Ordinal)
-                .ToArray();
-            payload["quality"]!["byProvider"] = new JsonArray(sorted);
-        }
     }
 
     [PostgresFact]
