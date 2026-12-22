@@ -24,6 +24,7 @@ shell_scripts=(
   scripts/check-action-pinning.sh
   scripts/check-aspire-compose-drift.sh
   scripts/check-dockerfile-pinning.sh
+  scripts/test-budget-action.sh
   scripts/test-check-dockerfile-pinning.sh
   scripts/check-workflow-cache-isolation.sh
   scripts/check-workflow-concurrency.sh
@@ -59,4 +60,7 @@ bash "$ROOT/scripts/test-check-dockerfile-pinning.sh"
 echo "Running workflow concurrency regression tests..."
 bash "$ROOT/scripts/test-check-workflow-concurrency.sh"
 
-echo "shellcheck, actionlint, action pinning, Dockerfile pinning, and workflow concurrency checks passed"
+echo "Running budget action regression tests..."
+bash "$ROOT/scripts/test-budget-action.sh"
+
+echo "shellcheck, actionlint, action pinning, Dockerfile pinning, workflow concurrency, and budget action checks passed"
