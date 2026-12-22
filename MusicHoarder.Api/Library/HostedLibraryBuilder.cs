@@ -266,7 +266,7 @@ public sealed class HostedLibraryBuilder(
         bool prevDestExists)
     {
         if (song.AudioAssetId is not null)
-            return sourceExists || HasDestinationCopy(song, destExists, prevDestExists);
+            return HasDestinationCopy(song, destExists, prevDestExists) || sourceExists;
 
         if (!song.IsSourceReleased && contentStoreSha is not null && sourceExists)
         {

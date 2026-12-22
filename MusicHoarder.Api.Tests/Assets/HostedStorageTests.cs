@@ -341,6 +341,32 @@ public sealed class HostedStorageTests : IDisposable
     }
 
     [Fact]
+    public async Task An_adopted_song_mid_rebuild_keeps_its_library_copy_when_a_file_is_back_at_its_released_source()
+    {
+        var options = Options(StorageMode.Hosted, adoption: true);
+        var copy = Normalize(CopyFixture("silence.flac", Path.Combine(Destination, "Artist", "a.flac"), settled: true));
+        var source = CopyFixture("silence.opus", Path.Combine(Downloads, "a.opus"), settled: true);
+        await using (var db = NewContext())
+        {
+            var song = AddSong(db, source);
+            song.EnrichmentStatus = EnrichmentStatus.Matched;
+            song.SourceReleasedAtUtc = DateTime.UtcNow;
+            song.MarkBuildDone(copy);
+            song.ResetLibraryBuild();
+            await db.SaveChangesAsync();
+            await Adoption(db, options).AdoptNextPageAsync(0, default);
+        }
+
+        await HostedBuilder(options).ProcessNextBatchAsync(Guid.NewGuid());
+
+        await using var check = NewContext();
+        var built = await check.Songs.IgnoreQueryFilters().SingleAsync();
+        Assert.True(built.IsBuilt);
+        Assert.Equal(copy, built.DestinationPath);
+        Assert.Equal(copy, built.ReadableAudioPath);
+    }
+
+    [Fact]
     public async Task Hosted_adoption_never_reads_a_released_row_whose_copy_is_missing_or_outside_the_library()
     {
         var outside = CopyFixture("silence.flac", Path.Combine(_root, "elsewhere", "a.flac"), settled: true);

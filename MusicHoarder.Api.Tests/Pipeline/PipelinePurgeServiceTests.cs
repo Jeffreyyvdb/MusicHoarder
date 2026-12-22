@@ -393,6 +393,47 @@ public class PipelinePurgeServiceTests
         Assert.NotNull(aloneAsset.PurgedAtUtc);
     }
 
+    [Fact]
+    public async Task Purging_a_library_marks_a_stored_file_purged_and_holds_the_claim_while_it_deletes()
+    {
+        const string path = "/dest/Artist/Album/01 - Alone.flac";
+        await using var db = CreateDbContext();
+        var asset = new AudioAsset { Sha256 = "a", StoragePath = path, SizeBytes = 1, Container = "flac" };
+        var song = CreateEnrichedSong("/downloads/a.flac");
+        song.MarkBuildDone(path);
+        song.AudioAsset = asset;
+        db.Songs.Add(song);
+        await db.SaveChangesAsync();
+        var cleaner = new RecordingCleaner(db, asset);
+
+        var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        {
+            SourceDirectory = "/source",
+            DestinationDirectory = "/dest",
+        });
+        await new PipelinePurgeService(
+                db, options, cleaner, new JobManager(), new PurgeStatusTracker(), new StagedSourceReleaseTracker(),
+                TestAudioAssets.Registry(options), NullLogger<PipelinePurgeService>.Instance)
+            .ResetPostFingerprintAsync(Guid.NewGuid(), MusicHoarder.Api.Auth.WellKnownUsers.OwnerId);
+
+        Assert.Equal((true, true), cleaner.AtDelete);
+    }
+
+    private sealed class RecordingCleaner(MusicHoarderDbContext db, AudioAsset asset) : ILibraryDestinationCleaner
+    {
+        public (bool PurgeSaved, bool ClaimHeld)? AtDelete { get; private set; }
+
+        public void DeleteManagedPathAndPrune(string path, string destinationRoot)
+        {
+            var saved = asset.PurgedAtUtc is not null && db.Entry(asset).State == EntityState.Unchanged;
+            using var giveUp = new CancellationTokenSource();
+            var claim = MusicHoarder.Api.Assets.AudioAssetRegistry.ClaimAsync(giveUp.Token);
+            AtDelete = (saved, !claim.IsCompleted);
+            giveUp.Cancel();
+            if (claim.IsCompletedSuccessfully) claim.Result.Dispose();
+        }
+    }
+
     private sealed class AnonymousUserAccessor : MusicHoarder.Api.Auth.ICurrentUserAccessor
     {
         public MusicHoarder.Api.Auth.CurrentUser? User => null;
