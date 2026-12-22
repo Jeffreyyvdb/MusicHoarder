@@ -545,28 +545,68 @@ public class SpotifyOAuthServiceTests
     }
 
     [Fact]
-    public async Task RefreshAccessToken_WhenCanceled_PropagatesOperationCanceledException()
+    public async Task RefreshAccessToken_CallerGivesUp_StillStoresTheRotatedToken()
     {
         await using var db = CreateDb();
-        db.SpotifySettings.Add(new SpotifySettings
-        {
-            OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
-            ClientId = "client-id",
-            ClientSecret = "client-secret",
-            RefreshToken = "existing-refresh",
-        });
+        db.SpotifySettings.Add(ConnectedSettings());
         await db.SaveChangesAsync();
 
-        using var cts = new CancellationTokenSource();
-        var handler = new DelegateHttpHandler((_, ct) =>
+        var sent = new TaskCompletionSource();
+        var answer = new TaskCompletionSource();
+        var sentTokens = new List<string>();
+        var handler = new DelegateHttpHandler(async (request, ct) =>
         {
-            cts.Cancel();
-            ct.ThrowIfCancellationRequested();
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+            sentTokens.Add(await request.Content!.ReadAsStringAsync(ct));
+            sent.TrySetResult();
+            await answer.Task.WaitAsync(ct);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    "{\"access_token\":\"a\",\"token_type\":\"Bearer\",\"expires_in\":3600,\"refresh_token\":\"rotated\"}"),
+            };
         });
         var service = CreateService(db, handler);
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.RefreshAccessTokenAsync(cts.Token));
+        using var cts = new CancellationTokenSource();
+        var refresh = service.RefreshAccessTokenAsync(cts.Token);
+        await sent.Task;
+        await cts.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => refresh);
+        answer.SetResult();
+
+        // The next refresh waits for the abandoned one, then sends the token that one stored.
+        await service.RefreshAccessTokenAsync();
+        Assert.Contains("refresh_token=rotated", sentTokens[1]);
+    }
+
+    [Fact]
+    public async Task EnsureValidToken_ConcurrentCallers_RefreshOnce()
+    {
+        await using var db = CreateDb();
+        db.SpotifySettings.Add(ConnectedSettings());
+        await db.SaveChangesAsync();
+
+        var calls = 0;
+        var sent = new TaskCompletionSource();
+        var answer = new TaskCompletionSource();
+        var service = CreateService(db, new DelegateHttpHandler(async (_, _) =>
+        {
+            calls++;
+            sent.TrySetResult();
+            await answer.Task;
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("{\"access_token\":\"a\",\"token_type\":\"Bearer\",\"expires_in\":3600}"),
+            };
+        }));
+
+        var first = service.EnsureValidTokenAsync();
+        await sent.Task;
+        var second = service.EnsureValidTokenAsync();
+        answer.SetResult();
+        await Task.WhenAll(first, second);
+
+        Assert.Equal(1, calls);
     }
 
     [Fact]

@@ -5,6 +5,7 @@ using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Spotify;
+using MusicHoarder.Api.Tests.Auth;
 
 namespace MusicHoarder.Api.Tests.Endpoints;
 
@@ -16,7 +17,7 @@ public class PlaylistCollectionsEndpointTests
 
     private static async Task<PlaylistCollectionsResponse> Get(MusicHoarderDbContext db, ISpotifyApiService api)
     {
-        var result = await PlaylistSyncEndpoints.GetCollections(api, db, NullLoggerFactory.Instance, default);
+        var result = await PlaylistSyncEndpoints.GetCollections(api, db, new TestOwnerLookupService(), NullLoggerFactory.Instance, default);
         return (PlaylistCollectionsResponse)((IValueHttpResult)result).Value!;
     }
 
@@ -85,7 +86,7 @@ public class PlaylistCollectionsEndpointTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Tells_an_ended_login_apart_from_one_that_was_never_connected(bool ended)
+    public async Task Reports_the_library_owners_ended_login_and_nobody_elses(bool ended)
     {
         await using var db = NewContext();
         Subscribe(db, "kept", "Beta", 3);
@@ -93,6 +94,9 @@ public class PlaylistCollectionsEndpointTests
         if (ended)
             settings.MarkReconnectNeeded();
         db.SpotifySettings.Add(settings);
+        var someoneElse = new SpotifySettings { OwnerUserId = Guid.NewGuid() };
+        someoneElse.MarkReconnectNeeded();
+        db.SpotifySettings.Add(someoneElse);
         await db.SaveChangesAsync();
 
         var response = await Get(db, new StubApi(playlists: null));

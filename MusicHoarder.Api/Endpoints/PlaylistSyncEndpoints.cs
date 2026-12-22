@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Auth.EndpointFilters;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
@@ -119,6 +120,7 @@ public static class PlaylistSyncEndpoints
     public static async Task<IResult> GetCollections(
         ISpotifyApiService spotifyApi,
         MusicHoarderDbContext db,
+        IOwnerLookupService ownerLookup,
         ILoggerFactory loggerFactory,
         CancellationToken ct)
     {
@@ -171,7 +173,10 @@ public static class PlaylistSyncEndpoints
         catch (SpotifyNotConnectedException)
         {
             connected = false;
-            reconnectNeeded = await db.SpotifySettings.AsNoTracking().AnyAsync(s => s.ReconnectNeededSinceUtc != null, ct);
+            // The connection spotifyApi reads is the library owner's, whichever admin is asking.
+            var ownerId = ownerLookup.OwnerUserId;
+            reconnectNeeded = await db.SpotifySettings.IgnoreQueryFilters().AsNoTracking()
+                .AnyAsync(s => s.OwnerUserId == ownerId && s.ReconnectNeededSinceUtc != null, ct);
             collections = SubscribedOnly(rows);
         }
         catch (Exception ex)

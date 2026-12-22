@@ -98,12 +98,23 @@ public class SpotifyOAuthService(
             ct);
     }
 
-    public async Task<SpotifyTokenResult> RefreshAccessTokenAsync(CancellationToken ct = default)
+    public Task<SpotifyTokenResult> RefreshAccessTokenAsync(CancellationToken ct = default) =>
+        RefreshAsync(onlyIfExpiring: false, ct);
+
+    private async Task<SpotifyTokenResult> RefreshAsync(bool onlyIfExpiring, CancellationToken ct)
     {
         await _refreshGate.WaitAsync(ct);
+
+        // From here a caller that gives up only stops waiting. Spotify may already have replaced the refresh
+        // token, and dropping its answer would leave the old one stored, to be refused as an ended login.
+        return await RefreshAndReleaseGateAsync(onlyIfExpiring).WaitAsync(ct);
+    }
+
+    private async Task<SpotifyTokenResult> RefreshAndReleaseGateAsync(bool onlyIfExpiring)
+    {
         try
         {
-            return await RefreshStoredTokenAsync(ct);
+            return await RefreshStoredTokenAsync(onlyIfExpiring, CancellationToken.None);
         }
         finally
         {
@@ -111,13 +122,17 @@ public class SpotifyOAuthService(
         }
     }
 
-    private async Task<SpotifyTokenResult> RefreshStoredTokenAsync(CancellationToken ct)
+    private async Task<SpotifyTokenResult> RefreshStoredTokenAsync(bool onlyIfExpiring, CancellationToken ct)
     {
         var settings = await ReadSettingsAsync(ct);
         var sentRefreshToken = settings.RefreshToken;
 
         if (string.IsNullOrWhiteSpace(sentRefreshToken))
             return new SpotifyTokenResult(false, "No refresh token available.");
+
+        // Another caller refreshed while this one waited for its turn.
+        if (onlyIfExpiring && !settings.IsTokenExpiringSoon(RefreshBuffer))
+            return new SpotifyTokenResult(true);
 
         return await SendTokenRequestAsync(
             settings,
@@ -266,7 +281,7 @@ public class SpotifyOAuthService(
         if (settings.IsTokenExpiringSoon(RefreshBuffer))
         {
             logger.LogInformation("Spotify token expiring soon, refreshing...");
-            await RefreshAccessTokenAsync(ct);
+            await RefreshAsync(onlyIfExpiring: true, ct);
         }
     }
 

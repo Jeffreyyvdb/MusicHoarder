@@ -141,6 +141,7 @@ public class SpotifySettingsTests
     {
         var settings = new SpotifySettings();
         settings.StoreTokens("access", "refresh", 3600);
+        settings.AuthorizedAtUtc = DateTime.UtcNow.AddDays(-90);
         var expires = settings.LoginExpiresAtUtc;
 
         settings.UpdateAccessToken("new-access", 3600, "new-refresh");

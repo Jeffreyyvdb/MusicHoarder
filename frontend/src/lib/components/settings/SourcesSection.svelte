@@ -645,8 +645,10 @@
       {#if spotifyError}
         <StatusLine id={spotifyErrorId} tone="error">{spotifyError}</StatusLine>
       {/if}
-      {#if spotifyNotice}
+      {#if spotifyStatus?.reconnectNeeded}
         <StatusLine tone="error">{spotifyNotice}</StatusLine>
+      {:else if spotifyNotice}
+        <p>{spotifyNotice}</p>
       {/if}
       <p>Pulls liked songs, playlists and release metadata. Audio is never streamed.</p>
       {#if spotifyStatus?.connected && !spotifyStatus.canSaveLikes}
@@ -810,7 +812,12 @@
       busy={isSaving}
     />
     {#if spotifyReconnect}
-      <ActionRow label="Reconnect Spotify" onclick={handleConnectSpotify} busy={isConnecting} />
+      <ActionRow
+        label="Reconnect Spotify"
+        onclick={handleConnectSpotify}
+        disabled={!savedCredentials?.hasClientSecret || spotifyFailed}
+        busy={isConnecting}
+      />
     {/if}
     {#if spotifyStatus?.connected || spotifyStatus?.reconnectNeeded}
       <ActionRow label="Disconnect Spotify…" onclick={() => (disconnectOpen = true)} destructive />
