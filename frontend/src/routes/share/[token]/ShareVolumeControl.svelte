@@ -77,7 +77,7 @@
     aria-valuemax={100}
     aria-valuenow={Math.round(level * 100)}
     aria-valuetext={`${Math.round(level * 100)}%`}
-    class="group/vol focus-visible:outline-ring focus-visible:ring-background relative flex h-4 min-w-0 flex-1 cursor-pointer touch-none items-center rounded-full select-none focus-visible:ring-2 focus-visible:outline-2 focus-visible:outline-offset-2"
+    class="group/vol focus-visible:outline-ring focus-visible:ring-background relative flex h-6 min-w-0 flex-1 cursor-pointer touch-none items-center rounded-full select-none focus-visible:ring-2 focus-visible:outline-2 focus-visible:outline-offset-2"
     onpointerdown={(e) => {
       const target = e.currentTarget as HTMLElement;
       target.setPointerCapture(e.pointerId);

@@ -482,6 +482,8 @@
     get sourceLabel() {
       return 'LRCLIB';
     },
+    recheckError: null,
+    recheckRetryable: false,
     get recheckState() {
       return 'idle' as const;
     },
@@ -500,7 +502,9 @@
     syncToSong() {},
     ensureLoaded() {},
     retry() {},
-    async recheck() {},
+    async recheck() {
+      return { status: 'skipped' as const };
+    },
     async verifyTiming() {}
   };
 

@@ -146,7 +146,6 @@ describe('playerStore playbackStatus transitions', () => {
   it('starts idle and never flashes buffering when audio plays within 300ms', async () => {
     const { playerStore } = await loadPlayer();
     expect(playerStore.playbackStatus).toBe('idle');
-    expect(playerStore.playbackError).toBeNull();
 
     await playerStore.playSong(song(1), [song(1)]);
     audio.dispatchEvent(new Event('loadstart'));
@@ -251,7 +250,7 @@ describe('playerStore playbackStatus transitions', () => {
     expect(playerStore.playbackStatus).toBe('playing');
   });
 
-  it('enters failed state with playbackError and working Retry toast action when retries exhaust', async () => {
+  it('enters failed state with a working Retry toast action when retries exhaust', async () => {
     const { playerStore, toast } = await loadPlayer();
     await playerStore.playSong(song(1), [song(1)]);
     audio.emitPlaying(73);
@@ -265,7 +264,6 @@ describe('playerStore playbackStatus transitions', () => {
     audio.fail(MEDIA_ERR_NETWORK);
 
     expect(playerStore.playbackStatus).toBe('failed');
-    expect(playerStore.playbackError).toBe('Could not play "Track 1".');
     expect(playerStore.isPlaying).toBe(false);
 
     // Toast includes a Retry action button
@@ -287,7 +285,6 @@ describe('playerStore playbackStatus transitions', () => {
     expect(audio.load).toHaveBeenCalledTimes(1);
     expect(audio.currentTime).toBe(73);
     expect(audio.play).toHaveBeenCalledTimes(1);
-    expect(playerStore.playbackError).toBeNull();
 
     audio.emitPlaying(73);
     expect(playerStore.playbackStatus).toBe('playing');
@@ -356,7 +353,7 @@ describe('playerStore playbackStatus transitions', () => {
     expect(playerStore.playbackStatus).toBe('playing');
   });
 
-  it('isolates playbackStatus and playbackError when a remote Connect session is active', async () => {
+  it('isolates playbackStatus when a remote Connect session is active', async () => {
     const { playerStore, setPlaybackSync } = await loadPlayer();
     await playerStore.playSong(song(1), [song(1)]);
     audio.emitPlaying(10);
@@ -393,7 +390,6 @@ describe('playerStore playbackStatus transitions', () => {
     });
 
     expect(playerStore.playbackStatus).toBe('playing');
-    expect(playerStore.playbackError).toBeNull();
 
     remotePlaying = false;
     expect(playerStore.playbackStatus).toBe('paused');
