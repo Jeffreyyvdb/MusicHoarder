@@ -86,6 +86,10 @@ public sealed class LibraryConditionalGetFilter : IEndpointFilter
             http.Response.Body = original;
         }
 
+        // The JSON writer swallows the cancellation when the client leaves, so an empty or cut-off
+        // buffer looks like a finished one. Kept, it would be sent as the caller's library until the next change.
+        http.RequestAborted.ThrowIfCancellationRequested();
+
         return new LibraryListBodyCache.Body(buffer.ToArray(), http.Response.ContentType);
     }
 

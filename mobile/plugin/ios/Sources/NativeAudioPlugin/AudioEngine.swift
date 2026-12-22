@@ -94,6 +94,7 @@ final class AudioEngine: NSObject {
     private var seq = 0
     private var wantsPlay = false
     private var rate: Float = 1
+    private var repeatMode: String = "off"
     /// The item the page asked for, so its arrival is not taken for the queue moving by itself.
     private var expectedItem: AVPlayerItem?
     /// The last item played to its end with nothing after it.
@@ -167,6 +168,8 @@ final class AudioEngine: NSObject {
         }
 
         let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(itemDidPlayToEnd(_:)),
+                           name: .AVPlayerItemDidPlayToEndTime, object: nil)
         center.addObserver(self, selector: #selector(itemFailedToPlayToEnd(_:)),
                            name: .AVPlayerItemFailedToPlayToEndTime, object: nil)
         center.addObserver(self, selector: #selector(sessionInterrupted(_:)),
@@ -383,6 +386,14 @@ final class AudioEngine: NSObject {
         refreshRemoteCommands()
     }
 
+    /// How the queue player handles the end of the current item (`one` loops it in place).
+    func setRepeatMode(_ mode: String) {
+        let normalized = (mode == "all" || mode == "one") ? mode : "off"
+        guard repeatMode != normalized else { return }
+        repeatMode = normalized
+        player.actionAtItemEnd = (normalized == "one") ? .none : .advance
+    }
+
     /// The page picked a lock-screen command up, so it is not carried out here as well. False
     /// when it already has been: the page was too slow, and must leave it at that.
     func acknowledgeRemote(_ id: Int) -> Bool {
@@ -500,6 +511,28 @@ final class AudioEngine: NSObject {
         activateSession()
         player.play()
         if rate != 1 { player.rate = rate }
+    }
+
+    @objc private func itemDidPlayToEnd(_ notification: Notification) {
+        guard let item = notification.object as? AVPlayerItem else { return }
+        DispatchQueue.main.async {
+            guard self.repeatMode == "one",
+                  let current = self.current,
+                  current.item === item,
+                  !Self.hasFailed(current)
+            else { return }
+            item.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] finished in
+                guard finished else { return }
+                DispatchQueue.main.async {
+                    guard let self, self.repeatMode == "one",
+                          self.current?.item === item, self.wantsPlay
+                    else { return }
+                    self.startPlayback()
+                    self.emitState()
+                    self.updateNowPlaying()
+                }
+            }
+        }
     }
 
     @objc private func itemFailedToPlayToEnd(_ notification: Notification) {

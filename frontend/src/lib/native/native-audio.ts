@@ -63,6 +63,9 @@ export interface NativeTrack {
 /** A press on the lock screen, Control Center, a headset or a car display. */
 export type RemoteCommand = 'play' | 'pause' | 'toggle' | 'next' | 'previous' | 'seek';
 
+/** Repeat mode forwarded to the native player (`one` loops the current track in place). */
+export type NativeRepeatMode = 'off' | 'all' | 'one';
+
 interface NativeState {
   loadId: number;
   seq: number;
@@ -133,6 +136,8 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
   private upcomingSent = '';
   private commands = { next: false, previous: false };
   private commandsDirty = false;
+  private repeatMode: NativeRepeatMode = 'off';
+  private repeatDirty = false;
 
   private last: NativeState | null = null;
   private lastError: { index: number; kind: string } | null = null;
@@ -359,6 +364,14 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
     this.scheduleFlush();
   }
 
+  /** How the device handles the end of the current track (`one` loops it in place). */
+  setRepeatMode(mode: NativeRepeatMode): void {
+    if (this.repeatMode === mode) return;
+    this.repeatMode = mode;
+    this.repeatDirty = true;
+    this.scheduleFlush();
+  }
+
   /**
    * Whether there is a route sheet to open. Android's output switcher sits on the media
    * notification instead, where the system puts it.
@@ -421,6 +434,7 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
       });
       this.upcomingDirty = true;
       this.commandsDirty = true;
+      this.repeatDirty = true;
     } else if (this.adoptedNow) {
       this.adoptedNow = false;
       if (this.adopted < this.trail.length) queueMicrotask(() => this.catchUp());
@@ -433,6 +447,10 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
     if (this.commandsDirty) {
       this.commandsDirty = false;
       this.send('setCommands', this.commands);
+    }
+    if (this.repeatDirty) {
+      this.repeatDirty = false;
+      this.send('setRepeatMode', { mode: this.repeatMode });
     }
     // While the store is behind, its idea of what follows is behind too.
     if (this.upcomingDirty && this.url && !this.catchingUp && !this.stale) {
@@ -492,6 +510,7 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
     }
     this.upcomingDirty = true;
     this.commandsDirty = true;
+    this.repeatDirty = true;
     this.onState(state);
     this.scheduleFlush();
   }

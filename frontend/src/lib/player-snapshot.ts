@@ -2,7 +2,7 @@ import { catalogFullUrl } from '#lib/media-urls.ts';
 import { isCatalogId } from '#lib/catalog-song.ts';
 import type { QueuedBlock } from '#lib/player-queue.ts';
 import { isShuffleScope, type ShuffleScope } from '#lib/shuffle-prefs.ts';
-import type { PlayerSong } from '#lib/stores/player.svelte.ts';
+import type { PlayerSong, RepeatMode } from '#lib/stores/player.svelte.ts';
 
 /**
  * What the audio player remembers across a page reload.
@@ -44,6 +44,8 @@ export interface PlaybackSnapshot {
   radioExhausted: boolean;
   /** Shuffle was on. Absent in entries written before it existed, which read as off. */
   shuffle: boolean;
+  /** Repeat mode. Absent in entries written before it existed, which read as `'off'`. */
+  repeat: RepeatMode;
   /**
    * The songs added by hand ("Next in queue"), as positions in `queue`. Absent in entries written
    * before it existed and when there are none.
@@ -264,11 +266,16 @@ function parseFields(value: Record<string, unknown>): Omit<PlaybackSnapshot, 'qu
     radioSeedId: value.radioSeedId as number | null,
     radioExhausted: value.radioExhausted,
     shuffle: value.shuffle === true,
+    repeat: parseRepeatMode(value.repeat),
     miniPlayerDismissed: value.miniPlayerDismissed,
     savedAt: value.savedAt as number,
     ...queuedField(value.queued),
     ...sourceField(value.source)
   };
+}
+
+function parseRepeatMode(value: unknown): RepeatMode {
+  return value === 'all' || value === 'one' ? value : 'off';
 }
 
 function sourceField(value: unknown): { source?: PlaybackSource } {

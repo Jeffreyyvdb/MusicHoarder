@@ -45,6 +45,7 @@ function snapshot(over: Partial<PlaybackSnapshot> = {}): PlaybackSnapshot {
     radioSeedId: 1,
     radioExhausted: false,
     shuffle: false,
+    repeat: 'off',
     miniPlayerDismissed: false,
     savedAt: 1_000_000,
     ...over
@@ -141,6 +142,20 @@ describe('playback snapshot round-trip', () => {
     delete raw.shuffle;
     storage.map.set(PLAYBACK_SNAPSHOT_KEY, JSON.stringify(raw));
     expect(storage.reloaded().read()?.shuffle).toBe(false);
+  });
+
+  it('keeps repeat mode, and reads an entry written before it existed as off', () => {
+    const storage = new MemoryStorage();
+    createPlaybackSnapshotStore(storage).write(snapshot({ repeat: 'all' }));
+    expect(storage.reloaded().read()?.repeat).toBe('all');
+
+    createPlaybackSnapshotStore(storage).write(snapshot({ repeat: 'one' }));
+    expect(storage.reloaded().read()?.repeat).toBe('one');
+
+    const raw = JSON.parse(storage.map.get(PLAYBACK_SNAPSHOT_KEY)!);
+    delete raw.repeat;
+    storage.map.set(PLAYBACK_SNAPSHOT_KEY, JSON.stringify(raw));
+    expect(storage.reloaded().read()?.repeat).toBe('off');
   });
 
   it('reads back a library-sized queue, in its order', () => {

@@ -59,41 +59,51 @@ final class Track {
         }
     }
 
-    /** Per-item metadata attached to each MediaItem (ReplayGain scaling + optional skip owner). */
-    static final class ItemTag {
-        final float gain;
-        @Nullable
-        final SkipOwner skipOwner;
-
-        ItemTag(float gain, @Nullable SkipOwner skipOwner) {
-            this.gain = gain;
-            this.skipOwner = skipOwner;
-        }
+    @Nullable
+    static Track of(@Nullable MediaItem item) {
+        Object tag = item == null || item.localConfiguration == null ? null : item.localConfiguration.tag;
+        return tag instanceof Track ? (Track) tag : null;
     }
 
     @Nullable
     static SkipOwner skipOwnerOf(@Nullable MediaItem item) {
         Object tag = item == null || item.localConfiguration == null ? null : item.localConfiguration.tag;
-        if (tag instanceof ItemTag) return ((ItemTag) tag).skipOwner;
-        return tag instanceof SkipOwner ? (SkipOwner) tag : null;
+        if (tag instanceof SkipOwner) return (SkipOwner) tag;
+        if (tag instanceof Track) {
+            Track track = (Track) tag;
+            return track.songId == null || track.accountId == null ? null : new SkipOwner(track.songId, track.accountId);
+        }
+        return null;
     }
 
     static float gainOf(@Nullable MediaItem item) {
         Object tag = item == null || item.localConfiguration == null ? null : item.localConfiguration.tag;
-        return tag instanceof ItemTag ? ((ItemTag) tag).gain : 1.0f;
+        return tag instanceof Track ? ((Track) tag).gain : 1.0f;
     }
 
     /** The URL doubles as the media id: it is how the page and the player name the same track. */
     MediaItem toMediaItem() {
+        return toMediaItem(null, null);
+    }
+
+    /**
+     * Resolves audio and artwork URIs to local {@code file://} URIs when downloaded while keeping
+     * {@code mediaId} equal to the remote stream URL so the page and player share one identity.
+     */
+    MediaItem toMediaItem(@Nullable Uri localAudioUri, @Nullable Uri localArtUri) {
+        Uri audioUri = localAudioUri != null ? localAudioUri : Uri.parse(url);
+        Uri artUri = localArtUri != null ? localArtUri : (artwork == null ? null : Uri.parse(artwork));
         MediaMetadata metadata = new MediaMetadata.Builder()
             .setTitle(title)
             .setArtist(artist)
             .setAlbumTitle(album)
-            .setArtworkUri(artwork == null ? null : Uri.parse(artwork))
+            .setArtworkUri(artUri)
             .build();
-        SkipOwner owner = songId == null || accountId == null ? null : new SkipOwner(songId, accountId);
-        return new MediaItem.Builder().setMediaId(url).setUri(url).setMediaMetadata(metadata)
-            .setTag(new ItemTag(gain, owner))
+        return new MediaItem.Builder()
+            .setMediaId(url)
+            .setUri(audioUri)
+            .setMediaMetadata(metadata)
+            .setTag(this)
             .build();
     }
 }

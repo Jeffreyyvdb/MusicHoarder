@@ -304,7 +304,7 @@ const dateKeyCache = new WeakMap<ApiSong, Partial<Record<'added' | 'spotify', nu
 const likedDateCache = new WeakMap<ApiSong, { raw: string | null | undefined; value: number }>();
 
 /** The search index's folded fields for one row, computed once and reused until it is replaced. */
-function cachedFields(s: ApiSong): string[] {
+export function cachedSearchFields(s: ApiSong): string[] {
   let fields = foldedFieldsCache.get(s);
   if (fields === undefined) {
     fields = normalizeFields(titleOf(s), artistOf(s), s.album ?? '');
@@ -326,6 +326,11 @@ function cachedDateKey(s: ApiSong, field: 'added' | 'spotify', compute: () => nu
     entry[field] = value;
   }
   return value;
+}
+
+/** Library date-added sort key for one row, cached per song object identity. */
+export function cachedAddedTime(s: ApiSong): number {
+  return cachedDateKey(s, 'added', () => songAddedTime(s));
 }
 
 /** Liked sort key for one row, reusing the parsed timestamp whenever the effective ISO is unchanged. */
@@ -362,7 +367,7 @@ export function warmSearchCache(songs: readonly ApiSong[]): void {
   let i = 0;
   const step = () => {
     const end = Math.min(i + WARM_SLICE, songs.length);
-    for (; i < end; i++) cachedFields(songs[i]);
+    for (; i < end; i++) cachedSearchFields(songs[i]);
     if (i < songs.length) scheduleIdle(step);
     else warming = false;
   };
@@ -413,12 +418,12 @@ export function createTrackListView(opts: {
   const chips = $derived(opts.chips?.() ?? []);
 
   // Folded once per row rather than per keystroke — see `#lib/search/match.ts` for what a query means
-  // (every term, any field, punctuation and order ignored). Built from `cachedFields` rather than
+  // (every term, any field, punctuation and order ignored). Built from `cachedSearchFields` rather than
   // `indexForSearch` directly, so a row that was already folded (by a previous search, or by
   // `warmSearchCache` before typing started) is reused instead of refolded.
   const searchIndex = $derived(
     songs.map((song): SearchEntry<ApiSong> => {
-      const fields = cachedFields(song);
+      const fields = cachedSearchFields(song);
       return { value: song, fields, haystack: fields.join(' ') };
     })
   );

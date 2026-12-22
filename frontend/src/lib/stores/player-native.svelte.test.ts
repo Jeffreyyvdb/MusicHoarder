@@ -459,3 +459,25 @@ describe('ReplayGain loudness normalization on native devices', () => {
     expect(device.last('setMetadata').gain).toBe(1);
   });
 });
+
+describe('repeat mode on the device', () => {
+  it('syncs setRepeatMode and wraps upcoming tracks up to 20 items for Repeat All', async () => {
+    const { playerStore } = await loadPlayer();
+    await playerStore.playSong(song(1), [song(1), song(2), song(3)]);
+    await settle();
+    expect(device.last('setRepeatMode')).toEqual({ mode: 'off' });
+
+    playerStore.cycleRepeat(); // all
+    await settle();
+    expect(device.last('setRepeatMode')).toEqual({ mode: 'all' });
+    const wrapped = (device.last('setUpcoming').items as { url: string }[]).map((i) => i.url);
+    expect(wrapped).toHaveLength(20);
+    expect(wrapped.slice(0, 6)).toEqual([url(2), url(3), url(1), url(2), url(3), url(1)]);
+
+    playerStore.cycleRepeat(); // one
+    await settle();
+    expect(device.last('setRepeatMode')).toEqual({ mode: 'one' });
+    const linear = (device.last('setUpcoming').items as { url: string }[]).map((i) => i.url);
+    expect(linear).toEqual([url(2), url(3)]);
+  });
+});
