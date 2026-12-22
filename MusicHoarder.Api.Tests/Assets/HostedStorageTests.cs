@@ -290,6 +290,107 @@ public sealed class HostedStorageTests : IDisposable
             Assert.Equal(1, await db.Songs.IgnoreQueryFilters().WhereAdoptable(options.Value, db.UpgradeRequests).CountAsync());
     }
 
+    [Theory]
+    [InlineData(StorageMode.Hosted, false)]
+    [InlineData(StorageMode.Hosted, true)]
+    [InlineData(StorageMode.Folders, false)]
+    [InlineData(StorageMode.Folders, true)]
+    public async Task Only_hosted_mode_adopts_a_released_downloads_library_copy(StorageMode mode, bool midRebuild)
+    {
+        var copy = CopyFixture("silence.flac", Path.Combine(Destination, "Artist", "a.flac"), settled: true);
+        var before = (Sha256Of(copy), File.GetLastWriteTimeUtc(copy));
+        await using (var db = NewContext())
+        {
+            // Its indexed size and time describe the deleted source, so they never match the tagged copy.
+            var song = AddSong(db, Path.Combine(Downloads, "a.opus"));
+            song.EnrichmentStatus = EnrichmentStatus.Matched;
+            song.SourceReleasedAtUtc = DateTime.UtcNow.AddDays(-1);
+            song.MarkBuildDone(Normalize(copy));
+            if (midRebuild)
+            {
+                song.ResetLibraryBuild();
+                song.ResetLibraryBuild();
+            }
+            await db.SaveChangesAsync();
+        }
+
+        var options = Options(mode, adoption: true);
+        await using (var db = NewContext())
+        {
+            var page = await Adoption(db, options).AdoptNextPageAsync(0, default);
+            Assert.Equal(mode == StorageMode.Hosted ? 1 : null, page?.Linked);
+        }
+
+        await using (var db = NewContext())
+        {
+            var asset = await db.AudioAssets.SingleOrDefaultAsync();
+            Assert.Equal(mode == StorageMode.Hosted ? Normalize(copy) : null, asset?.StoragePath);
+            Assert.Equal(mode == StorageMode.Hosted ? before.Item1 : null, asset?.Sha256);
+            Assert.Equal(0, await db.Songs.IgnoreQueryFilters().WhereAdoptable(options.Value, db.UpgradeRequests).CountAsync());
+        }
+        if (mode == StorageMode.Hosted)
+        {
+            await HostedBuilder(options).ProcessNextBatchAsync(Guid.NewGuid());
+            await using var db = NewContext();
+            var song = await db.Songs.IgnoreQueryFilters().SingleAsync();
+            Assert.True(song.IsBuilt);
+            Assert.NotNull(song.AudioAssetId);
+            Assert.Equal(Normalize(copy), song.DestinationPath);
+        }
+        Assert.Equal(before, (Sha256Of(copy), File.GetLastWriteTimeUtc(copy)));
+    }
+
+    [Fact]
+    public async Task An_adopted_song_mid_rebuild_keeps_its_library_copy_when_a_file_is_back_at_its_released_source()
+    {
+        var options = Options(StorageMode.Hosted, adoption: true);
+        var copy = Normalize(CopyFixture("silence.flac", Path.Combine(Destination, "Artist", "a.flac"), settled: true));
+        var source = CopyFixture("silence.opus", Path.Combine(Downloads, "a.opus"), settled: true);
+        await using (var db = NewContext())
+        {
+            var song = AddSong(db, source);
+            song.EnrichmentStatus = EnrichmentStatus.Matched;
+            song.SourceReleasedAtUtc = DateTime.UtcNow;
+            song.MarkBuildDone(copy);
+            song.ResetLibraryBuild();
+            await db.SaveChangesAsync();
+            await Adoption(db, options).AdoptNextPageAsync(0, default);
+        }
+
+        await HostedBuilder(options).ProcessNextBatchAsync(Guid.NewGuid());
+
+        await using var check = NewContext();
+        var built = await check.Songs.IgnoreQueryFilters().SingleAsync();
+        Assert.True(built.IsBuilt);
+        Assert.Equal(copy, built.DestinationPath);
+        Assert.Equal(copy, built.ReadableAudioPath);
+    }
+
+    [Fact]
+    public async Task Hosted_adoption_never_reads_a_released_row_whose_copy_is_missing_or_outside_the_library()
+    {
+        var outside = CopyFixture("silence.flac", Path.Combine(_root, "elsewhere", "a.flac"), settled: true);
+        await using (var db = NewContext())
+        {
+            foreach (var (name, destination) in new (string, string?)[]
+                     { ("outside", outside), ("gone", Path.Combine(Destination, "gone.flac")), ("none", null) })
+            {
+                var song = AddSong(db, Path.Combine(Downloads, name + ".flac"));
+                song.SourceReleasedAtUtc = DateTime.UtcNow;
+                song.DestinationPath = destination is null ? null : Normalize(destination);
+            }
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = NewContext())
+        {
+            var page = (await Adoption(db, Options(StorageMode.Hosted, adoption: true)).AdoptNextPageAsync(0, default))!;
+            Assert.Equal((1, 0), (page.Examined, page.Linked));
+        }
+        await using var check = NewContext();
+        Assert.Empty(await check.AudioAssets.ToListAsync());
+    }
+
     [Fact]
     public async Task Folder_mode_puts_downloads_in_the_download_folder_and_registers_nothing()
     {
@@ -613,6 +714,35 @@ public sealed class HostedStorageTests : IDisposable
 
         await using (var db = database.NewContextFor(TestCurrentUserAccessor.OwnerUser))
             Assert.True(IsBuiltInSongsList(await ListSongsCaller.Invoke(db)));
+    }
+
+    [PostgresFact]
+    public async Task On_postgres_a_released_library_copy_is_adopted_and_kept_while_another_library_plays_it()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = Options(StorageMode.Hosted, adoption: true);
+        var copy = Normalize(CopyFixture("silence.mp3", Path.Combine(Destination, "r.mp3"), settled: true));
+        await using (var db = database.NewContext())
+        {
+            var released = AddSong(db, Path.Combine(Downloads, "released.flac"));
+            released.SourceReleasedAtUtc = DateTime.UtcNow;
+            released.PreviousDestinationPath = copy;
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = database.NewContext())
+            Assert.Equal(1, (await Adoption(db, options).AdoptNextPageAsync(0, default))!.Linked);
+
+        await using (var db = database.NewContext())
+        {
+            var song = await db.Songs.IgnoreQueryFilters().SingleAsync();
+            Assert.NotNull(song.AudioAssetId);
+            var registry = Registry(options);
+            Assert.Equal([copy], await registry.PurgeForSongsAsync(db, [copy], new HashSet<int>(), default));
+            Assert.Null((await db.AudioAssets.SingleAsync()).PurgedAtUtc);
+            Assert.Empty(await registry.PurgeForSongsAsync(db, [copy], new HashSet<int> { song.Id }, default));
+            Assert.NotNull((await db.AudioAssets.SingleAsync()).PurgedAtUtc);
+        }
     }
 
     // ── helpers ──────────────────────────────────────────────────────────

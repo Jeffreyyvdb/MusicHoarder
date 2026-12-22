@@ -1383,7 +1383,9 @@ public class SongMetadata
         LibraryBuildLastAttemptedAtUtc = null;
         LibraryBuildAttempts = 0;
         LibraryBuildError = null;
-        PreviousDestinationPath = DestinationPath;
+        // A released row reset twice before it is rebuilt keeps the pointer to its only file.
+        if (DestinationPath is not null || !IsSourceReleased)
+            PreviousDestinationPath = DestinationPath;
         DestinationPath = null;
     }
 
