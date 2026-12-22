@@ -581,9 +581,9 @@
 
 {#snippet pathRow(label: string, value: string | null | undefined)}
   <GroupedList.Row {label}>
-    <span class="text-subheadline text-muted-foreground font-mono break-all select-text md:text-xs"
-      >{pathText(value)}</span
-    >
+    <span class="text-subheadline text-muted-foreground font-mono break-all select-text md:text-xs">
+      {pathText(value)}
+    </span>
   </GroupedList.Row>
 {/snippet}
 
@@ -642,8 +642,10 @@
               href="https://developer.spotify.com/dashboard"
               target="_blank"
               rel="noopener noreferrer"
-              class="mh-inline-link mh-inline-link-touch">Spotify Developer Dashboard</a
-            >.
+              class="mh-inline-link mh-inline-link-touch"
+            >
+              Spotify Developer Dashboard
+            </a>.
           </li>
           <li>Create a new app (or use an existing one).</li>
           <li>

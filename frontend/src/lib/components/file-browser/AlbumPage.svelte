@@ -861,9 +861,9 @@
       <div class="flex flex-col items-center justify-center gap-3 px-8 py-16 text-center">
         <Disc3 class="text-muted-foreground-dim size-10" aria-hidden="true" />
         <p class="text-headline md:text-sm md:font-medium">Album not found in your library.</p>
-        <Button variant="gray" href="/library" class="text-primary rounded-full"
-          >Back to all albums</Button
-        >
+        <Button variant="gray" href="/library" class="text-primary rounded-full">
+          Back to all albums
+        </Button>
       </div>
     {/if}
   </ScrollArea>
@@ -1010,15 +1010,15 @@
               {/if}
               <span class="min-w-0 flex-1 truncate">
                 {statusLine}{#if wrongMatch}<span class="text-destructive-text">
-                    · Likely wrong match</span
-                  >{/if}
+                    · Likely wrong match
+                  </span>{/if}
               </span>
               {#if tracklist?.trackCountContested}
                 <TriangleAlert class="text-warning-text size-4 shrink-0" aria-hidden="true" /><span
                   class="sr-only"
                 >
-                  · Sources disagree on length</span
-                >
+                  · Sources disagree on length
+                </span>
               {/if}
               <ChevronRight class="text-muted-foreground-dim size-4 shrink-0" aria-hidden="true" />
             </button>
@@ -1158,8 +1158,9 @@
             >
               <span
                 class="text-body text-muted-foreground-dim w-8 shrink-0 text-center tabular-nums"
-                >{numLabel}</span
               >
+                {numLabel}
+              </span>
               <span class="flex min-w-0 flex-1 flex-col">
                 <span class="text-body text-muted-foreground truncate">{row.title}</span>
                 <!-- Words, not only a dimmer colour; two lines rather than a cut-off sentence. -->
@@ -1222,11 +1223,11 @@
           <span class="hidden @xl:block">Format</span>
           <span class="hidden @3xl:block">Size</span>
           <span class="hidden @3xl:block">Match</span>
-          <span class="text-right"
-            ><Clock class="-mt-0.5 inline size-3" aria-hidden="true" /><span class="sr-only"
-              >Duration</span
-            ></span
-          >
+          <span class="text-right">
+            <Clock class="-mt-0.5 inline size-3" aria-hidden="true" /><span class="sr-only">
+              Duration
+            </span>
+          </span>
           <span aria-hidden="true"></span>
         </div>
 
@@ -1326,8 +1327,10 @@
                       <Badge
                         variant="warning"
                         class="min-h-0 px-1.5 py-px"
-                        title="Match uncertain — needs review">Review</Badge
+                        title="Match uncertain — needs review"
                       >
+                        Review
+                      </Badge>
                     {/if}
                     <!-- On hover or selection only, as in Tracks: at rest it was on nearly every row. -->
                     {#if song.hasSyncedLyrics || song.lrclibId}
@@ -1394,14 +1397,14 @@
                 role="listitem"
                 class={cn('grid items-center gap-4 rounded-lg px-3 py-1.5', DESKTOP_GRID)}
               >
-                <span class="text-muted-foreground-dim text-right text-sm tabular-nums"
-                  >{numLabel}</span
-                >
+                <span class="text-muted-foreground-dim text-right text-sm tabular-nums">
+                  {numLabel}
+                </span>
                 <div class="min-w-0">
                   <div class="flex min-w-0 items-center gap-2">
-                    <span class="text-muted-foreground truncate text-sm font-medium"
-                      >{row.title}</span
-                    >
+                    <span class="text-muted-foreground truncate text-sm font-medium">
+                      {row.title}
+                    </span>
                     <!-- Narrow table: the Missing / Bonus? tag rides with the title (its column is
                        hidden), so the state still reads in words. -->
                     <span

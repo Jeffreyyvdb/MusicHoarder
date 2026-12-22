@@ -231,8 +231,9 @@
   </GroupedList.Row>
   {#if status && status.source !== 'none'}
     <GroupedList.Row icon={RefreshCw} onclick={checkAgain} busy={checking}>
-      <span class="text-body text-primary md:text-sm">{checking ? 'Checking…' : 'Check again'}</span
-      >
+      <span class="text-body text-primary md:text-sm">
+        {checking ? 'Checking…' : 'Check again'}
+      </span>
       {#snippet trailing()}
         {#if checking}
           <Loader2 class="text-muted-foreground size-4 animate-spin" aria-hidden="true" />

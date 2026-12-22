@@ -148,9 +148,9 @@
         />
 
         <div class="flex gap-3 px-4 md:px-0">
-          <Button variant="gray" class="h-12 flex-1 rounded-full md:h-10" onclick={cancel}
-            >Cancel</Button
-          >
+          <Button variant="gray" class="h-12 flex-1 rounded-full md:h-10" onclick={cancel}>
+            Cancel
+          </Button>
           <Button
             class="h-12 flex-1 rounded-full md:h-10"
             onclick={send}
