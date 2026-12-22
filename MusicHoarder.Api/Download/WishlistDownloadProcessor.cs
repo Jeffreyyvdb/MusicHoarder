@@ -27,7 +27,8 @@ public class WishlistDownloadProcessor(
     DownloadedSongRows songRows,
     IOptions<MusicEnricherOptions> options,
     ILogger<WishlistDownloadProcessor> logger,
-    IProviderRegistry? providerRegistry = null)
+    IProviderRegistry? providerRegistry = null,
+    StoredTrackReuse? storedTracks = null)
 {
     private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> MemberClaims = new();
 
@@ -194,6 +195,17 @@ public class WishlistDownloadProcessor(
 
         memberClaim?.Dispose();
 
+        // A recording another library already stores is not downloaded again. The library owner is left out:
+        // their songs come from the scan, never from here.
+        var reusedCount = 0;
+        if (hosted && !forLibraryOwner && storedTracks is not null && toDownload.Count > 0)
+        {
+            (var settled, reusedCount) = await storedTracks.ReuseAsync(db, ownerId, toDownload, ct);
+            toDownload.RemoveAll(item => settled.Contains(item.Id));
+            for (var i = 0; i < reusedCount; i++)
+                progressTracker.IncrementDownloaded();
+        }
+
         // Downloads hit the network/disk only — no DB access — so the parallel section is EF-safe.
         // Parallel.ForEachAsync already bounds in-flight bodies to MaxDegreeOfParallelism, so no extra
         // semaphore is needed.
@@ -318,9 +330,10 @@ public class WishlistDownloadProcessor(
 
         if (hosted && results.Count > 0)
         {
-            return await CommitHostedBatchAsync(
+            var (attempted, downloaded) = await CommitHostedBatchAsync(
                 db, ownerId, forLibraryOwner, batch.Count, toDownload, results,
                 deletedPreviousSongIds, opts, finishedAt, ct);
+            return (attempted, downloaded + reusedCount);
         }
 
         foreach (var item in toDownload)
@@ -391,7 +404,7 @@ public class WishlistDownloadProcessor(
 
         if (failedPaths.Count > 0 || memberToFinalize.Count > 0)
             await db.SaveChangesAsync(CancellationToken.None);
-        return (batch.Count, downloadedCount - unpublishedOwner);
+        return (batch.Count, downloadedCount + reusedCount - unpublishedOwner);
     }
 
     private readonly record struct PreparedHostedItem(
@@ -808,7 +821,7 @@ public class WishlistDownloadProcessor(
     /// an album fill only while every link is one. <paramref name="current"/> is null for a song nothing
     /// has linked to yet.
     /// </summary>
-    private static SongAcquisitionIntent IntentWithLink(SongAcquisitionIntent? current, WishlistItemOrigin origin) =>
+    internal static SongAcquisitionIntent IntentWithLink(SongAcquisitionIntent? current, WishlistItemOrigin origin) =>
         current == SongAcquisitionIntent.Explicit
             ? SongAcquisitionIntent.Explicit
             : WishlistItemOrigins.IntentOf([origin]);
