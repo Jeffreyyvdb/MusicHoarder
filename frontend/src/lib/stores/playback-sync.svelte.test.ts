@@ -25,10 +25,14 @@ const api = vi.hoisted(() => ({
 }));
 /** The library's rows; a test that needs them reactive swaps in a `SvelteMap`. */
 const library = vi.hoisted(() => ({ rows: new Map<number, unknown>() }));
+/** Whether the page runs as the installed app (the native shell, a home-screen web app). */
+const shell = vi.hoisted(() => ({ installed: false }));
 
 vi.mock('$app/env', () => ({ browser: true }));
 vi.mock('svelte-sonner', () => ({ toast }));
-vi.mock('#lib/hooks/viewport-insets.svelte.ts', () => ({ isInstalledApp: () => false }));
+vi.mock('#lib/hooks/viewport-insets.svelte.ts', () => ({
+  isInstalledApp: () => shell.installed
+}));
 vi.mock('#lib/track-list-view.svelte', () => ({ artistOf: () => 'Artist' }));
 vi.mock('#lib/stores/songs.svelte.ts', () => ({
   songsStore: {
@@ -166,6 +170,7 @@ beforeEach(() => {
   api.fetchPlayback.mockReset();
   api.fetchPlayback.mockResolvedValue({ session: null, devices: [] });
   api.reportSongPlayed.mockClear();
+  shell.installed = false;
   library.rows = new Map();
   for (const id of [1, 2, 3]) library.rows.set(id, row(id));
 
@@ -1192,6 +1197,7 @@ describe('the reload restore', () => {
       radioSeedId: 1,
       radioExhausted: false,
       shuffle: false,
+      repeat: 'off',
       miniPlayerDismissed: false,
       savedAt: Date.now()
     });
@@ -1226,6 +1232,56 @@ describe('the reload restore', () => {
     expect(audio!.play).not.toHaveBeenCalled();
     await flush(200);
     expect(audio!.play).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('reopening after the app was closed', () => {
+  /** Plays here, then closes for good: the tab's storage goes, the browser profile's stays. */
+  async function playThenClose() {
+    const { playerStore, playbackSync } = await boot();
+    api.handlers!.onSnapshot({ session: null, devices: [] });
+    await playerStore.startQueue(QUEUE, 1);
+    await flush(100);
+    const { deviceId, installId, deviceName } = reports()[0];
+    playbackSync.stop();
+    sessionStore.clear();
+    vi.resetModules();
+    audio = undefined;
+    api.reportPlaybackState.mockClear();
+    const device = { ...phoneDevice, deviceId, installId: installId!, name: deviceName };
+    return {
+      session: remoteSession({
+        activeDeviceId: deviceId,
+        activeDeviceName: deviceName,
+        isPlaying: true
+      }),
+      devices: [device]
+    };
+  }
+
+  it('the installed app is still the device that was playing, and Play carries on here', async () => {
+    shell.installed = true;
+    const left = await playThenClose();
+    const { playerStore, playbackSync } = await boot();
+    api.handlers!.onSnapshot(left);
+    await flush(100);
+
+    expect(playbackSync.line).toBeNull();
+    expect(playbackSync.mode).toBe('local');
+    expect(playerStore.currentSong?.id).toBe(2);
+
+    playerStore.resume();
+    await flush(100);
+    expect(api.sendPlaybackCommand).not.toHaveBeenCalled();
+    expect(audio!.play).toHaveBeenCalledTimes(1);
+    expect(audio!.currentTime).toBeGreaterThanOrEqual(30);
+  });
+
+  it('a new browser tab is another device: the one that played may still be open', async () => {
+    const left = await playThenClose();
+    const { playbackSync } = await boot();
+    api.handlers!.onSnapshot(left);
+    expect(playbackSync.line).toBe('Playing in another tab');
   });
 });
 
@@ -1415,6 +1471,45 @@ describe('reactive pending transfer state', () => {
     await flush(5_000);
     expect(playbackSync.transferringTo).toBeNull();
     expect(toast.error).toHaveBeenCalledWith('Couldn’t reach MusicHoarder on iPad', undefined);
+  });
+
+  it('gives up on a transfer whose request never answers, and says so once', async () => {
+    const { playerStore, playbackSync } = await boot();
+    api.handlers!.onSnapshot({ session: null, devices: [phoneDevice] });
+    api.fetchPlayback.mockResolvedValue({ session: null, devices: [phoneDevice] });
+    await playerStore.startQueue(QUEUE, 0);
+    await flush(100);
+    let answer!: (id: string) => void;
+    api.sendPlaybackCommand.mockImplementationOnce(
+      () => new Promise<string>((resolve) => (answer = resolve))
+    );
+
+    playbackSync.transferTo(PHONE);
+    await flush(9_900);
+    expect(playbackSync.transferringTo).toBe(PHONE);
+    await flush(200);
+    expect(playbackSync.transferringTo).toBeNull();
+    expect(toast.error).toHaveBeenCalledTimes(1);
+
+    // The answer arrives after all, and the phone still does nothing: no second complaint.
+    answer('cmd-late');
+    await flush(6_000);
+    expect(toast.error).toHaveBeenCalledTimes(1);
+  });
+
+  it('a timer from an earlier transfer leaves a newer one to the same device alone', async () => {
+    const { playerStore, playbackSync } = await boot();
+    api.handlers!.onSnapshot({ session: null, devices: [phoneDevice] });
+    await playerStore.startQueue(QUEUE, 0);
+    await flush(100);
+    api.sendPlaybackCommand.mockImplementation(() => new Promise<string>(() => {}));
+
+    playbackSync.transferTo(PHONE);
+    await flush(8_000);
+    playbackSync.playHere();
+    playbackSync.transferTo(PHONE);
+    await flush(4_000);
+    expect(playbackSync.transferringTo).toBe(PHONE);
   });
 
   it('clears transferringTo on HTTP error for the active target', async () => {

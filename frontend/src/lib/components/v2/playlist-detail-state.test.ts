@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'svelte/server';
 import type { ApiSong, LibraryPlaylist } from '#lib/api-client.ts';
 import type { RowAction } from '#lib/components/ui/row-action-menu/index.ts';
+import { playlistSortPrefs } from '#lib/stores/playlist-sort-prefs.svelte.ts';
 import {
   applyPendingOrder,
   computePlaylistReorder,
@@ -123,6 +124,10 @@ const { default: TrackRowMenu } = await import('./TrackRowMenu.svelte');
 
 beforeEach(() => {
   capturedMenus.length = 0;
+  playlistSortPrefs.init('u1');
+  playlistSortPrefs.set(42, { key: 'custom', dir: 'asc' });
+  playlistSortPrefs.set(98, { key: 'custom', dir: 'asc' });
+  playlistSortPrefs.set(99, { key: 'custom', dir: 'asc' });
   mockSongsState.songs = [];
   mockSongsState.songsById = new Map();
   mockSongsState.error = null;
@@ -477,6 +482,60 @@ describe('PlaylistDetailV2 and TrackRowMenu reorder UI', () => {
     expect(body).not.toContain('data-playlist-handle="1"');
     expect(body).toContain('data-playlist-handle="2"');
     expect(body).toContain('data-playlist-handle="3"');
+  });
+
+  it('renders search and sort controls for populated playlists and omits them when empty', () => {
+    const emptyBody = render(PlaylistDetailV2, { props: { id: 42 } }).body;
+    expect(emptyBody).not.toContain('data-playlist-controls');
+    expect(emptyBody).not.toContain('aria-label="Search playlist"');
+
+    const songs = [makeSong(1, 'Zebra'), makeSong(2, 'Alpha')];
+    mockSongsState.songs = songs;
+    mockSongsState.songsById = new Map(songs.map((s) => [s.id, s]));
+
+    const populatedBody = render(PlaylistDetailV2, { props: { id: 42 } }).body;
+    expect(populatedBody).toContain('data-playlist-controls');
+    expect(populatedBody).toContain('aria-label="Search playlist"');
+    expect(populatedBody).toContain('data-playlist-sort-trigger');
+    expect(populatedBody).toContain('Custom order');
+    expect(populatedBody).not.toContain('data-playlist-reorder-paused');
+  });
+
+  it('applies persisted non-custom sort, hides drag handles and Added here divider, and shows reset indicator', () => {
+    const syncedPlaylist: LibraryPlaylist = {
+      ...testPlaylist,
+      id: 99,
+      songIds: [10, 11, 1, 2],
+      addedSongIds: [1, 2],
+      source: { type: 'Spotify', url: 'https://open.spotify.com/playlist/99' }
+    } as unknown as LibraryPlaylist;
+    const songs = [
+      makeSong(10, 'Zebra'),
+      makeSong(11, 'Middle'),
+      makeSong(1, 'Beta'),
+      makeSong(2, 'Alpha')
+    ];
+    mockPlaylistsState.byId = new Map([[99, syncedPlaylist]]);
+    mockSongsState.songs = songs;
+    mockSongsState.songsById = new Map(songs.map((s) => [s.id, s]));
+    playlistSortPrefs.set(99, { key: 'title', dir: 'asc' });
+
+    const { body } = render(PlaylistDetailV2, { props: { id: 99 } });
+
+    expect(body).toContain('Title ↑');
+    expect(body).toContain('data-playlist-reorder-paused');
+    expect(body).toContain('Reset to Custom order');
+    expect(body).not.toContain('data-playlist-handle=');
+    expect(body).not.toContain('Added here');
+    expect(body.indexOf('data-playlist-song-id="2"')).toBeLessThan(
+      body.indexOf('data-playlist-song-id="1"')
+    );
+    expect(body.indexOf('data-playlist-song-id="1"')).toBeLessThan(
+      body.indexOf('data-playlist-song-id="11"')
+    );
+    expect(body.indexOf('data-playlist-song-id="11"')).toBeLessThan(
+      body.indexOf('data-playlist-song-id="10"')
+    );
   });
 
   it('keeps TrackRowMenu at 3 groups with Share… and destructive removal last', () => {

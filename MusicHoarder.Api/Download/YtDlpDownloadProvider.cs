@@ -31,7 +31,9 @@ public class YtDlpDownloadProvider(
     IYtDlpCookieJar cookieJar,
     ILogger<YtDlpDownloadProvider> logger) : IDownloadProvider
 {
-    public string Name => "yt-dlp";
+    internal const string ProviderName = "yt-dlp";
+
+    public string Name => ProviderName;
 
     /// <summary>
     /// Format chain. Prefer a native opus/webm stream so extraction copies rather than re-encodes, then

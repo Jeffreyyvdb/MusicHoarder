@@ -102,6 +102,32 @@ public class SongReportServiceTests
     }
 
     [Fact]
+    public async Task A_library_copy_another_song_plays_stays_when_the_released_download_is_removed()
+    {
+        var fs = new MockFileSystem(new Dictionary<string, MockFileData> { [Library] = new("library") });
+        await using var db = CreateDb();
+        var asset = new AudioAsset { Sha256 = "a", StoragePath = Library, SizeBytes = 1, Container = "opus" };
+        var song = Song(Staged);
+        song.MarkBuildDone(Library);
+        song.SourceReleasedAtUtc = DateTime.UtcNow.AddDays(-1);
+        song.AudioAsset = asset;
+        var theirs = Song(Library);
+        theirs.OwnerUserId = Guid.NewGuid();
+        theirs.AudioAsset = asset;
+        db.Songs.AddRange(song, theirs);
+        await db.SaveChangesAsync();
+
+        var result = await Service(db, fs).ReportAsync(
+            Owner, song.Id, SongReportReason.WrongSong, null, remove: true, CancellationToken.None);
+
+        Assert.Equal(SongReportOutcome.Reported, result.Outcome);
+        Assert.True(song.IsDeleted);
+        Assert.False(theirs.IsDeleted);
+        Assert.True(fs.File.Exists(Library));
+        Assert.Null(asset.PurgedAtUtc);
+    }
+
+    [Fact]
     public async Task A_file_in_the_owners_source_library_is_never_deleted()
     {
         const string own = "/source/Artist/Track.flac";

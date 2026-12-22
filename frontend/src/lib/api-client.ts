@@ -471,15 +471,17 @@ export function isPermissionError(err: unknown): boolean {
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   const method = (init?.method ?? 'GET').toUpperCase();
   const isBodyMethod = method !== 'GET' && method !== 'HEAD';
+  const isFormData = typeof FormData !== 'undefined' && init?.body instanceof FormData;
 
   const response = await fetch(`${API_PREFIX}${path}`, {
     ...init,
-    headers: isBodyMethod
-      ? {
-          'content-type': 'application/json',
-          ...(init?.headers ?? {})
-        }
-      : init?.headers,
+    headers:
+      isBodyMethod && !isFormData
+        ? {
+            'content-type': 'application/json',
+            ...(init?.headers ?? {})
+          }
+        : init?.headers,
     cache: 'no-store'
   });
 
@@ -4950,11 +4952,17 @@ export async function fetchPlaylistCollections(): Promise<PlaylistCollectionsRes
   return requestJson<PlaylistCollectionsResponse>('/api/playlist-sync');
 }
 
+export interface PlaylistExportQueued {
+  queued: boolean;
+  /** The server's clock when it took the request; an export stamped later includes it. */
+  requestedAtUtc: string;
+}
+
 export async function subscribePlaylist(input: {
   kind: ExportedPlaylistKind;
   spotifyPlaylistId?: string | null;
   name: string;
-}): Promise<{ id: number; subscribed: boolean; queued: boolean }> {
+}): Promise<{ id: number; subscribed: boolean } & PlaylistExportQueued> {
   return requestJson('/api/playlist-sync/subscribe', {
     method: 'POST',
     body: JSON.stringify(input)
@@ -4965,8 +4973,8 @@ export async function unsubscribePlaylist(id: number): Promise<{ message: string
   return requestJson(`/api/playlist-sync/${id}`, { method: 'DELETE' });
 }
 
-export async function regenerateExportedPlaylists(): Promise<{ queued: boolean }> {
-  return requestJson<{ queued: boolean }>('/api/playlist-sync/regenerate', { method: 'POST' });
+export async function regenerateExportedPlaylists(): Promise<PlaylistExportQueued> {
+  return requestJson<PlaylistExportQueued>('/api/playlist-sync/regenerate', { method: 'POST' });
 }
 
 // ---------------------------------------------------------------------------
@@ -5015,6 +5023,33 @@ export interface PlaylistSongsResult {
   playlist: LibraryPlaylist;
 }
 
+export type PlaylistImportMatchReason = 'path' | 'filename' | 'metadata';
+
+export interface PlaylistImportMatchedTrack {
+  songId: number;
+  title: string;
+  artist: string;
+  album?: string | null;
+  durationSeconds?: number | null;
+  matchReason: PlaylistImportMatchReason;
+  sourceIndex: number;
+}
+
+export interface PlaylistImportUnmatchedEntry {
+  sourceIndex: number;
+  displayText: string;
+  rawLocation: string;
+}
+
+export interface PlaylistImportPreview {
+  suggestedName: string;
+  fileName: string;
+  totalEntries: number;
+  duplicateCount: number;
+  matched: PlaylistImportMatchedTrack[];
+  unmatched: PlaylistImportUnmatchedEntry[];
+}
+
 export async function fetchPlaylists(): Promise<PlaylistsResponse> {
   return requestJson<PlaylistsResponse>('/api/playlists');
 }
@@ -5024,6 +5059,22 @@ export async function createPlaylist(
   songIds: number[] = []
 ): Promise<LibraryPlaylist> {
   return requestJson<LibraryPlaylist>('/api/playlists', {
+    method: 'POST',
+    body: JSON.stringify({ name, songIds })
+  });
+}
+
+export async function previewPlaylistImport(file: File): Promise<PlaylistImportPreview> {
+  const form = new FormData();
+  form.append('file', file, file.name);
+  return requestJson<PlaylistImportPreview>('/api/playlists/import/preview', {
+    method: 'POST',
+    body: form
+  });
+}
+
+export async function importPlaylist(name: string, songIds: number[]): Promise<LibraryPlaylist> {
+  return requestJson<LibraryPlaylist>('/api/playlists/import', {
     method: 'POST',
     body: JSON.stringify({ name, songIds })
   });

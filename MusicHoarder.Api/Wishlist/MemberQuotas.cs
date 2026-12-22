@@ -152,7 +152,10 @@ public static class MemberQuotas
     /// account's own song row (<see cref="DownloadedSongRows"/>), setting its
     /// <see cref="SongMetadata.IndexedAtUtc"/>, and song rows are only ever soft-deleted, so removing a
     /// request or a song gives nothing back. The count is of rows, so the same file fetched twice
-    /// within the window counts once.
+    /// within the window counts once. A song answered from a file already stored
+    /// (<see cref="SongMetadata.ReusedStoredFile"/>) fetched nothing, so it does not count. An account
+    /// that is already at its limit still waits, because the limit decides whether its requests are claimed
+    /// at all.
     /// </summary>
     public static async Task<QuotaRoom> DownloadsTodayAsync(
         MusicHoarderDbContext db, MusicEnricherOptions options, QuotaHolder holder, DateTime now, CancellationToken ct)
@@ -162,7 +165,7 @@ public static class MemberQuotas
         var since = now - DownloadWindow;
         var used = await db.Songs
             .IgnoreQueryFilters()
-            .CountAsync(s => s.OwnerUserId == holder.OwnerId && s.IndexedAtUtc > since, ct);
+            .CountAsync(s => s.OwnerUserId == holder.OwnerId && s.IndexedAtUtc > since && !s.ReusedStoredFile, ct);
         return new QuotaRoom(options.MemberMaxDownloadsPerDay, used);
     }
 

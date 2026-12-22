@@ -13,7 +13,6 @@
     Link2,
     ListMusic,
     Music2,
-    Play,
     Sparkles,
     Video,
     X
@@ -21,7 +20,7 @@
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import DownloadButton from '#lib/components/v2/DownloadButton.svelte';
-  import ShuffleToggle from '#lib/components/v2/ShuffleToggle.svelte';
+  import PlaybackActionBar from '#lib/components/v2/PlaybackActionBar.svelte';
   import { shuffleScopes } from '#lib/shuffle-prefs.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import { SearchField } from '#lib/components/ui/search-field/index.ts';
@@ -66,7 +65,6 @@
   import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
-  import { cn } from '#lib/utils.ts';
 
   const isMobile = new IsMobile();
   const compact = $derived(isMobile.current);
@@ -408,30 +406,6 @@
   {/if}
 {/snippet}
 
-{#snippet desktopPlayButtons(onplay: () => void, disabled = false)}
-  <div class="flex shrink-0 gap-2">
-    <Button size="sm" class="h-8 gap-1.5 rounded-full px-3" {disabled} onclick={onplay}>
-      <Play class="size-4" fill="currentColor" /> Play
-    </Button>
-    <ShuffleToggle scope={shuffleScopes.library} appearance="sm" />
-    {@render downloadButton()}
-  </div>
-{/snippet}
-
-{#snippet playPills(onplay: () => void, className = '', disabled = false)}
-  {#if compact}
-    <div class={cn('flex shrink-0 gap-3 px-4', className)}>
-      <Button variant="gray" size="pill" class="text-primary flex-1" {disabled} onclick={onplay}>
-        <Play fill="currentColor" /> Play
-      </Button>
-      <ShuffleToggle scope={shuffleScopes.library} appearance="pill" class="flex-1" />
-      {@render downloadButton()}
-    </div>
-  {:else}
-    {@render desktopPlayButtons(onplay, disabled)}
-  {/if}
-{/snippet}
-
 <!-- Tracks header: rendered by TrackList INSIDE its scroller, so the bar is sticky and the large
      title, search, filter tokens and Play/Shuffle scroll away with the rows. -->
 {#snippet tracksHeader()}
@@ -445,7 +419,13 @@
   >
     {#snippet actions()}
       {#if !compact && (listView.sorted.length > 0 || libraryPending)}
-        {@render desktopPlayButtons(playList, libraryPending)}
+        <PlaybackActionBar
+          appearance="sm"
+          onplay={playList}
+          shuffleScope={shuffleScopes.library}
+          disabled={libraryPending}
+          trailing={downloadButton}
+        />
       {/if}
       {@render tracksMenu()}
     {/snippet}
@@ -478,7 +458,14 @@
     </div>
   {/if}
   {#if compact && (listView.sorted.length > 0 || libraryPending)}
-    {@render playPills(playList, 'pb-1', libraryPending)}
+    <PlaybackActionBar
+      appearance="pill"
+      onplay={playList}
+      shuffleScope={shuffleScopes.library}
+      disabled={libraryPending}
+      trailing={downloadButton}
+      class="px-4 pb-1"
+    />
   {/if}
   {#if !isFriend && listView.isChipActive('local') && localNeedsReviewCount > 0}
     <div class="px-4 pt-1.5 pb-1 md:px-7">

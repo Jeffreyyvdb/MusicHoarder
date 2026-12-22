@@ -214,4 +214,22 @@ describe('a loaded track', () => {
 
     expect(commands).toEqual([]);
   });
+
+  it('forwards repeat mode changes to the device and deduplicates identical modes', async () => {
+    const { device, audio } = await loaded();
+    expect(device.of('setRepeatMode').at(-1)?.options).toEqual({ mode: 'off' });
+
+    const before = device.of('setRepeatMode').length;
+    audio.setRepeatMode('off');
+    await settle();
+    expect(device.of('setRepeatMode')).toHaveLength(before);
+
+    audio.setRepeatMode('all');
+    await settle();
+    expect(device.of('setRepeatMode').at(-1)?.options).toEqual({ mode: 'all' });
+
+    audio.setRepeatMode('one');
+    await settle();
+    expect(device.of('setRepeatMode').at(-1)?.options).toEqual({ mode: 'one' });
+  });
 });

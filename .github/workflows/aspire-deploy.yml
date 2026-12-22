@@ -96,6 +96,22 @@ jobs:
             exit 1
           fi
 
+          # Rerunning an old CI run ends up here too. If a newer commit on main already has an edge
+          # image, deploying this one would move :edge back. To roll back on purpose, use the
+          # :sha-<commit> tag of the build to return to.
+          git fetch -q --depth=200 origin main
+          newer=$(git rev-list --first-parent "${WORKFLOW_RUN_SHA}..FETCH_HEAD")
+          for sha in $newer; do
+            if docker buildx imagetools inspect "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/musichoarder/frontend:sha-${sha}" > /dev/null 2>&1; then
+              {
+                echo "target_sha=${WORKFLOW_RUN_SHA}"
+                echo "should_deploy=false"
+              } >> "$GITHUB_OUTPUT"
+              echo "::notice::${sha} is newer and already built; not deploying ${WORKFLOW_RUN_SHA}."
+              exit 0
+            fi
+          done
+
           # Queued CI and deploy runs on main are superseded by newer ones, so the commits before this
           # one may never have been built. Compare with the last commit that has an edge image; if none
           # is found, the diff starts at the oldest commit fetched.
@@ -155,7 +171,8 @@ jobs:
         with:
           # A release builds its own tag; an edge run builds the exact CI-verified commit.
           ref: ${{ inputs.version != '' && (startsWith(inputs.version, 'v') && format('refs/tags/{0}', inputs.version) || format('refs/tags/v{0}', inputs.version)) || needs.gate.outputs.target_sha }}
-          # Tags, so an edge build can name the release it follows (git describe).
+          # Tags, so an edge build can name the release it follows (git describe), and the history
+          # the release notes are read from.
           fetch-depth: 0
           persist-credentials: false
 
@@ -190,6 +207,11 @@ jobs:
               echo "mh_version=${last#v}-edge.g${TARGET_SHA::7}"
             } >> "$GITHUB_OUTPUT"
           fi
+
+      # GitHub's default provenance names the commit the workflow ran at, which here is the tip of main
+      # rather than the commit checked out and built. The predicate names the built one.
+      - name: Describe the build for its attestations
+        run: bash scripts/build-provenance.sh "$RUNNER_TEMP/provenance.json"
 
       - name: Setup .NET
         uses: ./.github/actions/setup-dotnet-cached
@@ -237,6 +259,12 @@ jobs:
           subject-name: ${{ steps.api_base.outputs.name }}
           subject-digest: ${{ steps.api_base.outputs.digest }}
           push-to-registry: true
+          predicate-type: https://slsa.dev/provenance/v1
+          predicate-path: ${{ runner.temp }}/provenance.json
+
+      # Settings → What's new is read from the git history, which the image's build context lacks.
+      - name: Write the release notes into the frontend's build context
+        run: node frontend/release-notes/build.mjs
 
       # `aspire do push` builds frontend/Dockerfile with a plain `docker buildx build` on the default
       # builder, which starts empty on a runner. Every deploy then gave the apk and node_modules
@@ -325,6 +353,8 @@ jobs:
           subject-name: ${{ steps.images.outputs.api_name }}
           subject-digest: ${{ steps.images.outputs.api_digest }}
           push-to-registry: true
+          predicate-type: https://slsa.dev/provenance/v1
+          predicate-path: ${{ runner.temp }}/provenance.json
 
       - name: Attest frontend image
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -332,6 +362,8 @@ jobs:
           subject-name: ${{ steps.images.outputs.frontend_name }}
           subject-digest: ${{ steps.images.outputs.frontend_digest }}
           push-to-registry: true
+          predicate-type: https://slsa.dev/provenance/v1
+          predicate-path: ${{ runner.temp }}/provenance.json
 
       # SvelteKit names a build by the time it ran, so the number cannot be predicted, only read back.
       # The deploy job waits for the instance to serve exactly this one. It may well be the number
@@ -370,6 +402,11 @@ jobs:
         with:
           ref: ${{ inputs.version != '' && (startsWith(inputs.version, 'v') && format('refs/tags/{0}', inputs.version) || format('refs/tags/v{0}', inputs.version)) || needs.gate.outputs.target_sha }}
           persist-credentials: false
+
+      # GitHub's default provenance names the commit the workflow ran at, which here is the tip of main
+      # rather than the commit checked out and built. The predicate names the built one.
+      - name: Describe the build for its attestations
+        run: bash scripts/build-provenance.sh "$RUNNER_TEMP/provenance.json"
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
@@ -441,6 +478,8 @@ jobs:
           subject-name: ${{ steps.tree.outputs.img }}
           subject-digest: ${{ steps.build.outputs.digest }}
           push-to-registry: true
+          predicate-type: https://slsa.dev/provenance/v1
+          predicate-path: ${{ runner.temp }}/provenance.json
 
       - name: Tag
         env:

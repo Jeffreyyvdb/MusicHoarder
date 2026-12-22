@@ -6,6 +6,7 @@ const api = vi.hoisted(() => ({
   createPlaylist: vi.fn(),
   deletePlaylist: vi.fn(),
   fetchPlaylists: vi.fn(),
+  importPlaylist: vi.fn(),
   removePlaylistSong: vi.fn(),
   reorderPlaylistSongs: vi.fn(),
   updatePlaylist: vi.fn()
@@ -82,5 +83,23 @@ describe('playlists store sorting', () => {
     } finally {
       localeCompareSpy.mockRestore();
     }
+  });
+
+  it('upserts an imported playlist in sorted order', async () => {
+    const existing: LibraryPlaylist[] = [makePlaylist(2, 'Sunday Morning')];
+    const imported: LibraryPlaylist = {
+      ...makePlaylist(5, 'Late Night Drive'),
+      songIds: [10, 20],
+      addedSongIds: [10, 20]
+    };
+
+    const store = await loadStore(existing);
+    api.importPlaylist.mockResolvedValue(imported);
+
+    const result = await store.importPlaylist('Late Night Drive', [10, 20]);
+
+    expect(api.importPlaylist).toHaveBeenCalledExactlyOnceWith('Late Night Drive', [10, 20]);
+    expect(result.id).toBe(5);
+    expect(store.playlists.map((p) => p.name)).toEqual(['Late Night Drive', 'Sunday Morning']);
   });
 });
