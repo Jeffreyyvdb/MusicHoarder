@@ -619,7 +619,10 @@ public static class WishlistEndpoints
         if (validatedSourceUrl is not null)
         {
             item.SourceUrl = validatedSourceUrl;
-            item.YouTubeVideoId ??= validatedYouTubeId;
+            // One request per video and account (unique index), so another request for it keeps the id.
+            if (item.YouTubeVideoId is null
+                && !await db.WishlistItems.AnyAsync(w => w.Id != item.Id && w.YouTubeVideoId == validatedYouTubeId, ct))
+                item.YouTubeVideoId = validatedYouTubeId;
             // A picked YouTube URL should be fetched via yt-dlp first unless the caller named another provider.
             item.PreferredDownloadProvider = validatedProvider ?? "yt-dlp";
         }

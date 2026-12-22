@@ -129,6 +129,51 @@ public class WishlistErrorAndSourcePickerTests
     }
 
     [Fact]
+    public async Task Failed_download_keeps_the_picked_provider_for_the_next_retry()
+    {
+        await using var db = CreateDbContext();
+        var pending = MakePending("t4");
+        pending.PreferredDownloadProvider = "yt-dlp";
+        pending.SourceUrl = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+        db.WishlistItems.Add(pending);
+        await db.SaveChangesAsync();
+        var processor = CreateProcessor(
+            [
+                new FakeProvider("spotiflac", _ => DownloadResult.Missing("no match")),
+                new FakeProvider("yt-dlp", _ => DownloadResult.Missing("no match")),
+            ],
+            ["spotiflac", "yt-dlp"]);
+
+        await processor.ProcessBatchAsync(db, Owner, CancellationToken.None);
+
+        var item = await db.WishlistItems.IgnoreQueryFilters().SingleAsync();
+        Assert.NotNull(item.LastError);
+        Assert.Equal("yt-dlp", item.PreferredDownloadProvider);
+    }
+
+    [Fact]
+    public async Task RetryItem_leaves_the_video_id_with_the_request_that_already_has_it()
+    {
+        await using var db = CreateDbContext();
+        var holder = MakePending("t5");
+        holder.YouTubeVideoId = "dQw4w9WgXcQ";
+        var item = MakePending("t6");
+        item.Status = WishlistItemStatus.Failed;
+        db.WishlistItems.AddRange(holder, item);
+        await db.SaveChangesAsync();
+
+        await WishlistEndpoints.RetryItem(
+            item.Id,
+            new RetryWishlistItemRequest("https://youtu.be/dQw4w9WgXcQ", "yt-dlp"),
+            db, new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser), new JobManager(),
+            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions()), CancellationToken.None);
+
+        var reloaded = await db.WishlistItems.IgnoreQueryFilters().SingleAsync(w => w.Id == item.Id);
+        Assert.Null(reloaded.YouTubeVideoId);
+        Assert.Equal("https://www.youtube.com/watch?v=dQw4w9WgXcQ", reloaded.SourceUrl);
+    }
+
+    [Fact]
     public async Task RetryItem_accepts_sourceUrl_and_provider_and_rejects_invalid_url()
     {
         await using var db = CreateDbContext();

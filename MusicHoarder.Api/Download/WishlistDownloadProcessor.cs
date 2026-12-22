@@ -831,8 +831,9 @@ public class WishlistDownloadProcessor(
         MusicEnricherOptions opts,
         DateTime finishedAt)
     {
+        // The preferred provider stays: the retry must fetch the source that was picked, not whatever the
+        // default order finds first. A finished download or a manual requeue clears it.
         item.SetProviderAttempts(attempts);
-        item.PreferredDownloadProvider = null;
 
         if (unavailableProvider is not null)
         {

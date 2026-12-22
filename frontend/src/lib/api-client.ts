@@ -2707,7 +2707,7 @@ export async function resetSongEnrichment(
 }
 
 export interface ResetEnrichmentBatchResponse {
-  reset: number;
+  resetCount: number;
   target: string;
   restoredOriginalMetadata: boolean;
   message: string;

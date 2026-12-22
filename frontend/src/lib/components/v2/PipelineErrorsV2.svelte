@@ -11,6 +11,7 @@
   import {
     fetchStuckItems,
     rebuildQuarantined,
+    getSongCoverUrl,
     resetEnrichmentBatch,
     resetSongEnrichment,
     type FailedEnrichmentItem,
@@ -81,8 +82,8 @@
         fallbackError: 'Failed to retry failed tracks',
         onSuccess: async (r) => {
           toast.success(
-            r.reset > 0
-              ? `Re-queued ${r.reset} failed track${r.reset === 1 ? '' : 's'} for enrichment`
+            r.resetCount > 0
+              ? `Re-queued ${r.resetCount} failed track${r.resetCount === 1 ? '' : 's'} for enrichment`
               : 'No failed tracks to retry'
           );
           await load();
@@ -219,7 +220,7 @@
                   >
                     {#if item.hasCoverArt}
                       <img
-                        src="/songs/{item.id}/cover"
+                        src={getSongCoverUrl(item.id)}
                         alt=""
                         loading="lazy"
                         class="size-full object-cover"
