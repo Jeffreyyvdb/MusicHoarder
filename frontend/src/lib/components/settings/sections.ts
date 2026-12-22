@@ -15,6 +15,7 @@ import { GROUPS as INSTANCE_GROUPS } from '#lib/components/settings/instance-set
 export type SectionId =
   | 'sources'
   | 'account'
+  | 'playback'
   | 'providers'
   | 'output'
   | 'instance'
@@ -30,6 +31,7 @@ export type Section = { id: SectionId; label: string };
 export const SECTIONS: readonly Section[] = [
   { id: 'sources', label: 'Sources' },
   { id: 'account', label: 'Account' },
+  { id: 'playback', label: 'Playback' },
   { id: 'providers', label: 'Providers' },
   { id: 'output', label: 'Library output' },
   { id: 'instance', label: 'Keys and integrations' },
@@ -49,16 +51,15 @@ type Audience = Pick<SessionUser, 'role' | 'isAdmin'> | null | undefined;
 const ADMIN_ONLY: ReadonlySet<SectionId> = new Set(['people', 'instance', 'diagnostics']);
 
 /**
- * An admin sees every section. The demo sees all but People and Keys and integrations (inviting
- * and sharing are administration, and the keys are the instance's credentials; its view of the
- * rest is read-only). A member gets Settings for their own
- * account only — sign-out, passkeys — since every other section is instance
- * configuration.
+ * An admin sees every section. The demo sees all but People, Keys and integrations, and
+ * Diagnostics (inviting and sharing are administration, and the keys are the instance's
+ * credentials; its view of the rest is read-only). A member gets Account and Playback (their own
+ * sign-out, passkeys, and per-device streaming quality).
  */
 export function visibleSections(user: Audience): Section[] {
   if (isAdmin(user)) return [...SECTIONS];
   if (isDemo(user)) return SECTIONS.filter((s) => !ADMIN_ONLY.has(s.id));
-  return SECTIONS.filter((s) => s.id === 'account');
+  return SECTIONS.filter((s) => s.id === 'account' || s.id === 'playback');
 }
 
 /**

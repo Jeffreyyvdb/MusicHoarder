@@ -9,8 +9,12 @@ import {
   convertedStreamUrl,
   createUnplayableFormats,
   needsConversion,
+  preferredTranscodeFormat,
+  transcodedStreamUrl,
   type UnplayableFormats
 } from '#lib/audio-formats.ts';
+import { nativePlatform } from '#lib/native/shell.ts';
+import { playbackQualityStore } from '#lib/stores/playback-quality.svelte.ts';
 import {
   createNativeAudio,
   type NativeAudio,
@@ -761,7 +765,7 @@ function reloadSource(el: PlayerAudio, song: PlayerSong) {
   sourceFinished = false;
   sourceHasPlayed = false;
   sourceNeedsReload = false;
-  el.src = sourceIsConverted ? convertedStreamUrl(song.streamUrl) : song.streamUrl;
+  el.src = sourceIsConverted ? convertedStreamUrl(song.streamUrl) : streamSourceFor(song).url;
   el.load();
   // Before metadata arrives this is the start position, as in `fallBackToConverted`.
   if (lastPlayedPosition > 0) el.currentTime = lastPlayedPosition;
@@ -847,12 +851,29 @@ function unplayableFormats(): UnplayableFormats {
   return unplayable;
 }
 
-/** The URL to load for `song` here: the file as it is, unless this browser cannot play it. */
+/** The URL to load for `song` here: transcoded if quality cap is active, decoded if unplayable, else original. */
 function streamSourceFor(song: PlayerSong): { url: string; converted: boolean } {
   if (isCatalogSong(song)) return { url: song.streamUrl, converted: false };
   const el = audioEl;
   const canPlayType =
     el && typeof el.canPlayType === 'function' ? (type: string) => el.canPlayType(type) : null;
+  const activeQuality = playbackQualityStore.activeQuality;
+  if (activeQuality !== 'original') {
+    const codec = preferredTranscodeFormat({
+      platform: nativePlatform(),
+      userAgent: typeof navigator !== 'undefined' ? (navigator.userAgent ?? '') : '',
+      canPlayType
+    });
+    return {
+      url: transcodedStreamUrl(
+        song.streamUrl,
+        codec,
+        activeQuality,
+        playbackQualityStore.skipSmallerFiles
+      ),
+      converted: false
+    };
+  }
   return needsConversion(song.format, canPlayType, unplayableFormats())
     ? { url: convertedStreamUrl(song.streamUrl), converted: true }
     : { url: song.streamUrl, converted: false };
@@ -2590,10 +2611,18 @@ export const localPlayback = {
  * shell (the anonymous share page) leave it off — its stream URLs carry a
  * share token and belong to nobody's library.
  */
+let qualityUnsubscribe: (() => void) | null = null;
+
 export function initPlayer(userId?: string): void {
   void loadPlayerApi();
   void loadSongsStore();
   ensureAudioEl();
+  if (browser && !qualityUnsubscribe) {
+    playbackQualityStore.init();
+    qualityUnsubscribe = playbackQualityStore.subscribe(() => {
+      syncNativeQueue();
+    });
+  }
   if (!userId || !browser || persistUserId === userId) return;
   persistUserId = userId;
   shufflePrefs.init(userId);

@@ -304,6 +304,22 @@ public static class ServiceCollectionExtensions
         // Decodes a song to PCM for clients that cannot play the file as it is (?format=wav on the
         // stream endpoints). Stateless: one ffmpeg per requested range, nothing cached.
         services.AddSingleton<IPcmDecoder, FfmpegPcmDecoder>();
+        // Bounded on-disk cache of lossy transcoded streams (?format=aac|opus|mp3&bitrate=...).
+        services.AddSingleton<ITranscodeCacheService>(sp =>
+        {
+            var opts = sp.GetRequiredService<IOptions<MusicEnricherOptions>>();
+            var configured = Environment.GetEnvironmentVariable("Audio__TranscodeCacheDir");
+            var preferred = !string.IsNullOrWhiteSpace(configured)
+                ? configured
+                : !string.IsNullOrWhiteSpace(opts.Value.TranscodeCacheDir)
+                    ? opts.Value.TranscodeCacheDir
+                    : "/data/transcode-cache";
+            var dir = ResolveWritableDirectory(preferred, "transcode-cache");
+            return new TranscodeCacheService(
+                dir.FullName,
+                opts,
+                sp.GetRequiredService<ILogger<TranscodeCacheService>>());
+        });
         services.AddScoped<ILibraryTagWriter, TagLibLibraryTagWriter>();
         services.AddScoped<ILibraryDestinationCleaner, LibraryDestinationCleaner>();
         services.AddScoped<LibraryBuilderService>();

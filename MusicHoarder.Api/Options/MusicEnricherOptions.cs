@@ -901,6 +901,19 @@ public class MusicEnricherOptions
     [Range(1, 256)]
     public int ShareStreamDecodeConcurrency { get; set; } = 4;
 
+    /// <summary>
+    /// Directory for the on-demand lossy transcode cache (derived, regenerable artifacts). Empty uses
+    /// <c>Audio__TranscodeCacheDir</c> or <c>/data/transcode-cache</c>.
+    /// </summary>
+    public string TranscodeCacheDir { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Maximum disk budget (in bytes) for the on-demand transcode cache before least-recently-used
+    /// entries are evicted. Defaults to 2 GiB.
+    /// </summary>
+    [Range(1024 * 1024, long.MaxValue)]
+    public long TranscodeCacheMaxBytes { get; set; } = 2L * 1024 * 1024 * 1024;
+
     /// <summary>Number of concurrent downloads.</summary>
     [Range(1, 16)]
     public int DownloadConcurrency { get; set; } = 2;

@@ -384,6 +384,7 @@ describe('SettingsV2 lazy panel activation and section-scoped loading', () => {
 
   it.each([
     ['account', 'AccountSection.svelte', false],
+    ['playback', 'PlaybackSection.svelte', false],
     ['sources', 'SourcesSection.svelte', false],
     ['providers', 'ProvidersSection.svelte', true],
     ['output', 'OutputSection.svelte', false],
