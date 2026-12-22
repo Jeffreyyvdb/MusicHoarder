@@ -20,10 +20,15 @@
     DOWNLOAD_RING_RADIUS,
     downloadRingMetrics,
     formatSongCount,
+    needsSizeCheck,
+    planDownload,
+    readyBytesOf,
+    type DownloadPlan,
     summarizeCollectionFailures
   } from '#lib/download-status.ts';
   import { formatBytesShort } from '#lib/formatters.ts';
-  import type { DownloadCollection } from '#lib/native/downloads.ts';
+  import { freeDeviceBytes, type DownloadCollection } from '#lib/native/downloads.ts';
+  import DownloadSizeSheet from './DownloadSizeSheet.svelte';
   import { offlineStore } from '#lib/stores/offline.svelte.ts';
   import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
 
@@ -47,7 +52,7 @@
       ? downloadRingMetrics(status.ready, status.total)
       : null
   );
-  const estimatedBytes = $derived(downloadsStore.sizeOf(songs));
+  const readyBytes = $derived(readyBytesOf(songs, downloadsStore.library));
 
   const downloadState = $derived.by(() => {
     if (status.kind === 'ready') return 'ready';
@@ -80,9 +85,7 @@
   const sheetDescription = $derived.by(() => {
     if (status.kind !== 'working' && status.kind !== 'partial') return undefined;
     const progressText = `${status.ready} of ${formatSongCount(status.total)} downloaded`;
-    return estimatedBytes > 0
-      ? `${progressText} · ${formatBytesShort(estimatedBytes)}`
-      : progressText;
+    return readyBytes > 0 ? `${progressText} · ${formatBytesShort(readyBytes)}` : progressText;
   });
 
   let statusOpen = $state(false);
@@ -104,7 +107,22 @@
     }
   }
 
-  async function keepCollection(retrying: boolean) {
+  let sizeCheck = $state<{ plan: DownloadPlan; freeBytes: number | null; retrying: boolean }>();
+  let sizeOpen = $state(false);
+
+  /** Downloads what is missing, after showing its size when that is a lot. */
+  async function startDownload(retrying: boolean) {
+    const plan = planDownload(songs, downloadsStore.library, downloadsStore.sizeOf);
+    const freeBytes = await freeDeviceBytes();
+    if (needsSizeCheck(plan.bytes, freeBytes)) {
+      sizeCheck = { plan, freeBytes, retrying };
+      sizeOpen = true;
+      return;
+    }
+    await keepCollection(retrying, plan.bytes);
+  }
+
+  async function keepCollection(retrying: boolean, bytes: number) {
     if (keeping) return;
     keeping = true;
     try {
@@ -120,7 +138,7 @@
         toast(waitingForWifi ? `Queued ${collection.title}` : `Downloading ${collection.title}`, {
           description: waitingForWifi
             ? 'Waiting for Wi-Fi to download.'
-            : `${formatBytesShort(estimatedBytes)}, over Wi-Fi only.`
+            : `${formatBytesShort(bytes)}, over Wi-Fi only.`
         });
       }
     } catch {
@@ -139,13 +157,13 @@
       statusOpen = true;
       return;
     }
-    void keepCollection(false);
+    void startDownload(false);
   }
 
   function retryCollection() {
     const retrying = hasFailures;
     statusOpen = false;
-    void keepCollection(retrying);
+    void startDownload(retrying);
   }
 
   function removeCollection() {
@@ -394,6 +412,17 @@
       </div>
     </div>
   </BottomSheet.Root>
+
+  {#if sizeCheck}
+    {@const { plan, freeBytes, retrying } = sizeCheck}
+    <DownloadSizeSheet
+      bind:open={sizeOpen}
+      title={collection.title}
+      {plan}
+      {freeBytes}
+      onDownload={() => void keepCollection(retrying, plan.bytes)}
+    />
+  {/if}
 
   <AlertDialog.Root bind:open={removeOpen}>
     <AlertDialog.Content>
