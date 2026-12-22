@@ -57,6 +57,11 @@ public class EnrichmentOrchestratorTests
         { "another version by name", StorageMode.Hosted, (_, second) => second.Title += " (Live)", true },
         { "another artist by name", StorageMode.Hosted, (_, second) => second.Artist = "Somebody Else", true },
         { "another album by name", StorageMode.Hosted, (_, second) => second.Album = "Another Album", true },
+        { "the second song was renamed since it arrived", StorageMode.Hosted, (_, second) =>
+        {
+            second.CaptureOriginalMetadata();
+            second.Title = "Corrected title";
+        }, true },
         { "the first song is the demo account's", StorageMode.Hosted, (first, _) => first.OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.DemoId, true },
         { "the second song is the demo account's", StorageMode.Hosted, (_, second) => second.OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.DemoId, true },
         { "the first song was removed", StorageMode.Hosted, (first, _) => first.SoftDelete(), true },

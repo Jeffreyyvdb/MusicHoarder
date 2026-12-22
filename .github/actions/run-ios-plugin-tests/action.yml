@@ -1,7 +1,10 @@
 name: Run iOS plugin tests
-# Pre-boots an available iPhone simulator with a bounded bootstatus wait, runs the
-# MusichoarderNativeAudio-Package SwiftPM test suite with bounded XCTest timeouts and result bundle
+# Builds the MusichoarderNativeAudio-Package SwiftPM test suite, boots an available iPhone simulator
+# with a bounded bootstatus wait, runs the suite with bounded XCTest timeouts and result bundle
 # capture, and shuts the simulator down on exit.
+#
+# The build comes first: a simulator that just booted keeps the runner busy for minutes, and
+# compiling next to it took up to ten minutes and ran into the step's time limit.
 #
 # Callers should also set `timeout-minutes: 15` on the workflow step that invokes this action, since
 # GitHub Actions only enforces step-level `timeout-minutes` in workflow files.
@@ -69,6 +72,16 @@ runs:
           exit 1
         fi
 
+        run_xcodebuild() {
+          xcodebuild "$@" \
+            -scheme MusichoarderNativeAudio-Package \
+            -destination "id=$SIMULATOR" \
+            -derivedDataPath "$DERIVED_DATA_PATH" \
+            CODE_SIGNING_ALLOWED=NO
+        }
+
+        run_xcodebuild build-for-testing
+
         cleanup() {
           xcrun simctl shutdown "$SIMULATOR" >/dev/null 2>&1 || true
         }
@@ -111,13 +124,9 @@ runs:
         rm -rf "$RESULT_BUNDLE_PATH"
         mkdir -p "$(dirname "$RESULT_BUNDLE_PATH")"
 
-        xcodebuild test \
-          -scheme MusichoarderNativeAudio-Package \
-          -destination "id=$SIMULATOR" \
-          -derivedDataPath "$DERIVED_DATA_PATH" \
+        run_xcodebuild test-without-building \
           -test-timeouts-enabled YES \
           -default-test-execution-time-allowance "$DEFAULT_TEST_TIMEOUT" \
           -maximum-test-execution-time-allowance "$MAX_TEST_TIMEOUT" \
           -parallel-testing-enabled NO \
-          -resultBundlePath "$RESULT_BUNDLE_PATH" \
-          CODE_SIGNING_ALLOWED=NO
+          -resultBundlePath "$RESULT_BUNDLE_PATH"
