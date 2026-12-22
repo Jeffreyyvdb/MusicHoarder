@@ -8,8 +8,24 @@
     ref = $bindable(null),
     class: className,
     value = $bindable(''),
+    'aria-expanded': ariaExpanded,
+    'aria-labelledby': ariaLabelledBy,
     ...restProps
   }: CommandPrimitive.InputProps = $props();
+
+  // bits-ui@2.24.1 merges CommandInputState.props last, hardcoding aria-expanded="true"
+  // and attaching aria-labelledby from Command.Root's hidden label. Re-apply explicit caller
+  // overrides after `{...props}` while preserving bits-ui defaults when callers omit them.
+  const ariaOverrides = $derived.by(() => {
+    const overrides: Record<string, string | undefined> = {};
+    if (ariaExpanded !== undefined) {
+      overrides['aria-expanded'] = ariaExpanded === null ? undefined : String(ariaExpanded);
+    }
+    if (ariaLabelledBy !== undefined) {
+      overrides['aria-labelledby'] = ariaLabelledBy ?? undefined;
+    }
+    return overrides;
+  });
 </script>
 
 <div data-slot="command-input-wrapper" class="p-1 pb-0">
@@ -29,7 +45,7 @@
       {...restProps}
     >
       {#snippet child({ props })}
-        <InputGroup.Input {...props} bind:value bind:ref />
+        <InputGroup.Input {...props} {...ariaOverrides} bind:value bind:ref />
       {/snippet}
     </CommandPrimitive.Input>
     <InputGroup.Addon>
