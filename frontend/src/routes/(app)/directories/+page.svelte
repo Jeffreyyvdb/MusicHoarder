@@ -1,7 +1,7 @@
 <script lang="ts">
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import FilterChip from '#lib/components/v2/FilterChip.svelte';
-  import { filterBySearch, indexForSearch, searchTerms } from '#lib/search/match.ts';
+  import { filterRowsBySearch, type SearchEntry } from '#lib/search/match.ts';
   import {
     fetchDirectoryMatchTree,
     setDirectoryExpectedLow,
@@ -277,9 +277,9 @@
     return b;
   });
 
-  const childIndex = $derived(indexForSearch(children, (c) => [c.name, c.path]));
+  const childSearchCache = new WeakMap<DirectoryMatchNode, SearchEntry<DirectoryMatchNode>>();
   const visibleChildren = $derived.by(() => {
-    let rows = filterBySearch(childIndex, searchTerms(query));
+    let rows = filterRowsBySearch(children, query, (c) => [c.name, c.path], childSearchCache);
 
     if (filter === 'expected') rows = rows.filter((c) => c.expectedLow);
     else if (filter === 'review') rows = rows.filter((c) => !c.expectedLow && hasReview(c));

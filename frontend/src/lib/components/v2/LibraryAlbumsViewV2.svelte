@@ -40,7 +40,7 @@
     useSongDeepLink,
     useSongsStoreLifecycle
   } from '#lib/library/library-route.svelte.ts';
-  import { filterBySearch, indexForSearch, searchTerms } from '#lib/search/match.ts';
+  import { filterRowsBySearch, type SearchEntry } from '#lib/search/match.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { tabMemory } from '#lib/stores/tab-memory.svelte.ts';
 
@@ -189,9 +189,12 @@
     sessionSet('mh-lib-album-sort', albumSort);
   });
 
-  const albumSearchIndex = $derived(indexForSearch(scopedAlbums, (a) => [a.title, a.artist]));
+  const albumSearchCache = new WeakMap<AlbumSummary, SearchEntry<AlbumSummary>>();
   const filteredAlbums = $derived.by(() =>
-    sortAlbums(filterBySearch(albumSearchIndex, searchTerms(query)), albumSort)
+    sortAlbums(
+      filterRowsBySearch(scopedAlbums, query, (a) => [a.title, a.artist], albumSearchCache),
+      albumSort
+    )
   );
 
   const openAlbum = $derived.by(() => {

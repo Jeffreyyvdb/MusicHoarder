@@ -21,7 +21,7 @@
   import { useSearchStatusAnnouncer } from '#lib/hooks/search-status-announcer.svelte.ts';
   import { heroTitle } from '#lib/components/discover/hero-title.ts';
   import { tabMemory } from '#lib/stores/tab-memory.svelte.ts';
-  import { filterBySearch, indexForSearch, searchTerms } from '#lib/search/match.ts';
+  import { filterRowsBySearch, type SearchEntry } from '#lib/search/match.ts';
 
   // A Spotify playlist, as a page pushed from the Playlists grid (/spotify?tab=playlists&
   // playlist=<id>): its own nav bar with Back to the grid, the cover centred on a phone.
@@ -115,8 +115,10 @@
     void loadTracks(0);
   });
 
-  const trackIndex = $derived(indexForSearch(tracks, (t) => [t.title, t.artist, t.album]));
-  const filteredTracks = $derived(filterBySearch(trackIndex, searchTerms(searchQuery)));
+  const trackSearchCache = new WeakMap<SpotifyApiTrack, SearchEntry<SpotifyApiTrack>>();
+  const filteredTracks = $derived(
+    filterRowsBySearch(tracks, searchQuery, (t) => [t.title, t.artist, t.album], trackSearchCache)
+  );
 
   useSearchStatusAnnouncer({
     channel: 'spotify-playlist-tracks-search',

@@ -16,8 +16,6 @@
     filterPickerArtists,
     formatAlbumMeta,
     formatArtistMeta,
-    indexPickerAlbums,
-    indexPickerArtists,
     isAlbumCoveredByGrants,
     isArtistCoveredByGrants,
     MAX_PICKER_RESULTS,
@@ -82,14 +80,11 @@
 
   $effect(() => () => cancelScheduledClose());
 
-  const albumIndex = $derived(indexPickerAlbums(albums));
-  const artistIndex = $derived(indexPickerArtists(artists));
-
   const matchingAlbums = $derived(
-    scope === 'album' ? filterPickerAlbums(albumIndex, query, MAX_PICKER_RESULTS) : []
+    scope === 'album' ? filterPickerAlbums(albums, query, MAX_PICKER_RESULTS) : []
   );
   const matchingArtists = $derived(
-    scope === 'artist' ? filterPickerArtists(artistIndex, query, MAX_PICKER_RESULTS) : []
+    scope === 'artist' ? filterPickerArtists(artists, query, MAX_PICKER_RESULTS) : []
   );
 
   const resultCount = $derived(scope === 'album' ? matchingAlbums.length : matchingArtists.length);
