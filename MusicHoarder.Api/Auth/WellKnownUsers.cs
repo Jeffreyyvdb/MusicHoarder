@@ -12,5 +12,6 @@ public static class WellKnownUsers
     public static readonly Guid DemoId = new("d0e1f2a3-b4c5-4d6e-9f80-112233445566");
 
     public const string OwnerPlaceholderEmail = "owner@unconfigured.local";
+    public const string OwnerDefaultEmail = "owner@musichoarder.local";
     public const string DemoPlaceholderEmail = "demo@unconfigured.local";
 }

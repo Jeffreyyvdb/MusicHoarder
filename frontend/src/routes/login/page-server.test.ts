@@ -3,9 +3,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { APP_HOME } from '#lib/app-home.ts';
 
 const probeSessionMock = vi.fn();
+const probeSetupStatusMock = vi.fn();
 
 vi.mock('#lib/server/session.ts', () => ({
-  probeSession: (...args: unknown[]) => probeSessionMock(...args)
+  probeSession: (...args: unknown[]) => probeSessionMock(...args),
+  probeSetupStatus: (...args: unknown[]) => probeSetupStatusMock(...args)
 }));
 
 import { load } from './+page.server.ts';
@@ -32,6 +34,11 @@ function callLoad(path: string) {
 
 beforeEach(() => {
   probeSessionMock.mockReset();
+  probeSetupStatusMock.mockReset();
+  probeSetupStatusMock.mockResolvedValue({
+    setupRequired: false,
+    passwordLoginEnabled: false
+  });
 });
 
 describe('login +page.server.ts', () => {
@@ -60,7 +67,9 @@ describe('login +page.server.ts', () => {
     expect(data).toEqual({
       inApp: true,
       switching: false,
-      currentUser: null
+      currentUser: null,
+      setupRequired: false,
+      passwordLoginEnabled: false
     });
   });
 
@@ -79,13 +88,19 @@ describe('login +page.server.ts', () => {
 
   it('keeps ?switch rendering add-account mode for authenticated users', async () => {
     probeSessionMock.mockResolvedValue(authenticatedAdmin);
+    probeSetupStatusMock.mockResolvedValue({
+      setupRequired: true,
+      passwordLoginEnabled: true
+    });
 
     const data = await callLoad('/login?switch');
 
     expect(data).toEqual({
       inApp: true,
       switching: true,
-      currentUser: authenticatedAdmin.user
+      currentUser: authenticatedAdmin.user,
+      setupRequired: false,
+      passwordLoginEnabled: true
     });
   });
 
@@ -97,7 +112,27 @@ describe('login +page.server.ts', () => {
     expect(data).toEqual({
       inApp: true,
       switching: false,
-      currentUser: null
+      currentUser: null,
+      setupRequired: false,
+      passwordLoginEnabled: false
+    });
+  });
+
+  it('forwards setupRequired and passwordLoginEnabled from setup-status for anonymous visitors', async () => {
+    probeSessionMock.mockResolvedValue({ status: 'anonymous' });
+    probeSetupStatusMock.mockResolvedValue({
+      setupRequired: true,
+      passwordLoginEnabled: false
+    });
+
+    const data = await callLoad('/login');
+
+    expect(data).toEqual({
+      inApp: true,
+      switching: false,
+      currentUser: null,
+      setupRequired: true,
+      passwordLoginEnabled: false
     });
   });
 });

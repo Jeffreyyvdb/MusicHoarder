@@ -51,6 +51,8 @@ public class DemoReadOnlyMiddlewareTests
     [InlineData("/api/auth/switch")] // back to an account parked in the demo tab's own browser
     [InlineData("/api/auth/request-link")] // /login keeps its form for a demo tab
     [InlineData("/api/auth/consume")] // the emailed link's callback forwards the demo cookie
+    [InlineData("/api/auth/setup")]
+    [InlineData("/api/auth/login-password")]
     [InlineData("/api/auth/webauthn/authenticate/begin")]
     [InlineData("/api/auth/webauthn/authenticate/complete")]
     [InlineData("/api/invite/accept")]
@@ -67,6 +69,8 @@ public class DemoReadOnlyMiddlewareTests
     [InlineData("/api/auth/demo-loginX")]
     [InlineData("/api/auth/switch-owner")]
     [InlineData("/api/auth/consume/batch")]
+    [InlineData("/api/auth/setup/extra")]
+    [InlineData("/api/auth/login-password-extra")]
     [InlineData("/api/auth/webauthn/authenticate")]
     [InlineData("/api/auth/webauthn/authenticate-as")]
     [InlineData("/api/auth/webauthn/authenticate/begin/extra")]

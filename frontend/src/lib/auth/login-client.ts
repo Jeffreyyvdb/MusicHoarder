@@ -41,6 +41,56 @@ export async function requestMagicLink(
   };
 }
 
+export type SetupAccountResult = { ok: true } | { ok: false; code: string; status: number };
+
+export async function completeAdminSetup(input: {
+  email: string;
+  displayName?: string | null;
+  password: string;
+}): Promise<SetupAccountResult> {
+  const response = await fetch(`${API_PREFIX}/api/auth/setup`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      email: input.email,
+      displayName: input.displayName?.trim() || null,
+      password: input.password
+    }),
+    cache: 'no-store'
+  });
+  if (response.ok) return { ok: true };
+  const body = (await response.json().catch(() => ({}))) as { error?: string };
+  return {
+    ok: false,
+    code: body.error ?? 'setup_failed',
+    status: response.status
+  };
+}
+
+export type PasswordLoginResult = { ok: true } | { ok: false; code: string; status: number };
+
+export async function loginWithPassword(input: {
+  email: string;
+  password: string;
+}): Promise<PasswordLoginResult> {
+  const response = await fetch(`${API_PREFIX}/api/auth/login-password`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      email: input.email,
+      password: input.password
+    }),
+    cache: 'no-store'
+  });
+  if (response.ok) return { ok: true };
+  const body = (await response.json().catch(() => ({}))) as { error?: string };
+  return {
+    ok: false,
+    code: body.error ?? 'invalid_credentials',
+    status: response.status
+  };
+}
+
 const WEBAUTHN_PREFIX = `${API_PREFIX}/api/auth/webauthn`;
 
 /** The server refused the passkey that was picked (as opposed to a cancelled or failed request). */
