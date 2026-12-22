@@ -14,6 +14,7 @@
     Loader2,
     Tag
   } from '@lucide/svelte';
+  import { disclosureProps } from '#lib/disclosure.ts';
   import { cleanDisplayName } from '#lib/formatters.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { cn } from '#lib/utils.ts';
@@ -40,6 +41,7 @@
   } = $props();
 
   let expanded = $state(false);
+  const childrenId = $props.id();
   const hasChildren = $derived(node.children.length > 0);
   const hasFiles = $derived(node.directFileCount > 0);
   const expandable = $derived(hasChildren || hasFiles);
@@ -247,7 +249,7 @@
         onclick={toggle}
         class={cn('focus-ring-inset cursor-pointer', rowBaseClass)}
         style:--depth={depth}
-        aria-expanded={expanded}
+        {...disclosureProps(expanded, childrenId)}
       >
         {@render rowContent()}
       </button>
@@ -376,7 +378,7 @@
   </div>
 
   {#if expanded}
-    <div>
+    <div id={childrenId}>
       {#each node.children as child (child.path)}
         <Self
           node={child}

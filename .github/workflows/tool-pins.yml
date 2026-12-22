@@ -9,10 +9,15 @@
 # changes break old versions), which is why this runs daily. Merging it rebuilds the :edge images;
 # the commit is a fix(deps), so the next weekly release carries it to :latest.
 #
-# The PR is opened with GITHUB_TOKEN, and GitHub does not start workflows for events that token
-# causes: the required checks do not run on their own. Close and reopen the PR (or push to it) to
-# start them. "Allow GitHub Actions to create and approve pull requests" must be on in the repo's
-# Actions settings.
+# When repository variable TOOL_PINS_APP_CLIENT_ID and secret TOOL_PINS_APP_PRIVATE_KEY are
+# configured, the job mints a short-lived GitHub App installation token (scoped to
+# Jeffreyyvdb/MusicHoarder with Contents: Read and write and Pull requests: Read and write) and
+# pushes to a single rolling `deps/tool-pins` branch. That lets GitHub start the required checks
+# (`ci-gate`, `conventional-commit`) automatically without manual close-and-reopen toggling, and
+# keeps at most one bump PR open at a time. When those App credentials are absent (e.g. on forks),
+# the job logs a notice and falls back to `GITHUB_TOKEN`, which requires "Allow GitHub Actions to
+# create and approve pull requests" in the repo's Actions settings and manual close/reopen to start
+# checks.
 name: tool-pins
 
 on:
@@ -35,14 +40,43 @@ jobs:
       contents: write
       pull-requests: write
     env:
-      GH_TOKEN: ${{ github.token }}
       COOLDOWN_DAYS: '3'
+      ROLLING_BRANCH: deps/tool-pins
     steps:
+      - name: Check GitHub App credentials
+        id: app-auth
+        shell: bash
+        env:
+          APP_CLIENT_ID: ${{ vars.TOOL_PINS_APP_CLIENT_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.TOOL_PINS_APP_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -n "$APP_CLIENT_ID" ] && [ -n "$APP_PRIVATE_KEY" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::TOOL_PINS_APP_CLIENT_ID or TOOL_PINS_APP_PRIVATE_KEY is not configured; falling back to GITHUB_TOKEN."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Mint GitHub App token
+        id: app-token
+        if: steps.app-auth.outputs.configured == 'true'
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.TOOL_PINS_APP_CLIENT_ID }}
+          private-key: ${{ secrets.TOOL_PINS_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          token: ${{ steps.app-token.outputs.token || github.token }}
 
       - name: Find newer releases
         id: find
         shell: bash
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
         run: |
           set -euo pipefail
           files=(Dockerfile Dockerfile.api-base)
@@ -103,24 +137,31 @@ jobs:
             echo "changed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+
           joined=$(IFS=,; echo "${summary[*]}")
           joined=${joined//,/ and }
-          slug=$(printf '%s' "$joined" | tr -c 'a-zA-Z0-9.' '-')
-          branch="deps/tool-pins-$slug"
-          status=0
-          git ls-remote --exit-code --heads origin "$branch" > /dev/null || status=$?
-          if [ "$status" -eq 0 ]; then
-            echo "Branch $branch already exists; a PR for this bump is open or was closed on purpose."
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          elif [ "$status" -ne 2 ]; then
-            echo "::error::Failed to query remote branch $branch (git ls-remote exited $status)"
-            exit "$status"
+          branch="$ROLLING_BRANCH"
+          desired_ytdlp=$(current YTDLP_VERSION)
+          desired_deno=$(current DENO_VERSION)
+          open_pr=$(gh pr list --base main --head "$branch" --state open --json number --jq '.[0].number // empty')
+
+          if [ -n "$open_pr" ]; then
+            git fetch --no-tags --depth=1 origin "$branch"
+            pr_ytdlp=$(git show FETCH_HEAD:Dockerfile | grep -m1 -E '^ARG YTDLP_VERSION=' | cut -d= -f2 || true)
+            pr_deno=$(git show FETCH_HEAD:Dockerfile | grep -m1 -E '^ARG DENO_VERSION=' | cut -d= -f2 || true)
+            if [ "$pr_ytdlp" = "$desired_ytdlp" ] && [ "$pr_deno" = "$desired_deno" ]; then
+              echo "Open PR #${open_pr} on ${branch} already pins yt-dlp ${desired_ytdlp} and deno ${desired_deno}; skipping."
+              echo "changed=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "Open PR #${open_pr} on ${branch} has older pins (yt-dlp ${pr_ytdlp}, deno ${pr_deno}); updating to yt-dlp ${desired_ytdlp} and deno ${desired_deno}."
           fi
+
           {
             echo "changed=true"
             echo "summary=$joined"
             echo "branch=$branch"
+            echo "pr_number=$open_pr"
           } >> "$GITHUB_OUTPUT"
 
       - name: Set up Docker Buildx
@@ -145,25 +186,34 @@ jobs:
           push: false
           cache-from: type=gha,scope=ci-docker-api-base
 
-      - name: Open a pull request
+      - name: Open or update pull request
         if: steps.find.outputs.changed == 'true'
         shell: bash
         env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+          USING_APP_TOKEN: ${{ steps.app-auth.outputs.configured }}
           SUMMARY: ${{ steps.find.outputs.summary }}
           BRANCH: ${{ steps.find.outputs.branch }}
+          PR_NUMBER: ${{ steps.find.outputs.pr_number }}
         run: |
           set -euo pipefail
-          if git ls-remote --exit-code --heads origin "$BRANCH" > /dev/null; then
-            echo "Branch $BRANCH already exists; a PR for this bump is open or was closed on purpose."
-            exit 0
+          title="fix(deps): bump ${SUMMARY} in the API images"
+          if [ "$USING_APP_TOKEN" = "true" ]; then
+            body="Bumps the pinned ${SUMMARY} in \`Dockerfile\` and \`Dockerfile.api-base\`, with the checksums the projects publish. Managed by \`tool-pins.yml\` on the rolling \`${BRANCH}\` branch using a scoped GitHub App token so required checks run automatically."
+          else
+            body="Bumps the pinned ${SUMMARY} in \`Dockerfile\` and \`Dockerfile.api-base\`, with the checksums the projects publish. Managed by \`tool-pins.yml\` on the rolling \`${BRANCH}\` branch.
+
+          Fallback mode: opened with \`GITHUB_TOKEN\` because the GitHub App credentials are not configured, so required checks will not start automatically until this PR is closed and reopened."
           fi
+
           git config user.name 'github-actions[bot]'
           git config user.email '41898+github-actions[bot]@users.noreply.github.com'
-          git checkout -b "$BRANCH"
-          git commit -am "fix(deps): bump ${SUMMARY} in the API images"
-          git push origin "$BRANCH"
-          gh pr create --base main --head "$BRANCH" \
-            --title "fix(deps): bump ${SUMMARY} in the API images" \
-            --body "Bumps the pinned ${SUMMARY} in \`Dockerfile\` and \`Dockerfile.api-base\`, with the checksums the projects publish. Opened by \`tool-pins.yml\`.
+          git checkout -B "$BRANCH"
+          git commit -am "$title"
+          git push --force origin "$BRANCH"
 
-          The required checks do not start on a PR opened by \`GITHUB_TOKEN\`: close and reopen this PR to run them."
+          if [ -n "$PR_NUMBER" ]; then
+            gh pr edit "$PR_NUMBER" --title "$title" --body "$body"
+          else
+            gh pr create --base main --head "$BRANCH" --title "$title" --body "$body"
+          fi

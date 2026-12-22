@@ -27,6 +27,7 @@ shell_scripts=(
   scripts/test-budget-action.sh
   scripts/test-check-dockerfile-pinning.sh
   scripts/check-workflow-cache-isolation.sh
+  scripts/test-check-workflow-cache-isolation.sh
   scripts/check-workflow-concurrency.sh
   scripts/test-check-workflow-concurrency.sh
   scripts/check-workflow-permissions.sh
@@ -62,10 +63,13 @@ bash "$ROOT/scripts/test-check-dockerfile-pinning.sh"
 echo "Running workflow concurrency regression tests..."
 bash "$ROOT/scripts/test-check-workflow-concurrency.sh"
 
+echo "Running workflow cache isolation regression tests..."
+bash "$ROOT/scripts/test-check-workflow-cache-isolation.sh"
+
 echo "Running budget action regression tests..."
 bash "$ROOT/scripts/test-budget-action.sh"
 
 echo "Running looping verification verdict regression tests..."
 bash "$ROOT/scripts/test-looping-apply-verification.sh"
 
-echo "shellcheck, actionlint, action pinning, Dockerfile pinning, workflow concurrency, budget action, and looping verdict checks passed"
+echo "shellcheck, actionlint, action pinning, Dockerfile pinning, workflow concurrency, cache isolation, budget action, and looping verdict checks passed"

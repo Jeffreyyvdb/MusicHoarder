@@ -89,10 +89,8 @@
     video: SongVideo;
     onClose: () => void;
     onResetEnrichment?: () => void;
-    /** Link to the standalone /track/[id] provenance timeline (Enrichment's "View timeline"). */
+    /** Link to the standalone /track/[id] provenance timeline (Info's "View timeline"). */
     timelineHref?: string;
-    /** "Share with a friend…": the host closes this overlay and opens the album grant dialog. */
-    onShareWithFriend?: () => void;
     /** "Add to playlist…": the host opens the sheet over this overlay. */
     onAddToPlaylist?: () => void;
     /** "Report wrong download…": the host opens the report sheet over this overlay. */
@@ -111,7 +109,6 @@
     onClose,
     onResetEnrichment,
     timelineHref,
-    onShareWithFriend,
     onAddToPlaylist,
     onReport,
     watching = $bindable(false)
@@ -539,6 +536,7 @@
 {#snippet moreMenu()}
   <NowPlayingMoreMenu
     {song}
+    album={{ title: album.title, artist: album.artist }}
     {isOwner}
     isCurrent={isCurrentlyLoaded}
     isLyricsVisible={content === 'lyrics'}
@@ -554,7 +552,6 @@
     onCompare={openCompare}
     onEnhance={() => (aiConfirmOpen = true)}
     onManageVideo={() => (manageVideoOpen = true)}
-    onShareWithFriend={() => onShareWithFriend?.()}
     onAddToPlaylist={() => onAddToPlaylist?.()}
     onReport={onReport ? () => onReport() : undefined}
     onHidePlayer={hidePlayer}

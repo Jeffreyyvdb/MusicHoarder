@@ -104,7 +104,7 @@
 
   let SpeedMenuComponent = $state.raw<Component<{ media?: boolean; open?: boolean }> | null>(null);
   let speedMenuOpen = $state(false);
-  let speedMenuLoading = false;
+  let speedMenuLoading = $state(false);
 
   function openSpeedMenu() {
     if (SpeedMenuComponent) {
@@ -147,7 +147,8 @@
           : 'bg-primary/15 text-primary'
       )}
       aria-haspopup="menu"
-      aria-expanded="false"
+      aria-expanded={speedMenuOpen}
+      aria-busy={speedMenuLoading || undefined}
       aria-label={`Playback speed, ${formatSpeedLabel(playerStore.playbackRate)}`}
       title="Playback speed"
       onclick={openSpeedMenu}

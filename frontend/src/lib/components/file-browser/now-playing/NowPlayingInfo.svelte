@@ -868,10 +868,19 @@
         {@render rows(identifierRows)}
       </GroupedList.Section>
       <GroupedList.Section header="File">{@render rows(fileRows)}</GroupedList.Section>
-      {#if song.destinationPath || song.sourcePath}
+      {#if song.destinationPath || song.sourcePath || (isOwner && timelineHref)}
         <GroupedList.Section header="Library">
           {#if song.destinationPath}{@render pathRow('Destination path', song.destinationPath)}{/if}
           {#if song.sourcePath}{@render pathRow('Source path', song.sourcePath)}{/if}
+          {#if isOwner && timelineHref}
+            <GroupedList.Row
+              href={timelineHref}
+              onclick={onNavigate}
+              icon={History}
+              label="View timeline"
+              chevron
+            />
+          {/if}
         </GroupedList.Section>
       {/if}
     {:else if section === 'fingerprint'}
