@@ -1,5 +1,14 @@
 <script lang="ts">
-  import { FastForward, Pause, Play, Rewind, RotateCw, Shuffle } from '@lucide/svelte';
+  import {
+    FastForward,
+    Pause,
+    Play,
+    Repeat,
+    Repeat1,
+    Rewind,
+    RotateCw,
+    Shuffle
+  } from '@lucide/svelte';
   import type { Component, Snippet } from 'svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
   import PlaybackSpinner from '#lib/components/PlaybackSpinner.svelte';
@@ -18,9 +27,8 @@
    * The iOS Now Playing transport: the scrubber, the times UNDER it (elapsed at leading, time
    * remaining at trailing, a format capsule between), then previous / play-pause / next spaced
    * across the width at 56 / 72 / 56pt. Shared by Now Playing and the public share page; parents
-   * control width and placement via a wrapper element. With `shuffle`, Spotify's row: a Shuffle
-   * toggle at the leading edge, and an empty slot of the same width at the trailing one, so
-   * play/pause stays centred.
+   * control width and placement via a wrapper element. With `shuffle`, a five-button row: Shuffle
+   * at the leading edge and Repeat at the trailing edge, keeping play/pause centred.
    */
   type Props = {
     /** Whether this transport's track is the one loaded in the player. */
@@ -83,6 +91,12 @@
   const canShuffle = $derived(isActive ? playerStore.shuffleAvailable : onShuffleToggle != null);
   const shuffleOn = $derived(
     isActive ? canShuffle && playerStore.shuffle : Boolean(onShuffleToggle && shuffleActive)
+  );
+  const canRepeat = $derived(isActive && playerStore.repeatAvailable);
+  const repeatMode = $derived(canRepeat ? playerStore.repeat : 'off');
+  const repeatOn = $derived(repeatMode !== 'off');
+  const repeatLabel = $derived(
+    repeatMode === 'one' ? 'Repeat one' : repeatMode === 'all' ? 'Repeat all' : 'Repeat off'
   );
 
   // Not while the music plays on another device: the speed is this device's own (see
@@ -238,7 +252,7 @@
   {:else}
     <!-- Naked solid glyphs, no disc and no hover wash (a translucent circle reads as a smudge on
        artwork); feedback is press-scale on the glyph itself. Evenly spread, like iOS. Below 300px
-       inline width, hide the balancing spacer and scale controls to 44px/56px (188px total). -->
+       inline width, scale controls to 44px/56px. -->
     <div class="@container mt-2 flex items-center justify-evenly" data-mh-rocker>
       {#if shuffle}
         <!-- On: a dot under the glyph (Spotify's), so the state is not colour alone, and the green
@@ -321,11 +335,36 @@
         <FastForward class="size-8 @max-[300px]:size-[28px]" fill="currentColor" />
       </Button>
       {#if shuffle}
-        <span
-          class="size-11 @max-[300px]:hidden"
-          aria-hidden="true"
-          data-mh-decor="transport-spacer"
-        ></span>
+        <Button
+          variant="ghost"
+          size="icon"
+          class={cn(
+            transportGlyphClass,
+            'relative size-11 disabled:opacity-30 @max-[300px]:size-[44px]',
+            repeatOn &&
+              'text-[var(--np-liked,var(--primary))] hover:text-[var(--np-liked,var(--primary))]'
+          )}
+          onclick={(e) => {
+            blurAfterPointerClick(e);
+            if (isActive) playerStore.cycleRepeat();
+          }}
+          disabled={!canRepeat}
+          aria-label={repeatLabel}
+          aria-pressed={repeatOn}
+          title={repeatLabel}
+        >
+          {#if repeatMode === 'one'}
+            <Repeat1 class="size-6 @max-[300px]:size-[24px]" />
+          {:else}
+            <Repeat class="size-6 @max-[300px]:size-[24px]" />
+          {/if}
+          {#if repeatOn}
+            <span
+              aria-hidden="true"
+              class="absolute bottom-0.5 left-1/2 size-1 -translate-x-1/2 rounded-full bg-current"
+            ></span>
+          {/if}
+        </Button>
       {/if}
     </div>
   {/if}

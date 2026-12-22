@@ -100,6 +100,8 @@ export async function preloadPlayerLibraryDeps(): Promise<void> {
 /** How the loaded song replaced the one before: a step forward or back through the queue, or any other change. */
 export type TrackStep = 'next' | 'previous' | 'swap';
 
+export type RepeatMode = 'off' | 'all' | 'one';
+
 export interface PlayerSong {
   id: number;
   title: string;
@@ -164,6 +166,11 @@ let queueIndex = $state(-1);
  * (an agent's "play these in order", a shelf) plays in its own order unless asked to shuffle.
  */
 let shuffleOn = $state(false);
+/**
+ * Repeat mode for the current local queue: `'off'` advances sequentially and hands off to radio at
+ * the tail, `'all'` wraps back to index 0, and `'one'` loops the current track in place.
+ */
+let repeatMode = $state<RepeatMode>('off');
 /**
  * The list the shuffled queue was made from, in its own order: what turning shuffle off goes back
  * to. Null when that order is not known here (a reload, a session picked up from another device);
@@ -517,8 +524,18 @@ function syncNativeQueue() {
   if (!native) return;
   untrack(() => {
     native.setCommands(remoteAvailable('next'), remoteAvailable('previous'));
-    const upcoming = queueIndex >= 0 ? queue.slice(queueIndex + 1) : [];
-    native.setUpcoming(upcoming.slice(0, NATIVE_UPCOMING).map(nativeTrack));
+    native.setRepeatMode(repeatMode);
+    const upcoming: PlayerSong[] = [];
+    if (queueIndex >= 0 && queue.length > 0) {
+      if (repeatMode === 'all') {
+        for (let offset = 1; offset <= NATIVE_UPCOMING; offset++) {
+          upcoming.push(queue[(queueIndex + offset) % queue.length]);
+        }
+      } else {
+        upcoming.push(...queue.slice(queueIndex + 1, queueIndex + 1 + NATIVE_UPCOMING));
+      }
+    }
+    native.setUpcoming(upcoming.map(nativeTrack));
   });
 }
 
@@ -654,6 +671,14 @@ function cameRoundToStart(el: PlayerAudio): boolean {
 /** The song played to its end: what an `ended` event would have meant. */
 function songFinished(el: PlayerAudio) {
   lastPlayedPosition = 0; // where the element is now, so the jump is not seen twice
+  if (repeatMode === 'one' && currentSong) {
+    // Web `<audio>` already runs with `loop = true`, so keep playback flowing from 0:00.
+    currentTime = 0;
+    updatePositionState();
+    reportPlay(currentSong);
+    sync?.changed();
+    return;
+  }
   sourceFinished = true;
   if (!canAdvance()) {
     localPause();
@@ -1662,6 +1687,12 @@ function nextTrack(skip: SkipPress | null = null) {
     advance();
     return;
   }
+  if (repeatMode === 'all' && queue.length > 0) {
+    if (skip) recordSkip(skip);
+    queueIndex = 0;
+    void loadAndPlay(queue[0], 'next');
+    return;
+  }
   // At the tail. This is the path a one-track album takes: nothing follows it in the queue, so the
   // station is what keeps the music going instead of the bar going silent.
   const from = queueIndex;
@@ -1692,10 +1723,19 @@ function advance() {
 /** True while there is either a queued track ahead or a station able to supply one. */
 function canAdvance(): boolean {
   if (queueIndex < 0) return false;
+  if (repeatMode === 'all' && queue.length > 0) return true;
   return (
     queueIndex < queue.length - 1 ||
     (!offlineStore.active && radioSeedId !== null && !radioExhausted)
   );
+}
+
+/** Cycle Repeat Off -> Repeat All -> Repeat One -> Repeat Off for the local queue. */
+function cycleRepeat() {
+  if (remoteView() || queueIndex < 0) return;
+  repeatMode = repeatMode === 'off' ? 'all' : repeatMode === 'all' ? 'one' : 'off';
+  refreshActionHandlers();
+  if (repeatMode === 'off') maybePrefetchRadio();
 }
 
 /**
@@ -1911,6 +1951,7 @@ function radioSeedFor(song: PlayerSong): number | null {
 
 /** Fetch the next batch before the queue actually runs out, so no gap is heard. */
 function maybePrefetchRadio() {
+  if (repeatMode !== 'off') return;
   if (queue.length - 1 - queueIndex <= RADIO_PREFETCH_AT) void topUpRadio();
 }
 
@@ -2201,6 +2242,7 @@ function stop() {
   queueIndex = -1;
   queuedBlock = NO_QUEUED;
   shuffleOn = false;
+  repeatMode = 'off';
   unshuffledQueue = null;
   radioSeedId = null;
   radioExhausted = false;
@@ -2282,6 +2324,7 @@ function composePlaybackSnapshot(): PlaybackSnapshot | null {
     radioSeedId,
     radioExhausted,
     shuffle: shuffleOn,
+    repeat: repeatMode,
     miniPlayerDismissed,
     savedAt: Date.now(),
     ...(queuedCount(queueIndex, queuedBlock) > 0
@@ -2413,6 +2456,7 @@ function restorePlayback(userId: string) {
   radioExhausted = snapshot.radioExhausted;
   // The list's own order is not kept across a reload: shuffle stays on, and off keeps this order.
   shuffleOn = snapshot.shuffle;
+  repeatMode = snapshot.repeat;
   unshuffledQueue = null;
   miniPlayerDismissed = snapshot.miniPlayerDismissed;
   setVolume(snapshot.volume);
@@ -2767,7 +2811,9 @@ export const playerStore = {
    */
   previewStep(step: 'next' | 'previous'): PlayerSong | null {
     if (!queueEditable()) return null;
-    if (step === 'next') return queue[queueIndex + 1] ?? null;
+    if (step === 'next') {
+      return queue[queueIndex + 1] ?? (repeatMode === 'all' ? (queue[0] ?? null) : null);
+    }
     return previousAction(audioEl?.currentTime ?? currentTime, queueIndex) === 'previous'
       ? queue[queueIndex - 1]
       : null;
@@ -2782,6 +2828,17 @@ export const playerStore = {
    * command to reorder it there.
    */
   get shuffleAvailable() {
+    return remoteView() === null && queueIndex >= 0;
+  },
+  /** Current repeat mode. Off while the session plays elsewhere (see below). */
+  get repeat(): RepeatMode {
+    return remoteView() ? 'off' : repeatMode;
+  },
+  /**
+   * Whether Repeat can be pressed: a queue is loaded here. Disabled while the player shows the
+   * account's session from another device because Connect sessions do not carry repeat commands.
+   */
+  get repeatAvailable(): boolean {
     return remoteView() === null && queueIndex >= 0;
   },
   /** A list's Shuffle toggle is lit: its scope's remembered setting (see {@link setShuffleFor}). */
@@ -2842,6 +2899,7 @@ export const playerStore = {
   moveOnFromRemovedSong,
   playPrevious,
   toggleShuffle,
+  cycleRepeat,
   pause,
   resume,
   retry,

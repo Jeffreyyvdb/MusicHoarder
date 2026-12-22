@@ -56,8 +56,8 @@ describe('SongTransport fluid narrow-container sizing', () => {
 
     expect(body).toContain('data-mh-rocker');
     expect(body).toContain('@container');
-    expect(body).toContain('data-mh-decor="transport-spacer"');
-    expect(body).toContain('@max-[300px]:hidden');
+    expect(body).not.toContain('data-mh-decor="transport-spacer"');
+    expect(body).toContain('aria-label="Repeat off"');
     expect(body).toContain('@max-[300px]:size-[44px]');
     expect(body).toContain('@max-[300px]:size-[56px]');
     expect(body).toContain('@max-[300px]:size-[24px]');

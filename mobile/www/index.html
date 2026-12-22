@@ -24,6 +24,9 @@
         --error-bg: #ffdad6;
         --error-fg: #93000a;
         --field: rgb(118 118 128 / 0.12);
+        --notice-bg: rgb(255 251 235 / 0.9);
+        --notice-border: rgb(253 230 138 / 0.85);
+        --notice-icon: #b45309;
       }
       @media (prefers-color-scheme: dark) {
         :root {
@@ -36,6 +39,9 @@
           --error-bg: rgb(255 105 97 / 0.18);
           --error-fg: #ffd9d6;
           --field: rgb(118 118 128 / 0.24);
+          --notice-bg: rgb(245 158 11 / 0.14);
+          --notice-border: rgb(245 158 11 / 0.34);
+          --notice-icon: #fbbf24;
         }
       }
       body {
@@ -116,11 +122,55 @@
         background: transparent;
         color: var(--tint);
       }
+      input.confirming {
+        box-shadow: inset 0 0 0 2px var(--tint);
+      }
+      input.confirming:focus-visible {
+        outline: none;
+      }
+      #local-http-notice {
+        display: flex;
+        align-items: flex-start;
+        gap: 12px;
+        margin: 4px 0 20px;
+        padding: 12px 14px;
+        border-radius: 16px;
+        background: var(--notice-bg);
+        border: 1px solid var(--notice-border);
+        text-align: left;
+      }
+      #local-http-notice .notice-icon {
+        flex: none;
+        margin-top: 2px;
+        color: var(--notice-icon);
+      }
+      #local-http-notice .notice-icon svg {
+        display: block;
+        width: 18px;
+        height: 18px;
+      }
+      #local-http-notice .notice-title {
+        margin: 0;
+        color: var(--fg);
+        font-size: 0.8125rem;
+        font-weight: 600;
+        line-height: 1.35;
+      }
+      #local-http-notice .notice-body {
+        margin: 2px 0 0;
+        color: var(--muted);
+        font-size: 0.78125rem;
+        line-height: 1.35;
+      }
       #error {
         color: var(--error);
         font-size: 0.9375rem;
         margin: 0 0 12px;
         min-height: 1.5em;
+      }
+      #local-http-notice:not([hidden]) ~ #error:empty {
+        min-height: 0;
+        margin: 0;
       }
       [hidden] {
         display: none !important;
@@ -329,11 +379,35 @@
           autocapitalize="off"
           autocorrect="off"
           spellcheck="false"
-          placeholder="music.example.com"
+          placeholder="music.example.com or http://192.168.1.50:3000"
           required
         />
+        <section id="local-http-notice" aria-label="Local network connection notice" hidden>
+          <span class="notice-icon" aria-hidden="true">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+              <path d="M7 11V7a5 5 0 0 1 9.9-1"></path>
+            </svg>
+          </span>
+          <div>
+            <p class="notice-title">Local network connection</p>
+            <p class="notice-body">
+              Traffic on your home network will not be encrypted. Only connect on networks you trust.
+            </p>
+          </div>
+        </section>
         <div id="error" role="alert" aria-live="polite"></div>
         <button id="submit" type="submit">Continue</button>
+        <button id="local-http-cancel" class="quiet" type="button" hidden>
+          Use another address
+        </button>
         <button id="cancel" class="quiet" type="button" hidden>Back</button>
       </form>
     </main>
@@ -412,11 +486,15 @@
         var offline = document.getElementById('offline');
         var form = document.getElementById('connect');
         var input = document.getElementById('address');
+        var localHttpNotice = document.getElementById('local-http-notice');
+        var localHttpCancel = document.getElementById('local-http-cancel');
         var error = document.getElementById('error');
         var submit = document.getElementById('submit');
         var cancel = document.getElementById('cancel');
         var server = null;
         var returnToDownloads = false;
+        var canReturnFromConnect = false;
+        var pendingLocalHttp = null;
         // Loaded only where there can be downloads. The rest of this page has to work without it:
         // Android serves this one file when a server cannot be reached, and no script beside it.
         var music = null;
@@ -438,14 +516,144 @@
         // Android 17 keeps the app off the phone's own network until the user allows it.
         var localNetworkBlocked = false;
 
+        function parseIpv4(host) {
+          var parts = host.split('.');
+          if (parts.length !== 4) return null;
+          var out = [];
+          for (var i = 0; i < 4; i += 1) {
+            var part = parts[i];
+            if (!/^(0|[1-9]\d{0,2})$/.test(part)) return null;
+            var value = Number(part);
+            if (value > 255) return null;
+            out.push(value);
+          }
+          return out;
+        }
+
+        function isPrivateIpv4(b0, b1) {
+          if (b0 === 10 || b0 === 127) return true;
+          if (b0 === 169 && b1 === 254) return true;
+          if (b0 === 172 && (b1 & 0xf0) === 16) return true;
+          if (b0 === 192 && b1 === 168) return true;
+          if (b0 === 100 && (b1 & 0xc0) === 64) return true;
+          return false;
+        }
+
+        function isPrivateIpv6(host) {
+          var work = host;
+          if (work.indexOf('.') !== -1) {
+            var lastColon = work.lastIndexOf(':');
+            if (lastColon < 0) return false;
+            var embedded = parseIpv4(work.slice(lastColon + 1));
+            if (!embedded) return false;
+            var hi = ((embedded[0] << 8) | embedded[1]).toString(16);
+            var lo = ((embedded[2] << 8) | embedded[3]).toString(16);
+            work = work.slice(0, lastColon + 1) + hi + ':' + lo;
+          }
+          var dc = work.indexOf('::');
+          if (dc !== -1 && work.indexOf('::', dc + 2) !== -1) return false;
+          var leftParts;
+          var rightParts;
+          if (dc !== -1) {
+            var left = work.slice(0, dc);
+            var right = work.slice(dc + 2);
+            leftParts = left ? left.split(':') : [];
+            rightParts = right ? right.split(':') : [];
+            if (leftParts.length + rightParts.length >= 8) return false;
+          } else {
+            leftParts = work.split(':');
+            rightParts = [];
+            if (leftParts.length !== 8) return false;
+          }
+          var groups = [];
+          var i;
+          for (i = 0; i < leftParts.length; i += 1) {
+            if (!/^[0-9a-f]{1,4}$/.test(leftParts[i])) return false;
+            groups.push(parseInt(leftParts[i], 16));
+          }
+          var zeros = 8 - leftParts.length - rightParts.length;
+          for (i = 0; i < zeros; i += 1) groups.push(0);
+          for (i = 0; i < rightParts.length; i += 1) {
+            if (!/^[0-9a-f]{1,4}$/.test(rightParts[i])) return false;
+            groups.push(parseInt(rightParts[i], 16));
+          }
+          if (
+            groups[0] === 0 &&
+            groups[1] === 0 &&
+            groups[2] === 0 &&
+            groups[3] === 0 &&
+            groups[4] === 0 &&
+            groups[5] === 0 &&
+            groups[6] === 0 &&
+            groups[7] === 1
+          ) {
+            return true;
+          }
+          var b0 = (groups[0] >> 8) & 0xff;
+          var b1 = groups[0] & 0xff;
+          if ((b0 & 0xfe) === 0xfc) return true;
+          if (b0 === 0xfe && (b1 & 0xc0) === 0x80) return true;
+          if (
+            groups[0] === 0 &&
+            groups[1] === 0 &&
+            groups[2] === 0 &&
+            groups[3] === 0 &&
+            groups[4] === 0 &&
+            groups[5] === 0xffff
+          ) {
+            return isPrivateIpv4((groups[6] >> 8) & 0xff, groups[6] & 0xff);
+          }
+          return false;
+        }
+
+        function isPrivateLanHost(host) {
+          var clean = (host || '').trim().toLowerCase();
+          if (clean.charAt(0) === '[' && clean.charAt(clean.length - 1) === ']') {
+            clean = clean.slice(1, -1);
+          }
+          var zone = clean.indexOf('%');
+          if (zone !== -1) clean = clean.slice(0, zone);
+          while (clean.endsWith('.')) clean = clean.slice(0, -1);
+          if (!clean || clean.charAt(0) === '.' || clean.indexOf('..') !== -1) return false;
+          if (clean === 'localhost' || clean.endsWith('.localhost')) return true;
+          if (clean.endsWith('.local')) return clean.length > '.local'.length;
+          var v4 = parseIpv4(clean);
+          if (v4) return isPrivateIpv4(v4[0], v4[1]);
+          if (clean.indexOf(':') !== -1) return isPrivateIpv6(clean);
+          return false;
+        }
+
+        function isPrivateLanHttp(raw) {
+          var text = (raw || '').trim();
+          if (!/^http:\/\//i.test(text)) return false;
+          try {
+            var parsed = new URL(text);
+            return parsed.protocol === 'http:' && isPrivateLanHost(parsed.hostname);
+          } catch (_e) {
+            return false;
+          }
+        }
+
+        function setLocalHttpConfirm(url) {
+          pendingLocalHttp = url;
+          var confirming = Boolean(url);
+          if (localHttpNotice) localHttpNotice.hidden = !confirming;
+          if (localHttpCancel) localHttpCancel.hidden = !confirming;
+          if (input && input.classList) input.classList.toggle('confirming', confirming);
+          cancel.hidden = confirming || !canReturnFromConnect;
+          submit.textContent = confirming ? 'Connect over local HTTP' : 'Continue';
+        }
+
         function showConnect(canGoBack) {
           returnToDownloads = !downloads.hidden;
+          canReturnFromConnect = Boolean(canGoBack);
           offline.hidden = true;
           downloads.hidden = true;
           if (playerEl) playerEl.hidden = true;
           main.hidden = false;
           form.hidden = false;
-          cancel.hidden = !canGoBack;
+          submit.disabled = false;
+          setLocalHttpConfirm(null);
           error.textContent = '';
           input.focus();
         }
@@ -576,7 +784,10 @@
         }
 
         var MESSAGES = {
-          invalid: 'Enter an address like music.example.com. It has to use https.',
+          invalid:
+            'Enter an address like music.example.com, or http://192.168.1.50:3000 on your local network.',
+          public_http:
+            'Public server addresses must use https. Plain http is only allowed on your local network.',
           unreachable: 'Could not reach that address. Check it, and your connection.',
           not_musichoarder: 'That address does not answer as a MusicHoarder server.',
           local_network:
@@ -584,9 +795,29 @@
           no_app: 'Open this page in the MusicHoarder app.'
         };
 
+        input.addEventListener('input', function () {
+          if (pendingLocalHttp && input.value.trim() !== pendingLocalHttp) {
+            setLocalHttpConfirm(null);
+          }
+          error.textContent = '';
+        });
+
+        if (localHttpCancel) {
+          localHttpCancel.addEventListener('click', function () {
+            setLocalHttpConfirm(null);
+            error.textContent = '';
+            input.focus();
+          });
+        }
+
         form.addEventListener('submit', function (event) {
           event.preventDefault();
           error.textContent = '';
+          var raw = input.value.trim();
+          if (isPrivateLanHttp(raw) && pendingLocalHttp !== raw) {
+            setLocalHttpConfirm(raw);
+            return;
+          }
           submit.disabled = true;
           submit.textContent = 'Connecting…';
           // On success the app loads the server, which replaces this page.
@@ -594,7 +825,7 @@
             var code = failure && failure.code;
             error.textContent = MESSAGES[code] || MESSAGES.unreachable;
             submit.disabled = false;
-            submit.textContent = 'Continue';
+            submit.textContent = pendingLocalHttp ? 'Connect over local HTTP' : 'Continue';
           });
         });
 
