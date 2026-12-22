@@ -9,6 +9,12 @@ using MusicHoarder.Api.Options;
 
 namespace MusicHoarder.Api.Audio;
 
+/// <summary>A listener's position in a song to decode.</summary>
+/// <param name="Frames">How many frames the song has, from <see cref="IPcmDecoder.CountFramesAsync"/>.</param>
+/// <param name="StartFrame">The frame the listener starts from.</param>
+/// <param name="MaxWait">How long the listener can wait for the decode to start.</param>
+public readonly record struct DecodeRequest(string Path, long Frames, long StartFrame, DecodePool Pool, TimeSpan MaxWait);
+
 /// <summary>
 /// Decodes audio files to the PCM a <see cref="WavStreamResult"/> carries: 48 kHz, stereo, signed
 /// 16-bit little-endian, whatever the source's own rate and layout.
@@ -20,20 +26,32 @@ public interface IPcmDecoder
     /// when its length cannot be read. Read from the container, so for some formats it is a few frames
     /// off what the decoder produces; the stream pads or trims to it.
     /// </summary>
-    Task<long?> CountFramesAsync(string path, CancellationToken ct);
+    /// <exception cref="TimeoutException">The server is too busy to say yet; asking again soon will do.</exception>
+    Task<long?> CountFramesAsync(string path, DecodePool pool, CancellationToken ct);
 
     /// <summary>
-    /// The decoded PCM from <paramref name="startFrame"/> to the end of the file, or null when the
-    /// server is already running as many decodes as it allows. Disposing the stream stops the
-    /// decoder. Throws when the decoder cannot be started.
+    /// The decoded PCM from the requested frame to the end of the file, or null when the server is
+    /// running as many decodes as it allows and none finished in time. Throws when the decoder cannot
+    /// be started.
     /// </summary>
-    Stream? Open(string path, long startFrame);
+    Task<Stream?> OpenAsync(DecodeRequest request, CancellationToken ct);
+}
+
+/// <summary>Runs the decodes <see cref="CachedPcmDecoder"/> asks for, one process each.</summary>
+public interface IPcmSource
+{
+    /// <inheritdoc cref="IPcmDecoder.CountFramesAsync"/>
+    Task<long?> CountFramesAsync(string path, DecodePool pool, CancellationToken ct);
+
+    /// <summary>The decodes <paramref name="pool"/> may run at once.</summary>
+    DecodeSlots Slots(DecodePool pool);
 
     /// <summary>
-    /// As <see cref="Open(string, long)"/>, drawing the decode slot from <paramref name="pool"/>. A decoder
-    /// without separate pools ignores it.
+    /// The decoded PCM from <paramref name="startFrame"/> to the end of the file. Takes over
+    /// <paramref name="slot"/>: it is given back when the stream is disposed, which stops the decoder, or
+    /// when this throws because the decoder cannot be started.
     /// </summary>
-    Stream? Open(string path, long startFrame, DecodePool pool) => Open(path, startFrame);
+    Stream Start(string path, long startFrame, DecodeSlot slot);
 }
 
 /// <summary>Which share of the decode capacity a stream draws on.</summary>
@@ -47,41 +65,139 @@ public enum DecodePool
 }
 
 /// <summary>
-/// <see cref="IPcmDecoder"/> over ffmpeg, one process per opened range.
+/// <see cref="IPcmSource"/> over ffmpeg.
 ///
 /// <para>
-/// Every range a player asks for is decoded on its own, so a range starting part-way through the file
-/// must come out bit-identical to the same samples of a decode from the start, or the joins between
+/// A song may be decoded in several pieces (see <see cref="CachedPcmDecoder"/>), so a piece starting
+/// part-way through the file must come out bit-identical to the same samples of a decode from the start, or the joins between
 /// ranges would click. ffmpeg's own seek does not guarantee that: an Opus decoder started at a page
 /// boundary takes about half a second to converge. So decoding starts <see cref="PrerollFrames"/>
 /// early and the lead-in is thrown away, after which the output matches a continuous decode exactly.
 /// </para>
 /// </summary>
-public sealed class FfmpegPcmDecoder(IOptions<MusicEnricherOptions> options, ILogger<FfmpegPcmDecoder> logger) : IPcmDecoder
+public sealed class FfmpegPcmDecoder(IOptions<MusicEnricherOptions> options, ILogger<FfmpegPcmDecoder> logger) : IPcmSource
 {
     /// <summary>One second of lead-in: comfortably past Opus's convergence, and cheap to decode.</summary>
     internal const long PrerollFrames = WavStreamResult.SampleRate;
 
+    /// <summary>
+    /// How long a listener waits for ffprobe before being told to come back. Part of
+    /// <see cref="WavStreamResult.ReplyWithin"/>.
+    /// </summary>
+    internal static readonly TimeSpan ProbeWait = TimeSpan.FromSeconds(5);
+
+    /// <summary>Longer than any listener waits, so that a file on slow storage has its answer ready for the retry.</summary>
+    private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(30);
+
     /// <summary>Frame counts by file version: a single play asks several times (one per range).</summary>
-    private readonly ConcurrentDictionary<string, long> frameCounts = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<AudioFileVersion, long> frameCounts = new();
 
-    private readonly SemaphoreSlim decodes = new(options.Value.StreamDecodeConcurrency, options.Value.StreamDecodeConcurrency);
+    // Every probe is a cold open and a few seeks on what may be network storage. As with decodes, share
+    // links have a few of their own.
+    private readonly SemaphoreSlim probes = new(8, 8);
+    private readonly SemaphoreSlim shareProbes = new(2, 2);
 
-    private readonly SemaphoreSlim shareDecodes = new(
-        Math.Min(options.Value.ShareStreamDecodeConcurrency, options.Value.StreamDecodeConcurrency),
+    /// <summary>The probes queued or running, each shared by everyone asking. Also the lock for their state.</summary>
+    private readonly Dictionary<(AudioFileVersion Version, DecodePool Pool), Probe> probing = [];
+
+    private readonly DecodeSlots decodes = new(options.Value.StreamDecodeConcurrency);
+    private readonly DecodeSlots shareDecodes = new(
         Math.Min(options.Value.ShareStreamDecodeConcurrency, options.Value.StreamDecodeConcurrency));
+
+    private sealed class Probe
+    {
+        public Task<long?> Answer = null!;
+        public int Waiting;
+        /// <summary>Goes ahead even when nobody is waiting: it is running, or someone was told to come back for it.</summary>
+        public bool Wanted;
+        public CancellationTokenSource Unwanted { get; } = new();
+    }
+
+    public async Task<long?> CountFramesAsync(string path, DecodePool pool, CancellationToken ct)
+    {
+        var version = AudioFileVersion.Of(path);
+        if (frameCounts.TryGetValue(version, out var known))
+            return known;
+
+        var key = (version, pool);
+        Probe? probe;
+        lock (probing)
+        {
+            if (!probing.TryGetValue(key, out probe))
+            {
+                probing[key] = probe = new Probe();
+                var started = probe;
+                probe.Answer = Task.Run(() => AnswerAsync(key, started), CancellationToken.None);
+            }
+            probe.Waiting++;
+        }
+
+        var timedOut = false;
+        try
+        {
+            return await probe.Answer.WaitAsync(ProbeWait, ct);
+        }
+        catch (TimeoutException)
+        {
+            timedOut = true;
+            throw;
+        }
+        finally
+        {
+            lock (probing)
+            {
+                probe.Wanted |= timedOut;
+                if (--probe.Waiting == 0 && !probe.Wanted)
+                {
+                    Forget(key, probe);
+                    probe.Unwanted.Cancel();
+                }
+            }
+        }
+    }
+
+    private async Task<long?> AnswerAsync((AudioFileVersion Version, DecodePool Pool) key, Probe probe)
+    {
+        var gate = key.Pool == DecodePool.Share ? shareProbes : probes;
+        try
+        {
+            await gate.WaitAsync(probe.Unwanted.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return null; // to nobody
+        }
+        try
+        {
+            lock (probing)
+            {
+                if (probe.Unwanted.IsCancellationRequested)
+                    return null;
+                probe.Wanted = true;
+            }
+            return await RunProbeAsync(key.Version);
+        }
+        finally
+        {
+            gate.Release();
+            lock (probing)
+                Forget(key, probe);
+        }
+    }
+
+    private void Forget((AudioFileVersion, DecodePool) key, Probe probe)
+    {
+        if (probing.TryGetValue(key, out var current) && current == probe)
+            probing.Remove(key);
+    }
 
     /// <summary>
     /// Asks ffprobe, since ffmpeg does the decoding: for Ogg Opus its duration less the encoder's
     /// pre-skip is exactly what ffmpeg decodes, where TagLib reads it 312 frames short.
     /// </summary>
-    public async Task<long?> CountFramesAsync(string path, CancellationToken ct)
+    private async Task<long?> RunProbeAsync(AudioFileVersion version)
     {
-        var info = new FileInfo(path);
-        var key = string.Join('|', path, info.Length, info.LastWriteTimeUtc.Ticks);
-        if (frameCounts.TryGetValue(key, out var known))
-            return known;
-
+        var path = version.Path;
         var psi = new ProcessStartInfo(FfprobePath(options.Value))
         {
             RedirectStandardOutput = true,
@@ -100,8 +216,7 @@ public sealed class FfmpegPcmDecoder(IOptions<MusicEnricherOptions> options, ILo
         try
         {
             using var process = Process.Start(psi)!;
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(TimeSpan.FromSeconds(10));
+            using var timeout = new CancellationTokenSource(ProbeTimeout);
             var stdout = process.StandardOutput.ReadToEndAsync(timeout.Token);
             var stderr = process.StandardError.ReadToEndAsync(timeout.Token);
             try
@@ -110,10 +225,7 @@ public sealed class FfmpegPcmDecoder(IOptions<MusicEnricherOptions> options, ILo
             }
             catch (OperationCanceledException)
             {
-                try { process.Kill(entireProcessTree: true); }
-                catch (InvalidOperationException) { } // exited meanwhile
-                if (ct.IsCancellationRequested)
-                    throw;
+                Kill(process);
                 logger.LogWarning("ffprobe took too long reading {Path}", LogSanitizer.ForLog(path));
                 return null;
             }
@@ -125,7 +237,7 @@ public sealed class FfmpegPcmDecoder(IOptions<MusicEnricherOptions> options, ILo
             {
                 if (frameCounts.Count > 4096)
                     frameCounts.Clear();
-                frameCounts[key] = frames.Value;
+                frameCounts[version] = frames.Value;
             }
             return frames;
         }
@@ -182,13 +294,20 @@ public sealed class FfmpegPcmDecoder(IOptions<MusicEnricherOptions> options, ILo
         return string.IsNullOrEmpty(directory) ? name : Path.Combine(directory, name);
     }
 
-    public Stream? Open(string path, long startFrame) => Open(path, startFrame, DecodePool.Library);
-
-    public Stream? Open(string path, long startFrame, DecodePool pool)
+    /// <summary>
+    /// Not the whole process tree: neither tool starts children, and looking for them reads the stat file
+    /// of every process on the machine, which throws and catches an exception for each one that exits meanwhile.
+    /// </summary>
+    private static void Kill(Process process)
     {
-        var decodes = pool == DecodePool.Share ? shareDecodes : this.decodes;
-        if (!decodes.Wait(0))
-            return null;
+        try { process.Kill(); }
+        catch (InvalidOperationException) { } // exited meanwhile
+    }
+
+    public DecodeSlots Slots(DecodePool pool) => pool == DecodePool.Share ? shareDecodes : decodes;
+
+    public Stream Start(string path, long startFrame, DecodeSlot slot)
+    {
         var preroll = Math.Min(startFrame, PrerollFrames);
         var ffmpeg = string.IsNullOrWhiteSpace(options.Value.FfmpegPath) ? "ffmpeg" : options.Value.FfmpegPath;
         var psi = new ProcessStartInfo(ffmpeg)
@@ -209,11 +328,11 @@ public sealed class FfmpegPcmDecoder(IOptions<MusicEnricherOptions> options, ILo
         catch (Win32Exception ex)
         {
             process.Dispose();
-            decodes.Release();
+            slot.Dispose();
             throw new InvalidOperationException(
                 $"ffmpeg not found ('{ffmpeg}'). Put it on PATH or set MusicEnricher:FfmpegPath.", ex);
         }
-        return new DecoderStream(process, preroll * WavStreamResult.BlockAlign, path, logger, decodes);
+        return new DecoderStream(process, preroll * WavStreamResult.BlockAlign, path, logger, slot);
     }
 
     /// <summary>ffmpeg arguments for decoding <paramref name="path"/> from <paramref name="seekFrame"/>.</summary>
@@ -240,7 +359,7 @@ public sealed class FfmpegPcmDecoder(IOptions<MusicEnricherOptions> options, ILo
     }
 
     /// <summary>ffmpeg's stdout, less the pre-roll; disposing it stops ffmpeg.</summary>
-    private sealed class DecoderStream(Process process, long prerollBytes, string path, ILogger logger, SemaphoreSlim slot) : Stream
+    private sealed class DecoderStream(Process process, long prerollBytes, string path, ILogger logger, DecodeSlot slot) : Stream
     {
         private readonly Stream output = process.StandardOutput.BaseStream;
         // Drained all along: a full stderr pipe would stall ffmpeg.
@@ -289,7 +408,7 @@ public sealed class FfmpegPcmDecoder(IOptions<MusicEnricherOptions> options, ILo
                 // Still running means the range was served or the listener went away: not a failure.
                 var stopped = !process.HasExited;
                 if (stopped)
-                    process.Kill(entireProcessTree: true);
+                    Kill(process);
                 await process.WaitForExitAsync();
                 var errors = (await stderr).Trim();
                 if (!stopped && process.ExitCode != 0)
@@ -303,7 +422,7 @@ public sealed class FfmpegPcmDecoder(IOptions<MusicEnricherOptions> options, ILo
             finally
             {
                 process.Dispose();
-                slot.Release();
+                slot.Dispose();
             }
         }
 

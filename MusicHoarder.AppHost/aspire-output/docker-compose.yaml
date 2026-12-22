@@ -98,6 +98,7 @@ services:
       MusicEnricher__EnableBuildNeedsReview: "${ENABLE_BUILD_NEEDS_REVIEW:-false}"
       MusicEnricher__AutoScanIntervalMinutes: "${AUTO_SCAN_INTERVAL_MINUTES:-15}"
       MusicEnricher__ScanSettleSeconds: "${SCAN_SETTLE_SECONDS:-60}"
+      MusicEnricher__StreamDecodeCacheMaxMegabytes: "${STREAM_CACHE_MAX_MB:-8192}"
     expose:
       - "${API_PORT}"
     volumes:

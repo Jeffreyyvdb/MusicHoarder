@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
@@ -1350,7 +1351,16 @@ public static class SongsEndpoints
                 return AudioFileNotFound(sourcePath, destinationPath, includePaths);
 
             // A body that stays generic: the share endpoints serve this to anonymous callers.
-            var frames = await decoder.CountFramesAsync(wavPath, ct);
+            var asked = Stopwatch.GetTimestamp();
+            long? frames;
+            try
+            {
+                frames = await decoder.CountFramesAsync(wavPath, decodePool, ct);
+            }
+            catch (TimeoutException)
+            {
+                return StreamBusyResult.Instance;
+            }
             if (frames is not > 0)
                 return Results.Problem(
                     detail: "The server could not read this track to convert it.",
@@ -1359,7 +1369,10 @@ public static class SongsEndpoints
                 return Results.Problem(
                     detail: "This track is too long to convert for playback.",
                     statusCode: StatusCodes.Status422UnprocessableEntity);
-            return new WavStreamResult(wavPath, frames.Value, decoder, decodePool);
+            return new WavStreamResult(wavPath, frames.Value, decoder, decodePool)
+            {
+                MaxWait = WavStreamResult.ReplyWithin - Stopwatch.GetElapsedTime(asked),
+            };
         }
 
         var opened = await RunMediaIoAsync(

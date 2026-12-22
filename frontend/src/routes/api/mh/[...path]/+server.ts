@@ -40,6 +40,12 @@ async function proxy(
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), isLongRunning ? 240_000 : 10_000);
 
+  // A client that leaves before the headers arrive takes its read with it, so a skipped track does
+  // not keep the API working. A write is left to finish: the page that sent it may just have closed.
+  const signal = shouldForwardBody
+    ? controller.signal
+    : AbortSignal.any([controller.signal, request.signal]);
+
   let response: Response;
   try {
     response = await fetch(target, {
@@ -52,7 +58,7 @@ async function proxy(
       // the full-res image server-side and re-streaming it through this process — while also
       // dropping the upstream Cache-Control that lets the browser cache the redirect.
       redirect: 'manual',
-      signal: controller.signal
+      signal
     });
   } catch {
     return new Response(null, { status: 504 });
