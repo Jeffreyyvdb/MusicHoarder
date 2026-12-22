@@ -151,8 +151,10 @@
       class={cn(
         'text-nav-count rounded-full border px-1.5 py-px font-normal tabular-nums',
         isActive ? 'bg-foreground/10 border-transparent' : 'border-separator text-muted-foreground'
-      )}>{typeof tab.count === 'number' ? tab.count.toLocaleString() : tab.count}</span
+      )}
     >
+      {typeof tab.count === 'number' ? tab.count.toLocaleString() : tab.count}
+    </span>
   {/if}
 {/snippet}
 

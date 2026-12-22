@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO.Abstractions;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -922,6 +923,7 @@ public static class SongsEndpoints
         MusicHoarderDbContext db,
         ILyricsTranscriptionService transcriber,
         TranscriptionAudioBudget budget,
+        IOptions<MusicEnricherOptions> options,
         CancellationToken ct)
     {
         if (!await transcriber.IsAvailableAsync(ct))
@@ -967,7 +969,7 @@ public static class SongsEndpoints
             {
                 if (song.LyricsStatus == LyricsStatus.Instrumental)
                     return false;
-                applied = LyricsResync.Apply(song, result, wordsStamp);
+                applied = LyricsResync.Apply(song, result, wordsStamp, options.Value.StorageMode);
                 return true;
             }, ct);
             if (applied is not { } stored)
@@ -1110,7 +1112,8 @@ public static class SongsEndpoints
         }
     }
 
-    private static async Task<IResult> SetPreferredLyrics(int id, string? source, MusicHoarderDbContext db, CancellationToken ct)
+    internal static async Task<IResult> SetPreferredLyrics(
+        int id, string? source, MusicHoarderDbContext db, IOptions<MusicEnricherOptions> options, CancellationToken ct)
     {
         PreferredLyricsSource? parsed = source?.Trim().ToLowerInvariant() switch
         {
@@ -1130,12 +1133,7 @@ public static class SongsEndpoints
 
         // Promote the choice into the file too: re-tag the built destination so external players
         // (Navidrome, etc.) embed the chosen lyrics. Only when the choice actually changed.
-        var retagQueued = false;
-        if (changed && song.LibraryBuildStatus == LibraryBuildStatus.Done)
-        {
-            song.RequeueForRetag();
-            retagQueued = true;
-        }
+        var retagQueued = changed && song.RequeueForLyricsRetag(options.Value.StorageMode);
         await db.SaveChangesAsync(ct);
 
         return Results.Ok(new
@@ -1365,7 +1363,16 @@ public static class SongsEndpoints
                 return AudioFileNotFound(sourcePath, destinationPath, includePaths);
 
             // A body that stays generic: the share endpoints serve this to anonymous callers.
-            var frames = await decoder.CountFramesAsync(wavPath, ct);
+            var asked = Stopwatch.GetTimestamp();
+            long? frames;
+            try
+            {
+                frames = await decoder.CountFramesAsync(wavPath, decodePool, ct);
+            }
+            catch (TimeoutException)
+            {
+                return StreamBusyResult.Instance;
+            }
             if (frames is not > 0)
                 return Results.Problem(
                     detail: "The server could not read this track to convert it.",
@@ -1374,7 +1381,10 @@ public static class SongsEndpoints
                 return Results.Problem(
                     detail: "This track is too long to convert for playback.",
                     statusCode: StatusCodes.Status422UnprocessableEntity);
-            return new WavStreamResult(wavPath, frames.Value, decoder, decodePool);
+            return new WavStreamResult(wavPath, frames.Value, decoder, decodePool)
+            {
+                MaxWait = WavStreamResult.ReplyWithin - Stopwatch.GetElapsedTime(asked),
+            };
         }
 
         var opened = await RunMediaIoAsync(

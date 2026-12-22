@@ -74,9 +74,9 @@
       >
         {#snippet trailing()}
           <span class="flex items-center gap-2">
-            <span class={cn('text-body tabular-nums', card.valueTone || 'text-muted-foreground')}
-              >{card.value.toLocaleString()}</span
-            >
+            <span class={cn('text-body tabular-nums', card.valueTone || 'text-muted-foreground')}>
+              {card.value.toLocaleString()}
+            </span>
             <span class="flex w-5 justify-end">
               {#if active === card.id}
                 <Check class="text-primary size-5" strokeWidth={2.5} aria-hidden="true" />
@@ -104,9 +104,11 @@
         <span class={cn('grid size-[29px] shrink-0 place-items-center rounded-[7px]', card.tone)}>
           <Icon class="size-[18px]" aria-hidden="true" />
         </span>
-        <span class={cn('shrink-0 text-xl leading-none font-semibold tabular-nums', card.valueTone)}
-          >{card.value.toLocaleString()}</span
+        <span
+          class={cn('shrink-0 text-xl leading-none font-semibold tabular-nums', card.valueTone)}
         >
+          {card.value.toLocaleString()}
+        </span>
         <span class="min-w-0">
           <span class="text-nav block truncate font-medium">{card.label}</span>
           <span class="text-muted-foreground text-nav-xs block truncate">{card.sub}</span>

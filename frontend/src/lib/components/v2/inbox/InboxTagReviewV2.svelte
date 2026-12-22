@@ -607,10 +607,10 @@
             {#snippet detail()}
               {@render statusDot(decided ? 'info' : r.tint)}
               <span class="min-w-0 truncate">
-                {decided ? 'Skipped' : r.label}<span class="md:hidden"
-                  >{info.subtitle ? ` · ${info.subtitle}` : ''}</span
-                ></span
-              >
+                {decided ? 'Skipped' : r.label}<span class="md:hidden">
+                  {info.subtitle ? ` · ${info.subtitle}` : ''}
+                </span>
+              </span>
             {/snippet}
           </InboxQueueRow>
         {/each}
@@ -683,8 +683,10 @@
       <Button
         variant="ghost"
         class="text-destructive-text h-11 shrink-0 rounded-full md:h-7"
-        onclick={() => (error = null)}>Dismiss</Button
+        onclick={() => (error = null)}
       >
+        Dismiss
+      </Button>
     </div>
   {/if}
 {/snippet}
@@ -918,9 +920,9 @@
         <div class="space-y-4 px-4 py-4 @min-[36rem]:px-6">
           <div class="flex items-baseline gap-2">
             <span class="text-foreground text-nav font-semibold">Candidates</span>
-            <span class="text-muted-foreground text-[0.71875rem]"
-              >Pick a provider's answer, or override fields below.</span
-            >
+            <span class="text-muted-foreground text-[0.71875rem]">
+              Pick a provider's answer, or override fields below.
+            </span>
           </div>
           <CandidateGrid
             {candidates}
@@ -933,9 +935,9 @@
 
           <div class="flex items-baseline gap-2 pt-1">
             <span class="text-foreground text-nav font-semibold">Tags to write</span>
-            <span class="text-muted-foreground text-[0.71875rem]"
-              >Embedded tags → what we'll write.</span
-            >
+            <span class="text-muted-foreground text-[0.71875rem]">
+              Embedded tags → what we'll write.
+            </span>
           </div>
           <!-- A narrow pane gets the grouped form; on this white pane its cells take the fill
              the path cards use, or the group would not show. -->
@@ -1049,8 +1051,10 @@
             variant="outline"
             onclick={handleSkip}
             busy={actionLoading}
-            data-queue-focus="skip">Skip</Button
+            data-queue-focus="skip"
           >
+            Skip
+          </Button>
           <Button
             onclick={handleAccept}
             disabled={acceptBlocked}
@@ -1084,9 +1088,9 @@
   description="Approves every track whose top match is at or above the chosen confidence, applying its winning candidate. This writes to the library and can’t be undone in bulk."
 >
   {#snippet leading()}
-    <BottomSheet.Action busy={actionLoading} onclick={() => (bulkOpen = false)}
-      >Cancel</BottomSheet.Action
-    >
+    <BottomSheet.Action busy={actionLoading} onclick={() => (bulkOpen = false)}>
+      Cancel
+    </BottomSheet.Action>
   {/snippet}
   {#snippet trailing()}
     <BottomSheet.Action

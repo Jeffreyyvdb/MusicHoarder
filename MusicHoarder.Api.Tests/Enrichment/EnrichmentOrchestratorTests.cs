@@ -985,6 +985,36 @@ public class EnrichmentOrchestratorTests
         Assert.Equal("/dest/Some Song.mp3", saved.PreviousDestinationPath);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HostedStorage_NewLyricsKeepABuiltSongInTheLibrary(bool recheck)
+    {
+        await using var db = CreateDb();
+        var song = AddPendingSong(db);
+        song.EnrichmentStatus = EnrichmentStatus.Matched;
+        song.AudioAssetId = 7;
+        song.MarkBuiltInPlace();
+        if (recheck)
+            song.ApplyLyricsResult(null, "Hello", instrumental: false);
+        await db.SaveChangesAsync();
+
+        var opts = CreateOptions();
+        opts.Value.StorageMode = StorageMode.Hosted;
+        var lrcLib = new StubLrcLibService(_ =>
+            Task.FromResult<LyricsResult?>(new LyricsResult("[00:00.00]Hello", "Hello", false, 99)));
+        var orchestrator = CreateOrchestratorWithProviders(db, [], opts, lrcLibService: lrcLib);
+
+        Assert.True(recheck
+            ? await orchestrator.RecheckLyricsForSongAsync(song.Id)
+            : await orchestrator.FetchLyricsForSongAsync(song.Id));
+
+        db.ChangeTracker.Clear();
+        var saved = await db.Songs.SingleAsync();
+        Assert.Equal("[00:00.00]Hello", saved.SyncedLyrics);
+        Assert.True(saved.IsBuilt);
+    }
+
     [Fact]
     public async Task FetchLyrics_ReportsNothingAndLeavesTheBuildAloneWhenTheSongNoLongerNeededIt()
     {

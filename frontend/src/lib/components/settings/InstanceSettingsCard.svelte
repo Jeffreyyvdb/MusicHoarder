@@ -26,6 +26,7 @@
     groupSettings,
     initialDrafts,
     isEditable,
+    keySourceOf,
     labelOf,
     problemsFor,
     splitErrors,
@@ -402,18 +403,29 @@
   {/snippet}
   {#if draft}
     {#if s.kind === 'secret'}
-      <FieldRow
-        label={labelOf(s.key)}
-        for={id}
-        error={errors}
-        hint={draft.clear
-          ? 'Removed when you save.'
-          : problemKeys.has(s.key)
-            ? 'Saved value ignored. Replace or remove it.'
-            : s.hasValue
-              ? 'Set. Enter a new value to replace it.'
-              : 'Not set.'}
-      >
+      <FieldRow label={labelOf(s.key)} for={id} error={errors}>
+        {#snippet hint()}
+          {@const source = keySourceOf(s.key)}
+          {#if draft.clear}
+            Removed when you save.
+          {:else if problemKeys.has(s.key)}
+            Saved value ignored. Replace or remove it.
+          {:else if s.hasValue}
+            Set. Enter a new value to replace it.
+          {:else}
+            Not set.
+            {#if source}
+              <a
+                href={source.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                class="mh-inline-link mh-inline-link-touch"
+              >
+                {source.label}
+              </a>. {source.note}
+            {/if}
+          {/if}
+        {/snippet}
         {#snippet control({ describedBy, invalid })}
           <div class="flex items-center gap-2">
             <Input
@@ -551,8 +563,10 @@
           <span
             class="text-body md:text-sm {changed && !isSaving
               ? 'text-primary'
-              : 'text-muted-foreground-dim'}">Save</span
+              : 'text-muted-foreground-dim'}"
           >
+            Save
+          </span>
           {#snippet trailing()}
             {#if saving === group.id}
               <Loader2 class="text-muted-foreground size-4 animate-spin" aria-hidden="true" />

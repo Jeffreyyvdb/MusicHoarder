@@ -80,9 +80,9 @@
                       {/if}
                     </div>
                   {/if}
-                  <span class={cn(cell.value.length > 18 && 'text-nav-xs font-mono')}
-                    >{cell.value}</span
-                  >
+                  <span class={cn(cell.value.length > 18 && 'text-nav-xs font-mono')}>
+                    {cell.value}
+                  </span>
                 </div>
               {/if}
             </Table.Cell>

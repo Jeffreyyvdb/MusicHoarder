@@ -85,4 +85,38 @@ describe('API proxy', () => {
       )
     );
   });
+
+  it('cancels a read whose client left before the headers arrived, but lets a write finish', async () => {
+    for (const [method, cancelled] of [
+      ['GET', true],
+      ['POST', false]
+    ] as const) {
+      const client = new AbortController();
+      const upstream = Promise.withResolvers<AbortSignal>();
+      const answer = Promise.withResolvers<Response>();
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((_target: string, init: RequestInit) => {
+          init.signal!.addEventListener('abort', () => answer.reject(init.signal!.reason));
+          upstream.resolve(init.signal!);
+          return answer.promise;
+        })
+      );
+      const url = new URL('http://app.test/api/mh/songs/1/stream');
+      const handle = GET as unknown as (e: unknown) => Promise<Response>;
+      const response = handle({
+        request: new Request(url, { method, signal: client.signal }),
+        params: { path: 'songs/1/stream' },
+        url,
+        locals: {}
+      });
+
+      const signal = await upstream.promise;
+      expect(signal.aborted).toBe(false);
+      client.abort();
+      expect(signal.aborted).toBe(cancelled);
+      answer.resolve(new Response('done'));
+      expect((await response).status).toBe(cancelled ? 504 : 200);
+    }
+  });
 });

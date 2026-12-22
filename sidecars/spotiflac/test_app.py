@@ -174,11 +174,9 @@ class FailureClassificationTests(unittest.TestCase):
             "tidal: [tidal] UNAVAILABLE: no Tidal APIs configured",
             "[tidal] TRACK_NOT_FOUND: Track not found for: https://relay.example/v2/track?token=secret",
             "Track not available: HTTP 503: Provider temporarily unavailable",
-            "Track not available: HTTP 403 Forbidden (Just a moment...)",
-            "Track not available: verification paused after a failed attempt — next try in 5 min",
+            "Track not available: HTTP 403 for https://www.qobuz.com/us-en/search/tracks/x",
             "No TIDAL mirror returned a usable download payload: HTTP 502",
             "Quality HI_RES failed without confirmation that the requested tier is unavailable | timeout",
-            "Signed session bootstrap failed: Cloudflare challenge",
             "Rate limited — retry after 30s",
         ]
         for msg in outage_messages:
@@ -194,6 +192,57 @@ class FailureClassificationTests(unittest.TestCase):
                 self.assertNotIn("503", res["error"])
                 self.assertNotIn("403", res["error"])
                 self.assertNotIn("secret", res["error"])
+
+    def test_session_failures_map_to_unavailable(self) -> None:
+        # The first five are verbatim shapes from a real outage: the gateway's bot check stopped
+        # issuing tokens, so nothing was tried against any track.
+        session_messages = [
+            "All Qobuz download providers failed: zarz-v2@6: verification paused after a failed attempt — "
+            "next try in 3 h 59 min",
+            "No TIDAL download source returned a usable payload | LOSSLESS API attempt 1: verification paused "
+            "after a failed attempt — next try in 5 min; LOSSLESS mirror attempt 1: No TIDAL mirror returned a "
+            "usable download payload",
+            "Turnstile token not obtained after 3 attempts",
+            "Bridge timeout for session.signedFetch",
+            "VERIFY_REQUIRED",
+            "Client error '403 Forbidden' for url 'https://gateway.example/v2/bootstrap'",
+            "Track not available: HTTP 403 Forbidden (Just a moment...)",
+            "Signed session bootstrap failed: Cloudflare challenge",
+        ]
+        for msg in session_messages:
+            for outcome in (
+                sidecar._AcquireOutcome(failures=[sidecar._ProviderFailure("tidal", msg)]),
+                sidecar._AcquireOutcome(unexpected_error=msg),
+            ):
+                with self.subTest(msg=msg, unexpected=outcome.unexpected_error is not None):
+                    res = sidecar._classify_acquire_failure("https://open.spotify.com/track/abc", outcome)
+                    self.assertEqual(res, {"status": "unavailable", "error": "provider session unavailable"})
+
+    def test_one_provider_without_a_session_makes_the_whole_acquire_unavailable(self) -> None:
+        # Whatever the other provider said, the one behind the broken session was never asked, so
+        # neither not_found nor a counted error would be true.
+        paused = sidecar._ProviderFailure("tidal", "verification paused after a failed attempt — next try in 5 min")
+        for other in (
+            "Track not available: No verified Qobuz track match found",
+            "Wrong track: different recording: asked for ISRC AAAAA0000001, got AAAAA0000002",
+            "zarz-v2@6: HTTP 503: Upstream request failed",
+            "Track not available: HTTP 403 for https://www.qobuz.com/us-en/search/tracks/x",
+        ):
+            with self.subTest(other=other):
+                outcome = sidecar._AcquireOutcome(
+                    failures=[sidecar._ProviderFailure("qobuz", other), paused], services_count=2
+                )
+                res = sidecar._classify_acquire_failure("https://open.spotify.com/track/abc", outcome)
+                self.assertEqual(res["status"], "unavailable")
+
+    def test_track_and_artist_names_do_not_look_like_a_session_failure(self) -> None:
+        for name in ("Turnstile - Holiday", "Just a Moment", "Captcha"):
+            with self.subTest(name=name):
+                outcome = sidecar._AcquireOutcome(
+                    failures=[sidecar._ProviderFailure("tidal", f"Wrong track: got '{name}'")]
+                )
+                res = sidecar._classify_acquire_failure("https://open.spotify.com/track/abc", outcome)
+                self.assertNotEqual(res["status"], "unavailable")
 
     def test_missing_search_query_maps_to_error_not_not_found(self) -> None:
         outcome = sidecar._AcquireOutcome(
@@ -292,9 +341,11 @@ class HealthEndpointTests(unittest.TestCase):
         self._orig_qobuz = sidecar.QOBUZ_LOCAL_API_URL
         sidecar.TIDAL_CUSTOM_API = None
         sidecar.QOBUZ_LOCAL_API_URL = None
+        sidecar._gateway_session_broken = False
 
     def tearDown(self) -> None:
         sidecar._probe_cache = None
+        sidecar._gateway_session_broken = False
         sidecar.TIDAL_CUSTOM_API = self._orig_tidal
         sidecar.QOBUZ_LOCAL_API_URL = self._orig_qobuz
 
@@ -397,6 +448,89 @@ class HealthEndpointTests(unittest.TestCase):
         self.assertEqual(body["status"], "unhealthy")
         self.assertEqual(body["providers"], [])
         self.assertEqual(body["unhealthy_providers"], {"qobuz": "HTTP 503", "tidal": "HTTP 503"})
+
+    def _acquire(self, outcome: Any) -> dict[str, Any]:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = os.path.realpath(tmp)
+
+            def fake_run(_req, _services, output_path):
+                if outcome.ok:
+                    Path(output_path).write_bytes(b"fLaC")
+                return outcome
+
+            async def _call():
+                transport = httpx.ASGITransport(app=sidecar.app)
+                async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                    return await client.post(
+                        "/acquire",
+                        json={
+                            "spotify_url": "https://open.spotify.com/track/4u7EnebtmKWzUH433cf5Qv",
+                            "output_dir": root,
+                            "filename_stem": "abc",
+                        },
+                    )
+
+            with (
+                mock.patch.object(sidecar, "STAGING_ROOT", root),
+                mock.patch.object(sidecar, "_run_mornye", side_effect=fake_run),
+            ):
+                return asyncio.run(_call()).json()
+
+    def _health_with_everything_reachable(self):
+        rows: list[dict[str, Any]] = [
+            {"name": f"{svc}-web", "service": svc, "ok": True, "checks": []} for svc in ("qobuz", "tidal")
+        ]
+        with (
+            mock.patch.object(sidecar.shutil, "which", return_value="/usr/bin/node"),
+            mock.patch.object(
+                sidecar,
+                "_installed_service_extensions",
+                return_value=(True, {"qobuz": "qobuz-web", "tidal": "tidal-web"}),
+            ),
+            mock.patch("mornye.core.health_check.run_extension_health_check", new=mock.AsyncMock(return_value=rows)),
+            mock.patch.object(sidecar, "_probe_custom_endpoint", new=mock.AsyncMock(return_value=(True, "HTTP 200"))),
+        ):
+            return self._run_health()
+
+    _PAUSED = "verification paused after a failed attempt — next try in 5 min"
+
+    def test_health_503_while_the_gateway_session_is_broken_and_200_after_it_recovers(self) -> None:
+        # The gateway's status page stays green when it only refuses this server a session, and a
+        # healthy probe is cached for minutes. Neither may hide the outage.
+        self.assertEqual(self._health_with_everything_reachable().status_code, 200)
+
+        res = self._acquire(sidecar._AcquireOutcome(failures=[sidecar._ProviderFailure("tidal", self._PAUSED)]))
+        self.assertEqual(res["status"], "unavailable")
+
+        broken = self._health_with_everything_reachable()
+        self.assertEqual(broken.status_code, 503)
+        self.assertEqual(
+            broken.json(),
+            {
+                "status": "unhealthy",
+                "providers": [],
+                "error": "provider session unavailable",
+                "unhealthy_providers": {"qobuz": "session unavailable", "tidal": "session unavailable"},
+            },
+        )
+        with mock.patch.object(sidecar.shutil, "which", return_value="/usr/bin/node"):
+            self.assertEqual(self._run_get("/live").status_code, 200)  # a restart would not help
+
+        self.assertEqual(self._acquire(sidecar._AcquireOutcome(ok=True, provider="tidal"))["status"], "ok")
+        self.assertEqual(self._health_with_everything_reachable().status_code, 200)
+
+    def test_a_custom_endpoint_stays_healthy_and_proves_nothing_about_the_session(self) -> None:
+        sidecar.QOBUZ_LOCAL_API_URL = "http://qobuz.internal"
+        self._acquire(sidecar._AcquireOutcome(failures=[sidecar._ProviderFailure("tidal", self._PAUSED)]))
+        self._acquire(sidecar._AcquireOutcome(ok=True, provider="qobuz"))
+
+        resp = self._health_with_everything_reachable()
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(
+            resp.json(),
+            {"status": "ok", "providers": ["qobuz"], "unhealthy_providers": {"tidal": "session unavailable"}},
+        )
 
     def test_health_503_when_utilities_missing(self) -> None:
         with (

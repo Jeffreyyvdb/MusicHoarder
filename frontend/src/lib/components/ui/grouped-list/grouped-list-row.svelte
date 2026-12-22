@@ -151,8 +151,9 @@
         </span>
       {/if}
       {#if sublabel}
-        <span class="text-subheadline text-muted-foreground break-words md:text-xs">{sublabel}</span
-        >
+        <span class="text-subheadline text-muted-foreground break-words md:text-xs">
+          {sublabel}
+        </span>
       {/if}
       {@render children?.()}
     </span>
