@@ -225,7 +225,7 @@ build_resolution_comment() {
   if [ -n "$run_url" ]; then
     run_ref=" ([workflow run](${run_url}))"
   fi
-  printf 'Resolved: live GitHub ruleset `%s` now matches `%s`%s. Closing this tracking issue.\n' \
+  printf "Resolved: live GitHub ruleset \`%s\` now matches \`%s\`%s. Closing this tracking issue.\n" \
     "$RULESET_ID" "$RULESET_FILE" "$run_ref"
 }
 
