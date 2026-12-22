@@ -1,4 +1,6 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using MusicHoarder.Api.Enrichment.Providers;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Matching;
 using MusicHoarder.Api.Metadata;
@@ -93,11 +95,35 @@ internal static class StoredFileMatches
                 },
                 sourceRoot))
             .Where(a => providers.Contains(a.Provider)
+                // The trackers are lists held in memory, and their answers carry the asking song's own credit.
+                && a.Provider is not (EnrichmentProvider.Tracker or EnrichmentProvider.YeTracker)
                 && (a is { Status: ProviderAttemptStatus.Matched, MatchedDataJson: not null }
                     || (a.Status == ProviderAttemptStatus.NoMatch && a.NextRetryAfterUtc > now)))
             .OrderBy(a => a.Status)
             .DistinctBy(a => a.Provider)
-            .Select(a => new StoredFileMatch(a.Provider, a.Status, a.MatchedDataJson))];
+            .Select(a => new StoredFileMatch(a.Provider, a.Status, AnswerFor(song, a)))];
+    }
+
+    /// <summary>
+    /// The answer as <paramref name="song"/> would have got it. A provider that names no album artist
+    /// is stored with the one of the song it was asked for, which is that account's own tag.
+    /// </summary>
+    private static string? AnswerFor(SongMetadata song, SongProviderAttempt attempt)
+    {
+        if (attempt.MatchedDataJson is null || JsonSerializer.Deserialize<EnrichmentProviderResult>(attempt.MatchedDataJson) is not { } answer)
+            return null;
+        var namesAlbumArtist = attempt.Provider switch
+        {
+            EnrichmentProvider.AcoustID => !string.IsNullOrWhiteSpace(answer.Artist),
+            EnrichmentProvider.MusicBrainzWeb => !string.IsNullOrWhiteSpace(answer.AlbumArtistMusicBrainzId),
+            _ => false,
+        };
+        return namesAlbumArtist
+            ? attempt.MatchedDataJson
+            : JsonSerializer.Serialize(answer with
+            {
+                AlbumArtist = CatalogResultArtists.Resolve(song, answer.Artist, answer.Artists).AlbumArtist,
+            });
     }
 
     /// <summary>

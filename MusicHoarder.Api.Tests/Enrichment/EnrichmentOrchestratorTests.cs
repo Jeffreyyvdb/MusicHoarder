@@ -120,6 +120,37 @@ public class EnrichmentOrchestratorTests
         Assert.NotEqual("My own album", second.Album);
     }
 
+    [Fact]
+    public async Task ProcessSong_TakingOverAnAnswer_KeepsItsOwnAlbumArtist()
+    {
+        await using var db = CreateDb();
+        var (first, second) = (AddPendingSong(db), AddPendingSong(db));
+        second.OwnerUserId = Guid.NewGuid();
+        first.AudioAssetId = second.AudioAssetId = 7;
+        (first.AlbumArtist, second.AlbumArtist) = ("My private label", "Artist");
+        await db.SaveChangesAsync();
+        var calls = 0;
+        IEnrichmentProvider[] providers =
+        [
+            .. new[] { "Deezer", "AppleMusic" }.Select((name, i) => new StubEnrichmentProvider(name, 100 + i, canHandle: _ => true, enrich: song =>
+            {
+                calls++;
+                var artists = MusicHoarder.Api.Enrichment.Providers.CatalogResultArtists.Resolve(song, "Artist");
+                return Task.FromResult<ProviderOutcome>(new ProviderMatched(new EnrichmentProviderResult(
+                    artists.Artist, artists.AlbumArtist, "Title", null, null,
+                    null, null, "sp-1", null, null, name, 0.95, [], EnrichmentStatus.Matched)));
+            })),
+        ];
+        var orchestrator = CreateOrchestratorWithProviders(db, providers, StorageOptions(StorageMode.Hosted));
+        await orchestrator.ProcessSongAsync(first.Id);
+
+        await orchestrator.ProcessSongAsync(second.Id);
+
+        Assert.Equal(2, calls);
+        Assert.Equal("Artist", second.AlbumArtist);
+        Assert.DoesNotContain(second.ProviderAttempts, a => a.MatchedDataJson!.Contains("private"));
+    }
+
     /// <summary>A fingerprint and a name lookup that answer with the names the song has when it is asked for.</summary>
     private static IEnrichmentProvider[] EchoingProviders(Action onCall) =>
     [
