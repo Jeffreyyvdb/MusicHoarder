@@ -176,6 +176,7 @@ public sealed class WavStreamResultTests : IDisposable
 
         Assert.Equal(206, probe.Status);
         Assert.Equal(503, data.Status);
+        Assert.Equal("2", data.Headers.RetryAfter);
         Assert.Empty(data.Body);
     }
 
@@ -279,7 +280,7 @@ public sealed class WavStreamResultTests : IDisposable
         var path = MusicLikeOpus();
         var decoder = RealDecoder();
 
-        var frames = await decoder.CountFramesAsync(path, CancellationToken.None);
+        var frames = await decoder.CountFramesAsync(path, DecodePool.Library, CancellationToken.None);
         var decoded = await ReadAll(decoder.Open(path, 0));
 
         Assert.Equal(decoded.Length / WavStreamResult.BlockAlign, frames);
