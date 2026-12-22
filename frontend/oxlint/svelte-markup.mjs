@@ -1,8 +1,8 @@
 // local/sideways-scroller, local/no-class-opacity, local/no-px-font-size, local/no-px-line-height,
 // local/no-tailwind-v3-utilities, local/no-substring-search, local/no-match-in-filter,
-// local/no-empty-state-load-error, local/no-color-only-inline-link,
-// local/no-unguarded-aria-controls, local/no-coarse-only-target-expansion, local/no-generic-aria-label, and
-// local/no-bare-svg-aria-label for the markup of .svelte
+// local/no-empty-state-load-error, local/no-color-only-inline-link, local/no-bare-svg-aria-label,
+// local/no-unguarded-aria-controls, local/no-unlinked-aria-expanded, local/no-static-aria-expanded,
+// local/no-coarse-only-target-expansion, and local/no-generic-aria-label for the markup of .svelte
 // files, which oxlint's JS plugins never see (they get the <script> blocks only, and cannot report
 // outside them). The class rules check the same strings the rule does there: class attribute text,
 // and string and template literals in markup expressions. The search rules check the expressions in
@@ -387,6 +387,99 @@ function collectUnguardedAriaControls(fragment) {
   return found;
 }
 
+export const unlinkedAriaExpandedMessage =
+  'Elements setting `aria-expanded` must link to their controlled region via `aria-controls` (or spread `disclosureProps(open, targetId)` from `#lib/disclosure.ts`, or use `<GroupedList.Row disclosure={{ open, controls }}>`) unless they declare `aria-haspopup` or are a combobox input (WCAG 2.2 SC 4.1.2 & SC 1.3.1).';
+
+export const staticAriaExpandedMessage =
+  'Do not hardcode a static `aria-expanded="false"` or `aria-expanded="true"` on a trigger (WCAG 2.2 SC 4.1.2). Bind a reactive open state (and `aria-busy` while lazy-loading) or spread `disclosureProps(open, targetId)`.';
+
+function isStaticAriaExpandedValue(attr) {
+  const value = attr.value;
+  if (value === true || value == null) return false;
+  if (Array.isArray(value)) {
+    if (value.length === 0) return false;
+    if (value.every((part) => part?.type === 'Text')) {
+      const raw = value
+        .map((part) => part.data)
+        .join('')
+        .trim();
+      return raw === 'true' || raw === 'false';
+    }
+    if (value.length === 1 && value[0]?.type === 'ExpressionTag') {
+      return isStaticAriaExpandedValue({ value: value[0] });
+    }
+    return false;
+  }
+  if (value.type === 'ExpressionTag') {
+    const expr = value.expression;
+    if (expr?.type === 'Literal') {
+      return typeof expr.value === 'boolean' || expr.value === 'true' || expr.value === 'false';
+    }
+  }
+  return false;
+}
+
+function isComboboxInput(node) {
+  if (
+    node.type === 'Component' &&
+    (node.name === 'Command.Input' || node.name.endsWith('.Input'))
+  ) {
+    return true;
+  }
+  for (const attr of node.attributes ?? []) {
+    if (attr.type !== 'Attribute' || attr.name !== 'role') continue;
+    const keys = extractIdKeys(attr, false);
+    if (keys?.includes('static:combobox')) return true;
+  }
+  return false;
+}
+
+/**
+ * Flags elements that:
+ * 1. Hardcode a static `aria-expanded="false"` or `aria-expanded="true"` attribute.
+ * 2. Set `aria-expanded` manually without a sibling `aria-controls` attribute, unless the
+ *    element declares `aria-haspopup` or is a combobox input (e.g. `Command.Input`).
+ */
+function collectAriaExpandedProblems(node, found) {
+  if (Array.isArray(node)) {
+    for (const child of node) collectAriaExpandedProblems(child, found);
+    return found;
+  }
+  if (!node || typeof node !== 'object') return found;
+  if (ELEMENT_NODE_TYPES.has(node.type)) {
+    const attrs = node.attributes ?? [];
+    const expandedAttr = attrs.find(
+      (attr) => attr.type === 'Attribute' && attr.name === 'aria-expanded'
+    );
+    if (expandedAttr) {
+      if (isStaticAriaExpandedValue(expandedAttr)) {
+        found.push([
+          expandedAttr.start,
+          `local(no-static-aria-expanded): ${staticAriaExpandedMessage}`
+        ]);
+      } else {
+        const hasControls = attrs.some(
+          (attr) => attr.type === 'Attribute' && attr.name === 'aria-controls'
+        );
+        const hasPopup = attrs.some(
+          (attr) => attr.type === 'Attribute' && attr.name === 'aria-haspopup'
+        );
+        if (!hasControls && !hasPopup && !isComboboxInput(node)) {
+          found.push([
+            expandedAttr.start,
+            `local(no-unlinked-aria-expanded): ${unlinkedAriaExpandedMessage}`
+          ]);
+        }
+      }
+    }
+  }
+  for (const [key, child] of Object.entries(node)) {
+    if (key === 'metadata' || key === 'parent') continue;
+    collectAriaExpandedProblems(child, found);
+  }
+  return found;
+}
+
 export const genericAriaLabelMessage =
   'Do not place `aria-label` or `aria-labelledby` on role-less `<span>`, `<div>`, or non-link `<Badge>` elements (WAI-ARIA 1.2 naming prohibited / WCAG 2.2 SC 4.1.2). Use `<span aria-hidden="true">` with `<span class="sr-only">`, pass `srDescription` to `<Badge>`, or provide an explicit ARIA `role` (or `href` on `<Badge>`).';
 
@@ -592,6 +685,7 @@ export function checkSvelteMarkup(path, source) {
     /<a\b/.test(source) && /text-primary/.test(source) && /hover:underline/.test(source);
   const coarseTarget = /pointer-coarse:/.test(source);
   const ariaControls = /\baria-controls\s*=/.test(source);
+  const ariaExpanded = /\baria-expanded\s*=/.test(source);
   const genericAriaLabel = /\baria-label(?:ledby)?\s*=/.test(source);
   const svgAriaLabel =
     /\baria-label(?:ledby)?\s*=/.test(source) &&
@@ -606,6 +700,7 @@ export function checkSvelteMarkup(path, source) {
     !inlineLink &&
     !coarseTarget &&
     !ariaControls &&
+    !ariaExpanded &&
     !genericAriaLabel &&
     !svgAriaLabel &&
     !/overflow-x-/.test(source)
@@ -631,6 +726,11 @@ export function checkSvelteMarkup(path, source) {
     }
   if (ariaControls)
     for (const [start, message] of collectUnguardedAriaControls(fragment)) {
+      const [line, column] = lineColumn(source, start);
+      problems.push(`${path}:${line}:${column}: ${message}`);
+    }
+  if (ariaExpanded)
+    for (const [start, message] of collectAriaExpandedProblems(fragment, [])) {
       const [line, column] = lineColumn(source, start);
       problems.push(`${path}:${line}:${column}: ${message}`);
     }

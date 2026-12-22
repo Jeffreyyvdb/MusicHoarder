@@ -2,6 +2,7 @@
   import type { Component, Snippet } from 'svelte';
   import type { HTMLAnchorAttributes, HTMLButtonAttributes } from 'svelte/elements';
   import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
+  import { disclosureProps } from '#lib/disclosure.ts';
   import { cn, type WithElementRef } from '#lib/utils.js';
 
   type Props = WithElementRef<
@@ -36,6 +37,11 @@
     busy?: boolean;
     /** The current item of a list used as navigation (the md+ Settings pane list). */
     selected?: boolean;
+    /**
+     * Disclosure trigger state: emits `aria-expanded` and conditional `aria-controls` via
+     * `disclosureProps` so collapsed rows never reference an unmounted panel `id`.
+     */
+    disclosure?: { open: boolean; controls: string };
   };
 
   let {
@@ -55,6 +61,7 @@
     disabled = false,
     busy = false,
     selected = false,
+    disclosure,
     class: className,
     ...restProps
   }: Props = $props();
@@ -111,6 +118,7 @@
     busy && 'opacity-50',
     className
   )}
+  {...disclosure ? disclosureProps(disclosure.open, disclosure.controls) : {}}
   {...restProps}
 >
   {#if leading}

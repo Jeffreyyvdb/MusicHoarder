@@ -494,7 +494,7 @@ public static class SharesEndpoints
 
         var video = await db.SongMusicVideos.IgnoreQueryFilters().AsNoTracking()
             .FirstOrDefaultAsync(v => v.SongId == id, ct);
-        return MusicVideoEndpoints.StreamVideoFile(video);
+        return await MusicVideoEndpoints.StreamVideoFileAsync(video, ct);
     }
 
     // ── Beacons ─────────────────────────────────────────────────────────────────────────────

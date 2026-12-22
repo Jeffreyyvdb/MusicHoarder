@@ -583,7 +583,7 @@
   };
   let ShareMoreMenu = $state.raw<Component<ShareMoreMenuProps> | null>(null);
   let moreMenuOpen = $state(false);
-  let moreMenuLoading = false;
+  let moreMenuLoading = $state(false);
 
   function openMoreMenu() {
     if (ShareMoreMenu) {
@@ -1185,7 +1185,8 @@
               class="group/more focus-visible:ring-ring relative z-10 size-11 shrink-0 rounded-full hover:bg-transparent focus-visible:ring-2 aria-expanded:bg-transparent"
               aria-label="More"
               aria-haspopup="menu"
-              aria-expanded="false"
+              aria-expanded={moreMenuOpen}
+              aria-busy={moreMenuLoading || undefined}
               onclick={openMoreMenu}
               onkeydown={(e) => {
                 if (e.key === 'ArrowDown') {

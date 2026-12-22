@@ -730,14 +730,14 @@ describe('Toggle primitives and binary controls ARIA name/state contract', () =>
     expect(active).not.toContain('Exit picture-in-picture');
   });
 
-  it('YourLibraryV2 compact search button uses static aria-label="Search library" with aria-expanded and no aria-pressed', () => {
+  it('YourLibraryV2 compact search button uses static aria-label="Search library" with disclosureProps and no aria-pressed', () => {
     const source = readFileSync(resolve(import.meta.dirname, 'v2/YourLibraryV2.svelte'), 'utf8');
     const searchBlock = source.match(/\{#if compact\}([\s\S]*?)\{\/if\}/);
     expect(searchBlock).not.toBeNull();
     const markup = searchBlock![1];
 
     expect(markup).toContain('aria-label="Search library"');
-    expect(markup).toContain('aria-expanded={compactSearchOpen}');
+    expect(markup).toContain('{...disclosureProps(compactSearchOpen, searchFieldId)}');
     expect(markup).not.toContain('aria-pressed');
     expect(markup).not.toContain('Close search');
   });
