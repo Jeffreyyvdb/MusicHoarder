@@ -5,6 +5,7 @@ using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Quality;
 using MusicHoarder.Api.Settings;
+using Npgsql;
 
 namespace MusicHoarder.Api.Endpoints;
 
@@ -360,417 +361,334 @@ public static class QualityEndpoints
             })
             .ToList();
 
+    private const string TopDirsCteSql = """
+        top_dirs AS (
+            SELECT *
+            FROM dir_stats
+            ORDER BY
+                wrong DESC,
+                CASE WHEN scored_count > 0 THEN ROUND(score_sum::numeric / scored_count, 1) ELSE 1000.0 END ASC,
+                directory COLLATE "C" ASC
+            LIMIT @maxDirectories
+        )
+        """;
+
+    private const string IssuesJsonLateralSql = """
+        CROSS JOIN LATERAL (
+            SELECT
+                COALESCE(elem ->> 'code', elem ->> 'Code') AS code
+            FROM json_array_elements(
+                CASE
+                    WHEN LEFT(LTRIM(l."IssuesJson", E' \t\r\n'), 1) = '['
+                     AND pg_input_is_valid(l."IssuesJson", 'json')
+                    THEN l."IssuesJson"::json
+                    ELSE '[]'::json
+                END
+            ) AS elem
+            OFFSET 0
+        ) AS issue
+        WHERE l."IssuesJson" IS NOT NULL
+          AND l."IssuesJson" <> ''
+          AND l."IssuesJson" <> '[]'
+          AND issue.code IS NOT NULL
+          AND BTRIM(issue.code) <> ''
+        GROUP BY l.directory, LOWER(issue.code)
+        """;
+
+    private const string TopIssuesJsonAggregationSql = """
+        COALESCE(
+            jsonb_agg(
+                jsonb_build_object('code', code, 'count', cnt)
+                ORDER BY cnt DESC, code COLLATE "C" ASC
+            ),
+            '[]'::jsonb
+        )::text AS top_issues_json
+        """;
+
+    private static readonly string OverviewAndDirectoriesScopedSql = BuildOverviewAndDirectoriesSql(hasOwnerFilter: true);
+    private static readonly string OverviewAndDirectoriesUnscopedSql = BuildOverviewAndDirectoriesSql(hasOwnerFilter: false);
+    private static readonly string DirectoryRollupsScopedSql = BuildDirectoryRollupsSql(hasOwnerFilter: true);
+    private static readonly string DirectoryRollupsUnscopedSql = BuildDirectoryRollupsSql(hasOwnerFilter: false);
+
+    private static string BuildLatestCteSql(bool hasOwnerFilter, bool includeOverviewColumns)
+    {
+        var overviewColumns = includeOverviewColumns
+            ? """
+              ,
+                  g."EnrichmentStatusAtGrade",
+                  g."PromptVersion",
+                  g."Model",
+                  g."DismissedAtUtc"
+              """
+            : string.Empty;
+
+        var outerOwnerFilter = hasOwnerFilter
+            ? """
+
+                  AND g."OwnerUserId" = @ownerId
+                  AND s."OwnerUserId" = @ownerId
+              """
+            : string.Empty;
+
+        var subqueryOwnerFilter = hasOwnerFilter
+            ? """
+
+                    AND g2."OwnerUserId" = @ownerId
+              """
+            : string.Empty;
+
+        return $"""
+            latest AS (
+                SELECT
+                    REPLACE(
+                        CASE
+                            WHEN s."SourcePath" = '' THEN '/'
+                            WHEN POSITION('/' IN s."SourcePath") = 0 THEN ''
+                            ELSE COALESCE(NULLIF(LEFT(s."SourcePath", LENGTH(s."SourcePath") - STRPOS(REVERSE(s."SourcePath"), '/')), ''), '/')
+                        END,
+                        '\', '/'
+                    ) AS directory,
+                    g."Score",
+                    g."Verdict",
+                    g."IssuesJson"{overviewColumns}
+                FROM "SongQualityGrades" g
+                INNER JOIN "Songs" s ON s."Id" = g."SongId"
+                WHERE s."DeletedAtUtc" IS NULL{outerOwnerFilter}
+                  AND NOT EXISTS (
+                      SELECT 1 FROM "SongQualityGrades" g2
+                      WHERE g2."SongId" = g."SongId"{subqueryOwnerFilter}
+                        AND g2."GradedAtUtc" > g."GradedAtUtc"
+                  )
+            )
+            """;
+    }
+
+    private static string BuildDirStatsCteSql(bool includeOverviewMetrics)
+    {
+        var overviewMetrics = includeOverviewMetrics
+            ? """
+              ,
+                  COUNT(*) FILTER (WHERE LOWER("EnrichmentStatusAtGrade") = 'needsreview')::int AS flagged_count,
+                  COUNT(*) FILTER (WHERE LOWER("EnrichmentStatusAtGrade") = 'matched' AND "Verdict" IN (@wrong, @questionable))::int AS silent_failure_count,
+                  COUNT(*) FILTER (WHERE LOWER("EnrichmentStatusAtGrade") = 'matched' AND "Verdict" = @excellent)::int AS verified_clean_count,
+                  COUNT(*) FILTER (WHERE "PromptVersion" <> @promptVersion OR "Model" IS DISTINCT FROM @currentModel)::int AS outdated_count,
+                  COUNT(*) FILTER (WHERE "Verdict" IN (@wrong, @questionable) AND "DismissedAtUtc" IS NULL)::int AS ai_flagged_count
+              """
+            : string.Empty;
+
+        return $"""
+            dir_stats AS (
+                SELECT
+                    directory,
+                    COUNT(*)::int AS graded,
+                    COUNT(*) FILTER (WHERE "Verdict" <> @ungradeable)::int AS scored_count,
+                    COALESCE(SUM("Score") FILTER (WHERE "Verdict" <> @ungradeable), 0)::bigint AS score_sum,
+                    COUNT(*) FILTER (WHERE "Verdict" = @excellent)::int AS excellent,
+                    COUNT(*) FILTER (WHERE "Verdict" = @good)::int AS good,
+                    COUNT(*) FILTER (WHERE "Verdict" = @questionable)::int AS questionable,
+                    COUNT(*) FILTER (WHERE "Verdict" = @wrong)::int AS wrong,
+                    COUNT(*) FILTER (WHERE "Verdict" = @ungradeable)::int AS ungradeable,
+                    MIN(CASE "Verdict"
+                        WHEN @wrong THEN 0
+                        WHEN @questionable THEN 1
+                        WHEN @good THEN 2
+                        WHEN @excellent THEN 3
+                        ELSE 4
+                    END)::int AS worst_rank{overviewMetrics}
+                FROM latest
+                GROUP BY directory
+            )
+            """;
+    }
+
+    private static string BuildOverviewAndDirectoriesSql(bool hasOwnerFilter) =>
+        $"""
+        WITH {BuildLatestCteSql(hasOwnerFilter, includeOverviewColumns: true)},
+        {BuildDirStatsCteSql(includeOverviewMetrics: true)},
+        summary AS (
+            SELECT
+                COALESCE(SUM(graded), 0)::int AS graded,
+                COALESCE(SUM(scored_count), 0)::int AS scored_count,
+                COALESCE(SUM(score_sum), 0)::bigint AS score_sum,
+                COALESCE(SUM(excellent), 0)::int AS excellent,
+                COALESCE(SUM(good), 0)::int AS good,
+                COALESCE(SUM(questionable), 0)::int AS questionable,
+                COALESCE(SUM(wrong), 0)::int AS wrong,
+                COALESCE(SUM(ungradeable), 0)::int AS ungradeable,
+                COALESCE(SUM(flagged_count), 0)::int AS flagged_count,
+                COALESCE(SUM(silent_failure_count), 0)::int AS silent_failure_count,
+                COALESCE(SUM(verified_clean_count), 0)::int AS verified_clean_count,
+                COALESCE(SUM(outdated_count), 0)::int AS outdated_count,
+                COALESCE(SUM(ai_flagged_count), 0)::int AS ai_flagged_count
+            FROM dir_stats
+        ),
+        {TopDirsCteSql},
+        all_dir_issues AS (
+            SELECT
+                l.directory,
+                LOWER(issue.code) AS lower_code,
+                MIN(issue.code COLLATE "C") AS code,
+                COUNT(*)::int AS cnt
+            FROM latest l
+            {IssuesJsonLateralSql}
+        ),
+        lib_issue_counts AS (
+            SELECT
+                MIN(code COLLATE "C") AS code,
+                SUM(cnt)::int AS cnt
+            FROM all_dir_issues
+            GROUP BY lower_code
+            ORDER BY cnt DESC, MIN(code COLLATE "C") ASC
+            LIMIT 10
+        ),
+        lib_top_issues AS (
+            SELECT {TopIssuesJsonAggregationSql}
+            FROM lib_issue_counts
+        ),
+        ranked_dir_issues AS (
+            SELECT
+                adi.directory,
+                adi.code,
+                adi.cnt,
+                ROW_NUMBER() OVER (
+                    PARTITION BY adi.directory
+                    ORDER BY adi.cnt DESC, adi.code COLLATE "C" ASC
+                ) AS rn
+            FROM all_dir_issues adi
+            INNER JOIN top_dirs td ON td.directory = adi.directory
+        ),
+        dir_top_issues AS (
+            SELECT
+                directory,
+                {TopIssuesJsonAggregationSql}
+            FROM ranked_dir_issues
+            WHERE rn <= 10
+            GROUP BY directory
+        )
+        SELECT
+            0 AS "RowKind",
+            '' AS "Directory",
+            s.graded AS "Graded",
+            s.scored_count AS "ScoredCount",
+            s.score_sum AS "ScoreSum",
+            s.excellent AS "Excellent",
+            s.good AS "Good",
+            s.questionable AS "Questionable",
+            s.wrong AS "Wrong",
+            s.ungradeable AS "Ungradeable",
+            0 AS "WorstRank",
+            s.flagged_count AS "FlaggedCount",
+            s.silent_failure_count AS "SilentFailureCount",
+            s.verified_clean_count AS "VerifiedCleanCount",
+            s.outdated_count AS "OutdatedCount",
+            s.ai_flagged_count AS "AiFlaggedCount",
+            t.top_issues_json AS "TopIssuesJson"
+        FROM summary s
+        CROSS JOIN lib_top_issues t
+        UNION ALL
+        SELECT
+            1 AS "RowKind",
+            td.directory AS "Directory",
+            td.graded AS "Graded",
+            td.scored_count AS "ScoredCount",
+            td.score_sum AS "ScoreSum",
+            td.excellent AS "Excellent",
+            td.good AS "Good",
+            td.questionable AS "Questionable",
+            td.wrong AS "Wrong",
+            td.ungradeable AS "Ungradeable",
+            td.worst_rank AS "WorstRank",
+            0 AS "FlaggedCount",
+            0 AS "SilentFailureCount",
+            0 AS "VerifiedCleanCount",
+            0 AS "OutdatedCount",
+            0 AS "AiFlaggedCount",
+            COALESCE(dti.top_issues_json, '[]') AS "TopIssuesJson"
+        FROM top_dirs td
+        LEFT JOIN dir_top_issues dti ON dti.directory = td.directory
+        """;
+
+    private static string BuildDirectoryRollupsSql(bool hasOwnerFilter) =>
+        $"""
+        WITH {BuildLatestCteSql(hasOwnerFilter, includeOverviewColumns: false)},
+        {BuildDirStatsCteSql(includeOverviewMetrics: false)},
+        {TopDirsCteSql},
+        dir_issue_counts AS (
+            SELECT
+                l.directory,
+                MIN(issue.code COLLATE "C") AS code,
+                COUNT(*)::int AS cnt,
+                ROW_NUMBER() OVER (
+                    PARTITION BY l.directory
+                    ORDER BY COUNT(*) DESC, MIN(issue.code COLLATE "C") ASC
+                ) AS rn
+            FROM latest l
+            INNER JOIN top_dirs td ON td.directory = l.directory
+            {IssuesJsonLateralSql}
+        ),
+        dir_top_issues AS (
+            SELECT
+                directory,
+                {TopIssuesJsonAggregationSql}
+            FROM dir_issue_counts
+            WHERE rn <= 10
+            GROUP BY directory
+        )
+        SELECT
+            td.directory AS "Directory",
+            td.graded AS "Graded",
+            td.scored_count AS "ScoredCount",
+            td.score_sum AS "ScoreSum",
+            td.excellent AS "Excellent",
+            td.good AS "Good",
+            td.questionable AS "Questionable",
+            td.wrong AS "Wrong",
+            td.ungradeable AS "Ungradeable",
+            td.worst_rank AS "WorstRank",
+            COALESCE(dti.top_issues_json, '[]') AS "TopIssuesJson"
+        FROM top_dirs td
+        LEFT JOIN dir_top_issues dti ON dti.directory = td.directory
+        ORDER BY
+            td.wrong DESC,
+            CASE WHEN td.scored_count > 0 THEN ROUND(td.score_sum::numeric / td.scored_count, 1) ELSE 1000.0 END ASC,
+            td.directory COLLATE "C" ASC
+        """;
+
+    private static object[] BuildRollupSqlParameters(
+        Guid? ownerId, int maxDirectories, bool includeOverviewParameters, string? currentModel = null)
+    {
+        var parameters = new List<object>(includeOverviewParameters ? 9 : 7)
+        {
+            new NpgsqlParameter<int>("ungradeable", (int)SongQualityVerdict.Ungradeable),
+            new NpgsqlParameter<int>("wrong", (int)SongQualityVerdict.Wrong),
+            new NpgsqlParameter<int>("questionable", (int)SongQualityVerdict.Questionable),
+            new NpgsqlParameter<int>("good", (int)SongQualityVerdict.Good),
+            new NpgsqlParameter<int>("excellent", (int)SongQualityVerdict.Excellent),
+            new NpgsqlParameter<int>("maxDirectories", maxDirectories),
+        };
+
+        if (ownerId is { } filterOwnerId)
+            parameters.Add(new NpgsqlParameter<Guid>("ownerId", filterOwnerId));
+
+        if (includeOverviewParameters)
+        {
+            parameters.Add(new NpgsqlParameter<int>("promptVersion", QualityGradingPrompt.Version));
+            parameters.Add(new NpgsqlParameter<string?>("currentModel", currentModel));
+        }
+
+        return [.. parameters];
+    }
+
     private static async Task<(OverviewAndDirectorySqlRow Summary, List<DirectoryRollupSqlRow> Directories)> QueryOverviewAndDirectoriesSqlAsync(
         MusicHoarderDbContext db, string currentModel, int maxDirectories, CancellationToken ct)
     {
-        const int promptVersion = QualityGradingPrompt.Version;
-        const int ungradeable = (int)SongQualityVerdict.Ungradeable;
-        const int wrong = (int)SongQualityVerdict.Wrong;
-        const int questionable = (int)SongQualityVerdict.Questionable;
-        const int good = (int)SongQualityVerdict.Good;
-        const int excellent = (int)SongQualityVerdict.Excellent;
-
         var ownerId = db.CurrentFilterUserId;
-        List<OverviewAndDirectorySqlRow> rows;
-        if (ownerId is { } filterOwnerId)
-        {
-            rows = await db.Database
-                .SqlQuery<OverviewAndDirectorySqlRow>($"""
-                    WITH latest AS (
-                        SELECT
-                            REPLACE(
-                                CASE
-                                    WHEN s."SourcePath" = '' THEN '/'
-                                    WHEN POSITION('/' IN s."SourcePath") = 0 THEN ''
-                                    ELSE COALESCE(NULLIF(LEFT(s."SourcePath", LENGTH(s."SourcePath") - STRPOS(REVERSE(s."SourcePath"), '/')), ''), '/')
-                                END,
-                                '\', '/'
-                            ) AS directory,
-                            g."Score",
-                            g."Verdict",
-                            g."IssuesJson",
-                            g."EnrichmentStatusAtGrade",
-                            g."PromptVersion",
-                            g."Model",
-                            g."DismissedAtUtc"
-                        FROM "SongQualityGrades" g
-                        INNER JOIN "Songs" s ON s."Id" = g."SongId"
-                        WHERE s."DeletedAtUtc" IS NULL
-                          AND g."OwnerUserId" = {filterOwnerId}
-                          AND s."OwnerUserId" = {filterOwnerId}
-                          AND NOT EXISTS (
-                              SELECT 1 FROM "SongQualityGrades" g2
-                              WHERE g2."SongId" = g."SongId"
-                                AND g2."OwnerUserId" = {filterOwnerId}
-                                AND g2."GradedAtUtc" > g."GradedAtUtc"
-                          )
-                    ),
-                    dir_stats AS (
-                        SELECT
-                            directory,
-                            COUNT(*)::int AS graded,
-                            COUNT(*) FILTER (WHERE "Verdict" <> {ungradeable})::int AS scored_count,
-                            COALESCE(SUM("Score") FILTER (WHERE "Verdict" <> {ungradeable}), 0)::bigint AS score_sum,
-                            COUNT(*) FILTER (WHERE "Verdict" = {excellent})::int AS excellent,
-                            COUNT(*) FILTER (WHERE "Verdict" = {good})::int AS good,
-                            COUNT(*) FILTER (WHERE "Verdict" = {questionable})::int AS questionable,
-                            COUNT(*) FILTER (WHERE "Verdict" = {wrong})::int AS wrong,
-                            COUNT(*) FILTER (WHERE "Verdict" = {ungradeable})::int AS ungradeable,
-                            MIN(CASE "Verdict"
-                                WHEN {wrong} THEN 0
-                                WHEN {questionable} THEN 1
-                                WHEN {good} THEN 2
-                                WHEN {excellent} THEN 3
-                                ELSE 4
-                            END)::int AS worst_rank,
-                            COUNT(*) FILTER (WHERE LOWER("EnrichmentStatusAtGrade") = 'needsreview')::int AS flagged_count,
-                            COUNT(*) FILTER (WHERE LOWER("EnrichmentStatusAtGrade") = 'matched' AND "Verdict" IN ({wrong}, {questionable}))::int AS silent_failure_count,
-                            COUNT(*) FILTER (WHERE LOWER("EnrichmentStatusAtGrade") = 'matched' AND "Verdict" = {excellent})::int AS verified_clean_count,
-                            COUNT(*) FILTER (WHERE "PromptVersion" <> {promptVersion} OR "Model" IS DISTINCT FROM {currentModel})::int AS outdated_count,
-                            COUNT(*) FILTER (WHERE "Verdict" IN ({wrong}, {questionable}) AND "DismissedAtUtc" IS NULL)::int AS ai_flagged_count
-                        FROM latest
-                        GROUP BY directory
-                    ),
-                    summary AS (
-                        SELECT
-                            COALESCE(SUM(graded), 0)::int AS graded,
-                            COALESCE(SUM(scored_count), 0)::int AS scored_count,
-                            COALESCE(SUM(score_sum), 0)::bigint AS score_sum,
-                            COALESCE(SUM(excellent), 0)::int AS excellent,
-                            COALESCE(SUM(good), 0)::int AS good,
-                            COALESCE(SUM(questionable), 0)::int AS questionable,
-                            COALESCE(SUM(wrong), 0)::int AS wrong,
-                            COALESCE(SUM(ungradeable), 0)::int AS ungradeable,
-                            COALESCE(SUM(flagged_count), 0)::int AS flagged_count,
-                            COALESCE(SUM(silent_failure_count), 0)::int AS silent_failure_count,
-                            COALESCE(SUM(verified_clean_count), 0)::int AS verified_clean_count,
-                            COALESCE(SUM(outdated_count), 0)::int AS outdated_count,
-                            COALESCE(SUM(ai_flagged_count), 0)::int AS ai_flagged_count
-                        FROM dir_stats
-                    ),
-                    top_dirs AS (
-                        SELECT *
-                        FROM dir_stats
-                        ORDER BY
-                            wrong DESC,
-                            CASE WHEN scored_count > 0 THEN ROUND(score_sum::numeric / scored_count, 1) ELSE 1000.0 END ASC,
-                            directory COLLATE "C" ASC
-                        LIMIT {maxDirectories}
-                    ),
-                    all_dir_issues AS (
-                        SELECT
-                            l.directory,
-                            LOWER(issue.code) AS lower_code,
-                            MIN(issue.code COLLATE "C") AS code,
-                            COUNT(*)::int AS cnt
-                        FROM latest l
-                        CROSS JOIN LATERAL (
-                            SELECT
-                                COALESCE(elem ->> 'code', elem ->> 'Code') AS code
-                            FROM json_array_elements(
-                                CASE
-                                    WHEN LEFT(LTRIM(l."IssuesJson", E' \t\r\n'), 1) = '['
-                                     AND pg_input_is_valid(l."IssuesJson", 'json')
-                                    THEN l."IssuesJson"::json
-                                    ELSE '[]'::json
-                                END
-                            ) AS elem
-                            OFFSET 0
-                        ) AS issue
-                        WHERE l."IssuesJson" IS NOT NULL
-                          AND l."IssuesJson" <> ''
-                          AND l."IssuesJson" <> '[]'
-                          AND issue.code IS NOT NULL
-                          AND BTRIM(issue.code) <> ''
-                        GROUP BY l.directory, LOWER(issue.code)
-                    ),
-                    lib_issue_counts AS (
-                        SELECT
-                            MIN(code COLLATE "C") AS code,
-                            SUM(cnt)::int AS cnt
-                        FROM all_dir_issues
-                        GROUP BY lower_code
-                        ORDER BY cnt DESC, MIN(code COLLATE "C") ASC
-                        LIMIT 10
-                    ),
-                    lib_top_issues AS (
-                        SELECT COALESCE(
-                            jsonb_agg(
-                                jsonb_build_object('code', code, 'count', cnt)
-                                ORDER BY cnt DESC, code COLLATE "C" ASC
-                            ),
-                            '[]'::jsonb
-                        )::text AS top_issues_json
-                        FROM lib_issue_counts
-                    ),
-                    ranked_dir_issues AS (
-                        SELECT
-                            adi.directory,
-                            adi.code,
-                            adi.cnt,
-                            ROW_NUMBER() OVER (
-                                PARTITION BY adi.directory
-                                ORDER BY adi.cnt DESC, adi.code COLLATE "C" ASC
-                            ) AS rn
-                        FROM all_dir_issues adi
-                        INNER JOIN top_dirs td ON td.directory = adi.directory
-                    ),
-                    dir_top_issues AS (
-                        SELECT
-                            directory,
-                            COALESCE(
-                                jsonb_agg(
-                                    jsonb_build_object('code', code, 'count', cnt)
-                                    ORDER BY cnt DESC, code COLLATE "C" ASC
-                                ),
-                                '[]'::jsonb
-                            )::text AS top_issues_json
-                        FROM ranked_dir_issues
-                        WHERE rn <= 10
-                        GROUP BY directory
-                    )
-                    SELECT
-                        0 AS "RowKind",
-                        '' AS "Directory",
-                        s.graded AS "Graded",
-                        s.scored_count AS "ScoredCount",
-                        s.score_sum AS "ScoreSum",
-                        s.excellent AS "Excellent",
-                        s.good AS "Good",
-                        s.questionable AS "Questionable",
-                        s.wrong AS "Wrong",
-                        s.ungradeable AS "Ungradeable",
-                        0 AS "WorstRank",
-                        s.flagged_count AS "FlaggedCount",
-                        s.silent_failure_count AS "SilentFailureCount",
-                        s.verified_clean_count AS "VerifiedCleanCount",
-                        s.outdated_count AS "OutdatedCount",
-                        s.ai_flagged_count AS "AiFlaggedCount",
-                        t.top_issues_json AS "TopIssuesJson"
-                    FROM summary s
-                    CROSS JOIN lib_top_issues t
-                    UNION ALL
-                    SELECT
-                        1 AS "RowKind",
-                        td.directory AS "Directory",
-                        td.graded AS "Graded",
-                        td.scored_count AS "ScoredCount",
-                        td.score_sum AS "ScoreSum",
-                        td.excellent AS "Excellent",
-                        td.good AS "Good",
-                        td.questionable AS "Questionable",
-                        td.wrong AS "Wrong",
-                        td.ungradeable AS "Ungradeable",
-                        td.worst_rank AS "WorstRank",
-                        0 AS "FlaggedCount",
-                        0 AS "SilentFailureCount",
-                        0 AS "VerifiedCleanCount",
-                        0 AS "OutdatedCount",
-                        0 AS "AiFlaggedCount",
-                        COALESCE(dti.top_issues_json, '[]') AS "TopIssuesJson"
-                    FROM top_dirs td
-                    LEFT JOIN dir_top_issues dti ON dti.directory = td.directory
-                    """)
-                .ToListAsync(ct);
-        }
-        else
-        {
-            rows = await db.Database
-                .SqlQuery<OverviewAndDirectorySqlRow>($"""
-                    WITH latest AS (
-                        SELECT
-                            REPLACE(
-                                CASE
-                                    WHEN s."SourcePath" = '' THEN '/'
-                                    WHEN POSITION('/' IN s."SourcePath") = 0 THEN ''
-                                    ELSE COALESCE(NULLIF(LEFT(s."SourcePath", LENGTH(s."SourcePath") - STRPOS(REVERSE(s."SourcePath"), '/')), ''), '/')
-                                END,
-                                '\', '/'
-                            ) AS directory,
-                            g."Score",
-                            g."Verdict",
-                            g."IssuesJson",
-                            g."EnrichmentStatusAtGrade",
-                            g."PromptVersion",
-                            g."Model",
-                            g."DismissedAtUtc"
-                        FROM "SongQualityGrades" g
-                        INNER JOIN "Songs" s ON s."Id" = g."SongId"
-                        WHERE s."DeletedAtUtc" IS NULL
-                          AND NOT EXISTS (
-                              SELECT 1 FROM "SongQualityGrades" g2
-                              WHERE g2."SongId" = g."SongId"
-                                AND g2."GradedAtUtc" > g."GradedAtUtc"
-                          )
-                    ),
-                    dir_stats AS (
-                        SELECT
-                            directory,
-                            COUNT(*)::int AS graded,
-                            COUNT(*) FILTER (WHERE "Verdict" <> {ungradeable})::int AS scored_count,
-                            COALESCE(SUM("Score") FILTER (WHERE "Verdict" <> {ungradeable}), 0)::bigint AS score_sum,
-                            COUNT(*) FILTER (WHERE "Verdict" = {excellent})::int AS excellent,
-                            COUNT(*) FILTER (WHERE "Verdict" = {good})::int AS good,
-                            COUNT(*) FILTER (WHERE "Verdict" = {questionable})::int AS questionable,
-                            COUNT(*) FILTER (WHERE "Verdict" = {wrong})::int AS wrong,
-                            COUNT(*) FILTER (WHERE "Verdict" = {ungradeable})::int AS ungradeable,
-                            MIN(CASE "Verdict"
-                                WHEN {wrong} THEN 0
-                                WHEN {questionable} THEN 1
-                                WHEN {good} THEN 2
-                                WHEN {excellent} THEN 3
-                                ELSE 4
-                            END)::int AS worst_rank,
-                            COUNT(*) FILTER (WHERE LOWER("EnrichmentStatusAtGrade") = 'needsreview')::int AS flagged_count,
-                            COUNT(*) FILTER (WHERE LOWER("EnrichmentStatusAtGrade") = 'matched' AND "Verdict" IN ({wrong}, {questionable}))::int AS silent_failure_count,
-                            COUNT(*) FILTER (WHERE LOWER("EnrichmentStatusAtGrade") = 'matched' AND "Verdict" = {excellent})::int AS verified_clean_count,
-                            COUNT(*) FILTER (WHERE "PromptVersion" <> {promptVersion} OR "Model" IS DISTINCT FROM {currentModel})::int AS outdated_count,
-                            COUNT(*) FILTER (WHERE "Verdict" IN ({wrong}, {questionable}) AND "DismissedAtUtc" IS NULL)::int AS ai_flagged_count
-                        FROM latest
-                        GROUP BY directory
-                    ),
-                    summary AS (
-                        SELECT
-                            COALESCE(SUM(graded), 0)::int AS graded,
-                            COALESCE(SUM(scored_count), 0)::int AS scored_count,
-                            COALESCE(SUM(score_sum), 0)::bigint AS score_sum,
-                            COALESCE(SUM(excellent), 0)::int AS excellent,
-                            COALESCE(SUM(good), 0)::int AS good,
-                            COALESCE(SUM(questionable), 0)::int AS questionable,
-                            COALESCE(SUM(wrong), 0)::int AS wrong,
-                            COALESCE(SUM(ungradeable), 0)::int AS ungradeable,
-                            COALESCE(SUM(flagged_count), 0)::int AS flagged_count,
-                            COALESCE(SUM(silent_failure_count), 0)::int AS silent_failure_count,
-                            COALESCE(SUM(verified_clean_count), 0)::int AS verified_clean_count,
-                            COALESCE(SUM(outdated_count), 0)::int AS outdated_count,
-                            COALESCE(SUM(ai_flagged_count), 0)::int AS ai_flagged_count
-                        FROM dir_stats
-                    ),
-                    top_dirs AS (
-                        SELECT *
-                        FROM dir_stats
-                        ORDER BY
-                            wrong DESC,
-                            CASE WHEN scored_count > 0 THEN ROUND(score_sum::numeric / scored_count, 1) ELSE 1000.0 END ASC,
-                            directory COLLATE "C" ASC
-                        LIMIT {maxDirectories}
-                    ),
-                    all_dir_issues AS (
-                        SELECT
-                            l.directory,
-                            LOWER(issue.code) AS lower_code,
-                            MIN(issue.code COLLATE "C") AS code,
-                            COUNT(*)::int AS cnt
-                        FROM latest l
-                        CROSS JOIN LATERAL (
-                            SELECT
-                                COALESCE(elem ->> 'code', elem ->> 'Code') AS code
-                            FROM json_array_elements(
-                                CASE
-                                    WHEN LEFT(LTRIM(l."IssuesJson", E' \t\r\n'), 1) = '['
-                                     AND pg_input_is_valid(l."IssuesJson", 'json')
-                                    THEN l."IssuesJson"::json
-                                    ELSE '[]'::json
-                                END
-                            ) AS elem
-                            OFFSET 0
-                        ) AS issue
-                        WHERE l."IssuesJson" IS NOT NULL
-                          AND l."IssuesJson" <> ''
-                          AND l."IssuesJson" <> '[]'
-                          AND issue.code IS NOT NULL
-                          AND BTRIM(issue.code) <> ''
-                        GROUP BY l.directory, LOWER(issue.code)
-                    ),
-                    lib_issue_counts AS (
-                        SELECT
-                            MIN(code COLLATE "C") AS code,
-                            SUM(cnt)::int AS cnt
-                        FROM all_dir_issues
-                        GROUP BY lower_code
-                        ORDER BY cnt DESC, MIN(code COLLATE "C") ASC
-                        LIMIT 10
-                    ),
-                    lib_top_issues AS (
-                        SELECT COALESCE(
-                            jsonb_agg(
-                                jsonb_build_object('code', code, 'count', cnt)
-                                ORDER BY cnt DESC, code COLLATE "C" ASC
-                            ),
-                            '[]'::jsonb
-                        )::text AS top_issues_json
-                        FROM lib_issue_counts
-                    ),
-                    ranked_dir_issues AS (
-                        SELECT
-                            adi.directory,
-                            adi.code,
-                            adi.cnt,
-                            ROW_NUMBER() OVER (
-                                PARTITION BY adi.directory
-                                ORDER BY adi.cnt DESC, adi.code COLLATE "C" ASC
-                            ) AS rn
-                        FROM all_dir_issues adi
-                        INNER JOIN top_dirs td ON td.directory = adi.directory
-                    ),
-                    dir_top_issues AS (
-                        SELECT
-                            directory,
-                            COALESCE(
-                                jsonb_agg(
-                                    jsonb_build_object('code', code, 'count', cnt)
-                                    ORDER BY cnt DESC, code COLLATE "C" ASC
-                                ),
-                                '[]'::jsonb
-                            )::text AS top_issues_json
-                        FROM ranked_dir_issues
-                        WHERE rn <= 10
-                        GROUP BY directory
-                    )
-                    SELECT
-                        0 AS "RowKind",
-                        '' AS "Directory",
-                        s.graded AS "Graded",
-                        s.scored_count AS "ScoredCount",
-                        s.score_sum AS "ScoreSum",
-                        s.excellent AS "Excellent",
-                        s.good AS "Good",
-                        s.questionable AS "Questionable",
-                        s.wrong AS "Wrong",
-                        s.ungradeable AS "Ungradeable",
-                        0 AS "WorstRank",
-                        s.flagged_count AS "FlaggedCount",
-                        s.silent_failure_count AS "SilentFailureCount",
-                        s.verified_clean_count AS "VerifiedCleanCount",
-                        s.outdated_count AS "OutdatedCount",
-                        s.ai_flagged_count AS "AiFlaggedCount",
-                        t.top_issues_json AS "TopIssuesJson"
-                    FROM summary s
-                    CROSS JOIN lib_top_issues t
-                    UNION ALL
-                    SELECT
-                        1 AS "RowKind",
-                        td.directory AS "Directory",
-                        td.graded AS "Graded",
-                        td.scored_count AS "ScoredCount",
-                        td.score_sum AS "ScoreSum",
-                        td.excellent AS "Excellent",
-                        td.good AS "Good",
-                        td.questionable AS "Questionable",
-                        td.wrong AS "Wrong",
-                        td.ungradeable AS "Ungradeable",
-                        td.worst_rank AS "WorstRank",
-                        0 AS "FlaggedCount",
-                        0 AS "SilentFailureCount",
-                        0 AS "VerifiedCleanCount",
-                        0 AS "OutdatedCount",
-                        0 AS "AiFlaggedCount",
-                        COALESCE(dti.top_issues_json, '[]') AS "TopIssuesJson"
-                    FROM top_dirs td
-                    LEFT JOIN dir_top_issues dti ON dti.directory = td.directory
-                    """)
-                .ToListAsync(ct);
-        }
+        var sql = ownerId.HasValue ? OverviewAndDirectoriesScopedSql : OverviewAndDirectoriesUnscopedSql;
+        var parameters = BuildRollupSqlParameters(ownerId, maxDirectories, includeOverviewParameters: true, currentModel);
+
+        var rows = await db.Database
+            .SqlQueryRaw<OverviewAndDirectorySqlRow>(sql, parameters)
+            .ToListAsync(ct);
 
         OverviewAndDirectorySqlRow? summary = null;
         var dirs = new List<DirectoryRollupSqlRow>(Math.Max(0, rows.Count - 1));
@@ -805,262 +723,13 @@ public static class QualityEndpoints
     private static async Task<List<object>> LoadDirectoryRollupsSqlAsync(
         MusicHoarderDbContext db, int? maxDirectories, CancellationToken ct)
     {
-        const int ungradeable = (int)SongQualityVerdict.Ungradeable;
-        const int wrong = (int)SongQualityVerdict.Wrong;
-        const int questionable = (int)SongQualityVerdict.Questionable;
-        const int good = (int)SongQualityVerdict.Good;
-        const int excellent = (int)SongQualityVerdict.Excellent;
-        var limit = maxDirectories ?? int.MaxValue;
-
         var ownerId = db.CurrentFilterUserId;
-        List<DirectoryRollupSqlRow> rows;
-        if (ownerId is { } filterOwnerId)
-        {
-            rows = await db.Database
-                .SqlQuery<DirectoryRollupSqlRow>($"""
-                    WITH latest AS (
-                        SELECT
-                            REPLACE(
-                                CASE
-                                    WHEN s."SourcePath" = '' THEN '/'
-                                    WHEN POSITION('/' IN s."SourcePath") = 0 THEN ''
-                                    ELSE COALESCE(NULLIF(LEFT(s."SourcePath", LENGTH(s."SourcePath") - STRPOS(REVERSE(s."SourcePath"), '/')), ''), '/')
-                                END,
-                                '\', '/'
-                            ) AS directory,
-                            g."Score",
-                            g."Verdict",
-                            g."IssuesJson"
-                        FROM "SongQualityGrades" g
-                        INNER JOIN "Songs" s ON s."Id" = g."SongId"
-                        WHERE s."DeletedAtUtc" IS NULL
-                          AND g."OwnerUserId" = {filterOwnerId}
-                          AND s."OwnerUserId" = {filterOwnerId}
-                          AND NOT EXISTS (
-                              SELECT 1 FROM "SongQualityGrades" g2
-                              WHERE g2."SongId" = g."SongId"
-                                AND g2."OwnerUserId" = {filterOwnerId}
-                                AND g2."GradedAtUtc" > g."GradedAtUtc"
-                          )
-                    ),
-                    dir_stats AS (
-                        SELECT
-                            directory,
-                            COUNT(*)::int AS graded,
-                            COUNT(*) FILTER (WHERE "Verdict" <> {ungradeable})::int AS scored_count,
-                            COALESCE(SUM("Score") FILTER (WHERE "Verdict" <> {ungradeable}), 0)::bigint AS score_sum,
-                            COUNT(*) FILTER (WHERE "Verdict" = {excellent})::int AS excellent,
-                            COUNT(*) FILTER (WHERE "Verdict" = {good})::int AS good,
-                            COUNT(*) FILTER (WHERE "Verdict" = {questionable})::int AS questionable,
-                            COUNT(*) FILTER (WHERE "Verdict" = {wrong})::int AS wrong,
-                            COUNT(*) FILTER (WHERE "Verdict" = {ungradeable})::int AS ungradeable,
-                            MIN(CASE "Verdict"
-                                WHEN {wrong} THEN 0
-                                WHEN {questionable} THEN 1
-                                WHEN {good} THEN 2
-                                WHEN {excellent} THEN 3
-                                ELSE 4
-                            END)::int AS worst_rank
-                        FROM latest
-                        GROUP BY directory
-                    ),
-                    top_dirs AS (
-                        SELECT *
-                        FROM dir_stats
-                        ORDER BY
-                            wrong DESC,
-                            CASE WHEN scored_count > 0 THEN ROUND(score_sum::numeric / scored_count, 1) ELSE 1000.0 END ASC,
-                            directory COLLATE "C" ASC
-                        LIMIT {limit}
-                    ),
-                    dir_issue_counts AS (
-                        SELECT
-                            l.directory,
-                            MIN(issue.code COLLATE "C") AS code,
-                            COUNT(*)::int AS cnt,
-                            ROW_NUMBER() OVER (
-                                PARTITION BY l.directory
-                                ORDER BY COUNT(*) DESC, MIN(issue.code COLLATE "C") ASC
-                            ) AS rn
-                        FROM latest l
-                        INNER JOIN top_dirs td ON td.directory = l.directory
-                        CROSS JOIN LATERAL (
-                            SELECT
-                                COALESCE(elem ->> 'code', elem ->> 'Code') AS code
-                            FROM json_array_elements(
-                                CASE
-                                    WHEN LEFT(LTRIM(l."IssuesJson", E' \t\r\n'), 1) = '['
-                                     AND pg_input_is_valid(l."IssuesJson", 'json')
-                                    THEN l."IssuesJson"::json
-                                    ELSE '[]'::json
-                                END
-                            ) AS elem
-                            OFFSET 0
-                        ) AS issue
-                        WHERE l."IssuesJson" IS NOT NULL
-                          AND l."IssuesJson" <> ''
-                          AND l."IssuesJson" <> '[]'
-                          AND issue.code IS NOT NULL
-                          AND BTRIM(issue.code) <> ''
-                        GROUP BY l.directory, LOWER(issue.code)
-                    ),
-                    dir_top_issues AS (
-                        SELECT
-                            directory,
-                            COALESCE(
-                                jsonb_agg(
-                                    jsonb_build_object('code', code, 'count', cnt)
-                                    ORDER BY cnt DESC, code COLLATE "C" ASC
-                                ),
-                                '[]'::jsonb
-                            )::text AS top_issues_json
-                        FROM dir_issue_counts
-                        WHERE rn <= 10
-                        GROUP BY directory
-                    )
-                    SELECT
-                        td.directory AS "Directory",
-                        td.graded AS "Graded",
-                        td.scored_count AS "ScoredCount",
-                        td.score_sum AS "ScoreSum",
-                        td.excellent AS "Excellent",
-                        td.good AS "Good",
-                        td.questionable AS "Questionable",
-                        td.wrong AS "Wrong",
-                        td.ungradeable AS "Ungradeable",
-                        td.worst_rank AS "WorstRank",
-                        COALESCE(dti.top_issues_json, '[]') AS "TopIssuesJson"
-                    FROM top_dirs td
-                    LEFT JOIN dir_top_issues dti ON dti.directory = td.directory
-                    ORDER BY
-                        td.wrong DESC,
-                        CASE WHEN td.scored_count > 0 THEN ROUND(td.score_sum::numeric / td.scored_count, 1) ELSE 1000.0 END ASC,
-                        td.directory COLLATE "C" ASC
-                    """)
-                .ToListAsync(ct);
-        }
-        else
-        {
-            rows = await db.Database
-                .SqlQuery<DirectoryRollupSqlRow>($"""
-                    WITH latest AS (
-                        SELECT
-                            REPLACE(
-                                CASE
-                                    WHEN s."SourcePath" = '' THEN '/'
-                                    WHEN POSITION('/' IN s."SourcePath") = 0 THEN ''
-                                    ELSE COALESCE(NULLIF(LEFT(s."SourcePath", LENGTH(s."SourcePath") - STRPOS(REVERSE(s."SourcePath"), '/')), ''), '/')
-                                END,
-                                '\', '/'
-                            ) AS directory,
-                            g."Score",
-                            g."Verdict",
-                            g."IssuesJson"
-                        FROM "SongQualityGrades" g
-                        INNER JOIN "Songs" s ON s."Id" = g."SongId"
-                        WHERE s."DeletedAtUtc" IS NULL
-                          AND NOT EXISTS (
-                              SELECT 1 FROM "SongQualityGrades" g2
-                              WHERE g2."SongId" = g."SongId"
-                                AND g2."GradedAtUtc" > g."GradedAtUtc"
-                          )
-                    ),
-                    dir_stats AS (
-                        SELECT
-                            directory,
-                            COUNT(*)::int AS graded,
-                            COUNT(*) FILTER (WHERE "Verdict" <> {ungradeable})::int AS scored_count,
-                            COALESCE(SUM("Score") FILTER (WHERE "Verdict" <> {ungradeable}), 0)::bigint AS score_sum,
-                            COUNT(*) FILTER (WHERE "Verdict" = {excellent})::int AS excellent,
-                            COUNT(*) FILTER (WHERE "Verdict" = {good})::int AS good,
-                            COUNT(*) FILTER (WHERE "Verdict" = {questionable})::int AS questionable,
-                            COUNT(*) FILTER (WHERE "Verdict" = {wrong})::int AS wrong,
-                            COUNT(*) FILTER (WHERE "Verdict" = {ungradeable})::int AS ungradeable,
-                            MIN(CASE "Verdict"
-                                WHEN {wrong} THEN 0
-                                WHEN {questionable} THEN 1
-                                WHEN {good} THEN 2
-                                WHEN {excellent} THEN 3
-                                ELSE 4
-                            END)::int AS worst_rank
-                        FROM latest
-                        GROUP BY directory
-                    ),
-                    top_dirs AS (
-                        SELECT *
-                        FROM dir_stats
-                        ORDER BY
-                            wrong DESC,
-                            CASE WHEN scored_count > 0 THEN ROUND(score_sum::numeric / scored_count, 1) ELSE 1000.0 END ASC,
-                            directory COLLATE "C" ASC
-                        LIMIT {limit}
-                    ),
-                    dir_issue_counts AS (
-                        SELECT
-                            l.directory,
-                            MIN(issue.code COLLATE "C") AS code,
-                            COUNT(*)::int AS cnt,
-                            ROW_NUMBER() OVER (
-                                PARTITION BY l.directory
-                                ORDER BY COUNT(*) DESC, MIN(issue.code COLLATE "C") ASC
-                            ) AS rn
-                        FROM latest l
-                        INNER JOIN top_dirs td ON td.directory = l.directory
-                        CROSS JOIN LATERAL (
-                            SELECT
-                                COALESCE(elem ->> 'code', elem ->> 'Code') AS code
-                            FROM json_array_elements(
-                                CASE
-                                    WHEN LEFT(LTRIM(l."IssuesJson", E' \t\r\n'), 1) = '['
-                                     AND pg_input_is_valid(l."IssuesJson", 'json')
-                                    THEN l."IssuesJson"::json
-                                    ELSE '[]'::json
-                                END
-                            ) AS elem
-                            OFFSET 0
-                        ) AS issue
-                        WHERE l."IssuesJson" IS NOT NULL
-                          AND l."IssuesJson" <> ''
-                          AND l."IssuesJson" <> '[]'
-                          AND issue.code IS NOT NULL
-                          AND BTRIM(issue.code) <> ''
-                        GROUP BY l.directory, LOWER(issue.code)
-                    ),
-                    dir_top_issues AS (
-                        SELECT
-                            directory,
-                            COALESCE(
-                                jsonb_agg(
-                                    jsonb_build_object('code', code, 'count', cnt)
-                                    ORDER BY cnt DESC, code COLLATE "C" ASC
-                                ),
-                                '[]'::jsonb
-                            )::text AS top_issues_json
-                        FROM dir_issue_counts
-                        WHERE rn <= 10
-                        GROUP BY directory
-                    )
-                    SELECT
-                        td.directory AS "Directory",
-                        td.graded AS "Graded",
-                        td.scored_count AS "ScoredCount",
-                        td.score_sum AS "ScoreSum",
-                        td.excellent AS "Excellent",
-                        td.good AS "Good",
-                        td.questionable AS "Questionable",
-                        td.wrong AS "Wrong",
-                        td.ungradeable AS "Ungradeable",
-                        td.worst_rank AS "WorstRank",
-                        COALESCE(dti.top_issues_json, '[]') AS "TopIssuesJson"
-                    FROM top_dirs td
-                    LEFT JOIN dir_top_issues dti ON dti.directory = td.directory
-                    ORDER BY
-                        td.wrong DESC,
-                        CASE WHEN td.scored_count > 0 THEN ROUND(td.score_sum::numeric / td.scored_count, 1) ELSE 1000.0 END ASC,
-                        td.directory COLLATE "C" ASC
-                    """)
-                .ToListAsync(ct);
-        }
+        var sql = ownerId.HasValue ? DirectoryRollupsScopedSql : DirectoryRollupsUnscopedSql;
+        var parameters = BuildRollupSqlParameters(ownerId, maxDirectories ?? int.MaxValue, includeOverviewParameters: false);
+
+        var rows = await db.Database
+            .SqlQueryRaw<DirectoryRollupSqlRow>(sql, parameters)
+            .ToListAsync(ct);
 
         return FormatDirectoryRollups(rows);
     }

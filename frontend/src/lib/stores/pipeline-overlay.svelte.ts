@@ -56,7 +56,15 @@ function persistOpen(open: boolean): void {
   }
 }
 
+export type SetOpenOptions = {
+  opener?: HTMLElement | null;
+  focusOnOpen?: boolean;
+};
+
 let isOpen = $state(false);
+let focusRequest = $state(0);
+let openerEl: HTMLElement | null = null;
+let pendingFocusOnOpen = false;
 let snapshot = $state<ProgressSnapshot | null>(null);
 let overview = $state<ApiOverview | null>(null);
 let samples = $state<RateSample[]>([]);
@@ -342,20 +350,65 @@ function reconcileLifecycle(): void {
 
 // ── Public API ──────────────────────────────────────────────────────────────
 
-function setOpen(value: boolean): void {
+function normalizeOpener(el: HTMLElement | null | undefined): HTMLElement | null {
+  if (!el) return null;
+  if (
+    typeof document !== 'undefined' &&
+    (el === document.body || el === document.documentElement)
+  ) {
+    return null;
+  }
+  return el;
+}
+
+function captureActiveOpener(): HTMLElement | null {
+  if (typeof document === 'undefined' || typeof HTMLElement === 'undefined') return null;
+  const active = document.activeElement;
+  return active instanceof HTMLElement ? normalizeOpener(active) : null;
+}
+
+function setOpen(value: boolean, options?: SetOpenOptions): void {
+  if (value) {
+    openerEl =
+      options && 'opener' in options ? normalizeOpener(options.opener) : captureActiveOpener();
+    if (options?.focusOnOpen ?? true) {
+      pendingFocusOnOpen = true;
+      focusRequest += 1;
+    } else {
+      pendingFocusOnOpen = false;
+    }
+  } else {
+    pendingFocusOnOpen = false;
+    openerEl = null;
+  }
+
   if (isOpen === value) return;
   isOpen = value;
   persistOpen(value);
   reconcileLifecycle();
 }
 
-function toggle(): void {
-  setOpen(!isOpen);
+function toggle(options?: SetOpenOptions): void {
+  setOpen(!isOpen, options);
+}
+
+function consumeFocusOnOpen(): boolean {
+  const shouldFocus = pendingFocusOnOpen;
+  pendingFocusOnOpen = false;
+  return shouldFocus;
+}
+
+function consumeOpener(): HTMLElement | null {
+  const opener = openerEl;
+  openerEl = null;
+  return opener;
 }
 
 function mount(): () => void {
   if (refCount === 0) {
     isOpen = readPersistedOpen();
+    pendingFocusOnOpen = false;
+    openerEl = null;
   }
   refCount += 1;
   reconcileLifecycle();
@@ -392,6 +445,9 @@ export const pipelineOverlay = {
   get isOpen() {
     return isOpen;
   },
+  get focusRequest() {
+    return focusRequest;
+  },
   get snapshot() {
     return snapshot;
   },
@@ -408,9 +464,6 @@ export const pipelineOverlay = {
       enrich: ratePerSec('enriched'),
       build: ratePerSec('built')
     };
-  },
-  get overallRate() {
-    return overallRate();
   },
   /** Sum of per-stage counters — matches the design's headline "processed" feel. */
   get processed() {
@@ -444,6 +497,8 @@ export const pipelineOverlay = {
   needsConfirm,
   setOpen,
   toggle,
+  consumeFocusOnOpen,
+  consumeOpener,
   mount,
   keepLive,
   seedOverview

@@ -149,7 +149,7 @@ describe('createEmptyLibraryController', () => {
     expect(controller.copy.action.label).toBe('Scan library');
     expect(controller.copy.action.disabled).toBe(false);
     expect(mocks.setPipelineOpen).toHaveBeenCalledTimes(1);
-    expect(mocks.setPipelineOpen).toHaveBeenCalledWith(true);
+    expect(mocks.setPipelineOpen).toHaveBeenCalledWith(true, { opener: null });
     expect(mocks.toastError).not.toHaveBeenCalled();
   });
 
@@ -266,6 +266,36 @@ describe('createEmptyLibraryController', () => {
     expect(copies.recents.action.disabled).toBe(false);
     expect(copies.discover.action.label).toBe('Scan library');
     expect(copies.discover.action.disabled).toBe(false);
-    expect(mocks.setPipelineOpen).toHaveBeenCalledWith(true);
+    expect(mocks.setPipelineOpen).toHaveBeenCalledWith(true, { opener: null });
+  });
+
+  it('captures the active opener element before scanning disables the trigger', async () => {
+    class FakeElement {}
+    const opener = new FakeElement() as unknown as HTMLElement;
+    const body = new FakeElement() as unknown as HTMLElement;
+    const documentElement = new FakeElement() as unknown as HTMLElement;
+    const doc = { activeElement: opener, body, documentElement };
+    vi.stubGlobal('HTMLElement', FakeElement);
+    vi.stubGlobal('document', doc);
+
+    try {
+      const pending = deferred<ScanResult>();
+      mocks.triggerEnrichmentScan.mockReturnValue(pending.promise);
+
+      const controller = createEmptyLibraryController('overview');
+      controller.handlers.onScan?.();
+      expect(controller.scanning).toBe(true);
+
+      // Simulate the browser blurring the disabled button to document.body while the scan triggers.
+      doc.activeElement = body;
+
+      pending.resolve({ ok: true });
+      await pending.promise;
+      await Promise.resolve();
+
+      expect(mocks.setPipelineOpen).toHaveBeenCalledWith(true, { opener });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

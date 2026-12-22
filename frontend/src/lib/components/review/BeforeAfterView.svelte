@@ -214,7 +214,9 @@
                         >{/if}
                     </span>
                   {:else}
-                    <span class="text-muted-foreground-dim" aria-label="No source">·</span>
+                    <span class="text-muted-foreground-dim">
+                      <span aria-hidden="true">·</span><span class="sr-only">No source</span>
+                    </span>
                   {/if}
                 </div>
               </Table.Cell>
