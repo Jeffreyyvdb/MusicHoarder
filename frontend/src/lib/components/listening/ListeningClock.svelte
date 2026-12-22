@@ -61,8 +61,10 @@
       y={SIZE / 2 - 6}
       text-anchor="middle"
       font-size="9"
-      class="fill-muted-foreground">Peak</text
+      class="fill-muted-foreground"
     >
+      Peak
+    </text>
     <text
       x={SIZE / 2}
       y={SIZE / 2 + 12}

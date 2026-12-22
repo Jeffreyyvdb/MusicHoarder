@@ -43,6 +43,7 @@ public sealed partial class LyricsTimingCheckService(
     TranscriptionAudioBudget budget,
     Settings.IRuntimeSettingsService runtimeSettings,
     IOptionsMonitor<LyricsTimingOptions> options,
+    IOptions<MusicEnricherOptions> enricherOptions,
     ILogger<LyricsTimingCheckService> logger,
     BackgroundWorkStatus? status = null) : BackgroundService
 {
@@ -70,7 +71,7 @@ public sealed partial class LyricsTimingCheckService(
     /// fills an instrumental with a stock phrase or two ("Thank you for watching" is 20), which must not be
     /// shown as lyrics. A dozen sung English words is about fifty.
     /// </summary>
-    private const int MinHeardLetters = 40;
+    internal const int MinHeardLetters = 40;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -471,7 +472,7 @@ public sealed partial class LyricsTimingCheckService(
                 }
                 else
                 {
-                    var applied = LyricsResync.Apply(song, result, wordsStamp);
+                    var applied = LyricsResync.Apply(song, result, wordsStamp, enricherOptions.Value.StorageMode);
                     logger.LogInformation(
                         "Lyrics auto re-sync for {Track} (SongId={SongId}): {Shown}, line timing {Verdict}.",
                         song.TrackLabel,
@@ -637,7 +638,7 @@ public sealed partial class LyricsTimingCheckService(
             return;
         }
 
-        LyricsResync.Apply(song, result, wordsStamp);
+        LyricsResync.Apply(song, result, wordsStamp, enricherOptions.Value.StorageMode);
         logger.LogInformation(
             "Lyrics AI sync for {Track} (SongId={SongId}): {Outcome}.",
             song.TrackLabel,

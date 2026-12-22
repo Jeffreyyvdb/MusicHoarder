@@ -114,9 +114,9 @@
     <GroupedList.Row icon={Bell} label="Turn on notifications">
       {#snippet trailing()}
         <div class="flex items-center gap-1">
-          <Button variant="ghost" class="text-muted-foreground h-11 md:h-8" onclick={notNow}
-            >Not now</Button
-          >
+          <Button variant="ghost" class="text-muted-foreground h-11 md:h-8" onclick={notNow}>
+            Not now
+          </Button>
           <Button
             variant="gray"
             class="text-primary h-11 rounded-full md:h-8"
@@ -137,9 +137,9 @@
       sublabel="Add MusicHoarder to your Home Screen (Share → Add to Home Screen), then turn notifications on there."
     >
       {#snippet trailing()}
-        <Button variant="ghost" class="text-muted-foreground h-11 md:h-8" onclick={notNow}
-          >Not now</Button
-        >
+        <Button variant="ghost" class="text-muted-foreground h-11 md:h-8" onclick={notNow}>
+          Not now
+        </Button>
       {/snippet}
     </GroupedList.Row>
   </GroupedList.Section>
@@ -147,9 +147,9 @@
   <GroupedList.Section bind:ref={sectionRef}>
     <GroupedList.Row icon={BellOff} label="Notifications are blocked" sublabel={unblockHint}>
       {#snippet trailing()}
-        <Button variant="ghost" class="text-muted-foreground h-11 md:h-8" onclick={notNow}
-          >OK</Button
-        >
+        <Button variant="ghost" class="text-muted-foreground h-11 md:h-8" onclick={notNow}>
+          OK
+        </Button>
       {/snippet}
     </GroupedList.Row>
   </GroupedList.Section>

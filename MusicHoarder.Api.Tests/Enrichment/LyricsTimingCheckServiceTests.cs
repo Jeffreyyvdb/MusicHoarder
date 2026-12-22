@@ -569,6 +569,29 @@ public class LyricsTimingCheckServiceTests : IDisposable
         Assert.Equal(Lrc, song.SyncedLyrics);
     }
 
+    [Theory]
+    [InlineData(StorageMode.Hosted, LibraryBuildStatus.Done)]
+    [InlineData(StorageMode.Folders, LibraryBuildStatus.Pending)]
+    public async Task ai_passes_requeue_a_built_song_only_where_its_file_carries_the_lyrics(
+        StorageMode storageMode, LibraryBuildStatus expected)
+    {
+        await using var db = CreateDbContext();
+        var suspect = AddSong(db, 1, LyricsSyncStatus.Suspect, probeAttempts: 1, built: true);
+        var unsynced = AddUnsynced(db, 2);
+        unsynced.LibraryBuildStatus = LibraryBuildStatus.Done;
+        await db.SaveChangesAsync();
+        var service = NewService(db, new FakeTranscriber(), new LyricsTimingOptions(), storageMode: storageMode);
+
+        await service.RunResyncPassAsync(CancellationToken.None);
+        await service.RunAutoSyncPassAsync(CancellationToken.None);
+
+        Assert.All([suspect, unsynced], song =>
+        {
+            Assert.Equal(PreferredLyricsSource.Transcribed, song.PreferredLyricsSource);
+            Assert.Equal(expected, song.LibraryBuildStatus);
+        });
+    }
+
     [Fact]
     public async Task resync_pass_keeps_lrclib_shown_when_the_lyrics_could_not_be_aligned()
     {
@@ -1196,7 +1219,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
         };
 
         LyricsResync.Apply(
-            song, new TranscriptionResult(AlignedLrc, "line 0 words here", "whisper-test", AlignedToReference: true), wordsStampUtc: null);
+            song, new TranscriptionResult(AlignedLrc, "line 0 words here", "whisper-test", AlignedToReference: true), wordsStampUtc: null, StorageMode.Folders);
 
         Assert.Equal("line 0 words here", song.PlainLyrics);
         Assert.Equal(LyricsStatus.Fetched, song.LyricsStatus);
@@ -1223,7 +1246,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
         LyricsResync.Apply(
             song,
             new TranscriptionResult(AlignedLrc, "line 0 words here", "whisper-test", AlignedToReference: true, ReferenceLrclibId: 42),
-            wordsStampUtc: null);
+            wordsStampUtc: null, StorageMode.Folders);
 
         Assert.Equal("42", song.LrclibId);
         Assert.True(song.TryApplyLyricsUpgrade(null, "line 0 corrected words", instrumental: false, lrclibId: 42));
@@ -1391,7 +1414,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
         LyricsResync.Apply(
             song,
             new TranscriptionResult(AlignedLrc, "older words the transcriber found", "whisper-test", AlignedToReference: true),
-            stampWhenStarted);
+            stampWhenStarted, StorageMode.Folders);
         await db.SaveChangesAsync();
 
         Assert.Equal("line 0 words here\nline 1 words here", song.PlainLyrics);
@@ -1432,7 +1455,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
         song.LibraryBuildStatus = LibraryBuildStatus.Done;
 
         LyricsResync.Apply(
-            song, new TranscriptionResult(HeardLrc, "what the ai heard", "whisper-test"), song.LyricsTextChangedAtUtc);
+            song, new TranscriptionResult(HeardLrc, "what the ai heard", "whisper-test"), song.LyricsTextChangedAtUtc, StorageMode.Folders);
 
         Assert.Equal(PreferredLyricsSource.Lrclib, song.PreferredLyricsSource);
         Assert.Equal("line 0 words here\nline 1 words here", song.EffectivePlainLyrics);
@@ -1475,7 +1498,7 @@ public class LyricsTimingCheckServiceTests : IDisposable
 
         song.SetOfficialLyricsText("[00:01.00]line 0 words here", "line 0 words here");
         LyricsResync.Apply(
-            song, new TranscriptionResult(AlignedLrc, "line 0 words here", "whisper-test", AlignedToReference: true), stampWhenStarted);
+            song, new TranscriptionResult(AlignedLrc, "line 0 words here", "whisper-test", AlignedToReference: true), stampWhenStarted, StorageMode.Folders);
 
         Assert.NotEqual(stampWhenStarted, song.LyricsTextChangedAtUtc);
         Assert.Equal("[00:01.00]line 0 words here", song.DisplaySyncedLyrics);
@@ -1659,7 +1682,8 @@ public class LyricsTimingCheckServiceTests : IDisposable
         FakeTranscriber transcriber,
         LyricsTimingOptions opts,
         BackgroundWorkStatus? status = null,
-        ILogger<LyricsTimingCheckService>? logger = null)
+        ILogger<LyricsTimingCheckService>? logger = null,
+        StorageMode storageMode = StorageMode.Folders)
     {
         opts.EnableAutoSync ??= true;
         var monitor = new StaticOptionsMonitor<LyricsTimingOptions>(opts);
@@ -1681,6 +1705,12 @@ public class LyricsTimingCheckServiceTests : IDisposable
             budget,
             runtimeSettings,
             monitor,
+            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+            {
+                SourceDirectory = "/src",
+                DestinationDirectory = "/dst",
+                StorageMode = storageMode,
+            }),
             logger ?? NullLogger<LyricsTimingCheckService>.Instance,
             status);
     }

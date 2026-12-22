@@ -10,6 +10,7 @@
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import LibraryAlbumsGridV2 from '#lib/components/v2/LibraryAlbumsGridV2.svelte';
   import LibraryAlbumsMenuV2 from '#lib/components/v2/LibraryAlbumsMenuV2.svelte';
+  import TrackRowCover from '#lib/components/v2/TrackRowCover.svelte';
   import TrackRowMenu from '#lib/components/v2/TrackRowMenu.svelte';
   import { activateTrack } from '#lib/components/v2/activate-track.ts';
   import TrackRowText from '#lib/components/v2/TrackRowText.svelte';
@@ -344,29 +345,15 @@
           {index + 1}
         </span>
       {/if}
-      <span class="relative shrink-0">
-        <Cover
-          artist={fallbackArtist(song)}
-          title={song.album ?? titleOf(song)}
-          coverUrl={rowCoverUrlForSong(song)}
-          fallbackUrl={rowCoverFallbackForSong(song)}
-          size={48}
-          corner={6}
-          dprCap={3}
-          class="md:size-10!"
-        />
-        {#if isLoaded}
-          <!-- The loaded song: an equalizer over its art, as in Tracks. -->
-          <span
-            class="absolute inset-0 grid place-items-center rounded-[6px] bg-black/45 text-white"
-            aria-hidden="true"
-          >
-            <span class={cn('mh-eq', playerStore.isPlaying && 'is-playing')}>
-              <i></i><i></i><i></i>
-            </span>
-          </span>
-        {/if}
-      </span>
+      <TrackRowCover
+        artist={fallbackArtist(song)}
+        title={song.album ?? titleOf(song)}
+        coverUrl={rowCoverUrlForSong(song)}
+        fallbackUrl={rowCoverFallbackForSong(song)}
+        coverClass="md:size-10!"
+        loaded={isLoaded}
+        playing={playerStore.isPlaying}
+      />
       <!-- The same text column as Tracks (heart, Review and shared marks included); the artist
            is the page, so the second line names the album. -->
       <TrackRowText
@@ -544,9 +531,9 @@
                     <span class="text-headline block md:text-sm md:font-semibold">
                       {formatCount(likedArtistSongs.length, 'song')}
                     </span>
-                    <span class="text-muted-foreground text-subheadline block truncate md:text-xs"
-                      >By {artistName}</span
-                    >
+                    <span class="text-muted-foreground text-subheadline block truncate md:text-xs">
+                      By {artistName}
+                    </span>
                   </span>
                 </button>
               </section>
@@ -576,12 +563,12 @@
                     class="shrink-0"
                   />
                   <span class="min-w-0">
-                    <span class="text-headline block truncate md:text-sm md:font-semibold"
-                      >{latestRelease.title}</span
-                    >
-                    <span class="text-muted-foreground text-subheadline block md:text-xs"
-                      >{releaseCaption(latestRelease)}</span
-                    >
+                    <span class="text-headline block truncate md:text-sm md:font-semibold">
+                      {latestRelease.title}
+                    </span>
+                    <span class="text-muted-foreground text-subheadline block md:text-xs">
+                      {releaseCaption(latestRelease)}
+                    </span>
                   </span>
                 </svelte:element>
               </section>

@@ -48,9 +48,9 @@
 
 {#snippet cardError(key: string)}
   {#if controller.actionError?.key === key}
-    <span role="alert" class="text-destructive-text mt-1 block"
-      >{controller.actionError.message}</span
-    >
+    <span role="alert" class="text-destructive-text mt-1 block">
+      {controller.actionError.message}
+    </span>
   {/if}
 {/snippet}
 

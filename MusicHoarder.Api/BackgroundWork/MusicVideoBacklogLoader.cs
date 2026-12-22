@@ -26,6 +26,7 @@ public sealed record BacklogSong(
     MusicVideoVerdict? Verdict,
     bool OutOfDate,
     bool Due,
+    bool ReRankOnly,
     int Priority);
 
 public sealed record MusicVideoBacklog(DateTime Now, MusicEnricherOptions Options, IReadOnlyList<BacklogSong> Songs);
@@ -136,16 +137,19 @@ public sealed class MusicVideoBacklogLoader(
                 song.OwnerUserId, song.Id, song.SourcePath, song.SpotifyId, song.LikedAtUtc, song.AcquisitionIntent,
                 song.BuildStatus, song.DestinationPath, song.EnrichmentStatus,
                 saveDates, opts.DownloadDirectory, syncedDir);
-            var due = inScope && MusicVideoPrefetchScope.IsDue(
-                new PrefetchSong(song.Id, song.Artist, song.Title, song.DurationMs, song.DurationSeconds, priority, song.AddedAt),
-                set is null ? null : new PrefetchSet(set.SongId, set.QueryKey, set.NextSearchAtUtc, set.SearchedAtUtc, set.HasError, set.EmptySearches),
-                now);
+            var prefetchSong = new PrefetchSong(
+                song.Id, song.Artist, song.Title, song.DurationMs, song.DurationSeconds, priority, song.AddedAt);
+            var prefetchSet = set is null
+                ? null
+                : new PrefetchSet(set.SongId, set.QueryKey, set.NextSearchAtUtc, set.SearchedAtUtc, set.HasError, set.EmptySearches);
+            var due = inScope && MusicVideoPrefetchScope.IsDue(prefetchSong, prefetchSet, now);
+            var reRankOnly = due && MusicVideoPrefetchScope.IsReRankOnly(prefetchSong, prefetchSet, now);
 
             oldestFirst.Add(new BacklogSong(
                 song.Id, song.AddedAt, inScope, video is not null, working,
                 set is null ? null : new BacklogSet(set.Id, set.SearchedAtUtc, set.NextSearchAtUtc, set.EmptySearches, set.HasError, set.SearchErrored),
                 set is null ? null : verdicts[set.Id],
-                outOfDate, due, priority));
+                outOfDate, due, reRankOnly, priority));
         }
         return new MusicVideoBacklog(now, opts, oldestFirst);
     }

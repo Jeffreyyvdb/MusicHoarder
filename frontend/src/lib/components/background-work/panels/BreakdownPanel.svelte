@@ -72,9 +72,9 @@
             active === segment.key && 'bg-accent'
           )}
         >
-          <span class="flex h-5 items-center"
-            ><Swatch fill={fills[i]} tone={segment.tone} glyph={false} /></span
-          >
+          <span class="flex h-5 items-center">
+            <Swatch fill={fills[i]} tone={segment.tone} glyph={false} />
+          </span>
           <span class="flex min-w-0 flex-col">
             <span class="text-subheadline flex items-center gap-1.5 md:text-sm">
               {segment.label}
@@ -98,11 +98,11 @@
   {#snippet table()}
     <table>
       <caption>{panel.title}</caption>
-      <thead
-        ><tr
-          ><th scope="col">Part</th><th scope="col">{panel.unit}</th><th scope="col">Share</th></tr
-        ></thead
-      >
+      <thead>
+        <tr>
+          <th scope="col">Part</th><th scope="col">{panel.unit}</th><th scope="col">Share</th>
+        </tr>
+      </thead>
       <tbody>
         {#each panel.segments as segment (segment.key)}
           <tr>

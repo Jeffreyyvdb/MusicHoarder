@@ -2,7 +2,6 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const fetchSongs = vi.fn();
 const fetchSongsIfChanged = vi.fn();
 const fetchAlbumsIfChanged = vi.fn();
 
@@ -11,7 +10,6 @@ vi.mock('#lib/api-client.ts', async (importOriginal) => ({
   currentGrantors: () => [],
   fetchAlbums: vi.fn(async () => []),
   fetchAlbumsIfChanged: (...args: unknown[]) => fetchAlbumsIfChanged(...args),
-  fetchSongs: (...args: unknown[]) => fetchSongs(...args),
   fetchSongsIfChanged: (...args: unknown[]) => fetchSongsIfChanged(...args),
   hydrateAlbums: (dtos: unknown[]) => dtos,
   openProgressStream: () => () => {}
@@ -89,7 +87,6 @@ describe('TrackTimelineV2 songsStore integration behavior', () => {
 
   beforeEach(() => {
     vi.resetModules();
-    fetchSongs.mockReset();
     fetchSongsIfChanged.mockReset();
     fetchAlbumsIfChanged.mockReset();
     fetchAlbumsIfChanged.mockResolvedValue(rows([], 'a1'));
@@ -110,7 +107,6 @@ describe('TrackTimelineV2 songsStore integration behavior', () => {
     store.revalidate();
 
     // Only 1 GET /songs request is issued instead of 2 in parallel.
-    expect(fetchSongs).not.toHaveBeenCalled();
     expect(fetchSongsIfChanged).toHaveBeenCalledTimes(1);
     expect(store.loaded).toBe(false);
 

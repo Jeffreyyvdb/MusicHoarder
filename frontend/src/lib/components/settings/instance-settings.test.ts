@@ -7,6 +7,8 @@ import {
   dirtyGroupsFor,
   groupSettings,
   initialDrafts,
+  keySourceOf,
+  labelOf,
   problemsFor,
   splitErrors,
   unsavedChangesLabel,
@@ -247,5 +249,19 @@ describe('SettingsV2 and InstanceSettingsCard draft preservation wiring', () => 
     expect(cardSrc).toContain('void handoff.moveAfterTick(settingsAnchorCandidates(pendingIds));');
     expect(cardSrc).toContain('headerTabIndex={-1}');
     expect(cardSrc).toContain('blurAfterPointerClick(e);');
+  });
+});
+
+describe('the lyrics keys', () => {
+  it('tells the Whisper key and the Gemini key apart', () => {
+    expect(labelOf('LyricsTranscription:ApiKey')).toBe('Whisper API key');
+    expect(labelOf('LyricsTranscription:GeminiApiKey')).toBe('Gemini API key');
+  });
+
+  it('says where to get a Gemini key, and nothing for a key that depends on the endpoint', () => {
+    expect(keySourceOf('LyricsTranscription:GeminiApiKey')?.href).toBe(
+      'https://aistudio.google.com/apikey'
+    );
+    expect(keySourceOf('LyricsTranscription:ApiKey')).toBeUndefined();
   });
 });

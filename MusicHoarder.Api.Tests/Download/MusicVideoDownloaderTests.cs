@@ -116,6 +116,18 @@ public class MusicVideoDownloaderTests
     }
 
     [Theory]
+    [InlineData(""","channel_is_verified":true""", true)]
+    [InlineData(""","channel_is_verified":null""", false)]
+    [InlineData("", false)]
+    public void ParseFlatSearch_ReadsTheChannelsBadge(string field, bool verified)
+    {
+        var parsed = MusicVideoDownloader.ParseFlatSearch(
+            """{"entries":[{"id":"abc123","title":"Drake - Hotline Bling","channel":"Drake"FIELD}]}""".Replace("FIELD", field));
+
+        Assert.Equal(verified, Assert.Single(parsed).ChannelVerified);
+    }
+
+    [Theory]
     [InlineData("")]
     [InlineData("not json")]
     [InlineData("{\"no\":\"entries\"}")]

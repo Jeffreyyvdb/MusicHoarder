@@ -16,7 +16,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261221143921_AddDestinationPathTextPatternOps";
+    public override string LastMigrationId => "20261222134558_AddSpotifyLoginExpiry";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -3140,6 +3140,9 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("AccessToken")
                     .HasColumnType("text");
 
+                b.Property<DateTime?>("AuthorizedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
                 b.Property<string>("ClientId")
                     .HasColumnType("text");
 
@@ -3154,6 +3157,9 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<Guid>("OwnerUserId")
                     .HasColumnType("uuid");
+
+                b.Property<DateTime?>("ReconnectNeededSinceUtc")
+                    .HasColumnType("timestamp with time zone");
 
                 b.Property<string>("RefreshToken")
                     .HasColumnType("text");

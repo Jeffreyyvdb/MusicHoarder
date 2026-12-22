@@ -9,7 +9,6 @@ using MusicHoarder.Api.Jobs;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Sharing;
-using MusicHoarder.Api.Spotify;
 using MusicHoarder.Api.Wishlist;
 
 namespace MusicHoarder.Api.Endpoints;
@@ -287,18 +286,11 @@ public static class WishlistEndpoints
                 {
                     return Results.BadRequest(new { message = ex.Message });
                 }
-                catch (SpotifyNotConnectedException)
-                {
-                    return Results.Json(new { error = "spotify_not_connected" }, statusCode: 401);
-                }
-                catch (SpotifyRateLimitException)
-                {
-                    return Results.Json(new { error = "rate_limit_exceeded" }, statusCode: 429);
-                }
             })
             .WithName("AddWishlistSource")
             .WithSummary("Add Liked Songs, a Spotify playlist, a Deezer discover playlist or a YouTube playlist as a wishlist source; tracks snapshot in the background.")
-            .RequireMusicRequest();
+            .RequireMusicRequest()
+            .AddEndpointFilter<SpotifyExceptionFilter>();
 
         group.MapPatch("/sources/{id:int}", async (
                 int id,

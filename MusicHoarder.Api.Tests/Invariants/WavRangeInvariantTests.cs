@@ -142,12 +142,13 @@ public sealed class WavRangeInvariantTests : IDisposable
     private sealed class LazyPatternDecoder(long frames) : IPcmDecoder
     {
         public List<long> Opened { get; } = [];
-        public Task<long?> CountFramesAsync(string path, CancellationToken ct) => Task.FromResult<long?>(frames);
+        public Task<long?> CountFramesAsync(string path, DecodePool pool, CancellationToken ct) => Task.FromResult<long?>(frames);
 
-        public Stream? Open(string path, long startFrame)
+        public Task<Stream?> OpenAsync(DecodeRequest request, CancellationToken ct)
         {
-            Opened.Add(startFrame);
-            return new PatternStream(startFrame * WavStreamResult.BlockAlign, frames * WavStreamResult.BlockAlign);
+            Opened.Add(request.StartFrame);
+            return Task.FromResult<Stream?>(
+                new PatternStream(request.StartFrame * WavStreamResult.BlockAlign, frames * WavStreamResult.BlockAlign));
         }
 
         private sealed class PatternStream(long position, long total) : Stream

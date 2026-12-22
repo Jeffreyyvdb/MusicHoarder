@@ -46,9 +46,9 @@
           rel="noopener noreferrer"
           class="group text-primary focus-ring inline-flex items-center font-medium whitespace-nowrap pointer-coarse:min-h-11"
         >
-          <span class="mh-inline-link group-hover:decoration-2 group-focus-visible:decoration-2"
-            >docker-compose.yml</span
-          >
+          <span class="mh-inline-link group-hover:decoration-2 group-focus-visible:decoration-2">
+            docker-compose.yml
+          </span>
           <ChevronRight class="size-4" aria-hidden="true" />
         </a>
       </p>

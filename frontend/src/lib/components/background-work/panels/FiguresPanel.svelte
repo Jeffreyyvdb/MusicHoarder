@@ -31,24 +31,25 @@
           </dt>
           <dd class="m-0">
             {#if text.value !== null}
-              <span class="text-title-3 font-semibold tabular-nums {toneTextClass(item.tone)}"
-                >{text.value}</span
-              >
+              <span class="text-title-3 font-semibold tabular-nums {toneTextClass(item.tone)}">
+                {text.value}
+              </span>
             {:else if text.moment}
-              <span class="text-headline font-semibold {toneTextClass(item.tone)}"
-                >{text.moment}</span
-              >
+              <span class="text-headline font-semibold {toneTextClass(item.tone)}">
+                {text.moment}
+              </span>
             {:else}
               <span class="text-title-3 text-muted-foreground font-semibold">—</span>
             {/if}
             {#if text.value !== null && text.moment}
-              <span class="text-footnote text-muted-foreground block md:text-xs">{text.moment}</span
-              >
+              <span class="text-footnote text-muted-foreground block md:text-xs">
+                {text.moment}
+              </span>
             {/if}
             {#if item.sublabel}
-              <span class="text-footnote text-muted-foreground block md:text-xs"
-                >{item.sublabel}</span
-              >
+              <span class="text-footnote text-muted-foreground block md:text-xs">
+                {item.sublabel}
+              </span>
             {/if}
           </dd>
         </div>

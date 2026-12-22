@@ -155,8 +155,9 @@
   onCloseAutoFocus={handleCloseAutoFocus}
 >
   {#snippet trailing()}
-    <BottomSheet.Action prominent onclick={() => (shareSheet.open = false)}>Done</BottomSheet.Action
-    >
+    <BottomSheet.Action prominent onclick={() => (shareSheet.open = false)}>
+      Done
+    </BottomSheet.Action>
   {/snippet}
 
   <div class="flex flex-col gap-5 pb-6 md:px-4">

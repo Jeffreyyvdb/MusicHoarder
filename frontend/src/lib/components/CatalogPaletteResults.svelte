@@ -277,11 +277,11 @@
               {#if track.explicit}{@render explicitBadge()}{/if}
             </span>
             <span class={secondLine}>
-              <span class="truncate"
-                >{track.artist}{track.album ? ` · ${track.album}` : ''} · {formatDuration(
+              <span class="truncate">
+                {track.artist}{track.album ? ` · ${track.album}` : ''} · {formatDuration(
                   track.durationMs / 1000
-                )}</span
-              >
+                )}
+              </span>
               {#if isInLibrary(owned, track)}
                 <span class="shrink-0">· In library</span>
               {/if}

@@ -207,9 +207,9 @@
             {#snippet leading()}{@render swatch(meta.color)}{/snippet}
             {#snippet trailing()}
               <span class="flex flex-col items-end">
-                <span class="text-subheadline tabular-nums md:text-sm"
-                  >{formatFileSize(c.bytes)}</span
-                >
+                <span class="text-subheadline tabular-nums md:text-sm">
+                  {formatFileSize(c.bytes)}
+                </span>
                 <span class="text-footnote text-muted-foreground tabular-nums md:text-xs">
                   {plural(c.files, 'file', 'files')} · {pctLabel(c.bytes, snap.managedBytes)}
                 </span>
@@ -227,9 +227,9 @@
       >
         {#if origins.length === 0}
           <GroupedList.Row>
-            <span class="text-subheadline text-muted-foreground md:text-sm"
-              >No built tracks measured yet.</span
-            >
+            <span class="text-subheadline text-muted-foreground md:text-sm">
+              No built tracks measured yet.
+            </span>
           </GroupedList.Row>
         {:else}
           {#each origins as o (o.key)}
@@ -246,9 +246,9 @@
               </span>
               {#snippet trailing()}
                 <span class="flex flex-col items-end">
-                  <span class="text-subheadline tabular-nums md:text-sm"
-                    >{formatFileSize(o.bytes)}</span
-                  >
+                  <span class="text-subheadline tabular-nums md:text-sm">
+                    {formatFileSize(o.bytes)}
+                  </span>
                   <span class="text-footnote text-muted-foreground tabular-nums md:text-xs">
                     {plural(o.files, 'track', 'tracks')}
                   </span>
@@ -264,9 +264,9 @@
           {#each snap.volumes as v (v.samplePath)}
             {@const used = v.totalBytes - v.freeBytes}
             <GroupedList.Row>
-              <span class="text-subheadline truncate font-mono md:text-xs" title={v.samplePath}
-                >{v.samplePath}</span
-              >
+              <span class="text-subheadline truncate font-mono md:text-xs" title={v.samplePath}>
+                {v.samplePath}
+              </span>
               <span
                 class="bg-muted border-control-border mt-1.5 block h-1.5 w-full overflow-hidden rounded-full border"
                 aria-hidden="true"
@@ -294,9 +294,9 @@
         {#if snap.duplicates.tracks > 0}
           <GroupedList.Row>
             <p>
-              <span class="text-foreground tabular-nums"
-                >{formatFileSize(snap.duplicates.bytes)}</span
-              >
+              <span class="text-foreground tabular-nums">
+                {formatFileSize(snap.duplicates.bytes)}
+              </span>
               across {plural(snap.duplicates.tracks, 'track', 'tracks')} flagged as duplicates, counting
               every copy on disk.
             </p>
@@ -305,22 +305,22 @@
         {#if snap.reclaimable.stagedSourceBytes > 0}
           <GroupedList.Row>
             <p>
-              <span class="text-foreground tabular-nums"
-                >{formatFileSize(snap.reclaimable.stagedSourceBytes)}</span
-              >
+              <span class="text-foreground tabular-nums">
+                {formatFileSize(snap.reclaimable.stagedSourceBytes)}
+              </span>
               of staged downloads can be released now that their library copies are verified —
-              <a href="/settings?tab=sources" onclick={close} class="mh-inline-link"
-                >release them in Settings</a
-              >.
+              <a href="/settings?tab=sources" onclick={close} class="mh-inline-link">
+                release them in Settings
+              </a>.
             </p>
           </GroupedList.Row>
         {/if}
         {#each untrackedRoots as r (r.key)}
           <GroupedList.Row>
             <p>
-              <span class="text-foreground tabular-nums"
-                >{formatFileSize(r.untrackedAudioBytes)}</span
-              >
+              <span class="text-foreground tabular-nums">
+                {formatFileSize(r.untrackedAudioBytes)}
+              </span>
               of audio in {rootLabel(r.key)} ({plural(r.untrackedAudioFiles, 'file', 'files')}) is
               not tracked by any library track.
             </p>

@@ -6,5 +6,5 @@ import type { PageLoad } from './$types';
 // routes, which return their own rows plus whatever was shared with them. Keep the old address
 // working for any invite emails or bookmarks minted while it existed.
 export const load: PageLoad = () => {
-  throw redirect(308, APP_HOME);
+  redirect(308, APP_HOME);
 };
