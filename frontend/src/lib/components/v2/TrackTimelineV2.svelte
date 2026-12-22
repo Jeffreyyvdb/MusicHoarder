@@ -668,9 +668,9 @@
 {#snippet copyRow(label: string, shown: string, full: string)}
   <!-- Stacked, so a long id or path reads whole; the row is the copy button. -->
   <GroupedList.Row onclick={() => copy(label, full)} {label} aria-label={`Copy ${label}`}>
-    <span class="text-subheadline text-muted-foreground font-mono break-all md:text-xs"
-      >{shown}</span
-    >
+    <span class="text-subheadline text-muted-foreground font-mono break-all md:text-xs">
+      {shown}
+    </span>
     {#snippet trailing()}
       <Copy class="text-muted-foreground size-4" aria-hidden="true" />
     {/snippet}

@@ -193,9 +193,9 @@
   {:else}
     {#snippet peopleFooter()}
       Sharing a whole artist or your entire library is managed in
-      <a href="/settings?tab=people" onclick={leave} class="mh-inline-link mh-inline-link-touch"
-        >Settings → People</a
-      >.
+      <a href="/settings?tab=people" onclick={leave} class="mh-inline-link mh-inline-link-touch">
+        Settings → People
+      </a>.
     {/snippet}
     <GroupedList.Section header="People" footer={peopleFooter}>
       {#each friends as friend (friend.id)}

@@ -94,6 +94,48 @@ public class MusicVideoDownloadOutputTests : IDisposable
         Assert.Empty(Directory.EnumerateFiles(VideoDir));
     }
 
+    // What yt-dlp 2026.12.12 prints when YouTube answers a search with HTTP 429.
+    [Fact]
+    public async Task ARefusedSearch_IsToldApartFromAnAnsweredOne()
+    {
+        var refused = Downloader("""
+            echo '{"id": "x", "_type": "playlist", "entries": [null]}'
+            echo "ERROR: query \"x\" page 1: Unable to download API page: HTTP Error 429: Too Many Requests" >&2
+            exit 1
+            """);
+
+        var ex = await Assert.ThrowsAsync<MusicVideoSearchRefusedException>(
+            () => refused.SuggestAsync(SearchRequest(), CancellationToken.None));
+        Assert.Contains("429", ex.Message);
+    }
+
+    [Theory]
+    // The song's art track: the right song, dropped as a still image ("Nelcon - Munchen" in production).
+    [InlineData("""{"id":"abc12345678","ie_key":"Youtube","title":"Munchen","channel":"Nelcon - Topic","duration":67}""")]
+    [InlineData("")]
+    public async Task AnAnsweredSearchWithNothingUsable_IsAnEmptyList(string entries)
+    {
+        var answered = Downloader($$"""
+            echo '{"_type": "playlist", "entries": [{{entries}}]}'
+            """);
+
+        Assert.Empty(await answered.SuggestAsync(SearchRequest(), CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task ASearchThatFailedPartway_KeepsTheRowsItGot()
+    {
+        var partial = Downloader("""
+            echo '{"entries": [{"id":"abc12345678","title":"Nelcon - Munchen","channel":"Nelcon","duration":67,"channel_is_verified":true}, null]}'
+            exit 1
+            """);
+
+        var candidate = Assert.Single(await partial.SuggestAsync(SearchRequest(), CancellationToken.None));
+        Assert.Equal(75, candidate.Score);
+    }
+
+    private static MusicVideoFetchRequest SearchRequest() => new(null, false, "Nelcon", "Munchen", 67_000);
+
     [Theory]
     [InlineData("abc.mp4", true)]
     [InlineData("abc.webm", true)]

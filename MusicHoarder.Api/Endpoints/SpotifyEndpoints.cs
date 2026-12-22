@@ -61,25 +61,20 @@ public static class SpotifyEndpoints
                     "json",
                     StringComparison.OrdinalIgnoreCase);
 
-                if (!string.IsNullOrEmpty(error))
+                IResult CallbackError(string message)
                 {
-                    var msg = error_description ?? error;
                     if (jsonMode)
-                        return Results.Ok(new { connected = false, error = msg });
+                        return Results.Ok(new { connected = false, error = message });
                     if (useBrowserRedirect)
-                        return Results.Redirect($"{baseUrl}/spotify?spotify_error={Uri.EscapeDataString(msg)}");
-                    return Results.BadRequest(new { message = msg });
+                        return Results.Redirect($"{baseUrl}/spotify?spotify_error={Uri.EscapeDataString(message)}");
+                    return Results.BadRequest(new { message });
                 }
 
+                if (!string.IsNullOrEmpty(error))
+                    return CallbackError(error_description ?? error);
+
                 if (string.IsNullOrEmpty(code))
-                {
-                    const string missing = "Authorization code missing.";
-                    if (jsonMode)
-                        return Results.Ok(new { connected = false, error = missing });
-                    if (useBrowserRedirect)
-                        return Results.Redirect($"{baseUrl}/spotify?spotify_error={Uri.EscapeDataString(missing)}");
-                    return Results.BadRequest(new { message = missing });
-                }
+                    return CallbackError("Authorization code missing.");
 
                 // Every state /connect issues is signed and carries this env's own origin. Reject any state we didn't
                 // issue (missing, forged, tampered, expired, or minted for a different environment) before we exchange
@@ -92,25 +87,11 @@ public static class SpotifyEndpoints
                     && string.Equals(stateOrigin, baseUrl, StringComparison.OrdinalIgnoreCase)
                     && (stateOrigin.Length > 0 || string.IsNullOrEmpty(spotifyOptions.Value.OAuthStateSigningKey));
                 if (!stateOk)
-                {
-                    const string badState = "Invalid or expired OAuth state.";
-                    if (jsonMode)
-                        return Results.Ok(new { connected = false, error = badState });
-                    if (useBrowserRedirect)
-                        return Results.Redirect($"{baseUrl}/spotify?spotify_error={Uri.EscapeDataString(badState)}");
-                    return Results.BadRequest(new { message = badState });
-                }
+                    return CallbackError("Invalid or expired OAuth state.");
 
                 var result = await spotifyOAuth.ExchangeCodeAsync(code, redirectUri, ct);
                 if (!result.Success)
-                {
-                    var failMsg = result.Error ?? "Could not complete Spotify connection.";
-                    if (jsonMode)
-                        return Results.Ok(new { connected = false, error = failMsg });
-                    if (useBrowserRedirect)
-                        return Results.Redirect($"{baseUrl}/spotify?spotify_error={Uri.EscapeDataString(failMsg)}");
-                    return Results.BadRequest(new { message = failMsg });
-                }
+                    return CallbackError(result.Error ?? "Could not complete Spotify connection.");
 
                 if (jsonMode)
                     return Results.Ok(new { connected = true, error = (string?)null });
@@ -129,7 +110,7 @@ public static class SpotifyEndpoints
                 // Spotify state is the OWNER's (services resolve WellKnownUsers.OwnerId regardless of
                 // caller), so report a clean "not connected" to non-owners rather than leaking it.
                 if (currentUser.User?.IsAdmin != true)
-                    return Results.Ok(new { connected = false, connectedAt = (DateTime?)null, hasCredentials = false, tokenExpired = false, canSaveLikes = false });
+                    return Results.Ok(new { connected = false, connectedAt = (DateTime?)null, hasCredentials = false, tokenExpired = false, canSaveLikes = false, reconnectNeeded = false, loginExpiresAt = (DateTime?)null, loginExpiresSoon = false });
 
                 var status = await spotifyOAuth.GetStatusAsync(ct);
                 return Results.Ok(new
@@ -139,6 +120,9 @@ public static class SpotifyEndpoints
                     hasCredentials = status.HasCredentials,
                     tokenExpired = status.TokenExpired,
                     canSaveLikes = status.CanSaveLikes,
+                    reconnectNeeded = status.ReconnectNeeded,
+                    loginExpiresAt = status.LoginExpiresAt,
+                    loginExpiresSoon = status.LoginExpiresSoon,
                 });
             })
             .WithName("SpotifyStatus")
@@ -176,118 +160,62 @@ public static class SpotifyEndpoints
             .WithName("GetSpotifyCredentials")
             .WithSummary("Returns the configured Spotify client ID and whether a secret is set.");
 
-        group.MapGet("/liked-songs", async (int? offset, int? limit, ISpotifyApiService spotifyApi, ISpotifyLibraryComparisonService comparisonService, CancellationToken ct) =>
+        var ownerReads = group.MapGroup("")
+            .AddEndpointFilter<SpotifyOwnerReadFilter>()
+            .AddEndpointFilter<SpotifyExceptionFilter>();
+
+        ownerReads.MapGet("/liked-songs", async (int? offset, int? limit, ISpotifyApiService spotifyApi, ISpotifyLibraryComparisonService comparisonService, CancellationToken ct) =>
             {
-                try
-                {
-                    var result = await spotifyApi.GetLikedSongsAsync(offset ?? 0, limit ?? 50, ct);
-                    var items = await comparisonService.AttachLibraryMatchesAsync(result.Items, ct);
-                    return Results.Ok(result with { Items = items });
-                }
-                catch (SpotifyNotConnectedException)
-                {
-                    return Results.Json(new { error = "spotify_not_connected" }, statusCode: 401);
-                }
-                catch (SpotifyRateLimitException)
-                {
-                    return Results.Json(new { error = "rate_limit_exceeded" }, statusCode: 429);
-                }
+                var result = await spotifyApi.GetLikedSongsAsync(offset ?? 0, limit ?? 50, ct);
+                var items = await comparisonService.AttachLibraryMatchesAsync(result.Items, ct);
+                return Results.Ok(result with { Items = items });
             })
             .WithName("GetSpotifyLikedSongs")
-            .WithSummary("Returns paginated liked songs from the user's Spotify library.")
-            .AddEndpointFilter<SpotifyOwnerReadFilter>();
+            .WithSummary("Returns paginated liked songs from the user's Spotify library.");
 
-        group.MapGet("/liked-songs/comparison", async (int? offset, int? limit, string? matchStatus, ISpotifyLibraryComparisonService comparisonService, CancellationToken ct) =>
+        ownerReads.MapGet("/liked-songs/comparison", async (int? offset, int? limit, string? matchStatus, ISpotifyLibraryComparisonService comparisonService, CancellationToken ct) =>
             {
-                try
+                ComparisonMatchStatus? statusFilter = null;
+                if (!string.IsNullOrWhiteSpace(matchStatus))
                 {
-                    ComparisonMatchStatus? statusFilter = null;
-                    if (!string.IsNullOrWhiteSpace(matchStatus))
+                    if (!Enum.TryParse(matchStatus, ignoreCase: true, out ComparisonMatchStatus parsed))
                     {
-                        if (!Enum.TryParse(matchStatus, ignoreCase: true, out ComparisonMatchStatus parsed))
-                        {
-                            return Results.BadRequest(new { error = "invalid_match_status", message = "matchStatus must be InLibrary, PossibleMatch, or NotInLibrary." });
-                        }
-
-                        statusFilter = parsed;
+                        return Results.BadRequest(new { error = "invalid_match_status", message = "matchStatus must be InLibrary, PossibleMatch, or NotInLibrary." });
                     }
 
-                    var result = await comparisonService.CompareAsync(offset ?? 0, limit ?? 50, statusFilter, ct);
-                    return Results.Ok(result);
+                    statusFilter = parsed;
                 }
-                catch (SpotifyNotConnectedException)
-                {
-                    return Results.Json(new { error = "spotify_not_connected" }, statusCode: 401);
-                }
-                catch (SpotifyRateLimitException)
-                {
-                    return Results.Json(new { error = "rate_limit_exceeded" }, statusCode: 429);
-                }
+
+                var result = await comparisonService.CompareAsync(offset ?? 0, limit ?? 50, statusFilter, ct);
+                return Results.Ok(result);
             })
             .WithName("GetSpotifyLikedSongsComparison")
-            .WithSummary("Compares Spotify liked songs against the local library and returns match statuses.")
-            .AddEndpointFilter<SpotifyOwnerReadFilter>();
+            .WithSummary("Compares Spotify liked songs against the local library and returns match statuses.");
 
-        group.MapGet("/liked-songs/comparison/summary", async (ISpotifyLibraryComparisonService comparisonService, CancellationToken ct) =>
+        ownerReads.MapGet("/liked-songs/comparison/summary", async (ISpotifyLibraryComparisonService comparisonService, CancellationToken ct) =>
             {
-                try
-                {
-                    var result = await comparisonService.GetSummaryAsync(ct);
-                    return Results.Ok(result);
-                }
-                catch (SpotifyNotConnectedException)
-                {
-                    return Results.Json(new { error = "spotify_not_connected" }, statusCode: 401);
-                }
-                catch (SpotifyRateLimitException)
-                {
-                    return Results.Json(new { error = "rate_limit_exceeded" }, statusCode: 429);
-                }
+                var result = await comparisonService.GetSummaryAsync(ct);
+                return Results.Ok(result);
             })
             .WithName("GetSpotifyLikedSongsComparisonSummary")
-            .WithSummary("Returns a summary of how many liked songs are in the library, possible matches, or missing.")
-            .AddEndpointFilter<SpotifyOwnerReadFilter>();
+            .WithSummary("Returns a summary of how many liked songs are in the library, possible matches, or missing.");
 
-        group.MapGet("/playlists", async (ISpotifyApiService spotifyApi, CancellationToken ct) =>
+        ownerReads.MapGet("/playlists", async (ISpotifyApiService spotifyApi, CancellationToken ct) =>
             {
-                try
-                {
-                    var result = await spotifyApi.GetPlaylistsAsync(ct);
-                    return Results.Ok(result);
-                }
-                catch (SpotifyNotConnectedException)
-                {
-                    return Results.Json(new { error = "spotify_not_connected" }, statusCode: 401);
-                }
-                catch (SpotifyRateLimitException)
-                {
-                    return Results.Json(new { error = "rate_limit_exceeded" }, statusCode: 429);
-                }
+                var result = await spotifyApi.GetPlaylistsAsync(ct);
+                return Results.Ok(result);
             })
             .WithName("GetSpotifyPlaylists")
-            .WithSummary("Returns all user playlists (owned and followed) from Spotify.")
-            .AddEndpointFilter<SpotifyOwnerReadFilter>();
+            .WithSummary("Returns all user playlists (owned and followed) from Spotify.");
 
-        group.MapGet("/playlists/{playlistId}/tracks", async (string playlistId, int? offset, int? limit, ISpotifyApiService spotifyApi, ISpotifyLibraryComparisonService comparisonService, CancellationToken ct) =>
+        ownerReads.MapGet("/playlists/{playlistId}/tracks", async (string playlistId, int? offset, int? limit, ISpotifyApiService spotifyApi, ISpotifyLibraryComparisonService comparisonService, CancellationToken ct) =>
             {
-                try
-                {
-                    var result = await spotifyApi.GetPlaylistTracksAsync(playlistId, offset ?? 0, limit ?? 50, ct);
-                    var items = await comparisonService.AttachLibraryMatchesAsync(result.Items, ct);
-                    return Results.Ok(result with { Items = items });
-                }
-                catch (SpotifyNotConnectedException)
-                {
-                    return Results.Json(new { error = "spotify_not_connected" }, statusCode: 401);
-                }
-                catch (SpotifyRateLimitException)
-                {
-                    return Results.Json(new { error = "rate_limit_exceeded" }, statusCode: 429);
-                }
+                var result = await spotifyApi.GetPlaylistTracksAsync(playlistId, offset ?? 0, limit ?? 50, ct);
+                var items = await comparisonService.AttachLibraryMatchesAsync(result.Items, ct);
+                return Results.Ok(result with { Items = items });
             })
             .WithName("GetSpotifyPlaylistTracks")
-            .WithSummary("Returns paginated tracks for a specific Spotify playlist.")
-            .AddEndpointFilter<SpotifyOwnerReadFilter>();
+            .WithSummary("Returns paginated tracks for a specific Spotify playlist.");
 
         return app;
     }
@@ -317,8 +245,37 @@ internal sealed class SpotifyOwnerReadFilter : IEndpointFilter
     {
         var accessor = context.HttpContext.RequestServices.GetRequiredService<ICurrentUserAccessor>();
         if (accessor.User?.IsAdmin != true)
-            return Results.Json(new { error = "spotify_not_connected" }, statusCode: StatusCodes.Status401Unauthorized);
+            return SpotifyExceptionFilter.NotConnectedResult();
 
         return await next(context);
+    }
+}
+
+/// <summary>
+/// Maps Spotify connection and rate-limit exceptions thrown by endpoint handlers to their shared
+/// HTTP 401 (<c>spotify_not_connected</c>) and 429 (<c>rate_limit_exceeded</c>) JSON responses.
+/// </summary>
+internal sealed class SpotifyExceptionFilter : IEndpointFilter
+{
+    internal static IResult NotConnectedResult() =>
+        Results.Json(new { error = "spotify_not_connected" }, statusCode: StatusCodes.Status401Unauthorized);
+
+    internal static IResult RateLimitResult() =>
+        Results.Json(new { error = "rate_limit_exceeded" }, statusCode: StatusCodes.Status429TooManyRequests);
+
+    public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    {
+        try
+        {
+            return await next(context);
+        }
+        catch (SpotifyNotConnectedException)
+        {
+            return NotConnectedResult();
+        }
+        catch (SpotifyRateLimitException)
+        {
+            return RateLimitResult();
+        }
     }
 }

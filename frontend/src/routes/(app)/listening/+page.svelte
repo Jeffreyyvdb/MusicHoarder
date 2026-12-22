@@ -261,9 +261,9 @@
     <span class="text-footnote text-muted-foreground block truncate md:text-xs">{line}</span>
   </span>
   {#if trailing}
-    <span class="text-footnote text-muted-foreground shrink-0 text-right tabular-nums md:text-xs"
-      >{trailing}</span
-    >
+    <span class="text-footnote text-muted-foreground shrink-0 text-right tabular-nums md:text-xs">
+      {trailing}
+    </span>
   {/if}
 {/snippet}
 
@@ -357,9 +357,9 @@
                   class="bg-secondary text-footnote flex min-h-8 items-center gap-1.5 rounded-full px-3 md:text-xs"
                 >
                   <span>{genre.name}</span>
-                  <span class="text-muted-foreground tabular-nums"
-                    >{genre.streams.toLocaleString()}</span
-                  >
+                  <span class="text-muted-foreground tabular-nums">
+                    {genre.streams.toLocaleString()}
+                  </span>
                 </li>
               {/each}
             </ul>
@@ -374,8 +374,9 @@
                 <li class="flex items-center gap-2">
                   <span
                     class="text-footnote text-muted-foreground w-6 shrink-0 text-center tabular-nums"
-                    >{i + 1}</span
                   >
+                    {i + 1}
+                  </span>
                   <div class="min-w-0 flex-1">
                     {@render trackRow(
                       track.songId,
@@ -416,13 +417,14 @@
                       class="aspect-square h-auto! w-full! rounded-full!"
                     />
                     <span class="w-full min-w-0 text-center">
-                      <span class="text-subheadline block truncate font-semibold md:text-xs"
-                        >{i + 1}. {artist.name}</span
-                      >
+                      <span class="text-subheadline block truncate font-semibold md:text-xs">
+                        {i + 1}. {artist.name}
+                      </span>
                       <span
                         class="text-footnote text-muted-foreground md:text-nav-xs block truncate"
-                        >{artist.streams.toLocaleString()} streams</span
                       >
+                        {artist.streams.toLocaleString()} streams
+                      </span>
                     </span>
                   </a>
                 </li>
@@ -471,8 +473,9 @@
                   <li class="flex items-center gap-2">
                     <span
                       class="text-footnote text-muted-foreground w-6 shrink-0 text-center tabular-nums"
-                      >{i + 1}</span
                     >
+                      {i + 1}
+                    </span>
                     <div class="min-w-0 flex-1">
                       {@render trackRow(
                         track.songId,
@@ -496,9 +499,9 @@
                     class="bg-secondary text-footnote flex min-h-8 items-center gap-1.5 rounded-full px-3 md:text-xs"
                   >
                     <span>{artist.name}</span>
-                    <span class="text-muted-foreground tabular-nums"
-                      >{skipsLabel(artist.skips, artist.plays)}</span
-                    >
+                    <span class="text-muted-foreground tabular-nums">
+                      {skipsLabel(artist.skips, artist.plays)}
+                    </span>
                   </li>
                 {/each}
               </ul>
@@ -581,11 +584,11 @@
     class="aspect-square h-auto! w-full!"
   />
   <span class="w-full min-w-0">
-    <span class="text-subheadline block truncate font-semibold md:text-xs"
-      >{i + 1}. {album.album}</span
-    >
-    <span class="text-footnote text-muted-foreground md:text-nav-xs block truncate"
-      >{album.albumArtist ?? 'Unknown artist'} · {album.streams.toLocaleString()}</span
-    >
+    <span class="text-subheadline block truncate font-semibold md:text-xs">
+      {i + 1}. {album.album}
+    </span>
+    <span class="text-footnote text-muted-foreground md:text-nav-xs block truncate">
+      {album.albumArtist ?? 'Unknown artist'} · {album.streams.toLocaleString()}
+    </span>
   </span>
 {/snippet}

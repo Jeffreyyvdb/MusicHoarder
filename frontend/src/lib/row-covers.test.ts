@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   coverUrlForSong,
   electFolderCovers,
-  fetchSongs,
+  fetchSongsIfChanged,
   hydrateAlbums,
   resetFolderCovers,
   rowCoverFallbackForSong,
@@ -185,7 +185,9 @@ describe('track row covers after a library load', () => {
       'fetch',
       vi.fn(async () => new Response(JSON.stringify({ count: songs.length, songs, grantors: [] })))
     );
-    return fetchSongs();
+    const result = await fetchSongsIfChanged(null);
+    if (result.notModified) throw new Error('Expected songs response');
+    return result.data;
   }
 
   const album = () => [built(11, 'A/Album'), built(12, 'A/Album'), built(13, 'A/Album')];

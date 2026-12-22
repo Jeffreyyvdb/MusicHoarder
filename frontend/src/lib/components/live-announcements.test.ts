@@ -895,17 +895,17 @@ describe('LoadErrorState adoption and live status wiring across views', () => {
       {
         path: 'lib/components/v2/LibraryTracksViewV2.svelte',
         channels: ['library-tracks-search'],
-        emptyStatePattern: /<EmptyState[\s\S]*?role=\{null\}[\s\S]*?No results for/
+        emptyStatePattern: /<LibrarySearchEmptyStateV2\b/
       },
       {
         path: 'lib/components/v2/LibraryAlbumsViewV2.svelte',
         channels: ['library-albums-search'],
-        emptyStatePattern: /<EmptyState[\s\S]*?role=\{null\}[\s\S]*?No results for/
+        emptyStatePattern: /<LibrarySearchEmptyStateV2\b/
       },
       {
         path: 'lib/components/v2/LibraryArtistsViewV2.svelte',
         channels: ['library-artists-search'],
-        emptyStatePattern: /<EmptyState[\s\S]*?role=\{null\}[\s\S]*?No results for/
+        emptyStatePattern: /<LibrarySearchEmptyStateV2\b/
       },
       {
         path: 'lib/components/v2/YourLibraryV2.svelte',
@@ -955,6 +955,11 @@ describe('LoadErrorState adoption and live status wiring across views', () => {
         );
       }
     }
+
+    const librarySearchEmptyState = readSrc('lib/components/v2/LibrarySearchEmptyStateV2.svelte');
+    expect(librarySearchEmptyState).toMatch(
+      /<EmptyState[\s\S]*?role=\{null\}[\s\S]*?No results for/
+    );
 
     const spotifyPage = readSrc('routes/(app)/spotify/+page.svelte');
     expect(spotifyPage).toMatch(/<EmptyState[\s\S]*?role=\{null\}[\s\S]*?No matches on this page/);

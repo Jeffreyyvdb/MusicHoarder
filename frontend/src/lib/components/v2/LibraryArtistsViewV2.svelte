@@ -1,16 +1,18 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { page } from '$app/state';
-  import { ListFilter, Search, Users } from '@lucide/svelte';
+  import { ListFilter, Users } from '@lucide/svelte';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
-  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { SearchField } from '#lib/components/ui/search-field/index.ts';
-  import { Skeleton, SkeletonRegion } from '#lib/components/ui/skeleton/index.ts';
+  import { SkeletonRegion } from '#lib/components/ui/skeleton/index.ts';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import LibraryArtistsGridV2 from '#lib/components/v2/LibraryArtistsGridV2.svelte';
+  import LibraryArtistsSkeletonV2 from '#lib/components/v2/LibraryArtistsSkeletonV2.svelte';
+  import LibraryLoadErrorV2 from '#lib/components/v2/LibraryLoadErrorV2.svelte';
+  import LibrarySearchEmptyStateV2 from '#lib/components/v2/LibrarySearchEmptyStateV2.svelte';
   import ArtistShelvesV2 from '#lib/components/v2/ArtistShelvesV2.svelte';
   import UnreleasedFilterMenuItem from '#lib/components/v2/UnreleasedFilterMenuItem.svelte';
   import { artistShelves } from '#lib/stores/artist-shelves.svelte.ts';
@@ -23,7 +25,9 @@
   import {
     artistHref,
     createEmptyLibraryController,
+    createLibrarySearchQuery,
     createUnreleasedFilter,
+    formatLibraryDesktopMeta,
     formatSharedBySuffix,
     sessionGet,
     sessionSet,
@@ -48,15 +52,11 @@
   const emptyController = createEmptyLibraryController('artists');
   const artistsEmptyCopy = $derived(emptyController.copy);
 
-  let query = $state(untrack(() => sessionGet('mh-lib-search:artists')) ?? '');
-  $effect(() => {
-    sessionSet('mh-lib-search:artists', query);
-  });
+  const search = createLibrarySearchQuery('artists');
 
   let gridViewport = $state<HTMLElement | null>(null);
   useGridScrollRestoration(() => gridViewport);
 
-  const builtSongs = $derived(songsStore.builtSongs);
   const unreleased = createUnreleasedFilter();
 
   // Artists view: default to lead/album artists only (the discrete multi-artist tagging would
@@ -78,13 +78,13 @@
   const artistSearchCache = new WeakMap<GroupSummary, SearchEntry<GroupSummary>>();
   // Following and suggestions sit above the grid for whoever may request music, and step
   // aside while a search is typed: then the grid is the answer.
-  const showArtistShelves = $derived(canRequestMusic(page.data.user) && query.trim() === '');
+  const showArtistShelves = $derived(canRequestMusic(page.data.user) && search.value.trim() === '');
   let artistShelvesInView = $state(false);
   // The grid (even its skeleton) waits until the shelves above it have answered, so they never
   // land on top of a grid already on screen and push it down.
   const shelvesPending = $derived(showArtistShelves && !artistShelves.settled);
   const filteredArtists = $derived(
-    filterRowsBySearch(artistGroups, query, (g) => [g.label], artistSearchCache)
+    filterRowsBySearch(artistGroups, search.value, (g) => [g.label], artistSearchCache)
   );
 
   // Artist portraits: one bulk request per label set (cached rows come back at once and point
@@ -94,10 +94,6 @@
 
   const totalTracks = $derived(unreleased.releaseScoped.length);
   const artistCount = $derived(artistGroups.length);
-  const enrichedPct = $derived.by(() => {
-    if (builtSongs.length === 0) return null;
-    return (builtSongs.length / Math.max(1, songCount)) * 100;
-  });
   const sharedBySuffix = $derived(formatSharedBySuffix(songsStore.grantors));
 
   const toolbarMeta = $derived.by(() => {
@@ -105,9 +101,14 @@
     if (compact) {
       return `${formatCount(filteredArtists.length, 'artist')}${sharedBySuffix}`;
     }
-    const enriched =
-      !isFriend && enrichedPct != null ? ` · ${enrichedPct.toFixed(1)}% enriched` : '';
-    return `${formatCount(totalTracks, 'track')} · ${formatCount(artistCount, 'artist')}${enriched}${sharedBySuffix}`;
+    return formatLibraryDesktopMeta({
+      trackCount: totalTracks,
+      artistCount,
+      builtSongCount: songsStore.builtSongs.length,
+      songCount,
+      isFriend,
+      sharedBySuffix
+    });
   });
 
   const gridMatches = $derived.by(() => {
@@ -117,7 +118,7 @@
 
   useSearchStatusAnnouncer({
     channel: 'library-artists-search',
-    query: () => query,
+    query: () => search.value,
     shown: () => filteredArtists.length,
     total: () => artistGroups.length,
     singular: 'artist',
@@ -128,7 +129,7 @@
 </script>
 
 {#snippet searchField()}
-  <SearchField bind:value={query} label="Search artists" />
+  <SearchField bind:value={search.value} label="Search artists" />
 {/snippet}
 
 <!-- Artists: which artists are listed. There is no artist sort, so the glyph is a filter. -->
@@ -172,20 +173,13 @@
 {/snippet}
 
 {#snippet artistsEmpty()}
-  {#if query.trim()}
-    <EmptyState
-      role={null}
-      icon={Search}
-      title={`No results for “${query.trim()}”`}
-      hint={unreleased.active
-        ? 'Nothing matches both the search and the filters.'
-        : 'Check the spelling or try another search.'}
-      action={unreleased.active
-        ? { label: 'Clear filters', onclick: () => (unreleased.only = false) }
-        : { label: 'Clear search', onclick: () => (query = '') }}
-      secondaryActions={unreleased.active
-        ? [{ label: 'Clear search', onclick: () => (query = '') }]
-        : undefined}
+  {#if search.value.trim()}
+    <LibrarySearchEmptyStateV2
+      query={search.value}
+      filtersActive={unreleased.active}
+      onClearFilters={() => (unreleased.only = false)}
+      onClearSearch={() => search.clear()}
+      showSecondaryClearSearch
     />
   {:else if unreleased.active}
     <EmptyState
@@ -206,16 +200,11 @@
 {/snippet}
 
 {#if loadError && songCount === 0}
-  <ScrollArea class="min-h-0 flex-1">
-    <PageToolbarV2 title="Artists" />
-    <LoadErrorState
-      variant="empty"
-      title="Couldn't load your library"
-      detail="MusicHoarder couldn't reach the server. Your library is safe. Try again in a moment."
-      retrying={isLoading}
-      onRetry={() => void songsStore.loadSongs()}
-    />
-  </ScrollArea>
+  <LibraryLoadErrorV2
+    title="Artists"
+    retrying={isLoading}
+    onRetry={() => void songsStore.loadSongs()}
+  />
 {:else}
   <ScrollArea
     bind:viewportRef={gridViewport}
@@ -250,33 +239,7 @@
     {:else}
       <div class="pb-4 md:px-7 md:py-5">
         <SkeletonRegion label="Loading artists…" announceChannel="library-artists-loading">
-          {#if compact}
-            <ul>
-              {#each Array(10) as _, i (i)}
-                <li class="flex min-h-14 items-center gap-3 px-4">
-                  <Skeleton class="size-11 shrink-0 rounded-full" />
-                  <div class="flex-1 space-y-1.5">
-                    <Skeleton class="h-3.5 w-1/2" />
-                    <Skeleton class="h-3 w-1/3" />
-                  </div>
-                </li>
-              {/each}
-            </ul>
-          {:else}
-            <div
-              class="grid grid-cols-4 gap-x-4 gap-y-6 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7"
-            >
-              {#each Array(14) as _, i (i)}
-                <div class="flex flex-col items-center gap-2 p-1">
-                  <Skeleton class="aspect-square w-full rounded-full" />
-                  <div class="w-full space-y-1.5 px-0.5">
-                    <Skeleton class="mx-auto h-3 w-3/4" />
-                    <Skeleton class="mx-auto h-3 w-1/2" />
-                  </div>
-                </div>
-              {/each}
-            </div>
-          {/if}
+          <LibraryArtistsSkeletonV2 {compact} />
         </SkeletonRegion>
       </div>
     {/if}

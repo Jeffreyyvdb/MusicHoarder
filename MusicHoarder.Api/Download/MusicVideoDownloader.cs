@@ -56,6 +56,12 @@ public record MusicVideoCandidate(
     int Score,
     string? ThumbnailUrl);
 
+/// <summary>
+/// YouTube or yt-dlp refused a search (a bot challenge, a rate limit, no network), so nothing is known
+/// about the song. An answered search that holds no plausible video is an empty list instead.
+/// </summary>
+public sealed class MusicVideoSearchRefusedException(string message) : Exception(message);
+
 public interface IMusicVideoDownloader
 {
     /// <summary>Downloads a track's music video (mp4) from YouTube into the videos directory.</summary>
@@ -67,6 +73,7 @@ public interface IMusicVideoDownloader
     /// search is bounded work, whereas a full metadata extraction per candidate is not. Motion
     /// verdicts are filled in afterwards, one candidate per request, by <see cref="IMusicVideoProbe"/>.
     /// </summary>
+    /// <exception cref="MusicVideoSearchRefusedException">The search was refused, as opposed to answered with nothing.</exception>
     Task<IReadOnlyList<MusicVideoCandidate>> SuggestAsync(
         MusicVideoFetchRequest request, CancellationToken ct);
 
@@ -171,7 +178,7 @@ public class MusicVideoDownloader(
                 LogSanitizer.ForLog(pinProbe.Title), pinProbe.Motion);
         }
 
-        var candidates = await SearchCandidatesAsync(request.Artist, request.Title, cookiesPath, ct);
+        var (candidates, _) = await SearchCandidatesAsync(request.Artist, request.Title, cookiesPath, ct);
         var ranked = MusicVideoCandidateRanker.RankCandidates(
             candidates, request.DurationMs, MusicVideoCandidateRanker.SongTarget.For(request.Artist, request.Title));
 
@@ -234,7 +241,9 @@ public class MusicVideoDownloader(
         await using var cookies = await cookieJar.AcquireAsync(ct);
         var cookiesPath = cookies?.Path;
         var target = MusicVideoCandidateRanker.SongTarget.For(request.Artist, request.Title);
-        var candidates = await SearchCandidatesAsync(request.Artist, request.Title, cookiesPath, ct);
+        var (candidates, refusal) = await SearchCandidatesAsync(request.Artist, request.Title, cookiesPath, ct);
+        if (refusal is not null)
+            throw new MusicVideoSearchRefusedException(refusal);
         var ranked = MusicVideoCandidateRanker.RankCandidatesWithScores(candidates, request.DurationMs, target);
 
         // A pinned video is the audio's own source: offer it alongside the search hits (first,
@@ -360,11 +369,21 @@ public class MusicVideoDownloader(
         }
     }
 
+    /// <param name="ChannelVerified">
+    /// Whether YouTube shows its verified or official-artist badge on the channel. Anyone can name a
+    /// channel after an artist; the badge is what tells the artist's own from a fan's.
+    /// </param>
     internal sealed record SearchCandidate(
-        string Id, string Title, string Channel, double? DurationSeconds, string? ThumbnailUrl = null);
+        string Id, string Title, string Channel, double? DurationSeconds, string? ThumbnailUrl = null,
+        bool ChannelVerified = false);
 
-    /// <summary>Flat-playlist search: fast (no per-video page fetch), returns id/title/channel/duration.</summary>
-    private async Task<List<SearchCandidate>> SearchCandidatesAsync(
+    /// <summary>
+    /// Flat-playlist search: fast (no per-video page fetch), returns id/title/channel/duration.
+    /// <c>Refusal</c> is why YouTube or yt-dlp did not answer, null when it did. A refused search exits
+    /// non-zero and still prints a playlist whose only entry is null, so the exit code is what tells it
+    /// from a search that found nothing.
+    /// </summary>
+    private async Task<(List<SearchCandidate> Candidates, string? Refusal)> SearchCandidatesAsync(
         string artist, string title, string? cookiesPath, CancellationToken ct)
     {
         var terms = BuildSearchTerms(artist, title);
@@ -375,11 +394,15 @@ public class MusicVideoDownloader(
         psi.ArgumentList.Add("-J");
         psi.ArgumentList.Add(BuildSearchUrl(terms));
 
-        var (_, stdout, stderr) = await RunAsync(psi, ct);
+        var (exitCode, stdout, stderr) = await RunAsync(psi, ct);
         var candidates = ParseFlatSearch(stdout).Take(SearchCandidateCount).ToList();
-        if (candidates.Count == 0)
-            logger.LogInformation("Music video search returned no candidates: {Error}", LogSanitizer.ForLog(Truncate(stderr)));
-        return candidates;
+        if (candidates.Count > 0)
+            return (candidates, null);
+
+        logger.LogInformation("Music video search returned no candidates (exit {Code}): {Error}",
+            exitCode, LogSanitizer.ForLog(Truncate(stderr)));
+        var refused = exitCode != 0 || string.IsNullOrWhiteSpace(stdout);
+        return (candidates, refused ? $"yt-dlp exited {exitCode}: {Truncate(stderr)}" : null);
     }
 
     /// <summary>
@@ -461,7 +484,8 @@ public class MusicVideoDownloader(
                 double? duration = entry.TryGetProperty("duration", out var durEl) && durEl.ValueKind == JsonValueKind.Number
                     ? durEl.GetDouble()
                     : null;
-                result.Add(new SearchCandidate(id!, title, channel, duration, FlatThumbnail(entry)));
+                var verified = entry.TryGetProperty("channel_is_verified", out var verEl) && verEl.ValueKind == JsonValueKind.True;
+                result.Add(new SearchCandidate(id!, title, channel, duration, FlatThumbnail(entry), verified));
             }
         }
         catch (JsonException)

@@ -3,7 +3,6 @@ import {
   hydrateAlbums,
   seededOrder,
   sortAlbumsByLastPlayed,
-  sortSongsByRecentlyLiked,
   type AlbumSummary,
   type AlbumSummaryDto,
   type ApiSong
@@ -128,22 +127,5 @@ describe('sortAlbumsByLastPlayed', () => {
       'Played once',
       'Tied with "Played once"'
     ]);
-  });
-});
-
-describe('sortSongsByRecentlyLiked', () => {
-  it('matches parsing likedAtUtc from inside the comparator, ties included', () => {
-    const songs = [
-      song({ id: 1, likedAtUtc: '2024-01-01T00:00:00Z' }),
-      song({ id: 2, likedAtUtc: '2026-01-01T00:00:00Z' }),
-      song({ id: 3, likedAtUtc: '2024-01-01T00:00:00Z' }), // ties with id 1
-      song({ id: 4, likedAtUtc: '2025-06-15T00:00:00Z' })
-    ];
-    const old = [...songs].sort(
-      (a, b) => Date.parse(b.likedAtUtc ?? '') - Date.parse(a.likedAtUtc ?? '')
-    );
-
-    expect(sortSongsByRecentlyLiked(songs)).toEqual(old);
-    expect(sortSongsByRecentlyLiked(songs).map((s) => s.id)).toEqual([2, 4, 1, 3]);
   });
 });

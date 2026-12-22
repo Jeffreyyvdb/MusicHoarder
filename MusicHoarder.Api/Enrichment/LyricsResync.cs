@@ -1,3 +1,4 @@
+using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 
 namespace MusicHoarder.Api.Enrichment;
@@ -19,7 +20,7 @@ public static class LyricsResync
     /// version of the official words it was aligned to. A lyrics re-check can bring new words while the audio
     /// is out, and a result made for the old ones must neither replace nor be shown over the new.
     /// </param>
-    public static TranscriptionApplied Apply(SongMetadata song, TranscriptionResult result, DateTime? wordsStampUtc)
+    public static TranscriptionApplied Apply(SongMetadata song, TranscriptionResult result, DateTime? wordsStampUtc, StorageMode storageMode)
     {
         var wordsUnchanged = song.LyricsTextChangedAtUtc == wordsStampUtc;
 
@@ -89,13 +90,8 @@ public static class LyricsResync
 
         // The file's effective lyrics changed when the AI version is (or just stopped being) the default, so
         // the built destination is re-tagged.
-        var retagQueued = false;
-        if ((song.PreferredLyricsSource == PreferredLyricsSource.Transcribed || demoted)
-            && song.LibraryBuildStatus == LibraryBuildStatus.Done)
-        {
-            song.RequeueForRetag();
-            retagQueued = true;
-        }
+        var retagQueued = (song.PreferredLyricsSource == PreferredLyricsSource.Transcribed || demoted)
+            && song.RequeueForLyricsRetag(storageMode);
 
         return new TranscriptionApplied(promoted, retagQueued);
     }

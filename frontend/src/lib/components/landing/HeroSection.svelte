@@ -47,7 +47,7 @@
         width={2400}
         height={1543}
         sizes="(min-width: 1200px) 1200px, 100vw"
-        alt="MusicHoarder on a desktop and an iPhone: the Albums grid of a real library, next to Now Playing with time-synced lyrics over the song's music video"
+        alt="MusicHoarder on a desktop and an iPhone: the Home page of a real library, next to Now Playing with time-synced lyrics over the song's music video"
       />
     </div>
 

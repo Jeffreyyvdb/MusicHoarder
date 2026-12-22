@@ -594,9 +594,9 @@
           <Command.Group heading="Easter egg">
             <Command.Item value="easter-egg-hardware" onSelect={toggleHardware}>
               <Cpu class="text-muted-foreground" />
-              <span class="min-w-0 flex-1 truncate"
-                >{hardwareMode.enabled ? 'Switch hardware mode off' : 'Hardware mode'}</span
-              >
+              <span class="min-w-0 flex-1 truncate">
+                {hardwareMode.enabled ? 'Switch hardware mode off' : 'Hardware mode'}
+              </span>
             </Command.Item>
           </Command.Group>
         {/if}
@@ -608,13 +608,13 @@
               onSelect={() => runLoopingCommand(loopingCommand)}
             >
               <Bug class="text-muted-foreground" />
-              <span class="min-w-0 flex-1 truncate"
-                >{loopingCommand.kind === 'off'
+              <span class="min-w-0 flex-1 truncate">
+                {loopingCommand.kind === 'off'
                   ? hasLoopingKey()
                     ? 'Turn the problem reporter off on this device'
                     : 'The problem reporter is already off here'
-                  : 'Turn the problem reporter on for this device'}</span
-              >
+                  : 'Turn the problem reporter on for this device'}
+              </span>
             </Command.Item>
           </Command.Group>
         {/if}
@@ -647,9 +647,9 @@
         {/if}
 
         {#if hasQuery && !matchesShowPlayer && !secret && !loopingCommand && !detectedLink && !matchesAddLink && !hasLibraryResults && navMatches.length === 0 && !loading && !libraryLoadError && !offersCatalog}
-          <Command.Empty class="max-md:text-body text-muted-foreground"
-            >No results for “{query}”.</Command.Empty
-          >
+          <Command.Empty class="max-md:text-body text-muted-foreground">
+            No results for “{query}”.
+          </Command.Empty>
         {/if}
 
         {#if matchesAddLink}
@@ -704,9 +704,9 @@
                 <span class="min-w-0 flex-1 truncate">{cmd.label}</span>
                 <!-- The group disambiguates the two "Artists" and the two "Albums" — one of each
                      is a library view, the other an Inbox review queue. -->
-                <span class="text-muted-foreground text-footnote shrink-0 pl-3 md:text-xs"
-                  >{cmd.group}</span
-                >
+                <span class="text-muted-foreground text-footnote shrink-0 pl-3 md:text-xs">
+                  {cmd.group}
+                </span>
               </Command.Item>
             {/each}
           </Command.Group>
@@ -790,9 +790,9 @@
             <Command.Item value="library-retry" onSelect={retryLibraryLoad}>
               <TriangleAlert class="text-warning-text" />
               <span class="min-w-0 flex-1 truncate">{libraryLoadError}</span>
-              <span class="text-muted-foreground text-footnote shrink-0 pl-3 md:text-xs"
-                >Try again</span
-              >
+              <span class="text-muted-foreground text-footnote shrink-0 pl-3 md:text-xs">
+                Try again
+              </span>
             </Command.Item>
           </Command.Group>
         {/if}
@@ -804,8 +804,9 @@
               <span class="min-w-0 flex-1 truncate">Search the catalog for “{query.trim()}”</span>
               <kbd
                 class="text-muted-foreground text-footnote hidden shrink-0 pl-3 font-sans md:inline md:text-xs"
-                >{modifierHint}</kbd
               >
+                {modifierHint}
+              </kbd>
             </Command.Item>
           </Command.Group>
         {/if}

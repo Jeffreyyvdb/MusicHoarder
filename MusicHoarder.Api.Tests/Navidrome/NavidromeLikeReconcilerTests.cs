@@ -339,12 +339,148 @@ public class NavidromeLikeReconcilerTests
         Assert.Null(songs[1].LikeLastSyncedValue);
     }
 
+    [Fact]
+    public async Task PushSongAsync_aborts_without_committing_or_writing_when_connection_switches_mid_search()
+    {
+        await using var db = CreateDb();
+        db.Songs.Add(Song(1, destRel: "A/Al/01.flac", liked: true, mergeBase: null));
+        await db.SaveChangesAsync();
+
+        var navMonitor = new MutableOptionsMonitor<NavidromeOptions>(new NavidromeOptions
+        {
+            Enabled = true,
+            BaseUrl = "http://nav-a:4533",
+            Username = "alice",
+            Password = "pw-a",
+        });
+
+        var client = new SwitchingFakeClient
+        {
+            All = [Nav("navA-1", "A/Al/01.flac")],
+            OnSearch = () =>
+            {
+                navMonitor.CurrentValue = new NavidromeOptions
+                {
+                    Enabled = true,
+                    BaseUrl = "http://nav-b:4533",
+                    Username = "bob",
+                    Password = "pw-b",
+                };
+            },
+        };
+
+        var enricher = new MusicEnricherOptions { SourceDirectory = SourceDir, DestinationDirectory = DestDir };
+        var reconciler = new NavidromeLikeReconciler(
+            db, client, new OwnerLookupService(),
+            navMonitor,
+            new StaticMonitor<MusicEnricherOptions>(enricher),
+            NullLogger<NavidromeLikeReconciler>.Instance);
+
+        await reconciler.PushSongAsync(1, default);
+
+        Assert.Empty(client.StarredTargets);
+        var song = await db.Songs.SingleAsync();
+        Assert.Null(song.LikeLastSyncedValue);
+        Assert.Null(song.LikeLastSyncedTarget);
+        Assert.Null(song.NavidromeSongId);
+    }
+
+    [Fact]
+    public async Task PushSongAsync_aborts_without_committing_or_writing_when_Navidrome_turns_off_mid_search()
+    {
+        await using var db = CreateDb();
+        db.Songs.Add(Song(1, destRel: "A/Al/01.flac", liked: true, mergeBase: null));
+        await db.SaveChangesAsync();
+
+        var on = new NavidromeOptions
+        {
+            Enabled = true,
+            BaseUrl = "http://nav-a:4533",
+            Username = "alice",
+            Password = "pw-a",
+        };
+        var navMonitor = new MutableOptionsMonitor<NavidromeOptions>(on);
+        var client = new SwitchingFakeClient
+        {
+            All = [Nav("navA-1", "A/Al/01.flac")],
+            OnSearch = () => navMonitor.CurrentValue = new NavidromeOptions
+            {
+                Enabled = false,
+                BaseUrl = on.BaseUrl,
+                Username = on.Username,
+                Password = on.Password,
+            },
+        };
+
+        var enricher = new MusicEnricherOptions { SourceDirectory = SourceDir, DestinationDirectory = DestDir };
+        var reconciler = new NavidromeLikeReconciler(
+            db, client, new OwnerLookupService(),
+            navMonitor,
+            new StaticMonitor<MusicEnricherOptions>(enricher),
+            NullLogger<NavidromeLikeReconciler>.Instance);
+
+        await reconciler.PushSongAsync(1, default);
+
+        Assert.Empty(client.StarredTargets);
+        var song = await db.Songs.SingleAsync();
+        Assert.Null(song.LikeLastSyncedValue);
+        Assert.Null(song.LikeLastSyncedTarget);
+        Assert.Null(song.NavidromeSongId);
+    }
+
+    [Fact]
+    public async Task PushSongAsync_aborts_without_committing_when_connection_switches_mid_star()
+    {
+        await using var db = CreateDb();
+        db.Songs.Add(Song(1, destRel: "A/Al/01.flac", liked: true, mergeBase: null));
+        await db.SaveChangesAsync();
+
+        var navMonitor = new MutableOptionsMonitor<NavidromeOptions>(new NavidromeOptions
+        {
+            Enabled = true,
+            BaseUrl = "http://nav-a:4533",
+            Username = "alice",
+            Password = "pw-a",
+        });
+
+        var client = new SwitchingFakeClient
+        {
+            All = [Nav("navA-1", "A/Al/01.flac")],
+            OnStar = () =>
+            {
+                navMonitor.CurrentValue = new NavidromeOptions
+                {
+                    Enabled = true,
+                    BaseUrl = "http://nav-b:4533",
+                    Username = "bob",
+                    Password = "pw-b",
+                };
+            },
+        };
+
+        var enricher = new MusicEnricherOptions { SourceDirectory = SourceDir, DestinationDirectory = DestDir };
+        var reconciler = new NavidromeLikeReconciler(
+            db, client, new OwnerLookupService(),
+            navMonitor,
+            new StaticMonitor<MusicEnricherOptions>(enricher),
+            NullLogger<NavidromeLikeReconciler>.Instance);
+
+        await reconciler.PushSongAsync(1, default);
+
+        var song = await db.Songs.SingleAsync();
+        Assert.Null(song.LikeLastSyncedValue);
+        Assert.Null(song.LikeLastSyncedTarget);
+        Assert.Null(song.NavidromeSongId);
+    }
+
     private sealed class SwitchingFakeClient : INavidromeClient
     {
         public List<NavidromeSong> All { get; init; } = [];
         public HashSet<string> Starred { get; init; } = [];
         public List<string> StarredTargets { get; } = [];
         public Action? OnGetStarred { get; init; }
+        public Action? OnSearch { get; init; }
+        public Action? OnStar { get; init; }
 
         public Task<bool> PingAsync(CancellationToken ct) => Task.FromResult(true);
         public Task<IReadOnlyList<NavidromeSong>> GetStarredSongsAsync(CancellationToken ct)
@@ -353,9 +489,13 @@ public class NavidromeLikeReconcilerTests
             return Task.FromResult<IReadOnlyList<NavidromeSong>>(All.Where(s => Starred.Contains(s.Id)).ToList());
         }
         public Task<IReadOnlyList<NavidromeSong>> SearchSongsAsync(string query, int limit, CancellationToken ct)
-            => Task.FromResult<IReadOnlyList<NavidromeSong>>(All);
+        {
+            OnSearch?.Invoke();
+            return Task.FromResult<IReadOnlyList<NavidromeSong>>(All);
+        }
         public Task StarAsync(string songId, CancellationToken ct)
         {
+            OnStar?.Invoke();
             StarredTargets.Add(songId);
             return Task.CompletedTask;
         }

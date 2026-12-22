@@ -484,10 +484,10 @@ describe('DirectoryTreeRow accessible names and status text', () => {
     expect(source).not.toMatch(/<TriangleAlert\b[^>]*\baria-label=/);
     expect(source).not.toMatch(/<Clock\b[^>]*\baria-label=/);
     expect(source).toMatch(
-      /<TriangleAlert\b[^>]*aria-hidden="true"[^>]*\/>\s*<span[\s\S]*?class="sr-only"[\s\S]*?>[\s\S]*?· Sources disagree on length<\/span\s*>/
+      /<TriangleAlert\b[^>]*aria-hidden="true"[^>]*\/>\s*<span[\s\S]*?class="sr-only"[\s\S]*?>[\s\S]*?· Sources disagree on length\s*<\/span\s*>/
     );
     expect(source).toMatch(
-      /<Clock\b[^>]*aria-hidden="true"[^>]*\/>\s*<span[\s\S]*?class="sr-only"[\s\S]*?>Duration<\/span\s*>/
+      /<Clock\b[^>]*aria-hidden="true"[^>]*\/>\s*<span[\s\S]*?class="sr-only"[\s\S]*?>\s*Duration\s*<\/span\s*>/
     );
   });
 
@@ -598,7 +598,7 @@ describe('Semantic ARIA patterns across catalog, settings, and Spotify component
       const source = readFileSync(resolve(import.meta.dirname, file), 'utf8');
       expect(source).not.toContain('aria-label="Duration"');
       expect(source).toContain('<Clock class="inline size-3.5" aria-hidden="true" />');
-      expect(source).toMatch(/<span class="sr-only"\s*>Duration<\/span\s*>/);
+      expect(source).toMatch(/<span class="sr-only"\s*>\s*Duration\s*<\/span\s*>/);
     }
   });
 });

@@ -81,12 +81,12 @@
       <!-- body -->
       <div class="-mt-0.5 min-w-0 flex-1">
         <div class="flex flex-wrap items-center gap-2">
-          <span class="text-muted-foreground text-caption-1 font-normal tabular-nums"
-            >{clock(ev.time)}</span
-          >
-          <span class={cn('text-caption-1 rounded px-1.5 py-0.5 font-semibold', STAGE[ev.tint])}
-            >{stageLabel(ev.stage)}</span
-          >
+          <span class="text-muted-foreground text-caption-1 font-normal tabular-nums">
+            {clock(ev.time)}
+          </span>
+          <span class={cn('text-caption-1 rounded px-1.5 py-0.5 font-semibold', STAGE[ev.tint])}>
+            {stageLabel(ev.stage)}
+          </span>
           {#if ev.provider}
             <span class="bg-secondary inline-flex items-center gap-1.5 rounded-md px-1.5 py-0.5">
               <span class="size-1.5 rounded-full" style="background: {ev.provider.color}"></span>
@@ -95,8 +95,9 @@
                 <!-- Label colour: this sits on the chip's fill, where muted text measured 4.44:1. -->
                 <span
                   class="text-foreground border-border text-caption-1 ml-0.5 border-l pl-1.5 tabular-nums"
-                  >{ev.provider.pct}</span
                 >
+                  {ev.provider.pct}
+                </span>
               {/if}
             </span>
           {/if}
@@ -116,8 +117,9 @@
                 target="_blank"
                 rel="noopener noreferrer"
                 class="mh-target-min text-primary relative gap-1 font-mono underline decoration-dotted underline-offset-2 pointer-coarse:after:absolute pointer-coarse:after:-inset-x-1 pointer-coarse:after:-inset-y-[13px]"
-                >“{ev.searchQuery}”<ExternalLink class="size-3" strokeWidth={2} /></a
               >
+                “{ev.searchQuery}”<ExternalLink class="size-3" strokeWidth={2} />
+              </a>
             {:else}
               <span class="text-foreground font-mono">“{ev.searchQuery}”</span>
             {/if}
