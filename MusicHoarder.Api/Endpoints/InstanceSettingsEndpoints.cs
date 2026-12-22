@@ -84,6 +84,7 @@ public sealed record InstanceSettingsResponse(
         SettingGroup.AiGrading => "ai-grading",
         SettingGroup.Lyrics => "lyrics",
         SettingGroup.Navidrome => "navidrome",
+        SettingGroup.LastFm => "lastfm",
         _ => throw new ArgumentOutOfRangeException(nameof(group)),
     };
 

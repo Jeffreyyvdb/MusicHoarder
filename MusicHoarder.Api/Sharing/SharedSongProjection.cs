@@ -292,6 +292,10 @@ public static class SharedSongProjection
             DurationSeconds = s.DurationSeconds ?? s.DurationMs / 1000,
             DurationMs = s.DurationMs,
             Bitrate = s.Bitrate,
+            ReplayGainTrackGain = s.ReplayGainTrackGain,
+            ReplayGainTrackPeak = s.ReplayGainTrackPeak,
+            ReplayGainAlbumGain = s.ReplayGainAlbumGain,
+            ReplayGainAlbumPeak = s.ReplayGainAlbumPeak,
             Genre = s.Genre,
             ReleaseDate = s.ReleaseDate,
             OriginalReleaseDate = s.OriginalReleaseDate,
@@ -343,6 +347,10 @@ public static class SharedSongProjection
             DurationSeconds = row.DurationSeconds,
             DurationMs = row.DurationMs,
             Bitrate = row.Bitrate,
+            ReplayGainTrackGain = row.ReplayGainTrackGain,
+            ReplayGainTrackPeak = row.ReplayGainTrackPeak,
+            ReplayGainAlbumGain = row.ReplayGainAlbumGain,
+            ReplayGainAlbumPeak = row.ReplayGainAlbumPeak,
             Genre = row.Genre,
             ReleaseDate = row.ReleaseDate,
             OriginalReleaseDate = row.OriginalReleaseDate,
@@ -382,6 +390,10 @@ public static class SharedSongProjection
         public int? DurationSeconds { get; init; }
         public int? DurationMs { get; init; }
         public int? Bitrate { get; init; }
+        public double? ReplayGainTrackGain { get; init; }
+        public double? ReplayGainTrackPeak { get; init; }
+        public double? ReplayGainAlbumGain { get; init; }
+        public double? ReplayGainAlbumPeak { get; init; }
         public string? Genre { get; init; }
         public string? ReleaseDate { get; init; }
         public string? OriginalReleaseDate { get; init; }

@@ -37,6 +37,8 @@ public sealed partial class DemoReadOnlyMiddleware
         AuthSwitchPattern(),
         AuthRequestLinkPattern(),
         AuthConsumePattern(),
+        AuthSetupPattern(),
+        AuthLoginPasswordPattern(),
         WebAuthnAuthenticateBeginPattern(),
         WebAuthnAuthenticateCompletePattern(),
         InviteAcceptPattern(),
@@ -122,6 +124,12 @@ public sealed partial class DemoReadOnlyMiddleware
 
     [GeneratedRegex(@"^/api/auth/consume/?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex AuthConsumePattern();
+
+    [GeneratedRegex(@"^/api/auth/setup/?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex AuthSetupPattern();
+
+    [GeneratedRegex(@"^/api/auth/login-password/?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex AuthLoginPasswordPattern();
 
     [GeneratedRegex(@"^/api/auth/webauthn/authenticate/begin/?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex WebAuthnAuthenticateBeginPattern();

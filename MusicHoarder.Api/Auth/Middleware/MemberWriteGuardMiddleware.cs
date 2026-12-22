@@ -57,6 +57,7 @@ public sealed partial class MemberWriteGuardMiddleware
         // token is the credential; these grant nothing an anonymous caller lacks.
         new("POST", AuthRequestLinkPattern(), Capability.None),
         new("POST", AuthConsumePattern(), Capability.None),
+        new("POST", AuthLoginPasswordPattern(), Capability.None),
 
         // Playback sync between the caller's own devices: report this device's player, and
         // remote-control or hand over to another of the caller's devices. Keyed by the caller's
@@ -89,6 +90,17 @@ public sealed partial class MemberWriteGuardMiddleware
         new("DELETE", SongLikePattern(), Capability.TrackListening),
         new("POST", SongPlayedPattern(), Capability.TrackListening),
         new("POST", ListeningSkipsPattern(), Capability.TrackListening),
+
+        // Per-user scrobbling: each member manages only their own credentials/preferences (scoped
+        // by ambient OwnerUserId filter) and dispatches scrobbles/Now Playing for their own plays.
+        new("PATCH", ScrobblingPreferencesPattern(), Capability.None),
+        new("POST", ScrobblingLastFmTestPattern(), Capability.None),
+        new("DELETE", ScrobblingLastFmPattern(), Capability.None),
+        new("PUT", ScrobblingListenBrainzPattern(), Capability.None),
+        new("POST", ScrobblingListenBrainzTestPattern(), Capability.None),
+        new("DELETE", ScrobblingListenBrainzPattern(), Capability.None),
+        new("POST", ScrobblingNowPlayingPattern(), Capability.TrackListening),
+        new("POST", ScrobblingScrobblePattern(), Capability.TrackListening),
 
         // The caller's own playlists. Playlist rows are filtered to their owner, so an id that is not
         // the caller's is a 404, and every song added is checked against what the caller may read —
@@ -211,6 +223,9 @@ public sealed partial class MemberWriteGuardMiddleware
     [GeneratedRegex(@"^/api/auth/consume/?$", RegexOptions.IgnoreCase)]
     private static partial Regex AuthConsumePattern();
 
+    [GeneratedRegex(@"^/api/auth/login-password/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex AuthLoginPasswordPattern();
+
     [GeneratedRegex(@"^/api/playback/state/?$", RegexOptions.IgnoreCase)]
     private static partial Regex PlaybackStatePattern();
 
@@ -252,6 +267,27 @@ public sealed partial class MemberWriteGuardMiddleware
 
     [GeneratedRegex(@"^/api/listening/skips/?$", RegexOptions.IgnoreCase)]
     private static partial Regex ListeningSkipsPattern();
+
+    [GeneratedRegex(@"^/api/scrobbling/preferences/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex ScrobblingPreferencesPattern();
+
+    [GeneratedRegex(@"^/api/scrobbling/lastfm/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex ScrobblingLastFmPattern();
+
+    [GeneratedRegex(@"^/api/scrobbling/lastfm/test/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex ScrobblingLastFmTestPattern();
+
+    [GeneratedRegex(@"^/api/scrobbling/listenbrainz/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex ScrobblingListenBrainzPattern();
+
+    [GeneratedRegex(@"^/api/scrobbling/listenbrainz/test/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex ScrobblingListenBrainzTestPattern();
+
+    [GeneratedRegex(@"^/api/scrobbling/now-playing/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex ScrobblingNowPlayingPattern();
+
+    [GeneratedRegex(@"^/api/scrobbling/scrobble/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex ScrobblingScrobblePattern();
 
     [GeneratedRegex(@"^/api/playlists/?$", RegexOptions.IgnoreCase)]
     private static partial Regex PlaylistsPattern();

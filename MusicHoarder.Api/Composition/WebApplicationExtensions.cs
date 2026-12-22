@@ -50,6 +50,7 @@ public static class WebApplicationExtensions
         app.MapHistoryEndpoints();
         app.MapBackgroundWorkEndpoints();
         app.MapListeningEndpoints();
+        app.MapScrobblingEndpoints();
         app.MapSongsEndpoints();
         app.MapMusicVideoEndpoints();
         app.MapDuplicatesEndpoints();

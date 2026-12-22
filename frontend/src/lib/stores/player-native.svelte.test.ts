@@ -487,6 +487,48 @@ describe('a track the device cannot play', () => {
   });
 });
 
+describe('ReplayGain loudness normalization on native devices', () => {
+  it('passes per-track linear gain on loadTrack, setUpcoming, and live setMetadata updates', async () => {
+    const { playbackSettingsStore } = await import('./playback-settings.svelte');
+    playbackSettingsStore.resetForTest();
+    playbackSettingsStore.setEnabled(true);
+    playbackSettingsStore.setMode('track');
+
+    const { playerStore } = await loadPlayer();
+    const track1: PlayerSong = {
+      ...song(1),
+      replayGainTrackGain: -6.0,
+      replayGainTrackPeak: 0.98,
+      replayGainAlbumGain: -3.0
+    };
+    const track2: PlayerSong = {
+      ...song(2),
+      replayGainTrackGain: -12.0,
+      replayGainTrackPeak: 0.99
+    };
+
+    await playerStore.playSong(track1, [track1, track2]);
+    await settle();
+
+    expect(device.last('loadTrack').gain).toBeCloseTo(10 ** (-6 / 20), 5);
+    const upcomingTracks = device.last('setUpcoming').items as Array<{ gain?: number }>;
+    expect(upcomingTracks[0]?.gain).toBeCloseTo(10 ** (-12 / 20), 5);
+
+    // Changing mode updates the active track via setMetadata without reloading
+    const loadsBefore = device.of('loadTrack').length;
+    playbackSettingsStore.setMode('album');
+    await settle();
+
+    expect(device.of('loadTrack').length).toBe(loadsBefore);
+    expect(device.last('setMetadata').gain).toBeCloseTo(10 ** (-3 / 20), 5);
+
+    // Disabling normalization restores unity gain immediately
+    playbackSettingsStore.setEnabled(false);
+    await settle();
+    expect(device.last('setMetadata').gain).toBe(1);
+  });
+});
+
 describe('repeat mode on the device', () => {
   it('syncs setRepeatMode and wraps upcoming tracks up to 20 items for Repeat All', async () => {
     const { playerStore } = await loadPlayer();

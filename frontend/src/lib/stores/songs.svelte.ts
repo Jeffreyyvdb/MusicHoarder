@@ -206,6 +206,21 @@ function revalidate(): void {
   else if (Date.now() - loadedAt >= REVALIDATE_AFTER_MS) void loadSongs({ silent: true });
 }
 
+/**
+ * Applies an optimistic/confirmed partial update to a single song row in memory and invalidates
+ * the list ETag so the next refresh fetches the authoritative projection.
+ */
+function applySongPatch(songId: number, patch: Partial<ApiSong>): void {
+  const index = songs.findIndex((s) => s.id === songId);
+  if (index === -1) return;
+  const next = [...songs];
+  next[index] = { ...next[index], ...patch };
+  songs = next;
+  songsEtag = null;
+  albumsEtag = null;
+  detailAlbumsEtag = null;
+}
+
 async function loadDetailAlbums(): Promise<void> {
   const gen = ++detailAlbumsGen;
   if (detailAlbumsState !== 'loaded') detailAlbumsState = 'loading';
@@ -733,6 +748,7 @@ export const songsStore = {
   },
   loadSongs,
   revalidate,
+  applySongPatch,
   refreshAlbums,
   ensureLoaded,
   startLive,

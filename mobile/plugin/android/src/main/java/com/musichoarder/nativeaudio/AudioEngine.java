@@ -14,11 +14,15 @@ import androidx.media3.common.MediaItem;
 import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
+import androidx.media3.common.audio.AudioProcessor;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.datasource.DataSource;
 import androidx.media3.datasource.DefaultDataSource;
 import androidx.media3.datasource.okhttp.OkHttpDataSource;
+import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.audio.AudioSink;
+import androidx.media3.exoplayer.audio.DefaultAudioSink;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -53,6 +57,7 @@ final class AudioEngine implements Player.Listener {
 
     private final ExoPlayer player;
     private final Player sessionPlayer;
+    private final ReplayGainAudioProcessor gainProcessor = new ReplayGainAudioProcessor();
     private final DataSource.Factory dataSourceFactory;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final WidgetPublisher widgets;
@@ -89,7 +94,23 @@ final class AudioEngine implements Player.Listener {
         OkHttpClient client = AuthorisedHttp.client();
         dataSourceFactory = new DefaultDataSource.Factory(context, new OkHttpDataSource.Factory(client));
 
-        player = new ExoPlayer.Builder(context)
+        DefaultRenderersFactory renderersFactory = new DefaultRenderersFactory(context) {
+            @Nullable
+            @Override
+            protected AudioSink buildAudioSink(
+                Context ctx,
+                boolean enableFloatOutput,
+                boolean enableAudioTrackPlaybackParams
+            ) {
+                return new DefaultAudioSink.Builder(ctx)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .setAudioProcessors(new AudioProcessor[] { gainProcessor })
+                    .build();
+            }
+        };
+
+        player = new ExoPlayer.Builder(context, renderersFactory)
             .setMediaSourceFactory(new DefaultMediaSourceFactory(context).setDataSourceFactory(dataSourceFactory))
             .setAudioAttributes(
                 new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
@@ -170,6 +191,7 @@ final class AudioEngine implements Player.Listener {
             player.setMediaItem(resolveMediaItem(track), Math.round(position * 1000));
             player.prepare();
         }
+        gainProcessor.setGain(track.gain);
         player.setPlayWhenReady(autoplay);
         emitState();
     }
@@ -192,8 +214,12 @@ final class AudioEngine implements Player.Listener {
         while (keep < wanted && first + keep < count) {
             MediaItem existing = player.getMediaItemAt(first + keep);
             Track nextTrack = tracks.get(keep);
-            if (!existing.mediaId.equals(nextTrack.url) || !sameResolvedUris(existing, resolveMediaItem(nextTrack))) {
+            MediaItem resolved = resolveMediaItem(nextTrack);
+            if (!existing.mediaId.equals(nextTrack.url) || !sameResolvedUris(existing, resolved)) {
                 break;
+            }
+            if (Math.abs(Track.gainOf(existing) - nextTrack.gain) > 0.0001f) {
+                player.replaceMediaItem(first + keep, resolved);
             }
             keep++;
         }
@@ -203,11 +229,12 @@ final class AudioEngine implements Player.Listener {
         if (!added.isEmpty()) player.addMediaItems(added);
     }
 
-    /** New words for the track that is loaded (its library row arrived after it started). */
+    /** New words (or updated ReplayGain scaling) for the track that is loaded. */
     void setMetadata(Track track, int loadId) {
         if (!loaded || loadId != this.loadId || player.getMediaItemCount() == 0) return;
         int index = player.getCurrentMediaItemIndex();
         if (player.getMediaItemAt(index).mediaId.equals(track.url)) {
+            gainProcessor.setGain(track.gain);
             player.replaceMediaItem(index, resolveMediaItem(track));
         }
     }
@@ -361,6 +388,7 @@ final class AudioEngine implements Player.Listener {
         if (!byItself && !asked) return;
 
         trail.add(item.mediaId);
+        gainProcessor.setGain(Track.gainOf(item));
         // The current item stays first, so "what follows" is simply the rest of the list.
         int index = player.getCurrentMediaItemIndex();
         if (index > 0) player.removeMediaItems(0, index);

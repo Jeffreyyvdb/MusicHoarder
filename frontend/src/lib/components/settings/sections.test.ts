@@ -156,7 +156,7 @@ describe('resolveSettingsView', () => {
     ).toBeNull();
   });
 
-  it('gives a member Account and Playback on both mobile root and desktop panes', () => {
+  it('shows a member Account and Playback, with root on phone and Account on desktop', () => {
     expect(resolveSettingsView(at('/settings'), member, true)).toEqual({
       section: null,
       person: null,

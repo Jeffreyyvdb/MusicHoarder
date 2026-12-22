@@ -34,6 +34,7 @@ using MusicHoarder.Api.Notifications;
 using MusicHoarder.Api.Quality;
 using MusicHoarder.Api.Quality.Jev;
 using MusicHoarder.Api.Scanner;
+using MusicHoarder.Api.Scrobbling;
 using MusicHoarder.Api.Settings;
 using MusicHoarder.Api.Settings.Instance;
 using MusicHoarder.Api.Snapshots;
@@ -121,6 +122,12 @@ public static class ServiceCollectionExtensions
             .ValidateDataAnnotations()
             .ValidateOnStart();
         services.AddSingleton<IValidateOptions<NavidromeOptions>, NavidromeOptionsValidator>();
+
+        services
+            .AddOptions<LastFmOptions>()
+            .BindConfiguration(LastFmOptions.SectionName)
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
 
         services
             .AddOptions<SpotifyOptions>()
@@ -489,6 +496,16 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<INavidromeLikeEnqueuer, NavidromeLikeEnqueuer>();
         services.AddScoped<NavidromeLikeReconciler>();
         services.AddHostedService<NavidromeLikeSyncBackgroundService>();
+
+        // Per-user Last.fm and ListenBrainz scrobbling with durable PostgreSQL outbox.
+        services.AddSingleton<ILastFmScrobbleClient>(sp => new LastFmScrobbleClient(
+            SingletonHttpClientFactory.Create(timeout: TimeSpan.FromSeconds(15)),
+            sp.GetRequiredService<IOptionsMonitor<LastFmOptions>>()));
+        services.AddSingleton<IListenBrainzScrobbleClient>(_ => new ListenBrainzScrobbleClient(
+            SingletonHttpClientFactory.Create(timeout: TimeSpan.FromSeconds(15), allowAutoRedirect: false)));
+        services.AddSingleton<ScrobbleWakeSignal>();
+        services.AddScoped<ScrobbleOutboxProcessor>();
+        services.AddHostedService<ScrobbleDeliveryBackgroundService>();
 
         // Multi-provider canonical album tracklists (full-album view, missing tracks greyed out).
         services.AddSingleton<IAlbumTracklistProvider, MusicBrainzAlbumTracklistProvider>();

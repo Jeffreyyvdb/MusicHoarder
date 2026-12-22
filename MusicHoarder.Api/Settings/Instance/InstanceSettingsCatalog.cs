@@ -41,6 +41,9 @@ public static class InstanceSettingsCatalog
         Def<NavidromeOptions>(NavidromeOptions.SectionName, o => o.BaseUrl, Url, SettingGroup.Navidrome, "NAVIDROME_URL"),
         Def<NavidromeOptions>(NavidromeOptions.SectionName, o => o.Username, Text, SettingGroup.Navidrome, "NAVIDROME_USERNAME"),
         Def<NavidromeOptions>(NavidromeOptions.SectionName, o => o.Password, Secret, SettingGroup.Navidrome, "NAVIDROME_PASSWORD"),
+
+        Def<LastFmOptions>(LastFmOptions.SectionName, o => o.ApiKey, Secret, SettingGroup.LastFm, "LASTFM_API_KEY"),
+        Def<LastFmOptions>(LastFmOptions.SectionName, o => o.ApiSecret, Secret, SettingGroup.LastFm, "LASTFM_API_SECRET"),
     ];
 
     private static readonly Dictionary<string, SettingDefinition> ByKey =

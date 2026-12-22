@@ -1,121 +1,124 @@
 <script lang="ts">
-  import { Check } from '@lucide/svelte';
+  import { Minus, Plus } from '@lucide/svelte';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
+  import StreamingQualitySection from '#lib/components/settings/StreamingQualitySection.svelte';
   import SwitchRow from '#lib/components/settings/SwitchRow.svelte';
-  import {
-    formatStreamQuality,
-    STREAM_QUALITY_OPTIONS,
-    type StreamQuality
-  } from '#lib/playback-quality.ts';
-  import { playbackQualityStore } from '#lib/stores/playback-quality.svelte.ts';
+  import { PREAMP_MAX_DB, PREAMP_MIN_DB, type NormalizationMode } from '#lib/audio/replay-gain.ts';
+  import { playbackSettingsStore } from '#lib/stores/playback-settings.svelte.ts';
+  import { cn } from '#lib/utils.ts';
 
-  let wifiPickerOpen = $state(false);
+  const MODES: readonly { value: NormalizationMode; label: string }[] = [
+    { value: 'auto', label: 'Auto' },
+    { value: 'track', label: 'Track' },
+    { value: 'album', label: 'Album' }
+  ];
 
-  const cellularQuality = $derived(playbackQualityStore.cellularQuality);
-  const wifiQuality = $derived(playbackQualityStore.wifiQuality);
-  const skipSmallerFiles = $derived(playbackQualityStore.skipSmallerFiles);
-  const cellularOverride = $derived(playbackQualityStore.cellularOverride);
-  const networkKind = $derived(playbackQualityStore.networkKind);
+  const preampLabel = $derived.by(() => {
+    const value = playbackSettingsStore.untaggedPreampDb;
+    const sign = value > 0 ? '+' : '';
+    return `${sign}${value.toFixed(1)} dB`;
+  });
 
-  const wifiPickerId = 'wifi-quality-options';
-
-  function selectCellular(quality: StreamQuality) {
-    playbackQualityStore.setCellularQuality(quality);
-  }
-
-  function selectWifi(quality: StreamQuality) {
-    playbackQualityStore.setWifiQuality(quality);
-  }
+  const atMinPreamp = $derived(playbackSettingsStore.untaggedPreampDb <= PREAMP_MIN_DB);
+  const atMaxPreamp = $derived(playbackSettingsStore.untaggedPreampDb >= PREAMP_MAX_DB);
 </script>
 
-<!-- Section 1: CELLULAR STREAMING -->
+<StreamingQualitySection />
+
 <GroupedList.Section
   headingLevel={2}
-  header="Cellular streaming"
-  footer="Automatically compresses lossless tracks on cellular networks using AAC on iPhone and Opus on Android. Cached on your server for instant seeking."
+  header="Loudness normalization"
+  footer="Auto applies album gain when playing an album in order and track gain during shuffle or radio."
 >
-  <div role="radiogroup" aria-label="Cellular streaming quality">
-    {#each STREAM_QUALITY_OPTIONS as option (option.value)}
-      {@const selected = cellularQuality === option.value}
-      <GroupedList.Row
-        role="radio"
-        aria-checked={selected}
-        data-quality-option={String(option.value)}
-        label={option.label}
-        value={option.hint}
-        onclick={() => selectCellular(option.value)}
-        class={typeof option.value === 'number' ? 'tabular-nums' : undefined}
-      >
-        {#snippet trailing()}
-          {#if selected}
-            <Check class="text-primary size-4 shrink-0" aria-hidden="true" />
-          {/if}
-        {/snippet}
-      </GroupedList.Row>
-    {/each}
-  </div>
-</GroupedList.Section>
-
-<!-- Section 2: WI-FI STREAMING -->
-<GroupedList.Section headingLevel={2} header="Wi-Fi streaming">
-  <GroupedList.Row
-    label="Wi-Fi quality"
-    value={formatStreamQuality(wifiQuality)}
-    chevron
-    disclosure={{ open: wifiPickerOpen, controls: wifiPickerId }}
-    onclick={() => (wifiPickerOpen = !wifiPickerOpen)}
+  <SwitchRow
+    label="Loudness normalization"
+    sublabel="Match volume across tracks using ReplayGain and R128 tags"
+    checked={playbackSettingsStore.enabled}
+    onCheckedChange={(checked) => playbackSettingsStore.setEnabled(checked)}
   />
 
-  {#if wifiPickerOpen}
-    <div id={wifiPickerId} role="radiogroup" aria-label="Wi-Fi streaming quality">
-      {#each STREAM_QUALITY_OPTIONS as option (option.value)}
-        {@const selected = wifiQuality === option.value}
-        <GroupedList.Row
+  <div
+    data-slot="grouped-list-row"
+    class="after:bg-separator relative flex min-h-14 w-full flex-wrap items-center justify-between gap-3 px-4 py-2.5 after:absolute after:right-0 after:bottom-0 after:left-4 after:h-(--hairline) last:after:hidden"
+  >
+    <span id="normalization-mode-label" class="text-body text-foreground md:text-sm">
+      Normalization mode
+    </span>
+    <div
+      role="radiogroup"
+      aria-labelledby="normalization-mode-label"
+      class="bg-secondary inline-flex shrink-0 items-center rounded-lg p-0.5"
+    >
+      {#each MODES as option (option.value)}
+        {@const active = playbackSettingsStore.mode === option.value}
+        <button
+          type="button"
           role="radio"
-          aria-checked={selected}
-          data-wifi-quality-option={String(option.value)}
-          label={option.label}
-          value={option.hint}
-          onclick={() => selectWifi(option.value)}
-          class={typeof option.value === 'number' ? 'pl-8 tabular-nums' : 'pl-8'}
+          aria-checked={active}
+          onclick={() => playbackSettingsStore.setMode(option.value)}
+          class={cn(
+            'focus-visible:ring-ring min-h-8 cursor-pointer rounded-md px-3.5 py-1 text-sm font-medium transition-all duration-150 focus-visible:ring-2 focus-visible:outline-none pointer-coarse:min-h-10',
+            active
+              ? 'bg-card text-foreground shadow-xs'
+              : 'text-muted-foreground hover:text-foreground'
+          )}
         >
-          {#snippet trailing()}
-            {#if selected}
-              <Check class="text-primary size-4 shrink-0" aria-hidden="true" />
-            {/if}
-          {/snippet}
-        </GroupedList.Row>
+          {option.label}
+        </button>
       {/each}
     </div>
-  {/if}
+  </div>
 
   <SwitchRow
-    label="Skip transcoding for smaller files"
-    checked={skipSmallerFiles}
-    onCheckedChange={(checked) => playbackQualityStore.setSkipSmallerFiles(checked)}
+    label="Prevent clipping"
+    sublabel="Limit gain using peak metadata to avoid distortion"
+    checked={playbackSettingsStore.preventClipping}
+    onCheckedChange={(checked) => playbackSettingsStore.setPreventClipping(checked)}
   />
 </GroupedList.Section>
 
-<!-- Section 3: NETWORK DETECTION / MANUAL OVERRIDE -->
 <GroupedList.Section
   headingLevel={2}
-  header="Network"
-  footer={networkKind === 'unknown'
-    ? 'This browser does not report whether you are on Wi-Fi or cellular. Turn on the override above to stream at your cellular bitrate.'
-    : 'Preferences are saved per device and apply to upcoming tracks in your queue.'}
+  header="Untagged tracks"
+  footer="Scaling runs locally in your browser or mobile app with no extra server bandwidth."
 >
-  {#if networkKind !== 'unknown'}
-    <GroupedList.Row
-      label="Detected connection"
-      value={networkKind === 'cellular' ? 'Cellular' : 'Wi-Fi'}
-    />
-  {/if}
-  <SwitchRow
-    label="Use cellular quality on this device"
-    sublabel={networkKind === 'unknown'
-      ? 'Manual override when network type is unavailable'
-      : 'Force cellular bitrate even while on Wi-Fi'}
-    checked={cellularOverride}
-    onCheckedChange={(checked) => playbackQualityStore.setCellularOverride(checked)}
-  />
+  <div
+    data-slot="grouped-list-row"
+    class="relative flex min-h-14 w-full flex-wrap items-center justify-between gap-3 px-4 py-2.5"
+  >
+    <div class="flex min-w-0 flex-1 flex-col justify-center py-0.5">
+      <span class="text-body text-foreground md:text-sm">Fallback pre-amp</span>
+      <span class="text-subheadline text-muted-foreground md:text-xs">
+        Applied to tracks without ReplayGain or R128 tags
+      </span>
+    </div>
+
+    <div class="bg-secondary inline-flex shrink-0 items-center rounded-lg p-0.5">
+      <button
+        type="button"
+        aria-label="Decrease fallback pre-amp"
+        disabled={atMinPreamp}
+        onclick={() => playbackSettingsStore.stepUntaggedPreamp(-1)}
+        class="text-foreground hover:bg-card focus-visible:ring-ring flex size-8 cursor-pointer items-center justify-center rounded-md transition-colors duration-150 focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40 pointer-coarse:size-10"
+      >
+        <Minus class="size-4" aria-hidden="true" />
+      </button>
+      <span
+        data-testid="fallback-preamp-value"
+        aria-live="polite"
+        class="text-foreground min-w-[4.75rem] px-2.5 text-center text-sm font-medium tabular-nums select-none"
+      >
+        {preampLabel}
+      </span>
+      <button
+        type="button"
+        aria-label="Increase fallback pre-amp"
+        disabled={atMaxPreamp}
+        onclick={() => playbackSettingsStore.stepUntaggedPreamp(1)}
+        class="text-foreground hover:bg-card focus-visible:ring-ring flex size-8 cursor-pointer items-center justify-center rounded-md transition-colors duration-150 focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40 pointer-coarse:size-10"
+      >
+        <Plus class="size-4" aria-hidden="true" />
+      </button>
+    </div>
+  </div>
 </GroupedList.Section>

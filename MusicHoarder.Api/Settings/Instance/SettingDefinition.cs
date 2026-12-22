@@ -8,7 +8,7 @@ public enum SettingKind { Text, Url, Email, Secret }
 
 /// <summary>Presentation grouping. Not the validation unit: that is the options type, so a group may
 /// span two (Lyrics is LyricsTranscription and LyricsTranslation).</summary>
-public enum SettingGroup { AcoustId, Email, AiGrading, Lyrics, Navidrome }
+public enum SettingGroup { AcoustId, Email, AiGrading, Lyrics, Navidrome, LastFm }
 
 public enum SettingSource
 {

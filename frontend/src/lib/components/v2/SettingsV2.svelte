@@ -27,9 +27,9 @@
   import { isAdmin, isDemo } from '#lib/auth/capabilities.ts';
   import { toast } from 'svelte-sonner';
   import {
-    AudioLines,
     Check,
     CircleArrowUp,
+    CirclePlay,
     Copy,
     FlaskConical,
     FolderInput,
@@ -346,7 +346,7 @@
 
   {#if canSee('playback')}
     <GroupedList.Section>
-      {@render row('playback', AudioLines)}
+      {@render row('playback', CirclePlay)}
     </GroupedList.Section>
   {/if}
 

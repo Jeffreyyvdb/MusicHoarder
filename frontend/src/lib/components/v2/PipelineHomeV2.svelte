@@ -14,6 +14,7 @@
     Pause,
     Play,
     ScanLine,
+    Settings,
     AudioLines,
     PackageCheck
   } from '@lucide/svelte';
@@ -30,13 +31,15 @@
     fetchDuplicates,
     fetchQualityOverview,
     fetchStats,
+    fetchStuckCounts,
     sortAlbumsByRecency,
     triggerEnrichmentScan,
     type AlbumSummary,
     type ApiOverviewActivity,
     type ApiStats,
     type DuplicatesResponse,
-    type QualityOverview
+    type QualityOverview,
+    type StuckCounts
   } from '#lib/api-client.ts';
   import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
   import { qualityProgressStore } from '#lib/stores/quality-progress.svelte.ts';
@@ -79,6 +82,7 @@
   const admin = $derived(isAdmin(page.data.user));
   const qualityProgress = $derived(admin ? qualityProgressStore.data : null);
   let duplicates = $state<DuplicatesResponse | null>(null);
+  let stuckCounts = $state<StuckCounts | null>(null);
   let liveLoaded = $state(false);
   let countsLoaded = $state(false);
   let statsFailed = $state(false);
@@ -122,10 +126,15 @@
   // The two that walk the library on the server. Their figures move when a person decides
   // something or a grading pass lands, not from second to second.
   const loadCounts = skipWhileBusy(async () => {
-    const [qRes, dupRes] = await Promise.allSettled([fetchQualityOverview(), fetchDuplicates()]);
+    const [qRes, dupRes, stuckRes] = await Promise.allSettled([
+      fetchQualityOverview(),
+      fetchDuplicates(),
+      admin ? fetchStuckCounts() : Promise.resolve(null)
+    ]);
     // Quality grading may be unconfigured — failure just leaves the KPI as "—".
     if (qRes.status === 'fulfilled') quality = qRes.value;
     if (dupRes.status === 'fulfilled') duplicates = dupRes.value;
+    if (stuckRes.status === 'fulfilled' && stuckRes.value != null) stuckCounts = stuckRes.value;
     // This page already holds the two responses the Inbox badge counts from; handing them over
     // keeps the badge, the Inbox hub and this page's "Awaiting you" on the same figures.
     if (dupRes.status === 'fulfilled')
@@ -216,8 +225,11 @@
     return overview?.job.tracksEnriched ?? null;
   });
 
-  // Errors — failed enrichment in the current dataset (not a fabricated 24h window).
+  // Errors — failed enrichment plus quarantined builds (from /api/enrichment/stuck for admins).
   const errorCount = $derived.by(() => {
+    if (admin && stuckCounts != null) {
+      return stuckCounts.failedEnrichment + stuckCounts.quarantined;
+    }
     if (!libraryReady) return null;
     return songsStore.enrichmentStatusCounts.failed;
   });
@@ -930,10 +942,35 @@
               tone: avgQuality == null ? 'text-muted-foreground' : undefined
             }
           )}
-          {@render kpi('Errors', fmtNum(errorCount), null, {
-            loading: errorCount == null,
-            tone: (errorCount ?? 0) > 0 ? 'text-destructive-text' : undefined
-          })}
+          {#if admin}
+            <a
+              href="/pipeline/errors"
+              class="group hover:bg-accent focus-visible:ring-ring min-w-0 flex-1 px-4 py-4 focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset xl:px-5"
+            >
+              {#if errorCount == null}
+                {@render kpiValuePlaceholder()}
+              {:else}
+                <div
+                  class={cn(
+                    'text-xl leading-tight font-semibold tabular-nums',
+                    errorCount > 0 ? 'text-destructive-text' : undefined
+                  )}
+                >
+                  {fmtNum(errorCount)}
+                </div>
+              {/if}
+              <div
+                class="text-muted-foreground group-hover:text-foreground text-nav-sm mt-1 flex items-center gap-0.5"
+              >
+                Errors <ChevronRight class="size-3" aria-hidden="true" />
+              </div>
+            </a>
+          {:else}
+            {@render kpi('Errors', fmtNum(errorCount), null, {
+              loading: errorCount == null,
+              tone: (errorCount ?? 0) > 0 ? 'text-destructive-text' : undefined
+            })}
+          {/if}
         </div>
 
         <!-- Below lg: value rows. -->
@@ -962,6 +999,7 @@
           )}
           {@render valueRow('Errors', fmtNum(errorCount), {
             loading: errorCount == null,
+            href: admin ? '/pipeline/errors' : undefined,
             tone: (errorCount ?? 0) > 0 ? 'text-destructive-text font-medium' : undefined
           })}
         </div>
@@ -1212,9 +1250,37 @@
               </GroupedList.Row>
             {/each}
           {:else}
-            <p class="text-body text-muted-foreground px-4 py-6 text-center md:text-sm">
-              Nothing in the library yet.
-            </p>
+            <div class="flex flex-col items-center gap-3 px-4 py-6 text-center">
+              <p class="text-body text-muted-foreground md:text-sm">Nothing in the library yet.</p>
+              {#if !isDemo}
+                <div class="flex flex-wrap items-center justify-center gap-2">
+                  <Button
+                    variant="default"
+                    size="sm"
+                    onclick={() => void handleRescan()}
+                    disabled={rescanning || anyRunning}
+                    class="rounded-full"
+                  >
+                    {#if rescanning}
+                      <Loader2 class="size-4 animate-spin" aria-hidden="true" />
+                      Starting scan…
+                    {:else}
+                      <ScanLine class="size-4" aria-hidden="true" />
+                      Run scan
+                    {/if}
+                  </Button>
+                  <Button
+                    variant="bordered"
+                    size="sm"
+                    href="/settings?tab=instance"
+                    class="rounded-full"
+                  >
+                    <Settings class="size-4" aria-hidden="true" />
+                    Instance settings
+                  </Button>
+                </div>
+              {/if}
+            </div>
           {/if}
         </GroupedList.Section>
       </div>

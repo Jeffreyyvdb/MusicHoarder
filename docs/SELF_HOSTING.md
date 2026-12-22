@@ -19,14 +19,11 @@ curl -fsSLO https://raw.githubusercontent.com/Jeffreyyvdb/MusicHoarder/main/dock
 docker compose up -d
 ```
 
-Then sign in (no email is sent — there's no email service configured):
+Then create your admin account right in the browser (no email server or container log access needed):
 
-1. Open `http://localhost:3000` and enter the default owner address `owner@musichoarder.local`.
-2. Grab the sign-in link from the API logs and open it in your browser:
-
-   ```bash
-   docker compose logs api | grep -i magic
-   ```
+1. Open `http://localhost:3000` (it redirects to `/login` and shows **Create admin account**).
+2. Enter your email address, an optional display name, and a password (at least 12 characters), then click **Create admin account**.
+3. You land directly in MusicHoarder — click **Scan library** or **Instance settings** from the empty library screen to start organizing your music.
 
 Two empty directories, `./music-source` and `./music-destination`, are created next to the
 compose file (run `mkdir music-source music-destination` yourself first if you want to control
@@ -41,7 +38,7 @@ below), and start the stack once:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Jeffreyyvdb/MusicHoarder/main/.env.example -o .env
-nano .env   # set POSTGRES_PASSWORD, MUSIC_SOURCE_PATH, MUSIC_DESTINATION_PATH, OWNER_EMAIL, PUBLIC_BASE_URL
+nano .env   # set POSTGRES_PASSWORD, MUSIC_SOURCE_PATH, MUSIC_DESTINATION_PATH, PUBLIC_BASE_URL
 docker compose up -d
 ```
 
@@ -103,7 +100,7 @@ Nothing is strictly required for a localhost trial — every value defaults. The
 | `POSTGRES_PASSWORD` | `musichoarder-dev` | Password for the bundled Postgres. Trial default is OK only because Postgres isn't published on the host; use a long random string for real installs. |
 | `MUSIC_SOURCE_PATH` | `./music-source` | Host path to your existing library. Mounted **read-only**; never modified. |
 | `MUSIC_DESTINATION_PATH` | `./music-destination` | Host path where the cleaned, organized copy is written. |
-| `OWNER_EMAIL` | `owner@musichoarder.local` | Admin account; sign in with this address. Just an identifier unless Resend is configured. |
+| `OWNER_EMAIL` | `owner@musichoarder.local` | Leave it unset to create the admin account in the browser. Setting it turns that screen off: the first sign-in for this address is then a magic link. It also replaces the admin email on restart. |
 | `PUBLIC_BASE_URL` | `http://localhost:3000` | The external URL you reach the app at (used for magic links + Spotify redirects). Set for LAN/proxy access. |
 
 #### Optional server and stack features
@@ -167,19 +164,28 @@ any value saved in the database.
 
 ## First login
 
-MusicHoarder uses passwordless **magic-link** sign-in.
+On a fresh deployment, MusicHoarder opens directly to a browser-based **Create admin account**
+screen — no Resend API key or terminal log access is required:
 
-1. Open the frontend and enter your `OWNER_EMAIL` (default: `owner@musichoarder.local`).
-2. If you configured Resend, the link arrives by email. **If you didn't** (`RESEND_API_KEY`
-   blank), the link is written to the API logs instead — the API announces this mode in its
-   logs at startup, and the login page reminds you after you submit. The link only appears
-   *after* you request one on the login page:
+> Whoever opens this screen first becomes the admin. On an instance the internet can reach, create
+> the account before you expose it, or set `OWNER_EMAIL`, which turns the screen off.
 
-   ```bash
-   docker compose logs api | grep -i magic
-   ```
+1. Open the frontend (`http://<host-ip>:3000` or your reverse-proxy URL).
+2. Enter your admin email, an optional display name, and a local password (at least 12 characters).
+3. Click **Create admin account** to lock first-run setup and sign in immediately.
 
-   Copy the URL into your browser to finish signing in.
+On subsequent visits (including over plain HTTP on a local network), sign in with that email and
+password. You can also enroll a **passkey** under **Settings → Account** (when served over HTTPS)
+or use **magic-link** sign-in:
+
+- If you configure Resend in **Settings → Server → Keys and integrations** (or pin
+  `RESEND_API_KEY`), magic links are delivered by email.
+- If Resend is not configured, requesting a magic link writes the one-time URL to the API logs as a
+  fallback:
+
+  ```bash
+  docker compose logs api | grep -i magic
+  ```
 
 There's also a read-only **demo** account (`DEMO_USER_EMAIL`) reachable via the "Try the demo"
 button — handy for showing the UI without exposing write access.

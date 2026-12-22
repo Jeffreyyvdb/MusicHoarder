@@ -6,6 +6,7 @@ import {
   type ProviderCategoryDto,
   type ProviderModuleDto,
   type PurgeSnapshot,
+  type ScrobblingStatusResponse,
   type SettingsResponse,
   type SoulseekStatus,
   type SpotifyCredentialsResponse,
@@ -27,6 +28,9 @@ export type AccountSectionCache = {
   passkeysFailed: boolean;
   pushStatus: PushState | null;
   pushLoadedForUserId: string | null;
+  scrobblingStatus: ScrobblingStatusResponse | null;
+  scrobblingLoaded: boolean;
+  scrobblingFailed: boolean;
 };
 
 export type SourcesSectionCache = {
@@ -103,7 +107,10 @@ export class SettingsState {
     passkeysLoaded: false,
     passkeysFailed: false,
     pushStatus: null,
-    pushLoadedForUserId: null
+    pushLoadedForUserId: null,
+    scrobblingStatus: null,
+    scrobblingLoaded: false,
+    scrobblingFailed: false
   };
 
   sources: SourcesSectionCache = {

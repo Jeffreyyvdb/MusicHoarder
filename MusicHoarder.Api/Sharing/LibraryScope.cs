@@ -85,6 +85,21 @@ public sealed record SongMediaRef(
 /// </summary>
 public sealed record SongPlayRef(int Id, SongTags Tags);
 
+/// <summary>
+/// Minimal projection for scrobble and Now Playing endpoints — fetches only the track metadata
+/// needed by Last.fm and ListenBrainz while enforcing the caller's library scope.
+/// </summary>
+public sealed record SongScrobbleRef(
+    int Id,
+    string Title,
+    string Artist,
+    string? Album,
+    string? AlbumArtist,
+    int? TrackNumber,
+    int? DurationSeconds,
+    string? MusicBrainzRecordingId,
+    string? MusicBrainzReleaseId);
+
 public interface ILibraryScopeResolver
 {
     /// <summary>
@@ -141,6 +156,31 @@ public interface ILibraryScopeResolver
         return found is null
             ? null
             : (new SongPlayRef(found.Value.Song.Id, SongTags.Of(found.Value.Song)), found.Value.Slice);
+    }
+
+    /// <summary>
+    /// Lightweight point lookup for scrobble and Now Playing endpoints — verifies caller access
+    /// and returns only the metadata fields sent to external scrobble providers.
+    /// </summary>
+    async Task<(SongScrobbleRef Song, LibrarySlice Slice)?> ResolveSongForScrobbleAsync(
+        MusicHoarderDbContext db, int songId, CancellationToken ct)
+    {
+        var found = await ResolveSongAsync(db, songId, ct);
+        if (found is null) return null;
+        var s = found.Value.Song;
+        var tags = SongTags.Of(s);
+        return (
+            new SongScrobbleRef(
+                s.Id,
+                tags.Title,
+                tags.Artist ?? tags.AlbumArtist ?? string.Empty,
+                tags.Album,
+                tags.AlbumArtist,
+                s.TrackNumber,
+                s.DurationSeconds,
+                s.MusicBrainzId,
+                s.MusicBrainzReleaseId),
+            found.Value.Slice);
     }
 }
 
@@ -317,6 +357,73 @@ public sealed class LibraryScopeResolver(
             new SongPlayRef(
                 row.Id,
                 SongTags.Of(row.Title, row.FileName, row.Artist, row.AlbumArtist, row.Album, row.Genre, row.DurationSeconds)),
+            new LibrarySlice(row.OwnerUserId, IsSelf: false, GrantorDisplayName: null));
+    }
+
+    public async Task<(SongScrobbleRef Song, LibrarySlice Slice)?> ResolveSongForScrobbleAsync(
+        MusicHoarderDbContext db, int songId, CancellationToken ct)
+    {
+        var callerId = currentUser.UserId;
+        if (callerId == Guid.Empty)
+            return null;
+
+        var own = await db.Songs.AsNoTracking()
+            .Where(s => s.Id == songId && s.DeletedAtUtc == null)
+            .Select(s => new
+            {
+                s.Id, s.Title, s.FileName, s.Artist, s.AlbumArtist, s.Album,
+                s.TrackNumber, s.DurationSeconds, s.MusicBrainzId, s.MusicBrainzReleaseId,
+            })
+            .FirstOrDefaultAsync(ct);
+        if (own is not null)
+        {
+            var tags = SongTags.Of(own.Title, own.FileName, own.Artist, own.AlbumArtist, own.Album, null, own.DurationSeconds);
+            return (
+                new SongScrobbleRef(
+                    own.Id,
+                    tags.Title,
+                    tags.Artist ?? tags.AlbumArtist ?? string.Empty,
+                    tags.Album,
+                    tags.AlbumArtist,
+                    own.TrackNumber,
+                    own.DurationSeconds,
+                    own.MusicBrainzId,
+                    own.MusicBrainzReleaseId),
+                SelfSlice(callerId));
+        }
+
+        var sets = await grants.ResolveAsync(db, callerId, ct);
+        if (sets.Count == 0)
+            return null;
+
+        var row = await db.Songs.IgnoreQueryFilters().AsNoTracking()
+            .Where(s => s.Id == songId && s.DeletedAtUtc == null && !s.IsDuplicate && !s.IsSynthetic)
+            .Select(s => new
+            {
+                s.Id, s.OwnerUserId, s.LibraryBuildStatus,
+                s.Title, s.FileName, s.Artist, s.AlbumArtist, s.Album,
+                s.TrackNumber, s.DurationSeconds, s.MusicBrainzId, s.MusicBrainzReleaseId,
+            })
+            .FirstOrDefaultAsync(ct);
+        if (row is null)
+            return null;
+
+        var set = sets.FirstOrDefault(x => x.OwnerUserId == row.OwnerUserId);
+        if (set is null || !SharedLibraryGrantResolver.Matches(set, row.LibraryBuildStatus, row.AlbumArtist, row.Artist, row.Album))
+            return null;
+
+        var sharedTags = SongTags.Of(row.Title, row.FileName, row.Artist, row.AlbumArtist, row.Album, null, row.DurationSeconds);
+        return (
+            new SongScrobbleRef(
+                row.Id,
+                sharedTags.Title,
+                sharedTags.Artist ?? sharedTags.AlbumArtist ?? string.Empty,
+                sharedTags.Album,
+                sharedTags.AlbumArtist,
+                row.TrackNumber,
+                row.DurationSeconds,
+                row.MusicBrainzId,
+                row.MusicBrainzReleaseId),
             new LibrarySlice(row.OwnerUserId, IsSelf: false, GrantorDisplayName: null));
     }
 

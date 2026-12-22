@@ -159,6 +159,15 @@ public class AuthenticationMiddlewareTests
         public Task RevokeAsync(Guid sessionId, bool allForUser, CancellationToken ct)
             => Task.CompletedTask;
 
+        public Task<SetupStatusResult> GetSetupStatusAsync(CancellationToken ct)
+            => throw new NotSupportedException();
+
+        public Task<InitialSetupResult> CompleteInitialSetupAsync(string email, string? displayName, string password, string? ip, string? userAgent, CancellationToken ct)
+            => throw new NotSupportedException();
+
+        public Task<PasswordLoginResult> LoginWithPasswordAsync(string email, string password, string? ip, string? userAgent, CancellationToken ct)
+            => throw new NotSupportedException();
+
         public Task<InviteMintResult?> CreateOrRotateInviteAsync(Guid ownerUserId, string email, CancellationToken ct)
             => throw new NotSupportedException();
 

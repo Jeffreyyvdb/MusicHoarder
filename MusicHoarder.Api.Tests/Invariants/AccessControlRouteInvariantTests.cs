@@ -50,7 +50,8 @@ public class AccessControlRouteInvariantTests(Xunit.Abstractions.ITestOutputHelp
         [
             "GET /api/auth/accounts", "POST /api/auth/consume", "POST /api/auth/demo-login",
             "POST /api/auth/logout", "GET /api/auth/me", "PATCH /api/auth/me",
-            "POST /api/auth/request-link", "POST /api/auth/switch",
+            "POST /api/auth/login-password", "POST /api/auth/request-link",
+            "POST /api/auth/setup", "GET /api/auth/setup-status", "POST /api/auth/switch",
             "POST /api/auth/webauthn/authenticate/begin", "POST /api/auth/webauthn/authenticate/complete",
             "GET /api/auth/webauthn/credentials", "DELETE /api/auth/webauthn/credentials/{id:guid}",
             "GET /api/auth/webauthn/credentials/signal", "POST /api/auth/webauthn/register/begin",
@@ -66,14 +67,16 @@ public class AccessControlRouteInvariantTests(Xunit.Abstractions.ITestOutputHelp
         [Guard.Demo] =
         [
             "POST /api/auth/consume", "POST /api/auth/demo-login", "POST /api/auth/logout",
-            "POST /api/auth/request-link", "POST /api/auth/switch",
+            "POST /api/auth/login-password", "POST /api/auth/request-link",
+            "POST /api/auth/setup", "POST /api/auth/switch",
             "POST /api/auth/webauthn/authenticate/begin", "POST /api/auth/webauthn/authenticate/complete",
             "POST /api/invite/accept",
             "POST /api/share/{token}/songs/{id:int}/play", "POST /api/share/{token}/visit",
         ],
         [Guard.Member] =
         [
-            "POST /api/auth/consume", "POST /api/auth/logout", "POST /api/auth/request-link", "POST /api/auth/switch",
+            "POST /api/auth/consume", "POST /api/auth/login-password", "POST /api/auth/logout",
+            "POST /api/auth/request-link", "POST /api/auth/switch",
             "POST /api/auth/webauthn/authenticate/begin", "POST /api/auth/webauthn/authenticate/complete",
             "DELETE /api/auth/webauthn/credentials/{id:guid}",
             "POST /api/auth/webauthn/register/begin", "POST /api/auth/webauthn/register/complete",
@@ -95,6 +98,11 @@ public class AccessControlRouteInvariantTests(Xunit.Abstractions.ITestOutputHelp
             "DELETE /api/playlists/{id:int}/songs/{songId:int}",
             "POST /api/push/devices", "POST /api/push/devices/remove",
             "POST /api/push/subscriptions", "POST /api/push/test", "POST /api/push/unsubscribe",
+            "DELETE /api/scrobbling/lastfm", "POST /api/scrobbling/lastfm/test",
+            "PUT /api/scrobbling/listenbrainz", "DELETE /api/scrobbling/listenbrainz",
+            "POST /api/scrobbling/listenbrainz/test",
+            "POST /api/scrobbling/now-playing", "PATCH /api/scrobbling/preferences",
+            "POST /api/scrobbling/scrobble",
             "POST /api/share/{token}/songs/{id:int}/play", "POST /api/share/{token}/visit",
             "POST /songs/{id:int}/like", "DELETE /songs/{id:int}/like", "POST /songs/{id:int}/played",
         ],
@@ -155,7 +163,7 @@ public class AccessControlRouteInvariantTests(Xunit.Abstractions.ITestOutputHelp
     {
         string[] required =
         [
-            "POST /api/auth/request-link", "POST /api/auth/consume",
+            "POST /api/auth/request-link", "POST /api/auth/consume", "POST /api/auth/login-password",
             "POST /api/auth/webauthn/authenticate/begin", "POST /api/auth/webauthn/authenticate/complete",
             "POST /api/invite/accept", "POST /api/auth/switch",
             "POST /api/share/{token}/visit", "POST /api/share/{token}/songs/{id:int}/play",
@@ -247,7 +255,8 @@ public class AccessControlRouteInvariantTests(Xunit.Abstractions.ITestOutputHelp
         string[] servesAnonymous =
         [
             "POST /api/auth/consume", "POST /api/auth/demo-login", "POST /api/auth/logout",
-            "POST /api/auth/request-link",
+            "POST /api/auth/login-password", "POST /api/auth/request-link",
+            "POST /api/auth/setup", "GET /api/auth/setup-status",
             "POST /api/auth/webauthn/authenticate/begin", "POST /api/auth/webauthn/authenticate/complete",
             "GET /api/invite/{token}", "POST /api/invite/accept",
             "GET /api/share/{token}", "GET /api/share/{token}/songs/{id:int}/cover",
