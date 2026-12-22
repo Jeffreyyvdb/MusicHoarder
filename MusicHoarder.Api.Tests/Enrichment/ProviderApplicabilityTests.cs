@@ -10,7 +10,7 @@ using MusicHoarder.Api.Jobs;
 using MusicHoarder.Api.Observability;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
-using MusicHoarder.Api.Settings;
+using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.Tests.Persistence;
 using static MusicHoarder.Api.Tests.Enrichment.EnrichmentOrchestratorTests;
 
@@ -286,10 +286,11 @@ public class ProviderApplicabilityTests
         var jobs = new JobManager();
         var channel = new EnrichmentPipelineChannel(jobs, new EnrichmentProgressTracker());
         var meterFactory = new ServiceCollection().AddMetrics().BuildServiceProvider().GetRequiredService<IMeterFactory>();
+        var registry = new StaticProviderRegistry()
+            .Register(ProviderModuleIds.EnrichmentYeTracker, ProviderCategory.Enrichment, 400, options.Value.EnableYeTrackerProvider);
         var orchestrator = new EnrichmentOrchestrator(
-            scopes, providers, new NoLyrics(), new NoLyrics(), new NoLyrics(), options,
-            new FixedRuntimeSettings(options.Value), new PipelineMetrics(meterFactory),
-            NullLogger<EnrichmentOrchestrator>.Instance);
+            scopes, providers, options, new PipelineMetrics(meterFactory),
+            NullLogger<EnrichmentOrchestrator>.Instance, registry, new LyricsFetcher([], registry));
         var service = new EnrichmentBackgroundService(
             scopes, jobs, new EnrichmentProgressTracker(), channel, orchestrator, options,
             NullLogger<EnrichmentBackgroundService>.Instance);
@@ -411,16 +412,18 @@ public class ProviderApplicabilityTests
             var scopes = new DbScopeFactory(db);
             Metrics = new PipelineMetrics(_meterFactory);
             Channel = new EnrichmentPipelineChannel(_jobs, new EnrichmentProgressTracker());
+            var registry = new StaticProviderRegistry()
+                .Register(ProviderModuleIds.EnrichmentSpotify, ProviderCategory.Enrichment, 100, options.Value.EnableSpotifyApiProvider)
+                .Register(ProviderModuleIds.EnrichmentYeTracker, ProviderCategory.Enrichment, 100, options.Value.EnableYeTrackerProvider)
+                .Register(ProviderModuleIds.EnrichmentDeezer, ProviderCategory.Enrichment, 100, options.Value.EnableDeezerProvider);
             Orchestrator = new EnrichmentOrchestrator(
                 scopes,
                 providers,
-                new NoLyrics(),
-                new NoLyrics(),
-                new NoLyrics(),
                 options,
-                new FixedRuntimeSettings(options.Value),
                 Metrics,
-                NullLogger<EnrichmentOrchestrator>.Instance);
+                NullLogger<EnrichmentOrchestrator>.Instance,
+                registry,
+                new LyricsFetcher([], registry));
             Service = new EnrichmentBackgroundService(
                 scopes, _jobs, new EnrichmentProgressTracker(), Channel, Orchestrator, options,
                 NullLogger<EnrichmentBackgroundService>.Instance);
@@ -504,33 +507,6 @@ public class ProviderApplicabilityTests
         new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
             .Options);
-
-    private sealed class NoLyrics : ILrcLibService, IGeniusLyricsService, IAppleMusicLyricsService
-    {
-        public Task<LyricsResult?> FetchLyricsAsync(SongMetadata song, CancellationToken ct = default)
-            => Task.FromResult<LyricsResult?>(null);
-    }
-
-    private sealed class FixedRuntimeSettings(MusicEnricherOptions opts) : IRuntimeSettingsService
-    {
-        private readonly EffectiveSettings _effective = new(
-            opts.EnableAcoustIdProvider,
-            opts.EnableMusicBrainzWebProvider,
-            opts.EnableSpotifyApiProvider,
-            opts.EnableTrackerProvider,
-            opts.EnableDeezerProvider,
-            opts.EnableAppleMusicProvider,
-            QualityGradingEnabled: false,
-            AutoDownloadWishlist: false,
-            AlbumCompletionEnabled: false,
-            ReleaseStagedSourcesEnabled: false,
-            UpdatedAtUtc: null);
-
-        public Task<EffectiveSettings> GetAsync(CancellationToken ct = default) => Task.FromResult(_effective);
-
-        public Task<EffectiveSettings> UpdateAsync(RuntimeSettingsUpdate update, CancellationToken ct = default)
-            => Task.FromResult(_effective);
-    }
 
     private sealed class DbScopeFactory(MusicHoarderDbContext db) : IServiceScopeFactory, IServiceScope, IServiceProvider
     {

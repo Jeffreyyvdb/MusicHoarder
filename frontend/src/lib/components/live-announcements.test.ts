@@ -11,7 +11,6 @@ import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
 import {
   albumGradeAnnouncement,
   albumProviderMatchAnnouncement,
-  discoverSearchAnnouncement,
   historySummaryAnnouncement,
   incomingChatAnnouncement,
   libraryOfflineAnnouncement,
@@ -167,7 +166,7 @@ describe('Global banners and announcement copy helpers', () => {
     expect(update).not.toContain('View release notes');
   });
 
-  it('formats chat, pipeline, discover, and wishlist announcements concisely', () => {
+  it('formats chat, pipeline, and wishlist announcements concisely', () => {
     const peerMsg: ChatMessage = {
       id: 2,
       conversationId: 'c1',
@@ -218,10 +217,6 @@ describe('Global banners and announcement copy helpers', () => {
     expect(pipelineActivityMilestoneAnnouncement([{ ...failedActivity, kind: 'added' }])).toContain(
       'Track One'
     );
-
-    expect(discoverSearchAnnouncement('lofi', 0)).toBe('No playlists match "lofi".');
-    expect(discoverSearchAnnouncement('lofi', 1)).toBe('1 playlist matching "lofi".');
-    expect(discoverSearchAnnouncement('lofi', 5)).toBe('5 playlists matching "lofi".');
 
     expect(wishlistFilterAnnouncement('Failed', false, 0)).toBe('No wishlist items (failed).');
     expect(wishlistFilterAnnouncement('All', true, 0)).toBe('No wishlist items yet.');
