@@ -315,6 +315,14 @@ public sealed class DemoSeederHostedService : IHostedService
                     .Select(s => s.DestinationPath!)
                     .ToListAsync(ct))
                 .ToHashSet(StringComparer.Ordinal);
+            // In hosted mode the owner's row may play the file as a stored asset instead.
+            claimedByOthers.UnionWith(await db.Songs
+                .IgnoreQueryFilters()
+                .Where(s => s.OwnerUserId != WellKnownUsers.DemoId
+                    && s.AudioAsset != null
+                    && strayPaths.Contains(s.AudioAsset.StoragePath))
+                .Select(s => s.AudioAsset!.StoragePath)
+                .ToListAsync(ct));
 
             var cleaner = scope.ServiceProvider.GetRequiredService<ILibraryDestinationCleaner>();
             var destinationRoot = _enricherOptions.CurrentValue.DestinationDirectory;

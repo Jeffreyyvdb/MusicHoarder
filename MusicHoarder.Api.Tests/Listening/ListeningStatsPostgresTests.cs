@@ -291,6 +291,42 @@ public sealed class ListeningStatsPostgresTests(ITestOutputHelper output)
         }
     }
 
+    [PostgresFact]
+    public async Task A_play_recorded_while_the_stats_are_read_does_not_split_the_response()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var now = ListeningStatsRollupTests.FixedNow;
+        await BulkSeedAsync(database, TestUsers.OwnerId, now, playCount: 50, skipCount: 0, distinctSongs: 5, spanDays: 5);
+
+        var recorder = new PlayBetweenQueriesInterceptor(database);
+        await using var db = database.NewContextFor(Admin, recorder);
+
+        var stats = Assert.IsType<Ok<ListeningStats>>(
+            await ListeningEndpoints.GetStatsAt(db, now, CancellationToken.None, "all")).Value!;
+
+        Assert.True(recorder.Recorded > 1);
+        Assert.Equal(50, stats.Totals.Streams);
+        Assert.Equal(50, stats.Clock.Sum());
+    }
+
+    /// <summary>Records one more play in another connection after every query the endpoint runs.</summary>
+    private sealed class PlayBetweenQueriesInterceptor(PostgresTestDatabase database) : DbCommandInterceptor
+    {
+        public int Recorded { get; private set; }
+
+        public override async ValueTask<DbDataReader> ReaderExecutedAsync(
+            DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default)
+        {
+            await using var other = database.NewContext();
+            var play = await other.ListeningEvents.IgnoreQueryFilters().AsNoTracking().FirstAsync(cancellationToken);
+            play.Id = 0;
+            other.ListeningEvents.Add(play);
+            await other.SaveChangesAsync(cancellationToken);
+            Recorded++;
+            return result;
+        }
+    }
+
     private sealed class RowCountingInterceptor : DbCommandInterceptor
     {
         public int CommandCount { get; private set; }

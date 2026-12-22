@@ -394,7 +394,7 @@ export interface Grantor {
 }
 
 /**
- * Who shared what, from the most recent `fetchSongs()`.
+ * Who shared what, from the most recent `fetchSongsIfChanged()`.
  *
  * Module state, mirroring the other client singletons that survive client-side navigation. It is
  * refreshed on every songs fetch and cleared on sign-out, so it cannot outlive the session that
@@ -471,15 +471,17 @@ export function isPermissionError(err: unknown): boolean {
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   const method = (init?.method ?? 'GET').toUpperCase();
   const isBodyMethod = method !== 'GET' && method !== 'HEAD';
+  const isFormData = typeof FormData !== 'undefined' && init?.body instanceof FormData;
 
   const response = await fetch(`${API_PREFIX}${path}`, {
     ...init,
-    headers: isBodyMethod
-      ? {
-          'content-type': 'application/json',
-          ...(init?.headers ?? {})
-        }
-      : init?.headers,
+    headers:
+      isBodyMethod && !isFormData
+        ? {
+            'content-type': 'application/json',
+            ...(init?.headers ?? {})
+          }
+        : init?.headers,
     cache: 'no-store'
   });
 
@@ -1093,9 +1095,8 @@ type SongLikedAtReader = (song: ApiSong) => string | null | undefined;
 export const baseSongLikedAt: SongLikedAtReader = (song) => song.likedAtUtc;
 
 /**
- * Bounded top-K equivalent of
- * `sortSongsByRecentlyLiked(songs.filter((s) => Boolean(likedAtOf(s))), likedAtOf).slice(0, limit)`.
- * Preserves exact descending timestamp order and input-order stability on ties.
+ * Returns up to `limit` liked songs ordered by most recently liked first,
+ * preserving exact descending timestamp order and input-order stability on ties.
  */
 export function topSongsByRecentlyLiked(
   songs: readonly ApiSong[],
@@ -1147,18 +1148,6 @@ export function sortAlbumsByLastPlayed(
     .filter((d) => d.at > 0)
     .sort((a, b) => b.at - a.at)
     .map((d) => d.album);
-}
-
-/** Songs ordered by most recently liked first — the Overview's "Favourite tracks" shelf. */
-export function sortSongsByRecentlyLiked(
-  songs: readonly ApiSong[],
-  // The row's own stamp goes stale on a local like; a caller that knows of overrides says so.
-  likedAtOf: (song: ApiSong) => string | null | undefined = (song) => song.likedAtUtc
-): ApiSong[] {
-  return songs
-    .map((song) => ({ song, at: Date.parse(likedAtOf(song) ?? '') }))
-    .sort((a, b) => b.at - a.at)
-    .map((d) => d.song);
 }
 
 // ── Organize-by grouping (Artist / Year) ───────────────────────────────────────
@@ -1291,7 +1280,7 @@ const artistLabelCollator = new Intl.Collator();
 
 /**
  * Accumulate `songs[start..end)` into an artist-summary map keyed by lowercased label.
- * Used by both {@link buildPaletteArtistSummaries} and idle-slice pre-warming in the command palette.
+ * Used for incremental idle-slice pre-warming in the command palette.
  */
 export function accumulatePaletteArtistSummaries(
   songs: readonly ApiSong[],
@@ -1318,18 +1307,6 @@ export function finalizePaletteArtistSummaries(
   map: Map<string, PaletteArtistSummary>
 ): PaletteArtistSummary[] {
   return Array.from(map.values()).sort((a, b) => artistLabelCollator.compare(a.label, b.label));
-}
-
-/**
- * Lightweight artist summary builder for the command palette. Returns `{ key, label, trackCount }`
- * for each credited artist ({@link discreteArtistsForSong}) in the same alphabetical tie-breaking
- * order as {@link buildArtistGroups}, without computing album keys, album sets, byte sizes,
- * durations, or cover URLs.
- */
-export function buildPaletteArtistSummaries(songs: readonly ApiSong[]): PaletteArtistSummary[] {
-  const map = new Map<string, PaletteArtistSummary>();
-  accumulatePaletteArtistSummaries(songs, map);
-  return finalizePaletteArtistSummaries(map);
 }
 
 export async function fetchStats(): Promise<ApiStats> {
@@ -1561,18 +1538,11 @@ export async function fetchFolderFiles(path: string): Promise<SourceFile[]> {
   return result.files ?? [];
 }
 
-export async function fetchSongs(includeDeleted = false): Promise<ApiSong[]> {
-  // One endpoint for every account type: it returns the caller's own rows plus anything shared
-  // with them, scoped server-side from their grants. There is no client-side library mode.
-  const result = await requestJson<SongsResponse>(`/songs?includeDeleted=${includeDeleted}`);
-  grantors = result.grantors ?? [];
-  rememberFolderCovers(result.songs ?? []);
-  return result.songs ?? [];
-}
-
 /**
- * {@link fetchSongs} for a caller that already holds the rows: `etag` is the validator they came
- * with. On "not modified" nothing here is touched — the grantors are part of the same response,
+ * Fetches the library songs conditionally: `etag` is the validator the caller's rows came with.
+ * One endpoint for every account type: it returns the caller's own rows plus anything shared
+ * with them, scoped server-side from their grants. There is no client-side library mode.
+ * On "not modified" nothing here is touched — the grantors are part of the same response,
  * so the copy from the load that produced those rows still describes them.
  */
 export async function fetchSongsIfChanged(etag: string | null): Promise<Revalidated<ApiSong[]>> {
@@ -1589,7 +1559,7 @@ export async function fetchSongsIfChanged(etag: string | null): Promise<Revalida
  * The ranking lives on the server (`MusicHoarder.Api/Library/RadioRanker.cs`) rather than here,
  * for the same reason album grouping moved: a rule implemented in two clients becomes two rules that
  * drift.
- * Ids only — the caller already holds every row from {@link fetchSongs} and joins against it.
+ * Ids only — the caller already holds every row from {@link fetchSongsIfChanged} and joins against it.
  */
 export async function fetchRadio(
   seedSongId: number,
@@ -3382,7 +3352,7 @@ export function electFolderCovers(songs: readonly ApiSong[]): Map<number, number
 }
 
 /**
- * {@link electFolderCovers} over the most recent `fetchSongs()`.
+ * {@link electFolderCovers} over the most recent `fetchSongsIfChanged()`.
  *
  * Module state like {@link grantors}, and just as unreactive: rebuilt only when the whole list is
  * replaced, which is also when every row on screen becomes a new object and is rendered again. A
@@ -4858,11 +4828,17 @@ export async function fetchPlaylistCollections(): Promise<PlaylistCollectionsRes
   return requestJson<PlaylistCollectionsResponse>('/api/playlist-sync');
 }
 
+export interface PlaylistExportQueued {
+  queued: boolean;
+  /** The server's clock when it took the request; an export stamped later includes it. */
+  requestedAtUtc: string;
+}
+
 export async function subscribePlaylist(input: {
   kind: ExportedPlaylistKind;
   spotifyPlaylistId?: string | null;
   name: string;
-}): Promise<{ id: number; subscribed: boolean; queued: boolean }> {
+}): Promise<{ id: number; subscribed: boolean } & PlaylistExportQueued> {
   return requestJson('/api/playlist-sync/subscribe', {
     method: 'POST',
     body: JSON.stringify(input)
@@ -4873,8 +4849,8 @@ export async function unsubscribePlaylist(id: number): Promise<{ message: string
   return requestJson(`/api/playlist-sync/${id}`, { method: 'DELETE' });
 }
 
-export async function regenerateExportedPlaylists(): Promise<{ queued: boolean }> {
-  return requestJson<{ queued: boolean }>('/api/playlist-sync/regenerate', { method: 'POST' });
+export async function regenerateExportedPlaylists(): Promise<PlaylistExportQueued> {
+  return requestJson<PlaylistExportQueued>('/api/playlist-sync/regenerate', { method: 'POST' });
 }
 
 // ---------------------------------------------------------------------------
@@ -4923,6 +4899,33 @@ export interface PlaylistSongsResult {
   playlist: LibraryPlaylist;
 }
 
+export type PlaylistImportMatchReason = 'path' | 'filename' | 'metadata';
+
+export interface PlaylistImportMatchedTrack {
+  songId: number;
+  title: string;
+  artist: string;
+  album?: string | null;
+  durationSeconds?: number | null;
+  matchReason: PlaylistImportMatchReason;
+  sourceIndex: number;
+}
+
+export interface PlaylistImportUnmatchedEntry {
+  sourceIndex: number;
+  displayText: string;
+  rawLocation: string;
+}
+
+export interface PlaylistImportPreview {
+  suggestedName: string;
+  fileName: string;
+  totalEntries: number;
+  duplicateCount: number;
+  matched: PlaylistImportMatchedTrack[];
+  unmatched: PlaylistImportUnmatchedEntry[];
+}
+
 export async function fetchPlaylists(): Promise<PlaylistsResponse> {
   return requestJson<PlaylistsResponse>('/api/playlists');
 }
@@ -4932,6 +4935,22 @@ export async function createPlaylist(
   songIds: number[] = []
 ): Promise<LibraryPlaylist> {
   return requestJson<LibraryPlaylist>('/api/playlists', {
+    method: 'POST',
+    body: JSON.stringify({ name, songIds })
+  });
+}
+
+export async function previewPlaylistImport(file: File): Promise<PlaylistImportPreview> {
+  const form = new FormData();
+  form.append('file', file, file.name);
+  return requestJson<PlaylistImportPreview>('/api/playlists/import/preview', {
+    method: 'POST',
+    body: form
+  });
+}
+
+export async function importPlaylist(name: string, songIds: number[]): Promise<LibraryPlaylist> {
+  return requestJson<LibraryPlaylist>('/api/playlists/import', {
     method: 'POST',
     body: JSON.stringify({ name, songIds })
   });

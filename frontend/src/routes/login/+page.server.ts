@@ -47,7 +47,7 @@ export const load: PageServerLoad = async ({ request, url }) => {
     !isDemo(probe.user) &&
     url.searchParams.get('reauth') !== '1'
   ) {
-    throw redirect(303, APP_HOME);
+    redirect(303, APP_HOME);
   }
 
   return {

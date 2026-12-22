@@ -45,11 +45,46 @@ public sealed class NavidromeLikeReconciler(
         string? Artist, string? Title, int? DurationSeconds,
         bool IsLiked, bool? LikeLastSyncedValue, string? LikeLastSyncedTarget);
 
-    /// <summary>
-    /// Full two-way sweep: pull Navidrome stars into MH likes and push MH likes out as stars, per the
-    /// three-way merge. Returns a small summary for logging/observability.
-    /// </summary>
-    public async Task<ReconcileSummary> ReconcileAllAsync(CancellationToken ct)
+    private sealed class ConnectionGuard : IDisposable
+    {
+        private readonly IOptionsMonitor<NavidromeOptions> _navOptions;
+        private readonly Func<NavidromeOptions, bool> _switchedOn;
+        private readonly NavidromeConnection _connection;
+        private IDisposable? _changeSub;
+        private int _connectionChanged;
+
+        public ConnectionGuard(
+            IOptionsMonitor<NavidromeOptions> navOptions,
+            Func<NavidromeOptions, bool> switchedOn,
+            NavidromeOptions options,
+            NavidromeConnection connection,
+            INavidromeClient boundClient)
+        {
+            _navOptions = navOptions;
+            _switchedOn = switchedOn;
+            Options = options;
+            _connection = connection;
+            BoundClient = boundClient;
+            _changeSub = navOptions.OnChange((updated, _) =>
+            {
+                if (!switchedOn(updated) || !connection.SameEndpointAndCredentials(NavidromeConnection.From(updated)))
+                    Interlocked.Exchange(ref _connectionChanged, 1);
+            });
+        }
+
+        public NavidromeOptions Options { get; }
+        public string TargetKey => _connection.TargetKey;
+        public INavidromeClient BoundClient { get; }
+
+        public bool IsCurrent() =>
+            Volatile.Read(ref _connectionChanged) == 0
+            && _switchedOn(_navOptions.CurrentValue)
+            && _connection.SameEndpointAndCredentials(NavidromeConnection.From(_navOptions.CurrentValue));
+
+        public void Dispose() => Interlocked.Exchange(ref _changeSub, null)?.Dispose();
+    }
+
+    private async Task<ConnectionGuard?> TryOpenConnectionAsync(CancellationToken ct)
     {
         var opts = navOptions.CurrentValue;
         var connection = opts.HasConnection && (providerRegistry is null
@@ -58,32 +93,32 @@ public sealed class NavidromeLikeReconciler(
             ? NavidromeConnection.From(opts)
             : null;
         if (connection is null)
+            return null;
+
+        return new ConnectionGuard(navOptions, SwitchedOn, opts, connection, client.ForConnection(connection));
+    }
+
+    /// <summary>
+    /// Full two-way sweep: pull Navidrome stars into MH likes and push MH likes out as stars, per the
+    /// three-way merge. Returns a small summary for logging/observability.
+    /// </summary>
+    public async Task<ReconcileSummary> ReconcileAllAsync(CancellationToken ct)
+    {
+        using var guard = await TryOpenConnectionAsync(ct);
+        if (guard is null)
             return ReconcileSummary.Empty;
 
-        var targetKey = connection.TargetKey;
-        var connectionChanged = 0;
-        using var changeSub = navOptions.OnChange((updated, _) =>
-        {
-            if (!SwitchedOn(updated) || !connection.SameEndpointAndCredentials(NavidromeConnection.From(updated)))
-                Interlocked.Exchange(ref connectionChanged, 1);
-        });
-        bool IsCurrent() =>
-            Volatile.Read(ref connectionChanged) == 0
-            && SwitchedOn(navOptions.CurrentValue)
-            && connection.SameEndpointAndCredentials(NavidromeConnection.From(navOptions.CurrentValue));
-
-        var boundClient = client.ForConnection(connection);
         var (sourceDir, destDir) = Dirs();
         var ownerId = ownerLookup.OwnerUserId;
 
-        var starred = await boundClient.GetStarredSongsAsync(ct);
-        if (!IsCurrent())
+        var starred = await guard.BoundClient.GetStarredSongsAsync(ct);
+        if (!guard.IsCurrent())
         {
             logger.LogInformation("Navidrome connection changed during like sweep; aborting before reconciliation.");
             return ReconcileSummary.Empty;
         }
 
-        var starredIndex = new NavidromeSongIndex(starred, opts.FuzzyDurationToleranceSeconds);
+        var starredIndex = new NavidromeSongIndex(starred, guard.Options.FuzzyDurationToleranceSeconds);
         var rows = await LoadRowsAsync(ownerId, ct);
 
         // Decide per song (pure, no I/O yet).
@@ -98,14 +133,14 @@ public sealed class NavidromeLikeReconciler(
             var matches = starredIndex.Find(key);
             var navStarred = matches.Count > 0;
             var mh = row.IsLiked;
-            var sameTarget = SyncedAgainst(row.LikeLastSyncedTarget, targetKey);
+            var sameTarget = SyncedAgainst(row.LikeLastSyncedTarget, guard.TargetKey);
             var mergeBase = sameTarget ? row.LikeLastSyncedValue : null;
 
             if (mh == navStarred)
             {
                 // Agree on value: record base + target, including a pre-target row's first target,
                 // so a later switch of account reads as a switch.
-                if (row.LikeLastSyncedTarget != targetKey || mergeBase != mh) baseOnly.Add((row.Id, mh));
+                if (row.LikeLastSyncedTarget != guard.TargetKey || mergeBase != mh) baseOnly.Add((row.Id, mh));
                 continue;
             }
 
@@ -132,26 +167,26 @@ public sealed class NavidromeLikeReconciler(
         var unstarOps = 0;
         foreach (var (id, key, query) in pushStar)
         {
-            if (!IsCurrent())
+            if (!guard.IsCurrent())
             {
                 logger.LogInformation("Navidrome connection changed during like sweep; aborting without committing.");
                 return ReconcileSummary.Empty;
             }
 
-            var matches = await ResolveMatchesAsync(boundClient, key, query, opts, ct);
+            var matches = await ResolveMatchesAsync(guard.BoundClient, key, query, guard.Options, ct);
             if (matches.Count == 0)
             {
                 logger.LogDebug("No Navidrome match to star for song {SongId} (query {Query})", id, query);
                 continue; // leave base unchanged → retried next sweep once the track exists in Navidrome
             }
 
-            if (!IsCurrent())
+            if (!guard.IsCurrent())
             {
                 logger.LogInformation("Navidrome connection changed during like sweep; aborting without committing.");
                 return ReconcileSummary.Empty;
             }
 
-            if (await ApplyStarAsync(boundClient, matches, star: true, ct))
+            if (await ApplyStarAsync(guard.BoundClient, matches, star: true, ct))
             {
                 newBase[id] = true;
                 resolvedNavId[id] = matches[0].Id;
@@ -160,27 +195,27 @@ public sealed class NavidromeLikeReconciler(
         }
         foreach (var (id, matches) in pushUnstar)
         {
-            if (!IsCurrent())
+            if (!guard.IsCurrent())
             {
                 logger.LogInformation("Navidrome connection changed during like sweep; aborting without committing.");
                 return ReconcileSummary.Empty;
             }
 
             if (matches.Count == 0) { newBase[id] = false; continue; } // nothing starred remotely — already in the target state
-            if (await ApplyStarAsync(boundClient, matches, star: false, ct))
+            if (await ApplyStarAsync(guard.BoundClient, matches, star: false, ct))
             {
                 newBase[id] = false;
                 unstarOps += matches.Count;
             }
         }
 
-        if (!IsCurrent())
+        if (!guard.IsCurrent())
         {
             logger.LogInformation("Navidrome connection changed during like sweep; aborting before commit.");
             return ReconcileSummary.Empty;
         }
 
-        await PersistAsync(pulls, newBase, resolvedNavId, targetKey, ownerId, ct);
+        await PersistAsync(pulls, newBase, resolvedNavId, guard.TargetKey, ownerId, ct);
 
         var summary = new ReconcileSummary(rows.Count, starred.Count, pulls.Count, starOps, unstarOps);
         if (summary.HasWork)
@@ -197,28 +232,10 @@ public sealed class NavidromeLikeReconciler(
     /// </summary>
     public async Task PushSongAsync(int songId, CancellationToken ct)
     {
-        var opts = navOptions.CurrentValue;
-        var connection = opts.HasConnection && (providerRegistry is null
-            ? opts.Enabled
-            : await providerRegistry.IsEnabledAsync(ProviderModuleIds.IntegrationNavidrome, ct))
-            ? NavidromeConnection.From(opts)
-            : null;
-        if (connection is null)
+        using var guard = await TryOpenConnectionAsync(ct);
+        if (guard is null)
             return;
 
-        var targetKey = connection.TargetKey;
-        var connectionChanged = 0;
-        using var changeSub = navOptions.OnChange((updated, _) =>
-        {
-            if (!SwitchedOn(updated) || !connection.SameEndpointAndCredentials(NavidromeConnection.From(updated)))
-                Interlocked.Exchange(ref connectionChanged, 1);
-        });
-        bool IsCurrent() =>
-            Volatile.Read(ref connectionChanged) == 0
-            && SwitchedOn(navOptions.CurrentValue)
-            && connection.SameEndpointAndCredentials(NavidromeConnection.From(navOptions.CurrentValue));
-
-        var boundClient = client.ForConnection(connection);
         var ownerId = ownerLookup.OwnerUserId;
         var song = await db.Songs.IgnoreQueryFilters()
             .FirstOrDefaultAsync(s => s.Id == songId && s.OwnerUserId == ownerId && s.DeletedAtUtc == null, ct);
@@ -231,22 +248,22 @@ public sealed class NavidromeLikeReconciler(
                 song.Artist, song.Title, song.DurationSeconds, song.IsLiked, song.LikeLastSyncedValue, song.LikeLastSyncedTarget),
             sourceDir, destDir);
 
-        var matches = await ResolveMatchesAsync(boundClient, key, BuildSearchQuery(song.Artist, song.Title), opts, ct);
+        var matches = await ResolveMatchesAsync(guard.BoundClient, key, BuildSearchQuery(song.Artist, song.Title), guard.Options, ct);
         if (matches.Count == 0)
         {
             logger.LogDebug("No Navidrome match to {Action} for song {SongId}", song.IsLiked ? "star" : "unstar", songId);
             return; // the sweep will retry once the track exists in Navidrome
         }
 
-        if (!IsCurrent())
+        if (!guard.IsCurrent())
             return;
 
-        if (await ApplyStarAsync(boundClient, matches, star: song.IsLiked, ct))
+        if (await ApplyStarAsync(guard.BoundClient, matches, star: song.IsLiked, ct))
         {
-            if (!IsCurrent())
+            if (!guard.IsCurrent())
                 return;
 
-            song.MarkLikeSynced(song.IsLiked, targetKey);
+            song.MarkLikeSynced(song.IsLiked, guard.TargetKey);
             song.NavidromeSongId = matches[0].Id;
             await db.SaveChangesAsync(ct);
         }

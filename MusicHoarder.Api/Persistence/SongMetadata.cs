@@ -95,6 +95,14 @@ public class SongMetadata
     public int? AudioAssetId { get; set; }
     public AudioAsset? AudioAsset { get; set; }
 
+    /// <summary>
+    /// The song was given a file the instance already stored for another account, and nothing was
+    /// downloaded for it (<see cref="Download.StoredTrackReuse"/>). It then does not count towards its
+    /// owner's daily downloads. Cleared when a download of the same file does arrive. Never shown to the
+    /// owner: it would tell them that somebody else has the song.
+    /// </summary>
+    public bool ReusedStoredFile { get; set; }
+
     private string? _artist;
     public string? Artist
     {
@@ -1383,7 +1391,9 @@ public class SongMetadata
         LibraryBuildLastAttemptedAtUtc = null;
         LibraryBuildAttempts = 0;
         LibraryBuildError = null;
-        PreviousDestinationPath = DestinationPath;
+        // A released row reset twice before it is rebuilt keeps the pointer to its only file.
+        if (DestinationPath is not null || !IsSourceReleased)
+            PreviousDestinationPath = DestinationPath;
         DestinationPath = null;
     }
 

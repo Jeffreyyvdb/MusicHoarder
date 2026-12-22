@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace MusicHoarder.Api.Persistence.Migrations;
 
 [DbContext(typeof(MusicHoarderDbContext))]
-[Migration("20261222143752_AddUserPasswordHash")]
-partial class _20261222143752_AddUserPasswordHash
+[Migration("20261222150335_AddSongReusedStoredFile")]
+partial class _20261222150335_AddSongReusedStoredFile
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -188,11 +188,6 @@ partial class _20261222143752_AddUserPasswordHash
 
                 b.Property<DateTime?>("LastLoginAtUtc")
                     .HasColumnType("timestamp with time zone");
-
-                b.Property<string>("PasswordHash")
-                    .IsConcurrencyToken()
-                    .HasMaxLength(512)
-                    .HasColumnType("character varying(512)");
 
                 b.Property<int>("Role")
                     .HasColumnType("integer");
@@ -2437,6 +2432,9 @@ partial class _20261222143752_AddUserPasswordHash
 
                 b.Property<string>("ReleaseTypes")
                     .HasColumnType("text");
+
+                b.Property<bool>("ReusedStoredFile")
+                    .HasColumnType("boolean");
 
                 b.Property<string>("RomanizedPlainLyrics")
                     .HasColumnType("text");

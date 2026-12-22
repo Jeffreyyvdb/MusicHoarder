@@ -380,6 +380,18 @@ final class OfflineMusicTests: XCTestCase {
         XCTAssertNil(afterFullRetry.manifest.songs[3]?.failure)
     }
 
+    func testAFailureFromALaterBuildKeepsTheManifestReadable() throws {
+        var manifest = DownloadManifest()
+        _ = manifest.keep(album("a"), songs: [song(1)], appending: false)
+        manifest.failed(song: 1, from: url(1), because: .network)
+        let json = String(decoding: try JSONEncoder().encode(manifest), as: UTF8.self)
+            .replacingOccurrences(of: "\"network\"", with: "\"from-a-later-build\"")
+
+        let read = try JSONDecoder().decode(DownloadManifest.self, from: Data(json.utf8))
+        XCTAssertEqual(read.songs[1]?.state, .failed)
+        XCTAssertEqual(read.songs[1]?.failure, .server)
+    }
+
     func testBulkSpaceFailureTransitionsOnlyWaitingSongsAndPersistsAcrossReload() throws {
         let first = store()
         try first.keep(album("a"), songs: [song(1), song(2), song(3), song(4)], appending: false)
@@ -954,6 +966,81 @@ final class OfflineMusicTests: XCTestCase {
         XCTAssertEqual(deliveredCount, 2)
     }
 
+    func testBusyServerPausesTheWholeQueueOnceAndLongerEachTime() {
+        var backoff = DownloadBackoff()
+        let jobs = (1...6).map { DownloadJob.song(owner: "a", id: $0, url: "https://x/\($0)") }
+        XCTAssertEqual(backoff.remaining(at: 100), 0)
+
+        // Six transfers under way come back refused together: one pause, not six doublings.
+        for job in jobs {
+            XCTAssertTrue(backoff.serverBusy(job, retryAfter: nil, at: 100))
+        }
+        XCTAssertEqual(backoff.remaining(at: 100), 5)
+        XCTAssertEqual(backoff.remaining(at: 105), 0)
+
+        // Still busy after the pause: wait longer, up to the limit.
+        _ = backoff.serverBusy(jobs[0], retryAfter: nil, at: 105)
+        XCTAssertEqual(backoff.remaining(at: 105), 10)
+        var now: TimeInterval = 115
+        for _ in 0..<8 {
+            _ = backoff.serverBusy(jobs[1], retryAfter: nil, at: now)
+            now += backoff.remaining(at: now)
+        }
+        _ = backoff.serverBusy(jobs[2], retryAfter: nil, at: now)
+        XCTAssertEqual(backoff.remaining(at: now), DownloadBackoff.longestPause)
+
+        // A song that arrives brings the pauses back to the first one.
+        now += DownloadBackoff.longestPause
+        backoff.succeeded(jobs[2])
+        _ = backoff.serverBusy(jobs[3], retryAfter: nil, at: now)
+        XCTAssertEqual(backoff.remaining(at: now), DownloadBackoff.firstPause)
+    }
+
+    func testBusyServerRetryAfterIsHonouredWithinLimits() {
+        let job = DownloadJob.song(owner: "a", id: 1, url: "https://x/1")
+        var backoff = DownloadBackoff()
+        _ = backoff.serverBusy(job, retryAfter: 60, at: 0)
+        XCTAssertEqual(backoff.remaining(at: 0), 60)
+        // A shorter answer during the pause never cuts it short.
+        _ = backoff.serverBusy(job, retryAfter: 2, at: 10)
+        XCTAssertEqual(backoff.remaining(at: 10), 50)
+
+        var greedy = DownloadBackoff()
+        _ = greedy.serverBusy(job, retryAfter: 86_400, at: 0)
+        XCTAssertEqual(greedy.remaining(at: 0), DownloadBackoff.longestPause)
+
+        XCTAssertEqual(DownloadBackoff.retryAfter(" 2 "), 2)
+        XCTAssertNil(DownloadBackoff.retryAfter(nil))
+        XCTAssertNil(DownloadBackoff.retryAfter("-5"))
+        XCTAssertNil(DownloadBackoff.retryAfter("Tue, 22 Dec 2026 15:00:00 GMT"))
+    }
+
+    func testSongTheServerCanNeverDeliverIsGivenUp() {
+        let stuck = DownloadJob.song(owner: "a", id: 1, url: "https://x/1")
+        let other = DownloadJob.song(owner: "a", id: 2, url: "https://x/2")
+        var backoff = DownloadBackoff()
+        var now: TimeInterval = 0
+        for _ in 1..<DownloadBackoff.maxBusyAnswers {
+            XCTAssertTrue(backoff.serverBusy(stuck, retryAfter: nil, at: now))
+            backoff.succeeded(other) // the others arriving does not clear its count
+            now += backoff.remaining(at: now)
+        }
+        XCTAssertFalse(backoff.serverBusy(stuck, retryAfter: nil, at: now))
+    }
+
+    func testBusyStatusesAreAboutTheServerNotTheSong() {
+        for status in [429, 502, 503, 504] {
+            XCTAssertEqual(
+                SongDownloadDisposition.classify(status: status, mimeType: nil, attempt: 5, maxServerRetries: 2),
+                .busy
+            )
+        }
+        XCTAssertEqual(
+            SongDownloadDisposition.classify(status: 500, mimeType: nil, attempt: 0, maxServerRetries: 2),
+            .retry
+        )
+    }
+
     func testSongDownloadDispositionClassifiesHtmlLoginResponsesAsAuth() {
         // 200/206 HTML responses from login pages or SSO proxies map to .auth so re-auth retries them.
         XCTAssertEqual(
@@ -1008,7 +1095,7 @@ final class OfflineMusicTests: XCTestCase {
         )
         XCTAssertEqual(
             SongDownloadDisposition.classify(status: 429, mimeType: "text/plain", attempt: 0, maxServerRetries: 2),
-            .retry
+            .busy
         )
         XCTAssertEqual(
             SongDownloadDisposition.classify(status: 500, mimeType: "text/plain", attempt: 2, maxServerRetries: 2),

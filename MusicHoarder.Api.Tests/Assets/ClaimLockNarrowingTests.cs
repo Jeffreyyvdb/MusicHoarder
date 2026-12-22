@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.IO.Abstractions;
 using System.IO.Abstractions.TestingHelpers;
 using System.Security.Cryptography;
@@ -142,16 +141,14 @@ public sealed class ClaimLockNarrowingTests : IDisposable
                 NullLogger<SongReportService>.Instance);
 
             // Interactive removal must complete promptly without waiting for the blocked artwork fetch.
-            var sw = Stopwatch.StartNew();
+            // The fetch is held until the finally block, so finishing at all is the proof.
             var result = await reportService.ReportAsync(
-                Owner, reportSongId, SongReportReason.WrongSong, null, remove: true, CancellationToken.None);
-            sw.Stop();
+                Owner, reportSongId, SongReportReason.WrongSong, null, remove: true, CancellationToken.None)
+                .WaitAsync(TimeSpan.FromSeconds(30));
 
             Assert.Equal(SongReportOutcome.Reported, result.Outcome);
             Assert.False(File.Exists(reportPath));
             Assert.False(allowEmbedFinish.Task.IsCompleted);
-            Assert.True(sw.Elapsed < TimeSpan.FromMilliseconds(500),
-                $"Expected ReportAsync to complete without waiting on blocked restamp/build I/O, took {sw.ElapsedMilliseconds} ms");
         }
         finally
         {

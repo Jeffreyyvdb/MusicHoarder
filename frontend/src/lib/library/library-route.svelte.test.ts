@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { flushSync } from 'svelte';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EmptyLibraryAudience } from '#lib/library/empty-library-actions.ts';
 import { overviewFilterEmptyState } from '#lib/library/overview-filters.ts';
 
@@ -6,6 +7,8 @@ type ScanResult = { ok: true } | { ok: false; message: string };
 
 const mocks = vi.hoisted(() => ({
   getUser: (() => null) as () => EmptyLibraryAudience,
+  getUrl: (() => new URL('http://localhost/library')) as () => URL,
+  replaceUrl: vi.fn<(url: string | URL) => Promise<void>>(),
   triggerEnrichmentScan: vi.fn<() => Promise<ScanResult>>(),
   setPipelineOpen: vi.fn<(open: boolean) => void>(),
   openAddLinkDialog: vi.fn<() => void>(),
@@ -24,8 +27,15 @@ vi.mock('$app/state', () => ({
   page: {
     get data() {
       return { user: mocks.getUser() };
+    },
+    get url() {
+      return mocks.getUrl();
     }
   }
+}));
+
+vi.mock('#lib/navigation/replace-url.ts', () => ({
+  replaceUrl: mocks.replaceUrl
 }));
 
 vi.mock('svelte-sonner', () => ({
@@ -54,7 +64,12 @@ vi.mock('#lib/stores/add-link-dialog.svelte.ts', () => ({
   }
 }));
 
-import { createEmptyLibraryController } from './library-route.svelte.ts';
+import {
+  clearBrowseFilter,
+  createEmptyLibraryController,
+  createLibrarySearchQuery,
+  formatLibraryDesktopMeta
+} from './library-route.svelte.ts';
 
 const ADMIN: EmptyLibraryAudience = {
   role: 'Admin',
@@ -297,5 +312,129 @@ describe('createEmptyLibraryController', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('clearBrowseFilter', () => {
+  beforeEach(() => {
+    mocks.replaceUrl.mockReset();
+    mocks.getUrl = () => new URL('http://localhost/library');
+  });
+
+  it('removes year and artist params while preserving other query parameters', () => {
+    mocks.getUrl = () =>
+      new URL('http://localhost/tracks?year=2024&artist=Radiohead&f=mh-liked&q=karma');
+
+    clearBrowseFilter();
+
+    expect(mocks.replaceUrl).toHaveBeenCalledTimes(1);
+    expect(mocks.replaceUrl).toHaveBeenCalledWith('/tracks?f=mh-liked&q=karma');
+  });
+
+  it('strips the query string completely when only year or artist were present', () => {
+    mocks.getUrl = () => new URL('http://localhost/library?year=unknown');
+
+    clearBrowseFilter();
+
+    expect(mocks.replaceUrl).toHaveBeenCalledTimes(1);
+    expect(mocks.replaceUrl).toHaveBeenCalledWith('/library');
+  });
+});
+
+describe('createLibrarySearchQuery', () => {
+  let storage: Map<string, string>;
+
+  beforeEach(() => {
+    storage = new Map<string, string>();
+    vi.stubGlobal('window', {});
+    vi.stubGlobal('sessionStorage', {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        storage.set(key, value);
+      }
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('hydrates from and persists to sessionStorage under mh-lib-search:<view>', () => {
+    storage.set('mh-lib-search:albums', 'OK Computer');
+
+    const cleanup = $effect.root(() => {
+      const search = createLibrarySearchQuery('albums');
+      expect(search.value).toBe('OK Computer');
+
+      search.value = 'Kid A';
+      flushSync();
+      expect(storage.get('mh-lib-search:albums')).toBe('Kid A');
+
+      search.clear();
+      flushSync();
+      expect(search.value).toBe('');
+      expect(storage.get('mh-lib-search:albums')).toBe('');
+    });
+    cleanup();
+  });
+
+  it('isolates persistence keys across albums, artists, and tracks views', () => {
+    storage.set('mh-lib-search:artists', 'Radiohead');
+
+    const cleanup = $effect.root(() => {
+      const artists = createLibrarySearchQuery('artists');
+      const tracks = createLibrarySearchQuery('tracks');
+
+      expect(artists.value).toBe('Radiohead');
+      expect(tracks.value).toBe('');
+
+      tracks.value = 'Paranoid Android';
+      flushSync();
+
+      expect(storage.get('mh-lib-search:artists')).toBe('Radiohead');
+      expect(storage.get('mh-lib-search:tracks')).toBe('Paranoid Android');
+    });
+    cleanup();
+  });
+});
+
+describe('formatLibraryDesktopMeta', () => {
+  it('formats track count, artist count, admin enrichment percentage, and sharedBySuffix', () => {
+    expect(
+      formatLibraryDesktopMeta({
+        trackCount: 120,
+        artistCount: 15,
+        builtSongCount: 90,
+        songCount: 120,
+        isFriend: false,
+        sharedBySuffix: ' · Shared by Alex'
+      })
+    ).toBe('120 tracks · 15 artists · 75.0% enriched · Shared by Alex');
+  });
+
+  it('omits enrichment percentage for friends', () => {
+    expect(
+      formatLibraryDesktopMeta({
+        trackCount: 1,
+        artistCount: 1,
+        builtSongCount: 1,
+        songCount: 1,
+        isFriend: true,
+        sharedBySuffix: ''
+      })
+    ).toBe('1 track · 1 artist');
+  });
+
+  it('omits enrichment percentage when builtSongCount is zero', () => {
+    expect(
+      formatLibraryDesktopMeta({
+        trackCount: 0,
+        artistCount: 0,
+        builtSongCount: 0,
+        songCount: 10,
+        isFriend: false,
+        sharedBySuffix: ''
+      })
+    ).toBe('0 tracks · 0 artists');
   });
 });

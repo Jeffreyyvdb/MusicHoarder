@@ -20,6 +20,13 @@ public struct DownloadSong: Codable, Equatable, Sendable {
         /// The server answered with an error, or with something that is not audio.
         case server
         case network
+
+        /// A later build may write a reason this one has not heard of. Going back to this build
+        /// must not cost the whole manifest, so such a reason reads as `server`.
+        public init(from decoder: Decoder) throws {
+            let raw = try decoder.singleValueContainer().decode(String.self)
+            self = Failure(rawValue: raw) ?? .server
+        }
     }
 
     public let id: Int
