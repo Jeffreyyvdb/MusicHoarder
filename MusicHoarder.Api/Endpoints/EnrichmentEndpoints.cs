@@ -385,11 +385,6 @@ public static class EnrichmentEndpoints
             .WithName("StreamEnrichmentProgress")
             .WithSummary("SSE stream that emits a ProgressSnapshot every second while a job is running.");
 
-        group.MapPost("/scrape-trackers", () =>
-                Results.Json(new { message = "Tracker scraping is not yet implemented." }, statusCode: 501))
-            .WithName("ScrapeTrackers")
-            .WithSummary("Trigger on-demand tracker scraping (not yet implemented).");
-
         group.MapPost("/purge-post-fingerprint", (
                 JobManager jobManager,
                 IServiceScopeFactory scopeFactory,

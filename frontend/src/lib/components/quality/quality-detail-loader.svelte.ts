@@ -1,17 +1,10 @@
 import type { EnrichmentDetail, SongQualityGradeView } from '#lib/api-client.ts';
-import { untrack } from 'svelte';
-import { SvelteSet } from 'svelte/reactivity';
+import { createKeyedAsyncCache, formatAsyncError } from '#lib/async-resource.svelte.ts';
 
 const DEFAULT_DOSSIER_ERROR = "MusicHoarder couldn't load the provenance dossier for this track.";
 
 export function formatDossierError(reason: unknown): string {
-  if (reason instanceof Error && reason.message.trim().length > 0) {
-    return reason.message.trim();
-  }
-  if (typeof reason === 'string' && reason.trim().length > 0) {
-    return reason.trim();
-  }
-  return DEFAULT_DOSSIER_ERROR;
+  return formatAsyncError(reason, DEFAULT_DOSSIER_ERROR);
 }
 
 export interface QualityDetailLoaderOptions {
@@ -44,59 +37,34 @@ export interface QualityDetailLoader {
 export function createQualityDetailLoader(
   options: QualityDetailLoaderOptions
 ): QualityDetailLoader {
-  let details = $state<Record<number, EnrichmentDetail>>({});
   let grades = $state<Record<number, SongQualityGradeView>>({});
-  let detailErrors = $state<Record<number, string>>({});
-  const loadingIds = new SvelteSet<number>();
 
-  async function loadDetail(id: number): Promise<void> {
-    if (loadingIds.has(id)) return;
-    loadingIds.add(id);
-    try {
-      const [d, g] = await Promise.allSettled([
+  const cache = createKeyedAsyncCache<number, EnrichmentDetail>({
+    fetcher: async (id) => {
+      const [detailResult, gradeResult] = await Promise.allSettled([
         options.fetchEnrichmentDetail(id),
         options.fetchSongQualityGrade(id)
       ]);
-      if (d.status === 'fulfilled') {
-        details = { ...details, [id]: d.value };
-        if (id in detailErrors) {
-          const { [id]: _cleared, ...rest } = detailErrors;
-          detailErrors = rest;
-        }
-      } else {
-        detailErrors = { ...detailErrors, [id]: formatDossierError(d.reason) };
+      if (gradeResult.status === 'fulfilled') {
+        grades = { ...grades, [id]: gradeResult.value };
       }
-      if (g.status === 'fulfilled') {
-        grades = { ...grades, [id]: g.value };
+      if (detailResult.status === 'fulfilled') {
+        return detailResult.value;
       }
-    } finally {
-      loadingIds.delete(id);
-    }
-  }
+      throw detailResult.reason;
+    },
+    fallbackError: DEFAULT_DOSSIER_ERROR
+  });
 
   return {
-    detailOf(id) {
-      return id != null ? (details[id] ?? null) : null;
-    },
+    detailOf: (id) => cache.valueOf(id),
     gradeOf(id) {
       return id != null ? (grades[id] ?? null) : null;
     },
-    errorOf(id) {
-      return id != null ? (detailErrors[id] ?? null) : null;
-    },
-    isLoading(id) {
-      return id != null ? loadingIds.has(id) && !details[id] : false;
-    },
-    ensureLoaded(id) {
-      if (id == null) return;
-      untrack(() => {
-        if (details[id] || detailErrors[id] || loadingIds.has(id)) return;
-        void loadDetail(id);
-      });
-    },
-    retry(id) {
-      return loadDetail(id);
-    },
+    errorOf: (id) => cache.errorOf(id),
+    isLoading: (id) => cache.isLoading(id),
+    ensureLoaded: (id) => cache.ensureLoaded(id),
+    retry: (id) => cache.retry(id),
     setGrade(id, grade) {
       grades = { ...grades, [id]: grade };
     }

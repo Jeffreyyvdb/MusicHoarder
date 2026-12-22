@@ -13,6 +13,11 @@ type CapturedOverlay = {
   onError?: (err: unknown) => void;
   children?: (renderer: unknown, component: unknown) => void;
   fallback?: (renderer: unknown) => void;
+  error?: (
+    renderer: unknown,
+    retry: () => void,
+    info: { error: unknown; isChunkError: boolean; reload: () => void }
+  ) => void;
 };
 
 type CapturedPanelProps = {
@@ -28,6 +33,8 @@ let capturedPanelProps: CapturedPanelProps | undefined;
 let renderPanelInOverlay = false;
 let renderFallbackInOverlay = false;
 let renderDesktopMenuFallback = false;
+let renderDesktopMenuError = false;
+let desktopMenuIsChunkError = false;
 let storageDialogOpen = false;
 const desktopMenuHolder: { component?: unknown } = {};
 
@@ -125,7 +132,13 @@ vi.mock('#lib/components/LazyOverlay.svelte', () => ({
     capturedOverlays.push(props);
     const loadSource = String(props.load);
     if (loadSource.includes('AccountButtonDesktopMenu')) {
-      if (renderDesktopMenuFallback) {
+      if (renderDesktopMenuError) {
+        props.error?.(renderer, vi.fn(), {
+          error: new Error('load failed'),
+          isChunkError: desktopMenuIsChunkError,
+          reload: vi.fn()
+        });
+      } else if (renderDesktopMenuFallback) {
         props.fallback?.(renderer);
       } else {
         props.children?.(renderer, desktopMenuHolder.component);
@@ -170,6 +183,8 @@ describe('AccountButton lazy overlay boundaries and focus handoff', () => {
     renderPanelInOverlay = false;
     renderFallbackInOverlay = false;
     renderDesktopMenuFallback = false;
+    renderDesktopMenuError = false;
+    desktopMenuIsChunkError = false;
     capturedOverlays = [];
     capturedOnCloseAutoFocus = undefined;
     capturedPanelProps = undefined;
@@ -206,6 +221,24 @@ describe('AccountButton lazy overlay boundaries and focus handoff', () => {
     expect(body).toContain('aria-haspopup="menu"');
     expect(body).toContain('aria-expanded="false"');
     expect(body).toContain('>AL</span>');
+  });
+
+  it('keeps the desktop avatar button mounted on AccountButtonDesktopMenu load failure and surfaces Reload app for chunk errors', () => {
+    renderDesktopMenuError = true;
+    desktopMenuIsChunkError = false;
+    const transient = render(AccountButton, { props: { class: 'ml-1' } });
+
+    expect(transient.body).toContain('aria-label="Account: Alice Example"');
+    expect(transient.body).toContain('aria-haspopup="menu"');
+    expect(transient.body).toContain('>AL</span>');
+    expect(transient.body).not.toContain('Reload app');
+
+    desktopMenuIsChunkError = true;
+    const stale = render(AccountButton, { props: { class: 'ml-1' } });
+
+    expect(stale.body).toContain('aria-label="Account: Alice Example"');
+    expect(stale.body).toContain('>AL</span>');
+    expect(stale.body).toContain('Reload app');
   });
 
   it('renders a minimal accessible loading fallback while AccountPanel is fetching', () => {

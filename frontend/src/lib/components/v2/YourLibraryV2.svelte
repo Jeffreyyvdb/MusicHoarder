@@ -47,7 +47,7 @@
   import { MoreActionsButton } from '#lib/components/ui/more-actions-button/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { SearchField } from '#lib/components/ui/search-field/index.ts';
-  import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
+  import { Skeleton, SkeletonRegion } from '#lib/components/ui/skeleton/index.ts';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import PlaylistCover from '#lib/components/v2/PlaylistCover.svelte';
   import PlaylistNameSheet from '#lib/components/v2/PlaylistNameSheet.svelte';
@@ -252,7 +252,23 @@
     return () => watcher.destroy();
   });
 
-  const isLoading = $derived(songsStore.isLoading && !songsStore.loaded);
+  const isPlaylistOnlyFilter = $derived(
+    effectiveFilter === 'playlists' || effectiveFilter === 'synced'
+  );
+  const playlistsPending = $derived(!playlistsStore.hasLoaded && !playlistsStore.error);
+  const isLoading = $derived(
+    (songsStore.isLoading && !songsStore.loaded) || (isPlaylistOnlyFilter && playlistsPending)
+  );
+  const playlistsOnlyLoadError = $derived(
+    isPlaylistOnlyFilter && Boolean(playlistsStore.error) && !playlistsStore.hasLoaded
+  );
+  const loadingLabel = $derived(
+    effectiveFilter === 'playlists'
+      ? 'Loading playlists…'
+      : effectiveFilter === 'synced'
+        ? 'Loading synced playlists…'
+        : 'Loading library…'
+  );
   const loadError = $derived(songsStore.error && songsStore.songs.length === 0);
   const totalUnfiltered = $derived(feed.pinned.length + feed.items.length);
 
@@ -847,18 +863,35 @@
         onRetry={() => void songsStore.loadSongs()}
       />
     {:else if isLoading}
-      <div class="flex flex-col gap-3" role="status" aria-busy="true">
-        <span class="sr-only">Loading library</span>
-        {#each { length: 8 } as _, i (i)}
-          <div class="flex items-center gap-3.5 py-1" aria-hidden="true">
-            <Skeleton class="size-14 shrink-0 rounded-[6px]" />
-            <div class="flex min-w-0 flex-1 flex-col gap-2">
-              <Skeleton class="h-4 w-2/5 rounded-full" />
-              <Skeleton class="h-3 w-1/3 rounded-full" />
-            </div>
+      <SkeletonRegion label={loadingLabel} announceChannel="your-library-loading">
+        {#if viewMode === 'list'}
+          <div class="flex flex-col gap-3">
+            {#each { length: 8 } as _, i (i)}
+              <div class="flex items-center gap-3.5 py-1">
+                <Skeleton class="size-14 shrink-0 rounded-[6px]" />
+                <div class="flex min-w-0 flex-1 flex-col gap-2">
+                  <Skeleton class="h-4 w-2/5 rounded-full" />
+                  <Skeleton class="h-3 w-1/3 rounded-full" />
+                </div>
+              </div>
+            {/each}
           </div>
-        {/each}
-      </div>
+        {:else}
+          <div
+            class="-mx-1 grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 md:grid-cols-4 md:gap-x-4 md:gap-y-6 lg:grid-cols-5 xl:grid-cols-6"
+          >
+            {#each { length: 12 } as _, i (i)}
+              <div class="flex flex-col gap-2 p-1">
+                <Skeleton class="aspect-square w-full rounded-[8px]" />
+                <div class="space-y-1.5 px-0.5">
+                  <Skeleton class="h-3.5 w-3/4 rounded-full" />
+                  <Skeleton class="h-3 w-1/2 rounded-full" />
+                </div>
+              </div>
+            {/each}
+          </div>
+        {/if}
+      </SkeletonRegion>
     {:else if queriedTotalCount === 0}
       {#if query.trim()}
         <EmptyState
@@ -872,14 +905,14 @@
             ? { label: 'Clear filter', onclick: () => setFilter(null) }
             : { label: 'Clear search', onclick: () => (query = '') }}
         />
-      {:else if effectiveFilter}
+      {:else if effectiveFilter && !playlistsOnlyLoadError}
         <EmptyState
           icon={LayoutGrid}
           title={`No ${LIBRARY_FILTER_LABELS[effectiveFilter].toLowerCase()} yet`}
           hint="Try another filter or show everything in Your Library."
           action={{ label: 'Show all', onclick: () => setFilter(null) }}
         />
-      {:else}
+      {:else if !effectiveFilter}
         <EmptyState
           icon={LayoutGrid}
           title="Your Library is empty"

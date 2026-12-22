@@ -10,8 +10,8 @@ import UIKit
 /// the app suspended, and hands over what finished when the app next runs. One session with one
 /// identifier per process, so this is shared, while the plugin that drives it is built again with
 /// each web view. All store I/O and session delegate callbacks run on a dedicated serial
-/// background queue; main-thread readers (`AudioEngine`, `DownloadsPlugin`) read an immutable
-/// published `DownloadSnapshot` in O(1) without touching disk.
+/// background queue; main-thread readers (`AudioEngine`, `DownloadsPlugin`) query a lock-protected
+/// lookup index in O(1) without touching disk or retaining full snapshots.
 final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
     static let shared = DownloadCenter()
     /// Songs arrived on the device, or left it. Posted on the main thread.
@@ -36,16 +36,12 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
         return opQueue
     }()
 
-    /// Lock protecting only the published immutable snapshot for O(1) main-thread reads.
+    /// Lock protecting the lightweight lookup index for O(1) main-thread reads without retaining
+    /// `DownloadStore`'s dictionaries or materializing `DownloadSnapshot` on every transfer.
     private let snapshotLock = NSLock()
-    private var _snapshot: DownloadSnapshot = .empty
-
-    /// Immutable snapshot of the active store, safe to read synchronously from any thread.
-    var snapshot: DownloadSnapshot {
-        snapshotLock.lock()
-        defer { snapshotLock.unlock() }
-        return _snapshot
-    }
+    private var indexedOwner: String?
+    private var indexedReadyAudioByURL: [String: URL] = [:]
+    private var indexedArtByCoverURL: [String: URL] = [:]
 
     // All mutable state below is accessed exclusively on `queue`.
     private var store: DownloadStore?
@@ -114,7 +110,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
                let parent = self.parent {
                 self.store = DownloadStore(parent: parent, owner: owner)
                 self.scheduleManifestFlushIfNeeded()
-                self.publishSnapshot()
+                self.syncLookupIndex()
                 self.postFilesChanged(immediate: true)
                 self.notifyChange()
             }
@@ -125,7 +121,6 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
                 && !path.usesInterfaceType(.wifi)
             guard waits != self.waitsForWifi else { return }
             self.waitsForWifi = waits
-            self.publishSnapshot()
             self.notifyChange()
         }
         network.start(queue: queue)
@@ -168,7 +163,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
             if DownloadStore.owner(owner, matchesServerOrigin: serverURL), let parent = self.parent {
                 self.store = DownloadStore(parent: parent, owner: owner)
                 self.scheduleManifestFlushIfNeeded()
-                self.publishSnapshot()
+                self.syncLookupIndex()
                 self.postFilesChanged(immediate: true)
                 self.notifyChange()
             } else {
@@ -196,7 +191,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
         scheduler.halt()
         store = nil
         UserDefaults.standard.removeObject(forKey: Self.ownerKey)
-        publishSnapshot()
+        syncLookupIndex()
         postFilesChanged(immediate: true)
         notifyChange()
         session.getAllTasks { [weak self] tasks in
@@ -242,7 +237,8 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
                 self.scheduleManifestFlushIfNeeded()
                 self.notifyChange()
             }
-            let snap = self.publishSnapshot()
+            self.syncLookupIndex()
+            let snap = self.makeSnapshot()
             self.resumeOnQueue()
             DispatchQueue.main.async { completion(snap) }
         }
@@ -253,7 +249,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
     func library(completion: @escaping (DownloadSnapshot) -> Void) {
         queue.async { [weak self] in
             guard let self else { return }
-            let snap = self.snapshot
+            let snap = self.makeSnapshot()
             DispatchQueue.main.async { completion(snap) }
         }
     }
@@ -270,13 +266,14 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
             do {
                 try self.store?.keep(collection, songs: songs, appending: appending)
             } catch {
-                self.publishSnapshot()
+                self.syncLookupIndex()
                 self.notifyChange()
                 DispatchQueue.main.async { completion(.failure(error)) }
                 return
             }
             self.scheduleManifestFlushIfNeeded()
-            let snap = self.publishSnapshot()
+            self.syncLookupIndex()
+            let snap = self.makeSnapshot()
             self.resumeOnQueue()
             self.notifyChange()
             DispatchQueue.main.async { completion(.success(snap)) }
@@ -290,13 +287,12 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
             do {
                 try self.store?.retryFailed()
             } catch {
-                self.publishSnapshot()
                 self.notifyChange()
                 DispatchQueue.main.async { completion(.failure(error)) }
                 return
             }
             self.scheduleManifestFlushIfNeeded()
-            let snap = self.publishSnapshot()
+            let snap = self.makeSnapshot()
             self.resumeOnQueue()
             self.notifyChange()
             DispatchQueue.main.async { completion(.success(snap)) }
@@ -314,12 +310,13 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
             }
             self.scheduleManifestFlushIfNeeded()
             self.cancelUnwanted()
-            let snap = self.publishSnapshot()
+            self.syncLookupIndex()
             self.postFilesChanged(immediate: true)
             self.notifyChange()
             if let saveError {
                 DispatchQueue.main.async { completion(.failure(saveError)) }
             } else {
+                let snap = self.makeSnapshot()
                 DispatchQueue.main.async { completion(.success(snap)) }
             }
         }
@@ -336,12 +333,13 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
             }
             self.scheduleManifestFlushIfNeeded()
             self.cancelUnwanted()
-            let snap = self.publishSnapshot()
+            self.syncLookupIndex()
             self.postFilesChanged(immediate: true)
             self.notifyChange()
             if let saveError {
                 DispatchQueue.main.async { completion(.failure(saveError)) }
             } else {
+                let snap = self.makeSnapshot()
                 DispatchQueue.main.async { completion(.success(snap)) }
             }
         }
@@ -358,30 +356,68 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
             }
             self.scheduleManifestFlushIfNeeded()
             self.cancelUnwanted()
-            let snap = self.publishSnapshot()
+            self.syncLookupIndex()
             self.postFilesChanged(immediate: true)
             self.notifyChange()
             if let removeError {
                 DispatchQueue.main.async { completion(.failure(removeError)) }
             } else {
+                let snap = self.makeSnapshot()
                 DispatchQueue.main.async { completion(.success(snap)) }
             }
         }
     }
 
     /// The downloaded file to play instead of streaming `url`, if there is one.
-    func localAudio(for url: URL) -> URL? { snapshot.readyAudioByURL[url.absoluteString] }
-    func localArt(for url: URL) -> URL? { snapshot.artByCoverURL[url.absoluteString] }
+    func localAudio(for url: URL) -> URL? {
+        snapshotLock.lock()
+        defer { snapshotLock.unlock() }
+        return indexedReadyAudioByURL[url.absoluteString]
+    }
+
+    func localArt(for url: URL) -> URL? {
+        snapshotLock.lock()
+        defer { snapshotLock.unlock() }
+        return indexedArtByCoverURL[url.absoluteString]
+    }
+
+    /// Whether the active store belongs to `serverURL`'s origin and has at least one ready song.
+    func hasReadySongs(forServerOrigin serverURL: URL?) -> Bool {
+        snapshotLock.lock()
+        let owner = indexedOwner
+        let hasReady = !indexedReadyAudioByURL.isEmpty
+        snapshotLock.unlock()
+        guard hasReady, let owner else { return false }
+        return DownloadStore.owner(owner, matchesServerOrigin: serverURL)
+    }
 
     // MARK: - Snapshots & Notifications
 
-    @discardableResult
-    private func publishSnapshot() -> DownloadSnapshot {
-        let next = store?.snapshot(waitsForWifi: waitsForWifi) ?? .empty
+    private func syncLookupIndex() {
+        let index = store?.lookupIndex()
         snapshotLock.lock()
-        _snapshot = next
+        indexedOwner = index?.owner
+        indexedReadyAudioByURL = index?.readyAudioByURL ?? [:]
+        indexedArtByCoverURL = index?.artByCoverURL ?? [:]
         snapshotLock.unlock()
-        return next
+    }
+
+    private func insertReadyAudio(_ file: URL, for url: String) {
+        snapshotLock.lock()
+        if indexedReadyAudioByURL[url] == nil {
+            indexedReadyAudioByURL[url] = file
+        }
+        snapshotLock.unlock()
+    }
+
+    private func insertArt(_ file: URL, for cover: String) {
+        snapshotLock.lock()
+        indexedArtByCoverURL[cover] = file
+        snapshotLock.unlock()
+    }
+
+    private func makeSnapshot() -> DownloadSnapshot {
+        store?.snapshot(waitsForWifi: waitsForWifi) ?? .empty
     }
 
     private func notifyChange() {
@@ -586,7 +622,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
         retries.removeAll()
         scheduler.halt()
         _ = try? store?.failAllWaiting(because: .space)
-        publishSnapshot()
+        syncLookupIndex()
         notifyChange()
     }
 
@@ -613,25 +649,28 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
                 ) {
                 case .accept:
                     try store.take(location, song: id, from: url)
+                    if let file = store.localAudio(for: url) {
+                        insertReadyAudio(file, for: url)
+                    }
                     // A start that did not know this one was done may have asked again.
                     if let other = active[job], other.taskIdentifier != downloadTask.taskIdentifier {
                         other.cancel()
                     }
                     retries[job] = nil
                     scheduleManifestFlushIfNeeded()
-                    publishSnapshot()
                     postFilesChanged()
                 case .retry:
                     retries[job, default: 0] += 1 // still waiting: `didComplete` starts it again
                 case .fail(let reason):
                     try store.failed(song: id, from: url, because: reason)
                     scheduleManifestFlushIfNeeded()
-                    publishSnapshot()
                 }
             case .art(_, let cover):
                 if status == 200 || status == 206, type.hasPrefix("image/") {
                     try store.takeArt(location, cover: cover)
-                    publishSnapshot()
+                    if let file = store.localArt(for: cover) {
+                        insertArt(file, for: cover)
+                    }
                 }
             }
         } catch {
@@ -640,7 +679,6 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
             } else if case .song(_, let id, let url) = job {
                 try? store.failed(song: id, from: url, because: .network)
                 scheduleManifestFlushIfNeeded()
-                publishSnapshot()
             }
         }
     }
@@ -666,7 +704,6 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
             if case .song(_, let id, let url) = job {
                 try? store.failed(song: id, from: url, because: .network)
                 scheduleManifestFlushIfNeeded()
-                publishSnapshot()
             }
         } else if error == nil, let tries = retries[job], isStillWanted(job),
                   (task.response as? HTTPURLResponse)?.statusCode != 401 {
