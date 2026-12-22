@@ -73,6 +73,54 @@ public class DashboardQueryConsolidationPostgresTests
     }
 
     [PostgresFact]
+    public async Task GetInsights_UnscopedContext_MatchesInMemoryPayload_AndOmitsOwnerPredicate()
+    {
+        await using var pg = await PostgresTestDatabase.CreateAsync();
+        await SeedParityLibraryAsync(pg);
+
+        var interceptor = new SqlCaptureInterceptor();
+        JsonObject pgPayload;
+        await using (var db = pg.NewContext(interceptors: interceptor))
+        {
+            Assert.Null(db.CurrentFilterUserId);
+            pgPayload = ToJsonObject(await DashboardEndpoints.GetInsights(db));
+        }
+
+        Assert.Equal(6, interceptor.Captured.Count);
+        var directSongQueries = interceptor.Captured.Count(q =>
+            q.Sql.Contains("FROM \"Songs\"", StringComparison.Ordinal)
+            && !q.Sql.Contains("FROM \"WishlistItems\"", StringComparison.Ordinal)
+            && !q.Sql.Contains("FROM \"SongProviderAttempts\"", StringComparison.Ordinal));
+        Assert.Equal(2, directSongQueries);
+
+        var cteQuery = Assert.Single(interceptor.Captured, q => q.Sql.Contains("WITH built AS", StringComparison.Ordinal));
+        Assert.DoesNotContain("\"OwnerUserId\"", cteQuery.Sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("IS NULL OR", cteQuery.Sql, StringComparison.OrdinalIgnoreCase);
+
+        // Compare against an unscoped EF Core InMemory context on the exact same dataset.
+        var inMemOptions = new DbContextOptionsBuilder<MusicHoarderDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options;
+        await using (var seedMem = new MusicHoarderDbContext(inMemOptions))
+            await SeedParityLibraryAsync(seedMem);
+
+        JsonObject memPayload;
+        await using (var memDb = new MusicHoarderDbContext(inMemOptions))
+            memPayload = ToJsonObject(await DashboardEndpoints.GetInsights(memDb));
+
+        pgPayload.Remove("generatedAtUtc");
+        memPayload.Remove("generatedAtUtc");
+        Assert.Equal(
+            memPayload.ToJsonString(new JsonSerializerOptions { WriteIndented = true }),
+            pgPayload.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+
+        // Aggregates across all owners (Owner + OtherUser) while excluding deleted songs.
+        Assert.Equal(2, pgPayload["totals"]!["distinctArtists"]!.GetValue<int>());
+        Assert.Equal(3, pgPayload["totals"]!["distinctAlbums"]!.GetValue<int>());
+        var topArtists = pgPayload["top"]!["artists"]!.AsArray().Select(a => a!["name"]!.GetValue<string>()).ToList();
+        Assert.Equal(["Artist A", "Foreign Artist"], topArtists);
+    }
+
+    [PostgresFact]
     public async Task GetStats_UsesSingleSongsQuery_AndPreservesExactPayload()
     {
         await using var pg = await PostgresTestDatabase.CreateAsync();

@@ -8,6 +8,7 @@ using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Scanner;
+using Npgsql;
 
 namespace MusicHoarder.Api.Endpoints;
 
@@ -522,6 +523,67 @@ public static class DashboardEndpoints
         public int Tracks { get; init; }
     }
 
+    private static readonly string BuiltTopAndDistinctSqlScoped = BuildBuiltTopAndDistinctSql(filterByOwner: true);
+    private static readonly string BuiltTopAndDistinctSqlUnscoped = BuildBuiltTopAndDistinctSql(filterByOwner: false);
+
+    private static string BuildBuiltTopAndDistinctSql(bool filterByOwner)
+    {
+        var ownerPredicate = filterByOwner
+            ? "\n      AND \"OwnerUserId\" = @ownerId"
+            : "";
+
+        return $"""
+            WITH built AS (
+                SELECT
+                    BTRIM(COALESCE("AlbumArtist", "Artist", ''), E' \t\r\n') AS artist_raw,
+                    BTRIM(COALESCE("Album", ''), E' \t\r\n') AS album_raw
+                FROM "Songs"
+                WHERE "DeletedAtUtc" IS NULL{ownerPredicate}
+                  AND "LibraryBuildStatus" = @doneStatus
+                  AND ("DestinationPath" IS NOT NULL OR "AudioAssetId" IS NOT NULL)
+            ),
+            artist_groups AS (
+                SELECT
+                    LOWER(artist_raw) AS k,
+                    MIN(artist_raw COLLATE "C") AS name,
+                    COUNT(*)::int AS tracks
+                FROM built
+                WHERE artist_raw <> ''
+                GROUP BY LOWER(artist_raw)
+            ),
+            album_groups AS (
+                SELECT
+                    LOWER(album_raw) AS ak,
+                    LOWER(artist_raw) AS ark,
+                    MIN(album_raw COLLATE "C") AS album,
+                    MIN(artist_raw COLLATE "C") AS artist,
+                    COUNT(*)::int AS tracks
+                FROM built
+                WHERE album_raw <> ''
+                GROUP BY LOWER(album_raw), LOWER(artist_raw)
+            )
+            (
+                SELECT 'artist' AS "Kind", name AS "Name", '' AS "Artist", tracks AS "Tracks"
+                FROM artist_groups
+                ORDER BY tracks DESC, k COLLATE "C" ASC
+                LIMIT 8
+            )
+            UNION ALL
+            (
+                SELECT 'album' AS "Kind", album AS "Name", artist AS "Artist", tracks AS "Tracks"
+                FROM album_groups
+                ORDER BY tracks DESC, ak COLLATE "C" ASC, ark COLLATE "C" ASC
+                LIMIT 8
+            )
+            UNION ALL
+            SELECT 'distinct_artists' AS "Kind", '' AS "Name", '' AS "Artist", COUNT(*)::int AS "Tracks"
+            FROM artist_groups
+            UNION ALL
+            SELECT 'distinct_albums' AS "Kind", '' AS "Name", '' AS "Artist", COUNT(*)::int AS "Tracks"
+            FROM album_groups
+            """;
+    }
+
     private static async Task<(IReadOnlyList<InsightsTopArtist> TopArtists, IReadOnlyList<InsightsTopAlbum> TopAlbums, int DistinctArtists, int DistinctAlbums)> QueryBuiltTopAndDistinctAsync(
         MusicHoarderDbContext db,
         IQueryable<SongMetadata> active)
@@ -531,118 +593,29 @@ public static class DashboardEndpoints
             const int doneStatus = (int)LibraryBuildStatus.Done;
             var ownerId = db.CurrentFilterUserId;
 
-            List<InsightsTopRow> rows;
+            string sql;
+            object[] parameters;
             if (ownerId is { } filterOwnerId)
             {
-                rows = await db.Database
-                    .SqlQuery<InsightsTopRow>($"""
-                        WITH built AS (
-                            SELECT
-                                BTRIM(COALESCE("AlbumArtist", "Artist", ''), E' \t\r\n') AS artist_raw,
-                                BTRIM(COALESCE("Album", ''), E' \t\r\n') AS album_raw
-                            FROM "Songs"
-                            WHERE "DeletedAtUtc" IS NULL
-                              AND "OwnerUserId" = {filterOwnerId}
-                              AND "LibraryBuildStatus" = {doneStatus}
-                              AND ("DestinationPath" IS NOT NULL OR "AudioAssetId" IS NOT NULL)
-                        ),
-                        artist_groups AS (
-                            SELECT
-                                LOWER(artist_raw) AS k,
-                                MIN(artist_raw COLLATE "C") AS name,
-                                COUNT(*)::int AS tracks
-                            FROM built
-                            WHERE artist_raw <> ''
-                            GROUP BY LOWER(artist_raw)
-                        ),
-                        album_groups AS (
-                            SELECT
-                                LOWER(album_raw) AS ak,
-                                LOWER(artist_raw) AS ark,
-                                MIN(album_raw COLLATE "C") AS album,
-                                MIN(artist_raw COLLATE "C") AS artist,
-                                COUNT(*)::int AS tracks
-                            FROM built
-                            WHERE album_raw <> ''
-                            GROUP BY LOWER(album_raw), LOWER(artist_raw)
-                        )
-                        (
-                            SELECT 'artist' AS "Kind", name AS "Name", '' AS "Artist", tracks AS "Tracks"
-                            FROM artist_groups
-                            ORDER BY tracks DESC, k COLLATE "C" ASC
-                            LIMIT 8
-                        )
-                        UNION ALL
-                        (
-                            SELECT 'album' AS "Kind", album AS "Name", artist AS "Artist", tracks AS "Tracks"
-                            FROM album_groups
-                            ORDER BY tracks DESC, ak COLLATE "C" ASC, ark COLLATE "C" ASC
-                            LIMIT 8
-                        )
-                        UNION ALL
-                        SELECT 'distinct_artists' AS "Kind", '' AS "Name", '' AS "Artist", COUNT(*)::int AS "Tracks"
-                        FROM artist_groups
-                        UNION ALL
-                        SELECT 'distinct_albums' AS "Kind", '' AS "Name", '' AS "Artist", COUNT(*)::int AS "Tracks"
-                        FROM album_groups
-                        """)
-                    .ToListAsync();
+                sql = BuiltTopAndDistinctSqlScoped;
+                parameters =
+                [
+                    new NpgsqlParameter<int>("doneStatus", doneStatus),
+                    new NpgsqlParameter<Guid>("ownerId", filterOwnerId),
+                ];
             }
             else
             {
-                rows = await db.Database
-                    .SqlQuery<InsightsTopRow>($"""
-                        WITH built AS (
-                            SELECT
-                                BTRIM(COALESCE("AlbumArtist", "Artist", ''), E' \t\r\n') AS artist_raw,
-                                BTRIM(COALESCE("Album", ''), E' \t\r\n') AS album_raw
-                            FROM "Songs"
-                            WHERE "DeletedAtUtc" IS NULL
-                              AND "LibraryBuildStatus" = {doneStatus}
-                              AND ("DestinationPath" IS NOT NULL OR "AudioAssetId" IS NOT NULL)
-                        ),
-                        artist_groups AS (
-                            SELECT
-                                LOWER(artist_raw) AS k,
-                                MIN(artist_raw COLLATE "C") AS name,
-                                COUNT(*)::int AS tracks
-                            FROM built
-                            WHERE artist_raw <> ''
-                            GROUP BY LOWER(artist_raw)
-                        ),
-                        album_groups AS (
-                            SELECT
-                                LOWER(album_raw) AS ak,
-                                LOWER(artist_raw) AS ark,
-                                MIN(album_raw COLLATE "C") AS album,
-                                MIN(artist_raw COLLATE "C") AS artist,
-                                COUNT(*)::int AS tracks
-                            FROM built
-                            WHERE album_raw <> ''
-                            GROUP BY LOWER(album_raw), LOWER(artist_raw)
-                        )
-                        (
-                            SELECT 'artist' AS "Kind", name AS "Name", '' AS "Artist", tracks AS "Tracks"
-                            FROM artist_groups
-                            ORDER BY tracks DESC, k COLLATE "C" ASC
-                            LIMIT 8
-                        )
-                        UNION ALL
-                        (
-                            SELECT 'album' AS "Kind", album AS "Name", artist AS "Artist", tracks AS "Tracks"
-                            FROM album_groups
-                            ORDER BY tracks DESC, ak COLLATE "C" ASC, ark COLLATE "C" ASC
-                            LIMIT 8
-                        )
-                        UNION ALL
-                        SELECT 'distinct_artists' AS "Kind", '' AS "Name", '' AS "Artist", COUNT(*)::int AS "Tracks"
-                        FROM artist_groups
-                        UNION ALL
-                        SELECT 'distinct_albums' AS "Kind", '' AS "Name", '' AS "Artist", COUNT(*)::int AS "Tracks"
-                        FROM album_groups
-                        """)
-                    .ToListAsync();
+                sql = BuiltTopAndDistinctSqlUnscoped;
+                parameters =
+                [
+                    new NpgsqlParameter<int>("doneStatus", doneStatus),
+                ];
             }
+
+            var rows = await db.Database
+                .SqlQueryRaw<InsightsTopRow>(sql, parameters)
+                .ToListAsync();
 
             var topArtists = new List<InsightsTopArtist>(8);
             var topAlbums = new List<InsightsTopAlbum>(8);
