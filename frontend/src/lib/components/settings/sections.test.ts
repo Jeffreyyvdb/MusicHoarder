@@ -17,7 +17,7 @@ const member = { role: 'Member', isAdmin: false } as const;
 const at = (path: string) => new URL(path, 'http://x');
 
 describe('visibleSections', () => {
-  it('gives an admin all eight, the demo all but the admin-only three, a member Account only', () => {
+  it('gives an admin all nine, the demo all but the admin-only three, a member Account only', () => {
     expect(visibleSections(admin).map((s) => s.id)).toEqual([
       'sources',
       'account',
@@ -25,6 +25,7 @@ describe('visibleSections', () => {
       'output',
       'instance',
       'people',
+      'whats-new',
       'updates',
       'diagnostics'
     ]);
@@ -33,6 +34,7 @@ describe('visibleSections', () => {
       'account',
       'providers',
       'output',
+      'whats-new',
       'updates'
     ]);
     expect(visibleSections(member).map((s) => s.id)).toEqual(['account']);
@@ -65,7 +67,7 @@ describe('resolveSettingsView', () => {
   });
 
   it('honours the live deep links at both widths', () => {
-    for (const tab of ['people', 'sources', 'account', 'updates'] as const) {
+    for (const tab of ['people', 'sources', 'account', 'whats-new', 'updates'] as const) {
       for (const compact of [true, false]) {
         expect(resolveSettingsView(at(`/settings?tab=${tab}`), admin, compact)).toEqual({
           section: tab,

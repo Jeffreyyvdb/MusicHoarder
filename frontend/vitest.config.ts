@@ -79,7 +79,7 @@ export default defineConfig({
     environment: 'node',
     include: invariants
       ? ['src/**/*.invariants.test.ts']
-      : ['src/**/*.{test,spec}.ts', 'oxlint/**/*.test.ts'],
+      : ['src/**/*.{test,spec}.ts', 'oxlint/**/*.test.ts', 'release-notes/**/*.test.ts'],
     exclude: invariants
       ? configDefaults.exclude
       : [...configDefaults.exclude, '**/*.invariants.test.ts'],
