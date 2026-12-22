@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Allows cleartext HTTP connections so homelab users can connect to verified private LAN servers
+    (RFC 1918, RFC 4193, link-local, Tailscale CGNAT, loopback, and .local). Android's
+    network-security-config does not support CIDR ranges in <domain-config>, so ShellServerPlugin
+    and MainActivity enforce HTTPS-only for all public hosts at the application layer.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

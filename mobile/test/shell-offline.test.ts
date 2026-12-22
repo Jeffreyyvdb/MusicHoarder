@@ -16,25 +16,54 @@ interface FakeElement {
   disabled: boolean;
   textContent: string;
   value: string;
+  classes: Set<string>;
+  classList: {
+    toggle: (name: string, force?: boolean) => boolean;
+    contains: (name: string) => boolean;
+  };
   listeners: Record<string, ((event?: unknown) => void)[]>;
   addEventListener: (type: string, fn: (event?: unknown) => void) => void;
   click: () => void;
+  dispatch: (type: string, event?: unknown) => void;
   focus: () => void;
 }
 
 function makeElement(id: string, hidden = false): FakeElement {
+  const classes = new Set<string>();
   const el: FakeElement = {
     id,
     hidden,
     disabled: false,
     textContent: '',
     value: '',
+    classes,
+    classList: {
+      toggle(name, force) {
+        if (force === undefined) {
+          if (classes.has(name)) {
+            classes.delete(name);
+            return false;
+          }
+          classes.add(name);
+          return true;
+        }
+        if (force) classes.add(name);
+        else classes.delete(name);
+        return force;
+      },
+      contains(name) {
+        return classes.has(name);
+      }
+    },
     listeners: {},
     addEventListener(type, fn) {
       (this.listeners[type] ??= []).push(fn);
     },
     click() {
       for (const fn of this.listeners.click ?? []) fn();
+    },
+    dispatch(type, event) {
+      for (const fn of this.listeners[type] ?? []) fn(event);
     },
     focus() {}
   };
@@ -50,6 +79,7 @@ interface HarnessOptions {
   checkServerStatus?: string;
   allowLocalNetworkGranted?: boolean;
   fetchResult?: 'resolve' | 'reject';
+  setServerResult?: { ok: true } | { ok: false; code: string };
 }
 
 async function mountShell(options: HarnessOptions = {}) {
@@ -61,7 +91,8 @@ async function mountShell(options: HarnessOptions = {}) {
     musicInUse = false,
     checkServerStatus = 'ok',
     allowLocalNetworkGranted = true,
-    fetchResult = 'resolve'
+    fetchResult = 'resolve',
+    setServerResult = { ok: true }
   } = options;
 
   const elements = {
@@ -71,6 +102,8 @@ async function mountShell(options: HarnessOptions = {}) {
     offline: makeElement('offline', true),
     connect: makeElement('connect', true),
     address: makeElement('address', false),
+    'local-http-notice': makeElement('local-http-notice', true),
+    'local-http-cancel': makeElement('local-http-cancel', true),
     error: makeElement('error', false),
     submit: makeElement('submit', false),
     cancel: makeElement('cancel', true),
@@ -112,6 +145,11 @@ async function mountShell(options: HarnessOptions = {}) {
         }
         if (pluginName === 'ShellServer' && method === 'allowLocalNetwork') {
           return Promise.resolve({ granted: allowLocalNetworkGranted });
+        }
+        if (pluginName === 'ShellServer' && method === 'setServer') {
+          return setServerResult.ok
+            ? Promise.resolve({})
+            : Promise.reject({ code: setServerResult.code });
         }
         return Promise.resolve({});
       }
@@ -337,5 +375,79 @@ describe('mobile/www/index.html server verification', () => {
     elements.cancel.click();
     expect(elements.connect.hidden).toBe(true);
     expect(elements.offline.hidden).toBe(false);
+  });
+
+  test('private LAN http addresses show inline notice before calling setServer', async () => {
+    for (const url of ['http://192.168.1.50:3000', 'http://nas.local:3000']) {
+      const { elements, calls } = await mountShell({ server: null, hasDownloads: false });
+      expect(elements.connect.hidden).toBe(false);
+      expect(elements['local-http-notice'].hidden).toBe(true);
+
+      elements.address.value = url;
+      elements.connect.dispatch('submit', { preventDefault() {} });
+      await flush();
+
+      expect(calls.some((c) => c.method === 'setServer')).toBe(false);
+      expect(elements['local-http-notice'].hidden).toBe(false);
+      expect(elements['local-http-cancel'].hidden).toBe(false);
+      expect(elements.address.classList.contains('confirming')).toBe(true);
+      expect(elements.submit.textContent).toBe('Connect over local HTTP');
+
+      // Second submit confirms and calls ShellServer.setServer.
+      elements.connect.dispatch('submit', { preventDefault() {} });
+      await flush();
+
+      expect(calls).toContainEqual({
+        plugin: 'ShellServer',
+        method: 'setServer',
+        options: { url }
+      });
+    }
+  });
+
+  test('Use another address and editing input dismiss the local HTTP notice', async () => {
+    const { elements, calls } = await mountShell({ server: null, hasDownloads: false });
+    elements.address.value = 'http://192.168.1.50:3000';
+    elements.connect.dispatch('submit', { preventDefault() {} });
+    await flush();
+
+    expect(elements['local-http-notice'].hidden).toBe(false);
+
+    elements['local-http-cancel'].click();
+    expect(elements['local-http-notice'].hidden).toBe(true);
+    expect(elements['local-http-cancel'].hidden).toBe(true);
+    expect(elements.submit.textContent).toBe('Continue');
+
+    elements.connect.dispatch('submit', { preventDefault() {} });
+    await flush();
+    expect(elements['local-http-notice'].hidden).toBe(false);
+
+    elements.address.value = 'https://music.example.com';
+    elements.address.dispatch('input');
+    expect(elements['local-http-notice'].hidden).toBe(true);
+    expect(elements.submit.textContent).toBe('Continue');
+    expect(calls.some((c) => c.method === 'setServer')).toBe(false);
+  });
+
+  test('public http address bypasses local notice and shows public_http error', async () => {
+    const { elements, calls } = await mountShell({
+      server: null,
+      hasDownloads: false,
+      setServerResult: { ok: false, code: 'public_http' }
+    });
+
+    elements.address.value = 'http://music.example.com';
+    elements.connect.dispatch('submit', { preventDefault() {} });
+    await flush();
+
+    expect(elements['local-http-notice'].hidden).toBe(true);
+    expect(calls).toContainEqual({
+      plugin: 'ShellServer',
+      method: 'setServer',
+      options: { url: 'http://music.example.com' }
+    });
+    expect(elements.error.textContent).toContain('https');
+    expect(elements.submit.disabled).toBe(false);
+    expect(elements.submit.textContent).toBe('Continue');
   });
 });
