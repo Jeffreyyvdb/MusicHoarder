@@ -31,6 +31,7 @@ shell_scripts=(
   scripts/check-workflow-concurrency.sh
   scripts/test-check-workflow-concurrency.sh
   scripts/check-workflow-permissions.sh
+  scripts/test-check-workflow-permissions.sh
   scripts/check-workflow-timeouts.sh
   scripts/install-git-hooks.sh
   scripts/lint-shell-and-workflows.sh
@@ -61,10 +62,13 @@ bash "$ROOT/scripts/test-check-dockerfile-pinning.sh"
 echo "Running workflow concurrency regression tests..."
 bash "$ROOT/scripts/test-check-workflow-concurrency.sh"
 
+echo "Running workflow permissions regression tests..."
+bash "$ROOT/scripts/test-check-workflow-permissions.sh"
+
 echo "Running workflow cache isolation regression tests..."
 bash "$ROOT/scripts/test-check-workflow-cache-isolation.sh"
 
 echo "Running budget action regression tests..."
 bash "$ROOT/scripts/test-budget-action.sh"
 
-echo "shellcheck, actionlint, action pinning, Dockerfile pinning, workflow concurrency, cache isolation, and budget action checks passed"
+echo "shellcheck, actionlint, action pinning, Dockerfile pinning, workflow concurrency, workflow permissions, cache isolation, and budget action checks passed"

@@ -5,6 +5,7 @@
   import PublicButton from '#lib/components/landing/PublicButton.svelte';
   import BrandMark from '#lib/components/BrandMark.svelte';
   import { replaceUrl } from '#lib/navigation/replace-url.ts';
+  import { runInviteRetry } from './invite-error.ts';
   import type { PageData } from './$types';
 
   const { data }: { data: PageData } = $props();
@@ -20,19 +21,23 @@
   let retrying = $state(false);
 
   async function retryInviteLoad() {
-    if (retrying) return;
-    retrying = true;
-    try {
-      await invalidateAll();
-      // Clear a stale ?error=transient after recovery so a later reload doesn't replay the notice.
-      if (data.invite && page.url.searchParams.get('error') === 'transient') {
-        const cleanUrl = new URL(page.url.href);
-        cleanUrl.searchParams.delete('error');
-        await replaceUrl(cleanUrl);
+    await runInviteRetry({
+      isRetrying: () => retrying,
+      setRetrying: (value) => {
+        retrying = value;
+      },
+      reload: () => invalidateAll(),
+      hasRecoveredInvite: () => Boolean(data.invite),
+      isTransientOutage: () => transientOutage,
+      clearTransientQueryParam: async () => {
+        // Clear a stale ?error=transient after recovery so a later reload doesn't replay the notice.
+        if (page.url.searchParams.get('error') === 'transient') {
+          const cleanUrl = new URL(page.url.href);
+          cleanUrl.searchParams.delete('error');
+          await replaceUrl(cleanUrl);
+        }
       }
-    } finally {
-      retrying = false;
-    }
+    });
   }
 </script>
 
@@ -112,10 +117,10 @@
           onclick={retryInviteLoad}
         >
           {#if retrying}
-            <Loader2 class="size-5 animate-spin md:size-4" />
+            <Loader2 class="size-5 animate-spin md:size-4" aria-hidden="true" />
             Retrying…
           {:else}
-            <RotateCw class="size-5 md:size-4" />
+            <RotateCw class="size-5 md:size-4" aria-hidden="true" />
             Retry
           {/if}
         </PublicButton>

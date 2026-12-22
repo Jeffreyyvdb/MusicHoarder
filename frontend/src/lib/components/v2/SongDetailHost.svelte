@@ -2,9 +2,9 @@
   import { holdAppHidden, holdAppInert } from '#lib/actions/inert-app.ts';
   import { tick, untrack } from 'svelte';
   import { Dialog as DialogPrimitive } from 'bits-ui';
-  import { Loader2 } from '@lucide/svelte';
   import { page } from '$app/state';
   import { Button } from '#lib/components/ui/button/index.ts';
+  import { SheetStatusNotice } from '#lib/components/ui/sheet-status-notice/index.ts';
   import LazyOverlay from '#lib/components/LazyOverlay.svelte';
   import TrackPanel from '#lib/components/file-browser/TrackPanel.svelte';
   import VideoBackdrop from '#lib/components/v2/VideoBackdrop.svelte';
@@ -15,6 +15,7 @@
   } from '#lib/components/file-browser/now-playing/cover-dim.ts';
   import { coverUrlForSong, coverThumbUrl } from '#lib/api-client.ts';
   import { isCatalogSong, isCatalogSongId } from '#lib/catalog-song.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
@@ -274,6 +275,27 @@
     const timer = setTimeout(() => (unresolvedTimedOut = true), 8000);
     return () => clearTimeout(timer);
   });
+  let lastAnnouncedDetailAlert: string | null = null;
+  $effect(() => {
+    if (!songDetail.isOpen || r || catalog) {
+      lastAnnouncedDetailAlert = null;
+      return;
+    }
+    const alertMessage =
+      detailState === 'error'
+        ? 'Couldn’t load this song.'
+        : unresolvedTimedOut && !songsStore.isLoading
+          ? 'This song isn’t in your library view any more.'
+          : null;
+    if (alertMessage && alertMessage !== lastAnnouncedDetailAlert) {
+      liveAnnouncer.announce(alertMessage, {
+        politeness: 'assertive',
+        channel: 'song-detail-error'
+      });
+    }
+    lastAnnouncedDetailAlert = alertMessage;
+  });
+
   function retryResolve() {
     resolveAttempt += 1;
     void songsStore.loadSongs();
@@ -491,6 +513,8 @@
             load={() => import('#lib/components/file-browser/CatalogTrackPanel.svelte')}
             keepMounted={false}
             errorMessage={null}
+            errorAnnouncement="Couldn’t load this song."
+            announceChannel="song-detail-catalog-error"
           >
             {#snippet children(CatalogTrackPanelView)}
               <CatalogTrackPanelView
@@ -501,18 +525,20 @@
               />
             {/snippet}
             {#snippet fallback()}
-              <div
-                class="text-subheadline text-muted-foreground flex h-full items-center justify-center gap-2"
-              >
-                <Loader2
-                  class="size-4 animate-spin motion-reduce:animate-none"
-                  aria-hidden="true"
-                />
-                Loading track…
-              </div>
+              <SheetStatusNotice
+                kind="loading"
+                message="Loading track…"
+                announceChannel="song-detail-loading"
+                class="h-full py-0"
+                spinnerClass="motion-reduce:animate-none"
+              />
             {/snippet}
             {#snippet error(retry)}
-              <div class="flex h-full flex-col items-center justify-center gap-4 px-8 text-center">
+              <div
+                role="alert"
+                aria-live="off"
+                class="flex h-full flex-col items-center justify-center gap-4 px-8 text-center"
+              >
                 <p class="text-body text-muted-foreground max-w-xs text-balance">
                   Couldn’t load this song.
                 </p>
@@ -526,7 +552,11 @@
             {/snippet}
           </LazyOverlay>
         {:else if detailState === 'error'}
-          <div class="flex h-full flex-col items-center justify-center gap-4 px-8 text-center">
+          <div
+            role="alert"
+            aria-live="off"
+            class="flex h-full flex-col items-center justify-center gap-4 px-8 text-center"
+          >
             <p class="text-body text-muted-foreground max-w-xs text-balance">
               Couldn’t load this song.
             </p>
@@ -536,7 +566,11 @@
             </div>
           </div>
         {:else if unresolvedTimedOut && !songsStore.isLoading}
-          <div class="flex h-full flex-col items-center justify-center gap-4 px-8 text-center">
+          <div
+            role="alert"
+            aria-live="off"
+            class="flex h-full flex-col items-center justify-center gap-4 px-8 text-center"
+          >
             <p class="text-body text-muted-foreground max-w-xs text-balance">
               This song isn’t in your library view any more.
             </p>
@@ -546,11 +580,13 @@
             </div>
           </div>
         {:else}
-          <div
-            class="text-subheadline text-muted-foreground flex h-full items-center justify-center gap-2"
-          >
-            <Loader2 class="size-4 animate-spin" /> Loading track…
-          </div>
+          <SheetStatusNotice
+            kind="loading"
+            message="Loading track…"
+            announce={songDetail.isOpen}
+            announceChannel="song-detail-loading"
+            class="h-full py-0"
+          />
         {/if}
       </div>
     </DialogPrimitive.Content>

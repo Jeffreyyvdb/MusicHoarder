@@ -892,6 +892,9 @@
               active={content === 'lyrics' && (activeTrack.isInstrumental || lyricsReady)}
               load={() => import('#lib/components/file-browser/LyricsPanel.svelte')}
               keepMounted={false}
+              loadingAnnouncement="Loading lyrics…"
+              errorAnnouncement="Couldn’t load lyrics."
+              announceChannel="share-lyrics"
             >
               {#snippet children(LyricsPanelView)}
                 {#key activeTrack.id}
@@ -910,6 +913,8 @@
               {/snippet}
               {#snippet fallback()}
                 <div
+                  role="status"
+                  aria-live="off"
                   class="text-subheadline text-muted-foreground flex flex-1 items-center justify-center gap-2"
                 >
                   <Loader2 class="size-4 animate-spin" aria-hidden="true" /> Loading lyrics…
@@ -917,6 +922,8 @@
               {/snippet}
               {#snippet error(retry)}
                 <div
+                  role="alert"
+                  aria-live="off"
                   class="flex flex-1 flex-col items-center justify-center gap-3 py-8 text-center"
                 >
                   <AlertCircle class="text-destructive-text size-8" aria-hidden="true" />
@@ -929,12 +936,18 @@
             </LazyOverlay>
           {:else if lyricsLoading}
             <div
+              role="status"
+              aria-live="off"
               class="text-subheadline text-muted-foreground flex flex-1 items-center justify-center gap-2"
             >
               <Loader2 class="size-4 animate-spin" aria-hidden="true" /> Loading lyrics…
             </div>
           {:else if lyricsError}
-            <div class="flex flex-1 flex-col items-center justify-center gap-3 py-8 text-center">
+            <div
+              role="alert"
+              aria-live="off"
+              class="flex flex-1 flex-col items-center justify-center gap-3 py-8 text-center"
+            >
               <AlertCircle class="text-destructive-text size-8" aria-hidden="true" />
               <p class="text-subheadline text-muted-foreground">Couldn’t load lyrics.</p>
               <ShareButton class="h-9 px-4 pointer-coarse:h-11" onclick={retryLyrics}>
@@ -950,6 +963,9 @@
           active={(content === 'video' || content === 'lyrics-video') && activeTrack.hasVideo}
           load={() => import('#lib/components/file-browser/VideoWatchTab.svelte')}
           keepMounted={false}
+          loadingAnnouncement="Loading video…"
+          errorAnnouncement="Couldn’t load video player."
+          announceChannel="share-video"
         >
           {#snippet children(VideoWatchTabView)}
             <VideoWatchTabView
@@ -973,13 +989,19 @@
           {/snippet}
           {#snippet fallback()}
             <div
+              role="status"
+              aria-live="off"
               class="text-subheadline text-muted-foreground flex flex-1 items-center justify-center gap-2"
             >
               <Loader2 class="size-4 animate-spin" aria-hidden="true" /> Loading video…
             </div>
           {/snippet}
           {#snippet error(retry)}
-            <div class="flex flex-1 flex-col items-center justify-center gap-3 py-8 text-center">
+            <div
+              role="alert"
+              aria-live="off"
+              class="flex flex-1 flex-col items-center justify-center gap-3 py-8 text-center"
+            >
               <AlertCircle class="text-destructive-text size-8" aria-hidden="true" />
               <p class="text-subheadline text-muted-foreground">Couldn’t load video player.</p>
               <ShareButton class="h-9 px-4 pointer-coarse:h-11" onclick={retry}>Retry</ShareButton>
