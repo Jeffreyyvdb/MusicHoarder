@@ -181,7 +181,6 @@
     const key = collectionKey(c);
     setBusy(key, true);
     setBanner(null);
-    const baselineMs = Date.now();
     try {
       const res = await subscribePlaylist({
         kind: c.kind,
@@ -209,7 +208,7 @@
         });
         exportPoller.start({
           targetKeys: [key],
-          baselineMs,
+          requestedAtUtc: res.requestedAtUtc,
           mode: 'subscribe',
           existingCollections: collections
         });
@@ -267,10 +266,9 @@
   async function onRegenerate() {
     regenerating = true;
     setBanner(null);
-    const baselineMs = Date.now();
     const subscribedKeys = collections.filter((c) => c.subscribed).map(collectionKey);
     try {
-      await regenerateExportedPlaylists();
+      const { requestedAtUtc } = await regenerateExportedPlaylists();
       if (!spotifyConnected) {
         setBanner({
           type: 'success',
@@ -284,7 +282,7 @@
         });
         exportPoller.start({
           targetKeys: subscribedKeys,
-          baselineMs,
+          requestedAtUtc,
           mode: 'regenerate',
           existingCollections: collections
         });

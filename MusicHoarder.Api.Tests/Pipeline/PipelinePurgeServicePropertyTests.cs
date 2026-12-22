@@ -9,6 +9,7 @@ using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Pipeline;
+using MusicHoarder.Api.Tests.Assets;
 
 namespace MusicHoarder.Api.Tests.Pipeline;
 
@@ -86,18 +87,22 @@ public class PipelinePurgeServicePropertyTests
                 .Options,
             new FixedUser(ambient));
 
+    private static readonly Microsoft.Extensions.Options.IOptions<MusicEnricherOptions> Options =
+        Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        {
+            SourceDirectory = "/source",
+            DestinationDirectory = "/dest",
+        });
+
     private static PipelinePurgeService Service(MusicHoarderDbContext db) =>
         new(
             db,
-            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
-            {
-                SourceDirectory = "/source",
-                DestinationDirectory = "/dest",
-            }),
+            Options,
             new LibraryDestinationCleaner(new MockFileSystem()),
             new JobManager(),
             new PurgeStatusTracker(),
             new StagedSourceReleaseTracker(),
+            TestAudioAssets.Registry(Options),
             NullLogger<PipelinePurgeService>.Instance);
 
     private sealed class FixedUser(Guid id) : ICurrentUserAccessor

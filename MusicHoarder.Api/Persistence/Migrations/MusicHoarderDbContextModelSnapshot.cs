@@ -2447,6 +2447,9 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.Property<double?>("ReplayGainTrackPeak")
                     .HasColumnType("double precision");
 
+                b.Property<bool>("ReusedStoredFile")
+                    .HasColumnType("boolean");
+
                 b.Property<string>("RomanizedPlainLyrics")
                     .HasColumnType("text");
 

@@ -29,6 +29,7 @@ public static class PlaylistSyncEndpoints
                 if (!Enum.TryParse(body.Kind, ignoreCase: true, out ExportedPlaylistKind kind))
                     return Results.BadRequest(new { message = "kind must be 'LikedSongs' or 'Playlist'." });
 
+                var requestedAtUtc = DateTime.UtcNow;
                 ExportedPlaylist row;
                 try
                 {
@@ -64,7 +65,7 @@ public static class PlaylistSyncEndpoints
                     }, CancellationToken.None);
                 }
 
-                return Results.Json(new { id = row.Id, subscribed = true, queued = true }, statusCode: StatusCodes.Status202Accepted);
+                return Results.Json(new { id = row.Id, subscribed = true, queued = true, requestedAtUtc }, statusCode: StatusCodes.Status202Accepted);
             })
             .WithName("SubscribePlaylist")
             .WithSummary("Subscribe a Spotify collection (Liked Songs or a playlist) so it is mirrored to an on-disk M3U.");
@@ -86,6 +87,8 @@ public static class PlaylistSyncEndpoints
             {
                 if (!options.Value.EnablePlaylistExport)
                     return Results.Conflict(new { message = "Playlist export is disabled (MusicEnricher:EnablePlaylistExport)." });
+
+                var requestedAtUtc = DateTime.UtcNow;
 
                 // Run off the request path: a full export is dozens of sequential Spotify calls and
                 // would blow past the gateway timeout. The export service self-serializes, so a second
@@ -109,7 +112,7 @@ public static class PlaylistSyncEndpoints
                     }
                 });
 
-                return Results.Json(new { queued = true }, statusCode: StatusCodes.Status202Accepted);
+                return Results.Json(new { queued = true, requestedAtUtc }, statusCode: StatusCodes.Status202Accepted);
             })
             .WithName("RegenerateExportedPlaylists")
             .WithSummary("Re-export the on-disk M3U files for every subscribed Spotify collection.");

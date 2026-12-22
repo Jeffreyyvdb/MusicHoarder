@@ -1473,6 +1473,45 @@ describe('reactive pending transfer state', () => {
     expect(toast.error).toHaveBeenCalledWith('Couldn’t reach MusicHoarder on iPad', undefined);
   });
 
+  it('gives up on a transfer whose request never answers, and says so once', async () => {
+    const { playerStore, playbackSync } = await boot();
+    api.handlers!.onSnapshot({ session: null, devices: [phoneDevice] });
+    api.fetchPlayback.mockResolvedValue({ session: null, devices: [phoneDevice] });
+    await playerStore.startQueue(QUEUE, 0);
+    await flush(100);
+    let answer!: (id: string) => void;
+    api.sendPlaybackCommand.mockImplementationOnce(
+      () => new Promise<string>((resolve) => (answer = resolve))
+    );
+
+    playbackSync.transferTo(PHONE);
+    await flush(9_900);
+    expect(playbackSync.transferringTo).toBe(PHONE);
+    await flush(200);
+    expect(playbackSync.transferringTo).toBeNull();
+    expect(toast.error).toHaveBeenCalledTimes(1);
+
+    // The answer arrives after all, and the phone still does nothing: no second complaint.
+    answer('cmd-late');
+    await flush(6_000);
+    expect(toast.error).toHaveBeenCalledTimes(1);
+  });
+
+  it('a timer from an earlier transfer leaves a newer one to the same device alone', async () => {
+    const { playerStore, playbackSync } = await boot();
+    api.handlers!.onSnapshot({ session: null, devices: [phoneDevice] });
+    await playerStore.startQueue(QUEUE, 0);
+    await flush(100);
+    api.sendPlaybackCommand.mockImplementation(() => new Promise<string>(() => {}));
+
+    playbackSync.transferTo(PHONE);
+    await flush(8_000);
+    playbackSync.playHere();
+    playbackSync.transferTo(PHONE);
+    await flush(4_000);
+    expect(playbackSync.transferringTo).toBe(PHONE);
+  });
+
   it('clears transferringTo on HTTP error for the active target', async () => {
     const { playerStore, playbackSync } = await boot();
     api.handlers!.onSnapshot({ session: null, devices: [phoneDevice] });

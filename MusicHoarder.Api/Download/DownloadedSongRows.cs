@@ -25,11 +25,14 @@ public sealed class DownloadedSongRows(IFileScanner fileScanner, ICoverArtResolv
     /// soft-deleted one brought back, or a new one added to the context. Two requests can end at one
     /// stored file, and a library holds one row per path. An existing row takes the download's
     /// <see cref="SongMetadata.IndexedAtUtc"/>, which is what the daily download quota counts
-    /// (<see cref="Wishlist.MemberQuotas.DownloadsTodayAsync"/>). Does not save; call it under
+    /// (<see cref="Wishlist.MemberQuotas.DownloadsTodayAsync"/>). With <paramref name="reusedStoredFile"/>
+    /// nothing was downloaded: a new row is marked so, and an existing one keeps the download it already
+    /// counted as. Does not save; call it under
     /// <see cref="Assets.AudioAssetRegistry.ClaimAsync"/> and save before letting go.
     /// </summary>
     public async Task<SongMetadata> EnsureAsync(
-        MusicHoarderDbContext db, Guid ownerId, string path, SongMetadata read, CancellationToken ct)
+        MusicHoarderDbContext db, Guid ownerId, string path, SongMetadata read, CancellationToken ct,
+        bool reusedStoredFile = false)
     {
         var existing = db.Songs.Local.FirstOrDefault(s => s.OwnerUserId == ownerId && s.SourcePath == path)
             ?? await db.Songs
@@ -39,7 +42,11 @@ public sealed class DownloadedSongRows(IFileScanner fileScanner, ICoverArtResolv
         {
             existing.FileSizeBytes = read.FileSizeBytes;
             existing.LastModifiedUtc = read.LastModifiedUtc;
-            existing.IndexedAtUtc = read.IndexedAtUtc;
+            if (!reusedStoredFile)
+            {
+                existing.IndexedAtUtc = read.IndexedAtUtc;
+                existing.ReusedStoredFile = false;
+            }
             if (existing.DeletedAtUtc is null)
                 return existing;
 
@@ -54,6 +61,7 @@ public sealed class DownloadedSongRows(IFileScanner fileScanner, ICoverArtResolv
 
         read.OwnerUserId = ownerId;
         read.SourcePath = path;
+        read.ReusedStoredFile = reusedStoredFile;
         read.FileName = Path.GetFileName(path);
         read.Extension = Path.GetExtension(path).ToLowerInvariant();
         if (!read.HasCoverArt)

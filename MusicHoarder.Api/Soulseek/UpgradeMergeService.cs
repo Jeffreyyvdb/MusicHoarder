@@ -253,6 +253,10 @@ public class UpgradeMergeService(
             return;
         }
 
+        using var claim = await Assets.AudioAssetRegistry.ClaimAsync(ct);
+        if (!await assetRegistry.TryPurgeForSongAsync(db, destinationPath, provisional.Id, ct))
+            return;
+        await db.SaveChangesAsync(ct);
         try
         {
             destinationCleaner.DeleteManagedPathAndPrune(destinationPath, enricherOptions.Value.DestinationDirectory);
