@@ -43,6 +43,7 @@ public sealed partial class LyricsTimingCheckService(
     TranscriptionAudioBudget budget,
     Settings.IRuntimeSettingsService runtimeSettings,
     IOptionsMonitor<LyricsTimingOptions> options,
+    IOptions<MusicEnricherOptions> enricherOptions,
     ILogger<LyricsTimingCheckService> logger,
     BackgroundWorkStatus? status = null) : BackgroundService
 {
@@ -471,7 +472,7 @@ public sealed partial class LyricsTimingCheckService(
                 }
                 else
                 {
-                    var applied = LyricsResync.Apply(song, result, wordsStamp);
+                    var applied = LyricsResync.Apply(song, result, wordsStamp, enricherOptions.Value.StorageMode);
                     logger.LogInformation(
                         "Lyrics auto re-sync for {Track} (SongId={SongId}): {Shown}, line timing {Verdict}.",
                         song.TrackLabel,
@@ -637,7 +638,7 @@ public sealed partial class LyricsTimingCheckService(
             return;
         }
 
-        LyricsResync.Apply(song, result, wordsStamp);
+        LyricsResync.Apply(song, result, wordsStamp, enricherOptions.Value.StorageMode);
         logger.LogInformation(
             "Lyrics AI sync for {Track} (SongId={SongId}): {Outcome}.",
             song.TrackLabel,
