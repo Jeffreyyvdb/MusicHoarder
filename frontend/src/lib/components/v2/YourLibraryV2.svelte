@@ -196,7 +196,23 @@
       : undefined
   );
   const downloadedSongsItem = $derived.by(() => {
-    if (!hasDownloaded || (effectiveFilter !== 'downloaded' && effectiveFilter !== 'local')) {
+    if (!hasDownloaded) return null;
+    if (
+      effectiveFilter === null ||
+      effectiveFilter === 'playlists' ||
+      effectiveFilter === 'downloaded'
+    ) {
+      const ids = downloadsStore.readySongIds.filter((id) => songsStore.songsById.has(id));
+      if (!ids.length) return null;
+      return {
+        ...buildDownloadedSongsItem(ids, songsStore.songsById, songsStore.playStatsOf),
+        title: 'Offline Songs' as const,
+        subtitle: formatCount(ids.length, 'song'),
+        href: '/tracks?f=downloaded&offline=1' as const,
+        searchTerms: ['Offline Songs', 'Downloaded']
+      };
+    }
+    if (effectiveFilter !== 'local') {
       return null;
     }
     // Playing this collection must work offline, so a song still on its way is not part of it yet.

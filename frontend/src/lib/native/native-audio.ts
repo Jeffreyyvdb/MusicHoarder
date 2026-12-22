@@ -1,3 +1,4 @@
+import { offlineStore } from '#lib/stores/offline.svelte.ts';
 import { nativePlatform, nativePlugin, type NativePlatform, type NativePlugin } from './shell.ts';
 
 /**
@@ -707,6 +708,7 @@ const sameStream = (a: string, b: string) => a.split('?')[0] === b.split('?')[0]
 
 function absolute(url: string): string {
   try {
+    if (offlineStore.bundled) return offlineStore.mediaAddress(url);
     return new URL(url, typeof location === 'undefined' ? undefined : location.href).href;
   } catch {
     return url;

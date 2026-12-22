@@ -11,6 +11,7 @@ let mockLibrary: DownloadLibrary = {
 
 let canRetryFailed = true;
 
+vi.mock('$app/env', () => ({ browser: false, dev: false, building: false }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 vi.mock('svelte-sonner', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }));
 vi.mock('#lib/stores/songs.svelte.ts', () => ({
@@ -154,5 +155,23 @@ describe('DownloadsCard', () => {
     expect(body).toContain('could not be downloaded');
     expect(body).toContain('Sign in again');
     expect(body).not.toContain('Retry failed downloads');
+  });
+
+  it('renders Offline mode, Download lyrics, and Download music videos toggles when supported', () => {
+    vi.stubGlobal('window', {
+      Capacitor: {
+        isNativePlatform: () => true,
+        getPlatform: () => 'ios',
+        PluginHeaders: [{ name: 'Downloads', methods: [{ name: 'offlineLibrary' }] }]
+      }
+    });
+    try {
+      const { body } = render(DownloadsCard);
+      expect(body).toContain('Offline mode');
+      expect(body).toContain('Download lyrics');
+      expect(body).toContain('Download music videos');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

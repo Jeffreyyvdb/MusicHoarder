@@ -118,9 +118,9 @@ export type LibraryCollectionItem =
   | {
       kind: 'downloaded-songs';
       id: 'virtual:downloaded-songs';
-      title: 'Downloaded Songs';
+      title: 'Downloaded Songs' | 'Offline Songs';
       subtitle: string;
-      href: '/tracks?f=downloaded';
+      href: '/tracks?f=downloaded' | '/tracks?f=downloaded&offline=1';
       trackCount: number;
       songIds: readonly number[];
       isSynced: false;
@@ -636,6 +636,9 @@ function itemMatchesFilter(
   filter: LibraryFilter | null,
   downloadedCollectionIds?: ReadonlySet<string>
 ): boolean {
+  if (item.kind === 'downloaded-songs' && item.title === 'Offline Songs') {
+    return filter === null || filter === 'playlists' || filter === 'downloaded';
+  }
   if (filter === null) return item.kind !== 'downloaded-songs';
   switch (filter) {
     case 'playlists':

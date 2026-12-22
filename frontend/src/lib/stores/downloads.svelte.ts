@@ -22,6 +22,7 @@ import {
   type DownloadRequest,
   type DownloadState
 } from '#lib/native/downloads.ts';
+import { hasMethod } from '#lib/native/shell.ts';
 import { playerStore } from '#lib/stores/player.svelte.ts';
 
 export { FAVOURITES_COLLECTION_ID, PICKED_COLLECTION_ID };
@@ -339,7 +340,16 @@ function request(song: ApiSong, fallbackArtist: string): DownloadRequest {
 
 const fallbackArtistOf = (song: ApiSong) => song.albumArtist?.trim() || 'Unknown Artist';
 
+const readySongIds = $derived.by(() => {
+  const ids: number[] = [];
+  for (const [id, song] of library.songs) if (song.state === 'ready') ids.push(id);
+  return ids;
+});
+
 export const downloadsStore = {
+  get readySongIds() {
+    return readySongIds;
+  },
   /** Not reactive: the plugin is there from the page's first script or not at all. */
   get available(): boolean {
     return downloadsPlugin() !== null;
@@ -381,6 +391,15 @@ export const downloadsStore = {
     } catch (err) {
       account = null;
       if (options?.force) throw err;
+    }
+  },
+
+  restoreOffline(userId: string, saved: DownloadLibrary) {
+    account = userId;
+    applyLibrary(saved);
+    if (!listening) {
+      listening = true;
+      downloadsPlugin()?.listen('changed', handleChanged);
     }
   },
 
@@ -458,6 +477,13 @@ export const downloadsStore = {
 
   /** The account left this phone, and its music with it. */
   async forget(): Promise<void> {
+    if (account && hasMethod('Downloads', 'clearOfflineLibrary')) {
+      await downloadsPlugin()
+        ?.call('clearOfflineLibrary', {
+          owner: `${location.origin}|${account}`
+        })
+        .catch(() => {});
+    }
     await ask('removeAll').catch(() => {});
     librarySyncInFlight = null;
     applyLibrary(EMPTY_DOWNLOADS);

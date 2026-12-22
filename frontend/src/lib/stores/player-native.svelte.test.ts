@@ -138,6 +138,62 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('loading a track on the device', () => {
+  it('replaces native upcoming tracks on disconnect without reloading the current download', async () => {
+    const { playerStore } = await loadPlayer();
+    const { offlineStore } = await import('./offline.svelte');
+    const { parseDownloads } = await import('#lib/native/downloads.ts');
+    await playerStore.startQueue([song(1), song(2), song(3)]);
+    await settle();
+    offlineStore.updateReady(
+      parseDownloads({
+        songs: [
+          { id: 1, state: 'ready' },
+          { id: 3, state: 'ready' }
+        ]
+      })
+    );
+    offlineStore.disconnect(true);
+    playerStore.reconcileOfflineQueue();
+    await settle();
+    expect(device.of('loadTrack')).toHaveLength(1);
+    expect(device.last('setUpcoming').items).toMatchObject([{ url: url(3) }]);
+    playerStore.playNext();
+    await settle();
+    expect(device.last('loadTrack').url).toBe(url(3));
+    expect(device.last('setCommands')).toEqual({ next: false, previous: true });
+  });
+
+  it('loads the exact native download addresses for a mixed list in the bundled app', async () => {
+    const { playerStore } = await loadPlayer();
+    const { offlineStore } = await import('./offline.svelte');
+    const { parseDownloads } = await import('#lib/native/downloads.ts');
+    vi.stubGlobal('location', { href: 'capacitor://localhost/tracks' });
+    const streams = new Map([
+      [2, url(2) + '?format=wav'],
+      [4, url(4)]
+    ]);
+    const localCover = 'capacitor://localhost/_capacitor_file_/downloads/art/2.jpg';
+    const remoteArtwork = `${ORIGIN}/api/mh/songs/2/cover?size=512`;
+    offlineStore.enter({
+      server: ORIGIN,
+      owner: ORIGIN + '|me',
+      preferences: { lyrics: false, videos: false },
+      streams,
+      covers: new Map([[2, localCover]]),
+      artworks: new Map([[2, remoteArtwork]]),
+      artworksByCover: new Map([[localCover, remoteArtwork]])
+    });
+    offlineStore.updateReady(
+      parseDownloads({ songs: Array.from(streams.keys(), (id) => ({ id, state: 'ready' })) })
+    );
+    await playerStore.startQueue([song(1), { ...song(2), coverUrl: localCover }, song(3), song(4)]);
+    await settle();
+    expect(device.last('loadTrack').url).toBe(streams.get(2));
+    expect(device.last('loadTrack').artwork).toBe(remoteArtwork);
+    expect(device.last('setUpcoming').items).toMatchObject([{ url: streams.get(4) }]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('sends the source, its words and the play as one message, then what follows it', async () => {
     const { playerStore } = await loadPlayer();
     await playerStore.playSong(song(1), [song(1), song(2), song(3)]);

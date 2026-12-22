@@ -28,6 +28,7 @@
   import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
   import { shareSheet, shareSongTarget } from '#lib/stores/share-sheet.svelte.ts';
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
+  import { offlineStore } from '#lib/stores/offline.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { artistOf, titleOf } from '#lib/track-list-view.svelte.ts';
   import { queueSong } from '#lib/queue/queue-actions.ts';
@@ -171,7 +172,11 @@
       { label: 'Add to playlist…', icon: ListPlus, run: openAddToPlaylist }
     ];
     const download = downloadsStore.available ? downloadsStore.stateOf(song.id) : null;
-    if (downloadsStore.available && (download === null || download === 'failed')) {
+    if (
+      downloadsStore.available &&
+      !offlineStore.active &&
+      (download === null || download === 'failed')
+    ) {
       library.push({
         label: download ? 'Try download again' : 'Download',
         icon: ArrowDownToLine,
@@ -217,7 +222,9 @@
         destructive: true
       });
     }
-    return [playback, library, about].filter((group) => group.length > 0);
+    return (offlineStore.canPlay(song.id) ? [playback, library, about] : [library, about]).filter(
+      (group) => group.length > 0
+    );
   });
 </script>
 
