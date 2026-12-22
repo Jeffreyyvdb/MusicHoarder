@@ -52,7 +52,7 @@
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import FeatureSetupNotice from '#lib/components/settings/FeatureSetupNotice.svelte';
   import { sectionHref } from '#lib/components/settings/sections.ts';
-  import { filterBySearch, indexForSearch, searchTerms } from '#lib/search/match.ts';
+  import { filterRowsBySearch, type SearchEntry } from '#lib/search/match.ts';
   import { useSearchStatusAnnouncer } from '#lib/hooks/search-status-announcer.svelte.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
 
@@ -430,12 +430,19 @@
     expandedLikedMatchIds = next;
   }
 
-  const likedIndex = $derived(indexForSearch(likedSongs, (t) => [t.title, t.artist, t.album]));
-  const filteredLikedSongs = $derived(filterBySearch(likedIndex, searchTerms(likedSearchQuery)));
+  const likedSearchCache = new WeakMap<SpotifyApiTrack, SearchEntry<SpotifyApiTrack>>();
+  const filteredLikedSongs = $derived(
+    filterRowsBySearch(
+      likedSongs,
+      likedSearchQuery,
+      (t) => [t.title, t.artist, t.album],
+      likedSearchCache
+    )
+  );
 
-  const playlistIndex = $derived(indexForSearch(playlists, (p) => [p.name]));
+  const playlistSearchCache = new WeakMap<SpotifyApiPlaylist, SearchEntry<SpotifyApiPlaylist>>();
   const filteredPlaylists = $derived(
-    filterBySearch(playlistIndex, searchTerms(playlistSearchQuery))
+    filterRowsBySearch(playlists, playlistSearchQuery, (p) => [p.name], playlistSearchCache)
   );
 
   useSearchStatusAnnouncer({

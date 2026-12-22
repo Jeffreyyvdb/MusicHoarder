@@ -599,44 +599,19 @@
             <option value="library">The entire library</option>
           </select>
         </FieldRow>
-        {#if scopeOf(friend.id) === 'album'}
-          <FieldRow label="Album" for="grant-picker-{friend.id}" error={grantAlbumError[friend.id]}>
-            {#snippet control({ describedBy, invalid })}
-              <PeopleLibraryPicker
-                id="grant-picker-{friend.id}"
-                scope="album"
-                albums={sortedCatalogAlbums}
-                artists={catalogArtists}
-                grants={friend.grants}
-                loading={catalogLoading}
-                loadError={catalogError}
-                onRetry={() => void loadCatalog()}
-                selected={grantSelection[friend.id] ?? null}
-                onSelect={(selection) => {
-                  grantSelection = { ...grantSelection, [friend.id]: selection };
-                  clearGrantErrors(friend.id);
-                }}
-                onClear={() => {
-                  grantSelection = { ...grantSelection, [friend.id]: null };
-                  clearGrantErrors(friend.id);
-                }}
-                onQueryChange={() => clearGrantErrors(friend.id)}
-                {describedBy}
-                {invalid}
-                busy={grantBusy === friend.id}
-              />
-            {/snippet}
-          </FieldRow>
-        {:else if scopeOf(friend.id) === 'artist'}
+        {@const activeScope = scopeOf(friend.id)}
+        {#if activeScope !== 'library'}
           <FieldRow
-            label="Artist"
+            label={activeScope === 'album' ? 'Album' : 'Artist'}
             for="grant-picker-{friend.id}"
-            error={grantArtistError[friend.id]}
+            error={activeScope === 'album'
+              ? grantAlbumError[friend.id]
+              : grantArtistError[friend.id]}
           >
             {#snippet control({ describedBy, invalid })}
               <PeopleLibraryPicker
                 id="grant-picker-{friend.id}"
-                scope="artist"
+                scope={activeScope}
                 albums={sortedCatalogAlbums}
                 artists={catalogArtists}
                 grants={friend.grants}

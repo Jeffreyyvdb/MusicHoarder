@@ -175,9 +175,14 @@ jobs:
       # 360 since 2026-12-05: main's last six pushes ran 224-300 s (two at 299 s and 300 s), and
       # PR #870, a frontend-only change, went over at 331 s and 307 s with all 6,370 tests passing.
       # The Test step alone now runs 124-171 s, up from about 110 s on 2026-12-02.
+      # warn 360 / hard 480 since 2026-12-21: across runs 3560-3582 (n=19, warm caches), dotnet ran
+      # min 234 s, p50 263 s, p95 357 s, max 367 s (PR #1327 failed at 367 s of 360 s with an 8 s
+      # cached restore and all tests passing). Keep a soft warning at 360 s and raise the hard
+      # ceiling to 480 s to absorb runner CPU variance without blocking ci-gate.
       - uses: ./.github/actions/budget
         with:
-          seconds: 360
+          warn_seconds: 360
+          seconds: 480
 
   frontend:
     runs-on: ubuntu-latest
@@ -199,9 +204,14 @@ jobs:
       - name: Lint, type check, test and build (side by side)
         run: scripts/ci-checks.sh
 
+      # warn 90 / hard 150 since 2026-12-21: across runs 3560-3582 (n=18, warm caches), frontend ran
+      # min 57 s, p50 71.5 s, p95 88.4 s, max 91 s (PR #1321 failed at 91 s of 90 s on a
+      # non-frontend PR). Keep a soft warning at 90 s and raise the hard ceiling to 150 s to absorb
+      # runner CPU variance.
       - uses: ./.github/actions/budget
         with:
-          seconds: 90
+          warn_seconds: 90
+          seconds: 150
 
   invariants:
     # The exhaustive and state-space invariant checkers (MusicHoarder.Api.Tests/Invariants and the

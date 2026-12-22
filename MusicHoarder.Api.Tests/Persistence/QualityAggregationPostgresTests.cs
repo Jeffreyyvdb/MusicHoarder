@@ -76,6 +76,48 @@ public class QualityAggregationPostgresTests
     }
 
     [PostgresFact]
+    public async Task GetOverview_AndGetDirectories_Unscoped_MatchInMemoryPayload()
+    {
+        await using var pg = await PostgresTestDatabase.CreateAsync();
+        await SeedOverviewParityAsync(pg);
+
+        var inMemOptions = new DbContextOptionsBuilder<MusicHoarderDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options;
+        await using (var seedMem = new MusicHoarderDbContext(inMemOptions))
+            await SeedOverviewParityAsync(seedMem);
+
+        foreach (var model in new[] { CurrentModel, string.Empty })
+        {
+            var opts = Opts(model: model);
+
+            JsonObject pgOverview, memOverview, pgDirs, memDirs;
+            await using (var pgDb = pg.NewContext())
+            {
+                Assert.Null(pgDb.CurrentFilterUserId);
+                pgOverview = ToJsonObject(await QualityEndpoints.GetOverview(pgDb, opts, CancellationToken.None));
+                pgDirs = ToJsonObject(await QualityEndpoints.GetDirectories(pgDb, CancellationToken.None));
+            }
+            await using (var memDb = new MusicHoarderDbContext(inMemOptions))
+            {
+                Assert.Null(memDb.CurrentFilterUserId);
+                memOverview = ToJsonObject(await QualityEndpoints.GetOverview(memDb, opts, CancellationToken.None));
+                memDirs = ToJsonObject(await QualityEndpoints.GetDirectories(memDb, CancellationToken.None));
+            }
+
+            Assert.Equal(memOverview.ToJsonString(WebJson), pgOverview.ToJsonString(WebJson));
+            Assert.Equal(memDirs.ToJsonString(WebJson), pgDirs.ToJsonString(WebJson));
+
+            // Unscoped rollups include both Owner's and OtherUser's graded songs and directories.
+            Assert.Equal(7, pgOverview["library"]!["graded"]!.GetValue<int>());
+            var dirNames = pgDirs["directories"]!.AsArray()
+                .Select(d => d!["directory"]!.GetValue<string>())
+                .ToHashSet(StringComparer.Ordinal);
+            Assert.Contains("/music/rock", dirNames);
+            Assert.Contains("/foreign/dir", dirNames);
+        }
+    }
+
+    [PostgresFact]
     public async Task GetOverview_CapsDirectoriesAt200_WhileGetDirectories_ReturnsAll()
     {
         await using var pg = await PostgresTestDatabase.CreateAsync();
@@ -127,29 +169,52 @@ public class QualityAggregationPostgresTests
         var settings = new FakeRuntimeSettings(enabled: true);
         var fakeTime = new FixedTimeProvider(Now);
 
-        BackgroundJobSummaryDto pgSummary, memSummary;
-        BackgroundJobDetailDto pgDetail, memDetail;
-
-        await using (var pgDb = pg.NewContext())
+        async Task<BackgroundJobSummaryDto> AssertParityAsync(CurrentUser? user, IOptionsMonitor<QualityGradingOptions>? customOpts = null)
         {
-            var insight = new QualityGradingInsight(pgDb, opts, settings, new BackgroundWorkStatus(fakeTime), fakeTime);
-            pgSummary = await insight.SummarizeAsync(CancellationToken.None);
-            pgDetail = await insight.DescribeAsync(CancellationToken.None);
+            var effectiveOpts = customOpts ?? opts;
+            BackgroundJobSummaryDto pgSummary, memSummary;
+            BackgroundJobDetailDto pgDetail, memDetail;
+
+            await using (var pgDb = user is null ? pg.NewContext() : pg.NewContextFor(user))
+            {
+                var insight = new QualityGradingInsight(pgDb, effectiveOpts, settings, new BackgroundWorkStatus(fakeTime), fakeTime);
+                pgSummary = await insight.SummarizeAsync(CancellationToken.None);
+                pgDetail = await insight.DescribeAsync(CancellationToken.None);
+            }
+
+            await using (var memDb = user is null
+                ? new MusicHoarderDbContext(inMemOptions)
+                : new MusicHoarderDbContext(inMemOptions, new TestCurrentUserAccessor(user)))
+            {
+                var insight = new QualityGradingInsight(memDb, effectiveOpts, settings, new BackgroundWorkStatus(fakeTime), fakeTime);
+                memSummary = await insight.SummarizeAsync(CancellationToken.None);
+                memDetail = await insight.DescribeAsync(CancellationToken.None);
+            }
+
+            Assert.Equal(
+                JsonSerializer.Serialize(memSummary, WebJson),
+                JsonSerializer.Serialize(pgSummary, WebJson));
+            Assert.Equal(
+                JsonSerializer.Serialize(memDetail, WebJson),
+                JsonSerializer.Serialize(pgDetail, WebJson));
+            return pgSummary;
         }
 
-        await using (var memDb = new MusicHoarderDbContext(inMemOptions))
-        {
-            var insight = new QualityGradingInsight(memDb, opts, settings, new BackgroundWorkStatus(fakeTime), fakeTime);
-            memSummary = await insight.SummarizeAsync(CancellationToken.None);
-            memDetail = await insight.DescribeAsync(CancellationToken.None);
-        }
+        // Unscoped context (background / admin aggregate).
+        var unscopedSummary = await AssertParityAsync(user: null);
 
-        Assert.Equal(
-            JsonSerializer.Serialize(memSummary, WebJson),
-            JsonSerializer.Serialize(pgSummary, WebJson));
-        Assert.Equal(
-            JsonSerializer.Serialize(memDetail, WebJson),
-            JsonSerializer.Serialize(pgDetail, WebJson));
+        // Owner-scoped context: sees Owner's gradeable songs and excludes OtherUser's grades from activity/daily stats.
+        var ownerSummary = await AssertParityAsync(user: Owner);
+        Assert.Equal(10, ownerSummary.Headline.Of);
+        Assert.Equal(unscopedSummary.Trend.Sum() - 1, ownerSummary.Trend.Sum());
+
+        // OtherUser-scoped context: early-returns 0 gradeable songs while retaining OtherUser's own activity/daily stats.
+        var otherSummary = await AssertParityAsync(user: OtherUser);
+        Assert.Equal(0, otherSummary.Headline.Of);
+        Assert.Equal(1, otherSummary.Trend.Sum());
+
+        // Null currentModel: IS DISTINCT FROM @currentModel must bind typed text NULL cleanly.
+        await AssertParityAsync(user: Owner, customOpts: Opts(model: null!, apiKey: "test-key"));
     }
 
     [PostgresFact]
@@ -446,6 +511,13 @@ public class QualityAggregationPostgresTests
                 SongId = songs[9].Id, OwnerUserId = Owner.Id, Score = 100, Verdict = SongQualityVerdict.Good,
                 Summary = "solid", PromptVersion = QualityGradingPrompt.Version, Model = CurrentModel,
                 GradedAtUtc = Now.AddDays(-25),
+            },
+            // foreign: OtherUser's grade (must be excluded in Owner-scoped queries and isolated in OtherUser-scoped queries)
+            new SongQualityGrade
+            {
+                SongId = foreign.Id, OwnerUserId = OtherUser.Id, Score = 77, Verdict = SongQualityVerdict.Good,
+                Summary = "foreign", PromptVersion = QualityGradingPrompt.Version, Model = CurrentModel,
+                GradedAtUtc = Now.AddDays(-1),
             });
 
         var a1 = new CanonicalAlbum { ArtistKey = "a", AlbumKey = "al1", Status = CanonicalAlbumStatus.Fetched };

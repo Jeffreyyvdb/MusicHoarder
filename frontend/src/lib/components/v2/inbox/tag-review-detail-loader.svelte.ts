@@ -1,7 +1,6 @@
 import type { EnrichmentDetail } from '#lib/api-client.ts';
+import { createKeyedAsyncCache, formatAsyncError } from '#lib/async-resource.svelte.ts';
 import { EDITABLE_FIELDS, type EditableFieldKey } from '#lib/review-helpers.ts';
-import { untrack } from 'svelte';
-import { SvelteSet } from 'svelte/reactivity';
 
 const DEFAULT_DETAIL_ERROR = "MusicHoarder couldn't load enrichment details for this track.";
 
@@ -9,13 +8,7 @@ export type MetadataEdits = Partial<Record<EditableFieldKey, string>>;
 export type DirtyFields = Partial<Record<EditableFieldKey, true>>;
 
 export function formatTagReviewDetailError(reason: unknown): string {
-  if (reason instanceof Error && reason.message.trim().length > 0) {
-    return reason.message.trim();
-  }
-  if (typeof reason === 'string' && reason.trim().length > 0) {
-    return reason.trim();
-  }
-  return DEFAULT_DETAIL_ERROR;
+  return formatAsyncError(reason, DEFAULT_DETAIL_ERROR);
 }
 
 /**
@@ -65,61 +58,19 @@ export interface TagReviewDetailLoader {
 export function createTagReviewDetailLoader(
   options: TagReviewDetailLoaderOptions
 ): TagReviewDetailLoader {
-  let details = $state<Record<number, EnrichmentDetail>>({});
-  let detailErrors = $state<Record<number, string>>({});
-  const loadingIds = new SvelteSet<number>();
-  let generation = 0;
-
-  async function loadDetail(id: number): Promise<void> {
-    if (loadingIds.has(id)) return;
-    const reqGen = generation;
-    loadingIds.add(id);
-    try {
-      const detail = await options.fetchEnrichmentDetail(id);
-      if (generation !== reqGen) return;
-      details = { ...details, [id]: detail };
-      if (id in detailErrors) {
-        const { [id]: _cleared, ...rest } = detailErrors;
-        detailErrors = rest;
-      }
-      options.onSuccess?.(id, detail);
-    } catch (reason) {
-      if (generation !== reqGen) return;
-      const message = formatTagReviewDetailError(reason);
-      detailErrors = { ...detailErrors, [id]: message };
-      options.onError?.(id, message);
-    } finally {
-      if (generation === reqGen) {
-        loadingIds.delete(id);
-      }
-    }
-  }
+  const cache = createKeyedAsyncCache<number, EnrichmentDetail>({
+    fetcher: options.fetchEnrichmentDetail,
+    fallbackError: DEFAULT_DETAIL_ERROR,
+    onSuccess: options.onSuccess,
+    onError: options.onError
+  });
 
   return {
-    detailOf(id) {
-      return id != null ? (details[id] ?? null) : null;
-    },
-    errorOf(id) {
-      return id != null ? (detailErrors[id] ?? null) : null;
-    },
-    isLoading(id) {
-      return id != null ? loadingIds.has(id) && !details[id] : false;
-    },
-    ensureLoaded(id) {
-      if (id == null) return;
-      untrack(() => {
-        if (details[id] || detailErrors[id] || loadingIds.has(id)) return;
-        void loadDetail(id);
-      });
-    },
-    retry(id) {
-      return loadDetail(id);
-    },
-    reset() {
-      generation += 1;
-      details = {};
-      detailErrors = {};
-      loadingIds.clear();
-    }
+    detailOf: (id) => cache.valueOf(id),
+    errorOf: (id) => cache.errorOf(id),
+    isLoading: (id) => cache.isLoading(id),
+    ensureLoaded: (id) => cache.ensureLoaded(id),
+    retry: (id) => cache.retry(id),
+    reset: () => cache.reset()
   };
 }
