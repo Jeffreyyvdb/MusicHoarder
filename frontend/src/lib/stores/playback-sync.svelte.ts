@@ -1246,9 +1246,6 @@ export const playbackSync = {
   get isRemote() {
     return showing && mode === 'remote';
   },
-  get deviceName() {
-    return deviceName;
-  },
   /** What kind of device holds the session (for its icon); 'unknown' when it is not listed. */
   get activeKind(): DeviceKind {
     return activeDevice?.kind ?? 'unknown';

@@ -96,9 +96,6 @@ export const storageUsage = {
   get error() {
     return error;
   },
-  get loaded() {
-    return loaded;
-  },
   get dialogOpen() {
     return dialogOpen;
   },

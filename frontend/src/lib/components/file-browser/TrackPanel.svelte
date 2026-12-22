@@ -1,7 +1,6 @@
 <script lang="ts">
   import {
     AlertCircle,
-    ChevronRight,
     Info,
     ListMusic,
     Loader2,
@@ -21,11 +20,11 @@
   import type { VideoHousing } from '#lib/components/file-browser/VideoWatchTab.svelte';
   import { skinHousing } from '#lib/hardware/hardware-mode.svelte.ts';
   import AirPlayButton from '#lib/components/file-browser/now-playing/AirPlayButton.svelte';
-  import NowPlayingLayout, {
-    type QueuePreviewEntry
-  } from '#lib/components/file-browser/now-playing/NowPlayingLayout.svelte';
+  import NowPlayingLayout from '#lib/components/file-browser/now-playing/NowPlayingLayout.svelte';
   import NowPlayingModeButton from '#lib/components/file-browser/now-playing/NowPlayingModeButton.svelte';
   import NowPlayingMoreMenu from '#lib/components/file-browser/now-playing/NowPlayingMoreMenu.svelte';
+  import NowPlayingSourceLink from '#lib/components/file-browser/now-playing/NowPlayingSourceLink.svelte';
+  import { buildQueuePreview } from '#lib/components/file-browser/now-playing/queue-preview.ts';
   import ActionSheet from '#lib/components/file-browser/now-playing/ActionSheet.svelte';
   import {
     lyricsAvailability,
@@ -285,12 +284,23 @@
       );
   }
 
-  async function recheckLyrics() {
+  async function recheckLyrics(): Promise<boolean> {
     const id = song.id;
-    await lrclibDoc.recheck();
-    if (song.id !== id) return;
-    if (lrclibDoc.hasAny) toggleMode('lyrics');
-    else toast('Still no lyrics found for this track');
+    const outcome = await lrclibDoc.recheck();
+    if (song.id !== id || outcome.status === 'skipped') return true;
+    if (outcome.status === 'error') {
+      toast.error(
+        outcome.message,
+        outcome.retryable ? { description: 'Try again in a moment.' } : undefined
+      );
+      return false;
+    }
+    if (outcome.status === 'updated' || lrclibDoc.hasAny) {
+      toggleMode('lyrics');
+      return true;
+    }
+    toast('Still no lyrics found for this track');
+    return true;
   }
 
   async function findVideo(): Promise<boolean> {
@@ -369,7 +379,7 @@
         : 'Lyrics are added automatically once the track is matched.'
   );
   const lyricsOfferActions = $derived([
-    { label: 'Search for lyrics again', onAction: () => void recheckLyrics() },
+    { label: 'Search for lyrics again', onAction: recheckLyrics },
     // Picking it here is the confirmation: a second sheet would ask the same question again.
     ...(ai.canEnhance ? [{ label: ai.enhanceLabel, onAction: startEnhance }] : [])
   ]);
@@ -498,16 +508,14 @@
     return null;
   });
 
-  const queuePreview = $derived<QueuePreviewEntry[]>(
-    isCurrentlyLoaded && queueAvailable
-      ? playerStore.upNext.slice(0, wide.current ? 5 : 3).map((entry, index) => ({
-          id: entry.id,
-          title: entry.title,
-          artist: entry.artist,
-          durationSeconds: songsStore.songsById.get(entry.id)?.durationSeconds,
-          onSelect: () => playerStore.skipToInQueue(index)
-        }))
-      : []
+  const queuePreview = $derived(
+    buildQueuePreview({
+      enabled: isCurrentlyLoaded && queueAvailable,
+      wide: wide.current,
+      upNext: playerStore.upNext,
+      durationOf: (id) => songsStore.songsById.get(id)?.durationSeconds,
+      onSelect: (index) => playerStore.skipToInQueue(index)
+    })
   );
 </script>
 
@@ -531,6 +539,7 @@
     album={{ title: album.title, artist: album.artist }}
     {isOwner}
     isCurrent={isCurrentlyLoaded}
+    isLyricsVisible={content === 'lyrics'}
     {ai}
     {viewerDoc}
     {lrclibDoc}
@@ -894,22 +903,7 @@
 {/snippet}
 
 {#snippet sourceLink()}
-  {#if playbackSource}
-    <div class="flex min-w-0 flex-1 justify-center">
-      <a
-        href={playbackSource.href}
-        onclick={onClose}
-        data-drag-ignore
-        class="text-subheadline focus-visible:ring-ring inline-flex min-h-11 min-w-0 items-center gap-1 rounded-lg px-3 font-semibold focus-visible:ring-2 focus-visible:outline-hidden pointer-fine:hover:underline"
-        aria-label={`Started from ${playbackSource.label}. Open source`}
-      >
-        <span class="truncate">{playbackSource.label}</span>
-        <ChevronRight class="text-muted-foreground size-3.5 shrink-0" />
-      </a>
-    </div>
-  {:else}
-    <div class="flex-1"></div>
-  {/if}
+  <NowPlayingSourceLink source={playbackSource} onNavigate={onClose} />
 {/snippet}
 
 <NowPlayingLayout

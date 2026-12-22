@@ -20,6 +20,7 @@
   import { toast } from 'svelte-sonner';
   import type { LongPressPoint } from '#lib/actions/long-press.ts';
   import LazyOverlay from '#lib/components/LazyOverlay.svelte';
+  import RemoveDownloadDialog from '#lib/components/v2/RemoveDownloadDialog.svelte';
   import { RowActionMenuShell, type RowAction } from '#lib/components/ui/row-action-menu/index.ts';
   import { albumKeyForSong, type ApiSong } from '#lib/api-client.ts';
   import { isAdmin } from '#lib/auth/capabilities.ts';
@@ -39,8 +40,8 @@
   //   1. Play · Play next · Add to queue (a row's swipe right is the twin of the last)
   //   2. Add to / Remove from favourites · Add to playlist… · Download (iPhone app) · Go to album ·
   //      Go to artist
-  //   3. Song info · Share… · Remove from playlist (playlist page) · Report wrong download…
-  //      (owner, downloaded track)
+  //   3. Song info · Share… · Remove from playlist (playlist page) · Remove download (iPhone app,
+  //      when downloaded/queued/failed) · Report wrong download… (owner, downloaded track)
   type Props = {
     song: ApiSong;
     /**
@@ -112,6 +113,13 @@
     reportOpen = true;
   }
 
+  let removeDownloadMounted = $state(false);
+  let removeDownloadOpen = $state(false);
+  function openRemoveDownload() {
+    removeDownloadMounted = true;
+    removeDownloadOpen = true;
+  }
+
   async function toggleLike() {
     try {
       await songsStore.toggleLike(song.id);
@@ -122,19 +130,23 @@
     }
   }
 
-  async function changeDownload(change: 'keep' | 'remove') {
+  async function keepDownload() {
     try {
-      if (change === 'keep') {
-        await downloadsStore.keepSong(song);
-        const waitsForWifi = downloadsStore.library.waitsForWifi;
-        toast(waitsForWifi ? `Queued ${title}` : `Downloading ${title}`, {
-          description: waitsForWifi
-            ? 'Waiting for Wi-Fi to download.'
-            : `${formatBytesShort(downloadsStore.sizeOf([song]))}, over Wi-Fi only.`
-        });
-      } else {
-        await downloadsStore.removeSong(song.id);
-      }
+      await downloadsStore.keepSong(song);
+      const waitsForWifi = downloadsStore.library.waitsForWifi;
+      toast(waitsForWifi ? `Queued ${title}` : `Downloading ${title}`, {
+        description: waitsForWifi
+          ? 'Waiting for Wi-Fi to download.'
+          : `${formatBytesShort(downloadsStore.sizeOf([song]))}, over Wi-Fi only.`
+      });
+    } catch {
+      toast.error('Couldn’t change your downloads');
+    }
+  }
+
+  async function confirmRemoveDownload() {
+    try {
+      await downloadsStore.removeSong(song.id);
     } catch {
       toast.error('Couldn’t change your downloads');
     }
@@ -158,22 +170,13 @@
         : { label: 'Add to favourites', icon: Heart, run: toggleLike },
       { label: 'Add to playlist…', icon: ListPlus, run: openAddToPlaylist }
     ];
-    if (downloadsStore.available) {
-      const download = downloadsStore.stateOf(song.id);
-      if (download === null || download === 'failed') {
-        library.push({
-          label: download ? 'Try download again' : 'Download',
-          icon: ArrowDownToLine,
-          run: () => changeDownload('keep')
-        });
-      }
-      if (download) {
-        library.push({
-          label: 'Remove download',
-          icon: Trash2,
-          run: () => changeDownload('remove')
-        });
-      }
+    const download = downloadsStore.available ? downloadsStore.stateOf(song.id) : null;
+    if (downloadsStore.available && (download === null || download === 'failed')) {
+      library.push({
+        label: download ? 'Try download again' : 'Download',
+        icon: ArrowDownToLine,
+        run: () => void keepDownload()
+      });
     }
     if (showAlbum && albumHref) {
       const href = albumHref;
@@ -195,6 +198,14 @@
         label: 'Remove from playlist',
         icon: ListMinus,
         run: onremove,
+        destructive: true
+      });
+    }
+    if (download) {
+      about.push({
+        label: 'Remove download',
+        icon: Trash2,
+        run: openRemoveDownload,
         destructive: true
       });
     }
@@ -220,6 +231,15 @@
   sheetDescription={[artistOf(song), song.album].filter(Boolean).join(' · ')}
   {onCloseAutoFocus}
 />
+
+{#if downloadsStore.available && removeDownloadMounted}
+  <RemoveDownloadDialog
+    bind:open={removeDownloadOpen}
+    songId={song.id}
+    songTitle={title}
+    onconfirm={confirmRemoveDownload}
+  />
+{/if}
 
 <LazyOverlay
   active={playlistOpen}

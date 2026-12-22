@@ -191,8 +191,9 @@
     </PageToolbarV2>
 
     <div class="mx-auto flex w-full max-w-6xl flex-col gap-7 pt-2 pb-8 md:gap-6 md:px-7 md:pt-6">
-      {#if error}
+      {#if error && !data}
         <LoadErrorState
+          variant="row"
           title="Couldn't load stats"
           detail={error}
           onRetry={load}
@@ -213,225 +214,242 @@
             {/each}
           </GroupedList.Section>
         </SkeletonRegion>
-      {:else if empty}
-        <div class="mx-auto max-w-md px-6 py-14 text-center">
-          <p class="text-headline md:text-sm md:font-medium">Nothing indexed yet</p>
-          <p class="text-callout text-muted-foreground mt-1 md:text-sm">
-            Run a scan and let the pipeline enrich and build your library — this page fills in as
-            songs flow through.
-          </p>
-        </div>
       {:else if data}
-        <!-- ── Highlights ── A phone reads them as rows with the figure trailing; a desktop lays
+        {#if error}
+          <LoadErrorState
+            variant="banner"
+            title="Couldn't refresh stats"
+            detail={error}
+            onRetry={load}
+            retrying={loading}
+          />
+        {/if}
+
+        {#if empty}
+          <div class="mx-auto max-w-md px-6 py-14 text-center">
+            <p class="text-headline md:text-sm md:font-medium">Nothing indexed yet</p>
+            <p class="text-callout text-muted-foreground mt-1 md:text-sm">
+              Run a scan and let the pipeline enrich and build your library — this page fills in as
+              songs flow through.
+            </p>
+          </div>
+        {:else}
+          <!-- ── Highlights ── A phone reads them as rows with the figure trailing; a desktop lays
              the same four out as tiles. -->
-        <GroupedList.Section headingLevel={2} header="Highlights" class="md:hidden">
-          {#each highlights as h (h.label)}
-            <GroupedList.Row icon={h.icon} label={h.label} sublabel={h.sub}>
-              {#if h.pct != null}{@render bar(h.pct)}{/if}
-              {#snippet trailing()}
-                <span class="text-title-3 tabular-nums">{h.value}</span>
-              {/snippet}
-            </GroupedList.Row>
-          {/each}
-        </GroupedList.Section>
-        <section aria-label="Highlights" class="hidden grid-cols-2 gap-4 md:grid lg:grid-cols-4">
-          {#each highlights as h (h.label)}
-            {@const Icon = h.icon}
-            <div class="bg-card flex flex-col gap-2 rounded-xl p-4">
-              <div class="flex items-center gap-2.5">
-                <span
-                  class="bg-muted text-foreground grid size-[29px] place-items-center rounded-[7px]"
-                >
-                  <Icon class="size-[18px]" aria-hidden="true" />
-                </span>
-                <span class="text-nav font-medium">{h.label}</span>
-              </div>
-              <div class="text-3xl leading-none font-semibold tabular-nums">{h.value}</div>
-              <div class="text-muted-foreground text-xs">{h.sub}</div>
-              {#if h.pct != null}{@render bar(h.pct)}{/if}
-            </div>
-          {/each}
-        </section>
-
-        <!-- The remaining sections flow in balanced columns on a desktop (CSS columns, so a short
-             section never leaves a hole beside a tall one). -->
-        <div
-          class="flex flex-col gap-7 md:block md:columns-2 md:gap-6 md:*:mb-6 md:*:break-inside-avoid xl:columns-3"
-        >
-          <GroupedList.Section
-            headingLevel={2}
-            header="Pipeline funnel"
-            footer="How far your source files travel: indexed → fingerprinted → matched → written to the destination library."
-          >
-            {#each data.funnel as s (s.stage)}
-              {@render barRow(s.stage, `${fmt(s.count)} · ${pctLabel(s.pct)}`, s.pct)}
-            {/each}
-          </GroupedList.Section>
-
-          <GroupedList.Section
-            headingLevel={2}
-            header="Spotify wishlist journey"
-            footer={`${fmt(data.wishlist.all.total)} tracks wishlisted across ${data.wishlist.sources} source${data.wishlist.sources === 1 ? '' : 's'}.`}
-          >
-            {#each data.wishlist.funnel as s (s.stage)}
-              {@render barRow(s.stage, `${fmt(s.count)} · ${pctLabel(s.pct)}`, s.pct)}
-            {/each}
-            {#if data.wishlist.statusBreakdown.some((s) => s.count > 0)}
-              <div class="flex flex-wrap gap-1.5 px-4 py-3">
-                {#each data.wishlist.statusBreakdown.filter((s) => s.count > 0) as s (s.status)}
-                  <Badge variant="secondary" class="text-footnote md:text-nav-xs">
-                    {s.status} <span class="font-semibold tabular-nums">{fmt(s.count)}</span>
-                  </Badge>
-                {/each}
-              </div>
-            {/if}
-          </GroupedList.Section>
-
-          <GroupedList.Section
-            headingLevel={2}
-            header="Metadata coverage"
-            footer="ISRC is the standard recording code used to match tracks across music databases."
-          >
-            {@render barRow(
-              'Cover art',
-              `${fmt(data.covers.builtWithCover)} of ${fmt(data.covers.builtTracks)} · ${pctLabel(data.covers.coveragePct)}`,
-              data.covers.coveragePct
-            )}
-            {@render barRow(
-              'Lyrics',
-              `${fmt(data.lyrics.builtWithLyrics)} of ${fmt(data.lyrics.builtTracks)} · ${pctLabel(data.lyrics.coveragePct)}`,
-              data.lyrics.coveragePct
-            )}
-            {@render barRow(
-              'Fingerprint',
-              `${fmt(data.quality.coverage.fingerprint.count)} · ${pctLabel(data.quality.coverage.fingerprint.pct)}`,
-              data.quality.coverage.fingerprint.pct
-            )}
-            {@render barRow(
-              'MusicBrainz',
-              `${fmt(data.quality.coverage.musicBrainz.count)} · ${pctLabel(data.quality.coverage.musicBrainz.pct)}`,
-              data.quality.coverage.musicBrainz.pct
-            )}
-            {@render barRow(
-              'Spotify ID',
-              `${fmt(data.quality.coverage.spotify.count)} · ${pctLabel(data.quality.coverage.spotify.pct)}`,
-              data.quality.coverage.spotify.pct
-            )}
-            {@render barRow(
-              'Recording code (ISRC)',
-              `${fmt(data.quality.coverage.isrc.count)} · ${pctLabel(data.quality.coverage.isrc.pct)}`,
-              data.quality.coverage.isrc.pct
-            )}
-          </GroupedList.Section>
-
-          <GroupedList.Section headingLevel={2} header="Top artists">
-            {#if data.top.artists.length === 0}
-              <p class="text-body text-muted-foreground px-4 py-4 md:text-sm">
-                No built tracks yet.
-              </p>
-            {:else}
-              {@const max = maxOf(data.top.artists)}
-              {#each data.top.artists as a (a.name)}
-                {@render barRow(a.name, fmt(a.tracks), (a.tracks / max) * 100)}
-              {/each}
-            {/if}
-          </GroupedList.Section>
-
-          <GroupedList.Section headingLevel={2} header="Biggest albums">
-            {#if data.top.albums.length === 0}
-              <p class="text-body text-muted-foreground px-4 py-4 md:text-sm">
-                No built tracks yet.
-              </p>
-            {:else}
-              {@const max = maxOf(data.top.albums)}
-              {#each data.top.albums as al (al.artist + '—' + al.album)}
-                {@render barRow(al.album, fmt(al.tracks), (al.tracks / max) * 100)}
-              {/each}
-            {/if}
-          </GroupedList.Section>
-
-          <GroupedList.Section
-            headingLevel={2}
-            header="Library totals"
-            footer={`Indexed between ${fmtDate(data.totals.oldestIndexedUtc)} and ${fmtDate(data.totals.newestIndexedUtc)}.`}
-          >
-            <GroupedList.Row label="Tracks" value={fmt(data.totals.builtTracks)} />
-            <GroupedList.Row label="Artists" value={fmt(data.totals.distinctArtists)} />
-            <GroupedList.Row label="Albums" value={fmt(data.totals.distinctAlbums)} />
-            <GroupedList.Row
-              label="Hours of music"
-              value={fmt(Math.round(data.totals.totalHours))}
-            />
-            <GroupedList.Row label="On disk" value={`${data.totals.totalGiB} GiB`} />
-            <GroupedList.Row label="Duplicates" value={fmt(data.totals.duplicates)} />
-          </GroupedList.Section>
-
-          <GroupedList.Section headingLevel={2} header="By format">
-            {#if data.totals.byFormat.length === 0}
-              <p class="text-body text-muted-foreground px-4 py-4 md:text-sm">No files indexed.</p>
-            {:else}
-              {@const max = maxOf(data.totals.byFormat)}
-              {#each data.totals.byFormat.slice(0, 6) as f (f.format)}
-                {@render barRow(f.format.toUpperCase(), fmt(f.count), (f.count / max) * 100)}
-              {/each}
-            {/if}
-          </GroupedList.Section>
-
-          <!-- Enrichment quality: a status chart, so its bar and legend use the status tokens and
-               every colour sits beside its word. -->
-          <GroupedList.Section headingLevel={2} header="Match status">
-            <div class="px-4 pt-3 pb-1">
-              <div class="bg-muted flex h-2 gap-px overflow-hidden rounded-full" aria-hidden="true">
-                {#each data.quality.enrichment.filter((s) => s.count > 0) as s (s.status)}
-                  <div
-                    class={enrichColor(s.status)}
-                    style="width: {(s.count / enrichTotal) * 100}%"
-                  ></div>
-                {/each}
-              </div>
-            </div>
-            {#each data.quality.enrichment as s (s.status)}
-              <GroupedList.Row label={statusLabel(s.status)} value={fmt(s.count)}>
-                {#snippet leading()}
-                  <span class="flex w-3 justify-center" aria-hidden="true">
-                    <span class="size-2 rounded-full {enrichColor(s.status)}"></span>
-                  </span>
+          <GroupedList.Section headingLevel={2} header="Highlights" class="md:hidden">
+            {#each highlights as h (h.label)}
+              <GroupedList.Row icon={h.icon} label={h.label} sublabel={h.sub}>
+                {#if h.pct != null}{@render bar(h.pct)}{/if}
+                {#snippet trailing()}
+                  <span class="text-title-3 tabular-nums">{h.value}</span>
                 {/snippet}
               </GroupedList.Row>
             {/each}
           </GroupedList.Section>
-
-          <GroupedList.Section headingLevel={2} header="Match confidence">
-            {#each data.quality.confidence as c (c.bucket)}
-              {@render barRow(c.bucket, fmt(c.count), (c.count / confMax) * 100)}
+          <section aria-label="Highlights" class="hidden grid-cols-2 gap-4 md:grid lg:grid-cols-4">
+            {#each highlights as h (h.label)}
+              {@const Icon = h.icon}
+              <div class="bg-card flex flex-col gap-2 rounded-xl p-4">
+                <div class="flex items-center gap-2.5">
+                  <span
+                    class="bg-muted text-foreground grid size-[29px] place-items-center rounded-[7px]"
+                  >
+                    <Icon class="size-[18px]" aria-hidden="true" />
+                  </span>
+                  <span class="text-nav font-medium">{h.label}</span>
+                </div>
+                <div class="text-3xl leading-none font-semibold tabular-nums">{h.value}</div>
+                <div class="text-muted-foreground text-xs">{h.sub}</div>
+                {#if h.pct != null}{@render bar(h.pct)}{/if}
+              </div>
             {/each}
-            <GroupedList.Row label="Manually approved" value={fmt(data.quality.manualApprovals)}>
-              {#snippet leading()}
-                <CircleCheck class="text-primary size-5" aria-hidden="true" />
-              {/snippet}
-            </GroupedList.Row>
-          </GroupedList.Section>
+          </section>
 
-          <GroupedList.Section headingLevel={2} header="Matches by provider">
-            {#if data.quality.byProvider.length === 0}
-              <p class="text-body text-muted-foreground px-4 py-4 md:text-sm">
-                No provider attempts yet.
-              </p>
-            {:else}
-              {@const pmax = Math.max(1, ...data.quality.byProvider.map((p) => p.matched))}
-              {#each data.quality.byProvider as p (p.provider)}
-                {@render barRow(p.provider, fmt(p.matched), (p.matched / pmax) * 100)}
+          <!-- The remaining sections flow in balanced columns on a desktop (CSS columns, so a short
+             section never leaves a hole beside a tall one). -->
+          <div
+            class="flex flex-col gap-7 md:block md:columns-2 md:gap-6 md:*:mb-6 md:*:break-inside-avoid xl:columns-3"
+          >
+            <GroupedList.Section
+              headingLevel={2}
+              header="Pipeline funnel"
+              footer="How far your source files travel: indexed → fingerprinted → matched → written to the destination library."
+            >
+              {#each data.funnel as s (s.stage)}
+                {@render barRow(s.stage, `${fmt(s.count)} · ${pctLabel(s.pct)}`, s.pct)}
               {/each}
-            {/if}
-          </GroupedList.Section>
-        </div>
+            </GroupedList.Section>
 
-        <p
-          class="text-footnote text-muted-foreground flex items-center gap-1.5 px-8 md:px-4 md:text-xs"
-        >
-          <Disc3 class="size-3.5 shrink-0" aria-hidden="true" />
-          Cover and lyrics counts reflect what MusicHoarder wrote to your destination library.
-        </p>
+            <GroupedList.Section
+              headingLevel={2}
+              header="Spotify wishlist journey"
+              footer={`${fmt(data.wishlist.all.total)} tracks wishlisted across ${data.wishlist.sources} source${data.wishlist.sources === 1 ? '' : 's'}.`}
+            >
+              {#each data.wishlist.funnel as s (s.stage)}
+                {@render barRow(s.stage, `${fmt(s.count)} · ${pctLabel(s.pct)}`, s.pct)}
+              {/each}
+              {#if data.wishlist.statusBreakdown.some((s) => s.count > 0)}
+                <div class="flex flex-wrap gap-1.5 px-4 py-3">
+                  {#each data.wishlist.statusBreakdown.filter((s) => s.count > 0) as s (s.status)}
+                    <Badge variant="secondary" class="text-footnote md:text-nav-xs">
+                      {s.status} <span class="font-semibold tabular-nums">{fmt(s.count)}</span>
+                    </Badge>
+                  {/each}
+                </div>
+              {/if}
+            </GroupedList.Section>
+
+            <GroupedList.Section
+              headingLevel={2}
+              header="Metadata coverage"
+              footer="ISRC is the standard recording code used to match tracks across music databases."
+            >
+              {@render barRow(
+                'Cover art',
+                `${fmt(data.covers.builtWithCover)} of ${fmt(data.covers.builtTracks)} · ${pctLabel(data.covers.coveragePct)}`,
+                data.covers.coveragePct
+              )}
+              {@render barRow(
+                'Lyrics',
+                `${fmt(data.lyrics.builtWithLyrics)} of ${fmt(data.lyrics.builtTracks)} · ${pctLabel(data.lyrics.coveragePct)}`,
+                data.lyrics.coveragePct
+              )}
+              {@render barRow(
+                'Fingerprint',
+                `${fmt(data.quality.coverage.fingerprint.count)} · ${pctLabel(data.quality.coverage.fingerprint.pct)}`,
+                data.quality.coverage.fingerprint.pct
+              )}
+              {@render barRow(
+                'MusicBrainz',
+                `${fmt(data.quality.coverage.musicBrainz.count)} · ${pctLabel(data.quality.coverage.musicBrainz.pct)}`,
+                data.quality.coverage.musicBrainz.pct
+              )}
+              {@render barRow(
+                'Spotify ID',
+                `${fmt(data.quality.coverage.spotify.count)} · ${pctLabel(data.quality.coverage.spotify.pct)}`,
+                data.quality.coverage.spotify.pct
+              )}
+              {@render barRow(
+                'Recording code (ISRC)',
+                `${fmt(data.quality.coverage.isrc.count)} · ${pctLabel(data.quality.coverage.isrc.pct)}`,
+                data.quality.coverage.isrc.pct
+              )}
+            </GroupedList.Section>
+
+            <GroupedList.Section headingLevel={2} header="Top artists">
+              {#if data.top.artists.length === 0}
+                <p class="text-body text-muted-foreground px-4 py-4 md:text-sm">
+                  No built tracks yet.
+                </p>
+              {:else}
+                {@const max = maxOf(data.top.artists)}
+                {#each data.top.artists as a (a.name)}
+                  {@render barRow(a.name, fmt(a.tracks), (a.tracks / max) * 100)}
+                {/each}
+              {/if}
+            </GroupedList.Section>
+
+            <GroupedList.Section headingLevel={2} header="Biggest albums">
+              {#if data.top.albums.length === 0}
+                <p class="text-body text-muted-foreground px-4 py-4 md:text-sm">
+                  No built tracks yet.
+                </p>
+              {:else}
+                {@const max = maxOf(data.top.albums)}
+                {#each data.top.albums as al (al.artist + '—' + al.album)}
+                  {@render barRow(al.album, fmt(al.tracks), (al.tracks / max) * 100)}
+                {/each}
+              {/if}
+            </GroupedList.Section>
+
+            <GroupedList.Section
+              headingLevel={2}
+              header="Library totals"
+              footer={`Indexed between ${fmtDate(data.totals.oldestIndexedUtc)} and ${fmtDate(data.totals.newestIndexedUtc)}.`}
+            >
+              <GroupedList.Row label="Tracks" value={fmt(data.totals.builtTracks)} />
+              <GroupedList.Row label="Artists" value={fmt(data.totals.distinctArtists)} />
+              <GroupedList.Row label="Albums" value={fmt(data.totals.distinctAlbums)} />
+              <GroupedList.Row
+                label="Hours of music"
+                value={fmt(Math.round(data.totals.totalHours))}
+              />
+              <GroupedList.Row label="On disk" value={`${data.totals.totalGiB} GiB`} />
+              <GroupedList.Row label="Duplicates" value={fmt(data.totals.duplicates)} />
+            </GroupedList.Section>
+
+            <GroupedList.Section headingLevel={2} header="By format">
+              {#if data.totals.byFormat.length === 0}
+                <p class="text-body text-muted-foreground px-4 py-4 md:text-sm">
+                  No files indexed.
+                </p>
+              {:else}
+                {@const max = maxOf(data.totals.byFormat)}
+                {#each data.totals.byFormat.slice(0, 6) as f (f.format)}
+                  {@render barRow(f.format.toUpperCase(), fmt(f.count), (f.count / max) * 100)}
+                {/each}
+              {/if}
+            </GroupedList.Section>
+
+            <!-- Enrichment quality: a status chart, so its bar and legend use the status tokens and
+               every colour sits beside its word. -->
+            <GroupedList.Section headingLevel={2} header="Match status">
+              <div class="px-4 pt-3 pb-1">
+                <div
+                  class="bg-muted flex h-2 gap-px overflow-hidden rounded-full"
+                  aria-hidden="true"
+                >
+                  {#each data.quality.enrichment.filter((s) => s.count > 0) as s (s.status)}
+                    <div
+                      class={enrichColor(s.status)}
+                      style="width: {(s.count / enrichTotal) * 100}%"
+                    ></div>
+                  {/each}
+                </div>
+              </div>
+              {#each data.quality.enrichment as s (s.status)}
+                <GroupedList.Row label={statusLabel(s.status)} value={fmt(s.count)}>
+                  {#snippet leading()}
+                    <span class="flex w-3 justify-center" aria-hidden="true">
+                      <span class="size-2 rounded-full {enrichColor(s.status)}"></span>
+                    </span>
+                  {/snippet}
+                </GroupedList.Row>
+              {/each}
+            </GroupedList.Section>
+
+            <GroupedList.Section headingLevel={2} header="Match confidence">
+              {#each data.quality.confidence as c (c.bucket)}
+                {@render barRow(c.bucket, fmt(c.count), (c.count / confMax) * 100)}
+              {/each}
+              <GroupedList.Row label="Manually approved" value={fmt(data.quality.manualApprovals)}>
+                {#snippet leading()}
+                  <CircleCheck class="text-primary size-5" aria-hidden="true" />
+                {/snippet}
+              </GroupedList.Row>
+            </GroupedList.Section>
+
+            <GroupedList.Section headingLevel={2} header="Matches by provider">
+              {#if data.quality.byProvider.length === 0}
+                <p class="text-body text-muted-foreground px-4 py-4 md:text-sm">
+                  No provider attempts yet.
+                </p>
+              {:else}
+                {@const pmax = Math.max(1, ...data.quality.byProvider.map((p) => p.matched))}
+                {#each data.quality.byProvider as p (p.provider)}
+                  {@render barRow(p.provider, fmt(p.matched), (p.matched / pmax) * 100)}
+                {/each}
+              {/if}
+            </GroupedList.Section>
+          </div>
+
+          <p
+            class="text-footnote text-muted-foreground flex items-center gap-1.5 px-8 md:px-4 md:text-xs"
+          >
+            <Disc3 class="size-3.5 shrink-0" aria-hidden="true" />
+            Cover and lyrics counts reflect what MusicHoarder wrote to your destination library.
+          </p>
+        {/if}
       {/if}
     </div>
   </ScrollArea>

@@ -97,6 +97,7 @@
     overviewController?.abort();
     const controller = new AbortController();
     overviewController = controller;
+    isLoading = true;
     try {
       // Grading progress is the admin's to see; everyone else (the demo account) gets the rollups alone.
       const [ov] = await Promise.all([
@@ -439,7 +440,7 @@
       >
         {@render notices()}
 
-        {#if error}
+        {#if error && !(overview && lib)}
           <LoadErrorState
             variant="row"
             title="Couldn't load quality rollups"
@@ -447,13 +448,23 @@
             onRetry={loadOverview}
             retrying={isLoading}
           />
-        {:else if isLoading}
+        {:else if isLoading && !(overview && lib)}
           <div
             class="text-muted-foreground text-body md:text-nav flex items-center justify-center gap-2 py-10"
           >
             <Loader2 class="size-4 animate-spin" aria-hidden="true" /> Loading quality rollups…
           </div>
         {:else if overview && lib}
+          {#if error}
+            <LoadErrorState
+              variant="banner"
+              title="Couldn't refresh quality rollups"
+              detail={error}
+              onRetry={loadOverview}
+              retrying={isLoading}
+              class="shrink-0"
+            />
+          {/if}
           {#if narrow}
             <!-- Drill-down, level 1. -->
             <QualityStatusCards

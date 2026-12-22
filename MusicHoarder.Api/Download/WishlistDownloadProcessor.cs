@@ -386,32 +386,8 @@ public class WishlistDownloadProcessor(
         var unpublishedOwner = PublishParked(parked, opts, finishedAt, failedPaths);
 
         // Finalize non-owner rows only after their audio file is published on disk.
-        var intentGiven = new HashSet<SongMetadata>(ReferenceEqualityComparer.Instance);
-        foreach (var (item, filePath, read) in memberToFinalize)
-        {
-            if (failedPaths.Contains(filePath))
-                continue;
-            if (!File.Exists(filePath))
-            {
-                item.DownloadedFilePath = null;
-                item.DownloadedSourceId = null;
-                item.MarkFailed("The download could not be moved into place.", opts.WishlistDownloadRetryBaseMinutes, opts.WishlistDownloadMaxAttempts, finishedAt);
-                progressTracker.IncrementFailed();
-                continue;
-            }
-
-            var ownSong = await songRows.EnsureAsync(db, ownerId, filePath, read, CancellationToken.None);
-            var hasIntent = db.Entry(ownSong).State != EntityState.Added || !intentGiven.Add(ownSong);
-            ownSong.AcquisitionIntent = IntentWithLink(hasIntent ? ownSong.AcquisitionIntent : null, item.Origin);
-            item.Status = WishlistItemStatus.Downloaded;
-            item.AttemptCount += 1;
-            item.NextAttemptAtUtc = null;
-            item.DownloadedSong = ownSong;
-            item.LastError = null;
-            item.UpdatedAtUtc = finishedAt;
-            downloadedCount++;
-            progressTracker.IncrementDownloaded();
-        }
+        downloadedCount += await FinalizeMemberDownloadsAsync(
+            db, ownerId, memberToFinalize, failedPaths, File.Exists, opts, finishedAt);
 
         if (failedPaths.Count > 0 || memberToFinalize.Count > 0)
             await db.SaveChangesAsync(CancellationToken.None);
@@ -680,38 +656,55 @@ public class WishlistDownloadProcessor(
 
             using (await AudioAssetRegistry.ClaimAsync(CancellationToken.None))
             {
-                var intentGiven = new HashSet<SongMetadata>(ReferenceEqualityComparer.Instance);
-                foreach (var (item, filePath, read) in memberToFinalize)
-                {
-                    if (failedPaths.Contains(filePath))
-                        continue;
-                    if (!memberFileExists.GetValueOrDefault(filePath))
-                    {
-                        item.DownloadedFilePath = null;
-                        item.DownloadedSourceId = null;
-                        item.MarkFailed("The download could not be moved into place.", opts.WishlistDownloadRetryBaseMinutes, opts.WishlistDownloadMaxAttempts, finishedAt);
-                        progressTracker.IncrementFailed();
-                        continue;
-                    }
-
-                    var ownSong = await songRows.EnsureAsync(db, ownerId, filePath, read, CancellationToken.None);
-                    var hasIntent = db.Entry(ownSong).State != EntityState.Added || !intentGiven.Add(ownSong);
-                    ownSong.AcquisitionIntent = IntentWithLink(hasIntent ? ownSong.AcquisitionIntent : null, item.Origin);
-                    item.Status = WishlistItemStatus.Downloaded;
-                    item.AttemptCount += 1;
-                    item.NextAttemptAtUtc = null;
-                    item.DownloadedSong = ownSong;
-                    item.LastError = null;
-                    item.UpdatedAtUtc = finishedAt;
-                    downloadedCount++;
-                    progressTracker.IncrementDownloaded();
-                }
+                downloadedCount += await FinalizeMemberDownloadsAsync(
+                    db, ownerId, memberToFinalize, failedPaths,
+                    path => memberFileExists.GetValueOrDefault(path), opts, finishedAt);
 
                 await db.SaveChangesAsync(CancellationToken.None);
             }
         }
 
         return (batchCount, downloadedCount - unpublishedOwner);
+    }
+
+    private async Task<int> FinalizeMemberDownloadsAsync(
+        MusicHoarderDbContext db,
+        Guid ownerId,
+        List<(WishlistItem Item, string Path, SongMetadata Read)> memberToFinalize,
+        HashSet<string> failedPaths,
+        Func<string, bool> fileExists,
+        MusicEnricherOptions opts,
+        DateTime finishedAt)
+    {
+        var finalizedCount = 0;
+        var intentGiven = new HashSet<SongMetadata>(ReferenceEqualityComparer.Instance);
+        foreach (var (item, filePath, read) in memberToFinalize)
+        {
+            if (failedPaths.Contains(filePath))
+                continue;
+            if (!fileExists(filePath))
+            {
+                item.DownloadedFilePath = null;
+                item.DownloadedSourceId = null;
+                item.MarkFailed("The download could not be moved into place.", opts.WishlistDownloadRetryBaseMinutes, opts.WishlistDownloadMaxAttempts, finishedAt);
+                progressTracker.IncrementFailed();
+                continue;
+            }
+
+            var ownSong = await songRows.EnsureAsync(db, ownerId, filePath, read, CancellationToken.None);
+            var hasIntent = db.Entry(ownSong).State != EntityState.Added || !intentGiven.Add(ownSong);
+            ownSong.AcquisitionIntent = IntentWithLink(hasIntent ? ownSong.AcquisitionIntent : null, item.Origin);
+            item.Status = WishlistItemStatus.Downloaded;
+            item.AttemptCount += 1;
+            item.NextAttemptAtUtc = null;
+            item.DownloadedSong = ownSong;
+            item.LastError = null;
+            item.UpdatedAtUtc = finishedAt;
+            finalizedCount++;
+            progressTracker.IncrementDownloaded();
+        }
+
+        return finalizedCount;
     }
 
     private void ApplyDownloadedItem(
