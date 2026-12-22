@@ -77,6 +77,8 @@ public struct DownloadLookupIndex: Equatable, Sendable {
 ///     <Application Support>/downloads/<owner>/manifest.json
 ///     <Application Support>/downloads/<owner>/audio/<songId>.<ext>
 ///     <Application Support>/downloads/<owner>/art/<hash of the cover's address>.jpg
+///     <Application Support>/downloads/<owner>/library.json
+///     <Application Support>/downloads/<owner>/media/<songId>.<lyrics.json|video.json|mp4>
 ///
 /// `owner` is the hash of a server and an account on it. Two accounts on one phone never see each
 /// other's songs, and a folder name says nothing about either. Not in iCloud backups: it can all be
@@ -102,6 +104,10 @@ public final class DownloadStore {
 
     private let audioDir: URL
     private let artDir: URL
+    public internal(set) var offlineAccessRevoked = false
+    lazy var presentMediaFiles: Set<String> = Set(
+        (try? FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("media").path)) ?? []
+    )
 
     /// Filenames currently present under `root/art/`, populated once at init and kept in sync on
     /// `takeArt`, `discard`, and `removeAll` so cover lookups never stat disk.
@@ -331,8 +337,10 @@ public final class DownloadStore {
         namedArtCounts.removeAll()
         readyBytes = 0
         dirtyMutationCount = 0
-        if exists(root) {
-            try FileManager.default.removeItem(at: root)
+        // Removing downloads leaves the account's library snapshot until explicit sign-out.
+        try removeOfflineMedia()
+        for item in [audioDir, artDir, root.appendingPathComponent("manifest.json")] where exists(item) {
+            try FileManager.default.removeItem(at: item)
         }
     }
 
@@ -407,6 +415,9 @@ public final class DownloadStore {
         let kept = Set(manifest.songs.values.filter { $0.state == .ready }.map(\.fileName))
         for file in files where !kept.contains(file) {
             try? FileManager.default.removeItem(at: audioDir.appendingPathComponent(file))
+            if let id = file.split(separator: ".").first.flatMap({ Int($0) }) {
+                discardMedia(song: id)
+            }
         }
         rebuildIndices()
         let named = Set(namedArtCounts.keys.map(cachedArtName(for:)))
@@ -452,7 +463,7 @@ public final class DownloadStore {
         return size.intValue
     }
 
-    private func move(_ from: URL, to file: URL) throws {
+    func move(_ from: URL, to file: URL) throws {
         try FileManager.default.createDirectory(
             at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? FileManager.default.removeItem(at: file)

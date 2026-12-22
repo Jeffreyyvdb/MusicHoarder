@@ -9,6 +9,7 @@
  * the detail panel is still open elsewhere.
  */
 
+import { offlineStore } from './offline.svelte.ts';
 import { untrack } from 'svelte';
 import {
   buildArtistGroups,
@@ -149,6 +150,7 @@ function appliesTo<T>(answer: Revalidated<T>, held: string | null): boolean {
 }
 
 async function loadSongs(opts?: { silent?: boolean }): Promise<void> {
+  if (offlineStore.bundled) return;
   loadsInFlight += 1;
   try {
     if (!opts?.silent) isLoading = true;
@@ -253,6 +255,7 @@ function scheduleSongRefresh(): void {
 }
 
 function openStream(): void {
+  if (offlineStore.bundled) return;
   if (liveCleanup) return;
   // lastBuilt is kept across a reopen: what was built while the stream was closed still shows up
   // as a change, and a stream that reopens onto the same count refetches nothing.
@@ -609,6 +612,25 @@ const mixedSources = $derived(
 );
 
 export const songsStore = {
+  get snapshot() {
+    return { songs, albums: albumDtos, details: detailAlbumDtos, grantors, likeOverrides };
+  },
+  restoreOffline(data: {
+    songs: ApiSong[];
+    albums: AlbumSummaryDto[];
+    details: AlbumSummaryDto[];
+    grantors: Grantor[];
+  }) {
+    reset();
+    songs = data.songs;
+    albumDtos = data.albums;
+    detailAlbumDtos = data.details.length ? data.details : data.albums;
+    grantors = data.grantors;
+    detailAlbumsRequested = true;
+    detailAlbumsState = 'loaded';
+    loadedSignal = hasLoaded = true;
+    loadedAt = Date.now();
+  },
   get songs() {
     return songs;
   },

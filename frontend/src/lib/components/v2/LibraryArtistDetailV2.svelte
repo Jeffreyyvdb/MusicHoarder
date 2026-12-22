@@ -47,6 +47,7 @@
     useGridScrollRestoration
   } from '#lib/library/library-route.svelte.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
+  import { offlineStore } from '#lib/stores/offline.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
   import { tabMemory } from '#lib/stores/tab-memory.svelte.ts';
@@ -302,6 +303,7 @@
   /** Rows on screen, when fewer than `list` (Popular before See more): the last one has no hairline. */
   shown = list.length
 )}
+  {@const unavailable = !offlineStore.canPlay(song.id)}
   {@const isLoaded = playerStore.currentSong?.id === song.id}
   {@const plays = ranked ? (songsStore.playStatsOf(song).playCount ?? 0) : 0}
   <li
@@ -312,6 +314,7 @@
       side: 'leading',
       tone: 'primary',
       icon: ADD_TO_QUEUE_ICON,
+      disabled: unavailable,
       onswipe: () => queueSong(song)
     }}
     oncontextmenu={(e) => {
@@ -321,6 +324,7 @@
     style={virtual ? `top: ${index * artistRowH}px; height: ${artistRowH}px;` : undefined}
     class={cn(
       'group has-[[data-row-main]:active]:bg-accent md:hover:bg-accent flex items-center pr-1 transition-colors duration-100 md:rounded-lg',
+      unavailable && 'cursor-default opacity-50 grayscale',
       virtual ? 'absolute inset-x-0' : 'relative min-h-16 md:min-h-14',
       index < shown - 1 &&
         "after:bg-separator after:absolute after:right-0 after:bottom-0 after:left-[76px] after:h-(--hairline) after:content-[''] md:after:left-[68px]",
@@ -330,6 +334,8 @@
     <button
       type="button"
       data-row-main=""
+      disabled={unavailable}
+      title={unavailable ? 'Not downloaded' : undefined}
       onclick={() => activateArtistSong(song, index, list)}
       aria-current={isLoaded ? 'true' : undefined}
       class={cn(
@@ -449,7 +455,7 @@
       </div>
       <ArtistActionsV2
         page={showCatalog ? artistPage : null}
-        canPlay={artistSongs.length > 0}
+        canPlay={artistSongs.some((song) => offlineStore.canPlay(song.id))}
         playPending={artistPending}
         onplay={() => playAll(artistSongs, playbackSource)}
         shuffleScope={shuffleScopes.library}
@@ -509,6 +515,7 @@
                 <button
                   type="button"
                   class="hover:bg-accent focus-visible:ring-ring -mx-2 flex w-[calc(100%+1rem)] items-center gap-4 rounded-xl p-2 text-left focus-visible:ring-2 focus-visible:outline-hidden"
+                  disabled={!likedArtistSongs.some((song) => offlineStore.canPlay(song.id))}
                   onclick={() => playAll(likedArtistSongs, playbackSource)}
                   aria-label={`${formatCount(likedArtistSongs.length, 'song')} by ${artistName}, play liked songs`}
                 >

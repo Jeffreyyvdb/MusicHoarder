@@ -62,6 +62,7 @@
   import { playlistSortPrefs } from '#lib/stores/playlist-sort-prefs.svelte.ts';
   import { playlistSongs, playlistsStore } from '#lib/stores/playlists.svelte.ts';
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
+  import { offlineStore } from '#lib/stores/offline.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { tabMemory } from '#lib/stores/tab-memory.svelte.ts';
   import { artistOf, titleOf, warmSearchCache } from '#lib/track-list-view.svelte.ts';
@@ -480,6 +481,7 @@
 {/snippet}
 
 {#snippet songRow(song: ApiSong, index: number)}
+  {@const unavailable = !offlineStore.canPlay(song.id)}
   {@const isLoaded = playerStore.currentSong?.id === song.id}
   {@const isReorderable =
     reorderBounds !== null && index >= reorderBounds.start && index < reorderBounds.end}
@@ -496,7 +498,7 @@
       tone: 'primary',
       icon: ADD_TO_QUEUE_ICON,
       onswipe: () => queueSong(song),
-      disabled: reorder.isDragging
+      disabled: unavailable || reorder.isDragging
     }}
     oncontextmenu={(e) => {
       e.preventDefault();
@@ -504,6 +506,7 @@
     }}
     class={cn(
       'group has-[[data-row-main]:active]:bg-accent md:hover:bg-accent relative flex min-h-16 items-center pr-1 transition-colors duration-100 md:min-h-14 md:rounded-lg',
+      unavailable && 'cursor-default opacity-50 grayscale',
       dragging
         ? 'bg-background/95 z-10 rounded-lg shadow-lg backdrop-blur-xl'
         : reorder.isDragging && 'transition-transform duration-200 ease-out',
@@ -517,6 +520,8 @@
     <button
       type="button"
       data-row-main=""
+      disabled={unavailable}
+      title={unavailable ? 'Not downloaded' : undefined}
       onclick={() => activate(song, index)}
       aria-current={isLoaded ? 'true' : undefined}
       class="focus-visible:ring-ring flex min-h-16 min-w-0 flex-1 items-center gap-3 pl-4 text-left focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset md:min-h-14 md:pl-2"
@@ -671,7 +676,7 @@
               appearance={compact ? 'pill' : 'sm'}
               onplay={playAll}
               {shuffleScope}
-              disabled={displayedSongs.length === 0}
+              disabled={!displayedSongs.some((song) => offlineStore.canPlay(song.id))}
               trailing={downloadButton}
             />
           </div>

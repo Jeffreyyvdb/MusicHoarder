@@ -29,6 +29,7 @@ import { describeDevice } from '#lib/playback-sync/device.ts';
 import { previousAction } from '#lib/player-seek.ts';
 import { shuffleUpcoming, startShuffled, unshuffle } from '#lib/player-shuffle.ts';
 import type { ShuffleScope } from '#lib/shuffle-prefs.ts';
+import { offlineStore } from '#lib/stores/offline.svelte.ts';
 import { shufflePrefs } from '#lib/stores/shuffle-prefs.svelte.ts';
 import {
   NO_QUEUED,
@@ -687,6 +688,10 @@ function songFinished(el: PlayerAudio) {
     return;
   }
   sourceFinished = true;
+  if (!canAdvance()) {
+    localPause();
+    return;
+  }
   el.pause(); // a paused element that has not ended keeps the audio session
   nextTrack(); // with nothing to follow, the song stays loaded, paused at its start
 }
@@ -1194,9 +1199,10 @@ async function loadAndPlay(
   // a missing file is reported by the element's own `error` event instead. The native shell always
   // swaps synchronously: the device may already be playing this track (it moves on by itself when
   // a song ends), and a failed pre-flight would leave the store on the song before it.
-  if (!document.hidden && !nativeEl) {
+  if (!document.hidden && !nativeEl && !offlineStore.active) {
     if (isCatalogSong(song)) {
       const failure = await catalogPreflight(song);
+      if (gen !== loadGeneration) return;
       if (failure) {
         toast.error(failure.title, { description: failure.description });
         if (!moveOnFromUnplayable(song, gen)) preflightFailed(gen);
@@ -1205,6 +1211,7 @@ async function loadAndPlay(
     } else {
       try {
         const res = await fetch(song.streamUrl, { headers: { Range: 'bytes=0-0' } });
+        if (gen !== loadGeneration) return;
         if (!res.ok) {
           toast.error('Unable to play track', {
             description: 'The audio file could not be found on the server.'
@@ -1213,13 +1220,12 @@ async function loadAndPlay(
           return;
         }
       } catch {
+        if (gen !== loadGeneration) return;
         toast.error('Unable to play track', { description: 'Could not connect to the server.' });
         preflightFailed(gen);
         return;
       }
     }
-
-    if (gen !== loadGeneration) return;
   }
 
   const initialTime = normalizeStartTime(startTimeSeconds);
@@ -1329,13 +1335,7 @@ function dropPendingLoad() {
     loadGeneration += 1;
     const el = audioEl;
     if (sourceFinished && pick && el) {
-      currentSong = pick;
-      currentTime = 0;
-      duration = 0;
-      updateMediaMetadata(pick);
-      refreshActionHandlers();
-      loadSource(el, pick);
-      listenOwed = loadGeneration;
+      cuePaused(el, pick);
       return;
     }
     const ids = queue.map((s) => s.id);
@@ -1345,6 +1345,16 @@ function dropPendingLoad() {
       refreshActionHandlers();
     }
   });
+}
+
+function cuePaused(el: PlayerAudio, song: PlayerSong) {
+  currentSong = song;
+  currentTime = 0;
+  duration = 0;
+  updateMediaMetadata(song);
+  refreshActionHandlers();
+  loadSource(el, song);
+  listenOwed = loadGeneration;
 }
 
 /**
@@ -1364,6 +1374,7 @@ function reportPlay(song: PlayerSong) {
   if (scrobbleTracker.startTrack(song.id, 0)) {
     dispatchNowPlaying(song.id);
   }
+  if (offlineStore.active) return;
   if (cachedSongsStore && cachedPlayerApi) {
     cachedSongsStore.notePlayed(song.id);
     void cachedPlayerApi.reportSongPlayed(song.id).catch(() => {});
@@ -1389,6 +1400,65 @@ function dispatchScrobble(songId: number, playedAtUtc: string, listenedSeconds: 
     .catch(() => {});
 }
 
+function canPlay(song: PlayerSong): boolean {
+  return offlineStore.canPlay(song.id);
+}
+
+/**
+ * Count survivors before each boundary, so duplicate tracks keep their exact place. When the
+ * selected track disappears, its new index points at the next playable track (or past the end).
+ */
+function playableQueue(songs: PlayerSong[], index: number, block: QueuedBlock = NO_QUEUED) {
+  if (!offlineStore.active) return { queue: songs, index, block };
+  let at = index;
+  let { from, end } = block;
+  const kept = songs.filter((song, i) => {
+    if (canPlay(song)) return true;
+    if (i < index) at--;
+    if (i < block.from) from--;
+    if (i < block.end) end--;
+    return false;
+  });
+  return { queue: kept, index: at, block: { from, end } };
+}
+
+/** Called by the layout effect when connectivity or the device's ready downloads change. */
+function reconcileOfflineQueue() {
+  if (!offlineStore.active) {
+    untrack(refreshActionHandlers);
+    return;
+  }
+  if (!queue.length) return;
+  const changed = !queue.every(canPlay);
+  untrack(() => {
+    const pending = pendingPick();
+    if (changed) {
+      const playable = playableQueue(queue, queueIndex, queuedBlock);
+      queue = playable.queue;
+      queueIndex = playable.index;
+      queuedBlock = playable.block;
+      if (unshuffledQueue) unshuffledQueue = unshuffledQueue.filter(canPlay);
+    }
+    const next = queue[queueIndex];
+    if (!next) {
+      stop();
+      refreshActionHandlers();
+    } else if (pending || !currentSong || !canPlay(currentSong)) {
+      // A server pre-flight can't finish offline. Start the download synchronously, or leave
+      // it cued at the start if the unavailable track was paused.
+      if (pending || wantsPlayback || elementPlaying()) {
+        void loadAndPlay(next, 'next');
+      } else if (audioEl) {
+        loadGeneration++;
+        cuePaused(audioEl, next);
+      }
+    } else {
+      refreshActionHandlers();
+    }
+    if (changed) sync?.changed();
+  });
+}
+
 /**
  * Make `contextQueue` (or just `song`) the queue, positioned at `song`. Shuffled, `song` plays
  * first and the rest of the list follows in random order. `shuffle` left out means what the
@@ -1405,7 +1475,8 @@ function seedQueue(
   if (scope) shufflePrefs.set(scope, shuffle);
   queueSource = source;
   // The songs added by hand and not yet played carry over to the new list (Spotify's queue does).
-  const pending = queueIndex >= 0 ? queuedSongs(queue, queueIndex, queuedBlock) : [];
+  const pending =
+    queueIndex >= 0 ? queuedSongs(queue, queueIndex, queuedBlock).filter(canPlay) : [];
   if (contextQueue && contextQueue.length > 0) {
     const at = index ?? contextQueue.findIndex((s) => s.id === song.id);
     if (shuffle) {
@@ -1455,6 +1526,7 @@ async function playSong(
   index?: number,
   sourceOrOptions?: PlaybackSource | PlaySongOptions
 ) {
+  if (!canPlay(song)) return;
   const opts: PlaySongOptions =
     sourceOrOptions && 'href' in sourceOrOptions
       ? { source: sourceOrOptions }
@@ -1486,6 +1558,14 @@ async function playSong(
   // Pausing or resuming the loaded song from its row's glyph is not a new list: the queue stays as
   // it is, or the row's list would replace it (shuffled, when that list's setting is on).
   if (!toggles) {
+    if (contextQueue && offlineStore.active) {
+      const playable = playableQueue(
+        contextQueue,
+        index ?? contextQueue.findIndex((s) => s.id === song.id)
+      );
+      contextQueue = playable.queue;
+      index = playable.index;
+    }
     seedQueue(song, contextQueue, index, {
       source: opts.source ?? null,
       shuffle: opts.shuffle
@@ -1550,6 +1630,11 @@ export interface StartQueueOptions {
  * song instead.
  */
 async function startQueue(contextQueue: PlayerSong[], index = 0, options: StartQueueOptions = {}) {
+  if (offlineStore.active) {
+    const playable = playableQueue(contextQueue, index);
+    contextQueue = playable.queue;
+    index = playable.index;
+  }
   if (options.shuffle && contextQueue.length > 0) {
     // The random first song is drawn here, so the rest of this function (the session, the
     // already-loaded check) sees the song that will actually play.
@@ -1677,7 +1762,10 @@ function advance() {
 function canAdvance(): boolean {
   if (queueIndex < 0) return false;
   if (repeatMode === 'all' && queue.length > 0) return true;
-  return queueIndex < queue.length - 1 || (radioSeedId !== null && !radioExhausted);
+  return (
+    queueIndex < queue.length - 1 ||
+    (!offlineStore.active && radioSeedId !== null && !radioExhausted)
+  );
 }
 
 /** Cycle Repeat Off -> Repeat All -> Repeat One -> Repeat Off for the local queue. */
@@ -1745,7 +1833,7 @@ function setShuffleFor(scope: ShuffleScope, on: boolean) {
 // device its queue is that device's, and there is no command to carry an edit there.
 
 /** What adding to the queue did, so the caller can say so. */
-export type QueueAddOutcome = 'queued' | 'started' | 'elsewhere';
+export type QueueAddOutcome = 'queued' | 'started' | 'elsewhere' | 'unavailable';
 
 /** Snapshot of a single upcoming track removed from the queue, so Undo can put it back. */
 export interface RemovedQueueItem {
@@ -1774,6 +1862,7 @@ function queueEditable(): boolean {
  * add to, so the song simply plays — what someone adding the first song wants to hear next.
  */
 function addToQueue(song: PlayerSong, where: 'next' | 'last' = 'last'): QueueAddOutcome {
+  if (!canPlay(song)) return 'unavailable';
   if (remoteView()) return 'elsewhere';
   if (queueIndex < 0 || !currentSong) {
     void startQueue([song], 0);
@@ -1819,7 +1908,7 @@ function removeFromQueue(position: number): RemovedQueueItem | null {
  * Returns whether the song was restored.
  */
 function restoreRemovedFromQueue(snapshot: RemovedQueueItem): boolean {
-  if (!queueEditable()) return false;
+  if (!queueEditable() || !canPlay(snapshot.song)) return false;
   const entry = snapshot.wasQueued ? { ...snapshot.song } : snapshot.song;
   if (snapshot.wasQueued) addedByHand.add(entry);
   if (unshuffledQueue && snapshot.unshuffledIndex !== null && !unshuffledQueue.includes(entry)) {
@@ -1860,11 +1949,12 @@ function clearAddedToQueue(): PlayerSong[] {
  */
 function restoreAddedToQueue(songs: readonly PlayerSong[]): boolean {
   if (!queueEditable() || songs.length === 0) return false;
-  const entries = songs.map((song) => {
+  const entries = songs.filter(canPlay).map((song) => {
     const entry = { ...song };
     addedByHand.add(entry);
     return entry;
   });
+  if (!entries.length) return false;
   applyQueueEdit(enqueue(queue, queueIndex, queuedBlock, entries, 'next'));
   return true;
 }
@@ -1913,7 +2003,7 @@ function maybePrefetchRadio() {
  * @returns whether anything was appended.
  */
 async function topUpRadio(): Promise<boolean> {
-  if (radioSeedId === null || radioExhausted) return false;
+  if (offlineStore.active || radioSeedId === null || radioExhausted) return false;
   if (radioTopUp) return radioTopUp;
 
   const seed = radioSeedId;
@@ -1921,11 +2011,12 @@ async function topUpRadio(): Promise<boolean> {
     try {
       const api = cachedPlayerApi ?? (await loadPlayerApi());
       const songsStore = cachedSongsStore ?? (await loadSongsStore());
+      if (offlineStore.active) return false;
       const heard = librarySongIds(queue);
       const ids = await api.fetchRadio(seed, heard.slice(-RADIO_EXCLUDE_CAP), RADIO_BATCH);
       // The user may have picked something else while this was in flight; those ids are for a
       // station nobody is listening to any more.
-      if (radioSeedId !== seed) return false;
+      if (offlineStore.active || radioSeedId !== seed) return false;
 
       const queued = new Set(heard);
       const rows = songsStore.songsById;
@@ -2390,11 +2481,14 @@ function restorePlayback(userId: string) {
   const el = ensureAudioEl();
   if (!el) return;
 
-  const song = snapshot.queue[snapshot.queueIndex];
-  queue = snapshot.queue;
+  const playable = playableQueue(snapshot.queue, snapshot.queueIndex, snapshot.queued);
+  const song = playable.queue[playable.index];
+  if (!song) return;
+  const position = song === snapshot.queue[snapshot.queueIndex] ? snapshot.position : 0;
+  queue = playable.queue;
   queueSource = snapshot.source ?? null;
-  queueIndex = snapshot.queueIndex;
-  queuedBlock = snapshot.queued ?? NO_QUEUED;
+  queueIndex = playable.index;
+  queuedBlock = playable.block;
   for (const entry of queuedSongs(queue, queueIndex, queuedBlock)) addedByHand.add(entry);
   radioSeedId = snapshot.radioSeedId;
   radioExhausted = snapshot.radioExhausted;
@@ -2407,7 +2501,7 @@ function restorePlayback(userId: string) {
 
   loadGeneration += 1; // supersede any play that was somehow already in flight
   currentSong = song;
-  currentTime = snapshot.position;
+  currentTime = position;
   duration = 0;
   updateMediaMetadata(song);
   refreshActionHandlers();
@@ -2419,8 +2513,8 @@ function restorePlayback(userId: string) {
   // Before metadata arrives this sets the default playback start position, which the element
   // seeks to as soon as it can — so the paused bar shows the right second and a later play
   // starts there, without waiting on `loadedmetadata` ourselves.
-  el.currentTime = snapshot.position;
-  lastPlayedPosition = snapshot.position;
+  el.currentTime = position;
+  lastPlayedPosition = position;
   // No `reportPlay` here: coming back to a track is not another listen of it.
 
   if (!autoResume) return;
@@ -2481,11 +2575,12 @@ export interface AdoptTarget {
 function adoptQueue(target: AdoptTarget): Promise<PlayOutcome> {
   const el = ensureAudioEl();
   const song = target.queue[target.index];
-  if (!el || !song) return Promise.resolve('failed');
+  if (!el || !song || !canPlay(song)) return Promise.resolve('failed');
 
-  queue = target.queue;
+  const playable = playableQueue(target.queue, target.index);
+  queue = playable.queue;
   queueSource = null;
-  queueIndex = target.index;
+  queueIndex = playable.index;
   // The session carries the queue's order, not which songs were added by hand.
   queuedBlock = NO_QUEUED;
   // A session without a station (an older client) still should not end in silence here.
@@ -2827,6 +2922,8 @@ export const playerStore = {
   get queueEditable(): boolean {
     return queueEditable();
   },
+  saveForHandoff: () => persistPlayback(true),
+  reconcileOfflineQueue,
   addToQueue,
   removeFromQueue,
   restoreRemovedFromQueue,

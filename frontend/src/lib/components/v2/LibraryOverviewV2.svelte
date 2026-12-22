@@ -18,6 +18,8 @@
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import LibraryAlbumsGridV2 from '#lib/components/v2/LibraryAlbumsGridV2.svelte';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
+  import OfflineSongsCard from './OfflineSongsCard.svelte';
+  import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
   import PlaylistCover from '#lib/components/v2/PlaylistCover.svelte';
   import TrackRowMenu from '#lib/components/v2/TrackRowMenu.svelte';
   import { activateTrack } from '#lib/components/v2/activate-track.ts';
@@ -67,6 +69,7 @@
   import { shuffleScopes } from '#lib/shuffle-prefs.ts';
   import { playlistsStore } from '#lib/stores/playlists.svelte.ts';
   import { libraryFeedStore } from '#lib/stores/library-feed.svelte.ts';
+  import { offlineStore } from '#lib/stores/offline.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { titleOf } from '#lib/track-list-view.svelte.ts';
   import { cn } from '#lib/utils.ts';
@@ -117,6 +120,11 @@
   // ── data (shared songs & playlists stores) ──────────────────────────────────
   const songCount = $derived(songsStore.songs.length);
   const isLoading = $derived(songsStore.isLoading);
+  const offlineCount = $derived(
+    downloadsStore.available
+      ? downloadsStore.readySongIds.filter((id) => songsStore.songsById.has(id)).length
+      : 0
+  );
   const isInitialLoading = $derived(!songsStore.error && isLoading && songCount === 0);
 
   $effect(() => {
@@ -273,7 +281,7 @@
       effectiveFilter,
       hasVisibleRecentsShelves,
       hasVisibleDiscoverShelves,
-      playlistsCount: playlists.length,
+      playlistsCount: playlists.length + Number(offlineCount > 0),
       playlistsLoading: playlistsStore.isLoading,
       playlistsHasLoaded: playlistsStore.hasLoaded,
       playlistsError: playlistsStore.error
@@ -622,7 +630,7 @@
         {/if}
 
         <!-- Your playlists -->
-        {#if showPlaylists && playlists.length > 0}
+        {#if showPlaylists && (playlists.length > 0 || offlineCount > 0)}
           <section aria-labelledby="overview-playlists">
             {@render sectionHeader('Your playlists', '/playlists', 'overview-playlists')}
             <ScrollArea
@@ -631,6 +639,9 @@
               class="[&>[data-slot=scroll-area-viewport]]:snap-x [&>[data-slot=scroll-area-viewport]]:scroll-px-4 md:[&>[data-slot=scroll-area-viewport]]:scroll-px-7"
             >
               <div class="flex gap-3.5 px-4 pt-2 pb-3 md:gap-4 md:px-7">
+                {#if offlineCount > 0}
+                  <OfflineSongsCard count={offlineCount} shelf />
+                {/if}
                 {#each playlists.slice(0, SHELF_SIZE) as playlist (playlist.id)}
                   <a
                     href="/playlists/{playlist.id}"
@@ -770,6 +781,7 @@
               )}
             >
               {#each favoriteTracks as song, i (song.id)}
+                {@const unavailable = !offlineStore.canPlay(song.id)}
                 {@const isLoaded = playerStore.currentSong?.id === song.id}
                 <div
                   use:longpress={{ onlongpress: (p) => menus[song.id]?.openAt(p) }}
@@ -781,6 +793,7 @@
                   aria-label={titleOf(song)}
                   class={cn(
                     'group has-[[data-row-main]:active]:bg-accent md:hover:bg-accent relative flex min-h-14 snap-start items-center transition-colors duration-100 md:rounded-lg',
+                    unavailable && 'cursor-default opacity-50 grayscale',
                     i % FAVOURITE_ROWS !== FAVOURITE_ROWS - 1 &&
                       i < favoriteTracks.length - 1 &&
                       "after:bg-separator after:absolute after:right-0 after:bottom-0 after:left-[60px] after:h-(--hairline) after:content-['']"
@@ -789,6 +802,8 @@
                   <button
                     type="button"
                     data-row-main=""
+                    disabled={unavailable}
+                    title={unavailable ? 'Not downloaded' : undefined}
                     onclick={() => tapFavorite(song)}
                     aria-current={isLoaded ? 'true' : undefined}
                     class="focus-visible:ring-ring flex min-h-14 min-w-0 flex-1 items-center gap-3 text-left focus-visible:ring-2 focus-visible:outline-hidden md:pl-1"

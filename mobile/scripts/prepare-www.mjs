@@ -3,7 +3,8 @@
 //
 // It also removes www/server.js, which older versions generated for the bundled page; the page
 // now asks the ShellServer plugin, so a stale copy must not ship.
-import { rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { cpSync, rmSync } from 'node:fs';
 
 const serverUrl = (process.env.MH_SERVER_URL ?? '').trim().replace(/\/+$/, '');
 
@@ -14,3 +15,18 @@ if (!serverUrl) {
 }
 
 rmSync(new URL('../www/server.js', import.meta.url), { force: true });
+
+const output = new URL('../dist/', import.meta.url);
+rmSync(output, { recursive: true, force: true });
+cpSync(new URL('../www/', import.meta.url), output, { recursive: true });
+
+// Downloads is iOS-only. The override lets the production bundle run in a Linux browser test.
+if (process.platform === 'darwin' || process.env.MH_OFFLINE_BUILD === '1') {
+  const cwd = new URL('../../frontend/', import.meta.url);
+  execFileSync('bun', ['install', '--frozen-lockfile'], { cwd, stdio: 'inherit' });
+  execFileSync('bun', ['run', 'build'], {
+    cwd,
+    stdio: 'inherit',
+    env: { ...process.env, MH_OFFLINE_BUILD: '1' }
+  });
+}
