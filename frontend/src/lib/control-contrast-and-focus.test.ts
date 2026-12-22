@@ -632,6 +632,318 @@ describe('semantic --slider-track token contrast (WCAG 2.2 SC 1.4.11)', () => {
   });
 });
 
+describe('semantic --sheet-grabber token contrast (WCAG 2.2 SC 1.4.11)', () => {
+  it('exposes --color-sheet-grabber in @theme inline', () => {
+    expect(tokens.theme['--color-sheet-grabber']).toBe('var(--sheet-grabber)');
+  });
+
+  it('clears 3.0:1 across light, dark, and Now Playing sheet/backdrop surfaces', () => {
+    const lightGrabber = tokens.light['--sheet-grabber'];
+    expect(lightGrabber).toBe('#76767a');
+    for (const surface of [tokens.light['--sheet'], tokens.light['--card-elevated']]) {
+      expect(contrastRatio(lightGrabber, surface)).toBeGreaterThanOrEqual(3.0);
+    }
+
+    const darkGrabber = tokens.dark['--sheet-grabber'];
+    expect(darkGrabber).toBe('#8e8e93');
+    for (const surface of [tokens.dark['--sheet'], tokens.dark['--card-elevated']]) {
+      expect(contrastRatio(darkGrabber, surface)).toBeGreaterThanOrEqual(3.0);
+    }
+
+    const npGrabber = tokens.nowPlaying['--sheet-grabber'];
+    expect(npGrabber).toBe('#a1a1a6');
+    // 0.73 dim scrim over pure white produces rgb(69,69,69) (#454545); cover-dim ceiling is ~70 (#464646).
+    for (const surface of [tokens.nowPlaying['--background'], '#454545', '#464646']) {
+      expect(contrastRatio(npGrabber, surface)).toBeGreaterThanOrEqual(3.0);
+    }
+  });
+
+  it('lifts --sheet-grabber contrast under prefers-contrast: more for all three themes', () => {
+    const lightHc = tokens.lightHighContrast['--sheet-grabber'];
+    expect(lightHc).toBe('#5f5f64');
+    for (const surface of [
+      tokens.lightHighContrast['--sheet'],
+      tokens.lightHighContrast['--card-elevated']
+    ]) {
+      expect(contrastRatio(lightHc, surface)).toBeGreaterThanOrEqual(3.0);
+      expect(contrastRatio(lightHc, surface)).toBeGreaterThan(
+        contrastRatio(tokens.light['--sheet-grabber'], surface)
+      );
+    }
+
+    const darkHc = tokens.darkHighContrast['--sheet-grabber'];
+    expect(darkHc).toBe('#a1a1a6');
+    for (const surface of [
+      tokens.darkHighContrast['--sheet'],
+      tokens.darkHighContrast['--card-elevated']
+    ]) {
+      expect(contrastRatio(darkHc, surface)).toBeGreaterThanOrEqual(3.0);
+      expect(contrastRatio(darkHc, surface)).toBeGreaterThan(
+        contrastRatio(tokens.dark['--sheet-grabber'], surface)
+      );
+    }
+
+    const npHc = tokens.nowPlayingHighContrast['--sheet-grabber'];
+    expect(npHc).toBe('#b5b5ba');
+    // 0.80 high-contrast dim scrim over pure white produces rgb(51,51,51) (#333333).
+    for (const surface of [
+      tokens.nowPlayingHighContrast['--background'],
+      '#333333',
+      '#454545',
+      '#464646'
+    ]) {
+      expect(contrastRatio(npHc, surface)).toBeGreaterThanOrEqual(3.0);
+      expect(contrastRatio(npHc, surface)).toBeGreaterThan(
+        contrastRatio(tokens.nowPlaying['--sheet-grabber'], surface)
+      );
+    }
+  });
+
+  it('renders bg-sheet-grabber with forced-colors fallback and no translucent grabber fills in BottomSheet and NowPlayingLayout', () => {
+    const grabberChecks: Array<{
+      rel: string;
+      matchContainer: (record: Record<string, unknown>) => boolean;
+    }> = [
+      {
+        rel: 'components/ui/bottom-sheet/bottom-sheet.svelte',
+        matchContainer: (record) => {
+          if (record.type !== 'Component' || record.name !== 'DialogPrimitive.Close') return false;
+          const attrs = Array.isArray(record.attributes) ? record.attributes : [];
+          return (readStaticAttr(attrs, 'style') ?? '').includes('--grab-up');
+        }
+      },
+      {
+        rel: 'components/file-browser/now-playing/NowPlayingLayout.svelte',
+        matchContainer: (record) => {
+          if (record.type !== 'RegularElement' || record.name !== 'button') return false;
+          const attrs = Array.isArray(record.attributes) ? record.attributes : [];
+          return hasToken(readStaticAttr(attrs, 'class') ?? '', 'np-grabber');
+        }
+      }
+    ];
+
+    for (const { rel, matchContainer } of grabberChecks) {
+      const src = readFileSync(resolve(here, rel), 'utf8');
+      const ast = parseSvelte(src, { modern: true });
+      const containers: Record<string, unknown>[] = [];
+
+      const findContainers = (node: unknown): void => {
+        if (Array.isArray(node)) {
+          for (const item of node) findContainers(item);
+          return;
+        }
+        if (!node || typeof node !== 'object') return;
+        const record = node as Record<string, unknown>;
+        if (matchContainer(record)) {
+          containers.push(record);
+          return;
+        }
+        for (const [key, value] of Object.entries(record)) {
+          if (key === 'metadata' || key === 'parent') continue;
+          findContainers(value);
+        }
+      };
+
+      findContainers(ast.fragment);
+      expect(containers.length, `${rel} grabber container count`).toBe(1);
+
+      const pillClasses: string[] = [];
+      const findSpans = (node: unknown): void => {
+        if (Array.isArray(node)) {
+          for (const item of node) findSpans(item);
+          return;
+        }
+        if (!node || typeof node !== 'object') return;
+        const record = node as Record<string, unknown>;
+        if (record.type === 'RegularElement' && record.name === 'span') {
+          const attrs = Array.isArray(record.attributes) ? record.attributes : [];
+          const cls = readStaticAttr(attrs, 'class') ?? '';
+          if (hasToken(cls, 'rounded-full')) {
+            pillClasses.push(cls);
+          }
+        }
+        for (const [key, value] of Object.entries(record)) {
+          if (key === 'metadata' || key === 'parent') continue;
+          findSpans(value);
+        }
+      };
+
+      findSpans(containers[0].fragment);
+      expect(pillClasses.length, `${rel} grabber pill span`).toBe(1);
+
+      const pillCls = pillClasses[0];
+      expect(hasToken(pillCls, 'bg-sheet-grabber')).toBe(true);
+      expect(hasToken(pillCls, 'forced-colors:bg-[CanvasText]')).toBe(true);
+      expect(pillCls).not.toMatch(/bg-(muted-foreground|foreground|sheet-grabber)\//);
+    }
+  });
+});
+
+describe('semantic --status-matched and --status-failed token contrast (WCAG 2.2 SC 1.4.11)', () => {
+  it('exposes --color-status-matched and --color-status-failed in @theme inline and preserves --destructive', () => {
+    expect(tokens.theme['--color-status-matched']).toBe('var(--status-matched)');
+    expect(tokens.theme['--color-status-failed']).toBe('var(--status-failed)');
+    expect(tokens.light['--destructive']).toBe('#cc272e');
+    expect(tokens.dark['--destructive']).toBe('#cc272e');
+  });
+
+  it.each([
+    ['light', tokens.light, '#0f766e', '#cc272e', ['--background', '--background-grouped']],
+    ['dark', tokens.dark, '#38b28a', '#ff6961', ['--background', '--card']],
+    [
+      'light prefers-contrast: more',
+      tokens.lightHighContrast,
+      '#0d5f59',
+      '#9f0f1a',
+      ['--background', '--background-grouped']
+    ],
+    [
+      'dark prefers-contrast: more',
+      tokens.darkHighContrast,
+      '#4dc49c',
+      '#ff8a82',
+      ['--background', '--card']
+    ]
+  ])(
+    'clears 3.0:1 against page, card, and composited --muted track surfaces in %s mode',
+    (_label, themeTokens, expectedMatched, expectedFailed, surfaceKeys) => {
+      const matched = themeTokens['--status-matched'];
+      const failed = themeTokens['--status-failed'];
+      expect(matched).toBe(expectedMatched);
+      expect(failed).toBe(expectedFailed);
+
+      const muted = themeTokens['--muted'];
+      for (const surfaceKey of surfaceKeys) {
+        const surface = themeTokens[surfaceKey];
+        const mutedTrack = compositeRgbaOverHex(muted, surface);
+        expect(contrastRatio(matched, surface)).toBeGreaterThanOrEqual(3.0);
+        expect(contrastRatio(matched, mutedTrack)).toBeGreaterThanOrEqual(3.0);
+        expect(contrastRatio(failed, surface)).toBeGreaterThanOrEqual(3.0);
+        expect(contrastRatio(failed, mutedTrack)).toBeGreaterThanOrEqual(3.0);
+      }
+    }
+  );
+
+  it('uses opaque semantic status tokens without translucent fills across directory components', () => {
+    // 1. DirectoryTreeRow.svelte: stacked bar track + segments + failed dot
+    {
+      const rel = 'components/directories/DirectoryTreeRow.svelte';
+      const src = readFileSync(resolve(here, rel), 'utf8');
+      const ast = parseSvelte(src, { modern: true });
+      const allClasses: string[] = [];
+      let foundBar = false;
+      let barHasMatched = false;
+      let barHasFailed = false;
+
+      const walk = (node: unknown): void => {
+        if (Array.isArray(node)) {
+          for (const item of node) walk(item);
+          return;
+        }
+        if (!node || typeof node !== 'object') return;
+        const record = node as Record<string, unknown>;
+        if (record.type === 'RegularElement') {
+          const attrs = Array.isArray(record.attributes) ? record.attributes : [];
+          const cls = readStaticAttr(attrs, 'class') ?? '';
+          if (cls) allClasses.push(cls);
+
+          if (
+            hasToken(cls, 'bg-muted') &&
+            hasToken(cls, 'border-control-border') &&
+            hasToken(cls, 'border') &&
+            hasToken(cls, 'overflow-hidden')
+          ) {
+            foundBar = true;
+            const barStrings: string[] = [];
+            collectStaticStrings(record.fragment, barStrings);
+            const joined = barStrings.join(' ');
+            barHasMatched = hasToken(joined, 'bg-status-matched');
+            barHasFailed = hasToken(joined, 'bg-status-failed');
+          }
+        }
+        for (const [key, value] of Object.entries(record)) {
+          if (key === 'metadata' || key === 'parent') continue;
+          walk(value);
+        }
+      };
+
+      walk(ast.fragment);
+      expect(foundBar, `${rel} should render bordered bg-muted stacked bar`).toBe(true);
+      expect(barHasMatched, `${rel} stacked bar should use bg-status-matched`).toBe(true);
+      expect(barHasFailed, `${rel} stacked bar should use bg-status-failed`).toBe(true);
+      expect(
+        allClasses.some((c) => hasToken(c, 'bg-status-failed') && hasToken(c, 'size-1.5'))
+      ).toBe(true);
+      for (const cls of allClasses) {
+        expect(cls).not.toMatch(/bg-primary\//);
+        expect(cls).not.toMatch(/(?:^|\s)bg-destructive(?=$|\s|\/)/);
+      }
+    }
+
+    // 2. SourceFileRow.svelte: STATE_META dots
+    {
+      const rel = 'components/directories/SourceFileRow.svelte';
+      const src = readFileSync(resolve(here, rel), 'utf8');
+      const ast = parseSvelte(src, { modern: true });
+      const moduleStrings: string[] = [];
+      collectStaticStrings(ast.module, moduleStrings);
+      expect(moduleStrings).toContain('bg-status-matched');
+      expect(moduleStrings).toContain('bg-status-failed');
+      for (const str of moduleStrings) {
+        expect(str).not.toMatch(/bg-primary\//);
+        expect(str).not.toMatch(/^bg-destructive(?:\/|$)/);
+      }
+    }
+
+    // 3. directories/+page.svelte: heroSegs + bordered hero bar track with gap-px
+    {
+      const rel = '../routes/(app)/directories/+page.svelte';
+      const src = readFileSync(resolve(here, rel), 'utf8');
+      const ast = parseSvelte(src, { modern: true });
+      const instanceStrings: string[] = [];
+      collectStaticStrings(ast.instance, instanceStrings);
+      expect(instanceStrings).toContain('bg-status-matched');
+      expect(instanceStrings).toContain('bg-status-failed');
+      for (const str of instanceStrings) {
+        expect(str).not.toMatch(/bg-primary\//);
+        expect(str).not.toMatch(/^bg-destructive(?:\/|$)/);
+      }
+
+      let foundHeroTrack = false;
+      const walk = (node: unknown): void => {
+        if (Array.isArray(node)) {
+          for (const item of node) walk(item);
+          return;
+        }
+        if (!node || typeof node !== 'object') return;
+        const record = node as Record<string, unknown>;
+        if (record.type === 'RegularElement' && record.name === 'div') {
+          const attrs = Array.isArray(record.attributes) ? record.attributes : [];
+          const cls = readStaticAttr(attrs, 'class') ?? '';
+          if (
+            hasToken(cls, 'bg-muted') &&
+            hasToken(cls, 'gap-px') &&
+            hasToken(cls, 'rounded-full')
+          ) {
+            foundHeroTrack = true;
+            expect(hasToken(cls, 'border-control-border')).toBe(true);
+            expect(hasToken(cls, 'border')).toBe(true);
+          }
+        }
+        for (const [key, value] of Object.entries(record)) {
+          if (key === 'metadata' || key === 'parent') continue;
+          walk(value);
+        }
+      };
+
+      walk(ast.fragment);
+      expect(foundHeroTrack, `${rel} should render bordered bg-muted hero track with gap-px`).toBe(
+        true
+      );
+    }
+  });
+});
+
 describe('semantic --segmented-thumb-border token contrast (WCAG 2.2 SC 1.4.11)', () => {
   it('exposes --color-segmented-thumb-border in @theme inline', () => {
     expect(tokens.theme['--color-segmented-thumb-border']).toBe('var(--segmented-thumb-border)');

@@ -154,9 +154,9 @@
      grouped, 5.08 on worst-case light --chrome. */
   --muted-foreground: #57575c;
   /* Tertiary text — the one step below --muted-foreground, replacing the old opacity ladder
-     (opacity multiplied an already-muted grey down to 1.8–3.5:1). 5.23:1 on white, 4.69 on
-     grouped. Never on a fill: 4.09 on --muted over grouped. */
-  --muted-foreground-dim: #6c6c70;
+     (opacity multiplied an already-muted grey down to 1.8–3.5:1). 5.97:1 on white, 5.35 on
+     grouped, 4.89 on --accent over grouped, 4.68 on --muted over grouped. */
+  --muted-foreground-dim: #636368;
   --accent: rgb(116 116 128 / 0.08);
   --accent-foreground: #000000;
   /* --destructive is the fill (white label 5.39:1); --destructive-text is the text, a step deeper
@@ -177,6 +177,13 @@
   /* 4.52:1 on white, 4.30 on --chrome-solid, 4.05 on grouped, 3.20 worst-case light .mh-chrome
      glass, and 4.64 against --foreground active fill. */
   --slider-track: #76767a;
+  /* 4.05:1 on --sheet (#f2f2f7), 4.52 on --card-elevated (#ffffff). */
+  --sheet-grabber: #76767a;
+  /* Opaque directory status indicators (>= 3:1 against white, grouped, and --muted tracks).
+     Matched: 5.47:1 on white, 4.90 on grouped, 4.74 on --muted/white, 4.29 on --muted/grouped.
+     Failed: 5.39:1 on white, 4.83 on grouped, 4.22 on --muted/grouped. */
+  --status-matched: #0f766e;
+  --status-failed: #cc272e;
   --separator: rgb(60 60 67 / 0.2);
   --input: rgb(118 118 128 / 0.12);
   /* iOS's off track. It is 1.21:1 against white on purpose — state is carried by the thumb's
@@ -248,8 +255,8 @@
   /* 10.28:1 on black, 8.33 on #1C1C1E, 6.82 on #2C2C2E; 6.29 on --muted over #1C1C1E, 5.23 over
      #2C2C2E; 5.59 on --secondary over #1C1C1E, 4.72 over #2C2C2E. */
   --muted-foreground: #b5b5ba;
-  /* 6.44:1 on black, 5.22 on #1C1C1E — but 4.27 on #2C2C2E, so [data-elevated] lifts it. */
-  --muted-foreground-dim: #8e8e93;
+  /* 7.50:1 on black, 6.07 on #1C1C1E, 4.98 on #2C2C2E, 4.58 on --muted over #1C1C1E. */
+  --muted-foreground-dim: #9a9a9f;
   --accent: rgb(118 118 128 / 0.18);
   --accent-foreground: #ffffff;
   --destructive: #cc272e;
@@ -265,6 +272,12 @@
   /* 6.44:1 on black, 5.22 on --chrome-solid, 4.27 on #2C2C2E, 3.63 worst-case dark .mh-chrome
      glass, and 3.26 against --foreground active fill. */
   --slider-track: #8e8e93;
+  /* 5.22:1 on --sheet (#1c1c1e), 4.27 on --card-elevated (#2c2c2e). */
+  --sheet-grabber: #8e8e93;
+  /* Matched: 7.90:1 on black, 6.40 on #1c1c1e, 4.83 on --muted/card.
+     Failed: 7.45:1 on black, 6.03 on #1c1c1e, 4.55 on --muted/card. */
+  --status-matched: #38b28a;
+  --status-failed: #ff6961;
   --separator: rgb(84 84 88 / 0.45);
   --input: rgb(118 118 128 / 0.24);
   --switch-off: rgb(120 120 128 / 0.32);
@@ -308,13 +321,13 @@
 
 /* Base vs elevated (iOS): a sheet, dialog or popover advances by moving its cells up a step, so a
    GroupedList inside a BottomSheet needs no prop. Set `data-elevated` on the content root. In dark
-   the tertiary text tier lifts with it: #8E8E93 is 4.27:1 on #2C2C2E, #98989D is 4.85. */
+   the tertiary text tier stays aligned at #9A9A9F (4.98:1 on #2C2C2E). */
 [data-elevated] {
   --card: var(--card-elevated);
 }
 .dark [data-elevated],
 .dark[data-elevated] {
-  --muted-foreground-dim: #98989d;
+  --muted-foreground-dim: #9a9a9f;
 }
 
 /* Increase Contrast (iOS/macOS Accessibility → Display → Increase Contrast, Windows high contrast
@@ -334,6 +347,11 @@
     --control-border: #636366;
     /* 6.35:1 on white, 6.03 on --chrome-solid. */
     --slider-track: #5f5f64;
+    --sheet-grabber: #5f5f64;
+    /* 5.22:1 on high-contrast --muted/grouped. */
+    --status-matched: #0d5f59;
+    /* 5.71:1 on high-contrast --muted/grouped. */
+    --status-failed: #9f0f1a;
     --separator: #8a8a8e;
     /* 8.25:1 on white, 7.39 on grouped; white label 8.25. */
     --primary: #005c1a;
@@ -366,6 +384,11 @@
     --control-border: #98989d;
     /* 6.61:1 on #1C1C1E, 5.42 on #2C2C2E. */
     --slider-track: #a1a1a6;
+    --sheet-grabber: #a1a1a6;
+    /* 4.56:1 on high-contrast --muted/card. */
+    --status-matched: #4dc49c;
+    /* 4.33:1 on high-contrast --muted/card. */
+    --status-failed: #ff8a82;
     --separator: #7c7c80;
     /* 12.20:1 on black, 9.89 on #1C1C1E; black label 12.20. */
     --primary: #4ce070;
@@ -522,6 +545,9 @@
   --color-border: var(--border);
   --color-control-border: var(--control-border);
   --color-slider-track: var(--slider-track);
+  --color-sheet-grabber: var(--sheet-grabber);
+  --color-status-matched: var(--status-matched);
+  --color-status-failed: var(--status-failed);
   --color-separator: var(--separator);
   --color-input: var(--input);
   --color-switch-off: var(--switch-off);
@@ -959,6 +985,8 @@ body:has(.mh-np[data-state='open']) [data-sonner-toast]:not([data-visible='false
   /* 6.78:1 on black, 3.10 on the 0.73 dim floor rgb(69,69,69), 3.05 on rgb(70,70,70), and 3.10
      against white active fill. */
   --slider-track: #929297;
+  /* 8.16:1 on black, 3.73 on the 0.73 dim floor rgb(69,69,69), 3.67 on rgb(70,70,70). */
+  --sheet-grabber: #a1a1a6;
   --segmented-thumb: rgb(255 255 255 / 0.28);
   /* 7.11:1 vs stacked rgb(88 88 88) track and 3.59:1 vs stacked rgb(135 135 135) thumb on dim70. */
   --segmented-thumb-border: #ffffff;
@@ -1013,6 +1041,7 @@ body:has(.mh-np[data-state='open']) [data-sonner-toast]:not([data-visible='false
     --border: rgb(255 255 255 / 0.45);
     /* 5.71:1 on the 0.80 high-contrast dim floor rgb(51,51,51), 4.34 on rgb(69,69,69). */
     --slider-track: #aeaeb2;
+    --sheet-grabber: #b5b5ba;
     /* 9.29:1 vs track and 4.23:1 vs thumb on the 0.80 high-contrast dim floor. */
     --segmented-thumb-border: #ffffff;
   }
