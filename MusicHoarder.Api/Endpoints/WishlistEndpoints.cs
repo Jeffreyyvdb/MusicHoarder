@@ -552,12 +552,15 @@ public sealed record WishlistItemDto(
     string Origin)
 {
     /// <summary>
-    /// The row for a caller who may not see the host (<see cref="HostDetails"/>): no file path, and a
-    /// plain sentence where the provider or yt-dlp wrote its own error text.
+    /// The row for a caller who may not see the host (<see cref="HostDetails"/>): no file path, no provider
+    /// (a song reused from a stored file has none, which would tell that another library has it), and a plain
+    /// sentence where the provider or yt-dlp wrote its own error text.
     /// </summary>
     public WishlistItemDto WithoutHostDetails() => this with
     {
         DownloadedFilePath = null,
+        DownloadProvider = null,
+        FallbackFromProvider = null,
         LastError = LastError is null
             ? null
             : Status == nameof(WishlistItemStatus.NotFound) ? MemberRequests.NothingFound : MemberRequests.DownloadFailed,

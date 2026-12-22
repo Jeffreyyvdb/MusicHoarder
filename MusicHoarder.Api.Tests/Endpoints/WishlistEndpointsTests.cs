@@ -97,6 +97,17 @@ public class WishlistEndpointsTests
     }
 
     [Fact]
+    public void A_member_cannot_tell_a_reused_song_from_a_downloaded_one()
+    {
+        WishlistItemDto Row(string? provider, string? fallback) => new WishlistItemDto(
+            1, "sp", null, "Title", "Artist", "Album", "ISRC", 180_000, null, null, nameof(WishlistItemStatus.Downloaded),
+            provider, "/downloads/a.flac", 5, 1, null, null, fallback, "Matched", "Done", default, default,
+            nameof(WishlistItemOrigin.UserRequested)).WithoutHostDetails();
+
+        Assert.Equal(Row(null, null), Row("yt-dlp", "spotiflac"));
+    }
+
+    [Fact]
     public async Task GetWishlist_ReturnsFullFailedCount_WhenTotalExceedsLimit()
     {
         await using var db = CreateDbContext();

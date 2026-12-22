@@ -77,6 +77,23 @@ public sealed class StoredTrackReuseTests : IDisposable
         }),
         ("stored file is named live", false, (s, _, _) => s.FileName = "Song (Live).flac"),
         ("stored song is from a live album", false, (s, _, _) => s.Album = "Live in Paris"),
+        ("request is from a live album", false, (_, w, _) => w.Album = "Live in Paris"),
+        ("both are from the live album", true, (s, w, _) => s.Album = w.Album = "Live in Paris"),
+        ("file was tagged with another ISRC before it was enriched", false, (s, _, _) =>
+        {
+            s.CaptureOriginalMetadata();
+            s.OriginalIsrc = "USXYZ9900001";
+        }),
+        ("file was tagged with another Spotify id and no ISRC before it was enriched", false, (s, _, _) =>
+        {
+            s.CaptureOriginalMetadata();
+            (s.OriginalSpotifyId, s.OriginalIsrc) = ("other", null);
+        }),
+        ("file was tagged with the same ISRC from another release", true, (s, _, _) =>
+        {
+            s.CaptureOriginalMetadata();
+            s.OriginalSpotifyId = "other";
+        }),
         ("stored song is a remix", false, (s, _, _) => s.Title += " (Somebody Remix)"),
         ("stored song is another remix", false, (s, w, _) => { s.Title += " (Alice Remix)"; w.Title += " (Bob Remix)"; }),
         ("stored song is sped up", false, (s, _, _) => s.Title += " (Sped Up)"),
@@ -223,11 +240,19 @@ public sealed class StoredTrackReuseTests : IDisposable
             return item;
         }
         var (same, other, upgraded) = (Pinned("video-1"), Pinned("video-2"), Pinned("video-3"));
+        // A provider that does not follow links answered this pinned request with a file of its own choice.
+        var (elsewhereSong, _) = Stored(2);
+        db.Songs.Add(elsewhereSong);
+        await db.SaveChangesAsync();
+        var fromElsewhere = Fetched(elsewhereSong, "peer-file");
+        (fromElsewhere.DownloadProvider, fromElsewhere.SourceUrl, fromElsewhere.YouTubeVideoId) = ("slskd", "https://youtu.be/video-4", "video-4");
+        var elsewhere = Pinned("video-4");
+        db.WishlistItems.AddRange(fromElsewhere, elsewhere);
         db.WishlistItems.AddRange(Fetched(song, "video-1"), Fetched(upgradedSong, "video-3"), same, other, upgraded);
         db.UpgradeRequests.Add(new UpgradeRequest { SongId = upgradedSong.Id, OwnerUserId = Holder, Status = UpgradeRequestStatus.Completed });
         await db.SaveChangesAsync();
 
-        var found = await StoredTrackLookup.FindAsync(db, Member, [same, other, upgraded], Options().Value, default);
+        var found = await StoredTrackLookup.FindAsync(db, Member, [same, other, upgraded, elsewhere], Options().Value, default);
 
         Assert.Equal([same.Id], found.Keys);
     }
