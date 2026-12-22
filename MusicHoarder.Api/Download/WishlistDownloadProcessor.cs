@@ -704,6 +704,9 @@ public class WishlistDownloadProcessor(
                 continue;
             }
 
+            // The same bytes may have been stored earlier, in a file older than this download. The build
+            // links a song only to a file with the modification time its row has.
+            read.LastModifiedUtc = File.GetLastWriteTimeUtc(filePath);
             var ownSong = await songRows.EnsureAsync(db, ownerId, filePath, read, CancellationToken.None);
             var hasIntent = db.Entry(ownSong).State != EntityState.Added || !intentGiven.Add(ownSong);
             ownSong.AcquisitionIntent = IntentWithLink(hasIntent ? ownSong.AcquisitionIntent : null, item.Origin);
