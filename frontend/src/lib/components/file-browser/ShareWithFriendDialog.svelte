@@ -28,7 +28,8 @@
     artist,
     album,
     nested = false,
-    onnavigate
+    onnavigate,
+    onCloseAutoFocus
   }: {
     open?: boolean;
     artist: string;
@@ -37,6 +38,8 @@
     nested?: boolean;
     /** A link to Settings → People was followed; Now Playing closes so the page shows. */
     onnavigate?: () => void;
+    /** Optional focus return handler (used when handed off from ShareSheet). */
+    onCloseAutoFocus?: (e: Event) => void;
   } = $props();
 
   // The links lead to another page: the sheet (and whatever it was opened over) gets out of the way.
@@ -144,6 +147,7 @@
   bind:open
   {nested}
   class={nested ? mediaAppearance() : undefined}
+  {onCloseAutoFocus}
   title="Share with a friend"
   description="Pick who can see and stream {album} by {artist}. It shows up in their library, marked as shared by you."
 >

@@ -425,7 +425,7 @@ describe('playlist reorder helpers', () => {
 });
 
 describe('PlaylistDetailV2 and TrackRowMenu reorder UI', () => {
-  it('renders drag handles and menu reorder attributes for reorderable rows only', () => {
+  it('renders keyboard-accessible drag handles for reorderable rows and omits move items from TrackRowMenu', () => {
     const songs = [makeSong(1, 'Nightcall'), makeSong(2, 'Midnight City'), makeSong(3, '1979')];
     mockSongsState.songs = songs;
     mockSongsState.songsById = new Map(songs.map((s) => [s.id, s]));
@@ -436,23 +436,21 @@ describe('PlaylistDetailV2 and TrackRowMenu reorder UI', () => {
     expect(body).toContain('data-playlist-handle="1"');
     expect(body).toContain('data-playlist-handle="2"');
     expect(body).toContain('aria-label="Reorder Nightcall"');
-    expect(body).toContain('data-playlist-menu="1"');
     expect(body).toContain('id="mh-playlist-reorder-hint"');
 
-    // Middle row has Move up, Move down, and Move to top; first row only has Move down.
-    const row0Labels = capturedMenus[0]?.groups.flat().map((a) => a.label) ?? [];
-    const row1Labels = capturedMenus[1]?.groups.flat().map((a) => a.label) ?? [];
-    const row2Labels = capturedMenus[2]?.groups.flat().map((a) => a.label) ?? [];
-
-    expect(row0Labels).not.toContain('Move up');
-    expect(row0Labels).toContain('Move down');
-    expect(row0Labels).not.toContain('Move to top');
-    expect(row1Labels).toContain('Move up');
-    expect(row1Labels).toContain('Move down');
-    expect(row1Labels).toContain('Move to top');
-    expect(row2Labels).toContain('Move up');
-    expect(row2Labels).not.toContain('Move down');
-    expect(row2Labels).toContain('Move to top');
+    // TrackRowMenu stays within its 3-group limit without redundant move items or View timeline.
+    for (const menu of capturedMenus) {
+      expect(menu.groups.length).toBeLessThanOrEqual(3);
+      const labels = menu.groups.flat().map((a) => a.label);
+      expect(labels).toContain('Share…');
+      expect(labels).not.toContain('Share link…');
+      expect(labels).not.toContain('Send to…');
+      expect(labels).not.toContain('Share with a friend…');
+      expect(labels).not.toContain('View timeline');
+      expect(labels).not.toContain('Move up');
+      expect(labels).not.toContain('Move down');
+      expect(labels).not.toContain('Move to top');
+    }
   });
 
   it('omits drag handles on synced rows and enables them only for Added here rows when at least two exist', () => {
@@ -481,63 +479,43 @@ describe('PlaylistDetailV2 and TrackRowMenu reorder UI', () => {
     expect(body).toContain('data-playlist-handle="3"');
   });
 
-  it('omits move items when TrackRowMenu receives no move callbacks', () => {
-    const { body } = render(TrackRowMenu, {
-      props: {
-        song: makeSong(1, 'Nightcall'),
-        onplay: vi.fn()
-      }
-    });
-
-    expect(body).toContain('aria-label="More for Nightcall"');
-    expect(capturedMenus).toHaveLength(1);
-    const labels = capturedMenus[0].groups.flat().map((action) => action.label);
-    expect(labels).toContain('Play');
-    expect(labels).not.toContain('Move up');
-    expect(labels).not.toContain('Move down');
-    expect(labels).not.toContain('Move to top');
-  });
-
-  it('places move actions above Remove from playlist and suppresses close auto-focus on move', () => {
-    const onmoveup = vi.fn();
-    const onmovedown = vi.fn();
-    const onmovetotop = vi.fn();
+  it('keeps TrackRowMenu at 3 groups with Share… and destructive removal last', () => {
     const onremove = vi.fn();
 
     const { body } = render(TrackRowMenu, {
       props: {
         song: makeSong(2, 'Midnight City'),
         onplay: vi.fn(),
-        onmoveup,
-        onmovedown,
-        onmovetotop,
         onremove
       }
     });
 
     expect(body).toContain('aria-label="More for Midnight City"');
     expect(capturedMenus).toHaveLength(1);
-    const menu = capturedMenus[0];
-    const groups = menu.groups;
-    const reorderGroupIndex = groups.findIndex((g) => g.some((a) => a.label === 'Move up'));
-    const removalGroupIndex = groups.findIndex((g) =>
-      g.some((a) => a.label === 'Remove from playlist')
-    );
+    const groups = capturedMenus[0].groups;
+    expect(groups).toHaveLength(3);
 
-    expect(reorderGroupIndex).toBeGreaterThan(-1);
-    expect(removalGroupIndex).toBe(reorderGroupIndex + 1);
-    expect(groups[reorderGroupIndex].map((a) => a.label)).toEqual([
-      'Move up',
-      'Move down',
-      'Move to top'
+    const labels = groups.flat().map((action) => action.label);
+    expect(labels).toContain('Play');
+    expect(labels).toContain('Share…');
+    expect(labels).not.toContain('Share link…');
+    expect(labels).not.toContain('Send to…');
+    expect(labels).not.toContain('Share with a friend…');
+    expect(labels).not.toContain('View timeline');
+    expect(labels).not.toContain('Move up');
+    expect(labels).not.toContain('Move down');
+    expect(labels).not.toContain('Move to top');
+
+    const lastGroup = groups[2];
+    expect(lastGroup.map((a) => a.label)).toEqual([
+      'Song info',
+      'Share…',
+      'Remove from playlist',
+      'Report wrong download…'
     ]);
-
-    const moveUpAction = groups[reorderGroupIndex][0];
-    moveUpAction.run();
-    expect(onmoveup).toHaveBeenCalledTimes(1);
-
-    const closeEvent = { preventDefault: vi.fn() } as unknown as Event;
-    menu.onCloseAutoFocus?.(closeEvent);
-    expect(closeEvent.preventDefault).toHaveBeenCalledTimes(1);
+    expect(lastGroup[2].destructive).toBe(true);
+    expect(lastGroup[3].destructive).toBe(true);
+    lastGroup[2].run();
+    expect(onremove).toHaveBeenCalledTimes(1);
   });
 });

@@ -104,12 +104,10 @@
     Play,
     RefreshCw,
     Search,
-    Send,
     Share,
     Sparkles,
     TriangleAlert,
-    Users,
-    UsersRound
+    Users
   } from '@lucide/svelte';
   import { untrack } from 'svelte';
   import { page } from '$app/state';
@@ -162,8 +160,7 @@
   } from '#lib/api-client.ts';
   import { PROVENANCE_ICON } from '#lib/provenance.ts';
   import { VERDICT_DOT } from '#lib/quality-ui.ts';
-  import { findShareLink, shareLink, type ShareLink } from '#lib/share-links.ts';
-  import { sendTo, sendToAlbum } from '#lib/stores/send-to.svelte.ts';
+  import { shareAlbumTarget, shareSheet } from '#lib/stores/share-sheet.svelte.ts';
   import { toast } from 'svelte-sonner';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { albumViewPrefs } from '#lib/stores/album-view-prefs.svelte.ts';
@@ -172,7 +169,7 @@
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
   import { tabMemory } from '#lib/stores/tab-memory.svelte.ts';
   import { cn } from '#lib/utils.ts';
-  import { can, hasReviewQueue, isAdmin } from '#lib/auth/capabilities.ts';
+  import { hasReviewQueue, isAdmin } from '#lib/auth/capabilities.ts';
 
   type Props = {
     album: AlbumSummary | null;
@@ -497,45 +494,11 @@
   // neither (and no ⋯ at all — every item in it is an admin action).
   const isOwner = $derived(isAdmin(page.data.user));
   const showsReview = $derived(hasReviewQueue(page.data.user));
-  const canShareWithPeople = $derived(isOwner && can(page.data.user, 'ManageOwnShares'));
-  let shareWithFriendOpen = $state(false);
 
-  // ── Share link… ────────────────────────────────────────────────────────────
-  // Opening ⋯ only LOOKS for a link this album already has (share-links.ts explains why minting on
-  // open was wrong: it published a public link whenever an admin opened the menu to re-tag or copy
-  // a path). With one in hand the share sheet opens straight from the tap; without, Share link…
-  // creates it and copies it as it lands.
-  let knownShare = $state<{ key: string; link: ShareLink | null } | null>(null);
-
-  function onMoreOpenChange(open: boolean) {
-    const current = album;
-    if (!open || !isOwner || !current || knownShare?.key === current.key) return;
-    const key = current.key;
-    void findShareLink(
-      current.songs.map((s) => s.id),
-      'album'
-    ).then((link) => {
-      if (album?.key === key) knownShare = { key, link };
-    });
-  }
-
-  function shareAlbum() {
-    const first = album?.songs[0];
-    if (!album || !first) return;
-    shareLink({
-      known: knownShare?.key === album.key ? knownShare.link : null,
-      songId: first.id,
-      scope: 'album'
-    });
-    knownShare = null; // a link exists now; the next open finds it
-  }
-
-  // Send to…: the album, to people on this MusicHoarder, in their chats — carried by the same kind
-  // of link as Share link…, keyed on the album's first track as that one is.
-  function sendAlbum() {
-    const first = album?.songs[0];
-    if (!album || !first) return;
-    sendTo.show(sendToAlbum(first, album.title, album.artist));
+  function openShare() {
+    if (!album) return;
+    const target = shareAlbumTarget(album);
+    if (target) shareSheet.show(target);
   }
 
   const displayRows = $derived(buildDisplayRows(album?.songs, tracklist));
@@ -795,10 +758,8 @@
 {/snippet}
 
 {#snippet albumMenu()}
-  <!-- The page's own ⋯ (not the bar's `more`) so it can look up the album's share link as it
-       opens. Add to playlist… for everyone; then, for the admin, three groups: share · files ·
-       details. -->
-  <DropdownMenu.Root onOpenChange={onMoreOpenChange}>
+  <!-- Add to playlist… for everyone; then, for the admin, three groups: share · files · details. -->
+  <DropdownMenu.Root>
     <DropdownMenu.Trigger>
       {#snippet child({ props })}
         <Button {...props} variant="ghost" size="icon" aria-label="More">
@@ -818,17 +779,9 @@
       {#if isOwner}
         <DropdownMenu.Separator />
         <DropdownMenu.Group>
-          <DropdownMenu.Item onSelect={shareAlbum}>
-            <Share /> Share link…
+          <DropdownMenu.Item onSelect={openShare} disabled={tracks.length === 0}>
+            <Share /> Share…
           </DropdownMenu.Item>
-          <DropdownMenu.Item onSelect={sendAlbum}>
-            <Send /> Send to…
-          </DropdownMenu.Item>
-          {#if canShareWithPeople}
-            <DropdownMenu.Item onSelect={() => (shareWithFriendOpen = true)}>
-              <UsersRound /> Share with a friend…
-            </DropdownMenu.Item>
-          {/if}
         </DropdownMenu.Group>
         <DropdownMenu.Separator />
         <DropdownMenu.Group>
@@ -1637,20 +1590,6 @@
   </LazyOverlay>
 
   {#if isOwner}
-    <LazyOverlay
-      active={shareWithFriendOpen}
-      load={() => import('#lib/components/file-browser/ShareWithFriendDialog.svelte')}
-      onError={() => (shareWithFriendOpen = false)}
-    >
-      {#snippet children(ShareWithFriendDialogView)}
-        <ShareWithFriendDialogView
-          bind:open={shareWithFriendOpen}
-          artist={album.artist}
-          album={album.title}
-        />
-      {/snippet}
-    </LazyOverlay>
-
     <!-- Album info: what the status row summarises. Provider link, completeness, the AI grade
          (tap to re-grade), and the explanations that used to live in hover tooltips. -->
     <BottomSheet.Root bind:open={infoOpen} title="Album info">
