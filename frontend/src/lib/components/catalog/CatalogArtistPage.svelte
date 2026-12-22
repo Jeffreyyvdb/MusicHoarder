@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import { page } from '$app/state';
-  import { ChevronRight, Library, Mic2 } from '@lucide/svelte';
+  import { ChevronRight, Compass, Library, Mic2, RefreshCw } from '@lucide/svelte';
   import CatalogTrackRows from '#lib/components/catalog/CatalogTrackRows.svelte';
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
@@ -183,6 +183,8 @@
       icon={Mic2}
       title="Artist not found"
       hint="The catalog has no artist under this address."
+      action={{ label: 'Browse Discover', icon: Compass, href: '/discover' }}
+      secondaryActions={[{ label: 'Open library', icon: Library, href: '/library' }]}
     />
   {:else if load.state.status === 'error'}
     <LoadErrorState
@@ -190,6 +192,7 @@
       title="Could not load this artist"
       detail={load.state.message}
       onRetry={load.retry}
+      secondaryLink={{ label: 'Browse Discover', href: '/discover' }}
     />
   {:else if artist}
     <div class="flex flex-col gap-7 pb-6 md:gap-8 md:px-7">
@@ -322,14 +325,40 @@
       {/each}
 
       {#if artist.releasesUnavailable}
-        <p class="text-muted-foreground text-subheadline px-4 md:px-0 md:text-sm">
-          The catalog could not list this artist’s releases just now. Try again in a moment.
-        </p>
+        <LoadErrorState
+          variant="banner"
+          title="Could not load releases"
+          detail={load.refreshError ??
+            'The catalog could not list this artist’s releases just now. Try again in a moment.'}
+          onRetry={load.refresh}
+          retrying={load.refreshing}
+          announceChannel="catalog-artist-releases-error"
+        />
       {:else if sections.length === 0 && topTracks.length === 0}
+        {#if load.refreshError}
+          <LoadErrorState
+            variant="banner"
+            title="Could not refresh artist"
+            detail={load.refreshError}
+            onRetry={load.refresh}
+            retrying={load.refreshing}
+            announceChannel="catalog-artist-refresh-error"
+          />
+        {/if}
         <EmptyState
           icon={Mic2}
           title="Nothing listed"
           hint="The catalog lists no songs or releases for this artist."
+          action={{
+            label: load.refreshing ? 'Retrying…' : 'Retry',
+            icon: RefreshCw,
+            disabled: load.refreshing,
+            onclick: () => void load.refresh()
+          }}
+          secondaryActions={[
+            { label: 'Browse Discover', icon: Compass, href: '/discover' },
+            { label: 'Open library', icon: Library, href: '/library' }
+          ]}
         />
       {:else if sections.length === 0}
         <p class="text-muted-foreground text-subheadline px-4 md:px-0 md:text-sm">
