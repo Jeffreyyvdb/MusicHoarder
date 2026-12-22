@@ -1,10 +1,12 @@
-using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
-using MusicHoarder.Api.Contracts;
-using MusicHoarder.Api.Endpoints;
+using Microsoft.EntityFrameworkCore;
+using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Sharing;
+using MusicHoarder.Api.Tests.Auth;
+using MusicHoarder.Api.Tests.Sharing;
 using Xunit.Abstractions;
 
 namespace MusicHoarder.Api.Tests.Invariants;
@@ -130,26 +132,71 @@ public class RadioRankerInvariantTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void A_granted_row_carries_no_artist_mbids_and_the_callers_own_listening_state()
+    public async Task A_granted_row_carries_no_artist_mbids_and_the_callers_own_listening_state()
     {
-        var fromShared = typeof(RadioEndpoints).GetMethod("FromSharedRow", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var grantorsSong = new SongMetadata
-        {
-            SourcePath = "", FileName = "", Extension = "", FileSizeBytes = 0, LastModifiedUtc = default, IndexedAtUtc = default,
-            Artist = "A", AlbumArtist = "A", Artists = "A;B",
-            ArtistMusicBrainzIds = "mbid-a;mbid-b", Album = "X", Genre = "g", Label = "l", Year = 2001, DurationSeconds = 180,
-            PlayCount = 99, LikedAtUtc = Now.AddYears(-1), LastPlayedAtUtc = Now.AddMinutes(-5),
-        };
         UserSongState?[] callerStates =
         [
             null,
-            new UserSongState { SongId = 7, PlayCount = 2, LikedAtUtc = null, LastPlayedAtUtc = Now.AddDays(-3) },
-            new UserSongState { SongId = 7, PlayCount = 0, LikedAtUtc = Now, LastPlayedAtUtc = null },
+            new UserSongState { UserId = TestUsers.FriendId, SongId = 7, PlayCount = 2, LikedAtUtc = null, LastPlayedAtUtc = Now.AddDays(-3) },
+            new UserSongState { UserId = TestUsers.FriendId, SongId = 7, PlayCount = 0, LikedAtUtc = Now, LastPlayedAtUtc = null },
         ];
+        var caller = new CurrentUser(TestUsers.FriendId, "friend@test.local", UserRole.Member, "Friend");
         foreach (var state in callerStates)
         {
-            var dto = SharedSongRowDto.From(grantorsSong, Guid.NewGuid(), hasMusicVideo: false, state);
-            var row = (RadioTrackRow)fromShared.Invoke(null, [dto])!;
+            var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
+                .UseInMemoryDatabase(Guid.NewGuid().ToString())
+                .Options;
+            await using (var seed = new MusicHoarderDbContext(options))
+            {
+                seed.Users.Add(new User
+                {
+                    Id = TestUsers.OwnerId,
+                    Email = "owner@test.local",
+                    DisplayName = "Owner",
+                    Role = UserRole.Admin,
+                    CreatedAtUtc = Now,
+                });
+                seed.Songs.Add(new SongMetadata
+                {
+                    Id = 7,
+                    OwnerUserId = TestUsers.OwnerId,
+                    SourcePath = "",
+                    FileName = "",
+                    Extension = "",
+                    FileSizeBytes = 0,
+                    LastModifiedUtc = default,
+                    IndexedAtUtc = default,
+                    Artist = "A",
+                    AlbumArtist = "A",
+                    Artists = "A;B",
+                    ArtistMusicBrainzIds = "mbid-a;mbid-b",
+                    Album = "X",
+                    Genre = "g",
+                    Label = "l",
+                    Year = 2001,
+                    DurationSeconds = 180,
+                    PlayCount = 99,
+                    LikedAtUtc = Now.AddYears(-1),
+                    LastPlayedAtUtc = Now.AddMinutes(-5),
+                });
+                seed.LibraryShareGrants.Add(new LibraryShareGrant
+                {
+                    OwnerUserId = TestUsers.OwnerId,
+                    GranteeUserId = TestUsers.FriendId,
+                    Scope = ShareGrantScope.Album,
+                    ArtistKey = "a",
+                    AlbumKey = "x",
+                    CreatedAtUtc = Now,
+                });
+                if (state is not null)
+                    seed.UserSongStates.Add(state);
+                await seed.SaveChangesAsync();
+            }
+
+            await using var db = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(caller));
+            var scope = await TestLibraryScope.For(caller).ResolveAsync(db, default);
+            var rows = await SharedSongProjection.BuildRadioRowsAsync(db, scope, TestUsers.FriendId, default);
+            var row = Assert.Single(rows);
             Assert.Null(row.ArtistMusicBrainzIds);
             Assert.Equal((state?.PlayCount ?? 0, state?.LikedAtUtc, state?.LastPlayedAtUtc), (row.PlayCount, row.LikedAtUtc, row.LastPlayedAtUtc));
         }

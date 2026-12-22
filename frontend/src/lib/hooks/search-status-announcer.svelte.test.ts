@@ -359,4 +359,86 @@ describe('useSearchStatusAnnouncer', () => {
     });
     cleanup();
   });
+
+  it('short-circuits without reading shown, total, query, singular, or plural while disabled, loading, or errored', () => {
+    const announceSpy = vi.spyOn(liveAnnouncer, 'announce');
+    let enabled = $state(false);
+    let loading = $state(false);
+    let error = $state(false);
+    let query = $state('');
+    let shown = $state(10);
+    const total = $state(10);
+
+    const querySpy = vi.fn(() => query);
+    const shownSpy = vi.fn(() => shown);
+    const totalSpy = vi.fn(() => total);
+    const singularSpy = vi.fn(() => 'album');
+    const pluralSpy = vi.fn(() => 'albums');
+
+    const cleanup = $effect.root(() => {
+      useSearchStatusAnnouncer({
+        channel: 'library-albums-search',
+        query: querySpy,
+        shown: shownSpy,
+        total: totalSpy,
+        singular: singularSpy,
+        plural: pluralSpy,
+        loading: () => loading,
+        error: () => error,
+        enabled: () => enabled
+      });
+    });
+
+    // Clear the single untrack() setup call to query() so we only count reactive effect reads.
+    querySpy.mockClear();
+
+    // 1. Disabled: effect returns before reading any count or label getters.
+    flushSync();
+    query = 'ambient';
+    shown = 3;
+    flushSync();
+    expect(querySpy).not.toHaveBeenCalled();
+    expect(shownSpy).not.toHaveBeenCalled();
+    expect(totalSpy).not.toHaveBeenCalled();
+    expect(singularSpy).not.toHaveBeenCalled();
+    expect(pluralSpy).not.toHaveBeenCalled();
+
+    // 2. Enabled + loading: still returns before reading any count or label getters.
+    loading = true;
+    enabled = true;
+    flushSync();
+    expect(querySpy).not.toHaveBeenCalled();
+    expect(shownSpy).not.toHaveBeenCalled();
+    expect(totalSpy).not.toHaveBeenCalled();
+    expect(singularSpy).not.toHaveBeenCalled();
+    expect(pluralSpy).not.toHaveBeenCalled();
+
+    // 3. Enabled + errored: still returns before reading any count or label getters.
+    loading = false;
+    error = true;
+    flushSync();
+    expect(querySpy).not.toHaveBeenCalled();
+    expect(shownSpy).not.toHaveBeenCalled();
+    expect(totalSpy).not.toHaveBeenCalled();
+    expect(singularSpy).not.toHaveBeenCalled();
+    expect(pluralSpy).not.toHaveBeenCalled();
+    expect(announceSpy).not.toHaveBeenCalled();
+
+    // 4. Guards clear: getters run and the settled query is announced.
+    error = false;
+    flushSync();
+    expect(querySpy).toHaveBeenCalledTimes(1);
+    expect(shownSpy).toHaveBeenCalledTimes(1);
+    expect(totalSpy).toHaveBeenCalledTimes(1);
+    expect(singularSpy).toHaveBeenCalledTimes(1);
+    expect(pluralSpy).toHaveBeenCalledTimes(1);
+
+    vi.advanceTimersByTime(250);
+    expect(announceSpy).toHaveBeenCalledExactlyOnceWith('3 albums matching "ambient".', {
+      politeness: 'polite',
+      channel: 'library-albums-search'
+    });
+
+    cleanup();
+  });
 });

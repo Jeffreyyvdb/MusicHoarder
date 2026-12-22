@@ -3,6 +3,11 @@
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { swipeRow } from '#lib/actions/swipe-row.ts';
+  import {
+    activeMenuContainer,
+    captureFocusHandoff,
+    captureListRemovalHandoff
+  } from '#lib/focus-handoff.ts';
   import { createDragReorder } from '#lib/hooks/drag-reorder.svelte.ts';
   import { REMOVE_FROM_QUEUE_ICON } from '#lib/queue/queue-actions.ts';
   import { playerStore, type PlayerSong } from '#lib/stores/player.svelte.ts';
@@ -88,6 +93,8 @@
   // up to a hundred rows in one frame before anything moved.
   const FIRST_FILL = 16;
   let listEl = $state<HTMLElement | null>(null);
+  let emptyStateEl = $state<HTMLElement | null>(null);
+  let nowPlayingHeadingEl = $state<HTMLHeadingElement | null>(null);
   const buildState = createViewportBuildState();
   buildState.sync(
     untrack(() => keys),
@@ -143,11 +150,26 @@
   }
 
   function remove(pos: number, song: PlayerSong) {
+    const handoff = captureListRemovalHandoff({
+      containers: [listEl, activeMenuContainer()],
+      keys: upNext.slice(0, shown).map((_, i) => i),
+      removedIndex: pos,
+      resolveItem: (idx) => {
+        const targetPos = idx > pos ? idx - 1 : idx;
+        return (
+          scroller?.querySelector<HTMLElement>(`[data-queue-menu="${targetPos}"]`) ??
+          scroller?.querySelector<HTMLElement>(`[data-queue-handle="${targetPos}"]`)
+        );
+      },
+      fallbacks: [() => emptyStateEl, () => nowPlayingHeadingEl]
+    });
     playerStore.removeFromQueue(pos);
     announcement = formatQueueRemoveAnnouncement(song.title);
+    void handoff.complete();
   }
 
   function clearQueue() {
+    const handoff = captureFocusHandoff(listEl);
     const cleared = playerStore.clearAddedToQueue();
     if (cleared.length === 0) return;
     const count = cleared.length;
@@ -161,6 +183,13 @@
         }
       }
     });
+    void handoff.moveAfterTick([
+      () => scroller?.querySelector<HTMLElement>('[data-queue-menu]'),
+      () => scroller?.querySelector<HTMLElement>('[data-queue-handle]'),
+      () => scroller?.querySelector<HTMLElement>('button:not([disabled])'),
+      () => emptyStateEl,
+      () => nowPlayingHeadingEl
+    ]);
   }
 
   const moreCount = $derived(upNext.length - shown);
@@ -200,7 +229,13 @@
 >
   {#if current}
     <div class="flex min-h-11 items-end px-4 pt-2 pb-1.5">
-      <h3 class="text-headline md:text-[0.9375rem] md:font-semibold">Now playing</h3>
+      <h3
+        bind:this={nowPlayingHeadingEl}
+        tabindex="-1"
+        class="text-headline focus-visible:ring-ring rounded-sm focus-visible:ring-2 focus-visible:outline-hidden md:text-[0.9375rem] md:font-semibold"
+      >
+        Now playing
+      </h3>
     </div>
     <div class="flex h-16 items-center gap-3 px-4 md:h-14">
       <Cover
@@ -217,13 +252,19 @@
   {/if}
 
   {#if upNext.length === 0}
-    <EmptyState
-      icon={ListMusic}
-      title="Nothing up next"
-      hint={editable
-        ? 'Swipe right on a song, or choose Add to queue in its menu, to play it next.'
-        : 'This music is playing on another device, and its queue is there.'}
-    />
+    <div
+      bind:this={emptyStateEl}
+      tabindex="-1"
+      class="focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset"
+    >
+      <EmptyState
+        icon={ListMusic}
+        title="Nothing up next"
+        hint={editable
+          ? 'Swipe right on a song, or choose Add to queue in its menu, to play it next.'
+          : 'This music is playing on another device, and its queue is there.'}
+      />
+    </div>
   {/if}
 
   <div bind:this={listEl}>

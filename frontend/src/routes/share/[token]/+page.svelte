@@ -26,6 +26,7 @@
     type MediaAvailability
   } from '#lib/components/file-browser/now-playing/media-availability.ts';
   import { toast } from 'svelte-sonner';
+  import { Toaster } from '#lib/components/ui/sonner/index.ts';
   import type { Stage } from '#lib/components/file-browser/now-playing/mode-motion.ts';
   import VideoBackdrop, { type VideoBackdropSource } from '#lib/components/v2/VideoBackdrop.svelte';
   import { formatOf } from '#lib/audio-formats.ts';
@@ -678,6 +679,14 @@
         moreMenuLoading = false;
       });
   }
+
+  // Over the full-bleed share player on a phone a top toast would sit on the top bar; start below
+  // it when the media surface is active.
+  const toastMobileTop = $derived(
+    themeSurface.media
+      ? 'calc(76px + env(safe-area-inset-top))'
+      : 'calc(16px + env(safe-area-inset-top))'
+  );
 </script>
 
 <svelte:head>
@@ -705,6 +714,14 @@
     {/if}
   {/if}
 </svelte:head>
+
+<Toaster
+  position="top-center"
+  richColors
+  closeButton
+  offset={{ top: 'calc(24px + env(safe-area-inset-top))', bottom: 'var(--mh-toast-bottom)' }}
+  mobileOffset={{ top: toastMobileTop, bottom: 'var(--mh-toast-bottom)' }}
+/>
 
 {#snippet sharedViaLink()}
   <a
