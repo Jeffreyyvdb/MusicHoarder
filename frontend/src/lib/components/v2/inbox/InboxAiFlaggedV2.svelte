@@ -38,10 +38,12 @@
   import { toast } from 'svelte-sonner';
   import { cn } from '#lib/utils.ts';
   import InboxDecisionBar from './InboxDecisionBar.svelte';
+  import InboxPreviewButton from './InboxPreviewButton.svelte';
   import InboxQueueRow from './InboxQueueRow.svelte';
   import InboxQueueShell from './InboxQueueShell.svelte';
   import InboxQueueStates from './InboxQueueStates.svelte';
   import InboxTrackDetailMenu from './InboxTrackDetailMenu.svelte';
+  import { qualityRowToPlayerSong } from './inbox-preview';
   import { QueueSelection } from './queue-selection.svelte';
   import { publishQueueCount } from './queue-count.svelte';
   import { nextAfterDecision } from './queue-selection';
@@ -404,6 +406,7 @@
               {@render verdictLine(selected, true)}
             </p>
           </div>
+          <InboxPreviewButton song={qualityRowToPlayerSong(selected)} compact />
         </div>
       </GroupedList.Section>
 
@@ -572,6 +575,7 @@
       <div
         class="border-separator bg-background flex flex-wrap items-center justify-end gap-2 border-t px-4 pt-3 pb-[calc(0.75rem_+_var(--mh-content-pad))] @min-[36rem]:px-6"
       >
+        <InboxPreviewButton song={qualityRowToPlayerSong(selected)} size="default" />
         <Button
           variant="outline"
           onclick={() => void copySongDossierWithToast(selected.songId)}

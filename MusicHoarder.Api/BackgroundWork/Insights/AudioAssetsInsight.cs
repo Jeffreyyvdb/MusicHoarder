@@ -80,7 +80,9 @@ public sealed class AudioAssetsInsight(
                 new BackgroundPanels.Segment("waiting", "Waiting to be read", d.Waiting, BackgroundTone.Pending),
                 new BackgroundPanels.Segment(
                     "other", "Not adopted", Math.Max(0, total - linked - d.Waiting), BackgroundTone.Muted,
-                    "Released downloads and files outside the source and download folders"),
+                    options.Value.StorageMode == StorageMode.Hosted
+                        ? "Files outside the source, download and library folders"
+                        : "Released downloads and files outside the source and download folders"),
             ]),
             new FiguresPanelDto("Stored files", "Assets have no owner: these count every library on the instance.",
             [

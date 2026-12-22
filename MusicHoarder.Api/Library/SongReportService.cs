@@ -91,9 +91,12 @@ public class SongReportService(
                     + "Delete it there and the next scan drops it from the library.");
             }
 
-            // A stored file another song plays stays, and so does this song: deleting the row alone
-            // would only have the next scan bring it back.
-            if (song.SourceReleasedAtUtc is null && !await assetRegistry.TryPurgeForSongAsync(db, song.SourcePath, song.Id, ct))
+            // A stored file another song plays stays. For the library owner the song stays too: deleting the
+            // row alone would only have the next scan bring it back. The scan never writes anyone else's
+            // rows, so theirs goes, and they are not told: it would show that somebody else has the song.
+            var fileIsShared = song.SourceReleasedAtUtc is null
+                && !await assetRegistry.TryPurgeForSongAsync(db, song.SourcePath, song.Id, ct);
+            if (fileIsShared && LibraryOwner.Owns(ownerId))
             {
                 return new SongReportResult(SongReportOutcome.NotRemovable, Message:
                     "Another song plays this same stored file, so it was left in the library.");
@@ -101,15 +104,18 @@ public class SongReportService(
 
             // The staged download first: if it stays, the next scan brings the song back, so a failure
             // here changes nothing at all.
-            if (song.SourceReleasedAtUtc is null && !TryDelete(song.SourcePath))
+            if (song.SourceReleasedAtUtc is null && !fileIsShared && !TryDelete(song.SourcePath))
             {
                 return new SongReportResult(SongReportOutcome.DeleteFailed, Message:
                     "The downloaded file could not be deleted, so the song was left in the library.");
             }
 
-            // The library copy. Only ever under the destination root (the cleaner refuses anything
-            // else), and a failure leaves an orphan file rather than a song that comes back.
-            if (!string.IsNullOrWhiteSpace(song.DestinationPath))
+            // The library copy, unless it is a stored file another song plays too. The scanner never reads
+            // the destination root, so the song stays gone with the file left there. Only ever under that
+            // root (the cleaner refuses anything else), and a failure leaves an orphan file rather than a
+            // song that comes back.
+            if (!string.IsNullOrWhiteSpace(song.DestinationPath)
+                && await assetRegistry.TryPurgeForSongAsync(db, song.DestinationPath, song.Id, ct))
             {
                 try
                 {

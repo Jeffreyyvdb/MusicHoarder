@@ -25,4 +25,33 @@ describe('createPlaylistPagination', () => {
     playlistId = 1;
     expect(pagination.shown).toBe(150);
   });
+
+  it('resets back to one page whenever search query, sort key, or sort direction changes', () => {
+    const playlistId = 1;
+    let query = $state('');
+    let sortKey = $state('custom');
+    let sortDir = $state('asc');
+
+    const pagination = createPlaylistPagination(
+      () => `${playlistId}\0${query}\0${sortKey}\0${sortDir}`
+    );
+
+    pagination.loadMore();
+    expect(pagination.shown).toBe(300);
+
+    query = 'midnight';
+    expect(pagination.shown).toBe(150);
+
+    pagination.loadMore();
+    expect(pagination.shown).toBe(300);
+
+    sortKey = 'title';
+    expect(pagination.shown).toBe(150);
+
+    pagination.loadMore();
+    expect(pagination.shown).toBe(300);
+
+    sortDir = 'desc';
+    expect(pagination.shown).toBe(150);
+  });
 });

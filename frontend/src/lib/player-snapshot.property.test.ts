@@ -72,6 +72,7 @@ describe('reload snapshot (eb641f17)', () => {
               radioSeedId: null,
               radioExhausted: false,
               shuffle: false,
+              repeat: 'off',
               miniPlayerDismissed: false,
               savedAt: 1_000
             };

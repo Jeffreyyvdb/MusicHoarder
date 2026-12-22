@@ -178,6 +178,32 @@ describe('claimTabDeviceId', () => {
     await expect(again.ready).resolves.toBe('tab-b-0001');
   });
 
+  it('a second window of the installed app draws its own id, and the first keeps its own', async () => {
+    const bus = new Bus();
+    const timers = manualTimers();
+    const appStorage = new MemoryStorage();
+    const open = async (storage: MemoryStorage) => {
+      const tab = claimTabDeviceId({
+        storage,
+        appStorage,
+        channel: bus.open(),
+        create,
+        setTimer: timers.setTimer
+      });
+      timers.fire();
+      await tab.ready;
+      return tab;
+    };
+    const firstStorage = new MemoryStorage();
+    const first = await open(firstStorage);
+    const second = await open(new MemoryStorage());
+    expect(second.deviceId).not.toBe(first.deviceId);
+
+    first.dispose();
+    const reloaded = await open(firstStorage);
+    expect(reloaded.deviceId).toBe(first.deviceId);
+  });
+
   it('settles at once without a channel', async () => {
     const storage = new MemoryStorage();
     storage.setItem(DEVICE_ID_KEY, 'tab-c-0001');

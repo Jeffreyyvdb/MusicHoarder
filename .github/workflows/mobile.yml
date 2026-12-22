@@ -13,12 +13,14 @@ on:
       - "mobile/**"
       - ".github/workflows/mobile.yml"
       - ".github/actions/setup-bun-cached/**"
+      - ".github/actions/run-ios-plugin-tests/**"
   pull_request:
     branches: [main]
     paths:
       - "mobile/**"
       - ".github/workflows/mobile.yml"
       - ".github/actions/setup-bun-cached/**"
+      - ".github/actions/run-ios-plugin-tests/**"
   workflow_dispatch:
 
 permissions:
@@ -110,17 +112,21 @@ jobs:
       # background button, which links are accepted) and what is kept for offline listening need no
       # device, so they are tested here.
       - name: Test the shared modules
-        working-directory: mobile/plugin
-        run: |
-          set -euo pipefail
-          SIMULATOR="$(xcrun simctl list devices available --json \
-            | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid // empty')"
-          [ -n "$SIMULATOR" ] || { echo "::error title=Mobile::This runner has no iPhone simulator."; exit 1; }
-          xcodebuild test \
-            -scheme MusichoarderNativeAudio-Package \
-            -destination "id=$SIMULATOR" \
-            -derivedDataPath "$RUNNER_TEMP/plugin-derived" \
-            CODE_SIGNING_ALLOWED=NO
+        timeout-minutes: 15
+        uses: ./.github/actions/run-ios-plugin-tests
+        with:
+          working-directory: mobile/plugin
+          derived-data-path: ${{ runner.temp }}/plugin-derived
+          result-bundle-path: ${{ runner.temp }}/plugin-tests.xcresult
+
+      - name: Upload iOS plugin test result bundle on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mobile-ios-plugin-xcresult-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/plugin-tests.xcresult
+          if-no-files-found: ignore
+          retention-days: 14
 
   android:
     runs-on: ubuntu-latest

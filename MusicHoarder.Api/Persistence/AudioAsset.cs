@@ -8,7 +8,8 @@ namespace MusicHoarder.Api.Persistence;
 /// <para>
 /// The file is either in the content store (<c>&lt;ContentStoreDirectory&gt;/ab/cd/&lt;sha256&gt;.&lt;ext&gt;</c>,
 /// where hosted downloads land) or registered where it already was: an untouched original on the
-/// source share or in the download folder. A library's tagged destination copy is never an asset.
+/// source share or in the download folder or, in hosted mode only, the library copy of a download whose
+/// staged source was released. A folder-mode library copy is never an asset, because builds rewrite it.
 /// </para>
 /// <para>
 /// Rows are never deleted. <see cref="PurgedAtUtc"/> marks one whose file was removed on purpose.

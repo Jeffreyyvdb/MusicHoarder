@@ -12,6 +12,7 @@ import {
   createPlaylist,
   deletePlaylist,
   fetchPlaylists,
+  importPlaylist as importPlaylistApi,
   removePlaylistSong,
   reorderPlaylistSongs,
   updatePlaylist,
@@ -80,6 +81,10 @@ async function create(name: string, songIds: number[] = []): Promise<LibraryPlay
   return upsert(await createPlaylist(name, songIds));
 }
 
+async function importPlaylist(name: string, songIds: number[]): Promise<LibraryPlaylist> {
+  return upsert(await importPlaylistApi(name, songIds));
+}
+
 async function addSongs(id: number, songIds: number[]): Promise<PlaylistSongsResult> {
   const result = await addPlaylistSongs(id, songIds);
   upsert(result.playlist);
@@ -146,6 +151,7 @@ export const playlistsStore = {
   load,
   revalidate,
   create,
+  importPlaylist,
   addSongs,
   removeSong,
   reorder,

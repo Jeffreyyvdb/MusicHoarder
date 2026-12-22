@@ -747,8 +747,9 @@ public sealed record WishlistItemDto(
     IReadOnlyList<WishlistProviderAttempt>? ProviderAttempts = null)
 {
     /// <summary>
-    /// The row for a caller who may not see the host (<see cref="HostDetails"/>): no file path,
-    /// no raw provider names or stderr, and a safe categorized failure reason.
+    /// The row for a caller who may not see the host (<see cref="HostDetails"/>): no file path, no provider
+    /// (a song reused from a stored file has none, which would tell that another library has it), no raw
+    /// stderr, and a safe categorized failure reason.
     /// </summary>
     public WishlistItemDto WithoutHostDetails() => this with
     {

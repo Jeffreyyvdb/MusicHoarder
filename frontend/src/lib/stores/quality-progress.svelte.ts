@@ -5,23 +5,26 @@
  * snapshot through one visibility-aware `poll()` loop instead of running competing timers:
  * - Consumer-driven cadence negotiation picks the shortest interval among active subscribers
  *   (2s for active `/quality` runs, 8s for `/pipeline`, 30s for the shell error banner).
- * - Steady-state polling pauses after the initial fetch when `aiGradingConfigured` or
- *   `aiGradingEnabled` is `false` and no faster non-pausing route subscriber is active.
+ * - The shell banner slows to one check every 5 minutes while grading is off, which is how it
+ *   notices that another device switched grading on.
  * - Visibility-return catch-ups respect the active interval as a minimum cooldown so rapid tab
  *   switches never fire back-to-back requests.
  */
 import { fetchQualityProgress, type QualityProgress } from '#lib/api-client.ts';
 import { poll } from '#lib/poll.ts';
 
+/** How often a `slowWhenDisabled` subscriber asks while AI grading is off. */
+export const DISABLED_INTERVAL_MS = 5 * 60_000;
+
 export interface QualityProgressSubscribeOptions {
   /** Requested polling cadence in milliseconds. */
   intervalMs: number;
   /**
-   * Pause steady-state polling after the initial check when AI grading is unconfigured or
-   * disabled (used by shell banners; route-level subscribers like `/pipeline` and active
-   * `/quality` runs stay on their requested cadence).
+   * Slow down to {@link DISABLED_INTERVAL_MS} while AI grading is unconfigured or disabled (used
+   * by shell banners; route-level subscribers like `/pipeline` and active `/quality` runs stay on
+   * their requested cadence).
    */
-  pauseWhenDisabled?: boolean;
+  slowWhenDisabled?: boolean;
   /**
    * Trigger an immediate fetch on subscribe when no snapshot has been loaded yet or when the
    * cached snapshot is at least `intervalMs` old. Defaults to `true`.
@@ -47,7 +50,7 @@ export interface QualityProgressStore {
 
 interface Subscriber {
   intervalMs: number;
-  pauseWhenDisabled: boolean;
+  slowWhenDisabled: boolean;
   onUpdate?: (progress: QualityProgress) => void;
   onError?: (error: unknown) => void;
 }
@@ -72,10 +75,11 @@ export function createQualityProgressStore(
   function computeTargetInterval(): number | null {
     let shortest: number | null = null;
     for (const sub of subscribers) {
-      if (sub.pauseWhenDisabled && hasLoaded && aiGradingDisabled) continue;
-      if (shortest === null || sub.intervalMs < shortest) {
-        shortest = sub.intervalMs;
-      }
+      const intervalMs =
+        sub.slowWhenDisabled && hasLoaded && aiGradingDisabled
+          ? Math.max(sub.intervalMs, DISABLED_INTERVAL_MS)
+          : sub.intervalMs;
+      if (shortest === null || intervalMs < shortest) shortest = intervalMs;
     }
     return shortest;
   }
@@ -138,7 +142,7 @@ export function createQualityProgressStore(
   function subscribe(options: QualityProgressSubscribeOptions): () => void {
     const sub: Subscriber = {
       intervalMs: options.intervalMs,
-      pauseWhenDisabled: options.pauseWhenDisabled ?? false,
+      slowWhenDisabled: options.slowWhenDisabled ?? false,
       onUpdate: options.onUpdate,
       onError: options.onError
     };

@@ -1298,7 +1298,8 @@ public class MusicEnricherOptions
     /// <summary>
     /// Runs the job that hashes the files songs already point at (their <see cref="Persistence.SongMetadata.SourcePath"/>
     /// under <see cref="SourceDirectory"/> or <see cref="DownloadDirectory"/>) and links them to assets
-    /// where they are. Nothing is moved or changed, and a destination copy is never read. Default OFF: on
+    /// where they are. Nothing is moved or changed. A destination copy is read only in hosted mode, for a
+    /// download whose staged source was released, because it is then the only file left. Default OFF: on
     /// a large library over a network mount it reads every file once.
     /// </summary>
     public bool EnableAudioAssetAdoption { get; set; } = false;

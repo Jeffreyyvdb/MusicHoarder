@@ -312,6 +312,7 @@ final class NativeAudioPluginTests: XCTestCase {
         let trackADecodeStarted = expectation(description: "track A decode started")
         let trackADecodeFinished = expectation(description: "track A decode finished")
         let allowTrackAFinish = DispatchSemaphore(value: 0)
+        defer { allowTrackAFinish.signal() }
         let lock = NSLock()
         var sawMainThread = false
 
@@ -410,7 +411,11 @@ final class NativeAudioPluginTests: XCTestCase {
 
     // MARK: - Main-thread dispatch overhead benchmarks
 
-    func testMeasureMainThreadDispatchOverhead() {
+    func testMeasureMainThreadDispatchOverhead() throws {
+        try XCTSkipUnless(
+            ProcessInfo.processInfo.environment["MH_RUN_PERF_BENCHMARKS"] == "1",
+            "Set MH_RUN_PERF_BENCHMARKS=1 to run main-thread dispatch overhead benchmarks."
+        )
         let store = temporaryStore()
         let publisher = WidgetPublisher(store: store, reloadTimelines: { _ in }, reloadAllTimelines: {})
         let coordinator = SkipOutboxCoordinator(outbox: temporaryOutbox())
@@ -544,5 +549,82 @@ final class NativeAudioPluginTests: XCTestCase {
         XCTAssertNil(songs[0]["url"])
         let removed = try XCTUnwrap(payload["removedSongIds"] as? [Any]).compactMap { $0 as? Int }
         XCTAssertEqual(removed, [4, 5])
+    }
+
+    // MARK: - ShellServerPlugin
+
+    func testShellServerParseDefaultsSchemelessInputsToHTTPS() {
+        XCTAssertEqual(
+            ShellServerPlugin.parse("music.example.com"),
+            .valid(URL(string: "https://music.example.com")!)
+        )
+        XCTAssertEqual(
+            ShellServerPlugin.parse("  https://MUSIC.example.com:8443/overview  "),
+            .valid(URL(string: "https://music.example.com:8443")!)
+        )
+        XCTAssertEqual(
+            ShellServerPlugin.parse("192.168.1.50:3000"),
+            .valid(URL(string: "https://192.168.1.50:3000")!)
+        )
+    }
+
+    func testShellServerParseAllowsPrivateLanHTTP() {
+        let cases: [(String, String)] = [
+            ("http://10.0.0.5:3000", "http://10.0.0.5:3000"),
+            ("http://172.16.0.1:3000", "http://172.16.0.1:3000"),
+            ("http://172.31.255.254:3000", "http://172.31.255.254:3000"),
+            ("http://192.168.1.50:3000/overview", "http://192.168.1.50:3000"),
+            ("http://169.254.10.1:3000", "http://169.254.10.1:3000"),
+            ("http://100.64.0.1:3000", "http://100.64.0.1:3000"),
+            ("http://100.127.255.254:3000", "http://100.127.255.254:3000"),
+            ("http://127.0.0.1:3000", "http://127.0.0.1:3000"),
+            ("http://localhost:3000", "http://localhost:3000"),
+            ("http://music.localhost:3000", "http://music.localhost:3000"),
+            ("http://nas.local:3000", "http://nas.local:3000"),
+            ("HTTP://NAS.LOCAL:3000/login", "http://nas.local:3000"),
+            ("http://[::1]:3000", "http://[::1]:3000"),
+            ("http://[fc00::1]:3000", "http://[fc00::1]:3000"),
+            ("http://[fd7a:115c:a1e0::1]:3000", "http://[fd7a:115c:a1e0::1]:3000"),
+            ("http://[fe80::1]:3000", "http://[fe80::1]:3000"),
+            ("http://[::ffff:192.168.1.50]:3000", "http://[::ffff:192.168.1.50]:3000"),
+        ]
+        for (input, expected) in cases {
+            XCTAssertEqual(ShellServerPlugin.parse(input), .valid(URL(string: expected)!), input)
+        }
+    }
+
+    func testShellServerParseRejectsPublicHTTP() {
+        let publicURLs = [
+            "http://music.example.com",
+            "http://music.example.com:3000",
+            "http://8.8.8.8:3000",
+            "http://93.184.216.34",
+            "http://172.15.255.255:3000",
+            "http://172.32.0.1:3000",
+            "http://100.63.255.255:3000",
+            "http://100.128.0.1:3000",
+            "http://[2606:4700::1111]:3000",
+            "http://[::ffff:8.8.8.8]:3000",
+            "http://local:3000",
+        ]
+        for url in publicURLs {
+            XCTAssertEqual(ShellServerPlugin.parse(url), .publicHTTP, url)
+        }
+    }
+
+    func testShellServerParseRejectsInvalidInputs() {
+        let invalidURLs = [
+            "",
+            "   ",
+            "ftp://192.168.1.50",
+            "http://",
+            "https://",
+            "http://.local",
+            "http://192.168.1.50:99999",
+            "http://192.168.1.50 3000",
+        ]
+        for url in invalidURLs {
+            XCTAssertEqual(ShellServerPlugin.parse(url), .invalid, url)
+        }
     }
 }
