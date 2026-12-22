@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest';
  * verifies that none of the track components carry a local copy of it.
  */
 const TRACK_COMPONENTS = [
+  'PlaybackEqualizer.svelte',
   'file-browser/TrackList.svelte',
   'file-browser/AlbumPage.svelte',
   'v2/LibraryArtistDetailV2.svelte',

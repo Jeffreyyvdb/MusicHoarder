@@ -290,7 +290,8 @@ internal static class SpotifyCatalogJson
         }
     }
 
-    private static SpotifyCatalogTrack? ParseTrack(JsonElement track)
+    /// <summary>A single Spotify track JSON object.</summary>
+    internal static SpotifyCatalogTrack? ParseTrack(JsonElement track)
     {
         if (track.ValueKind != JsonValueKind.Object)
             return null;

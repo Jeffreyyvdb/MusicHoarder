@@ -886,20 +886,35 @@ public class MusicEnricherOptions
     public string FfmpegPath { get; set; } = string.Empty;
 
     /// <summary>
-    /// How many ffmpeg decodes <c>?format=wav</c> streams may run at once, across every listener (a
-    /// playing song holds one or two). Beyond it a stream request gets 503, so a flood of range
-    /// requests on a public share link cannot start a process each.
+    /// How many ffmpeg decodes <c>?format=wav</c> streams may run at once. A decode runs at full speed into
+    /// the stream cache and is over in about a second, so this limits processes, not listeners. A request
+    /// that finds none free waits a few seconds and then gets 503.
     /// </summary>
     [Range(1, 256)]
     public int StreamDecodeConcurrency { get; set; } = 16;
 
     /// <summary>
     /// How many of those decodes anonymous public share-link streams may hold at once (capped at
-    /// <see cref="StreamDecodeConcurrency"/>). It is a pool of its own, so a visitor reading share streams
-    /// slowly can exhaust only this one and never the slots the owner's and members' playback needs.
+    /// <see cref="StreamDecodeConcurrency"/>). It is a pool of its own, so a flood on a share link can
+    /// exhaust only this one and never the slots the owner's and members' playback needs.
     /// </summary>
     [Range(1, 256)]
     public int ShareStreamDecodeConcurrency { get; set; } = 4;
+
+    /// <summary>
+    /// The most disk space, in megabytes, decoded songs may take while they are streamed and until they are
+    /// evicted, least recently played first. A four-minute song is 46 MB. The cache also leaves 5 GB free on
+    /// its disk, and share-link visitors may fill a quarter of it. When it is full of songs being listened
+    /// to, further ones are decoded as they are heard and hold a decode slot throughout. 0 turns it off.
+    /// </summary>
+    [Range(0, 1_048_576)]
+    public int StreamDecodeCacheMaxMegabytes { get; set; } = 8192;
+
+    /// <summary>
+    /// Where decoded songs are kept. Disposable, so a container needs no volume for it: a restart empties
+    /// it. Must be on disk: a tmpfs is skipped, and when this cannot be used <c>/var/tmp</c> is tried.
+    /// </summary>
+    public string StreamDecodeCacheDirectory { get; set; } = "/data/stream-cache";
 
     /// <summary>
     /// Directory for the on-demand lossy transcode cache (derived, regenerable artifacts). Empty uses

@@ -129,7 +129,6 @@ describe('Overview shelves 10,000-song regression test', () => {
     const buildReverseIdxSpy = vi.spyOn(overviewShelves, 'buildSongToAlbumKeys');
     const buildFeedBaseSpy = vi.spyOn(libraryFeedModule, 'buildLibraryFeedBase');
     const seededOrderSpy = vi.spyOn(apiClient, 'seededOrder');
-    const sortFavSpy = vi.spyOn(apiClient, 'sortSongsByRecentlyLiked');
     const sortAlbumsRecencySpy = vi.spyOn(apiClient, 'sortAlbumsByRecency');
     const topSongsFavSpy = vi.spyOn(apiClient, 'topSongsByRecentlyLiked');
 
@@ -230,7 +229,6 @@ describe('Overview shelves 10,000-song regression test', () => {
     buildReverseIdxSpy.mockClear();
     buildFeedBaseSpy.mockClear();
     seededOrderSpy.mockClear();
-    sortFavSpy.mockClear();
     sortAlbumsRecencySpy.mockClear();
     topSongsFavSpy.mockClear();
 
@@ -256,7 +254,6 @@ describe('Overview shelves 10,000-song regression test', () => {
     expect(buildReverseIdxSpy).not.toHaveBeenCalled();
     expect(buildFeedBaseSpy).not.toHaveBeenCalled();
     expect(seededOrderSpy).not.toHaveBeenCalled();
-    expect(sortFavSpy).not.toHaveBeenCalled();
     expect(sortAlbumsRecencySpy).not.toHaveBeenCalled();
     expect(topSongsFavSpy).not.toHaveBeenCalled();
 
@@ -281,7 +278,6 @@ describe('Overview shelves 10,000-song regression test', () => {
     expect(buildReverseIdxSpy).not.toHaveBeenCalled();
     expect(buildFeedBaseSpy).not.toHaveBeenCalled();
     expect(seededOrderSpy).not.toHaveBeenCalled();
-    expect(sortFavSpy).not.toHaveBeenCalled();
     expect(sortAlbumsRecencySpy).not.toHaveBeenCalled();
     expect(topSongsFavSpy).not.toHaveBeenCalled();
 

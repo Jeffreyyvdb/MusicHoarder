@@ -302,8 +302,11 @@ public static class ServiceCollectionExtensions
             return new CoverThumbnailService(dir.FullName, sp.GetRequiredService<ILogger<CoverThumbnailService>>());
         });
         // Decodes a song to PCM for clients that cannot play the file as it is (?format=wav on the
-        // stream endpoints). Stateless: one ffmpeg per requested range, nothing cached.
-        services.AddSingleton<IPcmDecoder, FfmpegPcmDecoder>();
+        // stream endpoints), through a disposable on-disk cache of decoded songs.
+        services.AddSingleton<IPcmSource, FfmpegPcmDecoder>();
+        services.AddSingleton<CachedPcmDecoder>();
+        services.AddSingleton<IPcmDecoder>(sp => sp.GetRequiredService<CachedPcmDecoder>());
+        services.AddHostedService(sp => sp.GetRequiredService<CachedPcmDecoder>());
         // Bounded on-disk cache of lossy transcoded streams (?format=aac|opus|mp3&bitrate=...).
         services.AddSingleton<ITranscodeCacheService>(sp =>
         {
