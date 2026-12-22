@@ -4,6 +4,7 @@
   import { Spinner } from '#lib/components/ui/spinner/index.ts';
   import { catalogAdds } from '#lib/catalog-adds.svelte.ts';
   import { catalogPreview } from '#lib/catalog-preview.svelte.ts';
+  import { captureBannerDismissHandoff } from '#lib/focus-handoff.ts';
   import { cn } from '#lib/utils.ts';
 
   // The track being previewed from a catalog search: play/pause, Add, the switch to the full song
@@ -19,10 +20,33 @@
   const progress = $derived(
     catalogPreview.duration > 0 ? catalogPreview.position / catalogPreview.duration : 0
   );
+
+  let barEl = $state<HTMLElement | null>(null);
+
+  function closePreview() {
+    const dialog = barEl?.closest<HTMLElement>('[role="dialog"]') ?? null;
+    const handoff = captureBannerDismissHandoff({
+      containers: barEl,
+      fallbackToMain: false,
+      fallbacks: [
+        () => dialog?.querySelector<HTMLElement>('[data-slot="command-input"]'),
+        () => dialog?.querySelector<HTMLElement>('input:not([disabled])'),
+        () => dialog?.querySelector<HTMLElement>('button:not([disabled])'),
+        () => dialog
+      ]
+    });
+    catalogPreview.stop();
+    void handoff.complete();
+  }
 </script>
 
 {#if current}
-  <div role="region" aria-label="Preview" class={cn('flex flex-col gap-2', className)}>
+  <div
+    bind:this={barEl}
+    role="region"
+    aria-label="Preview"
+    class={cn('flex flex-col gap-2', className)}
+  >
     <div class="flex items-center gap-2">
       <Button
         variant="tinted"
@@ -89,7 +113,7 @@
         variant="ghost"
         class="text-muted-foreground size-11 shrink-0 rounded-full p-0 md:size-8"
         aria-label="Close preview"
-        onclick={() => catalogPreview.stop()}
+        onclick={closePreview}
       >
         <X class="size-5 md:size-4" aria-hidden="true" />
       </Button>

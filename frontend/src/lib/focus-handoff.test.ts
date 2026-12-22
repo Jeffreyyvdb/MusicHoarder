@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  MAIN_CONTENT_SELECTOR,
+  activeMenuContainer,
+  captureBannerDismissHandoff,
   captureFocusHandoff,
+  captureListRemovalHandoff,
   hasFocusWithin,
   isFocusableTarget,
   resolveFocusTarget
@@ -13,6 +17,7 @@ type FakeElementOptions = {
   inert?: boolean;
   attrs?: Record<string, string>;
   closestHidden?: boolean;
+  closestMatch?: (selector: string) => Element | null;
 };
 
 function fakeElement(options: FakeElementOptions = {}) {
@@ -28,7 +33,10 @@ function fakeElement(options: FakeElementOptions = {}) {
     focus: vi.fn(),
     getAttribute: (name: string) => attrs.get(name) ?? null,
     hasAttribute: (name: string) => attrs.has(name),
-    closest: (selector: string) => (options.closestHidden && selector ? ({} as Element) : null)
+    closest: (selector: string) => {
+      if (options.closestMatch) return options.closestMatch(selector);
+      return options.closestHidden && selector ? ({} as Element) : null;
+    }
   };
   return el as unknown as HTMLElement & { focus: ReturnType<typeof vi.fn> };
 }
@@ -39,11 +47,16 @@ function fakeContainer(contained: Set<unknown>) {
   };
 }
 
-function installFakeDocument(activeElement: unknown, body = fakeElement()) {
+function installFakeDocument(
+  activeElement: unknown,
+  body = fakeElement(),
+  queryMap: Record<string, HTMLElement | null> = {}
+) {
   const doc = {
     activeElement,
     body,
-    documentElement: fakeElement()
+    documentElement: fakeElement(),
+    querySelector: vi.fn((selector: string) => queryMap[selector] ?? null)
   };
   vi.stubGlobal('document', doc);
   return doc;
@@ -188,5 +201,284 @@ describe('captureFocusHandoff', () => {
     const focused = await handoff.moveAfterTick([replacement]);
     expect(focused).toBe(replacement);
     expect(replacement.focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
+  });
+});
+
+describe('activeMenuContainer', () => {
+  it('returns null during SSR or when activeElement is outside any menu container', () => {
+    vi.stubGlobal('document', undefined);
+    expect(activeMenuContainer()).toBeNull();
+
+    const button = fakeElement();
+    installFakeDocument(button);
+    expect(activeMenuContainer()).toBeNull();
+  });
+
+  it('returns the closest portaled dropdown menu or bottom sheet holding activeElement', () => {
+    const menuEl = fakeElement();
+    const menuItem = fakeElement({
+      closestMatch: (selector) => (selector.includes('dropdown-menu-content') ? menuEl : null)
+    });
+    installFakeDocument(menuItem);
+
+    expect(activeMenuContainer()).toBe(menuEl);
+  });
+});
+
+describe('captureListRemovalHandoff', () => {
+  it('moves focus to the next sibling row when removing a middle item', async () => {
+    const rowA = fakeElement();
+    const rowB = fakeElement();
+    const rowC = fakeElement();
+    const heading = fakeElement({ attrs: { tabindex: '-1' } });
+    const listContainer = fakeContainer(new Set([rowA, rowB, rowC]));
+    const doc = installFakeDocument(rowB);
+
+    const rows = new Map<string, HTMLElement>([
+      ['a', rowA],
+      ['b', rowB],
+      ['c', rowC]
+    ]);
+    const handoff = captureListRemovalHandoff({
+      containers: listContainer,
+      keys: ['a', 'b', 'c'],
+      removedIndex: 1,
+      resolveItem: (key) => rows.get(key),
+      fallbacks: [heading]
+    });
+
+    expect(handoff.hadFocus).toBe(true);
+    expect(handoff.nextKey).toBe('c');
+    expect(handoff.previousKey).toBe('a');
+
+    // Simulate unmounting rowB dropping focus to document.body.
+    rows.delete('b');
+    doc.activeElement = doc.body;
+
+    const focused = await handoff.complete();
+    expect(focused).toBe(rowC);
+    expect(rowC.focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
+    expect(rowA.focus).not.toHaveBeenCalled();
+    expect(heading.focus).not.toHaveBeenCalled();
+  });
+
+  it('moves focus to the previous sibling row when removing the last item', async () => {
+    const rowA = fakeElement();
+    const rowB = fakeElement();
+    const heading = fakeElement({ attrs: { tabindex: '-1' } });
+    const listContainer = fakeContainer(new Set([rowA, rowB]));
+    const doc = installFakeDocument(rowB);
+
+    const rows = new Map<string, HTMLElement>([
+      ['a', rowA],
+      ['b', rowB]
+    ]);
+    const handoff = captureListRemovalHandoff({
+      containers: listContainer,
+      keys: ['a', 'b'],
+      removedIndex: 1,
+      resolveItem: (key) => rows.get(key),
+      fallbacks: [heading]
+    });
+
+    expect(handoff.nextKey).toBeUndefined();
+    expect(handoff.previousKey).toBe('a');
+
+    rows.delete('b');
+    doc.activeElement = doc.body;
+
+    const focused = await handoff.complete();
+    expect(focused).toBe(rowA);
+    expect(rowA.focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
+    expect(heading.focus).not.toHaveBeenCalled();
+  });
+
+  it('falls back to the section anchor when removing the only item in a list', async () => {
+    const rowA = fakeElement();
+    const emptyState = fakeElement({ attrs: { tabindex: '-1' } });
+    const listContainer = fakeContainer(new Set([rowA]));
+    const doc = installFakeDocument(rowA);
+
+    let emptyMounted = false;
+    const rows = new Map<string, HTMLElement>([['a', rowA]]);
+    const handoff = captureListRemovalHandoff({
+      containers: listContainer,
+      keys: ['a'],
+      removedIndex: 0,
+      resolveItem: (key) => rows.get(key),
+      fallbacks: [() => (emptyMounted ? emptyState : null)]
+    });
+
+    expect(handoff.nextKey).toBeUndefined();
+    expect(handoff.previousKey).toBeUndefined();
+
+    rows.delete('a');
+    emptyMounted = true;
+    doc.activeElement = doc.body;
+
+    const focused = await handoff.complete();
+    expect(focused).toBe(emptyState);
+    expect(emptyState.focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
+  });
+
+  it('skips an ineligible next sibling and falls back to the previous sibling', async () => {
+    const rowA = fakeElement();
+    const rowB = fakeElement();
+    const rowC = fakeElement({ disabled: true });
+    const listContainer = fakeContainer(new Set([rowA, rowB, rowC]));
+    const doc = installFakeDocument(rowB);
+
+    const rows = new Map<string, HTMLElement>([
+      ['a', rowA],
+      ['b', rowB],
+      ['c', rowC]
+    ]);
+    const handoff = captureListRemovalHandoff({
+      containers: listContainer,
+      keys: ['a', 'b', 'c'],
+      removedIndex: 1,
+      resolveItem: (key) => rows.get(key)
+    });
+
+    rows.delete('b');
+    doc.activeElement = doc.body;
+
+    const focused = await handoff.complete();
+    expect(focused).toBe(rowA);
+    expect(rowA.focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
+    expect(rowC.focus).not.toHaveBeenCalled();
+  });
+
+  it('supports async refresh handoff when focus stays lost, and aborts when the user tabs away', async () => {
+    const menuItem = fakeElement();
+    const nextTrigger = fakeElement();
+    const outsideInput = fakeElement();
+    const listContainer = fakeContainer(new Set());
+    const menuContainer = fakeContainer(new Set([menuItem]));
+    const doc = installFakeDocument(menuItem);
+
+    // Case 1: menu closes, API + refresh finishes, focus still on body -> moves to next sibling.
+    const rows = new Map<string, HTMLElement>([['invite-2', nextTrigger]]);
+    const handoffA = captureListRemovalHandoff({
+      containers: [listContainer, menuContainer],
+      keys: ['invite-1', 'invite-2'],
+      removedIndex: 0,
+      resolveItem: (key) => rows.get(key)
+    });
+    doc.activeElement = doc.body;
+    await Promise.resolve();
+    const focusedA = await handoffA.complete();
+    expect(focusedA).toBe(nextTrigger);
+    expect(nextTrigger.focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
+
+    // Case 2: user tabs away to another connected control while async revoke is in flight.
+    nextTrigger.focus.mockClear();
+    doc.activeElement = menuItem;
+    const handoffB = captureListRemovalHandoff({
+      containers: [listContainer, menuContainer],
+      keys: ['invite-1', 'invite-2'],
+      removedIndex: 0,
+      resolveItem: (key) => rows.get(key)
+    });
+    doc.activeElement = outsideInput;
+    await Promise.resolve();
+    const focusedB = await handoffB.complete();
+    expect(focusedB).toBeNull();
+    expect(nextTrigger.focus).not.toHaveBeenCalled();
+  });
+
+  it('does not hijack focus when triggered by a pointer click while focus is outside the list', async () => {
+    const outsideButton = fakeElement();
+    const rowB = fakeElement();
+    const listContainer = fakeContainer(new Set([rowB]));
+    installFakeDocument(outsideButton);
+
+    const handoff = captureListRemovalHandoff({
+      containers: listContainer,
+      keys: ['a', 'b'],
+      removedIndex: 0,
+      resolveItem: () => rowB
+    });
+
+    expect(handoff.hadFocus).toBe(false);
+    const focused = await handoff.complete();
+    expect(focused).toBeNull();
+    expect(rowB.focus).not.toHaveBeenCalled();
+  });
+});
+
+describe('captureBannerDismissHandoff', () => {
+  it('moves focus to the first eligible fallback candidate with preventScroll', async () => {
+    const dismissButton = fakeElement();
+    const headingAnchor = fakeElement({ attrs: { tabindex: '-1' } });
+    const mainContent = fakeElement({ attrs: { tabindex: '-1' } });
+    const bannerContainer = fakeContainer(new Set([dismissButton]));
+    const doc = installFakeDocument(dismissButton, fakeElement(), {
+      [MAIN_CONTENT_SELECTOR]: mainContent
+    });
+
+    const handoff = captureBannerDismissHandoff({
+      containers: bannerContainer,
+      fallbacks: [() => headingAnchor]
+    });
+    doc.activeElement = doc.body;
+
+    const focused = await handoff.complete();
+    expect(focused).toBe(headingAnchor);
+    expect(headingAnchor.focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
+    expect(mainContent.focus).not.toHaveBeenCalled();
+  });
+
+  it('falls back to #mh-content by default when no explicit fallback is available', async () => {
+    const dismissButton = fakeElement();
+    const mainContent = fakeElement({ attrs: { tabindex: '-1' } });
+    const bannerContainer = fakeContainer(new Set([dismissButton]));
+    const doc = installFakeDocument(dismissButton, fakeElement(), {
+      [MAIN_CONTENT_SELECTOR]: mainContent
+    });
+
+    const handoff = captureBannerDismissHandoff({
+      containers: bannerContainer,
+      fallbacks: [() => null]
+    });
+    doc.activeElement = doc.body;
+
+    const focused = await handoff.complete();
+    expect(focused).toBe(mainContent);
+    expect(mainContent.focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
+  });
+
+  it('keeps focus inside a sheet or dialog when fallbackToMain is false', async () => {
+    const dismissButton = fakeElement();
+    const mainContent = fakeElement({ attrs: { tabindex: '-1' } });
+    const bannerContainer = fakeContainer(new Set([dismissButton]));
+    const doc = installFakeDocument(dismissButton, fakeElement(), {
+      [MAIN_CONTENT_SELECTOR]: mainContent
+    });
+
+    const handoff = captureBannerDismissHandoff({
+      containers: bannerContainer,
+      fallbackToMain: false,
+      fallbacks: [() => null]
+    });
+    doc.activeElement = doc.body;
+
+    const focused = await handoff.complete();
+    expect(focused).toBeNull();
+    expect(mainContent.focus).not.toHaveBeenCalled();
+  });
+
+  it('does not move focus when the banner is dismissed while focus is outside it', async () => {
+    const outsideLink = fakeElement();
+    const mainContent = fakeElement({ attrs: { tabindex: '-1' } });
+    const bannerContainer = fakeContainer(new Set());
+    installFakeDocument(outsideLink, fakeElement(), {
+      [MAIN_CONTENT_SELECTOR]: mainContent
+    });
+
+    const handoff = captureBannerDismissHandoff({ containers: bannerContainer });
+    const focused = await handoff.complete();
+    expect(focused).toBeNull();
+    expect(mainContent.focus).not.toHaveBeenCalled();
   });
 });
