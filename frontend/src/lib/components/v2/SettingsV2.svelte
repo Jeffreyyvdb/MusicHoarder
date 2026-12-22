@@ -36,6 +36,7 @@
     KeyRound,
     Loader2,
     Radar,
+    Sparkles,
     TrendingUp,
     Users
   } from '@lucide/svelte';
@@ -366,6 +367,7 @@
   <!-- The version only on the root list: an edge build's "v2.5.1-edge.g9b8feac" is wider than
        the pane list leaves beside the label, which then ran under it. The Updates pane shows it. -->
   <GroupedList.Section>
+    {@render row('whats-new', Sparkles)}
     {@render row('updates', CircleArrowUp, version && !pane ? `v${version}` : undefined)}
     {@render row('diagnostics', FlaskConical)}
   </GroupedList.Section>
@@ -595,6 +597,18 @@
                 <GroupedList.Row label="Only an administrator can invite people and share music." />
               </GroupedList.Section>
             {/if}
+          {:else if section === 'whats-new'}
+            <LazyOverlay
+              active={true}
+              keepMounted={false}
+              load={() => import('#lib/components/settings/WhatsNewSection.svelte')}
+              fallback={loadingSection}
+              error={panelLoadError}
+            >
+              {#snippet children(WhatsNewSection)}
+                <WhatsNewSection />
+              {/snippet}
+            </LazyOverlay>
           {:else if section === 'updates'}
             {@render updatesSection()}
           {:else if section === 'diagnostics'}

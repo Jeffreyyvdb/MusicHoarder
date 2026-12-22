@@ -19,6 +19,7 @@ export type SectionId =
   | 'output'
   | 'instance'
   | 'people'
+  | 'whats-new'
   | 'updates'
   | 'diagnostics';
 
@@ -34,6 +35,7 @@ export const SECTIONS: readonly Section[] = [
   { id: 'output', label: 'Library output' },
   { id: 'instance', label: 'Keys and integrations' },
   { id: 'people', label: 'People' },
+  { id: 'whats-new', label: 'What’s new' },
   { id: 'updates', label: 'Updates' },
   { id: 'diagnostics', label: 'Diagnostics' }
 ];
