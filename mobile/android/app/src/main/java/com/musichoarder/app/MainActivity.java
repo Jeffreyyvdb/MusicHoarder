@@ -64,7 +64,7 @@ public class MainActivity extends BridgeActivity {
      */
     private CapConfig configForChosenServer() {
         String chosen = ShellServerPlugin.preferences(this).getString(ShellServerPlugin.KEY, null);
-        if (chosen == null || !chosen.startsWith("https://")) return null;
+        if (chosen == null || !ShellServerPlugin.isAllowedServerUrl(chosen)) return null;
         try (InputStream in = getAssets().open("capacitor.config.json")) {
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
             byte[] buffer = new byte[8192];
