@@ -16,13 +16,13 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261222140807_AddUserPasswordHash";
+    public override string LastMigrationId => "20261222143752_AddUserPasswordHash";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
 #pragma warning disable 612, 618
         modelBuilder
-            .HasAnnotation("ProductVersion", "11.0.0")
+            .HasAnnotation("ProductVersion", "11.0.1")
             .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -3145,6 +3145,9 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("AccessToken")
                     .HasColumnType("text");
 
+                b.Property<DateTime?>("AuthorizedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
                 b.Property<string>("ClientId")
                     .HasColumnType("text");
 
@@ -3159,6 +3162,9 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<Guid>("OwnerUserId")
                     .HasColumnType("uuid");
+
+                b.Property<DateTime?>("ReconnectNeededSinceUtc")
+                    .HasColumnType("timestamp with time zone");
 
                 b.Property<string>("RefreshToken")
                     .HasColumnType("text");

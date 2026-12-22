@@ -57,8 +57,8 @@
   {#if Icon}<Icon class="size-4 shrink-0 md:size-3.5" aria-hidden="true" />{/if}
   {@render children()}
   {#if count != null}
-    <span class={cn('font-normal tabular-nums', !pressed && 'text-muted-foreground')}
-      >{count.toLocaleString()}</span
-    >
+    <span class={cn('font-normal tabular-nums', !pressed && 'text-muted-foreground')}>
+      {count.toLocaleString()}
+    </span>
   {/if}
 </button>

@@ -191,7 +191,7 @@ public class JobManagerInvariantTests(ITestOutputHelper output)
         return sites.OrderBy(s => s.Item1, StringComparer.Ordinal).ToList();
     }
 
-    [Fact(Skip = "counterexample: ten auto-triggers call TryStartJob without checking IsStepPaused, so they silently un-pause a paused step; see Unguarded_auto_triggers_are_exactly_these and the source-reconnect replay")]
+    [Fact(Skip = "counterexample: eight auto-triggers call TryStartJob without checking IsStepPaused, so they silently un-pause a paused step; see Unguarded_auto_triggers_are_exactly_these and the source-reconnect replay")]
     public void Every_auto_trigger_checks_the_pause_before_TryStartJob()
     {
         var unguarded = AutoTriggerSites().Where(s => !s.Guarded).ToList();
@@ -209,8 +209,6 @@ public class JobManagerInvariantTests(ITestOutputHelper output)
             "Download/DownloadBackgroundService.cs Fingerprint",
             "Download/DownloadBackgroundService.cs Scan",
             "Download/QualityUpgradeService.cs Scan",
-            "Enrichment/EnrichmentBackgroundService.cs Build",
-            "Enrichment/EnrichmentBackgroundService.cs Build",
             "Pipeline/DirectoryAvailability.cs Scan",
             "Scanner/ScannerBackgroundService.cs Fingerprint",
             "Soulseek/UpgradeMergeService.cs Build",

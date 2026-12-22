@@ -261,9 +261,9 @@
     class={cn('size-2 shrink-0 rounded-full md:size-1.5', verdictDot(o.verdict))}
     aria-hidden="true"
   ></span>
-  <span class="min-w-0 truncate tabular-nums"
-    >{o.verdict} · {o.score}{outOf ? '/100' : ''}{after ? ` · ${after}` : ''}</span
-  >
+  <span class="min-w-0 truncate tabular-nums">
+    {o.verdict} · {o.score}{outOf ? '/100' : ''}{after ? ` · ${after}` : ''}
+  </span>
 {/snippet}
 
 {#snippet queueList(openRow: (event: MouseEvent, id: number) => void)}
@@ -509,9 +509,9 @@
           <div>
             <div class="flex items-baseline justify-between gap-2">
               <span class="text-foreground text-nav font-semibold">AI grader’s verdict</span>
-              <span class="text-muted-foreground text-[0.71875rem]"
-                >Graded {formatDate(selected.gradedAtUtc)}</span
-              >
+              <span class="text-muted-foreground text-[0.71875rem]">
+                Graded {formatDate(selected.gradedAtUtc)}
+              </span>
             </div>
             <div class="mt-2">
               {#if selected.summary}

@@ -93,8 +93,9 @@
         </span>
         <span
           class="text-footnote text-muted-foreground border-separator group-hover/quote:bg-muted line-clamp-2 max-w-[min(70cqw,30rem)] rounded-[18px] border px-3 py-1.5 break-words transition-colors duration-150 md:text-xs"
-          >{quoteText(quoted)}</span
         >
+          {quoteText(quoted)}
+        </span>
       </button>
     {/if}
     <div class={cn('flex max-w-full items-center gap-2', message.mine && 'flex-row-reverse')}>
@@ -121,8 +122,10 @@
                   href={segment.href}
                   target="_blank"
                   rel="noopener noreferrer"
-                  class="underline underline-offset-2">{segment.value}</a
+                  class="underline underline-offset-2"
                 >
+                  {segment.value}
+                </a>
               {:else}{segment.value}{/if}
             {/each}
           </p>

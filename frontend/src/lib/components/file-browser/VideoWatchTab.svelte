@@ -1183,9 +1183,9 @@
           <Play class="ml-0.5 size-6 text-black" fill="currentColor" />
         </span>
         {#if !isCurrentSong}
-          <span class="text-footnote text-foreground font-medium"
-            >Play this song to watch in sync</span
-          >
+          <span class="text-footnote text-foreground font-medium">
+            Play this song to watch in sync
+          </span>
         {/if}
       </span>
     {:else if controlsVisible && !holding}

@@ -718,8 +718,10 @@
         class={cn(
           'font-medium tabular-nums',
           line.attention ? 'text-warning-text' : 'text-foreground'
-        )}>{line.value}</span
+        )}
       >
+        {line.value}
+      </span>
     {/each}
   {/if}
 {/snippet}
@@ -1039,15 +1041,17 @@
                   <span class="relative flex items-center">{@render stageNode(st)}</span>
                 </span>
               {/snippet}
-              <span class={cn('text-body md:text-sm', isActive && 'font-semibold')}>{st.label}</span
-              >
+              <span class={cn('text-body md:text-sm', isActive && 'font-semibold')}>
+                {st.label}
+              </span>
               {#if isActive}
                 <!-- One line whatever it says: the placeholder wrapped to two on a phone, and the
                      row then shrank under everything below it when the counts arrived. -->
                 <span
                   class="text-subheadline text-muted-foreground mt-0.5 block truncate md:text-xs"
-                  >{@render stageDetailLine()}</span
                 >
+                  {@render stageDetailLine()}
+                </span>
               {/if}
               {#snippet trailing()}
                 <span class="text-subheadline flex items-center gap-3 md:text-xs">
