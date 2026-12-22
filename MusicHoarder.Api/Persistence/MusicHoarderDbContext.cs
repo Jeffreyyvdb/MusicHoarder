@@ -1127,6 +1127,9 @@ public class MusicHoarderDbContext : DbContext
                 .HasConversion<int>()
                 .HasDefaultValue(Capability.None);
 
+            // Guard concurrent first-run setup writes across processes (UPDATE ... WHERE PasswordHash IS NULL).
+            entity.Property(e => e.PasswordHash).IsConcurrencyToken();
+
             entity.HasData(
                 new User
                 {

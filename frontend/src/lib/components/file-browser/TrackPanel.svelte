@@ -829,6 +829,7 @@
            picture into it, with the status line right under the picture. -->
       <div class={cn('flex min-h-0 flex-1 flex-col', !wide.current && 'px-4 py-3')}>
         <VideoWatchTabView
+          streamUrl={video.localStream}
           songId={song.id}
           offsetMs={video.offsetMs}
           generation={video.generation}

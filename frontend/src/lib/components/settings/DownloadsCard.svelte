@@ -1,4 +1,7 @@
 <script lang="ts">
+  import SwitchRow from './SwitchRow.svelte';
+  import { offlineStore } from '#lib/stores/offline.svelte.ts';
+  import { offlineSync } from '#lib/stores/offline-sync.svelte.ts';
   import { Folder, Heart } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
   import Cover from '#lib/components/file-browser/Cover.svelte';
@@ -121,6 +124,31 @@
     header="Downloads"
     footer="Music on this iPhone plays without a connection. Removing a download keeps it in your library."
   >
+    {#if offlineStore.supported}
+      <SwitchRow
+        label="Offline mode"
+        sublabel={offlineSync.syncError
+          ? 'Couldn’t save your library. Check the available space on this iPhone.'
+          : 'Browse your saved library and play only downloaded songs.'}
+        checked={offlineStore.active}
+        busy={offlineSync.switching}
+        onCheckedChange={(enabled) => void offlineSync.switchMode(enabled)}
+      />
+      <SwitchRow
+        label="Download lyrics"
+        sublabel="Save available lyrics with your music over Wi-Fi."
+        checked={offlineStore.preferences.lyrics}
+        disabled={offlineStore.active}
+        onCheckedChange={(value) => offlineSync.setPreference('lyrics', value)}
+      />
+      <SwitchRow
+        label="Download music videos"
+        sublabel="Save available videos over Wi-Fi. Videos can use a lot of space."
+        checked={offlineStore.preferences.videos}
+        disabled={offlineStore.active}
+        onCheckedChange={(value) => offlineSync.setPreference('videos', value)}
+      />
+    {/if}
     <GroupedList.Row label={summaryLabel} sublabel={summarySublabel}>
       {#snippet trailing()}
         <span class="text-muted-foreground tabular-nums">{formatBytesShort(library.bytes)}</span>

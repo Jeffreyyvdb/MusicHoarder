@@ -8,6 +8,8 @@
   import LazyOverlay from '#lib/components/LazyOverlay.svelte';
   import AppShellV2 from '#lib/components/v2/AppShellV2.svelte';
   import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
+  import { offlineStore } from '#lib/stores/offline.svelte.ts';
+  import { offlineSync, watchOfflineLibrary } from '#lib/stores/offline-sync.svelte.ts';
   import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
   import { chatStore } from '#lib/stores/chat.svelte.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
@@ -141,7 +143,7 @@
     if (nav.shallow && nav.type === 'goto') return;
 
     tabMemory.record(nav, page.data.user);
-    sessionWatch.poke();
+    if (!offlineStore.active) sessionWatch.poke();
   });
 
   // Space plays and pauses, as it does in every media app — but only when nothing else claims the
@@ -180,7 +182,7 @@
   // header/sidebar can pulse during running jobs even with the drawer closed.
   // Friends have no pipeline — skip the SSE subscription entirely.
   $effect(() => {
-    if (!isFriendSession) return pipelineOverlay.mount();
+    if (!isFriendSession && !offlineStore.active) return pipelineOverlay.mount();
   });
 
   // Before the player starts: its restored queue tells the app shell's device which songs to
@@ -191,7 +193,7 @@
       : null
   );
   $effect(() => {
-    if (!skipAccount) return;
+    if (!skipAccount || offlineStore.active) return;
     const stopOutbox = startSkipOutbox(skipAccount);
     const stopNative = watchNativeSkips();
     return () => {
@@ -210,13 +212,22 @@
   // per account; the session never starts for the demo account.
   $effect(() => {
     const user = page.data.user;
-    playbackSync.start(user);
+    if (offlineStore.active) playbackSync.stop();
+    else playbackSync.start(user);
     initPlayer(user?.id);
   });
   // The music kept on this phone belongs to an account (iPhone app only).
   $effect(() => {
-    const userId = page.data.user?.id;
-    if (userId) void downloadsStore.open(userId);
+    const user = page.data.user;
+    if (!user || offlineStore.bundled) return;
+    if (offlineStore.supported) return watchOfflineLibrary(user);
+    void downloadsStore.open(user.id);
+  });
+  $effect(() => {
+    if (offlineStore.active) offlineStore.updateReady(downloadsStore.library);
+  });
+  $effect(() => {
+    if (downloadsStore.available) playerStore.reconcileOfflineQueue();
   });
   // Leaving the app shell (signing out, the share page) closes the stream and unplugs the player.
   $effect(() => () => playbackSync.stop());
@@ -295,7 +306,7 @@
   // play. The sort runs in the timer, never in a play's own task, and
   // publishShelf drops an unchanged shelf. Never for the demo account, whose library is shared.
   $effect(() => {
-    if (!widgetsAvailable() || isDemo(page.data.user)) return;
+    if (offlineStore.active || !widgetsAvailable() || isDemo(page.data.user)) return;
     const albums = songsStore.albums;
     void songsStore.playsShown;
     if (albums.length === 0) return;
@@ -314,6 +325,7 @@
   // Neither runs for the demo account (chat is off for it).
   $effect(() => {
     const user = page.data.user;
+    if (offlineStore.active) return;
     chatStore.start(user);
     void syncPush(isDemo(user) ? null : user?.id);
   });
@@ -368,7 +380,12 @@
   let openingOffline = $state(false);
   const canSwitchOffline = canOpenOfflineDownloads();
   const showOfflineDownloadsBanner = $derived(
-    isOffline && downloadsStore.available && canSwitchOffline && downloadsStore.hasReady
+    offlineStore.active ||
+      (isOffline &&
+        downloadsStore.available &&
+        !offlineStore.supported &&
+        canSwitchOffline &&
+        downloadsStore.hasReady)
   );
   let lastAnnounced: string | null = null;
   $effect(() => {
@@ -385,7 +402,7 @@
     });
   });
   $effect(() => {
-    if (!downloadsStore.available || !canSwitchOffline) return;
+    if (offlineStore.supported || !downloadsStore.available || !canSwitchOffline) return;
     isOffline = !navigator.onLine;
     const onOffline = () => {
       isOffline = true;
@@ -423,7 +440,7 @@
   const AUTO_SYNC_ASK_DELAY_MS = 2000;
   let askAboutAutoSync = $state(false);
   $effect(() => {
-    if (isFriendSession) return;
+    if (isFriendSession || offlineStore.active) return;
     let cancelled = false;
     const timer = setTimeout(() => {
       // eslint-disable-next-line local/no-silent-fetch-catch -- optional prompt check; skip silently on error
@@ -475,11 +492,14 @@
         </p>
         <button
           type="button"
-          disabled={openingOffline}
-          onclick={() => void handleOpenOfflineDownloads()}
+          disabled={openingOffline || offlineSync.switching}
+          onclick={() =>
+            offlineStore.bundled
+              ? void offlineSync.switchMode(false)
+              : void handleOpenOfflineDownloads()}
           class="mh-target-min text-primary hover:text-foreground focus-ring shrink-0 font-medium underline underline-offset-3 transition-colors disabled:opacity-60"
         >
-          Open Downloads
+          {offlineStore.bundled ? 'Go online' : 'Open Downloads'}
         </button>
       </div>
     {/if}

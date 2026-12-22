@@ -1,3 +1,4 @@
+import { offlineStore } from '#lib/stores/offline.svelte.ts';
 import {
   createPasskey,
   signalAccountPasskeys,
@@ -2834,6 +2835,12 @@ export function lastFetchedTrackLyrics(trackId: number): TrackLyricsResponse | u
 }
 
 export async function fetchTrackLyrics(trackId: number): Promise<TrackLyricsResponse> {
+  if (offlineStore.active) {
+    const media = await offlineStore.media(trackId);
+    if (!media?.lyrics) return { id: trackId };
+    const lyrics: TrackLyricsResponse = JSON.parse(media.lyrics);
+    return lyrics.id === trackId ? lyrics : { id: trackId };
+  }
   const pending = inFlightTrackLyrics.get(trackId);
   if (pending) return pending;
   const writesBefore = trackLyricsWrites.get(trackId) ?? 0;
@@ -3968,6 +3975,70 @@ export async function submitManualReview(
     method: 'PATCH',
     body: JSON.stringify(request)
   });
+}
+
+export interface UpdateSongMetadataRequest {
+  title?: string;
+  artist?: string;
+  albumArtist?: string;
+  album?: string;
+  year?: number;
+  trackNumber?: number;
+  discNumber?: number;
+  genre?: string;
+}
+
+export interface UpdateSongMetadataResponse {
+  id: number;
+  fileName: string;
+  title?: string | null;
+  artist?: string | null;
+  albumArtist?: string | null;
+  album?: string | null;
+  year?: number | null;
+  trackNumber?: number | null;
+  discNumber?: number | null;
+  genre?: string | null;
+  enrichmentStatus: number;
+  libraryBuildStatus: number;
+  isManuallyApproved: boolean;
+  manuallyApprovedAtUtc?: string | null;
+  hasCoverArt: boolean;
+  coverVersion?: string | null;
+}
+
+export async function updateSongMetadata(
+  songId: number,
+  request: UpdateSongMetadataRequest
+): Promise<UpdateSongMetadataResponse> {
+  return requestJson<UpdateSongMetadataResponse>(`/songs/${songId}/metadata`, {
+    method: 'PATCH',
+    body: JSON.stringify(request)
+  });
+}
+
+export interface UploadSongCoverResponse {
+  id: number;
+  hasCoverArt: boolean;
+  coverUpdatedAtUtc?: string | null;
+  coverVersion?: string | null;
+  contentType: string;
+}
+
+export async function uploadSongCover(
+  songId: number,
+  file: File
+): Promise<UploadSongCoverResponse> {
+  const form = new FormData();
+  form.append('file', file);
+  const path = `/songs/${songId}/cover`;
+  const response = await fetch(`${API_PREFIX}${path}`, {
+    method: 'PUT',
+    body: form,
+    cache: 'no-store'
+  });
+  await throwIfFailed(path, response, 'Could not upload cover image');
+  return (await response.json()) as UploadSongCoverResponse;
 }
 
 export interface BulkApproveResponse {
@@ -5760,6 +5831,8 @@ export interface EnrichmentCandidate {
   album?: string | null;
   year?: number | null;
   trackNumber?: number | null;
+  discNumber?: number | null;
+  genre?: string | null;
   isrc?: string | null;
   musicBrainzId?: string | null;
   musicBrainzReleaseId?: string | null;

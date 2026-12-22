@@ -1,0 +1,379 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using MusicHoarder.Api.Auth;
+using MusicHoarder.Api.Options;
+using MusicHoarder.Api.Persistence;
+
+namespace MusicHoarder.Api.Tests.Auth;
+
+public class FirstRunSetupAndPasswordAuthTests
+{
+    [Fact]
+    public async Task SetupStatus_is_required_for_fresh_owner_and_password_login_is_disabled()
+    {
+        var (svc, _) = MakeService();
+
+        var status = await svc.GetSetupStatusAsync(default);
+
+        Assert.True(status.SetupRequired);
+        Assert.False(status.PasswordLoginEnabled);
+    }
+
+    [Fact]
+    public async Task A_stranger_cannot_claim_an_instance_whose_owner_email_is_configured()
+    {
+        var (svc, ctx) = MakeService(ownerEmail: "owner@example.com");
+
+        Assert.False((await svc.GetSetupStatusAsync(default)).SetupRequired);
+        var result = await svc.CompleteInitialSetupAsync(
+            "stranger@example.com", null, "a long enough password", null, null, default);
+
+        Assert.Equal(InitialSetupStatus.AlreadyCompleted, result.Status);
+        await using var db = ctx();
+        Assert.Null((await db.Users.SingleAsync(u => u.Id == WellKnownUsers.OwnerId)).PasswordHash);
+    }
+
+    [Fact]
+    public async Task SetupStatus_is_not_required_when_owner_has_prior_login()
+    {
+        var (svc, ctx) = MakeService();
+        await using (var db = ctx())
+        {
+            var owner = await db.Users.SingleAsync(u => u.Id == WellKnownUsers.OwnerId);
+            owner.LastLoginAtUtc = DateTime.UtcNow.AddDays(-1);
+            await db.SaveChangesAsync();
+        }
+
+        var status = await svc.GetSetupStatusAsync(default);
+
+        Assert.False(status.SetupRequired);
+        Assert.False(status.PasswordLoginEnabled);
+    }
+
+    [Fact]
+    public async Task SetupStatus_is_not_required_when_owner_has_passkey()
+    {
+        var (svc, ctx) = MakeService();
+        await using (var db = ctx())
+        {
+            db.WebAuthnCredentials.Add(new WebAuthnCredential
+            {
+                Id = Guid.NewGuid(),
+                UserId = WellKnownUsers.OwnerId,
+                CredentialId = [1, 2, 3],
+                PublicKey = [4, 5, 6],
+                DisplayName = "Touch ID",
+                CreatedAtUtc = DateTime.UtcNow,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var status = await svc.GetSetupStatusAsync(default);
+
+        Assert.False(status.SetupRequired);
+        Assert.False(status.PasswordLoginEnabled);
+    }
+
+    [Fact]
+    public async Task CompleteInitialSetup_claims_owner_hashes_password_creates_session_and_locks_subsequent_calls()
+    {
+        var (svc, ctx) = MakeService();
+
+        var first = await svc.CompleteInitialSetupAsync(
+            "admin@myhome.lan",
+            "Home Admin",
+            "correct-horse-battery-staple",
+            "192.168.1.10",
+            "Mozilla/5.0",
+            default);
+
+        Assert.Equal(InitialSetupStatus.Succeeded, first.Status);
+        Assert.NotNull(first.Session);
+        Assert.Equal(WellKnownUsers.OwnerId, first.Session!.UserId);
+
+        await using (var db = ctx())
+        {
+            var owner = await db.Users.SingleAsync(u => u.Id == WellKnownUsers.OwnerId);
+            Assert.Equal("admin@myhome.lan", owner.Email);
+            Assert.Equal("ADMIN@MYHOME.LAN", owner.EmailNormalized);
+            Assert.Equal("Home Admin", owner.DisplayName);
+            Assert.NotNull(owner.PasswordHash);
+            Assert.NotEqual("correct-horse-battery-staple", owner.PasswordHash);
+            Assert.NotNull(owner.LastLoginAtUtc);
+        }
+
+        var status = await svc.GetSetupStatusAsync(default);
+        Assert.False(status.SetupRequired);
+        Assert.True(status.PasswordLoginEnabled);
+
+        var second = await svc.CompleteInitialSetupAsync(
+            "attacker@evil.test",
+            "Attacker",
+            "another-long-password-1234",
+            null,
+            null,
+            default);
+        Assert.Equal(InitialSetupStatus.AlreadyCompleted, second.Status);
+        Assert.Null(second.Session);
+    }
+
+    [Fact]
+    public async Task CompleteInitialSetup_enforces_minimum_password_length_and_email_validation()
+    {
+        var (svc, _) = MakeService();
+
+        var shortPw = await svc.CompleteInitialSetupAsync(
+            "admin@myhome.lan", null, "too-short11", null, null, default);
+        Assert.Equal(InitialSetupStatus.PasswordTooShort, shortPw.Status);
+
+        var badEmail = await svc.CompleteInitialSetupAsync(
+            "not-an-email", null, "valid-long-password-123", null, null, default);
+        Assert.Equal(InitialSetupStatus.InvalidEmail, badEmail.Status);
+
+        var demoCollision = await svc.CompleteInitialSetupAsync(
+            "demo@musichoarder.local", null, "valid-long-password-123", null, null, default);
+        Assert.Equal(InitialSetupStatus.EmailInUse, demoCollision.Status);
+    }
+
+    [Fact]
+    public async Task CompleteInitialSetup_allows_only_one_winner_under_concurrent_requests()
+    {
+        var (svc, _) = MakeService();
+
+        var tasks = Enumerable.Range(0, 6)
+            .Select(i => svc.CompleteInitialSetupAsync(
+                $"admin{i}@myhome.lan",
+                $"Admin {i}",
+                "valid-long-password-12345",
+                null,
+                null,
+                default))
+            .ToArray();
+
+        var results = await Task.WhenAll(tasks);
+
+        Assert.Equal(1, results.Count(r => r.Status == InitialSetupStatus.Succeeded));
+        Assert.Equal(5, results.Count(r => r.Status == InitialSetupStatus.AlreadyCompleted));
+    }
+
+    [Fact]
+    public async Task LoginWithPassword_succeeds_with_valid_credentials_and_returns_uniform_errors()
+    {
+        var (svc, _) = MakeService();
+        var setup = await svc.CompleteInitialSetupAsync(
+            "admin@myhome.lan", "Admin", "correct-horse-battery-staple", null, null, default);
+        Assert.Equal(InitialSetupStatus.Succeeded, setup.Status);
+
+        var ok = await svc.LoginWithPasswordAsync(
+            "ADMIN@myhome.lan", "correct-horse-battery-staple", "192.168.1.20", "Safari", default);
+        Assert.Equal(PasswordLoginStatus.Succeeded, ok.Status);
+        Assert.NotNull(ok.Session);
+
+        var wrongPw = await svc.LoginWithPasswordAsync(
+            "admin@myhome.lan", "wrong-horse-battery-staple", null, null, default);
+        var unknownEmail = await svc.LoginWithPasswordAsync(
+            "nobody@myhome.lan", "wrong-horse-battery-staple", null, null, default);
+        var shortPw = await svc.LoginWithPasswordAsync(
+            "admin@myhome.lan", "short", null, null, default);
+
+        Assert.Equal(PasswordLoginStatus.InvalidCredentials, wrongPw.Status);
+        Assert.Equal(PasswordLoginStatus.InvalidCredentials, unknownEmail.Status);
+        Assert.Equal(PasswordLoginStatus.InvalidCredentials, shortPw.Status);
+    }
+
+    [Fact]
+    public async Task LoginWithPassword_rate_limits_per_account_and_clears_after_success()
+    {
+        var (svc, _) = MakeService(maxFailedAttempts: 3);
+        var setup = await svc.CompleteInitialSetupAsync(
+            "admin@myhome.lan", "Admin", "correct-horse-battery-staple", null, null, default);
+        Assert.Equal(InitialSetupStatus.Succeeded, setup.Status);
+
+        // Two failed attempts still allow a valid login, which resets the failure counter.
+        Assert.Equal(PasswordLoginStatus.InvalidCredentials,
+            (await svc.LoginWithPasswordAsync("admin@myhome.lan", "wrong-password-1234", null, null, default)).Status);
+        Assert.Equal(PasswordLoginStatus.InvalidCredentials,
+            (await svc.LoginWithPasswordAsync("admin@myhome.lan", "wrong-password-1234", null, null, default)).Status);
+        Assert.Equal(PasswordLoginStatus.Succeeded,
+            (await svc.LoginWithPasswordAsync("admin@myhome.lan", "correct-horse-battery-staple", null, null, default)).Status);
+
+        // Three consecutive failures trigger rate limiting.
+        for (var i = 0; i < 3; i++)
+        {
+            Assert.Equal(PasswordLoginStatus.InvalidCredentials,
+                (await svc.LoginWithPasswordAsync("admin@myhome.lan", "wrong-password-1234", null, null, default)).Status);
+        }
+
+        var blocked = await svc.LoginWithPasswordAsync(
+            "admin@myhome.lan", "correct-horse-battery-staple", null, null, default);
+        Assert.Equal(PasswordLoginStatus.RateLimited, blocked.Status);
+        Assert.True(blocked.RetryAfterSeconds is > 0);
+
+        // Unknown emails are also rate-limited identically so the limiter cannot be used for enumeration.
+        for (var i = 0; i < 3; i++)
+        {
+            Assert.Equal(PasswordLoginStatus.InvalidCredentials,
+                (await svc.LoginWithPasswordAsync("ghost@myhome.lan", "wrong-password-1234", null, null, default)).Status);
+        }
+
+        var blockedUnknown = await svc.LoginWithPasswordAsync(
+            "ghost@myhome.lan", "wrong-password-1234", null, null, default);
+        Assert.Equal(PasswordLoginStatus.RateLimited, blockedUnknown.Status);
+    }
+
+    [Fact]
+    public async Task Failed_logins_from_strangers_cannot_grow_the_attempt_tracker_without_limit()
+    {
+        var (svc, _) = MakeService();
+        await svc.LoginWithPasswordAsync(new string('a', 500_000) + "@x.lan", "wrong-password-1234", null, null, default);
+        Assert.Equal(0, svc.TrackedPasswordAttemptBuckets);
+
+        for (var i = 0; i < 1_100; i++)
+            svc.RecordFailedPasswordAttempt($"stranger{i}@x.lan", DateTime.UtcNow, TimeSpan.FromMinutes(15));
+        Assert.InRange(svc.TrackedPasswordAttemptBuckets, 1, 1024);
+    }
+
+    [Fact]
+    public async Task DemoSeeder_does_not_overwrite_claimed_owner_email_with_default_fallback()
+    {
+        var dbName = Guid.NewGuid().ToString("N");
+        var services = new ServiceCollection();
+        services.AddDbContext<MusicHoarderDbContext>(o => o.UseInMemoryDatabase(dbName));
+        var sp = services.BuildServiceProvider();
+
+        await using (var scope = sp.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
+            db.Users.Add(new User
+            {
+                Id = WellKnownUsers.OwnerId,
+                Email = "admin@myhome.lan",
+                EmailNormalized = User.Normalize("admin@myhome.lan"),
+                DisplayName = "Admin",
+                Role = UserRole.Admin,
+                PasswordHash = "hashed-value",
+                LastLoginAtUtc = DateTime.UtcNow,
+                CreatedAtUtc = DateTime.UtcNow,
+            });
+            db.Users.Add(new User
+            {
+                Id = WellKnownUsers.DemoId,
+                Email = WellKnownUsers.DemoPlaceholderEmail,
+                EmailNormalized = User.Normalize(WellKnownUsers.DemoPlaceholderEmail),
+                DisplayName = "Demo",
+                Role = UserRole.Demo,
+                CreatedAtUtc = DateTime.UtcNow,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var authOpts = new AuthOptions
+        {
+            OwnerEmail = WellKnownUsers.OwnerDefaultEmail,
+            DemoUserEmail = "demo@musichoarder.local",
+        };
+        var seeder = new DemoSeederHostedService(
+            sp.GetRequiredService<IServiceScopeFactory>(),
+            new StaticOptionsMonitor<AuthOptions>(authOpts),
+            new StaticOptionsMonitor<MusicEnricherOptions>(new MusicEnricherOptions()),
+            NullLogger<DemoSeederHostedService>.Instance);
+
+        await using (var scope = sp.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
+            await seeder.UpdateUserEmailsAsync(db, authOpts, default);
+            var owner = await db.Users.SingleAsync(u => u.Id == WellKnownUsers.OwnerId);
+            Assert.Equal("admin@myhome.lan", owner.Email);
+        }
+
+        // An explicit non-default OWNER_EMAIL still propagates on restart.
+        var customOpts = new AuthOptions
+        {
+            OwnerEmail = "custom@example.com",
+            DemoUserEmail = "demo@musichoarder.local",
+        };
+        await using (var scope = sp.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
+            await seeder.UpdateUserEmailsAsync(db, customOpts, default);
+            var owner = await db.Users.SingleAsync(u => u.Id == WellKnownUsers.OwnerId);
+            Assert.Equal("custom@example.com", owner.Email);
+        }
+    }
+
+    private static (AuthService Service, Func<MusicHoarderDbContext> NewContext) MakeService(int maxFailedAttempts = 5, string ownerEmail = WellKnownUsers.OwnerDefaultEmail)
+    {
+        var dbName = Guid.NewGuid().ToString("N");
+        var services = new ServiceCollection();
+        services.AddDbContext<MusicHoarderDbContext>(o => o.UseInMemoryDatabase(dbName));
+        var sp = services.BuildServiceProvider();
+
+        using (var db = sp.GetRequiredService<MusicHoarderDbContext>())
+        {
+            db.Users.Add(new User
+            {
+                Id = WellKnownUsers.OwnerId,
+                Email = WellKnownUsers.OwnerDefaultEmail,
+                EmailNormalized = User.Normalize(WellKnownUsers.OwnerDefaultEmail),
+                DisplayName = "Owner",
+                Role = UserRole.Admin,
+                CreatedAtUtc = DateTime.UtcNow,
+            });
+            db.Users.Add(new User
+            {
+                Id = WellKnownUsers.DemoId,
+                Email = "demo@musichoarder.local",
+                EmailNormalized = User.Normalize("demo@musichoarder.local"),
+                DisplayName = "Demo",
+                Role = UserRole.Demo,
+                CreatedAtUtc = DateTime.UtcNow,
+            });
+            db.SaveChanges();
+        }
+
+        var options = new AuthOptions
+        {
+            OwnerEmail = ownerEmail,
+            DemoUserEmail = "demo@musichoarder.local",
+            PasswordLoginMaxFailedAttempts = maxFailedAttempts,
+            PasswordLoginLockoutWindowMinutes = 15,
+        };
+
+        var svc = new AuthService(
+            sp.GetRequiredService<IServiceScopeFactory>(),
+            new NullMagicLinkSender(),
+            new FakeHostEnv(),
+            new StaticOptionsMonitor<AuthOptions>(options),
+            NullLogger<AuthService>.Instance);
+
+        return (svc, () => sp.CreateScope().ServiceProvider.GetRequiredService<MusicHoarderDbContext>());
+    }
+
+    private sealed class NullMagicLinkSender : IMagicLinkSender
+    {
+        public bool IsConsoleFallback => true;
+        public Task<LinkDelivery> SendAsync(User user, string callbackUrl, CancellationToken ct) =>
+            Task.FromResult(LinkDelivery.Console);
+        public Task<LinkDelivery> SendInviteAsync(User inviter, string recipientEmail, string inviteUrl, CancellationToken ct) =>
+            Task.FromResult(LinkDelivery.Console);
+    }
+
+    private sealed class FakeHostEnv : IHostEnvironment
+    {
+        public string EnvironmentName { get; set; } = Environments.Development;
+        public string ApplicationName { get; set; } = "Tests";
+        public string ContentRootPath { get; set; } = "/tmp";
+        public Microsoft.Extensions.FileProviders.IFileProvider ContentRootFileProvider { get; set; } =
+            new Microsoft.Extensions.FileProviders.NullFileProvider();
+    }
+
+    private sealed class StaticOptionsMonitor<T>(T value) : IOptionsMonitor<T>
+    {
+        public T CurrentValue => value;
+        public T Get(string? name) => value;
+        public IDisposable? OnChange(Action<T, string?> listener) => null;
+    }
+}

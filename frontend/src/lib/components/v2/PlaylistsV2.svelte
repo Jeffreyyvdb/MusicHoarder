@@ -7,6 +7,8 @@
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { SearchField } from '#lib/components/ui/search-field/index.ts';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
+  import OfflineSongsCard from './OfflineSongsCard.svelte';
+  import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
   import PlaylistCover from '#lib/components/v2/PlaylistCover.svelte';
   import PlaylistImportSheet from '#lib/components/v2/PlaylistImportSheet.svelte';
   import PlaylistNameSheet from '#lib/components/v2/PlaylistNameSheet.svelte';
@@ -26,6 +28,11 @@
     songsStore.revalidate();
   });
 
+  const offlineCount = $derived(
+    downloadsStore.available
+      ? downloadsStore.readySongIds.filter((id) => songsStore.songsById.has(id)).length
+      : 0
+  );
   const isInitialLoading = $derived(playlistsStore.isLoading && !playlistsStore.hasLoaded);
   $effect(() => {
     if (isInitialLoading) {
@@ -46,7 +53,10 @@
   );
   const own = $derived(matching.filter((p) => !p.source));
   const synced = $derived(matching.filter((p) => p.source));
-  const total = $derived(playlistsStore.playlists.length);
+  const showOffline = $derived(
+    offlineCount > 0 && 'offline songs'.includes(query.trim().toLowerCase())
+  );
+  const total = $derived(playlistsStore.playlists.length + Number(offlineCount > 0));
 
   useSearchStatusAnnouncer({
     channel: 'playlists-search',
@@ -80,10 +90,11 @@
   <SearchField bind:value={query} label="Search playlists" />
 {/snippet}
 
-{#snippet grid(list: LibraryPlaylist[])}
+{#snippet grid(list: LibraryPlaylist[], offline = false)}
   <div
     class="grid grid-cols-2 gap-x-4 gap-y-5 md:grid-cols-4 md:gap-x-5 md:gap-y-6 lg:grid-cols-5 xl:grid-cols-6"
   >
+    {#if offline}<OfflineSongsCard count={offlineCount} />{/if}
     {#each list as playlist (playlist.id)}
       <a
         href="/playlists/{playlist.id}"
@@ -117,7 +128,7 @@
     {meta}
     metaFrom="lg"
     search={playlistsStore.error && !playlistsStore.hasLoaded ? undefined : searchField}
-    matches={{ shown: matching.length, total }}
+    matches={{ shown: matching.length + Number(showOffline), total }}
   >
     {#snippet actions()}
       <Button
@@ -170,7 +181,7 @@
           { label: 'Import M3U', icon: FileUp, onclick: () => (importOpen = true) }
         ]}
       />
-    {:else if matching.length === 0}
+    {:else if matching.length === 0 && !showOffline}
       <EmptyState
         role={null}
         icon={Search}
@@ -178,12 +189,12 @@
         action={{ label: 'Clear search', onclick: () => (query = '') }}
       />
     {:else}
-      {#if own.length > 0}
+      {#if own.length > 0 || showOffline}
         <section aria-labelledby={synced.length > 0 ? 'playlists-own' : undefined}>
           {#if synced.length > 0}
             <h2 id="playlists-own" class="text-title-2 mb-2 px-1 md:text-lg">Made here</h2>
           {/if}
-          {@render grid(own)}
+          {@render grid(own, showOffline)}
         </section>
       {/if}
       {#if synced.length > 0}

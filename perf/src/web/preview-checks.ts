@@ -209,12 +209,22 @@ for (const scheme of ['light', 'dark'] as const) {
   check(`[${scheme}] one hero file downloaded`, heroFiles.size === 1, [...heroFiles].join(', '));
 
   await page.goto(base + '/login', { waitUntil: 'networkidle' });
-  const autocomplete = await page.getAttribute('#login-email', 'autocomplete');
-  check(
-    `[${scheme}] login email field offers passkeys`,
-    autocomplete === 'email webauthn',
-    String(autocomplete)
-  );
+  if ((await page.locator('#setup-email').count()) > 0) {
+    const emailAuto = await page.getAttribute('#setup-email', 'autocomplete');
+    const passwordAuto = await page.getAttribute('#setup-password', 'autocomplete');
+    check(
+      `[${scheme}] first-run setup fields have expected autocomplete`,
+      emailAuto === 'email' && passwordAuto === 'new-password',
+      `email=${emailAuto}, password=${passwordAuto}`
+    );
+  } else {
+    const autocomplete = await page.getAttribute('#login-email', 'autocomplete');
+    check(
+      `[${scheme}] login email field offers passkeys`,
+      autocomplete === 'email webauthn',
+      String(autocomplete)
+    );
+  }
   check(
     `[${scheme}] no CSP violations on / and /login`,
     violations.length === 0,
@@ -233,15 +243,22 @@ for (const forcedColors of ['none', 'active'] as const) {
   const context = await browser.newContext({ forcedColors });
   const page = await context.newPage();
   await page.goto(base + '/login', { waitUntil: 'networkidle' });
-  await page.focus('#login-email');
-  await page.keyboard.press('Tab');
+  await page.locator('#setup-email, #login-email').first().focus();
+  let focusedSubmit = false;
+  for (let i = 0; i < 6; i++) {
+    await page.keyboard.press('Tab');
+    focusedSubmit = await page.evaluate(
+      () => document.activeElement?.matches('button[type="submit"]') ?? false
+    );
+    if (focusedSubmit) break;
+  }
   const style = await page.evaluate(() =>
     document.activeElement ? getComputedStyle(document.activeElement).outlineStyle : ''
   );
   check(
     `focused button outline, forced colors ${forcedColors}`,
-    forcedColors === 'none' || style !== 'none',
-    `outline-style: ${style}`
+    focusedSubmit && (forcedColors === 'none' || style !== 'none'),
+    `focusedSubmit=${focusedSubmit}, outline-style: ${style}`
   );
   await context.close();
 }

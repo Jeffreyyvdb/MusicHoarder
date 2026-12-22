@@ -12,6 +12,86 @@ public static class AuthEndpoints
     {
         var group = app.MapGroup("/api/auth").WithTags("Auth");
 
+        group.MapGet("/setup-status", async (
+                IAuthService authService,
+                CancellationToken ct) =>
+            {
+                var status = await authService.GetSetupStatusAsync(ct);
+                return Results.Ok(new
+                {
+                    setupRequired = status.SetupRequired,
+                    passwordLoginEnabled = status.PasswordLoginEnabled,
+                });
+            })
+            .WithName("AuthSetupStatus");
+
+        group.MapPost("/setup", async (
+                SetupBody body,
+                HttpContext ctx,
+                IAuthService authService,
+                IAccountSwitchService accountSwitch,
+                CancellationToken ct) =>
+            {
+                var result = await authService.CompleteInitialSetupAsync(
+                    body.Email,
+                    body.DisplayName,
+                    body.Password,
+                    ctx.Connection.RemoteIpAddress?.ToString(),
+                    ctx.Request.Headers.UserAgent.ToString(),
+                    ct);
+
+                switch (result.Status)
+                {
+                    case InitialSetupStatus.Succeeded:
+                        await accountSwitch.SignInAsync(ctx, result.Session!, ct);
+                        return Results.Ok(new { ok = true });
+                    case InitialSetupStatus.AlreadyCompleted:
+                        return Results.Json(new { error = "setup_already_completed" }, statusCode: 409);
+                    case InitialSetupStatus.InvalidEmail:
+                        return Results.BadRequest(new { error = "invalid_email" });
+                    case InitialSetupStatus.EmailInUse:
+                        return Results.BadRequest(new { error = "email_in_use" });
+                    case InitialSetupStatus.DisplayNameTooLong:
+                        return Results.BadRequest(new { error = "display_name_too_long" });
+                    case InitialSetupStatus.PasswordTooShort:
+                        return Results.BadRequest(new { error = "password_too_short" });
+                    case InitialSetupStatus.PasswordTooLong:
+                        return Results.BadRequest(new { error = "password_too_long" });
+                    default:
+                        return Results.BadRequest(new { error = "setup_failed" });
+                }
+            })
+            .WithName("AuthSetup");
+
+        group.MapPost("/login-password", async (
+                LoginPasswordBody body,
+                HttpContext ctx,
+                IAuthService authService,
+                IAccountSwitchService accountSwitch,
+                CancellationToken ct) =>
+            {
+                var result = await authService.LoginWithPasswordAsync(
+                    body.Email,
+                    body.Password,
+                    ctx.Connection.RemoteIpAddress?.ToString(),
+                    ctx.Request.Headers.UserAgent.ToString(),
+                    ct);
+
+                switch (result.Status)
+                {
+                    case PasswordLoginStatus.Succeeded:
+                        await accountSwitch.SignInAsync(ctx, result.Session!, ct);
+                        return Results.Ok(new { ok = true });
+                    case PasswordLoginStatus.RateLimited:
+                        if (result.RetryAfterSeconds is > 0)
+                            ctx.Response.Headers.RetryAfter = result.RetryAfterSeconds.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                        return Results.Json(new { error = "too_many_attempts" }, statusCode: 429);
+                    default:
+                        return Results.Json(new { error = "invalid_credentials" }, statusCode: 401);
+                }
+            })
+            .WithName("AuthLoginPassword");
+
         group.MapPost("/request-link", async (
                 RequestLinkBody body,
                 HttpContext ctx,
@@ -226,4 +306,6 @@ public sealed record RequestLinkBody(string Email, string? Client = null);
 public sealed record ConsumeBody(string Token);
 public sealed record SwitchAccountBody(Guid UserId);
 public sealed record UpdateMeBody(string? DisplayName);
+public sealed record SetupBody(string Email, string Password, string? DisplayName = null);
+public sealed record LoginPasswordBody(string Email, string Password);
 

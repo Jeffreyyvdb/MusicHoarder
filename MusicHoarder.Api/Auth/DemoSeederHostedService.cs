@@ -74,7 +74,7 @@ public sealed class DemoSeederHostedService : IHostedService
 
     public Task StopAsync(CancellationToken ct) => Task.CompletedTask;
 
-    private async Task UpdateUserEmailsAsync(MusicHoarderDbContext db, AuthOptions opts, CancellationToken ct)
+    internal async Task UpdateUserEmailsAsync(MusicHoarderDbContext db, AuthOptions opts, CancellationToken ct)
     {
         // Users table has no query filter (it's identity, not tenant data), so the standard query
         // works.
@@ -93,6 +93,17 @@ public sealed class DemoSeederHostedService : IHostedService
             };
             if (string.IsNullOrWhiteSpace(desired) || string.Equals(user.Email, desired, StringComparison.Ordinal))
                 continue;
+
+            // Do not overwrite an owner email claimed via browser first-run setup (or prior login)
+            // with the compose fallback default `owner@musichoarder.local`. An explicit custom
+            // OWNER_EMAIL still propagates as before.
+            if (user.Role == UserRole.Admin
+                && string.Equals(desired.Trim(), WellKnownUsers.OwnerDefaultEmail, StringComparison.OrdinalIgnoreCase)
+                && (!string.IsNullOrEmpty(user.PasswordHash) || user.LastLoginAtUtc is not null))
+            {
+                continue;
+            }
+
             user.Email = desired!;
             user.EmailNormalized = User.Normalize(desired!);
             changed = true;

@@ -1,5 +1,5 @@
 import { redirect } from '@sveltejs/kit';
-import { probeSession } from '#lib/server/session.ts';
+import { probeSession, probeSetupStatus } from '#lib/server/session.ts';
 import { APP_HOME } from '#lib/app-home.ts';
 import { isDemo } from '#lib/auth/capabilities.ts';
 import type { PageServerLoad } from './$types';
@@ -20,10 +20,13 @@ export const load: PageServerLoad = async ({ request, url }) => {
   // The app shell (mobile/) adds this to its user agent. It cannot use passkeys (see
   // isPasskeySupported), so the page words its sign-in without them from the first frame.
   const inApp = /\bMusicHoarderApp\b/.test(request.headers.get('user-agent') ?? '');
-  const probe = await probeSession(request.headers.get('cookie'), {
-    userAgent: request.headers.get('user-agent'),
-    timeoutMs: 4000
-  });
+  const [probe, setupStatus] = await Promise.all([
+    probeSession(request.headers.get('cookie'), {
+      userAgent: request.headers.get('user-agent'),
+      timeoutMs: 4000
+    }),
+    probeSetupStatus({ timeoutMs: 4000 })
+  ]);
 
   if (url.searchParams.has('switch')) {
     // "Add account" mode: the form renders even while signed in, with a banner explaining the
@@ -31,7 +34,9 @@ export const load: PageServerLoad = async ({ request, url }) => {
     return {
       inApp,
       switching: true,
-      currentUser: probe.status === 'authenticated' ? probe.user : null
+      currentUser: probe.status === 'authenticated' ? probe.user : null,
+      setupRequired: false,
+      passwordLoginEnabled: setupStatus.passwordLoginEnabled
     };
   }
 
@@ -45,5 +50,11 @@ export const load: PageServerLoad = async ({ request, url }) => {
     redirect(303, APP_HOME);
   }
 
-  return { inApp, switching: false, currentUser: null };
+  return {
+    inApp,
+    switching: false,
+    currentUser: null,
+    setupRequired: setupStatus.setupRequired,
+    passwordLoginEnabled: setupStatus.passwordLoginEnabled
+  };
 };

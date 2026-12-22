@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace MusicHoarder.Api.Persistence.Migrations;
 
 [DbContext(typeof(MusicHoarderDbContext))]
-[Migration("20261222151121_AddSongReplayGainFields")]
-partial class _20261222151121_AddSongReplayGainFields
+[Migration("20261222181146_AddSongReplayGainFields")]
+partial class _20261222181146_AddSongReplayGainFields
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -188,6 +188,11 @@ partial class _20261222151121_AddSongReplayGainFields
 
                 b.Property<DateTime?>("LastLoginAtUtc")
                     .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("PasswordHash")
+                    .IsConcurrencyToken()
+                    .HasMaxLength(512)
+                    .HasColumnType("character varying(512)");
 
                 b.Property<int>("Role")
                     .HasColumnType("integer");
@@ -2444,6 +2449,9 @@ partial class _20261222151121_AddSongReplayGainFields
 
                 b.Property<double?>("ReplayGainTrackPeak")
                     .HasColumnType("double precision");
+
+                b.Property<bool>("ReusedStoredFile")
+                    .HasColumnType("boolean");
 
                 b.Property<string>("RomanizedPlainLyrics")
                     .HasColumnType("text");
