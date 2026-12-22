@@ -3,6 +3,7 @@
   import { afterNavigate, beforeNavigate, goto, invalidate } from '$app/navigation';
   import { page } from '$app/state';
   import { toast } from 'svelte-sonner';
+  import { Toaster } from '#lib/components/ui/sonner/index.ts';
   import { offlineDownloadsAnnouncement } from '#lib/announcements.ts';
   import LazyOverlay from '#lib/components/LazyOverlay.svelte';
   import AppShellV2 from '#lib/components/v2/AppShellV2.svelte';
@@ -22,6 +23,7 @@
   import { tabMemory } from '#lib/stores/tab-memory.svelte.ts';
   import { appVersionStore } from '#lib/stores/app-version.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
+  import { themeSurface } from '#lib/stores/theme-surface.svelte.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { isInboxHub, isPathAllowedFor, resolveNav } from '#lib/nav.ts';
   import { canTogglePlaybackWithSpace } from '#lib/keyboard.ts';
@@ -57,6 +59,21 @@
   const WIDGET_SHELF_DELAY_MS = 5000;
 
   const isMobile = new IsMobile();
+
+  // Bottom on a phone inside the app shell; top on md+. Now Playing (the media claim) keeps them at
+  // the top too: its transport and action row fill the bottom of the screen, where the shell's
+  // clearance would put a toast right over them.
+  const toastPosition = $derived(
+    isMobile.current && !themeSurface.media ? 'bottom-center' : 'top-center'
+  );
+  // Over Now Playing on a phone a top toast would sit on its top bar (grabber, ⌄, the song and ⋯:
+  // 12px + 56px, TrackPanel's topBar), and the ⋯ menu was out of reach until it timed out. There it
+  // starts below the bar instead, over the art or lyrics.
+  const toastMobileTop = $derived(
+    themeSurface.media
+      ? 'calc(76px + env(safe-area-inset-top))'
+      : 'calc(16px + env(safe-area-inset-top))'
+  );
 
   // The (app) group is ssr=false and the pages render their content through shared
   // components, so set the browser-tab title here in one place rather than in every
@@ -427,6 +444,20 @@
 <svelte:head>
   <title>{pageTitle}</title>
 </svelte:head>
+
+<!-- Top offsets are the library defaults plus the status-bar inset an installed (home-screen) app
+     draws under; in a browser tab the inset is 0. On a phone inside the app, toasts rise from the
+     bottom instead, just above the tab bar / decision toolbar and the MiniPlayer
+     (`--mh-toast-bottom`, app.css): a top toast covered the nav bar's Back, chevrons and More for
+     seconds after every Accept or merge. Sonner switches to its own mobile offsets below 600px,
+     so the bottom offset is given at both widths. -->
+<Toaster
+  position={toastPosition}
+  richColors
+  closeButton
+  offset={{ top: 'calc(24px + env(safe-area-inset-top))', bottom: 'var(--mh-toast-bottom)' }}
+  mobileOffset={{ top: toastMobileTop, bottom: 'var(--mh-toast-bottom)' }}
+/>
 
 <AppShellV2>
   {#snippet topBanner()}

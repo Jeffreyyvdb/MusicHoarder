@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using MusicHoarder.Api.Contracts;
 using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Sharing;
@@ -56,10 +55,8 @@ public static class RadioEndpoints
 
         var candidates = new List<RadioTrackRow>();
         candidates.AddRange(await OwnRowsAsync(db, scope, ct));
-
-        var (sharedSongs, _) =
-            await SharedSongProjection.BuildAsync(db, scope, scope.Slices[0].GrantorUserId, ct);
-        candidates.AddRange(sharedSongs.Select(FromSharedRow));
+        candidates.AddRange(await SharedSongProjection.BuildRadioRowsAsync(
+            db, scope, scope.Slices[0].GrantorUserId, ct));
 
         // The seed is taken from the candidate list rather than looked up separately, so a seed the
         // caller only holds through a grant is read through the shared surface too. A seed they may
@@ -112,26 +109,4 @@ public static class RadioEndpoints
                 s.LastPlayedAtUtc,
                 s.LibraryBuildStatus == LibraryBuildStatus.Done && (s.DestinationPath != null || s.AudioAssetId != null)))
             .ToListAsync(ct);
-
-    /// <summary>
-    /// A row shared with the caller, read through nothing but what <see cref="SharedSongRowDto"/>
-    /// publishes — the same discipline <c>GET /api/albums</c> applies. The null is the point:
-    /// artist MBIDs are not on that surface, so a granted row is matched on names alone.
-    /// The like and play fields are already the caller's own state, not the grantor's.
-    /// </summary>
-    private static RadioTrackRow FromSharedRow(SharedSongRowDto row) => new(
-        row.Id,
-        row.Artist,
-        row.AlbumArtist,
-        row.Artists,
-        ArtistMusicBrainzIds: null,
-        row.Album,
-        row.Genre,
-        row.Label,
-        row.Year,
-        row.DurationSeconds,
-        row.PlayCount,
-        row.LikedAtUtc,
-        row.LastPlayedAtUtc,
-        row.IsBuilt);
 }

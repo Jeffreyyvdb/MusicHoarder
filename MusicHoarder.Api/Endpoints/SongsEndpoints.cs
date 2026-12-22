@@ -164,18 +164,45 @@ public static class SongsEndpoints
         ICurrentUserAccessor currentUser, INavidromeLikeEnqueuer navidrome,
         ITrackSyncEnqueuer trackSync, ISpotifyLikeMirrorTrigger spotifyLikes, CancellationToken ct)
     {
-        var found = await scopeResolver.ResolveSongAsync(db, id, ct);
-        if (found is null)
+        var slice = await scopeResolver.ResolveSongSliceAsync(db, id, ct);
+        if (slice is null)
             return SongNotFound();
 
-        if (!found.Value.Slice.IsSelf)
+        if (!slice.IsSelf)
         {
             var state = await UserSongStateWriter.UpsertAsync(
                 db, currentUser.UserId, id, s => s.LikedAtUtc ??= DateTime.UtcNow, ct);
             return Results.Ok(new { Id = id, state.LikedAtUtc });
         }
 
-        // Tracked read: ResolveSongAsync returns a no-tracking entity, which cannot be saved.
+        if (db.Database.IsRelational())
+        {
+            var now = DateTime.UtcNow;
+            // Ambient tenancy filter on db.Songs remains active so only the caller's own row can be updated.
+            var updated = await db.Songs
+                .Where(s => s.Id == id && s.DeletedAtUtc == null && s.LikedAtUtc == null)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.LikedAtUtc, now), ct);
+            if (updated > 0)
+            {
+                // Propagate on the flip only (idempotent re-likes needn't re-sync). Both enqueuers are inert
+                // unless their feature is configured — Navidrome creds / sync Push mode respectively.
+                navidrome.TryEnqueue(id, slice.GrantorUserId);
+                trackSync.TryEnqueue(id, slice.GrantorUserId);
+                spotifyLikes.Wake(slice.GrantorUserId);
+                return Results.Ok(new { Id = id, LikedAtUtc = (DateTime?)now });
+            }
+
+            // Zero rows updated: either already liked (idempotent) or soft-deleted concurrently.
+            var existing = await db.Songs.AsNoTracking()
+                .Where(s => s.Id == id && s.DeletedAtUtc == null)
+                .Select(s => new { s.LikedAtUtc })
+                .FirstOrDefaultAsync(ct);
+            if (existing is null)
+                return SongNotFound();
+
+            return Results.Ok(new { Id = id, existing.LikedAtUtc });
+        }
+
         var song = await db.Songs.FirstOrDefaultAsync(s => s.Id == id && s.DeletedAtUtc == null, ct);
         if (song is null)
             return SongNotFound();
@@ -200,18 +227,41 @@ public static class SongsEndpoints
         ICurrentUserAccessor currentUser, INavidromeLikeEnqueuer navidrome,
         ITrackSyncEnqueuer trackSync, ISpotifyLikeMirrorTrigger spotifyLikes, CancellationToken ct)
     {
-        var found = await scopeResolver.ResolveSongAsync(db, id, ct);
-        if (found is null)
+        var slice = await scopeResolver.ResolveSongSliceAsync(db, id, ct);
+        if (slice is null)
             return SongNotFound();
 
-        if (!found.Value.Slice.IsSelf)
+        if (!slice.IsSelf)
         {
             await UserSongStateWriter.UpsertAsync(
                 db, currentUser.UserId, id, s => s.LikedAtUtc = null, ct);
             return Results.Ok(new { Id = id, LikedAtUtc = (DateTime?)null });
         }
 
-        var song = await db.Songs.FirstOrDefaultAsync(s => s.Id == id, ct);
+        if (db.Database.IsRelational())
+        {
+            // Ambient tenancy filter on db.Songs remains active so only the caller's own row can be updated.
+            var updated = await db.Songs
+                .Where(s => s.Id == id && s.DeletedAtUtc == null && s.LikedAtUtc != null)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.LikedAtUtc, (DateTime?)null), ct);
+            if (updated > 0)
+            {
+                navidrome.TryEnqueue(id, slice.GrantorUserId);
+                trackSync.TryEnqueue(id, slice.GrantorUserId);
+                spotifyLikes.Wake(slice.GrantorUserId);
+                return Results.Ok(new { Id = id, LikedAtUtc = (DateTime?)null });
+            }
+
+            // Zero rows updated: either already unliked (idempotent) or soft-deleted concurrently.
+            var exists = await db.Songs.AsNoTracking()
+                .AnyAsync(s => s.Id == id && s.DeletedAtUtc == null, ct);
+            if (!exists)
+                return SongNotFound();
+
+            return Results.Ok(new { Id = id, LikedAtUtc = (DateTime?)null });
+        }
+
+        var song = await db.Songs.FirstOrDefaultAsync(s => s.Id == id && s.DeletedAtUtc == null, ct);
         if (song is null)
             return SongNotFound();
 
@@ -1219,11 +1269,17 @@ public static class SongsEndpoints
         IPcmDecoder decoder,
         CancellationToken ct)
     {
-        var found = await scopeResolver.ResolveSongAsync(db, id, ct);
+        var found = await scopeResolver.ResolveSongMediaAsync(db, id, ct);
         // Paths only where the self slice shows them: for a granted row they are the grantor's.
         return found is null
             ? SongNotFound()
-            : await StreamSongFileAsync(found.Value.Song, format, decoder, ct, includePaths: found.Value.Slice.ShowsHostDetails);
+            : await StreamSongFileAsync(
+                found.Value.Song.DestinationPath,
+                found.Value.Song.SourcePath,
+                format,
+                decoder,
+                ct,
+                includePaths: found.Value.Slice.ShowsHostDetails);
     }
 
     /// <summary>

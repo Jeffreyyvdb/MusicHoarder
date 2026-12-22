@@ -128,12 +128,12 @@ public static partial class MusicVideoEndpoints
     private static async Task<(SongMusicVideo? Video, bool ShowsHostDetails)> ResolveVideoAsync(
         int id, MusicHoarderDbContext db, ILibraryScopeResolver scopeResolver, CancellationToken ct)
     {
-        var found = await scopeResolver.ResolveSongAsync(db, id, ct);
-        if (found is null) return (null, false);
+        var slice = await scopeResolver.ResolveSongSliceAsync(db, id, ct);
+        if (slice is null) return (null, false);
 
         var video = await db.SongMusicVideos.IgnoreQueryFilters().AsNoTracking()
-            .FirstOrDefaultAsync(v => v.SongId == found.Value.Song.Id, ct);
-        return (video, found.Value.Slice.ShowsHostDetails);
+            .FirstOrDefaultAsync(v => v.SongId == id, ct);
+        return (video, slice.ShowsHostDetails);
     }
 
     internal static async Task<IResult> GetVideoInfo(
