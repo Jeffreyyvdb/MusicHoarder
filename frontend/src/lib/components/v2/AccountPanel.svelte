@@ -54,6 +54,7 @@
   import { canRequestMusic, isAdmin, isDemo, roleLabel } from '#lib/auth/capabilities.ts';
   import { canChangeServer } from '#lib/native/shell.ts';
   import { appVersionStore } from '#lib/stores/app-version.svelte.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { inboxBadgeCount } from '#lib/stores/nav-badges.svelte.ts';
   import { pipelineOverlay } from '#lib/stores/pipeline-overlay.svelte.ts';
   import { storageUsage } from '#lib/stores/storage-usage.svelte.ts';
@@ -109,6 +110,23 @@
       loadAccounts();
       if (admin) storageUsage.ensureLoaded();
     });
+  });
+
+  let lastAccountsStatus: 'loading' | 'error' | null = null;
+  $effect(() => {
+    const status = accounts === null ? (accountsError ? 'error' : 'loading') : null;
+    if (status === 'loading' && lastAccountsStatus !== 'loading') {
+      liveAnnouncer.announce('Loading accounts…', {
+        politeness: 'polite',
+        channel: 'account-panel-loading'
+      });
+    } else if (status === 'error' && lastAccountsStatus !== 'error') {
+      liveAnnouncer.announce('Couldn’t load accounts.', {
+        politeness: 'assertive',
+        channel: 'account-panel-error'
+      });
+    }
+    lastAccountsStatus = status;
   });
 
   async function handleSwitch(account: AccountView) {
@@ -306,8 +324,9 @@
                 <span class="text-body text-primary">Try again</span>
               {/snippet}
             </GroupedList.Row>
+            <span class="sr-only" role="alert" aria-live="off">Couldn’t load accounts.</span>
           {:else}
-            <GroupedList.Row label="Loading accounts…">
+            <GroupedList.Row role="status" aria-live="off" label="Loading accounts…">
               {#snippet trailing()}
                 <Loader2 class="text-muted-foreground size-5 animate-spin" aria-hidden="true" />
               {/snippet}
@@ -461,11 +480,16 @@
       </DropdownMenu.GroupHeading>
       {#if accounts === null}
         {#if accountsError}
+          <span class="sr-only" role="alert" aria-live="off">Couldn’t load accounts.</span>
           <DropdownMenu.Item closeOnSelect={false} onSelect={retryAccounts} class="text-xs">
             Couldn’t load accounts — try again
           </DropdownMenu.Item>
         {:else}
-          <div class="text-muted-foreground flex items-center gap-2 px-2 py-1.5 text-xs">
+          <div
+            role="status"
+            aria-live="off"
+            class="text-muted-foreground flex items-center gap-2 px-2 py-1.5 text-xs"
+          >
             <Loader2 class="size-3.5 animate-spin" aria-hidden="true" /> Loading accounts…
           </div>
         {/if}

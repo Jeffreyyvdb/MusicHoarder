@@ -1,7 +1,13 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'svelte/server';
 import { APP_HOME } from '#lib/app-home.ts';
-import { classifyInviteLoadError } from './invite-error.ts';
+import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
+import {
+  classifyInviteLoadError,
+  INVITE_RETRY_OUTAGE_ANNOUNCEMENT,
+  INVITE_RETRY_START_ANNOUNCEMENT,
+  runInviteRetry
+} from './invite-error.ts';
 import { load, type InvitePeek } from './+page.ts';
 import { POST as acceptPost } from './accept/+server.ts';
 
@@ -201,5 +207,105 @@ describe('invite page rendering', () => {
     });
     expect(loadedRender.body).toContain('This invite isn’t valid anymore');
     expect(loadedRender.body).not.toContain('Accept invite');
+  });
+});
+
+describe('invite outage retry announcements', () => {
+  beforeEach(() => {
+    liveAnnouncer.reset();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    liveAnnouncer.reset();
+  });
+
+  it('announces retry start politely and persistent outage failure assertively', async () => {
+    const spy = vi.spyOn(liveAnnouncer, 'announce');
+    let retrying = false;
+    const clearTransientQueryParam = vi.fn(async () => {});
+
+    await runInviteRetry({
+      isRetrying: () => retrying,
+      setRetrying: (value) => {
+        retrying = value;
+      },
+      reload: async () => {
+        expect(retrying).toBe(true);
+      },
+      hasRecoveredInvite: () => false,
+      isTransientOutage: () => true,
+      clearTransientQueryParam
+    });
+
+    expect(retrying).toBe(false);
+    expect(clearTransientQueryParam).not.toHaveBeenCalled();
+    expect(spy).toHaveBeenNthCalledWith(1, INVITE_RETRY_START_ANNOUNCEMENT, {
+      politeness: 'polite',
+      channel: 'invite-retry'
+    });
+    expect(spy).toHaveBeenNthCalledWith(2, INVITE_RETRY_OUTAGE_ANNOUNCEMENT, {
+      politeness: 'assertive',
+      channel: 'invite-retry-error'
+    });
+    expect(liveAnnouncer.assertiveMessage).toBe(INVITE_RETRY_OUTAGE_ANNOUNCEMENT);
+  });
+
+  it('does not announce outage failure when retry recovers the invite', async () => {
+    const spy = vi.spyOn(liveAnnouncer, 'announce');
+    let retrying = false;
+    let recovered = false;
+    const clearTransientQueryParam = vi.fn(async () => {});
+
+    await runInviteRetry({
+      isRetrying: () => retrying,
+      setRetrying: (value) => {
+        retrying = value;
+      },
+      reload: async () => {
+        recovered = true;
+      },
+      hasRecoveredInvite: () => recovered,
+      isTransientOutage: () => !recovered,
+      clearTransientQueryParam
+    });
+
+    expect(retrying).toBe(false);
+    expect(clearTransientQueryParam).toHaveBeenCalledTimes(1);
+    expect(spy).toHaveBeenCalledExactlyOnceWith(INVITE_RETRY_START_ANNOUNCEMENT, {
+      politeness: 'polite',
+      channel: 'invite-retry'
+    });
+    expect(liveAnnouncer.assertiveMessage).toBe('');
+  });
+
+  it('resets retrying and announces persistent outage even if reload rejects', async () => {
+    const spy = vi.spyOn(liveAnnouncer, 'announce');
+    let retrying = false;
+
+    await expect(
+      runInviteRetry({
+        isRetrying: () => retrying,
+        setRetrying: (value) => {
+          retrying = value;
+        },
+        reload: async () => {
+          throw new Error('Network offline');
+        },
+        hasRecoveredInvite: () => false,
+        isTransientOutage: () => true,
+        clearTransientQueryParam: async () => {}
+      })
+    ).rejects.toThrow('Network offline');
+
+    expect(retrying).toBe(false);
+    expect(spy).toHaveBeenNthCalledWith(1, INVITE_RETRY_START_ANNOUNCEMENT, {
+      politeness: 'polite',
+      channel: 'invite-retry'
+    });
+    expect(spy).toHaveBeenNthCalledWith(2, INVITE_RETRY_OUTAGE_ANNOUNCEMENT, {
+      politeness: 'assertive',
+      channel: 'invite-retry-error'
+    });
   });
 });

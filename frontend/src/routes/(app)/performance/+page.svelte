@@ -26,6 +26,7 @@
     type SnapshotCompare
   } from '#lib/api-client.ts';
   import { cn } from '#lib/utils.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
 
   let snapshots = $state<SnapshotSummary[]>([]);
   let loading = $state(true);
@@ -77,11 +78,21 @@
     detailError = false;
     detailId = detailId === id ? null : id;
     if (detailId == null) return;
+    liveAnnouncer.announce('Loading snapshot config…', {
+      politeness: 'polite',
+      channel: 'performance-detail-loading'
+    });
     try {
       const result = await fetchSnapshot(id);
       if (detailId === id) detail = result;
     } catch {
-      if (detailId === id) detailError = true;
+      if (detailId === id) {
+        detailError = true;
+        liveAnnouncer.announce("Couldn't load this version's config.", {
+          politeness: 'assertive',
+          channel: 'performance-detail-error'
+        });
+      }
     }
   }
 
@@ -452,15 +463,23 @@
                 class="after:bg-separator relative px-4 pb-3 after:absolute after:right-0 after:bottom-0 after:left-4 after:h-(--hairline) last:after:hidden"
               >
                 {#if !detail}
-                  <p
-                    class="text-footnote text-muted-foreground flex items-center gap-1.5 md:text-xs"
-                  >
-                    {#if detailError}
+                  {#if detailError}
+                    <p
+                      role="alert"
+                      aria-live="off"
+                      class="text-footnote text-muted-foreground flex items-center gap-1.5 md:text-xs"
+                    >
                       Couldn't load this version's config.
-                    {:else}
+                    </p>
+                  {:else}
+                    <p
+                      role="status"
+                      aria-live="off"
+                      class="text-footnote text-muted-foreground flex items-center gap-1.5 md:text-xs"
+                    >
                       <Loader2 class="size-3.5 animate-spin" aria-hidden="true" /> Loading…
-                    {/if}
-                  </p>
+                    </p>
+                  {/if}
                 {:else if detail.configDiff.length === 0}
                   <p class="text-footnote text-muted-foreground md:text-xs">
                     {detail.previousSnapshotId == null
