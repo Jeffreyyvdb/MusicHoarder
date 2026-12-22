@@ -3,7 +3,7 @@ import { toast } from 'svelte-sonner';
 import { createAiLyrics, type AiLyricsApi } from './ai-lyrics.svelte';
 import type { ApiSong, TrackLyricsResponse } from '#lib/api-client.ts';
 
-vi.mock('svelte-sonner', () => ({ toast: vi.fn() }));
+vi.mock('svelte-sonner', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }));
 
 /**
  * This state machine used to live inline in TrackPanel.svelte, where none of it was reachable from
@@ -107,6 +107,8 @@ function deferred<T>() {
 
 beforeEach(() => {
   vi.useFakeTimers();
+  vi.mocked(toast).mockClear();
+  vi.mocked(toast.error).mockClear();
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -805,6 +807,100 @@ describe('enhance — the two-stage run', () => {
     await run;
     expect(api.transcribeSongLyrics).toHaveBeenCalledTimes(1);
   });
+
+  it('exposes step 1 of 2 during transcription and step 2 of 2 during translation when both are enabled', async () => {
+    const transcribe = deferred<Awaited<ReturnType<AiLyricsApi['transcribeSongLyrics']>>>();
+    const translate = deferred<Awaited<ReturnType<AiLyricsApi['translateSongLyrics']>>>();
+    const { ai } = setup({
+      api: {
+        transcribeSongLyrics: vi.fn(() => transcribe.promise),
+        translateSongLyrics: vi.fn(() => translate.promise)
+      }
+    });
+    ai.syncToSong();
+    const run = ai.enhance();
+    expect(ai.enhanceState).toBe('transcribing');
+    expect(ai.enhanceStep).toBe(1);
+    expect(ai.enhanceTotalSteps).toBe(2);
+
+    transcribe.resolve({ id: 1, synced: '[00:01.00] ai', resynced: true });
+    await flushMicrotasks();
+    expect(ai.enhanceState).toBe('translating');
+    expect(ai.enhanceStep).toBe(2);
+    expect(ai.enhanceTotalSteps).toBe(2);
+
+    translate.resolve({ id: 1, romanizedSynced: '[00:01.00] ro' });
+    await run;
+    expect(ai.enhanceState).toBe('success');
+    expect(ai.enhanceStep).toBeNull();
+    expect(ai.enhanceTotalSteps).toBeNull();
+  });
+
+  it('exposes step 1 of 1 during transcription when only transcription is enabled', async () => {
+    const transcribe = deferred<Awaited<ReturnType<AiLyricsApi['transcribeSongLyrics']>>>();
+    const { ai } = setup({
+      translationFeature: false,
+      api: {
+        transcribeSongLyrics: vi.fn(() => transcribe.promise)
+      }
+    });
+    ai.syncToSong();
+    const run = ai.enhance();
+    expect(ai.enhanceState).toBe('transcribing');
+    expect(ai.enhanceStep).toBe(1);
+    expect(ai.enhanceTotalSteps).toBe(1);
+
+    transcribe.resolve({ id: 1, synced: '[00:01.00] ai', resynced: true });
+    await run;
+    expect(ai.enhanceState).toBe('success');
+    expect(ai.enhanceStep).toBeNull();
+    expect(ai.enhanceTotalSteps).toBeNull();
+  });
+
+  it('exposes step 1 of 1 during translation when only translation is enabled', async () => {
+    const translate = deferred<Awaited<ReturnType<AiLyricsApi['translateSongLyrics']>>>();
+    const { ai } = setup({
+      lyricsFeature: false,
+      api: {
+        translateSongLyrics: vi.fn(() => translate.promise)
+      }
+    });
+    ai.syncToSong();
+    const run = ai.enhance();
+    expect(ai.enhanceState).toBe('translating');
+    expect(ai.enhanceStep).toBe(1);
+    expect(ai.enhanceTotalSteps).toBe(1);
+
+    translate.resolve({ id: 1, romanizedSynced: '[00:01.00] ro' });
+    await run;
+    expect(ai.enhanceState).toBe('success');
+    expect(ai.enhanceStep).toBeNull();
+    expect(ai.enhanceTotalSteps).toBeNull();
+  });
+
+  it('clears step-count metadata when switching songs mid-run', async () => {
+    const transcribe = deferred<Awaited<ReturnType<AiLyricsApi['transcribeSongLyrics']>>>();
+    const { ai, setSong } = setup({
+      api: { transcribeSongLyrics: vi.fn(() => transcribe.promise) }
+    });
+    ai.syncToSong();
+    const run = ai.enhance();
+    expect(ai.enhanceStep).toBe(1);
+    expect(ai.enhanceTotalSteps).toBe(2);
+
+    setSong(songWithLyrics({ id: 2 }));
+    expect(ai.enhanceStep).toBeNull();
+    expect(ai.enhanceTotalSteps).toBeNull();
+
+    ai.syncToSong();
+    expect(ai.enhanceStep).toBeNull();
+    expect(ai.enhanceTotalSteps).toBeNull();
+
+    transcribe.resolve({ id: 1, synced: '[00:01.00] ai' });
+    await run;
+    expect(ai.enhanceStep).toBeNull();
+    expect(ai.enhanceTotalSteps).toBeNull();
+  });
 });
 
 describe('setPreferred', () => {
@@ -921,6 +1017,108 @@ describe('setPreferred', () => {
     expect(api.translateSongLyrics).toHaveBeenCalledTimes(1);
     expect(ai.translationStale).toBe(false);
     expect(ai.enhanceState).toBe('success');
+  });
+
+  it('exposes step 1 of 1 during stale translation refresh triggered by setPreferred', async () => {
+    const translate = deferred<Awaited<ReturnType<AiLyricsApi['translateSongLyrics']>>>();
+    const { ai } = setup({
+      song: songWithLyrics({ hasTranscribedLyrics: true }),
+      api: {
+        fetchTrackLyrics: vi.fn(async () => ({
+          id: 1,
+          lyricsStatus: 'Fetched',
+          transcribedSynced: '[00:01.00] ai',
+          lyricsTranslationStatus: 'Completed',
+          romanizedSynced: '[00:01.00] ro',
+          detectedLanguage: 'ja'
+        })),
+        setPreferredLyricsSource: vi.fn(async (id, source) => ({
+          id,
+          preferredLyricsSource: source,
+          lyricsTranslationStale: true
+        })),
+        translateSongLyrics: vi.fn(() => translate.promise)
+      }
+    });
+    ai.syncToSong();
+    await flushMicrotasks();
+    await ai.setPreferred('transcribed');
+    expect(ai.enhanceState).toBe('translating');
+    expect(ai.enhanceStep).toBe(1);
+    expect(ai.enhanceTotalSteps).toBe(1);
+
+    translate.resolve({ id: 1, romanizedSynced: '[00:01.00] ro2', detectedLanguage: 'ja' });
+    await flushMicrotasks();
+    expect(ai.enhanceState).toBe('success');
+    expect(ai.enhanceStep).toBeNull();
+    expect(ai.enhanceTotalSteps).toBeNull();
+  });
+
+  it('shows an error toast with error detail and a working Retry action when setPreferred rejects', async () => {
+    const setPreferredLyricsSource = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('Server unavailable'))
+      .mockResolvedValueOnce({ id: 1, preferredLyricsSource: 'transcribed' });
+    const { ai } = setup({
+      api: { setPreferredLyricsSource }
+    });
+    ai.syncToSong();
+    await ai.setPreferred('transcribed');
+
+    expect(ai.preferredSource).toBe('lrclib');
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    const [title, opts] = vi.mocked(toast.error).mock.calls[0] as [
+      string,
+      { description?: string; action?: { label: string; onClick: () => void } }
+    ];
+    expect(title).toBe("Couldn't switch lyrics source");
+    expect(opts.description).toBe('Server unavailable');
+    expect(opts.action?.label).toBe('Retry');
+
+    opts.action?.onClick();
+    await flushMicrotasks();
+    expect(setPreferredLyricsSource).toHaveBeenCalledTimes(2);
+    expect(setPreferredLyricsSource).toHaveBeenLastCalledWith(1, 'transcribed');
+    expect(ai.preferredSource).toBe('transcribed');
+  });
+
+  it('suppresses the error toast if the listener navigated to another song before rejection', async () => {
+    const saved = deferred<{ id: number; preferredLyricsSource: string }>();
+    const { ai, setSong } = setup({
+      song: songWithLyrics({ id: 1 }),
+      api: { setPreferredLyricsSource: vi.fn(() => saved.promise) }
+    });
+    ai.syncToSong();
+    const flip = ai.setPreferred('transcribed');
+    setSong(songWithLyrics({ id: 2 }));
+    ai.syncToSong();
+    saved.reject(new Error('Network offline'));
+    await flip;
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('ignores Retry clicks from a stale error toast after switching songs', async () => {
+    const setPreferredLyricsSource = vi.fn(async () => {
+      throw new Error('Server unavailable');
+    });
+    const { ai, setSong } = setup({
+      song: songWithLyrics({ id: 1 }),
+      api: { setPreferredLyricsSource }
+    });
+    ai.syncToSong();
+    await ai.setPreferred('transcribed');
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    const [, opts] = vi.mocked(toast.error).mock.calls[0] as [
+      string,
+      { action?: { label: string; onClick: () => void } }
+    ];
+
+    setSong(songWithLyrics({ id: 2 }));
+    ai.syncToSong();
+    opts.action?.onClick();
+    await flushMicrotasks();
+    expect(setPreferredLyricsSource).toHaveBeenCalledTimes(1);
+    expect(ai.preferredSource).toBe('lrclib');
   });
 });
 

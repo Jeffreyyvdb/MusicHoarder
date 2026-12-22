@@ -213,6 +213,54 @@ updates:
       - 'dependencies'
       - 'python'
 
+  - package-ecosystem: 'pip'
+    directory: '/'
+    schedule:
+      interval: 'weekly'
+    open-pull-requests-limit: 10
+    cooldown:
+      default-days: 5
+      semver-major-days: 7
+      semver-minor-days: 5
+      semver-patch-days: 3
+      include:
+        - '*'
+    commit-message:
+      prefix: 'chore'
+      include: 'scope'
+    groups:
+      python-dev-deps:
+        update-types:
+          - 'patch'
+          - 'minor'
+    labels:
+      - 'dependencies'
+      - 'python'
+
+  - package-ecosystem: 'pip'
+    directory: '/invariants'
+    schedule:
+      interval: 'weekly'
+    open-pull-requests-limit: 10
+    cooldown:
+      default-days: 5
+      semver-major-days: 7
+      semver-minor-days: 5
+      semver-patch-days: 3
+      include:
+        - '*'
+    commit-message:
+      prefix: 'chore'
+      include: 'scope'
+    groups:
+      invariants-python-deps:
+        update-types:
+          - 'patch'
+          - 'minor'
+    labels:
+      - 'dependencies'
+      - 'python'
+
   - package-ecosystem: 'bun'
     directory: '/mobile'
     schedule:

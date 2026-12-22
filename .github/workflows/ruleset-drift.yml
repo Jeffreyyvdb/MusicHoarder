@@ -1,0 +1,49 @@
+# Audits live GitHub ruleset 16612368 on `main` against `.github/rulesets/main.json` in read-only
+# mode so branch protection or merge queue drift is caught without storing repository admin secrets
+# in GitHub Actions. Reconcile any detected drift from an authorized maintainer session with:
+#   bash scripts/sync-main-ruleset.sh --apply
+name: Ruleset drift
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/rulesets/main.json'
+      - 'scripts/sync-main-ruleset.sh'
+      - '.github/workflows/ruleset-drift.yml'
+  schedule:
+    - cron: '23 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ruleset-drift
+  cancel-in-progress: false
+
+jobs:
+  check-drift:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check main ruleset drift
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          status=0
+          bash scripts/sync-main-ruleset.sh --check || status=$?
+          if [ "$status" -ne 0 ]; then
+            if [ "$status" -eq 1 ]; then
+              echo "::error file=.github/rulesets/main.json::Live GitHub ruleset 16612368 has drifted from .github/rulesets/main.json. Review the diff above and reconcile from an authorized maintainer session with: bash scripts/sync-main-ruleset.sh --apply"
+            else
+              echo "::error file=.github/rulesets/main.json::Ruleset drift check failed (exit ${status}). Inspect the logs above and reconcile live GitHub ruleset 16612368 if needed with: bash scripts/sync-main-ruleset.sh --apply"
+            fi
+            exit "$status"
+          fi

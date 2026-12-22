@@ -44,10 +44,12 @@
     href,
     class: className,
     variant = 'default',
+    srDescription,
     children,
     ...restProps
   }: WithElementRef<HTMLAnchorAttributes> & {
     variant?: BadgeVariant;
+    srDescription?: string;
   } = $props();
 </script>
 
@@ -60,4 +62,7 @@
   {...restProps}
 >
   {@render children?.()}
+  {#if srDescription}
+    <span class="sr-only">{srDescription}</span>
+  {/if}
 </svelte:element>

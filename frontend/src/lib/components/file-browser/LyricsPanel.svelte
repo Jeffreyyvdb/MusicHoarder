@@ -309,11 +309,17 @@
   let lastRecheckState: string | null = null;
   $effect(() => {
     const state = doc.recheckState;
+    const errorMessage = doc.recheckError;
     if (state !== lastRecheckState) {
       if (state === 'unchanged') {
         liveAnnouncer.announce('No lyrics were added or updated.', {
           politeness: 'polite',
           channel: 'lyrics-recheck'
+        });
+      } else if (state === 'error') {
+        liveAnnouncer.announce(errorMessage ?? 'Could not search for lyrics right now.', {
+          politeness: 'assertive',
+          channel: 'lyrics-recheck-error'
         });
       }
       lastRecheckState = state;
@@ -336,11 +342,18 @@
         Searching lyrics sources…
       {:else}
         <RefreshCw class="size-3.5" aria-hidden="true" />
-        {label}
+        {doc.recheckState === 'error' && doc.recheckRetryable ? 'Try again' : label}
       {/if}
     </Button>
     {#if doc.recheckState === 'unchanged'}
       <p class="text-footnote text-muted-foreground">No lyrics were added or updated.</p>
+    {:else if doc.recheckState === 'error' && doc.recheckError}
+      <p
+        class="text-footnote text-destructive-text inline-flex max-w-xs items-start justify-center gap-1.5 text-balance"
+      >
+        <AlertCircle class="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+        <span>{doc.recheckError}</span>
+      </p>
     {/if}
   {/if}
 {/snippet}
@@ -451,7 +464,10 @@
     -->
     {#if !doc.hasSynced}
       <div
-        class={cn('flex flex-wrap items-center gap-2', theater && 'justify-center px-1 sm:px-6')}
+        class={cn(
+          'flex flex-col gap-1.5',
+          theater ? 'items-center px-1 text-center sm:px-6' : 'items-start'
+        )}
       >
         {@render recheckButton('Look for synced lyrics')}
       </div>

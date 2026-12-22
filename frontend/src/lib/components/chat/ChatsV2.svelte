@@ -339,9 +339,12 @@
                         {#if unreadHere}
                           <span
                             class="bg-primary text-primary-foreground text-caption-2 grid h-5 min-w-5 shrink-0 place-items-center rounded-full px-1.5 font-semibold tabular-nums"
-                            aria-label={`${conversation.unreadCount} unread`}
                           >
-                            {conversation.unreadCount > 99 ? '99+' : conversation.unreadCount}
+                            <span aria-hidden="true"
+                              >{conversation.unreadCount > 99
+                                ? '99+'
+                                : conversation.unreadCount}</span
+                            ><span class="sr-only">{conversation.unreadCount} unread</span>
                           </span>
                         {/if}
                       </span>
