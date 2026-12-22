@@ -155,7 +155,7 @@
     {#if downloadsStore.picksQuality}
       <GroupedList.Row
         label="Download quality"
-        sublabel="For new downloads. Music already on this phone stays as it is."
+        sublabel="For new downloads"
         value={formatStreamQuality(downloadsStore.quality)}
         chevron
         disclosure={{ open: qualityOpen, controls: 'download-quality-options' }}
