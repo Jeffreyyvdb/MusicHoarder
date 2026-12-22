@@ -14,8 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      contents: write
-      pull-requests: write
+      pull-requests: read
     if: github.actor == 'dependabot[bot]' && github.event.pull_request.user.login == 'dependabot[bot]'
     steps:
       - name: Fetch Dependabot metadata
@@ -35,12 +34,17 @@ jobs:
       #
       # Enabling auto-merge with `GITHUB_TOKEN` causes GitHub to suppress `push`
       # events on `main` (skipping post-merge CI, CodeQL, cache refreshes, and
-      # Dokploy deploys). Mint a short-lived GitHub App installation token when
-      # Dependabot secrets (`Settings > Secrets and variables > Dependabot`:
-      # `AUTO_MERGE_APP_ID` and `AUTO_MERGE_APP_PRIVATE_KEY`) are configured.
-      # Dependabot secrets (not Actions secrets) are required because GitHub only
-      # exposes Dependabot secrets to `on: pull_request` runs triggered by
-      # `dependabot[bot]`.
+      # Dokploy deploys). Auto-merge therefore requires a short-lived GitHub App
+      # installation token minted from Dependabot secrets (`Settings > Secrets
+      # and variables > Dependabot`: `AUTO_MERGE_APP_ID` and
+      # `AUTO_MERGE_APP_PRIVATE_KEY`), and skips cleanly when those secrets are
+      # unset instead of falling back to `GITHUB_TOKEN`. Dependabot secrets (not
+      # Actions secrets) are required because GitHub only exposes Dependabot
+      # secrets to `on: pull_request` runs triggered by `dependabot[bot]`.
+      #
+      # A maintainer can reuse the single-repo GitHub App documented in
+      # `.github/workflows/tool-pins.yml` when setting `AUTO_MERGE_APP_ID` and
+      # `AUTO_MERGE_APP_PRIVATE_KEY` in Dependabot secrets.
       #
       # Required GitHub App configuration (single-repository installation on this
       # repo only; no Workflows, Administration, or organization-wide access):
@@ -63,7 +67,7 @@ jobs:
             echo "configured=true" >>"$GITHUB_OUTPUT"
           else
             echo "configured=false" >>"$GITHUB_OUTPUT"
-            echo "::warning::AUTO_MERGE_APP_ID or AUTO_MERGE_APP_PRIVATE_KEY is not configured in Dependabot secrets; falling back to GITHUB_TOKEN for auto-merge, so post-merge push events on main (CI, CodeQL, Dokploy deploy) will be suppressed until App secrets are configured."
+            echo "::warning::AUTO_MERGE_APP_ID or AUTO_MERGE_APP_PRIVATE_KEY is not configured in Dependabot secrets; skipping auto-merge so a human can merge this pull request and trigger post-merge main workflows (CI, CodeQL, Dokploy deploy)."
           fi
 
       - name: Mint GitHub App token
@@ -78,6 +82,8 @@ jobs:
 
       - name: Enable auto-merge for frontend bun patch + minor
         if: |
+          steps.app-creds.outputs.configured == 'true' &&
+          steps.app-token.outputs.token != '' &&
           steps.meta.outputs.package-ecosystem == 'bun' &&
           steps.meta.outputs.directory == '/frontend' && (
             steps.meta.outputs.update-type == 'version-update:semver-patch' ||
@@ -86,4 +92,4 @@ jobs:
         run: gh pr merge --auto --squash "$PR_URL"
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
-          GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
