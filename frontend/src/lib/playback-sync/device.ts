@@ -8,10 +8,15 @@ import type { DeviceKind } from './wire';
  * `sessionStorage` too, so every tab asks the others over a `BroadcastChannel` at startup whether
  * its id is taken, and draws a new one if it is. The install id lives in `localStorage` — one per
  * browser profile — so another tab of this same browser reads as "Another tab" rather than as a
- * second computer. Every storage access is guarded: private modes and blocked site data throw.
+ * second computer. The installed app is one window, and closing it clears `sessionStorage`, so it
+ * also keeps its id in `localStorage`: reopened, it is still the device that was playing. A browser
+ * tab must not do that, since the tab that played may still be open. Every storage access is
+ * guarded: private modes and blocked site data throw.
  */
 
 export const DEVICE_ID_KEY = 'mh:device-id';
+/** The installed app's last device id, in `localStorage` (which a browser's tabs may share). */
+export const APP_DEVICE_ID_KEY = 'mh:app-device-id';
 export const INSTALL_ID_KEY = 'mh:install-id';
 export const DEVICE_CHANNEL_NAME = 'mh-device';
 /** How long a starting tab waits for another tab to say its id is taken. */
@@ -87,19 +92,25 @@ export interface TabIdentity {
  * This tab's device id, checked against the other open tabs. The tab says `hello` with its id; a
  * tab already holding that id answers `taken`, and the newcomer — only while it is still probing —
  * draws a fresh id. After the probe the tab keeps listening, so a tab duplicated from it later is
- * told in turn. Without a channel (old browsers, tests) the stored id simply stands.
+ * told in turn. `appStorage` (the installed app only) outlives the window: a window with no id of
+ * its own takes the last one from there, under the same check. Without a channel (old browsers,
+ * tests) the stored id simply stands.
  */
 export function claimTabDeviceId(options: {
   storage: StorageLike | null;
+  appStorage?: StorageLike | null;
   channel: ChannelLike | null;
   create?: () => string;
   probeMs?: number;
   setTimer?: (fn: () => void, ms: number) => unknown;
 }): TabIdentity {
-  const { storage, channel } = options;
+  const { storage, appStorage = null, channel } = options;
   const create = options.create ?? randomDeviceId;
   const setTimer = options.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
-  let deviceId = readOrCreateId(storage, DEVICE_ID_KEY, create);
+  let deviceId = readOrCreateId(storage, DEVICE_ID_KEY, () =>
+    readOrCreateId(appStorage, APP_DEVICE_ID_KEY, create)
+  );
+  writeId(appStorage, APP_DEVICE_ID_KEY, deviceId);
   let probing = channel !== null;
 
   const onMessage = (event: MessageEvent) => {
@@ -110,6 +121,7 @@ export function claimTabDeviceId(options: {
     } else if (message.type === 'taken' && probing) {
       deviceId = create();
       writeId(storage, DEVICE_ID_KEY, deviceId);
+      writeId(appStorage, APP_DEVICE_ID_KEY, deviceId);
     }
   };
 

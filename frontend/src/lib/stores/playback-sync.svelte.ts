@@ -1121,14 +1121,19 @@ function start(user: SessionUser | null | undefined): void {
   lastVersion = null;
   lastAnnouncedTransfer = null;
 
+  const installed = isInstalledApp();
   const described = describeDevice(navigator.userAgent ?? '', {
-    installed: isInstalledApp(),
+    installed,
     maxTouchPoints: navigator.maxTouchPoints ?? 0
   });
   deviceName = described.name;
   deviceKind = described.kind;
   installId = readOrCreateId(storage('localStorage'), INSTALL_ID_KEY);
-  const tab = claimTabDeviceId({ storage: storage('sessionStorage'), channel: openChannel() });
+  const tab = claimTabDeviceId({
+    storage: storage('sessionStorage'),
+    appStorage: installed ? storage('localStorage') : null,
+    channel: openChannel()
+  });
   identity = tab;
   setPlaybackSync(hooks);
 
