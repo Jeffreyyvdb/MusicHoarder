@@ -5,7 +5,6 @@ import {
   isLocalFile,
   seededOrder,
   sortAlbumsByRecency,
-  sortSongsByRecentlyLiked,
   topAlbumsByRecency,
   topKSeededOrder,
   topSongsByRecentlyLiked,
@@ -243,7 +242,7 @@ function computeNaiveOverview(opts: {
     ? sortAlbumsByRecency(allAlbums.filter((a) => a.songs.some(isLocalFile))).slice(0, SHELF_SIZE)
     : [];
 
-  const favoriteTracks = sortSongsByRecentlyLiked(
+  const favoriteTracks = sortByRecentlyLikedRef(
     builtSongs.filter((s) => Boolean(likedAtOf(s))),
     likedAtOf
   ).slice(0, SHELF_SIZE);
@@ -322,18 +321,25 @@ describe('bounded top-K helpers', () => {
     }
   });
 
-  it('topSongsByRecentlyLiked matches sortSongsByRecentlyLiked on liked songs with ties', () => {
+  it('topSongsByRecentlyLiked matches full descending sort on liked songs with ties', () => {
     const { builtSongs } = makeFixture();
     const likedOnly = builtSongs.filter((s) => Boolean(s.likedAtUtc));
     for (const limit of [0, 1, 5, 12, 100]) {
       expect(topSongsByRecentlyLiked(builtSongs, limit).map((s) => s.id)).toEqual(
-        sortSongsByRecentlyLiked(likedOnly)
+        sortByRecentlyLikedRef(likedOnly)
           .slice(0, limit)
           .map((s) => s.id)
       );
     }
   });
 });
+
+function sortByRecentlyLikedRef(
+  songs: readonly ApiSong[],
+  likedAtOf: (song: ApiSong) => string | null | undefined = (song) => song.likedAtUtc
+): ApiSong[] {
+  return [...songs].sort((a, b) => Date.parse(likedAtOf(b) ?? '') - Date.parse(likedAtOf(a) ?? ''));
+}
 
 describe('Overview base + overlay shelf equivalence', () => {
   it('matches naive implementation across all 9 shelves for admin and member through likes, unlikes, cache drain, server confirmations, and plays', () => {
