@@ -29,7 +29,7 @@
   {title}
   {description}
   path="/"
-  ogImageAlt="MusicHoarder on a desktop and an iPhone: the Albums grid of a real library next to Now Playing with synced lyrics"
+  ogImageAlt="MusicHoarder on a desktop and an iPhone: the Home page of a real library next to Now Playing with synced lyrics"
 />
 
 <JsonLd data={softwareApplicationSchema} />

@@ -3,7 +3,7 @@
  *
  * Artist/year index grids link into the library at `/library?artist=<name>` /
  * `/library?year=<n>` (`?year=unknown` for the no-year bucket). `LibraryV2` parses
- * the URL with `parseBrowseFilter` and narrows `fetchSongs()` with `applyBrowseFilter`
+ * the URL with `parseBrowseFilter` and narrows `fetchSongsIfChanged()` with `applyBrowseFilter`
  * before its usual album grouping.
  */
 import type { ReadonlyURLSearchParams } from '$app/state';

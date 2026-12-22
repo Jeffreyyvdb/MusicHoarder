@@ -24,9 +24,10 @@ namespace MusicHoarder.Api.Download;
 /// <para>
 /// Falls through (<see cref="DownloadResult.Missing"/>) when the sidecar is unconfigured, no Spotify id
 /// can be resolved, or the track has no lossless source upstream — so the wishlist chain drops to slskd
-/// / yt-dlp. A sidecar that cannot be reached at all (DNS / connection refused — down or mid-redeploy)
-/// returns <see cref="DownloadResult.ProviderUnavailable"/>, which also falls through but marks the
-/// item so it is offered to this provider again once it is back. Only a failure from a reachable
+/// / yt-dlp. A sidecar that cannot be reached at all (DNS / connection refused — down or mid-redeploy),
+/// or that has no session with the gateway behind it, returns
+/// <see cref="DownloadResult.ProviderUnavailable"/>, which also falls through but marks the item so it
+/// is offered to this provider again once it is back. Only a failure from a reachable
 /// sidecar (timeout, 5xx, empty file) returns <see cref="DownloadResult.Failed"/>, which stops the
 /// chain so a flaky sidecar doesn't silently burn the fallback's quota on every track.
 /// </para>

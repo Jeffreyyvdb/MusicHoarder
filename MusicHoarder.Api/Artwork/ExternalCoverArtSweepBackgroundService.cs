@@ -41,22 +41,8 @@ public sealed class ExternalCoverArtSweepBackgroundService(
             opts.ExternalCoverArtSweepIntervalMinutes, opts.ExternalCoverArtSweepBatchSize);
 
         status?.Idle(BackgroundJobIds.CoverArt, DateTime.UtcNow + InitialDelay);
-        if (providerRegistry is not null)
-        {
-            if (!await providerRegistry.WaitForChangeOrDelayAsync(ProviderCategory.AlbumCover, InitialDelay, stoppingToken))
-                return;
-        }
-        else
-        {
-            try
-            {
-                await Task.Delay(InitialDelay, stoppingToken);
-            }
-            catch (OperationCanceledException)
-            {
-                return;
-            }
-        }
+        if (!await WaitForNextSweepAsync(InitialDelay, stoppingToken))
+            return;
 
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -91,22 +77,8 @@ public sealed class ExternalCoverArtSweepBackgroundService(
                 status?.Failing(BackgroundJobIds.CoverArt, ex, DateTime.UtcNow + interval);
             }
 
-            if (providerRegistry is not null)
-            {
-                if (!await providerRegistry.WaitForChangeOrDelayAsync(ProviderCategory.AlbumCover, interval, stoppingToken, observedChange))
-                    break;
-            }
-            else
-            {
-                try
-                {
-                    await Task.Delay(interval, stoppingToken);
-                }
-                catch (OperationCanceledException)
-                {
-                    break;
-                }
-            }
+            if (!await WaitForNextSweepAsync(interval, stoppingToken, observedChange))
+                break;
         }
     }
 
@@ -244,42 +216,17 @@ public sealed class ExternalCoverArtSweepBackgroundService(
                 var result = await coverWriter.WriteIfMissingAsync(
                     folder, audioPath, query, destinationVerified: true, ct);
 
-                if (result.Written)
+                if (await PersistCoverWriteOutcomeAsync(
+                    db, cooldowns, folder, rep, runId, opts, result,
+                    flagFolder: () => DestinationCoverFlagger.FlagFolderAsync(db, folder, fileSystem.Path.DirectorySeparatorChar, ct),
+                    oldValue: null,
+                    formatNewValue: source => source == "source" ? "written" : $"fetched:{source}",
+                    failedStatus: AlbumCoverFetchStatus.Failed,
+                    notFoundStatus: AlbumCoverFetchStatus.NotFound,
+                    ct))
                 {
                     written++;
-
-                    // Flag the freshly written cover so it surfaces immediately on the grid/hero.
-                    await DestinationCoverFlagger.FlagFolderAsync(db, folder, fileSystem.Path.DirectorySeparatorChar, ct);
-
-                    if (cooldowns.TryGetValue(folder, out var resolved))
-                    {
-                        db.AlbumCoverFetchAttempts.Remove(resolved);
-                    }
-
-                    db.LibraryWriteEvents.Add(new LibraryWriteEvent
-                    {
-                        OwnerUserId = rep.OwnerUserId,
-                        RunId = runId,
-                        SongId = rep.Id,
-                        Kind = LibraryWriteEventKind.AlbumCoverWritten,
-                        WrittenAtUtc = DateTime.UtcNow,
-                        AlbumFolder = folder,
-                        AlbumArtist = rep.AlbumArtist,
-                        Album = rep.Album,
-                        FieldName = "Cover",
-                        NewValue = result.Source == "source" ? "written" : $"fetched:{result.Source}",
-                    });
                 }
-                else if (!result.Skipped)
-                {
-                    RecordCooldown(
-                        db, cooldowns, folder, opts,
-                        result.TransientFailure ? AlbumCoverFetchStatus.Failed : AlbumCoverFetchStatus.NotFound,
-                        result.TransientFailure);
-                }
-
-                // Persist per folder so a cancelled sweep keeps the cooldowns/events it already earned.
-                await db.SaveChangesAsync(ct);
             }
         }
 
@@ -345,47 +292,98 @@ public sealed class ExternalCoverArtSweepBackgroundService(
                             break;
                         }
 
-                        if (result.Written)
+                        if (await PersistCoverWriteOutcomeAsync(
+                            db, upgradeCooldowns, folder, rep, runId, opts, result,
+                            flagFolder: () => DestinationCoverFlagger.FlagFolderAsync(db, folder, fileSystem.Path.DirectorySeparatorChar, ct),
+                            oldValue: CoverArtSweepRules.CoverArtArchiveSource,
+                            formatNewValue: source => $"fetched:{source}",
+                            failedStatus: AlbumCoverFetchStatus.UpgradeFailed,
+                            notFoundStatus: AlbumCoverFetchStatus.UpgradeNotFound,
+                            ct))
                         {
                             written++;
-
-                            await DestinationCoverFlagger.FlagFolderAsync(db, folder, fileSystem.Path.DirectorySeparatorChar, ct);
-
-                            if (upgradeCooldowns.TryGetValue(folder, out var resolved))
-                            {
-                                db.AlbumCoverFetchAttempts.Remove(resolved);
-                            }
-
-                            db.LibraryWriteEvents.Add(new LibraryWriteEvent
-                            {
-                                OwnerUserId = rep.OwnerUserId,
-                                RunId = runId,
-                                SongId = rep.Id,
-                                Kind = LibraryWriteEventKind.AlbumCoverWritten,
-                                WrittenAtUtc = DateTime.UtcNow,
-                                AlbumFolder = folder,
-                                AlbumArtist = rep.AlbumArtist,
-                                Album = rep.Album,
-                                FieldName = "Cover",
-                                OldValue = CoverArtSweepRules.CoverArtArchiveSource,
-                                NewValue = $"fetched:{result.Source}",
-                            });
                         }
-                        else
-                        {
-                            RecordCooldown(
-                                db, upgradeCooldowns, folder, opts,
-                                result.TransientFailure ? AlbumCoverFetchStatus.UpgradeFailed : AlbumCoverFetchStatus.UpgradeNotFound,
-                                result.TransientFailure);
-                        }
-
-                        await db.SaveChangesAsync(ct);
                     }
                 }
             }
         }
 
         return written;
+    }
+
+    private async Task<bool> WaitForNextSweepAsync(
+        TimeSpan delay,
+        CancellationToken stoppingToken,
+        Task? observedChange = null)
+    {
+        if (providerRegistry is not null)
+        {
+            return await providerRegistry.WaitForChangeOrDelayAsync(
+                ProviderCategory.AlbumCover, delay, stoppingToken, observedChange);
+        }
+
+        try
+        {
+            await Task.Delay(delay, stoppingToken);
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
+    }
+
+    private static async Task<bool> PersistCoverWriteOutcomeAsync(
+        MusicHoarderDbContext db,
+        Dictionary<string, AlbumCoverFetchAttempt> cooldowns,
+        string folder,
+        SweepRow rep,
+        Guid runId,
+        MusicEnricherOptions opts,
+        AlbumCoverWriteResult result,
+        Func<Task> flagFolder,
+        string? oldValue,
+        Func<string?, string> formatNewValue,
+        AlbumCoverFetchStatus failedStatus,
+        AlbumCoverFetchStatus notFoundStatus,
+        CancellationToken ct)
+    {
+        if (result.Written)
+        {
+            // Flag the freshly written cover so it surfaces immediately on the grid/hero.
+            await flagFolder();
+
+            if (cooldowns.TryGetValue(folder, out var resolved))
+            {
+                db.AlbumCoverFetchAttempts.Remove(resolved);
+            }
+
+            db.LibraryWriteEvents.Add(new LibraryWriteEvent
+            {
+                OwnerUserId = rep.OwnerUserId,
+                RunId = runId,
+                SongId = rep.Id,
+                Kind = LibraryWriteEventKind.AlbumCoverWritten,
+                WrittenAtUtc = DateTime.UtcNow,
+                AlbumFolder = folder,
+                AlbumArtist = rep.AlbumArtist,
+                Album = rep.Album,
+                FieldName = "Cover",
+                OldValue = oldValue,
+                NewValue = formatNewValue(result.Source),
+            });
+        }
+        else if (!result.Skipped)
+        {
+            RecordCooldown(
+                db, cooldowns, folder, opts,
+                result.TransientFailure ? failedStatus : notFoundStatus,
+                result.TransientFailure);
+        }
+
+        // Persist per folder so a cancelled sweep keeps the cooldowns/events it already earned.
+        await db.SaveChangesAsync(ct);
+        return result.Written;
     }
 
     private static void RecordCooldown(
