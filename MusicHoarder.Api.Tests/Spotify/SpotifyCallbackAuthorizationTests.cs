@@ -101,12 +101,158 @@ public class SpotifyCallbackAuthorizationTests
         Assert.Empty(oauth.ExchangedCodes);
     }
 
+    public static TheoryData<string, string?, string> CallbackErrorBranches() => new()
+    {
+        { "?error=access_denied&error_description=User%20denied%20access", null, "User denied access" },
+        { "?error=access_denied", null, "access_denied" },
+        { "", null, "Authorization code missing." },
+        { "?code=DUMMY_CODE&state=forged", null, "Invalid or expired OAuth state." },
+        { "VALID_STATE", "Token exchange failed.", "Token exchange failed." },
+        { "VALID_STATE", "", "Could not complete Spotify connection." },
+    };
+
+    [Theory]
+    [MemberData(nameof(CallbackErrorBranches))]
+    public async Task Callback_errors_return_json_redirect_or_bad_request_depending_on_mode(
+        string queryTemplate, string? exchangeError, string expectedMessage)
+    {
+        var options = new SpotifyOptions();
+
+        // JSON mode -> 200 OK with { connected: false, error }
+        var jsonOAuth = new RecordingOAuth(exchangeError is null ? new SpotifyTokenResult(true) : new SpotifyTokenResult(false, exchangeError == "" ? null : exchangeError));
+        var jsonQuery = queryTemplate == "VALID_STATE" ? ValidStateQuery(options) : queryTemplate;
+        var jsonResponse = await InvokeCallbackWithHeadersAsync(
+            TestCurrentUserAccessor.OwnerUser, jsonOAuth, jsonQuery, options, PublicBaseUrl, jsonMode: true);
+        Assert.Equal(StatusCodes.Status200OK, jsonResponse.Status);
+        var jsonDoc = System.Text.Json.JsonDocument.Parse(jsonResponse.Body).RootElement;
+        Assert.False(jsonDoc.GetProperty("connected").GetBoolean());
+        Assert.Equal(expectedMessage, jsonDoc.GetProperty("error").GetString());
+
+        // Browser redirect mode -> 302 Found with escaped spotify_error query parameter
+        var redirectOAuth = new RecordingOAuth(exchangeError is null ? new SpotifyTokenResult(true) : new SpotifyTokenResult(false, exchangeError == "" ? null : exchangeError));
+        var redirectQuery = queryTemplate == "VALID_STATE" ? ValidStateQuery(options) : queryTemplate;
+        var redirectResponse = await InvokeCallbackWithHeadersAsync(
+            TestCurrentUserAccessor.OwnerUser, redirectOAuth, redirectQuery, options, PublicBaseUrl, jsonMode: false);
+        Assert.Equal(StatusCodes.Status302Found, redirectResponse.Status);
+        Assert.Equal(
+            $"{PublicBaseUrl}/spotify?spotify_error={Uri.EscapeDataString(expectedMessage)}",
+            redirectResponse.Location);
+
+        // Direct API mode (no PublicBaseUrl, no JSON mode header) -> 400 BadRequest with { message }
+        var badRequestOAuth = new RecordingOAuth(exchangeError is null ? new SpotifyTokenResult(true) : new SpotifyTokenResult(false, exchangeError == "" ? null : exchangeError));
+        var badRequestQuery = queryTemplate == "VALID_STATE"
+            ? $"?code=DUMMY_CODE&state={SpotifyOAuthStateProtector.Create("", SpotifyOAuthStateProtector.SigningKeyFor(options))}"
+            : queryTemplate;
+        var badRequestResponse = await InvokeCallbackWithHeadersAsync(
+            TestCurrentUserAccessor.OwnerUser, badRequestOAuth, badRequestQuery, options, publicBaseUrl: "", jsonMode: false);
+        Assert.Equal(StatusCodes.Status400BadRequest, badRequestResponse.Status);
+        var badRequestDoc = System.Text.Json.JsonDocument.Parse(badRequestResponse.Body).RootElement;
+        Assert.Equal(expectedMessage, badRequestDoc.GetProperty("message").GetString());
+    }
+
+    public static TheoryData<string> SpotifyReadPaths() => new()
+    {
+        "/api/spotify/liked-songs",
+        "/api/spotify/liked-songs/comparison",
+        "/api/spotify/liked-songs/comparison/summary",
+        "/api/spotify/playlists",
+        "/api/spotify/playlists/pl-1/tracks",
+    };
+
+    [Theory]
+    [MemberData(nameof(SpotifyReadPaths))]
+    public async Task Spotify_read_endpoints_map_not_connected_and_rate_limit_exceptions(string path)
+    {
+        var notConnected = await MusicHoarder.Api.Tests.Endpoints.RouteHarness.SendAsync(
+            TestCurrentUserAccessor.OwnerUser,
+            "GET",
+            path,
+            services =>
+            {
+                services.AddSingleton<ISpotifyApiService>(new ThrowingSpotifyApiService(() => new SpotifyNotConnectedException()));
+                services.AddSingleton<ISpotifyLibraryComparisonService>(new ThrowingComparisonService(() => new SpotifyNotConnectedException()));
+            });
+
+        Assert.Equal(StatusCodes.Status401Unauthorized, notConnected.Status);
+        Assert.Equal("spotify_not_connected", notConnected.Error);
+
+        var rateLimited = await MusicHoarder.Api.Tests.Endpoints.RouteHarness.SendAsync(
+            TestCurrentUserAccessor.OwnerUser,
+            "GET",
+            path,
+            services =>
+            {
+                services.AddSingleton<ISpotifyApiService>(new ThrowingSpotifyApiService(() => new SpotifyRateLimitException("rate limited")));
+                services.AddSingleton<ISpotifyLibraryComparisonService>(new ThrowingComparisonService(() => new SpotifyRateLimitException("rate limited")));
+            });
+
+        Assert.Equal(StatusCodes.Status429TooManyRequests, rateLimited.Status);
+        Assert.Equal("rate_limit_exceeded", rateLimited.Error);
+    }
+
+    [Theory]
+    [MemberData(nameof(SpotifyReadPaths))]
+    public async Task Spotify_read_endpoints_short_circuit_non_owners_with_401_without_calling_services(string path)
+    {
+        foreach (var user in new[] { TestCurrentUserAccessor.FriendUser, TestCurrentUserAccessor.DemoUser })
+        {
+            var apiCalled = false;
+            var comparisonCalled = false;
+            var response = await MusicHoarder.Api.Tests.Endpoints.RouteHarness.SendAsync(
+                user,
+                "GET",
+                path,
+                services =>
+                {
+                    services.AddSingleton<ISpotifyApiService>(new ThrowingSpotifyApiService(() =>
+                    {
+                        apiCalled = true;
+                        return new InvalidOperationException("Should not be called.");
+                    }));
+                    services.AddSingleton<ISpotifyLibraryComparisonService>(new ThrowingComparisonService(() =>
+                    {
+                        comparisonCalled = true;
+                        return new InvalidOperationException("Should not be called.");
+                    }));
+                });
+
+            Assert.Equal(StatusCodes.Status401Unauthorized, response.Status);
+            Assert.Equal("spotify_not_connected", response.Error);
+            Assert.False(apiCalled);
+            Assert.False(comparisonCalled);
+        }
+    }
+
+    [Fact]
+    public async Task Liked_songs_comparison_returns_400_for_invalid_match_status()
+    {
+        var response = await MusicHoarder.Api.Tests.Endpoints.RouteHarness.SendAsync(
+            TestCurrentUserAccessor.OwnerUser,
+            "GET",
+            "/api/spotify/liked-songs/comparison?matchStatus=bogus",
+            services =>
+            {
+                services.AddSingleton<ISpotifyLibraryComparisonService>(new ThrowingComparisonService(() => new SpotifyNotConnectedException()));
+            });
+
+        Assert.Equal(StatusCodes.Status400BadRequest, response.Status);
+        Assert.Equal("invalid_match_status", response.Error);
+    }
+
     private static string ValidStateQuery(SpotifyOptions options)
         => $"?code=DUMMY_CODE&state={SpotifyOAuthStateProtector.Create(PublicBaseUrl, SpotifyOAuthStateProtector.SigningKeyFor(options))}";
 
     private static async Task<(int Status, string Body)> InvokeCallbackAsync(
         CurrentUser user, RecordingOAuth oauth, string query, SpotifyOptions? spotifyOptions = null,
         string publicBaseUrl = PublicBaseUrl)
+    {
+        var result = await InvokeCallbackWithHeadersAsync(user, oauth, query, spotifyOptions, publicBaseUrl, jsonMode: true);
+        return (result.Status, result.Body);
+    }
+
+    private static async Task<(int Status, string Body, string? Location)> InvokeCallbackWithHeadersAsync(
+        CurrentUser user, RecordingOAuth oauth, string query, SpotifyOptions? spotifyOptions = null,
+        string publicBaseUrl = PublicBaseUrl, bool jsonMode = true)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.Services.AddSingleton<ISpotifyOAuthService>(oauth);
@@ -127,24 +273,27 @@ public class SpotifyCallbackAuthorizationTests
         var ctx = new DefaultHttpContext { RequestServices = app.Services };
         ctx.Request.Method = HttpMethods.Get;
         ctx.Request.QueryString = new QueryString(query);
-        ctx.Request.Headers["X-Spotify-Callback-Mode"] = "json";
+        if (jsonMode)
+            ctx.Request.Headers["X-Spotify-Callback-Mode"] = "json";
         ctx.SetEndpoint(endpoint);
         ctx.Response.Body = new MemoryStream();
 
         await endpoint.RequestDelegate!(ctx);
 
         ctx.Response.Body.Position = 0;
-        return (ctx.Response.StatusCode, await new StreamReader(ctx.Response.Body).ReadToEndAsync());
+        var body = await new StreamReader(ctx.Response.Body).ReadToEndAsync();
+        var location = ctx.Response.Headers.Location.FirstOrDefault();
+        return (ctx.Response.StatusCode, body, location);
     }
 
-    private sealed class RecordingOAuth : ISpotifyOAuthService
+    private sealed class RecordingOAuth(SpotifyTokenResult? exchangeResult = null) : ISpotifyOAuthService
     {
         public List<string> ExchangedCodes { get; } = [];
 
         public Task<SpotifyTokenResult> ExchangeCodeAsync(string code, string redirectUri, CancellationToken ct = default)
         {
             ExchangedCodes.Add(code);
-            return Task.FromResult(new SpotifyTokenResult(true));
+            return Task.FromResult(exchangeResult ?? new SpotifyTokenResult(true));
         }
 
         public Task<SpotifyConnectResult> GetAuthorizationUrlAsync(string redirectUri, string? returnOrigin = null, CancellationToken ct = default) => throw new NotSupportedException();
@@ -154,5 +303,23 @@ public class SpotifyCallbackAuthorizationTests
         public Task SaveCredentialsAsync(string clientId, string clientSecret, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<SpotifyCredentialsResult> GetCredentialsAsync(CancellationToken ct = default) => throw new NotSupportedException();
         public Task EnsureValidTokenAsync(CancellationToken ct = default) => throw new NotSupportedException();
+    }
+
+    private sealed class ThrowingSpotifyApiService(Func<Exception> exceptionFactory) : ISpotifyApiService
+    {
+        public Task<SpotifyLikedSongsResponse> GetLikedSongsAsync(int offset = 0, int limit = 50, CancellationToken ct = default) => throw exceptionFactory();
+        public Task<SpotifyPlaylistsResponse> GetPlaylistsAsync(CancellationToken ct = default) => throw exceptionFactory();
+        public Task<SpotifyPlaylistTracksResponse> GetPlaylistTracksAsync(string playlistId, int offset = 0, int limit = 50, CancellationToken ct = default) => throw exceptionFactory();
+        public Task<SpotifyPlaylistLookupResult> GetPlaylistAsync(string playlistId, CancellationToken ct = default) => throw exceptionFactory();
+        public Task<ISpotifyLibraryWriter> BindLibraryAsync(CancellationToken ct = default) => throw exceptionFactory();
+    }
+
+    private sealed class ThrowingComparisonService(Func<Exception> exceptionFactory) : ISpotifyLibraryComparisonService
+    {
+        public Task<SpotifyComparisonResponse> CompareAsync(int offset = 0, int limit = 50, ComparisonMatchStatus? matchStatus = null, CancellationToken ct = default) => throw exceptionFactory();
+        public Task<SpotifyComparisonSummaryResponse> GetSummaryAsync(CancellationToken ct = default) => throw exceptionFactory();
+        public Task<IReadOnlyDictionary<string, SpotifyLibraryMatchInfo>> UpsertMatchesForTracksAsync(IReadOnlyList<SpotifyTrackItem> tracks, string source, CancellationToken ct = default) => throw exceptionFactory();
+        public Task<IReadOnlyList<SpotifyTrackItem>> AttachLibraryMatchesAsync(IReadOnlyList<SpotifyTrackItem> tracks, CancellationToken ct = default) => throw exceptionFactory();
+        public Task SyncLikedSongsMatchesAsync(CancellationToken ct = default) => throw exceptionFactory();
     }
 }

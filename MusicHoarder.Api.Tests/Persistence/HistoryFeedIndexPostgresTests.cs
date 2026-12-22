@@ -115,7 +115,7 @@ public class HistoryFeedIndexPostgresTests
         // Case 1: No write events at all.
         await using (var db = pg.NewContextFor(Owner, interceptor))
         {
-            var (events, titles) = await HistoryEndpoints.LoadWriteEventsAsync(db, window, default);
+            var (events, titles) = await LibraryWriteRollUp.LoadWriteEventsAsync(db, window, default);
             Assert.Empty(events);
             Assert.Empty(titles);
         }
@@ -142,7 +142,7 @@ public class HistoryFeedIndexPostgresTests
         interceptor.Captured.Clear();
         await using (var db = pg.NewContextFor(Owner, interceptor))
         {
-            var (events, titles) = await HistoryEndpoints.LoadWriteEventsAsync(db, window, default);
+            var (events, titles) = await LibraryWriteRollUp.LoadWriteEventsAsync(db, window, default);
             Assert.Single(events);
             Assert.Empty(titles);
         }
