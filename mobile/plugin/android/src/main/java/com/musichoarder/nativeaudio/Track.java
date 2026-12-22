@@ -24,9 +24,19 @@ final class Track {
     @Nullable
     final String accountId;
 
+    /** Per-track ReplayGain linear amplitude multiplier (1.0 = unity / disabled). */
+    final float gain;
+
     Track(
         String url, String title, String artist, String album, @Nullable String artwork,
         @Nullable Long songId, @Nullable String accountId
+    ) {
+        this(url, title, artist, album, artwork, songId, accountId, 1.0f);
+    }
+
+    Track(
+        String url, String title, String artist, String album, @Nullable String artwork,
+        @Nullable Long songId, @Nullable String accountId, float gain
     ) {
         this.url = url;
         this.title = title;
@@ -35,6 +45,7 @@ final class Track {
         this.artwork = artwork;
         this.songId = songId;
         this.accountId = accountId;
+        this.gain = Float.isFinite(gain) && gain >= 0f ? Math.min(gain, 10.0f) : 1.0f;
     }
 
     /** What a media item carries for the skip outbox: whose song it is, and which. */
@@ -63,6 +74,11 @@ final class Track {
             return track.songId == null || track.accountId == null ? null : new SkipOwner(track.songId, track.accountId);
         }
         return null;
+    }
+
+    static float gainOf(@Nullable MediaItem item) {
+        Object tag = item == null || item.localConfiguration == null ? null : item.localConfiguration.tag;
+        return tag instanceof Track ? ((Track) tag).gain : 1.0f;
     }
 
     /** The URL doubles as the media id: it is how the page and the player name the same track. */

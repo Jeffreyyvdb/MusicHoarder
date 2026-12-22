@@ -474,6 +474,10 @@ public static class SongsEndpoints
                 DurationSeconds = s.DurationSeconds ?? s.DurationMs / 1000,
                 s.DurationMs,
                 s.Bitrate,
+                s.ReplayGainTrackGain,
+                s.ReplayGainTrackPeak,
+                s.ReplayGainAlbumGain,
+                s.ReplayGainAlbumPeak,
                 s.HasCoverArt,
                 // The row's last-modified stamp and cover-write stamp, so the projection can compute
                 // the cover version token (the `?v=` on cover URLs that may be cached immutably).
@@ -559,6 +563,10 @@ public static class SongsEndpoints
                 s.Artist, s.Artists, s.AlbumArtist, s.Album, s.Title, s.Year, s.TrackNumber,
                 s.DurationSeconds, s.DurationMs,
                 s.Bitrate,
+                s.ReplayGainTrackGain,
+                s.ReplayGainTrackPeak,
+                s.ReplayGainAlbumGain,
+                s.ReplayGainAlbumPeak,
                 s.HasCoverArt,
                 // Content version for the cover URL: present only when the row says it has art, so
                 // artless rows don't pay for it. Lets the client cache `…/cover?v=…` immutably.

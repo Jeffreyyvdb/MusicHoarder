@@ -105,7 +105,11 @@ export function toPlayerSong(song: ApiSong, fallbackArtist: string): PlayerSong 
     streamUrl: getSongStreamUrl(song.id),
     coverUrl: coverUrlForSong(song),
     album: song.album ?? null,
-    format: formatOf(song.extension)
+    format: formatOf(song.extension),
+    ...(song.replayGainTrackGain != null ? { replayGainTrackGain: song.replayGainTrackGain } : {}),
+    ...(song.replayGainTrackPeak != null ? { replayGainTrackPeak: song.replayGainTrackPeak } : {}),
+    ...(song.replayGainAlbumGain != null ? { replayGainAlbumGain: song.replayGainAlbumGain } : {}),
+    ...(song.replayGainAlbumPeak != null ? { replayGainAlbumPeak: song.replayGainAlbumPeak } : {})
   };
 }
 

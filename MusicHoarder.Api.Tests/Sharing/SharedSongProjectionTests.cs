@@ -1110,8 +1110,8 @@ public class SharedSongProjectionTests(ITestOutputHelper output)
         Assert.Equal(2, radioQueries);
         Assert.Equal(2, albumQueries);
 
-        // Projected SQL column counts: 33 -> 10 (radio) and 19 (albums).
-        Assert.Equal(33, buildAsyncCols);
+        // Projected SQL column counts: 37 -> 10 (radio) and 19 (albums).
+        Assert.Equal(37, buildAsyncCols);
         Assert.Equal(10, radioCols);
         Assert.Equal(19, albumBuiltCols);
 
