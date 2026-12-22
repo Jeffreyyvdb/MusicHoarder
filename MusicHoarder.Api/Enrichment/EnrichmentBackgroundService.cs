@@ -447,7 +447,7 @@ public class EnrichmentBackgroundService(
             // Already-built songs that just got lyrics were re-queued for an in-place re-tag inside the
             // orchestrator; wake the builder once (not per song) so the destination files pick them up.
             if (fetched > 0)
-                jobManager.TryStartJob(JobType.Build, out _, out _);
+                jobManager.TryStartJobUnlessPaused(JobType.Build, out _);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -526,7 +526,7 @@ public class EnrichmentBackgroundService(
                 upgraded, candidates.Count);
 
             if (upgraded > 0)
-                jobManager.TryStartJob(JobType.Build, out _, out _);
+                jobManager.TryStartJobUnlessPaused(JobType.Build, out _);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
