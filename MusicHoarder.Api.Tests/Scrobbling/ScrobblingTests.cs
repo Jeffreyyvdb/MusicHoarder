@@ -1,0 +1,520 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using MusicHoarder.Api.Auth;
+using MusicHoarder.Api.Auth.Middleware;
+using MusicHoarder.Api.Endpoints;
+using MusicHoarder.Api.Options;
+using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Scrobbling;
+using MusicHoarder.Api.Settings.Instance;
+using MusicHoarder.Api.Sharing;
+
+namespace MusicHoarder.Api.Tests.Scrobbling;
+
+public class ScrobblingTests
+{
+    private static MusicHoarderDbContext CreateDb(
+        string dbName,
+        CurrentUser? user = null,
+        ISecretColumnProtector? protector = null)
+    {
+        var opts = new DbContextOptionsBuilder<MusicHoarderDbContext>()
+            .UseInMemoryDatabase(dbName)
+            .Options;
+        var accessor = new FixedCurrentUserAccessor(user);
+        return protector is null
+            ? new MusicHoarderDbContext(opts, accessor)
+            : new MusicHoarderDbContext(opts, accessor, protector);
+    }
+
+    private static CurrentUser MakeUser(Guid? id = null, UserRole role = UserRole.Admin, Capability caps = Capability.TrackListening) =>
+        new(id ?? Guid.NewGuid(), "listener@example.com", role, "Listener", caps);
+
+    [Fact]
+    public void LastFm_ComputeSignature_SortsParametersAndExcludesFormat()
+    {
+        var sig = LastFmScrobbleClient.ComputeSignature(new Dictionary<string, string>
+        {
+            ["token"] = "tok123",
+            ["method"] = "auth.getSession",
+            ["api_key"] = "key123",
+            ["format"] = "json",
+            ["callback"] = "ignored",
+        }, "secret456");
+
+        // Sorted: api_keykey123methodauth.getSessiontokentok123secret456
+        Assert.Equal(32, sig.Length);
+        Assert.Equal(sig, sig.ToLowerInvariant());
+
+        // Same params without format/callback produce identical signature.
+        var sigWithoutExcluded = LastFmScrobbleClient.ComputeSignature(new Dictionary<string, string>
+        {
+            ["api_key"] = "key123",
+            ["method"] = "auth.getSession",
+            ["token"] = "tok123",
+        }, "secret456");
+        Assert.Equal(sigWithoutExcluded, sig);
+    }
+
+    [Fact]
+    public async Task LastFmClient_ClassifiesTransientAndPermanentErrors()
+    {
+        var opts = new StaticOptionsMonitor<LastFmOptions>(new LastFmOptions
+        {
+            ApiKey = "k",
+            ApiSecret = "s",
+            ApiBaseUrl = "https://ws.audioscrobbler.com/2.0/",
+        });
+        var track = new ScrobbleTrackPayload(1, "Track", "Artist", "Album", null, 1, 200, null, null);
+
+        // HTTP 429 with Retry-After -> Transient
+        var rateLimited = new LastFmScrobbleClient(new HttpClient(new StubHandler(_ =>
+        {
+            var resp = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
+            resp.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(90));
+            return resp;
+        })), opts);
+        var r429 = await rateLimited.ScrobbleAsync("sk", track, DateTime.UtcNow, CancellationToken.None);
+        Assert.Equal(ScrobbleDeliveryOutcomeKind.TransientFailure, r429.Kind);
+        Assert.Equal(TimeSpan.FromSeconds(90), r429.RetryAfter);
+
+        // Last.fm error 16 (Temporarily unavailable) -> Transient
+        var tempUnavailable = new LastFmScrobbleClient(new HttpClient(new StubHandler(_ =>
+            JsonResponse(HttpStatusCode.OK, """{"error":16,"message":"Temporarily unavailable"}"""))), opts);
+        var r16 = await tempUnavailable.ScrobbleAsync("sk", track, DateTime.UtcNow, CancellationToken.None);
+        Assert.Equal(ScrobbleDeliveryOutcomeKind.TransientFailure, r16.Kind);
+
+        // Last.fm error 9 (Invalid session key) -> Permanent
+        var badSession = new LastFmScrobbleClient(new HttpClient(new StubHandler(_ =>
+            JsonResponse(HttpStatusCode.OK, """{"error":9,"message":"Invalid session key"}"""))), opts);
+        var r9 = await badSession.ScrobbleAsync("sk", track, DateTime.UtcNow, CancellationToken.None);
+        Assert.Equal(ScrobbleDeliveryOutcomeKind.PermanentFailure, r9.Kind);
+    }
+
+    [Fact]
+    public async Task ListenBrainzClient_ValidatesCustomUrlAndSubmitsListens()
+    {
+        Assert.True(ListenBrainzScrobbleClient.TryNormalizeBaseUrl(null, out var defUrl, out _));
+        Assert.Equal(UserScrobbleSettings.DefaultListenBrainzBaseUrl, defUrl);
+
+        Assert.True(ListenBrainzScrobbleClient.TryNormalizeBaseUrl("https://lb.selfhosted.local/", out var customUrl, out _));
+        Assert.Equal("https://lb.selfhosted.local", customUrl);
+
+        Assert.False(ListenBrainzScrobbleClient.TryNormalizeBaseUrl("ftp://bad.example", out _, out _));
+        Assert.False(ListenBrainzScrobbleClient.TryNormalizeBaseUrl("https://user:pass@bad.example", out _, out _));
+
+        string? capturedAuth = null;
+        string? capturedBody = null;
+        Uri? capturedUri = null;
+        var client = new ListenBrainzScrobbleClient(new HttpClient(new StubHandler(async req =>
+        {
+            capturedUri = req.RequestUri;
+            capturedAuth = req.Headers.Authorization?.ToString();
+            capturedBody = req.Content is null ? null : await req.Content.ReadAsStringAsync();
+            return JsonResponse(HttpStatusCode.OK, """{"status":"ok"}""");
+        })));
+
+        var track = new ScrobbleTrackPayload(7, "Nights", "Frank Ocean", "Blonde", null, 9, 307, "mbid-rec", "mbid-rel");
+        var outcome = await client.ScrobbleAsync("https://lb.selfhosted.local", "my-token", track, new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc), CancellationToken.None);
+
+        Assert.Equal(ScrobbleDeliveryOutcomeKind.Delivered, outcome.Kind);
+        Assert.Equal("https://lb.selfhosted.local/1/submit-listens", capturedUri?.ToString());
+        Assert.Equal("Token my-token", capturedAuth);
+        Assert.NotNull(capturedBody);
+        Assert.Contains("\"listen_type\":\"single\"", capturedBody);
+        Assert.Contains("\"artist_name\":\"Frank Ocean\"", capturedBody);
+        Assert.Contains("\"recording_mbid\":\"mbid-rec\"", capturedBody);
+    }
+
+    [Fact]
+    public async Task Credentials_AreEncryptedWithSecretProtector_AndNeverReturnedByStatus()
+    {
+        var dbName = Guid.NewGuid().ToString("N");
+        var user = MakeUser();
+        var protector = new PrefixSecretProtector();
+        var lastFmOpts = new StaticOptionsMonitor<LastFmOptions>(new LastFmOptions { ApiKey = "ak", ApiSecret = "as" });
+
+        await using (var db = CreateDb(dbName, user, protector))
+        {
+            var result = await ScrobblingEndpoints.SaveListenBrainz(
+                new SaveListenBrainzRequest("https://lb.example.org", "super-secret-lb-token"),
+                db,
+                new FixedCurrentUserAccessor(user),
+                lastFmOpts,
+                CancellationToken.None);
+
+            var ok = Assert.IsType<Ok<ScrobblingStatusResponse>>(result);
+            Assert.True(ok.Value!.ListenBrainzConnected);
+            Assert.Equal("https://lb.example.org", ok.Value.ListenBrainzBaseUrl);
+
+            // Serialize response and ensure raw token never appears anywhere.
+            var serialized = JsonSerializer.Serialize(ok.Value);
+            Assert.DoesNotContain("super-secret-lb-token", serialized);
+            Assert.True(protector.ProtectCalls > 0);
+        }
+
+        // Different user cannot see first user's scrobble settings.
+        var otherUser = MakeUser();
+        await using (var otherDb = CreateDb(dbName, otherUser, protector))
+        {
+            var statusResult = await ScrobblingEndpoints.GetStatus(otherDb, lastFmOpts, CancellationToken.None);
+            var ok = Assert.IsType<Ok<ScrobblingStatusResponse>>(statusResult);
+            Assert.False(ok.Value!.ListenBrainzConnected);
+            Assert.False(ok.Value.LastFmConnected);
+        }
+    }
+
+    [Fact]
+    public async Task SubmitScrobble_EnforcesLibraryScope_30sMinimum_AndThreshold()
+    {
+        var dbName = Guid.NewGuid().ToString("N");
+        var user = MakeUser();
+        var signal = new ScrobbleWakeSignal();
+
+        await using var db = CreateDb(dbName, user);
+        db.UserScrobbleSettings.Add(new UserScrobbleSettings
+        {
+            OwnerUserId = user.Id,
+            LastFmSessionKey = "sk-1",
+            LastFmUsername = "alex_fm",
+            ListenBrainzToken = "lb-1",
+        });
+        await db.SaveChangesAsync();
+
+        // 1. Unauthorized song -> 404
+        var deniedScope = new StubLibraryScopeResolver(null);
+        var notFound = await ScrobblingEndpoints.SubmitScrobble(
+            new SubmitScrobbleRequest(999, DateTime.UtcNow, 150),
+            db, deniedScope, new FixedCurrentUserAccessor(user), signal, CancellationToken.None);
+        Assert.Equal(404, (notFound as IStatusCodeHttpResult)?.StatusCode);
+
+        // 2. Track shorter than 30 seconds -> queued: 0
+        var shortSong = new SongScrobbleRef(10, "Interlude", "Artist", "Album", null, 1, 25, null, null);
+        var shortScope = new StubLibraryScopeResolver((shortSong, new LibrarySlice(user.Id, true, null)));
+        await ScrobblingEndpoints.SubmitScrobble(
+            new SubmitScrobbleRequest(10, DateTime.UtcNow, 25),
+            db, shortScope, new FixedCurrentUserAccessor(user), signal, CancellationToken.None);
+        Assert.Empty(db.ScrobbleOutboxItems.ToList());
+
+        // 3. Track skipped at 10 seconds -> queued: 0
+        var fullSong = new SongScrobbleRef(11, "Real Track", "Artist", "Album", null, 2, 200, null, null);
+        var fullScope = new StubLibraryScopeResolver((fullSong, new LibrarySlice(user.Id, true, null)));
+        await ScrobblingEndpoints.SubmitScrobble(
+            new SubmitScrobbleRequest(11, DateTime.UtcNow, 10),
+            db, fullScope, new FixedCurrentUserAccessor(user), signal, CancellationToken.None);
+        Assert.Empty(db.ScrobbleOutboxItems.ToList());
+
+        // 4. Qualified play (>= 50% of 200s) -> inserts 2 durable outbox rows (Last.fm + ListenBrainz)
+        var accepted = await ScrobblingEndpoints.SubmitScrobble(
+            new SubmitScrobbleRequest(11, DateTime.UtcNow, 105),
+            db, fullScope, new FixedCurrentUserAccessor(user), signal, CancellationToken.None);
+        Assert.Equal(202, (accepted as IStatusCodeHttpResult)?.StatusCode);
+
+        var queued = await db.ScrobbleOutboxItems.ToListAsync();
+        Assert.Equal(2, queued.Count);
+        Assert.Contains(queued, q => q.Provider == ScrobbleProvider.LastFm && q.Status == ScrobbleDeliveryStatus.Pending);
+        Assert.Contains(queued, q => q.Provider == ScrobbleProvider.ListenBrainz && q.Status == ScrobbleDeliveryStatus.Pending);
+    }
+
+    [Fact]
+    public async Task OutboxProcessor_RetriesTransientFailuresWithBackoff_AndSurvivesRestart()
+    {
+        var dbName = Guid.NewGuid().ToString("N");
+        var user = MakeUser();
+        var t0 = new DateTime(2026, 6, 1, 12, 0, 0, DateTimeKind.Utc);
+
+        await using (var db = CreateDb(dbName, user))
+        {
+            db.UserScrobbleSettings.Add(new UserScrobbleSettings
+            {
+                OwnerUserId = user.Id,
+                ListenBrainzToken = "lb-tok",
+            });
+            db.ScrobbleOutboxItems.Add(new ScrobbleOutboxItem
+            {
+                UserId = user.Id,
+                Provider = ScrobbleProvider.ListenBrainz,
+                SongId = 42,
+                Title = "Track",
+                Artist = "Artist",
+                PlayedAtUtc = t0,
+                Status = ScrobbleDeliveryStatus.Pending,
+                NextAttemptAtUtc = t0,
+                CreatedAtUtc = t0,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        // Attempt 1: transient 503 failure -> backoff 30s
+        var failingLb = new StubListenBrainzClient(ScrobbleDeliveryOutcome.Transient("HTTP 503"));
+        await using (var db = CreateDb(dbName, user))
+        {
+            var processor = new ScrobbleOutboxProcessor(db, new StubLastFmClient(ScrobbleDeliveryOutcome.Ok()), failingLb, NullLogger<ScrobbleOutboxProcessor>.Instance);
+            var processed = await processor.ProcessDueBatchAsync(t0);
+            Assert.Equal(1, processed);
+
+            var item = await db.ScrobbleOutboxItems.SingleAsync();
+            Assert.Equal(ScrobbleDeliveryStatus.Pending, item.Status);
+            Assert.Equal(1, item.AttemptCount);
+            Assert.Equal(t0.AddSeconds(30), item.NextAttemptAtUtc);
+            Assert.Contains("503", item.LastError);
+        }
+
+        // Before backoff elapses, nothing is processed (simulating a fresh DbContext / server restart).
+        var succeedingLb = new StubListenBrainzClient(ScrobbleDeliveryOutcome.Ok());
+        await using (var db = CreateDb(dbName, user))
+        {
+            var processor = new ScrobbleOutboxProcessor(db, new StubLastFmClient(ScrobbleDeliveryOutcome.Ok()), succeedingLb, NullLogger<ScrobbleOutboxProcessor>.Instance);
+            Assert.Equal(0, await processor.ProcessDueBatchAsync(t0.AddSeconds(15)));
+
+            // Once backoff elapses, item is delivered.
+            Assert.Equal(1, await processor.ProcessDueBatchAsync(t0.AddSeconds(31)));
+            var item = await db.ScrobbleOutboxItems.SingleAsync();
+            Assert.Equal(ScrobbleDeliveryStatus.Delivered, item.Status);
+            Assert.Equal(2, item.AttemptCount);
+            Assert.NotNull(item.DeliveredAtUtc);
+            Assert.Null(item.LastError);
+        }
+    }
+
+    [Fact]
+    public async Task DisconnectingProvider_ClearsCredentialsAndCancelsOnlyThatProvidersPendingRows()
+    {
+        var dbName = Guid.NewGuid().ToString("N");
+        var user = MakeUser();
+        var now = DateTime.UtcNow;
+        var lastFmOpts = new StaticOptionsMonitor<LastFmOptions>(new LastFmOptions { ApiKey = "k", ApiSecret = "s" });
+
+        await using var db = CreateDb(dbName, user);
+        db.UserScrobbleSettings.Add(new UserScrobbleSettings
+        {
+            OwnerUserId = user.Id,
+            LastFmSessionKey = "sk-1",
+            LastFmUsername = "alex_fm",
+            ListenBrainzToken = "lb-1",
+        });
+        db.ScrobbleOutboxItems.AddRange(
+            new ScrobbleOutboxItem
+            {
+                UserId = user.Id, Provider = ScrobbleProvider.LastFm, SongId = 1,
+                Title = "A", Artist = "B", PlayedAtUtc = now, Status = ScrobbleDeliveryStatus.Pending,
+                NextAttemptAtUtc = now, CreatedAtUtc = now,
+            },
+            new ScrobbleOutboxItem
+            {
+                UserId = user.Id, Provider = ScrobbleProvider.ListenBrainz, SongId = 1,
+                Title = "A", Artist = "B", PlayedAtUtc = now, Status = ScrobbleDeliveryStatus.Pending,
+                NextAttemptAtUtc = now, CreatedAtUtc = now,
+            });
+        await db.SaveChangesAsync();
+
+        await ScrobblingEndpoints.DisconnectLastFm(db, lastFmOpts, CancellationToken.None);
+
+        var settings = await db.UserScrobbleSettings.SingleAsync();
+        Assert.False(settings.IsLastFmConnected);
+        Assert.Null(settings.LastFmSessionKey);
+        Assert.Null(settings.LastFmUsername);
+        Assert.True(settings.IsListenBrainzConnected);
+
+        var items = await db.ScrobbleOutboxItems.OrderBy(i => i.Provider).ToListAsync();
+        Assert.Equal(ScrobbleDeliveryStatus.Cancelled, items[0].Status);
+        Assert.Equal(ScrobbleDeliveryStatus.Pending, items[1].Status);
+    }
+
+    [Fact]
+    public void InstanceSettingsCatalog_ContainsLastFmApiKeyAndSecret()
+    {
+        var apiKey = InstanceSettingsCatalog.Find("LastFm:ApiKey");
+        var apiSecret = InstanceSettingsCatalog.Find("LastFm:ApiSecret");
+
+        Assert.NotNull(apiKey);
+        Assert.NotNull(apiSecret);
+        Assert.Equal(SettingGroup.LastFm, apiKey.Group);
+        Assert.Equal(SettingGroup.LastFm, apiSecret.Group);
+        Assert.True(apiKey.IsSecret);
+        Assert.True(apiSecret.IsSecret);
+        Assert.Equal("LASTFM_API_KEY", apiKey.ComposeVariable);
+        Assert.Equal("LASTFM_API_SECRET", apiSecret.ComposeVariable);
+    }
+
+    [Fact]
+    public async Task LastFmCallback_ExchangesTokenAndSavesEncryptedSession()
+    {
+        var dbName = Guid.NewGuid().ToString("N");
+        var user = MakeUser();
+        var dp = DataProtectionProvider.Create("MusicHoarder-Test");
+        var lastFmOpts = new StaticOptionsMonitor<LastFmOptions>(new LastFmOptions
+        {
+            ApiKey = "k",
+            ApiSecret = "s",
+            AuthBaseUrl = "https://www.last.fm/api/auth/",
+        });
+        var frontendOpts = new StaticOptionsMonitor<FrontendOptions>(new FrontendOptions
+        {
+            PublicBaseUrl = "https://music.example.com",
+        });
+
+        var lastFm = new StubLastFmClient(
+            ScrobbleDeliveryOutcome.Ok(),
+            new LastFmSessionResult(true, "session-key-xyz", "alex_fm", null));
+
+        var httpConnect = new DefaultHttpContext();
+        var connectResult = ScrobblingEndpoints.LastFmConnect(
+            httpConnect, new FixedCurrentUserAccessor(user), dp, lastFm, lastFmOpts, frontendOpts);
+        Assert.Equal(200, (connectResult as IStatusCodeHttpResult)?.StatusCode);
+        Assert.NotNull(lastFm.LastCallbackUrl);
+
+        var cbUri = new Uri(lastFm.LastCallbackUrl!);
+        var state = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(cbUri.Query)["state"].ToString();
+        Assert.False(string.IsNullOrWhiteSpace(state));
+
+        await using var db = CreateDb(dbName, user, new PrefixSecretProtector());
+        var httpCb = new DefaultHttpContext();
+        httpCb.Request.Headers["X-Scrobble-Callback-Mode"] = "json";
+
+        var cbResult = await ScrobblingEndpoints.LastFmCallback(
+            "auth-token-123", state, httpCb, db, new FixedCurrentUserAccessor(user), dp, lastFm, frontendOpts, CancellationToken.None);
+        Assert.Equal(200, (cbResult as IStatusCodeHttpResult)?.StatusCode);
+
+        var saved = await db.UserScrobbleSettings.SingleAsync();
+        Assert.True(saved.IsLastFmConnected);
+        Assert.Equal("alex_fm", saved.LastFmUsername);
+        Assert.Equal("session-key-xyz", saved.LastFmSessionKey);
+    }
+
+    [Fact]
+    public async Task MemberWriteGuard_AllowsMemberScrobbling_AndDemoReadOnlyBlocksDemo()
+    {
+        var member = MakeUser(role: UserRole.Member, caps: Capability.TrackListening);
+        var reached = false;
+        var memberMiddleware = new MemberWriteGuardMiddleware(_ =>
+        {
+            reached = true;
+            return Task.CompletedTask;
+        });
+
+        foreach (var (method, path) in new[]
+        {
+            ("PUT", "/api/scrobbling/listenbrainz"),
+            ("PATCH", "/api/scrobbling/preferences"),
+            ("POST", "/api/scrobbling/now-playing"),
+            ("POST", "/api/scrobbling/scrobble"),
+            ("DELETE", "/api/scrobbling/lastfm"),
+        })
+        {
+            reached = false;
+            var ctx = new DefaultHttpContext();
+            ctx.Request.Method = method;
+            ctx.Request.Path = path;
+            await memberMiddleware.InvokeAsync(ctx, new FixedCurrentUserAccessor(member));
+            Assert.True(reached, $"Expected member to be allowed {method} {path}");
+        }
+
+        // Demo user is blocked by DemoReadOnlyMiddleware
+        var demo = MakeUser(role: UserRole.Demo, caps: Capability.None);
+        var demoReached = false;
+        var demoMiddleware = new DemoReadOnlyMiddleware(_ =>
+        {
+            demoReached = true;
+            return Task.CompletedTask;
+        });
+        var demoCtx = new DefaultHttpContext();
+        demoCtx.Request.Method = "POST";
+        demoCtx.Request.Path = "/api/scrobbling/scrobble";
+        await demoMiddleware.InvokeAsync(demoCtx, new FixedCurrentUserAccessor(demo));
+        Assert.False(demoReached);
+        Assert.Equal(403, demoCtx.Response.StatusCode);
+    }
+
+    private static HttpResponseMessage JsonResponse(HttpStatusCode status, string json) =>
+        new(status) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+
+    private sealed class FixedCurrentUserAccessor(CurrentUser? user) : ICurrentUserAccessor
+    {
+        public CurrentUser? User => user;
+        public Guid UserId => user?.Id ?? Guid.Empty;
+    }
+
+    private sealed class StaticOptionsMonitor<T>(T value) : IOptionsMonitor<T>
+    {
+        public T CurrentValue => value;
+        public T Get(string? name) => value;
+        public IDisposable? OnChange(Action<T, string?> listener) => null;
+    }
+
+    private sealed class PrefixSecretProtector : ISecretColumnProtector
+    {
+        public int ProtectCalls { get; private set; }
+        public string Protect(string plaintext)
+        {
+            ProtectCalls++;
+            return "enc:" + plaintext;
+        }
+        public string Unprotect(string stored) => stored.StartsWith("enc:", StringComparison.Ordinal) ? stored[4..] : stored;
+        public bool IsProtected(string stored) => stored.StartsWith("enc:", StringComparison.Ordinal);
+    }
+
+    private sealed class StubHandler(Func<HttpRequestMessage, Task<HttpResponseMessage>> handler) : HttpMessageHandler
+    {
+        public StubHandler(Func<HttpRequestMessage, HttpResponseMessage> sync)
+            : this(req => Task.FromResult(sync(req))) { }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            handler(request);
+    }
+
+    private sealed class StubLibraryScopeResolver((SongScrobbleRef Song, LibrarySlice Slice)? result) : ILibraryScopeResolver
+    {
+        public Task<ILibraryScope> ResolveAsync(MusicHoarderDbContext db, CancellationToken ct) =>
+            throw new NotImplementedException();
+        public Task<(SongMetadata Song, LibrarySlice Slice)?> ResolveSongAsync(MusicHoarderDbContext db, int songId, CancellationToken ct) =>
+            throw new NotImplementedException();
+        public Task<(SongScrobbleRef Song, LibrarySlice Slice)?> ResolveSongForScrobbleAsync(MusicHoarderDbContext db, int songId, CancellationToken ct) =>
+            Task.FromResult(result);
+    }
+
+    private sealed class StubLastFmClient(
+        ScrobbleDeliveryOutcome scrobbleOutcome,
+        LastFmSessionResult? sessionResult = null) : ILastFmScrobbleClient
+    {
+        public string? LastCallbackUrl { get; private set; }
+
+        public string BuildAuthorizeUrl(string callbackUrl)
+        {
+            LastCallbackUrl = callbackUrl;
+            return $"https://www.last.fm/api/auth/?api_key=k&cb={Uri.EscapeDataString(callbackUrl)}";
+        }
+
+        public Task<LastFmSessionResult> GetSessionAsync(string token, CancellationToken ct) =>
+            Task.FromResult(sessionResult ?? new LastFmSessionResult(false, null, null, "not stubbed"));
+
+        public Task<ScrobbleConnectionTestResult> TestConnectionAsync(string sessionKey, CancellationToken ct) =>
+            Task.FromResult(new ScrobbleConnectionTestResult(true, "alex_fm", null));
+
+        public Task<ScrobbleDeliveryOutcome> UpdateNowPlayingAsync(string sessionKey, ScrobbleTrackPayload track, CancellationToken ct) =>
+            Task.FromResult(scrobbleOutcome);
+
+        public Task<ScrobbleDeliveryOutcome> ScrobbleAsync(string sessionKey, ScrobbleTrackPayload track, DateTime playedAtUtc, CancellationToken ct) =>
+            Task.FromResult(scrobbleOutcome);
+    }
+
+    private sealed class StubListenBrainzClient(ScrobbleDeliveryOutcome outcome) : IListenBrainzScrobbleClient
+    {
+        public Task<ScrobbleConnectionTestResult> ValidateTokenAsync(string baseUrl, string token, CancellationToken ct) =>
+            Task.FromResult(new ScrobbleConnectionTestResult(true, "alex_lb", null));
+
+        public Task<ScrobbleDeliveryOutcome> UpdateNowPlayingAsync(string baseUrl, string token, ScrobbleTrackPayload track, CancellationToken ct) =>
+            Task.FromResult(outcome);
+
+        public Task<ScrobbleDeliveryOutcome> ScrobbleAsync(string baseUrl, string token, ScrobbleTrackPayload track, DateTime playedAtUtc, CancellationToken ct) =>
+            Task.FromResult(outcome);
+    }
+}

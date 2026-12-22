@@ -6641,7 +6641,13 @@ export async function fetchListeningStats(
 // Mirrors InstanceSettingsEndpoints.cs. Keys, models, URLs and integrations an admin can set in
 // the app instead of the environment. A secret's value never comes back, only whether one is set.
 
-export type InstanceSettingGroup = 'acoustid' | 'email' | 'ai-grading' | 'lyrics' | 'navidrome';
+export type InstanceSettingGroup =
+  | 'acoustid'
+  | 'email'
+  | 'ai-grading'
+  | 'lyrics'
+  | 'navidrome'
+  | 'lastfm';
 export type InstanceSettingKind = 'text' | 'url' | 'email' | 'secret';
 /** `environment` wins and locks the field; `default` is the options class's own value. */
 export type InstanceSettingSource = 'environment' | 'saved' | 'default';
@@ -6721,4 +6727,108 @@ export async function saveInstanceSettings(
   }
   await throwIfFailed(path, response);
   return { ok: true, settings: (await response.json()) as InstanceSettings };
+}
+
+// ── Per-user scrobbling (Last.fm & ListenBrainz) ────────────────────────────
+
+export interface ScrobbleQueueSummary {
+  pendingCount: number;
+  failedCount: number;
+  lastScrobbledAtUtc: string | null;
+  lastError: string | null;
+}
+
+export interface ScrobblingStatusResponse {
+  lastFmAppConfigured: boolean;
+  lastFmConnected: boolean;
+  lastFmUsername: string | null;
+  listenBrainzConnected: boolean;
+  listenBrainzBaseUrl: string;
+  listenBrainzUsername: string | null;
+  sendNowPlaying: boolean;
+  queue: ScrobbleQueueSummary;
+}
+
+export interface ScrobbleConnectionTestResponse {
+  ok: boolean;
+  username: string | null;
+  error: string | null;
+}
+
+export async function fetchScrobblingStatus(): Promise<ScrobblingStatusResponse> {
+  return requestJson<ScrobblingStatusResponse>('/api/scrobbling/status');
+}
+
+export async function updateScrobblingPreferences(
+  sendNowPlaying: boolean
+): Promise<ScrobblingStatusResponse> {
+  return requestJson<ScrobblingStatusResponse>('/api/scrobbling/preferences', {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ sendNowPlaying })
+  });
+}
+
+export async function startLastFmConnect(): Promise<{ authorizationUrl: string }> {
+  return requestJson<{ authorizationUrl: string }>('/api/scrobbling/lastfm/connect');
+}
+
+export async function testLastFmConnection(): Promise<ScrobbleConnectionTestResponse> {
+  return requestJson<ScrobbleConnectionTestResponse>('/api/scrobbling/lastfm/test', {
+    method: 'POST'
+  });
+}
+
+export async function disconnectLastFm(): Promise<ScrobblingStatusResponse> {
+  return requestJson<ScrobblingStatusResponse>('/api/scrobbling/lastfm', {
+    method: 'DELETE'
+  });
+}
+
+export async function saveListenBrainzSettings(payload: {
+  baseUrl?: string | null;
+  token?: string | null;
+}): Promise<ScrobblingStatusResponse> {
+  return requestJson<ScrobblingStatusResponse>('/api/scrobbling/listenbrainz', {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+}
+
+export async function testListenBrainzConnection(payload?: {
+  baseUrl?: string | null;
+  token?: string | null;
+}): Promise<ScrobbleConnectionTestResponse> {
+  return requestJson<ScrobbleConnectionTestResponse>('/api/scrobbling/listenbrainz/test', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload ?? {})
+  });
+}
+
+export async function disconnectListenBrainz(): Promise<ScrobblingStatusResponse> {
+  return requestJson<ScrobblingStatusResponse>('/api/scrobbling/listenbrainz', {
+    method: 'DELETE'
+  });
+}
+
+export async function reportScrobbleNowPlaying(songId: number): Promise<void> {
+  await requestJson<unknown>('/api/scrobbling/now-playing', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ songId })
+  });
+}
+
+export async function submitScrobble(
+  songId: number,
+  playedAtUtc: string,
+  listenedSeconds: number
+): Promise<void> {
+  await requestJson<unknown>('/api/scrobbling/scrobble', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ songId, playedAtUtc, listenedSeconds })
+  });
 }

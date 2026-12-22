@@ -167,6 +167,8 @@ public class MusicHoarderDbContext : DbContext
     public DbSet<GraderTrialLabel> GraderTrialLabels { get; set; } = null!;
     public DbSet<DirectoryPreference> DirectoryPreferences { get; set; } = null!;
     public DbSet<SpotifySettings> SpotifySettings { get; set; } = null!;
+    public DbSet<UserScrobbleSettings> UserScrobbleSettings { get; set; } = null!;
+    public DbSet<ScrobbleOutboxItem> ScrobbleOutboxItems { get; set; } = null!;
     public DbSet<SpotifyTrackLibraryMatch> SpotifyTrackLibraryMatches { get; set; } = null!;
     public DbSet<SpotifyLikeMirror> SpotifyLikeMirrors { get; set; } = null!;
     public DbSet<WishlistSource> WishlistSources { get; set; } = null!;
@@ -594,6 +596,31 @@ public class MusicHoarderDbContext : DbContext
             }
 
             entity.HasQueryFilter(s => !hasUser || s.OwnerUserId == FilterUserId);
+        });
+
+        modelBuilder.Entity<UserScrobbleSettings>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => e.OwnerUserId).IsUnique();
+
+            if (_secretProtector is not null)
+            {
+                var protectedString = new ProtectedStringConverter(_secretProtector);
+                entity.Property(e => e.LastFmSessionKey).HasConversion(protectedString);
+                entity.Property(e => e.ListenBrainzToken).HasConversion(protectedString);
+            }
+
+            entity.HasQueryFilter(s => !hasUser || s.OwnerUserId == FilterUserId);
+        });
+
+        modelBuilder.Entity<ScrobbleOutboxItem>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => new { e.Status, e.NextAttemptAtUtc });
+            entity.HasIndex(e => new { e.UserId, e.Status, e.CreatedAtUtc });
+            entity.HasIndex(e => new { e.UserId, e.Provider, e.Status });
+
+            entity.HasQueryFilter(e => !hasUser || e.UserId == FilterUserId);
         });
 
         // Instance-wide, like RuntimeSettings: no owner, so no query filter.

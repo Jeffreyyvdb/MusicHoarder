@@ -59,12 +59,20 @@ import {
   watchForWake,
   type WakeGuard
 } from '#lib/wake-guard.ts';
+import { ScrobbleTracker } from '#lib/stores/scrobble-tracker.ts';
 
 export type { PlaybackStatus };
 
+const scrobbleTracker = new ScrobbleTracker();
+
 type PlayerApiClient = Pick<
   typeof import('#lib/api-client.ts'),
-  'ApiError' | 'fetchRadio' | 'reportSongPlayed' | 'resolveCatalogFullSong'
+  | 'ApiError'
+  | 'fetchRadio'
+  | 'reportScrobbleNowPlaying'
+  | 'reportSongPlayed'
+  | 'resolveCatalogFullSong'
+  | 'submitScrobble'
 >;
 type PlayerSongsStore = (typeof import('#lib/stores/songs.svelte.ts'))['songsStore'];
 
@@ -1021,6 +1029,17 @@ function ensureAudioEl(): PlayerAudio | null {
     if (trackRetries > 0 && lastPlayedPosition > retriedFrom + RETRY_BUDGET_RESET_S) {
       trackRetries = 0;
     }
+    if (currentSong && !isCatalogSong(currentSong)) {
+      const qualified = scrobbleTracker.recordProgress(
+        currentSong.id,
+        el.currentTime,
+        el.duration,
+        !el.paused && !el.error
+      );
+      if (qualified) {
+        dispatchScrobble(qualified.songId, qualified.playedAtUtc, qualified.listenedSeconds);
+      }
+    }
   });
   el.addEventListener('playing', () => {
     sourceHasPlayed = true;
@@ -1313,7 +1332,13 @@ function dropPendingLoad() {
  * and the songs store shows it once the track is under way.
  */
 function reportPlay(song: PlayerSong) {
-  if (isCatalogSong(song)) return;
+  if (isCatalogSong(song)) {
+    scrobbleTracker.reset();
+    return;
+  }
+  if (scrobbleTracker.startTrack(song.id, 0)) {
+    dispatchNowPlaying(song.id);
+  }
   if (cachedSongsStore && cachedPlayerApi) {
     cachedSongsStore.notePlayed(song.id);
     void cachedPlayerApi.reportSongPlayed(song.id).catch(() => {});
@@ -1324,6 +1349,18 @@ function reportPlay(song: PlayerSong) {
       songsStore.notePlayed(song.id);
       return api.reportSongPlayed(song.id);
     })
+    .catch(() => {});
+}
+
+function dispatchNowPlaying(songId: number) {
+  void loadPlayerApi()
+    .then((api) => api.reportScrobbleNowPlaying?.(songId))
+    .catch(() => {});
+}
+
+function dispatchScrobble(songId: number, playedAtUtc: string, listenedSeconds: number) {
+  void loadPlayerApi()
+    .then((api) => api.submitScrobble?.(songId, playedAtUtc, listenedSeconds))
     .catch(() => {});
 }
 
