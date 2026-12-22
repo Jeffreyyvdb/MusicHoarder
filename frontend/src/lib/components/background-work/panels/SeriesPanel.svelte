@@ -193,9 +193,9 @@
               {#each readout.rows as row, i (row.key)}
                 <li class="flex items-center gap-1.5 whitespace-nowrap">
                   <Swatch fill={fills[i]} tone={panel.series[i].tone} />
-                  <span class="text-footnote font-semibold tabular-nums md:text-xs"
-                    >{row.value}</span
-                  >
+                  <span class="text-footnote font-semibold tabular-nums md:text-xs">
+                    {row.value}
+                  </span>
                   <span class="text-footnote text-muted-foreground md:text-xs">{row.label}</span>
                 </li>
               {/each}

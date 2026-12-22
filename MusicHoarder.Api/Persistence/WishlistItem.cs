@@ -361,15 +361,16 @@ public class WishlistItem
     }
 
     /// <summary>
-    /// No provider could be reached (the preferred one was down and nothing after it produced a file):
-    /// nothing was tried against the track, so the attempt count is untouched and the row simply waits
-    /// one base delay. An outage of any length can therefore never park an item.
+    /// The preferred provider was down and nothing after it produced a file: that provider never tried
+    /// the track, so the attempt count is untouched and the row waits as long as it would after
+    /// <paramref name="backoffAttempt"/> counted attempts (1 is one base delay). An outage of any length
+    /// can therefore never park an item.
     /// </summary>
-    public void Defer(string provider, string? error, int retryBaseMinutes, DateTime now)
+    public void Defer(string provider, string? error, int retryBaseMinutes, int backoffAttempt, DateTime now)
     {
         Status = WishlistItemStatus.Failed;
         LastError = $"{provider} unavailable: {error ?? "unreachable"}";
-        NextAttemptAtUtc = now + TimeSpan.FromMinutes(retryBaseMinutes);
+        NextAttemptAtUtc = now + Backoff(retryBaseMinutes, backoffAttempt);
         UpdatedAtUtc = now;
     }
 

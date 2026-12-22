@@ -91,6 +91,53 @@ public class SpotifyApiServiceTests
     }
 
     [Fact]
+    public async Task GetLikedSongs_ExtractsIsrcAndFallsBackToFirstValidAlbumArt()
+    {
+        await using var db = CreateDb();
+        SeedConnectedSettings(db);
+
+        var json = """
+        {
+            "total": 1,
+            "items": [
+                {
+                    "added_at": "2024-04-10T08:15:00Z",
+                    "track": {
+                        "id": "track-isrc",
+                        "name": "Fallback Art Song",
+                        "duration_ms": 245000,
+                        "artists": [{"name": "Artist One"}],
+                        "album": {
+                            "name": "Fallback Album",
+                            "images": [
+                                {"url": null, "height": 640, "width": 640},
+                                {"url": "https://img.spotify.com/fallback-300.jpg", "height": 300, "width": 300},
+                                {"url": "https://img.spotify.com/fallback-64.jpg", "height": 64, "width": 64}
+                            ]
+                        },
+                        "external_ids": {"isrc": "USRC17607839"}
+                    }
+                }
+            ]
+        }
+        """;
+
+        var handler = new FakeHttpHandler(HttpStatusCode.OK, json);
+        var service = CreateService(db, handler);
+
+        var result = await service.GetLikedSongsAsync(0, 50);
+
+        var item = Assert.Single(result.Items);
+        Assert.Equal("track-isrc", item.SpotifyId);
+        Assert.Equal("Fallback Art Song", item.Title);
+        Assert.Equal("Artist One", item.Artist);
+        Assert.Equal("Fallback Album", item.Album);
+        Assert.Equal("https://img.spotify.com/fallback-300.jpg", item.AlbumArt);
+        Assert.Equal(245000, item.DurationMs);
+        Assert.Equal("USRC17607839", item.Isrc);
+    }
+
+    [Fact]
     public async Task GetLikedSongs_ClampsLimitTo50()
     {
         await using var db = CreateDb();

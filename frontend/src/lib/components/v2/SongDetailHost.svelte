@@ -543,9 +543,9 @@
                   Couldn’t load this song.
                 </p>
                 <div class="flex gap-3">
-                  <Button variant="gray" size="pill" onclick={() => songDetail.close()}
-                    >Close</Button
-                  >
+                  <Button variant="gray" size="pill" onclick={() => songDetail.close()}>
+                    Close
+                  </Button>
                   <Button variant="gray" size="pill" onclick={retry}>Retry</Button>
                 </div>
               </div>

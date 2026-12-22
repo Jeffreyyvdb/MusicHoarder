@@ -111,6 +111,25 @@ public class StreamingFlacDownloadProviderTests : IDisposable
     }
 
     [Fact]
+    public async Task SessionOutage_ReturnsUnavailable_SoChainFallsThrough()
+    {
+        // The sidecar is up, but the gateway behind it refuses it a session: nothing was tried
+        // against the track, exactly as when the container is down.
+        var handler = new FakeSidecarHandler
+        {
+            AcquireResponder = _ => """{"status":"unavailable","error":"provider session unavailable"}""",
+        };
+        var provider = CreateProvider(handler);
+
+        var result = await provider.DownloadAsync(Request(trackId: "abc"), default);
+
+        Assert.True(result.Unavailable);
+        Assert.True(result.FallsThrough);
+        Assert.False(result.NotFound);
+        Assert.Equal("provider session unavailable", result.Error);
+    }
+
+    [Fact]
     public async Task OtherTransportException_StaysFailed_SoChainStops()
     {
         // A reachable-but-broken sidecar (e.g. a mid-body IO error) is still a real transient failure.

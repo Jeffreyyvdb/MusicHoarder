@@ -464,6 +464,7 @@ public class ProviderRegistryTests
             ProviderModuleIds.LyricsAppleMusic,
             ProviderModuleIds.LyricsGenius,
             ProviderModuleIds.LyricsAiTranscription,
+            ProviderModuleIds.LyricsGeminiTranscription,
             ProviderModuleIds.LyricsAiTranslation,
             ProviderModuleIds.CoverSpotify,
             ProviderModuleIds.CoverArtArchive,
@@ -595,6 +596,38 @@ public class ProviderRegistryTests
             Assert.False(p.EnabledOverridden);
             Assert.False(p.PriorityOverridden);
         });
+    }
+
+    [Theory]
+    [InlineData("", "", "Gemini API key")]
+    [InlineData("", "whisper-key", "Gemini API key")]
+    [InlineData("gemini-key", "", "Whisper API key")]
+    [InlineData("gemini-key", "whisper-key", null)]
+    public async Task Gemini_transcription_is_ready_only_with_the_whisper_credentials_it_runs_behind(
+        string geminiKey, string whisperKey, string? missing)
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["MusicEnricher:SourceDirectory"] = "/tmp/mh-test-src",
+                ["MusicEnricher:DestinationDirectory"] = "/tmp/mh-test-dst",
+                ["ConnectionStrings:musichoarderdb"] = "Host=localhost;Database=unused",
+                ["LyricsTranscription:ApiKey"] = whisperKey,
+                ["LyricsTranscription:GeminiApiKey"] = geminiKey,
+            })
+            .Build());
+        services.AddLogging();
+        services.AddMusicHoarderServices();
+        await using var sp = services.BuildServiceProvider();
+
+        var readiness = await sp.GetServices<IProviderDescriptor>()
+            .Single(d => d.Id == ProviderModuleIds.LyricsGeminiTranscription)
+            .CheckReadinessAsync(CancellationToken.None);
+
+        Assert.Equal(missing is null, readiness.IsReady);
+        if (missing is not null)
+            Assert.Contains(missing, readiness.Reason, StringComparison.Ordinal);
     }
 
     [Fact]

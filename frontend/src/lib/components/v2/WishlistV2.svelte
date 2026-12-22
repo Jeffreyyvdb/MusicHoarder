@@ -1066,9 +1066,9 @@
   >
     {title}
     {#if count != null}
-      <span class="text-subheadline text-muted-foreground font-normal tabular-nums md:text-xs"
-        >{count.toLocaleString()}</span
-      >
+      <span class="text-subheadline text-muted-foreground font-normal tabular-nums md:text-xs">
+        {count.toLocaleString()}
+      </span>
     {/if}
   </h2>
 {/snippet}
@@ -1116,9 +1116,9 @@
              after the page, and the label growing then pushed Retry failed and the title aside. -->
         <span class="text-nav-sm inline-grid text-center tabular-nums">
           <span class="invisible col-start-1 row-start-1" aria-hidden="true">Downloading 000…</span>
-          <span class="col-start-1 row-start-1"
-            >{downloadingNow ? `Downloading ${progress?.downloaded ?? 0}…` : 'Download now'}</span
-          >
+          <span class="col-start-1 row-start-1">
+            {downloadingNow ? `Downloading ${progress?.downloaded ?? 0}…` : 'Download now'}
+          </span>
         </span>
       </Button>
     {/if}
@@ -1691,14 +1691,14 @@
                  row's width; the ⋯ menu is the only trailing item). -->
             {@render statusInline(item)}
           {/if}
-          <span class="min-w-0 truncate"
-            >{item.artist}{item.album ? ` · ${item.album}` : ''}{item.downloadProvider &&
+          <span class="min-w-0 truncate">
+            {item.artist}{item.album ? ` · ${item.album}` : ''}{item.downloadProvider &&
             (item.status === 'Downloaded' || songId != null)
               ? ` · via ${item.downloadProvider}`
               : ''}{item.fallbackFromProvider && item.status === 'Downloaded'
               ? ` · ${item.fallbackFromProvider} was unavailable${item.libraryBuildStatus === 'Done' ? ', upgrade pending' : ''}`
-              : ''}</span
-          >
+              : ''}
+          </span>
         </div>
         {#if (item.lastError || (admin && item.providerAttempts?.length)) && failed}
           {#if admin}
@@ -1791,12 +1791,12 @@
               </DropdownMenu.Item>
             {/if}
             {#if failed}
-              <DropdownMenu.Item onSelect={() => openSourcePicker(item)}
-                ><Search /> Pick source</DropdownMenu.Item
-              >
-              <DropdownMenu.Item onSelect={() => onRetry(item)}
-                ><RotateCw /> Retry</DropdownMenu.Item
-              >
+              <DropdownMenu.Item onSelect={() => openSourcePicker(item)}>
+                <Search /> Pick source
+              </DropdownMenu.Item>
+              <DropdownMenu.Item onSelect={() => onRetry(item)}>
+                <RotateCw /> Retry
+              </DropdownMenu.Item>
             {/if}
             {#if songId != null || failed}<DropdownMenu.Separator />{/if}
             <DropdownMenu.Item

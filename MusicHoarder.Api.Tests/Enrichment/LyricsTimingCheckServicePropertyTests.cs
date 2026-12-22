@@ -134,6 +134,7 @@ public sealed class LyricsTimingCheckServicePropertyTests : IDisposable
             monitor);
         return new LyricsTimingCheckService(
             new FixedScopeFactory(db), probe, transcriber, budget, runtimeSettings, monitor,
+            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { SourceDirectory = "/src", DestinationDirectory = "/dst" }),
             NullLogger<LyricsTimingCheckService>.Instance);
     }
 

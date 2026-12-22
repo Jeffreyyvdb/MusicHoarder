@@ -89,23 +89,27 @@
             variant="gray"
             size="default"
             class="{BIG} flex-1 md:flex-none"
-            href="/about">About</PublicButton
+            href="/about"
           >
+            About
+          </PublicButton>
           <PublicButton
             variant="gray"
             size="default"
             class="{BIG} flex-1 md:flex-none"
-            href="/contact">Contact</PublicButton
+            href="/contact"
           >
+            Contact
+          </PublicButton>
         </div>
       {:else}
         <PublicButton size="default" class={BIG} onclick={() => location.reload()}>
           <RefreshCw class="size-5 md:size-4" />
           Retry
         </PublicButton>
-        <PublicButton variant="gray" size="default" class={BIG} href="/login"
-          >Sign in instead</PublicButton
-        >
+        <PublicButton variant="gray" size="default" class={BIG} href="/login">
+          Sign in instead
+        </PublicButton>
       {/if}
     </div>
 

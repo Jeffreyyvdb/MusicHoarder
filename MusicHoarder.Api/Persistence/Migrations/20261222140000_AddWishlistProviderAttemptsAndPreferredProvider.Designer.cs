@@ -3138,6 +3138,9 @@ partial class _20261222140000_AddWishlistProviderAttemptsAndPreferredProvider
                 b.Property<string>("AccessToken")
                     .HasColumnType("text");
 
+                b.Property<DateTime?>("AuthorizedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
                 b.Property<string>("ClientId")
                     .HasColumnType("text");
 
@@ -3152,6 +3155,9 @@ partial class _20261222140000_AddWishlistProviderAttemptsAndPreferredProvider
 
                 b.Property<Guid>("OwnerUserId")
                     .HasColumnType("uuid");
+
+                b.Property<DateTime?>("ReconnectNeededSinceUtc")
+                    .HasColumnType("timestamp with time zone");
 
                 b.Property<string>("RefreshToken")
                     .HasColumnType("text");

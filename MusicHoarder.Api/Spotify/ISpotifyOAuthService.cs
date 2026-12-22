@@ -16,11 +16,16 @@ public record SpotifyConnectResult(string AuthorizationUrl, string State);
 
 public record SpotifyTokenResult(bool Success, string? Error = null);
 
+/// <param name="ReconnectNeeded">Spotify ended the login; only a new authorization brings it back.</param>
+/// <param name="LoginExpiresAt">When Spotify is expected to end a working login; null when that is unknown.</param>
 public record SpotifyStatusResult(
     bool Connected,
     DateTime? ConnectedAt,
     bool HasCredentials,
     bool TokenExpired,
-    bool CanSaveLikes = false);
+    bool CanSaveLikes = false,
+    bool ReconnectNeeded = false,
+    DateTime? LoginExpiresAt = null,
+    bool LoginExpiresSoon = false);
 
 public record SpotifyCredentialsResult(string? ClientId, bool HasClientSecret);

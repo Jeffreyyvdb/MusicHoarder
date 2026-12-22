@@ -25,7 +25,7 @@ import type { RequestHandler } from './$types';
  */
 export const GET: RequestHandler = async ({ url, fetch, request }) => {
   const token = url.searchParams.get('token');
-  if (!token) throw error(400, 'Missing token.');
+  if (!token) error(400, 'Missing token.');
 
   if (url.searchParams.get('client') === 'app') {
     // Prefer the origin the API baked into the link — the page's own origin can be wrong

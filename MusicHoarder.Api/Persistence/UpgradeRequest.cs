@@ -16,10 +16,10 @@ public enum UpgradeRequestStatus
     Cancelled = 7,
 
     /// <summary>
-    /// Terminal, but only because a provider could not be reached (down / mid-redeploy) and nothing
-    /// after it had a better copy: nothing was actually searched, so the auto-sweep re-queues the song
-    /// after the short <c>MusicEnricher:QualityUpgradeDeferredRetryHours</c> instead of the long
-    /// NotFound/Failed cooldown. Appended after Cancelled — the numbers are the DB contract.
+    /// Terminal, but only because a provider was out of service (down, mid-redeploy, or locked out of the
+    /// service behind it) and nothing after it delivered a better copy: that provider never searched, so
+    /// the auto-sweep re-queues the song after the short
+    /// <c>MusicEnricher:QualityUpgradeDeferredRetryHours</c> instead of the long NotFound/Failed cooldown. Appended after Cancelled — the numbers are the DB contract.
     /// </summary>
     Deferred = 8,
 }

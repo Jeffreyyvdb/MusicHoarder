@@ -694,7 +694,6 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
             if (!song.IsReadyForLyricsFetch)
                 return false;
 
-            var wasBuilt = song.LibraryBuildStatus == LibraryBuildStatus.Done;
             var effectiveBefore = (song.EffectiveSyncedLyrics, song.EffectivePlainLyrics);
 
             if (failure is not null)
@@ -726,8 +725,8 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
 
             // Re-tagged in this same save, before the rebuild interceptor sees the lyrics change, so the
             // destination path the re-tag keeps is the real one.
-            if (retagIfBuilt && wasBuilt && (song.EffectiveSyncedLyrics, song.EffectivePlainLyrics) != effectiveBefore)
-                song.RequeueForRetag();
+            if (retagIfBuilt && (song.EffectiveSyncedLyrics, song.EffectivePlainLyrics) != effectiveBefore)
+                song.RequeueForLyricsRetag(_options.Value.StorageMode);
             return true;
         }, ct);
     }
@@ -782,7 +781,6 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
             if (!song.IsLyricsRecheckCandidate)
                 return false;
 
-            var wasBuilt = song.LibraryBuildStatus == LibraryBuildStatus.Done;
             improved = result is not null
                 && song.TryApplyLyricsUpgrade(
                     result.SyncedLyrics, result.PlainLyrics, result.IsInstrumental, result.LrclibId, result.DurationSeconds,
@@ -801,8 +799,8 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
 
             RecordLyricsAttempt(song, attemptedAt);
 
-            if (improved && wasBuilt)
-                song.RequeueForRetag();
+            if (improved)
+                song.RequeueForLyricsRetag(_options.Value.StorageMode);
             return true;
         }, ct);
         return improved;

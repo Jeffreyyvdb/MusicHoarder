@@ -227,9 +227,9 @@
      grey badge with the success glyph in the tint — the app's one way of saying "done". -->
 {#snippet confidenceBadge(g: DuplicateGroup)}
   {#if g.confidence === 'confirmed'}
-    <Badge variant="secondary"
-      ><CircleCheck class="text-primary" aria-hidden="true" />Confirmed</Badge
-    >
+    <Badge variant="secondary">
+      <CircleCheck class="text-primary" aria-hidden="true" />Confirmed
+    </Badge>
   {:else}
     <Badge variant="warning">Suspected</Badge>
   {/if}
@@ -466,9 +466,9 @@
                   ></span>
                   {keeper ? 'Recommended keep' : 'Duplicate copy'}
                   {#if m.isPinned}
-                    <span class="text-primary inline-flex items-center gap-0.5"
-                      ><Pin class="size-3" aria-hidden="true" /> pinned</span
-                    >
+                    <span class="text-primary inline-flex items-center gap-0.5">
+                      <Pin class="size-3" aria-hidden="true" /> pinned
+                    </span>
                   {/if}
                 </div>
                 {#if !keeper}
@@ -489,9 +489,9 @@
               {#if reasonChips(m).length > 0}
                 <div class="mt-2 flex flex-wrap gap-1">
                   {#each reasonChips(m) as chip, chipIdx (chipIdx)}
-                    <span class="bg-muted text-foreground text-nav-xs rounded-sm px-1.5 py-px"
-                      >{chip}</span
-                    >
+                    <span class="bg-muted text-foreground text-nav-xs rounded-sm px-1.5 py-px">
+                      {chip}
+                    </span>
                   {/each}
                 </div>
               {/if}

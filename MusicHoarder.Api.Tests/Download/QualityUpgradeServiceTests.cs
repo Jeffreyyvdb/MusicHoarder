@@ -94,6 +94,26 @@ public class QualityUpgradeServiceTests : IDisposable
         Assert.StartsWith("spotiflac unavailable", request.Error);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Process_UnavailableThenLaterProviderFails_MarksDeferred(bool throws)
+    {
+        // The preferred provider was never asked, so the song must not wait out the 30-day cooldown
+        // because the one after it had a bad moment.
+        await using var db = CreateDbContext();
+        await SeedSongWithQueuedRequest(db);
+        var first = new FakeUpgradeProvider("spotiflac", DownloadResult.ProviderUnavailable("provider session unavailable"));
+        var second = new FakeUpgradeProvider("slskd", DownloadResult.Failed("search timed out")) { Throws = throws };
+
+        await CreateService(db, ["spotiflac", "slskd"], first, second).ProcessRequestAsync(1, default);
+
+        Assert.Equal(1, second.Calls);
+        var request = await db.UpgradeRequests.SingleAsync();
+        Assert.Equal(UpgradeRequestStatus.Deferred, request.Status);
+        Assert.StartsWith("spotiflac unavailable", request.Error);
+    }
+
     [Fact]
     public async Task Process_AllMissing_MarksNotFound()
     {
@@ -266,11 +286,14 @@ public class QualityUpgradeServiceTests : IDisposable
         public string Name => name;
         public bool RequiresStreamingIdentity { get; init; }
         public bool CanUpgradeResult { get; init; } = true;
+        public bool Throws { get; init; }
         public int Calls { get; private set; }
         public bool CanUpgrade(UpgradeFloor floor) => CanUpgradeResult;
         public Task<DownloadResult> DownloadBetterAsync(DownloadRequest req, UpgradeFloor floor, CancellationToken ct)
         {
             Calls++;
+            if (Throws)
+                throw new InvalidOperationException(result.Error);
             return Task.FromResult(result);
         }
     }

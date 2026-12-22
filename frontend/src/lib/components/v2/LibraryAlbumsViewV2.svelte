@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { page } from '$app/state';
-  import { Disc3, Search } from '@lucide/svelte';
+  import { Disc3 } from '@lucide/svelte';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { createAsyncResource } from '#lib/async-resource.svelte.ts';
@@ -11,8 +11,9 @@
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import LibraryAlbumsGridV2 from '#lib/components/v2/LibraryAlbumsGridV2.svelte';
   import LibraryAlbumsMenuV2 from '#lib/components/v2/LibraryAlbumsMenuV2.svelte';
+  import LibraryLoadErrorV2 from '#lib/components/v2/LibraryLoadErrorV2.svelte';
+  import LibrarySearchEmptyStateV2 from '#lib/components/v2/LibrarySearchEmptyStateV2.svelte';
   import YourLibraryV2 from '#lib/components/v2/YourLibraryV2.svelte';
-  import { replaceUrl } from '#lib/navigation/replace-url.ts';
   import {
     buildArtistGroups,
     fetchAlbumCanonicalStatuses,
@@ -31,8 +32,11 @@
   import { isAdmin } from '#lib/auth/capabilities.ts';
   import {
     albumHref,
+    clearBrowseFilter,
     createEmptyLibraryController,
+    createLibrarySearchQuery,
     createUnreleasedFilter,
+    formatLibraryDesktopMeta,
     formatSharedBySuffix,
     sessionGet,
     sessionSet,
@@ -70,23 +74,12 @@
     compact ? undefined : tabMemory.backTarget(page.url, page.data.user)
   );
 
-  function clearBrowseFilter() {
-    const url = new URL(page.url.href);
-    url.searchParams.delete('year');
-    url.searchParams.delete('artist');
-    void replaceUrl(url.pathname + url.search);
-  }
-
-  let query = $state(untrack(() => sessionGet('mh-lib-search:albums')) ?? '');
-  $effect(() => {
-    sessionSet('mh-lib-search:albums', query);
-  });
+  const search = createLibrarySearchQuery('albums');
 
   let gridViewport = $state<HTMLElement | null>(null);
   useGridScrollRestoration(() => gridViewport);
 
   // ── derivations ─────────────────────────────────────────────────────────────
-  const builtSongs = $derived(songsStore.builtSongs);
   const unreleased = createUnreleasedFilter();
 
   // Grouping is the server's, so a card can span two destination folders that disagree about the
@@ -194,7 +187,7 @@
   const albumSearchCache = new WeakMap<AlbumSummary, SearchEntry<AlbumSummary>>();
   const filteredAlbums = $derived.by(() =>
     sortAlbums(
-      filterRowsBySearch(scopedAlbums, query, (a) => [a.title, a.artist], albumSearchCache),
+      filterRowsBySearch(scopedAlbums, search.value, (a) => [a.title, a.artist], albumSearchCache),
       albumSort
     )
   );
@@ -222,10 +215,6 @@
       ? songsStore.leadArtistGroups.length
       : buildArtistGroups(unreleased.releaseScoped, { primaryOnly: true }).length
   );
-  const enrichedPct = $derived.by(() => {
-    if (builtSongs.length === 0) return null;
-    return (builtSongs.length / Math.max(1, songCount)) * 100;
-  });
   const sharedBySuffix = $derived(formatSharedBySuffix(songsStore.grantors));
 
   const toolbarMeta = $derived.by(() => {
@@ -234,9 +223,14 @@
       const year = browse && !browse.artist ? `${browseFilterLabel(browse)} · ` : '';
       return `${year}${formatCount(filteredAlbums.length, 'album')}${sharedBySuffix}`;
     }
-    const enriched =
-      !isFriend && enrichedPct != null ? ` · ${enrichedPct.toFixed(1)}% enriched` : '';
-    return `${formatCount(totalTracks, 'track')} · ${formatCount(artistCount, 'artist')}${enriched}${sharedBySuffix}`;
+    return formatLibraryDesktopMeta({
+      trackCount: totalTracks,
+      artistCount,
+      builtSongCount: songsStore.builtSongs.length,
+      songCount,
+      isFriend,
+      sharedBySuffix
+    });
   });
 
   const gridMatches = $derived.by(() => {
@@ -247,7 +241,7 @@
 
   useSearchStatusAnnouncer({
     channel: 'library-albums-search',
-    query: () => query,
+    query: () => search.value,
     shown: () => filteredAlbums.length,
     total: () => scopedAlbums.length,
     singular: 'album',
@@ -259,7 +253,7 @@
 </script>
 
 {#snippet searchField()}
-  <SearchField bind:value={query} label="Search albums" />
+  <SearchField bind:value={search.value} label="Search albums" />
 {/snippet}
 
 {#snippet albumsEmpty()}
@@ -271,17 +265,12 @@
       retrying={albumFilterResource.isRetrying}
       onRetry={() => void albumFilterResource.retry()}
     />
-  {:else if query.trim()}
-    <EmptyState
-      role={null}
-      icon={Search}
-      title={`No results for “${query.trim()}”`}
-      hint={unreleased.active
-        ? 'Nothing matches both the search and the filters.'
-        : 'Check the spelling or try another search.'}
-      action={unreleased.active
-        ? { label: 'Clear filters', onclick: () => (unreleased.only = false) }
-        : { label: 'Clear search', onclick: () => (query = '') }}
+  {:else if search.value.trim()}
+    <LibrarySearchEmptyStateV2
+      query={search.value}
+      filtersActive={unreleased.active}
+      onClearFilters={() => (unreleased.only = false)}
+      onClearSearch={() => search.clear()}
     />
   {:else if unreleased.active}
     <EmptyState
@@ -314,19 +303,12 @@
 {:else if loadError && songCount === 0}
   <!-- Nothing loaded at all: the error and Retry, whatever the URL asked for (an album link must
        not read "Album not found" when the library simply failed to load). -->
-  <ScrollArea class="min-h-0 flex-1">
-    <PageToolbarV2
-      title={albumKey ? 'Album' : (artistName ?? 'Albums')}
-      back={albumKey || isArtistView ? desktopBack : undefined}
-    />
-    <LoadErrorState
-      variant="empty"
-      title="Couldn't load your library"
-      detail="MusicHoarder couldn't reach the server. Your library is safe. Try again in a moment."
-      retrying={isLoading}
-      onRetry={() => void songsStore.loadSongs()}
-    />
-  </ScrollArea>
+  <LibraryLoadErrorV2
+    title={albumKey ? 'Album' : (artistName ?? 'Albums')}
+    back={albumKey || isArtistView ? desktopBack : undefined}
+    retrying={isLoading}
+    onRetry={() => void songsStore.loadSongs()}
+  />
 {:else if albumKey}
   <!-- Album drilldown: lazily loaded on demand while showing the exact AlbumPage loading state. -->
   <LazyOverlay

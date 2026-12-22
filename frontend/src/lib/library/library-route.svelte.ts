@@ -9,6 +9,7 @@ import {
   type GroupSummary
 } from '#lib/api-client.ts';
 import { canRequestMusic } from '#lib/auth/capabilities.ts';
+import { formatCount } from '#lib/formatters.ts';
 import {
   emptyLibraryState,
   type EmptyLibraryHandlers,
@@ -45,6 +46,37 @@ export function sessionSet(key: string, value: string): void {
   } catch {
     // best-effort; ignore quota / disabled-storage errors
   }
+}
+
+export type LibrarySearchView = 'albums' | 'artists' | 'tracks';
+
+/** Persists a library view's search input in sessionStorage under `mh-lib-search:<view>`. */
+export function createLibrarySearchQuery(view: LibrarySearchView) {
+  const key = `mh-lib-search:${view}`;
+  let value = $state(untrack(() => sessionGet(key)) ?? '');
+  $effect(() => {
+    sessionSet(key, value);
+  });
+
+  return {
+    get value() {
+      return value;
+    },
+    set value(next: string) {
+      value = next;
+    },
+    clear() {
+      value = '';
+    }
+  };
+}
+
+/** Clears `year` and `artist` browse filter query parameters in place. */
+export function clearBrowseFilter(): void {
+  const url = new URL(page.url.href);
+  url.searchParams.delete('year');
+  url.searchParams.delete('artist');
+  void replaceUrl(url.pathname + url.search);
 }
 
 /** Keeps the shared songs store live and revalidated for the lifetime of a library route. */
@@ -281,4 +313,30 @@ export function formatSharedBySuffix(
   if (names.length === 1) return ` · Shared by ${names[0]}`;
   if (names.length === 2) return ` · Shared by ${names[0]} and ${names[1]}`;
   return ` · Shared by ${names[0]} and ${names.length - 1} others`;
+}
+
+export type LibraryDesktopMetaInput = {
+  trackCount: number;
+  artistCount: number;
+  builtSongCount: number;
+  songCount: number;
+  isFriend: boolean;
+  sharedBySuffix: string;
+};
+
+/**
+ * Formats the desktop toolbar metadata line shared by Albums and Artists:
+ * track count, artist count, optional admin enrichment percentage, and shared-by suffix.
+ */
+export function formatLibraryDesktopMeta({
+  trackCount,
+  artistCount,
+  builtSongCount,
+  songCount,
+  isFriend,
+  sharedBySuffix
+}: LibraryDesktopMetaInput): string {
+  const enrichedPct = builtSongCount === 0 ? null : (builtSongCount / Math.max(1, songCount)) * 100;
+  const enriched = !isFriend && enrichedPct != null ? ` · ${enrichedPct.toFixed(1)}% enriched` : '';
+  return `${formatCount(trackCount, 'track')} · ${formatCount(artistCount, 'artist')}${enriched}${sharedBySuffix}`;
 }
