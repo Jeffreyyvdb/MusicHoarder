@@ -138,6 +138,26 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
         // identity. Independence is the whole point of consensus — so two providers now only share an
         // MBID/ISRC when each arrived at it on its own.
         var applicableProviders = ApplicableProviders(enabledProviders, song).ToList();
+
+        // Another account's song may play this same stored file, already answered for or being asked about
+        // right now. The lock lasts until this song is saved, so the next one on the file finds its answers.
+        using var fileLock = _options.Value.StorageMode == StorageMode.Hosted
+            ? await StoredFileMatches.LockFileAsync(dbContext, song, ct)
+            : null;
+        if (fileLock is not null)
+        {
+            var unasked = applicableProviders.Select(p => p.Enum).Where(p => !existingAttempts.ContainsKey(p)).ToList();
+            foreach (var match in await StoredFileMatches.FindAsync(dbContext, song, unasked, DateTime.UtcNow, ct))
+            {
+                UpsertAttempt(song, match.Provider, match.Status,
+                    matchedDataJson: match.MatchedDataJson, existingAttempts: existingAttempts,
+                    nextRetryAfterUtc: match.Status == ProviderAttemptStatus.NoMatch ? CooldownFor(ProviderAttemptStatus.NoMatch) : null,
+                    searchQuery: ProviderSearchQuery.For(match.Provider, song, _options.Value.SourceDirectory));
+                song.RecordEnrichmentAttempt();
+                anyProviderActed = true;
+            }
+        }
+
         var providersToRun = new List<(IEnrichmentProvider Provider, EnrichmentProvider Enum)>(applicableProviders.Count);
         foreach (var candidate in applicableProviders)
         {

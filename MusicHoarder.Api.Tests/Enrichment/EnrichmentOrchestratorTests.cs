@@ -9,6 +9,7 @@ using MusicHoarder.Api.Enrichment.Providers;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Providers;
+using MusicHoarder.Api.Tests.Persistence;
 
 namespace MusicHoarder.Api.Tests.Enrichment;
 
@@ -37,6 +38,126 @@ public class EnrichmentOrchestratorTests
         var attempt = Assert.Single(updated.ProviderAttempts);
         Assert.Equal(ProviderAttemptStatus.Matched, attempt.Status);
         Assert.NotNull(attempt.MatchedDataJson);
+    }
+
+    /// <summary>
+    /// A song on a stored file that another account's song already plays: what is asked again, for each way
+    /// the two can differ. The defaults agree in every way.
+    /// </summary>
+    public static TheoryData<string, StorageMode, Action<SongMetadata, SongMetadata>, bool> SongsOnOneFile => new()
+    {
+        { "same file and names", StorageMode.Hosted, (_, _) => { }, false },
+        { "the first song was edited by its owner", StorageMode.Hosted, (first, _) =>
+        {
+            first.CaptureOriginalMetadata();
+            (first.Title, first.Artist) = ("My own title", "My own artist");
+        }, false },
+        { "folder storage", StorageMode.Folders, (_, _) => { }, true },
+        { "another file", StorageMode.Hosted, (_, second) => second.AudioAssetId = 8, true },
+        { "another version by name", StorageMode.Hosted, (_, second) => second.Title += " (Live)", true },
+        { "another artist by name", StorageMode.Hosted, (_, second) => second.Artist = "Somebody Else", true },
+        { "another album by name", StorageMode.Hosted, (_, second) => second.Album = "Another Album", true },
+        { "the first song is the demo account's", StorageMode.Hosted, (first, _) => first.OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.DemoId, true },
+        { "the second song is the demo account's", StorageMode.Hosted, (_, second) => second.OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.DemoId, true },
+        { "the first song was removed", StorageMode.Hosted, (first, _) => first.SoftDelete(), true },
+    };
+
+    [Theory]
+    [MemberData(nameof(SongsOnOneFile))]
+    public async Task ProcessSong_WhenAnotherSongPlaysTheSameStoredFile_TakesOverItsProviderAnswers(
+        string because, StorageMode mode, Action<SongMetadata, SongMetadata> change, bool asksAgain)
+    {
+        await using var db = CreateDb();
+        var (first, second) = (AddPendingSong(db), AddPendingSong(db));
+        second.OwnerUserId = Guid.NewGuid();
+        first.AudioAssetId = second.AudioAssetId = 7;
+        await db.SaveChangesAsync();
+        var calls = 0;
+        var provider = new StubEnrichmentProvider("AcoustID", 100, canHandle: _ => true, enrich: _ =>
+        {
+            calls++;
+            return Task.FromResult<ProviderOutcome>(new ProviderMatched(new EnrichmentProviderResult(
+                "Artist", "Artist", "Title", 1999, null,
+                "mb-1", null, null, "acoust-1", null, "AcoustID", 0.95, [], EnrichmentStatus.Matched)));
+        });
+        var options = CreateOptions();
+        options.Value.StorageMode = mode;
+        var orchestrator = CreateOrchestratorWithProviders(db, [provider], options);
+        await orchestrator.ProcessSongAsync(first.Id);
+        change(first, second);
+        await db.SaveChangesAsync();
+
+        var outcome = await orchestrator.ProcessSongAsync(second.Id);
+
+        Assert.True((asksAgain ? 2 : 1) == calls, $"{because}: {calls} call(s)");
+        Assert.Equal(EnrichmentOutcome.Matched, outcome);
+        Assert.Equal("mb-1", second.MusicBrainzId);
+        Assert.NotEqual("My own title", second.Title);
+        Assert.NotEqual("My own artist", second.Artist);
+    }
+
+    [PostgresFact]
+    public async Task ProcessSong_TwoSongsOnOneFileAtTheSameTime_AskTheProviderOnce()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        int[] ids;
+        await using (var db = database.NewContext())
+        {
+            db.Users.Add(MusicHoarder.Api.Tests.Persistence.DownloadOwnersTests.Account(
+                MusicHoarder.Api.Tests.Auth.TestUsers.FriendId, MusicHoarder.Api.Auth.UserRole.Member, MusicHoarder.Api.Auth.Capability.DownloadMusic));
+            var (first, second) = (AddPendingSong(db), AddPendingSong(db));
+            second.OwnerUserId = MusicHoarder.Api.Tests.Auth.TestUsers.FriendId;
+            first.AudioAsset = second.AudioAsset = new AudioAsset
+            {
+                Sha256 = new string('a', 64), StoragePath = "/store/a.mp3", SizeBytes = 1, Container = "mp3",
+            };
+            await db.SaveChangesAsync();
+            ids = [first.Id, second.Id];
+        }
+        var calls = 0;
+        var provider = new StubEnrichmentProvider("AcoustID", 100, canHandle: _ => true, enrich: async _ =>
+        {
+            Interlocked.Increment(ref calls);
+            await Task.Delay(300);
+            return new ProviderMatched(new EnrichmentProviderResult(
+                "Artist", "Artist", "Title", null, null,
+                "mb-1", null, null, "acoust-1", null, "AcoustID", 0.95, [], EnrichmentStatus.Matched));
+        });
+        var options = CreateOptions();
+        options.Value.StorageMode = StorageMode.Hosted;
+        var registry = CreateProviderRegistry([provider], options.Value);
+        await using var services = new ServiceCollection().AddScoped(_ => database.NewContext()).BuildServiceProvider();
+        var orchestrator = new EnrichmentOrchestrator(
+            services.GetRequiredService<IServiceScopeFactory>(), [provider], options, TestPipelineMetrics.Create(),
+            NullLogger<EnrichmentOrchestrator>.Instance, registry,
+            CreateLyricsFetcher(registry, new NoOpLrcLibService(),
+                new StubAppleService(_ => Task.FromResult<LyricsResult?>(null)),
+                new StubGeniusService(_ => Task.FromResult<LyricsResult?>(null))));
+
+        var outcomes = await Task.WhenAll(ids.Select(id => orchestrator.ProcessSongAsync(id)));
+
+        Assert.Equal([EnrichmentOutcome.Matched, EnrichmentOutcome.Matched], outcomes);
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
+    public async Task ProcessSong_WhenAnotherSongOnTheFileWasRateLimited_AsksForItself()
+    {
+        await using var db = CreateDb();
+        var (first, second) = (AddPendingSong(db), AddPendingSong(db));
+        first.AudioAssetId = second.AudioAssetId = 7;
+        await db.SaveChangesAsync();
+        var calls = 0;
+        var provider = new StubEnrichmentProvider("AcoustID", 100, canHandle: _ => true, enrich: _ =>
+            Task.FromResult<ProviderOutcome>(++calls == 1 ? new ProviderRateLimited(TimeSpan.FromMinutes(1)) : new ProviderNoMatch()));
+        var options = CreateOptions();
+        options.Value.StorageMode = StorageMode.Hosted;
+        var orchestrator = CreateOrchestratorWithProviders(db, [provider], options);
+
+        await orchestrator.ProcessSongAsync(first.Id);
+        await orchestrator.ProcessSongAsync(second.Id);
+
+        Assert.Equal(2, calls);
     }
 
     [Fact]
