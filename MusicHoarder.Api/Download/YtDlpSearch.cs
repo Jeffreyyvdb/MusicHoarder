@@ -18,7 +18,11 @@ internal sealed record YtDlpSearchOutcome(
     MusicVideoDownloader.SearchCandidate? Picked,
     IReadOnlyList<MusicVideoDownloader.SearchCandidate> Skipped,
     int ExitCode,
-    string Stderr);
+    string Stderr,
+    IReadOnlyList<MusicVideoDownloader.SearchCandidate>? AllCandidates = null)
+{
+    public IReadOnlyList<MusicVideoDownloader.SearchCandidate> Candidates => AllCandidates ?? [];
+}
 
 /// <summary>
 /// The YouTube search the wishlist downloader and the catalog's full-song audition share, so both
@@ -35,8 +39,11 @@ internal static class YtDlpSearch
     /// asking for the label would steer YouTube toward the very edit we are avoiding. The
     /// <c>ytsearchN:</c> prefix means the value never starts with '-', so it cannot be read as a flag.
     /// </summary>
-    internal static string BuildQuery(DownloadRequest req)
+    internal static string BuildQuery(DownloadRequest req, string? queryOverride = null)
     {
+        if (!string.IsNullOrWhiteSpace(queryOverride))
+            return $"ytsearch{ResultCount}:{queryOverride.Trim()}";
+
         var title = CleanEditLabel.Strip(req.Title);
         if (title.Length == 0)
             title = req.Title.Trim();
@@ -63,27 +70,32 @@ internal static class YtDlpSearch
 
     /// <summary>Flat search (no per-video fetch) and pick. The caller logs and maps the outcome.</summary>
     internal static async Task<YtDlpSearchOutcome> RunAsync(
-        MusicEnricherOptions opts, DownloadRequest req, string? cookiesPath, CancellationToken ct, bool anonymous = false)
+        MusicEnricherOptions opts,
+        DownloadRequest req,
+        string? cookiesPath,
+        CancellationToken ct,
+        bool anonymous = false,
+        string? queryOverride = null)
     {
         var psi = YtDlpProcess.Create(opts, anonymous ? null : cookiesPath, includeThrottle: false, anonymous: anonymous);
         psi.ArgumentList.Add("--flat-playlist");
         psi.ArgumentList.Add("-J");
-        psi.ArgumentList.Add(BuildQuery(req));
+        psi.ArgumentList.Add(BuildQuery(req, queryOverride));
 
         var (exitCode, stdout, stderr) = await YtDlpProcess.RunAsync(psi, ct);
-        var candidates = MusicVideoDownloader.ParseFlatSearch(stdout);
+        var candidates = MusicVideoDownloader.ParseFlatSearch(stdout).Take(ResultCount).ToList();
 
         if (candidates.Count == 0)
         {
             var status = exitCode == 0 || YtDlpDownloadProvider.LooksLikeNoResults(stderr)
                 ? YtDlpSearchStatus.NoResults
                 : YtDlpSearchStatus.Failed;
-            return new YtDlpSearchOutcome(status, null, [], exitCode, stderr);
+            return new YtDlpSearchOutcome(status, null, [], exitCode, stderr, []);
         }
 
         var (picked, skipped) = Pick(candidates, req);
         return new YtDlpSearchOutcome(
             picked is null ? YtDlpSearchStatus.OnlyCleanEdits : YtDlpSearchStatus.Picked,
-            picked, skipped, exitCode, stderr);
+            picked, skipped, exitCode, stderr, candidates);
     }
 }

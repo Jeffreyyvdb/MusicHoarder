@@ -52,8 +52,8 @@ public static class SongsEndpoints
             .WithSummary("Generate a pronunciation guide (romanization) + English translation of this song's lyrics via LLM. Display-only; never written to file tags.")
             .WithTags("Lyrics")
             .RequireAdmin();
-        app.MapPost("/enrichment/reset", ResetEnrichmentBatch).WithName("ResetEnrichmentBatch");
-        app.MapPost("/songs/{id:int}/reset-enrichment", ResetSongEnrichment).WithName("ResetSongEnrichment");
+        app.MapPost("/enrichment/reset", ResetEnrichmentBatch).WithName("ResetEnrichmentBatch").RequireAdmin();
+        app.MapPost("/songs/{id:int}/reset-enrichment", ResetSongEnrichment).WithName("ResetSongEnrichment").RequireAdmin();
         app.MapPost("/songs/{id:int}/unlock", UnlockSong)
             .WithName("UnlockSong")
             .WithSummary("Clear a song's manual-approval lock so the pipeline can re-enrich it.")

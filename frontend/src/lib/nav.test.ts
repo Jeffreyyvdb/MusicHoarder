@@ -697,6 +697,10 @@ describe('backFor', () => {
     expect(back('/wishlist', demo)).toEqual({ label: 'Add', href: '/add' });
     expect(back('/manage', admin)).toEqual({ label: 'Home', href: '/overview' });
     expect(back('/pipeline', admin)).toEqual({ label: 'Manage', href: '/manage' });
+    expect(back('/pipeline/errors', admin)).toEqual({ label: 'Pipeline', href: '/pipeline' });
+    expect(isPathAllowedFor('/pipeline/errors', admin)).toBe(true);
+    expect(isPathAllowedFor('/pipeline/errors', demo)).toBe(false);
+    expect(isPathAllowedFor('/pipeline/errors', member)).toBe(false);
     expect(back('/playlist-sync', admin)).toEqual({ label: 'Manage', href: '/manage' });
     expect(back('/settings', admin)).toEqual({ label: 'Manage', href: '/manage' });
   });

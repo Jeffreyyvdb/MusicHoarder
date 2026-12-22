@@ -582,7 +582,12 @@ export function hiddenPathPrefixesFor(user: NavAudience): string[] {
   return [...new Set([...hiddenNavPathsFor(user), ...(isAdmin(user) ? [] : ADMIN_ONLY_PATHS)])];
 }
 
-const ADMIN_ONLY_PATHS: readonly string[] = [CATALOG_PATH, '/grader-trial', '/performance'];
+const ADMIN_ONLY_PATHS: readonly string[] = [
+  CATALOG_PATH,
+  '/grader-trial',
+  '/performance',
+  '/pipeline/errors'
+];
 
 function hiddenNavPathsFor(user: NavAudience): string[] {
   const visible = new Set(navGroupsFor(user).flatMap((g) => g.items.map((i) => i.id)));
@@ -884,6 +889,9 @@ export function backFor(url: ReadonlyURL, user: NavAudience): NavBack | null {
   }
   if (match.item && path === '/discover' && param(url, 'playlist')) return to(match.item);
   if (path === '/add' || path === '/manage') return homeBack;
+  if (under('/pipeline/errors')(url)) {
+    return { label: 'Pipeline', href: '/pipeline' };
+  }
   if (under('/grader-trial')(url) || under('/performance')(url)) {
     return { label: 'Diagnostics', href: '/settings?tab=diagnostics' };
   }
