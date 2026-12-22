@@ -6404,9 +6404,13 @@ export async function acquireArtistReleases(
   });
 }
 
-export async function searchCatalogArtists(q: string): Promise<CatalogArtist[]> {
+export async function searchCatalogArtists(
+  q: string,
+  signal?: AbortSignal
+): Promise<CatalogArtist[]> {
   const result = await requestJson<{ artists: CatalogArtist[] }>(
-    `/api/artists/search?q=${encodeURIComponent(q)}`
+    `/api/artists/search?q=${encodeURIComponent(q)}`,
+    { signal }
   );
   return result.artists;
 }

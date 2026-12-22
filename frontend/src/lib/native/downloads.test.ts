@@ -5,7 +5,6 @@ import {
   hasReadyDownload,
   openOfflineDownloads,
   parseDownloads,
-  shouldShowOfflineDownloadsBanner,
   type DownloadLibrary
 } from './downloads.ts';
 
@@ -79,58 +78,6 @@ describe('offline Downloads banner visibility', () => {
     expect(hasReadyDownload(EMPTY_DOWNLOADS)).toBe(false);
     expect(hasReadyDownload(libraryWithStates(['waiting', 'failed']))).toBe(false);
     expect(hasReadyDownload(libraryWithStates(['waiting', 'ready']))).toBe(true);
-  });
-
-  it('shows only when offline, Downloads is available, openOffline is supported, and a ready song exists', () => {
-    const readyLibrary = libraryWithStates(['ready']);
-    const waitingLibrary = libraryWithStates(['waiting']);
-
-    expect(
-      shouldShowOfflineDownloadsBanner({
-        offline: true,
-        available: true,
-        canOpenOffline: true,
-        library: readyLibrary
-      })
-    ).toBe(true);
-
-    // Dismissed when connectivity returns.
-    expect(
-      shouldShowOfflineDownloadsBanner({
-        offline: false,
-        available: true,
-        canOpenOffline: true,
-        library: readyLibrary
-      })
-    ).toBe(false);
-
-    // Hidden when Downloads is unavailable or older native binary lacks openOffline.
-    expect(
-      shouldShowOfflineDownloadsBanner({
-        offline: true,
-        available: false,
-        canOpenOffline: true,
-        library: readyLibrary
-      })
-    ).toBe(false);
-    expect(
-      shouldShowOfflineDownloadsBanner({
-        offline: true,
-        available: true,
-        canOpenOffline: false,
-        library: readyLibrary
-      })
-    ).toBe(false);
-
-    // Hidden when no song is ready yet.
-    expect(
-      shouldShowOfflineDownloadsBanner({
-        offline: true,
-        available: true,
-        canOpenOffline: true,
-        library: waitingLibrary
-      })
-    ).toBe(false);
   });
 });
 

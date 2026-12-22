@@ -8,7 +8,7 @@ using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Enrichment.Providers;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
-using MusicHoarder.Api.Settings;
+using MusicHoarder.Api.Providers;
 
 namespace MusicHoarder.Api.Tests.Enrichment;
 
@@ -2692,17 +2692,21 @@ public class EnrichmentOrchestratorTests
             NullLogger<AcoustIdEnrichmentProvider>.Instance);
 
         IEnrichmentProvider[] providerList = [acoustIdProvider];
+        var registry = CreateProviderRegistry(providerList, opts.Value);
+        var lyricsFetcher = CreateLyricsFetcher(
+            registry,
+            lrcLibService ?? new NoOpLrcLibService(),
+            new StubAppleService(_ => Task.FromResult<LyricsResult?>(null)),
+            new StubGeniusService(_ => Task.FromResult<LyricsResult?>(null)));
 
         return new EnrichmentOrchestrator(
             scopeFactory,
             providerList,
-            lrcLibService ?? new NoOpLrcLibService(),
-            new StubGeniusService(_ => Task.FromResult<LyricsResult?>(null)),
-            new StubAppleService(_ => Task.FromResult<LyricsResult?>(null)),
             opts,
-            new TestRuntimeSettingsService(opts.Value),
             TestPipelineMetrics.Create(),
-            NullLogger<EnrichmentOrchestrator>.Instance);
+            NullLogger<EnrichmentOrchestrator>.Instance,
+            registry,
+            lyricsFetcher);
     }
 
     private static EnrichmentOrchestrator CreateOrchestratorWithProviders(
@@ -2715,18 +2719,63 @@ public class EnrichmentOrchestratorTests
     {
         opts ??= CreateOptions();
         var scopeFactory = new OrchestratorScopeFactory(db);
+        var registry = CreateProviderRegistry(providerList, opts.Value);
+        var lyricsFetcher = CreateLyricsFetcher(
+            registry,
+            lrcLibService ?? new NoOpLrcLibService(),
+            appleService ?? new StubAppleService(_ => Task.FromResult<LyricsResult?>(null)),
+            geniusService ?? new StubGeniusService(_ => Task.FromResult<LyricsResult?>(null)));
 
         return new EnrichmentOrchestrator(
             scopeFactory,
             providerList,
-            lrcLibService ?? new NoOpLrcLibService(),
-            geniusService ?? new StubGeniusService(_ => Task.FromResult<LyricsResult?>(null)),
-            appleService ?? new StubAppleService(_ => Task.FromResult<LyricsResult?>(null)),
             opts,
-            new TestRuntimeSettingsService(opts.Value),
             TestPipelineMetrics.Create(),
-            NullLogger<EnrichmentOrchestrator>.Instance);
+            NullLogger<EnrichmentOrchestrator>.Instance,
+            registry,
+            lyricsFetcher);
     }
+
+    private static StaticProviderRegistry CreateProviderRegistry(
+        IEnrichmentProvider[] providers,
+        MusicEnricherOptions opts)
+    {
+        var registry = new StaticProviderRegistry()
+            .Register(ProviderModuleIds.LyricsLrcLib, ProviderCategory.Lyrics, 100, true)
+            .Register(ProviderModuleIds.LyricsAppleMusic, ProviderCategory.Lyrics, 200, opts.EnableAppleMusicLyrics)
+            .Register(ProviderModuleIds.LyricsGenius, ProviderCategory.Lyrics, 300, opts.EnableGeniusLyrics);
+
+        foreach (var provider in providers)
+        {
+            var enabled = provider.Name switch
+            {
+                "AcoustID" => opts.EnableAcoustIdProvider,
+                "MusicBrainzWeb" => opts.EnableMusicBrainzWebProvider,
+                "SpotifyAPI" => opts.EnableSpotifyApiProvider,
+                "Tracker" => opts.EnableTrackerProvider,
+                "Deezer" => opts.EnableDeezerProvider,
+                "AppleMusic" => opts.EnableAppleMusicProvider,
+                "YeTracker" => opts.EnableYeTrackerProvider,
+                _ => true,
+            };
+            registry.Register(provider.ModuleId, ProviderCategory.Enrichment, provider.Priority, enabled);
+        }
+
+        return registry;
+    }
+
+    private static LyricsFetcher CreateLyricsFetcher(
+        IProviderRegistry registry,
+        ILrcLibService lrcLibService,
+        IAppleMusicLyricsService appleService,
+        IGeniusLyricsService geniusService) =>
+        new(
+            [
+                new LrcLibLyricsProvider(lrcLibService),
+                new AppleMusicLyricsProvider(appleService),
+                new GeniusLyricsProvider(geniusService),
+            ],
+            registry);
 
     internal sealed class StubAcoustIdService(
         Func<string, Task<AcoustIdMatch?>> handler) : IAcoustIdService
@@ -2826,30 +2875,5 @@ public class EnrichmentOrchestratorTests
             if (serviceType == typeof(MusicHoarderDbContext)) return db;
             return null;
         }
-    }
-
-    private sealed class TestRuntimeSettingsService : IRuntimeSettingsService
-    {
-        private readonly EffectiveSettings _effective;
-
-        public TestRuntimeSettingsService(MusicEnricherOptions opts)
-        {
-            _effective = new EffectiveSettings(
-                opts.EnableAcoustIdProvider,
-                opts.EnableMusicBrainzWebProvider,
-                opts.EnableSpotifyApiProvider,
-                opts.EnableTrackerProvider,
-                opts.EnableDeezerProvider,
-                opts.EnableAppleMusicProvider,
-                QualityGradingEnabled: true,
-                AutoDownloadWishlist: opts.AutoDownloadWishlist,
-                AlbumCompletionEnabled: opts.EnableAlbumCompletion,
-                ReleaseStagedSourcesEnabled: opts.ReleaseStagedSourcesAfterBuild,
-                UpdatedAtUtc: null);
-        }
-
-        public Task<EffectiveSettings> GetAsync(CancellationToken ct = default) => Task.FromResult(_effective);
-
-        public Task<EffectiveSettings> UpdateAsync(RuntimeSettingsUpdate update, CancellationToken ct = default) => Task.FromResult(_effective);
     }
 }

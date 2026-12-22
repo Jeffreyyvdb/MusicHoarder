@@ -50,6 +50,20 @@ public struct DownloadSnapshot: Equatable, Sendable {
     }
 }
 
+/// Lightweight lookup tables copied on structural store changes without materializing
+/// `Array(manifest.songs.values)`.
+public struct DownloadLookupIndex: Equatable, Sendable {
+    public let owner: String
+    public let readyAudioByURL: [String: URL]
+    public let artByCoverURL: [String: URL]
+
+    public init(owner: String, readyAudioByURL: [String: URL], artByCoverURL: [String: URL]) {
+        self.owner = owner
+        self.readyAudioByURL = readyAudioByURL
+        self.artByCoverURL = artByCoverURL
+    }
+}
+
 /// Where one account's downloads are kept. The only type that knows a path or a file name.
 ///
 ///     <Application Support>/downloads/<owner>/manifest.json
@@ -207,6 +221,15 @@ public final class DownloadStore {
             missing.insert(cover)
         }
         return missing
+    }
+
+    /// Returns the current lookup maps without materializing `Array(manifest.songs.values)`.
+    public func lookupIndex() -> DownloadLookupIndex {
+        DownloadLookupIndex(
+            owner: owner,
+            readyAudioByURL: readyAudioByURL,
+            artByCoverURL: artByCoverURL
+        )
     }
 
     /// Builds an immutable snapshot for O(1) main-thread reads without scanning songs/collections
