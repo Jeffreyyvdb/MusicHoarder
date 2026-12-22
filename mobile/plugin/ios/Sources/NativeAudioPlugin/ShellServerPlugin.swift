@@ -143,7 +143,8 @@ public class ShellServerPlugin: CAPPlugin, CAPBridgedPlugin {
         if let port = url.port, port <= 0 || port > 65535 { return nil }
         var parts = URLComponents()
         parts.scheme = scheme
-        parts.host = host
+        // `URL.host` gives an IPv6 address without the brackets that `URLComponents` needs.
+        parts.host = host.contains(":") ? "[\(host)]" : host
         parts.port = url.port
         return parts.url
     }
