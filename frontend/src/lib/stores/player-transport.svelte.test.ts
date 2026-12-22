@@ -35,10 +35,15 @@ class FakeAudio {
   playbackRate = 1;
   defaultPlaybackRate = 1;
   preservesPitch = true;
+  loop = false;
   preload = '';
+  readyState = 4;
   private listeners = new Map<string, ((e: Event) => void)[]>();
   addEventListener(type: string, fn: (e: Event) => void) {
     this.listeners.set(type, [...(this.listeners.get(type) ?? []), fn]);
+  }
+  emit(type: string) {
+    for (const fn of this.listeners.get(type) ?? []) fn(new Event(type));
   }
   setAttribute() {}
   removeAttribute() {}
@@ -438,5 +443,100 @@ describe('trackStep', () => {
     await player.playSong(QUEUE[0], QUEUE, 0);
     expect(player.currentSong?.id).toBe(1);
     expect(player.trackStep).toBe('swap');
+  });
+});
+
+describe('repeat mode', () => {
+  it('cycles off -> all -> one -> off only while a local queue is loaded', async () => {
+    const player = await freshStore();
+    expect(player.repeat).toBe('off');
+    expect(player.repeatAvailable).toBe(false);
+    player.cycleRepeat();
+    expect(player.repeat).toBe('off');
+
+    await player.startQueue(QUEUE, 0);
+    expect(player.repeatAvailable).toBe(true);
+    player.cycleRepeat();
+    expect(player.repeat).toBe('all');
+    player.cycleRepeat();
+    expect(player.repeat).toBe('one');
+    player.cycleRepeat();
+    expect(player.repeat).toBe('off');
+  });
+
+  it('loops the current track in place on Repeat One while keeping manual Next working', async () => {
+    const player = await freshStore();
+    const { reportSongPlayed } = await import('#lib/api-client.ts');
+    const reportMock = vi.mocked(reportSongPlayed);
+    await player.startQueue(QUEUE, 0);
+    await settle();
+    reportMock.mockClear();
+
+    player.cycleRepeat(); // all
+    player.cycleRepeat(); // one
+    expect(player.repeat).toBe('one');
+
+    // Simulate natural loop back to 0:00 via audio element events.
+    audio.emit('playing');
+    audio.currentTime = 180;
+    audio.emit('timeupdate');
+    audio.currentTime = 0;
+    audio.emit('seeking');
+    await settle();
+
+    expect(player.currentSong?.id).toBe(1);
+    expect(audio.paused).toBe(false);
+    expect(player.currentTime).toBe(0);
+    expect(reportMock).toHaveBeenCalledExactlyOnceWith(1);
+
+    // Manual Next still advances during Repeat One.
+    player.playNext();
+    await settle();
+    expect(player.currentSong?.id).toBe(2);
+    expect(player.repeat).toBe('one');
+  });
+
+  it('wraps to index 0 at the queue tail on Repeat All without calling radio', async () => {
+    const player = await freshStore();
+    const { fetchRadio } = await import('#lib/api-client.ts');
+    const radioMock = vi.mocked(fetchRadio);
+    await player.startQueue(QUEUE, 2);
+    await settle();
+    radioMock.mockClear();
+
+    player.cycleRepeat(); // all
+    expect(player.repeat).toBe('all');
+    expect(player.hasNext).toBe(true);
+    expect(player.previewStep('next')?.id).toBe(1);
+
+    player.playNext();
+    await settle();
+
+    expect(player.currentSong?.id).toBe(1);
+    expect(radioMock).not.toHaveBeenCalled();
+  });
+
+  it('suppresses radio prefetch while Repeat All or Repeat One is active', async () => {
+    const player = await freshStore();
+    const { fetchRadio } = await import('#lib/api-client.ts');
+    const radioMock = vi.mocked(fetchRadio);
+    await player.startQueue(QUEUE, 0);
+    await settle();
+    radioMock.mockClear();
+
+    player.cycleRepeat(); // all
+    player.playNext(); // index 1 -> near tail
+    await settle();
+    expect(radioMock).not.toHaveBeenCalled();
+
+    player.cycleRepeat(); // one
+    player.playNext(); // index 2 -> at tail
+    await settle();
+    expect(radioMock).not.toHaveBeenCalled();
+
+    // Returning to Repeat Off resumes radio prefetch at the tail.
+    player.cycleRepeat(); // off
+    await settle();
+    expect(radioMock).toHaveBeenCalledTimes(1);
   });
 });

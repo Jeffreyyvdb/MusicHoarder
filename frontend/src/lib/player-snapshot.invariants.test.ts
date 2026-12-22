@@ -127,6 +127,7 @@ function* snapshots(): Generator<PlaybackSnapshot> {
         radioSeedId,
         radioExhausted: (flags & 2) !== 0,
         shuffle: (flags & 4) !== 0,
+        repeat: 'off',
         ...(queued ? { queued } : {}),
         miniPlayerDismissed: (flags & 8) !== 0,
         savedAt: 1_790_000_000_000
@@ -175,6 +176,7 @@ describe('player-snapshot round trip', () => {
         radioSeedId: null,
         radioExhausted: false,
         shuffle: false,
+        repeat: 'off',
         miniPlayerDismissed: false,
         savedAt: 0
       };
@@ -196,6 +198,7 @@ describe('player-snapshot round trip', () => {
       radioSeedId: null,
       radioExhausted: false,
       shuffle: true,
+      repeat: 'off',
       miniPlayerDismissed: false,
       savedAt: 0
     };
@@ -239,6 +242,7 @@ const base = (queue: PlayerSong[], position: number): PlaybackSnapshot => ({
   radioSeedId: null,
   radioExhausted: false,
   shuffle: false,
+  repeat: 'off',
   miniPlayerDismissed: false,
   savedAt: 0
 });
