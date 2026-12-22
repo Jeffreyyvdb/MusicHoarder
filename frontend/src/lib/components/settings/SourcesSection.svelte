@@ -50,6 +50,7 @@
     type SyncStatus
   } from '#lib/api-client.ts';
   import { formatDate, formatFileSize } from '#lib/formatters.ts';
+  import { spotifyLoginNotice } from '#lib/spotify-login.ts';
   import { toast } from 'svelte-sonner';
   import { Check, CircleCheck, Copy, Loader2 } from '@lucide/svelte';
 
@@ -511,7 +512,14 @@
     try {
       await disconnectSpotify();
       spotifyStatus = spotifyStatus
-        ? { ...spotifyStatus, connected: false, connectedAt: null }
+        ? {
+            ...spotifyStatus,
+            connected: false,
+            connectedAt: null,
+            reconnectNeeded: false,
+            loginExpiresAt: null,
+            loginExpiresSoon: false
+          }
         : spotifyStatus;
       settingsState.sources.spotifyStatus = spotifyStatus;
     } catch (err) {
@@ -525,16 +533,25 @@
       : 'http://127.0.0.1:5142/api/spotify/callback'
   );
 
+  const spotifyNotice = $derived(spotifyLoginNotice(spotifyStatus));
+  // A login to renew, rather than a first connection to make.
+  const spotifyReconnect = $derived(
+    spotifyStatus?.reconnectNeeded ||
+      (spotifyStatus?.connected && (spotifyNotice !== null || !spotifyStatus.canSaveLikes))
+  );
+
   const spotifyValue = $derived(
     spotifyStatus?.connected
       ? 'Connected'
-      : savedCredentials?.hasClientSecret
-        ? 'Credentials set'
-        : demo
-          ? 'Hidden in the demo'
-          : admin && !spotifyLoaded
-            ? 'Loading…'
-            : 'Not configured'
+      : spotifyStatus?.reconnectNeeded
+        ? 'Reconnect needed'
+        : savedCredentials?.hasClientSecret
+          ? 'Credentials set'
+          : demo
+            ? 'Hidden in the demo'
+            : admin && !spotifyLoaded
+              ? 'Loading…'
+              : 'Not configured'
   );
 
   // A failed copy says so (plain-http LAN hosts have no async clipboard); the text is selectable.
@@ -628,12 +645,17 @@
       {#if spotifyError}
         <StatusLine id={spotifyErrorId} tone="error">{spotifyError}</StatusLine>
       {/if}
+      {#if spotifyStatus?.reconnectNeeded}
+        <StatusLine tone="error">{spotifyNotice}</StatusLine>
+      {:else if spotifyNotice}
+        <p>{spotifyNotice}</p>
+      {/if}
       <p>Pulls liked songs, playlists and release metadata. Audio is never streamed.</p>
       {#if spotifyStatus?.connected && !spotifyStatus.canSaveLikes}
         <p>Reconnect Spotify so songs you like here can be saved to your Spotify Liked Songs.</p>
       {/if}
       <!-- Open until Spotify is connected: the steps are what someone setting it up needs. -->
-      <details open={!spotifyStatus?.connected}>
+      <details open={!spotifyStatus?.connected && !spotifyStatus?.reconnectNeeded}>
         <summary class={SUMMARY}>How to get Spotify API credentials</summary>
         <ol class="list-inside list-decimal space-y-1">
           <li>
@@ -791,10 +813,15 @@
       disabled={!admin || !drafts.clientId.trim() || !drafts.clientSecret.trim()}
       busy={isSaving}
     />
-    {#if spotifyStatus?.connected && !spotifyStatus.canSaveLikes}
-      <ActionRow label="Reconnect Spotify" onclick={handleConnectSpotify} busy={isConnecting} />
+    {#if spotifyReconnect}
+      <ActionRow
+        label="Reconnect Spotify"
+        onclick={handleConnectSpotify}
+        disabled={!savedCredentials?.hasClientSecret || spotifyFailed}
+        busy={isConnecting}
+      />
     {/if}
-    {#if spotifyStatus?.connected}
+    {#if spotifyStatus?.connected || spotifyStatus?.reconnectNeeded}
       <ActionRow label="Disconnect Spotify…" onclick={() => (disconnectOpen = true)} destructive />
     {:else}
       <ActionRow

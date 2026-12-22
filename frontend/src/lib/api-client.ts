@@ -4075,6 +4075,11 @@ export interface SpotifyStatusResponse {
   tokenExpired: boolean;
   /** Connected with the permission to save to Liked Songs; false until a connection made before that scope existed is redone. */
   canSaveLikes: boolean;
+  /** Spotify ended the login: not connected, and only a new authorization brings it back. */
+  reconnectNeeded: boolean;
+  /** When Spotify is expected to end a working login; null when that is unknown. */
+  loginExpiresAt?: string | null;
+  loginExpiresSoon: boolean;
 }
 
 export interface SpotifyConnectResponse {
@@ -4843,6 +4848,8 @@ export interface PlaylistCollection {
 
 export interface PlaylistCollectionsResponse {
   spotifyConnected: boolean;
+  /** Not connected because Spotify ended the login, rather than never set up. */
+  spotifyReconnectNeeded: boolean;
   spotifyError?: string | null;
   collections: PlaylistCollection[];
 }
