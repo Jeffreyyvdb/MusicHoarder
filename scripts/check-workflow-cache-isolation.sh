@@ -27,8 +27,9 @@
 #        `push` on `refs/heads/main` (or `github.event_name != 'pull_request'`).
 #      - `actions/cache` (not `actions/cache/restore`) must not be ungated; on `push` + `pull_request`
 #        workflows it must gate out `pull_request` (e.g. `github.event_name == 'push' && github.ref == 'refs/heads/main'`).
-#      - `docker/build-push-action` `cache-to` must be omitted/empty or gated so PRs do not perform
-#        ungated cache writes (and `push` + `pull_request` workflows only export caches on `main`).
+#      - `docker/build-push-action` `cache-to` must be omitted/empty or gated on `push` to
+#        `refs/heads/main` (or a non-`pull_request` `if:`) so `pull_request` workflows never
+#        write Buildx caches.
 #
 # Usage:
 #   bash scripts/check-workflow-cache-isolation.sh [workflows-dir]
@@ -376,7 +377,6 @@ check_file() {
   local file_findings=()
   local pr_workflow_findings=()
   local pr_push_only_cache_findings=()
-  local pr_push_only_buildx_findings=()
   local line stripped indent no_comment rhs inner item key val after_dash step_label msg reasons
 
   record_trigger() {
@@ -498,9 +498,9 @@ check_file() {
 
         if ! is_non_pr_if "$step_if" && ! is_main_push_gated_cache_to "$step_cache_to"; then
           if ! is_pr_gated_cache_to "$step_cache_to"; then
-            pr_workflow_findings+=("Job '${current_job}' (${step_label}) sets ungated 'cache-to' in a pull_request workflow. Gate it with \"\${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && '...' || '' }}\" so pull requests do not write caches.")
+            pr_workflow_findings+=("Job '${current_job}' (${step_label}) sets ungated 'cache-to' in a pull_request workflow. Omit 'cache-to' or gate it with \"\${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && '...' || '' }}\" so pull requests do not write caches.")
           else
-            pr_push_only_buildx_findings+=("Job '${current_job}' (${step_label}) writes Buildx caches on pull_request in a push+pull_request workflow. Gate 'cache-to' on \"github.event_name == 'push' && github.ref == 'refs/heads/main'\".")
+            pr_workflow_findings+=("Job '${current_job}' (${step_label}) writes Buildx caches on pull_request. Omit 'cache-to' or gate it on \"github.event_name == 'push' && github.ref == 'refs/heads/main'\" so pull requests do not write Buildx caches.")
           fi
         fi
       fi
@@ -837,12 +837,6 @@ check_file() {
     if [ "$triggers_push" -eq 1 ]; then
       if [ "${#pr_push_only_cache_findings[@]}" -gt 0 ]; then
         for msg in "${pr_push_only_cache_findings[@]}"; do
-          echo "::error file=${rel}::Workflow triggers on pull_request: ${msg}"
-        done
-        file_fail=1
-      fi
-      if [ "${#pr_push_only_buildx_findings[@]}" -gt 0 ]; then
-        for msg in "${pr_push_only_buildx_findings[@]}"; do
           echo "::error file=${rel}::Workflow triggers on pull_request: ${msg}"
         done
         file_fail=1

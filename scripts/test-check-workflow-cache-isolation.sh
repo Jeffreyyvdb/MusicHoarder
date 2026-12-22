@@ -328,9 +328,7 @@ jobs:
         with:
           cache-read-only: \${{ github.event_name == 'workflow_dispatch' }}"
 
-# --- Cases that MUST pass ---
-
-run_case "buildx-pr-gated-cache-to" 0 "workflow cache isolation check passed" \
+run_case "buildx-pr-gated-cache-to" 1 "writes Buildx caches on pull_request" \
   "name: Preview
 on:
   pull_request:
@@ -346,6 +344,8 @@ jobs:
         with:
           cache-from: type=gha
           cache-to: \${{ github.event_name == 'pull_request' && 'type=gha,mode=max' || '' }}"
+
+# --- Cases that MUST pass ---
 
 run_case "buildx-omits-cache-to" 0 "workflow cache isolation check passed" \
   "name: Preview
@@ -676,6 +676,20 @@ jobs:
           context: .
           cache-to: type=gha,mode=max"
 
+run_case "pr-only-buildx-pr-gated-cache-to" 1 "writes Buildx caches on pull_request" \
+  "name: PR preview
+on:
+  pull_request:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
+        with:
+          context: .
+          cache-from: type=gha,scope=ci-docker-api
+          cache-to: \${{ github.event_name == 'pull_request' && 'type=gha,mode=max,scope=pr-api' || '' }}"
+
 run_case "dispatch-pr-checkout-ungated-dotnet" 1 "Workflow triggers on workflow_dispatch and checks out a PR ref" \
   "name: Manual PR check
 on:
@@ -759,7 +773,7 @@ jobs:
           read-only-cache: 'true'
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
         with:
-          cache-to: \${{ github.event_name == 'pull_request' && 'type=gha,mode=max,scope=pr-api' || '' }}"
+          cache-from: type=gha,scope=ci-docker-api"
 
 run_case "non-pr-workflow-ungated-allowed" 0 "workflow cache isolation check passed" \
   "name: Release
