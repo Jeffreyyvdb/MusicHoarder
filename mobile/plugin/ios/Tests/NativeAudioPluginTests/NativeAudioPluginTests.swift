@@ -1,6 +1,7 @@
 import UIKit
 import XCTest
 @testable import NativeAudioPlugin
+import OfflineMusic
 import WidgetBridge
 
 final class NativeAudioPluginTests: XCTestCase {
@@ -426,5 +427,122 @@ final class NativeAudioPluginTests: XCTestCase {
         let drain = expectation(description: "drain skips")
         coordinator.flush { drain.fulfill() }
         wait(for: [drain], timeout: 10)
+    }
+
+    // MARK: - DownloadsPlugin Payloads
+
+    func testDownloadsPluginLibraryPayloadDefaultAndCompactModes() throws {
+        let coverURL = "https://music.example.com/covers/album.jpg"
+        let localCover = URL(fileURLWithPath: "/tmp/local-cover.jpg")
+        var song = DownloadSong(
+            id: 42,
+            url: "https://music.example.com/songs/42/stream",
+            title: "Track 42",
+            artist: "Artist",
+            album: "Album",
+            artwork: coverURL,
+            duration: 215.5,
+            fileExtension: "flac"
+        )
+        song.state = .ready
+        song.bytes = 12_345_678
+        let collection = DownloadCollection(
+            id: "album:1",
+            title: "Album",
+            subtitle: "Artist",
+            artwork: coverURL,
+            songIds: [42]
+        )
+        let snapshot = DownloadSnapshot(
+            owner: "https://music.example.com|me",
+            songs: [song],
+            collections: [collection],
+            readyBytes: 12_345_678,
+            waitsForWifi: false,
+            readyAudioByURL: [song.url: URL(fileURLWithPath: "/tmp/42.flac")],
+            artByCoverURL: [coverURL: localCover],
+            hasReadySongs: true,
+            version: 7
+        )
+
+        var portableLookups = 0
+        let resolver: (URL) -> String? = { file in
+            portableLookups += 1
+            return "capacitor://localhost/_capacitor_file_\(file.path)"
+        }
+
+        // Default (compact: false) preserves all existing fields for offline.js / OfflinePlayer.
+        let full = DownloadsPlugin.libraryPayload(from: snapshot, compact: false, portablePath: resolver)
+        XCTAssertEqual(full["version"] as? Int, 7)
+        XCTAssertEqual(full["bytes"] as? Double, 12_345_678)
+        XCTAssertEqual(full["waitsForWifi"] as? Bool, false)
+        let fullSongs = try XCTUnwrap(full["songs"] as? [Any]).compactMap { $0 as? [String: Any] }
+        XCTAssertEqual(fullSongs.count, 1)
+        XCTAssertEqual(fullSongs[0]["id"] as? Int, 42)
+        XCTAssertEqual(fullSongs[0]["url"] as? String, song.url)
+        XCTAssertEqual(fullSongs[0]["duration"] as? Double, 215.5)
+        XCTAssertEqual(fullSongs[0]["artwork"] as? String, coverURL)
+        XCTAssertEqual(fullSongs[0]["cover"] as? String, "capacitor://localhost/_capacitor_file_/tmp/local-cover.jpg")
+        let fullCollections = try XCTUnwrap(full["collections"] as? [Any]).compactMap { $0 as? [String: Any] }
+        XCTAssertEqual(fullCollections[0]["cover"] as? String, "capacitor://localhost/_capacitor_file_/tmp/local-cover.jpg")
+        XCTAssertEqual(portableLookups, 1) // cached across song and collection
+
+        // Compact mode omits url, duration, artwork, and cover and skips portablePath lookups.
+        portableLookups = 0
+        let compact = DownloadsPlugin.libraryPayload(from: snapshot, compact: true, portablePath: resolver)
+        XCTAssertEqual(compact["version"] as? Int, 7)
+        let compactSongs = try XCTUnwrap(compact["songs"] as? [Any]).compactMap { $0 as? [String: Any] }
+        XCTAssertEqual(compactSongs.count, 1)
+        XCTAssertEqual(compactSongs[0]["id"] as? Int, 42)
+        XCTAssertEqual(compactSongs[0]["state"] as? String, "ready")
+        XCTAssertNil(compactSongs[0]["url"])
+        XCTAssertNil(compactSongs[0]["duration"])
+        XCTAssertNil(compactSongs[0]["artwork"])
+        XCTAssertNil(compactSongs[0]["cover"])
+        let compactCollections = try XCTUnwrap(compact["collections"] as? [Any]).compactMap { $0 as? [String: Any] }
+        XCTAssertNil(compactCollections[0]["cover"])
+        XCTAssertEqual(portableLookups, 0)
+    }
+
+    func testDownloadsPluginDeltaPayloadIncludesExpectedFields() throws {
+        var song = DownloadSong(
+            id: 9,
+            url: "https://music.example.com/songs/9/stream",
+            title: "Song 9",
+            artist: "Artist",
+            album: "Album",
+            artwork: "https://music.example.com/covers/9.jpg",
+            duration: 180,
+            fileExtension: "flac"
+        )
+        song.state = .ready
+        song.bytes = 5_000_000
+
+        let delta = DownloadDelta(
+            version: 12,
+            baseVersion: 10,
+            fullSync: false,
+            songs: [song],
+            removedSongIds: [4, 5],
+            collections: nil,
+            bytes: 5_000_000,
+            waitsForWifi: true,
+            coverArrived: true
+        )
+        let payload = DownloadsPlugin.deltaPayload(from: delta)
+        XCTAssertEqual(payload["version"] as? Int, 12)
+        XCTAssertEqual(payload["baseVersion"] as? Int, 10)
+        XCTAssertEqual(payload["bytes"] as? Double, 5_000_000)
+        XCTAssertEqual(payload["waitsForWifi"] as? Bool, true)
+        XCTAssertEqual(payload["fullSync"] as? Bool, false)
+        XCTAssertEqual(payload["coverArrived"] as? Bool, true)
+        XCTAssertNil(payload["collections"])
+        let songs = try XCTUnwrap(payload["songs"] as? [Any]).compactMap { $0 as? [String: Any] }
+        XCTAssertEqual(songs.count, 1)
+        XCTAssertEqual(songs[0]["id"] as? Int, 9)
+        XCTAssertEqual(songs[0]["state"] as? String, "ready")
+        XCTAssertNil(songs[0]["url"])
+        let removed = try XCTUnwrap(payload["removedSongIds"] as? [Any]).compactMap { $0 as? Int }
+        XCTAssertEqual(removed, [4, 5])
     }
 }

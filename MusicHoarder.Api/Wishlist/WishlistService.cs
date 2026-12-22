@@ -1164,7 +1164,7 @@ public class WishlistService(
 
     private static string CleanTitle(string title)
     {
-        var cleaned = MusicVideoDownloader.StripNoiseSegments(title);
+        var cleaned = MusicVideoCandidateRanker.StripNoiseSegments(title);
         return cleaned.Length > 0 ? cleaned : title.Trim();
     }
 

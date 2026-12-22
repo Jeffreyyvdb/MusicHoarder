@@ -9,11 +9,15 @@ const SHARE_ENTRY = resolve(SRC_ROOT, 'routes/share/[token]/+page.svelte');
 
 /**
  * Modules that must stay out of `/share/[token]`'s static import graph so anonymous mobile visitors
- * only download the core share layout, cover wash, and audio transport before hydration.
+ * only download the standalone share shell, cover wash, and audio controller before hydration.
  */
 const FORBIDDEN_STATIC_MODULES = [
   'src/lib/api-client.ts',
   'src/lib/stores/songs.svelte.ts',
+  'src/lib/stores/player.svelte.ts',
+  'src/lib/media-urls.ts',
+  'src/lib/utils.ts',
+  'src/lib/components/file-browser/now-playing/NowPlayingLayout.svelte',
   'src/lib/components/file-browser/LyricsPanel.svelte',
   'src/lib/components/file-browser/VideoWatchTab.svelte',
   'src/lib/components/file-browser/now-playing/VideoLyricsOverlay.svelte',
@@ -21,12 +25,17 @@ const FORBIDDEN_STATIC_MODULES = [
   'src/lib/components/file-browser/now-playing/LyricsSubmenu.svelte',
   'src/lib/components/file-browser/now-playing/PlaybackSpeedSubmenu.svelte',
   'src/lib/components/file-browser/now-playing/VideoSubmenu.svelte',
+  'src/lib/components/ui/button/index.ts',
+  'src/lib/components/ui/scroll-area/index.ts',
   'src/lib/components/ui/dropdown-menu/index.ts',
   'src/lib/components/ui/toggle-group/index.ts',
   'src/lib/components/v2/VideoBackdropVideo.svelte',
   'src/lib/components/file-browser/SongTransportSpeedMenu.svelte',
-  'src/routes/share/[token]/ShareMoreMenuContent.svelte'
+  'src/routes/share/[token]/ShareMoreMenuContent.svelte',
+  'src/routes/share/[token]/ShareHardwareConsole.svelte'
 ];
+
+const FORBIDDEN_STATIC_SPECIFIERS = ['$app/navigation', 'tailwind-merge', 'tailwind-variants'];
 
 const STATIC_IMPORT_RE =
   /(?:^|[\n;])\s*(?:import|export)\s+(?!type\b)(?:[^'"]*?\s+from\s+)?['"]([^'"]+)['"]/g;
@@ -77,10 +86,15 @@ function resolveImport(fromFile: string, specifier: string): string | null {
 
 /**
  * Walks every static import reachable from `entry` and returns a map of
- * `relativePath -> importChain` so a failing assertion pinpoints the exact static edge.
+ * `relativePath -> importChain` (and bare specifiers encountered) so a failing assertion pinpoints
+ * the exact static edge.
  */
-function collectStaticGraph(entry: string): Map<string, string[]> {
-  const chains = new Map<string, string[]>();
+function collectStaticGraph(entry: string): {
+  modules: Map<string, string[]>;
+  specifiers: Map<string, string[]>;
+} {
+  const modules = new Map<string, string[]>();
+  const specifiers = new Map<string, string[]>();
   const queue: Array<{ file: string; chain: string[] }> = [
     { file: entry, chain: [relative(FRONTEND_ROOT, entry)] }
   ];
@@ -88,39 +102,47 @@ function collectStaticGraph(entry: string): Map<string, string[]> {
   while (queue.length > 0) {
     const current = queue.shift()!;
     const rel = relative(FRONTEND_ROOT, current.file);
-    if (chains.has(rel)) continue;
-    chains.set(rel, current.chain);
+    if (modules.has(rel)) continue;
+    modules.set(rel, current.chain);
 
     const source = readFileSync(current.file, 'utf8');
     const code = stripComments(extractScriptText(current.file, source));
     for (const match of code.matchAll(STATIC_IMPORT_RE)) {
-      const target = resolveImport(current.file, match[1]);
-      if (!target) continue;
+      const specifier = match[1];
+      const target = resolveImport(current.file, specifier);
+      if (!target) {
+        if (!specifiers.has(specifier)) {
+          specifiers.set(specifier, [...current.chain, specifier]);
+        }
+        continue;
+      }
       const targetRel = relative(FRONTEND_ROOT, target);
-      if (!chains.has(targetRel)) {
+      if (!modules.has(targetRel)) {
         queue.push({ file: target, chain: [...current.chain, targetRel] });
       }
     }
   }
 
-  return chains;
+  return { modules, specifiers };
 }
 
 describe('/share/[token] lazy boundaries', () => {
-  it('excludes api-client.ts, gated views, video backdrop playback, and dropdown/toggle primitives from the static route graph', () => {
-    const graph = collectStaticGraph(SHARE_ENTRY);
-    // Sanity check: the traversal should reach the core share layout and player store.
-    expect(graph.has('src/lib/components/file-browser/now-playing/NowPlayingLayout.svelte')).toBe(
-      true
-    );
-    expect(graph.has('src/lib/stores/player.svelte.ts')).toBe(true);
-    expect(graph.has('src/lib/media-urls.ts')).toBe(true);
+  it('excludes playerStore, NowPlayingLayout, UI primitives, utils, $app/navigation, and gated views from the static route graph', () => {
+    const { modules, specifiers } = collectStaticGraph(SHARE_ENTRY);
+    // Sanity check: the traversal should reach the standalone share shell and audio controller.
+    expect(modules.has('src/routes/share/[token]/ShareNowPlayingShell.svelte')).toBe(true);
+    expect(modules.has('src/routes/share/[token]/share-audio-controller.svelte.ts')).toBe(true);
+    expect(modules.has('src/lib/share-client.ts')).toBe(true);
 
-    const violations = FORBIDDEN_STATIC_MODULES.flatMap((mod) => {
-      const chain = graph.get(mod);
+    const moduleViolations = FORBIDDEN_STATIC_MODULES.flatMap((mod) => {
+      const chain = modules.get(mod);
       return chain ? [`${mod} <- ${chain.join(' -> ')}`] : [];
     });
+    const specifierViolations = FORBIDDEN_STATIC_SPECIFIERS.flatMap((spec) => {
+      const chain = specifiers.get(spec);
+      return chain ? [`${spec} <- ${chain.join(' -> ')}`] : [];
+    });
 
-    expect(violations).toEqual([]);
+    expect([...moduleViolations, ...specifierViolations]).toEqual([]);
   });
 });

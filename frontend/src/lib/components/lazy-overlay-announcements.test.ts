@@ -148,16 +148,21 @@ describe('Migrated lazy overlays and async status views', () => {
     expect(src).not.toContain('<Loader2');
   });
 
-  it('migrates lyrics and video loaders and error branches in share/[token]/+page.svelte', () => {
+  it('announces lyrics and video loaders and error branches in share/[token]/+page.svelte without pulling in UI primitives', () => {
     const src = readSrc('routes/share/[token]/+page.svelte');
-    expect(src).toContain('announceChannel="share-lyrics-loading"');
-    expect(src).toContain('announceChannel="share-lyrics-error"');
-    expect(src).toContain('announceChannel="share-video-loading"');
-    expect(src).toContain('announceChannel="share-video-error"');
-    expect(src.match(/<SheetStatusNotice/g)?.length).toBe(3);
-    expect(src.match(/<LoadErrorState/g)?.length).toBe(3);
-    expect(src).not.toContain('loadingAnnouncement=');
-    expect(src).not.toContain('errorAnnouncement=');
+    expect(src).toContain('loadingAnnouncement="Loading lyrics…"');
+    expect(src).toContain('errorAnnouncement="Couldn’t load lyrics."');
+    expect(src).toContain('announceChannel="share-lyrics"');
+    expect(src).toContain('loadingAnnouncement="Loading video…"');
+    expect(src).toContain('errorAnnouncement="Couldn’t load video player."');
+    expect(src).toContain('announceChannel="share-video"');
+    expect(src).toContain("channel: 'share-lyrics-load'");
+    expect(src).toContain("channel: 'share-lyrics-error'");
+    expect(src.match(/role="status"\s+aria-live="off"/g)?.length).toBe(3);
+    expect(src.match(/role="alert"\s+aria-live="off"/g)?.length).toBe(3);
+    // Keep /share/[token] decoupled from SheetStatusNotice/LoadErrorState (which import ui/button and utils.ts).
+    expect(src).not.toContain('<SheetStatusNotice');
+    expect(src).not.toContain('<LoadErrorState');
   });
 
   it('adds opt-in loadingAnnouncement and role="status" to LibraryAlbumsViewV2 without duplicating LoadErrorState errors', () => {

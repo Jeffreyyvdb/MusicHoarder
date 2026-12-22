@@ -7,7 +7,7 @@
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { fetchChatPeople, sendChatToPeople, type ChatPerson } from '#lib/api-client.ts';
   import { createAsyncResource } from '#lib/async-resource.svelte.ts';
-  import { shareSkin } from '#lib/hardware/hardware-mode.svelte.ts';
+  import { mediaAppearance, shareSkin } from '#lib/hardware/hardware-mode.svelte.ts';
   import { chatStore } from '#lib/stores/chat.svelte.ts';
   import { sendTo } from '#lib/stores/send-to.svelte.ts';
   import ChatComposerField from './ChatComposerField.svelte';
@@ -78,6 +78,8 @@
 <BottomSheet.Root
   bind:open={sendTo.open}
   nested={sendTo.item?.nested ?? false}
+  class={sendTo.item?.nested ? mediaAppearance() : undefined}
+  onCloseAutoFocus={sendTo.item?.onCloseAutoFocus}
   title="Send to"
   description={isAlbum
     ? 'Anyone you send it to can play the whole album.'

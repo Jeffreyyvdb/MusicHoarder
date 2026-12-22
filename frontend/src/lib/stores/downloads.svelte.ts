@@ -12,11 +12,13 @@ import {
   downloadsPlugin,
   EMPTY_DOWNLOADS,
   FAVOURITES_COLLECTION_ID,
-  hasReadyDownload,
+  parseDownloadDelta,
   parseDownloads,
   PICKED_COLLECTION_ID,
   type DownloadCollection,
+  type DownloadDelta,
   type DownloadLibrary,
+  type DownloadLibrarySong,
   type DownloadRequest,
   type DownloadState
 } from '#lib/native/downloads.ts';
@@ -83,6 +85,7 @@ class SongStateSlot {
   }
 }
 
+let songsMap = new Map<number, DownloadLibrarySong>();
 let library = $state.raw<DownloadLibrary>(EMPTY_DOWNLOADS);
 let downloadedCollectionIds = $state.raw<ReadonlySet<string>>(EMPTY_COLLECTION_IDS);
 let downloadedSongIds = $state.raw<ReadonlySet<number>>(EMPTY_SONG_IDS);
@@ -91,6 +94,10 @@ let hasReady = $state(false);
 let waitsForWifi = $state(false);
 const songStateSlots = new Map<number, SongStateSlot>();
 
+let lastVersion: number | null = null;
+let readySongCount = 0;
+let pickedCollectionSongIds: ReadonlySet<number> = EMPTY_SONG_IDS;
+let librarySyncInFlight: Promise<void> | null = null;
 let account: string | null = null;
 let listening = false;
 
@@ -164,24 +171,35 @@ function nextReadyPicked(prev: readonly number[], next: DownloadLibrary): readon
   return ready;
 }
 
+function buildPickedSongIdSet(collections: DownloadLibrary['collections']): ReadonlySet<number> {
+  const picked = collections.find((collection) => collection.id === PICKED_COLLECTION_ID);
+  return picked && picked.songIds.length > 0 ? new Set(picked.songIds) : EMPTY_SONG_IDS;
+}
+
 function applyLibrary(next: DownloadLibrary): void {
-  library = next;
+  songsMap = new Map(next.songs);
+  const normalized: DownloadLibrary = {
+    ...next,
+    songs: songsMap
+  };
+  library = normalized;
+  lastVersion = next.version ?? null;
+  pickedCollectionSongIds = buildPickedSongIdSet(next.collections);
 
   const updatedCollections = sameCollectionIdSet(downloadedCollectionIds, next.collections);
   if (updatedCollections !== null) downloadedCollectionIds = updatedCollections;
 
-  const updatedSongs = sameSongIdSet(downloadedSongIds, next.songs);
+  const updatedSongs = sameSongIdSet(downloadedSongIds, songsMap);
   if (updatedSongs !== null) downloadedSongIds = updatedSongs;
 
-  const updatedReadyPicked = nextReadyPicked(readyPickedSongIds, next);
+  const updatedReadyPicked = nextReadyPicked(readyPickedSongIds, normalized);
   if (updatedReadyPicked !== null) readyPickedSongIds = updatedReadyPicked;
-
-  const nextHasReady = hasReadyDownload(next);
-  if (hasReady !== nextHasReady) hasReady = nextHasReady;
 
   if (waitsForWifi !== next.waitsForWifi) waitsForWifi = next.waitsForWifi;
 
-  for (const [id, song] of next.songs) {
+  let readyCount = 0;
+  for (const [id, song] of songsMap) {
+    if (song.state === 'ready') readyCount += 1;
     const slot = songStateSlots.get(id);
     if (slot) {
       slot.set(song.state);
@@ -190,16 +208,111 @@ function applyLibrary(next: DownloadLibrary): void {
     }
   }
   for (const [id, slot] of songStateSlots) {
-    if (!next.songs.has(id)) {
+    if (!songsMap.has(id)) {
       slot.set(null);
       songStateSlots.delete(id);
     }
   }
+  readySongCount = readyCount;
+  const nextHasReady = readySongCount > 0;
+  if (hasReady !== nextHasReady) hasReady = nextHasReady;
+}
+
+function applyDelta(delta: DownloadDelta): void {
+  let songIdSetChanged = false;
+  let pickedAffected = delta.collections !== null;
+
+  for (const id of delta.removedSongIds) {
+    const prev = songsMap.get(id);
+    if (!prev) continue;
+    songIdSetChanged = true;
+    if (prev.state === 'ready') readySongCount -= 1;
+    if (!pickedAffected && pickedCollectionSongIds.has(id)) {
+      pickedAffected = true;
+    }
+    songsMap.delete(id);
+    const slot = songStateSlots.get(id);
+    if (slot) {
+      slot.set(null);
+      songStateSlots.delete(id);
+    }
+  }
+
+  for (const [id, song] of delta.songs) {
+    const prev = songsMap.get(id);
+    if (!prev) {
+      songIdSetChanged = true;
+      if (song.state === 'ready') readySongCount += 1;
+    } else if (prev.state !== song.state) {
+      if (prev.state === 'ready') readySongCount -= 1;
+      if (song.state === 'ready') readySongCount += 1;
+    }
+    if (!pickedAffected && pickedCollectionSongIds.has(id) && prev?.state !== song.state) {
+      pickedAffected = true;
+    }
+    songsMap.set(id, song);
+
+    const slot = songStateSlots.get(id);
+    if (slot) {
+      slot.set(song.state);
+    } else {
+      songStateSlots.set(id, createSlot(id, song.state));
+    }
+  }
+
+  const nextCollections = delta.collections ?? library.collections;
+  if (delta.collections !== null) {
+    const updatedCollections = sameCollectionIdSet(downloadedCollectionIds, nextCollections);
+    if (updatedCollections !== null) downloadedCollectionIds = updatedCollections;
+    pickedCollectionSongIds = buildPickedSongIdSet(nextCollections);
+  }
+
+  const nextLibrary: DownloadLibrary = {
+    songs: songsMap,
+    collections: nextCollections,
+    bytes: delta.bytes,
+    waitsForWifi: delta.waitsForWifi,
+    version: delta.version
+  };
+  library = nextLibrary;
+  lastVersion = delta.version;
+
+  if (songIdSetChanged) {
+    downloadedSongIds = songsMap.size === 0 ? EMPTY_SONG_IDS : new Set(songsMap.keys());
+  }
+
+  if (pickedAffected) {
+    const updatedReadyPicked = nextReadyPicked(readyPickedSongIds, nextLibrary);
+    if (updatedReadyPicked !== null) readyPickedSongIds = updatedReadyPicked;
+  }
+
+  const nextHasReady = readySongCount > 0;
+  if (hasReady !== nextHasReady) hasReady = nextHasReady;
+
+  if (waitsForWifi !== delta.waitsForWifi) waitsForWifi = delta.waitsForWifi;
 }
 
 async function ask(method: string, options?: Record<string, unknown>): Promise<void> {
   const plugin = downloadsPlugin();
-  if (plugin) applyLibrary(parseDownloads(await plugin.call(method, options)));
+  if (plugin)
+    applyLibrary(parseDownloads(await plugin.call(method, { ...options, compact: true })));
+}
+
+function syncLibrary(): Promise<void> {
+  if (librarySyncInFlight) return librarySyncInFlight;
+  librarySyncInFlight = ask('library').finally(() => {
+    librarySyncInFlight = null;
+  });
+  return librarySyncInFlight;
+}
+
+function handleChanged(raw: unknown): void {
+  const delta = parseDownloadDelta(raw);
+  if (!delta || delta.fullSync || lastVersion === null || delta.baseVersion !== lastVersion) {
+    void syncLibrary().catch(() => {});
+    return;
+  }
+  applyDelta(delta);
 }
 
 function request(song: ApiSong, fallbackArtist: string): DownloadRequest {
@@ -256,7 +369,7 @@ export const downloadsStore = {
     account = userId;
     if (!listening) {
       listening = true;
-      plugin.listen('changed', () => void ask('library').catch(() => {}));
+      plugin.listen('changed', handleChanged);
     }
     try {
       await ask('open', { owner: `${location.origin}|${userId}` });
@@ -341,6 +454,7 @@ export const downloadsStore = {
   /** The account left this phone, and its music with it. */
   async forget(): Promise<void> {
     await ask('removeAll').catch(() => {});
+    librarySyncInFlight = null;
     applyLibrary(EMPTY_DOWNLOADS);
     account = null;
   }

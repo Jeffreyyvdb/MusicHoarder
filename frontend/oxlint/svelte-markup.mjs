@@ -1,8 +1,9 @@
 // local/sideways-scroller, local/no-class-opacity, local/no-px-font-size, local/no-px-line-height,
 // local/no-tailwind-v3-utilities, local/no-substring-search, local/no-match-in-filter,
-// local/no-empty-state-load-error, local/no-color-only-inline-link,
-// local/no-unguarded-aria-controls, local/no-coarse-only-target-expansion, and
-// local/no-generic-aria-label for the markup of .svelte
+// local/no-empty-state-load-error, local/no-color-only-inline-link, local/no-bare-svg-aria-label,
+// local/no-unguarded-aria-controls, local/no-unlinked-aria-expanded, local/no-static-aria-expanded,
+// local/no-coarse-only-target-expansion, local/no-undersized-target,
+// and local/no-generic-aria-label for the markup of .svelte
 // files, which oxlint's JS plugins never see (they get the <script> blocks only, and cannot report
 // outside them). The class rules check the same strings the rule does there: class attribute text,
 // and string and template literals in markup expressions. The search rules check the expressions in
@@ -160,18 +161,31 @@ const INTERACTIVE_ELEMENTS = new Set(['a', 'button', 'label', 'summary']);
 const COARSE_TARGET_EXPANSION =
   /^pointer-coarse:(?:min-h-|min-w-|h-|size-|after:-?(?:inset|top|bottom))/;
 const NON_RESTING_VARIANT = /(?:^|:)(?:pointer-coarse|hover|focus|focus-visible|active):/;
+const RESTING_AFTER_VERTICAL = /^after:(?:-?inset-y-|-?top-|-?bottom-|inset-0$)/;
 const TAILWIND_HEIGHT_SCALE = /^(?:min-h|h|size)-(\d+(?:\.\d+)?)$/;
 const ARBITRARY_HEIGHT_PX = /^(?:min-h|h|size)-\[(\d+(?:\.\d+)?)px\]$/;
 const ARBITRARY_HEIGHT_REM = /^(?:min-h|h|size)-\[(\d+(?:\.\d+)?)rem\]$/;
+const CSS_VAR_HEIGHT = /^(?:min-h|h|size)-\(--[^)]+\)$/;
 const VERTICAL_PADDING = /^py?-(?:(\d+(?:\.\d+)?)|\[(\d+(?:\.\d+)?)px\])$/;
+const LAYOUT_SIZED_BUTTON =
+  /^(?:aspect-|inset-0$|inset-y-0$|h-full$|size-full$|min-h-full$|flex-col$|row-span-|col-start-|row-start-)/;
+const FOCUS_OR_RING_ONLY =
+  /^(?:focus-ring(?:-[a-z]+)?|(?:(?:dark|focus|focus-visible|aria-invalid):)*ring(?:-[^\s]+)?)$/;
 export const coarseOnlyTargetExpansionMessage =
   'Interactive elements using `pointer-coarse:` target expansion must also guarantee at least a 24px desktop target via `mh-target-min` (or an explicit >=24px height/min-height) for WCAG 2.2 SC 2.5.8.';
+export const undersizedSliderMessage =
+  'Elements with `role="slider"` must guarantee at least a 24px pointer target via `h-6`/`min-h-6` (or >=24px height) or resting `after:` vertical hit-area expansion for WCAG 2.2 SC 2.5.8.';
+export const undersizedButtonMessage =
+  'Standalone `<button>` elements must guarantee at least a 24px pointer target via `mh-target-min`, an explicit >=24px height/padding class, or resting `after:` hit-area expansion for WCAG 2.2 SC 2.5.8.';
+
+function stripImportant(utility) {
+  return utility.endsWith('!') ? utility.slice(0, -1) : utility;
+}
 
 function hasDesktopTargetMin(tokens) {
   for (const token of tokens) {
     if (NON_RESTING_VARIANT.test(token)) continue;
-    const rawUtility = token.slice(token.lastIndexOf(':') + 1);
-    const utility = rawUtility.endsWith('!') ? rawUtility.slice(0, -1) : rawUtility;
+    const utility = stripImportant(token.slice(token.lastIndexOf(':') + 1));
     if (utility === 'mh-target-min') return true;
     const scale = TAILWIND_HEIGHT_SCALE.exec(utility);
     if (scale && Number(scale[1]) >= 6) return true;
@@ -179,49 +193,187 @@ function hasDesktopTargetMin(tokens) {
     if (px && Number(px[1]) >= 24) return true;
     const rem = ARBITRARY_HEIGHT_REM.exec(utility);
     if (rem && Number(rem[1]) >= 1.5) return true;
+    if (CSS_VAR_HEIGHT.test(utility)) return true;
     const pad = VERTICAL_PADDING.exec(utility);
     if (pad && (pad[1] !== undefined ? Number(pad[1]) >= 1 : Number(pad[2]) >= 4)) return true;
   }
   return false;
 }
 
-function hasCoarseOnlyTargetExpansion(elementNode) {
+function hasRestingAfterVerticalExpansion(tokens) {
+  return tokens.some(
+    (token) => !NON_RESTING_VARIANT.test(token) && RESTING_AFTER_VERTICAL.test(token)
+  );
+}
+
+function hasLayoutSizedTokens(tokens) {
+  let hasTop = false;
+  let hasBottom = false;
+  for (const token of tokens) {
+    if (NON_RESTING_VARIANT.test(token)) continue;
+    const utility = stripImportant(token.slice(token.lastIndexOf(':') + 1));
+    if (LAYOUT_SIZED_BUTTON.test(utility)) return true;
+    if (/^-?top-/.test(utility)) hasTop = true;
+    if (/^-?bottom-/.test(utility)) hasBottom = true;
+  }
+  return hasTop && hasBottom;
+}
+
+function hasInlineStyleHeight(elementNode) {
+  for (const attr of elementNode.attributes ?? []) {
+    if (attr.type === 'StyleDirective' && attr.name === 'height') return true;
+    if (attr.type === 'Attribute' && attr.name === 'style') {
+      const text = collectStrings(attr.value, true, false, [])
+        .map(([, str]) => str)
+        .join(' ');
+      if (/\b(?:min-)?height\s*:/.test(text)) return true;
+    }
+  }
+  return false;
+}
+
+function staticAttributeValue(elementNode, attrName) {
+  const attr = (elementNode.attributes ?? []).find(
+    (a) => a.type === 'Attribute' && a.name === attrName
+  );
+  if (!attr || !Array.isArray(attr.value)) return null;
+  if (attr.value.length === 0 || !attr.value.every((part) => part?.type === 'Text')) return null;
+  return attr.value
+    .map((part) => part.data)
+    .join('')
+    .trim();
+}
+
+function exprHasExternalClassSource(expr) {
+  if (!expr || typeof expr !== 'object') return false;
+  if (expr.type === 'Literal') return false;
+  if (expr.type === 'TemplateLiteral') {
+    return expr.expressions.some(exprHasExternalClassSource);
+  }
+  if (expr.type === 'ConditionalExpression') {
+    return (
+      exprHasExternalClassSource(expr.consequent) || exprHasExternalClassSource(expr.alternate)
+    );
+  }
+  if (expr.type === 'LogicalExpression') {
+    return exprHasExternalClassSource(expr.right);
+  }
+  if (expr.type === 'CallExpression' && expr.callee?.name === 'cn') {
+    return expr.arguments.some(exprHasExternalClassSource);
+  }
+  return true;
+}
+
+function classAttrHasDynamicSource(classAttr) {
+  const value = classAttr.value;
+  if (!Array.isArray(value)) {
+    return value?.type === 'ExpressionTag' ? exprHasExternalClassSource(value.expression) : false;
+  }
+  return value.some(
+    (part) => part?.type === 'ExpressionTag' && exprHasExternalClassSource(part.expression)
+  );
+}
+
+function getElementClassInfo(elementNode) {
   const classAttr = (elementNode.attributes ?? []).find(
     (attr) => attr.type === 'Attribute' && attr.name === 'class'
   );
-  if (!classAttr) return false;
+  if (!classAttr) return null;
   const strings = collectStrings(classAttr.value, true, false, []);
   const tokens = strings.flatMap(([, text]) => text.split(/\s+/).filter(Boolean));
-  if (!tokens.some((token) => COARSE_TARGET_EXPANSION.test(token))) return false;
-  return !hasDesktopTargetMin(tokens);
+  return { tokens, hasDynamicSource: classAttrHasDynamicSource(classAttr) };
+}
+
+function isGridContainer(elementNode) {
+  const info = getElementClassInfo(elementNode);
+  if (!info) return false;
+  return info.tokens.some((token) => {
+    const utility = stripImportant(token.slice(token.lastIndexOf(':') + 1));
+    return utility === 'grid' || utility === 'inline-grid';
+  });
+}
+
+function hasRestingNonFocusStyle(tokens) {
+  return tokens.some(
+    (token) => !NON_RESTING_VARIANT.test(token) && !FOCUS_OR_RING_ONLY.test(token)
+  );
 }
 
 /**
- * Adds [start offset, message] for each interactive element using `pointer-coarse:` target
- * expansion without `mh-target-min` or an explicit >=24px desktop height. Inline `<a>` links
- * inside `<p>` are exempt under WCAG 2.2 SC 2.5.8's Inline exception.
+ * Adds [start offset, message] for target-size violations in `.svelte` markup:
+ * 1. Interactive elements using `pointer-coarse:` target expansion without `mh-target-min` or an
+ *    explicit >=24px desktop height (`local(no-coarse-only-target-expansion)`). Inline `<a>` links
+ *    inside `<p>` are exempt under WCAG 2.2 SC 2.5.8's Inline exception.
+ * 2. `role="slider"` elements without a resting >=24px height, resting `after:` vertical
+ *    expansion, inline `style` height, or vertical stretch (`local(no-undersized-target)`).
+ * 3. Standalone `<button>` elements with statically analyzable styling classes that omit
+ *    `mh-target-min`, explicit >=24px height/padding, resting `after:` expansion, and intentional
+ *    layout-wrapper sizing (`local(no-undersized-target)`).
  */
-function collectCoarseOnlyTargetExpansions(node, inParagraph, found) {
+function collectTargetSizeViolations(node, inParagraph, parentIsGrid, found) {
   if (Array.isArray(node)) {
-    for (const child of node) collectCoarseOnlyTargetExpansions(child, inParagraph, found);
+    for (const child of node) collectTargetSizeViolations(child, inParagraph, parentIsGrid, found);
     return found;
   }
   if (!node || typeof node !== 'object') return found;
-  if (
-    node.type === 'RegularElement' &&
-    INTERACTIVE_ELEMENTS.has(node.name) &&
-    !(node.name === 'a' && inParagraph) &&
-    hasCoarseOnlyTargetExpansion(node)
-  ) {
-    found.push([
-      node.start,
-      `local(no-coarse-only-target-expansion): ${coarseOnlyTargetExpansionMessage}`
-    ]);
+  if (node.type === 'RegularElement') {
+    const classInfo = getElementClassInfo(node);
+    const tokens = classInfo?.tokens ?? [];
+    const role = staticAttributeValue(node, 'role');
+    let reportedCoarseOnly = false;
+
+    if (
+      classInfo &&
+      INTERACTIVE_ELEMENTS.has(node.name) &&
+      !(node.name === 'a' && inParagraph) &&
+      tokens.some((token) => COARSE_TARGET_EXPANSION.test(token)) &&
+      !hasDesktopTargetMin(tokens)
+    ) {
+      reportedCoarseOnly = true;
+      found.push([
+        node.start,
+        `local(no-coarse-only-target-expansion): ${coarseOnlyTargetExpansionMessage}`
+      ]);
+    }
+
+    if (
+      !reportedCoarseOnly &&
+      role === 'slider' &&
+      !hasDesktopTargetMin(tokens) &&
+      !hasRestingAfterVerticalExpansion(tokens) &&
+      !hasLayoutSizedTokens(tokens) &&
+      !hasInlineStyleHeight(node)
+    ) {
+      found.push([node.start, `local(no-undersized-target): ${undersizedSliderMessage}`]);
+    } else if (
+      !reportedCoarseOnly &&
+      node.name === 'button' &&
+      classInfo &&
+      !classInfo.hasDynamicSource &&
+      !parentIsGrid &&
+      hasRestingNonFocusStyle(tokens) &&
+      !hasDesktopTargetMin(tokens) &&
+      !hasRestingAfterVerticalExpansion(tokens) &&
+      !hasLayoutSizedTokens(tokens) &&
+      !hasInlineStyleHeight(node)
+    ) {
+      found.push([node.start, `local(no-undersized-target): ${undersizedButtonMessage}`]);
+    }
   }
   const childInParagraph = inParagraph || (node.type === 'RegularElement' && node.name === 'p');
+  const childParentIsGrid =
+    node.type === 'RegularElement'
+      ? isGridContainer(node)
+      : node.type === 'Fragment' ||
+          node.type === 'IfBlock' ||
+          node.type === 'EachBlock' ||
+          node.type === 'SnippetBlock' ||
+          node.type === 'KeyBlock'
+        ? parentIsGrid
+        : false;
   for (const [key, child] of Object.entries(node)) {
     if (key === 'metadata' || key === 'parent') continue;
-    collectCoarseOnlyTargetExpansions(child, childInParagraph, found);
+    collectTargetSizeViolations(child, childInParagraph, childParentIsGrid, found);
   }
   return found;
 }
@@ -387,6 +539,99 @@ function collectUnguardedAriaControls(fragment) {
   return found;
 }
 
+export const unlinkedAriaExpandedMessage =
+  'Elements setting `aria-expanded` must link to their controlled region via `aria-controls` (or spread `disclosureProps(open, targetId)` from `#lib/disclosure.ts`, or use `<GroupedList.Row disclosure={{ open, controls }}>`) unless they declare `aria-haspopup` or are a combobox input (WCAG 2.2 SC 4.1.2 & SC 1.3.1).';
+
+export const staticAriaExpandedMessage =
+  'Do not hardcode a static `aria-expanded="false"` or `aria-expanded="true"` on a trigger (WCAG 2.2 SC 4.1.2). Bind a reactive open state (and `aria-busy` while lazy-loading) or spread `disclosureProps(open, targetId)`.';
+
+function isStaticAriaExpandedValue(attr) {
+  const value = attr.value;
+  if (value === true || value == null) return false;
+  if (Array.isArray(value)) {
+    if (value.length === 0) return false;
+    if (value.every((part) => part?.type === 'Text')) {
+      const raw = value
+        .map((part) => part.data)
+        .join('')
+        .trim();
+      return raw === 'true' || raw === 'false';
+    }
+    if (value.length === 1 && value[0]?.type === 'ExpressionTag') {
+      return isStaticAriaExpandedValue({ value: value[0] });
+    }
+    return false;
+  }
+  if (value.type === 'ExpressionTag') {
+    const expr = value.expression;
+    if (expr?.type === 'Literal') {
+      return typeof expr.value === 'boolean' || expr.value === 'true' || expr.value === 'false';
+    }
+  }
+  return false;
+}
+
+function isComboboxInput(node) {
+  if (
+    node.type === 'Component' &&
+    (node.name === 'Command.Input' || node.name.endsWith('.Input'))
+  ) {
+    return true;
+  }
+  for (const attr of node.attributes ?? []) {
+    if (attr.type !== 'Attribute' || attr.name !== 'role') continue;
+    const keys = extractIdKeys(attr, false);
+    if (keys?.includes('static:combobox')) return true;
+  }
+  return false;
+}
+
+/**
+ * Flags elements that:
+ * 1. Hardcode a static `aria-expanded="false"` or `aria-expanded="true"` attribute.
+ * 2. Set `aria-expanded` manually without a sibling `aria-controls` attribute, unless the
+ *    element declares `aria-haspopup` or is a combobox input (e.g. `Command.Input`).
+ */
+function collectAriaExpandedProblems(node, found) {
+  if (Array.isArray(node)) {
+    for (const child of node) collectAriaExpandedProblems(child, found);
+    return found;
+  }
+  if (!node || typeof node !== 'object') return found;
+  if (ELEMENT_NODE_TYPES.has(node.type)) {
+    const attrs = node.attributes ?? [];
+    const expandedAttr = attrs.find(
+      (attr) => attr.type === 'Attribute' && attr.name === 'aria-expanded'
+    );
+    if (expandedAttr) {
+      if (isStaticAriaExpandedValue(expandedAttr)) {
+        found.push([
+          expandedAttr.start,
+          `local(no-static-aria-expanded): ${staticAriaExpandedMessage}`
+        ]);
+      } else {
+        const hasControls = attrs.some(
+          (attr) => attr.type === 'Attribute' && attr.name === 'aria-controls'
+        );
+        const hasPopup = attrs.some(
+          (attr) => attr.type === 'Attribute' && attr.name === 'aria-haspopup'
+        );
+        if (!hasControls && !hasPopup && !isComboboxInput(node)) {
+          found.push([
+            expandedAttr.start,
+            `local(no-unlinked-aria-expanded): ${unlinkedAriaExpandedMessage}`
+          ]);
+        }
+      }
+    }
+  }
+  for (const [key, child] of Object.entries(node)) {
+    if (key === 'metadata' || key === 'parent') continue;
+    collectAriaExpandedProblems(child, found);
+  }
+  return found;
+}
+
 export const genericAriaLabelMessage =
   'Do not place `aria-label` or `aria-labelledby` on role-less `<span>`, `<div>`, or non-link `<Badge>` elements (WAI-ARIA 1.2 naming prohibited / WCAG 2.2 SC 4.1.2). Use `<span aria-hidden="true">` with `<span class="sr-only">`, pass `srDescription` to `<Badge>`, or provide an explicit ARIA `role` (or `href` on `<Badge>`).';
 
@@ -505,6 +750,72 @@ function collectSearches(node, found) {
   return found;
 }
 
+export const bareSvgAriaLabelMessage =
+  'Do not pass `aria-label` or `aria-labelledby` to a Lucide icon or raw `<svg>` without an explicit `role` attribute (WCAG 2.2 SC 1.1.1 / SC 4.1.2). Prefer `aria-hidden="true"` paired with `<span class="sr-only">`, or add an explicit `role="img"` (WCAG 2.2 Technique ARIA6).';
+
+function isLucideImportSource(value) {
+  return (
+    typeof value === 'string' && (value === '@lucide/svelte' || value.startsWith('@lucide/svelte/'))
+  );
+}
+
+function collectLucideImports(ast) {
+  const names = new Set();
+  const namespaces = new Set();
+  for (const script of [ast.module, ast.instance]) {
+    for (const stmt of script?.content?.body ?? []) {
+      if (stmt.type !== 'ImportDeclaration' || stmt.importKind === 'type') continue;
+      if (!isLucideImportSource(stmt.source?.value)) continue;
+      for (const spec of stmt.specifiers ?? []) {
+        if (spec.importKind === 'type') continue;
+        if (spec.type === 'ImportSpecifier' || spec.type === 'ImportDefaultSpecifier') {
+          if (spec.local?.name) names.add(spec.local.name);
+        } else if (spec.type === 'ImportNamespaceSpecifier') {
+          if (spec.local?.name) namespaces.add(spec.local.name);
+        }
+      }
+    }
+  }
+  return { names, namespaces };
+}
+
+function isLucideOrSvg(node, lucideNames, lucideNamespaces) {
+  if (node.type === 'RegularElement' && node.name === 'svg') return true;
+  if (node.type !== 'Component' || typeof node.name !== 'string') return false;
+  if (lucideNames.has(node.name)) return true;
+  const dot = node.name.indexOf('.');
+  return dot !== -1 && lucideNamespaces.has(node.name.slice(0, dot));
+}
+
+/**
+ * Adds [start offset, message] for each imported Lucide icon or raw `<svg>` element that sets
+ * `aria-label` or `aria-labelledby` without an explicit `role` attribute (or spread attributes).
+ */
+function collectBareSvgAriaLabels(node, lucideNames, lucideNamespaces, found) {
+  if (Array.isArray(node)) {
+    for (const child of node) collectBareSvgAriaLabels(child, lucideNames, lucideNamespaces, found);
+    return found;
+  }
+  if (!node || typeof node !== 'object') return found;
+  if (isLucideOrSvg(node, lucideNames, lucideNamespaces)) {
+    const attrs = node.attributes ?? [];
+    const hasSpread = attrs.some((attr) => attr.type === 'SpreadAttribute');
+    const hasRole = attrs.some((attr) => attr.type === 'Attribute' && attr.name === 'role');
+    const ariaLabelAttr = attrs.find(
+      (attr) =>
+        attr.type === 'Attribute' && (attr.name === 'aria-label' || attr.name === 'aria-labelledby')
+    );
+    if (ariaLabelAttr && !hasRole && !hasSpread) {
+      found.push([node.start, `local(no-bare-svg-aria-label): ${bareSvgAriaLabelMessage}`]);
+    }
+  }
+  for (const [key, child] of Object.entries(node)) {
+    if (key === 'metadata' || key === 'parent') continue;
+    collectBareSvgAriaLabels(child, lucideNames, lucideNamespaces, found);
+  }
+  return found;
+}
+
 function lineColumn(source, offset) {
   const before = source.slice(0, offset);
   const line = before.split('\n').length;
@@ -524,9 +835,16 @@ export function checkSvelteMarkup(path, source) {
   const emptyStateError = /EmptyState/.test(source) && /TriangleAlert|AlertCircle/.test(source);
   const inlineLink =
     /<a\b/.test(source) && /text-primary/.test(source) && /hover:underline/.test(source);
-  const coarseTarget = /pointer-coarse:/.test(source);
+  const targetSize =
+    /pointer-coarse:/.test(source) ||
+    /role\s*=\s*["']slider["']/.test(source) ||
+    /<button\b/.test(source);
   const ariaControls = /\baria-controls\s*=/.test(source);
+  const ariaExpanded = /\baria-expanded\s*=/.test(source);
   const genericAriaLabel = /\baria-label(?:ledby)?\s*=/.test(source);
+  const svgAriaLabel =
+    /\baria-label(?:ledby)?\s*=/.test(source) &&
+    (/<svg\b/.test(source) || /@lucide\/svelte/.test(source));
   if (
     !opacity &&
     !pxFontSize &&
@@ -535,13 +853,16 @@ export function checkSvelteMarkup(path, source) {
     !search &&
     !emptyStateError &&
     !inlineLink &&
-    !coarseTarget &&
+    !targetSize &&
     !ariaControls &&
+    !ariaExpanded &&
     !genericAriaLabel &&
+    !svgAriaLabel &&
     !/overflow-x-/.test(source)
   )
     return [];
-  const { fragment } = parse(source, { modern: true });
+  const ast = parse(source, { modern: true });
+  const { fragment } = ast;
   const problems = [];
   if (emptyStateError)
     for (const [start, message] of collectEmptyStateLoadErrors(fragment, [])) {
@@ -553,8 +874,8 @@ export function checkSvelteMarkup(path, source) {
       const [line, column] = lineColumn(source, start);
       problems.push(`${path}:${line}:${column}: ${message}`);
     }
-  if (coarseTarget)
-    for (const [start, message] of collectCoarseOnlyTargetExpansions(fragment, false, [])) {
+  if (targetSize)
+    for (const [start, message] of collectTargetSizeViolations(fragment, false, false, [])) {
       const [line, column] = lineColumn(source, start);
       problems.push(`${path}:${line}:${column}: ${message}`);
     }
@@ -563,11 +884,23 @@ export function checkSvelteMarkup(path, source) {
       const [line, column] = lineColumn(source, start);
       problems.push(`${path}:${line}:${column}: ${message}`);
     }
+  if (ariaExpanded)
+    for (const [start, message] of collectAriaExpandedProblems(fragment, [])) {
+      const [line, column] = lineColumn(source, start);
+      problems.push(`${path}:${line}:${column}: ${message}`);
+    }
   if (genericAriaLabel)
     for (const [start, message] of collectGenericAriaLabels(fragment, [])) {
       const [line, column] = lineColumn(source, start);
       problems.push(`${path}:${line}:${column}: ${message}`);
     }
+  if (svgAriaLabel) {
+    const { names, namespaces } = collectLucideImports(ast);
+    for (const [start, message] of collectBareSvgAriaLabels(fragment, names, namespaces, [])) {
+      const [line, column] = lineColumn(source, start);
+      problems.push(`${path}:${line}:${column}: ${message}`);
+    }
+  }
   if (search)
     for (const [start, message] of collectSearches(fragment, [])) {
       const [line, column] = lineColumn(source, start);

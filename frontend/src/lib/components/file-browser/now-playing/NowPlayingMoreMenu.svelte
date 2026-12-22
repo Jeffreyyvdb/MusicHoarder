@@ -9,20 +9,21 @@
     Loader2,
     MicVocal,
     RefreshCw,
-    Send,
     Settings2,
     Share,
     Sparkles,
-    Timer,
-    UserPlus
+    Timer
   } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import type { ApiSong } from '#lib/api-client.ts';
   import type { AiLyrics } from '#lib/lyrics/ai-lyrics.svelte.ts';
   import type { LyricsDoc } from '#lib/lyrics/lyrics-doc.svelte.ts';
-  import { findShareLink, shareLink, type ShareLink } from '#lib/share-links.ts';
-  import { sendTo, sendToSong } from '#lib/stores/send-to.svelte.ts';
+  import {
+    shareSheet,
+    shareSongTarget,
+    type ShareAlbumInfo
+  } from '#lib/stores/share-sheet.svelte.ts';
   import { cn } from '#lib/utils.ts';
   import LyricsSubmenu from './LyricsSubmenu.svelte';
   import NowPlayingMoreMenuShell from './NowPlayingMoreMenuShell.svelte';
@@ -35,7 +36,7 @@
    * anything unavailable is left out rather than disabled:
    *
    *   Add to playlist… · Go to album · Go to artist
-   *   Share link… · Send to… · Share with a friend…           (admin)
+   *   Share…                                                    (admin)
    *   Lyrics › · Music video › · Playback speed › · Hide player
    *   Report wrong download…                                    (admin, a downloaded track)
    *
@@ -46,6 +47,8 @@
    */
   type Props = {
     song: ApiSong;
+    /** Album metadata for the Share sheet's album-level library access option. */
+    album?: ShareAlbumInfo | null;
     isOwner: boolean;
     /** The song is the one loaded in the player (Hide player applies to it). */
     isCurrent: boolean;
@@ -66,7 +69,6 @@
     /** "Improve with AI…": asks first (the run is a paid AI job), then starts it. */
     onEnhance: () => void;
     onManageVideo: () => void;
-    onShareWithFriend: () => void;
     /** "Add to playlist…": the host opens the sheet over Now Playing. */
     onAddToPlaylist: () => void;
     /** "Report wrong download…": the host opens the report sheet over Now Playing. */
@@ -76,6 +78,7 @@
   };
   const {
     song,
+    album,
     isOwner,
     isCurrent,
     isLyricsVisible = true,
@@ -91,7 +94,6 @@
     onCompare,
     onEnhance,
     onManageVideo,
-    onShareWithFriend,
     onAddToPlaylist,
     onReport,
     onHidePlayer,
@@ -110,23 +112,8 @@
   // Only a download can be reported and removed (see TrackRowMenu).
   const canReport = $derived(isOwner && song.originKind === 'Downloaded' && onReport != null);
 
-  // Share link…: the same flow as the Listen menus (see share-links.ts). Opening the menu only
-  // LOOKS for a link the song already has, so the tap can hand it to the share sheet inside its
-  // activation; a link is minted only when Share link… is picked, never because the menu opened.
-  let known = $state<{ id: number; link: ShareLink | null } | null>(null);
-
-  function onOpenChange(open: boolean) {
-    if (!open || !isOwner || known?.id === song.id) return;
-    const id = song.id;
-    void findShareLink([id], 'song').then((link) => {
-      if (song.id === id) known = { id, link };
-    });
-  }
-
-  function shareSong() {
-    shareLink({ known: known?.id === song.id ? known.link : null, songId: song.id, scope: 'song' });
-    // Whatever happens next, a link exists afterwards: look again on the next open.
-    known = null;
+  function openShare() {
+    shareSheet.show(shareSongTarget(song, { album, nested: true }));
   }
 
   async function recheckLyrics() {
@@ -150,7 +137,7 @@
   }
 </script>
 
-<NowPlayingMoreMenuShell {onOpenChange} class={className}>
+<NowPlayingMoreMenuShell class={className}>
   <DropdownMenu.Group>
     <DropdownMenu.Item onSelect={onAddToPlaylist}>
       <ListPlus />
@@ -169,17 +156,9 @@
   {#if isOwner}
     <DropdownMenu.Separator />
     <DropdownMenu.Group>
-      <DropdownMenu.Item onSelect={shareSong}>
+      <DropdownMenu.Item onSelect={openShare}>
         <Share />
-        Share link…
-      </DropdownMenu.Item>
-      <DropdownMenu.Item onSelect={() => sendTo.show(sendToSong(song, { nested: true }))}>
-        <Send />
-        Send to…
-      </DropdownMenu.Item>
-      <DropdownMenu.Item onSelect={onShareWithFriend}>
-        <UserPlus />
-        Share with a friend…
+        Share…
       </DropdownMenu.Item>
     </DropdownMenu.Group>
   {/if}

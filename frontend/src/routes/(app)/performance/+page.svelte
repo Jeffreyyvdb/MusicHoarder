@@ -420,9 +420,10 @@
         <GroupedList.Section headingLevel={2} header="Version log">
           {#each [...snapshots].reverse() as s (s.id)}
             {@const isOpen = detailId === s.id}
+            {@const detailPanelId = `version-log-detail-${s.id}`}
             <GroupedList.Row
               onclick={() => openDetail(s.id)}
-              aria-expanded={isOpen}
+              disclosure={{ open: isOpen, controls: detailPanelId }}
               label={fmtShort(s.capturedAtUtc)}
               sublabel={`${triggerWord(s)} · ${s.version ?? 'dev'}`}
             >
@@ -458,6 +459,7 @@
 
             {#if isOpen}
               <div
+                id={detailPanelId}
                 class="after:bg-separator relative px-4 pb-3 after:absolute after:right-0 after:bottom-0 after:left-4 after:h-(--hairline) last:after:hidden"
               >
                 {#if !detail}

@@ -13,6 +13,7 @@
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { signOutPrompt } from '#lib/stores/sign-out-prompt.svelte.ts';
   import { sendTo } from '#lib/stores/send-to.svelte.ts';
+  import { shareSheet } from '#lib/stores/share-sheet.svelte.ts';
   import { readPendingShare, toSearchParams } from '#lib/chat/pending-share.ts';
   import { setAppBadge, syncPush } from '#lib/push/web-push.ts';
   import { initPlayer, playerStore } from '#lib/stores/player.svelte.ts';
@@ -476,7 +477,7 @@
           type="button"
           disabled={openingOffline}
           onclick={() => void handleOpenOfflineDownloads()}
-          class="text-primary hover:text-foreground focus-ring shrink-0 font-medium underline underline-offset-3 transition-colors disabled:opacity-60"
+          class="mh-target-min text-primary hover:text-foreground focus-ring shrink-0 font-medium underline underline-offset-3 transition-colors disabled:opacity-60"
         >
           Open Downloads
         </button>
@@ -495,6 +496,11 @@
   active={sendTo.open}
   load={() => import('#lib/components/chat/SendToSheet.svelte')}
   onError={() => (sendTo.open = false)}
+/>
+<LazyOverlay
+  active={shareSheet.open}
+  load={() => import('#lib/components/shares/ShareSheet.svelte')}
+  onError={() => (shareSheet.open = false)}
 />
 <LazyOverlay
   active={signOutPrompt.songs !== null}

@@ -546,7 +546,7 @@
           <DropdownMenuPrimitive.RadioItem
             value={item.value}
             closeOnSelect={false}
-            class="data-highlighted:ring-ring data-[state=checked]:bg-segmented-thumb text-nav flex h-7 cursor-default items-center justify-center rounded-[7px] font-medium select-none focus-visible:outline-hidden data-highlighted:ring-2 data-[state=checked]:shadow-[0_1px_2px_rgb(0_0_0/0.12),0_0_0_0.5px_rgb(0_0_0/0.04)] pointer-coarse:h-9"
+            class="data-highlighted:ring-ring data-[state=checked]:bg-segmented-thumb data-[state=checked]:border-segmented-thumb-border data-[state=checked]:text-foreground text-muted-foreground hover:text-foreground text-nav flex h-7 cursor-default items-center justify-center rounded-[7px] border border-transparent font-medium transition-colors select-none focus-visible:outline-hidden data-highlighted:ring-2 data-[state=checked]:shadow-[0_1px_2px_rgb(0_0_0/0.12),0_0_0_0.5px_rgb(0_0_0/0.04)] data-[state=checked]:forced-colors:border-2 data-[state=checked]:forced-colors:border-[CanvasText] pointer-coarse:h-9"
           >
             {item.label}
           </DropdownMenuPrimitive.RadioItem>

@@ -1,17 +1,20 @@
 #!/usr/bin/env bash
 #
-# Guards GitHub Actions workflows against default-branch cache poisoning when a workflow triggered
-# by `workflow_dispatch` or `pull_request_target` checks out a PR ref (`refs/pull/...` or
-# `github.event.pull_request.head...`).
-#
-# Both triggers execute in the default branch's cache scope (`refs/heads/main`), so any cache write
-# performed after checking out untrusted PR code can poison caches inherited by `ci.yml`,
-# `release.yml`, and future PRs:
-#   - `docker/build-push-action` steps must omit `cache-to` or gate it on
-#     `github.event_name == 'pull_request'` with an empty fallback.
-#   - `./.github/actions/setup-bun-cached` and `./.github/actions/setup-dotnet-cached` steps must
-#     set `read-only-cache` to `'true'` (or an expression that evaluates to `'true'` whenever
-#     `github.event_name != 'pull_request'`).
+# Guards GitHub Actions workflows against:
+#   1. Default-branch cache poisoning when a workflow triggered by `workflow_dispatch` or
+#      `pull_request_target` checks out a PR ref (`refs/pull/...` or
+#      `github.event.pull_request.head...`).
+#   2. Ungated cache writes in `pull_request` workflows (which bloat repository cache usage and
+#      evict warm `main` Docker Buildx, NuGet, Bun, and pip caches):
+#      - `./.github/actions/setup-bun-cached` and `./.github/actions/setup-dotnet-cached` must set
+#        `read-only-cache` to `'true'` or a non-PR/main-only expression (e.g.
+#        `${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}`).
+#      - `actions/setup-python` must not set `cache:` unless the step `if:` restricts writes to
+#        `push` on `refs/heads/main` (or `github.event_name != 'pull_request'`).
+#      - `actions/cache` (not `actions/cache/restore`) must not be ungated; on `push` + `pull_request`
+#        workflows it must gate out `pull_request` (e.g. `github.event_name == 'push' && github.ref == 'refs/heads/main'`).
+#      - `docker/build-push-action` `cache-to` must be omitted/empty or gated so PRs do not perform
+#        ungated cache writes (and `push` + `pull_request` workflows only export caches on `main`).
 #
 # Usage:
 #   bash scripts/check-workflow-cache-isolation.sh [workflows-dir]
@@ -37,6 +40,7 @@ fi
 fail=0
 checked_files=0
 checked_pr_jobs=0
+checked_pr_workflows=0
 
 # In-place string helpers (set REPLY to avoid per-line subshell forks).
 trim() {
@@ -86,6 +90,33 @@ is_pr_only_if() {
   return 1
 }
 
+is_non_pr_if() {
+  local cond
+  trim "$1"
+  cond="$REPLY"
+  [ -n "$cond" ] || return 1
+
+  if [[ "$cond" =~ ^\$\{\{(.*)\}\}$ ]]; then
+    trim "${BASH_REMATCH[1]}"
+    cond="$REPLY"
+  fi
+
+  # Any logical OR could allow pull_request through.
+  if [[ "$cond" == *"||"* ]]; then
+    return 1
+  fi
+
+  if [[ "$cond" =~ github\.event_name[[:space:]]*==[[:space:]]*[\'\"]push[\'\"] ]]; then
+    return 0
+  fi
+
+  if [[ "$cond" =~ github\.event_name[[:space:]]*!=[[:space:]]*[\'\"]pull_request[\'\"] ]]; then
+    return 0
+  fi
+
+  return 1
+}
+
 is_pr_gated_cache_to() {
   local val inner after_or
 
@@ -122,6 +153,68 @@ is_pr_gated_cache_to() {
   return 0
 }
 
+is_main_push_gated_cache_to() {
+  local val inner after_or
+
+  trim "$1"
+  val="$REPLY"
+  if [ -z "$val" ] || [ "$val" = "''" ] || [ "$val" = '""' ]; then
+    return 0
+  fi
+  if [ "$val" = "<block-scalar>" ]; then
+    return 1
+  fi
+
+  strip_quotes "$val"
+  val="$REPLY"
+  if ! [[ "$val" =~ ^\$\{\{(.*)\}\}$ ]]; then
+    return 1
+  fi
+
+  trim "${BASH_REMATCH[1]}"
+  inner="$REPLY"
+  if ! [[ "$inner" =~ github\.event_name[[:space:]]*==[[:space:]]*[\'\"]push[\'\"] ]]; then
+    return 1
+  fi
+  if ! [[ "$inner" =~ github\.ref[[:space:]]*==[[:space:]]*[\'\"]refs/heads/main[\'\"] ]]; then
+    return 1
+  fi
+  if [[ "$inner" != *"&&"* ]]; then
+    return 1
+  fi
+
+  if [[ "$inner" == *"||"* ]]; then
+    trim "${inner##*\|\|}"
+    after_or="$REPLY"
+    if [ "$after_or" != "''" ] && [ "$after_or" != '""' ]; then
+      return 1
+    fi
+  fi
+
+  return 0
+}
+
+is_main_only_read_only_expr() {
+  local inner="$1"
+
+  # github.event_name != 'push' || github.ref != 'refs/heads/main'
+  if [[ "$inner" =~ ^\(?(github\.event_name[[:space:]]*!=[[:space:]]*[\'\"]push[\'\"][[:space:]]*\|\|[[:space:]]*github\.ref[[:space:]]*!=[[:space:]]*[\'\"]refs/heads/main[\'\"]|github\.ref[[:space:]]*!=[[:space:]]*[\'\"]refs/heads/main[\'\"][[:space:]]*\|\|[[:space:]]*github\.event_name[[:space:]]*!=[[:space:]]*[\'\"]push[\'\"])\)?([[:space:]]*\&\&[[:space:]]*[\'\"]?true[\'\"]?[[:space:]]*\|\|[[:space:]]*[\'\"]?false[\'\"]?)?$ ]]; then
+    return 0
+  fi
+
+  # !(github.event_name == 'push' && github.ref == 'refs/heads/main')
+  if [[ "$inner" =~ ^!\([[:space:]]*(github\.event_name[[:space:]]*==[[:space:]]*[\'\"]push[\'\"][[:space:]]*\&\&[[:space:]]*github\.ref[[:space:]]*==[[:space:]]*[\'\"]refs/heads/main[\'\"]|github\.ref[[:space:]]*==[[:space:]]*[\'\"]refs/heads/main[\'\"][[:space:]]*\&\&[[:space:]]*github\.event_name[[:space:]]*==[[:space:]]*[\'\"]push[\'\"])[[:space:]]*\)([[:space:]]*\&\&[[:space:]]*[\'\"]?true[\'\"]?[[:space:]]*\|\|[[:space:]]*[\'\"]?false[\'\"]?)?$ ]]; then
+    return 0
+  fi
+
+  # github.event_name == 'push' && github.ref == 'refs/heads/main' && 'false' || 'true'
+  if [[ "$inner" =~ ^\(?(github\.event_name[[:space:]]*==[[:space:]]*[\'\"]push[\'\"][[:space:]]*\&\&[[:space:]]*github\.ref[[:space:]]*==[[:space:]]*[\'\"]refs/heads/main[\'\"]|github\.ref[[:space:]]*==[[:space:]]*[\'\"]refs/heads/main[\'\"][[:space:]]*\&\&[[:space:]]*github\.event_name[[:space:]]*==[[:space:]]*[\'\"]push[\'\"])\)?[[:space:]]*\&\&[[:space:]]*[\'\"]?false[\'\"]?[[:space:]]*\|\|[[:space:]]*[\'\"]?true[\'\"]?$ ]]; then
+    return 0
+  fi
+
+  return 1
+}
+
 is_safe_read_only_cache() {
   local val unquoted val_lc inner
 
@@ -143,6 +236,10 @@ is_safe_read_only_cache() {
   trim "${BASH_REMATCH[1]}"
   inner="$REPLY"
 
+  if is_main_only_read_only_expr "$inner"; then
+    return 0
+  fi
+
   if [[ "$inner" =~ ^github\.event_name[[:space:]]*!=[[:space:]]*[\'\"]pull_request[\'\"]$ ]]; then
     return 0
   fi
@@ -158,6 +255,42 @@ is_safe_read_only_cache() {
   return 1
 }
 
+is_pr_read_only_cache() {
+  local val unquoted val_lc inner
+
+  trim "$1"
+  val="$REPLY"
+  [ -n "$val" ] || return 1
+
+  strip_quotes "$val"
+  unquoted="$REPLY"
+  val_lc="${unquoted,,}"
+  if [ "$val_lc" = "true" ]; then
+    return 0
+  fi
+
+  if ! [[ "$unquoted" =~ ^\$\{\{(.*)\}\}$ ]]; then
+    return 1
+  fi
+
+  trim "${BASH_REMATCH[1]}"
+  inner="$REPLY"
+
+  if is_main_only_read_only_expr "$inner"; then
+    return 0
+  fi
+
+  if [[ "$inner" =~ ^github\.event_name[[:space:]]*==[[:space:]]*[\'\"]pull_request[\'\"]([[:space:]]*\&\&[[:space:]]*[\'\"]?true[\'\"]?[[:space:]]*\|\|[[:space:]]*[\'\"]?false[\'\"]?)?$ ]]; then
+    return 0
+  fi
+
+  if [[ "$inner" =~ ^github\.event_name[[:space:]]*!=[[:space:]]*[\'\"]push[\'\"]([[:space:]]*\&\&[[:space:]]*[\'\"]?true[\'\"]?[[:space:]]*\|\|[[:space:]]*[\'\"]?false[\'\"]?)?$ ]]; then
+    return 0
+  fi
+
+  return 1
+}
+
 check_file() {
   local file="$1"
   local rel="${file#"$ROOT"/}"
@@ -165,6 +298,8 @@ check_file() {
   local on_indent=-1
   local triggers_workflow_dispatch=0
   local triggers_pull_request_target=0
+  local triggers_pull_request=0
+  local triggers_push=0
   local in_jobs=0
   local job_indent=-1
   local job_prop_indent=-1
@@ -184,13 +319,35 @@ check_file() {
   local step_cache_to=""
   local step_has_read_only_cache=0
   local step_read_only_cache=""
+  local step_has_python_cache=0
+  local step_python_cache=""
   local in_block_scalar=0
   local block_scalar_indent=-1
   local file_fail=0
   local file_pr_jobs=0
   local job_findings=()
   local file_findings=()
+  local pr_workflow_findings=()
+  local pr_push_only_cache_findings=()
+  local pr_push_only_buildx_findings=()
   local line stripped indent no_comment rhs inner item key val after_dash step_label msg reasons
+
+  record_trigger() {
+    case "$1" in
+      workflow_dispatch)
+        triggers_workflow_dispatch=1
+        ;;
+      pull_request_target)
+        triggers_pull_request_target=1
+        ;;
+      pull_request)
+        triggers_pull_request=1
+        ;;
+      push)
+        triggers_push=1
+        ;;
+    esac
+  }
 
   record_with_entry() {
     local wkey="$1"
@@ -206,6 +363,10 @@ check_file() {
       read-only-cache)
         step_has_read_only_cache=1
         step_read_only_cache="$wval"
+        ;;
+      cache)
+        step_has_python_cache=1
+        step_python_cache="$wval"
         ;;
     esac
   }
@@ -256,6 +417,7 @@ check_file() {
   }
 
   finalize_step() {
+    local py_cache_unquoted
     if [ "$in_step" -eq 0 ]; then
       return
     fi
@@ -273,17 +435,51 @@ check_file() {
         job_checks_out_pr_ref=1
       fi
     elif [[ "$step_uses" == "docker/build-push-action" || "$step_uses" == docker/build-push-action@* ]]; then
-      if [ "$step_has_cache_to" -eq 1 ] && ! is_pr_only_if "$step_if"; then
-        if ! is_pr_gated_cache_to "$step_cache_to"; then
-          job_findings+=("Job '${current_job}' (${step_label}) sets 'cache-to' without gating on \"github.event_name == 'pull_request'\". Gate it with \"\${{ github.event_name == 'pull_request' && '...' || '' }}\" so default-branch caches are not poisoned.")
+      if [ "$step_has_cache_to" -eq 1 ]; then
+        if ! is_pr_only_if "$step_if" && ! is_non_pr_if "$step_if"; then
+          if ! is_pr_gated_cache_to "$step_cache_to" && ! is_main_push_gated_cache_to "$step_cache_to"; then
+            job_findings+=("Job '${current_job}' (${step_label}) sets 'cache-to' without gating on \"github.event_name == 'pull_request'\". Gate it with \"\${{ github.event_name == 'pull_request' && '...' || '' }}\" so default-branch caches are not poisoned.")
+          fi
+        fi
+
+        if ! is_non_pr_if "$step_if" && ! is_main_push_gated_cache_to "$step_cache_to"; then
+          if ! is_pr_gated_cache_to "$step_cache_to"; then
+            pr_workflow_findings+=("Job '${current_job}' (${step_label}) sets ungated 'cache-to' in a pull_request workflow. Gate it with \"\${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && '...' || '' }}\" so pull requests do not write caches.")
+          else
+            pr_push_only_buildx_findings+=("Job '${current_job}' (${step_label}) writes Buildx caches on pull_request in a push+pull_request workflow. Gate 'cache-to' on \"github.event_name == 'push' && github.ref == 'refs/heads/main'\".")
+          fi
         fi
       fi
     elif [ "$step_uses" = "./.github/actions/setup-bun-cached" ] || [ "$step_uses" = "./.github/actions/setup-dotnet-cached" ]; then
-      if ! is_pr_only_if "$step_if"; then
+      if ! is_pr_only_if "$step_if" && ! is_non_pr_if "$step_if"; then
         if [ "$step_has_read_only_cache" -eq 0 ]; then
           job_findings+=("Job '${current_job}' (${step_label}) invokes '${step_uses}' without 'read-only-cache'. Set \"read-only-cache: \${{ github.event_name != 'pull_request' && 'true' || 'false' }}\" (or 'true') so default-branch caches are not poisoned.")
         elif ! is_safe_read_only_cache "$step_read_only_cache"; then
           job_findings+=("Job '${current_job}' (${step_label}) invokes '${step_uses}' with unsafe 'read-only-cache: ${step_read_only_cache}'. Set \"read-only-cache: \${{ github.event_name != 'pull_request' && 'true' || 'false' }}\" (or 'true') so default-branch caches are not poisoned.")
+        fi
+      fi
+
+      if ! is_non_pr_if "$step_if"; then
+        if [ "$step_has_read_only_cache" -eq 0 ]; then
+          pr_workflow_findings+=("Job '${current_job}' (${step_label}) invokes '${step_uses}' without 'read-only-cache'. Set \"read-only-cache: \${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}\" (or 'true') so pull requests restore caches read-only.")
+        elif ! is_pr_read_only_cache "$step_read_only_cache"; then
+          pr_workflow_findings+=("Job '${current_job}' (${step_label}) invokes '${step_uses}' with 'read-only-cache: ${step_read_only_cache}', which allows cache writes on pull requests. Set \"read-only-cache: \${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}\" (or 'true').")
+        fi
+      fi
+    elif [[ "$step_uses" == "actions/setup-python" || "$step_uses" == actions/setup-python@* ]]; then
+      if [ "$step_has_python_cache" -eq 1 ] && ! is_non_pr_if "$step_if"; then
+        strip_quotes "$step_python_cache"
+        py_cache_unquoted="$REPLY"
+        if [ -n "$py_cache_unquoted" ]; then
+          pr_workflow_findings+=("Job '${current_job}' (${step_label}) enables 'cache: ${step_python_cache}' on 'actions/setup-python' in a pull_request workflow, which saves PR-scoped caches on misses. Remove 'cache' and use 'actions/cache' (gated on push to refs/heads/main) plus 'actions/cache/restore'.")
+        fi
+      fi
+    elif [[ "$step_uses" == "actions/cache" || "$step_uses" == actions/cache@* ]]; then
+      if ! is_non_pr_if "$step_if"; then
+        if [ -z "$step_if" ]; then
+          pr_workflow_findings+=("Job '${current_job}' (${step_label}) invokes ungated 'actions/cache' in a pull_request workflow. Gate writes with \"if: github.event_name == 'push' && github.ref == 'refs/heads/main'\" and pair with 'actions/cache/restore' for non-main runs.")
+        else
+          pr_push_only_cache_findings+=("Job '${current_job}' (${step_label}) invokes 'actions/cache' with 'if: ${step_if}' in a push+pull_request workflow. Gate writes with \"if: github.event_name == 'push' && github.ref == 'refs/heads/main'\" and pair with 'actions/cache/restore' for non-main runs.")
         fi
       fi
     fi
@@ -300,6 +496,8 @@ check_file() {
     step_cache_to=""
     step_has_read_only_cache=0
     step_read_only_cache=""
+    step_has_python_cache=0
+    step_python_cache=""
   }
 
   finalize_job() {
@@ -352,14 +550,15 @@ check_file() {
           on_indent="$indent"
         fi
 
-        if [ "$indent" -eq "$on_indent" ] && [[ "$no_comment" == *:* ]]; then
-          trim "${no_comment%%:*}"
-          strip_quotes "$REPLY"
-          key="$REPLY"
-          if [ "$key" = "workflow_dispatch" ]; then
-            triggers_workflow_dispatch=1
-          elif [ "$key" = "pull_request_target" ]; then
-            triggers_pull_request_target=1
+        if [ "$indent" -eq "$on_indent" ]; then
+          if [[ "$no_comment" == *:* ]]; then
+            trim "${no_comment%%:*}"
+            strip_quotes "$REPLY"
+            record_trigger "$REPLY"
+          elif [[ "$no_comment" =~ ^-[[:space:]]*(.+)$ ]]; then
+            trim "${BASH_REMATCH[1]}"
+            strip_quotes "$REPLY"
+            record_trigger "$REPLY"
           fi
         fi
 
@@ -507,21 +706,11 @@ check_file() {
         for item in "${items[@]}"; do
           trim "$item"
           strip_quotes "$REPLY"
-          item="$REPLY"
-          if [ "$item" = "workflow_dispatch" ]; then
-            triggers_workflow_dispatch=1
-          elif [ "$item" = "pull_request_target" ]; then
-            triggers_pull_request_target=1
-          fi
+          record_trigger "$REPLY"
         done
       else
         strip_quotes "$rhs"
-        item="$REPLY"
-        if [ "$item" = "workflow_dispatch" ]; then
-          triggers_workflow_dispatch=1
-        elif [ "$item" = "pull_request_target" ]; then
-          triggers_pull_request_target=1
-        fi
+        record_trigger "$REPLY"
       fi
       continue
     fi
@@ -559,6 +748,30 @@ check_file() {
     fi
   fi
 
+  if [ "$triggers_pull_request" -eq 1 ]; then
+    checked_pr_workflows=$((checked_pr_workflows + 1))
+    if [ "${#pr_workflow_findings[@]}" -gt 0 ]; then
+      for msg in "${pr_workflow_findings[@]}"; do
+        echo "::error file=${rel}::Workflow triggers on pull_request: ${msg}"
+      done
+      file_fail=1
+    fi
+    if [ "$triggers_push" -eq 1 ]; then
+      if [ "${#pr_push_only_cache_findings[@]}" -gt 0 ]; then
+        for msg in "${pr_push_only_cache_findings[@]}"; do
+          echo "::error file=${rel}::Workflow triggers on pull_request: ${msg}"
+        done
+        file_fail=1
+      fi
+      if [ "${#pr_push_only_buildx_findings[@]}" -gt 0 ]; then
+        for msg in "${pr_push_only_buildx_findings[@]}"; do
+          echo "::error file=${rel}::Workflow triggers on pull_request: ${msg}"
+        done
+        file_fail=1
+      fi
+    fi
+  fi
+
   if [ "$file_fail" -ne 0 ]; then
     fail=1
   fi
@@ -574,4 +787,4 @@ if [ "$fail" -ne 0 ]; then
 fi
 
 echo "workflow cache isolation check passed ✓"
-echo "  - checked ${checked_files} workflows (${checked_pr_jobs} PR-checkout jobs under workflow_dispatch/pull_request_target): all Buildx, Bun, and .NET caches are isolated"
+echo "  - checked ${checked_files} workflows (${checked_pr_jobs} PR-checkout jobs under workflow_dispatch/pull_request_target, ${checked_pr_workflows} pull_request workflows): all Buildx, Bun, .NET, pip, and actions/cache writes are properly gated"
