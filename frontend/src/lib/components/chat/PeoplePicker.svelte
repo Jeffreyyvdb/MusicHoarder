@@ -8,7 +8,7 @@
   import type { ChatPerson } from '#lib/api-client.ts';
   import { chatStore } from '#lib/stores/chat.svelte.ts';
   import { peoplePickerStatusAnnouncement } from '#lib/announcements.ts';
-  import { filterBySearch, indexForSearch, searchTerms } from '#lib/search/match.ts';
+  import { filterRowsBySearch, type SearchEntry } from '#lib/search/match.ts';
   import { cn } from '#lib/utils.ts';
   import ChatAvatar from './ChatAvatar.svelte';
 
@@ -40,13 +40,13 @@
   let liveStatus = $state('');
   let hasFiltered = false;
 
-  const peopleIndex = $derived(indexForSearch(people, (p) => [p.name, p.email]));
+  const peopleSearchCache = new WeakMap<ChatPerson, SearchEntry<ChatPerson>>();
   const ordered = $derived.by(() => {
     const recency = new Map<string, number>();
     chatStore.conversations.forEach((c, index) => {
       for (const m of c.members) if (!recency.has(m.id)) recency.set(m.id, index);
     });
-    return filterBySearch(peopleIndex, searchTerms(query)).sort(
+    return [...filterRowsBySearch(people, query, (p) => [p.name, p.email], peopleSearchCache)].sort(
       (a, b) =>
         (recency.get(a.id) ?? Number.MAX_SAFE_INTEGER) -
           (recency.get(b.id) ?? Number.MAX_SAFE_INTEGER) || a.name.localeCompare(b.name)

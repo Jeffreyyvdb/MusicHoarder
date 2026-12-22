@@ -16,8 +16,6 @@
     filterPickerArtists,
     formatAlbumMeta,
     formatArtistMeta,
-    indexPickerAlbums,
-    indexPickerArtists,
     isAlbumCoveredByGrants,
     isArtistCoveredByGrants,
     MAX_PICKER_RESULTS,
@@ -82,14 +80,11 @@
 
   $effect(() => () => cancelScheduledClose());
 
-  const albumIndex = $derived(indexPickerAlbums(albums));
-  const artistIndex = $derived(indexPickerArtists(artists));
-
   const matchingAlbums = $derived(
-    scope === 'album' ? filterPickerAlbums(albumIndex, query, MAX_PICKER_RESULTS) : []
+    scope === 'album' ? filterPickerAlbums(albums, query, MAX_PICKER_RESULTS) : []
   );
   const matchingArtists = $derived(
-    scope === 'artist' ? filterPickerArtists(artistIndex, query, MAX_PICKER_RESULTS) : []
+    scope === 'artist' ? filterPickerArtists(artists, query, MAX_PICKER_RESULTS) : []
   );
 
   const resultCount = $derived(scope === 'album' ? matchingAlbums.length : matchingArtists.length);
@@ -105,7 +100,74 @@
       : 'No matching artists in your library';
   });
 
+  type PickerDisplayItem = {
+    key: string;
+    artist: string;
+    title: string;
+    coverUrl: string | null;
+    meta: string;
+    corner: number;
+    covered: boolean;
+    onSelect: () => void;
+  };
+
   const activeSelection = $derived(selected && selected.scope === scope ? selected : null);
+
+  const selectedItem = $derived.by<PickerDisplayItem | null>(() => {
+    if (!activeSelection) return null;
+    if (activeSelection.scope === 'album') {
+      return {
+        key: activeSelection.key,
+        artist: activeSelection.artist,
+        title: activeSelection.album,
+        coverUrl:
+          activeSelection.coverSongId != null ? getSongCoverUrl(activeSelection.coverSongId) : null,
+        meta: formatAlbumMeta({
+          artist: activeSelection.artist,
+          year: activeSelection.year,
+          trackCount: activeSelection.trackCount
+        }),
+        corner: 6,
+        covered: false,
+        onSelect: () => {}
+      };
+    }
+    return {
+      key: activeSelection.key,
+      artist: activeSelection.artist,
+      title: activeSelection.artist,
+      coverUrl: getArtistImageUrl(activeSelection.artist),
+      meta: formatArtistMeta({ albumCount: activeSelection.albumCount }),
+      corner: 18,
+      covered: false,
+      onSelect: () => {}
+    };
+  });
+
+  const displayItems = $derived.by<PickerDisplayItem[]>(() => {
+    if (scope === 'album') {
+      return matchingAlbums.map((album) => ({
+        key: album.key,
+        artist: album.artist,
+        title: album.title,
+        coverUrl: album.coverSongId != null ? getSongCoverUrl(album.coverSongId) : null,
+        meta: formatAlbumMeta(album),
+        corner: 6,
+        covered: isAlbumCoveredByGrants(album, grants),
+        onSelect: () => selectAlbum(album)
+      }));
+    }
+    return matchingArtists.map((artist) => ({
+      key: artist.key,
+      artist: artist.name,
+      title: artist.name,
+      coverUrl: getArtistImageUrl(artist.name),
+      meta: formatArtistMeta(artist),
+      corner: 20,
+      covered: isArtistCoveredByGrants(artist.name, grants),
+      onSelect: () => selectArtist(artist)
+    }));
+  });
 
   // Reset transient query and popover state when switching between album and artist scopes.
   let previousScope: 'album' | 'artist' | null = null;
@@ -239,13 +301,48 @@
   }
 </script>
 
+{#snippet pickerItemMedia(item: PickerDisplayItem, variant: 'chip' | 'row')}
+  <div class="flex min-w-0 flex-1 items-center gap-3">
+    <Cover
+      artist={item.artist}
+      title={item.title}
+      coverUrl={item.coverUrl}
+      size={variant === 'chip' ? 36 : 40}
+      corner={item.corner}
+      class="shrink-0"
+    />
+    <div class="min-w-0 flex-1">
+      <div
+        class="text-body text-foreground truncate {variant === 'chip'
+          ? 'font-medium'
+          : 'font-semibold'} md:text-sm"
+      >
+        {item.title}
+      </div>
+      <div class="text-footnote text-muted-foreground truncate md:text-xs">
+        {item.meta}
+      </div>
+    </div>
+  </div>
+{/snippet}
+
 {#if loading && albums.length === 0}
-  <div
-    class="border-control-border bg-input text-muted-foreground flex h-11 items-center gap-2 rounded-lg border px-3 text-base md:h-8 md:px-2.5 md:text-sm"
-    role="status"
-  >
-    <Loader2 class="size-4 shrink-0 animate-spin" aria-hidden="true" />
-    <span>Loading your library…</span>
+  <div class="relative w-full">
+    <input
+      {id}
+      type="text"
+      disabled
+      aria-busy="true"
+      aria-describedby={describedBy}
+      class="border-control-border bg-input h-11 w-full cursor-not-allowed rounded-lg border px-3 text-base md:h-8 md:px-2.5 md:text-sm"
+    />
+    <div
+      role="status"
+      class="text-muted-foreground pointer-events-none absolute inset-0 flex items-center gap-2 px-3 text-base md:px-2.5 md:text-sm"
+    >
+      <Loader2 class="size-4 shrink-0 animate-spin" aria-hidden="true" />
+      <span>Loading your library…</span>
+    </div>
   </div>
 {:else if loadError && albums.length === 0}
   <div
@@ -266,54 +363,12 @@
       Retry
     </Button>
   </div>
-{:else if activeSelection}
+{:else if activeSelection && selectedItem}
   <div
     data-slot="library-picker-chip"
     class="border-control-border bg-muted flex items-center justify-between gap-3 rounded-lg border px-3 py-2"
   >
-    <div class="flex min-w-0 flex-1 items-center gap-3">
-      {#if activeSelection.scope === 'album'}
-        <Cover
-          artist={activeSelection.artist}
-          title={activeSelection.album}
-          coverUrl={activeSelection.coverSongId != null
-            ? getSongCoverUrl(activeSelection.coverSongId)
-            : null}
-          size={36}
-          corner={6}
-          class="shrink-0"
-        />
-        <div class="min-w-0 flex-1">
-          <div class="text-body text-foreground truncate font-medium md:text-sm">
-            {activeSelection.album}
-          </div>
-          <div class="text-footnote text-muted-foreground truncate md:text-xs">
-            {formatAlbumMeta({
-              artist: activeSelection.artist,
-              year: activeSelection.year,
-              trackCount: activeSelection.trackCount
-            })}
-          </div>
-        </div>
-      {:else}
-        <Cover
-          artist={activeSelection.artist}
-          title={activeSelection.artist}
-          coverUrl={getArtistImageUrl(activeSelection.artist)}
-          size={36}
-          corner={18}
-          class="shrink-0"
-        />
-        <div class="min-w-0 flex-1">
-          <div class="text-body text-foreground truncate font-medium md:text-sm">
-            {activeSelection.artist}
-          </div>
-          <div class="text-footnote text-muted-foreground truncate md:text-xs">
-            {formatArtistMeta({ albumCount: activeSelection.albumCount })}
-          </div>
-        </div>
-      {/if}
-    </div>
+    {@render pickerItemMedia(selectedItem, 'chip')}
     <Button
       {id}
       type="button"
@@ -349,6 +404,7 @@
           aria-invalid={invalid}
           aria-describedby={describedBy}
           aria-expanded={open}
+          aria-labelledby={null}
           aria-busy={busy || undefined}
           class={query.length > 0 ? 'pr-8' : undefined}
           onfocus={() => (open = true)}
@@ -389,73 +445,16 @@
               >
                 {emptyMessage}
               </Command.Empty>
-            {:else if scope === 'album'}
-              {#each matchingAlbums as album (album.key)}
-                {@const covered = isAlbumCoveredByGrants(album, grants)}
-                <Command.Item
-                  value={album.key}
-                  disabled={covered}
-                  onSelect={() => selectAlbum(album)}
-                  class="border-separator flex items-center justify-between gap-3 rounded-none border-b px-3.5 py-2.5 last:border-b-0"
-                >
-                  <div class="flex min-w-0 flex-1 items-center gap-3">
-                    <Cover
-                      artist={album.artist}
-                      title={album.title}
-                      coverUrl={album.coverSongId != null
-                        ? getSongCoverUrl(album.coverSongId)
-                        : null}
-                      size={40}
-                      corner={6}
-                      class="shrink-0"
-                    />
-                    <div class="min-w-0 flex-1">
-                      <div class="text-body text-foreground truncate font-semibold md:text-sm">
-                        {album.title}
-                      </div>
-                      <div class="text-footnote text-muted-foreground truncate md:text-xs">
-                        {formatAlbumMeta(album)}
-                      </div>
-                    </div>
-                  </div>
-                  {#if covered}
-                    <span
-                      data-slot="already-shared-label"
-                      class="text-footnote text-muted-foreground shrink-0 md:text-xs"
-                    >
-                      Already shared
-                    </span>
-                  {/if}
-                </Command.Item>
-              {/each}
             {:else}
-              {#each matchingArtists as artist (artist.key)}
-                {@const covered = isArtistCoveredByGrants(artist.name, grants)}
+              {#each displayItems as item (item.key)}
                 <Command.Item
-                  value={artist.key}
-                  disabled={covered}
-                  onSelect={() => selectArtist(artist)}
+                  value={item.key}
+                  disabled={item.covered}
+                  onSelect={item.onSelect}
                   class="border-separator flex items-center justify-between gap-3 rounded-none border-b px-3.5 py-2.5 last:border-b-0"
                 >
-                  <div class="flex min-w-0 flex-1 items-center gap-3">
-                    <Cover
-                      artist={artist.name}
-                      title={artist.name}
-                      coverUrl={getArtistImageUrl(artist.name)}
-                      size={40}
-                      corner={20}
-                      class="shrink-0"
-                    />
-                    <div class="min-w-0 flex-1">
-                      <div class="text-body text-foreground truncate font-semibold md:text-sm">
-                        {artist.name}
-                      </div>
-                      <div class="text-footnote text-muted-foreground truncate md:text-xs">
-                        {formatArtistMeta(artist)}
-                      </div>
-                    </div>
-                  </div>
-                  {#if covered}
+                  {@render pickerItemMedia(item, 'row')}
+                  {#if item.covered}
                     <span
                       data-slot="already-shared-label"
                       class="text-footnote text-muted-foreground shrink-0 md:text-xs"

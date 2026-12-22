@@ -2,7 +2,7 @@
   import { invalidateAll } from '$app/navigation';
   import { page } from '$app/state';
   import { CircleAlert, Loader2, RotateCw, UserRoundPlus } from '@lucide/svelte';
-  import { Button } from '#lib/components/ui/button/index.ts';
+  import PublicButton from '#lib/components/landing/PublicButton.svelte';
   import BrandMark from '#lib/components/BrandMark.svelte';
   import { replaceUrl } from '#lib/navigation/replace-url.ts';
   import { runInviteRetry } from './invite-error.ts';
@@ -84,14 +84,15 @@
         class={acceptTransient ? 'mt-6 w-full md:mt-5' : 'mt-8 w-full md:mt-6'}
       >
         <!-- A one-shot tap from an emailed link: a full-width 50pt capsule on a phone. -->
-        <Button
+        <PublicButton
           type="submit"
+          size="default"
           class="text-headline h-[50px] w-full rounded-full md:h-10 md:text-sm md:font-medium"
           disabled={submitting}
         >
           <UserRoundPlus class="size-5 md:size-4" />
           {submitting ? 'Setting up your account…' : 'Accept invite'}
-        </Button>
+        </PublicButton>
       </form>
 
       <p class="text-footnote text-muted-foreground mt-4 md:text-xs">
@@ -108,8 +109,9 @@
         MusicHoarder couldn’t be reached right now. Check your connection and try again.
       </p>
       <div class="mt-8 flex w-full flex-col gap-3 md:mt-6">
-        <Button
+        <PublicButton
           type="button"
+          size="default"
           class="text-headline h-[50px] w-full rounded-full md:h-10 md:text-sm md:font-medium"
           busy={retrying}
           onclick={retryInviteLoad}
@@ -121,14 +123,15 @@
             <RotateCw class="size-5 md:size-4" aria-hidden="true" />
             Retry
           {/if}
-        </Button>
-        <Button
+        </PublicButton>
+        <PublicButton
           href="/login"
           variant="gray"
+          size="default"
           class="text-headline h-[50px] w-full rounded-full md:h-10 md:text-sm md:font-medium"
         >
           Go to sign in
-        </Button>
+        </PublicButton>
       </div>
     {:else}
       <h1 class="text-title-1 mt-6 md:mt-5 md:text-2xl md:font-semibold">
@@ -139,13 +142,14 @@
         person who invited you for a fresh link — or if you already have an account, sign in with
         your email.
       </p>
-      <Button
+      <PublicButton
         href="/login"
         variant="gray"
+        size="default"
         class="text-headline mt-8 h-[50px] w-full rounded-full md:mt-6 md:h-10 md:text-sm md:font-medium"
       >
         Go to sign in
-      </Button>
+      </PublicButton>
     {/if}
   </div>
 </main>

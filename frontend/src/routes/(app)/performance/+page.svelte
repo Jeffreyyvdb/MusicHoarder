@@ -495,7 +495,9 @@
                         <span class="text-destructive-text line-through decoration-1"
                           >{d.from ?? '∅'}</span
                         >
-                        <span class="text-muted-foreground" aria-label="changed to">→</span>
+                        <span class="text-muted-foreground">
+                          <span aria-hidden="true">→</span><span class="sr-only"> changed to </span>
+                        </span>
                         <span class="text-foreground font-semibold">{d.to ?? '∅'}</span>
                       </li>
                     {/each}

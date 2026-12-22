@@ -26,6 +26,7 @@
     type PlaylistCollection
   } from '#lib/api-client.ts';
   import { toast } from 'svelte-sonner';
+  import { captureBannerDismissHandoff } from '#lib/focus-handoff.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { cn } from '#lib/utils.ts';
   import {
@@ -48,7 +49,21 @@
   let error = $state<string | null>(null);
   let regenerating = $state(false);
   let banner = $state<PlaylistSyncBanner | null>(null);
+  let bannerEl = $state<HTMLElement | null>(null);
   let busyKeys = $state(new Set<string>());
+
+  function dismissBanner() {
+    const scrollerRoot = bannerEl?.parentElement ?? null;
+    const handoff = captureBannerDismissHandoff({
+      containers: bannerEl,
+      fallbacks: [
+        () => scrollerRoot?.querySelector<HTMLElement>('h1[tabindex="-1"], h2[tabindex="-1"]'),
+        () => scrollerRoot?.querySelector<HTMLElement>('button:not([disabled]), a[href]')
+      ]
+    });
+    banner = null;
+    void handoff.complete();
+  }
 
   function setBusy(key: string, on: boolean) {
     const next = new Set(busyKeys);
@@ -361,7 +376,7 @@
     />
 
     {#if banner}
-      <div class="px-4 pt-2 md:px-7">
+      <div bind:this={bannerEl} class="px-4 pt-2 md:px-7">
         <div
           role={banner.type === 'error' ? 'alert' : 'status'}
           aria-live="off"
@@ -393,7 +408,7 @@
             size="icon"
             class="size-11 shrink-0 rounded-full md:size-8"
             aria-label="Dismiss"
-            onclick={() => (banner = null)}
+            onclick={dismissBanner}
           >
             <X />
           </Button>

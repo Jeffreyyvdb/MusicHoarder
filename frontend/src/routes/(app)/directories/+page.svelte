@@ -1,7 +1,7 @@
 <script lang="ts">
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import FilterChip from '#lib/components/v2/FilterChip.svelte';
-  import { filterBySearch, indexForSearch, searchTerms } from '#lib/search/match.ts';
+  import { filterRowsBySearch, type SearchEntry } from '#lib/search/match.ts';
   import {
     fetchDirectoryMatchTree,
     setDirectoryExpectedLow,
@@ -226,7 +226,13 @@
   // entries are the filter nudges.
   const heroSegs = $derived([
     { key: 'written', n: written, cls: 'bg-primary', label: 'In library', filter: null },
-    { key: 'matched', n: matchedNotWritten, cls: 'bg-primary/50', label: 'Matched', filter: null },
+    {
+      key: 'matched',
+      n: matchedNotWritten,
+      cls: 'bg-status-matched',
+      label: 'Matched',
+      filter: null
+    },
     {
       key: 'review',
       n: review,
@@ -237,7 +243,7 @@
     {
       key: 'failed',
       n: failed,
-      cls: 'bg-destructive',
+      cls: 'bg-status-failed',
       label: 'No match',
       filter: 'failed' as const
     },
@@ -272,9 +278,9 @@
     return b;
   });
 
-  const childIndex = $derived(indexForSearch(children, (c) => [c.name, c.path]));
+  const childSearchCache = new WeakMap<DirectoryMatchNode, SearchEntry<DirectoryMatchNode>>();
   const visibleChildren = $derived.by(() => {
-    let rows = filterBySearch(childIndex, searchTerms(query));
+    let rows = filterRowsBySearch(children, query, (c) => [c.name, c.path], childSearchCache);
 
     if (filter === 'expected') rows = rows.filter((c) => c.expectedLow);
     else if (filter === 'review') rows = rows.filter((c) => !c.expectedLow && hasReview(c));
@@ -408,7 +414,7 @@
       <!-- Slim segmented status bar; the headline number lives in the subtitle. -->
       <div class="px-4 pt-2 pb-3 md:px-7 md:pt-4">
         <div
-          class="bg-muted flex h-1.5 w-full gap-px overflow-hidden rounded-full"
+          class="bg-muted border-control-border flex h-1.5 w-full gap-px overflow-hidden rounded-full border"
           aria-hidden="true"
         >
           {#each heroSegs as s (s.key)}

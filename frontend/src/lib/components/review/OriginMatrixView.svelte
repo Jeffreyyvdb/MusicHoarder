@@ -45,15 +45,16 @@
           >
             <span class="text-nav">{row.label}</span>
             {#if row.missing}
-              <span class="text-muted-foreground-dim text-nav-xs ml-1.5">missing</span>
+              <span class="text-muted-foreground text-nav-xs ml-1.5">missing</span>
             {/if}
           </Table.Head>
           {#each row.cells as cell, ci (matrix.columns[ci].key)}
             <Table.Cell class="px-2 py-1.5 align-middle whitespace-normal">
               {#if cell.value == null}
-                <span class="text-muted-foreground-dim block text-center" aria-label="No value"
-                  >·</span
-                >
+                <span class="text-muted-foreground-dim block text-center">
+                  <span aria-hidden="true">·</span>
+                  <span class="sr-only">No value</span>
+                </span>
               {:else}
                 <div
                   class={cn(

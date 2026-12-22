@@ -40,7 +40,7 @@
     useSongDeepLink,
     useSongsStoreLifecycle
   } from '#lib/library/library-route.svelte.ts';
-  import { filterBySearch, indexForSearch, searchTerms } from '#lib/search/match.ts';
+  import { filterRowsBySearch, type SearchEntry } from '#lib/search/match.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { tabMemory } from '#lib/stores/tab-memory.svelte.ts';
 
@@ -155,7 +155,9 @@
 
   // Provider-link status per album (linked / localOnly / pending) for the grid corner badges.
   let albumStatuses = $state<Map<string, AlbumStatusInfo>>(new Map());
-  const statusAlbums = $derived(albumKey ? [] : isAlbumFilterActive ? scopedAlbums : allAlbums);
+  const statusAlbums = $derived(
+    isUnifiedLibraryRoot || albumKey ? [] : isAlbumFilterActive ? scopedAlbums : allAlbums
+  );
   const albumIdentityKey = $derived(
     statusAlbums.map((a) => `${a.artist}\u0000${a.title}`).join('\u0001')
   );
@@ -189,9 +191,12 @@
     sessionSet('mh-lib-album-sort', albumSort);
   });
 
-  const albumSearchIndex = $derived(indexForSearch(scopedAlbums, (a) => [a.title, a.artist]));
+  const albumSearchCache = new WeakMap<AlbumSummary, SearchEntry<AlbumSummary>>();
   const filteredAlbums = $derived.by(() =>
-    sortAlbums(filterBySearch(albumSearchIndex, searchTerms(query)), albumSort)
+    sortAlbums(
+      filterRowsBySearch(scopedAlbums, query, (a) => [a.title, a.artist], albumSearchCache),
+      albumSort
+    )
   );
 
   const openAlbum = $derived.by(() => {
@@ -249,7 +254,7 @@
     plural: 'albums',
     loading: () => libraryPending || albumFilterLoading,
     error: () => Boolean((loadError && songCount === 0) || albumFilterError),
-    enabled: () => !albumKey && !isArtistView
+    enabled: () => !isUnifiedLibraryRoot && !albumKey && !isArtistView
   });
 </script>
 

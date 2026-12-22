@@ -1,12 +1,17 @@
 name: Time budget
 # Used twice per CI job: right after checkout without `seconds` (records the start), and as the
-# last step with the job's budget, where it fails the job if the time since that start exceeds it.
+# last step with the job's budget, where it warns past `warn_seconds` (if set) and fails the job
+# if the time since that start exceeds `seconds`.
 # A budget is a promise about how fast CI answers: a job that grows past it fails here, so the
 # slowdown is fixed in the change that caused it rather than noticed months later.
-description: Record a job's start, or fail the job when it ran longer than its budget.
+description: Record a job's start, warn near budget, or fail the job when it ran longer than its budget.
 inputs:
   seconds:
-    description: The job's budget in seconds. Leave out on the first call, which records the start.
+    description: The job's hard budget in seconds. Leave out on the first call, which records the start.
+    required: false
+    default: ''
+  warn_seconds:
+    description: Optional soft warning threshold in seconds. Must be a positive integer less than seconds.
     required: false
     default: ''
 runs:
@@ -15,10 +20,29 @@ runs:
     - shell: bash
       env:
         BUDGET: ${{ inputs.seconds }}
+        WARN_BUDGET: ${{ inputs.warn_seconds }}
       run: |
-        if [[ -z $BUDGET ]]; then
+        if [[ -z ${BUDGET:-} ]]; then
+          if [[ -n ${WARN_BUDGET:-} ]]; then
+            echo "::error title=Budget::'warn_seconds' requires 'seconds' to be set."
+            exit 1
+          fi
           echo "BUDGET_STARTED_AT=$(date +%s)" >> "$GITHUB_ENV"
           exit 0
+        fi
+        if [[ ! $BUDGET =~ ^[1-9][0-9]*$ ]]; then
+          echo "::error title=Budget::Invalid 'seconds' value '${BUDGET}'. Expected a positive integer."
+          exit 1
+        fi
+        if [[ -n ${WARN_BUDGET:-} ]]; then
+          if [[ ! $WARN_BUDGET =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error title=Budget::Invalid 'warn_seconds' value '${WARN_BUDGET}'. Expected a positive integer."
+            exit 1
+          fi
+          if (( WARN_BUDGET >= BUDGET )); then
+            echo "::error title=Budget::'warn_seconds' (${WARN_BUDGET}) must be less than 'seconds' (${BUDGET})."
+            exit 1
+          fi
         fi
         if [[ ! ${BUDGET_STARTED_AT:-} =~ ^[0-9]+$ ]]; then
           echo "::error title=Budget::No start recorded. Add the budget step without 'seconds' right after checkout."
@@ -29,4 +53,14 @@ runs:
           echo "::error title=Over budget::This job took ${elapsed}s; its budget is ${BUDGET}s. Find what got slower, or raise the budget in ci.yml with the reason."
           exit 1
         fi
-        echo "${elapsed}s of a ${BUDGET}s budget"
+        if [[ -n ${WARN_BUDGET:-} ]] && (( elapsed > WARN_BUDGET )); then
+          echo "::warning title=Near budget::This job took ${elapsed}s; soft warning threshold is ${WARN_BUDGET}s (hard budget is ${BUDGET}s)."
+          if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then
+            echo "Warning: job took ${elapsed}s (soft warning ${WARN_BUDGET}s, hard budget ${BUDGET}s)." >> "$GITHUB_STEP_SUMMARY"
+          fi
+        fi
+        if [[ -n ${WARN_BUDGET:-} ]]; then
+          echo "${elapsed}s of a ${BUDGET}s budget (warn at ${WARN_BUDGET}s)"
+        else
+          echo "${elapsed}s of a ${BUDGET}s budget"
+        fi

@@ -65,12 +65,13 @@ public static class AlbumsEndpoints
     ///
     /// <para>
     /// Scoped exactly like <c>GET /songs</c>: the caller's own rows behind the ambient tenancy
-    /// filter, plus anything shared with them. The granted half is built from
-    /// <see cref="SharedSongRowDto"/> rather than from the entities, and that is load-bearing rather
-    /// than tidy — that type is the published surface for a row you do not own, so grouping through
-    /// it is what stops a grantor's destination folders deciding the grantee's album cards, and stops
-    /// their private Spotify save history deciding the order of the grid. A grantee groups by name,
-    /// as they do today.
+    /// filter, plus anything shared with them. The granted half is built through
+    /// <see cref="SharedSongProjection.BuildAlbumRowsAsync"/> rather than from the entities, and
+    /// that is load-bearing rather than tidy — it enforces the <see cref="SharedSongRowDto"/>
+    /// published surface for a row you do not own, so grouping through it is what stops a
+    /// grantor's destination folders deciding the grantee's album cards, and stops their private
+    /// Spotify save history deciding the order of the grid. A grantee groups by name, as they do
+    /// today.
     /// </para>
     ///
     /// <para>
@@ -112,26 +113,35 @@ public static class AlbumsEndpoints
         var scope = await scopeResolver.ResolveAsync(db, ct);
         var ownRows = await OwnRowsAsync(db, scope, builtOnly, unreleased, ct);
 
-        var (sharedSongs, _) =
-            await SharedSongProjection.BuildAsync(db, scope, scope.Slices[0].GrantorUserId, ct);
+        // Shared rows always withhold release classification (IsUnreleased == false), so when
+        // unreleased is requested no shared row can match — skip loading shared slices completely.
+        var sharedRows = unreleased
+            ? []
+            : await SharedSongProjection.BuildAlbumRowsAsync(db, scope, scope.Slices[0].GrantorUserId, builtOnly, ct);
 
         List<AlbumTrackRow> rows;
-        if (sharedSongs.Count == 0 && string.IsNullOrWhiteSpace(artist) && string.IsNullOrWhiteSpace(year) && !unreleased)
+        if (sharedRows.Count == 0 && string.IsNullOrWhiteSpace(artist) && string.IsNullOrWhiteSpace(year) && !unreleased)
         {
             // OwnRowsAsync already applied builtOnly, so no extra copy/filter pass is needed on the default call.
             rows = ownRows;
         }
+        else if (string.IsNullOrWhiteSpace(artist) && string.IsNullOrWhiteSpace(year) && !unreleased)
+        {
+            // Both OwnRowsAsync and BuildAlbumRowsAsync already applied builtOnly in SQL.
+            rows = new List<AlbumTrackRow>(ownRows.Count + sharedRows.Count);
+            rows.AddRange(ownRows);
+            rows.AddRange(sharedRows);
+        }
         else
         {
-            rows = new List<AlbumTrackRow>(ownRows.Count + sharedSongs.Count);
+            rows = new List<AlbumTrackRow>(ownRows.Count + sharedRows.Count);
             foreach (var r in ownRows)
             {
                 if (Matches(r, builtOnly, artist, year, unreleased))
                     rows.Add(r);
             }
-            foreach (var shared in sharedSongs)
+            foreach (var r in sharedRows)
             {
-                var r = FromSharedRow(shared);
                 if (Matches(r, builtOnly, artist, year, unreleased))
                     rows.Add(r);
             }
@@ -205,23 +215,6 @@ public static class AlbumsEndpoints
                 s.AcquiredAtUtc, s.LibraryBuiltAtUtc, s.IndexedAtUtc);
         }).ToList();
     }
-
-    /// <summary>
-    /// A row shared with the caller, read through nothing but what <see cref="SharedSongRowDto"/>
-    /// publishes. Every null below is a field that type deliberately withholds, and reproducing that
-    /// here is what makes the grantee's album list identical to the one they compute today:
-    /// no destination path, so their albums group by name; no Spotify save history, so the grid's
-    /// order cannot expose it; no acquisition intent, so every row reads as theirs.
-    /// </summary>
-    private static AlbumTrackRow FromSharedRow(SharedSongRowDto row) => new(
-        row.Id, row.FileName, DestinationPath: null, row.Album, row.AlbumArtist, row.Artist,
-        row.Artists, row.Title, row.TrackNumber, row.Year, row.DurationSeconds, row.FileSizeBytes,
-        row.Genre, row.Label, CatalogNumber: null, Upc: null, row.ReleaseDate,
-        row.MusicBrainzReleaseId, row.HasCoverArt, row.PlayCount, row.LikedAtUtc,
-        IsAlbumFill: false, row.IsBuilt, IsUnreleased: false, SpotifyAddedAtUtc: null,
-        // The shared row's acquisition date already falls back to its index time, so the index
-        // stamp AddedAt would fall back to is never read; it is given the same value.
-        row.AcquiredAtUtc, LibraryBuiltAtUtc: null, IndexedAtUtc: row.AcquiredAtUtc);
 
     /// <summary>
     /// The optional narrowing, applied to the songs before they are grouped rather than to the cards

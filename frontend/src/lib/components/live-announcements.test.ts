@@ -286,6 +286,15 @@ describe('LoadErrorState adoption and live status wiring across views', () => {
     expect(following).toContain('<LoadErrorState');
     expect(following).toContain('announceChannel="following-load-error"');
     expect(following).toContain('onRetry={() => load()}');
+    expect(following).toContain('retryLabel="Try again"');
+    expect(following).toContain('announce={false}');
+    expect(following).toContain('role="alert"');
+    expect(following).toContain('aria-live="off"');
+
+    const followingSearch = readSrc('lib/components/v2/following-artist-search.ts');
+    expect(followingSearch).toContain("deps.onAnnounce(classified.message, 'assertive')");
+    expect(followingSearch).toContain("err.code === 'provider_disabled'");
+    expect(followingSearch).toContain('new AbortController()');
 
     const discography = readSrc('lib/components/v2/ArtistDiscographyV2.svelte');
     expect(discography.match(/<LoadErrorState/g)?.length).toBe(2);

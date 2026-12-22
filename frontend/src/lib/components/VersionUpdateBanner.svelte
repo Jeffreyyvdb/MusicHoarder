@@ -3,6 +3,7 @@
   import { X } from '@lucide/svelte';
   import { versionUpdateAnnouncement } from '#lib/announcements.ts';
   import { createVersionUpdateController } from '#lib/components/version-update-controller.svelte.ts';
+  import { captureBannerDismissHandoff } from '#lib/focus-handoff.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
 
   // Shell banner policy: the AppShellV2 suppresses this notice while a
@@ -12,6 +13,7 @@
   const { suppressed = false }: Props = $props();
 
   let dismissedVersion = $state<string | null>(null);
+  let bannerEl = $state<HTMLElement | null>(null);
 
   const dismissKey = (version: string) => `mh:update-dismissed:${version}`;
 
@@ -54,12 +56,14 @@
 
   function dismiss(): void {
     if (!info?.latest) return;
+    const handoff = captureBannerDismissHandoff({ containers: bannerEl });
     dismissedVersion = info.latest;
     try {
       localStorage.setItem(dismissKey(info.latest), info.latest);
     } catch {
       // localStorage unavailable (private mode) — the in-memory flag still hides it this session.
     }
+    void handoff.complete();
   }
 
   onMount(() => controller.mount());
@@ -72,6 +76,7 @@
 -->
 {#if show && info && !suppressed}
   <div
+    bind:this={bannerEl}
     data-mh-banner=""
     class="border-separator text-muted-foreground text-nav flex h-9 shrink-0 items-center gap-2.5 border-b px-4 sm:px-7"
   >
