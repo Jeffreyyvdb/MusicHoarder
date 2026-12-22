@@ -451,6 +451,30 @@ public sealed class CachedPcmDecoderTests : IDisposable
     }
 
     [Fact]
+    public async Task An_abandoned_ffmpeg_that_hangs_on_dead_storage_is_killed_and_gives_its_slot_back()
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+        var ffmpeg = Path.Combine(root.FullName, "ffmpeg");
+        var pid = Path.Combine(root.FullName, "pid");
+        File.WriteAllText(ffmpeg, $"#!/bin/sh\necho $$ > '{pid}'\nhead -c 1000 /dev/zero\nexec sleep 60\n");
+        File.SetUnixFileMode(ffmpeg, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        var source = new FfmpegPcmDecoder(
+            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { FfmpegPath = ffmpeg, StreamDecodeConcurrency = 1 }),
+            NullLogger<FfmpegPcmDecoder>.Instance);
+        using var decoder = Decoder(source, abandonAfter: TimeSpan.FromMilliseconds(100));
+
+        await using (var stream = await decoder.OpenAsync(
+            new DecodeRequest(Song("a.opus"), 10 * WavStreamResult.SampleRate, 0, DecodePool.Library, Soon), default))
+            await stream!.ReadExactlyAsync(new byte[1000]).AsTask().WaitAsync(Soon);
+
+        using var slot = await source.Slots(DecodePool.Library).TakeAsync(Soon, default);
+        Assert.NotNull(slot);
+        Assert.Throws<ArgumentException>(() => Process.GetProcessById(int.Parse(File.ReadAllText(pid))));
+        await Until(() => FilesOnDisk == 0, "its file is deleted");
+    }
+
+    [Fact]
     public async Task Files_left_by_a_killed_process_are_deleted_at_startup_and_everything_goes_at_shutdown()
     {
         File.WriteAllBytes(Path.Combine(cache.FullName, "mh-0123.pcm"), [1]);
