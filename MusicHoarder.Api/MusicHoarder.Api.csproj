@@ -46,38 +46,38 @@
     </ItemGroup>
 
     <ItemGroup>
-        <PackageReference Include="Aspire.Npgsql.EntityFrameworkCore.PostgreSQL" Version="17.0.1" />
+        <PackageReference Include="Aspire.Npgsql.EntityFrameworkCore.PostgreSQL" Version="17.0.2" />
         <!-- The Design package below raises this project's EF Core to its own version, but it is
              private, so projects that reference this one (perf/seed, the tests) would only see the
              lower version Npgsql asks for: the seed then fails with CS1705, and the tests run against
              an older EF Core than this project was built with. Keep this at the Design version. -->
-        <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="11.0.0" />
+        <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="11.0.1" />
         <PackageReference Include="Fido2.AspNet" Version="4.3.3" />
         <!-- Fido2 4.3.2 depends on System.Formats.Cbor 9.0.0 (GHSA-vmv3-wvjp-wqpj). This project gets the
              patched assembly from the ASP.NET Core shared framework (hence NU1510), but the test and
              perf-seed projects that reference it do not, so pin the patched package for them. -->
         <PackageReference Include="System.Formats.Cbor" Version="11.0.1" NoWarn="NU1510" />
         <PackageReference Include="FuzzySharp" Version="2.0.2" />
-        <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="11.0.0" />
+        <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="11.0.1" />
         <!-- Pinned directly (design-time only) to override a bad transitive resolution to
              EFCore.Design 8.0.0, which is ABI-incompatible with EFCore 10+ and breaks `dotnet ef`. -->
-        <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="11.0.0">
+        <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="11.0.1">
             <PrivateAssets>all</PrivateAssets>
             <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
         </PackageReference>
-        <PackageReference Include="Microsoft.EntityFrameworkCore.Tools" Version="11.0.0">
+        <PackageReference Include="Microsoft.EntityFrameworkCore.Tools" Version="11.0.1">
             <PrivateAssets>all</PrivateAssets>
             <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
         </PackageReference>
         <PackageReference Include="Microsoft.OpenApi" Version="3.11.0" />
-        <PackageReference Include="Scalar.AspNetCore" Version="3.4.3" />
+        <PackageReference Include="Scalar.AspNetCore" Version="3.5.2" />
         <PackageReference Include="SkiaSharp" Version="4.159.0" />
         <!-- Headless image decode/resize/encode only (no text rendering), so the NoDependencies
              native asset avoids needing libfontconfig in the Linux container. The base SkiaSharp
              package already carries the macOS/Windows natives for local dev. Managed SkiaSharp and
              the native asset must move together — a mismatch fails the native-lib version check. -->
         <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.159.0" />
-        <PackageReference Include="System.IO.Abstractions" Version="23.1.0" />
+        <PackageReference Include="System.IO.Abstractions" Version="23.1.1" />
         <PackageReference Include="TagLibSharp" Version="2.3.0" />
     </ItemGroup>
 
