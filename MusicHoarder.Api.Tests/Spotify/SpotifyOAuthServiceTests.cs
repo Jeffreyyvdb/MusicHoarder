@@ -513,7 +513,7 @@ public class SpotifyOAuthServiceTests
 
         var handler = new FakeHttpHandler(
             HttpStatusCode.BadRequest,
-            "{\"error\":\"invalid_grant\",\"error_description\":\"Refresh token revoked\"}");
+            "{\"error\":\"invalid_request\",\"error_description\":\"Missing parameter\"}");
         var service = CreateService(db, handler);
 
         var result = await service.RefreshAccessTokenAsync();
@@ -606,6 +606,269 @@ public class SpotifyOAuthServiceTests
 
         Assert.Equal(0, callCount);
     }
+
+    [Fact]
+    public async Task RefreshAccessToken_InvalidGrant_DropsTheTokensAndIsNotRetried()
+    {
+        await using var db = CreateDb();
+        db.SpotifySettings.Add(ConnectedSettings());
+        await db.SaveChangesAsync();
+
+        var callCount = 0;
+        var handler = new FakeHttpHandler(HttpStatusCode.BadRequest, "{\"error\":\"invalid_grant\"}", () => callCount++);
+        var service = CreateService(db, handler);
+
+        await service.EnsureValidTokenAsync();
+        await service.EnsureValidTokenAsync();
+        await service.RefreshAccessTokenAsync();
+
+        Assert.Equal(1, callCount);
+        var settings = await db.SpotifySettings.FirstAsync();
+        Assert.False(settings.IsConnected);
+        Assert.Null(settings.AccessToken);
+        Assert.Null(settings.RefreshToken);
+    }
+
+    [Fact]
+    public async Task RefreshAccessToken_InvalidGrant_KeepsSyncedData()
+    {
+        await using var db = CreateDb();
+        var settings = ConnectedSettings();
+        settings.SpotifyLikedMatchTotal = 12;
+        db.SpotifySettings.Add(settings);
+        db.SpotifyTrackLibraryMatches.Add(new SpotifyTrackLibraryMatch
+        {
+            OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
+            SpotifyTrackId = "track-1",
+        });
+        db.WishlistSources.Add(new WishlistSource
+        {
+            OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
+            SourceType = WishlistSourceType.LikedSongs,
+            Name = "Liked Songs",
+            AutoSync = true,
+        });
+        await db.SaveChangesAsync();
+
+        var service = CreateService(db, new FakeHttpHandler(HttpStatusCode.BadRequest, "{\"error\":\"invalid_grant\"}"));
+        await service.RefreshAccessTokenAsync();
+
+        Assert.False((await db.SpotifySettings.FirstAsync()).IsConnected);
+        Assert.Equal(12, (await db.SpotifySettings.FirstAsync()).SpotifyLikedMatchTotal);
+        Assert.Equal(1, await db.SpotifyTrackLibraryMatches.IgnoreQueryFilters().CountAsync());
+        Assert.True((await db.WishlistSources.IgnoreQueryFilters().SingleAsync()).AutoSync);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.BadRequest, "{\"error\":\"invalid_client\"}")]
+    [InlineData(HttpStatusCode.Unauthorized, "{\"error\":\"invalid_client\"}")]
+    [InlineData(HttpStatusCode.BadRequest, "{\"error\":\"invalid_request\",\"error_description\":\"invalid_grant\"}")]
+    [InlineData(HttpStatusCode.BadRequest, "[\"invalid_grant\"]")]
+    [InlineData(HttpStatusCode.BadRequest, "{\"error\":{\"status\":400}}")]
+    [InlineData(HttpStatusCode.BadRequest, "invalid_grant")]
+    [InlineData(HttpStatusCode.TooManyRequests, "{\"error\":\"invalid_grant\"}")]
+    [InlineData(HttpStatusCode.InternalServerError, "{\"error\":\"server_error\"}")]
+    [InlineData(HttpStatusCode.ServiceUnavailable, "upstream down")]
+    public async Task RefreshAccessToken_OtherFailures_KeepTheConnection(HttpStatusCode statusCode, string body)
+    {
+        await using var db = CreateDb();
+        db.SpotifySettings.Add(ConnectedSettings());
+        await db.SaveChangesAsync();
+
+        var service = CreateService(db, new FakeHttpHandler(statusCode, body));
+        var result = await service.RefreshAccessTokenAsync();
+
+        Assert.False(result.Success);
+        Assert.Equal($"Token refresh failed: {statusCode}", result.Error);
+        var settings = await db.SpotifySettings.FirstAsync();
+        Assert.Equal("old-access", settings.AccessToken);
+        Assert.Equal("old-refresh", settings.RefreshToken);
+        Assert.False((await service.GetStatusAsync()).ReconnectNeeded);
+    }
+
+    [Fact]
+    public async Task RefreshAccessToken_NetworkFailure_KeepsTheConnection()
+    {
+        await using var db = CreateDb();
+        db.SpotifySettings.Add(ConnectedSettings());
+        await db.SaveChangesAsync();
+
+        var service = CreateService(db, new DelegateHttpHandler((_, _) => throw new HttpRequestException("no route")));
+        await service.RefreshAccessTokenAsync();
+
+        Assert.True((await db.SpotifySettings.FirstAsync()).IsConnected);
+        Assert.False((await service.GetStatusAsync()).ReconnectNeeded);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.BadRequest, "{\"error\":\"invalid_grant\"}")]
+    [InlineData(HttpStatusCode.OK, "{\"access_token\":\"late-access\",\"token_type\":\"Bearer\",\"expires_in\":3600,\"refresh_token\":\"late-refresh\"}")]
+    public async Task RefreshAccessToken_AnswerForATokenReplacedMeanwhile_LeavesTheNewLoginAlone(HttpStatusCode statusCode, string body)
+    {
+        await using var db = CreateDb();
+        db.SpotifySettings.Add(ConnectedSettings());
+        await db.SaveChangesAsync();
+
+        // The user reconnects while Spotify is still answering for the login that is being replaced.
+        var handler = new DelegateHttpHandler(async (_, ct) =>
+        {
+            (await db.SpotifySettings.FirstAsync(ct)).StoreTokens("new-access", "new-refresh", 3600);
+            await db.SaveChangesAsync(ct);
+            return new HttpResponseMessage(statusCode) { Content = new StringContent(body) };
+        });
+        var service = CreateService(db, handler);
+        await service.RefreshAccessTokenAsync();
+
+        var settings = await db.SpotifySettings.FirstAsync();
+        Assert.Equal("new-access", settings.AccessToken);
+        Assert.Equal("new-refresh", settings.RefreshToken);
+        Assert.False((await service.GetStatusAsync()).ReconnectNeeded);
+    }
+
+    [Fact]
+    public async Task RefreshAccessToken_ConcurrentCalls_NeverSendAnAlreadyRotatedToken()
+    {
+        await using var db = CreateDb();
+        db.SpotifySettings.Add(ConnectedSettings());
+        await db.SaveChangesAsync();
+
+        var firstSent = new TaskCompletionSource();
+        var answerFirst = new TaskCompletionSource();
+        var sent = new List<string>();
+        var handler = new DelegateHttpHandler(async (request, ct) =>
+        {
+            var form = await request.Content!.ReadAsStringAsync(ct);
+            sent.Add(form);
+            if (sent.Count == 1)
+            {
+                firstSent.SetResult();
+                await answerFirst.Task;
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    $"{{\"access_token\":\"a{sent.Count}\",\"token_type\":\"Bearer\",\"expires_in\":3600,\"refresh_token\":\"rotated-{sent.Count}\"}}"),
+            };
+        });
+        var service = CreateService(db, handler);
+
+        var first = service.RefreshAccessTokenAsync();
+        await firstSent.Task;
+        var second = service.RefreshAccessTokenAsync();
+        answerFirst.SetResult();
+        await Task.WhenAll(first, second);
+
+        Assert.Contains("refresh_token=old-refresh", sent[0]);
+        Assert.Contains("refresh_token=rotated-1", sent[1]);
+    }
+
+    [Fact]
+    public async Task GetStatus_AfterInvalidGrant_NeedsReconnectUntilTheUserAuthorizesAgain()
+    {
+        await using var db = CreateDb();
+        db.SpotifySettings.Add(ConnectedSettings());
+        await db.SaveChangesAsync();
+
+        await CreateService(db, new FakeHttpHandler(HttpStatusCode.BadRequest, "{\"error\":\"invalid_grant\"}"))
+            .RefreshAccessTokenAsync();
+
+        var refusedCode = CreateService(db, new FakeHttpHandler(HttpStatusCode.BadRequest, "{\"error\":\"invalid_grant\"}"));
+        await refusedCode.ExchangeCodeAsync("bad-code", "http://localhost/callback");
+        var ended = await refusedCode.GetStatusAsync();
+        Assert.False(ended.Connected);
+        Assert.True(ended.ReconnectNeeded);
+
+        var granted = CreateService(db, new FakeHttpHandler(
+            HttpStatusCode.OK,
+            "{\"access_token\":\"a\",\"token_type\":\"Bearer\",\"expires_in\":3600,\"refresh_token\":\"r\"}"));
+        var before = DateTime.UtcNow;
+        await granted.ExchangeCodeAsync("good-code", "http://localhost/callback");
+
+        var status = await granted.GetStatusAsync();
+        Assert.True(status.Connected);
+        Assert.False(status.ReconnectNeeded);
+        Assert.False(status.LoginExpiresSoon);
+        Assert.True(status.ConnectedAt >= before);
+        Assert.Equal(status.ConnectedAt + SpotifySettings.LoginLifetime, status.LoginExpiresAt);
+    }
+
+    [Fact]
+    public async Task ExchangeCode_RefusedCodeWhileConnected_KeepsTheConnection()
+    {
+        await using var db = CreateDb();
+        db.SpotifySettings.Add(ConnectedSettings());
+        await db.SaveChangesAsync();
+
+        var service = CreateService(db, new FakeHttpHandler(HttpStatusCode.BadRequest, "{\"error\":\"invalid_grant\"}"));
+        await service.ExchangeCodeAsync("bad-code", "http://localhost/callback");
+
+        var status = await service.GetStatusAsync();
+        Assert.True(status.Connected);
+        Assert.False(status.ReconnectNeeded);
+    }
+
+    [Fact]
+    public async Task GetStatus_ConnectionFromBeforeAuthorizationTimesWereRecorded_ClaimsNoExpiry()
+    {
+        await using var db = CreateDb();
+        var settings = ConnectedSettings();
+        settings.ConnectedAtUtc = DateTime.UtcNow.AddYears(-2);
+        settings.TokenExpiresAtUtc = DateTime.UtcNow.AddHours(1);
+        db.SpotifySettings.Add(settings);
+        await db.SaveChangesAsync();
+
+        var status = await CreateService(db).GetStatusAsync();
+
+        Assert.True(status.Connected);
+        Assert.Null(status.LoginExpiresAt);
+        Assert.False(status.LoginExpiresSoon);
+        Assert.False(status.ReconnectNeeded);
+    }
+
+    [Theory]
+    [InlineData(100, false)]
+    [InlineData(170, true)]
+    [InlineData(200, true)] // Past the date but still working: a warning, never a dropped login.
+    public async Task GetStatus_KnownAuthorizationTime_WarnsShortlyBeforeTheEnd(int daysAgo, bool warns)
+    {
+        await using var db = CreateDb();
+        var settings = ConnectedSettings();
+        settings.AuthorizedAtUtc = DateTime.UtcNow.AddDays(-daysAgo);
+        db.SpotifySettings.Add(settings);
+        await db.SaveChangesAsync();
+
+        var status = await CreateService(db).GetStatusAsync();
+
+        Assert.True(status.Connected);
+        Assert.Equal(warns, status.LoginExpiresSoon);
+        Assert.False(status.ReconnectNeeded);
+    }
+
+    [Fact]
+    public async Task Disconnect_AfterInvalidGrant_NoLongerNeedsReconnect()
+    {
+        await using var db = CreateDb();
+        db.SpotifySettings.Add(ConnectedSettings());
+        await db.SaveChangesAsync();
+        var service = CreateService(db, new FakeHttpHandler(HttpStatusCode.BadRequest, "{\"error\":\"invalid_grant\"}"));
+        await service.RefreshAccessTokenAsync();
+
+        await service.DisconnectAsync();
+
+        Assert.False((await service.GetStatusAsync()).ReconnectNeeded);
+    }
+
+    private static SpotifySettings ConnectedSettings() => new()
+    {
+        OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
+        ClientId = "client-id",
+        ClientSecret = "client-secret",
+        AccessToken = "old-access",
+        RefreshToken = "old-refresh",
+        TokenExpiresAtUtc = DateTime.UtcNow.AddMinutes(-5),
+        ConnectedAtUtc = DateTime.UtcNow.AddMonths(-6),
+    };
 
     private static MusicHoarderDbContext CreateDb()
     {

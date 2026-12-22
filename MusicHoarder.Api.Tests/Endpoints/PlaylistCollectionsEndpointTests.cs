@@ -82,15 +82,38 @@ public class PlaylistCollectionsEndpointTests
         Assert.Single(response.Collections, c => c.SpotifyPlaylistId == "listed");
     }
 
-    private sealed class StubApi(SpotifyPlaylistsResponse playlists) : ISpotifyApiService
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Tells_an_ended_login_apart_from_one_that_was_never_connected(bool ended)
+    {
+        await using var db = NewContext();
+        Subscribe(db, "kept", "Beta", 3);
+        var settings = new SpotifySettings { OwnerUserId = WellKnownUsers.OwnerId };
+        if (ended)
+            settings.MarkReconnectNeeded();
+        db.SpotifySettings.Add(settings);
+        await db.SaveChangesAsync();
+
+        var response = await Get(db, new StubApi(playlists: null));
+
+        Assert.False(response.SpotifyConnected);
+        Assert.Equal(ended, response.SpotifyReconnectNeeded);
+        Assert.Single(response.Collections, c => c.SpotifyPlaylistId == "kept");
+    }
+
+    /// <param name="playlists">Null for an account that is not connected.</param>
+    private sealed class StubApi(SpotifyPlaylistsResponse? playlists) : ISpotifyApiService
     {
         public Task<ISpotifyLibraryWriter> BindLibraryAsync(CancellationToken ct = default) => throw new NotSupportedException();
 
         public Task<SpotifyLikedSongsResponse> GetLikedSongsAsync(int offset = 0, int limit = 50, CancellationToken ct = default) =>
-            Task.FromResult(new SpotifyLikedSongsResponse(0, offset, limit, []));
+            playlists is null
+                ? throw new SpotifyNotConnectedException()
+                : Task.FromResult(new SpotifyLikedSongsResponse(0, offset, limit, []));
 
         public Task<SpotifyPlaylistsResponse> GetPlaylistsAsync(CancellationToken ct = default) =>
-            Task.FromResult(playlists);
+            Task.FromResult(playlists ?? throw new SpotifyNotConnectedException());
 
         public Task<SpotifyPlaylistTracksResponse> GetPlaylistTracksAsync(string playlistId, int offset = 0, int limit = 50, CancellationToken ct = default) =>
             throw new NotSupportedException();

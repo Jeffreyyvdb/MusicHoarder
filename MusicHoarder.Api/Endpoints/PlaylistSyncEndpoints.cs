@@ -129,6 +129,7 @@ public static class PlaylistSyncEndpoints
 
         var collections = new List<PlaylistCollectionDto>();
         var connected = true;
+        var reconnectNeeded = false;
         string? spotifyError = null;
 
         try
@@ -170,6 +171,7 @@ public static class PlaylistSyncEndpoints
         catch (SpotifyNotConnectedException)
         {
             connected = false;
+            reconnectNeeded = await db.SpotifySettings.AsNoTracking().AnyAsync(s => s.ReconnectNeededSinceUtc != null, ct);
             collections = SubscribedOnly(rows);
         }
         catch (Exception ex)
@@ -181,7 +183,7 @@ public static class PlaylistSyncEndpoints
             collections = SubscribedOnly(rows);
         }
 
-        return Results.Ok(new PlaylistCollectionsResponse(connected, spotifyError, collections));
+        return Results.Ok(new PlaylistCollectionsResponse(connected, reconnectNeeded, spotifyError, collections));
     }
 
     private static string CollectionKey(ExportedPlaylistKind kind, string? spotifyPlaylistId)
@@ -237,6 +239,7 @@ public sealed record PlaylistCollectionDto(
 
 public sealed record PlaylistCollectionsResponse(
     bool SpotifyConnected,
+    bool SpotifyReconnectNeeded,
     string? SpotifyError,
     IReadOnlyList<PlaylistCollectionDto> Collections);
 
