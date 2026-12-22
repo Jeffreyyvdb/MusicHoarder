@@ -36,7 +36,7 @@
         width={2200}
         height={1376}
         sizes="(min-width: 1024px) 600px, 100vw"
-        alt="The History feed: scans, cover art added, artists renamed and album splits healed, each with when it happened, filterable by kind and period"
+        alt="The History feed: lyrics added and transcribed, playlists written and songs identified, each with when it happened, filterable by kind and period"
       />
       <figcaption class="mt-4 text-center">
         <span class="block text-[1.1875rem] leading-[1.26] font-semibold">History</span>

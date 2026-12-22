@@ -16,7 +16,7 @@
       name="discover"
       width={2200}
       height={1376}
-      alt="The Discover page: editorial and chart playlists with genre filters, a search box, a paste-a-link button and one-click subscribe"
+      alt="The Discover page: Spotify's most followed playlists with a search box, an add-from-link button and one-click subscribe"
     />
   </figure>
 
