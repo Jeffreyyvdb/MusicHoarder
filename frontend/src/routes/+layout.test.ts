@@ -54,8 +54,12 @@ function resolveImport(fromFile: string, specifier: string): string | null {
   return null;
 }
 
-function collectStaticGraph(entry: string): Map<string, string[]> {
-  const chains = new Map<string, string[]>();
+function collectStaticGraph(entry: string): {
+  files: Map<string, string[]>;
+  packages: Map<string, string[]>;
+} {
+  const files = new Map<string, string[]>();
+  const packages = new Map<string, string[]>();
   const queue: Array<{ file: string; chain: string[] }> = [
     { file: entry, chain: [relative(FRONTEND_ROOT, entry)] }
   ];
@@ -63,22 +67,28 @@ function collectStaticGraph(entry: string): Map<string, string[]> {
   while (queue.length > 0) {
     const current = queue.shift()!;
     const rel = relative(FRONTEND_ROOT, current.file);
-    if (chains.has(rel)) continue;
-    chains.set(rel, current.chain);
+    if (files.has(rel)) continue;
+    files.set(rel, current.chain);
 
     const source = readFileSync(current.file, 'utf8');
     const code = stripComments(extractScriptText(current.file, source));
     for (const match of code.matchAll(STATIC_IMPORT_RE)) {
-      const target = resolveImport(current.file, match[1]);
-      if (!target) continue;
+      const specifier = match[1];
+      const target = resolveImport(current.file, specifier);
+      if (!target) {
+        if (!packages.has(specifier)) {
+          packages.set(specifier, [...current.chain, specifier]);
+        }
+        continue;
+      }
       const targetRel = relative(FRONTEND_ROOT, target);
-      if (!chains.has(targetRel)) {
+      if (!files.has(targetRel)) {
         queue.push({ file: target, chain: [...current.chain, targetRel] });
       }
     }
   }
 
-  return chains;
+  return { files, packages };
 }
 
 function makeEvent(routeId: string | null, fetchMock: typeof fetch) {
@@ -173,7 +183,7 @@ describe('root +layout.server.ts load', () => {
 });
 
 describe('root layout client bundle boundaries', () => {
-  it('keeps src/lib/api-client.ts out of +layout.svelte and any client root layout module', () => {
+  it('keeps api-client, nav.ts, and svelte-sonner out of +layout.svelte and any client root layout module', () => {
     const clientEntries = [
       resolve(SRC_ROOT, 'routes/+layout.svelte'),
       resolve(SRC_ROOT, 'routes/+layout.ts'),
@@ -182,12 +192,58 @@ describe('root layout client bundle boundaries', () => {
 
     expect(clientEntries).toContain(resolve(SRC_ROOT, 'routes/+layout.svelte'));
 
+    const forbiddenFiles = [
+      'src/lib/api-client.ts',
+      'src/lib/nav.ts',
+      'src/lib/components/ui/sonner/index.ts',
+      'src/lib/components/ui/sonner/sonner.svelte'
+    ];
+    const forbiddenPackages = ['svelte-sonner'];
+
     const violations = clientEntries.flatMap((entry) => {
-      const graph = collectStaticGraph(entry);
-      const chain = graph.get('src/lib/api-client.ts');
-      return chain ? [`src/lib/api-client.ts <- ${chain.join(' -> ')}`] : [];
+      const { files, packages } = collectStaticGraph(entry);
+      const fileHits = forbiddenFiles.flatMap((mod) => {
+        const chain = files.get(mod);
+        return chain ? [`${mod} <- ${chain.join(' -> ')}`] : [];
+      });
+      const pkgHits = [...packages.entries()].flatMap(([pkg, chain]) =>
+        forbiddenPackages.some((banned) => pkg === banned || pkg.startsWith(`${banned}/`))
+          ? [`${pkg} <- ${chain.join(' -> ')}`]
+          : []
+      );
+      return [...fileHits, ...pkgHits];
     });
 
     expect(violations).toEqual([]);
+  });
+
+  it.each([
+    'routes/login/+page.svelte',
+    'routes/invite/[token]/+page.svelte',
+    'routes/+error.svelte'
+  ])('keeps src/lib/utils.ts and tailwind-merge out of %s', (entryRel) => {
+    const entry = resolve(SRC_ROOT, entryRel);
+    const { files, packages } = collectStaticGraph(entry);
+
+    const forbiddenFiles = [
+      'src/lib/utils.ts',
+      'src/lib/components/ui/button/index.ts',
+      'src/lib/components/ui/button/button.svelte',
+      'src/lib/components/ui/input/index.ts',
+      'src/lib/components/ui/input/input.svelte'
+    ];
+    const forbiddenPackages = ['tailwind-merge', 'tailwind-variants'];
+
+    const fileHits = forbiddenFiles.flatMap((mod) => {
+      const chain = files.get(mod);
+      return chain ? [`${mod} <- ${chain.join(' -> ')}`] : [];
+    });
+    const pkgHits = [...packages.entries()].flatMap(([pkg, chain]) =>
+      forbiddenPackages.some((banned) => pkg === banned || pkg.startsWith(`${banned}/`))
+        ? [`${pkg} <- ${chain.join(' -> ')}`]
+        : []
+    );
+
+    expect([...fileHits, ...pkgHits]).toEqual([]);
   });
 });
