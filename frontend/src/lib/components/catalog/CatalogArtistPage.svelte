@@ -314,7 +314,7 @@
             {#if section.releases.length > shown.length}
               <button
                 type="button"
-                class="text-muted-foreground hover:text-foreground self-start text-sm font-semibold"
+                class="mh-target-min focus-ring text-muted-foreground hover:text-foreground self-start text-sm font-semibold"
                 onclick={() => void expand(section.title)}
               >
                 Show all {section.releases.length}

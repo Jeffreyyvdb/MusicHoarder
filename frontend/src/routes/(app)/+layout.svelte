@@ -477,7 +477,7 @@
           type="button"
           disabled={openingOffline}
           onclick={() => void handleOpenOfflineDownloads()}
-          class="text-primary hover:text-foreground focus-ring shrink-0 font-medium underline underline-offset-3 transition-colors disabled:opacity-60"
+          class="mh-target-min text-primary hover:text-foreground focus-ring shrink-0 font-medium underline underline-offset-3 transition-colors disabled:opacity-60"
         >
           Open Downloads
         </button>

@@ -212,7 +212,7 @@
           type="button"
           aria-expanded={showAll}
           aria-controls="artist-discography-list"
-          class="text-muted-foreground hover:text-foreground self-start text-sm font-semibold"
+          class="mh-target-min focus-ring text-muted-foreground hover:text-foreground self-start text-sm font-semibold"
           onclick={() => (showAll = !showAll)}
         >
           {showAll ? 'Show less' : `Show all ${shown.length}`}

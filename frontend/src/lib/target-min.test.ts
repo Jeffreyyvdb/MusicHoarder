@@ -132,4 +132,57 @@ describe('mh-target-min WCAG 2.2 SC 2.5.8 target size utility', () => {
     expect(btnMatch![0]).toContain('pointer-coarse:after:-inset-x-1.5');
     expect(btnMatch![0]).toContain('pointer-coarse:after:-inset-y-[13px]');
   });
+
+  it('expands the VolumeControl slider to >=24px (h-6) and gates after: hit expansion on feel === slide for hardware skin compatibility', () => {
+    const src = readFileSync(
+      resolve(SRC_ROOT, 'lib/components/file-browser/now-playing/VolumeControl.svelte'),
+      'utf8'
+    );
+    const muteMatch = src.match(/<button\b[^>]*data-mh-vol-mute[\s\S]*?>/);
+    expect(muteMatch).not.toBeNull();
+    expect(muteMatch![0]).toMatch(/\bsize-8\b/);
+
+    const sliderMatch = src.match(/<div\b[^>]*role="slider"[\s\S]*?onpointerdown=/);
+    expect(sliderMatch).not.toBeNull();
+    expect(sliderMatch![0]).toMatch(/\bh-6\b/);
+    expect(sliderMatch![0]).not.toMatch(/\bh-4\b/);
+    expect(sliderMatch![0]).toMatch(/feel === 'slide' &&[^,\n]*after:-inset-y-1/);
+  });
+
+  it('applies mh-target-min and focus-ring to the ArtistDiscographyV2 desktop Show all button', () => {
+    const src = readFileSync(
+      resolve(SRC_ROOT, 'lib/components/v2/ArtistDiscographyV2.svelte'),
+      'utf8'
+    );
+    const btnMatch = src.match(/<button\b[^>]*aria-controls="artist-discography-list"[\s\S]*?>/);
+    expect(btnMatch).not.toBeNull();
+    expect(btnMatch![0]).toMatch(/\bmh-target-min\b/);
+    expect(btnMatch![0]).toMatch(/\bfocus-ring\b/);
+  });
+
+  it('applies mh-target-min and focus-ring to the CatalogArtistPage desktop Show all button', () => {
+    const src = readFileSync(
+      resolve(SRC_ROOT, 'lib/components/catalog/CatalogArtistPage.svelte'),
+      'utf8'
+    );
+    const btnMatch = src.match(
+      /<button\b[^>]*class="[^"]*\bself-start\b[^"]*"[^>]*onclick=\{\(\) => void expand\(section\.title\)\}[\s\S]*?>/
+    );
+    expect(btnMatch).not.toBeNull();
+    expect(btnMatch![0]).toMatch(/\bmh-target-min\b/);
+    expect(btnMatch![0]).toMatch(/\bfocus-ring\b/);
+  });
+
+  it('applies mh-target-min to the offline banner Open Downloads button while preserving min-h-9, focus-ring, and underline', () => {
+    const src = readFileSync(resolve(SRC_ROOT, 'routes/(app)/+layout.svelte'), 'utf8');
+    const bannerMatch = src.match(/<div\b[^>]*data-mh-banner=""[\s\S]*?>/);
+    expect(bannerMatch).not.toBeNull();
+    expect(bannerMatch![0]).toMatch(/\bmin-h-9\b/);
+
+    const btnMatch = src.match(/<button\b[\s\S]*?handleOpenOfflineDownloads\(\)[\s\S]*?>/);
+    expect(btnMatch).not.toBeNull();
+    expect(btnMatch![0]).toMatch(/\bmh-target-min\b/);
+    expect(btnMatch![0]).toMatch(/\bfocus-ring\b/);
+    expect(btnMatch![0]).toMatch(/\bunderline\b/);
+  });
 });

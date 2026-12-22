@@ -689,6 +689,53 @@ describe('no-coarse-only-target-expansion in .svelte markup', () => {
   });
 });
 
+describe('no-undersized-target in .svelte markup', () => {
+  it('flags undersized role="slider" elements without >=24px height or resting after: expansion', () => {
+    const source = [
+      '<div role="slider" class="relative flex h-4 w-full items-center"></div>',
+      '<div role="slider" class="relative flex h-4 w-full pointer-coarse:after:-inset-y-2"></div>',
+      '<div role="slider" class="relative flex h-6 w-full items-center"></div>',
+      '<div role="slider" class="relative flex min-h-6 w-full items-center"></div>',
+      `<div role="slider" class="relative flex h-3 w-16 after:absolute after:inset-x-0 after:-inset-y-2 after:content-['']"></div>`,
+      '<div role="slider" class="relative w-full" style="height: {height}px"></div>',
+      '<div role="slider" class="fixed top-14 right-0 bottom-4 w-11"></div>'
+    ].join('\n');
+
+    expect(
+      checkSvelteMarkup('Sliders.svelte', source).map((p) => p.split(': ').slice(0, 2).join(': '))
+    ).toEqual([
+      'Sliders.svelte:1:1: local(no-undersized-target)',
+      'Sliders.svelte:2:1: local(no-undersized-target)'
+    ]);
+  });
+
+  it('flags unpadded standalone <button> elements and exempts intentionally sized wrappers', () => {
+    const source = [
+      '<button type="button" class="text-muted-foreground hover:text-foreground self-start text-sm font-semibold">Show all</button>',
+      '<button type="button" class="text-primary focus-ring shrink-0 font-medium underline">Open Downloads</button>',
+      '<button type="button" class="inline-flex items-center px-2 py-0.5 text-xs">Tiny chip</button>',
+      '<button type="button" class="mh-target-min focus-ring text-sm font-semibold">Show all</button>',
+      '<button type="button" class="h-8 rounded-full px-3 text-sm">Play</button>',
+      '<button type="button" class="rounded-md px-2 py-1 text-xs">Padded</button>',
+      '<button type="button" class="bg-secondary aspect-square w-full rounded-md">Card</button>',
+      '<button type="button" class="absolute inset-0 grid place-items-center">Overlay</button>',
+      '<button type="button" class="flex h-full min-w-0 flex-1 items-center">Row</button>',
+      '<button type="button" class="size-(--mh-tabbar-h) rounded-full">Nav</button>',
+      `<button type="button" class="relative text-xs after:absolute after:-inset-x-2 after:-inset-y-3 after:content-['']">Hit area</button>`,
+      '<div class="grid grid-rows-2"><button type="button" class="flex items-end text-sm">Grid item</button></div>',
+      '<button type="button" class={cn("text-sm", extra)}>Dynamic</button>'
+    ].join('\n');
+
+    const problems = checkSvelteMarkup('Buttons.svelte', source);
+    expect(problems.map((p) => p.split(': ').slice(0, 2).join(': '))).toEqual([
+      'Buttons.svelte:1:1: local(no-undersized-target)',
+      'Buttons.svelte:2:1: local(no-undersized-target)',
+      'Buttons.svelte:3:1: local(no-undersized-target)'
+    ]);
+    expect(problems.every((p) => p.includes('mh-target-min'))).toBe(true);
+  });
+});
+
 describe('no-generic-aria-label in .svelte markup', () => {
   it('flags aria-label and aria-labelledby on role-less span, div, and non-link Badge elements', () => {
     const source = [

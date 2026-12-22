@@ -2,7 +2,8 @@
 // local/no-tailwind-v3-utilities, local/no-substring-search, local/no-match-in-filter,
 // local/no-empty-state-load-error, local/no-color-only-inline-link, local/no-bare-svg-aria-label,
 // local/no-unguarded-aria-controls, local/no-unlinked-aria-expanded, local/no-static-aria-expanded,
-// local/no-coarse-only-target-expansion, and local/no-generic-aria-label for the markup of .svelte
+// local/no-coarse-only-target-expansion, local/no-undersized-target,
+// and local/no-generic-aria-label for the markup of .svelte
 // files, which oxlint's JS plugins never see (they get the <script> blocks only, and cannot report
 // outside them). The class rules check the same strings the rule does there: class attribute text,
 // and string and template literals in markup expressions. The search rules check the expressions in
@@ -160,18 +161,31 @@ const INTERACTIVE_ELEMENTS = new Set(['a', 'button', 'label', 'summary']);
 const COARSE_TARGET_EXPANSION =
   /^pointer-coarse:(?:min-h-|min-w-|h-|size-|after:-?(?:inset|top|bottom))/;
 const NON_RESTING_VARIANT = /(?:^|:)(?:pointer-coarse|hover|focus|focus-visible|active):/;
+const RESTING_AFTER_VERTICAL = /^after:(?:-?inset-y-|-?top-|-?bottom-|inset-0$)/;
 const TAILWIND_HEIGHT_SCALE = /^(?:min-h|h|size)-(\d+(?:\.\d+)?)$/;
 const ARBITRARY_HEIGHT_PX = /^(?:min-h|h|size)-\[(\d+(?:\.\d+)?)px\]$/;
 const ARBITRARY_HEIGHT_REM = /^(?:min-h|h|size)-\[(\d+(?:\.\d+)?)rem\]$/;
+const CSS_VAR_HEIGHT = /^(?:min-h|h|size)-\(--[^)]+\)$/;
 const VERTICAL_PADDING = /^py?-(?:(\d+(?:\.\d+)?)|\[(\d+(?:\.\d+)?)px\])$/;
+const LAYOUT_SIZED_BUTTON =
+  /^(?:aspect-|inset-0$|inset-y-0$|h-full$|size-full$|min-h-full$|flex-col$|row-span-|col-start-|row-start-)/;
+const FOCUS_OR_RING_ONLY =
+  /^(?:focus-ring(?:-[a-z]+)?|(?:(?:dark|focus|focus-visible|aria-invalid):)*ring(?:-[^\s]+)?)$/;
 export const coarseOnlyTargetExpansionMessage =
   'Interactive elements using `pointer-coarse:` target expansion must also guarantee at least a 24px desktop target via `mh-target-min` (or an explicit >=24px height/min-height) for WCAG 2.2 SC 2.5.8.';
+export const undersizedSliderMessage =
+  'Elements with `role="slider"` must guarantee at least a 24px pointer target via `h-6`/`min-h-6` (or >=24px height) or resting `after:` vertical hit-area expansion for WCAG 2.2 SC 2.5.8.';
+export const undersizedButtonMessage =
+  'Standalone `<button>` elements must guarantee at least a 24px pointer target via `mh-target-min`, an explicit >=24px height/padding class, or resting `after:` hit-area expansion for WCAG 2.2 SC 2.5.8.';
+
+function stripImportant(utility) {
+  return utility.endsWith('!') ? utility.slice(0, -1) : utility;
+}
 
 function hasDesktopTargetMin(tokens) {
   for (const token of tokens) {
     if (NON_RESTING_VARIANT.test(token)) continue;
-    const rawUtility = token.slice(token.lastIndexOf(':') + 1);
-    const utility = rawUtility.endsWith('!') ? rawUtility.slice(0, -1) : rawUtility;
+    const utility = stripImportant(token.slice(token.lastIndexOf(':') + 1));
     if (utility === 'mh-target-min') return true;
     const scale = TAILWIND_HEIGHT_SCALE.exec(utility);
     if (scale && Number(scale[1]) >= 6) return true;
@@ -179,49 +193,187 @@ function hasDesktopTargetMin(tokens) {
     if (px && Number(px[1]) >= 24) return true;
     const rem = ARBITRARY_HEIGHT_REM.exec(utility);
     if (rem && Number(rem[1]) >= 1.5) return true;
+    if (CSS_VAR_HEIGHT.test(utility)) return true;
     const pad = VERTICAL_PADDING.exec(utility);
     if (pad && (pad[1] !== undefined ? Number(pad[1]) >= 1 : Number(pad[2]) >= 4)) return true;
   }
   return false;
 }
 
-function hasCoarseOnlyTargetExpansion(elementNode) {
+function hasRestingAfterVerticalExpansion(tokens) {
+  return tokens.some(
+    (token) => !NON_RESTING_VARIANT.test(token) && RESTING_AFTER_VERTICAL.test(token)
+  );
+}
+
+function hasLayoutSizedTokens(tokens) {
+  let hasTop = false;
+  let hasBottom = false;
+  for (const token of tokens) {
+    if (NON_RESTING_VARIANT.test(token)) continue;
+    const utility = stripImportant(token.slice(token.lastIndexOf(':') + 1));
+    if (LAYOUT_SIZED_BUTTON.test(utility)) return true;
+    if (/^-?top-/.test(utility)) hasTop = true;
+    if (/^-?bottom-/.test(utility)) hasBottom = true;
+  }
+  return hasTop && hasBottom;
+}
+
+function hasInlineStyleHeight(elementNode) {
+  for (const attr of elementNode.attributes ?? []) {
+    if (attr.type === 'StyleDirective' && attr.name === 'height') return true;
+    if (attr.type === 'Attribute' && attr.name === 'style') {
+      const text = collectStrings(attr.value, true, false, [])
+        .map(([, str]) => str)
+        .join(' ');
+      if (/\b(?:min-)?height\s*:/.test(text)) return true;
+    }
+  }
+  return false;
+}
+
+function staticAttributeValue(elementNode, attrName) {
+  const attr = (elementNode.attributes ?? []).find(
+    (a) => a.type === 'Attribute' && a.name === attrName
+  );
+  if (!attr || !Array.isArray(attr.value)) return null;
+  if (attr.value.length === 0 || !attr.value.every((part) => part?.type === 'Text')) return null;
+  return attr.value
+    .map((part) => part.data)
+    .join('')
+    .trim();
+}
+
+function exprHasExternalClassSource(expr) {
+  if (!expr || typeof expr !== 'object') return false;
+  if (expr.type === 'Literal') return false;
+  if (expr.type === 'TemplateLiteral') {
+    return expr.expressions.some(exprHasExternalClassSource);
+  }
+  if (expr.type === 'ConditionalExpression') {
+    return (
+      exprHasExternalClassSource(expr.consequent) || exprHasExternalClassSource(expr.alternate)
+    );
+  }
+  if (expr.type === 'LogicalExpression') {
+    return exprHasExternalClassSource(expr.right);
+  }
+  if (expr.type === 'CallExpression' && expr.callee?.name === 'cn') {
+    return expr.arguments.some(exprHasExternalClassSource);
+  }
+  return true;
+}
+
+function classAttrHasDynamicSource(classAttr) {
+  const value = classAttr.value;
+  if (!Array.isArray(value)) {
+    return value?.type === 'ExpressionTag' ? exprHasExternalClassSource(value.expression) : false;
+  }
+  return value.some(
+    (part) => part?.type === 'ExpressionTag' && exprHasExternalClassSource(part.expression)
+  );
+}
+
+function getElementClassInfo(elementNode) {
   const classAttr = (elementNode.attributes ?? []).find(
     (attr) => attr.type === 'Attribute' && attr.name === 'class'
   );
-  if (!classAttr) return false;
+  if (!classAttr) return null;
   const strings = collectStrings(classAttr.value, true, false, []);
   const tokens = strings.flatMap(([, text]) => text.split(/\s+/).filter(Boolean));
-  if (!tokens.some((token) => COARSE_TARGET_EXPANSION.test(token))) return false;
-  return !hasDesktopTargetMin(tokens);
+  return { tokens, hasDynamicSource: classAttrHasDynamicSource(classAttr) };
+}
+
+function isGridContainer(elementNode) {
+  const info = getElementClassInfo(elementNode);
+  if (!info) return false;
+  return info.tokens.some((token) => {
+    const utility = stripImportant(token.slice(token.lastIndexOf(':') + 1));
+    return utility === 'grid' || utility === 'inline-grid';
+  });
+}
+
+function hasRestingNonFocusStyle(tokens) {
+  return tokens.some(
+    (token) => !NON_RESTING_VARIANT.test(token) && !FOCUS_OR_RING_ONLY.test(token)
+  );
 }
 
 /**
- * Adds [start offset, message] for each interactive element using `pointer-coarse:` target
- * expansion without `mh-target-min` or an explicit >=24px desktop height. Inline `<a>` links
- * inside `<p>` are exempt under WCAG 2.2 SC 2.5.8's Inline exception.
+ * Adds [start offset, message] for target-size violations in `.svelte` markup:
+ * 1. Interactive elements using `pointer-coarse:` target expansion without `mh-target-min` or an
+ *    explicit >=24px desktop height (`local(no-coarse-only-target-expansion)`). Inline `<a>` links
+ *    inside `<p>` are exempt under WCAG 2.2 SC 2.5.8's Inline exception.
+ * 2. `role="slider"` elements without a resting >=24px height, resting `after:` vertical
+ *    expansion, inline `style` height, or vertical stretch (`local(no-undersized-target)`).
+ * 3. Standalone `<button>` elements with statically analyzable styling classes that omit
+ *    `mh-target-min`, explicit >=24px height/padding, resting `after:` expansion, and intentional
+ *    layout-wrapper sizing (`local(no-undersized-target)`).
  */
-function collectCoarseOnlyTargetExpansions(node, inParagraph, found) {
+function collectTargetSizeViolations(node, inParagraph, parentIsGrid, found) {
   if (Array.isArray(node)) {
-    for (const child of node) collectCoarseOnlyTargetExpansions(child, inParagraph, found);
+    for (const child of node) collectTargetSizeViolations(child, inParagraph, parentIsGrid, found);
     return found;
   }
   if (!node || typeof node !== 'object') return found;
-  if (
-    node.type === 'RegularElement' &&
-    INTERACTIVE_ELEMENTS.has(node.name) &&
-    !(node.name === 'a' && inParagraph) &&
-    hasCoarseOnlyTargetExpansion(node)
-  ) {
-    found.push([
-      node.start,
-      `local(no-coarse-only-target-expansion): ${coarseOnlyTargetExpansionMessage}`
-    ]);
+  if (node.type === 'RegularElement') {
+    const classInfo = getElementClassInfo(node);
+    const tokens = classInfo?.tokens ?? [];
+    const role = staticAttributeValue(node, 'role');
+    let reportedCoarseOnly = false;
+
+    if (
+      classInfo &&
+      INTERACTIVE_ELEMENTS.has(node.name) &&
+      !(node.name === 'a' && inParagraph) &&
+      tokens.some((token) => COARSE_TARGET_EXPANSION.test(token)) &&
+      !hasDesktopTargetMin(tokens)
+    ) {
+      reportedCoarseOnly = true;
+      found.push([
+        node.start,
+        `local(no-coarse-only-target-expansion): ${coarseOnlyTargetExpansionMessage}`
+      ]);
+    }
+
+    if (
+      !reportedCoarseOnly &&
+      role === 'slider' &&
+      !hasDesktopTargetMin(tokens) &&
+      !hasRestingAfterVerticalExpansion(tokens) &&
+      !hasLayoutSizedTokens(tokens) &&
+      !hasInlineStyleHeight(node)
+    ) {
+      found.push([node.start, `local(no-undersized-target): ${undersizedSliderMessage}`]);
+    } else if (
+      !reportedCoarseOnly &&
+      node.name === 'button' &&
+      classInfo &&
+      !classInfo.hasDynamicSource &&
+      !parentIsGrid &&
+      hasRestingNonFocusStyle(tokens) &&
+      !hasDesktopTargetMin(tokens) &&
+      !hasRestingAfterVerticalExpansion(tokens) &&
+      !hasLayoutSizedTokens(tokens) &&
+      !hasInlineStyleHeight(node)
+    ) {
+      found.push([node.start, `local(no-undersized-target): ${undersizedButtonMessage}`]);
+    }
   }
   const childInParagraph = inParagraph || (node.type === 'RegularElement' && node.name === 'p');
+  const childParentIsGrid =
+    node.type === 'RegularElement'
+      ? isGridContainer(node)
+      : node.type === 'Fragment' ||
+          node.type === 'IfBlock' ||
+          node.type === 'EachBlock' ||
+          node.type === 'SnippetBlock' ||
+          node.type === 'KeyBlock'
+        ? parentIsGrid
+        : false;
   for (const [key, child] of Object.entries(node)) {
     if (key === 'metadata' || key === 'parent') continue;
-    collectCoarseOnlyTargetExpansions(child, childInParagraph, found);
+    collectTargetSizeViolations(child, childInParagraph, childParentIsGrid, found);
   }
   return found;
 }
@@ -683,7 +835,10 @@ export function checkSvelteMarkup(path, source) {
   const emptyStateError = /EmptyState/.test(source) && /TriangleAlert|AlertCircle/.test(source);
   const inlineLink =
     /<a\b/.test(source) && /text-primary/.test(source) && /hover:underline/.test(source);
-  const coarseTarget = /pointer-coarse:/.test(source);
+  const targetSize =
+    /pointer-coarse:/.test(source) ||
+    /role\s*=\s*["']slider["']/.test(source) ||
+    /<button\b/.test(source);
   const ariaControls = /\baria-controls\s*=/.test(source);
   const ariaExpanded = /\baria-expanded\s*=/.test(source);
   const genericAriaLabel = /\baria-label(?:ledby)?\s*=/.test(source);
@@ -698,7 +853,7 @@ export function checkSvelteMarkup(path, source) {
     !search &&
     !emptyStateError &&
     !inlineLink &&
-    !coarseTarget &&
+    !targetSize &&
     !ariaControls &&
     !ariaExpanded &&
     !genericAriaLabel &&
@@ -719,8 +874,8 @@ export function checkSvelteMarkup(path, source) {
       const [line, column] = lineColumn(source, start);
       problems.push(`${path}:${line}:${column}: ${message}`);
     }
-  if (coarseTarget)
-    for (const [start, message] of collectCoarseOnlyTargetExpansions(fragment, false, [])) {
+  if (targetSize)
+    for (const [start, message] of collectTargetSizeViolations(fragment, false, false, [])) {
       const [line, column] = lineColumn(source, start);
       problems.push(`${path}:${line}:${column}: ${message}`);
     }
