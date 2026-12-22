@@ -13,9 +13,9 @@
     </AlertDialog.Header>
     <AlertDialog.Footer>
       <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
-      <AlertDialog.Action variant="destructive" onclick={confirm.confirmAction}
-        >{confirm.copy.action}</AlertDialog.Action
-      >
+      <AlertDialog.Action variant="destructive" onclick={confirm.confirmAction}>
+        {confirm.copy.action}
+      </AlertDialog.Action>
     </AlertDialog.Footer>
   </AlertDialog.Content>
 </AlertDialog.Root>

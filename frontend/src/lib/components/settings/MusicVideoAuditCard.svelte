@@ -150,8 +150,10 @@
         <span
           class="text-body md:text-sm {gone
             ? 'text-muted-foreground line-through'
-            : 'text-foreground'}">{titleOf(row)}</span
+            : 'text-foreground'}"
         >
+          {titleOf(row)}
+        </span>
         {#snippet trailing()}
           {#if !gone}
             <Button

@@ -613,8 +613,10 @@
                     'whitespace-pre-wrap',
                     theater && 'text-title-1 text-foreground font-bold',
                     !pair.text && 'select-none'
-                  )}>{pair.text || '\u00A0'}</span
+                  )}
                 >
+                  {pair.text || '\u00A0'}
+                </span>
                 {#if pair.secondary && pair.secondary !== pair.text}
                   <span
                     class={cn(

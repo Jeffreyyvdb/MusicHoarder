@@ -687,9 +687,9 @@
                 ></span>
               {/each}
             </span>
-            <span class="text-foreground text-nav-count shrink-0 whitespace-nowrap tabular-nums"
-              >{storage.label}</span
-            >
+            <span class="text-foreground text-nav-count shrink-0 whitespace-nowrap tabular-nums">
+              {storage.label}
+            </span>
           </button>
         {/if}
 

@@ -175,8 +175,9 @@
             <!-- The separators live in expressions: Svelte trims the whitespace a block starts
                with, which glued them to the previous word ("Koji Minami· Tokyo Rain"). -->
             <div class="text-muted-foreground mt-0.5 truncate text-[0.71875rem]">
-              {c.artist}{c.album ? ' · ' : ''}{#if c.album}<em class="italic">{c.album}</em
-                >{/if}{c.year ? ` · ${c.year}` : ''}
+              {c.artist}{c.album ? ' · ' : ''}{#if c.album}<em class="italic">
+                  {c.album}
+                </em>{/if}{c.year ? ` · ${c.year}` : ''}
             </div>
             <div class="text-muted-foreground text-nav-xs mt-1.5 flex items-center gap-1.5">
               <span
@@ -193,8 +194,10 @@
                 class={cn(
                   'text-sm font-semibold tabular-nums',
                   picked ? 'text-primary' : 'text-foreground'
-                )}>{pct}%</span
+                )}
               >
+                {pct}%
+              </span>
             {/if}
             {#if picked}
               <!-- Seen, not spoken: the radio's "checked" already says it. -->

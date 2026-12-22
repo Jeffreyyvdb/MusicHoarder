@@ -57,9 +57,9 @@
         {link.title ?? link.url}
       </span>
       {#if link.subtitle}
-        <span class="text-footnote text-muted-foreground block truncate md:text-xs"
-          >{link.subtitle}</span
-        >
+        <span class="text-footnote text-muted-foreground block truncate md:text-xs">
+          {link.subtitle}
+        </span>
       {/if}
       <span class="text-footnote text-muted-foreground block truncate md:text-xs">{caption}</span>
     </span>
