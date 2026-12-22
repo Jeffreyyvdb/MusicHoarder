@@ -817,8 +817,9 @@
               Sort by
             </DropdownMenu.GroupHeading>
             {#each LIBRARY_SORT_KEYS as key (key)}
-              <DropdownMenu.RadioItem value={key}>{LIBRARY_SORT_LABELS[key]}</DropdownMenu.RadioItem
-              >
+              <DropdownMenu.RadioItem value={key}>
+                {LIBRARY_SORT_LABELS[key]}
+              </DropdownMenu.RadioItem>
             {/each}
           </DropdownMenu.RadioGroup>
         </DropdownMenu.Content>
@@ -851,8 +852,10 @@
         <Button
           variant="gray"
           class="shrink-0 rounded-full"
-          onclick={() => void playlistsStore.load()}>Retry</Button
+          onclick={() => void playlistsStore.load()}
         >
+          Retry
+        </Button>
       </div>
     {/if}
 

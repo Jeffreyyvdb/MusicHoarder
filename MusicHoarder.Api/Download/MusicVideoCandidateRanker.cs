@@ -262,6 +262,51 @@ internal static partial class MusicVideoCandidateRanker
     }
 
     /// <summary>
+    /// Whether this is the song's video on the artist's own channel, which rarely says "official video"
+    /// ("Drake - Hotline Bling" on Drake). Three facts together, because each alone lets a fan, a parody
+    /// or a side upload through: YouTube's badge on the channel, a channel name that is wholly one of the
+    /// song's artists, and a title that says nothing beyond the song and its credits.
+    /// </summary>
+    internal static bool IsArtistsOwnVideo(SearchCandidate candidate, SongTarget target) =>
+        candidate.ChannelVerified
+        && ChannelIsTheArtist(candidate.Channel, target.ArtistKeys)
+        && !LooksLikeAudioOnlyUpload(candidate.Title, candidate.Channel)
+        && NamesOnlyTheSong(candidate.Title, target);
+
+    /// <summary>
+    /// Stricter than <see cref="MatchesArtistInChannel"/>: the whole channel name must be an artist key, so
+    /// one name out of a joined one ("Drake &amp; Friends") does not count.
+    /// </summary>
+    private static bool ChannelIsTheArtist(string channel, IReadOnlyCollection<string> artistKeys)
+    {
+        var name = Squash(StripChannelAffixes(NameKey(channel)));
+        var raw = Squash(NameKey(channel));
+        return artistKeys.Any(key => Squash(key) is { Length: > 0 } squashed && (squashed == name || squashed == raw));
+    }
+
+    private static string Squash(string key) => key.Replace(" ", "", StringComparison.Ordinal);
+
+    /// <summary>
+    /// Whether every word of an upload title is the song's, an artist's, or neutral upload wording, after
+    /// dropping guest and crew credits. An unknown word means another upload than the song's video:
+    /// "HUMBLE. (Behind the Scenes)", "DNA./HUMBLE.", "Lotus Flower (From the Basement)", a remix, a parody.
+    /// </summary>
+    private static bool NamesOnlyTheSong(string videoTitle, SongTarget target)
+    {
+        var known = new HashSet<string>(target.TitleTokens, StringComparer.Ordinal);
+        foreach (var key in target.ArtistKeys)
+        {
+            known.UnionWith(key.Split(' '));
+            known.Add(Squash(key));
+        }
+        return NormalizeWords(CreditSegmentRegex().Replace(videoTitle, " "))
+            .All(word => NeutralUploadWords.Contains(word) || MatchesTitleToken(word, known));
+    }
+
+    private static readonly HashSet<string> NeutralUploadWords =
+        ["official", "music", "video", "clip", "mv", "hd", "hq", "uhd", "4k", "explicit", "the", "and", "with", "x"];
+
+    /// <summary>
     /// Normalized space-joined word key for artist matching. Uses <see cref="NormalizeWords"/> so
     /// punctuation separates words instead of gluing them ("Drake-Hotline", "Pooh Shiesty(Official)",
     /// "YOASOBI「アイドル」", "Drake_Official", "Tay-K" ↔ "Tay K", "J.Cole" ↔ "J. Cole").
@@ -307,6 +352,10 @@ internal static partial class MusicVideoCandidateRanker
     [GeneratedRegex(@"[\[\(][^\]\)]*(official|audio|video|lyric|visuali[sz]|4k|\bhd\b|explicit|clean)[^\]\)]*[\]\)]", RegexOptions.IgnoreCase)]
     private static partial Regex NoiseSegmentRegex();
 
+    /// <summary>A guest or crew credit up to the next bracket: "ft. Skepta", "(prod. Jack $hirak)", "(Directed by Cole Bennett)".</summary>
+    [GeneratedRegex(@"\b(feat|ft|featuring|prod|produced\s+by|dir\.?\s+by|directed\s+by|shot\s+by)\b[^\(\)\[\]|]*", RegexOptions.IgnoreCase)]
+    private static partial Regex CreditSegmentRegex();
+
     [GeneratedRegex(@"(^|[\s\(\[])(live|cover)([\s\)\]]|$)")]
     private static partial Regex LiveOrCoverRegex();
 
@@ -316,7 +365,9 @@ internal static partial class MusicVideoCandidateRanker
     /// the artist: a title or channel that names none of the song's artists is someone else's song
     /// of the same name ("DDG - Trickin'" for Offset's "Trickin'"), penalized as hard as a wrong
     /// title, so it can never rank at all. Naming the artist earns nothing: it is a gate, not a
-    /// signal, and the best right-artist score stays 75. Real videos score up; audio-only markers
+    /// signal. Being the artist's own upload (<see cref="IsArtistsOwnVideo"/>) earns what "official
+    /// video" does, instead of it and never on top: the best score stays 75, so a score of 75 always
+    /// means the whole title matched and the length fits. Real videos score up; audio-only markers
     /// score hard down; duration is sanity-checked against the song when known (videos legitimately
     /// run longer — intros/outros — so the upper bound is looser). Candidates below zero are
     /// rejected outright by <see cref="RankCandidates"/>.
@@ -348,7 +399,7 @@ internal static partial class MusicVideoCandidateRanker
 
         if (NamesAnArtist(candidate, target.ArtistKeys) is false) score -= 80; // someone else's song
 
-        if (t.Contains("official music video") || t.Contains("official video")) score += 30;
+        if (SaysOfficialVideo(candidate) || IsArtistsOwnVideo(candidate, target)) score += 30;
         else if (t.Contains("music video") || t.Contains("(video)") || t.Contains("[video]")) score += 20;
 
         if (LooksLikeAudioOnlyUpload(candidate.Title, candidate.Channel)) score -= 50;
@@ -370,6 +421,10 @@ internal static partial class MusicVideoCandidateRanker
         return score;
     }
 
+    private static bool SaysOfficialVideo(SearchCandidate candidate) =>
+        candidate.Title.Contains("official music video", StringComparison.OrdinalIgnoreCase)
+        || candidate.Title.Contains("official video", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>
     /// The plausible candidates, best first — returned as a ranked list so the probe can walk past
     /// a static top hit and the candidate picker can show the whole list.
@@ -384,6 +439,9 @@ internal static partial class MusicVideoCandidateRanker
             .Select((c, i) => (Candidate: c, Score: ScoreCandidate(c, songDurationMs, target), Index: i))
             .Where(x => x.Score >= 0) // negative = wrong song / wrong artist / audio-only / degraded — not worth 100MB
             .OrderByDescending(x => x.Score)
+            // An artist's channel also carries the song's still-image upload under the same bare title, and
+            // only the first few are probed: a title that says it is the video goes ahead of it.
+            .ThenByDescending(x => SaysOfficialVideo(x.Candidate))
             .ThenBy(x => x.Index) // ties → YouTube's own relevance order
             .Select(x => (x.Candidate, x.Score))
             .ToList();

@@ -672,8 +672,10 @@
               class={cn(
                 'text-muted-foreground text-nav-xs hidden min-w-0 truncate whitespace-nowrap tabular-nums',
                 metaFrom === 'lg' && !matchCount ? 'lg:inline' : 'md:inline'
-              )}>{shownMeta}</span
+              )}
             >
+              {shownMeta}
+            </span>
           {/if}
         </div>
       </div>

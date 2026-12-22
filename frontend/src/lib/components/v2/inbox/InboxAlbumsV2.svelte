@@ -210,9 +210,9 @@
     }}
   >
     <AlertDialog.Header>
-      <AlertDialog.Title
-        >Heal {splits.length} split album{splits.length === 1 ? '' : 's'}?</AlertDialog.Title
-      >
+      <AlertDialog.Title>
+        Heal {splits.length} split album{splits.length === 1 ? '' : 's'}?
+      </AlertDialog.Title>
       <AlertDialog.Description>
         Each album gets one identity, and {splitTrackTotal.toLocaleString()}
         {splitTrackTotal === 1 ? 'track is' : 'tracks are'} re-tagged to match it, built files in place.
@@ -226,8 +226,10 @@
           healingFromDialog = true;
           confirmHeal = false;
           void healAll();
-        }}>Heal all</AlertDialog.Action
+        }}
       >
+        Heal all
+      </AlertDialog.Action>
     </AlertDialog.Footer>
   </AlertDialog.Content>
 </AlertDialog.Root>

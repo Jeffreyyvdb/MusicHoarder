@@ -321,12 +321,18 @@ public sealed class WavStreamResultTests : IDisposable
 /// <summary>A test that runs ffmpeg itself, reported as skipped where ffmpeg is not installed.</summary>
 public sealed class FfmpegFactAttribute : FactAttribute
 {
-    public FfmpegFactAttribute()
-    {
-        var onPath = (Environment.GetEnvironmentVariable("PATH") ?? string.Empty)
+    public FfmpegFactAttribute() => Skip = SkipReason;
+
+    internal static string? SkipReason { get; } =
+        (Environment.GetEnvironmentVariable("PATH") ?? string.Empty)
             .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
-            .Any(dir => File.Exists(Path.Combine(dir, "ffmpeg")) || File.Exists(Path.Combine(dir, "ffmpeg.exe")));
-        if (!onPath)
-            Skip = "ffmpeg is not on PATH";
-    }
+            .Any(dir => File.Exists(Path.Combine(dir, "ffmpeg")) || File.Exists(Path.Combine(dir, "ffmpeg.exe")))
+            ? null
+            : "ffmpeg is not on PATH";
+}
+
+/// <summary><see cref="FfmpegFactAttribute"/> for a test with cases.</summary>
+public sealed class FfmpegTheoryAttribute : TheoryAttribute
+{
+    public FfmpegTheoryAttribute() => Skip = FfmpegFactAttribute.SkipReason;
 }

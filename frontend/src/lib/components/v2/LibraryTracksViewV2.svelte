@@ -372,8 +372,9 @@
       {/if}
       {#if listView.hasFilters}
         <DropdownMenu.Separator />
-        <DropdownMenu.Item onSelect={() => listView.clearFilters()}>Clear filters</DropdownMenu.Item
-        >
+        <DropdownMenu.Item onSelect={() => listView.clearFilters()}>
+          Clear filters
+        </DropdownMenu.Item>
       {/if}
     </DropdownMenu.Content>
   </DropdownMenu.Root>
@@ -501,9 +502,9 @@
         <span class="flex min-w-0 items-center gap-2.5">
           <span class="bg-warning size-2 shrink-0 rounded-full" aria-hidden="true"></span>
           <span class="text-subheadline min-w-0 truncate md:text-sm">
-            <strong class="font-semibold tabular-nums"
-              >{localNeedsReviewCount.toLocaleString()}</strong
-            >
+            <strong class="font-semibold tabular-nums">
+              {localNeedsReviewCount.toLocaleString()}
+            </strong>
             {localNeedsReviewCount === 1
               ? ' local file needs tag review'
               : ' local files need tag review'}

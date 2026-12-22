@@ -1,4 +1,5 @@
 using MusicHoarder.Api.Enrichment;
+using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 
 namespace MusicHoarder.Api.Tests.Enrichment;
@@ -33,7 +34,7 @@ public class StoredLineTimingTests
         new TranscriptionResult(
             "[00:15.20]first line\n[00:19.00]second line\n[00:23.25]third line\n[01:01.50]fourth line",
             song.PlainLyrics, "whisper-test", AlignedToReference: true, LineTiming: timing),
-        song.LyricsTextChangedAtUtc);
+        song.LyricsTextChangedAtUtc, StorageMode.Folders);
 
     [Fact]
     public void a_resync_stores_each_lines_evidence_beside_the_official_lrc_without_touching_it()
@@ -85,7 +86,7 @@ public class StoredLineTimingTests
         LyricsResync.Apply(
             guessed,
             new TranscriptionResult("[00:15.20]first lime", "first lime", "whisper-test", AlignedToReference: false, LineTiming: Retimed()),
-            guessed.LyricsTextChangedAtUtc);
+            guessed.LyricsTextChangedAtUtc, StorageMode.Folders);
         Assert.Null(StoredLineTiming.PartialLrcFor(guessed));
     }
 
@@ -96,7 +97,7 @@ public class StoredLineTimingTests
         ApplyResync(song, Retimed());
 
         LyricsResync.Apply(
-            song, new TranscriptionResult("[00:15.20]first line", song.PlainLyrics, "whisper-test", AlignedToReference: true), song.LyricsTextChangedAtUtc);
+            song, new TranscriptionResult("[00:15.20]first line", song.PlainLyrics, "whisper-test", AlignedToReference: true), song.LyricsTextChangedAtUtc, StorageMode.Folders);
         // Recorded as heard too little, so the old timing is gone and the backfill does not take the song again.
         var stored = StoredLineTiming.FromJson(song.LyricsLineTimingJson);
         Assert.Equal(LineTimingVerdict.Insufficient, stored?.Verdict);

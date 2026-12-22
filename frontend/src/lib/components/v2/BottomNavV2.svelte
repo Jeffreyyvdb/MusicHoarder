@@ -99,8 +99,10 @@
             <span
               data-mh-tab-badge=""
               class="bg-destructive text-destructive-foreground text-caption-2 absolute top-[3px] left-[calc(50%+4px)] z-10 grid h-[18px] min-w-[18px] place-items-center rounded-full px-[5px] font-semibold tabular-nums"
-              aria-hidden="true">{badge > 99 ? '99+' : badge}</span
+              aria-hidden="true"
             >
+              {badge > 99 ? '99+' : badge}
+            </span>
           {/if}
           {#if live}
             <span

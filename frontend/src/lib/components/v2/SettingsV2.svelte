@@ -397,9 +397,11 @@
     footer="Run this in your compose stack’s directory. It pulls the latest images and recreates the containers — your database and library are untouched."
   >
     <div class="flex items-center gap-2 py-1 pr-2 pl-4">
-      <code class="text-subheadline min-w-0 flex-1 py-2 font-mono break-words select-all md:text-xs"
-        >{UPDATE_CMD}</code
+      <code
+        class="text-subheadline min-w-0 flex-1 py-2 font-mono break-words select-all md:text-xs"
       >
+        {UPDATE_CMD}
+      </code>
       <!-- 44pt on touch, 32px with a mouse. -->
       <Button
         variant="ghost"
@@ -428,9 +430,11 @@
         href="https://github.com/ofkm/arcane"
         target="_blank"
         rel="noopener noreferrer"
-        class="mh-inline-link mh-inline-link-touch">Arcane</a
-      >? Add the <code class="bg-muted rounded px-1 font-mono">arcane.stack.auto-update</code> label to
-      your compose stack to let it pull and redeploy new releases for you.
+        class="mh-inline-link mh-inline-link-touch"
+      >
+        Arcane
+      </a>? Add the <code class="bg-muted rounded px-1 font-mono">arcane.stack.auto-update</code> label
+      to your compose stack to let it pull and redeploy new releases for you.
     </p>
   </GroupedList.Section>
 {/snippet}

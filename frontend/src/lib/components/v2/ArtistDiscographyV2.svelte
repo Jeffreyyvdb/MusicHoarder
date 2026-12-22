@@ -166,9 +166,9 @@
       {#each DISCOGRAPHY_FILTERS.filter((f) => filters.includes(f.id)) as f (f.id)}
         <FilterChip pressed={filter === f.id} onclick={() => (filter = f.id)}>{f.label}</FilterChip>
       {/each}
-      <FilterChip pressed={missingOnly} onclick={() => (missingOnly = !missingOnly)}
-        >Missing only</FilterChip
-      >
+      <FilterChip pressed={missingOnly} onclick={() => (missingOnly = !missingOnly)}>
+        Missing only
+      </FilterChip>
     </div>
 
     {#if shown.length === 0}
@@ -280,9 +280,9 @@
 
     <div class="min-w-0">
       {#if href}
-        <a {href} class="text-subheadline block truncate font-semibold hover:underline md:text-sm"
-          >{release.title}</a
-        >
+        <a {href} class="text-subheadline block truncate font-semibold hover:underline md:text-sm">
+          {release.title}
+        </a>
       {:else}
         <p class="text-subheadline truncate font-semibold md:text-sm">{release.title}</p>
       {/if}
@@ -349,9 +349,9 @@
     </AlertDialog.Header>
     <AlertDialog.Footer>
       <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
-      <AlertDialog.Action onclick={() => void page.acquire(toGet)}
-        >Get {toGet.length} releases</AlertDialog.Action
-      >
+      <AlertDialog.Action onclick={() => void page.acquire(toGet)}>
+        Get {toGet.length} releases
+      </AlertDialog.Action>
     </AlertDialog.Footer>
   </AlertDialog.Content>
 </AlertDialog.Root>

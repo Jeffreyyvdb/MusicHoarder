@@ -606,6 +606,32 @@ public class EnrichmentRetrySweepTests
         Assert.Equal([due.Id], orchestrator.RecheckedSongIds);
     }
 
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    public async Task LyricsSweeps_WakeTheBuilder_UnlessItIsPaused(bool recheck, bool paused)
+    {
+        await using var db = CreateDb();
+        var song = AddSong(db, EnrichmentStatus.Matched);
+        if (recheck)
+            song.LyricsStatus = LyricsStatus.NotFound;
+        await db.SaveChangesAsync();
+
+        var jobs = new JobManager();
+        if (paused)
+            jobs.PauseStep(JobType.Build);
+        var service = CreateService(db, new RecordingOrchestrator { FindsLyrics = true }, jobs: jobs);
+
+        await (recheck
+            ? service.RecheckStaleLyricsAsync(CancellationToken.None)
+            : service.BackfillMissingLyricsAsync(CancellationToken.None));
+
+        Assert.Equal(paused, jobs.IsStepPaused(JobType.Build));
+        Assert.Equal(paused ? "Paused" : "Running", jobs.GetStepSnapshot(JobType.Build).Status);
+    }
+
     [Fact]
     public async Task LyricsRecheck_Disabled_ChecksNothing()
     {
@@ -682,7 +708,8 @@ public class EnrichmentRetrySweepTests
         MusicHoarderDbContext db,
         IEnrichmentOrchestrator orchestrator,
         bool enableLyricsBackfill = true,
-        bool enableLyricsRecheck = true)
+        bool enableLyricsRecheck = true,
+        JobManager? jobs = null)
     {
         var opts = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
         {
@@ -694,7 +721,7 @@ public class EnrichmentRetrySweepTests
 
         return new EnrichmentBackgroundService(
             new SimpleScopeFactory(db),
-            new JobManager(),
+            jobs ?? new JobManager(),
             new EnrichmentProgressTracker(),
             new EnrichmentPipelineChannel(new JobManager(), new EnrichmentProgressTracker()),
             orchestrator,
@@ -706,6 +733,7 @@ public class EnrichmentRetrySweepTests
     {
         private readonly List<int> _fetched = [];
         private readonly List<int> _rechecked = [];
+        public bool FindsLyrics { get; init; }
         public IReadOnlyList<int> FetchedSongIds => _fetched;
         public IReadOnlyList<int> RecheckedSongIds => _rechecked;
 
@@ -721,13 +749,13 @@ public class EnrichmentRetrySweepTests
         public Task<bool> FetchLyricsForSongAsync(int songId, CancellationToken ct = default)
         {
             lock (_fetched) _fetched.Add(songId);
-            return Task.FromResult(false);
+            return Task.FromResult(FindsLyrics);
         }
 
         public Task<bool> RecheckLyricsForSongAsync(int songId, bool force = false, CancellationToken ct = default)
         {
             lock (_rechecked) _rechecked.Add(songId);
-            return Task.FromResult(false);
+            return Task.FromResult(FindsLyrics);
         }
     }
 

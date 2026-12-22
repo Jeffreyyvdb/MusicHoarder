@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using MusicHoarder.Api.Matching;
+using MusicHoarder.Api.Options;
 
 namespace MusicHoarder.Api.Persistence;
 
@@ -1417,6 +1418,21 @@ public class SongMetadata
         LibraryBuildAttempts = 0;
         LibraryBuildError = null;
         PreviousDestinationPath = DestinationPath;
+    }
+
+    /// <summary>
+    /// <see cref="RequeueForRetag"/> for a built song whose lyrics changed, so its file carries the new
+    /// ones. Does nothing in <see cref="StorageMode.Hosted"/>: no file carries lyrics there, and the
+    /// requeue would only take the song out of the library until the next build.
+    /// </summary>
+    /// <returns>Whether a re-tag was queued.</returns>
+    public bool RequeueForLyricsRetag(StorageMode storageMode)
+    {
+        if (storageMode == StorageMode.Hosted || LibraryBuildStatus != LibraryBuildStatus.Done)
+            return false;
+
+        RequeueForRetag();
+        return true;
     }
 
     /// <summary>

@@ -291,9 +291,9 @@
 {#snippet emailForm(prominent: boolean)}
   <form onsubmit={handleSubmit} class="flex flex-col gap-3" novalidate>
     <div class="flex flex-col gap-1.5">
-      <label for="login-email" class="text-subheadline text-muted-foreground md:text-sm"
-        >Email</label
-      >
+      <label for="login-email" class="text-subheadline text-muted-foreground md:text-sm">
+        Email
+      </label>
       <input
         id="login-email"
         data-slot="input"
@@ -379,8 +379,10 @@
         <UserPlus class="text-muted-foreground mt-0.5 size-4 shrink-0" aria-hidden="true" />
         <span>
           You stay signed in as
-          <span class="font-semibold">{data.currentUser.displayName ?? data.currentUser.email}</span
-          > — the account you sign in with here becomes the active one, and you can switch back any time.
+          <span class="font-semibold">
+            {data.currentUser.displayName ?? data.currentUser.email}
+          </span> — the account you sign in with here becomes the active one, and you can switch back
+          any time.
         </span>
       </div>
     {/if}
@@ -419,8 +421,9 @@
             </p>
             <code
               class="bg-muted text-footnote mt-2.5 block rounded-lg px-3 py-2.5 font-mono break-words select-all md:text-xs"
-              >docker compose logs api | grep -i magic</code
             >
+              docker compose logs api | grep -i magic
+            </code>
             <p class="text-subheadline text-muted-foreground mt-2 md:text-xs">
               Open the printed URL in this browser. It expires in 15 minutes.
             </p>

@@ -17,11 +17,10 @@
       name="inbox-review"
       width={2200}
       height={1376}
-      alt="Tag review on the desktop: a file named 63 (Dagger) (feat. MadeInTYO).mp3 identified by its fingerprint as Lean Wit Me at 100%, next to the other providers' candidates and a From to Will-write-to diff of the file's path"
+      alt="Tag review on the desktop: a file with a meaningless name, five providers' candidates for Africa by TOTO with a confidence for each, and the path the file will be written to"
     />
     <figcaption class="text-muted-foreground text-subheadline mt-4 text-center">
-      A file with a meaningless name, recognised by its sound — with every provider’s answer and
-      exactly what will be written.
+      A file with a meaningless name, with every provider’s answer and exactly what will be written.
     </figcaption>
   </figure>
 

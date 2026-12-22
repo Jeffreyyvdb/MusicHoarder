@@ -551,8 +551,10 @@
           <span
             class="text-body md:text-sm {changed && !isSaving
               ? 'text-primary'
-              : 'text-muted-foreground-dim'}">Save</span
+              : 'text-muted-foreground-dim'}"
           >
+            Save
+          </span>
           {#snippet trailing()}
             {#if saving === group.id}
               <Loader2 class="text-muted-foreground size-4 animate-spin" aria-hidden="true" />
