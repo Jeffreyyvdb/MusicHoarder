@@ -24,6 +24,44 @@ describe('GroupedList.Row', () => {
     expect(decoded).toContain('has-[:is(input,textarea)[aria-invalid="true"]]:ring-1');
     expect(decoded).toContain('has-[:is(input,textarea)[aria-invalid="true"]]:ring-inset');
   });
+
+  it('omits aria-expanded and aria-controls when disclosure is not provided', () => {
+    const { body } = render(GroupedList.Row, {
+      props: {
+        label: 'Plain action',
+        onclick: () => {}
+      }
+    });
+
+    expect(body).not.toContain('aria-expanded=');
+    expect(body).not.toContain('aria-controls=');
+  });
+
+  it('emits aria-expanded="false" and omits aria-controls when disclosure is collapsed', () => {
+    const { body } = render(GroupedList.Row, {
+      props: {
+        label: 'Technical details',
+        onclick: () => {},
+        disclosure: { open: false, controls: 'tech-details-panel' }
+      }
+    });
+
+    expect(body).toContain('aria-expanded="false"');
+    expect(body).not.toContain('aria-controls=');
+  });
+
+  it('emits aria-expanded="true" and aria-controls when disclosure is expanded', () => {
+    const { body } = render(GroupedList.Row, {
+      props: {
+        label: 'Technical details',
+        onclick: () => {},
+        disclosure: { open: true, controls: 'tech-details-panel' }
+      }
+    });
+
+    expect(body).toContain('aria-expanded="true"');
+    expect(body).toContain('aria-controls="tech-details-panel"');
+  });
 });
 
 describe('GroupedList.Section', () => {

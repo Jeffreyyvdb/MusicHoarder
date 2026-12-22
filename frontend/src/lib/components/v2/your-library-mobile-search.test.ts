@@ -117,6 +117,7 @@ vi.mock('#lib/components/ui/button/index.ts', () => ({
     props?: {
       'aria-label'?: string;
       'aria-expanded'?: boolean;
+      'aria-controls'?: string;
       'aria-pressed'?: boolean;
       onclick?: () => void;
       children?: (r: unknown) => void;
@@ -131,12 +132,14 @@ vi.mock('#lib/components/ui/button/index.ts', () => ({
       props?.['aria-expanded'] !== undefined
         ? ` aria-expanded="${String(props['aria-expanded'])}"`
         : '';
+    const controlsAttr =
+      props?.['aria-controls'] !== undefined ? ` aria-controls="${props['aria-controls']}"` : '';
     const pressedAttr =
       props?.['aria-pressed'] !== undefined
         ? ` aria-pressed="${String(props['aria-pressed'])}"`
         : '';
     const labelAttr = label ? ` aria-label="${label}"` : '';
-    out.push(`<button type="button"${labelAttr}${expandedAttr}${pressedAttr}>`);
+    out.push(`<button type="button"${labelAttr}${expandedAttr}${controlsAttr}${pressedAttr}>`);
     props?.children?.(renderer);
     out.push('</button>');
   }
@@ -219,8 +222,14 @@ describe('YourLibraryV2 compact search state persistence', () => {
 
     const { body } = render(YourLibraryV2);
 
+    const searchInputMatch = body.match(/<input\b[^>]*aria-label="Search in Your Library"[^>]*>/);
+    expect(searchInputMatch).not.toBeNull();
+    const idMatch = searchInputMatch![0].match(/\bid="([^"]+)"/);
+    expect(idMatch).not.toBeNull();
+    const searchFieldId = idMatch![1];
+
     expect(body).toContain(
-      '<button type="button" aria-label="Search library" aria-expanded="true">'
+      `<button type="button" aria-label="Search library" aria-expanded="true" aria-controls="${searchFieldId}">`
     );
     expect(body).not.toContain('aria-label="Close search"');
     expect(body).toContain('aria-label="Search in Your Library"');
@@ -256,7 +265,10 @@ describe('YourLibraryV2 compact search state persistence', () => {
     capturedButtonOnclick.clear();
     const afterCloseRender = render(YourLibraryV2);
 
-    expect(afterCloseRender.body).toContain('aria-label="Search library" aria-expanded="false"');
+    expect(afterCloseRender.body).toContain(
+      '<button type="button" aria-label="Search library" aria-expanded="false">'
+    );
+    expect(afterCloseRender.body).not.toContain('aria-controls=');
     expect(afterCloseRender.body).not.toContain('aria-label="Search in Your Library"');
     expect(afterCloseRender.body).toContain('Circles');
     expect(afterCloseRender.body).toContain('Blonde');

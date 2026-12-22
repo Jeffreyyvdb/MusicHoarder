@@ -194,7 +194,7 @@
             type="button"
             aria-label={label}
             aria-haspopup="menu"
-            aria-expanded="false"
+            aria-expanded={open}
             title={info.isChunkError
               ? 'Account menu failed to load — click to retry or reload the app'
               : 'Account menu failed to load — click to retry'}

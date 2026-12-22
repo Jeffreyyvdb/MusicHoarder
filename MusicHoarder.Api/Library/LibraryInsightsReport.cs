@@ -140,6 +140,7 @@ internal static class LibraryInsightsReport
             .Where(g => g.Key.Length > 0)
             .Select(g => new { format = g.Key, count = g.Sum(x => x.Count) })
             .OrderByDescending(x => x.count)
+            .ThenBy(x => x.format, StringComparer.Ordinal)
             .ToList();
 
         // Per-provider match counts.
@@ -148,6 +149,7 @@ internal static class LibraryInsightsReport
             .Select(p => new { provider = p.Provider.ToString(), total = p.Total, matched = p.Matched })
             .OrderByDescending(p => p.matched)
             .ThenByDescending(p => p.total)
+            .ThenBy(p => p.provider, StringComparer.Ordinal)
             .ToList();
 
         // Top artists / albums + distinct counts over the built library.

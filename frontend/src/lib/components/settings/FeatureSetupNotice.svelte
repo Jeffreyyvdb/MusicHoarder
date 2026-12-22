@@ -59,6 +59,7 @@
   const admin = $derived(isAdmin(page.data.user));
   const bodyCopy = $derived(admin ? description : (nonAdminDescription ?? description));
   let technicalOpen = $state(false);
+  const technicalDetailsId = $props.id();
 </script>
 
 <GroupedList.Section {footer} class={className} {contentClass}>
@@ -70,7 +71,7 @@
   {#if admin && technicalDetails}
     <GroupedList.Row
       onclick={() => (technicalOpen = !technicalOpen)}
-      aria-expanded={technicalOpen}
+      disclosure={{ open: technicalOpen, controls: technicalDetailsId }}
       label="Technical details"
     >
       {#snippet trailing()}
@@ -85,7 +86,7 @@
       {/snippet}
     </GroupedList.Row>
     {#if technicalOpen}
-      <GroupedList.Row>
+      <GroupedList.Row id={technicalDetailsId}>
         <span class="text-footnote text-muted-foreground font-mono break-words md:text-xs">
           {technicalDetails}
         </span>
