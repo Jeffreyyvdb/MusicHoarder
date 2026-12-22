@@ -757,8 +757,10 @@
         <span
           class="text-body md:text-sm {isCreating || !inviteEmail.trim()
             ? 'text-muted-foreground-dim'
-            : 'text-primary'}">Create invite</span
+            : 'text-primary'}"
         >
+          Create invite
+        </span>
         {#snippet trailing()}
           {#if isCreating}
             <Loader2 class="text-muted-foreground size-4 animate-spin" aria-hidden="true" />

@@ -907,6 +907,7 @@ public static class SongsEndpoints
         MusicHoarderDbContext db,
         ILyricsTranscriptionService transcriber,
         TranscriptionAudioBudget budget,
+        IOptions<MusicEnricherOptions> options,
         CancellationToken ct)
     {
         if (!await transcriber.IsAvailableAsync(ct))
@@ -952,7 +953,7 @@ public static class SongsEndpoints
             {
                 if (song.LyricsStatus == LyricsStatus.Instrumental)
                     return false;
-                applied = LyricsResync.Apply(song, result, wordsStamp);
+                applied = LyricsResync.Apply(song, result, wordsStamp, options.Value.StorageMode);
                 return true;
             }, ct);
             if (applied is not { } stored)
@@ -1095,7 +1096,8 @@ public static class SongsEndpoints
         }
     }
 
-    private static async Task<IResult> SetPreferredLyrics(int id, string? source, MusicHoarderDbContext db, CancellationToken ct)
+    internal static async Task<IResult> SetPreferredLyrics(
+        int id, string? source, MusicHoarderDbContext db, IOptions<MusicEnricherOptions> options, CancellationToken ct)
     {
         PreferredLyricsSource? parsed = source?.Trim().ToLowerInvariant() switch
         {
@@ -1115,12 +1117,7 @@ public static class SongsEndpoints
 
         // Promote the choice into the file too: re-tag the built destination so external players
         // (Navidrome, etc.) embed the chosen lyrics. Only when the choice actually changed.
-        var retagQueued = false;
-        if (changed && song.LibraryBuildStatus == LibraryBuildStatus.Done)
-        {
-            song.RequeueForRetag();
-            retagQueued = true;
-        }
+        var retagQueued = changed && song.RequeueForLyricsRetag(options.Value.StorageMode);
         await db.SaveChangesAsync(ct);
 
         return Results.Ok(new

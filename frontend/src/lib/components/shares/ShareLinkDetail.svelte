@@ -350,9 +350,9 @@
     </AlertDialog.Header>
     <AlertDialog.Footer>
       <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
-      <AlertDialog.Action variant="destructive" onclick={() => void revoke()}
-        >Revoke</AlertDialog.Action
-      >
+      <AlertDialog.Action variant="destructive" onclick={() => void revoke()}>
+        Revoke
+      </AlertDialog.Action>
     </AlertDialog.Footer>
   </AlertDialog.Content>
 </AlertDialog.Root>

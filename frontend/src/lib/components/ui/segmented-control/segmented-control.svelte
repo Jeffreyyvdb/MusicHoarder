@@ -162,9 +162,9 @@
         {#if item.count != null}
           <!-- Muted on the track; inherits on the thumb, where muted would fall to 2.3:1 on
 					     the dark #636366 thumb. -->
-          <span class={cn('font-normal tabular-nums', !selected && 'text-muted-foreground')}
-            >{item.count}</span
-          >
+          <span class={cn('font-normal tabular-nums', !selected && 'text-muted-foreground')}>
+            {item.count}
+          </span>
         {/if}
       </button>
     {/each}

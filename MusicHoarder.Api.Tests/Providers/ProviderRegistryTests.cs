@@ -464,6 +464,7 @@ public class ProviderRegistryTests
             ProviderModuleIds.LyricsAppleMusic,
             ProviderModuleIds.LyricsGenius,
             ProviderModuleIds.LyricsAiTranscription,
+            ProviderModuleIds.LyricsGeminiTranscription,
             ProviderModuleIds.LyricsAiTranslation,
             ProviderModuleIds.CoverSpotify,
             ProviderModuleIds.CoverArtArchive,

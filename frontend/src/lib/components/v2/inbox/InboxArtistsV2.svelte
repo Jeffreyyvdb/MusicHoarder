@@ -163,9 +163,9 @@
                          footer spells it out. Grey, not tinted: it is a fact about the spelling,
                          not something to tap. -->
                       <Badge variant="secondary">
-                        <span aria-hidden="true">MBID</span><span class="sr-only"
-                          >Has a MusicBrainz ID</span
-                        >
+                        <span aria-hidden="true">MBID</span><span class="sr-only">
+                          Has a MusicBrainz ID
+                        </span>
                       </Badge>
                     {/if}
                     <Check

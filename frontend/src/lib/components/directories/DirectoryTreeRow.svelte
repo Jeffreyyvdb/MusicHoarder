@@ -223,8 +223,9 @@
   </span>
 
   <span class="text-muted-foreground hidden w-16 shrink-0 text-right text-xs tabular-nums md:block">
-    <span class="text-foreground">{enriched.toLocaleString()}</span><span aria-hidden="true">/</span
-    ><span class="sr-only"> of </span>{node.total.toLocaleString()}
+    <span class="text-foreground">{enriched.toLocaleString()}</span><span aria-hidden="true">
+      /
+    </span><span class="sr-only"> of </span>{node.total.toLocaleString()}
   </span>
 
   <span
@@ -268,8 +269,10 @@
           <Spinner class="text-primary" aria-label={enrichLabel} />
         {:else if enrichState === 'error'}
           <AlertCircle class="text-destructive-text size-4" aria-hidden="true" /><span
-            class="sr-only">{enrichLabel}</span
+            class="sr-only"
           >
+            {enrichLabel}
+          </span>
         {/if}
         <DropdownMenu.Root>
           <DropdownMenu.Trigger>

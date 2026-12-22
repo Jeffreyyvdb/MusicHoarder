@@ -33,8 +33,10 @@
           tag={status.tone === 'destructive' ? 'Fault' : 'Sync'}
           size="sm"
           data-mh-video-status
-          data-tone={status.tone}>{status.text}</Lcd
+          data-tone={status.tone}
         >
+          {status.text}
+        </Lcd>
       {/if}
       <div data-mh-video-key>
         <button
@@ -45,8 +47,10 @@
             : 'Lyrics'}
           aria-pressed={housing.lyricsVisible}
           disabled={housing.lyricsAvailability === 'none'}
-          onclick={housing.toggleLyrics}><MessageSquareQuote class="size-5" /></button
+          onclick={housing.toggleLyrics}
         >
+          <MessageSquareQuote class="size-5" />
+        </button>
         <small aria-hidden="true">Lyrics</small>
       </div>
       <div data-mh-video-key>

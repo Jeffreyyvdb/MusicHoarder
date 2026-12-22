@@ -518,6 +518,8 @@ describe('Settings per-endpoint failure tracking and retry recovery', () => {
       hasCredentials: true,
       tokenExpired: false,
       canSaveLikes: true,
+      reconnectNeeded: false,
+      loginExpiresSoon: false,
       connectedAt: '2026-01-10T00:00:00Z'
     });
 
@@ -561,7 +563,9 @@ describe('Settings per-endpoint failure tracking and retry recovery', () => {
       connected: true,
       hasCredentials: true,
       tokenExpired: false,
-      canSaveLikes: true
+      canSaveLikes: true,
+      reconnectNeeded: false,
+      loginExpiresSoon: false
     });
     apiMocks.fetchStagedSourceStatus.mockResolvedValueOnce({ status: 'idle' });
     apiMocks.soulseekGetStatus

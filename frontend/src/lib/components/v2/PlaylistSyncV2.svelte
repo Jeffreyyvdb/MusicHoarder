@@ -28,6 +28,7 @@
   import { toast } from 'svelte-sonner';
   import { captureBannerDismissHandoff } from '#lib/focus-handoff.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
+  import { SPOTIFY_LOGIN_ENDED } from '#lib/spotify-login.ts';
   import { cn } from '#lib/utils.ts';
   import {
     collectionKey,
@@ -43,6 +44,7 @@
 
   let collections = $state<PlaylistCollection[]>([]);
   let spotifyConnected = $state(true);
+  let spotifyReconnectNeeded = $state(false);
   let spotifyError = $state<string | null>(null);
   let loading = $state(true);
   let refreshing = $state(false);
@@ -119,6 +121,7 @@
       // let two collections with the same (kind, playlistId) reach the render.
       collections = dedupeCollections(result.collections);
       spotifyConnected = result.spotifyConnected;
+      spotifyReconnectNeeded = result.spotifyReconnectNeeded;
       const prevSpotifyError = spotifyError;
       spotifyError = result.spotifyError ?? null;
       if (spotifyError && spotifyError !== prevSpotifyError) {
@@ -438,11 +441,19 @@
     {:else}
       {#if !spotifyConnected}
         <div class="text-body px-4 py-6 md:px-7 md:text-sm">
-          <p class="font-medium">Spotify isn’t connected.</p>
-          <p class="text-muted-foreground mt-1">
-            Connect it on the <a href="/spotify" class="mh-inline-link">Spotify</a> page to browse your
-            Liked Songs and playlists and choose which to sync.
-          </p>
+          {#if spotifyReconnectNeeded}
+            <p class="font-medium">Spotify needs reconnecting.</p>
+            <p class="text-muted-foreground mt-1">
+              {SPOTIFY_LOGIN_ENDED}
+              <a href="/spotify" class="mh-inline-link">Open the Spotify page</a>
+            </p>
+          {:else}
+            <p class="font-medium">Spotify isn’t connected.</p>
+            <p class="text-muted-foreground mt-1">
+              Connect it on the <a href="/spotify" class="mh-inline-link">Spotify</a> page to browse your
+              Liked Songs and playlists and choose which to sync.
+            </p>
+          {/if}
         </div>
       {:else if spotifyError}
         <div class="px-4 pt-2 md:px-7">
@@ -464,7 +475,7 @@
             {#if spotifyConnected}
               No Liked Songs or playlists were found on your Spotify account.
             {:else}
-              Connect Spotify to pick playlists to sync.
+              {spotifyReconnectNeeded ? 'Reconnect' : 'Connect'} Spotify to pick playlists to sync.
             {/if}
           </p>
         </div>

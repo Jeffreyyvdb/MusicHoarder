@@ -369,7 +369,7 @@ public class WishlistDownloadProcessor(
             }
             else
             {
-                ApplyFailedItem(item, result, unavailableProvider, opts, finishedAt);
+                ApplyFailedItem(item, result, providerName, unavailableProvider, opts, finishedAt);
             }
         }
 
@@ -571,7 +571,7 @@ public class WishlistDownloadProcessor(
                 }
                 else
                 {
-                    ApplyFailedItem(item, result, unavailableProvider, opts, finishedAt);
+                    ApplyFailedItem(item, result, providerName, unavailableProvider, opts, finishedAt);
                 }
             }
 
@@ -765,21 +765,32 @@ public class WishlistDownloadProcessor(
     private void ApplyFailedItem(
         WishlistItem item,
         DownloadResult result,
+        string providerName,
         string? unavailableProvider,
         MusicEnricherOptions opts,
         DateTime finishedAt)
     {
-        if (!result.FallsThrough)
+        if (unavailableProvider is not null)
+        {
+            // The chain ended without a file, but a provider was never reached — the down one might
+            // well have had the track, so this is neither NotFound nor an attempt that counts towards
+            // parking it. Wait and try again; longer when a later provider really failed, so its rate
+            // limit or bot check is not hit again for every wanted song each base delay.
+            var laterProviderFailed = !result.FallsThrough;
+            item.Defer(
+                unavailableProvider,
+                laterProviderFailed ? $"{providerName} failed: {result.Error}"
+                    : result.Unavailable ? result.Error
+                    : "not reached",
+                opts.WishlistDownloadRetryBaseMinutes,
+                laterProviderFailed ? opts.WishlistDownloadMaxAttempts - 1 : 1,
+                finishedAt);
+            progressTracker.IncrementFailed();
+        }
+        else if (!result.FallsThrough)
         {
             // A reachable provider tried and failed: counts as an attempt, retried with backoff.
             item.MarkFailed(result.Error, opts.WishlistDownloadRetryBaseMinutes, opts.WishlistDownloadMaxAttempts, finishedAt);
-            progressTracker.IncrementFailed();
-        }
-        else if (unavailableProvider is not null)
-        {
-            // The chain ran out, but a provider was never reached — the down one might well have
-            // had the track, so this is neither NotFound nor a real attempt. Wait and try again.
-            item.Defer(unavailableProvider, result.Unavailable ? result.Error : "not reached", opts.WishlistDownloadRetryBaseMinutes, finishedAt);
             progressTracker.IncrementFailed();
         }
         else

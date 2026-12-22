@@ -215,9 +215,9 @@
   }}
 >
   {#snippet leading()}
-    <BottomSheet.Action onclick={() => addLinkDialog.close()}
-      >{done ? 'Close' : 'Cancel'}</BottomSheet.Action
-    >
+    <BottomSheet.Action onclick={() => addLinkDialog.close()}>
+      {done ? 'Close' : 'Cancel'}
+    </BottomSheet.Action>
   {/snippet}
   {#snippet trailing()}
     {#if playlist}
