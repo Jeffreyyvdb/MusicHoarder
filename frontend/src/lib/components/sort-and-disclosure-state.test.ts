@@ -117,9 +117,35 @@ function extractTracksHead(html: string): string {
   return html.slice(start, end);
 }
 
-describe('TrackList desktop sort accessibility state', () => {
+describe('TrackList desktop accessibility state', () => {
   beforeEach(() => {
     liveAnnouncer.reset();
+  });
+
+  it('disables both the desktop library row and play glyph for a track still downloading', async () => {
+    const { offlineStore } = await import('#lib/stores/offline.svelte.ts');
+    const { parseDownloads } = await import('#lib/native/downloads.ts');
+    offlineStore.updateReady(
+      parseDownloads({
+        songs: [
+          { id: 1, state: 'waiting' },
+          { id: 2, state: 'ready' }
+        ]
+      })
+    );
+    offlineStore.disconnect(true);
+    try {
+      const body = renderTrackList('title', 'asc');
+      const rows = body.match(/<button[^>]*data-row-main[^>]*>/g) ?? [];
+      const play = body.match(/<button[^>]*aria-label="Play track"[^>]*>/g) ?? [];
+      for (const buttons of [rows, play]) {
+        expect(buttons).toHaveLength(2);
+        expect(buttons[0]).toContain('disabled');
+        expect(buttons[1]).not.toContain('disabled');
+      }
+    } finally {
+      offlineStore.disconnect(false);
+    }
   });
 
   it.each<SortKey>(['added', 'liked', 'spotify'])(

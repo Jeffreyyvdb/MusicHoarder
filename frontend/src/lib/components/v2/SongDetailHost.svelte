@@ -449,6 +449,7 @@
     >
       {#if r}
         <VideoBackdrop
+          streamUrl={video.localStream}
           songId={r.song.id}
           {ambientUrl}
           {dimAlpha}

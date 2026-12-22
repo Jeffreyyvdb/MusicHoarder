@@ -165,6 +165,7 @@
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { albumViewPrefs } from '#lib/stores/album-view-prefs.svelte.ts';
   import { playerStore, type StartQueueOptions } from '#lib/stores/player.svelte.ts';
+  import { offlineStore } from '#lib/stores/offline.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
   import { tabMemory } from '#lib/stores/tab-memory.svelte.ts';
@@ -187,6 +188,7 @@
 
   const tint = $derived(album ? albumTint(album.artist, album.title) : null);
   const tracks = $derived(album?.songs ?? []);
+  const canPlay = $derived(tracks.some((song) => offlineStore.canPlay(song.id)));
 
   // Back reads "Back to <this album>" from whatever is pushed on top of it.
   $effect(() => {
@@ -945,6 +947,7 @@
             appearance={compact ? 'pill' : 'sm'}
             onplay={playAlbumStart}
             {shuffleScope}
+            disabled={!canPlay}
             playing={Boolean(playerStore.isPlaying && currentlyPlaying)}
             trailing={downloadButton}
             class="mt-4"
@@ -1028,6 +1031,7 @@
           {@const separated = ri < visibleRows.length - 1}
           {#if row.kind === 'owned'}
             {@const song = row.song}
+            {@const unavailable = !offlineStore.canPlay(song.id)}
             {@const isLoaded = playerStore.currentSong?.id === song.id}
             {@const artist = trackArtist(song)}
             {@const needsReview =
@@ -1038,11 +1042,13 @@
                 side: 'leading',
                 tone: 'primary',
                 icon: ADD_TO_QUEUE_ICON,
+                disabled: unavailable,
                 onswipe: () => queueSong(song)
               }}
               oncontextmenu={(e) => onRowContextMenu(e, song.id)}
               class={cn(
                 'has-[[data-row-main]:active]:bg-accent relative flex min-h-12 items-center pr-1 transition-colors duration-100',
+                unavailable && 'cursor-default opacity-50 grayscale',
                 separated &&
                   "after:bg-separator after:absolute after:right-0 after:bottom-0 after:left-[60px] after:h-(--hairline) after:content-['']"
               )}
@@ -1050,6 +1056,8 @@
               <button
                 type="button"
                 data-row-main=""
+                disabled={unavailable}
+                title={unavailable ? 'Not downloaded' : undefined}
                 onclick={() => onRowClick(song)}
                 aria-current={isLoaded ? 'true' : undefined}
                 class="focus-visible:ring-ring flex min-h-12 min-w-0 flex-1 items-center gap-3 py-2 pl-4 text-left focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset"
@@ -1194,6 +1202,7 @@
             {#if row.kind === 'owned'}
               {@const song = row.song}
               {@const isSelected = selectedTrackId === song.id}
+              {@const unavailable = !offlineStore.canPlay(song.id)}
               {@const isCurrentlyLoaded = playerStore.currentSong?.id === song.id}
               {@const isCurrentlyPlaying = isCurrentlyLoaded && playerStore.isPlaying}
               {@const matchValue = trackMatchValue(song)}
@@ -1206,6 +1215,7 @@
                   'group relative grid cursor-pointer items-center gap-4 rounded-lg px-3 py-1.5 transition-colors',
                   DESKTOP_GRID,
                   'has-[[data-row-main]:active]:bg-accent hover:bg-accent',
+                  unavailable && 'cursor-default opacity-50 grayscale',
                   isSelected && 'bg-primary/12 hover:bg-primary/12',
                   isCurrentlyLoaded && 'text-primary'
                 )}
@@ -1220,6 +1230,7 @@
                        it would otherwise swallow the click. -->
                   <button
                     type="button"
+                    disabled={unavailable}
                     onclick={() => playTrack(song)}
                     aria-label={isCurrentlyPlaying ? 'Pause track' : 'Play track'}
                     class={cn(
@@ -1261,6 +1272,8 @@
                     <button
                       type="button"
                       data-row-main=""
+                      disabled={unavailable}
+                      title={unavailable ? 'Not downloaded' : undefined}
                       onclick={() => selectTrack(song)}
                       aria-current={isCurrentlyLoaded ? 'true' : undefined}
                       aria-pressed={isSelected}

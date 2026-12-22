@@ -14,6 +14,7 @@
     Pause,
     Play,
     ScanLine,
+    Settings,
     AudioLines,
     PackageCheck
   } from '@lucide/svelte';
@@ -1249,9 +1250,37 @@
               </GroupedList.Row>
             {/each}
           {:else}
-            <p class="text-body text-muted-foreground px-4 py-6 text-center md:text-sm">
-              Nothing in the library yet.
-            </p>
+            <div class="flex flex-col items-center gap-3 px-4 py-6 text-center">
+              <p class="text-body text-muted-foreground md:text-sm">Nothing in the library yet.</p>
+              {#if !isDemo}
+                <div class="flex flex-wrap items-center justify-center gap-2">
+                  <Button
+                    variant="default"
+                    size="sm"
+                    onclick={() => void handleRescan()}
+                    disabled={rescanning || anyRunning}
+                    class="rounded-full"
+                  >
+                    {#if rescanning}
+                      <Loader2 class="size-4 animate-spin" aria-hidden="true" />
+                      Starting scan…
+                    {:else}
+                      <ScanLine class="size-4" aria-hidden="true" />
+                      Run scan
+                    {/if}
+                  </Button>
+                  <Button
+                    variant="bordered"
+                    size="sm"
+                    href="/settings?tab=instance"
+                    class="rounded-full"
+                  >
+                    <Settings class="size-4" aria-hidden="true" />
+                    Instance settings
+                  </Button>
+                </div>
+              {/if}
+            </div>
           {/if}
         </GroupedList.Section>
       </div>

@@ -558,6 +558,15 @@ public class PlaybackEndpointsTests
         public Task<Session?> ConsumeLinkAsync(string rawToken, string? ip, string? userAgent, CancellationToken ct)
             => throw new NotSupportedException();
 
+        public Task<SetupStatusResult> GetSetupStatusAsync(CancellationToken ct)
+            => throw new NotSupportedException();
+
+        public Task<InitialSetupResult> CompleteInitialSetupAsync(string email, string? displayName, string password, string? ip, string? userAgent, CancellationToken ct)
+            => throw new NotSupportedException();
+
+        public Task<PasswordLoginResult> LoginWithPasswordAsync(string email, string password, string? ip, string? userAgent, CancellationToken ct)
+            => throw new NotSupportedException();
+
         public Task<Session?> StartDemoSessionAsync(string? ip, string? userAgent, CancellationToken ct)
             => throw new NotSupportedException();
 

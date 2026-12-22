@@ -40,6 +40,9 @@ public class SongsListContractTests
         // What a row shows, groups and sorts by.
         "Artist", "Artists", "AlbumArtist", "Album", "Title", "Year", "TrackNumber",
         "DurationSeconds", "DurationMs", "Bitrate", "Genre", "ReleaseDate", "Label",
+        // ReplayGain 2.0 / Opus R128 loudness metadata: read by web, iOS, and Android players for
+        // client-side normalization (omitted when null).
+        "ReplayGainTrackGain", "ReplayGainTrackPeak", "ReplayGainAlbumGain", "ReplayGainAlbumPeak",
         // The cover and video affordances on a row. CoverVersion only appears when HasCoverArt
         // (nulls are not written), and is what lets a cover URL be cached immutably.
         "HasCoverArt", "CoverVersion", "HasMusicVideo",
@@ -138,6 +141,28 @@ public class SongsListContractTests
         Assert.False(row.GetProperty("isBuilt").GetBoolean());
         // The review queue's original tags are absent, not null, on the library list.
         Assert.False(body.RootElement.TryGetProperty("originalTags", out _));
+        Assert.False(row.TryGetProperty("replayGainTrackGain", out _));
+    }
+
+    [Fact]
+    public async Task ReplayGain_fields_are_returned_when_populated()
+    {
+        await using var db = NewContext();
+        var song = NewSong("/tagged.flac");
+        song.ReplayGainTrackGain = -6.5;
+        song.ReplayGainTrackPeak = 0.98;
+        song.ReplayGainAlbumGain = -7.25;
+        song.ReplayGainAlbumPeak = 1.0;
+        db.Songs.Add(song);
+        await db.SaveChangesAsync();
+
+        using var body = JsonDocument.Parse(await Written(await ListSongsCaller.Invoke(db)));
+        var row = body.RootElement.GetProperty("songs")[0];
+
+        Assert.Equal(-6.5, row.GetProperty("replayGainTrackGain").GetDouble());
+        Assert.Equal(0.98, row.GetProperty("replayGainTrackPeak").GetDouble());
+        Assert.Equal(-7.25, row.GetProperty("replayGainAlbumGain").GetDouble());
+        Assert.Equal(1.0, row.GetProperty("replayGainAlbumPeak").GetDouble());
     }
 
     [Fact]

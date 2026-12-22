@@ -10,8 +10,12 @@
     TriangleAlert,
     Info,
     History,
-    Loader2
+    Loader2,
+    Pencil
   } from '@lucide/svelte';
+  import { page } from '$app/state';
+  import { isAdmin } from '#lib/auth/capabilities.ts';
+  import LazyOverlay from '#lib/components/LazyOverlay.svelte';
   import {
     fetchAllQualitySongs,
     fetchQualitySongs,
@@ -54,6 +58,8 @@
 
   const isMobile = new IsMobile();
   const compact = $derived(isMobile.current);
+  const isOwner = $derived(isAdmin(page.data.user));
+  let editOpen = $state(false);
 
   let offenders = $state<QualitySongRow[]>([]);
   let loading = $state(true);
@@ -310,6 +316,11 @@
      the item. -->
 {#snippet detailMore()}
   {#if selected}
+    {#if isOwner}
+      <DropdownMenu.Item onSelect={() => (editOpen = true)}>
+        <Pencil /> Edit tags
+      </DropdownMenu.Item>
+    {/if}
     <InboxTrackDetailMenu songId={selected.songId} />
   {/if}
 {/snippet}
@@ -586,6 +597,11 @@
         <Button variant="outline" href={timelineHref(selected.songId)} class="gap-1.5">
           <History class="size-3.5" /> View timeline
         </Button>
+        {#if isOwner}
+          <Button variant="outline" onclick={() => (editOpen = true)} class="gap-1.5">
+            <Pencil class="size-3.5" /> Edit tags
+          </Button>
+        {/if}
         <Button
           variant="outline"
           busy={dismissing != null || reenriching != null}
@@ -605,3 +621,40 @@
     {/if}
   {/snippet}
 </InboxQueueShell>
+
+{#if isOwner && selected}
+  <LazyOverlay
+    active={editOpen}
+    load={() => import('#lib/components/v2/EditTrackSheet.svelte')}
+    onError={() => (editOpen = false)}
+  >
+    {#snippet children(EditTrackSheetView)}
+      <EditTrackSheetView
+        bind:open={editOpen}
+        songId={selected.songId}
+        initial={{
+          title: selected.title,
+          artist: selected.artist,
+          album: selected.album,
+          destinationPath: selected.destinationPathPreview,
+          fileName: selected.fileName
+        }}
+        onsaved={(result) => {
+          const metaUpdate = result.metadata;
+          if (metaUpdate != null) {
+            offenders = offenders.map((o) =>
+              o.songId === metaUpdate.id
+                ? {
+                    ...o,
+                    title: metaUpdate.title ?? o.title,
+                    artist: metaUpdate.artist ?? o.artist,
+                    album: metaUpdate.album ?? o.album
+                  }
+                : o
+            );
+          }
+        }}
+      />
+    {/snippet}
+  </LazyOverlay>
+{/if}

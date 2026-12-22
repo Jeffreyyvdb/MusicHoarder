@@ -63,6 +63,7 @@
     useSongsStoreLifecycle
   } from '#lib/library/library-route.svelte.ts';
   import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
+  import { offlineStore } from '#lib/stores/offline.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
 
@@ -89,11 +90,14 @@
   const favouritesView = $derived(isFavouritesView(page.url));
   const localFilesView = $derived(chips.length === 1 && chips[0] === 'local');
   const downloadedView = $derived(chips.length === 1 && chips[0] === 'downloaded');
+  const offlinePlaylist = $derived(downloadedView && page.url.searchParams.get('offline') === '1');
   const tracksTitle = $derived(
     favouritesView
       ? CHIP_LABELS['mh-liked']
       : downloadedView
-        ? CHIP_LABELS.downloaded
+        ? offlinePlaylist
+          ? 'Offline Songs'
+          : CHIP_LABELS.downloaded
         : localFilesView
           ? 'Local Files'
           : 'My tracks'
@@ -129,6 +133,8 @@
     if (ids.size === 0) return [];
     const list: ApiSong[] = [];
     for (const id of ids) {
+      if ((offlinePlaylist || offlineStore.active) && downloadsStore.stateOf(id) !== 'ready')
+        continue;
       const song = songsStore.songsById.get(id);
       if (song) list.push(song);
     }
@@ -163,7 +169,11 @@
     url.searchParams.delete('song');
     url.searchParams.delete('track');
     url.searchParams.set('q', search.value);
-    const label = chips.length === 1 ? CHIP_LABELS[chips[0]] : 'My tracks';
+    const label = offlinePlaylist
+      ? 'Offline Songs'
+      : chips.length === 1
+        ? CHIP_LABELS[chips[0]]
+        : 'My tracks';
     return { label, href: url.pathname + url.search, shuffleScope: shuffleScopes.library };
   });
 
@@ -177,6 +187,11 @@
       (song) => song.id === picked?.id || downloadsStore.stateOf(song.id) === 'ready'
     );
   }
+
+  const playDisabled = $derived(
+    libraryPending ||
+      (offlineStore.active && !listView.sorted.some((song) => offlineStore.canPlay(song.id)))
+  );
 
   function playList() {
     playAll(queueSongs(), playbackSource);
@@ -423,7 +438,7 @@
           appearance="sm"
           onplay={playList}
           shuffleScope={shuffleScopes.library}
-          disabled={libraryPending}
+          disabled={playDisabled}
           trailing={downloadButton}
         />
       {/if}
@@ -462,7 +477,7 @@
       appearance="pill"
       onplay={playList}
       shuffleScope={shuffleScopes.library}
-      disabled={libraryPending}
+      disabled={playDisabled}
       trailing={downloadButton}
       class="px-4 pb-1"
     />

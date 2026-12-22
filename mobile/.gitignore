@@ -1,3 +1,5 @@
 node_modules/
 www/server.js
 plugin/android/build/
+
+/dist

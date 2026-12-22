@@ -28,5 +28,7 @@ vite.config.ts.timestamp-*
 # Playwright CLI artifacts
 .playwright-cli
 
+/.offline
+
 # Written by release-notes/build.mjs for the image build
 /release-notes.json

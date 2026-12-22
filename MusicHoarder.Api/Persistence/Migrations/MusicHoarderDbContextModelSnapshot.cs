@@ -16,7 +16,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261222160000_AddWishlistProviderAttemptsAndPreferredProvider";
+    public override string LastMigrationId => "20261222181146_AddSongReplayGainFields";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -190,6 +190,11 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<DateTime?>("LastLoginAtUtc")
                     .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("PasswordHash")
+                    .IsConcurrencyToken()
+                    .HasMaxLength(512)
+                    .HasColumnType("character varying(512)");
 
                 b.Property<int>("Role")
                     .HasColumnType("integer");
@@ -2434,6 +2439,18 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("ReleaseTypes")
                     .HasColumnType("text");
+
+                b.Property<double?>("ReplayGainAlbumGain")
+                    .HasColumnType("double precision");
+
+                b.Property<double?>("ReplayGainAlbumPeak")
+                    .HasColumnType("double precision");
+
+                b.Property<double?>("ReplayGainTrackGain")
+                    .HasColumnType("double precision");
+
+                b.Property<double?>("ReplayGainTrackPeak")
+                    .HasColumnType("double precision");
 
                 b.Property<bool>("ReusedStoredFile")
                     .HasColumnType("boolean");

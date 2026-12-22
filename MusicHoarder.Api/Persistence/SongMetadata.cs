@@ -332,6 +332,18 @@ public class SongMetadata
     }
     public int? Bitrate { get; set; }
 
+    /// <summary>ReplayGain 2.0 / Opus R128 track loudness adjustment in dB (relative to -18 LUFS).</summary>
+    public double? ReplayGainTrackGain { get; set; }
+
+    /// <summary>ReplayGain track sample peak (linear amplitude, typically 0..1+).</summary>
+    public double? ReplayGainTrackPeak { get; set; }
+
+    /// <summary>ReplayGain 2.0 / Opus R128 album loudness adjustment in dB (relative to -18 LUFS).</summary>
+    public double? ReplayGainAlbumGain { get; set; }
+
+    /// <summary>ReplayGain album sample peak (linear amplitude, typically 0..1+).</summary>
+    public double? ReplayGainAlbumPeak { get; set; }
+
     /// <summary>
     /// True when the scanner found album artwork for this track — either embedded in the file
     /// or as a sibling <c>cover/folder/front.*</c> image in the source directory (Navidrome's

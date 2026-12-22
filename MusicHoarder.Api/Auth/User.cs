@@ -38,6 +38,13 @@ public class User
 
     public DateTime? LastLoginAtUtc { get; set; }
 
+    /// <summary>
+    /// ASP.NET Core <c>PasswordHasher&lt;User&gt;</c> hash for local browser password login.
+    /// Null for passwordless (magic-link / passkey only) accounts and before first-run setup.
+    /// </summary>
+    [MaxLength(512)]
+    public string? PasswordHash { get; set; }
+
     public static string Normalize(string email) =>
         email?.Trim().ToUpperInvariant() ?? string.Empty;
 }

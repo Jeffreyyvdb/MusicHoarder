@@ -69,3 +69,48 @@ export async function probeSession(
     return { status: 'unavailable' };
   }
 }
+
+export interface SetupStatus {
+  setupRequired: boolean;
+  passwordLoginEnabled: boolean;
+}
+
+const DEFAULT_SETUP_STATUS: SetupStatus = {
+  setupRequired: false,
+  passwordLoginEnabled: false
+};
+
+/**
+ * Queries `GET /api/auth/setup-status` on the API to determine whether `/login` should present
+ * first-run admin account creation or include local password sign-in. Falls back to the
+ * non-setup passwordless defaults if the API cannot be reached.
+ */
+export async function probeSetupStatus({
+  timeoutMs = 4000
+}: { timeoutMs?: number } = {}): Promise<SetupStatus> {
+  const apiBase = getApiBaseUrl().replace(/\/$/, '');
+
+  let response: Response;
+  try {
+    response = await fetch(`${apiBase}/api/auth/setup-status`, {
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+  } catch {
+    return DEFAULT_SETUP_STATUS;
+  }
+
+  if (!response.ok) return DEFAULT_SETUP_STATUS;
+
+  try {
+    const body = (await response.json()) as {
+      setupRequired?: unknown;
+      passwordLoginEnabled?: unknown;
+    };
+    return {
+      setupRequired: body.setupRequired === true,
+      passwordLoginEnabled: body.passwordLoginEnabled === true
+    };
+  } catch {
+    return DEFAULT_SETUP_STATUS;
+  }
+}

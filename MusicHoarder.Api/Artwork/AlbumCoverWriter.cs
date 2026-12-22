@@ -78,6 +78,18 @@ public interface IAlbumCoverWriter
         bool destinationVerified,
         CancellationToken ct = default)
         => ReplaceWithSpotifyAsync(destinationDirectory, externalQuery, ct);
+
+    /// <summary>
+    /// Writes a user-uploaded custom cover image as <c>cover.&lt;ext&gt;</c> into
+    /// <paramref name="destinationDirectory"/>, removes stale <c>cover.*</c> siblings of other
+    /// extensions, invalidates the cover resolution cache for the folder, and prewarms thumbnails.
+    /// </summary>
+    Task<AlbumCoverWriteResult> WriteCustomCover(
+        string destinationDirectory,
+        byte[] bytes,
+        string contentType,
+        CancellationToken ct = default)
+        => Task.FromResult(new AlbumCoverWriteResult(false, null, Skipped: true));
 }
 
 public class AlbumCoverWriter(
@@ -224,6 +236,24 @@ public class AlbumCoverWriter(
             logger.LogWarning(ex, "Failed to replace album cover with Spotify art in {Directory}", destinationDirectory);
             return new AlbumCoverWriteResult(false, null, TransientFailure: true);
         }
+    }
+
+    public async Task<AlbumCoverWriteResult> WriteCustomCover(
+        string destinationDirectory,
+        byte[] bytes,
+        string contentType,
+        CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+
+        if (!await RunBlockingIoAsync(() => fileSystem.Directory.Exists(destinationDirectory), ct))
+        {
+            return new AlbumCoverWriteResult(false, null, Skipped: true);
+        }
+
+        var newPath = await WriteCoverFileAsync(destinationDirectory, bytes, contentType, ct);
+        await RunBlockingIoAsync(() => RemoveStaleCoverFiles(destinationDirectory, newPath, ct), ct);
+        return new AlbumCoverWriteResult(true, "manual");
     }
 
     private bool DestinationNeedsCover(string destinationDirectory)
