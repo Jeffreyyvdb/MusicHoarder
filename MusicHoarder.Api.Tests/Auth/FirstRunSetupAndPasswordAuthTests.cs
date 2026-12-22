@@ -225,6 +225,18 @@ public class FirstRunSetupAndPasswordAuthTests
     }
 
     [Fact]
+    public async Task Failed_logins_from_strangers_cannot_grow_the_attempt_tracker_without_limit()
+    {
+        var (svc, _) = MakeService();
+        await svc.LoginWithPasswordAsync(new string('a', 500_000) + "@x.lan", "wrong-password-1234", null, null, default);
+        Assert.Equal(0, svc.TrackedPasswordAttemptBuckets);
+
+        for (var i = 0; i < 1_100; i++)
+            svc.RecordFailedPasswordAttempt($"stranger{i}@x.lan", DateTime.UtcNow, TimeSpan.FromMinutes(15));
+        Assert.InRange(svc.TrackedPasswordAttemptBuckets, 1, 1024);
+    }
+
+    [Fact]
     public async Task DemoSeeder_does_not_overwrite_claimed_owner_email_with_default_fallback()
     {
         var dbName = Guid.NewGuid().ToString("N");

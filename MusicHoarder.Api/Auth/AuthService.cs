@@ -30,6 +30,7 @@ public sealed class AuthService : IAuthService
     internal const int MinimumPasswordLength = 12;
     internal const int MaximumPasswordLength = 1024;
     private const int MaxTrackedAttemptBuckets = 1024;
+    private const int MaximumEmailLength = 256;
 
     private static readonly EmailAddressAttribute EmailValidator = new();
     private static readonly PasswordHasher<User> PasswordHasher = new();
@@ -646,7 +647,7 @@ public sealed class AuthService : IAuthService
 
             var trimmedEmail = email?.Trim() ?? string.Empty;
             if (string.IsNullOrEmpty(trimmedEmail)
-                || trimmedEmail.Length > 256
+                || trimmedEmail.Length > MaximumEmailLength
                 || !EmailValidator.IsValid(trimmedEmail))
                 return new InitialSetupResult(InitialSetupStatus.InvalidEmail);
 
@@ -703,6 +704,10 @@ public sealed class AuthService : IAuthService
         string? userAgent,
         CancellationToken ct)
     {
+        // No account has a longer address, and the failed-attempt tracker below keeps the address in memory.
+        if (email is { Length: > MaximumEmailLength })
+            return new PasswordLoginResult(PasswordLoginStatus.InvalidCredentials);
+
         var normalized = User.Normalize(email);
         var nowUtc = DateTime.UtcNow;
         var options = _options.CurrentValue;
@@ -805,10 +810,13 @@ public sealed class AuthService : IAuthService
         }
     }
 
-    private void RecordFailedPasswordAttempt(string normalizedEmail, DateTime nowUtc, TimeSpan window)
+    internal void RecordFailedPasswordAttempt(string normalizedEmail, DateTime nowUtc, TimeSpan window)
     {
         if (_passwordAttempts.Count >= MaxTrackedAttemptBuckets)
+        {
             PruneStalePasswordAttemptBuckets(nowUtc - window);
+            EvictOldestPasswordAttemptBuckets();
+        }
 
         var bucket = _passwordAttempts.GetOrAdd(normalizedEmail, static _ => new PasswordAttemptBucket());
         var cutoff = nowUtc - window;
@@ -839,6 +847,30 @@ public sealed class AuthService : IAuthService
                 _passwordAttempts.TryRemove(pair.Key, out _);
         }
     }
+
+    /// <summary>Keeps the tracker bounded when someone sends more live addresses than it holds.</summary>
+    private void EvictOldestPasswordAttemptBuckets()
+    {
+        var excess = _passwordAttempts.Count - MaxTrackedAttemptBuckets + 1;
+        if (excess <= 0)
+            return;
+
+        var oldest = _passwordAttempts
+            .Select(pair => (pair.Key, LastFailure: LastFailureOf(pair.Value)))
+            .OrderBy(entry => entry.LastFailure)
+            .Take(excess)
+            .ToList();
+        foreach (var (key, _) in oldest)
+            _passwordAttempts.TryRemove(key, out _);
+
+        static DateTime LastFailureOf(PasswordAttemptBucket bucket)
+        {
+            lock (bucket.Sync)
+                return bucket.FailedAtUtc.Count == 0 ? DateTime.MinValue : bucket.FailedAtUtc[^1];
+        }
+    }
+
+    internal int TrackedPasswordAttemptBuckets => _passwordAttempts.Count;
 
     private sealed class PasswordAttemptBucket
     {
