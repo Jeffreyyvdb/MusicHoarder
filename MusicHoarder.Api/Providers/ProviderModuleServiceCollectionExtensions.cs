@@ -281,7 +281,7 @@ public static class ProviderModuleServiceCollectionExtensions
                     trans.CurrentValue.HasCredentials
                         ? ProviderReadiness.Ready
                         : ProviderReadiness.NotConfigured(
-                            "Add your Lyrics API key and endpoint URL in Keys and integrations.",
+                            "Add your Whisper API key and endpoint URL in Keys and integrations.",
                             settingsTab: "instance",
                             settingsGroup: "lyrics")));
         });
@@ -297,13 +297,19 @@ public static class ProviderModuleServiceCollectionExtensions
                 () => 450,
                 () => true,
                 supportsOrdering: false,
-                checkReadiness: _ => Task.FromResult(
-                    string.IsNullOrWhiteSpace(trans.CurrentValue.GeminiApiKey)
-                        ? ProviderReadiness.NotConfigured(
-                            "Add your Gemini API key in Keys and integrations.",
-                            settingsTab: "instance",
-                            settingsGroup: "lyrics")
-                        : ProviderReadiness.Ready));
+                checkReadiness: _ =>
+                {
+                    // Transcription never starts without the Whisper credentials, a Gemini key or not.
+                    var opts = trans.CurrentValue;
+                    var missing = string.IsNullOrWhiteSpace(opts.GeminiApiKey)
+                        ? "Add your Gemini API key in Keys and integrations."
+                        : opts.HasCredentials
+                            ? null
+                            : "Add your Whisper API key and endpoint URL in Keys and integrations. Gemini does not run without them.";
+                    return Task.FromResult(missing is null
+                        ? ProviderReadiness.Ready
+                        : ProviderReadiness.NotConfigured(missing, settingsTab: "instance", settingsGroup: "lyrics"));
+                });
         });
 
         services.AddSingleton<IProviderDescriptor>(sp =>
