@@ -29,3 +29,6 @@ vite.config.ts.timestamp-*
 .playwright-cli
 
 /.offline
+
+# Written by release-notes/build.mjs for the image build
+/release-notes.json

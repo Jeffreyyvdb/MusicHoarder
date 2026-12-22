@@ -42,6 +42,7 @@
     Link,
     Loader2,
     Settings,
+    Sparkles,
     TrendingUp,
     TriangleAlert,
     type LucideIcon
@@ -60,6 +61,7 @@
   import { canRequestMusic, isAdmin, isDemo } from '#lib/auth/capabilities.ts';
   import { isApplePlatform } from '#lib/keyboard.ts';
   import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
+  import { sectionHref, visibleSections } from '#lib/components/settings/sections.ts';
   import { commandPalette } from '#lib/stores/command-palette.svelte.ts';
   import { parseMusicLink } from '#lib/music-link.ts';
   import { holdAppInert } from '#lib/actions/inert-app.ts';
@@ -142,6 +144,15 @@
         icon: Settings,
         keywords: 'settings preferences config',
         group: 'Account'
+      });
+    }
+    if (visibleSections(page.data.user).some((section) => section.id === 'whats-new')) {
+      commands.push({
+        label: 'What’s new',
+        href: sectionHref('whats-new'),
+        icon: Sparkles,
+        keywords: "what's new whats release notes changelog version features fixes performance",
+        group: 'Settings'
       });
     }
     commands.push({

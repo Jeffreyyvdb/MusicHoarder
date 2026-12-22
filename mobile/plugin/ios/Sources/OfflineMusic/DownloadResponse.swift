@@ -4,8 +4,10 @@ import Foundation
 public enum SongDownloadDisposition: Equatable, Sendable {
     /// Valid audio payload ready to move into the store.
     case accept
-    /// Transient server or rate-limit response eligible for another attempt.
+    /// The server failed on this song and it is eligible for another attempt.
     case retry
+    /// The server, or the proxy in front of it, cannot take requests now (see `DownloadBackoff`).
+    case busy
     /// Failure with the plain-language reason recorded in the manifest.
     case fail(DownloadSong.Failure)
 
@@ -29,7 +31,10 @@ public enum SongDownloadDisposition: Equatable, Sendable {
                 return .fail(.auth)
             }
         }
-        if (status >= 500 || status == 429), attempt < maxServerRetries {
+        if [429, 502, 503, 504].contains(status) {
+            return .busy
+        }
+        if status >= 500, attempt < maxServerRetries {
             return .retry
         }
         if status == 401 {

@@ -312,6 +312,7 @@ final class NativeAudioPluginTests: XCTestCase {
         let trackADecodeStarted = expectation(description: "track A decode started")
         let trackADecodeFinished = expectation(description: "track A decode finished")
         let allowTrackAFinish = DispatchSemaphore(value: 0)
+        defer { allowTrackAFinish.signal() }
         let lock = NSLock()
         var sawMainThread = false
 
@@ -410,7 +411,11 @@ final class NativeAudioPluginTests: XCTestCase {
 
     // MARK: - Main-thread dispatch overhead benchmarks
 
-    func testMeasureMainThreadDispatchOverhead() {
+    func testMeasureMainThreadDispatchOverhead() throws {
+        try XCTSkipUnless(
+            ProcessInfo.processInfo.environment["MH_RUN_PERF_BENCHMARKS"] == "1",
+            "Set MH_RUN_PERF_BENCHMARKS=1 to run main-thread dispatch overhead benchmarks."
+        )
         let store = temporaryStore()
         let publisher = WidgetPublisher(store: store, reloadTimelines: { _ in }, reloadAllTimelines: {})
         let coordinator = SkipOutboxCoordinator(outbox: temporaryOutbox())

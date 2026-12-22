@@ -8,14 +8,13 @@
     Loader2,
     Menu,
     Pencil,
-    Play,
     Plus,
     Trash2
   } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
-  import ShuffleToggle from '#lib/components/v2/ShuffleToggle.svelte';
+  import PlaybackActionBar from '#lib/components/v2/PlaybackActionBar.svelte';
   import { shuffleScopes } from '#lib/shuffle-prefs.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
@@ -372,32 +371,6 @@
   {/if}
 {/snippet}
 
-{#snippet playButtons()}
-  {#if compact}
-    <div class="flex w-full gap-3">
-      <Button
-        variant="gray"
-        size="pill"
-        class="text-primary flex-1"
-        disabled={!canPlay}
-        onclick={playAll}
-      >
-        <Play fill="currentColor" /> Play
-      </Button>
-      <ShuffleToggle scope={shuffleScope} appearance="pill" class="flex-1" />
-      {@render downloadButton()}
-    </div>
-  {:else}
-    <div class="flex shrink-0 gap-2">
-      <Button size="sm" class="h-8 gap-1.5 rounded-full px-3" disabled={!canPlay} onclick={playAll}>
-        <Play class="size-4" fill="currentColor" /> Play
-      </Button>
-      <ShuffleToggle scope={shuffleScope} appearance="sm" />
-      {@render downloadButton()}
-    </div>
-  {/if}
-{/snippet}
-
 {#snippet moreItems()}
   {#if playlist}
     <DropdownMenu.Item onSelect={() => (addTracksOpen = true)}>
@@ -624,7 +597,13 @@
         {/if}
         {#if songs.length > 0}
           <div class="mt-4 w-full md:w-auto">
-            {@render playButtons()}
+            <PlaybackActionBar
+              appearance={compact ? 'pill' : 'sm'}
+              onplay={playAll}
+              {shuffleScope}
+              disabled={!canPlay}
+              trailing={downloadButton}
+            />
           </div>
         {/if}
       </div>

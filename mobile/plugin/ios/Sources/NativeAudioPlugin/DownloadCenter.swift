@@ -46,7 +46,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
 
     // All mutable state below is accessed exclusively on `queue`.
     private var store: DownloadStore?
-    private lazy var media = OfflineMediaSync(delegateQueue: delegateQueue) { [weak self] in
+    private lazy var media = OfflineMediaSync(queue: queue, delegateQueue: delegateQueue) { [weak self] in
         self?.drainPendingOnQueue()
     }
     private var parent: URL?
@@ -78,6 +78,10 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
     /// active window start when the user returns to the app.
     private var scheduler = DownloadScheduler(maxConcurrent: DownloadScheduler.defaultMaxConcurrent)
     private var retries: [DownloadJob: Int] = [:]
+    /// Holds the whole queue back while the server says it is busy.
+    private var backoff = DownloadBackoff()
+    /// Starts the queue again when the current pause runs out.
+    private var pauseEnd: DispatchWorkItem?
     private let network = NWPathMonitor()
     /// Only mobile data is there to fetch with, and that is never used.
     private var waitsForWifi = false
@@ -197,7 +201,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
         let detachedGeneration = generation
         for task in active.values { task.cancel() }
         active.removeAll()
-        retries.removeAll()
+        forgetRetries()
         cachedCookies = nil
         scheduler.halt()
         media.reset()
@@ -238,7 +242,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
                 self.generation &+= 1
                 for task in self.active.values { task.cancel() }
                 self.active.removeAll()
-                self.retries.removeAll()
+                self.forgetRetries()
                 self.cachedCookies = nil
                 self.scheduler.halt()
                 self.media.reset()
@@ -347,7 +351,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
     ) {
         queue.async { [weak self] in
             guard let self else { return }
-            self.retries = [:] // asked for again, by hand
+            self.forgetRetries() // asked for again, by hand
             let previousSongIds = Set(self.store?.manifest.songs.keys.map { $0 } ?? [])
             do {
                 try self.store?.keep(collection, songs: songs, appending: appending)
@@ -380,7 +384,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
     func retryFailed(completion: @escaping (Result<DownloadSnapshot, Error>) -> Void) {
         queue.async { [weak self] in
             guard let self else { return }
-            self.retries = [:]
+            self.forgetRetries()
             let failedIds = self.store?.manifest.songs.values
                 .filter { $0.state == .failed }
                 .map(\.id) ?? []
@@ -677,14 +681,35 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
             active[job] = nil
         }
         scheduler.reconcile(wanted: wanted, active: Set(active.keys))
-        guard scheduler.hasPendingToStart else { return }
+        guard scheduler.hasPendingToStart || media.hasPendingToStart else { return }
         // Refresh cookies on explicit resume so re-authenticated sessions pick up fresh cookies.
         cachedCookies = nil
         drainPendingOnQueue()
     }
 
+    private static var uptime: TimeInterval { ProcessInfo.processInfo.systemUptime }
+
+    /// Asks for everything still waiting once the server's pause is over.
+    private func resumeAfterPause() {
+        pauseEnd?.cancel()
+        let workItem = DispatchWorkItem { [weak self] in
+            self?.pauseEnd = nil
+            self?.resumeOnQueue()
+        }
+        pauseEnd = workItem
+        queue.asyncAfter(deadline: .now() + backoff.remaining(at: Self.uptime), execute: workItem)
+    }
+
+    /// A clean slate: another account, or the user asked again.
+    private func forgetRetries() {
+        retries.removeAll()
+        backoff = DownloadBackoff()
+        pauseEnd?.cancel()
+        pauseEnd = nil
+    }
+
     private func drainPendingOnQueue() {
-        guard scheduler.hasPendingToStart || media.hasPendingToStart else { return }
+        guard pauseEnd == nil, scheduler.hasPendingToStart || media.hasPendingToStart else { return }
         if let cookies = cachedCookies {
             startPending(cookies: cookies)
         } else if cookieFetchGeneration != generation, let fetch = cookies {
@@ -704,7 +729,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
     }
 
     private func startPending(cookies: [HTTPCookie]) {
-        guard let store else { return }
+        guard pauseEnd == nil, let store else { return }
         media.startPending(store: store, cookies: cookies)
         while scheduler.hasPendingToStart {
             let batch = scheduler.takeNextBatch()
@@ -753,7 +778,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
             task.cancel()
         }
         active.removeAll()
-        retries.removeAll()
+        forgetRetries()
         scheduler.halt()
         let waitingIds = store?.manifest.songs.values
             .filter { $0.state == .waiting }
@@ -796,11 +821,21 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
                         other.cancel()
                     }
                     retries[job] = nil
+                    backoff.succeeded(job)
                     deltaAccumulator.recordSongChanged(id)
                     scheduleManifestFlushIfNeeded()
                     postFilesChanged()
                 case .retry:
                     retries[job, default: 0] += 1 // still waiting: `didComplete` starts it again
+                case .busy:
+                    let retryAfter = DownloadBackoff.retryAfter(response?.value(forHTTPHeaderField: "Retry-After"))
+                    let again = backoff.serverBusy(job, retryAfter: retryAfter, at: Self.uptime)
+                    resumeAfterPause() // still waiting, unless it gave up below
+                    if !again {
+                        try store.failed(song: id, from: url, because: .server)
+                        deltaAccumulator.recordSongChanged(id)
+                        scheduleManifestFlushIfNeeded()
+                    }
                 case .fail(let reason):
                     try store.failed(song: id, from: url, because: reason)
                     deltaAccumulator.recordSongChanged(id)

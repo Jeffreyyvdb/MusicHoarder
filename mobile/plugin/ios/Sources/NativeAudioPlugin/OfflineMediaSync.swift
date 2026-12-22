@@ -6,13 +6,18 @@ import OfflineMusic
 final class OfflineMediaSync {
     private static let limit = 2
     private let session: URLSession
+    private let queue: DispatchQueue
     private let refill: () -> Void
     private var pending: [OfflineMediaJob] = []
     private var active: [OfflineMediaJob: (token: UUID, task: URLSessionDownloadTask)] = [:]
     private var retryAfter: [OfflineMediaJob: Date] = [:]
     private var wifi = false
+    /// Separate from the songs' back-off, so a struggling video endpoint never holds up audio.
+    private var backoff = DownloadBackoff()
+    private var pauseEnd: DispatchWorkItem?
 
-    init(delegateQueue: OperationQueue, refill: @escaping () -> Void) {
+    init(queue: DispatchQueue, delegateQueue: OperationQueue, refill: @escaping () -> Void) {
+        self.queue = queue
         self.refill = refill
         let config = URLSessionConfiguration.ephemeral
         config.allowsCellularAccess = false
@@ -23,7 +28,9 @@ final class OfflineMediaSync {
         session = URLSession(configuration: config, delegate: nil, delegateQueue: delegateQueue)
     }
 
-    var hasPendingToStart: Bool { wifi && !pending.isEmpty && active.count < Self.limit }
+    var hasPendingToStart: Bool {
+        wifi && pauseEnd == nil && !pending.isEmpty && active.count < Self.limit
+    }
 
     func setWifi(_ available: Bool) {
         wifi = available
@@ -39,6 +46,21 @@ final class OfflineMediaSync {
         active.removeAll()
         pending.removeAll()
         retryAfter.removeAll()
+        backoff = DownloadBackoff()
+        pauseEnd?.cancel()
+        pauseEnd = nil
+    }
+
+    private static var uptime: TimeInterval { ProcessInfo.processInfo.systemUptime }
+
+    private func resumeAfterPause() {
+        pauseEnd?.cancel()
+        let workItem = DispatchWorkItem { [weak self] in
+            self?.pauseEnd = nil
+            self?.refill()
+        }
+        pauseEnd = workItem
+        queue.asyncAfter(deadline: .now() + backoff.remaining(at: Self.uptime), execute: workItem)
     }
 
     func prune(store: DownloadStore) {
@@ -74,6 +96,7 @@ final class OfflineMediaSync {
             guard store.manifest.songs[job.id]?.state == .ready,
                   let url = job.url(for: store.owner) else { continue }
             let request = DownloadCenter.request(for: url, cookies: cookies)
+            let transfer = DownloadJob.song(owner: store.owner, id: job.id, url: url.absoluteString)
             let token = UUID()
             let task = session.downloadTask(with: request) { [weak self, weak store] file, response, error in
                 // The completion runs on delegateQueue. A cancelled request can still deliver a
@@ -85,6 +108,7 @@ final class OfflineMediaSync {
                 do {
                     if error == nil, status == 200, response?.url == url, let file,
                        try store.takeMedia(file, job: job, mimeType: response?.mimeType) {
+                        self.backoff.succeeded(transfer)
                         if job.kind == .video {
                             self.pending.append(OfflineMediaJob(id: job.id, kind: .stream))
                         }
@@ -93,6 +117,16 @@ final class OfflineMediaSync {
                 } catch {
                     if DownloadStore.isOutOfSpaceError(error) {
                         self.reset()
+                        return
+                    }
+                }
+                if error == nil, let status, [429, 502, 503, 504].contains(status) {
+                    let header = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After")
+                    let again = self.backoff.serverBusy(
+                        transfer, retryAfter: DownloadBackoff.retryAfter(header), at: Self.uptime)
+                    self.resumeAfterPause()
+                    if again {
+                        self.pending.append(job)
                         return
                     }
                 }

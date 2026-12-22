@@ -155,7 +155,8 @@ jobs:
         with:
           # A release builds its own tag; an edge run builds the exact CI-verified commit.
           ref: ${{ inputs.version != '' && (startsWith(inputs.version, 'v') && format('refs/tags/{0}', inputs.version) || format('refs/tags/v{0}', inputs.version)) || needs.gate.outputs.target_sha }}
-          # Tags, so an edge build can name the release it follows (git describe).
+          # Tags, so an edge build can name the release it follows (git describe), and the history
+          # the release notes are read from.
           fetch-depth: 0
           persist-credentials: false
 
@@ -237,6 +238,10 @@ jobs:
           subject-name: ${{ steps.api_base.outputs.name }}
           subject-digest: ${{ steps.api_base.outputs.digest }}
           push-to-registry: true
+
+      # Settings → What's new is read from the git history, which the image's build context lacks.
+      - name: Write the release notes into the frontend's build context
+        run: node frontend/release-notes/build.mjs
 
       # `aspire do push` builds frontend/Dockerfile with a plain `docker buildx build` on the default
       # builder, which starts empty on a runner. Every deploy then gave the apk and node_modules

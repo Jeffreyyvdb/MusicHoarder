@@ -118,10 +118,9 @@
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { Badge } from '#lib/components/ui/badge/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
-  import { StableLabel } from '#lib/components/ui/stable-label/index.ts';
   import DownloadButton from '#lib/components/v2/DownloadButton.svelte';
   import DownloadStateBadge from '#lib/components/v2/DownloadStateBadge.svelte';
-  import ShuffleToggle from '#lib/components/v2/ShuffleToggle.svelte';
+  import PlaybackActionBar from '#lib/components/v2/PlaybackActionBar.svelte';
   import { shuffleScopes } from '#lib/shuffle-prefs.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import LazyOverlay from '#lib/components/LazyOverlay.svelte';
@@ -243,7 +242,6 @@
   // The ScrollArea viewport, so we can clamp scrollTop after the list shrinks (see below).
   let scrollViewport = $state<HTMLElement | null>(null);
   // The hero's album title: the nav bar's inline title fades in once it has scrolled under the bar.
-  const PLAY_LABELS = ['Play', 'Pause'] as const;
   let heroTitleEl = $state<HTMLElement | null>(null);
   // What identifies the album we need the detail for. Kept apart from the fetching effect on
   // purpose: `album` is a *fresh object* after every songs-store refresh (the library rebuilds its
@@ -945,56 +943,15 @@
                treatment as Tracks and an artist — Play the prominent button. Play resumes the
                album track that is playing, else starts the album; its glyph shows the live state.
                Shuffle is the album's own remembered toggle, off until turned on. -->
-          {#if compact}
-            <div class="mt-4 flex w-full gap-3">
-              <Button
-                variant="gray"
-                size="pill"
-                class="text-primary flex-1"
-                disabled={!canPlay}
-                onclick={playAlbumStart}
-              >
-                {#if playerStore.isPlaying && currentlyPlaying}
-                  <Pause fill="currentColor" /> Pause
-                {:else}
-                  <Play fill="currentColor" /> Play
-                {/if}
-              </Button>
-              {#if shuffleScope}
-                <ShuffleToggle scope={shuffleScope} appearance="pill" class="flex-1" />
-              {/if}
-              {@render downloadButton()}
-            </div>
-          {:else}
-            <div class="mt-4 flex gap-2">
-              <!-- As wide as "Pause" from the start, so Shuffle beside it never moves on a press. -->
-              <Button
-                size="sm"
-                class="h-8 rounded-full px-3"
-                disabled={!canPlay}
-                onclick={playAlbumStart}
-              >
-                <StableLabel
-                  labels={PLAY_LABELS}
-                  current={playerStore.isPlaying && currentlyPlaying ? 'Pause' : 'Play'}
-                  class="gap-1.5"
-                >
-                  {#snippet item(label)}
-                    {#if label === 'Pause'}
-                      <Pause class="size-4" fill="currentColor" />
-                    {:else}
-                      <Play class="size-4" fill="currentColor" />
-                    {/if}
-                    {label}
-                  {/snippet}
-                </StableLabel>
-              </Button>
-              {#if shuffleScope}
-                <ShuffleToggle scope={shuffleScope} appearance="sm" />
-              {/if}
-              {@render downloadButton()}
-            </div>
-          {/if}
+          <PlaybackActionBar
+            appearance={compact ? 'pill' : 'sm'}
+            onplay={playAlbumStart}
+            {shuffleScope}
+            disabled={!canPlay}
+            playing={Boolean(playerStore.isPlaying && currentlyPlaying)}
+            trailing={downloadButton}
+            class="mt-4"
+          />
 
           {#if isOwner}
             <!-- Admin status row → the album info sheet (link, completeness, AI grade). -->

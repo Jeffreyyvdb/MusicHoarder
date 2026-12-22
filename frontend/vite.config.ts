@@ -4,9 +4,11 @@ import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 import { sveltekit } from '@sveltejs/kit/vite';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'vite';
+import { releaseNotes } from './release-notes/build.mjs';
 
 export default defineConfig({
   plugins: [
+    releaseNotes(),
     tailwindcss(),
     sveltekit({
       preprocess: vitePreprocess(),
