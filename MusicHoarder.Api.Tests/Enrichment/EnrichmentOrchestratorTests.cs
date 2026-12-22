@@ -73,27 +73,70 @@ public class EnrichmentOrchestratorTests
         first.AudioAssetId = second.AudioAssetId = 7;
         await db.SaveChangesAsync();
         var calls = 0;
-        var provider = new StubEnrichmentProvider("AcoustID", 100, canHandle: _ => true, enrich: _ =>
-        {
-            calls++;
-            return Task.FromResult<ProviderOutcome>(new ProviderMatched(new EnrichmentProviderResult(
-                "Artist", "Artist", "Title", 1999, null,
-                "mb-1", null, null, "acoust-1", null, "AcoustID", 0.95, [], EnrichmentStatus.Matched)));
-        });
-        var options = CreateOptions();
-        options.Value.StorageMode = mode;
-        var orchestrator = CreateOrchestratorWithProviders(db, [provider], options);
+        var orchestrator = CreateOrchestratorWithProviders(db, EchoingProviders(() => calls++), StorageOptions(mode));
         await orchestrator.ProcessSongAsync(first.Id);
         change(first, second);
         await db.SaveChangesAsync();
 
         var outcome = await orchestrator.ProcessSongAsync(second.Id);
 
-        Assert.True((asksAgain ? 2 : 1) == calls, $"{because}: {calls} call(s)");
+        Assert.True((asksAgain ? 4 : 2) == calls, $"{because}: {calls} call(s)");
         Assert.Equal(EnrichmentOutcome.Matched, outcome);
         Assert.Equal("mb-1", second.MusicBrainzId);
         Assert.NotEqual("My own title", second.Title);
         Assert.NotEqual("My own artist", second.Artist);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ProcessSong_WhenTheOtherSongWasAskedForWithItsOwnersNames_AsksForItself(bool merged)
+    {
+        await using var db = CreateDb();
+        var (first, second) = (AddPendingSong(db), AddPendingSong(db));
+        second.OwnerUserId = Guid.NewGuid();
+        first.AudioAssetId = second.AudioAssetId = 7;
+        first.CaptureOriginalMetadata();
+        await db.SaveChangesAsync();
+        if (merged)
+        {
+            first.Album = "My own album";
+            SongChangeAudit.Record(
+                db, SongChangeAudit.AlbumMerge, DateTime.UtcNow, first.Id, nameof(SongMetadata.Album), second.Album, first.Album);
+        }
+        else
+        {
+            first.Title = "My own title";
+        }
+        await db.SaveChangesAsync();
+        var calls = 0;
+        var orchestrator = CreateOrchestratorWithProviders(db, EchoingProviders(() => calls++), StorageOptions(StorageMode.Hosted));
+        await orchestrator.ProcessSongAsync(first.Id);
+
+        await orchestrator.ProcessSongAsync(second.Id);
+
+        Assert.Equal(4, calls);
+        Assert.NotEqual("My own title", second.Title);
+        Assert.NotEqual("My own album", second.Album);
+    }
+
+    /// <summary>A fingerprint and a name lookup that answer with the names the song has when it is asked for.</summary>
+    private static IEnrichmentProvider[] EchoingProviders(Action onCall) =>
+    [
+        .. new[] { "AcoustID", "Deezer" }.Select((name, i) => new StubEnrichmentProvider(name, 100 + i, canHandle: _ => true, enrich: song =>
+        {
+            onCall();
+            return Task.FromResult<ProviderOutcome>(new ProviderMatched(new EnrichmentProviderResult(
+                song.Artist, song.Artist, song.Title, null, null,
+                "mb-1", null, null, "acoust-1", null, name, 0.95, [], EnrichmentStatus.Matched, Album: song.Album)));
+        })),
+    ];
+
+    private static Microsoft.Extensions.Options.IOptions<MusicEnricherOptions> StorageOptions(StorageMode mode)
+    {
+        var options = CreateOptions();
+        options.Value.StorageMode = mode;
+        return options;
     }
 
     [PostgresFact]
@@ -115,16 +158,15 @@ public class EnrichmentOrchestratorTests
             ids = [first.Id, second.Id];
         }
         var calls = 0;
-        var provider = new StubEnrichmentProvider("AcoustID", 100, canHandle: _ => true, enrich: async _ =>
+        var provider = new StubEnrichmentProvider("Deezer", 100, canHandle: _ => true, enrich: async _ =>
         {
             Interlocked.Increment(ref calls);
             await Task.Delay(300);
             return new ProviderMatched(new EnrichmentProviderResult(
                 "Artist", "Artist", "Title", null, null,
-                "mb-1", null, null, "acoust-1", null, "AcoustID", 0.95, [], EnrichmentStatus.Matched));
+                "mb-1", null, null, "acoust-1", null, "Deezer", 0.95, [], EnrichmentStatus.Matched));
         });
-        var options = CreateOptions();
-        options.Value.StorageMode = StorageMode.Hosted;
+        var options = StorageOptions(StorageMode.Hosted);
         var registry = CreateProviderRegistry([provider], options.Value);
         await using var services = new ServiceCollection().AddScoped(_ => database.NewContext()).BuildServiceProvider();
         var orchestrator = new EnrichmentOrchestrator(
@@ -148,11 +190,9 @@ public class EnrichmentOrchestratorTests
         first.AudioAssetId = second.AudioAssetId = 7;
         await db.SaveChangesAsync();
         var calls = 0;
-        var provider = new StubEnrichmentProvider("AcoustID", 100, canHandle: _ => true, enrich: _ =>
+        var provider = new StubEnrichmentProvider("Deezer", 100, canHandle: _ => true, enrich: _ =>
             Task.FromResult<ProviderOutcome>(++calls == 1 ? new ProviderRateLimited(TimeSpan.FromMinutes(1)) : new ProviderNoMatch()));
-        var options = CreateOptions();
-        options.Value.StorageMode = StorageMode.Hosted;
-        var orchestrator = CreateOrchestratorWithProviders(db, [provider], options);
+        var orchestrator = CreateOrchestratorWithProviders(db, [provider], StorageOptions(StorageMode.Hosted));
 
         await orchestrator.ProcessSongAsync(first.Id);
         await orchestrator.ProcessSongAsync(second.Id);

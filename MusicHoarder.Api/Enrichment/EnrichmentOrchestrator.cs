@@ -147,7 +147,8 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
         if (fileLock is not null)
         {
             var unasked = applicableProviders.Select(p => p.Enum).Where(p => !existingAttempts.ContainsKey(p)).ToList();
-            foreach (var match in await StoredFileMatches.FindAsync(dbContext, song, unasked, DateTime.UtcNow, ct))
+            foreach (var match in await StoredFileMatches.FindAsync(
+                dbContext, song, unasked, _options.Value.SourceDirectory, DateTime.UtcNow, ct))
             {
                 UpsertAttempt(song, match.Provider, match.Status,
                     matchedDataJson: match.MatchedDataJson, existingAttempts: existingAttempts,
