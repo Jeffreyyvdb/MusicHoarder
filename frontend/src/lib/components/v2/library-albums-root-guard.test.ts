@@ -126,7 +126,7 @@ describe('LibraryAlbumsViewV2 unified library root guards', () => {
     mockPage.url = new URL('http://localhost/library');
   });
 
-  it('disables the albums search announcer and skips album filtering/sorting on unified /library root', () => {
+  it('disables the albums search announcer and skips album filtering and sorting on unified /library root', () => {
     const { body } = render(LibraryAlbumsViewV2);
 
     expect(body).toContain('data-mock="your-library"');
