@@ -1,3 +1,4 @@
+import { parse, type AST } from 'svelte/compiler';
 import { render } from 'svelte/server';
 import { describe, expect, it } from 'vitest';
 import type { AlbumSummaryDto, FriendGrantView } from '#lib/api-client.ts';
@@ -15,6 +16,30 @@ import {
   sortPickerAlbums,
   type PickerArtist
 } from './people-library-picker.ts';
+
+function getAttr(element: AST.RegularElement, name: string): string | undefined {
+  for (const attr of element.attributes) {
+    if (attr.type !== 'Attribute' || attr.name !== name) continue;
+    if (attr.value === true) return '';
+    if (Array.isArray(attr.value) && attr.value.length === 1 && attr.value[0]?.type === 'Text') {
+      return attr.value[0].data;
+    }
+  }
+  return undefined;
+}
+
+function findElement(
+  nodes: AST.Fragment['nodes'],
+  predicate: (el: AST.RegularElement) => boolean
+): AST.RegularElement | undefined {
+  for (const node of nodes) {
+    if (node.type !== 'RegularElement') continue;
+    if (predicate(node)) return node;
+    const found = findElement(node.fragment.nodes, predicate);
+    if (found) return found;
+  }
+  return undefined;
+}
 
 function makeAlbum(
   overrides: Partial<AlbumSummaryDto> & { title: string; artist: string }
@@ -408,5 +433,96 @@ describe('PeopleLibraryPicker SSR rendering', () => {
     expect(body).toContain('Could not load your library.');
     expect(body).toContain('Retry');
     expect(body).not.toContain('<input');
+  });
+
+  it('emits aria-expanded="false" and omits aria-labelledby and listbox when collapsed', () => {
+    const { body } = render(PeopleLibraryPicker, {
+      props: {
+        id: 'grant-picker-7',
+        scope: 'album',
+        albums: SAMPLE_ALBUMS,
+        artists,
+        grants: [],
+        onRetry: () => {},
+        selected: null,
+        onSelect: () => {},
+        onClear: () => {},
+        open: false
+      }
+    });
+
+    const ast = parse(body, { modern: true });
+    const input = findElement(
+      ast.fragment.nodes,
+      (el) => el.name === 'input' && getAttr(el, 'role') === 'combobox'
+    );
+
+    expect(input).toBeDefined();
+    expect(getAttr(input!, 'id')).toBe('grant-picker-7');
+    expect(getAttr(input!, 'aria-expanded')).toBe('false');
+    expect(getAttr(input!, 'aria-labelledby')).toBeUndefined();
+    expect(body).not.toContain('role="listbox"');
+  });
+
+  it('emits aria-expanded="true", omits hidden aria-labelledby, and mounts listbox when open', () => {
+    const { body } = render(PeopleLibraryPicker, {
+      props: {
+        id: 'grant-picker-8',
+        scope: 'album',
+        albums: SAMPLE_ALBUMS,
+        artists,
+        grants: [],
+        onRetry: () => {},
+        selected: null,
+        onSelect: () => {},
+        onClear: () => {},
+        open: true
+      }
+    });
+
+    const ast = parse(body, { modern: true });
+    const input = findElement(
+      ast.fragment.nodes,
+      (el) => el.name === 'input' && getAttr(el, 'role') === 'combobox'
+    );
+
+    expect(input).toBeDefined();
+    expect(getAttr(input!, 'id')).toBe('grant-picker-8');
+    expect(getAttr(input!, 'aria-expanded')).toBe('true');
+    expect(getAttr(input!, 'aria-labelledby')).toBeUndefined();
+    expect(body).toContain('role="listbox"');
+  });
+
+  it('renders a disabled busy input with the control id alongside a status message while loading', () => {
+    const { body } = render(PeopleLibraryPicker, {
+      props: {
+        id: 'grant-picker-9',
+        scope: 'album',
+        albums: [],
+        artists: [],
+        grants: [],
+        loading: true,
+        describedBy: 'grant-picker-9-hint',
+        onRetry: () => {},
+        selected: null,
+        onSelect: () => {},
+        onClear: () => {}
+      }
+    });
+
+    const ast = parse(body, { modern: true });
+    const input = findElement(
+      ast.fragment.nodes,
+      (el) => el.name === 'input' && getAttr(el, 'id') === 'grant-picker-9'
+    );
+    const status = findElement(ast.fragment.nodes, (el) => getAttr(el, 'role') === 'status');
+
+    expect(input).toBeDefined();
+    expect(getAttr(input!, 'disabled')).toBe('');
+    expect(getAttr(input!, 'aria-busy')).toBe('true');
+    expect(getAttr(input!, 'aria-describedby')).toBe('grant-picker-9-hint');
+    expect(getAttr(input!, 'class')).toContain('text-base');
+    expect(status).toBeDefined();
+    expect(body).toContain('Loading your library…');
   });
 });
