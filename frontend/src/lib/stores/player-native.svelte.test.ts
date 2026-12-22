@@ -240,6 +240,19 @@ describe('the device moving on by itself', () => {
     ]);
   });
 
+  it('is followed onto a track it has in another quality than the store would pick now', async () => {
+    const { playerStore } = await loadPlayer();
+    await playerStore.playSong(song(1), [song(1), song(2)]);
+    await settle();
+
+    const capped = `${url(2)}?format=aac&bitrate=192`;
+    device.state({ trail: [url(1), capped], position: 40, duration: 150 });
+    await settle();
+
+    expect(playerStore.currentSong?.id).toBe(2);
+    expect(device.of('loadTrack')).toHaveLength(1);
+  });
+
   it('is followed through every track that played while the page slept', async () => {
     const { playerStore, reportSongPlayed } = await loadPlayer();
     await playerStore.playSong(song(1), [song(1), song(2), song(3), song(4)]);

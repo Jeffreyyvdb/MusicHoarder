@@ -60,6 +60,9 @@ export function transcodedStreamUrl(
   return `${streamUrl}${sep}format=${format}&bitrate=${bitrate}${skipParam}`;
 }
 
+/** Whether `url` is one `transcodedStreamUrl` made. */
+export const isTranscodedStreamUrl = (url: string): boolean => /[?&]bitrate=\d/.test(url);
+
 export interface PreferredTranscodeOptions {
   platform?: 'ios' | 'android' | null;
   userAgent?: string;

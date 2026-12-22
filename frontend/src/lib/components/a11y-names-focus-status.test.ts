@@ -72,6 +72,7 @@ vi.mock('#lib/hooks/is-mobile.svelte.ts', () => ({
 
 vi.mock('#lib/stores/player.svelte.ts', () => ({
   playerStore: {
+    setDownloadedCheck: () => {},
     get currentSong() {
       return mockState.currentSong;
     },

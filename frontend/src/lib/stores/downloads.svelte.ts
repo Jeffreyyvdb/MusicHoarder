@@ -176,6 +176,8 @@ function buildPickedSongIdSet(collections: DownloadLibrary['collections']): Read
   return picked && picked.songIds.length > 0 ? new Set(picked.songIds) : EMPTY_SONG_IDS;
 }
 
+playerStore.setDownloadedCheck((songId) => library.songs.get(songId)?.state === 'ready');
+
 function applyLibrary(next: DownloadLibrary): void {
   songsMap = new Map(next.songs);
   const normalized: DownloadLibrary = {
@@ -216,9 +218,11 @@ function applyLibrary(next: DownloadLibrary): void {
   readySongCount = readyCount;
   const nextHasReady = readySongCount > 0;
   if (hasReady !== nextHasReady) hasReady = nextHasReady;
+  playerStore.downloadsChanged();
 }
 
 function applyDelta(delta: DownloadDelta): void {
+  const readyBefore = readySongCount;
   let songIdSetChanged = false;
   let pickedAffected = delta.collections !== null;
 
@@ -290,6 +294,7 @@ function applyDelta(delta: DownloadDelta): void {
   if (hasReady !== nextHasReady) hasReady = nextHasReady;
 
   if (waitsForWifi !== delta.waitsForWifi) waitsForWifi = delta.waitsForWifi;
+  if (readySongCount !== readyBefore) playerStore.downloadsChanged();
 }
 
 async function ask(method: string, options?: Record<string, unknown>): Promise<void> {

@@ -13,7 +13,13 @@ vi.mock('#lib/stores/songs.svelte.ts', () => ({
   songsStore: { notePlayed: vi.fn(), songsById: new Map() }
 }));
 
+const audios: FakeAudio[] = [];
+
 class FakeAudio extends EventTarget {
+  constructor() {
+    super();
+    audios.push(this);
+  }
   src = '';
   preload = '';
   volume = 1;
@@ -55,10 +61,33 @@ const catalogPreview: PlayerSong = {
   catalogId: '101'
 };
 
-describe('playerStore stream URLs with cellular/Wi-Fi quality', () => {
+const original = '/api/mh/songs/42/stream';
+const opus = `${original}?format=opus&bitrate=192`;
+const MEDIA_ERR_SRC_NOT_SUPPORTED = 4;
+
+/** The player with a cap of 192 kbps on cellular and none on Wi-Fi. */
+async function loadPlayer() {
+  const { playbackQualityStore } = await import('#lib/stores/playback-quality.svelte.ts');
+  const { playerStore } = await import('#lib/stores/player.svelte.ts');
+  playbackQualityStore.setCellularQuality(192);
+  playbackQualityStore.setWifiQuality('original');
+  const loadedFrom = async (song: PlayerSong) => {
+    await playerStore.playSong(song);
+    return audios[0].src;
+  };
+  return { playbackQualityStore, playerStore, loadedFrom };
+}
+
+describe('playback under a quality cap', () => {
+  const fetchMock = vi.fn(async () => ({ ok: true }));
+
   beforeEach(() => {
+    vi.resetModules();
+    audios.length = 0;
+    fetchMock.mockClear();
     vi.stubGlobal('Audio', FakeAudio);
     vi.stubGlobal('document', { hidden: true });
+    vi.stubGlobal('fetch', fetchMock);
     vi.stubGlobal('navigator', {
       userAgent:
         'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36'
@@ -69,38 +98,46 @@ describe('playerStore stream URLs with cellular/Wi-Fi quality', () => {
     vi.unstubAllGlobals();
   });
 
-  it('switches between original on Wi-Fi and opus/aac transcode on cellular, never transcoding catalog previews', async () => {
-    const { playbackQualityStore } = await import('#lib/stores/playback-quality.svelte.ts');
-    const { playerStore } = await import('#lib/stores/player.svelte.ts');
+  it('streams the original on Wi-Fi and a transcode on cellular, never one of a catalog preview', async () => {
+    const { playbackQualityStore, loadedFrom } = await loadPlayer();
 
-    playbackQualityStore.resetForTest();
-    playbackQualityStore.setCellularQuality(192);
-    playbackQualityStore.setWifiQuality('original');
-
-    // Wi-Fi: original lossless stream.
     playbackQualityStore.setDetectedNetwork('wifi');
-    expect(playerStore.sourceFor(librarySong).url).toBe('/api/mh/songs/42/stream');
+    expect(await loadedFrom(librarySong)).toBe(original);
 
-    // Cellular on Android/Chrome: opus at 192 kbps.
     playbackQualityStore.setDetectedNetwork('cellular');
-    expect(playerStore.sourceFor(librarySong).url).toBe(
-      '/api/mh/songs/42/stream?format=opus&bitrate=192'
-    );
+    expect(await loadedFrom({ ...librarySong, id: 43 })).toBe(opus);
+    expect(await loadedFrom(catalogPreview)).toBe('https://cdn.example.com/preview.mp3');
 
-    // Catalog previews are never transcoded even on cellular.
-    expect(playerStore.sourceFor(catalogPreview).url).toBe('https://cdn.example.com/preview.mp3');
-
-    // Cellular on iPhone/Safari: aac at 192 kbps.
     vi.stubGlobal('navigator', {
       userAgent:
         'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1'
     });
-    expect(playerStore.sourceFor(librarySong).url).toBe(
-      '/api/mh/songs/42/stream?format=aac&bitrate=192'
-    );
+    expect(await loadedFrom({ ...librarySong, id: 44 })).toBe(`${original}?format=aac&bitrate=192`);
+  });
 
-    // Back to Wi-Fi: restored to original.
-    playbackQualityStore.setDetectedNetwork('wifi');
-    expect(playerStore.sourceFor(librarySong).url).toBe('/api/mh/songs/42/stream');
+  it('downloads the original on cellular, and plays a downloaded song from it', async () => {
+    const { playbackQualityStore, playerStore, loadedFrom } = await loadPlayer();
+    playbackQualityStore.setDetectedNetwork('cellular');
+
+    expect(playerStore.sourceFor(librarySong)).toEqual({ url: original, converted: false });
+
+    playerStore.setDownloadedCheck((id) => id === librarySong.id);
+    expect(await loadedFrom(librarySong)).toBe(original);
+  });
+
+  it('falls back to the original when the transcode fails, and does not blame the format', async () => {
+    const { playbackQualityStore, playerStore, loadedFrom } = await loadPlayer();
+    playbackQualityStore.setDetectedNetwork('cellular');
+    expect(await loadedFrom(librarySong)).toBe(opus);
+
+    const audio = audios[0];
+    audio.error = { code: MEDIA_ERR_SRC_NOT_SUPPORTED };
+    audio.dispatchEvent(new Event('error'));
+    expect(audio.src).toBe(original);
+
+    audio.error = null;
+    audio.dispatchEvent(new Event('loadedmetadata'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(playerStore.sourceFor(librarySong)).toEqual({ url: original, converted: false });
   });
 });
