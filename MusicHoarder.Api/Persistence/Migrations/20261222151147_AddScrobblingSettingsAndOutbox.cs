@@ -7,7 +7,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace MusicHoarder.Api.Persistence.Migrations;
 
 /// <inheritdoc />
-public partial class _20261222141151_AddScrobblingSettingsAndOutbox : Migration
+public partial class _20261222151147_AddScrobblingSettingsAndOutbox : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)

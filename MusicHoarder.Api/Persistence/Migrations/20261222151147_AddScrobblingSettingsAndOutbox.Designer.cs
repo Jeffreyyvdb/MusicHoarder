@@ -12,15 +12,15 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace MusicHoarder.Api.Persistence.Migrations;
 
 [DbContext(typeof(MusicHoarderDbContext))]
-[Migration("20261222141151_AddScrobblingSettingsAndOutbox")]
-partial class _20261222141151_AddScrobblingSettingsAndOutbox
+[Migration("20261222151147_AddScrobblingSettingsAndOutbox")]
+partial class _20261222151147_AddScrobblingSettingsAndOutbox
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
     {
 #pragma warning disable 612, 618
         modelBuilder
-            .HasAnnotation("ProductVersion", "11.0.0")
+            .HasAnnotation("ProductVersion", "11.0.1")
             .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -3220,6 +3220,9 @@ partial class _20261222141151_AddScrobblingSettingsAndOutbox
                 b.Property<string>("AccessToken")
                     .HasColumnType("text");
 
+                b.Property<DateTime?>("AuthorizedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
                 b.Property<string>("ClientId")
                     .HasColumnType("text");
 
@@ -3234,6 +3237,9 @@ partial class _20261222141151_AddScrobblingSettingsAndOutbox
 
                 b.Property<Guid>("OwnerUserId")
                     .HasColumnType("uuid");
+
+                b.Property<DateTime?>("ReconnectNeededSinceUtc")
+                    .HasColumnType("timestamp with time zone");
 
                 b.Property<string>("RefreshToken")
                     .HasColumnType("text");

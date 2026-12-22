@@ -65,8 +65,10 @@
                     href={link.href}
                     target={link.href.startsWith('http') ? '_blank' : null}
                     rel={link.href.startsWith('http') ? 'noopener noreferrer' : null}
-                    class="mh-inline-link font-medium">{link.label}</a
-                  >{#if link.note}<span>&nbsp;— {link.note}</span>{/if}
+                    class="mh-inline-link font-medium"
+                  >
+                    {link.label}
+                  </a>{#if link.note}<span>&nbsp;— {link.note}</span>{/if}
                 </li>
               {/each}
             </ul>
@@ -81,8 +83,9 @@
         href={markdownPath}
         data-sveltekit-reload
         class="hover:text-foreground inline-block underline underline-offset-2 pointer-coarse:py-3"
-        >Read as Markdown</a
       >
+        Read as Markdown
+      </a>
     </p>
   </article>
 </PublicPageShell>

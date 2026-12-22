@@ -147,7 +147,7 @@ public class MusicVideosInsightTests
                 Confident() with { Motion = MusicVideoMotion.Unknown, EstimatedBytes = null }));
         });
 
-        Assert.Equal(1, (await h.DescribeAsync(BackgroundJobIds.MusicVideos)).Panel<BreakdownPanelDto>("What the last search found").Segment("no-clip"));
+        Assert.Equal(1, (await h.DescribeAsync(BackgroundJobIds.MusicVideos)).Panel<BreakdownPanelDto>("What the last search found").Segment("unmeasured"));
         Assert.Equal(0, (await h.DescribeAsync(BackgroundJobIds.MusicVideoDownloads)).Panel<FiguresPanelDto>("Downloads in numbers").Item("Confident picks waiting").Value);
 
         using (var scope = h.Scope())
@@ -243,10 +243,10 @@ public class MusicVideosInsightTests
         var searches = Series(detail, "Searches per day");
         Assert.Equal(30, searches.Points.Count);
         Assert.Equal(h.Now.Date, searches.Points[^1].StartUtc);
-        Assert.Equal(["clip", "no-clip", "empty"], searches.Series.Select(s => s.Key));
-        Assert.Equal([1.0, 1, 0], searches.Points[^1].Values);
-        Assert.Equal([0.0, 1, 0], searches.Points[^2].Values);
-        Assert.Equal([0.0, 0, 1], searches.Points[^4].Values);
+        Assert.Equal(["clip", "no-clip", "empty", "unmeasured"], searches.Series.Select(s => s.Key));
+        Assert.Equal([1.0, 1, 0, 0], searches.Points[^1].Values);
+        Assert.Equal([0.0, 1, 0, 0], searches.Points[^2].Values);
+        Assert.Equal([0.0, 0, 1, 0], searches.Points[^4].Values);
         Assert.Equal(4, searches.Points.Sum(p => p.Values.Sum()));
         Assert.Contains("latest search", searches.Caption);
     }
@@ -278,9 +278,9 @@ public class MusicVideosInsightTests
         Assert.Equal(30, coming.Points.Count);
         Assert.Equal(h.Now.Date, coming.Points[0].StartUtc);
         Assert.Equal(h.Now.Date.AddDays(29), coming.Points[^1].StartUtc);
-        Assert.Equal([1.0, 2, 0], coming.Points[0].Values);
-        Assert.Equal([0.0, 1, 0], coming.Points[3].Values);
-        Assert.Equal([1.0, 0, 1], coming.Points[10].Values);
+        Assert.Equal([1.0, 2, 0, 0], coming.Points[0].Values);
+        Assert.Equal([0.0, 1, 0, 0], coming.Points[3].Values);
+        Assert.Equal([1.0, 0, 1, 0], coming.Points[10].Values);
         Assert.Equal(6, coming.Points.Sum(p => p.Values.Sum()));
         Assert.Equal(1, detail.Panel<FiguresPanelDto>("The search in numbers").Item("Due after 30 days").Value);
     }
@@ -330,16 +330,24 @@ public class MusicVideosInsightTests
             var stale = Found(renamed, at, h.Now.AddDays(5), Weak());
             stale.QueryKey = "an older search";
             db.SongVideoCandidateSets.Add(stale);
+            var ranked = Add(db, 8);
+            var reRank = Found(ranked, at, h.Now.AddDays(5), Weak());
+            reRank.QueryKey = MusicVideoCandidateCache.QueryKeyFor(
+                ranked.Artist, ranked.Title, ranked.DurationMs, ranked.DurationSeconds,
+                MusicVideoCandidateCache.RankingVersion - 1);
+            db.SongVideoCandidateSets.Add(reRank);
         });
 
         var detail = await h.DescribeAsync(BackgroundJobIds.MusicVideos);
 
         var figures = detail.Panel<FiguresPanelDto>("The search in numbers");
-        Assert.Equal(7, figures.Item("Songs in scope").Value);
-        Assert.Equal(5, figures.Item("Searched").Value);
+        Assert.Equal(8, figures.Item("Songs in scope").Value);
+        Assert.Equal(6, figures.Item("Searched").Value);
         var due = figures.Item("Due now");
-        Assert.Equal(4, due.Value);
-        Assert.Equal("2 never searched, 2 coming round again", due.Sublabel);
+        Assert.Equal(5, due.Value);
+        Assert.Equal("2 never searched, 3 coming round again", due.Sublabel);
+        Assert.Equal(1, figures.Item("Due for a new ranking").Value);
+        Assert.Contains("at most 1,440 a day", figures.Item("Due for a new ranking").Sublabel);
         Assert.Equal(20, figures.Item("Per pass").Value);
         Assert.Contains("at most 5,760 a day", figures.Item("Per pass").Sublabel);
         Assert.Equal(1, figures.Item("Failed searches").Value);
@@ -363,6 +371,19 @@ public class MusicVideosInsightTests
         var searchedAgain = await Breakdown(h);
         Assert.Equal(0, searchedAgain.Segment("clip"));
         Assert.Equal(1, searchedAgain.Segment("no-clip"));
+    }
+
+    [Fact]
+    public async Task A_song_whose_leading_candidate_was_never_measured_is_shown_apart()
+    {
+        using var h = new BackgroundWorkHarness();
+        SeedLibrary(h, db => db.SongVideoCandidateSets.Add(Found(
+            Add(db, 1), h.Now.AddDays(-1), null, Weak() with { Motion = MusicVideoMotion.Unknown })));
+
+        var breakdown = await Breakdown(h);
+
+        Assert.Equal(1, breakdown.Segment("unmeasured"));
+        Assert.Equal(0, breakdown.Segment("no-clip"));
     }
 
     [Fact]

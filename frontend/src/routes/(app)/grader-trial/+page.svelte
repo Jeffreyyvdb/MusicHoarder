@@ -197,14 +197,15 @@
         {#if a.score != null}<span class="tabular-nums">{a.score}</span>{/if}
       </span>
       {#if a.flagProbability != null}
-        <span class="text-footnote text-muted-foreground tabular-nums md:text-xs"
-          >flag {pct(a.flagProbability)}</span
-        >
+        <span class="text-footnote text-muted-foreground tabular-nums md:text-xs">
+          flag {pct(a.flagProbability)}
+        </span>
       {/if}
     </span>
     {#if a.summary}
-      <span class="text-subheadline text-muted-foreground line-clamp-3 md:text-xs">{a.summary}</span
-      >
+      <span class="text-subheadline text-muted-foreground line-clamp-3 md:text-xs">
+        {a.summary}
+      </span>
     {/if}
     {#if a.issues.length > 0}
       <span class="text-footnote text-muted-foreground md:text-xs">{a.issues.join(' · ')}</span>
@@ -358,27 +359,27 @@
                 <Table.Row
                   class="text-muted-foreground border-0 text-left text-xs hover:bg-transparent"
                 >
-                  <Table.Head class="text-muted-foreground h-auto px-4 py-2 font-medium"
-                    >Grader</Table.Head
-                  >
-                  <Table.Head class="text-muted-foreground h-auto px-3 py-2 font-medium"
-                    >p50</Table.Head
-                  >
-                  <Table.Head class="text-muted-foreground h-auto px-3 py-2 font-medium"
-                    >p95</Table.Head
-                  >
-                  <Table.Head class="text-muted-foreground h-auto px-3 py-2 font-medium"
-                    >Per 1,000</Table.Head
-                  >
-                  <Table.Head class="text-muted-foreground h-auto px-3 py-2 font-medium"
-                    >No grade</Table.Head
-                  >
-                  <Table.Head class="text-muted-foreground h-auto px-3 py-2 font-medium"
-                    >Attempts</Table.Head
-                  >
-                  <Table.Head class="text-muted-foreground h-auto px-3 py-2 font-medium"
-                    >Flips</Table.Head
-                  >
+                  <Table.Head class="text-muted-foreground h-auto px-4 py-2 font-medium">
+                    Grader
+                  </Table.Head>
+                  <Table.Head class="text-muted-foreground h-auto px-3 py-2 font-medium">
+                    p50
+                  </Table.Head>
+                  <Table.Head class="text-muted-foreground h-auto px-3 py-2 font-medium">
+                    p95
+                  </Table.Head>
+                  <Table.Head class="text-muted-foreground h-auto px-3 py-2 font-medium">
+                    Per 1,000
+                  </Table.Head>
+                  <Table.Head class="text-muted-foreground h-auto px-3 py-2 font-medium">
+                    No grade
+                  </Table.Head>
+                  <Table.Head class="text-muted-foreground h-auto px-3 py-2 font-medium">
+                    Attempts
+                  </Table.Head>
+                  <Table.Head class="text-muted-foreground h-auto px-3 py-2 font-medium">
+                    Flips
+                  </Table.Head>
                 </Table.Row>
               </Table.Header>
               <Table.Body class="divide-separator divide-y">
@@ -386,25 +387,27 @@
                   <Table.Row class="border-0 hover:bg-transparent">
                     <Table.Head scope="row" class="h-auto px-4 py-2.5 font-normal">
                       <span class="font-medium">{shortModel(a.model)}</span>
-                      <span class="text-muted-foreground block text-xs"
-                        >{a.answers.toLocaleString()} answers</span
-                      >
+                      <span class="text-muted-foreground block text-xs">
+                        {a.answers.toLocaleString()} answers
+                      </span>
                     </Table.Head>
                     <Table.Cell class="px-3 py-2.5">{ms(a.latencyP50Ms)}</Table.Cell>
                     <Table.Cell class="px-3 py-2.5">{ms(a.latencyP95Ms)}</Table.Cell>
                     <Table.Cell class="px-3 py-2.5">
                       {usd(a.costPer1000Usd)}
-                      {#if a.costKnown < a.answers}<span class="text-muted-foreground block text-xs"
-                          >{a.costKnown} priced</span
-                        >{/if}
+                      {#if a.costKnown < a.answers}<span
+                          class="text-muted-foreground block text-xs"
+                        >
+                          {a.costKnown} priced
+                        </span>{/if}
                     </Table.Cell>
                     <Table.Cell class="px-3 py-2.5">{pct(a.noGradeRate)}</Table.Cell>
                     <Table.Cell class="px-3 py-2.5">{num(a.averageAttempts)}</Table.Cell>
                     <Table.Cell class="px-3 py-2.5">
                       {a.stability.flipRate == null ? '—' : pct(a.stability.flipRate)}
-                      {#if a.stability.pairs > 0}<span class="text-muted-foreground block text-xs"
-                          >of {a.stability.pairs}</span
-                        >{/if}
+                      {#if a.stability.pairs > 0}<span class="text-muted-foreground block text-xs">
+                          of {a.stability.pairs}
+                        </span>{/if}
                     </Table.Cell>
                   </Table.Row>
                 {/each}
@@ -454,13 +457,15 @@
                 <Table.Row class="text-muted-foreground border-0 hover:bg-transparent">
                   <Table.Head
                     class="text-muted-foreground h-auto px-0 py-1 pr-3 text-left font-medium"
-                    ><span class="sr-only">Chat grader verdict</span></Table.Head
                   >
+                    <span class="sr-only">Chat grader verdict</span>
+                  </Table.Head>
                   {#each report.verdictOrder as v (v)}
                     <Table.Head
                       class="text-muted-foreground h-auto px-2 py-1 text-right font-medium"
-                      >{v}</Table.Head
                     >
+                      {v}
+                    </Table.Head>
                   {/each}
                 </Table.Row>
               </Table.Header>
@@ -470,8 +475,9 @@
                     <Table.Head
                       scope="row"
                       class="text-muted-foreground h-auto px-0 py-1 pr-3 text-left font-medium"
-                      >{report.verdictOrder[i]}</Table.Head
                     >
+                      {report.verdictOrder[i]}
+                    </Table.Head>
                     {#each row as n, j (j)}
                       <Table.Cell
                         class={cn(
@@ -495,16 +501,16 @@
           >
             <GroupedList.Row label="Precision" sublabel="Of the flagged, how many were wrong">
               {#snippet trailing()}
-                <span class="text-muted-foreground tabular-nums"
-                  >{pct(c.challenger.precision)} vs {pct(c.incumbent.precision)}</span
-                >
+                <span class="text-muted-foreground tabular-nums">
+                  {pct(c.challenger.precision)} vs {pct(c.incumbent.precision)}
+                </span>
               {/snippet}
             </GroupedList.Row>
             <GroupedList.Row label="Recall" sublabel="Of the wrong, how many were flagged">
               {#snippet trailing()}
-                <span class="text-muted-foreground tabular-nums"
-                  >{pct(c.challenger.recall)} vs {pct(c.incumbent.recall)}</span
-                >
+                <span class="text-muted-foreground tabular-nums">
+                  {pct(c.challenger.recall)} vs {pct(c.incumbent.recall)}
+                </span>
               {/snippet}
             </GroupedList.Row>
             {#if kind === 'song'}
@@ -575,22 +581,28 @@
                     variant="secondary"
                     busy={saving === k}
                     data-queue-focus="right"
-                    onclick={() => label(item, 'right')}>Right</Button
+                    onclick={() => label(item, 'right')}
                   >
+                    Right
+                  </Button>
                   <Button
                     size="sm"
                     variant="secondary"
                     busy={saving === k}
                     data-queue-focus="wrong"
-                    onclick={() => label(item, 'wrong')}>Wrong</Button
+                    onclick={() => label(item, 'wrong')}
                   >
+                    Wrong
+                  </Button>
                   <Button
                     size="sm"
                     variant="ghost"
                     busy={saving === k}
                     data-queue-focus="unsure"
-                    onclick={() => label(item, 'unsure')}>Unsure</Button
+                    onclick={() => label(item, 'unsure')}
                   >
+                    Unsure
+                  </Button>
                   {#if kind === 'song'}
                     <label
                       class="mh-target-min text-subheadline text-muted-foreground ml-1 gap-2 md:text-xs"

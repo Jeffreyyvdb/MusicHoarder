@@ -287,11 +287,11 @@
       >
         <span class="w-8 text-right">#</span>
         <span class="size-10"></span>
-        <span class="flex-1"
-          >Title · {searchQuery
+        <span class="flex-1">
+          Title · {searchQuery
             ? `${filteredTracks.length} of ${tracks.length}${tracks.length < total ? ' on this page' : ''}`
-            : total}</span
-        >
+            : total}
+        </span>
         <span class="hidden max-w-[200px] md:block">Album</span>
         <span class="w-12 text-right">
           <Clock class="inline size-3.5" aria-hidden="true" /><span class="sr-only">Duration</span>

@@ -232,9 +232,9 @@
         onchange={(e) => onpick(Number(e.currentTarget.value))}
       >
         {#each snapshots as s (s.id)}
-          <option value={s.id}
-            >{fmtShort(s.capturedAtUtc)} · {s.version ?? 'dev'} · {s.configHash.slice(0, 8)}</option
-          >
+          <option value={s.id}>
+            {fmtShort(s.capturedAtUtc)} · {s.version ?? 'dev'} · {s.configHash.slice(0, 8)}
+          </option>
         {/each}
       </select>
     {/snippet}
@@ -429,22 +429,24 @@
             >
               <span class="text-footnote mt-0.5 flex flex-wrap gap-x-3 tabular-nums md:text-xs">
                 <span class="text-foreground">{s.matched} matched</span>
-                <span class={s.needsReview > 0 ? 'text-warning-text' : 'text-muted-foreground'}
-                  >{s.needsReview} review</span
-                >
-                <span class={s.failed > 0 ? 'text-destructive-text' : 'text-muted-foreground'}
-                  >{s.failed} failed</span
-                >
-                {#if s.avgAiScore != null}<span class="text-muted-foreground"
-                    >AI {Math.round(s.avgAiScore)}</span
-                  >{/if}
+                <span class={s.needsReview > 0 ? 'text-warning-text' : 'text-muted-foreground'}>
+                  {s.needsReview} review
+                </span>
+                <span class={s.failed > 0 ? 'text-destructive-text' : 'text-muted-foreground'}>
+                  {s.failed} failed
+                </span>
+                {#if s.avgAiScore != null}<span class="text-muted-foreground">
+                    AI {Math.round(s.avgAiScore)}
+                  </span>{/if}
               </span>
               {#snippet trailing()}
                 <span class="flex items-center gap-1.5">
                   <span
                     class="text-footnote text-muted-foreground md:text-nav-xs font-mono"
-                    title="Config hash">{s.configHash.slice(0, 8)}</span
+                    title="Config hash"
                   >
+                    {s.configHash.slice(0, 8)}
+                  </span>
                   <ChevronRight
                     aria-hidden="true"
                     strokeWidth={2.5}
@@ -494,9 +496,9 @@
                     {#each detail.configDiff as d (d.key)}
                       <li>
                         <span class="text-muted-foreground">{d.key}:</span>
-                        <span class="text-destructive-text line-through decoration-1"
-                          >{d.from ?? '∅'}</span
-                        >
+                        <span class="text-destructive-text line-through decoration-1">
+                          {d.from ?? '∅'}
+                        </span>
                         <span class="text-muted-foreground">
                           <span aria-hidden="true">→</span><span class="sr-only"> changed to </span>
                         </span>

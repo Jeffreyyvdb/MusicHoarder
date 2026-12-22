@@ -121,9 +121,9 @@
     >
       <Icon class="size-[18px]" strokeWidth={2} />
     </span>
-    <span class="text-body flex min-h-[29px] items-center font-semibold md:text-sm"
-      >{job.title}</span
-    >
+    <span class="text-body flex min-h-[29px] items-center font-semibold md:text-sm">
+      {job.title}
+    </span>
     <span class="flex min-h-[29px] items-center gap-1.5">
       <StateDot state={job.state} />
       <ChevronRight
@@ -132,9 +132,9 @@
         strokeWidth={2.5}
       />
     </span>
-    <span class="text-footnote text-muted-foreground col-span-2 col-start-2 md:text-xs"
-      >{job.stateLabel}</span
-    >
+    <span class="text-footnote text-muted-foreground col-span-2 col-start-2 md:text-xs">
+      {job.stateLabel}
+    </span>
   </span>
 
   <span class="flex flex-col gap-3">{@render metric()}</span>
@@ -146,8 +146,9 @@
 {/snippet}
 
 {#snippet sheetBody()}
-  <span class="text-subheadline text-muted-foreground block px-4 md:text-sm">{job.description}</span
-  >
+  <span class="text-subheadline text-muted-foreground block px-4 md:text-sm">
+    {job.description}
+  </span>
   <span class="bg-card mx-4 flex flex-col gap-4 rounded-xl p-4">
     <span class="flex flex-col gap-0.5">
       <StateDot state={job.state} />

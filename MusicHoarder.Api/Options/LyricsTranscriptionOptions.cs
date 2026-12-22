@@ -30,6 +30,12 @@ public class LyricsTranscriptionOptions
     /// <summary>Transcription model id. Must support verbose_json timestamps (e.g. <c>whisper-large-v3</c>).</summary>
     public string Model { get; set; } = "whisper-1";
 
+    /// <summary>
+    /// Google Gemini API key. When set, songs without official lyrics are transcribed by Gemini Transcribe, with
+    /// the endpoint above as the fallback (<c>GeminiTranscriptionClient</c>). Optional, and billed by Google.
+    /// </summary>
+    public string GeminiApiKey { get; set; } = string.Empty;
+
     /// <summary>Per-call timeout. Whole-song uploads + transcription can take a while on long tracks.</summary>
     [Range(10, 600)]
     public int TimeoutSeconds { get; set; } = 180;

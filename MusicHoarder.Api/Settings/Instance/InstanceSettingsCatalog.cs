@@ -34,6 +34,7 @@ public static class InstanceSettingsCatalog
             "whisper-large-v3"),
         Def<LyricsTranscriptionOptions>(LyricsTranscriptionOptions.SectionName, o => o.LlmModel, Text, SettingGroup.Lyrics, "LYRICS_TRANSCRIPTION_LLM_MODEL",
             "google/gemini-2.5-flash-lite"),
+        Def<LyricsTranscriptionOptions>(LyricsTranscriptionOptions.SectionName, o => o.GeminiApiKey, Secret, SettingGroup.Lyrics, "LYRICS_GEMINI_API_KEY"),
         Def<LyricsTranslationOptions>(LyricsTranslationOptions.SectionName, o => o.Model, Text, SettingGroup.Lyrics, "LYRICS_TRANSLATION_MODEL",
             "google/gemini-2.5-flash"),
 
