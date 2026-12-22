@@ -35,7 +35,10 @@ shell_scripts=(
   scripts/check-workflow-timeouts.sh
   scripts/install-git-hooks.sh
   scripts/lint-shell-and-workflows.sh
+  scripts/looping-apply-verification.sh
+  scripts/test-looping-apply-verification.sh
   scripts/looping-validate-triage.sh
+  scripts/test-looping-validate-triage.sh
   scripts/sync-main-ruleset.sh
   .githooks/commit-msg
   .githooks/pre-push
@@ -68,7 +71,13 @@ bash "$ROOT/scripts/test-check-workflow-permissions.sh"
 echo "Running workflow cache isolation regression tests..."
 bash "$ROOT/scripts/test-check-workflow-cache-isolation.sh"
 
+echo "Running Looping triage validation regression tests..."
+bash "$ROOT/scripts/test-looping-validate-triage.sh"
+
 echo "Running budget action regression tests..."
 bash "$ROOT/scripts/test-budget-action.sh"
 
-echo "shellcheck, actionlint, action pinning, Dockerfile pinning, workflow concurrency, workflow permissions, cache isolation, and budget action checks passed"
+echo "Running looping verification verdict regression tests..."
+bash "$ROOT/scripts/test-looping-apply-verification.sh"
+
+echo "shellcheck, actionlint, action pinning, Dockerfile pinning, workflow concurrency, workflow permissions, cache isolation, triage validation, budget action, and looping verdict checks passed"

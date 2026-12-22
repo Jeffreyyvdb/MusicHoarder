@@ -863,8 +863,8 @@ public class MusicEnricherOptions
     /// <summary>
     /// Ordered download-provider chain, e.g. <c>["spotiflac", "slskd", "yt-dlp"]</c>. Each track tries
     /// providers in order, falling through to the next when the current one reports "not found" or is
-    /// unreachable (down / mid-redeploy — the item then remembers the skipped provider so the upgrade
-    /// sweep offers the song to it again later). A real transient error from a reachable provider stops
+    /// unreachable (down, mid-redeploy or locked out of its service — the item then remembers the skipped
+    /// provider so the upgrade sweep offers the song to it again later). A real transient error from a reachable provider stops
     /// the chain so a flaky provider doesn't silently burn the fallback's quota; the item goes Failed
     /// and is retried with backoff (<see cref="WishlistDownloadRetryBaseMinutes"/> /
     /// <see cref="WishlistDownloadMaxAttempts"/>). Empty falls back to the single
@@ -886,20 +886,35 @@ public class MusicEnricherOptions
     public string FfmpegPath { get; set; } = string.Empty;
 
     /// <summary>
-    /// How many ffmpeg decodes <c>?format=wav</c> streams may run at once, across every listener (a
-    /// playing song holds one or two). Beyond it a stream request gets 503, so a flood of range
-    /// requests on a public share link cannot start a process each.
+    /// How many ffmpeg decodes <c>?format=wav</c> streams may run at once. A decode runs at full speed into
+    /// the stream cache and is over in about a second, so this limits processes, not listeners. A request
+    /// that finds none free waits a few seconds and then gets 503.
     /// </summary>
     [Range(1, 256)]
     public int StreamDecodeConcurrency { get; set; } = 16;
 
     /// <summary>
     /// How many of those decodes anonymous public share-link streams may hold at once (capped at
-    /// <see cref="StreamDecodeConcurrency"/>). It is a pool of its own, so a visitor reading share streams
-    /// slowly can exhaust only this one and never the slots the owner's and members' playback needs.
+    /// <see cref="StreamDecodeConcurrency"/>). It is a pool of its own, so a flood on a share link can
+    /// exhaust only this one and never the slots the owner's and members' playback needs.
     /// </summary>
     [Range(1, 256)]
     public int ShareStreamDecodeConcurrency { get; set; } = 4;
+
+    /// <summary>
+    /// The most disk space, in megabytes, decoded songs may take while they are streamed and until they are
+    /// evicted, least recently played first. A four-minute song is 46 MB. The cache also leaves 5 GB free on
+    /// its disk, and share-link visitors may fill a quarter of it. When it is full of songs being listened
+    /// to, further ones are decoded as they are heard and hold a decode slot throughout. 0 turns it off.
+    /// </summary>
+    [Range(0, 1_048_576)]
+    public int StreamDecodeCacheMaxMegabytes { get; set; } = 8192;
+
+    /// <summary>
+    /// Where decoded songs are kept. Disposable, so a container needs no volume for it: a restart empties
+    /// it. Must be on disk: a tmpfs is skipped, and when this cannot be used <c>/var/tmp</c> is tried.
+    /// </summary>
+    public string StreamDecodeCacheDirectory { get; set; } = "/data/stream-cache";
 
     /// <summary>Number of concurrent downloads.</summary>
     [Range(1, 16)]
@@ -923,7 +938,8 @@ public class MusicEnricherOptions
     /// <summary>
     /// Base delay in minutes before a Failed wishlist item is retried automatically. Doubles per
     /// attempt (30m, 1h, 2h, 4h, …) and is capped at 24 hours; an item whose only problem was an
-    /// unreachable provider waits exactly one base delay.
+    /// unreachable provider waits exactly one base delay, or the wait before the last counted attempt
+    /// when a provider after the unreachable one failed.
     /// </summary>
     [Range(1, 1440)]
     public int WishlistDownloadRetryBaseMinutes { get; set; } = 30;
@@ -1059,6 +1075,16 @@ public class MusicEnricherOptions
     public int MusicVideoCandidatePrefetchBatchSize { get; set; } = 20;
 
     /// <summary>
+    /// How many of a pass's songs may be ones searched again only because the candidate ranking changed.
+    /// Such a change makes the whole library due at once, and yt-dlp puts YouTube's limit for a session
+    /// without an account at about 300 videos an hour. 5 songs every 5 minutes, with at most 3 probes
+    /// each, stays under 180. New songs and songs whose schedule came round go first and never wait
+    /// behind these. 0 leaves such songs to their own schedule.
+    /// </summary>
+    [Range(0, 500)]
+    public int MusicVideoReRankBatchSize { get; set; } = 5;
+
+    /// <summary>
     /// When true the candidate prefetch downloads a song's music video by itself once a candidate
     /// passes every gate of <see cref="MusicVideoAutoPick"/> (a measured moving clip by the song's
     /// own artist, the right length and size). Default OFF: clips cost disk, about 60 MB each, so a
@@ -1069,8 +1095,9 @@ public class MusicEnricherOptions
 
     /// <summary>
     /// The lowest <see cref="MusicVideoCandidateRanker.ScoreCandidate"/> score a candidate needs to be
-    /// picked automatically. 75 is the best a right-artist candidate can score (full title match,
-    /// "official (music) video", length in range), so the default takes only those.
+    /// picked automatically. 75 is the best a candidate can score (full title match, "official (music)
+    /// video" in the title or the artist's own verified channel, length in range), so the default takes
+    /// only those. Parodies and fan uploads that name the artist reach 45 to 65.
     /// </summary>
     [Range(0, 100)]
     public int MusicVideoAutoDownloadMinScore { get; set; } = 75;
@@ -1377,7 +1404,7 @@ public class MusicEnricherOptions
 
     /// <summary>
     /// Hours to wait before re-attempting a song whose last upgrade request was <em>deferred</em>: the
-    /// chain ended only because a provider was unreachable, so nothing was actually searched. Kept far
+    /// chain ended without a file while a provider was unreachable, so that one never searched. Kept far
     /// shorter than <see cref="QualityUpgradeCooldownDays"/>, which governs "looked and found nothing".
     /// </summary>
     [Range(1, 720)]

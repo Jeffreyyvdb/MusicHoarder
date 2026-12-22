@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import {
@@ -19,7 +20,8 @@
     Plus,
     Server,
     SlidersHorizontal,
-    Workflow
+    Workflow,
+    type LucideIcon
   } from '@lucide/svelte';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import * as Sidebar from '#lib/components/ui/sidebar/index.ts';
@@ -185,7 +187,84 @@
     void sidebarTotalCount;
     requestAnimationFrame(measureEdge);
   });
+  type NavLinkDensity = 'primary' | 'sub' | 'footer';
+
+  type NavLinkParams = {
+    href: string;
+    active: boolean;
+    Icon: LucideIcon;
+    label: string;
+    density: NavLinkDensity;
+    iconActive?: boolean;
+    trailing?: Snippet;
+  };
+
+  const NAV_LINK_DENSITY: Record<NavLinkDensity, { link: string; icon: string }> = {
+    primary: { link: 'min-h-8 gap-2.5 py-1', icon: 'size-4' },
+    sub: { link: 'min-h-[26px] gap-2 py-0.5', icon: 'size-3.5' },
+    footer: { link: 'min-h-7 gap-2 py-1', icon: 'size-4' }
+  };
 </script>
+
+{#snippet navLink({
+  href,
+  active,
+  Icon,
+  label,
+  density,
+  iconActive = active,
+  trailing
+}: NavLinkParams)}
+  {@const densityStyle = NAV_LINK_DENSITY[density]}
+  <a
+    {href}
+    data-mh-nav-item=""
+    data-active={active || undefined}
+    aria-current={active ? 'page' : undefined}
+    class={cn(
+      'flex w-full items-center rounded-md px-2 transition-colors',
+      densityStyle.link,
+      'text-sidebar-foreground hover:bg-sidebar-accent',
+      'data-[active=true]:bg-sidebar-accent data-[active=true]:text-primary data-[active=true]:font-medium',
+      'focus-visible:ring-sidebar-ring focus-visible:ring-2 focus-visible:outline-hidden'
+    )}
+  >
+    <Icon
+      class={cn(
+        densityStyle.icon,
+        'shrink-0',
+        iconActive ? 'text-primary' : 'text-muted-foreground'
+      )}
+      aria-hidden="true"
+    />
+    <span class="text-nav flex-1 truncate">{label}</span>
+    {@render trailing?.()}
+  </a>
+{/snippet}
+
+{#snippet chatsUnreadBadge()}
+  {#if unreadChats != null}
+    <span
+      class="bg-primary text-primary-foreground text-nav-badge rounded-full px-1.5 py-px font-semibold tabular-nums"
+    >
+      {unreadChats > 99 ? '99+' : unreadChats}
+    </span>
+  {/if}
+{/snippet}
+
+{#snippet inboxPendingCount()}
+  {#if inboxPending > 0}
+    <span class="text-warning-text text-nav-count font-medium tabular-nums">
+      {inboxPending.toLocaleString()}
+    </span>
+  {/if}
+{/snippet}
+
+{#snippet pipelinePulse()}
+  {#if indexing}
+    <span class="bg-primary mh-v2-pulse size-1.5 shrink-0 rounded-full" aria-hidden="true"></span>
+  {/if}
+{/snippet}
 
 {#if !sidebar.isMobile}
   <Sidebar.Root collapsible="offcanvas" variant="floating">
@@ -211,98 +290,42 @@
 
       <!-- Top navigation: Home, Discover, Chats, Listening -->
       <nav aria-label="Primary" class="flex flex-col gap-0.5 pt-1">
-        <a
-          href={APP_HOME}
-          data-mh-nav-item=""
-          data-active={homeActive || undefined}
-          aria-current={homeActive ? 'page' : undefined}
-          class={cn(
-            'flex min-h-8 w-full items-center gap-2.5 rounded-md px-2 py-1 transition-colors',
-            'text-sidebar-foreground hover:bg-sidebar-accent',
-            'data-[active=true]:bg-sidebar-accent data-[active=true]:text-primary data-[active=true]:font-medium',
-            'focus-visible:ring-sidebar-ring focus-visible:ring-2 focus-visible:outline-hidden'
-          )}
-        >
-          <House
-            class={cn('size-4 shrink-0', homeActive ? 'text-primary' : 'text-muted-foreground')}
-            aria-hidden="true"
-          />
-          <span class="text-nav flex-1 truncate">Home</span>
-        </a>
+        {@render navLink({
+          href: APP_HOME,
+          active: homeActive,
+          Icon: House,
+          label: 'Home',
+          density: 'primary'
+        })}
 
         {#if canDiscover}
-          <a
-            href="/discover"
-            data-mh-nav-item=""
-            data-active={discoverActive || undefined}
-            aria-current={discoverActive ? 'page' : undefined}
-            class={cn(
-              'flex min-h-8 w-full items-center gap-2.5 rounded-md px-2 py-1 transition-colors',
-              'text-sidebar-foreground hover:bg-sidebar-accent',
-              'data-[active=true]:bg-sidebar-accent data-[active=true]:text-primary data-[active=true]:font-medium',
-              'focus-visible:ring-sidebar-ring focus-visible:ring-2 focus-visible:outline-hidden'
-            )}
-          >
-            <Compass
-              class={cn(
-                'size-4 shrink-0',
-                discoverActive ? 'text-primary' : 'text-muted-foreground'
-              )}
-              aria-hidden="true"
-            />
-            <span class="text-nav flex-1 truncate">Discover</span>
-          </a>
+          {@render navLink({
+            href: '/discover',
+            active: discoverActive,
+            Icon: Compass,
+            label: 'Discover',
+            density: 'primary'
+          })}
         {/if}
 
         {#if canChats}
-          <a
-            href="/chats"
-            data-mh-nav-item=""
-            data-active={chatsActive || undefined}
-            aria-current={chatsActive ? 'page' : undefined}
-            class={cn(
-              'flex min-h-8 w-full items-center gap-2.5 rounded-md px-2 py-1 transition-colors',
-              'text-sidebar-foreground hover:bg-sidebar-accent',
-              'data-[active=true]:bg-sidebar-accent data-[active=true]:text-primary data-[active=true]:font-medium',
-              'focus-visible:ring-sidebar-ring focus-visible:ring-2 focus-visible:outline-hidden'
-            )}
-          >
-            <MessageCircle
-              class={cn('size-4 shrink-0', chatsActive ? 'text-primary' : 'text-muted-foreground')}
-              aria-hidden="true"
-            />
-            <span class="text-nav flex-1 truncate">Chats</span>
-            {#if unreadChats != null}
-              <span
-                class="bg-primary text-primary-foreground text-nav-badge rounded-full px-1.5 py-px font-semibold tabular-nums"
-              >
-                {unreadChats > 99 ? '99+' : unreadChats}
-              </span>
-            {/if}
-          </a>
+          {@render navLink({
+            href: '/chats',
+            active: chatsActive,
+            Icon: MessageCircle,
+            label: 'Chats',
+            density: 'primary',
+            trailing: chatsUnreadBadge
+          })}
         {/if}
 
-        <a
-          href="/listening"
-          data-mh-nav-item=""
-          data-active={listeningActive || undefined}
-          aria-current={listeningActive ? 'page' : undefined}
-          class={cn(
-            'flex min-h-8 w-full items-center gap-2.5 rounded-md px-2 py-1 transition-colors',
-            'text-sidebar-foreground hover:bg-sidebar-accent',
-            'data-[active=true]:bg-sidebar-accent data-[active=true]:text-primary data-[active=true]:font-medium',
-            'focus-visible:ring-sidebar-ring focus-visible:ring-2 focus-visible:outline-hidden'
-          )}
-        >
-          <AudioLines
-            class={cn(
-              'size-4 shrink-0',
-              listeningActive ? 'text-primary' : 'text-muted-foreground'
-            )}
-            aria-hidden="true"
-          />
-          <span class="text-nav flex-1 truncate">Listening</span>
-        </a>
+        {@render navLink({
+          href: '/listening',
+          active: listeningActive,
+          Icon: AudioLines,
+          label: 'Listening',
+          density: 'primary'
+        })}
       </nav>
 
       <!-- Your Library header + mini filter pills -->
@@ -544,128 +567,53 @@
 
             {#if serverOpen}
               <div id="sidebar-server-menu" class="flex flex-col gap-0.5 pt-0.5 pl-2">
-                <a
-                  href="/inbox"
-                  data-mh-nav-item=""
-                  data-active={inboxActive || undefined}
-                  aria-current={inboxActive ? 'page' : undefined}
-                  class={cn(
-                    'flex min-h-[26px] w-full items-center gap-2 rounded-md px-2 py-0.5 transition-colors',
-                    'text-sidebar-foreground hover:bg-sidebar-accent',
-                    'data-[active=true]:bg-sidebar-accent data-[active=true]:text-primary data-[active=true]:font-medium',
-                    'focus-visible:ring-sidebar-ring focus-visible:ring-2 focus-visible:outline-hidden'
-                  )}
-                >
-                  <Inbox
-                    class={cn(
-                      'size-3.5 shrink-0',
-                      inboxActive ? 'text-primary' : 'text-muted-foreground'
-                    )}
-                    aria-hidden="true"
-                  />
-                  <span class="text-nav flex-1 truncate">Review Inbox</span>
-                  {#if inboxPending > 0}
-                    <span class="text-warning-text text-nav-count font-medium tabular-nums">
-                      {inboxPending.toLocaleString()}
-                    </span>
-                  {/if}
-                </a>
+                {@render navLink({
+                  href: '/inbox',
+                  active: inboxActive,
+                  Icon: Inbox,
+                  label: 'Review Inbox',
+                  density: 'sub',
+                  trailing: inboxPendingCount
+                })}
 
-                <a
-                  href="/pipeline"
-                  data-mh-nav-item=""
-                  data-active={pipelineActive || undefined}
-                  aria-current={pipelineActive ? 'page' : undefined}
-                  class={cn(
-                    'flex min-h-[26px] w-full items-center gap-2 rounded-md px-2 py-0.5 transition-colors',
-                    'text-sidebar-foreground hover:bg-sidebar-accent',
-                    'data-[active=true]:bg-sidebar-accent data-[active=true]:text-primary data-[active=true]:font-medium',
-                    'focus-visible:ring-sidebar-ring focus-visible:ring-2 focus-visible:outline-hidden'
-                  )}
-                >
-                  <Workflow
-                    class={cn(
-                      'size-3.5 shrink-0',
-                      pipelineActive || indexing ? 'text-primary' : 'text-muted-foreground'
-                    )}
-                    aria-hidden="true"
-                  />
-                  <span class="text-nav flex-1 truncate">Pipeline</span>
-                  {#if indexing}
-                    <span
-                      class="bg-primary mh-v2-pulse size-1.5 shrink-0 rounded-full"
-                      aria-hidden="true"
-                    ></span>
-                  {/if}
-                </a>
+                {@render navLink({
+                  href: '/pipeline',
+                  active: pipelineActive,
+                  Icon: Workflow,
+                  label: 'Pipeline',
+                  density: 'sub',
+                  iconActive: pipelineActive || indexing,
+                  trailing: pipelinePulse
+                })}
 
-                <a
-                  href="/add"
-                  data-mh-nav-item=""
-                  data-active={addActive || undefined}
-                  aria-current={addActive ? 'page' : undefined}
-                  class={cn(
-                    'flex min-h-[26px] w-full items-center gap-2 rounded-md px-2 py-0.5 transition-colors',
-                    'text-sidebar-foreground hover:bg-sidebar-accent',
-                    'data-[active=true]:bg-sidebar-accent data-[active=true]:text-primary data-[active=true]:font-medium',
-                    'focus-visible:ring-sidebar-ring focus-visible:ring-2 focus-visible:outline-hidden'
-                  )}
-                >
-                  <Download
-                    class={cn(
-                      'size-3.5 shrink-0',
-                      addActive ? 'text-primary' : 'text-muted-foreground'
-                    )}
-                    aria-hidden="true"
-                  />
-                  <span class="text-nav flex-1 truncate">Add &amp; Sources</span>
-                </a>
+                {@render navLink({
+                  href: '/add',
+                  active: addActive,
+                  Icon: Download,
+                  label: 'Add & Sources',
+                  density: 'sub'
+                })}
 
-                <a
-                  href="/manage"
-                  data-mh-nav-item=""
-                  data-active={manageActive || undefined}
-                  aria-current={manageActive ? 'page' : undefined}
-                  class={cn(
-                    'flex min-h-[26px] w-full items-center gap-2 rounded-md px-2 py-0.5 transition-colors',
-                    'text-sidebar-foreground hover:bg-sidebar-accent',
-                    'data-[active=true]:bg-sidebar-accent data-[active=true]:text-primary data-[active=true]:font-medium',
-                    'focus-visible:ring-sidebar-ring focus-visible:ring-2 focus-visible:outline-hidden'
-                  )}
-                >
-                  <SlidersHorizontal
-                    class={cn(
-                      'size-3.5 shrink-0',
-                      manageActive ? 'text-primary' : 'text-muted-foreground'
-                    )}
-                    aria-hidden="true"
-                  />
-                  <span class="text-nav flex-1 truncate">Manage</span>
-                </a>
+                {@render navLink({
+                  href: '/manage',
+                  active: manageActive,
+                  Icon: SlidersHorizontal,
+                  label: 'Manage',
+                  density: 'sub'
+                })}
               </div>
             {/if}
           </div>
         {/if}
 
         {#if showRequestsLink}
-          <a
-            href="/add"
-            data-mh-nav-item=""
-            data-active={addActive || undefined}
-            aria-current={addActive ? 'page' : undefined}
-            class={cn(
-              'flex min-h-7 w-full items-center gap-2 rounded-md px-2 py-1 transition-colors',
-              'text-sidebar-foreground hover:bg-sidebar-accent',
-              'data-[active=true]:bg-sidebar-accent data-[active=true]:text-primary data-[active=true]:font-medium',
-              'focus-visible:ring-sidebar-ring focus-visible:ring-2 focus-visible:outline-hidden'
-            )}
-          >
-            <Download
-              class={cn('size-4 shrink-0', addActive ? 'text-primary' : 'text-muted-foreground')}
-              aria-hidden="true"
-            />
-            <span class="text-nav flex-1 truncate">Add &amp; Sources</span>
-          </a>
+          {@render navLink({
+            href: '/add',
+            active: addActive,
+            Icon: Download,
+            label: 'Add & Sources',
+            density: 'footer'
+          })}
         {/if}
 
         {#if admin && storage}
@@ -687,34 +635,21 @@
                 ></span>
               {/each}
             </span>
-            <span class="text-foreground text-nav-count shrink-0 whitespace-nowrap tabular-nums"
-              >{storage.label}</span
-            >
+            <span class="text-foreground text-nav-count shrink-0 whitespace-nowrap tabular-nums">
+              {storage.label}
+            </span>
           </button>
         {/if}
 
         {#if settingsItem}
           {@const settingsActive = match?.item?.id === 'settings'}
-          <a
-            href={settingsItem.href}
-            data-mh-nav-item=""
-            data-active={settingsActive || undefined}
-            aria-current={settingsActive ? 'page' : undefined}
-            class={cn(
-              'flex min-h-7 w-full items-center gap-2 rounded-md px-2 py-1 transition-colors',
-              'text-sidebar-foreground hover:bg-sidebar-accent',
-              'data-[active=true]:bg-sidebar-accent data-[active=true]:text-primary data-[active=true]:font-medium',
-              'focus-visible:ring-sidebar-ring focus-visible:ring-2 focus-visible:outline-hidden'
-            )}
-          >
-            <settingsItem.icon
-              class={cn(
-                'size-4 shrink-0',
-                settingsActive ? 'text-primary' : 'text-muted-foreground'
-              )}
-            />
-            <span class="text-nav flex-1 truncate">{settingsItem.label}</span>
-          </a>
+          {@render navLink({
+            href: settingsItem.href,
+            active: settingsActive,
+            Icon: settingsItem.icon,
+            label: settingsItem.label,
+            density: 'footer'
+          })}
         {/if}
       </Sidebar.Footer>
     {/if}

@@ -303,8 +303,9 @@
                       <span class="text-body truncate md:text-sm">{item.title ?? '—'}</span>
                       <span
                         class="text-caption-1 bg-warning/6 text-warning-text dark:bg-warning/15 shrink-0 rounded-full px-1.5 py-px"
-                        >{verdictLabel(item.verdict)}</span
                       >
+                        {verdictLabel(item.verdict)}
+                      </span>
                     </span>
                     <span class="text-subheadline text-muted-foreground truncate md:text-xs">
                       {item.artist ?? '—'}{item.album ? ` · ${item.album}` : ''}
@@ -344,9 +345,9 @@
           {#each VERDICT_ROWS as row (row.verdict)}
             <GroupedList.Row label={row.label} sublabel={row.meaning}>
               {#snippet trailing()}
-                <span class="text-body text-muted-foreground tabular-nums"
-                  >{(list?.counts[row.verdict] ?? 0).toLocaleString()}</span
-                >
+                <span class="text-body text-muted-foreground tabular-nums">
+                  {(list?.counts[row.verdict] ?? 0).toLocaleString()}
+                </span>
               {/snippet}
             </GroupedList.Row>
           {/each}
@@ -355,9 +356,9 @@
             sublabel="Built songs without a check for their current file."
           >
             {#snippet trailing()}
-              <span class="text-body text-muted-foreground tabular-nums"
-                >{notChecked.toLocaleString()}</span
-              >
+              <span class="text-body text-muted-foreground tabular-nums">
+                {notChecked.toLocaleString()}
+              </span>
             {/snippet}
           </GroupedList.Row>
         </GroupedList.Section>

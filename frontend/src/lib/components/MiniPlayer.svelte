@@ -42,6 +42,7 @@
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import { MoreActionsButton } from '#lib/components/ui/more-actions-button/index.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
+  import PlaybackEqualizer from '#lib/components/PlaybackEqualizer.svelte';
   import PlaybackSpinner from '#lib/components/PlaybackSpinner.svelte';
   import { formatDuration, formatElapsed } from '#lib/formatters.ts';
   import {
@@ -383,9 +384,7 @@
         {#if isBusy}
           <PlaybackSpinner class="text-primary size-3.5 shrink-0" />
         {:else if playbackStatus === 'playing'}
-          <span aria-hidden="true" class="mh-eq is-playing text-primary shrink-0">
-            <i></i><i></i><i></i>
-          </span>
+          <PlaybackEqualizer playing class="text-primary shrink-0" />
         {:else}
           <Pause
             class="text-muted-foreground size-3.5 shrink-0"
@@ -424,9 +423,7 @@
             class="size-6 shrink-0"
           />
           {#if playbackStatus === 'playing'}
-            <span aria-hidden="true" class="mh-eq is-playing text-primary shrink-0">
-              <i></i><i></i><i></i>
-            </span>
+            <PlaybackEqualizer playing class="text-primary shrink-0" />
           {/if}
           <span class="text-xs font-medium whitespace-nowrap">Show player</span>
         </button>

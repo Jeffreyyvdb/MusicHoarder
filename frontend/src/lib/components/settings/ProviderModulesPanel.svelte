@@ -608,8 +608,10 @@
                     'w-3 text-center text-xs font-medium tabular-nums',
                     provider.enabled ? 'text-muted-foreground' : 'text-muted-foreground-dim'
                   )}
-                  aria-hidden="true">{idx + 1}</span
+                  aria-hidden="true"
                 >
+                  {idx + 1}
+                </span>
               </button>
 
               <!-- Switch label + description + readiness note; setup link stays outside <label>. -->

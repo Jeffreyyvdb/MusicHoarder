@@ -350,9 +350,9 @@
             class="text-primary focus-ring relative -my-1 inline-flex items-center gap-1 rounded-md py-1 font-semibold pointer-coarse:after:absolute pointer-coarse:after:-inset-x-2 pointer-coarse:after:-inset-y-[9px]"
           >
             {qualityCategoryLabel(category)}
-            <span class="text-muted-foreground font-normal tabular-nums"
-              >{tabCounts[category].toLocaleString()}</span
-            >
+            <span class="text-muted-foreground font-normal tabular-nums">
+              {tabCounts[category].toLocaleString()}
+            </span>
             <ChevronDown class="size-3.5" aria-hidden="true" />
             <span class="sr-only">— change what the list shows</span>
           </button>
@@ -366,18 +366,18 @@
           {#each QUALITY_BUCKETS as b (b.id)}
             <DropdownMenu.RadioItem value={b.id}>
               <span class="flex-1">{b.label}</span>
-              <span class="text-muted-foreground tabular-nums"
-                >{tabCounts[b.id].toLocaleString()}</span
-              >
+              <span class="text-muted-foreground tabular-nums">
+                {tabCounts[b.id].toLocaleString()}
+              </span>
             </DropdownMenu.RadioItem>
           {/each}
           <DropdownMenu.Separator />
           {#each VERDICT_TABS as t (t.id)}
             <DropdownMenu.RadioItem value={t.id}>
               <span class="flex-1">{t.label}</span>
-              <span class="text-muted-foreground tabular-nums"
-                >{tabCounts[t.id].toLocaleString()}</span
-              >
+              <span class="text-muted-foreground tabular-nums">
+                {tabCounts[t.id].toLocaleString()}
+              </span>
             </DropdownMenu.RadioItem>
           {/each}
         </DropdownMenu.RadioGroup>
@@ -524,9 +524,9 @@
             {#if lib.graded === 0}
               <div class="bg-card text-muted-foreground text-nav rounded-xl px-4 py-10 text-center">
                 {#if admin}
-                  Nothing graded yet. Use <span class="text-foreground font-medium"
-                    >Re-grade library</span
-                  > to start grading, or grade a single song from the Provenance &amp; review page.
+                  Nothing graded yet. Use <span class="text-foreground font-medium">
+                    Re-grade library
+                  </span> to start grading, or grade a single song from the Provenance &amp; review page.
                 {:else}
                   Nothing graded yet.
                 {/if}
@@ -599,8 +599,10 @@
           onclick={() => {
             confirmGradeAll = false;
             void onGradeAll();
-          }}>Re-grade</AlertDialog.Action
+          }}
         >
+          Re-grade
+        </AlertDialog.Action>
       </AlertDialog.Footer>
     </AlertDialog.Content>
   </AlertDialog.Root>

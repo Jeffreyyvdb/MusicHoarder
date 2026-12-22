@@ -18,8 +18,8 @@
   </span>
   <span class="min-w-0 px-0.5">
     <span class="text-subheadline md:text-nav block truncate font-semibold">Offline Songs</span>
-    <span class="text-footnote text-muted-foreground block truncate md:text-xs"
-      >{formatSongCount(count)}</span
-    >
+    <span class="text-footnote text-muted-foreground block truncate md:text-xs">
+      {formatSongCount(count)}
+    </span>
   </span>
 </a>

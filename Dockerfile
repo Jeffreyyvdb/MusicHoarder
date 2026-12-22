@@ -3,7 +3,7 @@
 # built-in frontend is 1.5: with the directive BuildKit fetches a current frontend instead.
 
 # Build stage
-FROM mcr.microsoft.com/dotnet/sdk:11.0@sha256:6a14ece77c00a311b43289dd63ba7ae5aec70242374648fb9c32e629a1434f7d AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0@sha256:d50f6bd1a60bcc7a16eb0ea542e5663a7ddba5308a35f106c53e5c4465873831 AS build
 WORKDIR /src
 
 # Copy project files first so NuGet restore is cached independently of source changes
@@ -42,7 +42,7 @@ ADD --chmod=755 --checksum=sha256:${YTDLP_SHA256} \
     https://github.com/yt-dlp/yt-dlp/releases/download/${YTDLP_VERSION}/yt-dlp_linux /yt-dlp
 
 # Runtime stage
-FROM mcr.microsoft.com/dotnet/aspnet:11.0@sha256:ec42ae2b180bd5ac1bb71d9aa746edacde13428a75ebc4d859917742a63edc30 AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:11.0@sha256:7307feb1b08419ff3d001b9f0280fbc090f5ec31f8de3caddac5b460e9e284a9 AS runtime
 
 # Runtime deps:
 #   - libchromaprint-tools → fpcalc for acoustic fingerprinting (AcoustID)

@@ -574,15 +574,17 @@
           href={artistHref}
           onclick={onClose}
           class="focus-visible:ring-ring pointer-fine:hover:text-foreground relative rounded-sm after:absolute after:inset-x-0 after:-inset-y-3 focus-visible:ring-2 focus-visible:outline-hidden pointer-fine:hover:underline"
-          >{trackArtist}</a
         >
+          {trackArtist}
+        </a>
         <span aria-hidden="true"> — </span>
         <a
           href={albumHref}
           onclick={onClose}
           class="focus-visible:ring-ring pointer-fine:hover:text-foreground relative rounded-sm after:absolute after:inset-x-0 after:-inset-y-3 focus-visible:ring-2 focus-visible:outline-hidden pointer-fine:hover:underline"
-          >{album.title}</a
         >
+          {album.title}
+        </a>
       </p>
     </div>
     {#if withHeart}{@render heart('lg')}{/if}

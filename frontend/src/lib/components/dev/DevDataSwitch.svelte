@@ -45,8 +45,10 @@
         role="radio"
         aria-checked={active === id}
         class:active={active === id}
-        onclick={() => choose(id)}>{label}</button
+        onclick={() => choose(id)}
       >
+        {label}
+      </button>
     {/each}
   </div>
 {/if}

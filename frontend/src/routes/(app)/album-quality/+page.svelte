@@ -236,9 +236,9 @@
             {#each rollup as r (r.label)}
               <GroupedList.Row label={r.label}>
                 {#snippet trailing()}
-                  <span class={cn('text-body tabular-nums', r.tone ?? 'text-muted-foreground')}
-                    >{r.value}</span
-                  >
+                  <span class={cn('text-body tabular-nums', r.tone ?? 'text-muted-foreground')}>
+                    {r.value}
+                  </span>
                 {/snippet}
               </GroupedList.Row>
             {/each}
@@ -322,8 +322,10 @@
           onclick={() => {
             confirmGradeAll = false;
             void regrade(false);
-          }}>Grade all</AlertDialog.Action
+          }}
         >
+          Grade all
+        </AlertDialog.Action>
       </AlertDialog.Footer>
     </AlertDialog.Content>
   </AlertDialog.Root>

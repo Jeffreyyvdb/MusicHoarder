@@ -130,26 +130,28 @@
         <Table.Caption visuallyHidden>Tag comparison</Table.Caption>
         <Table.Header>
           <Table.Row class="bg-muted text-muted-foreground hover:bg-muted text-nav-xs">
-            <Table.Head class="text-muted-foreground h-auto w-20 px-4 py-2.5 font-normal"
-              >Field</Table.Head
+            <Table.Head class="text-muted-foreground h-auto w-20 px-4 py-2.5 font-normal">
+              Field
+            </Table.Head>
+            <Table.Head class="text-muted-foreground h-auto w-[30%] px-4 py-2.5 font-normal">
+              Embedded
+            </Table.Head>
+            <Table.Head class="text-muted-foreground h-auto px-4 py-2.5 font-normal">
+              {readonly ? 'Final' : 'Final · edit if needed'}
+            </Table.Head>
+            <Table.Head
+              class="text-muted-foreground h-auto w-36 px-4 py-2.5 text-right font-normal"
             >
-            <Table.Head class="text-muted-foreground h-auto w-[30%] px-4 py-2.5 font-normal"
-              >Embedded</Table.Head
-            >
-            <Table.Head class="text-muted-foreground h-auto px-4 py-2.5 font-normal"
-              >{readonly ? 'Final' : 'Final · edit if needed'}</Table.Head
-            >
-            <Table.Head class="text-muted-foreground h-auto w-36 px-4 py-2.5 text-right font-normal"
-              >Source</Table.Head
-            >
+              Source
+            </Table.Head>
           </Table.Row>
         </Table.Header>
         <Table.Body>
           {#each rows as row (row.key)}
             <Table.Row class="hover:bg-transparent">
-              <Table.Head scope="row" class="text-nav h-auto w-20 px-4 py-2.5 font-medium"
-                >{row.label}</Table.Head
-              >
+              <Table.Head scope="row" class="text-nav h-auto w-20 px-4 py-2.5 font-medium">
+                {row.label}
+              </Table.Head>
               <Table.Cell class="px-4 py-2.5">
                 <div class="flex min-w-0 items-center gap-1.5">
                   <span
@@ -178,9 +180,9 @@
               <Table.Cell class="px-4 py-2.5">
                 <div class="min-w-0">
                   {#if readonly}
-                    <span class="text-nav break-words whitespace-normal"
-                      >{values[row.key] || '—'}</span
-                    >
+                    <span class="text-nav break-words whitespace-normal">
+                      {values[row.key] || '—'}
+                    </span>
                   {:else}
                     <Input
                       value={values[row.key] ?? ''}
@@ -208,10 +210,11 @@
                         style="background: {row.sourceColor}"
                         aria-hidden="true"
                       ></span>
-                      <span class="truncate">{row.sourceLabel}</span
-                      >{#if row.sourcePct != null}<span class="shrink-0 tabular-nums"
-                          >{row.sourcePct}%</span
-                        >{/if}
+                      <span class="truncate">
+                        {row.sourceLabel}
+                      </span>{#if row.sourcePct != null}<span class="shrink-0 tabular-nums">
+                          {row.sourcePct}%
+                        </span>{/if}
                     </span>
                   {:else}
                     <span class="text-muted-foreground-dim">
@@ -245,9 +248,9 @@
               {values[row.key] || '—'}
             </div>
           {:else}
-            <label for="{uid}-{row.key}" class="text-footnote text-muted-foreground block"
-              >{row.label}</label
-            >
+            <label for="{uid}-{row.key}" class="text-footnote text-muted-foreground block">
+              {row.label}
+            </label>
             <!-- Names are written as typed: iOS must not autocorrect or capitalise them ("jay-z"
                  must not arrive as "Jay-z"). -->
             <Input
@@ -280,8 +283,10 @@
                 type="button"
                 aria-label={`Use the embedded ${row.label.toLowerCase()}`}
                 class="text-primary relative z-10 shrink-0 font-medium after:absolute after:-inset-x-2 after:-top-1.5 after:-bottom-5 focus-visible:underline focus-visible:outline-hidden"
-                onclick={() => oncopy(row.key, row.embedded)}>Use</button
+                onclick={() => oncopy(row.key, row.embedded)}
               >
+                Use
+              </button>
             {/if}
             {#if row.sourceLabel}
               <span class="ml-auto flex shrink-0 items-center gap-1.5">
@@ -290,9 +295,9 @@
                   style="background: {row.sourceColor}"
                   aria-hidden="true"
                 ></span>
-                {row.sourceLabel}{#if row.sourcePct != null}&nbsp;<span class="tabular-nums"
-                    >{row.sourcePct}%</span
-                  >{/if}
+                {row.sourceLabel}{#if row.sourcePct != null}&nbsp;<span class="tabular-nums">
+                    {row.sourcePct}%
+                  </span>{/if}
               </span>
             {/if}
           </div>

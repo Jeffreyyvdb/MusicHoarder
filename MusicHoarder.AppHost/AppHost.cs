@@ -129,6 +129,9 @@ var lyricsTranscriptionModel = builder.AddParameter("lyrics-transcription-model"
 // QualityGrading OpenRouter creds with reasoning off — keep it a low-latency non-reasoning model.
 var lyricsTranscriptionLlmModel = builder.AddParameter("lyrics-transcription-llm-model", builder.Configuration["Parameters:lyrics-transcription-llm-model"] ?? "google/gemini-2.5-flash-lite")
     .WithDescription("LLM that segments AI-transcribed lyrics for no-lyrics songs (provider namespace, e.g. google/gemini-2.5-flash-lite).");
+var lyricsGeminiApiKey = builder.AddParameter("lyrics-gemini-api-key", builder.Configuration["Parameters:lyrics-gemini-api-key"] ?? "", secret: true)
+    .WithDescription("Google Gemini API key. Optional: songs without official lyrics are then transcribed by Gemini Transcribe, with the endpoint above as fallback. Billed by Google.")
+    .AsOptional();
 // On-demand lyrics pronunciation (romanization) + English translation. Called over the QualityGrading
 // OpenRouter creds with reasoning off — needs strong multilingual coverage, so a Flash-class model.
 var lyricsTranslationModel = builder.AddParameter("lyrics-translation-model", builder.Configuration["Parameters:lyrics-translation-model"] ?? "google/gemini-2.5-flash")
@@ -188,8 +191,7 @@ var postgres = builder.AddPostgres("postgres")
     .WithDataVolume(dataVolumeName);
 var postgresdb = postgres.AddDatabase("musichoarderdb");
 
-#pragma warning disable CS0618 // AddProject: see SuppressAspireAppHostSdkObsoleteWarning in the csproj.
-var api = builder.AddProject<Projects.MusicHoarder_Api>("api")
+var api = builder.AddDotnetProject("api", "../MusicHoarder.Api/MusicHoarder.Api.csproj")
     .WaitFor(postgresdb)
     .WithReference(postgresdb)
     .WithEnvironment("MusicEnricher__SourceDirectory", sourceDirectory)
@@ -215,6 +217,7 @@ var api = builder.AddProject<Projects.MusicHoarder_Api>("api")
     .WithEnvironment("LyricsTranscription__BaseUrl", lyricsTranscriptionBaseUrl)
     .WithEnvironment("LyricsTranscription__Model", lyricsTranscriptionModel)
     .WithEnvironment("LyricsTranscription__LlmModel", lyricsTranscriptionLlmModel)
+    .WithEnvironment("LyricsTranscription__GeminiApiKey", lyricsGeminiApiKey)
     .WithEnvironment("LyricsTranslation__Model", lyricsTranslationModel)
     .WithEnvironment("Slskd__BaseUrl", slskdBaseUrl)
     .WithEnvironment("Slskd__ApiKey", slskdApiKey)
@@ -222,7 +225,6 @@ var api = builder.AddProject<Projects.MusicHoarder_Api>("api")
     .WithEnvironment("StreamingFlac__SidecarUrl", streamingFlacSidecarUrl)
     .WithExternalHttpEndpoints()
     .WithUrl("/scalar", "Scalar");
-#pragma warning restore CS0618
 #pragma warning disable ASPIRECOMPUTE003
 #pragma warning disable ASPIREPIPELINES003 // WithRemoteImageTag is experimental.
 // The tag `aspire do push` writes. CI sets MH_IMAGE_TAG: `edge` on every push to main (what our own

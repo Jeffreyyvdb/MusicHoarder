@@ -156,15 +156,6 @@ public static class HistoryEndpoints
 
         return Results.Ok(ActivityFeedPage.Build(perSource, artist, album, problems, wanted, cursorAt, cursorId, pageSize));
     }
-
-    /// <summary>
-    /// Forwards to <see cref="LibraryWriteRollUp.LoadWriteEventsAsync"/> for the Postgres index tests
-    /// only, which still call it here. Production code calls <see cref="LibraryWriteRollUp"/> directly;
-    /// delete this once those tests do too.
-    /// </summary>
-    internal static Task<(List<LibraryWriteEvent> Events, Dictionary<int, string?> Titles)> LoadWriteEventsAsync(
-        MusicHoarderDbContext db, ActivityWindow window, CancellationToken ct)
-        => LibraryWriteRollUp.LoadWriteEventsAsync(db, window, ct);
 }
 
 public record HistoryRawChange(

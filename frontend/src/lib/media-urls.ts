@@ -61,7 +61,7 @@ export function coverThumbUrl(url: string | null | undefined, size: number): str
 /** Cover version token per song id, from the last songs list — used when a row borrows another track's cover URL. */
 let coverVersionById: ReadonlyMap<number, string> = new Map();
 
-/** Store the latest song cover versions from `fetchSongs()`. */
+/** Store the latest song cover versions from `fetchSongsIfChanged()`. */
 export function setCoverVersions(versions: ReadonlyMap<number, string>): void {
   coverVersionById = versions;
 }

@@ -157,11 +157,27 @@ validate_patch_path() {
   fi
 
   case "$p" in
-    .github|.github/*|.githooks|.githooks/*|.claude|.claude/*|\
-    Dockerfile|Dockerfile.*|*/Dockerfile|*/Dockerfile.*|\
-    docker|docker/*|scripts|scripts/*|frontend/scripts|frontend/scripts/*|\
-    MusicHoarder.AppHost|MusicHoarder.AppHost/*)
-      echo "::error::fix.patch is not allowed to modify protected path '${p}'." >&2
+    frontend/src/*|frontend/static/*|\
+    MusicHoarder.Api/*|MusicHoarder.Api.Tests/*|MusicHoarder.ServiceDefaults/*|\
+    mobile/www/*|mobile/test/*|sidecars/spotiflac/*)
+      ;;
+    *)
+      echo "::error::fix.patch is not allowed to modify path '${p}' outside allowed application source/test trees." >&2
+      exit 1
+      ;;
+  esac
+
+  local base="${p##*/}"
+  if [[ -z "$base" ]]; then
+    echo "::error::fix.patch contains an empty filename in path '${p}'." >&2
+    exit 1
+  fi
+
+  case "$base" in
+    *.csproj|*.props|*.targets|\
+    Dockerfile|Dockerfile.*|*.Dockerfile|*.dockerignore|\
+    package.json|bun.lock|requirements*.txt|pyproject.toml)
+      echo "::error::fix.patch is not allowed to modify build, package, or container file '${p}'." >&2
       exit 1
       ;;
   esac

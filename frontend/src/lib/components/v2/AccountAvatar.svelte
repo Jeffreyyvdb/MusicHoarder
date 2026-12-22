@@ -18,6 +18,8 @@
     class={cn(
       'grid shrink-0 place-items-center rounded-full bg-cyan-800 font-semibold text-white select-none',
       sizeClass
-    )}>{initialsOf(label, email)}</span
+    )}
   >
+    {initialsOf(label, email)}
+  </span>
 {/snippet}

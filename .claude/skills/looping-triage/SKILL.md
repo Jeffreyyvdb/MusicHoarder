@@ -118,9 +118,13 @@ When invoked by `.github/workflows/looping.yml` (`triage` job):
 
 3. **Optional scoped fix.** If you found the root cause and a small, clearly-scoped fix is warranted:
    - Edit source and test files directly in the `.git`-free working copy using `Edit`/`Write`.
-   - **Never modify protected paths**: `.github/`, `.githooks/`, `.claude/`, `Dockerfile` / `Dockerfile.*`
-     (at any path), `docker/`, `scripts/`, `frontend/scripts/`, or `MusicHoarder.AppHost/`. The downstream
-     validator rejects any patch touching them.
+   - **Stay within the allowed source/test trees**: `scripts/looping-validate-triage.sh` enforces a
+     default-deny allowlist permitting edits only under `frontend/src/`, `frontend/static/`,
+     `MusicHoarder.Api/`, `MusicHoarder.Api.Tests/`, `MusicHoarder.ServiceDefaults/`, `mobile/www/`,
+     `mobile/test/`, and `sidecars/spotiflac/`. Even inside those trees, never modify build, package, or
+     container files (`*.csproj`, `*.props`, `*.targets`, `Dockerfile`, `Dockerfile.*`, `*.Dockerfile`,
+     `*.dockerignore`, `package.json`, `bun.lock`, `requirements*.txt`, or `pyproject.toml`). Any patch
+     touching other paths is rejected by the downstream validator.
    - **Do not run shell, build, lint, or test commands** (`Bash` tools are intentionally disabled in `triage`
      to isolate `CLAUDE_CODE_OAUTH_TOKEN`). Review your edits carefully for types, formatting, and test
      correctness before finishing.
