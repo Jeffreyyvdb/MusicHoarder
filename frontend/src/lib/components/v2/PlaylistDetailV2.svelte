@@ -8,25 +8,24 @@
     Loader2,
     Menu,
     Pencil,
-    Play,
     Plus,
     Trash2
   } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
-  import ShuffleToggle from '#lib/components/v2/ShuffleToggle.svelte';
+  import PlaybackActionBar from '#lib/components/v2/PlaybackActionBar.svelte';
   import { shuffleScopes } from '#lib/shuffle-prefs.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
-  import Cover from '#lib/components/file-browser/Cover.svelte';
   import AddTracksSheet from '#lib/components/v2/AddTracksSheet.svelte';
   import DownloadButton from '#lib/components/v2/DownloadButton.svelte';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import PlaylistCover from '#lib/components/v2/PlaylistCover.svelte';
   import PlaylistNameSheet from '#lib/components/v2/PlaylistNameSheet.svelte';
+  import TrackRowCover from '#lib/components/v2/TrackRowCover.svelte';
   import TrackRowMenu from '#lib/components/v2/TrackRowMenu.svelte';
   import { activateTrack } from '#lib/components/v2/activate-track.ts';
   import TrackRowText from '#lib/components/v2/TrackRowText.svelte';
@@ -370,26 +369,6 @@
   {/if}
 {/snippet}
 
-{#snippet playButtons()}
-  {#if compact}
-    <div class="flex w-full gap-3">
-      <Button variant="gray" size="pill" class="text-primary flex-1" onclick={playAll}>
-        <Play fill="currentColor" /> Play
-      </Button>
-      <ShuffleToggle scope={shuffleScope} appearance="pill" class="flex-1" />
-      {@render downloadButton()}
-    </div>
-  {:else}
-    <div class="flex shrink-0 gap-2">
-      <Button size="sm" class="h-8 gap-1.5 rounded-full px-3" onclick={playAll}>
-        <Play class="size-4" fill="currentColor" /> Play
-      </Button>
-      <ShuffleToggle scope={shuffleScope} appearance="sm" />
-      {@render downloadButton()}
-    </div>
-  {/if}
-{/snippet}
-
 {#snippet moreItems()}
   {#if playlist}
     <DropdownMenu.Item onSelect={() => (addTracksOpen = true)}>
@@ -466,28 +445,15 @@
       aria-current={isLoaded ? 'true' : undefined}
       class="focus-visible:ring-ring flex min-h-16 min-w-0 flex-1 items-center gap-3 pl-4 text-left focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset md:min-h-14 md:pl-2"
     >
-      <span class="relative shrink-0">
-        <Cover
-          artist={fallbackArtist(song)}
-          title={song.album ?? titleOf(song)}
-          coverUrl={rowCoverUrlForSong(song)}
-          fallbackUrl={rowCoverFallbackForSong(song)}
-          size={48}
-          corner={6}
-          dprCap={3}
-          class="md:size-10!"
-        />
-        {#if isLoaded}
-          <span
-            class="absolute inset-0 grid place-items-center rounded-[6px] bg-black/45 text-white"
-            aria-hidden="true"
-          >
-            <span class={cn('mh-eq', playerStore.isPlaying && 'is-playing')}>
-              <i></i><i></i><i></i>
-            </span>
-          </span>
-        {/if}
-      </span>
+      <TrackRowCover
+        artist={fallbackArtist(song)}
+        title={song.album ?? titleOf(song)}
+        coverUrl={rowCoverUrlForSong(song)}
+        fallbackUrl={rowCoverFallbackForSong(song)}
+        coverClass="md:size-10!"
+        loaded={isLoaded}
+        playing={playerStore.isPlaying}
+      />
       <TrackRowText
         {song}
         loaded={isLoaded}
@@ -625,7 +591,12 @@
         {/if}
         {#if songs.length > 0}
           <div class="mt-4 w-full md:w-auto">
-            {@render playButtons()}
+            <PlaybackActionBar
+              appearance={compact ? 'pill' : 'sm'}
+              onplay={playAll}
+              {shuffleScope}
+              trailing={downloadButton}
+            />
           </div>
         {/if}
       </div>

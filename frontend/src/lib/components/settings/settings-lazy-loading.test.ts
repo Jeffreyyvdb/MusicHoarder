@@ -388,6 +388,7 @@ describe('SettingsV2 lazy panel activation and section-scoped loading', () => {
     ['providers', 'ProvidersSection.svelte', true],
     ['output', 'OutputSection.svelte', false],
     ['people', 'PeopleCard.svelte', false],
+    ['whats-new', 'WhatsNewSection.svelte', false],
     ['instance', 'InstanceSettingsCard.svelte', true]
   ] as const)(
     'admin opening ?tab=%s activates only %s with keepMounted=%s',

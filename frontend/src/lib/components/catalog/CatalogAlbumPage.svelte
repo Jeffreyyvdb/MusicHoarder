@@ -1,6 +1,6 @@
 <script lang="ts">
   import { page } from '$app/state';
-  import { Compass, Disc3, Download, Library, Mic2, Play, RefreshCw } from '@lucide/svelte';
+  import { Compass, Disc3, Download, Library, Mic2, RefreshCw } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
   import CatalogTrackRows from '#lib/components/catalog/CatalogTrackRows.svelte';
   import Cover from '#lib/components/file-browser/Cover.svelte';
@@ -11,7 +11,7 @@
   import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
   import { Spinner } from '#lib/components/ui/spinner/index.ts';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
-  import ShuffleToggle from '#lib/components/v2/ShuffleToggle.svelte';
+  import PlaybackActionBar from '#lib/components/v2/PlaybackActionBar.svelte';
   import {
     acquireArtistReleases,
     fetchCatalogAlbum,
@@ -136,27 +136,6 @@
   let heroTitleEl = $state<HTMLElement | null>(null);
 </script>
 
-{#snippet playButtons()}
-  {#if compact}
-    <div class="flex w-full gap-3">
-      <Button variant="gray" size="pill" class="text-primary flex-1" onclick={playAll}>
-        {#if starting}<Spinner />{:else}<Play fill="currentColor" />{/if} Play
-      </Button>
-      <ShuffleToggle scope={shuffleScope} appearance="pill" class="flex-1" />
-    </div>
-  {:else}
-    <div class="flex shrink-0 gap-2">
-      <Button size="sm" class="h-8 gap-1.5 rounded-full px-3" onclick={playAll}>
-        {#if starting}<Spinner class="size-4" />{:else}<Play
-            class="size-4"
-            fill="currentColor"
-          />{/if} Play
-      </Button>
-      <ShuffleToggle scope={shuffleScope} appearance="sm" />
-    </div>
-  {/if}
-{/snippet}
-
 {#snippet getButton()}
   {#if asked}
     <p class="text-footnote text-muted-foreground mt-3 md:text-xs">
@@ -271,7 +250,12 @@
         <p class="text-footnote text-muted-foreground mt-1">{heroMeta}</p>
         {#if tracks.length > 0}
           <div class="mt-4 w-full md:w-auto">
-            {@render playButtons()}
+            <PlaybackActionBar
+              appearance={compact ? 'pill' : 'sm'}
+              onplay={playAll}
+              {shuffleScope}
+              loading={starting}
+            />
           </div>
           {@render getButton()}
         {/if}

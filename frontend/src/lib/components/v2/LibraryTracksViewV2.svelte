@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
   import { page } from '$app/state';
   import { afterNavigate } from '$app/navigation';
   import { isFavouritesView } from '#lib/nav.ts';
@@ -14,23 +13,21 @@
     Link2,
     ListMusic,
     Music2,
-    Play,
-    Search,
     Sparkles,
     Video,
     X
   } from '@lucide/svelte';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
-  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import DownloadButton from '#lib/components/v2/DownloadButton.svelte';
-  import ShuffleToggle from '#lib/components/v2/ShuffleToggle.svelte';
+  import PlaybackActionBar from '#lib/components/v2/PlaybackActionBar.svelte';
   import { shuffleScopes } from '#lib/shuffle-prefs.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
-  import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { SearchField } from '#lib/components/ui/search-field/index.ts';
   import TrackList from '#lib/components/file-browser/TrackList.svelte';
   import FilterChip from '#lib/components/v2/FilterChip.svelte';
+  import LibraryLoadErrorV2 from '#lib/components/v2/LibraryLoadErrorV2.svelte';
+  import LibrarySearchEmptyStateV2 from '#lib/components/v2/LibrarySearchEmptyStateV2.svelte';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import { summarizeScannedLocalFiles } from '#lib/library-feed.ts';
   import { activateTrack } from '#lib/components/v2/activate-track.ts';
@@ -55,20 +52,19 @@
   import { useSearchStatusAnnouncer } from '#lib/hooks/search-status-announcer.svelte.ts';
   import { isAdmin } from '#lib/auth/capabilities.ts';
   import {
+    clearBrowseFilter,
     createEmptyLibraryController,
+    createLibrarySearchQuery,
     createUnreleasedFilter,
     formatSharedBySuffix,
     playAll,
     playQueue,
-    sessionGet,
-    sessionSet,
     useSongDeepLink,
     useSongsStoreLifecycle
   } from '#lib/library/library-route.svelte.ts';
   import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
-  import { cn } from '#lib/utils.ts';
 
   const isMobile = new IsMobile();
   const compact = $derived(isMobile.current);
@@ -117,20 +113,10 @@
     void replaceUrl(url.pathname + url.search);
   }
 
-  function clearBrowseFilter() {
-    const url = new URL(page.url.href);
-    url.searchParams.delete('year');
-    url.searchParams.delete('artist');
-    void replaceUrl(url.pathname + url.search);
-  }
-
-  let query = $state(untrack(() => sessionGet('mh-lib-search:tracks')) ?? '');
+  const search = createLibrarySearchQuery('tracks');
   afterNavigate(({ to }) => {
-    const search = to?.url.searchParams.get('q');
-    if (search != null) query = search;
-  });
-  $effect(() => {
-    sessionSet('mh-lib-search:tracks', query);
+    const param = to?.url.searchParams.get('q');
+    if (param != null) search.value = param;
   });
 
   // ── track-list state ───────────────────────────────────────────────────────
@@ -165,7 +151,7 @@
 
   const listView = createTrackListView({
     songs: () => tracksScoped,
-    searchQuery: () => query,
+    searchQuery: () => search.value,
     chips: () => chips,
     onChipsChange: setChips,
     likedAtOf: (s) => songsStore.likedAtOf(s),
@@ -176,7 +162,7 @@
     const url = new URL(page.url.href);
     url.searchParams.delete('song');
     url.searchParams.delete('track');
-    url.searchParams.set('q', query);
+    url.searchParams.set('q', search.value);
     const label = chips.length === 1 ? CHIP_LABELS[chips[0]] : 'My tracks';
     return { label, href: url.pathname + url.search, shuffleScope: shuffleScopes.library };
   });
@@ -248,7 +234,7 @@
     return downloadsStore.available ? CHIP_KEYS : CHIP_KEYS.filter((key) => key !== 'downloaded');
   });
   function chipCountFor(key: ChipKey): number {
-    if (key === 'downloaded' && !listView.hasFilters && !browse && !query.trim()) {
+    if (key === 'downloaded' && !listView.hasFilters && !browse && !search.value.trim()) {
       return downloadedSongs.length;
     }
     return listView.countFor(key);
@@ -273,7 +259,7 @@
 
   useSearchStatusAnnouncer({
     channel: 'library-tracks-search',
-    query: () => query,
+    query: () => search.value,
     shown: () => listView.sorted.length,
     total: () => listView.songs.length,
     singular: 'track',
@@ -287,7 +273,7 @@
   <!-- Warm the search cache before typing starts, so the first keystroke only has to assemble
        already-folded rows instead of folding all of them inside it. -->
   <SearchField
-    bind:value={query}
+    bind:value={search.value}
     label="Search tracks"
     onfocus={() => warmSearchCache(trackListBase)}
     onpointerdown={() => warmSearchCache(trackListBase)}
@@ -420,30 +406,6 @@
   {/if}
 {/snippet}
 
-{#snippet desktopPlayButtons(onplay: () => void, disabled = false)}
-  <div class="flex shrink-0 gap-2">
-    <Button size="sm" class="h-8 gap-1.5 rounded-full px-3" {disabled} onclick={onplay}>
-      <Play class="size-4" fill="currentColor" /> Play
-    </Button>
-    <ShuffleToggle scope={shuffleScopes.library} appearance="sm" />
-    {@render downloadButton()}
-  </div>
-{/snippet}
-
-{#snippet playPills(onplay: () => void, className = '', disabled = false)}
-  {#if compact}
-    <div class={cn('flex shrink-0 gap-3 px-4', className)}>
-      <Button variant="gray" size="pill" class="text-primary flex-1" {disabled} onclick={onplay}>
-        <Play fill="currentColor" /> Play
-      </Button>
-      <ShuffleToggle scope={shuffleScopes.library} appearance="pill" class="flex-1" />
-      {@render downloadButton()}
-    </div>
-  {:else}
-    {@render desktopPlayButtons(onplay, disabled)}
-  {/if}
-{/snippet}
-
 <!-- Tracks header: rendered by TrackList INSIDE its scroller, so the bar is sticky and the large
      title, search, filter tokens and Play/Shuffle scroll away with the rows. -->
 {#snippet tracksHeader()}
@@ -457,7 +419,13 @@
   >
     {#snippet actions()}
       {#if !compact && (listView.sorted.length > 0 || libraryPending)}
-        {@render desktopPlayButtons(playList, libraryPending)}
+        <PlaybackActionBar
+          appearance="sm"
+          onplay={playList}
+          shuffleScope={shuffleScopes.library}
+          disabled={libraryPending}
+          trailing={downloadButton}
+        />
       {/if}
       {@render tracksMenu()}
     {/snippet}
@@ -490,7 +458,14 @@
     </div>
   {/if}
   {#if compact && (listView.sorted.length > 0 || libraryPending)}
-    {@render playPills(playList, 'pb-1', libraryPending)}
+    <PlaybackActionBar
+      appearance="pill"
+      onplay={playList}
+      shuffleScope={shuffleScopes.library}
+      disabled={libraryPending}
+      trailing={downloadButton}
+      class="px-4 pb-1"
+    />
   {/if}
   {#if !isFriend && listView.isChipActive('local') && localNeedsReviewCount > 0}
     <div class="px-4 pt-1.5 pb-1 md:px-7">
@@ -522,19 +497,14 @@
 {/snippet}
 
 {#snippet tracksEmpty()}
-  {#if query.trim()}
+  {#if search.value.trim()}
     <!-- In Favourites, clearing the filters would leave Favourites for My tracks: offer the search. -->
     {@const filtersOn = listView.hasFilters && !favouritesView}
-    <EmptyState
-      role={null}
-      icon={Search}
-      title={`No results for “${query.trim()}”`}
-      hint={filtersOn
-        ? 'Nothing matches both the search and the filters.'
-        : 'Check the spelling or try another search.'}
-      action={filtersOn
-        ? { label: 'Clear filters', onclick: () => listView.clearFilters() }
-        : { label: 'Clear search', onclick: () => (query = '') }}
+    <LibrarySearchEmptyStateV2
+      query={search.value}
+      filtersActive={filtersOn}
+      onClearFilters={() => listView.clearFilters()}
+      onClearSearch={() => search.clear()}
     />
   {:else if favouritesView}
     <EmptyState
@@ -585,16 +555,11 @@
 {/snippet}
 
 {#if loadError && songCount === 0}
-  <ScrollArea class="min-h-0 flex-1">
-    <PageToolbarV2 title={tracksTitle} />
-    <LoadErrorState
-      variant="empty"
-      title="Couldn't load your library"
-      detail="MusicHoarder couldn't reach the server. Your library is safe. Try again in a moment."
-      retrying={isLoading}
-      onRetry={() => void songsStore.loadSongs()}
-    />
-  </ScrollArea>
+  <LibraryLoadErrorV2
+    title={tracksTitle}
+    retrying={isLoading}
+    onRetry={() => void songsStore.loadSongs()}
+  />
 {:else}
   <!-- Tracks: the virtualized TrackList. The min-h-0 flex chain keeps its scroll viewport bounded
        so virtualization works. On a phone a row tap follows the tap rule; on desktop it toggles

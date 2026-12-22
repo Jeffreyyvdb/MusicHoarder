@@ -362,6 +362,76 @@ public class ExternalCoverArtSweepBackgroundServiceTests
     }
 
     [Fact]
+    public async Task UpgradeTransientFailureRecordsUpgradeFailedCooldown()
+    {
+        var fs = Fs("/dest/Artist/CaaAlbum");
+        fs.AddFile("/dest/Artist/CaaAlbum/cover.png", new MockFileData("caa"));
+        await using var db = CreateDbContext();
+        db.Songs.Add(Song(1, "/dest/Artist/CaaAlbum/01.mp3"));
+        db.LibraryWriteEvents.Add(CoverEvent("/dest/Artist/CaaAlbum", "fetched:coverartarchive", DateTime.UtcNow.AddDays(-1)));
+        await db.SaveChangesAsync();
+
+        var writer = new ScriptedCoverWriter
+        {
+            OnReplaceWithSpotify = _ => new AlbumCoverWriteResult(false, null, TransientFailure: true),
+        };
+        var written = await RunSweepAsync(db, fs, writer);
+
+        Assert.Equal(0, written);
+        Assert.Single(writer.ReplaceCalls);
+        var attempt = await db.AlbumCoverFetchAttempts.SingleAsync();
+        Assert.Equal(AlbumCoverFetchStatus.UpgradeFailed, attempt.Status);
+        Assert.Equal(1, attempt.AttemptCount);
+        Assert.InRange(attempt.NextRetryAfterUtc!.Value, DateTime.UtcNow.AddHours(23.9), DateTime.UtcNow.AddHours(24.1));
+    }
+
+    [Fact]
+    public async Task SourceCoverWriteRecordsWrittenEventWithoutOldValue()
+    {
+        var fs = Fs("/dest/Artist/Album A");
+        await using var db = CreateDbContext();
+        db.Songs.Add(Song(1, "/dest/Artist/Album A/01.mp3"));
+        await db.SaveChangesAsync();
+
+        var writer = new ScriptedCoverWriter
+        {
+            OnWrite = _ => new AlbumCoverWriteResult(true, "source"),
+        };
+        var written = await RunSweepAsync(db, fs, writer);
+
+        Assert.Equal(1, written);
+        var evt = await db.LibraryWriteEvents.SingleAsync();
+        Assert.Null(evt.OldValue);
+        Assert.Equal("written", evt.NewValue);
+    }
+
+    [Fact]
+    public async Task ExecuteAsyncExitsCleanlyWhenCancelledDuringInitialDelay()
+    {
+        var fs = Fs("/dest/Artist/Album A");
+        await using var db = CreateDbContext();
+        var resolver = new CoverArtResolver(fs, new NoEmbeddedPictureReader());
+        var writer = new ScriptedCoverWriter();
+        var options = new MusicEnricherOptions
+        {
+            SourceDirectory = "/source",
+            DestinationDirectory = "/dest",
+            EnableExternalCoverArtFetch = true,
+        };
+        var service = new ExternalCoverArtSweepBackgroundService(
+            new FixedScopeFactory(db, fs, resolver, writer),
+            Microsoft.Extensions.Options.Options.Create(options),
+            NullLogger<ExternalCoverArtSweepBackgroundService>.Instance);
+
+        using var cts = new CancellationTokenSource();
+        await service.StartAsync(cts.Token);
+        await cts.CancelAsync();
+        await service.StopAsync(CancellationToken.None);
+
+        Assert.Empty(writer.Calls);
+    }
+
+    [Fact]
     public async Task RunSweepAsync_DoesNotEnumerateCoveredFolders_AndProbesEachMissingFolderOnce()
     {
         var files = new Dictionary<string, MockFileData>();

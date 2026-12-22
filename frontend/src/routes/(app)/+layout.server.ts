@@ -34,7 +34,7 @@ export const load: LayoutServerLoad = async ({ request, cookies, url, depends, u
     // pages full of empty or 403ing panels. Cosmetic only — the API enforces the real rules.
     const pathname = untrack(() => url.pathname);
     if (!isPathAllowedFor(pathname, probe.user)) {
-      throw redirect(303, APP_HOME);
+      redirect(303, APP_HOME);
     }
     return { user: probe.user };
   }
@@ -45,8 +45,8 @@ export const load: LayoutServerLoad = async ({ request, cookies, url, depends, u
     // remembered by the switcher survive an active-session expiry — the next login parks/dedupes
     // against them server-side.
     cookies.delete(SESSION_COOKIE, { path: '/' });
-    throw redirect(303, '/login');
+    redirect(303, '/login');
   }
 
-  throw error(503, "Couldn't reach MusicHoarder to check your session — you're still signed in.");
+  error(503, "Couldn't reach MusicHoarder to check your session — you're still signed in.");
 };

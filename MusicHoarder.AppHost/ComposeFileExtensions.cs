@@ -485,6 +485,9 @@ internal static class ComposeFileExtensions
         // indexed — the guard that stops a scan landing mid-copy from indexing a truncated file.
         api.Environment["MusicEnricher__AutoScanIntervalMinutes"] = "${AUTO_SCAN_INTERVAL_MINUTES:-15}";
         api.Environment["MusicEnricher__ScanSettleSeconds"] = "${SCAN_SETTLE_SECONDS:-60}";
+        // Disk for songs decoded for players that cannot play the file as it is. It is /data/stream-cache in
+        // the container layer: on the host's disk, and gone with the container, so it needs no volume.
+        api.Environment["MusicEnricher__StreamDecodeCacheMaxMegabytes"] = "${STREAM_CACHE_MAX_MB:-8192}";
     }
 
     /// <summary>
