@@ -68,8 +68,7 @@ const mockPage = {
 };
 
 const capturedAnnouncer: { options: SearchStatusAnnouncerOptions | null } = { options: null };
-const indexForSearchSpy = vi.fn();
-const filterBySearchSpy = vi.fn();
+const filterRowsBySearchSpy = vi.fn();
 const sortAlbumsSpy = vi.fn();
 
 vi.mock('$app/env', () => ({ browser: false, dev: false, building: false }));
@@ -99,13 +98,9 @@ vi.mock('#lib/search/match.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('#lib/search/match.ts')>();
   return {
     ...actual,
-    indexForSearch: (...args: Parameters<typeof actual.indexForSearch>) => {
-      indexForSearchSpy(...args);
-      return actual.indexForSearch(...args);
-    },
-    filterBySearch: (...args: Parameters<typeof actual.filterBySearch>) => {
-      filterBySearchSpy(...args);
-      return actual.filterBySearch(...args);
+    filterRowsBySearch: (...args: Parameters<typeof actual.filterRowsBySearch>) => {
+      filterRowsBySearchSpy(...args);
+      return actual.filterRowsBySearch(...args);
     }
   };
 });
@@ -126,20 +121,18 @@ const { default: LibraryAlbumsViewV2 } = await import('./LibraryAlbumsViewV2.sve
 describe('LibraryAlbumsViewV2 unified library root guards', () => {
   beforeEach(() => {
     capturedAnnouncer.options = null;
-    indexForSearchSpy.mockClear();
-    filterBySearchSpy.mockClear();
+    filterRowsBySearchSpy.mockClear();
     sortAlbumsSpy.mockClear();
     mockPage.url = new URL('http://localhost/library');
   });
 
-  it('disables the albums search announcer and skips album indexing/sorting on unified /library root', () => {
+  it('disables the albums search announcer and skips album filtering/sorting on unified /library root', () => {
     const { body } = render(LibraryAlbumsViewV2);
 
     expect(body).toContain('data-mock="your-library"');
     expect(capturedAnnouncer.options).not.toBeNull();
     expect(capturedAnnouncer.options?.enabled?.()).toBe(false);
-    expect(indexForSearchSpy).not.toHaveBeenCalled();
-    expect(filterBySearchSpy).not.toHaveBeenCalled();
+    expect(filterRowsBySearchSpy).not.toHaveBeenCalled();
     expect(sortAlbumsSpy).not.toHaveBeenCalled();
   });
 
@@ -150,8 +143,7 @@ describe('LibraryAlbumsViewV2 unified library root guards', () => {
     expect(body).not.toContain('data-mock="your-library"');
     expect(body).toContain('Discovery');
     expect(capturedAnnouncer.options?.enabled?.()).toBe(true);
-    expect(indexForSearchSpy).toHaveBeenCalled();
-    expect(filterBySearchSpy).toHaveBeenCalled();
+    expect(filterRowsBySearchSpy).toHaveBeenCalled();
     expect(sortAlbumsSpy).toHaveBeenCalled();
   });
 
