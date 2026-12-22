@@ -476,6 +476,21 @@ describe('DirectoryTreeRow accessible names and status text', () => {
     expect(source).toContain('{enrichLabel}');
   });
 
+  it('hides AlbumPage TriangleAlert and Clock icons with aria-hidden and renders sr-only labels', () => {
+    const source = readFileSync(
+      resolve(import.meta.dirname, 'file-browser/AlbumPage.svelte'),
+      'utf8'
+    );
+    expect(source).not.toMatch(/<TriangleAlert\b[^>]*\baria-label=/);
+    expect(source).not.toMatch(/<Clock\b[^>]*\baria-label=/);
+    expect(source).toMatch(
+      /<TriangleAlert\b[^>]*aria-hidden="true"[^>]*\/>\s*<span[\s\S]*?class="sr-only"[\s\S]*?>[\s\S]*?· Sources disagree on length<\/span\s*>/
+    );
+    expect(source).toMatch(
+      /<Clock\b[^>]*aria-hidden="true"[^>]*\/>\s*<span[\s\S]*?class="sr-only"[\s\S]*?>Duration<\/span\s*>/
+    );
+  });
+
   it('renders non-expandable leaf folders inside a div without a row button or aria-expanded, while keeping expandable folders as buttons', () => {
     const leafNode: DirectoryMatchNode = {
       ...sampleNode,

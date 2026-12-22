@@ -1,6 +1,6 @@
 // local/sideways-scroller, local/no-class-opacity, local/no-px-font-size, local/no-px-line-height,
 // local/no-tailwind-v3-utilities, local/no-substring-search, local/no-match-in-filter,
-// local/no-empty-state-load-error, local/no-color-only-inline-link,
+// local/no-empty-state-load-error, local/no-color-only-inline-link, local/no-bare-svg-aria-label,
 // local/no-unguarded-aria-controls, local/no-unlinked-aria-expanded, local/no-static-aria-expanded,
 // local/no-coarse-only-target-expansion, and local/no-generic-aria-label for the markup of .svelte
 // files, which oxlint's JS plugins never see (they get the <script> blocks only, and cannot report
@@ -598,6 +598,72 @@ function collectSearches(node, found) {
   return found;
 }
 
+export const bareSvgAriaLabelMessage =
+  'Do not pass `aria-label` or `aria-labelledby` to a Lucide icon or raw `<svg>` without an explicit `role` attribute (WCAG 2.2 SC 1.1.1 / SC 4.1.2). Prefer `aria-hidden="true"` paired with `<span class="sr-only">`, or add an explicit `role="img"` (WCAG 2.2 Technique ARIA6).';
+
+function isLucideImportSource(value) {
+  return (
+    typeof value === 'string' && (value === '@lucide/svelte' || value.startsWith('@lucide/svelte/'))
+  );
+}
+
+function collectLucideImports(ast) {
+  const names = new Set();
+  const namespaces = new Set();
+  for (const script of [ast.module, ast.instance]) {
+    for (const stmt of script?.content?.body ?? []) {
+      if (stmt.type !== 'ImportDeclaration' || stmt.importKind === 'type') continue;
+      if (!isLucideImportSource(stmt.source?.value)) continue;
+      for (const spec of stmt.specifiers ?? []) {
+        if (spec.importKind === 'type') continue;
+        if (spec.type === 'ImportSpecifier' || spec.type === 'ImportDefaultSpecifier') {
+          if (spec.local?.name) names.add(spec.local.name);
+        } else if (spec.type === 'ImportNamespaceSpecifier') {
+          if (spec.local?.name) namespaces.add(spec.local.name);
+        }
+      }
+    }
+  }
+  return { names, namespaces };
+}
+
+function isLucideOrSvg(node, lucideNames, lucideNamespaces) {
+  if (node.type === 'RegularElement' && node.name === 'svg') return true;
+  if (node.type !== 'Component' || typeof node.name !== 'string') return false;
+  if (lucideNames.has(node.name)) return true;
+  const dot = node.name.indexOf('.');
+  return dot !== -1 && lucideNamespaces.has(node.name.slice(0, dot));
+}
+
+/**
+ * Adds [start offset, message] for each imported Lucide icon or raw `<svg>` element that sets
+ * `aria-label` or `aria-labelledby` without an explicit `role` attribute (or spread attributes).
+ */
+function collectBareSvgAriaLabels(node, lucideNames, lucideNamespaces, found) {
+  if (Array.isArray(node)) {
+    for (const child of node) collectBareSvgAriaLabels(child, lucideNames, lucideNamespaces, found);
+    return found;
+  }
+  if (!node || typeof node !== 'object') return found;
+  if (isLucideOrSvg(node, lucideNames, lucideNamespaces)) {
+    const attrs = node.attributes ?? [];
+    const hasSpread = attrs.some((attr) => attr.type === 'SpreadAttribute');
+    const hasRole = attrs.some((attr) => attr.type === 'Attribute' && attr.name === 'role');
+    const ariaLabelAttr = attrs.find(
+      (attr) =>
+        attr.type === 'Attribute' && (attr.name === 'aria-label' || attr.name === 'aria-labelledby')
+    );
+    if (ariaLabelAttr && !hasRole && !hasSpread) {
+      found.push([node.start, `local(no-bare-svg-aria-label): ${bareSvgAriaLabelMessage}`]);
+    }
+  }
+  for (const [key, child] of Object.entries(node)) {
+    if (key === 'metadata' || key === 'parent') continue;
+    collectBareSvgAriaLabels(child, lucideNames, lucideNamespaces, found);
+  }
+  return found;
+}
+
 function lineColumn(source, offset) {
   const before = source.slice(0, offset);
   const line = before.split('\n').length;
@@ -621,6 +687,9 @@ export function checkSvelteMarkup(path, source) {
   const ariaControls = /\baria-controls\s*=/.test(source);
   const ariaExpanded = /\baria-expanded\s*=/.test(source);
   const genericAriaLabel = /\baria-label(?:ledby)?\s*=/.test(source);
+  const svgAriaLabel =
+    /\baria-label(?:ledby)?\s*=/.test(source) &&
+    (/<svg\b/.test(source) || /@lucide\/svelte/.test(source));
   if (
     !opacity &&
     !pxFontSize &&
@@ -633,10 +702,12 @@ export function checkSvelteMarkup(path, source) {
     !ariaControls &&
     !ariaExpanded &&
     !genericAriaLabel &&
+    !svgAriaLabel &&
     !/overflow-x-/.test(source)
   )
     return [];
-  const { fragment } = parse(source, { modern: true });
+  const ast = parse(source, { modern: true });
+  const { fragment } = ast;
   const problems = [];
   if (emptyStateError)
     for (const [start, message] of collectEmptyStateLoadErrors(fragment, [])) {
@@ -668,6 +739,13 @@ export function checkSvelteMarkup(path, source) {
       const [line, column] = lineColumn(source, start);
       problems.push(`${path}:${line}:${column}: ${message}`);
     }
+  if (svgAriaLabel) {
+    const { names, namespaces } = collectLucideImports(ast);
+    for (const [start, message] of collectBareSvgAriaLabels(fragment, names, namespaces, [])) {
+      const [line, column] = lineColumn(source, start);
+      problems.push(`${path}:${line}:${column}: ${message}`);
+    }
+  }
   if (search)
     for (const [start, message] of collectSearches(fragment, [])) {
       const [line, column] = lineColumn(source, start);

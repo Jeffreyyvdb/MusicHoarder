@@ -725,3 +725,53 @@ describe('no-generic-aria-label in .svelte markup', () => {
     expect(checkSvelteMarkup('ValidLabels.svelte', source)).toEqual([]);
   });
 });
+
+describe('no-bare-svg-aria-label in .svelte markup', () => {
+  it('flags bare aria-label and aria-labelledby on Lucide icons and raw <svg> elements', () => {
+    const source = [
+      '<script lang="ts">',
+      "  import { Clock, TriangleAlert as Warn } from '@lucide/svelte';",
+      "  import Search from '@lucide/svelte/icons/search';",
+      "  import * as Icons from '@lucide/svelte';",
+      '</script>',
+      '',
+      '<Clock aria-label="Duration" />',
+      '<Warn aria-labelledby="warn-id" />',
+      '<Search aria-label="Find track" />',
+      '<Icons.Heart aria-label="In favourites" />',
+      '<svg aria-label="Status" viewBox="0 0 16 16"></svg>',
+      '<svg aria-labelledby="svg-title" viewBox="0 0 16 16"></svg>'
+    ].join('\n');
+
+    const problems = checkSvelteMarkup('Icons.svelte', source);
+    expect(problems.map((p) => p.split(': ').slice(0, 2).join(': '))).toEqual([
+      'Icons.svelte:7:1: local(no-bare-svg-aria-label)',
+      'Icons.svelte:8:1: local(no-bare-svg-aria-label)',
+      'Icons.svelte:9:1: local(no-bare-svg-aria-label)',
+      'Icons.svelte:10:1: local(no-bare-svg-aria-label)',
+      'Icons.svelte:11:1: local(no-bare-svg-aria-label)',
+      'Icons.svelte:12:1: local(no-bare-svg-aria-label)'
+    ]);
+    expect(problems.every((p) => p.includes('role="img"') && p.includes('sr-only'))).toBe(true);
+  });
+
+  it('allows Lucide icons and raw <svg> with role="img", aria-hidden="true", spread props, and non-Lucide components', () => {
+    const source = [
+      '<script lang="ts">',
+      "  import { Clock, Heart, TriangleAlert } from '@lucide/svelte';",
+      "  import Spinner from './Spinner.svelte';",
+      '  const props = { role: "img" };',
+      '</script>',
+      '',
+      '<Heart role="img" aria-label="In favourites" />',
+      '<Clock aria-hidden="true" /><span class="sr-only">Duration</span>',
+      '<TriangleAlert aria-label="Sources disagree" {...props} />',
+      '<svg role="img" aria-label="Waveform" viewBox="0 0 16 16"></svg>',
+      '<svg aria-hidden="true" viewBox="0 0 16 16"></svg>',
+      '<svg aria-label="Custom" {...props}></svg>',
+      '<Spinner aria-label="Loading" />'
+    ].join('\n');
+
+    expect(checkSvelteMarkup('ValidIcons.svelte', source)).toEqual([]);
+  });
+});
