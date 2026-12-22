@@ -136,3 +136,25 @@ export function canTriggerCharacterShortcut(
 
   return true;
 }
+
+type NavigatorWithUserAgentData = Navigator & {
+  userAgentData?: {
+    platform?: string;
+  };
+};
+
+const APPLE_UADATA_PLATFORM = /mac|ios|iphone|ipad|ipod/i;
+const APPLE_USER_AGENT = /\b(Macintosh|Mac OS X|iPhone|iPad|iPod)\b/i;
+
+/**
+ * True when the current client is an Apple platform (macOS, iOS, or iPadOS) so shortcut hints can
+ * show `⌘` instead of `Ctrl`. Prefers `navigator.userAgentData.platform` when available and
+ * non-empty, falling back to `navigator.userAgent` (which also covers Safari, Firefox, and iPadOS
+ * desktop-mode user agents reporting `Macintosh`). Returns `false` during SSR.
+ */
+export function isApplePlatform(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const platform = (navigator as NavigatorWithUserAgentData).userAgentData?.platform?.trim();
+  if (platform) return APPLE_UADATA_PLATFORM.test(platform);
+  return APPLE_USER_AGENT.test(navigator.userAgent ?? '');
+}

@@ -90,11 +90,6 @@ export function pipelineActivityMilestoneAnnouncement(
   return `${activities.length} pipeline updates, latest: ${label} ${detail}`;
 }
 
-export function discoverSearchAnnouncement(query: string, count: number): string {
-  if (count === 0) return `No playlists match "${query}".`;
-  return `${count} ${count === 1 ? 'playlist' : 'playlists'} matching "${query}".`;
-}
-
 export function wishlistFilterAnnouncement(
   filterLabel: string,
   isAll: boolean,

@@ -70,7 +70,6 @@
       error = null;
     } catch (e) {
       if (destroyed) return;
-      overview = null;
       error = e instanceof Error ? e.message : 'Failed to load album quality overview';
     } finally {
       if (!destroyed) loading = false;
@@ -198,7 +197,7 @@
         unavailable={gradeUnavailable}
       />
 
-      {#if error}
+      {#if error && (!overview || lib === undefined)}
         <LoadErrorState
           variant="row"
           title="Couldn't load album grades"
@@ -206,7 +205,7 @@
           onRetry={load}
           retrying={loading}
         />
-      {:else if loading}
+      {:else if loading && (!overview || lib === undefined)}
         <SkeletonRegion label="Loading album grades…" announceChannel="album-quality-loading">
           <GroupedList.Section>
             {#each Array(5) as _, i (i)}
@@ -222,6 +221,15 @@
           No album grades yet.
         </p>
       {:else}
+        {#if error}
+          <LoadErrorState
+            variant="banner"
+            title="Couldn't refresh album grades"
+            detail={error}
+            onRetry={load}
+            retrying={loading}
+          />
+        {/if}
         <!-- Rollup: value rows on a phone, a strip of six figures on a desktop. -->
         <GroupedList.Section headingLevel={2} header="Summary">
           <div class="md:hidden">
