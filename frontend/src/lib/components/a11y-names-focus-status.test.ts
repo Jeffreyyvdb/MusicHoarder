@@ -542,11 +542,10 @@ describe('Semantic ARIA patterns across catalog, settings, and Spotify component
     );
   });
 
-  it('CatalogAlbumPage, CatalogArtistPage, and YourLibraryV2 use role="status" with sr-only loading text', () => {
+  it('CatalogAlbumPage and CatalogArtistPage use role="status" with sr-only loading text, and YourLibraryV2 uses SkeletonRegion', () => {
     const cases = [
       { file: 'catalog/CatalogAlbumPage.svelte', label: 'Loading album' },
-      { file: 'catalog/CatalogArtistPage.svelte', label: 'Loading artist' },
-      { file: 'v2/YourLibraryV2.svelte', label: 'Loading library' }
+      { file: 'catalog/CatalogArtistPage.svelte', label: 'Loading artist' }
     ];
 
     for (const { file, label } of cases) {
@@ -555,6 +554,14 @@ describe('Semantic ARIA patterns across catalog, settings, and Spotify component
       expect(source).toContain('role="status"');
       expect(source).toContain(`<span class="sr-only">${label}</span>`);
     }
+
+    const yourLibrary = readFileSync(
+      resolve(import.meta.dirname, 'v2/YourLibraryV2.svelte'),
+      'utf8'
+    );
+    expect(yourLibrary).not.toContain('aria-label="Loading library"');
+    expect(yourLibrary).not.toContain('aria-busy="true"');
+    expect(yourLibrary).toContain('<SkeletonRegion');
   });
 
   it('InstanceSettingsCard and YouTubeCookiesCard use the shared Spinner primitive instead of raw aria-labeled Loader2', () => {

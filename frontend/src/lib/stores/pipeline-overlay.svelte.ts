@@ -409,9 +409,6 @@ export const pipelineOverlay = {
       build: ratePerSec('built')
     };
   },
-  get overallRate() {
-    return overallRate();
-  },
   /** Sum of per-stage counters — matches the design's headline "processed" feel. */
   get processed() {
     return processedTotal();

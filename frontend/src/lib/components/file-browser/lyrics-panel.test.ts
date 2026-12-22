@@ -1,13 +1,16 @@
 import { render } from 'svelte/server';
 import { describe, expect, it, vi } from 'vitest';
-import { createLyricsDoc } from '#lib/lyrics/lyrics-doc.svelte.ts';
+import { ApiError } from '#lib/api-client.ts';
+import { createLyricsDoc, type LyricsDocApi } from '#lib/lyrics/lyrics-doc.svelte.ts';
 import { mediaFocusRingInsetClass } from '#lib/utils.ts';
 
+const mockPageState = {
+  url: new URL('http://localhost/'),
+  data: { user: null as { isAdmin: boolean } | null }
+};
+
 vi.mock('$app/state', () => ({
-  page: {
-    url: new URL('http://localhost/'),
-    data: { user: null }
-  }
+  page: mockPageState
 }));
 
 const { default: LyricsPanel } = await import('./LyricsPanel.svelte');
@@ -128,5 +131,75 @@ describe('LyricsPanel', () => {
     expect(line(1)).not.toContain('tabindex');
     expect(line(2)).toContain('role="button"');
     expect(body).not.toContain('mh:untimed-lines');
+  });
+
+  it('renders an inline destructive error and Try again label on retryable recheck failure', async () => {
+    mockPageState.data.user = { isAdmin: true };
+    try {
+      const doc = createLyricsDoc({
+        songId: () => 5,
+        synced: () => undefined,
+        plain: () => undefined,
+        hasSynced: () => false,
+        hasPlain: () => false,
+        status: () => 'NotFound',
+        fetchable: false,
+        api: {
+          fetchTrackLyrics: vi.fn(),
+          verifyLyricsTiming: vi.fn(),
+          recheckSongLyrics: vi.fn(async () => {
+            throw new ApiError('Server error', null, 500);
+          }) as LyricsDocApi['recheckSongLyrics']
+        }
+      });
+      doc.syncToSong();
+      await doc.recheck();
+
+      const { body } = render(LyricsPanel, {
+        props: { songId: 5, doc, variant: 'theater' }
+      });
+      expect(body).toContain('text-destructive-text');
+      expect(body).toContain('Could not search for lyrics right now.');
+      expect(body).toContain('Try again');
+      expect(body).not.toContain('No lyrics were added or updated.');
+    } finally {
+      mockPageState.data.user = null;
+    }
+  });
+
+  it('renders the server reason without Try again label on non-retryable 422 recheck failure', async () => {
+    mockPageState.data.user = { isAdmin: true };
+    try {
+      const reason = 'Track is marked instrumental — LRCLIB has nothing to add.';
+      const doc = createLyricsDoc({
+        songId: () => 6,
+        synced: () => undefined,
+        plain: () => SAMPLE_PLAIN_LYRICS,
+        hasSynced: () => false,
+        hasPlain: () => true,
+        status: () => 'Fetched',
+        fetchable: false,
+        api: {
+          fetchTrackLyrics: vi.fn(),
+          verifyLyricsTiming: vi.fn(),
+          recheckSongLyrics: vi.fn(async () => {
+            throw new ApiError(reason, null, 422);
+          }) as LyricsDocApi['recheckSongLyrics']
+        }
+      });
+      doc.syncToSong();
+      await doc.recheck();
+
+      const { body } = render(LyricsPanel, {
+        props: { songId: 6, doc, variant: 'theater' }
+      });
+      expect(body).toContain('text-destructive-text');
+      expect(body).toContain(reason);
+      expect(body).toContain('Look for synced lyrics');
+      expect(body).not.toContain('Try again');
+      expect(body).not.toContain('No lyrics were added or updated.');
+    } finally {
+      mockPageState.data.user = null;
+    }
   });
 });

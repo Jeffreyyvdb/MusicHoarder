@@ -177,6 +177,37 @@
           {@render avatar(name, user.email, 'size-7 text-nav-xs')}
         </button>
       {/snippet}
+      {#snippet error(retry, info)}
+        <div class={cn('inline-flex items-center gap-1.5', className)}>
+          {#if info.isChunkError}
+            <button
+              type="button"
+              onclick={info.reload}
+              title="A newer version of MusicHoarder may be available"
+              class="border-border bg-secondary text-secondary-foreground hover:bg-accent focus-visible:ring-ring inline-flex h-7 shrink-0 items-center rounded-full border px-2.5 text-xs font-medium focus-visible:ring-2 focus-visible:outline-hidden"
+            >
+              Reload app
+            </button>
+          {/if}
+          <button
+            bind:this={triggerEl}
+            type="button"
+            aria-label={label}
+            aria-haspopup="menu"
+            aria-expanded={open}
+            title={info.isChunkError
+              ? 'Account menu failed to load — click to retry or reload the app'
+              : 'Account menu failed to load — click to retry'}
+            onclick={() => {
+              open = true;
+              retry();
+            }}
+            class="focus-visible:ring-ring grid size-8 shrink-0 place-items-center rounded-full focus-visible:ring-2 focus-visible:outline-hidden"
+          >
+            {@render avatar(name, user.email, 'size-7 text-nav-xs')}
+          </button>
+        </div>
+      {/snippet}
     </LazyOverlay>
   {/if}
 
