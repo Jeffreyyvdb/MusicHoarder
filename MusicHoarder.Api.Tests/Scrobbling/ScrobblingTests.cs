@@ -286,6 +286,69 @@ public class ScrobblingTests
     }
 
     [Fact]
+    public async Task OutboxProcessor_OneAccountsBrokenDelivery_DoesNotHoldUpOrRepeatTheOthers()
+    {
+        var dbName = Guid.NewGuid().ToString("N");
+        var t0 = new DateTime(2026, 6, 1, 12, 0, 0, DateTimeKind.Utc);
+        var users = new[] { MakeUser(Guid.NewGuid()), MakeUser(Guid.NewGuid()), MakeUser(Guid.NewGuid()) };
+        string[] tokens = ["first", "broken", "last"];
+
+        await using var db = CreateDb(dbName, users[0]);
+        for (var i = 0; i < users.Length; i++)
+        {
+            db.UserScrobbleSettings.Add(new UserScrobbleSettings { OwnerUserId = users[i].Id, ListenBrainzToken = tokens[i] });
+            db.ScrobbleOutboxItems.Add(new ScrobbleOutboxItem
+            {
+                UserId = users[i].Id,
+                Provider = ScrobbleProvider.ListenBrainz,
+                SongId = 1,
+                Title = "Track",
+                Artist = "Artist",
+                PlayedAtUtc = t0.AddSeconds(i),
+                Status = ScrobbleDeliveryStatus.Pending,
+                NextAttemptAtUtc = t0,
+                CreatedAtUtc = t0,
+            });
+        }
+        await db.SaveChangesAsync();
+
+        var client = new StubListenBrainzClient(ScrobbleDeliveryOutcome.Ok(), throwsForToken: "broken");
+        var processor = new ScrobbleOutboxProcessor(db, new StubLastFmClient(ScrobbleDeliveryOutcome.Ok()), client, NullLogger<ScrobbleOutboxProcessor>.Instance);
+        await processor.ProcessDueBatchAsync(t0.AddSeconds(10));
+        await processor.ProcessDueBatchAsync(t0.AddSeconds(11));
+
+        Assert.Equal(["first", "broken", "last"], client.SentTokens);
+        var items = await db.ScrobbleOutboxItems.IgnoreQueryFilters().AsNoTracking().OrderBy(i => i.PlayedAtUtc).ToListAsync();
+        Assert.Equal(
+            [ScrobbleDeliveryStatus.Delivered, ScrobbleDeliveryStatus.Pending, ScrobbleDeliveryStatus.Delivered],
+            items.Select(i => i.Status));
+        Assert.Equal(1, items[1].AttemptCount);
+    }
+
+    [Theory]
+    [InlineData(UserRole.Member, "http://10.0.0.5:8080", "token", false)]
+    [InlineData(UserRole.Member, null, "token", true)]
+    [InlineData(UserRole.Admin, "http://10.0.0.5:8080", "token", true)]
+    [InlineData(UserRole.Admin, null, "to\nken", false)]
+    public async Task ListenBrainz_OnlyAnAdminPicksTheServer_AndBrokenTokensAreRefused(
+        UserRole role, string? baseUrl, string token, bool accepted)
+    {
+        var user = new FixedCurrentUserAccessor(MakeUser(role: role));
+        await using var db = CreateDb(Guid.NewGuid().ToString("N"), user.User!);
+        var lastFm = new StaticOptionsMonitor<LastFmOptions>(new LastFmOptions());
+
+        var tested = await ScrobblingEndpoints.TestListenBrainz(
+            new TestListenBrainzRequest(baseUrl, token), db, user, new StubListenBrainzClient(ScrobbleDeliveryOutcome.Ok()), default);
+        var saved = await ScrobblingEndpoints.SaveListenBrainz(
+            new SaveListenBrainzRequest(baseUrl, token), db, user, lastFm, default);
+
+        var expected = accepted ? 200 : 400;
+        Assert.Equal(expected, Assert.IsAssignableFrom<IStatusCodeHttpResult>(tested).StatusCode);
+        Assert.Equal(expected, Assert.IsAssignableFrom<IStatusCodeHttpResult>(saved).StatusCode);
+        Assert.Equal(accepted, await db.UserScrobbleSettings.AnyAsync());
+    }
+
+    [Fact]
     public async Task DisconnectingProvider_ClearsCredentialsAndCancelsOnlyThatProvidersPendingRows()
     {
         var dbName = Guid.NewGuid().ToString("N");
@@ -506,15 +569,22 @@ public class ScrobblingTests
             Task.FromResult(scrobbleOutcome);
     }
 
-    private sealed class StubListenBrainzClient(ScrobbleDeliveryOutcome outcome) : IListenBrainzScrobbleClient
+    private sealed class StubListenBrainzClient(ScrobbleDeliveryOutcome outcome, string? throwsForToken = null) : IListenBrainzScrobbleClient
     {
+        public List<string> SentTokens { get; } = [];
+
         public Task<ScrobbleConnectionTestResult> ValidateTokenAsync(string baseUrl, string token, CancellationToken ct) =>
             Task.FromResult(new ScrobbleConnectionTestResult(true, "alex_lb", null));
 
         public Task<ScrobbleDeliveryOutcome> UpdateNowPlayingAsync(string baseUrl, string token, ScrobbleTrackPayload track, CancellationToken ct) =>
             Task.FromResult(outcome);
 
-        public Task<ScrobbleDeliveryOutcome> ScrobbleAsync(string baseUrl, string token, ScrobbleTrackPayload track, DateTime playedAtUtc, CancellationToken ct) =>
-            Task.FromResult(outcome);
+        public Task<ScrobbleDeliveryOutcome> ScrobbleAsync(string baseUrl, string token, ScrobbleTrackPayload track, DateTime playedAtUtc, CancellationToken ct)
+        {
+            SentTokens.Add(token);
+            return token == throwsForToken
+                ? throw new FormatException("The format of the value is invalid.")
+                : Task.FromResult(outcome);
+        }
     }
 }

@@ -395,20 +395,22 @@
       </div>
 
       <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <div class="flex flex-col gap-1">
-          <label for="lb-server-url" class="text-subheadline text-muted-foreground md:text-xs">
-            Server URL
-          </label>
-          <Input
-            id="lb-server-url"
-            type="url"
-            class="font-mono text-xs md:text-xs"
-            placeholder={DEFAULT_LB_URL}
-            bind:value={lbBaseUrl}
-            oninput={() => (lbFeedback = null)}
-            disabled={lbSaving || lbTesting}
-          />
-        </div>
+        {#if admin}
+          <div class="flex flex-col gap-1">
+            <label for="lb-server-url" class="text-subheadline text-muted-foreground md:text-xs">
+              Server URL
+            </label>
+            <Input
+              id="lb-server-url"
+              type="url"
+              class="font-mono text-xs md:text-xs"
+              placeholder={DEFAULT_LB_URL}
+              bind:value={lbBaseUrl}
+              oninput={() => (lbFeedback = null)}
+              disabled={lbSaving || lbTesting}
+            />
+          </div>
+        {/if}
         <div class="flex flex-col gap-1">
           <label for="lb-user-token" class="text-subheadline text-muted-foreground md:text-xs">
             User token

@@ -90,85 +90,106 @@ public sealed class ScrobbleOutboxProcessor(
         foreach (var item in dueItems)
         {
             ct.ThrowIfCancellationRequested();
-
-            if (!settingsByUser.TryGetValue(item.UserId, out var settings))
-            {
-                item.Status = ScrobbleDeliveryStatus.Cancelled;
-                item.SetError("Provider disconnected.");
-                continue;
-            }
-
-            ScrobbleDeliveryOutcome outcome;
-            var payload = ScrobbleTrackPayload.From(item);
-
-            if (item.Provider == ScrobbleProvider.LastFm)
-            {
-                if (!settings.IsLastFmConnected)
-                {
-                    item.Status = ScrobbleDeliveryStatus.Cancelled;
-                    item.SetError("Last.fm disconnected.");
-                    continue;
-                }
-                outcome = await lastFm.ScrobbleAsync(settings.LastFmSessionKey!, payload, item.PlayedAtUtc, ct);
-            }
-            else if (item.Provider == ScrobbleProvider.ListenBrainz)
-            {
-                if (!settings.IsListenBrainzConnected)
-                {
-                    item.Status = ScrobbleDeliveryStatus.Cancelled;
-                    item.SetError("ListenBrainz disconnected.");
-                    continue;
-                }
-                outcome = await listenBrainz.ScrobbleAsync(
-                    settings.EffectiveListenBrainzBaseUrl, settings.ListenBrainzToken!, payload, item.PlayedAtUtc, ct);
-            }
-            else
-            {
-                item.Status = ScrobbleDeliveryStatus.Failed;
-                item.SetError($"Unknown provider: {item.Provider}");
-                continue;
-            }
-
-            item.AttemptCount++;
-
-            switch (outcome.Kind)
-            {
-                case ScrobbleDeliveryOutcomeKind.Delivered:
-                    item.Status = ScrobbleDeliveryStatus.Delivered;
-                    item.DeliveredAtUtc = nowUtc;
-                    item.LastError = null;
-                    break;
-
-                case ScrobbleDeliveryOutcomeKind.TransientFailure:
-                    item.SetError(outcome.ErrorMessage ?? "Transient delivery error.");
-                    if (item.AttemptCount >= MaxAttempts)
-                    {
-                        item.Status = ScrobbleDeliveryStatus.Failed;
-                        logger.LogWarning(
-                            "Scrobble {OutboxId} ({Provider}) permanently failed after {Attempts} attempts: {Error}",
-                            item.Id, item.Provider, item.AttemptCount, item.LastError);
-                    }
-                    else
-                    {
-                        var backoff = ComputeBackoff(item.AttemptCount, outcome.RetryAfter);
-                        item.NextAttemptAtUtc = nowUtc + backoff;
-                        logger.LogInformation(
-                            "Scrobble {OutboxId} ({Provider}) retry {Attempt}/{Max} scheduled in {DelaySeconds}s: {Error}",
-                            item.Id, item.Provider, item.AttemptCount, MaxAttempts, (int)backoff.TotalSeconds, item.LastError);
-                    }
-                    break;
-
-                case ScrobbleDeliveryOutcomeKind.PermanentFailure:
-                    item.Status = ScrobbleDeliveryStatus.Failed;
-                    item.SetError(outcome.ErrorMessage ?? "Permanent delivery error.");
-                    logger.LogWarning(
-                        "Scrobble {OutboxId} ({Provider}) permanently rejected: {Error}",
-                        item.Id, item.Provider, item.LastError);
-                    break;
-            }
+            await DeliverAsync(item, settingsByUser.GetValueOrDefault(item.UserId), nowUtc, ct);
+            // Per item: a later failure must not undo, and so re-send, what was already delivered.
+            await db.SaveChangesAsync(ct);
         }
 
-        await db.SaveChangesAsync(ct);
         return dueItems.Count;
+    }
+
+    private async Task DeliverAsync(
+        ScrobbleOutboxItem item, UserScrobbleSettings? settings, DateTime nowUtc, CancellationToken ct)
+    {
+        if (settings is null)
+        {
+            item.Status = ScrobbleDeliveryStatus.Cancelled;
+            item.SetError("Provider disconnected.");
+            return;
+        }
+
+        ScrobbleDeliveryOutcome outcome;
+        var payload = ScrobbleTrackPayload.From(item);
+
+        if (item.Provider == ScrobbleProvider.LastFm)
+        {
+            if (!settings.IsLastFmConnected)
+            {
+                item.Status = ScrobbleDeliveryStatus.Cancelled;
+                item.SetError("Last.fm disconnected.");
+                return;
+            }
+            outcome = await SendAsync(item, () => lastFm.ScrobbleAsync(settings.LastFmSessionKey!, payload, item.PlayedAtUtc, ct), ct);
+        }
+        else if (item.Provider == ScrobbleProvider.ListenBrainz)
+        {
+            if (!settings.IsListenBrainzConnected)
+            {
+                item.Status = ScrobbleDeliveryStatus.Cancelled;
+                item.SetError("ListenBrainz disconnected.");
+                return;
+            }
+            outcome = await SendAsync(item, () => listenBrainz.ScrobbleAsync(
+                settings.EffectiveListenBrainzBaseUrl, settings.ListenBrainzToken!, payload, item.PlayedAtUtc, ct), ct);
+        }
+        else
+        {
+            item.Status = ScrobbleDeliveryStatus.Failed;
+            item.SetError($"Unknown provider: {item.Provider}");
+            return;
+        }
+
+        item.AttemptCount++;
+
+        switch (outcome.Kind)
+        {
+            case ScrobbleDeliveryOutcomeKind.Delivered:
+                item.Status = ScrobbleDeliveryStatus.Delivered;
+                item.DeliveredAtUtc = nowUtc;
+                item.LastError = null;
+                break;
+
+            case ScrobbleDeliveryOutcomeKind.TransientFailure:
+                item.SetError(outcome.ErrorMessage ?? "Transient delivery error.");
+                if (item.AttemptCount >= MaxAttempts)
+                {
+                    item.Status = ScrobbleDeliveryStatus.Failed;
+                    logger.LogWarning(
+                        "Scrobble {OutboxId} ({Provider}) permanently failed after {Attempts} attempts: {Error}",
+                        item.Id, item.Provider, item.AttemptCount, item.LastError);
+                }
+                else
+                {
+                    var backoff = ComputeBackoff(item.AttemptCount, outcome.RetryAfter);
+                    item.NextAttemptAtUtc = nowUtc + backoff;
+                    logger.LogInformation(
+                        "Scrobble {OutboxId} ({Provider}) retry {Attempt}/{Max} scheduled in {DelaySeconds}s: {Error}",
+                        item.Id, item.Provider, item.AttemptCount, MaxAttempts, (int)backoff.TotalSeconds, item.LastError);
+                }
+                break;
+
+            case ScrobbleDeliveryOutcomeKind.PermanentFailure:
+                item.Status = ScrobbleDeliveryStatus.Failed;
+                item.SetError(outcome.ErrorMessage ?? "Permanent delivery error.");
+                logger.LogWarning(
+                    "Scrobble {OutboxId} ({Provider}) permanently rejected: {Error}",
+                    item.Id, item.Provider, item.LastError);
+                break;
+        }
+    }
+
+    /// <summary>A client that throws counts as a failed attempt, so one bad row cannot hold up the rest.</summary>
+    private async Task<ScrobbleDeliveryOutcome> SendAsync(
+        ScrobbleOutboxItem item, Func<Task<ScrobbleDeliveryOutcome>> send, CancellationToken ct)
+    {
+        try
+        {
+            return await send();
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "Scrobble {OutboxId} ({Provider}) could not be sent", item.Id, item.Provider);
+            return ScrobbleDeliveryOutcome.Transient("Unexpected delivery error.");
+        }
     }
 }

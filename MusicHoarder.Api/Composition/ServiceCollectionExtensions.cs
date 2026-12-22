@@ -485,7 +485,7 @@ public static class ServiceCollectionExtensions
             SingletonHttpClientFactory.Create(timeout: TimeSpan.FromSeconds(15)),
             sp.GetRequiredService<IOptionsMonitor<LastFmOptions>>()));
         services.AddSingleton<IListenBrainzScrobbleClient>(_ => new ListenBrainzScrobbleClient(
-            SingletonHttpClientFactory.Create(timeout: TimeSpan.FromSeconds(15))));
+            SingletonHttpClientFactory.Create(timeout: TimeSpan.FromSeconds(15), allowAutoRedirect: false)));
         services.AddSingleton<ScrobbleWakeSignal>();
         services.AddScoped<ScrobbleOutboxProcessor>();
         services.AddHostedService<ScrobbleDeliveryBackgroundService>();

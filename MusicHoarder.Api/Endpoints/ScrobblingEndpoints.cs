@@ -229,6 +229,10 @@ public static class ScrobblingEndpoints
 
         if (!ListenBrainzScrobbleClient.TryNormalizeBaseUrl(body.BaseUrl, out var normalizedUrl, out var urlError))
             return Results.BadRequest(new { message = urlError });
+        if (!MayUseServer(currentUser, normalizedUrl))
+            return Results.BadRequest(new { message = CustomServerRefused });
+        if (HasControlCharacters(body.Token))
+            return Results.BadRequest(new { message = InvalidToken });
 
         var settings = await GetOrCreateSettingsAsync(db, currentUser.UserId, ct);
         var hasNewToken = !string.IsNullOrWhiteSpace(body.Token);
@@ -263,12 +267,29 @@ public static class ScrobblingEndpoints
         return Results.Ok(await BuildStatusAsync(db, lastFmOptions.CurrentValue, ct));
     }
 
+    private const string CustomServerRefused = "Only an admin can use a different ListenBrainz server.";
+    private const string InvalidToken = "The ListenBrainz token contains invalid characters.";
+
+    /// <summary>
+    /// The API itself calls this address, from inside the instance's network, and reports what came
+    /// back. So only an admin chooses it: a member could otherwise probe internal services.
+    /// </summary>
+    private static bool MayUseServer(ICurrentUserAccessor currentUser, string normalizedUrl) =>
+        currentUser.User?.IsAdmin == true
+        || string.Equals(normalizedUrl, UserScrobbleSettings.DefaultListenBrainzBaseUrl, StringComparison.OrdinalIgnoreCase);
+
+    private static bool HasControlCharacters(string? token) => token?.Trim().Any(char.IsControl) == true;
+
     internal static async Task<IResult> TestListenBrainz(
         TestListenBrainzRequest? body,
         MusicHoarderDbContext db,
+        ICurrentUserAccessor currentUser,
         IListenBrainzScrobbleClient listenBrainz,
         CancellationToken ct)
     {
+        if (HasControlCharacters(body?.Token))
+            return Results.BadRequest(new { ok = false, error = InvalidToken });
+
         var settings = await db.UserScrobbleSettings.FirstOrDefaultAsync(ct);
         var hasDraftToken = !string.IsNullOrWhiteSpace(body?.Token);
         var hasDraftUrl = body?.BaseUrl is not null;
@@ -283,6 +304,9 @@ public static class ScrobblingEndpoints
         {
             effectiveUrl = settings?.EffectiveListenBrainzBaseUrl ?? UserScrobbleSettings.DefaultListenBrainzBaseUrl;
         }
+
+        if (!MayUseServer(currentUser, effectiveUrl))
+            return Results.BadRequest(new { ok = false, error = CustomServerRefused });
 
         string effectiveToken;
         var usingSavedToken = !hasDraftToken;
