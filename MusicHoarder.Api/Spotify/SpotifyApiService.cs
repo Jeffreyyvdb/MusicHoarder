@@ -280,57 +280,19 @@ public class SpotifyApiService(
 
     private static SpotifyTrackItem? ParseTrackObject(JsonElement track, DateTime addedAt)
     {
-        if (track.ValueKind == JsonValueKind.Null)
+        var parsed = SpotifyCatalogJson.ParseTrack(track);
+        if (parsed is null)
             return null;
 
-        var id = track.TryGetProperty("id", out var idProp) && idProp.ValueKind == JsonValueKind.String
-            ? idProp.GetString() ?? ""
-            : "";
-
-        if (string.IsNullOrEmpty(id))
-            return null;
-
-        var name = track.TryGetProperty("name", out var nameProp) && nameProp.ValueKind == JsonValueKind.String
-            ? nameProp.GetString() ?? ""
-            : "";
-
-        var durationMs = track.TryGetProperty("duration_ms", out var durProp)
-            ? durProp.GetInt32()
-            : 0;
-
-        var artist = "";
-        if (track.TryGetProperty("artists", out var artists) && artists.ValueKind == JsonValueKind.Array)
-        {
-            var artistNames = new List<string>();
-            foreach (var a in artists.EnumerateArray())
-            {
-                if (a.TryGetProperty("name", out var an) && an.ValueKind == JsonValueKind.String)
-                    artistNames.Add(an.GetString()!);
-            }
-            artist = string.Join(", ", artistNames);
-        }
-
-        var album = "";
-        string? albumArt = null;
-        if (track.TryGetProperty("album", out var albumObj) && albumObj.ValueKind == JsonValueKind.Object)
-        {
-            if (albumObj.TryGetProperty("name", out var albumName) && albumName.ValueKind == JsonValueKind.String)
-                album = albumName.GetString() ?? "";
-
-            if (albumObj.TryGetProperty("images", out var images) && images.ValueKind == JsonValueKind.Array && images.GetArrayLength() > 0)
-            {
-                var firstImage = images[0];
-                if (firstImage.TryGetProperty("url", out var imgUrl) && imgUrl.ValueKind == JsonValueKind.String)
-                    albumArt = imgUrl.GetString();
-            }
-        }
-
-        string? isrc = null;
-        if (track.TryGetProperty("external_ids", out var externalIds) && externalIds.ValueKind == JsonValueKind.Object
-            && externalIds.TryGetProperty("isrc", out var isrcProp) && isrcProp.ValueKind == JsonValueKind.String)
-            isrc = isrcProp.GetString();
-
-        return new SpotifyTrackItem(id, name, artist, album, albumArt, durationMs, addedAt, isrc);
+        return new SpotifyTrackItem(
+            parsed.Id,
+            parsed.Title,
+            parsed.Artist,
+            parsed.AlbumName,
+            parsed.AlbumArtUrl,
+            parsed.DurationMs,
+            addedAt,
+            parsed.Isrc);
     }
 
     private static SpotifyPlaylistItem ParsePlaylist(JsonElement item)
