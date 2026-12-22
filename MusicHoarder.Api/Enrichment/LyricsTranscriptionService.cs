@@ -47,6 +47,12 @@ public sealed class TranscriptionRateLimitedException(string message, TimeSpan? 
     public TimeSpan? RetryAfter { get; } = retryAfter;
 }
 
+/// <summary>What a speech-to-text model heard.</summary>
+/// <param name="Words">Every word it timed, blank ones included: their times still mark where a line ends.</param>
+/// <param name="Segments">Whisper's coarse segments, for when it timed no words; empty from other models.</param>
+public sealed record Transcript(
+    string Model, string? Text, IReadOnlyList<TimedWord> Words, IReadOnlyList<TranscriptSegment> Segments);
+
 public interface ILyricsTranscriptionService
 {
     /// <summary>True when a key + base URL are configured (the transcribe endpoint 503s otherwise).</summary>
@@ -107,7 +113,8 @@ public sealed class LyricsTranscriptionService(
     IOptionsMonitor<LyricsTranscriptionOptions> options,
     IOptions<MusicEnricherOptions> enricherOptions,
     ILogger<LyricsTranscriptionService> logger,
-    IProviderRegistry? providerRegistry = null) : ILyricsTranscriptionService
+    IProviderRegistry? providerRegistry = null,
+    GeminiTranscriptionClient? gemini = null) : ILyricsTranscriptionService
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -148,9 +155,12 @@ public sealed class LyricsTranscriptionService(
             // that coin-flip at the source.
             var (referenceText, referenceLrclibId) = await ResolveReferenceLyricsAsync(song, ct);
 
-            var response = await UploadWithRetryAsync(tempMp3, opts, referenceText, beforeRetry, ct);
-            var words = ToTimedWords(response.Words);
-            var transcriptText = NullIfBlank(response.Text);
+            // The run is on the audio meter either way. Gemini has no share of Whisper's allowance, but counting
+            // it there keeps what the background may send to a paid service bounded.
+            var heard = referenceText is null && gemini is not null ? await gemini.TryTranscribeAsync(tempMp3, ct) : null;
+            heard ??= ToTranscript(await UploadWithRetryAsync(tempMp3, opts, referenceText, beforeRetry, ct), opts.Model);
+            var words = WithoutBlanks(heard.Words);
+            var transcriptText = NullIfBlank(heard.Text);
 
             var refLines = LrcBuilder.SplitReferenceLines(referenceText);
             List<(double Start, string Text)>? lines = null;
@@ -194,8 +204,8 @@ public sealed class LyricsTranscriptionService(
             }
 
             // Fallback: deterministic pause/word-cap split, then coarse Whisper segments.
-            lines ??= LrcBuilder.BuildLinesFromWords(ToLineBuildWords(response.Words), opts.LineSplitPauseSeconds, opts.LineSplitMaxWords)
-                      ?? LrcBuilder.BuildLinesFromSegments(ToTranscriptSegments(response.Segments));
+            lines ??= LrcBuilder.BuildLinesFromWords(heard.Words, opts.LineSplitPauseSeconds, opts.LineSplitMaxWords)
+                      ?? LrcBuilder.BuildLinesFromSegments(heard.Segments);
 
             // Identical repeated lines (e.g. a "baby baby baby" hook) sometimes collapse onto one
             // timestamp during alignment — spread such runs evenly across their gap.
@@ -205,7 +215,7 @@ public sealed class LyricsTranscriptionService(
             var synced = lines is { Count: > 0 } ? LrcBuilder.Format(lines) : null;
             var plain = NullIfBlank(referenceText) ?? transcriptText;
             var lineTiming = TimeOfficialLines(song, words);
-            return new TranscriptionResult(synced, plain, opts.Model, alignedToReference, referenceLrclibId, lineTiming);
+            return new TranscriptionResult(synced, plain, heard.Model, alignedToReference, referenceLrclibId, lineTiming);
         }
         finally
         {
@@ -240,7 +250,7 @@ public sealed class LyricsTranscriptionService(
 
             // The clip's clock starts at zero; put the words back on the track's clock so the caller can
             // compare them with an LRC without having to remember the window it asked for.
-            return ToTimedWords(response.Words)
+            return WithoutBlanks(ToTranscript(response, opts.Model).Words)
                 .Select(w => w with { Start = w.Start + start, End = w.End + start })
                 .ToList();
         }
@@ -267,27 +277,17 @@ public sealed class LyricsTranscriptionService(
         return timing;
     }
 
-    private static List<TimedWord> ToTimedWords(List<WhisperWord>? words)
-        => words is null
-            ? new List<TimedWord>()
-            : words.Where(w => !string.IsNullOrWhiteSpace(w.Word))
-                   .Select(w => new TimedWord(w.Word!.Trim(), w.Start, w.End))
-                   .ToList();
+    private static Transcript ToTranscript(WhisperVerboseResponse response, string model) => new(
+        model,
+        response.Text,
+        (response.Words ?? []).Select(w => new TimedWord(w.Word ?? string.Empty, w.Start, w.End)).ToList(),
+        (response.Segments ?? []).Select(s => new TranscriptSegment(s.Start, s.Text)).ToList());
 
-    /// <summary>
-    /// Every transcript word — <b>including blanks</b> — as <see cref="TimedWord"/>s for the deterministic
-    /// line splitter. Unlike <see cref="ToTimedWords"/> (which drops blanks for alignment), blanks are kept
-    /// so their end time still advances the silence gap that drives line breaks.
-    /// </summary>
-    private static List<TimedWord> ToLineBuildWords(List<WhisperWord>? words)
-        => words is null
-            ? new List<TimedWord>()
-            : words.Select(w => new TimedWord(w.Word ?? string.Empty, w.Start, w.End)).ToList();
-
-    private static List<TranscriptSegment> ToTranscriptSegments(List<WhisperSegment>? segments)
-        => segments is null
-            ? new List<TranscriptSegment>()
-            : segments.Select(s => new TranscriptSegment(s.Start, s.Text)).ToList();
+    /// <summary>The words alignment can match: no blanks, no surrounding space.</summary>
+    private static List<TimedWord> WithoutBlanks(IReadOnlyList<TimedWord> words)
+        => words.Where(w => !string.IsNullOrWhiteSpace(w.Word))
+            .Select(w => w with { Word = w.Word.Trim() })
+            .ToList();
 
     /// <summary>
     /// Official lyric text for the song: the stored LRCLIB plain lyrics, else a fresh LRCLIB fetch, with the
@@ -354,6 +354,10 @@ public sealed class LyricsTranscriptionService(
             psi.ArgumentList.Add("-t");
             psi.ArgumentList.Add(lengthSeconds.Value.ToString("0.###", CultureInfo.InvariantCulture));
         }
+        // ffmpeg carries tags and cover art over by default. The model needs neither, and they name the song.
+        psi.ArgumentList.Add("-vn");
+        psi.ArgumentList.Add("-map_metadata");
+        psi.ArgumentList.Add("-1");
         psi.ArgumentList.Add("-ac");
         psi.ArgumentList.Add("1");
         psi.ArgumentList.Add("-ar");
@@ -542,7 +546,7 @@ public sealed class LyricsTranscriptionService(
         }
     }
 
-    private static bool IsRetryableStatus(HttpStatusCode status) => (int)status switch
+    internal static bool IsRetryableStatus(HttpStatusCode status) => (int)status switch
     {
         429 => true,
         >= 500 and <= 599 => true,
@@ -554,7 +558,7 @@ public sealed class LyricsTranscriptionService(
     /// zero, which meant a rate-limited retry could go back out within milliseconds and be rejected again;
     /// half the interval is fixed so a retry is always meaningfully later than the attempt it follows.
     /// </summary>
-    private static TimeSpan ComputeBackoff(int attempt)
+    internal static TimeSpan ComputeBackoff(int attempt)
     {
         var baseMs = Math.Min(750.0 * Math.Pow(2, attempt), 8000);
         var jittered = (baseMs / 2) + (Random.Shared.NextDouble() * (baseMs / 2));
@@ -567,7 +571,7 @@ public sealed class LyricsTranscriptionService(
         catch { /* best-effort temp cleanup */ }
     }
 
-    private static string Truncate(string s, int max) => s.Length <= max ? s : s[..max];
+    internal static string Truncate(string s, int max) => s.Length <= max ? s : s[..max];
 
     // --- verbose_json DTOs (OpenAI Whisper) ---
 

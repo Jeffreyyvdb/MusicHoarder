@@ -125,14 +125,29 @@ public class SpotifySettingsTests
     }
 
     [Fact]
-    public void StoreTokens_DoesNotOverwriteExistingConnectedAt()
+    public void StoreTokens_OnAReconnect_RecordsTheNewAuthorizationTime()
     {
-        var originalConnectedAt = DateTime.UtcNow.AddHours(-1);
-        var settings = new SpotifySettings { OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId, ConnectedAtUtc = originalConnectedAt };
+        var settings = new SpotifySettings { ConnectedAtUtc = DateTime.UtcNow.AddMonths(-7) };
+        var before = DateTime.UtcNow;
 
         settings.StoreTokens("access", "refresh", 3600);
 
-        Assert.Equal(originalConnectedAt, settings.ConnectedAtUtc);
+        Assert.True(settings.ConnectedAtUtc >= before);
+        Assert.Equal(settings.ConnectedAtUtc, settings.AuthorizedAtUtc);
+    }
+
+    [Fact]
+    public void UpdateAccessToken_WithARotatedRefreshToken_DoesNotExtendTheLogin()
+    {
+        var settings = new SpotifySettings();
+        settings.StoreTokens("access", "refresh", 3600);
+        settings.AuthorizedAtUtc = DateTime.UtcNow.AddDays(-90);
+        var expires = settings.LoginExpiresAtUtc;
+
+        settings.UpdateAccessToken("new-access", 3600, "new-refresh");
+
+        Assert.NotNull(expires);
+        Assert.Equal(expires, settings.LoginExpiresAtUtc);
     }
 
     [Fact]

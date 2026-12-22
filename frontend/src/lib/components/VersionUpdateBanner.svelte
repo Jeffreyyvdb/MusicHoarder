@@ -90,8 +90,9 @@
           target="_blank"
           rel="noopener noreferrer"
           class="hover:text-foreground hidden underline underline-offset-3 transition-colors sm:inline"
-          >View release notes</a
         >
+          View release notes
+        </a>
       {/if}
       <span class="mx-1" aria-hidden="true">·</span>
       <!-- ?tab=, not #updates: Settings selects its section from the query, and a hash landed an
@@ -99,8 +100,9 @@
       <a
         href="/settings?tab=updates"
         class="hover:text-foreground underline underline-offset-3 transition-colors"
-        >How to update</a
       >
+        How to update
+      </a>
     </p>
     <!-- 32px visual in the 36px strip; the after: pseudo grows the hit area to 44×44 without
          growing the strip. -->

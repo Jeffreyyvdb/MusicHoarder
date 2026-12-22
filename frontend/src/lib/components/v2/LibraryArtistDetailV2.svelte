@@ -544,9 +544,9 @@
                     <span class="text-headline block md:text-sm md:font-semibold">
                       {formatCount(likedArtistSongs.length, 'song')}
                     </span>
-                    <span class="text-muted-foreground text-subheadline block truncate md:text-xs"
-                      >By {artistName}</span
-                    >
+                    <span class="text-muted-foreground text-subheadline block truncate md:text-xs">
+                      By {artistName}
+                    </span>
                   </span>
                 </button>
               </section>
@@ -576,12 +576,12 @@
                     class="shrink-0"
                   />
                   <span class="min-w-0">
-                    <span class="text-headline block truncate md:text-sm md:font-semibold"
-                      >{latestRelease.title}</span
-                    >
-                    <span class="text-muted-foreground text-subheadline block md:text-xs"
-                      >{releaseCaption(latestRelease)}</span
-                    >
+                    <span class="text-headline block truncate md:text-sm md:font-semibold">
+                      {latestRelease.title}
+                    </span>
+                    <span class="text-muted-foreground text-subheadline block md:text-xs">
+                      {releaseCaption(latestRelease)}
+                    </span>
                   </span>
                 </svelte:element>
               </section>

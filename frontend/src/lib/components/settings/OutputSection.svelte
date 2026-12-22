@@ -226,8 +226,9 @@
     <GroupedList.Row label="Destination">
       <span
         class="text-subheadline text-muted-foreground font-mono break-all select-text md:text-xs"
-        >{pathText(settingsState.settings?.paths.destinationDirectory)}</span
       >
+        {pathText(settingsState.settings?.paths.destinationDirectory)}
+      </span>
     </GroupedList.Row>
   </GroupedList.Section>
 
@@ -344,9 +345,9 @@
             for="purge-all-confirm"
             class="text-footnote text-muted-foreground font-normal md:text-xs"
           >
-            <span
-              >Type <b class="text-foreground font-semibold">{PURGE_ALL_CONFIRM_WORD}</b> to confirm</span
-            >
+            <span>
+              Type <b class="text-foreground font-semibold">{PURGE_ALL_CONFIRM_WORD}</b> to confirm
+            </span>
           </Label>
           <Input
             id="purge-all-confirm"

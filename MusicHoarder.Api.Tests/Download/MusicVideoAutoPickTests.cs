@@ -154,6 +154,22 @@ public class MusicVideoAutoPickTests
         Assert.Null(MusicVideoAutoPick.Choose([Clip(duration: 296)], Song(seconds: 200), Options));
     }
 
+    // Three candidates are probed by default.
+    [Theory]
+    [InlineData(MusicVideoSearchOutcome.Unmeasured, MusicVideoMotion.LowMotion, MusicVideoMotion.Static, MusicVideoMotion.Unknown)]
+    [InlineData(MusicVideoSearchOutcome.NoClip, MusicVideoMotion.LowMotion, MusicVideoMotion.Static, MusicVideoMotion.Static)]
+    [InlineData(MusicVideoSearchOutcome.Clip, MusicVideoMotion.Unknown, MusicVideoMotion.RealVideo, MusicVideoMotion.Static)]
+    // The fourth is never probed, so it says nothing about a failed one.
+    [InlineData(MusicVideoSearchOutcome.NoClip, MusicVideoMotion.Static, MusicVideoMotion.Static, MusicVideoMotion.Static, MusicVideoMotion.Unknown)]
+    public void Only_a_leading_candidate_left_unmeasured_makes_the_answer_unfinished(
+        MusicVideoSearchOutcome expected, params MusicVideoMotion[] motions)
+    {
+        CachedVideoCandidate[] list = [.. motions.Select((m, i) => Clip(id: $"vid-{i}", motion: m))];
+
+        Assert.Equal(expected, MusicVideoAutoPick.OutcomeOf(
+            list, "Offset", null, 200, MusicVideoPickGates.From(Options)));
+    }
+
     [Fact]
     public void An_empty_list_picks_nothing()
     {

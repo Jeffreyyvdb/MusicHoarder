@@ -28,8 +28,10 @@
       ? 'text-muted-foreground-dim'
       : destructive
         ? 'text-destructive-text'
-        : 'text-primary'}">{label}</span
+        : 'text-primary'}"
   >
+    {label}
+  </span>
   {#snippet trailing()}
     {#if busy}
       <Loader2 class="text-muted-foreground size-4 animate-spin" aria-hidden="true" />

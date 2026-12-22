@@ -358,24 +358,30 @@
     pressed={problemsOnly}
     onclick={() => (problemsOnly = !problemsOnly)}
     icon={TriangleAlert}
-    title="Only the failures and warnings">Problems</FilterChip
+    title="Only the failures and warnings"
   >
+    Problems
+  </FilterChip>
 {/snippet}
 
 {#snippet categoryBand()}
   <FilterChip
     pressed={categories.size === 0}
     onclick={() => (categories = new Set())}
-    title="Every kind of change">All</FilterChip
+    title="Every kind of change"
   >
+    All
+  </FilterChip>
   {#each HISTORY_CATEGORIES as c (c.id)}
     <FilterChip
       pressed={categories.has(c.id)}
       onclick={() => toggleCategory(c.id)}
       icon={c.icon}
       count={counts[c.id] ?? 0}
-      title={c.blurb}>{c.label}</FilterChip
+      title={c.blurb}
     >
+      {c.label}
+    </FilterChip>
   {/each}
 {/snippet}
 
@@ -533,9 +539,11 @@
                   {/if}
                   {#snippet trailing()}
                     <span class="flex items-center gap-1.5">
-                      <span class="text-footnote text-muted-foreground whitespace-nowrap md:text-xs"
-                        >{formatRelativeTime(s.latestWrittenAtUtc)}</span
+                      <span
+                        class="text-footnote text-muted-foreground whitespace-nowrap md:text-xs"
                       >
+                        {formatRelativeTime(s.latestWrittenAtUtc)}
+                      </span>
                       {#if expandable}
                         <ChevronRight
                           aria-hidden="true"
@@ -590,14 +598,14 @@
                     {#if artistHref(s) || albumHref(s)}
                       <div class="text-subheadline mt-3 flex flex-wrap gap-x-5 gap-y-2 md:text-xs">
                         {#if albumHref(s)}
-                          <a href={albumHref(s)} class={cn('text-primary', INLINE_LINK)}
-                            >Open {s.album}</a
-                          >
+                          <a href={albumHref(s)} class={cn('text-primary', INLINE_LINK)}>
+                            Open {s.album}
+                          </a>
                         {/if}
                         {#if artistHref(s)}
-                          <a href={artistHref(s)} class={cn('text-primary', INLINE_LINK)}
-                            >All of {s.albumArtist}</a
-                          >
+                          <a href={artistHref(s)} class={cn('text-primary', INLINE_LINK)}>
+                            All of {s.albumArtist}
+                          </a>
                         {/if}
                       </div>
                     {/if}

@@ -201,8 +201,10 @@
     href={SPEC01_URL}
     target="_blank"
     rel="noopener noreferrer"
-    class="text-primary underline underline-offset-2">SPEC-01</a
-  > by Shu Ding (MIT), built on Vercel's UI SDK and set in IBM Plex Mono.
+    class="text-primary underline underline-offset-2"
+  >
+    SPEC-01
+  </a> by Shu Ding (MIT), built on Vercel's UI SDK and set in IBM Plex Mono.
 {/snippet}
 
 {#snippet storageBar(heightClass: string)}
@@ -223,9 +225,9 @@
   <!-- The folder paths as text, not a tooltip: a finger can't hover. -->
   <span class="block">{watching}</span>
   {#each folders as folder (folder.label)}
-    <span class="block break-all"
-      >{folder.label}: <span class="text-caption-1 font-mono">{folder.path}</span></span
-    >
+    <span class="block break-all">
+      {folder.label}: <span class="text-caption-1 font-mono">{folder.path}</span>
+    </span>
   {/each}
 {/snippet}
 
@@ -508,9 +510,9 @@
             {@render avatar(accountName, account.email, 'size-7 text-nav-xs')}
             <span class="flex min-w-0 flex-1 flex-col">
               <span class="text-nav truncate font-medium">{accountName}</span>
-              <span class="text-muted-foreground text-nav-xs truncate"
-                >{accountSubtitle(account)}</span
-              >
+              <span class="text-muted-foreground text-nav-xs truncate">
+                {accountSubtitle(account)}
+              </span>
             </span>
             {#if account.isActive}
               <Check class="text-primary size-4" aria-hidden="true" />
@@ -614,8 +616,11 @@
             <a
               href="/settings?tab=sources"
               title={folders.map((f) => `${f.label}: ${f.path}`).join('\n')}
-              {...props}><FolderSync /> {watching}</a
+              {...props}
             >
+              <FolderSync />
+              {watching}
+            </a>
           {/snippet}
         </DropdownMenu.Item>
       {/if}
@@ -652,9 +657,9 @@
   {#if admin && presentation === 'menu'}
     <DropdownMenu.Item class="text-muted-foreground text-nav-xs">
       {#snippet child({ props })}
-        <a href="/settings?tab=updates" {...props}
-          >MusicHoarder {#if text}<span class="text-primary">{text}</span>{/if} · self-hosted</a
-        >
+        <a href="/settings?tab=updates" {...props}>
+          MusicHoarder {#if text}<span class="text-primary">{text}</span>{/if} · self-hosted
+        </a>
       {/snippet}
     </DropdownMenu.Item>
   {:else if admin}
@@ -662,8 +667,9 @@
       href="/settings?tab=updates"
       onclick={close}
       class="text-footnote text-muted-foreground focus-visible:ring-ring mx-auto flex min-h-11 items-center justify-center rounded-lg px-3 focus-visible:ring-2 focus-visible:outline-hidden"
-      >MusicHoarder&nbsp;{#if text}<span class="text-primary">{text}</span>&nbsp;{/if}· self-hosted</a
     >
+      MusicHoarder&nbsp;{#if text}<span class="text-primary">{text}</span>&nbsp;{/if}· self-hosted
+    </a>
   {:else}
     <p
       class={cn(

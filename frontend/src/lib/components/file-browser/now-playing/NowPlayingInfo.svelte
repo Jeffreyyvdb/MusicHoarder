@@ -785,9 +785,9 @@
         label={row.label}
         aria-label={`Copy ${row.label}, ${row.value}`}
       >
-        <span class="text-subheadline text-muted-foreground font-mono break-all md:text-xs"
-          >{row.value}</span
-        >
+        <span class="text-subheadline text-muted-foreground font-mono break-all md:text-xs">
+          {row.value}
+        </span>
         {#snippet trailing()}
           <Copy class="text-muted-foreground size-4" aria-hidden="true" />
         {/snippet}
@@ -800,9 +800,9 @@
 
 {#snippet pathRow(label: string, value: string)}
   <GroupedList.Row onclick={() => copy(label, value)} {label} aria-label={`Copy ${label}`}>
-    <span class="text-subheadline text-muted-foreground font-mono break-all md:text-xs"
-      >{value}</span
-    >
+    <span class="text-subheadline text-muted-foreground font-mono break-all md:text-xs">
+      {value}
+    </span>
     {#snippet trailing()}
       <Copy class="text-muted-foreground size-4" aria-hidden="true" />
     {/snippet}
@@ -993,9 +993,9 @@
         <GroupedList.Row label="Verdict">
           {#if songQuality?.graded}
             {#if songQuality.summary}
-              <span class="text-subheadline text-muted-foreground mt-0.5 md:text-xs"
-                >{songQuality.summary}</span
-              >
+              <span class="text-subheadline text-muted-foreground mt-0.5 md:text-xs">
+                {songQuality.summary}
+              </span>
             {/if}
             {#if songQuality.issues && songQuality.issues.length > 0}
               <span class="mt-1.5 flex flex-wrap gap-1">
@@ -1021,16 +1021,16 @@
           {/if}
           {#snippet trailing()}
             {#if songQuality?.graded}
-              <Badge variant={verdictVariant(songQuality.verdict)}
-                >{songQuality.verdict} · {songQuality.score}</Badge
-              >
+              <Badge variant={verdictVariant(songQuality.verdict)}>
+                {songQuality.verdict} · {songQuality.score}
+              </Badge>
             {/if}
           {/snippet}
         </GroupedList.Row>
         <GroupedList.Row onclick={handleGradeNow} disabled={gradeBusy} icon={Sparkles}>
-          <span class="text-body text-primary md:text-sm"
-            >{songQuality?.graded ? 'Re-grade' : 'Grade now'}</span
-          >
+          <span class="text-body text-primary md:text-sm">
+            {songQuality?.graded ? 'Re-grade' : 'Grade now'}
+          </span>
           {#snippet trailing()}
             {#if gradeBusy}<Loader2
                 class="text-muted-foreground size-4 animate-spin"
@@ -1039,8 +1039,9 @@
           {/snippet}
         </GroupedList.Row>
         <GroupedList.Row onclick={handleCopyDossier} icon={copied ? Check : Copy}>
-          <span class="text-body text-primary md:text-sm">{copied ? 'Copied' : 'Copy dossier'}</span
-          >
+          <span class="text-body text-primary md:text-sm">
+            {copied ? 'Copied' : 'Copy dossier'}
+          </span>
         </GroupedList.Row>
       </GroupedList.Section>
 
@@ -1095,9 +1096,9 @@
             disabled={upgradeRequesting || songDetail?.upgrade?.active === true}
             icon={Search}
           >
-            <span class="text-body text-primary md:text-sm"
-              >{upgradeActiveLabel ?? 'Find better quality'}</span
-            >
+            <span class="text-body text-primary md:text-sm">
+              {upgradeActiveLabel ?? 'Find better quality'}
+            </span>
             {#snippet trailing()}
               {#if upgradeRequesting || songDetail?.upgrade?.active}
                 <Loader2 class="text-muted-foreground size-4 animate-spin" aria-hidden="true" />

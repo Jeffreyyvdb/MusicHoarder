@@ -160,6 +160,7 @@ any value saved in the database.
 | `LYRICS_TRANSCRIPTION_BASE_URL` | `https://api.groq.com/openai/v1` | **Server → Keys and integrations** (`?tab=instance`) | OpenAI-compatible Whisper transcription endpoint. |
 | `LYRICS_TRANSCRIPTION_MODEL` | `whisper-large-v3` | **Server → Keys and integrations** (`?tab=instance`) | Whisper model ID for audio transcription. |
 | `LYRICS_TRANSCRIPTION_LLM_MODEL` | `google/gemini-2.5-flash-lite` | **Server → Keys and integrations** (`?tab=instance`) | Optional cleanup LLM for songs with no existing lyrics (reuses AI grading credentials). |
+| `LYRICS_GEMINI_API_KEY` | — | **Server → Keys and integrations** (`?tab=instance`) | Optional. Transcribes songs that have no official lyrics with Gemini Transcribe, with Whisper as the fallback. Sends their audio to Google, billed at about $0.19 per audio hour (December 2026). Needs `LYRICS_TRANSCRIPTION_API_KEY` too. |
 | `LYRICS_TRANSLATION_MODEL` | `google/gemini-2.5-flash` | **Server → Keys and integrations** (`?tab=instance`) | Model ID for on-demand lyrics translation and romanization (reuses AI grading credentials). |
 | `NAVIDROME_URL` / `NAVIDROME_USERNAME` / `NAVIDROME_PASSWORD` | — | **Server → Keys and integrations** (`?tab=instance`) | Two-way song like/star sync over Navidrome's Subsonic API. |
 | `SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET` | — | **Sources** (`?tab=sources`) | Spotify metadata enrichment and OAuth. |
@@ -215,6 +216,19 @@ web form:
    container can read/write (see Troubleshooting).
 5. Deploy.
 
+### Advanced API settings
+
+The API reads these settings from its own environment. The compose file does not pass them through,
+so add them under `environment:` on the API service to change them.
+
+| Variable | Default | Purpose |
+|----------|:-------:|---------|
+| `MusicEnricher__AutoStartPipeline` | `true` | Runs the processing steps (fingerprint, match, build) automatically. With `false`, files are still indexed, and you start the heavy steps by hand. |
+| `MusicEnricher__SmbConcurrency` | `8` | How many files the API reads from the source share at once. |
+| `MusicEnricher__EnrichmentWorkerConcurrency` | `6` | How many songs are matched at once. |
+| `MusicEnricher__EnableAppleMusicLyrics` | `true` | Asks Apple Music for synced lyrics when LRCLIB has none, through the unofficial third-party Paxsenix proxy. The iTunes search receives the song's title and artist, and Paxsenix receives only the Apple catalog ID. |
+| `MusicEnricher__EnableGeniusLyrics` | `false` | Falls back to Genius's plain lyrics. Genius refuses datacenter addresses, so turn it on only where the server reaches genius.com. |
+
 ## Optional integrations
 
 Runtime integrations (AcoustID, Resend, AI quality grading, AI lyrics transcription and
@@ -244,6 +258,10 @@ prefer declarative management.
   lyrics at all optionally use a fast cleanup LLM (`LYRICS_TRANSCRIPTION_LLM_MODEL`) via the AI
   grading credentials. On-demand lyrics translation and romanization also reuse the AI grading
   credentials with `LYRICS_TRANSLATION_MODEL` (default `google/gemini-2.5-flash`).
+  A Google Gemini API key (`LYRICS_GEMINI_API_KEY`) is an optional extra. Songs with no official
+  lyrics then go to Gemini Transcribe, which gets more sung words right than Whisper, and Whisper
+  takes over when Gemini is busy. Google bills it per audio hour, and does not allow its free tier
+  for an app you offer to people in the EEA, Switzerland or the UK.
   The background transcription defaults are sized for Groq's free tier (10 requests a minute, 100 a
   day, 30 minutes of audio an hour, 2 hours a day) and leave a share of each limit for runs you start
   by hand.
@@ -381,5 +399,5 @@ docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 
 ## See also
 
-- Maintainer release/CI pipeline and zero-downtime (Docker Swarm) notes: the
-  [Deployment (CI/CD)](../README.md#deployment-cicd) section of the README.
+- Maintainer release pipeline and zero-downtime (Docker Swarm) notes:
+  [Releases and deployment](../CONTRIBUTING.md#releases-and-deployment) in `CONTRIBUTING.md`.

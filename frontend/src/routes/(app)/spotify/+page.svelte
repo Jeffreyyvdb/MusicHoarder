@@ -3,6 +3,7 @@
   import { page } from '$app/state';
   import { replaceUrl } from '#lib/navigation/replace-url.ts';
   import { mapSpotifyCallbackError } from '#lib/spotify-errors.ts';
+  import { spotifyLoginNotice } from '#lib/spotify-login.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { SearchField } from '#lib/components/ui/search-field/index.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
@@ -68,6 +69,7 @@
     { fallbackError: 'Could not check your Spotify connection.' }
   );
   const status = $derived(statusResource.data?.status ?? null);
+  const loginNotice = $derived(spotifyLoginNotice(status));
   const credentials = $derived(statusResource.data?.credentials ?? null);
   const statusLoadFailed = $derived(statusResource.isError || statusResource.isRetrying);
   const isLoadingStatus = $derived(
@@ -406,7 +408,10 @@
                 connected: false,
                 connectedAt: null,
                 tokenExpired: false,
-                canSaveLikes: false
+                canSaveLikes: false,
+                reconnectNeeded: false,
+                loginExpiresAt: null,
+                loginExpiresSoon: false
               }
             });
           }
@@ -639,7 +644,11 @@
     <ScrollArea class="min-h-0 flex-1" viewportClass="overscroll-contain">
       <PageToolbarV2
         title="Spotify"
-        meta={isLoadingStatus || statusLoadFailed ? null : 'Not connected'}
+        meta={isLoadingStatus || statusLoadFailed
+          ? null
+          : status?.reconnectNeeded
+            ? 'Reconnect needed'
+            : 'Not connected'}
       />
       {#if statusLoadFailed}
         <LoadErrorState
@@ -664,10 +673,10 @@
             tabindex="-1"
             class="text-title-2 focus-visible:ring-ring mb-2 rounded-sm focus-visible:ring-2 focus-visible:outline-hidden md:text-2xl md:font-bold"
           >
-            Connect Spotify
+            {status?.reconnectNeeded ? 'Reconnect Spotify' : 'Connect Spotify'}
           </h2>
           <p class="text-body text-muted-foreground mb-8 md:text-sm">
-            Link your Spotify account to browse your playlists and liked songs.
+            {loginNotice ?? 'Link your Spotify account to browse your playlists and liked songs.'}
           </p>
 
           {#if oauthBanner}
@@ -710,7 +719,7 @@
               {:else}
                 <ExternalLink />
               {/if}
-              Connect with Spotify
+              {status?.reconnectNeeded ? 'Reconnect with Spotify' : 'Connect with Spotify'}
             </Button>
           {/if}
         </div>
@@ -795,6 +804,30 @@
         <div class="px-4 pt-2 pb-2 md:px-7">{@render oauthNotice()}</div>
       {/if}
 
+      {#if loginNotice}
+        <div class="px-4 pt-2 pb-2 md:px-7">
+          <div
+            role="status"
+            class="bg-muted text-subheadline flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl px-4 py-2 md:text-sm"
+          >
+            <AlertCircle class="size-4 shrink-0" aria-hidden="true" />
+            <p class="min-w-0 flex-1 basis-48 py-1">{loginNotice}</p>
+            <Button
+              variant="gray"
+              class="h-11 shrink-0 rounded-full px-4 md:h-8 md:px-3"
+              onclick={handleConnect}
+              disabled={isConnecting}
+            >
+              {#if isConnecting}<Loader2 class="animate-spin" />{/if}
+              Reconnect Spotify
+            </Button>
+          </div>
+          {#if error}
+            <p role="alert" class="text-destructive-text text-footnote px-4 pt-1">{error}</p>
+          {/if}
+        </div>
+      {/if}
+
       <div {...tabpanelProps(tabIdPrefix, spotifyTab)}>
         {#if spotifyTab === 'liked'}
           {#if likedError}
@@ -818,9 +851,9 @@
               <span class="hidden max-w-[200px] md:block">Album</span>
               <span class="hidden w-24 text-right lg:block">Date added</span>
               <span class="w-12 text-right">
-                <Clock class="inline size-3.5" aria-hidden="true" /><span class="sr-only"
-                  >Duration</span
-                >
+                <Clock class="inline size-3.5" aria-hidden="true" /><span class="sr-only">
+                  Duration
+                </span>
               </span>
               <span class="w-[120px] shrink-0 text-right">Library</span>
             </div>

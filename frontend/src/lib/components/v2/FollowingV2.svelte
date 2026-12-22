@@ -454,9 +454,9 @@
                     <DropdownMenu.Item onclick={() => checkNow(f)}>
                       <BellRing /> Check for new releases now
                     </DropdownMenu.Item>
-                    <DropdownMenu.Item variant="destructive" onclick={() => unfollow(f)}
-                      >Unfollow</DropdownMenu.Item
-                    >
+                    <DropdownMenu.Item variant="destructive" onclick={() => unfollow(f)}>
+                      Unfollow
+                    </DropdownMenu.Item>
                   </DropdownMenu.Content>
                 </DropdownMenu.Root>
               {/if}

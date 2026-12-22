@@ -476,8 +476,9 @@
               <li class="md:hover:bg-accent flex items-center gap-3 pl-4 md:rounded-md">
                 <span
                   class="text-subheadline text-muted-foreground w-7 shrink-0 text-right tabular-nums md:text-xs"
-                  >{i + 1}</span
                 >
+                  {i + 1}
+                </span>
                 <!-- The hairline starts at the text, like a UITableView inset separator. -->
                 <div
                   class="after:bg-separator relative flex min-h-14 min-w-0 flex-1 items-center gap-3 self-stretch py-2 pr-4 after:absolute after:inset-x-0 after:bottom-0 after:h-(--hairline) md:after:hidden"
@@ -643,8 +644,10 @@
             href="https://spotifyplaylistarchive.com/"
             target="_blank"
             rel="noopener noreferrer"
-            class="mh-inline-link mh-inline-link-touch">Spotify Playlist Archive</a
-          >.
+            class="mh-inline-link mh-inline-link-touch"
+          >
+            Spotify Playlist Archive
+          </a>.
         </p>
       {/if}
     </ScrollArea>
@@ -654,9 +657,9 @@
 <AlertDialog.Root bind:open={confirmUnsubscribe}>
   <AlertDialog.Content>
     <AlertDialog.Header>
-      <AlertDialog.Title
-        >Unsubscribe from “{detail?.playlist.title ?? 'this playlist'}”?</AlertDialog.Title
-      >
+      <AlertDialog.Title>
+        Unsubscribe from “{detail?.playlist.title ?? 'this playlist'}”?
+      </AlertDialog.Title>
       <AlertDialog.Description>
         New tracks stop syncing into your wishlist and its sync history is dropped — subscribing
         again starts over. Tracks it already added stay on the wishlist and in your library.

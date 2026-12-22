@@ -537,8 +537,10 @@
                     <Badge
                       variant="warning"
                       class="min-h-0 shrink-0 px-1.5 py-px"
-                      title="Match uncertain — needs review">Review</Badge
+                      title="Match uncertain — needs review"
                     >
+                      Review
+                    </Badge>
                   {/if}
                 </div>
                 <div class="text-muted-foreground text-nav flex min-w-0 items-center gap-2">

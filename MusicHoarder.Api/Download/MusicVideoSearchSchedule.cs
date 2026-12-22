@@ -12,6 +12,12 @@ public enum MusicVideoSearchOutcome
     /// <summary>Candidates came back, but none passes <see cref="MusicVideoAutoPick"/>'s gates.</summary>
     NoClip,
 
+    /// <summary>
+    /// None passes the gates, but a leading candidate was never measured (its probe failed), so this is
+    /// not an answer yet.
+    /// </summary>
+    Unmeasured,
+
     /// <summary>At least one candidate passes the gates: a clip could be downloaded as it stands.</summary>
     Clip,
 }
@@ -30,6 +36,8 @@ public static partial class MusicVideoSearchSchedule
     private static readonly TimeSpan[] ClipDelay = [TimeSpan.FromDays(30), TimeSpan.FromDays(180)];
     private static readonly TimeSpan[] NoClipDelay = [TimeSpan.FromDays(7), TimeSpan.FromDays(120)];
 
+    private static readonly TimeSpan[] UnmeasuredDelay = [TimeSpan.FromDays(1), TimeSpan.FromDays(7)];
+
     [GeneratedRegex(@"^\s*(\d{4})(?:-(\d{1,2})(?:-(\d{1,2}))?)?", RegexOptions.CultureInvariant)]
     private static partial Regex DatePrefix();
 
@@ -45,6 +53,7 @@ public static partial class MusicVideoSearchSchedule
         {
             MusicVideoSearchOutcome.Clip => ClipDelay[column],
             MusicVideoSearchOutcome.NoClip => NoClipDelay[column],
+            MusicVideoSearchOutcome.Unmeasured => UnmeasuredDelay[column],
             _ => EmptyDelay(isRecentRelease, emptySearches),
         };
     }

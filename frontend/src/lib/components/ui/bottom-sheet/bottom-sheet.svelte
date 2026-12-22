@@ -230,8 +230,9 @@
 	     truncates between them and stays centred while there is room. -->
   <div class="grid min-h-11 grid-cols-[1fr_minmax(0,auto)_1fr] items-center gap-2 px-4">
     <div class="flex min-w-0 items-center justify-start">{@render leading?.()}</div>
-    <DialogPrimitive.Title class="text-headline truncate text-center">{title}</DialogPrimitive.Title
-    >
+    <DialogPrimitive.Title class="text-headline truncate text-center">
+      {title}
+    </DialogPrimitive.Title>
     <div class="flex min-w-0 items-center justify-end">
       {#if trailing}
         {@render trailing()}

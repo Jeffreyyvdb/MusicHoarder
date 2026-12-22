@@ -11,6 +11,8 @@ public class MusicVideoSearchScheduleTests
     [InlineData(MusicVideoSearchOutcome.Clip, false, 0, 180)]
     [InlineData(MusicVideoSearchOutcome.NoClip, true, 0, 7)]
     [InlineData(MusicVideoSearchOutcome.NoClip, false, 0, 120)]
+    [InlineData(MusicVideoSearchOutcome.Unmeasured, true, 0, 1)]
+    [InlineData(MusicVideoSearchOutcome.Unmeasured, false, 0, 7)]
     // Empty: one day (a recent release) or a week, doubling per consecutive empty search, capped.
     [InlineData(MusicVideoSearchOutcome.Empty, true, 1, 1)]
     [InlineData(MusicVideoSearchOutcome.Empty, true, 2, 2)]
