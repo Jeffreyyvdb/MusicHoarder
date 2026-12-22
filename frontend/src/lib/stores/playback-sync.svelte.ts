@@ -103,6 +103,8 @@ export const REPORT_COALESCE_MS = 400;
 export const REPORT_PROMPT_MS = 50;
 /** A command that has not landed by now did not reach its device. */
 export const COMMAND_TIMEOUT_MS = 5_000;
+/** How long a transfer may stay pending in all: the request, then the device's answer. */
+export const TRANSFER_TIMEOUT_MS = 2 * COMMAND_TIMEOUT_MS;
 /** How long a reloaded tab waits for the stream's first snapshot before resuming by itself. */
 export const RESTORE_GATE_MS = 3_000;
 /**
@@ -168,6 +170,8 @@ let gateWaiters: ((ok: boolean) => void)[] = [];
 let claimSince = 0;
 /** A transfer this tab asked for: drives inline switching UI and suppresses the superseded toast. */
 let transferringTo = $state<string | null>(null);
+/** Counts the transfers asked for, so a late timer can tell its own from a newer one. */
+let transferAttempt = 0;
 /** Deduplicates consecutive live-region announcements on the playback-transfer channel. */
 let lastAnnouncedTransfer: string | null = null;
 /**
@@ -906,12 +910,14 @@ function watch(command: PendingCommand, name: string, seq: number): void {
   if (!pending.has(command.commandId)) return;
   entry.timer = setTimeout(() => {
     pending.delete(command.commandId);
-    if (command.command === 'transfer' && transferringTo === command.targetDeviceId) {
+    // A transfer given up on or replaced since then has had its say already.
+    const abandoned = command.command === 'transfer' && transferringTo !== command.targetDeviceId;
+    if (command.command === 'transfer' && !abandoned) {
       transferringTo = null;
       lastAnnouncedTransfer = null;
     }
     if (pending.size === 0 && seekTimer === null) optimistic = null;
-    couldNotReach(command.command, name);
+    if (!abandoned) couldNotReach(command.command, name);
     void resync();
   }, COMMAND_TIMEOUT_MS);
 }
@@ -962,7 +968,18 @@ function transferTo(targetDeviceId: string): void {
   }
   transferringTo = targetDeviceId;
   announceTransfer(transferringLine);
+  const attempt = ++transferAttempt;
+  const name = nameOf(targetDeviceId);
   void send('transfer', targetDeviceId, null);
+  // `watch` only starts once the server has answered the command. This bounds the whole transfer,
+  // so a request that hangs cannot leave "Switching…" on screen.
+  setTimeout(() => {
+    if (attempt !== transferAttempt || transferringTo !== targetDeviceId) return;
+    transferringTo = null;
+    lastAnnouncedTransfer = null;
+    if (session?.activeDeviceId !== targetDeviceId) couldNotReach('transfer', name);
+    void resync();
+  }, TRANSFER_TIMEOUT_MS);
 }
 
 // ── obeying another device ───────────────────────────────────────────────────

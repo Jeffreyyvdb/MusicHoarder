@@ -208,7 +208,7 @@ describe('createPlaylistExportPoller', () => {
 
     poller.start({
       targetKeys: [collectionKey(collections[0])],
-      baselineMs: triggerMs,
+      requestedAtUtc: new Date(triggerMs).toISOString(),
       mode: 'subscribe',
       existingCollections: collections
     });
@@ -233,6 +233,34 @@ describe('createPlaylistExportPoller', () => {
     expect(tick).toHaveBeenCalledTimes(4);
   });
 
+  it('goes by the server clock when the browser runs ten minutes fast', async () => {
+    const serverNow = Date.now() - 10 * 60_000;
+    let collections = [makeCollection({ spotifyPlaylistId: 'pl', lastGeneratedAtUtc: null })];
+    const onComplete = vi.fn();
+    const poller = createPlaylistExportPoller({
+      tick: async () => true,
+      getCollections: () => collections,
+      isSpotifyConnected: () => true,
+      onComplete,
+      onTimeout: vi.fn()
+    });
+    poller.start({
+      targetKeys: [collectionKey(collections[0])],
+      requestedAtUtc: new Date(serverNow).toISOString(),
+      mode: 'subscribe',
+      existingCollections: collections
+    });
+
+    collections = [
+      makeCollection({
+        spotifyPlaylistId: 'pl',
+        lastGeneratedAtUtc: new Date(serverNow + 3_000).toISOString()
+      })
+    ];
+    await vi.advanceTimersByTimeAsync(PLAYLIST_SYNC_POLL_INTERVAL_MS);
+    expect(onComplete).toHaveBeenCalledWith('subscribe');
+  });
+
   it('pauses polling while hidden and catches up when visible again', async () => {
     const triggerMs = Date.now();
     let collections = [makeCollection({ spotifyPlaylistId: 'pl-vis', lastGeneratedAtUtc: null })];
@@ -250,7 +278,7 @@ describe('createPlaylistExportPoller', () => {
 
     poller.start({
       targetKeys: [collectionKey(collections[0])],
-      baselineMs: triggerMs,
+      requestedAtUtc: new Date(triggerMs).toISOString(),
       mode: 'regenerate',
       existingCollections: collections
     });
@@ -299,7 +327,7 @@ describe('createPlaylistExportPoller', () => {
 
     poller.start({
       targetKeys: [collectionKey(collections[0])],
-      baselineMs: triggerMs,
+      requestedAtUtc: new Date(triggerMs).toISOString(),
       mode: 'regenerate',
       existingCollections: collections
     });
@@ -335,7 +363,7 @@ describe('createPlaylistExportPoller', () => {
 
     poller.start({
       targetKeys: [collectionKey(collections[0])],
-      baselineMs: Date.now(),
+      requestedAtUtc: new Date().toISOString(),
       mode: 'subscribe',
       existingCollections: collections
     });
@@ -371,7 +399,7 @@ describe('createPlaylistExportPoller', () => {
 
     poller.start({
       targetKeys: [collectionKey(collections[0])],
-      baselineMs: Date.now(),
+      requestedAtUtc: new Date().toISOString(),
       mode: 'subscribe',
       existingCollections: collections
     });
@@ -401,7 +429,7 @@ describe('createPlaylistExportPoller', () => {
 
     poller.start({
       targetKeys: [collectionKey(collections[0])],
-      baselineMs: triggerMs,
+      requestedAtUtc: new Date(triggerMs).toISOString(),
       mode: 'subscribe',
       existingCollections: collections
     });

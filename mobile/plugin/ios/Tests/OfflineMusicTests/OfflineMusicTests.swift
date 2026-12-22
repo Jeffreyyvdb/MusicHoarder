@@ -380,6 +380,18 @@ final class OfflineMusicTests: XCTestCase {
         XCTAssertNil(afterFullRetry.manifest.songs[3]?.failure)
     }
 
+    func testAFailureFromALaterBuildKeepsTheManifestReadable() throws {
+        var manifest = DownloadManifest()
+        _ = manifest.keep(album("a"), songs: [song(1)], appending: false)
+        manifest.failed(song: 1, from: url(1), because: .network)
+        let json = String(decoding: try JSONEncoder().encode(manifest), as: UTF8.self)
+            .replacingOccurrences(of: "\"network\"", with: "\"from-a-later-build\"")
+
+        let read = try JSONDecoder().decode(DownloadManifest.self, from: Data(json.utf8))
+        XCTAssertEqual(read.songs[1]?.state, .failed)
+        XCTAssertEqual(read.songs[1]?.failure, .server)
+    }
+
     func testBulkSpaceFailureTransitionsOnlyWaitingSongsAndPersistsAcrossReload() throws {
         let first = store()
         try first.keep(album("a"), songs: [song(1), song(2), song(3), song(4)], appending: false)

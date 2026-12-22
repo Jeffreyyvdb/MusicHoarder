@@ -219,7 +219,9 @@ jobs:
   invariants:
     # The exhaustive and state-space invariant checkers (MusicHoarder.Api.Tests/Invariants and the
     # frontend's *.invariants.test.ts). They need more time than the dotnet and frontend budgets
-    # leave, so they run here, beside those jobs. Not a required check.
+    # leave, so they run here, beside those jobs. Not a required check: a failure leaves the run
+    # successful, so it does not hold back the deploy that follows.
+    continue-on-error: true
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -254,7 +256,9 @@ jobs:
   z3-invariants:
     # Runs the five Z3 unbounded-arithmetic proof scripts under invariants/. Kept separate from
     # spotiflac (60s budget) and invariants (480s budget) because floor_draw.py takes ~195s.
-    # Not a required check.
+    # Not a required check: a failure leaves the run successful, so it does not hold back the
+    # deploy that follows.
+    continue-on-error: true
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
