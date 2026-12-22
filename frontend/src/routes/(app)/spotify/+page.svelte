@@ -42,6 +42,7 @@
     X
   } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
+  import { captureBannerDismissHandoff } from '#lib/focus-handoff.ts';
   import { runMutation } from '#lib/ui-feedback.ts';
   import SpotifyTrackRow from '#lib/components/spotify/SpotifyTrackRow.svelte';
   import PlaylistTileCard from '#lib/components/PlaylistTileCard.svelte';
@@ -506,11 +507,26 @@
       requestAnimationFrame(() => (el.scrollTop = gridScrollTop));
   });
   const tabIdPrefix = $props.id();
+  let oauthBannerEl = $state<HTMLElement | null>(null);
+
+  function dismissOauthBanner() {
+    const scope = oauthBannerEl?.closest<HTMLElement>('[data-mh-content], main') ?? null;
+    const handoff = captureBannerDismissHandoff({
+      containers: oauthBannerEl,
+      fallbacks: [
+        () => scope?.querySelector<HTMLElement>('h1[tabindex="-1"], h2[tabindex="-1"]'),
+        () => scope?.querySelector<HTMLElement>('button:not([disabled]), a[href]')
+      ]
+    });
+    oauthBanner = null;
+    void handoff.complete();
+  }
 </script>
 
 {#snippet oauthNotice()}
   {#if oauthBanner}
     <div
+      bind:this={oauthBannerEl}
       role={oauthBanner.type === 'error' ? 'alert' : 'status'}
       class="text-subheadline flex items-start gap-2 rounded-xl py-1 pr-1 pl-4 text-left md:text-sm {oauthBanner.type ===
       'success'
@@ -528,7 +544,7 @@
         size="icon"
         class="size-11 shrink-0 rounded-full md:size-8"
         aria-label="Dismiss"
-        onclick={() => (oauthBanner = null)}
+        onclick={dismissOauthBanner}
       >
         <X />
       </Button>
@@ -644,7 +660,12 @@
           <div class="mb-6 grid size-20 place-items-center rounded-full bg-[#1DB954] text-black">
             <Music2 class="size-10" aria-hidden="true" />
           </div>
-          <h2 class="text-title-2 mb-2 md:text-2xl md:font-bold">Connect Spotify</h2>
+          <h2
+            tabindex="-1"
+            class="text-title-2 focus-visible:ring-ring mb-2 rounded-sm focus-visible:ring-2 focus-visible:outline-hidden md:text-2xl md:font-bold"
+          >
+            Connect Spotify
+          </h2>
           <p class="text-body text-muted-foreground mb-8 md:text-sm">
             Link your Spotify account to browse your playlists and liked songs.
           </p>

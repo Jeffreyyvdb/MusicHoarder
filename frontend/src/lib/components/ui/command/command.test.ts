@@ -93,4 +93,61 @@ describe('ui/command accessibility primitives', () => {
     expect(body).toContain('Quick Search');
     expect(body).toContain('Jump to tracks, albums, artists, or actions');
   });
+
+  it('preserves bits-ui aria-expanded="true" and hidden label markup by default', () => {
+    const { body } = render(CommandHarness, {
+      props: {
+        label: 'Search tracks, albums, artists, or pages'
+      }
+    });
+
+    const ast = parse(body, { modern: true });
+    const hiddenLabel = findElement(
+      ast.fragment.nodes,
+      (el) => getAttr(el, 'data-command-input-label') !== undefined
+    );
+    const input = findElement(
+      ast.fragment.nodes,
+      (el) => el.name === 'input' && getAttr(el, 'role') === 'combobox'
+    );
+
+    expect(hiddenLabel).toBeDefined();
+    expect(getAttr(hiddenLabel!, 'id')).toBeTruthy();
+    expect(input).toBeDefined();
+    expect(getAttr(input!, 'aria-expanded')).toBe('true');
+  });
+
+  it('applies caller aria-expanded and aria-labelledby overrides or suppression', () => {
+    const suppressed = render(CommandHarness, {
+      props: {
+        ariaExpanded: false,
+        ariaLabelledBy: null
+      }
+    }).body;
+    const suppressedAst = parse(suppressed, { modern: true });
+    const suppressedInput = findElement(
+      suppressedAst.fragment.nodes,
+      (el) => el.name === 'input' && getAttr(el, 'role') === 'combobox'
+    );
+
+    expect(suppressedInput).toBeDefined();
+    expect(getAttr(suppressedInput!, 'aria-expanded')).toBe('false');
+    expect(getAttr(suppressedInput!, 'aria-labelledby')).toBeUndefined();
+
+    const custom = render(CommandHarness, {
+      props: {
+        ariaExpanded: true,
+        ariaLabelledBy: 'external-heading-id'
+      }
+    }).body;
+    const customAst = parse(custom, { modern: true });
+    const customInput = findElement(
+      customAst.fragment.nodes,
+      (el) => el.name === 'input' && getAttr(el, 'role') === 'combobox'
+    );
+
+    expect(customInput).toBeDefined();
+    expect(getAttr(customInput!, 'aria-expanded')).toBe('true');
+    expect(getAttr(customInput!, 'aria-labelledby')).toBe('external-heading-id');
+  });
 });
