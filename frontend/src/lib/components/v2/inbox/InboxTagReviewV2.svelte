@@ -40,7 +40,7 @@
   import { Button } from '#lib/components/ui/button/index.ts';
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
-  import { Popover } from 'bits-ui';
+  import * as Popover from '#lib/components/ui/popover/index.ts';
   import * as Tooltip from '#lib/components/ui/tooltip/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { Switch } from '#lib/components/ui/switch/index.ts';
@@ -976,60 +976,58 @@
                 </Button>
               {/snippet}
             </Popover.Trigger>
-            <Popover.Portal>
-              <Popover.Content
-                side="top"
-                align="start"
-                sideOffset={8}
-                aria-label="Keyboard shortcuts"
-                class="bg-popover text-popover-foreground border-border z-50 w-64 rounded-xl border p-3 text-xs shadow-lg focus-visible:outline-hidden"
-              >
-                <p class="text-foreground mb-2 font-medium">Keyboard shortcuts</p>
-                <dl class="space-y-1.5">
-                  <div
-                    class={cn(
-                      'flex items-center justify-between gap-3',
-                      !shortcutPrefs.enabled && 'text-muted-foreground-dim line-through'
-                    )}
-                  >
-                    <dt>Accept</dt>
-                    <dd class="font-mono">⇧A</dd>
-                  </div>
-                  <div
-                    class={cn(
-                      'flex items-center justify-between gap-3',
-                      !shortcutPrefs.enabled && 'text-muted-foreground-dim line-through'
-                    )}
-                  >
-                    <dt>Skip</dt>
-                    <dd class="font-mono">S</dd>
-                  </div>
-                  <div
-                    class={cn(
-                      'flex items-center justify-between gap-3',
-                      !shortcutPrefs.enabled && 'text-muted-foreground-dim line-through'
-                    )}
-                  >
-                    <dt>Reject</dt>
-                    <dd class="font-mono">⇧R</dd>
-                  </div>
-                  <div class="flex items-center justify-between gap-3">
-                    <dt>Navigate queue</dt>
-                    <dd class="font-mono">← →</dd>
-                  </div>
-                </dl>
-                <label
-                  class="border-separator mt-3 flex cursor-pointer items-center justify-between gap-3 border-t pt-2.5 select-none"
+            <Popover.Content
+              side="top"
+              align="start"
+              sideOffset={8}
+              aria-label="Keyboard shortcuts"
+              class="w-64 p-3 text-xs"
+            >
+              <p class="text-foreground mb-2 font-medium">Keyboard shortcuts</p>
+              <dl class="space-y-1.5">
+                <div
+                  class={cn(
+                    'flex items-center justify-between gap-3',
+                    !shortcutPrefs.enabled && 'text-muted-foreground-dim line-through'
+                  )}
                 >
-                  <span class="text-foreground font-medium">Single-key shortcuts</span>
-                  <Switch
-                    size="sm"
-                    bind:checked={() => shortcutPrefs.enabled, (v) => shortcutPrefs.setEnabled(v)}
-                    aria-label="Single-key shortcuts"
-                  />
-                </label>
-              </Popover.Content>
-            </Popover.Portal>
+                  <dt>Accept</dt>
+                  <dd class="font-mono">⇧A</dd>
+                </div>
+                <div
+                  class={cn(
+                    'flex items-center justify-between gap-3',
+                    !shortcutPrefs.enabled && 'text-muted-foreground-dim line-through'
+                  )}
+                >
+                  <dt>Skip</dt>
+                  <dd class="font-mono">S</dd>
+                </div>
+                <div
+                  class={cn(
+                    'flex items-center justify-between gap-3',
+                    !shortcutPrefs.enabled && 'text-muted-foreground-dim line-through'
+                  )}
+                >
+                  <dt>Reject</dt>
+                  <dd class="font-mono">⇧R</dd>
+                </div>
+                <div class="flex items-center justify-between gap-3">
+                  <dt>Navigate queue</dt>
+                  <dd class="font-mono">← →</dd>
+                </div>
+              </dl>
+              <label
+                class="border-separator mt-3 flex cursor-pointer items-center justify-between gap-3 border-t pt-2.5 select-none"
+              >
+                <span class="text-foreground font-medium">Single-key shortcuts</span>
+                <Switch
+                  size="sm"
+                  bind:checked={() => shortcutPrefs.enabled, (v) => shortcutPrefs.setEnabled(v)}
+                  aria-label="Single-key shortcuts"
+                />
+              </label>
+            </Popover.Content>
           </Popover.Root>
         </div>
         <!-- The phone's order and words: the destructive action first, the prominent one
