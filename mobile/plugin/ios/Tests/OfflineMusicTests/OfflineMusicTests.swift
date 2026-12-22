@@ -38,6 +38,125 @@ final class OfflineMusicTests: XCTestCase {
         try store.take(temporary, song: id, from: address ?? url(id))
     }
 
+    func testSnapshotSurvivesRemovingDownloadsButNotSignOutOrLateWrites() throws {
+        let owner = "https://music.example.com|one"
+        let server = URL(string: "https://music.example.com")
+        let first = store(owner)
+        XCTAssertFalse(first.hasOfflineLibrary)
+        try first.keep(album("a"), songs: [song(1)], appending: false)
+        try deliver(1, to: first)
+        try first.saveOfflineLibrary("{}")
+        try first.saveOfflineLibrary(#"{"songs":["夜"]}"#)
+        try first.removeAll()
+
+        let next = store(owner)
+        XCTAssertFalse(next.snapshot().hasReadySongs)
+        XCTAssertTrue(next.hasOfflineLibrary)
+        XCTAssertEqual(next.offlineLibrary(), #"{"songs":["夜"]}"#)
+        XCTAssertTrue(next.allowsOfflineAccess(owner: owner, serverURL: server))
+        XCTAssertFalse(next.allowsOfflineAccess(owner: owner, serverURL: URL(string: "https://other.example.com")))
+        XCTAssertFalse(next.allowsOfflineAccess(owner: "https://music.example.com|two", serverURL: server))
+        XCTAssertNil(store("https://music.example.com|two").offlineLibrary())
+        try next.clearOfflineLibrary()
+        XCTAssertFalse(next.hasOfflineLibrary)
+        XCTAssertFalse(next.allowsOfflineAccess(owner: owner, serverURL: server))
+        XCTAssertThrowsError(try next.saveOfflineLibrary("{}"))
+        XCTAssertNil(store(owner).offlineLibrary())
+    }
+
+    func testOfflineMediaUsesTheSignedInServersRoutes() {
+        let owner = "https://music.example.com:8443|one"
+        let paths: [OfflineMediaJob.Kind: String] = [
+            .lyrics: "/api/mh/api/tracks/1/lyrics",
+            .video: "/api/mh/songs/1/video",
+            .stream: "/api/mh/songs/1/video/stream"
+        ]
+        for (kind, path) in paths {
+            let job = OfflineMediaJob(id: 1, kind: kind)
+            XCTAssertEqual(job.url(for: owner)?.absoluteString, "https://music.example.com:8443" + path)
+            XCTAssertNil(job.url(for: "invalid"))
+        }
+    }
+
+    @discardableResult
+    private func deliverMedia(
+        _ kind: OfflineMediaJob.Kind, _ body: String, to store: DownloadStore, mime: String = "application/json"
+    ) throws -> Bool {
+        let temporary = parent.appendingPathComponent(UUID().uuidString)
+        try Data(body.utf8).write(to: temporary)
+        return try store.takeMedia(temporary, job: OfflineMediaJob(id: 1, kind: kind), mimeType: mime)
+    }
+
+    func testMediaFollowsReadySongsAndEachPreferenceIndependently() throws {
+        let first = store()
+        try first.keep(album("a"), songs: [song(1), song(2)], appending: false)
+        XCTAssertTrue(try first.syncOfflineMedia(lyrics: true, videos: true).isEmpty)
+        try deliver(1, to: first)
+        let lyrics = #"{"id":1, "plain":"Some words"}"#
+        let video = #"{"status":"Ready","fileMissing":false,"syncOffsetMs":450}"#
+        let jobs = try first.syncOfflineMedia(lyrics: true, videos: true)
+        XCTAssertEqual(Set(jobs), [OfflineMediaJob(id: 1, kind: .lyrics), OfflineMediaJob(id: 1, kind: .video)])
+        try deliverMedia(.lyrics, lyrics, to: first)
+        try deliverMedia(.video, video, to: first)
+        XCTAssertNil(first.offlineMedia(song: 1)?.video)
+
+        let next = store()
+        XCTAssertEqual(try next.syncOfflineMedia(lyrics: true, videos: true), [OfflineMediaJob(id: 1, kind: .stream)])
+        try deliverMedia(.stream, "movie", to: next, mime: "video/mp4")
+        XCTAssertTrue(try next.syncOfflineMedia(lyrics: true, videos: true).isEmpty)
+        XCTAssertNil(store("server|other").offlineMedia(song: 1))
+        let media = try XCTUnwrap(next.offlineMedia(song: 1))
+        XCTAssertEqual(media.lyrics, lyrics)
+        XCTAssertEqual(media.video?.json, video)
+        let movie = try XCTUnwrap(media.video?.file)
+        XCTAssertEqual(try Data(contentsOf: movie), Data("movie".utf8))
+        XCTAssertTrue(try next.syncOfflineMedia(lyrics: false, videos: true).isEmpty)
+        XCTAssertNil(next.offlineMedia(song: 1)?.lyrics)
+        XCTAssertNotNil(next.offlineMedia(song: 1)?.video)
+        XCTAssertTrue(try next.syncOfflineMedia(lyrics: false, videos: false).isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: movie.path))
+        XCTAssertEqual(try store().syncOfflineMedia(lyrics: true, videos: true), jobs)
+    }
+
+    func testMissingVideoAndSongRemovalLeaveNoPlayableMedia() throws {
+        let first = store()
+        try first.keep(album("a"), songs: [song(1)], appending: false)
+        try deliver(1, to: first)
+        XCTAssertFalse(try deliverMedia(.video, #"{"status":"Pending","fileMissing":false}"#, to: first))
+        XCTAssertFalse(try deliverMedia(.video, #"{"status":"Ready","fileMissing":true}"#, to: first))
+        XCTAssertFalse(try deliverMedia(.lyrics, "<html>", to: first, mime: "text/html"))
+        try deliverMedia(.video, #"{"status":"Ready","fileMissing":false}"#, to: first)
+        try deliverMedia(.stream, "movie", to: first, mime: "video/mp4")
+        let movie = try XCTUnwrap(first.offlineMedia(song: 1)?.video?.file)
+        try FileManager.default.removeItem(at: movie)
+        XCTAssertNil(first.offlineMedia(song: 1)?.video)
+        try deliverMedia(.stream, "movie", to: first, mime: "video/mp4")
+        try first.remove(song: 1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: movie.path))
+        XCTAssertFalse(try deliverMedia(.lyrics, #"{"id":1}"#, to: first))
+        try first.keep(album("a"), songs: [song(1)], appending: false)
+        try deliver(1, to: first)
+        XCTAssertEqual(try first.syncOfflineMedia(lyrics: false, videos: true), [OfflineMediaJob(id: 1, kind: .video)])
+    }
+
+    func testSignOutCancelsMediaAccessBeforeAudioRemoval() throws {
+        let first = store()
+        try first.keep(album("a"), songs: [song(1)], appending: false)
+        try deliver(1, to: first)
+        try deliverMedia(.lyrics, #"{"id":1}"#, to: first)
+        try deliverMedia(.video, #"{"status":"Ready","fileMissing":false}"#, to: first)
+        XCTAssertNotNil(first.offlineMedia(song: 1)?.lyrics)
+        try first.clearOfflineLibrary()
+        XCTAssertNil(first.offlineMedia(song: 1))
+        XCTAssertFalse(try deliverMedia(.stream, "movie", to: first, mime: "video/mp4"))
+        XCTAssertFalse(try deliverMedia(.lyrics, #"{"id":1}"#, to: first))
+        XCTAssertTrue(try first.syncOfflineMedia(lyrics: true, videos: true).isEmpty)
+        let reopened = store()
+        XCTAssertNotNil(reopened.localAudio(for: url(1)))
+        XCTAssertNil(reopened.offlineMedia(song: 1)?.lyrics)
+        XCTAssertEqual(try reopened.syncOfflineMedia(lyrics: false, videos: true), [OfflineMediaJob(id: 1, kind: .video)])
+    }
+
     func testADownloadedSongIsFoundByItsStreamAddressAfterARestart() throws {
         let first = store()
         try first.keep(album("a"), songs: [song(1), song(2)], appending: false)

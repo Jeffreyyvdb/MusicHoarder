@@ -473,6 +473,8 @@ final class NativeAudioPluginTests: XCTestCase {
 
         // Default (compact: false) preserves all existing fields for offline.js / OfflinePlayer.
         let full = DownloadsPlugin.libraryPayload(from: snapshot, compact: false, portablePath: resolver)
+        XCTAssertEqual(full["owner"] as? String, "https://music.example.com|me")
+        XCTAssertNil(DownloadsPlugin.libraryPayload(from: .empty)["owner"])
         XCTAssertEqual(full["version"] as? Int, 7)
         XCTAssertEqual(full["bytes"] as? Double, 12_345_678)
         XCTAssertEqual(full["waitsForWifi"] as? Bool, false)

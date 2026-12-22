@@ -135,6 +135,35 @@ beforeEach(() => {
   mockPlaylistsState.reorder.mockReset();
 });
 
+describe('offline playlist playback', () => {
+  it('keeps unavailable tracks visible but disables their buttons and removes playback actions', async () => {
+    const { offlineStore } = await import('#lib/stores/offline.svelte.ts');
+    const { parseDownloads } = await import('#lib/native/downloads.ts');
+    const songs = [makeSong(1, 'Nightcall'), makeSong(2, 'Midnight City')];
+    mockSongsState.songs = songs;
+    mockSongsState.songsById = new Map(songs.map((s) => [s.id, s]));
+    offlineStore.updateReady(parseDownloads({ songs: [{ id: 2, state: 'ready' }] }));
+    offlineStore.disconnect(true);
+    try {
+      const { body } = render(PlaylistDetailV2, { props: { id: 42 } });
+      const buttons = body.match(/<button[^>]*data-row-main[^>]*>/g) ?? [];
+      expect(buttons).toHaveLength(2);
+      expect(buttons[0]).toContain('disabled');
+      expect(buttons[0]).toContain('title="Not downloaded"');
+      expect(buttons[1]).not.toContain('disabled');
+      expect(body).toContain('Nightcall');
+      expect(body).toContain('Midnight City');
+      const labels = capturedMenus.map((menu) => menu.groups.flat().map((action) => action.label));
+      for (const action of ['Play', 'Play next', 'Add to queue']) {
+        expect(labels[0]).not.toContain(action);
+        expect(labels[1]).toContain(action);
+      }
+    } finally {
+      offlineStore.disconnect(false);
+    }
+  });
+});
+
 describe('PlaylistDetailV2 error state', () => {
   it('renders loading spinner before playlists have loaded when there is no error', () => {
     mockPlaylistsState.byId = new Map();

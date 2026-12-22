@@ -19,6 +19,7 @@ import {
   type LibraryPlaylist,
   type PlaylistSongsResult
 } from '#lib/api-client.ts';
+import { offlineStore } from './offline.svelte.ts';
 import { baseCollator } from '#lib/collation.ts';
 
 let playlists = $state<LibraryPlaylist[]>([]);
@@ -27,6 +28,7 @@ let isLoading = $state(false);
 let error = $state<string | null>(null);
 let hasLoaded = $state(false);
 let loadedAt = 0;
+let generation = 0;
 let inFlight: Promise<void> | null = null;
 
 const byId = $derived(new Map(playlists.map((p) => [p.id, p])));
@@ -38,21 +40,27 @@ const byId = $derived(new Map(playlists.map((p) => [p.id, p])));
 const REVALIDATE_AFTER_MS = 30_000;
 
 async function load(opts?: { silent?: boolean }): Promise<void> {
+  if (offlineStore.bundled) return;
   if (inFlight) return inFlight;
+  const request = generation;
   inFlight = (async () => {
     if (!opts?.silent) isLoading = true;
     try {
       const response = await fetchPlaylists();
+      if (request !== generation) return;
       playlists = response.playlists;
       canExport = response.canExport;
       hasLoaded = true;
       loadedAt = Date.now();
       error = null;
     } catch (err) {
+      if (request !== generation) return;
       error = err instanceof Error ? err.message : 'Could not load playlists';
     } finally {
-      if (!opts?.silent) isLoading = false;
-      inFlight = null;
+      if (request === generation) {
+        if (!opts?.silent) isLoading = false;
+        inFlight = null;
+      }
     }
   })();
   return inFlight;
@@ -124,6 +132,15 @@ export function playlistSongs(
 }
 
 export const playlistsStore = {
+  reset(saved?: LibraryPlaylist[]) {
+    generation++;
+    inFlight = null;
+    playlists = saved ?? [];
+    hasLoaded = saved !== undefined;
+    loadedAt = saved ? Date.now() : 0;
+    error = null;
+    isLoading = canExport = false;
+  },
   get playlists() {
     return playlists;
   },

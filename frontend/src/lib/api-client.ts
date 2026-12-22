@@ -1,3 +1,4 @@
+import { offlineStore } from '#lib/stores/offline.svelte.ts';
 import {
   createPasskey,
   signalAccountPasskeys,
@@ -2856,6 +2857,12 @@ export function lastFetchedTrackLyrics(trackId: number): TrackLyricsResponse | u
 }
 
 export async function fetchTrackLyrics(trackId: number): Promise<TrackLyricsResponse> {
+  if (offlineStore.active) {
+    const media = await offlineStore.media(trackId);
+    if (!media?.lyrics) return { id: trackId };
+    const lyrics: TrackLyricsResponse = JSON.parse(media.lyrics);
+    return lyrics.id === trackId ? lyrics : { id: trackId };
+  }
   const pending = inFlightTrackLyrics.get(trackId);
   if (pending) return pending;
   const writesBefore = trackLyricsWrites.get(trackId) ?? 0;

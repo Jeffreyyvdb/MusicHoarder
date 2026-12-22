@@ -40,11 +40,15 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
     /// `DownloadStore`'s dictionaries or materializing `DownloadSnapshot` on every transfer.
     private let snapshotLock = NSLock()
     private var indexedOwner: String?
+    private var indexedHasLibrary = false
     private var indexedReadyAudioByURL: [String: URL] = [:]
     private var indexedArtByCoverURL: [String: URL] = [:]
 
     // All mutable state below is accessed exclusively on `queue`.
     private var store: DownloadStore?
+    private lazy var media = OfflineMediaSync(delegateQueue: delegateQueue) { [weak self] in
+        self?.drainPendingOnQueue()
+    }
     private var parent: URL?
     private var onChange: (() -> Void)?
     /// The web view's cookies that belong to a URL: the session cookie authorises a stream.
@@ -120,6 +124,8 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
         }
         network.pathUpdateHandler = { [weak self] path in
             guard let self else { return }
+            self.media.setWifi(path.status == .satisfied && path.usesInterfaceType(.wifi))
+            if self.media.hasPendingToStart { self.drainPendingOnQueue() }
             let waits = path.status == .satisfied && path.usesInterfaceType(.cellular)
                 && !path.usesInterfaceType(.wifi)
             guard waits != self.waitsForWifi else { return }
@@ -194,6 +200,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
         retries.removeAll()
         cachedCookies = nil
         scheduler.halt()
+        media.reset()
         store = nil
         UserDefaults.standard.removeObject(forKey: Self.ownerKey)
         deltaAccumulator.recordFullSync()
@@ -226,7 +233,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
             if self.parent == nil {
                 self.parent = DownloadStore.parentForThisApp()
             }
-            if self.store?.owner != owner, let parent = self.parent {
+            if self.store?.owner != owner || self.store?.offlineAccessRevoked == true, let parent = self.parent {
                 self.flushManifestIfNeeded()
                 self.generation &+= 1
                 for task in self.active.values { task.cancel() }
@@ -234,6 +241,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
                 self.retries.removeAll()
                 self.cachedCookies = nil
                 self.scheduler.halt()
+                self.media.reset()
                 self.store = DownloadStore(parent: parent, owner: owner)
                 self.scheduleManifestFlushIfNeeded()
                 UserDefaults.standard.set(owner, forKey: Self.ownerKey)
@@ -267,6 +275,58 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
         }
     }
 
+    func offlineLibrary(serverURL: URL?, completion: @escaping ((owner: String, json: String)?) -> Void) {
+        queue.async {
+            guard let store = self.store, DownloadStore.owner(store.owner, matchesServerOrigin: serverURL),
+                  let json = store.offlineLibrary() else { return completion(nil) }
+            completion((store.owner, json))
+        }
+    }
+
+    func offlineMedia(owner: String, serverURL: URL?, id: Int, completion: @escaping (OfflineMedia?) -> Void) {
+        queue.async {
+            guard let store = self.store, store.allowsOfflineAccess(owner: owner, serverURL: serverURL)
+            else { return completion(nil) }
+            completion(store.offlineMedia(song: id))
+        }
+    }
+
+    enum OfflineChange {
+        case save(String)
+        case clear
+        case sync(lyrics: Bool, videos: Bool)
+    }
+
+    func changeOfflineData(
+        _ change: OfflineChange, owner: String, serverURL: URL?, completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        queue.async {
+            guard let store = self.store, store.owner == owner,
+                  DownloadStore.owner(owner, matchesServerOrigin: serverURL) else {
+                return completion(.failure(CocoaError(.fileWriteNoPermission)))
+            }
+            do {
+                switch change {
+                case .save(let json):
+                    try store.saveOfflineLibrary(json)
+                    self.syncLookupIndex()
+                case .clear:
+                    self.media.reset()
+                    UserDefaults.standard.removeObject(forKey: Self.ownerKey)
+                    defer { self.syncLookupIndex() }
+                    try store.clearOfflineLibrary()
+                case .sync(let lyrics, let videos):
+                    try self.media.reconcile(store: store, lyrics: lyrics, videos: videos)
+                    self.cachedCookies = nil
+                    self.drainPendingOnQueue()
+                }
+                completion(.success(()))
+            } catch {
+                completion(.failure(error))
+            }
+        }
+    }
+
     /// Drains the accumulated O(K) delta on `queue` and invokes `completion` on `queue` (off main).
     func drainDelta(completion: @escaping (DownloadDelta?) -> Void) {
         queue.async { [weak self] in
@@ -292,12 +352,14 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
             do {
                 try self.store?.keep(collection, songs: songs, appending: appending)
             } catch {
+                if let store = self.store { self.media.prune(store: store) }
                 self.deltaAccumulator.recordFullSync()
                 self.syncLookupIndex()
                 self.notifyChange()
                 completion(.failure(error))
                 return
             }
+            if let store = self.store { self.media.prune(store: store) }
             let currentSongIds = Set(self.store?.manifest.songs.keys.map { $0 } ?? [])
             let removed = previousSongIds.subtracting(currentSongIds)
             let changed = Set(songs.map(\.id)).intersection(currentSongIds)
@@ -408,6 +470,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
     func removeAll(completion: @escaping (Result<DownloadSnapshot, Error>) -> Void) {
         queue.async { [weak self] in
             guard let self else { return }
+            self.media.reset()
             var removeError: Error?
             do {
                 try self.store?.removeAll()
@@ -443,11 +506,10 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
         return indexedArtByCoverURL[url.absoluteString]
     }
 
-    /// Whether the active store belongs to `serverURL`'s origin and has at least one ready song.
-    func hasReadySongs(forServerOrigin serverURL: URL?) -> Bool {
+    func hasOfflineContent(forServerOrigin serverURL: URL?) -> Bool {
         snapshotLock.lock()
         let owner = indexedOwner
-        let hasReady = !indexedReadyAudioByURL.isEmpty
+        let hasReady = indexedHasLibrary || !indexedReadyAudioByURL.isEmpty
         snapshotLock.unlock()
         guard hasReady, let owner else { return false }
         return DownloadStore.owner(owner, matchesServerOrigin: serverURL)
@@ -457,7 +519,9 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
 
     private func syncLookupIndex() {
         let index = store?.lookupIndex()
+        let hasLibrary = store?.hasOfflineLibrary == true
         snapshotLock.lock()
+        indexedHasLibrary = hasLibrary
         indexedOwner = index?.owner
         indexedReadyAudioByURL = index?.readyAudioByURL ?? [:]
         indexedArtByCoverURL = index?.artByCoverURL ?? [:]
@@ -620,7 +684,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
     }
 
     private func drainPendingOnQueue() {
-        guard scheduler.hasPendingToStart else { return }
+        guard scheduler.hasPendingToStart || media.hasPendingToStart else { return }
         if let cookies = cachedCookies {
             startPending(cookies: cookies)
         } else if cookieFetchGeneration != generation, let fetch = cookies {
@@ -640,23 +704,19 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
     }
 
     private func startPending(cookies: [HTTPCookie]) {
-        guard let currentOwner = store?.owner else { return }
+        guard let store else { return }
+        media.startPending(store: store, cookies: cookies)
         while scheduler.hasPendingToStart {
             let batch = scheduler.takeNextBatch()
             guard !batch.isEmpty else { break }
             for job in batch {
-                guard job.owner == currentOwner, active[job] == nil, let url = URL(string: job.url) else {
+                guard job.owner == store.owner, active[job] == nil, let url = URL(string: job.url) else {
                     if active[job] == nil {
                         scheduler.complete(job)
                     }
                     continue
                 }
-                var request = URLRequest(url: url)
-                request.httpShouldHandleCookies = false
-                let mine = AudioEngine.cookies(cookies, for: url)
-                for (name, value) in HTTPCookie.requestHeaderFields(with: mine) {
-                    request.setValue(value, forHTTPHeaderField: name)
-                }
+                let request = Self.request(for: url, cookies: cookies)
                 let task = session.downloadTask(with: request)
                 task.taskDescription = job.taskDescription
                 active[job] = task
@@ -665,7 +725,18 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
         }
     }
 
+    static func request(for url: URL, cookies: [HTTPCookie]) -> URLRequest {
+        var request = URLRequest(url: url)
+        request.httpShouldHandleCookies = false
+        let mine = AudioEngine.cookies(cookies, for: url)
+        for (name, value) in HTTPCookie.requestHeaderFields(with: mine) {
+            request.setValue(value, forHTTPHeaderField: name)
+        }
+        return request
+    }
+
     private func cancelUnwanted() {
+        if let store { media.prune(store: store) }
         let wanted = wanted()
         for (job, task) in active where !wanted.contains(job) {
             active[job] = nil
@@ -677,6 +748,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
     /// Cancels all active transfers, clears pending work, and marks every remaining waiting song
     /// as failed due to `.space` so no further downloads start until the user retries.
     private func haltQueueForSpace() {
+        media.reset()
         for task in active.values {
             task.cancel()
         }

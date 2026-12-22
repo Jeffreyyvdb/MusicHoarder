@@ -39,6 +39,7 @@
   import { trackSortAnnouncement } from '#lib/announcements.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
+  import { offlineStore } from '#lib/stores/offline.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { cn } from '#lib/utils.ts';
 
@@ -384,6 +385,7 @@
       >
         {#each visible as song, vi (song.id)}
           {@const i = startIndex + vi}
+          {@const unavailable = !offlineStore.canPlay(song.id)}
           {@const isLoaded = playerStore.currentSong?.id === song.id}
           {@const isCurrentlyPlaying = isLoaded && playerStore.isPlaying}
           {@const isLiked = Boolean(songsStore.likedAtOf(song))}
@@ -401,11 +403,13 @@
                 side: 'leading',
                 tone: 'primary',
                 icon: ADD_TO_QUEUE_ICON,
+                disabled: unavailable,
                 onswipe: () => queueSong(song)
               }}
               oncontextmenu={(e) => onRowContextMenu(e, song.id)}
               class={cn(
                 'has-[[data-row-main]:active]:bg-accent absolute inset-x-0 flex items-center pr-1 transition-colors duration-100',
+                unavailable && 'cursor-default opacity-50 grayscale',
                 // Inset separator from the text column (16 margin + 48 art + 12 gap), none after the last.
                 i < sorted.length - 1 &&
                   "after:bg-separator after:absolute after:right-0 after:bottom-0 after:left-[76px] after:h-(--hairline) after:content-['']"
@@ -417,6 +421,8 @@
               <button
                 type="button"
                 data-row-main=""
+                disabled={unavailable}
+                title={unavailable ? 'Not downloaded' : undefined}
                 onclick={() => (onActivate ?? onSelect)(song)}
                 aria-current={isLoaded ? 'true' : undefined}
                 class="focus-visible:ring-ring flex h-full min-w-0 flex-1 items-center gap-3 pl-4 text-left focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset"
@@ -460,6 +466,7 @@
                 'group border-separator absolute right-0 left-0 grid cursor-pointer items-center gap-3 border-b px-3 transition-colors duration-100 md:inset-x-4',
                 GRID,
                 'has-[[data-row-main]:active]:bg-accent hover:bg-accent',
+                unavailable && 'cursor-default opacity-50 grayscale',
                 isSelected && 'bg-primary/12 hover:bg-primary/12',
                 isLoaded && 'text-primary'
               )}
@@ -476,6 +483,7 @@
                      it would otherwise swallow the click. -->
                 <button
                   type="button"
+                  disabled={unavailable}
                   onclick={() => togglePlayFrom(song)}
                   aria-label={isCurrentlyPlaying ? 'Pause track' : 'Play track'}
                   class="peer text-primary focus-visible:ring-ring absolute inset-0 grid place-items-center rounded opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:outline-hidden pointer-coarse:opacity-100"
@@ -520,6 +528,8 @@
                   <button
                     type="button"
                     data-row-main=""
+                    disabled={unavailable}
+                    title={unavailable ? 'Not downloaded' : undefined}
                     onclick={() => onSelect(song)}
                     aria-current={isLoaded ? 'true' : undefined}
                     aria-pressed={isSelected}

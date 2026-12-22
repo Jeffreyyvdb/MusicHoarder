@@ -27,3 +27,5 @@ vite.config.ts.timestamp-*
 
 # Playwright CLI artifacts
 .playwright-cli
+
+/.offline

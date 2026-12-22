@@ -48,6 +48,7 @@
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import { playlistSongs, playlistsStore } from '#lib/stores/playlists.svelte.ts';
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
+  import { offlineStore } from '#lib/stores/offline.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { tabMemory } from '#lib/stores/tab-memory.svelte.ts';
   import { artistOf, titleOf } from '#lib/track-list-view.svelte.ts';
@@ -99,6 +100,7 @@
       ? orderedSongs
       : orderedSongs.filter((s) => !pendingRemoval.has(removalKey(playlist.id, s.id)))
   );
+  const canPlay = $derived(songs.some((song) => offlineStore.canPlay(song.id)));
   const showPlaylistLoadError = $derived(
     !playlist && Boolean(playlistsStore.error) && !playlistsStore.hasLoaded
   );
@@ -373,7 +375,13 @@
 {#snippet playButtons()}
   {#if compact}
     <div class="flex w-full gap-3">
-      <Button variant="gray" size="pill" class="text-primary flex-1" onclick={playAll}>
+      <Button
+        variant="gray"
+        size="pill"
+        class="text-primary flex-1"
+        disabled={!canPlay}
+        onclick={playAll}
+      >
         <Play fill="currentColor" /> Play
       </Button>
       <ShuffleToggle scope={shuffleScope} appearance="pill" class="flex-1" />
@@ -381,7 +389,7 @@
     </div>
   {:else}
     <div class="flex shrink-0 gap-2">
-      <Button size="sm" class="h-8 gap-1.5 rounded-full px-3" onclick={playAll}>
+      <Button size="sm" class="h-8 gap-1.5 rounded-full px-3" disabled={!canPlay} onclick={playAll}>
         <Play class="size-4" fill="currentColor" /> Play
       </Button>
       <ShuffleToggle scope={shuffleScope} appearance="sm" />
@@ -425,6 +433,7 @@
 {/snippet}
 
 {#snippet songRow(song: ApiSong, index: number)}
+  {@const unavailable = !offlineStore.canPlay(song.id)}
   {@const isLoaded = playerStore.currentSong?.id === song.id}
   {@const isReorderable =
     reorderBounds !== null && index >= reorderBounds.start && index < reorderBounds.end}
@@ -441,7 +450,7 @@
       tone: 'primary',
       icon: ADD_TO_QUEUE_ICON,
       onswipe: () => queueSong(song),
-      disabled: reorder.isDragging
+      disabled: unavailable || reorder.isDragging
     }}
     oncontextmenu={(e) => {
       e.preventDefault();
@@ -449,6 +458,7 @@
     }}
     class={cn(
       'group has-[[data-row-main]:active]:bg-accent md:hover:bg-accent relative flex min-h-16 items-center pr-1 transition-colors duration-100 md:min-h-14 md:rounded-lg',
+      unavailable && 'cursor-default opacity-50 grayscale',
       dragging
         ? 'bg-background/95 z-10 rounded-lg shadow-lg backdrop-blur-xl'
         : reorder.isDragging && 'transition-transform duration-200 ease-out',
@@ -462,6 +472,8 @@
     <button
       type="button"
       data-row-main=""
+      disabled={unavailable}
+      title={unavailable ? 'Not downloaded' : undefined}
       onclick={() => activate(song, index)}
       aria-current={isLoaded ? 'true' : undefined}
       class="focus-visible:ring-ring flex min-h-16 min-w-0 flex-1 items-center gap-3 pl-4 text-left focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset md:min-h-14 md:pl-2"

@@ -1,3 +1,4 @@
+import { offlineStore } from '#lib/stores/offline.svelte.ts';
 import { nativePlatform, nativePlugin, type NativePlatform, type NativePlugin } from './shell.ts';
 
 /**
@@ -682,6 +683,7 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
 
 function absolute(url: string): string {
   try {
+    if (offlineStore.bundled) return offlineStore.mediaAddress(url);
     return new URL(url, typeof location === 'undefined' ? undefined : location.href).href;
   } catch {
     return url;

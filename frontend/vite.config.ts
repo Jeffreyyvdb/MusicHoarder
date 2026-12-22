@@ -1,3 +1,4 @@
+import { offlineBuild } from './scripts/offline-build.ts';
 import adapter from '@sveltejs/adapter-node';
 import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 import { sveltekit } from '@sveltejs/kit/vite';
@@ -38,7 +39,8 @@ export default defineConfig({
           'report-uri': ['/api/csp-report'],
           'report-to': ['csp-endpoint']
         }
-      }
+      },
+      ...(process.env.MH_OFFLINE_BUILD === '1' ? offlineBuild() : {})
     })
   ],
   optimizeDeps: { include: ['@lucide/svelte'] },

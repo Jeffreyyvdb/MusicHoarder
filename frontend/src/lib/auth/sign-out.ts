@@ -12,6 +12,7 @@
 import { goto } from '$app/navigation';
 import { resetFolderCovers, resetGrantors, resetTrackLyrics, signOut } from '#lib/api-client.ts';
 import { APP_HOME } from '#lib/app-home.ts';
+import { playlistsStore } from '#lib/stores/playlists.svelte.ts';
 import { songsStore } from '#lib/stores/songs.svelte.ts';
 import { playerStore } from '#lib/stores/player.svelte.ts';
 import { playbackSync } from '#lib/stores/playback-sync.svelte.ts';
@@ -55,6 +56,7 @@ export async function signOutAndReset(
   // Drop cached user data so it can't leak into the next session — including who shared what,
   // or the next account would briefly see the previous one's "Shared by …" attribution.
   songsStore.reset();
+  playlistsStore.reset();
   playbackSync.stop(); // before the player stops, so stopping is not reported as this device's news
   playerStore.stop();
   chatStore.stop();
