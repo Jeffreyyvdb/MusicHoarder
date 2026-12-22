@@ -527,9 +527,9 @@
                   // panel highlight
                   !theater && isActive && 'bg-primary/10 text-primary font-semibold',
                   !theater && isPast && 'text-muted-foreground',
-                  // Future lines are still real, readable lyrics (someone reads ahead), so the
-                  // panel uses the tertiary token rather than an opacity.
-                  !theater && isFuture && 'text-muted-foreground-dim',
+                  // Future lines sit on bg-muted in panel mode and are still readable lyrics,
+                  // so use --muted-foreground (clears 4.5:1 across light, dark, and Now Playing).
+                  !theater && isFuture && 'text-muted-foreground',
                   !theater && !isTracking && 'text-foreground',
                   // Theater karaoke: the active line bright, the rest at 55% — the deliberate dim
                   // (inside Now Playing's media appearance that is its sanctioned white/55, ≥ 4.1:1
@@ -565,7 +565,7 @@
                   <span
                     class={cn(
                       'text-footnote w-12 shrink-0 pt-0.5 tabular-nums md:text-xs',
-                      isActive ? 'text-primary' : 'text-muted-foreground-dim'
+                      isActive ? 'text-primary' : 'text-muted-foreground'
                     )}
                   >
                     {timeMs == null ? '' : formatLrcTime(timeMs)}
@@ -590,13 +590,11 @@
                     <span
                       class={cn(
                         theater ? 'text-title-3 font-semibold' : 'text-footnote md:text-xs',
-                        isActive || !isTracking
-                          ? theater
+                        theater
+                          ? isActive || !isTracking
                             ? 'text-foreground'
-                            : 'text-muted-foreground'
-                          : theater
-                            ? 'text-foreground/80'
-                            : 'text-muted-foreground-dim'
+                            : 'text-foreground/80'
+                          : 'text-muted-foreground'
                       )}
                     >
                       {secondaryByIndex[i]}

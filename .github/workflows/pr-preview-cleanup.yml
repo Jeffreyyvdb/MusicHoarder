@@ -34,6 +34,7 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+      packages: write # prune orphaned :pr-<n> GHCR image versions
       pull-requests: write # remove the stale "preview" label from reaped PRs
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -55,3 +56,81 @@ jobs:
             exit 0
           fi
           ./scripts/dokploy-preview.sh reap
+
+      # Best-effort: prune orphaned :pr-<n> GHCR image versions (e.g. from manually dispatched fork
+      # PR previews whose close-event teardown was skipped, or failed teardowns). Runs even when
+      # Dokploy reap finds zero stacks or partially fails, and never fails the cleanup job.
+      - name: Prune orphaned pr-<n> GHCR image versions
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GHCR_CLEANUP_TOKEN || secrets.GITHUB_TOKEN }}
+          OWNER: ${{ github.repository_owner }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && '1' || '' }}
+        run: |
+          # No `-e`: every fallible call below is guarded, and the step is continue-on-error,
+          # so GHCR pruning is strictly best-effort and never blocks the cleanup job.
+          set -uo pipefail
+          declare -A pr_states=()
+
+          lookup_pr_state() {
+            local pr="$1"
+            if [[ -z "${pr_states[$pr]+x}" ]]; then
+              local state
+              state=$(gh pr view "$pr" --repo "$GITHUB_REPOSITORY" --json state -q .state 2>/dev/null || true)
+              pr_states[$pr]="${state:-UNKNOWN}"
+            fi
+          }
+
+          for pkg in musichoarder/api musichoarder/frontend; do
+            enc=$(jq -rn --arg p "$pkg" '$p|@uri')
+            # user-owned packages live under /users/<owner>/...; orgs under /orgs/<owner>/...
+            base="/users/${OWNER}/packages/container/${enc}/versions"
+            if ! raw=$(gh api --paginate "$base" 2>/dev/null); then
+              echo "::notice::could not list ${pkg} versions"
+              continue
+            fi
+
+            # Only consider versions whose tags are exclusively ^pr-[0-9]+$ (never touch versions
+            # that also carry non-preview tags such as :latest or :sha-*).
+            versions=$(jq -r '
+              select(type == "array") | .[]
+              | (.metadata.container.tags // []) as $tags
+              | select(($tags | length) > 0 and all($tags[]; test("^pr-[0-9]+$")))
+              | "\(.id)\t\($tags | map(ltrimstr("pr-")) | join(","))"
+            ' <<<"$raw" || true)
+
+            [[ -n "$versions" ]] || continue
+
+            while IFS=$'\t' read -r id pr_list; do
+              [[ -n "$id" && -n "$pr_list" ]] || continue
+              IFS=',' read -r -a prs <<<"$pr_list"
+              should_delete=1
+              tags_desc=""
+              for pr in "${prs[@]}"; do
+                lookup_pr_state "$pr"
+                state="${pr_states[$pr]}"
+                tags_desc="${tags_desc:+${tags_desc}, }pr-${pr} (${state})"
+                case "$state" in
+                  CLOSED|MERGED) ;;
+                  OPEN)
+                    should_delete=0
+                    echo "Keeping ${pkg} version ${id}: PR #${pr} is OPEN"
+                    ;;
+                  *)
+                    should_delete=0
+                    echo "::warning::PR #${pr}: state ${state} — keeping ${pkg} version ${id}" >&2
+                    ;;
+                esac
+              done
+
+              [[ "$should_delete" -eq 1 ]] || continue
+
+              if [[ "${DRY_RUN:-}" == "1" ]]; then
+                echo "DRY_RUN: would delete ${pkg} version ${id} (${tags_desc})"
+              else
+                echo "Deleting ${pkg} version ${id} (${tags_desc})"
+                gh api -X DELETE "${base}/${id}" || echo "::notice::could not delete ${pkg} version ${id}"
+              fi
+            done <<<"$versions"
+          done

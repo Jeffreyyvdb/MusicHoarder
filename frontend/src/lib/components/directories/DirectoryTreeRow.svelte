@@ -197,7 +197,7 @@
         <span
           class="text-muted-foreground text-caption-1 inline-flex shrink-0 items-center gap-1.5 font-normal whitespace-nowrap"
         >
-          <span class="bg-destructive size-1.5 rounded-full" aria-hidden="true"></span>
+          <span class="bg-status-failed size-1.5 rounded-full" aria-hidden="true"></span>
           {node.failed.toLocaleString()} failed
         </span>
       {/if}
@@ -212,9 +212,9 @@
     title={`in library ${written} · matched ${matchedNotWritten} · review ${node.needsReview} · failed ${node.failed} · queued ${node.pending}`}
   >
     <span class="bg-primary h-full" style="width: {pct(written)}%"></span>
-    <span class="bg-primary/50 h-full" style="width: {pct(matchedNotWritten)}%"></span>
+    <span class="bg-status-matched h-full" style="width: {pct(matchedNotWritten)}%"></span>
     <span class="bg-warning h-full" style="width: {pct(node.needsReview)}%"></span>
-    <span class="bg-destructive h-full" style="width: {pct(node.failed)}%"></span>
+    <span class="bg-status-failed h-full" style="width: {pct(node.failed)}%"></span>
     <span class="bg-muted-foreground-dim h-full" style="width: {pct(node.pending)}%"></span>
   </span>
   <span class="sr-only">

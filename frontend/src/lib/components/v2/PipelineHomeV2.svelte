@@ -429,13 +429,21 @@
 
   async function handleRescan() {
     if (rescanning) return;
+    const opener =
+      typeof document !== 'undefined' &&
+      typeof HTMLElement !== 'undefined' &&
+      document.activeElement instanceof HTMLElement &&
+      document.activeElement !== document.body &&
+      document.activeElement !== document.documentElement
+        ? document.activeElement
+        : null;
     rescanning = true;
     try {
       await runMutation(() => triggerEnrichmentScan(), {
         fallbackError: 'Could not start library rescan.',
         retry: () => void handleRescan(),
         onSuccess: () => {
-          pipelineOverlay.setOpen(true);
+          pipelineOverlay.setOpen(true, { opener });
         }
       });
     } finally {

@@ -1,9 +1,12 @@
 using System.IO.Abstractions;
 using System.Collections.Concurrent;
+using System.Linq.Expressions;
+using System.Reflection;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Artwork;
+using MusicHoarder.Api.Audio;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
@@ -701,11 +704,19 @@ public class LibraryBuilderService(
                 .AsNoTracking()
                 .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic && !s.IsDuplicate
                     && s.DestinationPath != null && resolvedPaths.Contains(s.DestinationPath))
+                .Select(s => new PathGuardOccupant(
+                    s.Id,
+                    s.OwnerUserId,
+                    s.DestinationPath!,
+                    s.Title,
+                    s.FileSizeBytes,
+                    s.Extension,
+                    s.Bitrate))
                 .ToListAsync(ct))
             .Where(s => !batchIds.Contains(s.Id))
-            .GroupBy(s => s.DestinationPath!, StringComparer.Ordinal)
+            .GroupBy(s => s.DestinationPath, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g
-                .OrderByDescending(IDuplicateDetectionService.QualityScore)
+                .OrderByDescending(s => AudioQuality.Score(s.Extension, s.Bitrate))
                 .ThenByDescending(s => s.FileSizeBytes)
                 .ThenBy(s => s.Id)
                 .First(), StringComparer.Ordinal);
@@ -727,9 +738,11 @@ public class LibraryBuilderService(
             if (candidate.Song.OwnerUserId == occupant.OwnerUserId
                 && TitlesMatch(candidate.Song.Title, occupant.Title, titleThreshold))
             {
+                var candidateScore = AudioQuality.Score(candidate.Song);
+                var occupantScore = AudioQuality.Score(occupant.Extension, occupant.Bitrate);
                 var candidateWins =
-                    IDuplicateDetectionService.QualityScore(candidate.Song) > IDuplicateDetectionService.QualityScore(occupant)
-                    || (IDuplicateDetectionService.QualityScore(candidate.Song) == IDuplicateDetectionService.QualityScore(occupant)
+                    candidateScore > occupantScore
+                    || (candidateScore == occupantScore
                         && candidate.Song.FileSizeBytes > occupant.FileSizeBytes);
                 if (candidateWins)
                 {
@@ -836,21 +849,43 @@ public class LibraryBuilderService(
 
         // Already-built occupants of the affected positions (direct children of each folder). Where a
         // position already holds several copies (a pre-existing mess), the best one represents it.
-        var occupantsByPosition = new Dictionary<string, List<SongMetadata>>(StringComparer.Ordinal);
-        foreach (var folder in survivors.Select(c => c.FolderKey).Distinct(StringComparer.Ordinal))
+        var occupantsByPosition = new Dictionary<string, List<PositionGuardOccupant>>(StringComparer.Ordinal);
+        var distinctFolders = survivors
+            .Select(c => c.FolderKey)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        if (distinctFolders.Count > 0)
         {
-            var folderPrefix = folder + Path.DirectorySeparatorChar;
+            var folderSet = distinctFolders.ToHashSet(StringComparer.Ordinal);
+            var folderPrefixes = distinctFolders
+                .Select(folder => folder + Path.DirectorySeparatorChar)
+                .ToList();
+            var prefixPredicate = BuildDestinationPathStartsWithAnyPredicate(folderPrefixes);
             var occupants = await db.Songs
                 .IgnoreQueryFilters()
                 .AsNoTracking()
                 .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic
                     && s.LibraryBuildStatus == LibraryBuildStatus.Done
-                    && s.DestinationPath != null && s.DestinationPath.StartsWith(folderPrefix)
+                    && s.DestinationPath != null
                     && s.TrackNumber != null)
+                .Where(prefixPredicate)
+                .Select(s => new PositionGuardOccupant(
+                    s.Id,
+                    s.OwnerUserId,
+                    s.DestinationPath!,
+                    s.DiscNumber,
+                    s.TrackNumber!.Value,
+                    s.Title,
+                    s.FileSizeBytes,
+                    s.Extension,
+                    s.Bitrate))
                 .ToListAsync(ct);
-            foreach (var occupant in occupants.Where(o => Path.GetDirectoryName(o.DestinationPath) == folder))
+            foreach (var occupant in occupants)
             {
-                var key = PositionKey(occupant.OwnerUserId, folder, occupant.DiscNumber, occupant.TrackNumber!.Value);
+                var occupantFolder = Path.GetDirectoryName(occupant.DestinationPath);
+                if (occupantFolder is null || !folderSet.Contains(occupantFolder))
+                    continue;
+                var key = PositionKey(occupant.OwnerUserId, occupantFolder, occupant.DiscNumber, occupant.TrackNumber);
                 if (!occupantsByPosition.TryGetValue(key, out var list))
                     occupantsByPosition[key] = list = [];
                 list.Add(occupant);
@@ -864,7 +899,7 @@ public class LibraryBuilderService(
             var occupant = occupantsByPosition.TryGetValue(key, out var list)
                 ? list
                     .Where(o => o.Id != candidate.Song.Id && TitlesMatch(o.Title, candidate.Song.Title, titleThreshold))
-                    .OrderByDescending(o => IDuplicateDetectionService.QualityScore(o))
+                    .OrderByDescending(o => AudioQuality.Score(o.Extension, o.Bitrate))
                     .ThenByDescending(o => o.FileSizeBytes)
                     .FirstOrDefault()
                 : null;
@@ -874,7 +909,7 @@ public class LibraryBuilderService(
                 continue;
             }
 
-            if (IDuplicateDetectionService.QualityScore(candidate.Song) > IDuplicateDetectionService.QualityScore(occupant))
+            if (AudioQuality.Score(candidate.Song) > AudioQuality.Score(occupant.Extension, occupant.Bitrate))
             {
                 logger.LogWarning(
                     "Building song {SongId} into {Folder} disc {Disc} track {Track} even though song {OccupantId} already holds that position — the new copy is higher quality, the old file stays beside it",
@@ -900,6 +935,55 @@ public class LibraryBuilderService(
 
         return accepted;
     }
+
+    private static readonly MethodInfo StringStartsWithMethod =
+        typeof(string).GetMethod(nameof(string.StartsWith), [typeof(string)])!;
+
+    // Box each prefix behind a member access on a constant object so EF Core parameterizes the
+    // value instead of baking string literals into the compiled query cache key and SQL.
+    private sealed class PrefixParameter(string value)
+    {
+        public string Value { get; } = value;
+    }
+
+    private static Expression<Func<SongMetadata, bool>> BuildDestinationPathStartsWithAnyPredicate(
+        IReadOnlyList<string> prefixes)
+    {
+        var songParam = Expression.Parameter(typeof(SongMetadata), "s");
+        var destinationPath = Expression.Property(songParam, nameof(SongMetadata.DestinationPath));
+
+        Expression? body = null;
+        foreach (var prefix in prefixes)
+        {
+            var paramValue = Expression.Property(
+                Expression.Constant(new PrefixParameter(prefix)),
+                nameof(PrefixParameter.Value));
+            var call = Expression.Call(destinationPath, StringStartsWithMethod, paramValue);
+            body = body is null ? call : Expression.OrElse(body, call);
+        }
+
+        return Expression.Lambda<Func<SongMetadata, bool>>(body!, songParam);
+    }
+
+    private sealed record PathGuardOccupant(
+        int Id,
+        Guid OwnerUserId,
+        string DestinationPath,
+        string? Title,
+        long FileSizeBytes,
+        string Extension,
+        int? Bitrate);
+
+    private sealed record PositionGuardOccupant(
+        int Id,
+        Guid OwnerUserId,
+        string DestinationPath,
+        int? DiscNumber,
+        int TrackNumber,
+        string? Title,
+        long FileSizeBytes,
+        string Extension,
+        int? Bitrate);
 
     private static bool TitlesMatch(string? a, string? b, double threshold)
         => (Matching.FuzzyTextMatch.Ratio(a, b) ?? 0) >= threshold;

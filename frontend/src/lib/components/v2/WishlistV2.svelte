@@ -91,6 +91,11 @@
   import { Skeleton, SkeletonRegion } from '#lib/components/ui/skeleton/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
+  import {
+    activeMenuContainer,
+    captureBannerDismissHandoff,
+    captureListRemovalHandoff
+  } from '#lib/focus-handoff.ts';
   import { cn } from '#lib/utils.ts';
   import { scheduleUndoableToast } from '#lib/undo-toast.ts';
   import { toast } from 'svelte-sonner';
@@ -218,6 +223,48 @@
   let albumFillToggleRef = $state<HTMLElement | null>(null);
   let requestedListRef = $state<HTMLUListElement | null>(null);
   let albumFillListRef = $state<HTMLUListElement | null>(null);
+  let emptyStateRef = $state<HTMLElement | null>(null);
+  let pageEl = $state<HTMLElement | null>(null);
+  let pageBannerEl = $state<HTMLElement | null>(null);
+  let sheetBannerEl = $state<HTMLElement | null>(null);
+  let sheetBodyEl = $state<HTMLElement | null>(null);
+  let suppressRemoveAutoFocusItemId: number | null = null;
+
+  function handleItemMenuCloseAutoFocus(itemId: number, e: Event) {
+    if (suppressRemoveAutoFocusItemId !== itemId) return;
+    e.preventDefault();
+    suppressRemoveAutoFocusItemId = null;
+  }
+
+  function dismissPageBanner() {
+    const handoff = captureBannerDismissHandoff({
+      containers: pageBannerEl,
+      fallbacks: [
+        () => requestedHeadingRef,
+        () => pageEl?.querySelector<HTMLElement>('h1[tabindex="-1"], button:not([disabled])')
+      ]
+    });
+    banner = null;
+    void handoff.complete();
+  }
+
+  function dismissSheetBanner() {
+    const sheetContent = sheetBodyEl?.closest<HTMLElement>('[data-slot="bottom-sheet-content"]');
+    const handoff = captureBannerDismissHandoff({
+      containers: sheetBannerEl,
+      fallbackToMain: false,
+      fallbacks: [
+        () =>
+          sheetBodyEl?.querySelector<HTMLElement>(
+            'button:not([disabled]), [role="switch"]:not([aria-disabled="true"]), a[href], input:not([disabled])'
+          ),
+        () => sheetContent?.querySelector<HTMLElement>('button:not([disabled])'),
+        () => sheetContent
+      ]
+    });
+    sheetBanner = null;
+    void handoff.complete();
+  }
 
   function isFocusedInside(el: HTMLElement | null): boolean {
     if (typeof document === 'undefined' || !el) return false;
@@ -712,9 +759,43 @@
     }
   }
 
-  function onRemoveItem(item: WishlistItem) {
+  function onRemoveItem(item: WishlistItem, options?: { fromMenu?: boolean }) {
     if (pendingRemoval.has(item.id)) return;
+    const inUserList = visibleItems.some((i) => i.id === item.id);
+    const list = inUserList ? visibleItems : visibleAlbumFill;
+    const listRef = inUserList ? requestedListRef : albumFillListRef;
+    const removedIndex = list.findIndex((i) => i.id === item.id);
+    if (options?.fromMenu) {
+      suppressRemoveAutoFocusItemId = item.id;
+    }
+    const handoff = captureListRemovalHandoff({
+      containers: [listRef, activeMenuContainer()],
+      keys: list.map((i) => i.id),
+      removedIndex,
+      resolveItem: (id) => {
+        const row = listRef?.querySelector<HTMLElement>(`li[data-wishlist-item-id="${id}"]`);
+        return (
+          row?.querySelector<HTMLElement>(
+            'button[aria-label^="Remove "], button[aria-label^="More for "]'
+          ) ?? row
+        );
+      },
+      fallbacks: inUserList
+        ? [
+            () => requestedHeadingRef,
+            () => emptyStateRef?.querySelector<HTMLElement>('button:not([disabled]), a[href]'),
+            () => emptyStateRef,
+            () => albumFillToggleRef
+          ]
+        : [
+            () => albumFillToggleRef,
+            () => requestedHeadingRef,
+            () => emptyStateRef?.querySelector<HTMLElement>('button:not([disabled]), a[href]'),
+            () => emptyStateRef
+          ]
+    });
     setPendingRemoval(item.id, true);
+    void handoff.complete();
     scheduleUndoableToast({
       message: 'Removed from wishlist',
       description: item.title,
@@ -1053,7 +1134,7 @@
   {/if}
 {/snippet}
 
-<div class="flex min-h-0 flex-1 flex-col">
+<div bind:this={pageEl} class="flex min-h-0 flex-1 flex-col">
   <ScrollArea class="min-h-0 flex-1" viewportClass="overscroll-contain">
     <PageToolbarV2
       title="Wishlist"
@@ -1087,8 +1168,8 @@
     {/if}
 
     {#if banner}
-      <div class="px-4 pt-2 md:px-7">
-        {@render feedbackBanner(banner, () => (banner = null))}
+      <div bind:this={pageBannerEl} class="px-4 pt-2 md:px-7">
+        {@render feedbackBanner(banner, dismissPageBanner)}
       </div>
     {/if}
 
@@ -1204,30 +1285,36 @@
         <span class="sr-only">Loading the wishlist…</span>
       </div>
     {:else if visibleItems.length === 0 && visibleAlbumFillTotal === 0}
-      {#if statusFilter !== 'All'}
-        <EmptyState
-          icon={Heart}
-          title="No {STATUS_LABEL[statusFilter].toLowerCase()} wishlist items"
-          hint="Try another filter or show all wishlist items."
-          action={{ label: 'Show all', onclick: () => (statusFilter = 'All') }}
-        />
-      {:else}
-        <EmptyState
-          icon={Heart}
-          title="No wishlist items yet"
-          hint={canRequest
-            ? 'Paste a Spotify or YouTube link to request a track or subscribe to a playlist.'
-            : 'Requested tracks and followed playlists show up here.'}
-          action={canRequest
-            ? {
-                label: 'Add from link',
-                icon: Link2,
-                variant: 'default',
-                onclick: () => addLinkDialog.open()
-              }
-            : undefined}
-        />
-      {/if}
+      <div
+        bind:this={emptyStateRef}
+        tabindex="-1"
+        class="focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset"
+      >
+        {#if statusFilter !== 'All'}
+          <EmptyState
+            icon={Heart}
+            title="No {STATUS_LABEL[statusFilter].toLowerCase()} wishlist items"
+            hint="Try another filter or show all wishlist items."
+            action={{ label: 'Show all', onclick: () => (statusFilter = 'All') }}
+          />
+        {:else}
+          <EmptyState
+            icon={Heart}
+            title="No wishlist items yet"
+            hint={canRequest
+              ? 'Paste a Spotify or YouTube link to request a track or subscribe to a playlist.'
+              : 'Requested tracks and followed playlists show up here.'}
+            action={canRequest
+              ? {
+                  label: 'Add from link',
+                  icon: Link2,
+                  variant: 'default',
+                  onclick: () => addLinkDialog.open()
+                }
+              : undefined}
+          />
+        {/if}
+      </div>
     {:else}
       {#if visibleItems.length > 0}
         <!-- No count: the subtitle already says how many. On a phone it is the first thing
@@ -1313,10 +1400,10 @@
     {#snippet trailing()}
       <BottomSheet.Action prominent onclick={() => (settingsOpen = false)}>Done</BottomSheet.Action>
     {/snippet}
-    <div class="flex flex-col gap-7 pb-2">
+    <div bind:this={sheetBodyEl} class="flex flex-col gap-7 pb-2">
       {#if sheetBanner}
-        <div class="px-4">
-          {@render feedbackBanner(sheetBanner, () => (sheetBanner = null))}
+        <div bind:this={sheetBannerEl} class="px-4">
+          {@render feedbackBanner(sheetBanner, dismissSheetBanner)}
         </div>
       {/if}
       {#if showAutoDownloadControl || showDownloadsError}
@@ -1654,7 +1741,11 @@
               </Button>
             {/snippet}
           </DropdownMenu.Trigger>
-          <DropdownMenu.Content align="end" class="min-w-52">
+          <DropdownMenu.Content
+            align="end"
+            class="min-w-52"
+            onCloseAutoFocus={(e) => handleItemMenuCloseAutoFocus(item.id, e)}
+          >
             {#if songId != null}
               <DropdownMenu.Item onSelect={() => songDetail.open(songId)}>
                 <CircleCheck />
@@ -1671,7 +1762,10 @@
               >
             {/if}
             {#if songId != null || failed}<DropdownMenu.Separator />{/if}
-            <DropdownMenu.Item variant="destructive" onSelect={() => onRemoveItem(item)}>
+            <DropdownMenu.Item
+              variant="destructive"
+              onSelect={() => onRemoveItem(item, { fromMenu: true })}
+            >
               <Trash2 /> Remove
             </DropdownMenu.Item>
           </DropdownMenu.Content>
