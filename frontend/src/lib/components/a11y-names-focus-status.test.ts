@@ -476,6 +476,21 @@ describe('DirectoryTreeRow accessible names and status text', () => {
     expect(source).toContain('{enrichLabel}');
   });
 
+  it('hides AlbumPage TriangleAlert and Clock icons with aria-hidden and renders sr-only labels', () => {
+    const source = readFileSync(
+      resolve(import.meta.dirname, 'file-browser/AlbumPage.svelte'),
+      'utf8'
+    );
+    expect(source).not.toMatch(/<TriangleAlert\b[^>]*\baria-label=/);
+    expect(source).not.toMatch(/<Clock\b[^>]*\baria-label=/);
+    expect(source).toMatch(
+      /<TriangleAlert\b[^>]*aria-hidden="true"[^>]*\/>\s*<span[\s\S]*?class="sr-only"[\s\S]*?>[\s\S]*?· Sources disagree on length<\/span\s*>/
+    );
+    expect(source).toMatch(
+      /<Clock\b[^>]*aria-hidden="true"[^>]*\/>\s*<span[\s\S]*?class="sr-only"[\s\S]*?>Duration<\/span\s*>/
+    );
+  });
+
   it('renders non-expandable leaf folders inside a div without a row button or aria-expanded, while keeping expandable folders as buttons', () => {
     const leafNode: DirectoryMatchNode = {
       ...sampleNode,
@@ -715,14 +730,14 @@ describe('Toggle primitives and binary controls ARIA name/state contract', () =>
     expect(active).not.toContain('Exit picture-in-picture');
   });
 
-  it('YourLibraryV2 compact search button uses static aria-label="Search library" with aria-expanded and no aria-pressed', () => {
+  it('YourLibraryV2 compact search button uses static aria-label="Search library" with disclosureProps and no aria-pressed', () => {
     const source = readFileSync(resolve(import.meta.dirname, 'v2/YourLibraryV2.svelte'), 'utf8');
     const searchBlock = source.match(/\{#if compact\}([\s\S]*?)\{\/if\}/);
     expect(searchBlock).not.toBeNull();
     const markup = searchBlock![1];
 
     expect(markup).toContain('aria-label="Search library"');
-    expect(markup).toContain('aria-expanded={compactSearchOpen}');
+    expect(markup).toContain('{...disclosureProps(compactSearchOpen, searchFieldId)}');
     expect(markup).not.toContain('aria-pressed');
     expect(markup).not.toContain('Close search');
   });

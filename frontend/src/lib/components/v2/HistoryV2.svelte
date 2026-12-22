@@ -515,9 +515,10 @@
                 {@const shown = s.changes.slice(0, MAX_EXPANDED_CHANGES)}
                 {@const subtitle = s.detail || [s.albumArtist, s.album].filter(Boolean).join(' — ')}
                 {@const expandable = canExpand(s)}
+                {@const detailPanelId = `history-entry-detail-${s.id}`}
                 <GroupedList.Row
                   onclick={expandable ? () => toggleExpanded(s.id) : undefined}
-                  aria-expanded={expandable ? isOpen : undefined}
+                  disclosure={expandable ? { open: isOpen, controls: detailPanelId } : undefined}
                   icon={Icon}
                   iconClass={HISTORY_TINT_BADGE[s.tint]}
                   label={s.headline}
@@ -553,6 +554,7 @@
                   <!-- The opened entry, indented to the row's label. A sibling of the row (not
                        inside its button) so the track and album links stay real links. -->
                   <div
+                    id={detailPanelId}
                     class="after:bg-separator relative pr-4 pb-3 pl-[57px] after:absolute after:right-0 after:bottom-0 after:left-[57px] after:h-(--hairline) last:after:hidden"
                   >
                     {#if s.detail && (s.albumArtist || s.album)}

@@ -15,6 +15,8 @@ export type SendToItem = {
   coverUrl?: string | null;
   /** Opened from inside Now Playing (z-60): the sheet lifts above it. */
   nested?: boolean;
+  /** Optional focus return handler (used when handed off from ShareSheet). */
+  onCloseAutoFocus?: (e: Event) => void;
 };
 
 let item = $state<SendToItem | null>(null);

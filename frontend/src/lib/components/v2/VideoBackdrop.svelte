@@ -15,6 +15,8 @@
 </script>
 
 <script lang="ts">
+  import type { SharePlaybackBridge } from '#lib/share-playback-bridge.ts';
+
   // Now Playing's background. Three layers, and no backdrop-filter anywhere (lyrics repaint every
   // frame over it): the cover, blown up and blurred into a wash; a black dim sized per cover so
   // white text always clears its contrast (see cover-dim.ts); and — when a music video is attached,
@@ -28,6 +30,7 @@
     video,
     streamUrl,
     isCurrent,
+    playback,
     blurred = false,
     showing = $bindable(false)
   }: {
@@ -40,6 +43,8 @@
     streamUrl?: string;
     /** Override whether this song is the active player stream (share links match streamUrl too). */
     isCurrent?: boolean;
+    /** Optional standalone playback bridge (used by `/share/[token]`). */
+    playback?: SharePlaybackBridge;
     /** Video mode is up: soften the clip into a glow behind the watch view. */
     blurred?: boolean;
     /** Out: the video is up (the overlay adds a text halo for legibility over moving pictures). */
@@ -82,6 +87,7 @@
       {video}
       {streamUrl}
       {isCurrent}
+      {playback}
       {blurred}
       bind:showing
       scrim={videoScrim}

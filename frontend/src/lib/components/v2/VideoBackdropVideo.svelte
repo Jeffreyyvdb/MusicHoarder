@@ -5,6 +5,7 @@
   import { cropMatte } from '#lib/actions/crop-matte.ts';
   import { releaseMedia } from '#lib/actions/release-media.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
+  import type { SharePlaybackBridge } from '#lib/share-playback-bridge.ts';
   import { videoBackdropPrefs } from '#lib/stores/video-backdrop-prefs.svelte.ts';
   import { cn } from '#lib/utils.ts';
   import { BACKDROP_GIVE_UP_S, createVideoFollower } from '#lib/video-follow.ts';
@@ -15,6 +16,7 @@
     video,
     streamUrl,
     isCurrent,
+    playback,
     blurred = false,
     showing = $bindable(false),
     scrim
@@ -23,11 +25,13 @@
     video: VideoBackdropSource;
     streamUrl?: string;
     isCurrent?: boolean;
+    playback?: SharePlaybackBridge;
     blurred?: boolean;
     showing?: boolean;
     scrim: Snippet;
   } = $props();
 
+  const player = $derived(playback ?? playerStore);
   const follower = createVideoFollower({ giveUpAfterS: BACKDROP_GIVE_UP_S });
 
   let videoEl = $state<HTMLVideoElement | null>(null);
@@ -38,7 +42,7 @@
 
   const reduceMotion = new MediaQuery('(prefers-reduced-motion: reduce)');
 
-  const isCurrentSong = $derived(isCurrent ?? playerStore.currentSong?.id === songId);
+  const isCurrentSong = $derived(isCurrent ?? player.currentSong?.id === songId);
   const offsetMs = $derived(video.offsetMs);
   const showVideo = $derived(
     video.playable &&
@@ -72,7 +76,7 @@
   $effect(() => {
     const el = videoEl;
     if (!el) return;
-    if (playerStore.isPlaying && !videoEnded) {
+    if (player.isPlaying && !videoEnded) {
       void el.play().catch(() => {});
     } else {
       el.pause();
@@ -84,14 +88,14 @@
   $effect(() => {
     const el = videoEl;
     if (!el) return;
-    el.defaultPlaybackRate = playerStore.playbackRate;
-    el.playbackRate = playerStore.playbackRate;
+    el.defaultPlaybackRate = player.playbackRate;
+    el.playbackRate = player.playbackRate;
   });
 
   $effect(() => {
     const el = videoEl;
     if (!el || !showVideo) return;
-    const mapped = playerStore.currentTime + offsetMs / 1000;
+    const mapped = player.currentTime + offsetMs / 1000;
 
     if (mapped < 0) {
       // The song is positioned before the video's start (negative mapped time): hold the first
@@ -117,7 +121,7 @@
     });
     if (step.kind === 'seek') el.currentTime = step.to;
     else if (step.kind === 'give-up') videoFailed = true;
-    if (playerStore.isPlaying && el.paused) {
+    if (player.isPlaying && el.paused) {
       void el.play().catch(() => {});
     }
   });
@@ -127,7 +131,7 @@
     const info = video.info;
     if (!videoEnded || info?.status !== 'Ready') return;
     const duration = info.durationSeconds;
-    const mapped = playerStore.currentTime + offsetMs / 1000;
+    const mapped = player.currentTime + offsetMs / 1000;
     if (duration != null && mapped < duration - 1) {
       videoEnded = false;
     }

@@ -310,7 +310,7 @@
         onfocus={() => void startPasskeyAutofill()}
         aria-invalid={emailError ? 'true' : undefined}
         aria-describedby={emailError ? 'login-email-error' : undefined}
-        class="bg-input border-control-border focus-visible:border-ring focus-ring aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive dark:aria-invalid:border-destructive/50 text-body placeholder:text-muted-foreground h-auto min-h-[50px] w-full min-w-0 rounded-xl border px-4 py-2 transition-colors disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 aria-busy:cursor-not-allowed aria-busy:opacity-50 aria-invalid:ring-3 md:h-10 md:min-h-0 md:rounded-lg md:px-3 md:py-1 md:text-sm"
+        class="bg-input border-control-border focus-visible:border-ring focus-ring aria-invalid:ring-ring-destructive aria-invalid:border-border-destructive text-body placeholder:text-muted-foreground h-auto min-h-[50px] w-full min-w-0 rounded-xl border px-4 py-2 transition-colors disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 aria-busy:cursor-not-allowed aria-busy:opacity-50 aria-invalid:ring-3 md:h-10 md:min-h-0 md:rounded-lg md:px-3 md:py-1 md:text-sm"
         required
       />
       {#if emailError}

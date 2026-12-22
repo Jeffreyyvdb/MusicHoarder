@@ -29,7 +29,6 @@ describe('Now Playing lazy loading boundaries', () => {
 
     const forbiddenStaticImports = [
       'CatalogTrackPanel.svelte',
-      'ShareWithFriendDialog.svelte',
       'AddToPlaylistSheet.svelte',
       'ReportDownloadSheet.svelte'
     ];
@@ -40,12 +39,19 @@ describe('Now Playing lazy loading boundaries', () => {
       expect(host).toContain(token);
     }
 
+    expect(imports).not.toContain('ShareWithFriendDialog.svelte');
     expect(imports).toContain('LazyOverlay.svelte');
     expect(imports).toContain('TrackPanel.svelte');
     expect(imports).toContain('VideoBackdrop.svelte');
     expect(host).toContain('onError={() => (playlistAddOpen = false)}');
     expect(host).toContain('onError={() => (reportOpen = false)}');
-    expect(host).toContain('onError={() => (friendShareOpen = false)}');
+
+    const shareSheet = readSrc('lib/components/shares/ShareSheet.svelte');
+    expect(staticImportLines(shareSheet)).not.toContain('ShareWithFriendDialog.svelte');
+    expect(shareSheet).toContain(
+      "import('#lib/components/file-browser/ShareWithFriendDialog.svelte')"
+    );
+    expect(shareSheet).toContain('onError={() => (friendsOpen = false)}');
   });
 
   it('keeps secondary tabs and sheets out of TrackPanel static value imports', () => {

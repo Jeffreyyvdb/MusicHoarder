@@ -195,7 +195,7 @@ describe('TrackRowMenu download removal', () => {
 
       void render(TrackRowMenu, { props: { song, onplay: vi.fn() } }).body;
 
-      expect(capturedGroups.length).toBeGreaterThanOrEqual(4);
+      expect(capturedGroups).toHaveLength(3);
       const lastGroup = capturedGroups.at(-1) ?? [];
       const removeAction = lastGroup.find((action) => action.label === 'Remove download');
       expect(removeAction).toBeDefined();

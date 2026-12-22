@@ -5,17 +5,21 @@
     formatSpeedLabel,
     PLAYBACK_SPEED_OPTIONS
   } from '#lib/components/file-browser/now-playing/playback-speed.ts';
+  import type { SharePlaybackBridge } from '#lib/share-playback-bridge.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import { cn } from '#lib/utils.ts';
 
   let {
     media = false,
-    open = $bindable(true)
+    open = $bindable(true),
+    playback
   }: {
     media?: boolean;
     open?: boolean;
+    playback?: SharePlaybackBridge;
   } = $props();
 
+  const player = $derived(playback ?? playerStore);
   const skinForced = useSkinOverride();
 </script>
 
@@ -30,14 +34,14 @@
         type="button"
         class={cn(
           "text-caption-1 focus-visible:ring-ring relative inline-flex min-h-5 items-center rounded-full px-2 py-0.5 font-semibold tabular-nums after:absolute after:-inset-x-3 after:top-0 after:-bottom-3 after:content-[''] focus-visible:ring-2 focus-visible:outline-hidden",
-          playerStore.playbackRate === 1
+          player.playbackRate === 1
             ? cn('bg-secondary', media ? 'text-foreground' : 'text-muted-foreground')
             : 'bg-primary/15 text-primary'
         )}
-        aria-label={`Playback speed, ${formatSpeedLabel(playerStore.playbackRate)}`}
+        aria-label={`Playback speed, ${formatSpeedLabel(player.playbackRate)}`}
         title="Playback speed"
       >
-        {playerStore.playbackRate}×
+        {player.playbackRate}×
       </button>
     {/snippet}
   </DropdownMenu.Trigger>
@@ -48,8 +52,8 @@
     class={cn('z-[70] min-w-36', media && mediaAppearance(skinForced()))}
   >
     <DropdownMenu.RadioGroup
-      value={String(playerStore.playbackRate)}
-      onValueChange={(v) => playerStore.setPlaybackRate(Number(v))}
+      value={String(player.playbackRate)}
+      onValueChange={(v) => player.setPlaybackRate(Number(v))}
     >
       {#each PLAYBACK_SPEED_OPTIONS as rate (rate)}
         <DropdownMenu.RadioItem value={String(rate)} class="tabular-nums">
