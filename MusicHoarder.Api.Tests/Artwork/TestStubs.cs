@@ -56,4 +56,13 @@ internal sealed class NoOpAuthService : IAuthService
 
     public Task<Session?> AcceptInviteAsync(string rawToken, string? ip, string? userAgent, CancellationToken ct)
         => Task.FromResult<Session?>(null);
+
+    public Task<SetupStatusResult> GetSetupStatusAsync(CancellationToken ct)
+        => Task.FromResult(new SetupStatusResult(false, false));
+
+    public Task<InitialSetupResult> CompleteInitialSetupAsync(string email, string? displayName, string password, string? ip, string? userAgent, CancellationToken ct)
+        => Task.FromResult(new InitialSetupResult(InitialSetupStatus.AlreadyCompleted));
+
+    public Task<PasswordLoginResult> LoginWithPasswordAsync(string email, string password, string? ip, string? userAgent, CancellationToken ct)
+        => Task.FromResult(new PasswordLoginResult(PasswordLoginStatus.InvalidCredentials));
 }

@@ -16,7 +16,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261222150335_AddSongReusedStoredFile";
+    public override string LastMigrationId => "20261222175453_AddUserPasswordHash";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -190,6 +190,11 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<DateTime?>("LastLoginAtUtc")
                     .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("PasswordHash")
+                    .IsConcurrencyToken()
+                    .HasMaxLength(512)
+                    .HasColumnType("character varying(512)");
 
                 b.Property<int>("Role")
                     .HasColumnType("integer");
