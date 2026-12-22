@@ -83,6 +83,9 @@ internal static class StoredFileMatches
         var names = song.OriginalMetadataCaptured
             ? Names(song.OriginalTitle, song.OriginalArtist, song.OriginalAlbum)
             : Names(song.Title, song.Artist, song.Album);
+        // Renamed since it arrived, it is to be looked up by its new names.
+        if (Names(song.Title, song.Artist, song.Album) != names)
+            return [];
         return [.. others
             .Where(o => names.Title.Length > 0 && Names(o.Title, o.Artist, o.Album) == names)
             .SelectMany(o => AskedWithArrivalNames(

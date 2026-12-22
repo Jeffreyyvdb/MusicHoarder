@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using MusicHoarder.Api.Assets;
 using MusicHoarder.Api.Audio;
@@ -36,7 +37,8 @@ internal sealed record StoredTrack(
 /// request that fetched its file. When both sides know an ISRC, they must agree.</item>
 /// <item>The same lead artist, and the same <see cref="SpotifyTrackLibraryMatcher.VersionedTitle"/> for
 /// every title the song has had, so a live take or a remix that was enriched as the studio song is no
-/// match. No name of the song or its file may carry a version word the request does not.</item>
+/// match. No name of the song or its file may carry a version word the request does not, and an edit is
+/// only the same edit when its whole title is.</item>
 /// <item>A stored length within <see cref="DurationTolerance"/> of the requested one, with both known.</item>
 /// <item>No doubt about the file: not a censored or possibly censored copy (<see cref="CleanEditCheck"/>),
 /// not one anybody reported (<see cref="SongReport"/>), and not one enrichment sent to review.</item>
@@ -47,7 +49,7 @@ internal sealed record StoredTrack(
 /// YouTube video matches, and only while no quality upgrade has replaced it.
 /// </para>
 /// </summary>
-internal static class StoredTrackLookup
+internal static partial class StoredTrackLookup
 {
     /// <summary>Editions of one recording differ by less than this; a radio edit or an extended mix by more.</summary>
     internal static readonly TimeSpan DurationTolerance = TimeSpan.FromSeconds(3);
@@ -92,7 +94,10 @@ internal static class StoredTrackLookup
             || known.Titles.Any(t => t != request.Title)
             || known.PartNumbers.Any(p => p != request.PartNumbers)
             || known.Versions != request.Versions
+            || !known.SpeedWords.SetEquals(request.SpeedWords)
+            || ((request.Versions & ~VersionQualifier.StrongMask) != 0 && known.FullTitles.Any(t => t != request.FullTitle))
             || known.WasTaggedAsAnotherTrack(request)
+            || known.WasMatchedToAnotherTrack(request)
             || known.UnrequestedCleanEdit(request))
             return false;
 
@@ -151,7 +156,8 @@ internal static class StoredTrackLookup
                 || fetchedPaths.Contains(s.SourcePath))
             .Select(s => new Song(
                 s.Id, s.AudioAssetId, s.SourcePath, s.FileName, s.SourceReleasedAtUtc != null,
-                s.Title, s.OriginalMetadataCaptured ? s.OriginalTitle : null, s.Artist, s.Album, s.OriginalAlbum,
+                s.Title, s.OriginalMetadataCaptured ? s.OriginalTitle : null,
+                s.Artist, s.OriginalMetadataCaptured ? s.OriginalArtist : null, s.Album, s.OriginalAlbum,
                 s.SpotifyId, s.OriginalMetadataCaptured ? s.OriginalSpotifyId : null,
                 s.Isrc, s.OriginalMetadataCaptured ? s.OriginalIsrc : null, s.IsManuallyApproved, s.MatchWarnings, s.EnrichmentStatus, s.DuplicateOfId,
                 s.DurationMs, s.DurationSeconds, s.Fingerprint, s.HasCoverArt))
@@ -196,10 +202,13 @@ internal static class StoredTrackLookup
                         || c.Verdict == CleanEditVerdict.MutedWords
                         || c.Verdict == CleanEditVerdict.Inconclusive)
                     && (suspectSongs.Contains(c.SongId) || players.Any(p => p.Id == c.SongId)))
-                .Select(c => new { c.SongId, AssetId = db.Songs.IgnoreQueryFilters().Where(s => s.Id == c.SongId).Select(s => s.AudioAssetId).FirstOrDefault() })
+                .Join(db.Songs.IgnoreQueryFilters(), c => c.SongId, s => s.Id, (c, s) => new { c.SongId, s.AudioAssetId, s.SourcePath })
                 .ToListAsync(ct));
         var censoredSongs = censored.Select(c => c.SongId).ToHashSet();
-        var censoredAssets = censored.Select(c => c.AssetId).OfType<int>().ToHashSet();
+        var censoredAssets = censored
+            .Select(c => c.AudioAssetId ?? assetsByPath.GetValueOrDefault(c.SourcePath)?.Id)
+            .OfType<int>()
+            .ToHashSet();
         var songIds = songs.Select(s => s.Id).ToList();
         var upgraded = videoIds.Count == 0
             ? []
@@ -228,6 +237,8 @@ internal static class StoredTrackLookup
                 || censoredSongs.Contains(song.Id)
                 || (song.KeeperId is { } keeper && censoredSongs.Contains(keeper))
                 || censoredAssets.Contains(asset.Id)
+                // Enrichment gave it another artist than the file named, as it does for a cover.
+                || (LeadArtist(song.OriginalArtist) is { Length: > 0 } arrivedAs && arrivedAs != LeadArtist(song.Artist))
                 // The row was read from this very file, so another length means it is linked to the wrong one.
                 || (song.DurationMs is { } own && asset.DurationMs is { } stored
                     && Math.Abs(own - stored) > DurationTolerance.TotalMilliseconds);
@@ -245,6 +256,8 @@ internal static class StoredTrackLookup
                 [.. byTrack.Select(f => f.DeezerId)],
                 [song.Isrc, .. byTrack.Select(f => f.Isrc)],
                 upgraded.Contains(song.Id) ? [] : [.. requestsForIt.Select(f => f.SourceVideoId)],
+                song.SpotifyId,
+                song.Isrc,
                 song.OriginalSpotifyId,
                 song.OriginalIsrc,
                 song.IsApproved || song.MatchWarnings?.Contains("isrc_mismatch", StringComparison.Ordinal) == true));
@@ -281,7 +294,18 @@ internal static class StoredTrackLookup
 
     private static string AlbumKey(string? album) => TitleNormalizer.NormalizeArtistKey(album);
 
-    private static VersionQualifiers StrongVersions(string? name) => VersionQualifier.Detect(name) & VersionQualifier.StrongMask;
+    // The qualifiers that can mean other audio. An edit is one here: it is often censored, and within seconds of the original.
+    private static VersionQualifiers AudioVersions(string? name) => VersionQualifier.Detect(name)
+        & (VersionQualifier.StrongMask | VersionQualifiers.Edit | VersionQualifiers.Radio | VersionQualifiers.Extended);
+
+    private static IEnumerable<string> SpeedWordsIn(string? name) =>
+        name is null ? [] : SpeedWordPattern().Matches(name.Replace('_', ' ')).Select(m => m.Value.ToLowerInvariant()[..4]);
+
+    [GeneratedRegex(@"\b(?:sped|speed)[\s-]*up\b|\bslowed\b|\breverb\b|\bnightcore\b|\bdaycore\b|\bchopped\b|\b8d\s+audio\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex SpeedWordPattern();
+
+    private static HashSet<string> Set(IEnumerable<string?> values) =>
+        values.Where(v => !string.IsNullOrWhiteSpace(v)).Select(v => v!).ToHashSet(StringComparer.Ordinal);
 
     private sealed record Fetched(
         int? SongId, string Path, bool IsPinned, string? SpotifyId, string? DeezerId, string? Isrc,
@@ -289,7 +313,7 @@ internal static class StoredTrackLookup
 
     private sealed record Song(
         int Id, int? AssetId, string SourcePath, string FileName, bool IsReleased,
-        string? Title, string? OriginalTitle, string? Artist, string? Album, string? OriginalAlbum,
+        string? Title, string? OriginalTitle, string? Artist, string? OriginalArtist, string? Album, string? OriginalAlbum,
         string? SpotifyId, string? OriginalSpotifyId, string? Isrc, string? OriginalIsrc, bool IsApproved, string? MatchWarnings, EnrichmentStatus Status, int? KeeperId,
         int? DurationMs, int? DurationSeconds, string? Fingerprint, bool HasCoverArt);
 
@@ -299,6 +323,9 @@ internal static class StoredTrackLookup
         string Artist, string Title, string PartNumbers, string Album, VersionQualifiers Versions, int DurationMs,
         string RawArtist, string RawTitle)
     {
+        public string FullTitle { get; } = TitleNormalizer.NormalizeArtistKey(RawTitle);
+        public IReadOnlySet<string> SpeedWords { get; init; } = Set([]);
+
         /// <summary>Null for an item no stored file can answer: pinned to a URL that names no YouTube video.</summary>
         public static Request? From(WishlistItem item)
         {
@@ -317,10 +344,13 @@ internal static class StoredTrackLookup
                 SpotifyTrackLibraryMatcher.VersionedTitle(item.Title),
                 SpotifyTrackLibraryMatcher.PartNumbers(item.Title),
                 AlbumKey(item.Album),
-                StrongVersions(item.Title) | StrongVersions(item.Album),
+                AudioVersions(item.Title) | AudioVersions(item.Album),
                 item.DurationMs,
                 item.Artist,
-                item.Title);
+                item.Title)
+            {
+                SpeedWords = Set(SpeedWordsIn(item.Title).Concat(SpeedWordsIn(item.Album))),
+            };
         }
 
         private static string? NullIfBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
@@ -330,7 +360,7 @@ internal static class StoredTrackLookup
     private sealed class Known(
         StoredTrack file, bool isTaggedCopy, bool isDoubtful, string? artist, string?[] titles, string?[] otherNames,
         string?[] albums, string?[] spotifyIds, string?[] deezerIds, string?[] isrcs, string?[] videoIds,
-        string? originalSpotifyId = null, string? originalIsrc = null, bool matchedAgainstIsrc = false)
+        string? songSpotifyId = null, string? songIsrc = null, string? originalSpotifyId = null, string? originalIsrc = null, bool matchedAgainstIsrc = false)
     {
         public StoredTrack File { get; } = file;
         public bool IsTaggedCopy { get; } = isTaggedCopy;
@@ -339,7 +369,9 @@ internal static class StoredTrackLookup
         public IReadOnlyList<string> Titles { get; } = [.. titles.Select(SpotifyTrackLibraryMatcher.VersionedTitle)];
         public IReadOnlyList<string> PartNumbers { get; } = [.. titles.Select(SpotifyTrackLibraryMatcher.PartNumbers)];
         public VersionQualifiers Versions { get; } =
-            titles.Concat(otherNames).Concat(albums).Aggregate(VersionQualifiers.None, (all, name) => all | StrongVersions(name));
+            titles.Concat(otherNames).Concat(albums).Aggregate(VersionQualifiers.None, (all, name) => all | AudioVersions(name));
+        public IReadOnlyList<string> FullTitles { get; } = [.. titles.Select(TitleNormalizer.NormalizeArtistKey)];
+        public IReadOnlySet<string> SpeedWords { get; } = Set(titles.Concat(otherNames).Concat(albums).SelectMany(SpeedWordsIn));
         public IReadOnlySet<string> Albums { get; } = Set(albums.Select(AlbumKey));
         public IReadOnlySet<string> SpotifyIds { get; } = Set(spotifyIds);
         public IReadOnlySet<string> DeezerIds { get; } = Set(deezerIds);
@@ -362,11 +394,20 @@ internal static class StoredTrackLookup
             return isrc.Length > 0 && (matchedAgainstIsrc || Isrcs.Any(i => i != isrc));
         }
 
+        /// <summary>
+        /// Enrichment recognised the song as another track than the one its file was fetched for, so the
+        /// ids of that request say nothing about the audio.
+        /// </summary>
+        public bool WasMatchedToAnotherTrack(Request request)
+        {
+            var isrc = ProviderIdentity.NormalizeIsrc(songIsrc);
+            if (isrc.Length > 0 && request.Isrc.Length > 0)
+                return isrc != request.Isrc;
+            return !string.IsNullOrWhiteSpace(songSpotifyId) && request.SpotifyId is { } spotifyId && songSpotifyId != spotifyId;
+        }
+
         public bool UnrequestedCleanEdit(Request request) =>
             titles.Concat(otherNames).Any(name =>
                 name is not null && CleanEditLabel.IsUnrequestedCleanEdit(name, request.RawArtist, request.RawTitle));
-
-        private static HashSet<string> Set(IEnumerable<string?> values) =>
-            values.Where(v => !string.IsNullOrWhiteSpace(v)).Select(v => v!).ToHashSet(StringComparer.Ordinal);
     }
 }
