@@ -16,7 +16,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261212184356_AddDashboardActivityIndexes";
+    public override string LastMigrationId => "20261221143921_AddDestinationPathTextPatternOps";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2506,19 +2506,21 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("AudioAssetId");
 
-                b.HasIndex("DestinationPath");
+                var index = b.HasIndex("DestinationPath");
+
+                NpgsqlIndexBuilderExtensions.HasOperators(index, new[] { "text_pattern_ops" });
 
                 b.HasIndex("DuplicateOfId");
 
-                var index = b.HasIndex("Fingerprint");
+                var index0 = b.HasIndex("Fingerprint");
 
-                NpgsqlIndexBuilderExtensions.HasMethod(index, "hash");
+                NpgsqlIndexBuilderExtensions.HasMethod(index0, "hash");
 
                 b.HasIndex("Isrc");
 
-                var index0 = b.HasIndex("NormalizedArtistCredits");
+                var index1 = b.HasIndex("NormalizedArtistCredits");
 
-                NpgsqlIndexBuilderExtensions.HasMethod(index0, "gin");
+                NpgsqlIndexBuilderExtensions.HasMethod(index1, "gin");
 
                 b.HasIndex("DeletedAtUtc", "IsDuplicate");
 
