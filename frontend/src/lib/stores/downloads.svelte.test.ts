@@ -442,3 +442,284 @@ describe('downloadsStore fine-grained reactive slices', () => {
     }
   });
 });
+
+describe('downloadsStore coalesced delta updates', () => {
+  interface DeltaDeviceSong {
+    id: number;
+    state: 'waiting' | 'ready' | 'failed';
+    failure: string | null;
+    bytes: number;
+    title: string;
+    artist: string;
+    album: string;
+  }
+
+  function deltaPhone(
+    initialSongs: DeltaDeviceSong[],
+    collections: { id: string; title: string; subtitle: string; songIds: number[] }[]
+  ) {
+    const songsById = new Map(initialSongs.map((s) => [s.id, { ...s }]));
+    let currentCollections = collections.map((c) => ({ ...c, songIds: [...c.songIds] }));
+    let version = 1;
+    let waitsForWifi = false;
+    let changed: (data: unknown) => void = () => {};
+    const libraryCalls: Record<string, unknown>[] = [];
+    const openCalls: Record<string, unknown>[] = [];
+
+    const readyBytes = () => {
+      let total = 0;
+      for (const s of songsById.values()) {
+        if (s.state === 'ready') total += s.bytes;
+      }
+      return total;
+    };
+
+    const fullSnapshot = () => ({
+      songs: [...songsById.values()].map((s) => ({ ...s })),
+      collections: currentCollections.map((c) => ({ ...c, songIds: [...c.songIds] })),
+      bytes: readyBytes(),
+      waitsForWifi,
+      version
+    });
+
+    vi.stubGlobal('location', new URL('https://music.example.com/overview'));
+    vi.stubGlobal('document', { hidden: false, addEventListener: () => {} });
+    vi.stubGlobal('window', {
+      addEventListener: () => {},
+      Capacitor: {
+        isNativePlatform: () => true,
+        getPlatform: () => 'ios',
+        PluginHeaders: [{ name: 'Downloads' }, { name: 'NativeAudio' }],
+        addListener: (plugin: string, _: string, handler: (data: unknown) => void) => {
+          if (plugin === 'Downloads') changed = handler;
+        },
+        nativePromise: (plugin: string, method: string, options: Record<string, unknown>) => {
+          if (plugin !== 'Downloads') return Promise.resolve(null);
+          if (method === 'open') openCalls.push(options);
+          if (method === 'library') libraryCalls.push(options);
+          if (method === 'removeAll') {
+            songsById.clear();
+            currentCollections = [];
+            version += 1;
+          }
+          return Promise.resolve(fullSnapshot());
+        }
+      }
+    });
+
+    return {
+      songsById,
+      libraryCalls,
+      openCalls,
+      emit: (payload: unknown) => changed(payload),
+      completeSong: (id: number, bytes = 10_000_000) => {
+        const target = songsById.get(id);
+        if (!target) throw new Error(`Missing song ${id}`);
+        const baseVersion = version;
+        version += 1;
+        target.state = 'ready';
+        target.failure = null;
+        target.bytes = bytes;
+        changed({
+          version,
+          baseVersion,
+          fullSync: false,
+          bytes: readyBytes(),
+          waitsForWifi,
+          songs: [{ ...target }],
+          removedSongIds: []
+        });
+      },
+      failSong: (id: number, failure = 'network') => {
+        const target = songsById.get(id);
+        if (!target) throw new Error(`Missing song ${id}`);
+        const baseVersion = version;
+        version += 1;
+        target.state = 'failed';
+        target.failure = failure;
+        changed({
+          version,
+          baseVersion,
+          fullSync: false,
+          bytes: readyBytes(),
+          waitsForWifi,
+          songs: [{ ...target }],
+          removedSongIds: []
+        });
+      },
+      removeSongWithDelta: (id: number) => {
+        const baseVersion = version;
+        version += 1;
+        songsById.delete(id);
+        currentCollections = currentCollections
+          .map((c) => ({ ...c, songIds: c.songIds.filter((sid) => sid !== id) }))
+          .filter((c) => c.songIds.length > 0);
+        changed({
+          version,
+          baseVersion,
+          fullSync: false,
+          bytes: readyBytes(),
+          waitsForWifi,
+          songs: [],
+          removedSongIds: [id],
+          collections: currentCollections.map((c) => ({ ...c, songIds: [...c.songIds] }))
+        });
+      },
+      setWaitsForWifi: (next: boolean) => {
+        const baseVersion = version;
+        version += 1;
+        waitsForWifi = next;
+        changed({
+          version,
+          baseVersion,
+          fullSync: false,
+          bytes: readyBytes(),
+          waitsForWifi,
+          songs: [],
+          removedSongIds: []
+        });
+      },
+      getVersion: () => version,
+      bumpVersionOnly: () => {
+        version += 1;
+        return version;
+      }
+    };
+  }
+
+  it('applies 50 consecutive completions on a 5,000-track library with zero library() calls', async () => {
+    const initialSongs: DeltaDeviceSong[] = Array.from({ length: 5000 }, (_, i) => ({
+      id: i + 1,
+      state: 'waiting',
+      failure: null,
+      bytes: 0,
+      title: `Track ${i + 1}`,
+      artist: 'Artist',
+      album: 'Album'
+    }));
+    const collections = [
+      {
+        id: 'album:bulk',
+        title: 'Bulk',
+        subtitle: 'Artist',
+        songIds: initialSongs.map((s) => s.id)
+      },
+      { id: 'songs', title: 'Songs', subtitle: '', songIds: [1, 2] }
+    ];
+    const device = deltaPhone(initialSongs, collections);
+    const store = await load();
+    await store.open('delta-user');
+
+    expect(device.openCalls).toEqual([
+      { owner: 'https://music.example.com|delta-user', compact: true }
+    ]);
+    expect(device.libraryCalls).toHaveLength(0);
+    expect(store.hasReady).toBe(false);
+    expect(store.readyPickedSongIds).toEqual([]);
+
+    for (let id = 1; id <= 50; id++) {
+      device.completeSong(id, 1_000_000);
+    }
+
+    expect(device.libraryCalls).toHaveLength(0);
+    expect(store.hasReady).toBe(true);
+    expect(store.library.bytes).toBe(50_000_000);
+    expect(store.library.version).toBe(51);
+    expect(store.stateOf(1)).toBe('ready');
+    expect(store.stateOf(50)).toBe('ready');
+    expect(store.stateOf(51)).toBe('waiting');
+    expect(store.readyPickedSongIds).toEqual([1, 2]);
+
+    // Delta removal and waitsForWifi toggle also require zero library() calls.
+    device.removeSongWithDelta(1);
+    expect(device.libraryCalls).toHaveLength(0);
+    expect(store.stateOf(1)).toBeNull();
+    expect(store.readyPickedSongIds).toEqual([2]);
+
+    device.setWaitsForWifi(true);
+    expect(device.libraryCalls).toHaveLength(0);
+    expect(store.waitsForWifi).toBe(true);
+  });
+
+  it('falls back to compact library() on legacy empty changed payloads', async () => {
+    const device = deltaPhone(
+      [{ id: 1, state: 'waiting', failure: null, bytes: 0, title: 'S1', artist: 'A', album: 'Al' }],
+      [{ id: 'album:1', title: 'Al', subtitle: 'A', songIds: [1] }]
+    );
+    const store = await load();
+    await store.open('legacy-user');
+
+    const song1 = device.songsById.get(1)!;
+    song1.state = 'ready';
+    song1.bytes = 4_000_000;
+    device.bumpVersionOnly();
+
+    // Legacy iOS emits empty {} payload on "changed".
+    device.emit({});
+    await vi.waitFor(() => {
+      expect(store.stateOf(1)).toBe('ready');
+    });
+
+    expect(device.libraryCalls).toEqual([{ compact: true }]);
+    expect(store.library.bytes).toBe(4_000_000);
+  });
+
+  it('triggers one compact library() resync on missed or out-of-order baseVersion and restores parity', async () => {
+    const device = deltaPhone(
+      [
+        { id: 1, state: 'waiting', failure: null, bytes: 0, title: 'S1', artist: 'A', album: 'Al' },
+        { id: 2, state: 'waiting', failure: null, bytes: 0, title: 'S2', artist: 'A', album: 'Al' }
+      ],
+      [{ id: 'album:1', title: 'Al', subtitle: 'A', songIds: [1, 2] }]
+    );
+    const store = await load();
+    await store.open('resync-user');
+
+    // Apply v1 -> v2 normally.
+    device.completeSong(1, 3_000_000);
+    expect(device.libraryCalls).toHaveLength(0);
+    expect(store.library.version).toBe(2);
+
+    // Simulate a missed delta: store is at v2, device advances to v4 and emits baseVersion=3.
+    const song2 = device.songsById.get(2)!;
+    song2.state = 'ready';
+    song2.bytes = 5_000_000;
+    device.bumpVersionOnly(); // v3 (missed)
+    const v4 = device.bumpVersionOnly(); // v4
+    device.emit({
+      version: v4,
+      baseVersion: 3,
+      fullSync: false,
+      bytes: 8_000_000,
+      waitsForWifi: false,
+      songs: [{ ...song2 }],
+      removedSongIds: []
+    });
+
+    await vi.waitFor(() => {
+      expect(store.stateOf(2)).toBe('ready');
+    });
+    expect(device.libraryCalls).toEqual([{ compact: true }]);
+    expect(store.library.bytes).toBe(8_000_000);
+    expect(store.library.version).toBe(v4);
+
+    // Subsequent in-order delta after resync works without another library() call.
+    device.setWaitsForWifi(true);
+    expect(device.libraryCalls).toHaveLength(1);
+    expect(store.waitsForWifi).toBe(true);
+
+    // fullSync: true also triggers a compact library() resync.
+    device.emit({
+      version: device.getVersion() + 1,
+      baseVersion: device.getVersion(),
+      fullSync: true,
+      bytes: 8_000_000,
+      waitsForWifi: true,
+      songs: [],
+      removedSongIds: []
+    });
+    await vi.waitFor(() => {
+      expect(device.libraryCalls).toHaveLength(2);
+    });
+  });
+});

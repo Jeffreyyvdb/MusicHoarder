@@ -245,4 +245,97 @@ describe('downloads reactivity benchmark (K=50, M=500, N=5000)', () => {
       Object.assign(CHIP_PREDICATES, origPredicates);
     }
   });
+
+  it('applies 50 coalesced delta ticks on 5,000 downloaded tracks and 500 collections with zero library() calls', async () => {
+    let version = 1;
+    let libraryCalls = 0;
+    let changed: (data: unknown) => void = () => {};
+
+    const deviceSongs = Array.from({ length: TRACK_COUNT }, (_, idx) => ({
+      id: idx + 1,
+      state: 'waiting' as 'waiting' | 'ready' | 'failed',
+      failure: null as null,
+      bytes: 0,
+      title: `Track ${idx + 1}`,
+      artist: `Artist ${(idx + 1) % 100}`,
+      album: `Album ${(idx + 1) % COLLECTION_COUNT}`
+    }));
+    const deviceCollections = Array.from({ length: COLLECTION_COUNT }, (_, idx) => ({
+      id: `album:${idx + 1}`,
+      title: `Album ${idx + 1}`,
+      subtitle: `Artist ${idx % 100}`,
+      songIds: Array.from({ length: 10 }, (_, j) => idx * 10 + j + 1)
+    }));
+
+    vi.stubGlobal('location', new URL('https://music.example.com/library'));
+    vi.stubGlobal('document', { hidden: false, addEventListener: () => {} });
+    vi.stubGlobal('window', {
+      addEventListener: () => {},
+      Capacitor: {
+        isNativePlatform: () => true,
+        getPlatform: () => 'ios',
+        PluginHeaders: [{ name: 'Downloads' }, { name: 'NativeAudio' }],
+        addListener: (plugin: string, _: string, handler: (data: unknown) => void) => {
+          if (plugin === 'Downloads') changed = handler;
+        },
+        nativePromise: (plugin: string, method: string) => {
+          if (plugin !== 'Downloads') return Promise.resolve(null);
+          if (method === 'library') libraryCalls += 1;
+          if (method === 'removeAll') {
+            return Promise.resolve({
+              songs: [],
+              collections: [],
+              bytes: 0,
+              waitsForWifi: false,
+              version: ++version
+            });
+          }
+          return Promise.resolve({
+            songs: deviceSongs,
+            collections: deviceCollections,
+            bytes: 0,
+            waitsForWifi: false,
+            version
+          });
+        }
+      }
+    });
+
+    vi.resetModules();
+    const { downloadsStore: deltaStore } = await import('#lib/stores/downloads.svelte.ts');
+    await deltaStore.open('delta-bench-user', { force: true });
+    expect(libraryCalls).toBe(0);
+
+    let readyBytes = 0;
+    const deltaStart = performance.now();
+    for (let i = 0; i < TICKS; i++) {
+      const target = deviceSongs[i];
+      target.state = 'ready';
+      target.bytes = 10_000_000;
+      readyBytes += target.bytes;
+      const baseVersion = version;
+      version += 1;
+      changed({
+        version,
+        baseVersion,
+        fullSync: false,
+        bytes: readyBytes,
+        waitsForWifi: false,
+        songs: [{ ...target }],
+        removedSongIds: []
+      });
+      flushSync();
+    }
+    const deltaElapsedMs = performance.now() - deltaStart;
+
+    console.log(
+      `[BENCH DELTA-PUSH N=${TRACK_COUNT} M=${COLLECTION_COUNT} K=${TICKS}] elapsed=${deltaElapsedMs.toFixed(2)}ms libraryCalls=${libraryCalls}`
+    );
+
+    expect(libraryCalls).toBe(0);
+    expect(deltaStore.library.bytes).toBe(TICKS * 10_000_000);
+    expect(deltaStore.stateOf(1)).toBe('ready');
+    expect(deltaStore.stateOf(TICKS)).toBe('ready');
+    expect(deltaStore.stateOf(TICKS + 1)).toBe('waiting');
+  });
 });

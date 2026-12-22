@@ -1264,4 +1264,80 @@ final class OfflineMusicTests: XCTestCase {
         XCTAssertEqual(readyAudioIndex, first.snapshot().readyAudioByURL)
         XCTAssertEqual(artIndex, first.snapshot().artByCoverURL)
     }
+
+    func testDownloadDeltaAccumulatorCoalescesOnlyChangedSongsAndTracksMonotonicVersions() throws {
+        let store = store()
+        let accumulator = DownloadDeltaAccumulator()
+
+        try store.keep(album("a"), songs: [song(1), song(2), song(3)], appending: false)
+        accumulator.recordStructuralChange(
+            changedSongIds: [1, 2, 3],
+            removedSongIds: [],
+            collectionsChanged: true
+        )
+        XCTAssertEqual(accumulator.version, 1)
+        accumulator.markSynced()
+        XCTAssertNil(accumulator.drain(from: store, waitsForWifi: false))
+
+        // Two songs complete within one coalesced window: only those 2 songs are emitted.
+        try deliver(1, to: store)
+        accumulator.recordSongChanged(1)
+        try deliver(3, to: store)
+        accumulator.recordSongChanged(3)
+
+        let delta = try XCTUnwrap(accumulator.drain(from: store, waitsForWifi: true))
+        XCTAssertEqual(delta.baseVersion, 1)
+        XCTAssertEqual(delta.version, 3)
+        XCTAssertFalse(delta.fullSync)
+        XCTAssertEqual(delta.songs.map(\.id), [1, 3])
+        XCTAssertTrue(delta.songs.allSatisfy { $0.state == .ready })
+        XCTAssertEqual(delta.removedSongIds, [])
+        XCTAssertNil(delta.collections)
+        XCTAssertEqual(delta.bytes, store.readyBytes)
+        XCTAssertTrue(delta.waitsForWifi)
+        XCTAssertFalse(delta.coverArrived)
+
+        // Draining again with no new mutations returns nil.
+        XCTAssertNil(accumulator.drain(from: store, waitsForWifi: true))
+
+        // Cover arrival sets coverArrived without serializing songs or collections.
+        accumulator.recordCoverArrived()
+        let coverDelta = try XCTUnwrap(accumulator.drain(from: store, waitsForWifi: false))
+        XCTAssertEqual(coverDelta.baseVersion, 3)
+        XCTAssertEqual(coverDelta.version, 4)
+        XCTAssertTrue(coverDelta.coverArrived)
+        XCTAssertTrue(coverDelta.songs.isEmpty)
+        XCTAssertNil(coverDelta.collections)
+    }
+
+    func testDownloadDeltaAccumulatorHandlesRemovalsAndFullSyncCollapse() throws {
+        let store = store()
+        let accumulator = DownloadDeltaAccumulator()
+
+        try store.keep(album("a"), songs: [song(1), song(2)], appending: false)
+        accumulator.markSynced()
+
+        // Song 1 changes, then is removed before drain: should appear only in removedSongIds.
+        try deliver(1, to: store)
+        accumulator.recordSongChanged(1)
+        try store.remove(song: 1)
+        accumulator.recordStructuralChange(changedSongIds: [], removedSongIds: [1], collectionsChanged: true)
+
+        let removalDelta = try XCTUnwrap(accumulator.drain(from: store, waitsForWifi: false))
+        XCTAssertFalse(removalDelta.fullSync)
+        XCTAssertTrue(removalDelta.songs.isEmpty)
+        XCTAssertEqual(removalDelta.removedSongIds, [1])
+        XCTAssertEqual(removalDelta.collections?.map(\.songIds), [[2]])
+
+        // Full sync collapses any prior pending song updates in the same window.
+        accumulator.recordSongChanged(2)
+        accumulator.recordFullSync()
+        let fullDelta = try XCTUnwrap(accumulator.drain(from: store, waitsForWifi: false))
+        XCTAssertTrue(fullDelta.fullSync)
+        XCTAssertTrue(fullDelta.songs.isEmpty)
+        XCTAssertTrue(fullDelta.removedSongIds.isEmpty)
+        XCTAssertNil(fullDelta.collections)
+        XCTAssertEqual(fullDelta.baseVersion, removalDelta.version)
+        XCTAssertEqual(fullDelta.version, removalDelta.version + 2)
+    }
 }
