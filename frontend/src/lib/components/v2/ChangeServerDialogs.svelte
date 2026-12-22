@@ -3,7 +3,10 @@
 
   // Matches the native ShellServer rejection codes in mobile/www/index.html.
   export const SERVER_ERROR_MESSAGES: Record<string, string> = {
-    invalid: 'Enter an address like music.example.com. It has to use https.',
+    invalid:
+      'Enter an address like music.example.com, or http://192.168.1.50:3000 on your local network.',
+    public_http:
+      'Public server addresses must use https. Plain http is only allowed on your local network.',
     unreachable: 'Could not reach that address. Check it, and your connection.',
     not_musichoarder: 'That address does not answer as a MusicHoarder server.',
     local_network:

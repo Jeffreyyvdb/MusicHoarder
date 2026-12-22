@@ -25,30 +25,42 @@ public class HistoryFeedIndexPostgresTests
     private static readonly DateTime Now = new(2026, 8, 26, 12, 0, 0, DateTimeKind.Utc);
 
     [PostgresFact]
-    public async Task ReapplyingMigration_RebuildsAnInvalidIndexLeftByAFailedConcurrentBuild()
+    public Task ReapplyingHistoryFeedIndexes_RebuildsAnInvalidIndexLeftByAFailedConcurrentBuild() =>
+        ReapplyingRebuildsAnInvalidIndex(
+            "20261208134959_AddSongQualityGradeDismissedAtUtc", "20261208162748_AddHistoryFeedIndexes",
+            "IX_Songs_OwnerUserId_EnrichedAtUtc");
+
+    [PostgresFact]
+    public Task ReapplyingDashboardActivityIndexes_RebuildsAnInvalidIndexLeftByAFailedConcurrentBuild() =>
+        ReapplyingRebuildsAnInvalidIndex(
+            "20261211215944_AddProvenanceLookupIndexes", "20261212184356_AddDashboardActivityIndexes", "IX_Songs_Activity_InLibrary");
+
+    private static async Task ReapplyingRebuildsAnInvalidIndex(string before, string migration, string index)
     {
         await using var pg = await PostgresTestDatabase.CreateAsync();
         await SeedLargeCatalogAsync(pg, songCount: 2);
 
         await using var db = pg.NewContext();
         var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync("20261208134959_AddSongQualityGradeDismissedAtUtc");
+        await migrator.MigrateAsync(before);
 
         // A failed unique build leaves the same invalid catalog entry as an interrupted build.
+#pragma warning disable EF1002 // An index name cannot be a parameter, and this one is a constant above.
         var failure = await Assert.ThrowsAsync<PostgresException>(() => db.Database.ExecuteSqlRawAsync(
-            """CREATE UNIQUE INDEX CONCURRENTLY "IX_Songs_OwnerUserId_EnrichedAtUtc" ON "Songs" ((1));"""));
+            $"""CREATE UNIQUE INDEX CONCURRENTLY "{index}" ON "Songs" ((1));"""));
+#pragma warning restore EF1002
         Assert.Equal(PostgresErrorCodes.UniqueViolation, failure.SqlState);
-        Assert.False(await IsIndexValidAsync(db));
+        Assert.False(await IsIndexValidAsync(db, index));
 
-        await migrator.MigrateAsync("20261208162748_AddHistoryFeedIndexes");
+        await migrator.MigrateAsync(migration);
 
-        Assert.True(await IsIndexValidAsync(db));
+        Assert.True(await IsIndexValidAsync(db, index));
 
-        static Task<bool> IsIndexValidAsync(MusicHoarderDbContext db) =>
-            db.Database.SqlQueryRaw<bool>("""
+        static Task<bool> IsIndexValidAsync(MusicHoarderDbContext db, string index) =>
+            db.Database.SqlQuery<bool>($"""
                 SELECT indisvalid AS "Value"
                 FROM pg_index
-                WHERE indexrelid = '"IX_Songs_OwnerUserId_EnrichedAtUtc"'::regclass
+                WHERE indexrelid = {'"' + index + '"'}::regclass
                 """).SingleAsync();
     }
 
@@ -115,7 +127,7 @@ public class HistoryFeedIndexPostgresTests
         // Case 1: No write events at all.
         await using (var db = pg.NewContextFor(Owner, interceptor))
         {
-            var (events, titles) = await HistoryEndpoints.LoadWriteEventsAsync(db, window, default);
+            var (events, titles) = await LibraryWriteRollUp.LoadWriteEventsAsync(db, window, default);
             Assert.Empty(events);
             Assert.Empty(titles);
         }
@@ -142,7 +154,7 @@ public class HistoryFeedIndexPostgresTests
         interceptor.Captured.Clear();
         await using (var db = pg.NewContextFor(Owner, interceptor))
         {
-            var (events, titles) = await HistoryEndpoints.LoadWriteEventsAsync(db, window, default);
+            var (events, titles) = await LibraryWriteRollUp.LoadWriteEventsAsync(db, window, default);
             Assert.Single(events);
             Assert.Empty(titles);
         }

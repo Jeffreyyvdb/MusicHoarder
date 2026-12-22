@@ -23,7 +23,6 @@ vi.mock('#lib/api-client.ts', async (importOriginal) => ({
   currentGrantors: () => [],
   fetchAlbums: (...args: unknown[]) => fetchAlbums(...args),
   fetchAlbumsIfChanged: (...args: unknown[]) => fetchAlbumsIfChanged(...args),
-  fetchSongs: () => fetchSongs(),
   fetchSongsIfChanged: (...args: unknown[]) => fetchSongsIfChanged(...args),
   hydrateAlbums: (dtos: unknown[]) => dtos,
   likeSong: (id: number) => likeSong(id),

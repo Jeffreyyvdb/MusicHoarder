@@ -3,7 +3,6 @@ import {
   ApiError,
   currentGrantors,
   fetchAlbumsIfChanged,
-  fetchSongs,
   fetchSongsIfChanged,
   resetGrantors
 } from '#lib/api-client.ts';
@@ -48,14 +47,6 @@ describe('fetchSongsIfChanged', () => {
     expect(fetchMock.mock.lastCall?.[0]).toBe('/api/mh/songs?includeDeleted=false');
     expect(sentHeaders()).not.toHaveProperty('if-none-match');
     expect(answer).toEqual({ notModified: false, data: [{ id: 1 }], etag: 'W/"s1"' });
-  });
-
-  it('asks for the same list fetchSongs does, so a validator from one describes the other', async () => {
-    fetchMock.mockImplementation(async () => json({ songs: [] }));
-    await fetchSongs();
-    const plain = fetchMock.mock.lastCall?.[0];
-    await fetchSongsIfChanged(null);
-    expect(fetchMock.mock.lastCall?.[0]).toBe(plain);
   });
 
   it('offers the validator, and never lets the browser answer from a cache of its own', async () => {

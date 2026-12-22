@@ -52,10 +52,12 @@
   import { cn } from '#lib/utils.ts';
   import { TAG_REVIEW_DECIDED, type TagReviewDecidedDetail } from '#lib/webmcp/events.ts';
   import InboxDecisionBar from './InboxDecisionBar.svelte';
+  import InboxPreviewButton from './InboxPreviewButton.svelte';
   import InboxQueueRow from './InboxQueueRow.svelte';
   import InboxQueueShell from './InboxQueueShell.svelte';
   import InboxQueueStates from './InboxQueueStates.svelte';
   import InboxTrackDetailMenu from './InboxTrackDetailMenu.svelte';
+  import { reviewSongToPlayerSong } from './inbox-preview';
   import { QueueSelection } from './queue-selection.svelte';
   import { publishQueueCount } from './queue-count.svelte';
   import { nextAfterDecision } from './queue-selection';
@@ -752,6 +754,7 @@
               {banner.title}
             </p>
           </div>
+          <InboxPreviewButton song={reviewSongToPlayerSong(selectedTrack)} compact />
         </div>
         {#snippet footer()}
           <!-- The status explanation is a hover title on desktop; a finger never hovers,
@@ -897,6 +900,7 @@
           {/if}
         </div>
         <div class="flex w-full flex-wrap items-center gap-2 @min-[36rem]:w-auto">
+          <InboxPreviewButton song={reviewSongToPlayerSong(selectedTrack)} />
           <Button
             variant="outline"
             size="sm"

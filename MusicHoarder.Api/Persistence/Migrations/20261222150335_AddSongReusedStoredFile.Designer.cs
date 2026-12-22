@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace MusicHoarder.Api.Persistence.Migrations;
 
 [DbContext(typeof(MusicHoarderDbContext))]
-[Migration("20261222151147_AddScrobblingSettingsAndOutbox")]
-partial class _20261222151147_AddScrobblingSettingsAndOutbox
+[Migration("20261222150335_AddSongReusedStoredFile")]
+partial class _20261222150335_AddSongReusedStoredFile
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -1935,88 +1935,6 @@ partial class _20261222151147_AddScrobblingSettingsAndOutbox
                 b.ToTable("RuntimeSettings");
             });
 
-        modelBuilder.Entity("MusicHoarder.Api.Persistence.ScrobbleOutboxItem", b =>
-            {
-                var id = b.Property<long>("Id")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("bigint");
-
-                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
-
-                b.Property<string>("Album")
-                    .HasMaxLength(512)
-                    .HasColumnType("character varying(512)");
-
-                b.Property<string>("AlbumArtist")
-                    .HasMaxLength(512)
-                    .HasColumnType("character varying(512)");
-
-                b.Property<string>("Artist")
-                    .IsRequired()
-                    .HasMaxLength(512)
-                    .HasColumnType("character varying(512)");
-
-                b.Property<int>("AttemptCount")
-                    .HasColumnType("integer");
-
-                b.Property<DateTime>("CreatedAtUtc")
-                    .HasColumnType("timestamp with time zone");
-
-                b.Property<DateTime?>("DeliveredAtUtc")
-                    .HasColumnType("timestamp with time zone");
-
-                b.Property<int?>("DurationSeconds")
-                    .HasColumnType("integer");
-
-                b.Property<string>("LastError")
-                    .HasMaxLength(512)
-                    .HasColumnType("character varying(512)");
-
-                b.Property<string>("MusicBrainzRecordingId")
-                    .HasMaxLength(64)
-                    .HasColumnType("character varying(64)");
-
-                b.Property<string>("MusicBrainzReleaseId")
-                    .HasMaxLength(64)
-                    .HasColumnType("character varying(64)");
-
-                b.Property<DateTime>("NextAttemptAtUtc")
-                    .HasColumnType("timestamp with time zone");
-
-                b.Property<DateTime>("PlayedAtUtc")
-                    .HasColumnType("timestamp with time zone");
-
-                b.Property<int>("Provider")
-                    .HasColumnType("integer");
-
-                b.Property<int>("SongId")
-                    .HasColumnType("integer");
-
-                b.Property<int>("Status")
-                    .HasColumnType("integer");
-
-                b.Property<string>("Title")
-                    .IsRequired()
-                    .HasMaxLength(512)
-                    .HasColumnType("character varying(512)");
-
-                b.Property<int?>("TrackNumber")
-                    .HasColumnType("integer");
-
-                b.Property<Guid>("UserId")
-                    .HasColumnType("uuid");
-
-                b.HasKey("Id");
-
-                b.HasIndex("Status", "NextAttemptAtUtc");
-
-                b.HasIndex("UserId", "Provider", "Status");
-
-                b.HasIndex("UserId", "Status", "CreatedAtUtc");
-
-                b.ToTable("ScrobbleOutboxItems");
-            });
-
         modelBuilder.Entity("MusicHoarder.Api.Persistence.ShareVisit", b =>
             {
                 var id = b.Property<long>("Id")
@@ -2514,6 +2432,9 @@ partial class _20261222151147_AddScrobblingSettingsAndOutbox
 
                 b.Property<string>("ReleaseTypes")
                     .HasColumnType("text");
+
+                b.Property<bool>("ReusedStoredFile")
+                    .HasColumnType("boolean");
 
                 b.Property<string>("RomanizedPlainLyrics")
                     .HasColumnType("text");
@@ -3469,55 +3390,6 @@ partial class _20261222151147_AddScrobblingSettingsAndOutbox
                 b.HasIndex("SongId", "Status");
 
                 b.ToTable("UpgradeRequests");
-            });
-
-        modelBuilder.Entity("MusicHoarder.Api.Persistence.UserScrobbleSettings", b =>
-            {
-                var id = b.Property<int>("Id")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("integer");
-
-                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
-
-                b.Property<DateTime?>("LastFmConnectedAtUtc")
-                    .HasColumnType("timestamp with time zone");
-
-                b.Property<string>("LastFmSessionKey")
-                    .HasColumnType("text");
-
-                b.Property<string>("LastFmUsername")
-                    .HasMaxLength(256)
-                    .HasColumnType("character varying(256)");
-
-                b.Property<string>("ListenBrainzBaseUrl")
-                    .HasMaxLength(512)
-                    .HasColumnType("character varying(512)");
-
-                b.Property<DateTime?>("ListenBrainzConnectedAtUtc")
-                    .HasColumnType("timestamp with time zone");
-
-                b.Property<string>("ListenBrainzToken")
-                    .HasColumnType("text");
-
-                b.Property<string>("ListenBrainzUsername")
-                    .HasMaxLength(256)
-                    .HasColumnType("character varying(256)");
-
-                b.Property<Guid>("OwnerUserId")
-                    .HasColumnType("uuid");
-
-                b.Property<bool>("SendNowPlaying")
-                    .HasColumnType("boolean");
-
-                b.Property<DateTime>("UpdatedAtUtc")
-                    .HasColumnType("timestamp with time zone");
-
-                b.HasKey("Id");
-
-                b.HasIndex("OwnerUserId")
-                    .IsUnique();
-
-                b.ToTable("UserScrobbleSettings");
             });
 
         modelBuilder.Entity("MusicHoarder.Api.Persistence.UserSongState", b =>

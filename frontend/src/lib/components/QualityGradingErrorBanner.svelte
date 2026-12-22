@@ -41,7 +41,7 @@
     return untrack(() =>
       qualityProgressStore.subscribe({
         intervalMs: POLL_INTERVAL_MS,
-        pauseWhenDisabled: true
+        slowWhenDisabled: true
       })
     );
   });

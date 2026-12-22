@@ -294,6 +294,8 @@
       passkeys = [created, ...passkeys];
       settingsState.account.passkeys = passkeys;
       drafts.passkeyName = '';
+      // The list never loaded, so it holds only the new passkey under an error: fetch the rest.
+      if (passkeysFailed) loadPasskeys();
       void syncPasskeysWithPasswordManager();
     } catch (err) {
       passkeyError = err instanceof Error ? err.message : 'Could not add passkey.';

@@ -384,24 +384,38 @@ public sealed class AudioAssetRegistry(
     /// marked purged, to be saved with the caller's other changes, and the caller may delete the file.
     /// </summary>
     public async Task<bool> TryPurgeForSongAsync(MusicHoarderDbContext db, string path, int songId, CancellationToken ct)
+        => (await PurgeForSongsAsync(db, [path], new HashSet<int> { songId }, ct)).Count == 0;
+
+    /// <summary>
+    /// <see cref="TryPurgeForSongAsync"/> for many files at once: returns the <paramref name="paths"/> a
+    /// live song outside <paramref name="songIds"/> plays, which must stay. Assets stored at the others are
+    /// marked purged, to be saved with the caller's other changes.
+    /// </summary>
+    public async Task<HashSet<string>> PurgeForSongsAsync(
+        MusicHoarderDbContext db, IReadOnlyCollection<string> paths, IReadOnlySet<int> songIds, CancellationToken ct)
     {
-        var normalized = NormalizePath(path);
+        var normalized = paths.Select(NormalizePath).Distinct(StringComparer.Ordinal).ToList();
         var assets = await db.AudioAssets
-            .Where(a => a.StoragePath == normalized && a.PurgedAtUtc == null)
+            .Where(a => a.PurgedAtUtc == null && normalized.Contains(a.StoragePath))
             .ToListAsync(ct);
 
-        var ids = assets.Select(a => a.Id).ToList();
-        var shared = await db.Songs
+        var assetIds = assets.Select(a => a.Id).ToList();
+        var players = await db.Songs
             .IgnoreQueryFilters()
-            .AnyAsync(s => s.Id != songId && s.DeletedAtUtc == null
-                && (s.SourcePath == normalized || (s.AudioAssetId != null && ids.Contains(s.AudioAssetId.Value))), ct);
-        if (shared)
-            return false;
+            .Where(s => s.DeletedAtUtc == null
+                && (normalized.Contains(s.SourcePath) || (s.AudioAssetId != null && assetIds.Contains(s.AudioAssetId.Value))))
+            .Select(s => new { s.Id, s.SourcePath, s.AudioAssetId })
+            .ToListAsync(ct);
+        players.RemoveAll(p => songIds.Contains(p.Id));
+
+        var played = players.Select(p => p.SourcePath).ToHashSet(StringComparer.Ordinal);
+        var playedAssets = players.Where(p => p.AudioAssetId != null).Select(p => p.AudioAssetId!.Value).ToHashSet();
+        played.UnionWith(assets.Where(a => playedAssets.Contains(a.Id)).Select(a => a.StoragePath));
 
         var now = time.GetUtcNow().UtcDateTime;
-        foreach (var asset in assets)
+        foreach (var asset in assets.Where(a => !played.Contains(a.StoragePath)))
             asset.PurgedAtUtc = now;
-        return true;
+        return paths.Where(p => played.Contains(NormalizePath(p))).ToHashSet(StringComparer.Ordinal);
     }
 
     /// <summary>
