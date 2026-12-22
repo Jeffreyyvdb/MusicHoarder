@@ -112,6 +112,7 @@
   import { untrack } from 'svelte';
   import { page } from '$app/state';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
+  import PlaybackEqualizer from '#lib/components/PlaybackEqualizer.svelte';
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
@@ -839,15 +840,6 @@
   </DropdownMenu.Root>
 {/snippet}
 
-{#snippet equalizer(playing: boolean, className = '')}
-  <span
-    class={cn('mh-eq pointer-events-none', playing && 'is-playing', className)}
-    aria-hidden="true"
-  >
-    <i></i><i></i><i></i>
-  </span>
-{/snippet}
-
 {#if !album}
   <ScrollArea class="min-h-0 flex-1">
     <PageToolbarV2 title="Album" largeTitle={false} back={desktopBack} />
@@ -1104,7 +1096,10 @@
                   class="text-body text-muted-foreground grid w-8 shrink-0 place-items-center tabular-nums"
                 >
                   {#if isLoaded}
-                    {@render equalizer(playerStore.isPlaying, 'text-primary')}
+                    <PlaybackEqualizer
+                      playing={playerStore.isPlaying}
+                      class="text-primary pointer-events-none [--mh-eq-bar-width:3px] [--mh-eq-height:14px]"
+                    />
                   {:else}
                     {numLabel}
                   {/if}
@@ -1276,10 +1271,10 @@
                     {/if}
                   </button>
                   {#if isCurrentlyLoaded}
-                    {@render equalizer(
-                      isCurrentlyPlaying,
-                      'text-primary group-hover:opacity-0 peer-focus-visible:opacity-0 pointer-coarse:opacity-0'
-                    )}
+                    <PlaybackEqualizer
+                      playing={isCurrentlyPlaying}
+                      class="text-primary pointer-events-none [--mh-eq-bar-width:3px] [--mh-eq-height:14px] group-hover:opacity-0 peer-focus-visible:opacity-0 pointer-coarse:opacity-0"
+                    />
                   {:else}
                     <span
                       class="pointer-events-none text-sm tabular-nums transition-opacity group-hover:opacity-0 peer-focus-visible:opacity-0 pointer-coarse:opacity-0"
@@ -1688,10 +1683,5 @@
   }
   :global(.dark) .album-wash {
     --album-wash: 55%;
-  }
-
-  .mh-eq {
-    --mh-eq-height: 14px;
-    --mh-eq-bar-width: 3px;
   }
 </style>

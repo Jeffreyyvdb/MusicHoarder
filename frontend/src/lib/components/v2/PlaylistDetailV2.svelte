@@ -21,12 +21,12 @@
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
-  import Cover from '#lib/components/file-browser/Cover.svelte';
   import AddTracksSheet from '#lib/components/v2/AddTracksSheet.svelte';
   import DownloadButton from '#lib/components/v2/DownloadButton.svelte';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import PlaylistCover from '#lib/components/v2/PlaylistCover.svelte';
   import PlaylistNameSheet from '#lib/components/v2/PlaylistNameSheet.svelte';
+  import TrackRowCover from '#lib/components/v2/TrackRowCover.svelte';
   import TrackRowMenu from '#lib/components/v2/TrackRowMenu.svelte';
   import { activateTrack } from '#lib/components/v2/activate-track.ts';
   import TrackRowText from '#lib/components/v2/TrackRowText.svelte';
@@ -466,28 +466,15 @@
       aria-current={isLoaded ? 'true' : undefined}
       class="focus-visible:ring-ring flex min-h-16 min-w-0 flex-1 items-center gap-3 pl-4 text-left focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset md:min-h-14 md:pl-2"
     >
-      <span class="relative shrink-0">
-        <Cover
-          artist={fallbackArtist(song)}
-          title={song.album ?? titleOf(song)}
-          coverUrl={rowCoverUrlForSong(song)}
-          fallbackUrl={rowCoverFallbackForSong(song)}
-          size={48}
-          corner={6}
-          dprCap={3}
-          class="md:size-10!"
-        />
-        {#if isLoaded}
-          <span
-            class="absolute inset-0 grid place-items-center rounded-[6px] bg-black/45 text-white"
-            aria-hidden="true"
-          >
-            <span class={cn('mh-eq', playerStore.isPlaying && 'is-playing')}>
-              <i></i><i></i><i></i>
-            </span>
-          </span>
-        {/if}
-      </span>
+      <TrackRowCover
+        artist={fallbackArtist(song)}
+        title={song.album ?? titleOf(song)}
+        coverUrl={rowCoverUrlForSong(song)}
+        fallbackUrl={rowCoverFallbackForSong(song)}
+        coverClass="md:size-10!"
+        loaded={isLoaded}
+        playing={playerStore.isPlaying}
+      />
       <TrackRowText
         {song}
         loaded={isLoaded}

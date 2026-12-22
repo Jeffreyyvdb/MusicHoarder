@@ -5,12 +5,14 @@
   import { page } from '$app/state';
   import { hasReviewQueue } from '#lib/auth/capabilities.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
+  import PlaybackEqualizer from '#lib/components/PlaybackEqualizer.svelte';
   import { Badge } from '#lib/components/ui/badge/index.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { FavouriteButton } from '#lib/components/ui/favourite-button/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import DownloadStateBadge from '#lib/components/v2/DownloadStateBadge.svelte';
   import SharedByBadge from '#lib/components/v2/SharedByBadge.svelte';
+  import TrackRowCover from '#lib/components/v2/TrackRowCover.svelte';
   import TrackRowMenu from '#lib/components/v2/TrackRowMenu.svelte';
   import TrackRowText from '#lib/components/v2/TrackRowText.svelte';
   import { longpress, type LongPressPoint } from '#lib/actions/long-press.ts';
@@ -284,15 +286,6 @@
   </button>
 {/snippet}
 
-{#snippet equalizer(playing: boolean, className: string)}
-  <span
-    class={cn('mh-eq pointer-events-none', playing && 'is-playing', className)}
-    aria-hidden="true"
-  >
-    <i></i><i></i><i></i>
-  </span>
-{/snippet}
-
 <!--
   @container: column visibility is driven by the table's own width, not the viewport — the nav
   sidebar can shrink this area well below viewport breakpoints. The artist sits under the title;
@@ -421,25 +414,15 @@
                 aria-current={isLoaded ? 'true' : undefined}
                 class="focus-visible:ring-ring flex h-full min-w-0 flex-1 items-center gap-3 pl-4 text-left focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset"
               >
-                <span class="relative shrink-0">
-                  <Cover
-                    eager
-                    artist={artistOf(song)}
-                    title={song.album ?? titleOf(song)}
-                    coverUrl={rowCoverUrlForSong(song)}
-                    fallbackUrl={rowCoverFallbackForSong(song)}
-                    size={48}
-                    corner={6}
-                    dprCap={3}
-                  />
-                  {#if isLoaded}
-                    <span
-                      class="absolute inset-0 grid place-items-center rounded-[6px] bg-black/45 text-white"
-                    >
-                      {@render equalizer(isCurrentlyPlaying, '')}
-                    </span>
-                  {/if}
-                </span>
+                <TrackRowCover
+                  eager
+                  artist={artistOf(song)}
+                  title={song.album ?? titleOf(song)}
+                  coverUrl={rowCoverUrlForSong(song)}
+                  fallbackUrl={rowCoverFallbackForSong(song)}
+                  loaded={isLoaded}
+                  playing={isCurrentlyPlaying}
+                />
                 <TrackRowText {song} loaded={isLoaded} opensPlayer={isLoaded && !!onActivate} />
               </button>
               <TrackRowMenu
@@ -487,10 +470,10 @@
                   {/if}
                 </button>
                 {#if isLoaded}
-                  {@render equalizer(
-                    isCurrentlyPlaying,
-                    'text-primary group-hover:opacity-0 peer-focus-visible:opacity-0 pointer-coarse:opacity-0'
-                  )}
+                  <PlaybackEqualizer
+                    playing={isCurrentlyPlaying}
+                    class="text-primary pointer-events-none group-hover:opacity-0 peer-focus-visible:opacity-0 pointer-coarse:opacity-0"
+                  />
                 {:else}
                   <span
                     class="text-nav-xs pointer-events-none tabular-nums transition-opacity group-hover:opacity-0 peer-focus-visible:opacity-0 pointer-coarse:opacity-0"
