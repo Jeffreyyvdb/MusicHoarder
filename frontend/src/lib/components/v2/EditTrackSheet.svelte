@@ -20,6 +20,7 @@
     type UploadSongCoverResponse
   } from '#lib/api-client.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
+  import { mediaAppearance } from '#lib/hardware/hardware-mode.svelte.ts';
   import { cn } from '#lib/utils.ts';
 
   const MAX_COVER_BYTES = 10 * 1024 * 1024;
@@ -48,13 +49,15 @@
     open?: boolean;
     songId: number;
     initial?: TrackEditInitial;
+    /** Opened from inside Now Playing: stacks above it (z-70) in its dark media appearance. */
+    nested?: boolean;
     onsaved?: (result: {
       metadata?: UpdateSongMetadataResponse;
       cover?: UploadSongCoverResponse;
     }) => void;
   };
 
-  let { open = $bindable(false), songId, initial, onsaved }: Props = $props();
+  let { open = $bindable(false), songId, initial, nested = false, onsaved }: Props = $props();
 
   const uid = $props.id();
   const storeSong = $derived(songsStore.songsById.get(songId) ?? null);
@@ -261,13 +264,20 @@
 <DialogPrimitive.Root bind:open>
   <DialogPrimitive.Portal>
     <DialogPrimitive.Overlay
-      class="data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 fixed inset-0 z-50 bg-black/25 backdrop-blur-[1px] duration-150"
+      class={cn(
+        'data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 fixed inset-0 bg-black/25 backdrop-blur-[1px] duration-150',
+        nested ? 'z-[70]' : 'z-50'
+      )}
     />
     <DialogPrimitive.Content
       data-slot="edit-track-drawer"
       data-elevated=""
       onInteractOutside={keepOpenForToasts}
-      class="bg-popover text-popover-foreground border-separator data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 fixed inset-x-0 bottom-0 z-50 flex max-h-[92svh] w-full flex-col rounded-t-2xl border-t shadow-[0_8px_24px_rgb(0_0_0/0.14)] duration-150 focus-visible:outline-hidden md:inset-y-0 md:right-0 md:left-auto md:max-h-none md:w-[420px] md:rounded-none md:border-t-0 md:border-l"
+      class={cn(
+        'bg-popover text-popover-foreground border-separator data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 fixed inset-x-0 bottom-0 flex max-h-[92svh] w-full flex-col rounded-t-2xl border-t shadow-[0_8px_24px_rgb(0_0_0/0.14)] duration-150 focus-visible:outline-hidden md:inset-y-0 md:right-0 md:left-auto md:max-h-none md:w-[420px] md:rounded-none md:border-t-0 md:border-l',
+        nested ? 'z-[70]' : 'z-50',
+        nested ? mediaAppearance() : undefined
+      )}
     >
       <div class="border-separator flex shrink-0 items-center justify-between border-b px-6 py-4">
         <DialogPrimitive.Title class="text-headline text-foreground font-semibold">

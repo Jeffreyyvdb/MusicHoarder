@@ -1,6 +1,16 @@
 <script lang="ts">
-  import { Check, Copy, History, LibraryBig, Loader2, Search, Sparkles } from '@lucide/svelte';
+  import {
+    Check,
+    Copy,
+    History,
+    LibraryBig,
+    Loader2,
+    Pencil,
+    Search,
+    Sparkles
+  } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
+  import LazyOverlay from '#lib/components/LazyOverlay.svelte';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { Badge, type BadgeVariant } from '#lib/components/ui/badge/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
@@ -111,6 +121,7 @@
   let enrichState = $state<'idle' | 'loading' | 'success' | 'error'>('idle');
   let enrichOutcome = $state<string | null>(null);
   let enrichError = $state<string | null>(null);
+  let editOpen = $state(false);
 
   let copyTimer: ReturnType<typeof setTimeout> | null = null;
   let resetTimer: ReturnType<typeof setTimeout> | null = null;
@@ -868,10 +879,18 @@
         {@render rows(identifierRows)}
       </GroupedList.Section>
       <GroupedList.Section header="File">{@render rows(fileRows)}</GroupedList.Section>
-      {#if song.destinationPath || song.sourcePath || (isOwner && timelineHref)}
+      {#if song.destinationPath || song.sourcePath || isOwner}
         <GroupedList.Section header="Library">
           {#if song.destinationPath}{@render pathRow('Destination path', song.destinationPath)}{/if}
           {#if song.sourcePath}{@render pathRow('Source path', song.sourcePath)}{/if}
+          {#if isOwner}
+            <GroupedList.Row
+              onclick={() => (editOpen = true)}
+              icon={Pencil}
+              label="Edit tags…"
+              chevron
+            />
+          {/if}
           {#if isOwner && timelineHref}
             <GroupedList.Row
               href={timelineHref}
@@ -1144,3 +1163,35 @@
     { label: 'Reset metadata', destructive: true, onAction: () => void handleResetEnrichment() }
   ]}
 />
+
+{#if isOwner}
+  <LazyOverlay
+    active={editOpen}
+    load={() => import('#lib/components/v2/EditTrackSheet.svelte')}
+    onError={() => (editOpen = false)}
+  >
+    {#snippet children(EditTrackSheetView)}
+      <EditTrackSheetView
+        bind:open={editOpen}
+        nested
+        songId={song.id}
+        initial={{
+          title: song.title,
+          artist: song.artist,
+          albumArtist: song.albumArtist,
+          album: song.album,
+          year: song.year,
+          trackNumber: song.trackNumber,
+          discNumber: songDetail?.current?.discNumber,
+          genre: songDetail?.current?.genre ?? song.genre,
+          destinationPath: song.destinationPath,
+          fileName: song.fileName
+        }}
+        onsaved={() => {
+          loadedSongId = null;
+          if (loadSection) void loadEnrichmentDetail(song.id, loadSection);
+        }}
+      />
+    {/snippet}
+  </LazyOverlay>
+{/if}

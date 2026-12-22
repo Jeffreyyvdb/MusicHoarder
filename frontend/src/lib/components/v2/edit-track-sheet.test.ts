@@ -182,4 +182,11 @@ describe('EditTrackSheet rendering', () => {
     });
     expect(body).toBeTypeOf('string');
   });
+
+  it('supports nested mode without error when closed', () => {
+    const { body } = render(EditTrackSheet, {
+      props: { open: false, songId: 42, nested: true }
+    });
+    expect(body).toBeTypeOf('string');
+  });
 });
