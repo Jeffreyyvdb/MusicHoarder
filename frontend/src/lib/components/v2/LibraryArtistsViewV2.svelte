@@ -14,7 +14,7 @@
   import ArtistShelvesV2 from '#lib/components/v2/ArtistShelvesV2.svelte';
   import UnreleasedFilterMenuItem from '#lib/components/v2/UnreleasedFilterMenuItem.svelte';
   import { artistShelves } from '#lib/stores/artist-shelves.svelte.ts';
-  import { buildArtistGroups } from '#lib/api-client.ts';
+  import { buildArtistGroups, type GroupSummary } from '#lib/api-client.ts';
   import { useArtistPortraits } from '#lib/library/artist-portraits.svelte.ts';
   import { formatCount } from '#lib/formatters.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
@@ -31,7 +31,7 @@
     useSongDeepLink,
     useSongsStoreLifecycle
   } from '#lib/library/library-route.svelte.ts';
-  import { filterBySearch, indexForSearch, searchTerms } from '#lib/search/match.ts';
+  import { filterRowsBySearch, type SearchEntry } from '#lib/search/match.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
 
   const isMobile = new IsMobile();
@@ -75,7 +75,7 @@
       ? songsStore.leadArtistGroups
       : buildArtistGroups(unreleased.releaseScoped, { primaryOnly: artistMode === 'primary' })
   );
-  const artistSearchIndex = $derived(indexForSearch(artistGroups, (g) => [g.label]));
+  const artistSearchCache = new WeakMap<GroupSummary, SearchEntry<GroupSummary>>();
   // Following and suggestions sit above the grid for whoever may request music, and step
   // aside while a search is typed: then the grid is the answer.
   const showArtistShelves = $derived(canRequestMusic(page.data.user) && query.trim() === '');
@@ -83,7 +83,9 @@
   // The grid (even its skeleton) waits until the shelves above it have answered, so they never
   // land on top of a grid already on screen and push it down.
   const shelvesPending = $derived(showArtistShelves && !artistShelves.settled);
-  const filteredArtists = $derived.by(() => filterBySearch(artistSearchIndex, searchTerms(query)));
+  const filteredArtists = $derived(
+    filterRowsBySearch(artistGroups, query, (g) => [g.label], artistSearchCache)
+  );
 
   // Artist portraits: one bulk request per label set (cached rows come back at once and point
   // straight at the CDN — no per-tile redirect through the proxy). Refetched when the group set

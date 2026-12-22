@@ -5,14 +5,12 @@
   import { onMount } from 'svelte';
   import { page, updated } from '$app/state';
   import { dev } from '$app/env';
-  import { toast } from 'svelte-sonner';
-  import { Toaster } from '#lib/components/ui/sonner/index.ts';
   import Analytics from '#lib/components/Analytics.svelte';
   import LiveAnnouncer from '#lib/components/LiveAnnouncer.svelte';
   import { installBottomInsetTracker } from '#lib/hooks/viewport-insets.svelte.ts';
   import { installDynamicType } from '#lib/dynamic-type.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
-  import { surfaceFor } from '#lib/nav.ts';
+  import { surfaceFor } from '#lib/nav-surface.ts';
   import { themeSurface } from '#lib/stores/theme-surface.svelte.ts';
   import { installLooping } from '#lib/looping.svelte.ts';
   import {
@@ -28,10 +26,14 @@
   $effect(() => {
     if (!updated.current || announcedUpdate) return;
     announcedUpdate = true;
-    toast('A new version of MusicHoarder is ready', {
-      duration: Infinity,
-      action: { label: 'Refresh', onClick: () => location.reload() }
-    });
+    void import('svelte-sonner')
+      .then(({ toast }) => {
+        toast('A new version of MusicHoarder is ready', {
+          duration: Infinity,
+          action: { label: 'Refresh', onClick: () => location.reload() }
+        });
+      })
+      .catch(() => {});
   });
 
   // Track the browser's bottom chrome (e.g. Chrome Android's bottom address bar)
@@ -52,11 +54,15 @@
       if (target?.closest?.('input, textarea, [contenteditable="true"]')) return;
       if (!konami(event.key)) return;
       const on = hardwareMode.unlocked ? hardwareMode.toggle() : hardwareMode.unlock();
-      toast(on ? 'Hardware mode' : 'Hardware mode off', {
-        description: on
-          ? 'SPEC-01 by Shu Ding. Switch it off under Appearance in the account menu.'
-          : 'Enter the code again to switch it back on.'
-      });
+      void import('svelte-sonner')
+        .then(({ toast }) => {
+          toast(on ? 'Hardware mode' : 'Hardware mode off', {
+            description: on
+              ? 'SPEC-01 by Shu Ding. Switch it off under Appearance in the account menu.'
+              : 'Enter the code again to switch it back on.'
+          });
+        })
+        .catch(() => {});
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -73,7 +79,7 @@
   // client-rendered (app) routes need.
   //
   // Inside the app shell the status bar follows the page's surface as well: a grouped page (a hub,
-  // Settings — `surfaceFor` in #lib/nav) sits on #F2F2F7 in light mode, and Now Playing's media
+  // Settings — `surfaceFor` in #lib/nav-surface) sits on #F2F2F7 in light mode, and Now Playing's media
   // appearance is black in either mode (the theme-surface store holds that one override). A cold
   // load of a grouped page still paints one #ffffff frame first — app.html cannot know the
   // surface — which is accepted, like the light launch screen. Landing, login and share pages
@@ -100,42 +106,11 @@
       meta.setAttribute('content', color);
     }
   });
-
-  // Bottom on a phone inside the app shell; top on md+ and outside the shell (landing, login, a
-  // share page), which have no bottom chrome to clear. Now Playing (the media claim) keeps them at
-  // the top too: its transport and action row fill the bottom of the screen, where the shell's
-  // clearance would put a toast right over them.
-  const toastPosition = $derived(
-    isCompact.current && (page.route.id?.startsWith('/(app)') ?? false) && !themeSurface.media
-      ? 'bottom-center'
-      : 'top-center'
-  );
-  // Over Now Playing on a phone a top toast would sit on its top bar (grabber, ⌄, the song and ⋯:
-  // 12px + 56px, TrackPanel's topBar), and the ⋯ menu was out of reach until it timed out. There it
-  // starts below the bar instead, over the art or lyrics.
-  const toastMobileTop = $derived(
-    themeSurface.media
-      ? 'calc(76px + env(safe-area-inset-top))'
-      : 'calc(16px + env(safe-area-inset-top))'
-  );
 </script>
 
 <ModeWatcher defaultMode="system" disableHeadScriptInjection />
 <Analytics />
 <LiveAnnouncer />
-<!-- Top offsets are the library defaults plus the status-bar inset an installed (home-screen) app
-     draws under; in a browser tab the inset is 0. On a phone inside the app, toasts rise from the
-     bottom instead, just above the tab bar / decision toolbar and the MiniPlayer
-     (`--mh-toast-bottom`, app.css): a top toast covered the nav bar's Back, chevrons and More for
-     seconds after every Accept or merge. Sonner switches to its own mobile offsets below 600px,
-     so the bottom offset is given at both widths. -->
-<Toaster
-  position={toastPosition}
-  richColors
-  closeButton
-  offset={{ top: 'calc(24px + env(safe-area-inset-top))', bottom: 'var(--mh-toast-bottom)' }}
-  mobileOffset={{ top: toastMobileTop, bottom: 'var(--mh-toast-bottom)' }}
-/>
 
 {@render children()}
 

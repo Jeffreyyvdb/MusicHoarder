@@ -46,15 +46,17 @@ export function useSearchStatusAnnouncer(options: SearchStatusAnnouncerOptions):
 
   const runEffect = () => {
     const isEnabled = options.enabled ? options.enabled() : true;
+    if (!isEnabled) return;
     const isLoading = options.loading ? options.loading() : false;
+    if (isLoading) return;
     const hasError = options.error ? options.error() : false;
+    if (hasError) return;
+
     const trimmed = options.query().trim();
     const shown = options.shown();
     const total = options.total();
     const singular = typeof options.singular === 'function' ? options.singular() : options.singular;
     const plural = typeof options.plural === 'function' ? options.plural() : options.plural;
-
-    if (!isEnabled || isLoading || hasError) return;
 
     if (initialQuery && trimmed === initialQuery) return;
     initialQuery = '';

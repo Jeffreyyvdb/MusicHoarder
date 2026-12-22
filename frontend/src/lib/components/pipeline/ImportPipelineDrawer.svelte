@@ -18,6 +18,7 @@
   import PipelineConfirmDialog from './PipelineConfirmDialog.svelte';
   import {
     createPipelineConfirm,
+    createPipelineDrawerFocus,
     usePipelineStateAnnouncements
   } from './pipeline-controls.svelte.ts';
   import { fly } from '#lib/motion.ts';
@@ -95,11 +96,21 @@
   // toasts only on failure. Confirm state is local so the conveyor page, when it is open under
   // this drawer, never pops a second dialog.
   const confirm = createPipelineConfirm();
+
+  let drawerEl = $state<HTMLElement | null>(null);
+  const drawerFocus = createPipelineDrawerFocus({
+    getDrawerEl: () => drawerEl,
+    isConfirmOpen: () => confirm.open
+  });
 </script>
 
+<svelte:window onkeydown={drawerFocus.handleKeydown} />
+
 <aside
+  bind:this={drawerEl}
+  tabindex="-1"
   aria-labelledby={headingId}
-  class="bg-card border-border shadow-pipeline fixed right-0 bottom-0 left-0 z-40 hidden h-[340px] flex-col border-t md:flex"
+  class="bg-card border-border shadow-pipeline fixed right-0 bottom-0 left-0 z-40 hidden h-[340px] flex-col border-t focus-visible:outline-hidden md:flex"
   transition:fly={{ y: 40, duration: 250, easing: cubicOut, opacity: 0 }}
 >
   <header class="border-border flex items-center justify-between gap-4 border-b px-5 py-3">
@@ -162,7 +173,7 @@
         size="icon"
         class="text-muted-foreground rounded-full"
         aria-label="Close import pipeline"
-        onclick={() => pipelineOverlay.setOpen(false)}
+        onclick={drawerFocus.closeDrawer}
       >
         <X aria-hidden="true" />
       </Button>
