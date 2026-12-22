@@ -1068,7 +1068,7 @@ public class MusicEnricherOptions
     public bool AutoDownloadMusicVideos { get; set; } = false;
 
     /// <summary>
-    /// The lowest <see cref="MusicVideoDownloader.ScoreCandidate"/> score a candidate needs to be
+    /// The lowest <see cref="MusicVideoCandidateRanker.ScoreCandidate"/> score a candidate needs to be
     /// picked automatically. 75 is the best a right-artist candidate can score (full title match,
     /// "official (music) video", length in range), so the default takes only those.
     /// </summary>
