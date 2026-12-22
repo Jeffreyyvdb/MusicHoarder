@@ -8,6 +8,7 @@ This repo is public. Never commit secrets, personal data (emails, hostnames, IPs
 
 - `dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj` skips the `[PostgresFact]` tests unless `MUSICHOARDER_TEST_POSTGRES="Host=127.0.0.1;Port=5432;Username=postgres;Password=postgres"` names a server. Set it for anything touching persistence or SQL.
 - In `frontend/`, `mobile/` and `perf/`: `bun run check`, `bun run lint`, `bun run test`.
+- In `mobile/plugin/` (macOS/Xcode, after `cd mobile && bun install`): `xcodebuild test -scheme MusichoarderNativeAudio-Package -destination 'platform=iOS Simulator,name=iPhone 16' -test-timeouts-enabled YES -default-test-execution-time-allowance 60 -maximum-test-execution-time-allowance 120 -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO`. `testMeasureMainThreadDispatchOverhead` is skipped unless `MH_RUN_PERF_BENCHMARKS=1` is set.
 - The `invariants`, `z3-invariants` and `mobile.yml` jobs do not block a merge. Run them yourself when you touch what they cover (`invariants/README.md`, `.github/workflows/mobile.yml`).
 - `ci-gate` checks a fixed list of results: a new required job goes in its `needs` and in that list.
 - Only a maintainer runs `scripts/sync-main-ruleset.sh --apply`: it rewrites the live branch protection.
