@@ -14,7 +14,7 @@
     },
     matched: {
       label: 'Matched',
-      dot: 'bg-primary/50',
+      dot: 'bg-status-matched',
       pendingHint: 'awaiting library build'
     },
     review: {
@@ -24,7 +24,7 @@
     },
     failed: {
       label: 'No match',
-      dot: 'bg-destructive',
+      dot: 'bg-status-failed',
       pendingHint: 'no match'
     },
     queued: {

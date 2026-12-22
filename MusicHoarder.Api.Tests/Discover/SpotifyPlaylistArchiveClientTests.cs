@@ -35,7 +35,9 @@ public class SpotifyPlaylistArchiveClientTests
 
     private sealed class Stub : HttpMessageHandler
     {
+        private readonly Lock requestsLock = new();
         public Dictionary<string, Func<HttpResponseMessage>> Routes { get; } = new(StringComparer.Ordinal);
+        public Dictionary<string, Func<CancellationToken, Task<HttpResponseMessage>>> AsyncRoutes { get; } = new(StringComparer.Ordinal);
         public List<string> Requests { get; } = [];
 
         public Stub Metadata(string baseUrl, string json)
@@ -62,7 +64,10 @@ public class SpotifyPlaylistArchiveClientTests
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var url = request.RequestUri!.ToString();
-            Requests.Add(url);
+            lock (requestsLock)
+                Requests.Add(url);
+            if (AsyncRoutes.TryGetValue(url, out var respondAsync))
+                return respondAsync(cancellationToken);
             return Task.FromResult(Routes.TryGetValue(url, out var respond)
                 ? respond()
                 : new HttpResponseMessage(HttpStatusCode.NotFound));
@@ -239,5 +244,226 @@ public class SpotifyPlaylistArchiveClientTests
         Assert.Equal(
             SpotifyPlaylistArchiveClient.DefaultSources.Select(s => $"{s}/playlists/metadata/metadata-full.json.br"),
             stub.Requests);
+    }
+
+    [Fact]
+    public async Task Browse_FetchesConfiguredSourcesInParallel()
+    {
+        var oldStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var newStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stub = new Stub();
+
+        // Each source waits for the other to start before completing; sequential fetches would deadlock/timeout.
+        stub.AsyncRoutes[$"{Old}/playlists/metadata/metadata-full.json.br"] = async ct =>
+        {
+            oldStarted.TrySetResult();
+            await newStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Brotli(Metadata((IdB, "Only old", 5)))) };
+        };
+        stub.AsyncRoutes[$"{New}/playlists/metadata/metadata-full.json.br"] = async ct =>
+        {
+            newStarted.TrySetResult();
+            await oldStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Brotli(Metadata((IdA, "New name", 9)))) };
+        };
+
+        var playlists = await CreateClient(stub, Old, New).BrowseAsync(null, 10, default);
+
+        Assert.Equal([("New name", New), ("Only old", Old)], playlists!.Select(p => (p.Name, p.SourceBaseUrl)));
+    }
+
+    [Fact]
+    public async Task Browse_ParallelFetchesPreserveOldestFirstMergePrecedence_WhenNewerFinishesFirst()
+    {
+        var newFinished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stub = new Stub();
+
+        stub.AsyncRoutes[$"{Old}/playlists/metadata/metadata-full.json.br"] = async ct =>
+        {
+            await newFinished.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(Brotli(Metadata((IdA, "Old name", 1), (IdB, "Only old", 5)))),
+            };
+        };
+        stub.AsyncRoutes[$"{New}/playlists/metadata/metadata-full.json.br"] = _ =>
+        {
+            newFinished.TrySetResult();
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(Brotli(Metadata((IdA, "New name", 9)))),
+            });
+        };
+
+        var playlists = await CreateClient(stub, Old, New).BrowseAsync(null, 10, default);
+
+        Assert.Equal([("New name", New), ("Only old", Old)], playlists!.Select(p => (p.Name, p.SourceBaseUrl)));
+    }
+
+    [Fact]
+    public async Task GetTracks_ParallelFetchesPreserveNewestFailedSourceBlocking_WhenNewerFailsBeforeOlderFinishes()
+    {
+        var newFailed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stub = new Stub().Tracks(Old, IdA, TracksFile("From old"));
+
+        stub.AsyncRoutes[$"{Old}/playlists/metadata/metadata-full.json.br"] = async ct =>
+        {
+            await newFailed.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(Brotli(Metadata((IdA, "Old name", 1)))),
+            };
+        };
+        stub.AsyncRoutes[$"{New}/playlists/metadata/metadata-full.json.br"] = _ =>
+        {
+            newFailed.TrySetResult();
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+        };
+
+        var client = CreateClient(stub, Old, New);
+
+        Assert.NotNull(await client.FindAsync(IdA, default));
+        Assert.Null(await client.GetTracksAsync(IdA, default));
+    }
+
+    [Fact]
+    public async Task Browse_SingleFlightCoalescing_CancellingOneCallerDoesNotCancelOtherWaiters()
+    {
+        var fetchStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFetch = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stub = new Stub();
+
+        stub.AsyncRoutes[$"{Old}/playlists/metadata/metadata-full.json.br"] = async ct =>
+        {
+            fetchStarted.TrySetResult();
+            await releaseFetch.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(Brotli(Metadata((IdA, "Shared", 10)))),
+            };
+        };
+
+        var client = CreateClient(stub, Old);
+        using var caller1Cts = new CancellationTokenSource();
+        var caller1 = client.BrowseAsync(null, 10, caller1Cts.Token);
+        await fetchStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        var caller2 = client.BrowseAsync(null, 10, default);
+
+        caller1Cts.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => caller1);
+
+        releaseFetch.TrySetResult();
+        var result = await caller2;
+
+        Assert.Equal(["Shared"], result!.Select(p => p.Name));
+        Assert.Single(stub.Requests);
+    }
+
+    [Fact]
+    public async Task Browse_AlreadyCancelledCaller_ThrowsWithoutStartingFetch()
+    {
+        var stub = new Stub().Metadata(Old, Metadata((IdA, "A", 1)));
+        var client = CreateClient(stub, Old);
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.BrowseAsync(null, 10, cts.Token));
+
+        Assert.Empty(stub.Requests);
+    }
+
+    [Fact]
+    public async Task Browse_FaultedRefreshClearsInFlightTask_SoNextCallCanSucceed()
+    {
+        var attempts = 0;
+        var stub = new Stub();
+        stub.AsyncRoutes[$"{Old}/playlists/metadata/metadata-full.json.br"] = _ =>
+        {
+            if (Interlocked.Increment(ref attempts) == 1)
+                return Task.FromException<HttpResponseMessage>(new InvalidOperationException("boom"));
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(Brotli(Metadata((IdA, "Recovered", 42)))),
+            });
+        };
+
+        var client = CreateClient(stub, Old);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => client.BrowseAsync(null, 10, default));
+        var playlists = await client.BrowseAsync(null, 10, default);
+
+        Assert.Equal(["Recovered"], playlists!.Select(p => p.Name));
+        Assert.Equal(2, attempts);
+    }
+
+    [Fact]
+    public async Task GetTracks_CancelsPromptlyDuringAsyncStreamParsing_WhenCallerCancels()
+    {
+        var streamReadStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stub = new Stub().Metadata(Old, Metadata((IdA, "A", 1)));
+        stub.Routes[$"{Old}/playlists/pretty/{IdA}.json"] = () =>
+            new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StreamContent(new BlockingAsyncStream(streamReadStarted)),
+            };
+
+        var client = CreateClient(stub, Old);
+        using var cts = new CancellationTokenSource();
+        var task = client.GetTracksAsync(IdA, cts.Token);
+
+        await streamReadStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        cts.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task);
+    }
+
+    [Fact]
+    public async Task GetTracks_AndBrowse_TreatNonCallerOperationCanceledExceptionAsFailure()
+    {
+        var stub = new Stub()
+            .Metadata(Old, Metadata((IdA, "Old", 1)));
+        stub.AsyncRoutes[$"{New}/playlists/metadata/metadata-full.json.br"] = _ =>
+            Task.FromException<HttpResponseMessage>(new OperationCanceledException("simulated timeout"));
+
+        var client = CreateClient(stub, Old, New);
+
+        Assert.NotNull(await client.FindAsync(IdA, default));
+        // New timed out, so Old's tracklist must still be blocked by NewestFailedSource.
+        Assert.Null(await client.GetTracksAsync(IdA, default));
+
+        var trackStub = new Stub().Metadata(Old, Metadata((IdA, "Old", 1)));
+        trackStub.AsyncRoutes[$"{Old}/playlists/pretty/{IdA}.json"] = _ =>
+            Task.FromException<HttpResponseMessage>(new OperationCanceledException("simulated track timeout"));
+
+        Assert.Null(await CreateClient(trackStub, Old).GetTracksAsync(IdA, default));
+    }
+
+    private sealed class BlockingAsyncStream(TaskCompletionSource readStarted) : Stream
+    {
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
+        public override int Read(byte[] buffer, int offset, int count) =>
+            throw new InvalidOperationException("Synchronous Read should not be called.");
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            readStarted.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            return 0;
+        }
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 }
