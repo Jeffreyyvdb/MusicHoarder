@@ -318,7 +318,7 @@ jobs:
       # restore to avoid writing untrusted data into the main cache scope.
       - name: Cache Playwright browsers
         id: playwright-cache
-        if: github.event_name != 'workflow_dispatch'
+        if: github.event_name == 'pull_request'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
@@ -326,7 +326,7 @@ jobs:
 
       - name: Restore Playwright browsers (read-only)
         id: playwright-cache-restore
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name != 'pull_request'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
