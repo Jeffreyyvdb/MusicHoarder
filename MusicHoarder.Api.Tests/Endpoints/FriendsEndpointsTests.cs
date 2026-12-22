@@ -227,6 +227,9 @@ public class FriendsEndpointsTests
         public Task RevokeAsync(Guid sessionId, bool allForUser, CancellationToken ct) => throw new NotImplementedException();
         public Task<InvitePeekResult?> PeekInviteAsync(string rawToken, CancellationToken ct) => throw new NotImplementedException();
         public Task<Session?> AcceptInviteAsync(string rawToken, string? ip, string? userAgent, CancellationToken ct) => throw new NotImplementedException();
+        public Task<SetupStatusResult> GetSetupStatusAsync(CancellationToken ct) => throw new NotImplementedException();
+        public Task<InitialSetupResult> CompleteInitialSetupAsync(string email, string? displayName, string password, string? ip, string? userAgent, CancellationToken ct) => throw new NotImplementedException();
+        public Task<PasswordLoginResult> LoginWithPasswordAsync(string email, string password, string? ip, string? userAgent, CancellationToken ct) => throw new NotImplementedException();
     }
 
     [Fact]

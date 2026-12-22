@@ -1,6 +1,8 @@
 using System.Diagnostics;
+using System.IO.Abstractions;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.EntityFrameworkCore;
 using MusicHoarder.Api.Artwork;
 using MusicHoarder.Api.Audio;
@@ -53,8 +55,8 @@ public static class SongsEndpoints
             .WithSummary("Generate a pronunciation guide (romanization) + English translation of this song's lyrics via LLM. Display-only; never written to file tags.")
             .WithTags("Lyrics")
             .RequireAdmin();
-        app.MapPost("/enrichment/reset", ResetEnrichmentBatch).WithName("ResetEnrichmentBatch");
-        app.MapPost("/songs/{id:int}/reset-enrichment", ResetSongEnrichment).WithName("ResetSongEnrichment");
+        app.MapPost("/enrichment/reset", ResetEnrichmentBatch).WithName("ResetEnrichmentBatch").RequireAdmin();
+        app.MapPost("/songs/{id:int}/reset-enrichment", ResetSongEnrichment).WithName("ResetSongEnrichment").RequireAdmin();
         app.MapPost("/songs/{id:int}/unlock", UnlockSong)
             .WithName("UnlockSong")
             .WithSummary("Clear a song's manual-approval lock so the pipeline can re-enrich it.")
@@ -80,6 +82,19 @@ public static class SongsEndpoints
             .WithName("ManualReviewTrack")
             .WithSummary("Approve or reject a track that needs manual review.")
             .WithTags("Tracks");
+
+        app.MapPatch("/songs/{id:int}/metadata", UpdateSongMetadata)
+            .WithName("UpdateSongMetadata")
+            .WithSummary("Update metadata tags on any non-deleted track and lock manual approval.")
+            .WithTags("Tracks")
+            .RequireAdmin();
+
+        app.MapPut("/songs/{id:int}/cover", UploadSongCover)
+            .WithName("UploadSongCover")
+            .WithSummary("Upload a custom cover image for a track's destination folder.")
+            .WithTags("Tracks")
+            .RequireAdmin()
+            .DisableAntiforgery();
 
         app.MapPost("/songs/bulk-approve", BulkApprove)
             .WithName("BulkApprove")
@@ -459,6 +474,10 @@ public static class SongsEndpoints
                 DurationSeconds = s.DurationSeconds ?? s.DurationMs / 1000,
                 s.DurationMs,
                 s.Bitrate,
+                s.ReplayGainTrackGain,
+                s.ReplayGainTrackPeak,
+                s.ReplayGainAlbumGain,
+                s.ReplayGainAlbumPeak,
                 s.HasCoverArt,
                 // The row's last-modified stamp and cover-write stamp, so the projection can compute
                 // the cover version token (the `?v=` on cover URLs that may be cached immutably).
@@ -544,6 +563,10 @@ public static class SongsEndpoints
                 s.Artist, s.Artists, s.AlbumArtist, s.Album, s.Title, s.Year, s.TrackNumber,
                 s.DurationSeconds, s.DurationMs,
                 s.Bitrate,
+                s.ReplayGainTrackGain,
+                s.ReplayGainTrackPeak,
+                s.ReplayGainAlbumGain,
+                s.ReplayGainAlbumPeak,
                 s.HasCoverArt,
                 // Content version for the cover URL: present only when the row says it has art, so
                 // artless rows don't pay for it. Lets the client cache `…/cover?v=…` immutably.
@@ -1931,6 +1954,237 @@ public static class SongsEndpoints
         });
     }
 
+    internal const int MaxCoverUploadBytes = 10 * 1024 * 1024;
+
+    internal static async Task<IResult> UpdateSongMetadata(
+        int id,
+        UpdateSongMetadataRequest request,
+        MusicHoarderDbContext db,
+        CancellationToken ct = default)
+    {
+        var song = await db.Songs.FirstOrDefaultAsync(s => s.Id == id, ct);
+        if (song is null)
+            return Results.NotFound(new { message = $"Song with id {id} not found." });
+
+        if (!LibraryOwner.Owns(song.OwnerUserId))
+            return Results.Json(new { error = RouteHandlerBuilderExtensions.AdminRequired }, statusCode: StatusCodes.Status403Forbidden);
+
+        if (song.IsDeleted)
+            return Results.UnprocessableEntity(new { message = "Cannot edit a deleted song." });
+
+        if (request.Year is <= 0)
+            return Results.BadRequest(new { message = "Year must be a positive integer." });
+        if (request.TrackNumber is <= 0)
+            return Results.BadRequest(new { message = "Track number must be a positive integer." });
+        if (request.DiscNumber is <= 0)
+            return Results.BadRequest(new { message = "Disc number must be a positive integer." });
+
+        song.CaptureOriginalMetadata();
+
+        if (request.Title is not null)
+            song.Title = NormalizeOptionalTag(request.Title);
+        if (request.Artist is not null)
+        {
+            var artist = NormalizeOptionalTag(request.Artist);
+            if (!string.Equals(artist, song.Artist, StringComparison.Ordinal))
+            {
+                song.Artist = artist;
+                // The ARTISTS tag is written from this list, so the old names would live on in players
+                // that read it. Not cleared: the credit healer refills an empty list from the old match.
+                song.Artists = artist;
+                song.ArtistMusicBrainzIds = null;
+            }
+        }
+        if (request.AlbumArtist is not null)
+            song.AlbumArtist = NormalizeOptionalTag(request.AlbumArtist);
+        if (request.Album is not null)
+            song.Album = NormalizeOptionalTag(request.Album);
+        if (request.Year.HasValue)
+            song.Year = request.Year.Value;
+        if (request.TrackNumber.HasValue)
+            song.TrackNumber = request.TrackNumber.Value;
+        if (request.DiscNumber.HasValue)
+            song.DiscNumber = request.DiscNumber.Value;
+        if (request.Genre is not null)
+            song.Genre = NormalizeOptionalTag(request.Genre);
+
+        // The lock below keeps enrichment away, and only matched tracks are built: a track nobody had
+        // matched yet would otherwise never reach the library.
+        if (song.EnrichmentStatus != EnrichmentStatus.Matched)
+        {
+            song.EnrichmentStatus = EnrichmentStatus.Matched;
+            song.EnrichmentError = null;
+            song.ResetLibraryBuild();
+        }
+        song.LockManualApproval();
+
+        await db.SaveChangesAsync(ct);
+
+        return Results.Ok(new
+        {
+            song.Id,
+            song.FileName,
+            song.Title,
+            song.Artist,
+            song.AlbumArtist,
+            song.Album,
+            song.Year,
+            song.TrackNumber,
+            song.DiscNumber,
+            song.Genre,
+            song.EnrichmentStatus,
+            song.LibraryBuildStatus,
+            song.IsManuallyApproved,
+            song.ManuallyApprovedAtUtc,
+            song.HasCoverArt,
+            CoverVersion = song.HasCoverArt
+                ? CoverVersionStamp.ForSong(
+                    song.Id, song.LastModifiedUtc, song.LibraryBuiltAtUtc, song.HasCoverArt,
+                    song.DestinationPath, song.SourcePath, song.CoverUpdatedAtUtc)
+                : null,
+        });
+    }
+
+    internal static async Task<IResult> UploadSongCover(
+        int id,
+        HttpRequest httpRequest,
+        MusicHoarderDbContext db,
+        IAlbumCoverWriter coverWriter,
+        IFileSystem fileSystem,
+        CancellationToken ct = default)
+    {
+        if (httpRequest.ContentLength is > MaxCoverUploadBytes + 1024 * 64)
+            return Results.Json(
+                new { message = "Cover image must be 10 MB or smaller." },
+                statusCode: StatusCodes.Status413PayloadTooLarge);
+
+        var bodySizeFeature = httpRequest.HttpContext.Features.Get<IHttpMaxRequestBodySizeFeature>();
+        if (bodySizeFeature is { IsReadOnly: false })
+            bodySizeFeature.MaxRequestBodySize = MaxCoverUploadBytes + 1024 * 64;
+        if (!httpRequest.HasFormContentType)
+            return Results.BadRequest(new { message = "Expected multipart/form-data upload." });
+
+        IFormCollection form;
+        try
+        {
+            if (httpRequest.HttpContext.Features.Get<IFormFeature>()?.Form is null)
+            {
+                httpRequest.HttpContext.Features.Set<IFormFeature>(new FormFeature(httpRequest, new FormOptions
+                {
+                    MultipartBodyLengthLimit = MaxCoverUploadBytes + 1024 * 64,
+                }));
+            }
+            form = await httpRequest.ReadFormAsync(ct);
+        }
+        catch (Exception ex) when (ex is InvalidDataException or BadHttpRequestException)
+        {
+            return Results.Json(
+                new { message = "Cover image is too large or malformed." },
+                statusCode: StatusCodes.Status413PayloadTooLarge);
+        }
+
+        var song = await db.Songs.FirstOrDefaultAsync(s => s.Id == id, ct);
+        if (song is null)
+            return Results.NotFound(new { message = $"Song with id {id} not found." });
+
+        if (!LibraryOwner.Owns(song.OwnerUserId))
+            return Results.Json(new { error = RouteHandlerBuilderExtensions.AdminRequired }, statusCode: StatusCodes.Status403Forbidden);
+
+        if (song.IsDeleted)
+            return Results.UnprocessableEntity(new { message = "Cannot update cover for a deleted song." });
+
+        var file = form.Files.GetFile("file") ?? (form.Files.Count > 0 ? form.Files[0] : null);
+        if (file is null || file.Length == 0)
+            return Results.BadRequest(new { message = "Cover image file is required." });
+
+        if (file.Length > MaxCoverUploadBytes)
+            return Results.Json(
+                new { message = "Cover image must be 10 MB or smaller." },
+                statusCode: StatusCodes.Status413PayloadTooLarge);
+
+        byte[] bytes;
+        await using (var stream = file.OpenReadStream())
+        using (var ms = new MemoryStream((int)Math.Min(file.Length, MaxCoverUploadBytes)))
+        {
+            var buffer = new byte[81920];
+            int totalRead = 0;
+            int read;
+            while ((read = await stream.ReadAsync(buffer, ct)) > 0)
+            {
+                totalRead += read;
+                if (totalRead > MaxCoverUploadBytes)
+                {
+                    return Results.Json(
+                        new { message = "Cover image must be 10 MB or smaller." },
+                        statusCode: StatusCodes.Status413PayloadTooLarge);
+                }
+                ms.Write(buffer, 0, read);
+            }
+            bytes = ms.ToArray();
+        }
+
+        if (bytes.Length == 0)
+            return Results.BadRequest(new { message = "Cover image file is empty." });
+
+        var contentType = CoverArtResolver.SniffImageMime(bytes);
+        if (contentType is null)
+            return Results.BadRequest(new { message = "Unsupported image format. Upload a JPEG, PNG, WebP, GIF, or BMP image." });
+
+        if (string.IsNullOrWhiteSpace(song.DestinationPath))
+            return Results.UnprocessableEntity(new { message = "Track has no destination folder yet. Build the library before uploading custom cover art." });
+
+        var destinationDirectory = fileSystem.Path.GetDirectoryName(song.DestinationPath);
+        if (string.IsNullOrWhiteSpace(destinationDirectory))
+            return Results.UnprocessableEntity(new { message = "Track has no valid destination folder." });
+
+        var writeResult = await coverWriter.WriteCustomCover(destinationDirectory, bytes, contentType, ct);
+        if (!writeResult.Written)
+            return Results.UnprocessableEntity(new { message = "Destination folder does not exist on disk." });
+
+        await DestinationCoverFlagger.FlagFolderAsync(
+            db, destinationDirectory, fileSystem.Path.DirectorySeparatorChar, ct);
+
+        var staleAttempt = await db.AlbumCoverFetchAttempts
+            .FirstOrDefaultAsync(a => a.AlbumFolder == destinationDirectory, ct);
+        if (staleAttempt is not null)
+            db.AlbumCoverFetchAttempts.Remove(staleAttempt);
+
+        db.LibraryWriteEvents.Add(new LibraryWriteEvent
+        {
+            OwnerUserId = song.OwnerUserId,
+            RunId = Guid.NewGuid(),
+            SongId = song.Id,
+            Kind = LibraryWriteEventKind.AlbumCoverWritten,
+            WrittenAtUtc = DateTime.UtcNow,
+            AlbumFolder = destinationDirectory,
+            AlbumArtist = song.AlbumArtist,
+            Album = song.Album,
+            FieldName = "Cover",
+            NewValue = "manual",
+        });
+
+        await db.SaveChangesAsync(ct);
+
+        var coverVersion = CoverVersionStamp.ForSong(
+            song.Id, song.LastModifiedUtc, song.LibraryBuiltAtUtc, song.HasCoverArt,
+            song.DestinationPath, song.SourcePath, song.CoverUpdatedAtUtc);
+
+        return Results.Ok(new
+        {
+            song.Id,
+            song.HasCoverArt,
+            song.CoverUpdatedAtUtc,
+            CoverVersion = coverVersion,
+            ContentType = contentType,
+        });
+    }
+
+    private static string? NormalizeOptionalTag(string value)
+    {
+        var trimmed = value.Trim();
+        return trimmed.Length == 0 ? null : trimmed;
+    }
+
     private static async Task<IResult> BulkApprove(BulkApproveRequest? request, MusicHoarderDbContext db)
     {
         var minConfidence = request?.MinConfidence ?? 0.75;
@@ -2038,6 +2292,8 @@ public static class SongsEndpoints
             album = song.Album,
             year = song.Year,
             trackNumber = song.TrackNumber,
+            discNumber = song.DiscNumber,
+            genre = song.Genre,
             isrc = song.Isrc,
             musicBrainzId = song.MusicBrainzId,
             musicBrainzReleaseId = song.MusicBrainzReleaseId,

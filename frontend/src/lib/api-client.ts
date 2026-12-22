@@ -220,6 +220,14 @@ export interface ApiSong {
   sampleRate?: number | null;
   /** Bitrate in kbps (e.g. 320, 1411). Shown in track details when present. */
   bitRate?: number | null;
+  /** ReplayGain 2.0 / Opus R128 track loudness adjustment in dB (-18 LUFS reference). */
+  replayGainTrackGain?: number | null;
+  /** ReplayGain track sample peak (linear amplitude). */
+  replayGainTrackPeak?: number | null;
+  /** ReplayGain 2.0 / Opus R128 album loudness adjustment in dB (-18 LUFS reference). */
+  replayGainAlbumGain?: number | null;
+  /** ReplayGain album sample peak (linear amplitude). */
+  replayGainAlbumPeak?: number | null;
   /** Optional explicit album cover URL (e.g. Spotify CDN links on Spotify pages). For
    * library tracks the backend leaves this unset and signals art via {@link hasCoverArt}. */
   albumArt?: string | null;
@@ -2709,6 +2717,80 @@ export async function resetSongEnrichment(
   );
 }
 
+export interface ResetEnrichmentBatchResponse {
+  resetCount: number;
+  target: string;
+  restoredOriginalMetadata: boolean;
+  message: string;
+}
+
+/** Batch-reset songs by target ('failed' | 'needs-review' | 'matched' | 'all') and re-enqueue them. */
+export async function resetEnrichmentBatch(
+  target: 'failed' | 'needs-review' | 'matched' | 'all',
+  restoreOriginalMetadata = true
+): Promise<ResetEnrichmentBatchResponse> {
+  return requestJson<ResetEnrichmentBatchResponse>('/enrichment/reset', {
+    method: 'POST',
+    body: JSON.stringify({ target, restoreOriginalMetadata })
+  });
+}
+
+export interface StuckCounts {
+  quarantined: number;
+  failedEnrichment: number;
+  needsReview: number;
+  staleRunning: number;
+  total: number;
+}
+
+export async function fetchStuckCounts(): Promise<StuckCounts> {
+  return requestJson<StuckCounts>('/api/enrichment/stuck');
+}
+
+export interface FailedEnrichmentItem {
+  id: number;
+  title: string;
+  artist?: string | null;
+  album?: string | null;
+  fileName: string;
+  hasCoverArt: boolean;
+  enrichmentError?: string | null;
+  lastAttemptedAtUtc?: string | null;
+}
+
+export interface QuarantinedBuildItem {
+  id: number;
+  title: string;
+  artist?: string | null;
+  album?: string | null;
+  fileName: string;
+  hasCoverArt: boolean;
+  libraryBuildError?: string | null;
+  libraryBuildAttempts: number;
+  lastAttemptedAtUtc?: string | null;
+}
+
+export interface StuckItemsResponse {
+  failedEnrichment: FailedEnrichmentItem[];
+  quarantined: QuarantinedBuildItem[];
+}
+
+export async function fetchStuckItems(): Promise<StuckItemsResponse> {
+  return requestJson<StuckItemsResponse>('/api/enrichment/stuck/items');
+}
+
+export interface RebuildQuarantinedResponse {
+  reset: number;
+  jobId?: string | null;
+}
+
+export async function rebuildQuarantined(songIds?: number[]): Promise<RebuildQuarantinedResponse> {
+  return requestJson<RebuildQuarantinedResponse>('/api/enrichment/rebuild/quarantined', {
+    method: 'POST',
+    ...(songIds && songIds.length > 0 ? { body: JSON.stringify({ songIds }) } : {})
+  });
+}
+
 export interface EnrichSongResponse {
   songId: number;
   reset: boolean;
@@ -3969,6 +4051,70 @@ export async function submitManualReview(
   });
 }
 
+export interface UpdateSongMetadataRequest {
+  title?: string;
+  artist?: string;
+  albumArtist?: string;
+  album?: string;
+  year?: number;
+  trackNumber?: number;
+  discNumber?: number;
+  genre?: string;
+}
+
+export interface UpdateSongMetadataResponse {
+  id: number;
+  fileName: string;
+  title?: string | null;
+  artist?: string | null;
+  albumArtist?: string | null;
+  album?: string | null;
+  year?: number | null;
+  trackNumber?: number | null;
+  discNumber?: number | null;
+  genre?: string | null;
+  enrichmentStatus: number;
+  libraryBuildStatus: number;
+  isManuallyApproved: boolean;
+  manuallyApprovedAtUtc?: string | null;
+  hasCoverArt: boolean;
+  coverVersion?: string | null;
+}
+
+export async function updateSongMetadata(
+  songId: number,
+  request: UpdateSongMetadataRequest
+): Promise<UpdateSongMetadataResponse> {
+  return requestJson<UpdateSongMetadataResponse>(`/songs/${songId}/metadata`, {
+    method: 'PATCH',
+    body: JSON.stringify(request)
+  });
+}
+
+export interface UploadSongCoverResponse {
+  id: number;
+  hasCoverArt: boolean;
+  coverUpdatedAtUtc?: string | null;
+  coverVersion?: string | null;
+  contentType: string;
+}
+
+export async function uploadSongCover(
+  songId: number,
+  file: File
+): Promise<UploadSongCoverResponse> {
+  const form = new FormData();
+  form.append('file', file);
+  const path = `/songs/${songId}/cover`;
+  const response = await fetch(`${API_PREFIX}${path}`, {
+    method: 'PUT',
+    body: form,
+    cache: 'no-store'
+  });
+  await throwIfFailed(path, response, 'Could not upload cover image');
+  return (await response.json()) as UploadSongCoverResponse;
+}
+
 export interface BulkApproveResponse {
   minConfidence: number;
   approvedCount: number;
@@ -4221,6 +4367,30 @@ export interface WishlistItem {
   updatedAtUtc: string;
   /** Who queued it: you, or album completion filling in a record you already owned part of. */
   origin?: WishlistItemOrigin | null;
+  /** Structured per-provider download attempts (admin-only; stripped for non-admin callers). */
+  providerAttempts?: WishlistProviderAttempt[] | null;
+}
+
+export interface WishlistProviderAttempt {
+  provider: string;
+  status: string;
+  error?: string | null;
+}
+
+export interface WishlistCandidate {
+  videoId: string;
+  title: string;
+  channel: string;
+  durationSeconds?: number | null;
+  thumbnailUrl?: string | null;
+  url: string;
+  isCleanEdit?: boolean;
+}
+
+export interface WishlistCandidatesResponse {
+  query: string;
+  candidates: WishlistCandidate[];
+  error?: string | null;
 }
 
 /** Which slice of the wishlist to page through. Defaults to what you asked for. */
@@ -4429,13 +4599,39 @@ export async function removeWishlistSource(id: number): Promise<{ message: strin
   return requestJson<{ message: string }>(`/api/wishlist/sources/${id}`, { method: 'DELETE' });
 }
 
-export async function retryWishlistItem(
-  id: number
-): Promise<{ id: number; status: WishlistItemStatus }> {
-  return requestJson<{ id: number; status: WishlistItemStatus }>(
-    `/api/wishlist/items/${id}/retry`,
-    { method: 'POST' }
+export async function fetchWishlistCandidates(
+  id: number,
+  query?: string,
+  signal?: AbortSignal
+): Promise<WishlistCandidatesResponse> {
+  const params = new URLSearchParams();
+  if (query && query.trim().length > 0) params.set('q', query.trim());
+  const qs = params.toString();
+  return requestJson<WishlistCandidatesResponse>(
+    `/api/wishlist/items/${id}/candidates${qs ? `?${qs}` : ''}`,
+    { signal }
   );
+}
+
+export async function retryWishlistItem(
+  id: number,
+  options?: { sourceUrl?: string; provider?: string }
+): Promise<{
+  id: number;
+  status: WishlistItemStatus;
+  sourceUrl?: string | null;
+  provider?: string | null;
+}> {
+  const hasBody = options && (options.sourceUrl || options.provider);
+  return requestJson<{
+    id: number;
+    status: WishlistItemStatus;
+    sourceUrl?: string | null;
+    provider?: string | null;
+  }>(`/api/wishlist/items/${id}/retry`, {
+    method: 'POST',
+    ...(hasBody ? { body: JSON.stringify(options) } : {})
+  });
 }
 
 export async function removeWishlistItem(id: number): Promise<{ message: string }> {
@@ -5759,6 +5955,8 @@ export interface EnrichmentCandidate {
   album?: string | null;
   year?: number | null;
   trackNumber?: number | null;
+  discNumber?: number | null;
+  genre?: string | null;
   isrc?: string | null;
   musicBrainzId?: string | null;
   musicBrainzReleaseId?: string | null;

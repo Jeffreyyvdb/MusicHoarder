@@ -1,6 +1,17 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json;
 
 namespace MusicHoarder.Api.Persistence;
+
+/// <summary>
+/// Outcome of a single download provider during a wishlist download attempt.
+/// Persisted as JSON on <see cref="WishlistItem.ProviderAttemptsJson"/> so fallback preserves
+/// every provider name, status, and error message instead of overwriting earlier failures.
+/// </summary>
+public sealed record WishlistProviderAttempt(
+    string Provider,
+    string Status,
+    string? Error = null);
 
 /// <summary>
 /// Lifecycle of a single wishlisted track.
@@ -253,8 +264,81 @@ public class WishlistItem
     [MaxLength(2048)]
     public string? LastError { get; set; }
 
+    /// <summary>
+    /// JSON-serialized list of <see cref="WishlistProviderAttempt"/> recorded during the most recent
+    /// download chain execution. Preserves every attempted provider's name, status, and error message.
+    /// </summary>
+    [MaxLength(4096)]
+    public string? ProviderAttemptsJson { get; set; }
+
+    /// <summary>
+    /// Optional provider name requested by the user on a targeted retry (e.g. "yt-dlp" when picking
+    /// a YouTube candidate). Honored on the next download attempt and then cleared.
+    /// </summary>
+    [MaxLength(64)]
+    public string? PreferredDownloadProvider { get; set; }
+
     public DateTime CreatedAtUtc { get; set; }
     public DateTime UpdatedAtUtc { get; set; }
+
+    private static readonly JsonSerializerOptions AttemptsJsonOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+    };
+
+    /// <summary>Deserializes <see cref="ProviderAttemptsJson"/> into a structured list.</summary>
+    public IReadOnlyList<WishlistProviderAttempt> GetProviderAttempts() =>
+        ParseProviderAttempts(ProviderAttemptsJson);
+
+    /// <summary>Parses a stored <see cref="ProviderAttemptsJson"/> value, tolerating null or malformed JSON.</summary>
+    public static IReadOnlyList<WishlistProviderAttempt> ParseProviderAttempts(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+            return [];
+        try
+        {
+            return JsonSerializer.Deserialize<List<WishlistProviderAttempt>>(json, AttemptsJsonOptions) ?? [];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>
+    /// Persists the structured provider attempts from a download chain run, truncating individual
+    /// error messages if needed so the serialized JSON stays within the column's 4096-character limit.
+    /// </summary>
+    public void SetProviderAttempts(IReadOnlyList<WishlistProviderAttempt>? attempts)
+    {
+        if (attempts is null || attempts.Count == 0)
+        {
+            ProviderAttemptsJson = null;
+            return;
+        }
+
+        const int maxTotal = 4096;
+        var maxErrorLen = Math.Max(64, (maxTotal / Math.Max(1, attempts.Count)) - 128);
+        var trimmed = attempts
+            .Select(a => a with
+            {
+                Error = a.Error is not null && a.Error.Length > maxErrorLen
+                    ? a.Error[..maxErrorLen]
+                    : a.Error,
+            })
+            .ToList();
+
+        var json = JsonSerializer.Serialize(trimmed, AttemptsJsonOptions);
+        if (json.Length > maxTotal)
+        {
+            var compact = trimmed
+                .Select(a => a with { Error = a.Error is not null && a.Error.Length > 120 ? a.Error[..120] : a.Error })
+                .ToList();
+            json = JsonSerializer.Serialize(compact, AttemptsJsonOptions);
+        }
+
+        ProviderAttemptsJson = json.Length <= maxTotal ? json : null;
+    }
 
     /// <summary>Longest backoff between two automatic attempts, whatever the attempt count.</summary>
     public static readonly TimeSpan MaxRetryDelay = TimeSpan.FromHours(24);
@@ -297,6 +381,8 @@ public class WishlistItem
         AttemptCount = 0;
         NextAttemptAtUtc = null;
         LastError = null;
+        ProviderAttemptsJson = null;
+        PreferredDownloadProvider = null;
         UpdatedAtUtc = now;
     }
 

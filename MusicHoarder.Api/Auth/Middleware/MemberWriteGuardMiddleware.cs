@@ -57,6 +57,7 @@ public sealed partial class MemberWriteGuardMiddleware
         // token is the credential; these grant nothing an anonymous caller lacks.
         new("POST", AuthRequestLinkPattern(), Capability.None),
         new("POST", AuthConsumePattern(), Capability.None),
+        new("POST", AuthLoginPasswordPattern(), Capability.None),
 
         // Playback sync between the caller's own devices: report this device's player, and
         // remote-control or hand over to another of the caller's devices. Keyed by the caller's
@@ -221,6 +222,9 @@ public sealed partial class MemberWriteGuardMiddleware
 
     [GeneratedRegex(@"^/api/auth/consume/?$", RegexOptions.IgnoreCase)]
     private static partial Regex AuthConsumePattern();
+
+    [GeneratedRegex(@"^/api/auth/login-password/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex AuthLoginPasswordPattern();
 
     [GeneratedRegex(@"^/api/playback/state/?$", RegexOptions.IgnoreCase)]
     private static partial Regex PlaybackStatePattern();

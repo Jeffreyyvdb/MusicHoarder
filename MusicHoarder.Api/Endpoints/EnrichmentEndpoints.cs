@@ -92,6 +92,16 @@ public static class EnrichmentEndpoints
             .WithSummary("Counts of Matched tracks stuck before the destination library: build-quarantined and lyrics-held.")
             .RequireAdmin();
 
+        group.MapGet("/stuck/items", GetStuckItems)
+            .WithName("GetStuckItems")
+            .WithSummary("Lists failed enrichment tracks (with EnrichmentError) and build-quarantined tracks (with LibraryBuildError and LibraryBuildAttempts).")
+            .RequireAdmin();
+
+        group.MapPost("/rebuild/quarantined", RebuildQuarantinedEndpoint)
+            .WithName("RebuildQuarantined")
+            .WithSummary("Calls ResetLibraryBuild() on selected or all build-quarantined tracks and starts a library build job.")
+            .RequireAdmin();
+
         group.MapPost("/enrich/song/{id:int}", async (
                 int id,
                 bool? reset,
@@ -884,4 +894,138 @@ public static class EnrichmentEndpoints
 
         return Results.Accepted("/api/enrichment/status", new { artist, album, requeued = songs.Count, jobId });
     }
+
+    internal static async Task<IResult> GetStuckItems(
+        MusicHoarderDbContext db,
+        IOptions<MusicEnricherOptions> options,
+        CancellationToken ct)
+    {
+        var max = options.Value.MaxLibraryBuildAttempts;
+
+        var active = db.Songs
+            .AsNoTracking()
+            .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic && !s.IsDuplicate)
+            .ExcludingDemoTenant();
+
+        var failedEnrichment = await active
+            .Where(s => s.EnrichmentStatus == EnrichmentStatus.Failed)
+            .OrderByDescending(s => s.EnrichmentLastAttemptedAtUtc)
+            .ThenByDescending(s => s.Id)
+            .Select(s => new FailedEnrichmentItemDto(
+                s.Id,
+                s.Title ?? s.FileName,
+                s.Artist,
+                s.Album,
+                s.FileName,
+                s.HasCoverArt,
+                s.EnrichmentError,
+                s.EnrichmentLastAttemptedAtUtc))
+            .ToListAsync(ct);
+
+        var quarantined = await active
+            .Where(s => s.EnrichmentStatus == EnrichmentStatus.Matched)
+            .Where(s => s.LibraryBuildStatus == LibraryBuildStatus.Failed && s.LibraryBuildAttempts >= max)
+            .OrderByDescending(s => s.LibraryBuildLastAttemptedAtUtc)
+            .ThenByDescending(s => s.Id)
+            .Select(s => new QuarantinedBuildItemDto(
+                s.Id,
+                s.Title ?? s.FileName,
+                s.Artist,
+                s.Album,
+                s.FileName,
+                s.HasCoverArt,
+                s.LibraryBuildError,
+                s.LibraryBuildAttempts,
+                s.LibraryBuildLastAttemptedAtUtc))
+            .ToListAsync(ct);
+
+        return Results.Ok(new StuckItemsResponse(failedEnrichment, quarantined));
+    }
+
+    private static async Task<IResult> RebuildQuarantinedEndpoint(
+        HttpRequest httpRequest,
+        MusicHoarderDbContext db,
+        IDirectoryAvailability availability,
+        JobManager jobManager,
+        IOptions<MusicEnricherOptions> options,
+        CancellationToken ct)
+    {
+        RebuildQuarantinedRequest? body = null;
+        if (httpRequest.HasJsonContentType() && httpRequest.ContentLength != 0)
+        {
+            try
+            {
+                body = await httpRequest.ReadFromJsonAsync<RebuildQuarantinedRequest>(ct);
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                return Results.BadRequest(new { message = "Invalid JSON request body." });
+            }
+        }
+
+        return await RebuildQuarantined(body, db, availability, jobManager, options, ct);
+    }
+
+    internal static async Task<IResult> RebuildQuarantined(
+        RebuildQuarantinedRequest? request,
+        MusicHoarderDbContext db,
+        IDirectoryAvailability availability,
+        JobManager jobManager,
+        IOptions<MusicEnricherOptions> options,
+        CancellationToken ct)
+    {
+        var opts = options.Value;
+        if (!availability.Current.CanBuild(opts.StorageMode))
+            return Results.Conflict(new { message = "Source/destination directory is offline. Reconnect to your music library before rebuilding." });
+
+        var max = opts.MaxLibraryBuildAttempts;
+        var query = db.Songs
+            .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic && !s.IsDuplicate)
+            .ExcludingDemoTenant()
+            .Where(s => s.EnrichmentStatus == EnrichmentStatus.Matched)
+            .Where(s => s.LibraryBuildStatus == LibraryBuildStatus.Failed && s.LibraryBuildAttempts >= max);
+
+        if (request?.SongIds is { Count: > 0 } ids)
+            query = query.Where(s => ids.Contains(s.Id));
+
+        var songs = await query.ToListAsync(ct);
+        foreach (var song in songs)
+            song.ResetLibraryBuild();
+
+        if (songs.Count > 0)
+            await db.SaveChangesAsync(ct);
+
+        Guid? jobId = null;
+        if (songs.Count > 0 && jobManager.TryStartJob(JobType.Build, out var startedJobId, out _))
+            jobId = startedJobId;
+
+        return Results.Ok(new { reset = songs.Count, jobId });
+    }
 }
+
+public sealed record RebuildQuarantinedRequest(IReadOnlyList<int>? SongIds = null);
+
+public sealed record FailedEnrichmentItemDto(
+    int Id,
+    string Title,
+    string? Artist,
+    string? Album,
+    string FileName,
+    bool HasCoverArt,
+    string? EnrichmentError,
+    DateTime? LastAttemptedAtUtc);
+
+public sealed record QuarantinedBuildItemDto(
+    int Id,
+    string Title,
+    string? Artist,
+    string? Album,
+    string FileName,
+    bool HasCoverArt,
+    string? LibraryBuildError,
+    int LibraryBuildAttempts,
+    DateTime? LastAttemptedAtUtc);
+
+public sealed record StuckItemsResponse(
+    IReadOnlyList<FailedEnrichmentItemDto> FailedEnrichment,
+    IReadOnlyList<QuarantinedBuildItemDto> Quarantined);

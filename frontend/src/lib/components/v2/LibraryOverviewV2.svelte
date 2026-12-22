@@ -8,7 +8,8 @@
     Heart,
     History,
     ListVideo,
-    Loader2
+    Loader2,
+    Settings
   } from '@lucide/svelte';
   import { page } from '$app/state';
   import Cover from '#lib/components/file-browser/Cover.svelte';
@@ -102,6 +103,18 @@
 
   const emptyController = createEmptyLibraryController('overview');
   const emptyCopy = $derived(emptyController.copy);
+  const emptySecondaryActions = $derived(
+    admin
+      ? [
+          ...emptyCopy.secondaryActions,
+          {
+            label: 'Instance settings',
+            icon: Settings,
+            href: '/settings?tab=instance'
+          }
+        ]
+      : emptyCopy.secondaryActions
+  );
 
   const recentsEmptyCopy = $derived(
     overviewFilterEmptyState('recents', user, {
@@ -435,7 +448,7 @@
           title={emptyCopy.title}
           hint={emptyCopy.hint}
           action={emptyCopy.action}
-          secondaryActions={emptyCopy.secondaryActions}
+          secondaryActions={emptySecondaryActions}
           class="py-12 md:py-24"
         />
       {:else}

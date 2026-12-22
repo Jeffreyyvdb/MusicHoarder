@@ -209,7 +209,7 @@ public class WishlistDownloadProcessor(
         // Downloads hit the network/disk only — no DB access — so the parallel section is EF-safe.
         // Parallel.ForEachAsync already bounds in-flight bodies to MaxDegreeOfParallelism, so no extra
         // semaphore is needed.
-        var results = new Dictionary<int, (DownloadResult Result, string ProviderName, string? UnavailableProvider, MusicVideoDownloadResult? Video, AudioFileFacts? Staged, SongMetadata? Read)>();
+        var results = new Dictionary<int, DownloadBatchEntry>();
         var resultsLock = new Lock();
         if (toDownload.Count > 0)
         {
@@ -226,15 +226,31 @@ public class WishlistDownloadProcessor(
                     // first such provider so the item can be offered to it again later. A transient
                     // Error from a reachable provider stops the chain, so a flaky first provider can't
                     // silently burn the fallback's quota; the item is retried with backoff instead.
+                    // When the user explicitly picked a provider (e.g. "yt-dlp" via source picker),
+                    // try that provider first.
+                    var orderedProviders = OrderProvidersForItem(providers, item.PreferredDownloadProvider);
                     var result = DownloadResult.Missing("no download provider configured");
-                    var providerName = providers.Count > 0 ? providers[0].Name : "";
+                    var providerName = orderedProviders.Count > 0 ? orderedProviders[0].Name : "";
                     string? unavailableProvider = null;
-                    foreach (var candidate in providers)
+                    string? unavailableError = null;
+                    var attempts = new List<WishlistProviderAttempt>(orderedProviders.Count);
+                    foreach (var candidate in orderedProviders)
                     {
                         providerName = candidate.Name;
                         result = await candidate.DownloadAsync(req, token);
-                        if (result.Unavailable)
-                            unavailableProvider ??= candidate.Name;
+                        var attemptStatus = result.Success ? "Succeeded"
+                            : result.Unavailable ? "Unavailable"
+                            : result.NotFound ? "NotFound"
+                            : "Failed";
+                        attempts.Add(new WishlistProviderAttempt(
+                            candidate.Name,
+                            attemptStatus,
+                            result.Success ? null : result.Error));
+                        if (result.Unavailable && unavailableProvider is null)
+                        {
+                            unavailableProvider = candidate.Name;
+                            unavailableError = result.Error;
+                        }
                         if (!result.FallsThrough)
                             break;
                     }
@@ -295,7 +311,8 @@ public class WishlistDownloadProcessor(
                     SongMetadata? read = null;
                     if (staged is not null && !forLibraryOwner)
                         read = await songRows.ReadAsync(staged.Path, token);
-                    lock (resultsLock) results[item.Id] = (result, providerName, unavailableProvider, video, staged, read);
+                    lock (resultsLock) results[item.Id] = new DownloadBatchEntry(
+                        result, providerName, unavailableProvider, unavailableError, attempts, video, staged, read);
                 });
         }
 
@@ -347,7 +364,7 @@ public class WishlistDownloadProcessor(
                 continue;
             }
 
-            var (result, providerName, unavailableProvider, video, staged, read) = entry;
+            var (result, providerName, unavailableProvider, unavailableError, attempts, video, staged, read) = entry;
             item.DownloadProvider = providerName;
             item.UpdatedAtUtc = finishedAt;
 
@@ -357,6 +374,8 @@ public class WishlistDownloadProcessor(
                 if (staged is not null && !forLibraryOwner && read is null)
                 {
                     TryDelete(staged.Path);
+                    item.SetProviderAttempts(attempts);
+                    item.PreferredDownloadProvider = null;
                     item.MarkFailed("The downloaded file could not be read.", opts.WishlistDownloadRetryBaseMinutes, opts.WishlistDownloadMaxAttempts, finishedAt);
                     progressTracker.IncrementFailed();
                     continue;
@@ -365,6 +384,8 @@ public class WishlistDownloadProcessor(
                 var placed = ParkInDownloadRoot(result.FilePath, destinationDir, opts.DownloadDirectory);
                 if (placed is not { } place)
                 {
+                    item.SetProviderAttempts(attempts);
+                    item.PreferredDownloadProvider = null;
                     item.MarkFailed("The download could not be moved into place.", opts.WishlistDownloadRetryBaseMinutes, opts.WishlistDownloadMaxAttempts, finishedAt);
                     progressTracker.IncrementFailed();
                     continue;
@@ -382,7 +403,7 @@ public class WishlistDownloadProcessor(
             }
             else
             {
-                ApplyFailedItem(item, result, providerName, unavailableProvider, opts, finishedAt);
+                ApplyFailedItem(item, result, providerName, unavailableProvider, unavailableError, attempts, opts, finishedAt);
             }
         }
 
@@ -407,6 +428,36 @@ public class WishlistDownloadProcessor(
         return (batch.Count, downloadedCount + reusedCount - unpublishedOwner);
     }
 
+    private sealed record DownloadBatchEntry(
+        DownloadResult Result,
+        string ProviderName,
+        string? UnavailableProvider,
+        string? UnavailableError,
+        IReadOnlyList<WishlistProviderAttempt> Attempts,
+        MusicVideoDownloadResult? Video,
+        AudioFileFacts? Staged,
+        SongMetadata? Read);
+
+    private static IReadOnlyList<IDownloadProvider> OrderProvidersForItem(
+        IReadOnlyList<IDownloadProvider> providers, string? preferredProvider)
+    {
+        if (string.IsNullOrWhiteSpace(preferredProvider) || providers.Count <= 1)
+            return providers;
+
+        var preferred = providers.FirstOrDefault(p =>
+            string.Equals(p.Name, preferredProvider.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (preferred is null || ReferenceEquals(preferred, providers[0]))
+            return providers;
+
+        var reordered = new List<IDownloadProvider>(providers.Count) { preferred };
+        foreach (var provider in providers)
+        {
+            if (!ReferenceEquals(provider, preferred))
+                reordered.Add(provider);
+        }
+        return reordered;
+    }
+
     private readonly record struct PreparedHostedItem(
         string StoredPath,
         bool Parked,
@@ -425,7 +476,7 @@ public class WishlistDownloadProcessor(
         bool forLibraryOwner,
         int batchCount,
         List<WishlistItem> toDownload,
-        Dictionary<int, (DownloadResult Result, string ProviderName, string? UnavailableProvider, MusicVideoDownloadResult? Video, AudioFileFacts? Staged, SongMetadata? Read)> results,
+        Dictionary<int, DownloadBatchEntry> results,
         HashSet<int> deletedPreviousSongIds,
         MusicEnricherOptions opts,
         DateTime finishedAt,
@@ -514,7 +565,7 @@ public class WishlistDownloadProcessor(
         var downloadedCount = 0;
         var parked = new List<(WishlistItem Item, string Path)>();
         var memberToFinalize = new List<(WishlistItem Item, string Path, SongMetadata Read)>();
-        var deferredForPark = new List<(WishlistItem Item, (DownloadResult Result, string ProviderName, string? UnavailableProvider, MusicVideoDownloadResult? Video, AudioFileFacts? Staged, SongMetadata? Read) Entry, string StoredPath)>();
+        var deferredForPark = new List<(WishlistItem Item, DownloadBatchEntry Entry, string StoredPath)>();
 
         using (await AudioAssetRegistry.ClaimAsync(ct))
         {
@@ -530,7 +581,7 @@ public class WishlistDownloadProcessor(
                     continue;
                 }
 
-                var (result, providerName, unavailableProvider, video, staged, read) = entry;
+                var (result, providerName, unavailableProvider, unavailableError, attempts, video, staged, read) = entry;
                 item.DownloadProvider = providerName;
                 item.UpdatedAtUtc = finishedAt;
 
@@ -538,6 +589,8 @@ public class WishlistDownloadProcessor(
                 {
                     if (staged is not null && !forLibraryOwner && read is null)
                     {
+                        item.SetProviderAttempts(attempts);
+                        item.PreferredDownloadProvider = null;
                         item.MarkFailed("The downloaded file could not be read.", opts.WishlistDownloadRetryBaseMinutes, opts.WishlistDownloadMaxAttempts, finishedAt);
                         progressTracker.IncrementFailed();
                         continue;
@@ -545,6 +598,8 @@ public class WishlistDownloadProcessor(
 
                     if (staged is null || !prepared.TryGetValue(item.Id, out var prep) || prep.ParkFailed)
                     {
+                        item.SetProviderAttempts(attempts);
+                        item.PreferredDownloadProvider = null;
                         item.MarkFailed("The download could not be moved into place.", opts.WishlistDownloadRetryBaseMinutes, opts.WishlistDownloadMaxAttempts, finishedAt);
                         progressTracker.IncrementFailed();
                         continue;
@@ -584,7 +639,7 @@ public class WishlistDownloadProcessor(
                 }
                 else
                 {
-                    ApplyFailedItem(item, result, providerName, unavailableProvider, opts, finishedAt);
+                    ApplyFailedItem(item, result, providerName, unavailableProvider, unavailableError, attempts, opts, finishedAt);
                 }
             }
 
@@ -596,7 +651,7 @@ public class WishlistDownloadProcessor(
         {
             // Files are only deleted under the claim, so hold it from the check to the save.
             using var assetClaim = await AudioAssetRegistry.ClaimAsync(CancellationToken.None);
-            var deferredPrepared = new List<(WishlistItem Item, (DownloadResult Result, string ProviderName, string? UnavailableProvider, MusicVideoDownloadResult? Video, AudioFileFacts? Staged, SongMetadata? Read) Entry, string StoredPath, bool Parked, bool Failed)>();
+            var deferredPrepared = new List<(WishlistItem Item, DownloadBatchEntry Entry, string StoredPath, bool Parked, bool Failed)>();
             foreach (var (item, entry, storedPath) in deferredForPark)
             {
                 var staged = entry.Staged!;
@@ -745,6 +800,8 @@ public class WishlistDownloadProcessor(
             item.DownloadedFilePath = filePath;
             item.DownloadedSourceId = Truncate(result.SourceId, 128);
             item.LastError = null;
+            item.ProviderAttemptsJson = null;
+            item.PreferredDownloadProvider = null;
             // Delivered by a provider behind one that was down: remember which, so the upgrade
             // sweep offers this song to the preferred provider once it is reachable again.
             if (unavailableProvider is not null)
@@ -769,6 +826,8 @@ public class WishlistDownloadProcessor(
             item.DownloadedFilePath = filePath;
             item.DownloadedSourceId = Truncate(result.SourceId, 128);
             item.LastError = null;
+            item.ProviderAttemptsJson = null;
+            item.PreferredDownloadProvider = null;
             if (unavailableProvider is not null)
                 item.FallbackFromProvider = unavailableProvider;
             memberToFinalize.Add((item, filePath, read!));
@@ -780,21 +839,28 @@ public class WishlistDownloadProcessor(
         DownloadResult result,
         string providerName,
         string? unavailableProvider,
+        string? unavailableError,
+        IReadOnlyList<WishlistProviderAttempt> attempts,
         MusicEnricherOptions opts,
         DateTime finishedAt)
     {
+        // The preferred provider stays: the retry must fetch the source that was picked, not whatever the
+        // default order finds first. A finished download or a manual requeue clears it.
+        item.SetProviderAttempts(attempts);
+
         if (unavailableProvider is not null)
         {
             // The chain ended without a file, but a provider was never reached — the down one might
             // well have had the track, so this is neither NotFound nor an attempt that counts towards
             // parking it. Wait and try again; longer when a later provider really failed, so its rate
             // limit or bot check is not hit again for every wanted song each base delay.
+            // Preserve the unavailable provider's actual error rather than overwriting with "not reached".
             var laterProviderFailed = !result.FallsThrough;
             item.Defer(
                 unavailableProvider,
-                laterProviderFailed ? $"{providerName} failed: {result.Error}"
-                    : result.Unavailable ? result.Error
-                    : "not reached",
+                laterProviderFailed
+                    ? $"{providerName} failed: {result.Error}"
+                    : unavailableError ?? (result.Unavailable ? result.Error : "not reached"),
                 opts.WishlistDownloadRetryBaseMinutes,
                 laterProviderFailed ? opts.WishlistDownloadMaxAttempts - 1 : 1,
                 finishedAt);

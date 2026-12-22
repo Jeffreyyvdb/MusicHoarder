@@ -15,6 +15,28 @@ struct Track {
     let songId: Int?
     /// The account the skip belongs to, so another account signing in never sends it.
     let accountId: String?
+    /// Per-track ReplayGain linear amplitude multiplier (1.0 = unity / disabled).
+    let gain: Float
+
+    init(
+        url: URL,
+        title: String,
+        artist: String,
+        album: String,
+        artworkUrl: URL?,
+        songId: Int?,
+        accountId: String?,
+        gain: Float = 1
+    ) {
+        self.url = url
+        self.title = title
+        self.artist = artist
+        self.album = album
+        self.artworkUrl = artworkUrl
+        self.songId = songId
+        self.accountId = accountId
+        self.gain = gain.isFinite && gain >= 0 ? min(gain, 10) : 1
+    }
 }
 
 /// What the engine tells the web player. Every call arrives on the main thread.
@@ -36,6 +58,8 @@ final class AudioEngine: NSObject {
         let item: AVPlayerItem
         /// The item plays the downloaded file rather than the stream.
         let isLocal: Bool
+        let gainBox: ReplayGainBox
+        var audioMixAttached = false
         var failed = false
         var statusObservation: NSKeyValueObservation?
 
@@ -43,6 +67,7 @@ final class AudioEngine: NSObject {
             self.track = track
             self.item = item
             self.isLocal = isLocal
+            self.gainBox = ReplayGainBox(gain: track.gain)
         }
     }
 
@@ -200,6 +225,8 @@ final class AudioEngine: NSObject {
                 loadPending = false // an earlier load still waiting for cookies is superseded
                 upcoming.removeFirst()
                 if let old = current { forget(old) }
+                next.track = track
+                next.gainBox.gain = track.gain
                 current = next
                 expectedItem = next.item
                 if !arrived { player.advanceToNextItem() }
@@ -237,6 +264,8 @@ final class AudioEngine: NSObject {
             while keep < wanted.count, keep < self.upcoming.count,
                   self.upcoming[keep].track.url == wanted[keep].url, !self.upcoming[keep].failed,
                   !self.hasMoved(self.upcoming[keep]) {
+                self.upcoming[keep].track = wanted[keep]
+                self.upcoming[keep].gainBox.gain = wanted[keep].gain
                 keep += 1
             }
             for entry in self.upcoming[keep...] {
@@ -301,10 +330,16 @@ final class AudioEngine: NSObject {
         }
     }
 
-    /// New words for the track that is loaded (its library row arrived after it started).
+    /// New words (or updated ReplayGain scaling) for the track that is loaded.
     func setMetadata(_ track: Track, loadId: Int) {
         guard loadId == self.loadId, let current, current.track.url == track.url else { return }
         current.track = track
+        current.gainBox.gain = track.gain
+        if !current.audioMixAttached, current.item.status == .readyToPlay,
+           let mix = ReplayGainTap.makeAudioMix(for: current.item, gainBox: current.gainBox) {
+            current.item.audioMix = mix
+            current.audioMixAttached = true
+        }
         loadArtwork()
         updateNowPlaying()
     }
@@ -437,9 +472,16 @@ final class AudioEngine: NSObject {
                 guard let self, let entry else { return }
                 if item.status == .failed {
                     self.entryFailed(entry, error: item.error)
-                } else if item.status == .readyToPlay, entry === self.current {
-                    self.emitState() // the duration is known now
-                    self.updateNowPlaying()
+                } else if item.status == .readyToPlay {
+                    if !entry.audioMixAttached,
+                       let mix = ReplayGainTap.makeAudioMix(for: item, gainBox: entry.gainBox) {
+                        item.audioMix = mix
+                        entry.audioMixAttached = true
+                    }
+                    if entry === self.current {
+                        self.emitState() // the duration is known now
+                        self.updateNowPlaying()
+                    }
                 }
             }
         }

@@ -8,6 +8,7 @@
     Disc3,
     Ellipsis,
     Inbox,
+    Pencil,
     RefreshCw,
     Loader2,
     AlertTriangle,
@@ -26,6 +27,7 @@
   import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
+  import LazyOverlay from '#lib/components/LazyOverlay.svelte';
   import TimelineList from '#lib/components/v2/TimelineList.svelte';
   import {
     albumKeyForSong,
@@ -66,6 +68,7 @@
   let grade = $state<SongQualityGradeView | null>(null);
   let detailLoaded = $state(false);
   let reenriching = $state(false);
+  let editOpen = $state(false);
   let technicalDetailsOpen = $state(false);
   let loadSeq = 0;
 
@@ -403,6 +406,15 @@
           </Button>
         {:else}
           <Button
+            variant="secondary"
+            size="sm"
+            class="h-8 rounded-lg px-3.5"
+            onclick={() => (editOpen = true)}
+            disabled={!song}
+          >
+            Edit tags
+          </Button>
+          <Button
             size="sm"
             class="h-8 rounded-full px-3"
             onclick={handleReenrich}
@@ -421,6 +433,12 @@
             {/snippet}
           </DropdownMenu.Trigger>
           <DropdownMenu.Content align="end" class="w-64 pointer-coarse:w-72">
+            {#if compact}
+              <DropdownMenu.Item onSelect={() => (editOpen = true)} disabled={!song}>
+                <Pencil />
+                Edit tags
+              </DropdownMenu.Item>
+            {/if}
             {#if soulseekConfigured}
               <DropdownMenu.Item
                 onSelect={handleFindBetterQuality}
@@ -664,6 +682,34 @@
     {/if}
   </div>
 </ScrollArea>
+
+{#if isOwner && song}
+  <LazyOverlay
+    active={editOpen}
+    load={() => import('#lib/components/v2/EditTrackSheet.svelte')}
+    onError={() => (editOpen = false)}
+  >
+    {#snippet children(EditTrackSheetView)}
+      <EditTrackSheetView
+        bind:open={editOpen}
+        songId={song.id}
+        initial={{
+          title: song.title,
+          artist: song.artist,
+          albumArtist: song.albumArtist,
+          album: song.album,
+          year: song.year,
+          trackNumber: song.trackNumber,
+          discNumber: detail?.current?.discNumber,
+          genre: song.genre,
+          destinationPath: song.destinationPath,
+          fileName: song.fileName
+        }}
+        onsaved={() => void loadDetail(song.id)}
+      />
+    {/snippet}
+  </LazyOverlay>
+{/if}
 
 {#snippet copyRow(label: string, shown: string, full: string)}
   <!-- Stacked, so a long id or path reads whole; the row is the copy button. -->
