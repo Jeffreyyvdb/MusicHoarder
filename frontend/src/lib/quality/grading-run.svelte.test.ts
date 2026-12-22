@@ -420,7 +420,7 @@ describe('createGradingRunController', () => {
 
     const store = createQualityProgressStore(fetchProgress);
     // Simulate QualityGradingErrorBanner subscribed at 30s.
-    const unsubBanner = store.subscribe({ intervalMs: 30_000, pauseWhenDisabled: true });
+    const unsubBanner = store.subscribe({ intervalMs: 30_000, slowWhenDisabled: true });
     await Promise.resolve();
     await Promise.resolve();
     expect(fetchProgress).toHaveBeenCalledTimes(1);

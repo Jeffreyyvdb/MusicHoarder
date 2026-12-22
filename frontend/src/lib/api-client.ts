@@ -4826,11 +4826,17 @@ export async function fetchPlaylistCollections(): Promise<PlaylistCollectionsRes
   return requestJson<PlaylistCollectionsResponse>('/api/playlist-sync');
 }
 
+export interface PlaylistExportQueued {
+  queued: boolean;
+  /** The server's clock when it took the request; an export stamped later includes it. */
+  requestedAtUtc: string;
+}
+
 export async function subscribePlaylist(input: {
   kind: ExportedPlaylistKind;
   spotifyPlaylistId?: string | null;
   name: string;
-}): Promise<{ id: number; subscribed: boolean; queued: boolean }> {
+}): Promise<{ id: number; subscribed: boolean } & PlaylistExportQueued> {
   return requestJson('/api/playlist-sync/subscribe', {
     method: 'POST',
     body: JSON.stringify(input)
@@ -4841,8 +4847,8 @@ export async function unsubscribePlaylist(id: number): Promise<{ message: string
   return requestJson(`/api/playlist-sync/${id}`, { method: 'DELETE' });
 }
 
-export async function regenerateExportedPlaylists(): Promise<{ queued: boolean }> {
-  return requestJson<{ queued: boolean }>('/api/playlist-sync/regenerate', { method: 'POST' });
+export async function regenerateExportedPlaylists(): Promise<PlaylistExportQueued> {
+  return requestJson<PlaylistExportQueued>('/api/playlist-sync/regenerate', { method: 'POST' });
 }
 
 // ---------------------------------------------------------------------------

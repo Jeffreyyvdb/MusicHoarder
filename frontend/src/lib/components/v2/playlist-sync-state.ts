@@ -99,7 +99,8 @@ export interface PlaylistExportPollerOptions {
 
 export interface StartPollInput {
   targetKeys: readonly string[];
-  baselineMs: number;
+  /** When the server took the request, by its own clock: the browser's may be minutes off. */
+  requestedAtUtc: string;
   mode: PlaylistPollMode;
   existingCollections?: readonly PlaylistCollection[];
 }
@@ -191,10 +192,11 @@ export function createPlaylistExportPoller(
       }
     }
 
+    const requestedMs = parseTimestampMs(input.requestedAtUtc) ?? 0;
     for (const key of input.targetKeys) {
       const prevGeneratedMs = parseTimestampMs(existingByKey.get(key)?.lastGeneratedAtUtc);
       const prevTargetMs = targets.get(key);
-      const baseline = Math.max(input.baselineMs, prevGeneratedMs ?? 0, prevTargetMs ?? 0);
+      const baseline = Math.max(requestedMs, prevGeneratedMs ?? 0, prevTargetMs ?? 0);
       targets.set(key, baseline);
     }
 

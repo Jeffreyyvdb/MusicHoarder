@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { QualityProgress } from '#lib/api-client.ts';
-import { createQualityProgressStore } from './quality-progress.svelte.ts';
+import { createQualityProgressStore, DISABLED_INTERVAL_MS } from './quality-progress.svelte.ts';
 
 type FakeDocument = EventTarget & { visibilityState: 'visible' | 'hidden' };
 
@@ -33,42 +33,34 @@ afterEach(() => {
 });
 
 describe('createQualityProgressStore', () => {
-  it('pauses steady-state polling after the initial fetch when AI grading is disabled or unconfigured', async () => {
+  it('checks every 5 minutes while AI grading is off, and notices it switched on elsewhere', async () => {
     const fetcher = vi
       .fn<() => Promise<QualityProgress>>()
       .mockResolvedValue(makeProgress({ aiGradingEnabled: false }));
     const store = createQualityProgressStore(fetcher);
 
-    const unsub = store.subscribe({ intervalMs: 30_000, pauseWhenDisabled: true });
+    const unsub = store.subscribe({ intervalMs: 30_000, slowWhenDisabled: true });
     await Promise.resolve();
     await Promise.resolve();
-
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(store.loaded).toBe(true);
     expect(store.aiGradingEnabled).toBe(false);
-    expect(store.activeIntervalMs).toBeNull();
 
-    // Idle for 5 minutes: zero additional steady-state requests.
-    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    await vi.advanceTimersByTimeAsync(DISABLED_INTERVAL_MS - 1_000);
     expect(fetcher).toHaveBeenCalledTimes(1);
 
-    // Explicit refresh after Settings enables AI grading resumes 30s steady-state polling.
+    // Another device switches grading on: the next slow check sees it and the 30s pace resumes.
     fetcher.mockResolvedValue(makeProgress({ aiGradingEnabled: true }));
-    await store.refresh();
+    await vi.advanceTimersByTimeAsync(1_000);
     expect(fetcher).toHaveBeenCalledTimes(2);
-    expect(store.activeIntervalMs).toBe(30_000);
+    expect(store.aiGradingEnabled).toBe(true);
 
-    await vi.advanceTimersByTimeAsync(30_000);
-    expect(fetcher).toHaveBeenCalledTimes(3);
-
-    // Unconfigured also pauses steady-state polling.
+    // Unconfigured slows down too.
     fetcher.mockResolvedValue(makeProgress({ aiGradingConfigured: false }));
     await vi.advanceTimersByTimeAsync(30_000);
-    expect(fetcher).toHaveBeenCalledTimes(4);
-    expect(store.activeIntervalMs).toBeNull();
-
+    expect(fetcher).toHaveBeenCalledTimes(3);
     await vi.advanceTimersByTimeAsync(2 * 60_000);
-    expect(fetcher).toHaveBeenCalledTimes(4);
+    expect(fetcher).toHaveBeenCalledTimes(3);
 
     unsub();
   });
@@ -78,7 +70,7 @@ describe('createQualityProgressStore', () => {
     const store = createQualityProgressStore(fetcher);
 
     // Banner subscribes at 30s.
-    const unsubBanner = store.subscribe({ intervalMs: 30_000, pauseWhenDisabled: true });
+    const unsubBanner = store.subscribe({ intervalMs: 30_000, slowWhenDisabled: true });
     await Promise.resolve();
     await Promise.resolve();
     expect(fetcher).toHaveBeenCalledTimes(1);
@@ -127,21 +119,21 @@ describe('createQualityProgressStore', () => {
       .mockResolvedValue(makeProgress({ aiGradingEnabled: false }));
     const store = createQualityProgressStore(fetcher);
 
-    const unsubBanner = store.subscribe({ intervalMs: 30_000, pauseWhenDisabled: true });
+    const unsubBanner = store.subscribe({ intervalMs: 30_000, slowWhenDisabled: true });
     await Promise.resolve();
     await Promise.resolve();
-    expect(store.activeIntervalMs).toBeNull();
+    expect(store.activeIntervalMs).toBe(DISABLED_INTERVAL_MS);
 
-    // Opening /pipeline activates 8s polling despite banner being paused.
+    // Opening /pipeline activates 8s polling despite the slow banner.
     const unsubPipeline = store.subscribe({ intervalMs: 8_000 });
     expect(store.activeIntervalMs).toBe(8_000);
 
     await vi.advanceTimersByTimeAsync(8_000);
     expect(fetcher).toHaveBeenCalledTimes(2);
 
-    // Leaving /pipeline returns to paused state (0 steady-state requests).
+    // Leaving /pipeline returns to the slow check.
     unsubPipeline();
-    expect(store.activeIntervalMs).toBeNull();
+    expect(store.activeIntervalMs).toBe(DISABLED_INTERVAL_MS);
     await vi.advanceTimersByTimeAsync(60_000);
     expect(fetcher).toHaveBeenCalledTimes(2);
 
@@ -174,7 +166,7 @@ describe('createQualityProgressStore', () => {
     const fetcher = vi.fn<() => Promise<QualityProgress>>().mockResolvedValue(makeProgress());
     const store = createQualityProgressStore(fetcher);
 
-    const unsub = store.subscribe({ intervalMs: 30_000, pauseWhenDisabled: true });
+    const unsub = store.subscribe({ intervalMs: 30_000, slowWhenDisabled: true });
     await Promise.resolve();
     await Promise.resolve();
     expect(fetcher).toHaveBeenCalledTimes(1);
@@ -201,7 +193,7 @@ describe('createQualityProgressStore', () => {
     const fetcher = vi.fn<() => Promise<QualityProgress>>().mockResolvedValue(makeProgress());
     const store = createQualityProgressStore(fetcher);
 
-    const unsub1 = store.subscribe({ intervalMs: 30_000, pauseWhenDisabled: true });
+    const unsub1 = store.subscribe({ intervalMs: 30_000, slowWhenDisabled: true });
     await Promise.resolve();
     await Promise.resolve();
     expect(fetcher).toHaveBeenCalledTimes(1);
@@ -209,13 +201,13 @@ describe('createQualityProgressStore', () => {
     // Suppressed for 5s -> pauses polling, re-subscribing while still fresh avoids extra request.
     unsub1();
     await vi.advanceTimersByTimeAsync(5_000);
-    const unsub2 = store.subscribe({ intervalMs: 30_000, pauseWhenDisabled: true });
+    const unsub2 = store.subscribe({ intervalMs: 30_000, slowWhenDisabled: true });
     expect(fetcher).toHaveBeenCalledTimes(1);
 
     // Suppressed for 35s -> stale when unsuppressed, refreshes immediately.
     unsub2();
     await vi.advanceTimersByTimeAsync(35_000);
-    const unsub3 = store.subscribe({ intervalMs: 30_000, pauseWhenDisabled: true });
+    const unsub3 = store.subscribe({ intervalMs: 30_000, slowWhenDisabled: true });
     await Promise.resolve();
     expect(fetcher).toHaveBeenCalledTimes(2);
 

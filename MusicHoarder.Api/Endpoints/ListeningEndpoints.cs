@@ -1,3 +1,4 @@
+using System.Data;
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using MusicHoarder.Api.Auth;
@@ -37,6 +38,24 @@ public static class ListeningEndpoints
         if (offset > MaxOffset) offset = MaxOffset;
         if (offset < -MaxOffset) offset = -MaxOffset;
 
+        if (!db.Database.IsRelational())
+            return Results.Ok(await ReadStatsAsync(db, now, parsed, offset, ct));
+
+        // The stats come from several queries. One snapshot keeps a play recorded between two of them
+        // from showing up in a total and not in the rows beside it. Under EnableRetryOnFailure a
+        // transaction has to go through the execution strategy.
+        return await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+            var stats = await ReadStatsAsync(db, now, parsed, offset, ct);
+            await tx.CommitAsync(ct);
+            return Results.Ok(stats);
+        });
+    }
+
+    private static async Task<ListeningStats> ReadStatsAsync(
+        MusicHoarderDbContext db, DateTime now, ListeningRange parsed, TimeSpan offset, CancellationToken ct)
+    {
         var from = parsed.FromUtc(now);
         var artistCache = new ArtistCreditCache();
 
@@ -170,7 +189,7 @@ public static class ListeningEndpoints
 
         var totalSkips = await skipQuery.CountAsync(ct);
         if (totalSkips == 0)
-            return Results.Ok(computed.Stats);
+            return computed.Stats;
 
         var topSkippedSongs = await skipQuery
             .GroupBy(s => s.SongId)
@@ -220,7 +239,7 @@ public static class ListeningEndpoints
             computed.PlaysByArtist,
             artistCache);
 
-        return Results.Ok(computed.Stats with { Skips = skipStats });
+        return computed.Stats with { Skips = skipStats };
     }
 
     internal static async Task<IResult> ReportSkips(
