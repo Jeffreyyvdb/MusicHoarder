@@ -317,6 +317,33 @@ describe('PeopleLibraryPicker SSR rendering', () => {
     expect(body).toContain('aria-label="Clear selected album In Rainbows"');
   });
 
+  it('renders selected artist chip with portrait URL, album count, and clear button', () => {
+    const { body } = render(PeopleLibraryPicker, {
+      props: {
+        id: 'grant-picker-5b',
+        scope: 'artist',
+        albums: SAMPLE_ALBUMS,
+        artists,
+        grants: [],
+        onRetry: () => {},
+        selected: {
+          scope: 'artist',
+          key: 'radiohead',
+          artist: 'Radiohead',
+          albumCount: 3
+        },
+        onSelect: () => {},
+        onClear: () => {}
+      }
+    });
+
+    expect(body).toContain('data-slot="library-picker-chip"');
+    expect(body).toContain('/api/artists/image?name=Radiohead');
+    expect(body).toContain('Radiohead');
+    expect(body).toContain('3 albums');
+    expect(body).toContain('aria-label="Clear selected artist Radiohead"');
+  });
+
   it('renders inline retry state on catalog load failure instead of free-text fallback', () => {
     const { body } = render(PeopleLibraryPicker, {
       props: {

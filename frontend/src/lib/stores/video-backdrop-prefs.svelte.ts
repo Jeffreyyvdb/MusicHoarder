@@ -36,8 +36,5 @@ export const videoBackdropPrefs = {
     if (enabled === value) return;
     enabled = value;
     persist(value);
-  },
-  toggle() {
-    this.setEnabled(!enabled);
   }
 };

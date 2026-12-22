@@ -257,8 +257,10 @@ describe('Settings forms ARIA wiring', () => {
     const src = readFileSync(resolve(HERE, 'PeopleCard.svelte'), 'utf8');
     expect(src).not.toContain("toast.error('Enter the artist name.')");
     expect(src).not.toContain("toast.error('Enter the album title.')");
-    expect(src).toContain('error={grantArtistError[friend.id]}');
-    expect(src).toContain('error={grantAlbumError[friend.id]}');
+    expect(src).toMatch(
+      /error=\{[^}]*grantAlbumError\[friend\.id\][^}]*grantArtistError\[friend\.id\][^}]*\}/
+    );
+    expect(src.match(/<PeopleLibraryPicker\b/g)).toHaveLength(1);
     expect(src).toContain('error={inviteError}');
     expect(src).toContain('clearGrantErrors(friend.id)');
   });

@@ -1,7 +1,7 @@
 // local/sideways-scroller, local/no-class-opacity, local/no-px-font-size, local/no-px-line-height,
 // local/no-tailwind-v3-utilities, local/no-substring-search, local/no-match-in-filter,
 // local/no-empty-state-load-error, local/no-color-only-inline-link,
-// local/no-unguarded-aria-controls, local/no-coarse-only-target-expansion and
+// local/no-unguarded-aria-controls, local/no-coarse-only-target-expansion, local/no-generic-aria-label, and
 // local/no-bare-svg-aria-label for the markup of .svelte
 // files, which oxlint's JS plugins never see (they get the <script> blocks only, and cannot report
 // outside them). The class rules check the same strings the rule does there: class attribute text,
@@ -387,6 +387,87 @@ function collectUnguardedAriaControls(fragment) {
   return found;
 }
 
+export const genericAriaLabelMessage =
+  'Do not place `aria-label` or `aria-labelledby` on role-less `<span>`, `<div>`, or non-link `<Badge>` elements (WAI-ARIA 1.2 naming prohibited / WCAG 2.2 SC 4.1.2). Use `<span aria-hidden="true">` with `<span class="sr-only">`, pass `srDescription` to `<Badge>`, or provide an explicit ARIA `role` (or `href` on `<Badge>`).';
+
+const GENERIC_ELEMENTS = new Set(['span', 'div']);
+const PROHIBITED_NAMING_ROLES = new Set(['', 'generic', 'none', 'presentation']);
+const GENERIC_ARIA_NAME_ATTRS = new Set(['aria-label', 'aria-labelledby']);
+
+function staticAttributeText(attr) {
+  const value = attr.value;
+  if (value === true || value == null) return null;
+  if (!Array.isArray(value)) {
+    if (
+      value.type === 'ExpressionTag' &&
+      value.expression?.type === 'Literal' &&
+      typeof value.expression.value === 'string'
+    ) {
+      return value.expression.value;
+    }
+    return null;
+  }
+  if (value.length === 0) return '';
+  if (value.every((part) => part?.type === 'Text')) {
+    return value.map((part) => part.data).join('');
+  }
+  if (value.length === 1 && value[0]?.type === 'ExpressionTag') {
+    return staticAttributeText({ value: value[0] });
+  }
+  return null;
+}
+
+function hasValidExplicitRole(attributes) {
+  const roleAttr = attributes.find((attr) => attr.type === 'Attribute' && attr.name === 'role');
+  if (!roleAttr) return false;
+  const staticRole = staticAttributeText(roleAttr);
+  if (staticRole === null) return true;
+  return !PROHIBITED_NAMING_ROLES.has(staticRole.trim().toLowerCase());
+}
+
+function hasNonEmptyHref(attributes) {
+  const hrefAttr = attributes.find((attr) => attr.type === 'Attribute' && attr.name === 'href');
+  if (!hrefAttr) return false;
+  const staticHref = staticAttributeText(hrefAttr);
+  if (staticHref === null) return true;
+  return staticHref.trim().length > 0;
+}
+
+/**
+ * Adds [start offset, message] for each `aria-label` or `aria-labelledby` attribute on a role-less
+ * `span` or `div`, or on a `<Badge>` without `href` or `role`. Elements with spread attributes are
+ * skipped because `role` or `href` cannot be statically resolved.
+ */
+function collectGenericAriaLabels(node, found) {
+  if (Array.isArray(node)) {
+    for (const child of node) collectGenericAriaLabels(child, found);
+    return found;
+  }
+  if (!node || typeof node !== 'object') return found;
+  const isGenericElement = node.type === 'RegularElement' && GENERIC_ELEMENTS.has(node.name);
+  const isBadgeComponent = node.type === 'Component' && node.name === 'Badge';
+  if (isGenericElement || isBadgeComponent) {
+    const attributes = node.attributes ?? [];
+    const hasSpread = attributes.some((attr) => attr.type === 'SpreadAttribute');
+    if (
+      !hasSpread &&
+      !hasValidExplicitRole(attributes) &&
+      !(isBadgeComponent && hasNonEmptyHref(attributes))
+    ) {
+      for (const attr of attributes) {
+        if (attr.type === 'Attribute' && GENERIC_ARIA_NAME_ATTRS.has(attr.name)) {
+          found.push([attr.start, `local(no-generic-aria-label): ${genericAriaLabelMessage}`]);
+        }
+      }
+    }
+  }
+  for (const [key, child] of Object.entries(node)) {
+    if (key === 'metadata' || key === 'parent') continue;
+    collectGenericAriaLabels(child, found);
+  }
+  return found;
+}
+
 /** Whether `node` holds a call to matchesQuery anywhere below it. */
 function callsMatchesQuery(node) {
   if (Array.isArray(node)) return node.some(callsMatchesQuery);
@@ -511,6 +592,7 @@ export function checkSvelteMarkup(path, source) {
     /<a\b/.test(source) && /text-primary/.test(source) && /hover:underline/.test(source);
   const coarseTarget = /pointer-coarse:/.test(source);
   const ariaControls = /\baria-controls\s*=/.test(source);
+  const genericAriaLabel = /\baria-label(?:ledby)?\s*=/.test(source);
   const svgAriaLabel =
     /\baria-label(?:ledby)?\s*=/.test(source) &&
     (/<svg\b/.test(source) || /@lucide\/svelte/.test(source));
@@ -524,6 +606,7 @@ export function checkSvelteMarkup(path, source) {
     !inlineLink &&
     !coarseTarget &&
     !ariaControls &&
+    !genericAriaLabel &&
     !svgAriaLabel &&
     !/overflow-x-/.test(source)
   )
@@ -548,6 +631,11 @@ export function checkSvelteMarkup(path, source) {
     }
   if (ariaControls)
     for (const [start, message] of collectUnguardedAriaControls(fragment)) {
+      const [line, column] = lineColumn(source, start);
+      problems.push(`${path}:${line}:${column}: ${message}`);
+    }
+  if (genericAriaLabel)
+    for (const [start, message] of collectGenericAriaLabels(fragment, [])) {
       const [line, column] = lineColumn(source, start);
       problems.push(`${path}:${line}:${column}: ${message}`);
     }
