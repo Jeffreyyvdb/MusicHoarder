@@ -79,14 +79,14 @@ enum ReplayGainTap {
             }
         )
 
-        var tapRef: Unmanaged<MTAudioProcessingTap>?
+        var tapRef: MTAudioProcessingTap?
         let status = MTAudioProcessingTapCreate(
             kCFAllocatorDefault,
             &callbacks,
             kMTAudioProcessingTapCreationFlag_PostEffects,
             &tapRef
         )
-        guard status == noErr, let tap = tapRef?.takeRetainedValue() else {
+        guard status == noErr, let tap = tapRef else {
             Unmanaged<ReplayGainBox>.fromOpaque(clientInfo).release()
             return nil
         }
