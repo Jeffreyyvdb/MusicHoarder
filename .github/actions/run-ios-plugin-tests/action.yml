@@ -28,9 +28,9 @@ inputs:
     required: false
     default: '120'
   boot-timeout-seconds:
-    description: Maximum seconds to wait for `xcrun simctl bootstatus -b`.
+    description: Maximum seconds to wait for `xcrun simctl bootstatus -b`. A cold runner needs several minutes.
     required: false
-    default: '120'
+    default: '360'
 runs:
   using: composite
   steps:
