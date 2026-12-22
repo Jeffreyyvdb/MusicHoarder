@@ -1976,7 +1976,17 @@ public static class SongsEndpoints
         if (request.Title is not null)
             song.Title = NormalizeOptionalTag(request.Title);
         if (request.Artist is not null)
-            song.Artist = NormalizeOptionalTag(request.Artist);
+        {
+            var artist = NormalizeOptionalTag(request.Artist);
+            if (!string.Equals(artist, song.Artist, StringComparison.Ordinal))
+            {
+                song.Artist = artist;
+                // The ARTISTS tag is written from this list, so the old names would live on in players
+                // that read it. Not cleared: the credit healer refills an empty list from the old match.
+                song.Artists = artist;
+                song.ArtistMusicBrainzIds = null;
+            }
+        }
         if (request.AlbumArtist is not null)
             song.AlbumArtist = NormalizeOptionalTag(request.AlbumArtist);
         if (request.Album is not null)
@@ -1990,6 +2000,14 @@ public static class SongsEndpoints
         if (request.Genre is not null)
             song.Genre = NormalizeOptionalTag(request.Genre);
 
+        // The lock below keeps enrichment away, and only matched tracks are built: a track nobody had
+        // matched yet would otherwise never reach the library.
+        if (song.EnrichmentStatus != EnrichmentStatus.Matched)
+        {
+            song.EnrichmentStatus = EnrichmentStatus.Matched;
+            song.EnrichmentError = null;
+            song.ResetLibraryBuild();
+        }
         song.LockManualApproval();
 
         await db.SaveChangesAsync(ct);

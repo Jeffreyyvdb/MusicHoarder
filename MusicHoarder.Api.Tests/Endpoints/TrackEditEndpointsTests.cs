@@ -84,6 +84,48 @@ public class TrackEditEndpointsTests
         Assert.Equal("/dest/M83/Old Album/02 Midnight City.flac", saved.PreviousDestinationPath);
     }
 
+    [Theory]
+    [InlineData(EnrichmentStatus.Pending)]
+    [InlineData(EnrichmentStatus.Failed)]
+    [InlineData(EnrichmentStatus.NeedsReview)]
+    public async Task PatchMetadata_sends_a_track_nobody_matched_to_the_library(EnrichmentStatus status)
+    {
+        await using var db = CreateDbContext();
+        var song = MakeSong(
+            sourcePath: "/source/a.flac", fileName: "a.flac", status: status, buildStatus: LibraryBuildStatus.Failed);
+        song.EnrichmentError = "No match";
+        db.Songs.Add(song);
+        await db.SaveChangesAsync();
+
+        await SongsEndpoints.UpdateSongMetadata(song.Id, new UpdateSongMetadataRequest(Title: "New"), db, default);
+
+        var saved = await db.Songs.AsNoTracking().SingleAsync(s => s.Id == song.Id);
+        Assert.Equal(EnrichmentStatus.Matched, saved.EnrichmentStatus);
+        Assert.Null(saved.EnrichmentError);
+        Assert.Equal(LibraryBuildStatus.Pending, saved.LibraryBuildStatus);
+    }
+
+    [Theory]
+    [InlineData("M83", "M83", null)]
+    [InlineData("Old Artist", "Old Artist; Guest", "id-1; id-2")]
+    public async Task PatchMetadata_replaces_the_artist_list_only_when_the_artist_changes(
+        string artist, string expectedArtists, string? expectedIds)
+    {
+        await using var db = CreateDbContext();
+        var song = MakeSong(sourcePath: "/source/a.flac", fileName: "a.flac");
+        song.Artist = "Old Artist";
+        song.Artists = "Old Artist; Guest";
+        song.ArtistMusicBrainzIds = "id-1; id-2";
+        db.Songs.Add(song);
+        await db.SaveChangesAsync();
+
+        await SongsEndpoints.UpdateSongMetadata(song.Id, new UpdateSongMetadataRequest(Artist: artist), db, default);
+
+        var saved = await db.Songs.AsNoTracking().SingleAsync(s => s.Id == song.Id);
+        Assert.Equal(expectedArtists, saved.Artists);
+        Assert.Equal(expectedIds, saved.ArtistMusicBrainzIds);
+    }
+
     [Fact]
     public async Task PatchMetadata_returns_422_for_deleted_song()
     {
