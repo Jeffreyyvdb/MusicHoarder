@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Minus, Plus } from '@lucide/svelte';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
+  import StreamingQualitySection from '#lib/components/settings/StreamingQualitySection.svelte';
   import SwitchRow from '#lib/components/settings/SwitchRow.svelte';
   import { PREAMP_MAX_DB, PREAMP_MIN_DB, type NormalizationMode } from '#lib/audio/replay-gain.ts';
   import { playbackSettingsStore } from '#lib/stores/playback-settings.svelte.ts';
@@ -21,6 +22,8 @@
   const atMinPreamp = $derived(playbackSettingsStore.untaggedPreampDb <= PREAMP_MIN_DB);
   const atMaxPreamp = $derived(playbackSettingsStore.untaggedPreampDb >= PREAMP_MAX_DB);
 </script>
+
+<StreamingQualitySection />
 
 <GroupedList.Section
   headingLevel={2}

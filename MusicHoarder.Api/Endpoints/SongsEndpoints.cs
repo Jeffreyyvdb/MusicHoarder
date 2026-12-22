@@ -1288,7 +1288,10 @@ public static class SongsEndpoints
         MusicHoarderDbContext db,
         ILibraryScopeResolver scopeResolver,
         IPcmDecoder decoder,
-        CancellationToken ct)
+        CancellationToken ct,
+        int? bitrate = null,
+        bool? skipSmaller = null,
+        ITranscodeCacheService? transcodeCache = null)
     {
         var found = await scopeResolver.ResolveSongMediaAsync(db, id, ct);
         // Paths only where the self slice shows them: for a granted row they are the grantor's.
@@ -1300,7 +1303,12 @@ public static class SongsEndpoints
                 format,
                 decoder,
                 ct,
-                includePaths: found.Value.Slice.ShowsHostDetails);
+                includePaths: found.Value.Slice.ShowsHostDetails,
+                bitrate: bitrate,
+                sourceExtension: found.Value.Song.Extension,
+                sourceBitrate: found.Value.Song.Bitrate,
+                skipSmaller: skipSmaller ?? true,
+                transcodeCache: transcodeCache);
     }
 
     /// <summary>
@@ -1322,8 +1330,8 @@ public static class SongsEndpoints
     /// </summary>
     /// <param name="format">
     /// The <c>?format=</c> query value. Absent streams the file exactly as it is on disk; <c>wav</c>
-    /// streams it decoded as it goes (see <see cref="WavStreamResult"/>), which a client asks for only
-    /// when it cannot play the original.
+    /// streams it decoded as it goes (see <see cref="WavStreamResult"/>); <c>aac</c>, <c>opus</c>,
+    /// and <c>mp3</c> transcode on demand into a bounded disk cache (<see cref="ITranscodeCacheService"/>).
     /// </param>
     /// <param name="includePaths">
     /// Whether the "file missing" body may name the paths. Defaults to FALSE so every caller is
@@ -1344,8 +1352,23 @@ public static class SongsEndpoints
         IPcmDecoder decoder,
         CancellationToken ct,
         bool includePaths = false,
-        DecodePool decodePool = DecodePool.Library) =>
-        StreamSongFileAsync(song.DestinationPath, song.SourcePath, format, decoder, ct, includePaths, decodePool);
+        DecodePool decodePool = DecodePool.Library,
+        int? bitrate = null,
+        bool skipSmaller = true,
+        ITranscodeCacheService? transcodeCache = null) =>
+        StreamSongFileAsync(
+            song.DestinationPath,
+            song.SourcePath,
+            format,
+            decoder,
+            ct,
+            includePaths,
+            decodePool,
+            bitrate,
+            song.Extension,
+            song.Bitrate,
+            skipSmaller,
+            transcodeCache);
 
     internal static async Task<IResult> StreamSongFileAsync(
         string? destinationPath,
@@ -1354,10 +1377,18 @@ public static class SongsEndpoints
         IPcmDecoder decoder,
         CancellationToken ct,
         bool includePaths = false,
-        DecodePool decodePool = DecodePool.Library)
+        DecodePool decodePool = DecodePool.Library,
+        int? bitrate = null,
+        string? sourceExtension = null,
+        int? sourceBitrate = null,
+        bool skipSmaller = true,
+        ITranscodeCacheService? transcodeCache = null)
     {
         if (!StreamFormats.TryParse(format, out var streamFormat))
             return Results.BadRequest(new { message = "Unknown stream format." });
+
+        if (!StreamFormats.TryParseBitrate(bitrate, out var resolvedBitrate))
+            return Results.BadRequest(new { message = "Unsupported stream bitrate. Allowed values: 128, 192, 256, 320." });
 
         if (string.IsNullOrEmpty(destinationPath) && string.IsNullOrEmpty(sourcePath))
             return AudioFileNotFound(sourcePath, destinationPath, includePaths);
@@ -1393,6 +1424,69 @@ public static class SongsEndpoints
             {
                 MaxWait = WavStreamResult.ReplyWithin - Stopwatch.GetElapsedTime(asked),
             };
+        }
+
+        if (StreamFormats.IsTranscoded(streamFormat))
+        {
+            var resolvedPath = await RunMediaIoAsync(
+                () => ResolveAudioFilePath(destinationPath, sourcePath),
+                ct);
+            if (resolvedPath is null)
+                return AudioFileNotFound(sourcePath, destinationPath, includePaths);
+
+            var ext = !string.IsNullOrWhiteSpace(sourceExtension)
+                ? sourceExtension
+                : Path.GetExtension(resolvedPath);
+            var skipTranscode = skipSmaller
+                && AudioQuality.TierFor(ext) == AudioCodecTier.Lossy
+                && sourceBitrate is > 0
+                && sourceBitrate.Value <= resolvedBitrate;
+
+            if (!skipTranscode)
+            {
+                if (transcodeCache is null)
+                    return Results.Problem(
+                        detail: "Audio transcoding is not available on this server.",
+                        statusCode: StatusCodes.Status503ServiceUnavailable);
+
+                var transcoded = await transcodeCache.GetOrTranscodeAsync(
+                    resolvedPath, streamFormat, resolvedBitrate, decodePool, ct);
+
+                switch (transcoded.Outcome)
+                {
+                    case TranscodeOutcome.Busy:
+                        return new RetryAfterProblemResult(
+                            "The server is busy transcoding other streams. Try again shortly.",
+                            StatusCodes.Status503ServiceUnavailable,
+                            retryAfterSeconds: 2);
+                    case TranscodeOutcome.Unavailable:
+                        return Results.Problem(
+                            detail: "Audio transcoding is unavailable because ffmpeg is not installed.",
+                            statusCode: StatusCodes.Status503ServiceUnavailable);
+                    case TranscodeOutcome.Failed:
+                        return Results.Problem(
+                            detail: "The server could not transcode this track for playback.",
+                            statusCode: StatusCodes.Status500InternalServerError);
+                }
+
+                var cachedStream = await RunMediaIoAsync(
+                    () => TryOpenMediaReadStream(transcoded.FilePath!, ct),
+                    ct,
+                    onCanceled: static s => s?.Dispose());
+                if (cachedStream is null)
+                    return Results.Problem(
+                        detail: "The transcoded track could not be opened for streaming.",
+                        statusCode: StatusCodes.Status500InternalServerError);
+
+                var entityTag = transcoded.ETag is not null
+                    ? Microsoft.Net.Http.Headers.EntityTagHeaderValue.Parse(transcoded.ETag)
+                    : null;
+                return Results.Stream(
+                    cachedStream,
+                    contentType: transcoded.ContentType ?? StreamFormats.ContentTypeFor(streamFormat),
+                    entityTag: entityTag,
+                    enableRangeProcessing: true);
+            }
         }
 
         var opened = await RunMediaIoAsync(

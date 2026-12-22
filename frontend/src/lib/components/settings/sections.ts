@@ -56,8 +56,8 @@ const ADMIN_ONLY: ReadonlySet<SectionId> = new Set(['people', 'instance', 'diagn
  * An admin sees every section. The demo sees all but People, Keys and integrations, and
  * Diagnostics (inviting and sharing are administration, and the keys are the instance's
  * credentials; its view of the rest is read-only). A member gets Settings for their own
- * account and client-side playback preferences (sign-out, passkeys, loudness normalization),
- * since every other section is instance configuration.
+ * account and client-side playback preferences (sign-out, passkeys, loudness normalization,
+ * streaming quality), since every other section is instance configuration.
  */
 export function visibleSections(user: Audience): Section[] {
   if (isAdmin(user)) return [...SECTIONS];

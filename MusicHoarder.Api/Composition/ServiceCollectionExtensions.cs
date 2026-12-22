@@ -314,6 +314,22 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<CachedPcmDecoder>();
         services.AddSingleton<IPcmDecoder>(sp => sp.GetRequiredService<CachedPcmDecoder>());
         services.AddHostedService(sp => sp.GetRequiredService<CachedPcmDecoder>());
+        // Bounded on-disk cache of lossy transcoded streams (?format=aac|opus|mp3&bitrate=...).
+        services.AddSingleton<ITranscodeCacheService>(sp =>
+        {
+            var opts = sp.GetRequiredService<IOptions<MusicEnricherOptions>>();
+            var configured = Environment.GetEnvironmentVariable("Audio__TranscodeCacheDir");
+            var preferred = !string.IsNullOrWhiteSpace(configured)
+                ? configured
+                : !string.IsNullOrWhiteSpace(opts.Value.TranscodeCacheDir)
+                    ? opts.Value.TranscodeCacheDir
+                    : "/data/transcode-cache";
+            var dir = ResolveWritableDirectory(preferred, "transcode-cache");
+            return new TranscodeCacheService(
+                dir.FullName,
+                opts,
+                sp.GetRequiredService<ILogger<TranscodeCacheService>>());
+        });
         services.AddScoped<ILibraryTagWriter, TagLibLibraryTagWriter>();
         services.AddScoped<ILibraryDestinationCleaner, LibraryDestinationCleaner>();
         services.AddScoped<LibraryBuilderService>();

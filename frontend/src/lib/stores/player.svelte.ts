@@ -8,9 +8,14 @@ import { isRefusal } from '#lib/refusal.ts';
 import {
   convertedStreamUrl,
   createUnplayableFormats,
+  isTranscodedStreamUrl,
   needsConversion,
+  preferredTranscodeFormat,
+  transcodedStreamUrl,
   type UnplayableFormats
 } from '#lib/audio-formats.ts';
+import { nativePlatform } from '#lib/native/shell.ts';
+import { playbackQualityStore } from '#lib/stores/playback-quality.svelte.ts';
 import {
   createNativeAudio,
   type NativeAudio,
@@ -825,7 +830,15 @@ function reloadSource(el: PlayerAudio, song: PlayerSong) {
   sourceFinished = false;
   sourceHasPlayed = false;
   sourceNeedsReload = false;
-  el.src = sourceIsConverted ? convertedStreamUrl(song.streamUrl) : song.streamUrl;
+  if (sourceIsConverted) {
+    el.src = convertedStreamUrl(song.streamUrl);
+  } else if (isTranscodedStreamUrl(el.src)) {
+    const source = streamSourceFor(song);
+    sourceIsConverted = source.converted;
+    el.src = source.url;
+  } else {
+    el.src = song.streamUrl;
+  }
   el.load();
   // Before metadata arrives this is the start position, as in `fallBackToConverted`.
   if (lastPlayedPosition > 0) el.currentTime = lastPlayedPosition;
@@ -911,15 +924,44 @@ function unplayableFormats(): UnplayableFormats {
   return unplayable;
 }
 
-/** The URL to load for `song` here: the file as it is, unless this browser cannot play it. */
-function streamSourceFor(song: PlayerSong): { url: string; converted: boolean } {
-  if (isCatalogSong(song)) return { url: song.streamUrl, converted: false };
+/** Whether the device keeps this song's file. The downloads store, which imports this one, sets it. */
+let isDownloaded: (songId: number) => boolean = () => false;
+
+function typeCheck(): ((type: string) => string) | null {
   const el = audioEl;
-  const canPlayType =
-    el && typeof el.canPlayType === 'function' ? (type: string) => el.canPlayType(type) : null;
-  return needsConversion(song.format, canPlayType, unplayableFormats())
+  return el && typeof el.canPlayType === 'function' ? (type) => el.canPlayType(type) : null;
+}
+
+/** The URL of `song` at full quality: the file as it is, unless this browser cannot play it. */
+function originalSourceFor(song: PlayerSong): { url: string; converted: boolean } {
+  return !isCatalogSong(song) && needsConversion(song.format, typeCheck(), unplayableFormats())
     ? { url: convertedStreamUrl(song.streamUrl), converted: true }
     : { url: song.streamUrl, converted: false };
+}
+
+/**
+ * The URL to load for `song` here: transcoded while a quality cap applies, else the original. A
+ * downloaded song is never capped: the device finds its file by the URL it was downloaded from.
+ */
+function streamSourceFor(song: PlayerSong): { url: string; converted: boolean } {
+  const activeQuality = playbackQualityStore.activeQuality;
+  if (activeQuality !== 'original' && !isCatalogSong(song) && !isDownloaded(song.id)) {
+    const codec = preferredTranscodeFormat({
+      platform: nativePlatform(),
+      userAgent: typeof navigator !== 'undefined' ? (navigator.userAgent ?? '') : '',
+      canPlayType: typeCheck()
+    });
+    return {
+      url: transcodedStreamUrl(
+        song.streamUrl,
+        codec,
+        activeQuality,
+        playbackQualityStore.skipSmallerFiles
+      ),
+      converted: false
+    };
+  }
+  return originalSourceFor(song);
 }
 
 /** Point the element at `song`'s source (see `streamSourceFor`) and start loading it. */
@@ -956,6 +998,8 @@ function loadSource(el: PlayerAudio, song: PlayerSong) {
  * about the format, and remembering a format wrongly would convert every song in it from then on.
  * So the format is only suspected here, and remembered once the original proves reachable and the
  * decoded stream loads (`confirmSuspectedFormat`).
+ *
+ * A transcoded stream that fails says nothing about the file, so that falls back to the original.
  */
 function fallBackToConverted(): boolean {
   const el = audioEl;
@@ -965,8 +1009,12 @@ function fallBackToConverted(): boolean {
   // A network failure is not the format's fault; converting would not help.
   if (code !== MEDIA_ERR_DECODE && code !== MEDIA_ERR_SRC_NOT_SUPPORTED) return false;
 
+  const wasTranscoded = isTranscodedStreamUrl(el.src);
+  const fallback = wasTranscoded
+    ? originalSourceFor(song)
+    : { url: convertedStreamUrl(song.streamUrl), converted: true };
   suspectedFormat =
-    song.format && !(duration > 0)
+    !wasTranscoded && song.format && !(duration > 0)
       ? {
           songId: song.id,
           format: song.format,
@@ -977,10 +1025,10 @@ function fallBackToConverted(): boolean {
         }
       : null;
   const position = currentTime;
-  sourceIsConverted = true;
+  sourceIsConverted = fallback.converted;
   sourceHasPlayed = false;
   lastPlayedPosition = position;
-  el.src = convertedStreamUrl(song.streamUrl);
+  el.src = fallback.url;
   el.load();
   if (position > 0) el.currentTime = position;
   if (wantsPlayback) void playElement();
@@ -2899,10 +2947,18 @@ export const localPlayback = {
  * shell (the anonymous share page) leave it off — its stream URLs carry a
  * share token and belong to nobody's library.
  */
+let qualityUnsubscribe: (() => void) | null = null;
+
 export function initPlayer(userId?: string): void {
   void loadPlayerApi();
   void loadSongsStore();
   ensureAudioEl();
+  if (browser && !qualityUnsubscribe) {
+    playbackQualityStore.init();
+    qualityUnsubscribe = playbackQualityStore.subscribe(() => {
+      syncNativeQueue();
+    });
+  }
   if (!userId || !browser || persistUserId === userId) return;
   persistUserId = userId;
   shufflePrefs.init(userId);
@@ -2913,10 +2969,18 @@ export function initPlayer(userId?: string): void {
 // The song, state and position getters (and the transport above) follow the account's session
 // while it plays elsewhere — see PlayerRemote. Volume, speed and the panel/bar flags stay local.
 export const playerStore = {
-  /** The stream this device plays `song` from: the original, or decoded where it cannot play that. */
+  /** Where to download `song` from: the original, or decoded where this device cannot play that. */
   sourceFor(song: PlayerSong): { url: string; converted: boolean } {
     ensureAudioEl(); // what can be played is the player's to say, so there has to be one
-    return streamSourceFor(song);
+    return originalSourceFor(song);
+  },
+  /** How to tell which songs the device keeps. */
+  setDownloadedCheck(check: (songId: number) => boolean): void {
+    isDownloaded = check;
+  },
+  /** Songs were downloaded or removed, which changes where capped playback gets them from. */
+  downloadsChanged(): void {
+    if (playbackQualityStore.activeQuality !== 'original') syncNativeQueue();
   },
   get playbackSource(): PlaybackSource | null {
     if (remoteView() || !currentSong || queue[queueIndex]?.id !== currentSong.id) return null;

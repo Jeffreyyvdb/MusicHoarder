@@ -74,7 +74,9 @@ public sealed record SongMediaRef(
     DateTime LastModifiedUtc = default,
     DateTime? LibraryBuiltAtUtc = null,
     bool HasCoverArt = false,
-    DateTime? CoverUpdatedAtUtc = null);
+    DateTime? CoverUpdatedAtUtc = null,
+    string? Extension = null,
+    int? Bitrate = null);
 
 /// <summary>
 /// Minimal projection for play reporting (<c>POST /songs/{id}/played</c>): only the scalar tags
@@ -125,7 +127,8 @@ public interface ILibraryScopeResolver
         return found is null
             ? null
             : (new SongMediaRef(found.Value.Song.Id, found.Value.Song.IsSynthetic, found.Value.Song.SourcePath, found.Value.Song.DestinationPath,
-                    found.Value.Song.LastModifiedUtc, found.Value.Song.LibraryBuiltAtUtc, found.Value.Song.HasCoverArt, found.Value.Song.CoverUpdatedAtUtc),
+                    found.Value.Song.LastModifiedUtc, found.Value.Song.LibraryBuiltAtUtc, found.Value.Song.HasCoverArt, found.Value.Song.CoverUpdatedAtUtc,
+                    found.Value.Song.Extension, found.Value.Song.Bitrate),
                 found.Value.Slice);
     }
 
@@ -238,7 +241,8 @@ public sealed class LibraryScopeResolver(
         var own = await db.Songs.AsNoTracking()
             .Where(s => s.Id == songId && s.DeletedAtUtc == null)
             .Select(s => new SongMediaRef(s.Id, s.IsSynthetic, s.SourcePath, s.DestinationPath,
-                s.LastModifiedUtc, s.LibraryBuiltAtUtc, s.HasCoverArt, s.CoverUpdatedAtUtc))
+                s.LastModifiedUtc, s.LibraryBuiltAtUtc, s.HasCoverArt, s.CoverUpdatedAtUtc,
+                s.Extension, s.Bitrate))
             .FirstOrDefaultAsync(ct);
         if (own is not null)
             return (own, SelfSlice(callerId));
@@ -254,6 +258,7 @@ public sealed class LibraryScopeResolver(
                 s.Id, s.OwnerUserId, s.IsSynthetic, s.SourcePath, s.DestinationPath,
                 s.LibraryBuildStatus, s.AlbumArtist, s.Artist, s.Album,
                 s.LastModifiedUtc, s.LibraryBuiltAtUtc, s.HasCoverArt, s.CoverUpdatedAtUtc,
+                s.Extension, s.Bitrate,
             })
             .FirstOrDefaultAsync(ct);
         if (row is null)
@@ -266,7 +271,8 @@ public sealed class LibraryScopeResolver(
         // Stream and cover endpoints never read GrantorDisplayName, so skip the extra Users round-trip.
         return (
             new SongMediaRef(row.Id, row.IsSynthetic, row.SourcePath, row.DestinationPath,
-                row.LastModifiedUtc, row.LibraryBuiltAtUtc, row.HasCoverArt, row.CoverUpdatedAtUtc),
+                row.LastModifiedUtc, row.LibraryBuiltAtUtc, row.HasCoverArt, row.CoverUpdatedAtUtc,
+                row.Extension, row.Bitrate),
             new LibrarySlice(row.OwnerUserId, IsSelf: false, GrantorDisplayName: null));
     }
 

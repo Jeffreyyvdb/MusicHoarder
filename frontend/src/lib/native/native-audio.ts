@@ -288,8 +288,11 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
       this.send('stop');
       return;
     }
-    if (this.inFinish && this.catchingUp && this.trail[this.adopted] === this.url) {
-      // The track the device moved on to by itself: nothing to send.
+    const playing = this.trail[this.adopted];
+    if (this.inFinish && this.catchingUp && playing && sameStream(playing, this.url)) {
+      // The track the device moved on to by itself: nothing to send. It may have it in another
+      // quality than the store would pick now, after the network changed while the page slept.
+      this.url = playing;
       this.adopted += 1;
       this.followed = true;
       this.adoptedNow = true;
@@ -702,6 +705,9 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
     }
   }
 }
+
+/** Whether two URLs stream the same song, in whatever quality. */
+const sameStream = (a: string, b: string) => a.split('?')[0] === b.split('?')[0];
 
 function absolute(url: string): string {
   try {
