@@ -1,4 +1,5 @@
 import type {
+  ApiError as ApiErrorClass,
   RecheckLyricsResponse,
   TrackLyricsResponse,
   VerifyLyricsTimingResponse
@@ -17,7 +18,72 @@ export type LyricsDocApi = {
   verifyLyricsTiming: (songId: number) => Promise<VerifyLyricsTimingResponse>;
   /** The last fetched answer for a track, shown while a fresh fetch replaces it. */
   lastFetchedTrackLyrics?: (trackId: number) => TrackLyricsResponse | undefined;
+  /** Real api-client error helpers, attached lazily so share routes keep api-client out of their static graph. */
+  ApiError?: typeof ApiErrorClass;
+  isPermissionError?: (err: unknown) => boolean;
 };
+
+export type RecheckLyricsOutcome =
+  | { status: 'updated' }
+  | { status: 'unchanged' }
+  | { status: 'skipped' }
+  | { status: 'error'; message: string; retryable: boolean };
+
+const PERMISSION_CODES = new Set([
+  'demo_read_only',
+  'member_write_denied',
+  'capability_required',
+  'admin_required'
+]);
+
+const GENERIC_RECHECK_ERROR = 'Could not search for lyrics right now.';
+const RELOAD_RECHECK_ERROR = 'Lyrics were found, but they could not be loaded right now.';
+
+type ApiErrorLike = Error & { status: number; code: string | null };
+
+function asApiError(err: unknown, api: LyricsDocApi | null): ApiErrorLike | null {
+  if (api?.ApiError) {
+    return err instanceof api.ApiError ? err : null;
+  }
+  if (
+    err instanceof Error &&
+    err.name === 'ApiError' &&
+    typeof (err as { status?: unknown }).status === 'number'
+  ) {
+    return err as ApiErrorLike;
+  }
+  return null;
+}
+
+function checkPermissionError(err: unknown, api: LyricsDocApi | null): boolean {
+  if (api?.isPermissionError) return api.isPermissionError(err);
+  const apiErr = asApiError(err, api);
+  if (!apiErr) return false;
+  return apiErr.status === 403 || (apiErr.code != null && PERMISSION_CODES.has(apiErr.code));
+}
+
+function classifyRecheckError(
+  err: unknown,
+  api: LyricsDocApi | null,
+  updatedOnServer: boolean
+): { message: string; retryable: boolean } {
+  const apiErr = asApiError(err, api);
+  if (checkPermissionError(err, api)) {
+    const message = apiErr?.message.trim() || 'You do not have permission to search for lyrics.';
+    return { message, retryable: false };
+  }
+  if (updatedOnServer) {
+    return { message: RELOAD_RECHECK_ERROR, retryable: true };
+  }
+  if (apiErr && (apiErr.status === 404 || apiErr.status === 422)) {
+    const fallback =
+      apiErr.status === 404
+        ? 'This track could not be found.'
+        : 'This track is not eligible for a lyrics search.';
+    return { message: apiErr.message.trim() || fallback, retryable: false };
+  }
+  return { message: GENERIC_RECHECK_ERROR, retryable: true };
+}
 
 let cachedRealApi: LyricsDocApi | null = null;
 let realApiPromise: Promise<LyricsDocApi> | null = null;
@@ -27,7 +93,9 @@ function loadRealApi(): Promise<LyricsDocApi> {
   realApiPromise ??= import('#lib/api-client.ts').then(
     (mod) => {
       cachedRealApi = {
+        ApiError: mod.ApiError,
         fetchTrackLyrics: mod.fetchTrackLyrics,
+        isPermissionError: mod.isPermissionError,
         lastFetchedTrackLyrics: mod.lastFetchedTrackLyrics,
         recheckSongLyrics: mod.recheckSongLyrics,
         verifyLyricsTiming: mod.verifyLyricsTiming
@@ -129,7 +197,9 @@ export function createLyricsDoc(opts: {
   // backoff; this is for when the user can already see the lyrics at a source. The server runs
   // the same provider fallback as enrichment (see recheckSongLyrics). The endpoint only ever
   // adds lyrics, so there is nothing to undo.
-  let recheckState = $state<'idle' | 'checking' | 'unchanged'>('idle');
+  let recheckState = $state<'idle' | 'checking' | 'unchanged' | 'error'>('idle');
+  let recheckError = $state<string | null>(null);
+  let recheckRetryable = $state(false);
   let statusOverride = $state<LyricsStatus | null>(null);
   // LRCLIB lyrics can belong to a different recording of the same song, in which case the words
   // are right and the timestamps are not. The endpoint runs the free checks first and only pays
@@ -143,6 +213,7 @@ export function createLyricsDoc(opts: {
   // Each of the document's own loads takes a ticket, so an older load for the same key (song 1, then
   // 2, then 1 again) never lands over a newer one. Plain, not $state.
   let loads = 0;
+  let rechecks = 0;
   // Bumped when a re-check or a timing repair puts new text on screen, so a load already in flight
   // (older than that write) does not put the previous text back. Plain, not $state.
   let edits = 0;
@@ -264,6 +335,12 @@ export function createLyricsDoc(opts: {
     get recheckState() {
       return recheckState;
     },
+    get recheckError() {
+      return recheckError;
+    },
+    get recheckRetryable() {
+      return recheckRetryable;
+    },
     get verifyState() {
       return verifyState;
     },
@@ -300,6 +377,9 @@ export function createLyricsDoc(opts: {
       loadedGeniusSongId = null;
       loadState = 'idle';
       recheckState = 'idle';
+      recheckError = null;
+      recheckRetryable = false;
+      rechecks += 1;
       verifyState = 'idle';
       verifyMessage = null;
       statusOverride = null;
@@ -377,21 +457,27 @@ export function createLyricsDoc(opts: {
       else if (loadState === 'error') loadState = 'idle';
     },
 
-    async recheck() {
+    async recheck(): Promise<RecheckLyricsOutcome> {
       const songId = opts.songId();
-      if (songId === null || recheckState === 'checking') return;
+      if (songId === null || recheckState === 'checking') return { status: 'skipped' };
       const key = keyOf();
+      const ticket = ++rechecks;
       recheckState = 'checking';
+      recheckError = null;
+      recheckRetryable = false;
+      let api: LyricsDocApi | null = injectedApi ?? cachedRealApi;
+      let updatedOnServer = false;
       try {
-        const api = await resolveApi();
+        api = await resolveApi();
         const result = await api.recheckSongLyrics(songId);
-        if (syncedForKey !== key) return;
+        if (syncedForKey !== key || rechecks !== ticket) return { status: 'skipped' };
         if (!result.updated) {
           recheckState = 'unchanged';
-          return;
+          return { status: 'unchanged' };
         }
+        updatedOnServer = true;
         const lyrics = await api.fetchTrackLyrics(songId);
-        if (syncedForKey !== key) return;
+        if (syncedForKey !== key || rechecks !== ticket) return { status: 'skipped' };
         detach();
         edits += 1;
         loadState = 'idle';
@@ -400,8 +486,14 @@ export function createLyricsDoc(opts: {
         applyLyricsMeta(lyrics);
         statusOverride = result.lyricsStatus as LyricsStatus;
         recheckState = 'idle';
-      } catch {
-        if (syncedForKey === key) recheckState = 'unchanged';
+        return { status: 'updated' };
+      } catch (err: unknown) {
+        if (syncedForKey !== key || rechecks !== ticket) return { status: 'skipped' };
+        const { message, retryable } = classifyRecheckError(err, api, updatedOnServer);
+        recheckState = 'error';
+        recheckError = message;
+        recheckRetryable = retryable;
+        return { status: 'error', message, retryable };
       }
     },
 
