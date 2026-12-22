@@ -40,6 +40,12 @@ export const GROUPS: readonly GroupInfo[] = [
     title: 'Navidrome',
     about:
       'Mirrors likes and playlists to a Navidrome server. The URL, user and password are saved together.'
+  },
+  {
+    id: 'lastfm',
+    title: 'Last.fm',
+    about:
+      'Enables per-user Last.fm scrobbling in Account settings. Create an API account at last.fm/api/account/create.'
   }
 ];
 
@@ -58,7 +64,9 @@ const LABELS: Readonly<Record<string, string>> = {
   'LyricsTranslation:Model': 'Translation model',
   'Navidrome:BaseUrl': 'Server URL',
   'Navidrome:Username': 'Username',
-  'Navidrome:Password': 'Password'
+  'Navidrome:Password': 'Password',
+  'LastFm:ApiKey': 'API key',
+  'LastFm:ApiSecret': 'Shared secret'
 };
 
 export const labelOf = (key: string): string => LABELS[key] ?? key;
