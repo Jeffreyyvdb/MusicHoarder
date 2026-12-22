@@ -1,6 +1,6 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
-  import { ListVideo, Loader2, Plus, Search } from '@lucide/svelte';
+  import { FileUp, ListVideo, Loader2, Plus, Search } from '@lucide/svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
@@ -8,6 +8,7 @@
   import { SearchField } from '#lib/components/ui/search-field/index.ts';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import PlaylistCover from '#lib/components/v2/PlaylistCover.svelte';
+  import PlaylistImportSheet from '#lib/components/v2/PlaylistImportSheet.svelte';
   import PlaylistNameSheet from '#lib/components/v2/PlaylistNameSheet.svelte';
   import type { LibraryPlaylist } from '#lib/api-client.ts';
   import { playlistSubtitle } from '#lib/playlists.ts';
@@ -37,6 +38,7 @@
 
   let query = $state('');
   let newOpen = $state(false);
+  let importOpen = $state(false);
 
   const playlistSearchCache = new WeakMap<LibraryPlaylist, SearchEntry<LibraryPlaylist>>();
   const matching = $derived(
@@ -66,6 +68,10 @@
 
   async function createPlaylist(name: string) {
     const playlist = await playlistsStore.create(name);
+    void goto(`/playlists/${playlist.id}`);
+  }
+
+  function handleImported(playlist: LibraryPlaylist) {
     void goto(`/playlists/${playlist.id}`);
   }
 </script>
@@ -115,6 +121,17 @@
   >
     {#snippet actions()}
       <Button
+        variant="outline"
+        size="sm"
+        aria-label="Import M3U"
+        title="Import M3U playlist"
+        onclick={() => (importOpen = true)}
+        class="gap-1.5"
+      >
+        <FileUp class="size-4" aria-hidden="true" />
+        <span class="hidden sm:inline">Import M3U</span>
+      </Button>
+      <Button
         variant="ghost"
         size="icon"
         aria-label="New playlist"
@@ -147,8 +164,11 @@
       <EmptyState
         icon={ListVideo}
         title="No playlists yet"
-        hint="Make one here, or pick Add to playlist… from any track’s ⋯ menu. Spotify, Deezer and YouTube playlists you collect under Add show up here too."
+        hint="Make one here, import an .m3u or .m3u8 file, or pick Add to playlist… from any track’s ⋯ menu. Spotify, Deezer and YouTube playlists you collect under Add show up here too."
         action={{ label: 'New Playlist', onclick: () => (newOpen = true) }}
+        secondaryActions={[
+          { label: 'Import M3U', icon: FileUp, onclick: () => (importOpen = true) }
+        ]}
       />
     {:else if matching.length === 0}
       <EmptyState
@@ -185,3 +205,5 @@
   actionLabel="Create"
   onsubmit={createPlaylist}
 />
+
+<PlaylistImportSheet bind:open={importOpen} onimported={handleImported} />
