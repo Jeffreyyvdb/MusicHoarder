@@ -609,7 +609,10 @@ final class OfflineMusicTests: XCTestCase {
         let outside = parent.appendingPathComponent("CFNetworkDownload_def456.tmp")
         for file in [leftover, other, outside] { try Data("x".utf8).write(to: file) }
 
-        XCTAssertEqual(DownloadSpace.removeLeftovers(inCaches: parent), 1)
+        // It may be a finished transfer iOS has yet to hand over.
+        XCTAssertEqual(DownloadSpace.removeLeftovers(inCaches: parent), 0)
+        let later = Date().addingTimeInterval(2 * 24 * 60 * 60)
+        XCTAssertEqual(DownloadSpace.removeLeftovers(inCaches: parent, now: later), 1)
 
         XCTAssertFalse(FileManager.default.fileExists(atPath: leftover.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: other.path))
