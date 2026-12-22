@@ -1,3 +1,4 @@
+import { tick } from 'svelte';
 import {
   JOB_CONFIRM_COPY,
   pipelineOverlay,
@@ -6,6 +7,7 @@ import {
 } from '#lib/stores/pipeline-overlay.svelte.ts';
 import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
 import { pipelineStateAnnouncement, type PipelineCoarseState } from '#lib/announcements.ts';
+import { captureFocusHandoff, isFocusableTarget, resolveFocusTarget } from '#lib/focus-handoff.ts';
 
 const STAGE_KEYS: readonly StageKey[] = ['scan', 'fingerprint', 'enrich', 'build'];
 
@@ -102,4 +104,93 @@ export function usePipelineStateAnnouncements(): void {
       });
     }
   });
+}
+
+const MODAL_DIALOG_SELECTOR =
+  '[aria-modal="true"], [role="dialog"], [role="alertdialog"], dialog[open]';
+
+/**
+ * Returns `true` when another visible modal dialog is open in the document so non-modal overlays
+ * (like the bottom import pipeline drawer) do not preempt its Escape handling.
+ */
+export function hasOpenModalDialog(): boolean {
+  if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') {
+    return false;
+  }
+  const dialogs = document.querySelectorAll<HTMLElement>(MODAL_DIALOG_SELECTOR);
+  for (const dialog of dialogs) {
+    if (dialog.getAttribute?.('data-state') === 'closed') continue;
+    if (isFocusableTarget(dialog)) return true;
+  }
+  return false;
+}
+
+export type PipelineDrawerFocusOptions = {
+  getDrawerEl: () => HTMLElement | null;
+  isConfirmOpen: () => boolean;
+};
+
+export type PipelineDrawerFocusController = {
+  closeDrawer: () => void;
+  handleKeydown: (
+    event: Pick<
+      KeyboardEvent,
+      'key' | 'defaultPrevented' | 'altKey' | 'ctrlKey' | 'metaKey' | 'preventDefault'
+    >
+  ) => void;
+};
+
+/**
+ * Manages focus entry, Escape dismissal, and focus return for `ImportPipelineDrawer`:
+ * - Moves focus to the drawer after `tick()` on user-driven opens (never on persisted reload or
+ *   when the drawer is hidden on `< md` viewports).
+ * - Dismisses on Escape unless already prevented, `PipelineConfirmDialog` is open, another modal
+ *   dialog is open, or the drawer is hidden.
+ * - Restores focus to the recorded opener or `#mh-content` via `captureFocusHandoff`.
+ */
+export function createPipelineDrawerFocus(
+  options: PipelineDrawerFocusOptions
+): PipelineDrawerFocusController {
+  $effect(() => {
+    const el = options.getDrawerEl();
+    void pipelineOverlay.focusRequest;
+    if (!el || !pipelineOverlay.consumeFocusOnOpen()) return;
+    let cancelled = false;
+    void tick().then(() => {
+      if (cancelled) return;
+      const target = resolveFocusTarget([el]);
+      target?.focus({ preventScroll: true });
+    });
+    return () => {
+      cancelled = true;
+    };
+  });
+
+  function closeDrawer(): void {
+    const handoff = captureFocusHandoff(options.getDrawerEl());
+    const opener = pipelineOverlay.consumeOpener();
+    pipelineOverlay.setOpen(false);
+    void handoff.moveAfterTick([
+      opener,
+      () =>
+        typeof document !== 'undefined' ? document.querySelector<HTMLElement>('#mh-content') : null
+    ]);
+  }
+
+  function handleKeydown(
+    event: Pick<
+      KeyboardEvent,
+      'key' | 'defaultPrevented' | 'altKey' | 'ctrlKey' | 'metaKey' | 'preventDefault'
+    >
+  ): void {
+    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    if (options.isConfirmOpen()) return;
+    if (!isFocusableTarget(options.getDrawerEl())) return;
+    if (hasOpenModalDialog()) return;
+    event.preventDefault();
+    closeDrawer();
+  }
+
+  return { closeDrawer, handleKeydown };
 }
