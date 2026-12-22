@@ -38,6 +38,7 @@
     type ApiSong
   } from '#lib/api-client.ts';
   import { formatDuration, formatTotalDuration } from '#lib/formatters.ts';
+  import { activeMenuContainer, captureListRemovalHandoff } from '#lib/focus-handoff.ts';
   import { createDragReorder } from '#lib/hooks/drag-reorder.svelte.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { missingLabel, playlistKindLabel, trackCountLabel, sourceLabel } from '#lib/playlists.ts';
@@ -261,6 +262,14 @@
   let renameOpen = $state(false);
   let deleteOpen = $state(false);
   let heroTitleEl = $state<HTMLElement | null>(null);
+  let tracksListEl = $state<HTMLUListElement | null>(null);
+  let suppressRemoveAutoFocusSongId: number | null = null;
+
+  function handleMenuCloseAutoFocus(songId: number, e: Event) {
+    if (suppressRemoveAutoFocusSongId !== songId) return;
+    e.preventDefault();
+    suppressRemoveAutoFocusSongId = null;
+  }
 
   async function commitRemoveSong(playlistId: number, song: ApiSong) {
     const key = removalKey(playlistId, song.id);
@@ -282,7 +291,23 @@
     const playlistName = playlist.name;
     const key = removalKey(playlistId, song.id);
     if (pendingRemoval.has(key)) return;
+    const removedIndex = visible.findIndex((s) => s.id === song.id);
+    suppressRemoveAutoFocusSongId = song.id;
+    const handoff = captureListRemovalHandoff({
+      containers: [tracksListEl, activeMenuContainer()],
+      keys: visible.map((s) => s.id),
+      removedIndex,
+      resolveItem: (songId) =>
+        tracksListEl?.querySelector<HTMLElement>(
+          `li[data-playlist-song-id="${songId}"] button[aria-haspopup]`
+        ) ??
+        tracksListEl?.querySelector<HTMLElement>(
+          `li[data-playlist-song-id="${songId}"] [data-row-main]`
+        ),
+      fallbacks: [() => heroTitleEl]
+    });
     setPendingRemoval(key, true);
+    void handoff.complete();
     scheduleUndoableToast({
       message: `Removed from ${playlistName}`,
       description: titleOf(song),
@@ -407,6 +432,7 @@
   {@const dragging = reorder.activePos === index}
   {@const offset = reorder.offsetFor(index)}
   <li
+    data-playlist-song-id={song.id}
     use:longpress={{
       onlongpress: (p) => menus[song.id]?.openAt(p),
       disabled: reorder.isDragging
@@ -490,6 +516,7 @@
       triggerProps={isReorderable
         ? { 'data-playlist-menu': index, 'data-drag-ignore': '' }
         : undefined}
+      onCloseAutoFocus={(e) => handleMenuCloseAutoFocus(song.id, e)}
     />
     {#if isReorderable}
       <button
@@ -573,7 +600,8 @@
       >
         <h2
           bind:this={heroTitleEl}
-          class="text-title-2 md:text-title-1 max-w-full text-balance md:leading-tight"
+          tabindex="-1"
+          class="text-title-2 md:text-title-1 focus-visible:ring-ring max-w-full rounded-sm text-balance focus-visible:ring-2 focus-visible:outline-hidden md:leading-tight"
         >
           {playlist.name}
         </h2>
@@ -636,7 +664,7 @@
           />
         {/if}
       {:else}
-        <ul aria-label="Tracks">
+        <ul bind:this={tracksListEl} aria-label="Tracks">
           {#each visible as song, index (song.id)}
             {#if index === firstAddedIndex && index > 0}
               <li class="px-4 pt-5 pb-1 md:px-2" role="presentation">
