@@ -29,6 +29,7 @@
   import {
     Check,
     CircleArrowUp,
+    CirclePlay,
     Copy,
     FlaskConical,
     FolderInput,
@@ -342,14 +343,22 @@
     </GroupedList.Section>
   {/if}
 
+  {#if canSee('playback')}
+    <GroupedList.Section>
+      {@render row('playback', CirclePlay)}
+    </GroupedList.Section>
+  {/if}
+
   <!-- Section headers are <h2>s under the nav bar's <h1> (VoiceOver's rotor jumps between them on
        a page that runs to 2000px on a phone) — except in the desktop pane list, which is
        navigation (a <nav> landmark) and must not put "Library" ahead of the page's own <h1>. -->
-  <GroupedList.Section headingLevel={pane ? undefined : 2} header="Library">
-    {@render row('sources', FolderInput)}
-    {@render row('providers', Radar, providersValue)}
-    {@render row('output', FolderOutput)}
-  </GroupedList.Section>
+  {#if canSee('sources') || canSee('providers') || canSee('output')}
+    <GroupedList.Section headingLevel={pane ? undefined : 2} header="Library">
+      {@render row('sources', FolderInput)}
+      {@render row('providers', Radar, providersValue)}
+      {@render row('output', FolderOutput)}
+    </GroupedList.Section>
+  {/if}
 
   {#if canSee('instance')}
     <GroupedList.Section headingLevel={pane ? undefined : 2} header="Server">
@@ -365,10 +374,12 @@
 
   <!-- The version only on the root list: an edge build's "v2.5.1-edge.g9b8feac" is wider than
        the pane list leaves beside the label, which then ran under it. The Updates pane shows it. -->
-  <GroupedList.Section>
-    {@render row('updates', CircleArrowUp, version && !pane ? `v${version}` : undefined)}
-    {@render row('diagnostics', FlaskConical)}
-  </GroupedList.Section>
+  {#if canSee('updates') || canSee('diagnostics')}
+    <GroupedList.Section>
+      {@render row('updates', CircleArrowUp, version && !pane ? `v${version}` : undefined)}
+      {@render row('diagnostics', FlaskConical)}
+    </GroupedList.Section>
+  {/if}
 {/snippet}
 
 <!-- ──────────────────────────── lightweight sections ────────────────────────── -->
@@ -547,6 +558,18 @@
             >
               {#snippet children(AccountSection)}
                 <AccountSection {admin} {demo} {settingsState} />
+              {/snippet}
+            </LazyOverlay>
+          {:else if section === 'playback'}
+            <LazyOverlay
+              active={true}
+              keepMounted={false}
+              load={() => import('#lib/components/settings/PlaybackSection.svelte')}
+              fallback={loadingSection}
+              error={panelLoadError}
+            >
+              {#snippet children(PlaybackSection)}
+                <PlaybackSection />
               {/snippet}
             </LazyOverlay>
           {:else if section === 'sources'}

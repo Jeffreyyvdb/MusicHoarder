@@ -219,6 +219,8 @@ public class NativeAudioPlugin: CAPPlugin, CAPBridgedPlugin, AudioEngineDelegate
               let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http"
         else { return nil }
         let artwork = (value("artwork") as? String).flatMap { URL(string: $0) }
+        let rawGain = (value("gain") as? NSNumber)?.floatValue
+        let gain: Float = rawGain.flatMap { $0.isFinite && $0 >= 0 ? min($0, 10) : nil } ?? 1
         return Track(
             url: url,
             title: value("title") as? String ?? "",
@@ -226,7 +228,8 @@ public class NativeAudioPlugin: CAPPlugin, CAPBridgedPlugin, AudioEngineDelegate
             album: value("album") as? String ?? "",
             artworkUrl: artwork,
             songId: value("songId") as? Int,
-            accountId: value("accountId") as? String
+            accountId: value("accountId") as? String,
+            gain: gain
         )
     }
 }

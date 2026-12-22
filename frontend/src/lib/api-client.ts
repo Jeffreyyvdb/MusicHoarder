@@ -219,6 +219,14 @@ export interface ApiSong {
   sampleRate?: number | null;
   /** Bitrate in kbps (e.g. 320, 1411). Shown in track details when present. */
   bitRate?: number | null;
+  /** ReplayGain 2.0 / Opus R128 track loudness adjustment in dB (-18 LUFS reference). */
+  replayGainTrackGain?: number | null;
+  /** ReplayGain track sample peak (linear amplitude). */
+  replayGainTrackPeak?: number | null;
+  /** ReplayGain 2.0 / Opus R128 album loudness adjustment in dB (-18 LUFS reference). */
+  replayGainAlbumGain?: number | null;
+  /** ReplayGain album sample peak (linear amplitude). */
+  replayGainAlbumPeak?: number | null;
   /** Optional explicit album cover URL (e.g. Spotify CDN links on Spotify pages). For
    * library tracks the backend leaves this unset and signals art via {@link hasCoverArt}. */
   albumArt?: string | null;

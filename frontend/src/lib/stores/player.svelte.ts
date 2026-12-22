@@ -26,6 +26,8 @@ import {
   type PlaybackSource
 } from '#lib/player-snapshot.ts';
 import { describeDevice } from '#lib/playback-sync/device.ts';
+import { computeTrackGain } from '#lib/audio/replay-gain.ts';
+import { playbackSettingsStore } from '#lib/stores/playback-settings.svelte.ts';
 import { previousAction } from '#lib/player-seek.ts';
 import { shuffleUpcoming, startShuffled, unshuffle } from '#lib/player-shuffle.ts';
 import type { ShuffleScope } from '#lib/shuffle-prefs.ts';
@@ -123,6 +125,14 @@ export interface PlayerSong {
    * entries only (see `catalogPlayerSong`, and `isCatalogSong` for what it switches off).
    */
   catalogId?: string;
+  /** ReplayGain 2.0 / Opus R128 track loudness adjustment in dB (-18 LUFS reference). */
+  replayGainTrackGain?: number | null;
+  /** ReplayGain track sample peak (linear amplitude). */
+  replayGainTrackPeak?: number | null;
+  /** ReplayGain 2.0 / Opus R128 album loudness adjustment in dB (-18 LUFS reference). */
+  replayGainAlbumGain?: number | null;
+  /** ReplayGain album sample peak (linear amplitude). */
+  replayGainAlbumPeak?: number | null;
 }
 
 let currentSong = $state<PlayerSong | null>(null);
@@ -432,7 +442,7 @@ function mediaSession(): MediaSession | null {
 }
 
 function updateMediaMetadata(song: PlayerSong) {
-  const track = nativeTrack(song);
+  const track = nativeTrack(song, queueIndex);
   nativeEl?.setMetadata(track);
   const ms = mediaSession();
   if (!ms) return;
@@ -497,7 +507,18 @@ function refreshActionHandlers() {
 /** How many tracks ahead the device is given: what plays on while the page sleeps. */
 const NATIVE_UPCOMING = 20;
 
-function nativeTrack(song: PlayerSong): NativeTrack {
+function trackGainFor(song: PlayerSong, index: number): number {
+  const previousAlbum = index > 0 ? (queue[index - 1]?.album ?? null) : null;
+  const nextAlbum =
+    index >= 0 && index + 1 < queue.length ? (queue[index + 1]?.album ?? null) : null;
+  return computeTrackGain(
+    song,
+    { shuffleOn, previousAlbum, nextAlbum },
+    playbackSettingsStore.current
+  ).linearGain;
+}
+
+function nativeTrack(song: PlayerSong, index = queueIndex): NativeTrack {
   return {
     url: streamSourceFor(song).url,
     title: song.title,
@@ -506,7 +527,8 @@ function nativeTrack(song: PlayerSong): NativeTrack {
     // Our own cover endpoint is sized to the 512px WebP bucket; external URLs (Spotify CDN) pass
     // through unchanged.
     artwork: coverThumbUrl(song.coverUrl, 512) ?? null,
-    ...(tracksSkips(song) ? { songId: song.id, accountId: skipAccount() ?? undefined } : {})
+    ...(tracksSkips(song) ? { songId: song.id, accountId: skipAccount() ?? undefined } : {}),
+    gain: trackGainFor(song, index)
   };
 }
 
@@ -517,7 +539,9 @@ function syncNativeQueue() {
   untrack(() => {
     native.setCommands(remoteAvailable('next'), remoteAvailable('previous'));
     const upcoming = queueIndex >= 0 ? queue.slice(queueIndex + 1) : [];
-    native.setUpcoming(upcoming.slice(0, NATIVE_UPCOMING).map(nativeTrack));
+    native.setUpcoming(
+      upcoming.slice(0, NATIVE_UPCOMING).map((song, i) => nativeTrack(song, queueIndex + 1 + i))
+    );
   });
 }
 
@@ -933,6 +957,97 @@ function confirmSuspectedFormat() {
   });
 }
 
+// ── Web Audio ReplayGain GainNode ──────────────────────────────────────────
+// Routes the browser's HTMLAudioElement through a GainNode so per-track linear gain (both
+// attenuation and boost with anti-clipping peak limiting) multiplies user volume without
+// modifying source files or server streams. Connected lazily when normalization is enabled; falls
+// back gracefully to element volume scaling if AudioContext is unavailable or AirPlay is active.
+let audioCtx: AudioContext | null = null;
+let gainNode: GainNode | null = null;
+let webAudioElement: PlayerAudio | null = null;
+let webAudioUnavailable = false;
+let airPlayWireless = false;
+
+function ensureWebAudioGain(el: PlayerAudio): GainNode | null {
+  if (nativeEl || webAudioUnavailable || airPlayWireless || typeof window === 'undefined') {
+    return null;
+  }
+  if (gainNode && webAudioElement === el) return gainNode;
+  const AudioContextCtor =
+    window.AudioContext ??
+    (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (typeof AudioContextCtor !== 'function') {
+    webAudioUnavailable = true;
+    return null;
+  }
+  try {
+    const ctx = new AudioContextCtor();
+    if (
+      typeof ctx.createMediaElementSource !== 'function' ||
+      typeof ctx.createGain !== 'function'
+    ) {
+      webAudioUnavailable = true;
+      void ctx.close?.().catch(() => {});
+      return null;
+    }
+    const source = ctx.createMediaElementSource(el as HTMLAudioElement);
+    const gain = ctx.createGain();
+    source.connect(gain);
+    gain.connect(ctx.destination);
+    audioCtx = ctx;
+    gainNode = gain;
+    webAudioElement = el;
+    return gain;
+  } catch {
+    webAudioUnavailable = true;
+    return null;
+  }
+}
+
+function applyCurrentGain() {
+  const nextGain = currentSong ? trackGainFor(currentSong, queueIndex) : 1;
+  const el = audioEl;
+  if (!el) return;
+
+  if (nativeEl) {
+    el.volume = volumeState;
+    return;
+  }
+
+  const effective = Math.max(0, volumeState * nextGain);
+  if (playbackSettingsStore.enabled && !airPlayWireless) {
+    const node = ensureWebAudioGain(el);
+    if (node) {
+      el.volume = 1;
+      node.gain.value = effective;
+      if (audioCtx?.state === 'suspended' && !el.paused) {
+        void audioCtx.resume().catch(() => {});
+      }
+      return;
+    }
+  }
+
+  if (gainNode && webAudioElement === el) {
+    el.volume = 1;
+    gainNode.gain.value = effective;
+    return;
+  }
+
+  el.volume = Math.max(0, Math.min(1, effective));
+}
+
+function onNormalizationSettingsChanged() {
+  untrack(() => {
+    applyCurrentGain();
+    if (nativeEl && currentSong) {
+      nativeEl.setMetadata(nativeTrack(currentSong, queueIndex));
+      syncNativeQueue();
+    }
+  });
+}
+
+playbackSettingsStore.subscribe(onNormalizationSettingsChanged);
+
 /**
  * Own the audio element imperatively rather than rendering it in a component.
  * A DOM-rendered `<audio>` is subject to Svelte's reconciliation: re-renders
@@ -964,6 +1079,13 @@ function ensureAudioEl(): PlayerAudio | null {
     el.setAttribute('x-webkit-airplay', 'allow');
     el.addEventListener('webkitplaybacktargetavailabilitychanged', (event) => {
       airPlayAvailable = (event as Event & { availability?: string }).availability === 'available';
+    });
+    el.addEventListener('webkitcurrentplaybacktargetiswirelesschanged', () => {
+      airPlayWireless = Boolean(
+        (el as HTMLAudioElement & { webkitCurrentPlaybackTargetIsWireless?: boolean })
+          .webkitCurrentPlaybackTargetIsWireless
+      );
+      applyCurrentGain();
     });
   }
 
@@ -1057,6 +1179,7 @@ function ensureAudioEl(): PlayerAudio | null {
   });
 
   audioEl = el;
+  applyCurrentGain();
   startWakeGuard();
   // Register once on the session-owned element; handlers re-evaluate queue
   // position each time they fire, and refreshActionHandlers() re-runs on load.
@@ -1093,6 +1216,10 @@ function playElement(options: { quietBlock?: boolean } = {}): Promise<PlayOutcom
   claimPlaybackAudioSession();
   const el = audioEl;
   if (!el) return Promise.resolve('failed');
+  if (audioCtx && audioCtx.state === 'suspended') {
+    void audioCtx.resume().catch(() => {});
+  }
+  applyCurrentGain();
   playbackFailed = false;
   if (
     wantsPlayback &&
@@ -1185,6 +1312,7 @@ async function loadAndPlay(
   currentTime = initialTime ?? 0;
   duration = 0;
   updateMediaMetadata(song);
+  applyCurrentGain();
   refreshActionHandlers(); // queue position may have changed (next/prev availability)
   loadSource(audioEl, song);
   if (initialTime !== null) {
@@ -1646,6 +1774,8 @@ function toggleShuffle() {
     shuffleOn = true;
   }
   if (queueSource?.shuffleScope) shufflePrefs.set(queueSource.shuffleScope, shuffleOn);
+  applyCurrentGain();
+  if (nativeEl && currentSong) nativeEl.setMetadata(nativeTrack(currentSong, queueIndex));
   refreshActionHandlers(); // the device's own upcoming tracks follow the new order
   maybePrefetchRadio();
   sync?.changed(); // "up next" is news to a device that picks the session up
@@ -2031,9 +2161,9 @@ function localSeek(time: number) {
 
 function setVolume(vol: number) {
   const clamped = Math.max(0, Math.min(1, vol));
-  if (audioEl) audioEl.volume = clamped;
   volumeState = clamped;
   if (clamped > 0) lastNonZeroVolume = clamped;
+  applyCurrentGain();
 }
 
 function setPlaybackRate(rate: number) {
@@ -2460,6 +2590,7 @@ function hydrateStandIns(rows: ReadonlyMap<number, ApiSong>) {
     if (loaded) {
       currentSong = toPlayerSong(loaded, artistOfSong(loaded));
       updateMediaMetadata(currentSong);
+      applyCurrentGain();
     }
   });
 }

@@ -660,6 +660,10 @@ public class IndexService(
                 existing.DurationMs = metadata.DurationMs;
                 existing.Fingerprint = metadata.Fingerprint;
                 existing.Bitrate = metadata.Bitrate;
+                existing.ReplayGainTrackGain = metadata.ReplayGainTrackGain;
+                existing.ReplayGainTrackPeak = metadata.ReplayGainTrackPeak;
+                existing.ReplayGainAlbumGain = metadata.ReplayGainAlbumGain;
+                existing.ReplayGainAlbumPeak = metadata.ReplayGainAlbumPeak;
                 existing.HasCoverArt = metadata.HasCoverArt;
                 existing.IndexedAtUtc = metadata.IndexedAtUtc;
                 // Deliberately NOT overwritten: re-indexing a file whose bytes changed is the same track

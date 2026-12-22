@@ -253,6 +253,8 @@ public class NativeAudioPlugin extends Plugin implements AudioEngine.Listener {
         if (!url.startsWith("https://") && !url.startsWith("http://")) return null;
         String artwork = data.isNull("artwork") ? null : data.optString("artwork", null);
         Object songId = data.opt("songId");
+        double rawGain = data.optDouble("gain", 1.0);
+        float gain = Double.isFinite(rawGain) && rawGain >= 0 ? (float) Math.min(rawGain, 10.0) : 1.0f;
         return new Track(
             url,
             data.optString("title", ""),
@@ -260,7 +262,8 @@ public class NativeAudioPlugin extends Plugin implements AudioEngine.Listener {
             data.optString("album", ""),
             artwork == null || artwork.isEmpty() ? null : artwork,
             songId instanceof Number ? ((Number) songId).longValue() : null,
-            data.isNull("accountId") ? null : data.optString("accountId", null)
+            data.isNull("accountId") ? null : data.optString("accountId", null),
+            gain
         );
     }
 }

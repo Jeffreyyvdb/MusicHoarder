@@ -17,10 +17,11 @@ const member = { role: 'Member', isAdmin: false } as const;
 const at = (path: string) => new URL(path, 'http://x');
 
 describe('visibleSections', () => {
-  it('gives an admin all eight, the demo all but the admin-only three, a member Account only', () => {
+  it('gives an admin all nine, the demo all but the admin-only three, a member Account and Playback', () => {
     expect(visibleSections(admin).map((s) => s.id)).toEqual([
       'sources',
       'account',
+      'playback',
       'providers',
       'output',
       'instance',
@@ -31,11 +32,12 @@ describe('visibleSections', () => {
     expect(visibleSections(demo).map((s) => s.id)).toEqual([
       'sources',
       'account',
+      'playback',
       'providers',
       'output',
       'updates'
     ]);
-    expect(visibleSections(member).map((s) => s.id)).toEqual(['account']);
+    expect(visibleSections(member).map((s) => s.id)).toEqual(['account', 'playback']);
   });
 });
 
@@ -125,9 +127,14 @@ describe('resolveSettingsView', () => {
     }
     expect(resolveSettingsView(at('/settings?tab=rules'), demo, true).section).toBe('providers');
     expect(resolveSettingsView(at('/settings?tab=rules'), member, true)).toEqual({
-      section: 'account',
+      section: null,
       person: null,
       redirect: '/settings'
+    });
+    expect(resolveSettingsView(at('/settings?tab=rules'), member, false)).toEqual({
+      section: 'account',
+      person: null,
+      redirect: '/settings?tab=account'
     });
   });
 
@@ -147,24 +154,39 @@ describe('resolveSettingsView', () => {
     ).toBeNull();
   });
 
-  it('shows a member their Account directly, with no root and no URL write', () => {
+  it('shows a member Account and Playback, with root on phone and Account on desktop', () => {
+    expect(resolveSettingsView(at('/settings'), member, true)).toEqual({
+      section: null,
+      person: null,
+      redirect: null
+    });
+    expect(resolveSettingsView(at('/settings'), member, false)).toEqual({
+      section: 'account',
+      person: null,
+      redirect: null
+    });
     for (const compact of [true, false]) {
-      expect(resolveSettingsView(at('/settings'), member, compact)).toEqual({
-        section: 'account',
-        person: null,
-        redirect: null
-      });
       expect(resolveSettingsView(at('/settings?tab=account'), member, compact)).toEqual({
         section: 'account',
         person: null,
         redirect: null
       });
-      expect(resolveSettingsView(at('/settings?tab=people'), member, compact)).toEqual({
-        section: 'account',
+      expect(resolveSettingsView(at('/settings?tab=playback'), member, compact)).toEqual({
+        section: 'playback',
         person: null,
-        redirect: '/settings'
+        redirect: null
       });
     }
+    expect(resolveSettingsView(at('/settings?tab=people'), member, true)).toEqual({
+      section: null,
+      person: null,
+      redirect: '/settings'
+    });
+    expect(resolveSettingsView(at('/settings?tab=people'), member, false)).toEqual({
+      section: 'account',
+      person: null,
+      redirect: '/settings?tab=account'
+    });
   });
 
   it('resolves typed deep links for sources and instance groups at both widths', () => {
@@ -196,9 +218,14 @@ describe('resolveSettingsView', () => {
       redirect: '/settings?tab=sources'
     });
     expect(resolveSettingsView(at(instanceGroupHref('ai-grading')), member, true)).toEqual({
-      section: 'account',
+      section: null,
       person: null,
       redirect: '/settings'
+    });
+    expect(resolveSettingsView(at(instanceGroupHref('ai-grading')), member, false)).toEqual({
+      section: 'account',
+      person: null,
+      redirect: '/settings?tab=account'
     });
   });
 });
