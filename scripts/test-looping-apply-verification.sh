@@ -26,10 +26,10 @@ failed=0
 # Build a minimal valid new-file patch that applies cleanly to any checkout.
 sample_patch="$tmp_dir/sample.patch"
 cat <<'PATCH' > "$sample_patch"
-diff --git a/looping-test-fixture.txt b/looping-test-fixture.txt
+diff --git a/frontend/src/looping-test-fixture.txt b/frontend/src/looping-test-fixture.txt
 new file mode 100644
 --- /dev/null
-+++ b/looping-test-fixture.txt
++++ b/frontend/src/looping-test-fixture.txt
 @@ -0,0 +1 @@
 +looping test patch
 PATCH
