@@ -154,6 +154,116 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllGlobals());
 
+async function goOffline(...ids: number[]) {
+  const { offlineStore } = await import('./offline.svelte');
+  const { parseDownloads } = await import('#lib/native/downloads.ts');
+  offlineStore.updateReady(parseDownloads({ songs: ids.map((id) => ({ id, state: 'ready' })) }));
+  offlineStore.disconnect(true);
+  return offlineStore;
+}
+
+describe('offline playback', () => {
+  it('plays only downloads, preserves the selected occurrence and ends without radio', async () => {
+    const { playerStore, audio } = await loadPlayer();
+    const { fetchRadio } = await import('#lib/api-client.ts');
+    vi.mocked(fetchRadio).mockClear();
+    const offline = await goOffline(2, 4);
+    await playerStore.startQueue([song(1), song(2), song(3), song(2), song(4)], 3);
+    expect(playerStore.currentSong?.id).toBe(2);
+    expect(playerStore.previewStep('previous')?.id).toBe(2);
+    expect(playerStore.upNext.map((s) => s.id)).toEqual([4]);
+    playerStore.playNext();
+    expect(audio.src).toBe(song(4).streamUrl);
+    expect(playerStore.hasNext).toBe(false);
+    playerStore.playNext();
+    await settle();
+    expect(fetchRadio).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+    audio.playFrom(120);
+    audio.loopToStart();
+    expect(audio.paused).toBe(true);
+    playerStore.togglePlay();
+    expect(audio.paused).toBe(false);
+    offline.disconnect(false);
+    playerStore.reconcileOfflineQueue();
+    expect(playerStore.hasNext).toBe(true);
+  });
+
+  it('supersedes a pending server check when switching to downloads', async () => {
+    const { playerStore, audio } = await loadPlayer();
+    const { toast } = await import('svelte-sonner');
+    vi.mocked(toast.error).mockClear();
+    let fail = () => {};
+    fetchMock.mockReturnValueOnce(
+      new Promise((_, reject) => {
+        fail = () => reject(new Error('Disconnected'));
+      })
+    );
+    const pick = playerStore.startQueue([song(1), song(2)]);
+    expect(playerStore.loadingSong?.id).toBe(1);
+    await goOffline(2);
+    playerStore.reconcileOfflineQueue();
+    fail();
+    await pick;
+    expect(audio.src).toBe(song(2).streamUrl);
+    expect(playerStore.loadingSong).toBeNull();
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('skips unavailable first tracks before shuffling and ignores unavailable direct picks', async () => {
+    const { playerStore, audio } = await loadPlayer();
+    await goOffline(2);
+    const list = [song(1), song(2), song(3)];
+    await playerStore.startQueue(list);
+    expect(playerStore.currentSong?.id).toBe(2);
+    await playerStore.startQueue(list, 0, { shuffle: true });
+    playerStore.toggleShuffle();
+    expect(playerStore.upNext).toEqual([]);
+    await playerStore.playSong(song(3), list, 2);
+    await playerStore.startQueue([song(1)]);
+    expect(playerStore.addToQueue(song(3))).toBe('unavailable');
+    expect(playerStore.currentSong?.id).toBe(2);
+    expect(audio.play).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the loaded download playing and filters manual additions, undo and saved shuffle order', async () => {
+    const { playerStore, audio } = await loadPlayer();
+    await playerStore.startQueue([song(1), song(2), song(3), song(4)], 1);
+    playerStore.toggleShuffle();
+    playerStore.addToQueue(song(5));
+    playerStore.addToQueue(song(6));
+    const removed = playerStore.removeFromQueue(0);
+    playerStore.addToQueue(song(7));
+    await goOffline(2, 4, 6);
+    playerStore.reconcileOfflineQueue();
+    expect(audio.play).toHaveBeenCalledTimes(1);
+    expect(playerStore.currentSong?.id).toBe(2);
+    expect(playerStore.upNextAdded).toBe(1);
+    expect(playerStore.restoreRemovedFromQueue(removed!)).toBe(false);
+    expect(playerStore.restoreAddedToQueue([song(5), song(7)])).toBe(false);
+    playerStore.toggleShuffle();
+    expect(playerStore.upNext.map((s) => s.id)).toEqual([6, 4]);
+  });
+
+  it('advances while playing, cues while paused and stops when the last download disappears', async () => {
+    const { playerStore, audio } = await loadPlayer();
+    await playerStore.startQueue([song(1), song(2), song(3), song(4)]);
+    await goOffline(3, 4);
+    playerStore.reconcileOfflineQueue();
+    expect(playerStore.currentSong?.id).toBe(3);
+    expect(audio.paused).toBe(false);
+    playerStore.pause();
+    await goOffline(4);
+    playerStore.reconcileOfflineQueue();
+    expect(playerStore.currentSong?.id).toBe(4);
+    expect(audio.paused).toBe(true);
+    await goOffline();
+    playerStore.reconcileOfflineQueue();
+    expect(playerStore.currentSong).toBeNull();
+    expect(playerStore.upNext).toEqual([]);
+  });
+});
+
 describe('audio session', () => {
   it('is left alone at boot and declared as playback on the first play intent', async () => {
     const { playerStore } = await loadPlayer();
@@ -763,6 +873,23 @@ describe('surviving a reload', () => {
 
   const library = (size: number) => Array.from({ length: size }, (_, i) => song(i + 1));
   const smallEntry = () => JSON.parse(stored.get(SMALL_ENTRY)!) as Record<string, unknown>;
+
+  it('flushes both entries before handoff and never restores a missing track or its position offline', async () => {
+    const { playerStore, audio } = await boot();
+    await playerStore.startQueue(library(5), 1);
+    playerStore.pause();
+    audio.currentTime = 37;
+    playerStore.saveForHandoff();
+    expect(writes).toEqual([QUEUE_ENTRY, SMALL_ENTRY]);
+    expect(smallEntry()).toMatchObject({ queueIndex: 1, position: 37 });
+    vi.resetModules();
+    await goOffline(1, 3, 5);
+    const after = await boot();
+    expect(after.playerStore.currentSong?.id).toBe(3);
+    expect(after.audio.currentTime).toBe(0);
+    expect(after.audio.paused).toBe(true);
+    expect(after.playerStore.upNext.map((s) => s.id)).toEqual([5]);
+  });
 
   it('keeps the songs added to the queue, and still knows them for Shuffle', async () => {
     const { playerStore } = await boot();

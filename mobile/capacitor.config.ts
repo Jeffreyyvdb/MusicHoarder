@@ -18,7 +18,7 @@ const config: CapacitorConfig = {
   appId: 'com.musichoarder.app',
   appName: 'MusicHoarder',
   // The page that asks for a server, and says when it cannot be reached (see www/index.html).
-  webDir: 'www',
+  webDir: 'dist',
   appendUserAgent: 'MusicHoarderApp',
   zoomEnabled: true,
   ios: {

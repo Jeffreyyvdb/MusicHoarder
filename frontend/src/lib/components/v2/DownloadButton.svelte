@@ -24,6 +24,7 @@
   } from '#lib/download-status.ts';
   import { formatBytesShort } from '#lib/formatters.ts';
   import type { DownloadCollection } from '#lib/native/downloads.ts';
+  import { offlineStore } from '#lib/stores/offline.svelte.ts';
   import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
 
   // Keeps an album, a playlist or the favourites on the phone. One button for the whole life of a
@@ -164,7 +165,7 @@
   }
 </script>
 
-{#if downloadsStore.available && songs.length > 0}
+{#if downloadsStore.available && !offlineStore.active && songs.length > 0}
   <Button
     variant={status.kind === 'ready' ? 'tinted' : 'gray'}
     size="icon-lg"

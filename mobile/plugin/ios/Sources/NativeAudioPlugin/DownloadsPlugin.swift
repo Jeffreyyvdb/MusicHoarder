@@ -15,6 +15,11 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin {
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "open", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "library", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "saveOfflineLibrary", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "offlineLibrary", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "clearOfflineLibrary", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "syncOfflineMedia", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "offlineMedia", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "keep", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "removeCollection", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "removeSong", returnType: CAPPluginReturnPromise),
@@ -61,7 +66,7 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin {
     private func giveUpOnFirstPage() {
         guard let webView = bridge?.webView, webView.isLoading,
               webView.backForwardList.currentItem == nil else { return }
-        guard DownloadCenter.shared.hasReadySongs(forServerOrigin: bridge?.config.serverURL) else { return }
+        guard DownloadCenter.shared.hasOfflineContent(forServerOrigin: bridge?.config.serverURL) else { return }
         webView.stopLoading()
     }
 
@@ -88,8 +93,9 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin {
     /// `owner`: the server and the account signed in to it. Its downloads are the ones every other
     /// call is about, until another account is opened.
     @objc func open(_ call: CAPPluginCall) {
-        guard let owner = call.getString("owner"), !owner.isEmpty else {
-            call.reject("An owner is needed.")
+        guard let owner = call.getString("owner"),
+              DownloadStore.owner(owner, matchesServerOrigin: bridge?.config.serverURL) else {
+            call.reject("An owner on this server is needed.")
             return
         }
         let compact = call.getBool("compact") ?? false
@@ -112,6 +118,63 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin {
                 : .empty(version: snapshot.version)
             let payload = Self.libraryPayload(from: effective, compact: compact, portablePath: portablePath)
             DispatchQueue.main.async {
+                call.resolve(payload)
+            }
+        }
+    }
+
+    @objc func saveOfflineLibrary(_ call: CAPPluginCall) {
+        guard let json = call.getString("json"), !json.isEmpty else { return call.reject("A snapshot is needed.") }
+        changeOfflineData(call, .save(json))
+    }
+
+    @objc func clearOfflineLibrary(_ call: CAPPluginCall) {
+        changeOfflineData(call, .clear)
+    }
+
+    @objc func syncOfflineMedia(_ call: CAPPluginCall) {
+        guard let lyrics = call.getBool("lyrics"), let videos = call.getBool("videos") else {
+            return call.reject("Both media preferences are needed.")
+        }
+        changeOfflineData(call, .sync(lyrics: lyrics, videos: videos))
+    }
+
+    private func changeOfflineData(_ call: CAPPluginCall, _ change: DownloadCenter.OfflineChange) {
+        guard let owner = call.getString("owner"), !owner.isEmpty else { return call.reject("An owner is needed.") }
+        DownloadCenter.shared.changeOfflineData(change, owner: owner, serverURL: bridge?.config.serverURL) { result in
+            DispatchQueue.main.async {
+                switch result {
+                case .success: call.resolve()
+                case .failure(let error):
+                    let code = DownloadStore.isOutOfSpaceError(error) ? "space" : nil
+                    call.reject(error.localizedDescription, code, error)
+                }
+            }
+        }
+    }
+
+    @objc func offlineLibrary(_ call: CAPPluginCall) {
+        DownloadCenter.shared.offlineLibrary(serverURL: bridge?.config.serverURL) { snapshot in
+            DispatchQueue.main.async {
+                guard let snapshot else { return call.resolve([:]) }
+                call.resolve(["owner": snapshot.owner, "json": snapshot.json])
+            }
+        }
+    }
+
+    @objc func offlineMedia(_ call: CAPPluginCall) {
+        guard let owner = call.getString("owner"), let id = call.getInt("id") else {
+            return call.reject("An owner and song are needed.")
+        }
+        let portablePath = makePortablePathResolver()
+        DownloadCenter.shared.offlineMedia(owner: owner, serverURL: bridge?.config.serverURL, id: id) { media in
+            DispatchQueue.main.async {
+                var payload: JSObject = [:]
+                if let lyrics = media?.lyrics { payload["lyrics"] = lyrics }
+                if let video = media?.video, let stream = portablePath(video.file) {
+                    payload["video"] = video.json
+                    payload["stream"] = stream
+                }
                 call.resolve(payload)
             }
         }
@@ -221,7 +284,7 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin {
         compact: Bool = false,
         portablePath: (URL) -> String? = { _ in nil }
     ) -> JSObject {
-        guard snapshot.owner != nil else {
+        guard let owner = snapshot.owner else {
             return [
                 "songs": JSArray(),
                 "collections": JSArray(),
@@ -266,13 +329,15 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin {
             if let cover = cover(collection.artwork) { entry["cover"] = cover }
             return entry
         }
-        return [
+        var payload: JSObject = [
             "songs": songs,
             "collections": collections,
             "bytes": Double(snapshot.readyBytes),
             "waitsForWifi": snapshot.waitsForWifi,
             "version": snapshot.version
         ]
+        if !compact { payload["owner"] = owner }
+        return payload
     }
 
     /// Assembles the O(K) delta payload emitted on `"changed"`. Safe to run off `DispatchQueue.main`.
