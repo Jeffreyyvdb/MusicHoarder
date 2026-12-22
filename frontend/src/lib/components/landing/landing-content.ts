@@ -3,8 +3,8 @@
  *
  * The page shows the real app through screenshots of a real library (`static/screenshots/`, the
  * same files the README embeds), so the only data here is copy. Every fact about the system —
- * providers, ports, the pipeline, what is optional — must stay true to the README and
- * docker-compose.yml; when a feature changes there, change it here too.
+ * providers, ports, the pipeline, what is optional — must stay true to the README,
+ * docs/SELF_HOSTING.md and docker-compose.yml; when a feature changes there, change it here too.
  *
  * ── Design contract for every landing section (keep them visually coherent) ───────────────────
  *  • The app's own language: Apple's system palette on the app tokens, the iOS text styles, glass
@@ -153,7 +153,7 @@ export const growFeatures: readonly Feature[] = [
   {
     icon: Compass,
     title: 'Discover',
-    body: 'Browse editorial and chart playlists by genre, or paste a playlist link, and subscribe so new tracks are wishlisted as they appear.'
+    body: 'Browse Spotify’s own playlists, or paste a playlist link, and subscribe so new tracks are wishlisted as they appear.'
   },
   {
     icon: Music2,

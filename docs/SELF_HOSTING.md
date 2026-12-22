@@ -214,6 +214,19 @@ web form:
    container can read/write (see Troubleshooting).
 5. Deploy.
 
+### Advanced API settings
+
+The API reads these settings from its own environment. The compose file does not pass them through,
+so add them under `environment:` on the API service to change them.
+
+| Variable | Default | Purpose |
+|----------|:-------:|---------|
+| `MusicEnricher__AutoStartPipeline` | `true` | Runs the processing steps (fingerprint, match, build) automatically. With `false`, files are still indexed, and you start the heavy steps by hand. |
+| `MusicEnricher__SmbConcurrency` | `8` | How many files the API reads from the source share at once. |
+| `MusicEnricher__EnrichmentWorkerConcurrency` | `6` | How many songs are matched at once. |
+| `MusicEnricher__EnableAppleMusicLyrics` | `true` | Asks Apple Music for synced lyrics when LRCLIB has none, through the unofficial third-party Paxsenix proxy. The iTunes search receives the song's title and artist, and Paxsenix receives only the Apple catalog ID. |
+| `MusicEnricher__EnableGeniusLyrics` | `false` | Falls back to Genius's plain lyrics. Genius refuses datacenter addresses, so turn it on only where the server reaches genius.com. |
+
 ## Optional integrations
 
 Runtime integrations (AcoustID, Resend, AI quality grading, AI lyrics transcription and
@@ -380,5 +393,5 @@ docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 
 ## See also
 
-- Maintainer release/CI pipeline and zero-downtime (Docker Swarm) notes: the
-  [Deployment (CI/CD)](../README.md#deployment-cicd) section of the README.
+- Maintainer release pipeline and zero-downtime (Docker Swarm) notes:
+  [Releases and deployment](../CONTRIBUTING.md#releases-and-deployment) in `CONTRIBUTING.md`.
