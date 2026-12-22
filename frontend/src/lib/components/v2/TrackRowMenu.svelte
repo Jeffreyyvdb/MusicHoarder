@@ -13,6 +13,7 @@
     ListPlus,
     ListStart,
     Mic2,
+    Pencil,
     Play,
     Share,
     Trash2
@@ -113,6 +114,11 @@
     reportOpen = true;
   }
 
+  let editOpen = $state(false);
+  function openEdit() {
+    editOpen = true;
+  }
+
   let removeDownloadMounted = $state(false);
   let removeDownloadOpen = $state(false);
   function openRemoveDownload() {
@@ -186,6 +192,13 @@
       library.push({ label: 'Go to artist', icon: Mic2, run: () => void goto(artistHref) });
     }
     const about: RowAction[] = [{ label: 'Song info', icon: Info, run: songInfo }];
+    if (admin) {
+      about.push({
+        label: 'Edit tags…',
+        icon: Pencil,
+        run: openEdit
+      });
+    }
     if (canShare) {
       about.push({
         label: 'Share…',
@@ -260,3 +273,29 @@
     <ReportDownloadSheetView bind:open={reportOpen} songId={song.id} label={title} />
   {/snippet}
 </LazyOverlay>
+
+{#if admin}
+  <LazyOverlay
+    active={editOpen}
+    load={() => import('#lib/components/v2/EditTrackSheet.svelte')}
+    onError={() => (editOpen = false)}
+  >
+    {#snippet children(EditTrackSheetView)}
+      <EditTrackSheetView
+        bind:open={editOpen}
+        songId={song.id}
+        initial={{
+          title: song.title,
+          artist: song.artist,
+          albumArtist: song.albumArtist,
+          album: song.album,
+          year: song.year,
+          trackNumber: song.trackNumber,
+          genre: song.genre,
+          destinationPath: song.destinationPath,
+          fileName: song.fileName
+        }}
+      />
+    {/snippet}
+  </LazyOverlay>
+{/if}
