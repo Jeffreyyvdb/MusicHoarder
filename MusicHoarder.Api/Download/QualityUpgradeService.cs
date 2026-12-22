@@ -99,6 +99,18 @@ public class QualityUpgradeService(
             return true;
         }
 
+        // A provider that is down (or locked out of its service) is skipped, not failed: whatever the
+        // ones after it say, the request ends Deferred so the auto-sweep offers the song again after a
+        // short wait instead of the long cooldown.
+        string? unavailableProvider = null;
+        void EndWithoutFile(UpgradeRequestStatus status, string reason)
+        {
+            if (unavailableProvider is null)
+                request.MarkTerminal(status, reason);
+            else
+                request.MarkTerminal(UpgradeRequestStatus.Deferred, $"{unavailableProvider} unavailable: {reason}");
+        }
+
         try
         {
             request.MarkSearching();
@@ -109,7 +121,6 @@ public class QualityUpgradeService(
                 stagingDir, song.SpotifyId);
 
             string? lastError = null;
-            string? unavailableProvider = null;
             foreach (var provider in providers)
             {
                 ct.ThrowIfCancellationRequested();
@@ -138,8 +149,6 @@ public class QualityUpgradeService(
                 }
 
                 lastError = result.Error;
-                // An unreachable provider (down / mid-redeploy) is skipped, not failed: the request
-                // ends Deferred so the auto-sweep offers the song to it again after a short wait.
                 if (result.Unavailable)
                 {
                     unavailableProvider ??= provider.Name;
@@ -150,16 +159,13 @@ public class QualityUpgradeService(
                 // cooldown governs retries.
                 if (!result.NotFound)
                 {
-                    request.MarkTerminal(UpgradeRequestStatus.Failed, result.Error ?? $"{provider.Name} error");
+                    EndWithoutFile(UpgradeRequestStatus.Failed, result.Error ?? $"{provider.Name} error");
                     await db.SaveChangesAsync(ct);
                     return true;
                 }
             }
 
-            if (unavailableProvider is not null)
-                request.MarkTerminal(UpgradeRequestStatus.Deferred, $"{unavailableProvider} unavailable: {lastError ?? "unreachable"}");
-            else
-                request.MarkTerminal(UpgradeRequestStatus.NotFound, lastError ?? "no better copy found in any provider");
+            EndWithoutFile(UpgradeRequestStatus.NotFound, lastError ?? "no better copy found in any provider");
             await db.SaveChangesAsync(ct);
         }
         catch (OperationCanceledException)
@@ -169,7 +175,7 @@ public class QualityUpgradeService(
         catch (Exception ex)
         {
             logger.LogWarning(ex, "Upgrade request {RequestId} failed", requestId);
-            request.MarkTerminal(UpgradeRequestStatus.Failed, ex.Message);
+            EndWithoutFile(UpgradeRequestStatus.Failed, ex.Message);
             await db.SaveChangesAsync(CancellationToken.None);
         }
 

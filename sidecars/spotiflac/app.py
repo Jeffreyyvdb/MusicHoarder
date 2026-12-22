@@ -14,6 +14,8 @@ Contract (must match StreamingFlacSidecarClient.cs):
                     503 {"status":"unhealthy","providers":[],"error":"..."}
   POST /acquire  -> {"status":"ok","file":"<abs path>","provider":"tidal"}
                     {"status":"not_found","error":"no lossless source"}   # C# maps -> Missing (fall through)
+                    {"status":"unavailable","error":"..."}                # C# maps -> ProviderUnavailable (fall
+                                                                          # through, offer the track again later)
                     {"status":"error","error":"..."}                      # C# maps -> Failed (stop the chain)
 
 Opt-in and off by default — see README.md. Although the only caller is MusicHoarder's own API (which
@@ -36,7 +38,7 @@ import tempfile
 import threading
 import time
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import httpx
@@ -130,6 +132,24 @@ _UPSTREAM_OR_INFRA_RE = re.compile(
     r")",
     re.IGNORECASE,
 )
+
+# The gateway in front of the providers refused or lost our signed session (its bot check failed, or
+# mornye is pausing before the next verification). It holds for every track, and nothing was tried
+# against this one. Kept to phrases that cannot be a track or artist name ("Turnstile" is a band).
+_SESSION_FAILURE_RE = re.compile(
+    r"(?:"
+    r"verification\s+paused|\bverif(?:y|ication)[_\s]+required\b"
+    r"|turnstile\s+(?:token|challenge)|cloudflare\s+challenge|just\s+a\s+moment\s*(?:\.{3}|…)"
+    r"|signed\s+session|\bsession\.signedfetch\b|/v2/bootstrap\b"
+    r")",
+    re.IGNORECASE,
+)
+_SESSION_ERROR = "provider session unavailable"
+
+# True from an acquire that failed on the gateway session until one succeeds through the gateway. The
+# status page /health probes stays green when the gateway refuses only this server. Process memory is
+# enough: sessions are only ever obtained here, and the first acquire after a restart sets it again.
+_gateway_session_broken = False
 
 # Affirmative indicators that a healthy provider searched for the track and confirmed it (or the
 # requested lossless tier) does not exist in its catalog.
@@ -421,9 +441,10 @@ async def health():
     Returns HTTP 200 with ``{"status": "ok", "providers": [...]}`` when at least one lossless
     provider is healthy, and HTTP 503 with ``{"status": "unhealthy", "providers": [], ...}`` when
     zero providers are working so MusicHoarder and operators can distinguish a working provider
-    pool from an upstream outage or broken extension setup.
+    pool from an upstream outage or broken extension setup. Providers behind the gateway count as
+    unhealthy while its session is broken, even when the gateway itself answers.
     """
-    snapshot = await _health_snapshot()
+    snapshot = _with_session_state(await _health_snapshot())
     if snapshot.providers:
         body: dict[str, Any] = {"status": "ok", "providers": list(snapshot.providers)}
         if snapshot.unhealthy_providers:
@@ -438,6 +459,20 @@ async def health():
     if snapshot.unhealthy_providers:
         body["unhealthy_providers"] = dict(snapshot.unhealthy_providers)
     return JSONResponse(status_code=503, content=body)
+
+
+def _with_session_state(snapshot: _HealthSnapshot) -> _HealthSnapshot:
+    """Applied on top of the cached probe, so a session outage shows at once."""
+    if not _gateway_session_broken:
+        return snapshot
+    blocked = [svc for svc in snapshot.providers if _custom_endpoint_for(svc) is None]
+    working = [svc for svc in snapshot.providers if svc not in blocked]
+    return replace(
+        snapshot,
+        providers=working,
+        unhealthy_providers={**snapshot.unhealthy_providers, **{svc: "session unavailable" for svc in blocked}},
+        error=snapshot.error if working or not blocked else _SESSION_ERROR,
+    )
 
 
 async def _health_snapshot() -> _HealthSnapshot:
@@ -616,6 +651,8 @@ async def acquire(req: AcquireRequest):
     Acquire one Spotify track as a single lossless FLAC named ``{filename_stem}.flac`` inside the
     request's output_dir, which must resolve within the staging root.
     """
+    global _gateway_session_broken
+
     canonical_url = _canonical_spotify_track_url(req.spotify_url)
     if canonical_url is None:
         logger.warning("rejected invalid spotify url (%r)", _redact_urls(req.spotify_url))
@@ -647,23 +684,30 @@ async def acquire(req: AcquireRequest):
         return {"status": "error", "error": "acquisition failed"}
 
     if outcome.ok and await run_in_threadpool(_is_nonempty_file, output_path):
+        provider = outcome.provider or services[0]
+        if _custom_endpoint_for(provider) is None:
+            _gateway_session_broken = False
         return {
             "status": "ok",
             "file": output_path,
-            "provider": outcome.provider or services[0],
+            "provider": provider,
         }
 
-    return _classify_acquire_failure(canonical_url, outcome)
+    result = _classify_acquire_failure(canonical_url, outcome)
+    if result["status"] == "unavailable":
+        _gateway_session_broken = True
+    return result
 
 
 def _classify_acquire_failure(spotify_url: str, outcome: _AcquireOutcome) -> dict[str, str]:
     """
-    Map a failed _AcquireOutcome to ``not_found`` or ``error``.
+    Map a failed _AcquireOutcome to ``unavailable``, ``not_found`` or ``error``.
 
-    Defaults to ``error`` unless there is affirmative evidence that the track (or lossless tier)
-    does not exist on every attempted provider and no provider suffered an upstream outage, auth,
-    config, session, or transport failure. Never leaks raw exception text in the HTTP response and
-    redacts URLs before logging.
+    ``unavailable`` wins over the other two: when a provider had no gateway session, that provider was
+    never asked for the track, whatever another one said about it. Otherwise defaults to ``error``
+    unless there is affirmative evidence that the track (or lossless tier) does not exist on every
+    attempted provider and no provider suffered an upstream outage, auth, config, or transport failure.
+    Never leaks raw exception text in the HTTP response and redacts URLs before logging.
     """
     safe_url = _redact_urls(spotify_url)
 
@@ -672,6 +716,14 @@ def _classify_acquire_failure(spotify_url: str, outcome: _AcquireOutcome) -> dic
         return {"status": "error", "error": "no lossless providers available"}
 
     summary = "; ".join(f"{f.provider}: {_redact_urls(f.reason)}" for f in outcome.failures)
+
+    session_failure = any(_SESSION_FAILURE_RE.search(f.reason) for f in outcome.failures) or bool(
+        outcome.unexpected_error and _SESSION_FAILURE_RE.search(outcome.unexpected_error)
+    )
+    if session_failure:
+        detail = summary or _redact_urls(outcome.unexpected_error or "")
+        logger.warning("acquire failed for %s: %s (%s)", safe_url, _SESSION_ERROR, detail)
+        return {"status": "unavailable", "error": _SESSION_ERROR}
 
     # Check any recorded provider failures BEFORE accepting a track_not_found_exception, so an
     # earlier provider outage (e.g. Qobuz 503) is never masked by a later TRACK_NOT_FOUND.

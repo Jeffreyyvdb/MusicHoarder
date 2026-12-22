@@ -863,8 +863,8 @@ public class MusicEnricherOptions
     /// <summary>
     /// Ordered download-provider chain, e.g. <c>["spotiflac", "slskd", "yt-dlp"]</c>. Each track tries
     /// providers in order, falling through to the next when the current one reports "not found" or is
-    /// unreachable (down / mid-redeploy — the item then remembers the skipped provider so the upgrade
-    /// sweep offers the song to it again later). A real transient error from a reachable provider stops
+    /// unreachable (down, mid-redeploy or locked out of its service — the item then remembers the skipped
+    /// provider so the upgrade sweep offers the song to it again later). A real transient error from a reachable provider stops
     /// the chain so a flaky provider doesn't silently burn the fallback's quota; the item goes Failed
     /// and is retried with backoff (<see cref="WishlistDownloadRetryBaseMinutes"/> /
     /// <see cref="WishlistDownloadMaxAttempts"/>). Empty falls back to the single
@@ -923,7 +923,8 @@ public class MusicEnricherOptions
     /// <summary>
     /// Base delay in minutes before a Failed wishlist item is retried automatically. Doubles per
     /// attempt (30m, 1h, 2h, 4h, …) and is capped at 24 hours; an item whose only problem was an
-    /// unreachable provider waits exactly one base delay.
+    /// unreachable provider waits exactly one base delay, or the wait before the last counted attempt
+    /// when a provider after the unreachable one failed.
     /// </summary>
     [Range(1, 1440)]
     public int WishlistDownloadRetryBaseMinutes { get; set; } = 30;
@@ -1377,7 +1378,7 @@ public class MusicEnricherOptions
 
     /// <summary>
     /// Hours to wait before re-attempting a song whose last upgrade request was <em>deferred</em>: the
-    /// chain ended only because a provider was unreachable, so nothing was actually searched. Kept far
+    /// chain ended without a file while a provider was unreachable, so that one never searched. Kept far
     /// shorter than <see cref="QualityUpgradeCooldownDays"/>, which governs "looked and found nothing".
     /// </summary>
     [Range(1, 720)]
