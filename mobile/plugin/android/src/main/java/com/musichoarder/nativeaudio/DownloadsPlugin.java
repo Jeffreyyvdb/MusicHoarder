@@ -257,6 +257,14 @@ public class DownloadsPlugin extends Plugin {
         DownloadCenter.get(getContext()).retryFailed(finish(call, compact, resolver));
     }
 
+    /** The room left on the phone, for the page to show before a long download. Mirrors iOS. */
+    @PluginMethod
+    public void storage(PluginCall call) {
+        JSObject payload = new JSObject();
+        payload.put("freeBytes", getContext().getNoBackupFilesDir().getUsableSpace());
+        call.resolve(payload);
+    }
+
     // Payload builders & helpers
 
     interface PortablePathResolver {

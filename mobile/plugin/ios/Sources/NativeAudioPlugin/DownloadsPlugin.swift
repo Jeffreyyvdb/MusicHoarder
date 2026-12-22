@@ -25,7 +25,8 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "removeSong", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "removeAll", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "openOffline", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "retryFailed", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "retryFailed", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "storage", returnType: CAPPluginReturnPromise)
     ]
 
     /// How long the first page gets to answer before the downloads are offered instead. With no
@@ -245,6 +246,18 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin {
         let portablePath = makePortablePathResolver()
         DownloadCenter.shared.retryFailed { result in
             Self.finish(call, with: result, compact: compact, portablePath: portablePath)
+        }
+    }
+
+    /// The room left on the phone, for the page to show before a long download. No `freeBytes`
+    /// when iOS does not say.
+    @objc func storage(_ call: CAPPluginCall) {
+        payloadQueue.async {
+            let free = DownloadCenter.freeBytes()
+            DispatchQueue.main.async {
+                guard let free else { return call.resolve([:]) }
+                call.resolve(["freeBytes": Double(free)])
+            }
         }
     }
 

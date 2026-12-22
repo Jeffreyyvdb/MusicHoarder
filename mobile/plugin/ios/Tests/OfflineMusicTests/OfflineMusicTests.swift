@@ -587,6 +587,36 @@ final class OfflineMusicTests: XCTestCase {
         XCTAssertFalse(DownloadStore.isOutOfSpaceError(missingFile))
     }
 
+    func testAFileErrorOnlyMeansAFullPhoneWhenThereIsNoRoom() {
+        let noSpace = NSError(domain: NSPOSIXErrorDomain, code: Int(ENOSPC))
+        let plenty: Int64 = 149_000_000_000
+        for error in [URLError(.cannotWriteToFile), URLError(.cannotCreateFile), noSpace] as [Error] {
+            XCTAssertTrue(DownloadSpace.isSaveError(error))
+            XCTAssertFalse(DownloadSpace.isFull(after: error, freeBytes: plenty))
+            XCTAssertTrue(DownloadSpace.isFull(after: error, freeBytes: 1_000_000))
+        }
+        XCTAssertFalse(DownloadSpace.isSaveError(URLError(.networkConnectionLost)))
+        // iOS did not say how much is left.
+        XCTAssertTrue(DownloadSpace.isFull(after: noSpace, freeBytes: nil))
+        XCTAssertFalse(DownloadSpace.isFull(after: URLError(.cannotWriteToFile), freeBytes: nil))
+    }
+
+    func testLeftoversOfFailedTransfersAreRemovedAndNothingElse() throws {
+        let folder = parent.appendingPathComponent("com.apple.nsurlsessiond/Downloads/com.example.app")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let leftover = folder.appendingPathComponent("CFNetworkDownload_abc123.tmp")
+        let other = folder.appendingPathComponent("notes.txt")
+        let outside = parent.appendingPathComponent("CFNetworkDownload_def456.tmp")
+        for file in [leftover, other, outside] { try Data("x".utf8).write(to: file) }
+
+        XCTAssertEqual(DownloadSpace.removeLeftovers(inCaches: parent), 1)
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: leftover.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: other.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: outside.path))
+        XCTAssertEqual(DownloadSpace.removeLeftovers(inCaches: parent.appendingPathComponent("none")), 0)
+    }
+
     func testRemoveCollectionDeletesFilesBeforeSavingAndFallsBackOnAtomicOutOfSpace() throws {
         let cover = "https://music.example.com/cover/delete-collection"
         var failAtomicWithOutOfSpace = false

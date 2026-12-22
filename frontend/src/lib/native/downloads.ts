@@ -33,7 +33,7 @@ export interface DownloadCollection {
 }
 
 export type DownloadState = 'waiting' | 'ready' | 'failed';
-const FAILURES = ['space', 'auth', 'gone', 'server', 'network'] as const;
+const FAILURES = ['space', 'device', 'auth', 'gone', 'server', 'network'] as const;
 export type DownloadFailure = (typeof FAILURES)[number];
 
 /** Synthetic collection id where songs downloaded one by one are kept together. */
@@ -101,6 +101,16 @@ export function canOpenOfflineDownloads(): boolean {
 /** Whether this build's `Downloads` plugin supports `retryFailed`; an older one never answers it. */
 export function canRetryFailedDownloads(): boolean {
   return hasMethod('Downloads', 'retryFailed');
+}
+
+/** The room left on the phone in bytes, or null when the app does not say (a build before `storage`). */
+export async function freeDeviceBytes(): Promise<number | null> {
+  if (!hasMethod('Downloads', 'storage')) return null;
+  const answer = await downloadsPlugin()
+    ?.call('storage')
+    .catch(() => null);
+  const { freeBytes } = (answer ?? {}) as Record<string, unknown>;
+  return typeof freeBytes === 'number' && freeBytes >= 0 ? freeBytes : null;
 }
 
 /**
