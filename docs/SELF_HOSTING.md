@@ -38,7 +38,7 @@ below), and start the stack once:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Jeffreyyvdb/MusicHoarder/main/.env.example -o .env
-nano .env   # set POSTGRES_PASSWORD, MUSIC_SOURCE_PATH, MUSIC_DESTINATION_PATH, OWNER_EMAIL, PUBLIC_BASE_URL
+nano .env   # set POSTGRES_PASSWORD, MUSIC_SOURCE_PATH, MUSIC_DESTINATION_PATH, PUBLIC_BASE_URL
 docker compose up -d
 ```
 
@@ -100,7 +100,7 @@ Nothing is strictly required for a localhost trial — every value defaults. The
 | `POSTGRES_PASSWORD` | `musichoarder-dev` | Password for the bundled Postgres. Trial default is OK only because Postgres isn't published on the host; use a long random string for real installs. |
 | `MUSIC_SOURCE_PATH` | `./music-source` | Host path to your existing library. Mounted **read-only**; never modified. |
 | `MUSIC_DESTINATION_PATH` | `./music-destination` | Host path where the cleaned, organized copy is written. |
-| `OWNER_EMAIL` | `owner@musichoarder.local` | Optional initial admin email. You can claim any email during browser first-run setup; setting a custom value here overrides it on restart. |
+| `OWNER_EMAIL` | `owner@musichoarder.local` | Leave it unset to create the admin account in the browser. Setting it turns that screen off: the first sign-in for this address is then a magic link. It also replaces the admin email on restart. |
 | `PUBLIC_BASE_URL` | `http://localhost:3000` | The external URL you reach the app at (used for magic links + Spotify redirects). Set for LAN/proxy access. |
 
 #### Optional server and stack features
@@ -165,6 +165,9 @@ any value saved in the database.
 
 On a fresh deployment, MusicHoarder opens directly to a browser-based **Create admin account**
 screen — no Resend API key or terminal log access is required:
+
+> Whoever opens this screen first becomes the admin. On an instance the internet can reach, create
+> the account before you expose it, or set `OWNER_EMAIL`, which turns the screen off.
 
 1. Open the frontend (`http://<host-ip>:3000` or your reverse-proxy URL).
 2. Enter your admin email, an optional display name, and a local password (at least 12 characters).

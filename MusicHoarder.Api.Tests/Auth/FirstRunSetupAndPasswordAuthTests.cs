@@ -23,6 +23,20 @@ public class FirstRunSetupAndPasswordAuthTests
     }
 
     [Fact]
+    public async Task A_stranger_cannot_claim_an_instance_whose_owner_email_is_configured()
+    {
+        var (svc, ctx) = MakeService(ownerEmail: "owner@example.com");
+
+        Assert.False((await svc.GetSetupStatusAsync(default)).SetupRequired);
+        var result = await svc.CompleteInitialSetupAsync(
+            "stranger@example.com", null, "a long enough password", null, null, default);
+
+        Assert.Equal(InitialSetupStatus.AlreadyCompleted, result.Status);
+        await using var db = ctx();
+        Assert.Null((await db.Users.SingleAsync(u => u.Id == WellKnownUsers.OwnerId)).PasswordHash);
+    }
+
+    [Fact]
     public async Task SetupStatus_is_not_required_when_owner_has_prior_login()
     {
         var (svc, ctx) = MakeService();
@@ -278,7 +292,7 @@ public class FirstRunSetupAndPasswordAuthTests
         }
     }
 
-    private static (AuthService Service, Func<MusicHoarderDbContext> NewContext) MakeService(int maxFailedAttempts = 5)
+    private static (AuthService Service, Func<MusicHoarderDbContext> NewContext) MakeService(int maxFailedAttempts = 5, string ownerEmail = WellKnownUsers.OwnerDefaultEmail)
     {
         var dbName = Guid.NewGuid().ToString("N");
         var services = new ServiceCollection();
@@ -310,7 +324,7 @@ public class FirstRunSetupAndPasswordAuthTests
 
         var options = new AuthOptions
         {
-            OwnerEmail = WellKnownUsers.OwnerDefaultEmail,
+            OwnerEmail = ownerEmail,
             DemoUserEmail = "demo@musichoarder.local",
             PasswordLoginMaxFailedAttempts = maxFailedAttempts,
             PasswordLoginLockoutWindowMinutes = 15,

@@ -760,8 +760,15 @@ public sealed class AuthService : IAuthService
         return new PasswordLoginResult(PasswordLoginStatus.Succeeded, session);
     }
 
-    private static async Task<bool> IsSetupRequiredAsync(MusicHoarderDbContext db, User? owner, CancellationToken ct)
+    private async Task<bool> IsSetupRequiredAsync(MusicHoarderDbContext db, User? owner, CancellationToken ct)
     {
+        // A configured owner address says whose instance this is. That person signs in by magic link;
+        // without this check, the first stranger to open a public instance could claim it.
+        var configured = _options.CurrentValue.OwnerEmail?.Trim();
+        if (!string.IsNullOrEmpty(configured)
+            && !string.Equals(configured, WellKnownUsers.OwnerDefaultEmail, StringComparison.OrdinalIgnoreCase))
+            return false;
+
         if (owner is null || owner.IsDisabled)
             return false;
         if (owner.LastLoginAtUtc is not null || !string.IsNullOrEmpty(owner.PasswordHash))
