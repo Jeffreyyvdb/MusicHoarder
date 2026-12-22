@@ -22,8 +22,10 @@
   import { toast } from 'svelte-sonner';
   import { cn } from '#lib/utils.ts';
   import InboxDecisionBar from './InboxDecisionBar.svelte';
+  import InboxPreviewButton from './InboxPreviewButton.svelte';
   import InboxQueueRow from './InboxQueueRow.svelte';
   import InboxQueueShell from './InboxQueueShell.svelte';
+  import { duplicateMemberToPlayerSong } from './inbox-preview';
   import { coverUrlForSongId } from './song-cover';
   import InboxQueueStates from './InboxQueueStates.svelte';
   import { QueueSelection } from './queue-selection.svelte';
@@ -344,19 +346,22 @@
           footer={memberFooter(m)}
         >
           <div
-            class="after:bg-separator relative px-4 py-2.5 after:absolute after:right-0 after:bottom-0 after:left-4 after:h-(--hairline)"
+            class="after:bg-separator relative flex items-center justify-between gap-3 px-4 py-2.5 after:absolute after:right-0 after:bottom-0 after:left-4 after:h-(--hairline)"
           >
-            <div class="text-body flex items-center gap-2">
-              <span class="min-w-0 truncate">{m.title || m.fileName}</span>
-              {#if m.isPinned}
-                <span class="text-footnote text-muted-foreground inline-flex items-center gap-1">
-                  <Pin class="size-3.5" aria-hidden="true" /> Pinned
-                </span>
-              {/if}
+            <div class="min-w-0 flex-1">
+              <div class="text-body flex items-center gap-2">
+                <span class="min-w-0 truncate">{m.title || m.fileName}</span>
+                {#if m.isPinned}
+                  <span class="text-footnote text-muted-foreground inline-flex items-center gap-1">
+                    <Pin class="size-3.5" aria-hidden="true" /> Pinned
+                  </span>
+                {/if}
+              </div>
+              <div class="text-subheadline text-muted-foreground truncate">
+                {subtitleOf(m) || '—'}
+              </div>
             </div>
-            <div class="text-subheadline text-muted-foreground truncate">
-              {subtitleOf(m) || '—'}
-            </div>
+            <InboxPreviewButton song={duplicateMemberToPlayerSong(m)} compact />
           </div>
           {#each statsOf(m) as stat (stat.l)}
             {#if stat.mono}
@@ -471,16 +476,19 @@
                     >
                   {/if}
                 </div>
-                {#if !keeper}
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    busy={acting}
-                    onclick={() => keep(selectedGroup, m.id)}
-                  >
-                    Keep this one
-                  </Button>
-                {/if}
+                <div class="flex items-center gap-2">
+                  <InboxPreviewButton song={duplicateMemberToPlayerSong(m)} />
+                  {#if !keeper}
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      busy={acting}
+                      onclick={() => keep(selectedGroup, m.id)}
+                    >
+                      Keep this one
+                    </Button>
+                  {/if}
+                </div>
               </div>
               <div class="text-subheadline truncate font-medium">{m.title || m.fileName}</div>
               <div class="text-muted-foreground truncate text-xs">
