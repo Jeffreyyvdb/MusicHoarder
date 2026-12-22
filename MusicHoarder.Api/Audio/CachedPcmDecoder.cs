@@ -69,7 +69,8 @@ public sealed class CachedPcmDecoder : IPcmDecoder, IHostedService, IDisposable
         this.volume = volume;
         this.logger = logger;
         maxBytes = (long)options.Value.StreamDecodeCacheMaxMegabytes << 20;
-        directory = maxBytes == 0 ? null : StreamCacheDirectory.Prepare(options.Value.StreamDecodeCacheDirectory, logger);
+        directory = maxBytes == 0 ? null : StreamCacheDirectory.Prepare(
+            StreamCacheDirectory.Candidates(options.Value.StreamDecodeCacheDirectory), logger);
         if (directory is null && maxBytes > 0)
             logger.LogWarning("No disk directory to cache decoded audio in; every converted stream will hold a decode slot. Set MusicEnricher:StreamDecodeCacheDirectory");
     }
@@ -319,11 +320,13 @@ public sealed class CachedPcmDecoder : IPcmDecoder, IHostedService, IDisposable
         if (directory is null || disposed || Environment.TickCount64 < pausedUntil)
             return false;
 
-        var poolMax = pool == DecodePool.Share ? maxBytes / ShareFraction : maxBytes;
         var poolClaimed = onDisk.Where(e => e.Pool == pool).Sum(e => e.Claimed);
         var claimed = onDisk.Sum(e => e.Claimed);
         var free = (volume.Probe(directory)?.FreeBytes ?? long.MaxValue) - MinFreeBytes
             - onDisk.Where(e => e.Decoding).Sum(e => e.File.Capacity - e.File.Written);
+        // A share of what the cache can really have: on a small disk that is less than its maximum.
+        var usable = free < maxBytes - claimed ? claimed + free : maxBytes;
+        var poolMax = pool == DecodePool.Share ? usable / ShareFraction : maxBytes;
 
         var idle = onDisk.Where(e => e is { Readers: 0, Decoding: false }).OrderBy(e => e.LastUsed).ToList();
         var chosen = new List<Entry>();

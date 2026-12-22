@@ -86,9 +86,11 @@ public sealed class CachedPcmDecoderTests : IDisposable
         }
     }
 
+    /// <summary>A disk with <paramref name="free"/> bytes free, less what the cache has written to it.</summary>
     private sealed class FixedVolume(long free) : IStorageVolumeProbe
     {
-        public VolumeCapacity? Probe(string directoryPath) => new(long.MaxValue, free);
+        public VolumeCapacity? Probe(string directoryPath) => new(
+            long.MaxValue, free - new DirectoryInfo(directoryPath).EnumerateFiles().Sum(f => f.Length));
     }
 
     private CachedPcmDecoder Decoder(IPcmSource source, int maxMegabytes = 100, long? freeBytes = null, TimeSpan? abandonAfter = null) =>
@@ -394,6 +396,33 @@ public sealed class CachedPcmDecoderTests : IDisposable
     }
 
     [Fact]
+    public async Task On_a_small_disk_share_link_visitors_still_leave_the_library_its_part()
+    {
+        // Room for eight songs in all, whatever the configured maximum says.
+        var source = new FakeSource(slots: 1);
+        using var decoder = Decoder(source, freeBytes: CachedPcmDecoder.MinFreeBytes + 16 * Second);
+        var library = Enumerable.Range(0, 6).Select(i => Song($"library{i}.opus")).ToList();
+        foreach (var song in library)
+            await using (var stream = await Open(decoder, source, song))
+                await AssertPlays(stream, 0, 2 * Second);
+
+        var visitors = new List<Stream?>();
+        for (var i = 0; i < 5; i++)
+        {
+            visitors.Add(await Open(decoder, source, Song($"shared{i}.opus"), pool: DecodePool.Share));
+            await AssertPlays(visitors[i], 0, 2 * Second);
+        }
+        var started = source.Started.Count;
+        foreach (var song in library)
+            await using (var stream = await Open(decoder, source, song))
+                await AssertPlays(stream, 0, 2 * Second);
+
+        Assert.Equal(started, source.Started.Count);
+        Assert.Equal(6 + 2, FilesOnDisk);
+        visitors.ForEach(v => v!.Dispose());
+    }
+
+    [Fact]
     public async Task On_a_nearly_full_disk_songs_play_without_being_written_to_it()
     {
         var source = new FakeSource(slots: 1);
@@ -502,8 +531,8 @@ public sealed class CachedPcmDecoderTests : IDisposable
             return;
         try
         {
-            Assert.NotEqual(inMemory, StreamCacheDirectory.Prepare(inMemory, NullLogger.Instance));
-            Assert.Equal(cache.FullName, StreamCacheDirectory.Prepare(cache.FullName, NullLogger.Instance));
+            Assert.Equal(cache.FullName, StreamCacheDirectory.Prepare([inMemory, cache.FullName], NullLogger.Instance));
+            Assert.Null(StreamCacheDirectory.Prepare([inMemory], NullLogger.Instance));
         }
         finally
         {

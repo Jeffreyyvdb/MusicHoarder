@@ -21,7 +21,14 @@ public sealed class ShareStreamDecodePoolTests : IDisposable
     private const int Cap = 4;
     private readonly DirectoryInfo root = Directory.CreateTempSubdirectory("share-decode-pool-");
 
-    public void Dispose() => root.Delete(recursive: true);
+    // Not under the temp directory, which is often in memory and would be passed over.
+    private readonly string cache = Path.Combine(AppContext.BaseDirectory, "decode-cache-tests", Guid.NewGuid().ToString("N"));
+
+    public void Dispose()
+    {
+        root.Delete(recursive: true);
+        Directory.Delete(cache, recursive: true);
+    }
 
     private CachedPcmDecoder StubDecoder()
     {
@@ -38,7 +45,7 @@ public sealed class ShareStreamDecodePoolTests : IDisposable
         {
             FfmpegPath = Path.Combine(root.FullName, "ffmpeg"),
             StreamDecodeConcurrency = Cap,
-            StreamDecodeCacheDirectory = Path.Combine(root.FullName, "cache"),
+            StreamDecodeCacheDirectory = cache,
         });
         return new CachedPcmDecoder(
             new FfmpegPcmDecoder(options, NullLogger<FfmpegPcmDecoder>.Instance),

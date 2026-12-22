@@ -219,9 +219,12 @@ public sealed class FfmpegPcmDecoder(IOptions<MusicEnricherOptions> options, ILo
             using var timeout = new CancellationTokenSource(ProbeTimeout);
             var stdout = process.StandardOutput.ReadToEndAsync(timeout.Token);
             var stderr = process.StandardError.ReadToEndAsync(timeout.Token);
+            string output, errors;
             try
             {
                 await process.WaitForExitAsync(timeout.Token);
+                output = await stdout;
+                errors = await stderr;
             }
             catch (OperationCanceledException)
             {
@@ -229,10 +232,10 @@ public sealed class FfmpegPcmDecoder(IOptions<MusicEnricherOptions> options, ILo
                 logger.LogWarning("ffprobe took too long reading {Path}", LogSanitizer.ForLog(path));
                 return null;
             }
-            var frames = FramesFromProbe(await stdout);
+            var frames = FramesFromProbe(output);
             if (frames is null)
                 logger.LogWarning("ffprobe could not read the length of {Path}: {Errors}",
-                    LogSanitizer.ForLog(path), (await stderr).Trim());
+                    LogSanitizer.ForLog(path), errors.Trim());
             else
             {
                 if (frameCounts.Count > 4096)
@@ -331,6 +334,12 @@ public sealed class FfmpegPcmDecoder(IOptions<MusicEnricherOptions> options, ILo
             slot.Dispose();
             throw new InvalidOperationException(
                 $"ffmpeg not found ('{ffmpeg}'). Put it on PATH or set MusicEnricher:FfmpegPath.", ex);
+        }
+        catch
+        {
+            process.Dispose();
+            slot.Dispose();
+            throw;
         }
         return new DecoderStream(process, preroll * WavStreamResult.BlockAlign, path, logger, slot);
     }

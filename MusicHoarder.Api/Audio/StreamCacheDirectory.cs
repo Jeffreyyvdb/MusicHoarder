@@ -9,17 +9,18 @@ internal static class StreamCacheDirectory
 
     public static string NewFile(string directory) => Path.Combine(directory, $"mh-{Guid.NewGuid():N}.pcm");
 
+    /// <summary><paramref name="configured"/>, else <c>/var/tmp</c>, else the temp directory.</summary>
+    public static string[] Candidates(string configured) => OperatingSystem.IsWindows()
+        ? [configured, Path.Combine(Path.GetTempPath(), "musichoarder-stream-cache")]
+        : [configured, "/var/tmp/musichoarder-stream-cache", Path.Combine(Path.GetTempPath(), "musichoarder-stream-cache")];
+
     /// <summary>
-    /// The first writable directory that is really on disk, emptied of what a killed process left there:
-    /// <paramref name="configured"/>, else <c>/var/tmp</c>, else the temp directory. Null when there is
-    /// none. A directory in memory (tmpfs, which <c>/tmp</c> often is) is passed over: decoded songs are
+    /// The first of <paramref name="candidates"/> that is writable and really on disk, emptied of what a
+    /// killed process left there. Null when there is none. A directory in memory (tmpfs, which <c>/tmp</c> often is) is passed over: decoded songs are
     /// tens of megabytes each and would count against the container's memory limit.
     /// </summary>
-    public static string? Prepare(string configured, ILogger logger)
+    public static string? Prepare(string[] candidates, ILogger logger)
     {
-        string[] candidates = OperatingSystem.IsWindows()
-            ? [configured, Path.Combine(Path.GetTempPath(), "musichoarder-stream-cache")]
-            : [configured, "/var/tmp/musichoarder-stream-cache", Path.Combine(Path.GetTempPath(), "musichoarder-stream-cache")];
         foreach (var candidate in candidates.Where(c => !string.IsNullOrWhiteSpace(c)))
         {
             try
