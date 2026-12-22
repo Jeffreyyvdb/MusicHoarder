@@ -2,11 +2,13 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  accumulatePaletteArtistSummaries,
   buildArtistGroups,
-  buildPaletteArtistSummaries,
+  finalizePaletteArtistSummaries,
   type AlbumSummary,
   type ApiSong,
-  type LibraryPlaylist
+  type LibraryPlaylist,
+  type PaletteArtistSummary
 } from '#lib/api-client.ts';
 import * as match from '#lib/search/match.ts';
 import {
@@ -69,7 +71,13 @@ function makeManualScheduler() {
   return { schedule, runNext, drain, pendingCount };
 }
 
-describe('buildPaletteArtistSummaries', () => {
+function summarizePaletteArtists(songs: readonly ApiSong[]): PaletteArtistSummary[] {
+  const map = new Map<string, PaletteArtistSummary>();
+  accumulatePaletteArtistSummaries(songs, map);
+  return finalizePaletteArtistSummaries(map);
+}
+
+describe('accumulatePaletteArtistSummaries + finalizePaletteArtistSummaries', () => {
   it('matches buildArtistGroups key, label, trackCount, and sort order for single- and multi-artist songs', () => {
     const songs: ApiSong[] = [
       makeSong(1, { artists: '21 Savage; Travis Scott; Metro Boomin', album: 'Heroes & Villains' }),
@@ -92,7 +100,7 @@ describe('buildPaletteArtistSummaries', () => {
       label,
       trackCount
     }));
-    const lightweight = buildPaletteArtistSummaries(songs);
+    const lightweight = summarizePaletteArtists(songs);
 
     expect(lightweight).toEqual(fullGroups);
     expect(lightweight.find((a) => a.label === 'Travis Scott')).toEqual({
@@ -117,7 +125,7 @@ describe('buildPaletteArtistSummaries', () => {
 
     const fullIndex = match.indexForSearch(buildArtistGroups(songs), (a) => [a.label]);
     const caches = createPaletteSearchCaches();
-    const lightIndex = indexPaletteArtists(buildPaletteArtistSummaries(songs), caches.artists);
+    const lightIndex = indexPaletteArtists(summarizePaletteArtists(songs), caches.artists);
 
     const terms = match.searchTerms('alpha');
     expect(match.rankBySearch(lightIndex, terms, 8).map((a) => a.key)).toEqual(
@@ -194,7 +202,7 @@ describe('warmPaletteSearchCache and string-keyed artist cache', () => {
     const songs = Array.from({ length: WARM_SLICE * 2 + 25 }, (_, idx) =>
       makeSong(idx + 1, { artists: `Artist ${idx % 10}` })
     );
-    const expected = buildPaletteArtistSummaries(songs);
+    const expected = summarizePaletteArtists(songs);
     const caches = createPaletteSearchCaches();
     const scheduler = makeManualScheduler();
 
