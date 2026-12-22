@@ -261,7 +261,7 @@ tester.run('no-class-opacity', rules['no-class-opacity'], {
     "const c = 'text-muted-foreground-dim bg-secondary hover:bg-accent';",
     "const c = 'bg-primary/50 text-primary/80 bg-black/40';",
     "const c = 'focus-ring focus-ring-inset focus-ring-destructive focus-visible:ring-ring';",
-    "const c = 'aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 ring-destructive/30';",
+    "const c = 'aria-invalid:border-border-destructive aria-invalid:ring-1 aria-invalid:ring-ring-destructive ring-destructive/30';",
     'const c = `text-foreground ${on}`;'
   ],
   invalid: [
@@ -275,7 +275,13 @@ tester.run('no-class-opacity', rules['no-class-opacity'], {
     { code: "const c = 'focus-visible:ring-destructive/20';", errors: 1 },
     { code: "const c = 'dark:focus-visible:ring-destructive/40';", errors: 1 },
     { code: "const c = 'has-[select:focus-visible]:ring-ring/50';", errors: 1 },
-    { code: "const c = 'focus:ring-ring/[.5]';", errors: 1 }
+    { code: "const c = 'focus:ring-ring/[.5]';", errors: 1 },
+    { code: "const c = 'aria-invalid:border-destructive/50';", errors: 1 },
+    { code: "const c = 'dark:aria-invalid:border-destructive/50!';", errors: 1 },
+    { code: "const c = 'aria-invalid:ring-destructive/20';", errors: 1 },
+    { code: "const c = 'dark:aria-invalid:ring-destructive/40';", errors: 1 },
+    { code: "const c = 'has-[[data-slot][aria-invalid=true]]:ring-destructive/40';", errors: 1 },
+    { code: "const c = 'aria-invalid:border-border-destructive/[.5]';", errors: 1 }
   ]
 });
 
@@ -348,7 +354,10 @@ describe('no-class-opacity in .svelte markup', () => {
     '<p class="text-muted-foreground/[.35]">d</p>',
     '<button class="focus-visible:ring-ring/50 focus-ring">e</button>',
     '<button class="dark:focus-visible:ring-destructive/40">f</button>',
-    '<button class="focus-ring aria-invalid:ring-destructive/20">g</button>'
+    '<button class="focus-ring aria-invalid:ring-destructive/20">g</button>',
+    '<input class="dark:aria-invalid:border-destructive/50" />',
+    '<input class="dark:aria-invalid:ring-destructive/40" />',
+    '<input class="aria-invalid:border-border-destructive aria-invalid:ring-1 aria-invalid:ring-ring-destructive" />'
   ].join('\n');
 
   it('reports each dimmed token in a class at its own line and column', () => {
@@ -357,7 +366,10 @@ describe('no-class-opacity in .svelte markup', () => {
       'Row.svelte:3:25',
       'Row.svelte:5:11',
       'Row.svelte:6:16',
-      'Row.svelte:7:16'
+      'Row.svelte:7:16',
+      'Row.svelte:8:16',
+      'Row.svelte:9:15',
+      'Row.svelte:10:15'
     ]);
   });
 
@@ -613,6 +625,42 @@ describe('no-unguarded-aria-controls in .svelte markup', () => {
   });
 });
 
+describe('no-unlinked-aria-expanded and no-static-aria-expanded in .svelte markup', () => {
+  it('flags unlinked manual aria-expanded and static aria-expanded literals', () => {
+    const source = [
+      '<button type="button" aria-expanded={open}>Toggle</button>',
+      '<GroupedList.Row onclick={toggle} aria-expanded={isOpen} label="Details" />',
+      '<Button aria-haspopup="menu" aria-expanded="false">More</Button>',
+      '<button type="button" aria-expanded="true" aria-controls="panel">Always</button>',
+      '<button type="button" aria-haspopup="menu" aria-expanded={false}>Speed</button>'
+    ].join('\n');
+
+    const problems = checkSvelteMarkup('Disclosure.svelte', source);
+    expect(problems.map((p) => p.split(': ').slice(0, 2).join(': '))).toEqual([
+      'Disclosure.svelte:1:23: local(no-unlinked-aria-expanded)',
+      'Disclosure.svelte:2:35: local(no-unlinked-aria-expanded)',
+      'Disclosure.svelte:3:30: local(no-static-aria-expanded)',
+      'Disclosure.svelte:4:23: local(no-static-aria-expanded)',
+      'Disclosure.svelte:5:44: local(no-static-aria-expanded)'
+    ]);
+  });
+
+  it('exempts disclosureProps spreads, GroupedList.Row disclosure, sibling aria-controls, aria-haspopup triggers, and combobox inputs', () => {
+    const source = [
+      '<button type="button" {...disclosureProps(open, panelId)}>Toggle</button>',
+      '{#if open}<div id={panelId}>Body</div>{/if}',
+      '<GroupedList.Row onclick={toggle} disclosure={{ open, controls: panelId }} label="Details" />',
+      '<button type="button" aria-expanded={open} aria-controls={open ? panelId : undefined}>Guarded</button>',
+      '<button type="button" aria-haspopup="menu" aria-expanded={menuOpen} aria-busy={loading || undefined}>More</button>',
+      '<button type="button" aria-haspopup="dialog" aria-expanded={sheetOpen}>Account</button>',
+      '<Command.Input aria-expanded={open} />',
+      '<input role="combobox" aria-expanded={open} />'
+    ].join('\n');
+
+    expect(checkSvelteMarkup('Valid.svelte', source)).toEqual([]);
+  });
+});
+
 describe('no-coarse-only-target-expansion in .svelte markup', () => {
   const source = [
     '<button type="button" class="relative inline-flex items-center px-2.5 py-0.5 text-xs pointer-coarse:after:absolute pointer-coarse:after:-inset-y-2.5">Clear</button>',
@@ -637,6 +685,53 @@ describe('no-coarse-only-target-expansion in .svelte markup', () => {
 
   it('mentions mh-target-min in the diagnostic message', () => {
     const problems = checkSvelteMarkup('Controls.svelte', source);
+    expect(problems.every((p) => p.includes('mh-target-min'))).toBe(true);
+  });
+});
+
+describe('no-undersized-target in .svelte markup', () => {
+  it('flags undersized role="slider" elements without >=24px height or resting after: expansion', () => {
+    const source = [
+      '<div role="slider" class="relative flex h-4 w-full items-center"></div>',
+      '<div role="slider" class="relative flex h-4 w-full pointer-coarse:after:-inset-y-2"></div>',
+      '<div role="slider" class="relative flex h-6 w-full items-center"></div>',
+      '<div role="slider" class="relative flex min-h-6 w-full items-center"></div>',
+      `<div role="slider" class="relative flex h-3 w-16 after:absolute after:inset-x-0 after:-inset-y-2 after:content-['']"></div>`,
+      '<div role="slider" class="relative w-full" style="height: {height}px"></div>',
+      '<div role="slider" class="fixed top-14 right-0 bottom-4 w-11"></div>'
+    ].join('\n');
+
+    expect(
+      checkSvelteMarkup('Sliders.svelte', source).map((p) => p.split(': ').slice(0, 2).join(': '))
+    ).toEqual([
+      'Sliders.svelte:1:1: local(no-undersized-target)',
+      'Sliders.svelte:2:1: local(no-undersized-target)'
+    ]);
+  });
+
+  it('flags unpadded standalone <button> elements and exempts intentionally sized wrappers', () => {
+    const source = [
+      '<button type="button" class="text-muted-foreground hover:text-foreground self-start text-sm font-semibold">Show all</button>',
+      '<button type="button" class="text-primary focus-ring shrink-0 font-medium underline">Open Downloads</button>',
+      '<button type="button" class="inline-flex items-center px-2 py-0.5 text-xs">Tiny chip</button>',
+      '<button type="button" class="mh-target-min focus-ring text-sm font-semibold">Show all</button>',
+      '<button type="button" class="h-8 rounded-full px-3 text-sm">Play</button>',
+      '<button type="button" class="rounded-md px-2 py-1 text-xs">Padded</button>',
+      '<button type="button" class="bg-secondary aspect-square w-full rounded-md">Card</button>',
+      '<button type="button" class="absolute inset-0 grid place-items-center">Overlay</button>',
+      '<button type="button" class="flex h-full min-w-0 flex-1 items-center">Row</button>',
+      '<button type="button" class="size-(--mh-tabbar-h) rounded-full">Nav</button>',
+      `<button type="button" class="relative text-xs after:absolute after:-inset-x-2 after:-inset-y-3 after:content-['']">Hit area</button>`,
+      '<div class="grid grid-rows-2"><button type="button" class="flex items-end text-sm">Grid item</button></div>',
+      '<button type="button" class={cn("text-sm", extra)}>Dynamic</button>'
+    ].join('\n');
+
+    const problems = checkSvelteMarkup('Buttons.svelte', source);
+    expect(problems.map((p) => p.split(': ').slice(0, 2).join(': '))).toEqual([
+      'Buttons.svelte:1:1: local(no-undersized-target)',
+      'Buttons.svelte:2:1: local(no-undersized-target)',
+      'Buttons.svelte:3:1: local(no-undersized-target)'
+    ]);
     expect(problems.every((p) => p.includes('mh-target-min'))).toBe(true);
   });
 });
@@ -687,5 +782,55 @@ describe('no-generic-aria-label in .svelte markup', () => {
     ].join('\n');
 
     expect(checkSvelteMarkup('ValidLabels.svelte', source)).toEqual([]);
+  });
+});
+
+describe('no-bare-svg-aria-label in .svelte markup', () => {
+  it('flags bare aria-label and aria-labelledby on Lucide icons and raw <svg> elements', () => {
+    const source = [
+      '<script lang="ts">',
+      "  import { Clock, TriangleAlert as Warn } from '@lucide/svelte';",
+      "  import Search from '@lucide/svelte/icons/search';",
+      "  import * as Icons from '@lucide/svelte';",
+      '</script>',
+      '',
+      '<Clock aria-label="Duration" />',
+      '<Warn aria-labelledby="warn-id" />',
+      '<Search aria-label="Find track" />',
+      '<Icons.Heart aria-label="In favourites" />',
+      '<svg aria-label="Status" viewBox="0 0 16 16"></svg>',
+      '<svg aria-labelledby="svg-title" viewBox="0 0 16 16"></svg>'
+    ].join('\n');
+
+    const problems = checkSvelteMarkup('Icons.svelte', source);
+    expect(problems.map((p) => p.split(': ').slice(0, 2).join(': '))).toEqual([
+      'Icons.svelte:7:1: local(no-bare-svg-aria-label)',
+      'Icons.svelte:8:1: local(no-bare-svg-aria-label)',
+      'Icons.svelte:9:1: local(no-bare-svg-aria-label)',
+      'Icons.svelte:10:1: local(no-bare-svg-aria-label)',
+      'Icons.svelte:11:1: local(no-bare-svg-aria-label)',
+      'Icons.svelte:12:1: local(no-bare-svg-aria-label)'
+    ]);
+    expect(problems.every((p) => p.includes('role="img"') && p.includes('sr-only'))).toBe(true);
+  });
+
+  it('allows Lucide icons and raw <svg> with role="img", aria-hidden="true", spread props, and non-Lucide components', () => {
+    const source = [
+      '<script lang="ts">',
+      "  import { Clock, Heart, TriangleAlert } from '@lucide/svelte';",
+      "  import Spinner from './Spinner.svelte';",
+      '  const props = { role: "img" };',
+      '</script>',
+      '',
+      '<Heart role="img" aria-label="In favourites" />',
+      '<Clock aria-hidden="true" /><span class="sr-only">Duration</span>',
+      '<TriangleAlert aria-label="Sources disagree" {...props} />',
+      '<svg role="img" aria-label="Waveform" viewBox="0 0 16 16"></svg>',
+      '<svg aria-hidden="true" viewBox="0 0 16 16"></svg>',
+      '<svg aria-label="Custom" {...props}></svg>',
+      '<Spinner aria-label="Loading" />'
+    ].join('\n');
+
+    expect(checkSvelteMarkup('ValidIcons.svelte', source)).toEqual([]);
   });
 });

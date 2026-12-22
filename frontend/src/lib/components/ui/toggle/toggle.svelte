@@ -2,7 +2,7 @@
   import { type VariantProps, tv } from 'tailwind-variants';
 
   export const toggleVariants = tv({
-    base: "hover:text-foreground aria-pressed:bg-muted focus-ring aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive data-[state=on]:bg-muted gap-1 rounded-lg text-sm font-medium transition-[color,background-color,border-color,box-shadow] [&_svg:not([class*='size-'])]:size-4 group/toggle hover:bg-muted inline-flex items-center justify-center whitespace-nowrap disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0",
+    base: "hover:text-foreground aria-pressed:bg-muted focus-ring aria-invalid:ring-1 aria-invalid:ring-ring-destructive aria-invalid:border-border-destructive data-[state=on]:bg-muted gap-1 rounded-lg text-sm font-medium transition-[color,background-color,border-color,box-shadow] [&_svg:not([class*='size-'])]:size-4 group/toggle hover:bg-muted inline-flex items-center justify-center whitespace-nowrap disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0",
     variants: {
       variant: {
         default: 'bg-transparent',
@@ -14,7 +14,7 @@
         // variant lives over artwork (lyrics views, the share page), where a
         // translucent segment picks up the cover colour and a grey slab would not.
         segmented:
-          'rounded-full bg-transparent font-medium text-muted-foreground hover:bg-transparent hover:text-foreground data-[state=on]:bg-segmented-thumb data-[state=on]:text-foreground data-[state=on]:shadow-[0_1px_2px_rgb(0_0_0/0.12)] aria-pressed:bg-segmented-thumb aria-pressed:text-foreground dark:data-[state=on]:bg-white/[0.14] dark:aria-pressed:bg-white/[0.14] dark:data-[state=on]:shadow-none'
+          'rounded-full border border-transparent bg-transparent font-medium text-muted-foreground hover:bg-transparent hover:text-foreground data-[state=on]:bg-segmented-thumb data-[state=on]:border-segmented-thumb-border data-[state=on]:text-foreground data-[state=on]:shadow-[0_1px_2px_rgb(0_0_0/0.12)] data-[state=on]:forced-colors:border-2 data-[state=on]:forced-colors:border-[CanvasText] aria-pressed:bg-segmented-thumb aria-pressed:border-segmented-thumb-border aria-pressed:text-foreground aria-pressed:forced-colors:border-2 aria-pressed:forced-colors:border-[CanvasText] dark:data-[state=on]:bg-white/[0.14] dark:aria-pressed:bg-white/[0.14] dark:data-[state=on]:shadow-none'
       },
       size: {
         default:

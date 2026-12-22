@@ -301,18 +301,7 @@
         : 'Artwork, lyrics, video and details for this song.'
   );
 
-  // "Share with a friend…" opens the per-album grant sheet over Now Playing (nested, z-70, in the
-  // media appearance), like its other sheets, so Done lands back on the song rather than on the
-  // page underneath.
-  let friendShare = $state<{ artist: string; album: string } | null>(null);
-  let friendShareOpen = $state(false);
-  function shareWithFriend() {
-    if (!r) return;
-    friendShare = { artist: r.album.artist, album: r.album.title };
-    friendShareOpen = true;
-  }
-
-  // "Add to playlist…" likewise opens over Now Playing, for the song on screen.
+  // "Add to playlist…" opens over Now Playing, for the song on screen.
   let playlistAdd = $state<{ songId: number; title: string } | null>(null);
   let playlistAddOpen = $state(false);
   function addToPlaylist() {
@@ -491,7 +480,6 @@
             onClose={() => songDetail.close()}
             {onResetEnrichment}
             timelineHref={`/track/${r.song.id}`}
-            onShareWithFriend={shareWithFriend}
             onAddToPlaylist={addToPlaylist}
             onReport={reportSong}
             bind:watching={videoWatching}
@@ -602,26 +590,6 @@
         nested
         songId={target.songId}
         label={target.title}
-      />
-    {/snippet}
-  </LazyOverlay>
-{/if}
-
-{#if friendShare && isAdmin(page.data.user)}
-  {@const target = friendShare}
-  <LazyOverlay
-    active={friendShareOpen}
-    load={() => import('#lib/components/file-browser/ShareWithFriendDialog.svelte')}
-    keepMounted={true}
-    onError={() => (friendShareOpen = false)}
-  >
-    {#snippet children(ShareWithFriendDialogView)}
-      <ShareWithFriendDialogView
-        bind:open={friendShareOpen}
-        nested
-        artist={target.artist}
-        album={target.album}
-        onnavigate={() => songDetail.close()}
       />
     {/snippet}
   </LazyOverlay>

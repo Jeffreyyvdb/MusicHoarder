@@ -44,8 +44,9 @@ jobs:
     # `persist-credentials: false`, omits/exceeds calibrated job `timeout-minutes`, sets
     # unconditional `cancel-in-progress: true` on `push` to `main`, `schedule`, or `workflow_run`
     # triggers, uses an unfiltered shared top-level `concurrency.group` on a `workflow_run`
-    # workflow, or writes caches from a PR ref checkout under `workflow_dispatch` or
-    # `pull_request_target`. Pure bash, no toolchain needed.
+    # workflow, writes caches from a PR ref checkout under `workflow_dispatch` or
+    # `pull_request_target`, or introduces ungated cache writes in a `pull_request` workflow.
+    # Pure bash, no toolchain needed.
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -128,6 +129,8 @@ jobs:
 
       - name: Setup .NET
         uses: ./.github/actions/setup-dotnet-cached
+        with:
+          read-only-cache: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
 
       - name: Restore
         run: |
@@ -199,6 +202,7 @@ jobs:
       - uses: ./.github/actions/setup-bun-cached
         with:
           working-directory: frontend
+          read-only-cache: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
 
       - name: Lint, type check, test and build (side by side)
         run: scripts/ci-checks.sh
@@ -226,6 +230,8 @@ jobs:
 
       - name: Setup .NET
         uses: ./.github/actions/setup-dotnet-cached
+        with:
+          read-only-cache: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
 
       - name: API invariants
         run: >-
@@ -235,6 +241,7 @@ jobs:
       - uses: ./.github/actions/setup-bun-cached
         with:
           working-directory: frontend
+          read-only-cache: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
 
       - name: Frontend invariants
         working-directory: frontend
@@ -260,8 +267,22 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
-          cache: pip
-          cache-dependency-path: invariants/requirements.txt
+
+      - name: Cache pip packages
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: pip-${{ runner.os }}-3.13-z3-${{ hashFiles('invariants/requirements.txt') }}
+          restore-keys: pip-${{ runner.os }}-3.13-z3-
+
+      - name: Restore pip packages (read-only)
+        if: github.event_name != 'push' || github.ref != 'refs/heads/main'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: pip-${{ runner.os }}-3.13-z3-${{ hashFiles('invariants/requirements.txt') }}
+          restore-keys: pip-${{ runner.os }}-3.13-z3-
 
       - name: Install dependencies
         run: pip install -r invariants/requirements.txt
@@ -294,10 +315,22 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
-          cache: pip
-          cache-dependency-path: |
-            sidecars/spotiflac/requirements.txt
-            requirements-python-dev.txt
+
+      - name: Cache pip packages
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: pip-${{ runner.os }}-3.13-spotiflac-${{ hashFiles('sidecars/spotiflac/requirements.txt', 'requirements-python-dev.txt') }}
+          restore-keys: pip-${{ runner.os }}-3.13-spotiflac-
+
+      - name: Restore pip packages (read-only)
+        if: github.event_name != 'push' || github.ref != 'refs/heads/main'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: pip-${{ runner.os }}-3.13-spotiflac-${{ hashFiles('sidecars/spotiflac/requirements.txt', 'requirements-python-dev.txt') }}
+          restore-keys: pip-${{ runner.os }}-3.13-spotiflac-
 
       - name: Install dependencies
         run: pip install -r sidecars/spotiflac/requirements.txt -r requirements-python-dev.txt
@@ -333,6 +366,7 @@ jobs:
       - uses: ./.github/actions/setup-bun-cached
         with:
           working-directory: perf
+          read-only-cache: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
 
       - name: Lint and format check
         run: bun run lint

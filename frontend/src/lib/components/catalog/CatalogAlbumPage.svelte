@@ -1,6 +1,6 @@
 <script lang="ts">
   import { page } from '$app/state';
-  import { Disc3, Download, Play } from '@lucide/svelte';
+  import { Compass, Disc3, Download, Library, Mic2, Play, RefreshCw } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
   import CatalogTrackRows from '#lib/components/catalog/CatalogTrackRows.svelte';
   import Cover from '#lib/components/file-browser/Cover.svelte';
@@ -220,6 +220,8 @@
       icon={Disc3}
       title="Album not found"
       hint="The catalog has no album under this address."
+      action={{ label: 'Browse Discover', icon: Compass, href: '/discover' }}
+      secondaryActions={[{ label: 'Open library', icon: Library, href: '/library' }]}
     />
   {:else if load.state.status === 'error'}
     <LoadErrorState
@@ -227,6 +229,7 @@
       title="Could not load this album"
       detail={load.state.message}
       onRetry={load.retry}
+      secondaryLink={{ label: 'Browse Discover', href: '/discover' }}
     />
   {:else if album}
     <div
@@ -277,10 +280,40 @@
 
     <div class="pt-4 pb-6 md:px-5">
       {#if tracks.length === 0}
+        {#if load.refreshError}
+          <LoadErrorState
+            variant="banner"
+            title="Could not refresh album"
+            detail={load.refreshError}
+            onRetry={load.refresh}
+            retrying={load.refreshing}
+            announceChannel="catalog-album-refresh-error"
+            class="mb-4"
+          />
+        {/if}
         <EmptyState
           icon={Disc3}
           title="No tracks listed"
           hint="The catalog lists this album without a tracklist."
+          action={album.artistId
+            ? { label: 'View artist', icon: Mic2, href: `/catalog/artist/${album.artistId}` }
+            : {
+                label: load.refreshing ? 'Retrying…' : 'Retry',
+                icon: RefreshCw,
+                disabled: load.refreshing,
+                onclick: () => void load.refresh()
+              }}
+          secondaryActions={album.artistId
+            ? [
+                {
+                  label: load.refreshing ? 'Retrying…' : 'Retry',
+                  icon: RefreshCw,
+                  disabled: load.refreshing,
+                  onclick: () => void load.refresh()
+                },
+                { label: 'Browse Discover', icon: Compass, href: '/discover' }
+              ]
+            : [{ label: 'Browse Discover', icon: Compass, href: '/discover' }]}
         />
       {:else}
         <!-- Bounded by the album: a tracklist is as long as its release. -->

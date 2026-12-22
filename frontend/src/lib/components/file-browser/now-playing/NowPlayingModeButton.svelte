@@ -1,6 +1,5 @@
 <script lang="ts">
   import type { Component } from 'svelte';
-  import { cn } from '#lib/utils.ts';
   import type { MediaAvailability } from './media-availability.ts';
 
   type Props = {
@@ -34,14 +33,14 @@
 <!-- Lyrics and video can stay pressed together. -->
 <button
   type="button"
-  class={cn(
+  class={[
     'focus-visible:ring-ring flex size-11 items-center justify-center rounded-full transition-colors focus-visible:ring-2 focus-visible:outline-hidden',
     none
       ? 'text-muted-foreground-dim'
       : active
         ? 'text-foreground'
         : 'text-muted-foreground pointer-fine:hover:text-foreground'
-  )}
+  ]}
   aria-pressed={mediaToggle || !wide ? active : undefined}
   aria-current={!mediaToggle && wide && active ? 'true' : undefined}
   aria-label={name}
@@ -50,10 +49,10 @@
   {onclick}
 >
   <span
-    class={cn(
+    class={[
       'flex h-8 w-11 items-center justify-center rounded-full transition-colors duration-200',
       active && 'bg-[var(--np-fill)]'
-    )}
+    ]}
   >
     <Icon class="size-[22px]" />
   </span>

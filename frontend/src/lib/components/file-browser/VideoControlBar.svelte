@@ -13,6 +13,7 @@
   import { Button } from '#lib/components/ui/button/index.ts';
   import { formatDuration, formatElapsed } from '#lib/formatters.ts';
   import { parseLrc } from '#lib/lyrics/parse-lrc.ts';
+  import type { SharePlaybackBridge } from '#lib/share-playback-bridge.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import { blurAfterPointerClick, cn, transportGlyphClass } from '#lib/utils.ts';
   import {
@@ -41,6 +42,7 @@
     visible,
     isCurrent,
     playing,
+    playback,
     fallbackDuration,
     duration,
     previewSrc,
@@ -57,6 +59,7 @@
     visible: boolean;
     isCurrent: boolean;
     playing: boolean;
+    playback?: SharePlaybackBridge;
     fallbackDuration: number;
     duration: number;
     previewSrc: string;
@@ -70,6 +73,7 @@
     onFocusChange?: (focused: boolean) => void;
   } = $props();
 
+  const player = $derived(playback ?? playerStore);
   let scrubPreview = $state<ScrubPreviewState>(createScrubPreviewState());
   let scrubDragging = false;
   const lyricLines = $derived(parseLrc(syncedLyrics ?? ''));
@@ -203,6 +207,7 @@
       {/if}
       <Scrubber
         isActive={isCurrent}
+        {playback}
         {fallbackDuration}
         onscrub={handleScrub}
         onScrubLeave={() => {}}
@@ -233,9 +238,9 @@
           class={cn(transportGlyphClass, 'size-11 disabled:opacity-30')}
           onclick={(e) => {
             blurAfterPointerClick(e);
-            playerStore.playPrevious();
+            player.playPrevious();
           }}
-          disabled={!isCurrent || !playerStore.hasPrevious}
+          disabled={!isCurrent || !player.hasPrevious}
           aria-label="Previous track"
         >
           <Rewind class="size-6" fill="currentColor" />
@@ -246,16 +251,16 @@
           class={cn(transportGlyphClass, 'size-11 disabled:opacity-30')}
           onclick={(e) => {
             blurAfterPointerClick(e);
-            playerStore.playNext();
+            player.playNext();
           }}
-          disabled={!isCurrent || !playerStore.hasNext}
+          disabled={!isCurrent || !player.hasNext}
           aria-label="Next track"
         >
           <FastForward class="size-6" fill="currentColor" />
         </Button>
       {/if}
       <span class="text-caption-1 text-foreground shrink-0 px-1 tabular-nums">
-        {isCurrent ? formatElapsed(playerStore.currentTime) : '0:00'}
+        {isCurrent ? formatElapsed(player.currentTime) : '0:00'}
         <span class="text-muted-foreground">/ {formatDuration(duration)}</span>
       </span>
       <span class="flex-1"></span>

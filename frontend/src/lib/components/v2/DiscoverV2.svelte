@@ -8,9 +8,20 @@
   import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
+  import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
-  import { Compass, Link2, Loader2, ListMusic, Plus, CircleCheck, Gift } from '@lucide/svelte';
+  import {
+    Compass,
+    Link2,
+    Loader2,
+    ListMusic,
+    Plus,
+    CircleCheck,
+    Gift,
+    RefreshCw,
+    Search
+  } from '@lucide/svelte';
   import {
     fetchDiscoverPlaylists,
     fetchDiscoverPlaylist,
@@ -252,6 +263,11 @@
     }
   }
 
+  function clearSearch() {
+    searchQuery = '';
+    debouncedSearch = '';
+  }
+
   function openAddLinkDialog() {
     addLinkDialog.open({
       onPlaylistSubscribed: (p, res) => {
@@ -442,10 +458,18 @@
         {:else if loadingDetail && detail.tracks.length === 0}
           <TrackListSkeleton />
         {:else if detail.tracks.length === 0}
-          <div class="flex flex-col items-center justify-center py-12 text-center">
-            <ListMusic class="text-muted-foreground mb-3 size-10" aria-hidden="true" />
-            <p class="text-body text-muted-foreground md:text-sm">No tracks found</p>
-          </div>
+          <EmptyState
+            icon={ListMusic}
+            title="No tracks found"
+            hint="This playlist has no archived tracks listed yet."
+            action={{
+              label: loadingDetail ? 'Retrying…' : 'Retry',
+              icon: RefreshCw,
+              disabled: loadingDetail,
+              onclick: () => void loadDetail(p.id)
+            }}
+            secondaryActions={[{ label: 'Back to Discover', icon: Compass, href: '/discover' }]}
+          />
         {:else}
           <ul class="md:px-3" aria-label="Songs">
             {#each detail.tracks as track, i (`${i}:${track.spotifyTrackId}`)}
@@ -572,12 +596,27 @@
       {:else if loadingPlaylists}
         <PlaylistGridSkeleton />
       {:else if playlists.length === 0}
-        <div class="flex flex-col items-center justify-center py-12 text-center">
-          <Compass class="text-muted-foreground mb-3 size-10" aria-hidden="true" />
-          <p class="text-body text-muted-foreground md:text-sm">
-            {debouncedSearch ? 'No playlists match your search' : 'No playlists found'}
-          </p>
-        </div>
+        {#if debouncedSearch}
+          <EmptyState
+            role={null}
+            icon={Search}
+            title="No playlists match your search"
+            hint="Check the spelling, clear the search, or add a playlist from a link."
+            action={{ label: 'Clear search', onclick: clearSearch }}
+            secondaryActions={[{ label: 'Add from link', icon: Link2, onclick: openAddLinkDialog }]}
+          />
+        {:else}
+          <EmptyState
+            role={null}
+            icon={Compass}
+            title="No playlists found"
+            hint="Add a playlist from a Spotify or YouTube link, or try loading again."
+            action={{ label: 'Add from link', icon: Link2, onclick: openAddLinkDialog }}
+            secondaryActions={[
+              { label: 'Retry', icon: RefreshCw, onclick: () => void loadPlaylists() }
+            ]}
+          />
+        {/if}
       {:else}
         <div
           class="grid grid-cols-2 gap-x-4 gap-y-5 px-4 pt-2 pb-4 sm:grid-cols-3 md:grid-cols-4 md:px-7 md:pt-4 lg:grid-cols-5"
