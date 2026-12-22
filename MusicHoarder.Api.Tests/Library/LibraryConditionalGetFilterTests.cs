@@ -184,6 +184,29 @@ public class LibraryConditionalGetFilterTests
     }
 
     [Fact]
+    public async Task A_list_cut_short_by_a_client_that_left_is_never_kept()
+    {
+        var cache = new LibraryListBodyCache();
+        using var client = new CancellationTokenSource();
+        var http = NewContext("/songs", "", ifNoneMatch: null, new FakeStamp(() => "s1"), cache);
+        http.RequestAborted = client.Token;
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+            await new LibraryConditionalGetFilter().InvokeAsync(
+                new DefaultEndpointFilterInvocationContext(http),
+                _ =>
+                {
+                    client.Cancel();
+                    return ValueTask.FromResult<object?>(Results.Ok(new { Count = 1 }));
+                }));
+
+        var next = await Run(new FakeStamp(() => "s1"), cache: cache, handler: () => Results.Ok(new { Count = 1 }));
+
+        Assert.True(next.HandlerRan);
+        Assert.Equal("{\"count\":1}", next.Body);
+    }
+
+    [Fact]
     public async Task A_response_that_is_not_the_list_is_never_kept()
     {
         var cache = new LibraryListBodyCache();

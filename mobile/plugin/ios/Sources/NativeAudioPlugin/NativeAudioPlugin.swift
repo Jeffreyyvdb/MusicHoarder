@@ -22,6 +22,7 @@ public class NativeAudioPlugin: CAPPlugin, CAPBridgedPlugin, AudioEngineDelegate
         CAPPluginMethod(name: "setVolume", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "stop", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setCommands", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setRepeatMode", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "ackRemote", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getState", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "showRoutePicker", returnType: CAPPluginReturnPromise),
@@ -142,6 +143,11 @@ public class NativeAudioPlugin: CAPPlugin, CAPBridgedPlugin, AudioEngineDelegate
         let next = call.getBool("next") ?? false
         let previous = call.getBool("previous") ?? false
         onMain(call) { $0.setCommands(next: next, previous: previous) }
+    }
+
+    @objc func setRepeatMode(_ call: CAPPluginCall) {
+        let mode = call.getString("mode") ?? "off"
+        onMain(call) { $0.setRepeatMode(mode) }
     }
 
     @objc func ackRemote(_ call: CAPPluginCall) {

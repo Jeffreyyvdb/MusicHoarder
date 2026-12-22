@@ -186,6 +186,8 @@ public class MemberWriteGuardMiddlewareTests
 
     [Theory]
     [InlineData("POST", "/api/playlists")]
+    [InlineData("POST", "/api/playlists/import/preview")]
+    [InlineData("POST", "/api/playlists/import")]
     [InlineData("PATCH", "/api/playlists/7")]
     [InlineData("DELETE", "/api/playlists/7")]
     [InlineData("POST", "/api/playlists/7/songs")]
@@ -208,6 +210,10 @@ public class MemberWriteGuardMiddlewareTests
     [InlineData("POST", "/api/playlists/7/songs/12")]
     [InlineData("DELETE", "/api/playlists/7/songs")]
     [InlineData("POST", "/api/playlists/x/songs")]
+    [InlineData("PUT", "/api/playlists/import")]
+    [InlineData("DELETE", "/api/playlists/import")]
+    [InlineData("POST", "/api/playlists/import/other")]
+    [InlineData("POST", "/api/playlists/import/preview/extra")]
     [InlineData("POST", "/api/playlist-sync/subscribe")]
     [InlineData("POST", "/api/playlist-sync/regenerate")]
     public async Task Playlist_allowances_are_exact(string method, string path)

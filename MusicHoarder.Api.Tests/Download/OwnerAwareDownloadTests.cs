@@ -1365,7 +1365,7 @@ public sealed class OwnerAwareDownloadTests : IDisposable
             new StaticOptionsMonitor<SlskdOptions>(new SlskdOptions()), options, Registry(options),
             NullLogger<UpgradeMergeService>.Instance);
 
-    private static SongReportService ReportService(MusicHoarderDbContext db, IOptions<MusicEnricherOptions> options)
+    internal static SongReportService ReportService(MusicHoarderDbContext db, IOptions<MusicEnricherOptions> options)
         => new(
             db, new FileSystem(), new LibraryDestinationCleaner(new FileSystem()), options,
             new StaticOptionsMonitor<SlskdOptions>(new SlskdOptions()), Registry(options),

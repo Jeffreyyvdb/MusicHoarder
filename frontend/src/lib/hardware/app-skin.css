@@ -1329,9 +1329,6 @@
 :root[data-mh-skin='hardware'] [data-mh-np] [data-mh-rocker] > button:focus-visible {
   z-index: 1;
 }
-:root[data-mh-skin='hardware'] [data-mh-np='keys'] [data-mh-decor='transport-spacer'] {
-  display: none;
-}
 /* The engraved line between zones. */
 :root[data-mh-skin='hardware'] [data-mh-np] [data-mh-rocker] > button + button::before {
   content: '';

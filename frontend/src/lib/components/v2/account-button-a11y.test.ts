@@ -298,11 +298,15 @@ describe('AccountButton server error live announcements', () => {
     expect(localNetwork).toBe(SERVER_ERROR_MESSAGES.local_network);
     expect(liveAnnouncer.assertiveMessage).toBe(SERVER_ERROR_MESSAGES.local_network);
 
+    const publicHttp = announceServerError(resolveServerErrorMessage({ code: 'public_http' }));
+    expect(publicHttp).toBe(SERVER_ERROR_MESSAGES.public_http);
+    expect(liveAnnouncer.assertiveMessage).toBe(SERVER_ERROR_MESSAGES.public_http);
+
     const fallback = announceServerError(resolveServerErrorMessage(new Error('network down')));
     expect(fallback).toBe(SERVER_ERROR_MESSAGES.unreachable);
     expect(liveAnnouncer.assertiveMessage).toBe(SERVER_ERROR_MESSAGES.unreachable);
 
-    expect(spy).toHaveBeenCalledTimes(4);
+    expect(spy).toHaveBeenCalledTimes(5);
     for (const call of spy.mock.calls) {
       expect(call[1]).toEqual({
         politeness: 'assertive',
