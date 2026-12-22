@@ -295,7 +295,7 @@
           >
             <span
               aria-hidden="true"
-              class="bg-muted-foreground/40 mt-[5px] block h-[5px] w-9 rounded-full"
+              class="bg-sheet-grabber mt-[5px] block h-[5px] w-9 rounded-full forced-colors:bg-[CanvasText]"
             ></span>
             <span class="sr-only">Close</span>
           </DialogPrimitive.Close>

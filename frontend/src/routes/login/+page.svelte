@@ -1,8 +1,7 @@
 <script lang="ts">
   import { page } from '$app/state';
   import { untrack } from 'svelte';
-  import { Button } from '#lib/components/ui/button/index.ts';
-  import { Input } from '#lib/components/ui/input/index.ts';
+  import PublicButton from '#lib/components/landing/PublicButton.svelte';
   import BrandMark from '#lib/components/BrandMark.svelte';
   import {
     loginWithPasskey,
@@ -263,9 +262,10 @@
 </svelte:head>
 
 {#snippet passkeyButton(prominent: boolean)}
-  <Button
+  <PublicButton
     type="button"
     variant={prominent ? 'default' : 'gray'}
+    size="default"
     class={BIG}
     onclick={handlePasskeyLogin}
     busy={isPasskeyLogin}
@@ -277,7 +277,7 @@
       <KeyRound class="size-5 md:size-4" />
       Sign in with a passkey
     {/if}
-  </Button>
+  </PublicButton>
 {/snippet}
 
 {#snippet divider()}
@@ -294,9 +294,14 @@
       <label for="login-email" class="text-subheadline text-muted-foreground md:text-sm"
         >Email</label
       >
-      <Input
+      <input
         id="login-email"
+        data-slot="input"
         type="email"
+        inputmode="email"
+        autocapitalize="off"
+        autocorrect="off"
+        spellcheck={false}
         autocomplete="email webauthn"
         enterkeyhint="go"
         placeholder="you@example.com"
@@ -305,7 +310,7 @@
         onfocus={() => void startPasskeyAutofill()}
         aria-invalid={emailError ? 'true' : undefined}
         aria-describedby={emailError ? 'login-email-error' : undefined}
-        class="text-body h-auto min-h-[50px] rounded-xl px-4 py-2 md:h-10 md:min-h-0 md:rounded-lg md:px-3 md:py-1 md:text-sm"
+        class="bg-input border-control-border focus-visible:border-ring focus-ring aria-invalid:ring-ring-destructive aria-invalid:border-border-destructive text-body placeholder:text-muted-foreground h-auto min-h-[50px] w-full min-w-0 rounded-xl border px-4 py-2 transition-colors disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 aria-busy:cursor-not-allowed aria-busy:opacity-50 aria-invalid:ring-3 md:h-10 md:min-h-0 md:rounded-lg md:px-3 md:py-1 md:text-sm"
         required
       />
       {#if emailError}
@@ -318,7 +323,13 @@
         </p>
       {/if}
     </div>
-    <Button type="submit" variant={prominent ? 'default' : 'gray'} class={BIG} busy={isSending}>
+    <PublicButton
+      type="submit"
+      variant={prominent ? 'default' : 'gray'}
+      size="default"
+      class={BIG}
+      busy={isSending}
+    >
       {#if isSending}
         <Loader2 class="size-5 animate-spin md:size-4" />
         Sending…
@@ -326,7 +337,7 @@
         <Mail class="size-5 md:size-4" />
         Send me a magic link
       {/if}
-    </Button>
+    </PublicButton>
   </form>
 {/snippet}
 
@@ -341,13 +352,14 @@
     {#if data.switching}
       <!-- Cancel leads, where iOS puts a modal's way out. -->
       <div class="-mx-3 -mt-7 mb-3 flex md:-mx-2 md:-mt-4 md:mb-2">
-        <Button
+        <PublicButton
           variant="ghost"
+          size="default"
           class="text-primary hover:text-primary aria-expanded:text-primary text-body h-11 rounded-full px-3 font-normal md:h-9 md:px-2 md:text-sm"
           onclick={cancelSwitch}
         >
           Cancel
-        </Button>
+        </PublicButton>
       </div>
     {/if}
     <BrandMark class="size-12 md:size-10" />
@@ -455,9 +467,10 @@
       {/if}
 
       <div class="flex flex-col gap-2">
-        <Button
+        <PublicButton
           type="button"
           variant="gray"
+          size="default"
           class={BIG}
           onclick={handleTryDemo}
           busy={isStartingDemo}
@@ -469,7 +482,7 @@
             <Play class="size-5 md:size-4" />
             Try the demo
           {/if}
-        </Button>
+        </PublicButton>
         <p class="text-footnote text-muted-foreground text-center md:text-xs">
           The demo account is read-only and uses a sample library.
         </p>

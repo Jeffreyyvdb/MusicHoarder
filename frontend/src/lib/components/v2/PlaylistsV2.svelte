@@ -11,7 +11,7 @@
   import PlaylistNameSheet from '#lib/components/v2/PlaylistNameSheet.svelte';
   import type { LibraryPlaylist } from '#lib/api-client.ts';
   import { playlistSubtitle } from '#lib/playlists.ts';
-  import { filterBySearch, indexForSearch, searchTerms } from '#lib/search/match.ts';
+  import { filterRowsBySearch, type SearchEntry } from '#lib/search/match.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { useSearchStatusAnnouncer } from '#lib/hooks/search-status-announcer.svelte.ts';
   import { playlistsStore } from '#lib/stores/playlists.svelte.ts';
@@ -38,8 +38,10 @@
   let query = $state('');
   let newOpen = $state(false);
 
-  const playlistIndex = $derived(indexForSearch(playlistsStore.playlists, (p) => [p.name]));
-  const matching = $derived(filterBySearch(playlistIndex, searchTerms(query)));
+  const playlistSearchCache = new WeakMap<LibraryPlaylist, SearchEntry<LibraryPlaylist>>();
+  const matching = $derived(
+    filterRowsBySearch(playlistsStore.playlists, query, (p) => [p.name], playlistSearchCache)
+  );
   const own = $derived(matching.filter((p) => !p.source));
   const synced = $derived(matching.filter((p) => p.source));
   const total = $derived(playlistsStore.playlists.length);
