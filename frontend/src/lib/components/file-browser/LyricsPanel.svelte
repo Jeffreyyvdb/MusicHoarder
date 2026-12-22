@@ -309,11 +309,17 @@
   let lastRecheckState: string | null = null;
   $effect(() => {
     const state = doc.recheckState;
+    const errorMessage = doc.recheckError;
     if (state !== lastRecheckState) {
       if (state === 'unchanged') {
         liveAnnouncer.announce('No lyrics were added or updated.', {
           politeness: 'polite',
           channel: 'lyrics-recheck'
+        });
+      } else if (state === 'error') {
+        liveAnnouncer.announce(errorMessage ?? 'Could not search for lyrics right now.', {
+          politeness: 'assertive',
+          channel: 'lyrics-recheck-error'
         });
       }
       lastRecheckState = state;
@@ -336,11 +342,18 @@
         Searching lyrics sources…
       {:else}
         <RefreshCw class="size-3.5" aria-hidden="true" />
-        {label}
+        {doc.recheckState === 'error' && doc.recheckRetryable ? 'Try again' : label}
       {/if}
     </Button>
     {#if doc.recheckState === 'unchanged'}
       <p class="text-footnote text-muted-foreground">No lyrics were added or updated.</p>
+    {:else if doc.recheckState === 'error' && doc.recheckError}
+      <p
+        class="text-footnote text-destructive-text inline-flex max-w-xs items-start justify-center gap-1.5 text-balance"
+      >
+        <AlertCircle class="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+        <span>{doc.recheckError}</span>
+      </p>
     {/if}
   {/if}
 {/snippet}
@@ -451,7 +464,10 @@
     -->
     {#if !doc.hasSynced}
       <div
-        class={cn('flex flex-wrap items-center gap-2', theater && 'justify-center px-1 sm:px-6')}
+        class={cn(
+          'flex flex-col gap-1.5',
+          theater ? 'items-center px-1 text-center sm:px-6' : 'items-start'
+        )}
       >
         {@render recheckButton('Look for synced lyrics')}
       </div>
@@ -511,9 +527,9 @@
                   // panel highlight
                   !theater && isActive && 'bg-primary/10 text-primary font-semibold',
                   !theater && isPast && 'text-muted-foreground',
-                  // Future lines are still real, readable lyrics (someone reads ahead), so the
-                  // panel uses the tertiary token rather than an opacity.
-                  !theater && isFuture && 'text-muted-foreground-dim',
+                  // Future lines sit on bg-muted in panel mode and are still readable lyrics,
+                  // so use --muted-foreground (clears 4.5:1 across light, dark, and Now Playing).
+                  !theater && isFuture && 'text-muted-foreground',
                   !theater && !isTracking && 'text-foreground',
                   // Theater karaoke: the active line bright, the rest at 55% — the deliberate dim
                   // (inside Now Playing's media appearance that is its sanctioned white/55, ≥ 4.1:1
@@ -549,7 +565,7 @@
                   <span
                     class={cn(
                       'text-footnote w-12 shrink-0 pt-0.5 tabular-nums md:text-xs',
-                      isActive ? 'text-primary' : 'text-muted-foreground-dim'
+                      isActive ? 'text-primary' : 'text-muted-foreground'
                     )}
                   >
                     {timeMs == null ? '' : formatLrcTime(timeMs)}
@@ -574,13 +590,11 @@
                     <span
                       class={cn(
                         theater ? 'text-title-3 font-semibold' : 'text-footnote md:text-xs',
-                        isActive || !isTracking
-                          ? theater
+                        theater
+                          ? isActive || !isTracking
                             ? 'text-foreground'
-                            : 'text-muted-foreground'
-                          : theater
-                            ? 'text-foreground/80'
-                            : 'text-muted-foreground-dim'
+                            : 'text-foreground/80'
+                          : 'text-muted-foreground'
                       )}
                     >
                       {secondaryByIndex[i]}

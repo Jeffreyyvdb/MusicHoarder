@@ -11,7 +11,6 @@ import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
 import {
   albumGradeAnnouncement,
   albumProviderMatchAnnouncement,
-  discoverSearchAnnouncement,
   historySummaryAnnouncement,
   incomingChatAnnouncement,
   libraryOfflineAnnouncement,
@@ -167,7 +166,7 @@ describe('Global banners and announcement copy helpers', () => {
     expect(update).not.toContain('View release notes');
   });
 
-  it('formats chat, pipeline, discover, and wishlist announcements concisely', () => {
+  it('formats chat, pipeline, and wishlist announcements concisely', () => {
     const peerMsg: ChatMessage = {
       id: 2,
       conversationId: 'c1',
@@ -218,10 +217,6 @@ describe('Global banners and announcement copy helpers', () => {
     expect(pipelineActivityMilestoneAnnouncement([{ ...failedActivity, kind: 'added' }])).toContain(
       'Track One'
     );
-
-    expect(discoverSearchAnnouncement('lofi', 0)).toBe('No playlists match "lofi".');
-    expect(discoverSearchAnnouncement('lofi', 1)).toBe('1 playlist matching "lofi".');
-    expect(discoverSearchAnnouncement('lofi', 5)).toBe('5 playlists matching "lofi".');
 
     expect(wishlistFilterAnnouncement('Failed', false, 0)).toBe('No wishlist items (failed).');
     expect(wishlistFilterAnnouncement('All', true, 0)).toBe('No wishlist items yet.');
@@ -291,6 +286,15 @@ describe('LoadErrorState adoption and live status wiring across views', () => {
     expect(following).toContain('<LoadErrorState');
     expect(following).toContain('announceChannel="following-load-error"');
     expect(following).toContain('onRetry={() => load()}');
+    expect(following).toContain('retryLabel="Try again"');
+    expect(following).toContain('announce={false}');
+    expect(following).toContain('role="alert"');
+    expect(following).toContain('aria-live="off"');
+
+    const followingSearch = readSrc('lib/components/v2/following-artist-search.ts');
+    expect(followingSearch).toContain("deps.onAnnounce(classified.message, 'assertive')");
+    expect(followingSearch).toContain("err.code === 'provider_disabled'");
+    expect(followingSearch).toContain('new AbortController()');
 
     const discography = readSrc('lib/components/v2/ArtistDiscographyV2.svelte');
     expect(discography.match(/<LoadErrorState/g)?.length).toBe(2);
@@ -513,6 +517,7 @@ describe('LoadErrorState adoption and live status wiring across views', () => {
     expect(lyricsPanel).toContain("channel: 'lyrics-error'");
     expect(lyricsPanel).toContain("politeness: 'assertive'");
     expect(lyricsPanel).toContain("channel: 'lyrics-recheck'");
+    expect(lyricsPanel).toContain("channel: 'lyrics-recheck-error'");
 
     const sharePage = readSrc('routes/share/[token]/+page.svelte');
     expect(sharePage).toContain("channel: 'share-lyrics-load'");

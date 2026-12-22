@@ -154,9 +154,9 @@
      grouped, 5.08 on worst-case light --chrome. */
   --muted-foreground: #57575c;
   /* Tertiary text — the one step below --muted-foreground, replacing the old opacity ladder
-     (opacity multiplied an already-muted grey down to 1.8–3.5:1). 5.23:1 on white, 4.69 on
-     grouped. Never on a fill: 4.09 on --muted over grouped. */
-  --muted-foreground-dim: #6c6c70;
+     (opacity multiplied an already-muted grey down to 1.8–3.5:1). 5.97:1 on white, 5.35 on
+     grouped, 4.89 on --accent over grouped, 4.68 on --muted over grouped. */
+  --muted-foreground-dim: #636368;
   --accent: rgb(116 116 128 / 0.08);
   --accent-foreground: #000000;
   /* --destructive is the fill (white label 5.39:1); --destructive-text is the text, a step deeper
@@ -246,8 +246,8 @@
   /* 10.28:1 on black, 8.33 on #1C1C1E, 6.82 on #2C2C2E; 6.29 on --muted over #1C1C1E, 5.23 over
      #2C2C2E; 5.59 on --secondary over #1C1C1E, 4.72 over #2C2C2E. */
   --muted-foreground: #b5b5ba;
-  /* 6.44:1 on black, 5.22 on #1C1C1E — but 4.27 on #2C2C2E, so [data-elevated] lifts it. */
-  --muted-foreground-dim: #8e8e93;
+  /* 7.50:1 on black, 6.07 on #1C1C1E, 4.98 on #2C2C2E, 4.58 on --muted over #1C1C1E. */
+  --muted-foreground-dim: #9a9a9f;
   --accent: rgb(118 118 128 / 0.18);
   --accent-foreground: #ffffff;
   --destructive: #cc272e;
@@ -304,13 +304,13 @@
 
 /* Base vs elevated (iOS): a sheet, dialog or popover advances by moving its cells up a step, so a
    GroupedList inside a BottomSheet needs no prop. Set `data-elevated` on the content root. In dark
-   the tertiary text tier lifts with it: #8E8E93 is 4.27:1 on #2C2C2E, #98989D is 4.85. */
+   the tertiary text tier stays aligned at #9A9A9F (4.98:1 on #2C2C2E). */
 [data-elevated] {
   --card: var(--card-elevated);
 }
 .dark [data-elevated],
 .dark[data-elevated] {
-  --muted-foreground-dim: #98989d;
+  --muted-foreground-dim: #9a9a9f;
 }
 
 /* Increase Contrast (iOS/macOS Accessibility → Display → Increase Contrast, Windows high contrast

@@ -52,10 +52,24 @@
 
   // What the status row has to say, most urgent first; at most one line of AI state.
   const aiLine = $derived.by(() => {
+    const stepPrefix =
+      ai.enhanceStep != null && ai.enhanceTotalSteps != null && ai.enhanceTotalSteps > 1
+        ? `Step ${ai.enhanceStep} of ${ai.enhanceTotalSteps} — `
+        : '';
     if (ai.enhanceState === 'transcribing')
-      return { busy: true, text: 'Step 1 of 2 — listening to the audio to sync the lyrics…' };
+      return {
+        busy: true,
+        text: stepPrefix
+          ? `${stepPrefix}listening to the audio to sync the lyrics…`
+          : 'Listening to the audio to sync the lyrics…'
+      };
     if (ai.enhanceState === 'translating')
-      return { busy: true, text: 'Step 2 of 2 — writing the pronunciation guide and translation…' };
+      return {
+        busy: true,
+        text: stepPrefix
+          ? `${stepPrefix}writing the pronunciation guide and translation…`
+          : 'Writing the pronunciation guide and translation…'
+      };
     if (ai.enhanceState === 'success') return { done: true, text: 'Done' };
     if (ai.translationStale && ai.hasTranslation)
       return {

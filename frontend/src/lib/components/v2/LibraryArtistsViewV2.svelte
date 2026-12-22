@@ -8,6 +8,7 @@
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { SearchField } from '#lib/components/ui/search-field/index.ts';
+  import { Skeleton, SkeletonRegion } from '#lib/components/ui/skeleton/index.ts';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import LibraryArtistsGridV2 from '#lib/components/v2/LibraryArtistsGridV2.svelte';
   import ArtistShelvesV2 from '#lib/components/v2/ArtistShelvesV2.svelte';
@@ -245,7 +246,37 @@
         />
       </div>
     {:else}
-      <span role="status" class="sr-only">Loading artists…</span>
+      <div class="pb-4 md:px-7 md:py-5">
+        <SkeletonRegion label="Loading artists…" announceChannel="library-artists-loading">
+          {#if compact}
+            <ul>
+              {#each Array(10) as _, i (i)}
+                <li class="flex min-h-14 items-center gap-3 px-4">
+                  <Skeleton class="size-11 shrink-0 rounded-full" />
+                  <div class="flex-1 space-y-1.5">
+                    <Skeleton class="h-3.5 w-1/2" />
+                    <Skeleton class="h-3 w-1/3" />
+                  </div>
+                </li>
+              {/each}
+            </ul>
+          {:else}
+            <div
+              class="grid grid-cols-4 gap-x-4 gap-y-6 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7"
+            >
+              {#each Array(14) as _, i (i)}
+                <div class="flex flex-col items-center gap-2 p-1">
+                  <Skeleton class="aspect-square w-full rounded-full" />
+                  <div class="w-full space-y-1.5 px-0.5">
+                    <Skeleton class="mx-auto h-3 w-3/4" />
+                    <Skeleton class="mx-auto h-3 w-1/2" />
+                  </div>
+                </div>
+              {/each}
+            </div>
+          {/if}
+        </SkeletonRegion>
+      </div>
     {/if}
   </ScrollArea>
 {/if}
