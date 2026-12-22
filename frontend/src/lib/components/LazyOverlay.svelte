@@ -5,19 +5,25 @@
     announceLazyOverlayError,
     announceLazyOverlayLoading
   } from '#lib/components/lazy-overlay-announce.ts';
+  import {
+    createLazyOverlayController,
+    type LazyOverlayErrorInfo
+  } from './lazy-overlay-controller.ts';
 
   /**
    * Loads an interaction-gated overlay or drill-in component on first activation so its chunk stays
    * out of the initial route/layout graph. Once loaded, the component stays mounted by default so
    * `bits-ui` close transitions, focus restoration, and inert-app cleanup run cleanly and later
-   * opens are instant. On a failed dynamic import (offline or stale chunk hash after a deploy),
-   * the latch is left open so the caller can reset its open flag or trigger `retry()` from the
-   * `error` snippet.
+   * opens are instant. Transient import failures perform bounded automatic retries while online,
+   * retry once when the browser fires `online`, and then surface either the caller's `error`
+   * snippet or a compact default retry control for persistent overlays that omit `onError`.
    */
   type Props = {
     active: boolean;
     load: () => Promise<{ default: T }>;
     keepMounted?: boolean;
+    maxAutoRetries?: number;
+    retryDelayMs?: number;
     onError?: (err: unknown) => void;
     errorMessage?: string | null;
     /** Optional polite screen-reader announcement emitted when `active` starts loading the chunk. */
@@ -31,13 +37,15 @@
     /** Optional loading UI shown while `active` is true and the chunk is still being fetched. */
     fallback?: Snippet;
     /** Optional inline error UI shown when the chunk fails to load while `active` remains true. */
-    error?: Snippet<[() => void]>;
+    error?: Snippet<[() => void, LazyOverlayErrorInfo]>;
   };
 
   const {
     active,
     load,
     keepMounted = true,
+    maxAutoRetries = 1,
+    retryDelayMs = 400,
     onError,
     errorMessage = "Couldn't load that view. Check your connection and try again.",
     loadingAnnouncement,
@@ -50,42 +58,65 @@
 
   let Loaded = $state.raw<T | null>(null);
   let failed = $state(false);
-  let attempt = $state(0);
-  let loading = false;
-  let destroyed = false;
+  let lastError = $state<unknown>(null);
+  let isChunkError = $state(false);
 
-  function retry() {
-    failed = false;
-    attempt += 1;
+  function reloadApp() {
+    if (typeof window !== 'undefined') {
+      window.location.reload();
+    }
   }
 
-  $effect(() => () => {
-    destroyed = true;
+  const errorInfo = $derived<LazyOverlayErrorInfo>({
+    error: lastError,
+    isChunkError,
+    reload: reloadApp
   });
 
-  $effect(() => {
-    if (!active) {
-      failed = false;
-      return;
-    }
-    void attempt;
-    if (Loaded || loading || failed) return;
-    loading = true;
-    announceLazyOverlayLoading(loadingAnnouncement, announceChannel);
-    void untrack(() => load())
-      .then((mod) => {
-        if (!destroyed) Loaded = mod.default;
-      })
-      .catch((err) => {
-        if (destroyed) return;
-        failed = true;
+  const controller = untrack(() =>
+    createLazyOverlayController<T>({
+      load: () => load(),
+      maxAutoRetries,
+      retryDelayMs,
+      onLoadStart: () => {
+        announceLazyOverlayLoading(loadingAnnouncement, announceChannel);
+      },
+      onLoaded: (component) => {
+        Loaded = component;
+      },
+      onStateChange: (state) => {
+        failed = state.failed;
+        lastError = state.lastError;
+        isChunkError = state.isChunkError;
+      },
+      onExhaustedError: (err) => {
         onError?.(err);
         announceLazyOverlayError(errorAnnouncement, announceChannel);
         if (errorMessage) toast.error(errorMessage);
-      })
-      .finally(() => {
-        loading = false;
-      });
+      }
+    })
+  );
+
+  function retry() {
+    controller.retry();
+  }
+
+  $effect(() => {
+    const isActive = active;
+    untrack(() => controller.setActive(isActive));
+  });
+
+  $effect(() => {
+    const onOnline = () => controller.handleOnline();
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', onOnline);
+    }
+    return () => {
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('online', onOnline);
+      }
+      controller.destroy();
+    };
   });
 </script>
 
@@ -97,7 +128,30 @@
     <DefaultComponent />
   {/if}
 {:else if active && failed && error}
-  {@render error(retry)}
+  {@render error(retry, errorInfo)}
+{:else if active && failed && !onError}
+  <div
+    role="alert"
+    class="border-border bg-card text-card-foreground inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs shadow-xs"
+  >
+    <span class="text-muted-foreground">Couldn’t load this view.</span>
+    <button
+      type="button"
+      onclick={retry}
+      class="text-primary focus-visible:ring-ring inline-flex min-h-7 items-center rounded-md px-2 font-medium hover:underline focus-visible:ring-2 focus-visible:outline-hidden"
+    >
+      Retry
+    </button>
+    {#if isChunkError}
+      <button
+        type="button"
+        onclick={reloadApp}
+        class="text-muted-foreground hover:text-foreground focus-visible:ring-ring inline-flex min-h-7 items-center rounded-md px-2 font-medium hover:underline focus-visible:ring-2 focus-visible:outline-hidden"
+      >
+        Reload app
+      </button>
+    {/if}
+  </div>
 {:else if active && !failed && fallback}
   {@render fallback()}
 {/if}

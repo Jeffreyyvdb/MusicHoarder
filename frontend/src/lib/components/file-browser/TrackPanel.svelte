@@ -288,12 +288,23 @@
       );
   }
 
-  async function recheckLyrics() {
+  async function recheckLyrics(): Promise<boolean> {
     const id = song.id;
-    await lrclibDoc.recheck();
-    if (song.id !== id) return;
-    if (lrclibDoc.hasAny) toggleMode('lyrics');
-    else toast('Still no lyrics found for this track');
+    const outcome = await lrclibDoc.recheck();
+    if (song.id !== id || outcome.status === 'skipped') return true;
+    if (outcome.status === 'error') {
+      toast.error(
+        outcome.message,
+        outcome.retryable ? { description: 'Try again in a moment.' } : undefined
+      );
+      return false;
+    }
+    if (outcome.status === 'updated' || lrclibDoc.hasAny) {
+      toggleMode('lyrics');
+      return true;
+    }
+    toast('Still no lyrics found for this track');
+    return true;
   }
 
   async function findVideo(): Promise<boolean> {
@@ -372,7 +383,7 @@
         : 'Lyrics are added automatically once the track is matched.'
   );
   const lyricsOfferActions = $derived([
-    { label: 'Search for lyrics again', onAction: () => void recheckLyrics() },
+    { label: 'Search for lyrics again', onAction: recheckLyrics },
     // Picking it here is the confirmation: a second sheet would ask the same question again.
     ...(ai.canEnhance ? [{ label: ai.enhanceLabel, onAction: startEnhance }] : [])
   ]);
@@ -533,6 +544,7 @@
     {song}
     {isOwner}
     isCurrent={isCurrentlyLoaded}
+    isLyricsVisible={content === 'lyrics'}
     {ai}
     {viewerDoc}
     {lrclibDoc}

@@ -93,7 +93,11 @@
 
   function selectKind(next: string) {
     if (next !== 'song' && next !== 'album') return;
+    if (next === kind) return;
     kind = next;
+    report = null;
+    queue = [];
+    error = null;
     unsupported = {};
     void load();
   }
@@ -279,7 +283,7 @@
         />
       {/if}
 
-      {#if error}
+      {#if error && !report}
         <LoadErrorState
           variant="row"
           title="Couldn't load the trial"
@@ -298,6 +302,16 @@
           {/each}
         </GroupedList.Section>
       {:else if report}
+        {#if error}
+          <LoadErrorState
+            variant="banner"
+            title="Couldn't refresh the trial"
+            detail={error}
+            onRetry={load}
+            retrying={loading}
+            announceChannel="grader-trial-error"
+          />
+        {/if}
         {#if report.comparisons.length === 0}
           <div class="flex flex-col items-center gap-2 px-6 py-12 text-center">
             <FlaskConical class="text-muted-foreground size-8" aria-hidden="true" />
