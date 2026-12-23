@@ -126,6 +126,16 @@ public class MemberWriteGuardMiddlewareTests
     }
 
     [Theory]
+    [InlineData("POST")]
+    [InlineData("DELETE")]
+    public async Task Member_may_ask_for_their_own_account_to_be_deleted_and_take_it_back(string method)
+    {
+        var (_, nextCalled) = await InvokeAsync(NoCapabilities, method, "/api/auth/deletion-request");
+
+        Assert.True(nextCalled());
+    }
+
+    [Theory]
     [InlineData("POST", "/api/auth/password")]
     [InlineData("PUT", "/api/auth/password/extra")]
     [InlineData("DELETE", "/api/auth/password/other")]

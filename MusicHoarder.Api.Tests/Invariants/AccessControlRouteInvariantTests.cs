@@ -49,6 +49,7 @@ public class AccessControlRouteInvariantTests(Xunit.Abstractions.ITestOutputHelp
         [Guard.Anonymous] =
         [
             "GET /api/auth/accounts", "POST /api/auth/consume", "POST /api/auth/demo-login",
+            "GET /api/auth/deletion-request", "POST /api/auth/deletion-request", "DELETE /api/auth/deletion-request",
             "POST /api/auth/logout", "GET /api/auth/me", "PATCH /api/auth/me",
             "PUT /api/auth/password", "DELETE /api/auth/password",
             "POST /api/auth/login-password", "POST /api/auth/request-link",
@@ -78,6 +79,7 @@ public class AccessControlRouteInvariantTests(Xunit.Abstractions.ITestOutputHelp
         [
             "POST /api/auth/consume", "POST /api/auth/login-password", "POST /api/auth/logout",
             "PUT /api/auth/password", "DELETE /api/auth/password",
+            "POST /api/auth/deletion-request", "DELETE /api/auth/deletion-request",
             "POST /api/auth/request-link", "POST /api/auth/switch",
             "POST /api/auth/webauthn/authenticate/begin", "POST /api/auth/webauthn/authenticate/complete",
             "DELETE /api/auth/webauthn/credentials/{id:guid}",
@@ -287,6 +289,7 @@ public class AccessControlRouteInvariantTests(Xunit.Abstractions.ITestOutputHelp
         var services = new ServiceCollection();
         services.AddSingleton<ICurrentUserAccessor>(new TestCurrentUserAccessor(null));
         services.AddLogging();
+        services.AddSingleton(TimeProvider.System);
         var http = new DefaultHttpContext { RequestServices = new DummyServices(services.BuildServiceProvider()) };
         http.Request.Method = verb;
         http.Request.Path = route.SamplePath;

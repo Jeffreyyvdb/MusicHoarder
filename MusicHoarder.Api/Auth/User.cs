@@ -39,6 +39,12 @@ public class User
     public DateTime? LastLoginAtUtc { get; set; }
 
     /// <summary>
+    /// When the person asked for this account to be deleted, or null. An administrator deletes it by
+    /// hand; until then the account works as before and the person can withdraw the request.
+    /// </summary>
+    public DateTime? DeletionRequestedAtUtc { get; set; }
+
+    /// <summary>
     /// ASP.NET Core <c>PasswordHasher&lt;User&gt;</c> hash for local browser password login.
     /// Null for passwordless (magic-link / passkey only) accounts and before first-run setup.
     /// </summary>

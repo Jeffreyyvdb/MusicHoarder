@@ -333,6 +333,7 @@ public static class FriendsEndpoints
             f.IsDisabled,
             f.CreatedAtUtc,
             f.LastLoginAtUtc,
+            f.DeletionRequestedAtUtc,
             Role = WireRole.ToWire(f.Role),
             IsAdmin = f.Role == UserRole.Admin,
             // Effective, not stored: an admin holds everything regardless of their column, and the

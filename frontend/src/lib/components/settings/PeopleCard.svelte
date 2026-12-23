@@ -111,9 +111,12 @@
   });
 
   let refreshSeq = 0;
+  // The person whose details came from the server after they were opened, not from the cache.
+  let checkedPersonId = $state<string | null>(null);
 
   async function refresh(opts?: { retrying?: boolean }) {
     const seq = ++refreshSeq;
+    const openPersonId = personId;
     if (opts?.retrying) isRetrying = true;
     try {
       const [i, f] = await Promise.all([listFriendInvites(), listFriends()]);
@@ -122,6 +125,7 @@
       friends = f;
       hasLoaded = true;
       loadError = null;
+      checkedPersonId = openPersonId;
       cache = {
         invites: $state.snapshot(invites),
         friends: $state.snapshot(friends),
@@ -143,7 +147,10 @@
     }
   }
 
+  // Again for each person opened: a request to delete an account can be taken back at any time.
   $effect(() => {
+    void personId;
+    checkedPersonId = null;
     void refresh();
   });
 
@@ -505,6 +512,9 @@
     {#if friend.isDisabled}
       <Badge variant="secondary">Removed</Badge>
     {/if}
+    {#if friend.deletionRequestedAtUtc}
+      <Badge variant="destructive">Delete</Badge>
+    {/if}
   </span>
 {/snippet}
 
@@ -562,6 +572,19 @@
         {/snippet}
       </GroupedList.Row>
     </GroupedList.Section>
+
+    {#if friend.deletionRequestedAtUtc}
+      <GroupedList.Section
+        footer={checkedPersonId !== friend.id
+          ? 'They may have taken this back since. Wait for this page to load, or reload it, before you act on it.'
+          : `${friend.isAdmin ? 'They are an administrator, and the server can’t run without one. Make sure another one stays before you delete them. ' : ''}They can take this back until it is done, so reload this page just before you delete anything. Delete the account and its data by hand within 30 days of this date, then tell them by email. Removing access deletes nothing, and stops them from taking it back.`}
+      >
+        <GroupedList.Row
+          label="Asked for their account to be deleted"
+          sublabel="Requested {formatDate(friend.deletionRequestedAtUtc)}"
+        />
+      </GroupedList.Section>
+    {/if}
 
     {#if !friend.isDisabled}
       <!-- Read from the switch itself rather than friend.isAdmin, so the other three settle the

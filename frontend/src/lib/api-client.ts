@@ -2430,6 +2430,8 @@ export interface FriendView {
   isDisabled: boolean;
   createdAtUtc: string;
   lastLoginAtUtc?: string | null;
+  /** When they asked for their account to be deleted. It is done by hand, within 30 days. */
+  deletionRequestedAtUtc?: string | null;
   /** "Admin" | "Demo" | "Member", for display. Prefer `isAdmin`. */
   role?: string;
   isAdmin?: boolean;
@@ -3657,6 +3659,32 @@ export async function removeAccountPassword(
     code: body.error ?? 'password_remove_failed',
     status: response.status
   };
+}
+
+/** Whether the signed-in account asked to be deleted. `onlyAdmin`: no request is taken from them. */
+export interface DeletionRequestState {
+  requestedAtUtc: string | null;
+  onlyAdmin: boolean;
+}
+
+export async function fetchDeletionRequest(): Promise<DeletionRequestState> {
+  return requestJson<DeletionRequestState>('/api/auth/deletion-request');
+}
+
+/**
+ * Ask an administrator to delete the signed-in account. Asking again keeps the first date. `account`
+ * is the one the page shows: the server refuses when another tab has switched to a different one.
+ */
+export async function requestAccountDeletion(account: string): Promise<DeletionRequestState> {
+  return requestJson<DeletionRequestState>(deletionRequestPath(account), { method: 'POST' });
+}
+
+export async function withdrawDeletionRequest(account: string): Promise<DeletionRequestState> {
+  return requestJson<DeletionRequestState>(deletionRequestPath(account), { method: 'DELETE' });
+}
+
+function deletionRequestPath(account: string): string {
+  return `/api/auth/deletion-request?account=${encodeURIComponent(account)}`;
 }
 
 /** One signed-in account in this browser, as reported by the account switcher. */

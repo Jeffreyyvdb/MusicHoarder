@@ -44,6 +44,9 @@ public sealed partial class MemberWriteGuardMiddleware
     private static readonly WriteRule[] Rules =
     [
         new("POST", AuthLogoutPattern(), Capability.None),
+        // Ask for the caller's own account to be deleted, and take that back.
+        new("POST", AuthDeletionRequestPattern(), Capability.None),
+        new("DELETE", AuthDeletionRequestPattern(), Capability.None),
         new("POST", WebAuthnAuthenticatePattern(), Capability.None),
         new("POST", WebAuthnRegisterPattern(), Capability.None),
         new("POST", WebAuthnCredentialsPattern(), Capability.None),
@@ -205,6 +208,9 @@ public sealed partial class MemberWriteGuardMiddleware
 
     [GeneratedRegex(@"^/api/auth/logout/?$", RegexOptions.IgnoreCase)]
     private static partial Regex AuthLogoutPattern();
+
+    [GeneratedRegex(@"^/api/auth/deletion-request/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex AuthDeletionRequestPattern();
 
     [GeneratedRegex(@"^/api/auth/webauthn/authenticate(/.*)?$", RegexOptions.IgnoreCase)]
     private static partial Regex WebAuthnAuthenticatePattern();
