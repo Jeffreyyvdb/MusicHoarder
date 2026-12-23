@@ -1901,6 +1901,13 @@ public static class SongsEndpoints
         if (request.DiscNumber is <= 0)
             return Results.BadRequest(new { message = "Disc number must be a positive integer." });
 
+        if (request.ClearYear && request.Year.HasValue)
+            return Results.BadRequest(new { message = "Cannot set both year and clearYear." });
+        if (request.ClearTrackNumber && request.TrackNumber.HasValue)
+            return Results.BadRequest(new { message = "Cannot set both trackNumber and clearTrackNumber." });
+        if (request.ClearDiscNumber && request.DiscNumber.HasValue)
+            return Results.BadRequest(new { message = "Cannot set both discNumber and clearDiscNumber." });
+
         song.CaptureOriginalMetadata();
 
         if (request.Title is not null)
@@ -1921,11 +1928,17 @@ public static class SongsEndpoints
             song.AlbumArtist = NormalizeOptionalTag(request.AlbumArtist);
         if (request.Album is not null)
             song.Album = NormalizeOptionalTag(request.Album);
-        if (request.Year.HasValue)
+        if (request.ClearYear)
+            song.Year = null;
+        else if (request.Year.HasValue)
             song.Year = request.Year.Value;
-        if (request.TrackNumber.HasValue)
+        if (request.ClearTrackNumber)
+            song.TrackNumber = null;
+        else if (request.TrackNumber.HasValue)
             song.TrackNumber = request.TrackNumber.Value;
-        if (request.DiscNumber.HasValue)
+        if (request.ClearDiscNumber)
+            song.DiscNumber = null;
+        else if (request.DiscNumber.HasValue)
             song.DiscNumber = request.DiscNumber.Value;
         if (request.Genre is not null)
             song.Genre = NormalizeOptionalTag(request.Genre);
