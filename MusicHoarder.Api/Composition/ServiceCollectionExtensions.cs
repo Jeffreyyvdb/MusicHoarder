@@ -294,6 +294,8 @@ public static class ServiceCollectionExtensions
         // TagLib read (see GetSongCover's fast path).
         services.AddSingleton<ICoverResolutionCache, CoverResolutionCache>();
         services.AddScoped<IArtistImageService, ArtistImageService>();
+        services.AddSingleton<LibraryArtistNameCache>();
+        services.AddScoped<ICallerArtistNames, CallerArtistNames>();
         // Portrait prefetch: the in-memory known-artist set, the request→worker queue, and the
         // worker that drains it (live provider lookups never happen on the HTTP request path).
         services.AddSingleton<IKnownArtistIndex, KnownArtistIndex>();
