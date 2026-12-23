@@ -146,6 +146,7 @@ public class MusicHoarderDbContext : DbContext
 
     public DbSet<SongMetadata> Songs { get; set; } = null!;
     public DbSet<AudioAsset> AudioAssets { get; set; } = null!;
+    public DbSet<AudioAssetComparison> AudioAssetComparisons { get; set; } = null!;
     public DbSet<SongDuplicateLink> SongDuplicateLinks { get; set; } = null!;
     public DbSet<ArtistAlias> ArtistAliases { get; set; } = null!;
     public DbSet<DedupDismissal> DedupDismissals { get; set; } = null!;
@@ -332,6 +333,13 @@ public class MusicHoarderDbContext : DbContext
             entity.HasIndex(e => e.StoragePath);
             entity.Property(e => e.Container).HasMaxLength(16);
             entity.Property(e => e.Codec).HasMaxLength(128);
+        });
+
+        modelBuilder.Entity<AudioAssetComparison>(entity =>
+        {
+            entity.HasKey(e => new { e.LowAssetId, e.HighAssetId });
+            entity.HasOne<AudioAsset>().WithMany().HasForeignKey(e => e.LowAssetId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<AudioAsset>().WithMany().HasForeignKey(e => e.HighAssetId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<SongDuplicateLink>(entity =>

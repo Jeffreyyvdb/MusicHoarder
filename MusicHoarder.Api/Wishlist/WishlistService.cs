@@ -104,6 +104,8 @@ public class WishlistService(
 
         var (name, imageUrl) = await ResolveSourceMetadataAsync(ownerId, type, playlistId, ct);
 
+        var holder = await QuotaHolder.OfAsync(db, ownerId, ct);
+        using var admission = await MemberQuotas.AdmitSourcesAsync(db, options.Value, holder, ct);
         var source = await db.WishlistSources
             .IgnoreQueryFilters()
             .FirstOrDefaultAsync(s => s.OwnerUserId == ownerId
@@ -114,6 +116,8 @@ public class WishlistService(
 
         if (source is null)
         {
+            if (admission.Room.IsFull)
+                throw new SourceQuotaExceededException(admission.Room);
             source = new WishlistSource
             {
                 OwnerUserId = ownerId,
