@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Audio;
 using MusicHoarder.Api.Auth;
+using MusicHoarder.Api.CleanEdits;
 using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Jobs;
 using MusicHoarder.Api.Options;
@@ -15,6 +16,7 @@ public class QualityUpgradeServiceTests : IDisposable
 {
     private static readonly Guid Owner = WellKnownUsers.OwnerId;
     private readonly string stagingDir;
+    private readonly ScriptedVerifier verifier = new();
 
     public QualityUpgradeServiceTests()
     {
@@ -209,6 +211,90 @@ public class QualityUpgradeServiceTests : IDisposable
         Assert.Contains("streaming identity", request.Error, StringComparison.OrdinalIgnoreCase);
     }
 
+    // ── Explicit edition ────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Explicit_ACopyThatIsAlsoClean_IsDeletedAndTheNextProviderIsAsked()
+    {
+        await using var db = CreateDbContext();
+        await SeedCleanEditWithQueuedRequest(db);
+        var clean = WriteStagingFile("clean.flac");
+        var original = WriteStagingFile("original.flac");
+        verifier.Rejections[clean] = "the downloaded file is also the clean edit";
+        var first = new FakeUpgradeProvider("a", DownloadResult.Ok(clean));
+        var second = new FakeUpgradeProvider("b", DownloadResult.Ok(original));
+
+        await CreateService(db, ["a", "b"], first, second).ProcessRequestAsync(1, default);
+
+        var request = await db.UpgradeRequests.SingleAsync();
+        Assert.Equal(UpgradeRequestStatus.AwaitingIngest, request.Status);
+        Assert.Equal(original, request.DownloadedFilePath);
+        Assert.False(File.Exists(clean));
+        Assert.True(File.Exists(original));
+    }
+
+    [Fact]
+    public async Task Explicit_OnlyCleanCopies_EndsNotFoundWithTheReason()
+    {
+        await using var db = CreateDbContext();
+        await SeedCleanEditWithQueuedRequest(db);
+        var clean = WriteStagingFile("clean.flac");
+        verifier.Rejections[clean] = "the downloaded file is also the clean edit";
+
+        await CreateService(db, ["a"], new FakeUpgradeProvider("a", DownloadResult.Ok(clean))).ProcessRequestAsync(1, default);
+
+        var request = await db.UpgradeRequests.SingleAsync();
+        Assert.Equal(UpgradeRequestStatus.NotFound, request.Status);
+        Assert.Equal("the downloaded file is also the clean edit", request.Error);
+    }
+
+    [Fact]
+    public async Task Explicit_WhenTheCatalogsDoNotAnswer_NothingIsAcceptedAndTheSongIsDeferred()
+    {
+        await using var db = CreateDbContext();
+        await SeedCleanEditWithQueuedRequest(db);
+        var unknown = WriteStagingFile("unknown.flac");
+        verifier.CatalogsDown = true;
+
+        await CreateService(db, ["a"], new FakeUpgradeProvider("a", DownloadResult.Ok(unknown))).ProcessRequestAsync(1, default);
+
+        Assert.Equal(UpgradeRequestStatus.Deferred, (await db.UpgradeRequests.SingleAsync()).Status);
+        Assert.False(File.Exists(unknown));
+    }
+
+    [Fact]
+    public async Task Explicit_ASongNoLongerFoundClean_IsLeftAlone()
+    {
+        await using var db = CreateDbContext();
+        await SeedCleanEditWithQueuedRequest(db, CleanEditVerdict.Explicit);
+        var provider = new FakeUpgradeProvider("a", DownloadResult.Ok(WriteStagingFile("x.flac")));
+
+        await CreateService(db, ["a"], provider).ProcessRequestAsync(1, default);
+
+        Assert.Equal(0, provider.Calls);
+        Assert.Equal(UpgradeRequestStatus.Cancelled, (await db.UpgradeRequests.SingleAsync()).Status);
+    }
+
+    private async Task SeedCleanEditWithQueuedRequest(
+        MusicHoarderDbContext db, CleanEditVerdict verdict = CleanEditVerdict.CleanMaster)
+    {
+        await SeedSongWithQueuedRequest(db);
+        (await db.UpgradeRequests.SingleAsync()).Goal = UpgradeGoal.ExplicitEdition;
+        db.CleanEditChecks.Add(new CleanEditCheck { SongId = 10, OwnerUserId = Owner, Verdict = verdict });
+        await db.SaveChangesAsync();
+    }
+
+    private sealed class ScriptedVerifier : IExplicitEditionVerifier
+    {
+        public Dictionary<string, string> Rejections { get; } = [];
+        public bool CatalogsDown { get; set; }
+
+        public Task<string?> RejectReasonAsync(SongMetadata song, CleanEditVerdict found, string path, CancellationToken ct) =>
+            CatalogsDown
+                ? throw new ExplicitCheckUnavailableException("down")
+                : Task.FromResult(Rejections.GetValueOrDefault(path));
+    }
+
     // ── Helpers ─────────────────────────────────────────────────────────────
 
     private async Task SeedSongWithQueuedRequest(
@@ -267,7 +353,7 @@ public class QualityUpgradeServiceTests : IDisposable
             DownloadProviders = chain,
         });
         return new QualityUpgradeService(
-            db, providers, downloadProviders, new JobManager(), new OwnerLookupService(), options, logger);
+            db, providers, downloadProviders, new JobManager(), new OwnerLookupService(), options, verifier, logger);
     }
 
     private string WriteStagingFile(string name)

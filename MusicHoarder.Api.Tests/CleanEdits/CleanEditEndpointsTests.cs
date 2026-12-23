@@ -53,7 +53,7 @@ public class CleanEditEndpointsTests
     private async Task<CleanEditEndpoints.CleanEditListDto> ListAsync(int? limit = null, int? offset = null)
     {
         await using var db = new MusicHoarderDbContext(_options);
-        var result = await CleanEditEndpoints.List(db, limit, offset, CancellationToken.None);
+        var result = await CleanEditEndpoints.List(db, CleanEditSettings.Enricher(), CleanEditSettings.Slskd(), limit, offset, CancellationToken.None);
         return Assert.IsType<Ok<CleanEditEndpoints.CleanEditListDto>>(result).Value!;
     }
 

@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { CleanEditItem, CleanEditProgress, CleanEditVerdict } from '#lib/api-client.ts';
-import { clock, evidenceLine, notCheckedCount, progressLine, verdictLabel } from './clean-edits.ts';
+import {
+  clock,
+  evidenceLine,
+  notCheckedCount,
+  progressLine,
+  replacementLine,
+  verdictLabel
+} from './clean-edits.ts';
 
 const item = (over: Partial<CleanEditItem>): CleanEditItem => ({
   songId: 1,
@@ -85,5 +92,20 @@ describe('clean edits', () => {
     ];
 
     for (const verdict of wire) expect(verdictLabel(verdict)).not.toBe(verdict);
+  });
+
+  it('says what is being done about a found song, with the reason a search came up empty', () => {
+    const line = (explicitVersion: CleanEditItem['explicitVersion']) =>
+      replacementLine(item({ explicitVersion }));
+
+    expect(line(undefined)).toBeNull();
+    expect(line({ state: 'searching' })).toBe('Looking for the explicit version');
+    expect(line({ state: 'ownFile' })).toBe('Your own file, not replaced automatically');
+    expect(
+      line({
+        state: 'notFound',
+        detail: 'the downloaded file is also the clean edit'
+      })
+    ).toBe('No explicit version yet: the downloaded file is also the clean edit');
   });
 });
