@@ -43,6 +43,7 @@ shell_scripts=(
   .githooks/commit-msg
   .githooks/pre-push
   frontend/scripts/ci-checks.sh
+  frontend/scripts/verify-semantic-release.sh
   docker/api-entrypoint.sh
   invariants/player/run-deep.sh
 )

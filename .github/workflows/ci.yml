@@ -542,6 +542,120 @@ jobs:
             exit 1
           fi
 
+  semantic-release-changes:
+    # Detects changes to release dependencies, .releaserc, or release/CI workflows on pull_request
+    # and merge_group events; always runs on pushes to main so release health stays continuously
+    # verified without adding Node 26 or full-history checkout cost to the `frontend` job.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      should_run: ${{ steps.changes.outputs.should_run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/budget
+
+      - name: Detect semantic-release relevant changes
+        id: changes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        run: |
+          set -euo pipefail
+          should_run=false
+
+          if [ "$EVENT_NAME" = "push" ]; then
+            should_run=true
+          else
+            if [ -z "$BASE_SHA" ]; then
+              echo "::error::${EVENT_NAME} base SHA is empty."
+              exit 1
+            fi
+            if ! git cat-file -e "${BASE_SHA}^{commit}"; then
+              echo "::error::${EVENT_NAME} base commit ${BASE_SHA} is missing from git history."
+              exit 1
+            fi
+            changed_files="${RUNNER_TEMP}/semantic-release-changed-files.bin"
+            git -c core.quotepath=false diff --name-only -z "${BASE_SHA}...HEAD" > "$changed_files"
+            while IFS= read -r -d '' file; do
+              [ -n "$file" ] || continue
+              case "$file" in
+                frontend/package.json|frontend/bun.lock|frontend/.releaserc|frontend/scripts/verify-semantic-release.sh|.github/workflows/release.yml|.github/workflows/ci.yml)
+                  should_run=true
+                  break
+                  ;;
+              esac
+            done < "$changed_files"
+          fi
+
+          echo "should_run=${should_run}" >> "$GITHUB_OUTPUT"
+          echo "semantic-release dry-run needed: ${should_run}"
+
+      - uses: ./.github/actions/budget
+        with:
+          seconds: 30
+
+  semantic-release-dry-run:
+    # Runs `npx semantic-release --dry-run --no-ci` under Node 26 (matching release.yml) against an
+    # ephemeral local branch with a synthetic `fix:` commit, and asserts non-empty release notes.
+    # Kept separate from `frontend` to preserve its shallow checkout and 90s/150s budget.
+    needs: semantic-release-changes
+    if: needs.semantic-release-changes.outputs.should_run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/budget
+
+      - name: Setup Bun (frontend)
+        uses: ./.github/actions/setup-bun-cached
+        with:
+          working-directory: frontend
+          read-only-cache: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
+
+      # semantic-release v26+ requires Node >=26.13.0. Bun's runtime reports
+      # process.versions.node = 20.x, so the dry-run executes under Node 26 (matching release.yml).
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+
+      - name: Verify semantic-release dry-run and release notes
+        run: bash frontend/scripts/verify-semantic-release.sh
+
+      - uses: ./.github/actions/budget
+        with:
+          seconds: 120
+
+  semantic-release-dry-run-gate:
+    # Stable status check over semantic-release-dry-run: passes when validation succeeds or skips
+    # cleanly on unrelated PRs; fails if change detection or dry-run fails or cancels.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [semantic-release-changes, semantic-release-dry-run]
+    if: always()
+    steps:
+      - name: Check semantic-release dry-run results
+        env:
+          CHANGES_RESULT: ${{ needs.semantic-release-changes.result }}
+          DRY_RUN_RESULT: ${{ needs.semantic-release-dry-run.result }}
+        run: |
+          set -euo pipefail
+          echo "semantic-release-changes: ${CHANGES_RESULT}"
+          echo "semantic-release-dry-run: ${DRY_RUN_RESULT}"
+          if [ "${CHANGES_RESULT}" != "success" ]; then
+            echo "::error::semantic-release-changes did not succeed (result: ${CHANGES_RESULT})."
+            exit 1
+          fi
+          if [ "${DRY_RUN_RESULT}" != "success" ] && [ "${DRY_RUN_RESULT}" != "skipped" ]; then
+            echo "::error::semantic-release-dry-run did not succeed or skip cleanly (result: ${DRY_RUN_RESULT})."
+            exit 1
+          fi
+
   ci-gate:
     # Stable aggregate status check over all required CI jobs so ruleset 16612368 only has to
     # require `ci-gate` (plus `conventional-commit` from pr-title.yml). Fails unless every
@@ -557,6 +671,7 @@ jobs:
       - spotiflac
       - perf
       - docker-builds-gate
+      - semantic-release-dry-run-gate
     if: always()
     steps:
       - name: Check required CI job results
@@ -569,6 +684,7 @@ jobs:
           SPOTIFLAC_RESULT: ${{ needs.spotiflac.result }}
           PERF_RESULT: ${{ needs.perf.result }}
           DOCKER_BUILDS_GATE_RESULT: ${{ needs.docker-builds-gate.result }}
+          SEMANTIC_RELEASE_DRY_RUN_GATE_RESULT: ${{ needs.semantic-release-dry-run-gate.result }}
         run: |
           set -euo pipefail
           failed=0
@@ -589,6 +705,7 @@ jobs:
           check_job "spotiflac" "${SPOTIFLAC_RESULT}"
           check_job "perf" "${PERF_RESULT}"
           check_job "docker-builds-gate" "${DOCKER_BUILDS_GATE_RESULT}"
+          check_job "semantic-release-dry-run-gate" "${SEMANTIC_RELEASE_DRY_RUN_GATE_RESULT}"
           if [ "${failed}" -ne 0 ]; then
             exit 1
           fi
