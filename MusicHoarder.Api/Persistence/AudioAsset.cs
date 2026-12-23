@@ -57,6 +57,12 @@ public class AudioAsset
     /// </summary>
     public List<string>? LeftPaths { get; set; }
 
+    /// <summary>
+    /// The <see cref="LeftPaths"/> the library owner's own songs left for a better copy. When they purge their
+    /// library to start over, the scanner may make songs of those files again. Null when there are none.
+    /// </summary>
+    public List<string>? OwnerLeftPaths { get; set; }
+
     /// <summary>When the file was deleted on purpose. The row stays.</summary>
     public DateTime? PurgedAtUtc { get; set; }
 }

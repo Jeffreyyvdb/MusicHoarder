@@ -532,7 +532,9 @@ public sealed class AuthService : IAuthService
             .FirstOrDefaultAsync(u => u.Id == invite.CreatedByUserId, ct)
             .ConfigureAwait(false);
 
-        return new InvitePeekResult(inviter?.DisplayName ?? "The owner", invite.Email);
+        if (inviter is not { Role: UserRole.Admin, IsDisabled: false }) return null;
+
+        return new InvitePeekResult(inviter.DisplayName ?? "The owner", invite.Email);
     }
 
     public async Task<Session?> AcceptInviteAsync(string rawToken, string? ip, string? userAgent, CancellationToken ct)
@@ -553,6 +555,11 @@ public sealed class AuthService : IAuthService
                 .FirstOrDefaultAsync(i => i.TokenHash == hash, ct)
                 .ConfigureAwait(false);
             if (invite is null || !invite.IsConsumable(nowUtc)) return null;
+
+            var inviter = await db.Users.AsNoTracking()
+                .FirstOrDefaultAsync(u => u.Id == invite.CreatedByUserId, ct)
+                .ConfigureAwait(false);
+            if (inviter is not { Role: UserRole.Admin, IsDisabled: false }) return null;
 
             var user = await db.Users
                 .FirstOrDefaultAsync(u => u.EmailNormalized == invite.EmailNormalized, ct)

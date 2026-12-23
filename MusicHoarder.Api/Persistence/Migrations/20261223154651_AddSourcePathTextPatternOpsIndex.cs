@@ -9,7 +9,7 @@ namespace MusicHoarder.Api.Persistence.Migrations;
 /// outside EF's migration transaction so owner-scoped SourcePath prefix queries (StartsWith /
 /// LIKE 'prefix%') use an index scan without blocking writes to Songs during upgrade.
 /// </summary>
-public partial class _20261223145158_AddSourcePathTextPatternOpsIndex : Migration
+public partial class _20261223154651_AddSourcePathTextPatternOpsIndex : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)

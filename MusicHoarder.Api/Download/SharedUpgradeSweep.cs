@@ -244,7 +244,7 @@ internal sealed class SharedUpgradeSweep(
                 s.Isrc,
                 s.EnrichmentStatus,
                 PickedByHand = s.DuplicateKeeperPinnedAtUtc != null || db.WishlistItems.IgnoreQueryFilters().Any(w =>
-                    (w.SourceUrl != null || w.PreferredDownloadProvider != null)
+                    (w.SourceUrl != null || w.PreferredDownloadProvider != null || w.DownloadedFromPickedProvider)
                     && (w.DownloadedSongId == s.Id || (w.OwnerUserId == s.OwnerUserId && w.DownloadedFilePath == s.SourcePath))),
             })
             .ToListAsync(ct);
@@ -389,7 +389,7 @@ internal sealed class SharedUpgradeSweep(
         var assets = await db.AudioAssets.Where(a => a.Id == pair.Own.AssetId || a.Id == pair.Better.AssetId).ToDictionaryAsync(a => a.Id, ct);
         // Not the file its asset is stored at: that can be somebody else's own, which they never left.
         if (!wasReleased)
-            AudioAssetRegistry.MarkLeft(assets[pair.Own.AssetId], oldPath);
+            AudioAssetRegistry.MarkLeft(assets[pair.Own.AssetId], oldPath, returnsOnPurge: LibraryOwner.Owns(song.OwnerUserId));
         assetRegistry.Link(song, assets[pair.Better.AssetId], path, storageKnownPresent: true);
 
         await WishlistDownloadProcessor.FollowMovedSongAsync(db, song, oldPath, ct);

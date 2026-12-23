@@ -66,6 +66,27 @@ public class DecodedAudioDifferenceTests
     }
 
     [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void A_voice_or_a_louder_bass_cut_out_shows(bool voiceCut, bool bassCut)
+    {
+        static float[] WithBass(float[] voice, bool cut) => [.. voice.Select((s, i) =>
+            cut && i / (double)Rate is > 5.03 and < 5.33 ? s : (float)(s + 0.8 * Math.Sin(2 * Math.PI * 50 * i / Rate)))];
+
+        var worst = DecodedAudioDifference.Worst(WithBass(Track(), false), WithBass(voiceCut ? Changed(5.03, 0.3, _ => 0) : Track(), bassCut), Rate);
+
+        Assert.True(worst > DecodedAudioDifference.Limit, $"{worst}");
+    }
+
+    [Fact]
+    public void A_quiet_passage_somebody_turned_down_shows()
+    {
+        var worst = DecodedAudioDifference.Worst(Changed(5, 0.5, s => s * 0.06f), Changed(5, 0.5, s => s * 0.06f * 0.45f), Rate);
+
+        Assert.True(worst > DecodedAudioDifference.Limit, $"{worst}");
+    }
+
+    [Theory]
     [InlineData(float.NaN)]
     [InlineData(float.PositiveInfinity)]
     public void A_sample_that_is_not_a_number_says_nothing(float sample)

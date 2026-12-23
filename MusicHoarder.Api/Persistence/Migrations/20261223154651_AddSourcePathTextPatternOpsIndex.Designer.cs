@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace MusicHoarder.Api.Persistence.Migrations;
 
 [DbContext(typeof(MusicHoarderDbContext))]
-[Migration("20261223145158_AddSourcePathTextPatternOpsIndex")]
-partial class _20261223145158_AddSourcePathTextPatternOpsIndex
+[Migration("20261223154651_AddSourcePathTextPatternOpsIndex")]
+partial class _20261223154651_AddSourcePathTextPatternOpsIndex
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -548,6 +548,9 @@ partial class _20261223145158_AddSourcePathTextPatternOpsIndex
                     .HasColumnType("timestamp with time zone");
 
                 b.PrimitiveCollection<List<string>>("LeftPaths")
+                    .HasColumnType("text[]");
+
+                b.PrimitiveCollection<List<string>>("OwnerLeftPaths")
                     .HasColumnType("text[]");
 
                 b.Property<DateTime?>("PurgedAtUtc")
@@ -3737,6 +3740,9 @@ partial class _20261223145158_AddSourcePathTextPatternOpsIndex
                 b.Property<string>("DownloadedFilePath")
                     .HasMaxLength(2048)
                     .HasColumnType("character varying(2048)");
+
+                b.Property<bool>("DownloadedFromPickedProvider")
+                    .HasColumnType("boolean");
 
                 b.Property<int?>("DownloadedSongId")
                     .HasColumnType("integer");
