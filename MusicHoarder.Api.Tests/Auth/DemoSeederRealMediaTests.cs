@@ -160,8 +160,11 @@ public class DemoSeederRealMediaTests : IDisposable
         Assert.Equal(new[] { strayPath }, cleaner.Deleted);
     }
 
-    [Fact]
-    public async Task heal_keeps_destination_file_claimed_by_a_non_demo_row()
+    [Theory]
+    [InlineData(nameof(SongMetadata.DestinationPath))]
+    [InlineData(nameof(SongMetadata.PreviousDestinationPath))]
+    [InlineData(nameof(SongMetadata.SourcePath))]
+    public async Task heal_keeps_destination_file_claimed_by_a_non_demo_row(string claim)
     {
         var mediaDir = NewTempDir();
         AddMediaFile(mediaDir, "Demo Band", "Demo LP", 1, "Song One");
@@ -180,14 +183,15 @@ public class DemoSeederRealMediaTests : IDisposable
             db.Songs.Add(new SongMetadata
             {
                 OwnerUserId = WellKnownUsers.OwnerId,
-                SourcePath = "/source/owner.mp3",
+                SourcePath = claim == nameof(SongMetadata.SourcePath) ? sharedPath : "/source/owner.mp3",
                 FileName = "owner.mp3",
                 Extension = ".mp3",
                 FileSizeBytes = 1,
                 LastModifiedUtc = DateTime.UtcNow,
                 IndexedAtUtc = DateTime.UtcNow,
                 LibraryBuildStatus = LibraryBuildStatus.Done,
-                DestinationPath = sharedPath,
+                DestinationPath = claim == nameof(SongMetadata.DestinationPath) ? sharedPath : null,
+                PreviousDestinationPath = claim == nameof(SongMetadata.PreviousDestinationPath) ? sharedPath : null,
             });
             await db.SaveChangesAsync();
         }
