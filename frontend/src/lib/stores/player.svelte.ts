@@ -161,6 +161,28 @@ let playbackFailed = $state(false);
 let currentTime = $state(0);
 let duration = $state(0);
 let volumeState = $state(1);
+const localPlayListeners = new Set<() => void>();
+const volumeListeners = new Set<(volume: number) => void>();
+
+function notifyLocalPlay() {
+  for (const listener of localPlayListeners) {
+    try {
+      listener();
+    } catch {
+      // A failing listener must not disrupt playback.
+    }
+  }
+}
+
+function notifyVolumeChange(volume: number) {
+  for (const listener of volumeListeners) {
+    try {
+      listener(volume);
+    } catch {
+      // A failing listener must not disrupt volume updates.
+    }
+  }
+}
 /**
  * Playback speed (1 = normal). Pitch is preserved (`preservesPitch`), so
  * slowing a song down keeps it singable — this exists for practising along
@@ -1332,6 +1354,7 @@ function attemptPlay(options: { quietBlock?: boolean } = {}): Promise<PlayOutcom
 
 /** The element half of `attemptPlay`, which leaves a hidden mini player hidden. */
 function playElement(options: { quietBlock?: boolean } = {}): Promise<PlayOutcome> {
+  notifyLocalPlay();
   claimPlaybackAudioSession();
   const el = audioEl;
   if (!el) return Promise.resolve('failed');
@@ -1385,6 +1408,7 @@ async function loadAndPlay(
 ) {
   if (!ensureAudioEl() || !audioEl) return;
 
+  notifyLocalPlay();
   const gen = ++loadGeneration;
   pendingLoad = { gen, songId: song.id };
 
@@ -2307,6 +2331,36 @@ function localPause() {
   isPlaying = false;
 }
 
+/**
+ * Pause only this device's local audio element when active, without touching `queue`,
+ * `queueIndex`, `currentSong`, `currentTime`, persistence, or any remote Connect session.
+ */
+function pauseLocal() {
+  if (
+    isPlaying ||
+    wantsPlayback ||
+    reconnecting ||
+    bufferingVisible ||
+    (audioEl !== null && !audioEl.paused)
+  ) {
+    localPause();
+  }
+}
+
+function onLocalPlay(listener: () => void): () => void {
+  localPlayListeners.add(listener);
+  return () => {
+    localPlayListeners.delete(listener);
+  };
+}
+
+function onVolumeChange(listener: (volume: number) => void): () => void {
+  volumeListeners.add(listener);
+  return () => {
+    volumeListeners.delete(listener);
+  };
+}
+
 function resume() {
   const remote = remoteView();
   if (remote) {
@@ -2403,6 +2457,7 @@ function setVolume(vol: number) {
   volumeState = clamped;
   if (clamped > 0) lastNonZeroVolume = clamped;
   applyCurrentGain();
+  notifyVolumeChange(clamped);
 }
 
 function setPlaybackRate(rate: number) {
@@ -3160,6 +3215,9 @@ export const playerStore = {
   toggleShuffle,
   cycleRepeat,
   pause,
+  pauseLocal,
+  onLocalPlay,
+  onVolumeChange,
   resume,
   retry,
   togglePlay,
