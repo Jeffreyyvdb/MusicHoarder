@@ -621,11 +621,14 @@ public static class ServiceCollectionExtensions
             return new JuiceWrldTrackerService(httpClient, options, logger);
         });
 
+        // Allow for search results, JSON escaping and Genius HTML while bounding buffered replies.
+        const long maxLyricsResponseBytes = 8 * 1024 * 1024;
         services.AddSingleton<ILrcLibService>(sp =>
         {
             var httpClient = SingletonHttpClientFactory.Create(
                 baseAddress: new Uri("https://lrclib.net/"),
                 userAgent: "MusicHoarder/1.0 (https://github.com/Jeffreyyvdb/MusicHoarder)");
+            httpClient.MaxResponseContentBufferSize = maxLyricsResponseBytes;
             var logger = sp.GetRequiredService<ILogger<LrcLibService>>();
             return new LrcLibService(httpClient, logger);
         });
@@ -637,6 +640,7 @@ public static class ServiceCollectionExtensions
                 timeout: TimeSpan.FromSeconds(15),
                 baseAddress: new Uri("https://genius.com/"),
                 userAgent: "MusicHoarder/1.0 (+https://github.com/Jeffreyyvdb/MusicHoarder)");
+            httpClient.MaxResponseContentBufferSize = maxLyricsResponseBytes;
             return new GeniusLyricsService(
                 httpClient,
                 sp.GetRequiredService<IOptions<MusicEnricherOptions>>(),
@@ -650,6 +654,7 @@ public static class ServiceCollectionExtensions
                 timeout: TimeSpan.FromSeconds(20),
                 baseAddress: new Uri("https://lyrics.paxsenix.org/"),
                 userAgent: "MusicHoarder/1.0 (+https://github.com/Jeffreyyvdb/MusicHoarder)");
+            httpClient.MaxResponseContentBufferSize = maxLyricsResponseBytes;
             return new AppleMusicLyricsService(
                 httpClient,
                 sp.GetRequiredService<IAppleMusicCatalogService>(),
