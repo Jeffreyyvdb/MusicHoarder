@@ -35,6 +35,9 @@ shell_scripts=(
   scripts/check-workflow-permissions.sh
   scripts/test-check-workflow-permissions.sh
   scripts/check-workflow-timeouts.sh
+  scripts/dependabot-auto-merge-policy.sh
+  scripts/dependabot-wait-for-ci.sh
+  scripts/test-dependabot-auto-merge.sh
   scripts/install-git-hooks.sh
   scripts/lint-shell-and-workflows.sh
   scripts/looping-apply-verification.sh
@@ -89,4 +92,7 @@ bash "$ROOT/scripts/test-budget-action.sh"
 echo "Running looping verification verdict regression tests..."
 bash "$ROOT/scripts/test-looping-apply-verification.sh"
 
-echo "shellcheck, actionlint, action pinning, Dependabot labels, Dockerfile pinning, workflow concurrency, workflow permissions, cache isolation, triage validation, budget action, and looping verdict checks passed"
+echo "Running Dependabot auto-merge regression tests..."
+bash "$ROOT/scripts/test-dependabot-auto-merge.sh"
+
+echo "shellcheck, actionlint, action pinning, Dependabot labels, Dockerfile pinning, workflow concurrency, workflow permissions, cache isolation, triage validation, budget action, looping verdict, and Dependabot auto-merge checks passed"

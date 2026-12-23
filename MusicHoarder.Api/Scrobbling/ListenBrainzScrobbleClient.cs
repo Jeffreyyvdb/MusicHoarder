@@ -12,6 +12,7 @@ public interface IListenBrainzScrobbleClient
     Task<ScrobbleConnectionTestResult> ValidateTokenAsync(string baseUrl, string token, CancellationToken ct);
     Task<ScrobbleDeliveryOutcome> UpdateNowPlayingAsync(string baseUrl, string token, ScrobbleTrackPayload track, CancellationToken ct);
     Task<ScrobbleDeliveryOutcome> ScrobbleAsync(string baseUrl, string token, ScrobbleTrackPayload track, DateTime playedAtUtc, CancellationToken ct);
+    Task<ScrobbleDeliveryOutcome> ScrobbleBatchAsync(string baseUrl, string token, IReadOnlyList<ScrobbleSubmission> submissions, CancellationToken ct);
 }
 
 public sealed class ListenBrainzScrobbleClient(HttpClient httpClient) : IListenBrainzScrobbleClient
@@ -107,12 +108,25 @@ public sealed class ListenBrainzScrobbleClient(HttpClient httpClient) : IListenB
     }
 
     public Task<ScrobbleDeliveryOutcome> ScrobbleAsync(
-        string baseUrl, string token, ScrobbleTrackPayload track, DateTime playedAtUtc, CancellationToken ct)
+        string baseUrl, string token, ScrobbleTrackPayload track, DateTime playedAtUtc, CancellationToken ct) =>
+        ScrobbleBatchAsync(baseUrl, token, [new ScrobbleSubmission(track, playedAtUtc)], ct);
+
+    public Task<ScrobbleDeliveryOutcome> ScrobbleBatchAsync(
+        string baseUrl, string token, IReadOnlyList<ScrobbleSubmission> submissions, CancellationToken ct)
     {
-        var unixSeconds = new DateTimeOffset(DateTime.SpecifyKind(playedAtUtc, DateTimeKind.Utc)).ToUnixTimeSeconds();
-        var payload = new ListenBrainzSubmitRequest(
-            "single",
-            [new ListenBrainzListenItem(unixSeconds, BuildTrackMetadata(track))]);
+        ArgumentNullException.ThrowIfNull(submissions);
+        if (submissions.Count == 0)
+            return Task.FromResult(ScrobbleDeliveryOutcome.Ok());
+
+        var listenType = submissions.Count == 1 ? "single" : "import";
+        var items = new List<ListenBrainzListenItem>(submissions.Count);
+        foreach (var submission in submissions)
+        {
+            var unixSeconds = new DateTimeOffset(DateTime.SpecifyKind(submission.PlayedAtUtc, DateTimeKind.Utc)).ToUnixTimeSeconds();
+            items.Add(new ListenBrainzListenItem(unixSeconds, BuildTrackMetadata(submission.Track)));
+        }
+
+        var payload = new ListenBrainzSubmitRequest(listenType, items);
         return SubmitListenAsync(baseUrl, token, payload, ct);
     }
 

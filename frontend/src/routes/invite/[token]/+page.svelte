@@ -20,6 +20,9 @@
   let submitting = $state(false);
   let retrying = $state(false);
 
+  const BIG =
+    'text-headline min-h-[50px] h-auto w-full rounded-full px-5 py-2.5 md:min-h-10 md:py-2 md:text-sm md:font-medium';
+
   async function retryInviteLoad() {
     await runInviteRetry({
       isRetrying: () => retrying,
@@ -84,12 +87,7 @@
         class={acceptTransient ? 'mt-6 w-full md:mt-5' : 'mt-8 w-full md:mt-6'}
       >
         <!-- A one-shot tap from an emailed link: a full-width 50pt capsule on a phone. -->
-        <PublicButton
-          type="submit"
-          size="default"
-          class="text-headline h-[50px] w-full rounded-full md:h-10 md:text-sm md:font-medium"
-          disabled={submitting}
-        >
+        <PublicButton type="submit" size="default" class={BIG} disabled={submitting}>
           <UserRoundPlus class="size-5 md:size-4" />
           {submitting ? 'Setting up your account…' : 'Accept invite'}
         </PublicButton>
@@ -112,7 +110,7 @@
         <PublicButton
           type="button"
           size="default"
-          class="text-headline h-[50px] w-full rounded-full md:h-10 md:text-sm md:font-medium"
+          class={BIG}
           busy={retrying}
           onclick={retryInviteLoad}
         >
@@ -124,12 +122,7 @@
             Retry
           {/if}
         </PublicButton>
-        <PublicButton
-          href="/login"
-          variant="gray"
-          size="default"
-          class="text-headline h-[50px] w-full rounded-full md:h-10 md:text-sm md:font-medium"
-        >
+        <PublicButton href="/login" variant="gray" size="default" class={BIG}>
           Go to sign in
         </PublicButton>
       </div>
@@ -142,12 +135,7 @@
         person who invited you for a fresh link — or if you already have an account, sign in with
         your email.
       </p>
-      <PublicButton
-        href="/login"
-        variant="gray"
-        size="default"
-        class="text-headline mt-8 h-[50px] w-full rounded-full md:mt-6 md:h-10 md:text-sm md:font-medium"
-      >
+      <PublicButton href="/login" variant="gray" size="default" class="{BIG} mt-8 md:mt-6">
         Go to sign in
       </PublicButton>
     {/if}

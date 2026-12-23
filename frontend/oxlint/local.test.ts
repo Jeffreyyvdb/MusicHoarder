@@ -460,7 +460,7 @@ describe('no-px-font-size in .svelte markup', () => {
     '<div class="text-nav md:text-[11px]"></div>',
     '<div class="text-body md:text-[0.9375rem]"></div>',
     "<div class={cn('flex', 'text-[12.5px]')}></div>",
-    '<button aria-label="Use text-[13px]">a</button>',
+    '<button aria-label="Use text-[13px]"><span aria-hidden="true">a</span></button>',
     '<div class={`sm:text-[15px] ${ok}`}></div>'
   ].join('\n');
 
@@ -832,5 +832,99 @@ describe('no-bare-svg-aria-label in .svelte markup', () => {
     ].join('\n');
 
     expect(checkSvelteMarkup('ValidIcons.svelte', source)).toEqual([]);
+  });
+});
+
+describe('no-static-button-aria-label in .svelte markup', () => {
+  it('flags buttons with a fixed literal aria-label that omits or cannot track visible text children', () => {
+    const source = [
+      '<button type="button" aria-label="Sort tracks">Custom order</button>',
+      '<Button aria-label="Sort tracks"><span>{label}</span></Button>',
+      '<button type="button" aria-label={"Toggle playback"}>{#if playing}Pause{:else}Play{/if}</button>',
+      '<Button {...props} aria-label="Sort tracks"><ArrowUpDown aria-hidden="true" /><span>{sortLabel}</span></Button>'
+    ].join('\n');
+
+    const problems = checkSvelteMarkup('ButtonLabels.svelte', source);
+    expect(problems.map((p) => p.split(': ').slice(0, 2).join(': '))).toEqual([
+      'ButtonLabels.svelte:1:23: local(no-static-button-aria-label)',
+      'ButtonLabels.svelte:2:9: local(no-static-button-aria-label)',
+      'ButtonLabels.svelte:3:23: local(no-static-button-aria-label)',
+      'ButtonLabels.svelte:4:20: local(no-static-button-aria-label)'
+    ]);
+    expect(problems.every((p) => p.includes('2.5.3'))).toBe(true);
+  });
+
+  it('allows icon-only buttons, symbol-only buttons, dynamic aria-labels, and matching static labels', () => {
+    const source = [
+      '<button type="button" aria-label="Close">×</button>',
+      '<Button aria-label="Keyboard shortcuts">?</Button>',
+      '<Button aria-label="New playlist"><Plus aria-hidden="true" /></Button>',
+      '<Button aria-label="Import M3U"><FileUp aria-hidden="true" /><span class="hidden sm:inline">Import M3U</span></Button>',
+      '<Button aria-label="Search everywhere"><Search /><span>Search</span><kbd>{shortcutHint}</kbd></Button>',
+      '<button type="button" aria-label="Play"><span aria-hidden="true">1×</span><span class="sr-only">Play</span></button>',
+      '<button type="button" aria-label={formatSpeedTriggerAriaLabel(rate)}>{rate}×</button>',
+      '<Button {...props} aria-label={formatPlaylistSortAriaLabel(sortKey, sortDir)}><span>{sortLabel}</span></Button>'
+    ].join('\n');
+
+    expect(checkSvelteMarkup('ValidButtons.svelte', source)).toEqual([]);
+  });
+});
+
+describe('no-input-border-override in .svelte markup', () => {
+  it('flags Input and Textarea call sites that pass border-transparent or border-border', () => {
+    const source = [
+      '<Input class="bg-secondary h-9 rounded-lg border-transparent" />',
+      '<Input class="h-9 rounded-lg border-border" />',
+      '<Textarea class={cn("min-h-20", invalid ? "border-destructive" : "border-transparent")} />',
+      '<Textarea class="dark:border-border rounded-lg" />'
+    ].join('\n');
+
+    const problems = checkSvelteMarkup('SheetInputs.svelte', source);
+    expect(problems.map((p) => p.split(': ').slice(0, 2).join(': '))).toEqual([
+      'SheetInputs.svelte:1:1: local(no-input-border-override)',
+      'SheetInputs.svelte:2:1: local(no-input-border-override)',
+      'SheetInputs.svelte:3:1: local(no-input-border-override)',
+      'SheetInputs.svelte:4:1: local(no-input-border-override)'
+    ]);
+    expect(problems.every((p) => p.includes('border-control-border'))).toBe(true);
+  });
+
+  it('allows Input and Textarea keeping default borders, border-0 inside composite wrappers, or focus-visible:border-transparent', () => {
+    const source = [
+      '<Input class="bg-secondary focus-visible:bg-background h-9 rounded-lg" />',
+      '<Input class="h-full flex-1 rounded-none border-0 bg-transparent" />',
+      '<Textarea class="resize-none border-0 focus-visible:border-transparent" />',
+      '<Textarea class="border-control-border" />'
+    ].join('\n');
+
+    expect(checkSvelteMarkup('ValidInputs.svelte', source)).toEqual([]);
+  });
+});
+
+describe('no-low-contrast-option-focus in .svelte markup', () => {
+  it('flags role="option" elements with translucent ring-primary/... or focus-visible:ring-2 without focus-visible:ring-ring or focus-ring', () => {
+    const source = [
+      '<div role="option" tabindex="0" class={cn("rounded-xl border", selected && "ring-primary/30")}>Item</div>',
+      '<div role="option" tabindex="0" class="rounded-xl border focus-visible:ring-2 focus-visible:outline-hidden">Item</div>',
+      '<div role="option" tabindex="0" class="rounded-xl border focus-visible:ring-primary/40">Item</div>'
+    ].join('\n');
+
+    const problems = checkSvelteMarkup('OptionList.svelte', source);
+    expect(problems.map((p) => p.split(': ').slice(0, 2).join(': '))).toEqual([
+      'OptionList.svelte:1:1: local(no-low-contrast-option-focus)',
+      'OptionList.svelte:2:1: local(no-low-contrast-option-focus)',
+      'OptionList.svelte:3:1: local(no-low-contrast-option-focus)'
+    ]);
+    expect(problems.every((p) => p.includes('focus-ring'))).toBe(true);
+  });
+
+  it('allows role="option" elements using focus-ring or focus-visible:ring-2 with focus-visible:ring-ring', () => {
+    const source = [
+      '<div role="option" tabindex="0" class={cn("focus-ring rounded-xl border", selected ? "border-primary" : "border-control-border")}>Item</div>',
+      '<div role="option" tabindex="0" class="rounded-xl border focus-visible:ring-2 focus-visible:ring-ring">Item</div>',
+      '<div role="option" tabindex="0" class="focus-ring-inset rounded-xl border">Item</div>'
+    ].join('\n');
+
+    expect(checkSvelteMarkup('ValidOptions.svelte', source)).toEqual([]);
   });
 });

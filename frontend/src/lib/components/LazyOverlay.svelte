@@ -1,6 +1,7 @@
 <script lang="ts" generics="T extends Component<never> = Component">
   import { untrack, type Component, type Snippet } from 'svelte';
-  import { toast } from 'svelte-sonner';
+  import { isNewBuildLive, reloadApp } from '#lib/app-update.ts';
+  import { toastLoadFailure } from '#lib/load-failure-toast.ts';
   import {
     announceLazyOverlayError,
     announceLazyOverlayLoading
@@ -17,6 +18,7 @@
    * opens are instant. Transient import failures perform bounded automatic retries while online,
    * retry once when the browser fires `online`, and then surface either the caller's `error`
    * snippet or a compact default retry control for persistent overlays that omit `onError`.
+   * When a deploy replaced this tab's build, retrying cannot work, so the failure offers a refresh.
    */
   type Props = {
     active: boolean;
@@ -60,16 +62,12 @@
   let failed = $state(false);
   let lastError = $state<unknown>(null);
   let isChunkError = $state(false);
-
-  function reloadApp() {
-    if (typeof window !== 'undefined') {
-      window.location.reload();
-    }
-  }
+  let updateReady = $state(false);
 
   const errorInfo = $derived<LazyOverlayErrorInfo>({
     error: lastError,
     isChunkError,
+    updateReady,
     reload: reloadApp
   });
 
@@ -78,6 +76,7 @@
       load: () => load(),
       maxAutoRetries,
       retryDelayMs,
+      isNewBuildLive,
       onLoadStart: () => {
         announceLazyOverlayLoading(loadingAnnouncement, announceChannel);
       },
@@ -88,11 +87,12 @@
         failed = state.failed;
         lastError = state.lastError;
         isChunkError = state.isChunkError;
+        updateReady = state.updateReady;
       },
       onExhaustedError: (err) => {
         onError?.(err);
         announceLazyOverlayError(errorAnnouncement, announceChannel);
-        if (errorMessage) toast.error(errorMessage);
+        if (errorMessage) toastLoadFailure(errorMessage, updateReady);
       }
     })
   );
@@ -134,15 +134,17 @@
     role="alert"
     class="border-border bg-card text-card-foreground inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs shadow-xs"
   >
-    <span class="text-muted-foreground">Couldn’t load this view.</span>
+    <span class="text-muted-foreground">
+      {updateReady ? 'MusicHoarder was updated.' : 'Couldn’t load this view.'}
+    </span>
     <button
       type="button"
-      onclick={retry}
+      onclick={updateReady ? reloadApp : retry}
       class="text-primary focus-visible:ring-ring inline-flex min-h-7 items-center rounded-md px-2 font-medium hover:underline focus-visible:ring-2 focus-visible:outline-hidden"
     >
-      Retry
+      {updateReady ? 'Refresh' : 'Retry'}
     </button>
-    {#if isChunkError}
+    {#if isChunkError && !updateReady}
       <button
         type="button"
         onclick={reloadApp}

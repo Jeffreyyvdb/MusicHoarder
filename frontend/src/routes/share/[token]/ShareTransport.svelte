@@ -2,7 +2,7 @@
   import { FastForward, Pause, Play, Rewind, RotateCw, Shuffle } from '@lucide/svelte';
   import type { Component, Snippet } from 'svelte';
   import PlaybackSpinner from '#lib/components/PlaybackSpinner.svelte';
-  import { formatSpeedLabel } from '#lib/components/file-browser/now-playing/playback-speed.ts';
+  import { formatSpeedTriggerAriaLabel } from '#lib/components/file-browser/now-playing/playback-speed.ts';
   import {
     isPlaybackBusy,
     playbackStatusLabel,
@@ -122,7 +122,7 @@
       aria-haspopup="menu"
       aria-expanded={speedMenuOpen}
       aria-busy={speedMenuLoading || undefined}
-      aria-label={`Playback speed, ${formatSpeedLabel(controller.playbackRate)}`}
+      aria-label={formatSpeedTriggerAriaLabel(controller.playbackRate)}
       title="Playback speed"
       onclick={openSpeedMenu}
       onkeydown={(e) => {

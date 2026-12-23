@@ -72,13 +72,22 @@
   let genre = $state('');
   let hasDestination = $state(true);
 
+  type NumericField = 'year' | 'trackNumber' | 'discNumber';
+  type FormError = {
+    field: NumericField | null;
+    message: string;
+  };
+
   let saving = $state(false);
   let uploadingCover = $state(false);
   let dragActive = $state(false);
   let coverError = $state<string | null>(null);
-  let formError = $state<string | null>(null);
+  let formError = $state<FormError | null>(null);
   let uploadedCoverVersion = $state<string | null>(null);
   let fileInputEl = $state<HTMLInputElement | null>(null);
+  let yearInputEl = $state<HTMLInputElement | null>(null);
+  let trackNumberInputEl = $state<HTMLInputElement | null>(null);
+  let discNumberInputEl = $state<HTMLInputElement | null>(null);
   let hydrateSeq = 0;
 
   $effect(() => (open ? holdAppInert() : undefined));
@@ -140,17 +149,35 @@
       });
   });
 
-  function parseOptionalPositiveInt(raw: string, label: string): number | undefined {
+  function parseOptionalPositiveInt(
+    raw: string,
+    label: string
+  ): { ok: true; value: number | undefined } | { ok: false; message: string } {
     const trimmed = raw.trim();
-    if (!trimmed) return undefined;
+    if (!trimmed) return { ok: true, value: undefined };
     if (!/^\d+$/.test(trimmed)) {
-      throw new Error(`${label} must be a positive whole number.`);
+      return { ok: false, message: `${label} must be a positive whole number.` };
     }
     const parsed = Number.parseInt(trimmed, 10);
     if (!Number.isFinite(parsed) || parsed <= 0) {
-      throw new Error(`${label} must be a positive whole number.`);
+      return { ok: false, message: `${label} must be a positive whole number.` };
     }
-    return parsed;
+    return { ok: true, value: parsed };
+  }
+
+  function focusNumericField(field: NumericField) {
+    const inputByField: Record<NumericField, HTMLInputElement | null> = {
+      year: yearInputEl,
+      trackNumber: trackNumberInputEl,
+      discNumber: discNumberInputEl
+    };
+    inputByField[field]?.focus();
+  }
+
+  function clearFieldError(field: NumericField) {
+    if (formError?.field === field) {
+      formError = null;
+    }
   }
 
   async function handleSave(event: SubmitEvent) {
@@ -158,22 +185,37 @@
     if (saving || uploadingCover) return;
     formError = null;
 
-    let payload: UpdateSongMetadataRequest;
-    try {
-      payload = {
-        title: title.trim(),
-        artist: artist.trim(),
-        albumArtist: albumArtist.trim(),
-        album: album.trim(),
-        year: parseOptionalPositiveInt(year, 'Year'),
-        trackNumber: parseOptionalPositiveInt(trackNumber, 'Track #'),
-        discNumber: parseOptionalPositiveInt(discNumber, 'Disc #'),
-        genre: genre.trim()
-      };
-    } catch (err) {
-      formError = err instanceof Error ? err.message : 'Check the highlighted fields.';
+    const parsedYear = parseOptionalPositiveInt(year, 'Year');
+    if (!parsedYear.ok) {
+      formError = { field: 'year', message: parsedYear.message };
+      focusNumericField('year');
       return;
     }
+
+    const parsedTrackNumber = parseOptionalPositiveInt(trackNumber, 'Track #');
+    if (!parsedTrackNumber.ok) {
+      formError = { field: 'trackNumber', message: parsedTrackNumber.message };
+      focusNumericField('trackNumber');
+      return;
+    }
+
+    const parsedDiscNumber = parseOptionalPositiveInt(discNumber, 'Disc #');
+    if (!parsedDiscNumber.ok) {
+      formError = { field: 'discNumber', message: parsedDiscNumber.message };
+      focusNumericField('discNumber');
+      return;
+    }
+
+    const payload: UpdateSongMetadataRequest = {
+      title: title.trim(),
+      artist: artist.trim(),
+      albumArtist: albumArtist.trim(),
+      album: album.trim(),
+      year: parsedYear.value,
+      trackNumber: parsedTrackNumber.value,
+      discNumber: parsedDiscNumber.value,
+      genre: genre.trim()
+    };
 
     saving = true;
     try {
@@ -198,7 +240,7 @@
       open = false;
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Could not save track tags.';
-      formError = msg;
+      formError = { field: null, message: msg };
       toast.error('Could not save track tags', { description: msg });
     } finally {
       saving = false;
@@ -317,9 +359,10 @@
                 type="file"
                 accept="image/jpeg,image/png,image/webp,image/gif,image/bmp"
                 class="sr-only"
+                tabindex={-1}
+                aria-hidden="true"
                 onchange={onFileInputChange}
                 disabled={uploadingCover || !hasDestination}
-                aria-label="Choose cover image file"
               />
               <Button
                 type="button"
@@ -373,7 +416,7 @@
                 type="text"
                 bind:value={title}
                 disabled={saving}
-                class="bg-secondary focus-visible:bg-background h-9 rounded-lg border-transparent"
+                class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
               />
             </div>
 
@@ -389,7 +432,7 @@
                 type="text"
                 bind:value={artist}
                 disabled={saving}
-                class="bg-secondary focus-visible:bg-background h-9 rounded-lg border-transparent"
+                class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
               />
             </div>
 
@@ -405,7 +448,7 @@
                 type="text"
                 bind:value={albumArtist}
                 disabled={saving}
-                class="bg-secondary focus-visible:bg-background h-9 rounded-lg border-transparent"
+                class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
               />
             </div>
 
@@ -418,7 +461,7 @@
                 type="text"
                 bind:value={album}
                 disabled={saving}
-                class="bg-secondary focus-visible:bg-background h-9 rounded-lg border-transparent"
+                class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
               />
             </div>
 
@@ -431,12 +474,16 @@
                   Year
                 </Label>
                 <Input
+                  bind:ref={yearInputEl}
                   id="{uid}-year"
                   type="text"
                   inputmode="numeric"
                   bind:value={year}
+                  oninput={() => clearFieldError('year')}
                   disabled={saving}
-                  class="bg-secondary focus-visible:bg-background h-9 rounded-lg border-transparent"
+                  aria-invalid={formError?.field === 'year' || undefined}
+                  aria-describedby={formError?.field === 'year' ? `${uid}-form-error` : undefined}
+                  class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
                 />
               </div>
               <div>
@@ -447,12 +494,18 @@
                   Track #
                 </Label>
                 <Input
+                  bind:ref={trackNumberInputEl}
                   id="{uid}-track-number"
                   type="text"
                   inputmode="numeric"
                   bind:value={trackNumber}
+                  oninput={() => clearFieldError('trackNumber')}
                   disabled={saving}
-                  class="bg-secondary focus-visible:bg-background h-9 rounded-lg border-transparent"
+                  aria-invalid={formError?.field === 'trackNumber' || undefined}
+                  aria-describedby={formError?.field === 'trackNumber'
+                    ? `${uid}-form-error`
+                    : undefined}
+                  class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
                 />
               </div>
             </div>
@@ -466,12 +519,18 @@
                   Disc #
                 </Label>
                 <Input
+                  bind:ref={discNumberInputEl}
                   id="{uid}-disc-number"
                   type="text"
                   inputmode="numeric"
                   bind:value={discNumber}
+                  oninput={() => clearFieldError('discNumber')}
                   disabled={saving}
-                  class="bg-secondary focus-visible:bg-background h-9 rounded-lg border-transparent"
+                  aria-invalid={formError?.field === 'discNumber' || undefined}
+                  aria-describedby={formError?.field === 'discNumber'
+                    ? `${uid}-form-error`
+                    : undefined}
+                  class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
                 />
               </div>
               <div>
@@ -486,14 +545,16 @@
                   type="text"
                   bind:value={genre}
                   disabled={saving}
-                  class="bg-secondary focus-visible:bg-background h-9 rounded-lg border-transparent"
+                  class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
                 />
               </div>
             </div>
           </div>
 
           {#if formError}
-            <p class="text-destructive-text text-xs" role="alert">{formError}</p>
+            <p id="{uid}-form-error" class="text-destructive-text text-xs" role="alert">
+              {formError.message}
+            </p>
           {/if}
 
           <p class="text-muted-foreground pt-1 text-xs">
