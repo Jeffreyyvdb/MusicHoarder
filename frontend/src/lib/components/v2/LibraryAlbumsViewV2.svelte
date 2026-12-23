@@ -333,14 +333,17 @@
         </div>
       </ScrollArea>
     {/snippet}
-    {#snippet error(retry)}
+    {#snippet error(retry, info)}
       <ScrollArea class="min-h-0 flex-1">
         <PageToolbarV2 title="Album" largeTitle={false} back={desktopBack} />
         <LoadErrorState
           variant="empty"
-          title="Couldn't load album"
-          detail="Check your connection and try again."
-          onRetry={retry}
+          title={info.updateReady ? 'MusicHoarder was updated' : "Couldn't load album"}
+          detail={info.updateReady
+            ? 'Refresh to open this album.'
+            : 'Check your connection and try again.'}
+          retryLabel={info.updateReady ? 'Refresh' : 'Retry'}
+          onRetry={info.updateReady ? info.reload : retry}
         />
       </ScrollArea>
     {/snippet}
@@ -387,14 +390,17 @@
         </div>
       </ScrollArea>
     {/snippet}
-    {#snippet error(retry)}
+    {#snippet error(retry, info)}
       <ScrollArea class="min-h-0 flex-1">
         <PageToolbarV2 title={artistName} largeTitle={false} back={desktopBack} />
         <LoadErrorState
           variant="empty"
-          title="Couldn't load artist"
-          detail="Check your connection and try again."
-          onRetry={retry}
+          title={info.updateReady ? 'MusicHoarder was updated' : "Couldn't load artist"}
+          detail={info.updateReady
+            ? 'Refresh to open this artist.'
+            : 'Check your connection and try again.'}
+          retryLabel={info.updateReady ? 'Refresh' : 'Retry'}
+          onRetry={info.updateReady ? info.reload : retry}
         />
       </ScrollArea>
     {/snippet}

@@ -534,20 +534,28 @@
                 spinnerClass="motion-reduce:animate-none"
               />
             {/snippet}
-            {#snippet error(retry)}
+            {#snippet error(retry, info)}
               <div
                 role="alert"
                 aria-live="off"
                 class="flex h-full flex-col items-center justify-center gap-4 px-8 text-center"
               >
                 <p class="text-body text-muted-foreground max-w-xs text-balance">
-                  Couldn’t load this song.
+                  {info.updateReady
+                    ? 'MusicHoarder was updated. Refresh to open this song.'
+                    : 'Couldn’t load this song.'}
                 </p>
                 <div class="flex gap-3">
                   <Button variant="gray" size="pill" onclick={() => songDetail.close()}>
                     Close
                   </Button>
-                  <Button variant="gray" size="pill" onclick={retry}>Retry</Button>
+                  <Button
+                    variant="gray"
+                    size="pill"
+                    onclick={info.updateReady ? info.reload : retry}
+                  >
+                    {info.updateReady ? 'Refresh' : 'Retry'}
+                  </Button>
                 </div>
               </div>
             {/snippet}
