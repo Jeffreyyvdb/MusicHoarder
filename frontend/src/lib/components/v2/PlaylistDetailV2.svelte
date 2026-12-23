@@ -19,7 +19,8 @@
   import { Button } from '#lib/components/ui/button/index.ts';
   import PlaybackActionBar from '#lib/components/v2/PlaybackActionBar.svelte';
   import { shuffleScopes } from '#lib/shuffle-prefs.ts';
-  import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+  import LazyDropdownMenu from '#lib/components/ui/dropdown-menu/LazyDropdownMenu.svelte';
+  import type { DropdownMenuModule } from '#lib/components/ui/dropdown-menu/lazy-dropdown-menu.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
@@ -446,7 +447,7 @@
   {/if}
 {/snippet}
 
-{#snippet moreItems()}
+{#snippet moreItems(DropdownMenu: DropdownMenuModule)}
   {#if playlist}
     <DropdownMenu.Item onSelect={() => (addTracksOpen = true)}>
       <Plus /> Add tracks…
@@ -741,58 +742,58 @@
                 {songs.length === 1 ? 'track' : 'tracks'}
               </span>
             {/if}
-            <DropdownMenu.Root>
-              <DropdownMenu.Trigger>
-                {#snippet child({ props })}
-                  <Button
-                    {...props}
-                    variant="ghost"
-                    size="sm"
-                    data-playlist-sort-trigger=""
-                    aria-label="Sort tracks"
-                    class="text-muted-foreground hover:text-foreground h-9 gap-1.5 rounded-full px-3 text-xs font-medium md:h-8"
-                  >
-                    <ArrowUpDown class="size-3.5 shrink-0" aria-hidden="true" />
-                    <span>
-                      {PLAYLIST_SORT_LABELS[sortKey]}{sortKey !== 'custom'
-                        ? ` ${sortDir === 'asc' ? '↑' : '↓'}`
-                        : ''}
-                    </span>
-                  </Button>
-                {/snippet}
-              </DropdownMenu.Trigger>
-              <DropdownMenu.Content align="end" class="w-56">
-                <DropdownMenu.RadioGroup
-                  value={sortKey}
-                  onValueChange={(v) => {
-                    if (isPlaylistSortKey(v)) setSortKey(v);
-                  }}
+            <LazyDropdownMenu>
+              {#snippet trigger({ props })}
+                <Button
+                  {...props}
+                  variant="ghost"
+                  size="sm"
+                  data-playlist-sort-trigger=""
+                  aria-label="Sort tracks"
+                  class="text-muted-foreground hover:text-foreground h-9 gap-1.5 rounded-full px-3 text-xs font-medium md:h-8"
                 >
-                  <DropdownMenu.GroupHeading
-                    class="text-muted-foreground px-2 py-1 text-xs font-medium"
-                  >
-                    Sort by
-                  </DropdownMenu.GroupHeading>
-                  {#each PLAYLIST_SORT_KEYS as key (key)}
-                    <DropdownMenu.RadioItem value={key}>
-                      {PLAYLIST_SORT_LABELS[key]}
-                    </DropdownMenu.RadioItem>
-                  {/each}
-                </DropdownMenu.RadioGroup>
-                {#if sortKey !== 'custom'}
-                  <DropdownMenu.Separator />
+                  <ArrowUpDown class="size-3.5 shrink-0" aria-hidden="true" />
+                  <span>
+                    {PLAYLIST_SORT_LABELS[sortKey]}{sortKey !== 'custom'
+                      ? ` ${sortDir === 'asc' ? '↑' : '↓'}`
+                      : ''}
+                  </span>
+                </Button>
+              {/snippet}
+              {#snippet content(DropdownMenu)}
+                <DropdownMenu.Content align="end" class="w-56">
                   <DropdownMenu.RadioGroup
-                    value={sortDir}
+                    value={sortKey}
                     onValueChange={(v) => {
-                      if (isPlaylistSortDir(v)) setSortDir(v);
+                      if (isPlaylistSortKey(v)) setSortKey(v);
                     }}
                   >
-                    <DropdownMenu.RadioItem value="asc">Ascending</DropdownMenu.RadioItem>
-                    <DropdownMenu.RadioItem value="desc">Descending</DropdownMenu.RadioItem>
+                    <DropdownMenu.GroupHeading
+                      class="text-muted-foreground px-2 py-1 text-xs font-medium"
+                    >
+                      Sort by
+                    </DropdownMenu.GroupHeading>
+                    {#each PLAYLIST_SORT_KEYS as key (key)}
+                      <DropdownMenu.RadioItem value={key}>
+                        {PLAYLIST_SORT_LABELS[key]}
+                      </DropdownMenu.RadioItem>
+                    {/each}
                   </DropdownMenu.RadioGroup>
-                {/if}
-              </DropdownMenu.Content>
-            </DropdownMenu.Root>
+                  {#if sortKey !== 'custom'}
+                    <DropdownMenu.Separator />
+                    <DropdownMenu.RadioGroup
+                      value={sortDir}
+                      onValueChange={(v) => {
+                        if (isPlaylistSortDir(v)) setSortDir(v);
+                      }}
+                    >
+                      <DropdownMenu.RadioItem value="asc">Ascending</DropdownMenu.RadioItem>
+                      <DropdownMenu.RadioItem value="desc">Descending</DropdownMenu.RadioItem>
+                    </DropdownMenu.RadioGroup>
+                  {/if}
+                </DropdownMenu.Content>
+              {/snippet}
+            </LazyDropdownMenu>
           </div>
         </div>
 

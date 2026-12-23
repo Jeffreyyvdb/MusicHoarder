@@ -7,7 +7,7 @@
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
-  import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+  import type { DropdownMenuModule } from '#lib/components/ui/dropdown-menu/lazy-dropdown-menu.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
@@ -183,7 +183,7 @@
   const showThread = $derived(conversationId != null);
 </script>
 
-{#snippet moreMenu()}
+{#snippet moreMenu(DropdownMenu: DropdownMenuModule)}
   {#if push === 'on'}
     <DropdownMenu.Item onSelect={testNotification}>
       <Bell /> Send a test notification

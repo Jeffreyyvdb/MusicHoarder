@@ -41,7 +41,7 @@
   import { longpress, type LongPressPoint } from '#lib/actions/long-press.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
-  import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+  import LazyDropdownMenu from '#lib/components/ui/dropdown-menu/LazyDropdownMenu.svelte';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { MoreActionsButton } from '#lib/components/ui/more-actions-button/index.ts';
@@ -424,29 +424,29 @@
 
 {#snippet createMenu()}
   {#if canAddFromLink}
-    <DropdownMenu.Root>
-      <DropdownMenu.Trigger>
-        {#snippet child({ props })}
-          <Button
-            {...props}
-            variant="ghost"
-            size="icon"
-            aria-label="Create playlist or add music"
-            title="Create playlist or add music"
-          >
-            <Plus />
-          </Button>
-        {/snippet}
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Content align="end" class="w-56">
-        <DropdownMenu.Item onSelect={() => (newPlaylistOpen = true)}>
-          <ListPlus /> New playlist
-        </DropdownMenu.Item>
-        <DropdownMenu.Item onSelect={() => addLinkDialog.open()}>
-          <Link /> Add from link
-        </DropdownMenu.Item>
-      </DropdownMenu.Content>
-    </DropdownMenu.Root>
+    <LazyDropdownMenu>
+      {#snippet trigger({ props })}
+        <Button
+          {...props}
+          variant="ghost"
+          size="icon"
+          aria-label="Create playlist or add music"
+          title="Create playlist or add music"
+        >
+          <Plus />
+        </Button>
+      {/snippet}
+      {#snippet content(DropdownMenu)}
+        <DropdownMenu.Content align="end" class="w-56">
+          <DropdownMenu.Item onSelect={() => (newPlaylistOpen = true)}>
+            <ListPlus /> New playlist
+          </DropdownMenu.Item>
+          <DropdownMenu.Item onSelect={() => addLinkDialog.open()}>
+            <Link /> Add from link
+          </DropdownMenu.Item>
+        </DropdownMenu.Content>
+      {/snippet}
+    </LazyDropdownMenu>
   {:else}
     <Button
       variant="ghost"
@@ -809,37 +809,39 @@
   <div class="mx-auto flex w-full max-w-[1400px] flex-col gap-3 px-4 pt-1 pb-6 md:px-7 md:pt-3">
     <!-- Sort + List/Grid toggle bar -->
     <div class="flex items-center justify-between gap-3">
-      <DropdownMenu.Root>
-        <DropdownMenu.Trigger>
-          {#snippet child({ props })}
-            <button
-              {...props}
-              type="button"
-              class="text-muted-foreground hover:text-foreground focus-visible:ring-ring md:text-nav -ml-1.5 flex h-9 items-center gap-1.5 rounded-full px-2 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
-            >
-              <ArrowUpDown class="size-3.5 shrink-0" aria-hidden="true" />
-              <span>{LIBRARY_SORT_LABELS[sort]}</span>
-            </button>
-          {/snippet}
-        </DropdownMenu.Trigger>
-        <DropdownMenu.Content align="start" class="w-48">
-          <DropdownMenu.RadioGroup
-            value={sort}
-            onValueChange={(v) => {
-              if (isLibrarySort(v)) sort = v;
-            }}
+      <LazyDropdownMenu>
+        {#snippet trigger({ props })}
+          <button
+            {...props}
+            type="button"
+            class="text-muted-foreground hover:text-foreground focus-visible:ring-ring md:text-nav -ml-1.5 flex h-9 items-center gap-1.5 rounded-full px-2 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
           >
-            <DropdownMenu.GroupHeading class="text-muted-foreground px-2 py-1 text-xs font-medium">
-              Sort by
-            </DropdownMenu.GroupHeading>
-            {#each LIBRARY_SORT_KEYS as key (key)}
-              <DropdownMenu.RadioItem value={key}>
-                {LIBRARY_SORT_LABELS[key]}
-              </DropdownMenu.RadioItem>
-            {/each}
-          </DropdownMenu.RadioGroup>
-        </DropdownMenu.Content>
-      </DropdownMenu.Root>
+            <ArrowUpDown class="size-3.5 shrink-0" aria-hidden="true" />
+            <span>{LIBRARY_SORT_LABELS[sort]}</span>
+          </button>
+        {/snippet}
+        {#snippet content(DropdownMenu)}
+          <DropdownMenu.Content align="start" class="w-48">
+            <DropdownMenu.RadioGroup
+              value={sort}
+              onValueChange={(v) => {
+                if (isLibrarySort(v)) sort = v;
+              }}
+            >
+              <DropdownMenu.GroupHeading
+                class="text-muted-foreground px-2 py-1 text-xs font-medium"
+              >
+                Sort by
+              </DropdownMenu.GroupHeading>
+              {#each LIBRARY_SORT_KEYS as key (key)}
+                <DropdownMenu.RadioItem value={key}>
+                  {LIBRARY_SORT_LABELS[key]}
+                </DropdownMenu.RadioItem>
+              {/each}
+            </DropdownMenu.RadioGroup>
+          </DropdownMenu.Content>
+        {/snippet}
+      </LazyDropdownMenu>
 
       <button
         type="button"
@@ -978,50 +980,46 @@
   </div>
 </ScrollArea>
 
-<DropdownMenu.Root bind:open={menuOpen}>
-  <!-- Anchored to pointer, long-press, focus target, or overflow button; never a tap target. -->
-  <DropdownMenu.Trigger>
-    {#snippet child({ props })}
-      <span {...props} tabindex="-1" aria-hidden="true" class="sr-only"></span>
-    {/snippet}
-  </DropdownMenu.Trigger>
-  <DropdownMenu.Content
-    customAnchor={menuAnchor}
-    side="bottom"
-    align="start"
-    class="w-60 pointer-coarse:w-72"
-    onCloseAutoFocus={(e) => {
-      if (!menuReturnTarget?.isConnected) return;
-      e.preventDefault();
-      menuReturnTarget.focus({ preventScroll: true });
-    }}
-  >
-    {#if menuItem}
-      {@const item = menuItem}
-      <DropdownMenu.Label class="truncate">{item.title}</DropdownMenu.Label>
-      <DropdownMenu.Group>
-        <DropdownMenu.Item disabled={!menuPlayable} onSelect={() => playItem(item)}>
-          <Play /> Play
-        </DropdownMenu.Item>
-        <DropdownMenu.Item disabled={!menuPlayable} onSelect={() => playItem(item, true)}>
-          <Shuffle /> Shuffle
-        </DropdownMenu.Item>
-      </DropdownMenu.Group>
-      <DropdownMenu.Separator />
-      {#if item.kind === 'album'}
-        <DropdownMenu.Item
-          onSelect={() => void goto(`/library?artist=${encodeURIComponent(item.album.artist)}`)}
-        >
-          <Mic2 /> Go to artist
-        </DropdownMenu.Item>
-      {:else}
-        <DropdownMenu.Item onSelect={() => void goto(item.href)}>
-          <ExternalLink /> Open
-        </DropdownMenu.Item>
+<LazyDropdownMenu bind:open={menuOpen}>
+  {#snippet content(DropdownMenu)}
+    <DropdownMenu.Content
+      customAnchor={menuAnchor}
+      side="bottom"
+      align="start"
+      class="w-60 pointer-coarse:w-72"
+      onCloseAutoFocus={(e) => {
+        if (!menuReturnTarget?.isConnected) return;
+        e.preventDefault();
+        menuReturnTarget.focus({ preventScroll: true });
+      }}
+    >
+      {#if menuItem}
+        {@const item = menuItem}
+        <DropdownMenu.Label class="truncate">{item.title}</DropdownMenu.Label>
+        <DropdownMenu.Group>
+          <DropdownMenu.Item disabled={!menuPlayable} onSelect={() => playItem(item)}>
+            <Play /> Play
+          </DropdownMenu.Item>
+          <DropdownMenu.Item disabled={!menuPlayable} onSelect={() => playItem(item, true)}>
+            <Shuffle /> Shuffle
+          </DropdownMenu.Item>
+        </DropdownMenu.Group>
+        <DropdownMenu.Separator />
+        {#if item.kind === 'album'}
+          <DropdownMenu.Item
+            onSelect={() => void goto(`/library?artist=${encodeURIComponent(item.album.artist)}`)}
+          >
+            <Mic2 /> Go to artist
+          </DropdownMenu.Item>
+        {:else}
+          <DropdownMenu.Item onSelect={() => void goto(item.href)}>
+            <ExternalLink /> Open
+          </DropdownMenu.Item>
+        {/if}
       {/if}
-    {/if}
-  </DropdownMenu.Content>
-</DropdownMenu.Root>
+    </DropdownMenu.Content>
+  {/snippet}
+</LazyDropdownMenu>
 
 <PlaylistNameSheet
   bind:open={newPlaylistOpen}

@@ -114,7 +114,7 @@
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import PlaybackEqualizer from '#lib/components/PlaybackEqualizer.svelte';
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
-  import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+  import LazyDropdownMenu from '#lib/components/ui/dropdown-menu/LazyDropdownMenu.svelte';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { Badge } from '#lib/components/ui/badge/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
@@ -760,84 +760,84 @@
 
 {#snippet albumMenu()}
   <!-- Add to playlist… for everyone; then, for the admin, three groups: share · files · details. -->
-  <DropdownMenu.Root>
-    <DropdownMenu.Trigger>
-      {#snippet child({ props })}
-        <Button {...props} variant="ghost" size="icon" aria-label="More">
-          <Ellipsis />
-        </Button>
-      {/snippet}
-    </DropdownMenu.Trigger>
-    <DropdownMenu.Content align="end" class="w-64 pointer-coarse:w-72">
-      <DropdownMenu.Group>
-        <DropdownMenu.Item
-          onSelect={() => (addToPlaylistOpen = true)}
-          disabled={tracks.length === 0}
-        >
-          <ListPlus /> Add to playlist…
-        </DropdownMenu.Item>
-      </DropdownMenu.Group>
-      {#if isOwner}
-        <DropdownMenu.Separator />
+  <LazyDropdownMenu>
+    {#snippet trigger({ props })}
+      <Button {...props} variant="ghost" size="icon" aria-label="More">
+        <Ellipsis />
+      </Button>
+    {/snippet}
+    {#snippet content(DropdownMenu)}
+      <DropdownMenu.Content align="end" class="w-64 pointer-coarse:w-72">
         <DropdownMenu.Group>
-          <DropdownMenu.Item onSelect={openShare} disabled={tracks.length === 0}>
-            <Share /> Share…
+          <DropdownMenu.Item
+            onSelect={() => (addToPlaylistOpen = true)}
+            disabled={tracks.length === 0}
+          >
+            <ListPlus /> Add to playlist…
           </DropdownMenu.Item>
         </DropdownMenu.Group>
-        <DropdownMenu.Separator />
-        <DropdownMenu.Group>
-          {#if destinationFolder}
-            <!-- What Re-tag does used to be a hover tooltip; it is the item's second line now. -->
-            <DropdownMenu.Item onSelect={retagAlbum} disabled={retagState === 'loading'}>
-              {#if retagState === 'loading'}
-                <Loader2 class="animate-spin" />
-              {:else}
-                <RefreshCw />
-              {/if}
-              <span class="flex min-w-0 flex-col">
-                <span>{retagState === 'loading' ? 'Re-tagging…' : 'Re-tag'}</span>
-                <span class="text-muted-foreground pointer-coarse:text-footnote text-xs">
-                  Re-copy and re-tag the files in place
+        {#if isOwner}
+          <DropdownMenu.Separator />
+          <DropdownMenu.Group>
+            <DropdownMenu.Item onSelect={openShare} disabled={tracks.length === 0}>
+              <Share /> Share…
+            </DropdownMenu.Item>
+          </DropdownMenu.Group>
+          <DropdownMenu.Separator />
+          <DropdownMenu.Group>
+            {#if destinationFolder}
+              <!-- What Re-tag does used to be a hover tooltip; it is the item's second line now. -->
+              <DropdownMenu.Item onSelect={retagAlbum} disabled={retagState === 'loading'}>
+                {#if retagState === 'loading'}
+                  <Loader2 class="animate-spin" />
+                {:else}
+                  <RefreshCw />
+                {/if}
+                <span class="flex min-w-0 flex-col">
+                  <span>{retagState === 'loading' ? 'Re-tagging…' : 'Re-tag'}</span>
+                  <span class="text-muted-foreground pointer-coarse:text-footnote text-xs">
+                    Re-copy and re-tag the files in place
+                  </span>
                 </span>
-              </span>
+              </DropdownMenu.Item>
+            {/if}
+            {#if linkStatus === 'linked'}
+              <DropdownMenu.Item onSelect={copyDossier}>
+                <Copy /> Copy dossier
+              </DropdownMenu.Item>
+            {/if}
+            {#if destinationFolder}
+              <DropdownMenu.Item onSelect={revealInDestination}>
+                <HardDrive /> Copy destination path
+              </DropdownMenu.Item>
+            {/if}
+          </DropdownMenu.Group>
+          <DropdownMenu.Separator />
+          <DropdownMenu.Group>
+            <DropdownMenu.Item onSelect={() => (timelineOpen = true)}>
+              <History /> Album timeline
             </DropdownMenu.Item>
-          {/if}
-          {#if linkStatus === 'linked'}
-            <DropdownMenu.Item onSelect={copyDossier}>
-              <Copy /> Copy dossier
-            </DropdownMenu.Item>
-          {/if}
-          {#if destinationFolder}
-            <DropdownMenu.Item onSelect={revealInDestination}>
-              <HardDrive /> Copy destination path
-            </DropdownMenu.Item>
-          {/if}
-        </DropdownMenu.Group>
-        <DropdownMenu.Separator />
-        <DropdownMenu.Group>
-          <DropdownMenu.Item onSelect={() => (timelineOpen = true)}>
-            <History /> Album timeline
-          </DropdownMenu.Item>
-          {#if missingCount > 0}
-            <DropdownMenu.Item onSelect={() => albumViewPrefs.toggleHideMissing()}>
-              {#if hideMissing}
-                <Eye /> Show {missingCount} missing
-              {:else}
-                <EyeOff /> Hide {missingCount} missing
-              {/if}
-              <DropdownMenu.Shortcut>H</DropdownMenu.Shortcut>
-            </DropdownMenu.Item>
-          {/if}
-          {#if linkStatus === 'linked'}
-            <DropdownMenu.Item onSelect={gradeNow} disabled={grading}>
-              <Sparkles />
-              {grading ? 'Grading…' : albumGrade?.graded ? 'Re-grade match' : 'Grade match'}
-            </DropdownMenu.Item>
-          {/if}
-        </DropdownMenu.Group>
-      {/if}
-    </DropdownMenu.Content>
-  </DropdownMenu.Root>
+            {#if missingCount > 0}
+              <DropdownMenu.Item onSelect={() => albumViewPrefs.toggleHideMissing()}>
+                {#if hideMissing}
+                  <Eye /> Show {missingCount} missing
+                {:else}
+                  <EyeOff /> Hide {missingCount} missing
+                {/if}
+                <DropdownMenu.Shortcut>H</DropdownMenu.Shortcut>
+              </DropdownMenu.Item>
+            {/if}
+            {#if linkStatus === 'linked'}
+              <DropdownMenu.Item onSelect={gradeNow} disabled={grading}>
+                <Sparkles />
+                {grading ? 'Grading…' : albumGrade?.graded ? 'Re-grade match' : 'Grade match'}
+              </DropdownMenu.Item>
+            {/if}
+          </DropdownMenu.Group>
+        {/if}
+      </DropdownMenu.Content>
+    {/snippet}
+  </LazyDropdownMenu>
 {/snippet}
 
 {#if !album}
