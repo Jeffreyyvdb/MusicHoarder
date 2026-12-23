@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace MusicHoarder.Api.Persistence.Migrations;
 
 [DbContext(typeof(MusicHoarderDbContext))]
-[Migration("20261223112724_AddCrossLibraryLookupIndexes")]
-partial class _20261223112724_AddCrossLibraryLookupIndexes
+[Migration("20261223115317_AddLibraryWriteEventAlbumFolderIndex")]
+partial class _20261223115317_AddLibraryWriteEventAlbumFolderIndex
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -1662,6 +1662,8 @@ partial class _20261223112724_AddCrossLibraryLookupIndexes
 
                 b.HasIndex("OwnerUserId", "WrittenAtUtc");
 
+                b.HasIndex("OwnerUserId", "AlbumFolder", "Kind");
+
                 b.HasIndex("OwnerUserId", "AlbumArtist", "Album", "WrittenAtUtc");
 
                 b.ToTable("LibraryWriteEvents");
@@ -2621,14 +2623,6 @@ partial class _20261223112724_AddCrossLibraryLookupIndexes
                 var index1 = b.HasIndex("NormalizedArtistCredits");
 
                 NpgsqlIndexBuilderExtensions.HasMethod(index1, "gin");
-
-                b.HasIndex("PreviousDestinationPath")
-                    .HasFilter("\"PreviousDestinationPath\" IS NOT NULL");
-
-                b.HasIndex("SourcePath");
-
-                b.HasIndex("SpotifyId")
-                    .HasFilter("\"SpotifyId\" IS NOT NULL");
 
                 b.HasIndex("DeletedAtUtc", "IsDuplicate");
 
@@ -3780,16 +3774,7 @@ partial class _20261223112724_AddCrossLibraryLookupIndexes
 
                 b.HasIndex("CanonicalAlbumId");
 
-                b.HasIndex("DeezerTrackId")
-                    .HasFilter("\"DeezerTrackId\" IS NOT NULL");
-
                 b.HasIndex("DownloadedSongId");
-
-                b.HasIndex("DownloadedSourceId")
-                    .HasFilter("\"DownloadedSourceId\" IS NOT NULL");
-
-                b.HasIndex("SpotifyTrackId")
-                    .HasFilter("\"SpotifyTrackId\" IS NOT NULL");
 
                 b.HasIndex("WishlistSourceId");
 

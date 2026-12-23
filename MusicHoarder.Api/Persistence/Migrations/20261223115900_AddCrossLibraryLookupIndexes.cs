@@ -9,7 +9,7 @@ namespace MusicHoarder.Api.Persistence.Migrations;
 /// migration transaction so a large library stays writable. The two ISRC indexes are on the expression the
 /// lookups compare, which EF's model cannot declare.
 /// </summary>
-public partial class _20261223112724_AddCrossLibraryLookupIndexes : Migration
+public partial class _20261223115900_AddCrossLibraryLookupIndexes : Migration
 {
     private const string NormalizedIsrc =
         """(replace(upper(btrim("Isrc", E' \t\n\r')), '-', '')) WHERE "Isrc" IS NOT NULL""";

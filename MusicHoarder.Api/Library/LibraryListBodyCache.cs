@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using Microsoft.Net.Http.Headers;
 
 namespace MusicHoarder.Api.Library;
@@ -30,7 +31,27 @@ public sealed class LibraryListBodyCache
     private long _bytes;
     private long _clock;
 
-    public sealed record Body(byte[] Bytes, string? ContentType);
+    /// <param name="Bytes">The JSON as the list wrote it.</param>
+    public sealed record Body(byte[] Bytes, string? ContentType)
+    {
+        private readonly Lazy<byte[]> _brotli = new(() => Compress(Bytes));
+
+        /// <summary>
+        /// The body compressed, made by the first client that takes it and kept for the rest. The
+        /// frontend proxy compressed it again for every client before, and reading tens of megabytes
+        /// at the speed of that compressor was most of what an unchanged list still cost. Quality 1,
+        /// as in the proxy: a tenth of the size, in a third of the time quality 4 takes.
+        /// </summary>
+        public byte[] Brotli => _brotli.Value;
+
+        private static byte[] Compress(byte[] bytes)
+        {
+            using var output = new MemoryStream(bytes.Length / 8);
+            using (var brotli = new BrotliStream(output, new BrotliCompressionOptions { Quality = 1 }, leaveOpen: true))
+                brotli.Write(bytes);
+            return output.ToArray();
+        }
+    }
 
     private sealed class Entry(EntityTagHeaderValue tag, Body body, long lastUsed)
     {

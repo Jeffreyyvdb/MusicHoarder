@@ -21,7 +21,11 @@ public sealed record DuplicateMemberDto(
     int? TrackNumber,
     int? DurationSeconds,
     int? Bitrate,
-    string? Fingerprint,
+    /// <summary>
+    /// The first <see cref="DuplicateGroupProjection.FingerprintStartLength"/> characters, enough to tell
+    /// two apart on screen. A whole one is kilobytes, and came to 19 MB for a list of 5,700 songs.
+    /// </summary>
+    string? FingerprintStart,
     bool IsDuplicate,
     int? DuplicateOfId,
     EnrichmentStatus EnrichmentStatus,
@@ -72,6 +76,8 @@ public sealed record DuplicateGroupsReport(
 /// </summary>
 public static class DuplicateGroupProjection
 {
+    internal const int FingerprintStartLength = 12;
+
     public static DuplicateGroupsReport Build(
         IEnumerable<SongDuplicateLink> activeLinks,
         IReadOnlyDictionary<int, SongMetadata> songsById)
@@ -157,7 +163,7 @@ public static class DuplicateGroupProjection
             TrackNumber: m.TrackNumber,
             DurationSeconds: m.DurationSeconds,
             Bitrate: m.Bitrate,
-            Fingerprint: m.Fingerprint,
+            FingerprintStart: m.Fingerprint is { Length: > FingerprintStartLength } f ? f[..FingerprintStartLength] : m.Fingerprint,
             IsDuplicate: m.IsDuplicate,
             DuplicateOfId: m.DuplicateOfId,
             EnrichmentStatus: m.EnrichmentStatus,

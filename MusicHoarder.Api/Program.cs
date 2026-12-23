@@ -148,5 +148,10 @@ app.UseMiddleware<MemberWriteGuardMiddleware>();
 
 app.MapMusicHoarderEndpoints();
 
+// Before the port opens, so the health check that ends a deploy waits for it. A developer restarting
+// the API all day would rather have the start-up time back.
+if (!app.Environment.IsDevelopment())
+    await app.WarmUpAsync();
+
 app.Run();
 return 0;

@@ -24,6 +24,15 @@
         <ServerGarbageCollection>false</ServerGarbageCollection>
     </PropertyGroup>
 
+    <!-- Publish compiled code, not only IL. Every push to main restarts the API, and compiling each
+         method on its first call took about 40 seconds of CPU per start, paid by whoever loaded a page
+         next. Compiled code is for one architecture, so this applies where one is named: the
+         Dockerfile and `aspire do push` both do. Not limited to Release, because the Dockerfile
+         restores without a configuration and the compiler is a package that restore has to fetch. -->
+    <PropertyGroup Condition="'$(RuntimeIdentifier)$(RuntimeIdentifiers)' != ''">
+        <PublishReadyToRun>true</PublishReadyToRun>
+    </PropertyGroup>
+
     <!-- Release builds bake the semantic-release version into the assembly's
          AssemblyInformationalVersion (read at runtime by EnrichmentSnapshotService.ResolveVersion and
          the /api/version endpoint). CI sets the MH_VERSION env var before `aspire do push`, which
