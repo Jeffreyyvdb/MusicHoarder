@@ -46,6 +46,25 @@ public class LibraryScopeRacePostgresTests
         // The album cards do not name who shares them.
         lists: ["/songs"]);
 
+    // The stamp names the grants in the order they are resolved, so an order that depends on how
+    // Postgres reads the table would send an unchanged list again.
+    [PostgresFact]
+    public async Task Grants_resolve_in_one_order_wherever_their_rows_are_kept()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        await SeedAsync(database);
+        await using var db = database.NewContextFor(Friend);
+        await db.Database.ExecuteSqlAsync(
+            $"""
+            INSERT INTO "LibraryShareGrants" ("Id", "OwnerUserId", "GranteeUserId", "Scope", "ArtistKey", "CreatedAtUtc")
+            VALUES (-1, {Owner.Id}, {Friend.Id}, {(int)ShareGrantScope.Artist}, 'third', now())
+            """);
+
+        var scope = await TestLibraryScope.For(Friend).ResolveAsync(db, default);
+
+        Assert.Equal(["third", "first", "second"], Assert.Single(scope.Grants).Keys.Select(k => k.ArtistKey));
+    }
+
     private static async Task TheNextRequestShows(string write, string[]? lists = null)
     {
         foreach (var list in lists ?? ["/songs", "/api/albums"])
@@ -66,10 +85,11 @@ public class LibraryScopeRacePostgresTests
             var current = await GetAsync(database, list, new LibraryListBodyCache());
             Assert.NotEqual(current.Body, raced.Body);
 
-            var withTheTag = await GetAsync(database, list, bodies, ifNoneMatch: raced.Etag);
-            Assert.Equal((200, current.Body), (withTheTag.Status, withTheTag.Body));
+            // Without a tag first: the kept body is still the raced one, which this request replaces.
             var withoutTheTag = await GetAsync(database, list, bodies);
             Assert.Equal((200, current.Body), (withoutTheTag.Status, withoutTheTag.Body));
+            var withTheTag = await GetAsync(database, list, bodies, ifNoneMatch: raced.Etag);
+            Assert.Equal((200, current.Body), (withTheTag.Status, withTheTag.Body));
 
             var unchanged = await GetAsync(database, list, bodies, ifNoneMatch: withTheTag.Etag);
             Assert.Equal(304, unchanged.Status);
