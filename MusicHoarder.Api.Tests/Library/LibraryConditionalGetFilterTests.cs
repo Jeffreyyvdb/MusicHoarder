@@ -230,6 +230,37 @@ public class LibraryConditionalGetFilterTests
         Assert.Equal("{\"count\":2}", second.Body);
     }
 
+    [Theory]
+    [InlineData("gzip, deflate, br, zstd", true)]
+    [InlineData("br;q=0.5", true)]
+    [InlineData("br;q=0", false)]
+    [InlineData("gzip", false)]
+    [InlineData(null, false)]
+    public async Task The_list_goes_out_compressed_only_to_a_client_that_takes_brotli(string? acceptEncoding, bool compressed)
+    {
+        var cache = new LibraryListBodyCache();
+        // The second is answered from the kept body, which has to serve both kinds of client.
+        foreach (var _ in Enumerable.Range(0, 2))
+        {
+            var http = NewContext("/songs", "", ifNoneMatch: null, new FakeStamp(() => "s1"), cache);
+            if (acceptEncoding is not null)
+                http.Request.Headers.AcceptEncoding = acceptEncoding;
+            var result = await new LibraryConditionalGetFilter().InvokeAsync(
+                new DefaultEndpointFilterInvocationContext(http),
+                _ => ValueTask.FromResult<object?>(Results.Ok(new { Count = 1 })));
+            await Assert.IsAssignableFrom<IResult>(result).ExecuteAsync(http);
+
+            var sent = (MemoryStream)http.Response.Body;
+            Assert.Equal(compressed ? "br" : "", http.Response.Headers.ContentEncoding.ToString());
+            Assert.Equal("Accept-Encoding", http.Response.Headers.Vary.ToString());
+            Assert.Equal(sent.Length, http.Response.ContentLength);
+            sent.Position = 0;
+            using var reader = new StreamReader(
+                compressed ? new System.IO.Compression.BrotliStream(sent, System.IO.Compression.CompressionMode.Decompress) : sent);
+            Assert.Equal("{\"count\":1}", await reader.ReadToEndAsync());
+        }
+    }
+
     // ── helpers ─────────────────────────────────────────────────────────────────────────────
 
     private sealed record Call(int Status, string? Etag, bool HandlerRan, string Body, string? ContentType);
