@@ -17,7 +17,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261223154651_AddCrossTenantLookupIndexesAndNormalizedIsrc";
+    public override string LastMigrationId => "20261223154651_AddSourcePathTextPatternOpsIndex";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2768,6 +2768,11 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex(new[] { "NormalizedIsrc" }, "IX_Songs_NormalizedIsrc_Active")
                     .HasFilter("\"NormalizedIsrc\" IS NOT NULL AND \"DeletedAtUtc\" IS NULL AND NOT \"IsSynthetic\"");
+
+                var index2 = b.HasIndex(new[] { "OwnerUserId", "SourcePath" }, "IX_Songs_OwnerUserId_SourcePath_Active_Prefix")
+                    .HasFilter("\"DeletedAtUtc\" IS NULL");
+
+                NpgsqlIndexBuilderExtensions.HasOperators(index2, new[] { null, "text_pattern_ops" });
 
                 b.ToTable("Songs");
             });
