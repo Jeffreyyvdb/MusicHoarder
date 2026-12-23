@@ -55,6 +55,25 @@ describe('modal sheet forms and chat composer accessibility contracts', () => {
     expect(source).not.toMatch(/role="radiogroup"[^>]*class="contents"/);
   });
 
+  it('EditTrackSheet excludes the sr-only file input from tab order and links numeric validation errors to inputs', () => {
+    const source = readComponent('v2/EditTrackSheet.svelte');
+
+    expect(source).toMatch(/type="file"[\s\S]*?class="sr-only"[\s\S]*?tabindex=\{-1\}/);
+    expect(source).toMatch(/type="file"[\s\S]*?class="sr-only"[\s\S]*?aria-hidden="true"/);
+    expect(source).not.toContain('aria-label="Choose cover image file"');
+    expect(source).toContain("type NumericField = 'year' | 'trackNumber' | 'discNumber'");
+    expect(source).toContain('id="{uid}-form-error"');
+    expect(source).toContain('role="alert"');
+    for (const field of ['year', 'trackNumber', 'discNumber']) {
+      expect(source).toContain(`aria-invalid={formError?.field === '${field}' || undefined}`);
+      expect(source).toMatch(
+        new RegExp(
+          `aria-describedby=\\{formError\\?\\.field === '${field}'[\\s\\S]*?\\$\\{uid\\}-form-error`
+        )
+      );
+    }
+  });
+
   it('ChatThread uses ChatComposerField and gives the compact glass form a focus-visible ring', () => {
     const source = readComponent('chat/ChatThread.svelte');
 

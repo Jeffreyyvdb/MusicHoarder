@@ -99,6 +99,8 @@ jobs:
 
   report-drift:
     needs: [check-drift]
+    # Another branch has its own copy of the ruleset file, so its result says nothing about main's issue.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

@@ -101,6 +101,8 @@ public sealed partial class MemberWriteGuardMiddleware
         new("DELETE", ScrobblingListenBrainzPattern(), Capability.None),
         new("POST", ScrobblingNowPlayingPattern(), Capability.TrackListening),
         new("POST", ScrobblingScrobblePattern(), Capability.TrackListening),
+        new("POST", ScrobblingQueueRetryPattern(), Capability.None),
+        new("DELETE", ScrobblingQueueFailedPattern(), Capability.None),
 
         // The caller's own playlists. Playlist rows are filtered to their owner, so an id that is not
         // the caller's is a 404, and every song added is checked against what the caller may read —
@@ -288,6 +290,12 @@ public sealed partial class MemberWriteGuardMiddleware
 
     [GeneratedRegex(@"^/api/scrobbling/scrobble/?$", RegexOptions.IgnoreCase)]
     private static partial Regex ScrobblingScrobblePattern();
+
+    [GeneratedRegex(@"^/api/scrobbling/queue/retry/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex ScrobblingQueueRetryPattern();
+
+    [GeneratedRegex(@"^/api/scrobbling/queue/failed/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex ScrobblingQueueFailedPattern();
 
     [GeneratedRegex(@"^/api/playlists/?$", RegexOptions.IgnoreCase)]
     private static partial Regex PlaylistsPattern();
