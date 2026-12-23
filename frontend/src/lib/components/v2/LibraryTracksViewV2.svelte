@@ -91,6 +91,8 @@
   const localFilesView = $derived(chips.length === 1 && chips[0] === 'local');
   const downloadedView = $derived(chips.length === 1 && chips[0] === 'downloaded');
   const offlinePlaylist = $derived(downloadedView && page.url.searchParams.get('offline') === '1');
+  // The title already names the one filter these views are, so no token repeats it.
+  const titledByFilter = $derived(favouritesView || downloadedView || localFilesView);
   const tracksTitle = $derived(
     favouritesView
       ? CHIP_LABELS['mh-liked']
@@ -163,6 +165,15 @@
     likedAtOf: (s) => songsStore.likedAtOf(s),
     isDownloaded: (s) => downloadsStore.downloadedSongIds.has(s.id)
   });
+
+  /** What a search narrows: a view of its own counts against itself, not the whole library. */
+  const listTotal = $derived(
+    favouritesView
+      ? favourites.length
+      : localFilesView
+        ? summarizeScannedLocalFiles(tracksScoped).total
+        : listView.songs.length
+  );
 
   const playbackSource = $derived.by(() => {
     const url = new URL(page.url.href);
@@ -276,7 +287,7 @@
     channel: 'library-tracks-search',
     query: () => search.value,
     shown: () => listView.sorted.length,
-    total: () => listView.songs.length,
+    total: () => listTotal,
     singular: 'track',
     plural: 'tracks',
     loading: () => libraryPending,
@@ -429,7 +440,7 @@
     meta={toolbarMeta}
     metaFrom="lg"
     search={searchField}
-    matches={{ shown: listView.sorted.length, total: listView.songs.length, detail: listDetail }}
+    matches={{ shown: listView.sorted.length, total: listTotal, detail: listDetail }}
     filterRow={compact ? undefined : chipRow}
   >
     {#snippet actions()}
@@ -445,7 +456,7 @@
       {@render tracksMenu()}
     {/snippet}
   </PageToolbarV2>
-  {#if compact && listView.hasFilters}
+  {#if compact && listView.hasFilters && !titledByFilter}
     <div
       data-scroll-x=""
       role="group"
