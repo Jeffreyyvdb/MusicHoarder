@@ -433,7 +433,10 @@ internal static partial class StoredTrackLookup
             var isrc = ProviderIdentity.NormalizeIsrc(songIsrc);
             if (isrc.Length > 0 && request.Isrc.Length > 0)
                 return isrc != request.Isrc;
-            return !string.IsNullOrWhiteSpace(songSpotifyId) && request.SpotifyId is { } spotifyId && songSpotifyId != spotifyId;
+            if (!string.IsNullOrWhiteSpace(songSpotifyId) && request.SpotifyId is { } spotifyId && songSpotifyId != spotifyId)
+                return true;
+            // Without an ISRC in the request, only the request that fetched the file can show that it was another track.
+            return isrc.Length > 0 && Isrcs.Any(i => i != isrc);
         }
 
         public bool UnrequestedCleanEdit(Request request) =>

@@ -2125,6 +2125,7 @@ public class LibraryBuilderServiceTests
         var mover = CreateMatchedSong("/source/a/track.mp3", 5);
         mover.MarkBuildDone(oldDestination);
         mover.ResetLibraryBuild();
+        mover.AudioAsset = asset;
         db.Songs.Add(mover);
         if (played)
         {
@@ -2134,11 +2135,19 @@ public class LibraryBuilderServiceTests
         }
         await db.SaveChangesAsync();
 
+        // The old file goes only after the row names the new one, so a stopped build loses neither.
+        db.SavingChanges += (_, _) =>
+        {
+            if (db.Entry(mover).Property(s => s.DestinationPath).IsModified)
+                Assert.True(fileSystem.File.Exists(oldDestination));
+        };
+
         var result = await CreateService(db, fileSystem, new RecordingTagWriter()).ProcessNextBatchAsync(Guid.NewGuid());
 
         Assert.Equal(1, result.Done);
         Assert.Equal(played, fileSystem.File.Exists(oldDestination));
         Assert.Equal(played, (await db.AudioAssets.AsNoTracking().SingleAsync()).PurgedAtUtc is null);
+        Assert.Equal(played, (await db.Songs.AsNoTracking().SingleAsync(s => s.Id == mover.Id)).AudioAssetId is not null);
     }
 
     [Fact]

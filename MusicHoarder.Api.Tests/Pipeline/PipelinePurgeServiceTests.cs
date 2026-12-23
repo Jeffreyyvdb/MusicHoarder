@@ -476,6 +476,77 @@ public class PipelinePurgeServiceTests
         Assert.Equal(50, fileSystem.Directory.GetFiles("/dest", "*", SearchOption.AllDirectories).Length);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_stored_file_two_batches_share_stays_until_the_last_song_on_it_is_reset(bool stopped)
+    {
+        await using var db = CreateDbContext();
+        var asset = new AudioAsset { Sha256 = "a", StoragePath = "/dest/Artist/Album/0.mp3", SizeBytes = 1, Container = "mp3" };
+        var files = new Dictionary<string, MockFileData>();
+        for (var i = 0; i < 250; i++)
+        {
+            var song = CreateEnrichedSong($"/src/{i}.mp3");
+            // The last song plays the first one's library copy when stopped, and the other way round when not.
+            song.MarkBuildDone($"/dest/Artist/Album/{(stopped ? i : 249 - i)}.mp3");
+            if (i is 0 or 249)
+                song.AudioAsset = asset;
+            db.Songs.Add(song);
+            files[song.DestinationPath!] = new("audio");
+        }
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        var fileSystem = new MockFileSystem(files);
+        using var stop = new CancellationTokenSource();
+        var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        {
+            SourceDirectory = "/src",
+            DestinationDirectory = "/dest",
+        });
+        ILibraryDestinationCleaner cleaner = new LibraryDestinationCleaner(fileSystem);
+        var service = new PipelinePurgeService(
+            db, options, stopped ? new StoppingCleaner(cleaner, stop) : cleaner, new JobManager(),
+            new PurgeStatusTracker(), new StagedSourceReleaseTracker(), TestAudioAssets.Registry(options),
+            NullLogger<PipelinePurgeService>.Instance);
+
+        var reset = service.ResetPostFingerprintAsync(Guid.NewGuid(), MusicHoarder.Api.Auth.WellKnownUsers.OwnerId, stop.Token);
+        if (stopped)
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => reset);
+        else
+            await reset;
+
+        db.ChangeTracker.Clear();
+        var purged = (await db.AudioAssets.SingleAsync()).PurgedAtUtc is not null;
+        var linked = await db.Songs.CountAsync(s => s.AudioAssetId != null);
+        Assert.Equal(!stopped, purged);
+        Assert.Equal(stopped, fileSystem.File.Exists(asset.StoragePath));
+        Assert.Equal(stopped ? 2 : 0, linked);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_reset_keeps_a_library_copy_another_song_needs(bool asItsSource)
+    {
+        const string shared = "/dest/Artist/Album/1.mp3";
+        await using var db = CreateDbContext();
+        var song = CreateEnrichedSong("/src/1.mp3");
+        song.MarkBuildDone(shared);
+        var other = CreateEnrichedSong(asItsSource ? shared : "/gone/1.mp3");
+        if (!asItsSource)
+            other.OwnerUserId = Guid.NewGuid();
+        other.MarkBuildDone(asItsSource ? "/dest/Artist/Album/2.mp3" : shared);
+        db.Songs.AddRange(song, other);
+        await db.SaveChangesAsync();
+        var files = new MockFileSystem(new Dictionary<string, MockFileData> { [shared] = new("a"), ["/dest/Artist/Album/2.mp3"] = new("b") });
+
+        var (service, _) = CreateService(db, files);
+        await service.ResetPostFingerprintAsync(Guid.NewGuid(), MusicHoarder.Api.Auth.WellKnownUsers.OwnerId);
+
+        Assert.True(files.File.Exists(shared));
+        Assert.Equal(!asItsSource, files.File.Exists("/dest/Artist/Album/2.mp3"));
+    }
+
     /// <summary>Asks for a stop at the first file it deletes.</summary>
     private sealed class StoppingCleaner(ILibraryDestinationCleaner inner, CancellationTokenSource stop) : ILibraryDestinationCleaner
     {
@@ -488,11 +559,11 @@ public class PipelinePurgeServiceTests
 
     private sealed class RecordingCleaner(MusicHoarderDbContext db, AudioAsset asset) : ILibraryDestinationCleaner
     {
-        public (bool PurgeSaved, bool ClaimHeld)? AtDelete { get; private set; }
+        public (bool RowsSaved, bool ClaimHeld)? AtDelete { get; private set; }
 
         public void DeleteManagedPathAndPrune(string path, string destinationRoot)
         {
-            var saved = asset.PurgedAtUtc is not null && db.Entry(asset).State == EntityState.Unchanged;
+            var saved = asset.PurgedAtUtc is not null && !db.ChangeTracker.HasChanges();
             using var giveUp = new CancellationTokenSource();
             var claim = MusicHoarder.Api.Assets.AudioAssetRegistry.ClaimAsync(giveUp.Token);
             AtDelete = (saved, !claim.IsCompleted);

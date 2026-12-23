@@ -740,13 +740,12 @@ public class WishlistDownloadProcessor(
     /// <summary>
     /// Whether a download may end at a file that is already registered at <paramref name="storagePath"/>.
     /// Not at a library copy: the scan never reads the library folder, so the library owner would get no song.
-    /// Nor may a member's song sit in the library owner's own music folder. The bytes then go to the content
-    /// store, and the asset with them.
+    /// A member's song sits in the content store only, where a path says nothing about whose it was. The bytes
+    /// then go there, and the asset with them.
     /// </summary>
     private static bool MayHoldDownload(string storagePath, bool forLibraryOwner, MusicEnricherOptions opts)
         => SongOriginResolver.IsUnder(storagePath, NormalizePath(opts.ResolvedContentStoreDirectory))
-            || (!SongOriginResolver.IsUnder(storagePath, NormalizePath(opts.DestinationDirectory))
-                && (forLibraryOwner || SongOriginResolver.IsUnder(storagePath, NormalizePath(opts.DownloadDirectory))));
+            || (forLibraryOwner && !SongOriginResolver.IsUnder(storagePath, NormalizePath(opts.DestinationDirectory)));
 
     private async Task<int> FinalizeMemberDownloadsAsync(
         MusicHoarderDbContext db,
