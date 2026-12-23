@@ -1,0 +1,108 @@
+{
+  "1308": {
+    "text": "Show inline recovery actions when parts of the interface fail to load",
+    "area": null
+  },
+  "1310": null,
+  "1312": {
+    "text": "Show clearer errors and recovery options when rechecking lyrics",
+    "area": "lyrics"
+  },
+  "1335": {
+    "text": "Speed up iOS download completion and queue handling",
+    "area": "mobile"
+  },
+  "1342": {
+    "text": "Improve screen reader labels for icon buttons",
+    "area": "a11y"
+  },
+  "1343": {
+    "text": "Improve readability of subtle text and popovers",
+    "area": "a11y"
+  },
+  "1344": {
+    "text": "Improve contrast on sheet handles and directory status indicators",
+    "area": null
+  },
+  "1345": {
+    "text": "Improve contrast on destructive action borders",
+    "area": null
+  },
+  "1346": {
+    "text": "Improve contrast on segmented control selections",
+    "area": "a11y"
+  },
+  "1347": {
+    "text": "Prevent stale requests in the Add from URL dialog and retry settings loads",
+    "area": null
+  },
+  "1348": {
+    "text": "Make small buttons and controls easier to tap and click",
+    "area": "a11y"
+  },
+  "1349": {
+    "text": "Make search filtering and ranking faster",
+    "area": "search"
+  },
+  "1350": {
+    "text": "Load toolbar overflow menus only when needed",
+    "area": null
+  },
+  "1352": {
+    "text": "Improve screen reader support for expandable settings rows",
+    "area": "a11y"
+  },
+  "1353": {
+    "text": "Reduce unnecessary work when browsing the library",
+    "area": null
+  },
+  "1354": {
+    "text": "Keep keyboard focus in place when lists or banners update",
+    "area": "a11y"
+  },
+  "1355": {
+    "text": "Reduce initial page load size across the app",
+    "area": null
+  },
+  "1358": {
+    "text": "Announce dialogs and status changes more reliably for screen readers",
+    "area": "a11y"
+  },
+  "1359": {
+    "text": "Improve keyboard focus and Escape key handling in the import drawer",
+    "area": "pipeline"
+  },
+  "1360": {
+    "text": "Speed up Discover archive loading and refreshes",
+    "area": "discover"
+  },
+  "1361": {
+    "text": "Reduce background update chatter while downloading",
+    "area": "downloads"
+  },
+  "1362": {
+    "text": "Speed up library folder checks",
+    "area": "library"
+  },
+  "1363": {
+    "text": "Fix screen reader labels in search and picker inputs",
+    "area": "a11y"
+  },
+  "1365": {
+    "text": "Streamline the Share sheet and organize track menu actions",
+    "area": null
+  },
+  "1366": {
+    "text": "Speed up common library actions and song loading",
+    "area": null
+  },
+  "1367": {
+    "text": "Load radio stations and album lists faster",
+    "area": null
+  },
+  "1368": {
+    "text": "Shared track links load faster with a lighter player",
+    "area": "share"
+  },
+  "1421": null
+}

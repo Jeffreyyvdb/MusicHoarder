@@ -33,20 +33,42 @@ function hexToRgb(hex: string): [number, number, number] {
   ];
 }
 
-function relativeLuminance(hex: string): number {
-  const [r, g, b] = hexToRgb(hex).map((c) => {
+function relativeLuminanceRgb([r, g, b]: [number, number, number]): number {
+  const [rl, gl, bl] = [r, g, b].map((c) => {
     const s = c / 255;
     return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
   });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return 0.2126 * rl + 0.7152 * gl + 0.0722 * bl;
 }
 
-function contrastRatio(hexA: string, hexB: string): number {
-  const l1 = relativeLuminance(hexA);
-  const l2 = relativeLuminance(hexB);
+function relativeLuminance(hex: string): number {
+  return relativeLuminanceRgb(hexToRgb(hex));
+}
+
+function contrastRatioRgb(rgbA: [number, number, number], rgbB: [number, number, number]): number {
+  const l1 = relativeLuminanceRgb(rgbA);
+  const l2 = relativeLuminanceRgb(rgbB);
   const lighter = Math.max(l1, l2);
   const darker = Math.min(l1, l2);
   return (lighter + 0.05) / (darker + 0.05);
+}
+
+function contrastRatio(hexA: string, hexB: string): number {
+  return contrastRatioRgb(hexToRgb(hexA), hexToRgb(hexB));
+}
+
+function compositeHexOverHexRgb(
+  fgHex: string,
+  alpha: number,
+  backdropHex: string
+): [number, number, number] {
+  const fg = hexToRgb(fgHex);
+  const bg = hexToRgb(backdropHex);
+  return [
+    fg[0] * alpha + bg[0] * (1 - alpha),
+    fg[1] * alpha + bg[1] * (1 - alpha),
+    fg[2] * alpha + bg[2] * (1 - alpha)
+  ];
 }
 
 function compositeRgbaOverHex(rgba: string, backdropHex: string): string {
@@ -481,12 +503,13 @@ describe('shared control primitives render semantic borders and focus rings', ()
       }
     }
 
-    // 2. WishlistSourcePickerSheet.svelte: role="option" card uses border-control-border, border-primary, forced-colors, and focus-ring
+    // 2. WishlistSourcePickerSheet.svelte: candidate <li> card uses border-control-border, border-primary, and forced-colors, while the selection <button> uses focus-ring
     {
       const rel = 'components/v2/WishlistSourcePickerSheet.svelte';
       const src = readFileSync(resolve(here, rel), 'utf8');
       const ast = parseSvelte(src, { modern: true });
-      const optionClasses: string[] = [];
+      const cardClasses: string[] = [];
+      const selectButtonClasses: string[] = [];
 
       const walk = (node: unknown): void => {
         if (Array.isArray(node)) {
@@ -495,10 +518,21 @@ describe('shared control primitives render semantic borders and focus rings', ()
         }
         if (!node || typeof node !== 'object') return;
         const record = node as Record<string, unknown>;
-        if (record.type === 'RegularElement') {
+        if (record.type === 'RegularElement' && record.name === 'li') {
           const attrs = Array.isArray(record.attributes) ? record.attributes : [];
-          if (readStaticAttr(attrs, 'role')?.trim() === 'option') {
-            optionClasses.push(readStaticAttr(attrs, 'class') ?? '');
+          cardClasses.push(readStaticAttr(attrs, 'class') ?? '');
+        }
+        if (record.type === 'RegularElement' && record.name === 'button') {
+          const attrs = Array.isArray(record.attributes) ? record.attributes : [];
+          const hasAriaPressed = attrs.some(
+            (attr) =>
+              attr &&
+              typeof attr === 'object' &&
+              (attr as Record<string, unknown>).type === 'Attribute' &&
+              (attr as Record<string, unknown>).name === 'aria-pressed'
+          );
+          if (hasAriaPressed) {
+            selectButtonClasses.push(readStaticAttr(attrs, 'class') ?? '');
           }
         }
         for (const [key, value] of Object.entries(record)) {
@@ -508,18 +542,25 @@ describe('shared control primitives render semantic borders and focus rings', ()
       };
 
       walk(ast.fragment);
-      expect(optionClasses, `${rel} should render role="option" candidate card`).toHaveLength(1);
-      const cls = optionClasses[0];
-      expect(hasToken(cls, 'border-control-border')).toBe(true);
-      expect(hasToken(cls, 'border-primary')).toBe(true);
-      expect(hasToken(cls, 'forced-colors:border-2')).toBe(true);
-      expect(hasToken(cls, 'forced-colors:border-[Highlight]')).toBe(true);
-      expect(hasToken(cls, 'focus-ring')).toBe(true);
-      expect(hasToken(cls, 'border-border')).toBe(false);
-      expect(hasToken(cls, 'border-primary/50')).toBe(false);
-      expect(hasToken(cls, 'ring-primary/30')).toBe(false);
-      expect(hasToken(cls, 'focus-visible:outline-hidden')).toBe(false);
-      expect(cls).not.toMatch(/ring-primary\//);
+      expect(cardClasses, `${rel} should render candidate <li> card`).toHaveLength(1);
+      const cardCls = cardClasses[0];
+      expect(hasToken(cardCls, 'border-control-border')).toBe(true);
+      expect(hasToken(cardCls, 'border-primary')).toBe(true);
+      expect(hasToken(cardCls, 'forced-colors:border-2')).toBe(true);
+      expect(hasToken(cardCls, 'forced-colors:border-[Highlight]')).toBe(true);
+      expect(hasToken(cardCls, 'border-border')).toBe(false);
+      expect(hasToken(cardCls, 'border-primary/50')).toBe(false);
+      expect(hasToken(cardCls, 'ring-primary/30')).toBe(false);
+      expect(cardCls).not.toMatch(/ring-primary\//);
+
+      expect(selectButtonClasses, `${rel} should render candidate selection <button>`).toHaveLength(
+        1
+      );
+      const buttonCls = selectButtonClasses[0];
+      expect(hasToken(buttonCls, 'focus-ring')).toBe(true);
+      expect(hasToken(buttonCls, 'focus-visible:outline-hidden')).toBe(false);
+      expect(hasToken(buttonCls, 'ring-primary/30')).toBe(false);
+      expect(buttonCls).not.toMatch(/ring-primary\//);
     }
   });
 });
@@ -1398,5 +1439,188 @@ describe('semantic --segmented-thumb-border token contrast (WCAG 2.2 SC 1.4.11)'
     expect(hasToken(radioCls, 'data-[state=checked]:forced-colors:border-[CanvasText]')).toBe(true);
     expect(hasToken(radioCls, 'data-highlighted:ring-2')).toBe(true);
     expect(hasToken(radioCls, 'data-highlighted:ring-ring')).toBe(true);
+  });
+});
+
+describe('interactive primary and destructive tint contrast (WCAG 2.2 SC 1.4.3)', () => {
+  it('raises dark --primary and --destructive-text while preserving light tokens and Increase Contrast separation', () => {
+    expect(tokens.dark['--popover']).toBe('#2c2c2e');
+    expect(tokens.dark['--primary']).toBe('#36cc5c');
+    expect(tokens.dark['--destructive']).toBe('#cc272e');
+    expect(tokens.dark['--destructive-text']).toBe('#ff7a73');
+
+    // Light-mode :root tokens remain unchanged.
+    expect(tokens.light['--primary']).toBe('#006b1f');
+    expect(tokens.light['--destructive-text']).toBe('#b71824');
+
+    // Default dark tokens stay visually distinct below the prefers-contrast: more dark tier.
+    expect(tokens.darkHighContrast['--primary']).toBe('#4ce070');
+    expect(tokens.darkHighContrast['--destructive-text']).toBe('#ff8a82');
+    expect(relativeLuminance(tokens.dark['--primary'])).toBeLessThan(
+      relativeLuminance(tokens.darkHighContrast['--primary'])
+    );
+    expect(relativeLuminance(tokens.dark['--destructive-text'])).toBeLessThan(
+      relativeLuminance(tokens.darkHighContrast['--destructive-text'])
+    );
+
+    // Filled primary button label contrast (#000000 on #36cc5c reaches 9.95:1).
+    const filledRatio = contrastRatio(
+      tokens.dark['--primary-foreground'],
+      tokens.dark['--primary']
+    );
+    expect(filledRatio).toBeGreaterThanOrEqual(4.5);
+    expect(Number(filledRatio.toFixed(2))).toBeGreaterThanOrEqual(9.95);
+  });
+
+  it('clears WCAG 4.5:1 on dark --popover (#2c2c2e) across Button, DropdownMenuItem, and linked Badge interactive tint states', () => {
+    const popover = tokens.dark['--popover'];
+    const primary = tokens.dark['--primary'];
+    const destructive = tokens.dark['--destructive'];
+    const destructiveText = tokens.dark['--destructive-text'];
+
+    // Button tinted & linked Badge tinted: rest (bg-primary/12), hover & aria-expanded (bg-primary/18)
+    const tintedRest = contrastRatioRgb(
+      hexToRgb(primary),
+      compositeHexOverHexRgb(primary, 0.12, popover)
+    );
+    const tintedHoverOrExpanded = contrastRatioRgb(
+      hexToRgb(primary),
+      compositeHexOverHexRgb(primary, 0.18, popover)
+    );
+    expect(tintedRest).toBeGreaterThanOrEqual(4.5);
+    expect(Number(tintedRest.toFixed(2))).toBeGreaterThanOrEqual(5.3);
+    expect(tintedHoverOrExpanded).toBeGreaterThanOrEqual(4.5);
+    expect(Number(tintedHoverOrExpanded.toFixed(2))).toBeGreaterThanOrEqual(4.7);
+
+    // Button destructive: rest (dark:bg-destructive/12), aria-expanded (bg-destructive/15), hover (dark:hover:bg-destructive/18)
+    const destructiveRest = contrastRatioRgb(
+      hexToRgb(destructiveText),
+      compositeHexOverHexRgb(destructive, 0.12, popover)
+    );
+    const destructiveExpanded = contrastRatioRgb(
+      hexToRgb(destructiveText),
+      compositeHexOverHexRgb(destructive, 0.15, popover)
+    );
+    const destructiveHover = contrastRatioRgb(
+      hexToRgb(destructiveText),
+      compositeHexOverHexRgb(destructive, 0.18, popover)
+    );
+    expect(destructiveRest).toBeGreaterThanOrEqual(4.5);
+    expect(Number(destructiveRest.toFixed(2))).toBeGreaterThanOrEqual(5.17);
+    expect(destructiveExpanded).toBeGreaterThanOrEqual(4.5);
+    expect(Number(destructiveExpanded.toFixed(2))).toBeGreaterThanOrEqual(5.07);
+    expect(destructiveHover).toBeGreaterThanOrEqual(4.5);
+    expect(Number(destructiveHover.toFixed(2))).toBeGreaterThanOrEqual(4.97);
+
+    // DropdownMenuItem destructive focus: dark:data-[variant=destructive]:focus:bg-destructive/20
+    const dropdownDestructiveFocus = contrastRatioRgb(
+      hexToRgb(destructiveText),
+      compositeHexOverHexRgb(destructive, 0.2, popover)
+    );
+    expect(dropdownDestructiveFocus).toBeGreaterThanOrEqual(4.5);
+    expect(Number(dropdownDestructiveFocus.toFixed(2))).toBeGreaterThanOrEqual(4.89);
+  });
+
+  it.each([
+    ['light', tokens.light, ['--popover', '--background-grouped'], false],
+    ['dark', tokens.dark, ['--popover', '--card', '--background'], true],
+    [
+      'light prefers-contrast: more',
+      tokens.lightHighContrast,
+      ['--popover', '--background-grouped'],
+      false
+    ],
+    [
+      'dark prefers-contrast: more',
+      tokens.darkHighContrast,
+      ['--popover', '--card', '--background'],
+      true
+    ]
+  ] as const)(
+    'clears >= 4.5:1 for all interactive tint states in %s mode',
+    (_label, themeTokens, surfaceKeys, isDark) => {
+      const primary = themeTokens['--primary'];
+      const primaryFg = themeTokens['--primary-foreground'];
+      const destructive = themeTokens['--destructive'];
+      const destructiveText = themeTokens['--destructive-text'];
+
+      expect(contrastRatio(primaryFg, primary)).toBeGreaterThanOrEqual(4.5);
+
+      const destructiveRestAlpha = isDark ? 0.12 : 0.1;
+      const destructiveHoverAlpha = isDark ? 0.18 : 0.15;
+      const destructiveExpandedAlpha = 0.15;
+      const dropdownFocusAlpha = isDark ? 0.2 : 0.1;
+
+      for (const surfaceKey of surfaceKeys) {
+        const surface = themeTokens[surfaceKey];
+        expect(
+          contrastRatioRgb(hexToRgb(primary), compositeHexOverHexRgb(primary, 0.12, surface))
+        ).toBeGreaterThanOrEqual(4.5);
+        expect(
+          contrastRatioRgb(hexToRgb(primary), compositeHexOverHexRgb(primary, 0.18, surface))
+        ).toBeGreaterThanOrEqual(4.5);
+        expect(
+          contrastRatioRgb(
+            hexToRgb(destructiveText),
+            compositeHexOverHexRgb(destructive, destructiveRestAlpha, surface)
+          )
+        ).toBeGreaterThanOrEqual(4.5);
+        expect(
+          contrastRatioRgb(
+            hexToRgb(destructiveText),
+            compositeHexOverHexRgb(destructive, destructiveExpandedAlpha, surface)
+          )
+        ).toBeGreaterThanOrEqual(4.5);
+        expect(
+          contrastRatioRgb(
+            hexToRgb(destructiveText),
+            compositeHexOverHexRgb(destructive, destructiveHoverAlpha, surface)
+          )
+        ).toBeGreaterThanOrEqual(4.5);
+        expect(
+          contrastRatioRgb(
+            hexToRgb(destructiveText),
+            compositeHexOverHexRgb(destructive, dropdownFocusAlpha, surface)
+          )
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  );
+
+  it('keeps Button, DropdownMenuItem, and linked Badge consuming shared semantic tint tokens without local hex overrides', () => {
+    const hexColorRe = /#[0-9a-fA-F]{3,8}/;
+
+    const tintedBtn = render(Button, { props: { variant: 'tinted' } }).body;
+    expect(tintedBtn).toContain('bg-primary/12');
+    expect(tintedBtn).toContain('text-primary');
+    expect(tintedBtn).toContain('hover:bg-primary/18');
+    expect(tintedBtn).toContain('aria-expanded:bg-primary/18');
+    expect(tintedBtn).not.toMatch(hexColorRe);
+
+    const destructiveBtn = render(Button, { props: { variant: 'destructive' } }).body;
+    expect(destructiveBtn).toContain('bg-destructive/10');
+    expect(destructiveBtn).toContain('hover:bg-destructive/15');
+    expect(destructiveBtn).toContain('dark:bg-destructive/12');
+    expect(destructiveBtn).toContain('dark:hover:bg-destructive/18');
+    expect(destructiveBtn).toContain('aria-expanded:bg-destructive/15');
+    expect(destructiveBtn).toContain('text-destructive-text');
+    expect(destructiveBtn).not.toMatch(hexColorRe);
+
+    const linkedTintedBadge = render(Badge, {
+      props: { variant: 'tinted', href: '/library' }
+    }).body;
+    expect(linkedTintedBadge).toContain('bg-primary/12');
+    expect(linkedTintedBadge).toContain('text-primary');
+    expect(linkedTintedBadge).toContain('[a]:hover:bg-primary/18');
+    expect(linkedTintedBadge).not.toMatch(hexColorRe);
+
+    const menuItemSrc = readFileSync(
+      resolve(here, 'components/ui/dropdown-menu/dropdown-menu-item.svelte'),
+      'utf8'
+    );
+    expect(menuItemSrc).toContain('data-[variant=destructive]:text-destructive-text');
+    expect(menuItemSrc).toContain('data-[variant=destructive]:focus:bg-destructive/10');
+    expect(menuItemSrc).toContain('dark:data-[variant=destructive]:focus:bg-destructive/20');
+    expect(menuItemSrc).not.toMatch(hexColorRe);
   });
 });

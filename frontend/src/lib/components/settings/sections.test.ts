@@ -41,6 +41,16 @@ describe('visibleSections', () => {
     ]);
     expect(visibleSections(member).map((s) => s.id)).toEqual(['account', 'playback']);
   });
+
+  it('adds Downloads for everyone, and only on a device that keeps music', () => {
+    for (const user of [admin, demo, member]) {
+      expect(visibleSections(user).some((s) => s.id === 'downloads')).toBe(false);
+      expect(visibleSections(user, true).some((s) => s.id === 'downloads')).toBe(true);
+    }
+    const url = at('/settings?tab=downloads');
+    expect(resolveSettingsView(url, member, true, true).section).toBe('downloads');
+    expect(resolveSettingsView(url, member, true).redirect).toBe('/settings');
+  });
 });
 
 describe('requestedSection', () => {

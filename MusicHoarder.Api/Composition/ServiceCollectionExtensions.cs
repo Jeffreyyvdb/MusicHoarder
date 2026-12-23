@@ -173,6 +173,7 @@ public static class ServiceCollectionExtensions
         // request's own DbContext, as the caller the request resolved.
         services.AddScoped<ILibraryChangeStamp, LibraryChangeStamp>();
         services.AddSingleton<LibraryListBodyCache>();
+        services.AddSingleton<OwnLibraryCache>();
         // Share-link open/play counter: holds the day's in-memory visitor salt and the per-share cap.
         services.AddSingleton<Sharing.ShareVisitTracker>();
 
@@ -293,6 +294,8 @@ public static class ServiceCollectionExtensions
         // TagLib read (see GetSongCover's fast path).
         services.AddSingleton<ICoverResolutionCache, CoverResolutionCache>();
         services.AddScoped<IArtistImageService, ArtistImageService>();
+        services.AddSingleton<LibraryArtistNameCache>();
+        services.AddScoped<ICallerArtistNames, CallerArtistNames>();
         // Portrait prefetch: the in-memory known-artist set, the request→worker queue, and the
         // worker that drains it (live provider lookups never happen on the HTTP request path).
         services.AddSingleton<IKnownArtistIndex, KnownArtistIndex>();
@@ -468,6 +471,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<QualityUpgradeService>();
         services.AddScoped<UpgradeMergeService>();
         services.AddScoped<AutomaticUpgradeSweep>();
+        services.AddScoped<SharedUpgradeSweep>();
         services.AddHostedService<QualityUpgradeBackgroundService>();
 
         // Instance sync (receive side): ingest applies pushed tracks; the endpoint filter is the
@@ -619,11 +623,14 @@ public static class ServiceCollectionExtensions
             return new JuiceWrldTrackerService(httpClient, options, logger);
         });
 
+        // Allow for search results, JSON escaping and Genius HTML while bounding buffered replies.
+        const long maxLyricsResponseBytes = 8 * 1024 * 1024;
         services.AddSingleton<ILrcLibService>(sp =>
         {
             var httpClient = SingletonHttpClientFactory.Create(
                 baseAddress: new Uri("https://lrclib.net/"),
                 userAgent: "MusicHoarder/1.0 (https://github.com/Jeffreyyvdb/MusicHoarder)");
+            httpClient.MaxResponseContentBufferSize = maxLyricsResponseBytes;
             var logger = sp.GetRequiredService<ILogger<LrcLibService>>();
             return new LrcLibService(httpClient, logger);
         });
@@ -635,6 +642,7 @@ public static class ServiceCollectionExtensions
                 timeout: TimeSpan.FromSeconds(15),
                 baseAddress: new Uri("https://genius.com/"),
                 userAgent: "MusicHoarder/1.0 (+https://github.com/Jeffreyyvdb/MusicHoarder)");
+            httpClient.MaxResponseContentBufferSize = maxLyricsResponseBytes;
             return new GeniusLyricsService(
                 httpClient,
                 sp.GetRequiredService<IOptions<MusicEnricherOptions>>(),
@@ -648,6 +656,7 @@ public static class ServiceCollectionExtensions
                 timeout: TimeSpan.FromSeconds(20),
                 baseAddress: new Uri("https://lyrics.paxsenix.org/"),
                 userAgent: "MusicHoarder/1.0 (+https://github.com/Jeffreyyvdb/MusicHoarder)");
+            httpClient.MaxResponseContentBufferSize = maxLyricsResponseBytes;
             return new AppleMusicLyricsService(
                 httpClient,
                 sp.GetRequiredService<IAppleMusicCatalogService>(),

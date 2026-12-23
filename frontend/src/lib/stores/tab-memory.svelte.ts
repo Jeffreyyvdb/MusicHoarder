@@ -297,6 +297,24 @@ function resetTab(tabId: string): void {
   untrack(() => commit(resetTabStack(memory, tab)));
 }
 
+/**
+ * Resolves once the browser has painted what just changed: the second frame starts only after the
+ * first is out (in Safari a timeout set from the first can run before it is). The timer covers a
+ * hidden page, which gets no animation frames.
+ */
+function nextPaint(): Promise<void> {
+  if (typeof requestAnimationFrame === 'undefined') return Promise.resolve();
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, 100);
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        clearTimeout(timer);
+        resolve();
+      })
+    );
+  });
+}
+
 function currentHref(): string | null {
   return typeof location === 'undefined' ? null : location.href;
 }
@@ -356,7 +374,14 @@ async function select(tab: NavTab, url: ReadonlyURL, user: NavAudience): Promise
   // Light the tapped tab now rather than when the navigation lands: a tab bar that lags the tap
   // by a page load reads as unresponsive.
   const previous = untrack(() => memory.activeTabId);
-  if (previous !== tab.id) untrack(() => commit({ ...memory, activeTabId: tab.id }));
+  if (previous !== tab.id) {
+    untrack(() => commit({ ...memory, activeTabId: tab.id }));
+    // The navigation renders the next page in one go, so without a paint in between the tab would
+    // only light together with that page.
+    await nextPaint();
+    // Another tab was tapped, or another navigation landed, while this one waited.
+    if (untrack(() => memory.activeTabId) !== tab.id) return;
+  }
 
   const { goto } = await import('$app/navigation');
   pendingTab = { tabId: tab.id, url: key };
