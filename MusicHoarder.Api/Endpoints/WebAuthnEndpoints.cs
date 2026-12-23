@@ -110,8 +110,13 @@ public static class WebAuthnEndpoints
                 IWebAuthnService webAuthn,
                 CancellationToken ct) =>
             {
-                var removed = await webAuthn.DeleteCredentialAsync(accessor.User!.Id, id, ct);
-                return removed ? Results.Ok(new { ok = true }) : Results.NotFound(new { error = "not_found" });
+                return await webAuthn.DeleteCredentialAsync(accessor.User!.Id, id, ct) switch
+                {
+                    DeletePasskeyResult.Removed => Results.Ok(new { ok = true }),
+                    DeletePasskeyResult.LastSignInMethod =>
+                        Results.Json(new { error = "last_signin_method" }, statusCode: 409),
+                    _ => Results.NotFound(new { error = "not_found" }),
+                };
             })
             .RequireNonDemo()
             .WithName("WebAuthnDeleteCredential");

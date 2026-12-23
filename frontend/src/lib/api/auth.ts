@@ -8,6 +8,8 @@ export interface AuthMe {
   email: string;
   role: AuthRole;
   displayName: string | null;
+  hasPassword?: boolean;
+  emailDeliveryConfigured?: boolean;
 }
 
 export async function fetchCurrentUser(): Promise<AuthMe | null> {

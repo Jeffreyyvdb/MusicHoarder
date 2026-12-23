@@ -1,6 +1,6 @@
 import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AlbumSummaryDto, ApiSong } from '#lib/api/songs.ts';
+import type { AlbumSummaryDto, ApiSong } from '#lib/api-client.ts';
 import type { SessionUser } from '#lib/auth/session-types.ts';
 
 const apiMocks = vi.hoisted(() => ({
@@ -25,12 +25,10 @@ vi.mock('#lib/api/songs.ts', async (importOriginal) => ({
   likeSong: (...args: unknown[]) => apiMocks.likeSong(...args),
   unlikeSong: (...args: unknown[]) => apiMocks.unlikeSong(...args)
 }));
-
 vi.mock('#lib/api/playlists.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('#lib/api/playlists.ts')>()),
   fetchPlaylists: vi.fn(async () => [])
 }));
-
 vi.mock('#lib/api/overview.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('#lib/api/overview.ts')>()),
   openProgressStream: () => () => {}
