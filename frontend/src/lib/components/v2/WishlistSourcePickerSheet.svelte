@@ -211,10 +211,10 @@
                 tabindex="0"
                 aria-selected={selected}
                 class={cn(
-                  'flex cursor-pointer items-center gap-3 rounded-xl border p-2.5 transition-colors focus-visible:ring-2 focus-visible:outline-hidden',
+                  'focus-ring flex cursor-pointer items-center gap-3 rounded-xl border p-2.5 transition-colors',
                   selected
-                    ? 'border-primary/50 bg-primary/8 ring-primary/30'
-                    : 'border-border hover:bg-accent bg-background'
+                    ? 'border-primary bg-primary/8 forced-colors:border-2 forced-colors:border-[Highlight]'
+                    : 'border-control-border hover:bg-accent bg-background'
                 )}
                 onclick={() => (selectedId = candidate.videoId)}
                 onkeydown={(e) => {

@@ -373,7 +373,7 @@
                 type="text"
                 bind:value={title}
                 disabled={saving}
-                class="bg-secondary focus-visible:bg-background h-9 rounded-lg border-transparent"
+                class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
               />
             </div>
 
@@ -389,7 +389,7 @@
                 type="text"
                 bind:value={artist}
                 disabled={saving}
-                class="bg-secondary focus-visible:bg-background h-9 rounded-lg border-transparent"
+                class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
               />
             </div>
 
@@ -405,7 +405,7 @@
                 type="text"
                 bind:value={albumArtist}
                 disabled={saving}
-                class="bg-secondary focus-visible:bg-background h-9 rounded-lg border-transparent"
+                class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
               />
             </div>
 
@@ -418,7 +418,7 @@
                 type="text"
                 bind:value={album}
                 disabled={saving}
-                class="bg-secondary focus-visible:bg-background h-9 rounded-lg border-transparent"
+                class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
               />
             </div>
 
@@ -436,7 +436,7 @@
                   inputmode="numeric"
                   bind:value={year}
                   disabled={saving}
-                  class="bg-secondary focus-visible:bg-background h-9 rounded-lg border-transparent"
+                  class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
                 />
               </div>
               <div>
@@ -452,7 +452,7 @@
                   inputmode="numeric"
                   bind:value={trackNumber}
                   disabled={saving}
-                  class="bg-secondary focus-visible:bg-background h-9 rounded-lg border-transparent"
+                  class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
                 />
               </div>
             </div>
@@ -471,7 +471,7 @@
                   inputmode="numeric"
                   bind:value={discNumber}
                   disabled={saving}
-                  class="bg-secondary focus-visible:bg-background h-9 rounded-lg border-transparent"
+                  class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
                 />
               </div>
               <div>
@@ -486,7 +486,7 @@
                   type="text"
                   bind:value={genre}
                   disabled={saving}
-                  class="bg-secondary focus-visible:bg-background h-9 rounded-lg border-transparent"
+                  class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
                 />
               </div>
             </div>

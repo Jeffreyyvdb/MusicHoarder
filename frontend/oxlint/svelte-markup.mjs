@@ -3,7 +3,8 @@
 // local/no-empty-state-load-error, local/no-color-only-inline-link, local/no-bare-svg-aria-label,
 // local/no-unguarded-aria-controls, local/no-unlinked-aria-expanded, local/no-static-aria-expanded,
 // local/no-coarse-only-target-expansion, local/no-undersized-target,
-// and local/no-generic-aria-label for the markup of .svelte
+// local/no-generic-aria-label, local/no-input-border-override,
+// and local/no-low-contrast-option-focus for the markup of .svelte
 // files, which oxlint's JS plugins never see (they get the <script> blocks only, and cannot report
 // outside them). The class rules check the same strings the rule does there: class attribute text,
 // and string and template literals in markup expressions. The search rules check the expressions in
@@ -816,6 +817,83 @@ function collectBareSvgAriaLabels(node, lucideNames, lucideNamespaces, found) {
   return found;
 }
 
+const INPUT_BORDER_OVERRIDE_COMPONENTS = new Set(['Input', 'Textarea']);
+const LOW_CONTRAST_INPUT_BORDER_TOKEN = /^(?:(?:dark|light):)?border-(?:transparent|border)$/;
+const TRANSLUCENT_OPTION_RING_TOKEN = /(?:^|:)ring-primary\/[\d[]/;
+
+export const inputBorderOverrideMessage =
+  'Do not override `<Input>` or `<Textarea>` borders with `border-transparent` or `border-border` (WCAG 2.2 SC 1.4.11). Keep the primitive default `border-control-border` (>= 3:1 contrast against light and dark surfaces).';
+
+export const lowContrastOptionFocusMessage =
+  'Interactive `role="option"` elements must not use translucent focus rings (`ring-primary/...`) or `focus-visible:ring-2` without `focus-visible:ring-ring` or `focus-ring` (WCAG 2.2 SC 1.4.11 / SC 2.4.7). Use the shared `focus-ring` utility.';
+
+/**
+ * Adds [start offset, message] for each `<Input>` or `<Textarea>` call site that passes resting
+ * `border-transparent` or `border-border` in its `class` attribute.
+ */
+function collectInputBorderOverrides(node, found) {
+  if (Array.isArray(node)) {
+    for (const child of node) collectInputBorderOverrides(child, found);
+    return found;
+  }
+  if (!node || typeof node !== 'object') return found;
+  if (node.type === 'Component' && INPUT_BORDER_OVERRIDE_COMPONENTS.has(node.name)) {
+    const info = getElementClassInfo(node);
+    if (
+      info &&
+      info.tokens.some((token) => LOW_CONTRAST_INPUT_BORDER_TOKEN.test(stripImportant(token)))
+    ) {
+      found.push([node.start, `local(no-input-border-override): ${inputBorderOverrideMessage}`]);
+    }
+  }
+  for (const [key, child] of Object.entries(node)) {
+    if (key === 'metadata' || key === 'parent') continue;
+    collectInputBorderOverrides(child, found);
+  }
+  return found;
+}
+
+/**
+ * Adds [start offset, message] for each interactive `role="option"` element that uses translucent
+ * `ring-primary/...` classes or `focus-visible:ring-2` without `focus-visible:ring-ring` or
+ * `focus-ring`.
+ */
+function collectLowContrastOptionFocus(node, found) {
+  if (Array.isArray(node)) {
+    for (const child of node) collectLowContrastOptionFocus(child, found);
+    return found;
+  }
+  if (!node || typeof node !== 'object') return found;
+  if (
+    (node.type === 'RegularElement' || node.type === 'Component') &&
+    staticAttributeValue(node, 'role') === 'option'
+  ) {
+    const info = getElementClassInfo(node);
+    if (info) {
+      const normalized = info.tokens.map(stripImportant);
+      const hasTranslucentRing = normalized.some((token) =>
+        TRANSLUCENT_OPTION_RING_TOKEN.test(token)
+      );
+      const hasBareFocusVisibleRing2 =
+        normalized.includes('focus-visible:ring-2') &&
+        !normalized.includes('focus-visible:ring-ring') &&
+        !normalized.includes('focus-ring') &&
+        !normalized.includes('focus-ring-inset');
+      if (hasTranslucentRing || hasBareFocusVisibleRing2) {
+        found.push([
+          node.start,
+          `local(no-low-contrast-option-focus): ${lowContrastOptionFocusMessage}`
+        ]);
+      }
+    }
+  }
+  for (const [key, child] of Object.entries(node)) {
+    if (key === 'metadata' || key === 'parent') continue;
+    collectLowContrastOptionFocus(child, found);
+  }
+  return found;
+}
+
 function lineColumn(source, offset) {
   const before = source.slice(0, offset);
   const line = before.split('\n').length;
@@ -845,6 +923,8 @@ export function checkSvelteMarkup(path, source) {
   const svgAriaLabel =
     /\baria-label(?:ledby)?\s*=/.test(source) &&
     (/<svg\b/.test(source) || /@lucide\/svelte/.test(source));
+  const inputBorderOverride = /<(?:Input|Textarea)\b/.test(source);
+  const optionFocusRing = /role\s*=\s*["']option["']/.test(source);
   if (
     !opacity &&
     !pxFontSize &&
@@ -858,6 +938,8 @@ export function checkSvelteMarkup(path, source) {
     !ariaExpanded &&
     !genericAriaLabel &&
     !svgAriaLabel &&
+    !inputBorderOverride &&
+    !optionFocusRing &&
     !/overflow-x-/.test(source)
   )
     return [];
@@ -901,6 +983,16 @@ export function checkSvelteMarkup(path, source) {
       problems.push(`${path}:${line}:${column}: ${message}`);
     }
   }
+  if (inputBorderOverride)
+    for (const [start, message] of collectInputBorderOverrides(fragment, [])) {
+      const [line, column] = lineColumn(source, start);
+      problems.push(`${path}:${line}:${column}: ${message}`);
+    }
+  if (optionFocusRing)
+    for (const [start, message] of collectLowContrastOptionFocus(fragment, [])) {
+      const [line, column] = lineColumn(source, start);
+      problems.push(`${path}:${line}:${column}: ${message}`);
+    }
   if (search)
     for (const [start, message] of collectSearches(fragment, [])) {
       const [line, column] = lineColumn(source, start);
