@@ -1948,7 +1948,7 @@ public static class SongsEndpoints
             .ToList();
 
         // Project ONLY the columns DuplicateGroupProjection and keeper ranking read (avoids loading
-        // lyrics, translations, and tag snapshots while preserving the full Fingerprint contract).
+        // lyrics, translations and tag snapshots), and of the fingerprint only the part a member shows.
         var songs = await db.Songs
             .AsNoTracking()
             .Where(s => songIds.Contains(s.Id) && s.DeletedAtUtc == null)
@@ -1969,7 +1969,9 @@ public static class SongsEndpoints
                 TrackNumber = s.TrackNumber,
                 DurationSeconds = s.DurationSeconds,
                 Bitrate = s.Bitrate,
-                Fingerprint = s.Fingerprint,
+                Fingerprint = s.Fingerprint == null || s.Fingerprint.Length <= DuplicateGroupProjection.FingerprintStartLength
+                    ? s.Fingerprint
+                    : s.Fingerprint.Substring(0, DuplicateGroupProjection.FingerprintStartLength),
                 IsDuplicate = s.IsDuplicate,
                 DuplicateOfId = s.DuplicateOfId,
                 EnrichmentStatus = s.EnrichmentStatus,
