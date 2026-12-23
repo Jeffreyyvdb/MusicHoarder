@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { Loader2, Music2 } from '@lucide/svelte';
+  import { ChevronRight, ExternalLink, Loader2, Music2 } from '@lucide/svelte';
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { Input } from '#lib/components/ui/input/index.ts';
   import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
+  import { describeDownloadError } from '#lib/download-errors.ts';
   import {
     fetchWishlistCandidates,
     retryWishlistItem,
@@ -34,6 +35,23 @@
   let downloadingId = $state<string | null>(null);
   let abortController: AbortController | null = null;
   let lastOpenedItemId: number | null = null;
+
+  const hasAdminDetails = $derived(
+    Boolean(
+      admin && (item?.lastError || (item?.providerAttempts && item.providerAttempts.length > 0))
+    )
+  );
+  const errorSummary = $derived.by(() => {
+    if (!item) return null;
+    if (item.lastError) return describeDownloadError(item.lastError);
+    if (admin && item.providerAttempts && item.providerAttempts.length > 0) {
+      const attemptText = item.providerAttempts
+        .map((attempt) => `${attempt.status} ${attempt.error ?? ''}`)
+        .join(' ');
+      return describeDownloadError(attemptText);
+    }
+    return null;
+  });
 
   function formatDuration(seconds?: number | null): string {
     if (seconds == null || !Number.isFinite(seconds) || seconds <= 0) return '';
@@ -133,20 +151,41 @@
 >
   {#if item}
     <div class="flex flex-col gap-4">
-      {#if admin && item.providerAttempts && item.providerAttempts.length > 0}
-        <div class="bg-muted border-border space-y-1 rounded-xl border px-3.5 py-2.5 text-xs">
-          {#each item.providerAttempts as attempt, idx (`${attempt.provider}-${idx}`)}
-            <div class="text-muted-foreground leading-snug break-words">
-              <span class="text-foreground font-semibold">{attempt.provider}:</span>
-              {' '}{formatAttemptStatus(attempt.status, attempt.error)}
-            </div>
-          {/each}
-        </div>
-      {:else if item.lastError}
-        <div
-          class="bg-muted border-border text-destructive-text rounded-xl border px-3.5 py-2.5 text-xs leading-snug"
-        >
-          {item.lastError}
+      {#if errorSummary}
+        <div class="bg-muted border-border rounded-xl border px-3.5 py-2.5 text-xs">
+          <p class="text-destructive-text leading-snug font-medium">{errorSummary.summary}</p>
+          {#if errorSummary.next}
+            <p class="text-muted-foreground mt-0.5 leading-snug">{errorSummary.next}</p>
+          {/if}
+          {#if hasAdminDetails}
+            <details class="group/details text-footnote mt-0.5 md:text-xs">
+              <summary
+                class="text-muted-foreground hover:text-foreground mh-target-min focus-ring w-fit cursor-pointer list-none gap-1 rounded-sm py-1 select-none pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:py-0 [&::-webkit-details-marker]:hidden"
+              >
+                Details
+                <ChevronRight
+                  class="size-3.5 transition-transform group-open/details:rotate-90"
+                  aria-hidden="true"
+                />
+              </summary>
+              <div class="border-border mt-1.5 space-y-2 border-t pt-2">
+                {#if item.providerAttempts && item.providerAttempts.length > 0}
+                  <div class="space-y-1">
+                    {#each item.providerAttempts as attempt, idx (`${attempt.provider}-${idx}`)}
+                      <div class="text-muted-foreground leading-snug break-words">
+                        <span class="text-foreground font-semibold">{attempt.provider}:</span>
+                        {' '}{formatAttemptStatus(attempt.status, attempt.error)}
+                      </div>
+                    {/each}
+                  </div>
+                {/if}
+                {#if item.lastError}
+                  <pre
+                    class="bg-background text-muted-foreground text-nav-xs max-h-40 overflow-auto rounded-md p-2 font-mono leading-snug break-all whitespace-pre-wrap">{item.lastError}</pre>
+                {/if}
+              </div>
+            </details>
+          {/if}
         </div>
       {/if}
 
@@ -218,6 +257,7 @@
                 )}
                 onclick={() => (selectedId = candidate.videoId)}
                 onkeydown={(e) => {
+                  if (e.target !== e.currentTarget) return;
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
                     selectedId = candidate.videoId;
@@ -239,11 +279,14 @@
                   {/if}
                 </div>
                 <div class="min-w-0 flex-1">
-                  <div class="text-foreground truncate text-sm font-medium" title={candidate.title}>
+                  <div
+                    class="text-foreground line-clamp-2 text-sm leading-snug font-medium"
+                    title={candidate.title}
+                  >
                     {candidate.title}
                   </div>
                   <div
-                    class="text-muted-foreground mt-0.5 flex items-center gap-1.5 truncate text-xs"
+                    class="text-muted-foreground mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs"
                   >
                     <span class="truncate">{candidate.channel || 'YouTube'}</span>
                     {#if dur}
@@ -259,23 +302,44 @@
                     {/if}
                   </div>
                 </div>
-                {#if selected}
-                  <Button
-                    variant="default"
-                    size="sm"
-                    class="shrink-0"
-                    disabled={downloadingId !== null}
-                    onclick={(e) => {
-                      e.stopPropagation();
-                      void handleDownload(candidate);
-                    }}
-                  >
-                    {#if downloading}
-                      <Loader2 class="size-3.5 animate-spin" aria-hidden="true" />
-                    {/if}
-                    Download
-                  </Button>
-                {/if}
+                <div
+                  class={cn('flex shrink-0 flex-col items-end gap-1.5', !selected && 'self-start')}
+                >
+                  {#if candidate.url}
+                    <Button
+                      variant="bordered"
+                      size="icon-sm"
+                      href={candidate.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="text-muted-foreground hover:text-foreground shrink-0 pointer-coarse:size-11"
+                      aria-label="Open {candidate.title} on YouTube"
+                      title="Open on YouTube"
+                      onclick={(e) => e.stopPropagation()}
+                      onkeydown={(e) => e.stopPropagation()}
+                    >
+                      <ExternalLink class="size-3.5" aria-hidden="true" />
+                    </Button>
+                  {/if}
+                  {#if selected}
+                    <Button
+                      variant="default"
+                      size="sm"
+                      class="shrink-0"
+                      disabled={downloadingId !== null}
+                      onclick={(e) => {
+                        e.stopPropagation();
+                        void handleDownload(candidate);
+                      }}
+                      onkeydown={(e) => e.stopPropagation()}
+                    >
+                      {#if downloading}
+                        <Loader2 class="size-3.5 animate-spin" aria-hidden="true" />
+                      {/if}
+                      Download
+                    </Button>
+                  {/if}
+                </div>
               </div>
             </li>
           {/each}
