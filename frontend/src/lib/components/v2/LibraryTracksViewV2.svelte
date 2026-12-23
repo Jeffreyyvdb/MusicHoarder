@@ -22,7 +22,8 @@
   import DownloadButton from '#lib/components/v2/DownloadButton.svelte';
   import PlaybackActionBar from '#lib/components/v2/PlaybackActionBar.svelte';
   import { shuffleScopes } from '#lib/shuffle-prefs.ts';
-  import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+  import LazyDropdownMenu from '#lib/components/ui/dropdown-menu/LazyDropdownMenu.svelte';
+  import type { DropdownMenuModule } from '#lib/components/ui/dropdown-menu/lazy-dropdown-menu.ts';
   import { SearchField } from '#lib/components/ui/search-field/index.ts';
   import TrackList from '#lib/components/file-browser/TrackList.svelte';
   import FilterChip from '#lib/components/v2/FilterChip.svelte';
@@ -91,6 +92,8 @@
   const localFilesView = $derived(chips.length === 1 && chips[0] === 'local');
   const downloadedView = $derived(chips.length === 1 && chips[0] === 'downloaded');
   const offlinePlaylist = $derived(downloadedView && page.url.searchParams.get('offline') === '1');
+  // The title already names the one filter these views are, so no token repeats it.
+  const titledByFilter = $derived(favouritesView || downloadedView || localFilesView);
   const tracksTitle = $derived(
     favouritesView
       ? CHIP_LABELS['mh-liked']
@@ -163,6 +166,15 @@
     likedAtOf: (s) => songsStore.likedAtOf(s),
     isDownloaded: (s) => downloadsStore.downloadedSongIds.has(s.id)
   });
+
+  /** What a search narrows: a view of its own counts against itself, not the whole library. */
+  const listTotal = $derived(
+    favouritesView
+      ? favourites.length
+      : localFilesView
+        ? summarizeScannedLocalFiles(tracksScoped).total
+        : listView.songs.length
+  );
 
   const playbackSource = $derived.by(() => {
     const url = new URL(page.url.href);
@@ -276,7 +288,7 @@
     channel: 'library-tracks-search',
     query: () => search.value,
     shown: () => listView.sorted.length,
-    total: () => listView.songs.length,
+    total: () => listTotal,
     singular: 'track',
     plural: 'tracks',
     loading: () => libraryPending,
@@ -295,7 +307,7 @@
   />
 {/snippet}
 
-{#snippet sortItems()}
+{#snippet sortItems(DropdownMenu: DropdownMenuModule)}
   <DropdownMenu.RadioGroup
     value={listView.sortKey}
     onValueChange={(v) => listView.setSortKey(v as SortKey)}
@@ -320,65 +332,65 @@
 {/snippet}
 
 {#snippet tracksMenu()}
-  <DropdownMenu.Root>
-    <DropdownMenu.Trigger>
-      {#snippet child({ props })}
-        <Button
-          {...props}
-          variant="ghost"
-          size="icon"
-          aria-label="Sort and filter"
-          title="Sort and filter"
-        >
-          <ArrowUpDown />
-        </Button>
-      {/snippet}
-    </DropdownMenu.Trigger>
-    <DropdownMenu.Content align="end" class="max-h-[min(75svh,40rem)] w-64 pointer-coarse:w-72">
-      {#if compact}
-        <DropdownMenu.Sub>
-          <DropdownMenu.SubTrigger>
-            <span class="flex min-w-0 flex-1 flex-col">
-              <span>Sort by</span>
-              <span class="text-muted-foreground text-footnote truncate">
-                {SORT_MENU_LABELS[listView.sortKey]} · {listView.sortDir === 'asc'
-                  ? 'Ascending'
-                  : 'Descending'}
+  <LazyDropdownMenu>
+    {#snippet trigger({ props })}
+      <Button
+        {...props}
+        variant="ghost"
+        size="icon"
+        aria-label="Sort and filter"
+        title="Sort and filter"
+      >
+        <ArrowUpDown />
+      </Button>
+    {/snippet}
+    {#snippet content(DropdownMenu)}
+      <DropdownMenu.Content align="end" class="max-h-[min(75svh,40rem)] w-64 pointer-coarse:w-72">
+        {#if compact}
+          <DropdownMenu.Sub>
+            <DropdownMenu.SubTrigger>
+              <span class="flex min-w-0 flex-1 flex-col">
+                <span>Sort by</span>
+                <span class="text-muted-foreground text-footnote truncate">
+                  {SORT_MENU_LABELS[listView.sortKey]} · {listView.sortDir === 'asc'
+                    ? 'Ascending'
+                    : 'Descending'}
+                </span>
               </span>
-            </span>
-          </DropdownMenu.SubTrigger>
-          <DropdownMenu.SubContent class="max-h-[min(70svh,36rem)] overflow-y-auto">
-            {@render sortItems()}
-          </DropdownMenu.SubContent>
-        </DropdownMenu.Sub>
-        <DropdownMenu.Separator />
-        <DropdownMenu.Group>
-          <DropdownMenu.GroupHeading>Filter</DropdownMenu.GroupHeading>
-          {#each visibleChipKeys as key (key)}
-            {@const active = listView.isChipActive(key)}
-            {@const count = chipCountFor(key)}
-            <DropdownMenu.CheckboxItem
-              checked={active}
-              onCheckedChange={() => listView.toggleChip(key)}
-              disabled={!active && count === 0}
-              closeOnSelect={false}
-            >
-              <span class="min-w-0 flex-1 truncate">{CHIP_LABELS[key]}</span>
-              <span class="text-muted-foreground tabular-nums">{count.toLocaleString()}</span>
-            </DropdownMenu.CheckboxItem>
-          {/each}
-        </DropdownMenu.Group>
-      {:else}
-        {@render sortItems()}
-      {/if}
-      {#if listView.hasFilters}
-        <DropdownMenu.Separator />
-        <DropdownMenu.Item onSelect={() => listView.clearFilters()}>
-          Clear filters
-        </DropdownMenu.Item>
-      {/if}
-    </DropdownMenu.Content>
-  </DropdownMenu.Root>
+            </DropdownMenu.SubTrigger>
+            <DropdownMenu.SubContent class="max-h-[min(70svh,36rem)] overflow-y-auto">
+              {@render sortItems(DropdownMenu)}
+            </DropdownMenu.SubContent>
+          </DropdownMenu.Sub>
+          <DropdownMenu.Separator />
+          <DropdownMenu.Group>
+            <DropdownMenu.GroupHeading>Filter</DropdownMenu.GroupHeading>
+            {#each visibleChipKeys as key (key)}
+              {@const active = listView.isChipActive(key)}
+              {@const count = chipCountFor(key)}
+              <DropdownMenu.CheckboxItem
+                checked={active}
+                onCheckedChange={() => listView.toggleChip(key)}
+                disabled={!active && count === 0}
+                closeOnSelect={false}
+              >
+                <span class="min-w-0 flex-1 truncate">{CHIP_LABELS[key]}</span>
+                <span class="text-muted-foreground tabular-nums">{count.toLocaleString()}</span>
+              </DropdownMenu.CheckboxItem>
+            {/each}
+          </DropdownMenu.Group>
+        {:else}
+          {@render sortItems(DropdownMenu)}
+        {/if}
+        {#if listView.hasFilters}
+          <DropdownMenu.Separator />
+          <DropdownMenu.Item onSelect={() => listView.clearFilters()}>
+            Clear filters
+          </DropdownMenu.Item>
+        {/if}
+      </DropdownMenu.Content>
+    {/snippet}
+  </LazyDropdownMenu>
 {/snippet}
 
 {#snippet chipRow()}
@@ -429,7 +441,7 @@
     meta={toolbarMeta}
     metaFrom="lg"
     search={searchField}
-    matches={{ shown: listView.sorted.length, total: listView.songs.length, detail: listDetail }}
+    matches={{ shown: listView.sorted.length, total: listTotal, detail: listDetail }}
     filterRow={compact ? undefined : chipRow}
   >
     {#snippet actions()}
@@ -445,7 +457,7 @@
       {@render tracksMenu()}
     {/snippet}
   </PageToolbarV2>
-  {#if compact && listView.hasFilters}
+  {#if compact && listView.hasFilters && !titledByFilter}
     <div
       data-scroll-x=""
       role="group"

@@ -1,3 +1,11 @@
+<script lang="ts" module>
+  import type { PushState as KnownPushState } from '#lib/push/web-push.ts';
+
+  // The last answer, so the notifications row is there from the first frame of a revisit instead of
+  // pushing the list down a moment later. An account switch reloads the document.
+  let lastPush: KnownPushState | null = null;
+</script>
+
 <script lang="ts">
   import { tick } from 'svelte';
   import { goto } from '$app/navigation';
@@ -7,7 +15,7 @@
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
-  import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+  import type { DropdownMenuModule } from '#lib/components/ui/dropdown-menu/lazy-dropdown-menu.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
@@ -80,7 +88,10 @@
 
   // ── Notifications (More menu) ──────────────────────────────────────────────────────────────
   const unblockHint = pushUnblockHint(isNativeShell());
-  let push = $state<PushState | null>(null);
+  let push = $state<PushState | null>(lastPush);
+  $effect(() => {
+    lastPush = push;
+  });
   let pushWorking = $state(false);
   $effect(() => {
     if (!user || demo) {
@@ -183,7 +194,7 @@
   const showThread = $derived(conversationId != null);
 </script>
 
-{#snippet moreMenu()}
+{#snippet moreMenu(DropdownMenu: DropdownMenuModule)}
   {#if push === 'on'}
     <DropdownMenu.Item onSelect={testNotification}>
       <Bell /> Send a test notification

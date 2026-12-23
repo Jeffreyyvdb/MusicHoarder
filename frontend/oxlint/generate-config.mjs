@@ -178,6 +178,11 @@ function buildConfig(off) {
       { files: SOURCES, excludeFiles: TESTS, rules: { 'local/no-silent-fetch-catch': 'error' } },
       {
         files: SOURCES,
+        excludeFiles: TESTS,
+        rules: { 'local/no-dynamic-aria-label-with-pressed': 'error' }
+      },
+      {
+        files: SOURCES,
         excludeFiles: [
           'src/lib/navigation/replace-url.ts',
           'src/lib/stores/tab-memory.svelte.ts',

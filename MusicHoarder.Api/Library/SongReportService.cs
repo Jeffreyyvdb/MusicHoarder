@@ -91,15 +91,15 @@ public class SongReportService(
                     + "Delete it there and the next scan drops it from the library.");
             }
 
-            // A stored file another song plays stays. For the library owner the song stays too: deleting the
-            // row alone would only have the next scan bring it back. The scan never writes anyone else's
-            // rows, so theirs goes, and they are not told: it would show that somebody else has the song.
+            // A stored file another song plays stays. The reporter is not told: it would show that somebody else
+            // has the song. The mark keeps the next scan from bringing the library owner's song back from it.
             var fileIsShared = song.SourceReleasedAtUtc is null
                 && !await assetRegistry.TryPurgeForSongAsync(db, song.SourcePath, song.Id, ct);
             if (fileIsShared && LibraryOwner.Owns(ownerId))
             {
-                return new SongReportResult(SongReportOutcome.NotRemovable, Message:
-                    "Another song plays this same stored file, so it was left in the library.");
+                var path = Assets.AudioAssetRegistry.NormalizePath(song.SourcePath);
+                foreach (var asset in await db.AudioAssets.Where(a => a.Id == song.AudioAssetId || a.StoragePath == path).ToListAsync(ct))
+                    Assets.AudioAssetRegistry.MarkLeft(asset, path);
             }
 
             // The staged download first: if it stays, the next scan brings the song back, so a failure

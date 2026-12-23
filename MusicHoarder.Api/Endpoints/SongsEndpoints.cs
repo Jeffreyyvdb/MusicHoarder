@@ -424,228 +424,53 @@ public static class SongsEndpoints
         IOptions<SyncOptions> syncOptions,
         CancellationToken ct,
         bool includeDeleted = false,
-        string? enrichmentStatus = null)
+        string? enrichmentStatus = null,
+        HttpContext? http = null,
+        OwnLibraryCache? ownLibraries = null)
     {
-        // Stamp: every Songs row of the caller, deleted ones included. The two parameters reach the
-        // ETag through the query string.
-        var query = db.Songs.AsNoTracking();
-        if (!includeDeleted)
-            query = query.Where(s => s.DeletedAtUtc == null);
-
         var parsedStatus = default(EnrichmentStatus);
         var parsedStatusFilter = !string.IsNullOrWhiteSpace(enrichmentStatus) &&
             Enum.TryParse(enrichmentStatus, ignoreCase: true, out parsedStatus);
-        if (parsedStatusFilter)
-            query = query.Where(s => s.EnrichmentStatus == parsedStatus);
 
-        // Provenance and Spotify save dates, loaded once and shared with GET /api/albums so the
-        // track list and the album grid can never disagree about when a track arrived.
-        var saveDates = await SpotifySaveDates.LoadAsync(db, ct);
+        // Stamp: who may see host paths is folded in.
+        var scope = await scopeResolver.ResolveAsync(db, ct);
+        var self = scope.Slices[0];
+
+        // Stamp: every Songs row of the caller, deleted ones included. The two parameters reach the
+        // ETag through the query string.
+        var library = includeDeleted
+            ? await OwnLibrary.ReadAsync(db, db.Songs.AsNoTracking(), previous: null, ct)
+            : await OwnLibraryCache.ReadAsync(ownLibraries, http, db, scope, ct);
 
         // Stamp: both values are folded in. Read through the same IOptions<T> the stamp uses, so the
         // two cannot see different values.
         var downloadDirectory = enricherOptions.Value.DownloadDirectory;
         var syncedSourceDirectory = syncOptions.Value.SyncedSourceDirectory;
 
-        // Stamp: who may see host paths is folded in.
-        var scope = await scopeResolver.ResolveAsync(db, ct);
-        var hostDetails = scope.Slices[0].ShowsHostDetails;
-
-        var songs = await query
-            .Select(s => new
-            {
-                s.Id,
-                s.SourcePath,
-                s.FileName,
-                s.Extension,
-                s.FileSizeBytes,
-                s.IndexedAtUtc,
-                s.AcquiredAtUtc,
-                s.DeletedAtUtc,
-                s.Artist,
-                s.Artists,
-                s.AlbumArtist,
-                s.Album,
-                s.Title,
-                s.Year,
-                s.TrackNumber,
-                // fpcalc writes DurationSeconds; a row it never measured may still know its length
-                // from its tags (DurationMs), and a list showing "—" for it reads as broken.
-                DurationSeconds = s.DurationSeconds ?? s.DurationMs / 1000,
-                s.DurationMs,
-                s.Bitrate,
-                s.ReplayGainTrackGain,
-                s.ReplayGainTrackPeak,
-                s.ReplayGainAlbumGain,
-                s.ReplayGainAlbumPeak,
-                s.HasCoverArt,
-                // The row's last-modified stamp and cover-write stamp, so the projection can compute
-                // the cover version token (the `?v=` on cover URLs that may be cached immutably).
-                s.LastModifiedUtc,
-                s.CoverUpdatedAtUtc,
-                // Stored boolean flags: avoids detoasting multi-KB Chromaprint fingerprints and
-                // lyrics blobs across the whole library in PostgreSQL.
-                s.HasFingerprint,
-                s.Isrc,
-                s.MusicBrainzId,
-                s.MusicBrainzReleaseId,
-                s.SpotifyId,
-                s.AcoustIdTrackId,
-                s.LrclibId,
-                s.Genre,
-                s.ReleaseDate,
-                s.Label,
-                s.EnrichmentStatus,
-                s.MatchedBy,
-                s.MatchConfidence,
-                s.MatchWarnings,
-                s.OriginalMetadataCaptured,
-                s.IsUnreleased,
-                s.IsDuplicate,
-                s.DuplicateOfId,
-                s.LibraryBuildStatus,
-                s.LibraryBuiltAtUtc,
-                s.DestinationPath,
-                s.AudioAssetId,
-                s.LyricsStatus,
-                s.HasSyncedLyrics,
-                s.HasPlainLyrics,
-                SyncedLyricsBlank = !s.HasNonBlankSyncedLyrics,
-                PlainLyricsBlank = !s.HasNonBlankPlainLyrics,
-                s.IsInstrumental,
-                s.HasTranscribedLyrics,
-                s.PreferredLyricsSource,
-                s.TranscriptionAlignedToReference,
-                s.LyricsSyncStatus,
-                s.LyricsSyncOffsetMs,
-                s.LikedAtUtc,
-                s.PlayCount,
-                s.LastPlayedAtUtc,
-                s.AcquisitionIntent,
-                // "There is a music video on disk for this track." Same predicate the stream endpoint
-                // gates on and the share tracklist already uses, reached through the one-to-one nav so
-                // EF emits a LEFT JOIN on the unique IX_SongMusicVideos_SongId — no extra round-trip.
-                // Deliberately NOT VideoInfoDto.FileMissing: that needs a per-row File.Exists, which is
-                // not something to do thousands of times in a full-library listing — and a file's
-                // presence is not a row version, so the list could no longer be answered with a 304.
-                // Stamp: the SongMusicVideos rows of the caller's songs.
-                HasMusicVideo = s.MusicVideo != null
-                    && s.MusicVideo.Status == MusicVideoStatus.Ready
-                    && s.MusicVideo.FilePath != null,
-            })
-            .ToListAsync(ct);
-
-        // Sort in memory rather than in PostgreSQL: an unindexed 5-column COALESCE ORDER BY over
-        // 10k+ wide tuples spends ~150ms sorting in Postgres. InvariantCulture matches the
-        // locale-aware alphabetical ordering used by AlbumProjection.Names, and Id provides a
-        // deterministic final tie-breaker since List.Sort is unstable and SQL returns unordered rows.
-        SongListOrdering.SortInPlace(songs, s => new SongSortKey(s.Artist, s.Album, s.TrackNumber, s.Title, s.FileName, s.Id));
-
-        var projected = songs.Select(s =>
+        var projected = new List<OwnSongListRow>(library.Songs.Count);
+        foreach (var song in library.Songs)
         {
+            var s = song.Columns;
+            if (parsedStatusFilter && s.EnrichmentStatus != parsedStatus)
+                continue;
+
+            var saveDates = library.SaveDates;
             var origin = SongOriginResolver.Resolve(
-                s.SourcePath,
-                saveDates.LinkFor(s.Id),
-                downloadDirectory,
-                syncedSourceDirectory);
-            var matchWarnings = DeserializeWarnings(s.MatchWarnings);
-            return new
-            {
-                s.Id,
-                SourcePath = hostDetails ? s.SourcePath : "",
-                s.FileName, s.Extension, s.FileSizeBytes,
-                // When the track entered the collection. A row from before that column existed (the
-                // migration backfilled it, so this is a safety net) takes the oldest of the two stamps
-                // it does carry, the same fallback AlbumProjection.AddedAt applies — decided here so
-                // the list need not carry IndexedAtUtc and LibraryBuiltAtUtc just for it.
-                AcquiredAtUtc = s.AcquiredAtUtc ?? OldestOf(s.LibraryBuiltAtUtc, s.IndexedAtUtc),
-                s.DeletedAtUtc,
-                s.Artist, s.Artists, s.AlbumArtist, s.Album, s.Title, s.Year, s.TrackNumber,
-                s.DurationSeconds, s.DurationMs,
-                s.Bitrate,
-                s.ReplayGainTrackGain,
-                s.ReplayGainTrackPeak,
-                s.ReplayGainAlbumGain,
-                s.ReplayGainAlbumPeak,
-                s.HasCoverArt,
-                // Content version for the cover URL: present only when the row says it has art, so
-                // artless rows don't pay for it. Lets the client cache `…/cover?v=…` immutably.
-                CoverVersion = s.HasCoverArt
-                ? CoverVersionStamp.ForSong(
-                    s.Id, s.LastModifiedUtc, s.LibraryBuiltAtUtc, s.HasCoverArt,
-                    s.DestinationPath, s.SourcePath, s.CoverUpdatedAtUtc)
-                : null,
-                s.HasFingerprint,
-                s.Isrc, s.MusicBrainzId, s.MusicBrainzReleaseId, s.SpotifyId, s.AcoustIdTrackId, s.LrclibId,
-                s.Genre, s.ReleaseDate, s.Label,
-                s.EnrichmentStatus, s.MatchedBy, s.MatchConfidence,
-                MatchWarnings = matchWarnings,
-                // Released vs unreleased (leak/snippet/stem), derived from the tracker category the
-                // enrichment match already recorded — see ReleaseClassifier.
-                ReleaseClassification = ReleaseClassifier
-                .Classify(s.IsUnreleased, s.EnrichmentStatus, s.MatchedBy, matchWarnings, s.Isrc, s.SpotifyId)
-                .ToString(),
-                s.OriginalMetadataCaptured,
-                s.IsDuplicate, s.DuplicateOfId,
-                s.LibraryBuildStatus,
-                DestinationPath = hostDetails ? s.DestinationPath : null,
-                LyricsStatus = s.LyricsStatus.ToString(),
-                s.HasSyncedLyrics,
-                s.HasPlainLyrics,
-                s.IsInstrumental,
-                s.HasTranscribedLyrics,
-                PreferredLyricsSource = s.PreferredLyricsSource.ToString(),
-                // How much AI is in the lyrics this row would display, plus what the timing check concluded —
-                // the badge in the player and the "timing looks off" affordance both read these.
-                LyricsProvenance = SongMetadata.ComputeLyricsProvenance(
-                showingTranscription:
-                    s.HasTranscribedLyrics
-                    && s.LyricsStatus != LyricsStatus.Instrumental
-                    && (s.PreferredLyricsSource == PreferredLyricsSource.Transcribed
-                        || (s.SyncedLyricsBlank && s.PlainLyricsBlank)),
-                alignedToReference: s.TranscriptionAlignedToReference,
-                hasSyncedLyrics: !s.SyncedLyricsBlank,
-                syncOffsetMs: s.LyricsSyncOffsetMs).ToString(),
-                LyricsSyncStatus = s.LyricsSyncStatus.ToString(),
-                s.LyricsSyncOffsetMs,
-                s.LikedAtUtc,
-                s.PlayCount,
-                s.LastPlayedAtUtc,
-                // Provenance — how the file got here, which collection asked for it, and Spotify's own
-                // save date (distinct from LikedAtUtc, which is the local heart). The save date takes
-                // the earliest of the wishlist link and the liked-songs match cache: both are Spotify
-                // timestamps, and the earliest is the real "when did I save this" moment.
-                OriginKind = origin.Kind.ToString(),
-                OriginSource = origin.Source.ToString(),
-                OriginDetail = origin.Detail,
-                SpotifyAddedAtUtc = saveDates.SaveDateFor(s.Id, s.SpotifyId, origin.SpotifyAddedAtUtc),
-                // Spotify's save date for the Liked Songs collection *specifically* — what the library's
-                // "Spotify Liked" filter tests and orders by. SpotifyAddedAtUtc above cannot answer that:
-                // a playlist wishlist link also carries a date (when the track entered that playlist), so
-                // a track you never saved would read as liked. Only the liked-songs link and the
-                // liked_sync match cache (already filtered to that source) contribute here.
-                SpotifyLikedAtUtc = saveDates.SaveDateFor(
-                s.Id, s.SpotifyId,
-                origin.Source == SongOriginSource.SpotifyLiked ? origin.SpotifyAddedAtUtc : null),
-                s.HasMusicVideo,
-                // Whether the owner asked for this track or album completion added it. Unlike the derived
-                // Origin* fields above this is a stored column, so it's the one "My music" filters on.
-                // Kept as a string alongside IsAlbumFill below: shipped Android builds read this name.
-                AcquisitionIntent = s.AcquisitionIntent.ToString(),
-                // Two facts both clients used to work out for themselves — from a stringly-typed enum and
-                // from a status-plus-path pair, each with its own number-or-name handling. They are
-                // decided here now, so "is this built" and "did album completion add this" have one
-                // definition instead of one per client. Both were already computed server-side for rows
-                // shared with you (SharedSongRowDto) and in the duplicates projection; emitting them for
-                // your own rows too is what removes the asymmetry, not just the duplication.
-                //
-                // The clients keep their old derivations as a fallback, because a phone from the Play
-                // Store can be newer than the self-hosted server it talks to. Those fallbacks can go once
-                // no supported server predates this field.
-                IsAlbumFill = s.AcquisitionIntent == SongAcquisitionIntent.AlbumFill,
-                IsBuilt = s.LibraryBuildStatus == LibraryBuildStatus.Done && (s.DestinationPath != null || s.AudioAssetId != null),
-            };
-        }).ToList();
+                s.SourcePath, saveDates.LinkFor(s.Id), downloadDirectory, syncedSourceDirectory);
+            projected.Add(song.ListedAs(new OwnSongContext(
+                self.ShowsHostDetails,
+                origin,
+                // The save date takes the earliest of the wishlist link and the liked-songs match
+                // cache: both are Spotify timestamps, and the earliest is the real "when did I save
+                // this" moment.
+                SpotifyAddedAtUtc: saveDates.SaveDateFor(s.Id, s.SpotifyId, origin.SpotifyAddedAtUtc),
+                // Only the liked-songs link and the liked_sync match cache (already filtered to that
+                // source) contribute here: a playlist link's date is when the track entered that
+                // playlist, so a track you never saved would read as liked.
+                SpotifyLikedAtUtc: saveDates.SaveDateFor(
+                    s.Id, s.SpotifyId,
+                    origin.Source == SongOriginSource.SpotifyLiked ? origin.SpotifyAddedAtUtc : null))));
+        }
 
         // Anything shared with the caller, appended after their own rows. `includeDeleted` and
         // `enrichmentStatus` deliberately do not apply here — they are pipeline-triage filters over
@@ -653,7 +478,7 @@ public static class SongsEndpoints
         // Stamp: the grants, the grantors' names and songs, and the caller's listening state — see
         // the reads inside the resolver and the projection.
         var (sharedSongs, grantors) =
-            await SharedSongProjection.BuildAsync(db, scope, scope.Slices[0].GrantorUserId, ct);
+            await SharedSongProjection.BuildAsync(db, scope, self.GrantorUserId, ct);
 
         // List<object> so both row shapes serialize by their runtime type. An admin with no grants
         // gets an empty `grantors` array and an otherwise byte-identical payload to before.
@@ -668,8 +493,10 @@ public static class SongsEndpoints
         Dictionary<int, OriginalTagsDto>? originalTags = null;
         if (parsedStatusFilter)
         {
-            originalTags = await query
-                .Where(s => s.OriginalMetadataCaptured)
+            originalTags = await db.Songs.AsNoTracking()
+                .Where(s => (includeDeleted || s.DeletedAtUtc == null)
+                    && s.EnrichmentStatus == parsedStatus
+                    && s.OriginalMetadataCaptured)
                 // In id order, so the object's keys are written the same way whatever order the
                 // rows lie in the table: a write the change stamp ignores still moves a row.
                 .OrderBy(s => s.Id)
@@ -698,10 +525,11 @@ public static class SongsEndpoints
     internal static readonly JsonSerializerOptions SongsListJson = new(JsonSerializerDefaults.Web)
     {
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        Converters = { new OwnSongListRow.RenderedConverter() },
     };
 
     /// <summary>The body of <c>GET /songs</c>.</summary>
-    /// <param name="Songs">Own rows (anonymous, see <see cref="ListSongs"/>) then <see cref="SharedSongRowDto"/>s.</param>
+    /// <param name="Songs">Own rows (<see cref="OwnSongListRow"/>) then <see cref="SharedSongRowDto"/>s.</param>
     /// <param name="OriginalTags">Only for a status-filtered request; absent otherwise.</param>
     internal sealed record SongsListResponse(
         int Count,
@@ -712,8 +540,6 @@ public static class SongsEndpoints
 
     /// <summary>A file's tags from before enrichment changed them, for Tag review's queue rows.</summary>
     internal sealed record OriginalTagsDto(string? Title, string? Artist, string? Album);
-
-    private static DateTime OldestOf(DateTime? a, DateTime b) => a is { } value && value < b ? value : b;
 
     private static async Task<IResult> GetTrackLyrics(
         int id, MusicHoarderDbContext db, ILibraryScopeResolver scopeResolver, CancellationToken ct)
@@ -1948,7 +1774,7 @@ public static class SongsEndpoints
             .ToList();
 
         // Project ONLY the columns DuplicateGroupProjection and keeper ranking read (avoids loading
-        // lyrics, translations, and tag snapshots while preserving the full Fingerprint contract).
+        // lyrics, translations and tag snapshots), and of the fingerprint only the part a member shows.
         var songs = await db.Songs
             .AsNoTracking()
             .Where(s => songIds.Contains(s.Id) && s.DeletedAtUtc == null)
@@ -1969,7 +1795,9 @@ public static class SongsEndpoints
                 TrackNumber = s.TrackNumber,
                 DurationSeconds = s.DurationSeconds,
                 Bitrate = s.Bitrate,
-                Fingerprint = s.Fingerprint,
+                Fingerprint = s.Fingerprint == null || s.Fingerprint.Length <= DuplicateGroupProjection.FingerprintStartLength
+                    ? s.Fingerprint
+                    : s.Fingerprint.Substring(0, DuplicateGroupProjection.FingerprintStartLength),
                 IsDuplicate = s.IsDuplicate,
                 DuplicateOfId = s.DuplicateOfId,
                 EnrichmentStatus = s.EnrichmentStatus,
@@ -2073,6 +1901,13 @@ public static class SongsEndpoints
         if (request.DiscNumber is <= 0)
             return Results.BadRequest(new { message = "Disc number must be a positive integer." });
 
+        if (request.ClearYear && request.Year.HasValue)
+            return Results.BadRequest(new { message = "Cannot set both year and clearYear." });
+        if (request.ClearTrackNumber && request.TrackNumber.HasValue)
+            return Results.BadRequest(new { message = "Cannot set both trackNumber and clearTrackNumber." });
+        if (request.ClearDiscNumber && request.DiscNumber.HasValue)
+            return Results.BadRequest(new { message = "Cannot set both discNumber and clearDiscNumber." });
+
         song.CaptureOriginalMetadata();
 
         if (request.Title is not null)
@@ -2093,11 +1928,17 @@ public static class SongsEndpoints
             song.AlbumArtist = NormalizeOptionalTag(request.AlbumArtist);
         if (request.Album is not null)
             song.Album = NormalizeOptionalTag(request.Album);
-        if (request.Year.HasValue)
+        if (request.ClearYear)
+            song.Year = null;
+        else if (request.Year.HasValue)
             song.Year = request.Year.Value;
-        if (request.TrackNumber.HasValue)
+        if (request.ClearTrackNumber)
+            song.TrackNumber = null;
+        else if (request.TrackNumber.HasValue)
             song.TrackNumber = request.TrackNumber.Value;
-        if (request.DiscNumber.HasValue)
+        if (request.ClearDiscNumber)
+            song.DiscNumber = null;
+        else if (request.DiscNumber.HasValue)
             song.DiscNumber = request.DiscNumber.Value;
         if (request.Genre is not null)
             song.Genre = NormalizeOptionalTag(request.Genre);

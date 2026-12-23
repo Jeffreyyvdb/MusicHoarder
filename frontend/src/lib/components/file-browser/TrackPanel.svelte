@@ -1,5 +1,6 @@
 <script lang="ts">
   import {
+    Heart,
     Info,
     ListMusic,
     Loader2,
@@ -13,6 +14,7 @@
   import { goto } from '$app/navigation';
   import { toast } from 'svelte-sonner';
   import LazyOverlay from '#lib/components/LazyOverlay.svelte';
+  import type { LazyOverlayErrorInfo } from '#lib/components/lazy-overlay-controller.ts';
   import { FavouriteButton } from '#lib/components/ui/favourite-button/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { SheetStatusNotice } from '#lib/components/ui/sheet-status-notice/index.ts';
@@ -55,6 +57,7 @@
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import { shuffleScopes } from '#lib/shuffle-prefs.ts';
   import { playbackSync } from '#lib/stores/playback-sync.svelte.ts';
+  import { offlineStore } from '#lib/stores/offline.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { featuresStore } from '#lib/stores/features.svelte.ts';
   import type { DetailMode as RequestedDetailMode } from '#lib/stores/song-detail.svelte.ts';
@@ -150,24 +153,27 @@
   type DetailMode = RequestedDetailMode | 'lyrics-video' | 'artwork';
   let mode = $state<DetailMode>('player');
 
+  const online = $derived(offlineStore.canMutate);
   const lyrics = $derived(
     lyricsAvailability({
       hasLyrics: viewerDoc.hasAny,
-      busy: ai.enhanceBusy,
+      busy: online && ai.enhanceBusy,
       instrumental: ai.confirmedInstrumental,
-      canRecheck: isOwner,
-      canEnhance: ai.canEnhance
+      canRecheck: online && isOwner,
+      canEnhance: online && ai.canEnhance
     })
   );
   const videoState = $derived(
     videoAvailability({
       playable: video.playable,
       settled: video.settled && video.songId === song.id,
-      canManage: isOwner
+      canManage: online && isOwner
     })
   );
   // The reason a toggle is disabled, for its tooltip and accessible name.
-  const lyricsWhy = $derived(ai.isInstrumental ? 'instrumental' : 'none for this song');
+  const lyricsWhy = $derived(
+    !online ? 'unavailable offline' : ai.isInstrumental ? 'instrumental' : 'none for this song'
+  );
   // The panel mounts on each open, so it starts on the artwork. A request that names a mode (a row
   // menu's "Song info") switches to it. One that names none is the host following playback to the
   // next song: the view the listener picked stays, except Lyrics for a song that has none — decided
@@ -269,7 +275,14 @@
     const press = mediaPress(lyrics, content === 'lyrics' || content === 'lyrics-video');
     if (press === 'toggle') toggleMode('lyrics');
     else if (press === 'offer') lyricsOfferOpen = true;
-    else toast(ai.isInstrumental ? 'This song is instrumental' : 'No lyrics for this song');
+    else
+      toast(
+        !online
+          ? 'Lyrics unavailable offline'
+          : ai.isInstrumental
+            ? 'This song is instrumental'
+            : 'No lyrics for this song'
+      );
   }
 
   function pressVideo() {
@@ -278,9 +291,11 @@
     else if (press === 'offer') videoOfferOpen = true;
     else
       toast(
-        video.settled && video.songId === song.id
-          ? 'No music video for this song'
-          : 'Still checking for a music video'
+        !online
+          ? 'Video unavailable offline'
+          : video.settled && video.songId === song.id
+            ? 'No music video for this song'
+            : 'Still checking for a music video'
       );
   }
 
@@ -524,6 +539,9 @@
 {#snippet heart(size: 'lg' | 'md')}
   <FavouriteButton
     liked={isLiked}
+    disabled={!online}
+    title={online ? undefined : 'Requires connection'}
+    aria-label={online ? undefined : 'Favourite — Requires connection'}
     onclick={toggleLike}
     class="focus-visible:ring-ring relative z-10 size-11 shrink-0 rounded-full hover:bg-transparent focus-visible:ring-2 active:scale-90"
     iconClass={cn(
@@ -589,6 +607,12 @@
     </div>
     {#if withHeart}{@render heart('lg')}{/if}
   </div>
+  {#if !online}
+    <p class="text-caption-1 text-muted-foreground mt-1 flex items-center gap-1.5">
+      <Heart class="size-3.5 shrink-0" aria-hidden="true" />
+      <span>Favourites require a connection</span>
+    </p>
+  {/if}
   {#if song.sharedByUserId}
     <div class="mt-2 flex flex-wrap items-center gap-2">
       <SharedByBadge {song} />
@@ -655,7 +679,7 @@
       mediaToggle
       wide={wide.current}
       availability={videoState}
-      why="none for this song"
+      why={online ? 'none for this song' : 'unavailable offline'}
       onclick={pressVideo}
     />
     <NowPlayingModeButton
@@ -751,11 +775,13 @@
   />
 {/snippet}
 
-{#snippet tabError(message: string, retry: () => void, channel: string)}
+{#snippet tabError(message: string, retry: () => void, info: LazyOverlayErrorInfo, channel: string)}
   <LoadErrorState
     variant="empty"
-    title={message}
-    onRetry={retry}
+    title={info.updateReady ? 'MusicHoarder was updated' : message}
+    detail={info.updateReady ? 'Refresh to keep going.' : null}
+    retryLabel={info.updateReady ? 'Refresh' : 'Retry'}
+    onRetry={info.updateReady ? info.reload : retry}
     announceChannel={channel}
     class="flex-1 justify-center py-8"
   />
@@ -814,8 +840,8 @@
     {#snippet fallback()}
       {@render tabLoading('Loading lyrics…', 'track-panel-lyrics-loading')}
     {/snippet}
-    {#snippet error(retry)}
-      {@render tabError('Couldn’t load lyrics.', retry, 'track-panel-lyrics-error')}
+    {#snippet error(retry, info)}
+      {@render tabError('Couldn’t load lyrics.', retry, info, 'track-panel-lyrics-error')}
     {/snippet}
   </LazyOverlay>
   <LazyOverlay
@@ -851,8 +877,8 @@
     {#snippet fallback()}
       {@render tabLoading('Loading video…', 'track-panel-video-loading')}
     {/snippet}
-    {#snippet error(retry)}
-      {@render tabError('Couldn’t load video player.', retry, 'track-panel-video-error')}
+    {#snippet error(retry, info)}
+      {@render tabError('Couldn’t load video player.', retry, info, 'track-panel-video-error')}
     {/snippet}
   </LazyOverlay>
   <LazyOverlay
@@ -867,8 +893,8 @@
     {#snippet fallback()}
       {@render tabLoading('Loading queue…', 'track-panel-queue-loading')}
     {/snippet}
-    {#snippet error(retry)}
-      {@render tabError('Couldn’t load queue.', retry, 'track-panel-queue-error')}
+    {#snippet error(retry, info)}
+      {@render tabError('Couldn’t load queue.', retry, info, 'track-panel-queue-error')}
     {/snippet}
   </LazyOverlay>
   <div class={cn('flex min-h-0 flex-1 flex-col', content !== 'info' && 'hidden')}>
@@ -901,8 +927,8 @@
       {#snippet fallback()}
         {@render tabLoading('Loading song info…', 'track-panel-info-loading')}
       {/snippet}
-      {#snippet error(retry)}
-        {@render tabError('Couldn’t load song info.', retry, 'track-panel-info-error')}
+      {#snippet error(retry, info)}
+        {@render tabError('Couldn’t load song info.', retry, info, 'track-panel-info-error')}
       {/snippet}
     </LazyOverlay>
   </div>
@@ -960,7 +986,7 @@
   </LazyOverlay>
 {/if}
 
-{#if ai.canEnhance}
+{#if online && ai.canEnhance}
   <ActionSheet
     bind:open={aiConfirmOpen}
     title={`${ai.enhanceLabel}?`}
@@ -969,7 +995,7 @@
   />
 {/if}
 
-{#if isOwner}
+{#if online && isOwner}
   <ActionSheet
     bind:open={lyricsOfferOpen}
     title="No lyrics for this song"
@@ -978,7 +1004,7 @@
   />
   <ActionSheet bind:open={videoOfferOpen} title={videoOfferTitle} actions={videoOfferActions} />
   <LazyOverlay
-    active={isOwner && manageVideoOpen}
+    active={online && isOwner && manageVideoOpen}
     load={() => import('#lib/components/file-browser/now-playing/ManageVideoSheet.svelte')}
     keepMounted={true}
     onError={() => (manageVideoOpen = false)}

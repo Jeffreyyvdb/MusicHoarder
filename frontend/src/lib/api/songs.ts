@@ -37,6 +37,7 @@ export interface ApiSong {
   title?: string | null;
   year?: number | null;
   trackNumber?: number | null;
+  discNumber?: number | null;
   durationSeconds?: number | null;
   /**
    * Whether the file has been fingerprinted. The list does not carry the Chromaprint string itself

@@ -31,6 +31,7 @@
 </script>
 
 <!-- Lyrics and video can stay pressed together. -->
+<!-- oxlint-disable-next-line local/no-dynamic-aria-label-with-pressed -- label stays static while active/available; only appends unavailability reason when aria-disabled -->
 <button
   type="button"
   class={[

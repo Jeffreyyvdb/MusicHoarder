@@ -97,6 +97,7 @@ let downloadedSongIds = $state.raw<ReadonlySet<number>>(EMPTY_SONG_IDS);
 let readyPickedSongIds = $state.raw<readonly number[]>(EMPTY_READY_PICKED);
 let hasReady = $state(false);
 let waitsForWifi = $state(false);
+let readyRevision = $state(0);
 const songStateSlots = new Map<number, SongStateSlot>();
 
 let lastVersion: number | null = null;
@@ -184,6 +185,7 @@ function buildPickedSongIdSet(collections: DownloadLibrary['collections']): Read
 playerStore.setDownloadedCheck((songId) => library.songs.get(songId)?.state === 'ready');
 
 function applyLibrary(next: DownloadLibrary): void {
+  const prevSongs = songsMap;
   songsMap = new Map(next.songs);
   const normalized: DownloadLibrary = {
     ...next,
@@ -205,8 +207,14 @@ function applyLibrary(next: DownloadLibrary): void {
   if (waitsForWifi !== next.waitsForWifi) waitsForWifi = next.waitsForWifi;
 
   let readyCount = 0;
+  let readySetChanged = false;
   for (const [id, song] of songsMap) {
-    if (song.state === 'ready') readyCount += 1;
+    if (song.state === 'ready') {
+      readyCount += 1;
+      if (prevSongs.get(id)?.state !== 'ready') readySetChanged = true;
+    } else if (prevSongs.get(id)?.state === 'ready') {
+      readySetChanged = true;
+    }
     const slot = songStateSlots.get(id);
     if (slot) {
       slot.set(song.state);
@@ -216,11 +224,14 @@ function applyLibrary(next: DownloadLibrary): void {
   }
   for (const [id, slot] of songStateSlots) {
     if (!songsMap.has(id)) {
+      if (prevSongs.get(id)?.state === 'ready') readySetChanged = true;
       slot.set(null);
       songStateSlots.delete(id);
     }
   }
+  if (!readySetChanged && readyCount !== readySongCount) readySetChanged = true;
   readySongCount = readyCount;
+  if (readySetChanged) readyRevision += 1;
   const nextHasReady = readySongCount > 0;
   if (hasReady !== nextHasReady) hasReady = nextHasReady;
   playerStore.downloadsChanged();
@@ -228,6 +239,7 @@ function applyLibrary(next: DownloadLibrary): void {
 
 function applyDelta(delta: DownloadDelta): void {
   const readyBefore = readySongCount;
+  let readySetChanged = false;
   let songIdSetChanged = false;
   let pickedAffected = delta.collections !== null;
 
@@ -235,7 +247,10 @@ function applyDelta(delta: DownloadDelta): void {
     const prev = songsMap.get(id);
     if (!prev) continue;
     songIdSetChanged = true;
-    if (prev.state === 'ready') readySongCount -= 1;
+    if (prev.state === 'ready') {
+      readySongCount -= 1;
+      readySetChanged = true;
+    }
     if (!pickedAffected && pickedCollectionSongIds.has(id)) {
       pickedAffected = true;
     }
@@ -251,10 +266,19 @@ function applyDelta(delta: DownloadDelta): void {
     const prev = songsMap.get(id);
     if (!prev) {
       songIdSetChanged = true;
-      if (song.state === 'ready') readySongCount += 1;
+      if (song.state === 'ready') {
+        readySongCount += 1;
+        readySetChanged = true;
+      }
     } else if (prev.state !== song.state) {
-      if (prev.state === 'ready') readySongCount -= 1;
-      if (song.state === 'ready') readySongCount += 1;
+      if (prev.state === 'ready') {
+        readySongCount -= 1;
+        readySetChanged = true;
+      }
+      if (song.state === 'ready') {
+        readySongCount += 1;
+        readySetChanged = true;
+      }
     }
     if (!pickedAffected && pickedCollectionSongIds.has(id) && prev?.state !== song.state) {
       pickedAffected = true;
@@ -295,6 +319,7 @@ function applyDelta(delta: DownloadDelta): void {
     if (updatedReadyPicked !== null) readyPickedSongIds = updatedReadyPicked;
   }
 
+  if (readySetChanged) readyRevision += 1;
   const nextHasReady = readySongCount > 0;
   if (hasReady !== nextHasReady) hasReady = nextHasReady;
 
@@ -399,6 +424,9 @@ export const downloadsStore = {
   },
   get hasReady(): boolean {
     return hasReady;
+  },
+  get readyRevision(): number {
+    return readyRevision;
   },
   get waitsForWifi(): boolean {
     return waitsForWifi;

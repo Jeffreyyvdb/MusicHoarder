@@ -69,53 +69,64 @@ vi.mock('#lib/components/ui/button/index.ts', () => ({
   }
 }));
 
-vi.mock('#lib/components/ui/dropdown-menu/index.ts', () => {
-  const PassThrough = (
-    renderer: unknown,
-    props?: { children?: RenderChildren; child?: RenderChild }
-  ) => {
-    if (props?.children) props.children(renderer);
-    else if (props?.child) props.child(renderer, { props: {} });
-  };
+const PassThrough = (
+  renderer: unknown,
+  props?: { children?: RenderChildren; child?: RenderChild }
+) => {
+  if (props?.children) props.children(renderer);
+  else if (props?.child) props.child(renderer, { props: {} });
+};
 
-  return {
-    Root: PassThrough,
-    Trigger: PassThrough,
-    Content: (renderer: unknown, props?: CapturedContent & { children?: RenderChildren }) => {
-      captured.contents.push({ align: props?.align, class: props?.class });
-      props?.children?.(renderer);
-    },
-    GroupHeading: PassThrough,
-    RadioGroup: (renderer: unknown, props?: CapturedRadioGroup & { children?: RenderChildren }) => {
-      captured.order.push('radio-group');
-      captured.radioGroups.push({
-        value: props?.value,
-        onValueChange: props?.onValueChange
-      });
-      props?.children?.(renderer);
-    },
-    RadioItem: (renderer: unknown, props?: { value?: string; children?: RenderChildren }) => {
-      if (props?.value) captured.radioItems.push(props.value);
-      props?.children?.(renderer);
-    },
-    Separator: () => {
-      captured.separatorCount += 1;
-      captured.order.push('separator');
-    },
-    CheckboxItem: (
-      renderer: unknown,
-      props?: CapturedCheckboxItem & { children?: RenderChildren }
-    ) => {
-      captured.order.push('checkbox-item');
-      captured.checkboxItems.push({
-        checked: props?.checked,
-        closeOnSelect: props?.closeOnSelect,
-        onCheckedChange: props?.onCheckedChange
-      });
-      props?.children?.(renderer);
+const mockDropdownMenu = {
+  Root: PassThrough,
+  Trigger: PassThrough,
+  Content: (renderer: unknown, props?: CapturedContent & { children?: RenderChildren }) => {
+    captured.contents.push({ align: props?.align, class: props?.class });
+    props?.children?.(renderer);
+  },
+  GroupHeading: PassThrough,
+  RadioGroup: (renderer: unknown, props?: CapturedRadioGroup & { children?: RenderChildren }) => {
+    captured.order.push('radio-group');
+    captured.radioGroups.push({
+      value: props?.value,
+      onValueChange: props?.onValueChange
+    });
+    props?.children?.(renderer);
+  },
+  RadioItem: (renderer: unknown, props?: { value?: string; children?: RenderChildren }) => {
+    if (props?.value) captured.radioItems.push(props.value);
+    props?.children?.(renderer);
+  },
+  Separator: () => {
+    captured.separatorCount += 1;
+    captured.order.push('separator');
+  },
+  CheckboxItem: (
+    renderer: unknown,
+    props?: CapturedCheckboxItem & { children?: RenderChildren }
+  ) => {
+    captured.order.push('checkbox-item');
+    captured.checkboxItems.push({
+      checked: props?.checked,
+      closeOnSelect: props?.closeOnSelect,
+      onCheckedChange: props?.onCheckedChange
+    });
+    props?.children?.(renderer);
+  }
+};
+
+vi.mock('#lib/components/ui/dropdown-menu/LazyDropdownMenu.svelte', () => ({
+  default: (
+    renderer: unknown,
+    props?: {
+      trigger?: RenderChild;
+      content?: (r: unknown, mod: unknown, anchor: null) => void;
     }
-  };
-});
+  ) => {
+    props?.trigger?.(renderer, { props: {} });
+    props?.content?.(renderer, mockDropdownMenu, null);
+  }
+}));
 
 const { default: UnreleasedFilterMenuItem } = await import('./UnreleasedFilterMenuItem.svelte');
 const { default: LibraryAlbumsMenuV2 } = await import('./LibraryAlbumsMenuV2.svelte');
@@ -129,6 +140,7 @@ describe('UnreleasedFilterMenuItem', () => {
     const onCheckedChange = vi.fn();
     const { body } = render(UnreleasedFilterMenuItem, {
       props: {
+        DropdownMenu: mockDropdownMenu as never,
         canFilter: false,
         checked: true,
         detail: '12 confirmed by a community tracker',
@@ -147,6 +159,7 @@ describe('UnreleasedFilterMenuItem', () => {
     const onCheckedChange = vi.fn();
     const { body } = render(UnreleasedFilterMenuItem, {
       props: {
+        DropdownMenu: mockDropdownMenu as never,
         canFilter: true,
         checked: false,
         detail: '1,000 confirmed by a tracker, 234 with no catalog match',
@@ -172,6 +185,7 @@ describe('UnreleasedFilterMenuItem', () => {
     const onCheckedChange = vi.fn();
     const { body } = render(UnreleasedFilterMenuItem, {
       props: {
+        DropdownMenu: mockDropdownMenu as never,
         canFilter: true,
         checked: true,
         detail: '5 confirmed by a community tracker',

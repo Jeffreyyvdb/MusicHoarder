@@ -265,6 +265,7 @@
       </span>
       <span class="flex-1"></span>
       {#if lyrics}
+        <!-- oxlint-disable-next-line local/no-dynamic-aria-label-with-pressed -- label stays static "Lyrics" when enabled; only appends unavailability reason when disabled -->
         <Button
           variant="ghost"
           size="icon"

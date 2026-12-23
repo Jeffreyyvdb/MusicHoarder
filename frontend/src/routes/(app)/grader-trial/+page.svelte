@@ -3,7 +3,6 @@
   import { onMount } from 'svelte';
   import { Download, FlaskConical, Loader2, Play, RefreshCw, Repeat } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
-  import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import * as Table from '#lib/components/ui/table/index.js';
@@ -241,7 +240,7 @@
           <span class="max-md:sr-only">Run 50 now</span>
         </Button>
       {/snippet}
-      {#snippet more()}
+      {#snippet more(DropdownMenu)}
         <DropdownMenu.Item
           onSelect={() => act('stability', () => runGraderTrialStability(kind, 100, false))}
           disabled={!!busy || !status?.configured}

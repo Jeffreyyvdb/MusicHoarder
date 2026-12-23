@@ -133,6 +133,9 @@
     if (from && !shallow && !willUnload && contentEl && isMobile.current && isInstalledApp())
       backPreviews.capture(from.url.href, contentEl);
   });
+  $effect(() => {
+    if (contentEl) return backPreviews.watchScroll(contentEl);
+  });
   $effect(() => () => backPreviews.clear());
   let gradingErrorVisible = $state(false);
 </script>

@@ -256,7 +256,7 @@ describe('semantic warning token contrast (WCAG 2.2 SC 1.4.3 & SC 1.4.11)', () =
     ['light prefers-contrast: more', tokens.lightHighContrast],
     ['dark prefers-contrast: more', tokens.darkHighContrast]
   ])(
-    'clears 3.0:1 for DownloadButton partial-failure rings over --secondary and black icon on --warning in %s',
+    'clears 3.0:1 for warning and destructive glyphs over --secondary and black icon on --warning in %s',
     (_label, themeTokens) => {
       const secondaryFill = parseColor(themeTokens['--secondary']);
       const destructiveText = toOpaqueRgb(themeTokens['--destructive-text']);

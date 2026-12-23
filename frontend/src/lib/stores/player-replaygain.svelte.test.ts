@@ -39,7 +39,9 @@ class FakeAudio extends EventTarget {
     this.paused = true;
   });
   load = vi.fn();
+  setAttribute = vi.fn();
   removeAttribute = vi.fn();
+  webkitCurrentPlaybackTargetIsWireless = false;
   error: { code: number } | null = null;
   canPlayType = vi.fn(() => 'maybe');
 
@@ -214,5 +216,54 @@ describe('playerStore Web Audio ReplayGain integration', () => {
 
     playbackSettingsStore.setPreventClipping(false);
     expect(gainNode.gain.value).toBeCloseTo(dbToLinear(6.0), 5);
+  });
+
+  it('outputs unity track gain and resumes a suspended AudioContext when AirPlay becomes wireless', async () => {
+    vi.stubGlobal('window', {
+      localStorage: createMemoryStorage(),
+      AudioContext: FakeAudioContext,
+      WebKitPlaybackTargetAvailabilityEvent: class {}
+    });
+
+    const { playbackSettingsStore } = await import('./playback-settings.svelte');
+    const { playerStore, initPlayer } = await import('./player.svelte');
+
+    playbackSettingsStore.resetForTest();
+    playbackSettingsStore.setEnabled(true);
+    playbackSettingsStore.setMode('track');
+
+    initPlayer();
+    playerStore.setVolume(0.7);
+    const loudTrack = makeSong(3, {
+      replayGainTrackGain: -9.0,
+      replayGainTrackPeak: 0.99
+    });
+
+    await playerStore.playSong(loudTrack, [loudTrack]);
+
+    const el = FakeAudio.instances[0];
+    const ctx = FakeAudioContext.instances[0];
+    const gainNode = ctx.gainNodes[0];
+    expect(gainNode.gain.value).toBeCloseTo(0.7 * dbToLinear(-9.0), 5);
+
+    // Simulate AirPlay wireless route activation while AudioContext is suspended
+    ctx.state = 'suspended';
+    ctx.resume.mockClear();
+    const playCallsBefore = el.play.mock.calls.length;
+    const srcBefore = el.src;
+
+    el.webkitCurrentPlaybackTargetIsWireless = true;
+    el.dispatchEvent(new Event('webkitcurrentplaybacktargetiswirelesschanged'));
+
+    expect(gainNode.gain.value).toBeCloseTo(0.7, 5);
+    expect(el.volume).toBe(1);
+    expect(ctx.resume).toHaveBeenCalledTimes(1);
+    expect(el.src).toBe(srcBefore);
+    expect(el.play.mock.calls.length).toBe(playCallsBefore);
+
+    // Leaving AirPlay restores normalized gain without recreating the audio element
+    el.webkitCurrentPlaybackTargetIsWireless = false;
+    el.dispatchEvent(new Event('webkitcurrentplaybacktargetiswirelesschanged'));
+    expect(gainNode.gain.value).toBeCloseTo(0.7 * dbToLinear(-9.0), 5);
   });
 });

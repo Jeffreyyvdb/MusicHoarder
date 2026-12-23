@@ -5,7 +5,6 @@
   import { Disc3, History, Loader2, RefreshCw, Sparkles } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
-  import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
@@ -175,7 +174,7 @@
       actions={admin ? gradeActions : undefined}
       grouped
     >
-      {#snippet more()}
+      {#snippet more(DropdownMenu)}
         {#if admin && overview && overview.outdatedCount > 0}
           <DropdownMenu.Item onSelect={() => regrade(true)} disabled={!gradingRun.canTrigger}>
             <History />

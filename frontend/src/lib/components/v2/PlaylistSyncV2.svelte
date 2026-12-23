@@ -4,7 +4,7 @@
   import { Button } from '#lib/components/ui/button/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { Switch } from '#lib/components/ui/switch/index.ts';
-  import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+  import type { DropdownMenuModule } from '#lib/components/ui/dropdown-menu/lazy-dropdown-menu.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import {
     Heart,
@@ -356,7 +356,7 @@
   </Button>
 {/snippet}
 
-{#snippet moreMenuItems()}
+{#snippet moreMenuItems(DropdownMenu: DropdownMenuModule)}
   <DropdownMenu.Item disabled={loading || refreshing} onSelect={() => void onRefresh()}>
     <RefreshCw class={cn(refreshing && 'animate-spin')} /> Refresh status
   </DropdownMenu.Item>

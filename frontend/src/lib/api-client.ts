@@ -2572,6 +2572,9 @@ export interface UpdateSongMetadataRequest {
   trackNumber?: number;
   discNumber?: number;
   genre?: string;
+  clearYear?: boolean;
+  clearTrackNumber?: boolean;
+  clearDiscNumber?: boolean;
 }
 
 export interface UpdateSongMetadataResponse {
@@ -3914,7 +3917,8 @@ export interface DuplicateMember {
   trackNumber?: number | null;
   durationSeconds?: number | null;
   bitrate?: number | null;
-  fingerprint?: string | null;
+  /** The first characters of the file's fingerprint; null when it was never fingerprinted. */
+  fingerprintStart?: string | null;
   isDuplicate: boolean;
   duplicateOfId?: number | null;
   enrichmentStatus?: string | number | null;
@@ -5279,6 +5283,18 @@ export async function testListenBrainzConnection(payload?: {
 
 export async function disconnectListenBrainz(): Promise<ScrobblingStatusResponse> {
   return requestJson<ScrobblingStatusResponse>('/api/scrobbling/listenbrainz', {
+    method: 'DELETE'
+  });
+}
+
+export async function retryFailedScrobbles(): Promise<ScrobblingStatusResponse> {
+  return requestJson<ScrobblingStatusResponse>('/api/scrobbling/queue/retry', {
+    method: 'POST'
+  });
+}
+
+export async function clearFailedScrobbles(): Promise<ScrobblingStatusResponse> {
+  return requestJson<ScrobblingStatusResponse>('/api/scrobbling/queue/failed', {
     method: 'DELETE'
   });
 }

@@ -794,4 +794,84 @@ describe('downloadsStore coalesced delta updates', () => {
       expect(device.libraryCalls).toHaveLength(2);
     });
   });
+
+  it('increments readyRevision only when songs enter or leave ready state', async () => {
+    const device = deltaPhone(
+      [
+        { id: 1, state: 'waiting', failure: null, bytes: 0, title: 'S1', artist: 'A', album: 'Al' },
+        { id: 2, state: 'waiting', failure: null, bytes: 0, title: 'S2', artist: 'A', album: 'Al' }
+      ],
+      [{ id: 'album:1', title: 'Al', subtitle: 'A', songIds: [1, 2] }]
+    );
+    const store = await load();
+    await store.open('ready-rev-user');
+
+    const baseRev = store.readyRevision;
+
+    // waiting -> failed does not change ready set.
+    device.failSong(2, 'network');
+    expect(store.readyRevision).toBe(baseRev);
+
+    // waitsForWifi toggle does not change ready set.
+    device.setWaitsForWifi(true);
+    expect(store.readyRevision).toBe(baseRev);
+
+    // Byte-count update on a waiting song does not change ready set.
+    const baseV1 = device.getVersion();
+    const nextV1 = device.bumpVersionOnly();
+    const song1 = device.songsById.get(1)!;
+    song1.bytes = 512_000;
+    device.emit({
+      version: nextV1,
+      baseVersion: baseV1,
+      fullSync: false,
+      bytes: 0,
+      waitsForWifi: true,
+      songs: [{ ...song1 }],
+      removedSongIds: []
+    });
+    expect(store.readyRevision).toBe(baseRev);
+
+    // waiting -> ready increments readyRevision.
+    device.completeSong(1, 2_000_000);
+    expect(store.readyRevision).toBe(baseRev + 1);
+
+    // Cover arrival and byte-count update on an already-ready song do not increment readyRevision.
+    const baseV2 = device.getVersion();
+    const nextV2 = device.bumpVersionOnly();
+    song1.bytes = 2_050_000;
+    device.emit({
+      version: nextV2,
+      baseVersion: baseV2,
+      fullSync: false,
+      bytes: 2_050_000,
+      waitsForWifi: true,
+      songs: [{ ...song1, cover: 'capacitor://localhost/_capacitor_file_/cover-1.jpg' }],
+      removedSongIds: []
+    });
+    expect(store.readyRevision).toBe(baseRev + 1);
+
+    // Removing a non-ready (failed) song does not increment readyRevision.
+    device.removeSongWithDelta(2);
+    expect(store.readyRevision).toBe(baseRev + 1);
+
+    // Removing a ready song increments readyRevision.
+    device.removeSongWithDelta(1);
+    expect(store.readyRevision).toBe(baseRev + 2);
+
+    // Full applyLibrary sync with no ready-set change does not increment readyRevision.
+    device.emit({
+      version: device.getVersion() + 1,
+      baseVersion: device.getVersion(),
+      fullSync: true,
+      bytes: 0,
+      waitsForWifi: true,
+      songs: [],
+      removedSongIds: []
+    });
+    await vi.waitFor(() => {
+      expect(device.libraryCalls).toHaveLength(1);
+    });
+    expect(store.readyRevision).toBe(baseRev + 2);
+  });
 });

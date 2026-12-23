@@ -279,7 +279,7 @@ public class ListDuplicatesEndpointTests
         Assert.Equal(7, member.GetProperty("TrackNumber").GetInt32());
         Assert.Equal(241, member.GetProperty("DurationSeconds").GetInt32());
         Assert.Equal(320, member.GetProperty("Bitrate").GetInt32());
-        Assert.Equal("FP", member.GetProperty("Fingerprint").GetString());
+        Assert.Equal("FP", member.GetProperty("FingerprintStart").GetString());
         Assert.Equal((int)EnrichmentStatus.Matched, member.GetProperty("EnrichmentStatus").GetInt32());
         Assert.Equal("/dest/x.mp3", member.GetProperty("DestinationPath").GetString());
         Assert.Equal(AudioQuality.Score(".mp3", 320), member.GetProperty("QualityScore").GetInt32());
@@ -302,7 +302,7 @@ public class ListDuplicatesEndpointTests
         [
             "Id", "SourcePath", "FileName", "Extension", "FileSizeBytes",
             "Artist", "AlbumArtist", "Album", "Title", "Year", "TrackNumber",
-            "DurationSeconds", "Bitrate", "Fingerprint", "IsDuplicate", "DuplicateOfId",
+            "DurationSeconds", "Bitrate", "FingerprintStart", "IsDuplicate", "DuplicateOfId",
             "EnrichmentStatus", "DestinationPath", "IsBuilt", "IsKeeper", "IsPinned",
             "Confidence", "Reasons", "Similarity", "QualityScore",
         ];
@@ -333,7 +333,7 @@ public class ListDuplicatesEndpointTests
     // --- helpers ---------------------------------------------------------------------------------
 
     [Fact]
-    public async Task Fingerprint_PreservesFullStoredStringBeyond32Characters()
+    public async Task Fingerprint_IsCutToTheStartAMemberShows()
     {
         using var db = NewContext();
         var longFp = new string('A', 64) + "TAIL";
@@ -348,7 +348,7 @@ public class ListDuplicatesEndpointTests
         var group = Assert.Single(Json(await SongsEndpoints.ListDuplicates(db))
             .GetProperty("DuplicateGroups").EnumerateArray());
         var keeper = group.GetProperty("Keeper");
-        Assert.Equal(longFp, keeper.GetProperty("Fingerprint").GetString());
+        Assert.Equal(longFp[..12], keeper.GetProperty("FingerprintStart").GetString());
     }
 
     private static MusicHoarderDbContext NewContext() =>
