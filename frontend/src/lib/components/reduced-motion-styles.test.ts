@@ -97,8 +97,8 @@ describe('ongoing status indicators (WCAG 2.2 SC 2.2.2)', () => {
     expect(stateDot).toContain('STATE_WORD[state]');
   });
 
-  it('renders static download state icons in DownloadStateBadge.svelte without animate-spin or animate-pulse', () => {
-    const badge = readFrontend('lib/components/v2/DownloadStateBadge.svelte');
+  it('renders static download state icons in DownloadMark.svelte without animate-spin or animate-pulse', () => {
+    const badge = readFrontend('lib/components/v2/DownloadMark.svelte');
     expect(badge).not.toContain('animate-spin');
     expect(badge).not.toContain('animate-pulse');
     expect(badge).toContain('ArrowDownToLine');

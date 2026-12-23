@@ -186,6 +186,7 @@ public class SpotiflacSessionOutageTests : IDisposable
             catalogSearch: null!, // never asked without Spotify credentials
             new NoSpotifyCredentials(),
             options,
+            EnricherOptions,
             NullLogger<StreamingFlacDownloadProvider>.Instance);
     }
 
