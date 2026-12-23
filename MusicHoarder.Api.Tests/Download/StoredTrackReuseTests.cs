@@ -260,6 +260,20 @@ public sealed class StoredTrackReuseTests : IDisposable
             db.WishlistItems.Add(fetched);
             requests.Add(Request(Member, n));
         }
+        // Asked for without an ISRC, by a Deezer id only: what enrichment found still contradicts the fetching request.
+        var (deezerOnly, _) = Stored(2);
+        (deezerOnly.Isrc, deezerOnly.SpotifyId) = ("USOTHER99998", null);
+        db.Songs.Add(deezerOnly);
+        await db.SaveChangesAsync();
+        var fetchedForDeezer = Request(Holder, 2);
+        (fetchedForDeezer.Status, fetchedForDeezer.DownloadedSongId, fetchedForDeezer.DownloadedFilePath, fetchedForDeezer.DeezerTrackId) =
+            (WishlistItemStatus.Downloaded, deezerOnly.Id, deezerOnly.SourcePath, "deezer-2");
+        var byDeezer = Request(Member, 2);
+        (byDeezer.Isrc, byDeezer.SpotifyTrackId, byDeezer.DeezerTrackId) = (null, null, "deezer-2");
+        var bySpotify = Request(SecondMember, 2);
+        bySpotify.Isrc = null;
+        db.WishlistItems.Add(fetchedForDeezer);
+        requests.AddRange([byDeezer, bySpotify]);
         db.WishlistItems.AddRange(requests);
         await db.SaveChangesAsync();
 
@@ -268,7 +282,7 @@ public sealed class StoredTrackReuseTests : IDisposable
 
     /// <summary>The lookup finds no certain match, and the download turns out to be a file that is registered in place.</summary>
     [PostgresFact]
-    public async Task A_download_with_the_bytes_of_an_older_registered_file_is_built()
+    public async Task A_download_with_the_bytes_of_a_file_in_the_download_folder_is_stored_and_built_without_its_path()
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
         var options = Options();
@@ -296,7 +310,8 @@ public sealed class StoredTrackReuseTests : IDisposable
             await RunRoundAsync(db, options);
             Assert.Equal(2, _downloads.Count);
             var mine = await db.Songs.IgnoreQueryFilters().SingleAsync(s => s.OwnerUserId == Member);
-            Assert.Equal(original, mine.SourcePath);
+            Assert.StartsWith(Path.Combine(Downloads, "content"), mine.SourcePath);
+            Assert.True(File.Exists(original));
             mine.EnrichmentStatus = EnrichmentStatus.Matched;
             mine.Fingerprint = "fp";
             await db.SaveChangesAsync();
@@ -306,7 +321,7 @@ public sealed class StoredTrackReuseTests : IDisposable
 
         await using var check = database.NewContext();
         var built = await check.Songs.IgnoreQueryFilters().Include(s => s.AudioAsset).SingleAsync(s => s.OwnerUserId == Member);
-        Assert.Equal((LibraryBuildStatus.Done, original), (built.LibraryBuildStatus, built.AudioAsset?.StoragePath));
+        Assert.Equal((LibraryBuildStatus.Done, built.SourcePath), (built.LibraryBuildStatus, built.AudioAsset?.StoragePath));
     }
 
     [PostgresFact]
