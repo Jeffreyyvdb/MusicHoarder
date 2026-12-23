@@ -265,8 +265,9 @@ public sealed class HostedLibraryBuilder(
         bool destExists,
         bool prevDestExists)
     {
+        // A file at a released row's old source path is one the scanner has not read yet, not this song's.
         if (song.AudioAssetId is not null)
-            return HasDestinationCopy(song, destExists, prevDestExists) || sourceExists;
+            return HasDestinationCopy(song, destExists, prevDestExists) || (sourceExists && !song.IsSourceReleased);
 
         if (!song.IsSourceReleased && contentStoreSha is not null && sourceExists)
         {

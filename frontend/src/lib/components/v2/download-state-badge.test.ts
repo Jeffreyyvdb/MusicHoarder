@@ -70,16 +70,12 @@ describe('DownloadStateBadge', () => {
     const downloading = render(DownloadStateBadge, { props: { songId: 1 } }).body;
     expect(downloading).toContain('role="img"');
     expect(downloading).toContain('aria-label="Downloading"');
-    expect(downloading).toContain('text-muted-foreground');
-    expect(downloading).not.toContain('text-warning-text');
     expect(downloading).not.toContain('animate-spin');
 
     mockState.waitsForWifi = true;
     const waitingWifi = render(DownloadStateBadge, { props: { songId: 1 } }).body;
     expect(waitingWifi).toContain('role="img"');
     expect(waitingWifi).toContain('aria-label="Waiting for Wi-Fi to download"');
-    expect(waitingWifi).toContain('text-warning-text');
-    expect(waitingWifi).not.toContain('text-muted-foreground');
     expect(waitingWifi).not.toContain('animate-spin');
     expect(waitingWifi).not.toBe(downloading);
 

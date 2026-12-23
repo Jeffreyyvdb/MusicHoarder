@@ -176,7 +176,8 @@ export const NAV_GROUPS: NavGroup[] = [
     icon: Library,
     // A track page belongs to Listen without being one of its items: the sidebar lights the group
     // header, and on a phone the tab bar keeps whichever tab pushed the track page (tabFor).
-    match: (url) => under('/track')(url) || under(CATALOG_PATH)(url),
+    // So does the Downloads page, opened from Your Library in the apps that keep music.
+    match: (url) => under('/track')(url) || under(CATALOG_PATH)(url) || under('/downloads')(url),
     items: [
       {
         id: 'overview',
@@ -564,6 +565,8 @@ export function allowedPathPrefixesFor(user: NavAudience): string[] {
       // drops them, which is exactly the bug this function replaced.
       '/track',
       '/liked',
+      // The music on this phone, opened from Your Library in the app.
+      '/downloads',
       // Everyone manages their own account: passkeys, signing out.
       '/settings'
     ])
@@ -870,7 +873,7 @@ export function backFor(url: ReadonlyURL, user: NavAudience): NavBack | null {
   if (match.group.id === 'chats') return { label: CHATS_TAB.label, href: CHATS_TAB.root };
   // A playlist detail goes back to Playlists; Playlists, Artists and Tracks go back to Library.
   if (path !== '/playlists' && under('/playlists')(url)) return to(listenItem('playlists'));
-  if (path === '/playlists' || path === '/artists' || path === '/tracks') return libraryBack;
+  if (['/playlists', '/artists', '/tracks', '/downloads'].includes(path)) return libraryBack;
   if (path === '/listening') return homeBack;
 
   // A page of a group this account does not have (e.g. a member's /settings) hangs off Home.
