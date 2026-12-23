@@ -567,6 +567,12 @@ public class PlaybackEndpointsTests
         public Task<PasswordLoginResult> LoginWithPasswordAsync(string email, string password, string? ip, string? userAgent, CancellationToken ct)
             => throw new NotSupportedException();
 
+        public Task<UpdatePasswordResult> SetPasswordAsync(Guid userId, string? currentPassword, string newPassword, bool revokeOtherSessions, Guid? currentSessionId, CancellationToken ct)
+            => throw new NotSupportedException();
+
+        public Task<RemovePasswordResult> RemovePasswordAsync(Guid userId, string? currentPassword, Guid? currentSessionId, CancellationToken ct)
+            => throw new NotSupportedException();
+
         public Task<Session?> StartDemoSessionAsync(string? ip, string? userAgent, CancellationToken ct)
             => throw new NotSupportedException();
 

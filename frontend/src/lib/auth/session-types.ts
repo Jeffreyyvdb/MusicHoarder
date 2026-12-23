@@ -25,4 +25,8 @@ export interface SessionUser {
    * checks a capability does not also need to special-case admins.
    */
   capabilities?: Capability[];
+  /** Whether the signed-in account has a local password configured. */
+  hasPassword?: boolean;
+  /** Whether the server has an email provider configured for magic-link delivery. */
+  emailDeliveryConfigured?: boolean;
 }

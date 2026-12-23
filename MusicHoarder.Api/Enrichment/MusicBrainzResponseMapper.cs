@@ -33,8 +33,9 @@ internal static class MusicBrainzResponseMapper
             : null;
 
         // Genre: the recording's curated genres (highest-count first, Title Cased, capped at 5), falling
-        // back to freeform tags when no genre is set — SpotiFLAC's MusicBrainz-tag approach.
-        var genre = BuildGenre(r.Genres) ?? BuildGenre(r.Tags);
+        // back to the freeform tags that name a genre when none is set. A search response has only tags.
+        var genre = BuildGenre(r.Genres)
+            ?? BuildGenre(r.Tags?.Where(t => t.Name is not null && KnownGenres.Contains(t.Name)).ToList());
 
         // Label + catalog number off the release's first label-info entry that names a label.
         var labelInfo = release?.LabelInfo?.FirstOrDefault(li => !string.IsNullOrWhiteSpace(li.Label?.Name));

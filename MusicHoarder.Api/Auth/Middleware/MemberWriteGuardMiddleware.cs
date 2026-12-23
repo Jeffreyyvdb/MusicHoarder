@@ -58,6 +58,8 @@ public sealed partial class MemberWriteGuardMiddleware
         new("POST", AuthRequestLinkPattern(), Capability.None),
         new("POST", AuthConsumePattern(), Capability.None),
         new("POST", AuthLoginPasswordPattern(), Capability.None),
+        new("PUT", AuthPasswordPattern(), Capability.None),
+        new("DELETE", AuthPasswordPattern(), Capability.None),
 
         // Playback sync between the caller's own devices: report this device's player, and
         // remote-control or hand over to another of the caller's devices. Keyed by the caller's
@@ -101,6 +103,8 @@ public sealed partial class MemberWriteGuardMiddleware
         new("DELETE", ScrobblingListenBrainzPattern(), Capability.None),
         new("POST", ScrobblingNowPlayingPattern(), Capability.TrackListening),
         new("POST", ScrobblingScrobblePattern(), Capability.TrackListening),
+        new("POST", ScrobblingQueueRetryPattern(), Capability.None),
+        new("DELETE", ScrobblingQueueFailedPattern(), Capability.None),
 
         // The caller's own playlists. Playlist rows are filtered to their owner, so an id that is not
         // the caller's is a 404, and every song added is checked against what the caller may read —
@@ -226,6 +230,9 @@ public sealed partial class MemberWriteGuardMiddleware
     [GeneratedRegex(@"^/api/auth/login-password/?$", RegexOptions.IgnoreCase)]
     private static partial Regex AuthLoginPasswordPattern();
 
+    [GeneratedRegex(@"^/api/auth/password/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex AuthPasswordPattern();
+
     [GeneratedRegex(@"^/api/playback/state/?$", RegexOptions.IgnoreCase)]
     private static partial Regex PlaybackStatePattern();
 
@@ -288,6 +295,12 @@ public sealed partial class MemberWriteGuardMiddleware
 
     [GeneratedRegex(@"^/api/scrobbling/scrobble/?$", RegexOptions.IgnoreCase)]
     private static partial Regex ScrobblingScrobblePattern();
+
+    [GeneratedRegex(@"^/api/scrobbling/queue/retry/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex ScrobblingQueueRetryPattern();
+
+    [GeneratedRegex(@"^/api/scrobbling/queue/failed/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex ScrobblingQueueFailedPattern();
 
     [GeneratedRegex(@"^/api/playlists/?$", RegexOptions.IgnoreCase)]
     private static partial Regex PlaylistsPattern();

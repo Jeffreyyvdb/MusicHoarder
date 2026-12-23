@@ -294,6 +294,8 @@ public static class ServiceCollectionExtensions
         // TagLib read (see GetSongCover's fast path).
         services.AddSingleton<ICoverResolutionCache, CoverResolutionCache>();
         services.AddScoped<IArtistImageService, ArtistImageService>();
+        services.AddSingleton<LibraryArtistNameCache>();
+        services.AddScoped<ICallerArtistNames, CallerArtistNames>();
         // Portrait prefetch: the in-memory known-artist set, the request→worker queue, and the
         // worker that drains it (live provider lookups never happen on the HTTP request path).
         services.AddSingleton<IKnownArtistIndex, KnownArtistIndex>();
@@ -621,11 +623,14 @@ public static class ServiceCollectionExtensions
             return new JuiceWrldTrackerService(httpClient, options, logger);
         });
 
+        // Allow for search results, JSON escaping and Genius HTML while bounding buffered replies.
+        const long maxLyricsResponseBytes = 8 * 1024 * 1024;
         services.AddSingleton<ILrcLibService>(sp =>
         {
             var httpClient = SingletonHttpClientFactory.Create(
                 baseAddress: new Uri("https://lrclib.net/"),
                 userAgent: "MusicHoarder/1.0 (https://github.com/Jeffreyyvdb/MusicHoarder)");
+            httpClient.MaxResponseContentBufferSize = maxLyricsResponseBytes;
             var logger = sp.GetRequiredService<ILogger<LrcLibService>>();
             return new LrcLibService(httpClient, logger);
         });
@@ -637,6 +642,7 @@ public static class ServiceCollectionExtensions
                 timeout: TimeSpan.FromSeconds(15),
                 baseAddress: new Uri("https://genius.com/"),
                 userAgent: "MusicHoarder/1.0 (+https://github.com/Jeffreyyvdb/MusicHoarder)");
+            httpClient.MaxResponseContentBufferSize = maxLyricsResponseBytes;
             return new GeniusLyricsService(
                 httpClient,
                 sp.GetRequiredService<IOptions<MusicEnricherOptions>>(),
@@ -650,6 +656,7 @@ public static class ServiceCollectionExtensions
                 timeout: TimeSpan.FromSeconds(20),
                 baseAddress: new Uri("https://lyrics.paxsenix.org/"),
                 userAgent: "MusicHoarder/1.0 (+https://github.com/Jeffreyyvdb/MusicHoarder)");
+            httpClient.MaxResponseContentBufferSize = maxLyricsResponseBytes;
             return new AppleMusicLyricsService(
                 httpClient,
                 sp.GetRequiredService<IAppleMusicCatalogService>(),
@@ -870,6 +877,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Playlists.IM3uTrackMatcher, Playlists.M3uTrackMatcher>();
         services.AddScoped<IPlaylistExportService, PlaylistExportService>();
         services.AddHostedService<PlaylistExportBackgroundService>();
+        services.AddHostedService<StoredGenreCleanupBackgroundService>();
 
         // MusicHoarder's own playlists: exported to the same folder shortly after each edit, and on an
         // interval for tracks built since.

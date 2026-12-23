@@ -170,6 +170,113 @@ public class TrackEditEndpointsTests
     }
 
     [Fact]
+    public async Task PatchMetadata_clears_numeric_tags_when_clear_flags_are_set()
+    {
+        await using var db = CreateDbContext(withRebuildInterceptor: true);
+        var song = MakeSong(
+            sourcePath: "/source/clearable.flac",
+            destinationPath: "/dest/M83/Hurry Up/02 Midnight City.flac",
+            fileName: "02 Midnight City.flac",
+            status: EnrichmentStatus.Matched,
+            buildStatus: LibraryBuildStatus.Done);
+        song.Year = 2011;
+        song.TrackNumber = 2;
+        song.DiscNumber = 1;
+        db.Songs.Add(song);
+        await db.SaveChangesAsync();
+
+        var result = await SongsEndpoints.UpdateSongMetadata(
+            song.Id,
+            new UpdateSongMetadataRequest(ClearYear: true, ClearTrackNumber: true, ClearDiscNumber: true),
+            db,
+            default);
+
+        var ok = Assert.IsAssignableFrom<IStatusCodeHttpResult>(result);
+        Assert.Equal(StatusCodes.Status200OK, ok.StatusCode);
+
+        var valueResult = Assert.IsAssignableFrom<IValueHttpResult>(result);
+        var json = System.Text.Json.JsonSerializer.SerializeToElement(valueResult.Value);
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, json.GetProperty("Year").ValueKind);
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, json.GetProperty("TrackNumber").ValueKind);
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, json.GetProperty("DiscNumber").ValueKind);
+
+        var saved = await db.Songs.AsNoTracking().SingleAsync(s => s.Id == song.Id);
+        Assert.Null(saved.Year);
+        Assert.Null(saved.TrackNumber);
+        Assert.Null(saved.DiscNumber);
+        Assert.Equal(LibraryBuildStatus.Pending, saved.LibraryBuildStatus);
+    }
+
+    [Fact]
+    public async Task PatchMetadata_preserves_existing_numeric_tags_when_omitted_without_clear_flags()
+    {
+        await using var db = CreateDbContext();
+        var song = MakeSong(sourcePath: "/source/keep-nums.flac", fileName: "keep-nums.flac");
+        song.Title = "Old Title";
+        song.Year = 2011;
+        song.TrackNumber = 2;
+        song.DiscNumber = 1;
+        db.Songs.Add(song);
+        await db.SaveChangesAsync();
+
+        var result = await SongsEndpoints.UpdateSongMetadata(
+            song.Id,
+            new UpdateSongMetadataRequest(Title: "New Title"),
+            db,
+            default);
+
+        var ok = Assert.IsAssignableFrom<IStatusCodeHttpResult>(result);
+        Assert.Equal(StatusCodes.Status200OK, ok.StatusCode);
+
+        var saved = await db.Songs.AsNoTracking().SingleAsync(s => s.Id == song.Id);
+        Assert.Equal("New Title", saved.Title);
+        Assert.Equal(2011, saved.Year);
+        Assert.Equal(2, saved.TrackNumber);
+        Assert.Equal(1, saved.DiscNumber);
+    }
+
+    [Theory]
+    [InlineData(2011, null, null, true, false, false)]
+    [InlineData(null, 2, null, false, true, false)]
+    [InlineData(null, null, 1, false, false, true)]
+    public async Task PatchMetadata_returns_400_when_both_value_and_clear_flag_are_set(
+        int? year,
+        int? trackNumber,
+        int? discNumber,
+        bool clearYear,
+        bool clearTrackNumber,
+        bool clearDiscNumber)
+    {
+        await using var db = CreateDbContext();
+        var song = MakeSong(sourcePath: "/source/conflict.flac", fileName: "conflict.flac");
+        song.Year = 2010;
+        song.TrackNumber = 5;
+        song.DiscNumber = 2;
+        db.Songs.Add(song);
+        await db.SaveChangesAsync();
+
+        var result = await SongsEndpoints.UpdateSongMetadata(
+            song.Id,
+            new UpdateSongMetadataRequest(
+                Year: year,
+                TrackNumber: trackNumber,
+                DiscNumber: discNumber,
+                ClearYear: clearYear,
+                ClearTrackNumber: clearTrackNumber,
+                ClearDiscNumber: clearDiscNumber),
+            db,
+            default);
+
+        var status = Assert.IsAssignableFrom<IStatusCodeHttpResult>(result);
+        Assert.Equal(StatusCodes.Status400BadRequest, status.StatusCode);
+
+        var saved = await db.Songs.AsNoTracking().SingleAsync(s => s.Id == song.Id);
+        Assert.Equal(2010, saved.Year);
+        Assert.Equal(5, saved.TrackNumber);
+        Assert.Equal(2, saved.DiscNumber);
+    }
+
+    [Fact]
     public async Task PutCover_writes_cover_removes_stale_extensions_updates_db_and_prevents_caa_upgrade()
     {
         var destDir = "/dest/M83/Hurry Up";

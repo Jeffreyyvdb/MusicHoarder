@@ -25,7 +25,7 @@ public class YtDlpSearchPropertyTests
 
                 var firstOriginal = Array.FindIndex(hits, hit => !hit.Item1);
                 Assert.Equal(firstOriginal < 0 ? null : candidates[firstOriginal], picked);
-                Assert.Equal(firstOriginal < 0 ? candidates : candidates[..firstOriginal], skipped);
+                Assert.Equal(firstOriginal < 0 ? candidates : candidates[..firstOriginal], skipped.Select(s => s.Candidate));
             });
     }
 

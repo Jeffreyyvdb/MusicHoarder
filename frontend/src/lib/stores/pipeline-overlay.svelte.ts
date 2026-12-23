@@ -19,7 +19,7 @@ import {
   resumeStep,
   type ApiOverview,
   type ProgressSnapshot
-} from '#lib/api-client.ts';
+} from '#lib/api/overview.ts';
 import { poll } from '#lib/poll.ts';
 
 const STORAGE_KEY = 'mh:pipeline-open';

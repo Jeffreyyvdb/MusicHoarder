@@ -1,7 +1,14 @@
 # Audits live GitHub ruleset 16612368 on `main` against `.github/rulesets/main.json` in read-only
 # mode so branch protection or merge queue drift is caught without storing repository admin secrets
-# in GitHub Actions. Reconcile any detected drift from an authorized maintainer session with:
-#   bash scripts/sync-main-ruleset.sh --apply
+# in GitHub Actions.
+#
+# When drift is detected, `check-drift` publishes the unified diff to the workflow job summary and
+# `report-drift` (the only job granted `issues: write`) opens or updates a single `ruleset-drift`
+# tracking issue with the diff, run link, and reconciliation command. When a subsequent run passes
+# cleanly, `report-drift` posts a resolution comment and closes any open `ruleset-drift` issue.
+#
+# Reconcile any detected drift from an authorized maintainer session with:
+#   bash scripts/sync-main-ruleset.sh --verify-checks --apply
 name: Ruleset drift
 
 on:
@@ -10,6 +17,7 @@ on:
     paths:
       - '.github/rulesets/main.json'
       - 'scripts/sync-main-ruleset.sh'
+      - 'scripts/sync-ruleset-drift-issue.sh'
       - '.github/workflows/ruleset-drift.yml'
   schedule:
     - cron: '23 6 * * *'
@@ -26,24 +34,109 @@ jobs:
   check-drift:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      drift_status: ${{ steps.drift.outputs.drift_status }}
+      diff_b64: ${{ steps.drift.outputs.diff_b64 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Check main ruleset drift
+        id: drift
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          diff_file="$(mktemp)"
+          trap 'rm -f "$diff_file"' EXIT
+
           status=0
-          bash scripts/sync-main-ruleset.sh --check || status=$?
-          if [ "$status" -ne 0 ]; then
-            if [ "$status" -eq 1 ]; then
-              echo "::error file=.github/rulesets/main.json::Live GitHub ruleset 16612368 has drifted from .github/rulesets/main.json. Review the diff above and reconcile from an authorized maintainer session with: bash scripts/sync-main-ruleset.sh --apply"
-            else
-              echo "::error file=.github/rulesets/main.json::Ruleset drift check failed (exit ${status}). Inspect the logs above and reconcile live GitHub ruleset 16612368 if needed with: bash scripts/sync-main-ruleset.sh --apply"
-            fi
-            exit "$status"
+          bash scripts/sync-main-ruleset.sh --check > "$diff_file" || status=$?
+          cat "$diff_file"
+
+          if [ "$status" -eq 0 ]; then
+            {
+              echo "## Main ruleset drift check"
+              echo ""
+              echo "Live GitHub ruleset \`16612368\` matches \`.github/rulesets/main.json\`."
+            } >> "$GITHUB_STEP_SUMMARY"
+            {
+              echo "drift_status=0"
+              echo "diff_b64="
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ "$status" -eq 1 ] && [ -s "$diff_file" ]; then
+            {
+              echo "## Main ruleset drift detected"
+              echo ""
+              echo "Live GitHub ruleset \`16612368\` has drifted from \`.github/rulesets/main.json\`."
+              echo ""
+              echo "Reconcile from an authorized maintainer session:"
+              echo ""
+              echo '```bash'
+              echo 'bash scripts/sync-main-ruleset.sh --verify-checks --apply'
+              echo '```'
+              echo ""
+              echo '```diff'
+              cat "$diff_file"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+
+            diff_b64="$(base64 < "$diff_file" | tr -d '\n')"
+            {
+              echo "drift_status=1"
+              echo "diff_b64=${diff_b64}"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "::error file=.github/rulesets/main.json::Ruleset drift check failed (exit ${status}). Inspect the logs above and reconcile live GitHub ruleset 16612368 if needed with: bash scripts/sync-main-ruleset.sh --apply"
+          exit "$status"
+
+  report-drift:
+    needs: [check-drift]
+    # Another branch has its own copy of the ruleset file, so its result says nothing about main's issue.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Sync ruleset drift tracking issue
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          DRIFT_STATUS: ${{ needs.check-drift.outputs.drift_status }}
+          DIFF_B64: ${{ needs.check-drift.outputs.diff_b64 }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          diff_file="$(mktemp)"
+          trap 'rm -f "$diff_file"' EXIT
+
+          if [ "$DRIFT_STATUS" = "1" ]; then
+            printf '%s' "$DIFF_B64" | base64 -d > "$diff_file"
+            bash scripts/sync-ruleset-drift-issue.sh \
+              --status 1 \
+              --diff-file "$diff_file" \
+              --run-url "$RUN_URL"
+            echo "::error file=.github/rulesets/main.json::Live GitHub ruleset 16612368 has drifted from .github/rulesets/main.json. Review the diff in the job summary or the open 'ruleset-drift' tracking issue and reconcile from an authorized maintainer session with: bash scripts/sync-main-ruleset.sh --apply"
+            exit 1
+          elif [ "$DRIFT_STATUS" = "0" ]; then
+            bash scripts/sync-ruleset-drift-issue.sh \
+              --status 0 \
+              --run-url "$RUN_URL"
+          else
+            echo "::error file=.github/rulesets/main.json::Unexpected drift status '${DRIFT_STATUS}' from check-drift job."
+            exit 2
           fi

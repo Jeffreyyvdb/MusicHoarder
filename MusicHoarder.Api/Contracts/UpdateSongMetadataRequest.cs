@@ -8,4 +8,7 @@ public record UpdateSongMetadataRequest(
     int? Year = null,
     int? TrackNumber = null,
     int? DiscNumber = null,
-    string? Genre = null);
+    string? Genre = null,
+    bool ClearYear = false,
+    bool ClearTrackNumber = false,
+    bool ClearDiscNumber = false);

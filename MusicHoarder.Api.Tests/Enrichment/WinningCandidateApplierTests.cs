@@ -57,6 +57,23 @@ public class WinningCandidateApplierTests
     }
 
     [Fact]
+    public void TryApply_CandidateStoredWithAChartTagAsGenre_AppliesOnlyTheGenres()
+    {
+        var song = NewSong(artist: "Lord Huron", title: "The Night We Met");
+        song.MatchedBy = "MusicBrainzWeb";
+        song.ProviderAttempts.Add(new SongProviderAttempt
+        {
+            Provider = EnrichmentProvider.MusicBrainzWeb,
+            Status = ProviderAttemptStatus.Matched,
+            AttemptedAtUtc = DateTime.UtcNow,
+            MatchedDataJson = """{"Title":"The Night We Met","MatchWarnings":[],"Genre":"Offizielle Charts; Indie Folk"}""",
+        });
+
+        Assert.True(WinningCandidateApplier.TryApply(song));
+        Assert.Equal("Indie Folk", song.Genre);
+    }
+
+    [Fact]
     public void TryApply_CandidateStoredWithACollabAlbumArtist_AppliesTheLead()
     {
         // A NeedsReview candidate stored before the MusicBrainz mapping fix still says album artist

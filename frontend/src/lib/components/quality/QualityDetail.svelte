@@ -26,7 +26,6 @@
   import { isAdmin } from '#lib/auth/capabilities.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
-  import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { SegmentedControl, tabpanelProps } from '#lib/components/ui/segmented-control/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
@@ -477,7 +476,7 @@
     actions={row && canRegrade ? regradeAction : undefined}
     grouped
   >
-    {#snippet more()}
+    {#snippet more(DropdownMenu)}
       {#if row}
         <DropdownMenu.Item onSelect={onCopy}>
           <Copy />

@@ -141,6 +141,15 @@ public class MusicHoarderDbContext : DbContext
 
             if (entry.Property(s => s.Artists).IsModified)
                 entry.Property(s => s.NormalizedArtistCredits).IsModified = true;
+
+            if (entry.Property(s => s.Title).IsModified)
+                entry.Property(s => s.NormalizedTitleKey).IsModified = true;
+
+            if (entry.Property(s => s.FileName).IsModified)
+                entry.Property(s => s.NormalizedFileName).IsModified = true;
+
+            if (entry.Property(s => s.DestinationPath).IsModified)
+                entry.Property(s => s.NormalizedDestinationFileName).IsModified = true;
         }
     }
 
@@ -226,6 +235,10 @@ public class MusicHoarderDbContext : DbContext
         {
             entity.HasKey(e => e.Id);
             entity.HasIndex(e => new { e.OwnerUserId, e.SourcePath }).IsUnique();
+            // Owner-scoped active prefix index for folder drill-down and folder enrichment queries (StartsWith / LIKE 'prefix%').
+            entity.HasIndex(e => new { e.OwnerUserId, e.SourcePath }, "IX_Songs_OwnerUserId_SourcePath_Active_Prefix")
+                .HasOperators(null!, "text_pattern_ops")
+                .HasFilter("\"DeletedAtUtc\" IS NULL");
             entity.HasIndex(e => new { e.DeletedAtUtc, e.LastModifiedUtc });
             entity.HasIndex(e => new { e.DeletedAtUtc, e.EnrichmentStatus, e.Id });
             entity.HasIndex(e => new { e.DeletedAtUtc, e.EnrichmentStatus, e.LibraryBuildStatus, e.Id });
@@ -240,6 +253,10 @@ public class MusicHoarderDbContext : DbContext
             entity.HasIndex(e => new { e.OwnerUserId, e.DeletedAtUtc, e.NormalizedArtistKey });
             entity.HasIndex(e => new { e.OwnerUserId, e.DeletedAtUtc, e.NormalizedAlbumKey, e.NormalizedArtistKey, e.EnrichmentStatus });
             entity.HasIndex(e => e.NormalizedArtistCredits).HasMethod("gin");
+            entity.HasIndex(e => new { e.OwnerUserId, e.DeletedAtUtc, e.NormalizedFileName });
+            entity.HasIndex(e => new { e.OwnerUserId, e.DeletedAtUtc, e.NormalizedDestinationFileName })
+                .HasFilter("\"NormalizedDestinationFileName\" IS NOT NULL");
+            entity.HasIndex(e => new { e.OwnerUserId, e.DeletedAtUtc, e.NormalizedTitleKey });
             entity.HasIndex(e => new { e.OwnerUserId, e.DeletedAtUtc, e.AcquiredAtUtc });
             // Backing fields: EF populates fields directly on materialization so stored derived columns
             // are never clobbered by property-setter ordering, while runtime mutations keep them in sync.
@@ -247,6 +264,9 @@ public class MusicHoarderDbContext : DbContext
             entity.Property(e => e.AlbumArtist).HasField("_albumArtist").UsePropertyAccessMode(PropertyAccessMode.FieldDuringConstruction);
             entity.Property(e => e.Album).HasField("_album").UsePropertyAccessMode(PropertyAccessMode.FieldDuringConstruction);
             entity.Property(e => e.Artists).HasField("_artists").UsePropertyAccessMode(PropertyAccessMode.FieldDuringConstruction);
+            entity.Property(e => e.Title).HasField("_title").UsePropertyAccessMode(PropertyAccessMode.FieldDuringConstruction);
+            entity.Property(e => e.FileName).HasField("_fileName").UsePropertyAccessMode(PropertyAccessMode.FieldDuringConstruction);
+            entity.Property(e => e.DestinationPath).HasField("_destinationPath").UsePropertyAccessMode(PropertyAccessMode.FieldDuringConstruction);
             entity.PrimitiveCollection(e => e.NormalizedArtistCredits).HasColumnType("text[]");
             entity.Property(e => e.Fingerprint).HasField("_fingerprint").UsePropertyAccessMode(PropertyAccessMode.FieldDuringConstruction);
             entity.Property(e => e.PlainLyrics).HasField("_plainLyrics").UsePropertyAccessMode(PropertyAccessMode.FieldDuringConstruction);

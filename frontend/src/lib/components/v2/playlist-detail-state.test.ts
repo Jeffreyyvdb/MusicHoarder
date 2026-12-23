@@ -526,6 +526,7 @@ describe('PlaylistDetailV2 and TrackRowMenu reorder UI', () => {
     expect(populatedBody).toContain('data-playlist-controls');
     expect(populatedBody).toContain('aria-label="Search playlist"');
     expect(populatedBody).toContain('data-playlist-sort-trigger');
+    expect(populatedBody).toContain('aria-label="Custom order, Sort tracks"');
     expect(populatedBody).toContain('Custom order');
     expect(populatedBody).not.toContain('data-playlist-reorder-paused');
   });
@@ -551,7 +552,13 @@ describe('PlaylistDetailV2 and TrackRowMenu reorder UI', () => {
 
     const { body } = render(PlaylistDetailV2, { props: { id: 99 } });
 
-    expect(body).toContain('Title ↑');
+    const sortTriggerMatch = body.match(
+      /<button\b[^>]*data-playlist-sort-trigger[^>]*>[\s\S]*?<\/button>/
+    );
+    expect(sortTriggerMatch).not.toBeNull();
+    expect(sortTriggerMatch![0]).toContain('aria-label="Title, ascending, Sort tracks"');
+    expect(sortTriggerMatch![0]).toContain('Title');
+    expect(sortTriggerMatch![0]).toContain('<span aria-hidden="true">↑</span>');
     expect(body).toContain('data-playlist-reorder-paused');
     expect(body).toContain('Reset to Custom order');
     expect(body).not.toContain('data-playlist-handle=');

@@ -2,14 +2,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DuplicateMember, QualitySongRow, ReviewQueueSong } from '#lib/api-client.ts';
 import type { PlayerSong } from '#lib/stores/player.svelte.ts';
 
-const playSong =
-  vi.fn<(song: PlayerSong, contextQueue?: PlayerSong[], index?: number) => Promise<void>>();
+const togglePreview = vi.fn<(song: PlayerSong) => Promise<void>>();
 const coverUrlForSongId = vi.fn<(songId: number) => string | null>();
 
-vi.mock('#lib/stores/player.svelte.ts', () => ({
-  playerStore: {
-    playSong: (song: PlayerSong, contextQueue?: PlayerSong[], index?: number) =>
-      playSong(song, contextQueue, index)
+vi.mock('#lib/stores/inbox-preview.svelte.ts', () => ({
+  inboxPreviewStore: {
+    toggle: (song: PlayerSong) => togglePreview(song)
   }
 }));
 
@@ -21,6 +19,7 @@ import {
   duplicateMemberToPlayerSong,
   extensionFromFileName,
   isPreviewPlaying,
+  previewStatusForSong,
   qualityRowToPlayerSong,
   reviewSongToPlayerSong,
   toggleInboxPreview
@@ -85,7 +84,7 @@ function makeQualityRow(overrides: Partial<QualitySongRow> = {}): QualitySongRow
 describe('inbox-preview', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    playSong.mockResolvedValue(undefined);
+    togglePreview.mockResolvedValue(undefined);
     coverUrlForSongId.mockImplementation((songId) => `/api/mh/songs/${songId}/cover`);
   });
 
@@ -258,7 +257,22 @@ describe('inbox-preview', () => {
       ).toBe(false);
     });
 
-    it('calls playerStore.playSong(song, [song], 0) to toggle and switch previews', async () => {
+    it('maps previewStatusForSong to idle for non-matching songs and preserves active status for matches', () => {
+      const song = duplicateMemberToPlayerSong(makeDuplicateMember());
+      const other = duplicateMemberToPlayerSong(makeDuplicateMember({ id: 999 }));
+
+      expect(previewStatusForSong(song, song, 'loading')).toBe('loading');
+      expect(previewStatusForSong(song, song, 'playing')).toBe('playing');
+      expect(previewStatusForSong(song, song, 'error')).toBe('error');
+      expect(previewStatusForSong(song, song, 'idle')).toBe('idle');
+      expect(previewStatusForSong(song, null, 'playing')).toBe('idle');
+      expect(previewStatusForSong(song, other, 'playing')).toBe('idle');
+      expect(
+        previewStatusForSong(song, { ...song, streamUrl: '/api/mh/share/token/stream' }, 'error')
+      ).toBe('idle');
+    });
+
+    it('routes toggleInboxPreview through inboxPreviewStore.toggle', async () => {
       const copyA = duplicateMemberToPlayerSong(makeDuplicateMember({ id: 201 }));
       const copyB = duplicateMemberToPlayerSong(makeDuplicateMember({ id: 202 }));
 
@@ -266,10 +280,10 @@ describe('inbox-preview', () => {
       await toggleInboxPreview(copyA);
       await toggleInboxPreview(copyB);
 
-      expect(playSong).toHaveBeenCalledTimes(3);
-      expect(playSong).toHaveBeenNthCalledWith(1, copyA, [copyA], 0);
-      expect(playSong).toHaveBeenNthCalledWith(2, copyA, [copyA], 0);
-      expect(playSong).toHaveBeenNthCalledWith(3, copyB, [copyB], 0);
+      expect(togglePreview).toHaveBeenCalledTimes(3);
+      expect(togglePreview).toHaveBeenNthCalledWith(1, copyA);
+      expect(togglePreview).toHaveBeenNthCalledWith(2, copyA);
+      expect(togglePreview).toHaveBeenNthCalledWith(3, copyB);
     });
   });
 });

@@ -38,8 +38,9 @@
   });
 
   // One-shot recovery taps: 50pt capsules stacked full width on a phone, a row from md.
-  const BIG =
-    'text-headline h-[50px] w-full rounded-full md:h-9 md:w-auto md:px-4 md:text-sm md:font-medium';
+  const BIG_BASE =
+    'text-headline min-h-[50px] h-auto rounded-full px-5 py-2.5 md:min-h-9 md:w-auto md:px-4 md:py-1.5 md:text-sm md:font-medium';
+  const BIG = `${BIG_BASE} w-full`;
 </script>
 
 <!-- The tab title is what VoiceOver reads first: it says what happened, as the heading does. -->
@@ -84,11 +85,11 @@
         {:else}
           <PublicButton size="default" class={BIG} href="/">Go to the home page</PublicButton>
         {/if}
-        <div class="flex gap-3">
+        <div class="flex flex-wrap gap-3">
           <PublicButton
             variant="gray"
             size="default"
-            class="{BIG} flex-1 md:flex-none"
+            class="{BIG_BASE} flex-auto md:flex-none"
             href="/about"
           >
             About
@@ -96,7 +97,7 @@
           <PublicButton
             variant="gray"
             size="default"
-            class="{BIG} flex-1 md:flex-none"
+            class="{BIG_BASE} flex-auto md:flex-none"
             href="/contact"
           >
             Contact

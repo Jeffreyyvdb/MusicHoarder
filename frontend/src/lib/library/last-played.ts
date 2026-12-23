@@ -1,4 +1,4 @@
-import { sortAlbumsByLastPlayed, type AlbumSummary, type ApiSong } from '#lib/api-client.ts';
+import { sortAlbumsByLastPlayed, type AlbumSummary, type ApiSong } from '#lib/api/songs.ts';
 
 /** Where an album card leads. */
 export function albumHref(album: Pick<AlbumSummary, 'key'>): string {

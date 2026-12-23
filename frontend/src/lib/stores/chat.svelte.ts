@@ -3,7 +3,7 @@ import {
   markChatRead,
   openChatStream,
   type ChatConversation
-} from '#lib/api-client.ts';
+} from '#lib/api/chat.ts';
 import { isDemo } from '#lib/auth/capabilities.ts';
 import type { SessionUser } from '#lib/auth/session-types.ts';
 

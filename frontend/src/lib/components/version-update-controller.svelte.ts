@@ -7,7 +7,7 @@
  * cooldown since the last successful fetch, pausing refreshes while a higher-priority banner
  * suppresses this one.
  */
-import { fetchLatestVersion, type LatestVersionInfo } from '#lib/api-client.ts';
+import { fetchLatestVersion, type LatestVersionInfo } from '#lib/api/version.ts';
 
 export const VERSION_FOCUS_COOLDOWN_MS = 30 * 60 * 1000;
 

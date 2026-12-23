@@ -7,6 +7,7 @@
   import { dev } from '$app/env';
   import Analytics from '#lib/components/Analytics.svelte';
   import LiveAnnouncer from '#lib/components/LiveAnnouncer.svelte';
+  import { APP_UPDATE_TOAST_ID, reloadApp } from '#lib/app-update.ts';
   import { installBottomInsetTracker } from '#lib/hooks/viewport-insets.svelte.ts';
   import { installDynamicType } from '#lib/dynamic-type.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
@@ -30,8 +31,9 @@
     void import('svelte-sonner')
       .then(({ toast }) => {
         toast('A new version of MusicHoarder is ready', {
+          id: APP_UPDATE_TOAST_ID,
           duration: Infinity,
-          action: { label: 'Refresh', onClick: () => location.reload() }
+          action: { label: 'Refresh', onClick: reloadApp }
         });
       })
       .catch(() => {});

@@ -50,6 +50,7 @@ public class AccessControlRouteInvariantTests(Xunit.Abstractions.ITestOutputHelp
         [
             "GET /api/auth/accounts", "POST /api/auth/consume", "POST /api/auth/demo-login",
             "POST /api/auth/logout", "GET /api/auth/me", "PATCH /api/auth/me",
+            "PUT /api/auth/password", "DELETE /api/auth/password",
             "POST /api/auth/login-password", "POST /api/auth/request-link",
             "POST /api/auth/setup", "GET /api/auth/setup-status", "POST /api/auth/switch",
             "POST /api/auth/webauthn/authenticate/begin", "POST /api/auth/webauthn/authenticate/complete",
@@ -76,6 +77,7 @@ public class AccessControlRouteInvariantTests(Xunit.Abstractions.ITestOutputHelp
         [Guard.Member] =
         [
             "POST /api/auth/consume", "POST /api/auth/login-password", "POST /api/auth/logout",
+            "PUT /api/auth/password", "DELETE /api/auth/password",
             "POST /api/auth/request-link", "POST /api/auth/switch",
             "POST /api/auth/webauthn/authenticate/begin", "POST /api/auth/webauthn/authenticate/complete",
             "DELETE /api/auth/webauthn/credentials/{id:guid}",
@@ -102,6 +104,7 @@ public class AccessControlRouteInvariantTests(Xunit.Abstractions.ITestOutputHelp
             "PUT /api/scrobbling/listenbrainz", "DELETE /api/scrobbling/listenbrainz",
             "POST /api/scrobbling/listenbrainz/test",
             "POST /api/scrobbling/now-playing", "PATCH /api/scrobbling/preferences",
+            "POST /api/scrobbling/queue/retry", "DELETE /api/scrobbling/queue/failed",
             "POST /api/scrobbling/scrobble",
             "POST /api/share/{token}/songs/{id:int}/play", "POST /api/share/{token}/visit",
             "POST /songs/{id:int}/like", "DELETE /songs/{id:int}/like", "POST /songs/{id:int}/played",
