@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'svelte/server';
 import type { ApiSong, LibraryPlaylist, PlaylistSongsResult } from '#lib/api-client.ts';
@@ -231,5 +233,23 @@ describe('AddTracksSheet SSR smoke', () => {
     expect(() =>
       render(AddTracksSheet, { props: { open: true, playlist: basePlaylist } })
     ).not.toThrow();
+  });
+
+  it('publishes measured sticky header height plus 8px buffer into --mh-subheader-h', () => {
+    const source = readFileSync(join(import.meta.dirname, 'AddTracksSheet.svelte'), 'utf8');
+    expect(source).toContain('const STICKY_HEADER_FOCUS_BUFFER = 8;');
+    expect(source).toContain('const DEFAULT_STICKY_HEADER_PAD = 72;');
+    expect(source).toContain('bind:this={stickyHeaderEl}');
+    expect(source).toContain('new ResizeObserver');
+    expect(source).toContain('entry.borderBoxSize[0]?.blockSize');
+    expect(source).toContain('height + STICKY_HEADER_FOCUS_BUFFER');
+    expect(source).toContain('ro.disconnect()');
+    expect(source).toContain('style="--mh-subheader-h: {stickyHeaderPad}px"');
+
+    const bottomSheetSource = readFileSync(
+      join(import.meta.dirname, '..', 'ui', 'bottom-sheet', 'bottom-sheet.svelte'),
+      'utf8'
+    );
+    expect(bottomSheetSource).toContain('scroll-pt-(--mh-subheader-h,0px)');
   });
 });

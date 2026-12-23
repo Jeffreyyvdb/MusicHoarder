@@ -24,6 +24,7 @@
     type LucideIcon
   } from '@lucide/svelte';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+  import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import * as Sidebar from '#lib/components/ui/sidebar/index.ts';
   import BrandMark from '#lib/components/BrandMark.svelte';
   import Cover from '#lib/components/file-browser/Cover.svelte';
@@ -200,9 +201,9 @@
   };
 
   const NAV_LINK_DENSITY: Record<NavLinkDensity, { link: string; icon: string }> = {
-    primary: { link: 'min-h-8 gap-2.5 py-1', icon: 'size-4' },
-    sub: { link: 'min-h-[26px] gap-2 py-0.5', icon: 'size-3.5' },
-    footer: { link: 'min-h-7 gap-2 py-1', icon: 'size-4' }
+    primary: { link: 'min-h-9 gap-3 py-1.5', icon: 'size-4' },
+    sub: { link: 'min-h-8 gap-2.5 py-1', icon: 'size-3.5' },
+    footer: { link: 'min-h-9 gap-3 py-1.5', icon: 'size-4' }
   };
 </script>
 
@@ -269,7 +270,7 @@
 {#if !sidebar.isMobile}
   <Sidebar.Root collapsible="offcanvas" variant="floating">
     <!-- Brand mark -> APP_HOME (/overview) for everyone -->
-    <Sidebar.Header class="gap-1 px-2 pt-2 pb-1">
+    <Sidebar.Header class="gap-2 px-3 pt-3 pb-2">
       <Sidebar.Menu>
         <Sidebar.MenuItem>
           <Sidebar.MenuButton size="lg">
@@ -289,7 +290,7 @@
       </Sidebar.Menu>
 
       <!-- Top navigation: Home, Discover, Chats, Listening -->
-      <nav aria-label="Primary" class="flex flex-col gap-0.5 pt-1">
+      <nav aria-label="Primary" class="flex flex-col gap-0.5">
         {@render navLink({
           href: APP_HOME,
           active: homeActive,
@@ -329,14 +330,14 @@
       </nav>
 
       <!-- Your Library header + mini filter pills -->
-      <div class="border-sidebar-border mt-1.5 flex flex-col gap-1.5 border-t pt-2">
+      <div class="border-sidebar-border mt-2 flex flex-col gap-2.5 border-t pt-3">
         <div class="flex items-center justify-between gap-1 px-1">
           <a
             href="/library"
             data-active={isLibraryRootActive || undefined}
             aria-current={isLibraryRootActive ? 'page' : undefined}
             class={cn(
-              'text-muted-foreground hover:text-foreground focus-visible:ring-sidebar-ring flex min-h-6 min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1 text-xs font-semibold transition-colors focus-visible:ring-2 focus-visible:outline-hidden',
+              'text-muted-foreground hover:text-foreground focus-visible:ring-sidebar-ring flex min-h-7 min-w-0 flex-1 items-center gap-3 rounded-md px-1 py-1 text-xs font-semibold transition-colors focus-visible:ring-2 focus-visible:outline-hidden',
               isLibraryRootActive && 'text-primary'
             )}
           >
@@ -353,7 +354,7 @@
                     type="button"
                     aria-label="Create playlist or add music"
                     title="Create playlist or add music"
-                    class="text-muted-foreground hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-sidebar-ring grid size-6 shrink-0 place-items-center rounded-full transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
+                    class="text-muted-foreground hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-sidebar-ring grid size-7 shrink-0 place-items-center rounded-full transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
                   >
                     <Plus class="size-4" aria-hidden="true" />
                   </button>
@@ -374,14 +375,14 @@
               aria-label="New playlist"
               title="New playlist"
               onclick={() => (newPlaylistOpen = true)}
-              class="text-muted-foreground hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-sidebar-ring grid size-6 shrink-0 place-items-center rounded-full transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
+              class="text-muted-foreground hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-sidebar-ring grid size-7 shrink-0 place-items-center rounded-full transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
             >
               <Plus class="size-4" aria-hidden="true" />
             </button>
           {/if}
         </div>
 
-        <div class="flex items-center gap-1 px-1">
+        <div class="flex items-center gap-1.5 px-2">
           {#each SIDEBAR_FILTERS as pill (pill.id)}
             {@const active = libraryFilter === pill.id}
             <button
@@ -389,7 +390,7 @@
               aria-pressed={active}
               onclick={() => (libraryFilter = toggleLibraryFilter(libraryFilter, pill.id))}
               class={cn(
-                'focus-visible:ring-sidebar-ring text-nav-xs inline-flex min-h-6 min-w-6 items-center justify-center rounded-full px-2.5 py-0.5 font-medium transition-colors focus-visible:ring-2 focus-visible:outline-hidden',
+                'focus-visible:ring-sidebar-ring text-nav-xs inline-flex min-h-7 min-w-7 items-center justify-center rounded-full px-3 py-1 font-medium transition-colors focus-visible:ring-2 focus-visible:outline-hidden',
                 active
                   ? 'bg-primary text-primary-foreground font-semibold'
                   : 'bg-secondary text-foreground hover:bg-secondary-hover'
@@ -403,10 +404,15 @@
     </Sidebar.Header>
 
     <!-- Main scrollable body: Your Library (pinned Liked Songs & Local Files + interleaved recents) -->
-    <Sidebar.Content
-      bind:ref={contentEl}
-      data-more-below={moreBelow || undefined}
-      class="px-2 py-1 data-[more-below]:[mask-image:linear-gradient(to_bottom,#000_calc(100%-28px),transparent)]"
+    <!-- The scrollbar floats in the 12px gutter beside the rows, so it takes no width from them. -->
+    <ScrollArea
+      bind:viewportRef={contentEl}
+      class="min-h-0 flex-1"
+      viewportClass={cn(
+        'px-3 py-1',
+        moreBelow && '[mask-image:linear-gradient(to_bottom,#000_calc(100%-28px),transparent)]'
+      )}
+      scrollbarYClasses="w-2! [&>[data-slot=scroll-area-thumb]]:bg-muted-foreground/40"
     >
       <nav aria-label="Your Library" class="flex flex-col gap-0.5">
         {#each sidebarPinned as item (item.id)}
@@ -416,21 +422,21 @@
             data-active={active || undefined}
             aria-current={active ? 'page' : undefined}
             class={cn(
-              'hover:bg-sidebar-accent focus-visible:ring-sidebar-ring flex items-center gap-2.5 rounded-md px-1.5 py-1.5 transition-colors focus-visible:ring-2 focus-visible:outline-hidden',
+              'hover:bg-sidebar-accent focus-visible:ring-sidebar-ring flex items-center gap-3 rounded-md p-2 transition-colors focus-visible:ring-2 focus-visible:outline-hidden',
               active && 'bg-sidebar-accent'
             )}
           >
             {#if item.kind === 'pinned-liked'}
               <span
                 aria-hidden="true"
-                class="grid size-9 shrink-0 place-items-center rounded-[5px] bg-linear-to-br from-emerald-400 via-[#2fbd55] to-emerald-900 text-white"
+                class="grid size-10 shrink-0 place-items-center rounded-[5px] bg-linear-to-br from-emerald-400 via-[#2fbd55] to-emerald-900 text-white"
               >
                 <Heart class="size-4" fill="currentColor" />
               </span>
             {:else}
               <span
                 aria-hidden="true"
-                class="border-border relative grid size-9 shrink-0 place-items-center rounded-[5px] border bg-linear-to-br from-zinc-700 via-zinc-800 to-zinc-950 text-[#2fbd55]"
+                class="border-border relative grid size-10 shrink-0 place-items-center rounded-[5px] border bg-linear-to-br from-zinc-700 via-zinc-800 to-zinc-950 text-[#2fbd55]"
               >
                 <FolderOpen class="size-4" />
                 {#if item.needsReviewCount > 0}
@@ -464,16 +470,16 @@
             data-active={active || undefined}
             aria-current={active ? 'page' : undefined}
             class={cn(
-              'hover:bg-sidebar-accent focus-visible:ring-sidebar-ring flex items-center gap-2.5 rounded-md px-1.5 py-1.5 transition-colors focus-visible:ring-2 focus-visible:outline-hidden',
+              'hover:bg-sidebar-accent focus-visible:ring-sidebar-ring flex items-center gap-3 rounded-md p-2 transition-colors focus-visible:ring-2 focus-visible:outline-hidden',
               active && 'bg-sidebar-accent'
             )}
           >
             {#if item.kind === 'playlist'}
-              <PlaylistCover playlist={item.playlist} size={36} corner={5} dprCap={2} />
+              <PlaylistCover playlist={item.playlist} size={40} corner={5} dprCap={2} />
             {:else if item.kind === 'spotify-liked'}
               <span
                 aria-hidden="true"
-                class="grid size-9 shrink-0 place-items-center rounded-[5px] bg-linear-to-br from-teal-500 via-emerald-600 to-emerald-950 text-white"
+                class="grid size-10 shrink-0 place-items-center rounded-[5px] bg-linear-to-br from-teal-500 via-emerald-600 to-emerald-950 text-white"
               >
                 <Music2 class="size-4" />
               </span>
@@ -482,7 +488,7 @@
                 artist={item.album.artist}
                 title={item.album.title}
                 coverUrl={item.album.coverUrl}
-                size={36}
+                size={40}
                 corner={5}
                 dprCap={2}
                 class="shrink-0"
@@ -490,7 +496,7 @@
             {:else if item.kind === 'downloaded-songs'}
               <span
                 aria-hidden="true"
-                class="bg-primary/15 text-primary grid size-9 shrink-0 place-items-center rounded-[5px]"
+                class="bg-primary/15 text-primary grid size-10 shrink-0 place-items-center rounded-[5px]"
               >
                 <Download class="size-4" />
               </span>
@@ -500,8 +506,8 @@
                 title={item.artist.coverTitle}
                 coverUrl={artistPortraits.urlFor(item.artist.label)}
                 fallbackUrl={item.artist.coverUrl}
-                size={36}
-                corner={18}
+                size={40}
+                corner={20}
                 dprCap={2}
                 class="shrink-0 rounded-full!"
               />
@@ -515,11 +521,11 @@
           </a>
         {/each}
       </nav>
-    </Sidebar.Content>
+    </ScrollArea>
 
     <!-- Footer: Collapsed Server & Pipeline control (Admin/Demo) + Storage + Settings -->
     {#if showServerFooter || showRequestsLink || settingsItem}
-      <Sidebar.Footer class="border-sidebar-border gap-1.5 border-t px-2 pt-2 pb-2.5">
+      <Sidebar.Footer class="border-sidebar-border gap-1 border-t p-3">
         {#if showServerFooter}
           <div class="flex flex-col gap-0.5">
             <button
@@ -528,7 +534,7 @@
               {...disclosureProps(serverOpen, 'sidebar-server-menu')}
               onclick={() => (serverOpen = !serverOpen)}
               class={cn(
-                'flex min-h-7 w-full items-center gap-2 rounded-md px-2 py-1 text-left transition-colors',
+                'flex min-h-9 w-full items-center gap-3 rounded-md px-2 py-1.5 text-left transition-colors',
                 'text-sidebar-foreground hover:bg-sidebar-accent',
                 isServerRouteActive && !serverOpen && 'bg-sidebar-accent text-primary font-medium',
                 'focus-visible:ring-sidebar-ring focus-visible:ring-2 focus-visible:outline-hidden'
@@ -619,7 +625,7 @@
         {#if admin && storage}
           <button
             type="button"
-            class="hover:bg-sidebar-accent focus-visible:ring-sidebar-ring flex min-h-6 items-center gap-2.5 rounded-md px-2 py-1 text-left transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
+            class="hover:bg-sidebar-accent focus-visible:ring-sidebar-ring flex min-h-8 items-center gap-3 rounded-md px-2 py-1 text-left transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
             aria-label="Storage, {storage.label}. Show breakdown"
             title="Storage breakdown"
             onclick={() => (storageUsage.dialogOpen = true)}

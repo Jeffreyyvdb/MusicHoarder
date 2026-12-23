@@ -301,6 +301,7 @@ public sealed class AudioAssetRegistry(
             asset.PurgedAtUtc = null;
             asset.StoragePath = NormalizePath(filePath);
         }
+        UnmarkLeft(asset, NormalizePath(filePath));
         song.AudioAsset = asset;
         if (asset.Id != 0)
             song.AudioAssetId = asset.Id;
@@ -309,9 +310,52 @@ public sealed class AudioAssetRegistry(
             asset.Fingerprint = song.Fingerprint;
     }
 
-    /// <summary>Updates <see cref="AudioAsset.LastReferencedAtUtc"/> to now without touching disk.</summary>
+    /// <summary>
+    /// Records that a download uses the asset's file: updates <see cref="AudioAsset.LastReferencedAtUtc"/>, and
+    /// lets the scanner index the file again. Does not touch the disk.
+    /// </summary>
     public void TouchReferenced(AudioAsset asset)
-        => asset.LastReferencedAtUtc = time.GetUtcNow().UtcDateTime;
+    {
+        asset.LastReferencedAtUtc = time.GetUtcNow().UtcDateTime;
+        UnmarkLeft(asset, asset.StoragePath);
+    }
+
+    /// <summary>
+    /// Records that a song left the file at <paramref name="path"/>, which stays on disk
+    /// (<see cref="AudioAsset.LeftPaths"/>). Does not save.
+    /// </summary>
+    public static void MarkLeft(AudioAsset asset, string path, bool returnsOnPurge = false)
+    {
+        var left = NormalizePath(path);
+        if (asset.LeftPaths?.Contains(left) != true)
+            asset.LeftPaths = [.. asset.LeftPaths ?? [], left];
+        if (returnsOnPurge && asset.OwnerLeftPaths?.Contains(left) != true)
+            asset.OwnerLeftPaths = [.. asset.OwnerLeftPaths ?? [], left];
+    }
+
+    private static void UnmarkLeft(AudioAsset asset, string path)
+    {
+        asset.LeftPaths = Without(asset.LeftPaths, path);
+        asset.OwnerLeftPaths = Without(asset.OwnerLeftPaths, path);
+    }
+
+    /// <summary>
+    /// The library owner starts over: the files their songs left for better copies may become songs again. Does
+    /// not save; call it under <see cref="ClaimAsync"/> and save before letting go.
+    /// </summary>
+    public static async Task ReturnOwnerLeftFilesAsync(MusicHoarderDbContext db, CancellationToken ct)
+    {
+        foreach (var asset in await db.AudioAssets.Where(a => a.OwnerLeftPaths != null).ToListAsync(ct))
+            foreach (var path in asset.OwnerLeftPaths!)
+                UnmarkLeft(asset, path);
+    }
+
+    private static List<string>? Without(List<string>? paths, string path)
+    {
+        if (paths?.Contains(path) != true)
+            return paths;
+        return paths.Count == 1 ? null : [.. paths.Where(p => p != path)];
+    }
 
     /// <summary>
     /// Registers or revives an <see cref="AudioAsset"/> pointing at <paramref name="storedPath"/> in
@@ -328,7 +372,7 @@ public sealed class AudioAssetRegistry(
         {
             existing.StoragePath = storedPath;
             existing.PurgedAtUtc = null;
-            existing.LastReferencedAtUtc = time.GetUtcNow().UtcDateTime;
+            TouchReferenced(existing);
             return existing;
         }
 
@@ -351,7 +395,7 @@ public sealed class AudioAssetRegistry(
         if (existing is { PurgedAtUtc: null } && await StillHoldsAsync(existing, ct))
         {
             DeleteStaged(staged.Path);
-            existing.LastReferencedAtUtc = time.GetUtcNow().UtcDateTime;
+            TouchReferenced(existing);
             return (existing.StoragePath, existing, false);
         }
 
@@ -371,7 +415,7 @@ public sealed class AudioAssetRegistry(
             // Its file was purged or lost: the same bytes are back, now in the store.
             existing.StoragePath = storedPath;
             existing.PurgedAtUtc = null;
-            existing.LastReferencedAtUtc = time.GetUtcNow().UtcDateTime;
+            TouchReferenced(existing);
             return (storedPath, existing, parked);
         }
 
@@ -419,7 +463,10 @@ public sealed class AudioAssetRegistry(
 
         var now = time.GetUtcNow().UtcDateTime;
         foreach (var asset in assets.Where(a => !played.Contains(a.StoragePath)))
+        {
             asset.PurgedAtUtc = now;
+            UnmarkLeft(asset, asset.StoragePath);
+        }
         return paths.Where(p => played.Contains(NormalizePath(p))).ToHashSet(StringComparer.Ordinal);
     }
 

@@ -644,11 +644,12 @@
           autocomplete="new-password"
           enterkeyhint="go"
           minlength={MIN_PASSWORD_LENGTH}
-          placeholder="At least 12 characters"
           bind:value={password}
           oninput={onPasswordInput}
           aria-invalid={passwordError ? 'true' : undefined}
-          aria-describedby={passwordError ? 'setup-password-error' : undefined}
+          aria-describedby={passwordError
+            ? 'setup-password-error setup-password-hint'
+            : 'setup-password-hint'}
           class="{INPUT_CLASS} pr-11 md:pr-10"
           required
         />
@@ -674,6 +675,9 @@
           {passwordError}
         </p>
       {/if}
+      <p id="setup-password-hint" class="text-footnote text-muted-foreground md:text-xs">
+        Use at least {MIN_PASSWORD_LENGTH} characters.
+      </p>
     </div>
 
     <div class="pt-1">

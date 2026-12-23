@@ -47,7 +47,8 @@ describe('scroll-padding tokens (WCAG 2.4.11 / Technique C43)', () => {
       'lib/components/file-browser/TrackList.svelte',
       'lib/components/v2/LibraryArtistsViewV2.svelte',
       'lib/components/v2/inbox/InboxTagReviewV2.svelte',
-      'lib/components/v2/SettingsV2.svelte'
+      'lib/components/v2/SettingsV2.svelte',
+      'lib/components/v2/AddTracksSheet.svelte'
     ];
     for (const file of files) {
       expect(readSrc(file), `${file} should set --mh-subheader-h`).toContain('--mh-subheader-h');
@@ -87,5 +88,19 @@ describe('scroll-padding tokens (WCAG 2.4.11 / Technique C43)', () => {
 
     const toolbar = readSrc('lib/components/v2/PageToolbarV2.svelte');
     expect(toolbar).toContain('[data-mh-scrollport]');
+  });
+
+  it('BottomSheet wires --mh-subheader-h into its ScrollArea viewport and AddTracksSheet measures its sticky header', () => {
+    const bottomSheet = readSrc('lib/components/ui/bottom-sheet/bottom-sheet.svelte');
+    expect(bottomSheet).toContain('scroll-pt-(--mh-subheader-h,0px)');
+
+    const addTracks = readSrc('lib/components/v2/AddTracksSheet.svelte');
+    expect(addTracks).toContain('bind:this={stickyHeaderEl}');
+    expect(addTracks).toContain('new ResizeObserver');
+    expect(addTracks).toContain('borderBoxSize');
+    expect(addTracks).toContain('STICKY_HEADER_FOCUS_BUFFER = 8');
+    expect(addTracks).toContain('DEFAULT_STICKY_HEADER_PAD = 72');
+    expect(addTracks).toContain('style="--mh-subheader-h: {stickyHeaderPad}px"');
+    expect(addTracks).toContain('ro.disconnect()');
   });
 });
