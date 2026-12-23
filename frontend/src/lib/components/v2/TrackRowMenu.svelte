@@ -160,23 +160,23 @@
 
   // Read only once the menu or sheet is open, so a row that is never opened never builds it.
   const groups = $derived.by((): RowAction[][] => {
+    const online = offlineStore.canMutate;
     const playback: RowAction[] = [
       { label: 'Play', icon: Play, run: onplay },
       { label: 'Play next', icon: ListStart, run: () => queueSong(song, 'next') },
       { label: 'Add to queue', icon: ListEnd, run: () => queueSong(song, 'last') }
     ];
-    const library: RowAction[] = [
-      isLiked
-        ? { label: 'Remove from favourites', icon: HeartOff, run: toggleLike }
-        : { label: 'Add to favourites', icon: Heart, run: toggleLike },
-      { label: 'Add to playlist…', icon: ListPlus, run: openAddToPlaylist }
-    ];
+    const library: RowAction[] = [];
+    if (online) {
+      library.push(
+        isLiked
+          ? { label: 'Remove from favourites', icon: HeartOff, run: toggleLike }
+          : { label: 'Add to favourites', icon: Heart, run: toggleLike },
+        { label: 'Add to playlist…', icon: ListPlus, run: openAddToPlaylist }
+      );
+    }
     const download = downloadsStore.available ? downloadsStore.stateOf(song.id) : null;
-    if (
-      downloadsStore.available &&
-      !offlineStore.active &&
-      (download === null || download === 'failed')
-    ) {
+    if (downloadsStore.available && online && (download === null || download === 'failed')) {
       library.push({
         label: download ? 'Try download again' : 'Download',
         icon: ArrowDownToLine,
@@ -191,14 +191,14 @@
       library.push({ label: 'Go to artist', icon: Mic2, run: () => void goto(artistHref) });
     }
     const about: RowAction[] = [{ label: 'Song info', icon: Info, run: songInfo }];
-    if (canShare) {
+    if (online && canShare) {
       about.push({
         label: 'Share…',
         icon: Share,
         run: () => shareSheet.show(shareSongTarget(song))
       });
     }
-    if (onremove) {
+    if (online && onremove) {
       about.push({
         label: 'Remove from playlist',
         icon: ListMinus,
@@ -214,7 +214,7 @@
         destructive: true
       });
     }
-    if (canReport) {
+    if (online && canReport) {
       about.push({
         label: 'Report wrong download…',
         icon: Flag,

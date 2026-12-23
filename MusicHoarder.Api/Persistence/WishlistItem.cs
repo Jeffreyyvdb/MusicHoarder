@@ -278,6 +278,12 @@ public class WishlistItem
     [MaxLength(64)]
     public string? PreferredDownloadProvider { get; set; }
 
+    /// <summary>
+    /// The current download came from the provider somebody picked for it (<see cref="PreferredDownloadProvider"/>,
+    /// which is cleared once it was tried). A shared upgrade never replaces such a file.
+    /// </summary>
+    public bool DownloadedFromPickedProvider { get; set; }
+
     public DateTime CreatedAtUtc { get; set; }
     public DateTime UpdatedAtUtc { get; set; }
 

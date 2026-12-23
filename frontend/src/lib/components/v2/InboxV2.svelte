@@ -7,6 +7,7 @@
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import GroupHubV2 from './GroupHubV2.svelte';
   import { publishInboxQueueCount } from '#lib/stores/nav-badges.svelte.ts';
+  import { inboxPreviewStore } from '#lib/stores/inbox-preview.svelte.ts';
 
   type TabId = 'review' | 'dupes' | 'artists' | 'albums' | 'ai';
   type QueueComponent = Component<{ oncount?: (n: number | null) => void }>;
@@ -43,6 +44,14 @@
   // queues. Every link into a queue carries ?tab=, and a bare /inbox?song= deep link still means
   // Tag review.
   const showHub = $derived(isInboxHub(page.url));
+
+  $effect(() => {
+    void tab;
+    void showHub;
+    return () => {
+      inboxPreviewStore.stop();
+    };
+  });
 </script>
 
 {#snippet loadingQueue()}
