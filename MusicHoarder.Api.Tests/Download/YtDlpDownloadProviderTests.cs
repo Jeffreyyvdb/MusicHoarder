@@ -79,7 +79,7 @@ public class YtDlpDownloadProviderTests
         var req = new DownloadRequest("--exec rm -rf", "; whoami", null, null, 1000, "/tmp");
         var query = YtDlpSearch.BuildQuery(req);
 
-        Assert.StartsWith("ytsearch5:", query);
+        Assert.StartsWith("ytsearch10:", query);
         Assert.DoesNotContain('\n', query);
     }
 
@@ -87,14 +87,14 @@ public class YtDlpDownloadProviderTests
     public void BuildSearchQuery_UsesTitleOnly_WhenArtistBlank()
     {
         var req = new DownloadRequest("", "Some Song", null, null, 1000, "/tmp");
-        Assert.Equal("ytsearch5:Some Song", YtDlpSearch.BuildQuery(req));
+        Assert.Equal("ytsearch10:Some Song", YtDlpSearch.BuildQuery(req));
     }
 
     [Fact]
     public void BuildSearchQuery_DropsTheCleanEditLabel_FromTheTitle()
     {
         var req = new DownloadRequest("Kid Cudi", "Heart Of A Lion (Kid Cudi Theme Music) (Album Version Edited)", null, null, 1000, "/tmp");
-        Assert.Equal("ytsearch5:Kid Cudi Heart Of A Lion (Kid Cudi Theme Music)", YtDlpSearch.BuildQuery(req));
+        Assert.Equal("ytsearch10:Kid Cudi Heart Of A Lion (Kid Cudi Theme Music)", YtDlpSearch.BuildQuery(req));
     }
 
     [Fact]
@@ -115,10 +115,10 @@ public class YtDlpDownloadProviderTests
         Assert.Null(YtDlpDownloadProvider.DirectUrl(req));
     }
 
-    private static MusicVideoDownloader.SearchCandidate Hit(string id, string title) => new(id, title, "channel", 200);
+    private static MusicVideoDownloader.SearchCandidate Hit(string id, string title) => new(id, title, "Kid Cudi", 200);
 
     private static readonly DownloadRequest MakeHerSay =
-        new("Kid Cudi", "Make Her Say", null, null, 1000, "/tmp");
+        new("Kid Cudi", "Make Her Say", null, null, 200_000, "/tmp");
 
     [Fact]
     public void PickCandidate_SkipsTheCleanEdit_YouTubeListsFirst()
@@ -132,7 +132,7 @@ public class YtDlpDownloadProviderTests
         ], MakeHerSay);
 
         Assert.Equal("N4yOHlNKcxs", picked?.Id);
-        Assert.Equal(["Xt22KvnRSL4"], skipped.Select(s => s.Id));
+        Assert.Equal(["Xt22KvnRSL4"], skipped.Select(s => s.Candidate.Id));
     }
 
     [Fact]
@@ -141,7 +141,7 @@ public class YtDlpDownloadProviderTests
         var (bare, _) = YtDlpSearch.Pick([Hit("a", "Make Her Say CLEAN"), Hit("b", "Make Her Say")], MakeHerSay);
         Assert.Equal("b", bare?.Id);
 
-        var outkast = new DownloadRequest("OutKast", "So Fresh, So Clean", null, null, 1000, "/tmp");
+        var outkast = new DownloadRequest("OutKast", "So Fresh, So Clean", null, null, 200_000, "/tmp");
         var (picked, _) = YtDlpSearch.Pick([Hit("c", "OutKast - So Fresh, So Clean")], outkast);
         Assert.Equal("c", picked?.Id);
     }

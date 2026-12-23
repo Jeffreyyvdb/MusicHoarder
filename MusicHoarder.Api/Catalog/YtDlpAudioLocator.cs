@@ -34,8 +34,8 @@ public sealed class YtDlpAudioLocator(
             {
                 case YtDlpSearchStatus.NoResults:
                     throw new CatalogResolveException(CatalogResolveFailure.NotFound, "YouTube has nothing for this track.");
-                case YtDlpSearchStatus.OnlyCleanEdits:
-                    throw new CatalogResolveException(CatalogResolveFailure.NotFound, "YouTube only has clean edits of this track.");
+                case YtDlpSearchStatus.NothingSuitable:
+                    throw new CatalogResolveException(CatalogResolveFailure.NotFound, search.NothingSuitableMessage);
                 case YtDlpSearchStatus.Failed:
                     logger.LogWarning("yt-dlp search exited {Code}: {Error}", search.ExitCode, LogSanitizer.ForLog(YtDlpErrors.Tail(search.Stderr)));
                     throw new CatalogResolveException(CatalogResolveFailure.YtDlpFailed, YtDlpErrors.Describe(search.ExitCode, search.Stderr));
