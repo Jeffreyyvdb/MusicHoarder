@@ -21,10 +21,10 @@ export function installMouseHistoryButtons(): (() => void) | undefined {
   };
 
   // Capture, so a control that stops propagation cannot swallow the button.
-  window.addEventListener('mouseup', onMouseUp, true);
-  window.addEventListener('auxclick', onAuxClick, true);
+  window.addEventListener('mouseup', onMouseUp, { capture: true });
+  window.addEventListener('auxclick', onAuxClick, { capture: true });
   return () => {
-    window.removeEventListener('mouseup', onMouseUp, true);
-    window.removeEventListener('auxclick', onAuxClick, true);
+    window.removeEventListener('mouseup', onMouseUp, { capture: true });
+    window.removeEventListener('auxclick', onAuxClick, { capture: true });
   };
 }
