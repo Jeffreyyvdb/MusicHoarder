@@ -183,6 +183,19 @@ validate_patch_path() {
   esac
 }
 
+validate_patch_mode() {
+  local mode="$1"
+  case "$mode" in
+    100644|100755)
+      return 0
+      ;;
+    *)
+      echo "::error::fix.patch contains disallowed file mode '${mode}' (only regular files 100644 and 100755 are allowed)." >&2
+      exit 1
+      ;;
+  esac
+}
+
 if [[ -f "$patch_file" && -s "$patch_file" ]]; then
   patch_bytes="$(wc -c < "$patch_file" | tr -d '[:space:]')"
   if [[ "$patch_bytes" -gt 524288 ]]; then
@@ -192,7 +205,7 @@ if [[ -f "$patch_file" && -s "$patch_file" ]]; then
 
   scan_for_secrets "$patch_file" "fix.patch"
 
-  # Parse all diff path headers directly to catch protected paths even before git apply.
+  # Parse all diff path, mode, and binary headers directly to catch disallowed entries even before git apply.
   saw_header=0
   while IFS= read -r line || [[ -n "$line" ]]; do
     line="${line%$'\r'}"
@@ -207,6 +220,13 @@ if [[ -f "$patch_file" && -s "$patch_file" ]]; then
     elif [[ "$line" =~ ^(rename|copy)\ (from|to)\ (.+)$ ]]; then
       saw_header=1
       validate_patch_path "${BASH_REMATCH[3]}"
+    elif [[ "$line" =~ ^(new\ file\ mode|deleted\ file\ mode|old\ mode|new\ mode)\ (.+)$ ]]; then
+      validate_patch_mode "${BASH_REMATCH[2]}"
+    elif [[ "$line" =~ ^index\ [0-9a-fA-F]+\.\.[0-9a-fA-F]+\ (.+)$ ]]; then
+      validate_patch_mode "${BASH_REMATCH[1]}"
+    elif [[ "$line" =~ ^GIT\ binary\ patch$ || "$line" =~ ^Binary\ files\ .+\ differ$ ]]; then
+      echo "::error::fix.patch contains a binary diff payload, which is not allowed." >&2
+      exit 1
     fi
   done < "$patch_file"
 
@@ -218,8 +238,12 @@ if [[ -f "$patch_file" && -s "$patch_file" ]]; then
   # Also verify with git's own diff parser when running inside a git work tree.
   if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     numstat_out="$(git apply --numstat "$patch_file")"
-    while IFS=$'\t' read -r _added _deleted diff_path; do
+    while IFS=$'\t' read -r added deleted diff_path; do
       if [[ -n "$diff_path" ]]; then
+        if [[ "$added" == "-" || "$deleted" == "-" ]]; then
+          echo "::error::fix.patch contains a binary diff entry for '${diff_path}', which is not allowed." >&2
+          exit 1
+        fi
         validate_patch_path "$diff_path"
       fi
     done <<< "$numstat_out"
