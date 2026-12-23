@@ -24,8 +24,8 @@
 #   Required GitHub App permissions (single-repository installation on this repo only):
 #     - Contents: Read and write
 #     - Pull requests: Read and write
-#   If either secret is missing when an eligible Stitch PR is ready to merge, the workflow fails
-#   with a clear error instead of falling back to `GITHUB_TOKEN`.
+#   If either secret is missing when an eligible Stitch PR is ready to merge, the workflow warns
+#   and leaves the PR for a manual merge instead of falling back to `GITHUB_TOKEN`.
 name: Stitch auto-merge
 
 on:
@@ -305,8 +305,9 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${AUTO_MERGE_APP_ID:-}" ] || [ -z "${AUTO_MERGE_APP_PRIVATE_KEY:-}" ]; then
-            echo "::error::AUTO_MERGE_APP_ID and AUTO_MERGE_APP_PRIVATE_KEY must be configured in repository Actions secrets to auto-merge Stitch PRs. Merging with GITHUB_TOKEN is intentionally disabled because it suppresses post-merge push runs of CI, CodeQL, and aspire-deploy on main."
-            exit 1
+            echo "configured=false" >>"$GITHUB_OUTPUT"
+            echo "::warning::AUTO_MERGE_APP_ID or AUTO_MERGE_APP_PRIVATE_KEY is not configured in repository Actions secrets; leaving this Stitch PR for a manual merge. Merging with GITHUB_TOKEN is intentionally disabled because it suppresses post-merge push runs of CI, CodeQL, and aspire-deploy on main."
+            exit 0
           fi
           echo "configured=true" >>"$GITHUB_OUTPUT"
 
