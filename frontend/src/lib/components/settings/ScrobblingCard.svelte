@@ -25,6 +25,7 @@
   } from '#lib/api-client.ts';
   import { formatRelativeTime } from '#lib/formatters.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
+  import { captureFocusHandoff } from '#lib/focus-handoff.ts';
   import { toast } from 'svelte-sonner';
   import { Loader2, RefreshCw } from '@lucide/svelte';
 
@@ -77,6 +78,10 @@
   let queueRetrying = $state(false);
   let queueClearing = $state(false);
   let queueFeedback = $state<{ tone: 'success' | 'error'; message: string } | null>(null);
+
+  let lastFmRowEl = $state<HTMLDivElement | null>(null);
+  let lastFmConnectBtn = $state<HTMLButtonElement | HTMLAnchorElement | null>(null);
+  let listenBrainzRowEl = $state<HTMLDivElement | null>(null);
 
   function applyStatus(next: ScrobblingStatusResponse) {
     status = next;
@@ -198,14 +203,21 @@
     }
   }
 
+  // Disconnect runs from its confirm dialog, so the focus to hand on starts there.
+  function activeConfirmDialog() {
+    return document.activeElement?.closest<HTMLElement>('[role="alertdialog"]');
+  }
+
   async function handleLastFmDisconnect() {
     if (lastFmBusy) return;
+    const handoff = captureFocusHandoff([lastFmRowEl, activeConfirmDialog()]);
     lastFmBusy = true;
     lastFmFeedback = null;
     try {
       const next = await disconnectLastFm();
       applyStatus(next);
       toast.success('Last.fm disconnected');
+      void handoff.moveAfterTick([() => lastFmConnectBtn, () => lastFmRowEl]);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Could not disconnect Last.fm.';
       lastFmFeedback = { tone: 'error', message: msg };
@@ -285,6 +297,7 @@
 
   async function handleListenBrainzDisconnect() {
     if (lbDisconnecting) return;
+    const handoff = captureFocusHandoff([listenBrainzRowEl, activeConfirmDialog()]);
     lbDisconnecting = true;
     lbFeedback = null;
     try {
@@ -293,6 +306,10 @@
       lbToken = '';
       lbEditing = false;
       toast.success('ListenBrainz disconnected');
+      void handoff.moveAfterTick([
+        () => document.getElementById('lb-user-token'),
+        () => document.getElementById('lb-server-url')
+      ]);
     } catch (err) {
       lbFeedback = {
         tone: 'error',
@@ -413,8 +430,10 @@
   {:else}
     <!-- Row 1: Last.fm -->
     <div
+      bind:this={lastFmRowEl}
+      tabindex="-1"
       data-slot="grouped-list-row"
-      class="after:bg-separator relative flex flex-col gap-2 px-4 py-3 after:absolute after:right-0 after:bottom-0 after:left-4 after:h-(--hairline) last:after:hidden"
+      class="after:bg-separator relative flex flex-col gap-2 px-4 py-3 outline-hidden after:absolute after:right-0 after:bottom-0 after:left-4 after:h-(--hairline) last:after:hidden"
     >
       <div class="flex items-center justify-between gap-3">
         <div class="flex min-w-0 flex-col">
@@ -449,7 +468,8 @@
               size="sm"
               class="h-8 rounded-full px-3.5"
               onclick={handleLastFmTest}
-              disabled={lastFmTesting || lastFmBusy}
+              busy={lastFmTesting}
+              disabled={lastFmBusy}
             >
               {#if lastFmTesting}
                 <Loader2 class="size-3.5 animate-spin" aria-hidden="true" />
@@ -464,7 +484,8 @@
                     variant="ghost"
                     size="sm"
                     class="text-destructive-text hover:text-destructive-text h-8 rounded-full px-3"
-                    disabled={lastFmBusy || lastFmTesting}
+                    busy={lastFmBusy}
+                    disabled={lastFmTesting}
                   >
                     Disconnect
                   </Button>
@@ -494,11 +515,12 @@
             </AlertDialog.Root>
           {:else if status.lastFmAppConfigured}
             <Button
+              bind:ref={lastFmConnectBtn}
               variant="ghost"
               size="sm"
               class="text-primary hover:text-primary h-8 rounded-lg px-3"
               onclick={handleLastFmConnect}
-              disabled={lastFmBusy}
+              busy={lastFmBusy}
             >
               {#if lastFmBusy}
                 <Loader2 class="size-3.5 animate-spin" aria-hidden="true" />
@@ -515,6 +537,7 @@
 
     <!-- Row 2: ListenBrainz -->
     <div
+      bind:this={listenBrainzRowEl}
       data-slot="grouped-list-row"
       class="after:bg-separator relative flex flex-col gap-3 px-4 py-3 after:absolute after:right-0 after:bottom-0 after:left-4 after:h-(--hairline) last:after:hidden"
     >
@@ -537,7 +560,8 @@
                 size="sm"
                 class="h-8 rounded-full px-3.5"
                 onclick={handleListenBrainzTest}
-                disabled={lbTesting || lbSaving || lbDisconnecting}
+                busy={lbTesting}
+                disabled={lbSaving || lbDisconnecting}
               >
                 {#if lbTesting}
                   <Loader2 class="size-3.5 animate-spin" aria-hidden="true" />
@@ -562,7 +586,8 @@
                     variant="ghost"
                     size="sm"
                     class="text-destructive-text hover:text-destructive-text h-8 rounded-full px-3"
-                    disabled={lbDisconnecting || lbSaving || lbTesting}
+                    busy={lbDisconnecting}
+                    disabled={lbSaving || lbTesting}
                   >
                     Disconnect
                   </Button>
@@ -654,7 +679,8 @@
             size="sm"
             class="h-9 rounded-full px-4 md:h-8"
             onclick={handleListenBrainzTest}
-            disabled={lbTesting || lbSaving || (!lbToken.trim() && !status.listenBrainzConnected)}
+            busy={lbTesting}
+            disabled={lbSaving || (!lbToken.trim() && !status.listenBrainzConnected)}
           >
             {#if lbTesting}
               <Loader2 class="size-3.5 animate-spin" aria-hidden="true" />
@@ -665,7 +691,8 @@
             size="sm"
             class="h-9 rounded-lg px-4 md:h-8"
             onclick={handleListenBrainzSave}
-            disabled={lbSaving || lbTesting || (!lbToken.trim() && !status.listenBrainzConnected)}
+            busy={lbSaving}
+            disabled={lbTesting || (!lbToken.trim() && !status.listenBrainzConnected)}
           >
             {#if lbSaving}
               <Loader2 class="size-3.5 animate-spin" aria-hidden="true" />
@@ -733,7 +760,8 @@
             size="sm"
             class="h-8 rounded-full px-3.5"
             onclick={handleRetryFailed}
-            disabled={queueRetrying || queueClearing || queueRefreshing}
+            busy={queueRetrying}
+            disabled={queueClearing || queueRefreshing}
           >
             {#if queueRetrying}
               <Loader2 class="size-3.5 animate-spin" aria-hidden="true" />
@@ -745,7 +773,8 @@
             size="sm"
             class="text-muted-foreground hover:text-foreground h-8 rounded-full px-3.5"
             onclick={handleClearFailed}
-            disabled={queueClearing || queueRetrying || queueRefreshing}
+            busy={queueClearing}
+            disabled={queueRetrying || queueRefreshing}
           >
             {#if queueClearing}
               <Loader2 class="size-3.5 animate-spin" aria-hidden="true" />
