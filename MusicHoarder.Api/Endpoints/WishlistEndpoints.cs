@@ -318,6 +318,10 @@ public static class WishlistEndpoints
 
                     return Results.Json(new { sourceId, queued = true }, statusCode: StatusCodes.Status202Accepted);
                 }
+                catch (SourceQuotaExceededException ex)
+                {
+                    return MemberQuotas.SourceRefusal(ex.Room);
+                }
                 catch (InvalidOperationException ex)
                 {
                     return Results.BadRequest(new { message = ex.Message });

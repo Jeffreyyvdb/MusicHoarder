@@ -9,9 +9,9 @@ namespace MusicHoarder.Api.Audio;
 internal static class DecodedAudioDifference
 {
     /// <summary>
-    /// The highest share of a 100 ms stretch that may differ. Measured on 28 tracks: encodes of one recording at
-    /// 128 kbps nearly always stay below 0.16, with an Opus one above the limit now and then, which only means that
-    /// file is not used. The smallest edit tried, 0.3 s at half the volume, scores 0.25, and a mute at least 0.32.
+    /// The highest share of a 100 ms stretch that may differ. Measured on 30 whole songs at 128 kbps: every MP3 and
+    /// 22 Opus encodes stay under it, and one above it only means that file is not used. Taking just the voice out
+    /// for 0.3 s goes over it in 95% of the places tried. A mute scores 1, half the volume 0.25.
     /// </summary>
     internal const double Limit = 0.2;
 
@@ -25,13 +25,23 @@ internal static class DecodedAudioDifference
     /// Lines the two up, evens out their volume, and returns the share of the energy that differs in the 100 ms
     /// where that is highest: near 0 for two encodes, 1 where one is silent and more where they play something
     /// else. What one has before or after the other counts too. Null when there is nothing to compare.
+    /// Measured with and without the bass: it holds most of the energy, so next to it a voice cut out would hardly
+    /// count, and without it nobody would see the bass itself drop out.
     /// </summary>
     public static double? Worst(float[] a, float[] b, int sampleRate)
     {
+        // Encoders treat the highest frequencies freely, and those magnify a start a fraction of a sample apart.
+        (a, b) = (Average(a, 4), Average(b, 4));
+        return WorstOf(a, b, sampleRate) is { } whole
+            && WorstOf(WithoutBass(a, sampleRate), WithoutBass(b, sampleRate), sampleRate) is { } withoutBass
+            ? Math.Max(whole, withoutBass)
+            : null;
+    }
+
+    private static double? WorstOf(float[] a, float[] b, int sampleRate)
+    {
         var maxShift = MaxShift(sampleRate);
         var window = sampleRate / 10;
-        a = Smooth(a);
-        b = Smooth(b);
         if (Math.Min(a.Length, b.Length) <= 2 * maxShift + window)
             return null;
 
@@ -84,13 +94,25 @@ internal static class DecodedAudioDifference
 
     private static float At(float[] samples, int i) => (uint)i < (uint)samples.Length ? samples[i] : 0;
 
-    /// <summary>Drops the highest frequencies: encoders treat those freely, and they magnify a start a fraction of a sample apart.</summary>
-    private static float[] Smooth(float[] samples)
+    /// <summary>Leaves out what lies under about 200 Hz.</summary>
+    private static float[] WithoutBass(float[] samples, int sampleRate)
     {
-        var smooth = new float[Math.Max(samples.Length - 3, 0)];
-        for (var i = 0; i < smooth.Length; i++)
-            smooth[i] = (samples[i] + samples[i + 1] + samples[i + 2] + samples[i + 3]) / 4;
-        return smooth;
+        var bass = Average(samples, sampleRate / 200);
+        return [.. samples.Zip(bass, (s, b) => s - b)];
+    }
+
+    /// <summary>The average of the <paramref name="count"/> samples around each one, with silence before and after the track.</summary>
+    private static float[] Average(float[] samples, int count)
+    {
+        var average = new float[samples.Length];
+        double sum = 0;
+        for (var i = -count; i < samples.Length; i++)
+        {
+            sum += At(samples, i + count / 2) - (double)At(samples, i + count / 2 - count);
+            if (i >= 0)
+                average[i] = (float)(sum / count);
+        }
+        return average;
     }
 
     /// <summary>
