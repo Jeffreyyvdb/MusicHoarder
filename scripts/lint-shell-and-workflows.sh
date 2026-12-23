@@ -56,6 +56,12 @@ echo "Running actionlint on .github/workflows/..."
 echo "Checking GitHub Actions commit SHA pinning..."
 bash "$ROOT/scripts/check-action-pinning.sh"
 
+echo "Checking Dependabot labels manifest..."
+bash "$ROOT/scripts/check-dependabot-labels.sh"
+
+echo "Running Dependabot labels regression tests..."
+bash "$ROOT/scripts/test-check-dependabot-labels.sh"
+
 echo "Checking Dockerfile image digest pinning..."
 bash "$ROOT/scripts/check-dockerfile-pinning.sh"
 
@@ -89,4 +95,4 @@ bash "$ROOT/scripts/test-sync-main-ruleset.sh"
 echo "Running ruleset drift issue regression tests..."
 bash "$ROOT/scripts/test-sync-ruleset-drift-issue.sh"
 
-echo "shellcheck, actionlint, action pinning, Dockerfile pinning, workflow concurrency, workflow permissions, cache isolation, triage validation, budget action, looping verdict, Dependabot auto-merge, and ruleset drift checks passed"
+echo "shellcheck, actionlint, action pinning, Dependabot labels, Dockerfile pinning, workflow concurrency, workflow permissions, cache isolation, triage validation, budget action, looping verdict, Dependabot auto-merge, and ruleset drift checks passed"
