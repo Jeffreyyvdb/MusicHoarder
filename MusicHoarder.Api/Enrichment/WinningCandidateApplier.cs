@@ -50,6 +50,9 @@ public static class WinningCandidateApplier
         if (ArtistCreditNormalizer.LeadOfJoinedCredit(candidate.AlbumArtist, MultiValue.Split(candidate.Artists)) is { } lead)
             candidate = candidate with { AlbumArtist = lead };
 
+        // Likewise one stored before the mapping checked its tags can name a chart as a genre.
+        candidate = candidate with { Genre = KnownGenres.Filter(candidate.Genre) };
+
         song.ApplyEnrichmentMatch(candidate.ToMatchData(EnrichmentStatus.Matched));
         return true;
     }

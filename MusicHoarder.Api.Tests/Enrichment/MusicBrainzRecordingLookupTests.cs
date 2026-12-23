@@ -90,6 +90,26 @@ public class MusicBrainzRecordingLookupTests
     }
 
     [Fact]
+    public async Task Search_TakesOnlyTheTagsThatNameAGenre()
+    {
+        var handler = new StubHandler("""
+            {
+              "recordings": [
+                { "id": "rec-1", "title": "Charted", "tags": [
+                    { "name": "offizielle charts", "count": 9 }, { "name": "5+ wochen", "count": 8 },
+                    { "name": "seen live", "count": 7 }, { "name": "2024", "count": 6 }, { "name": "favourites", "count": 5 },
+                    { "name": "hip-hop", "count": 2 }, { "name": "r&b", "count": 1 } ] },
+                { "id": "rec-2", "title": "Only charts", "tags": [ { "name": "offizielle charts", "count": 1 } ] }
+              ]
+            }
+            """);
+
+        var results = await CreateService(handler).SearchAsync("Artist", "Charted", 5);
+
+        Assert.Equal(["Hip-Hop; R&B", null], results.Select(r => r.Genre));
+    }
+
+    [Fact]
     public async Task LookupByIsrc_ResolvesTheRecording_ThenLooksItUpWithItsReleases()
     {
         // The isrc resource answers 400 to any inc it does not know (release-groups, genres, labels)

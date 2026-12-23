@@ -91,6 +91,7 @@ app.MapDefaultEndpoints();
 
 await app.ApplyPendingMigrationsAsync();
 await app.LoadInstanceSettingsAsync();
+await app.CleanStoredGenresAsync();
 
 // Capability banner: one line summarizing resolved optional-subsystem state, so an operator can see at
 // a glance what's actually on (several of these are gated by keys/flags that are easy to misconfigure).

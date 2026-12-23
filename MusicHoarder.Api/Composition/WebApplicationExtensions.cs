@@ -1,7 +1,10 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.BackgroundWork;
 using MusicHoarder.Api.Endpoints;
+using MusicHoarder.Api.Enrichment;
+using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Settings.Instance;
 
@@ -31,6 +34,30 @@ public static class WebApplicationExtensions
             scope.ServiceProvider.GetRequiredService<ISecretColumnProtector>());
         if (protectedRows > 0)
             app.Logger.LogInformation("Encrypted the credential columns of {Count} Spotify settings rows", protectedRows);
+    }
+
+    /// <summary>
+    /// Runs <see cref="StoredGenreCleanup"/>. After the instance settings, which decide whether built files
+    /// are re-tagged. A failure is logged and retried at the next start: wrong genres are no reason to stay down.
+    /// </summary>
+    public static async Task CleanStoredGenresAsync(this WebApplication app)
+    {
+        try
+        {
+            using var scope = app.Services.CreateScope();
+            var options = scope.ServiceProvider.GetRequiredService<IOptionsMonitor<MusicEnricherOptions>>().CurrentValue;
+            var result = await StoredGenreCleanup.RunAsync(
+                scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>(),
+                LyricsProbeShiftRepair.RetagsBuiltFiles(options));
+            if (result.RemovedLabels.Count > 0)
+                app.Logger.LogInformation(
+                    "Removed {LabelCount} labels that are no genre from {Songs} songs, {Plays} plays and {Skips} skips: {Labels}",
+                    result.RemovedLabels.Count, result.Songs, result.Plays, result.Skips, string.Join("; ", result.RemovedLabels));
+        }
+        catch (Exception ex)
+        {
+            app.Logger.LogError(ex, "Cleaning the stored genres failed; the next start tries again");
+        }
     }
 
     /// <summary>
