@@ -12,6 +12,8 @@
     icon?: EmptyStateIcon;
     variant?: ButtonVariant;
     disabled?: boolean;
+    title?: string;
+    ariaLabel?: string;
   } & ({ onclick: () => void; href?: never } | { href: string; onclick?: never });
 </script>
 
@@ -75,6 +77,8 @@
       href={action.href}
       onclick={action.onclick}
       disabled={action.disabled}
+      title={action.title}
+      aria-label={action.ariaLabel}
       class={cn(
         'mt-3 h-11 rounded-full px-5 md:h-9 md:px-5',
         actionVariant === 'gray' && 'text-primary md:h-8 md:px-3.5'
@@ -95,6 +99,8 @@
           href={item.href}
           onclick={item.onclick}
           disabled={item.disabled}
+          title={item.title}
+          aria-label={item.ariaLabel}
           class="h-10 rounded-full px-4 md:h-8 md:px-3.5"
         >
           {#if ItemIcon}

@@ -197,9 +197,10 @@
       });
     }
   });
+  const online = $derived(offlineStore.canMutate);
   const trackView = $derived(applyPlaylistTrackView(songs, { query, sortKey, sortDir }));
   const displayedSongs = $derived(trackView.songs);
-  const canReorder = $derived(trackView.canReorder);
+  const canReorder = $derived(online && trackView.canReorder);
 
   useSearchStatusAnnouncer({
     channel: 'playlist-detail-search',
@@ -217,7 +218,7 @@
   // Where "Added here" starts in a synced playlist (songs after it were added in MusicHoarder).
   // Hidden while a search query or non-custom sort is active.
   const firstAddedIndex = $derived(
-    canReorder && playlist?.source ? displayedSongs.findIndex((s) => added.has(s.id)) : -1
+    trackView.canReorder && playlist?.source ? displayedSongs.findIndex((s) => added.has(s.id)) : -1
   );
   const totalSeconds = $derived(songs.reduce((sum, s) => sum + (s.durationSeconds ?? 0), 0));
   const heroMeta = $derived.by(() => {
@@ -466,7 +467,7 @@
 {/snippet}
 
 {#snippet moreItems()}
-  {#if playlist}
+  {#if playlist && online}
     <DropdownMenu.Item onSelect={() => (addTracksOpen = true)}>
       <Plus /> Add tracks…
     </DropdownMenu.Item>
@@ -568,7 +569,7 @@
       bind:this={() => menus[song.id], (m) => (menus[song.id] = m)}
       {song}
       onplay={() => playQueue(displayedSongs, index)}
-      onremove={added.has(song.id) ? () => void removeSong(song) : undefined}
+      onremove={online && added.has(song.id) ? () => void removeSong(song) : undefined}
       triggerProps={isReorderable ? { 'data-drag-ignore': '' } : undefined}
       onCloseAutoFocus={(e) => handleMenuCloseAutoFocus(song.id, e)}
     />
@@ -634,14 +635,15 @@
       largeTitle={false}
       collapseAfter={heroTitleEl}
       back={desktopBack}
-      more={moreItems}
+      more={online ? moreItems : undefined}
     >
       {#snippet actions()}
         <Button
           variant="ghost"
           size="icon"
-          aria-label="Add tracks"
-          title="Add tracks"
+          disabled={!online}
+          aria-label={online ? 'Add tracks' : 'Add tracks — Requires connection'}
+          title={online ? 'Add tracks' : 'Requires connection'}
           onclick={() => (addTracksOpen = true)}
         >
           <Plus />
@@ -727,14 +729,28 @@
             hint={playlist.missingCount > 0
               ? 'None of its tracks are in your library yet. They play here as the wishlist brings them in, or you can add tracks from your library now.'
               : 'Add tracks from your library to play them here.'}
-            action={{ label: 'Add tracks', icon: Plus, onclick: () => (addTracksOpen = true) }}
+            action={{
+              label: 'Add tracks',
+              icon: Plus,
+              disabled: !online,
+              title: online ? undefined : 'Requires connection',
+              ariaLabel: online ? undefined : 'Add tracks — Requires connection',
+              onclick: () => (addTracksOpen = true)
+            }}
           />
         {:else}
           <EmptyState
             icon={ListVideo}
             title="This playlist is empty"
             hint="Add tracks from your library to start building this playlist."
-            action={{ label: 'Add tracks', icon: Plus, onclick: () => (addTracksOpen = true) }}
+            action={{
+              label: 'Add tracks',
+              icon: Plus,
+              disabled: !online,
+              title: online ? undefined : 'Requires connection',
+              ariaLabel: online ? undefined : 'Add tracks — Requires connection',
+              onclick: () => (addTracksOpen = true)
+            }}
           />
         {/if}
       {:else}
@@ -815,7 +831,7 @@
           </div>
         </div>
 
-        {#if !canReorder && baseCanReorder && displayedSongs.length > 0}
+        {#if online && !trackView.canReorder && baseCanReorder && displayedSongs.length > 0}
           <div
             data-playlist-reorder-paused=""
             class="text-footnote text-muted-foreground flex flex-wrap items-center justify-between gap-2 px-4 pb-2 md:px-2 md:text-xs"

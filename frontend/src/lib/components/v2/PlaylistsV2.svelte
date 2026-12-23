@@ -17,6 +17,7 @@
   import { filterRowsBySearch, type SearchEntry } from '#lib/search/match.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { useSearchStatusAnnouncer } from '#lib/hooks/search-status-announcer.svelte.ts';
+  import { offlineStore } from '#lib/stores/offline.svelte.ts';
   import { playlistsStore } from '#lib/stores/playlists.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
 
@@ -43,6 +44,7 @@
     }
   });
 
+  const online = $derived(offlineStore.canMutate);
   let query = $state('');
   let newOpen = $state(false);
   let importOpen = $state(false);
@@ -134,8 +136,9 @@
       <Button
         variant="outline"
         size="sm"
-        aria-label="Import M3U"
-        title="Import M3U playlist"
+        disabled={!online}
+        aria-label={online ? 'Import M3U' : 'Import M3U — Requires connection'}
+        title={online ? 'Import M3U playlist' : 'Requires connection'}
         onclick={() => (importOpen = true)}
         class="gap-1.5"
       >
@@ -145,8 +148,9 @@
       <Button
         variant="ghost"
         size="icon"
-        aria-label="New playlist"
-        title="New playlist"
+        disabled={!online}
+        aria-label={online ? 'New playlist' : 'New playlist — Requires connection'}
+        title={online ? 'New playlist' : 'Requires connection'}
         onclick={() => (newOpen = true)}
       >
         <Plus />
@@ -175,10 +179,25 @@
       <EmptyState
         icon={ListVideo}
         title="No playlists yet"
-        hint="Make one here, import an .m3u or .m3u8 file, or pick Add to playlist… from any track’s ⋯ menu. Spotify, Deezer and YouTube playlists you collect under Add show up here too."
-        action={{ label: 'New Playlist', onclick: () => (newOpen = true) }}
+        hint={online
+          ? 'Make one here, import an .m3u or .m3u8 file, or pick Add to playlist… from any track’s ⋯ menu. Spotify, Deezer and YouTube playlists you collect under Add show up here too.'
+          : 'Creating or importing playlists requires a connection.'}
+        action={{
+          label: 'New Playlist',
+          disabled: !online,
+          title: online ? undefined : 'Requires connection',
+          ariaLabel: online ? undefined : 'New Playlist — Requires connection',
+          onclick: () => (newOpen = true)
+        }}
         secondaryActions={[
-          { label: 'Import M3U', icon: FileUp, onclick: () => (importOpen = true) }
+          {
+            label: 'Import M3U',
+            icon: FileUp,
+            disabled: !online,
+            title: online ? undefined : 'Requires connection',
+            ariaLabel: online ? undefined : 'Import M3U — Requires connection',
+            onclick: () => (importOpen = true)
+          }
         ]}
       />
     {:else if matching.length === 0 && !showOffline}
