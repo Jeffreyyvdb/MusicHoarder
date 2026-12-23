@@ -151,9 +151,12 @@ public class AccountDeletionEndpointsTests
             }))));
 
         Assert.All(outcomes, o => Assert.Equal(StatusCodes.Status200OK, o.Status));
-        Assert.Single(outcomes.Select(o => o.Text("requestedAtUtc")![..23]).Distinct());
+        Assert.Single(outcomes.Select(o => MicrosecondsOf(o.Body!.Value.GetProperty("requestedAtUtc").GetDateTime())).Distinct());
         Assert.Single(record.Tried);
     }
+
+    /// <summary>PostgreSQL keeps microseconds, so the first answer can carry a digit more than the others.</summary>
+    private static long MicrosecondsOf(DateTime time) => time.Ticks / TimeSpan.TicksPerMicrosecond;
 
     /// <summary>A push service that always fails, and records everyone it was asked to reach.</summary>
     public class UnreachablePush : DispatchProxy
