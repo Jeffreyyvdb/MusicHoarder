@@ -43,6 +43,9 @@ shell_scripts=(
   scripts/looping-validate-triage.sh
   scripts/test-looping-validate-triage.sh
   scripts/sync-main-ruleset.sh
+  scripts/test-sync-main-ruleset.sh
+  scripts/sync-ruleset-drift-issue.sh
+  scripts/test-sync-ruleset-drift-issue.sh
   .githooks/commit-msg
   .githooks/pre-push
   frontend/scripts/ci-checks.sh
@@ -86,4 +89,10 @@ bash "$ROOT/scripts/test-looping-apply-verification.sh"
 echo "Running Dependabot auto-merge regression tests..."
 bash "$ROOT/scripts/test-dependabot-auto-merge.sh"
 
-echo "shellcheck, actionlint, action pinning, Dockerfile pinning, workflow concurrency, workflow permissions, cache isolation, triage validation, budget action, looping verdict, and Dependabot auto-merge checks passed"
+echo "Running main ruleset sync regression tests..."
+bash "$ROOT/scripts/test-sync-main-ruleset.sh"
+
+echo "Running ruleset drift issue regression tests..."
+bash "$ROOT/scripts/test-sync-ruleset-drift-issue.sh"
+
+echo "shellcheck, actionlint, action pinning, Dockerfile pinning, workflow concurrency, workflow permissions, cache isolation, triage validation, budget action, looping verdict, Dependabot auto-merge, and ruleset drift checks passed"
