@@ -3,7 +3,8 @@
 // local/no-empty-state-load-error, local/no-color-only-inline-link, local/no-bare-svg-aria-label,
 // local/no-unguarded-aria-controls, local/no-unlinked-aria-expanded, local/no-static-aria-expanded,
 // local/no-coarse-only-target-expansion, local/no-undersized-target,
-// and local/no-generic-aria-label for the markup of .svelte
+// local/no-generic-aria-label, local/no-static-button-aria-label, local/no-input-border-override,
+// and local/no-low-contrast-option-focus for the markup of .svelte
 // files, which oxlint's JS plugins never see (they get the <script> blocks only, and cannot report
 // outside them). The class rules check the same strings the rule does there: class attribute text,
 // and string and template literals in markup expressions. The search rules check the expressions in
@@ -816,6 +817,228 @@ function collectBareSvgAriaLabels(node, lucideNames, lucideNamespaces, found) {
   return found;
 }
 
+export const staticButtonAriaLabelMessage =
+  'Do not set a fixed literal `aria-label` on a button that renders visible text children unless the `aria-label` includes the visible text (WCAG 2.2 SC 2.5.3 Label in Name, Failure F96). Compute `aria-label` with a shared helper that starts with the visible label text (Technique G208), or omit `aria-label` when the visible text already names the button.';
+
+function staticAriaLabelAttr(attributes) {
+  for (const attr of attributes ?? []) {
+    if (attr.type !== 'Attribute' || attr.name !== 'aria-label') continue;
+    if (Array.isArray(attr.value) && attr.value.length === 1) {
+      const part = attr.value[0];
+      if (part.type === 'Text') return { attr, text: part.data };
+      if (part.type === 'ExpressionTag') {
+        const expr = part.expression;
+        if (expr?.type === 'Literal' && typeof expr.value === 'string') {
+          return { attr, text: expr.value };
+        }
+        if (expr?.type === 'TemplateLiteral' && expr.expressions.length === 0) {
+          return { attr, text: expr.quasis[0]?.value?.cooked ?? '' };
+        }
+      }
+    } else if (attr.value?.type === 'ExpressionTag') {
+      const expr = attr.value.expression;
+      if (expr?.type === 'Literal' && typeof expr.value === 'string') {
+        return { attr, text: expr.value };
+      }
+      if (expr?.type === 'TemplateLiteral' && expr.expressions.length === 0) {
+        return { attr, text: expr.quasis[0]?.value?.cooked ?? '' };
+      }
+    }
+  }
+  return null;
+}
+
+function isAriaHiddenNode(node) {
+  for (const attr of node.attributes ?? []) {
+    if (attr.type !== 'Attribute' || attr.name !== 'aria-hidden') continue;
+    if (attr.value === true) return true;
+    if (Array.isArray(attr.value) && attr.value.length === 1) {
+      const part = attr.value[0];
+      if (part.type === 'Text' && part.data.trim() === 'true') return true;
+      if (
+        part.type === 'ExpressionTag' &&
+        part.expression?.type === 'Literal' &&
+        (part.expression.value === true || part.expression.value === 'true')
+      ) {
+        return true;
+      }
+    } else if (
+      attr.value?.type === 'ExpressionTag' &&
+      attr.value.expression?.type === 'Literal' &&
+      (attr.value.expression.value === true || attr.value.expression.value === 'true')
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function hasSrOnlyClass(node) {
+  for (const attr of node.attributes ?? []) {
+    if (attr.type !== 'Attribute' || attr.name !== 'class') continue;
+    for (const [, text] of collectStrings(attr.value, true, false, [])) {
+      if (/\bsr-only\b/.test(text)) return true;
+    }
+  }
+  return false;
+}
+
+function normalizeLabelText(value) {
+  return value.replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+function collectVisibleButtonContent(nodes, result) {
+  if (!Array.isArray(nodes)) return result;
+  for (const child of nodes) {
+    if (!child || typeof child !== 'object') continue;
+    if (child.type === 'Text') {
+      const normalized = normalizeLabelText(child.data);
+      if (normalized && /[\p{L}\p{N}]/u.test(normalized)) {
+        result.staticWords.push(normalized);
+      }
+    } else if (child.type === 'ExpressionTag') {
+      result.hasDynamic = true;
+    } else if (child.type === 'RegularElement') {
+      if (isAriaHiddenNode(child) || hasSrOnlyClass(child)) continue;
+      if (child.name === 'svg' || child.name === 'kbd') continue;
+      collectVisibleButtonContent(child.fragment?.nodes, result);
+    } else if (child.type === 'Component') {
+      if (isAriaHiddenNode(child) || hasSrOnlyClass(child)) continue;
+      collectVisibleButtonContent(child.fragment?.nodes, result);
+    } else if (child.type === 'IfBlock') {
+      collectVisibleButtonContent(child.consequent?.nodes, result);
+      collectVisibleButtonContent(child.alternate?.nodes, result);
+    } else if (child.type === 'EachBlock') {
+      collectVisibleButtonContent(child.body?.nodes, result);
+      collectVisibleButtonContent(child.fallback?.nodes, result);
+    } else if (child.type === 'AwaitBlock') {
+      collectVisibleButtonContent(child.pending?.nodes, result);
+      collectVisibleButtonContent(child.then?.nodes, result);
+      collectVisibleButtonContent(child.catch?.nodes, result);
+    } else if (child.type === 'KeyBlock') {
+      collectVisibleButtonContent(child.fragment?.nodes, result);
+    }
+  }
+  return result;
+}
+
+/**
+ * Adds [start offset, message] for each `<button>` or `<Button>` that sets a fixed literal
+ * `aria-label` while also rendering dynamic visible text or static visible text not included in
+ * that `aria-label` (WCAG 2.2 SC 2.5.3 Label in Name).
+ */
+function collectStaticButtonAriaLabels(node, found) {
+  if (Array.isArray(node)) {
+    for (const child of node) collectStaticButtonAriaLabels(child, found);
+    return found;
+  }
+  if (!node || typeof node !== 'object') return found;
+  const isButton =
+    (node.type === 'RegularElement' && node.name === 'button') ||
+    (node.type === 'Component' && node.name === 'Button');
+  if (isButton) {
+    const staticLabel = staticAriaLabelAttr(node.attributes);
+    if (staticLabel) {
+      const visible = collectVisibleButtonContent(node.fragment?.nodes, {
+        hasDynamic: false,
+        staticWords: []
+      });
+      const normalizedLabel = normalizeLabelText(staticLabel.text);
+      if (
+        visible.hasDynamic ||
+        visible.staticWords.some((word) => !normalizedLabel.includes(word))
+      ) {
+        found.push([
+          staticLabel.attr.start,
+          `local(no-static-button-aria-label): ${staticButtonAriaLabelMessage}`
+        ]);
+      }
+    }
+  }
+  for (const [key, child] of Object.entries(node)) {
+    if (key === 'metadata' || key === 'parent') continue;
+    collectStaticButtonAriaLabels(child, found);
+  }
+  return found;
+}
+
+const INPUT_BORDER_OVERRIDE_COMPONENTS = new Set(['Input', 'Textarea']);
+const LOW_CONTRAST_INPUT_BORDER_TOKEN = /^(?:(?:dark|light):)?border-(?:transparent|border)$/;
+const TRANSLUCENT_OPTION_RING_TOKEN = /(?:^|:)ring-primary\/[\d[]/;
+
+export const inputBorderOverrideMessage =
+  'Do not override `<Input>` or `<Textarea>` borders with `border-transparent` or `border-border` (WCAG 2.2 SC 1.4.11). Keep the primitive default `border-control-border` (>= 3:1 contrast against light and dark surfaces).';
+
+export const lowContrastOptionFocusMessage =
+  'Interactive `role="option"` elements must not use translucent focus rings (`ring-primary/...`) or `focus-visible:ring-2` without `focus-visible:ring-ring` or `focus-ring` (WCAG 2.2 SC 1.4.11 / SC 2.4.7). Use the shared `focus-ring` utility.';
+
+/**
+ * Adds [start offset, message] for each `<Input>` or `<Textarea>` call site that passes resting
+ * `border-transparent` or `border-border` in its `class` attribute.
+ */
+function collectInputBorderOverrides(node, found) {
+  if (Array.isArray(node)) {
+    for (const child of node) collectInputBorderOverrides(child, found);
+    return found;
+  }
+  if (!node || typeof node !== 'object') return found;
+  if (node.type === 'Component' && INPUT_BORDER_OVERRIDE_COMPONENTS.has(node.name)) {
+    const info = getElementClassInfo(node);
+    if (
+      info &&
+      info.tokens.some((token) => LOW_CONTRAST_INPUT_BORDER_TOKEN.test(stripImportant(token)))
+    ) {
+      found.push([node.start, `local(no-input-border-override): ${inputBorderOverrideMessage}`]);
+    }
+  }
+  for (const [key, child] of Object.entries(node)) {
+    if (key === 'metadata' || key === 'parent') continue;
+    collectInputBorderOverrides(child, found);
+  }
+  return found;
+}
+
+/**
+ * Adds [start offset, message] for each interactive `role="option"` element that uses translucent
+ * `ring-primary/...` classes or `focus-visible:ring-2` without `focus-visible:ring-ring` or
+ * `focus-ring`.
+ */
+function collectLowContrastOptionFocus(node, found) {
+  if (Array.isArray(node)) {
+    for (const child of node) collectLowContrastOptionFocus(child, found);
+    return found;
+  }
+  if (!node || typeof node !== 'object') return found;
+  if (
+    (node.type === 'RegularElement' || node.type === 'Component') &&
+    staticAttributeValue(node, 'role') === 'option'
+  ) {
+    const info = getElementClassInfo(node);
+    if (info) {
+      const normalized = info.tokens.map(stripImportant);
+      const hasTranslucentRing = normalized.some((token) =>
+        TRANSLUCENT_OPTION_RING_TOKEN.test(token)
+      );
+      const hasBareFocusVisibleRing2 =
+        normalized.includes('focus-visible:ring-2') &&
+        !normalized.includes('focus-visible:ring-ring') &&
+        !normalized.includes('focus-ring') &&
+        !normalized.includes('focus-ring-inset');
+      if (hasTranslucentRing || hasBareFocusVisibleRing2) {
+        found.push([
+          node.start,
+          `local(no-low-contrast-option-focus): ${lowContrastOptionFocusMessage}`
+        ]);
+      }
+    }
+  }
+  for (const [key, child] of Object.entries(node)) {
+    if (key === 'metadata' || key === 'parent') continue;
+    collectLowContrastOptionFocus(child, found);
+  }
+  return found;
+}
+
 function lineColumn(source, offset) {
   const before = source.slice(0, offset);
   const line = before.split('\n').length;
@@ -842,9 +1065,13 @@ export function checkSvelteMarkup(path, source) {
   const ariaControls = /\baria-controls\s*=/.test(source);
   const ariaExpanded = /\baria-expanded\s*=/.test(source);
   const genericAriaLabel = /\baria-label(?:ledby)?\s*=/.test(source);
+  const staticButtonAriaLabel =
+    /\baria-label\s*=/.test(source) && /<(?:button|Button)\b/.test(source);
   const svgAriaLabel =
     /\baria-label(?:ledby)?\s*=/.test(source) &&
     (/<svg\b/.test(source) || /@lucide\/svelte/.test(source));
+  const inputBorderOverride = /<(?:Input|Textarea)\b/.test(source);
+  const optionFocusRing = /role\s*=\s*["']option["']/.test(source);
   if (
     !opacity &&
     !pxFontSize &&
@@ -857,7 +1084,10 @@ export function checkSvelteMarkup(path, source) {
     !ariaControls &&
     !ariaExpanded &&
     !genericAriaLabel &&
+    !staticButtonAriaLabel &&
     !svgAriaLabel &&
+    !inputBorderOverride &&
+    !optionFocusRing &&
     !/overflow-x-/.test(source)
   )
     return [];
@@ -894,6 +1124,11 @@ export function checkSvelteMarkup(path, source) {
       const [line, column] = lineColumn(source, start);
       problems.push(`${path}:${line}:${column}: ${message}`);
     }
+  if (staticButtonAriaLabel)
+    for (const [start, message] of collectStaticButtonAriaLabels(fragment, [])) {
+      const [line, column] = lineColumn(source, start);
+      problems.push(`${path}:${line}:${column}: ${message}`);
+    }
   if (svgAriaLabel) {
     const { names, namespaces } = collectLucideImports(ast);
     for (const [start, message] of collectBareSvgAriaLabels(fragment, names, namespaces, [])) {
@@ -901,6 +1136,16 @@ export function checkSvelteMarkup(path, source) {
       problems.push(`${path}:${line}:${column}: ${message}`);
     }
   }
+  if (inputBorderOverride)
+    for (const [start, message] of collectInputBorderOverrides(fragment, [])) {
+      const [line, column] = lineColumn(source, start);
+      problems.push(`${path}:${line}:${column}: ${message}`);
+    }
+  if (optionFocusRing)
+    for (const [start, message] of collectLowContrastOptionFocus(fragment, [])) {
+      const [line, column] = lineColumn(source, start);
+      problems.push(`${path}:${line}:${column}: ${message}`);
+    }
   if (search)
     for (const [start, message] of collectSearches(fragment, [])) {
       const [line, column] = lineColumn(source, start);

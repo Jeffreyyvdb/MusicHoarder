@@ -16,6 +16,9 @@
   const skipSmallerFiles = $derived(playbackQualityStore.skipSmallerFiles);
   const cellularOverride = $derived(playbackQualityStore.cellularOverride);
   const networkKind = $derived(playbackQualityStore.networkKind);
+  const transcodingDisabled = $derived(
+    cellularQuality === 'original' && wifiQuality === 'original'
+  );
 
   const wifiPickerId = 'wifi-quality-options';
 
@@ -32,7 +35,7 @@
 <GroupedList.Section
   headingLevel={2}
   header="Cellular streaming"
-  footer="Automatically compresses lossless tracks on cellular networks using AAC on iPhone and Opus on Android. Cached on your server for instant seeking."
+  footer="Automatically compresses lossless and higher-bitrate tracks using AAC on Apple devices and Safari, or Opus on Android and other browsers. Transcoded streams are cached on your server for fast seeking."
 >
   <div role="radiogroup" aria-label="Cellular streaming quality">
     {#each STREAM_QUALITY_OPTIONS as option (option.value)}
@@ -88,15 +91,26 @@
       {/each}
     </div>
   {/if}
+</GroupedList.Section>
 
+<!-- Section 3: TRANSCODING -->
+<GroupedList.Section
+  headingLevel={2}
+  header="Transcoding"
+  footer={transcodingDisabled
+    ? 'Inactive while both cellular and Wi-Fi quality are set to Original.'
+    : undefined}
+>
   <SwitchRow
     label="Skip transcoding for smaller files"
+    sublabel="Stream lossy tracks at or below the target bitrate without transcoding on both Wi-Fi and cellular"
     checked={skipSmallerFiles}
+    disabled={transcodingDisabled}
     onCheckedChange={(checked) => playbackQualityStore.setSkipSmallerFiles(checked)}
   />
 </GroupedList.Section>
 
-<!-- Section 3: NETWORK DETECTION / MANUAL OVERRIDE -->
+<!-- Section 4: NETWORK DETECTION / MANUAL OVERRIDE -->
 <GroupedList.Section
   headingLevel={2}
   header="Network"

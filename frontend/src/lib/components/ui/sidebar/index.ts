@@ -1,5 +1,4 @@
 import { useSidebar } from './context.svelte.js';
-import Content from './sidebar-content.svelte';
 import Footer from './sidebar-footer.svelte';
 import GroupContent from './sidebar-group-content.svelte';
 import Group from './sidebar-group.svelte';
@@ -13,7 +12,6 @@ import Trigger from './sidebar-trigger.svelte';
 import Root from './sidebar.svelte';
 
 export {
-  Content,
   Footer,
   Group,
   GroupContent,
@@ -26,7 +24,6 @@ export {
   Root,
   //
   Root as Sidebar,
-  Content as SidebarContent,
   Footer as SidebarFooter,
   Group as SidebarGroup,
   GroupContent as SidebarGroupContent,
