@@ -70,13 +70,20 @@ public class DecodedAudioDifferenceTests
     }
 
     [Theory]
-    [InlineData(0, false)]
-    [InlineData(0.6, true)]
-    public void A_quiet_passage_may_lose_detail_but_not_its_sound(double kept, bool same)
+    [InlineData(1, 0.6, true)]
+    [InlineData(1, 1.6, false)]
+    [InlineData(0.45, 0, false)]
+    [InlineData(0, 0, false)]
+    public void A_quiet_passage_may_lose_detail_but_not_its_sound(double volume, double detail, bool same)
     {
-        float[] WithQuietPassage(double volume) => Changed(5, 0.5, s => (float)(s * 0.06 * volume));
+        // Two tones close together, so that both keep the same share of their energy in the comparison.
+        double music = 0, other = 0;
+        float[] WithQuietPassage(double volume, double detail) => Changed(5, 0.5, _ => (float)(0.018
+            * (volume * Math.Sin(music += 2 * Math.PI * 600 / Rate) + detail * Math.Sin(other += 2 * Math.PI * 700 / Rate))));
+        var original = WithQuietPassage(1, 0);
+        music = 0;
 
-        var worst = DecodedAudioDifference.Worst(WithQuietPassage(1), WithQuietPassage(kept), Rate);
+        var worst = DecodedAudioDifference.Worst(original, WithQuietPassage(volume, detail), Rate);
 
         Assert.True(worst <= DecodedAudioDifference.Limit == same, $"{worst}");
     }

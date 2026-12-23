@@ -22,9 +22,11 @@ internal static class DecodedAudioDifference
     private const double AudibleShare = 0.001;
 
     // From 20 dB under it Opus keeps less detail: up to 0.43 of a stretch differed, against 0.12 in louder ones.
-    // Counted at this weight, half of a quiet stretch may differ, and a mute there still shows.
+    // Counted at this weight, half of a quiet stretch may differ, and a mute there still shows. An encoder keeps the
+    // energy though. Where less than this share of it is left, somebody turned it down, and it counts in full.
     private const double QuietShare = 0.01;
     private const double QuietWeight = 0.4;
+    private const double KeptEnergy = 0.4;
 
     /// <summary>
     /// Lines the two up, evens out their volume, and returns the share of the energy that differs in the 100 ms
@@ -81,8 +83,9 @@ internal static class DecodedAudioDifference
                 difference += (x - y) * (x - y);
             }
             var loudest = Math.Max(inA, inB);
+            var lostDetail = loudest < level * QuietShare && Math.Min(inA, inB) >= loudest * KeptEnergy;
             if (loudest > level * AudibleShare)
-                worst = Math.Max(worst, difference / loudest * (loudest < level * QuietShare ? QuietWeight : 1));
+                worst = Math.Max(worst, difference / loudest * (lostDetail ? QuietWeight : 1));
             if (last)
                 return worst;
         }
