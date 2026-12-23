@@ -10,6 +10,7 @@ import {
 import { canRequestMusic, isAdmin, isDemo } from '#lib/auth/capabilities.ts';
 import type { SessionUser } from '#lib/auth/session-types.ts';
 import type { EmptyStateAction } from '#lib/components/ui/empty-state/index.ts';
+import { offersMusicSources } from '#lib/native/ios-limits.ts';
 
 export type EmptyLibrarySurface = 'overview' | 'tracks' | 'albums' | 'artists';
 
@@ -55,6 +56,15 @@ export function emptyLibraryState(
 ): EmptyLibraryCopy {
   const title = SURFACE_TITLES[surface];
 
+  if (isDemo(user) && !offersMusicSources()) {
+    return {
+      title,
+      hint: 'This demo account is read-only. Open Pipeline to see how MusicHoarder works.',
+      action: { label: 'Open Pipeline', icon: Workflow, variant: 'default', href: '/pipeline' },
+      secondaryActions: []
+    };
+  }
+
   if (isDemo(user)) {
     return {
       title,
@@ -90,6 +100,15 @@ export function emptyLibraryState(
           variant: 'default',
           href: '/pipeline'
         };
+
+    if (!offersMusicSources()) {
+      return {
+        title,
+        hint: 'Scan your source folders to build your library.',
+        action,
+        secondaryActions: []
+      };
+    }
 
     const secondaryActions: EmptyStateAction[] = [
       {

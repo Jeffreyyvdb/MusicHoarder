@@ -58,6 +58,7 @@
   import { isAdmin, isDemo } from '#lib/auth/capabilities.ts';
   import { isBuiltSong } from '#lib/album-sections.ts';
   import { cn } from '#lib/utils.ts';
+  import { offersMusicSources } from '#lib/native/ios-limits.ts';
 
   type Props = { songId: number };
   const { songId }: Props = $props();
@@ -280,7 +281,7 @@
   let upgradeRequestError = $state<string | null>(null);
 
   $effect(() => {
-    if (!isOwner) return;
+    if (!isOwner || !offersMusicSources()) return;
     let cancelled = false;
     void soulseek
       .getStatus()

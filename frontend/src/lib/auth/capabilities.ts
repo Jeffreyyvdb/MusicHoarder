@@ -1,3 +1,4 @@
+import { offersMusicSources } from '#lib/native/ios-limits.ts';
 import type { Capability, SessionUser } from './session-types';
 
 /**
@@ -36,11 +37,14 @@ export function can(
   return (user.capabilities ?? []).includes(capability);
 }
 
-/** True when the person may request music: an admin, or a non-demo account holding DownloadMusic. */
+/**
+ * True when the person may request music here: an admin, or a non-demo account holding DownloadMusic,
+ * outside the iOS app (which offers no music sources to anyone, see `#lib/native/ios-limits`).
+ */
 export function canRequestMusic(
   user: Pick<SessionUser, 'role' | 'isAdmin' | 'capabilities'> | null | undefined
 ): boolean {
-  return !isDemo(user) && can(user, 'DownloadMusic');
+  return offersMusicSources() && !isDemo(user) && can(user, 'DownloadMusic');
 }
 
 /**

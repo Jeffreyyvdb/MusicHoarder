@@ -64,6 +64,7 @@
   import { isAdmin } from '#lib/auth/capabilities.ts';
   import { cn } from '#lib/utils.ts';
   import { DYNAMIC_TYPE_CHANGE, dynamicTypeScale } from '#lib/dynamic-type.ts';
+  import { offersMusicSources } from '#lib/native/ios-limits.ts';
 
   /**
    * Now Playing's content. One fixed frame whose MIDDLE swaps between modes — `player` (the art
@@ -167,7 +168,7 @@
     videoAvailability({
       playable: video.playable,
       settled: video.settled && video.songId === song.id,
-      canManage: online && isOwner
+      canManage: online && isOwner && offersMusicSources()
     })
   );
   // The reason a toggle is disabled, for its tooltip and accessible name.
@@ -571,7 +572,7 @@
     onEnhance={() => (aiConfirmOpen = true)}
     onManageVideo={() => (manageVideoOpen = true)}
     onAddToPlaylist={() => onAddToPlaylist?.()}
-    onReport={onReport ? () => onReport() : undefined}
+    onReport={onReport && offersMusicSources() ? () => onReport() : undefined}
     onHidePlayer={hidePlayer}
     class="focus-visible:ring-ring relative z-10 focus-visible:ring-2"
   />

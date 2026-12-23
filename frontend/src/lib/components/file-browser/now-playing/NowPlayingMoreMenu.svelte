@@ -31,6 +31,7 @@
   import PlaybackSpeedSubmenu from './PlaybackSpeedSubmenu.svelte';
   import VideoSubmenu from './VideoSubmenu.svelte';
   import { videoProblem, type SongVideo } from './song-video.svelte';
+  import { offersMusicSources } from '#lib/native/ios-limits.ts';
 
   /**
    * Now Playing's one ⋯ menu, top-right in every mode. Three groups, one level of submenus, and
@@ -120,7 +121,9 @@
   const problem = $derived(videoProblem(video.info, video.infoUnavailable));
   // Non-admins see the section only when there is a record to say something about.
   // Offline, only a cached playable video has local controls to show.
-  const showVideoMenu = $derived(online ? isOwner || video.info !== null : video.playable);
+  const showVideoMenu = $derived(
+    online ? (isOwner && offersMusicSources()) || video.info !== null : video.playable
+  );
   // Only a download can be reported and removed (see TrackRowMenu).
   const canReport = $derived(
     online && isOwner && song.originKind === 'Downloaded' && onReport != null

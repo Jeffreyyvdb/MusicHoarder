@@ -52,6 +52,7 @@
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import type { LyricsStatus } from '#lib/types.ts';
+  import { offersMusicSources } from '#lib/native/ios-limits.ts';
 
   /**
    * Now Playing's Info mode: Details for everyone, plus Fingerprint and Enrichment for admins
@@ -234,7 +235,8 @@
   let upgradeError = $state<string | null>(null);
 
   $effect(() => {
-    if (!isOwner) return; // owner-only endpoint; don't even probe for friends/demo
+    // owner-only endpoint; don't even probe for friends/demo
+    if (!isOwner || !offersMusicSources()) return;
     let cancelled = false;
     void soulseek
       .getStatus()

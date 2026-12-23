@@ -1,5 +1,6 @@
 import { catalogFullUrl } from '#lib/media-urls.ts';
 import { isCatalogId } from '#lib/catalog-song.ts';
+import { offersMusicSources } from '#lib/native/ios-limits.ts';
 import type { QueuedBlock } from '#lib/player-queue.ts';
 import { isShuffleScope, type ShuffleScope } from '#lib/shuffle-prefs.ts';
 import type { PlayerSong, RepeatMode } from '#lib/stores/player.svelte.ts';
@@ -340,7 +341,8 @@ function parseSong(entry: unknown): PlayerSong | null {
 function catalogField(entry: Record<string, unknown>): { catalogId?: string } | null {
   const id = entry.catalogId;
   if (id === undefined) return {};
-  if (!isCatalogId(id)) return null;
+  // The iOS app does not stream from the catalog, so a queue holding such a song is not restored.
+  if (!offersMusicSources() || !isCatalogId(id)) return null;
   if (entry.id !== -Number(id) || entry.streamUrl !== catalogFullUrl(id)) return null;
   return { catalogId: id };
 }
