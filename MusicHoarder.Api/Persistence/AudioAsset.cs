@@ -48,6 +48,12 @@ public class AudioAsset
     /// <summary>The last time a song was linked to this asset.</summary>
     public DateTime LastReferencedAtUtc { get; set; }
 
+    /// <summary>
+    /// When a song left this file for a better copy of the same recording. The file stays on disk, and the
+    /// scanner does not index it as a new song. Null again once a song or a download uses the file.
+    /// </summary>
+    public DateTime? SupersededAtUtc { get; set; }
+
     /// <summary>When the file was deleted on purpose. The row stays.</summary>
     public DateTime? PurgedAtUtc { get; set; }
 }

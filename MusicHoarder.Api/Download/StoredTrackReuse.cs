@@ -148,13 +148,13 @@ public sealed class StoredTrackReuse(
         return (settled, added.Count);
     }
 
-    private string PathOf(StoredTrack track) => assetRegistry.ContentPath(track.Sha256, track.Container);
+    internal string PathOf(StoredTrack track) => assetRegistry.ContentPath(track.Sha256, track.Container);
 
     /// <summary>
     /// Makes sure the content store has the file, published or parked. A copy whose bytes are no longer the
     /// asset's is dropped, so a file changed outside the app is never handed on.
     /// </summary>
-    private async Task<bool> EnsureStoredAsync(StoredTrack track, CancellationToken ct)
+    internal async Task<bool> EnsureStoredAsync(StoredTrack track, CancellationToken ct)
     {
         var path = PathOf(track);
         if (File.Exists(path))
@@ -188,7 +188,7 @@ public sealed class StoredTrackReuse(
     /// Whether the stored file itself carries a cover. The other library's song may owe its cover to an image
     /// in its own album folder.
     /// </summary>
-    private static bool HasEmbeddedCover(string path, string container)
+    internal static bool HasEmbeddedCover(string path, string container)
     {
         try
         {

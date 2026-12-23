@@ -208,6 +208,24 @@ public class IndexService(
             }
         }
 
+        // A song left these files for a better copy of the same recording. They stay on disk for whoever else
+        // plays them, and a song that already has one keeps it; only a new song is not made from them.
+        if (newFilePaths.Count + unsettledNewPaths.Count > 0)
+        {
+            var superseded = (await dbContext.AudioAssets
+                    .Where(a => a.SupersededAtUtc != null && a.PurgedAtUtc == null && a.StoragePath.StartsWith(rootPrefix))
+                    .Select(a => a.StoragePath)
+                    .ToListAsync(cancellationToken))
+                .ToHashSet(StringComparer.Ordinal);
+            if (superseded.Count > 0)
+            {
+                bool IsSuperseded(string file) => superseded.Contains(file.Replace('\\', '/'));
+                filesToProcess.RemoveAll(file => newFilePaths.Contains(file) && IsSuperseded(file));
+                newFilePaths.RemoveWhere(IsSuperseded);
+                unsettledNewPaths.RemoveWhere(IsSuperseded);
+            }
+        }
+
         // In hosted storage a content-store file becomes a song only once its asset is saved, which
         // happens in the save that records whose download it is. A file without one is a download that
         // died between moving into the store and that save; indexing it would hand it to the library

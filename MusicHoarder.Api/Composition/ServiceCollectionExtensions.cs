@@ -468,6 +468,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<QualityUpgradeService>();
         services.AddScoped<UpgradeMergeService>();
         services.AddScoped<AutomaticUpgradeSweep>();
+        services.AddScoped<SharedUpgradeSweep>();
         services.AddHostedService<QualityUpgradeBackgroundService>();
 
         // Instance sync (receive side): ingest applies pushed tracks; the endpoint filter is the
