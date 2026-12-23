@@ -817,83 +817,6 @@ function collectBareSvgAriaLabels(node, lucideNames, lucideNamespaces, found) {
   return found;
 }
 
-const INPUT_BORDER_OVERRIDE_COMPONENTS = new Set(['Input', 'Textarea']);
-const LOW_CONTRAST_INPUT_BORDER_TOKEN = /^(?:(?:dark|light):)?border-(?:transparent|border)$/;
-const TRANSLUCENT_OPTION_RING_TOKEN = /(?:^|:)ring-primary\/[\d[]/;
-
-export const inputBorderOverrideMessage =
-  'Do not override `<Input>` or `<Textarea>` borders with `border-transparent` or `border-border` (WCAG 2.2 SC 1.4.11). Keep the primitive default `border-control-border` (>= 3:1 contrast against light and dark surfaces).';
-
-export const lowContrastOptionFocusMessage =
-  'Interactive `role="option"` elements must not use translucent focus rings (`ring-primary/...`) or `focus-visible:ring-2` without `focus-visible:ring-ring` or `focus-ring` (WCAG 2.2 SC 1.4.11 / SC 2.4.7). Use the shared `focus-ring` utility.';
-
-/**
- * Adds [start offset, message] for each `<Input>` or `<Textarea>` call site that passes resting
- * `border-transparent` or `border-border` in its `class` attribute.
- */
-function collectInputBorderOverrides(node, found) {
-  if (Array.isArray(node)) {
-    for (const child of node) collectInputBorderOverrides(child, found);
-    return found;
-  }
-  if (!node || typeof node !== 'object') return found;
-  if (node.type === 'Component' && INPUT_BORDER_OVERRIDE_COMPONENTS.has(node.name)) {
-    const info = getElementClassInfo(node);
-    if (
-      info &&
-      info.tokens.some((token) => LOW_CONTRAST_INPUT_BORDER_TOKEN.test(stripImportant(token)))
-    ) {
-      found.push([node.start, `local(no-input-border-override): ${inputBorderOverrideMessage}`]);
-    }
-  }
-  for (const [key, child] of Object.entries(node)) {
-    if (key === 'metadata' || key === 'parent') continue;
-    collectInputBorderOverrides(child, found);
-  }
-  return found;
-}
-
-/**
- * Adds [start offset, message] for each interactive `role="option"` element that uses translucent
- * `ring-primary/...` classes or `focus-visible:ring-2` without `focus-visible:ring-ring` or
- * `focus-ring`.
- */
-function collectLowContrastOptionFocus(node, found) {
-  if (Array.isArray(node)) {
-    for (const child of node) collectLowContrastOptionFocus(child, found);
-    return found;
-  }
-  if (!node || typeof node !== 'object') return found;
-  if (
-    (node.type === 'RegularElement' || node.type === 'Component') &&
-    staticAttributeValue(node, 'role') === 'option'
-  ) {
-    const info = getElementClassInfo(node);
-    if (info) {
-      const normalized = info.tokens.map(stripImportant);
-      const hasTranslucentRing = normalized.some((token) =>
-        TRANSLUCENT_OPTION_RING_TOKEN.test(token)
-      );
-      const hasBareFocusVisibleRing2 =
-        normalized.includes('focus-visible:ring-2') &&
-        !normalized.includes('focus-visible:ring-ring') &&
-        !normalized.includes('focus-ring') &&
-        !normalized.includes('focus-ring-inset');
-      if (hasTranslucentRing || hasBareFocusVisibleRing2) {
-        found.push([
-          node.start,
-          `local(no-low-contrast-option-focus): ${lowContrastOptionFocusMessage}`
-        ]);
-      }
-    }
-  }
-  for (const [key, child] of Object.entries(node)) {
-    if (key === 'metadata' || key === 'parent') continue;
-    collectLowContrastOptionFocus(child, found);
-  }
-  return found;
-}
-
 export const staticButtonAriaLabelMessage =
   'Do not set a fixed literal `aria-label` on a button that renders visible text children unless the `aria-label` includes the visible text (WCAG 2.2 SC 2.5.3 Label in Name, Failure F96). Compute `aria-label` with a shared helper that starts with the visible label text (Technique G208), or omit `aria-label` when the visible text already names the button.';
 
@@ -1035,6 +958,83 @@ function collectStaticButtonAriaLabels(node, found) {
   for (const [key, child] of Object.entries(node)) {
     if (key === 'metadata' || key === 'parent') continue;
     collectStaticButtonAriaLabels(child, found);
+  }
+  return found;
+}
+
+const INPUT_BORDER_OVERRIDE_COMPONENTS = new Set(['Input', 'Textarea']);
+const LOW_CONTRAST_INPUT_BORDER_TOKEN = /^(?:(?:dark|light):)?border-(?:transparent|border)$/;
+const TRANSLUCENT_OPTION_RING_TOKEN = /(?:^|:)ring-primary\/[\d[]/;
+
+export const inputBorderOverrideMessage =
+  'Do not override `<Input>` or `<Textarea>` borders with `border-transparent` or `border-border` (WCAG 2.2 SC 1.4.11). Keep the primitive default `border-control-border` (>= 3:1 contrast against light and dark surfaces).';
+
+export const lowContrastOptionFocusMessage =
+  'Interactive `role="option"` elements must not use translucent focus rings (`ring-primary/...`) or `focus-visible:ring-2` without `focus-visible:ring-ring` or `focus-ring` (WCAG 2.2 SC 1.4.11 / SC 2.4.7). Use the shared `focus-ring` utility.';
+
+/**
+ * Adds [start offset, message] for each `<Input>` or `<Textarea>` call site that passes resting
+ * `border-transparent` or `border-border` in its `class` attribute.
+ */
+function collectInputBorderOverrides(node, found) {
+  if (Array.isArray(node)) {
+    for (const child of node) collectInputBorderOverrides(child, found);
+    return found;
+  }
+  if (!node || typeof node !== 'object') return found;
+  if (node.type === 'Component' && INPUT_BORDER_OVERRIDE_COMPONENTS.has(node.name)) {
+    const info = getElementClassInfo(node);
+    if (
+      info &&
+      info.tokens.some((token) => LOW_CONTRAST_INPUT_BORDER_TOKEN.test(stripImportant(token)))
+    ) {
+      found.push([node.start, `local(no-input-border-override): ${inputBorderOverrideMessage}`]);
+    }
+  }
+  for (const [key, child] of Object.entries(node)) {
+    if (key === 'metadata' || key === 'parent') continue;
+    collectInputBorderOverrides(child, found);
+  }
+  return found;
+}
+
+/**
+ * Adds [start offset, message] for each interactive `role="option"` element that uses translucent
+ * `ring-primary/...` classes or `focus-visible:ring-2` without `focus-visible:ring-ring` or
+ * `focus-ring`.
+ */
+function collectLowContrastOptionFocus(node, found) {
+  if (Array.isArray(node)) {
+    for (const child of node) collectLowContrastOptionFocus(child, found);
+    return found;
+  }
+  if (!node || typeof node !== 'object') return found;
+  if (
+    (node.type === 'RegularElement' || node.type === 'Component') &&
+    staticAttributeValue(node, 'role') === 'option'
+  ) {
+    const info = getElementClassInfo(node);
+    if (info) {
+      const normalized = info.tokens.map(stripImportant);
+      const hasTranslucentRing = normalized.some((token) =>
+        TRANSLUCENT_OPTION_RING_TOKEN.test(token)
+      );
+      const hasBareFocusVisibleRing2 =
+        normalized.includes('focus-visible:ring-2') &&
+        !normalized.includes('focus-visible:ring-ring') &&
+        !normalized.includes('focus-ring') &&
+        !normalized.includes('focus-ring-inset');
+      if (hasTranslucentRing || hasBareFocusVisibleRing2) {
+        found.push([
+          node.start,
+          `local(no-low-contrast-option-focus): ${lowContrastOptionFocusMessage}`
+        ]);
+      }
+    }
+  }
+  for (const [key, child] of Object.entries(node)) {
+    if (key === 'metadata' || key === 'parent') continue;
+    collectLowContrastOptionFocus(child, found);
   }
   return found;
 }

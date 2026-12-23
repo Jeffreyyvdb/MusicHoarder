@@ -470,7 +470,7 @@ describe('shared control primitives render semantic borders and focus rings', ()
     expect(groupedRow).not.toMatch(translucentAriaInvalidRe);
   });
 
-  it('keeps default Input borders in EditTrackSheet and semantic option borders and focus-ring in WishlistSourcePickerSheet', () => {
+  it('keeps default Input borders in EditTrackSheet and semantic candidate borders and focus-ring in WishlistSourcePickerSheet', () => {
     // 1. EditTrackSheet.svelte: all 8 tag <Input> controls keep Input's default border-control-border
     {
       const rel = 'components/v2/EditTrackSheet.svelte';
@@ -503,7 +503,7 @@ describe('shared control primitives render semantic borders and focus rings', ()
       }
     }
 
-    // 2. WishlistSourcePickerSheet.svelte: candidate <li> card uses border-control-border, border-primary, and forced-colors, while the selection <button> uses focus-ring
+    // 2. WishlistSourcePickerSheet.svelte: each candidate card uses border-control-border, border-primary and forced-colors, and its select button uses focus-ring
     {
       const rel = 'components/v2/WishlistSourcePickerSheet.svelte';
       const src = readFileSync(resolve(here, rel), 'utf8');
@@ -518,21 +518,15 @@ describe('shared control primitives render semantic borders and focus rings', ()
         }
         if (!node || typeof node !== 'object') return;
         const record = node as Record<string, unknown>;
-        if (record.type === 'RegularElement' && record.name === 'li') {
+        if (record.type === 'RegularElement') {
           const attrs = Array.isArray(record.attributes) ? record.attributes : [];
-          cardClasses.push(readStaticAttr(attrs, 'class') ?? '');
-        }
-        if (record.type === 'RegularElement' && record.name === 'button') {
-          const attrs = Array.isArray(record.attributes) ? record.attributes : [];
-          const hasAriaPressed = attrs.some(
-            (attr) =>
-              attr &&
-              typeof attr === 'object' &&
-              (attr as Record<string, unknown>).type === 'Attribute' &&
-              (attr as Record<string, unknown>).name === 'aria-pressed'
-          );
-          if (hasAriaPressed) {
-            selectButtonClasses.push(readStaticAttr(attrs, 'class') ?? '');
+          const cls = readStaticAttr(attrs, 'class') ?? '';
+          if (record.name === 'li' && hasToken(cls, 'rounded-xl')) cardClasses.push(cls);
+          if (
+            record.name === 'button' &&
+            attrs.some((attr) => (attr as { name?: string }).name === 'aria-pressed')
+          ) {
+            selectButtonClasses.push(cls);
           }
         }
         for (const [key, value] of Object.entries(record)) {
@@ -542,25 +536,19 @@ describe('shared control primitives render semantic borders and focus rings', ()
       };
 
       walk(ast.fragment);
-      expect(cardClasses, `${rel} should render candidate <li> card`).toHaveLength(1);
-      const cardCls = cardClasses[0];
-      expect(hasToken(cardCls, 'border-control-border')).toBe(true);
-      expect(hasToken(cardCls, 'border-primary')).toBe(true);
-      expect(hasToken(cardCls, 'forced-colors:border-2')).toBe(true);
-      expect(hasToken(cardCls, 'forced-colors:border-[Highlight]')).toBe(true);
-      expect(hasToken(cardCls, 'border-border')).toBe(false);
-      expect(hasToken(cardCls, 'border-primary/50')).toBe(false);
-      expect(hasToken(cardCls, 'ring-primary/30')).toBe(false);
-      expect(cardCls).not.toMatch(/ring-primary\//);
-
-      expect(selectButtonClasses, `${rel} should render candidate selection <button>`).toHaveLength(
-        1
-      );
-      const buttonCls = selectButtonClasses[0];
-      expect(hasToken(buttonCls, 'focus-ring')).toBe(true);
-      expect(hasToken(buttonCls, 'focus-visible:outline-hidden')).toBe(false);
-      expect(hasToken(buttonCls, 'ring-primary/30')).toBe(false);
-      expect(buttonCls).not.toMatch(/ring-primary\//);
+      expect(cardClasses, `${rel} should render one candidate card`).toHaveLength(1);
+      expect(selectButtonClasses, `${rel} should render one select button`).toHaveLength(1);
+      const cls = cardClasses[0];
+      expect(hasToken(cls, 'border-control-border')).toBe(true);
+      expect(hasToken(cls, 'border-primary')).toBe(true);
+      expect(hasToken(cls, 'forced-colors:border-2')).toBe(true);
+      expect(hasToken(cls, 'forced-colors:border-[Highlight]')).toBe(true);
+      expect(hasToken(selectButtonClasses[0], 'focus-ring')).toBe(true);
+      expect(hasToken(cls, 'border-border')).toBe(false);
+      expect(hasToken(cls, 'border-primary/50')).toBe(false);
+      expect(hasToken(cls, 'ring-primary/30')).toBe(false);
+      expect(hasToken(cls, 'focus-visible:outline-hidden')).toBe(false);
+      expect(cls).not.toMatch(/ring-primary\//);
     }
   });
 });

@@ -835,6 +835,41 @@ describe('no-bare-svg-aria-label in .svelte markup', () => {
   });
 });
 
+describe('no-static-button-aria-label in .svelte markup', () => {
+  it('flags buttons with a fixed literal aria-label that omits or cannot track visible text children', () => {
+    const source = [
+      '<button type="button" aria-label="Sort tracks">Custom order</button>',
+      '<Button aria-label="Sort tracks"><span>{label}</span></Button>',
+      '<button type="button" aria-label={"Toggle playback"}>{#if playing}Pause{:else}Play{/if}</button>',
+      '<Button {...props} aria-label="Sort tracks"><ArrowUpDown aria-hidden="true" /><span>{sortLabel}</span></Button>'
+    ].join('\n');
+
+    const problems = checkSvelteMarkup('ButtonLabels.svelte', source);
+    expect(problems.map((p) => p.split(': ').slice(0, 2).join(': '))).toEqual([
+      'ButtonLabels.svelte:1:23: local(no-static-button-aria-label)',
+      'ButtonLabels.svelte:2:9: local(no-static-button-aria-label)',
+      'ButtonLabels.svelte:3:23: local(no-static-button-aria-label)',
+      'ButtonLabels.svelte:4:20: local(no-static-button-aria-label)'
+    ]);
+    expect(problems.every((p) => p.includes('2.5.3'))).toBe(true);
+  });
+
+  it('allows icon-only buttons, symbol-only buttons, dynamic aria-labels, and matching static labels', () => {
+    const source = [
+      '<button type="button" aria-label="Close">×</button>',
+      '<Button aria-label="Keyboard shortcuts">?</Button>',
+      '<Button aria-label="New playlist"><Plus aria-hidden="true" /></Button>',
+      '<Button aria-label="Import M3U"><FileUp aria-hidden="true" /><span class="hidden sm:inline">Import M3U</span></Button>',
+      '<Button aria-label="Search everywhere"><Search /><span>Search</span><kbd>{shortcutHint}</kbd></Button>',
+      '<button type="button" aria-label="Play"><span aria-hidden="true">1×</span><span class="sr-only">Play</span></button>',
+      '<button type="button" aria-label={formatSpeedTriggerAriaLabel(rate)}>{rate}×</button>',
+      '<Button {...props} aria-label={formatPlaylistSortAriaLabel(sortKey, sortDir)}><span>{sortLabel}</span></Button>'
+    ].join('\n');
+
+    expect(checkSvelteMarkup('ValidButtons.svelte', source)).toEqual([]);
+  });
+});
+
 describe('no-input-border-override in .svelte markup', () => {
   it('flags Input and Textarea call sites that pass border-transparent or border-border', () => {
     const source = [
@@ -891,40 +926,5 @@ describe('no-low-contrast-option-focus in .svelte markup', () => {
     ].join('\n');
 
     expect(checkSvelteMarkup('ValidOptions.svelte', source)).toEqual([]);
-  });
-});
-
-describe('no-static-button-aria-label in .svelte markup', () => {
-  it('flags buttons with a fixed literal aria-label that omits or cannot track visible text children', () => {
-    const source = [
-      '<button type="button" aria-label="Sort tracks">Custom order</button>',
-      '<Button aria-label="Sort tracks"><span>{label}</span></Button>',
-      '<button type="button" aria-label={"Toggle playback"}>{#if playing}Pause{:else}Play{/if}</button>',
-      '<Button {...props} aria-label="Sort tracks"><ArrowUpDown aria-hidden="true" /><span>{sortLabel}</span></Button>'
-    ].join('\n');
-
-    const problems = checkSvelteMarkup('ButtonLabels.svelte', source);
-    expect(problems.map((p) => p.split(': ').slice(0, 2).join(': '))).toEqual([
-      'ButtonLabels.svelte:1:23: local(no-static-button-aria-label)',
-      'ButtonLabels.svelte:2:9: local(no-static-button-aria-label)',
-      'ButtonLabels.svelte:3:23: local(no-static-button-aria-label)',
-      'ButtonLabels.svelte:4:20: local(no-static-button-aria-label)'
-    ]);
-    expect(problems.every((p) => p.includes('2.5.3'))).toBe(true);
-  });
-
-  it('allows icon-only buttons, symbol-only buttons, dynamic aria-labels, and matching static labels', () => {
-    const source = [
-      '<button type="button" aria-label="Close">×</button>',
-      '<Button aria-label="Keyboard shortcuts">?</Button>',
-      '<Button aria-label="New playlist"><Plus aria-hidden="true" /></Button>',
-      '<Button aria-label="Import M3U"><FileUp aria-hidden="true" /><span class="hidden sm:inline">Import M3U</span></Button>',
-      '<Button aria-label="Search everywhere"><Search /><span>Search</span><kbd>{shortcutHint}</kbd></Button>',
-      '<button type="button" aria-label="Play"><span aria-hidden="true">1×</span><span class="sr-only">Play</span></button>',
-      '<button type="button" aria-label={formatSpeedTriggerAriaLabel(rate)}>{rate}×</button>',
-      '<Button {...props} aria-label={formatPlaylistSortAriaLabel(sortKey, sortDir)}><span>{sortLabel}</span></Button>'
-    ].join('\n');
-
-    expect(checkSvelteMarkup('ValidButtons.svelte', source)).toEqual([]);
   });
 });
