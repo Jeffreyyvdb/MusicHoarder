@@ -26,15 +26,14 @@
 
 import { toast } from 'svelte-sonner';
 import { browser } from '$app/env';
+import { ApiError } from '#lib/api/core.ts';
 import {
-  ApiError,
   fetchPlayback,
-  getSongStreamUrl,
   openPlaybackStream,
   reportPlaybackState,
-  sendPlaybackCommand,
-  toPlayerSong
-} from '#lib/api-client.ts';
+  sendPlaybackCommand
+} from '#lib/api/playback-sync.ts';
+import { getSongStreamUrl, toPlayerSong } from '#lib/media-urls.ts';
 import { isCatalogSong } from '#lib/catalog-song.ts';
 import { isDemo } from '#lib/auth/capabilities.ts';
 import type { SessionUser } from '#lib/auth/session-types.ts';

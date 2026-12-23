@@ -92,8 +92,8 @@ function makeLibrary(count: number): {
 
 const dataset = makeLibrary(SONG_COUNT);
 
-vi.mock('#lib/api-client.ts', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('#lib/api-client.ts')>()),
+vi.mock('#lib/api/songs.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('#lib/api/songs.ts')>()),
   currentGrantors: () => [],
   fetchAlbums: vi.fn(async () => dataset.albums),
   fetchAlbumsIfChanged: vi.fn(async () => ({
@@ -106,9 +106,15 @@ vi.mock('#lib/api-client.ts', async (importOriginal) => ({
     data: dataset.songs,
     etag: '"s1"'
   })),
-  fetchPlaylists: vi.fn(async () => ({ playlists: dataset.playlists, canExport: true })),
   likeSong: vi.fn(async (id: number) => ({ id, likedAtUtc: '2026-09-24T10:00:00Z' })),
-  unlikeSong: vi.fn(async (id: number) => ({ id, likedAtUtc: null })),
+  unlikeSong: vi.fn(async (id: number) => ({ id, likedAtUtc: null }))
+}));
+vi.mock('#lib/api/playlists.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('#lib/api/playlists.ts')>()),
+  fetchPlaylists: vi.fn(async () => ({ playlists: dataset.playlists, canExport: true }))
+}));
+vi.mock('#lib/api/overview.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('#lib/api/overview.ts')>()),
   openProgressStream: () => () => {}
 }));
 

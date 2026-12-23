@@ -6,7 +6,7 @@
  * - Applies the active interval as a visibility-return cooldown so rapid tab switches do not
  *   fire back-to-back requests.
  */
-import { fetchLibraryAvailability, type LibraryAvailability } from '#lib/api-client.ts';
+import { fetchLibraryAvailability, type LibraryAvailability } from '#lib/api/overview.ts';
 import { poll } from '#lib/poll.ts';
 
 export const LIBRARY_AVAILABILITY_DEFAULT_MS = 30_000;

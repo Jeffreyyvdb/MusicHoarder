@@ -7,15 +7,18 @@ const likeSong = vi.fn();
 const unlikeSong = vi.fn();
 let onSnapshot: ((snapshot: { built: number; isComplete: boolean }) => void) | null = null;
 
-vi.mock('#lib/api-client.ts', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('#lib/api-client.ts')>()),
+vi.mock('#lib/api/songs.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('#lib/api/songs.ts')>()),
   currentGrantors: () => [],
   fetchAlbums: vi.fn(async () => []),
   fetchAlbumsIfChanged: (...args: unknown[]) => fetchAlbumsIfChanged(...args),
   fetchSongsIfChanged: (...args: unknown[]) => fetchSongsIfChanged(...args),
   hydrateAlbums: (dtos: unknown[]) => dtos,
   likeSong: (id: number) => likeSong(id),
-  unlikeSong: (id: number) => unlikeSong(id),
+  unlikeSong: (id: number) => unlikeSong(id)
+}));
+vi.mock('#lib/api/overview.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('#lib/api/overview.ts')>()),
   openProgressStream: (next: typeof onSnapshot) => {
     onSnapshot = next;
     return () => {};

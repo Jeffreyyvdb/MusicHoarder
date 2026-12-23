@@ -18,16 +18,19 @@ const closeStream = vi.fn();
 const openProgressStream = vi.fn(() => closeStream);
 // The network calls are stubbed; the pure helpers (the filters and grouping behind the store's
 // shared cuts) stay real.
-vi.mock('#lib/api-client.ts', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('#lib/api-client.ts')>()),
+vi.mock('#lib/api/songs.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('#lib/api/songs.ts')>()),
   currentGrantors: () => [],
   fetchAlbums: (...args: unknown[]) => fetchAlbums(...args),
   fetchAlbumsIfChanged: (...args: unknown[]) => fetchAlbumsIfChanged(...args),
   fetchSongsIfChanged: (...args: unknown[]) => fetchSongsIfChanged(...args),
   hydrateAlbums: (dtos: unknown[]) => dtos,
   likeSong: (id: number) => likeSong(id),
-  openProgressStream: () => openProgressStream(),
   unlikeSong: vi.fn()
+}));
+vi.mock('#lib/api/overview.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('#lib/api/overview.ts')>()),
+  openProgressStream: () => openProgressStream()
 }));
 
 beforeEach(() => {

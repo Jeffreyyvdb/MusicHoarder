@@ -9,7 +9,7 @@
  * so notifications read as unsupported.
  */
 
-import { fetchPushConfig, removePushDevice, savePushDevice } from '#lib/api-client.ts';
+import { fetchPushConfig, removePushDevice, savePushDevice } from '#lib/api/push.ts';
 import type { PushChannel, PushState } from '#lib/push/channel.ts';
 import { appPathname, hasMethod, nativePlugin, type NativePlugin } from './shell.ts';
 
