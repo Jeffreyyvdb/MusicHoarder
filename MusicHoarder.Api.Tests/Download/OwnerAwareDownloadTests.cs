@@ -1347,7 +1347,7 @@ public sealed class OwnerAwareDownloadTests : IDisposable
             NullLogger<WishlistDownloadProcessor>.Instance);
 
     /// <summary>The scan the worker and the auto-scan run over the download folder, reading real tags.</summary>
-    private static IndexService Index(MusicHoarderDbContext db, IOptions<MusicEnricherOptions> options)
+    internal static IndexService Index(MusicHoarderDbContext db, IOptions<MusicEnricherOptions> options)
         => new(
             new FileScanner(new FileSystem(), new NoFpcalc(), NullLogger<FileScanner>.Instance),
             db,

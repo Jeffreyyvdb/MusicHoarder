@@ -16,7 +16,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261222181146_AddSongReplayGainFields";
+    public override string LastMigrationId => "20261223120431_AddSharedUpgradeRecords";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -566,6 +566,9 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("text");
 
+                b.Property<DateTime?>("SupersededAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
                 b.HasKey("Id");
 
                 b.HasIndex("Sha256")
@@ -574,6 +577,33 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("StoragePath");
 
                 b.ToTable("AudioAssets");
+            });
+
+        modelBuilder.Entity("MusicHoarder.Api.Persistence.AudioAssetComparison", b =>
+            {
+                b.Property<int>("LowAssetId")
+                    .HasColumnType("integer");
+
+                b.Property<int>("HighAssetId")
+                    .HasColumnType("integer");
+
+                b.Property<DateTime>("ComparedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<int>("ExtraFrames")
+                    .HasColumnType("integer");
+
+                b.Property<double>("Similarity")
+                    .HasColumnType("double precision");
+
+                b.Property<double>("WorstStretch")
+                    .HasColumnType("double precision");
+
+                b.HasKey("LowAssetId", "HighAssetId");
+
+                b.HasIndex("HighAssetId");
+
+                b.ToTable("AudioAssetComparisons");
             });
 
         modelBuilder.Entity("MusicHoarder.Api.Persistence.CanonicalAlbum", b =>
@@ -3965,6 +3995,21 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
 
                 b.Navigation("CanonicalAlbum");
+            });
+
+        modelBuilder.Entity("MusicHoarder.Api.Persistence.AudioAssetComparison", b =>
+            {
+                b.HasOne("MusicHoarder.Api.Persistence.AudioAsset", null)
+                    .WithMany()
+                    .HasForeignKey("HighAssetId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("MusicHoarder.Api.Persistence.AudioAsset", null)
+                    .WithMany()
+                    .HasForeignKey("LowAssetId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("MusicHoarder.Api.Persistence.CanonicalAlbumQualityGrade", b =>
