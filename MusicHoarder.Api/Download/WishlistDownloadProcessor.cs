@@ -143,6 +143,9 @@ public class WishlistDownloadProcessor(
         foreach (var (item, songId) in owned)
         {
             item.Status = WishlistItemStatus.SkippedOwned;
+            // Somebody picked the provider of an earlier download that is gone, not of this song.
+            if (item.DownloadedSongId != songId && item.DownloadedFilePath is null)
+                item.DownloadedFromPickedProvider = false;
             item.DownloadedSongId = songId;
             item.UpdatedAtUtc = now;
             progressTracker.IncrementSkipped();
@@ -816,6 +819,8 @@ public class WishlistDownloadProcessor(
             item.DownloadedSourceId = Truncate(result.SourceId, 128);
             item.LastError = null;
             item.ProviderAttemptsJson = null;
+            item.DownloadedFromPickedProvider = item.PreferredDownloadProvider is { } picked
+                && picked.Equals(item.DownloadProvider, StringComparison.OrdinalIgnoreCase);
             item.PreferredDownloadProvider = null;
             // Delivered by a provider behind one that was down: remember which, so the upgrade
             // sweep offers this song to the preferred provider once it is reachable again.
@@ -842,6 +847,8 @@ public class WishlistDownloadProcessor(
             item.DownloadedSourceId = Truncate(result.SourceId, 128);
             item.LastError = null;
             item.ProviderAttemptsJson = null;
+            item.DownloadedFromPickedProvider = item.PreferredDownloadProvider is { } picked
+                && picked.Equals(item.DownloadProvider, StringComparison.OrdinalIgnoreCase);
             item.PreferredDownloadProvider = null;
             if (unavailableProvider is not null)
                 item.FallbackFromProvider = unavailableProvider;

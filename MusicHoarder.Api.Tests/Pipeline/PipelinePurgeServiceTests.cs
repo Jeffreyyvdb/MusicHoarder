@@ -477,9 +477,10 @@ public class PipelinePurgeServiceTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_stored_file_two_batches_share_stays_until_the_last_song_on_it_is_reset(bool stopped)
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task A_stored_file_two_batches_share_stays_until_the_last_song_on_it_is_reset(bool stopped, bool firstSongsCopy)
     {
         await using var db = CreateDbContext();
         var asset = new AudioAsset { Sha256 = "a", StoragePath = "/dest/Artist/Album/0.mp3", SizeBytes = 1, Container = "mp3" };
@@ -487,8 +488,8 @@ public class PipelinePurgeServiceTests
         for (var i = 0; i < 250; i++)
         {
             var song = CreateEnrichedSong($"/src/{i}.mp3");
-            // The last song plays the first one's library copy when stopped, and the other way round when not.
-            song.MarkBuildDone($"/dest/Artist/Album/{(stopped ? i : 249 - i)}.mp3");
+            // The last song plays the first one's library copy, or the other way round.
+            song.MarkBuildDone($"/dest/Artist/Album/{(firstSongsCopy ? i : 249 - i)}.mp3");
             if (i is 0 or 249)
                 song.AudioAsset = asset;
             db.Songs.Add(song);
