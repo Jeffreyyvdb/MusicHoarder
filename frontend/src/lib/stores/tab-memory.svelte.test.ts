@@ -160,6 +160,26 @@ describe('tabMemory', () => {
     }
   });
 
+  it('lights the tapped tab and lets it paint before it navigates', async () => {
+    const frames: (() => void)[] = [];
+    vi.stubGlobal('requestAnimationFrame', (fn: () => void) => frames.push(fn));
+    const memory = await load();
+    memory.record({ type: 'enter', from: null, to: u('/overview') }, admin);
+
+    const toLibrary = memory.select(tab('library'), u('/overview'), admin);
+    expect(memory.activeTabId).toBe('library');
+    expect(goto).not.toHaveBeenCalled();
+
+    // A second tap before the first one navigated wins, and the first never navigates.
+    const toHome = memory.select(tab('home'), u('/overview'), admin);
+    // Two frames each: the one that paints the highlight, and the one that proves it was painted.
+    for (const frame of frames.splice(0)) frame();
+    expect(goto).not.toHaveBeenCalled();
+    for (const frame of frames.splice(0)) frame();
+    await Promise.all([toLibrary, toHome]);
+    expect(goto.mock.calls.map(([url]) => url)).toEqual(['/overview']);
+  });
+
   it('replaces instead of popping across tabs', async () => {
     const memory = await load();
     memory.record({ type: 'enter', from: null, to: u('/overview') }, admin);
@@ -333,7 +353,8 @@ describe('tabMemory', () => {
     nav(memory, admin, 'goto', '/discover');
     await memory.select(tab('home'), u('/discover'), admin);
     expect(goto).toHaveBeenLastCalledWith('/library?album=a');
-    rafs.shift()?.(0);
+    // The first frame is the wait for the tab's highlight to paint; the restore comes after it.
+    for (const raf of rafs.splice(0)) raf(0);
     expect(scroller.scrollTop).toBe(812);
   });
 });
