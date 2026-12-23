@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using MusicHoarder.Api.Artists;
 using MusicHoarder.Api.Notifications;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Tests.Auth;
@@ -153,7 +154,7 @@ public class PushDispatcherTests
         {
             var dispatcher = TestPush.Dispatcher(db, apns: apns, apnsConfigured: false);
             Assert.Equal(default, await dispatcher.SendAsync(Chat(Alice), CancellationToken.None));
-            Assert.Equal([Bob], await dispatcher.ReachableAsync([Alice, Bob], CancellationToken.None));
+            Assert.Equal([Bob], await dispatcher.ReachableInBrowsersAsync([Alice, Bob], CancellationToken.None));
         }
 
         Assert.Empty(apns.Sent);
@@ -162,7 +163,7 @@ public class PushDispatcherTests
     }
 
     [Fact]
-    public async Task An_account_is_reachable_through_a_browser_or_an_app()
+    public async Task An_account_is_reachable_in_browsers_only_through_a_browser()
     {
         var options = TestChat.NewOptions();
         await SeedAsync(options,
@@ -170,9 +171,48 @@ public class PushDispatcherTests
             TestPush.Subscription(Bob, "https://fcm.googleapis.com/fcm/send/bob"));
 
         await using var db = TestChat.Db(options);
-        var reachable = await TestPush.Dispatcher(db).ReachableAsync([Alice, Bob, TestUsers.OwnerId], CancellationToken.None);
+        var reachable = await TestPush.Dispatcher(db).ReachableInBrowsersAsync([Alice, Bob, TestUsers.OwnerId], CancellationToken.None);
 
-        Assert.Equal(new[] { Alice, Bob }.Order(), reachable.Order());
+        Assert.Equal([Bob], reachable);
+    }
+
+    [Fact]
+    public async Task A_notification_for_browsers_only_stays_out_of_the_app()
+    {
+        var options = TestChat.NewOptions();
+        await SeedAsync(options,
+            TestPush.Device(Alice, TestPush.Token('a')),
+            TestPush.Subscription(Alice, "https://fcm.googleapis.com/fcm/send/laptop"));
+        var web = new RecordingWebSender();
+        var apns = new RecordingApnsSender();
+
+        await using var db = TestChat.Db(options);
+        var result = await TestPush.Dispatcher(db, web, apns)
+            .SendAsync(Chat(Alice) with { BrowsersOnly = true }, CancellationToken.None);
+
+        Assert.Equal(new PushDispatchResult(Targets: 1, Delivered: 1), result);
+        Assert.Single(web.Sent);
+        Assert.Empty(apns.Sent);
+    }
+
+    [Fact]
+    public async Task The_app_says_a_release_is_out_and_only_browsers_say_it_is_downloading()
+    {
+        var options = TestChat.NewOptions();
+        await SeedAsync(options,
+            TestPush.Device(Alice, TestPush.Token('a')),
+            TestPush.Subscription(Alice, "https://fcm.googleapis.com/fcm/send/laptop"));
+        var web = new RecordingWebSender();
+        var apns = new RecordingApnsSender();
+
+        await using var db = TestChat.Db(options);
+        await new ArtistReleaseNotifier(TestPush.Dispatcher(db, web, apns)).NotifyAsync(
+            new NewReleaseNotice(Alice, "Daft Punk", "Discovery", ArtistReleaseKinds.Album, TracksQueued: 14, Queued: true),
+            CancellationToken.None);
+
+        var toBrowser = Assert.IsType<WebPushPayload>(Assert.Single(web.Sent).Message.Payload);
+        Assert.Equal("Discovery (album) — downloading 14 tracks", toBrowser.Body);
+        Assert.Equal("Discovery (album)", Assert.Single(apns.Sent).Notification.Body);
     }
 
     [Fact]
@@ -189,7 +229,7 @@ public class PushDispatcherTests
         var dispatcher = TestPush.Dispatcher(db, web, apns, enabled: false);
 
         Assert.Equal(default, await dispatcher.SendAsync(Chat(Alice), CancellationToken.None));
-        Assert.Empty(await dispatcher.ReachableAsync([Alice], CancellationToken.None));
+        Assert.Empty(await dispatcher.ReachableInBrowsersAsync([Alice], CancellationToken.None));
         Assert.Empty(web.Sent);
         Assert.Empty(apns.Sent);
     }

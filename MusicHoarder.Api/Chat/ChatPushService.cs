@@ -28,7 +28,8 @@ public sealed class ChatNotificationQueue : IChatNotificationQueue
 }
 
 /// <summary>
-/// Sends chat notifications to the recipients' browsers and phones (<see cref="IPushDispatcher"/>).
+/// Sends chat notifications to the recipients' browsers (<see cref="IPushDispatcher"/>), not to the
+/// iPhone app, which has no Chats.
 /// Each message waits <see cref="WebPushOptions.ChatDelaySeconds"/> first, and a recipient whose read
 /// mark has passed it by then — they had the conversation open, on any device — is not notified: an
 /// open chat does not buzz your phone. Notifications for one conversation replace each other (same
@@ -88,7 +89,7 @@ public sealed class ChatPushService(
         if (recipients.Count == 0) return;
 
         var dispatcher = scope.ServiceProvider.GetRequiredService<IPushDispatcher>();
-        var reachable = await dispatcher.ReachableAsync(recipients.Select(r => r.UserId).ToList(), ct);
+        var reachable = await dispatcher.ReachableInBrowsersAsync(recipients.Select(r => r.UserId).ToList(), ct);
         if (reachable.Count == 0) return;
 
         var senderUser = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == message.SenderUserId, ct);
@@ -110,6 +111,7 @@ public sealed class ChatPushService(
                     TimeSpan.FromDays(2),
                     Urgent: true)
                 {
+                    BrowsersOnly = true,
                     Badge = unread.Values.Sum(),
                     ConversationId = message.ConversationId,
                     MessageId = message.Id,

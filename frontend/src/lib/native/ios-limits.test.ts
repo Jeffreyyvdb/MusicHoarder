@@ -64,6 +64,13 @@ describe.each(ACCOUNTS)('the iOS app, for %s', (_name, user) => {
     expect(tabFor(new URL('http://x/discover'), user)?.id).not.toBe('discover');
   });
 
+  it('has no Chats: no page, link or tab, opened directly or shared into', () => {
+    for (const path of ['/chats', '/chats/7', '/chats/share'])
+      expect(isPathAllowedFor(path, user), path).toBe(false);
+    expect(navIds(user)).not.toContain('messages');
+    expect(tabsFor(user).map((t) => t.id)).not.toContain('chats');
+  });
+
   it('may not request music', () => {
     expect(canRequestMusic(user)).toBe(false);
   });
@@ -105,9 +112,11 @@ describe.each(ACCOUNTS)('the iOS app, for %s', (_name, user) => {
 describe.each(['android', 'browser'] as const)('%s', (platform) => {
   it('keeps every page, tab and settings section', () => {
     runIn(platform);
-    for (const path of MUSIC_SOURCE_PAGES) expect(isPathAllowedFor(path, ADMIN), path).toBe(true);
+    for (const path of [...MUSIC_SOURCE_PAGES, '/chats', '/chats/7'])
+      expect(isPathAllowedFor(path, ADMIN), path).toBe(true);
     expect(navIds(ADMIN)).toEqual(expect.arrayContaining(['discover', 'wishlist', 'reports']));
-    expect(tabsFor(ADMIN).map((t) => t.id)).toContain('discover');
+    expect(tabsFor(ADMIN).map((t) => t.id)).toEqual(expect.arrayContaining(['discover', 'chats']));
+    expect(tabsFor(MEMBER).map((t) => t.id)).toContain('chats');
     expect(sectionIds(ADMIN)).toEqual(expect.arrayContaining(['sources', 'providers']));
     expect(canRequestMusic(REQUESTER)).toBe(true);
   });

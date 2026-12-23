@@ -221,7 +221,11 @@ public static class PushEndpoints
                 "/chats",
                 "test",
                 TimeSpan.FromMinutes(10),
-                Urgent: true),
+                Urgent: true)
+            {
+                AppBody = "You’ll hear from MusicHoarder here when an artist you follow releases something.",
+                AppUrl = "/overview",
+            },
             ct);
         return Results.Ok(new { Subscriptions = result.Targets, result.Delivered });
     }

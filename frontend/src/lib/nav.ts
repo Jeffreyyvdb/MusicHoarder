@@ -37,7 +37,7 @@ import VolumeX from '@lucide/svelte/icons/volume-x';
 import Workflow from '@lucide/svelte/icons/workflow';
 import { APP_HOME } from '#lib/app-home.ts';
 import { canRequestMusic, isAdmin, isDemo } from '#lib/auth/capabilities.ts';
-import { offersMusicSources } from '#lib/native/ios-limits.ts';
+import { offersChats, offersMusicSources } from '#lib/native/ios-limits.ts';
 import type { SessionUser } from '#lib/auth/session-types.ts';
 import { isInboxHub, param, strip, surfaceFor, under } from './nav-surface.ts';
 
@@ -550,11 +550,12 @@ export const MUSIC_SOURCE_ITEMS: ReadonlySet<string> = new Set([
 /** The same for the pages no nav item names: the Add hub and the catalog. */
 const MUSIC_SOURCE_PATHS: readonly string[] = ['/add', CATALOG_PATH];
 
-const NOTHING_HIDDEN: ReadonlySet<string> = new Set();
-
 /** The nav items this platform leaves out for every account. */
 function platformHiddenItems(): ReadonlySet<string> {
-  return offersMusicSources() ? NOTHING_HIDDEN : MUSIC_SOURCE_ITEMS;
+  return new Set([
+    ...(offersMusicSources() ? [] : MUSIC_SOURCE_ITEMS),
+    ...(offersChats() ? [] : ['messages'])
+  ]);
 }
 
 /**
@@ -780,7 +781,10 @@ function listenItem(id: string): NavItem {
  */
 export function tabsFor(user: NavAudience): NavTab[] {
   const tabs = accountTabsFor(user);
-  return offersMusicSources() ? tabs : tabs.filter((t) => t !== DISCOVER_TAB);
+  if (offersMusicSources() && offersChats()) return tabs;
+  return tabs.filter(
+    (t) => (t !== DISCOVER_TAB || offersMusicSources()) && (t !== CHATS_TAB || offersChats())
+  );
 }
 
 function accountTabsFor(user: NavAudience): NavTab[] {

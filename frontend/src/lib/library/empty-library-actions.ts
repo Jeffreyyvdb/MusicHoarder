@@ -5,12 +5,13 @@ import {
   MessageCircle,
   Music2,
   ScanLine,
+  Settings,
   Workflow
 } from '@lucide/svelte';
 import { canRequestMusic, isAdmin, isDemo } from '#lib/auth/capabilities.ts';
 import type { SessionUser } from '#lib/auth/session-types.ts';
 import type { EmptyStateAction } from '#lib/components/ui/empty-state/index.ts';
-import { offersMusicSources } from '#lib/native/ios-limits.ts';
+import { offersChats, offersMusicSources } from '#lib/native/ios-limits.ts';
 
 export type EmptyLibrarySurface = 'overview' | 'tracks' | 'albums' | 'artists';
 
@@ -162,6 +163,15 @@ export function emptyLibraryState(
             }
           ]
         : []
+    };
+  }
+
+  if (!offersChats()) {
+    return {
+      title,
+      hint: 'The library owner has not shared any tracks with you yet. Songs they share with you show up here.',
+      action: { label: 'Open Settings', icon: Settings, variant: 'default', href: '/settings' },
+      secondaryActions: []
     };
   }
 

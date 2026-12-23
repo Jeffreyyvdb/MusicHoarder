@@ -58,7 +58,7 @@ export function clearPushAskDismissed(userId: string): void {
 /** Where to unblock notifications when the browser or phone has denied permission. */
 export function pushUnblockHint(inApp: boolean): string {
   return inApp
-    ? 'Allow them in Settings → MusicHoarder → Notifications to hear about new messages.'
+    ? 'Allow them in Settings → MusicHoarder → Notifications.'
     : 'Allow notifications for this site in your browser’s settings to hear about new messages.';
 }
 
