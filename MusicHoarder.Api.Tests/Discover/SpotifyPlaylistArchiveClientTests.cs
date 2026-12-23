@@ -215,6 +215,39 @@ public class SpotifyPlaylistArchiveClientTests
     }
 
     [Fact]
+    public async Task GetCover_AskedForTwiceWhileWaitingItsTurn_KeepsTheCoverItFound()
+    {
+        const string OEmbed = "https://open.spotify.com/oembed?url=https://open.spotify.com/playlist/";
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stub = new Stub();
+        // Enough slow lookups to take every slot, so both calls for IdA have to wait.
+        var busy = Enumerable.Range(0, 6).Select(i => $"{IdB[..^1]}{i}").ToList();
+        foreach (var id in busy)
+            stub.AsyncRoutes[OEmbed + id] = async ct =>
+            {
+                await release.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+            };
+        // Found the first time only: a second lookup would lose the cover.
+        var lookups = 0;
+        stub.Routes[OEmbed + IdA] = () => new HttpResponseMessage(Interlocked.Increment(ref lookups) == 1 ? HttpStatusCode.OK : HttpStatusCode.NotFound)
+        {
+            Content = new StringContent("""{ "thumbnail_url": "https://image-cdn.spotifycdn.com/x" }"""),
+        };
+        var client = CreateClient(stub, Old);
+
+        var slow = busy.Select(id => client.GetCoverUrlAsync(id, default)).ToList();
+        var first = client.GetCoverUrlAsync(IdA, default);
+        var second = client.GetCoverUrlAsync(IdA, default);
+        release.SetResult();
+        await Task.WhenAll(slow);
+
+        Assert.Equal("https://image-cdn.spotifycdn.com/x", await first);
+        await second;
+        Assert.Equal("https://image-cdn.spotifycdn.com/x", await client.GetCoverUrlAsync(IdA, default));
+    }
+
+    [Fact]
     public async Task ConfiguredSources_ReplaceTheBuiltInRepos()
     {
         var config = new ConfigurationBuilder()

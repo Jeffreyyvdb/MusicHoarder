@@ -156,6 +156,12 @@ internal static class StoredFileMatches
 
     private sealed class Gate(SemaphoreSlim gate) : IDisposable
     {
-        public void Dispose() => gate.Release();
+        private int _released;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _released, 1) == 0)
+                gate.Release();
+        }
     }
 }

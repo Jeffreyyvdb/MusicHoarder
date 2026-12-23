@@ -46,6 +46,7 @@ public sealed class StoredTrackReuse(
 
         var stored = new ConcurrentDictionary<int, Lazy<Task<bool>>>();
         var chosen = new ConcurrentDictionary<int, StoredTrack>();
+        var hasCover = new ConcurrentDictionary<int, bool>();
         await Parallel.ForEachAsync(
             matches,
             new ParallelOptions { MaxDegreeOfParallelism = opts.DownloadConcurrency, CancellationToken = ct },
@@ -55,6 +56,7 @@ public sealed class StoredTrackReuse(
                 {
                     if (!await stored.GetOrAdd(track.AssetId, _ => new(() => EnsureStoredAsync(track, token))).Value)
                         continue;
+                    hasCover.GetOrAdd(track.AssetId, _ => HasEmbeddedCover(PathOf(track), track.Container));
                     chosen[match.Key] = track;
                     return;
                 }
@@ -99,7 +101,7 @@ public sealed class StoredTrackReuse(
                     continue;
 
                 var song = await songRows.EnsureAsync(
-                    db, ownerId, path, SongFor(item, track, path, file.LastWriteTimeUtc, now), CancellationToken.None,
+                    db, ownerId, path, SongFor(item, track, path, hasCover[track.AssetId], file.LastWriteTimeUtc, now), CancellationToken.None,
                     reusedStoredFile: true);
                 var isNew = db.Entry(song).State == EntityState.Added;
                 assetRegistry.Link(song, asset, path, storageKnownPresent: true);
@@ -182,6 +184,25 @@ public sealed class StoredTrackReuse(
         }
     }
 
+    /// <summary>
+    /// Whether the stored file itself carries a cover. The other library's song may owe its cover to an image
+    /// in its own album folder.
+    /// </summary>
+    private static bool HasEmbeddedCover(string path, string container)
+    {
+        try
+        {
+            var stored = File.Exists(path) ? path : DownloadPublication.HiddenPathFor(path);
+            using var file = TagLib.File.Create(
+                new TagLib.File.LocalFileAbstraction(stored), $"taglib/{container}", TagLib.ReadStyle.None);
+            return file.Tag.Pictures.Length > 0;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or TagLib.CorruptFileException or TagLib.UnsupportedFormatException)
+        {
+            return false;
+        }
+    }
+
     private static async Task<string> CopyAndHashAsync(string from, string to, CancellationToken ct)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -201,24 +222,25 @@ public sealed class StoredTrackReuse(
 
     // Names come from the request alone, as DownloadTagWriter stamps them on a download: the file's own tags
     // may be another library's.
-    private static SongMetadata SongFor(WishlistItem item, StoredTrack track, string path, DateTime modifiedUtc, DateTime now) => new()
-    {
-        SourcePath = path,
-        FileName = Path.GetFileName(path),
-        Extension = Path.GetExtension(path),
-        FileSizeBytes = track.SizeBytes,
-        LastModifiedUtc = modifiedUtc,
-        Artist = item.Artist,
-        AlbumArtist = Metadata.ArtistCreditNormalizer.GetPrimaryArtist(item.Artist),
-        Title = item.Title,
-        Album = DownloadTagWriter.ResolveAlbum(item.Album, item.Title),
-        Isrc = string.IsNullOrWhiteSpace(item.Isrc) ? null : item.Isrc,
-        DurationMs = track.DurationMs,
-        DurationSeconds = track.DurationSeconds ?? (track.DurationMs is { } ms ? (int)Math.Round(ms / 1000.0) : null),
-        Bitrate = track.Bitrate,
-        Fingerprint = track.Fingerprint,
-        HasCoverArt = track.HasCoverArt,
-        IndexedAtUtc = now,
-        AcquiredAtUtc = now,
-    };
+    private static SongMetadata SongFor(
+        WishlistItem item, StoredTrack track, string path, bool hasCover, DateTime modifiedUtc, DateTime now) => new()
+        {
+            SourcePath = path,
+            FileName = Path.GetFileName(path),
+            Extension = Path.GetExtension(path),
+            FileSizeBytes = track.SizeBytes,
+            LastModifiedUtc = modifiedUtc,
+            Artist = item.Artist,
+            AlbumArtist = Metadata.ArtistCreditNormalizer.GetPrimaryArtist(item.Artist),
+            Title = item.Title,
+            Album = DownloadTagWriter.ResolveAlbum(item.Album, item.Title),
+            Isrc = string.IsNullOrWhiteSpace(item.Isrc) ? null : item.Isrc,
+            DurationMs = track.DurationMs,
+            DurationSeconds = track.DurationSeconds ?? (track.DurationMs is { } ms ? (int)Math.Round(ms / 1000.0) : null),
+            Bitrate = track.Bitrate,
+            Fingerprint = track.Fingerprint,
+            HasCoverArt = hasCover,
+            IndexedAtUtc = now,
+            AcquiredAtUtc = now,
+        };
 }
