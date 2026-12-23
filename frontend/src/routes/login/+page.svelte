@@ -385,9 +385,9 @@
 
   // iOS sign-in proportions: 50pt filled fields and capsule buttons with headline labels on a
   // phone (growing and wrapping when Dynamic Type reaches 200%); the desktop card keeps a 40px
-  // control height.
+  // baseline height that can still wrap and grow at 200% text zoom.
   const BIG =
-    'min-h-[50px] h-auto w-full rounded-full px-5 py-2.5 text-center whitespace-normal text-headline md:h-10 md:min-h-0 md:py-0 md:whitespace-nowrap md:text-sm md:font-medium';
+    'min-h-[50px] h-auto w-full rounded-full px-5 py-2.5 text-headline md:min-h-10 md:py-2 md:text-sm md:font-medium';
 
   const INPUT_CLASS =
     'bg-input border-control-border focus-visible:border-ring focus-ring aria-invalid:ring-ring-destructive aria-invalid:border-border-destructive text-body placeholder:text-muted-foreground h-auto min-h-[50px] w-full min-w-0 rounded-xl border px-4 py-2 transition-colors disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 aria-busy:cursor-not-allowed aria-busy:opacity-50 aria-invalid:ring-3 md:h-10 md:min-h-0 md:rounded-lg md:px-3 md:py-1 md:text-sm';
@@ -710,7 +710,7 @@
         <PublicButton
           variant="ghost"
           size="default"
-          class="text-primary hover:text-primary aria-expanded:text-primary text-body h-11 rounded-full px-3 font-normal md:h-9 md:px-2 md:text-sm"
+          class="text-primary hover:text-primary aria-expanded:text-primary text-body h-auto min-h-11 rounded-full px-3 py-2 font-normal md:min-h-9 md:px-2 md:py-1.5 md:text-sm"
           onclick={cancelSwitch}
         >
           Cancel
