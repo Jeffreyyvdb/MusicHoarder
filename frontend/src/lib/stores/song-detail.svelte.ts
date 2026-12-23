@@ -75,7 +75,7 @@ function open(songId: number, albumKey?: string, options?: DetailOpenOptions): v
   target = { songId, albumKey, mode: options?.mode, play: options?.play, seq };
   isOpen = true;
   songsStore.ensureLoaded();
-  songsStore.ensureDetailAlbums();
+  void songsStore.ensureDetailAlbums();
 }
 
 function close(): void {
