@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { CheckCircle2, Loader2, Music2, RotateCw, Wrench } from '@lucide/svelte';
+  import LazyOverlay from '#lib/components/LazyOverlay.svelte';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
@@ -15,7 +16,8 @@
     resetEnrichmentBatch,
     resetSongEnrichment,
     type FailedEnrichmentItem,
-    type QuarantinedBuildItem
+    type QuarantinedBuildItem,
+    type StuckItemsResponse
   } from '#lib/api-client.ts';
   import { toast } from 'svelte-sonner';
   import {
@@ -23,16 +25,79 @@
     captureFocusHandoff,
     captureListRemovalHandoff
   } from '#lib/focus-handoff.ts';
-  import { runMutation } from '#lib/ui-feedback.ts';
+  import {
+    createPipelineErrorsController,
+    type EditableErrorItem
+  } from './pipeline-errors-controller.ts';
 
-  let failedEnrichment = $state<FailedEnrichmentItem[]>([]);
-  let quarantined = $state<QuarantinedBuildItem[]>([]);
-  let loading = $state(true);
+  type Props = {
+    initialData?: StuckItemsResponse;
+  };
+
+  let { initialData }: Props = $props();
+
+  let failedEnrichment = $state<FailedEnrichmentItem[]>(
+    untrack(() => initialData?.failedEnrichment ?? [])
+  );
+  let quarantined = $state<QuarantinedBuildItem[]>(untrack(() => initialData?.quarantined ?? []));
+  let loading = $state(untrack(() => initialData == null));
   let loadError = $state<string | null>(null);
   let retryingAll = $state(false);
   let rebuildingAll = $state(false);
   let busyFailedIds = $state<Set<number>>(new Set());
   let busyQuarantinedIds = $state<Set<number>>(new Set());
+  let editTarget = $state<EditableErrorItem | null>(null);
+  let editOpen = $state(false);
+
+  const controller = createPipelineErrorsController({
+    getState: () => ({
+      failedEnrichment,
+      quarantined,
+      loading,
+      loadError,
+      retryingAll,
+      rebuildingAll,
+      busyFailedIds,
+      busyQuarantinedIds,
+      editTarget,
+      editOpen
+    }),
+    setFailedEnrichment: (items) => {
+      failedEnrichment = items;
+    },
+    setQuarantined: (items) => {
+      quarantined = items;
+    },
+    setLoading: (next) => {
+      loading = next;
+    },
+    setLoadError: (next) => {
+      loadError = next;
+    },
+    setRetryingAll: (next) => {
+      retryingAll = next;
+    },
+    setRebuildingAll: (next) => {
+      rebuildingAll = next;
+    },
+    setBusyFailedIds: (ids) => {
+      busyFailedIds = ids;
+    },
+    setBusyQuarantinedIds: (ids) => {
+      busyQuarantinedIds = ids;
+    },
+    setEditTarget: (target) => {
+      editTarget = target;
+    },
+    setEditOpen: (open) => {
+      editOpen = open;
+    },
+    fetchStuckItems,
+    resetSongEnrichment,
+    resetEnrichmentBatch,
+    rebuildQuarantined,
+    toast
+  });
 
   let retryAllBtn = $state<HTMLButtonElement | HTMLAnchorElement | null>(null);
   let rebuildAllBtn = $state<HTMLButtonElement | HTMLAnchorElement | null>(null);
@@ -52,22 +117,10 @@
     return parts.join(' · ');
   });
 
-  async function load() {
-    loading = true;
-    loadError = null;
-    try {
-      const res = await fetchStuckItems();
-      failedEnrichment = res.failedEnrichment ?? [];
-      quarantined = res.quarantined ?? [];
-    } catch (err) {
-      loadError = err instanceof Error ? err.message : 'Failed to load pipeline errors.';
-    } finally {
-      loading = false;
-    }
-  }
-
   onMount(() => {
-    void load();
+    if (initialData == null) {
+      void controller.load();
+    }
   });
 
   function failedEmptyFallbacks() {
@@ -99,45 +152,17 @@
       resolveItem: (id) => failedListEl?.querySelector<HTMLElement>(`[data-failed-retry="${id}"]`),
       fallbacks: failedEmptyFallbacks()
     });
-    busyFailedIds = new Set([...busyFailedIds, item.id]);
-    try {
-      await runMutation(() => resetSongEnrichment(item.id, true), {
-        fallbackError: `Failed to retry “${item.title}”`,
-        onSuccess: () => {
-          toast.success(`Re-queued “${item.title}” for enrichment`);
-          failedEnrichment = failedEnrichment.filter((x) => x.id !== item.id);
-          void handoff.complete();
-        }
-      });
-    } finally {
-      const next = new Set(busyFailedIds);
-      next.delete(item.id);
-      busyFailedIds = next;
+    await controller.handleRetrySingle(item);
+    if (!failedEnrichment.some((x) => x.id === item.id)) {
+      void handoff.complete();
     }
   }
 
   async function handleRetryAllFailed() {
     if (loading || retryingAll || failedEnrichment.length === 0) return;
     const handoff = captureFocusHandoff([retryAllBtn, failedListEl]);
-    retryingAll = true;
-    let succeeded = false;
-    try {
-      await runMutation(() => resetEnrichmentBatch('failed', true), {
-        fallbackError: 'Failed to retry failed tracks',
-        onSuccess: async (r) => {
-          succeeded = true;
-          toast.success(
-            r.resetCount > 0
-              ? `Re-queued ${r.resetCount} failed track${r.resetCount === 1 ? '' : 's'} for enrichment`
-              : 'No failed tracks to retry'
-          );
-          await load();
-        }
-      });
-    } finally {
-      retryingAll = false;
-    }
-    if (succeeded && failedEnrichment.length === 0) {
+    await controller.handleRetryAllFailed();
+    if (failedEnrichment.length === 0) {
       void handoff.moveAfterTick(failedEmptyFallbacks());
     }
   }
@@ -154,49 +179,20 @@
         quarantinedListEl?.querySelector<HTMLElement>(`[data-quarantined-rebuild="${id}"]`),
       fallbacks: quarantinedEmptyFallbacks()
     });
-    busyQuarantinedIds = new Set([...busyQuarantinedIds, item.id]);
-    try {
-      await runMutation(() => rebuildQuarantined([item.id]), {
-        fallbackError: `Failed to rebuild “${item.title}”`,
-        onSuccess: () => {
-          toast.success(`Re-queued “${item.title}” for library build`);
-          quarantined = quarantined.filter((x) => x.id !== item.id);
-          void handoff.complete();
-        }
-      });
-    } finally {
-      const next = new Set(busyQuarantinedIds);
-      next.delete(item.id);
-      busyQuarantinedIds = next;
+    await controller.handleRebuildSingle(item);
+    if (!quarantined.some((x) => x.id === item.id)) {
+      void handoff.complete();
     }
   }
 
   async function handleRebuildAllQuarantined() {
     if (loading || rebuildingAll || quarantined.length === 0) return;
     const handoff = captureFocusHandoff([rebuildAllBtn, quarantinedListEl]);
-    rebuildingAll = true;
-    let succeeded = false;
-    try {
-      await runMutation(() => rebuildQuarantined(), {
-        fallbackError: 'Failed to rebuild quarantined tracks',
-        onSuccess: async (r) => {
-          succeeded = true;
-          toast.success(
-            r.reset > 0
-              ? `Re-queued ${r.reset} quarantined track${r.reset === 1 ? '' : 's'} and started build`
-              : 'No quarantined tracks to rebuild'
-          );
-          await load();
-        }
-      });
-    } finally {
-      rebuildingAll = false;
-    }
-    if (succeeded && quarantined.length === 0) {
+    await controller.handleRebuildAllQuarantined();
+    if (quarantined.length === 0) {
       void handoff.moveAfterTick(quarantinedEmptyFallbacks());
     }
   }
-
   function formatQuarantinedError(item: QuarantinedBuildItem): string {
     const attempts =
       item.libraryBuildAttempts > 0
@@ -208,6 +204,21 @@
     return item.libraryBuildError ?? `Library build failed ${attempts ?? ''}`.trim();
   }
 </script>
+
+{#snippet coverThumbnail(item: { id: number; hasCoverArt: boolean })}
+  <a
+    href={`/track/${item.id}`}
+    tabindex="-1"
+    aria-hidden="true"
+    class="bg-muted flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-md"
+  >
+    {#if item.hasCoverArt}
+      <img src={getSongCoverUrl(item.id)} alt="" loading="lazy" class="size-full object-cover" />
+    {:else}
+      <Music2 class="text-muted-foreground size-4" aria-hidden="true" />
+    {/if}
+  </a>
+{/snippet}
 
 <div class="bg-background-grouped flex min-h-0 flex-1 flex-col">
   <ScrollArea class="min-h-0 flex-1">
@@ -253,7 +264,11 @@
 
     <div class="mx-auto flex w-full max-w-4xl flex-col gap-6 pt-2 pb-10 md:px-7 md:pt-6">
       {#if loadError}
-        <LoadErrorState title="Could not load pipeline errors" detail={loadError} onRetry={load} />
+        <LoadErrorState
+          title="Could not load pipeline errors"
+          detail={loadError}
+          onRetry={() => void controller.load()}
+        />
       {:else if loading}
         <SkeletonRegion label="Loading pipeline errors…" announceChannel="pipeline-errors-loading">
           <GroupedList.Section headingLevel={2} header="Loading errors">
@@ -290,50 +305,51 @@
             <ul bind:this={failedListEl} class="divide-separator divide-y">
               {#each failedEnrichment as item (item.id)}
                 {@const busy = busyFailedIds.has(item.id)}
-                <li class="flex items-center gap-3 px-4 py-3.5">
-                  <div
-                    class="bg-muted flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-md"
-                  >
-                    {#if item.hasCoverArt}
-                      <img
-                        src={getSongCoverUrl(item.id)}
-                        alt=""
-                        loading="lazy"
-                        class="size-full object-cover"
-                      />
-                    {:else}
-                      <Music2 class="text-muted-foreground size-4" aria-hidden="true" />
-                    {/if}
-                  </div>
-                  <div class="min-w-0 flex-1">
-                    <div class="flex items-baseline gap-2 truncate">
-                      <span class="text-foreground truncate text-sm font-semibold">
-                        {item.title}
-                      </span>
-                      {#if item.artist}
-                        <span class="text-muted-foreground truncate text-sm">
-                          {item.artist}
-                        </span>
-                      {/if}
+                <li class="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3.5 sm:flex-nowrap">
+                  <div class="flex min-w-48 flex-1 items-center gap-3">
+                    {@render coverThumbnail(item)}
+                    <div class="min-w-0 flex-1">
+                      <div class="flex items-baseline gap-2 truncate">
+                        <a
+                          href={`/track/${item.id}`}
+                          class="text-foreground hover:text-primary focus-ring truncate rounded-xs text-sm font-semibold transition-colors hover:underline"
+                        >
+                          {item.title}
+                        </a>
+                        {#if item.artist}
+                          <span class="text-muted-foreground truncate text-sm">
+                            {item.artist}
+                          </span>
+                        {/if}
+                      </div>
+                      <p class="text-destructive-text mt-0.5 text-xs leading-snug break-words">
+                        {item.enrichmentError || 'Enrichment failed'}
+                      </p>
                     </div>
-                    <p class="text-destructive-text mt-0.5 text-xs leading-snug break-words">
-                      {item.enrichmentError || 'Enrichment failed'}
-                    </p>
                   </div>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    class="shrink-0"
-                    data-failed-retry={item.id}
-                    {busy}
-                    disabled={retryingAll}
-                    onclick={() => handleRetrySingle(item)}
-                  >
-                    {#if busy}
-                      <Loader2 class="size-3.5 animate-spin" aria-hidden="true" />
-                    {/if}
-                    Retry
-                  </Button>
+                  <div class="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
+                    <Button
+                      variant="gray"
+                      size="sm"
+                      disabled={busy || retryingAll}
+                      onclick={() => controller.openEditTags(item)}
+                    >
+                      Edit tags
+                    </Button>
+                    <Button
+                      variant="bordered"
+                      size="sm"
+                      data-failed-retry={item.id}
+                      {busy}
+                      disabled={retryingAll}
+                      onclick={() => handleRetrySingle(item)}
+                    >
+                      {#if busy}
+                        <Loader2 class="size-3.5 animate-spin" aria-hidden="true" />
+                      {/if}
+                      Retry
+                    </Button>
+                  </div>
                 </li>
               {/each}
             </ul>
@@ -350,36 +366,51 @@
             <ul bind:this={quarantinedListEl} class="divide-separator divide-y">
               {#each quarantined as item (item.id)}
                 {@const busy = busyQuarantinedIds.has(item.id)}
-                <li class="flex items-center gap-3 px-4 py-3.5">
-                  <div class="min-w-0 flex-1">
-                    <div class="flex items-baseline gap-2 truncate">
-                      <span class="text-foreground truncate text-sm font-semibold">
-                        {item.title}
-                      </span>
-                      {#if item.artist}
-                        <span class="text-muted-foreground truncate text-sm">
-                          {item.artist}
-                        </span>
-                      {/if}
+                <li class="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3.5 sm:flex-nowrap">
+                  <div class="flex min-w-48 flex-1 items-center gap-3">
+                    {@render coverThumbnail(item)}
+                    <div class="min-w-0 flex-1">
+                      <div class="flex items-baseline gap-2 truncate">
+                        <a
+                          href={`/track/${item.id}`}
+                          class="text-foreground hover:text-primary focus-ring truncate rounded-xs text-sm font-semibold transition-colors hover:underline"
+                        >
+                          {item.title}
+                        </a>
+                        {#if item.artist}
+                          <span class="text-muted-foreground truncate text-sm">
+                            {item.artist}
+                          </span>
+                        {/if}
+                      </div>
+                      <p class="text-destructive-text mt-0.5 text-xs leading-snug break-words">
+                        {formatQuarantinedError(item)}
+                      </p>
                     </div>
-                    <p class="text-destructive-text mt-0.5 text-xs leading-snug break-words">
-                      {formatQuarantinedError(item)}
-                    </p>
                   </div>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    class="shrink-0"
-                    data-quarantined-rebuild={item.id}
-                    {busy}
-                    disabled={rebuildingAll}
-                    onclick={() => handleRebuildSingle(item)}
-                  >
-                    {#if busy}
-                      <Loader2 class="size-3.5 animate-spin" aria-hidden="true" />
-                    {/if}
-                    Rebuild
-                  </Button>
+                  <div class="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
+                    <Button
+                      variant="gray"
+                      size="sm"
+                      disabled={busy || rebuildingAll}
+                      onclick={() => controller.openEditTags(item)}
+                    >
+                      Edit tags
+                    </Button>
+                    <Button
+                      variant="bordered"
+                      size="sm"
+                      data-quarantined-rebuild={item.id}
+                      {busy}
+                      disabled={rebuildingAll}
+                      onclick={() => handleRebuildSingle(item)}
+                    >
+                      {#if busy}
+                        <Loader2 class="size-3.5 animate-spin" aria-hidden="true" />
+                      {/if}
+                      Rebuild
+                    </Button>
+                  </div>
                 </li>
               {/each}
             </ul>
@@ -389,3 +420,26 @@
     </div>
   </ScrollArea>
 </div>
+
+{#if editTarget}
+  {@const target = editTarget}
+  <LazyOverlay
+    active={editOpen}
+    load={() => import('#lib/components/v2/EditTrackSheet.svelte')}
+    onError={() => (editOpen = false)}
+  >
+    {#snippet children(EditTrackSheetView)}
+      <EditTrackSheetView
+        bind:open={editOpen}
+        songId={target.id}
+        initial={{
+          title: target.title,
+          artist: target.artist,
+          album: target.album,
+          fileName: target.fileName
+        }}
+        onsaved={controller.handleTrackSaved}
+      />
+    {/snippet}
+  </LazyOverlay>
+{/if}
