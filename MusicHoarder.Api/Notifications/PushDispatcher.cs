@@ -41,6 +41,20 @@ public sealed record PushNotification(
     public Guid? ConversationId { get; init; }
 
     public long? MessageId { get; init; }
+
+    /// <summary>
+    /// Kept out of the iPhone app, which has no page for it: it offers no Chats
+    /// (<c>frontend/src/lib/native/ios-limits.ts</c>).
+    /// </summary>
+    public bool BrowsersOnly { get; init; }
+
+    /// <summary>What the iPhone app shows instead of <see cref="Body"/>, where that names something the app leaves out.</summary>
+    public string? AppBody { get; init; }
+
+    /// <summary>Where a tap goes in the iPhone app, where <see cref="Url"/> is a page the app leaves out.</summary>
+    public string? AppUrl { get; init; }
+
+    public PushNotification ForApp() => this with { Body = AppBody ?? Body, Url = AppUrl ?? Url };
 }
 
 /// <summary>
@@ -64,12 +78,12 @@ public readonly record struct PushDispatchResult(int Targets, int Delivered);
 public interface IPushDispatcher
 {
     /// <summary>
-    /// Which of these accounts a notification could reach at all, so a caller can skip the work of
-    /// composing one for the rest.
+    /// Which of these accounts a <see cref="PushNotification.BrowsersOnly"/> notification could reach
+    /// at all, so a caller can skip the work of composing one for the rest.
     /// </summary>
-    Task<HashSet<Guid>> ReachableAsync(IReadOnlyCollection<Guid> userIds, CancellationToken ct);
+    Task<HashSet<Guid>> ReachableInBrowsersAsync(IReadOnlyCollection<Guid> userIds, CancellationToken ct);
 
-    /// <summary>Send it to every browser and app of its account, and settle each one's bookkeeping.</summary>
+    /// <summary>Send it to every browser and app of its account that takes it, and settle each one's bookkeeping.</summary>
     Task<PushDispatchResult> SendAsync(PushNotification notification, CancellationToken ct);
 }
 
@@ -99,20 +113,13 @@ public sealed class PushDispatcher(
 
     // Callers run outside any request as often as inside one, so every read names its account
     // explicitly instead of leaning on the context's per-user filter.
-    public async Task<HashSet<Guid>> ReachableAsync(IReadOnlyCollection<Guid> userIds, CancellationToken ct)
+    public async Task<HashSet<Guid>> ReachableInBrowsersAsync(IReadOnlyCollection<Guid> userIds, CancellationToken ct)
     {
         if (!options.Value.Enabled || userIds.Count == 0) return [];
 
-        var reachable = (await db.WebPushSubscriptions.IgnoreQueryFilters()
+        return (await db.WebPushSubscriptions.IgnoreQueryFilters()
             .Where(s => userIds.Contains(s.UserId))
             .Select(s => s.UserId).Distinct().ToListAsync(ct)).ToHashSet();
-        if (apnsOptions.Value.IsConfigured)
-        {
-            reachable.UnionWith(await db.ApnsDevices.IgnoreQueryFilters()
-                .Where(d => userIds.Contains(d.UserId))
-                .Select(d => d.UserId).Distinct().ToListAsync(ct));
-        }
-        return reachable;
     }
 
     public async Task<PushDispatchResult> SendAsync(PushNotification notification, CancellationToken ct)
@@ -125,7 +132,7 @@ public sealed class PushDispatcher(
             .ThenByDescending(s => s.Id)
             .Take(MaxSubscriptionsPerUser)
             .ToListAsync(ct);
-        List<ApnsDevice> devices = apnsOptions.Value.IsConfigured
+        List<ApnsDevice> devices = apnsOptions.Value.IsConfigured && !notification.BrowsersOnly
             ? await db.ApnsDevices.IgnoreQueryFilters()
                 .Where(d => d.UserId == notification.UserId)
                 .OrderByDescending(d => d.LastDeliveredAtUtc ?? d.CreatedAtUtc)
@@ -155,7 +162,7 @@ public sealed class PushDispatcher(
 
         foreach (var device in devices)
         {
-            var result = await apns.SendAsync(device.Token, device.Environment, notification, ct);
+            var result = await apns.SendAsync(device.Token, device.Environment, notification.ForApp(), ct);
             device.Environment = result.Environment;
             if (Settle(device, result.Outcome)) delivered++;
         }

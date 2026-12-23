@@ -7,6 +7,7 @@
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { can, isAdmin } from '#lib/auth/capabilities.ts';
   import { mediaAppearance } from '#lib/hardware/hardware-mode.svelte.ts';
+  import { offersChats } from '#lib/native/ios-limits.ts';
   import { findShareLink, shareLink, type ShareLink } from '#lib/share-links.ts';
   import { sendTo } from '#lib/stores/send-to.svelte.ts';
   import { shareSheet, type ShareAlbumInfo } from '#lib/stores/share-sheet.svelte.ts';
@@ -16,6 +17,7 @@
   // Every sharing option states its audience and item scope before minting a link or grant:
   //   1. Public link (this song / full album) — anyone with the URL can stream and read lyrics
   //   2. Send in chat (this song / full album) — sends a playable link to MusicHoarder contacts
+  //      (not in the iOS app, which has no Chats)
   //   3. Grant access to <album> — persistent Album-scope library grant for invited friends
   //
   // Opening the sheet only performs a read-only lookup (`findShareLink`) so tapping the public
@@ -205,20 +207,22 @@
         />
       </GroupedList.Section>
 
-      <GroupedList.Section
-        header="Direct chat"
-        footer={isAlbum
-          ? 'Sends a playable link for the full album to selected MusicHoarder contacts in direct chat.'
-          : 'Sends a playable link for this song to selected MusicHoarder contacts in direct chat.'}
-      >
-        <GroupedList.Row
-          icon={Send}
-          label={isAlbum ? 'Send in chat (full album)' : 'Send in chat (this song)'}
-          sublabel="MusicHoarder contacts in direct chat"
-          chevron
-          onclick={handleSendInChat}
-        />
-      </GroupedList.Section>
+      {#if offersChats()}
+        <GroupedList.Section
+          header="Direct chat"
+          footer={isAlbum
+            ? 'Sends a playable link for the full album to selected MusicHoarder contacts in direct chat.'
+            : 'Sends a playable link for this song to selected MusicHoarder contacts in direct chat.'}
+        >
+          <GroupedList.Row
+            icon={Send}
+            label={isAlbum ? 'Send in chat (full album)' : 'Send in chat (this song)'}
+            sublabel="MusicHoarder contacts in direct chat"
+            chevron
+            onclick={handleSendInChat}
+          />
+        </GroupedList.Section>
+      {/if}
 
       {#if albumTarget}
         <GroupedList.Section

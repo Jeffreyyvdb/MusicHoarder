@@ -19,9 +19,10 @@ public sealed class ArtistReleaseNotifier(IPushDispatcher dispatcher) : IArtistR
     public async Task NotifyAsync(NewReleaseNotice notice, CancellationToken ct)
     {
         var kind = notice.Kind == ArtistReleaseKinds.Ep ? "EP" : ArtistDiscography.WireKind(notice.Kind);
+        var release = $"{notice.Title} ({kind})";
         var body = notice.Queued
-            ? $"{notice.Title} ({kind}) — downloading {ActivityText.Plural(notice.TracksQueued, "track")}"
-            : $"{notice.Title} ({kind})";
+            ? $"{release} — downloading {ActivityText.Plural(notice.TracksQueued, "track")}"
+            : release;
         await dispatcher.SendAsync(
             new PushNotification(
                 "release",
@@ -31,7 +32,10 @@ public sealed class ArtistReleaseNotifier(IPushDispatcher dispatcher) : IArtistR
                 $"/library?artist={Uri.EscapeDataString(notice.ArtistName)}",
                 $"release-{TitleNormalizer.NormalizeForSearch(notice.ArtistName)}-{TitleNormalizer.NormalizeForSearch(notice.Title)}",
                 TimeSpan.FromDays(3),
-                Urgent: false),
+                Urgent: false)
+            {
+                AppBody = release,
+            },
             ct);
     }
 }

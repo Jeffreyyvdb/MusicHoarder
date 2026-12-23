@@ -7,6 +7,7 @@
   import SwitchRow from '#lib/components/settings/SwitchRow.svelte';
   import type { SettingsState } from '#lib/components/settings/settings-state.svelte.ts';
   import { shortcutPrefs } from '#lib/stores/shortcut-prefs.svelte.ts';
+  import { offersChats } from '#lib/native/ios-limits.ts';
   import { isNativeShell } from '#lib/native/shell.ts';
   import {
     clearPushAskDismissed,
@@ -133,7 +134,9 @@
     {#if pushStatus === 'on' || pushStatus === 'off'}
       <SwitchRow
         label="Push notifications on this device"
-        sublabel="Messages, shared songs, and new releases"
+        sublabel={offersChats()
+          ? 'Messages, shared songs, and new releases'
+          : 'New releases by artists you follow'}
         checked={pushStatus === 'on'}
         busy={pushWorking}
         onCheckedChange={handlePushToggle}

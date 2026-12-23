@@ -27,3 +27,12 @@ import { nativePlatform } from '#lib/native/shell.ts';
 export function offersMusicSources(): boolean {
   return nativePlatform() !== 'ios';
 }
+
+/**
+ * Whether this app offers Chats: the pages, sending a song to someone, and the unread badges. App
+ * Review guideline 1.2 asks an app where people send each other content for a filter, a way to
+ * report it and a way to block someone, and Chats has none of the three.
+ */
+export function offersChats(): boolean {
+  return nativePlatform() !== 'ios';
+}
