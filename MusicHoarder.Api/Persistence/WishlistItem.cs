@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
+using MusicHoarder.Api.Matching;
 
 namespace MusicHoarder.Api.Persistence;
 
@@ -178,9 +179,29 @@ public class WishlistItem
     [MaxLength(512)]
     public string? Album { get; set; }
 
+    private string? _isrc;
     /// <summary>International Standard Recording Code, when Spotify surfaces it. Used by future ISRC-matching downloaders.</summary>
     [MaxLength(32)]
-    public string? Isrc { get; set; }
+    public string? Isrc
+    {
+        get => _isrc;
+        set
+        {
+            _isrc = value;
+            NormalizedIsrc = ProviderIdentity.NormalizeIsrcOrNull(value);
+        }
+    }
+
+    /// <summary>
+    /// Normalized <see cref="Isrc"/> (trimmed, uppercased, hyphens removed; null when blank) so
+    /// cross-tenant reuse lookups can use a partial B-tree index instead of transforming <see cref="Isrc"/> in SQL.
+    /// </summary>
+    [MaxLength(32)]
+    public string? NormalizedIsrc { get; private set; }
+
+    /// <summary>Recomputes <see cref="NormalizedIsrc"/> from <see cref="Isrc"/> without marking <see cref="Isrc"/> modified.</summary>
+    public void RefreshNormalizedIsrc() =>
+        NormalizedIsrc = ProviderIdentity.NormalizeIsrcOrNull(_isrc);
 
     public int DurationMs { get; set; }
 

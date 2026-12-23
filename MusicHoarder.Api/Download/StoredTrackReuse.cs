@@ -72,11 +72,18 @@ public sealed class StoredTrackReuse(
                 .Where(a => assetIds.Contains(a.Id) && a.PurgedAtUtc == null)
                 .ToDictionaryAsync(a => a.Id, CancellationToken.None);
             var paths = chosen.Values.Select(PathOf).Distinct().ToList();
-            var held = (await db.Songs
-                    .IgnoreQueryFilters()
-                    .Where(s => s.OwnerUserId == ownerId && s.DeletedAtUtc == null && paths.Contains(s.SourcePath))
-                    .Select(s => s.SourcePath)
-                    .ToListAsync(CancellationToken.None))
+            var existingByPath = await db.Songs
+                .IgnoreQueryFilters()
+                .Where(s => s.OwnerUserId == ownerId && paths.Contains(s.SourcePath))
+                .ToDictionaryAsync(s => s.SourcePath, StringComparer.Ordinal, CancellationToken.None);
+            foreach (var local in db.Songs.Local)
+            {
+                if (local.OwnerUserId == ownerId && paths.Contains(local.SourcePath))
+                    existingByPath.TryAdd(local.SourcePath, local);
+            }
+            var held = existingByPath.Values
+                .Where(s => s.DeletedAtUtc is null)
+                .Select(s => s.SourcePath)
                 .ToHashSet(StringComparer.Ordinal);
             var given = new HashSet<int>();
             var toPublish = new List<string>();
@@ -98,9 +105,10 @@ public sealed class StoredTrackReuse(
                 if (held.Contains(path) || !file.Exists || !assets.TryGetValue(track.AssetId, out var asset))
                     continue;
 
-                var song = await songRows.EnsureAsync(
-                    db, ownerId, path, SongFor(item, track, path, file.LastWriteTimeUtc, now), CancellationToken.None,
-                    reusedStoredFile: true);
+                var song = songRows.EnsurePrepared(
+                    db, ownerId, path, SongFor(item, track, path, file.LastWriteTimeUtc, now),
+                    existingByPath.GetValueOrDefault(path), reusedStoredFile: true);
+                existingByPath[path] = song;
                 var isNew = db.Entry(song).State == EntityState.Added;
                 assetRegistry.Link(song, asset, path, storageKnownPresent: true);
                 song.AcquisitionIntent = WishlistDownloadProcessor.IntentWithLink(isNew ? null : song.AcquisitionIntent, item.Origin);

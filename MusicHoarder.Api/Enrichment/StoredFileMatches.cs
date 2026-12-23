@@ -34,12 +34,13 @@ internal static class StoredFileMatches
     // file; two files sharing a stripe only wait for each other.
     private static readonly SemaphoreSlim[] Gates = [.. Enumerable.Range(0, 64).Select(_ => new SemaphoreSlim(1, 1))];
 
-    public static async Task<IDisposable> LockFileAsync(MusicHoarderDbContext db, SongMetadata song, CancellationToken ct)
+    public static async Task<FileLock> LockFileAsync(MusicHoarderDbContext db, SongMetadata song, CancellationToken ct)
     {
-        var file = await StoragePathAsync(db, song, ct) ?? song.SourcePath;
+        var storedPath = await StoragePathAsync(db, song, ct);
+        var file = storedPath ?? song.SourcePath;
         var gate = Gates[(uint)StringComparer.Ordinal.GetHashCode(file) % Gates.Length];
         await gate.WaitAsync(ct);
-        return new Gate(gate);
+        return new FileLock(gate, storedPath);
     }
 
     /// <summary>
@@ -48,13 +49,15 @@ internal static class StoredFileMatches
     /// </summary>
     public static async Task<IReadOnlyList<StoredFileMatch>> FindAsync(
         MusicHoarderDbContext db, SongMetadata song, IReadOnlyCollection<EnrichmentProvider> providers,
-        string? sourceRoot, DateTime now, CancellationToken ct)
+        string? storedPath, string? sourceRoot, DateTime now, CancellationToken ct)
     {
         if (providers.Count == 0 || song.IsSynthetic || song.OwnerUserId == WellKnownUsers.DemoId)
             return [];
 
         var assetId = song.AudioAssetId;
-        List<string> paths = await StoragePathAsync(db, song, ct) is { } stored ? [song.SourcePath, stored] : [song.SourcePath];
+        List<string> paths = storedPath is not null && !string.Equals(storedPath, song.SourcePath, StringComparison.Ordinal)
+            ? [song.SourcePath, storedPath]
+            : [song.SourcePath];
         var others = await db.Songs
             .IgnoreQueryFilters()
             .AsNoTracking()
@@ -154,8 +157,9 @@ internal static class StoredFileMatches
             TitleNormalizer.NormalizeArtistKey(ArtistCreditNormalizer.GetPrimaryArtist(artist)),
             TitleNormalizer.NormalizeArtistKey(album));
 
-    private sealed class Gate(SemaphoreSlim gate) : IDisposable
+    internal sealed class FileLock(SemaphoreSlim gate, string? storagePath) : IDisposable
     {
+        public string? StoragePath { get; } = storagePath;
         public void Dispose() => gate.Release();
     }
 }

@@ -133,7 +133,7 @@ internal static partial class StoredTrackLookup
                 && ((w.SourceUrl == null
                         && ((w.SpotifyTrackId != null && spotifyIds.Contains(w.SpotifyTrackId))
                             || (w.DeezerTrackId != null && deezerIds.Contains(w.DeezerTrackId))
-                            || (w.Isrc != null && isrcs.Contains(w.Isrc.Trim().ToUpper().Replace("-", "")))))
+                            || (w.NormalizedIsrc != null && isrcs.Contains(w.NormalizedIsrc))))
                     // A song reused from a stored file has no provider, and its video id only when it was pinned to it.
                     || ((w.DownloadProvider == YtDlpDownloadProvider.ProviderName || w.DownloadProvider == null)
                         && w.DownloadedSourceId != null && videoIds.Contains(w.DownloadedSourceId))))
@@ -151,7 +151,7 @@ internal static partial class StoredTrackLookup
             .ExcludingDemoTenant()
             .Where(s => s.OwnerUserId != requesterId && s.DeletedAtUtc == null && !s.IsSynthetic)
             .Where(s => (s.SpotifyId != null && spotifyIds.Contains(s.SpotifyId))
-                || (s.Isrc != null && isrcs.Contains(s.Isrc.Trim().ToUpper().Replace("-", "")))
+                || (s.NormalizedIsrc != null && isrcs.Contains(s.NormalizedIsrc))
                 || fetchedSongIds.Contains(s.Id)
                 || fetchedPaths.Contains(s.SourcePath))
             .Select(s => new Song(

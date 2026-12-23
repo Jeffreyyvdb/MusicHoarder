@@ -16,7 +16,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261222181146_AddSongReplayGainFields";
+    public override string LastMigrationId => "20261223112856_AddCrossTenantLookupIndexesAndNormalizedIsrc";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2441,6 +2441,9 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("NormalizedArtistKey")
                     .HasColumnType("text");
 
+                b.Property<string>("NormalizedIsrc")
+                    .HasColumnType("text");
+
                 b.Property<string>("OriginalAlbum")
                     .HasColumnType("text");
 
@@ -2623,6 +2626,14 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 var index1 = b.HasIndex("NormalizedArtistCredits");
 
                 NpgsqlIndexBuilderExtensions.HasMethod(index1, "gin");
+
+                b.HasIndex("NormalizedIsrc")
+                    .HasFilter("\"NormalizedIsrc\" IS NOT NULL AND \"DeletedAtUtc\" IS NULL AND NOT \"IsSynthetic\"");
+
+                b.HasIndex("SourcePath");
+
+                b.HasIndex("SpotifyId")
+                    .HasFilter("\"SpotifyId\" IS NOT NULL AND \"DeletedAtUtc\" IS NULL AND NOT \"IsSynthetic\"");
 
                 b.HasIndex("DeletedAtUtc", "IsDuplicate");
 
@@ -3727,6 +3738,10 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTime?>("NextAttemptAtUtc")
                     .HasColumnType("timestamp with time zone");
 
+                b.Property<string>("NormalizedIsrc")
+                    .HasMaxLength(32)
+                    .HasColumnType("character varying(32)");
+
                 b.Property<int>("Origin")
                     .HasColumnType("integer");
 
@@ -3774,7 +3789,19 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("CanonicalAlbumId");
 
+                b.HasIndex("DeezerTrackId")
+                    .HasFilter("\"Status\" = 3 AND \"DownloadedFilePath\" IS NOT NULL AND \"DeezerTrackId\" IS NOT NULL");
+
                 b.HasIndex("DownloadedSongId");
+
+                b.HasIndex("DownloadedSourceId")
+                    .HasFilter("\"Status\" = 3 AND \"DownloadedFilePath\" IS NOT NULL AND \"DownloadedSourceId\" IS NOT NULL");
+
+                b.HasIndex("NormalizedIsrc")
+                    .HasFilter("\"Status\" = 3 AND \"DownloadedFilePath\" IS NOT NULL AND \"NormalizedIsrc\" IS NOT NULL");
+
+                b.HasIndex("SpotifyTrackId")
+                    .HasFilter("\"Status\" = 3 AND \"DownloadedFilePath\" IS NOT NULL AND \"SpotifyTrackId\" IS NOT NULL");
 
                 b.HasIndex("WishlistSourceId");
 
