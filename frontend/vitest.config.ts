@@ -8,9 +8,8 @@ import { configDefaults, defineConfig } from 'vitest/config';
 // node environment keeps the suite fast and free of browser/SSR machinery. `#lib` resolves through
 // package.json `imports`, so pure-logic modules under it (e.g. api-client's album grouping) import
 // without an alias; the only browser-touching helper they pull in (webauthn-client) gates every DOM
-// access behind `typeof`. scripts/ci-checks.sh relies on this too: it runs the tests beside the
-// production build, which rewrites .svelte-kit/, and the SvelteKit plugin here would sync it again
-// at the same time.
+// access behind `typeof`. This also preserves scripts/ci-checks.sh's single-writer invariant for
+// .svelte-kit/: without the SvelteKit plugin here, vitest never reads or writes .svelte-kit/.
 //
 // The one plugin we do load is vite-plugin-svelte, purely as a *resolver*: `#lib/nav.ts` holds the
 // nav's icon components alongside its routes and matchers (one source of truth for both), so
@@ -20,6 +19,7 @@ import { configDefaults, defineConfig } from 'vitest/config';
 // The exhaustive invariant checkers (*.invariants.test.ts) take longer than the frontend CI job's
 // budget allows, so they run on their own: `bun run test:invariants`, and the `invariants` CI job.
 const invariants = process.env.MH_INVARIANTS === '1';
+const ci = Boolean(process.env.CI && process.env.CI !== 'false' && process.env.CI !== '0');
 
 const SONGS_CLIENT_RE =
   /\/(?:songs|library-feed|playlists|dedup-queue|inbox-queue-loader|queue-count|async-resource|quality-detail-loader|tag-review-detail-loader|pipeline-controls|overview-shelves|viewport-fill|search-status-announcer|catalog-page|downloads|downloads-library-reactivity|offline|offline-sync|artist-portraits\.client)(?:\.svelte(?:\.(?:bench\.)?test)?|\.toggle-like\.bench\.test)\.ts$/;
@@ -89,6 +89,10 @@ export default defineConfig({
     // fails early; the seed is printed, and `--sequence.seed=<n>` replays an order.
     isolate: false,
     setupFiles: ['src/test-setup.ts'],
-    sequence: { shuffle: true }
+    sequence: { shuffle: true },
+    // On 4-core CI runners, cap worker forks at 3 so the main Vite transform server keeps a core
+    // without oversubscription, and add timeout headroom for runner CPU variance while keeping
+    // local defaults fast (5000ms, unbounded workers).
+    ...(ci ? { maxWorkers: 3, testTimeout: 10_000 } : {})
   }
 });
