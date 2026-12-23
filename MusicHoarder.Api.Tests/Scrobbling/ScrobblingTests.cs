@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
@@ -317,7 +318,8 @@ public class ScrobblingTests
         await processor.ProcessDueBatchAsync(t0.AddSeconds(10));
         await processor.ProcessDueBatchAsync(t0.AddSeconds(11));
 
-        Assert.Equal(["first", "broken", "last"], client.SentTokens);
+        Assert.Equal(3, client.SentTokens.Count);
+        Assert.Equal(new HashSet<string>(["first", "broken", "last"]), client.SentTokens.ToHashSet());
         var items = await db.ScrobbleOutboxItems.IgnoreQueryFilters().AsNoTracking().OrderBy(i => i.PlayedAtUtc).ToListAsync();
         Assert.Equal(
             [ScrobbleDeliveryStatus.Delivered, ScrobbleDeliveryStatus.Pending, ScrobbleDeliveryStatus.Delivered],
@@ -497,6 +499,483 @@ public class ScrobblingTests
         Assert.Equal(403, demoCtx.Response.StatusCode);
     }
 
+    [Fact]
+    public async Task LastFmClient_ScrobbleBatch_EncodesIndexedFormFieldsAndEnforcesMaxBatchSize()
+    {
+        var opts = new StaticOptionsMonitor<LastFmOptions>(new LastFmOptions
+        {
+            ApiKey = "key123",
+            ApiSecret = "secret456",
+            ApiBaseUrl = "https://ws.audioscrobbler.com/2.0/",
+        });
+
+        var postCount = 0;
+        string? capturedForm = null;
+        var client = new LastFmScrobbleClient(new HttpClient(new StubHandler(async req =>
+        {
+            postCount++;
+            capturedForm = req.Content is null ? null : await req.Content.ReadAsStringAsync();
+            return JsonResponse(HttpStatusCode.OK, """{"scrobbles":{"@attr":{"accepted":2,"ignored":0}}}""");
+        })), opts);
+
+        var t0 = new DateTime(2026, 6, 1, 12, 0, 0, DateTimeKind.Utc);
+        var t1 = t0.AddMinutes(4);
+        var track0 = new ScrobbleTrackPayload(1, "Nights", "Frank Ocean", "Blonde", "Frank Ocean", 9, 307, "mbid-0", null);
+        var track1 = new ScrobbleTrackPayload(2, "Solo", "Frank Ocean", null, null, null, null, null, null);
+
+        var outcome = await client.ScrobbleBatchAsync(
+            "sk-batch",
+            [new ScrobbleSubmission(track0, t0), new ScrobbleSubmission(track1, t1)],
+            CancellationToken.None);
+
+        Assert.Equal(ScrobbleDeliveryOutcomeKind.Delivered, outcome.Kind);
+        Assert.Equal(1, postCount);
+        Assert.NotNull(capturedForm);
+
+        var form = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(capturedForm!)
+            .ToDictionary(kv => kv.Key, kv => kv.Value.ToString(), StringComparer.Ordinal);
+
+        Assert.Equal("track.scrobble", form["method"]);
+        Assert.Equal("key123", form["api_key"]);
+        Assert.Equal("sk-batch", form["sk"]);
+        Assert.Equal("json", form["format"]);
+        Assert.Equal("Frank Ocean", form["artist[0]"]);
+        Assert.Equal("Nights", form["track[0]"]);
+        Assert.Equal(new DateTimeOffset(t0).ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture), form["timestamp[0]"]);
+        Assert.Equal("Blonde", form["album[0]"]);
+        Assert.Equal("Frank Ocean", form["albumArtist[0]"]);
+        Assert.Equal("9", form["trackNumber[0]"]);
+        Assert.Equal("307", form["duration[0]"]);
+        Assert.Equal("mbid-0", form["mbid[0]"]);
+        Assert.Equal("Frank Ocean", form["artist[1]"]);
+        Assert.Equal("Solo", form["track[1]"]);
+        Assert.Equal(new DateTimeOffset(t1).ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture), form["timestamp[1]"]);
+        Assert.False(form.ContainsKey("album[1]"));
+
+        var signedParams = form
+            .Where(kv => kv.Key != "api_sig" && kv.Key != "format")
+            .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal);
+        Assert.Equal(LastFmScrobbleClient.ComputeSignature(signedParams, "secret456"), form["api_sig"]);
+
+        var tooMany = Enumerable.Range(0, LastFmScrobbleClient.MaxBatchSize + 1)
+            .Select(i => new ScrobbleSubmission(track1, t0.AddSeconds(i)))
+            .ToList();
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+            client.ScrobbleBatchAsync("sk-batch", tooMany, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task ListenBrainzClient_ScrobbleBatch_UsesImportListenTypeInChronologicalOrder()
+    {
+        var bodies = new List<string>();
+        var client = new ListenBrainzScrobbleClient(new HttpClient(new StubHandler(async req =>
+        {
+            bodies.Add(await req.Content!.ReadAsStringAsync());
+            return JsonResponse(HttpStatusCode.OK, """{"status":"ok"}""");
+        })));
+
+        var t0 = new DateTime(2026, 6, 1, 12, 0, 0, DateTimeKind.Utc);
+        var submissions = new[]
+        {
+            new ScrobbleSubmission(new ScrobbleTrackPayload(1, "First", "Artist A", "Album", null, 1, 180, null, null), t0),
+            new ScrobbleSubmission(new ScrobbleTrackPayload(2, "Second", "Artist B", null, null, 2, 210, null, null), t0.AddMinutes(3)),
+            new ScrobbleSubmission(new ScrobbleTrackPayload(3, "Third", "Artist C", null, null, 3, 240, null, null), t0.AddMinutes(7)),
+        };
+
+        var batchOutcome = await client.ScrobbleBatchAsync("https://lb.selfhosted.local", "tok", submissions, CancellationToken.None);
+        Assert.Equal(ScrobbleDeliveryOutcomeKind.Delivered, batchOutcome.Kind);
+        Assert.Single(bodies);
+
+        using var batchDoc = JsonDocument.Parse(bodies[0]);
+        Assert.Equal("import", batchDoc.RootElement.GetProperty("listen_type").GetString());
+        var payload = batchDoc.RootElement.GetProperty("payload");
+        Assert.Equal(3, payload.GetArrayLength());
+        Assert.Equal("First", payload[0].GetProperty("track_metadata").GetProperty("track_name").GetString());
+        Assert.Equal(new DateTimeOffset(t0).ToUnixTimeSeconds(), payload[0].GetProperty("listened_at").GetInt64());
+        Assert.Equal("Second", payload[1].GetProperty("track_metadata").GetProperty("track_name").GetString());
+        Assert.Equal("Third", payload[2].GetProperty("track_metadata").GetProperty("track_name").GetString());
+        Assert.Equal(new DateTimeOffset(t0.AddMinutes(7)).ToUnixTimeSeconds(), payload[2].GetProperty("listened_at").GetInt64());
+
+        var singleOutcome = await client.ScrobbleBatchAsync("https://lb.selfhosted.local", "tok", [submissions[0]], CancellationToken.None);
+        Assert.Equal(ScrobbleDeliveryOutcomeKind.Delivered, singleOutcome.Kind);
+        using var singleDoc = JsonDocument.Parse(bodies[1]);
+        Assert.Equal("single", singleDoc.RootElement.GetProperty("listen_type").GetString());
+    }
+
+    [Fact]
+    public async Task OutboxProcessor_BatchesSingleUserBacklogIntoSinglePostPerProviderAndSingleSaveChanges()
+    {
+        var dbName = Guid.NewGuid().ToString("N");
+        var user = MakeUser();
+        var t0 = new DateTime(2026, 6, 1, 12, 0, 0, DateTimeKind.Utc);
+
+        await using (var seedDb = CreateDb(dbName, user))
+        {
+            seedDb.UserScrobbleSettings.Add(new UserScrobbleSettings
+            {
+                OwnerUserId = user.Id,
+                LastFmSessionKey = "sk-1",
+                ListenBrainzToken = "lb-1",
+            });
+            for (var i = 0; i < 50; i++)
+            {
+                var playedAt = t0.AddSeconds(i);
+                seedDb.ScrobbleOutboxItems.Add(new ScrobbleOutboxItem
+                {
+                    UserId = user.Id,
+                    Provider = ScrobbleProvider.LastFm,
+                    SongId = i + 1,
+                    Title = $"Track {i}",
+                    Artist = "Artist",
+                    PlayedAtUtc = playedAt,
+                    Status = ScrobbleDeliveryStatus.Pending,
+                    NextAttemptAtUtc = t0,
+                    CreatedAtUtc = t0,
+                });
+                seedDb.ScrobbleOutboxItems.Add(new ScrobbleOutboxItem
+                {
+                    UserId = user.Id,
+                    Provider = ScrobbleProvider.ListenBrainz,
+                    SongId = i + 1,
+                    Title = $"Track {i}",
+                    Artist = "Artist",
+                    PlayedAtUtc = playedAt,
+                    Status = ScrobbleDeliveryStatus.Pending,
+                    NextAttemptAtUtc = t0,
+                    CreatedAtUtc = t0,
+                });
+            }
+            await seedDb.SaveChangesAsync();
+        }
+
+        var lastFm = new StubLastFmClient(ScrobbleDeliveryOutcome.Ok());
+        var listenBrainz = new StubListenBrainzClient(ScrobbleDeliveryOutcome.Ok());
+        var saveChangesCalls = 0;
+
+        await using (var db = CreateDb(dbName, user))
+        {
+            db.SavingChanges += (_, _) => saveChangesCalls++;
+            var processor = new ScrobbleOutboxProcessor(db, lastFm, listenBrainz, NullLogger<ScrobbleOutboxProcessor>.Instance);
+            var processed = await processor.ProcessDueBatchAsync(t0.AddMinutes(1), batchSize: 100);
+            Assert.Equal(100, processed);
+        }
+
+        Assert.Equal(1, saveChangesCalls);
+        Assert.Single(lastFm.ScrobbleBatches);
+        Assert.Single(listenBrainz.ScrobbleBatches);
+
+        var lastFmBatch = lastFm.ScrobbleBatches.Single().Submissions;
+        var lbBatch = listenBrainz.ScrobbleBatches.Single().Submissions;
+        Assert.Equal(50, lastFmBatch.Count);
+        Assert.Equal(50, lbBatch.Count);
+        Assert.Equal("Track 0", lastFmBatch[0].Track.Title);
+        Assert.Equal("Track 49", lastFmBatch[49].Track.Title);
+        Assert.Equal("Track 0", lbBatch[0].Track.Title);
+        Assert.Equal("Track 49", lbBatch[49].Track.Title);
+
+        await using (var verifyDb = CreateDb(dbName, user))
+        {
+            var deliveredCount = await verifyDb.ScrobbleOutboxItems.CountAsync(i => i.Status == ScrobbleDeliveryStatus.Delivered);
+            Assert.Equal(100, deliveredCount);
+        }
+    }
+
+    [Fact]
+    public async Task OutboxProcessor_ChunksLastFmGroupsAbove50Tracks()
+    {
+        var dbName = Guid.NewGuid().ToString("N");
+        var user = MakeUser();
+        var t0 = new DateTime(2026, 6, 1, 12, 0, 0, DateTimeKind.Utc);
+
+        await using (var seedDb = CreateDb(dbName, user))
+        {
+            seedDb.UserScrobbleSettings.Add(new UserScrobbleSettings
+            {
+                OwnerUserId = user.Id,
+                LastFmSessionKey = "sk-chunk",
+            });
+            for (var i = 0; i < 65; i++)
+            {
+                seedDb.ScrobbleOutboxItems.Add(new ScrobbleOutboxItem
+                {
+                    UserId = user.Id,
+                    Provider = ScrobbleProvider.LastFm,
+                    SongId = i + 1,
+                    Title = $"Track {i}",
+                    Artist = "Artist",
+                    PlayedAtUtc = t0.AddSeconds(i),
+                    Status = ScrobbleDeliveryStatus.Pending,
+                    NextAttemptAtUtc = t0,
+                    CreatedAtUtc = t0,
+                });
+            }
+            await seedDb.SaveChangesAsync();
+        }
+
+        var lastFm = new StubLastFmClient(ScrobbleDeliveryOutcome.Ok());
+        var saveChangesCalls = 0;
+        await using (var db = CreateDb(dbName, user))
+        {
+            db.SavingChanges += (_, _) => saveChangesCalls++;
+            var processor = new ScrobbleOutboxProcessor(
+                db, lastFm, new StubListenBrainzClient(ScrobbleDeliveryOutcome.Ok()), NullLogger<ScrobbleOutboxProcessor>.Instance);
+            Assert.Equal(65, await processor.ProcessDueBatchAsync(t0.AddMinutes(1), batchSize: 65));
+        }
+
+        Assert.Equal(1, saveChangesCalls);
+        Assert.Equal([50, 15], lastFm.ScrobbleBatches.Select(b => b.Submissions.Count).ToArray());
+    }
+
+    [Fact]
+    public async Task OutboxProcessor_DeliversMultipleUsersConcurrently_SlowUserDoesNotBlockFastUser()
+    {
+        var dbName = Guid.NewGuid().ToString("N");
+        var slowUser = MakeUser(Guid.NewGuid());
+        var fastUser = MakeUser(Guid.NewGuid());
+        var t0 = new DateTime(2026, 6, 1, 12, 0, 0, DateTimeKind.Utc);
+
+        await using (var seedDb = CreateDb(dbName, slowUser))
+        {
+            seedDb.UserScrobbleSettings.AddRange(
+                new UserScrobbleSettings { OwnerUserId = slowUser.Id, ListenBrainzToken = "slow-tok" },
+                new UserScrobbleSettings { OwnerUserId = fastUser.Id, ListenBrainzToken = "fast-tok" });
+            seedDb.ScrobbleOutboxItems.AddRange(
+                new ScrobbleOutboxItem
+                {
+                    UserId = slowUser.Id,
+                    Provider = ScrobbleProvider.ListenBrainz,
+                    SongId = 1,
+                    Title = "Slow Track",
+                    Artist = "Artist",
+                    PlayedAtUtc = t0,
+                    Status = ScrobbleDeliveryStatus.Pending,
+                    NextAttemptAtUtc = t0,
+                    CreatedAtUtc = t0,
+                },
+                new ScrobbleOutboxItem
+                {
+                    UserId = fastUser.Id,
+                    Provider = ScrobbleProvider.ListenBrainz,
+                    SongId = 2,
+                    Title = "Fast Track",
+                    Artist = "Artist",
+                    PlayedAtUtc = t0.AddSeconds(1),
+                    Status = ScrobbleDeliveryStatus.Pending,
+                    NextAttemptAtUtc = t0,
+                    CreatedAtUtc = t0,
+                });
+            await seedDb.SaveChangesAsync();
+        }
+
+        var slowGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var fastCompleted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var lb = new StubListenBrainzClient(
+            ScrobbleDeliveryOutcome.Ok(),
+            onScrobbleBatch: async (_, token, _, _) =>
+            {
+                if (token == "slow-tok")
+                {
+                    await slowGate.Task;
+                    return ScrobbleDeliveryOutcome.Ok();
+                }
+
+                fastCompleted.TrySetResult();
+                return ScrobbleDeliveryOutcome.Ok();
+            });
+
+        await using var db = CreateDb(dbName, slowUser);
+        var processor = new ScrobbleOutboxProcessor(db, new StubLastFmClient(ScrobbleDeliveryOutcome.Ok()), lb, NullLogger<ScrobbleOutboxProcessor>.Instance);
+        var batchTask = processor.ProcessDueBatchAsync(t0.AddSeconds(5));
+
+        // Fast user must complete while slow user is still blocked on slowGate.
+        await fastCompleted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.False(batchTask.IsCompleted);
+
+        slowGate.TrySetResult();
+        Assert.Equal(2, await batchTask);
+
+        var statuses = await db.ScrobbleOutboxItems.IgnoreQueryFilters().Select(i => i.Status).ToListAsync();
+        Assert.All(statuses, s => Assert.Equal(ScrobbleDeliveryStatus.Delivered, s));
+    }
+
+    [Fact]
+    public async Task OutboxProcessor_PermanentBatchFailure_FallsBackToPerItemDelivery()
+    {
+        var dbName = Guid.NewGuid().ToString("N");
+        var user = MakeUser();
+        var t0 = new DateTime(2026, 6, 1, 12, 0, 0, DateTimeKind.Utc);
+
+        await using (var seedDb = CreateDb(dbName, user))
+        {
+            seedDb.UserScrobbleSettings.Add(new UserScrobbleSettings
+            {
+                OwnerUserId = user.Id,
+                ListenBrainzToken = "lb-fallback",
+            });
+            seedDb.ScrobbleOutboxItems.AddRange(
+                new ScrobbleOutboxItem
+                {
+                    UserId = user.Id, Provider = ScrobbleProvider.ListenBrainz, SongId = 1,
+                    Title = "Valid 1", Artist = "Artist", PlayedAtUtc = t0,
+                    Status = ScrobbleDeliveryStatus.Pending, NextAttemptAtUtc = t0, CreatedAtUtc = t0,
+                },
+                new ScrobbleOutboxItem
+                {
+                    UserId = user.Id, Provider = ScrobbleProvider.ListenBrainz, SongId = 2,
+                    Title = "Malformed", Artist = "Artist", PlayedAtUtc = t0.AddSeconds(1),
+                    Status = ScrobbleDeliveryStatus.Pending, NextAttemptAtUtc = t0, CreatedAtUtc = t0,
+                },
+                new ScrobbleOutboxItem
+                {
+                    UserId = user.Id, Provider = ScrobbleProvider.ListenBrainz, SongId = 3,
+                    Title = "Valid 2", Artist = "Artist", PlayedAtUtc = t0.AddSeconds(2),
+                    Status = ScrobbleDeliveryStatus.Pending, NextAttemptAtUtc = t0, CreatedAtUtc = t0,
+                });
+            await seedDb.SaveChangesAsync();
+        }
+
+        var lb = new StubListenBrainzClient(
+            ScrobbleDeliveryOutcome.Ok(),
+            onScrobbleBatch: (_, _, submissions, _) =>
+            {
+                var hasBad = submissions.Any(s => s.Track.Title == "Malformed");
+                return Task.FromResult(hasBad
+                    ? ScrobbleDeliveryOutcome.Permanent("Malformed track")
+                    : ScrobbleDeliveryOutcome.Ok());
+            });
+
+        await using var db = CreateDb(dbName, user);
+        var processor = new ScrobbleOutboxProcessor(db, new StubLastFmClient(ScrobbleDeliveryOutcome.Ok()), lb, NullLogger<ScrobbleOutboxProcessor>.Instance);
+        Assert.Equal(3, await processor.ProcessDueBatchAsync(t0.AddSeconds(10)));
+
+        var items = await db.ScrobbleOutboxItems.IgnoreQueryFilters().OrderBy(i => i.PlayedAtUtc).ToListAsync();
+        Assert.Equal(
+            [ScrobbleDeliveryStatus.Delivered, ScrobbleDeliveryStatus.Failed, ScrobbleDeliveryStatus.Delivered],
+            items.Select(i => i.Status));
+        Assert.Equal("Malformed track", items[1].LastError);
+        Assert.All(items, i => Assert.Equal(1, i.AttemptCount));
+    }
+
+    [Fact]
+    public async Task OutboxProcessor_MidBatchCancellation_PersistsCompletedGroupsBeforeThrowing()
+    {
+        var dbName = Guid.NewGuid().ToString("N");
+        var fastUser = MakeUser(Guid.NewGuid());
+        var waitingUser = MakeUser(Guid.NewGuid());
+        var t0 = new DateTime(2026, 6, 1, 12, 0, 0, DateTimeKind.Utc);
+
+        await using (var seedDb = CreateDb(dbName, fastUser))
+        {
+            seedDb.UserScrobbleSettings.AddRange(
+                new UserScrobbleSettings { OwnerUserId = fastUser.Id, ListenBrainzToken = "fast-tok" },
+                new UserScrobbleSettings { OwnerUserId = waitingUser.Id, ListenBrainzToken = "wait-tok" });
+            seedDb.ScrobbleOutboxItems.AddRange(
+                new ScrobbleOutboxItem
+                {
+                    UserId = fastUser.Id, Provider = ScrobbleProvider.ListenBrainz, SongId = 1,
+                    Title = "Fast", Artist = "Artist", PlayedAtUtc = t0,
+                    Status = ScrobbleDeliveryStatus.Pending, NextAttemptAtUtc = t0, CreatedAtUtc = t0,
+                },
+                new ScrobbleOutboxItem
+                {
+                    UserId = waitingUser.Id, Provider = ScrobbleProvider.ListenBrainz, SongId = 2,
+                    Title = "Waiting", Artist = "Artist", PlayedAtUtc = t0.AddSeconds(1),
+                    Status = ScrobbleDeliveryStatus.Pending, NextAttemptAtUtc = t0, CreatedAtUtc = t0,
+                });
+            await seedDb.SaveChangesAsync();
+        }
+
+        using var cts = new CancellationTokenSource();
+        var fastDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var waitStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var lb = new StubListenBrainzClient(
+            ScrobbleDeliveryOutcome.Ok(),
+            onScrobbleBatch: async (_, token, _, ct) =>
+            {
+                if (token == "fast-tok")
+                {
+                    fastDone.TrySetResult();
+                    return ScrobbleDeliveryOutcome.Ok();
+                }
+
+                waitStarted.TrySetResult();
+                await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+                return ScrobbleDeliveryOutcome.Ok();
+            });
+
+        await using (var db = CreateDb(dbName, fastUser))
+        {
+            var processor = new ScrobbleOutboxProcessor(db, new StubLastFmClient(ScrobbleDeliveryOutcome.Ok()), lb, NullLogger<ScrobbleOutboxProcessor>.Instance);
+            var batchTask = processor.ProcessDueBatchAsync(t0.AddSeconds(10), ct: cts.Token);
+
+            await Task.WhenAll(fastDone.Task, waitStarted.Task).WaitAsync(TimeSpan.FromSeconds(5));
+            await cts.CancelAsync();
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => batchTask);
+        }
+
+        // Verify from a fresh DbContext that the completed user's delivery was persisted so it will never be re-sent.
+        await using (var verifyDb = CreateDb(dbName, fastUser))
+        {
+            var fastItem = await verifyDb.ScrobbleOutboxItems.IgnoreQueryFilters().SingleAsync(i => i.UserId == fastUser.Id);
+            var waitingItem = await verifyDb.ScrobbleOutboxItems.IgnoreQueryFilters().SingleAsync(i => i.UserId == waitingUser.Id);
+            Assert.Equal(ScrobbleDeliveryStatus.Delivered, fastItem.Status);
+            Assert.Equal(ScrobbleDeliveryStatus.Pending, waitingItem.Status);
+            Assert.Equal(0, waitingItem.AttemptCount);
+        }
+    }
+
+    [Fact]
+    public async Task ProcessNowPlaying_DispatchesBothProvidersInParallel_AndIsolatesErrors()
+    {
+        var dbName = Guid.NewGuid().ToString("N");
+        var user = MakeUser();
+        await using (var seedDb = CreateDb(dbName, user))
+        {
+            seedDb.UserScrobbleSettings.Add(new UserScrobbleSettings
+            {
+                OwnerUserId = user.Id,
+                LastFmSessionKey = "sk-np",
+                ListenBrainzToken = "lb-np",
+                SendNowPlaying = true,
+            });
+            await seedDb.SaveChangesAsync();
+        }
+
+        var lastFmGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var lbReached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var lastFm = new StubLastFmClient(
+            ScrobbleDeliveryOutcome.Ok(),
+            onNowPlaying: async (_, _, _) =>
+            {
+                await lastFmGate.Task;
+                throw new HttpRequestException("Simulated Last.fm failure");
+            });
+        var lb = new StubListenBrainzClient(
+            ScrobbleDeliveryOutcome.Ok(),
+            onNowPlaying: (_, _, _, _) =>
+            {
+                lbReached.TrySetResult();
+                return Task.FromResult(ScrobbleDeliveryOutcome.Ok());
+            });
+
+        var track = new ScrobbleTrackPayload(1, "Nights", "Frank Ocean", "Blonde", null, 9, 307, null, null);
+        await using var db = CreateDb(dbName, user);
+        var processor = new ScrobbleOutboxProcessor(db, lastFm, lb, NullLogger<ScrobbleOutboxProcessor>.Instance);
+
+        var npTask = processor.ProcessNowPlayingAsync(new NowPlayingWorkItem(user.Id, track), CancellationToken.None);
+
+        // ListenBrainz must be invoked while Last.fm is still blocked on lastFmGate.
+        await lbReached.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.False(npTask.IsCompleted);
+
+        lastFmGate.TrySetResult();
+        await npTask;
+    }
+
     private static HttpResponseMessage JsonResponse(HttpStatusCode status, string json) =>
         new(status) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
 
@@ -546,9 +1025,12 @@ public class ScrobblingTests
 
     private sealed class StubLastFmClient(
         ScrobbleDeliveryOutcome scrobbleOutcome,
-        LastFmSessionResult? sessionResult = null) : ILastFmScrobbleClient
+        LastFmSessionResult? sessionResult = null,
+        Func<string, IReadOnlyList<ScrobbleSubmission>, CancellationToken, Task<ScrobbleDeliveryOutcome>>? onScrobbleBatch = null,
+        Func<string, ScrobbleTrackPayload, CancellationToken, Task<ScrobbleDeliveryOutcome>>? onNowPlaying = null) : ILastFmScrobbleClient
     {
         public string? LastCallbackUrl { get; private set; }
+        public ConcurrentQueue<(string SessionKey, IReadOnlyList<ScrobbleSubmission> Submissions)> ScrobbleBatches { get; } = new();
 
         public string BuildAuthorizeUrl(string callbackUrl)
         {
@@ -563,27 +1045,51 @@ public class ScrobblingTests
             Task.FromResult(new ScrobbleConnectionTestResult(true, "alex_fm", null));
 
         public Task<ScrobbleDeliveryOutcome> UpdateNowPlayingAsync(string sessionKey, ScrobbleTrackPayload track, CancellationToken ct) =>
-            Task.FromResult(scrobbleOutcome);
+            onNowPlaying is not null
+                ? onNowPlaying(sessionKey, track, ct)
+                : Task.FromResult(scrobbleOutcome);
 
         public Task<ScrobbleDeliveryOutcome> ScrobbleAsync(string sessionKey, ScrobbleTrackPayload track, DateTime playedAtUtc, CancellationToken ct) =>
-            Task.FromResult(scrobbleOutcome);
+            ScrobbleBatchAsync(sessionKey, [new ScrobbleSubmission(track, playedAtUtc)], ct);
+
+        public Task<ScrobbleDeliveryOutcome> ScrobbleBatchAsync(string sessionKey, IReadOnlyList<ScrobbleSubmission> submissions, CancellationToken ct)
+        {
+            ScrobbleBatches.Enqueue((sessionKey, submissions));
+            return onScrobbleBatch is not null
+                ? onScrobbleBatch(sessionKey, submissions, ct)
+                : Task.FromResult(scrobbleOutcome);
+        }
     }
 
-    private sealed class StubListenBrainzClient(ScrobbleDeliveryOutcome outcome, string? throwsForToken = null) : IListenBrainzScrobbleClient
+    private sealed class StubListenBrainzClient(
+        ScrobbleDeliveryOutcome outcome,
+        string? throwsForToken = null,
+        Func<string, string, IReadOnlyList<ScrobbleSubmission>, CancellationToken, Task<ScrobbleDeliveryOutcome>>? onScrobbleBatch = null,
+        Func<string, string, ScrobbleTrackPayload, CancellationToken, Task<ScrobbleDeliveryOutcome>>? onNowPlaying = null) : IListenBrainzScrobbleClient
     {
-        public List<string> SentTokens { get; } = [];
+        public ConcurrentQueue<string> SentTokens { get; } = new();
+        public ConcurrentQueue<(string Token, IReadOnlyList<ScrobbleSubmission> Submissions)> ScrobbleBatches { get; } = new();
 
         public Task<ScrobbleConnectionTestResult> ValidateTokenAsync(string baseUrl, string token, CancellationToken ct) =>
             Task.FromResult(new ScrobbleConnectionTestResult(true, "alex_lb", null));
 
         public Task<ScrobbleDeliveryOutcome> UpdateNowPlayingAsync(string baseUrl, string token, ScrobbleTrackPayload track, CancellationToken ct) =>
-            Task.FromResult(outcome);
+            onNowPlaying is not null
+                ? onNowPlaying(baseUrl, token, track, ct)
+                : Task.FromResult(outcome);
 
-        public Task<ScrobbleDeliveryOutcome> ScrobbleAsync(string baseUrl, string token, ScrobbleTrackPayload track, DateTime playedAtUtc, CancellationToken ct)
+        public Task<ScrobbleDeliveryOutcome> ScrobbleAsync(string baseUrl, string token, ScrobbleTrackPayload track, DateTime playedAtUtc, CancellationToken ct) =>
+            ScrobbleBatchAsync(baseUrl, token, [new ScrobbleSubmission(track, playedAtUtc)], ct);
+
+        public Task<ScrobbleDeliveryOutcome> ScrobbleBatchAsync(string baseUrl, string token, IReadOnlyList<ScrobbleSubmission> submissions, CancellationToken ct)
         {
-            SentTokens.Add(token);
-            return token == throwsForToken
-                ? throw new FormatException("The format of the value is invalid.")
+            SentTokens.Enqueue(token);
+            ScrobbleBatches.Enqueue((token, submissions));
+            if (token == throwsForToken)
+                throw new FormatException("The format of the value is invalid.");
+
+            return onScrobbleBatch is not null
+                ? onScrobbleBatch(baseUrl, token, submissions, ct)
                 : Task.FromResult(outcome);
         }
     }

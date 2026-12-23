@@ -14,7 +14,8 @@
   import { tick, type Component, type Snippet } from 'svelte';
   import { page } from '$app/state';
   import { ChevronLeft, Ellipsis } from '@lucide/svelte';
-  import { toast } from 'svelte-sonner';
+  import { isNewBuildLive } from '#lib/app-update.ts';
+  import { toastLoadFailure } from '#lib/load-failure-toast.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { SegmentedControl } from '#lib/components/ui/segmented-control/index.ts';
   import SectionTabsV2 from '#lib/components/v2/SectionTabsV2.svelte';
@@ -407,7 +408,12 @@
       moreFailed = true;
       if (moreOpen) {
         moreOpen = false;
-        toast.error("Couldn't load that view. Check your connection and try again.");
+        const updateReady = await isNewBuildLive();
+        if (moreDestroyed) return;
+        toastLoadFailure(
+          "Couldn't load that view. Check your connection and try again.",
+          updateReady
+        );
       }
     } finally {
       moreLoading = false;

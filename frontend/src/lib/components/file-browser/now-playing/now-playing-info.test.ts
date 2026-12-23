@@ -5,6 +5,8 @@ import { render } from 'svelte/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AlbumSummary, ApiSong, SongQualityGradeView } from '#lib/api-client.ts';
 
+vi.mock('$app/state', () => ({ updated: { check: async () => false } }));
+
 vi.mock('$app/env', () => ({ browser: false }));
 
 const { default: NowPlayingInfo } = await import('./NowPlayingInfo.svelte');
