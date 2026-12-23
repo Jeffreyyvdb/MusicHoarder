@@ -505,6 +505,9 @@
     {#if friend.isDisabled}
       <Badge variant="secondary">Removed</Badge>
     {/if}
+    {#if friend.deletionRequestedAtUtc}
+      <Badge variant="destructive">Delete</Badge>
+    {/if}
   </span>
 {/snippet}
 
@@ -562,6 +565,17 @@
         {/snippet}
       </GroupedList.Row>
     </GroupedList.Section>
+
+    {#if friend.deletionRequestedAtUtc}
+      <GroupedList.Section
+        footer="Delete the account and its data by hand within 30 days of this date, then tell them by email. Removing access alone deletes nothing."
+      >
+        <GroupedList.Row
+          label="Asked for their account to be deleted"
+          sublabel="Requested {formatDate(friend.deletionRequestedAtUtc)}"
+        />
+      </GroupedList.Section>
+    {/if}
 
     {#if !friend.isDisabled}
       <!-- Read from the switch itself rather than friend.isAdmin, so the other three settle the

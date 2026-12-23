@@ -10,6 +10,7 @@
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import InstallAppCard from '#lib/components/settings/InstallAppCard.svelte';
+  import DeleteAccountCard from '#lib/components/settings/DeleteAccountCard.svelte';
   import ActionRow from '#lib/components/settings/ActionRow.svelte';
   import FieldRow from '#lib/components/settings/FieldRow.svelte';
   import StatusLine from '#lib/components/settings/StatusLine.svelte';
@@ -923,6 +924,8 @@
       {/snippet}
     </GroupedList.Row>
   </GroupedList.Section>
+
+  <DeleteAccountCard {demo} email={user.email} />
 
   <AlertDialog.Root bind:open={signOutEverywhereOpen}>
     <AlertDialog.Content>
