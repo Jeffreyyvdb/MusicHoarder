@@ -168,6 +168,12 @@ public class AuthenticationMiddlewareTests
         public Task<PasswordLoginResult> LoginWithPasswordAsync(string email, string password, string? ip, string? userAgent, CancellationToken ct)
             => throw new NotSupportedException();
 
+        public Task<UpdatePasswordResult> SetPasswordAsync(Guid userId, string? currentPassword, string newPassword, bool revokeOtherSessions, Guid? currentSessionId, CancellationToken ct)
+            => throw new NotSupportedException();
+
+        public Task<RemovePasswordResult> RemovePasswordAsync(Guid userId, CancellationToken ct)
+            => throw new NotSupportedException();
+
         public Task<InviteMintResult?> CreateOrRotateInviteAsync(Guid ownerUserId, string email, CancellationToken ct)
             => throw new NotSupportedException();
 

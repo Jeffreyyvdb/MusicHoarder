@@ -230,6 +230,8 @@ public class FriendsEndpointsTests
         public Task<SetupStatusResult> GetSetupStatusAsync(CancellationToken ct) => throw new NotImplementedException();
         public Task<InitialSetupResult> CompleteInitialSetupAsync(string email, string? displayName, string password, string? ip, string? userAgent, CancellationToken ct) => throw new NotImplementedException();
         public Task<PasswordLoginResult> LoginWithPasswordAsync(string email, string password, string? ip, string? userAgent, CancellationToken ct) => throw new NotImplementedException();
+        public Task<UpdatePasswordResult> SetPasswordAsync(Guid userId, string? currentPassword, string newPassword, bool revokeOtherSessions, Guid? currentSessionId, CancellationToken ct) => throw new NotImplementedException();
+        public Task<RemovePasswordResult> RemovePasswordAsync(Guid userId, CancellationToken ct) => throw new NotImplementedException();
     }
 
     [Fact]

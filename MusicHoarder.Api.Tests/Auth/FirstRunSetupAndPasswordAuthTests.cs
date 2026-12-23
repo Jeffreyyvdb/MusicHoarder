@@ -304,7 +304,126 @@ public class FirstRunSetupAndPasswordAuthTests
         }
     }
 
-    private static (AuthService Service, Func<MusicHoarderDbContext> NewContext) MakeService(int maxFailedAttempts = 5, string ownerEmail = WellKnownUsers.OwnerDefaultEmail)
+    [Fact]
+    public async Task SetPassword_sets_rotates_rate_limits_and_optionally_revokes_other_sessions()
+    {
+        var (svc, ctx) = MakeService(maxFailedAttempts: 2);
+
+        // Passwordless user can set an initial password without supplying a current password.
+        var tooShort = await svc.SetPasswordAsync(
+            WellKnownUsers.OwnerId, null, "short-pw", revokeOtherSessions: false, null, default);
+        Assert.Equal(UpdatePasswordStatus.PasswordTooShort, tooShort.Status);
+
+        var set = await svc.SetPasswordAsync(
+            WellKnownUsers.OwnerId, null, "first-local-password-123", revokeOtherSessions: false, null, default);
+        Assert.Equal(UpdatePasswordStatus.Succeeded, set.Status);
+
+        // Rotating an existing password requires the current password.
+        var missingCurrent = await svc.SetPasswordAsync(
+            WellKnownUsers.OwnerId, null, "second-local-password-123", revokeOtherSessions: false, null, default);
+        Assert.Equal(UpdatePasswordStatus.CurrentPasswordRequired, missingCurrent.Status);
+
+        // Wrong current password increments the rate limiter.
+        var wrong1 = await svc.SetPasswordAsync(
+            WellKnownUsers.OwnerId, "wrong-password-123", "second-local-password-123", revokeOtherSessions: false, null, default);
+        Assert.Equal(UpdatePasswordStatus.InvalidCurrentPassword, wrong1.Status);
+
+        var wrong2 = await svc.SetPasswordAsync(
+            WellKnownUsers.OwnerId, "wrong-password-123", "second-local-password-123", revokeOtherSessions: false, null, default);
+        Assert.Equal(UpdatePasswordStatus.InvalidCurrentPassword, wrong2.Status);
+
+        var limited = await svc.SetPasswordAsync(
+            WellKnownUsers.OwnerId, "first-local-password-123", "second-local-password-123", revokeOtherSessions: false, null, default);
+        Assert.Equal(UpdatePasswordStatus.RateLimited, limited.Status);
+        Assert.True(limited.RetryAfterSeconds is > 0);
+
+        // Fresh service for session-revocation check.
+        var (svc2, ctx2) = MakeService();
+        var setup = await svc2.CompleteInitialSetupAsync(
+            "admin@myhome.lan", "Admin", "initial-password-1234", null, null, default);
+        Assert.Equal(InitialSetupStatus.Succeeded, setup.Status);
+        var currentSession = setup.Session!;
+        var otherLogin = await svc2.LoginWithPasswordAsync(
+            "admin@myhome.lan", "initial-password-1234", null, null, default);
+        Assert.Equal(PasswordLoginStatus.Succeeded, otherLogin.Status);
+        var otherSession = otherLogin.Session!;
+
+        var rotated = await svc2.SetPasswordAsync(
+            WellKnownUsers.OwnerId,
+            "initial-password-1234",
+            "rotated-password-5678",
+            revokeOtherSessions: true,
+            currentSession.Id,
+            default);
+        Assert.Equal(UpdatePasswordStatus.Succeeded, rotated.Status);
+        Assert.Equal(1, rotated.RevokedOtherSessions);
+
+        // Current session stays active; other session is revoked; new password works.
+        Assert.NotNull(await svc2.ResolveSessionAsync(currentSession.Id, default));
+        Assert.Null(await svc2.ResolveSessionAsync(otherSession.Id, default));
+        Assert.Equal(PasswordLoginStatus.Succeeded,
+            (await svc2.LoginWithPasswordAsync("admin@myhome.lan", "rotated-password-5678", null, null, default)).Status);
+        Assert.Equal(PasswordLoginStatus.InvalidCredentials,
+            (await svc2.LoginWithPasswordAsync("admin@myhome.lan", "initial-password-1234", null, null, default)).Status);
+
+        // Demo user cannot set a password even if called directly.
+        var demoResult = await svc2.SetPasswordAsync(
+            WellKnownUsers.DemoId, null, "demo-password-12345", revokeOtherSessions: false, null, default);
+        Assert.Equal(UpdatePasswordStatus.UserUnavailable, demoResult.Status);
+        await using var verifyDb = ctx2();
+        Assert.Null((await verifyDb.Users.SingleAsync(u => u.Id == WellKnownUsers.DemoId)).PasswordHash);
+    }
+
+    [Fact]
+    public async Task RemovePassword_enforces_lockout_guard_and_allows_when_passkey_or_email_exists()
+    {
+        // Console fallback + no passkey => blocked to prevent lockout.
+        var (svcNoEmail, ctxNoEmail) = MakeService(isConsoleFallback: true);
+        var setup = await svcNoEmail.CompleteInitialSetupAsync(
+            "admin@myhome.lan", "Admin", "correct-horse-battery-staple", null, null, default);
+        Assert.Equal(InitialSetupStatus.Succeeded, setup.Status);
+
+        var blocked = await svcNoEmail.RemovePasswordAsync(WellKnownUsers.OwnerId, default);
+        Assert.Equal(RemovePasswordStatus.NoFallbackMethod, blocked.Status);
+
+        // Enrolling a passkey unlocks password removal.
+        await using (var db = ctxNoEmail())
+        {
+            db.WebAuthnCredentials.Add(new WebAuthnCredential
+            {
+                Id = Guid.NewGuid(),
+                UserId = WellKnownUsers.OwnerId,
+                CredentialId = [1, 2, 3],
+                PublicKey = [4, 5, 6],
+                DisplayName = "MacBook",
+                CreatedAtUtc = DateTime.UtcNow,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var removedWithPasskey = await svcNoEmail.RemovePasswordAsync(WellKnownUsers.OwnerId, default);
+        Assert.Equal(RemovePasswordStatus.Succeeded, removedWithPasskey.Status);
+        await using (var db = ctxNoEmail())
+        {
+            Assert.Null((await db.Users.SingleAsync(u => u.Id == WellKnownUsers.OwnerId)).PasswordHash);
+        }
+
+        // Configured email delivery also allows password removal without a passkey.
+        var (svcWithEmail, ctxWithEmail) = MakeService(isConsoleFallback: false);
+        await svcWithEmail.CompleteInitialSetupAsync(
+            "admin@myhome.lan", "Admin", "correct-horse-battery-staple", null, null, default);
+        var removedWithEmail = await svcWithEmail.RemovePasswordAsync(WellKnownUsers.OwnerId, default);
+        Assert.Equal(RemovePasswordStatus.Succeeded, removedWithEmail.Status);
+        await using (var db = ctxWithEmail())
+        {
+            Assert.Null((await db.Users.SingleAsync(u => u.Id == WellKnownUsers.OwnerId)).PasswordHash);
+        }
+    }
+
+    private static (AuthService Service, Func<MusicHoarderDbContext> NewContext) MakeService(
+        int maxFailedAttempts = 5,
+        string ownerEmail = WellKnownUsers.OwnerDefaultEmail,
+        bool isConsoleFallback = true)
     {
         var dbName = Guid.NewGuid().ToString("N");
         var services = new ServiceCollection();
@@ -344,7 +463,7 @@ public class FirstRunSetupAndPasswordAuthTests
 
         var svc = new AuthService(
             sp.GetRequiredService<IServiceScopeFactory>(),
-            new NullMagicLinkSender(),
+            new NullMagicLinkSender(isConsoleFallback),
             new FakeHostEnv(),
             new StaticOptionsMonitor<AuthOptions>(options),
             NullLogger<AuthService>.Instance);
@@ -352,13 +471,13 @@ public class FirstRunSetupAndPasswordAuthTests
         return (svc, () => sp.CreateScope().ServiceProvider.GetRequiredService<MusicHoarderDbContext>());
     }
 
-    private sealed class NullMagicLinkSender : IMagicLinkSender
+    private sealed class NullMagicLinkSender(bool isConsoleFallback = true) : IMagicLinkSender
     {
-        public bool IsConsoleFallback => true;
+        public bool IsConsoleFallback => isConsoleFallback;
         public Task<LinkDelivery> SendAsync(User user, string callbackUrl, CancellationToken ct) =>
-            Task.FromResult(LinkDelivery.Console);
+            Task.FromResult(isConsoleFallback ? LinkDelivery.Console : LinkDelivery.Email);
         public Task<LinkDelivery> SendInviteAsync(User inviter, string recipientEmail, string inviteUrl, CancellationToken ct) =>
-            Task.FromResult(LinkDelivery.Console);
+            Task.FromResult(isConsoleFallback ? LinkDelivery.Console : LinkDelivery.Email);
     }
 
     private sealed class FakeHostEnv : IHostEnvironment

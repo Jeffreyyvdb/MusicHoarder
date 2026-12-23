@@ -4,6 +4,11 @@
   import PublicButton from '#lib/components/landing/PublicButton.svelte';
   import BrandMark from '#lib/components/BrandMark.svelte';
   import {
+    SegmentedControl,
+    tabpanelProps,
+    type SegmentedControlItem
+  } from '#lib/components/ui/segmented-control/index.ts';
+  import {
     completeAdminSetup,
     loginWithPasskey,
     loginWithPassword,
@@ -53,6 +58,14 @@
 
   const MIN_PASSWORD_LENGTH = 12;
 
+  type LoginMethod = 'email' | 'password';
+  const LOGIN_METHOD_STORAGE_KEY = 'mh_login_method';
+  const LOGIN_METHOD_ITEMS: SegmentedControlItem<LoginMethod>[] = [
+    { value: 'email', label: 'Email link' },
+    { value: 'password', label: 'Password' }
+  ];
+
+  let loginMethod = $state<LoginMethod>('email');
   let email = $state('');
   let emailError = $state<string | null>(null);
   let displayName = $state('');
@@ -95,8 +108,28 @@
   $effect(() => {
     passkeySupported = isPasskeySupported();
     inIosHomeScreenApp = isHomeScreenWebApp() && isIosDevice();
+    try {
+      const saved = localStorage.getItem(LOGIN_METHOD_STORAGE_KEY);
+      if (saved === 'email' || saved === 'password') {
+        loginMethod = saved;
+      }
+    } catch {
+      // ignore storage access errors in private browsing
+    }
     ready = true;
   });
+
+  function handleLoginMethodChange(next: LoginMethod) {
+    loginMethod = next;
+    emailError = null;
+    passwordError = null;
+    result = null;
+    try {
+      localStorage.setItem(LOGIN_METHOD_STORAGE_KEY, next);
+    } catch {
+      // ignore storage access errors in private browsing
+    }
+  }
 
   // Passkey autofill: while the page is open, a pending conditional request lets the browser offer
   // the account's passkeys in the email field's suggestions (`autocomplete="email webauthn"`).
@@ -580,6 +613,26 @@
   </form>
 {/snippet}
 
+{#snippet methodSwitcherForm(prominent: boolean)}
+  <div class="flex flex-col gap-4">
+    <SegmentedControl
+      items={LOGIN_METHOD_ITEMS}
+      value={loginMethod}
+      onValueChange={handleLoginMethodChange}
+      label="Sign-in method"
+      role="tablist"
+      idPrefix="login-method"
+    />
+    <div {...tabpanelProps('login-method', loginMethod)}>
+      {#if loginMethod === 'password'}
+        {@render passwordForm(prominent)}
+      {:else}
+        {@render emailForm(prominent)}
+      {/if}
+    </div>
+  </div>
+{/snippet}
+
 {#snippet setupForm()}
   <form onsubmit={handleSetupSubmit} class="flex flex-col gap-3.5" novalidate>
     <div class="flex flex-col gap-1.5">
@@ -727,7 +780,7 @@
         Set up your local MusicHoarder owner account to sign in from any browser without an email
         server.
       {:else if passwordEnabled}
-        Sign in to your MusicHoarder library with your password, an emailed link{data.inApp
+        Sign in to your MusicHoarder library with an emailed link, your password{data.inApp
           ? ''
           : ', or a passkey'}.
       {:else}
@@ -757,17 +810,27 @@
       {:else if passkeyFirst}
         {@render passkeyButton(true)}
         <p class="text-footnote text-muted-foreground text-center">
-          Email links open in Safari, not in this app — sign in here with a passkey. You can add one
-          in Safari under Settings → Account.
+          {#if passwordEnabled}
+            Email links open in Safari, not in this app — sign in here with a passkey or your
+            password. You can manage both under Settings → Account.
+          {:else}
+            Email links open in Safari, not in this app — sign in here with a passkey. You can add
+            one in Safari under Settings → Account.
+          {/if}
         </p>
         {@render divider()}
         {#if passwordEnabled}
-          {@render passwordForm(false)}
+          {@render methodSwitcherForm(false)}
         {:else}
           {@render emailForm(false)}
         {/if}
       {:else if passwordEnabled}
-        {@render passwordForm(true)}
+        {@render methodSwitcherForm(true)}
+        {#if inIosHomeScreenApp}
+          <p class="text-footnote text-muted-foreground text-center">
+            Passwords work inside this app, while emailed links open in Safari.
+          </p>
+        {/if}
       {:else}
         {@render emailForm(true)}
         {#if inIosHomeScreenApp}
@@ -840,25 +903,6 @@
           <div class="flex flex-col {ready ? '' : 'invisible'}">
             {@render passkeyButton(false)}
           </div>
-        {/if}
-
-        {#if passwordEnabled}
-          <PublicButton
-            type="button"
-            variant="gray"
-            size="default"
-            class={BIG}
-            onclick={() => void sendMagicLink()}
-            busy={isSending}
-          >
-            {#if isSending}
-              <Loader2 class="size-5 animate-spin md:size-4" />
-              Sending…
-            {:else}
-              <Mail class="size-5 md:size-4" />
-              Send me a magic link
-            {/if}
-          </PublicButton>
         {/if}
       {/if}
 

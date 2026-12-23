@@ -98,6 +98,25 @@ public interface IAuthService
         string? ip,
         string? userAgent,
         CancellationToken ct);
+
+    /// <summary>
+    /// Sets a local password for a passwordless user, or rotates an existing password after
+    /// verifying <paramref name="currentPassword"/> under the same PBKDF2 and rate-limit rules
+    /// as password sign-in. Optionally revokes all other active sessions for the user.
+    /// </summary>
+    Task<UpdatePasswordResult> SetPasswordAsync(
+        Guid userId,
+        string? currentPassword,
+        string newPassword,
+        bool revokeOtherSessions,
+        Guid? currentSessionId,
+        CancellationToken ct);
+
+    /// <summary>
+    /// Removes the caller's local password, refusing if the user has no registered passkey and
+    /// the server has no configured email delivery fallback.
+    /// </summary>
+    Task<RemovePasswordResult> RemovePasswordAsync(Guid userId, CancellationToken ct);
 }
 
 public sealed record RequestLinkResult(string? DevMagicLinkUrl);
@@ -133,3 +152,28 @@ public sealed record PasswordLoginResult(
     PasswordLoginStatus Status,
     Session? Session = null,
     int? RetryAfterSeconds = null);
+
+public enum UpdatePasswordStatus
+{
+    Succeeded,
+    CurrentPasswordRequired,
+    InvalidCurrentPassword,
+    RateLimited,
+    PasswordTooShort,
+    PasswordTooLong,
+    UserUnavailable,
+}
+
+public sealed record UpdatePasswordResult(
+    UpdatePasswordStatus Status,
+    int RevokedOtherSessions = 0,
+    int? RetryAfterSeconds = null);
+
+public enum RemovePasswordStatus
+{
+    Succeeded,
+    NoFallbackMethod,
+    UserUnavailable,
+}
+
+public sealed record RemovePasswordResult(RemovePasswordStatus Status);

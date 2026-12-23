@@ -765,6 +765,117 @@ public sealed class AuthService : IAuthService
         return new PasswordLoginResult(PasswordLoginStatus.Succeeded, session);
     }
 
+    public async Task<UpdatePasswordResult> SetPasswordAsync(
+        Guid userId,
+        string? currentPassword,
+        string newPassword,
+        bool revokeOtherSessions,
+        Guid? currentSessionId,
+        CancellationToken ct)
+    {
+        using var scope = _scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
+
+        var user = await db.Users
+            .FirstOrDefaultAsync(u => u.Id == userId, ct)
+            .ConfigureAwait(false);
+        if (user is null || user.IsDisabled || user.Role == UserRole.Demo)
+            return new UpdatePasswordResult(UpdatePasswordStatus.UserUnavailable);
+
+        var nowUtc = DateTime.UtcNow;
+        var hasExistingPassword = !string.IsNullOrEmpty(user.PasswordHash);
+
+        if (hasExistingPassword)
+        {
+            var options = _options.CurrentValue;
+            var window = TimeSpan.FromMinutes(options.PasswordLoginLockoutWindowMinutes);
+
+            if (!string.IsNullOrEmpty(user.EmailNormalized)
+                && IsPasswordLoginRateLimited(
+                    user.EmailNormalized, nowUtc, options.PasswordLoginMaxFailedAttempts, window, out var retryAfter))
+            {
+                return new UpdatePasswordResult(UpdatePasswordStatus.RateLimited, RetryAfterSeconds: retryAfter);
+            }
+
+            if (string.IsNullOrEmpty(currentPassword))
+                return new UpdatePasswordResult(UpdatePasswordStatus.CurrentPasswordRequired);
+
+            PasswordVerificationResult verification;
+            if (currentPassword.Length <= MaximumPasswordLength)
+            {
+                verification = PasswordHasher.VerifyHashedPassword(user, user.PasswordHash!, currentPassword);
+            }
+            else
+            {
+                _ = PasswordHasher.VerifyHashedPassword(DummyPasswordUser, DummyPasswordHash, "invalid-length-password");
+                verification = PasswordVerificationResult.Failed;
+            }
+
+            if (verification == PasswordVerificationResult.Failed)
+            {
+                if (!string.IsNullOrEmpty(user.EmailNormalized))
+                    RecordFailedPasswordAttempt(user.EmailNormalized, nowUtc, window);
+                return new UpdatePasswordResult(UpdatePasswordStatus.InvalidCurrentPassword);
+            }
+
+            ClearFailedPasswordAttempts(user.EmailNormalized);
+        }
+
+        if (string.IsNullOrEmpty(newPassword) || newPassword.Length < MinimumPasswordLength)
+            return new UpdatePasswordResult(UpdatePasswordStatus.PasswordTooShort);
+        if (newPassword.Length > MaximumPasswordLength)
+            return new UpdatePasswordResult(UpdatePasswordStatus.PasswordTooLong);
+
+        user.PasswordHash = PasswordHasher.HashPassword(user, newPassword);
+
+        var revokedCount = 0;
+        if (revokeOtherSessions)
+        {
+            var others = await db.Sessions
+                .Where(s => s.UserId == user.Id
+                    && s.RevokedAtUtc == null
+                    && s.ExpiresAtUtc > nowUtc
+                    && (!currentSessionId.HasValue || s.Id != currentSessionId.Value))
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+            foreach (var session in others)
+                session.RevokedAtUtc = nowUtc;
+            revokedCount = others.Count;
+        }
+
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        InvalidateUser(user.Id);
+        return new UpdatePasswordResult(UpdatePasswordStatus.Succeeded, RevokedOtherSessions: revokedCount);
+    }
+
+    public async Task<RemovePasswordResult> RemovePasswordAsync(Guid userId, CancellationToken ct)
+    {
+        using var scope = _scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
+
+        var user = await db.Users
+            .FirstOrDefaultAsync(u => u.Id == userId, ct)
+            .ConfigureAwait(false);
+        if (user is null || user.IsDisabled || user.Role == UserRole.Demo)
+            return new RemovePasswordResult(RemovePasswordStatus.UserUnavailable);
+
+        if (string.IsNullOrEmpty(user.PasswordHash))
+            return new RemovePasswordResult(RemovePasswordStatus.Succeeded);
+
+        var hasEmailDelivery = !_sender.IsConsoleFallback;
+        var hasPasskey = await db.WebAuthnCredentials.AsNoTracking()
+            .AnyAsync(c => c.UserId == user.Id, ct)
+            .ConfigureAwait(false);
+        if (!hasEmailDelivery && !hasPasskey)
+            return new RemovePasswordResult(RemovePasswordStatus.NoFallbackMethod);
+
+        user.PasswordHash = null;
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        ClearFailedPasswordAttempts(user.EmailNormalized);
+        InvalidateUser(user.Id);
+        return new RemovePasswordResult(RemovePasswordStatus.Succeeded);
+    }
+
     private async Task<bool> IsSetupRequiredAsync(MusicHoarderDbContext db, User? owner, CancellationToken ct)
     {
         // A configured owner address says whose instance this is. That person signs in by magic link;

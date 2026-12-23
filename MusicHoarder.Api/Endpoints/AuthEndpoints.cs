@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
+using MusicHoarder.Api.Auth.Middleware;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 
@@ -177,22 +178,7 @@ public static class AuthEndpoints
             })
             .WithName("AuthDemoLogin");
 
-        group.MapGet("/me", (HttpContext ctx, ICurrentUserAccessor accessor) =>
-            {
-                var user = accessor.User;
-                if (user is null)
-                    return Results.Json(new { error = "unauthenticated" }, statusCode: 401);
-                return Results.Ok(new
-                {
-                    id = user.Id,
-                    email = user.Email,
-                    // For display: clients branch on isAdmin and capabilities (see WireRole).
-                    role = WireRole.ToWire(user.Role),
-                    isAdmin = user.IsAdmin,
-                    capabilities = WireRole.ToWire(user.Effective),
-                    displayName = user.DisplayName,
-                });
-            })
+        group.MapGet("/me", GetMe)
             .WithName("AuthMe");
 
         // Rename-self. Demo and friend sessions never get here (their read-only middlewares
@@ -200,6 +186,12 @@ public static class AuthEndpoints
         // is owner-only.
         group.MapPatch("/me", UpdateMe)
             .WithName("AuthUpdateMe");
+
+        group.MapPut("/password", UpdatePassword)
+            .WithName("AuthUpdatePassword");
+
+        group.MapDelete("/password", RemovePassword)
+            .WithName("AuthRemovePassword");
 
         group.MapPost("/logout", async (
                 bool? all,
@@ -260,6 +252,98 @@ public static class AuthEndpoints
         return app;
     }
 
+    internal static IResult GetMe(ICurrentUserAccessor accessor, IMagicLinkSender magicLinkSender)
+    {
+        var user = accessor.User;
+        if (user is null)
+            return Results.Json(new { error = "unauthenticated" }, statusCode: 401);
+        return Results.Ok(new
+        {
+            id = user.Id,
+            email = user.Email,
+            // For display: clients branch on isAdmin and capabilities (see WireRole).
+            role = WireRole.ToWire(user.Role),
+            isAdmin = user.IsAdmin,
+            capabilities = WireRole.ToWire(user.Effective),
+            displayName = user.DisplayName,
+            hasPassword = user.HasPassword,
+            emailDeliveryConfigured = !magicLinkSender.IsConsoleFallback,
+        });
+    }
+
+    internal static async Task<IResult> UpdatePassword(
+        UpdatePasswordBody body,
+        HttpContext ctx,
+        ICurrentUserAccessor accessor,
+        IAuthService authService,
+        CancellationToken ct)
+    {
+        var current = accessor.User;
+        if (current is null)
+            return Results.Json(new { error = "unauthenticated" }, statusCode: 401);
+        if (current.IsDemo)
+            return Results.Json(new { error = "demo_read_only" }, statusCode: 403);
+
+        var currentSessionId = ctx.Items.TryGetValue(AuthenticationMiddleware.SessionIdItemKey, out var sid)
+            && sid is Guid g
+            ? g
+            : (Guid?)null;
+
+        var result = await authService.SetPasswordAsync(
+            current.Id,
+            body.CurrentPassword,
+            body.NewPassword,
+            body.RevokeOtherSessions,
+            currentSessionId,
+            ct);
+
+        switch (result.Status)
+        {
+            case UpdatePasswordStatus.Succeeded:
+                return Results.Ok(new
+                {
+                    ok = true,
+                    hasPassword = true,
+                    revokedOtherSessions = result.RevokedOtherSessions,
+                });
+            case UpdatePasswordStatus.CurrentPasswordRequired:
+                return Results.BadRequest(new { error = "current_password_required" });
+            case UpdatePasswordStatus.InvalidCurrentPassword:
+                return Results.Json(new { error = "invalid_current_password" }, statusCode: 401);
+            case UpdatePasswordStatus.RateLimited:
+                if (result.RetryAfterSeconds is > 0)
+                    ctx.Response.Headers.RetryAfter = result.RetryAfterSeconds.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                return Results.Json(new { error = "too_many_attempts" }, statusCode: 429);
+            case UpdatePasswordStatus.PasswordTooShort:
+                return Results.BadRequest(new { error = "password_too_short" });
+            case UpdatePasswordStatus.PasswordTooLong:
+                return Results.BadRequest(new { error = "password_too_long" });
+            default:
+                return Results.Json(new { error = "user_unavailable" }, statusCode: 403);
+        }
+    }
+
+    internal static async Task<IResult> RemovePassword(
+        ICurrentUserAccessor accessor,
+        IAuthService authService,
+        CancellationToken ct)
+    {
+        var current = accessor.User;
+        if (current is null)
+            return Results.Json(new { error = "unauthenticated" }, statusCode: 401);
+        if (current.IsDemo)
+            return Results.Json(new { error = "demo_read_only" }, statusCode: 403);
+
+        var result = await authService.RemovePasswordAsync(current.Id, ct);
+
+        return result.Status switch
+        {
+            RemovePasswordStatus.Succeeded => Results.Ok(new { ok = true, hasPassword = false }),
+            RemovePasswordStatus.NoFallbackMethod => Results.Json(new { error = "no_fallback_signin_method" }, statusCode: 409),
+            _ => Results.Json(new { error = "user_unavailable" }, statusCode: 403),
+        };
+    }
+
     internal static async Task<IResult> UpdateMe(
         UpdateMeBody body,
         ICurrentUserAccessor accessor,
@@ -293,6 +377,7 @@ public static class AuthEndpoints
             capabilities = WireRole.ToWire(
                 user.Role == UserRole.Admin ? CapabilityDefaults.All : user.Capabilities),
             displayName = user.DisplayName,
+            hasPassword = !string.IsNullOrEmpty(user.PasswordHash),
         });
     }
 
@@ -308,4 +393,5 @@ public sealed record SwitchAccountBody(Guid UserId);
 public sealed record UpdateMeBody(string? DisplayName);
 public sealed record SetupBody(string Email, string Password, string? DisplayName = null);
 public sealed record LoginPasswordBody(string Email, string Password);
+public sealed record UpdatePasswordBody(string? CurrentPassword, string NewPassword, bool RevokeOtherSessions = false);
 
