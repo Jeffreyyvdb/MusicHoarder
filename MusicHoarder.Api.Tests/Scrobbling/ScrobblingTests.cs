@@ -505,73 +505,6 @@ public class ScrobblingTests
     }
 
     [Fact]
-    public async Task RetryFailedQueue_RequeuesConnectedProviders_SkipsDisconnected_AndIsolatesUsers()
-    {
-        var dbName = Guid.NewGuid().ToString("N");
-        var user = MakeUser();
-        var otherUser = MakeUser();
-        var t0 = DateTime.UtcNow.AddHours(-2);
-        var lastFmOpts = new StaticOptionsMonitor<LastFmOptions>(new LastFmOptions { ApiKey = "k", ApiSecret = "s" });
-        var signal = new ScrobbleWakeSignal();
-
-        await using (var db = CreateDb(dbName, user))
-        {
-            db.UserScrobbleSettings.Add(new UserScrobbleSettings
-            {
-                OwnerUserId = user.Id,
-                ListenBrainzToken = "lb-valid",
-                ListenBrainzUsername = "alex_lb",
-                // Last.fm intentionally disconnected
-            });
-            db.ScrobbleOutboxItems.AddRange(
-                new ScrobbleOutboxItem
-                {
-                    UserId = user.Id, Provider = ScrobbleProvider.ListenBrainz, SongId = 1,
-                    Title = "Failed LB", Artist = "Artist", PlayedAtUtc = t0,
-                    Status = ScrobbleDeliveryStatus.Failed, AttemptCount = 12,
-                    LastError = "HTTP 503", NextAttemptAtUtc = t0, CreatedAtUtc = t0,
-                },
-                new ScrobbleOutboxItem
-                {
-                    UserId = user.Id, Provider = ScrobbleProvider.LastFm, SongId = 2,
-                    Title = "Failed Disconnected LastFm", Artist = "Artist", PlayedAtUtc = t0,
-                    Status = ScrobbleDeliveryStatus.Failed, AttemptCount = 5,
-                    LastError = "Invalid session", NextAttemptAtUtc = t0, CreatedAtUtc = t0,
-                },
-                new ScrobbleOutboxItem
-                {
-                    UserId = otherUser.Id, Provider = ScrobbleProvider.ListenBrainz, SongId = 3,
-                    Title = "Other User Failed", Artist = "Artist", PlayedAtUtc = t0,
-                    Status = ScrobbleDeliveryStatus.Failed, AttemptCount = 12,
-                    LastError = "Other error", NextAttemptAtUtc = t0, CreatedAtUtc = t0,
-                });
-            await db.SaveChangesAsync();
-
-            var beforeRetry = DateTime.UtcNow;
-            var result = await ScrobblingEndpoints.RetryFailedQueue(db, signal, lastFmOpts, CancellationToken.None);
-            var ok = Assert.IsType<Ok<ScrobblingStatusResponse>>(result);
-
-            Assert.Equal(1, ok.Value!.Queue.PendingCount);
-            Assert.Equal(1, ok.Value.Queue.FailedCount);
-
-            var all = await db.ScrobbleOutboxItems.IgnoreQueryFilters().OrderBy(i => i.SongId).ToListAsync();
-            // Song 1 (connected ListenBrainz): reset to Pending
-            Assert.Equal(ScrobbleDeliveryStatus.Pending, all[0].Status);
-            Assert.Equal(0, all[0].AttemptCount);
-            Assert.Null(all[0].LastError);
-            Assert.True(all[0].NextAttemptAtUtc >= beforeRetry);
-
-            // Song 2 (disconnected Last.fm): untouched
-            Assert.Equal(ScrobbleDeliveryStatus.Failed, all[1].Status);
-            Assert.Equal(5, all[1].AttemptCount);
-
-            // Song 3 (other user): untouched
-            Assert.Equal(ScrobbleDeliveryStatus.Failed, all[2].Status);
-            Assert.Equal(12, all[2].AttemptCount);
-        }
-    }
-
-    [Fact]
     public async Task LastFmClient_ScrobbleBatch_EncodesIndexedFormFieldsAndEnforcesMaxBatchSize()
     {
         var opts = new StaticOptionsMonitor<LastFmOptions>(new LastFmOptions
@@ -750,167 +683,6 @@ public class ScrobblingTests
             var deliveredCount = await verifyDb.ScrobbleOutboxItems.CountAsync(i => i.Status == ScrobbleDeliveryStatus.Delivered);
             Assert.Equal(100, deliveredCount);
         }
-    }
-
-    [Fact]
-    public async Task ClearFailedQueue_CancelsOnlyCallersFailedRows()
-    {
-        var dbName = Guid.NewGuid().ToString("N");
-        var user = MakeUser();
-        var otherUser = MakeUser();
-        var now = DateTime.UtcNow;
-        var lastFmOpts = new StaticOptionsMonitor<LastFmOptions>(new LastFmOptions());
-
-        await using var db = CreateDb(dbName, user);
-        db.ScrobbleOutboxItems.AddRange(
-            new ScrobbleOutboxItem
-            {
-                UserId = user.Id, Provider = ScrobbleProvider.ListenBrainz, SongId = 1,
-                Title = "Failed", Artist = "Artist", PlayedAtUtc = now,
-                Status = ScrobbleDeliveryStatus.Failed, LastError = "HTTP 503",
-                NextAttemptAtUtc = now, CreatedAtUtc = now,
-            },
-            new ScrobbleOutboxItem
-            {
-                UserId = user.Id, Provider = ScrobbleProvider.ListenBrainz, SongId = 2,
-                Title = "Pending", Artist = "Artist", PlayedAtUtc = now,
-                Status = ScrobbleDeliveryStatus.Pending,
-                NextAttemptAtUtc = now, CreatedAtUtc = now,
-            },
-            new ScrobbleOutboxItem
-            {
-                UserId = otherUser.Id, Provider = ScrobbleProvider.ListenBrainz, SongId = 3,
-                Title = "Other Failed", Artist = "Artist", PlayedAtUtc = now,
-                Status = ScrobbleDeliveryStatus.Failed, LastError = "Other error",
-                NextAttemptAtUtc = now, CreatedAtUtc = now,
-            });
-        await db.SaveChangesAsync();
-
-        var result = await ScrobblingEndpoints.ClearFailedQueue(db, lastFmOpts, CancellationToken.None);
-        var ok = Assert.IsType<Ok<ScrobblingStatusResponse>>(result);
-
-        Assert.Equal(1, ok.Value!.Queue.PendingCount);
-        Assert.Equal(0, ok.Value.Queue.FailedCount);
-        Assert.Null(ok.Value.Queue.LastError);
-
-        var all = await db.ScrobbleOutboxItems.IgnoreQueryFilters().OrderBy(i => i.SongId).ToListAsync();
-        Assert.Equal(ScrobbleDeliveryStatus.Cancelled, all[0].Status);
-        Assert.Equal(ScrobbleDeliveryStatus.Pending, all[1].Status);
-        Assert.Equal(ScrobbleDeliveryStatus.Failed, all[2].Status);
-    }
-
-    [Fact]
-    public async Task DisconnectingProvider_CancelsFailedRowsForThatProvider()
-    {
-        var dbName = Guid.NewGuid().ToString("N");
-        var user = MakeUser();
-        var now = DateTime.UtcNow;
-        var lastFmOpts = new StaticOptionsMonitor<LastFmOptions>(new LastFmOptions());
-
-        await using var db = CreateDb(dbName, user);
-        db.UserScrobbleSettings.Add(new UserScrobbleSettings
-        {
-            OwnerUserId = user.Id,
-            LastFmSessionKey = "sk-1",
-            ListenBrainzToken = "lb-1",
-        });
-        db.ScrobbleOutboxItems.AddRange(
-            new ScrobbleOutboxItem
-            {
-                UserId = user.Id, Provider = ScrobbleProvider.ListenBrainz, SongId = 1,
-                Title = "Failed LB", Artist = "B", PlayedAtUtc = now, Status = ScrobbleDeliveryStatus.Failed,
-                LastError = "HTTP 503", NextAttemptAtUtc = now, CreatedAtUtc = now,
-            },
-            new ScrobbleOutboxItem
-            {
-                UserId = user.Id, Provider = ScrobbleProvider.LastFm, SongId = 2,
-                Title = "Failed LFM", Artist = "B", PlayedAtUtc = now, Status = ScrobbleDeliveryStatus.Failed,
-                LastError = "Last.fm error", NextAttemptAtUtc = now, CreatedAtUtc = now,
-            });
-        await db.SaveChangesAsync();
-
-        var result = await ScrobblingEndpoints.DisconnectListenBrainz(db, lastFmOpts, CancellationToken.None);
-        var ok = Assert.IsType<Ok<ScrobblingStatusResponse>>(result);
-        Assert.Equal(1, ok.Value!.Queue.FailedCount);
-
-        var items = await db.ScrobbleOutboxItems.OrderBy(i => i.SongId).ToListAsync();
-        Assert.Equal(ScrobbleDeliveryStatus.Cancelled, items[0].Status);
-        Assert.Equal(ScrobbleDeliveryStatus.Failed, items[1].Status);
-    }
-
-    [Fact]
-    public async Task SaveListenBrainz_RejectsInvalidTokenWithoutOverwritingExisting_AndPersistsUsernameOnSuccess()
-    {
-        var dbName = Guid.NewGuid().ToString("N");
-        var user = MakeUser();
-        var lastFmOpts = new StaticOptionsMonitor<LastFmOptions>(new LastFmOptions());
-
-        await using var db = CreateDb(dbName, user);
-        var validClient = new StubListenBrainzClient(
-            ScrobbleDeliveryOutcome.Ok(),
-            validateResult: new ScrobbleConnectionTestResult(true, "verified_user", null));
-
-        var initialSave = await ScrobblingEndpoints.SaveListenBrainz(
-            new SaveListenBrainzRequest(null, "working-token"),
-            db, new FixedCurrentUserAccessor(user), validClient, lastFmOpts, CancellationToken.None);
-        var ok = Assert.IsType<Ok<ScrobblingStatusResponse>>(initialSave);
-        Assert.True(ok.Value!.ListenBrainzConnected);
-        Assert.Equal("verified_user", ok.Value.ListenBrainzUsername);
-
-        // Attempt to replace with an invalid token -> HTTP 400 and original token/username remain intact.
-        var invalidClient = new StubListenBrainzClient(
-            ScrobbleDeliveryOutcome.Ok(),
-            validateResult: new ScrobbleConnectionTestResult(false, null, "Invalid ListenBrainz user token."));
-
-        var badSave = await ScrobblingEndpoints.SaveListenBrainz(
-            new SaveListenBrainzRequest(null, "bad-token"),
-            db, new FixedCurrentUserAccessor(user), invalidClient, lastFmOpts, CancellationToken.None);
-        Assert.Equal(400, (badSave as IStatusCodeHttpResult)?.StatusCode);
-
-        var saved = await db.UserScrobbleSettings.SingleAsync();
-        Assert.Equal("working-token", saved.ListenBrainzToken);
-        Assert.Equal("verified_user", saved.ListenBrainzUsername);
-    }
-
-    [Fact]
-    public async Task LastFmCallback_EmitsAllowlistedErrorCodes()
-    {
-        var dbName = Guid.NewGuid().ToString("N");
-        var user = MakeUser();
-        var dp = DataProtectionProvider.Create("MusicHoarder-Test");
-        var frontendOpts = new StaticOptionsMonitor<FrontendOptions>(new FrontendOptions
-        {
-            PublicBaseUrl = "https://music.example.com",
-        });
-        var failingLastFm = new StubLastFmClient(
-            ScrobbleDeliveryOutcome.Ok(),
-            new LastFmSessionResult(false, null, null, "Raw upstream Last.fm error message"));
-
-        await using var db = CreateDb(dbName, user);
-
-        // Missing token -> missing_token
-        var http1 = new DefaultHttpContext();
-        var r1 = await ScrobblingEndpoints.LastFmCallback(
-            null, "some-state", http1, db, new FixedCurrentUserAccessor(user), dp, failingLastFm, frontendOpts, CancellationToken.None);
-        var redir1 = Assert.IsType<RedirectHttpResult>(r1);
-        Assert.EndsWith("lastfm_error=missing_token", redir1.Url);
-
-        // Invalid state -> invalid_state
-        var http2 = new DefaultHttpContext();
-        var r2 = await ScrobblingEndpoints.LastFmCallback(
-            "tok", "tampered-state", http2, db, new FixedCurrentUserAccessor(user), dp, failingLastFm, frontendOpts, CancellationToken.None);
-        var redir2 = Assert.IsType<RedirectHttpResult>(r2);
-        Assert.EndsWith("lastfm_error=invalid_state", redir2.Url);
-
-        // Session exchange failure -> session_failed (never leaks raw upstream error)
-        var protector = dp.CreateProtector("MusicHoarder.LastFm.OAuthState.v1").ToTimeLimitedDataProtector();
-        var validState = protector.Protect(user.Id.ToString("N"), TimeSpan.FromMinutes(15));
-        var http3 = new DefaultHttpContext();
-        var r3 = await ScrobblingEndpoints.LastFmCallback(
-            "tok", validState, http3, db, new FixedCurrentUserAccessor(user), dp, failingLastFm, frontendOpts, CancellationToken.None);
-        var redir3 = Assert.IsType<RedirectHttpResult>(r3);
-        Assert.EndsWith("lastfm_error=session_failed", redir3.Url);
-        Assert.DoesNotContain("Raw upstream", redir3.Url);
     }
 
     [Fact]
@@ -1161,6 +933,73 @@ public class ScrobblingTests
     }
 
     [Fact]
+    public async Task RetryFailedQueue_RequeuesConnectedProviders_SkipsDisconnected_AndIsolatesUsers()
+    {
+        var dbName = Guid.NewGuid().ToString("N");
+        var user = MakeUser();
+        var otherUser = MakeUser();
+        var t0 = DateTime.UtcNow.AddHours(-2);
+        var lastFmOpts = new StaticOptionsMonitor<LastFmOptions>(new LastFmOptions { ApiKey = "k", ApiSecret = "s" });
+        var signal = new ScrobbleWakeSignal();
+
+        await using (var db = CreateDb(dbName, user))
+        {
+            db.UserScrobbleSettings.Add(new UserScrobbleSettings
+            {
+                OwnerUserId = user.Id,
+                ListenBrainzToken = "lb-valid",
+                ListenBrainzUsername = "alex_lb",
+                // Last.fm intentionally disconnected
+            });
+            db.ScrobbleOutboxItems.AddRange(
+                new ScrobbleOutboxItem
+                {
+                    UserId = user.Id, Provider = ScrobbleProvider.ListenBrainz, SongId = 1,
+                    Title = "Failed LB", Artist = "Artist", PlayedAtUtc = t0,
+                    Status = ScrobbleDeliveryStatus.Failed, AttemptCount = 12,
+                    LastError = "HTTP 503", NextAttemptAtUtc = t0, CreatedAtUtc = t0,
+                },
+                new ScrobbleOutboxItem
+                {
+                    UserId = user.Id, Provider = ScrobbleProvider.LastFm, SongId = 2,
+                    Title = "Failed Disconnected LastFm", Artist = "Artist", PlayedAtUtc = t0,
+                    Status = ScrobbleDeliveryStatus.Failed, AttemptCount = 5,
+                    LastError = "Invalid session", NextAttemptAtUtc = t0, CreatedAtUtc = t0,
+                },
+                new ScrobbleOutboxItem
+                {
+                    UserId = otherUser.Id, Provider = ScrobbleProvider.ListenBrainz, SongId = 3,
+                    Title = "Other User Failed", Artist = "Artist", PlayedAtUtc = t0,
+                    Status = ScrobbleDeliveryStatus.Failed, AttemptCount = 12,
+                    LastError = "Other error", NextAttemptAtUtc = t0, CreatedAtUtc = t0,
+                });
+            await db.SaveChangesAsync();
+
+            var beforeRetry = DateTime.UtcNow;
+            var result = await ScrobblingEndpoints.RetryFailedQueue(db, signal, lastFmOpts, CancellationToken.None);
+            var ok = Assert.IsType<Ok<ScrobblingStatusResponse>>(result);
+
+            Assert.Equal(1, ok.Value!.Queue.PendingCount);
+            Assert.Equal(1, ok.Value.Queue.FailedCount);
+
+            var all = await db.ScrobbleOutboxItems.IgnoreQueryFilters().OrderBy(i => i.SongId).ToListAsync();
+            // Song 1 (connected ListenBrainz): reset to Pending
+            Assert.Equal(ScrobbleDeliveryStatus.Pending, all[0].Status);
+            Assert.Equal(0, all[0].AttemptCount);
+            Assert.Null(all[0].LastError);
+            Assert.True(all[0].NextAttemptAtUtc >= beforeRetry);
+
+            // Song 2 (disconnected Last.fm): untouched
+            Assert.Equal(ScrobbleDeliveryStatus.Failed, all[1].Status);
+            Assert.Equal(5, all[1].AttemptCount);
+
+            // Song 3 (other user): untouched
+            Assert.Equal(ScrobbleDeliveryStatus.Failed, all[2].Status);
+            Assert.Equal(12, all[2].AttemptCount);
+        }
+    }
+
+    [Fact]
     public async Task ProcessNowPlaying_DispatchesBothProvidersInParallel_AndIsolatesErrors()
     {
         var dbName = Guid.NewGuid().ToString("N");
@@ -1207,6 +1046,167 @@ public class ScrobblingTests
 
         lastFmGate.TrySetResult();
         await npTask;
+    }
+
+    [Fact]
+    public async Task ClearFailedQueue_CancelsOnlyCallersFailedRows()
+    {
+        var dbName = Guid.NewGuid().ToString("N");
+        var user = MakeUser();
+        var otherUser = MakeUser();
+        var now = DateTime.UtcNow;
+        var lastFmOpts = new StaticOptionsMonitor<LastFmOptions>(new LastFmOptions());
+
+        await using var db = CreateDb(dbName, user);
+        db.ScrobbleOutboxItems.AddRange(
+            new ScrobbleOutboxItem
+            {
+                UserId = user.Id, Provider = ScrobbleProvider.ListenBrainz, SongId = 1,
+                Title = "Failed", Artist = "Artist", PlayedAtUtc = now,
+                Status = ScrobbleDeliveryStatus.Failed, LastError = "HTTP 503",
+                NextAttemptAtUtc = now, CreatedAtUtc = now,
+            },
+            new ScrobbleOutboxItem
+            {
+                UserId = user.Id, Provider = ScrobbleProvider.ListenBrainz, SongId = 2,
+                Title = "Pending", Artist = "Artist", PlayedAtUtc = now,
+                Status = ScrobbleDeliveryStatus.Pending,
+                NextAttemptAtUtc = now, CreatedAtUtc = now,
+            },
+            new ScrobbleOutboxItem
+            {
+                UserId = otherUser.Id, Provider = ScrobbleProvider.ListenBrainz, SongId = 3,
+                Title = "Other Failed", Artist = "Artist", PlayedAtUtc = now,
+                Status = ScrobbleDeliveryStatus.Failed, LastError = "Other error",
+                NextAttemptAtUtc = now, CreatedAtUtc = now,
+            });
+        await db.SaveChangesAsync();
+
+        var result = await ScrobblingEndpoints.ClearFailedQueue(db, lastFmOpts, CancellationToken.None);
+        var ok = Assert.IsType<Ok<ScrobblingStatusResponse>>(result);
+
+        Assert.Equal(1, ok.Value!.Queue.PendingCount);
+        Assert.Equal(0, ok.Value.Queue.FailedCount);
+        Assert.Null(ok.Value.Queue.LastError);
+
+        var all = await db.ScrobbleOutboxItems.IgnoreQueryFilters().OrderBy(i => i.SongId).ToListAsync();
+        Assert.Equal(ScrobbleDeliveryStatus.Cancelled, all[0].Status);
+        Assert.Equal(ScrobbleDeliveryStatus.Pending, all[1].Status);
+        Assert.Equal(ScrobbleDeliveryStatus.Failed, all[2].Status);
+    }
+
+    [Fact]
+    public async Task DisconnectingProvider_CancelsFailedRowsForThatProvider()
+    {
+        var dbName = Guid.NewGuid().ToString("N");
+        var user = MakeUser();
+        var now = DateTime.UtcNow;
+        var lastFmOpts = new StaticOptionsMonitor<LastFmOptions>(new LastFmOptions());
+
+        await using var db = CreateDb(dbName, user);
+        db.UserScrobbleSettings.Add(new UserScrobbleSettings
+        {
+            OwnerUserId = user.Id,
+            LastFmSessionKey = "sk-1",
+            ListenBrainzToken = "lb-1",
+        });
+        db.ScrobbleOutboxItems.AddRange(
+            new ScrobbleOutboxItem
+            {
+                UserId = user.Id, Provider = ScrobbleProvider.ListenBrainz, SongId = 1,
+                Title = "Failed LB", Artist = "B", PlayedAtUtc = now, Status = ScrobbleDeliveryStatus.Failed,
+                LastError = "HTTP 503", NextAttemptAtUtc = now, CreatedAtUtc = now,
+            },
+            new ScrobbleOutboxItem
+            {
+                UserId = user.Id, Provider = ScrobbleProvider.LastFm, SongId = 2,
+                Title = "Failed LFM", Artist = "B", PlayedAtUtc = now, Status = ScrobbleDeliveryStatus.Failed,
+                LastError = "Last.fm error", NextAttemptAtUtc = now, CreatedAtUtc = now,
+            });
+        await db.SaveChangesAsync();
+
+        var result = await ScrobblingEndpoints.DisconnectListenBrainz(db, lastFmOpts, CancellationToken.None);
+        var ok = Assert.IsType<Ok<ScrobblingStatusResponse>>(result);
+        Assert.Equal(1, ok.Value!.Queue.FailedCount);
+
+        var items = await db.ScrobbleOutboxItems.OrderBy(i => i.SongId).ToListAsync();
+        Assert.Equal(ScrobbleDeliveryStatus.Cancelled, items[0].Status);
+        Assert.Equal(ScrobbleDeliveryStatus.Failed, items[1].Status);
+    }
+
+    [Fact]
+    public async Task SaveListenBrainz_RejectsInvalidTokenWithoutOverwritingExisting_AndPersistsUsernameOnSuccess()
+    {
+        var dbName = Guid.NewGuid().ToString("N");
+        var user = MakeUser();
+        var lastFmOpts = new StaticOptionsMonitor<LastFmOptions>(new LastFmOptions());
+
+        await using var db = CreateDb(dbName, user);
+        var validClient = new StubListenBrainzClient(
+            ScrobbleDeliveryOutcome.Ok(),
+            validateResult: new ScrobbleConnectionTestResult(true, "verified_user", null));
+
+        var initialSave = await ScrobblingEndpoints.SaveListenBrainz(
+            new SaveListenBrainzRequest(null, "working-token"),
+            db, new FixedCurrentUserAccessor(user), validClient, lastFmOpts, CancellationToken.None);
+        var ok = Assert.IsType<Ok<ScrobblingStatusResponse>>(initialSave);
+        Assert.True(ok.Value!.ListenBrainzConnected);
+        Assert.Equal("verified_user", ok.Value.ListenBrainzUsername);
+
+        // Attempt to replace with an invalid token -> HTTP 400 and original token/username remain intact.
+        var invalidClient = new StubListenBrainzClient(
+            ScrobbleDeliveryOutcome.Ok(),
+            validateResult: new ScrobbleConnectionTestResult(false, null, "Invalid ListenBrainz user token."));
+
+        var badSave = await ScrobblingEndpoints.SaveListenBrainz(
+            new SaveListenBrainzRequest(null, "bad-token"),
+            db, new FixedCurrentUserAccessor(user), invalidClient, lastFmOpts, CancellationToken.None);
+        Assert.Equal(400, (badSave as IStatusCodeHttpResult)?.StatusCode);
+
+        var saved = await db.UserScrobbleSettings.SingleAsync();
+        Assert.Equal("working-token", saved.ListenBrainzToken);
+        Assert.Equal("verified_user", saved.ListenBrainzUsername);
+    }
+
+    [Fact]
+    public async Task LastFmCallback_EmitsAllowlistedErrorCodes()
+    {
+        var dbName = Guid.NewGuid().ToString("N");
+        var user = MakeUser();
+        var dp = DataProtectionProvider.Create("MusicHoarder-Test");
+        var frontendOpts = new StaticOptionsMonitor<FrontendOptions>(new FrontendOptions
+        {
+            PublicBaseUrl = "https://music.example.com",
+        });
+        var failingLastFm = new StubLastFmClient(
+            ScrobbleDeliveryOutcome.Ok(),
+            new LastFmSessionResult(false, null, null, "Raw upstream Last.fm error message"));
+
+        await using var db = CreateDb(dbName, user);
+
+        // Missing token -> missing_token
+        var http1 = new DefaultHttpContext();
+        var r1 = await ScrobblingEndpoints.LastFmCallback(
+            null, "some-state", http1, db, new FixedCurrentUserAccessor(user), dp, failingLastFm, frontendOpts, CancellationToken.None);
+        var redir1 = Assert.IsType<RedirectHttpResult>(r1);
+        Assert.EndsWith("lastfm_error=missing_token", redir1.Url);
+
+        // Invalid state -> invalid_state
+        var http2 = new DefaultHttpContext();
+        var r2 = await ScrobblingEndpoints.LastFmCallback(
+            "tok", "tampered-state", http2, db, new FixedCurrentUserAccessor(user), dp, failingLastFm, frontendOpts, CancellationToken.None);
+        var redir2 = Assert.IsType<RedirectHttpResult>(r2);
+        Assert.EndsWith("lastfm_error=invalid_state", redir2.Url);
+
+        // Session exchange failure -> session_failed (never leaks raw upstream error)
+        var protector = dp.CreateProtector("MusicHoarder.LastFm.OAuthState.v1").ToTimeLimitedDataProtector();
+        var validState = protector.Protect(user.Id.ToString("N"), TimeSpan.FromMinutes(15));
+        var http3 = new DefaultHttpContext();
+        var r3 = await ScrobblingEndpoints.LastFmCallback(
+            "tok", validState, http3, db, new FixedCurrentUserAccessor(user), dp, failingLastFm, frontendOpts, CancellationToken.None);
+        var redir3 = Assert.IsType<RedirectHttpResult>(r3);
+        Assert.EndsWith("lastfm_error=session_failed", redir3.Url);
+        Assert.DoesNotContain("Raw upstream", redir3.Url);
     }
 
     private static HttpResponseMessage JsonResponse(HttpStatusCode status, string json) =>
@@ -1297,9 +1297,9 @@ public class ScrobblingTests
     private sealed class StubListenBrainzClient(
         ScrobbleDeliveryOutcome outcome,
         string? throwsForToken = null,
-        ScrobbleConnectionTestResult? validateResult = null,
         Func<string, string, IReadOnlyList<ScrobbleSubmission>, CancellationToken, Task<ScrobbleDeliveryOutcome>>? onScrobbleBatch = null,
-        Func<string, string, ScrobbleTrackPayload, CancellationToken, Task<ScrobbleDeliveryOutcome>>? onNowPlaying = null) : IListenBrainzScrobbleClient
+        Func<string, string, ScrobbleTrackPayload, CancellationToken, Task<ScrobbleDeliveryOutcome>>? onNowPlaying = null,
+        ScrobbleConnectionTestResult? validateResult = null) : IListenBrainzScrobbleClient
     {
         public ConcurrentQueue<string> SentTokens { get; } = new();
         public ConcurrentQueue<(string Token, IReadOnlyList<ScrobbleSubmission> Submissions)> ScrobbleBatches { get; } = new();
