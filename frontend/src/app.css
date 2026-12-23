@@ -247,8 +247,9 @@
   --sheet: #1c1c1e;
   --popover: #2c2c2e;
   --popover-foreground: #ffffff;
-  /* 8.53:1 on black, 6.91 on #1C1C1E, 5.66 on #2C2C2E; black label on the fill 8.53. */
-  --primary: #2fbd55;
+  /* 9.95:1 on black, 8.06 on #1C1C1E, 6.60 on #2C2C2E, 5.30 on primary/12 and 4.70 on
+     primary/18 over #2C2C2E; black label on the fill 9.95. */
+  --primary: #36cc5c;
   --primary-foreground: #000000;
   --secondary: rgb(120 120 128 / 0.32);
   --secondary-hover: rgb(120 120 128 / 0.4);
@@ -263,9 +264,9 @@
   --accent-foreground: #ffffff;
   --destructive: #cc272e;
   --destructive-foreground: #ffffff;
-  /* 7.45:1 on black, 6.03 on #1C1C1E, 4.94 on #2C2C2E, 4.64 on the destructive Button's /12
-     tint over #2C2C2E. */
-  --destructive-text: #ff6961;
+  /* 8.28:1 on black, 6.71 on #1C1C1E, 5.50 on #2C2C2E, 5.17 on the destructive Button's /12
+     rest tint, 4.97 on /18 hover, and 4.89 on /20 dropdown focus over #2C2C2E. */
+  --destructive-text: #ff7a73;
   --warning: #ff9f0a;
   /* 10.22:1 on black, 8.28 on #1C1C1E. */
   --warning-text: #ff9f0a;
