@@ -57,6 +57,7 @@
     type PlaylistSortKey
   } from '#lib/playlist-sort-prefs.ts';
   import { missingLabel, playlistKindLabel, trackCountLabel, sourceLabel } from '#lib/playlists.ts';
+  import { playlistCustomOrderAnnouncement, trackSortAnnouncement } from '#lib/announcements.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import { playlistSortPrefs } from '#lib/stores/playlist-sort-prefs.svelte.ts';
@@ -118,17 +119,35 @@
 
   function setSortKey(next: PlaylistSortKey) {
     if (next === sortKey) return;
-    playlistSortPrefs.set(id, { key: next, dir: defaultPlaylistSortDir(next) });
+    const nextDir = defaultPlaylistSortDir(next);
+    playlistSortPrefs.set(id, { key: next, dir: nextDir });
+    liveAnnouncer.announce(
+      next === 'custom'
+        ? playlistCustomOrderAnnouncement()
+        : trackSortAnnouncement(PLAYLIST_SORT_LABELS[next], nextDir),
+      {
+        politeness: 'polite',
+        channel: 'playlist-sort'
+      }
+    );
   }
 
   function setSortDir(next: PlaylistSortDir) {
     if (sortKey === 'custom' || next === sortDir) return;
     playlistSortPrefs.set(id, { key: sortKey, dir: next });
+    liveAnnouncer.announce(trackSortAnnouncement(PLAYLIST_SORT_LABELS[sortKey], next), {
+      politeness: 'polite',
+      channel: 'playlist-sort'
+    });
   }
 
   function resetToCustomOrder() {
     clearSearch();
     playlistSortPrefs.set(id, { key: 'custom', dir: 'asc' });
+    liveAnnouncer.announce(playlistCustomOrderAnnouncement(), {
+      politeness: 'polite',
+      channel: 'playlist-sort'
+    });
   }
 
   const playlist = $derived(playlistsStore.byId.get(id) ?? null);
