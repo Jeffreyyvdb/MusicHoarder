@@ -385,6 +385,7 @@ describe('SettingsV2 lazy panel activation and section-scoped loading', () => {
   it.each([
     ['account', 'AccountSection.svelte', false],
     ['playback', 'PlaybackSection.svelte', false],
+    ['preferences', 'PreferencesSection.svelte', false],
     ['sources', 'SourcesSection.svelte', false],
     ['providers', 'ProvidersSection.svelte', true],
     ['output', 'OutputSection.svelte', false],
@@ -461,11 +462,20 @@ describe('SettingsV2 lazy panel activation and section-scoped loading', () => {
     const account = readSrc('lib/components/settings/AccountSection.svelte');
     expect(account).toContain('listAccounts');
     expect(account).toContain('listPasskeys');
-    expect(account).toContain('pushState');
+    expect(account).not.toContain('pushState');
+    expect(account).not.toContain('ScrobblingCard');
     expect(account).not.toContain('fetchSpotifyCredentials');
     expect(account).not.toContain('fetchPurgeStatus');
     expect(account).not.toContain('fetchProviderModules');
     expect(account).not.toContain('soulseek.getStatus');
+
+    const preferences = readSrc('lib/components/settings/PreferencesSection.svelte');
+    expect(preferences).toContain('ScrobblingCard');
+    expect(preferences).toContain('pushState');
+    expect(preferences).not.toContain('fetchSpotifyCredentials');
+    expect(preferences).not.toContain('fetchPurgeStatus');
+    expect(preferences).not.toContain('fetchProviderModules');
+    expect(preferences).not.toContain('listPasskeys');
 
     const sources = readSrc('lib/components/settings/SourcesSection.svelte');
     expect(sources).toContain('ensureSettings');

@@ -3,7 +3,7 @@
   import type { NoteKind, Release, ReleaseNote } from '../../../../release-notes/build.mjs';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { formatReleaseDate } from '#lib/formatters.ts';
-  import { ChevronRight } from '@lucide/svelte';
+  import { ChevronRight, ExternalLink } from '@lucide/svelte';
 
   const REPO_URL = 'https://github.com/Jeffreyyvdb/MusicHoarder';
 
@@ -37,6 +37,10 @@
     return `${AREA_NAMES[note.area] ?? words[0].toUpperCase() + words.slice(1)} · ${date}`;
   }
 </script>
+
+{#snippet externalLinkIcon()}
+  <ExternalLink class="text-muted-foreground size-4 shrink-0" aria-hidden="true" />
+{/snippet}
 
 {#each releases as release, i (release.version)}
   {@const panelId = `${uid}-${i}`}
@@ -73,6 +77,7 @@
                 href={note.pr ? `${REPO_URL}/pull/${note.pr}` : undefined}
                 target={note.pr ? '_blank' : undefined}
                 rel={note.pr ? 'noopener noreferrer' : undefined}
+                trailing={note.pr ? externalLinkIcon : undefined}
               />
             {/each}
           {/if}
@@ -92,6 +97,6 @@
     target="_blank"
     rel="noopener noreferrer"
     label={releases.length === 0 ? 'Release notes on GitHub' : 'Older releases on GitHub'}
-    chevron
+    trailing={externalLinkIcon}
   />
 </GroupedList.Section>

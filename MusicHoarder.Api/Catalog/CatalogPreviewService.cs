@@ -16,7 +16,11 @@ public sealed class CatalogPreviewService(
     ILogger<CatalogPreviewService> logger)
 {
     internal const int MaxClipBytes = 2 * 1024 * 1024;
+    /// <summary>Total byte budget for retained previews across all callers.</summary>
+    private const long MaxCachedBytes = 64L * 1024 * 1024;
     private static readonly TimeSpan ClipLifetime = TimeSpan.FromMinutes(30);
+
+    private long cachedBytes;
 
     /// <summary>The clip, or null when the track has none. Throws <see cref="HttpRequestException"/> when the CDN fails.</summary>
     public async Task<byte[]?> GetClipAsync(string deezerId, CancellationToken ct)
@@ -48,8 +52,21 @@ public sealed class CatalogPreviewService(
         if (bytes is null)
             return Oversized(deezerId);
 
-        cache.Set(key, bytes, ClipLifetime);
+        Keep(key, bytes);
         return bytes;
+    }
+
+    /// <summary>Caches the clip when the total budget has room; the reservation ends when the entry leaves the cache.</summary>
+    private void Keep(string key, byte[] bytes)
+    {
+        if (Interlocked.Add(ref cachedBytes, bytes.Length) > MaxCachedBytes)
+        {
+            Interlocked.Add(ref cachedBytes, -bytes.Length);
+            return;
+        }
+
+        cache.Set(key, bytes, new MemoryCacheEntryOptions { AbsoluteExpirationRelativeToNow = ClipLifetime }
+            .RegisterPostEvictionCallback((_, _, _, _) => Interlocked.Add(ref cachedBytes, -bytes.Length)));
     }
 
     private byte[]? Oversized(string deezerId)

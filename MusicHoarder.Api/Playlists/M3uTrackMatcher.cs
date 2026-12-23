@@ -143,7 +143,7 @@ public sealed class M3uTrackMatcher : IM3uTrackMatcher
                 continue;
 
             (metadataCandidates ??= []).Add((i, normArtist, normTitle));
-            (targetTitleKeys ??= new HashSet<string>(StringComparer.Ordinal)).Add(normTitle);
+            (targetTitleKeys ??= new HashSet<string>(StringComparer.Ordinal)).Add(SongMetadata.ComputeNormalizedTitleKey(entry.ExtInfTitle));
         }
 
         if (targetTitleKeys is { Count: > 0 } && metadataCandidates is not null)

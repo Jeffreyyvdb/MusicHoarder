@@ -311,7 +311,7 @@
       <ScrollArea
         class="flex min-h-0 flex-1 flex-col"
         viewportClass={cn(
-          'min-h-0 flex-1 overscroll-contain',
+          'min-h-0 flex-1 scroll-pt-(--mh-subheader-h,0px) overscroll-contain',
           compact ? 'pb-[max(16px,env(safe-area-inset-bottom))]' : 'pb-4',
           bodyClass
         )}

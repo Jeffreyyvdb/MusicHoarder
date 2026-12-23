@@ -175,7 +175,7 @@ describe('AppSidebarV2 navLink snippet rendering', () => {
     expect(home).toContain('data-mh-nav-item=""');
     expect(home).toContain('data-active="true"');
     expect(home).toContain('aria-current="page"');
-    expect(home).toContain('min-h-8');
+    expect(home).toContain('min-h-9');
     expect(home).toMatch(/<svg\b[^>]*size-4[^>]*text-primary[^>]*aria-hidden="true"/);
     expect(home).toContain('<span class="text-nav flex-1 truncate">Home</span>');
 
@@ -208,7 +208,7 @@ describe('AppSidebarV2 navLink snippet rendering', () => {
     expect(inbox).toContain('data-mh-nav-item=""');
     expect(inbox).toContain('data-active="true"');
     expect(inbox).toContain('aria-current="page"');
-    expect(inbox).toContain('min-h-[26px]');
+    expect(inbox).toContain('min-h-8');
     expect(inbox).toMatch(/<svg\b[^>]*size-3\.5[^>]*text-primary[^>]*aria-hidden="true"/);
     expect(inbox).toContain('<span class="text-nav flex-1 truncate">Review Inbox</span>');
     expect(inbox).toContain('text-nav-count');
@@ -228,7 +228,7 @@ describe('AppSidebarV2 navLink snippet rendering', () => {
     ] as const) {
       const link = findNavLink(body, href);
       expect(link).toContain('data-mh-nav-item=""');
-      expect(link).toContain('min-h-[26px]');
+      expect(link).toContain('min-h-8');
       expect(link).not.toContain('data-active=');
       expect(link).not.toContain('aria-current=');
       expect(link).toMatch(/<svg\b[^>]*size-3\.5[^>]*text-muted-foreground[^>]*aria-hidden="true"/);
@@ -244,7 +244,7 @@ describe('AppSidebarV2 navLink snippet rendering', () => {
     expect(settings).toContain('data-mh-nav-item=""');
     expect(settings).toContain('data-active="true"');
     expect(settings).toContain('aria-current="page"');
-    expect(settings).toContain('min-h-7');
+    expect(settings).toContain('min-h-9');
     expect(settings).toMatch(/<svg\b[^>]*aria-hidden="true"/);
     expect(settings).toMatch(/<svg\b[^>]*size-4[^>]*text-primary/);
     expect(settings).toContain('<span class="text-nav flex-1 truncate">Settings</span>');
@@ -259,7 +259,7 @@ describe('AppSidebarV2 navLink snippet rendering', () => {
     expect(add).toContain('data-mh-nav-item=""');
     expect(add).toContain('data-active="true"');
     expect(add).toContain('aria-current="page"');
-    expect(add).toContain('min-h-7');
+    expect(add).toContain('min-h-9');
     expect(add).toMatch(/<svg\b[^>]*size-4[^>]*text-primary[^>]*aria-hidden="true"/);
     expect(add).toContain('<span class="text-nav flex-1 truncate">Add &amp; Sources</span>');
   });

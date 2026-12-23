@@ -327,6 +327,28 @@ public sealed class M3uTrackMatcherTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public async Task ExtInf_matching_compares_the_whole_title_when_the_stored_key_is_cut()
+    {
+        var start = string.Join(' ', Enumerable.Range(0, 300).Select(i => $"word{i}"));
+        var options = NewOptions();
+        await using (var seed = new MusicHoarderDbContext(options))
+        {
+            seed.Songs.AddRange(
+                MakeSong(1, Admin.Id, "Artist", start + " one", "01.flac", sourcePath: "/src/01.flac"),
+                MakeSong(2, Admin.Id, "Artist", start + " two", "02.flac", sourcePath: "/src/02.flac"));
+            await seed.SaveChangesAsync();
+            Assert.All(await seed.Songs.ToListAsync(),
+                s => Assert.Equal(SongMetadata.NormalizedTitleKeyMaxLength, s.NormalizedTitleKey!.Length));
+        }
+
+        var parsed = M3uPlaylistParser.ParseText($"#EXTM3U\n#EXTINF:200,Artist - {start} two\n/x/a.mp3\n").Result!;
+        await using var db = Context(options, Admin);
+        var result = await _matcher.MatchAsync(db, Scope(Admin), parsed.Entries);
+
+        Assert.Equal(2, Assert.Single(result.Matched).SongId);
+    }
+
+    [Fact]
     public async Task Deduplication_preserves_source_order_when_pass2_entry_precedes_pass1_entry()
     {
         var options = NewOptions();

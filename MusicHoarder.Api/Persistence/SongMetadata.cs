@@ -64,6 +64,7 @@ public enum SongAcquisitionIntent
 public class SongMetadata
 {
     private const int MaxErrorLength = 1024;
+    private const int MaxLyricsCharacters = 131_072;
 
     [Key]
     public int Id { get; set; }
@@ -222,6 +223,25 @@ public class SongMetadata
     }
 
     /// <summary>
+    /// A title tag has no length limit, but PostgreSQL refuses a B-tree entry over about 2,700 bytes, so an
+    /// uncut key would fail the save (and the startup backfill, on every start). The key only narrows a search:
+    /// whoever looks a title up cuts it the same way and then compares the whole title.
+    /// </summary>
+    public const int NormalizedTitleKeyMaxLength = 500;
+
+    public static string ComputeNormalizedTitleKey(string? title)
+    {
+        var normalized = TitleNormalizer.NormalizeForSearch(title);
+        if (normalized.Length <= NormalizedTitleKeyMaxLength)
+            return normalized;
+        // Never cut a surrogate pair in half: PostgreSQL rejects the lone half.
+        var length = char.IsHighSurrogate(normalized[NormalizedTitleKeyMaxLength - 1])
+            ? NormalizedTitleKeyMaxLength - 1
+            : NormalizedTitleKeyMaxLength;
+        return normalized[..length];
+    }
+
+    /// <summary>
     /// Recomputes <see cref="NormalizedArtistKey"/>, <see cref="NormalizedAlbumKey"/>,
     /// <see cref="NormalizedArtistCredits"/>, <see cref="NormalizedTitleKey"/>,
     /// <see cref="NormalizedFileName"/>, and <see cref="NormalizedDestinationFileName"/> from the
@@ -233,7 +253,7 @@ public class SongMetadata
         NormalizedArtistKey = TitleNormalizer.NormalizeForSearch(_albumArtist ?? _artist);
         NormalizedAlbumKey = TitleNormalizer.NormalizeForSearch(_album);
         NormalizedArtistCredits = ComputeNormalizedArtistCredits(_artists);
-        NormalizedTitleKey = TitleNormalizer.NormalizeForSearch(_title);
+        NormalizedTitleKey = ComputeNormalizedTitleKey(_title);
         NormalizedFileName = ComputeNormalizedFileName(_fileName);
         NormalizedDestinationFileName = ComputeNormalizedPathLeaf(_destinationPath);
     }
@@ -245,7 +265,7 @@ public class SongMetadata
         set
         {
             _title = value;
-            NormalizedTitleKey = TitleNormalizer.NormalizeForSearch(value);
+            NormalizedTitleKey = ComputeNormalizedTitleKey(value);
         }
     }
     public int? Year { get; set; }
@@ -1588,6 +1608,9 @@ public class SongMetadata
         && !string.IsNullOrWhiteSpace(Title)
         && !string.IsNullOrWhiteSpace(Artist);
 
+    private static string? WithinLyricsLimit(string? text) =>
+        text is null || text.Length > MaxLyricsCharacters || string.IsNullOrWhiteSpace(text) ? null : text;
+
     public void ApplyLyricsResult(
         string? syncedLyrics, string? plainLyrics, bool instrumental, int? lrclibId = null, double? lrclibDuration = null,
         LyricsOrigin origin = LyricsOrigin.Lrclib, int? geniusSongId = null)
@@ -1630,8 +1653,8 @@ public class SongMetadata
     {
         var previousPlain = PlainLyrics;
         var previousSynced = SyncedLyrics;
-        SyncedLyrics = string.IsNullOrWhiteSpace(syncedLyrics) ? null : syncedLyrics;
-        PlainLyrics = string.IsNullOrWhiteSpace(plainLyrics) ? null : plainLyrics;
+        SyncedLyrics = WithinLyricsLimit(syncedLyrics);
+        PlainLyrics = WithinLyricsLimit(plainLyrics);
         // A timing verdict, and any offset applied, was about the old LRC.
         if (SyncedLyrics != previousSynced)
             ResetLyricsSyncCheck();
@@ -1724,6 +1747,10 @@ public class SongMetadata
         string? syncedLyrics, string? plainLyrics, bool instrumental, int? lrclibId = null, double? lrclibDuration = null,
         LyricsOrigin origin = LyricsOrigin.Lrclib, int? geniusSongId = null)
     {
+        // Oversized fields cannot count as an upgrade and displace stored lyrics.
+        syncedLyrics = WithinLyricsLimit(syncedLyrics);
+        plainLyrics = WithinLyricsLimit(plainLyrics);
+
         // Already the best outcome LRCLIB can give us — nothing to upgrade.
         if (!string.IsNullOrWhiteSpace(SyncedLyrics))
             return false;
@@ -1793,8 +1820,8 @@ public class SongMetadata
         string? syncedLyrics, string? plainLyrics, string model, bool alignedToReference = false, string? lineTimingJson = null)
     {
         LyricsLineTimingJson = lineTimingJson;
-        TranscribedSyncedLyrics = string.IsNullOrWhiteSpace(syncedLyrics) ? null : syncedLyrics;
-        TranscribedPlainLyrics = string.IsNullOrWhiteSpace(plainLyrics) ? null : plainLyrics;
+        TranscribedSyncedLyrics = WithinLyricsLimit(syncedLyrics);
+        TranscribedPlainLyrics = WithinLyricsLimit(plainLyrics);
         TranscriptionStatus = TranscriptionStatus.Completed;
         TranscribedAtUtc = DateTime.UtcNow;
         TranscriptionModel = model;
