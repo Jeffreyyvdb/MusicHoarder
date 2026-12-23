@@ -17,7 +17,6 @@
   import { formatDuration } from '#lib/formatters.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { useSearchStatusAnnouncer } from '#lib/hooks/search-status-announcer.svelte.ts';
-  import type { SearchEntry } from '#lib/search/match.ts';
   import { playlistsStore } from '#lib/stores/playlists.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { artistOf, titleOf } from '#lib/track-list-view.svelte.ts';
@@ -26,8 +25,7 @@
     ADD_TRACKS_PAGE_SIZE,
     MAX_PLAYLIST_ADD_SONGS,
     formatAddTracksToast,
-    indexLibrarySongs,
-    queryLibrarySongs,
+    matchLibrarySongs,
     toggleTrackSelection
   } from './add-tracks-picker.ts';
 
@@ -41,12 +39,34 @@
   const isMobile = new IsMobile();
   const compact = $derived(isMobile.current);
 
+  const STICKY_HEADER_FOCUS_BUFFER = 8;
+  const DEFAULT_STICKY_HEADER_PAD = 72;
+
   let query = $state('');
   let selectedIds = $state(new Set<number>());
   let submitting = $state(false);
   let searchInput = $state<HTMLInputElement | null>(null);
+  let stickyHeaderEl = $state<HTMLDivElement | null>(null);
+  let stickyHeaderPad = $state(DEFAULT_STICKY_HEADER_PAD);
   let pageState = $state({ query: '', shown: ADD_TRACKS_PAGE_SIZE });
   const shownCount = $derived(pageState.query === query ? pageState.shown : ADD_TRACKS_PAGE_SIZE);
+
+  $effect(() => {
+    const el = open ? stickyHeaderEl : null;
+    if (!el || typeof ResizeObserver === 'undefined') {
+      stickyHeaderPad = DEFAULT_STICKY_HEADER_PAD;
+      return;
+    }
+    const ro = new ResizeObserver(([entry]) => {
+      const height = Math.ceil(entry.borderBoxSize[0]?.blockSize ?? entry.contentRect.height);
+      const next = height > 0 ? height + STICKY_HEADER_FOCUS_BUFFER : DEFAULT_STICKY_HEADER_PAD;
+      if (stickyHeaderPad !== next) stickyHeaderPad = next;
+    });
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+    };
+  });
 
   let wasOpen = false;
   $effect(() => {
@@ -60,10 +80,13 @@
     wasOpen = open;
   });
 
-  const searchCache = new WeakMap<ApiSong, SearchEntry<ApiSong>>();
   const builtSongs = $derived(open ? (songsStore.builtSongs ?? []) : []);
-  const indexedSongs = $derived(indexLibrarySongs(builtSongs, searchCache));
-  const searchResult = $derived(queryLibrarySongs(indexedSongs, query, shownCount));
+  const matchedSongs = $derived(matchLibrarySongs(builtSongs, query));
+  const searchResult = $derived({
+    visible: matchedSongs.matches.slice(0, shownCount),
+    totalMatches: matchedSongs.totalMatches,
+    hasQuery: matchedSongs.hasQuery
+  });
 
   const existingSongIds = $derived(new Set(playlist.songIds));
   const selectedCount = $derived(selectedIds.size);
@@ -138,6 +161,7 @@
   title="Add Tracks"
   description={playlist.name}
   class="md:max-w-xl"
+  style="--mh-subheader-h: {stickyHeaderPad}px"
   onOpenAutoFocus={(e) => {
     if (!compact && searchInput) {
       e.preventDefault();
@@ -166,7 +190,10 @@
   {/snippet}
 
   <div class="flex flex-col">
-    <div class="bg-sheet sticky top-0 z-10 flex flex-col gap-2 px-4 pt-1 pb-3">
+    <div
+      bind:this={stickyHeaderEl}
+      class="bg-sheet sticky top-0 z-10 flex flex-col gap-2 px-4 pt-1 pb-3"
+    >
       <SearchField
         bind:ref={searchInput}
         bind:value={query}

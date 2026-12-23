@@ -127,7 +127,7 @@ public sealed class AuthService : IAuthService
             IssuedAtUtc = nowUtc,
             ExpiresAtUtc = nowUtc.AddMinutes(options.MagicLinkTtlMinutes),
             RequestedFromIp = ip,
-            RequestedUserAgent = userAgent,
+            RequestedUserAgent = ClampUserAgent(userAgent),
         };
         db.MagicLinkTokens.Add(token);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
@@ -444,8 +444,15 @@ public sealed class AuthService : IAuthService
         // this read finds its session revoked and takes its own row back (PushEndpoints), so
         // between the three no registration outlives this. Only rows made before the commit: one
         // made since is a new sign-in's, or a late one that takes itself back.
-        await RemovePushRegistrationsAsync(db, session.UserId, revokedUtc, ct).ConfigureAwait(false);
-        await SaveSkippingVanishedRowsAsync(db, ct).ConfigureAwait(false);
+        await DropPushRegistrationsAsync(db, session.UserId, revokedUtc).ConfigureAwait(false);
+    }
+
+    internal static async Task DropPushRegistrationsAsync(
+        MusicHoarderDbContext db, Guid userId, DateTime revokedUtc)
+    {
+        // Revocation has committed: a client that goes away must not leave push registrations behind.
+        await RemovePushRegistrationsAsync(db, userId, revokedUtc, CancellationToken.None).ConfigureAwait(false);
+        await SaveSkippingVanishedRowsAsync(db, CancellationToken.None).ConfigureAwait(false);
     }
 
     private static async Task RemovePushRegistrationsAsync(
@@ -883,6 +890,15 @@ public sealed class AuthService : IAuthService
     {
         public object Sync { get; } = new();
         public List<DateTime> FailedAtUtc { get; } = new();
+    }
+
+    // The column holds 512 characters. A surrogate pair at the boundary is dropped whole: Postgres
+    // cannot store half of one.
+    private static string? ClampUserAgent(string? userAgent)
+    {
+        const int max = 512;
+        if (userAgent is null || userAgent.Length <= max) return userAgent;
+        return userAgent[..(char.IsHighSurrogate(userAgent[max - 1]) ? max - 1 : max)];
     }
 
     private Session CreateSession(Guid userId, string? ip, string? userAgent, DateTime nowUtc) =>

@@ -2478,7 +2478,16 @@ partial class _20261223154651_AddCrossTenantLookupIndexesAndNormalizedIsrc
                 b.Property<string>("NormalizedArtistKey")
                     .HasColumnType("text");
 
+                b.Property<string>("NormalizedDestinationFileName")
+                    .HasColumnType("text");
+
+                b.Property<string>("NormalizedFileName")
+                    .HasColumnType("text");
+
                 b.Property<string>("NormalizedIsrc")
+                    .HasColumnType("text");
+
+                b.Property<string>("NormalizedTitleKey")
                     .HasColumnType("text");
 
                 b.Property<string>("OriginalAlbum")
@@ -2723,6 +2732,13 @@ partial class _20261223154651_AddCrossTenantLookupIndexesAndNormalizedIsrc
                 b.HasIndex("OwnerUserId", "DeletedAtUtc", "LibraryBuildStatus");
 
                 b.HasIndex("OwnerUserId", "DeletedAtUtc", "NormalizedArtistKey");
+
+                b.HasIndex("OwnerUserId", "DeletedAtUtc", "NormalizedDestinationFileName")
+                    .HasFilter("\"NormalizedDestinationFileName\" IS NOT NULL");
+
+                b.HasIndex("OwnerUserId", "DeletedAtUtc", "NormalizedFileName");
+
+                b.HasIndex("OwnerUserId", "DeletedAtUtc", "NormalizedTitleKey");
 
                 b.HasIndex("DeletedAtUtc", "EnrichmentStatus", "LibraryBuildStatus", "Id");
 

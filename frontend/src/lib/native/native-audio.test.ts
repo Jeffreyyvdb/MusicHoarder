@@ -232,4 +232,160 @@ describe('a loaded track', () => {
     await settle();
     expect(device.of('setRepeatMode').at(-1)?.options).toEqual({ mode: 'one' });
   });
+
+  it('applies slim 1 Hz ticks without trail and advances on transition events with trail', async () => {
+    const { device, audio, loadId } = await loaded();
+    const { seq } = device.of('loadTrack')[0].options as { seq: number };
+    const updates: number[] = [];
+    audio.addEventListener('timeupdate', () => updates.push(audio.currentTime));
+
+    // Slim 1 Hz tick: omits both trail and upcoming.
+    device.emit('state', {
+      loadId,
+      seq,
+      index: 0,
+      status: 'playing',
+      position: 42,
+      duration: 200,
+      ended: false
+    });
+    expect(audio.paused).toBe(false);
+    expect(audio.duration).toBe(200);
+    expect(audio.currentTime).toBeGreaterThanOrEqual(42);
+    expect(updates).toHaveLength(1);
+    expect(device.of('getState')).toHaveLength(1); // only the startup getState
+
+    // Transition event includes trail (and omits upcoming).
+    const queue = [B];
+    audio.addEventListener('seeking', () => {
+      const next = queue.shift();
+      if (!next) return;
+      audio.src = next;
+      audio.load();
+      void audio.play();
+    });
+    device.emit('state', {
+      loadId,
+      seq,
+      index: 1,
+      trail: [A, B],
+      status: 'playing',
+      position: 0,
+      duration: 180,
+      ended: false
+    });
+    await settle();
+    expect(audio.src).toBe(B);
+
+    // Subsequent slim 1 Hz tick on track B updates position without triggering getState.
+    device.emit('state', {
+      loadId,
+      seq,
+      index: 1,
+      status: 'playing',
+      position: 15,
+      duration: 180,
+      ended: false
+    });
+    expect(audio.currentTime).toBeGreaterThanOrEqual(15);
+    expect(device.of('getState')).toHaveLength(1);
+  });
+
+  it('self-heals via getState when a slim tick arrives with an out-of-sync index', async () => {
+    const { device, audio, loadId } = await loaded();
+    const { seq } = device.of('loadTrack')[0].options as { seq: number };
+    const queue = [B];
+    audio.addEventListener('seeking', () => {
+      const next = queue.shift();
+      if (!next) return;
+      audio.src = next;
+      audio.load();
+      void audio.play();
+    });
+
+    // Suppose the transition event for B was missed; getState holds the full trail.
+    device.answers.set('getState', {
+      ...playing(loadId, [A, B], { seq, position: 8, duration: 180 })
+    });
+    device.emit('state', {
+      loadId,
+      seq,
+      index: 1,
+      status: 'playing',
+      position: 7,
+      duration: 180,
+      ended: false
+    });
+    await settle();
+
+    expect(device.of('getState')).toHaveLength(2); // startup + self-heal refresh
+    expect(audio.src).toBe(B);
+    expect(audio.currentTime).toBeGreaterThanOrEqual(8);
+  });
+});
+
+describe('takeover with offset > 0 and slim ticks', () => {
+  it('follows slim ticks, skips trail.slice when trail is unchanged, and self-heals missed transitions', async () => {
+    const device = makeDevice(playing(77, [A, B], { position: 20 }));
+    const audio = new NativeAudio(device.plugin, 'ios');
+    const queue = [C];
+    audio.addEventListener('seeking', () => {
+      const next = queue.shift();
+      if (!next) return;
+      audio.src = next;
+      audio.load();
+      void audio.play();
+    });
+
+    audio.src = B;
+    audio.load();
+    await settle();
+    expect(audio.src).toBe(B);
+    expect(device.of('getState')).toHaveLength(1);
+
+    // Slim tick on taken-over track (offset = 1, device index = 1).
+    device.emit('state', {
+      loadId: 77,
+      seq: 40,
+      index: 1,
+      status: 'playing',
+      position: 25,
+      duration: 200,
+      ended: false
+    });
+    expect(audio.currentTime).toBeGreaterThanOrEqual(25);
+    expect(device.of('getState')).toHaveLength(1);
+
+    // Unchanged full state report must not slice report.trail.
+    const unchangedTrail = [A, B];
+    const sliceSpy = vi.spyOn(unchangedTrail, 'slice');
+    device.emit('state', {
+      loadId: 77,
+      seq: 40,
+      index: 1,
+      trail: unchangedTrail,
+      status: 'playing',
+      position: 26,
+      duration: 200,
+      ended: false
+    });
+    expect(sliceSpy).not.toHaveBeenCalled();
+
+    // Missed transition to C: slim tick arrives with index 2 (2 - offset(1) >= trail.length(1)).
+    device.answers.set('getState', playing(77, [A, B, C], { position: 3, duration: 210 }));
+    device.emit('state', {
+      loadId: 77,
+      seq: 40,
+      index: 2,
+      status: 'playing',
+      position: 2,
+      duration: 210,
+      ended: false
+    });
+    await settle();
+
+    expect(device.of('getState')).toHaveLength(2);
+    expect(audio.src).toBe(C);
+    expect(audio.currentTime).toBeGreaterThanOrEqual(3);
+  });
 });
