@@ -95,7 +95,7 @@ public sealed class M3uTrackMatcher : IM3uTrackMatcher
         // matches a filename from the playlist, then resolve Rule 1 (path suffix) and Rule 2 (filename).
         var targetFileNames = entries
             .Where(e => !string.IsNullOrEmpty(e.FileName))
-            .Select(e => e.FileName.ToLowerInvariant())
+            .Select(e => SongMetadata.ComputeNormalizedFileName(e.FileName))
             .Distinct(StringComparer.Ordinal)
             .ToArray();
 

@@ -327,6 +327,23 @@ public sealed class M3uTrackMatcherTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public async Task File_names_equal_except_for_case_share_a_key_in_greek_too()
+    {
+        var options = NewOptions();
+        await using (var seed = new MusicHoarderDbContext(options))
+        {
+            seed.Songs.Add(MakeSong(1, Admin.Id, "Artist", "Title", "ΔΡΟΜΟΣ.flac", sourcePath: "/src/ΔΡΟΜΟΣ.flac"));
+            await seed.SaveChangesAsync();
+        }
+
+        var parsed = M3uPlaylistParser.ParseText("#EXTM3U\n/x/δρομος.flac\n").Result!;
+        await using var db = Context(options, Admin);
+        var result = await _matcher.MatchAsync(db, Scope(Admin), parsed.Entries);
+
+        Assert.Equal(1, Assert.Single(result.Matched).SongId);
+    }
+
+    [Fact]
     public async Task ExtInf_matching_compares_the_whole_title_when_the_stored_key_is_cut()
     {
         var start = string.Join(' ', Enumerable.Range(0, 300).Select(i => $"word{i}"));

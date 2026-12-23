@@ -85,7 +85,7 @@ final class AudioEngine implements Player.Listener {
         @Override
         public void run() {
             // The position only: the widgets are redrawn on changes, never on the clock.
-            if (loaded) emit("state", state());
+            if (loaded) emit("state", statePayload(false, false));
             if (player.isPlaying()) handler.postDelayed(this, TICK_MS);
         }
     };
@@ -193,7 +193,7 @@ final class AudioEngine implements Player.Listener {
         }
         gainProcessor.setGain(track.gain);
         player.setPlayWhenReady(autoplay);
-        emitState();
+        emitState(true);
     }
 
     /**
@@ -338,6 +338,10 @@ final class AudioEngine implements Player.Listener {
     }
 
     JSObject state() {
+        return statePayload(true, true);
+    }
+
+    private JSObject statePayload(boolean includeTrail, boolean includeUpcoming) {
         long duration = player.getDuration();
         // "paused" is someone's doing (Pause, a call taking the audio focus, headphones coming
         // out). Anything else that keeps a wanted song silent is "waiting", which the page's
@@ -353,27 +357,59 @@ final class AudioEngine implements Player.Listener {
         } else {
             status = player.isPlaying() ? "playing" : "waiting";
         }
-        JSArray urls = new JSArray();
-        for (String url : trail) urls.put(url);
-        JSArray upcoming = new JSArray();
-        if (loaded) {
-            int first = player.getCurrentMediaItemIndex() + 1;
-            int count = player.getMediaItemCount();
-            for (int i = first; i < count; i++) {
-                upcoming.put(player.getMediaItemAt(i).mediaId);
+        List<String> upcomingUrls = null;
+        if (includeUpcoming) {
+            upcomingUrls = new ArrayList<>();
+            if (loaded) {
+                int first = player.getCurrentMediaItemIndex() + 1;
+                int count = player.getMediaItemCount();
+                for (int i = first; i < count; i++) {
+                    upcomingUrls.add(player.getMediaItemAt(i).mediaId);
+                }
             }
         }
+        return buildStatePayload(
+            loadId,
+            seq,
+            Math.max(0, trail.size() - 1),
+            status,
+            Math.max(0, player.getCurrentPosition()) / 1000.0,
+            duration == C.TIME_UNSET || duration <= 0 ? 0 : duration / 1000.0,
+            endedAtTail,
+            includeTrail ? trail : null,
+            upcomingUrls
+        );
+    }
 
+    static JSObject buildStatePayload(
+        int loadId,
+        int seq,
+        int index,
+        String status,
+        double position,
+        double duration,
+        boolean ended,
+        @Nullable List<String> trail,
+        @Nullable List<String> upcoming
+    ) {
         JSObject state = new JSObject();
         state.put("loadId", loadId);
         state.put("seq", seq);
-        state.put("index", Math.max(0, trail.size() - 1));
-        state.put("trail", urls);
-        state.put("upcoming", upcoming);
+        state.put("index", index);
+        if (trail != null) {
+            JSArray urls = new JSArray();
+            for (String url : trail) urls.put(url);
+            state.put("trail", urls);
+        }
+        if (upcoming != null) {
+            JSArray upcomingUrls = new JSArray();
+            for (String url : upcoming) upcomingUrls.put(url);
+            state.put("upcoming", upcomingUrls);
+        }
         state.put("status", status);
-        state.put("position", Math.max(0, player.getCurrentPosition()) / 1000.0);
-        state.put("duration", duration == C.TIME_UNSET || duration <= 0 ? 0 : duration / 1000.0);
-        state.put("ended", endedAtTail);
+        state.put("position", position);
+        state.put("duration", duration);
+        state.put("ended", ended);
         return state;
     }
 
@@ -392,7 +428,7 @@ final class AudioEngine implements Player.Listener {
         // The current item stays first, so "what follows" is simply the rest of the list.
         int index = player.getCurrentMediaItemIndex();
         if (index > 0) player.removeMediaItems(0, index);
-        emitState();
+        emitState(true);
     }
 
     @Override
@@ -454,8 +490,12 @@ final class AudioEngine implements Player.Listener {
     }
 
     private void emitState() {
+        emitState(false);
+    }
+
+    private void emitState(boolean includeTrail) {
         if (!loaded) return;
-        emit("state", state());
+        emit("state", statePayload(includeTrail, false));
         publishWidgets();
     }
 

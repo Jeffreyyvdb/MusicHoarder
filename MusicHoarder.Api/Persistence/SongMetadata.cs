@@ -195,13 +195,17 @@ public class SongMetadata
     private void UpdateNormalizedArtistKey() =>
         NormalizedArtistKey = TitleNormalizer.NormalizeForSearch(_albumArtist ?? _artist);
 
+    /// <summary>
+    /// Upper-cased first so names that are equal under <see cref="StringComparer.OrdinalIgnoreCase"/>, which
+    /// the matcher compares with, always get the same key (Greek has two lowercase sigmas for one capital).
+    /// </summary>
     internal static string ComputeNormalizedFileName(string? fileName) =>
-        string.IsNullOrEmpty(fileName) ? string.Empty : fileName.ToLowerInvariant();
+        string.IsNullOrEmpty(fileName) ? string.Empty : fileName.ToUpperInvariant().ToLowerInvariant();
 
     internal static string? ComputeNormalizedPathLeaf(string? path)
     {
         var segments = M3uPlaylistParser.SplitNormalizedPathSegments(path);
-        return segments.Count > 0 ? segments[^1].ToLowerInvariant() : null;
+        return segments.Count > 0 ? ComputeNormalizedFileName(segments[^1]) : null;
     }
 
     internal static string[] ComputeNormalizedArtistCredits(string? artists)
