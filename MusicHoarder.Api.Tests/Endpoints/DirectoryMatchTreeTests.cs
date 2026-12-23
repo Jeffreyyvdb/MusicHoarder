@@ -1,3 +1,7 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
 using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
@@ -212,5 +216,106 @@ public class DirectoryMatchTreeTests
         Assert.Equal(
             "/root/music",
             DashboardEndpoints.SourceRootFor(TestCurrentUserAccessor.DemoUser, new MusicEnricherOptions { SourceDirectory = "/root/music" }));
+    }
+
+    [Fact]
+    public async Task GetDirectoryFiles_ReturnsOnlyDirectChildren_AcrossRootNestedAndSpecialCharacterPaths()
+    {
+        var dbOptions = new DbContextOptionsBuilder<MusicHoarderDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
+            .Options;
+        var owner = new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser);
+
+        await using (var seed = new MusicHoarderDbContext(dbOptions))
+        {
+            seed.Songs.AddRange(
+                MakeSong("/music/root_b.mp3", EnrichmentStatus.Matched, LibraryBuildStatus.Done, 0.98, "/dest/root_b.mp3"),
+                MakeSong("/music/root_a.flac", EnrichmentStatus.NeedsReview, LibraryBuildStatus.Pending),
+                MakeSong("/music/Kanye/02_beta.mp3", EnrichmentStatus.Failed, LibraryBuildStatus.Pending),
+                MakeSong("/music/Kanye/01_Alpha.flac", EnrichmentStatus.Matched, LibraryBuildStatus.Pending, 0.91),
+                MakeSong("/music/Kanye/Donda/nested.mp3", EnrichmentStatus.Matched, LibraryBuildStatus.Done),
+                MakeSong("/music/Kanye West/sibling.mp3", EnrichmentStatus.Matched, LibraryBuildStatus.Done),
+                MakeSong("/music/100%_hits/direct.flac", EnrichmentStatus.Pending, LibraryBuildStatus.Pending),
+                MakeSong("/music/100%_hits/sub/nested.flac", EnrichmentStatus.Pending, LibraryBuildStatus.Pending),
+                MakeSong("/music/100X_hits/wildcard_collision.flac", EnrichmentStatus.Pending, LibraryBuildStatus.Pending),
+                MakeSong("bare_file.mp3", EnrichmentStatus.Matched, LibraryBuildStatus.Pending),
+                new SongMetadata
+                {
+                    OwnerUserId = TestCurrentUserAccessor.OwnerUser.Id,
+                    SourcePath = "/music/Kanye/deleted.mp3",
+                    FileName = "deleted.mp3",
+                    Extension = ".mp3",
+                    FileSizeBytes = 100,
+                    LastModifiedUtc = DateTime.UtcNow,
+                    IndexedAtUtc = DateTime.UtcNow,
+                    DeletedAtUtc = DateTime.UtcNow,
+                });
+            await seed.SaveChangesAsync();
+        }
+
+        var opts = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { SourceDirectory = "/music" });
+
+        await using var db = new MusicHoarderDbContext(dbOptions, owner);
+
+        // Subfolder without trailing slash: excludes nested "Donda/nested.mp3", sibling "Kanye West/sibling.mp3", and deleted rows.
+        var kanyePayload = ToJsonObject(await DashboardEndpoints.GetDirectoryFiles("Kanye", db, opts, owner));
+        Assert.Equal("Kanye", kanyePayload["Path"]?.GetValue<string>());
+        Assert.Equal(2, kanyePayload["Count"]?.GetValue<int>());
+        var kanyeFiles = kanyePayload["Files"]!.AsArray();
+        Assert.Equal(["01_Alpha.flac", "02_beta.mp3"], kanyeFiles.Select(f => f!["FileName"]!.GetValue<string>()).ToList());
+        Assert.Equal("matched", kanyeFiles[0]!["State"]?.GetValue<string>());
+        Assert.Equal("failed", kanyeFiles[1]!["State"]?.GetValue<string>());
+        Assert.Equal(0.91, kanyeFiles[0]!["MatchConfidence"]?.GetValue<double>());
+
+        // Trailing slash on path produces identical direct-child matches.
+        var kanyeSlashPayload = ToJsonObject(await DashboardEndpoints.GetDirectoryFiles("Kanye/", db, opts, owner));
+        Assert.Equal(2, kanyeSlashPayload["Count"]?.GetValue<int>());
+
+        // Root folder (path = null and path = "") returns only direct files under /music.
+        var rootNullPayload = ToJsonObject(await DashboardEndpoints.GetDirectoryFiles(null, db, opts, owner));
+        Assert.Equal(string.Empty, rootNullPayload["Path"]?.GetValue<string>());
+        Assert.Equal(2, rootNullPayload["Count"]?.GetValue<int>());
+        Assert.Equal(
+            ["root_a.flac", "root_b.mp3"],
+            rootNullPayload["Files"]!.AsArray().Select(f => f!["FileName"]!.GetValue<string>()).ToList());
+        Assert.Equal("written", rootNullPayload["Files"]![1]!["State"]?.GetValue<string>());
+        Assert.Equal("/dest/root_b.mp3", rootNullPayload["Files"]![1]!["DestinationPath"]?.GetValue<string>());
+
+        // Special characters (% and _) must not act as wildcards.
+        var specialPayload = ToJsonObject(await DashboardEndpoints.GetDirectoryFiles("100%_hits", db, opts, owner));
+        Assert.Equal(1, specialPayload["Count"]?.GetValue<int>());
+        Assert.Equal("direct.flac", specialPayload["Files"]![0]!["FileName"]?.GetValue<string>());
+
+        // Empty-prefix root query returns only bare filenames with no slash.
+        var emptyOpts = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { SourceDirectory = "" });
+        var bareRootPayload = ToJsonObject(await DashboardEndpoints.GetDirectoryFiles("", db, emptyOpts, owner));
+        Assert.Equal(1, bareRootPayload["Count"]?.GetValue<int>());
+        Assert.Equal("bare_file.mp3", bareRootPayload["Files"]![0]!["FileName"]?.GetValue<string>());
+    }
+
+    private static SongMetadata MakeSong(
+        string sourcePath,
+        EnrichmentStatus enrichment,
+        LibraryBuildStatus build,
+        double? matchConfidence = null,
+        string? destinationPath = null) => new()
+        {
+            OwnerUserId = TestCurrentUserAccessor.OwnerUser.Id,
+            SourcePath = sourcePath,
+            FileName = Path.GetFileName(sourcePath),
+            Extension = Path.GetExtension(sourcePath),
+            FileSizeBytes = 2048,
+            LastModifiedUtc = DateTime.UtcNow,
+            IndexedAtUtc = DateTime.UtcNow,
+            EnrichmentStatus = enrichment,
+            LibraryBuildStatus = build,
+            MatchConfidence = matchConfidence,
+            DestinationPath = destinationPath,
+        };
+
+    private static JsonObject ToJsonObject(IResult result)
+    {
+        var value = Assert.IsAssignableFrom<IValueHttpResult>(result).Value;
+        return JsonSerializer.SerializeToNode(value)!.AsObject();
     }
 }
