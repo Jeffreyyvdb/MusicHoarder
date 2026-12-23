@@ -1,0 +1,1 @@
+self-hosted,music player,library,flac,lossless,offline,lyrics,albums,playlists,open source,server
