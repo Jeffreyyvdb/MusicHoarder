@@ -920,16 +920,21 @@
                   <Loader2 class="size-4 animate-spin" aria-hidden="true" /> Loading lyrics…
                 </div>
               {/snippet}
-              {#snippet error(retry)}
+              {#snippet error(retry, info)}
                 <div
                   role="alert"
                   aria-live="off"
                   class="flex flex-1 flex-col items-center justify-center gap-3 py-8 text-center"
                 >
                   <AlertCircle class="text-destructive-text size-8" aria-hidden="true" />
-                  <p class="text-subheadline text-muted-foreground">Couldn’t load lyrics.</p>
-                  <ShareButton class="h-9 px-4 pointer-coarse:h-11" onclick={retry}>
-                    Retry
+                  <p class="text-subheadline text-muted-foreground">
+                    {info.updateReady ? 'MusicHoarder was updated.' : 'Couldn’t load lyrics.'}
+                  </p>
+                  <ShareButton
+                    class="h-9 px-4 pointer-coarse:h-11"
+                    onclick={info.updateReady ? info.reload : retry}
+                  >
+                    {info.updateReady ? 'Refresh' : 'Retry'}
                   </ShareButton>
                 </div>
               {/snippet}
@@ -996,15 +1001,22 @@
               <Loader2 class="size-4 animate-spin" aria-hidden="true" /> Loading video…
             </div>
           {/snippet}
-          {#snippet error(retry)}
+          {#snippet error(retry, info)}
             <div
               role="alert"
               aria-live="off"
               class="flex flex-1 flex-col items-center justify-center gap-3 py-8 text-center"
             >
               <AlertCircle class="text-destructive-text size-8" aria-hidden="true" />
-              <p class="text-subheadline text-muted-foreground">Couldn’t load video player.</p>
-              <ShareButton class="h-9 px-4 pointer-coarse:h-11" onclick={retry}>Retry</ShareButton>
+              <p class="text-subheadline text-muted-foreground">
+                {info.updateReady ? 'MusicHoarder was updated.' : 'Couldn’t load video player.'}
+              </p>
+              <ShareButton
+                class="h-9 px-4 pointer-coarse:h-11"
+                onclick={info.updateReady ? info.reload : retry}
+              >
+                {info.updateReady ? 'Refresh' : 'Retry'}
+              </ShareButton>
             </div>
           {/snippet}
         </LazyOverlay>

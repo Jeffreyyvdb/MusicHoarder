@@ -64,7 +64,12 @@ describe('createLazyOverlayController', () => {
       'Failed to fetch dynamically imported module: https://app.example/_app/immutable/chunks/sidebar.abc.js'
     );
     let attempts = 0;
-    let latestState: LazyOverlayState = { failed: false, lastError: null, isChunkError: false };
+    let latestState: LazyOverlayState = {
+      failed: false,
+      lastError: null,
+      isChunkError: false,
+      updateReady: false
+    };
     const onExhaustedError = vi.fn();
 
     const controller = createLazyOverlayController({
@@ -106,7 +111,12 @@ describe('createLazyOverlayController', () => {
     const FakeComponent = { name: 'Sidebar' };
     let online = false;
     let attempts = 0;
-    let latestState: LazyOverlayState = { failed: false, lastError: null, isChunkError: false };
+    let latestState: LazyOverlayState = {
+      failed: false,
+      lastError: null,
+      isChunkError: false,
+      updateReady: false
+    };
     const onLoaded = vi.fn();
     const onExhaustedError = vi.fn();
 
@@ -258,5 +268,54 @@ describe('createLazyOverlayController', () => {
     expect(onLoadStart).toHaveBeenCalledTimes(3);
 
     controller.destroy();
+  });
+
+  it.each([
+    { name: 'a deploy replaced the build', live: async () => true, updateReady: true },
+    { name: 'the build is still live', live: async () => false, updateReady: false },
+    {
+      name: 'the build check itself fails',
+      live: () => Promise.reject(new Error('down')),
+      updateReady: false
+    }
+  ])('reports updateReady=$updateReady when $name', async ({ live, updateReady }) => {
+    const states: LazyOverlayState[] = [];
+    const onExhaustedError = vi.fn();
+    const controller = createLazyOverlayController({
+      load: () => Promise.reject(new TypeError('Importing a module script failed.')),
+      maxAutoRetries: 0,
+      isOnline: () => true,
+      isNewBuildLive: live,
+      onLoaded: vi.fn(),
+      onStateChange: (s) => states.push(s),
+      onExhaustedError
+    });
+
+    controller.setActive(true);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(states.map((s) => [s.failed, s.updateReady])).toEqual([[true, updateReady]]);
+    expect(onExhaustedError).toHaveBeenCalledOnce();
+  });
+
+  it('stays quiet when the view is closed while the build check runs', async () => {
+    let answer: (live: boolean) => void = () => {};
+    const onExhaustedError = vi.fn();
+    const controller = createLazyOverlayController({
+      load: () => Promise.reject(new Error('gone')),
+      maxAutoRetries: 0,
+      isNewBuildLive: () => new Promise((resolve) => (answer = resolve)),
+      onLoaded: vi.fn(),
+      onStateChange: vi.fn(),
+      onExhaustedError
+    });
+
+    controller.setActive(true);
+    await vi.advanceTimersByTimeAsync(0);
+    controller.setActive(false);
+    answer(true);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(onExhaustedError).not.toHaveBeenCalled();
   });
 });

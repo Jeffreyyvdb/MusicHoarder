@@ -69,6 +69,8 @@ public interface ICoverThumbnailService
 /// </summary>
 public sealed class CoverThumbnailService(string cacheDirectory, ILogger<CoverThumbnailService> logger) : ICoverThumbnailService
 {
+    private const long MaxDecodePixels = 4096L * 4096;
+
     private static readonly int[] BucketSizes = [128, 256, 400, 640];
 
     /// <summary>The sizes grids actually ask for; prewarmed when a cover lands.</summary>
@@ -223,6 +225,17 @@ public sealed class CoverThumbnailService(string cacheDirectory, ILogger<CoverTh
             var bytes = source.FilePath is not null
                 ? await File.ReadAllBytesAsync(source.FilePath)
                 : source.Bytes!;
+
+            // Read the size from the header first: the decode allocates every pixel at full size.
+            var bounds = SKBitmap.DecodeBounds(bytes);
+            if (bounds.Width <= 0 || bounds.Height <= 0)
+                return null; // undecodable image
+            if ((long)bounds.Width * bounds.Height > MaxDecodePixels)
+            {
+                logger.LogWarning("Cover for {Path} is {Width}x{Height}, too large to thumbnail",
+                    identityPath, bounds.Width, bounds.Height);
+                return null;
+            }
 
             using var original = SKBitmap.Decode(bytes);
             if (original is null)

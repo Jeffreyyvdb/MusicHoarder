@@ -33,6 +33,8 @@ const { default: FeatureSetupNotice } =
   await import('#lib/components/settings/FeatureSetupNotice.svelte');
 const { default: SongTransport } =
   await import('#lib/components/file-browser/SongTransport.svelte');
+const { default: SongTransportSpeedMenu } =
+  await import('#lib/components/file-browser/SongTransportSpeedMenu.svelte');
 
 function makePossibleMatchTrack(): SpotifyApiTrack {
   return {
@@ -178,7 +180,7 @@ describe('FeatureSetupNotice disclosure accessibility', () => {
 });
 
 describe('SongTransport lazy speed menu fallback accessibility', () => {
-  it('renders reactive aria-expanded="false" without aria-busy when idle', () => {
+  it('renders reactive aria-expanded="false" without aria-busy when idle and starts aria-label with visible 1× text', () => {
     const { body } = render(SongTransport, {
       props: {
         isActive: false,
@@ -190,10 +192,37 @@ describe('SongTransport lazy speed menu fallback accessibility', () => {
       }
     });
 
-    const speedButton = body.match(/<button\b[^>]*title="Playback speed"[^>]*>/);
+    const speedButton = body.match(
+      /<button\b[^>]*title="Playback speed"[^>]*>([\s\S]*?)<\/button>/
+    );
     expect(speedButton).not.toBeNull();
     expect(speedButton![0]).toContain('aria-haspopup="menu"');
     expect(speedButton![0]).toContain('aria-expanded="false"');
     expect(speedButton![0]).not.toContain('aria-busy=');
+    expect(speedButton![0]).toContain('aria-label="1× (Normal), Playback speed"');
+    expect(speedButton![1].trim()).toBe('1×');
+  });
+
+  it('aligns SongTransportSpeedMenu accessible names with visible speed text at 1× and 1.25×', () => {
+    for (const [rate, expectedLabel] of [
+      [1, '1× (Normal), Playback speed'],
+      [1.25, '1.25×, Playback speed']
+    ] as const) {
+      const playback = {
+        playbackRate: rate,
+        speedAdjustable: true,
+        setPlaybackRate: vi.fn()
+      };
+      const menuHtml = render(SongTransportSpeedMenu, {
+        props: { open: false, playback: playback as never }
+      }).body;
+      const menuButton = menuHtml.match(
+        /<button\b[^>]*title="Playback speed"[^>]*>([\s\S]*?)<\/button>/
+      );
+      expect(menuButton).not.toBeNull();
+      expect(menuButton![0]).toContain(`aria-label="${expectedLabel}"`);
+      expect(menuButton![1].trim()).toBe(`${rate}×`);
+      expect(expectedLabel.startsWith(menuButton![1].trim())).toBe(true);
+    }
   });
 });

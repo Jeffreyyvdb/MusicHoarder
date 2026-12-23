@@ -131,8 +131,8 @@ final class DownloadCenter {
     @Nullable
     private String indexedOwner;
 
-    private Map<String, File> indexedReadyAudioByUrl = Collections.emptyMap();
-    private Map<String, File> indexedArtByCoverUrl = Collections.emptyMap();
+    private final Map<String, File> indexedReadyAudioByUrl = new HashMap<>();
+    private final Map<String, File> indexedArtByCoverUrl = new HashMap<>();
 
     // Accessed exclusively on `io`.
     @Nullable
@@ -497,16 +497,13 @@ final class DownloadCenter {
     WorkItem nextWorkItem(Set<String> skippedArtUrls) {
         return runSyncOnIo(() -> {
             if (store == null) return null;
-            List<DownloadManifest.Song> waiting = store.manifest().waiting();
-            if (!waiting.isEmpty()) {
-                DownloadManifest.Song next = waiting.get(0);
+            DownloadManifest.Song next = store.manifest().nextWaiting();
+            if (next != null) {
                 return WorkItem.song(generation, store.owner(), next.id, next.address(), store.tmpDir());
             }
-            Set<String> missingArt = store.missingArt();
-            for (String cover : missingArt) {
-                if (!skippedArtUrls.contains(cover)) {
-                    return WorkItem.art(generation, store.owner(), cover, store.tmpDir());
-                }
+            String cover = store.nextMissingArt(skippedArtUrls);
+            if (cover != null) {
+                return WorkItem.art(generation, store.owner(), cover, store.tmpDir());
             }
             return null;
         });
@@ -646,7 +643,7 @@ final class DownloadCenter {
     }
 
     private boolean hasPendingWork() {
-        return store != null && (store.manifest().hasWaiting() || !store.missingArt().isEmpty());
+        return store != null && (store.manifest().hasWaiting() || store.hasMissingArt());
     }
 
     private boolean computeWaitsForWifi() {
@@ -681,33 +678,27 @@ final class DownloadCenter {
     private void syncLookupIndex() {
         DownloadStore.LookupIndex index = store == null ? null : store.lookupIndex();
         synchronized (indexLock) {
+            indexedReadyAudioByUrl.clear();
+            indexedArtByCoverUrl.clear();
             if (index == null) {
                 indexedOwner = null;
-                indexedReadyAudioByUrl = Collections.emptyMap();
-                indexedArtByCoverUrl = Collections.emptyMap();
             } else {
                 indexedOwner = index.owner;
-                indexedReadyAudioByUrl = index.readyAudioByUrl;
-                indexedArtByCoverUrl = index.artByCoverUrl;
+                indexedReadyAudioByUrl.putAll(index.readyAudioByUrl);
+                indexedArtByCoverUrl.putAll(index.artByCoverUrl);
             }
         }
     }
 
     private void insertReadyAudio(File file, String url) {
         synchronized (indexLock) {
-            if (!indexedReadyAudioByUrl.containsKey(url)) {
-                Map<String, File> updated = new HashMap<>(indexedReadyAudioByUrl);
-                updated.put(url, file);
-                indexedReadyAudioByUrl = updated;
-            }
+            indexedReadyAudioByUrl.putIfAbsent(url, file);
         }
     }
 
     private void insertArt(File file, String coverUrl) {
         synchronized (indexLock) {
-            Map<String, File> updated = new HashMap<>(indexedArtByCoverUrl);
-            updated.put(coverUrl, file);
-            indexedArtByCoverUrl = updated;
+            indexedArtByCoverUrl.put(coverUrl, file);
         }
     }
 

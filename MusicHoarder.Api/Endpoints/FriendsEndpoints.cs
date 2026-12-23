@@ -126,6 +126,16 @@ public static class FriendsEndpoints
 
                 target.Role = UserRole.Member;
                 target.Capabilities = requested;
+
+                // Old invites must stay revoked even if the account is promoted again.
+                var nowUtc = DateTime.UtcNow;
+                var invites = await db.Invites.IgnoreQueryFilters()
+                    .Where(i => i.CreatedByUserId == userId
+                        && i.ConsumedAtUtc == null
+                        && i.RevokedAtUtc == null)
+                    .ToListAsync(ct);
+                foreach (var i in invites) i.RevokedAtUtc = nowUtc;
+
                 await db.SaveChangesAsync(ct);
                 await tx.CommitAsync(ct);
                 return false;
@@ -375,16 +385,22 @@ public static class FriendsEndpoints
         // Removal ends every way back in: an unused invite for this email must not re-enable the
         // account later. Re-entry needs an invite minted after the removal.
         var invites = await db.Invites.IgnoreQueryFilters()
-            .Where(i => i.EmailNormalized == friend.EmailNormalized
+            .Where(i => (i.EmailNormalized == friend.EmailNormalized || i.CreatedByUserId == userId)
                 && i.ConsumedAtUtc == null
                 && i.RevokedAtUtc == null)
             .ToListAsync(ct);
         foreach (var i in invites) i.RevokedAtUtc = nowUtc;
 
         await db.SaveChangesAsync(ct);
+        var revokedUtc = DateTime.UtcNow;
 
         // The disabled user's cached session resolutions must die with the rows above.
         authService.InvalidateUser(userId);
+
+        // Drop account-wide push registrations so the signed-out browsers and phones stop receiving
+        // previews, including after a later re-enable. Read after the commit to catch registrations
+        // that raced the removal; PushEndpoints takes back any that save later.
+        await AuthService.DropPushRegistrationsAsync(db, userId, revokedUtc);
         return Results.NoContent();
     }
 

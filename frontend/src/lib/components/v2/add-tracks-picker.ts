@@ -1,12 +1,6 @@
 import type { ApiSong, PlaylistSongsResult } from '#lib/api-client.ts';
 import { trackCountLabel } from '#lib/playlists.ts';
-import {
-  filterBySearch,
-  indexForSearch,
-  rankBySearch,
-  searchTerms,
-  type SearchEntry
-} from '#lib/search/match.ts';
+import { rankRowsBySearchWithCount, searchTerms, type SearchEntry } from '#lib/search/match.ts';
 import { artistOf, titleOf } from '#lib/track-list-view.svelte.ts';
 
 /** Matches `PlaylistsEndpoints.MaxSongsPerRequest` in `MusicHoarder.Api/Endpoints/PlaylistsEndpoints.cs`. */
@@ -21,6 +15,12 @@ export type LibrarySongSearchResult = {
   hasQuery: boolean;
 };
 
+export type LibrarySongMatchResult = {
+  matches: readonly ApiSong[];
+  totalMatches: number;
+  hasQuery: boolean;
+};
+
 export type AddTracksToast = {
   kind: 'info' | 'success';
   title: string;
@@ -28,49 +28,84 @@ export type AddTracksToast = {
 };
 
 /**
- * Index playable library tracks for multi-term search across title, artist, and album.
- * Most significant field comes first so `rankBySearch` prefers title matches over artist/album.
+ * Module-scoped cache of folded search entries keyed by `ApiSong` identity so repeated sheet opens
+ * and route remounts reuse normalized fields until `songsStore` replaces the row objects.
  */
-export function indexLibrarySongs(
-  songs: readonly ApiSong[],
-  cache?: WeakMap<ApiSong, SearchEntry<ApiSong>>
-): SearchEntry<ApiSong>[] {
-  return indexForSearch(
-    songs,
-    (song) => [titleOf(song), artistOf(song), song.artist, song.album],
-    cache
-  );
+const songSearchCache = new WeakMap<ApiSong, SearchEntry<ApiSong>>();
+
+/**
+ * Searchable fields for a library track, most significant field first so ranking prefers title
+ * matches over artist and album.
+ */
+function songSearchFields(song: ApiSong): (string | null | undefined)[] {
+  return [titleOf(song), artistOf(song), song.artist, song.album];
 }
 
 /**
- * Filter and paginate library tracks for the picker sheet.
- * When a query is active, ranks the top `limit` matches via `rankBySearch` while reporting the
- * full match count from `filterBySearch`.
+ * Filter and rank library tracks for a search query without copying or normalizing when the query
+ * has no searchable terms.
+ *
+ * When `query` has no terms, `matches` is `songs` itself so callers can paginate via `.slice()`
+ * without allocating a full-library copy.
  */
-export function queryLibrarySongs(
-  index: readonly SearchEntry<ApiSong>[],
+export function matchLibrarySongs(
+  songs: readonly ApiSong[],
   query: string,
-  limit: number
-): LibrarySongSearchResult {
-  const cap = Math.max(0, Math.floor(limit));
+  cache: WeakMap<ApiSong, SearchEntry<ApiSong>> = songSearchCache
+): LibrarySongMatchResult {
   const terms = searchTerms(query);
   if (terms.length === 0) {
-    const all = filterBySearch(index, terms);
     return {
-      visible: all.slice(0, cap),
-      totalMatches: all.length,
+      matches: songs,
+      totalMatches: songs.length,
       hasQuery: false
     };
   }
 
-  const matched = filterBySearch(index, terms);
-  if (matched.length === 0) {
-    return { visible: [], totalMatches: 0, hasQuery: true };
+  const { items, totalMatches } = rankRowsBySearchWithCount(
+    songs,
+    terms,
+    songSearchFields,
+    Infinity,
+    cache
+  );
+  return {
+    matches: items,
+    totalMatches,
+    hasQuery: true
+  };
+}
+
+/**
+ * Filter, rank, and paginate library tracks for the picker sheet in a single pass.
+ * When `query` has no searchable terms, slices `songs` directly without normalizing any rows.
+ */
+export function queryLibrarySongs(
+  songs: readonly ApiSong[],
+  query: string,
+  limit: number,
+  cache: WeakMap<ApiSong, SearchEntry<ApiSong>> = songSearchCache
+): LibrarySongSearchResult {
+  const cap = limit > 0 ? (Number.isFinite(limit) ? Math.floor(limit) : songs.length) : 0;
+  const terms = searchTerms(query);
+  if (terms.length === 0) {
+    return {
+      visible: cap === 0 ? [] : songs.slice(0, cap),
+      totalMatches: songs.length,
+      hasQuery: false
+    };
   }
 
+  const { items, totalMatches } = rankRowsBySearchWithCount(
+    songs,
+    terms,
+    songSearchFields,
+    cap,
+    cache
+  );
   return {
-    visible: rankBySearch(index, terms, Math.min(cap, matched.length)),
-    totalMatches: matched.length,
+    visible: items,
+    totalMatches,
     hasQuery: true
   };
 }

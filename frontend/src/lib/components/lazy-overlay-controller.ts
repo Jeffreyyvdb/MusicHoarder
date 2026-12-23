@@ -3,6 +3,8 @@ import { isChunkLoadError } from '#lib/chunk-load-error.ts';
 export type LazyOverlayErrorInfo = {
   error: unknown;
   isChunkError: boolean;
+  /** The load failed because a deploy replaced this tab's build: only `reload` can fix it. */
+  updateReady: boolean;
   reload: () => void;
 };
 
@@ -10,6 +12,7 @@ export type LazyOverlayState = {
   failed: boolean;
   lastError: unknown;
   isChunkError: boolean;
+  updateReady: boolean;
 };
 
 export type LazyOverlayControllerOptions<T> = {
@@ -17,6 +20,8 @@ export type LazyOverlayControllerOptions<T> = {
   maxAutoRetries?: number;
   retryDelayMs?: number;
   isOnline?: () => boolean;
+  /** Asked once retries run out, before the failure is shown, so the first message is the right one. */
+  isNewBuildLive?: () => Promise<boolean>;
   schedule?: (fn: () => void, delayMs: number) => ReturnType<typeof setTimeout>;
   cancelSchedule?: (id: ReturnType<typeof setTimeout>) => void;
   onLoadStart?: () => void;
@@ -51,6 +56,7 @@ export function createLazyOverlayController<T>(
   let loading = false;
   let failed = false;
   let lastError: unknown = null;
+  let updateReady = false;
   let destroyed = false;
   let autoRetryCount = 0;
   let retriedOnOnline = false;
@@ -61,7 +67,8 @@ export function createLazyOverlayController<T>(
     options.onStateChange({
       failed,
       lastError,
-      isChunkError: failed ? isChunkLoadError(lastError) : false
+      isChunkError: failed ? isChunkLoadError(lastError) : false,
+      updateReady: failed && updateReady
     });
   }
 
@@ -94,14 +101,12 @@ export function createLazyOverlayController<T>(
         emitState();
         options.onLoaded(mod.default);
       })
-      .catch((err) => {
+      .catch(async (err) => {
         if (destroyed || token !== runToken) return;
-        loading = false;
-
-        if (!active) return;
 
         // Retry transiently only while online and within the bounded retry cap.
         if (isOnline() && autoRetryCount < maxAutoRetries) {
+          loading = false;
           autoRetryCount += 1;
           const delay = retryDelayMs * autoRetryCount;
           retryTimer = schedule(() => {
@@ -113,7 +118,14 @@ export function createLazyOverlayController<T>(
           return;
         }
 
+        const newBuildLive = options.isNewBuildLive
+          ? await options.isNewBuildLive().catch(() => false)
+          : false;
+        if (destroyed || token !== runToken) return;
+
+        loading = false;
         failed = true;
+        updateReady = newBuildLive;
         lastError = err;
         const chunkErr = isChunkLoadError(err);
         emitState();

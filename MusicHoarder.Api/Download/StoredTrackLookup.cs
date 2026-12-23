@@ -84,6 +84,37 @@ internal static partial class StoredTrackLookup
         return found;
     }
 
+    /// <summary>
+    /// As <see cref="FindAsync"/>, for songs instead of requests: song id → the stored files that are its
+    /// recording, its own among them when nothing speaks against it. Stricter, because here a working file would be
+    /// replaced: every song found on a file has to agree, not only one of them.
+    /// </summary>
+    public static async Task<Dictionary<int, List<StoredTrack>>> FindForSongsAsync(
+        MusicHoarderDbContext db, IEnumerable<SongMetadata> songs, MusicEnricherOptions options, CancellationToken ct)
+    {
+        var requests = songs
+            .Select(s => Request.From(new WishlistItem
+            {
+                Id = s.Id,
+                Title = s.Title ?? "",
+                Artist = s.Artist ?? "",
+                Album = s.Album,
+                Isrc = s.Isrc,
+                SpotifyTrackId = s.SpotifyId,
+                DurationMs = s.DurationMs ?? 0,
+                Origin = WishlistItemOrigin.UserRequested,
+            }))
+            .OfType<Request>()
+            .ToList();
+        if (requests.Count == 0)
+            return [];
+
+        var known = (await LoadKnownAsync(db, Guid.Empty, requests, options, ct)).ToLookup(k => k.File.AssetId);
+        return requests.ToDictionary(
+            r => r.ItemId,
+            r => known.Where(file => file.All(k => IsSameRecording(r, k))).Select(file => file.First().File).ToList());
+    }
+
     private static bool IsSameRecording(Request request, Known known)
     {
         if (known.IsDoubtful
