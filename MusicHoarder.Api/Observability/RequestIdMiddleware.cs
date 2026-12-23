@@ -2,6 +2,7 @@ using System.Buffers.Text;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
+using MusicHoarder.Api.Logging;
 
 namespace MusicHoarder.Api.Observability;
 
@@ -33,8 +34,10 @@ public sealed partial class RequestIdMiddleware(RequestDelegate next, ILogger<Re
         Activity.Current?.SetTag("request.id", id);
         // A message-template scope, not a dictionary: the simple console formatter prints a scope
         // with ToString(), which for a dictionary is only its type name.
+        // ForLog changes nothing here (Resolve only lets plain tokens through); CodeQL does not see
+        // the regex as a log-forging barrier.
 #pragma warning disable CA1727 // Scope key 'rid' is intentionally lowercase for container log grep parity.
-        using (logger.BeginScope("rid:{" + ScopeKey + "}", id))
+        using (logger.BeginScope("rid:{" + ScopeKey + "}", LogSanitizer.ForLog(id)))
 #pragma warning restore CA1727
         {
             await next(context);
