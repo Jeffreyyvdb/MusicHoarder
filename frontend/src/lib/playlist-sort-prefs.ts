@@ -41,6 +41,17 @@ export const PLAYLIST_SORT_LABELS: Record<PlaylistSortKey, string> = {
   dur: 'Duration'
 };
 
+/**
+ * Accessible name for the playlist sort trigger button. Places the visible sort label at the start
+ * per WCAG 2.2 SC 2.5.3 (Technique G208) and spells out direction for non-custom sorts so the
+ * decorative arrow glyph can stay `aria-hidden="true"`.
+ */
+export function formatPlaylistSortAriaLabel(key: PlaylistSortKey, dir: PlaylistSortDir): string {
+  const label = PLAYLIST_SORT_LABELS[key];
+  if (key === 'custom') return `${label}, Sort tracks`;
+  return `${label}, ${dir === 'asc' ? 'ascending' : 'descending'}, Sort tracks`;
+}
+
 const NON_CUSTOM_SORT_KEY_SET = new Set<string>(['title', 'artist', 'album', 'added', 'dur']);
 const STRING_SORT_KEYS = new Set<PlaylistSortKey>(['title', 'artist', 'album']);
 
