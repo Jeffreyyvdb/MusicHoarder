@@ -503,7 +503,6 @@ jobs:
 run_case "setup-gradle-pr-only-if" 0 "workflow cache isolation check passed" \
   "name: Preview
 on:
-  pull_request:
   workflow_dispatch:
 jobs:
   verify:
@@ -533,7 +532,6 @@ jobs:
 run_case "setup-gradle-cache-read-only-safe" 0 "workflow cache isolation check passed" \
   "name: Preview
 on:
-  pull_request:
   workflow_dispatch:
 jobs:
   verify:
@@ -630,7 +628,7 @@ jobs:
           working-directory: frontend
           read-only-cache: 'false'"
 
-run_case "pr-setup-python-cache-pip" 1 "enables 'cache: pip' on 'actions/setup-python'" \
+run_case "pr-setup-python-cache-pip" 1 "enables 'cache: pip' on 'actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0'" \
   "name: CI
 on:
   push:
@@ -645,6 +643,108 @@ jobs:
         with:
           python-version: '3.13'
           cache: pip"
+
+run_case "pr-setup-node-cache-npm" 1 "enables 'cache: npm' on 'actions/setup-node@v4'" \
+  "name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+jobs:
+  node:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+          cache: npm"
+
+run_case "pr-setup-node-inline-with-cache" 1 "enables 'cache: 'npm'' on 'actions/setup-node@v4'" \
+  "name: CI
+on:
+  pull_request:
+    branches: [main]
+jobs:
+  node:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: '26', cache: 'npm' }"
+
+run_case "pr-setup-java-cache-gradle" 1 "enables 'cache: gradle' on 'actions/setup-java@v4'" \
+  "name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle"
+
+run_case "pr-setup-dotnet-cache-true" 1 "enables 'cache: true' on 'actions/setup-dotnet@v4'" \
+  "name: CI
+on:
+  pull_request:
+    branches: [main]
+jobs:
+  dotnet:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+          cache: true"
+
+run_case "pr-setup-gradle-default" 1 "without 'cache-read-only' or 'cache-disabled: true'" \
+  "name: Mobile
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          validate-wrappers: true"
+
+run_case "pr-setup-gradle-cache-disabled-false" 1 "without 'cache-read-only' or 'cache-disabled: true'" \
+  "name: Mobile
+on:
+  pull_request:
+    branches: [main]
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-disabled: false"
+
+run_case "pr-setup-gradle-cache-read-only-false" 1 "allows cache writes on pull requests" \
+  "name: Mobile
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false"
 
 run_case "pr-ungated-actions-cache" 1 "invokes ungated 'actions/cache'" \
   "name: CI
@@ -741,6 +841,50 @@ jobs:
         with:
           cache-to: \${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'type=gha,mode=max' || '' }}"
 
+run_case "pr-setup-actions-omit-or-disable-cache-and-gradle-read-only" 0 "workflow cache isolation check passed" \
+  "name: Mobile
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: ''
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+          cache: false
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+          cache: npm
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          validate-wrappers: true
+          cache-read-only: \${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-disabled: true
+      - if: github.event_name != 'pull_request'
+        uses: gradle/actions/setup-gradle@v4"
+
 run_case "dispatch-pr-checkout-read-only-true" 0 "workflow cache isolation check passed" \
   "name: PR preview
 on:
@@ -757,6 +901,12 @@ jobs:
         with:
           working-directory: perf
           read-only-cache: 'true'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: \${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
         with:
           cache-to: \${{ github.event_name == 'pull_request' && 'type=gha,mode=max,scope=pr-api' || '' }}"
