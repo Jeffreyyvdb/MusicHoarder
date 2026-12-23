@@ -202,7 +202,7 @@
       { l: 'Duration', v: formatDuration(m.durationSeconds) },
       {
         l: 'Fingerprint',
-        v: m.fingerprint ? m.fingerprint.slice(0, 12) + '…' : '—',
+        v: m.fingerprintStart ? m.fingerprintStart + '…' : '—',
         mono: true
       }
     ];

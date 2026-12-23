@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace MusicHoarder.Api.Persistence.Migrations;
 
 [DbContext(typeof(MusicHoarderDbContext))]
-[Migration("20261223112856_AddCrossTenantLookupIndexesAndNormalizedIsrc")]
-partial class _20261223112856_AddCrossTenantLookupIndexesAndNormalizedIsrc
+[Migration("20261223115317_AddLibraryWriteEventAlbumFolderIndex")]
+partial class _20261223115317_AddLibraryWriteEventAlbumFolderIndex
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -1662,6 +1662,8 @@ partial class _20261223112856_AddCrossTenantLookupIndexesAndNormalizedIsrc
 
                 b.HasIndex("OwnerUserId", "WrittenAtUtc");
 
+                b.HasIndex("OwnerUserId", "AlbumFolder", "Kind");
+
                 b.HasIndex("OwnerUserId", "AlbumArtist", "Album", "WrittenAtUtc");
 
                 b.ToTable("LibraryWriteEvents");
@@ -2439,9 +2441,6 @@ partial class _20261223112856_AddCrossTenantLookupIndexesAndNormalizedIsrc
                 b.Property<string>("NormalizedArtistKey")
                     .HasColumnType("text");
 
-                b.Property<string>("NormalizedIsrc")
-                    .HasColumnType("text");
-
                 b.Property<string>("OriginalAlbum")
                     .HasColumnType("text");
 
@@ -2624,14 +2623,6 @@ partial class _20261223112856_AddCrossTenantLookupIndexesAndNormalizedIsrc
                 var index1 = b.HasIndex("NormalizedArtistCredits");
 
                 NpgsqlIndexBuilderExtensions.HasMethod(index1, "gin");
-
-                b.HasIndex("NormalizedIsrc")
-                    .HasFilter("\"NormalizedIsrc\" IS NOT NULL AND \"DeletedAtUtc\" IS NULL AND NOT \"IsSynthetic\"");
-
-                b.HasIndex("SourcePath");
-
-                b.HasIndex("SpotifyId")
-                    .HasFilter("\"SpotifyId\" IS NOT NULL AND \"DeletedAtUtc\" IS NULL AND NOT \"IsSynthetic\"");
 
                 b.HasIndex("DeletedAtUtc", "IsDuplicate");
 
@@ -3736,10 +3727,6 @@ partial class _20261223112856_AddCrossTenantLookupIndexesAndNormalizedIsrc
                 b.Property<DateTime?>("NextAttemptAtUtc")
                     .HasColumnType("timestamp with time zone");
 
-                b.Property<string>("NormalizedIsrc")
-                    .HasMaxLength(32)
-                    .HasColumnType("character varying(32)");
-
                 b.Property<int>("Origin")
                     .HasColumnType("integer");
 
@@ -3787,19 +3774,7 @@ partial class _20261223112856_AddCrossTenantLookupIndexesAndNormalizedIsrc
 
                 b.HasIndex("CanonicalAlbumId");
 
-                b.HasIndex("DeezerTrackId")
-                    .HasFilter("\"Status\" = 3 AND \"DownloadedFilePath\" IS NOT NULL AND \"DeezerTrackId\" IS NOT NULL");
-
                 b.HasIndex("DownloadedSongId");
-
-                b.HasIndex("DownloadedSourceId")
-                    .HasFilter("\"Status\" = 3 AND \"DownloadedFilePath\" IS NOT NULL AND \"DownloadedSourceId\" IS NOT NULL");
-
-                b.HasIndex("NormalizedIsrc")
-                    .HasFilter("\"Status\" = 3 AND \"DownloadedFilePath\" IS NOT NULL AND \"NormalizedIsrc\" IS NOT NULL");
-
-                b.HasIndex("SpotifyTrackId")
-                    .HasFilter("\"Status\" = 3 AND \"DownloadedFilePath\" IS NOT NULL AND \"SpotifyTrackId\" IS NOT NULL");
 
                 b.HasIndex("WishlistSourceId");
 
