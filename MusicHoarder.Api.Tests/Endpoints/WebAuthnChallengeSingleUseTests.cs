@@ -128,7 +128,7 @@ public class WebAuthnChallengeSingleUseTests
             Task.FromResult(new WebAuthnCredentialView(Guid.NewGuid(), displayName, Guid.Empty, DateTime.UtcNow, null));
 
         public Task<IReadOnlyList<WebAuthnCredentialView>> ListCredentialsAsync(Guid userId, CancellationToken ct) => throw new NotSupportedException();
-        public Task<bool> DeleteCredentialAsync(Guid userId, Guid credentialId, CancellationToken ct) => throw new NotSupportedException();
+        public Task<DeletePasskeyResult> DeleteCredentialAsync(Guid userId, Guid credentialId, CancellationToken ct) => throw new NotSupportedException();
         public Task<PasskeySignalInfo?> GetSignalInfoAsync(Guid userId, CancellationToken ct) => throw new NotSupportedException();
     }
 

@@ -16,10 +16,10 @@ import {
   removePlaylistSong,
   reorderPlaylistSongs,
   updatePlaylist,
-  type ApiSong,
   type LibraryPlaylist,
   type PlaylistSongsResult
-} from '#lib/api-client.ts';
+} from '#lib/api/playlists.ts';
+import type { ApiSong } from '#lib/api/songs.ts';
 import { offlineStore } from './offline.svelte.ts';
 import { baseCollator } from '#lib/collation.ts';
 

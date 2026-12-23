@@ -149,6 +149,29 @@ tester.run('no-audio-session', rules['no-audio-session'], {
   ]
 });
 
+tester.run('no-dynamic-aria-label-with-pressed', rules['no-dynamic-aria-label-with-pressed'], {
+  valid: [
+    "const props = { 'aria-pressed': on, 'aria-label': 'Shuffle' };",
+    'const props = { "aria-pressed": on, "aria-label": `Shuffle` };',
+    "const props = { 'aria-label': playing ? 'Pause' : 'Play' };",
+    "const props = { 'aria-pressed': on };"
+  ],
+  invalid: [
+    {
+      code: "const props = { 'aria-pressed': playing, 'aria-label': playing ? 'Pause' : 'Play' };",
+      errors: 1
+    },
+    {
+      code: "const props = { 'aria-pressed': repeatOn, 'aria-label': repeatLabel };",
+      errors: 1
+    },
+    {
+      code: "const props = { 'aria-pressed': playing, 'aria-label': `Preview ${title}` };",
+      errors: 1
+    }
+  ]
+});
+
 tester.run('no-silent-fetch-catch', rules['no-silent-fetch-catch'], {
   valid: [
     'const people = await fetchChatPeople().catch((err) => { error = err.message; return null; });',
@@ -926,5 +949,62 @@ describe('no-low-contrast-option-focus in .svelte markup', () => {
     ].join('\n');
 
     expect(checkSvelteMarkup('ValidOptions.svelte', source)).toEqual([]);
+  });
+});
+
+describe('no-dynamic-aria-label-with-pressed in .svelte markup', () => {
+  it('flags buttons combining aria-pressed with a dynamic aria-label expression', () => {
+    const source = [
+      '<Button aria-label={repeatLabel} aria-pressed={repeatOn}>Repeat</Button>',
+      '<Button aria-label={playing ? `Pause ${title}` : `Play ${title}`} aria-pressed={playing}>Play</Button>',
+      '<button type="button" aria-pressed={active} aria-label="Preview {title}">Preview</button>',
+      '<div role="button" aria-pressed={on} aria-label={modeLabel}>Mode</div>'
+    ].join('\n');
+
+    const problems = checkSvelteMarkup('ToggleLabels.svelte', source);
+    expect(problems.map((p) => p.split(': ').slice(0, 2).join(': '))).toEqual([
+      'ToggleLabels.svelte:1:9: local(no-dynamic-aria-label-with-pressed)',
+      'ToggleLabels.svelte:2:9: local(no-dynamic-aria-label-with-pressed)',
+      'ToggleLabels.svelte:3:45: local(no-dynamic-aria-label-with-pressed)',
+      'ToggleLabels.svelte:4:38: local(no-dynamic-aria-label-with-pressed)'
+    ]);
+    expect(problems.every((p) => p.includes('SC 4.1.2'))).toBe(true);
+  });
+
+  it('allows static aria-label with aria-pressed, dynamic aria-label without aria-pressed, and documented escape-hatch comments', () => {
+    const source = [
+      '<Button aria-label="Shuffle" aria-pressed={shuffleOn}>Shuffle</Button>',
+      "<Button aria-label={'Favourite'} aria-pressed={liked}>Favourite</Button>",
+      '<Button aria-label={repeatLabel}>Repeat</Button>',
+      '<Button aria-label={accessibleLabel}>Preview</Button>',
+      '<button type="button" aria-pressed={muted}>Mute</button>',
+      '<!-- oxlint-disable-next-line local/no-dynamic-aria-label-with-pressed -- column sort header keeps static prefix -->',
+      '<button type="button" aria-pressed={sorted} aria-label={sortLabel}>Duration</button>',
+      '<!-- eslint-disable-next-line local/no-dynamic-aria-label-with-pressed -- unavailability suffix only -->',
+      '<Button aria-pressed={visible} aria-label={lyricsLabel}>Lyrics</Button>'
+    ].join('\n');
+
+    expect(checkSvelteMarkup('ValidToggles.svelte', source)).toEqual([]);
+  });
+});
+
+describe('no-positive-tabindex in .svelte markup', () => {
+  it('flags positive tabindex literals in markup (WCAG 2.2 Failure F44)', () => {
+    const source = [
+      '<button type="button" tabindex="1">First</button>',
+      '<div tabindex={2}>Second</div>',
+      '<Button tabindex="10">Third</Button>',
+      '<div tabindex="0">Natural order</div>',
+      '<h2 tabindex="-1">Programmatic focus anchor</h2>',
+      '<input tabindex={-1} />'
+    ].join('\n');
+
+    const problems = checkSvelteMarkup('FocusOrder.svelte', source);
+    expect(problems.map((p) => p.split(': ').slice(0, 2).join(': '))).toEqual([
+      'FocusOrder.svelte:1:23: local(no-positive-tabindex)',
+      'FocusOrder.svelte:2:6: local(no-positive-tabindex)',
+      'FocusOrder.svelte:3:9: local(no-positive-tabindex)'
+    ]);
+    expect(problems.every((p) => p.includes('F44'))).toBe(true);
   });
 });

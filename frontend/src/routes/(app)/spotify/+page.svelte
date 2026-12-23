@@ -10,7 +10,7 @@
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { createAsyncResource } from '#lib/async-resource.svelte.ts';
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
-  import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+  import type { DropdownMenuModule } from '#lib/components/ui/dropdown-menu/lazy-dropdown-menu.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { tabpanelProps } from '#lib/components/ui/segmented-control/index.ts';
   import {
@@ -561,7 +561,7 @@
      playlist from its card) takes a one-time snapshot unless this is ticked; then the source keeps
      being fetched — new likes, or songs added to the playlist later. The menu stays open on a
      toggle, so the change is seen to take. -->
-{#snippet moreItems()}
+{#snippet moreItems(DropdownMenu: DropdownMenuModule)}
   <DropdownMenu.CheckboxItem bind:checked={wishlistAutoSync} closeOnSelect={false}>
     {spotifyTab === 'liked' ? 'Follow new likes' : 'Follow new songs'}
   </DropdownMenu.CheckboxItem>

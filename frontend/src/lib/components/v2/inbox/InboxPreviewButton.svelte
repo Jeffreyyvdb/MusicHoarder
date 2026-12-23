@@ -45,7 +45,6 @@
   size={compact ? 'default' : size}
   class={cn('gap-1.5', compact && 'h-9 shrink-0 rounded-full px-3.5 text-sm', className)}
   aria-label={accessibleLabel}
-  aria-pressed={playing || loading}
   aria-busy={loading ? 'true' : undefined}
   title={errorMessage ?? undefined}
   onclick={() => void toggleInboxPreview(song)}

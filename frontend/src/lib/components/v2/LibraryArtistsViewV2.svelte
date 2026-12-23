@@ -4,7 +4,7 @@
   import { ListFilter, Users } from '@lucide/svelte';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
-  import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+  import LazyDropdownMenu from '#lib/components/ui/dropdown-menu/LazyDropdownMenu.svelte';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { SearchField } from '#lib/components/ui/search-field/index.ts';
   import { SkeletonRegion } from '#lib/components/ui/skeleton/index.ts';
@@ -134,42 +134,37 @@
 
 <!-- Artists: which artists are listed. There is no artist sort, so the glyph is a filter. -->
 {#snippet artistsMenu()}
-  <DropdownMenu.Root>
-    <DropdownMenu.Trigger>
-      {#snippet child({ props })}
-        <Button
-          {...props}
-          variant="ghost"
-          size="icon"
-          aria-label="View options"
-          title="View options"
+  <LazyDropdownMenu>
+    {#snippet trigger({ props })}
+      <Button {...props} variant="ghost" size="icon" aria-label="View options" title="View options">
+        <ListFilter />
+      </Button>
+    {/snippet}
+    {#snippet content(DropdownMenu)}
+      <DropdownMenu.Content align="end" class="w-64 pointer-coarse:w-72">
+        <DropdownMenu.CheckboxItem
+          checked={artistMode === 'all'}
+          onCheckedChange={(v) => (artistMode = v ? 'all' : 'primary')}
+          closeOnSelect={false}
         >
-          <ListFilter />
-        </Button>
-      {/snippet}
-    </DropdownMenu.Trigger>
-    <DropdownMenu.Content align="end" class="w-64 pointer-coarse:w-72">
-      <DropdownMenu.CheckboxItem
-        checked={artistMode === 'all'}
-        onCheckedChange={(v) => (artistMode = v ? 'all' : 'primary')}
-        closeOnSelect={false}
-      >
-        <span class="flex min-w-0 flex-1 flex-col">
-          <span>Show featured artists</span>
-          <span class="text-muted-foreground pointer-coarse:text-footnote text-xs">
-            Everyone credited on a track, not only lead artists
+          <span class="flex min-w-0 flex-1 flex-col">
+            <span>Show featured artists</span>
+            <span class="text-muted-foreground pointer-coarse:text-footnote text-xs">
+              Everyone credited on a track, not only lead artists
+            </span>
           </span>
-        </span>
-      </DropdownMenu.CheckboxItem>
-      <UnreleasedFilterMenuItem
-        canFilter={unreleased.canFilter}
-        checked={unreleased.only}
-        detail={unreleased.detail}
-        count={unreleased.count}
-        onCheckedChange={(v) => (unreleased.only = v)}
-      />
-    </DropdownMenu.Content>
-  </DropdownMenu.Root>
+        </DropdownMenu.CheckboxItem>
+        <UnreleasedFilterMenuItem
+          {DropdownMenu}
+          canFilter={unreleased.canFilter}
+          checked={unreleased.only}
+          detail={unreleased.detail}
+          count={unreleased.count}
+          onCheckedChange={(v) => (unreleased.only = v)}
+        />
+      </DropdownMenu.Content>
+    {/snippet}
+  </LazyDropdownMenu>
 {/snippet}
 
 {#snippet artistsEmpty()}

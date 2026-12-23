@@ -1,4 +1,4 @@
-import { fetchPushConfig, removePushSubscription, savePushSubscription } from '#lib/api-client.ts';
+import { fetchPushConfig, removePushSubscription, savePushSubscription } from '#lib/api/push.ts';
 import { isInstalledApp } from '#lib/hooks/viewport-insets.svelte.ts';
 import { isIosDevice } from '#lib/ios-safari.ts';
 import { nativePushChannel } from '#lib/native/push.ts';

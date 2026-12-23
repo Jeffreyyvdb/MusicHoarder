@@ -20,6 +20,8 @@ public class DemoReadOnlyMiddlewareTests
     [InlineData("POST", "/api/quality/grade-all")]
     [InlineData("PUT", "/api/settings")]
     [InlineData("PATCH", "/api/auth/me")] // rename-self is owner-only
+    [InlineData("PUT", "/api/auth/password")] // demo cannot set or change a password
+    [InlineData("DELETE", "/api/auth/password")] // demo cannot remove a password
     [InlineData("DELETE", "/api/auth/logout")] // the allowance is for POST only
     [InlineData("PUT", "/api/share/tok/visit")]
     public async Task demo_unsafe_request_is_rejected_with_403(string method, string path)

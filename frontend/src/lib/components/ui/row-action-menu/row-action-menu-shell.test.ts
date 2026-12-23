@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { Play } from '@lucide/svelte';
 
 vi.mock('$app/env', () => ({ browser: false }));
+vi.mock('$app/state', () => ({ updated: { check: async () => false } }));
 
 import CatalogTrackMenu from '#lib/components/catalog/CatalogTrackMenu.svelte';
 import QueueRowMenu from '#lib/components/file-browser/now-playing/QueueRowMenu.svelte';

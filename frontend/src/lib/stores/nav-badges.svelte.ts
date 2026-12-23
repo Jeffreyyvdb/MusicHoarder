@@ -18,11 +18,8 @@
  *   their counts while they are on screen.
  */
 
-import {
-  fetchInboxDecisionCounts,
-  fetchInboxNameCounts,
-  type NormalizedEnrichmentStatus
-} from '#lib/api-client.ts';
+import { fetchInboxDecisionCounts, fetchInboxNameCounts } from '#lib/api/overview.ts';
+import type { NormalizedEnrichmentStatus } from '#lib/api/songs.ts';
 import { songsStore } from '#lib/stores/songs.svelte.ts';
 
 /** Queues whose count comes from a request of its own (Tag review's comes from the songs list). */

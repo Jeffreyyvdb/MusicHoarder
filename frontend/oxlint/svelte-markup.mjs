@@ -4,7 +4,8 @@
 // local/no-unguarded-aria-controls, local/no-unlinked-aria-expanded, local/no-static-aria-expanded,
 // local/no-coarse-only-target-expansion, local/no-undersized-target,
 // local/no-generic-aria-label, local/no-static-button-aria-label, local/no-input-border-override,
-// and local/no-low-contrast-option-focus for the markup of .svelte
+// local/no-low-contrast-option-focus,
+// local/no-dynamic-aria-label-with-pressed, and local/no-positive-tabindex for the markup of .svelte
 // files, which oxlint's JS plugins never see (they get the <script> blocks only, and cannot report
 // outside them). The class rules check the same strings the rule does there: class attribute text,
 // and string and template literals in markup expressions. The search rules check the expressions in
@@ -14,6 +15,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { parse } from 'svelte/compiler';
 import {
+  dynamicAriaLabelWithPressedMessage,
   hasPxFontSize,
   hasPxLineHeight,
   hasTailwindV3Utility,
@@ -817,6 +819,59 @@ function collectBareSvgAriaLabels(node, lucideNames, lucideNamespaces, found) {
   return found;
 }
 
+export const positiveTabindexMessage =
+  'Do not use positive `tabindex` values (`tabindex="1"`, `tabindex={2}`, …) (WCAG 2.2 SC 2.4.3 / Failure F44): they break sequential keyboard navigation order. Use `tabindex="0"` for tab-order inclusion, `tabindex="-1"` for programmatic focus anchors, or reorder the DOM.';
+
+function parsePositiveTabindex(attr) {
+  const value = attr.value;
+  if (value === true || value == null) return false;
+  if (!Array.isArray(value)) {
+    if (value.type === 'ExpressionTag') {
+      const expr = value.expression;
+      if (expr?.type === 'Literal') {
+        const num = typeof expr.value === 'number' ? expr.value : Number(expr.value);
+        return Number.isFinite(num) && num > 0;
+      }
+    }
+    return false;
+  }
+  if (value.length === 0) return false;
+  if (value.every((part) => part?.type === 'Text')) {
+    const raw = value
+      .map((part) => part.data)
+      .join('')
+      .trim();
+    return /^[1-9]\d*$/.test(raw);
+  }
+  if (value.length === 1 && value[0]?.type === 'ExpressionTag') {
+    return parsePositiveTabindex({ value: value[0] });
+  }
+  return false;
+}
+
+/** Adds [start offset, message] for each element declaring a positive `tabindex` (WCAG 2.2 F44). */
+function collectPositiveTabindices(node, found) {
+  if (Array.isArray(node)) {
+    for (const child of node) collectPositiveTabindices(child, found);
+    return found;
+  }
+  if (!node || typeof node !== 'object') return found;
+  if (ELEMENT_NODE_TYPES.has(node.type)) {
+    for (const attr of node.attributes ?? []) {
+      if (attr.type === 'Attribute' && attr.name.toLowerCase() === 'tabindex') {
+        if (parsePositiveTabindex(attr)) {
+          found.push([attr.start, `local(no-positive-tabindex): ${positiveTabindexMessage}`]);
+        }
+      }
+    }
+  }
+  for (const [key, child] of Object.entries(node)) {
+    if (key === 'metadata' || key === 'parent') continue;
+    collectPositiveTabindices(child, found);
+  }
+  return found;
+}
+
 export const staticButtonAriaLabelMessage =
   'Do not set a fixed literal `aria-label` on a button that renders visible text children unless the `aria-label` includes the visible text (WCAG 2.2 SC 2.5.3 Label in Name, Failure F96). Compute `aria-label` with a shared helper that starts with the visible label text (Technique G208), or omit `aria-label` when the visible text already names the button.';
 
@@ -1039,6 +1094,79 @@ function collectLowContrastOptionFocus(node, found) {
   return found;
 }
 
+const DYNAMIC_ARIA_LABEL_PRESSED_DISABLE =
+  /\b(?:oxlint|eslint)-disable-next-line\s+local\/no-dynamic-aria-label-with-pressed\b/;
+
+function isButtonLikeNode(node) {
+  if (node.type === 'RegularElement') {
+    if (node.name === 'button') return true;
+    return staticAttributeValue(node, 'role') === 'button';
+  }
+  if (node.type === 'Component' && typeof node.name === 'string') {
+    return node.name === 'Button' || node.name.endsWith('Button') || node.name.endsWith('.Button');
+  }
+  return false;
+}
+
+function isDynamicAriaLabelAttr(attr) {
+  const value = attr.value;
+  if (value === true || value == null) return false;
+  if (!Array.isArray(value)) {
+    if (value.type === 'ExpressionTag') {
+      const expr = value.expression;
+      if (expr?.type === 'Literal' && typeof expr.value === 'string') return false;
+      if (expr?.type === 'TemplateLiteral' && expr.expressions.length === 0) return false;
+      return true;
+    }
+    return false;
+  }
+  if (value.length === 0) return false;
+  if (value.every((part) => part?.type === 'Text')) return false;
+  if (value.length === 1 && value[0]?.type === 'ExpressionTag') {
+    return isDynamicAriaLabelAttr({ value: value[0] });
+  }
+  return true;
+}
+
+/**
+ * Adds [start offset, message] for each button-like element or component that pairs `aria-pressed`
+ * with a dynamic `aria-label` expression, unless preceded by a disable comment.
+ */
+function collectDynamicAriaLabelWithPressed(node, found, suppressed = false) {
+  if (Array.isArray(node)) {
+    let disableNext = false;
+    for (const child of node) {
+      if (child?.type === 'Text' && !/\S/.test(child.data ?? '')) continue;
+      if (child?.type === 'Comment') {
+        disableNext = DYNAMIC_ARIA_LABEL_PRESSED_DISABLE.test(child.data ?? '');
+        continue;
+      }
+      collectDynamicAriaLabelWithPressed(child, found, disableNext);
+      disableNext = false;
+    }
+    return found;
+  }
+  if (!node || typeof node !== 'object') return found;
+  if (!suppressed && ELEMENT_NODE_TYPES.has(node.type) && isButtonLikeNode(node)) {
+    const attrs = node.attributes ?? [];
+    const pressedAttr = attrs.find(
+      (attr) => attr.type === 'Attribute' && attr.name === 'aria-pressed'
+    );
+    const labelAttr = attrs.find((attr) => attr.type === 'Attribute' && attr.name === 'aria-label');
+    if (pressedAttr && labelAttr && isDynamicAriaLabelAttr(labelAttr)) {
+      found.push([
+        labelAttr.start,
+        `local(no-dynamic-aria-label-with-pressed): ${dynamicAriaLabelWithPressedMessage}`
+      ]);
+    }
+  }
+  for (const [key, child] of Object.entries(node)) {
+    if (key === 'metadata' || key === 'parent') continue;
+    collectDynamicAriaLabelWithPressed(child, found, false);
+  }
+  return found;
+}
+
 function lineColumn(source, offset) {
   const before = source.slice(0, offset);
   const line = before.split('\n').length;
@@ -1072,6 +1200,9 @@ export function checkSvelteMarkup(path, source) {
     (/<svg\b/.test(source) || /@lucide\/svelte/.test(source));
   const inputBorderOverride = /<(?:Input|Textarea)\b/.test(source);
   const optionFocusRing = /role\s*=\s*["']option["']/.test(source);
+  const positiveTabindex = /\btabindex\s*=/i.test(source);
+  const dynamicAriaLabelWithPressed =
+    /\baria-pressed\s*=/.test(source) && /\baria-label\s*=/.test(source);
   if (
     !opacity &&
     !pxFontSize &&
@@ -1088,6 +1219,8 @@ export function checkSvelteMarkup(path, source) {
     !svgAriaLabel &&
     !inputBorderOverride &&
     !optionFocusRing &&
+    !dynamicAriaLabelWithPressed &&
+    !positiveTabindex &&
     !/overflow-x-/.test(source)
   )
     return [];
@@ -1143,6 +1276,16 @@ export function checkSvelteMarkup(path, source) {
     }
   if (optionFocusRing)
     for (const [start, message] of collectLowContrastOptionFocus(fragment, [])) {
+      const [line, column] = lineColumn(source, start);
+      problems.push(`${path}:${line}:${column}: ${message}`);
+    }
+  if (dynamicAriaLabelWithPressed)
+    for (const [start, message] of collectDynamicAriaLabelWithPressed(fragment, [])) {
+      const [line, column] = lineColumn(source, start);
+      problems.push(`${path}:${line}:${column}: ${message}`);
+    }
+  if (positiveTabindex)
+    for (const [start, message] of collectPositiveTabindices(fragment, [])) {
       const [line, column] = lineColumn(source, start);
       problems.push(`${path}:${line}:${column}: ${message}`);
     }

@@ -3,7 +3,7 @@
   import { BellRing, Ellipsis, TriangleAlert, UserPlus } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
   import { Button } from '#lib/components/ui/button/index.ts';
-  import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+  import LazyDropdownMenu from '#lib/components/ui/dropdown-menu/LazyDropdownMenu.svelte';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
@@ -419,46 +419,46 @@
               {#if busy.has(f.id)}
                 <span class="grid size-11 place-items-center"><Spinner class="size-4" /></span>
               {:else}
-                <DropdownMenu.Root>
-                  <DropdownMenu.Trigger>
-                    {#snippet child({ props })}
-                      <Button
-                        {...props}
-                        variant="ghost"
-                        size="icon"
-                        class="size-11 rounded-full"
-                        aria-label={`Settings for ${f.name}`}
-                      >
-                        <Ellipsis class="size-5" />
-                      </Button>
-                    {/snippet}
-                  </DropdownMenu.Trigger>
-                  <DropdownMenu.Content align="end" class="w-60">
-                    <DropdownMenu.Label>New releases</DropdownMenu.Label>
-                    {#each ALL_KINDS as kind (kind)}
-                      <DropdownMenu.CheckboxItem
-                        checked={f.releaseKinds.includes(kind)}
-                        onCheckedChange={(v) => toggleKind(f, kind, v)}
-                      >
-                        {KIND_PLURAL[kind]}
-                      </DropdownMenu.CheckboxItem>
-                    {/each}
-                    <DropdownMenu.Separator />
-                    <DropdownMenu.CheckboxItem
-                      checked={f.autoDownload}
-                      onCheckedChange={(v) => patch(f, { autoDownload: v })}
+                <LazyDropdownMenu>
+                  {#snippet trigger({ props })}
+                    <Button
+                      {...props}
+                      variant="ghost"
+                      size="icon"
+                      class="size-11 rounded-full"
+                      aria-label={`Settings for ${f.name}`}
                     >
-                      Download automatically
-                    </DropdownMenu.CheckboxItem>
-                    <DropdownMenu.Separator />
-                    <DropdownMenu.Item onclick={() => checkNow(f)}>
-                      <BellRing /> Check for new releases now
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Item variant="destructive" onclick={() => unfollow(f)}>
-                      Unfollow
-                    </DropdownMenu.Item>
-                  </DropdownMenu.Content>
-                </DropdownMenu.Root>
+                      <Ellipsis class="size-5" />
+                    </Button>
+                  {/snippet}
+                  {#snippet content(DropdownMenu)}
+                    <DropdownMenu.Content align="end" class="w-60">
+                      <DropdownMenu.Label>New releases</DropdownMenu.Label>
+                      {#each ALL_KINDS as kind (kind)}
+                        <DropdownMenu.CheckboxItem
+                          checked={f.releaseKinds.includes(kind)}
+                          onCheckedChange={(v) => toggleKind(f, kind, v)}
+                        >
+                          {KIND_PLURAL[kind]}
+                        </DropdownMenu.CheckboxItem>
+                      {/each}
+                      <DropdownMenu.Separator />
+                      <DropdownMenu.CheckboxItem
+                        checked={f.autoDownload}
+                        onCheckedChange={(v) => patch(f, { autoDownload: v })}
+                      >
+                        Download automatically
+                      </DropdownMenu.CheckboxItem>
+                      <DropdownMenu.Separator />
+                      <DropdownMenu.Item onclick={() => checkNow(f)}>
+                        <BellRing /> Check for new releases now
+                      </DropdownMenu.Item>
+                      <DropdownMenu.Item variant="destructive" onclick={() => unfollow(f)}>
+                        Unfollow
+                      </DropdownMenu.Item>
+                    </DropdownMenu.Content>
+                  {/snippet}
+                </LazyDropdownMenu>
               {/if}
             </li>
           {/each}

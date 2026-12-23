@@ -11,12 +11,12 @@
 </script>
 
 <script lang="ts">
-  import { tick, type Component, type Snippet } from 'svelte';
+  import type { Component, Snippet } from 'svelte';
   import { page } from '$app/state';
   import { ChevronLeft, Ellipsis } from '@lucide/svelte';
-  import { isNewBuildLive } from '#lib/app-update.ts';
-  import { toastLoadFailure } from '#lib/load-failure-toast.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
+  import LazyDropdownMenu from '#lib/components/ui/dropdown-menu/LazyDropdownMenu.svelte';
+  import type { DropdownMenuModule } from '#lib/components/ui/dropdown-menu/lazy-dropdown-menu.ts';
   import { SegmentedControl } from '#lib/components/ui/segmented-control/index.ts';
   import SectionTabsV2 from '#lib/components/v2/SectionTabsV2.svelte';
   import AccountButton from '#lib/components/v2/AccountButton.svelte';
@@ -103,7 +103,7 @@
      */
     back?: NavBack | null;
     /** DropdownMenu items for a trailing More (…) pull-down. The bar renders the trigger. */
-    more?: Snippet;
+    more?: Snippet<[DropdownMenuModule]>;
     /** Show the phone's large title (default). Off: the inline title shows at rest. */
     largeTitle?: boolean;
     /**
@@ -363,73 +363,6 @@
     ro.observe(el);
     return () => ro.disconnect();
   });
-
-  // ── overflow menu (lazy) ────────────────────────────────────────────────────
-  // Keep DropdownMenu (bits-ui + @floating-ui/dom) out of the static PageToolbarV2 graph so
-  // routes without a `more` snippet never download or parse it. When `more` is passed, preload
-  // PageToolbarMoreMenu in the background on mount, render a matching Button placeholder during
-  // SSR/loading, and mirror LazyOverlay's retry latch and toast on chunk load failure.
-  type MoreMenuComponent = Component<{
-    open?: boolean;
-    triggerRef?: HTMLElement | null;
-    triggerClass?: string;
-    children: Snippet;
-  }>;
-
-  let MoreMenu = $state.raw<MoreMenuComponent | null>(null);
-  let moreOpen = $state(false);
-  let morePlaceholderEl = $state<HTMLElement | null>(null);
-  let moreTriggerEl = $state<HTMLElement | null>(null);
-  let moreLoading = false;
-  let moreFailed = false;
-  let moreDestroyed = false;
-
-  $effect(() => () => {
-    moreDestroyed = true;
-  });
-
-  async function fetchMoreMenu() {
-    moreFailed = false;
-    moreLoading = true;
-    try {
-      const mod = await import('./PageToolbarMoreMenu.svelte');
-      if (moreDestroyed) return;
-      const restoreFocus =
-        !moreOpen && morePlaceholderEl !== null && document.activeElement === morePlaceholderEl;
-      MoreMenu = mod.default;
-      if (restoreFocus) {
-        await tick();
-        if (!moreDestroyed && !moreOpen) {
-          moreTriggerEl?.focus({ preventScroll: true });
-        }
-      }
-    } catch {
-      if (moreDestroyed) return;
-      moreFailed = true;
-      if (moreOpen) {
-        moreOpen = false;
-        const updateReady = await isNewBuildLive();
-        if (moreDestroyed) return;
-        toastLoadFailure(
-          "Couldn't load that view. Check your connection and try again.",
-          updateReady
-        );
-      }
-    } finally {
-      moreLoading = false;
-    }
-  }
-
-  function loadMoreMenu(openOnLoad: boolean) {
-    if (openOnLoad) moreOpen = true;
-    if (MoreMenu || moreLoading) return;
-    if (moreFailed && !openOnLoad) return;
-    void fetchMoreMenu();
-  }
-
-  $effect(() => {
-    if (more) loadMoreMenu(false);
-  });
 </script>
 
 <!-- The subtitle's line, kept while its text loads: same type style, so the same line height. -->
@@ -442,24 +375,18 @@
 {/snippet}
 
 {#snippet moreMenu(triggerClass: string)}
-  {#if MoreMenu}
-    <MoreMenu bind:open={moreOpen} bind:triggerRef={moreTriggerEl} {triggerClass}>
-      {@render more?.()}
-    </MoreMenu>
-  {:else}
-    <Button
-      bind:ref={morePlaceholderEl}
-      variant="ghost"
-      size="icon"
-      class={triggerClass}
-      aria-label="More"
-      aria-haspopup="menu"
-      aria-expanded={moreOpen}
-      onclick={() => loadMoreMenu(true)}
-    >
-      <Ellipsis />
-    </Button>
-  {/if}
+  <LazyDropdownMenu>
+    {#snippet trigger({ props })}
+      <Button {...props} variant="ghost" size="icon" class={triggerClass} aria-label="More">
+        <Ellipsis />
+      </Button>
+    {/snippet}
+    {#snippet content(DropdownMenu)}
+      <DropdownMenu.Content align="end" class="min-w-56">
+        {@render more?.(DropdownMenu)}
+      </DropdownMenu.Content>
+    {/snippet}
+  </LazyDropdownMenu>
 {/snippet}
 
 {#snippet tabControl(segmentClass: string, stripClass: string)}

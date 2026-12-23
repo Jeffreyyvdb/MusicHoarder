@@ -15,7 +15,7 @@
   import { isInstalledApp } from '#lib/hooks/viewport-insets.svelte.ts';
   import { backPreviews } from '#lib/navigation/back-preview.ts';
   import { page } from '$app/state';
-  import { fetchOverview, type ApiOverview } from '#lib/api-client.ts';
+  import { fetchOverview, type ApiOverview } from '#lib/api/overview.ts';
   import { edgeSwipeBack } from '#lib/actions/edge-swipe-back.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';

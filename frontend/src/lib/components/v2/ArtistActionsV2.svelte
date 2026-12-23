@@ -3,7 +3,7 @@
   import { Button } from '#lib/components/ui/button/index.ts';
   import ShuffleToggle from '#lib/components/v2/ShuffleToggle.svelte';
   import type { ShuffleScope } from '#lib/shuffle-prefs.ts';
-  import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+  import LazyDropdownMenu from '#lib/components/ui/dropdown-menu/LazyDropdownMenu.svelte';
   import { Spinner } from '#lib/components/ui/spinner/index.ts';
   import { StableLabel } from '#lib/components/ui/stable-label/index.ts';
   import type { ArtistReleaseKind } from '#lib/api-client.ts';
@@ -74,58 +74,58 @@
     </Button>
 
     {#if follow}
-      <DropdownMenu.Root>
-        <DropdownMenu.Trigger>
-          {#snippet child({ props })}
-            <Button
-              {...props}
-              variant="ghost"
-              size="icon-lg"
-              class="size-11 rounded-full"
-              aria-label="Follow settings"
-            >
-              <Ellipsis class="size-6" />
-            </Button>
-          {/snippet}
-        </DropdownMenu.Trigger>
-        <DropdownMenu.Content align="start" class="w-64">
-          <DropdownMenu.Label>
-            New releases
-            <span class="text-muted-foreground block text-xs font-normal">
-              {followSummary(follow.releaseKinds, follow.autoDownload)}
-            </span>
-          </DropdownMenu.Label>
-          {#each ALL_KINDS as kind (kind)}
-            <DropdownMenu.CheckboxItem
-              checked={follow.releaseKinds.includes(kind)}
-              closeOnSelect={false}
-              onCheckedChange={(v) => toggleKind(kind, v)}
-            >
-              {KIND_PLURAL[kind]}
-            </DropdownMenu.CheckboxItem>
-          {/each}
-          <DropdownMenu.Separator />
-          <DropdownMenu.CheckboxItem
-            checked={follow.autoDownload}
-            closeOnSelect={false}
-            onCheckedChange={(v) => void page.updateFollow({ autoDownload: v })}
+      <LazyDropdownMenu>
+        {#snippet trigger({ props })}
+          <Button
+            {...props}
+            variant="ghost"
+            size="icon-lg"
+            class="size-11 rounded-full"
+            aria-label="Follow settings"
           >
-            <span class="flex flex-col">
-              <span>Download automatically</span>
-              <span class="text-muted-foreground text-xs">Off: only tell me about them</span>
-            </span>
-          </DropdownMenu.CheckboxItem>
-          <DropdownMenu.Separator />
-          <DropdownMenu.Item>
-            {#snippet child({ props })}
-              <a {...props} href="/following">All followed artists</a>
-            {/snippet}
-          </DropdownMenu.Item>
-          <DropdownMenu.Item variant="destructive" onclick={() => void page.toggleFollow()}>
-            Unfollow
-          </DropdownMenu.Item>
-        </DropdownMenu.Content>
-      </DropdownMenu.Root>
+            <Ellipsis class="size-6" />
+          </Button>
+        {/snippet}
+        {#snippet content(DropdownMenu)}
+          <DropdownMenu.Content align="start" class="w-64">
+            <DropdownMenu.Label>
+              New releases
+              <span class="text-muted-foreground block text-xs font-normal">
+                {followSummary(follow.releaseKinds, follow.autoDownload)}
+              </span>
+            </DropdownMenu.Label>
+            {#each ALL_KINDS as kind (kind)}
+              <DropdownMenu.CheckboxItem
+                checked={follow.releaseKinds.includes(kind)}
+                closeOnSelect={false}
+                onCheckedChange={(v) => toggleKind(kind, v)}
+              >
+                {KIND_PLURAL[kind]}
+              </DropdownMenu.CheckboxItem>
+            {/each}
+            <DropdownMenu.Separator />
+            <DropdownMenu.CheckboxItem
+              checked={follow.autoDownload}
+              closeOnSelect={false}
+              onCheckedChange={(v) => void page.updateFollow({ autoDownload: v })}
+            >
+              <span class="flex flex-col">
+                <span>Download automatically</span>
+                <span class="text-muted-foreground text-xs">Off: only tell me about them</span>
+              </span>
+            </DropdownMenu.CheckboxItem>
+            <DropdownMenu.Separator />
+            <DropdownMenu.Item>
+              {#snippet child({ props })}
+                <a {...props} href="/following">All followed artists</a>
+              {/snippet}
+            </DropdownMenu.Item>
+            <DropdownMenu.Item variant="destructive" onclick={() => void page.toggleFollow()}>
+              Unfollow
+            </DropdownMenu.Item>
+          </DropdownMenu.Content>
+        {/snippet}
+      </LazyDropdownMenu>
     {/if}
   {/if}
 </div>

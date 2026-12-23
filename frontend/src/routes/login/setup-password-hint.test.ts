@@ -71,10 +71,10 @@ describe('/login admin setup password hint', () => {
     expect(src).toContain('Use at least {MIN_PASSWORD_LENGTH} characters.');
   });
 
-  it('leaves standard password sign-in unchanged', () => {
+  it('keeps the setup hint out of standard sign-in', () => {
     const body = renderLogin({ setupRequired: false, passwordLoginEnabled: true });
 
-    expect(body).toContain('id="login-password"');
+    expect(body).toContain('aria-label="Sign-in method"');
     expect(body).not.toContain('id="setup-password"');
     expect(body).not.toContain('id="setup-password-hint"');
   });

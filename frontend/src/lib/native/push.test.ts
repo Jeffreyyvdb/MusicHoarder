@@ -8,7 +8,7 @@ const api = vi.hoisted(() => ({
   savePushSubscription: vi.fn(),
   removePushSubscription: vi.fn()
 }));
-vi.mock('#lib/api-client.ts', () => api);
+vi.mock('#lib/api/push.ts', () => api);
 
 import {
   disablePush,
