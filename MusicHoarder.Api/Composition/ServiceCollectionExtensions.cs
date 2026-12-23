@@ -173,6 +173,7 @@ public static class ServiceCollectionExtensions
         // request's own DbContext, as the caller the request resolved.
         services.AddScoped<ILibraryChangeStamp, LibraryChangeStamp>();
         services.AddSingleton<LibraryListBodyCache>();
+        services.AddSingleton<OwnLibraryCache>();
         // Share-link open/play counter: holds the day's in-memory visitor salt and the per-share cap.
         services.AddSingleton<Sharing.ShareVisitTracker>();
 

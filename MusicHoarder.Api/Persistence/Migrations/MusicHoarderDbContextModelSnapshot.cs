@@ -1698,6 +1698,8 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("OwnerUserId", "WrittenAtUtc");
 
+                b.HasIndex("OwnerUserId", "AlbumFolder", "Kind");
+
                 b.HasIndex("OwnerUserId", "AlbumArtist", "Album", "WrittenAtUtc");
 
                 b.ToTable("LibraryWriteEvents");

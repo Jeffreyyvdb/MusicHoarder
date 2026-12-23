@@ -205,7 +205,7 @@ public class DuplicateGroupProjectionTests
         Assert.Equal(7, keeper.TrackNumber);
         Assert.Equal(241, keeper.DurationSeconds);
         Assert.Equal(320, keeper.Bitrate);
-        Assert.Equal("FP", keeper.Fingerprint);
+        Assert.Equal("FP", keeper.FingerprintStart);
         Assert.Equal(EnrichmentStatus.Matched, keeper.EnrichmentStatus);
         Assert.Equal("/dest/x.mp3", keeper.DestinationPath);
         Assert.Equal(IDuplicateDetectionService.QualityScore(song), keeper.QualityScore);

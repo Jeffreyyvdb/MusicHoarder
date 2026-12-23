@@ -1696,6 +1696,8 @@ partial class _20261223120431_AddSharedUpgradeRecords
 
                 b.HasIndex("OwnerUserId", "WrittenAtUtc");
 
+                b.HasIndex("OwnerUserId", "AlbumFolder", "Kind");
+
                 b.HasIndex("OwnerUserId", "AlbumArtist", "Album", "WrittenAtUtc");
 
                 b.ToTable("LibraryWriteEvents");
