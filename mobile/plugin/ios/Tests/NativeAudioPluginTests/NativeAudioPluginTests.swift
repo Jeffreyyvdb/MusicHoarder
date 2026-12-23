@@ -409,24 +409,36 @@ final class NativeAudioPluginTests: XCTestCase {
         wait(for: [done], timeout: 5)
     }
 
-    func testAudioEngineSlimTickPayloadsOmitTrailAndUpcomingWhileGetStateIncludesBoth() throws {
-        final class RecordingDelegate: AudioEngineDelegate {
-            var events: [(event: String, data: [String: Any])] = []
+    private final class RecordingAudioEngineDelegate: AudioEngineDelegate {
+        var events: [(event: String, data: [String: Any])] = []
+        var onState: (([String: Any]) -> Void)?
 
-            func audioEngine(_ engine: AudioEngine, didEmit event: String, data: [String: Any]) {
-                events.append((event, data))
-            }
-
-            func audioEngineCookies(_ engine: AudioEngine, completion: @escaping ([HTTPCookie]) -> Void) {
-                completion([])
+        func audioEngine(_ engine: AudioEngine, didEmit event: String, data: [String: Any]) {
+            events.append((event, data))
+            if event == "state" {
+                onState?(data)
             }
         }
 
+        func audioEngineCookies(_ engine: AudioEngine, completion: @escaping ([HTTPCookie]) -> Void) {
+            completion([])
+        }
+    }
+
+    func testAudioEngineSlimTickPayloadsOmitTrailAndUpcomingWhileGetStateIncludesBoth() throws {
         let store = temporaryStore()
         let publisher = WidgetPublisher(store: store, reloadTimelines: { _ in }, reloadAllTimelines: {})
         let skips = SkipOutboxCoordinator(outbox: temporaryOutbox())
         let engine = AudioEngine(widgets: publisher, skips: skips, localArtLookup: { _ in nil })
-        let delegate = RecordingDelegate()
+        let delegate = RecordingAudioEngineDelegate()
+        let loadStateEmitted = expectation(description: "initial trackChanged state emitted")
+        var fulfilledLoadState = false
+        delegate.onState = { _ in
+            if !fulfilledLoadState {
+                fulfilledLoadState = true
+                loadStateEmitted.fulfill()
+            }
+        }
         engine.delegate = delegate
         addTeardownBlock { engine.shutdown() }
 
@@ -438,22 +450,28 @@ final class NativeAudioPluginTests: XCTestCase {
         engine.load(firstTrack, position: 0, autoplay: false, loadId: 10, seq: 1)
 
         // Wait for the async cookie callback and initial trackChanged() state emission.
-        let deadline = Date().addingTimeInterval(5)
-        while delegate.events.filter({ $0.event == "state" }).isEmpty && Date() < deadline {
-            RunLoop.current.run(until: Date().addingTimeInterval(0.01))
-        }
+        wait(for: [loadStateEmitted], timeout: 5)
+        delegate.onState = nil
 
-        let loadEvent = try XCTUnwrap(delegate.events.last { $0.event == "state" })
+        // The first state event is emitted synchronously by trackChanged(); subsequent async KVO
+        // callbacks (such as playbackStatusChanged) emit slim payloads without trail.
+        let loadEvent = try XCTUnwrap(delegate.events.first { $0.event == "state" })
         XCTAssertEqual(loadEvent.data["trail"] as? [String], [firstTrack.url.absoluteString])
         XCTAssertNil(loadEvent.data["upcoming"], "Pushed track-load state must omit upcoming")
 
         // Measure 1 Hz tick payload size with 0 upcoming tracks.
         delegate.events.removeAll()
         engine.emitTick()
-        let emptyQueueTick = try XCTUnwrap(delegate.events.last { $0.event == "state" })
+        let emptyQueueTick = try XCTUnwrap(delegate.events.first { $0.event == "state" })
+        XCTAssertEqual(emptyQueueTick.data["loadId"] as? Int, 10)
+        XCTAssertEqual(emptyQueueTick.data["seq"] as? Int, 1)
+        XCTAssertEqual(emptyQueueTick.data["index"] as? Int, 0)
         XCTAssertNil(emptyQueueTick.data["trail"], "1 Hz tick must omit trail")
         XCTAssertNil(emptyQueueTick.data["upcoming"], "1 Hz tick must omit upcoming")
-        let emptyTickBytes = try JSONSerialization.data(withJSONObject: emptyQueueTick.data).count
+        let emptyTickBytes = try JSONSerialization.data(
+            withJSONObject: emptyQueueTick.data,
+            options: [.sortedKeys]
+        ).count
 
         // Queue maxUpcoming (100) tracks and verify 1 Hz tick stays slim and O(1) while getState returns full snapshot.
         let queued = (2...101).map { index in
@@ -471,16 +489,20 @@ final class NativeAudioPluginTests: XCTestCase {
 
         delegate.events.removeAll()
         engine.emitTick()
-        let fullQueueTick = try XCTUnwrap(delegate.events.last { $0.event == "state" })
+        let fullQueueTick = try XCTUnwrap(delegate.events.first { $0.event == "state" })
         XCTAssertNil(fullQueueTick.data["trail"], "1 Hz tick must omit trail even with queued tracks")
         XCTAssertNil(fullQueueTick.data["upcoming"], "1 Hz tick must omit upcoming even with 100 queued tracks")
-        let fullQueueTickBytes = try JSONSerialization.data(withJSONObject: fullQueueTick.data).count
+        let fullQueueTickBytes = try JSONSerialization.data(
+            withJSONObject: fullQueueTick.data,
+            options: [.sortedKeys]
+        ).count
         XCTAssertEqual(fullQueueTickBytes, emptyTickBytes, "1 Hz tick payload size must remain O(1)")
 
         // Transport-only updates (pause) must also omit trail and upcoming.
         delegate.events.removeAll()
         engine.pause(seq: 2)
-        let pauseEvent = try XCTUnwrap(delegate.events.last { $0.event == "state" })
+        let pauseEvent = try XCTUnwrap(delegate.events.first { $0.event == "state" })
+        XCTAssertEqual(pauseEvent.data["seq"] as? Int, 2)
         XCTAssertNil(pauseEvent.data["trail"], "Transport-only pause must omit trail")
         XCTAssertNil(pauseEvent.data["upcoming"], "Transport-only pause must omit upcoming")
     }
