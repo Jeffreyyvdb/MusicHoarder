@@ -164,7 +164,7 @@ final class AudioEngine: NSObject {
         timeObserver = player.addPeriodicTimeObserver(
             forInterval: CMTime(seconds: 1, preferredTimescale: 10), queue: .main
         ) { [weak self] _ in
-            self?.emitState()
+            self?.emitTick()
         }
 
         let center = NotificationCenter.default
@@ -403,6 +403,10 @@ final class AudioEngine: NSObject {
     }
 
     func state() -> [String: Any] {
+        statePayload(includeTrail: true, includeUpcoming: true)
+    }
+
+    func statePayload(includeTrail: Bool, includeUpcoming: Bool) -> [String: Any] {
         let item = player.currentItem
         let duration = item?.duration.seconds ?? .nan
         let position = player.currentTime().seconds
@@ -414,17 +418,22 @@ final class AudioEngine: NSObject {
         } else {
             status = player.timeControlStatus == .playing ? "playing" : "waiting"
         }
-        return [
+        var payload: [String: Any] = [
             "loadId": loadPending ? -1 : loadId,
             "seq": seq,
             "index": max(0, trail.count - 1),
-            "trail": trail,
-            "upcoming": upcoming.map(\.track.url.absoluteString),
             "status": status,
             "position": position.isFinite ? max(0, position) : 0,
             "duration": duration.isFinite && duration > 0 ? duration : 0,
             "ended": endedAtTail
         ]
+        if includeTrail {
+            payload["trail"] = trail
+        }
+        if includeUpcoming {
+            payload["upcoming"] = upcoming.map(\.track.url.absoluteString)
+        }
+        return payload
     }
 
     // MARK: - The queue
@@ -640,9 +649,13 @@ final class AudioEngine: NSObject {
         delegate?.audioEngine(self, didEmit: event, data: data)
     }
 
-    private func emitState() {
+    func emitTick() {
+        emitState()
+    }
+
+    private func emitState(includeTrail: Bool = false) {
         guard current != nil, !loadPending else { return }
-        emit("state", state())
+        emit("state", statePayload(includeTrail: includeTrail, includeUpcoming: false))
     }
 
     private func playbackStatusChanged() {
@@ -654,7 +667,7 @@ final class AudioEngine: NSObject {
         refreshRemoteCommands()
         loadArtwork()
         updateNowPlaying()
-        emitState()
+        emitState(includeTrail: true)
     }
 
     // MARK: - Cookies
