@@ -121,7 +121,7 @@ JavaScript. `--cpu-profile` saves one profile per interaction next to the report
 `desktop-play.cpuprofile`, …); load one in Chrome DevTools (Performance → Load profile) to see which functions it went to. Profiling slows
 the page, so leave it off for runs you intend to compare.
 
-`up` rebuilds the API and the frontend, so the stack always runs the code in your checkout;
+`up` publishes the API and rebuilds the frontend, so the stack always runs the code in your checkout;
 `--no-build` skips that.
 
 `--size` picks the library: `tiny` 300 songs, `small` 2,000, `medium` 10,000 (default), `large`

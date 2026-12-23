@@ -3,14 +3,16 @@ import type { ApiSong } from '#lib/api-client.ts';
 import type { DownloadFailure, DownloadLibrary } from '#lib/native/downloads.ts';
 import {
   DOWNLOAD_RING_CIRCUMFERENCE,
-  dominantLibraryFailure,
+  collectionMarks,
   downloadFailureCopy,
   downloadRingMetrics,
   formatSongCount,
   LARGE_DOWNLOAD_BYTES,
   needsSizeCheck,
   planDownload,
+  libraryFailures,
   summarizeCollectionFailures,
+  summarizeDownloads,
   type DownloadFailureKey
 } from '#lib/download-status.ts';
 
@@ -102,35 +104,42 @@ describe('download-status', () => {
     expect(summary.groups[0]?.title).toBe('Sign in again to continue');
   });
 
-  it('summarizes the dominant failure reason across the library', () => {
+  it('groups every failed song on the phone, most actionable first', () => {
     const library = makeLibrary([
       { id: 1, state: 'ready' },
-      { id: 2, state: 'failed', failure: 'server' },
+      { id: 2, state: 'failed', failure: 'network' },
       { id: 3, state: 'failed', failure: 'network' },
-      { id: 4, state: 'failed', failure: 'network' }
+      { id: 4, state: 'failed', failure: 'space' },
+      { id: 5, state: 'failed' }
     ]);
-
-    const dominant = dominantLibraryFailure(library);
-    expect(dominant).toEqual({
-      reason: 'network',
-      count: 2,
-      totalFailed: 3,
-      shortReason: 'Connection interrupted'
-    });
+    expect(libraryFailures(library).map((group) => [group.reason, group.count])).toEqual([
+      ['space', 1],
+      ['network', 2],
+      ['unknown', 1]
+    ]);
+    expect(libraryFailures(makeLibrary([{ id: 1, state: 'ready' }]))).toEqual([]);
   });
 
-  it('breaks dominant failure ties by priority order', () => {
+  it('counts where the songs on the phone stand', () => {
     const library = makeLibrary([
-      { id: 1, state: 'failed', failure: 'server' },
-      { id: 2, state: 'failed', failure: 'space' }
+      { id: 1, state: 'ready' },
+      { id: 2, state: 'waiting' },
+      { id: 3, state: 'waiting' },
+      { id: 4, state: 'failed' }
     ]);
-
-    expect(dominantLibraryFailure(library)?.reason).toBe('space');
+    expect(summarizeDownloads(library)).toEqual({ ready: 1, waiting: 2, failed: 1, total: 4 });
   });
 
-  it('returns null dominant failure when no songs failed', () => {
-    const library = makeLibrary([{ id: 1, state: 'ready' }]);
-    expect(dominantLibraryFailure(library)).toBeNull();
+  it('marks a collection as downloaded only when every one of its songs is', () => {
+    const mark = (library: DownloadLibrary) => collectionMarks(library).get('album:1');
+    const ready = { id: 1, state: 'ready' } as const;
+    const waiting = { id: 2, state: 'waiting' } as const;
+    const failed = { id: 3, state: 'failed' } as const;
+    expect(mark(makeLibrary([ready]))).toBe('ready');
+    expect(mark(makeLibrary([ready, failed]))).toBe('failed');
+    expect(mark(makeLibrary([failed, waiting]))).toBe('waiting');
+    expect(mark({ ...makeLibrary([ready, waiting]), waitsForWifi: true })).toBe('waiting-wifi');
+    expect(mark(makeLibrary([ready], [1, 99]))).toBe('failed');
   });
 
   it('computes clamped determinate progress ring metrics', () => {

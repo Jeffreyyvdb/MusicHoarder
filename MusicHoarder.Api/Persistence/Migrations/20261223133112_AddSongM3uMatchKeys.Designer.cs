@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace MusicHoarder.Api.Persistence.Migrations;
 
 [DbContext(typeof(MusicHoarderDbContext))]
-[Migration("20261223112919_AddSongM3uMatchKeys")]
-partial class _20261223112919_AddSongM3uMatchKeys
+[Migration("20261223133112_AddSongM3uMatchKeys")]
+partial class _20261223133112_AddSongM3uMatchKeys
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -1661,6 +1661,8 @@ partial class _20261223112919_AddSongM3uMatchKeys
                 b.HasIndex("SongId");
 
                 b.HasIndex("OwnerUserId", "WrittenAtUtc");
+
+                b.HasIndex("OwnerUserId", "AlbumFolder", "Kind");
 
                 b.HasIndex("OwnerUserId", "AlbumArtist", "Album", "WrittenAtUtc");
 
