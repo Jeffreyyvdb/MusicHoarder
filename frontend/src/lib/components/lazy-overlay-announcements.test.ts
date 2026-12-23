@@ -10,6 +10,8 @@ import {
 } from '#lib/components/lazy-overlay-announce.ts';
 import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
 
+vi.mock('$app/state', () => ({ updated: { check: async () => false } }));
+
 const SRC = join(import.meta.dirname, '..', '..');
 
 function readSrc(relativePath: string): string {

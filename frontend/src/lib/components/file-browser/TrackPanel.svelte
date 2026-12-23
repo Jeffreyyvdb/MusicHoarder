@@ -13,6 +13,7 @@
   import { goto } from '$app/navigation';
   import { toast } from 'svelte-sonner';
   import LazyOverlay from '#lib/components/LazyOverlay.svelte';
+  import type { LazyOverlayErrorInfo } from '#lib/components/lazy-overlay-controller.ts';
   import { FavouriteButton } from '#lib/components/ui/favourite-button/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { SheetStatusNotice } from '#lib/components/ui/sheet-status-notice/index.ts';
@@ -751,11 +752,13 @@
   />
 {/snippet}
 
-{#snippet tabError(message: string, retry: () => void, channel: string)}
+{#snippet tabError(message: string, retry: () => void, info: LazyOverlayErrorInfo, channel: string)}
   <LoadErrorState
     variant="empty"
-    title={message}
-    onRetry={retry}
+    title={info.updateReady ? 'MusicHoarder was updated' : message}
+    detail={info.updateReady ? 'Refresh to keep going.' : null}
+    retryLabel={info.updateReady ? 'Refresh' : 'Retry'}
+    onRetry={info.updateReady ? info.reload : retry}
     announceChannel={channel}
     class="flex-1 justify-center py-8"
   />
@@ -814,8 +817,8 @@
     {#snippet fallback()}
       {@render tabLoading('Loading lyrics…', 'track-panel-lyrics-loading')}
     {/snippet}
-    {#snippet error(retry)}
-      {@render tabError('Couldn’t load lyrics.', retry, 'track-panel-lyrics-error')}
+    {#snippet error(retry, info)}
+      {@render tabError('Couldn’t load lyrics.', retry, info, 'track-panel-lyrics-error')}
     {/snippet}
   </LazyOverlay>
   <LazyOverlay
@@ -851,8 +854,8 @@
     {#snippet fallback()}
       {@render tabLoading('Loading video…', 'track-panel-video-loading')}
     {/snippet}
-    {#snippet error(retry)}
-      {@render tabError('Couldn’t load video player.', retry, 'track-panel-video-error')}
+    {#snippet error(retry, info)}
+      {@render tabError('Couldn’t load video player.', retry, info, 'track-panel-video-error')}
     {/snippet}
   </LazyOverlay>
   <LazyOverlay
@@ -867,8 +870,8 @@
     {#snippet fallback()}
       {@render tabLoading('Loading queue…', 'track-panel-queue-loading')}
     {/snippet}
-    {#snippet error(retry)}
-      {@render tabError('Couldn’t load queue.', retry, 'track-panel-queue-error')}
+    {#snippet error(retry, info)}
+      {@render tabError('Couldn’t load queue.', retry, info, 'track-panel-queue-error')}
     {/snippet}
   </LazyOverlay>
   <div class={cn('flex min-h-0 flex-1 flex-col', content !== 'info' && 'hidden')}>
@@ -901,8 +904,8 @@
       {#snippet fallback()}
         {@render tabLoading('Loading song info…', 'track-panel-info-loading')}
       {/snippet}
-      {#snippet error(retry)}
-        {@render tabError('Couldn’t load song info.', retry, 'track-panel-info-error')}
+      {#snippet error(retry, info)}
+        {@render tabError('Couldn’t load song info.', retry, info, 'track-panel-info-error')}
       {/snippet}
     </LazyOverlay>
   </div>
