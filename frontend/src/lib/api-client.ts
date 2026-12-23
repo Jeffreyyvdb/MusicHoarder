@@ -20,52 +20,324 @@ import {
   catalogFullUrl,
   coverThumbUrl,
   coverUrlForSong,
-  coverVersionOf,
-  getCoverVersion,
   getSongCoverUrl,
   getSongStreamUrl,
   getSongVideoStreamUrl,
   isOwnCoverUrl,
-  resetCoverVersions,
-  setCoverVersions,
   toPlayerSong
 } from '#lib/media-urls.ts';
 import { fetchChatShareContext } from '#lib/share-client.ts';
-import { API_PREFIX, LIBRARY_ALBUMS_PATH, LIBRARY_SONGS_PATH } from '#lib/library-requests.ts';
+import { API_PREFIX } from '#lib/library-requests.ts';
 import { isRefusal } from '#lib/refusal.ts';
 import type { LyricsProvenance, LyricsSyncStatus } from '#lib/types.ts';
 import {
-  parseCommandEvent,
-  parseDevicesEvent,
-  parseEventData,
-  parseOverview,
-  parseSessionEvent,
-  parseStateResponse,
-  type DeviceKind,
-  type PlaybackCommandEvent,
-  type PlaybackCommandRequest,
-  type PlaybackDevice,
-  type PlaybackOverview,
-  type PlaybackSession,
-  type PlaybackStateReport,
-  type PlaybackStateResponse
-} from '#lib/playback-sync/wire.ts';
+  ApiError,
+  isPermissionError,
+  knownErrorMessage,
+  nextStreamBackoff,
+  PLAYBACK_STREAM_MAX_BACKOFF_MS,
+  PLAYBACK_STREAM_MIN_BACKOFF_MS,
+  requestJson,
+  requestVoid,
+  throwIfFailed,
+  type ApiErrorDiagnostics,
+  type ReconnectingEventSourceOptions,
+  type Revalidated
+} from '#lib/api/core.ts';
+import { fetchCurrentUser, type AuthMe, type AuthRole } from '#lib/api/auth.ts';
+import {
+  CHAT_STREAM_URL,
+  fetchChatConversations,
+  markChatRead,
+  openChatStream,
+  type ChatConversation,
+  type ChatDraft,
+  type ChatLink,
+  type ChatMessage,
+  type ChatMessageKind,
+  type ChatMessagePage,
+  type ChatPerson,
+  type ChatShare,
+  type ChatStreamHandlers
+} from '#lib/api/chat.ts';
+import {
+  cancelJob,
+  fetchInboxDecisionCounts,
+  fetchInboxNameCounts,
+  fetchLibraryAvailability,
+  fetchOverview,
+  fetchQualityProgress,
+  fetchStorageUsage,
+  openProgressStream,
+  pauseStep,
+  refreshStorageUsage,
+  resumeStep,
+  type ApiOverview,
+  type ApiOverviewActivity,
+  type ApiOverviewEnrichment,
+  type ApiOverviewScan,
+  type InboxDecisionCounts,
+  type InboxNameCounts,
+  type LibraryAvailability,
+  type PipelineStep,
+  type ProgressSnapshot,
+  type QualityProgress,
+  type StepSnapshot,
+  type StorageBucket,
+  type StorageCategoryKey,
+  type StorageOriginKey,
+  type StorageRoot,
+  type StorageUsageResponse,
+  type StorageUsageSnapshot,
+  type StorageVolume
+} from '#lib/api/overview.ts';
+import {
+  fetchPlayback,
+  openPlaybackStream,
+  playbackStreamUrl,
+  reportPlaybackState,
+  sendPlaybackCommand,
+  type PlaybackStreamDevice,
+  type PlaybackStreamHandlers
+} from '#lib/api/playback-sync.ts';
+import {
+  addPlaylistSongs,
+  createPlaylist,
+  deletePlaylist,
+  fetchPlaylists,
+  importPlaylist,
+  removePlaylistSong,
+  reorderPlaylistSongs,
+  updatePlaylist,
+  type LibraryPlaylist,
+  type PlaylistImportMatchedTrack,
+  type PlaylistImportMatchReason,
+  type PlaylistImportPreview,
+  type PlaylistImportUnmatchedEntry,
+  type PlaylistSource,
+  type PlaylistSourceType,
+  type PlaylistSongsResult,
+  type PlaylistsResponse
+} from '#lib/api/playlists.ts';
+import {
+  fetchPushConfig,
+  removePushDevice,
+  removePushSubscription,
+  savePushDevice,
+  savePushSubscription,
+  type PushConfig,
+  type PushDevice
+} from '#lib/api/push.ts';
+import {
+  fetchSettings,
+  type SettingsDownloadsView,
+  type SettingsLyricsTranscriptionView,
+  type SettingsLyricsTranslationView,
+  type SettingsPathsView,
+  type SettingsProvidersView,
+  type SettingsQualityGradingView,
+  type SettingsResponse,
+  type SettingsSpotifyView
+} from '#lib/api/settings.ts';
+import {
+  albumKeyForSong,
+  artistLabelForSong,
+  buildArtistGroups,
+  currentGrantors,
+  discreteArtistsForSong,
+  electFolderCovers,
+  fetchAlbums,
+  fetchAlbumsIfChanged,
+  fetchSongsIfChanged,
+  formatEnrichmentStatusLabel,
+  hasMusicVideo,
+  hydrateAlbums,
+  isAddedByLink,
+  isLocalFile,
+  isSpotifyLiked,
+  likeSong,
+  mapEnrichmentStatus,
+  resetFolderCovers,
+  resetGrantors,
+  rowCoverFallbackForSong,
+  rowCoverUrlForSong,
+  songAddedIso,
+  songAddedTime,
+  songLikedTime,
+  sortAlbumsByLastPlayed,
+  spotifyAddedTime,
+  unlikeSong,
+  UNKNOWN_GROUP,
+  type AlbumQuery,
+  type AlbumSummary,
+  type AlbumSummaryDto,
+  type ApiSong,
+  type Grantor,
+  type GroupSummary,
+  type NormalizedEnrichmentStatus,
+  type OriginalTags,
+  type ReleaseClassification,
+  type ReviewQueueSong,
+  type SongAcquisitionIntent,
+  type SongOriginKind,
+  type SongOriginSource,
+  type SongsResponse
+} from '#lib/api/songs.ts';
+import { fetchLatestVersion, getVersion, type LatestVersionInfo } from '#lib/api/version.ts';
 
 export {
+  addPlaylistSongs,
+  albumKeyForSong,
+  ApiError,
+  artistLabelForSong,
+  buildArtistGroups,
+  cancelJob,
   catalogFullUrl,
+  CHAT_STREAM_URL,
   coverThumbUrl,
   coverUrlForSong,
+  createPlaylist,
+  currentGrantors,
+  deletePlaylist,
+  discreteArtistsForSong,
+  electFolderCovers,
+  fetchAlbums,
+  fetchAlbumsIfChanged,
+  fetchChatConversations,
   fetchChatShareContext,
+  fetchCurrentUser,
+  fetchInboxDecisionCounts,
+  fetchInboxNameCounts,
+  fetchLatestVersion,
+  fetchLibraryAvailability,
+  fetchOverview,
+  fetchPlayback,
+  fetchPlaylists,
+  fetchPushConfig,
+  fetchQualityProgress,
+  fetchSettings,
+  fetchSongsIfChanged,
+  fetchStorageUsage,
+  formatEnrichmentStatusLabel,
   getSongCoverUrl,
   getSongStreamUrl,
   getSongVideoStreamUrl,
+  getVersion,
+  hasMusicVideo,
+  hydrateAlbums,
+  importPlaylist,
+  isAddedByLink,
+  isLocalFile,
   isOwnCoverUrl,
+  isPermissionError,
+  isSpotifyLiked,
+  knownErrorMessage,
+  likeSong,
   loginWithPasskey,
+  mapEnrichmentStatus,
+  markChatRead,
+  nextStreamBackoff,
+  openChatStream,
+  openPlaybackStream,
+  openProgressStream,
   PasskeyRefusedError,
+  pauseStep,
+  PLAYBACK_STREAM_MAX_BACKOFF_MS,
+  PLAYBACK_STREAM_MIN_BACKOFF_MS,
+  playbackStreamUrl,
+  refreshStorageUsage,
+  removePlaylistSong,
+  removePushDevice,
+  removePushSubscription,
+  reorderPlaylistSongs,
+  reportPlaybackState,
   requestMagicLink,
+  resetFolderCovers,
+  resetGrantors,
+  resumeStep,
+  rowCoverFallbackForSong,
+  rowCoverUrlForSong,
+  savePushDevice,
+  savePushSubscription,
+  sendPlaybackCommand,
+  songAddedIso,
+  songAddedTime,
+  songLikedTime,
+  sortAlbumsByLastPlayed,
+  spotifyAddedTime,
   toPlayerSong,
+  UNKNOWN_GROUP,
   UnknownPasskeyError,
-  type RequestLinkResult
+  unlikeSong,
+  updatePlaylist,
+  type AlbumQuery,
+  type AlbumSummary,
+  type AlbumSummaryDto,
+  type ApiErrorDiagnostics,
+  type ApiOverview,
+  type ApiOverviewActivity,
+  type ApiOverviewEnrichment,
+  type ApiOverviewScan,
+  type ApiSong,
+  type AuthMe,
+  type AuthRole,
+  type ChatConversation,
+  type ChatDraft,
+  type ChatLink,
+  type ChatMessage,
+  type ChatMessageKind,
+  type ChatMessagePage,
+  type ChatPerson,
+  type ChatShare,
+  type ChatStreamHandlers,
+  type Grantor,
+  type GroupSummary,
+  type InboxDecisionCounts,
+  type InboxNameCounts,
+  type LatestVersionInfo,
+  type LibraryAvailability,
+  type LibraryPlaylist,
+  type NormalizedEnrichmentStatus,
+  type OriginalTags,
+  type PipelineStep,
+  type PlaybackStreamDevice,
+  type PlaybackStreamHandlers,
+  type PlaylistImportMatchedTrack,
+  type PlaylistImportMatchReason,
+  type PlaylistImportPreview,
+  type PlaylistImportUnmatchedEntry,
+  type PlaylistSongsResult,
+  type PlaylistSource,
+  type PlaylistSourceType,
+  type PlaylistsResponse,
+  type ProgressSnapshot,
+  type PushConfig,
+  type PushDevice,
+  type QualityProgress,
+  type ReconnectingEventSourceOptions,
+  type ReleaseClassification,
+  type RequestLinkResult,
+  type Revalidated,
+  type ReviewQueueSong,
+  type SettingsDownloadsView,
+  type SettingsLyricsTranscriptionView,
+  type SettingsLyricsTranslationView,
+  type SettingsPathsView,
+  type SettingsProvidersView,
+  type SettingsQualityGradingView,
+  type SettingsResponse,
+  type SettingsSpotifyView,
+  type SongAcquisitionIntent,
+  type SongOriginKind,
+  type SongOriginSource,
+  type StepSnapshot,
+  type StorageBucket,
+  type StorageCategoryKey,
+  type StorageOriginKey,
+  type StorageRoot,
+  type StorageUsageResponse,
+  type StorageUsageSnapshot,
+  type StorageVolume
 };
 
 export interface ApiStats {
@@ -77,865 +349,6 @@ export interface ApiStats {
     totalBytes?: number;
     totalGiB?: number;
   };
-}
-
-export type ApiOverviewActivity = {
-  id: string;
-  kind: 'added' | 'matched' | 'review' | 'failed';
-  at: string;
-  time: string;
-  subject:
-    | { type: 'song'; songId: number; title: string; artist?: string | null }
-    | { type: 'album'; album: string; artist?: string | null; count: number };
-};
-
-export interface ApiOverviewScan {
-  scanId: string;
-  totalFiles: number;
-  processed: number;
-  newFiles: number;
-  changedFiles: number;
-  skippedFiles: number;
-  failedFiles: number;
-  isComplete: boolean;
-  startedAt: string;
-  completedAt?: string | null;
-}
-
-export interface ApiOverviewEnrichment {
-  runId: string;
-  totalTracks: number;
-  processed: number;
-  enriched: number;
-  failed: number;
-  needsReview: number;
-  isComplete: boolean;
-  startedAt: string;
-  completedAt?: string | null;
-}
-
-export interface ApiOverview {
-  sourcePath: string;
-  destinationPath: string;
-  scan?: ApiOverviewScan | null;
-  enrichment?: ApiOverviewEnrichment | null;
-  job: {
-    status: 'running' | 'completed';
-    startedAt: string;
-    tracksDiscovered: number;
-    tracksProcessed: number;
-    tracksFingerprinted: number;
-    tracksEnriched: number;
-    tracksBuildEligible: number;
-    tracksCopied: number;
-    tracksReview: number;
-    tracksFailed: number;
-  };
-  recentActivity: ApiOverviewActivity[];
-}
-
-export interface ApiSong {
-  id: number;
-  sourcePath: string;
-  destinationPath?: string | null;
-  /**
-   * Set only on rows shared with you; absent means you own this song. Resolve the display name
-   * with `songsStore.grantorOf` — an id on its own is not a label.
-   */
-  sharedByUserId?: string | null;
-  /**
-   * Server-computed "playable from the built library" — sent for every row. Shared rows have always
-   * carried it, because they publish no `destinationPath` for a client to infer it from; own rows
-   * gained it so the definition lives in one place rather than one per client. `isBuiltSong` still
-   * falls back to deriving it, for a server older than the field.
-   */
-  isBuilt?: boolean;
-  fileName: string;
-  extension?: string | null;
-  fileSizeBytes: number;
-  artist?: string | null;
-  /** Discrete credited artist names, ';'-joined (e.g. "21 Savage; Travis Scott; Metro Boomin"). */
-  artists?: string | null;
-  albumArtist?: string | null;
-  album?: string | null;
-  title?: string | null;
-  year?: number | null;
-  trackNumber?: number | null;
-  durationSeconds?: number | null;
-  /**
-   * Whether the file has been fingerprinted. The list does not carry the Chromaprint string itself
-   * (kilobytes per song); a track's own is `EnrichmentDetail.fingerprint`.
-   */
-  hasFingerprint?: boolean;
-  isrc?: string | null;
-  musicBrainzId?: string | null;
-  musicBrainzReleaseId?: string | null;
-  spotifyId?: string | null;
-  acoustIdTrackId?: string | null;
-  lrclibId?: string | null;
-  /** Genres, ';'-joined multi-value (e.g. "Hip Hop; Rap"). */
-  genre?: string | null;
-  /** Full release date as an ISO string (YYYY-MM-DD or partial); {@link year} is the coarse form. */
-  releaseDate?: string | null;
-  /** Original (first) release date of the release-group, ISO string. */
-  label?: string | null;
-  enrichmentStatus?: string | number | null;
-  /** Set on a soft-deleted row, which the list only carries when asked to include them. */
-  deletedAtUtc?: string | null;
-  /**
-   * When the track entered the collection — stamped once at first index and never rewritten. This is
-   * the field "recently added" sorts on: the index time moves whenever the file changes on disk and
-   * the build time is cleared by any rebuild, so both drag long-owned tracks back to the top. For a
-   * row from before the column existed the server sends the older of those two instead.
-   */
-  acquiredAtUtc?: string | null;
-  /** Pipeline build state: Pending/Copied/Tagged/Done/Failed (number or string). */
-  libraryBuildStatus?: string | number | null;
-  matchedBy?: string | null;
-  matchConfidence?: number | null;
-  matchWarnings?: string[] | null;
-  /**
-   * Whether this is a commercially released recording or unreleased material (leak, snippet, stem,
-   * session). Derived server-side by `ReleaseClassifier` — chiefly from the community-tracker
-   * category the enrichment match recorded. "Unknown" when nothing in the row says either way.
-   */
-  releaseClassification?: ReleaseClassification | null;
-  originalMetadataCaptured?: boolean | null;
-  lyricsStatus?: string | null;
-  hasSyncedLyrics?: boolean | null;
-  hasPlainLyrics?: boolean | null;
-  isInstrumental?: boolean | null;
-  syncedLyrics?: string | null;
-  plainLyrics?: string | null;
-  /** True when an AI transcription exists. The (large) text is fetched on demand via fetchTrackLyrics. */
-  hasTranscribedLyrics?: boolean | null;
-  /** Which lyrics the synced viewer shows when both exist: "Lrclib" | "Transcribed". */
-  preferredLyricsSource?: string | null;
-  /** How much of this song's displayed lyrics came from an AI. */
-  lyricsProvenance?: LyricsProvenance | null;
-  /** What the timing check concluded about the stored LRC. */
-  lyricsSyncStatus?: LyricsSyncStatus | null;
-  lyricsSyncOffsetMs?: number | null;
-  /** Sample rate in Hz (e.g. 44100). Shown in track details when present. */
-  sampleRate?: number | null;
-  /** Bitrate in kbps (e.g. 320, 1411). Shown in track details when present. */
-  bitRate?: number | null;
-  /** ReplayGain 2.0 / Opus R128 track loudness adjustment in dB (-18 LUFS reference). */
-  replayGainTrackGain?: number | null;
-  /** ReplayGain track sample peak (linear amplitude). */
-  replayGainTrackPeak?: number | null;
-  /** ReplayGain 2.0 / Opus R128 album loudness adjustment in dB (-18 LUFS reference). */
-  replayGainAlbumGain?: number | null;
-  /** ReplayGain album sample peak (linear amplitude). */
-  replayGainAlbumPeak?: number | null;
-  /** Optional explicit album cover URL (e.g. Spotify CDN links on Spotify pages). For
-   * library tracks the backend leaves this unset and signals art via {@link hasCoverArt}. */
-  albumArt?: string | null;
-  /** True when the track has resolvable artwork (embedded, or a cover/folder/front.* image in
-   * its directory). The image bytes are fetched lazily from {@link getSongCoverUrl}. */
-  hasCoverArt?: boolean | null;
-  /** Content version of the track's cover (only when {@link hasCoverArt}): append as `v` on the
-   * cover URL so the response can be cached immutably. Changes whenever the cover can change. */
-  coverVersion?: string | null;
-  /** When the user liked this song; null/undefined = not liked. Also the "recently liked" sort key. */
-  likedAtUtc?: string | null;
-  /** Times playback of this track was started (client-reported). */
-  playCount?: number | null;
-  lastPlayedAtUtc?: string | null;
-  /** How the file got here: already in the source library, downloaded by MusicHoarder, or instance-synced. */
-  originKind?: SongOriginKind | null;
-  /** Which collection asked for it — the wishlist link behind a download. */
-  originSource?: SongOriginSource | null;
-  /** Names the specific collection ("Liked Songs", a playlist name, a URL host) when there is one. */
-  originDetail?: string | null;
-  /**
-   * When the track was saved on Spotify — Spotify's own timestamp, NOT {@link likedAtUtc} (the local
-   * heart). Covers any Spotify collection: a playlist you collect contributes the date the track
-   * entered *that playlist*, so this answers "Spotify knows about this, and when", not "I saved it".
-   * For the latter use {@link spotifyLikedAtUtc}.
-   */
-  spotifyAddedAtUtc?: string | null;
-  /**
-   * When you saved this track to your Spotify Liked Songs. Narrower than {@link spotifyAddedAtUtc}:
-   * a playlist add never sets it, so this is the one the "Spotify Liked" filter can trust.
-   */
-  spotifyLikedAtUtc?: string | null;
-  /** True when a music video for this track is on disk and playable. */
-  hasMusicVideo?: boolean | null;
-  /**
-   * Whether you asked for this track or album completion added it because you already owned another
-   * track from the same album. A stored column, unlike the derived `origin*` fields above.
-   *
-   * Prefer {@link isAlbumFill}: this one is the enum's name.
-   */
-  acquisitionIntent?: SongAcquisitionIntent | null;
-  /**
-   * Server-decided "album completion added this". The same fact as `acquisitionIntent === 'AlbumFill'`
-   * with the string comparison done once, on the side that owns the enum. Absent on rows shared with
-   * you, since that projection carries no intent.
-   */
-  isAlbumFill?: boolean | null;
-}
-
-/**
- * "Unreleased" = a community tracker says so. "LikelyUnreleased" = every provider ran and none
- * found anything, which is good circumstantial evidence but also catches badly-tagged files and
- * genuinely obscure releases. "Unknown" = no evidence either way.
- */
-export type ReleaseClassification = 'Unknown' | 'Released' | 'Unreleased' | 'LikelyUnreleased';
-
-export type SongOriginKind = 'Scanned' | 'Downloaded' | 'Synced';
-export type SongOriginSource =
-  | 'None'
-  | 'SpotifyLiked'
-  | 'SpotifyPlaylist'
-  | 'DeezerPlaylist'
-  | 'YouTubePlaylist'
-  | 'DirectUrl'
-  | 'AlbumCompletion'
-  | 'ArtistRequest'
-  | 'FollowedArtist';
-
-export type SongAcquisitionIntent = 'Explicit' | 'AlbumFill';
-
-/**
- * True when this track is in your Spotify Liked Songs.
- *
- * Reads {@link ApiSong.spotifyLikedAtUtc} rather than `originSource`, because the two answer
- * different questions: `originSource` names the wishlist collection that *fetched* the file, so it
- * misses every track you already owned when you liked it, and a track in both a playlist and your
- * likes reports the playlist. The date comes from the liked-songs match sweep, which sees all of them.
- */
-export function isSpotifyLiked(s: ApiSong): boolean {
-  return Boolean(s.spotifyLikedAtUtc);
-}
-
-/**
- * True when a scan found this file already sitting in your source library, as opposed to
- * MusicHoarder fetching it. Derived server-side from the file's root, so it follows the file: a
- * quality upgrade that rewrites the path into the download root moves a track out of this set.
- */
-export function isLocalFile(s: ApiSong): boolean {
-  return s.originKind === 'Scanned';
-}
-
-/** True when you imported this track yourself from a URL (the Add-from-URL dialog). */
-export function isAddedByLink(s: ApiSong): boolean {
-  return s.originSource === 'DirectUrl';
-}
-
-/** True when a music video for this track is downloaded and playable. */
-export function hasMusicVideo(s: ApiSong): boolean {
-  return Boolean(s.hasMusicVideo);
-}
-
-/**
- * Epoch ms of the Spotify save date, 0 when unknown (sorts such rows last).
- *
- * Prefers the Liked Songs date: for a track that is both liked and in a collected playlist, the
- * moment you saved it is the more meaningful one, and `spotifyAddedAtUtc` may hold the playlist's
- * add date instead.
- */
-export function spotifyAddedTime(s: ApiSong): number {
-  const iso = s.spotifyLikedAtUtc ?? s.spotifyAddedAtUtc;
-  const ms = iso ? Date.parse(iso) : NaN;
-  return Number.isNaN(ms) ? 0 : ms;
-}
-
-/**
- * Epoch ms of when this song was liked, 0 when it isn't liked at all.
- *
- * `likedAtUtc` records when *this app* learned about the like, not when you made it: the Spotify
- * auto-like sweep stamps every song it matches in one pass with a single `now`, so thousands of
- * rows tie on one instant and "newest liked first" degenerates into the list's tie-break order. An
- * earlier `spotifyAddedAtUtc` is the real like moment, so it wins — same rule as
- * {@link songAddedIso}, and hearts you clicked here (no Spotify save, or a later one) are untouched.
- */
-export function songLikedTime(
-  s: ApiSong,
-  likedAtOf: (song: ApiSong) => string | null | undefined = (song) => song.likedAtUtc
-): number {
-  const likedAt = likedAtOf(s);
-  if (!likedAt) return 0;
-  // The Liked Songs date first: a collected playlist's add date is not a like moment, so it must not
-  // be allowed to pull a song's "when did I like this" earlier than it really was.
-  const iso = oldestIso([s.spotifyLikedAtUtc ?? s.spotifyAddedAtUtc, likedAt]);
-  const ms = iso ? Date.parse(iso) : NaN;
-  return Number.isNaN(ms) ? 0 : ms;
-}
-
-interface SongsResponse {
-  count: number;
-  includeDeleted: boolean;
-  songs: ApiSong[];
-  /** One entry per account whose music appears in `songs`. Empty when nothing was shared with you. */
-  grantors?: Grantor[];
-  /**
-   * Only on a status-filtered request (Tag review's queue): the file's own tags for each row whose
-   * enrichment changed them, keyed by song id. The library list does not carry them.
-   */
-  originalTags?: Record<string, OriginalTags>;
-}
-
-/** A file's tags from before enrichment changed them. */
-export interface OriginalTags {
-  title?: string | null;
-  artist?: string | null;
-  album?: string | null;
-}
-
-/**
- * A row of Tag review's queue: a library row plus the file's own tags, which the queue titles a row
- * with before its detail has loaded.
- */
-export type ReviewQueueSong = ApiSong & {
-  originalTitle?: string | null;
-  originalArtist?: string | null;
-  originalAlbum?: string | null;
-};
-
-/** An account whose music appears in your library, for the "Shared by …" attribution. */
-export interface Grantor {
-  userId: string;
-  /** Null when they never set a name — the UI picks neutral wording. Never their email. */
-  displayName: string | null;
-  songCount: number;
-}
-
-/**
- * Who shared what, from the most recent `fetchSongsIfChanged()`.
- *
- * Module state, mirroring the other client singletons that survive client-side navigation. It is
- * refreshed on every songs fetch and cleared on sign-out, so it cannot outlive the session that
- * produced it.
- *
- * NOT REACTIVE, and it cannot be: this is a plain `.ts` module, so `$state` is unavailable here.
- * UI must read `songsStore.grantors` / `songsStore.grantorOf`, which mirror this into a rune when
- * a fetch resolves. A `$derived` over this variable would compute once before the first fetch
- * lands and then stay clean forever, so the "shared by X" label would never appear.
- */
-let grantors: Grantor[] = [];
-
-/** Every account currently sharing music with you, in server order. Prefer `songsStore.grantors`. */
-export function currentGrantors(): Grantor[] {
-  return grantors;
-}
-
-/** Clear the grantor lookup. Called from sign-out alongside the other client-side resets. */
-export function resetGrantors(): void {
-  grantors = [];
-}
-
-/**
- * Error thrown by {@link requestJson} for any non-2xx response. Carries the machine-readable
- * `code` from the API's `{ error, message }` body (e.g. "spotify_editorial_blocked",
- * "invalid_url", "demo_read_only"), or a problem body's `errorCode` (e.g.
- * "request_quota_exceeded"), so callers can branch on the failure kind, while `.message` stays the
- * human-readable text for banners. `code` is null when the body named neither.
- */
-export interface ApiErrorDiagnostics {
-  /** API path that failed, kept for developer diagnostics rather than user-facing copy. */
-  path?: string | null;
-  /** Raw response payload or technical detail, kept for developer diagnostics. */
-  detail?: string | null;
-}
-
-export class ApiError extends Error {
-  readonly code: string | null;
-  readonly status: number;
-  readonly path: string | null;
-  readonly detail: string | null;
-  constructor(
-    message: string,
-    code: string | null,
-    status: number,
-    diagnostics?: ApiErrorDiagnostics
-  ) {
-    super(message);
-    this.name = 'ApiError';
-    this.code = code;
-    this.status = status;
-    this.path = diagnostics?.path ?? null;
-    this.detail = diagnostics?.detail ?? null;
-  }
-}
-
-const PERMISSION_CODES = new Set([
-  'demo_read_only',
-  'member_write_denied',
-  'capability_required',
-  'admin_required'
-]);
-
-/**
- * True when the request failed because this account may not do it at all — a 403 or one of the
- * API's permission codes. Retrying cannot succeed, so a screen should explain instead of offering
- * a Retry. 401 (signed out) is deliberately not included: signing in again does fix that one.
- */
-export function isPermissionError(err: unknown): boolean {
-  if (!(err instanceof ApiError)) return false;
-  return err.status === 403 || (err.code != null && PERMISSION_CODES.has(err.code));
-}
-
-async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
-  const method = (init?.method ?? 'GET').toUpperCase();
-  const isBodyMethod = method !== 'GET' && method !== 'HEAD';
-  const isFormData = typeof FormData !== 'undefined' && init?.body instanceof FormData;
-
-  const response = await fetch(`${API_PREFIX}${path}`, {
-    ...init,
-    headers:
-      isBodyMethod && !isFormData
-        ? {
-            'content-type': 'application/json',
-            ...(init?.headers ?? {})
-          }
-        : init?.headers,
-    cache: 'no-store'
-  });
-
-  await throwIfFailed(path, response);
-  return (await response.json()) as T;
-}
-
-async function requestVoid(
-  path: string,
-  init?: RequestInit,
-  fallbackMessage?: string
-): Promise<void> {
-  const response = await fetch(`${API_PREFIX}${path}`, {
-    ...init,
-    ...(init?.body !== undefined
-      ? {
-          headers: {
-            'content-type': 'application/json',
-            ...(init.headers ?? {})
-          }
-        }
-      : {}),
-    cache: 'no-store'
-  });
-
-  await throwIfFailed(path, response, fallbackMessage);
-}
-
-const KNOWN_ERROR_MESSAGES: Record<string, string> = {
-  // The demo account is read-only: every mutation is rejected with this code by the API's
-  // DemoReadOnlyMiddleware. Surface a human message instead of the raw error code.
-  demo_read_only: 'This action is disabled — the demo account is read-only.',
-  // A member tried something their account is not allowed to do at all.
-  member_write_denied: 'This action is only available to an administrator.',
-  // A capability the admin has not granted (or has since revoked).
-  capability_required:
-    'Your account does not have access to that. Ask an administrator to enable it.',
-  admin_required: 'Only an administrator can do that.',
-  unauthenticated: 'Please sign in to continue.',
-  rate_limited: 'Too many requests. Please wait a moment and try again.',
-  // People invites and capability management (FriendsEndpoints).
-  email_required: 'Enter a valid email address.',
-  email_is_owner_or_demo:
-    'That email belongs to the server owner or demo account and cannot be invited.',
-  frontend_base_url_not_configured:
-    'The server does not have a public web address configured for invite links.',
-  invite_state_changed:
-    'This invite was already accepted, revoked, or replaced. Refresh and try again.',
-  send_failed: 'Could not send the email. Check your email configuration and try again.',
-  last_admin: 'Someone has to stay an administrator.',
-  cannot_change_own_capabilities: 'You cannot change your own access.',
-  cannot_promote_disabled_account: 'A removed account cannot be made an administrator.',
-  unknown_capability: 'That permission is not recognized by this server.',
-  invalid_scope: 'Choose a valid share scope.',
-  artist_required: 'Enter the artist name.',
-  album_required: 'Enter the album title.'
-};
-
-/** Look up the plain-language user message for a known API error code, if one is cataloged. */
-export function knownErrorMessage(code: string | null | undefined): string | null {
-  if (!code || !Object.hasOwn(KNOWN_ERROR_MESSAGES, code)) return null;
-  return KNOWN_ERROR_MESSAGES[code];
-}
-
-function statusFallbackMessage(status: number): string {
-  switch (status) {
-    case 400:
-      return 'The request could not be completed. Check your input and try again.';
-    case 401:
-      return 'Please sign in to continue.';
-    case 403:
-      return 'You do not have permission to do that.';
-    case 404:
-      return 'The requested item could not be found.';
-    case 408:
-      return 'The request timed out. Try again in a moment.';
-    case 409:
-      return 'This action could not be completed because of a conflict. Refresh and try again.';
-    case 429:
-      return 'Too many requests. Please wait a moment and try again.';
-    case 502:
-    case 503:
-    case 504:
-      return 'The server is temporarily unavailable. Try again in a moment.';
-    default:
-      if (status >= 500) {
-        return 'The server could not complete this request. Try again in a moment.';
-      }
-      if (status >= 400) {
-        return 'The request could not be completed. Try again.';
-      }
-      return 'Could not complete this request. Try again in a moment.';
-  }
-}
-
-/** Turn a non-2xx response into the {@link ApiError} every caller expects. */
-async function throwIfFailed(
-  path: string,
-  response: Response,
-  fallbackMessage?: string
-): Promise<void> {
-  if (!response.ok) {
-    let userMessage = '';
-    let code: string | null = null;
-    let rawDetail: string | null = null;
-
-    try {
-      const rawText = await response.text();
-      if (rawText.trim().length > 0) {
-        rawDetail = rawText;
-        const parsed: unknown = JSON.parse(rawText);
-        if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
-          const body = parsed as Record<string, unknown>;
-          if (typeof body.error === 'string') code = body.error;
-          if (code === null && typeof body.errorCode === 'string') code = body.errorCode;
-
-          if (code !== null && Object.hasOwn(KNOWN_ERROR_MESSAGES, code)) {
-            throw new ApiError(KNOWN_ERROR_MESSAGES[code], code, response.status, {
-              path,
-              detail: rawDetail
-            });
-          }
-
-          // A problem-details body (a refused request: 409 for no hosted storage, for a full quota,
-          // for a Spotify source) names its kind in `errorCode` instead of `error`, and its `detail`
-          // is the sentence to show.
-          const problemDetail =
-            typeof body.error !== 'string' &&
-            typeof body.detail === 'string' &&
-            body.detail.trim().length > 0
-              ? body.detail.trim()
-              : null;
-          const bodyMessage =
-            typeof body.message === 'string' && body.message.trim().length > 0
-              ? body.message.trim()
-              : null;
-
-          userMessage =
-            bodyMessage ??
-            problemDetail ??
-            (typeof body.error === 'string' && body.error.trim().length > 0
-              ? body.error.replaceAll('_', ' ')
-              : '');
-        }
-      }
-    } catch (err) {
-      if (err instanceof ApiError) throw err;
-      // Ignore parse errors — fall through to the plain-language status message while keeping rawDetail.
-    }
-
-    throw new ApiError(
-      userMessage || fallbackMessage || statusFallbackMessage(response.status),
-      code,
-      response.status,
-      { path, detail: rawDetail }
-    );
-  }
-}
-
-/**
- * The answer to a request that offered the server the validator of a copy already held: either the
- * rows again with the validator they now carry, or word that the held copy is still current.
- */
-export type Revalidated<T> =
-  | { notModified: false; data: T; etag: string | null }
-  /** `etag` is the validator that was sent — the copy this answer is about. */
-  | { notModified: true; etag: string };
-
-/**
- * GET a list, saying which copy of it is already held. The API answers the two library lists with
- * `304` and no body when that copy is current, which spares downloading and parsing the whole
- * library to learn that nothing changed.
- *
- * `cache: "no-store"` stays: the browser then hands the bare 304 to this code instead of
- * answering from an HTTP cache of its own, so the only copy of the rows is the one the caller
- * holds in memory and the validator can never outlive it. Pass `null` when no copy is held — the
- * request is then unconditional, and a 304 to it is an error rather than "keep what you have".
- */
-async function requestJsonIfChanged<T>(path: string, etag: string | null): Promise<Revalidated<T>> {
-  const response = await fetch(`${API_PREFIX}${path}`, {
-    headers: etag ? { 'if-none-match': etag } : undefined,
-    cache: 'no-store'
-  });
-
-  if (response.status === 304) {
-    if (etag) return { notModified: true, etag };
-    throw new ApiError('Could not refresh this view right now. Try again in a moment.', null, 304, {
-      path,
-      detail: '304 to a request that named no copy'
-    });
-  }
-  await throwIfFailed(path, response);
-  return {
-    notModified: false,
-    data: (await response.json()) as T,
-    etag: response.headers.get('etag')
-  };
-}
-
-// The running build's version (clean semver, matching the GitHub release / Docker tag). Accepts an
-// optional fetch so the root layout load can pass SvelteKit's instance (required during SSR).
-export async function getVersion(fetchFn: typeof fetch = fetch, timeoutMs = 3000): Promise<string> {
-  const response = await fetchFn(`${API_PREFIX}/api/version`, {
-    cache: 'no-store',
-    signal: AbortSignal.timeout(timeoutMs)
-  });
-  await throwIfFailed('/api/version', response);
-  const body = (await response.json()) as { version: string };
-  return body.version;
-}
-
-// Running build vs latest published release, from the backend's cached GitHub check. `latest` is null
-// until the first successful poll (or when the check is disabled / GitHub is unreachable), in which
-// case `updateAvailable` is false and no banner shows.
-export interface LatestVersionInfo {
-  current: string;
-  latest: string | null;
-  updateAvailable: boolean;
-  releaseUrl: string | null;
-  publishedAt: string | null;
-}
-
-export async function fetchLatestVersion(): Promise<LatestVersionInfo> {
-  const response = await fetch(`${API_PREFIX}/api/version/latest`, { cache: 'no-store' });
-  await throwIfFailed('/api/version/latest', response);
-  return (await response.json()) as LatestVersionInfo;
-}
-
-export type NormalizedEnrichmentStatus =
-  | 'pending'
-  | 'processing'
-  | 'complete'
-  | 'failed'
-  | 'needsreview';
-
-export function mapEnrichmentStatus(status?: string | number | null): NormalizedEnrichmentStatus {
-  if (typeof status === 'number') {
-    switch (status) {
-      case 1:
-        return 'complete';
-      case 2:
-        return 'needsreview';
-      case 3:
-        return 'failed';
-      default:
-        return 'pending';
-    }
-  }
-
-  if (typeof status === 'string') {
-    const normalized = status.toLowerCase();
-    if (normalized === 'failed') return 'failed';
-    if (normalized === 'matched' || normalized === 'complete') return 'complete';
-    if (normalized === 'needsreview') return 'needsreview';
-    if (normalized === 'running' || normalized === 'processing') {
-      return 'processing';
-    }
-  }
-
-  return 'pending';
-}
-
-const ENRICHMENT_STATUS_LABELS: Record<NormalizedEnrichmentStatus, string> = {
-  pending: 'Pending',
-  processing: 'Processing',
-  complete: 'Matched',
-  needsreview: 'Needs review',
-  failed: 'Failed'
-};
-
-/** Plain-language label for an enrichment status value (e.g. "NeedsReview" → "Needs review"). */
-export function formatEnrichmentStatusLabel(status?: string | number | null): string {
-  if (status == null || status === '') return '—';
-  return ENRICHMENT_STATUS_LABELS[mapEnrichmentStatus(status)];
-}
-
-// ── Album grouping ────────────────────────────────────────────────────────────
-
-const UNKNOWN_ALBUM = 'Unknown Album';
-const UNKNOWN_ARTIST = 'Unknown Artist';
-
-/**
- * One album card exactly as `GET /api/albums` groups it.
- *
- * The grouping rules live on the server now. They used to live here, in full, and in a second full
- * copy in the retired native Android client — which is how the same album added-date rule came to need fixing twice
- * and two separate `each_key_duplicate` crashes came to ship. Anything below this line that looks
- * like a grouping decision is a bug: the client's remaining job is to join the track ids against the
- * songs it already holds.
- */
-export interface AlbumSummaryDto {
-  /**
-   * Stable key, and the `?album=` URL parameter. For built songs this is the destination folder
-   * directory — the same unit Navidrome groups on — so one album name split across releases shows as
-   * the separate cards the player shows. Unbuilt songs fall back to {@link nameKey}.
-   */
-  key: string;
-  /**
-   * Every destination folder this card covers — `[key]` for a plain card, and all of the merged
-   * folders (representative first) for a merged one. Lets callers resolve an `?album=<folder>`
-   * deep-link pointing at a folder that lost the representative election, and tells AlbumPage
-   * whether it may pass a single-folder hint to the backend.
-   */
-  folderKeys: string[];
-  /** `artistLower::titleLower` — the name-level identity, and the legacy deep-link shape. */
-  nameKey: string;
-  title: string;
-  artist: string;
-  /** The earliest year the tracks agree on — a deluxe reissue's tracks carry the reissue year. */
-  year: number | null;
-  trackCount: number;
-  durationSeconds: number;
-  byteSize: number;
-  genre: string | null;
-  label: string | null;
-  catalogNumber: string | null;
-  upc: string | null;
-  releaseDate: string | null;
-  musicBrainzReleaseId: string | null;
-  /** The first track with artwork; {@link AlbumSummary.coverUrl} is the resolved URL. */
-  coverSongId: number | null;
-  /**
-   * Most recent added-date over the tracks that are yours rather than album fill, falling back to
-   * all of them for an album that is nothing but fill. What "Recently added" sorts on.
-   */
-  addedAtUtc: string | null;
-  playCount: number;
-  /** The album's tracks, ordered by track number then title. Join against the songs list. */
-  trackIds: number[];
-}
-
-/** An {@link AlbumSummaryDto} joined against the songs the client holds — see {@link hydrateAlbums}. */
-export interface AlbumSummary extends AlbumSummaryDto {
-  coverUrl: string | null;
-  /** The album's songs in {@link AlbumSummaryDto.trackIds} order. */
-  songs: ApiSong[];
-}
-
-/** Which albums to ask for. Every field narrows the SONGS before they are grouped. */
-export interface AlbumQuery {
-  /** Only songs that reached the destination library. Default true — what the grid shows. */
-  builtOnly?: boolean;
-  /** Fold cards that are the same album under different destination folders. Default true. */
-  merge?: boolean;
-  artist?: string | null;
-  /** A year, or `"unknown"` for the no-year bucket. */
-  year?: string | null;
-  unreleased?: boolean;
-}
-
-function albumsPath(query: AlbumQuery): string {
-  const params = new URLSearchParams();
-  if (query.builtOnly === false) params.set('builtOnly', 'false');
-  if (query.merge === false) params.set('merge', 'false');
-  if (query.artist) params.set('artist', query.artist);
-  if (query.year) params.set('year', query.year);
-  if (query.unreleased) params.set('unreleased', 'true');
-  return `${LIBRARY_ALBUMS_PATH}${params.size > 0 ? `?${params}` : ''}`;
-}
-
-export async function fetchAlbums(query: AlbumQuery = {}): Promise<AlbumSummaryDto[]> {
-  const result = await requestJson<{ albums: AlbumSummaryDto[] }>(albumsPath(query));
-  return result.albums ?? [];
-}
-
-/**
- * {@link fetchAlbums} for a caller that already holds the cards: `etag` is the validator they came
- * with, and must have come from the same `query`. See {@link requestJsonIfChanged}.
- */
-export async function fetchAlbumsIfChanged(
-  query: AlbumQuery,
-  etag: string | null
-): Promise<Revalidated<AlbumSummaryDto[]>> {
-  const result = await requestJsonIfChanged<{ albums: AlbumSummaryDto[] }>(albumsPath(query), etag);
-  return result.notModified ? result : { ...result, data: result.data.albums ?? [] };
-}
-
-/**
- * Join album cards against the songs already in memory.
- *
- * The songs must be the very objects the songs store holds, not copies: the store mutates a row in
- * place when you tap a heart or play a track, and the album views only see that because they hold
- * the same object. Copying here would make a heart tap look like nothing happened.
- */
-export function hydrateAlbums(
-  albums: AlbumSummaryDto[],
-  songsById: Map<number, ApiSong>
-): AlbumSummary[] {
-  return albums.map((album) => ({
-    ...album,
-    coverUrl:
-      album.coverSongId != null
-        ? getSongCoverUrl(
-            album.coverSongId,
-            undefined,
-            songsById.get(album.coverSongId)?.coverVersion
-          )
-        : null,
-    // A song can be missing when the two fetches straddle a library change; dropping it is the
-    // honest answer, and the next refresh reconciles.
-    songs: album.trackIds
-      .map((id) => songsById.get(id))
-      .filter((song): song is ApiSong => song !== undefined)
-  }));
-}
-
-function nonEmpty(value: string | null | undefined): string | null {
-  const trimmed = (value ?? '').trim();
-  return trimmed.length > 0 ? trimmed : null;
-}
-
-/**
- * When a song entered the collection, as an ISO string — {@link ApiSong.acquiredAtUtc}, which the
- * server already falls back for on a row predating that column (to the older of its index and build
- * stamps, the same rule `GET /api/albums` applies).
- *
- * An EARLIER {@link ApiSong.spotifyAddedAtUtc} wins over all of them. `acquiredAtUtc` is the moment
- * the file landed, which for a wishlist download is when the downloader got round to it — so a
- * years-old Spotify save drips in with a today stamp and lands at the top of "recently added" next
- * to things you actually just got. The save date is the moment that song entered *your* collection;
- * the download is just when this app caught up. Only ever pulls the date backwards, so a track you
- * ripped years before saving it on Spotify keeps its acquisition date.
- */
-export function songAddedIso(s: ApiSong): string | null {
-  return oldestIso([s.spotifyAddedAtUtc, s.acquiredAtUtc]);
-}
-
-/** The earliest parseable stamp of the candidates, or null when none parse. */
-function oldestIso(candidates: (string | null | undefined)[]): string | null {
-  let oldest: string | null = null;
-  let oldestMs = Number.POSITIVE_INFINITY;
-  for (const candidate of candidates) {
-    if (!candidate) continue;
-    const ms = Date.parse(candidate);
-    if (Number.isNaN(ms) || ms >= oldestMs) continue;
-    oldest = candidate;
-    oldestMs = ms;
-  }
-  return oldest;
-}
-
-/** Effective "added to library" time for a song, as epoch ms (0 when unknown). */
-export function songAddedTime(s: ApiSong): number {
-  const iso = songAddedIso(s);
-  return iso ? new Date(iso).getTime() : 0;
 }
 
 /** Sort albums newest-first by their `addedAtUtc`. Returns a new array. */
@@ -1132,150 +545,6 @@ export function topSongsByRecentlyLiked(
   return top.map((d) => d.song);
 }
 
-/** Most recent `lastPlayedAtUtc` across an album's songs, epoch ms (0 = never played). */
-function albumLastPlayedTime(
-  a: AlbumSummary,
-  lastPlayedOf: (song: ApiSong) => string | null | undefined
-): number {
-  let max = 0;
-  for (const s of a.songs) {
-    const at = lastPlayedOf(s);
-    const t = at ? Date.parse(at) : 0;
-    if (t > max) max = t;
-  }
-  return max;
-}
-
-/** Albums with at least one play, most recently played first — the Overview's "Last played" shelf. */
-export function sortAlbumsByLastPlayed(
-  albums: readonly AlbumSummary[],
-  // The row's own stamp goes stale at the first play; a caller that knows of later plays says so.
-  lastPlayedOf: (song: ApiSong) => string | null | undefined = (song) => song.lastPlayedAtUtc
-): AlbumSummary[] {
-  return albums
-    .map((album) => ({ album, at: albumLastPlayedTime(album, lastPlayedOf) }))
-    .filter((d) => d.at > 0)
-    .sort((a, b) => b.at - a.at)
-    .map((d) => d.album);
-}
-
-// ── Organize-by grouping (Artist / Year) ───────────────────────────────────────
-
-/** Sentinel key/label for songs missing the grouping dimension. */
-export const UNKNOWN_GROUP = 'Unknown';
-
-/** Aggregated view of all songs sharing a single artist or year. */
-export interface GroupSummary {
-  /** URL param value: artist name, or year as a string ("Unknown" for the missing bucket). */
-  key: string;
-  /** Display text. */
-  label: string;
-  /** Distinct `(artist::album)` pairs in the group. */
-  albumCount: number;
-  trackCount: number;
-  /** Sum of fileSizeBytes across the group. */
-  byteSize: number;
-  /** Sum of durationSeconds across the group. */
-  durationSeconds: number;
-  /** Representative cover inputs for <Cover>. */
-  coverArtist: string;
-  coverTitle: string;
-  coverUrl: string | null;
-}
-
-/**
- * Stable `(artist, album)` key for a song — `${artistLower}::${titleLower}`, the same shape the
- * server reports as {@link AlbumSummaryDto.nameKey}. Use it to build `/library?album=<key>`
- * deep-links from a single song; the library resolves that shape as well as a folder key.
- */
-export function albumKeyForSong(song: ApiSong): string {
-  const title = nonEmpty(song.album) ?? UNKNOWN_ALBUM;
-  const artist = nonEmpty(song.albumArtist) ?? nonEmpty(song.artist) ?? UNKNOWN_ARTIST;
-  return `${artist.toLowerCase()}::${title.toLowerCase()}`;
-}
-
-/** Display label used to group a song by artist — matches {@link buildArtistGroups}. */
-export function artistLabelForSong(song: ApiSong): string {
-  return nonEmpty(song.albumArtist) ?? nonEmpty(song.artist) ?? UNKNOWN_ARTIST;
-}
-
-/**
- * The artist names a song should be listed under in the Artists view: its discrete credited
- * artists (`artists`, ';'-joined by the enrichment pipeline) when known, else the single
- * `albumArtist ?? artist` label. A multi-artist track ("21 Savage; Travis Scott; Metro Boomin")
- * appears under each individual artist instead of one combined pseudo-artist.
- */
-export function discreteArtistsForSong(song: ApiSong): string[] {
-  const discrete = (song.artists ?? '')
-    .split(';')
-    .map((name) => name.trim())
-    .filter((name) => name.length > 0);
-  return discrete.length > 0 ? discrete : [artistLabelForSong(song)];
-}
-
-function albumKeyOf(song: ApiSong): string {
-  return albumKeyForSong(song);
-}
-
-interface GroupAccumulator extends GroupSummary {
-  albumKeys: Set<string>;
-}
-
-function finalizeGroups(map: Map<string, GroupAccumulator>): GroupSummary[] {
-  return Array.from(map.values()).map(({ albumKeys, ...rest }) => ({
-    ...rest,
-    albumCount: albumKeys.size
-  }));
-}
-
-/**
- * Group songs by individual artist ({@link discreteArtistsForSong}), sorted alphabetically.
- * A multi-artist track contributes to each of its credited artists' groups.
- *
- * With `primaryOnly`, only *lead* artists are surfaced: a credited artist is kept only if
- * they are the lead ({@link artistLabelForSong} — `albumArtist ?? artist`) on at least one
- * song. Featured-/guest-only artists who never lead a release are dropped, so the grid
- * shows album artists rather than every performer. A lead artist's card still aggregates
- * the tracks where they only feature.
- */
-export function buildArtistGroups(
-  songs: ApiSong[],
-  opts?: { primaryOnly?: boolean }
-): GroupSummary[] {
-  const leadKeys = opts?.primaryOnly
-    ? new Set(songs.map((s) => artistLabelForSong(s).toLowerCase()))
-    : null;
-  const map = new Map<string, GroupAccumulator>();
-  for (const song of songs) {
-    for (const label of discreteArtistsForSong(song)) {
-      const key = label.toLowerCase();
-      if (leadKeys && !leadKeys.has(key)) continue;
-      let entry = map.get(key);
-      if (!entry) {
-        entry = {
-          key: label,
-          label,
-          albumCount: 0,
-          trackCount: 0,
-          byteSize: 0,
-          durationSeconds: 0,
-          coverArtist: label,
-          coverTitle: nonEmpty(song.album) ?? label,
-          coverUrl: null,
-          albumKeys: new Set()
-        };
-        map.set(key, entry);
-      }
-      entry.trackCount += 1;
-      entry.byteSize += song.fileSizeBytes ?? 0;
-      entry.durationSeconds += song.durationSeconds ?? 0;
-      entry.albumKeys.add(albumKeyOf(song));
-      if (!entry.coverUrl) entry.coverUrl = coverUrlForSong(song);
-    }
-  }
-  return finalizeGroups(map).sort((a, b) => a.label.localeCompare(b.label));
-}
-
 /** Lightweight artist summary used by the command palette (skips album sets, sizes, and covers). */
 export interface PaletteArtistSummary {
   /** URL param value: first-seen artist name, matching {@link buildArtistGroups}. */
@@ -1320,92 +589,6 @@ export function finalizePaletteArtistSummaries(
 
 export async function fetchStats(): Promise<ApiStats> {
   return requestJson<ApiStats>('/stats');
-}
-
-export async function fetchOverview(): Promise<ApiOverview> {
-  return requestJson<ApiOverview>('/overview');
-}
-
-// ── Storage usage (sidebar bar + breakdown dialog) ──────────────────────────
-// Measured on disk by the API's background walk of every managed folder; see
-// MusicHoarder.Api/Storage. Keys are strings so a new server-side bucket never breaks a client.
-export type StorageCategoryKey =
-  | 'library'
-  | 'source'
-  | 'staging'
-  | 'synced'
-  | 'soulseekStaging'
-  | 'videos'
-  | 'covers'
-  | 'thumbnailCache'
-  | 'playlists'
-  | 'untracked'
-  | 'temp'
-  | 'other';
-export type StorageOriginKey =
-  | 'spotifyLiked'
-  | 'spotifyPlaylist'
-  | 'deezerPlaylist'
-  | 'youtubePlaylist'
-  | 'directUrl'
-  | 'albumCompletion'
-  | 'artistRelease'
-  | 'otherDownload'
-  | 'synced'
-  | 'local';
-export interface StorageBucket<K extends string = string> {
-  key: K;
-  bytes: number;
-  files: number;
-}
-export interface StorageVolume {
-  samplePath: string;
-  totalBytes: number;
-  freeBytes: number;
-}
-export interface StorageRoot {
-  key: string;
-  path: string;
-  exists: boolean;
-  walked: boolean;
-  skipped: string | null;
-  bytes: number;
-  files: number;
-  untrackedAudioBytes: number;
-  untrackedAudioFiles: number;
-  durationMs: number;
-}
-export interface StorageUsageSnapshot {
-  computedAtUtc: string;
-  durationMs: number;
-  managedBytes: number;
-  capacityBytes: number;
-  freeBytes: number;
-  volumes: StorageVolume[];
-  roots: StorageRoot[];
-  categories: StorageBucket<StorageCategoryKey>[];
-  origins: StorageBucket<StorageOriginKey>[];
-  duplicates: { bytes: number; tracks: number };
-  lyrics: { approxTextBytes: number; tracksWithLyrics: number };
-  reclaimable: {
-    stagedSourceBytes: number;
-    stagedSourceTracks: number;
-    unavailableReason: string | null;
-  };
-}
-export interface StorageUsageResponse {
-  computing: boolean;
-  snapshot: StorageUsageSnapshot | null;
-  lastError: string | null;
-}
-
-export async function fetchStorageUsage(): Promise<StorageUsageResponse> {
-  return requestJson<StorageUsageResponse>('/storage');
-}
-
-/** Asks the API to measure again. 409 (already measuring) surfaces as an ApiError. */
-export async function refreshStorageUsage(): Promise<StorageUsageResponse> {
-  return requestJson<StorageUsageResponse>('/storage/refresh', { method: 'POST' });
 }
 
 // ── Stats overview (the /stats page) ────────────────────────────────────────
@@ -1548,21 +731,6 @@ export async function fetchFolderFiles(path: string): Promise<SourceFile[]> {
 }
 
 /**
- * Fetches the library songs conditionally: `etag` is the validator the caller's rows came with.
- * One endpoint for every account type: it returns the caller's own rows plus anything shared
- * with them, scoped server-side from their grants. There is no client-side library mode.
- * On "not modified" nothing here is touched — the grantors are part of the same response,
- * so the copy from the load that produced those rows still describes them.
- */
-export async function fetchSongsIfChanged(etag: string | null): Promise<Revalidated<ApiSong[]>> {
-  const result = await requestJsonIfChanged<SongsResponse>(LIBRARY_SONGS_PATH, etag);
-  if (result.notModified) return result;
-  grantors = result.data.grantors ?? [];
-  rememberFolderCovers(result.data.songs ?? []);
-  return { ...result, data: result.data.songs ?? [] };
-}
-
-/**
  * What to play once the queue runs dry — ids ordered by similarity to `seedSongId`.
  *
  * The ranking lives on the server (`MusicHoarder.Api/Library/RadioRanker.cs`) rather than here,
@@ -1579,192 +747,6 @@ export async function fetchRadio(
   if (exclude.length > 0) params.set('exclude', exclude.join(','));
   const result = await requestJson<{ songIds?: number[] }>(`/api/radio?${params}`);
   return result.songIds ?? [];
-}
-
-// ── Playback sync ("Connect": one session per account, one active device) ──────
-// The wire types and their validation live in $lib/playback-sync/wire.ts; these are just the four
-// calls. Every one is refused for the demo account, and a
-// shipped API without the feature answers 404 — the store treats both as "feature off".
-
-/** The account's session and its reachable devices, as they stand now. */
-export async function fetchPlayback(): Promise<PlaybackOverview> {
-  const raw = await requestJson<unknown>('/api/playback');
-  return parseOverview(raw) ?? { session: null, devices: [] };
-}
-
-/** This device's report: a claim after a local play intent, else an update while it is active. */
-export async function reportPlaybackState(
-  report: PlaybackStateReport
-): Promise<PlaybackStateResponse> {
-  const raw = await requestJson<unknown>('/api/playback/state', {
-    method: 'POST',
-    body: JSON.stringify(report)
-  });
-  return parseStateResponse(raw);
-}
-
-/**
- * Ask the device holding the session (or, for `transfer`, the named one) to do something. Resolves
- * with the command id once the server has pushed it; whether it LANDED shows up later, as a session
- * whose `lastCommandId` is this id. 409 `device_offline` / `not_active_device` and 404 `no_session`
- * surface as an {@link ApiError} with that code.
- */
-export async function sendPlaybackCommand(request: PlaybackCommandRequest): Promise<string> {
-  const raw = await requestJson<{ commandId?: unknown }>('/api/playback/command', {
-    method: 'POST',
-    body: JSON.stringify(request)
-  });
-  if (typeof raw?.commandId !== 'string' || raw.commandId.length === 0) {
-    throw new ApiError('The server did not return a command id.', null, 502);
-  }
-  return raw.commandId;
-}
-
-/** Who is listening on a playback stream, as its query string carries it. */
-export interface PlaybackStreamDevice {
-  deviceId: string;
-  installId: string | null;
-  name: string;
-  kind: DeviceKind;
-}
-
-export interface PlaybackStreamHandlers {
-  /** The first message of every connection: it replaces everything the client knew. */
-  onSnapshot: (overview: PlaybackOverview) => void;
-  onSession: (session: PlaybackSession) => void;
-  onDevices: (devices: PlaybackDevice[]) => void;
-  /** Only ever this device's own commands. */
-  onCommand: (command: PlaybackCommandEvent) => void;
-  /** The browser gave up on the connection; it is opened again after `retryInMs`. */
-  onDown?: (retryInMs: number) => void;
-}
-
-export const PLAYBACK_STREAM_MIN_BACKOFF_MS = 1_000;
-export const PLAYBACK_STREAM_MAX_BACKOFF_MS = 30_000;
-
-/** 1 s, 2 s, 4 s … 30 s: the wait before reopening a stream the browser closed. */
-export function nextStreamBackoff(previousMs: number): number {
-  if (previousMs <= 0) return PLAYBACK_STREAM_MIN_BACKOFF_MS;
-  return Math.min(PLAYBACK_STREAM_MAX_BACKOFF_MS, previousMs * 2);
-}
-
-export function playbackStreamUrl(device: PlaybackStreamDevice): string {
-  const params = new URLSearchParams({
-    deviceId: device.deviceId,
-    name: device.name,
-    kind: device.kind,
-    client: 'web'
-  });
-  if (device.installId) params.set('installId', device.installId);
-  return `${API_PREFIX}/api/playback/stream?${params}`;
-}
-
-/** `EventSource.CLOSED`, spelled out so this module never needs the global at import time. */
-const EVENT_SOURCE_CLOSED = 2;
-
-interface ReconnectingEventSourceOptions {
-  createEventSource?: (url: string) => EventSource;
-  setTimer?: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>;
-  clearTimer?: (timer: ReturnType<typeof setTimeout>) => void;
-}
-
-function openReconnectingEventSource(
-  url: string,
-  attach: (es: EventSource, resetBackoff: () => void) => void,
-  options: ReconnectingEventSourceOptions & {
-    onDown?: (retryInMs: number) => void;
-  } = {}
-): () => void {
-  const create = options.createEventSource ?? ((u: string) => new EventSource(u));
-  const setTimer = options.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
-  const clearTimer =
-    options.clearTimer ?? ((timer: ReturnType<typeof setTimeout>) => clearTimeout(timer));
-  let source: EventSource | null = null;
-  let retryTimer: ReturnType<typeof setTimeout> | null = null;
-  let backoff = 0;
-  let closed = false;
-
-  const resetBackoff = () => {
-    backoff = 0;
-  };
-
-  const connect = () => {
-    retryTimer = null;
-    if (closed) return;
-    const es = create(url);
-    source = es;
-    attach(es, resetBackoff);
-    es.onerror = () => {
-      // Still CONNECTING: the browser is already retrying on its own.
-      if (es.readyState !== EVENT_SOURCE_CLOSED) return;
-      es.close();
-      if (closed || source !== es) return;
-      source = null;
-      backoff = nextStreamBackoff(backoff);
-      options.onDown?.(backoff);
-      retryTimer = setTimer(connect, backoff);
-    };
-  };
-
-  connect();
-  return () => {
-    closed = true;
-    if (retryTimer) clearTimer(retryTimer);
-    retryTimer = null;
-    source?.close();
-    source = null;
-  };
-}
-
-/**
- * Open the account's playback stream through the same-origin proxy (no CORS, the session cookie
- * rides along) and keep it open. Each server event has its own `event:` name, so each gets its own
- * listener; a payload that fails validation is dropped rather than handed on.
- *
- * `EventSource` reconnects by itself after a dropped connection — and after the server's routine
- * end of every stream (it closes each one after a few minutes, sending `retry:` ~1 s with the
- * snapshot, so a vanished client does not stay listed): the `error` it fires then is still
- * CONNECTING, so that is left to the browser, with no backoff and no `onDown`. What it does NOT
- * do is retry an HTTP error (a proxy 504 while the API restarts, a 401 once the session is
- * revoked): it closes for good. That case is retried here, backing off 1 s → 30 s, and the
- * backoff resets once a snapshot proves the stream works.
- * The server's 15 s `ping` exists to keep proxies and Node's fetch from timing the stream out;
- * nothing listens for it. Returns the close function.
- */
-export function openPlaybackStream(
-  device: PlaybackStreamDevice,
-  handlers: PlaybackStreamHandlers,
-  options: ReconnectingEventSourceOptions = {}
-): () => void {
-  const data = (event: Event) => parseEventData((event as MessageEvent).data);
-
-  return openReconnectingEventSource(
-    playbackStreamUrl(device),
-    (es, resetBackoff) => {
-      es.addEventListener('snapshot', (event) => {
-        const overview = parseOverview(data(event));
-        if (!overview) return;
-        resetBackoff();
-        handlers.onSnapshot(overview);
-      });
-      es.addEventListener('session', (event) => {
-        const session = parseSessionEvent(data(event));
-        if (session) handlers.onSession(session);
-      });
-      es.addEventListener('devices', (event) => {
-        const devices = parseDevicesEvent(data(event));
-        if (devices) handlers.onDevices(devices);
-      });
-      es.addEventListener('command', (event) => {
-        const command = parseCommandEvent(data(event));
-        if (command) handlers.onCommand(command);
-      });
-    },
-    {
-      ...options,
-      onDown: handlers.onDown ? (ms) => handlers.onDown?.(ms) : undefined
-    }
-  );
 }
 
 // ── Canonical album tracklist (multi-provider, reconciled; full-album view) ─────
@@ -2392,35 +1374,6 @@ export async function copyAlbumDossier(artist: string, album: string): Promise<v
   return copyJsonToClipboard(`/api/albums/quality/export?${qs}`);
 }
 
-// ── Enrichment controller types ───────────────────────────────────────────────
-
-export interface StepSnapshot {
-  status: string;
-  isPaused: boolean;
-}
-
-/** Real-time progress snapshot emitted by the SSE stream and the status endpoint. */
-export interface ProgressSnapshot {
-  status: string;
-  jobId: string | null;
-  startedAt: string | null;
-  completedAt: string | null;
-  isComplete: boolean;
-  discovered: number;
-  scanned: number;
-  fingerprinted: number;
-  enriched: number;
-  needsReview: number;
-  built: number;
-  failed: number;
-  scan: StepSnapshot;
-  fingerprint: StepSnapshot;
-  enrich: StepSnapshot;
-  build: StepSnapshot;
-  downloaded?: number;
-  download?: StepSnapshot | null;
-}
-
 export type EnrichmentTriggerResult =
   | { ok: true; jobId: string }
   | { ok: false; status: number; message: string };
@@ -2445,16 +1398,6 @@ async function triggerEnrichmentJob(path: string): Promise<EnrichmentTriggerResu
 
 export async function triggerEnrichmentScan(): Promise<EnrichmentTriggerResult> {
   return triggerEnrichmentJob('/api/enrichment/scan');
-}
-
-/**
- * Stops EVERY running step (scan, fingerprint, enrich, build, download, purge) — the endpoint has no
- * per-step form — and drains the enrichment queue. Nothing is paused afterwards: auto-scan and new
- * downloads can start the steps again. A build stopped mid-copy can leave its temporary file in the
- * destination folder.
- */
-export async function cancelJob(): Promise<{ message: string }> {
-  return requestJson<{ message: string }>('/api/enrichment/cancel', { method: 'POST' });
 }
 
 export type RebuildAlbumResult =
@@ -2638,72 +1581,6 @@ function toStagedSourceReleaseSnapshot(body: Record<string, unknown>): StagedSou
 export async function fetchStagedSourceStatus(): Promise<StagedSourceReleaseSnapshot> {
   const body = await requestJson<Record<string, unknown>>('/api/enrichment/staged-sources/status');
   return toStagedSourceReleaseSnapshot(body);
-}
-
-export type PipelineStep = 'scan' | 'fingerprint' | 'enrich' | 'build' | 'download';
-
-/**
- * Pause one step: sets its paused flag (auto-triggers skip it) and cancels its in-flight job. Scan,
- * fingerprint and build jobs wind down and report Paused; enrichment workers instead hold their
- * queue and wait, so a paused Enrich step keeps reporting Running with `isPaused` set.
- */
-export async function pauseStep(step: PipelineStep): Promise<{ message: string }> {
-  return requestJson<{ message: string }>(`/api/enrichment/pause?step=${step}`, { method: 'POST' });
-}
-
-/** Clear a step's paused flag. It does not start a job — the next auto-trigger does. */
-export async function resumeStep(step: PipelineStep): Promise<{ message: string }> {
-  return requestJson<{ message: string }>(`/api/enrichment/resume?step=${step}`, {
-    method: 'POST'
-  });
-}
-
-export interface LibraryAvailability {
-  sourceAvailable: boolean;
-  destinationAvailable: boolean;
-  sourceDirectory: string;
-  destinationDirectory: string;
-  checkedAtUtc: string;
-}
-
-export async function fetchLibraryAvailability(): Promise<LibraryAvailability> {
-  return requestJson<LibraryAvailability>('/api/enrichment/library-availability');
-}
-
-/**
- * Opens an SSE connection to `/api/enrichment/progress`.
- * Calls `onSnapshot` for every event, and `onClose` when the server closes
- * the stream (job completed) or a connection error occurs.
- *
- * Returns a cleanup function that closes the EventSource.
- */
-export function openProgressStream(
-  onSnapshot: (snapshot: ProgressSnapshot) => void,
-  onClose?: () => void
-): () => void {
-  const es = new EventSource(`${API_PREFIX}/api/enrichment/progress`);
-
-  let parseFailures = 0;
-  es.onmessage = (event) => {
-    try {
-      onSnapshot(JSON.parse(event.data as string) as ProgressSnapshot);
-      parseFailures = 0;
-    } catch {
-      parseFailures += 1;
-      console.warn(`progress stream: dropped malformed snapshot (${parseFailures})`);
-      if (parseFailures >= 3) {
-        es.close();
-        onClose?.(); // callers already treat onClose as "stream ended" and refetch status
-      }
-    }
-  };
-
-  es.onerror = () => {
-    es.close();
-    onClose?.();
-  };
-
-  return () => es.close();
 }
 
 export interface ResetEnrichmentResponse {
@@ -3368,139 +2245,6 @@ export async function fetchArtistImages(
   return map;
 }
 
-// ── One cover per album folder, for track rows ───────────────────────────────
-
-/**
- * The album folder the library builder put this track in, or null for a row that takes no part in
- * {@link electFolderCovers}: one shared with you (its destination path is not published), one not
- * built, a soft-deleted one (the cover endpoint answers 404 for it), and the demo library's rows,
- * which are "built" in place — destination and source are one file, so no builder ever wrote a
- * cover into that folder.
- */
-function builtFolderOf(song: ApiSong): string | null {
-  const path = song.destinationPath;
-  if (song.isBuilt !== true || !path || song.sharedByUserId || song.deletedAtUtc) return null;
-  if (path === song.sourcePath) return null;
-  // Split where the server would: a POSIX path only on "/", a Windows one on either separator.
-  const cut = path.startsWith('/')
-    ? path.lastIndexOf('/')
-    : Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
-  return cut > 0 ? path.slice(0, cut) : null;
-}
-
-/**
- * Which other song's cover each track row can show instead of asking for its own: for every row
- * whose picture is its album folder's, the id of the track standing in for that folder. Rows that
- * keep their own cover are absent.
- *
- * Each row used to ask for `/songs/{its own id}/cover`, so the twelve tracks of one album were
- * twelve URLs: a request and an image decode per row for a single picture, all of it paid while
- * scrolling. They are one picture because of how the server answers for a built track — the
- * `cover/folder/front.*` image in its destination folder wins over the file's embedded art
- * (`CoverArtResolver`), and the builder writes that `cover.*` into every album folder it finds art
- * for — so those rows can share one URL, and one cache entry.
- *
- * The list does not say whether a folder has that image, and without it every track answers with
- * its own embedded picture. So a folder shares only when nothing in the list hints that it is
- * missing, and each rule below falls back to the row's own id, which is always right:
- *
- * - Every built track in the folder is flagged as having art. Writing a folder cover flags all of
- *   them (`DestinationCoverFlagger`), so one unflagged track means no image was written there.
- * - At least one of them is not unreleased material. The builder files an artist's unreleased
- *   tracks together in one folder and writes no cover into it, because they are unrelated
- *   recordings; `releaseClassification` reads "Unreleased" for every such row.
- *
- * The first track in list order stands in for the rest, so the choice is stable from one load to
- * the next — skipping any with a music video, whose thumbnail is the cover of last resort for a
- * track with no art and must not become its album's picture. Album cards are not involved: they
- * show the server-elected `coverSongId`.
- *
- * What the list cannot rule out is a folder with no image whose tracks are nevertheless all
- * flagged (art embedded in each, and the folder cover never written or since removed). Its rows
- * show the stand-in's embedded picture rather than their own. Only the server can close that, by
- * saying which cover a row resolves to; until it does, do not loosen the rules above.
- */
-export function electFolderCovers(songs: readonly ApiSong[]): Map<number, number> {
-  type Folder = {
-    ids: number[];
-    standIn: number | null;
-    allHaveArt: boolean;
-    anyReleased: boolean;
-  };
-  const folders = new Map<string, Folder>();
-  for (const song of songs) {
-    const key = builtFolderOf(song);
-    if (key === null) continue;
-    let folder = folders.get(key);
-    if (!folder) {
-      folder = { ids: [], standIn: null, allHaveArt: true, anyReleased: false };
-      folders.set(key, folder);
-    }
-    folder.ids.push(song.id);
-    if (folder.standIn === null && !song.hasMusicVideo) folder.standIn = song.id;
-    if (!song.hasCoverArt) folder.allHaveArt = false;
-    if (song.releaseClassification !== 'Unreleased') folder.anyReleased = true;
-  }
-
-  const coverIds = new Map<number, number>();
-  for (const { ids, standIn, allHaveArt, anyReleased } of folders.values()) {
-    if (standIn === null || !allHaveArt || !anyReleased) continue;
-    for (const id of ids) if (id !== standIn) coverIds.set(id, standIn);
-  }
-  return coverIds;
-}
-
-/**
- * {@link electFolderCovers} over the most recent `fetchSongsIfChanged()`.
- *
- * Module state like {@link grantors}, and just as unreactive: rebuilt only when the whole list is
- * replaced, which is also when every row on screen becomes a new object and is rendered again. A
- * single row changing (a heart tap, a play) moves no track between folders, so it is left alone.
- */
-let folderCoverIds: ReadonlyMap<number, number> = new Map();
-
-function rememberFolderCovers(songs: readonly ApiSong[]): void {
-  folderCoverIds = electFolderCovers(songs);
-  const versions = new Map<number, string>();
-  for (const song of songs) {
-    if (song.coverVersion) versions.set(song.id, song.coverVersion);
-  }
-  setCoverVersions(versions);
-}
-
-/** Forget the shared row covers. Called from sign-out alongside the other client-side resets. */
-export function resetFolderCovers(): void {
-  folderCoverIds = new Map();
-  resetCoverVersions();
-}
-
-/**
- * Cover URL for a song's row in a track list: {@link coverUrlForSong}, except that the tracks of
- * one album folder all name the same song (see {@link electFolderCovers}) and so load one image
- * between them. Pass {@link rowCoverFallbackForSong} to the same `<Cover>`.
- *
- * Rows only, because a `<Cover>` can fall back when a borrowed image fails to load. The player
- * keeps {@link coverUrlForSong}: its one URL per song also goes to the lock screen and into the
- * saved session, where there is no second chance.
- */
-export function rowCoverUrlForSong(song: ApiSong): string | null {
-  if (song.albumArt) return song.albumArt;
-  if (!song.hasCoverArt) return null;
-  const standInId = folderCoverIds.get(song.id) ?? song.id;
-  return getSongCoverUrl(standInId, undefined, getCoverVersion(standInId));
-}
-
-/**
- * The row's own cover, as `<Cover>`'s second chance when {@link rowCoverUrlForSong} borrowed
- * another track's and that one fails to load — the stand-in was deleted since the list loaded, or
- * its folder has no image after all and its own art is unreadable. Null when nothing was borrowed,
- * so a row with its own URL fails exactly as before.
- */
-export function rowCoverFallbackForSong(song: ApiSong): string | null {
-  if (song.albumArt || !song.hasCoverArt || !folderCoverIds.has(song.id)) return null;
-  return getSongCoverUrl(song.id, undefined, coverVersionOf(song));
-}
-
 // ── Share links (owner-only management; the public consumption lives in share-client.ts) ─────
 
 export interface SongShareView {
@@ -3600,93 +2344,8 @@ export function shareUrl(token: string): string {
 
 // ── Chat (between the accounts of this instance) ─────────────────────────────
 
-/** Someone you can chat with. `email` is only sent to administrators. */
-export interface ChatPerson {
-  id: string;
-  name: string;
-  email?: string | null;
-  isAdmin: boolean;
-}
-
-/** A song or album carried by a share link. `token` is null once the link was revoked. */
-export interface ChatShare {
-  token: string | null;
-  scope: 'Song' | 'Album';
-  songId: number;
-  title: string;
-  artist?: string | null;
-  album?: string | null;
-  year?: number | null;
-  hasCover: boolean;
-  revoked: boolean;
-  /** The viewer owns the song: play it from their own library rather than through the link. */
-  ownedByViewer: boolean;
-  ownerName?: string | null;
-}
-
-export interface ChatLink {
-  url: string;
-  provider?: 'spotify' | 'youtube' | null;
-  kind?: string | null;
-  title?: string | null;
-  subtitle?: string | null;
-  imageUrl?: string | null;
-  /** A Spotify track the viewer already has: the song to play instead. */
-  librarySongId?: number | null;
-}
-
-export type ChatMessageKind = 'text' | 'share' | 'link' | 'shareOpened';
-
-export interface ChatMessage {
-  id: number;
-  conversationId: string;
-  senderId: string;
-  mine: boolean;
-  kind: ChatMessageKind;
-  text?: string | null;
-  share?: ChatShare | null;
-  link?: ChatLink | null;
-  /** A server-written line shown with the message (why a share-link open is in your chats). */
-  notice?: string | null;
-  createdAtUtc: string;
-  /** The message this one answers, as you see it (without its own `replyTo`). */
-  replyTo?: ChatMessage | null;
-}
-
-export interface ChatConversation {
-  id: string;
-  /** The other people in it — never you. */
-  members: ChatPerson[];
-  lastMessage?: ChatMessage | null;
-  unreadCount: number;
-  lastMessageAtUtc: string;
-  lastReadAtUtc?: string | null;
-  /** How far the other person has read, in a direct chat: what "Seen" is decided from. */
-  peerLastReadAtUtc?: string | null;
-}
-
-export interface ChatMessagePage {
-  messages: ChatMessage[];
-  hasMore: boolean;
-}
-
-/** What to send: text, and at most one of a song/album of yours or a link. */
-export interface ChatDraft {
-  text?: string | null;
-  url?: string | null;
-  songId?: number | null;
-  scope?: 'song' | 'album' | null;
-  skin?: string | null;
-  /** A message in the same conversation this one answers (sending into one conversation only). */
-  replyToId?: number | null;
-}
-
 export async function fetchChatPeople(): Promise<ChatPerson[]> {
   return requestJson<ChatPerson[]>('/api/chat/people');
-}
-
-export async function fetchChatConversations(): Promise<ChatConversation[]> {
-  return requestJson<ChatConversation[]>('/api/chat/conversations');
 }
 
 export async function fetchChatConversation(id: string): Promise<ChatConversation> {
@@ -3738,143 +2397,7 @@ export async function sendChatToPeople(
   });
 }
 
-export async function markChatRead(conversationId: string): Promise<void> {
-  await requestJson<unknown>(`/api/chat/conversations/${encodeURIComponent(conversationId)}/read`, {
-    method: 'POST'
-  });
-}
-
-/** The chat stream (server-sent events), through the same-origin proxy. */
-export const CHAT_STREAM_URL = `${API_PREFIX}/api/chat/stream`;
-
-export interface ChatStreamHandlers {
-  /** The stream (re)opened: anything may have happened while it was down, so re-read. */
-  onReady: () => void;
-  onMessage: (event: { conversationId: string; messageId: number }) => void;
-  onRead: (event: { conversationId: string; userId: string; lastReadAtUtc: string }) => void;
-}
-
-/**
- * Open the account's chat stream and keep it open — the same arrangement as
- * {@link openPlaybackStream}: `EventSource` reconnects by itself after the server's routine end of
- * each stream, and an HTTP error (which it never retries) is retried here with the same backoff.
- * Events only say what changed; the handlers re-read. Returns the close function.
- */
-export function openChatStream(
-  handlers: ChatStreamHandlers,
-  options: ReconnectingEventSourceOptions = {}
-): () => void {
-  const record = (event: Event): Record<string, unknown> | null => {
-    const value = parseEventData((event as MessageEvent).data);
-    return value && typeof value === 'object' ? (value as Record<string, unknown>) : null;
-  };
-
-  return openReconnectingEventSource(
-    CHAT_STREAM_URL,
-    (es, resetBackoff) => {
-      es.addEventListener('ready', () => {
-        resetBackoff();
-        handlers.onReady();
-      });
-      es.addEventListener('message', (event) => {
-        const body = record(event);
-        if (typeof body?.conversationId === 'string' && typeof body.messageId === 'number') {
-          handlers.onMessage({ conversationId: body.conversationId, messageId: body.messageId });
-        }
-      });
-      es.addEventListener('read', (event) => {
-        const body = record(event);
-        if (
-          typeof body?.conversationId === 'string' &&
-          typeof body.userId === 'string' &&
-          typeof body.lastReadAtUtc === 'string'
-        ) {
-          handlers.onRead({
-            conversationId: body.conversationId,
-            userId: body.userId,
-            lastReadAtUtc: body.lastReadAtUtc
-          });
-        }
-      });
-    },
-    options
-  );
-}
-
 // ── Push notifications ───────────────────────────────────────────────────────
-
-export interface PushConfig {
-  enabled: boolean;
-  publicKey?: string | null;
-  /** The iPhone app the server can notify (by bundle id), or null when it can notify none. */
-  apns?: { bundleId: string } | null;
-}
-
-export async function fetchPushConfig(): Promise<PushConfig> {
-  return requestJson<PushConfig>('/api/push/config');
-}
-
-/** Saves this browser's subscription (the shape of `PushSubscription.toJSON()`) for `userId`, which must still be the one signed in. */
-export async function savePushSubscription(
-  subscription: PushSubscriptionJSON,
-  userId: string
-): Promise<void> {
-  return requestVoid(
-    '/api/push/subscriptions',
-    {
-      method: 'POST',
-      body: JSON.stringify({ ...subscription, userId })
-    },
-    'Could not turn on notifications. Try again in a moment.'
-  );
-}
-
-/** Throws when the server did not forget it, so "off" is never shown for a device still notified. */
-export async function removePushSubscription(endpoint: string): Promise<void> {
-  return requestVoid(
-    '/api/push/unsubscribe',
-    {
-      method: 'POST',
-      body: JSON.stringify({ endpoint }),
-      keepalive: true
-    },
-    'Could not turn off notifications. Try again in a moment.'
-  );
-}
-
-/** What the iPhone app's `Push` plugin got from Apple's push service when it registered. */
-export interface PushDevice {
-  token: string;
-  environment: 'production' | 'development';
-  bundleId: string;
-  /** The account it is meant for; the server refuses it when another one is signed in by then. */
-  userId: string;
-}
-
-/** Saves the iPhone app's device token for the signed-in account. */
-export async function savePushDevice(device: PushDevice): Promise<void> {
-  return requestVoid(
-    '/api/push/devices',
-    {
-      method: 'POST',
-      body: JSON.stringify(device)
-    },
-    'Could not turn on notifications. Try again in a moment.'
-  );
-}
-
-/** Throws when the server did not forget it, as {@link removePushSubscription} does. */
-export async function removePushDevice(token: string): Promise<void> {
-  return requestVoid(
-    '/api/push/devices/remove',
-    {
-      method: 'POST',
-      body: JSON.stringify({ token }),
-      keepalive: true
-    },
-    'Could not turn off notifications. Try again in a moment.'
-  );
-}
 
 export async function sendTestPush(): Promise<{ subscriptions: number; delivered: number }> {
   return requestJson<{ subscriptions: number; delivered: number }>('/api/push/test', {
@@ -3917,6 +2440,8 @@ export interface FriendView {
   isDisabled: boolean;
   createdAtUtc: string;
   lastLoginAtUtc?: string | null;
+  /** When they asked for their account to be deleted. It is done by hand, within 30 days. */
+  deletionRequestedAtUtc?: string | null;
   /** "Admin" | "Demo" | "Member", for display. Prefer `isAdmin`. */
   role?: string;
   isAdmin?: boolean;
@@ -4002,17 +2527,6 @@ export async function revokeFriendGrant(userId: string, grantId: number): Promis
 
 // ── Likes + play reporting ───────────────────────────────────────────────────
 
-/** Mark a song as liked. Idempotent — re-liking keeps the original timestamp. */
-export async function likeSong(songId: number): Promise<{ id: number; likedAtUtc: string }> {
-  const path = `/songs/${songId}/like`;
-  return requestJson<{ id: number; likedAtUtc: string }>(path, { method: 'POST' });
-}
-
-export async function unlikeSong(songId: number): Promise<{ id: number; likedAtUtc: null }> {
-  const path = `/songs/${songId}/like`;
-  return requestJson<{ id: number; likedAtUtc: null }>(path, { method: 'DELETE' });
-}
-
 /**
  * Record a playback start (bumps play count + last-played). Fire-and-forget from the player;
  * demo sessions are write-blocked server-side, so callers should swallow failures.
@@ -4070,6 +2584,9 @@ export interface UpdateSongMetadataRequest {
   trackNumber?: number;
   discNumber?: number;
   genre?: string;
+  clearYear?: boolean;
+  clearTrackNumber?: boolean;
+  clearDiscNumber?: boolean;
 }
 
 export interface UpdateSongMetadataResponse {
@@ -5070,89 +3587,6 @@ export async function regenerateExportedPlaylists(): Promise<PlaylistExportQueue
 // Playlists API (MusicHoarder's own playlists, and one per collected Spotify/Deezer/YouTube playlist)
 // ---------------------------------------------------------------------------
 
-export type PlaylistSourceType = 'spotifyLiked' | 'spotifyPlaylist' | 'deezer' | 'youtube';
-
-// The collected remote playlist a playlist follows. Its tracks play first, in the remote order.
-export interface PlaylistSource {
-  id: number;
-  type: PlaylistSourceType;
-  name: string;
-  imageUrl?: string | null;
-  url?: string | null;
-  autoSync: boolean;
-  lastSyncedAtUtc?: string | null;
-}
-
-// A playlist carries song ids, joined against the /songs list like an album's trackIds.
-export interface LibraryPlaylist {
-  id: number;
-  name: string;
-  source: PlaylistSource | null;
-  // What plays, in order: the synced tracks, then the ones added in MusicHoarder.
-  songIds: number[];
-  // The songs added in MusicHoarder — the only ones that can be removed or reordered here.
-  addedSongIds: number[];
-  // Synced tracks not in the library yet.
-  missingCount: number;
-  exportToLibrary: boolean;
-  exportedAtUtc?: string | null;
-  createdAtUtc: string;
-  updatedAtUtc: string;
-}
-
-export interface PlaylistsResponse {
-  playlists: LibraryPlaylist[];
-  // Whether this account's playlists can be written into the library (the library owner's only).
-  canExport: boolean;
-}
-
-export interface PlaylistSongsResult {
-  added: number;
-  alreadyPresent: number;
-  playlist: LibraryPlaylist;
-}
-
-export type PlaylistImportMatchReason = 'path' | 'filename' | 'metadata';
-
-export interface PlaylistImportMatchedTrack {
-  songId: number;
-  title: string;
-  artist: string;
-  album?: string | null;
-  durationSeconds?: number | null;
-  matchReason: PlaylistImportMatchReason;
-  sourceIndex: number;
-}
-
-export interface PlaylistImportUnmatchedEntry {
-  sourceIndex: number;
-  displayText: string;
-  rawLocation: string;
-}
-
-export interface PlaylistImportPreview {
-  suggestedName: string;
-  fileName: string;
-  totalEntries: number;
-  duplicateCount: number;
-  matched: PlaylistImportMatchedTrack[];
-  unmatched: PlaylistImportUnmatchedEntry[];
-}
-
-export async function fetchPlaylists(): Promise<PlaylistsResponse> {
-  return requestJson<PlaylistsResponse>('/api/playlists');
-}
-
-export async function createPlaylist(
-  name: string,
-  songIds: number[] = []
-): Promise<LibraryPlaylist> {
-  return requestJson<LibraryPlaylist>('/api/playlists', {
-    method: 'POST',
-    body: JSON.stringify({ name, songIds })
-  });
-}
-
 export async function previewPlaylistImport(file: File): Promise<PlaylistImportPreview> {
   const form = new FormData();
   form.append('file', file, file.name);
@@ -5162,70 +3596,9 @@ export async function previewPlaylistImport(file: File): Promise<PlaylistImportP
   });
 }
 
-export async function importPlaylist(name: string, songIds: number[]): Promise<LibraryPlaylist> {
-  return requestJson<LibraryPlaylist>('/api/playlists/import', {
-    method: 'POST',
-    body: JSON.stringify({ name, songIds })
-  });
-}
-
-export async function updatePlaylist(
-  id: number,
-  patch: { name?: string; exportToLibrary?: boolean }
-): Promise<LibraryPlaylist> {
-  return requestJson<LibraryPlaylist>(`/api/playlists/${id}`, {
-    method: 'PATCH',
-    body: JSON.stringify(patch)
-  });
-}
-
-export async function deletePlaylist(id: number): Promise<{ message: string }> {
-  return requestJson(`/api/playlists/${id}`, { method: 'DELETE' });
-}
-
-export async function addPlaylistSongs(
-  id: number,
-  songIds: number[]
-): Promise<PlaylistSongsResult> {
-  return requestJson<PlaylistSongsResult>(`/api/playlists/${id}/songs`, {
-    method: 'POST',
-    body: JSON.stringify({ songIds })
-  });
-}
-
-export async function reorderPlaylistSongs(
-  id: number,
-  songIds: number[]
-): Promise<LibraryPlaylist> {
-  return requestJson<LibraryPlaylist>(`/api/playlists/${id}/songs`, {
-    method: 'PUT',
-    body: JSON.stringify({ songIds })
-  });
-}
-
-export async function removePlaylistSong(id: number, songId: number): Promise<LibraryPlaylist> {
-  return requestJson<LibraryPlaylist>(`/api/playlists/${id}/songs/${songId}`, { method: 'DELETE' });
-}
-
 // ---------------------------------------------------------------------------
 // Auth API
 // ---------------------------------------------------------------------------
-
-export type AuthRole = 'Admin' | 'Demo' | 'Member';
-
-export interface AuthMe {
-  id: string;
-  email: string;
-  role: AuthRole;
-  displayName: string | null;
-}
-
-export async function fetchCurrentUser(): Promise<AuthMe | null> {
-  const response = await fetch(`${API_PREFIX}/api/auth/me`, { cache: 'no-store' });
-  if (response.status === 401) return null;
-  await throwIfFailed('/api/auth/me', response);
-  return (await response.json()) as AuthMe;
-}
 
 /** Rename the signed-in account. Pass null to clear the name (UI falls back to the email). */
 export async function updateDisplayName(displayName: string | null): Promise<AuthMe> {
@@ -5233,6 +3606,95 @@ export async function updateDisplayName(displayName: string | null): Promise<Aut
     method: 'PATCH',
     body: JSON.stringify({ displayName })
   });
+}
+
+export type UpdateAccountPasswordResult =
+  | { ok: true; hasPassword: true; revokedOtherSessions: number }
+  | { ok: false; code: string; status: number };
+
+/** Set a first local password or rotate an existing one for the signed-in account. */
+export async function setAccountPassword(input: {
+  currentPassword?: string | null;
+  newPassword: string;
+  revokeOtherSessions?: boolean;
+}): Promise<UpdateAccountPasswordResult> {
+  const response = await fetch(`${API_PREFIX}/api/auth/password`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      currentPassword: input.currentPassword ?? null,
+      newPassword: input.newPassword,
+      revokeOtherSessions: input.revokeOtherSessions ?? false
+    }),
+    cache: 'no-store'
+  });
+  const body = (await response.json().catch(() => ({}))) as {
+    error?: string;
+    revokedOtherSessions?: number;
+  };
+  if (response.ok) {
+    return {
+      ok: true,
+      hasPassword: true,
+      revokedOtherSessions: body.revokedOtherSessions ?? 0
+    };
+  }
+  return {
+    ok: false,
+    code: body.error ?? 'password_update_failed',
+    status: response.status
+  };
+}
+
+export type RemoveAccountPasswordResult =
+  | { ok: true; hasPassword: false }
+  | { ok: false; code: string; status: number };
+
+/** Remove the signed-in account's local password (requires a passkey or configured email fallback). */
+export async function removeAccountPassword(
+  currentPassword: string
+): Promise<RemoveAccountPasswordResult> {
+  const response = await fetch(`${API_PREFIX}/api/auth/password`, {
+    method: 'DELETE',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ currentPassword: currentPassword || null }),
+    cache: 'no-store'
+  });
+  if (response.ok) {
+    return { ok: true, hasPassword: false };
+  }
+  const body = (await response.json().catch(() => ({}))) as { error?: string };
+  return {
+    ok: false,
+    code: body.error ?? 'password_remove_failed',
+    status: response.status
+  };
+}
+
+/** Whether the signed-in account asked to be deleted. `onlyAdmin`: no request is taken from them. */
+export interface DeletionRequestState {
+  requestedAtUtc: string | null;
+  onlyAdmin: boolean;
+}
+
+export async function fetchDeletionRequest(): Promise<DeletionRequestState> {
+  return requestJson<DeletionRequestState>('/api/auth/deletion-request');
+}
+
+/**
+ * Ask an administrator to delete the signed-in account. Asking again keeps the first date. `account`
+ * is the one the page shows: the server refuses when another tab has switched to a different one.
+ */
+export async function requestAccountDeletion(account: string): Promise<DeletionRequestState> {
+  return requestJson<DeletionRequestState>(deletionRequestPath(account), { method: 'POST' });
+}
+
+export async function withdrawDeletionRequest(account: string): Promise<DeletionRequestState> {
+  return requestJson<DeletionRequestState>(deletionRequestPath(account), { method: 'DELETE' });
+}
+
+function deletionRequestPath(account: string): string {
+  return `/api/auth/deletion-request?account=${encodeURIComponent(account)}`;
 }
 
 /** One signed-in account in this browser, as reported by the account switcher. */
@@ -5380,78 +3842,6 @@ export async function deletePasskey(id: string): Promise<void> {
 // Settings API
 // ---------------------------------------------------------------------------
 
-export interface SettingsPathsView {
-  sourceDirectory: string;
-  destinationDirectory: string;
-  fpcalcPath: string;
-}
-
-export interface SettingsProvidersView {
-  acoustId: boolean;
-  musicBrainzWeb: boolean;
-  spotifyApi: boolean;
-  tracker: boolean;
-  deezer: boolean;
-  appleMusic: boolean;
-}
-
-export interface SettingsSpotifyView {
-  oAuthRedirectBaseUrl: string;
-  scopes: string[];
-}
-
-export interface SettingsQualityGradingView {
-  enabled: boolean;
-  configured: boolean;
-}
-
-export interface SettingsLyricsTranscriptionView {
-  /** True when a transcription provider is configured on the server (the experimental feature is live). */
-  enabled: boolean;
-  /** Runtime toggle: the background sweep gives songs with no LRC AI-timed lyrics. */
-  autoSync?: boolean;
-  /** False until someone decides about {@link autoSync}; the app asks the admin once while it is. */
-  autoSyncChosen?: boolean;
-}
-
-export interface SettingsLyricsTranslationView {
-  /** True when the OpenRouter creds (QualityGrading) + a translation model are configured on the server. */
-  enabled: boolean;
-}
-
-export interface SettingsDownloadsView {
-  /** Deploy-time feature switch: wishlist downloads available at all (yt-dlp + a writable download dir). */
-  enabled: boolean;
-  /** Runtime toggle: auto-sweep Pending wishlist items in the background. Flippable from the UI. */
-  autoDownload: boolean;
-  /**
-   * Runtime toggle: queue the missing tracks of albums you already own part of. Rides the same
-   * downloader, so it only means anything when {@link enabled} is true.
-   */
-  albumCompletion: boolean;
-  /**
-   * Runtime toggle: once a download's library copy is verified, delete the staged copy so downloads
-   * stop being stored twice. Only means anything when {@link enabled} is true.
-   */
-  releaseStagedSources: boolean;
-  /**
-   * Runtime toggle: download a song's music video by itself when it is confident it is the song's own
-   * moving clip (right artist, title and length). Absent from a server that predates the setting.
-   */
-  autoDownloadMusicVideos?: boolean;
-}
-
-export interface SettingsResponse {
-  paths: SettingsPathsView;
-  providers: SettingsProvidersView;
-  spotify: SettingsSpotifyView;
-  qualityGrading: SettingsQualityGradingView;
-  lyricsTranscription: SettingsLyricsTranscriptionView;
-  lyricsTranslation?: SettingsLyricsTranslationView;
-  downloads: SettingsDownloadsView;
-  updatedAtUtc: string | null;
-}
-
 export interface SettingsUpdateRequest {
   providers?: Partial<SettingsProvidersView>;
   qualityGrading?: { enabled?: boolean };
@@ -5462,10 +3852,6 @@ export interface SettingsUpdateRequest {
     autoDownloadMusicVideos?: boolean;
   };
   lyricsTranscription?: { autoSync?: boolean };
-}
-
-export async function fetchSettings(): Promise<SettingsResponse> {
-  return requestJson<SettingsResponse>('/api/settings');
 }
 
 export async function updateSettings(update: SettingsUpdateRequest): Promise<void> {
@@ -5895,39 +4281,6 @@ export async function dismissAlbumDuplicates(
   });
 }
 
-/** How many suggestions the Inbox's two name queues hold. */
-export interface InboxNameCounts {
-  /** Artist names: variant-spelling clusters plus combined credits. */
-  artists: number;
-  /** Album names: split albums plus duplicate-name pairs. */
-  albums: number;
-}
-
-/**
- * The Artist names and Album names counts, without their reports. For the shell's badges, which
- * show two numbers on every page: each of the three reports behind them makes the server walk the
- * whole library, and this counts all three from one walk.
- */
-export async function fetchInboxNameCounts(): Promise<InboxNameCounts> {
-  return requestJson<InboxNameCounts>('/api/inbox/name-counts');
-}
-
-/** How many items the Inbox's two server-counted decision queues hold. */
-export interface InboxDecisionCounts {
-  /** Duplicate tracks: active duplicate groups. */
-  dupes: number;
-  /** AI flagged: latest grades with Wrong or Questionable verdict. */
-  ai: number;
-}
-
-/**
- * The Duplicate tracks and AI flagged counts, without loading the duplicate report or quality
- * overview. Used by the shell's nav badges on every page load.
- */
-export async function fetchInboxDecisionCounts(): Promise<InboxDecisionCounts> {
-  return requestJson<InboxDecisionCounts>('/api/inbox/decision-counts');
-}
-
 // ── Dedup action history (merges / splits / heals, with revert) ────────────────
 
 export interface DedupAction {
@@ -6254,22 +4607,6 @@ export interface QualityGradeResult {
   gradedAtUtc?: string | null;
 }
 
-export interface QualityProgress {
-  active: boolean;
-  aiGradingConfigured?: boolean;
-  aiGradingEnabled?: boolean;
-  lastError?: { code: string; message: string; atUtc: string } | null;
-  runId?: string;
-  total?: number;
-  processed?: number;
-  graded?: number;
-  skipped?: number;
-  failed?: number;
-  isComplete?: boolean;
-  startedAt?: string;
-  completedAt?: string | null;
-}
-
 export async function fetchQualityOverview(signal?: AbortSignal): Promise<QualityOverview> {
   return requestJson<QualityOverview>('/api/quality/overview', { signal });
 }
@@ -6308,10 +4645,6 @@ export async function gradeOutdatedSongs(): Promise<{ enqueued: number }> {
 
 export async function gradeAllSongs(): Promise<{ enqueued: number }> {
   return requestJson<{ enqueued: number }>('/api/quality/grade-all', { method: 'POST' });
-}
-
-export async function fetchQualityProgress(signal?: AbortSignal): Promise<QualityProgress> {
-  return requestJson<QualityProgress>('/api/quality/progress', { signal });
 }
 
 export async function getBackgroundWork(signal?: AbortSignal): Promise<BackgroundWorkSummary> {
@@ -7051,6 +5384,18 @@ export async function testListenBrainzConnection(payload?: {
 
 export async function disconnectListenBrainz(): Promise<ScrobblingStatusResponse> {
   return requestJson<ScrobblingStatusResponse>('/api/scrobbling/listenbrainz', {
+    method: 'DELETE'
+  });
+}
+
+export async function retryFailedScrobbles(): Promise<ScrobblingStatusResponse> {
+  return requestJson<ScrobblingStatusResponse>('/api/scrobbling/queue/retry', {
+    method: 'POST'
+  });
+}
+
+export async function clearFailedScrobbles(): Promise<ScrobblingStatusResponse> {
+  return requestJson<ScrobblingStatusResponse>('/api/scrobbling/queue/failed', {
     method: 'DELETE'
   });
 }

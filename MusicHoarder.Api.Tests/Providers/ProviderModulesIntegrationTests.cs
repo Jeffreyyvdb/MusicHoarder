@@ -16,6 +16,7 @@ using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.Spotify;
+using MusicHoarder.Api.Tests.Artwork;
 using MusicHoarder.Api.Tests.CleanEdits;
 
 namespace MusicHoarder.Api.Tests.Providers;
@@ -220,6 +221,7 @@ public class ProviderModulesIntegrationTests
                 EnableArtistImages = true,
             }),
             registry,
+            new EveryArtistName(),
             NullLogger<ArtistImageService>.Instance);
 
         // 1. Reorder Deezer ahead of Spotify -> Deezer is tried first and persisted.

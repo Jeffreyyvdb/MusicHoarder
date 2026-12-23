@@ -35,7 +35,7 @@ public interface IWebAuthnService
 
     Task<IReadOnlyList<WebAuthnCredentialView>> ListCredentialsAsync(Guid userId, CancellationToken ct);
 
-    Task<bool> DeleteCredentialAsync(Guid userId, Guid credentialId, CancellationToken ct);
+    Task<DeletePasskeyResult> DeleteCredentialAsync(Guid userId, Guid credentialId, CancellationToken ct);
 
     /// <summary>
     /// What the browser's WebAuthn Signal API needs to bring a password manager in line with the
@@ -57,6 +57,8 @@ public sealed record PasskeySignalInfo(
     string Name,
     string DisplayName,
     IReadOnlyList<string>? CredentialIds);
+
+public enum DeletePasskeyResult { Removed, NotFound, LastSignInMethod }
 
 /// <summary>How a passkey sign-in ended.</summary>
 public enum PasskeySignInFailure
@@ -106,17 +108,20 @@ public sealed class WebAuthnService : IWebAuthnService
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly IFido2 _fido2;
     private readonly IOptionsMonitor<AuthOptions> _authOptions;
+    private readonly IMagicLinkSender _magicLinkSender;
     private readonly ILogger<WebAuthnService> _logger;
 
     public WebAuthnService(
         IServiceScopeFactory scopeFactory,
         IFido2 fido2,
         IOptionsMonitor<AuthOptions> authOptions,
+        IMagicLinkSender magicLinkSender,
         ILogger<WebAuthnService> logger)
     {
         _scopeFactory = scopeFactory;
         _fido2 = fido2;
         _authOptions = authOptions;
+        _magicLinkSender = magicLinkSender;
         _logger = logger;
     }
 
@@ -333,19 +338,28 @@ public sealed class WebAuthnService : IWebAuthnService
         return rows.Select(ToView).ToList();
     }
 
-    public async Task<bool> DeleteCredentialAsync(Guid userId, Guid credentialId, CancellationToken ct)
+    public async Task<DeletePasskeyResult> DeleteCredentialAsync(Guid userId, Guid credentialId, CancellationToken ct)
     {
         using var scope = _scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
 
-        var credential = await db.WebAuthnCredentials
-            .FirstOrDefaultAsync(c => c.Id == credentialId && c.UserId == userId, ct)
-            .ConfigureAwait(false);
-        if (credential is null) return false;
+        return await db.WithUserLockedAsync(userId, async () =>
+        {
+            var credential = await db.WebAuthnCredentials
+                .FirstOrDefaultAsync(c => c.Id == credentialId && c.UserId == userId, ct)
+                .ConfigureAwait(false);
+            if (credential is null) return DeletePasskeyResult.NotFound;
 
-        db.WebAuthnCredentials.Remove(credential);
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
-        return true;
+            // Without email delivery, the last passkey of an account with no password is the only way in.
+            if (_magicLinkSender.IsConsoleFallback
+                && !await db.WebAuthnCredentials.AnyAsync(c => c.UserId == userId && c.Id != credentialId, ct).ConfigureAwait(false)
+                && !await db.Users.AnyAsync(u => u.Id == userId && u.PasswordHash != null && u.PasswordHash != "", ct).ConfigureAwait(false))
+                return DeletePasskeyResult.LastSignInMethod;
+
+            db.WebAuthnCredentials.Remove(credential);
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            return DeletePasskeyResult.Removed;
+        }, ct).ConfigureAwait(false);
     }
 
     private static WebAuthnCredentialView ToView(WebAuthnCredential c) =>

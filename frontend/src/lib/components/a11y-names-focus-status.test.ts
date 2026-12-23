@@ -11,6 +11,8 @@ import type {
   ProviderCategoryDto
 } from '#lib/api-client.ts';
 import { formatCount } from '#lib/formatters.ts';
+import { repeatModeAnnouncement } from '#lib/announcements.ts';
+import type { RepeatMode } from '#lib/stores/player.svelte.ts';
 import DirectoryTreeRow from './directories/DirectoryTreeRow.svelte';
 import { FavouriteButton } from './ui/favourite-button/index.ts';
 import VideoControlBar from './file-browser/VideoControlBar.svelte';
@@ -39,9 +41,17 @@ const mockState = {
   duration: 210,
   volume: 0.75,
   isPlaying: true,
+  previewSong: null as { id: number; streamUrl: string } | null,
+  previewStatus: 'idle' as 'idle' | 'loading' | 'playing' | 'error',
   isPanelMounted: false,
   isMiniPlayerDismissed: false,
   isCurrentSongLiked: false,
+  shuffle: false,
+  shuffleAvailable: true,
+  repeat: 'off' as RepeatMode,
+  repeatAvailable: true,
+  speedAdjustable: false,
+  playbackRate: 1,
   playbackStatus: 'playing' as
     | 'playing'
     | 'paused'
@@ -50,6 +60,18 @@ const mockState = {
     | 'reconnecting'
     | 'failed'
 };
+
+vi.mock('#lib/stores/inbox-preview.svelte.ts', () => ({
+  inboxPreviewStore: {
+    get currentSong() {
+      return mockState.previewSong;
+    },
+    get status() {
+      return mockState.previewStatus;
+    },
+    errorMessage: null
+  }
+}));
 
 vi.mock('$app/navigation', () => ({
   goto: vi.fn()
@@ -106,9 +128,29 @@ vi.mock('#lib/stores/player.svelte.ts', () => ({
     get trackStep() {
       return 0;
     },
+    get shuffle() {
+      return mockState.shuffle;
+    },
+    get shuffleAvailable() {
+      return mockState.shuffleAvailable;
+    },
+    get repeat() {
+      return mockState.repeat;
+    },
+    get repeatAvailable() {
+      return mockState.repeatAvailable;
+    },
+    get speedAdjustable() {
+      return mockState.speedAdjustable;
+    },
+    get playbackRate() {
+      return mockState.playbackRate;
+    },
     togglePlay: vi.fn(),
     playNext: vi.fn(),
     playPrevious: vi.fn(),
+    toggleShuffle: vi.fn(),
+    cycleRepeat: vi.fn(),
     seek: vi.fn(),
     setVolume: vi.fn(),
     toggleMute: vi.fn(),
@@ -158,6 +200,8 @@ vi.mock('#lib/stores/songs.svelte.ts', () => ({
 }));
 
 const { default: MiniPlayer } = await import('./MiniPlayer.svelte');
+const { default: SongTransport } = await import('./file-browser/SongTransport.svelte');
+const { default: InboxPreviewButton } = await import('./v2/inbox/InboxPreviewButton.svelte');
 const { default: ProviderModulesPanel } = await import('./settings/ProviderModulesPanel.svelte');
 const { default: LibraryArtistDetailV2 } = await import('./v2/LibraryArtistDetailV2.svelte');
 
@@ -783,6 +827,99 @@ describe('Toggle primitives and binary controls ARIA name/state contract', () =>
     expect(followingBtn).not.toBeNull();
     expect(followingBtn![0]).not.toContain('aria-pressed');
     expect(followingBtn![0]).toContain("current={following ? 'Following' : 'Follow'}");
+  });
+
+  it.each([
+    { mode: 'off' as RepeatMode, expectedLabel: 'Repeat off', expectActiveAttr: false },
+    { mode: 'all' as RepeatMode, expectedLabel: 'Repeat all', expectActiveAttr: true },
+    { mode: 'one' as RepeatMode, expectedLabel: 'Repeat one', expectActiveAttr: true }
+  ])(
+    'SongTransport repeat button omits aria-pressed and exposes "$expectedLabel" for mode "$mode"',
+    ({ mode, expectedLabel, expectActiveAttr }) => {
+      mockState.repeat = mode;
+      mockState.repeatAvailable = true;
+      mockState.shuffle = false;
+      mockState.shuffleAvailable = true;
+
+      expect(repeatModeAnnouncement(mode)).toBe(expectedLabel);
+
+      const { body } = render(SongTransport, {
+        props: {
+          isActive: true,
+          isPlaying: true,
+          fallbackDuration: 210,
+          onPlayToggle: vi.fn(),
+          shuffle: true
+        }
+      });
+
+      const repeatBtn = body.match(
+        new RegExp(`<button\\b[^>]*aria-label="${expectedLabel}"[^>]*>`)
+      );
+      expect(repeatBtn).not.toBeNull();
+      expect(repeatBtn![0]).not.toContain('aria-pressed');
+      expect(repeatBtn![0]).toContain(`title="${expectedLabel}"`);
+      if (expectActiveAttr) {
+        expect(repeatBtn![0]).toContain('data-active=""');
+      } else {
+        expect(repeatBtn![0]).not.toContain('data-active=');
+      }
+
+      // Shuffle remains a binary toggle button with static aria-label="Shuffle" and aria-pressed.
+      const shuffleBtn = body.match(/<button\b[^>]*aria-label="Shuffle"[^>]*>/);
+      expect(shuffleBtn).not.toBeNull();
+      expect(shuffleBtn![0]).toContain('aria-pressed="false"');
+    }
+  );
+
+  it('SongTransport announces repeat mode changes politely via liveAnnouncer on playback-repeat channel', () => {
+    const source = readFileSync(
+      resolve(import.meta.dirname, 'file-browser/SongTransport.svelte'),
+      'utf8'
+    );
+    expect(source).toContain('playerStore.cycleRepeat()');
+    expect(source).toContain('liveAnnouncer.announce(repeatModeAnnouncement(playerStore.repeat)');
+    expect(source).toContain("channel: 'playback-repeat'");
+  });
+
+  it('InboxPreviewButton omits aria-pressed and aligns dynamic Preview/Pause aria-label with visible text (SC 2.5.3)', () => {
+    const song = {
+      id: 99,
+      title: 'Night Drive',
+      artist: 'The Neon Echoes',
+      album: 'Night Tapes',
+      streamUrl: '/api/songs/99/stream'
+    };
+
+    mockState.previewSong = null;
+    mockState.previewStatus = 'idle';
+    const stoppedBody = render(InboxPreviewButton, { props: { song } }).body;
+    const stoppedBtn = stoppedBody.match(
+      /<button\b([^>]*)aria-label="([^"]+)"([^>]*)>([\s\S]*?)<\/button>/
+    );
+    expect(stoppedBtn).not.toBeNull();
+    const [, stoppedBefore, stoppedLabel, stoppedAfter, stoppedInner] = stoppedBtn!;
+    const stoppedAttrs = `${stoppedBefore} ${stoppedAfter}`;
+    const stoppedVisible = textFromHtml(stoppedInner);
+    expect(stoppedAttrs).not.toContain('aria-pressed');
+    expect(stoppedVisible).toBe('Preview');
+    expect(stoppedLabel).toBe('Preview Night Drive');
+    expect(stoppedLabel.toLowerCase().startsWith(stoppedVisible.toLowerCase())).toBe(true);
+
+    mockState.previewSong = song;
+    mockState.previewStatus = 'playing';
+    const playingBody = render(InboxPreviewButton, { props: { song } }).body;
+    const playingBtn = playingBody.match(
+      /<button\b([^>]*)aria-label="([^"]+)"([^>]*)>([\s\S]*?)<\/button>/
+    );
+    expect(playingBtn).not.toBeNull();
+    const [, playingBefore, playingLabel, playingAfter, playingInner] = playingBtn!;
+    const playingAttrs = `${playingBefore} ${playingAfter}`;
+    const playingVisible = textFromHtml(playingInner);
+    expect(playingAttrs).not.toContain('aria-pressed');
+    expect(playingVisible).toBe('Pause');
+    expect(playingLabel).toBe('Pause preview of Night Drive');
+    expect(playingLabel.toLowerCase().startsWith(playingVisible.toLowerCase())).toBe(true);
   });
 });
 

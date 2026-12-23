@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace MusicHoarder.Api.Persistence.Migrations;
 
 [DbContext(typeof(MusicHoarderDbContext))]
-[Migration("20261223164750_AddUpgradeRequestGoal")]
-partial class _20261223164750_AddUpgradeRequestGoal
+[Migration("20261223224410_AddUpgradeRequestGoal")]
+partial class _20261223224410_AddUpgradeRequestGoal
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -168,6 +168,9 @@ partial class _20261223164750_AddUpgradeRequestGoal
                     .HasDefaultValue(0);
 
                 b.Property<DateTime>("CreatedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<DateTime?>("DeletionRequestedAtUtc")
                     .HasColumnType("timestamp with time zone");
 
                 b.Property<string>("DisplayName")
@@ -2478,6 +2481,15 @@ partial class _20261223164750_AddUpgradeRequestGoal
                 b.Property<string>("NormalizedArtistKey")
                     .HasColumnType("text");
 
+                b.Property<string>("NormalizedDestinationFileName")
+                    .HasColumnType("text");
+
+                b.Property<string>("NormalizedFileName")
+                    .HasColumnType("text");
+
+                b.Property<string>("NormalizedTitleKey")
+                    .HasColumnType("text");
+
                 b.Property<string>("OriginalAlbum")
                     .HasColumnType("text");
 
@@ -2721,6 +2733,13 @@ partial class _20261223164750_AddUpgradeRequestGoal
 
                 b.HasIndex("OwnerUserId", "DeletedAtUtc", "NormalizedArtistKey");
 
+                b.HasIndex("OwnerUserId", "DeletedAtUtc", "NormalizedDestinationFileName")
+                    .HasFilter("\"NormalizedDestinationFileName\" IS NOT NULL");
+
+                b.HasIndex("OwnerUserId", "DeletedAtUtc", "NormalizedFileName");
+
+                b.HasIndex("OwnerUserId", "DeletedAtUtc", "NormalizedTitleKey");
+
                 b.HasIndex("DeletedAtUtc", "EnrichmentStatus", "LibraryBuildStatus", "Id");
 
                 b.HasIndex("DeletedAtUtc", "AlbumArtist", "Album", "Year", "Id");
@@ -2744,6 +2763,11 @@ partial class _20261223164750_AddUpgradeRequestGoal
 
                 b.HasIndex(new[] { "OwnerUserId", "EnrichedAtUtc", "IndexedAtUtc" }, "IX_Songs_Activity_NeedsReview")
                     .HasFilter("\"DeletedAtUtc\" IS NULL AND \"EnrichmentStatus\" = 2");
+
+                var index2 = b.HasIndex(new[] { "OwnerUserId", "SourcePath" }, "IX_Songs_OwnerUserId_SourcePath_Active_Prefix")
+                    .HasFilter("\"DeletedAtUtc\" IS NULL");
+
+                NpgsqlIndexBuilderExtensions.HasOperators(index2, new[] { null, "text_pattern_ops" });
 
                 b.ToTable("Songs");
             });

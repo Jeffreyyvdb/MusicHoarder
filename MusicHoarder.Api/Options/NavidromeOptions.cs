@@ -40,6 +40,10 @@ public class NavidromeOptions
     [Range(1, 100)]
     public int SearchLimit { get; set; } = 25;
 
+    /// <summary>Max concurrent <c>search3</c> requests during a full like reconcile sweep.</summary>
+    [Range(1, 32)]
+    public int SearchConcurrency { get; set; } = 6;
+
     /// <summary>Duration tolerance for the fuzzy (artist+title+duration) match rung.</summary>
     [Range(0, 30)]
     public int FuzzyDurationToleranceSeconds { get; set; } = 8;

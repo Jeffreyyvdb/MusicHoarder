@@ -310,8 +310,8 @@ describe('caller busy migrations and focus return contracts', () => {
     expect(source).toContain('{@render card(release, artist.name, section.title)}');
   });
 
-  it('AccountSection push notifications SwitchRow uses busy={pushWorking} without redundant disabled', () => {
-    const source = readSrc('lib/components/settings/AccountSection.svelte');
+  it('PreferencesSection push notifications SwitchRow uses busy={pushWorking} without redundant disabled', () => {
+    const source = readSrc('lib/components/settings/PreferencesSection.svelte');
 
     expect(source).toContain('busy={pushWorking}');
     expect(source).not.toContain('disabled={pushWorking}');

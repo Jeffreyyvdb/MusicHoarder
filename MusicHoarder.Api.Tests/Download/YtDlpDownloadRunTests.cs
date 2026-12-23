@@ -34,7 +34,7 @@ public sealed class YtDlpDownloadRunTests : IDisposable
         Assert.True(File.Exists(result.FilePath));
         var calls = Calls();
         Assert.Equal(2, calls.Length);
-        Assert.Contains("ytsearch5:Kid Cudi Make Her Say", calls[0]);
+        Assert.Contains("ytsearch10:Kid Cudi Make Her Say", calls[0]);
         Assert.EndsWith("https://www.youtube.com/watch?v=N4yOHlNKcxs", calls[1]);
     }
 

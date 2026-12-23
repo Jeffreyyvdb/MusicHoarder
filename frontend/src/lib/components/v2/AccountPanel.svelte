@@ -63,6 +63,7 @@
   import { avatar } from '#lib/components/v2/AccountAvatar.svelte';
   import { hardwareMode } from '#lib/hardware/hardware-mode.svelte.ts';
   import { looping } from '#lib/looping.svelte.ts';
+  import { offersMusicSources } from '#lib/native/ios-limits.ts';
 
   // The account panel: who you are, the other accounts this browser remembers, the
   // appearance override, the admin's storage and folder status, the version, and sign out. One
@@ -290,13 +291,15 @@
               {/if}
             {/snippet}
           </GroupedList.Row>
-          <GroupedList.Row
-            href="/add"
-            onclick={close}
-            icon={Download}
-            label="Add & Sources"
-            chevron
-          />
+          {#if offersMusicSources()}
+            <GroupedList.Row
+              href="/add"
+              onclick={close}
+              icon={Download}
+              label="Add & Sources"
+              chevron
+            />
+          {/if}
           <GroupedList.Row
             href="/manage"
             onclick={close}
@@ -610,7 +613,7 @@
           {@render storageBar('h-1.5')}
         {/if}
       </DropdownMenu.Item>
-      {#if folders.length}
+      {#if folders.length && offersMusicSources()}
         <DropdownMenu.Item>
           {#snippet child({ props })}
             <a

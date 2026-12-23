@@ -7,7 +7,8 @@
  * The Now Playing widget needs nothing from this file: the device's player feeds it.
  */
 
-import { coverThumbUrl, type AlbumSummary, type ApiSong } from '#lib/api-client.ts';
+import { coverThumbUrl } from '#lib/media-urls.ts';
+import type { AlbumSummary, ApiSong } from '#lib/api/songs.ts';
 import { albumHref, lastPlayedAlbums } from '#lib/library/last-played.ts';
 import { appPathname, nativePlugin } from './shell.ts';
 

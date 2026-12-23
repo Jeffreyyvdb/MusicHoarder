@@ -5,11 +5,13 @@ import {
   MessageCircle,
   Music2,
   ScanLine,
+  Settings,
   Workflow
 } from '@lucide/svelte';
 import { canRequestMusic, isAdmin, isDemo } from '#lib/auth/capabilities.ts';
 import type { SessionUser } from '#lib/auth/session-types.ts';
 import type { EmptyStateAction } from '#lib/components/ui/empty-state/index.ts';
+import { offersChats, offersMusicSources } from '#lib/native/ios-limits.ts';
 
 export type EmptyLibrarySurface = 'overview' | 'tracks' | 'albums' | 'artists';
 
@@ -55,6 +57,15 @@ export function emptyLibraryState(
 ): EmptyLibraryCopy {
   const title = SURFACE_TITLES[surface];
 
+  if (isDemo(user) && !offersMusicSources()) {
+    return {
+      title,
+      hint: 'This demo account is read-only. Open Pipeline to see how MusicHoarder works.',
+      action: { label: 'Open Pipeline', icon: Workflow, variant: 'default', href: '/pipeline' },
+      secondaryActions: []
+    };
+  }
+
   if (isDemo(user)) {
     return {
       title,
@@ -90,6 +101,15 @@ export function emptyLibraryState(
           variant: 'default',
           href: '/pipeline'
         };
+
+    if (!offersMusicSources()) {
+      return {
+        title,
+        hint: 'Scan your source folders to build your library.',
+        action,
+        secondaryActions: []
+      };
+    }
 
     const secondaryActions: EmptyStateAction[] = [
       {
@@ -143,6 +163,15 @@ export function emptyLibraryState(
             }
           ]
         : []
+    };
+  }
+
+  if (!offersChats()) {
+    return {
+      title,
+      hint: 'The library owner has not shared any tracks with you yet. Songs they share with you show up here.',
+      action: { label: 'Open Settings', icon: Settings, variant: 'default', href: '/settings' },
+      secondaryActions: []
     };
   }
 

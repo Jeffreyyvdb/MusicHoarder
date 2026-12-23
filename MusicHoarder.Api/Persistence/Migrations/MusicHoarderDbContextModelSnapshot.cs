@@ -17,7 +17,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261223164750_AddUpgradeRequestGoal";
+    public override string LastMigrationId => "20261223224410_AddUpgradeRequestGoal";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -170,6 +170,9 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                     .HasDefaultValue(0);
 
                 b.Property<DateTime>("CreatedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<DateTime?>("DeletionRequestedAtUtc")
                     .HasColumnType("timestamp with time zone");
 
                 b.Property<string>("DisplayName")
@@ -2480,6 +2483,15 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("NormalizedArtistKey")
                     .HasColumnType("text");
 
+                b.Property<string>("NormalizedDestinationFileName")
+                    .HasColumnType("text");
+
+                b.Property<string>("NormalizedFileName")
+                    .HasColumnType("text");
+
+                b.Property<string>("NormalizedTitleKey")
+                    .HasColumnType("text");
+
                 b.Property<string>("OriginalAlbum")
                     .HasColumnType("text");
 
@@ -2723,6 +2735,13 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("OwnerUserId", "DeletedAtUtc", "NormalizedArtistKey");
 
+                b.HasIndex("OwnerUserId", "DeletedAtUtc", "NormalizedDestinationFileName")
+                    .HasFilter("\"NormalizedDestinationFileName\" IS NOT NULL");
+
+                b.HasIndex("OwnerUserId", "DeletedAtUtc", "NormalizedFileName");
+
+                b.HasIndex("OwnerUserId", "DeletedAtUtc", "NormalizedTitleKey");
+
                 b.HasIndex("DeletedAtUtc", "EnrichmentStatus", "LibraryBuildStatus", "Id");
 
                 b.HasIndex("DeletedAtUtc", "AlbumArtist", "Album", "Year", "Id");
@@ -2746,6 +2765,11 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex(new[] { "OwnerUserId", "EnrichedAtUtc", "IndexedAtUtc" }, "IX_Songs_Activity_NeedsReview")
                     .HasFilter("\"DeletedAtUtc\" IS NULL AND \"EnrichmentStatus\" = 2");
+
+                var index2 = b.HasIndex(new[] { "OwnerUserId", "SourcePath" }, "IX_Songs_OwnerUserId_SourcePath_Active_Prefix")
+                    .HasFilter("\"DeletedAtUtc\" IS NULL");
+
+                NpgsqlIndexBuilderExtensions.HasOperators(index2, new[] { null, "text_pattern_ops" });
 
                 b.ToTable("Songs");
             });

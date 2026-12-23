@@ -10,9 +10,61 @@ import { playerStore } from './player.svelte.ts';
 import { playlistsStore } from './playlists.svelte.ts';
 import { songsStore } from './songs.svelte.ts';
 
+const STRUCTURAL_SAVE_DELAY_MS = 350;
+const LIKE_SAVE_IDLE_MS = 5_000;
+const MEDIA_SYNC_DELAY_MS = 500;
+
 let account = $state.raw<SessionUser | null>(null);
 let switching = $state(false);
 let syncError = $state(false);
+let pendingStructuralTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingLikeSave: { user: SessionUser; timer: ReturnType<typeof setTimeout> } | null = null;
+
+function clearPendingStructuralSave() {
+  if (!pendingStructuralTimer) return;
+  clearTimeout(pendingStructuralTimer);
+  pendingStructuralTimer = null;
+}
+
+function scheduleStructuralSave(user: SessionUser) {
+  clearPendingStructuralSave();
+  pendingStructuralTimer = setTimeout(() => {
+    pendingStructuralTimer = null;
+    if (account !== user || switching) return;
+    clearPendingLikeSave();
+    void save(user).catch(() => {
+      syncError = true;
+    });
+  }, STRUCTURAL_SAVE_DELAY_MS);
+}
+
+function clearPendingLikeSave() {
+  if (!pendingLikeSave) return;
+  clearTimeout(pendingLikeSave.timer);
+  pendingLikeSave = null;
+}
+
+function scheduleLikeSave(user: SessionUser) {
+  clearPendingLikeSave();
+  const timer = setTimeout(() => {
+    pendingLikeSave = null;
+    if (account !== user || switching) return;
+    void save(user).catch(() => {
+      syncError = true;
+    });
+  }, LIKE_SAVE_IDLE_MS);
+  pendingLikeSave = { user, timer };
+}
+
+function flushPendingLikeSave() {
+  if (!pendingLikeSave) return;
+  const { user } = pendingLikeSave;
+  clearPendingLikeSave();
+  if (account !== user || switching) return;
+  void save(user).catch(() => {
+    syncError = true;
+  });
+}
 
 function key(user: SessionUser, name: string) {
   return `mh:offline:${user.id}:${name}`;
@@ -56,7 +108,15 @@ async function switchMode(enabled: boolean, manual = true) {
     }
     const user = account;
     if (!user) return;
+    clearPendingStructuralSave();
+    clearPendingLikeSave();
     playerStore.saveForHandoff();
+    if (manual && navigator.onLine) {
+      await songsStore.ensureDetailAlbums();
+    } else {
+      void songsStore.ensureDetailAlbums();
+    }
+    if (account !== user) return;
     if (!(await save(user, true)) && manual) {
       toast.error('Wait for your library to finish syncing, then try again.');
       return;
@@ -77,7 +137,12 @@ async function switchMode(enabled: boolean, manual = true) {
 export function watchOfflineLibrary(user: SessionUser) {
   if (!offlineStore.supported || offlineStore.bundled) return;
   let disposed = false;
+  let hadEnabledMedia = false;
+  let lastSeenLikesRevision = untrack(() => songsStore.confirmedLikesRevision);
   const goOffline = () => void switchMode(true, false);
+  const onVisibilityChange = () => {
+    if (document.visibilityState === 'hidden' || document.hidden) flushPendingLikeSave();
+  };
   void downloadsStore.open(user.id).then(() => {
     if (disposed) return;
     if (location.hash === '#mh-reconnected') {
@@ -90,35 +155,47 @@ export function watchOfflineLibrary(user: SessionUser) {
     });
     account = user;
     songsStore.ensureLoaded();
-    songsStore.ensureDetailAlbums();
     playlistsStore.revalidate();
     window.addEventListener('offline', goOffline);
+    window.addEventListener('pagehide', flushPendingLikeSave);
+    document.addEventListener('visibilitychange', onVisibilityChange);
     if (!navigator.onLine || preference(user, 'forced')) goOffline();
   });
 
   $effect(() => {
-    if (account !== user || !songsStore.loaded || !playlistsStore.hasLoaded || switching) return;
-    // Subscribe to list replacements, confirmed likes and playlist edits. Do the heavy serialization
-    // once after a burst. Position ticks and download progress never rewrite the catalog.
-    void songsStore.snapshot;
+    if (account !== user || !songsStore.loaded || !playlistsStore.hasLoaded) return;
+    // Subscribe to structural catalog replacements, preferences and playlist edits. Do the heavy
+    // serialization once after a burst. Confirmed likes coalesce on a longer idle window below.
+    void songsStore.catalogSnapshot;
     void offlineStore.preferences;
     for (const list of playlistsStore.playlists) void list.songIds;
-    const timer = setTimeout(() => {
-      void save(user).catch(() => {
-        syncError = true;
-      });
-    }, 350);
-    return () => clearTimeout(timer);
+    if (untrack(() => switching)) return;
+    scheduleStructuralSave(user);
+    return () => clearPendingStructuralSave();
+  });
+  $effect(() => {
+    const rev = songsStore.confirmedLikesRevision;
+    if (account !== user || !songsStore.loaded || !playlistsStore.hasLoaded) {
+      lastSeenLikesRevision = rev;
+      return;
+    }
+    if (rev === lastSeenLikesRevision) return;
+    lastSeenLikesRevision = rev;
+    scheduleLikeSave(user);
   });
   $effect(() => {
     if (account !== user || !hasMethod('Downloads', 'syncOfflineMedia')) return;
     const prefs = offlineStore.preferences;
-    void downloadsStore.library;
+    void downloadsStore.readyRevision;
+    const enabled = prefs.lyrics || prefs.videos;
+    if (!enabled && !hadEnabledMedia) return;
+    if (enabled) hadEnabledMedia = true;
     const timer = setTimeout(() => {
+      if (!enabled) hadEnabledMedia = false;
       void downloadsPlugin()
         ?.call('syncOfflineMedia', { owner: location.origin + '|' + user.id, ...prefs })
         .catch(() => toast.error('Couldn’t sync offline media'));
-    }, 500);
+    }, MEDIA_SYNC_DELAY_MS);
     return () => clearTimeout(timer);
   });
   $effect(() => {
@@ -139,7 +216,11 @@ export function watchOfflineLibrary(user: SessionUser) {
   });
   return () => {
     disposed = true;
+    clearPendingStructuralSave();
+    clearPendingLikeSave();
     window.removeEventListener('offline', goOffline);
+    window.removeEventListener('pagehide', flushPendingLikeSave);
+    document.removeEventListener('visibilitychange', onVisibilityChange);
     untrack(() => {
       if (account === user) account = null;
     });

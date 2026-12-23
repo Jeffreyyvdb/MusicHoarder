@@ -10,7 +10,7 @@
     type ProgressSnapshot
   } from '#lib/api-client.ts';
   import DirectoryTreeRow from '#lib/components/directories/DirectoryTreeRow.svelte';
-  import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+  import LazyDropdownMenu from '#lib/components/ui/dropdown-menu/LazyDropdownMenu.svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { SearchField } from '#lib/components/ui/search-field/index.ts';
@@ -378,30 +378,30 @@
             Live
           </span>
         {/if}
-        <DropdownMenu.Root>
-          <DropdownMenu.Trigger>
-            {#snippet child({ props })}
-              <Button
-                {...props}
-                variant="gray"
-                class="rounded-full"
-                title="Sort folders"
-                aria-label={`Sort folders: ${sortLabel}`}
-              >
-                <ArrowUpDown aria-hidden="true" />
-                <span class="hidden md:inline">{sortLabel}</span>
-              </Button>
-            {/snippet}
-          </DropdownMenu.Trigger>
-          <DropdownMenu.Content align="end" class="min-w-52">
-            <DropdownMenu.Label>Sort by</DropdownMenu.Label>
-            <DropdownMenu.RadioGroup bind:value={sort}>
-              {#each SORTS as s (s.id)}
-                <DropdownMenu.RadioItem value={s.id}>{s.label}</DropdownMenu.RadioItem>
-              {/each}
-            </DropdownMenu.RadioGroup>
-          </DropdownMenu.Content>
-        </DropdownMenu.Root>
+        <LazyDropdownMenu>
+          {#snippet trigger({ props })}
+            <Button
+              {...props}
+              variant="gray"
+              class="rounded-full"
+              title="Sort folders"
+              aria-label={`Sort folders: ${sortLabel}`}
+            >
+              <ArrowUpDown aria-hidden="true" />
+              <span class="hidden md:inline">{sortLabel}</span>
+            </Button>
+          {/snippet}
+          {#snippet content(DropdownMenu)}
+            <DropdownMenu.Content align="end" class="min-w-52">
+              <DropdownMenu.Label>Sort by</DropdownMenu.Label>
+              <DropdownMenu.RadioGroup bind:value={sort}>
+                {#each SORTS as s (s.id)}
+                  <DropdownMenu.RadioItem value={s.id}>{s.label}</DropdownMenu.RadioItem>
+                {/each}
+              </DropdownMenu.RadioGroup>
+            </DropdownMenu.Content>
+          {/snippet}
+        </LazyDropdownMenu>
       {/snippet}
       {#snippet search()}
         <SearchField bind:value={query} label="Filter folders" />

@@ -42,13 +42,10 @@ vi.mock('#lib/stores/songs.svelte.ts', () => ({
     }
   }
 }));
-vi.mock('#lib/api-client.ts', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('#lib/api-client.ts')>();
+vi.mock('#lib/api/playback-sync.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('#lib/api/playback-sync.ts')>();
   return {
     ...actual,
-    fetchRadio: vi.fn(async () => []),
-    reportSongPlayed: api.reportSongPlayed,
-    resolveCatalogFullSong: api.resolveCatalogFullSong,
     fetchPlayback: api.fetchPlayback,
     reportPlaybackState: api.reportPlaybackState,
     sendPlaybackCommand: api.sendPlaybackCommand,
@@ -59,6 +56,15 @@ vi.mock('#lib/api-client.ts', async (importOriginal) => {
         api.handlers = null;
       };
     }
+  };
+});
+vi.mock('#lib/api-client.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('#lib/api-client.ts')>();
+  return {
+    ...actual,
+    fetchRadio: vi.fn(async () => []),
+    reportSongPlayed: api.reportSongPlayed,
+    resolveCatalogFullSong: api.resolveCatalogFullSong
   };
 });
 

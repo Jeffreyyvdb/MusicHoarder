@@ -360,6 +360,28 @@ internal static partial class MusicVideoCandidateRanker
     private static partial Regex LiveOrCoverRegex();
 
     /// <summary>
+    /// How many of the song's title words the candidate's title has. 0 when it has none, or only glue words
+    /// of a title that has content words. Null when the song has no title words to look for ("?").
+    /// </summary>
+    private static int? TitleTokensNamed(SearchCandidate candidate, SongTarget target)
+    {
+        if (target.TitleTokens.Count == 0)
+            return null;
+
+        var candidateTokens = CandidateTitleTokens(candidate.Title, target.ArtistKeys);
+        var matched = target.TitleTokens.Where(token => MatchesTitleToken(token, candidateTokens)).ToList();
+        var hasContentToken = target.TitleTokens.Any(token => !WeakTitleTokens.Contains(token));
+        return hasContentToken && matched.All(WeakTitleTokens.Contains) ? 0 : matched.Count;
+    }
+
+    /// <summary>
+    /// Whether the candidate's title has at least half of the song's title words. True when the song has
+    /// none to look for, which is no evidence either way.
+    /// </summary>
+    internal static bool NamesTheSong(SearchCandidate candidate, SongTarget target) =>
+        TitleTokensNamed(candidate, target) is not { } named || (named > 0 && named * 2 >= target.TitleTokens.Count);
+
+    /// <summary>
     /// Scores a search candidate as "how likely is this the actual music video for THIS song".
     /// Song-title token overlap dominates (zero overlap ≈ a different song — heavy penalty); so does
     /// the artist: a title or channel that names none of the song's artists is someone else's song
@@ -377,24 +399,10 @@ internal static partial class MusicVideoCandidateRanker
         var score = 0;
         var t = candidate.Title.ToLowerInvariant();
 
-        var titleTokens = target.TitleTokens;
-        if (titleTokens.Count > 0)
+        if (TitleTokensNamed(candidate, target) is { } named)
         {
-            var candidateTokens = CandidateTitleTokens(candidate.Title, target.ArtistKeys);
-            var matched = 0;
-            var hasContentToken = false;
-            var matchedContentToken = false;
-            foreach (var token in titleTokens)
-            {
-                var isContent = !WeakTitleTokens.Contains(token);
-                if (isContent) hasContentToken = true;
-                if (!MatchesTitleToken(token, candidateTokens))
-                    continue;
-                matched++;
-                if (isContent) matchedContentToken = true;
-            }
-            if (matched == 0 || (hasContentToken && !matchedContentToken)) score -= 80; // wrong song
-            else score += 30 * matched / titleTokens.Count;
+            if (named == 0) score -= 80; // wrong song
+            else score += 30 * named / target.TitleTokens.Count;
         }
 
         if (NamesAnArtist(candidate, target.ArtistKeys) is false) score -= 80; // someone else's song

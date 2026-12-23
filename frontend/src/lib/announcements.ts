@@ -1,6 +1,7 @@
 import type { ApiOverviewActivity, ChatMessage } from '#lib/api-client.ts';
 import { resolveHistoryEmptyState, type HistoryRangeKey } from '#lib/history.ts';
 import { activityLabel, activitySubline } from '#lib/pipeline/recent-activity.ts';
+import type { RepeatMode } from '#lib/stores/player.svelte.ts';
 
 /**
  * Concise, button-free announcement copy helpers shared across global banners,
@@ -30,6 +31,12 @@ export function offlineDownloadsAnnouncement(): string {
 }
 
 export { playbackTransferAnnouncement } from '#lib/playback-sync/session.ts';
+
+export function repeatModeAnnouncement(mode: RepeatMode): string {
+  if (mode === 'one') return 'Repeat one';
+  if (mode === 'all') return 'Repeat all';
+  return 'Repeat off';
+}
 
 function summarizeChatMessage(message: ChatMessage): string {
   const raw =
@@ -112,6 +119,19 @@ export function wishlistLoadMoreAnnouncement(added: number, shown: number, total
 
 export function trackSortAnnouncement(columnLabel: string, direction: 'asc' | 'desc'): string {
   return `Sorted by ${columnLabel}, ${direction === 'asc' ? 'ascending' : 'descending'}`;
+}
+
+export function playlistCustomOrderAnnouncement(): string {
+  return 'Sorted by Custom order';
+}
+
+export function playlistImportPreviewAnnouncement(matched: number, total: number): string {
+  if (matched <= 0) {
+    return 'No tracks matched your library';
+  }
+  const safeTotal = Math.max(matched, total);
+  const noun = safeTotal === 1 ? 'track' : 'tracks';
+  return `${matched.toLocaleString()} of ${safeTotal.toLocaleString()} ${noun} matched your library`;
 }
 
 export function videoVolumeAnnouncement(level: number): string {

@@ -6,6 +6,7 @@ import { albumTileAccessibleName, badgeFor, type Badge } from './album-tile-a11y
 
 vi.mock('$app/env', () => ({ browser: false, dev: false, building: false }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
+vi.mock('$app/state', () => ({ updated: { check: async () => false } }));
 
 function makeAlbum(overrides: Partial<AlbumSummary> = {}): AlbumSummary {
   const title = overrides.title ?? 'Circles';

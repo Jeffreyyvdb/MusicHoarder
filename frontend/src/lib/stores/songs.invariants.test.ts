@@ -68,7 +68,7 @@ const net = vi.hoisted(() => {
   return { state, etagOf, grantorsOf, defer, rows, cards, checkOffered };
 });
 
-vi.mock('#lib/api-client.ts', () => {
+vi.mock('#lib/api/songs.ts', () => {
   const { state, etagOf, grantorsOf, defer, rows, cards, checkOffered } = net;
   return {
     fetchSongsIfChanged: (etag: string | null) => {
@@ -117,10 +117,12 @@ vi.mock('#lib/api-client.ts', () => {
     },
     hydrateAlbums: (dtos: unknown) => dtos,
     buildArtistGroups: () => [],
-    mapEnrichmentStatus: () => 'complete',
-    openProgressStream: () => () => {}
+    mapEnrichmentStatus: () => 'complete'
   };
 });
+vi.mock('#lib/api/overview.ts', () => ({
+  openProgressStream: () => () => {}
+}));
 vi.mock('#lib/track-list-view.svelte.ts', () => ({ isTrackListSong: () => true }));
 
 const { songsStore } = await import('./songs.svelte');

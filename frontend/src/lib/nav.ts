@@ -37,6 +37,7 @@ import VolumeX from '@lucide/svelte/icons/volume-x';
 import Workflow from '@lucide/svelte/icons/workflow';
 import { APP_HOME } from '#lib/app-home.ts';
 import { canRequestMusic, isAdmin, isDemo } from '#lib/auth/capabilities.ts';
+import { offersChats, offersMusicSources } from '#lib/native/ios-limits.ts';
 import type { SessionUser } from '#lib/auth/session-types.ts';
 import { isInboxHub, param, strip, surfaceFor, under } from './nav-surface.ts';
 
@@ -488,6 +489,10 @@ export const NAV_GROUPS: NavGroup[] = [
  * same data, so the two can no longer disagree.
  */
 export function navGroupsFor(user: NavAudience): NavGroup[] {
+  return withoutHidden(accountGroupsFor(user), platformHiddenItems());
+}
+
+function accountGroupsFor(user: NavAudience): NavGroup[] {
   // The demo keeps the full nav on purpose: it exists to show the whole product, pipeline
   // included, and it is already write-blocked server-side by DemoReadOnlyMiddleware. Narrowing it
   // to Listen would quietly turn the public demo into a music player. It loses only the pages in
@@ -518,10 +523,40 @@ export const DEMO_HIDDEN_ITEMS: ReadonlySet<string> = new Set([
   'clean-edits'
 ]);
 
-const DEMO_GROUPS: NavGroup[] = NAV_GROUPS.map((g) => ({
-  ...g,
-  items: g.items.filter((item) => !DEMO_HIDDEN_ITEMS.has(item.id))
-})).filter((g) => g.items.length > 0);
+/** The groups without the hidden items; a group left with none goes too. */
+function withoutHidden(groups: NavGroup[], hidden: ReadonlySet<string>): NavGroup[] {
+  if (hidden.size === 0) return groups;
+  return groups
+    .map((g) => ({ ...g, items: g.items.filter((item) => !hidden.has(item.id)) }))
+    .filter((g) => g.items.length > 0);
+}
+
+const DEMO_GROUPS: NavGroup[] = withoutHidden(NAV_GROUPS, DEMO_HIDDEN_ITEMS);
+
+/**
+ * Pages about getting music from other services, by nav item id: every Add page, the Spotify mirror
+ * and the log of downloads that went wrong. The iOS app has none of them, for any account
+ * (`#lib/native/ios-limits`).
+ */
+export const MUSIC_SOURCE_ITEMS: ReadonlySet<string> = new Set([
+  'discover',
+  'spotify',
+  'following',
+  'wishlist',
+  'playlist-sync',
+  'reports'
+]);
+
+/** The same for the pages no nav item names: the Add hub and the catalog. */
+const MUSIC_SOURCE_PATHS: readonly string[] = ['/add', CATALOG_PATH];
+
+/** The nav items this platform leaves out for every account. */
+function platformHiddenItems(): ReadonlySet<string> {
+  return new Set([
+    ...(offersMusicSources() ? [] : MUSIC_SOURCE_ITEMS),
+    ...(offersChats() ? [] : ['messages'])
+  ]);
+}
 
 /**
  * Add pages a member who may request music does not see, by nav item id:
@@ -579,10 +614,17 @@ export function allowedPathPrefixesFor(user: NavAudience): string[] {
  * Inbox's queues share `/inbox` and are told apart by `?tab=`, so a hidden queue is handled by
  * the Inbox itself) or when the allowlist names it outright (a member's own `/settings`). This is
  * what keeps the demo account, which otherwise roams everywhere, off the pages its nav hides.
- * The admin-only pages no nav item names are refused the same way.
+ * The admin-only pages no nav item names are refused the same way, and so is everything the iOS app
+ * leaves out.
  */
 export function hiddenPathPrefixesFor(user: NavAudience): string[] {
-  return [...new Set([...hiddenNavPathsFor(user), ...(isAdmin(user) ? [] : ADMIN_ONLY_PATHS)])];
+  return [
+    ...new Set([
+      ...hiddenNavPathsFor(user),
+      ...(isAdmin(user) ? [] : ADMIN_ONLY_PATHS),
+      ...(offersMusicSources() ? [] : MUSIC_SOURCE_PATHS)
+    ])
+  ];
 }
 
 const ADMIN_ONLY_PATHS: readonly string[] = [
@@ -735,9 +777,17 @@ function listenItem(id: string): NavItem {
 
 /**
  * The tabs the compact tab bar shows (Option A: consumer-first, zero admin tabs on the bar).
- * The arrays are module constants, so the result is referentially stable per audience.
+ * Discover is an Add page, so the iOS app's bar goes without it.
  */
 export function tabsFor(user: NavAudience): NavTab[] {
+  const tabs = accountTabsFor(user);
+  if (offersMusicSources() && offersChats()) return tabs;
+  return tabs.filter(
+    (t) => (t !== DISCOVER_TAB || offersMusicSources()) && (t !== CHATS_TAB || offersChats())
+  );
+}
+
+function accountTabsFor(user: NavAudience): NavTab[] {
   if (isAdmin(user)) return FULL_TABS;
   if (isDemo(user)) return DEMO_TABS;
   return canRequestMusic(user) ? FULL_TABS : LISTENER_TABS;

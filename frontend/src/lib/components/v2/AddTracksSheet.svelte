@@ -15,9 +15,9 @@
     type LibraryPlaylist
   } from '#lib/api-client.ts';
   import { formatDuration } from '#lib/formatters.ts';
+  import { captureBannerDismissHandoff } from '#lib/focus-handoff.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { useSearchStatusAnnouncer } from '#lib/hooks/search-status-announcer.svelte.ts';
-  import type { SearchEntry } from '#lib/search/match.ts';
   import { playlistsStore } from '#lib/stores/playlists.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { artistOf, titleOf } from '#lib/track-list-view.svelte.ts';
@@ -26,8 +26,7 @@
     ADD_TRACKS_PAGE_SIZE,
     MAX_PLAYLIST_ADD_SONGS,
     formatAddTracksToast,
-    indexLibrarySongs,
-    queryLibrarySongs,
+    matchLibrarySongs,
     toggleTrackSelection
   } from './add-tracks-picker.ts';
 
@@ -41,12 +40,36 @@
   const isMobile = new IsMobile();
   const compact = $derived(isMobile.current);
 
+  const STICKY_HEADER_FOCUS_BUFFER = 8;
+  const DEFAULT_STICKY_HEADER_PAD = 72;
+
   let query = $state('');
   let selectedIds = $state(new Set<number>());
   let submitting = $state(false);
   let searchInput = $state<HTMLInputElement | null>(null);
+  let stickyHeaderEl = $state<HTMLDivElement | null>(null);
+  let stickyHeaderPad = $state(DEFAULT_STICKY_HEADER_PAD);
+  let selectionBarEl = $state<HTMLDivElement | null>(null);
+  let emptySearchEl = $state<HTMLDivElement | null>(null);
   let pageState = $state({ query: '', shown: ADD_TRACKS_PAGE_SIZE });
   const shownCount = $derived(pageState.query === query ? pageState.shown : ADD_TRACKS_PAGE_SIZE);
+
+  $effect(() => {
+    const el = open ? stickyHeaderEl : null;
+    if (!el || typeof ResizeObserver === 'undefined') {
+      stickyHeaderPad = DEFAULT_STICKY_HEADER_PAD;
+      return;
+    }
+    const ro = new ResizeObserver(([entry]) => {
+      const height = Math.ceil(entry.borderBoxSize[0]?.blockSize ?? entry.contentRect.height);
+      const next = height > 0 ? height + STICKY_HEADER_FOCUS_BUFFER : DEFAULT_STICKY_HEADER_PAD;
+      if (stickyHeaderPad !== next) stickyHeaderPad = next;
+    });
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+    };
+  });
 
   let wasOpen = false;
   $effect(() => {
@@ -60,10 +83,13 @@
     wasOpen = open;
   });
 
-  const searchCache = new WeakMap<ApiSong, SearchEntry<ApiSong>>();
   const builtSongs = $derived(open ? (songsStore.builtSongs ?? []) : []);
-  const indexedSongs = $derived(indexLibrarySongs(builtSongs, searchCache));
-  const searchResult = $derived(queryLibrarySongs(indexedSongs, query, shownCount));
+  const matchedSongs = $derived(matchLibrarySongs(builtSongs, query));
+  const searchResult = $derived({
+    visible: matchedSongs.matches.slice(0, shownCount),
+    totalMatches: matchedSongs.totalMatches,
+    hasQuery: matchedSongs.hasQuery
+  });
 
   const existingSongIds = $derived(new Set(playlist.songIds));
   const selectedCount = $derived(selectedIds.size);
@@ -102,7 +128,23 @@
 
   function clearSelection(): void {
     if (submitting) return;
+    const handoff = captureBannerDismissHandoff({
+      containers: selectionBarEl,
+      fallbacks: [() => searchInput],
+      fallbackToMain: false
+    });
     selectedIds = new Set();
+    void handoff.complete();
+  }
+
+  function clearSearch(): void {
+    const handoff = captureBannerDismissHandoff({
+      containers: emptySearchEl,
+      fallbacks: [() => searchInput],
+      fallbackToMain: false
+    });
+    query = '';
+    void handoff.complete();
   }
 
   function showMore(): void {
@@ -138,6 +180,7 @@
   title="Add Tracks"
   description={playlist.name}
   class="md:max-w-xl"
+  style="--mh-subheader-h: {stickyHeaderPad}px"
   onOpenAutoFocus={(e) => {
     if (!compact && searchInput) {
       e.preventDefault();
@@ -166,7 +209,10 @@
   {/snippet}
 
   <div class="flex flex-col">
-    <div class="bg-sheet sticky top-0 z-10 flex flex-col gap-2 px-4 pt-1 pb-3">
+    <div
+      bind:this={stickyHeaderEl}
+      class="bg-sheet sticky top-0 z-10 flex flex-col gap-2 px-4 pt-1 pb-3"
+    >
       <SearchField
         bind:ref={searchInput}
         bind:value={query}
@@ -174,7 +220,7 @@
         placeholder="Search by title, artist, or album"
       />
       {#if selectedCount > 0}
-        <div class="flex items-center justify-between gap-2 px-1">
+        <div bind:this={selectionBarEl} class="flex items-center justify-between gap-2 px-1">
           <p class="text-footnote text-muted-foreground tabular-nums">
             {selectedCount.toLocaleString()} selected
           </p>
@@ -220,13 +266,15 @@
         class="py-12"
       />
     {:else if searchResult.totalMatches === 0}
-      <EmptyState
-        role={null}
-        icon={Search}
-        title={`No results for “${query.trim()}”`}
-        action={{ label: 'Clear search', onclick: () => (query = '') }}
-        class="py-12"
-      />
+      <div bind:this={emptySearchEl}>
+        <EmptyState
+          role={null}
+          icon={Search}
+          title={`No results for “${query.trim()}”`}
+          action={{ label: 'Clear search', onclick: clearSearch }}
+          class="py-12"
+        />
+      </div>
     {:else}
       <ul aria-label="Library tracks" class="bg-card mx-4 overflow-hidden rounded-xl">
         {#each searchResult.visible as song, index (song.id)}

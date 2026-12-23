@@ -7,7 +7,7 @@
   import { Disc3, Mic2, Play, Shuffle } from '@lucide/svelte';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
-  import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+  import LazyDropdownMenu from '#lib/components/ui/dropdown-menu/LazyDropdownMenu.svelte';
   import { MoreActionsButton } from '#lib/components/ui/more-actions-button/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
@@ -385,47 +385,42 @@
 {/if}
 
 {#if menu}
-  <DropdownMenu.Root bind:open={menuOpen}>
-    <!-- The menu is anchored at the finger (customAnchor); this trigger only exists because a
-         menu needs one to return focus to. Never a tap target. -->
-    <DropdownMenu.Trigger>
-      {#snippet child({ props })}
-        <span {...props} tabindex="-1" aria-hidden="true" class="sr-only"></span>
-      {/snippet}
-    </DropdownMenu.Trigger>
-    <DropdownMenu.Content
-      customAnchor={menuAnchor}
-      side="bottom"
-      align="start"
-      class="w-60 pointer-coarse:w-72"
-      onCloseAutoFocus={(e) => {
-        if (!menuTile?.isConnected) return;
-        e.preventDefault();
-        menuTile.focus({ preventScroll: true });
-      }}
-    >
-      {#if menuAlbum}
-        {@const album = menuAlbum}
-        <DropdownMenu.Label class="truncate">{album.title}</DropdownMenu.Label>
-        <DropdownMenu.Group>
-          <DropdownMenu.Item onSelect={() => playAlbum(album)}>
-            <Play /> Play
-          </DropdownMenu.Item>
-          <DropdownMenu.Item onSelect={() => playAlbum(album, true)}>
-            <Shuffle /> Shuffle
-          </DropdownMenu.Item>
-        </DropdownMenu.Group>
-        {#if showArtistLink}
-          <DropdownMenu.Separator />
-          <DropdownMenu.Item
-            onSelect={() => void goto(`/library?artist=${encodeURIComponent(album.artist)}`)}
-          >
-            <Mic2 /> Go to artist
-          </DropdownMenu.Item>
+  <LazyDropdownMenu bind:open={menuOpen}>
+    {#snippet content(DropdownMenu)}
+      <DropdownMenu.Content
+        customAnchor={menuAnchor}
+        side="bottom"
+        align="start"
+        class="w-60 pointer-coarse:w-72"
+        onCloseAutoFocus={(e) => {
+          if (!menuTile?.isConnected) return;
+          e.preventDefault();
+          menuTile.focus({ preventScroll: true });
+        }}
+      >
+        {#if menuAlbum}
+          {@const album = menuAlbum}
+          <DropdownMenu.Label class="truncate">{album.title}</DropdownMenu.Label>
+          <DropdownMenu.Group>
+            <DropdownMenu.Item onSelect={() => playAlbum(album)}>
+              <Play /> Play
+            </DropdownMenu.Item>
+            <DropdownMenu.Item onSelect={() => playAlbum(album, true)}>
+              <Shuffle /> Shuffle
+            </DropdownMenu.Item>
+          </DropdownMenu.Group>
+          {#if showArtistLink}
+            <DropdownMenu.Separator />
+            <DropdownMenu.Item
+              onSelect={() => void goto(`/library?artist=${encodeURIComponent(album.artist)}`)}
+            >
+              <Mic2 /> Go to artist
+            </DropdownMenu.Item>
+          {/if}
         {/if}
-      {/if}
-    </DropdownMenu.Content>
-  </DropdownMenu.Root>
+      </DropdownMenu.Content>
+    {/snippet}
+  </LazyDropdownMenu>
 {/if}
 
 <style>

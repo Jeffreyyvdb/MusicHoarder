@@ -74,6 +74,7 @@
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { titleOf } from '#lib/track-list-view.svelte.ts';
   import { cn } from '#lib/utils.ts';
+  import { offersMusicSources } from '#lib/native/ios-limits.ts';
 
   // Home (`/overview`): Spotify-style quick-resume grid and filterable shelves styled with
   // MusicHoarder's OLED dark / iOS 26 visual tokens.
@@ -108,9 +109,9 @@
       ? [
           ...emptyCopy.secondaryActions,
           {
-            label: 'Instance settings',
+            label: 'Configure sources',
             icon: Settings,
-            href: '/settings?tab=instance'
+            href: '/settings?tab=sources'
           }
         ]
       : emptyCopy.secondaryActions
@@ -700,7 +701,9 @@
             icon={ListVideo}
             iconClass="size-12 text-muted-foreground-dim"
             title="No playlists yet"
-            hint="Create a playlist from Your Library or sync one from Spotify, Deezer, or YouTube."
+            hint={offersMusicSources()
+              ? 'Create a playlist from Your Library or sync one from Spotify, Deezer, or YouTube.'
+              : 'Create a playlist from Your Library.'}
             action={{ label: 'Open Playlists', href: '/playlists' }}
             secondaryActions={[{ label: 'Show all', onclick: () => setFilter('all') }]}
             class="py-12 md:py-24"

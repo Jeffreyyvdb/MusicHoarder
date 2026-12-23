@@ -85,6 +85,34 @@ const CAPACITOR_PATTERN = {
   message:
     'The web bundle never imports @capacitor/*: the app shell injects its bridge, reached through #lib/native/shell, and the same pages run in a plain browser.'
 };
+const API_CLIENT_PATTERN = {
+  group: ['#lib/api-client', '#lib/api-client.*', '**/api-client', '**/api-client.*'],
+  message:
+    'The authenticated app shell must not import #lib/api-client: import from #lib/api/<domain>.ts or #lib/media-urls.ts instead so unused endpoints stay out of the initial layout bundle.'
+};
+const API_CLIENT_SHELL_FILES = [
+  'src/routes/(app)/+layout.svelte',
+  'src/lib/components/v2/AppShellV2.svelte',
+  'src/lib/components/library-offline-poll.svelte.ts',
+  'src/lib/components/version-update-controller.svelte.ts',
+  'src/lib/library/last-played.ts',
+  'src/lib/native/push.ts',
+  'src/lib/native/widgets.ts',
+  'src/lib/push/web-push.ts',
+  'src/lib/stores/app-version.svelte.ts',
+  'src/lib/stores/chat.svelte.ts',
+  'src/lib/stores/downloads.svelte.ts',
+  'src/lib/stores/nav-badges.svelte.ts',
+  'src/lib/stores/pipeline-overlay.svelte.ts',
+  'src/lib/stores/playback-sync.svelte.ts',
+  'src/lib/stores/playlists.svelte.ts',
+  'src/lib/stores/quality-progress.svelte.ts',
+  'src/lib/stores/send-to.svelte.ts',
+  'src/lib/stores/share-sheet.svelte.ts',
+  'src/lib/stores/songs.svelte.ts',
+  'src/lib/stores/storage-usage.svelte.ts',
+  'src/lib/track-list-view.svelte.ts'
+];
 
 /** no-restricted-imports takes one option set per file, so each exemption gets its own override. */
 function restrictedImportOverrides() {
@@ -92,8 +120,15 @@ function restrictedImportOverrides() {
   return [
     {
       files: SOURCES,
-      excludeFiles: [...HARDWARE_EXEMPT, FLY_HOME],
+      excludeFiles: [...HARDWARE_EXEMPT, FLY_HOME, ...API_CLIENT_SHELL_FILES],
       ...rule({ patterns: [...HARDWARE_PATTERNS, CAPACITOR_PATTERN], paths: [FLY_PATH] })
+    },
+    {
+      files: API_CLIENT_SHELL_FILES,
+      ...rule({
+        patterns: [...HARDWARE_PATTERNS, CAPACITOR_PATTERN, API_CLIENT_PATTERN],
+        paths: [FLY_PATH]
+      })
     },
     {
       files: HARDWARE_EXEMPT,
@@ -141,6 +176,11 @@ function buildConfig(off) {
       })),
       { files: SOURCES, excludeFiles: TESTS, rules: { 'local/no-bare-poll': 'error' } },
       { files: SOURCES, excludeFiles: TESTS, rules: { 'local/no-silent-fetch-catch': 'error' } },
+      {
+        files: SOURCES,
+        excludeFiles: TESTS,
+        rules: { 'local/no-dynamic-aria-label-with-pressed': 'error' }
+      },
       {
         files: SOURCES,
         excludeFiles: [

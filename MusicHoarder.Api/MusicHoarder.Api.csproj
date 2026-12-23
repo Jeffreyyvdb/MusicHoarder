@@ -96,6 +96,7 @@
 
     <ItemGroup>
         <EmbeddedResource Include="Auth\Resources\demo-songs.json" />
+        <EmbeddedResource Include="Enrichment\Resources\musicbrainz-genres.txt" />
     </ItemGroup>
 
     <ItemGroup>

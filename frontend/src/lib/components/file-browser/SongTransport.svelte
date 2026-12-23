@@ -12,9 +12,11 @@
   import type { Component, Snippet } from 'svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
   import PlaybackSpinner from '#lib/components/PlaybackSpinner.svelte';
-  import { formatSpeedLabel } from '#lib/components/file-browser/now-playing/playback-speed.ts';
+  import { formatSpeedTriggerAriaLabel } from '#lib/components/file-browser/now-playing/playback-speed.ts';
   import Scrubber from './Scrubber.svelte';
   import { playerStore } from '#lib/stores/player.svelte.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
+  import { repeatModeAnnouncement } from '#lib/announcements.ts';
   import {
     isPlaybackBusy,
     playbackStatusLabel,
@@ -95,9 +97,7 @@
   const canRepeat = $derived(isActive && playerStore.repeatAvailable);
   const repeatMode = $derived(canRepeat ? playerStore.repeat : 'off');
   const repeatOn = $derived(repeatMode !== 'off');
-  const repeatLabel = $derived(
-    repeatMode === 'one' ? 'Repeat one' : repeatMode === 'all' ? 'Repeat all' : 'Repeat off'
-  );
+  const repeatLabel = $derived(repeatModeAnnouncement(repeatMode));
 
   // Not while the music plays on another device: the speed is this device's own (see
   // `playerStore.speedAdjustable`).
@@ -163,7 +163,7 @@
       aria-haspopup="menu"
       aria-expanded={speedMenuOpen}
       aria-busy={speedMenuLoading || undefined}
-      aria-label={`Playback speed, ${formatSpeedLabel(playerStore.playbackRate)}`}
+      aria-label={formatSpeedTriggerAriaLabel(playerStore.playbackRate)}
       title="Playback speed"
       onclick={openSpeedMenu}
       onkeydown={(e) => {
@@ -346,11 +346,19 @@
           )}
           onclick={(e) => {
             blurAfterPointerClick(e);
-            if (isActive) playerStore.cycleRepeat();
+            if (!isActive) return;
+            const previous = playerStore.repeat;
+            playerStore.cycleRepeat();
+            if (playerStore.repeat !== previous) {
+              liveAnnouncer.announce(repeatModeAnnouncement(playerStore.repeat), {
+                politeness: 'polite',
+                channel: 'playback-repeat'
+              });
+            }
           }}
           disabled={!canRepeat}
+          data-active={repeatOn ? '' : undefined}
           aria-label={repeatLabel}
-          aria-pressed={repeatOn}
           title={repeatLabel}
         >
           {#if repeatMode === 'one'}

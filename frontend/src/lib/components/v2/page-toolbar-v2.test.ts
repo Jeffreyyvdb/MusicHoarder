@@ -88,15 +88,15 @@ describe('PageToolbarV2 lazy more menu', () => {
     mobileViewport = false;
   });
 
-  it('does not statically import dropdown-menu and dynamically imports PageToolbarMoreMenu.svelte', () => {
+  it('does not statically import dropdown-menu/index.ts and uses LazyDropdownMenu', () => {
     const src = readFileSync(join(import.meta.dirname, 'PageToolbarV2.svelte'), 'utf8');
-    const staticImports = (src.match(/^\s*import\b[\s\S]*?from\s+['"][^'"]+['"];/gm) ?? []).join(
-      '\n'
-    );
+    const staticImports = (
+      src.match(/^\s*import\b(?!\s+type\b)[\s\S]*?from\s+['"][^'"]+['"];/gm) ?? []
+    ).join('\n');
 
-    expect(staticImports).not.toContain('dropdown-menu');
+    expect(staticImports).not.toContain('dropdown-menu/index');
     expect(staticImports).not.toContain('PageToolbarMoreMenu');
-    expect(src).toContain("import('./PageToolbarMoreMenu.svelte')");
+    expect(staticImports).toContain('LazyDropdownMenu.svelte');
   });
 
   it('renders the lightweight More trigger during SSR when more is provided and omits it otherwise', () => {
