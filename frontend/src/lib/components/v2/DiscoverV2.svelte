@@ -122,6 +122,7 @@
       const res = await fetchDiscoverPlaylists(debouncedSearch ? { search: debouncedSearch } : {});
       if (token !== playlistsReq) return; // superseded by a newer load
       playlists = res.playlists;
+      if (!quiet && playlists.some((p) => p.coverUrl === null)) void fillLateCovers(token);
     } catch (err) {
       if (token !== playlistsReq) return;
       if (!quiet) {
@@ -129,6 +130,21 @@
       }
     } finally {
       if (token === playlistsReq && !quiet) loadingPlaylists = false;
+    }
+  }
+
+  // The API answers with the covers it holds and looks the others up after that, so the first visit
+  // gets them from a second look. A cover still missing then comes with the next visit.
+  async function fillLateCovers(token: number) {
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    if (token !== playlistsReq) return;
+    try {
+      const res = await fetchDiscoverPlaylists(debouncedSearch ? { search: debouncedSearch } : {});
+      if (token !== playlistsReq) return;
+      const covers = new Map(res.playlists.map((p) => [p.id, p.coverUrl]));
+      for (const p of playlists) p.coverUrl ??= covers.get(p.id) ?? null;
+    } catch {
+      // The grid stays as it is, with a tint where the cover would be.
     }
   }
 

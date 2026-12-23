@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -71,6 +72,12 @@ public interface ILibraryChangeStamp
 /// change that is later undone look like no change at all.
 /// </para>
 /// <para>
+/// The caller's scope is the exception to that order: it is resolved before the row versions are
+/// read, and the handler reuses it. A grant revoked in between would leave a list built with the old
+/// scope under the new grant's version. So the stamp also names the scope itself, every grant and
+/// grantor name in it: a list built with one scope never carries the stamp of another.
+/// </para>
+/// <para>
 /// The statement goes around the EF tenancy filter, so it is scoped by hand: the caller's id for
 /// their own rows, and for anyone else's only the grantor ids <see cref="ILibraryScopeResolver"/>
 /// resolved for this request. It returns counts and sums, never a row, and reads all of a grantor's
@@ -114,7 +121,8 @@ public sealed class LibraryChangeStamp(
                 ProcessId,
                 callerId,
                 scope.Slices[0].ShowsHostDetails,
-                grantorIds,
+                scope.GrantedSlices,
+                scope.Grants,
                 enricherOptions.Value.DownloadDirectory,
                 syncOptions.Value.SyncedSourceDirectory,
                 rowVersions);
@@ -128,15 +136,16 @@ public sealed class LibraryChangeStamp(
     }
 
     /// <summary>
-    /// Folds everything the lists depend on into one value. The grantor ids go in as resolved, in
-    /// order: the lists append shared songs grantor by grantor, and naming them here also means row
-    /// versions read for one set of grantors can never be taken for another's.
+    /// Folds everything the lists depend on into one value. The scope goes in as resolved, in order,
+    /// since the lists append shared songs grantor by grantor. It is written out whole, so a field
+    /// added to either record is part of the stamp from the start.
     /// </summary>
     internal static string Compose(
         string processId,
         Guid callerId,
         bool showsHostDetails,
-        IReadOnlyList<Guid> grantorIds,
+        IReadOnlyList<LibrarySlice> grantedSlices,
+        IReadOnlyList<GrantSet> grants,
         string? downloadDirectory,
         string? syncedSourceDirectory,
         string rowVersions)
@@ -145,9 +154,8 @@ public sealed class LibraryChangeStamp(
         Append(hash, processId);
         Append(hash, callerId.ToString("N"));
         Append(hash, showsHostDetails.ToString());
-        Append(hash, grantorIds.Count.ToString());
-        foreach (var grantorId in grantorIds)
-            Append(hash, grantorId.ToString("N"));
+        Append(hash, JsonSerializer.Serialize(grantedSlices));
+        Append(hash, JsonSerializer.Serialize(grants));
         Append(hash, downloadDirectory);
         Append(hash, syncedSourceDirectory);
         Append(hash, rowVersions);
