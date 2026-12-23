@@ -16,7 +16,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261223115317_AddLibraryWriteEventAlbumFolderIndex";
+    public override string LastMigrationId => "20261223115900_AddCrossLibraryLookupIndexes";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2626,6 +2626,14 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 NpgsqlIndexBuilderExtensions.HasMethod(index1, "gin");
 
+                b.HasIndex("PreviousDestinationPath")
+                    .HasFilter("\"PreviousDestinationPath\" IS NOT NULL");
+
+                b.HasIndex("SourcePath");
+
+                b.HasIndex("SpotifyId")
+                    .HasFilter("\"SpotifyId\" IS NOT NULL");
+
                 b.HasIndex("DeletedAtUtc", "IsDuplicate");
 
                 b.HasIndex("DeletedAtUtc", "LastModifiedUtc");
@@ -3776,7 +3784,16 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("CanonicalAlbumId");
 
+                b.HasIndex("DeezerTrackId")
+                    .HasFilter("\"DeezerTrackId\" IS NOT NULL");
+
                 b.HasIndex("DownloadedSongId");
+
+                b.HasIndex("DownloadedSourceId")
+                    .HasFilter("\"DownloadedSourceId\" IS NOT NULL");
+
+                b.HasIndex("SpotifyTrackId")
+                    .HasFilter("\"SpotifyTrackId\" IS NOT NULL");
 
                 b.HasIndex("WishlistSourceId");
 
