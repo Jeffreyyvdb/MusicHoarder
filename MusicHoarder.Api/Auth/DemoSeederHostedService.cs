@@ -306,14 +306,19 @@ public sealed class DemoSeederHostedService : IHostedService
         if (strayPaths.Count > 0)
         {
             // A same-artist/album collision means the file at that path is (also) the owner's build
-            // output — leave it for the owner's row.
-            var claimedByOthers = (await db.Songs
-                    .IgnoreQueryFilters()
-                    .Where(s => s.OwnerUserId != WellKnownUsers.DemoId
-                        && s.DestinationPath != null
-                        && strayPaths.Contains(s.DestinationPath))
-                    .Select(s => s.DestinationPath!)
-                    .ToListAsync(ct))
+            // output — leave it for the owner's row. A row whose rebuild is waiting holds it as its
+            // previous copy, and a row built from the library folder plays it as its source.
+            var claims = await db.Songs
+                .IgnoreQueryFilters()
+                .Where(s => s.OwnerUserId != WellKnownUsers.DemoId
+                    && ((s.DestinationPath != null && strayPaths.Contains(s.DestinationPath))
+                        || (s.PreviousDestinationPath != null && strayPaths.Contains(s.PreviousDestinationPath))
+                        || strayPaths.Contains(s.SourcePath)))
+                .Select(s => new { s.DestinationPath, s.PreviousDestinationPath, s.SourcePath })
+                .ToListAsync(ct);
+            var claimedByOthers = claims
+                .SelectMany(c => new[] { c.DestinationPath, c.PreviousDestinationPath, c.SourcePath })
+                .OfType<string>()
                 .ToHashSet(StringComparer.Ordinal);
             // In hosted mode the owner's row may play the file as a stored asset instead.
             claimedByOthers.UnionWith(await db.Songs

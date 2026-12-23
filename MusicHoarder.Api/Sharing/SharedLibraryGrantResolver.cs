@@ -43,6 +43,8 @@ public sealed class SharedLibraryGrantResolver : ISharedLibraryGrantResolver
         // they handed out, and must not have their own library counted as "shared with me".
         var grants = await db.LibraryShareGrants.AsNoTracking()
             .Where(g => g.GranteeUserId == granteeId && g.RevokedAtUtc == null)
+            // LibraryChangeStamp names the grants in this order, so it may not vary between requests.
+            .OrderBy(g => g.Id)
             .ToListAsync(ct);
 
         return grants

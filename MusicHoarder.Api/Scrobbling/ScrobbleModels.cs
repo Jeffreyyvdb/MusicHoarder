@@ -63,3 +63,5 @@ public sealed record ScrobbleConnectionTestResult(bool Ok, string? Username, str
 public sealed record LastFmSessionResult(bool Ok, string? SessionKey, string? Username, string? Error);
 
 public sealed record NowPlayingWorkItem(Guid UserId, ScrobbleTrackPayload Track);
+
+public sealed record ScrobbleSubmission(ScrobbleTrackPayload Track, DateTime PlayedAtUtc);

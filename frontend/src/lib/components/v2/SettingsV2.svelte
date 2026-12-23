@@ -22,11 +22,13 @@
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import { avatar } from '#lib/components/v2/AccountAvatar.svelte';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
+  import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
   import { appVersionStore } from '#lib/stores/app-version.svelte.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { isAdmin, isDemo } from '#lib/auth/capabilities.ts';
   import { toast } from 'svelte-sonner';
   import {
+    ArrowDownToLine,
     Check,
     CircleArrowUp,
     CirclePlay,
@@ -37,6 +39,7 @@
     KeyRound,
     Loader2,
     Radar,
+    SlidersHorizontal,
     Sparkles,
     TrendingUp,
     Users
@@ -60,7 +63,7 @@
     appVersionStore.current ?? (page.data.appVersion as string | null | undefined) ?? null
   );
 
-  const visible = $derived(visibleSections(user));
+  const visible = $derived(visibleSections(user, downloadsStore.available));
   // Two panes need room for both. Below this width the section column would be narrower than a
   // phone's (768–1023px with the app sidebar open left it about 330px), so the page stacks
   // instead — the root list, each section pushed over it — as iPadOS Settings does in a narrow
@@ -69,7 +72,7 @@
   const PANES_MIN_WIDTH = 720;
   let pageWidth = $state(0);
   const stacked = $derived(compact || (pageWidth > 0 && pageWidth < PANES_MIN_WIDTH));
-  const view = $derived(resolveSettingsView(page.url, user, stacked));
+  const view = $derived(resolveSettingsView(page.url, user, stacked, downloadsStore.available));
   const section = $derived(view.section);
   // One person's page under People (?tab=people&person=<id>), pushed over the People list.
   const person = $derived(view.person);
@@ -327,7 +330,7 @@
         href={sectionHref('account')}
         onclick={pane ? (e: MouseEvent) => selectPane(e, 'account') : undefined}
         label={displayName}
-        sublabel={demo ? 'Demo account' : 'Account, passkeys and mobile app'}
+        sublabel={demo ? 'Demo account' : 'Account, passkeys and devices'}
         {selected}
         chevron={!pane}
         class={selected ? PANE_SELECTED : undefined}
@@ -344,9 +347,11 @@
     </GroupedList.Section>
   {/if}
 
-  {#if canSee('playback')}
+  {#if canSee('playback') || canSee('preferences') || canSee('downloads')}
     <GroupedList.Section>
       {@render row('playback', CirclePlay)}
+      {@render row('preferences', SlidersHorizontal)}
+      {@render row('downloads', ArrowDownToLine)}
     </GroupedList.Section>
   {/if}
 
@@ -576,6 +581,30 @@
             >
               {#snippet children(PlaybackSection)}
                 <PlaybackSection />
+              {/snippet}
+            </LazyOverlay>
+          {:else if section === 'preferences'}
+            <LazyOverlay
+              active={true}
+              keepMounted={false}
+              load={() => import('#lib/components/settings/PreferencesSection.svelte')}
+              fallback={loadingSection}
+              error={panelLoadError}
+            >
+              {#snippet children(PreferencesSection)}
+                <PreferencesSection {admin} {demo} {settingsState} />
+              {/snippet}
+            </LazyOverlay>
+          {:else if section === 'downloads'}
+            <LazyOverlay
+              active={true}
+              keepMounted={false}
+              load={() => import('#lib/components/settings/DownloadsSection.svelte')}
+              fallback={loadingSection}
+              error={panelLoadError}
+            >
+              {#snippet children(DownloadsSection)}
+                <DownloadsSection />
               {/snippet}
             </LazyOverlay>
           {:else if section === 'sources'}

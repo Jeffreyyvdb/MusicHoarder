@@ -11,7 +11,7 @@ const ALLOWED_ERROR_CODES = new Set([
 /**
  * Last.fm OAuth callback handler. Last.fm redirects the browser here with `?state=...&token=...`.
  * We forward the query and session cookie to the API server-side with `X-Scrobble-Callback-Mode: json`,
- * then 303-redirect the browser back to Account settings.
+ * then 303-redirect the browser back to Preferences settings.
  */
 export const GET: RequestHandler = async ({ url, fetch, request }) => {
   const apiBase = getApiBaseUrl().replace(/\/$/, '');
@@ -38,8 +38,8 @@ export const GET: RequestHandler = async ({ url, fetch, request }) => {
   }
 
   const location = connected
-    ? '/settings?tab=account&lastfm_connected=1'
-    : `/settings?tab=account&lastfm_error=${errorCode}`;
+    ? '/settings?tab=preferences&lastfm_connected=1'
+    : `/settings?tab=preferences&lastfm_error=${errorCode}`;
 
   return new Response(null, { status: 303, headers: { Location: location } });
 };

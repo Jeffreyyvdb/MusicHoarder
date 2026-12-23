@@ -28,6 +28,7 @@
   import { duplicateMemberToPlayerSong } from './inbox-preview';
   import { coverUrlForSongId } from './song-cover';
   import InboxQueueStates from './InboxQueueStates.svelte';
+  import { createInboxQueueLoader } from './inbox-queue-loader.svelte';
   import { QueueSelection } from './queue-selection.svelte';
   import { publishQueueCount } from './queue-count.svelte';
   import { nextAfterDecision } from './queue-selection';
@@ -39,8 +40,6 @@
   const compact = $derived(isMobile.current);
 
   let groups = $state<DuplicateGroup[]>([]);
-  let loading = $state(true);
-  let error = $state<string | null>(null);
   let acting = $state(false);
   let actionError = $state<string | null>(null);
   let queueContainer = $state<HTMLElement | null>(null);
@@ -49,30 +48,24 @@
     items: () => groupIds
   });
 
+  const loader = createInboxQueueLoader({
+    fetch: async () => (await fetchDuplicates()).duplicateGroups ?? [],
+    onSuccess: (next) => {
+      groups = next;
+    },
+    loadErrorMessage: 'Failed to load duplicates',
+    reloadErrorMessage: 'Failed to reload duplicates'
+  });
+
   publishQueueCount({
-    loading: () => loading,
-    error: () => error,
+    loading: () => loader.loading,
+    error: () => loader.error,
     count: () => groups.length,
     oncount: () => oncount
   });
 
-  // A quiet reload (after a decision) keeps the page in place instead of flashing the skeleton.
-  async function load(quiet = false) {
-    try {
-      if (!quiet) loading = true;
-      error = null;
-      const res = await fetchDuplicates();
-      groups = res.duplicateGroups ?? [];
-    } catch (err) {
-      if (quiet) toast.error(err instanceof Error ? err.message : 'Failed to reload duplicates');
-      else error = err instanceof Error ? err.message : 'Failed to load duplicates';
-    } finally {
-      loading = false;
-    }
-  }
-
   $effect(() => {
-    void load();
+    void loader.load();
   });
 
   // Selected by ?group=<groupId>: the cluster's lowest song id, which survives a reload — a list
@@ -83,7 +76,7 @@
     param: 'group',
     ids: () => groupIds,
     compact: () => compact,
-    ready: () => !loading
+    ready: () => !loader.loading
   });
   const selectedGroup = $derived(groups.find((g) => g.groupId === selection.selectedId) ?? null);
 
@@ -103,7 +96,7 @@
       actionError = null;
       const snapshot = await action();
       selection.select(nextAfterDecision(group.groupId, groupIds));
-      await load(true);
+      await loader.refresh();
       publishInboxQueueCount('dupes', groups.length);
       toast.success(done, {
         duration: 10_000,
@@ -113,7 +106,7 @@
             void (async () => {
               try {
                 await undo(snapshot);
-                await load(true);
+                await loader.refresh();
                 publishInboxQueueCount('dupes', groups.length);
                 selection.select(group.groupId);
                 toast.success(undoneMessage);
@@ -202,7 +195,7 @@
       { l: 'Duration', v: formatDuration(m.durationSeconds) },
       {
         l: 'Fingerprint',
-        v: m.fingerprint ? m.fingerprint.slice(0, 12) + '…' : '—',
+        v: m.fingerprintStart ? m.fingerprintStart + '…' : '—',
         mono: true
       }
     ];
@@ -221,7 +214,7 @@
     'Keeping a copy excludes the others from the library build — source files are never touched.';
 
   const meta = $derived(
-    loading ? null : `${groups.length} duplicate group${groups.length === 1 ? '' : 's'}`
+    loader.loading ? null : `${groups.length} duplicate group${groups.length === 1 ? '' : 's'}`
   );
 </script>
 
@@ -266,7 +259,9 @@
 {/snippet}
 
 {#snippet refreshItem()}
-  <DropdownMenu.Item onSelect={() => void load()}><RefreshCw /> Refresh</DropdownMenu.Item>
+  <DropdownMenu.Item disabled={loader.refreshing} onSelect={() => void loader.refresh()}>
+    <RefreshCw class={cn(loader.refreshing && 'animate-spin')} /> Refresh
+  </DropdownMenu.Item>
 {/snippet}
 
 {#snippet refreshAction()}
@@ -276,17 +271,18 @@
     aria-label="Refresh duplicates"
     title="Refresh"
     data-queue-fallback=""
-    onclick={() => void load()}
+    busy={loader.refreshing}
+    onclick={() => void loader.refresh()}
   >
-    <RefreshCw />
+    <RefreshCw class={cn(loader.refreshing && 'animate-spin')} />
   </Button>
 {/snippet}
 
 {#snippet queueStates()}
-  {#if loading}
+  {#if loader.loading}
     <InboxQueueStates state="loading" label="Loading duplicates…" {compact} />
-  {:else if error}
-    <InboxQueueStates state="error" message={error} onretry={load} />
+  {:else if loader.error}
+    <InboxQueueStates state="error" message={loader.error} onretry={() => void loader.retry()} />
   {:else}
     <InboxQueueStates state="empty" icon={Check} title="No duplicates detected">
       Detection runs after every fingerprint pass and pairs files by acoustic fingerprint, shared
@@ -298,7 +294,7 @@
 <InboxQueueShell
   bind:queueContainer
   {compact}
-  {loading}
+  loading={loader.loading}
   hasSelection={selectedGroup != null}
   {selection}
   title="Duplicate tracks"
@@ -306,8 +302,12 @@
   listLabel="Duplicate groups"
   prevLabel="Previous group"
   nextLabel="Next group"
-  showCompactStates={loading || error != null || groups.length === 0}
-  showDesktopStates={!loading && (error != null || groups.length === 0)}
+  showCompactStates={loader.loading || loader.error != null || groups.length === 0}
+  showDesktopStates={!loader.loading && (loader.error != null || groups.length === 0)}
+  refreshError={loader.refreshError}
+  refreshing={loader.refreshing}
+  onRetryRefresh={() => void loader.retry()}
+  onDismissRefreshError={loader.dismissRefreshError}
   {queueList}
   {queueStates}
   compactListMore={refreshItem}

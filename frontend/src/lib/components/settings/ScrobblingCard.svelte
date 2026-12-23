@@ -24,6 +24,7 @@
     type ScrobblingStatusResponse
   } from '#lib/api-client.ts';
   import { formatRelativeTime } from '#lib/formatters.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { toast } from 'svelte-sonner';
   import { Loader2, RefreshCw } from '@lucide/svelte';
 
@@ -103,6 +104,18 @@
       }
     })();
   }
+
+  const isLoading = $derived(!failed && (!loaded || !status));
+  let wasLoading = false;
+  $effect(() => {
+    if (isLoading && !wasLoading) {
+      liveAnnouncer.announce('Loading scrobbling settings…', {
+        politeness: 'polite',
+        channel: 'scrobbling-loading'
+      });
+    }
+    wasLoading = isLoading;
+  });
 
   $effect(() => {
     if (failed) return;
@@ -387,7 +400,12 @@
       }}
     />
   {:else if !loaded || !status}
-    <GroupedList.Row label="Loading scrobbling settings…">
+    <GroupedList.Row
+      label="Loading scrobbling settings…"
+      role="status"
+      aria-busy="true"
+      aria-live="off"
+    >
       {#snippet trailing()}
         <Loader2 class="text-muted-foreground size-5 animate-spin" aria-hidden="true" />
       {/snippet}
