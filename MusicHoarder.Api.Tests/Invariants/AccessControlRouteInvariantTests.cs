@@ -50,6 +50,7 @@ public class AccessControlRouteInvariantTests(Xunit.Abstractions.ITestOutputHelp
         [
             "GET /api/auth/accounts", "POST /api/auth/consume", "POST /api/auth/demo-login",
             "POST /api/auth/logout", "GET /api/auth/me", "PATCH /api/auth/me",
+            "PUT /api/auth/password", "DELETE /api/auth/password",
             "POST /api/auth/login-password", "POST /api/auth/request-link",
             "POST /api/auth/setup", "GET /api/auth/setup-status", "POST /api/auth/switch",
             "POST /api/auth/webauthn/authenticate/begin", "POST /api/auth/webauthn/authenticate/complete",
@@ -76,6 +77,7 @@ public class AccessControlRouteInvariantTests(Xunit.Abstractions.ITestOutputHelp
         [Guard.Member] =
         [
             "POST /api/auth/consume", "POST /api/auth/login-password", "POST /api/auth/logout",
+            "PUT /api/auth/password", "DELETE /api/auth/password",
             "POST /api/auth/request-link", "POST /api/auth/switch",
             "POST /api/auth/webauthn/authenticate/begin", "POST /api/auth/webauthn/authenticate/complete",
             "DELETE /api/auth/webauthn/credentials/{id:guid}",

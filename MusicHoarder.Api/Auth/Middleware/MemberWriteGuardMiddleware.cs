@@ -58,6 +58,8 @@ public sealed partial class MemberWriteGuardMiddleware
         new("POST", AuthRequestLinkPattern(), Capability.None),
         new("POST", AuthConsumePattern(), Capability.None),
         new("POST", AuthLoginPasswordPattern(), Capability.None),
+        new("PUT", AuthPasswordPattern(), Capability.None),
+        new("DELETE", AuthPasswordPattern(), Capability.None),
 
         // Playback sync between the caller's own devices: report this device's player, and
         // remote-control or hand over to another of the caller's devices. Keyed by the caller's
@@ -227,6 +229,9 @@ public sealed partial class MemberWriteGuardMiddleware
 
     [GeneratedRegex(@"^/api/auth/login-password/?$", RegexOptions.IgnoreCase)]
     private static partial Regex AuthLoginPasswordPattern();
+
+    [GeneratedRegex(@"^/api/auth/password/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex AuthPasswordPattern();
 
     [GeneratedRegex(@"^/api/playback/state/?$", RegexOptions.IgnoreCase)]
     private static partial Regex PlaybackStatePattern();

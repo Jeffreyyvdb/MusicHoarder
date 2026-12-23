@@ -5212,6 +5212,8 @@ export interface AuthMe {
   email: string;
   role: AuthRole;
   displayName: string | null;
+  hasPassword?: boolean;
+  emailDeliveryConfigured?: boolean;
 }
 
 export async function fetchCurrentUser(): Promise<AuthMe | null> {
@@ -5227,6 +5229,69 @@ export async function updateDisplayName(displayName: string | null): Promise<Aut
     method: 'PATCH',
     body: JSON.stringify({ displayName })
   });
+}
+
+export type UpdateAccountPasswordResult =
+  | { ok: true; hasPassword: true; revokedOtherSessions: number }
+  | { ok: false; code: string; status: number };
+
+/** Set a first local password or rotate an existing one for the signed-in account. */
+export async function setAccountPassword(input: {
+  currentPassword?: string | null;
+  newPassword: string;
+  revokeOtherSessions?: boolean;
+}): Promise<UpdateAccountPasswordResult> {
+  const response = await fetch(`${API_PREFIX}/api/auth/password`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      currentPassword: input.currentPassword ?? null,
+      newPassword: input.newPassword,
+      revokeOtherSessions: input.revokeOtherSessions ?? false
+    }),
+    cache: 'no-store'
+  });
+  const body = (await response.json().catch(() => ({}))) as {
+    error?: string;
+    revokedOtherSessions?: number;
+  };
+  if (response.ok) {
+    return {
+      ok: true,
+      hasPassword: true,
+      revokedOtherSessions: body.revokedOtherSessions ?? 0
+    };
+  }
+  return {
+    ok: false,
+    code: body.error ?? 'password_update_failed',
+    status: response.status
+  };
+}
+
+export type RemoveAccountPasswordResult =
+  | { ok: true; hasPassword: false }
+  | { ok: false; code: string; status: number };
+
+/** Remove the signed-in account's local password (requires a passkey or configured email fallback). */
+export async function removeAccountPassword(
+  currentPassword: string
+): Promise<RemoveAccountPasswordResult> {
+  const response = await fetch(`${API_PREFIX}/api/auth/password`, {
+    method: 'DELETE',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ currentPassword: currentPassword || null }),
+    cache: 'no-store'
+  });
+  if (response.ok) {
+    return { ok: true, hasPassword: false };
+  }
+  const body = (await response.json().catch(() => ({}))) as { error?: string };
+  return {
+    ok: false,
+    code: body.error ?? 'password_remove_failed',
+    status: response.status
+  };
 }
 
 /** One signed-in account in this browser, as reported by the account switcher. */
