@@ -10,7 +10,8 @@
   import { Switch } from '#lib/components/ui/switch/index.ts';
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
-  import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+  import LazyDropdownMenu from '#lib/components/ui/dropdown-menu/LazyDropdownMenu.svelte';
+  import type { DropdownMenuModule } from '#lib/components/ui/dropdown-menu/lazy-dropdown-menu.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
@@ -1050,7 +1051,7 @@
   {/if}
 {/snippet}
 
-{#snippet moreItems()}
+{#snippet moreItems(DropdownMenu: DropdownMenuModule)}
   {#if compact}
     <DropdownMenu.Item disabled={retryingFailed || downloadingNow} onSelect={onRetryAllFailed}>
       <RotateCw /> Retry failed
@@ -1685,53 +1686,53 @@
       {#if compact}
         <!-- The row's menu: Open in library · Retry · Remove. Top-aligned, beside the title and
              artist lines, so a failed row's error and Details below don't push it downwards. -->
-        <DropdownMenu.Root>
-          <DropdownMenu.Trigger>
-            {#snippet child({ props })}
-              <Button
-                {...props}
-                variant="ghost"
-                size="icon"
-                class="text-muted-foreground relative z-10 -ml-1 size-11 shrink-0 self-start rounded-full"
-                aria-label="More for {item.title}"
-                disabled={busy}
-              >
-                {#if busy}<Loader2 class="animate-spin" />{:else}<Ellipsis />{/if}
-              </Button>
-            {/snippet}
-          </DropdownMenu.Trigger>
-          <DropdownMenu.Content
-            align="end"
-            class="min-w-52"
-            onCloseAutoFocus={(e) => handleItemMenuCloseAutoFocus(item.id, e)}
-          >
-            {#if songId != null}
-              <DropdownMenu.Item onSelect={() => songDetail.open(songId)}>
-                <CircleCheck />
-                {item.libraryBuildStatus === 'Done'
-                  ? 'Open in library'
-                  : item.libraryEnrichmentStatus === 'NeedsReview'
-                    ? 'Open (needs review)'
-                    : 'Open (processing)'}
-              </DropdownMenu.Item>
-            {/if}
-            {#if failed}
-              <DropdownMenu.Item onSelect={() => openSourcePicker(item)}>
-                <Search /> Pick source
-              </DropdownMenu.Item>
-              <DropdownMenu.Item onSelect={() => onRetry(item)}>
-                <RotateCw /> Retry
-              </DropdownMenu.Item>
-            {/if}
-            {#if songId != null || failed}<DropdownMenu.Separator />{/if}
-            <DropdownMenu.Item
-              variant="destructive"
-              onSelect={() => onRemoveItem(item, { fromMenu: true })}
+        <LazyDropdownMenu>
+          {#snippet trigger({ props })}
+            <Button
+              {...props}
+              variant="ghost"
+              size="icon"
+              class="text-muted-foreground relative z-10 -ml-1 size-11 shrink-0 self-start rounded-full"
+              aria-label="More for {item.title}"
+              disabled={busy}
             >
-              <Trash2 /> Remove
-            </DropdownMenu.Item>
-          </DropdownMenu.Content>
-        </DropdownMenu.Root>
+              {#if busy}<Loader2 class="animate-spin" />{:else}<Ellipsis />{/if}
+            </Button>
+          {/snippet}
+          {#snippet content(DropdownMenu)}
+            <DropdownMenu.Content
+              align="end"
+              class="min-w-52"
+              onCloseAutoFocus={(e) => handleItemMenuCloseAutoFocus(item.id, e)}
+            >
+              {#if songId != null}
+                <DropdownMenu.Item onSelect={() => songDetail.open(songId)}>
+                  <CircleCheck />
+                  {item.libraryBuildStatus === 'Done'
+                    ? 'Open in library'
+                    : item.libraryEnrichmentStatus === 'NeedsReview'
+                      ? 'Open (needs review)'
+                      : 'Open (processing)'}
+                </DropdownMenu.Item>
+              {/if}
+              {#if failed}
+                <DropdownMenu.Item onSelect={() => openSourcePicker(item)}>
+                  <Search /> Pick source
+                </DropdownMenu.Item>
+                <DropdownMenu.Item onSelect={() => onRetry(item)}>
+                  <RotateCw /> Retry
+                </DropdownMenu.Item>
+              {/if}
+              {#if songId != null || failed}<DropdownMenu.Separator />{/if}
+              <DropdownMenu.Item
+                variant="destructive"
+                onSelect={() => onRemoveItem(item, { fromMenu: true })}
+              >
+                <Trash2 /> Remove
+              </DropdownMenu.Item>
+            </DropdownMenu.Content>
+          {/snippet}
+        </LazyDropdownMenu>
       {:else}
         {#if songId != null}
           <Button
