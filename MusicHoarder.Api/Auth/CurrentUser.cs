@@ -10,7 +10,8 @@ public sealed record CurrentUser(
     string Email,
     UserRole Role,
     string? DisplayName,
-    Capability Capabilities = Capability.None)
+    Capability Capabilities = Capability.None,
+    bool HasPassword = false)
 {
     public bool IsAdmin => Role == UserRole.Admin;
     public bool IsDemo => Role == UserRole.Demo;

@@ -773,10 +773,181 @@ public sealed class AuthService : IAuthService
         user!.LastLoginAtUtc = nowUtc;
         var session = CreateSession(user.Id, ip, userAgent, nowUtc);
         db.Sessions.Add(session);
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // The password was changed or removed after this one was checked against it.
+            return new PasswordLoginResult(PasswordLoginStatus.InvalidCredentials);
+        }
 
         ClearFailedPasswordAttempts(normalized);
         return new PasswordLoginResult(PasswordLoginStatus.Succeeded, session);
+    }
+
+    public async Task<UpdatePasswordResult> SetPasswordAsync(
+        Guid userId,
+        string? currentPassword,
+        string newPassword,
+        bool revokeOtherSessions,
+        Guid? currentSessionId,
+        CancellationToken ct)
+    {
+        using var scope = _scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
+
+        var result = await db.WithUserLockedAsync(userId, async () =>
+        {
+            var user = await db.Users.FirstOrDefaultAsync(u => u.Id == userId, ct).ConfigureAwait(false);
+            if (user is null || user.IsDisabled || user.Role == UserRole.Demo)
+                return new UpdatePasswordResult(UpdatePasswordStatus.UserUnavailable);
+
+            var nowUtc = DateTime.UtcNow;
+            if (!string.IsNullOrEmpty(user.PasswordHash))
+            {
+                var check = CheckCurrentPassword(user, currentPassword, nowUtc, out var retryAfter);
+                if (check != CurrentPasswordCheck.Correct)
+                {
+                    return new UpdatePasswordResult(check switch
+                    {
+                        CurrentPasswordCheck.Missing => UpdatePasswordStatus.CurrentPasswordRequired,
+                        CurrentPasswordCheck.RateLimited => UpdatePasswordStatus.RateLimited,
+                        _ => UpdatePasswordStatus.InvalidCurrentPassword,
+                    }, RetryAfterSeconds: retryAfter);
+                }
+            }
+
+            if (string.IsNullOrEmpty(newPassword) || newPassword.Length < MinimumPasswordLength)
+                return new UpdatePasswordResult(UpdatePasswordStatus.PasswordTooShort);
+            if (newPassword.Length > MaximumPasswordLength)
+                return new UpdatePasswordResult(UpdatePasswordStatus.PasswordTooLong);
+
+            user.PasswordHash = PasswordHasher.HashPassword(user, newPassword);
+
+            var revokedCount = 0;
+            if (revokeOtherSessions)
+            {
+                var others = await db.Sessions
+                    .Where(s => s.UserId == user.Id
+                        && s.RevokedAtUtc == null
+                        && s.ExpiresAtUtc > nowUtc
+                        && (!currentSessionId.HasValue || s.Id != currentSessionId.Value))
+                    .ToListAsync(ct)
+                    .ConfigureAwait(false);
+                foreach (var session in others)
+                    session.RevokedAtUtc = nowUtc;
+                revokedCount = others.Count;
+            }
+
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            return new UpdatePasswordResult(UpdatePasswordStatus.Succeeded, RevokedOtherSessions: revokedCount);
+        }, ct).ConfigureAwait(false);
+
+        // Also after a refusal: a commit whose reply was lost is run again and then finds the new password.
+        InvalidateUser(userId);
+        return result;
+    }
+
+    public async Task<RemovePasswordResult> RemovePasswordAsync(
+        Guid userId, string? currentPassword, Guid? currentSessionId, CancellationToken ct)
+    {
+        using var scope = _scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
+
+        var result = await db.WithUserLockedAsync(userId, async () =>
+        {
+            var user = await db.Users.FirstOrDefaultAsync(u => u.Id == userId, ct).ConfigureAwait(false);
+            if (user is null || user.IsDisabled || user.Role == UserRole.Demo)
+                return new RemovePasswordResult(RemovePasswordStatus.UserUnavailable);
+
+            if (string.IsNullOrEmpty(user.PasswordHash))
+                return new RemovePasswordResult(RemovePasswordStatus.Succeeded);
+
+            var hasEmailDelivery = !_sender.IsConsoleFallback;
+            var hasPasskey = await db.WebAuthnCredentials.AsNoTracking()
+                .AnyAsync(c => c.UserId == user.Id, ct)
+                .ConfigureAwait(false);
+            if (!hasEmailDelivery && !hasPasskey)
+                return new RemovePasswordResult(RemovePasswordStatus.NoFallbackMethod);
+
+            // Without this, any session could remove the password and then set a new one, which makes asking
+            // for the current password on a change worthless. Someone who forgot it signs in again instead.
+            var nowUtc = DateTime.UtcNow;
+            var signedInSince = nowUtc - RecentSignIn;
+            var signedInJustNow = currentSessionId is { } sessionId
+                && await db.Sessions
+                    .AnyAsync(s => s.Id == sessionId && s.UserId == user.Id && s.IssuedAtUtc >= signedInSince
+                        && s.RevokedAtUtc == null && s.ExpiresAtUtc > nowUtc, ct)
+                    .ConfigureAwait(false);
+            var retryAfter = (int?)null;
+            var check = signedInJustNow && string.IsNullOrEmpty(currentPassword)
+                ? CurrentPasswordCheck.Correct
+                : CheckCurrentPassword(user, currentPassword, nowUtc, out retryAfter);
+            if (check != CurrentPasswordCheck.Correct)
+            {
+                return new RemovePasswordResult(check switch
+                {
+                    CurrentPasswordCheck.Missing => RemovePasswordStatus.CurrentPasswordRequired,
+                    CurrentPasswordCheck.RateLimited => RemovePasswordStatus.RateLimited,
+                    _ => RemovePasswordStatus.InvalidCurrentPassword,
+                }, retryAfter);
+            }
+
+            user.PasswordHash = null;
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            return new RemovePasswordResult(RemovePasswordStatus.Succeeded);
+        }, ct).ConfigureAwait(false);
+
+        InvalidateUser(userId);
+        return result;
+    }
+
+    /// <summary>How long a new session counts as proof of who the user is, in place of the current password.</summary>
+    private static readonly TimeSpan RecentSignIn = TimeSpan.FromMinutes(15);
+
+    private enum CurrentPasswordCheck { Correct, Missing, Wrong, RateLimited }
+
+    /// <summary>Verifies the password of a signed-in user under the same rate limit as password sign-in.</summary>
+    private CurrentPasswordCheck CheckCurrentPassword(
+        User user, string? currentPassword, DateTime nowUtc, out int? retryAfterSeconds)
+    {
+        retryAfterSeconds = null;
+        var options = _options.CurrentValue;
+        var window = TimeSpan.FromMinutes(options.PasswordLoginLockoutWindowMinutes);
+
+        if (!string.IsNullOrEmpty(user.EmailNormalized)
+            && IsPasswordLoginRateLimited(
+                user.EmailNormalized, nowUtc, options.PasswordLoginMaxFailedAttempts, window, out var retryAfter))
+        {
+            retryAfterSeconds = retryAfter;
+            return CurrentPasswordCheck.RateLimited;
+        }
+
+        if (string.IsNullOrEmpty(currentPassword))
+            return CurrentPasswordCheck.Missing;
+
+        PasswordVerificationResult verification;
+        if (currentPassword.Length <= MaximumPasswordLength)
+        {
+            verification = PasswordHasher.VerifyHashedPassword(user, user.PasswordHash!, currentPassword);
+        }
+        else
+        {
+            _ = PasswordHasher.VerifyHashedPassword(DummyPasswordUser, DummyPasswordHash, "invalid-length-password");
+            verification = PasswordVerificationResult.Failed;
+        }
+
+        if (verification == PasswordVerificationResult.Failed)
+        {
+            if (!string.IsNullOrEmpty(user.EmailNormalized))
+                RecordFailedPasswordAttempt(user.EmailNormalized, nowUtc, window);
+            return CurrentPasswordCheck.Wrong;
+        }
+
+        ClearFailedPasswordAttempts(user.EmailNormalized);
+        return CurrentPasswordCheck.Correct;
     }
 
     private async Task<bool> IsSetupRequiredAsync(MusicHoarderDbContext db, User? owner, CancellationToken ct)
