@@ -4,7 +4,8 @@
 // local/no-unguarded-aria-controls, local/no-unlinked-aria-expanded, local/no-static-aria-expanded,
 // local/no-coarse-only-target-expansion, local/no-undersized-target,
 // local/no-generic-aria-label, local/no-static-button-aria-label, local/no-input-border-override,
-// and local/no-low-contrast-option-focus for the markup of .svelte
+// local/no-low-contrast-option-focus, and
+// local/no-dynamic-aria-label-with-pressed for the markup of .svelte
 // files, which oxlint's JS plugins never see (they get the <script> blocks only, and cannot report
 // outside them). The class rules check the same strings the rule does there: class attribute text,
 // and string and template literals in markup expressions. The search rules check the expressions in
@@ -14,6 +15,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { parse } from 'svelte/compiler';
 import {
+  dynamicAriaLabelWithPressedMessage,
   hasPxFontSize,
   hasPxLineHeight,
   hasTailwindV3Utility,
@@ -1039,6 +1041,79 @@ function collectLowContrastOptionFocus(node, found) {
   return found;
 }
 
+const DYNAMIC_ARIA_LABEL_PRESSED_DISABLE =
+  /\b(?:oxlint|eslint)-disable-next-line\s+local\/no-dynamic-aria-label-with-pressed\b/;
+
+function isButtonLikeNode(node) {
+  if (node.type === 'RegularElement') {
+    if (node.name === 'button') return true;
+    return staticAttributeValue(node, 'role') === 'button';
+  }
+  if (node.type === 'Component' && typeof node.name === 'string') {
+    return node.name === 'Button' || node.name.endsWith('Button') || node.name.endsWith('.Button');
+  }
+  return false;
+}
+
+function isDynamicAriaLabelAttr(attr) {
+  const value = attr.value;
+  if (value === true || value == null) return false;
+  if (!Array.isArray(value)) {
+    if (value.type === 'ExpressionTag') {
+      const expr = value.expression;
+      if (expr?.type === 'Literal' && typeof expr.value === 'string') return false;
+      if (expr?.type === 'TemplateLiteral' && expr.expressions.length === 0) return false;
+      return true;
+    }
+    return false;
+  }
+  if (value.length === 0) return false;
+  if (value.every((part) => part?.type === 'Text')) return false;
+  if (value.length === 1 && value[0]?.type === 'ExpressionTag') {
+    return isDynamicAriaLabelAttr({ value: value[0] });
+  }
+  return true;
+}
+
+/**
+ * Adds [start offset, message] for each button-like element or component that pairs `aria-pressed`
+ * with a dynamic `aria-label` expression, unless preceded by a disable comment.
+ */
+function collectDynamicAriaLabelWithPressed(node, found, suppressed = false) {
+  if (Array.isArray(node)) {
+    let disableNext = false;
+    for (const child of node) {
+      if (child?.type === 'Text' && !/\S/.test(child.data ?? '')) continue;
+      if (child?.type === 'Comment') {
+        disableNext = DYNAMIC_ARIA_LABEL_PRESSED_DISABLE.test(child.data ?? '');
+        continue;
+      }
+      collectDynamicAriaLabelWithPressed(child, found, disableNext);
+      disableNext = false;
+    }
+    return found;
+  }
+  if (!node || typeof node !== 'object') return found;
+  if (!suppressed && ELEMENT_NODE_TYPES.has(node.type) && isButtonLikeNode(node)) {
+    const attrs = node.attributes ?? [];
+    const pressedAttr = attrs.find(
+      (attr) => attr.type === 'Attribute' && attr.name === 'aria-pressed'
+    );
+    const labelAttr = attrs.find((attr) => attr.type === 'Attribute' && attr.name === 'aria-label');
+    if (pressedAttr && labelAttr && isDynamicAriaLabelAttr(labelAttr)) {
+      found.push([
+        labelAttr.start,
+        `local(no-dynamic-aria-label-with-pressed): ${dynamicAriaLabelWithPressedMessage}`
+      ]);
+    }
+  }
+  for (const [key, child] of Object.entries(node)) {
+    if (key === 'metadata' || key === 'parent') continue;
+    collectDynamicAriaLabelWithPressed(child, found, false);
+  }
+  return found;
+}
+
 function lineColumn(source, offset) {
   const before = source.slice(0, offset);
   const line = before.split('\n').length;
@@ -1072,6 +1147,8 @@ export function checkSvelteMarkup(path, source) {
     (/<svg\b/.test(source) || /@lucide\/svelte/.test(source));
   const inputBorderOverride = /<(?:Input|Textarea)\b/.test(source);
   const optionFocusRing = /role\s*=\s*["']option["']/.test(source);
+  const dynamicAriaLabelWithPressed =
+    /\baria-pressed\s*=/.test(source) && /\baria-label\s*=/.test(source);
   if (
     !opacity &&
     !pxFontSize &&
@@ -1088,6 +1165,7 @@ export function checkSvelteMarkup(path, source) {
     !svgAriaLabel &&
     !inputBorderOverride &&
     !optionFocusRing &&
+    !dynamicAriaLabelWithPressed &&
     !/overflow-x-/.test(source)
   )
     return [];
@@ -1143,6 +1221,11 @@ export function checkSvelteMarkup(path, source) {
     }
   if (optionFocusRing)
     for (const [start, message] of collectLowContrastOptionFocus(fragment, [])) {
+      const [line, column] = lineColumn(source, start);
+      problems.push(`${path}:${line}:${column}: ${message}`);
+    }
+  if (dynamicAriaLabelWithPressed)
+    for (const [start, message] of collectDynamicAriaLabelWithPressed(fragment, [])) {
       const [line, column] = lineColumn(source, start);
       problems.push(`${path}:${line}:${column}: ${message}`);
     }

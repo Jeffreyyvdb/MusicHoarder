@@ -1,6 +1,7 @@
 import type { ApiOverviewActivity, ChatMessage } from '#lib/api-client.ts';
 import { resolveHistoryEmptyState, type HistoryRangeKey } from '#lib/history.ts';
 import { activityLabel, activitySubline } from '#lib/pipeline/recent-activity.ts';
+import type { RepeatMode } from '#lib/stores/player.svelte.ts';
 
 /**
  * Concise, button-free announcement copy helpers shared across global banners,
@@ -30,6 +31,12 @@ export function offlineDownloadsAnnouncement(): string {
 }
 
 export { playbackTransferAnnouncement } from '#lib/playback-sync/session.ts';
+
+export function repeatModeAnnouncement(mode: RepeatMode): string {
+  if (mode === 'one') return 'Repeat one';
+  if (mode === 'all') return 'Repeat all';
+  return 'Repeat off';
+}
 
 function summarizeChatMessage(message: ChatMessage): string {
   const raw =
