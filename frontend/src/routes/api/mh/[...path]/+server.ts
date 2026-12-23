@@ -8,6 +8,14 @@ function buildTargetUrl(pathSegments: string, search: string): string {
   return `${base}/${pathSegments}${search}`;
 }
 
+/**
+ * Production runs on Bun, whose `fetch` can hand over a compressed body as it is. The API compresses
+ * the library lists once and keeps the result; decoding tens of megabytes here to compress them again
+ * for every client was most of what sending an unchanged list cost. Node's `fetch` (vitest, `vite
+ * dev`) has no such option and always decodes.
+ */
+const KEEPS_ENCODING = 'Bun' in globalThis;
+
 async function proxy(
   request: Request,
   pathSegments: string,
@@ -58,7 +66,8 @@ async function proxy(
       // the full-res image server-side and re-streaming it through this process — while also
       // dropping the upstream Cache-Control that lets the browser cache the redirect.
       redirect: 'manual',
-      signal
+      signal,
+      ...(KEEPS_ENCODING ? { decompress: false } : {})
     });
   } catch {
     return new Response(null, { status: 504 });
@@ -87,12 +96,12 @@ async function proxy(
   }
 
   const responseHeaders = new Headers(response.headers);
-  // `fetch` has already decoded a compressed body, so both headers describe bytes the client will
+  // Node's `fetch` has already decoded a compressed body, so both headers describe bytes the client will
   // never see. When the API sent no encoding at all, the body is passed through untouched and
   // `content-length` is exactly right — and worth keeping: it is how a progressive media player
   // learns a stream's size, and without it ExoPlayer cannot derive a seek position in a constant
   // bitrate MP3 (nor a duration), which left the Android player's scrubber unable to move.
-  if (response.headers.has('content-encoding')) {
+  if (!KEEPS_ENCODING && response.headers.has('content-encoding')) {
     responseHeaders.delete('content-encoding');
     responseHeaders.delete('content-length');
   }

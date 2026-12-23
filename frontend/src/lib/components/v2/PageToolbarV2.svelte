@@ -746,6 +746,7 @@
      4px in from its edges. */
   .nav-search :global([data-slot='search-field']) {
     margin-block: -4px;
+    border-color: transparent;
     background-color: transparent;
     box-shadow: none;
     isolation: isolate;
@@ -753,8 +754,10 @@
   .nav-search :global([data-slot='search-field'])::before {
     content: '';
     position: absolute;
-    inset: 4px 0;
+    /* -1px: past the field's own transparent border, so the outline sits on the capsule's edge. */
+    inset: 3px -1px;
     z-index: -1;
+    border: 1px solid var(--control-border);
     border-radius: 9999px;
     background-color: var(--input);
     transition: box-shadow 150ms;
