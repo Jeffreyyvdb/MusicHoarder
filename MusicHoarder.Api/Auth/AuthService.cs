@@ -444,8 +444,15 @@ public sealed class AuthService : IAuthService
         // this read finds its session revoked and takes its own row back (PushEndpoints), so
         // between the three no registration outlives this. Only rows made before the commit: one
         // made since is a new sign-in's, or a late one that takes itself back.
-        await RemovePushRegistrationsAsync(db, session.UserId, revokedUtc, ct).ConfigureAwait(false);
-        await SaveSkippingVanishedRowsAsync(db, ct).ConfigureAwait(false);
+        await DropPushRegistrationsAsync(db, session.UserId, revokedUtc).ConfigureAwait(false);
+    }
+
+    internal static async Task DropPushRegistrationsAsync(
+        MusicHoarderDbContext db, Guid userId, DateTime revokedUtc)
+    {
+        // Revocation has committed: a client that goes away must not leave push registrations behind.
+        await RemovePushRegistrationsAsync(db, userId, revokedUtc, CancellationToken.None).ConfigureAwait(false);
+        await SaveSkippingVanishedRowsAsync(db, CancellationToken.None).ConfigureAwait(false);
     }
 
     private static async Task RemovePushRegistrationsAsync(
