@@ -1380,6 +1380,10 @@ public class MusicEnricherOptions
     [Range(0, 10000)]
     public int MemberMaxFollowedArtists { get; set; } = 50;
 
+    /// <summary>Most playlists a member may add as wishlist sources. The shared sync loop reads each one.</summary>
+    [Range(0, 10000)]
+    public int MemberMaxWishlistSources { get; set; } = 100;
+
     // ── Storage usage ───────────────────────────────────────────────────────
 
     /// <summary>
