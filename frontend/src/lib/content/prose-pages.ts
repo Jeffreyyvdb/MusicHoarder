@@ -169,7 +169,7 @@ export const privacyPage: ProsePage = {
   title: 'Privacy at MusicHoarder',
   description:
     'What musichoarder.app collects (privacy-friendly self-hosted analytics and a session cookie) and what a self-hosted MusicHoarder instance does with your music, metadata and credentials.',
-  updated: '2026-11-14',
+  updated: '2026-12-23',
   sections: [
     {
       heading: 'The short version',
@@ -207,13 +207,15 @@ export const privacyPage: ProsePage = {
       blocks: [
         {
           kind: 'paragraph',
-          text: 'The MusicHoarder app is the same web app in a native frame: it loads the pages of whichever MusicHoarder server you connect it to, and has no pages or data of its own. It ships with no server built in, and the address you enter is stored on your phone and in its own backups, nowhere else. Because it shows that server’s pages, everything described above for the website (analytics, the session cookie, email for sign-in links) applies inside the app as well, and for a self-hosted server whatever that server does. The app itself adds nothing on top:'
+          text: 'The MusicHoarder app is the same web app in a native frame: it loads the pages of whichever MusicHoarder server you connect it to. It ships with no server built in, and the address you enter is stored on your phone and in its own backups, nowhere else. Because it shows that server’s pages, everything described above for the website (analytics, the session cookie, email for sign-in links) applies inside the app as well, and for a self-hosted server whatever that server does. The app itself adds only this:'
         },
         {
           kind: 'list',
           items: [
             'No tracking, analytics, crash-reporting or advertising SDK of its own.',
             'Music plays through the phone’s own media player, which shows what is playing on the lock screen and in the notification. Audio streams straight from your server and goes nowhere else.',
+            'Kept on the phone: on an iPhone, the songs you choose to keep for offline listening, and what the Home Screen widgets show (the last track, recently played albums and their covers). None of it is sent anywhere, and signing out removes it.',
+            'Notifications, on an iPhone only and only if you turn them on: Apple gives the app a device token, which your server stores with your account and uses to send notifications through Apple. It is deleted when you turn notifications off or sign out.',
             'Permissions: internet access, plus what Android needs to keep music playing in the background (a media-playback foreground service and a wake lock). No location, contacts, microphone or file access.',
             'Signing in with an email link hands a one-time token to the app through a musichoarder:// link; it is used only to sign you in.'
           ]

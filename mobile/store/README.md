@@ -12,6 +12,8 @@ If the change affects a declaration, update the console and this file in the sam
 | --- | --- |
 | `play/data-safety.csv` | Google Play's Data safety form as an export. Play Console → App content → Data safety → Import from CSV restores it. |
 | `play/short-description.txt`, `play/full-description.txt` | The default store listing text. |
+| `apple/*.txt` | The App Store listing, one file per field in App Store Connect, and the notes for App Review. Not submitted yet. |
+| `demo-library.md` | What music the demo and the screenshots may show, a proposed set, and how to swap it. |
 
 The listing images (512 px icon, 1024×500 feature graphic, four 1440×2560 phone screenshots) are
 not in the repository. They were captured from the demo account on musichoarder.app in a headless
@@ -96,7 +98,7 @@ The Home Screen widgets change no answer: they keep the last track, the "Last pl
 their covers on the device only, nothing of it leaves the phone, and it is wiped on sign-out and
 on a change of server.
 
-Downloads for offline listening (iPhone only) change no answer: the songs the user picks are copied
+Offline copies (iPhone only) change no answer: the songs the user picks are copied
 from their own server to their own phone, and nothing new is sent or stored on the server.
 
 Server telemetry changes no answer either: the instance's logs, request traces and metrics are
@@ -120,7 +122,8 @@ agents; whether server logs make them a declared data type is an open question.
 
 Also declared: encrypted in transit; account creation by *username and other authentication*
 (email link or passkey, no password); users can request deletion of the whole account or of
-part of their data, at `https://musichoarder.app/delete-account`. The CSV import rejects
+part of their data, in the app (Settings → Account, whole account only) or at
+`https://musichoarder.app/delete-account`. The CSV import rejects
 `PSL_HAS_OUTSIDE_APP_ACCOUNTS` for an app that creates accounts in the app, so leave it blank.
 
 **Financial features, health, government:** none.
@@ -141,42 +144,64 @@ part of their data, at `https://musichoarder.app/delete-account`. The CSV import
 | If a change… | Update |
 | --- | --- |
 | stores a new kind of personal data, or sends one to a new third party (an analytics or crash SDK, a new email or AI provider receiving user data) | Data safety (and `play/data-safety.csv`), the privacy page, Apple's App Privacy |
-| adds a way for people to post or exchange content (comments, public profiles, image uploads in Chats) | Content rating "User content sharing"; Apple requires reporting and blocking for this (below) |
+| adds a way for people to post or exchange content (comments, public profiles, image uploads in Chats) | Content rating "User content sharing"; Apple requires filtering, reporting and blocking for this, so leave it out of the iOS app until it has them (`ios-limits.ts`) |
+| adds a way to get music or video from another service | `ios-limits.ts`: the iOS app must not offer it |
+| adds to or removes from what the iOS app leaves out | `apple/description.txt`, `apple/review-notes.txt`, Apple's App Privacy |
 | adds blocking, reporting or moderation to Chats | Content rating: answer yes |
 | makes the video fetcher sign in to YouTube, or adds any other media source | Content rating (gore and nudity answers), probably 18+ |
 | adds purchases, subscriptions, ads or any income | Trader status, Ads, Financial features, Data safety (purchase history, payment info) |
 | asks for a new Android permission (location, contacts, microphone, files) | Data safety, the privacy page |
 | changes how sign-in works (passwords, OAuth sign-in, Sign in with Google or Apple) | Data safety account-creation method, Play sign-in details, Apple's review notes |
 | breaks or restricts the demo account or "Try the demo" | Play sign-in details and Apple's review notes, **before** the next review |
-| adds real account deletion | the `/delete-account` page (it describes deletion by hand within 30 days) |
-| changes what the demo library contains | Content rating, if it adds content the answers above do not cover |
+| deletes accounts automatically, or changes how to ask for it | the `/delete-account` page and `apple/review-notes.txt` (both describe deletion by hand within 30 days) |
+| changes what the demo library contains | `demo-library.md`; Content rating, if it adds content the answers above do not cover |
 
 ## Apple App Store (later)
 
-Apple has not been submitted to yet (only TestFlight; see `../README.md`). Most answers carry over,
-but App Review is stricter in places where this app currently falls short:
+Apple has not been submitted to yet (only TestFlight; see `../README.md`). The text for the first
+submission is in `apple/`. Most answers carry over from Play, except where the iOS app differs.
+`frontend/src/lib/native/ios-limits.ts` decides what it leaves out, by platform only. **Never make
+that depend on the account, the demo or the review period:** hiding features from App Review can get
+the app removed.
 
-- **App Privacy ("nutrition label").** Same data as Data safety. Apple's names differ: Contact Info
-  (name, email), Identifiers (user ID, device ID), User Content (in-app messages, other user
-  content), Usage Data (product interaction), Diagnostics (performance data). All *linked to the
-  user*, none *used for tracking*, so no App Tracking Transparency prompt is needed.
-- **Notifications.** The iPhone app asks for notification permission (from a button in Chats,
-  never at launch) and registers with Apple's push service. Its device token is stored on the
-  server the user chose, beside their account, and deleted on sign-out or when they turn
+- **App Privacy ("nutrition label").** Same data as Data safety, without the in-app messages: the
+  iOS app has no Chats. Apple's names differ: Contact Info (name, email), Identifiers (user ID,
+  device ID), User Content (other user content: playlists), Usage Data (product interaction),
+  Diagnostics (performance data). All *linked to the user*, none *used for tracking*, so no App
+  Tracking Transparency prompt is needed.
+- **Notifications.** The iPhone app asks for notification permission from a switch in Settings →
+  Preferences, never at launch, and registers with Apple's push service. Its device token is stored
+  on the server the user chose, beside their account, and deleted on sign-out or when they turn
   notifications off; it goes to no third party other than Apple, which issued it. That is the
-  "device ID" already listed under Identifiers. Notifications carry chat messages and new
-  releases only, nothing promotional (guideline 4.5.4), and the app works the same without them.
-  The Android app does not register for push and asks for no notification permission of its own.
+  "device ID" already listed under Identifiers. Notifications carry new releases and, for
+  administrators, account deletion requests. Nothing is promotional (guideline 4.5.4), and the app
+  works the same without them. Chat messages are sent to browsers only. The Android app does not
+  register for push and asks for no notification permission of its own.
 - **Age rating.** Answer as on Play: frequent or intense profanity, mature or suggestive themes,
-  drug references and realistic violence in the streamed catalogue; no unrestricted web access;
-  user-generated content: yes. Expect a high rating (16+ or 18+ under Apple's tiers).
-- **User-generated content (guideline 1.2)** requires a way to report objectionable content, to
-  block abusive users and to filter content. Chats has none of these. Expect a rejection until it
-  does, or until Chats is hidden in the iOS app.
-- **Account deletion (5.1.1(v))** has to be *started inside the app*. A web page is allowed only if
-  the app links straight to it. Add a "Delete account" entry in the app's settings that opens
-  `/delete-account`.
-- **Minimum functionality (4.2).** A web view around a website is a common rejection. The case for
-  this app is the native audio engine (an `AVQueuePlayer` that keeps playing on the lock screen),
-  which a web page cannot do. Say so in the review notes.
-- **Review notes:** the same demo instructions as Play's sign-in details.
+  drug references and realistic violence in the streamed catalogue; no unrestricted web access.
+  Expect a high rating (16+ or 18+ under Apple's tiers). There is no chat in the iOS app. Share
+  links and libraries shared with invited people remain, so read the current wording of the
+  user-generated content question before answering it.
+- **User-generated content (1.2).** Chats has no filter, report or block, so the iOS app leaves it
+  out. Bring it back only with all three.
+- **Music from other services (5.2.3).** The iOS app offers no way to get music or video from other
+  services. It plays the library and keeps offline copies of it. This lowers the risk and does not
+  remove it: the server can still download music, and its web app offers that in a browser. The
+  review notes say so.
+- **Music in the demo and the screenshots (5.2).** Only what `demo-library.md` allows.
+- **Account deletion (5.1.1(v)).** Settings → Account → "Delete account…" records a request on the
+  server. An administrator deletes the account by hand within 30 days and confirms by email. App
+  Review cannot see it in the demo, so the review notes need a member account.
+- **Minimum functionality (4.2).** A web view around a website is a common rejection. The review
+  notes name the native parts: the `AVQueuePlayer` that keeps playing on the lock screen, offline
+  listening and the Home Screen widgets.
+
+### Before submitting
+
+1. The iOS changes are deployed. The app loads the deployed pages.
+2. The demo library holds only music that `demo-library.md` allows. The review notes say so.
+3. A member account exists for App Review, with a password. Enter it in App Store Connect's sign-in
+   information, never in this repository. Give it no library of other people's music.
+4. Everything the review notes describe has been tried on an iPhone with the build being submitted.
+5. The screenshots show the iOS app and the demo's music. The app also runs on iPad, so App Store
+   Connect asks for iPad screenshots too.

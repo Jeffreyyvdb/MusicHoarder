@@ -28,7 +28,7 @@ to a page reaches the apps with the next deploy of the frontend, with no app rel
 | `scripts/add-widget-target.rb` | Wrote the widget extension into the Xcode project, without Xcode. Kept so the change can be read and made again. |
 | `android/` | The Gradle project. |
 | `www/` | The one bundled page: it asks for the server, says when it cannot be reached, and then plays what is downloaded. |
-| `store/` | What the app has declared to Google Play and what Apple will need, with the reasons, and the Data safety export. Check it before a change that alters what the app collects or shows. |
+| `store/` | What the app has declared to Google Play and what Apple will need, with the reasons, the listing texts and the Data safety export. Check it before a change that alters what the app collects or shows. |
 
 The web side of the plugins lives in the frontend: `frontend/src/lib/native/`. It and the two
 platforms' plugins are one protocol and change together. An installed app keeps the plugins it was
@@ -227,9 +227,11 @@ gh attestation verify musichoarder-<version>.aab --owner Jeffreyyvdb
 
 ## Notifications
 
-Chat messages and new releases reach the iPhone app as notifications from Apple's push service
-(APNs). A web view has no Web Push, so the app registers with APNs itself (the `Push` plugin),
-and the page saves the device token on the server it is signed in to (`POST /api/push/devices`).
+New releases, and account deletion requests for administrators, reach the iPhone app as
+notifications from Apple's push service (APNs). Chat messages do not: the iOS app has no Chats
+(`frontend/src/lib/native/ios-limits.ts`), so they go to browsers only. A web
+view has no Web Push, so the app registers with APNs itself (the `Push` plugin), and the page
+saves the device token on the server it is signed in to (`POST /api/push/devices`).
 The server then sends each notification to the account's browsers through Web Push and to its
 iPhone apps through APNs. The Android app has no `Push` plugin and gets none.
 
@@ -277,12 +279,11 @@ a phone with a signed build, and a server set up as above:
 
 | Do | Expect | If not |
 | --- | --- | --- |
-| Open Chats in the app | A "Turn on notifications" row | The server has no APNs settings, or names another bundle ID: `GET /api/push/config` shows `apns` |
-| Tap **Turn on**, allow the prompt | "Notifications are on" | The API log names what APNs or the server refused |
-| Chats → the More menu → **Send a test notification** | A banner within a few seconds, also with the app open | An Xcode build is a development build: the server tries production first and then the sandbox, and its log says which refused |
-| Have another account send a message, with the app closed | A notification with the sender and the text, and the unread count on the icon | |
-| Tap it, with the app closed and with it open | The app opens on that conversation, without a reload when it was open | |
-| Read the conversation | The icon's number goes down | |
+| Open Settings → Preferences in the app | A "Push notifications on this device" switch | The server has no APNs settings, or names another bundle ID: `GET /api/push/config` shows `apns` |
+| Turn it on, allow the prompt | The switch stays on | The API log names what APNs or the server refused |
+| **Send a test notification**, below the switch | A banner within a few seconds, also with the app open | An Xcode build is a development build: the server tries production first and then the sandbox, and its log says which refused |
+| Tap it, with the app closed and with it open | The app opens on the page it names, without a reload when it was open | |
+| Have another account send a message | Nothing on the iPhone, and no number on the icon | |
 | Turn notifications off in the app, or sign out | No more notifications for that account | |
 
 ## How playback works
