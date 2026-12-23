@@ -12,6 +12,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeSet;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -263,6 +264,7 @@ final class DownloadManifest {
     }
 
     private final Map<Integer, Song> songs = new HashMap<>();
+    private final TreeSet<Integer> waitingSongIds = new TreeSet<>();
     private final List<Collection> collections = new ArrayList<>();
 
     Map<Integer, Song> songs() {
@@ -287,10 +289,14 @@ final class DownloadManifest {
     }
 
     boolean hasWaiting() {
-        for (Song song : songs.values()) {
-            if (song.state == State.WAITING) return true;
-        }
-        return false;
+        return !waitingSongIds.isEmpty();
+    }
+
+    @Nullable
+    Song nextWaiting() {
+        if (waitingSongIds.isEmpty()) return null;
+        Song song = songs.get(waitingSongIds.first());
+        return song == null ? null : song.copy();
     }
 
     List<Song> waiting() {
@@ -319,7 +325,9 @@ final class DownloadManifest {
                     : held.state == State.READY);
             if (!stays) {
                 if (held != null) obsolete.add(held.fileName());
-                songs.put(song.id, song.copy());
+                Song copy = song.copy();
+                songs.put(song.id, copy);
+                syncWaiting(copy);
                 continue;
             }
             Song updated = song.withExtension(held.fileExtension).from(held.source);
@@ -327,6 +335,7 @@ final class DownloadManifest {
             updated.failure = null;
             updated.bytes = held.bytes;
             songs.put(song.id, updated);
+            syncWaiting(updated);
         }
 
         int existingIndex = -1;
@@ -380,6 +389,7 @@ final class DownloadManifest {
         song.state = State.READY;
         song.failure = null;
         song.bytes = Math.max(0L, bytes);
+        waitingSongIds.remove(id);
     }
 
     void failed(int id, String url, Failure failure) {
@@ -387,16 +397,19 @@ final class DownloadManifest {
         if (song == null || !song.address().equals(url) || song.state != State.WAITING) return;
         song.state = State.FAILED;
         song.failure = failure;
+        waitingSongIds.remove(id);
     }
 
     int failAllWaiting(Failure failure) {
         int count = 0;
-        for (Song song : songs.values()) {
-            if (song.state != State.WAITING) continue;
+        for (Integer id : waitingSongIds) {
+            Song song = songs.get(id);
+            if (song == null || song.state != State.WAITING) continue;
             song.state = State.FAILED;
             song.failure = failure;
             count++;
         }
+        waitingSongIds.clear();
         return count;
     }
 
@@ -407,13 +420,18 @@ final class DownloadManifest {
         song.state = State.WAITING;
         song.failure = null;
         song.bytes = 0L;
+        waitingSongIds.add(id);
     }
 
     /** Ask again for the failed songs among {@code wanted}, as they are asked for now. */
     void askAgain(List<Song> wanted) {
         for (Song song : wanted) {
             Song held = songs.get(song.id);
-            if (held != null && held.state == State.FAILED) songs.put(song.id, song.copy());
+            if (held != null && held.state == State.FAILED) {
+                Song copy = song.copy();
+                songs.put(song.id, copy);
+                syncWaiting(copy);
+            }
         }
     }
 
@@ -428,9 +446,18 @@ final class DownloadManifest {
             if (onlyReason != null && song.failure != onlyReason) continue;
             song.state = State.WAITING;
             song.failure = null;
+            waitingSongIds.add(song.id);
             reset++;
         }
         return reset;
+    }
+
+    private void syncWaiting(Song song) {
+        if (song.state == State.WAITING) {
+            waitingSongIds.add(song.id);
+        } else {
+            waitingSongIds.remove(song.id);
+        }
     }
 
     private List<String> dropUnnamed() {
@@ -446,7 +473,10 @@ final class DownloadManifest {
                 gone.add(song.fileName());
             }
         }
-        for (Integer id : toRemove) songs.remove(id);
+        for (Integer id : toRemove) {
+            songs.remove(id);
+            waitingSongIds.remove(id);
+        }
         return gone;
     }
 
@@ -472,7 +502,10 @@ final class DownloadManifest {
             if (songsArray != null) {
                 for (int i = 0; i < songsArray.length(); i++) {
                     Song song = Song.fromJson(songsArray.optJSONObject(i));
-                    if (song != null) manifest.songs.put(song.id, song);
+                    if (song != null) {
+                        manifest.songs.put(song.id, song);
+                        manifest.syncWaiting(song);
+                    }
                 }
             }
             JSONArray collectionsArray = root.optJSONArray("collections");
