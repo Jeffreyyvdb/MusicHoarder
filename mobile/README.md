@@ -348,7 +348,10 @@ Switching accounts and Change server leave them for when the account is back.
 shows its size before it starts. When the phone runs out of room the whole queue stops and every
 waiting song fails as `space`. iOS reports the same file errors for other trouble too, so
 `DownloadSpace` looks at the free space before it believes them: with room left, the song is tried
-again and then fails as `device`, and the queue goes on.
+again and then fails as `device`, and the queue goes on. iOS keeps the partial files of failed
+transfers (`CFNetworkDownload_*.tmp`), which can take far more room than the songs. They are removed
+when no transfer is running: all of them once no song is waiting (downloads removed, queue done),
+otherwise the ones older than a day.
 
 **Quality.** A song is kept as the original, or as AAC at 128 to 320 kbps, as picked in the size
 sheet or in Settings. A compressed song is fetched from its `source` and still found by the stream
