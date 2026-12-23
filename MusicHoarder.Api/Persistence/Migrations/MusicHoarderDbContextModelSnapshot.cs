@@ -16,7 +16,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261222181146_AddSongReplayGainFields";
+    public override string LastMigrationId => "20261223112919_AddSongM3uMatchKeys";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2441,6 +2441,15 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("NormalizedArtistKey")
                     .HasColumnType("text");
 
+                b.Property<string>("NormalizedDestinationFileName")
+                    .HasColumnType("text");
+
+                b.Property<string>("NormalizedFileName")
+                    .HasColumnType("text");
+
+                b.Property<string>("NormalizedTitleKey")
+                    .HasColumnType("text");
+
                 b.Property<string>("OriginalAlbum")
                     .HasColumnType("text");
 
@@ -2675,6 +2684,13 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("OwnerUserId", "DeletedAtUtc", "LibraryBuildStatus");
 
                 b.HasIndex("OwnerUserId", "DeletedAtUtc", "NormalizedArtistKey");
+
+                b.HasIndex("OwnerUserId", "DeletedAtUtc", "NormalizedDestinationFileName")
+                    .HasFilter("\"NormalizedDestinationFileName\" IS NOT NULL");
+
+                b.HasIndex("OwnerUserId", "DeletedAtUtc", "NormalizedFileName");
+
+                b.HasIndex("OwnerUserId", "DeletedAtUtc", "NormalizedTitleKey");
 
                 b.HasIndex("DeletedAtUtc", "EnrichmentStatus", "LibraryBuildStatus", "Id");
 
