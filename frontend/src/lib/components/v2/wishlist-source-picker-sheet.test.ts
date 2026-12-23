@@ -32,6 +32,7 @@ const {
 
 const SOURCE_PATH = join(import.meta.dirname, 'WishlistSourcePickerSheet.svelte');
 const SOURCE = readFileSync(SOURCE_PATH, 'utf8');
+const WISHLIST_SRC = readFileSync(join(import.meta.dirname, 'WishlistV2.svelte'), 'utf8');
 const AST = parse(SOURCE, { modern: true });
 
 type AstNode = {
@@ -300,5 +301,44 @@ describe('WishlistSourcePickerSheet live status, alert, and liveAnnouncer announ
       false
     );
     expect(spy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('WishlistSourcePickerSheet copy, titles and source links', () => {
+  it('shares describeDownloadError from #lib/download-errors.ts with WishlistV2', () => {
+    expect(SOURCE).toContain("import { describeDownloadError } from '#lib/download-errors.ts'");
+    expect(WISHLIST_SRC).toContain(
+      "import { describeDownloadError } from '#lib/download-errors.ts'"
+    );
+    expect(WISHLIST_SRC).not.toContain('const DOWNLOAD_ERROR_CLASSES');
+  });
+
+  it('renders plain-language error summaries and gates raw details behind an admin Details disclosure', () => {
+    expect(SOURCE).toContain('{errorSummary.summary}');
+    expect(SOURCE).toContain('{errorSummary.next}');
+    expect(SOURCE).toContain('{#if hasAdminDetails}');
+    expect(SOURCE).toMatch(/<details\b[\s\S]*?<summary\b[\s\S]*?>\s*Details\b/);
+    expect(SOURCE).toMatch(/<details\b[\s\S]*?item\.providerAttempts[\s\S]*?<\/details>/);
+    expect(SOURCE).toMatch(/<details\b[\s\S]*?\{item\.lastError\}[\s\S]*?<\/details>/);
+  });
+
+  it('wraps candidate titles up to two lines while preserving the full title tooltip', () => {
+    const titleBlock = SOURCE.match(
+      /<span\s[^>]*title=\{candidate\.title\}[^>]*>\s*\{candidate\.title\}\s*<\/span>/
+    );
+    expect(titleBlock).not.toBeNull();
+    expect(titleBlock![0]).toContain('line-clamp-2');
+    expect(titleBlock![0]).not.toMatch(/\btruncate\b/);
+  });
+
+  it('renders a touch-friendly external YouTube link button', () => {
+    const linkBlock = SOURCE.match(/<Button[\s\S]*?href=\{candidate\.url\}[\s\S]*?<\/Button>/);
+    expect(linkBlock).not.toBeNull();
+    const button = linkBlock![0];
+    expect(button).toContain('target="_blank"');
+    expect(button).toContain('rel="noopener noreferrer"');
+    expect(button).toContain('aria-label="Open {candidate.title} on YouTube"');
+    expect(button).toContain('pointer-coarse:size-11');
+    expect(button).toContain('<ExternalLink');
   });
 });
