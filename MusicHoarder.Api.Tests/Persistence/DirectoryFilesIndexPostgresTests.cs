@@ -248,6 +248,27 @@ public class DirectoryFilesIndexPostgresTests(ITestOutputHelper output)
         }
     }
 
+    [PostgresFact]
+    public async Task GetDirectoryFiles_ListsOnlyDirectChildren_WhenTheFolderNameHasEmoji()
+    {
+        await using var pg = await PostgresTestDatabase.CreateAsync();
+        await using (var seed = pg.NewContext())
+        {
+            seed.Songs.AddRange(
+                MakeSong(WellKnownUsers.OwnerId, "/music/🎵🎶/direct.flac"),
+                MakeSong(WellKnownUsers.OwnerId, "/music/🎵🎶/a/deep.flac"));
+            await seed.SaveChangesAsync();
+        }
+
+        await using var db = pg.NewContextFor(TestCurrentUserAccessor.OwnerUser);
+        var payload = ToJsonObject(await DashboardEndpoints.GetDirectoryFiles(
+            "🎵🎶", db,
+            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { SourceDirectory = "/music" }),
+            new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser)));
+
+        Assert.Equal(["direct.flac"], payload["Files"]!.AsArray().Select(f => f!["FileName"]!.GetValue<string>()));
+    }
+
     private static async Task SeedNestedLibraryAsync(PostgresTestDatabase pg)
     {
         await using var db = pg.NewContext();

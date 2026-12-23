@@ -3,6 +3,7 @@
   import { mediaAppearance, useSkinOverride } from '#lib/hardware/hardware-mode.svelte.ts';
   import {
     formatSpeedLabel,
+    formatSpeedTriggerAriaLabel,
     PLAYBACK_SPEED_OPTIONS
   } from '#lib/components/file-browser/now-playing/playback-speed.ts';
   import type { SharePlaybackBridge } from '#lib/share-playback-bridge.ts';
@@ -38,7 +39,7 @@
             ? cn('bg-secondary', media ? 'text-foreground' : 'text-muted-foreground')
             : 'bg-primary/15 text-primary'
         )}
-        aria-label={`Playback speed, ${formatSpeedLabel(player.playbackRate)}`}
+        aria-label={formatSpeedTriggerAriaLabel(player.playbackRate)}
         title="Playback speed"
       >
         {player.playbackRate}×

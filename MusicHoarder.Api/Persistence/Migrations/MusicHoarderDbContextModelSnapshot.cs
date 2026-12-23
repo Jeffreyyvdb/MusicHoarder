@@ -2480,6 +2480,15 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("NormalizedArtistKey")
                     .HasColumnType("text");
 
+                b.Property<string>("NormalizedDestinationFileName")
+                    .HasColumnType("text");
+
+                b.Property<string>("NormalizedFileName")
+                    .HasColumnType("text");
+
+                b.Property<string>("NormalizedTitleKey")
+                    .HasColumnType("text");
+
                 b.Property<string>("OriginalAlbum")
                     .HasColumnType("text");
 
@@ -2722,6 +2731,13 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("OwnerUserId", "DeletedAtUtc", "LibraryBuildStatus");
 
                 b.HasIndex("OwnerUserId", "DeletedAtUtc", "NormalizedArtistKey");
+
+                b.HasIndex("OwnerUserId", "DeletedAtUtc", "NormalizedDestinationFileName")
+                    .HasFilter("\"NormalizedDestinationFileName\" IS NOT NULL");
+
+                b.HasIndex("OwnerUserId", "DeletedAtUtc", "NormalizedFileName");
+
+                b.HasIndex("OwnerUserId", "DeletedAtUtc", "NormalizedTitleKey");
 
                 b.HasIndex("DeletedAtUtc", "EnrichmentStatus", "LibraryBuildStatus", "Id");
 

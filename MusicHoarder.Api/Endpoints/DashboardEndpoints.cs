@@ -118,7 +118,8 @@ public static class DashboardEndpoints
         }
         else
         {
-            var prefixLen = prefixSlash.Length;
+            // PostgreSQL counts characters, where .NET's Length counts an emoji as two.
+            var prefixLen = prefixSlash.EnumerateRunes().Count();
             query = query.Where(s =>
                 s.SourcePath.StartsWith(prefixSlash)
                 && s.SourcePath.Length > prefixLen

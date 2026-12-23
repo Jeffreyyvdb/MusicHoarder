@@ -3,7 +3,33 @@ import { indexAfterKey, indexAt, scrub } from './chart-scrub.ts';
 
 function createMockNode(opts: { focusVisible?: boolean; left?: number; width?: number } = {}) {
   const listeners = new Map<string, Set<(event: unknown) => void>>();
+  const docListeners = new Map<string, Set<(event: unknown) => void>>();
+  const docKey = (type: string, capture?: boolean | AddEventListenerOptions) =>
+    `${type}:${typeof capture === 'boolean' ? capture : Boolean(capture?.capture)}`;
+  const ownerDocument = {
+    addEventListener(
+      type: string,
+      fn: (event: unknown) => void,
+      capture?: boolean | AddEventListenerOptions
+    ) {
+      const key = docKey(type, capture);
+      let set = docListeners.get(key);
+      if (!set) {
+        set = new Set();
+        docListeners.set(key, set);
+      }
+      set.add(fn);
+    },
+    removeEventListener(
+      type: string,
+      fn: (event: unknown) => void,
+      capture?: boolean | EventListenerOptions
+    ) {
+      docListeners.get(docKey(type, capture))?.delete(fn);
+    }
+  };
   const node = {
+    ownerDocument,
     style: { touchAction: 'manipulation' },
     matches: (selector: string) => selector === ':focus-visible' && Boolean(opts.focusVisible),
     getBoundingClientRect: () => ({ left: opts.left ?? 0, width: opts.width ?? 100 }),
@@ -24,7 +50,18 @@ function createMockNode(opts: { focusVisible?: boolean; left?: number; width?: n
     for (const fn of listeners.get(type) ?? []) fn(event);
   }
 
-  return { node, dispatch, listeners };
+  function dispatchDocument(type: string, event: Record<string, unknown> = {}) {
+    for (const fn of docListeners.get(`${type}:true`) ?? []) fn(event);
+    for (const fn of docListeners.get(`${type}:false`) ?? []) fn(event);
+  }
+
+  function docListenerCount(type: string): number {
+    return (
+      (docListeners.get(`${type}:true`)?.size ?? 0) + (docListeners.get(`${type}:false`)?.size ?? 0)
+    );
+  }
+
+  return { node, dispatch, listeners, dispatchDocument, docListenerCount };
 }
 
 describe('indexAt', () => {
@@ -172,6 +209,75 @@ describe('scrub', () => {
 
     dispatch('pointerleave', { pointerType: 'mouse' });
     expect(onchange).toHaveBeenCalledWith(null);
+
+    action.destroy();
+  });
+
+  it('dismisses an active selection on document Escape without focus and detaches when idle', () => {
+    const { node, dispatchDocument, docListenerCount } = createMockNode();
+    let current: number | null = null;
+    const onchange = vi.fn((next: number | null) => {
+      current = next;
+      action.update({ count: 4, index: current, onchange });
+    });
+
+    const action = scrub(node, { count: 4, index: current, onchange });
+    expect(docListenerCount('keydown')).toBe(0);
+
+    // Activating selection attaches one document keydown listener.
+    current = 2;
+    action.update({ count: 4, index: current, onchange });
+    expect(docListenerCount('keydown')).toBe(1);
+
+    // Non-Escape keys on document are ignored without preventing default or stopping propagation.
+    const otherPreventDefault = vi.fn();
+    const otherStopPropagation = vi.fn();
+    dispatchDocument('keydown', {
+      key: 'ArrowLeft',
+      preventDefault: otherPreventDefault,
+      stopPropagation: otherStopPropagation
+    });
+    expect(otherPreventDefault).not.toHaveBeenCalled();
+    expect(otherStopPropagation).not.toHaveBeenCalled();
+    expect(onchange).not.toHaveBeenCalled();
+
+    // Document Escape clears selection, prevents parent sheets from closing, and removes the listener.
+    const escapePreventDefault = vi.fn();
+    const escapeStopPropagation = vi.fn();
+    dispatchDocument('keydown', {
+      key: 'Escape',
+      preventDefault: escapePreventDefault,
+      stopPropagation: escapeStopPropagation
+    });
+    expect(escapePreventDefault).toHaveBeenCalledTimes(1);
+    expect(escapeStopPropagation).toHaveBeenCalledTimes(1);
+    expect(onchange).toHaveBeenCalledExactlyOnceWith(null);
+    expect(current).toBeNull();
+    expect(docListenerCount('keydown')).toBe(0);
+
+    action.destroy();
+  });
+
+  it('removes the document Escape listener on destroy when selection is active', () => {
+    const { node, docListenerCount } = createMockNode();
+    const action = scrub(node, { count: 4, index: 1, onchange: () => {} });
+    expect(docListenerCount('keydown')).toBe(1);
+
+    action.destroy();
+    expect(docListenerCount('keydown')).toBe(0);
+  });
+
+  it('does not preventDefault or stopPropagation on Escape when no selection is active', () => {
+    const { node, dispatch } = createMockNode();
+    const onchange = vi.fn();
+    const preventDefault = vi.fn();
+    const stopPropagation = vi.fn();
+
+    const action = scrub(node, { count: 4, index: null, onchange });
+    dispatch('keydown', { key: 'Escape', preventDefault, stopPropagation });
+    expect(preventDefault).not.toHaveBeenCalled();
+    expect(stopPropagation).not.toHaveBeenCalled();
+    expect(onchange).not.toHaveBeenCalled();
 
     action.destroy();
   });

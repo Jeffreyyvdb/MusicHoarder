@@ -1,3 +1,11 @@
+<script lang="ts" module>
+  import type { PushState as KnownPushState } from '#lib/push/web-push.ts';
+
+  // The last answer, so the notifications row is there from the first frame of a revisit instead of
+  // pushing the list down a moment later. An account switch reloads the document.
+  let lastPush: KnownPushState | null = null;
+</script>
+
 <script lang="ts">
   import { tick } from 'svelte';
   import { goto } from '$app/navigation';
@@ -80,7 +88,10 @@
 
   // ── Notifications (More menu) ──────────────────────────────────────────────────────────────
   const unblockHint = pushUnblockHint(isNativeShell());
-  let push = $state<PushState | null>(null);
+  let push = $state<PushState | null>(lastPush);
+  $effect(() => {
+    lastPush = push;
+  });
   let pushWorking = $state(false);
   $effect(() => {
     if (!user || demo) {

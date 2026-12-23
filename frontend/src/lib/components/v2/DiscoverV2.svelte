@@ -1,3 +1,11 @@
+<script lang="ts" module>
+  import type { DiscoverPlaylistSummary as BrowsedPlaylist } from '#lib/api-client.ts';
+
+  // The unsearched grid as last shown, so coming back to the tab opens on it instead of a skeleton.
+  // An account switch reloads the document, so it never outlives its account.
+  let lastBrowse: BrowsedPlaylist[] | null = null;
+</script>
+
 <script lang="ts">
   import { untrack } from 'svelte';
   import { page } from '$app/state';
@@ -48,8 +56,8 @@
   const compact = $derived(isMobile.current);
 
   // ── Browse state ────────────────────────────────────────────────────────────
-  let playlists = $state<DiscoverPlaylistSummary[]>([]);
-  let loadingPlaylists = $state(true);
+  let playlists = $state<DiscoverPlaylistSummary[]>(lastBrowse ?? []);
+  let loadingPlaylists = $state(lastBrowse === null);
   let playlistsError = $state<string | null>(null);
 
   let searchQuery = $state('');
@@ -122,6 +130,7 @@
       const res = await fetchDiscoverPlaylists(debouncedSearch ? { search: debouncedSearch } : {});
       if (token !== playlistsReq) return; // superseded by a newer load
       playlists = res.playlists;
+      if (!debouncedSearch) lastBrowse = playlists;
       if (!quiet && playlists.some((p) => p.coverUrl === null)) void fillLateCovers(token);
     } catch (err) {
       if (token !== playlistsReq) return;
@@ -170,8 +179,17 @@
 
   // Reload the grid whenever the debounced search changes.
   $effect(() => {
-    void debouncedSearch;
-    void loadPlaylists();
+    const search = debouncedSearch;
+    untrack(() => {
+      if (search || !lastBrowse) {
+        void loadPlaylists();
+        return;
+      }
+      playlists = lastBrowse;
+      playlistsError = null;
+      loadingPlaylists = false;
+      void loadPlaylists(true);
+    });
   });
 
   async function loadDetail(id: string, quiet = false) {
