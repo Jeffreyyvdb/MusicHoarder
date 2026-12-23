@@ -57,8 +57,8 @@
   }: Props = $props();
 
   let Loaded = $state.raw<DropdownMenuModule | null>(null);
-  let anchorPoint = $state<LongPressPoint | null>(null);
   let updateReady = false;
+  let anchorPoint = $state<LongPressPoint | null>(null);
 
   const customAnchor = $derived.by<VirtualAnchor | null>(() => {
     const point = anchorPoint;

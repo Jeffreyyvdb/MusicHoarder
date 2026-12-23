@@ -416,7 +416,7 @@
                 type="text"
                 bind:value={title}
                 disabled={saving}
-                class="bg-secondary focus-visible:bg-background h-9 rounded-lg border-transparent"
+                class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
               />
             </div>
 
@@ -432,7 +432,7 @@
                 type="text"
                 bind:value={artist}
                 disabled={saving}
-                class="bg-secondary focus-visible:bg-background h-9 rounded-lg border-transparent"
+                class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
               />
             </div>
 
@@ -448,7 +448,7 @@
                 type="text"
                 bind:value={albumArtist}
                 disabled={saving}
-                class="bg-secondary focus-visible:bg-background h-9 rounded-lg border-transparent"
+                class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
               />
             </div>
 
@@ -461,7 +461,7 @@
                 type="text"
                 bind:value={album}
                 disabled={saving}
-                class="bg-secondary focus-visible:bg-background h-9 rounded-lg border-transparent"
+                class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
               />
             </div>
 
@@ -483,7 +483,7 @@
                   disabled={saving}
                   aria-invalid={formError?.field === 'year' || undefined}
                   aria-describedby={formError?.field === 'year' ? `${uid}-form-error` : undefined}
-                  class="bg-secondary focus-visible:bg-background h-9 rounded-lg border-transparent"
+                  class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
                 />
               </div>
               <div>
@@ -505,7 +505,7 @@
                   aria-describedby={formError?.field === 'trackNumber'
                     ? `${uid}-form-error`
                     : undefined}
-                  class="bg-secondary focus-visible:bg-background h-9 rounded-lg border-transparent"
+                  class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
                 />
               </div>
             </div>
@@ -530,7 +530,7 @@
                   aria-describedby={formError?.field === 'discNumber'
                     ? `${uid}-form-error`
                     : undefined}
-                  class="bg-secondary focus-visible:bg-background h-9 rounded-lg border-transparent"
+                  class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
                 />
               </div>
               <div>
@@ -545,7 +545,7 @@
                   type="text"
                   bind:value={genre}
                   disabled={saving}
-                  class="bg-secondary focus-visible:bg-background h-9 rounded-lg border-transparent"
+                  class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
                 />
               </div>
             </div>
