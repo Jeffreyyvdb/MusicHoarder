@@ -58,15 +58,18 @@ public partial class WishlistDownloadProcessorTests
         Assert.Equal(WishlistItemStatus.Downloaded, item.Status);
     }
 
-    [Fact]
-    public async Task ProcessBatch_OwnedIsrcAndTitle_SkipsDespiteADifferentArtistCredit()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ProcessBatch_OwnedIsrcAndTitle_SkipsDespiteADifferentArtistCredit(bool downloadedBefore)
     {
         // Spotify credits "The Game, Lil Wayne"; the library song says "The Game".
         await using var db = CreateDbContext();
         var song = AddLibrarySong(db, "The Game", "My Life (feat. Lil Wayne)", isrc: "USUM70827154");
         var requested = Requested("4wUPzQ0cusl9je1YyA1gBu", "The Game, Lil Wayne", "My Life", "USUM70827154");
-        // From an earlier download that is gone. It says nothing about the song found here.
+        // Its own download still counts as picked by hand; one that is gone says nothing about the song found here.
         requested.DownloadedFromPickedProvider = true;
+        requested.DownloadedFilePath = downloadedBefore ? song.SourcePath : null;
         db.WishlistItems.Add(requested);
         await db.SaveChangesAsync();
 
@@ -76,7 +79,7 @@ public partial class WishlistDownloadProcessorTests
         Assert.Empty(requests);
         var item = await db.WishlistItems.IgnoreQueryFilters().SingleAsync();
         Assert.Equal((WishlistItemStatus.SkippedOwned, song.Id), (item.Status, item.DownloadedSongId));
-        Assert.False(item.DownloadedFromPickedProvider);
+        Assert.Equal(downloadedBefore, item.DownloadedFromPickedProvider);
     }
 
     [Fact]

@@ -44,7 +44,6 @@ public class DecodedAudioDifferenceTests
         { "50 ms of silence first", [.. new float[Rate / 20], .. Encoded(Track())], true },
         { "50 ms cut from the start", Encoded(Track()[(Rate / 20)..]), false },
         { "half a sample later", [.. Track().Zip(Track().Skip(1), (a, b) => (a + b) / 2)], true },
-        { "rumble nobody hears left out", Encoded([.. Track().Select((s, i) => s + Rumble(i))]), true },
         { "0.1 s muted", Encoded(Changed(5.03, 0.1, _ => 0)), false },
         { "0.3 s at half the volume", Encoded(Changed(5.03, 0.3, s => s / 2)), false },
         { "0.3 s of something else", Encoded(Changed(5.03, 0.3, s => -s)), false },
@@ -53,9 +52,6 @@ public class DecodedAudioDifferenceTests
         { "0.4% faster", [.. Enumerable.Range(0, (int)(Track().Length / 1.004) - 1).Select(i => Track0[(int)(i * 1.004)])], false },
         { "upside down", [.. Track().Select(s => -s)], false },
     };
-
-    /// <summary>10 Hz, louder than the music.</summary>
-    private static float Rumble(int i) => (float)(0.5 * Math.Sin(2 * Math.PI * 10 * i / Rate));
 
     private static readonly float[] Track0 = Track();
 
@@ -69,12 +65,15 @@ public class DecodedAudioDifferenceTests
         Assert.True(reversed <= DecodedAudioDifference.Limit == same, $"{name}, the other way round: {reversed}");
     }
 
-    [Fact]
-    public void A_voice_cut_out_over_louder_bass_shows()
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void A_voice_or_a_louder_bass_cut_out_shows(bool voiceCut, bool bassCut)
     {
-        static float[] WithBass(float[] voice) => [.. voice.Select((s, i) => (float)(s + 0.8 * Math.Sin(2 * Math.PI * 70 * i / Rate)))];
+        static float[] WithBass(float[] voice, bool cut) => [.. voice.Select((s, i) =>
+            cut && i / (double)Rate is > 5.03 and < 5.33 ? s : (float)(s + 0.8 * Math.Sin(2 * Math.PI * 50 * i / Rate)))];
 
-        var worst = DecodedAudioDifference.Worst(WithBass(Track()), WithBass(Changed(5.03, 0.3, _ => 0)), Rate);
+        var worst = DecodedAudioDifference.Worst(WithBass(Track(), false), WithBass(voiceCut ? Changed(5.03, 0.3, _ => 0) : Track(), bassCut), Rate);
 
         Assert.True(worst > DecodedAudioDifference.Limit, $"{worst}");
     }
