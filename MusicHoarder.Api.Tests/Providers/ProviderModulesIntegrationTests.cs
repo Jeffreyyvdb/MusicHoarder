@@ -16,6 +16,7 @@ using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.Spotify;
+using MusicHoarder.Api.Tests.CleanEdits;
 
 namespace MusicHoarder.Api.Tests.Providers;
 
@@ -391,6 +392,7 @@ public class ProviderModulesIntegrationTests
                 DestinationDirectory = "/dst",
                 DownloadDirectory = Path.GetTempPath(),
             }),
+            new AcceptingVerifier(),
             NullLogger<QualityUpgradeService>.Instance,
             registry);
 

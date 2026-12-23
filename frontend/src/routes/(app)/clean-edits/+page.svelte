@@ -26,6 +26,7 @@
     evidenceLine,
     notCheckedCount,
     progressLine,
+    replacementLine,
     verdictLabel,
     VERDICT_ROWS
   } from '#lib/clean-edits.ts';
@@ -228,7 +229,9 @@
       <p class="text-subheadline text-muted-foreground px-8 md:px-4 md:text-sm">
         Finds songs that are a label’s clean edit, or have words muted, although the explicit
         original exists. Each built file is compared with the free previews of both editions from
-        iTunes and Deezer, about three seconds a song. Nothing is changed or replaced.
+        iTunes and Deezer, about three seconds a song. When a download provider is set up, new songs
+        are checked automatically, and a clean download is replaced once an explicit copy passes the
+        same check.
       </p>
 
       {#if running && progress}
@@ -282,6 +285,7 @@
           {:else}
             {#each list.items as item (item.songId)}
               {@const available = songsStore.songsById.has(item.songId)}
+              {@const replacement = replacementLine(item)}
               <div
                 class="after:bg-separator relative flex min-h-14 items-center py-1 pr-2 pl-1 after:absolute after:right-0 after:bottom-0 after:left-14 after:h-(--hairline) last:after:hidden"
               >
@@ -313,6 +317,11 @@
                     <span class="text-footnote text-muted-foreground line-clamp-2 md:text-xs">
                       {evidenceLine(item)}
                     </span>
+                    {#if replacement}
+                      <span class="text-footnote text-muted-foreground line-clamp-2 md:text-xs">
+                        {replacement}
+                      </span>
+                    {/if}
                   </span>
                   <ChevronRight
                     class="text-muted-foreground-dim size-4 shrink-0"

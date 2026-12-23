@@ -17,7 +17,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261223141953_AddSharedUpgradeFollowups";
+    public override string LastMigrationId => "20261223164750_AddUpgradeRequestGoal";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -3512,6 +3512,9 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("Error")
                     .HasColumnType("text");
+
+                b.Property<int>("Goal")
+                    .HasColumnType("integer");
 
                 b.Property<Guid>("OwnerUserId")
                     .HasColumnType("uuid");

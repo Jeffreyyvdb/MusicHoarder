@@ -135,7 +135,8 @@ public class QualityUpgradeBackgroundService(
     }
 
     /// <summary>
-    /// Periodically queues lossy library tracks for an automatic quality upgrade, and in hosted storage moves
+    /// Periodically queues clean edits for their explicit original and lossy library tracks for an automatic
+    /// quality upgrade, and in hosted storage moves
     /// songs to better files the instance already stores. The queueing sweep is
     /// gated on <see cref="MusicEnricherOptions.EnableAutomaticQualityUpgrades"/> and on a configured
     /// upgrade provider, so this loop keeps ticking (cheaply) even when the feature is off — flipping
@@ -145,6 +146,22 @@ public class QualityUpgradeBackgroundService(
     {
         while (!ct.IsCancellationRequested)
         {
+            try
+            {
+                // Before the quality sweep: a song with a request is left alone, and a better copy of the
+                // clean edit is not worth fetching while the original is being looked for.
+                using var scope = scopeFactory.CreateScope();
+                await scope.ServiceProvider.GetRequiredService<ExplicitUpgradeSweep>().SweepAsync(ct);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Explicit upgrade sweep failed");
+            }
+
             try
             {
                 using var scope = scopeFactory.CreateScope();

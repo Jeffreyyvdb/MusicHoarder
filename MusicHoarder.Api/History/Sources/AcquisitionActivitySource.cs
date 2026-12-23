@@ -205,7 +205,7 @@ public sealed class AcquisitionActivitySource(MusicHoarderDbContext db) : IActiv
             .Take(window.MaxRowsPerSource)
             .Select(u => new
             {
-                u.Id, u.SongId, u.Status, u.Trigger, u.Error, u.CandidateQualityScore,
+                u.Id, u.SongId, u.Status, u.Trigger, u.Goal, u.Error, u.CandidateQualityScore,
                 At = u.CompletedAtUtc!.Value,
                 Title = u.Song != null ? u.Song.Title : null,
                 Album = u.Song != null ? u.Song.Album : null,
@@ -227,7 +227,9 @@ public sealed class AcquisitionActivitySource(MusicHoarderDbContext db) : IActiv
             summaries.Add(ActivityText.Summary(
                 ActivityCategory.Acquired, "upgrade-applied", ActivityTint.Ok,
                 idKey: u.Id.ToString(),
-                headline: $"Upgraded {ActivityText.Quote(u.Title)} to a better copy",
+                headline: u.Goal == UpgradeGoal.ExplicitEdition
+                    ? $"Replaced the clean edit of {ActivityText.Quote(u.Title)} with the explicit version"
+                    : $"Upgraded {ActivityText.Quote(u.Title)} to a better copy",
                 detail: string.IsNullOrWhiteSpace(quality)
                     ? (u.Trigger == UpgradeTrigger.Auto ? "Found automatically" : "You asked for this one")
                     : $"Now {quality}{(u.Trigger == UpgradeTrigger.Auto ? " — found automatically" : "")}",
@@ -236,7 +238,7 @@ public sealed class AcquisitionActivitySource(MusicHoarderDbContext db) : IActiv
 
         foreach (var group in upgrades
             .Where(u => u.Status is UpgradeRequestStatus.NotFound or UpgradeRequestStatus.Failed)
-            .GroupBy(u => (u.Status, Day: u.At.Date)))
+            .GroupBy(u => (u.Status, u.Goal, Day: u.At.Date)))
         {
             var rows = group.OrderByDescending(u => u.At).ToList();
             summaries.Add(ActivityText.Summary(
@@ -244,9 +246,16 @@ public sealed class AcquisitionActivitySource(MusicHoarderDbContext db) : IActiv
                 group.Key.Status == UpgradeRequestStatus.NotFound ? "upgrade-not-found" : "upgrade-failed",
                 group.Key.Status == UpgradeRequestStatus.NotFound ? ActivityTint.Info : ActivityTint.Warn,
                 idKey: $"{group.Key.Status}|{group.Key.Day:yyyyMMdd}|{rows.Min(r => r.Id)}",
-                headline: group.Key.Status == UpgradeRequestStatus.NotFound
-                    ? $"No better copy exists for {ActivityText.Plural(rows.Count, "track")}"
-                    : $"Upgrade failed for {ActivityText.Plural(rows.Count, "track")}",
+                headline: (group.Key.Status, group.Key.Goal) switch
+                {
+                    (UpgradeRequestStatus.NotFound, UpgradeGoal.ExplicitEdition) =>
+                        $"No explicit version found for {ActivityText.Plural(rows.Count, "track")}",
+                    (_, UpgradeGoal.ExplicitEdition) =>
+                        $"Replacing the clean edit failed for {ActivityText.Plural(rows.Count, "track")}",
+                    (UpgradeRequestStatus.NotFound, _) =>
+                        $"No better copy exists for {ActivityText.Plural(rows.Count, "track")}",
+                    _ => $"Upgrade failed for {ActivityText.Plural(rows.Count, "track")}",
+                },
                 detail: ActivityText.Clip(rows[0].Error),
                 items: rows.Select(r => new ActivityItem(
                     r.SongId, r.Title, r.Album, r.AlbumArtist ?? r.Artist, r.At, ActivityText.Clip(r.Error))).ToList()));

@@ -1438,6 +1438,23 @@ public class MusicEnricherOptions
     [Range(0, 1)]
     public double QualityUpgradeFingerprintMinSimilarity { get; set; } = 0.75;
 
+    // --- Automatic replacement of clean edits ---
+
+    /// <summary>
+    /// Finds songs that are a label's clean edit or have muted words, and replaces the ones this app
+    /// downloaded with the explicit original (<see cref="Download.ExplicitUpgradeSweep"/>). Default ON, but
+    /// inert, the library check included, unless an upgrade provider (slskd or spotiflac) is configured.
+    /// Shares the quality upgrades' sweep interval, batch size and cooldown.
+    /// </summary>
+    public bool EnableAutomaticExplicitUpgrades { get; set; } = true;
+
+    /// <summary>
+    /// Hours between automatic clean-edit checks of songs that have none for their current file. The first
+    /// check of a large library takes hours, at about three seconds a song.
+    /// </summary>
+    [Range(1, 720)]
+    public int CleanEditCheckIntervalHours { get; set; } = 6;
+
     // --- Duplicate detection ---
 
     /// <summary>

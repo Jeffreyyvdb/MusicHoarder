@@ -2115,6 +2115,14 @@ export interface CleanEditReference {
   correlation: number;
 }
 
+/** The latest automatic search for a found song's explicit version. */
+export interface ExplicitVersionSearch {
+  /** `waiting` is due for a search; `ownFile` was not downloaded by the app, so it is never replaced. */
+  state: 'waiting' | 'searching' | 'replacing' | 'retrying' | 'notFound' | 'ownFile';
+  detail?: string | null;
+  triedAtUtc?: string | null;
+}
+
 export interface CleanEditItem {
   songId: number;
   artist?: string | null;
@@ -2126,6 +2134,8 @@ export interface CleanEditItem {
   references: CleanEditReference[];
   mutedAtSeconds: number[];
   checkedAtUtc: string;
+  /** Absent when automatic replacement is switched off. */
+  explicitVersion?: ExplicitVersionSearch | null;
 }
 
 export interface CleanEditList {

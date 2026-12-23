@@ -469,6 +469,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<QualityUpgradeService>();
         services.AddScoped<UpgradeMergeService>();
         services.AddScoped<AutomaticUpgradeSweep>();
+        services.AddScoped<ExplicitUpgradeSweep>();
         services.AddScoped<SharedUpgradeSweep>();
         services.AddHostedService<QualityUpgradeBackgroundService>();
 
@@ -557,6 +558,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IMonoDecoder, FfmpegMonoDecoder>();
         services.AddSingleton<CleanEditChecker>();
         services.AddSingleton<CleanEditSweep>();
+        services.AddSingleton<IExplicitEditionVerifier, ExplicitEditionVerifier>();
 
         // Album reconciliation grading — shares the chat client + QualityGradingOptions above.
         services.AddSingleton<AlbumGradingProgressTracker>();

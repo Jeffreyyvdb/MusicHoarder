@@ -98,6 +98,27 @@ export function evidenceLine(item: CleanEditItem): string {
   return parts.join(' · ');
 }
 
+/** What the app is doing about a found song. Null when automatic replacement is switched off. */
+export function replacementLine(item: Pick<CleanEditItem, 'explicitVersion'>): string | null {
+  const search = item.explicitVersion;
+  if (!search) return null;
+  const because = search.detail ? `: ${search.detail}` : '';
+  switch (search.state) {
+    case 'waiting':
+      return 'Waiting to look for the explicit version';
+    case 'searching':
+      return 'Looking for the explicit version';
+    case 'replacing':
+      return 'Explicit version found, replacing the file';
+    case 'retrying':
+      return `Will look again${because}`;
+    case 'notFound':
+      return `No explicit version yet${because}`;
+    case 'ownFile':
+      return 'Your own file, not replaced automatically';
+  }
+}
+
 /** The subtitle while a run is going, and after one that stopped short. */
 export function progressLine(progress: CleanEditProgress): string | null {
   if (progress.running) {

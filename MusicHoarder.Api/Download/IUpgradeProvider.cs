@@ -8,8 +8,26 @@ namespace MusicHoarder.Api.Download;
 /// The quality a candidate must beat to count as an upgrade: the target's current codec
 /// <see cref="Tier"/> and <see cref="AudioQuality.Score"/>, plus its <see cref="DurationMs"/> (0/null
 /// = unknown) so a provider can sanity-check that a candidate is the same-length recording.
+/// <para>
+/// When <see cref="RejectClean"/> is set the target is a clean edit and the goal is its explicit original:
+/// a candidate only has to match the <see cref="Tier"/>, and each downloaded file must pass the check.
+/// </para>
 /// </summary>
-public readonly record struct UpgradeFloor(AudioCodecTier Tier, int Score, int? DurationMs);
+public readonly record struct UpgradeFloor(
+    AudioCodecTier Tier, int Score, int? DurationMs, RejectCleanDownload? RejectClean = null)
+{
+    /// <summary>Whether a file of this kind is good enough to be worth downloading, or to replace the target.</summary>
+    public bool IsClearedBy(string? extension, int? bitrate) =>
+        AudioQuality.TierFor(extension) >= Tier
+        && (RejectClean is not null || AudioQuality.Score(extension, bitrate) > Score);
+}
+
+/// <summary>
+/// Checks a downloaded file that must be the explicit original. Null when it is; otherwise the reason it is
+/// not, and the file has been deleted. The worker runs it on every provider's result; a provider that can
+/// offer several candidates runs it on each, to move on to the next. A file that passed is not checked twice.
+/// </summary>
+public delegate Task<string?> RejectCleanDownload(string path, CancellationToken ct);
 
 /// <summary>
 /// Shared eligibility predicate for streaming-catalog upgrade providers (<see cref="IUpgradeProvider.RequiresStreamingIdentity"/>).
