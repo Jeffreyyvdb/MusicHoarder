@@ -760,6 +760,37 @@ jobs:
           path: ~/.cache/pip
           key: pip-test"
 
+run_case "pr-ungated-actions-cache-save" 1 "invokes ungated 'actions/cache/save'" \
+  "name: CI
+on:
+  pull_request:
+    branches: [main]
+jobs:
+  py:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.cache/pip
+          key: pip-test"
+
+run_case "pr-push-non-push-gated-actions-cache-save" 1 "invokes 'actions/cache/save' with 'if: steps.restore.outputs.cache-hit != 'true'' in a push+pull_request workflow" \
+  "name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+jobs:
+  py:
+    runs-on: ubuntu-latest
+    steps:
+      - if: steps.restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.cache/pip
+          key: pip-test"
+
 run_case "pr-ungated-buildx-cache-to" 1 "sets ungated 'cache-to'" \
   "name: CI
 on:
@@ -846,6 +877,11 @@ jobs:
         with:
           path: ~/.cache/pip
           key: pip-main
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.cache/pip
+          key: pip-main-save
       - if: github.event_name != 'push' || github.ref != 'refs/heads/main'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
