@@ -890,3 +890,62 @@ describe('no-static-button-aria-label in .svelte markup', () => {
     expect(checkSvelteMarkup('ValidButtons.svelte', source)).toEqual([]);
   });
 });
+
+describe('no-input-border-override in .svelte markup', () => {
+  it('flags Input and Textarea call sites that pass border-transparent or border-border', () => {
+    const source = [
+      '<Input class="bg-secondary h-9 rounded-lg border-transparent" />',
+      '<Input class="h-9 rounded-lg border-border" />',
+      '<Textarea class={cn("min-h-20", invalid ? "border-destructive" : "border-transparent")} />',
+      '<Textarea class="dark:border-border rounded-lg" />'
+    ].join('\n');
+
+    const problems = checkSvelteMarkup('SheetInputs.svelte', source);
+    expect(problems.map((p) => p.split(': ').slice(0, 2).join(': '))).toEqual([
+      'SheetInputs.svelte:1:1: local(no-input-border-override)',
+      'SheetInputs.svelte:2:1: local(no-input-border-override)',
+      'SheetInputs.svelte:3:1: local(no-input-border-override)',
+      'SheetInputs.svelte:4:1: local(no-input-border-override)'
+    ]);
+    expect(problems.every((p) => p.includes('border-control-border'))).toBe(true);
+  });
+
+  it('allows Input and Textarea keeping default borders, border-0 inside composite wrappers, or focus-visible:border-transparent', () => {
+    const source = [
+      '<Input class="bg-secondary focus-visible:bg-background h-9 rounded-lg" />',
+      '<Input class="h-full flex-1 rounded-none border-0 bg-transparent" />',
+      '<Textarea class="resize-none border-0 focus-visible:border-transparent" />',
+      '<Textarea class="border-control-border" />'
+    ].join('\n');
+
+    expect(checkSvelteMarkup('ValidInputs.svelte', source)).toEqual([]);
+  });
+});
+
+describe('no-low-contrast-option-focus in .svelte markup', () => {
+  it('flags role="option" elements with translucent ring-primary/... or focus-visible:ring-2 without focus-visible:ring-ring or focus-ring', () => {
+    const source = [
+      '<div role="option" tabindex="0" class={cn("rounded-xl border", selected && "ring-primary/30")}>Item</div>',
+      '<div role="option" tabindex="0" class="rounded-xl border focus-visible:ring-2 focus-visible:outline-hidden">Item</div>',
+      '<div role="option" tabindex="0" class="rounded-xl border focus-visible:ring-primary/40">Item</div>'
+    ].join('\n');
+
+    const problems = checkSvelteMarkup('OptionList.svelte', source);
+    expect(problems.map((p) => p.split(': ').slice(0, 2).join(': '))).toEqual([
+      'OptionList.svelte:1:1: local(no-low-contrast-option-focus)',
+      'OptionList.svelte:2:1: local(no-low-contrast-option-focus)',
+      'OptionList.svelte:3:1: local(no-low-contrast-option-focus)'
+    ]);
+    expect(problems.every((p) => p.includes('focus-ring'))).toBe(true);
+  });
+
+  it('allows role="option" elements using focus-ring or focus-visible:ring-2 with focus-visible:ring-ring', () => {
+    const source = [
+      '<div role="option" tabindex="0" class={cn("focus-ring rounded-xl border", selected ? "border-primary" : "border-control-border")}>Item</div>',
+      '<div role="option" tabindex="0" class="rounded-xl border focus-visible:ring-2 focus-visible:ring-ring">Item</div>',
+      '<div role="option" tabindex="0" class="focus-ring-inset rounded-xl border">Item</div>'
+    ].join('\n');
+
+    expect(checkSvelteMarkup('ValidOptions.svelte', source)).toEqual([]);
+  });
+});

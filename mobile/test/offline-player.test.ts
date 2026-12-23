@@ -236,8 +236,48 @@ describe('OfflinePlayer', () => {
     expect(device.heard).toBe(2);
     device.expired = true;
     device.handlers.remote?.({ id: 2, command: 'next' });
+    await Promise.resolve().then(() => {});
     await Bun.sleep(0);
     expect(device.heard).toBe(2);
+  });
+
+  test('adopts from full getState with upcoming intact and follows slim 1 Hz ticks without trail or upcoming', async () => {
+    const { device, player } = setup();
+    player.start(songs.slice(0, 6));
+    device.finishSong();
+
+    const adopted = new OfflinePlayer(device, () => {});
+    await adopted.adopt(songs.slice(0, 6));
+    expect(adopted.current?.id).toBe(2);
+    expect(adopted.queue.map((each) => each.id)).toEqual([2, 3, 4, 5, 6]);
+
+    // Slim 1 Hz tick omits both trail and upcoming.
+    device.handlers.state?.({
+      loadId: device.loadId,
+      seq: device.seq,
+      index: 1,
+      status: 'playing',
+      position: 45,
+      duration: 200,
+      ended: false
+    });
+    expect(adopted.current?.id).toBe(2);
+    expect(adopted.playing).toBe(true);
+    expect(adopted.position).toBe(45);
+
+    // Slim tick after auto-advance (still without trail or upcoming) advances current track cleanly.
+    device.finishSong();
+    device.handlers.state?.({
+      loadId: device.loadId,
+      seq: device.seq,
+      index: 2,
+      status: 'playing',
+      position: 5,
+      duration: 200,
+      ended: false
+    });
+    expect(adopted.current?.id).toBe(3);
+    expect(adopted.position).toBe(5);
   });
 });
 
