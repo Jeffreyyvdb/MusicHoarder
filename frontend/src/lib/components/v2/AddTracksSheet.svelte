@@ -41,12 +41,34 @@
   const isMobile = new IsMobile();
   const compact = $derived(isMobile.current);
 
+  const STICKY_HEADER_FOCUS_BUFFER = 8;
+  const DEFAULT_STICKY_HEADER_PAD = 72;
+
   let query = $state('');
   let selectedIds = $state(new Set<number>());
   let submitting = $state(false);
   let searchInput = $state<HTMLInputElement | null>(null);
+  let stickyHeaderEl = $state<HTMLDivElement | null>(null);
+  let stickyHeaderPad = $state(DEFAULT_STICKY_HEADER_PAD);
   let pageState = $state({ query: '', shown: ADD_TRACKS_PAGE_SIZE });
   const shownCount = $derived(pageState.query === query ? pageState.shown : ADD_TRACKS_PAGE_SIZE);
+
+  $effect(() => {
+    const el = open ? stickyHeaderEl : null;
+    if (!el || typeof ResizeObserver === 'undefined') {
+      stickyHeaderPad = DEFAULT_STICKY_HEADER_PAD;
+      return;
+    }
+    const ro = new ResizeObserver(([entry]) => {
+      const height = Math.ceil(entry.borderBoxSize[0]?.blockSize ?? entry.contentRect.height);
+      const next = height > 0 ? height + STICKY_HEADER_FOCUS_BUFFER : DEFAULT_STICKY_HEADER_PAD;
+      if (stickyHeaderPad !== next) stickyHeaderPad = next;
+    });
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+    };
+  });
 
   let wasOpen = false;
   $effect(() => {
@@ -138,6 +160,7 @@
   title="Add Tracks"
   description={playlist.name}
   class="md:max-w-xl"
+  style="--mh-subheader-h: {stickyHeaderPad}px"
   onOpenAutoFocus={(e) => {
     if (!compact && searchInput) {
       e.preventDefault();
@@ -166,7 +189,10 @@
   {/snippet}
 
   <div class="flex flex-col">
-    <div class="bg-sheet sticky top-0 z-10 flex flex-col gap-2 px-4 pt-1 pb-3">
+    <div
+      bind:this={stickyHeaderEl}
+      class="bg-sheet sticky top-0 z-10 flex flex-col gap-2 px-4 pt-1 pb-3"
+    >
       <SearchField
         bind:ref={searchInput}
         bind:value={query}
