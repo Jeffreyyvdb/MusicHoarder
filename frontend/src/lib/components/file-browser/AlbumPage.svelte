@@ -171,6 +171,7 @@
   import { tabMemory } from '#lib/stores/tab-memory.svelte.ts';
   import { cn } from '#lib/utils.ts';
   import { hasReviewQueue, isAdmin } from '#lib/auth/capabilities.ts';
+  import { offersMusicSources } from '#lib/native/ios-limits.ts';
 
   type Props = {
     album: AlbumSummary | null;
@@ -1133,7 +1134,7 @@
                   {row.contested ? 'Bonus? Not on every source' : 'Not in library'}
                 </span>
               </span>
-              {#if row.canonicalTrackId != null}
+              {#if offersMusicSources() && row.canonicalTrackId != null}
                 {@const id = row.canonicalTrackId}
                 {#if acquired.has(id)}
                   <!-- Done: a resting confirmation, not a dimmed disabled button. -->
@@ -1159,17 +1160,19 @@
                   </Button>
                 {/if}
               {/if}
-              <Button
-                variant="ghost"
-                size="icon"
-                href={findUrl(row.title)}
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label="Find {row.title} on the web"
-                class="text-muted-foreground size-11 shrink-0 rounded-full"
-              >
-                <Search class="size-5" />
-              </Button>
+              {#if offersMusicSources()}
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  href={findUrl(row.title)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Find {row.title} on the web"
+                  class="text-muted-foreground size-11 shrink-0 rounded-full"
+                >
+                  <Search class="size-5" />
+                </Button>
+              {/if}
             </li>
           {/if}
         {/each}
@@ -1383,42 +1386,44 @@
                       {row.contested ? 'Bonus?' : 'Missing'}
                     </span>
                   </div>
-                  <div class="mt-0.5 flex items-center gap-1">
-                    {#if row.canonicalTrackId != null}
-                      {@const id = row.canonicalTrackId}
-                      {#if acquired.has(id)}
-                        <span class="inline-flex h-6 items-center gap-1 pr-2 text-xs">
-                          <CircleCheck class="text-primary size-3.5" aria-hidden="true" /> Queued
-                        </span>
-                      {:else}
-                        <Button
-                          variant="ghost"
-                          size="xs"
-                          disabled={acquiring.has(id)}
-                          aria-busy={acquiring.has(id) || undefined}
-                          onclick={() => onAcquire(id)}
-                          class="text-muted-foreground hover:text-primary -ml-2 h-6"
-                          title="Queue this track for download"
-                        >
-                          {#if acquiring.has(id)}
-                            <Loader2 class="animate-spin" /> Queueing…
-                          {:else}
-                            <Download /> Get this track
-                          {/if}
-                        </Button>
+                  {#if offersMusicSources()}
+                    <div class="mt-0.5 flex items-center gap-1">
+                      {#if row.canonicalTrackId != null}
+                        {@const id = row.canonicalTrackId}
+                        {#if acquired.has(id)}
+                          <span class="inline-flex h-6 items-center gap-1 pr-2 text-xs">
+                            <CircleCheck class="text-primary size-3.5" aria-hidden="true" /> Queued
+                          </span>
+                        {:else}
+                          <Button
+                            variant="ghost"
+                            size="xs"
+                            disabled={acquiring.has(id)}
+                            aria-busy={acquiring.has(id) || undefined}
+                            onclick={() => onAcquire(id)}
+                            class="text-muted-foreground hover:text-primary -ml-2 h-6"
+                            title="Queue this track for download"
+                          >
+                            {#if acquiring.has(id)}
+                              <Loader2 class="animate-spin" /> Queueing…
+                            {:else}
+                              <Download /> Get this track
+                            {/if}
+                          </Button>
+                        {/if}
                       {/if}
-                    {/if}
-                    <Button
-                      variant="ghost"
-                      size="xs"
-                      href={findUrl(row.title)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      class="text-muted-foreground hover:text-primary h-6"
-                    >
-                      <Search /> Find this track
-                    </Button>
-                  </div>
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        href={findUrl(row.title)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="text-muted-foreground hover:text-primary h-6"
+                      >
+                        <Search /> Find this track
+                      </Button>
+                    </div>
+                  {/if}
                 </div>
                 <span class="text-muted-foreground-dim text-nav-xs hidden @xl:block">—</span>
                 <span class="text-muted-foreground-dim text-nav-xs hidden @3xl:block">—</span>
@@ -1543,7 +1548,7 @@
         loading={!provenance && !provenanceError}
         error={provenanceError}
         onRetry={retryProvenance}
-        canManage={isOwner}
+        canManage={isOwner && offersMusicSources()}
       />
     {/snippet}
   </LazyOverlay>

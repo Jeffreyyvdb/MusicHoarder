@@ -81,6 +81,7 @@
     type PendingPlaylistOrder
   } from './playlist-reorder.ts';
   import { applyPlaylistTrackView } from './playlist-track-view.ts';
+  import { offersMusicSources } from '#lib/native/ios-limits.ts';
 
   // A playlist's page (/playlists/[id]): the album page's shape — cover, name, Play / Shuffle — over
   // the songs in play order. A synced playlist lists its own tracks first, then "Added here"; only
@@ -729,7 +730,9 @@
             icon={ListVideo}
             title="Nothing here yet"
             hint={playlist.missingCount > 0
-              ? 'None of its tracks are in your library yet. They play here as the wishlist brings them in, or you can add tracks from your library now.'
+              ? offersMusicSources()
+                ? 'None of its tracks are in your library yet. They play here as the wishlist brings them in, or you can add tracks from your library now.'
+                : 'None of its tracks are in your library yet. You can add tracks from your library now.'
               : 'Add tracks from your library to play them here.'}
             action={{
               label: 'Add tracks',

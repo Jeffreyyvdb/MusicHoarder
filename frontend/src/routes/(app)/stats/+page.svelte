@@ -18,6 +18,7 @@
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import { fetchInsights, type LibraryInsights } from '#lib/api-client.ts';
   import { cn } from '#lib/utils.ts';
+  import { offersMusicSources } from '#lib/native/ios-limits.ts';
 
   // Library stats, Health-summary style: a few highlights, then sections of plain rows — a label,
   // a figure and a thin bar in the one accent. Colour means status everywhere else in the app
@@ -140,13 +141,17 @@
         sub: `${data.lyrics.builtWithLyrics} of ${data.lyrics.builtTracks} built · ${pctLabel(data.lyrics.coveragePct)}`,
         pct: data.lyrics.coveragePct
       },
-      {
-        icon: Heart,
-        label: 'Liked → library',
-        value: fmt(liked.inLibrary),
-        sub: `of ${fmt(liked.total)} liked songs wishlisted`,
-        pct: liked.total > 0 ? (liked.inLibrary / liked.total) * 100 : 0
-      }
+      ...(offersMusicSources()
+        ? [
+            {
+              icon: Heart,
+              label: 'Liked → library',
+              value: fmt(liked.inLibrary),
+              sub: `of ${fmt(liked.total)} liked songs wishlisted`,
+              pct: liked.total > 0 ? (liked.inLibrary / liked.total) * 100 : 0
+            }
+          ]
+        : [])
     ];
   });
 </script>
@@ -280,24 +285,26 @@
               {/each}
             </GroupedList.Section>
 
-            <GroupedList.Section
-              headingLevel={2}
-              header="Spotify wishlist journey"
-              footer={`${fmt(data.wishlist.all.total)} tracks wishlisted across ${data.wishlist.sources} source${data.wishlist.sources === 1 ? '' : 's'}.`}
-            >
-              {#each data.wishlist.funnel as s (s.stage)}
-                {@render barRow(s.stage, `${fmt(s.count)} · ${pctLabel(s.pct)}`, s.pct)}
-              {/each}
-              {#if data.wishlist.statusBreakdown.some((s) => s.count > 0)}
-                <div class="flex flex-wrap gap-1.5 px-4 py-3">
-                  {#each data.wishlist.statusBreakdown.filter((s) => s.count > 0) as s (s.status)}
-                    <Badge variant="secondary" class="text-footnote md:text-nav-xs">
-                      {s.status} <span class="font-semibold tabular-nums">{fmt(s.count)}</span>
-                    </Badge>
-                  {/each}
-                </div>
-              {/if}
-            </GroupedList.Section>
+            {#if offersMusicSources()}
+              <GroupedList.Section
+                headingLevel={2}
+                header="Spotify wishlist journey"
+                footer={`${fmt(data.wishlist.all.total)} tracks wishlisted across ${data.wishlist.sources} source${data.wishlist.sources === 1 ? '' : 's'}.`}
+              >
+                {#each data.wishlist.funnel as s (s.stage)}
+                  {@render barRow(s.stage, `${fmt(s.count)} · ${pctLabel(s.pct)}`, s.pct)}
+                {/each}
+                {#if data.wishlist.statusBreakdown.some((s) => s.count > 0)}
+                  <div class="flex flex-wrap gap-1.5 px-4 py-3">
+                    {#each data.wishlist.statusBreakdown.filter((s) => s.count > 0) as s (s.status)}
+                      <Badge variant="secondary" class="text-footnote md:text-nav-xs">
+                        {s.status} <span class="font-semibold tabular-nums">{fmt(s.count)}</span>
+                      </Badge>
+                    {/each}
+                  </div>
+                {/if}
+              </GroupedList.Section>
+            {/if}
 
             <GroupedList.Section
               headingLevel={2}

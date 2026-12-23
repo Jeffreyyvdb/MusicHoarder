@@ -32,6 +32,7 @@
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { artistOf, titleOf } from '#lib/track-list-view.svelte.ts';
   import { queueSong } from '#lib/queue/queue-actions.ts';
+  import { offersMusicSources } from '#lib/native/ios-limits.ts';
 
   // The one action set for a song wherever it is listed — Tracks rows, album tracklists, the
   // Overview's favourites, an artist's songs — behind a visible ⋯ button and, on the row, a
@@ -85,7 +86,7 @@
   const canShare = $derived(admin);
   // Only a download can be reported and removed: a file from the owner's own music folder is never
   // deleted by MusicHoarder, so the server would refuse it.
-  const canReport = $derived(admin && song.originKind === 'Downloaded');
+  const canReport = $derived(admin && offersMusicSources() && song.originKind === 'Downloaded');
 
   const title = $derived(titleOf(song));
   const isLiked = $derived(Boolean(songsStore.likedAtOf(song)));

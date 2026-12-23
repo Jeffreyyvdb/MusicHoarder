@@ -7,6 +7,7 @@ import {
   type EmptyLibraryCopy,
   type EmptyLibraryHandlers
 } from '#lib/library/empty-library-actions.ts';
+import { offersMusicSources } from '#lib/native/ios-limits.ts';
 
 export type HomeFilter = 'all' | 'recents' | 'playlists' | 'discover' | 'local';
 
@@ -111,7 +112,7 @@ export function overviewFilterEmptyState(
   if (filter === 'discover') {
     const title = 'Nothing to discover yet';
 
-    if (isDemo(user)) {
+    if (isDemo(user) || !offersMusicSources()) {
       return {
         title,
         hint: base.hint,
@@ -155,7 +156,7 @@ export function overviewFilterEmptyState(
 
   const title = 'Nothing in Recents yet';
 
-  if (isDemo(user)) {
+  if (isDemo(user) || !offersMusicSources()) {
     return {
       title,
       hint: base.hint,

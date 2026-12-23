@@ -61,6 +61,7 @@
     type Capability,
     type FriendGrantView
   } from '#lib/api-client.ts';
+  import { offersMusicSources } from '#lib/native/ios-limits.ts';
 
   /**
    * Admin-side management of people: mint/rotate/revoke invite links, and manage what each
@@ -436,6 +437,9 @@
       hint: 'Full access: invites, capabilities, and the whole pipeline.'
     }
   ];
+  const capabilities = CAPABILITIES.filter(
+    (c) => c.key !== 'DownloadMusic' || offersMusicSources()
+  );
 
   // Writes in flight, by `${personId}:${capability}`.
   let capabilityBusy = $state<Record<string, boolean>>({});
@@ -574,7 +578,7 @@
           ? 'Administrators have every permission, so the others stay on until you turn Administrator off.'
           : undefined}
       >
-        {#each CAPABILITIES as capability (capability.key)}
+        {#each capabilities as capability (capability.key)}
           {@const key = `${friend.id}:${capability.key}`}
           <!-- An administrator holds every other permission by implication: those switches show
                on and are held (the footer says why) instead of offering a flip the server would

@@ -26,6 +26,7 @@
     videoSyncLabel,
     type SongVideo
   } from './song-video.svelte';
+  import { offersMusicSources } from '#lib/native/ios-limits.ts';
 
   /**
    * "Manage video…" from Now Playing's ⋯ › Music video: everything the floating Film popover
@@ -88,7 +89,8 @@
   // Ask for the list when the sheet opens, before anyone taps "Choose video…".
   $effect(() => {
     const id = video.songId;
-    if (!open || id === null || listFor === id || info?.status === 'Fetching') return;
+    if (!offersMusicSources() || !open || id === null) return;
+    if (listFor === id || info?.status === 'Fetching') return;
     untrack(() => void loadCandidates(false));
   });
 
@@ -297,7 +299,9 @@
       footer={info?.status === 'Failed' && info.lastError
         ? info.lastError
         : info?.status === 'Ready' && info.fileMissing
-          ? 'The saved video file is missing — download it again to restore it.'
+          ? offersMusicSources()
+            ? 'The saved video file is missing — download it again to restore it.'
+            : 'The saved video file is missing.'
           : undefined}
       footerRole={info?.status === 'Failed' && info.lastError ? 'alert' : undefined}
     >
@@ -354,7 +358,7 @@
       </GroupedList.Section>
     {/if}
 
-    {#if info?.status !== 'Fetching'}
+    {#if offersMusicSources() && info?.status !== 'Fetching'}
       <GroupedList.Section
         header="Find a video"
         footer={pickerOpen ? 'Previewed before saving — not downloaded yet.' : undefined}
