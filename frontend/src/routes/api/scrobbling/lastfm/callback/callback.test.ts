@@ -38,8 +38,8 @@ describe('Last.fm OAuth callback redirect', () => {
 
   it('redirects to /settings?tab=preferences&lastfm_error=... on failure', async () => {
     const fetchMock = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({ connected: false, error: 'Invalid token' }), {
-        status: 400,
+      new Response(JSON.stringify({ connected: false, error: 'session_failed' }), {
+        status: 200,
         headers: { 'content-type': 'application/json' }
       })
     );
@@ -52,7 +52,7 @@ describe('Last.fm OAuth callback redirect', () => {
 
     expect(response.status).toBe(303);
     expect(response.headers.get('Location')).toBe(
-      '/settings?tab=preferences&lastfm_error=Invalid%20token'
+      '/settings?tab=preferences&lastfm_error=session_failed'
     );
   });
 });

@@ -72,7 +72,7 @@ interface NativeState {
   seq: number;
   /** Which entry of `trail` is on the device now. */
   index: number;
-  trail: string[];
+  trail?: string[];
   status: 'playing' | 'waiting' | 'paused';
   position: number;
   duration: number;
@@ -497,7 +497,9 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
    */
   private takeOver(state: NativeState | null): void {
     const at =
-      state && state.status !== 'paused' && this.url ? state.trail.lastIndexOf(this.url) : -1;
+      state && state.status !== 'paused' && this.url && Array.isArray(state.trail)
+        ? state.trail.lastIndexOf(this.url)
+        : -1;
     if (!state || at < 0 || at > state.index) {
       this.scheduleFlush(); // sent as any load is, replacing whatever the device holds
       return;
@@ -529,20 +531,25 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
   }
 
   private onState(report: NativeState): void {
-    if (!report || report.loadId !== this.loadId || this.pending || !Array.isArray(report.trail)) {
+    if (!report || report.loadId !== this.loadId || this.pending) {
       return;
     }
-    const state =
-      this.offset > 0
-        ? { ...report, trail: report.trail.slice(this.offset), index: report.index - this.offset }
-        : report;
+    const index = report.index - this.offset;
+    if (Array.isArray(report.trail)) {
+      if (report.trail.length - this.offset > this.trail.length) {
+        this.trail = this.offset > 0 ? report.trail.slice(this.offset) : report.trail;
+      }
+    } else if (index >= this.trail.length) {
+      if (!this.stale) this.refresh();
+      return;
+    }
+    const state = this.offset > 0 ? { ...report, index } : report;
     this.last = state;
-    if (state.trail.length > this.trail.length) this.trail = state.trail;
     if (this.adopted < this.trail.length) {
       if (!this.catchingUp && !this.stale) this.catchUp();
       return;
     }
-    if (this.catchingUp || this.stale || state.index !== this.adopted - 1) return;
+    if (this.catchingUp || this.stale || index !== this.adopted - 1) return;
     this.apply(state);
     if (state.ended) this.tail();
   }
