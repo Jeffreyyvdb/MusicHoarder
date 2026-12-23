@@ -378,8 +378,10 @@ jobs:
 
             # numstat names only the destination of a pure rename; the source's checks must run too.
             while IFS= read -r diff_path; do
-              [[ -n "$diff_path" ]] && classify_path "$diff_path"
-            done < <(sed -nE 's/^(rename|copy) from "?([^"]*)"?\r?$/\2/p' "$OUT_DIR/fix.patch")
+              diff_path="${diff_path%$'\r'}"
+              diff_path="${diff_path#\"}"
+              classify_path "${diff_path%\"}"
+            done < <(sed -nE 's/^(rename|copy) from //p' "$OUT_DIR/fix.patch")
 
             if [[ "$touched_frontend" != "true" && "$touched_dotnet" != "true" && "$touched_mobile" != "true" && "$touched_spotiflac" != "true" ]]; then
               echo "::error::pr_create is true but fix.patch matched no verification ecosystems." >&2
