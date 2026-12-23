@@ -176,7 +176,8 @@ export const NAV_GROUPS: NavGroup[] = [
     icon: Library,
     // A track page belongs to Listen without being one of its items: the sidebar lights the group
     // header, and on a phone the tab bar keeps whichever tab pushed the track page (tabFor).
-    match: (url) => under('/track')(url) || under(CATALOG_PATH)(url),
+    // So does the Downloads page, opened from Your Library in the apps that keep music.
+    match: (url) => under('/track')(url) || under(CATALOG_PATH)(url) || under('/downloads')(url),
     items: [
       {
         id: 'overview',
@@ -564,6 +565,8 @@ export function allowedPathPrefixesFor(user: NavAudience): string[] {
       // drops them, which is exactly the bug this function replaced.
       '/track',
       '/liked',
+      // The music on this phone, opened from Your Library in the app.
+      '/downloads',
       // Everyone manages their own account: passkeys, signing out.
       '/settings'
     ])
@@ -582,7 +585,12 @@ export function hiddenPathPrefixesFor(user: NavAudience): string[] {
   return [...new Set([...hiddenNavPathsFor(user), ...(isAdmin(user) ? [] : ADMIN_ONLY_PATHS)])];
 }
 
-const ADMIN_ONLY_PATHS: readonly string[] = [CATALOG_PATH, '/grader-trial', '/performance'];
+const ADMIN_ONLY_PATHS: readonly string[] = [
+  CATALOG_PATH,
+  '/grader-trial',
+  '/performance',
+  '/pipeline/errors'
+];
 
 function hiddenNavPathsFor(user: NavAudience): string[] {
   const visible = new Set(navGroupsFor(user).flatMap((g) => g.items.map((i) => i.id)));
@@ -865,7 +873,7 @@ export function backFor(url: ReadonlyURL, user: NavAudience): NavBack | null {
   if (match.group.id === 'chats') return { label: CHATS_TAB.label, href: CHATS_TAB.root };
   // A playlist detail goes back to Playlists; Playlists, Artists and Tracks go back to Library.
   if (path !== '/playlists' && under('/playlists')(url)) return to(listenItem('playlists'));
-  if (path === '/playlists' || path === '/artists' || path === '/tracks') return libraryBack;
+  if (['/playlists', '/artists', '/tracks', '/downloads'].includes(path)) return libraryBack;
   if (path === '/listening') return homeBack;
 
   // A page of a group this account does not have (e.g. a member's /settings) hangs off Home.
@@ -884,6 +892,9 @@ export function backFor(url: ReadonlyURL, user: NavAudience): NavBack | null {
   }
   if (match.item && path === '/discover' && param(url, 'playlist')) return to(match.item);
   if (path === '/add' || path === '/manage') return homeBack;
+  if (under('/pipeline/errors')(url)) {
+    return { label: 'Pipeline', href: '/pipeline' };
+  }
   if (under('/grader-trial')(url) || under('/performance')(url)) {
     return { label: 'Diagnostics', href: '/settings?tab=diagnostics' };
   }

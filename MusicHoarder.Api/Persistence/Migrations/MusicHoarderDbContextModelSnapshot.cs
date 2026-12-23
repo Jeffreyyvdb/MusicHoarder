@@ -16,7 +16,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261222175453_AddUserPasswordHash";
+    public override string LastMigrationId => "20261223115900_AddCrossLibraryLookupIndexes";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1664,6 +1664,8 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("OwnerUserId", "WrittenAtUtc");
 
+                b.HasIndex("OwnerUserId", "AlbumFolder", "Kind");
+
                 b.HasIndex("OwnerUserId", "AlbumArtist", "Album", "WrittenAtUtc");
 
                 b.ToTable("LibraryWriteEvents");
@@ -1940,6 +1942,88 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.ToTable("RuntimeSettings");
+            });
+
+        modelBuilder.Entity("MusicHoarder.Api.Persistence.ScrobbleOutboxItem", b =>
+            {
+                var id = b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<string>("Album")
+                    .HasMaxLength(512)
+                    .HasColumnType("character varying(512)");
+
+                b.Property<string>("AlbumArtist")
+                    .HasMaxLength(512)
+                    .HasColumnType("character varying(512)");
+
+                b.Property<string>("Artist")
+                    .IsRequired()
+                    .HasMaxLength(512)
+                    .HasColumnType("character varying(512)");
+
+                b.Property<int>("AttemptCount")
+                    .HasColumnType("integer");
+
+                b.Property<DateTime>("CreatedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<DateTime?>("DeliveredAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<int?>("DurationSeconds")
+                    .HasColumnType("integer");
+
+                b.Property<string>("LastError")
+                    .HasMaxLength(512)
+                    .HasColumnType("character varying(512)");
+
+                b.Property<string>("MusicBrainzRecordingId")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)");
+
+                b.Property<string>("MusicBrainzReleaseId")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)");
+
+                b.Property<DateTime>("NextAttemptAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<DateTime>("PlayedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<int>("Provider")
+                    .HasColumnType("integer");
+
+                b.Property<int>("SongId")
+                    .HasColumnType("integer");
+
+                b.Property<int>("Status")
+                    .HasColumnType("integer");
+
+                b.Property<string>("Title")
+                    .IsRequired()
+                    .HasMaxLength(512)
+                    .HasColumnType("character varying(512)");
+
+                b.Property<int?>("TrackNumber")
+                    .HasColumnType("integer");
+
+                b.Property<Guid>("UserId")
+                    .HasColumnType("uuid");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Status", "NextAttemptAtUtc");
+
+                b.HasIndex("UserId", "Provider", "Status");
+
+                b.HasIndex("UserId", "Status", "CreatedAtUtc");
+
+                b.ToTable("ScrobbleOutboxItems");
             });
 
         modelBuilder.Entity("MusicHoarder.Api.Persistence.ShareVisit", b =>
@@ -2440,6 +2524,18 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("ReleaseTypes")
                     .HasColumnType("text");
 
+                b.Property<double?>("ReplayGainAlbumGain")
+                    .HasColumnType("double precision");
+
+                b.Property<double?>("ReplayGainAlbumPeak")
+                    .HasColumnType("double precision");
+
+                b.Property<double?>("ReplayGainTrackGain")
+                    .HasColumnType("double precision");
+
+                b.Property<double?>("ReplayGainTrackPeak")
+                    .HasColumnType("double precision");
+
                 b.Property<bool>("ReusedStoredFile")
                     .HasColumnType("boolean");
 
@@ -2529,6 +2625,14 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 var index1 = b.HasIndex("NormalizedArtistCredits");
 
                 NpgsqlIndexBuilderExtensions.HasMethod(index1, "gin");
+
+                b.HasIndex("PreviousDestinationPath")
+                    .HasFilter("\"PreviousDestinationPath\" IS NOT NULL");
+
+                b.HasIndex("SourcePath");
+
+                b.HasIndex("SpotifyId")
+                    .HasFilter("\"SpotifyId\" IS NOT NULL");
 
                 b.HasIndex("DeletedAtUtc", "IsDuplicate");
 
@@ -3399,6 +3503,55 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("UpgradeRequests");
             });
 
+        modelBuilder.Entity("MusicHoarder.Api.Persistence.UserScrobbleSettings", b =>
+            {
+                var id = b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<DateTime?>("LastFmConnectedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("LastFmSessionKey")
+                    .HasColumnType("text");
+
+                b.Property<string>("LastFmUsername")
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)");
+
+                b.Property<string>("ListenBrainzBaseUrl")
+                    .HasMaxLength(512)
+                    .HasColumnType("character varying(512)");
+
+                b.Property<DateTime?>("ListenBrainzConnectedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("ListenBrainzToken")
+                    .HasColumnType("text");
+
+                b.Property<string>("ListenBrainzUsername")
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)");
+
+                b.Property<Guid>("OwnerUserId")
+                    .HasColumnType("uuid");
+
+                b.Property<bool>("SendNowPlaying")
+                    .HasColumnType("boolean");
+
+                b.Property<DateTime>("UpdatedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.HasKey("Id");
+
+                b.HasIndex("OwnerUserId")
+                    .IsUnique();
+
+                b.ToTable("UserScrobbleSettings");
+            });
+
         modelBuilder.Entity("MusicHoarder.Api.Persistence.UserSongState", b =>
             {
                 var id = b.Property<int>("Id")
@@ -3590,6 +3743,14 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("OwnerUserId")
                     .HasColumnType("uuid");
 
+                b.Property<string>("PreferredDownloadProvider")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)");
+
+                b.Property<string>("ProviderAttemptsJson")
+                    .HasMaxLength(4096)
+                    .HasColumnType("character varying(4096)");
+
                 b.Property<string>("SourceUrl")
                     .HasMaxLength(2048)
                     .HasColumnType("character varying(2048)");
@@ -3623,7 +3784,16 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("CanonicalAlbumId");
 
+                b.HasIndex("DeezerTrackId")
+                    .HasFilter("\"DeezerTrackId\" IS NOT NULL");
+
                 b.HasIndex("DownloadedSongId");
+
+                b.HasIndex("DownloadedSourceId")
+                    .HasFilter("\"DownloadedSourceId\" IS NOT NULL");
+
+                b.HasIndex("SpotifyTrackId")
+                    .HasFilter("\"SpotifyTrackId\" IS NOT NULL");
 
                 b.HasIndex("WishlistSourceId");
 

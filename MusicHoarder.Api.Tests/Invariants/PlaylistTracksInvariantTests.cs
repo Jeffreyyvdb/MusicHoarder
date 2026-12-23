@@ -28,6 +28,8 @@ public class PlaylistTracksInvariantTests
 
         public IReadOnlyList<LibrarySlice> GrantedSlices => granted ? [_grant] : [];
 
+        public IReadOnlyList<GrantSet> Grants => granted ? [new GrantSet(Grantor, Library: true, Keys: [])] : [];
+
         public IQueryable<SongMetadata> SongsFor(MusicHoarderDbContext db, LibrarySlice slice) => new AsyncList<SongMetadata>(
             slice.IsSelf
                 ? songs.Where(s => s.OwnerUserId == Caller)

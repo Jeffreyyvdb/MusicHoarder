@@ -333,7 +333,7 @@ have no `Downloads` plugin, so the web app offers no downloads there.
 | Part | Does |
 | --- | --- |
 | `frontend/src/lib/native/downloads.ts`, `stores/downloads.svelte.ts` | Ask for downloads, and show how far they are. |
-| `DownloadsPlugin`, `DownloadCenter` | Fetch the files in a background `URLSession`, which carries on with the phone locked. Wi-Fi only: the files are the originals, often lossless. |
+| `DownloadsPlugin`, `DownloadCenter` | Fetch the files in a background `URLSession`, which carries on with the phone locked. Wi-Fi only: the files are often lossless originals. |
 | `Sources/OfflineMusic` | The manifest (which songs, in which collections, in what state) and the folder it lives in. Its tests run in the `Mobile` workflow. |
 | `AudioEngine` | Looks each track's stream address up among the downloads and plays the file instead. The page does not know the difference, and neither does the lock screen. |
 | `www/offline.js`, `www/offline-player.js` | The list and the player on the bundled page, for a start without a connection. |
@@ -342,6 +342,17 @@ have no `Downloads` plugin, so the web app offers no downloads there.
 left out of the phone's backups. A song in two collections is stored once, and goes when the last
 collection that holds it goes. Signing out removes the account's downloads, after asking.
 Switching accounts and Change server leave them for when the account is back.
+
+**Room on the phone.** A download of 2 GB or more, or one bigger than the free space (`storage`),
+shows its size before it starts. When the phone runs out of room the whole queue stops and every
+waiting song fails as `space`. iOS reports the same file errors for other trouble too, so
+`DownloadSpace` looks at the free space before it believes them: with room left, the song is tried
+again and then fails as `device`, and the queue goes on.
+
+**Quality.** A song is kept as the original, or as AAC at 128 to 320 kbps, as picked in the size
+sheet or in Settings. A compressed song is fetched from its `source` and still found by the stream
+address in `url`. An app build takes a `source` when `storage` answers `compressed`. Changing the
+quality applies to songs that are not on the phone yet; remove a download to get it again smaller.
 
 **A list is a snapshot.** Songs added to a playlist later are not fetched by themselves: the button
 turns into "Download the missing songs". A song whose file was replaced in the library keeps its

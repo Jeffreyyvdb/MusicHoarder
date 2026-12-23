@@ -387,12 +387,31 @@ public static class SharesEndpoints
     }
 
     internal static async Task<IResult> StreamSharedSong(
-        string token, int id, string? format, MusicHoarderDbContext db, IPcmDecoder decoder, CancellationToken ct)
+        string token,
+        int id,
+        string? format,
+        MusicHoarderDbContext db,
+        IPcmDecoder decoder,
+        CancellationToken ct,
+        int? bitrate = null,
+        bool? skipSmaller = null,
+        ITranscodeCacheService? transcodeCache = null)
     {
         var paths = await ResolveSongInScopeAsync(db, token, id, ProjectStreamPaths, ct);
         return paths is null
             ? ShareNotFound()
-            : await SongsEndpoints.StreamSongFileAsync(paths.DestinationPath, paths.SourcePath, format, decoder, ct, decodePool: DecodePool.Share);
+            : await SongsEndpoints.StreamSongFileAsync(
+                paths.DestinationPath,
+                paths.SourcePath,
+                format,
+                decoder,
+                ct,
+                decodePool: DecodePool.Share,
+                bitrate: bitrate,
+                sourceExtension: paths.Extension,
+                sourceBitrate: paths.Bitrate,
+                skipSmaller: skipSmaller ?? true,
+                transcodeCache: transcodeCache);
     }
 
     internal static async Task<IResult> GetSharedSongCover(
@@ -729,7 +748,7 @@ public static class SharesEndpoints
         });
 
     internal static IQueryable<ProjectedShareStreamPaths> ProjectStreamPaths(IQueryable<SongMetadata> query) =>
-        query.Select(s => new ProjectedShareStreamPaths(s.DestinationPath, s.SourcePath));
+        query.Select(s => new ProjectedShareStreamPaths(s.DestinationPath, s.SourcePath, s.Extension, s.Bitrate));
 
     internal static IQueryable<ProjectedShareLyrics> ProjectLyrics(IQueryable<SongMetadata> query) =>
         query.Select(s => new ProjectedShareLyrics
@@ -774,7 +793,11 @@ public static class SharesEndpoints
         public required ProjectedLyricsPresence Lyrics { get; init; }
     }
 
-    internal sealed record ProjectedShareStreamPaths(string? DestinationPath, string? SourcePath);
+    internal sealed record ProjectedShareStreamPaths(
+        string? DestinationPath,
+        string? SourcePath,
+        string? Extension = null,
+        int? Bitrate = null);
 
     internal sealed record ProjectedShareLyrics
     {

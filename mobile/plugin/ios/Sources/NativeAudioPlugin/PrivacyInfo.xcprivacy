@@ -2,7 +2,9 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- What the plugins in this package use that Apple asks apps to account for (App Store Connect
      rejects or warns on uploads without it). ShellServerPlugin keeps the chosen server's address
-     in UserDefaults, read only by this app: reason CA92.1. Nothing is tracked or collected. -->
+     in UserDefaults, read only by this app: reason CA92.1. DownloadCenter reads the free disk space
+     to show it before a download (85F4.1) and to stop downloading when the phone is full (E174.1).
+     Nothing is tracked or collected. -->
 <plist version="1.0">
 <dict>
 	<key>NSPrivacyTracking</key>
@@ -19,6 +21,15 @@
 			<key>NSPrivacyAccessedAPITypeReasons</key>
 			<array>
 				<string>CA92.1</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryDiskSpace</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>85F4.1</string>
+				<string>E174.1</string>
 			</array>
 		</dict>
 	</array>

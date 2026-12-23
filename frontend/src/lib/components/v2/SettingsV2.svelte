@@ -22,13 +22,16 @@
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import { avatar } from '#lib/components/v2/AccountAvatar.svelte';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
+  import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
   import { appVersionStore } from '#lib/stores/app-version.svelte.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { isAdmin, isDemo } from '#lib/auth/capabilities.ts';
   import { toast } from 'svelte-sonner';
   import {
+    ArrowDownToLine,
     Check,
     CircleArrowUp,
+    CirclePlay,
     Copy,
     FlaskConical,
     FolderInput,
@@ -59,7 +62,7 @@
     appVersionStore.current ?? (page.data.appVersion as string | null | undefined) ?? null
   );
 
-  const visible = $derived(visibleSections(user));
+  const visible = $derived(visibleSections(user, downloadsStore.available));
   // Two panes need room for both. Below this width the section column would be narrower than a
   // phone's (768–1023px with the app sidebar open left it about 330px), so the page stacks
   // instead — the root list, each section pushed over it — as iPadOS Settings does in a narrow
@@ -68,7 +71,7 @@
   const PANES_MIN_WIDTH = 720;
   let pageWidth = $state(0);
   const stacked = $derived(compact || (pageWidth > 0 && pageWidth < PANES_MIN_WIDTH));
-  const view = $derived(resolveSettingsView(page.url, user, stacked));
+  const view = $derived(resolveSettingsView(page.url, user, stacked, downloadsStore.available));
   const section = $derived(view.section);
   // One person's page under People (?tab=people&person=<id>), pushed over the People list.
   const person = $derived(view.person);
@@ -343,14 +346,23 @@
     </GroupedList.Section>
   {/if}
 
+  {#if canSee('playback')}
+    <GroupedList.Section>
+      {@render row('playback', CirclePlay)}
+      {@render row('downloads', ArrowDownToLine)}
+    </GroupedList.Section>
+  {/if}
+
   <!-- Section headers are <h2>s under the nav bar's <h1> (VoiceOver's rotor jumps between them on
        a page that runs to 2000px on a phone) — except in the desktop pane list, which is
        navigation (a <nav> landmark) and must not put "Library" ahead of the page's own <h1>. -->
-  <GroupedList.Section headingLevel={pane ? undefined : 2} header="Library">
-    {@render row('sources', FolderInput)}
-    {@render row('providers', Radar, providersValue)}
-    {@render row('output', FolderOutput)}
-  </GroupedList.Section>
+  {#if canSee('sources') || canSee('providers') || canSee('output')}
+    <GroupedList.Section headingLevel={pane ? undefined : 2} header="Library">
+      {@render row('sources', FolderInput)}
+      {@render row('providers', Radar, providersValue)}
+      {@render row('output', FolderOutput)}
+    </GroupedList.Section>
+  {/if}
 
   {#if canSee('instance')}
     <GroupedList.Section headingLevel={pane ? undefined : 2} header="Server">
@@ -366,11 +378,13 @@
 
   <!-- The version only on the root list: an edge build's "v2.5.1-edge.g9b8feac" is wider than
        the pane list leaves beside the label, which then ran under it. The Updates pane shows it. -->
-  <GroupedList.Section>
-    {@render row('whats-new', Sparkles)}
-    {@render row('updates', CircleArrowUp, version && !pane ? `v${version}` : undefined)}
-    {@render row('diagnostics', FlaskConical)}
-  </GroupedList.Section>
+  {#if canSee('whats-new') || canSee('updates') || canSee('diagnostics')}
+    <GroupedList.Section>
+      {@render row('whats-new', Sparkles)}
+      {@render row('updates', CircleArrowUp, version && !pane ? `v${version}` : undefined)}
+      {@render row('diagnostics', FlaskConical)}
+    </GroupedList.Section>
+  {/if}
 {/snippet}
 
 <!-- ──────────────────────────── lightweight sections ────────────────────────── -->
@@ -553,6 +567,30 @@
             >
               {#snippet children(AccountSection)}
                 <AccountSection {admin} {demo} {settingsState} />
+              {/snippet}
+            </LazyOverlay>
+          {:else if section === 'playback'}
+            <LazyOverlay
+              active={true}
+              keepMounted={false}
+              load={() => import('#lib/components/settings/PlaybackSection.svelte')}
+              fallback={loadingSection}
+              error={panelLoadError}
+            >
+              {#snippet children(PlaybackSection)}
+                <PlaybackSection />
+              {/snippet}
+            </LazyOverlay>
+          {:else if section === 'downloads'}
+            <LazyOverlay
+              active={true}
+              keepMounted={false}
+              load={() => import('#lib/components/settings/DownloadsSection.svelte')}
+              fallback={loadingSection}
+              error={panelLoadError}
+            >
+              {#snippet children(DownloadsSection)}
+                <DownloadsSection />
               {/snippet}
             </LazyOverlay>
           {:else if section === 'sources'}

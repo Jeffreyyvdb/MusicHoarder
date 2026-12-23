@@ -15,6 +15,8 @@ import { GROUPS as INSTANCE_GROUPS } from '#lib/components/settings/instance-set
 export type SectionId =
   | 'sources'
   | 'account'
+  | 'playback'
+  | 'downloads'
   | 'providers'
   | 'output'
   | 'instance'
@@ -31,6 +33,8 @@ export type Section = { id: SectionId; label: string };
 export const SECTIONS: readonly Section[] = [
   { id: 'sources', label: 'Sources' },
   { id: 'account', label: 'Account' },
+  { id: 'playback', label: 'Playback' },
+  { id: 'downloads', label: 'Downloads' },
   { id: 'providers', label: 'Providers' },
   { id: 'output', label: 'Library output' },
   { id: 'instance', label: 'Keys and integrations' },
@@ -47,20 +51,25 @@ const RETIRED: ReadonlyMap<string, SectionId> = new Map([['rules', 'providers']]
 
 type Audience = Pick<SessionUser, 'role' | 'isAdmin'> | null | undefined;
 
+/** What a member has: their own account, and what is stored on their device. */
+const MEMBER_SECTIONS: ReadonlySet<SectionId> = new Set(['account', 'playback', 'downloads']);
+
 /** Instance-wide administration: the demo account, which any stranger can open, never sees it. */
 const ADMIN_ONLY: ReadonlySet<SectionId> = new Set(['people', 'instance', 'diagnostics']);
 
 /**
- * An admin sees every section. The demo sees all but People and Keys and integrations (inviting
- * and sharing are administration, and the keys are the instance's credentials; its view of the
- * rest is read-only). A member gets Settings for their own
- * account only — sign-out, passkeys — since every other section is instance
- * configuration.
+ * An admin sees every section. The demo sees all but People, Keys and integrations, and
+ * Diagnostics (inviting and sharing are administration, and the keys are the instance's
+ * credentials; its view of the rest is read-only). A member gets Settings for their own
+ * account and client-side playback preferences (sign-out, passkeys, loudness normalization,
+ * streaming quality), since every other section is instance configuration. `keepsDownloads` is
+ * whether this device can keep music on it: only then is there anything to set under Downloads.
  */
-export function visibleSections(user: Audience): Section[] {
-  if (isAdmin(user)) return [...SECTIONS];
-  if (isDemo(user)) return SECTIONS.filter((s) => !ADMIN_ONLY.has(s.id));
-  return SECTIONS.filter((s) => s.id === 'account');
+export function visibleSections(user: Audience, keepsDownloads = false): Section[] {
+  const sections = SECTIONS.filter((s) => keepsDownloads || s.id !== 'downloads');
+  if (isAdmin(user)) return sections;
+  if (isDemo(user)) return sections.filter((s) => !ADMIN_ONLY.has(s.id));
+  return sections.filter((s) => MEMBER_SECTIONS.has(s.id));
 }
 
 /**
@@ -104,9 +113,10 @@ export type SettingsView = {
 export function resolveSettingsView(
   url: ReadonlyURL,
   user: Audience,
-  stacked: boolean
+  stacked: boolean,
+  keepsDownloads = false
 ): SettingsView {
-  const visible = visibleSections(user);
+  const visible = visibleSections(user, keepsDownloads);
   const asked = requestedSection(url);
   const retired = asked !== null ? RETIRED.get(asked) : undefined;
   const requested = retired ?? asked;

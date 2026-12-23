@@ -524,6 +524,71 @@ public sealed class HostedStorageTests : IDisposable
         Assert.Empty(await check.AudioAssets.ToListAsync());
     }
 
+    /// <summary>Its library copy is gone, and an unscanned file sits where its download once was.</summary>
+    [Fact]
+    public async Task A_released_song_without_its_library_copy_is_not_built_from_an_unscanned_file()
+    {
+        var unscanned = CopyFixture("silence.flac", Path.Combine(Downloads, "a.flac"));
+        await using (var db = NewContext())
+        {
+            var gone = Normalize(Path.Combine(Destination, "a.flac"));
+            var song = AddSong(db, unscanned);
+            song.EnrichmentStatus = EnrichmentStatus.Matched;
+            song.SourceReleasedAtUtc = DateTime.UtcNow;
+            song.PreviousDestinationPath = gone;
+            song.AudioAsset = new AudioAsset { Sha256 = new string('a', 64), StoragePath = gone, SizeBytes = 1, Container = "flac" };
+            await db.SaveChangesAsync();
+        }
+
+        var result = await HostedBuilder(Options(StorageMode.Hosted)).ProcessNextBatchAsync(Guid.NewGuid());
+
+        Assert.Equal((0, 1), (result.Done, result.Failed));
+    }
+
+    [Fact]
+    public async Task A_library_copy_that_is_all_a_released_song_has_left_is_not_purged_for_another_song()
+    {
+        var copy = Normalize(CopyFixture("silence.flac", Path.Combine(Destination, "a.flac")));
+        await using var db = NewContext();
+        var released = AddSong(db, Path.Combine(Downloads, "a.flac"));
+        released.SourceReleasedAtUtc = DateTime.UtcNow;
+        released.DestinationPath = copy;
+        var other = AddSong(db, Path.Combine(Downloads, "b.flac"));
+        await db.SaveChangesAsync();
+
+        Assert.False(await Registry(Options(StorageMode.Hosted)).TryPurgeForSongAsync(db, copy, other.Id, default));
+    }
+
+    /// <summary>The scan never reads the library folder, so a download that ended there would never become a song.</summary>
+    [Fact]
+    public async Task A_download_with_the_bytes_of_a_library_copy_is_stored_where_the_scan_finds_it()
+    {
+        var options = Options(StorageMode.Hosted);
+        var copy = Normalize(Path.Combine(Destination, "a.opus"));
+        foreach (var track in new[] { "track-1", "track-2" })
+        {
+            await using var db = NewContext();
+            db.WishlistItems.Add(Pending(track));
+            await db.SaveChangesAsync();
+            await Processor(new CopyingProvider("silence.opus"), options).ProcessBatchAsync(db, Owner, default);
+            if (track == "track-2")
+                break;
+            // As if the first download had been registered in the library folder.
+            var first = await db.AudioAssets.SingleAsync();
+            File.Move(first.StoragePath, copy);
+            first.StoragePath = copy;
+            await db.SaveChangesAsync();
+        }
+
+        await using var check = NewContext();
+        var asset = await check.AudioAssets.SingleAsync();
+        var item = await check.WishlistItems.IgnoreQueryFilters().SingleAsync(w => w.SpotifyTrackId == "track-2");
+        Assert.Equal(Registry(options).ContentPath(asset.Sha256, "opus"), item.DownloadedFilePath);
+        Assert.Equal(item.DownloadedFilePath, asset.StoragePath);
+        Assert.True(File.Exists(asset.StoragePath));
+        Assert.True(File.Exists(copy));
+    }
+
     [Fact]
     public async Task A_file_another_song_plays_is_not_purged_and_a_purged_asset_comes_back_when_its_bytes_do()
     {

@@ -39,6 +39,7 @@ public class FileScanner(
             int? durationMs = null;
             int? bitrate = null;
             var hasEmbeddedCover = false;
+            ReplayGainTags replayGain = default;
 
             try
             {
@@ -65,6 +66,8 @@ public class FileScanner(
 
                 if (tagFile.Properties?.AudioBitrate > 0)
                     bitrate = tagFile.Properties.AudioBitrate;
+
+                replayGain = ReplayGainTagReader.Read(tagFile);
             }
             catch (Exception ex)
             {
@@ -99,6 +102,10 @@ public class FileScanner(
                 DurationMs = durationMs ?? (fpcalcResult?.DurationSeconds is { } sec ? sec * 1000 : null),
                 Fingerprint = fpcalcResult?.Fingerprint,
                 Bitrate = bitrate,
+                ReplayGainTrackGain = replayGain.TrackGain,
+                ReplayGainTrackPeak = replayGain.TrackPeak,
+                ReplayGainAlbumGain = replayGain.AlbumGain,
+                ReplayGainAlbumPeak = replayGain.AlbumPeak,
                 HasCoverArt = hasEmbeddedCover,
                 IndexedAtUtc = indexedAt,
                 // Only reaches the DB for a NEW row — IndexService never copies this onto an existing

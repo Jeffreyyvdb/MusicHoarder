@@ -53,6 +53,10 @@ public sealed record SharedSongRowDto
     public int? DurationSeconds { get; init; }
     public int? DurationMs { get; init; }
     public int? Bitrate { get; init; }
+    public double? ReplayGainTrackGain { get; init; }
+    public double? ReplayGainTrackPeak { get; init; }
+    public double? ReplayGainAlbumGain { get; init; }
+    public double? ReplayGainAlbumPeak { get; init; }
 
     public string? Genre { get; init; }
     public string? ReleaseDate { get; init; }
@@ -121,6 +125,10 @@ public sealed record SharedSongRowDto
             DurationSeconds = song.DurationSeconds ?? song.DurationMs / 1000,
             DurationMs = song.DurationMs,
             Bitrate = song.Bitrate,
+            ReplayGainTrackGain = song.ReplayGainTrackGain,
+            ReplayGainTrackPeak = song.ReplayGainTrackPeak,
+            ReplayGainAlbumGain = song.ReplayGainAlbumGain,
+            ReplayGainAlbumPeak = song.ReplayGainAlbumPeak,
             Genre = song.Genre,
             ReleaseDate = song.ReleaseDate,
             OriginalReleaseDate = song.OriginalReleaseDate,

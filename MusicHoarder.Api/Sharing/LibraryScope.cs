@@ -49,6 +49,12 @@ public interface ILibraryScope
     IReadOnlyList<LibrarySlice> GrantedSlices { get; }
 
     /// <summary>
+    /// What each granted slice exposes, as resolved. <see cref="SongsFor"/> decides from nothing else,
+    /// which is what lets <see cref="Library.LibraryChangeStamp"/> name the scope a list was built with.
+    /// </summary>
+    IReadOnlyList<GrantSet> Grants { get; }
+
+    /// <summary>
     /// The songs one slice exposes.
     ///
     /// <para>
@@ -74,7 +80,9 @@ public sealed record SongMediaRef(
     DateTime LastModifiedUtc = default,
     DateTime? LibraryBuiltAtUtc = null,
     bool HasCoverArt = false,
-    DateTime? CoverUpdatedAtUtc = null);
+    DateTime? CoverUpdatedAtUtc = null,
+    string? Extension = null,
+    int? Bitrate = null);
 
 /// <summary>
 /// Minimal projection for play reporting (<c>POST /songs/{id}/played</c>): only the scalar tags
@@ -82,6 +90,21 @@ public sealed record SongMediaRef(
 /// fingerprint and lyrics blobs on every track start.
 /// </summary>
 public sealed record SongPlayRef(int Id, SongTags Tags);
+
+/// <summary>
+/// Minimal projection for scrobble and Now Playing endpoints — fetches only the track metadata
+/// needed by Last.fm and ListenBrainz while enforcing the caller's library scope.
+/// </summary>
+public sealed record SongScrobbleRef(
+    int Id,
+    string Title,
+    string Artist,
+    string? Album,
+    string? AlbumArtist,
+    int? TrackNumber,
+    int? DurationSeconds,
+    string? MusicBrainzRecordingId,
+    string? MusicBrainzReleaseId);
 
 public interface ILibraryScopeResolver
 {
@@ -110,7 +133,8 @@ public interface ILibraryScopeResolver
         return found is null
             ? null
             : (new SongMediaRef(found.Value.Song.Id, found.Value.Song.IsSynthetic, found.Value.Song.SourcePath, found.Value.Song.DestinationPath,
-                    found.Value.Song.LastModifiedUtc, found.Value.Song.LibraryBuiltAtUtc, found.Value.Song.HasCoverArt, found.Value.Song.CoverUpdatedAtUtc),
+                    found.Value.Song.LastModifiedUtc, found.Value.Song.LibraryBuiltAtUtc, found.Value.Song.HasCoverArt, found.Value.Song.CoverUpdatedAtUtc,
+                    found.Value.Song.Extension, found.Value.Song.Bitrate),
                 found.Value.Slice);
     }
 
@@ -139,6 +163,31 @@ public interface ILibraryScopeResolver
             ? null
             : (new SongPlayRef(found.Value.Song.Id, SongTags.Of(found.Value.Song)), found.Value.Slice);
     }
+
+    /// <summary>
+    /// Lightweight point lookup for scrobble and Now Playing endpoints — verifies caller access
+    /// and returns only the metadata fields sent to external scrobble providers.
+    /// </summary>
+    async Task<(SongScrobbleRef Song, LibrarySlice Slice)?> ResolveSongForScrobbleAsync(
+        MusicHoarderDbContext db, int songId, CancellationToken ct)
+    {
+        var found = await ResolveSongAsync(db, songId, ct);
+        if (found is null) return null;
+        var s = found.Value.Song;
+        var tags = SongTags.Of(s);
+        return (
+            new SongScrobbleRef(
+                s.Id,
+                tags.Title,
+                tags.Artist ?? tags.AlbumArtist ?? string.Empty,
+                tags.Album,
+                tags.AlbumArtist,
+                s.TrackNumber,
+                s.DurationSeconds,
+                s.MusicBrainzId,
+                s.MusicBrainzReleaseId),
+            found.Value.Slice);
+    }
 }
 
 public sealed class LibraryScopeResolver(
@@ -159,7 +208,7 @@ public sealed class LibraryScopeResolver(
         var self = SelfSlice(callerId);
 
         if (callerId == Guid.Empty)
-            return new LibraryScope([self], grants);
+            return new LibraryScope([self], grants, []);
 
         // LibraryChangeStamp stands for both reads when the library lists answer 304: every grant
         // row naming the caller, and the granting accounts' Users rows. A third input to what a
@@ -167,7 +216,7 @@ public sealed class LibraryScopeResolver(
         var sets = await grants.ResolveAsync(db, callerId, ct);
         if (sets.Count == 0)
         {
-            var selfOnly = new LibraryScope([self], grants);
+            var selfOnly = new LibraryScope([self], grants, []);
             _cachedScope = (db, callerId, selfOnly);
             return selfOnly;
         }
@@ -198,7 +247,8 @@ public sealed class LibraryScopeResolver(
         var own = await db.Songs.AsNoTracking()
             .Where(s => s.Id == songId && s.DeletedAtUtc == null)
             .Select(s => new SongMediaRef(s.Id, s.IsSynthetic, s.SourcePath, s.DestinationPath,
-                s.LastModifiedUtc, s.LibraryBuiltAtUtc, s.HasCoverArt, s.CoverUpdatedAtUtc))
+                s.LastModifiedUtc, s.LibraryBuiltAtUtc, s.HasCoverArt, s.CoverUpdatedAtUtc,
+                s.Extension, s.Bitrate))
             .FirstOrDefaultAsync(ct);
         if (own is not null)
             return (own, SelfSlice(callerId));
@@ -214,6 +264,7 @@ public sealed class LibraryScopeResolver(
                 s.Id, s.OwnerUserId, s.IsSynthetic, s.SourcePath, s.DestinationPath,
                 s.LibraryBuildStatus, s.AlbumArtist, s.Artist, s.Album,
                 s.LastModifiedUtc, s.LibraryBuiltAtUtc, s.HasCoverArt, s.CoverUpdatedAtUtc,
+                s.Extension, s.Bitrate,
             })
             .FirstOrDefaultAsync(ct);
         if (row is null)
@@ -226,7 +277,8 @@ public sealed class LibraryScopeResolver(
         // Stream and cover endpoints never read GrantorDisplayName, so skip the extra Users round-trip.
         return (
             new SongMediaRef(row.Id, row.IsSynthetic, row.SourcePath, row.DestinationPath,
-                row.LastModifiedUtc, row.LibraryBuiltAtUtc, row.HasCoverArt, row.CoverUpdatedAtUtc),
+                row.LastModifiedUtc, row.LibraryBuiltAtUtc, row.HasCoverArt, row.CoverUpdatedAtUtc,
+                row.Extension, row.Bitrate),
             new LibrarySlice(row.OwnerUserId, IsSelf: false, GrantorDisplayName: null));
     }
 
@@ -314,6 +366,73 @@ public sealed class LibraryScopeResolver(
             new LibrarySlice(row.OwnerUserId, IsSelf: false, GrantorDisplayName: null));
     }
 
+    public async Task<(SongScrobbleRef Song, LibrarySlice Slice)?> ResolveSongForScrobbleAsync(
+        MusicHoarderDbContext db, int songId, CancellationToken ct)
+    {
+        var callerId = currentUser.UserId;
+        if (callerId == Guid.Empty)
+            return null;
+
+        var own = await db.Songs.AsNoTracking()
+            .Where(s => s.Id == songId && s.DeletedAtUtc == null)
+            .Select(s => new
+            {
+                s.Id, s.Title, s.FileName, s.Artist, s.AlbumArtist, s.Album,
+                s.TrackNumber, s.DurationSeconds, s.MusicBrainzId, s.MusicBrainzReleaseId,
+            })
+            .FirstOrDefaultAsync(ct);
+        if (own is not null)
+        {
+            var tags = SongTags.Of(own.Title, own.FileName, own.Artist, own.AlbumArtist, own.Album, null, own.DurationSeconds);
+            return (
+                new SongScrobbleRef(
+                    own.Id,
+                    tags.Title,
+                    tags.Artist ?? tags.AlbumArtist ?? string.Empty,
+                    tags.Album,
+                    tags.AlbumArtist,
+                    own.TrackNumber,
+                    own.DurationSeconds,
+                    own.MusicBrainzId,
+                    own.MusicBrainzReleaseId),
+                SelfSlice(callerId));
+        }
+
+        var sets = await grants.ResolveAsync(db, callerId, ct);
+        if (sets.Count == 0)
+            return null;
+
+        var row = await db.Songs.IgnoreQueryFilters().AsNoTracking()
+            .Where(s => s.Id == songId && s.DeletedAtUtc == null && !s.IsDuplicate && !s.IsSynthetic)
+            .Select(s => new
+            {
+                s.Id, s.OwnerUserId, s.LibraryBuildStatus,
+                s.Title, s.FileName, s.Artist, s.AlbumArtist, s.Album,
+                s.TrackNumber, s.DurationSeconds, s.MusicBrainzId, s.MusicBrainzReleaseId,
+            })
+            .FirstOrDefaultAsync(ct);
+        if (row is null)
+            return null;
+
+        var set = sets.FirstOrDefault(x => x.OwnerUserId == row.OwnerUserId);
+        if (set is null || !SharedLibraryGrantResolver.Matches(set, row.LibraryBuildStatus, row.AlbumArtist, row.Artist, row.Album))
+            return null;
+
+        var sharedTags = SongTags.Of(row.Title, row.FileName, row.Artist, row.AlbumArtist, row.Album, null, row.DurationSeconds);
+        return (
+            new SongScrobbleRef(
+                row.Id,
+                sharedTags.Title,
+                sharedTags.Artist ?? sharedTags.AlbumArtist ?? string.Empty,
+                sharedTags.Album,
+                sharedTags.AlbumArtist,
+                row.TrackNumber,
+                row.DurationSeconds,
+                row.MusicBrainzId,
+                row.MusicBrainzReleaseId),
+            new LibrarySlice(row.OwnerUserId, IsSelf: false, GrantorDisplayName: null));
+    }
+
     public async Task<(SongMetadata Song, LibrarySlice Slice)?> ResolveSongAsync(
         MusicHoarderDbContext db, int songId, CancellationToken ct)
     {
@@ -360,12 +479,14 @@ public sealed class LibraryScopeResolver(
     private sealed class LibraryScope(
         IReadOnlyList<LibrarySlice> slices,
         ISharedLibraryGrantResolver grants,
-        IReadOnlyList<GrantSet>? sets = null) : ILibraryScope
+        IReadOnlyList<GrantSet> sets) : ILibraryScope
     {
         public IReadOnlyList<LibrarySlice> Slices { get; } = slices;
 
         public IReadOnlyList<LibrarySlice> GrantedSlices { get; } =
             slices.Where(s => !s.IsSelf).ToList();
+
+        public IReadOnlyList<GrantSet> Grants { get; } = sets;
 
         public IQueryable<SongMetadata> SongsFor(MusicHoarderDbContext db, LibrarySlice slice)
         {
@@ -377,7 +498,7 @@ public sealed class LibraryScopeResolver(
                 return db.Songs.AsNoTracking().Where(s => s.DeletedAtUtc == null);
             }
 
-            var set = sets?.FirstOrDefault(s => s.OwnerUserId == slice.GrantorUserId);
+            var set = Grants.FirstOrDefault(s => s.OwnerUserId == slice.GrantorUserId);
             if (set is null)
                 return db.Songs.AsNoTracking().Where(_ => false);
 

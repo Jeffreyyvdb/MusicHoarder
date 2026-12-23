@@ -4,6 +4,7 @@ using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Sharing;
 using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Sharing;
 
@@ -55,6 +56,11 @@ public class LibraryChangeStampTests
         Assert.NotEqual(baseline, Compose(showsHostDetails: false));
         Assert.NotEqual(baseline, Compose(grantors: []));
         Assert.NotEqual(baseline, Compose(grantors: [GrantorA, GrantorB]));
+        Assert.NotEqual(baseline, Compose(grantorName: "Another name"));
+        Assert.NotEqual(baseline, Compose(library: true));
+        Assert.NotEqual(baseline, Compose(keys: []));
+        Assert.NotEqual(baseline, Compose(keys: [new GrantKey("artist", "album"), new GrantKey("other", null)]));
+        Assert.NotEqual(baseline, Compose(keys: [new GrantKey("artist", null)]));
         Assert.NotEqual(baseline, Compose(downloadDirectory: "/staging"));
         Assert.NotEqual(baseline, Compose(syncedSourceDirectory: "/synced"));
         Assert.NotEqual(baseline, Compose(rowVersions: "10001:42|0:0"));
@@ -86,11 +92,21 @@ public class LibraryChangeStampTests
         Guid? callerId = null,
         bool showsHostDetails = true,
         Guid[]? grantors = null,
+        string? grantorName = "Grantor",
+        bool library = false,
+        GrantKey[]? keys = null,
         string? downloadDirectory = "/downloads",
         string? syncedSourceDirectory = "",
         string rowVersions = "10000:42|0:0") =>
         LibraryChangeStamp.Compose(
-            processId, callerId ?? Caller, showsHostDetails, grantors ?? [GrantorA], downloadDirectory, syncedSourceDirectory, rowVersions);
+            processId,
+            callerId ?? Caller,
+            showsHostDetails,
+            [.. (grantors ?? [GrantorA]).Select(id => new LibrarySlice(id, IsSelf: false, grantorName))],
+            [.. (grantors ?? [GrantorA]).Select(id => new GrantSet(id, library, keys ?? [new GrantKey("artist", "album")]))],
+            downloadDirectory,
+            syncedSourceDirectory,
+            rowVersions);
 
     private static MusicHoarderDbContext NewContext(CurrentUser? caller) =>
         new(

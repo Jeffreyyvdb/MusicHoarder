@@ -43,6 +43,7 @@ public class MusicRequestAccessTests
         ("POST /api/wishlist/sources", Access.RequestWrite),
         ("PATCH /api/wishlist/sources/{id:int}", Access.RequestWrite),
         ("DELETE /api/wishlist/sources/{id:int}", Access.RequestWrite),
+        ("GET /api/wishlist/items/{id:int}/candidates", Access.RequestRead),
         ("POST /api/wishlist/items/{id:int}/retry", Access.RequestWrite),
         ("POST /api/wishlist/items/retry-failed", Access.RequestWrite),
         ("DELETE /api/wishlist/items/{id:int}", Access.RequestWrite),
