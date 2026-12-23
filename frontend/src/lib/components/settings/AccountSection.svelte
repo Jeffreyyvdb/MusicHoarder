@@ -5,14 +5,15 @@
   import { isSubmitEnter } from '#lib/keyboard.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { Input } from '#lib/components/ui/input/index.ts';
+  import { Label } from '#lib/components/ui/label/index.ts';
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import InstallAppCard from '#lib/components/settings/InstallAppCard.svelte';
   import ActionRow from '#lib/components/settings/ActionRow.svelte';
-  import SwitchRow from '#lib/components/settings/SwitchRow.svelte';
   import FieldRow from '#lib/components/settings/FieldRow.svelte';
   import StatusLine from '#lib/components/settings/StatusLine.svelte';
+  import SwitchRow from '#lib/components/settings/SwitchRow.svelte';
   import { joinDescribedBy } from '#lib/components/settings/field-wiring.ts';
   import { fetchAndCachePasskeys } from '#lib/components/settings/section-cache-loaders.ts';
   import type { SettingsState } from '#lib/components/settings/settings-state.svelte.ts';
@@ -26,6 +27,7 @@
   import { isPasskeySupported } from '#lib/webauthn-client.ts';
   import { isNativeShell } from '#lib/native/shell.ts';
   import {
+    ApiError,
     deletePasskey,
     listAccounts,
     listPasskeys,
@@ -230,7 +232,12 @@
       // The row just vanishes otherwise — say it was the removal, not a glitch.
       toast.success('Passkey removed');
     } catch (err) {
-      passkeyError = err instanceof Error ? err.message : 'Could not remove passkey.';
+      passkeyError =
+        err instanceof ApiError && err.status === 409
+          ? 'This passkey is your only way to sign in. Set a password or add another passkey first.'
+          : err instanceof Error
+            ? err.message
+            : 'Could not remove passkey.';
     }
   }
 
@@ -247,6 +254,8 @@
   let isRemovingPassword = $state(false);
   let passwordError = $state<string | null>(null);
   let removePasswordOpen = $state(false);
+  let removeCurrentPassword = $state('');
+  let removePasswordError = $state<string | null>(null);
 
   const hasPassword = $derived(Boolean(user?.hasPassword));
   const emailDeliveryConfigured = $derived(user?.emailDeliveryConfigured);
@@ -323,24 +332,29 @@
 
   async function handleRemovePassword() {
     if (isRemovingPassword || !user) return;
-    passwordError = null;
+    removePasswordError = null;
     isRemovingPassword = true;
     try {
-      const result = await removeAccountPassword();
+      const result = await removeAccountPassword(removeCurrentPassword);
       if (result.ok) {
+        removePasswordOpen = false;
         closePasswordEditor();
         toast.success('Password removed');
         await refreshAll();
         return;
       }
       const messages: Record<string, string> = {
+        current_password_required: 'Enter your current password.',
+        invalid_current_password: 'Current password is incorrect.',
+        too_many_attempts: 'Too many failed attempts. Wait a few minutes and try again.',
         no_fallback_signin_method:
           'Add a passkey or configure email delivery before removing your password so you cannot be locked out.',
         demo_read_only: 'The demo account cannot change password settings.'
       };
-      passwordError = messages[result.code] ?? 'Could not remove your password. Please try again.';
+      removePasswordError =
+        messages[result.code] ?? 'Could not remove your password. Please try again.';
     } catch {
-      passwordError = "Couldn't reach the server. Check your connection and try again.";
+      removePasswordError = "Couldn't reach the server. Check your connection and try again.";
     } finally {
       isRemovingPassword = false;
     }
@@ -657,7 +671,11 @@
         <GroupedList.Row icon={Lock} label="Local password" value="Set" />
         <ActionRow label="Change password" onclick={openPasswordEditor} />
         <GroupedList.Row
-          onclick={() => (removePasswordOpen = true)}
+          onclick={() => {
+            removeCurrentPassword = '';
+            removePasswordError = null;
+            removePasswordOpen = true;
+          }}
           label="Remove password"
           destructive
           busy={isRemovingPassword}
@@ -692,13 +710,39 @@
             {/if}
           </AlertDialog.Description>
         </AlertDialog.Header>
+        <div class="flex flex-col gap-2">
+          <Label for="remove-current-password">Current password</Label>
+          <Input
+            id="remove-current-password"
+            type="password"
+            autocomplete="current-password"
+            enterkeyhint="done"
+            bind:value={removeCurrentPassword}
+            oninput={() => (removePasswordError = null)}
+            onkeydown={(e) => {
+              if (isSubmitEnter(e)) void handleRemovePassword();
+            }}
+            aria-invalid={removePasswordError ? true : undefined}
+            aria-describedby={joinDescribedBy(
+              removePasswordError ? 'remove-password-error' : undefined,
+              'remove-password-hint'
+            )}
+          />
+          <p id="remove-password-hint" class="text-muted-foreground text-xs">
+            Forgot it? Leave this empty if you signed in within the last 15 minutes. Otherwise sign
+            out and sign in again with a link or passkey first.
+          </p>
+          {#if removePasswordError}
+            <StatusLine id="remove-password-error" tone="error">{removePasswordError}</StatusLine>
+          {/if}
+        </div>
         <AlertDialog.Footer>
           <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
           <AlertDialog.Action
             variant="destructive"
             disabled={isRemovingPassword}
-            onclick={() => {
-              removePasswordOpen = false;
+            onclick={(e) => {
+              e.preventDefault();
               void handleRemovePassword();
             }}
           >

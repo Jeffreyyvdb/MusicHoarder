@@ -5270,9 +5270,13 @@ export type RemoveAccountPasswordResult =
   | { ok: false; code: string; status: number };
 
 /** Remove the signed-in account's local password (requires a passkey or configured email fallback). */
-export async function removeAccountPassword(): Promise<RemoveAccountPasswordResult> {
+export async function removeAccountPassword(
+  currentPassword: string
+): Promise<RemoveAccountPasswordResult> {
   const response = await fetch(`${API_PREFIX}/api/auth/password`, {
     method: 'DELETE',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ currentPassword: currentPassword || null }),
     cache: 'no-store'
   });
   if (response.ok) {
@@ -7102,6 +7106,18 @@ export async function testListenBrainzConnection(payload?: {
 
 export async function disconnectListenBrainz(): Promise<ScrobblingStatusResponse> {
   return requestJson<ScrobblingStatusResponse>('/api/scrobbling/listenbrainz', {
+    method: 'DELETE'
+  });
+}
+
+export async function retryFailedScrobbles(): Promise<ScrobblingStatusResponse> {
+  return requestJson<ScrobblingStatusResponse>('/api/scrobbling/queue/retry', {
+    method: 'POST'
+  });
+}
+
+export async function clearFailedScrobbles(): Promise<ScrobblingStatusResponse> {
+  return requestJson<ScrobblingStatusResponse>('/api/scrobbling/queue/failed', {
     method: 'DELETE'
   });
 }

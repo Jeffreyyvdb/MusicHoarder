@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
@@ -286,17 +287,12 @@ public static class AuthEndpoints
         if (current.IsDemo)
             return Results.Json(new { error = "demo_read_only" }, statusCode: 403);
 
-        var currentSessionId = ctx.Items.TryGetValue(AuthenticationMiddleware.SessionIdItemKey, out var sid)
-            && sid is Guid g
-            ? g
-            : (Guid?)null;
-
         var result = await authService.SetPasswordAsync(
             current.Id,
             body.CurrentPassword,
             body.NewPassword,
             body.RevokeOtherSessions,
-            currentSessionId,
+            CurrentSessionId(ctx),
             ct);
 
         switch (result.Status)
@@ -325,7 +321,12 @@ public static class AuthEndpoints
         }
     }
 
+    private static Guid? CurrentSessionId(HttpContext ctx) =>
+        ctx.Items.TryGetValue(AuthenticationMiddleware.SessionIdItemKey, out var sid) && sid is Guid id ? id : null;
+
     internal static async Task<IResult> RemovePassword(
+        [FromBody] RemovePasswordBody? body,
+        HttpContext ctx,
         ICurrentUserAccessor accessor,
         IAuthService authService,
         CancellationToken ct)
@@ -336,12 +337,17 @@ public static class AuthEndpoints
         if (current.IsDemo)
             return Results.Json(new { error = "demo_read_only" }, statusCode: 403);
 
-        var result = await authService.RemovePasswordAsync(current.Id, ct);
+        var result = await authService.RemovePasswordAsync(current.Id, body?.CurrentPassword, CurrentSessionId(ctx), ct);
+        if (result.RetryAfterSeconds is > 0)
+            ctx.Response.Headers.RetryAfter = result.RetryAfterSeconds.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
         return result.Status switch
         {
             RemovePasswordStatus.Succeeded => Results.Ok(new { ok = true, hasPassword = false }),
             RemovePasswordStatus.NoFallbackMethod => Results.Json(new { error = "no_fallback_signin_method" }, statusCode: 409),
+            RemovePasswordStatus.CurrentPasswordRequired => Results.BadRequest(new { error = "current_password_required" }),
+            RemovePasswordStatus.InvalidCurrentPassword => Results.Json(new { error = "invalid_current_password" }, statusCode: 401),
+            RemovePasswordStatus.RateLimited => Results.Json(new { error = "too_many_attempts" }, statusCode: 429),
             _ => Results.Json(new { error = "user_unavailable" }, statusCode: 403),
         };
     }
@@ -395,5 +401,7 @@ public sealed record SwitchAccountBody(Guid UserId);
 public sealed record UpdateMeBody(string? DisplayName);
 public sealed record SetupBody(string Email, string Password, string? DisplayName = null);
 public sealed record LoginPasswordBody(string Email, string Password);
+public sealed record RemovePasswordBody(string? CurrentPassword);
+
 public sealed record UpdatePasswordBody(string? CurrentPassword, string NewPassword, bool RevokeOtherSessions = false);
 

@@ -171,7 +171,7 @@ public class AuthenticationMiddlewareTests
         public Task<UpdatePasswordResult> SetPasswordAsync(Guid userId, string? currentPassword, string newPassword, bool revokeOtherSessions, Guid? currentSessionId, CancellationToken ct)
             => throw new NotSupportedException();
 
-        public Task<RemovePasswordResult> RemovePasswordAsync(Guid userId, CancellationToken ct)
+        public Task<RemovePasswordResult> RemovePasswordAsync(Guid userId, string? currentPassword, Guid? currentSessionId, CancellationToken ct)
             => throw new NotSupportedException();
 
         public Task<InviteMintResult?> CreateOrRotateInviteAsync(Guid ownerUserId, string email, CancellationToken ct)

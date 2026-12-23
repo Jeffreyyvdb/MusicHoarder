@@ -104,6 +104,7 @@ public class AccessControlRouteInvariantTests(Xunit.Abstractions.ITestOutputHelp
             "PUT /api/scrobbling/listenbrainz", "DELETE /api/scrobbling/listenbrainz",
             "POST /api/scrobbling/listenbrainz/test",
             "POST /api/scrobbling/now-playing", "PATCH /api/scrobbling/preferences",
+            "POST /api/scrobbling/queue/retry", "DELETE /api/scrobbling/queue/failed",
             "POST /api/scrobbling/scrobble",
             "POST /api/share/{token}/songs/{id:int}/play", "POST /api/share/{token}/visit",
             "POST /songs/{id:int}/like", "DELETE /songs/{id:int}/like", "POST /songs/{id:int}/played",

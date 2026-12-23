@@ -192,13 +192,15 @@ You can also enroll a **passkey** under **Settings → Account** (when served ov
 
 - **Change or remove a password**: Signed-in admins and members can set, rotate (optionally signing
   out other active sessions), or remove their local password under **Settings → Account →
-  Password**. Removing a password requires at least one enrolled passkey or a configured Resend
+  Password**. Removing it asks for the current password, unless you signed in within the last 15
+  minutes, and requires at least one enrolled passkey or a configured Resend
   email sender so you cannot lock yourself out.
 - **Admin password recovery**: If you forget your password, select **Email link** on `/login` and
   request a magic link for your admin email. When Resend is configured, open the emailed link; when
   Resend is not configured, copy the one-time URL from `docker compose logs api | grep -i magic`,
-  open it in your browser, and then set a new password or enroll a passkey under **Settings →
-  Account**.
+  open it in your browser, and enroll a passkey under **Settings → Account** if this server has no
+  email delivery. Then remove the forgotten password within 15 minutes of signing in, and set a new
+  one.
 
 There's also a read-only **demo** account (`DEMO_USER_EMAIL`) reachable via the "Try the demo"
 button — handy for showing the UI without exposing write access.

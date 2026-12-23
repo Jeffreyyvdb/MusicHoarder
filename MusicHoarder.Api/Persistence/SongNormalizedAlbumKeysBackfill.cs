@@ -4,8 +4,11 @@ namespace MusicHoarder.Api.Persistence;
 
 /// <summary>
 /// Populates <see cref="SongMetadata.NormalizedArtistKey"/>,
-/// <see cref="SongMetadata.NormalizedAlbumKey"/>, and
-/// <see cref="SongMetadata.NormalizedArtistCredits"/> on rows created before those columns existed.
+/// <see cref="SongMetadata.NormalizedAlbumKey"/>,
+/// <see cref="SongMetadata.NormalizedArtistCredits"/>,
+/// <see cref="SongMetadata.NormalizedTitleKey"/>,
+/// <see cref="SongMetadata.NormalizedFileName"/>, and
+/// <see cref="SongMetadata.NormalizedDestinationFileName"/> on rows created before those columns existed.
 /// Runs at startup after migrations in keyset-paged batches; a no-op once every row has all keys.
 /// </summary>
 public static class SongNormalizedAlbumKeysBackfill
@@ -27,7 +30,13 @@ public static class SongNormalizedAlbumKeysBackfill
         {
             var batch = await db.Songs
                 .IgnoreQueryFilters()
-                .Where(s => s.Id > lastId && (s.NormalizedArtistKey == null || s.NormalizedAlbumKey == null || s.NormalizedArtistCredits == null))
+                .Where(s => s.Id > lastId && (
+                    s.NormalizedArtistKey == null
+                    || s.NormalizedAlbumKey == null
+                    || s.NormalizedArtistCredits == null
+                    || s.NormalizedTitleKey == null
+                    || s.NormalizedFileName == null
+                    || (s.DestinationPath != null && s.DestinationPath.Trim() != "" && s.NormalizedDestinationFileName == null)))
                 .OrderBy(s => s.Id)
                 .Take(batchSize)
                 .ToListAsync(ct);

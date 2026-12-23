@@ -383,7 +383,7 @@ public class FirstRunSetupAndPasswordAuthTests
             "admin@myhome.lan", "Admin", "correct-horse-battery-staple", null, null, default);
         Assert.Equal(InitialSetupStatus.Succeeded, setup.Status);
 
-        var blocked = await svcNoEmail.RemovePasswordAsync(WellKnownUsers.OwnerId, default);
+        var blocked = await svcNoEmail.RemovePasswordAsync(WellKnownUsers.OwnerId, "correct-horse-battery-staple", null, default);
         Assert.Equal(RemovePasswordStatus.NoFallbackMethod, blocked.Status);
 
         // Enrolling a passkey unlocks password removal.
@@ -401,7 +401,7 @@ public class FirstRunSetupAndPasswordAuthTests
             await db.SaveChangesAsync();
         }
 
-        var removedWithPasskey = await svcNoEmail.RemovePasswordAsync(WellKnownUsers.OwnerId, default);
+        var removedWithPasskey = await svcNoEmail.RemovePasswordAsync(WellKnownUsers.OwnerId, "correct-horse-battery-staple", null, default);
         Assert.Equal(RemovePasswordStatus.Succeeded, removedWithPasskey.Status);
         await using (var db = ctxNoEmail())
         {
@@ -412,12 +412,52 @@ public class FirstRunSetupAndPasswordAuthTests
         var (svcWithEmail, ctxWithEmail) = MakeService(isConsoleFallback: false);
         await svcWithEmail.CompleteInitialSetupAsync(
             "admin@myhome.lan", "Admin", "correct-horse-battery-staple", null, null, default);
-        var removedWithEmail = await svcWithEmail.RemovePasswordAsync(WellKnownUsers.OwnerId, default);
+        var removedWithEmail = await svcWithEmail.RemovePasswordAsync(WellKnownUsers.OwnerId, "correct-horse-battery-staple", null, default);
         Assert.Equal(RemovePasswordStatus.Succeeded, removedWithEmail.Status);
         await using (var db = ctxWithEmail())
         {
             Assert.Null((await db.Users.SingleAsync(u => u.Id == WellKnownUsers.OwnerId)).PasswordHash);
         }
+    }
+
+    [Fact]
+    public async Task RemovePassword_needs_the_current_password_or_a_recent_sign_in()
+    {
+        var (svc, ctx) = MakeService(isConsoleFallback: false);
+        var session = (await svc.CompleteInitialSetupAsync(
+            "admin@myhome.lan", "Admin", "correct-horse-battery-staple", null, null, default)).Session!;
+
+        async Task<RemovePasswordStatus> Remove(string? password, Guid? sessionId) =>
+            (await svc.RemovePasswordAsync(WellKnownUsers.OwnerId, password, sessionId, default)).Status;
+
+        await using (var db = ctx())
+        {
+            (await db.Sessions.SingleAsync(s => s.Id == session.Id)).IssuedAtUtc = DateTime.UtcNow.AddHours(-1);
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(RemovePasswordStatus.CurrentPasswordRequired, await Remove(null, session.Id));
+        Assert.Equal(RemovePasswordStatus.InvalidCurrentPassword, await Remove("not-the-password", session.Id));
+        await using (var db = ctx())
+            Assert.NotNull((await db.Users.SingleAsync(u => u.Id == WellKnownUsers.OwnerId)).PasswordHash);
+
+        await using (var db = ctx())
+        {
+            (await db.Sessions.SingleAsync(s => s.Id == session.Id)).IssuedAtUtc = DateTime.UtcNow.AddMinutes(-1);
+            await db.SaveChangesAsync();
+        }
+        await using (var db = ctx())
+        {
+            (await db.Sessions.SingleAsync(s => s.Id == session.Id)).RevokedAtUtc = DateTime.UtcNow;
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(RemovePasswordStatus.CurrentPasswordRequired, await Remove(null, session.Id));
+
+        await using (var db = ctx())
+        {
+            (await db.Sessions.SingleAsync(s => s.Id == session.Id)).RevokedAtUtc = null;
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(RemovePasswordStatus.Succeeded, await Remove(null, session.Id));
     }
 
     private static (AuthService Service, Func<MusicHoarderDbContext> NewContext) MakeService(

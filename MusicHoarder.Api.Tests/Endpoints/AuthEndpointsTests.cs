@@ -133,11 +133,11 @@ public class AuthEndpointsTests
         Assert.Equal(StatusCodes.Status403Forbidden, ((IStatusCodeHttpResult)demoUpdate).StatusCode);
 
         var anonRemove = await AuthEndpoints.RemovePassword(
-            new TestCurrentUserAccessor(null), auth, CancellationToken.None);
+            null, ctx, new TestCurrentUserAccessor(null), auth, CancellationToken.None);
         Assert.Equal(StatusCodes.Status401Unauthorized, ((IStatusCodeHttpResult)anonRemove).StatusCode);
 
         var demoRemove = await AuthEndpoints.RemovePassword(
-            new TestCurrentUserAccessor(TestCurrentUserAccessor.DemoUser), auth, CancellationToken.None);
+            null, ctx, new TestCurrentUserAccessor(TestCurrentUserAccessor.DemoUser), auth, CancellationToken.None);
         Assert.Equal(StatusCodes.Status403Forbidden, ((IStatusCodeHttpResult)demoRemove).StatusCode);
     }
 
@@ -149,8 +149,22 @@ public class AuthEndpointsTests
             RemoveResult = new RemovePasswordResult(RemovePasswordStatus.NoFallbackMethod),
         };
 
-        var result = await AuthEndpoints.RemovePassword(OwnerAccessor(), auth, CancellationToken.None);
+        var result = await AuthEndpoints.RemovePassword(null, new DefaultHttpContext(), OwnerAccessor(), auth, CancellationToken.None);
         Assert.Equal(StatusCodes.Status409Conflict, ((IStatusCodeHttpResult)result).StatusCode);
+    }
+
+    [Theory]
+    [InlineData(RemovePasswordStatus.CurrentPasswordRequired, StatusCodes.Status400BadRequest)]
+    [InlineData(RemovePasswordStatus.InvalidCurrentPassword, StatusCodes.Status401Unauthorized)]
+    [InlineData(RemovePasswordStatus.RateLimited, StatusCodes.Status429TooManyRequests)]
+    public async Task RemovePassword_reports_a_failed_password_check(RemovePasswordStatus status, int expected)
+    {
+        var auth = new StubPasswordAuthService { RemoveResult = new RemovePasswordResult(status) };
+
+        var result = await AuthEndpoints.RemovePassword(
+            new RemovePasswordBody("wrong"), new DefaultHttpContext(), OwnerAccessor(), auth, CancellationToken.None);
+
+        Assert.Equal(expected, ((IStatusCodeHttpResult)result).StatusCode);
     }
 
     // -- helpers --
@@ -171,7 +185,7 @@ public class AuthEndpointsTests
 
         public Task<UpdatePasswordResult> SetPasswordAsync(Guid userId, string? currentPassword, string newPassword, bool revokeOtherSessions, Guid? currentSessionId, CancellationToken ct)
             => Task.FromResult(SetResult);
-        public Task<RemovePasswordResult> RemovePasswordAsync(Guid userId, CancellationToken ct)
+        public Task<RemovePasswordResult> RemovePasswordAsync(Guid userId, string? currentPassword, Guid? currentSessionId, CancellationToken ct)
             => Task.FromResult(RemoveResult);
 
         public Task<RequestLinkResult?> RequestLinkAsync(string email, string frontendBaseUrl, string? client, string? ip, string? userAgent, CancellationToken ct) => throw new NotSupportedException();
