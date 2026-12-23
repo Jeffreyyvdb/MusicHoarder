@@ -23,8 +23,10 @@ shell_scripts=(
   scripts/dokploy-preview.sh
   scripts/check-action-pinning.sh
   scripts/check-aspire-compose-drift.sh
+  scripts/check-dependabot-labels.sh
   scripts/check-dockerfile-pinning.sh
   scripts/test-budget-action.sh
+  scripts/test-check-dependabot-labels.sh
   scripts/test-check-dockerfile-pinning.sh
   scripts/check-workflow-cache-isolation.sh
   scripts/test-check-workflow-cache-isolation.sh
@@ -39,6 +41,7 @@ shell_scripts=(
   scripts/test-looping-apply-verification.sh
   scripts/looping-validate-triage.sh
   scripts/test-looping-validate-triage.sh
+  scripts/sync-labels.sh
   scripts/sync-main-ruleset.sh
   .githooks/commit-msg
   .githooks/pre-push
@@ -55,6 +58,12 @@ echo "Running actionlint on .github/workflows/..."
 
 echo "Checking GitHub Actions commit SHA pinning..."
 bash "$ROOT/scripts/check-action-pinning.sh"
+
+echo "Checking Dependabot labels manifest..."
+bash "$ROOT/scripts/check-dependabot-labels.sh"
+
+echo "Running Dependabot labels regression tests..."
+bash "$ROOT/scripts/test-check-dependabot-labels.sh"
 
 echo "Checking Dockerfile image digest pinning..."
 bash "$ROOT/scripts/check-dockerfile-pinning.sh"
@@ -80,4 +89,4 @@ bash "$ROOT/scripts/test-budget-action.sh"
 echo "Running looping verification verdict regression tests..."
 bash "$ROOT/scripts/test-looping-apply-verification.sh"
 
-echo "shellcheck, actionlint, action pinning, Dockerfile pinning, workflow concurrency, workflow permissions, cache isolation, triage validation, budget action, and looping verdict checks passed"
+echo "shellcheck, actionlint, action pinning, Dependabot labels, Dockerfile pinning, workflow concurrency, workflow permissions, cache isolation, triage validation, budget action, and looping verdict checks passed"
