@@ -10,9 +10,11 @@
     type LibraryPlaylist,
     type PlaylistImportPreview
   } from '#lib/api-client.ts';
+  import { playlistImportPreviewAnnouncement } from '#lib/announcements.ts';
   import { formatDuration } from '#lib/formatters.ts';
   import { captureFocusHandoff } from '#lib/focus-handoff.ts';
   import { isSubmitEnter } from '#lib/keyboard.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { playlistsStore } from '#lib/stores/playlists.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { cn } from '#lib/utils.ts';
@@ -91,12 +93,26 @@
     parsing = true;
     error = null;
     let succeeded = false;
+    liveAnnouncer.announce('Analyzing playlist…', {
+      politeness: 'polite',
+      channel: 'playlist-import-status'
+    });
     try {
       const result = await previewPlaylistImport(file);
       preview = result;
       playlistName = result.suggestedName;
       selectedIds = initialSelectedSongIds(result.matched);
       succeeded = true;
+      liveAnnouncer.announce(
+        playlistImportPreviewAnnouncement(
+          result.matched.length,
+          result.matched.length + result.unmatched.length
+        ),
+        {
+          politeness: 'polite',
+          channel: 'playlist-import-status'
+        }
+      );
     } catch (err) {
       error = err instanceof Error ? err.message : 'Could not analyze the playlist file.';
     } finally {
@@ -208,7 +224,9 @@
         >
           {#if parsing}
             <Loader2 class="text-primary size-7 animate-spin" aria-hidden="true" />
-            <p class="text-subheadline text-muted-foreground" role="status">Analyzing playlist…</p>
+            <p class="text-subheadline text-muted-foreground" role="status" aria-live="off">
+              Analyzing playlist…
+            </p>
           {:else}
             <span
               aria-hidden="true"
@@ -280,6 +298,7 @@
               type="button"
               onclick={openFilePicker}
               disabled={parsing || importing}
+              aria-busy={parsing}
               class="text-primary focus-visible:ring-ring min-h-6 shrink-0 rounded px-1.5 text-sm font-semibold transition-colors hover:underline focus-visible:ring-2 focus-visible:outline-hidden disabled:opacity-50"
             >
               {#if parsing}

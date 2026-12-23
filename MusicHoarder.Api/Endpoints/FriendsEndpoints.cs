@@ -392,9 +392,15 @@ public static class FriendsEndpoints
         foreach (var i in invites) i.RevokedAtUtc = nowUtc;
 
         await db.SaveChangesAsync(ct);
+        var revokedUtc = DateTime.UtcNow;
 
         // The disabled user's cached session resolutions must die with the rows above.
         authService.InvalidateUser(userId);
+
+        // Drop account-wide push registrations so the signed-out browsers and phones stop receiving
+        // previews, including after a later re-enable. Read after the commit to catch registrations
+        // that raced the removal; PushEndpoints takes back any that save later.
+        await AuthService.DropPushRegistrationsAsync(db, userId, revokedUtc);
         return Results.NoContent();
     }
 

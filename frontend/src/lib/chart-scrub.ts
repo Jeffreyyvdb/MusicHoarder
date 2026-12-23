@@ -94,6 +94,8 @@ export function scrub(node: HTMLElement, initial: ScrubOptions) {
   let options = initial;
   const touchAction = node.style.touchAction;
   node.style.touchAction = 'pan-y';
+  const doc = node.ownerDocument ?? (typeof document !== 'undefined' ? document : null);
+  let listeningForEscape = false;
 
   function at(event: PointerEvent): number | null {
     const box = node.getBoundingClientRect();
@@ -110,10 +112,29 @@ export function scrub(node: HTMLElement, initial: ScrubOptions) {
     if (event.pointerType === 'mouse') options.onchange(null);
   }
   function onkeydown(event: KeyboardEvent) {
+    if (event.key === 'Escape' && options.index === null) return;
     const next = indexAfterKey(event.key, options.index, options.count, options.isSelectable);
     if (next === undefined) return;
     event.preventDefault();
+    if (event.key === 'Escape') event.stopPropagation?.();
     options.onchange(next);
+  }
+  function onDocumentKeydown(event: KeyboardEvent) {
+    if (event.key !== 'Escape' || options.index === null) return;
+    event.preventDefault();
+    event.stopPropagation?.();
+    options.onchange(null);
+  }
+  function syncEscapeListener() {
+    if (!doc) return;
+    const shouldListen = options.index !== null;
+    if (shouldListen && !listeningForEscape) {
+      doc.addEventListener('keydown', onDocumentKeydown, true);
+      listeningForEscape = true;
+    } else if (!shouldListen && listeningForEscape) {
+      doc.removeEventListener('keydown', onDocumentKeydown, true);
+      listeningForEscape = false;
+    }
   }
   function onfocus() {
     if (options.index === null && node.matches(':focus-visible')) {
@@ -133,12 +154,18 @@ export function scrub(node: HTMLElement, initial: ScrubOptions) {
   node.addEventListener('keydown', onkeydown);
   node.addEventListener('focus', onfocus);
   node.addEventListener('blur', onblur);
+  syncEscapeListener();
 
   return {
     update(next: ScrubOptions) {
       options = next;
+      syncEscapeListener();
     },
     destroy() {
+      if (doc && listeningForEscape) {
+        doc.removeEventListener('keydown', onDocumentKeydown, true);
+        listeningForEscape = false;
+      }
       node.style.touchAction = touchAction;
       node.removeEventListener('pointermove', onpointermove);
       node.removeEventListener('pointerdown', onpointerdown);
