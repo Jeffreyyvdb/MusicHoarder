@@ -9,8 +9,9 @@ namespace MusicHoarder.Api.Audio;
 internal static class DecodedAudioDifference
 {
     /// <summary>
-    /// The highest share of a 100 ms stretch that may differ. Measured on 20 whole songs: 128 kbps encodes score at
-    /// most 0.18. The smallest edit tried, 0.3 s at half the volume, scores 0.25, and a mute of 0.15 s scores 1.
+    /// The highest share of a 100 ms stretch that may differ. Measured on 20 whole songs that were not used to
+    /// choose it: 128 kbps encodes score at most 0.13. The smallest edit tried, 0.3 s at half the volume, scores 0.25,
+    /// and a mute of 0.15 s scores 1.
     /// </summary>
     internal const double Limit = 0.2;
 
