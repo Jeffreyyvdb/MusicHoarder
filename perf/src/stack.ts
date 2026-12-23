@@ -463,10 +463,17 @@ export async function up(cfg: StackConfig, options: UpOptions): Promise<Target> 
 
   const seedProject = join(PERF_ROOT, 'seed');
   const seedDll = join(seedProject, 'bin/Release/net11.0/MusicHoarder.PerfSeed.dll');
-  const apiDir = join(REPO_ROOT, 'MusicHoarder.Api/bin/Release/net11.0');
-  if (options.build || !existsSync(seedDll)) {
+  // Published, not built: the image ships compiled code, and a build output would make every first
+  // request look slower than it is in production.
+  const apiDir = join(REPO_ROOT, 'MusicHoarder.Api/bin/perf-publish');
+  if (options.build || !existsSync(seedDll) || !existsSync(join(apiDir, 'MusicHoarder.Api.dll'))) {
     log('building the API and the seeder (Release)');
     run('dotnet', ['build', seedProject, '-c', 'Release', '--nologo', '-v', 'quiet'], {
+      quiet: true
+    });
+    const api = join(REPO_ROOT, 'MusicHoarder.Api');
+    const output = ['--ucr', '--self-contained', 'false', '-o', apiDir];
+    run('dotnet', ['publish', api, '-c', 'Release', ...output, '--nologo', '-v', 'quiet'], {
       quiet: true
     });
   }
