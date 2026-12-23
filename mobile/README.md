@@ -343,6 +343,12 @@ left out of the phone's backups. A song in two collections is stored once, and g
 collection that holds it goes. Signing out removes the account's downloads, after asking.
 Switching accounts and Change server leave them for when the account is back.
 
+**Room on the phone.** A download of 2 GB or more, or one bigger than the free space (`storage`),
+shows its size before it starts. When the phone runs out of room the whole queue stops and every
+waiting song fails as `space`. iOS reports the same file errors for other trouble too, so
+`DownloadSpace` looks at the free space before it believes them: with room left, the song is tried
+again and then fails as `device`, and the queue goes on.
+
 **A list is a snapshot.** Songs added to a playlist later are not fetched by themselves: the button
 turns into "Download the missing songs". A song whose file was replaced in the library keeps its
 old download.

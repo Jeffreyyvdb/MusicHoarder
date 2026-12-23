@@ -13,6 +13,8 @@ public struct DownloadSong: Codable, Equatable, Sendable {
     public enum Failure: String, Codable, Sendable {
         /// The phone has no room for it.
         case space
+        /// The phone has room, but could not save the file.
+        case device
         /// The session expired before the song finished.
         case auth
         /// The server no longer has it, or this account may no longer play it.

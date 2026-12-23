@@ -38,6 +38,7 @@ export interface DominantFailureSummary {
 /** Priority order when surfacing multiple failure reasons so actionable blockers come first. */
 const FAILURE_ORDER: readonly DownloadFailureKey[] = [
   'space',
+  'device',
   'auth',
   'network',
   'server',
@@ -61,6 +62,14 @@ export function downloadFailureCopy(reason: DownloadFailureKey): DownloadFailure
         severity: 'warning',
         detail: (count) =>
           `${formatSongCount(count)} could not be downloaded. Free up space on your iPhone or remove old downloads, then try again.`
+      };
+    case 'device':
+      return {
+        title: 'Couldn’t save on this iPhone',
+        shortReason: 'Couldn’t save on this iPhone',
+        severity: 'error',
+        detail: (count) =>
+          `${formatSongCount(count)} could not be saved, though your iPhone has space left. Try again.`
       };
     case 'auth':
       return {
@@ -197,6 +206,40 @@ export function dominantLibraryFailure(library: DownloadLibrary): DominantFailur
     totalFailed,
     shortReason: downloadFailureCopy(bestReason).shortReason
   };
+}
+
+/** A download at least this big is confirmed first. */
+export const LARGE_DOWNLOAD_BYTES = 2 * 1024 ** 3;
+
+export interface DownloadPlan {
+  /** What is not on the phone yet, and so what this download adds. */
+  songs: readonly ApiSong[];
+  bytes: number;
+}
+
+/** What downloading `songs` would add to the phone. */
+export function planDownload(
+  songs: readonly ApiSong[],
+  library: DownloadLibrary,
+  sizeOf: (songs: readonly ApiSong[]) => number
+): DownloadPlan {
+  const missing = songs.filter((song) => library.songs.get(song.id)?.state !== 'ready');
+  return { songs: missing, bytes: sizeOf(missing) };
+}
+
+/** Whether a download needs a look at its size before it starts. */
+export function needsSizeCheck(bytes: number, freeBytes: number | null): boolean {
+  return bytes >= LARGE_DOWNLOAD_BYTES || (freeBytes !== null && bytes > freeBytes);
+}
+
+/** The bytes `songs` take on the phone now. */
+export function readyBytesOf(songs: readonly ApiSong[], library: DownloadLibrary): number {
+  let bytes = 0;
+  for (const { id } of songs) {
+    const kept = library.songs.get(id);
+    if (kept?.state === 'ready') bytes += kept.bytes ?? 0;
+  }
+  return bytes;
 }
 
 /** Computes clamped progress ratio [0, 1] and SVG dashoffset for the circular progress ring. */

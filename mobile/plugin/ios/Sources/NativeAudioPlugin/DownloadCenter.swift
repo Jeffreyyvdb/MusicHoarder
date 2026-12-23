@@ -19,7 +19,8 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
 
     private static let sessionIdentifier = "com.musichoarder.downloads"
     private static let ownerKey = "MusicHoarderDownloadsOwner"
-    /// An error of the server's own (a restart, a slow disk) is tried again this often per song.
+    /// An error of the server's own (a restart, a slow disk), or a file the phone could not save
+    /// though it has room, is tried again this often per song.
     private static let serverRetries = 2
     /// Coalesce dirty manifest flushes over a short debounce window (or every 25 songs in `DownloadStore`).
     private static let manifestFlushDelay: TimeInterval = 1.0
@@ -260,6 +261,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
                 self.deltaAccumulator.recordSongsChanged(authFailedIds)
                 self.scheduleManifestFlushIfNeeded()
             }
+            self.retrySpaceFailuresIfThereIsRoom()
             self.syncLookupIndex()
             let snap = self.makeSnapshot()
             self.deltaAccumulator.markSynced()
@@ -588,7 +590,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
         do {
             try store?.flushIfNeeded()
         } catch {
-            if DownloadStore.isOutOfSpaceError(error) { haltQueueForSpace() }
+            if DownloadStore.isOutOfSpaceError(error), isFull(after: error) { haltQueueForSpace() }
         }
     }
 
@@ -661,6 +663,10 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
     }
 
     private func start(besides tasks: [URLSessionTask]) {
+        // `active` too: an answer from before another start does not know that one's transfers.
+        if tasks.isEmpty, active.isEmpty, let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first {
+            DownloadSpace.removeLeftovers(inCaches: caches)
+        }
         let wanted = wanted()
         var liveTaskIDs: Set<Int> = []
         for task in tasks where task.state == .running || task.state == .suspended {
@@ -770,6 +776,44 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
         scheduler.prune(wanted: wanted)
     }
 
+    /// The room iOS would make for something the user asked for: what Settings calls available.
+    static func freeBytes() -> Int64? {
+        guard let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+        else { return nil }
+        // The parent, since the folder itself may not exist before the first download.
+        let values = try? folder.deletingLastPathComponent().resourceValues(
+            forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey])
+        if let important = values?.volumeAvailableCapacityForImportantUsage, important > 0 { return important }
+        return values?.volumeAvailableCapacity.map { Int64($0) }
+    }
+
+    /// Room was made since, or there always was: builds before `DownloadSpace` called any file error
+    /// a full phone.
+    private func retrySpaceFailuresIfThereIsRoom() {
+        guard let store, let free = Self.freeBytes(), free >= DownloadSpace.roomAgain else { return }
+        let ids = store.manifest.songs.values.filter { $0.failure == .space }.map(\.id)
+        guard !ids.isEmpty else { return }
+        _ = try? store.retryFailed(only: .space)
+        deltaAccumulator.recordSongsChanged(ids)
+    }
+
+    private func isFull(after error: Error) -> Bool {
+        DownloadSpace.isFull(after: error, freeBytes: Self.freeBytes())
+    }
+
+    /// The phone has room but could not save this song: it stays waiting and `didComplete` starts it
+    /// again, until it has had its tries. The rest of the queue goes on.
+    private func couldNotSave(_ job: DownloadJob, in store: DownloadStore) {
+        guard case .song(_, let id, let url) = job else { return }
+        if retries[job, default: 0] < Self.serverRetries {
+            retries[job, default: 0] += 1
+            return
+        }
+        try? store.failed(song: id, from: url, because: .device)
+        deltaAccumulator.recordSongChanged(id)
+        scheduleManifestFlushIfNeeded()
+    }
+
     /// Cancels all active transfers, clears pending work, and marks every remaining waiting song
     /// as failed due to `.space` so no further downloads start until the user retries.
     private func haltQueueForSpace() {
@@ -783,9 +827,9 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
         let waitingIds = store?.manifest.songs.values
             .filter { $0.state == .waiting }
             .map(\.id) ?? []
-        if ((try? store?.failAllWaiting(because: .space)) ?? 0) > 0 {
-            deltaAccumulator.recordSongsChanged(waitingIds)
-        }
+        // They failed even when a full phone has no room to write that down.
+        _ = try? store?.failAllWaiting(because: .space)
+        if !waitingIds.isEmpty { deltaAccumulator.recordSongsChanged(waitingIds) }
         syncLookupIndex()
         notifyChange()
     }
@@ -851,11 +895,15 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
                 }
             }
         } catch {
-            if DownloadStore.isOutOfSpaceError(error) {
+            if isFull(after: error) {
                 haltQueueForSpace()
-            } else if case .song(_, let id, let url) = job {
-                try? store.failed(song: id, from: url, because: .network)
+            } else if isStillWanted(job) {
+                couldNotSave(job, in: store)
+            } else if case .song(_, let id, _) = job {
+                // The song itself is here; only writing the manifest failed.
                 deltaAccumulator.recordSongChanged(id)
+                syncLookupIndex()
+                postFilesChanged()
                 scheduleManifestFlushIfNeeded()
             }
         }
@@ -870,21 +918,23 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
         scheduler.complete(job)
         guard let store, job.owner == store.owner else { return }
         let code = (error as? URLError)?.code
+        let unsaved = error.map(DownloadSpace.isSaveError) ?? false
         // Cancelled is the user's doing, or iOS's for an app that was swiped away: it stays
         // waiting, and the next `open` starts it again.
         if let error, code != .cancelled {
-            let full = code == .cannotWriteToFile || code == .cannotCreateFile
-                || DownloadStore.isOutOfSpaceError(error)
-            if full {
-                haltQueueForSpace()
-                return
-            }
-            if case .song(_, let id, let url) = job {
+            if unsaved {
+                if isFull(after: error) {
+                    haltQueueForSpace()
+                    return
+                }
+                couldNotSave(job, in: store)
+            } else if case .song(_, let id, let url) = job {
                 try? store.failed(song: id, from: url, because: .network)
                 deltaAccumulator.recordSongChanged(id)
                 scheduleManifestFlushIfNeeded()
             }
-        } else if error == nil, let tries = retries[job], isStillWanted(job),
+        }
+        if error == nil || unsaved, let tries = retries[job], isStillWanted(job),
                   (task.response as? HTTPURLResponse)?.statusCode != 401 {
             let retryGeneration = generation
             queue.asyncAfter(deadline: .now() + Double(tries) * 5) { [weak self] in

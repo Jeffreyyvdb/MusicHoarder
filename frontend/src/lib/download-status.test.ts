@@ -7,6 +7,9 @@ import {
   downloadFailureCopy,
   downloadRingMetrics,
   formatSongCount,
+  LARGE_DOWNLOAD_BYTES,
+  needsSizeCheck,
+  planDownload,
   summarizeCollectionFailures,
   type DownloadFailureKey
 } from '#lib/download-status.ts';
@@ -149,5 +152,31 @@ describe('download-status', () => {
   it('formats singular and plural song counts', () => {
     expect(formatSongCount(1)).toBe('1 song');
     expect(formatSongCount(4)).toBe('4 songs');
+  });
+
+  it('says a file could not be saved instead of calling a phone with room full', () => {
+    const library = makeLibrary([{ id: 1, state: 'failed', failure: 'device' }]);
+    const summary = summarizeCollectionFailures('album:1', [{ id: 1 } as ApiSong], library);
+    expect(summary.hasSpaceFailure).toBe(false);
+    expect(summary.groups[0]?.title).toBe('Couldn’t save on this iPhone');
+  });
+
+  it('plans only the songs that are not on the phone yet', () => {
+    const library = makeLibrary([
+      { id: 1, state: 'ready' },
+      { id: 2, state: 'failed', failure: 'network' }
+    ]);
+    const songs = [1, 2, 3].map((id) => ({ id }) as ApiSong);
+    const plan = planDownload(songs, library, (each) => each.length * 100);
+    expect(plan.songs.map((song) => song.id)).toEqual([2, 3]);
+    expect(plan.bytes).toBe(200);
+  });
+
+  it('asks first for a big download, or one that does not fit', () => {
+    const album = 300 * 1024 ** 2;
+    expect(needsSizeCheck(album, null)).toBe(false);
+    expect(needsSizeCheck(album, album * 10)).toBe(false);
+    expect(needsSizeCheck(album, album - 1)).toBe(true);
+    expect(needsSizeCheck(LARGE_DOWNLOAD_BYTES, null)).toBe(true);
   });
 });
