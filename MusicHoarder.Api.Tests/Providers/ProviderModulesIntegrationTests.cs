@@ -407,6 +407,38 @@ public class ProviderModulesIntegrationTests
         Assert.Equal(["slskd", "spotiflac"], calls);
     }
 
+    [Fact]
+    public async Task QualityUpgrade_StaysQueued_WhenTheOnlyProviderSwitchedOnReplacesCleanEdits()
+    {
+        var registry = new StaticProviderRegistry(
+            [Descriptor(ProviderModuleIds.UpgradeYtDlp, ProviderCategory.QualityUpgrade, 300, true)]);
+        await using var db = CreateDb();
+        var song = MakeSong("/src/song.mp3", "Artist", "Song");
+        song.Id = 1;
+        db.Songs.Add(song);
+        db.UpgradeRequests.Add(new UpgradeRequest { Id = 10, OwnerUserId = Owner, SongId = 1, CreatedAtUtc = DateTime.UtcNow });
+        await db.SaveChangesAsync();
+
+        var service = new QualityUpgradeService(
+            db,
+            [new FakeUpgradeProvider("yt-dlp", _ => throw new InvalidOperationException("must not run")) { OnlyReplacesCleanEdits = true }],
+            [],
+            new JobManager(),
+            new FixedOwnerLookup(Owner),
+            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+            {
+                SourceDirectory = "/src",
+                DestinationDirectory = "/dst",
+                DownloadDirectory = Path.GetTempPath(),
+            }),
+            new AcceptingVerifier(),
+            NullLogger<QualityUpgradeService>.Instance,
+            registry);
+
+        Assert.False(await service.ProcessRequestAsync(10, CancellationToken.None));
+        Assert.Equal(UpgradeRequestStatus.Queued, (await db.UpgradeRequests.IgnoreQueryFilters().SingleAsync()).Status);
+    }
+
     // ── Clean-Edit References ──────────────────────────────────────────────────
 
     [Fact]
@@ -606,6 +638,7 @@ public class ProviderModulesIntegrationTests
     private sealed class FakeUpgradeProvider(string name, Func<DownloadRequest, DownloadResult> fn) : IUpgradeProvider
     {
         public string Name => name;
+        public bool OnlyReplacesCleanEdits { get; init; }
         public bool CanUpgrade(UpgradeFloor floor) => true;
         public Task<DownloadResult> DownloadBetterAsync(DownloadRequest req, UpgradeFloor floor, CancellationToken ct)
             => Task.FromResult(fn(req));

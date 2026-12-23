@@ -477,6 +477,7 @@ public class ProviderRegistryTests
             ProviderModuleIds.DownloadYtDlp,
             ProviderModuleIds.UpgradeSpotiFlac,
             ProviderModuleIds.UpgradeSlskd,
+            ProviderModuleIds.UpgradeYtDlp,
             ProviderModuleIds.MusicVideoYouTube,
             ProviderModuleIds.CatalogDeezer,
             ProviderModuleIds.CatalogYouTube,

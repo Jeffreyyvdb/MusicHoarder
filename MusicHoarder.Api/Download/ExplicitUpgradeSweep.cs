@@ -41,10 +41,9 @@ internal sealed class ExplicitUpgradeSweep(
         if (!opts.EnableAutomaticExplicitUpgrades)
             return 0;
 
-        var lossyProbe = new UpgradeFloor(AudioCodecTier.Lossy, AudioQuality.Score(".mp3", 0), null);
         var providers = await UpgradeProviders.InOrderAsync(
             upgradeProviders, downloadProviders, opts, providerRegistry, logger, ct);
-        if (!providers.Any(p => p.CanUpgrade(lossyProbe)))
+        if (!providers.Any(p => p.CanUpgrade(UpgradeFloor.ForCleanEdit(".mp3"))))
             return 0;
 
         var ownerId = ownerLookup.OwnerUserId;
@@ -71,11 +70,14 @@ internal sealed class ExplicitUpgradeSweep(
                     || (r.Goal == UpgradeGoal.ExplicitEdition
                         && r.UpdatedAtUtc >= (r.Status == UpgradeRequestStatus.Deferred ? deferredCutoff : cutoff)))))
             .OrderBy(c => c.SongId)
-            .Select(c => new { c.SongId, c.FileStamp, c.Song.SourcePath, DestinationPath = c.Song.DestinationPath! })
+            .Select(c => new { c.SongId, c.FileStamp, c.Song.SourcePath, c.Song.Extension, DestinationPath = c.Song.DestinationPath! })
             .ToListAsync(ct);
 
         var requests = found
             .Where(c => ManagedSourceFiles.Contains(c.SourcePath, opts, slskdOptions.CurrentValue))
+            // A lossless song waits here while the only provider is a lossy one: a search that cannot succeed
+            // would start its long cooldown.
+            .Where(c => providers.Any(p => p.CanUpgrade(UpgradeFloor.ForCleanEdit(c.Extension))))
             // The verdict is about the file it was made for; a file replaced since is checked again first.
             .Where(c => CleanEditSweep.FileStamp(c.DestinationPath) == c.FileStamp)
             .Take(Math.Clamp(opts.QualityUpgradeBatchSize, 1, 500))

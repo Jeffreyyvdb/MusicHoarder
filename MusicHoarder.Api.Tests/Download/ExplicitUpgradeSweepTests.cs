@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using MusicHoarder.Api.Audio;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.CleanEdits;
 using MusicHoarder.Api.Download;
@@ -28,7 +29,7 @@ public sealed class ExplicitUpgradeSweepTests : IDisposable
 
     private MusicHoarderDbContext NewContext() => new(_options);
 
-    private async Task<int> SweepAsync(bool automatic = true, bool provider = true, Func<MusicHoarderDbContext>? contexts = null)
+    private async Task<int> SweepAsync(bool automatic = true, bool provider = true, bool lossyOnly = false, Func<MusicHoarderDbContext>? contexts = null)
     {
         contexts ??= NewContext;
         var services = new ServiceCollection();
@@ -40,7 +41,7 @@ public sealed class ExplicitUpgradeSweepTests : IDisposable
             NullLogger<CleanEditSweep>.Instance);
         await using var db = contexts();
         var queued = await new ExplicitUpgradeSweep(
-            db, provider ? [new AnyProvider()] : [], [], _channel, _checks, new OwnerLookupService(),
+            db, provider ? [new AnyProvider(lossyOnly)] : [], [], _channel, _checks, new OwnerLookupService(),
             CleanEditSettings.Enricher(automatic: automatic), CleanEditSettings.Slskd(), TimeProvider.System,
             NullLogger<ExplicitUpgradeSweep>.Instance).SweepAsync(default);
         var deadline = DateTime.UtcNow.AddSeconds(30);
@@ -158,6 +159,20 @@ public sealed class ExplicitUpgradeSweepTests : IDisposable
         Assert.Equal(0, _references.Lookups);
     }
 
+    [Fact]
+    public async Task A_lossless_song_waits_while_every_provider_is_lossy()
+    {
+        await using var db = NewContext();
+        await AddSongAsync(db, "lossless", CleanEditVerdict.CleanMaster);
+        var lossy = await AddSongAsync(db, "lossy", CleanEditVerdict.CleanMaster);
+        (await db.Songs.IgnoreQueryFilters().SingleAsync(s => s.Id == lossy)).Extension = ".opus";
+        await db.SaveChangesAsync();
+
+        Assert.Equal(1, await SweepAsync(lossyOnly: true));
+
+        Assert.Equal(lossy, (await db.UpgradeRequests.AsNoTracking().SingleAsync()).SongId);
+    }
+
     public static TheoryData<UpgradeRequestStatus, double, UpgradeGoal, bool> Earlier => new()
     {
         { UpgradeRequestStatus.NotFound, 1, UpgradeGoal.ExplicitEdition, false },
@@ -203,10 +218,10 @@ public sealed class ExplicitUpgradeSweepTests : IDisposable
         Assert.Equal("reason", list.Items[1].ExplicitVersion!.Detail);
     }
 
-    private sealed class AnyProvider : IUpgradeProvider
+    private sealed class AnyProvider(bool lossyOnly) : IUpgradeProvider
     {
         public string Name => "fake";
-        public bool CanUpgrade(UpgradeFloor floor) => true;
+        public bool CanUpgrade(UpgradeFloor floor) => !lossyOnly || floor.Tier < AudioCodecTier.Lossless;
         public Task<DownloadResult> DownloadBetterAsync(DownloadRequest req, UpgradeFloor floor, CancellationToken ct) =>
             Task.FromResult(DownloadResult.Missing("test"));
     }

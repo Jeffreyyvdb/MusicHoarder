@@ -16,6 +16,13 @@ namespace MusicHoarder.Api.Download;
 public readonly record struct UpgradeFloor(
     AudioCodecTier Tier, int Score, int? DurationMs, RejectCleanDownload? RejectClean = null)
 {
+    /// <summary>
+    /// The bar for a clean edit with this file extension, for asking <see cref="IUpgradeProvider.CanUpgrade"/>
+    /// before there is a download to check. Its check accepts everything, so never download against it.
+    /// </summary>
+    public static UpgradeFloor ForCleanEdit(string? extension) =>
+        new(AudioQuality.TierFor(extension), 0, null, static (_, _) => Task.FromResult<string?>(null));
+
     /// <summary>Whether a file of this kind is good enough to be worth downloading, or to replace the target.</summary>
     public bool IsClearedBy(string? extension, int? bitrate) =>
         AudioQuality.TierFor(extension) >= Tier
@@ -54,10 +61,9 @@ public static class UpgradeEligibility
 }
 
 /// <summary>
-/// A download backend that can acquire a strictly-better copy of a song already in the library. This
-/// is the upgrade-specialized sibling of <see cref="IDownloadProvider"/>: a provider that can never
-/// improve on an existing file (e.g. yt-dlp, which only produces lossy audio) simply doesn't
-/// implement it and is thereby excluded from the upgrade chain with no special-casing. The
+/// A download backend that can replace a song already in the library with a better copy: one of higher
+/// quality, or the explicit original of a clean edit. This is the upgrade-specialized sibling of
+/// <see cref="IDownloadProvider"/>. The
 /// verification of "is this download actually better and the same recording" still happens
 /// centrally in the merge stage — providers only need to make a best effort.
 /// </summary>
@@ -76,6 +82,12 @@ public interface IUpgradeProvider
     /// acquisition time to resolve its track id.
     /// </summary>
     bool RequiresStreamingIdentity => false;
+
+    /// <summary>
+    /// True when this provider never improves quality and only replaces clean edits (yt-dlp, whose audio is
+    /// lossy). It is left out of a search for better quality as if it were not there.
+    /// </summary>
+    bool OnlyReplacesCleanEdits => false;
 
     /// <summary>
     /// Could this provider plausibly beat <paramref name="floor"/>? A cheap pre-filter that skips

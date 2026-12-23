@@ -370,10 +370,10 @@ public static class ServiceCollectionExtensions
             sp.GetRequiredService<IOptionsMonitor<StreamingFlacOptions>>(),
             sp.GetRequiredService<ILogger<StreamingFlacSidecarClient>>()));
         // yt-dlp stays first: ResolveProviders falls back to the first registered provider when the
-        // configured chain resolves to nothing, and that fallback has always been yt-dlp. yt-dlp is
-        // download-only (it can't produce lossless, so it's not an IUpgradeProvider). slskd + spotiflac
-        // register their single instance under BOTH interfaces so the download chain and the upgrade
-        // chain share one object.
+        // configured chain resolves to nothing, and that fallback has always been yt-dlp. Each
+        // provider registers its single instance under BOTH interfaces so the download chain and the
+        // upgrade chain share one object. yt-dlp comes last among the upgrade providers for the same
+        // fallback: its audio is lossy, so it only replaces clean edits.
         services.AddSingleton<IYtDlpCookieJar, YtDlpCookieJar>();
         // The check sends exactly the cookies it was given: a pooled handler's CookieContainer would
         // add what YouTube set on an earlier check, for an earlier jar.
@@ -381,13 +381,15 @@ public static class ServiceCollectionExtensions
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { UseCookies = false });
         services.AddSingleton<IYouTubeCookieChecker, YouTubeCookieChecker>();
         services.AddSingleton<YouTubeCookieService>();
-        services.AddSingleton<IDownloadProvider, YtDlpDownloadProvider>();
+        services.AddSingleton<YtDlpDownloadProvider>();
+        services.AddSingleton<IDownloadProvider>(sp => sp.GetRequiredService<YtDlpDownloadProvider>());
         services.AddSingleton<SlskdDownloadProvider>();
         services.AddSingleton<IDownloadProvider>(sp => sp.GetRequiredService<SlskdDownloadProvider>());
         services.AddSingleton<IUpgradeProvider>(sp => sp.GetRequiredService<SlskdDownloadProvider>());
         services.AddSingleton<StreamingFlacDownloadProvider>();
         services.AddSingleton<IDownloadProvider>(sp => sp.GetRequiredService<StreamingFlacDownloadProvider>());
         services.AddSingleton<IUpgradeProvider>(sp => sp.GetRequiredService<StreamingFlacDownloadProvider>());
+        services.AddSingleton<IUpgradeProvider>(sp => sp.GetRequiredService<YtDlpDownloadProvider>());
         // Cover art for freshly-downloaded files (the wishlist item's Spotify album image / YouTube
         // thumbnail) — plain image-CDN downloads, so no base address or per-provider throttle.
         services.AddSingleton<IDownloadArtworkEmbedder>(sp =>

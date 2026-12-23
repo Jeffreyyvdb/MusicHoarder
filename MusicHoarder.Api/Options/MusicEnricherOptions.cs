@@ -1443,8 +1443,8 @@ public class MusicEnricherOptions
     /// <summary>
     /// Finds songs that are a label's clean edit or have muted words, and replaces the ones this app
     /// downloaded with the explicit original (<see cref="Download.ExplicitUpgradeSweep"/>). Default ON, but
-    /// inert, the library check included, unless an upgrade provider (slskd or spotiflac) is configured.
-    /// Shares the quality upgrades' sweep interval, batch size and cooldown.
+    /// inert, the library check included, unless a provider is configured. yt-dlp
+    /// counts as one, but only replaces lossy files. Shares the quality upgrades' sweep interval, batch size and cooldown.
     /// </summary>
     public bool EnableAutomaticExplicitUpgrades { get; set; } = true;
 

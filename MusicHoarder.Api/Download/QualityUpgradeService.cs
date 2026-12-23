@@ -86,12 +86,12 @@ public class QualityUpgradeService(
             AudioQuality.TierFor(song.Extension), AudioQuality.Score(song), song.DurationMs, rejectClean);
 
         // Providers in configured order that could actually beat the target (e.g. the lossless sidecar
-        // opts out once the target is already lossless or lacks a released streaming identity; yt-dlp
-        // isn't an IUpgradeProvider at all, so passing all registered IDownloadProvider names
-        // suppresses false "unknown provider" warnings).
+        // opts out once the target is already lossless or lacks a released streaming identity).
         var hasStreamingIdentity = UpgradeEligibility.HasStreamingIdentity(song);
-        var orderedUpgraders = await UpgradeProviders.InOrderAsync(
-            upgradeProviders, downloadProviders, enricherOptions.Value, providerRegistry, logger, ct);
+        var orderedUpgraders = (await UpgradeProviders.InOrderAsync(
+                upgradeProviders, downloadProviders, enricherOptions.Value, providerRegistry, logger, ct))
+            .Where(p => rejectClean is not null || !p.OnlyReplacesCleanEdits)
+            .ToList();
         if (providerRegistry is not null && orderedUpgraders.Count == 0)
             return false;
 

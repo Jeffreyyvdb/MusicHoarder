@@ -7,8 +7,8 @@ namespace MusicHoarder.Api.Download;
 internal static class UpgradeProviders
 {
     /// <summary>
-    /// Download-only providers (yt-dlp) are no <see cref="IUpgradeProvider"/>, so their names are passed
-    /// along to keep a chain that lists them from logging "unknown provider".
+    /// The download providers' names are passed along to keep a chain that lists one that is no
+    /// <see cref="IUpgradeProvider"/> from logging "unknown provider".
     /// </summary>
     public static async Task<IReadOnlyList<IUpgradeProvider>> InOrderAsync(
         IEnumerable<IUpgradeProvider> upgradeProviders,
