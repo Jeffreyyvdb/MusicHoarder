@@ -927,6 +927,9 @@ function unplayableFormats(): UnplayableFormats {
 /** Whether the device keeps this song's file. The downloads store, which imports this one, sets it. */
 let isDownloaded: (songId: number) => boolean = () => false;
 
+/** Throttles repeated cellular transcode fallback warnings within a session. */
+let transcodeFallbackWarned = false;
+
 function typeCheck(): ((type: string) => string) | null {
   const el = audioEl;
   return el && typeof el.canPlayType === 'function' ? (type) => el.canPlayType(type) : null;
@@ -1010,6 +1013,14 @@ function fallBackToConverted(): boolean {
   if (code !== MEDIA_ERR_DECODE && code !== MEDIA_ERR_SRC_NOT_SUPPORTED) return false;
 
   const wasTranscoded = isTranscodedStreamUrl(el.src);
+  if (wasTranscoded && playbackQualityStore.isCellular && !transcodeFallbackWarned) {
+    transcodeFallbackWarned = true;
+    toast.warning('Streaming original quality', {
+      id: 'transcode-fallback',
+      description:
+        'Transcoding failed, so playback switched to the original file, which uses more mobile data.'
+    });
+  }
   const fallback = wasTranscoded
     ? originalSourceFor(song)
     : { url: convertedStreamUrl(song.streamUrl), converted: true };
@@ -1152,6 +1163,7 @@ playbackSettingsStore.subscribe(onNormalizationSettingsChanged);
 function ensureAudioEl(): PlayerAudio | null {
   if (!browser) return null;
   if (audioEl) return audioEl;
+  ensureQualitySubscription();
 
   const native = createNativeAudio();
   const el: PlayerAudio = native ?? new Audio();
@@ -1250,6 +1262,9 @@ function ensureAudioEl(): PlayerAudio | null {
   });
   el.addEventListener('playing', () => {
     sourceHasPlayed = true;
+    if (isTranscodedStreamUrl(el.src)) {
+      transcodeFallbackWarned = false;
+    }
     skipsInARow = 0;
     reconnecting = false;
     playbackFailed = false;
@@ -2954,16 +2969,20 @@ export const localPlayback = {
  */
 let qualityUnsubscribe: (() => void) | null = null;
 
+function ensureQualitySubscription(): void {
+  if (!browser || qualityUnsubscribe) return;
+  playbackQualityStore.init();
+  qualityUnsubscribe = playbackQualityStore.subscribe(() => {
+    transcodeFallbackWarned = false;
+    syncNativeQueue();
+  });
+}
+
 export function initPlayer(userId?: string): void {
   void loadPlayerApi();
   void loadSongsStore();
   ensureAudioEl();
-  if (browser && !qualityUnsubscribe) {
-    playbackQualityStore.init();
-    qualityUnsubscribe = playbackQualityStore.subscribe(() => {
-      syncNativeQueue();
-    });
-  }
+  ensureQualitySubscription();
   if (!userId || !browser || persistUserId === userId) return;
   persistUserId = userId;
   shufflePrefs.init(userId);
