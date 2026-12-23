@@ -1188,7 +1188,9 @@
           destinationPath: song.destinationPath,
           fileName: song.fileName
         }}
-        onsaved={() => {
+        onsaved={(result) => {
+          const savedId = result.metadata?.id ?? result.cover?.id;
+          if (savedId != null && savedId !== song.id) return;
           loadedSongId = null;
           if (loadSection) void loadEnrichmentDetail(song.id, loadSection);
         }}
