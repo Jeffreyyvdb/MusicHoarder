@@ -4,8 +4,10 @@
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
+  import { cn } from '#lib/utils.ts';
   import InboxDedupHistoryV2 from './InboxDedupHistoryV2.svelte';
   import InboxQueueStates from './InboxQueueStates.svelte';
+  import InboxRefreshErrorBanner from './InboxRefreshErrorBanner.svelte';
   import type { DedupQueueController } from './dedup-queue.svelte';
 
   type CardErrorSnippet = Snippet<[key: string]>;
@@ -40,9 +42,10 @@
     aria-label={refreshLabel}
     title="Refresh"
     data-queue-fallback=""
-    onclick={() => void controller.load()}
+    busy={controller.refreshing}
+    onclick={() => void controller.refresh()}
   >
-    <RefreshCw />
+    <RefreshCw class={cn(controller.refreshing && 'animate-spin')} />
   </Button>
 {/snippet}
 
@@ -64,6 +67,17 @@
     <PageToolbarV2 {title} {meta} grouped actions={refreshAction} />
 
     <div class="mx-auto flex w-full max-w-3xl flex-col gap-7 pt-2 pb-8 md:px-6 md:pt-6">
+      {#if controller.refreshError}
+        <div class="px-4 md:px-0">
+          <InboxRefreshErrorBanner
+            message={controller.refreshError}
+            retrying={controller.refreshing}
+            onretry={() => controller.retry()}
+            ondismiss={() => controller.dismissRefreshError()}
+          />
+        </div>
+      {/if}
+
       {#if controller.loading}
         <div
           role="status"
@@ -76,7 +90,7 @@
         <InboxQueueStates
           state="error"
           message={controller.error}
-          onretry={() => controller.load()}
+          onretry={() => controller.retry()}
         />
       {:else if controller.total === 0}
         <InboxQueueStates state="empty" icon={Check} title={emptyTitle}>
@@ -89,7 +103,7 @@
       {#if !controller.loading}
         <InboxDedupHistoryV2
           refresh={controller.historyVersion}
-          onreverted={() => void controller.load(true)}
+          onreverted={() => void controller.refresh()}
         />
       {/if}
     </div>

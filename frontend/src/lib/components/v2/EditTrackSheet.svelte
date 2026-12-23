@@ -28,12 +28,12 @@
   import { mediaAppearance } from '#lib/hardware/hardware-mode.svelte.ts';
   import { cn } from '#lib/utils.ts';
   import {
+    NumericTagError,
     buildUpdateMetadataPayload,
     createEmptyTagValues,
     formatTrackSubtitle,
     hasUnsavedTagChanges,
     mergeHydratedDetail,
-    NumericFieldValidationError,
     seedTrackSnapshot,
     type NumericTagFlags,
     type TagField,
@@ -97,10 +97,10 @@
   let formError = $state<FormError | null>(null);
   let uploadedCoverVersion = $state<string | null>(null);
   let fileInputEl = $state<HTMLInputElement | null>(null);
-  let formEl = $state<HTMLFormElement | null>(null);
   let yearInputEl = $state<HTMLInputElement | null>(null);
   let trackNumberInputEl = $state<HTMLInputElement | null>(null);
   let discNumberInputEl = $state<HTMLInputElement | null>(null);
+  let formEl = $state<HTMLFormElement | null>(null);
   let confirmDiscardOpen = $state(false);
   let discardingChanges = false;
   let lastFocusedFormEl: HTMLElement | null = null;
@@ -274,15 +274,12 @@
     try {
       payload = buildUpdateMetadataPayload(values, hadNumericValue);
     } catch (err) {
-      if (err instanceof NumericFieldValidationError) {
-        formError = { field: err.field, message: err.message };
-        focusNumericField(err.field);
-        return;
-      }
+      const field = err instanceof NumericTagError ? err.field : null;
       formError = {
-        field: null,
+        field,
         message: err instanceof Error ? err.message : 'Check the highlighted fields.'
       };
+      if (field) focusNumericField(field);
       return;
     }
 
@@ -506,7 +503,7 @@
                 bind:value={values.title}
                 oninput={() => markDirty('title')}
                 disabled={saving}
-                class="bg-secondary focus-visible:bg-background h-9 rounded-lg border-transparent"
+                class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
               />
             </div>
 
@@ -523,7 +520,7 @@
                 bind:value={values.artist}
                 oninput={() => markDirty('artist')}
                 disabled={saving}
-                class="bg-secondary focus-visible:bg-background h-9 rounded-lg border-transparent"
+                class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
               />
             </div>
 
@@ -540,7 +537,7 @@
                 bind:value={values.albumArtist}
                 oninput={() => markDirty('albumArtist')}
                 disabled={saving}
-                class="bg-secondary focus-visible:bg-background h-9 rounded-lg border-transparent"
+                class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
               />
             </div>
 
@@ -554,7 +551,7 @@
                 bind:value={values.album}
                 oninput={() => markDirty('album')}
                 disabled={saving}
-                class="bg-secondary focus-visible:bg-background h-9 rounded-lg border-transparent"
+                class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
               />
             </div>
 
@@ -580,7 +577,7 @@
                   disabled={saving}
                   aria-invalid={formError?.field === 'year' || undefined}
                   aria-describedby={formError?.field === 'year' ? `${uid}-form-error` : undefined}
-                  class="bg-secondary focus-visible:bg-background h-9 rounded-lg border-transparent"
+                  class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
                 />
               </div>
               <div>
@@ -606,7 +603,7 @@
                   aria-describedby={formError?.field === 'trackNumber'
                     ? `${uid}-form-error`
                     : undefined}
-                  class="bg-secondary focus-visible:bg-background h-9 rounded-lg border-transparent"
+                  class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
                 />
               </div>
             </div>
@@ -635,7 +632,7 @@
                   aria-describedby={formError?.field === 'discNumber'
                     ? `${uid}-form-error`
                     : undefined}
-                  class="bg-secondary focus-visible:bg-background h-9 rounded-lg border-transparent"
+                  class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
                 />
               </div>
               <div>
@@ -651,7 +648,7 @@
                   bind:value={values.genre}
                   oninput={() => markDirty('genre')}
                   disabled={saving}
-                  class="bg-secondary focus-visible:bg-background h-9 rounded-lg border-transparent"
+                  class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
                 />
               </div>
             </div>

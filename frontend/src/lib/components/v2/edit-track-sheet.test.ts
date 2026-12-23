@@ -421,6 +421,9 @@ describe('edit-track-sheet state & snapshot logic', () => {
     expect(() =>
       buildUpdateMetadataPayload({ ...base.values, discNumber: 'abc' }, base.hadNumericValue)
     ).toThrow('Disc # must be a positive whole number.');
+    expect(() =>
+      buildUpdateMetadataPayload({ ...base.values, trackNumber: '-2' }, base.hadNumericValue)
+    ).toThrow(expect.objectContaining({ field: 'trackNumber' }));
   });
 
   it('formats the snapshotted drawer header subtitle cleanly', () => {

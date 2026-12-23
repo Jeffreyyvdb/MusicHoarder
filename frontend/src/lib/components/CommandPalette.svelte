@@ -42,6 +42,7 @@
     Link,
     Loader2,
     Settings,
+    SlidersHorizontal,
     Sparkles,
     TrendingUp,
     TriangleAlert,
@@ -144,6 +145,16 @@
         icon: Settings,
         keywords: 'settings preferences config',
         group: 'Account'
+      });
+    }
+    if (visibleSections(page.data.user).some((section) => section.id === 'preferences')) {
+      commands.push({
+        label: 'Preferences',
+        href: sectionHref('preferences'),
+        icon: SlidersHorizontal,
+        keywords:
+          'preferences settings scrobbling last.fm lastfm listenbrainz keyboard shortcuts push notifications',
+        group: 'Settings'
       });
     }
     if (visibleSections(page.data.user).some((section) => section.id === 'whats-new')) {

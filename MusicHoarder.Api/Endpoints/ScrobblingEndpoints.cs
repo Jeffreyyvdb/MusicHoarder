@@ -67,6 +67,14 @@ public static class ScrobblingEndpoints
             .WithName("SubmitScrobble")
             .WithSummary("Enqueues durable outbox scrobbles for a qualified track play after validating library scope.");
 
+        group.MapPost("/queue/retry", RetryFailedQueue)
+            .WithName("RetryFailedScrobbleQueue")
+            .WithSummary("Requeues the caller's failed outbox scrobbles for currently connected providers.");
+
+        group.MapDelete("/queue/failed", ClearFailedQueue)
+            .WithName("ClearFailedScrobbleQueue")
+            .WithSummary("Cancels the caller's failed outbox scrobbles.");
+
         return app;
     }
 
@@ -136,36 +144,36 @@ public static class ScrobblingEndpoints
             "json",
             StringComparison.OrdinalIgnoreCase);
 
-        IResult Fail(string message)
+        IResult Fail(string code)
         {
             if (jsonMode)
-                return Results.Ok(new { connected = false, username = (string?)null, error = message });
+                return Results.Ok(new { connected = false, username = (string?)null, error = code });
             if (useBrowserRedirect)
-                return Results.Redirect($"{baseUrl}/settings?tab=account&lastfm_error={Uri.EscapeDataString(message)}");
-            return Results.BadRequest(new { message });
+                return Results.Redirect($"{baseUrl}/settings?tab=account&lastfm_error={Uri.EscapeDataString(code)}");
+            return Results.BadRequest(new { error = code });
         }
 
         if (string.IsNullOrWhiteSpace(token))
-            return Fail("Authorization token missing.");
+            return Fail("missing_token");
 
         if (string.IsNullOrWhiteSpace(state))
-            return Fail("Invalid or expired Last.fm authorization state.");
+            return Fail("invalid_state");
 
         try
         {
             var protector = dataProtection.CreateProtector(LastFmStatePurpose).ToTimeLimitedDataProtector();
             var unprotectedUserId = protector.Unprotect(state);
             if (!string.Equals(unprotectedUserId, currentUser.UserId.ToString("N"), StringComparison.Ordinal))
-                return Fail("Invalid or expired Last.fm authorization state.");
+                return Fail("invalid_state");
         }
         catch
         {
-            return Fail("Invalid or expired Last.fm authorization state.");
+            return Fail("invalid_state");
         }
 
         var session = await lastFm.GetSessionAsync(token, ct);
         if (!session.Ok || string.IsNullOrWhiteSpace(session.SessionKey))
-            return Fail(session.Error ?? "Could not complete Last.fm connection.");
+            return Fail("session_failed");
 
         var settings = await GetOrCreateSettingsAsync(db, currentUser.UserId, ct);
         settings.LastFmSessionKey = session.SessionKey;
@@ -221,6 +229,7 @@ public static class ScrobblingEndpoints
         SaveListenBrainzRequest? body,
         MusicHoarderDbContext db,
         ICurrentUserAccessor currentUser,
+        IListenBrainzScrobbleClient listenBrainz,
         IOptionsMonitor<LastFmOptions> lastFmOptions,
         CancellationToken ct)
     {
@@ -234,33 +243,48 @@ public static class ScrobblingEndpoints
         if (HasControlCharacters(body.Token))
             return Results.BadRequest(new { message = InvalidToken });
 
-        var settings = await GetOrCreateSettingsAsync(db, currentUser.UserId, ct);
+        var existing = await db.UserScrobbleSettings.FirstOrDefaultAsync(ct);
         var hasNewToken = !string.IsNullOrWhiteSpace(body.Token);
 
+        string tokenToValidate;
         if (hasNewToken)
         {
-            settings.ListenBrainzToken = body.Token!.Trim();
-            settings.ListenBrainzBaseUrl = string.Equals(normalizedUrl, UserScrobbleSettings.DefaultListenBrainzBaseUrl, StringComparison.OrdinalIgnoreCase)
-                ? null
-                : normalizedUrl;
-            settings.ListenBrainzConnectedAtUtc ??= DateTime.UtcNow;
-            settings.ListenBrainzUsername = null;
+            tokenToValidate = body.Token!.Trim();
         }
         else
         {
-            if (!settings.IsListenBrainzConnected)
+            if (existing is null || !existing.IsListenBrainzConnected)
                 return Results.BadRequest(new { message = "A ListenBrainz user token is required." });
 
-            var currentOrigin = ListenBrainzScrobbleClient.OriginOf(settings.EffectiveListenBrainzBaseUrl);
+            var currentOrigin = ListenBrainzScrobbleClient.OriginOf(existing.EffectiveListenBrainzBaseUrl);
             var nextOrigin = ListenBrainzScrobbleClient.OriginOf(normalizedUrl);
             if (!string.Equals(currentOrigin, nextOrigin, StringComparison.OrdinalIgnoreCase))
                 return Results.BadRequest(new { message = "Enter a user token when changing the ListenBrainz server URL." });
 
-            settings.ListenBrainzBaseUrl = string.Equals(normalizedUrl, UserScrobbleSettings.DefaultListenBrainzBaseUrl, StringComparison.OrdinalIgnoreCase)
-                ? null
-                : normalizedUrl;
+            tokenToValidate = existing.ListenBrainzToken!;
         }
 
+        var validation = await listenBrainz.ValidateTokenAsync(normalizedUrl, tokenToValidate, ct);
+        if (!validation.Ok)
+            return Results.BadRequest(new { message = validation.Error ?? "Could not validate ListenBrainz token." });
+
+        var settings = existing ?? CreateSettings(db, currentUser.UserId);
+        var persistedBaseUrl = string.Equals(normalizedUrl, UserScrobbleSettings.DefaultListenBrainzBaseUrl, StringComparison.OrdinalIgnoreCase)
+            ? null
+            : normalizedUrl;
+
+        if (hasNewToken)
+        {
+            settings.ListenBrainzToken = tokenToValidate;
+            settings.ListenBrainzConnectedAtUtc ??= DateTime.UtcNow;
+            settings.ListenBrainzUsername = string.IsNullOrWhiteSpace(validation.Username) ? null : validation.Username;
+        }
+        else if (!string.IsNullOrWhiteSpace(validation.Username))
+        {
+            settings.ListenBrainzUsername = validation.Username;
+        }
+
+        settings.ListenBrainzBaseUrl = persistedBaseUrl;
         settings.UpdatedAtUtc = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
 
@@ -428,6 +452,72 @@ public static class ScrobblingEndpoints
         return Results.Accepted(value: new { queued = items.Count });
     }
 
+    internal static async Task<IResult> RetryFailedQueue(
+        MusicHoarderDbContext db,
+        ScrobbleWakeSignal signal,
+        IOptionsMonitor<LastFmOptions> lastFmOptions,
+        CancellationToken ct)
+    {
+        var settings = await db.UserScrobbleSettings.AsNoTracking().FirstOrDefaultAsync(ct);
+        var lastFmConnected = settings?.IsLastFmConnected == true;
+        var listenBrainzConnected = settings?.IsListenBrainzConnected == true;
+
+        if (lastFmConnected || listenBrainzConnected)
+        {
+            var failed = await db.ScrobbleOutboxItems
+                .Where(i => i.Status == ScrobbleDeliveryStatus.Failed)
+                .ToListAsync(ct);
+
+            var now = DateTime.UtcNow;
+            var requeued = 0;
+            foreach (var item in failed)
+            {
+                var providerConnected = item.Provider switch
+                {
+                    ScrobbleProvider.LastFm => lastFmConnected,
+                    ScrobbleProvider.ListenBrainz => listenBrainzConnected,
+                    _ => false,
+                };
+                if (!providerConnected)
+                    continue;
+
+                item.Status = ScrobbleDeliveryStatus.Pending;
+                item.AttemptCount = 0;
+                item.LastError = null;
+                item.NextAttemptAtUtc = now;
+                requeued++;
+            }
+
+            if (requeued > 0)
+            {
+                await db.SaveChangesAsync(ct);
+                signal.WakeOutbox();
+            }
+        }
+
+        return Results.Ok(await BuildStatusAsync(db, lastFmOptions.CurrentValue, ct));
+    }
+
+    internal static async Task<IResult> ClearFailedQueue(
+        MusicHoarderDbContext db,
+        IOptionsMonitor<LastFmOptions> lastFmOptions,
+        CancellationToken ct)
+    {
+        var failed = await db.ScrobbleOutboxItems
+            .Where(i => i.Status == ScrobbleDeliveryStatus.Failed)
+            .ToListAsync(ct);
+
+        if (failed.Count > 0)
+        {
+            foreach (var item in failed)
+                item.Status = ScrobbleDeliveryStatus.Cancelled;
+
+            await db.SaveChangesAsync(ct);
+        }
+
+        return Results.Ok(await BuildStatusAsync(db, lastFmOptions.CurrentValue, ct));
+    }
+
     private static ScrobbleOutboxItem CreateOutboxItem(
         Guid userId, ScrobbleProvider provider, ScrobbleTrackPayload payload, DateTime playedAtUtc, DateTime nowUtc) => new()
         {
@@ -466,11 +556,12 @@ public static class ScrobblingEndpoints
     private static async Task CancelPendingProviderOutboxAsync(
         MusicHoarderDbContext db, ScrobbleProvider provider, string reason, CancellationToken ct)
     {
-        var pending = await db.ScrobbleOutboxItems
-            .Where(i => i.Provider == provider && i.Status == ScrobbleDeliveryStatus.Pending)
+        var active = await db.ScrobbleOutboxItems
+            .Where(i => i.Provider == provider
+                && (i.Status == ScrobbleDeliveryStatus.Pending || i.Status == ScrobbleDeliveryStatus.Failed))
             .ToListAsync(ct);
 
-        foreach (var item in pending)
+        foreach (var item in active)
         {
             item.Status = ScrobbleDeliveryStatus.Cancelled;
             item.SetError(reason);
@@ -481,9 +572,11 @@ public static class ScrobblingEndpoints
         MusicHoarderDbContext db, Guid ownerUserId, CancellationToken ct)
     {
         var existing = await db.UserScrobbleSettings.FirstOrDefaultAsync(ct);
-        if (existing is not null)
-            return existing;
+        return existing ?? CreateSettings(db, ownerUserId);
+    }
 
+    private static UserScrobbleSettings CreateSettings(MusicHoarderDbContext db, Guid ownerUserId)
+    {
         var created = new UserScrobbleSettings
         {
             OwnerUserId = ownerUserId,

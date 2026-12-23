@@ -14,23 +14,11 @@ export const TAG_FIELDS = [
 export type TagField = (typeof TAG_FIELDS)[number];
 export type TagValues = Record<TagField, string>;
 
-export type NumericTagField = 'year' | 'trackNumber' | 'discNumber';
-
 export type NumericTagFlags = {
   year: boolean;
   trackNumber: boolean;
   discNumber: boolean;
 };
-
-export class NumericFieldValidationError extends Error {
-  readonly field: NumericTagField;
-
-  constructor(field: NumericTagField, message: string) {
-    super(message);
-    this.name = 'NumericFieldValidationError';
-    this.field = field;
-  }
-}
 
 export type TrackEditInitial = {
   title?: string | null;
@@ -186,24 +174,27 @@ export function hasUnsavedTagChanges(values: TagValues, baseline: TagValues): bo
   return TAG_FIELDS.some((field) => values[field] !== baseline[field]);
 }
 
-export function parseOptionalPositiveInt(
-  raw: string,
-  label: string,
-  field?: NumericTagField
-): number | undefined {
-  const trimmed = raw.trim();
+const NUMERIC_TAG_LABELS: Record<keyof NumericTagFlags, string> = {
+  year: 'Year',
+  trackNumber: 'Track #',
+  discNumber: 'Disc #'
+};
+
+/** A numeric tag that does not parse, with the field to mark and focus. */
+export class NumericTagError extends Error {
+  readonly field: keyof NumericTagFlags;
+
+  constructor(field: keyof NumericTagFlags) {
+    super(`${NUMERIC_TAG_LABELS[field]} must be a positive whole number.`);
+    this.field = field;
+  }
+}
+
+function parseNumericTag(values: TagValues, field: keyof NumericTagFlags): number | undefined {
+  const trimmed = values[field].trim();
   if (!trimmed) return undefined;
-  const makeError = () => {
-    const message = `${label} must be a positive whole number.`;
-    return field ? new NumericFieldValidationError(field, message) : new Error(message);
-  };
-  if (!/^\d+$/.test(trimmed)) {
-    throw makeError();
-  }
-  const parsed = Number.parseInt(trimmed, 10);
-  if (!Number.isFinite(parsed) || parsed <= 0) {
-    throw makeError();
-  }
+  const parsed = /^\d+$/.test(trimmed) ? Number.parseInt(trimmed, 10) : Number.NaN;
+  if (!Number.isFinite(parsed) || parsed <= 0) throw new NumericTagError(field);
   return parsed;
 }
 
@@ -211,9 +202,9 @@ export function buildUpdateMetadataPayload(
   values: TagValues,
   hadNumericValue: NumericTagFlags
 ): UpdateSongMetadataRequest {
-  const parsedYear = parseOptionalPositiveInt(values.year, 'Year', 'year');
-  const parsedTrackNumber = parseOptionalPositiveInt(values.trackNumber, 'Track #', 'trackNumber');
-  const parsedDiscNumber = parseOptionalPositiveInt(values.discNumber, 'Disc #', 'discNumber');
+  const parsedYear = parseNumericTag(values, 'year');
+  const parsedTrackNumber = parseNumericTag(values, 'trackNumber');
+  const parsedDiscNumber = parseNumericTag(values, 'discNumber');
 
   const payload: UpdateSongMetadataRequest = {
     title: values.title.trim(),
