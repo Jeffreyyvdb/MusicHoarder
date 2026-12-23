@@ -26,6 +26,10 @@ public sealed class NavidromeLikeReconciler(
     IProviderRegistry? providerRegistry = null)
 {
     private const int MaxSongs = 200_000;
+    internal const int DbUpdateChunkSize = 1_000;
+
+    private enum PullAction { None, SetLiked, ClearLiked }
+    private readonly record struct PersistGroupKey(PullAction Pull, bool? BaseValue, bool ClearNavId);
 
     // Turning the options switch off stops a sweep in flight, as a changed connection does. With the
     // provider registry the runtime module is the switch, checked once at the start of each sweep.
@@ -126,6 +130,7 @@ public sealed class NavidromeLikeReconciler(
         var baseOnly = new List<(int Id, bool Liked)>();
         var pushStar = new List<(int Id, LikeMatchKey Key, string Query)>();
         var pushUnstar = new List<(int Id, IReadOnlyList<NavidromeSong> Matches)>();
+        var switchedTargets = new HashSet<int>();
 
         foreach (var row in rows)
         {
@@ -134,6 +139,8 @@ public sealed class NavidromeLikeReconciler(
             var navStarred = matches.Count > 0;
             var mh = row.IsLiked;
             var sameTarget = SyncedAgainst(row.LikeLastSyncedTarget, guard.TargetKey);
+            if (!sameTarget)
+                switchedTargets.Add(row.Id);
             var mergeBase = sameTarget ? row.LikeLastSyncedValue : null;
 
             if (mh == navStarred)
@@ -163,50 +170,87 @@ public sealed class NavidromeLikeReconciler(
         foreach (var (id, liked) in baseOnly) newBase[id] = liked;
         foreach (var (id, liked) in pulls) newBase[id] = liked;
 
-        var starOps = 0;
-        var unstarOps = 0;
-        foreach (var (id, key, query) in pushStar)
+        // Resolve pushStar matches with bounded concurrency.
+        var resolvedPushStars = new IReadOnlyList<NavidromeSong>?[pushStar.Count];
+        if (pushStar.Count > 0)
         {
-            if (!guard.IsCurrent())
+            var maxConcurrency = Math.Clamp(guard.Options.SearchConcurrency, 1, 32);
+            using var searchCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            try
+            {
+                await Parallel.ForEachAsync(
+                    Enumerable.Range(0, pushStar.Count),
+                    new ParallelOptions { MaxDegreeOfParallelism = maxConcurrency, CancellationToken = searchCts.Token },
+                    async (index, token) =>
+                    {
+                        if (!guard.IsCurrent())
+                        {
+                            await searchCts.CancelAsync();
+                            return;
+                        }
+
+                        var (id, key, query) = pushStar[index];
+                        var matches = await ResolveMatchesAsync(guard.BoundClient, key, query, guard.Options, token);
+                        if (!guard.IsCurrent())
+                        {
+                            await searchCts.CancelAsync();
+                            return;
+                        }
+
+                        if (matches.Count == 0)
+                        {
+                            logger.LogDebug("No Navidrome match to star for song {SongId} (query {Query})", id, query);
+                            return; // leave base unchanged → retried next sweep once the track exists in Navidrome
+                        }
+
+                        resolvedPushStars[index] = matches;
+                    });
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested && !guard.IsCurrent())
             {
                 logger.LogInformation("Navidrome connection changed during like sweep; aborting without committing.");
                 return ReconcileSummary.Empty;
             }
 
-            var matches = await ResolveMatchesAsync(guard.BoundClient, key, query, guard.Options, ct);
-            if (matches.Count == 0)
-            {
-                logger.LogDebug("No Navidrome match to star for song {SongId} (query {Query})", id, query);
-                continue; // leave base unchanged → retried next sweep once the track exists in Navidrome
-            }
-
             if (!guard.IsCurrent())
             {
                 logger.LogInformation("Navidrome connection changed during like sweep; aborting without committing.");
                 return ReconcileSummary.Empty;
-            }
-
-            if (await ApplyStarAsync(guard.BoundClient, matches, star: true, ct))
-            {
-                newBase[id] = true;
-                resolvedNavId[id] = matches[0].Id;
-                starOps += matches.Count;
             }
         }
+
+        var starItems = new List<(int SongId, IReadOnlyList<NavidromeSong> Matches)>();
+        for (var i = 0; i < pushStar.Count; i++)
+        {
+            if (resolvedPushStars[i] is { Count: > 0 } matches)
+                starItems.Add((pushStar[i].Id, matches));
+        }
+
+        var unstarItems = new List<(int SongId, IReadOnlyList<NavidromeSong> Matches)>();
         foreach (var (id, matches) in pushUnstar)
         {
-            if (!guard.IsCurrent())
+            if (matches.Count == 0)
             {
-                logger.LogInformation("Navidrome connection changed during like sweep; aborting without committing.");
-                return ReconcileSummary.Empty;
+                newBase[id] = false; // nothing starred remotely — already in the target state
+                continue;
             }
+            unstarItems.Add((id, matches));
+        }
 
-            if (matches.Count == 0) { newBase[id] = false; continue; } // nothing starred remotely — already in the target state
-            if (await ApplyStarAsync(guard.BoundClient, matches, star: false, ct))
-            {
-                newBase[id] = false;
-                unstarOps += matches.Count;
-            }
+        var (starAborted, starOps) = await ApplyBatchedStarsAsync(
+            guard, starItems, star: true, newBase, resolvedNavId, ct);
+        if (starAborted)
+        {
+            logger.LogInformation("Navidrome connection changed during like sweep; aborting without committing.");
+            return ReconcileSummary.Empty;
+        }
+
+        var (unstarAborted, unstarOps) = await ApplyBatchedStarsAsync(
+            guard, unstarItems, star: false, newBase, resolvedNavId: null, ct);
+        if (unstarAborted)
+        {
+            logger.LogInformation("Navidrome connection changed during like sweep; aborting without committing.");
+            return ReconcileSummary.Empty;
         }
 
         if (!guard.IsCurrent())
@@ -215,7 +259,7 @@ public sealed class NavidromeLikeReconciler(
             return ReconcileSummary.Empty;
         }
 
-        await PersistAsync(pulls, newBase, resolvedNavId, guard.TargetKey, ownerId, ct);
+        await PersistAsync(pulls, newBase, resolvedNavId, switchedTargets, guard.TargetKey, ownerId, ct);
 
         var summary = new ReconcileSummary(rows.Count, starred.Count, pulls.Count, starOps, unstarOps);
         if (summary.HasWork)
@@ -237,35 +281,55 @@ public sealed class NavidromeLikeReconciler(
             return;
 
         var ownerId = ownerLookup.OwnerUserId;
-        var song = await db.Songs.IgnoreQueryFilters()
-            .FirstOrDefaultAsync(s => s.Id == songId && s.OwnerUserId == ownerId && s.DeletedAtUtc == null, ct);
-        if (song is null)
+        var row = await db.Songs.IgnoreQueryFilters().AsNoTracking()
+            .Where(s => s.Id == songId && s.OwnerUserId == ownerId && s.DeletedAtUtc == null)
+            .Select(s => new MhLikeRow(
+                s.Id, s.SourcePath, s.DestinationPath, s.MusicBrainzId,
+                s.Artist, s.Title, s.DurationSeconds,
+                s.LikedAtUtc != null, s.LikeLastSyncedValue, s.LikeLastSyncedTarget))
+            .FirstOrDefaultAsync(ct);
+        if (row is null)
             return;
 
         var (sourceDir, destDir) = Dirs();
-        var key = BuildKey(
-            new MhLikeRow(song.Id, song.SourcePath, song.DestinationPath, song.MusicBrainzId,
-                song.Artist, song.Title, song.DurationSeconds, song.IsLiked, song.LikeLastSyncedValue, song.LikeLastSyncedTarget),
-            sourceDir, destDir);
+        var key = BuildKey(row, sourceDir, destDir);
 
-        var matches = await ResolveMatchesAsync(guard.BoundClient, key, BuildSearchQuery(song.Artist, song.Title), guard.Options, ct);
+        var matches = await ResolveMatchesAsync(guard.BoundClient, key, BuildSearchQuery(row), guard.Options, ct);
         if (matches.Count == 0)
         {
-            logger.LogDebug("No Navidrome match to {Action} for song {SongId}", song.IsLiked ? "star" : "unstar", songId);
+            logger.LogDebug("No Navidrome match to {Action} for song {SongId}", row.IsLiked ? "star" : "unstar", songId);
             return; // the sweep will retry once the track exists in Navidrome
         }
 
         if (!guard.IsCurrent())
             return;
 
-        if (await ApplyStarAsync(guard.BoundClient, matches, star: song.IsLiked, ct))
+        if (await ApplyStarForSongAsync(guard.BoundClient, matches, star: row.IsLiked, ct))
         {
             if (!guard.IsCurrent())
                 return;
 
-            song.MarkLikeSynced(song.IsLiked, guard.TargetKey);
-            song.NavidromeSongId = matches[0].Id;
-            await db.SaveChangesAsync(ct);
+            var navId = matches[0].Id;
+            if (db.Database.IsRelational())
+            {
+                await db.Songs.IgnoreQueryFilters()
+                    .Where(s => s.Id == songId && s.OwnerUserId == ownerId && s.DeletedAtUtc == null)
+                    .ExecuteUpdateAsync(s => s
+                        .SetProperty(x => x.LikeLastSyncedValue, row.IsLiked)
+                        .SetProperty(x => x.LikeLastSyncedTarget, guard.TargetKey)
+                        .SetProperty(x => x.NavidromeSongId, navId), ct);
+            }
+            else
+            {
+                var song = await db.Songs.IgnoreQueryFilters()
+                    .FirstOrDefaultAsync(s => s.Id == songId && s.OwnerUserId == ownerId && s.DeletedAtUtc == null, ct);
+                if (song is not null)
+                {
+                    song.MarkLikeSynced(row.IsLiked, guard.TargetKey);
+                    song.NavidromeSongId = navId;
+                    await db.SaveChangesAsync(ct);
+                }
+            }
         }
     }
 
@@ -279,7 +343,114 @@ public sealed class NavidromeLikeReconciler(
         return index.Find(key);
     }
 
-    private async Task<bool> ApplyStarAsync(
+    private async Task<(bool Aborted, int Ops)> ApplyBatchedStarsAsync(
+        ConnectionGuard guard,
+        List<(int SongId, IReadOnlyList<NavidromeSong> Matches)> items,
+        bool star,
+        Dictionary<int, bool> newBase,
+        Dictionary<int, string>? resolvedNavId,
+        CancellationToken ct)
+    {
+        var ops = 0;
+        var index = 0;
+        while (index < items.Count)
+        {
+            if (!guard.IsCurrent())
+                return (true, ops);
+
+            // Pack whole songs into each batch up to MaxStarBatchSize Navidrome IDs so multi-copy
+            // songs stay together for clean success/fallback attribution.
+            var chunk = new List<(int SongId, IReadOnlyList<NavidromeSong> Matches)>();
+            var chunkIds = new List<string>();
+            var seenIds = new HashSet<string>(StringComparer.Ordinal);
+            while (index < items.Count)
+            {
+                var item = items[index];
+                if (chunk.Count > 0 && chunkIds.Count + item.Matches.Count > NavidromeSubsonicClient.MaxStarBatchSize)
+                    break;
+                chunk.Add(item);
+                foreach (var m in item.Matches)
+                {
+                    if (seenIds.Add(m.Id))
+                        chunkIds.Add(m.Id);
+                }
+                index++;
+            }
+
+            try
+            {
+                if (star) await guard.BoundClient.StarBatchAsync(chunkIds, ct);
+                else await guard.BoundClient.UnstarBatchAsync(chunkIds, ct);
+
+                foreach (var (songId, matches) in chunk)
+                {
+                    newBase[songId] = star;
+                    resolvedNavId?[songId] = matches[0].Id;
+                    ops += matches.Count;
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(
+                    ex,
+                    "Batch {Action} of {Count} Navidrome IDs failed; falling back to per-song calls",
+                    star ? "star" : "unstar",
+                    chunkIds.Count);
+
+                foreach (var (songId, matches) in chunk)
+                {
+                    if (!guard.IsCurrent())
+                        return (true, ops);
+
+                    if (await ApplyStarPerSongAsync(guard.BoundClient, matches, star, ct))
+                    {
+                        newBase[songId] = star;
+                        resolvedNavId?[songId] = matches[0].Id;
+                        ops += matches.Count;
+                    }
+                }
+            }
+        }
+
+        return (false, ops);
+    }
+
+    private async Task<bool> ApplyStarForSongAsync(
+        INavidromeClient boundClient, IReadOnlyList<NavidromeSong> matches, bool star, CancellationToken ct)
+    {
+        var ids = matches.Select(m => m.Id).Distinct(StringComparer.Ordinal).ToList();
+        try
+        {
+            if (star) await boundClient.StarBatchAsync(ids, ct);
+            else await boundClient.UnstarBatchAsync(ids, ct);
+            return true;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            if (ids.Count <= 1)
+            {
+                logger.LogWarning(ex, "Failed to {Action} Navidrome song {NavId}", star ? "star" : "unstar", ids[0]);
+                return false;
+            }
+
+            logger.LogWarning(
+                ex,
+                "Batch {Action} of {Count} Navidrome copies failed; falling back to per-copy calls",
+                star ? "star" : "unstar",
+                ids.Count);
+            return await ApplyStarPerSongAsync(boundClient, matches, star, ct);
+        }
+    }
+
+    private async Task<bool> ApplyStarPerSongAsync(
         INavidromeClient boundClient, IReadOnlyList<NavidromeSong> matches, bool star, CancellationToken ct)
     {
         var allOk = true;
@@ -307,6 +478,7 @@ public sealed class NavidromeLikeReconciler(
         List<(int Id, bool Liked)> pulls,
         Dictionary<int, bool> newBase,
         Dictionary<int, string> resolvedNavId,
+        HashSet<int> switchedTargets,
         string targetKey,
         Guid ownerId,
         CancellationToken ct)
@@ -316,24 +488,119 @@ public sealed class NavidromeLikeReconciler(
         if (ids.Count == 0)
             return;
 
-        var songs = await db.Songs.IgnoreQueryFilters()
-            .Where(s => s.OwnerUserId == ownerId && ids.Contains(s.Id))
-            .ToListAsync(ct);
-
-        foreach (var song in songs)
+        if (db.Database.IsRelational())
         {
-            var switchedTarget = !SyncedAgainst(song.LikeLastSyncedTarget, targetKey);
-            if (pullMap.TryGetValue(song.Id, out var liked))
-                song.SetLiked(liked);
-            if (newBase.TryGetValue(song.Id, out var b))
-                song.MarkLikeSynced(b, targetKey);
-            if (resolvedNavId.TryGetValue(song.Id, out var navId))
-                song.NavidromeSongId = navId;
-            else if (switchedTarget)
-                song.NavidromeSongId = null;
+            var now = DateTime.UtcNow;
+
+            // Rows with a resolved NavidromeSongId (pushStar) each carry a distinct navId; group by
+            // (navId, baseValue) and update in chunks without touching tracked entities.
+            var handledWithNavId = new HashSet<int>();
+            var navIdGroups = new Dictionary<(string NavId, bool? BaseValue), List<int>>();
+            foreach (var (id, navId) in resolvedNavId)
+            {
+                if (pullMap.ContainsKey(id))
+                    continue;
+                handledWithNavId.Add(id);
+                var baseVal = newBase.TryGetValue(id, out var b) ? b : (bool?)null;
+                var key = (navId, baseVal);
+                if (!navIdGroups.TryGetValue(key, out var list))
+                {
+                    list = [];
+                    navIdGroups[key] = list;
+                }
+                list.Add(id);
+            }
+
+            foreach (var ((navId, baseVal), groupIds) in navIdGroups)
+            {
+                foreach (var chunk in groupIds.Chunk(DbUpdateChunkSize))
+                {
+                    await db.Songs.IgnoreQueryFilters()
+                        .Where(s => s.OwnerUserId == ownerId && chunk.Contains(s.Id))
+                        .ExecuteUpdateAsync(s =>
+                        {
+                            if (baseVal is { } b)
+                            {
+                                s.SetProperty(x => x.LikeLastSyncedValue, b);
+                                s.SetProperty(x => x.LikeLastSyncedTarget, targetKey);
+                            }
+                            s.SetProperty(x => x.NavidromeSongId, navId);
+                        }, ct);
+                }
+            }
+
+            // Remaining rows share uniform column updates; group by exact column update signature
+            // and apply in bounded ExecuteUpdateAsync chunks.
+            var uniformGroups = new Dictionary<PersistGroupKey, List<int>>();
+            foreach (var id in ids)
+            {
+                if (handledWithNavId.Contains(id))
+                    continue;
+
+                var pullAction = pullMap.TryGetValue(id, out var liked)
+                    ? (liked ? PullAction.SetLiked : PullAction.ClearLiked)
+                    : PullAction.None;
+                var baseVal = newBase.TryGetValue(id, out var b) ? b : (bool?)null;
+                var clearNavId = !resolvedNavId.ContainsKey(id) && switchedTargets.Contains(id);
+                var key = new PersistGroupKey(pullAction, baseVal, clearNavId);
+                if (!uniformGroups.TryGetValue(key, out var list))
+                {
+                    list = [];
+                    uniformGroups[key] = list;
+                }
+                list.Add(id);
+            }
+
+            foreach (var (key, groupIds) in uniformGroups)
+            {
+                foreach (var chunk in groupIds.Chunk(DbUpdateChunkSize))
+                {
+                    await db.Songs.IgnoreQueryFilters()
+                        .Where(s => s.OwnerUserId == ownerId && chunk.Contains(s.Id))
+                        .ExecuteUpdateAsync(s =>
+                        {
+                            if (key.Pull == PullAction.SetLiked)
+                                s.SetProperty(x => x.LikedAtUtc, x => x.LikedAtUtc ?? now);
+                            else if (key.Pull == PullAction.ClearLiked)
+                                s.SetProperty(x => x.LikedAtUtc, (DateTime?)null);
+
+                            if (key.BaseValue is { } b)
+                            {
+                                s.SetProperty(x => x.LikeLastSyncedValue, b);
+                                s.SetProperty(x => x.LikeLastSyncedTarget, targetKey);
+                            }
+
+                            if (key.ClearNavId)
+                                s.SetProperty(x => x.NavidromeSongId, (string?)null);
+                        }, ct);
+                }
+            }
+
+            return;
         }
 
-        await db.SaveChangesAsync(ct);
+        // Non-relational fallback (EF InMemory tests): chunk tracked loads and SaveChangesAsync.
+        foreach (var chunk in ids.Chunk(DbUpdateChunkSize))
+        {
+            var songs = await db.Songs.IgnoreQueryFilters()
+                .Where(s => s.OwnerUserId == ownerId && chunk.Contains(s.Id))
+                .ToListAsync(ct);
+
+            foreach (var song in songs)
+            {
+                var switchedTarget = !SyncedAgainst(song.LikeLastSyncedTarget, targetKey);
+                if (pullMap.TryGetValue(song.Id, out var liked))
+                    song.SetLiked(liked);
+                if (newBase.TryGetValue(song.Id, out var b))
+                    song.MarkLikeSynced(b, targetKey);
+                if (resolvedNavId.TryGetValue(song.Id, out var navId))
+                    song.NavidromeSongId = navId;
+                else if (switchedTarget)
+                    song.NavidromeSongId = null;
+            }
+
+            await db.SaveChangesAsync(ct);
+        }
     }
 
     private async Task<List<MhLikeRow>> LoadRowsAsync(Guid ownerId, CancellationToken ct)
