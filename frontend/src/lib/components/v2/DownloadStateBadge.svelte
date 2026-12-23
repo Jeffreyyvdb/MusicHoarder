@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { ArrowDownToLine, CircleAlert, CircleArrowDown, WifiOff } from '@lucide/svelte';
+  import DownloadMark from './DownloadMark.svelte';
+  import type { DownloadMarkState } from '#lib/download-status.ts';
   import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
-  import { cn } from '#lib/utils.ts';
 
   type Props = {
     songId: number;
@@ -9,35 +9,19 @@
   };
   const { songId, class: className }: Props = $props();
 
-  const available = $derived(downloadsStore.available);
-  const state = $derived(available ? downloadsStore.stateOf(songId) : null);
-  const waitsForWifi = $derived(state === 'waiting' && downloadsStore.waitsForWifi);
+  const LABEL: Record<DownloadMarkState, string> = {
+    ready: 'Downloaded',
+    waiting: 'Downloading',
+    'waiting-wifi': 'Waiting for Wi-Fi to download',
+    failed: 'Download failed'
+  };
+
+  const mark = $derived.by((): DownloadMarkState | null => {
+    const state = downloadsStore.available ? downloadsStore.stateOf(songId) : null;
+    return state === 'waiting' && downloadsStore.waitsForWifi ? 'waiting-wifi' : state;
+  });
 </script>
 
-{#if available && state}
-  {#if state === 'ready'}
-    <CircleArrowDown
-      class={cn('text-primary size-3.5 shrink-0', className)}
-      role="img"
-      aria-label="Downloaded"
-    />
-  {:else if state === 'waiting' && waitsForWifi}
-    <WifiOff
-      class={cn('text-warning-text size-3.5 shrink-0', className)}
-      role="img"
-      aria-label="Waiting for Wi-Fi to download"
-    />
-  {:else if state === 'waiting'}
-    <ArrowDownToLine
-      class={cn('text-muted-foreground size-3.5 shrink-0', className)}
-      role="img"
-      aria-label="Downloading"
-    />
-  {:else}
-    <CircleAlert
-      class={cn('text-destructive-text size-3.5 shrink-0', className)}
-      role="img"
-      aria-label="Download failed"
-    />
-  {/if}
+{#if mark}
+  <DownloadMark state={mark} label={LABEL[mark]} class={className} />
 {/if}

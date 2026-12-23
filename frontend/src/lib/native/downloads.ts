@@ -23,6 +23,8 @@ export interface DownloadRequest {
   duration: number | null;
   /** What the file holds ("flac"): iOS goes by it. */
   extension: string;
+  /** Where to fetch a smaller version of the song from, when it is not kept as `url` streams it. */
+  source?: string;
 }
 
 export interface DownloadCollection {
@@ -33,7 +35,7 @@ export interface DownloadCollection {
 }
 
 export type DownloadState = 'waiting' | 'ready' | 'failed';
-const FAILURES = ['space', 'auth', 'gone', 'server', 'network'] as const;
+const FAILURES = ['space', 'device', 'auth', 'gone', 'server', 'network'] as const;
 export type DownloadFailure = (typeof FAILURES)[number];
 
 /** Synthetic collection id where songs downloaded one by one are kept together. */
@@ -101,6 +103,26 @@ export function canOpenOfflineDownloads(): boolean {
 /** Whether this build's `Downloads` plugin supports `retryFailed`; an older one never answers it. */
 export function canRetryFailedDownloads(): boolean {
   return hasMethod('Downloads', 'retryFailed');
+}
+
+export interface DeviceStorage {
+  /** The room left on the phone in bytes, or null when the app does not say. */
+  freeBytes: number | null;
+  /** This app build can keep a compressed version of a song (`DownloadRequest.source`). */
+  compressed: boolean;
+}
+
+/** What the phone can take. A build from before `storage` says nothing. */
+export async function deviceStorage(): Promise<DeviceStorage> {
+  if (!hasMethod('Downloads', 'storage')) return { freeBytes: null, compressed: false };
+  const answer = await downloadsPlugin()
+    ?.call('storage')
+    .catch(() => null);
+  const { freeBytes, compressed } = (answer ?? {}) as Record<string, unknown>;
+  return {
+    freeBytes: typeof freeBytes === 'number' && freeBytes >= 0 ? freeBytes : null,
+    compressed: compressed === true
+  };
 }
 
 /**

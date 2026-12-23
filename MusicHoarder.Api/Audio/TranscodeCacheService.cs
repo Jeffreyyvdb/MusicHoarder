@@ -58,6 +58,12 @@ public sealed class TranscodeCacheService(
 
     public string CacheDirectory => cacheDirectory;
 
+    /// <summary>
+    /// How long a request waits for its transcode. A long track takes longer than the frontend proxy
+    /// waits for a response, and "come back" is an answer a client can act on.
+    /// </summary>
+    internal TimeSpan MaxWait { get; init; } = WavStreamResult.ReplyWithin;
+
     public async Task<TranscodeResult> GetOrTranscodeAsync(
         string sourcePath,
         StreamFormat format,
@@ -88,9 +94,17 @@ public sealed class TranscodeCacheService(
         if (exists)
             return new TranscodeResult(TranscodeOutcome.Ok, cacheFile, contentType, etag, FromCache: true);
 
-        return await TranscodeOnceAsync(key, hash, sourcePath, format, bitrate, cacheFile, contentType, etag, pool)
-            .WaitAsync(ct)
-            .ConfigureAwait(false);
+        try
+        {
+            return await TranscodeOnceAsync(key, hash, sourcePath, format, bitrate, cacheFile, contentType, etag, pool)
+                .WaitAsync(MaxWait, ct)
+                .ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            // The transcode goes on: whoever asks again finds the finished file.
+            return new TranscodeResult(TranscodeOutcome.Busy);
+        }
     }
 
     private Task<TranscodeResult> TranscodeOnceAsync(

@@ -152,7 +152,7 @@ public final class DownloadStore {
                       let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
                       values.isRegularFile == true,
                       let size = values.fileSize, size > 0 {
-                manifest.arrived(song: song.id, from: song.url, bytes: Int64(size))
+                manifest.arrived(song: song.id, from: song.address, bytes: Int64(size))
                 reconciled = true
             }
         }
@@ -278,15 +278,15 @@ public final class DownloadStore {
 
     /// Take the file a transfer left at `temporary`. Throws when the disk refuses it.
     public func take(_ temporary: URL, song id: Int, from url: String) throws {
-        guard let song = manifest.songs[id], song.url == url else { return }
+        guard let song = manifest.songs[id], song.address == url else { return }
         let previousBytes = song.state == .ready ? song.bytes : 0
         let file = audioFile(song)
         try move(temporary, to: file)
         let size = Int64(try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0)
         manifest.arrived(song: id, from: url, bytes: size)
         readyBytes += size - previousBytes
-        if readyAudioByURL[url] == nil {
-            readyAudioByURL[url] = file
+        if readyAudioByURL[song.url] == nil {
+            readyAudioByURL[song.url] = file
         }
         try markDirty()
     }
@@ -301,7 +301,7 @@ public final class DownloadStore {
     }
 
     public func failed(song id: Int, from url: String, because failure: DownloadSong.Failure) throws {
-        guard let song = manifest.songs[id], song.url == url, song.state == .waiting else { return }
+        guard let song = manifest.songs[id], song.address == url, song.state == .waiting else { return }
         manifest.failed(song: id, from: url, because: failure)
         try markDirty()
     }
@@ -318,6 +318,14 @@ public final class DownloadStore {
         let count = manifest.retryFailed(only: reason)
         if count > 0 { try save() }
         return count
+    }
+
+    /// `wanted` says how some of the failed songs are asked for now; the others go as they were.
+    public func retryFailed(as wanted: [DownloadSong]) throws {
+        manifest.askAgain(wanted)
+        manifest.retryFailed()
+        rebuildIndices()
+        try save()
     }
 
     /// Persists pending per-song transfer updates to `manifest.json` if dirty.

@@ -25,7 +25,8 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "removeSong", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "removeAll", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "openOffline", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "retryFailed", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "retryFailed", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "storage", returnType: CAPPluginReturnPromise)
     ]
 
     /// How long the first page gets to answer before the downloads are offered instead. With no
@@ -240,11 +241,25 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
+    /// `songs`, when given: how those are asked for now, for example in another quality.
     @objc func retryFailed(_ call: CAPPluginCall) {
+        let songs = (call.getArray("songs") ?? []).compactMap { ($0 as? JSObject).flatMap(Self.song) }
         let compact = call.getBool("compact") ?? false
         let portablePath = makePortablePathResolver()
-        DownloadCenter.shared.retryFailed { result in
+        DownloadCenter.shared.retryFailed(as: songs) { result in
             Self.finish(call, with: result, compact: compact, portablePath: portablePath)
+        }
+    }
+
+    /// The room left on the phone, for the page to show before a long download. No `freeBytes`
+    /// when iOS does not say. `compressed`: this build downloads a song from its `source`.
+    @objc func storage(_ call: CAPPluginCall) {
+        payloadQueue.async {
+            let free = DownloadCenter.freeBytes()
+            DispatchQueue.main.async {
+                guard let free else { return call.resolve(["compressed": true]) }
+                call.resolve(["compressed": true, "freeBytes": Double(free)])
+            }
         }
     }
 
@@ -391,6 +406,6 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin {
             id: id, url: url, title: raw["title"] as? String ?? "",
             artist: raw["artist"] as? String ?? "", album: raw["album"] as? String ?? "",
             artwork: webAddress(raw["artwork"]), duration: (raw["duration"] as? NSNumber)?.doubleValue,
-            fileExtension: raw["extension"] as? String ?? "")
+            fileExtension: raw["extension"] as? String ?? "", source: webAddress(raw["source"]))
     }
 }

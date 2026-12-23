@@ -378,6 +378,12 @@ describe('what each account may see', () => {
     expect(allowed('/liked', member)).toBe(true);
   });
 
+  it('opens Downloads for a member as a page of Your Library', () => {
+    expect(allowed('/downloads', member)).toBe(true);
+    expect(backFor(url('/downloads'), member)?.href).toBe('/library');
+    expect(tabFor(url('/downloads'), member)?.id).toBe('library');
+  });
+
   it('keeps a member out of every administration route', () => {
     for (const path of [
       '/pipeline',

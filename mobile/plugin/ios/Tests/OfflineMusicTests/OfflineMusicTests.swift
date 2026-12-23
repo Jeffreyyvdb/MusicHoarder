@@ -587,6 +587,81 @@ final class OfflineMusicTests: XCTestCase {
         XCTAssertFalse(DownloadStore.isOutOfSpaceError(missingFile))
     }
 
+    func testACompressedSongIsFetchedFromItsSourceAndFoundByItsStreamAddress() throws {
+        let source = url(1) + "?format=aac&bitrate=320"
+        let small = DownloadSong(id: 1, url: url(1), title: "", artist: "", album: "", artwork: nil,
+                                 duration: nil, fileExtension: "m4a", source: source)
+        let first = store()
+        try first.keep(album("a"), songs: [small], appending: false)
+        XCTAssertEqual(first.manifest.waiting.map(\.address), [source])
+
+        try deliver(1, to: first) // an old transfer of the original: not what is wanted now
+        XCTAssertNil(first.localAudio(for: url(1)))
+        try deliver(1, to: first, from: source)
+        XCTAssertEqual(first.localAudio(for: url(1))?.pathExtension, "m4a")
+        try first.flushIfNeeded()
+        XCTAssertEqual(store().localAudio(for: url(1))?.pathExtension, "m4a")
+
+        // Asked for again in another quality: what is here stays.
+        try first.keep(album("a"), songs: [song(1), song(2)], appending: false)
+        XCTAssertEqual(first.localAudio(for: url(1))?.pathExtension, "m4a")
+        XCTAssertEqual(first.manifest.waiting.map(\.id), [2])
+    }
+
+    func testChangingTheQualityAppliesToSongsThatAreNotHereYet() throws {
+        let first = store()
+        try first.keep(album("a"), songs: [song(1)], appending: false)
+        try first.failed(song: 1, from: url(1), because: .network)
+        let small = DownloadSong(id: 1, url: url(1), title: "", artist: "", album: "", artwork: nil,
+                                 duration: nil, fileExtension: "m4a", source: url(1) + "?format=aac&bitrate=128")
+        try first.keep(album("a"), songs: [small], appending: false)
+        XCTAssertEqual(first.manifest.waiting.map(\.fileName), ["1.m4a"])
+        XCTAssertEqual(first.manifest.waiting.map(\.address), [url(1) + "?format=aac&bitrate=128"])
+
+        // The same from Settings, for whatever failed; the rest is retried as it was.
+        try first.keep(album("b"), songs: [song(2), song(3)], appending: false)
+        try deliver(3, to: first)
+        for song in first.manifest.waiting { try first.failed(song: song.id, from: song.address, because: .network) }
+        try first.retryFailed(as: [song(1), DownloadSong(
+            id: 3, url: url(3), title: "", artist: "", album: "", artwork: nil, duration: nil,
+            fileExtension: "m4a", source: url(3) + "?format=aac&bitrate=128")])
+        XCTAssertEqual(first.manifest.waiting.map(\.address), [url(1), url(2)])
+        XCTAssertEqual(first.localAudio(for: url(3))?.pathExtension, "flac")
+    }
+
+    func testAFileErrorOnlyMeansAFullPhoneWhenThereIsNoRoom() {
+        let noSpace = NSError(domain: NSPOSIXErrorDomain, code: Int(ENOSPC))
+        let plenty: Int64 = 149_000_000_000
+        for error in [URLError(.cannotWriteToFile), URLError(.cannotCreateFile), noSpace] as [Error] {
+            XCTAssertTrue(DownloadSpace.isSaveError(error))
+            XCTAssertFalse(DownloadSpace.isFull(after: error, freeBytes: plenty))
+            XCTAssertTrue(DownloadSpace.isFull(after: error, freeBytes: 1_000_000))
+        }
+        XCTAssertFalse(DownloadSpace.isSaveError(URLError(.networkConnectionLost)))
+        // iOS did not say how much is left.
+        XCTAssertTrue(DownloadSpace.isFull(after: noSpace, freeBytes: nil))
+        XCTAssertFalse(DownloadSpace.isFull(after: URLError(.cannotWriteToFile), freeBytes: nil))
+    }
+
+    func testLeftoversOfFailedTransfersAreRemovedAndNothingElse() throws {
+        let folder = parent.appendingPathComponent("com.apple.nsurlsessiond/Downloads/com.example.app")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let leftover = folder.appendingPathComponent("CFNetworkDownload_abc123.tmp")
+        let other = folder.appendingPathComponent("notes.txt")
+        let outside = parent.appendingPathComponent("CFNetworkDownload_def456.tmp")
+        for file in [leftover, other, outside] { try Data("x".utf8).write(to: file) }
+
+        // It may be a finished transfer iOS has yet to hand over.
+        XCTAssertEqual(DownloadSpace.removeLeftovers(inCaches: parent), 0)
+        let later = Date().addingTimeInterval(2 * 24 * 60 * 60)
+        XCTAssertEqual(DownloadSpace.removeLeftovers(inCaches: parent, now: later), 1)
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: leftover.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: other.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: outside.path))
+        XCTAssertEqual(DownloadSpace.removeLeftovers(inCaches: parent.appendingPathComponent("none")), 0)
+    }
+
     func testRemoveCollectionDeletesFilesBeforeSavingAndFallsBackOnAtomicOutOfSpace() throws {
         let cover = "https://music.example.com/cover/delete-collection"
         var failAtomicWithOutOfSpace = false

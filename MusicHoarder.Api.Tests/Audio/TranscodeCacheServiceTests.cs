@@ -40,7 +40,8 @@ public sealed class TranscodeCacheServiceTests : IDisposable
         string ffmpegPath,
         int concurrency = 4,
         int shareConcurrency = 2,
-        long maxBytes = 1024 * 1024 * 10) =>
+        long maxBytes = 1024 * 1024 * 10,
+        TimeSpan? maxWait = null) =>
         new(
             _cacheDir,
             Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
@@ -50,7 +51,10 @@ public sealed class TranscodeCacheServiceTests : IDisposable
                 ShareStreamDecodeConcurrency = shareConcurrency,
                 TranscodeCacheMaxBytes = maxBytes,
             }),
-            NullLogger<TranscodeCacheService>.Instance);
+            NullLogger<TranscodeCacheService>.Instance)
+        {
+            MaxWait = maxWait ?? WavStreamResult.ReplyWithin,
+        };
 
     private static DefaultHttpContext CreateHttpContext(string? range = null)
     {
@@ -232,6 +236,32 @@ public sealed class TranscodeCacheServiceTests : IDisposable
         Assert.Equal("bytes", http.Response.Headers.AcceptRanges);
         Assert.Equal(originalBytes, ((MemoryStream)http.Response.Body).ToArray());
         Assert.False(File.Exists(countFile));
+    }
+
+    [Fact]
+    public async Task A_transcode_slower_than_the_wait_answers_busy_and_is_there_for_the_next_request()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        var source = Path.Combine(_root.FullName, "long.flac");
+        await File.WriteAllBytesAsync(source, [1, 2, 3]);
+        var releaseFile = Path.Combine(_root.FullName, "release-long");
+        var ffmpeg = WriteStubFfmpeg(
+            $"while [ ! -f '{releaseFile}' ]; do sleep 0.05; done\n" +
+            "for last; do true; done\n" +
+            "printf 'DONE' > \"$last\"");
+        var service = CreateService(ffmpeg, maxWait: TimeSpan.FromMilliseconds(100));
+
+        var first = await service.GetOrTranscodeAsync(source, StreamFormat.Aac, 320);
+        Assert.Equal(TranscodeOutcome.Busy, first.Outcome);
+
+        await File.WriteAllTextAsync(releaseFile, "go");
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        var next = first;
+        while (next.Outcome == TranscodeOutcome.Busy && DateTime.UtcNow < deadline)
+            next = await service.GetOrTranscodeAsync(source, StreamFormat.Aac, 320);
+        Assert.Equal(TranscodeOutcome.Ok, next.Outcome);
     }
 
     [Fact]
