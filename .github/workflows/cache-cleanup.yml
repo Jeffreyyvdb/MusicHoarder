@@ -5,10 +5,10 @@
 #   - On `pull_request` `closed` (same-repo PRs): removes `refs/pull/<n>/{merge,head}` and the PR's
 #     head branch cache (never `refs/heads/main`).
 #   - On branch `delete` (non-`main`): removes `refs/heads/<branch>` caches.
-#   - On `schedule` (every 6 hours) and `workflow_dispatch`: sweeps `refs/heads/dependabot/*` caches
-#     (including ~680 MB `Linux-nuget-*` caches created by GitHub's managed Automatic Dependency
-#     Submission runs), closed `refs/pull/*` caches (including fork PRs), and caches for deleted
-#     non-`main` branches.
+#   - On `schedule` (every 6 hours) and `workflow_dispatch`: sweeps non-`main` `Linux-nuget-*`
+#     caches (created by GitHub's managed Automatic Dependency Submission runs on open feature
+#     branches), `refs/heads/dependabot/*` caches, closed `refs/pull/*` caches (including fork
+#     PRs), and caches for deleted non-`main` branches.
 #
 # Never deletes any cache scoped to `refs/heads/main`.
 name: Cache cleanup
@@ -100,8 +100,10 @@ jobs:
               '[.[] | select(.ref != "refs/heads/main" and .ref == ("refs/heads/" + $branch))]' \
               <<< "$caches_json")"
           else
-            # schedule or workflow_dispatch: prune refs/heads/dependabot/* (including managed NuGet
-            # submission caches), closed refs/pull/* caches, and deleted non-main branch caches.
+            # schedule or workflow_dispatch: prune non-main Linux-nuget-* caches (created by
+            # GitHub's managed Automatic Dependency Submission runs on open feature branches),
+            # refs/heads/dependabot/* caches, closed refs/pull/* caches, and deleted non-main
+            # branch caches.
             open_prs_json="$(gh api --paginate "/repos/${REPO}/pulls?state=open&per_page=100" | jq -s '[.[][]?.number | tostring]')"
             branches_json="$(gh api --paginate "/repos/${REPO}/branches?per_page=100" | jq -s '[.[][]?.name]')"
             targets_json="$(jq -c \
@@ -109,6 +111,7 @@ jobs:
               --argjson branches "$branches_json" \
               '[.[] | select(
                 .ref != "refs/heads/main" and (
+                  ((.key // "") | startswith("Linux-nuget-")) or
                   (.ref | startswith("refs/heads/dependabot/")) or
                   ((.ref | test("^refs/pull/[0-9]+/")) and
                     ((.ref | capture("^refs/pull/(?<n>[0-9]+)/").n) as $pr | ($open_prs | index($pr) == null))) or
