@@ -15,6 +15,7 @@ public interface ILastFmScrobbleClient
     Task<ScrobbleConnectionTestResult> TestConnectionAsync(string sessionKey, CancellationToken ct);
     Task<ScrobbleDeliveryOutcome> UpdateNowPlayingAsync(string sessionKey, ScrobbleTrackPayload track, CancellationToken ct);
     Task<ScrobbleDeliveryOutcome> ScrobbleAsync(string sessionKey, ScrobbleTrackPayload track, DateTime playedAtUtc, CancellationToken ct);
+    Task<ScrobbleDeliveryOutcome> ScrobbleBatchAsync(string sessionKey, IReadOnlyList<ScrobbleSubmission> submissions, CancellationToken ct);
 }
 
 public sealed class LastFmScrobbleClient(
@@ -22,6 +23,7 @@ public sealed class LastFmScrobbleClient(
     IOptionsMonitor<LastFmOptions> options) : ILastFmScrobbleClient
 {
     public const string HttpClientName = "LastFmScrobble";
+    public const int MaxBatchSize = 50;
 
     // Last.fm API error codes that are transient (retryable with backoff).
     // 8 = Operation failed, 11 = Service Offline, 16 = Temporarily unavailable, 29 = Rate limit exceeded.
@@ -139,29 +141,47 @@ public sealed class LastFmScrobbleClient(
             ["artist"] = track.Artist,
             ["track"] = track.Title,
         };
-        AddOptionalTrackParams(parameters, track, indexed: false);
+        AddOptionalTrackParams(parameters, track, index: null);
 
         return await PostSignedAsync(opts, parameters, ct);
     }
 
-    public async Task<ScrobbleDeliveryOutcome> ScrobbleAsync(
-        string sessionKey, ScrobbleTrackPayload track, DateTime playedAtUtc, CancellationToken ct)
+    public Task<ScrobbleDeliveryOutcome> ScrobbleAsync(
+        string sessionKey, ScrobbleTrackPayload track, DateTime playedAtUtc, CancellationToken ct) =>
+        ScrobbleBatchAsync(sessionKey, [new ScrobbleSubmission(track, playedAtUtc)], ct);
+
+    public async Task<ScrobbleDeliveryOutcome> ScrobbleBatchAsync(
+        string sessionKey, IReadOnlyList<ScrobbleSubmission> submissions, CancellationToken ct)
     {
+        ArgumentNullException.ThrowIfNull(submissions);
+        if (submissions.Count == 0)
+            return ScrobbleDeliveryOutcome.Ok();
+        if (submissions.Count > MaxBatchSize)
+            throw new ArgumentOutOfRangeException(
+                nameof(submissions),
+                submissions.Count,
+                $"Last.fm accepts at most {MaxBatchSize} scrobbles per batch.");
+
         var opts = options.CurrentValue;
         if (!opts.IsConfigured)
             return ScrobbleDeliveryOutcome.Permanent("Last.fm API key and secret are not configured.");
 
-        var timestamp = new DateTimeOffset(DateTime.SpecifyKind(playedAtUtc, DateTimeKind.Utc)).ToUnixTimeSeconds();
         var parameters = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["method"] = "track.scrobble",
             ["api_key"] = opts.ApiKey.Trim(),
             ["sk"] = sessionKey,
-            ["artist[0]"] = track.Artist,
-            ["track[0]"] = track.Title,
-            ["timestamp[0]"] = timestamp.ToString(CultureInfo.InvariantCulture),
         };
-        AddOptionalTrackParams(parameters, track, indexed: true);
+
+        for (var i = 0; i < submissions.Count; i++)
+        {
+            var submission = submissions[i];
+            var timestamp = new DateTimeOffset(DateTime.SpecifyKind(submission.PlayedAtUtc, DateTimeKind.Utc)).ToUnixTimeSeconds();
+            parameters[$"artist[{i}]"] = submission.Track.Artist;
+            parameters[$"track[{i}]"] = submission.Track.Title;
+            parameters[$"timestamp[{i}]"] = timestamp.ToString(CultureInfo.InvariantCulture);
+            AddOptionalTrackParams(parameters, submission.Track, index: i);
+        }
 
         return await PostSignedAsync(opts, parameters, ct);
     }
@@ -210,9 +230,9 @@ public sealed class LastFmScrobbleClient(
     }
 
     private static void AddOptionalTrackParams(
-        Dictionary<string, string> parameters, ScrobbleTrackPayload track, bool indexed)
+        Dictionary<string, string> parameters, ScrobbleTrackPayload track, int? index)
     {
-        var suffix = indexed ? "[0]" : string.Empty;
+        var suffix = index.HasValue ? $"[{index.Value}]" : string.Empty;
         if (!string.IsNullOrWhiteSpace(track.Album))
             parameters[$"album{suffix}"] = track.Album;
         if (!string.IsNullOrWhiteSpace(track.AlbumArtist))

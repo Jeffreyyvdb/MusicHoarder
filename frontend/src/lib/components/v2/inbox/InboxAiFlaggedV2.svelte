@@ -47,6 +47,7 @@
   import InboxQueueShell from './InboxQueueShell.svelte';
   import InboxQueueStates from './InboxQueueStates.svelte';
   import InboxTrackDetailMenu from './InboxTrackDetailMenu.svelte';
+  import { createInboxQueueLoader } from './inbox-queue-loader.svelte';
   import { qualityRowToPlayerSong } from './inbox-preview';
   import { QueueSelection } from './queue-selection.svelte';
   import { publishQueueCount } from './queue-count.svelte';
@@ -62,8 +63,6 @@
   let editOpen = $state(false);
 
   let offenders = $state<QualitySongRow[]>([]);
-  let loading = $state(true);
-  let error = $state<string | null>(null);
   let configured = $state(true);
   let queueContainer = $state<HTMLElement | null>(null);
   const queueFocus = new QueueFocus({
@@ -71,34 +70,33 @@
     items: () => offenderIds
   });
 
-  publishQueueCount({
-    loading: () => loading,
-    error: () => error,
-    count: () => offenders.length,
-    oncount: () => oncount
-  });
-
-  async function load(quiet = false) {
-    try {
-      if (!quiet) loading = true;
-      error = null;
+  const loader = createInboxQueueLoader({
+    fetch: async () => {
       // "AI flagged" = every track the grader marked Wrong / Questionable, worst first (the
       // server's order) — the whole queue, not the overview's top-50 sample.
       const flagged = await fetchAllQualitySongs('wrong-or-questionable');
       // Only an empty queue needs to know whether grading has run at all (its empty-state copy),
       // and one row of the full graded list answers that.
-      configured = flagged.length > 0 || (await fetchQualitySongs('all', 0, 1)).total > 0;
-      offenders = flagged;
-    } catch (err) {
-      if (quiet) toast.error(err instanceof Error ? err.message : 'Failed to reload AI grades');
-      else error = err instanceof Error ? err.message : 'Failed to load AI grades';
-    } finally {
-      loading = false;
-    }
-  }
+      const isConfigured = flagged.length > 0 || (await fetchQualitySongs('all', 0, 1)).total > 0;
+      return { flagged, configured: isConfigured };
+    },
+    onSuccess: (next) => {
+      configured = next.configured;
+      offenders = next.flagged;
+    },
+    loadErrorMessage: 'Failed to load AI grades',
+    reloadErrorMessage: 'Failed to reload AI grades'
+  });
+
+  publishQueueCount({
+    loading: () => loader.loading,
+    error: () => loader.error,
+    count: () => offenders.length,
+    oncount: () => oncount
+  });
 
   $effect(() => {
-    void load();
+    void loader.load();
   });
 
   const offenderIds = $derived(offenders.map((o) => o.songId));
@@ -107,7 +105,7 @@
     param: 'song',
     ids: () => offenderIds,
     compact: () => compact,
-    ready: () => !loading
+    ready: () => !loader.loading
   });
   const selected = $derived(offenders.find((o) => o.songId === selection.selectedId) ?? null);
 
@@ -239,7 +237,7 @@
   async function undoDismissFlag(item: QualitySongRow, title: string) {
     try {
       await undismissQualitySongFlag(item.songId);
-      await load(true);
+      await loader.refresh();
       publishInboxQueueCount('ai', offenders.length);
       selection.select(item.songId);
       toast.success(`Restored AI flag for “${title}”`);
@@ -259,7 +257,7 @@
     ];
   }
 
-  const meta = $derived(loading ? null : `${offenders.length} flagged by AI`);
+  const meta = $derived(loader.loading ? null : `${offenders.length} flagged by AI`);
 </script>
 
 <!-- One line of text after the dot, so the separators are evenly spaced (a second flex item
@@ -296,7 +294,9 @@
 {/snippet}
 
 {#snippet refreshItem()}
-  <DropdownMenu.Item onSelect={() => void load()}><RefreshCw /> Refresh</DropdownMenu.Item>
+  <DropdownMenu.Item disabled={loader.refreshing} onSelect={() => void loader.refresh()}>
+    <RefreshCw class={cn(loader.refreshing && 'animate-spin')} /> Refresh
+  </DropdownMenu.Item>
 {/snippet}
 
 {#snippet refreshAction()}
@@ -306,9 +306,10 @@
     aria-label="Refresh AI grades"
     title="Refresh"
     data-queue-fallback=""
-    onclick={() => void load()}
+    busy={loader.refreshing}
+    onclick={() => void loader.refresh()}
   >
-    <RefreshCw />
+    <RefreshCw class={cn(loader.refreshing && 'animate-spin')} />
   </Button>
 {/snippet}
 
@@ -350,10 +351,10 @@
 {/snippet}
 
 {#snippet queueStates()}
-  {#if loading}
+  {#if loader.loading}
     <InboxQueueStates state="loading" label="Loading AI grades…" {compact} />
-  {:else if error}
-    <InboxQueueStates state="error" message={error} onretry={load} />
+  {:else if loader.error}
+    <InboxQueueStates state="error" message={loader.error} onretry={() => void loader.retry()} />
   {:else}
     <InboxQueueStates
       state="empty"
@@ -374,7 +375,7 @@
 <InboxQueueShell
   bind:queueContainer
   {compact}
-  {loading}
+  loading={loader.loading}
   hasSelection={selected != null}
   {selection}
   title="AI flagged"
@@ -382,8 +383,12 @@
   listLabel="Flagged tracks"
   prevLabel="Previous flagged track"
   nextLabel="Next flagged track"
-  showCompactStates={loading || error != null || offenders.length === 0}
-  showDesktopStates={!loading && (error != null || offenders.length === 0)}
+  showCompactStates={loader.loading || loader.error != null || offenders.length === 0}
+  showDesktopStates={!loader.loading && (loader.error != null || offenders.length === 0)}
+  refreshError={loader.refreshError}
+  refreshing={loader.refreshing}
+  onRetryRefresh={() => void loader.retry()}
+  onDismissRefreshError={loader.dismissRefreshError}
   {queueList}
   {queueStates}
   compactListMore={refreshItem}

@@ -5,6 +5,7 @@
   import { Button } from '#lib/components/ui/button/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { cn } from '#lib/utils.ts';
+  import InboxRefreshErrorBanner from './InboxRefreshErrorBanner.svelte';
   import type { QueueSelection } from './queue-selection.svelte';
 
   type OpenRow = (event: MouseEvent, id: number) => void;
@@ -21,6 +22,10 @@
     nextLabel: string;
     showCompactStates: boolean;
     showDesktopStates: boolean;
+    refreshError?: string | null;
+    refreshing?: boolean;
+    onRetryRefresh?: () => void | Promise<void>;
+    onDismissRefreshError?: () => void;
     compactListClass?: string;
     desktopListClass?: string;
     desktopListInnerClass?: string;
@@ -48,6 +53,10 @@
     nextLabel,
     showCompactStates,
     showDesktopStates,
+    refreshError = null,
+    refreshing = false,
+    onRetryRefresh,
+    onDismissRefreshError,
     compactListClass,
     desktopListClass,
     desktopListInnerClass = 'p-1.5',
@@ -146,6 +155,16 @@
         viewportClass="overscroll-contain"
       >
         <PageToolbarV2 {title} {meta} more={compactListMore} />
+        {#if refreshError && onRetryRefresh && onDismissRefreshError}
+          <div class="px-4 pb-2">
+            <InboxRefreshErrorBanner
+              message={refreshError}
+              retrying={refreshing}
+              onretry={onRetryRefresh}
+              ondismiss={onDismissRefreshError}
+            />
+          </div>
+        {/if}
         {#if showCompactStates}
           {@render queueStates()}
         {:else}
@@ -159,6 +178,16 @@
   <!-- ── Desktop: list pane + detail pane ─────────────────────────────────────────── -->
   <div bind:this={queueContainer} data-queue-root="" class="flex min-h-0 flex-1 flex-col">
     <PageToolbarV2 {title} {meta} actions={desktopActions} />
+    {#if refreshError && onRetryRefresh && onDismissRefreshError}
+      <div class="border-separator bg-background border-b px-4 py-2">
+        <InboxRefreshErrorBanner
+          message={refreshError}
+          retrying={refreshing}
+          onretry={onRetryRefresh}
+          ondismiss={onDismissRefreshError}
+        />
+      </div>
+    {/if}
     {#if showDesktopStates}
       <ScrollArea class="min-h-0 flex-1">
         {@render queueStates()}
