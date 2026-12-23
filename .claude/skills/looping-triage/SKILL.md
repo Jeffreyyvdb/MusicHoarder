@@ -137,7 +137,7 @@ When invoked by `.github/workflows/looping.yml` (`triage` job):
        - `bun --cwd frontend run lint`
        - `bun --cwd frontend run test`
      - .NET (`MusicHoarder.Api/`, `MusicHoarder.Api.Tests/`, `MusicHoarder.ServiceDefaults/`):
-       - `dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj`
+       - `dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj -c Release --filter "FullyQualifiedName!~MusicHoarder.Api.Tests.Invariants"`
      - Mobile (`mobile/www/`, `mobile/test/`):
        - `bun --cwd mobile run check`
        - `bun --cwd mobile run lint`

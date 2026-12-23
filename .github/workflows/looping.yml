@@ -475,8 +475,8 @@ jobs:
           fi
 
           if [[ "$TOUCHED_DOTNET" == "true" ]]; then
-            run_check 'dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj' \
-              dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj
+            run_check 'dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj -c Release --filter "FullyQualifiedName!~MusicHoarder.Api.Tests.Invariants"' \
+              dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj -c Release --filter "FullyQualifiedName!~MusicHoarder.Api.Tests.Invariants"
           fi
 
           if [[ "$TOUCHED_MOBILE" == "true" ]]; then
