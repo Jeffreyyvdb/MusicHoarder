@@ -71,7 +71,13 @@
 
   const chartLabel = $derived(name ? `${name} over time` : 'Trend over time');
   const activeValue = $derived(active != null ? values[active] : null);
-  const valueNow = $derived(active != null && activeValue != null ? active : lastIndex);
+  const isActive = $derived(active != null && activeValue != null);
+  const shownIndex = $derived(isActive && active != null ? active : lastIndex);
+  const shownValue = $derived(shownIndex >= 0 ? values[shownIndex] : null);
+  const shownLabel = $derived(
+    shownIndex >= 0 ? labels[shownIndex] || `Point ${shownIndex + 1}` : ''
+  );
+  const valueNow = $derived(shownIndex);
 
   function pointLabel(i: number, v: number): string {
     return `${labels[i] ?? `Point ${i + 1}`}: ${format(v)}`;
@@ -124,36 +130,39 @@
 {/snippet}
 
 {#if hasData}
-  <div
-    class="focus-visible:ring-ring relative w-full cursor-crosshair touch-pan-y rounded-sm select-none focus-visible:ring-2 focus-visible:outline-hidden"
-    style="height: {height}px"
-    role="slider"
-    tabindex="0"
-    aria-label={chartLabel}
-    aria-orientation="horizontal"
-    aria-valuemin={firstIndex}
-    aria-valuemax={lastIndex}
-    aria-valuenow={valueNow}
-    aria-valuetext={valueText}
-    use:scrub={{
-      count: values.length,
-      index: active,
-      onchange: (i) => (active = i),
-      isSelectable,
-      clearOnBlur: true
-    }}
-  >
-    {@render svgMarks()}
-    {#if active != null && activeValue != null}
-      <div
-        class="border-border bg-popover text-popover-foreground pointer-events-none absolute -top-1 z-10 -translate-x-1/2 -translate-y-full rounded-md border px-2 py-1 text-xs whitespace-nowrap shadow-md"
-        style="left: {x(active)}%"
-        aria-hidden="true"
-      >
-        <div class="font-medium">{format(activeValue)}</div>
-        <div class="text-muted-foreground">{labels[active] ?? ''}</div>
-      </div>
-    {/if}
+  <div class="flex flex-col gap-1">
+    <div class="min-h-10" aria-hidden="true">
+      {#if shownValue != null}
+        <p class="text-footnote text-muted-foreground truncate md:text-xs">
+          {isActive ? shownLabel : `Latest · ${shownLabel}`}
+        </p>
+        <p class="text-subheadline font-semibold tabular-nums md:text-sm">
+          {format(shownValue)}
+        </p>
+      {/if}
+    </div>
+
+    <div
+      class="focus-visible:ring-ring relative w-full cursor-crosshair touch-pan-y rounded-sm select-none focus-visible:ring-2 focus-visible:outline-hidden"
+      style="height: {height}px"
+      role="slider"
+      tabindex="0"
+      aria-label={chartLabel}
+      aria-orientation="horizontal"
+      aria-valuemin={firstIndex}
+      aria-valuemax={lastIndex}
+      aria-valuenow={valueNow}
+      aria-valuetext={valueText}
+      use:scrub={{
+        count: values.length,
+        index: active,
+        onchange: (i) => (active = i),
+        isSelectable,
+        clearOnBlur: true
+      }}
+    >
+      {@render svgMarks()}
+    </div>
   </div>
 
   <table class="sr-only">

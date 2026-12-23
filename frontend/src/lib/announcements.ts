@@ -114,6 +114,19 @@ export function trackSortAnnouncement(columnLabel: string, direction: 'asc' | 'd
   return `Sorted by ${columnLabel}, ${direction === 'asc' ? 'ascending' : 'descending'}`;
 }
 
+export function playlistCustomOrderAnnouncement(): string {
+  return 'Sorted by Custom order';
+}
+
+export function playlistImportPreviewAnnouncement(matched: number, total: number): string {
+  if (matched <= 0) {
+    return 'No tracks matched your library';
+  }
+  const safeTotal = Math.max(matched, total);
+  const noun = safeTotal === 1 ? 'track' : 'tracks';
+  return `${matched.toLocaleString()} of ${safeTotal.toLocaleString()} ${noun} matched your library`;
+}
+
 export function videoVolumeAnnouncement(level: number): string {
   const pct = Math.round(Math.max(0, Math.min(1, level)) * 100);
   return `Volume ${pct}%`;

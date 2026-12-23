@@ -1,3 +1,26 @@
+<script lang="ts" module>
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
+
+  export const WISHLIST_PICKER_SEARCH_CHANNEL = 'wishlist-source-picker-search';
+
+  export function formatCandidateCountAnnouncement(count: number): string {
+    if (count === 0) return 'No matching sources found.';
+    if (count === 1) return '1 download candidate found.';
+    return `${count} download candidates found.`;
+  }
+
+  export function announceCandidateSearchResult(
+    count: number,
+    options: { aborted: boolean; error: string | null }
+  ): boolean {
+    if (options.aborted || options.error) return false;
+    return liveAnnouncer.announce(formatCandidateCountAnnouncement(count), {
+      politeness: 'polite',
+      channel: WISHLIST_PICKER_SEARCH_CHANNEL
+    });
+  }
+</script>
+
 <script lang="ts">
   import { ChevronRight, ExternalLink, Loader2, Music2 } from '@lucide/svelte';
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
@@ -84,6 +107,10 @@
       candidates = res.candidates ?? [];
       selectedId = candidates[0]?.videoId ?? null;
       searchError = res.error ?? null;
+      announceCandidateSearchResult(candidates.length, {
+        aborted: controller.signal.aborted,
+        error: searchError
+      });
     } catch (err) {
       if (controller.signal.aborted) return;
       candidates = [];
@@ -197,9 +224,10 @@
           aria-label="Search candidates"
           class="min-w-0 flex-1"
         />
-        <Button type="submit" variant="gray" disabled={searching || !query.trim()}>
+        <Button type="submit" variant="gray" busy={searching} disabled={!query.trim()}>
           {#if searching}
             <Loader2 class="size-4 animate-spin" aria-hidden="true" />
+            <span class="sr-only">Searching</span>
           {:else}
             Search
           {/if}
@@ -207,9 +235,13 @@
       </form>
 
       {#if searching}
-        <div class="space-y-2.5" role="status" aria-busy="true" aria-label="Searching candidates">
+        <div class="space-y-2.5" role="status" aria-busy="true">
+          <span class="sr-only">Searching candidates</span>
           {#each [0, 1, 2] as idx (idx)}
-            <div class="border-border flex items-center gap-3 rounded-xl border p-2.5">
+            <div
+              class="border-border flex items-center gap-3 rounded-xl border p-2.5"
+              aria-hidden="true"
+            >
               <Skeleton class="aspect-video w-20 shrink-0 rounded-md" />
               <div class="min-w-0 flex-1 space-y-1.5">
                 <Skeleton class="h-4 w-4/5" />
@@ -220,6 +252,7 @@
         </div>
       {:else if searchError}
         <div
+          role="alert"
           class="border-destructive/30 bg-destructive/5 text-destructive-text rounded-xl border px-3.5 py-3 text-xs"
         >
           <p>{searchError}</p>
@@ -234,37 +267,32 @@
         </div>
       {:else if candidates.length === 0}
         <div
+          role="status"
           class="text-muted-foreground rounded-xl border border-dashed px-4 py-8 text-center text-sm"
         >
           No matching sources found. Try adjusting the search query above.
         </div>
       {:else}
-        <ul class="space-y-2.5" role="listbox" aria-label="Download candidates">
+        <ul class="space-y-2.5" aria-label="Download candidates">
           {#each candidates as candidate (candidate.videoId)}
             {@const selected = selectedId === candidate.videoId}
             {@const downloading = downloadingId === candidate.videoId}
             {@const dur = formatDuration(candidate.durationSeconds)}
-            <li>
-              <div
-                role="option"
-                tabindex="0"
-                aria-selected={selected}
-                class={cn(
-                  'flex cursor-pointer items-center gap-3 rounded-xl border p-2.5 transition-colors focus-visible:ring-2 focus-visible:outline-hidden',
-                  selected
-                    ? 'border-primary/50 bg-primary/8 ring-primary/30'
-                    : 'border-border hover:bg-accent bg-background'
-                )}
+            <li
+              class={cn(
+                'flex items-center gap-3 rounded-xl border p-2.5 transition-colors',
+                selected
+                  ? 'border-primary/50 bg-primary/8'
+                  : 'border-border hover:bg-accent bg-background'
+              )}
+            >
+              <button
+                type="button"
+                aria-pressed={selected}
+                class="focus-ring mh-target-min flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg text-left"
                 onclick={() => (selectedId = candidate.videoId)}
-                onkeydown={(e) => {
-                  if (e.target !== e.currentTarget) return;
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    selectedId = candidate.videoId;
-                  }
-                }}
               >
-                <div class="bg-muted aspect-video w-20 shrink-0 overflow-hidden rounded-md">
+                <span class="bg-muted aspect-video w-20 shrink-0 overflow-hidden rounded-md">
                   {#if candidate.thumbnailUrl}
                     <img
                       src={candidate.thumbnailUrl}
@@ -273,19 +301,19 @@
                       class="size-full object-cover"
                     />
                   {:else}
-                    <div class="flex size-full items-center justify-center">
+                    <span class="flex size-full items-center justify-center">
                       <Music2 class="text-muted-foreground size-4" aria-hidden="true" />
-                    </div>
+                    </span>
                   {/if}
-                </div>
-                <div class="min-w-0 flex-1">
-                  <div
+                </span>
+                <span class="min-w-0 flex-1">
+                  <span
                     class="text-foreground line-clamp-2 text-sm leading-snug font-medium"
                     title={candidate.title}
                   >
                     {candidate.title}
-                  </div>
-                  <div
+                  </span>
+                  <span
                     class="text-muted-foreground mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs"
                   >
                     <span class="truncate">{candidate.channel || 'YouTube'}</span>
@@ -300,46 +328,44 @@
                         Clean edit
                       </span>
                     {/if}
-                  </div>
-                </div>
-                <div
-                  class={cn('flex shrink-0 flex-col items-end gap-1.5', !selected && 'self-start')}
-                >
-                  {#if candidate.url}
-                    <Button
-                      variant="bordered"
-                      size="icon-sm"
-                      href={candidate.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      class="text-muted-foreground hover:text-foreground shrink-0 pointer-coarse:size-11"
-                      aria-label="Open {candidate.title} on YouTube"
-                      title="Open on YouTube"
-                      onclick={(e) => e.stopPropagation()}
-                      onkeydown={(e) => e.stopPropagation()}
-                    >
-                      <ExternalLink class="size-3.5" aria-hidden="true" />
-                    </Button>
-                  {/if}
-                  {#if selected}
-                    <Button
-                      variant="default"
-                      size="sm"
-                      class="shrink-0"
-                      disabled={downloadingId !== null}
-                      onclick={(e) => {
-                        e.stopPropagation();
-                        void handleDownload(candidate);
-                      }}
-                      onkeydown={(e) => e.stopPropagation()}
-                    >
-                      {#if downloading}
-                        <Loader2 class="size-3.5 animate-spin" aria-hidden="true" />
-                      {/if}
-                      Download
-                    </Button>
-                  {/if}
-                </div>
+                  </span>
+                </span>
+              </button>
+              <div
+                class={cn('flex shrink-0 flex-col items-end gap-1.5', !selected && 'self-start')}
+              >
+                {#if candidate.url}
+                  <Button
+                    variant="bordered"
+                    size="icon-sm"
+                    href={candidate.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="text-muted-foreground hover:text-foreground shrink-0 pointer-coarse:size-11"
+                    aria-label="Open {candidate.title} on YouTube"
+                    title="Open on YouTube"
+                  >
+                    <ExternalLink class="size-3.5" aria-hidden="true" />
+                  </Button>
+                {/if}
+                {#if selected}
+                  <Button
+                    variant="default"
+                    size="sm"
+                    class="shrink-0"
+                    busy={downloading}
+                    disabled={downloadingId !== null}
+                    aria-label={`Download ${candidate.title}`}
+                    onclick={() => {
+                      void handleDownload(candidate);
+                    }}
+                  >
+                    {#if downloading}
+                      <Loader2 class="size-3.5 animate-spin" aria-hidden="true" />
+                    {/if}
+                    Download
+                  </Button>
+                {/if}
               </div>
             </li>
           {/each}

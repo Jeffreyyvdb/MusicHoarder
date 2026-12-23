@@ -4,7 +4,7 @@
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
-  import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
+  import { Skeleton, SkeletonRegion } from '#lib/components/ui/skeleton/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
@@ -185,20 +185,22 @@
       {#if loadError}
         <LoadErrorState title="Could not load pipeline errors" detail={loadError} onRetry={load} />
       {:else if loading}
-        <GroupedList.Section headingLevel={2} header="Loading errors">
-          <div class="divide-separator divide-y">
-            {#each [0, 1, 2] as idx (idx)}
-              <div class="flex items-center gap-3 px-4 py-3.5">
-                <Skeleton class="size-10 shrink-0 rounded-md" />
-                <div class="min-w-0 flex-1 space-y-2">
-                  <Skeleton class="h-4 w-48" />
-                  <Skeleton class="h-3.5 w-64" />
+        <SkeletonRegion label="Loading pipeline errors…" announceChannel="pipeline-errors-loading">
+          <GroupedList.Section headingLevel={2} header="Loading errors">
+            <div class="divide-separator divide-y">
+              {#each [0, 1, 2] as idx (idx)}
+                <div class="flex items-center gap-3 px-4 py-3.5">
+                  <Skeleton class="size-10 shrink-0 rounded-md" />
+                  <div class="min-w-0 flex-1 space-y-2">
+                    <Skeleton class="h-4 w-48" />
+                    <Skeleton class="h-3.5 w-64" />
+                  </div>
+                  <Skeleton class="h-8 w-16 rounded-md" />
                 </div>
-                <Skeleton class="h-8 w-16 rounded-md" />
-              </div>
-            {/each}
-          </div>
-        </GroupedList.Section>
+              {/each}
+            </div>
+          </GroupedList.Section>
+        </SkeletonRegion>
       {:else if totalCount === 0}
         <EmptyState
           icon={CheckCircle2}

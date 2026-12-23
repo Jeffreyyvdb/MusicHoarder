@@ -25,6 +25,7 @@ let miniPlayerMode: 'fallback' | 'error' = 'fallback';
 let simulatedErrorInfo: LazyOverlayErrorInfo = {
   error: new Error('Offline'),
   isChunkError: false,
+  updateReady: false,
   reload: vi.fn()
 };
 let capturedOverlays: CapturedOverlay[] = [];
@@ -172,6 +173,7 @@ describe('AppShellV2 lazy chrome recovery fallbacks', () => {
     simulatedErrorInfo = {
       error: new Error('Offline'),
       isChunkError: false,
+      updateReady: false,
       reload: vi.fn()
     };
     capturedOverlays = [];
@@ -194,6 +196,7 @@ describe('AppShellV2 lazy chrome recovery fallbacks', () => {
     simulatedErrorInfo = {
       error: new TypeError('Failed to fetch dynamically imported module'),
       isChunkError: true,
+      updateReady: false,
       reload: vi.fn()
     };
 
@@ -224,6 +227,7 @@ describe('AppShellV2 lazy chrome recovery fallbacks', () => {
     simulatedErrorInfo = {
       error: new TypeError('Failed to fetch dynamically imported module'),
       isChunkError: true,
+      updateReady: false,
       reload: vi.fn()
     };
 
