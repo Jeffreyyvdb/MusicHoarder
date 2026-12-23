@@ -37,6 +37,7 @@ public sealed class StreamingFlacDownloadProvider(
     ISpotifyCatalogSearchService catalogSearch,
     ISpotifyAppCredentialsProvider spotifyCredentials,
     IOptionsMonitor<StreamingFlacOptions> options,
+    IOptions<MusicEnricherOptions> enricherOptions,
     ILogger<StreamingFlacDownloadProvider> logger,
     IProviderRegistry? providerRegistry = null) : IDownloadProvider, IUpgradeProvider
 {
@@ -94,10 +95,12 @@ public sealed class StreamingFlacDownloadProvider(
             switch (result.Status)
             {
                 case AcquireStatus.Ok:
-                    // The sidecar reports the path it wrote; verify it actually landed on our side of
+                    // Only the file this request asked for counts, whatever path the sidecar reports (it
+                    // resolves links, so its path can differ). Verify it actually landed on our side of
                     // the shared volume (a missing/empty file means a volume misconfig, not a real
                     // download — treat as a transient failure so it isn't marked Downloaded).
-                    if (result.File is not { } file || !File.Exists(file) || new FileInfo(file).Length == 0)
+                    var file = Path.GetFullPath(Path.Combine(req.DestinationDirectory, stem + ".flac"));
+                    if (!IsPlainFileInDownloads(file) || new FileInfo(file).Length == 0)
                     {
                         logger.LogWarning("streaming-flac reported ok but file is missing/empty: {File}",
                             LogSanitizer.ForLog(result.File ?? "(null)"));
@@ -198,6 +201,27 @@ public sealed class StreamingFlacDownloadProvider(
     }
 
     private static string? Isrc(string? isrc) => ProviderIdentity.NormalizeIsrc(isrc) is { Length: > 0 } normalized ? normalized : null;
+
+    /// <summary>
+    /// Whether the file exists and is reached without a link inside the downloads folder. That folder itself
+    /// may be a link: the operator chose it.
+    /// </summary>
+    private bool IsPlainFileInDownloads(string path)
+    {
+        var file = new FileInfo(path);
+        if (!file.Exists || file.LinkTarget is not null)
+            return false;
+
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(enricherOptions.Value.DownloadDirectory));
+        for (var directory = file.Directory; directory is not null; directory = directory.Parent)
+        {
+            if (string.Equals(directory.FullName, root, StringComparison.Ordinal))
+                return true;
+            if (directory.LinkTarget is not null)
+                return false;
+        }
+        return false; // not under the downloads folder
+    }
 
     private static string TrackUrl(string trackId) => $"https://open.spotify.com/track/{trackId}";
 }

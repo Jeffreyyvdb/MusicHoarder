@@ -112,6 +112,7 @@ public sealed class StoredTrackReuse(
                 item.NextAttemptAtUtc = null;
                 item.LastError = null;
                 item.DownloadProvider = null;
+                item.DownloadedFromPickedProvider = false;
                 item.FallbackFromProvider = null;
                 item.DownloadedSourceId = item.SourceUrl is null ? null : item.YouTubeVideoId;
                 item.DownloadedFilePath = path;

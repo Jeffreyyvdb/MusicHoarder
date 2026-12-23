@@ -324,17 +324,37 @@ public sealed class AudioAssetRegistry(
     /// Records that a song left the file at <paramref name="path"/>, which stays on disk
     /// (<see cref="AudioAsset.LeftPaths"/>). Does not save.
     /// </summary>
-    public static void MarkLeft(AudioAsset asset, string path)
+    public static void MarkLeft(AudioAsset asset, string path, bool returnsOnPurge = false)
     {
         var left = NormalizePath(path);
         if (asset.LeftPaths?.Contains(left) != true)
             asset.LeftPaths = [.. asset.LeftPaths ?? [], left];
+        if (returnsOnPurge && asset.OwnerLeftPaths?.Contains(left) != true)
+            asset.OwnerLeftPaths = [.. asset.OwnerLeftPaths ?? [], left];
     }
 
     private static void UnmarkLeft(AudioAsset asset, string path)
     {
-        if (asset.LeftPaths?.Contains(path) == true)
-            asset.LeftPaths = asset.LeftPaths.Count == 1 ? null : [.. asset.LeftPaths.Where(p => p != path)];
+        asset.LeftPaths = Without(asset.LeftPaths, path);
+        asset.OwnerLeftPaths = Without(asset.OwnerLeftPaths, path);
+    }
+
+    /// <summary>
+    /// The library owner starts over: the files their songs left for better copies may become songs again. Does
+    /// not save; call it under <see cref="ClaimAsync"/> and save before letting go.
+    /// </summary>
+    public static async Task ReturnOwnerLeftFilesAsync(MusicHoarderDbContext db, CancellationToken ct)
+    {
+        foreach (var asset in await db.AudioAssets.Where(a => a.OwnerLeftPaths != null).ToListAsync(ct))
+            foreach (var path in asset.OwnerLeftPaths!)
+                UnmarkLeft(asset, path);
+    }
+
+    private static List<string>? Without(List<string>? paths, string path)
+    {
+        if (paths?.Contains(path) != true)
+            return paths;
+        return paths.Count == 1 ? null : [.. paths.Where(p => p != path)];
     }
 
     /// <summary>
