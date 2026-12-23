@@ -36,7 +36,14 @@ if ! jq -e '
     "bun --cwd frontend run check",
     "bun --cwd frontend run lint",
     "bun --cwd frontend run test",
-    "dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj"
+    "dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj",
+    "bun --cwd mobile run check",
+    "bun --cwd mobile run lint",
+    "bun --cwd mobile run test",
+    "ruff check sidecars/spotiflac",
+    "ruff format --check sidecars/spotiflac",
+    "mypy sidecars/spotiflac",
+    "python -m unittest discover -s sidecars/spotiflac -p \"test_*.py\" -v"
   ];
 
   type == "array"
