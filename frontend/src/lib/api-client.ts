@@ -7044,6 +7044,18 @@ export async function disconnectListenBrainz(): Promise<ScrobblingStatusResponse
   });
 }
 
+export async function retryFailedScrobbles(): Promise<ScrobblingStatusResponse> {
+  return requestJson<ScrobblingStatusResponse>('/api/scrobbling/queue/retry', {
+    method: 'POST'
+  });
+}
+
+export async function clearFailedScrobbles(): Promise<ScrobblingStatusResponse> {
+  return requestJson<ScrobblingStatusResponse>('/api/scrobbling/queue/failed', {
+    method: 'DELETE'
+  });
+}
+
 export async function reportScrobbleNowPlaying(songId: number): Promise<void> {
   await requestJson<unknown>('/api/scrobbling/now-playing', {
     method: 'POST',
