@@ -108,9 +108,9 @@
       ? [
           ...emptyCopy.secondaryActions,
           {
-            label: 'Instance settings',
+            label: 'Configure sources',
             icon: Settings,
-            href: '/settings?tab=instance'
+            href: '/settings?tab=sources'
           }
         ]
       : emptyCopy.secondaryActions

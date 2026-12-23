@@ -130,14 +130,12 @@ jobs:
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       # Same Dockerfiles production uses — context `.` for the API (it bundles fpcalc + curl) and
-      # ./frontend for the SvelteKit/Bun server. Built via buildx with a GitHub Actions layer cache
-      # (separate scope per image so they don't evict each other) so repeated PR pushes reuse the
-      # expensive `dotnet restore` / `bun install` stages. provenance:false keeps a plain single-image
-      # manifest (matching the old `docker build`) so the :pr-<n> tag shape teardown prunes is intact.
-      # A PR can read only its own GHA caches and main's, and only PRs write pr-*, so each new PR
-      # used to start cold and push its own copy of the ~670 MB API runtime layers, which the host
-      # then stored once per PR. ci.yml's docker-build job writes ci-docker-* on every push to main
-      # from these same Dockerfiles; reading it gives every preview the same layers.
+      # ./frontend for the SvelteKit/Bun server. Built via buildx reading the warm ci-docker-*
+      # GitHub Actions layer caches that ci.yml's docker-build job maintains on every push to main,
+      # so previews reuse the expensive `dotnet restore` / `bun install` and runtime layers.
+      # Preview builds intentionally omit `cache-to` so PRs never write per-PR BuildKit blobs into
+      # the shared 10 GB Actions cache quota. provenance:false keeps a plain single-image manifest
+      # (matching the old `docker build`) so the :pr-<n> tag shape teardown prunes is intact.
       - name: Build & push API image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -145,10 +143,7 @@ jobs:
           file: Dockerfile
           push: true
           tags: ${{ needs.preflight.outputs.api_image }}
-          cache-from: |
-            type=gha,scope=pr-api
-            type=gha,scope=ci-docker-api
-          cache-to: ${{ github.event_name == 'pull_request' && 'type=gha,mode=max,scope=pr-api' || '' }}
+          cache-from: type=gha,scope=ci-docker-api
           provenance: false
 
       - name: Build & push frontend image
@@ -158,10 +153,7 @@ jobs:
           file: frontend/Dockerfile
           push: true
           tags: ${{ needs.preflight.outputs.frontend_image }}
-          cache-from: |
-            type=gha,scope=pr-frontend
-            type=gha,scope=ci-docker-frontend
-          cache-to: ${{ github.event_name == 'pull_request' && 'type=gha,mode=max,scope=pr-frontend' || '' }}
+          cache-from: type=gha,scope=ci-docker-frontend
           provenance: false
 
   deploy:

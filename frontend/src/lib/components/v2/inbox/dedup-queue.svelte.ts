@@ -1,5 +1,5 @@
-import { toast } from 'svelte-sonner';
 import { QueueFocus } from '#lib/hooks/queue-focus.svelte.ts';
+import { createInboxQueueLoader, type InboxQueueLoader } from './inbox-queue-loader.svelte';
 import { publishQueueCount } from './queue-count.svelte';
 
 export type DedupQueueActionError = {
@@ -19,9 +19,9 @@ export type DedupQueueOptions = {
   total: () => number;
   /** Optional callback reporting the current queue count (`null` while loading or errored). */
   oncount?: (n: number | null) => void;
-  /** Fallback error message when a non-quiet load fails with a non-Error value. */
+  /** Fallback error message when an initial load fails with a non-Error value. */
   loadErrorMessage: string;
-  /** Fallback error message when a quiet reload fails with a non-Error value. */
+  /** Fallback error message when a refresh fails with a non-Error value. */
   reloadErrorMessage: string;
 };
 
@@ -32,8 +32,6 @@ export type DedupQueueOptions = {
  * Construct during component initialisation: it registers effects.
  */
 export class DedupQueueController {
-  loading = $state(true);
-  error = $state<string | null>(null);
   actingKey = $state<string | null>(null);
   actionError = $state<DedupQueueActionError | null>(null);
   historyVersion = $state(0);
@@ -41,9 +39,15 @@ export class DedupQueueController {
   readonly queueFocus: QueueFocus;
 
   #opts: DedupQueueOptions;
+  #loader: InboxQueueLoader;
 
   constructor(opts: DedupQueueOptions) {
     this.#opts = opts;
+    this.#loader = createInboxQueueLoader({
+      fetch: () => this.#opts.fetch(),
+      loadErrorMessage: opts.loadErrorMessage,
+      reloadErrorMessage: opts.reloadErrorMessage
+    });
     this.queueFocus = new QueueFocus({
       container: () => this.queueContainer
     });
@@ -60,29 +64,49 @@ export class DedupQueueController {
     });
   }
 
+  get hasLoaded(): boolean {
+    return this.#loader.hasLoaded;
+  }
+
+  get loading(): boolean {
+    return this.#loader.loading;
+  }
+
+  get refreshing(): boolean {
+    return this.#loader.refreshing;
+  }
+
+  get error(): string | null {
+    return this.#loader.error;
+  }
+
+  get refreshError(): string | null {
+    return this.#loader.refreshError;
+  }
+
   get total(): number {
     return this.#opts.total();
   }
 
-  async load(quiet = false): Promise<void> {
-    try {
-      if (!quiet) this.loading = true;
-      this.error = null;
-      await this.#opts.fetch();
-    } catch (err) {
-      if (quiet) {
-        toast.error(err instanceof Error ? err.message : this.#opts.reloadErrorMessage);
-      } else {
-        this.error = err instanceof Error ? err.message : this.#opts.loadErrorMessage;
-      }
-    } finally {
-      this.loading = false;
-    }
+  load(quiet = false): Promise<void> {
+    return quiet ? this.#loader.refresh() : this.#loader.load();
+  }
+
+  refresh(): Promise<void> {
+    return this.#loader.refresh();
+  }
+
+  retry(): Promise<void> {
+    return this.#loader.retry();
+  }
+
+  dismissRefreshError(): void {
+    this.#loader.dismissRefreshError();
   }
 
   reloadAll(): Promise<void> {
     this.historyVersion += 1;
-    return this.load(true);
+    return this.#loader.refresh();
   }
 
   async run(

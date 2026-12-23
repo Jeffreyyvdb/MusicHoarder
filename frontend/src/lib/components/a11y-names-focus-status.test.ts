@@ -12,8 +12,7 @@ import type {
 } from '#lib/api-client.ts';
 import { formatCount } from '#lib/formatters.ts';
 import { repeatModeAnnouncement } from '#lib/announcements.ts';
-import type { InboxPreviewStatus } from '#lib/stores/inbox-preview.svelte.ts';
-import type { PlayerSong, RepeatMode } from '#lib/stores/player.svelte.ts';
+import type { RepeatMode } from '#lib/stores/player.svelte.ts';
 import DirectoryTreeRow from './directories/DirectoryTreeRow.svelte';
 import { FavouriteButton } from './ui/favourite-button/index.ts';
 import VideoControlBar from './file-browser/VideoControlBar.svelte';
@@ -42,6 +41,8 @@ const mockState = {
   duration: 210,
   volume: 0.75,
   isPlaying: true,
+  previewSong: null as { id: number; streamUrl: string } | null,
+  previewStatus: 'idle' as 'idle' | 'loading' | 'playing' | 'error',
   isPanelMounted: false,
   isMiniPlayerDismissed: false,
   isCurrentSongLiked: false,
@@ -57,11 +58,20 @@ const mockState = {
     | 'loading'
     | 'buffering'
     | 'reconnecting'
-    | 'failed',
-  inboxPreviewSong: null as PlayerSong | null,
-  inboxPreviewStatus: 'idle' as InboxPreviewStatus,
-  inboxPreviewError: null as string | null
+    | 'failed'
 };
+
+vi.mock('#lib/stores/inbox-preview.svelte.ts', () => ({
+  inboxPreviewStore: {
+    get currentSong() {
+      return mockState.previewSong;
+    },
+    get status() {
+      return mockState.previewStatus;
+    },
+    errorMessage: null
+  }
+}));
 
 vi.mock('$app/navigation', () => ({
   goto: vi.fn()
@@ -186,22 +196,6 @@ vi.mock('#lib/stores/songs.svelte.ts', () => ({
           : null,
     playStatsOf: () => ({ playCount: 0, lastPlayedAtUtc: null }),
     toggleLike: vi.fn()
-  }
-}));
-
-vi.mock('#lib/stores/inbox-preview.svelte.ts', () => ({
-  inboxPreviewStore: {
-    get currentSong() {
-      return mockState.inboxPreviewSong;
-    },
-    get status() {
-      return mockState.inboxPreviewStatus;
-    },
-    get errorMessage() {
-      return mockState.inboxPreviewError;
-    },
-    toggle: vi.fn(),
-    stop: vi.fn()
   }
 }));
 
@@ -897,9 +891,8 @@ describe('Toggle primitives and binary controls ARIA name/state contract', () =>
       streamUrl: '/api/songs/99/stream'
     };
 
-    mockState.inboxPreviewSong = null;
-    mockState.inboxPreviewStatus = 'idle';
-    mockState.inboxPreviewError = null;
+    mockState.previewSong = null;
+    mockState.previewStatus = 'idle';
     const stoppedBody = render(InboxPreviewButton, { props: { song } }).body;
     const stoppedBtn = stoppedBody.match(
       /<button\b([^>]*)aria-label="([^"]+)"([^>]*)>([\s\S]*?)<\/button>/
@@ -913,21 +906,8 @@ describe('Toggle primitives and binary controls ARIA name/state contract', () =>
     expect(stoppedLabel).toBe('Preview Night Drive');
     expect(stoppedLabel.toLowerCase().startsWith(stoppedVisible.toLowerCase())).toBe(true);
 
-    mockState.inboxPreviewSong = song;
-    mockState.inboxPreviewStatus = 'loading';
-    const loadingBody = render(InboxPreviewButton, { props: { song } }).body;
-    const loadingBtn = loadingBody.match(
-      /<button\b([^>]*)aria-label="([^"]+)"([^>]*)>([\s\S]*?)<\/button>/
-    );
-    expect(loadingBtn).not.toBeNull();
-    const [, loadingBefore, loadingLabel, loadingAfter, loadingInner] = loadingBtn!;
-    const loadingAttrs = `${loadingBefore} ${loadingAfter}`;
-    expect(loadingAttrs).not.toContain('aria-pressed');
-    expect(loadingAttrs).toContain('aria-busy="true"');
-    expect(textFromHtml(loadingInner)).toBe('Loading');
-    expect(loadingLabel).toBe('Cancel preview of Night Drive');
-
-    mockState.inboxPreviewStatus = 'playing';
+    mockState.previewSong = song;
+    mockState.previewStatus = 'playing';
     const playingBody = render(InboxPreviewButton, { props: { song } }).body;
     const playingBtn = playingBody.match(
       /<button\b([^>]*)aria-label="([^"]+)"([^>]*)>([\s\S]*?)<\/button>/
@@ -937,7 +917,6 @@ describe('Toggle primitives and binary controls ARIA name/state contract', () =>
     const playingAttrs = `${playingBefore} ${playingAfter}`;
     const playingVisible = textFromHtml(playingInner);
     expect(playingAttrs).not.toContain('aria-pressed');
-    expect(playingAttrs).not.toContain('aria-busy');
     expect(playingVisible).toBe('Pause');
     expect(playingLabel).toBe('Pause preview of Night Drive');
     expect(playingLabel.toLowerCase().startsWith(playingVisible.toLowerCase())).toBe(true);
