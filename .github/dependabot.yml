@@ -53,9 +53,12 @@ updates:
     # delivery is compact instead of one PR per package. Other majors stay
     # ungrouped — they're rare and deserve individual scrutiny.
     #
-    # Auto-merge still gates correctly: dependabot/fetch-metadata reports
-    # the highest semver bump in a grouped PR, so a group containing any
-    # major reports `semver-major` and skips auto-merge.
+    # Auto-merge gates strictly via scripts/dependabot-auto-merge-policy.sh and
+    # scripts/dependabot-wait-for-ci.sh: dependabot/fetch-metadata reports the
+    # highest semver bump in a grouped PR, pre-1.0 (0.x) minor bumps and
+    # breaking-change markers are blocked for manual review, all required CI
+    # checks must pass on head.sha, and merging requires the scoped GitHub App
+    # secrets (never falling back to GITHUB_TOKEN).
     groups:
       semantic-release:
         patterns:

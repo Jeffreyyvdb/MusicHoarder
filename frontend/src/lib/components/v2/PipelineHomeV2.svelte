@@ -59,6 +59,7 @@
   import { formatBytesShort } from '#lib/formatters.ts';
   import { inboxCounts, publishInboxQueueCount } from '#lib/stores/nav-badges.svelte.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
+  import { offersMusicSources } from '#lib/native/ios-limits.ts';
 
   // The pipeline's home: what is running and how to hold it, what the library looks like, where
   // each stage stands, what is waiting for a decision, and what just happened. On a phone it is
@@ -852,17 +853,23 @@
         <GroupedList.Section
           headingLevel={2}
           header="Get started"
-          footer={isDemo
-            ? 'This demo account is read-only. Explore source folders or Spotify settings.'
-            : 'Add audio files to a watched folder, run a scan, or import tracks to populate your library.'}
+          footer={!offersMusicSources()
+            ? isDemo
+              ? 'This demo account is read-only.'
+              : 'Add audio files to a watched folder on your server, then run a scan.'
+            : isDemo
+              ? 'This demo account is read-only. Explore source folders or Spotify settings.'
+              : 'Add audio files to a watched folder, run a scan, or import tracks to populate your library.'}
         >
-          <GroupedList.Row
-            href="/settings?tab=sources"
-            icon={FolderOpen}
-            label="Check source folders"
-            sublabel="Confirm where MusicHoarder watches for audio files"
-            chevron
-          />
+          {#if offersMusicSources()}
+            <GroupedList.Row
+              href="/settings?tab=sources"
+              icon={FolderOpen}
+              label="Check source folders"
+              sublabel="Confirm where MusicHoarder watches for audio files"
+              chevron
+            />
+          {/if}
           {#if !isDemo}
             <GroupedList.Row
               onclick={() => void handleRescan()}
@@ -871,20 +878,24 @@
               label={rescanning ? 'Starting scan…' : 'Run first scan'}
               sublabel="Index files from your source folders into the library"
             />
+            {#if offersMusicSources()}
+              <GroupedList.Row
+                onclick={() => addLinkDialog.open()}
+                icon={Link2}
+                label="Add from link"
+                sublabel="Paste a Spotify or YouTube link to download a track"
+              />
+            {/if}
+          {/if}
+          {#if offersMusicSources()}
             <GroupedList.Row
-              onclick={() => addLinkDialog.open()}
-              icon={Link2}
-              label="Add from link"
-              sublabel="Paste a Spotify or YouTube link to download a track"
+              href="/spotify"
+              icon={Music2}
+              label="Connect Spotify"
+              sublabel="Import liked tracks and playlists from Spotify"
+              chevron
             />
           {/if}
-          <GroupedList.Row
-            href="/spotify"
-            icon={Music2}
-            label="Connect Spotify"
-            sublabel="Import liked tracks and playlists from Spotify"
-            chevron
-          />
         </GroupedList.Section>
       {/if}
 

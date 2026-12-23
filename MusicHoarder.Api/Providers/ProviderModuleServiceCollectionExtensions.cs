@@ -519,6 +519,23 @@ public static class ProviderModuleServiceCollectionExtensions
                         ? ProviderReadiness.Ready
                         : ProviderReadiness.NotConfigured("Set Slskd:BaseUrl, ApiKey and DownloadsDirectory on the server.")));
         });
+
+        services.AddSingleton<IProviderDescriptor>(sp =>
+        {
+            var opts = sp.GetRequiredService<IOptionsMonitor<MusicEnricherOptions>>();
+            return new ProviderModuleDescriptor(
+                ProviderModuleIds.UpgradeYtDlp,
+                ProviderCategory.QualityUpgrade,
+                "YouTube (yt-dlp)",
+                "Replaces lossy clean edits with the explicit original. It never improves quality.",
+                () => DownloadChainPriority(opts.CurrentValue, "yt-dlp", 300),
+                () => IsInDownloadChain(opts.CurrentValue, "yt-dlp"),
+                supportsOrdering: true,
+                checkReadiness: _ => Task.FromResult(
+                    opts.CurrentValue.EnableWishlistDownloads
+                        ? ProviderReadiness.Ready
+                        : ProviderReadiness.NotConfigured("Wishlist downloads are off on this server (MusicEnricher:EnableWishlistDownloads).")));
+        });
     }
 
     private static void AddMediaAndDiscoveryDescriptors(IServiceCollection services)

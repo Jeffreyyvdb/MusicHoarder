@@ -115,6 +115,38 @@ public class MemberWriteGuardMiddlewareTests
         Assert.True(nextCalled());
     }
 
+    [Theory]
+    [InlineData("PUT", "/api/auth/password")]
+    [InlineData("DELETE", "/api/auth/password")]
+    public async Task Member_may_manage_their_own_password_without_any_capability(string method, string path)
+    {
+        var (_, nextCalled) = await InvokeAsync(NoCapabilities, method, path);
+
+        Assert.True(nextCalled());
+    }
+
+    [Theory]
+    [InlineData("POST")]
+    [InlineData("DELETE")]
+    public async Task Member_may_ask_for_their_own_account_to_be_deleted_and_take_it_back(string method)
+    {
+        var (_, nextCalled) = await InvokeAsync(NoCapabilities, method, "/api/auth/deletion-request");
+
+        Assert.True(nextCalled());
+    }
+
+    [Theory]
+    [InlineData("POST", "/api/auth/password")]
+    [InlineData("PUT", "/api/auth/password/extra")]
+    [InlineData("DELETE", "/api/auth/password/other")]
+    public async Task Password_allowances_are_exact(string method, string path)
+    {
+        var (ctx, nextCalled) = await InvokeAsync(NoCapabilities, method, path);
+
+        Assert.False(nextCalled());
+        Assert.Equal(StatusCodes.Status403Forbidden, ctx.Response.StatusCode);
+    }
+
     // --- Chat and notifications ------------------------------------------------------------------
 
     [Theory]

@@ -13,12 +13,15 @@ const fetchInboxNameCounts = vi.fn();
 const fetchArtistDuplicates = vi.fn();
 const fetchAlbumDuplicates = vi.fn();
 const fetchSplitAlbums = vi.fn();
+vi.mock('#lib/api/overview.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('#lib/api/overview.ts')>()),
+  fetchInboxDecisionCounts: () => fetchInboxDecisionCounts(),
+  fetchInboxNameCounts: () => fetchInboxNameCounts()
+}));
 vi.mock('#lib/api-client.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('#lib/api-client.ts')>()),
-  fetchInboxDecisionCounts: () => fetchInboxDecisionCounts(),
   fetchDuplicates: () => fetchDuplicates(),
   fetchQualityOverview: () => fetchQualityOverview(),
-  fetchInboxNameCounts: () => fetchInboxNameCounts(),
   fetchArtistDuplicates: () => fetchArtistDuplicates(),
   fetchAlbumDuplicates: () => fetchAlbumDuplicates(),
   fetchSplitAlbums: () => fetchSplitAlbums()

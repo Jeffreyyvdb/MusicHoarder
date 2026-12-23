@@ -9,6 +9,7 @@
   import { storageUsage } from '#lib/stores/storage-usage.svelte.ts';
   import { categoryMeta, originMeta, rootLabel } from '#lib/storage-usage-meta.ts';
   import { formatBytesShort, formatFileSize, formatRelativeTime } from '#lib/formatters.ts';
+  import { offersMusicSources } from '#lib/native/ios-limits.ts';
 
   // A bottom sheet on a phone (grabber, drag to dismiss) and a centred dialog on a desktop — the
   // BottomSheet primitive switches at md. One scroller: the sheet body, never a second one
@@ -302,7 +303,7 @@
             </p>
           </GroupedList.Row>
         {/if}
-        {#if snap.reclaimable.stagedSourceBytes > 0}
+        {#if offersMusicSources() && snap.reclaimable.stagedSourceBytes > 0}
           <GroupedList.Row>
             <p>
               <span class="text-foreground tabular-nums">

@@ -1,7 +1,10 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Auth.EndpointFilters;
 using MusicHoarder.Api.CleanEdits;
+using MusicHoarder.Api.Download;
+using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 
 namespace MusicHoarder.Api.Endpoints;
@@ -41,6 +44,13 @@ public static class CleanEditEndpoints
 
     public sealed record CleanEditReferenceDto(string Edition, string Id, double Correlation);
 
+    /// <summary>
+    /// The latest search for the song's explicit version. <see cref="State"/> is <c>searching</c>,
+    /// <c>replacing</c>, <c>retrying</c>, <c>notFound</c>, <c>waiting</c> (due for a search) or
+    /// <c>ownFile</c> (not downloaded by this app, so never replaced automatically).
+    /// </summary>
+    public sealed record ExplicitVersionDto(string State, string? Detail, DateTime? TriedAtUtc);
+
     public sealed record CleanEditItemDto(
         int SongId,
         string? Artist,
@@ -51,7 +61,8 @@ public static class CleanEditEndpoints
         double? EditedSeconds,
         IReadOnlyList<CleanEditReferenceDto> References,
         IReadOnlyList<double> MutedAtSeconds,
-        DateTime CheckedAtUtc);
+        DateTime CheckedAtUtc,
+        ExplicitVersionDto? ExplicitVersion);
 
     public sealed record CleanEditListDto(
         IReadOnlyDictionary<string, int> Counts,
@@ -60,7 +71,8 @@ public static class CleanEditEndpoints
         IReadOnlyList<CleanEditItemDto> Items);
 
     internal static async Task<IResult> List(
-        MusicHoarderDbContext db, int? limit, int? offset, CancellationToken ct)
+        MusicHoarderDbContext db, IOptions<MusicEnricherOptions> options, IOptionsMonitor<SlskdOptions> slskd,
+        int? limit, int? offset, CancellationToken ct)
     {
         // The same songs the eligible count reads: a check outlives a song whose build was reset.
         var checks = db.CleanEditChecks.AsNoTracking().Where(c => c.Song.DeletedAtUtc == null
@@ -85,7 +97,12 @@ public static class CleanEditEndpoints
             .Select(c => new
             {
                 c.SongId, c.Song.Artist, c.Song.Title, c.Song.Album,
-                c.Verdict, c.Margin, c.EditedSeconds, c.EvidenceJson, c.CheckedAtUtc,
+                c.Verdict, c.Margin, c.EditedSeconds, c.EvidenceJson, c.CheckedAtUtc, c.Song.SourcePath,
+                Search = db.UpgradeRequests
+                    .Where(r => r.SongId == c.SongId && r.Goal == UpgradeGoal.ExplicitEdition)
+                    .OrderByDescending(r => r.Id)
+                    .Select(r => new { r.Status, r.Error, r.UpdatedAtUtc })
+                    .FirstOrDefault(),
             })
             .ToListAsync(ct);
 
@@ -96,7 +113,11 @@ public static class CleanEditEndpoints
                 r.SongId, r.Artist, r.Title, r.Album, ToWire(r.Verdict), r.Margin, r.EditedSeconds,
                 evidence?.References.Select(x => new CleanEditReferenceDto(x.Edition.ToString().ToLowerInvariant(), x.Id, x.Correlation)).ToList() ?? [],
                 evidence?.MutedAtSeconds ?? [],
-                r.CheckedAtUtc);
+                r.CheckedAtUtc,
+                !options.Value.EnableAutomaticExplicitUpgrades ? null
+                    : !ManagedSourceFiles.Contains(r.SourcePath, options.Value, slskd.CurrentValue)
+                        ? new ExplicitVersionDto("ownFile", null, null)
+                    : new ExplicitVersionDto(SearchState(r.Search?.Status), r.Search?.Error, r.Search?.UpdatedAtUtc));
         }).ToList();
 
         return Results.Ok(new CleanEditListDto(counts, eligible, foundTotal, items));
@@ -115,6 +136,15 @@ public static class CleanEditEndpoints
 
     private static IResult GetProgress(CleanEditSweep sweep, ICurrentUserAccessor user) =>
         Results.Ok(sweep.ProgressFor(user.UserId));
+
+    private static string SearchState(UpgradeRequestStatus? status) => status switch
+    {
+        UpgradeRequestStatus.Queued or UpgradeRequestStatus.Searching or UpgradeRequestStatus.Downloading => "searching",
+        UpgradeRequestStatus.AwaitingIngest => "replacing",
+        UpgradeRequestStatus.Deferred => "retrying",
+        UpgradeRequestStatus.NotFound or UpgradeRequestStatus.Failed => "notFound",
+        _ => "waiting",
+    };
 
     private static string ToWire(CleanEditVerdict verdict) =>
         char.ToLowerInvariant(verdict.ToString()[0]) + verdict.ToString()[1..];

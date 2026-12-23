@@ -53,6 +53,7 @@
   const resolvedTitle = $derived(title ?? (liked ? 'Remove from favourites' : 'Add to favourites'));
 </script>
 
+<!-- oxlint-disable-next-line local/no-dynamic-aria-label-with-pressed -- an override only appends why the button is unavailable offline -->
 <Button
   {variant}
   {size}

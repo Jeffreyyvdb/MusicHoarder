@@ -11,6 +11,7 @@
   import { installBottomInsetTracker } from '#lib/hooks/viewport-insets.svelte.ts';
   import { installDynamicType } from '#lib/dynamic-type.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
+  import { installMouseHistoryButtons } from '#lib/navigation/mouse-history-buttons.ts';
   import { surfaceFor } from '#lib/nav-surface.ts';
   import { themeSurface } from '#lib/stores/theme-surface.svelte.ts';
   import { installLooping } from '#lib/looping.svelte.ts';
@@ -41,6 +42,8 @@
   // Track the browser's bottom chrome (e.g. Chrome Android's bottom address bar)
   // so the floating bottom nav / mini-player never hide behind it.
   onMount(() => installBottomInsetTracker());
+
+  onMount(() => installMouseHistoryButtons());
 
   // Looping, the problem reporter: picks up the widget app.html loaded, on a device with a key.
   onMount(() => installLooping());

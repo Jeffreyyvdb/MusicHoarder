@@ -15,6 +15,7 @@
     type LibraryPlaylist
   } from '#lib/api-client.ts';
   import { formatDuration } from '#lib/formatters.ts';
+  import { captureBannerDismissHandoff } from '#lib/focus-handoff.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { useSearchStatusAnnouncer } from '#lib/hooks/search-status-announcer.svelte.ts';
   import { playlistsStore } from '#lib/stores/playlists.svelte.ts';
@@ -48,6 +49,8 @@
   let searchInput = $state<HTMLInputElement | null>(null);
   let stickyHeaderEl = $state<HTMLDivElement | null>(null);
   let stickyHeaderPad = $state(DEFAULT_STICKY_HEADER_PAD);
+  let selectionBarEl = $state<HTMLDivElement | null>(null);
+  let emptySearchEl = $state<HTMLDivElement | null>(null);
   let pageState = $state({ query: '', shown: ADD_TRACKS_PAGE_SIZE });
   const shownCount = $derived(pageState.query === query ? pageState.shown : ADD_TRACKS_PAGE_SIZE);
 
@@ -125,7 +128,23 @@
 
   function clearSelection(): void {
     if (submitting) return;
+    const handoff = captureBannerDismissHandoff({
+      containers: selectionBarEl,
+      fallbacks: [() => searchInput],
+      fallbackToMain: false
+    });
     selectedIds = new Set();
+    void handoff.complete();
+  }
+
+  function clearSearch(): void {
+    const handoff = captureBannerDismissHandoff({
+      containers: emptySearchEl,
+      fallbacks: [() => searchInput],
+      fallbackToMain: false
+    });
+    query = '';
+    void handoff.complete();
   }
 
   function showMore(): void {
@@ -201,7 +220,7 @@
         placeholder="Search by title, artist, or album"
       />
       {#if selectedCount > 0}
-        <div class="flex items-center justify-between gap-2 px-1">
+        <div bind:this={selectionBarEl} class="flex items-center justify-between gap-2 px-1">
           <p class="text-footnote text-muted-foreground tabular-nums">
             {selectedCount.toLocaleString()} selected
           </p>
@@ -247,13 +266,15 @@
         class="py-12"
       />
     {:else if searchResult.totalMatches === 0}
-      <EmptyState
-        role={null}
-        icon={Search}
-        title={`No results for “${query.trim()}”`}
-        action={{ label: 'Clear search', onclick: () => (query = '') }}
-        class="py-12"
-      />
+      <div bind:this={emptySearchEl}>
+        <EmptyState
+          role={null}
+          icon={Search}
+          title={`No results for “${query.trim()}”`}
+          action={{ label: 'Clear search', onclick: clearSearch }}
+          class="py-12"
+        />
+      </div>
     {:else}
       <ul aria-label="Library tracks" class="bg-card mx-4 overflow-hidden rounded-xl">
         {#each searchResult.visible as song, index (song.id)}

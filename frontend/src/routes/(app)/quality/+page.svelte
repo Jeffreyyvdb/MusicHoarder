@@ -16,7 +16,7 @@
   import QualityList from '#lib/components/quality/QualityList.svelte';
   import QualityDetail from '#lib/components/quality/QualityDetail.svelte';
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
-  import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+  import LazyDropdownMenu from '#lib/components/ui/dropdown-menu/LazyDropdownMenu.svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
@@ -314,7 +314,7 @@
     actions={admin ? gradeActions : undefined}
     grouped
   >
-    {#snippet more()}
+    {#snippet more(DropdownMenu)}
       {#if admin && overview && overview.outdatedCount > 0}
         <!-- Grades made with an older prompt or model: re-grade just those. -->
         <DropdownMenu.Item onSelect={onGradeOutdated} disabled={!gradingRun.canTrigger}>
@@ -339,50 +339,50 @@
      category (the three buckets, then the verdicts) with counts, plus the issue filter. -->
 {#snippet categoryPicker()}
   <div class="flex flex-wrap items-center justify-between gap-2">
-    <DropdownMenu.Root>
-      <DropdownMenu.Trigger>
-        {#snippet child({ props })}
-          <!-- 26px (the 18px header line plus its padding) and 9px of pseudo-element either
-               side: a 44pt target that does not push the section down. -->
-          <button
-            {...props}
-            type="button"
-            class="text-primary focus-ring relative -my-1 inline-flex items-center gap-1 rounded-md py-1 font-semibold pointer-coarse:after:absolute pointer-coarse:after:-inset-x-2 pointer-coarse:after:-inset-y-[9px]"
-          >
-            {qualityCategoryLabel(category)}
-            <span class="text-muted-foreground font-normal tabular-nums">
-              {tabCounts[category].toLocaleString()}
-            </span>
-            <ChevronDown class="size-3.5" aria-hidden="true" />
-            <span class="sr-only">— change what the list shows</span>
-          </button>
-        {/snippet}
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Content align="start" class="min-w-60">
-        <DropdownMenu.RadioGroup
-          value={category}
-          onValueChange={(v) => selectCategory(v as QualityCategory)}
+    <LazyDropdownMenu>
+      {#snippet trigger({ props })}
+        <!-- 26px (the 18px header line plus its padding) and 9px of pseudo-element either
+             side: a 44pt target that does not push the section down. -->
+        <button
+          {...props}
+          type="button"
+          class="text-primary focus-ring relative -my-1 inline-flex items-center gap-1 rounded-md py-1 font-semibold pointer-coarse:after:absolute pointer-coarse:after:-inset-x-2 pointer-coarse:after:-inset-y-[9px]"
         >
-          {#each QUALITY_BUCKETS as b (b.id)}
-            <DropdownMenu.RadioItem value={b.id}>
-              <span class="flex-1">{b.label}</span>
-              <span class="text-muted-foreground tabular-nums">
-                {tabCounts[b.id].toLocaleString()}
-              </span>
-            </DropdownMenu.RadioItem>
-          {/each}
-          <DropdownMenu.Separator />
-          {#each VERDICT_TABS as t (t.id)}
-            <DropdownMenu.RadioItem value={t.id}>
-              <span class="flex-1">{t.label}</span>
-              <span class="text-muted-foreground tabular-nums">
-                {tabCounts[t.id].toLocaleString()}
-              </span>
-            </DropdownMenu.RadioItem>
-          {/each}
-        </DropdownMenu.RadioGroup>
-      </DropdownMenu.Content>
-    </DropdownMenu.Root>
+          {qualityCategoryLabel(category)}
+          <span class="text-muted-foreground font-normal tabular-nums">
+            {tabCounts[category].toLocaleString()}
+          </span>
+          <ChevronDown class="size-3.5" aria-hidden="true" />
+          <span class="sr-only">— change what the list shows</span>
+        </button>
+      {/snippet}
+      {#snippet content(DropdownMenu)}
+        <DropdownMenu.Content align="start" class="min-w-60">
+          <DropdownMenu.RadioGroup
+            value={category}
+            onValueChange={(v) => selectCategory(v as QualityCategory)}
+          >
+            {#each QUALITY_BUCKETS as b (b.id)}
+              <DropdownMenu.RadioItem value={b.id}>
+                <span class="flex-1">{b.label}</span>
+                <span class="text-muted-foreground tabular-nums">
+                  {tabCounts[b.id].toLocaleString()}
+                </span>
+              </DropdownMenu.RadioItem>
+            {/each}
+            <DropdownMenu.Separator />
+            {#each VERDICT_TABS as t (t.id)}
+              <DropdownMenu.RadioItem value={t.id}>
+                <span class="flex-1">{t.label}</span>
+                <span class="text-muted-foreground tabular-nums">
+                  {tabCounts[t.id].toLocaleString()}
+                </span>
+              </DropdownMenu.RadioItem>
+            {/each}
+          </DropdownMenu.RadioGroup>
+        </DropdownMenu.Content>
+      {/snippet}
+    </LazyDropdownMenu>
     {#if issueFilter}
       {@render issuePill()}
     {/if}

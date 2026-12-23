@@ -149,6 +149,29 @@ tester.run('no-audio-session', rules['no-audio-session'], {
   ]
 });
 
+tester.run('no-dynamic-aria-label-with-pressed', rules['no-dynamic-aria-label-with-pressed'], {
+  valid: [
+    "const props = { 'aria-pressed': on, 'aria-label': 'Shuffle' };",
+    'const props = { "aria-pressed": on, "aria-label": `Shuffle` };',
+    "const props = { 'aria-label': playing ? 'Pause' : 'Play' };",
+    "const props = { 'aria-pressed': on };"
+  ],
+  invalid: [
+    {
+      code: "const props = { 'aria-pressed': playing, 'aria-label': playing ? 'Pause' : 'Play' };",
+      errors: 1
+    },
+    {
+      code: "const props = { 'aria-pressed': repeatOn, 'aria-label': repeatLabel };",
+      errors: 1
+    },
+    {
+      code: "const props = { 'aria-pressed': playing, 'aria-label': `Preview ${title}` };",
+      errors: 1
+    }
+  ]
+});
+
 tester.run('no-silent-fetch-catch', rules['no-silent-fetch-catch'], {
   valid: [
     'const people = await fetchChatPeople().catch((err) => { error = err.message; return null; });',
@@ -867,5 +890,121 @@ describe('no-static-button-aria-label in .svelte markup', () => {
     ].join('\n');
 
     expect(checkSvelteMarkup('ValidButtons.svelte', source)).toEqual([]);
+  });
+});
+
+describe('no-input-border-override in .svelte markup', () => {
+  it('flags Input and Textarea call sites that pass border-transparent or border-border', () => {
+    const source = [
+      '<Input class="bg-secondary h-9 rounded-lg border-transparent" />',
+      '<Input class="h-9 rounded-lg border-border" />',
+      '<Textarea class={cn("min-h-20", invalid ? "border-destructive" : "border-transparent")} />',
+      '<Textarea class="dark:border-border rounded-lg" />'
+    ].join('\n');
+
+    const problems = checkSvelteMarkup('SheetInputs.svelte', source);
+    expect(problems.map((p) => p.split(': ').slice(0, 2).join(': '))).toEqual([
+      'SheetInputs.svelte:1:1: local(no-input-border-override)',
+      'SheetInputs.svelte:2:1: local(no-input-border-override)',
+      'SheetInputs.svelte:3:1: local(no-input-border-override)',
+      'SheetInputs.svelte:4:1: local(no-input-border-override)'
+    ]);
+    expect(problems.every((p) => p.includes('border-control-border'))).toBe(true);
+  });
+
+  it('allows Input and Textarea keeping default borders, border-0 inside composite wrappers, or focus-visible:border-transparent', () => {
+    const source = [
+      '<Input class="bg-secondary focus-visible:bg-background h-9 rounded-lg" />',
+      '<Input class="h-full flex-1 rounded-none border-0 bg-transparent" />',
+      '<Textarea class="resize-none border-0 focus-visible:border-transparent" />',
+      '<Textarea class="border-control-border" />'
+    ].join('\n');
+
+    expect(checkSvelteMarkup('ValidInputs.svelte', source)).toEqual([]);
+  });
+});
+
+describe('no-low-contrast-option-focus in .svelte markup', () => {
+  it('flags role="option" elements with translucent ring-primary/... or focus-visible:ring-2 without focus-visible:ring-ring or focus-ring', () => {
+    const source = [
+      '<div role="option" tabindex="0" class={cn("rounded-xl border", selected && "ring-primary/30")}>Item</div>',
+      '<div role="option" tabindex="0" class="rounded-xl border focus-visible:ring-2 focus-visible:outline-hidden">Item</div>',
+      '<div role="option" tabindex="0" class="rounded-xl border focus-visible:ring-primary/40">Item</div>'
+    ].join('\n');
+
+    const problems = checkSvelteMarkup('OptionList.svelte', source);
+    expect(problems.map((p) => p.split(': ').slice(0, 2).join(': '))).toEqual([
+      'OptionList.svelte:1:1: local(no-low-contrast-option-focus)',
+      'OptionList.svelte:2:1: local(no-low-contrast-option-focus)',
+      'OptionList.svelte:3:1: local(no-low-contrast-option-focus)'
+    ]);
+    expect(problems.every((p) => p.includes('focus-ring'))).toBe(true);
+  });
+
+  it('allows role="option" elements using focus-ring or focus-visible:ring-2 with focus-visible:ring-ring', () => {
+    const source = [
+      '<div role="option" tabindex="0" class={cn("focus-ring rounded-xl border", selected ? "border-primary" : "border-control-border")}>Item</div>',
+      '<div role="option" tabindex="0" class="rounded-xl border focus-visible:ring-2 focus-visible:ring-ring">Item</div>',
+      '<div role="option" tabindex="0" class="focus-ring-inset rounded-xl border">Item</div>'
+    ].join('\n');
+
+    expect(checkSvelteMarkup('ValidOptions.svelte', source)).toEqual([]);
+  });
+});
+
+describe('no-dynamic-aria-label-with-pressed in .svelte markup', () => {
+  it('flags buttons combining aria-pressed with a dynamic aria-label expression', () => {
+    const source = [
+      '<Button aria-label={repeatLabel} aria-pressed={repeatOn}>Repeat</Button>',
+      '<Button aria-label={playing ? `Pause ${title}` : `Play ${title}`} aria-pressed={playing}>Play</Button>',
+      '<button type="button" aria-pressed={active} aria-label="Preview {title}">Preview</button>',
+      '<div role="button" aria-pressed={on} aria-label={modeLabel}>Mode</div>'
+    ].join('\n');
+
+    const problems = checkSvelteMarkup('ToggleLabels.svelte', source);
+    expect(problems.map((p) => p.split(': ').slice(0, 2).join(': '))).toEqual([
+      'ToggleLabels.svelte:1:9: local(no-dynamic-aria-label-with-pressed)',
+      'ToggleLabels.svelte:2:9: local(no-dynamic-aria-label-with-pressed)',
+      'ToggleLabels.svelte:3:45: local(no-dynamic-aria-label-with-pressed)',
+      'ToggleLabels.svelte:4:38: local(no-dynamic-aria-label-with-pressed)'
+    ]);
+    expect(problems.every((p) => p.includes('SC 4.1.2'))).toBe(true);
+  });
+
+  it('allows static aria-label with aria-pressed, dynamic aria-label without aria-pressed, and documented escape-hatch comments', () => {
+    const source = [
+      '<Button aria-label="Shuffle" aria-pressed={shuffleOn}>Shuffle</Button>',
+      "<Button aria-label={'Favourite'} aria-pressed={liked}>Favourite</Button>",
+      '<Button aria-label={repeatLabel}>Repeat</Button>',
+      '<Button aria-label={accessibleLabel}>Preview</Button>',
+      '<button type="button" aria-pressed={muted}>Mute</button>',
+      '<!-- oxlint-disable-next-line local/no-dynamic-aria-label-with-pressed -- column sort header keeps static prefix -->',
+      '<button type="button" aria-pressed={sorted} aria-label={sortLabel}>Duration</button>',
+      '<!-- eslint-disable-next-line local/no-dynamic-aria-label-with-pressed -- unavailability suffix only -->',
+      '<Button aria-pressed={visible} aria-label={lyricsLabel}>Lyrics</Button>'
+    ].join('\n');
+
+    expect(checkSvelteMarkup('ValidToggles.svelte', source)).toEqual([]);
+  });
+});
+
+describe('no-positive-tabindex in .svelte markup', () => {
+  it('flags positive tabindex literals in markup (WCAG 2.2 Failure F44)', () => {
+    const source = [
+      '<button type="button" tabindex="1">First</button>',
+      '<div tabindex={2}>Second</div>',
+      '<Button tabindex="10">Third</Button>',
+      '<div tabindex="0">Natural order</div>',
+      '<h2 tabindex="-1">Programmatic focus anchor</h2>',
+      '<input tabindex={-1} />'
+    ].join('\n');
+
+    const problems = checkSvelteMarkup('FocusOrder.svelte', source);
+    expect(problems.map((p) => p.split(': ').slice(0, 2).join(': '))).toEqual([
+      'FocusOrder.svelte:1:23: local(no-positive-tabindex)',
+      'FocusOrder.svelte:2:6: local(no-positive-tabindex)',
+      'FocusOrder.svelte:3:9: local(no-positive-tabindex)'
+    ]);
+    expect(problems.every((p) => p.includes('F44'))).toBe(true);
   });
 });

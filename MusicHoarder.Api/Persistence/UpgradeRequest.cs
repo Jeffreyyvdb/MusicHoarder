@@ -32,6 +32,19 @@ public enum UpgradeTrigger
     Auto = 1,
 }
 
+/// <summary>What the replacement must be. The numbers are the DB contract.</summary>
+public enum UpgradeGoal
+{
+    /// <summary>The same recording in strictly better audio quality.</summary>
+    BetterQuality = 0,
+
+    /// <summary>
+    /// The explicit original of a song found to be a clean edit, in a codec tier at least as good. The
+    /// download is checked against the explicit preview before it may replace anything.
+    /// </summary>
+    ExplicitEdition = 1,
+}
+
 /// <summary>
 /// One manual "find a better copy of this track on Soulseek" request. The explicit
 /// <see cref="SongId"/> ↔ <see cref="DownloadedFilePath"/> link is the whole point: a downloaded
@@ -54,6 +67,8 @@ public class UpgradeRequest
 
     /// <summary>Whether this request was queued manually or by the automatic upgrade sweep.</summary>
     public UpgradeTrigger Trigger { get; set; } = UpgradeTrigger.Manual;
+
+    public UpgradeGoal Goal { get; set; } = UpgradeGoal.BetterQuality;
 
     /// <summary>Normalized path of the downloaded candidate in the download staging dir.</summary>
     public string? DownloadedFilePath { get; set; }

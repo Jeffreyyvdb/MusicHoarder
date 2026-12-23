@@ -43,40 +43,20 @@ public class ChatPushServiceTests
     }
 
     [Fact]
-    public async Task An_unread_message_reaches_the_recipients_iphone_app_with_their_unread_total()
+    public async Task A_message_never_reaches_the_iphone_app_which_has_no_chats()
     {
         var (options, conversationId) = await SeedConversationAsync();
         await AddDeviceAsync(options, AliceId, TestPush.Token('a'));
-        await AddDeviceAsync(options, TestUsers.OwnerId, TestPush.Token('b'));
+        await AddSubscriptionAsync(options, AliceId, "https://fcm.googleapis.com/fcm/send/laptop");
         await SendAsync(options, conversationId, "First");
         var messageId = await SendAsync(options, conversationId, "Second");
+        var web = new RecordingWebSender();
         var apns = new RecordingApnsSender();
 
-        await Service(options, new RecordingWebSender(), apns).DeliverAsync(messageId, CancellationToken.None);
+        await Service(options, web, apns).DeliverAsync(messageId, CancellationToken.None);
 
-        var sent = Assert.Single(apns.Sent);
-        Assert.Equal(TestPush.Token('a'), sent.Token);
-        Assert.Equal("Owner (2)", sent.Notification.Title);
-        Assert.Equal("Second", sent.Notification.Body);
-        Assert.Equal($"/chats/{conversationId}", sent.Notification.Url);
-        Assert.Equal($"chat-{conversationId:N}", sent.Notification.Tag);
-        Assert.Equal(AliceId, sent.Notification.UserId);
-        Assert.Equal(2, sent.Notification.Badge);
-        Assert.True(sent.Notification.Urgent);
-    }
-
-    [Fact]
-    public async Task A_message_read_before_it_was_due_does_not_reach_the_app_either()
-    {
-        var (options, conversationId) = await SeedConversationAsync();
-        await AddDeviceAsync(options, AliceId, TestPush.Token('a'));
-        var messageId = await SendAsync(options, conversationId, "hello");
-        await using (var db = TestChat.Db(options))
-            await TestChat.Service(db).MarkReadAsync(Alice, conversationId, CancellationToken.None);
-        var apns = new RecordingApnsSender();
-
-        await Service(options, new RecordingWebSender(), apns).DeliverAsync(messageId, CancellationToken.None);
-
+        var payload = Assert.IsType<WebPushPayload>(Assert.Single(web.Sent).Message.Payload);
+        Assert.Equal(("Owner (2)", 2), (payload.Title, payload.Badge));
         Assert.Empty(apns.Sent);
     }
 

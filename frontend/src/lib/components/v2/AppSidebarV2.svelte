@@ -592,13 +592,15 @@
                   trailing: pipelinePulse
                 })}
 
-                {@render navLink({
-                  href: '/add',
-                  active: addActive,
-                  Icon: Download,
-                  label: 'Add & Sources',
-                  density: 'sub'
-                })}
+                {#if canDiscover}
+                  {@render navLink({
+                    href: '/add',
+                    active: addActive,
+                    Icon: Download,
+                    label: 'Add & Sources',
+                    density: 'sub'
+                  })}
+                {/if}
 
                 {@render navLink({
                   href: '/manage',

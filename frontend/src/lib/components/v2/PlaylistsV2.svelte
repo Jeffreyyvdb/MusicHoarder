@@ -20,6 +20,7 @@
   import { offlineStore } from '#lib/stores/offline.svelte.ts';
   import { playlistsStore } from '#lib/stores/playlists.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
+  import { offersMusicSources } from '#lib/native/ios-limits.ts';
 
   // Listen → Playlists: the ones made here first, then the ones that follow a playlist collected
   // from Spotify, Deezer or YouTube (under Add). Cards like the Albums grid; a card opens the
@@ -180,7 +181,7 @@
         icon={ListVideo}
         title="No playlists yet"
         hint={online
-          ? 'Make one here, import an .m3u or .m3u8 file, or pick Add to playlist… from any track’s ⋯ menu. Spotify, Deezer and YouTube playlists you collect under Add show up here too.'
+          ? `Make one here, import an .m3u or .m3u8 file, or pick Add to playlist… from any track’s ⋯ menu.${offersMusicSources() ? ' Spotify, Deezer and YouTube playlists you collect under Add show up here too.' : ''}`
           : 'Creating or importing playlists requires a connection.'}
         action={{
           label: 'New Playlist',

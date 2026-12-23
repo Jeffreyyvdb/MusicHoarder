@@ -122,9 +122,11 @@ public class UpgradeMergeService(
                     target.Id, ok);
         }
 
+        // An explicit original only has to match the tier: the worker proved it explicit before ingest.
+        var isExplicitSwap = request.Goal == UpgradeGoal.ExplicitEdition;
         var provisionalScore = AudioQuality.Score(provisional);
         var targetScore = AudioQuality.Score(target);
-        if (provisionalScore <= targetScore
+        if ((!isExplicitSwap && provisionalScore <= targetScore)
             || AudioQuality.TierFor(provisional.Extension) < AudioQuality.TierFor(target.Extension))
         {
             await AbortMergeAsync(request, provisional, downloadedPath,
@@ -182,6 +184,10 @@ public class UpgradeMergeService(
                 musicVideo.SyncSource = MusicVideoSyncSource.Unaligned;
                 musicVideo.SyncConfidence = null;
             }
+            // The verdict was about the file that is going away; the next check writes the new file's.
+            if (isExplicitSwap)
+                db.CleanEditChecks.RemoveRange(await db.CleanEditChecks
+                    .IgnoreQueryFilters().Where(c => c.SongId == target.Id).ToListAsync(ct));
             await WishlistDownloadProcessor.FollowMovedSongAsync(db, target, oldSourcePath, ct);
             request.MarkTerminal(UpgradeRequestStatus.Completed);
             await db.SaveChangesAsync(ct);
@@ -287,15 +293,7 @@ public class UpgradeMergeService(
     /// </summary>
     private async Task DeleteOldSourceFileAsync(string sourcePath, int songId, CancellationToken ct)
     {
-        var managedRoots = new[]
-        {
-            enricherOptions.Value.DownloadDirectory,
-            slskdOptions.CurrentValue.DownloadsDirectory,
-        };
-        var normalized = sourcePath.Replace('\\', '/');
-        var isManaged = managedRoots.Any(root => !string.IsNullOrWhiteSpace(root)
-            && normalized.StartsWith(root.Replace('\\', '/').TrimEnd('/') + "/", StringComparison.Ordinal));
-        if (!isManaged)
+        if (!ManagedSourceFiles.Contains(sourcePath, enricherOptions.Value, slskdOptions.CurrentValue))
         {
             logger.LogInformation(
                 "Old source file left in place (read-only source library): {Path} — it will re-index as a new row",

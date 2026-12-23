@@ -247,6 +247,40 @@ public class SlskdDownloadProviderTests : IDisposable
             e.Level == LogLevel.Warning && e.Message.Contains("slskd upgrade search failed"));
     }
 
+    [Fact]
+    public async Task DownloadBetterAsync_ForACleanEdit_SkipsLabelledCleanFilesAndMovesOnWhenACopyIsTurnedDown()
+    {
+        const string labelledClean = @"music\Album (Clean)\Song (Clean).flac";
+        const string unlabelled = @"music\Album\Song.flac";
+        const string labelledExplicit = @"music\Album [Explicit]\Song.flac";
+        var client = new FakeSlskdClient();
+        client.SearchResponsesByQuery[SlskdDownloadProvider.BuildSearchQuery("Artist", "Song")] =
+        [
+            Response("peer-clean", RemoteFile(labelledClean, 3_000, 1_411)),
+            Response("peer-plain", RemoteFile(unlabelled, 2_000, 1_000)),
+            Response("peer-explicit", RemoteFile(labelledExplicit, 1_000, 700)),
+        ];
+        client.OnEnqueue = (_, filename, size) =>
+        {
+            WriteCompletedFile(filename, size);
+            return true;
+        };
+        var provider = CreateProvider(client, ConfiguredOptions());
+        var checkedFiles = new List<string>();
+        var floor = new UpgradeFloor(AudioCodecTier.Lossless, AudioQuality.Score(".flac", 1_200), 200_000,
+            (path, _) =>
+            {
+                checkedFiles.Add(path);
+                return Task.FromResult(checkedFiles.Count == 1 ? "also clean" : null);
+            });
+
+        var result = await provider.DownloadBetterAsync(Request(), floor, CancellationToken.None);
+
+        Assert.Equal(["peer-explicit", "peer-plain"], client.EnqueuedPeers);
+        Assert.True(result.Success);
+        Assert.Equal(checkedFiles[1], result.FilePath);
+    }
+
     private SlskdDownloadProvider CreateProvider(
         FakeSlskdClient client,
         SlskdOptions options,

@@ -24,6 +24,11 @@
     createPipelineErrorsController,
     type EditableErrorItem
   } from './pipeline-errors-controller.ts';
+  import {
+    MAIN_CONTENT_SELECTOR,
+    captureFocusHandoff,
+    captureListRemovalHandoff
+  } from '#lib/focus-handoff.ts';
 
   type Props = {
     initialData?: StuckItemsResponse;
@@ -94,6 +99,14 @@
     toast
   });
 
+  let retryAllBtn = $state<HTMLButtonElement | HTMLAnchorElement | null>(null);
+  let rebuildAllBtn = $state<HTMLButtonElement | HTMLAnchorElement | null>(null);
+  let failedSectionEl = $state<HTMLDivElement | null>(null);
+  let quarantinedSectionEl = $state<HTMLDivElement | null>(null);
+  let failedListEl = $state<HTMLUListElement | null>(null);
+  let quarantinedListEl = $state<HTMLUListElement | null>(null);
+  let emptyStateEl = $state<HTMLDivElement | null>(null);
+
   const totalCount = $derived(failedEnrichment.length + quarantined.length);
   const metaText = $derived.by(() => {
     if (loading) return 'Loading pipeline errors…';
@@ -109,6 +122,73 @@
       void controller.load();
     }
   });
+
+  function failedEmptyFallbacks() {
+    return [
+      () => quarantinedListEl?.querySelector<HTMLElement>('[data-quarantined-rebuild]'),
+      () => quarantinedSectionEl?.querySelector<HTMLElement>('h2'),
+      () => emptyStateEl,
+      () => document.querySelector<HTMLElement>(MAIN_CONTENT_SELECTOR)
+    ];
+  }
+
+  function quarantinedEmptyFallbacks() {
+    return [
+      () => failedListEl?.querySelector<HTMLElement>('[data-failed-retry]'),
+      () => failedSectionEl?.querySelector<HTMLElement>('h2'),
+      () => emptyStateEl,
+      () => document.querySelector<HTMLElement>(MAIN_CONTENT_SELECTOR)
+    ];
+  }
+
+  async function handleRetrySingle(item: FailedEnrichmentItem) {
+    if (busyFailedIds.has(item.id) || retryingAll) return;
+    const keys = failedEnrichment.map((x) => x.id);
+    const removedIndex = keys.indexOf(item.id);
+    const handoff = captureListRemovalHandoff({
+      containers: failedListEl,
+      keys,
+      removedIndex,
+      resolveItem: (id) => failedListEl?.querySelector<HTMLElement>(`[data-failed-retry="${id}"]`),
+      fallbacks: failedEmptyFallbacks()
+    });
+    await controller.handleRetrySingle(item);
+    if (!failedEnrichment.some((x) => x.id === item.id)) void handoff.complete();
+  }
+
+  async function handleRetryAllFailed() {
+    if (loading || retryingAll || failedEnrichment.length === 0) return;
+    const handoff = captureFocusHandoff([retryAllBtn, failedListEl]);
+    await controller.handleRetryAllFailed();
+    if (failedEnrichment.length === 0) {
+      void handoff.moveAfterTick(failedEmptyFallbacks());
+    }
+  }
+
+  async function handleRebuildSingle(item: QuarantinedBuildItem) {
+    if (busyQuarantinedIds.has(item.id) || rebuildingAll) return;
+    const keys = quarantined.map((x) => x.id);
+    const removedIndex = keys.indexOf(item.id);
+    const handoff = captureListRemovalHandoff({
+      containers: quarantinedListEl,
+      keys,
+      removedIndex,
+      resolveItem: (id) =>
+        quarantinedListEl?.querySelector<HTMLElement>(`[data-quarantined-rebuild="${id}"]`),
+      fallbacks: quarantinedEmptyFallbacks()
+    });
+    await controller.handleRebuildSingle(item);
+    if (!quarantined.some((x) => x.id === item.id)) void handoff.complete();
+  }
+
+  async function handleRebuildAllQuarantined() {
+    if (loading || rebuildingAll || quarantined.length === 0) return;
+    const handoff = captureFocusHandoff([rebuildAllBtn, quarantinedListEl]);
+    await controller.handleRebuildAllQuarantined();
+    if (quarantined.length === 0) {
+      void handoff.moveAfterTick(quarantinedEmptyFallbacks());
+    }
+  }
 
   function formatQuarantinedError(item: QuarantinedBuildItem): string {
     const attempts =
@@ -147,10 +227,12 @@
     >
       {#snippet actions()}
         <Button
+          bind:ref={retryAllBtn}
           variant="gray"
           class="rounded-full"
-          onclick={() => controller.handleRetryAllFailed()}
-          disabled={loading || retryingAll || failedEnrichment.length === 0}
+          onclick={handleRetryAllFailed}
+          busy={retryingAll}
+          disabled={loading || failedEnrichment.length === 0}
         >
           {#if retryingAll}
             <Loader2 class="size-4 animate-spin" aria-hidden="true" />
@@ -160,10 +242,12 @@
           <span>Retry all failed</span>
         </Button>
         <Button
+          bind:ref={rebuildAllBtn}
           variant="default"
           class="rounded-full"
-          onclick={() => controller.handleRebuildAllQuarantined()}
-          disabled={loading || rebuildingAll || quarantined.length === 0}
+          onclick={handleRebuildAllQuarantined}
+          busy={rebuildingAll}
+          disabled={loading || quarantined.length === 0}
         >
           {#if rebuildingAll}
             <Loader2 class="size-4 animate-spin" aria-hidden="true" />
@@ -200,18 +284,22 @@
           </GroupedList.Section>
         </SkeletonRegion>
       {:else if totalCount === 0}
-        <EmptyState
-          icon={CheckCircle2}
-          title="No pipeline errors"
-          hint="Every track in your library enriched and built without errors."
-        />
+        <div bind:this={emptyStateEl} tabindex="-1" class="outline-hidden">
+          <EmptyState
+            icon={CheckCircle2}
+            title="No pipeline errors"
+            hint="Every track in your library enriched and built without errors."
+          />
+        </div>
       {:else}
         {#if failedEnrichment.length > 0}
           <GroupedList.Section
+            bind:ref={failedSectionEl}
             headingLevel={2}
+            headerTabIndex={-1}
             header="Failed enrichment ({failedEnrichment.length})"
           >
-            <ul class="divide-separator divide-y">
+            <ul bind:this={failedListEl} class="divide-separator divide-y">
               {#each failedEnrichment as item (item.id)}
                 {@const busy = busyFailedIds.has(item.id)}
                 <li class="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3.5 sm:flex-nowrap">
@@ -248,8 +336,10 @@
                     <Button
                       variant="bordered"
                       size="sm"
-                      disabled={busy || retryingAll}
-                      onclick={() => controller.handleRetrySingle(item)}
+                      data-failed-retry={item.id}
+                      {busy}
+                      disabled={retryingAll}
+                      onclick={() => handleRetrySingle(item)}
                     >
                       {#if busy}
                         <Loader2 class="size-3.5 animate-spin" aria-hidden="true" />
@@ -264,8 +354,13 @@
         {/if}
 
         {#if quarantined.length > 0}
-          <GroupedList.Section headingLevel={2} header="Quarantined builds ({quarantined.length})">
-            <ul class="divide-separator divide-y">
+          <GroupedList.Section
+            bind:ref={quarantinedSectionEl}
+            headingLevel={2}
+            headerTabIndex={-1}
+            header="Quarantined builds ({quarantined.length})"
+          >
+            <ul bind:this={quarantinedListEl} class="divide-separator divide-y">
               {#each quarantined as item (item.id)}
                 {@const busy = busyQuarantinedIds.has(item.id)}
                 <li class="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3.5 sm:flex-nowrap">
@@ -302,8 +397,10 @@
                     <Button
                       variant="bordered"
                       size="sm"
-                      disabled={busy || rebuildingAll}
-                      onclick={() => controller.handleRebuildSingle(item)}
+                      data-quarantined-rebuild={item.id}
+                      {busy}
+                      disabled={rebuildingAll}
+                      onclick={() => handleRebuildSingle(item)}
                     >
                       {#if busy}
                         <Loader2 class="size-3.5 animate-spin" aria-hidden="true" />

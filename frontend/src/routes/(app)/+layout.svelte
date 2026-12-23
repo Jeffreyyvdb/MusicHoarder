@@ -32,13 +32,15 @@
   import { canTogglePlaybackWithSpace } from '#lib/keyboard.ts';
   import { can, canRequestMusic, isAdmin, isDemo } from '#lib/auth/capabilities.ts';
   import { createSessionWatch, SESSION_DEPENDENCY } from '#lib/auth/session-watch.ts';
-  import { fetchCurrentUser, fetchSettings } from '#lib/api-client.ts';
+  import { fetchCurrentUser } from '#lib/api/auth.ts';
+  import { fetchSettings } from '#lib/api/settings.ts';
   import { shouldAskAboutAutoSync } from '#lib/lyrics/auto-sync-choice.ts';
   import { findModelContext } from '#lib/webmcp/model-context.ts';
   import { setLoopingContext } from '#lib/looping.svelte.ts';
   import { isInstalledApp } from '#lib/hooks/viewport-insets.svelte.ts';
   import { nativePlatform } from '#lib/native/shell.ts';
   import { canOpenOfflineDownloads, openOfflineDownloads } from '#lib/native/downloads.ts';
+  import { offersChats } from '#lib/native/ios-limits.ts';
   import { onPushOpened } from '#lib/native/push.ts';
   import { watchNativeSkips } from '#lib/native/skips.ts';
   import { startSkipOutbox } from '#lib/skip-outbox.ts';
@@ -322,17 +324,18 @@
 
   // Chat: the account's conversations over the chat stream (the Chats badge, the list), and this
   // device's notification registration kept current when the account turned notifications on.
-  // Neither runs for the demo account (chat is off for it).
+  // Neither runs for the demo account (chat is off for it), and the iOS app has no Chats.
   $effect(() => {
     const user = page.data.user;
     if (offlineStore.active) return;
-    chatStore.start(user);
+    if (offersChats()) chatStore.start(user);
     void syncPush(isDemo(user) ? null : user?.id);
   });
   $effect(() => () => chatStore.stop());
   // The installed app's icon carries the unread count, like any messaging app's.
   $effect(() => {
-    if (chatStore.loaded) setAppBadge(chatStore.unreadTotal);
+    if (!offersChats()) setAppBadge(0);
+    else if (chatStore.loaded) setAppBadge(chatStore.unreadTotal);
   });
 
   // A notification tapped while the app is open: the service worker asks this page to go there,
@@ -367,6 +370,7 @@
   // stored share as it opens, so this never pulls anyone back to it.
   $effect(() => {
     untrack(() => {
+      if (!offersChats()) return;
       const pending = readPendingShare();
       if (pending && !page.url.pathname.startsWith('/chats/share'))
         void goto(`/chats/share?${toSearchParams(pending)}`);

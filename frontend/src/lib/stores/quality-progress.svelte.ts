@@ -10,7 +10,7 @@
  * - Visibility-return catch-ups respect the active interval as a minimum cooldown so rapid tab
  *   switches never fire back-to-back requests.
  */
-import { fetchQualityProgress, type QualityProgress } from '#lib/api-client.ts';
+import { fetchQualityProgress, type QualityProgress } from '#lib/api/overview.ts';
 import { poll } from '#lib/poll.ts';
 
 /** How often a `slowWhenDisabled` subscriber asks while AI grading is off. */

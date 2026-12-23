@@ -1,9 +1,14 @@
+<script lang="ts" module>
+  export type { TrackEditInitial } from './edit-track-sheet-state.ts';
+</script>
+
 <script lang="ts">
   import { untrack } from 'svelte';
   import { Dialog as DialogPrimitive } from 'bits-ui';
   import { Loader2, Upload, X } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
   import { holdAppInert } from '#lib/actions/inert-app.ts';
+  import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { Input } from '#lib/components/ui/input/index.ts';
   import { Label } from '#lib/components/ui/label/index.ts';
@@ -22,6 +27,19 @@
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { mediaAppearance } from '#lib/hardware/hardware-mode.svelte.ts';
   import { cn } from '#lib/utils.ts';
+  import {
+    NumericTagError,
+    buildUpdateMetadataPayload,
+    createEmptyTagValues,
+    formatTrackSubtitle,
+    hasUnsavedTagChanges,
+    mergeHydratedDetail,
+    seedTrackSnapshot,
+    type NumericTagFlags,
+    type TagField,
+    type TagValues,
+    type TrackEditInitial
+  } from './edit-track-sheet-state.ts';
 
   const MAX_COVER_BYTES = 10 * 1024 * 1024;
   const ACCEPTED_MIME_TYPES = new Set([
@@ -31,19 +49,6 @@
     'image/gif',
     'image/bmp'
   ]);
-
-  export type TrackEditInitial = {
-    title?: string | null;
-    artist?: string | null;
-    albumArtist?: string | null;
-    album?: string | null;
-    year?: number | null;
-    trackNumber?: number | null;
-    discNumber?: number | null;
-    genre?: string | null;
-    destinationPath?: string | null;
-    fileName?: string;
-  };
 
   type Props = {
     open?: boolean;
@@ -60,16 +65,23 @@
   let { open = $bindable(false), songId, initial, nested = false, onsaved }: Props = $props();
 
   const uid = $props.id();
-  const storeSong = $derived(songsStore.songsById.get(songId) ?? null);
 
-  let title = $state('');
-  let artist = $state('');
-  let albumArtist = $state('');
-  let album = $state('');
-  let year = $state('');
-  let trackNumber = $state('');
-  let discNumber = $state('');
-  let genre = $state('');
+  let activeSongId = $state<number | null>(null);
+  const effectiveSongId = $derived(activeSongId ?? songId);
+  const activeStoreSong = $derived(songsStore.songsById.get(effectiveSongId) ?? null);
+
+  let values = $state<TagValues>(createEmptyTagValues());
+  let baseline = $state<TagValues>(createEmptyTagValues());
+  let hadNumericValue = $state<NumericTagFlags>({
+    year: false,
+    trackNumber: false,
+    discNumber: false
+  });
+  let dirtyFields = new Set<TagField>();
+
+  let snapshotTitle = $state('');
+  let snapshotArtist = $state('');
+  let snapshotFileName = $state('');
   let hasDestination = $state(true);
 
   type NumericField = 'year' | 'trackNumber' | 'discNumber';
@@ -88,82 +100,93 @@
   let yearInputEl = $state<HTMLInputElement | null>(null);
   let trackNumberInputEl = $state<HTMLInputElement | null>(null);
   let discNumberInputEl = $state<HTMLInputElement | null>(null);
+  let formEl = $state<HTMLFormElement | null>(null);
+  let confirmDiscardOpen = $state(false);
+  let discardingChanges = false;
+  let lastFocusedFormEl: HTMLElement | null = null;
+  let wasOpen = false;
   let hydrateSeq = 0;
 
   $effect(() => (open ? holdAppInert() : undefined));
 
+  const hasUnsavedChanges = $derived(hasUnsavedTagChanges(values, baseline));
+  const trackSubtitle = $derived(
+    formatTrackSubtitle(snapshotTitle, snapshotArtist, snapshotFileName)
+  );
+  const discardTrackName = $derived(snapshotTitle.trim() || snapshotFileName.trim());
+
   const coverUrl = $derived.by(() => {
     if (uploadedCoverVersion != null) {
-      return getSongCoverUrl(songId, undefined, uploadedCoverVersion);
+      return getSongCoverUrl(effectiveSongId, undefined, uploadedCoverVersion);
     }
-    if (storeSong != null) {
-      return coverUrlForSong(storeSong);
+    if (activeStoreSong != null) {
+      return coverUrlForSong(activeStoreSong);
     }
-    return getSongCoverUrl(songId);
+    return getSongCoverUrl(effectiveSongId);
   });
 
-  function seedFromKnown() {
-    const s = storeSong;
-    title = (s?.title ?? initial?.title ?? '').trim();
-    artist = (s?.artist ?? initial?.artist ?? '').trim();
-    albumArtist = (s?.albumArtist ?? initial?.albumArtist ?? '').trim();
-    album = (s?.album ?? initial?.album ?? '').trim();
-    const y = s?.year ?? initial?.year;
-    year = y != null ? String(y) : '';
-    const tn = s?.trackNumber ?? initial?.trackNumber;
-    trackNumber = tn != null ? String(tn) : '';
-    const dn = initial?.discNumber;
-    discNumber = dn != null ? String(dn) : '';
-    genre = (s?.genre ?? initial?.genre ?? '').trim();
-    hasDestination = Boolean(s?.destinationPath ?? initial?.destinationPath);
+  function markDirty(field: TagField) {
+    dirtyFields.add(field);
   }
 
   $effect(() => {
-    if (!open) return;
-    const id = songId;
+    if (!open) {
+      wasOpen = false;
+      hydrateSeq += 1;
+      confirmDiscardOpen = false;
+      discardingChanges = false;
+      return;
+    }
+    if (wasOpen) return;
+    wasOpen = true;
+
+    const snapshot = untrack(() => {
+      const id = songId;
+      const store = songsStore.songsById.get(id) ?? null;
+      return seedTrackSnapshot(id, store, initial);
+    });
+
+    activeSongId = snapshot.songId;
+    values = snapshot.values;
+    baseline = snapshot.baseline;
+    hadNumericValue = snapshot.hadNumericValue;
+    dirtyFields = new Set();
+    snapshotTitle = snapshot.snapshotTitle;
+    snapshotArtist = snapshot.snapshotArtist;
+    snapshotFileName = snapshot.snapshotFileName;
+    hasDestination = snapshot.hasDestination;
     coverError = null;
     formError = null;
     uploadedCoverVersion = null;
     dragActive = false;
-    untrack(() => seedFromKnown());
+    confirmDiscardOpen = false;
+    discardingChanges = false;
+    lastFocusedFormEl = null;
 
     const seq = ++hydrateSeq;
-    void fetchEnrichmentDetail(id)
+    void fetchEnrichmentDetail(snapshot.songId)
       .then((detail) => {
         if (seq !== hydrateSeq || !open) return;
-        const cur = detail.current;
-        if (cur != null) {
-          title = (cur.title ?? title).trim();
-          artist = (cur.artist ?? artist).trim();
-          albumArtist = (cur.albumArtist ?? albumArtist).trim();
-          album = (cur.album ?? album).trim();
-          if (cur.year != null) year = String(cur.year);
-          if (cur.trackNumber != null) trackNumber = String(cur.trackNumber);
-          if (cur.discNumber != null) discNumber = String(cur.discNumber);
-          if (cur.genre != null) genre = cur.genre.trim();
-        }
-        hasDestination = Boolean(detail.destinationPath ?? storeSong?.destinationPath);
+        const merged = mergeHydratedDetail(
+          values,
+          baseline,
+          dirtyFields,
+          hadNumericValue,
+          detail,
+          snapshotTitle,
+          snapshotArtist
+        );
+        values = merged.values;
+        baseline = merged.baseline;
+        hadNumericValue = merged.hadNumericValue;
+        snapshotTitle = merged.snapshotTitle;
+        snapshotArtist = merged.snapshotArtist;
+        hasDestination = Boolean(detail.destinationPath ?? activeStoreSong?.destinationPath);
       })
       .catch(() => {
         // Store / initial values remain editable even if detail fetch fails.
       });
   });
-
-  function parseOptionalPositiveInt(
-    raw: string,
-    label: string
-  ): { ok: true; value: number | undefined } | { ok: false; message: string } {
-    const trimmed = raw.trim();
-    if (!trimmed) return { ok: true, value: undefined };
-    if (!/^\d+$/.test(trimmed)) {
-      return { ok: false, message: `${label} must be a positive whole number.` };
-    }
-    const parsed = Number.parseInt(trimmed, 10);
-    if (!Number.isFinite(parsed) || parsed <= 0) {
-      return { ok: false, message: `${label} must be a positive whole number.` };
-    }
-    return { ok: true, value: parsed };
-  }
 
   function focusNumericField(field: NumericField) {
     const inputByField: Record<NumericField, HTMLInputElement | null> = {
@@ -180,53 +203,98 @@
     }
   }
 
+  function requestClose() {
+    if (saving) return;
+    if (hasUnsavedChanges) {
+      confirmDiscardOpen = true;
+      return;
+    }
+    open = false;
+  }
+
+  function handleDialogOpenChange(nextOpen: boolean) {
+    if (nextOpen) {
+      open = true;
+      return;
+    }
+    requestClose();
+  }
+
+  function handleInteractOutside(event: PointerEvent) {
+    if (confirmDiscardOpen) {
+      event.preventDefault();
+      return;
+    }
+    keepOpenForToasts(event);
+    if (!event.defaultPrevented && (saving || hasUnsavedChanges)) {
+      event.preventDefault();
+      requestClose();
+    }
+  }
+
+  function handleEscapeKeydown(event: KeyboardEvent) {
+    if (confirmDiscardOpen) {
+      event.preventDefault();
+      return;
+    }
+    if (saving || hasUnsavedChanges) {
+      event.preventDefault();
+      requestClose();
+    }
+  }
+
+  function handleConfirmDiscard() {
+    discardingChanges = true;
+    confirmDiscardOpen = false;
+    open = false;
+  }
+
+  function handleFormFocusIn(event: FocusEvent) {
+    if (event.target instanceof HTMLElement) {
+      lastFocusedFormEl = event.target;
+    }
+  }
+
+  function handleDiscardAlertCloseAutoFocus(event: Event) {
+    if (discardingChanges) return;
+    event.preventDefault();
+    const target =
+      lastFocusedFormEl && formEl?.contains(lastFocusedFormEl)
+        ? lastFocusedFormEl
+        : (formEl?.querySelector<HTMLElement>('input:not(:disabled)') ?? null);
+    target?.focus();
+  }
+
   async function handleSave(event: SubmitEvent) {
     event.preventDefault();
     if (saving || uploadingCover) return;
     formError = null;
 
-    const parsedYear = parseOptionalPositiveInt(year, 'Year');
-    if (!parsedYear.ok) {
-      formError = { field: 'year', message: parsedYear.message };
-      focusNumericField('year');
+    let payload: UpdateSongMetadataRequest;
+    try {
+      payload = buildUpdateMetadataPayload(values, hadNumericValue);
+    } catch (err) {
+      const field = err instanceof NumericTagError ? err.field : null;
+      formError = {
+        field,
+        message: err instanceof Error ? err.message : 'Check the highlighted fields.'
+      };
+      if (field) focusNumericField(field);
       return;
     }
 
-    const parsedTrackNumber = parseOptionalPositiveInt(trackNumber, 'Track #');
-    if (!parsedTrackNumber.ok) {
-      formError = { field: 'trackNumber', message: parsedTrackNumber.message };
-      focusNumericField('trackNumber');
-      return;
-    }
-
-    const parsedDiscNumber = parseOptionalPositiveInt(discNumber, 'Disc #');
-    if (!parsedDiscNumber.ok) {
-      formError = { field: 'discNumber', message: parsedDiscNumber.message };
-      focusNumericField('discNumber');
-      return;
-    }
-
-    const payload: UpdateSongMetadataRequest = {
-      title: title.trim(),
-      artist: artist.trim(),
-      albumArtist: albumArtist.trim(),
-      album: album.trim(),
-      year: parsedYear.value,
-      trackNumber: parsedTrackNumber.value,
-      discNumber: parsedDiscNumber.value,
-      genre: genre.trim()
-    };
-
+    const targetSongId = effectiveSongId;
     saving = true;
     try {
-      const updated = await updateSongMetadata(songId, payload);
-      songsStore.applySongPatch(songId, {
+      const updated = await updateSongMetadata(targetSongId, payload);
+      songsStore.applySongPatch(targetSongId, {
         title: updated.title,
         artist: updated.artist,
         albumArtist: updated.albumArtist,
         album: updated.album,
-        year: updated.year,
-        trackNumber: updated.trackNumber,
+        year: updated.year ?? null,
+        trackNumber: updated.trackNumber ?? null,
+        discNumber: updated.discNumber ?? null,
         genre: updated.genre,
         libraryBuildStatus: updated.libraryBuildStatus,
         hasCoverArt: updated.hasCoverArt,
@@ -260,11 +328,12 @@
       return;
     }
 
+    const targetSongId = effectiveSongId;
     uploadingCover = true;
     try {
-      const res = await uploadSongCover(songId, file);
+      const res = await uploadSongCover(targetSongId, file);
       uploadedCoverVersion = res.coverVersion ?? String(Date.now());
-      songsStore.applySongPatch(songId, {
+      songsStore.applySongPatch(targetSongId, {
         hasCoverArt: res.hasCoverArt,
         coverVersion: res.coverVersion
       });
@@ -303,7 +372,7 @@
   }
 </script>
 
-<DialogPrimitive.Root bind:open>
+<DialogPrimitive.Root {open} onOpenChange={handleDialogOpenChange}>
   <DialogPrimitive.Portal>
     <DialogPrimitive.Overlay
       class={cn(
@@ -314,39 +383,56 @@
     <DialogPrimitive.Content
       data-slot="edit-track-drawer"
       data-elevated=""
-      onInteractOutside={keepOpenForToasts}
+      onInteractOutside={handleInteractOutside}
+      onEscapeKeydown={handleEscapeKeydown}
       class={cn(
         'bg-popover text-popover-foreground border-separator data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 fixed inset-x-0 bottom-0 flex max-h-[92svh] w-full flex-col rounded-t-2xl border-t shadow-[0_8px_24px_rgb(0_0_0/0.14)] duration-150 focus-visible:outline-hidden md:inset-y-0 md:right-0 md:left-auto md:max-h-none md:w-[420px] md:rounded-none md:border-t-0 md:border-l',
         nested ? 'z-[70]' : 'z-50',
         nested ? mediaAppearance() : undefined
       )}
     >
-      <div class="border-separator flex shrink-0 items-center justify-between border-b px-6 py-4">
-        <DialogPrimitive.Title class="text-headline text-foreground font-semibold">
-          Edit track
-        </DialogPrimitive.Title>
-        <DialogPrimitive.Close>
-          {#snippet child({ props })}
-            <Button
-              {...props}
-              variant="ghost"
-              size="icon"
-              aria-label="Close drawer"
-              class="text-muted-foreground hover:text-foreground size-8 rounded-lg"
+      <div
+        class="border-separator flex shrink-0 items-start justify-between gap-3 border-b px-6 py-4"
+      >
+        <div class="min-w-0">
+          <DialogPrimitive.Title class="text-headline text-foreground font-semibold">
+            Edit track
+          </DialogPrimitive.Title>
+          {#if trackSubtitle}
+            <p
+              class="text-muted-foreground mt-0.5 truncate text-xs"
+              data-slot="edit-track-subtitle"
             >
-              <X class="size-4" />
-            </Button>
-          {/snippet}
-        </DialogPrimitive.Close>
+              {trackSubtitle}
+            </p>
+          {/if}
+        </div>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label="Close drawer"
+          disabled={saving}
+          onclick={requestClose}
+          class="text-muted-foreground hover:text-foreground -mr-1.5 size-8 shrink-0 rounded-lg"
+        >
+          <X class="size-4" />
+        </Button>
       </div>
 
-      <form id="{uid}-form" onsubmit={handleSave} class="flex min-h-0 flex-1 flex-col">
+      <form
+        bind:this={formEl}
+        id="{uid}-form"
+        onsubmit={handleSave}
+        onfocusin={handleFormFocusIn}
+        class="flex min-h-0 flex-1 flex-col"
+      >
         <div class="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
           <!-- Cover art preview + upload dropzone -->
           <div class="flex items-start gap-4">
             <Cover
-              artist={artist || 'Unknown'}
-              title={album || title || 'Track'}
+              artist={values.artist || 'Unknown'}
+              title={values.album || values.title || 'Track'}
               {coverUrl}
               size={80}
               corner={8}
@@ -414,9 +500,10 @@
               <Input
                 id="{uid}-title"
                 type="text"
-                bind:value={title}
+                bind:value={values.title}
+                oninput={() => markDirty('title')}
                 disabled={saving}
-                class="bg-secondary focus-visible:bg-background h-9 rounded-lg border-transparent"
+                class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
               />
             </div>
 
@@ -430,9 +517,10 @@
               <Input
                 id="{uid}-artist"
                 type="text"
-                bind:value={artist}
+                bind:value={values.artist}
+                oninput={() => markDirty('artist')}
                 disabled={saving}
-                class="bg-secondary focus-visible:bg-background h-9 rounded-lg border-transparent"
+                class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
               />
             </div>
 
@@ -446,9 +534,10 @@
               <Input
                 id="{uid}-album-artist"
                 type="text"
-                bind:value={albumArtist}
+                bind:value={values.albumArtist}
+                oninput={() => markDirty('albumArtist')}
                 disabled={saving}
-                class="bg-secondary focus-visible:bg-background h-9 rounded-lg border-transparent"
+                class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
               />
             </div>
 
@@ -459,9 +548,10 @@
               <Input
                 id="{uid}-album"
                 type="text"
-                bind:value={album}
+                bind:value={values.album}
+                oninput={() => markDirty('album')}
                 disabled={saving}
-                class="bg-secondary focus-visible:bg-background h-9 rounded-lg border-transparent"
+                class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
               />
             </div>
 
@@ -478,12 +568,16 @@
                   id="{uid}-year"
                   type="text"
                   inputmode="numeric"
-                  bind:value={year}
-                  oninput={() => clearFieldError('year')}
+                  placeholder="None"
+                  bind:value={values.year}
+                  oninput={() => {
+                    markDirty('year');
+                    clearFieldError('year');
+                  }}
                   disabled={saving}
                   aria-invalid={formError?.field === 'year' || undefined}
                   aria-describedby={formError?.field === 'year' ? `${uid}-form-error` : undefined}
-                  class="bg-secondary focus-visible:bg-background h-9 rounded-lg border-transparent"
+                  class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
                 />
               </div>
               <div>
@@ -498,14 +592,18 @@
                   id="{uid}-track-number"
                   type="text"
                   inputmode="numeric"
-                  bind:value={trackNumber}
-                  oninput={() => clearFieldError('trackNumber')}
+                  placeholder="None"
+                  bind:value={values.trackNumber}
+                  oninput={() => {
+                    markDirty('trackNumber');
+                    clearFieldError('trackNumber');
+                  }}
                   disabled={saving}
                   aria-invalid={formError?.field === 'trackNumber' || undefined}
                   aria-describedby={formError?.field === 'trackNumber'
                     ? `${uid}-form-error`
                     : undefined}
-                  class="bg-secondary focus-visible:bg-background h-9 rounded-lg border-transparent"
+                  class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
                 />
               </div>
             </div>
@@ -523,14 +621,18 @@
                   id="{uid}-disc-number"
                   type="text"
                   inputmode="numeric"
-                  bind:value={discNumber}
-                  oninput={() => clearFieldError('discNumber')}
+                  placeholder="None"
+                  bind:value={values.discNumber}
+                  oninput={() => {
+                    markDirty('discNumber');
+                    clearFieldError('discNumber');
+                  }}
                   disabled={saving}
                   aria-invalid={formError?.field === 'discNumber' || undefined}
                   aria-describedby={formError?.field === 'discNumber'
                     ? `${uid}-form-error`
                     : undefined}
-                  class="bg-secondary focus-visible:bg-background h-9 rounded-lg border-transparent"
+                  class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
                 />
               </div>
               <div>
@@ -543,9 +645,10 @@
                 <Input
                   id="{uid}-genre"
                   type="text"
-                  bind:value={genre}
+                  bind:value={values.genre}
+                  oninput={() => markDirty('genre')}
                   disabled={saving}
-                  class="bg-secondary focus-visible:bg-background h-9 rounded-lg border-transparent"
+                  class="bg-secondary focus-visible:bg-background h-9 rounded-lg"
                 />
               </div>
             </div>
@@ -568,7 +671,7 @@
           <Button
             type="button"
             variant="secondary"
-            onclick={() => (open = false)}
+            onclick={requestClose}
             disabled={saving}
             class="rounded-lg px-4"
           >
@@ -589,3 +692,27 @@
     </DialogPrimitive.Content>
   </DialogPrimitive.Portal>
 </DialogPrimitive.Root>
+
+<AlertDialog.Root bind:open={confirmDiscardOpen}>
+  <AlertDialog.Content
+    class={cn(nested ? mediaAppearance() : undefined)}
+    onCloseAutoFocus={handleDiscardAlertCloseAutoFocus}
+  >
+    <AlertDialog.Header>
+      <AlertDialog.Title>Discard unsaved changes?</AlertDialog.Title>
+      <AlertDialog.Description>
+        {#if discardTrackName}
+          You have unsaved tag edits for {discardTrackName}. Closing now will lose those changes.
+        {:else}
+          You have unsaved tag edits. Closing now will lose those changes.
+        {/if}
+      </AlertDialog.Description>
+    </AlertDialog.Header>
+    <AlertDialog.Footer>
+      <AlertDialog.Cancel>Keep editing</AlertDialog.Cancel>
+      <AlertDialog.Action variant="destructive" onclick={handleConfirmDiscard}>
+        Discard changes
+      </AlertDialog.Action>
+    </AlertDialog.Footer>
+  </AlertDialog.Content>
+</AlertDialog.Root>

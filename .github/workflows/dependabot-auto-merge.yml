@@ -3,44 +3,147 @@ name: Dependabot auto-merge
 # Use `pull_request` rather than `pull_request_target`: GitHub blocks
 # `pull_request_target` on public repositories by default without an explicit
 # Actions policy, causing startup failures on every PR. Keeping `pull_request`
-# lets same-repo Dependabot PRs auto-merge and non-Dependabot PRs skip cleanly;
-# the job never checks out PR code and passes `PR_URL` via `env:`.
-on: pull_request
+# lets same-repo Dependabot PRs run safely; the workflow checks out only
+# trusted scripts/rulesets from `pull_request.base.sha` (never PR code) and
+# passes all PR metadata via `env:`.
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions: {}
+
+concurrency:
+  group: dependabot-auto-merge-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 jobs:
   auto-merge:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 30
+    # Keep GITHUB_TOKEN strictly read-only. All write operations (merging and
+    # optional manual-review comments) use the short-lived GitHub App token so
+    # auto-merges never fall back to GITHUB_TOKEN and suppress post-merge push
+    # runs (CI, CodeQL, cache refreshes, and Dokploy deploys) on `main`.
     permissions:
-      contents: write
-      pull-requests: write
-    if: github.actor == 'dependabot[bot]' && github.event.pull_request.user.login == 'dependabot[bot]'
+      checks: read
+      contents: read
+      pull-requests: read
+      statuses: read
+    if: >-
+      github.actor == 'dependabot[bot]' &&
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository
     steps:
+      - name: Check out trusted base scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            .github/rulesets
+
       - name: Fetch Dependabot metadata
         id: meta
         uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      # Auto-merge is limited to the bun ecosystem in /frontend, where required CI
-      # checks gate every merge. `dependabot/fetch-metadata` reports the highest
-      # semver bump in a grouped PR, so a group containing any major correctly
-      # reports `semver-major` and the merge step is skipped.
+      # Auto-merge is limited to safe patch + post-1.0 minor updates targeting
+      # `main` across the 8 `.github/dependabot.yml` entries covered by `ci-gate`:
+      #   - `bun` in `/frontend` and `/perf`
+      #   - `pip` in `/sidecars/spotiflac` and `/`
+      #   - `nuget` in `/`
+      #   - `docker` in `/`, `/frontend`, and `/sidecars/spotiflac`
+      # Major updates, pre-1.0 (0.x) minor bumps (single or grouped),
+      # Conventional Commit breaking-change markers, drafts, and excluded
+      # ecosystems/directories (`github-actions`, `pip` in `/invariants`, `bun`
+      # in `/mobile`, `gradle` in `/mobile/android` and `/mobile/plugin/android`)
+      # are blocked for manual review.
       #
-      # Non-frontend bun bumps (/mobile, /perf) and all other ecosystems (docker,
-      # pip, gradle, nuget, github-actions) render this workflow run but skip the
-      # merge step — humans drive those merges.
-      #
-      # Enabling auto-merge with `GITHUB_TOKEN` causes GitHub to suppress `push`
-      # events on `main` (skipping post-merge CI, CodeQL, cache refreshes, and
-      # Dokploy deploys). Mint a short-lived GitHub App installation token when
-      # Dependabot secrets (`Settings > Secrets and variables > Dependabot`:
-      # `AUTO_MERGE_APP_ID` and `AUTO_MERGE_APP_PRIVATE_KEY`) are configured.
-      # Dependabot secrets (not Actions secrets) are required because GitHub only
-      # exposes Dependabot secrets to `on: pull_request` runs triggered by
-      # `dependabot[bot]`.
+      # Before waiting/merging an eligible PR, a read-only preflight check
+      # queries live ruleset 16612368 with `GITHUB_TOKEN` to confirm `ci-gate` is
+      # actively enforced on `main`. If ruleset 16612368 has drifted or cannot be
+      # read, auto-merge is skipped with a warning pointing to
+      # `scripts/sync-main-ruleset.sh --apply`.
+      - name: Evaluate auto-merge eligibility
+        id: policy
+        env:
+          DEPENDABOT_ECOSYSTEM: ${{ steps.meta.outputs.package-ecosystem }}
+          DEPENDABOT_DIRECTORY: ${{ steps.meta.outputs.directory }}
+          DEPENDABOT_UPDATE_TYPE: ${{ steps.meta.outputs.update-type }}
+          DEPENDABOT_TARGET_BRANCH: ${{ steps.meta.outputs.target-branch }}
+          DEPENDABOT_PREVIOUS_VERSION: ${{ steps.meta.outputs.previous-version }}
+          DEPENDABOT_NEW_VERSION: ${{ steps.meta.outputs.new-version }}
+          DEPENDABOT_DEPENDENCY_NAMES: ${{ steps.meta.outputs.dependency-names }}
+          DEPENDABOT_DEPENDENCY_GROUP: ${{ steps.meta.outputs.dependency-group }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_DRAFT: ${{ github.event.pull_request.draft }}
+        run: |
+          set -euo pipefail
+          result="$(bash scripts/dependabot-auto-merge-policy.sh --github-output "$GITHUB_OUTPUT")"
+          echo "$result"
+          eligible="$(awk -F= '$1=="eligible"{print $2; exit}' <<< "$result")"
+          category="$(awk -F= '$1=="category"{print $2; exit}' <<< "$result")"
+          reason="$(awk -F= '$1=="reason"{sub(/^[^=]*=/, ""); print; exit}' <<< "$result")"
+
+          {
+            echo "### Dependabot auto-merge policy"
+            echo ""
+            echo "- **Eligible**: \`${eligible}\`"
+            echo "- **Category**: \`${category}\`"
+            echo "- **Reason**: ${reason}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "$category" = "breaking" ]; then
+            echo "::notice::Auto-merge blocked (${category}): ${reason}"
+          fi
+
+      - name: Check main ruleset requires ci-gate
+        id: ruleset-preflight
+        if: steps.policy.outputs.eligible == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          RULESET_ID: '16612368'
+        run: |
+          set -euo pipefail
+          ruleset_json=""
+          if ! ruleset_json="$(
+            gh api \
+              -H "Accept: application/vnd.github+json" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              "repos/${REPO}/rulesets/${RULESET_ID}"
+          )"; then
+            echo "ci_gate_required=false" >>"$GITHUB_OUTPUT"
+            echo "::warning::Unable to query live ruleset ${RULESET_ID} on ${REPO}; skipping auto-merge because ci-gate enforcement on main could not be confirmed. Reconcile from an authorized maintainer session with: bash scripts/sync-main-ruleset.sh --apply"
+            exit 0
+          fi
+
+          if jq -e '
+            .enforcement == "active"
+            and .target == "branch"
+            and ((.conditions.ref_name.include // []) | any(. == "~DEFAULT_BRANCH" or . == "refs/heads/main"))
+            and (((.conditions.ref_name.exclude // []) | any(. == "~DEFAULT_BRANCH" or . == "refs/heads/main")) | not)
+            and ((.rules // []) | any(
+              .type == "required_status_checks"
+              and ((.parameters.required_status_checks // []) | any(.context == "ci-gate"))
+            ))
+          ' >/dev/null 2>&1 <<<"${ruleset_json}"; then
+            echo "ci_gate_required=true" >>"$GITHUB_OUTPUT"
+            echo "Confirmed live ruleset ${RULESET_ID} enforces required check 'ci-gate' on main."
+          else
+            echo "ci_gate_required=false" >>"$GITHUB_OUTPUT"
+            echo "::warning::Live ruleset ${RULESET_ID} does not enforce required check 'ci-gate' on main; skipping auto-merge to prevent premature merges. Reconcile from an authorized maintainer session with: bash scripts/sync-main-ruleset.sh --apply"
+          fi
+
+      # Merging with `GITHUB_TOKEN` suppresses `push` events on `main` (skipping
+      # post-merge CI, CodeQL, cache refreshes, and Dokploy deploys). Require a
+      # short-lived GitHub App installation token from Dependabot secrets
+      # (`Settings > Secrets and variables > Dependabot`: `AUTO_MERGE_APP_ID`
+      # and `AUTO_MERGE_APP_PRIVATE_KEY`). Never fall back to `GITHUB_TOKEN`.
       #
       # Required GitHub App configuration (single-repository installation on this
       # repo only; no Workflows, Administration, or organization-wide access):
@@ -48,22 +151,29 @@ jobs:
       #   - Pull requests: Read and write
       - name: Check GitHub App credentials
         id: app-creds
-        if: |
-          steps.meta.outputs.package-ecosystem == 'bun' &&
-          steps.meta.outputs.directory == '/frontend' && (
-            steps.meta.outputs.update-type == 'version-update:semver-patch' ||
-            steps.meta.outputs.update-type == 'version-update:semver-minor'
-          )
+        if: >-
+          (steps.policy.outputs.eligible == 'true' &&
+          steps.ruleset-preflight.outputs.ci_gate_required == 'true') ||
+          steps.policy.outputs.category == 'breaking'
         env:
           AUTO_MERGE_APP_ID: ${{ secrets.AUTO_MERGE_APP_ID }}
           AUTO_MERGE_APP_PRIVATE_KEY: ${{ secrets.AUTO_MERGE_APP_PRIVATE_KEY }}
+          POLICY_ELIGIBLE: ${{ steps.policy.outputs.eligible }}
         run: |
           set -euo pipefail
           if [ -n "${AUTO_MERGE_APP_ID:-}" ] && [ -n "${AUTO_MERGE_APP_PRIVATE_KEY:-}" ]; then
-            echo "configured=true" >>"$GITHUB_OUTPUT"
+            echo "configured=true" >> "$GITHUB_OUTPUT"
           else
-            echo "configured=false" >>"$GITHUB_OUTPUT"
-            echo "::warning::AUTO_MERGE_APP_ID or AUTO_MERGE_APP_PRIVATE_KEY is not configured in Dependabot secrets; falling back to GITHUB_TOKEN for auto-merge, so post-merge push events on main (CI, CodeQL, Dokploy deploy) will be suppressed until App secrets are configured."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            if [ "${POLICY_ELIGIBLE}" = "true" ]; then
+              echo "::warning::AUTO_MERGE_APP_ID or AUTO_MERGE_APP_PRIVATE_KEY is not configured in Dependabot secrets; skipping auto-merge instead of falling back to GITHUB_TOKEN so post-merge push runs (CI, CodeQL, Dokploy deploy) on main are not suppressed. Configure both Dependabot secrets under Settings > Secrets and variables > Dependabot, or merge this PR manually."
+              {
+                echo ""
+                echo "### Auto-merge skipped (missing GitHub App secrets)"
+                echo ""
+                echo "Configure \`AUTO_MERGE_APP_ID\` and \`AUTO_MERGE_APP_PRIVATE_KEY\` under **Settings > Secrets and variables > Dependabot** to enable auto-merge without suppressing post-merge \`CI\`, \`CodeQL\`, and deploy runs on \`main\`."
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
           fi
 
       - name: Mint GitHub App token
@@ -76,14 +186,81 @@ jobs:
           permission-contents: write
           permission-pull-requests: write
 
-      - name: Enable auto-merge for frontend bun patch + minor
-        if: |
-          steps.meta.outputs.package-ecosystem == 'bun' &&
-          steps.meta.outputs.directory == '/frontend' && (
-            steps.meta.outputs.update-type == 'version-update:semver-patch' ||
-            steps.meta.outputs.update-type == 'version-update:semver-minor'
-          )
-        run: gh pr merge --auto --squash "$PR_URL"
+      - name: Post manual-review notice on breaking update
+        if: steps.policy.outputs.category == 'breaking' && steps.app-token.outputs.token != ''
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REASON: ${{ steps.policy.outputs.reason }}
+        run: |
+          set -euo pipefail
+          marker="<!-- dependabot-auto-merge-gate -->"
+          body="${marker}
+          **Manual review required — auto-merge skipped.**
+
+          ${REASON}"
+
+          existing_id="$(gh api \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments?per_page=100" \
+            | jq -r --arg marker "$marker" '[.[] | select((.body // "") | contains($marker))][0].id // ""')"
+
+          if [ -n "$existing_id" ]; then
+            gh api --method PATCH \
+              -H "Accept: application/vnd.github+json" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              "repos/${GITHUB_REPOSITORY}/issues/comments/${existing_id}" \
+              -f body="$body" >/dev/null
+          else
+            gh api --method POST \
+              -H "Accept: application/vnd.github+json" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" \
+              -f body="$body" >/dev/null
+          fi
+
+      # Wait for every required CI check (`ci-gate`, `conventional-commit`, and
+      # all underlying required CI jobs) to finish with `success` on `head.sha`
+      # before merging. This protects against live ruleset drift (e.g. if live
+      # ruleset 16612368 only requires `dotnet` and `frontend` instead of
+      # `ci-gate`).
+      - name: Wait for all required CI checks
+        if: >-
+          steps.policy.outputs.eligible == 'true' &&
+          steps.ruleset-preflight.outputs.ci_gate_required == 'true' &&
+          steps.app-token.outputs.token != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          bash scripts/dependabot-wait-for-ci.sh \
+            --repo "$GITHUB_REPOSITORY" \
+            --sha "$HEAD_SHA" \
+            --pr-number "$PR_NUMBER" \
+            --timeout-seconds 1500 \
+            --interval-seconds 30
+
+      - name: Merge verified Dependabot PR
+        if: >-
+          steps.policy.outputs.eligible == 'true' &&
+          steps.ruleset-preflight.outputs.ci_gate_required == 'true' &&
+          steps.app-token.outputs.token != ''
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
-          GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          merge_output=""
+          if merge_output="$(gh pr merge --auto --squash --match-head-commit "$HEAD_SHA" "$PR_URL" 2>&1)"; then
+            echo "$merge_output"
+          elif grep -Eiq 'clean status|auto merge is not allowed' <<< "$merge_output"; then
+            echo "PR is already in clean mergeable status after full CI verification; squash-merging verified commit ${HEAD_SHA}."
+            gh pr merge --squash --match-head-commit "$HEAD_SHA" "$PR_URL"
+          else
+            echo "$merge_output" >&2
+            exit 1
+          fi

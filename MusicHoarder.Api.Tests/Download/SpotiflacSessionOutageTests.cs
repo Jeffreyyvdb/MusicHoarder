@@ -14,6 +14,7 @@ using MusicHoarder.Api.Soulseek;
 using MusicHoarder.Api.Spotify;
 using MusicHoarder.Api.StreamingFlac;
 using MusicHoarder.Api.Tests.Catalog;
+using MusicHoarder.Api.Tests.CleanEdits;
 
 namespace MusicHoarder.Api.Tests.Download;
 
@@ -140,7 +141,7 @@ public class SpotiflacSessionOutageTests : IDisposable
         Assert.True(channel.Reader.TryRead(out var requestId));
         await new QualityUpgradeService(
             db, [CreateSpotiflac()], [], new JobManager(), new OwnerLookupService(), EnricherOptions,
-            NullLogger<QualityUpgradeService>.Instance).ProcessRequestAsync(requestId, default);
+            new AcceptingVerifier(), NullLogger<QualityUpgradeService>.Instance).ProcessRequestAsync(requestId, default);
         return (await db.UpgradeRequests.SingleAsync(r => r.Id == requestId)).Status;
     }
 

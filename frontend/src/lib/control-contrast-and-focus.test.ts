@@ -159,16 +159,26 @@ describe('semantic --control-border token contrast (WCAG 2.2 SC 1.4.11)', () => 
     ['dark', tokens.dark],
     ['light prefers-contrast: more', tokens.lightHighContrast],
     ['dark prefers-contrast: more', tokens.darkHighContrast]
-  ])('clears 3.0:1 against all page and card surfaces in %s mode', (_label, themeTokens) => {
-    const border = themeTokens['--control-border'];
-    expect(border).toBeDefined();
+  ])(
+    'clears 3.0:1 against all page, card, popover, and sheet surfaces in %s mode',
+    (_label, themeTokens) => {
+      const border = themeTokens['--control-border'];
+      expect(border).toBeDefined();
 
-    for (const surface of ['--background', '--background-grouped', '--card', '--card-elevated']) {
-      const surfaceColor = themeTokens[surface];
-      expect(surfaceColor).toBeDefined();
-      expect(contrastRatio(border, surfaceColor)).toBeGreaterThanOrEqual(3.0);
+      for (const surface of [
+        '--background',
+        '--background-grouped',
+        '--card',
+        '--card-elevated',
+        '--popover',
+        '--sheet'
+      ]) {
+        const surfaceColor = themeTokens[surface];
+        expect(surfaceColor).toBeDefined();
+        expect(contrastRatio(border, surfaceColor)).toBeGreaterThanOrEqual(3.0);
+      }
     }
-  });
+  );
 
   it.each([
     ['light', tokens.light],
@@ -458,6 +468,88 @@ describe('shared control primitives render semantic borders and focus rings', ()
       'has-[:is(input,textarea)[aria-invalid="true"]:focus-visible]:ring-ring'
     );
     expect(groupedRow).not.toMatch(translucentAriaInvalidRe);
+  });
+
+  it('keeps default Input borders in EditTrackSheet and semantic candidate borders and focus-ring in WishlistSourcePickerSheet', () => {
+    // 1. EditTrackSheet.svelte: all 8 tag <Input> controls keep Input's default border-control-border
+    {
+      const rel = 'components/v2/EditTrackSheet.svelte';
+      const src = readFileSync(resolve(here, rel), 'utf8');
+      const ast = parseSvelte(src, { modern: true });
+      const inputClasses: string[] = [];
+
+      const walk = (node: unknown): void => {
+        if (Array.isArray(node)) {
+          for (const item of node) walk(item);
+          return;
+        }
+        if (!node || typeof node !== 'object') return;
+        const record = node as Record<string, unknown>;
+        if (record.type === 'Component' && record.name === 'Input') {
+          const attrs = Array.isArray(record.attributes) ? record.attributes : [];
+          inputClasses.push(readStaticAttr(attrs, 'class') ?? '');
+        }
+        for (const [key, value] of Object.entries(record)) {
+          if (key === 'metadata' || key === 'parent') continue;
+          walk(value);
+        }
+      };
+
+      walk(ast.fragment);
+      expect(inputClasses, `${rel} should render 8 tag <Input> controls`).toHaveLength(8);
+      for (const cls of inputClasses) {
+        expect(hasToken(cls, 'border-transparent')).toBe(false);
+        expect(hasToken(cls, 'border-border')).toBe(false);
+      }
+    }
+
+    // 2. WishlistSourcePickerSheet.svelte: each candidate card uses border-control-border, border-primary and forced-colors, and its select button uses focus-ring
+    {
+      const rel = 'components/v2/WishlistSourcePickerSheet.svelte';
+      const src = readFileSync(resolve(here, rel), 'utf8');
+      const ast = parseSvelte(src, { modern: true });
+      const cardClasses: string[] = [];
+      const selectButtonClasses: string[] = [];
+
+      const walk = (node: unknown): void => {
+        if (Array.isArray(node)) {
+          for (const item of node) walk(item);
+          return;
+        }
+        if (!node || typeof node !== 'object') return;
+        const record = node as Record<string, unknown>;
+        if (record.type === 'RegularElement') {
+          const attrs = Array.isArray(record.attributes) ? record.attributes : [];
+          const cls = readStaticAttr(attrs, 'class') ?? '';
+          if (record.name === 'li' && hasToken(cls, 'rounded-xl')) cardClasses.push(cls);
+          if (
+            record.name === 'button' &&
+            attrs.some((attr) => (attr as { name?: string }).name === 'aria-pressed')
+          ) {
+            selectButtonClasses.push(cls);
+          }
+        }
+        for (const [key, value] of Object.entries(record)) {
+          if (key === 'metadata' || key === 'parent') continue;
+          walk(value);
+        }
+      };
+
+      walk(ast.fragment);
+      expect(cardClasses, `${rel} should render one candidate card`).toHaveLength(1);
+      expect(selectButtonClasses, `${rel} should render one select button`).toHaveLength(1);
+      const cls = cardClasses[0];
+      expect(hasToken(cls, 'border-control-border')).toBe(true);
+      expect(hasToken(cls, 'border-primary')).toBe(true);
+      expect(hasToken(cls, 'forced-colors:border-2')).toBe(true);
+      expect(hasToken(cls, 'forced-colors:border-[Highlight]')).toBe(true);
+      expect(hasToken(selectButtonClasses[0], 'focus-ring')).toBe(true);
+      expect(hasToken(cls, 'border-border')).toBe(false);
+      expect(hasToken(cls, 'border-primary/50')).toBe(false);
+      expect(hasToken(cls, 'ring-primary/30')).toBe(false);
+      expect(hasToken(cls, 'focus-visible:outline-hidden')).toBe(false);
+      expect(cls).not.toMatch(/ring-primary\//);
+    }
   });
 });
 

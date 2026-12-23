@@ -2,6 +2,7 @@ import type { ReadonlyURL } from '$app/state';
 import type { InstanceSettingGroup } from '#lib/api-client.ts';
 import { isAdmin, isDemo } from '#lib/auth/capabilities.ts';
 import type { SessionUser } from '#lib/auth/session-types.ts';
+import { offersMusicSources } from '#lib/native/ios-limits.ts';
 import { GROUPS as INSTANCE_GROUPS } from '#lib/components/settings/instance-settings.ts';
 
 /**
@@ -65,6 +66,9 @@ const MEMBER_SECTIONS: ReadonlySet<SectionId> = new Set([
 /** Instance-wide administration: the demo account, which any stranger can open, never sees it. */
 const ADMIN_ONLY: ReadonlySet<SectionId> = new Set(['people', 'instance', 'diagnostics']);
 
+/** Where music comes from and how it is fetched: not in the iOS app (`#lib/native/ios-limits`). */
+const MUSIC_SOURCE_SECTIONS: ReadonlySet<SectionId> = new Set(['sources', 'providers']);
+
 /**
  * An admin sees every section. The demo sees all but People, Keys and integrations, and
  * Diagnostics (inviting and sharing are administration, and the keys are the instance's
@@ -74,7 +78,11 @@ const ADMIN_ONLY: ReadonlySet<SectionId> = new Set(['people', 'instance', 'diagn
  * is whether this device can keep music on it: only then is there anything to set under Downloads.
  */
 export function visibleSections(user: Audience, keepsDownloads = false): Section[] {
-  const sections = SECTIONS.filter((s) => keepsDownloads || s.id !== 'downloads');
+  const sections = SECTIONS.filter(
+    (s) =>
+      (keepsDownloads || s.id !== 'downloads') &&
+      (offersMusicSources() || !MUSIC_SOURCE_SECTIONS.has(s.id))
+  );
   if (isAdmin(user)) return sections;
   if (isDemo(user)) return sections.filter((s) => !ADMIN_ONLY.has(s.id));
   return sections.filter((s) => MEMBER_SECTIONS.has(s.id));
