@@ -131,6 +131,7 @@ check_version_pair_breaking() {
 # (`Updates `pkg` from 0.85.0 to 0.86.0`).
 list_body_updates() {
   local body="$1"
+  # shellcheck disable=SC2016 # the backticks are Markdown, not a command
   local prose_re='^(Updates|Bumps) (`([^`]+)`|\[([^]]+)\]\([^)]*\)) from ([^[:space:]]+) to ([^[:space:]]+)$'
   local line pkg_name from to
 
