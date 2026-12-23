@@ -917,6 +917,9 @@ public class MusicHoarderDbContext : DbContext
             entity.HasIndex(e => new { e.OwnerUserId, e.WrittenAtUtc });
             // Per-album/artist filter within the feed.
             entity.HasIndex(e => new { e.OwnerUserId, e.AlbumArtist, e.Album, e.WrittenAtUtc });
+            // "Which folders got a cover" and "whose folder is this" (Insights, History). The table is
+            // the largest one here and only grows, and both read all of it without this.
+            entity.HasIndex(e => new { e.OwnerUserId, e.AlbumFolder, e.Kind });
 
             // SongId is optional (album-level cover events have none), so keep the events even if a
             // song row is ever hard-deleted (songs are soft-deleted in practice; SetNull is defensive).
