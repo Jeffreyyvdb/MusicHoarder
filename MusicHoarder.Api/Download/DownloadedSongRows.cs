@@ -38,6 +38,18 @@ public sealed class DownloadedSongRows(IFileScanner fileScanner, ICoverArtResolv
             ?? await db.Songs
                 .IgnoreQueryFilters()
                 .FirstOrDefaultAsync(s => s.OwnerUserId == ownerId && s.SourcePath == path, ct);
+        return EnsurePrepared(db, ownerId, path, read, existing, reusedStoredFile);
+    }
+
+    /// <summary>
+    /// Resolves <paramref name="ownerId"/>'s live row at <paramref name="path"/> against an already-loaded
+    /// <paramref name="existing"/> row (active, soft-deleted, or null) without querying the database.
+    /// Applies the exact same revival and creation rules as <see cref="EnsureAsync"/>.
+    /// </summary>
+    public SongMetadata EnsurePrepared(
+        MusicHoarderDbContext db, Guid ownerId, string path, SongMetadata read, SongMetadata? existing,
+        bool reusedStoredFile = false)
+    {
         if (existing is not null)
         {
             existing.FileSizeBytes = read.FileSizeBytes;

@@ -25,6 +25,10 @@ public static class WebApplicationExtensions
         if (backfilledSongs > 0)
             app.Logger.LogInformation("Backfilled normalized album keys for {Count} songs", backfilledSongs);
 
+        var backfilledIsrcs = await NormalizedIsrcBackfill.BackfillAsync(dbContext);
+        if (backfilledIsrcs > 0)
+            app.Logger.LogInformation("Backfilled normalized ISRCs for {Count} rows", backfilledIsrcs);
+
         var protectedRows = await LegacySecretColumns.ProtectAsync(
             scope.ServiceProvider.GetRequiredService<DbContextOptions<MusicHoarderDbContext>>(),
             scope.ServiceProvider.GetRequiredService<ICurrentUserAccessor>(),

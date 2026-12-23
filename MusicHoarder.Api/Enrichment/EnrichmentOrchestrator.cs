@@ -147,15 +147,18 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
         if (fileLock is not null)
         {
             var unasked = applicableProviders.Select(p => p.Enum).Where(p => !existingAttempts.ContainsKey(p)).ToList();
-            foreach (var match in await StoredFileMatches.FindAsync(
-                dbContext, song, unasked, _options.Value.SourceDirectory, DateTime.UtcNow, ct))
+            if (unasked.Count > 0)
             {
-                UpsertAttempt(song, match.Provider, match.Status,
-                    matchedDataJson: match.MatchedDataJson, existingAttempts: existingAttempts,
-                    nextRetryAfterUtc: match.Status == ProviderAttemptStatus.NoMatch ? CooldownFor(ProviderAttemptStatus.NoMatch) : null,
-                    searchQuery: ProviderSearchQuery.For(match.Provider, song, _options.Value.SourceDirectory));
-                song.RecordEnrichmentAttempt();
-                anyProviderActed = true;
+                foreach (var match in await StoredFileMatches.FindAsync(
+                    dbContext, song, unasked, fileLock.StoragePath, _options.Value.SourceDirectory, DateTime.UtcNow, ct))
+                {
+                    UpsertAttempt(song, match.Provider, match.Status,
+                        matchedDataJson: match.MatchedDataJson, existingAttempts: existingAttempts,
+                        nextRetryAfterUtc: match.Status == ProviderAttemptStatus.NoMatch ? CooldownFor(ProviderAttemptStatus.NoMatch) : null,
+                        searchQuery: ProviderSearchQuery.For(match.Provider, song, _options.Value.SourceDirectory));
+                    song.RecordEnrichmentAttempt();
+                    anyProviderActed = true;
+                }
             }
         }
 

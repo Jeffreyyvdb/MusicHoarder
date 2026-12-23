@@ -1,5 +1,7 @@
+using System.Data.Common;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -154,6 +156,81 @@ public class EnrichmentOrchestratorTests
         Assert.Equal(2, calls);
         Assert.Equal("Artist", second.AlbumArtist);
         Assert.DoesNotContain(second.ProviderAttempts, a => a.MatchedDataJson!.Contains("private"));
+    }
+
+    [PostgresFact]
+    public async Task ProcessSong_WhenNoUnaskedProvidersRemain_SkipsStoredFileMatchesFind()
+    {
+        await using var pg = await PostgresTestDatabase.CreateAsync();
+
+        int songId;
+        await using (var seed = pg.NewContext())
+        {
+            var asset = new AudioAsset
+            {
+                StoragePath = "/store/hosted-skip.flac",
+                Sha256 = new string('f', 64),
+                Container = "flac",
+                SizeBytes = 1024,
+                Bitrate = 900,
+                DurationMs = 200_000,
+                CreatedAtUtc = DateTime.UtcNow,
+            };
+            seed.AudioAssets.Add(asset);
+            await seed.SaveChangesAsync();
+
+            var song = AddPendingSong(seed);
+            song.AudioAssetId = asset.Id;
+            await seed.SaveChangesAsync();
+
+            // Record existing attempts for every applicable provider so unasked.Count == 0.
+            seed.SongProviderAttempts.AddRange(
+                new SongProviderAttempt
+                {
+                    SongId = song.Id,
+                    Provider = EnrichmentProvider.AcoustID,
+                    Status = ProviderAttemptStatus.NoMatch,
+                    AttemptedAtUtc = DateTime.UtcNow,
+                    NextRetryAfterUtc = DateTime.UtcNow.AddDays(7),
+                },
+                new SongProviderAttempt
+                {
+                    SongId = song.Id,
+                    Provider = EnrichmentProvider.Deezer,
+                    Status = ProviderAttemptStatus.NoMatch,
+                    AttemptedAtUtc = DateTime.UtcNow,
+                    NextRetryAfterUtc = DateTime.UtcNow.AddDays(7),
+                });
+            await seed.SaveChangesAsync();
+            songId = song.Id;
+        }
+
+        var captured = new List<string>();
+        var interceptor = new SqlTextInterceptor(captured);
+        await using var db = pg.NewContext(null, interceptor);
+        var calls = 0;
+        var orchestrator = CreateOrchestratorWithProviders(db, EchoingProviders(() => calls++), StorageOptions(StorageMode.Hosted));
+
+        await orchestrator.ProcessSongAsync(songId);
+
+        Assert.Equal(0, calls);
+        // LockFileAsync queries AudioAssets once; FindAsync is skipped so AudioAssets is never queried a second time
+        // and no cross-tenant Songs lookup (s."Id" <> ...) is executed.
+        Assert.Single(captured, sql => sql.Contains("FROM \"AudioAssets\"", StringComparison.Ordinal));
+        Assert.DoesNotContain(captured, sql =>
+            sql.Contains("FROM \"Songs\"", StringComparison.Ordinal)
+            && sql.Contains("\"SourceReleasedAtUtc\" IS NULL", StringComparison.Ordinal));
+    }
+
+    private sealed class SqlTextInterceptor(List<string> captured) : DbCommandInterceptor
+    {
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            captured.Add(command.CommandText);
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
     }
 
     /// <summary>A fingerprint and a name lookup that answer with the names the song has when it is asked for.</summary>

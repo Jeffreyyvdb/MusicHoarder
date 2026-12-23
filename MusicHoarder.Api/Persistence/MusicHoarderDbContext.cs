@@ -150,6 +150,15 @@ public class MusicHoarderDbContext : DbContext
 
             if (entry.Property(s => s.DestinationPath).IsModified)
                 entry.Property(s => s.NormalizedDestinationFileName).IsModified = true;
+
+            if (entry.Property(s => s.Isrc).IsModified)
+                entry.Property(s => s.NormalizedIsrc).IsModified = true;
+        }
+
+        foreach (var entry in ChangeTracker.Entries<WishlistItem>())
+        {
+            if (entry.State == EntityState.Modified && entry.Property(w => w.Isrc).IsModified)
+                entry.Property(w => w.NormalizedIsrc).IsModified = true;
         }
     }
 
@@ -263,6 +272,7 @@ public class MusicHoarderDbContext : DbContext
             entity.Property(e => e.Title).HasField("_title").UsePropertyAccessMode(PropertyAccessMode.FieldDuringConstruction);
             entity.Property(e => e.FileName).HasField("_fileName").UsePropertyAccessMode(PropertyAccessMode.FieldDuringConstruction);
             entity.Property(e => e.DestinationPath).HasField("_destinationPath").UsePropertyAccessMode(PropertyAccessMode.FieldDuringConstruction);
+            entity.Property(e => e.Isrc).HasField("_isrc").UsePropertyAccessMode(PropertyAccessMode.FieldDuringConstruction);
             entity.PrimitiveCollection(e => e.NormalizedArtistCredits).HasColumnType("text[]");
             entity.Property(e => e.Fingerprint).HasField("_fingerprint").UsePropertyAccessMode(PropertyAccessMode.FieldDuringConstruction);
             entity.Property(e => e.PlainLyrics).HasField("_plainLyrics").UsePropertyAccessMode(PropertyAccessMode.FieldDuringConstruction);
@@ -278,12 +288,16 @@ public class MusicHoarderDbContext : DbContext
             entity.HasIndex(e => new { e.OwnerUserId, e.AcquisitionIntent, e.NormalizedAlbumKey });
             // Supports identifier-based lookups / dedupe by ISRC.
             entity.HasIndex(e => e.Isrc);
-            // Hosted storage looks for a recording or a file in every library at once, so these do not lead with
-            // the owner. The ISRC is compared normalized: its index is on that expression, which only SQL can
-            // declare (migration AddCrossLibraryLookupIndexes).
+            // Cross-tenant hosted reuse and enrichment lookups (StoredTrackLookup, StoredFileMatches).
+            // The expression indexes IX_Songs_NormalizedIsrc / IX_WishlistItems_NormalizedIsrc from
+            // AddCrossLibraryLookupIndexes remain in SQL for legacy Isrc-expression queries, while
+            // these column indexes serve sargable NormalizedIsrc lookups.
             entity.HasIndex(e => e.SourcePath);
             entity.HasIndex(e => e.PreviousDestinationPath).HasFilter("\"PreviousDestinationPath\" IS NOT NULL");
-            entity.HasIndex(e => e.SpotifyId).HasFilter("\"SpotifyId\" IS NOT NULL");
+            entity.HasIndex(e => e.SpotifyId)
+                .HasFilter("\"SpotifyId\" IS NOT NULL AND \"DeletedAtUtc\" IS NULL AND NOT \"IsSynthetic\"");
+            entity.HasIndex(e => e.NormalizedIsrc, "IX_Songs_NormalizedIsrc_Active")
+                .HasFilter("\"NormalizedIsrc\" IS NOT NULL AND \"DeletedAtUtc\" IS NULL AND NOT \"IsSynthetic\"");
             // Drives the lyrics backfill + re-check sweeps, which scan by lyrics state and take the
             // longest-overdue re-checks first (EnrichmentQueries.WhereReadyForLyricsRecheck).
             entity.HasIndex(e => new { e.DeletedAtUtc, e.LyricsStatus, e.LyricsNextRecheckAfterUtc });
@@ -785,12 +799,19 @@ public class MusicHoarderDbContext : DbContext
             // Speeds up SpotifySaveDates.LoadAsync and LibraryChangeStamp linked-song scans.
             entity.HasIndex(e => new { e.OwnerUserId, e.DownloadedSongId })
                 .HasFilter("\"DownloadedSongId\" IS NOT NULL");
-            // The same lookup over every library's requests, with the ISRC in SQL here too.
-            entity.HasIndex(e => e.SpotifyTrackId).HasFilter("\"SpotifyTrackId\" IS NOT NULL");
-            entity.HasIndex(e => e.DeezerTrackId).HasFilter("\"DeezerTrackId\" IS NOT NULL");
-            entity.HasIndex(e => e.DownloadedSourceId).HasFilter("\"DownloadedSourceId\" IS NOT NULL");
             entity.HasIndex(e => new { e.OwnerUserId, e.CreatedAtUtc });
             entity.HasIndex(e => new { e.OwnerUserId, e.UpdatedAtUtc });
+            // Backing field: EF populates _isrc directly on materialization while runtime mutations keep NormalizedIsrc in sync.
+            entity.Property(e => e.Isrc).HasField("_isrc").UsePropertyAccessMode(PropertyAccessMode.FieldDuringConstruction);
+            // Cross-tenant hosted reuse lookups on downloaded wishlist rows (StoredTrackLookup.LoadKnownAsync).
+            entity.HasIndex(e => e.SpotifyTrackId)
+                .HasFilter($"\"Status\" = {(int)WishlistItemStatus.Downloaded} AND \"DownloadedFilePath\" IS NOT NULL AND \"SpotifyTrackId\" IS NOT NULL");
+            entity.HasIndex(e => e.DeezerTrackId)
+                .HasFilter($"\"Status\" = {(int)WishlistItemStatus.Downloaded} AND \"DownloadedFilePath\" IS NOT NULL AND \"DeezerTrackId\" IS NOT NULL");
+            entity.HasIndex(e => e.NormalizedIsrc, "IX_WishlistItems_NormalizedIsrc_Downloaded")
+                .HasFilter($"\"Status\" = {(int)WishlistItemStatus.Downloaded} AND \"DownloadedFilePath\" IS NOT NULL AND \"NormalizedIsrc\" IS NOT NULL");
+            entity.HasIndex(e => e.DownloadedSourceId)
+                .HasFilter($"\"Status\" = {(int)WishlistItemStatus.Downloaded} AND \"DownloadedFilePath\" IS NOT NULL AND \"DownloadedSourceId\" IS NOT NULL");
 
             // Removing a source keeps already-acquired tracks (the FK just nulls out).
             entity.HasOne(e => e.WishlistSource)

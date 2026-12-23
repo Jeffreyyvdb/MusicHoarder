@@ -462,7 +462,30 @@ public class SongMetadata
     /// </summary>
     public DateTime? DuplicateKeeperPinnedAtUtc { get; set; }
 
-    public string? Isrc { get; set; }
+    private string? _isrc;
+    public string? Isrc
+    {
+        get => _isrc;
+        set
+        {
+            _isrc = value;
+            NormalizedIsrc = ProviderIdentity.NormalizeIsrcOrNull(value);
+        }
+    }
+
+    /// <summary>
+    /// Normalized <see cref="Isrc"/> (trimmed, uppercased, hyphens removed; null when blank) so
+    /// cross-tenant lookups can use a partial B-tree index instead of transforming <see cref="Isrc"/> in SQL.
+    /// </summary>
+    public string? NormalizedIsrc { get; private set; }
+
+    /// <summary>
+    /// Recomputes <see cref="NormalizedIsrc"/> from <see cref="Isrc"/> without marking <see cref="Isrc"/>
+    /// modified, so startup backfill populates legacy rows without triggering metadata-change rebuilds.
+    /// </summary>
+    public void RefreshNormalizedIsrc() =>
+        NormalizedIsrc = ProviderIdentity.NormalizeIsrcOrNull(_isrc);
+
     public string? MusicBrainzId { get; set; }
     public string? MusicBrainzReleaseId { get; set; }
     public string? MusicBrainzReleaseGroupId { get; set; }

@@ -87,4 +87,7 @@ public sealed record ProviderIdentity(
         => string.IsNullOrWhiteSpace(isrc)
             ? string.Empty
             : isrc.Trim().ToUpperInvariant().Replace("-", "", StringComparison.Ordinal);
+
+    internal static string? NormalizeIsrcOrNull(string? isrc)
+        => NormalizeIsrc(isrc) is { Length: > 0 } normalized ? normalized : null;
 }
