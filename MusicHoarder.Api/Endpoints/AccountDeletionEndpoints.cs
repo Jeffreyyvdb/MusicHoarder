@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using MusicHoarder.Api.Auth;
+using MusicHoarder.Api.Auth.EndpointFilters;
 using MusicHoarder.Api.Notifications;
 using MusicHoarder.Api.Persistence;
 
@@ -15,7 +16,8 @@ public static class AccountDeletionEndpoints
 {
     public static IEndpointRouteBuilder MapAccountDeletionEndpoints(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/api/auth/deletion-request").WithTags("Auth");
+        var group = app.MapGroup("/api/auth/deletion-request").WithTags("Auth")
+            .AddEndpointFilter<RefuseCrossSitePostFilter>();
         group.MapGet("", GetRequest)
             .WithName("GetAccountDeletionRequest")
             .WithSummary("Whether the caller asked for their account to be deleted, and whether they may.");
@@ -28,7 +30,10 @@ public static class AccountDeletionEndpoints
         return app;
     }
 
-    /// <param name="OnlyAdmin">Nobody else could act on a request, so none is taken.</param>
+    /// <param name="OnlyAdmin">
+    /// No other administrator could act on a request. None is taken then, and one already made waits until
+    /// there is one.
+    /// </param>
     public sealed record DeletionRequestState(DateTime? RequestedAtUtc, bool OnlyAdmin);
 
     internal static async Task<IResult> GetRequest(
@@ -38,7 +43,12 @@ public static class AccountDeletionEndpoints
         return me is null ? refusal! : Results.Ok(await StateAsync(db, me, ct));
     }
 
+    /// <param name="account">
+    /// The account the page showed when the person confirmed. Another tab can switch the browser to a
+    /// different account meanwhile, and the request must not land on that one.
+    /// </param>
     internal static async Task<IResult> RequestDeletion(
+        Guid? account,
         ICurrentUserAccessor accessor,
         MusicHoarderDbContext db,
         IPushDispatcher push,
@@ -46,61 +56,91 @@ public static class AccountDeletionEndpoints
         ILoggerFactory loggers,
         CancellationToken ct)
     {
-        var (me, refusal) = await FindSelfAsync(accessor, db, ct);
-        if (me is null) return refusal!;
-        // A second tap keeps the first date: the time limit runs from there.
-        if (me.DeletionRequestedAtUtc is not null) return Results.Ok(await StateAsync(db, me, ct));
+        if (accessor.User is not { } current) return Unauthenticated();
+        if (current.Id != account) return AccountChanged();
 
-        var admins = await OtherAdmins(db, me.Id).Select(u => u.Id).ToListAsync(ct);
-        if (admins.Count == 0)
-            return Results.Json(
-                new { error = "only_admin", message = "This is the server’s only administrator. Make someone else an administrator first." },
-                statusCode: StatusCodes.Status409Conflict);
-
-        me.DeletionRequestedAtUtc = time.GetUtcNow().UtcDateTime;
-        await db.SaveChangesAsync(ct);
-
-        try
+        // Locked, so of two requests at once the first sets the date and tells the administrators.
+        var (result, asked, admins) = await db.WithUserLockedAsync<(IResult, User?, List<Guid>)>(current.Id, async () =>
         {
-            foreach (var admin in admins)
+            var (me, refusal) = await FindSelfAsync(accessor, db, ct);
+            if (me is null) return (refusal!, null, []);
+            // A second tap keeps the first date: the time limit runs from there.
+            if (me.DeletionRequestedAtUtc is not null) return (Results.Ok(await StateAsync(db, me, ct)), null, []);
+
+            var others = await OtherAdmins(db, me).Select(u => u.Id).ToListAsync(ct);
+            if (others.Count == 0)
+                return (Results.Json(
+                    new { error = "only_admin", message = "This is the server’s only administrator. Make someone else an administrator first." },
+                    statusCode: StatusCodes.Status409Conflict), null, []);
+
+            me.DeletionRequestedAtUtc = time.GetUtcNow().UtcDateTime;
+            await db.SaveChangesAsync(ct);
+            return (Results.Ok(await StateAsync(db, me, ct)), me, others);
+        }, ct);
+
+        if (asked is not null)
+            await TellAsync(admins, asked, push, loggers.CreateLogger(typeof(AccountDeletionEndpoints)));
+        return result;
+    }
+
+    /// <summary>
+    /// The request stands whether or not this works: Settings › People shows it to every administrator. One
+    /// failure does not keep it from the others, nor does the person closing the app.
+    /// </summary>
+    private static async Task TellAsync(List<Guid> admins, User asked, IPushDispatcher push, ILogger logger)
+    {
+        foreach (var admin in admins)
+        {
+            try
+            {
                 await push.SendAsync(
                     new PushNotification(
                         "account",
                         admin,
                         "Account deletion requested",
-                        $"{me.DisplayName ?? me.Email} asked for their account to be deleted.",
-                        $"/settings?tab=people&person={me.Id}",
-                        $"account-deletion-{me.Id:N}",
+                        $"{asked.DisplayName ?? asked.Email} asked for their account to be deleted.",
+                        $"/settings?tab=people&person={asked.Id}",
+                        $"account-deletion-{asked.Id:N}",
                         TimeSpan.FromDays(3),
                         Urgent: false),
-                    ct);
+                    CancellationToken.None);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Could not notify administrator {AdminId} of an account deletion request", admin);
+            }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            // The request stands without it: Settings › People shows it to every administrator.
-            loggers.CreateLogger(typeof(AccountDeletionEndpoints))
-                .LogWarning(ex, "Could not notify the administrators of an account deletion request");
-        }
-
-        return Results.Ok(await StateAsync(db, me, ct));
     }
 
+    /// <param name="account">As for <see cref="RequestDeletion"/>.</param>
     internal static async Task<IResult> WithdrawRequest(
-        ICurrentUserAccessor accessor, MusicHoarderDbContext db, CancellationToken ct)
+        Guid? account, ICurrentUserAccessor accessor, MusicHoarderDbContext db, CancellationToken ct)
     {
-        var (me, refusal) = await FindSelfAsync(accessor, db, ct);
-        if (me is null) return refusal!;
-        me.DeletionRequestedAtUtc = null;
-        await db.SaveChangesAsync(ct);
-        return Results.Ok(await StateAsync(db, me, ct));
+        if (accessor.User is not { } current) return Unauthenticated();
+        if (current.Id != account) return AccountChanged();
+        return await db.WithUserLockedAsync(current.Id, async () =>
+        {
+            var (me, refusal) = await FindSelfAsync(accessor, db, ct);
+            if (me is null) return refusal!;
+            me.DeletionRequestedAtUtc = null;
+            await db.SaveChangesAsync(ct);
+            return Results.Ok(await StateAsync(db, me, ct));
+        }, ct);
     }
+
+    private static IResult Unauthenticated() =>
+        Results.Json(new { error = "unauthenticated" }, statusCode: StatusCodes.Status401Unauthorized);
+
+    private static IResult AccountChanged() => Results.Json(
+        new { error = "account_changed", message = "You are signed in to another account now. Reload this page and try again." },
+        statusCode: StatusCodes.Status409Conflict);
 
     /// <summary>The caller's own row. The demo account is everyone's, so nobody can have it deleted.</summary>
     private static async Task<(User? Me, IResult? Refusal)> FindSelfAsync(
         ICurrentUserAccessor accessor, MusicHoarderDbContext db, CancellationToken ct)
     {
         if (accessor.User is not { } current)
-            return (null, Results.Json(new { error = "unauthenticated" }, statusCode: StatusCodes.Status401Unauthorized));
+            return (null, Unauthenticated());
         var me = await db.Users.SingleOrDefaultAsync(u => u.Id == current.Id, ct);
         return me is null or { IsDisabled: true } or { Role: UserRole.Demo }
             ? (null, Results.Json(new { error = "user_unavailable" }, statusCode: StatusCodes.Status403Forbidden))
@@ -108,10 +148,15 @@ public static class AccountDeletionEndpoints
     }
 
     private static async Task<DeletionRequestState> StateAsync(MusicHoarderDbContext db, User me, CancellationToken ct) =>
-        new(me.DeletionRequestedAtUtc, !await OtherAdmins(db, me.Id).AnyAsync(ct));
+        new(me.DeletionRequestedAtUtc, !await OtherAdmins(db, me).AnyAsync(ct));
 
-    /// <summary>Administrators who could act on it: in use, and not on their way out themselves.</summary>
-    private static IQueryable<User> OtherAdmins(MusicHoarderDbContext db, Guid me) =>
-        db.Users.AsNoTracking().Where(u =>
-            u.Id != me && u.Role == UserRole.Admin && !u.IsDisabled && u.DeletionRequestedAtUtc == null);
+    /// <summary>
+    /// Administrators who could act on it. One who asked to be deleted too still serves a member, but not
+    /// another administrator: whichever of the two goes first leaves the other with nobody.
+    /// </summary>
+    private static IQueryable<User> OtherAdmins(MusicHoarderDbContext db, User me)
+    {
+        var others = db.Users.AsNoTracking().Where(u => u.Id != me.Id && u.Role == UserRole.Admin && !u.IsDisabled);
+        return me.Role == UserRole.Admin ? others.Where(u => u.DeletionRequestedAtUtc == null) : others;
+    }
 }

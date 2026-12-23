@@ -143,7 +143,9 @@
     }
   }
 
+  // Again for each person opened: a request to delete an account can be taken back at any time.
   $effect(() => {
+    void personId;
     void refresh();
   });
 
@@ -568,7 +570,7 @@
 
     {#if friend.deletionRequestedAtUtc}
       <GroupedList.Section
-        footer="Delete the account and its data by hand within 30 days of this date, then tell them by email. Removing access alone deletes nothing."
+        footer="They can take this back until it is done, so reload this page just before you delete anything. Delete the account and its data by hand within 30 days of this date, then tell them by email. Removing access deletes nothing, and stops them from taking it back."
       >
         <GroupedList.Row
           label="Asked for their account to be deleted"

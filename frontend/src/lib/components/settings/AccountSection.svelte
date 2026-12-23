@@ -925,7 +925,7 @@
     </GroupedList.Row>
   </GroupedList.Section>
 
-  <DeleteAccountCard {demo} email={user.email} />
+  <DeleteAccountCard {demo} userId={user.id} email={user.email} />
 
   <AlertDialog.Root bind:open={signOutEverywhereOpen}>
     <AlertDialog.Content>

@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Reflection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -7,6 +9,7 @@ using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Chat;
 using MusicHoarder.Api.Tests.Notifications;
+using MusicHoarder.Api.Tests.Persistence;
 
 namespace MusicHoarder.Api.Tests.Endpoints;
 
@@ -86,6 +89,91 @@ public class AccountDeletionEndpointsTests
         Assert.Equal(expected, (await SendAsync(options, Admin, "POST")).Status);
     }
 
+    [Theory]
+    [InlineData("POST")]
+    [InlineData("DELETE")]
+    public async Task A_page_still_showing_another_account_changes_nothing(string method)
+    {
+        var bobAsked = method == "DELETE" ? Earlier : (DateTime?)null;
+        var options = await SeedAsync(Row(Admin), Row(Alice), Row(Bob, requested: bobAsked));
+
+        var outcome = await SendAsync(options, Bob, method, shown: Alice);
+
+        Assert.Equal((StatusCodes.Status409Conflict, "account_changed"), (outcome.Status, outcome.Error));
+        Assert.Null(await RequestedAtAsync(options, Alice));
+        Assert.Equal(bobAsked, await RequestedAtAsync(options, Bob));
+    }
+
+    [Fact]
+    public async Task A_member_may_still_ask_when_the_only_administrator_is_leaving()
+    {
+        var options = await SeedAsync(Row(Admin, requested: Earlier), Row(Alice));
+
+        Assert.Equal(StatusCodes.Status200OK, (await SendAsync(options, Alice, "POST")).Status);
+    }
+
+    [Fact]
+    public async Task One_administrator_who_cannot_be_reached_does_not_keep_it_from_the_next()
+    {
+        var second = Row(Bob);
+        second.Role = UserRole.Admin;
+        var options = await SeedAsync(Row(Admin), second, Row(Alice));
+        var (push, record) = UnreachablePush.New();
+
+        var outcome = await RouteHarness.SendAsync(Alice, "POST", $"{Path}?account={Alice.Id}", services =>
+        {
+            services.AddSingleton(TimeProvider.System);
+            services.AddSingleton(_ => TestChat.Db(options));
+            services.AddSingleton(push);
+        });
+
+        Assert.Equal(StatusCodes.Status200OK, outcome.Status);
+        Assert.Equal(new[] { Admin.Id, Bob.Id }.Order(), record.Tried.Order());
+    }
+
+    [PostgresFact]
+    public async Task Two_requests_at_once_set_one_date_and_tell_the_administrator_once()
+    {
+        await using var pg = await PostgresTestDatabase.CreateAsync();
+        await using (var seed = pg.NewContext())
+        {
+            seed.Users.AddRange(await seed.Users.AnyAsync(u => u.Id == Admin.Id) ? [Row(Alice)] : [Row(Admin), Row(Alice)]);
+            await seed.SaveChangesAsync();
+        }
+        var (push, record) = UnreachablePush.New();
+
+        var outcomes = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Task.Run(() =>
+            RouteHarness.SendAsync(Alice, "POST", $"{Path}?account={Alice.Id}", services =>
+            {
+                services.AddSingleton(TimeProvider.System);
+                services.AddSingleton(_ => pg.NewContext());
+                services.AddSingleton(push);
+            }))));
+
+        Assert.All(outcomes, o => Assert.Equal(StatusCodes.Status200OK, o.Status));
+        Assert.Single(outcomes.Select(o => o.Text("requestedAtUtc")![..23]).Distinct());
+        Assert.Single(record.Tried);
+    }
+
+    /// <summary>A push service that always fails, and records everyone it was asked to reach.</summary>
+    public class UnreachablePush : DispatchProxy
+    {
+        private readonly ConcurrentQueue<Guid> _tried = new();
+        public IReadOnlyCollection<Guid> Tried => _tried;
+
+        public static (IPushDispatcher Push, UnreachablePush Record) New()
+        {
+            var push = DispatchProxy.Create<IPushDispatcher, UnreachablePush>();
+            return (push, (UnreachablePush)(object)push);
+        }
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        {
+            _tried.Enqueue(((PushNotification)args![0]!).UserId);
+            throw new InvalidOperationException("push service down");
+        }
+    }
+
     [Fact]
     public async Task The_shared_demo_account_cannot_be_asked_away()
     {
@@ -123,8 +211,9 @@ public class AccountDeletionEndpointsTests
     }
 
     private static Task<RouteOutcome> SendAsync(
-        DbContextOptions<MusicHoarderDbContext> options, CurrentUser caller, string method, RecordingWebSender? web = null) =>
-        RouteHarness.SendAsync(caller, method, Path, services =>
+        DbContextOptions<MusicHoarderDbContext> options, CurrentUser caller, string method, RecordingWebSender? web = null,
+        CurrentUser? shown = null) =>
+        RouteHarness.SendAsync(caller, method, method == "GET" ? Path : $"{Path}?account={(shown ?? caller).Id}", services =>
         {
             services.AddSingleton(_ => TestChat.Db(options));
             services.AddSingleton<IPushDispatcher>(sp =>

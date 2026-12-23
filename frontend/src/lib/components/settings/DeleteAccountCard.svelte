@@ -20,9 +20,10 @@
    */
   type Props = {
     demo: boolean;
+    userId: string;
     email: string;
   };
-  const { demo, email }: Props = $props();
+  const { demo, userId, email }: Props = $props();
 
   let request = $state<DeletionRequestState | null>(null);
   let failed = $state(false);
@@ -86,7 +87,9 @@
   <GroupedList.Section
     headingLevel={2}
     header="Delete account"
-    footer="An administrator of this server deletes your account and its data within 30 days of your request, and emails {email} when it is done. Until then your account works as before."
+    footer={request.onlyAdmin
+      ? 'You are now the only administrator who is staying, so nobody can delete your account. Make someone else an administrator in People, or keep your account.'
+      : `An administrator of this server deletes your account and its data within 30 days of your request, and emails ${email} when it is done. Until then your account works as before.`}
   >
     <GroupedList.Row
       label="Deletion requested"
@@ -97,7 +100,7 @@
       {busy}
       onclick={() =>
         void change(
-          withdrawDeletionRequest,
+          () => withdrawDeletionRequest(userId),
           'Your account stays. The request is withdrawn.',
           'Could not withdraw the request.'
         )}
@@ -135,7 +138,7 @@
             onclick={() => {
               confirmOpen = false;
               void change(
-                requestAccountDeletion,
+                () => requestAccountDeletion(userId),
                 'Your account will be deleted within 30 days.',
                 'Could not send the request.'
               );

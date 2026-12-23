@@ -3671,13 +3671,20 @@ export async function fetchDeletionRequest(): Promise<DeletionRequestState> {
   return requestJson<DeletionRequestState>('/api/auth/deletion-request');
 }
 
-/** Ask an administrator to delete the signed-in account. Asking again keeps the first date. */
-export async function requestAccountDeletion(): Promise<DeletionRequestState> {
-  return requestJson<DeletionRequestState>('/api/auth/deletion-request', { method: 'POST' });
+/**
+ * Ask an administrator to delete the signed-in account. Asking again keeps the first date. `account`
+ * is the one the page shows: the server refuses when another tab has switched to a different one.
+ */
+export async function requestAccountDeletion(account: string): Promise<DeletionRequestState> {
+  return requestJson<DeletionRequestState>(deletionRequestPath(account), { method: 'POST' });
 }
 
-export async function withdrawDeletionRequest(): Promise<DeletionRequestState> {
-  return requestJson<DeletionRequestState>('/api/auth/deletion-request', { method: 'DELETE' });
+export async function withdrawDeletionRequest(account: string): Promise<DeletionRequestState> {
+  return requestJson<DeletionRequestState>(deletionRequestPath(account), { method: 'DELETE' });
+}
+
+function deletionRequestPath(account: string): string {
+  return `/api/auth/deletion-request?account=${encodeURIComponent(account)}`;
 }
 
 /** One signed-in account in this browser, as reported by the account switcher. */
