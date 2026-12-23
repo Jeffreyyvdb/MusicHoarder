@@ -102,7 +102,6 @@
       preview = result;
       playlistName = result.suggestedName;
       selectedIds = initialSelectedSongIds(result.matched);
-      succeeded = true;
       liveAnnouncer.announce(
         playlistImportPreviewAnnouncement(
           result.matched.length,
@@ -113,6 +112,7 @@
           channel: 'playlist-import-status'
         }
       );
+      succeeded = true;
     } catch (err) {
       error = err instanceof Error ? err.message : 'Could not analyze the playlist file.';
     } finally {

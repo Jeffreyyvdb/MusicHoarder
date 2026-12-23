@@ -47,10 +47,10 @@
   let selectedIds = $state(new Set<number>());
   let submitting = $state(false);
   let searchInput = $state<HTMLInputElement | null>(null);
-  let selectionBarEl = $state<HTMLDivElement | null>(null);
-  let emptySearchEl = $state<HTMLDivElement | null>(null);
   let stickyHeaderEl = $state<HTMLDivElement | null>(null);
   let stickyHeaderPad = $state(DEFAULT_STICKY_HEADER_PAD);
+  let selectionBarEl = $state<HTMLDivElement | null>(null);
+  let emptySearchEl = $state<HTMLDivElement | null>(null);
   let pageState = $state({ query: '', shown: ADD_TRACKS_PAGE_SIZE });
   const shownCount = $derived(pageState.query === query ? pageState.shown : ADD_TRACKS_PAGE_SIZE);
 

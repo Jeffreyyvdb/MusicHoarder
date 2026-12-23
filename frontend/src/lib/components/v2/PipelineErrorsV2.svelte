@@ -21,14 +21,14 @@
   } from '#lib/api-client.ts';
   import { toast } from 'svelte-sonner';
   import {
+    createPipelineErrorsController,
+    type EditableErrorItem
+  } from './pipeline-errors-controller.ts';
+  import {
     MAIN_CONTENT_SELECTOR,
     captureFocusHandoff,
     captureListRemovalHandoff
   } from '#lib/focus-handoff.ts';
-  import {
-    createPipelineErrorsController,
-    type EditableErrorItem
-  } from './pipeline-errors-controller.ts';
 
   type Props = {
     initialData?: StuckItemsResponse;
@@ -153,9 +153,7 @@
       fallbacks: failedEmptyFallbacks()
     });
     await controller.handleRetrySingle(item);
-    if (!failedEnrichment.some((x) => x.id === item.id)) {
-      void handoff.complete();
-    }
+    if (!failedEnrichment.some((x) => x.id === item.id)) void handoff.complete();
   }
 
   async function handleRetryAllFailed() {
@@ -180,9 +178,7 @@
       fallbacks: quarantinedEmptyFallbacks()
     });
     await controller.handleRebuildSingle(item);
-    if (!quarantined.some((x) => x.id === item.id)) {
-      void handoff.complete();
-    }
+    if (!quarantined.some((x) => x.id === item.id)) void handoff.complete();
   }
 
   async function handleRebuildAllQuarantined() {
@@ -193,6 +189,7 @@
       void handoff.moveAfterTick(quarantinedEmptyFallbacks());
     }
   }
+
   function formatQuarantinedError(item: QuarantinedBuildItem): string {
     const attempts =
       item.libraryBuildAttempts > 0
