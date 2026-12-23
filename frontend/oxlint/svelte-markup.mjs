@@ -3,7 +3,7 @@
 // local/no-empty-state-load-error, local/no-color-only-inline-link, local/no-bare-svg-aria-label,
 // local/no-unguarded-aria-controls, local/no-unlinked-aria-expanded, local/no-static-aria-expanded,
 // local/no-coarse-only-target-expansion, local/no-undersized-target,
-// and local/no-generic-aria-label for the markup of .svelte
+// local/no-positive-tabindex, and local/no-generic-aria-label for the markup of .svelte
 // files, which oxlint's JS plugins never see (they get the <script> blocks only, and cannot report
 // outside them). The class rules check the same strings the rule does there: class attribute text,
 // and string and template literals in markup expressions. The search rules check the expressions in
@@ -816,6 +816,59 @@ function collectBareSvgAriaLabels(node, lucideNames, lucideNamespaces, found) {
   return found;
 }
 
+export const positiveTabindexMessage =
+  'Do not use positive `tabindex` values (`tabindex="1"`, `tabindex={2}`, …) (WCAG 2.2 SC 2.4.3 / Failure F44): they break sequential keyboard navigation order. Use `tabindex="0"` for tab-order inclusion, `tabindex="-1"` for programmatic focus anchors, or reorder the DOM.';
+
+function parsePositiveTabindex(attr) {
+  const value = attr.value;
+  if (value === true || value == null) return false;
+  if (!Array.isArray(value)) {
+    if (value.type === 'ExpressionTag') {
+      const expr = value.expression;
+      if (expr?.type === 'Literal') {
+        const num = typeof expr.value === 'number' ? expr.value : Number(expr.value);
+        return Number.isFinite(num) && num > 0;
+      }
+    }
+    return false;
+  }
+  if (value.length === 0) return false;
+  if (value.every((part) => part?.type === 'Text')) {
+    const raw = value
+      .map((part) => part.data)
+      .join('')
+      .trim();
+    return /^[1-9]\d*$/.test(raw);
+  }
+  if (value.length === 1 && value[0]?.type === 'ExpressionTag') {
+    return parsePositiveTabindex({ value: value[0] });
+  }
+  return false;
+}
+
+/** Adds [start offset, message] for each element declaring a positive `tabindex` (WCAG 2.2 F44). */
+function collectPositiveTabindices(node, found) {
+  if (Array.isArray(node)) {
+    for (const child of node) collectPositiveTabindices(child, found);
+    return found;
+  }
+  if (!node || typeof node !== 'object') return found;
+  if (ELEMENT_NODE_TYPES.has(node.type)) {
+    for (const attr of node.attributes ?? []) {
+      if (attr.type === 'Attribute' && attr.name.toLowerCase() === 'tabindex') {
+        if (parsePositiveTabindex(attr)) {
+          found.push([attr.start, `local(no-positive-tabindex): ${positiveTabindexMessage}`]);
+        }
+      }
+    }
+  }
+  for (const [key, child] of Object.entries(node)) {
+    if (key === 'metadata' || key === 'parent') continue;
+    collectPositiveTabindices(child, found);
+  }
+  return found;
+}
+
 function lineColumn(source, offset) {
   const before = source.slice(0, offset);
   const line = before.split('\n').length;
@@ -845,6 +898,7 @@ export function checkSvelteMarkup(path, source) {
   const svgAriaLabel =
     /\baria-label(?:ledby)?\s*=/.test(source) &&
     (/<svg\b/.test(source) || /@lucide\/svelte/.test(source));
+  const positiveTabindex = /\btabindex\s*=/i.test(source);
   if (
     !opacity &&
     !pxFontSize &&
@@ -858,6 +912,7 @@ export function checkSvelteMarkup(path, source) {
     !ariaExpanded &&
     !genericAriaLabel &&
     !svgAriaLabel &&
+    !positiveTabindex &&
     !/overflow-x-/.test(source)
   )
     return [];
@@ -901,6 +956,11 @@ export function checkSvelteMarkup(path, source) {
       problems.push(`${path}:${line}:${column}: ${message}`);
     }
   }
+  if (positiveTabindex)
+    for (const [start, message] of collectPositiveTabindices(fragment, [])) {
+      const [line, column] = lineColumn(source, start);
+      problems.push(`${path}:${line}:${column}: ${message}`);
+    }
   if (search)
     for (const [start, message] of collectSearches(fragment, [])) {
       const [line, column] = lineColumn(source, start);

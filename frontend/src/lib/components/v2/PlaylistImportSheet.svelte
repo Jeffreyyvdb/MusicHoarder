@@ -11,6 +11,7 @@
     type PlaylistImportPreview
   } from '#lib/api-client.ts';
   import { formatDuration } from '#lib/formatters.ts';
+  import { captureFocusHandoff } from '#lib/focus-handoff.ts';
   import { isSubmitEnter } from '#lib/keyboard.ts';
   import { playlistsStore } from '#lib/stores/playlists.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
@@ -33,6 +34,9 @@
 
   let fileInput = $state<HTMLInputElement | null>(null);
   let nameInput = $state<HTMLInputElement | null>(null);
+  let sheetBodyEl = $state<HTMLDivElement | null>(null);
+  let selectFileBtn = $state<HTMLButtonElement | null>(null);
+  let changeFileBtn = $state<HTMLButtonElement | null>(null);
 
   let preview = $state<PlaylistImportPreview | null>(null);
   let playlistName = $state('');
@@ -83,18 +87,26 @@
       return;
     }
 
+    const handoff = captureFocusHandoff([sheetBodyEl, fileInput]);
     parsing = true;
     error = null;
+    let succeeded = false;
     try {
       const result = await previewPlaylistImport(file);
       preview = result;
       playlistName = result.suggestedName;
       selectedIds = initialSelectedSongIds(result.matched);
+      succeeded = true;
     } catch (err) {
       error = err instanceof Error ? err.message : 'Could not analyze the playlist file.';
     } finally {
       parsing = false;
     }
+    void handoff.moveAfterTick(
+      succeeded
+        ? [() => nameInput, () => selectFileBtn]
+        : [() => selectFileBtn, () => changeFileBtn, () => nameInput]
+    );
   }
 
   function handleFileChange(event: Event): void {
@@ -172,7 +184,7 @@
     </BottomSheet.Action>
   {/snippet}
 
-  <div class="flex flex-col gap-4 pt-1 pb-2">
+  <div bind:this={sheetBodyEl} class="flex flex-col gap-4 pt-1 pb-2">
     {#if preview == null}
       <GroupedList.Section
         footer={error ??
@@ -213,6 +225,7 @@
               </p>
             </div>
             <button
+              bind:this={selectFileBtn}
               type="button"
               onclick={openFilePicker}
               class="bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-ring mt-1 inline-flex h-9 items-center gap-1.5 rounded-lg px-4 text-sm font-semibold transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
@@ -263,6 +276,7 @@
               {/if}
             </span>
             <button
+              bind:this={changeFileBtn}
               type="button"
               onclick={openFilePicker}
               disabled={parsing || importing}

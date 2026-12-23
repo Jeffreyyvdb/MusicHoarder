@@ -834,3 +834,24 @@ describe('no-bare-svg-aria-label in .svelte markup', () => {
     expect(checkSvelteMarkup('ValidIcons.svelte', source)).toEqual([]);
   });
 });
+
+describe('no-positive-tabindex in .svelte markup', () => {
+  it('flags positive tabindex literals in markup (WCAG 2.2 Failure F44)', () => {
+    const source = [
+      '<button type="button" tabindex="1">First</button>',
+      '<div tabindex={2}>Second</div>',
+      '<Button tabindex="10">Third</Button>',
+      '<div tabindex="0">Natural order</div>',
+      '<h2 tabindex="-1">Programmatic focus anchor</h2>',
+      '<input tabindex={-1} />'
+    ].join('\n');
+
+    const problems = checkSvelteMarkup('FocusOrder.svelte', source);
+    expect(problems.map((p) => p.split(': ').slice(0, 2).join(': '))).toEqual([
+      'FocusOrder.svelte:1:23: local(no-positive-tabindex)',
+      'FocusOrder.svelte:2:6: local(no-positive-tabindex)',
+      'FocusOrder.svelte:3:9: local(no-positive-tabindex)'
+    ]);
+    expect(problems.every((p) => p.includes('F44'))).toBe(true);
+  });
+});

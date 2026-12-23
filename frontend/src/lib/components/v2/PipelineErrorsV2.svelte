@@ -18,6 +18,11 @@
     type QuarantinedBuildItem
   } from '#lib/api-client.ts';
   import { toast } from 'svelte-sonner';
+  import {
+    MAIN_CONTENT_SELECTOR,
+    captureFocusHandoff,
+    captureListRemovalHandoff
+  } from '#lib/focus-handoff.ts';
   import { runMutation } from '#lib/ui-feedback.ts';
 
   let failedEnrichment = $state<FailedEnrichmentItem[]>([]);
@@ -28,6 +33,14 @@
   let rebuildingAll = $state(false);
   let busyFailedIds = $state<Set<number>>(new Set());
   let busyQuarantinedIds = $state<Set<number>>(new Set());
+
+  let retryAllBtn = $state<HTMLButtonElement | HTMLAnchorElement | null>(null);
+  let rebuildAllBtn = $state<HTMLButtonElement | HTMLAnchorElement | null>(null);
+  let failedSectionEl = $state<HTMLDivElement | null>(null);
+  let quarantinedSectionEl = $state<HTMLDivElement | null>(null);
+  let failedListEl = $state<HTMLUListElement | null>(null);
+  let quarantinedListEl = $state<HTMLUListElement | null>(null);
+  let emptyStateEl = $state<HTMLDivElement | null>(null);
 
   const totalCount = $derived(failedEnrichment.length + quarantined.length);
   const metaText = $derived.by(() => {
@@ -57,7 +70,35 @@
     void load();
   });
 
+  function failedEmptyFallbacks() {
+    return [
+      () => quarantinedListEl?.querySelector<HTMLElement>('[data-quarantined-rebuild]'),
+      () => quarantinedSectionEl?.querySelector<HTMLElement>('h2'),
+      () => emptyStateEl,
+      () => document.querySelector<HTMLElement>(MAIN_CONTENT_SELECTOR)
+    ];
+  }
+
+  function quarantinedEmptyFallbacks() {
+    return [
+      () => failedListEl?.querySelector<HTMLElement>('[data-failed-retry]'),
+      () => failedSectionEl?.querySelector<HTMLElement>('h2'),
+      () => emptyStateEl,
+      () => document.querySelector<HTMLElement>(MAIN_CONTENT_SELECTOR)
+    ];
+  }
+
   async function handleRetrySingle(item: FailedEnrichmentItem) {
+    if (busyFailedIds.has(item.id) || retryingAll) return;
+    const keys = failedEnrichment.map((x) => x.id);
+    const removedIndex = keys.indexOf(item.id);
+    const handoff = captureListRemovalHandoff({
+      containers: failedListEl,
+      keys,
+      removedIndex,
+      resolveItem: (id) => failedListEl?.querySelector<HTMLElement>(`[data-failed-retry="${id}"]`),
+      fallbacks: failedEmptyFallbacks()
+    });
     busyFailedIds = new Set([...busyFailedIds, item.id]);
     try {
       await runMutation(() => resetSongEnrichment(item.id, true), {
@@ -65,6 +106,7 @@
         onSuccess: () => {
           toast.success(`Re-queued “${item.title}” for enrichment`);
           failedEnrichment = failedEnrichment.filter((x) => x.id !== item.id);
+          void handoff.complete();
         }
       });
     } finally {
@@ -75,12 +117,15 @@
   }
 
   async function handleRetryAllFailed() {
-    if (failedEnrichment.length === 0) return;
+    if (loading || retryingAll || failedEnrichment.length === 0) return;
+    const handoff = captureFocusHandoff([retryAllBtn, failedListEl]);
     retryingAll = true;
+    let succeeded = false;
     try {
       await runMutation(() => resetEnrichmentBatch('failed', true), {
         fallbackError: 'Failed to retry failed tracks',
         onSuccess: async (r) => {
+          succeeded = true;
           toast.success(
             r.resetCount > 0
               ? `Re-queued ${r.resetCount} failed track${r.resetCount === 1 ? '' : 's'} for enrichment`
@@ -92,9 +137,23 @@
     } finally {
       retryingAll = false;
     }
+    if (succeeded && failedEnrichment.length === 0) {
+      void handoff.moveAfterTick(failedEmptyFallbacks());
+    }
   }
 
   async function handleRebuildSingle(item: QuarantinedBuildItem) {
+    if (busyQuarantinedIds.has(item.id) || rebuildingAll) return;
+    const keys = quarantined.map((x) => x.id);
+    const removedIndex = keys.indexOf(item.id);
+    const handoff = captureListRemovalHandoff({
+      containers: quarantinedListEl,
+      keys,
+      removedIndex,
+      resolveItem: (id) =>
+        quarantinedListEl?.querySelector<HTMLElement>(`[data-quarantined-rebuild="${id}"]`),
+      fallbacks: quarantinedEmptyFallbacks()
+    });
     busyQuarantinedIds = new Set([...busyQuarantinedIds, item.id]);
     try {
       await runMutation(() => rebuildQuarantined([item.id]), {
@@ -102,6 +161,7 @@
         onSuccess: () => {
           toast.success(`Re-queued “${item.title}” for library build`);
           quarantined = quarantined.filter((x) => x.id !== item.id);
+          void handoff.complete();
         }
       });
     } finally {
@@ -112,12 +172,15 @@
   }
 
   async function handleRebuildAllQuarantined() {
-    if (quarantined.length === 0) return;
+    if (loading || rebuildingAll || quarantined.length === 0) return;
+    const handoff = captureFocusHandoff([rebuildAllBtn, quarantinedListEl]);
     rebuildingAll = true;
+    let succeeded = false;
     try {
       await runMutation(() => rebuildQuarantined(), {
         fallbackError: 'Failed to rebuild quarantined tracks',
         onSuccess: async (r) => {
+          succeeded = true;
           toast.success(
             r.reset > 0
               ? `Re-queued ${r.reset} quarantined track${r.reset === 1 ? '' : 's'} and started build`
@@ -128,6 +191,9 @@
       });
     } finally {
       rebuildingAll = false;
+    }
+    if (succeeded && quarantined.length === 0) {
+      void handoff.moveAfterTick(quarantinedEmptyFallbacks());
     }
   }
 
@@ -153,10 +219,12 @@
     >
       {#snippet actions()}
         <Button
+          bind:ref={retryAllBtn}
           variant="gray"
           class="rounded-full"
           onclick={handleRetryAllFailed}
-          disabled={loading || retryingAll || failedEnrichment.length === 0}
+          busy={retryingAll}
+          disabled={loading || failedEnrichment.length === 0}
         >
           {#if retryingAll}
             <Loader2 class="size-4 animate-spin" aria-hidden="true" />
@@ -166,10 +234,12 @@
           <span>Retry all failed</span>
         </Button>
         <Button
+          bind:ref={rebuildAllBtn}
           variant="default"
           class="rounded-full"
           onclick={handleRebuildAllQuarantined}
-          disabled={loading || rebuildingAll || quarantined.length === 0}
+          busy={rebuildingAll}
+          disabled={loading || quarantined.length === 0}
         >
           {#if rebuildingAll}
             <Loader2 class="size-4 animate-spin" aria-hidden="true" />
@@ -200,18 +270,22 @@
           </div>
         </GroupedList.Section>
       {:else if totalCount === 0}
-        <EmptyState
-          icon={CheckCircle2}
-          title="No pipeline errors"
-          hint="Every track in your library enriched and built without errors."
-        />
+        <div bind:this={emptyStateEl} tabindex="-1" class="outline-hidden">
+          <EmptyState
+            icon={CheckCircle2}
+            title="No pipeline errors"
+            hint="Every track in your library enriched and built without errors."
+          />
+        </div>
       {:else}
         {#if failedEnrichment.length > 0}
           <GroupedList.Section
+            bind:ref={failedSectionEl}
             headingLevel={2}
+            headerTabIndex={-1}
             header="Failed enrichment ({failedEnrichment.length})"
           >
-            <ul class="divide-separator divide-y">
+            <ul bind:this={failedListEl} class="divide-separator divide-y">
               {#each failedEnrichment as item (item.id)}
                 {@const busy = busyFailedIds.has(item.id)}
                 <li class="flex items-center gap-3 px-4 py-3.5">
@@ -248,7 +322,9 @@
                     variant="outline"
                     size="sm"
                     class="shrink-0"
-                    disabled={busy || retryingAll}
+                    data-failed-retry={item.id}
+                    {busy}
+                    disabled={retryingAll}
                     onclick={() => handleRetrySingle(item)}
                   >
                     {#if busy}
@@ -263,8 +339,13 @@
         {/if}
 
         {#if quarantined.length > 0}
-          <GroupedList.Section headingLevel={2} header="Quarantined builds ({quarantined.length})">
-            <ul class="divide-separator divide-y">
+          <GroupedList.Section
+            bind:ref={quarantinedSectionEl}
+            headingLevel={2}
+            headerTabIndex={-1}
+            header="Quarantined builds ({quarantined.length})"
+          >
+            <ul bind:this={quarantinedListEl} class="divide-separator divide-y">
               {#each quarantined as item (item.id)}
                 {@const busy = busyQuarantinedIds.has(item.id)}
                 <li class="flex items-center gap-3 px-4 py-3.5">
@@ -287,7 +368,9 @@
                     variant="outline"
                     size="sm"
                     class="shrink-0"
-                    disabled={busy || rebuildingAll}
+                    data-quarantined-rebuild={item.id}
+                    {busy}
+                    disabled={rebuildingAll}
                     onclick={() => handleRebuildSingle(item)}
                   >
                     {#if busy}
