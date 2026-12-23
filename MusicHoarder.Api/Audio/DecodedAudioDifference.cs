@@ -28,8 +28,9 @@ internal static class DecodedAudioDifference
 
     /// <summary>
     /// Lines the two up, evens out their volume, and returns the share of the energy that differs in the 100 ms
-    /// where that is highest, with quiet moments counting for less: near 0 for two encodes, 1 where one is silent and more where they play something
-    /// else. What one has before or after the other counts too. Null when there is nothing to compare.
+    /// where that is highest, with quiet moments counting for less: near 0 for two encodes, 1 where one is silent
+    /// and more where they play something else. What one has before or after the other counts too. Null when there
+    /// is nothing to compare.
     /// </summary>
     public static double? Worst(float[] a, float[] b, int sampleRate)
     {
