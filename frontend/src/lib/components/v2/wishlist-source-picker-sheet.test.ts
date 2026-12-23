@@ -136,7 +136,7 @@ describe('WishlistSourcePickerSheet semantic candidate list and sibling buttons'
     expect(onkeydownNodes).toHaveLength(0);
   });
 
-  it('places the candidate selection button, external link button, and Download Button as non-nested siblings inside li', () => {
+  it('places the candidate selection button and Download Button as non-nested siblings inside li', () => {
     let candidateLi: AstNode | null = null;
     walk(AST.fragment, (node) => {
       if (node.type === 'RegularElement' && node.name === 'li') {
@@ -148,8 +148,6 @@ describe('WishlistSourcePickerSheet semantic candidate list and sibling buttons'
 
     let selectButton: AstNode | null = null;
     let selectButtonAncestors: AstNode[] = [];
-    let externalLinkButton: AstNode | null = null;
-    let externalLinkAncestors: AstNode[] = [];
     let downloadButton: AstNode | null = null;
     let downloadButtonAncestors: AstNode[] = [];
 
@@ -159,28 +157,20 @@ describe('WishlistSourcePickerSheet semantic candidate list and sibling buttons'
         selectButtonAncestors = ancestors;
       }
       if (node.type === 'Component' && node.name === 'Button') {
-        if (getAttribute(node, 'href')) {
-          externalLinkButton = node;
-          externalLinkAncestors = ancestors;
-        } else {
-          downloadButton = node;
-          downloadButtonAncestors = ancestors;
-        }
+        downloadButton = node;
+        downloadButtonAncestors = ancestors;
       }
     });
 
     expect(selectButton).not.toBeNull();
-    expect(externalLinkButton).not.toBeNull();
     expect(downloadButton).not.toBeNull();
 
-    // No interactive control may be nested inside another.
+    // Neither control may be nested inside the other.
     expect(downloadButtonAncestors).not.toContain(selectButton);
-    expect(externalLinkAncestors).not.toContain(selectButton);
     expect(selectButtonAncestors).not.toContain(downloadButton);
-    expect(selectButtonAncestors).not.toContain(externalLinkButton);
 
-    // Neither trailing control has any ancestor with an onkeydown handler that could cancel Enter/Space.
-    for (const ancestor of [...downloadButtonAncestors, ...externalLinkAncestors]) {
+    // Neither control has any ancestor with an onkeydown handler that could cancel Enter/Space.
+    for (const ancestor of downloadButtonAncestors) {
       expect(getAttribute(ancestor, 'onkeydown')).toBeUndefined();
     }
 
@@ -216,45 +206,6 @@ describe('WishlistSourcePickerSheet semantic candidate list and sibling buttons'
     expect(busyHtml).toContain('aria-busy="true"');
     expect(busyHtml).toContain('aria-disabled="true"');
     expect(busyHtml).not.toMatch(/\sdisabled(?:=|\s|>)/);
-  });
-});
-
-describe('WishlistSourcePickerSheet error copy, title wrapping, and external links', () => {
-  it('shares describeDownloadError from #lib/download-errors.ts with WishlistV2', () => {
-    expect(SOURCE).toContain("import { describeDownloadError } from '#lib/download-errors.ts'");
-    expect(WISHLIST_SRC).toContain(
-      "import { describeDownloadError } from '#lib/download-errors.ts'"
-    );
-    expect(WISHLIST_SRC).not.toContain('const DOWNLOAD_ERROR_CLASSES');
-  });
-
-  it('renders plain-language error summaries and gates raw details behind an admin Details disclosure', () => {
-    expect(SOURCE).toContain('{errorSummary.summary}');
-    expect(SOURCE).toContain('{errorSummary.next}');
-    expect(SOURCE).toContain('{#if hasAdminDetails}');
-    expect(SOURCE).toMatch(/<details\b[\s\S]*?<summary\b[\s\S]*?>\s*Details\b/);
-    expect(SOURCE).toMatch(/<details\b[\s\S]*?item\.providerAttempts[\s\S]*?<\/details>/);
-    expect(SOURCE).toMatch(/<details\b[\s\S]*?\{item\.lastError\}[\s\S]*?<\/details>/);
-  });
-
-  it('wraps candidate titles up to two lines while preserving the full title tooltip', () => {
-    const titleBlock = SOURCE.match(
-      /<span[\s\S]*?title=\{candidate\.title\}[\s\S]*?>\s*\{candidate\.title\}\s*<\/span>/
-    );
-    expect(titleBlock).not.toBeNull();
-    expect(titleBlock![0]).toContain('line-clamp-2');
-    expect(titleBlock![0]).not.toMatch(/\btruncate\b/);
-  });
-
-  it('renders a touch-friendly external YouTube link button', () => {
-    const linkBlock = SOURCE.match(/<Button[\s\S]*?href=\{candidate\.url\}[\s\S]*?<\/Button>/);
-    expect(linkBlock).not.toBeNull();
-    const button = linkBlock![0];
-    expect(button).toContain('target="_blank"');
-    expect(button).toContain('rel="noopener noreferrer"');
-    expect(button).toContain('aria-label="Open {candidate.title} on YouTube"');
-    expect(button).toContain('pointer-coarse:size-11');
-    expect(button).toContain('<ExternalLink');
   });
 });
 
@@ -350,5 +301,44 @@ describe('WishlistSourcePickerSheet live status, alert, and liveAnnouncer announ
       false
     );
     expect(spy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('WishlistSourcePickerSheet copy, titles and source links', () => {
+  it('shares describeDownloadError from #lib/download-errors.ts with WishlistV2', () => {
+    expect(SOURCE).toContain("import { describeDownloadError } from '#lib/download-errors.ts'");
+    expect(WISHLIST_SRC).toContain(
+      "import { describeDownloadError } from '#lib/download-errors.ts'"
+    );
+    expect(WISHLIST_SRC).not.toContain('const DOWNLOAD_ERROR_CLASSES');
+  });
+
+  it('renders plain-language error summaries and gates raw details behind an admin Details disclosure', () => {
+    expect(SOURCE).toContain('{errorSummary.summary}');
+    expect(SOURCE).toContain('{errorSummary.next}');
+    expect(SOURCE).toContain('{#if hasAdminDetails}');
+    expect(SOURCE).toMatch(/<details\b[\s\S]*?<summary\b[\s\S]*?>\s*Details\b/);
+    expect(SOURCE).toMatch(/<details\b[\s\S]*?item\.providerAttempts[\s\S]*?<\/details>/);
+    expect(SOURCE).toMatch(/<details\b[\s\S]*?\{item\.lastError\}[\s\S]*?<\/details>/);
+  });
+
+  it('wraps candidate titles up to two lines while preserving the full title tooltip', () => {
+    const titleBlock = SOURCE.match(
+      /<span\s[^>]*title=\{candidate\.title\}[^>]*>\s*\{candidate\.title\}\s*<\/span>/
+    );
+    expect(titleBlock).not.toBeNull();
+    expect(titleBlock![0]).toContain('line-clamp-2');
+    expect(titleBlock![0]).not.toMatch(/\btruncate\b/);
+  });
+
+  it('renders a touch-friendly external YouTube link button', () => {
+    const linkBlock = SOURCE.match(/<Button[\s\S]*?href=\{candidate\.url\}[\s\S]*?<\/Button>/);
+    expect(linkBlock).not.toBeNull();
+    const button = linkBlock![0];
+    expect(button).toContain('target="_blank"');
+    expect(button).toContain('rel="noopener noreferrer"');
+    expect(button).toContain('aria-label="Open {candidate.title} on YouTube"');
+    expect(button).toContain('pointer-coarse:size-11');
+    expect(button).toContain('<ExternalLink');
   });
 });

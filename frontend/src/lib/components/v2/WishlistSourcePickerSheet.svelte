@@ -282,8 +282,8 @@
               class={cn(
                 'flex items-center gap-3 rounded-xl border p-2.5 transition-colors',
                 selected
-                  ? 'border-primary/50 bg-primary/8'
-                  : 'border-border hover:bg-accent bg-background'
+                  ? 'border-primary bg-primary/8 forced-colors:border-2 forced-colors:border-[Highlight]'
+                  : 'border-control-border hover:bg-accent bg-background'
               )}
             >
               <button
