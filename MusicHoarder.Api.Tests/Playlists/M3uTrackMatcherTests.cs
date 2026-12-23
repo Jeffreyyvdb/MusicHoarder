@@ -748,6 +748,7 @@ public sealed class M3uTrackMatcherTests(ITestOutputHelper output)
         {
             public IReadOnlyList<LibrarySlice> Slices => inner.Slices;
             public IReadOnlyList<LibrarySlice> GrantedSlices => inner.GrantedSlices;
+            public IReadOnlyList<GrantSet> Grants => inner.Grants;
 
             public IQueryable<SongMetadata> SongsFor(MusicHoarderDbContext db, LibrarySlice slice)
             {

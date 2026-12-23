@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace MusicHoarder.Api.Persistence.Migrations;
 
 [DbContext(typeof(MusicHoarderDbContext))]
-[Migration("20261223133112_AddSongM3uMatchKeys")]
-partial class _20261223133112_AddSongM3uMatchKeys
+[Migration("20261223140840_AddSongM3uMatchKeys")]
+partial class _20261223140840_AddSongM3uMatchKeys
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -2633,6 +2633,14 @@ partial class _20261223133112_AddSongM3uMatchKeys
 
                 NpgsqlIndexBuilderExtensions.HasMethod(index1, "gin");
 
+                b.HasIndex("PreviousDestinationPath")
+                    .HasFilter("\"PreviousDestinationPath\" IS NOT NULL");
+
+                b.HasIndex("SourcePath");
+
+                b.HasIndex("SpotifyId")
+                    .HasFilter("\"SpotifyId\" IS NOT NULL");
+
                 b.HasIndex("DeletedAtUtc", "IsDuplicate");
 
                 b.HasIndex("DeletedAtUtc", "LastModifiedUtc");
@@ -3790,7 +3798,16 @@ partial class _20261223133112_AddSongM3uMatchKeys
 
                 b.HasIndex("CanonicalAlbumId");
 
+                b.HasIndex("DeezerTrackId")
+                    .HasFilter("\"DeezerTrackId\" IS NOT NULL");
+
                 b.HasIndex("DownloadedSongId");
+
+                b.HasIndex("DownloadedSourceId")
+                    .HasFilter("\"DownloadedSourceId\" IS NOT NULL");
+
+                b.HasIndex("SpotifyTrackId")
+                    .HasFilter("\"SpotifyTrackId\" IS NOT NULL");
 
                 b.HasIndex("WishlistSourceId");
 
