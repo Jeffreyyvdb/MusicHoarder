@@ -143,6 +143,9 @@ public class WishlistDownloadProcessor(
         foreach (var (item, songId) in owned)
         {
             item.Status = WishlistItemStatus.SkippedOwned;
+            // Somebody picked the provider of an earlier download, not of this other song.
+            if (item.DownloadedSongId != songId)
+                item.DownloadedFromPickedProvider = false;
             item.DownloadedSongId = songId;
             item.UpdatedAtUtc = now;
             progressTracker.IncrementSkipped();

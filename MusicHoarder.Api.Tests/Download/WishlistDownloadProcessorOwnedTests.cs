@@ -64,7 +64,10 @@ public partial class WishlistDownloadProcessorTests
         // Spotify credits "The Game, Lil Wayne"; the library song says "The Game".
         await using var db = CreateDbContext();
         var song = AddLibrarySong(db, "The Game", "My Life (feat. Lil Wayne)", isrc: "USUM70827154");
-        db.WishlistItems.Add(Requested("4wUPzQ0cusl9je1YyA1gBu", "The Game, Lil Wayne", "My Life", "USUM70827154"));
+        var requested = Requested("4wUPzQ0cusl9je1YyA1gBu", "The Game, Lil Wayne", "My Life", "USUM70827154");
+        // From an earlier download that is gone. It says nothing about the song found here.
+        requested.DownloadedFromPickedProvider = true;
+        db.WishlistItems.Add(requested);
         await db.SaveChangesAsync();
 
         var requests = new ConcurrentBag<DownloadRequest>();
@@ -73,6 +76,7 @@ public partial class WishlistDownloadProcessorTests
         Assert.Empty(requests);
         var item = await db.WishlistItems.IgnoreQueryFilters().SingleAsync();
         Assert.Equal((WishlistItemStatus.SkippedOwned, song.Id), (item.Status, item.DownloadedSongId));
+        Assert.False(item.DownloadedFromPickedProvider);
     }
 
     [Fact]

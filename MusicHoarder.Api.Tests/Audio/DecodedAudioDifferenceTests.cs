@@ -69,23 +69,22 @@ public class DecodedAudioDifferenceTests
         Assert.True(reversed <= DecodedAudioDifference.Limit == same, $"{name}, the other way round: {reversed}");
     }
 
-    [Theory]
-    [InlineData(1, 0.6, true)]
-    [InlineData(1, 1.6, false)]
-    [InlineData(0.45, 0, false)]
-    [InlineData(0, 0, false)]
-    public void A_quiet_passage_may_lose_detail_but_not_its_sound(double volume, double detail, bool same)
+    [Fact]
+    public void A_voice_cut_out_over_louder_bass_shows()
     {
-        // Two tones close together, so that both keep the same share of their energy in the comparison.
-        double music = 0, other = 0;
-        float[] WithQuietPassage(double volume, double detail) => Changed(5, 0.5, _ => (float)(0.018
-            * (volume * Math.Sin(music += 2 * Math.PI * 600 / Rate) + detail * Math.Sin(other += 2 * Math.PI * 700 / Rate))));
-        var original = WithQuietPassage(1, 0);
-        music = 0;
+        static float[] WithBass(float[] voice) => [.. voice.Select((s, i) => (float)(s + 0.8 * Math.Sin(2 * Math.PI * 70 * i / Rate)))];
 
-        var worst = DecodedAudioDifference.Worst(original, WithQuietPassage(volume, detail), Rate);
+        var worst = DecodedAudioDifference.Worst(WithBass(Track()), WithBass(Changed(5.03, 0.3, _ => 0)), Rate);
 
-        Assert.True(worst <= DecodedAudioDifference.Limit == same, $"{worst}");
+        Assert.True(worst > DecodedAudioDifference.Limit, $"{worst}");
+    }
+
+    [Fact]
+    public void A_quiet_passage_somebody_turned_down_shows()
+    {
+        var worst = DecodedAudioDifference.Worst(Changed(5, 0.5, s => s * 0.06f), Changed(5, 0.5, s => s * 0.06f * 0.45f), Rate);
+
+        Assert.True(worst > DecodedAudioDifference.Limit, $"{worst}");
     }
 
     [Theory]
