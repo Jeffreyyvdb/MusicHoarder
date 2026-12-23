@@ -114,6 +114,123 @@ public class NavidromeSubsonicClientTests
         Assert.Equal("alice", HttpUtility.ParseQueryString(uri.Query)["u"]);
     }
 
+    [Fact]
+    public async Task StarBatch_EncodesRepeatedIdParamsInSingleRequest()
+    {
+        var handler = new CapturingHandler("""{"subsonic-response":{"status":"ok","version":"1.16.1"}}""");
+        var client = Client(handler);
+
+        await client.StarBatchAsync(["id-1", "id-2", "id-3"], default);
+
+        Assert.Single(handler.Requests);
+        var uri = handler.Requests[0];
+        Assert.Equal("/rest/star.view", uri.AbsolutePath);
+        var ids = HttpUtility.ParseQueryString(uri.Query).GetValues("id");
+        Assert.NotNull(ids);
+        Assert.Equal(["id-1", "id-2", "id-3"], ids);
+    }
+
+    [Fact]
+    public async Task UnstarBatch_EncodesRepeatedIdParamsInSingleRequest()
+    {
+        var handler = new CapturingHandler("""{"subsonic-response":{"status":"ok","version":"1.16.1"}}""");
+        var client = Client(handler);
+
+        await client.UnstarBatchAsync(["id-a", "id-b"], default);
+
+        Assert.Single(handler.Requests);
+        var uri = handler.Requests[0];
+        Assert.Equal("/rest/unstar.view", uri.AbsolutePath);
+        var ids = HttpUtility.ParseQueryString(uri.Query).GetValues("id");
+        Assert.NotNull(ids);
+        Assert.Equal(["id-a", "id-b"], ids);
+    }
+
+    [Fact]
+    public async Task StarBatch_ChunksLargeListsIntoBoundedBatches()
+    {
+        var handler = new CapturingHandler("""{"subsonic-response":{"status":"ok","version":"1.16.1"}}""");
+        var client = Client(handler);
+        var ids = Enumerable.Range(1, 120).Select(i => $"song-{i}").ToList();
+
+        await client.StarBatchAsync(ids, default);
+
+        Assert.Equal(3, handler.Requests.Count);
+        var counts = handler.Requests
+            .Select(r => HttpUtility.ParseQueryString(r.Query).GetValues("id")!.Length)
+            .ToArray();
+        Assert.Equal([50, 50, 20], counts);
+
+        var sentIds = handler.Requests
+            .SelectMany(r => HttpUtility.ParseQueryString(r.Query).GetValues("id")!)
+            .ToList();
+        Assert.Equal(ids, sentIds);
+    }
+
+    [Fact]
+    public async Task StarBatch_SplitsToStayUnder4KbUrlLimit()
+    {
+        var handler = new CapturingHandler("""{"subsonic-response":{"status":"ok","version":"1.16.1"}}""");
+        var client = Client(handler);
+        // 40 IDs of 150 chars each would exceed 6 KB in a single GET request if only count-chunked.
+        var ids = Enumerable.Range(1, 40).Select(i => $"{i:D3}-" + new string('x', 146)).ToList();
+
+        await client.StarBatchAsync(ids, default);
+
+        Assert.True(handler.Requests.Count > 1);
+        Assert.All(handler.Requests, uri => Assert.True(uri.AbsoluteUri.Length < 4096, $"URL length {uri.AbsoluteUri.Length} >= 4096"));
+        var sentIds = handler.Requests
+            .SelectMany(r => HttpUtility.ParseQueryString(r.Query).GetValues("id")!)
+            .ToList();
+        Assert.Equal(ids, sentIds);
+    }
+
+    [Fact]
+    public async Task StarBatch_EmptyList_SendsNoRequests()
+    {
+        var handler = new CapturingHandler("""{"subsonic-response":{"status":"ok","version":"1.16.1"}}""");
+        var client = Client(handler);
+
+        await client.StarBatchAsync([], default);
+        await client.UnstarBatchAsync([], default);
+
+        Assert.Empty(handler.Requests);
+    }
+
+    [Fact]
+    public async Task ForConnection_BatchCallsStayPinnedToCapturedServer()
+    {
+        var handler = new CapturingHandler("""{"subsonic-response":{"status":"ok","version":"1.16.1"}}""");
+        var monitor = new MutableOptionsMonitor<NavidromeOptions>(new NavidromeOptions
+        {
+            Enabled = true,
+            BaseUrl = "http://nav-a:4533",
+            Username = "alice",
+            Password = "pw-a",
+        });
+        var client = new NavidromeSubsonicClient(
+            new HttpClient(handler), monitor, NullLogger<NavidromeSubsonicClient>.Instance);
+        var bound = client.ForConnection(NavidromeConnection.From(monitor.CurrentValue)!);
+
+        monitor.CurrentValue = new NavidromeOptions
+        {
+            Enabled = true,
+            BaseUrl = "http://nav-b:4533",
+            Username = "bob",
+            Password = "pw-b",
+        };
+
+        await bound.StarBatchAsync(["navA-1", "navA-2"], default);
+        await bound.UnstarBatchAsync(["navA-3"], default);
+
+        Assert.Equal(2, handler.Requests.Count);
+        Assert.All(handler.Requests, uri =>
+        {
+            Assert.Equal("nav-a", uri.Host);
+            Assert.Equal("alice", HttpUtility.ParseQueryString(uri.Query)["u"]);
+        });
+    }
+
     private static INavidromeClient Client(CapturingHandler handler)
     {
         var opts = new NavidromeOptions
@@ -131,11 +248,12 @@ public class NavidromeSubsonicClientTests
 
     private sealed class CapturingHandler(string responseJson) : HttpMessageHandler
     {
-        public Uri? LastRequest { get; private set; }
+        public List<Uri> Requests { get; } = [];
+        public Uri? LastRequest => Requests.Count > 0 ? Requests[^1] : null;
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            LastRequest = request.RequestUri;
+            Requests.Add(request.RequestUri!);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent(responseJson, Encoding.UTF8, "application/json"),
