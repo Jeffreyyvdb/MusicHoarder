@@ -255,6 +255,8 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
         if (song.EnrichmentStatus != statusBefore && TerminalOutcomeTag(song.EnrichmentStatus) is { } outcome)
             _metrics.RecordTerminal(outcome);
 
+        // The answers are saved. Lyrics are fetched per song, so the next song on the file need not wait for them.
+        fileLock?.Dispose();
         if (matched)
             await FetchLyricsForSongAsync(song, dbContext, ct);
 

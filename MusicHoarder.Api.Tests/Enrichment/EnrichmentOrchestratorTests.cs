@@ -296,6 +296,30 @@ public class EnrichmentOrchestratorTests
     }
 
     [Fact]
+    public async Task ProcessSong_WhileItFetchesLyrics_LetsTheNextSongOnTheFileGoAhead()
+    {
+        await using var db = CreateDb();
+        var song = AddPendingSong(db);
+        song.AudioAssetId = 7;
+        await db.SaveChangesAsync();
+        var free = false;
+        var lyrics = new StubLrcLibService(async fetched =>
+        {
+            using var giveUp = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            using var gate = await StoredFileMatches.LockFileAsync(db, fetched, giveUp.Token);
+            free = true;
+            return null;
+        });
+        var orchestrator = CreateOrchestratorWithProviders(
+            db, EchoingProviders(() => { }), StorageOptions(StorageMode.Hosted), lyrics);
+
+        await orchestrator.ProcessSongAsync(song.Id);
+
+        Assert.Equal(1, lyrics.CallCount);
+        Assert.True(free);
+    }
+
+    [Fact]
     public async Task ProcessSong_WhenAnotherSongOnTheFileWasRateLimited_AsksForItself()
     {
         await using var db = CreateDb();

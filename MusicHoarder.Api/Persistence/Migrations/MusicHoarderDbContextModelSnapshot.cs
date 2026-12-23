@@ -16,7 +16,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261223133111_AddCrossTenantLookupIndexesAndNormalizedIsrc";
+    public override string LastMigrationId => "20261223140936_AddCrossTenantLookupIndexesAndNormalizedIsrc";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2629,8 +2629,8 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 NpgsqlIndexBuilderExtensions.HasMethod(index1, "gin");
 
-                b.HasIndex("NormalizedIsrc")
-                    .HasFilter("\"NormalizedIsrc\" IS NOT NULL AND \"DeletedAtUtc\" IS NULL AND NOT \"IsSynthetic\"");
+                b.HasIndex("PreviousDestinationPath")
+                    .HasFilter("\"PreviousDestinationPath\" IS NOT NULL");
 
                 b.HasIndex("SourcePath");
 
@@ -2712,6 +2712,9 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex(new[] { "OwnerUserId", "EnrichedAtUtc", "IndexedAtUtc" }, "IX_Songs_Activity_NeedsReview")
                     .HasFilter("\"DeletedAtUtc\" IS NULL AND \"EnrichmentStatus\" = 2");
+
+                b.HasIndex(new[] { "NormalizedIsrc" }, "IX_Songs_NormalizedIsrc_Active")
+                    .HasFilter("\"NormalizedIsrc\" IS NOT NULL AND \"DeletedAtUtc\" IS NULL AND NOT \"IsSynthetic\"");
 
                 b.ToTable("Songs");
             });
@@ -3799,9 +3802,6 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("DownloadedSourceId")
                     .HasFilter("\"Status\" = 3 AND \"DownloadedFilePath\" IS NOT NULL AND \"DownloadedSourceId\" IS NOT NULL");
 
-                b.HasIndex("NormalizedIsrc")
-                    .HasFilter("\"Status\" = 3 AND \"DownloadedFilePath\" IS NOT NULL AND \"NormalizedIsrc\" IS NOT NULL");
-
                 b.HasIndex("SpotifyTrackId")
                     .HasFilter("\"Status\" = 3 AND \"DownloadedFilePath\" IS NOT NULL AND \"SpotifyTrackId\" IS NOT NULL");
 
@@ -3829,6 +3829,9 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                     .HasFilter("\"YouTubeVideoId\" IS NOT NULL");
 
                 b.HasIndex("OwnerUserId", "Status", "Origin");
+
+                b.HasIndex(new[] { "NormalizedIsrc" }, "IX_WishlistItems_NormalizedIsrc_Downloaded")
+                    .HasFilter("\"Status\" = 3 AND \"DownloadedFilePath\" IS NOT NULL AND \"NormalizedIsrc\" IS NOT NULL");
 
                 b.ToTable("WishlistItems");
             });

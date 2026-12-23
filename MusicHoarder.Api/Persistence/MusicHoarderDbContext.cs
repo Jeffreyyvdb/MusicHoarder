@@ -272,10 +272,14 @@ public class MusicHoarderDbContext : DbContext
             // Supports identifier-based lookups / dedupe by ISRC.
             entity.HasIndex(e => e.Isrc);
             // Cross-tenant hosted reuse and enrichment lookups (StoredTrackLookup, StoredFileMatches).
+            // The expression indexes IX_Songs_NormalizedIsrc / IX_WishlistItems_NormalizedIsrc from
+            // AddCrossLibraryLookupIndexes remain in SQL for legacy Isrc-expression queries, while
+            // these column indexes serve sargable NormalizedIsrc lookups.
             entity.HasIndex(e => e.SourcePath);
+            entity.HasIndex(e => e.PreviousDestinationPath).HasFilter("\"PreviousDestinationPath\" IS NOT NULL");
             entity.HasIndex(e => e.SpotifyId)
                 .HasFilter("\"SpotifyId\" IS NOT NULL AND \"DeletedAtUtc\" IS NULL AND NOT \"IsSynthetic\"");
-            entity.HasIndex(e => e.NormalizedIsrc)
+            entity.HasIndex(e => e.NormalizedIsrc, "IX_Songs_NormalizedIsrc_Active")
                 .HasFilter("\"NormalizedIsrc\" IS NOT NULL AND \"DeletedAtUtc\" IS NULL AND NOT \"IsSynthetic\"");
             // Drives the lyrics backfill + re-check sweeps, which scan by lyrics state and take the
             // longest-overdue re-checks first (EnrichmentQueries.WhereReadyForLyricsRecheck).
@@ -780,7 +784,7 @@ public class MusicHoarderDbContext : DbContext
                 .HasFilter($"\"Status\" = {(int)WishlistItemStatus.Downloaded} AND \"DownloadedFilePath\" IS NOT NULL AND \"SpotifyTrackId\" IS NOT NULL");
             entity.HasIndex(e => e.DeezerTrackId)
                 .HasFilter($"\"Status\" = {(int)WishlistItemStatus.Downloaded} AND \"DownloadedFilePath\" IS NOT NULL AND \"DeezerTrackId\" IS NOT NULL");
-            entity.HasIndex(e => e.NormalizedIsrc)
+            entity.HasIndex(e => e.NormalizedIsrc, "IX_WishlistItems_NormalizedIsrc_Downloaded")
                 .HasFilter($"\"Status\" = {(int)WishlistItemStatus.Downloaded} AND \"DownloadedFilePath\" IS NOT NULL AND \"NormalizedIsrc\" IS NOT NULL");
             entity.HasIndex(e => e.DownloadedSourceId)
                 .HasFilter($"\"Status\" = {(int)WishlistItemStatus.Downloaded} AND \"DownloadedFilePath\" IS NOT NULL AND \"DownloadedSourceId\" IS NOT NULL");

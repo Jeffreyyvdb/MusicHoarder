@@ -5,11 +5,27 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace MusicHoarder.Api.Persistence.Migrations;
 
 /// <inheritdoc />
-public partial class _20261223133111_AddCrossTenantLookupIndexesAndNormalizedIsrc : Migration
+public partial class _20261223140936_AddCrossTenantLookupIndexesAndNormalizedIsrc : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
     {
+        migrationBuilder.DropIndex(
+            name: "IX_WishlistItems_DeezerTrackId",
+            table: "WishlistItems");
+
+        migrationBuilder.DropIndex(
+            name: "IX_WishlistItems_DownloadedSourceId",
+            table: "WishlistItems");
+
+        migrationBuilder.DropIndex(
+            name: "IX_WishlistItems_SpotifyTrackId",
+            table: "WishlistItems");
+
+        migrationBuilder.DropIndex(
+            name: "IX_Songs_SpotifyId",
+            table: "Songs");
+
         migrationBuilder.AddColumn<string>(
             name: "NormalizedIsrc",
             table: "WishlistItems",
@@ -36,7 +52,7 @@ public partial class _20261223133111_AddCrossTenantLookupIndexesAndNormalizedIsr
             filter: "\"Status\" = 3 AND \"DownloadedFilePath\" IS NOT NULL AND \"DownloadedSourceId\" IS NOT NULL");
 
         migrationBuilder.CreateIndex(
-            name: "IX_WishlistItems_NormalizedIsrc",
+            name: "IX_WishlistItems_NormalizedIsrc_Downloaded",
             table: "WishlistItems",
             column: "NormalizedIsrc",
             filter: "\"Status\" = 3 AND \"DownloadedFilePath\" IS NOT NULL AND \"NormalizedIsrc\" IS NOT NULL");
@@ -48,15 +64,10 @@ public partial class _20261223133111_AddCrossTenantLookupIndexesAndNormalizedIsr
             filter: "\"Status\" = 3 AND \"DownloadedFilePath\" IS NOT NULL AND \"SpotifyTrackId\" IS NOT NULL");
 
         migrationBuilder.CreateIndex(
-            name: "IX_Songs_NormalizedIsrc",
+            name: "IX_Songs_NormalizedIsrc_Active",
             table: "Songs",
             column: "NormalizedIsrc",
             filter: "\"NormalizedIsrc\" IS NOT NULL AND \"DeletedAtUtc\" IS NULL AND NOT \"IsSynthetic\"");
-
-        migrationBuilder.CreateIndex(
-            name: "IX_Songs_SourcePath",
-            table: "Songs",
-            column: "SourcePath");
 
         migrationBuilder.CreateIndex(
             name: "IX_Songs_SpotifyId",
@@ -77,7 +88,7 @@ public partial class _20261223133111_AddCrossTenantLookupIndexesAndNormalizedIsr
             table: "WishlistItems");
 
         migrationBuilder.DropIndex(
-            name: "IX_WishlistItems_NormalizedIsrc",
+            name: "IX_WishlistItems_NormalizedIsrc_Downloaded",
             table: "WishlistItems");
 
         migrationBuilder.DropIndex(
@@ -85,11 +96,7 @@ public partial class _20261223133111_AddCrossTenantLookupIndexesAndNormalizedIsr
             table: "WishlistItems");
 
         migrationBuilder.DropIndex(
-            name: "IX_Songs_NormalizedIsrc",
-            table: "Songs");
-
-        migrationBuilder.DropIndex(
-            name: "IX_Songs_SourcePath",
+            name: "IX_Songs_NormalizedIsrc_Active",
             table: "Songs");
 
         migrationBuilder.DropIndex(
@@ -103,5 +110,29 @@ public partial class _20261223133111_AddCrossTenantLookupIndexesAndNormalizedIsr
         migrationBuilder.DropColumn(
             name: "NormalizedIsrc",
             table: "Songs");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_WishlistItems_DeezerTrackId",
+            table: "WishlistItems",
+            column: "DeezerTrackId",
+            filter: "\"DeezerTrackId\" IS NOT NULL");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_WishlistItems_DownloadedSourceId",
+            table: "WishlistItems",
+            column: "DownloadedSourceId",
+            filter: "\"DownloadedSourceId\" IS NOT NULL");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_WishlistItems_SpotifyTrackId",
+            table: "WishlistItems",
+            column: "SpotifyTrackId",
+            filter: "\"SpotifyTrackId\" IS NOT NULL");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_Songs_SpotifyId",
+            table: "Songs",
+            column: "SpotifyId",
+            filter: "\"SpotifyId\" IS NOT NULL");
     }
 }

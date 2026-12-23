@@ -159,7 +159,14 @@ internal static class StoredFileMatches
 
     internal sealed class FileLock(SemaphoreSlim gate, string? storagePath) : IDisposable
     {
+        private int _released;
+
         public string? StoragePath { get; } = storagePath;
-        public void Dispose() => gate.Release();
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _released, 1) == 0)
+                gate.Release();
+        }
     }
 }
