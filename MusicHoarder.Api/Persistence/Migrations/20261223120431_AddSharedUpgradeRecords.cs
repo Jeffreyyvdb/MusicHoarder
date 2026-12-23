@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
@@ -11,10 +12,10 @@ public partial class _20261223120431_AddSharedUpgradeRecords : Migration
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
     {
-        migrationBuilder.AddColumn<DateTime>(
-            name: "SupersededAtUtc",
+        migrationBuilder.AddColumn<List<string>>(
+            name: "LeftPaths",
             table: "AudioAssets",
-            type: "timestamp with time zone",
+            type: "text[]",
             nullable: true);
 
         migrationBuilder.CreateTable(
@@ -59,7 +60,7 @@ public partial class _20261223120431_AddSharedUpgradeRecords : Migration
             name: "AudioAssetComparisons");
 
         migrationBuilder.DropColumn(
-            name: "SupersededAtUtc",
+            name: "LeftPaths",
             table: "AudioAssets");
     }
 }

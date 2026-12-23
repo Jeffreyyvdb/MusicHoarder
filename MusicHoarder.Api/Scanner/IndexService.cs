@@ -212,16 +212,13 @@ public class IndexService(
         // plays them, and a song that already has one keeps it; only a new song is not made from them.
         if (newFilePaths.Count + unsettledNewPaths.Count > 0)
         {
-            var superseded = (await SupersededPaths()
-                    .Where(path => path.StartsWith(rootPrefix))
-                    .ToListAsync(cancellationToken))
-                .ToHashSet(StringComparer.Ordinal);
-            if (superseded.Count > 0)
+            var left = await LeftPathsAsync(cancellationToken);
+            if (left.Count > 0)
             {
-                bool IsSuperseded(string file) => superseded.Contains(file.Replace('\\', '/'));
-                filesToProcess.RemoveAll(file => newFilePaths.Contains(file) && IsSuperseded(file));
-                newFilePaths.RemoveWhere(IsSuperseded);
-                unsettledNewPaths.RemoveWhere(IsSuperseded);
+                bool IsLeft(string file) => left.Contains(file.Replace('\\', '/'));
+                filesToProcess.RemoveAll(file => newFilePaths.Contains(file) && IsLeft(file));
+                newFilePaths.RemoveWhere(IsLeft);
+                unsettledNewPaths.RemoveWhere(IsLeft);
             }
         }
 
@@ -655,8 +652,7 @@ public class IndexService(
             .ToHashSet(StringComparer.Ordinal);
 
         // Also decided here: a song may have left its file for a better one after this scan listed it.
-        var superseded = (await SupersededPaths().Where(p => lookupPaths.Contains(p)).ToListAsync(ct))
-            .ToHashSet(StringComparer.Ordinal);
+        var left = await LeftPathsAsync(ct);
 
         var created = new List<SongMetadata>();
         var revived = new List<SongMetadata>();
@@ -666,7 +662,7 @@ public class IndexService(
                 continue;
 
             var existing = existingByPath.GetValueOrDefault(metadata.SourcePath);
-            if (existing is not { DeletedAtUtc: null } && superseded.Contains(metadata.SourcePath.Replace('\\', '/')))
+            if (existing is not { DeletedAtUtc: null } && left.Contains(metadata.SourcePath.Replace('\\', '/')))
                 continue;
 
             if (existing is not null)
@@ -724,10 +720,11 @@ public class IndexService(
             musicVideoChannel.Enqueue(new MusicVideoWorkItem(song.Id, MusicVideoWorkKind.Align));
     }
 
-    /// <summary>Files on disk that no new song is made from (<see cref="AudioAsset.SupersededAtUtc"/>).</summary>
-    private IQueryable<string> SupersededPaths() => dbContext.AudioAssets
-        .Where(a => a.SupersededAtUtc != null && a.PurgedAtUtc == null)
-        .Select(a => a.StoragePath);
+    /// <summary>Files on disk that no new song is made from (<see cref="AudioAsset.LeftPaths"/>). Few assets have any.</summary>
+    private async Task<HashSet<string>> LeftPathsAsync(CancellationToken ct) =>
+        (await dbContext.AudioAssets.Where(a => a.LeftPaths != null).Select(a => a.LeftPaths!).ToListAsync(ct))
+            .SelectMany(paths => paths)
+            .ToHashSet(StringComparer.Ordinal);
 
     /// <summary>
     /// Paths of other accounts whose file the scan must not turn into a library owner's song: either a

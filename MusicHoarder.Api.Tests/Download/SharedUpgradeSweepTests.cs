@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Assets;
@@ -80,6 +81,7 @@ public sealed class SharedUpgradeSweepTests : IDisposable
             (s.Song.AudioAsset!.DurationMs, s.Better.AudioAsset!.DurationMs) = (900_000, 900_000)),
         ("another ISRC", false, s => s.Better.Isrc = "USXYZ9900001"),
         ("no ISRC on the better file", false, s => s.Better.Isrc = null),
+        ("an ISRC that is only punctuation", false, s => (s.Song.Isrc, s.Better.Isrc) = (" ", "-")),
         ("no ISRC on the song", false, s => s.Song.Isrc = null),
         ("length off by more than a second", false, s => s.Better.AudioAsset!.DurationMs = s.Better.DurationMs = 181_500),
         ("the better file is live", false, s => s.Better.Title += " (Live)"),
@@ -261,7 +263,7 @@ public sealed class SharedUpgradeSweepTests : IDisposable
         await using var database = await PostgresTestDatabase.CreateAsync();
         await using var db = database.NewContext();
         var asset = await AssetAsync(Path.Combine(Downloads, "left.opus"), "silence.opus", 1, 130);
-        asset.SupersededAtUtc = LongAgo;
+        AudioAssetRegistry.MarkLeft(asset, asset.StoragePath);
         db.AudioAssets.Add(asset);
         await db.SaveChangesAsync();
 
@@ -272,6 +274,65 @@ public sealed class SharedUpgradeSweepTests : IDisposable
         await db.SaveChangesAsync();
         await ScanAsync(db);
         Assert.Single(await db.Songs.IgnoreQueryFilters().ToListAsync());
+    }
+
+    [PostgresFact]
+    public async Task A_move_that_could_not_be_saved_is_not_saved_with_the_next_one()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        await using var db = database.NewContext();
+        AddMembers(db);
+        await db.SaveChangesAsync();
+        var songs = new[] { (await AddPairAsync(db, 1)).Song, (await AddPairAsync(db, 2)).Song };
+        await db.SaveChangesAsync();
+        var before = songs.Select(s => s.AudioAssetId!.Value).ToList();
+        var failing = new FailingFirstMove();
+
+        Assert.Equal(1, await SweepAsync(database, null, failing));
+
+        Assert.True(failing.Failed);
+        var ids = songs.Select(s => s.Id).ToList();
+        Assert.Single(await db.Songs.IgnoreQueryFilters().AsNoTracking()
+            .Where(s => ids.Contains(s.Id) && before.Contains(s.AudioAssetId!.Value)).ToListAsync());
+    }
+
+    [PostgresFact]
+    public async Task Only_the_file_a_song_left_is_kept_out_of_the_library_also_after_the_same_bytes_are_stored_elsewhere()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        await using var db = database.NewContext();
+        AddMembers(db);
+        await db.SaveChangesAsync();
+        // A member plays a store copy of a file that lies in the owner's own folder.
+        var (_, reused, _, _) = await AddPairAsync(db, 1);
+        var owned = Path.Combine(Source, "owned.opus");
+        File.Copy(reused.SourcePath, owned);
+        File.SetLastWriteTimeUtc(owned, LongAgo);
+        reused.AudioAsset!.StoragePath = owned;
+        // The owner's download, still where it landed.
+        var (_, downloaded, _, _) = await AddPairAsync(db, 2, songOwner: Holder, betterOwner: Member);
+        var left = Path.Combine(Downloads, "left.opus");
+        File.Move(downloaded.SourcePath, left);
+        downloaded.SourcePath = downloaded.AudioAsset!.StoragePath = left;
+        await db.SaveChangesAsync();
+        var leftAsset = downloaded.AudioAssetId!.Value;
+
+        Assert.Equal(2, await SweepAsync(database));
+
+        // Somebody downloads the bytes of the owner's old file, which are then stored in the content store.
+        db.ChangeTracker.Clear();
+        var registry = TestAudioAssets.Registry(Options());
+        var asset = await db.AudioAssets.SingleAsync(a => a.Id == leftAsset);
+        var facts = (await registry.ReadAsync(left, default))!;
+        registry.RegisterStoredAsset(
+            db, new Dictionary<string, AudioAsset> { [asset.Sha256] = asset }, facts, registry.ContentPath(asset.Sha256, "opus"));
+        await db.SaveChangesAsync();
+        await ScanAsync(db);
+        await OwnerAwareDownloadTests.Index(db, Options()).IndexAsync(Guid.NewGuid(), Source);
+
+        var paths = await db.Songs.IgnoreQueryFilters().Where(s => s.DeletedAtUtc == null).Select(s => s.SourcePath).ToListAsync();
+        Assert.DoesNotContain(left, paths);
+        Assert.Contains(owned, paths);
     }
 
     [PostgresFact]
@@ -287,7 +348,7 @@ public sealed class SharedUpgradeSweepTests : IDisposable
         await OwnerAwareDownloadTests.Index(db, Options(), async () =>
         {
             await using var moving = database.NewContext();
-            (await moving.AudioAssets.SingleAsync()).SupersededAtUtc = DateTime.UtcNow;
+            AudioAssetRegistry.MarkLeft(await moving.AudioAssets.SingleAsync(), asset.StoragePath);
             await moving.SaveChangesAsync();
             marked = true;
         }).IndexAsync(Guid.NewGuid(), Downloads);
@@ -389,9 +450,10 @@ public sealed class SharedUpgradeSweepTests : IDisposable
 
     // ── helpers ──────────────────────────────────────────────────────────
 
-    private async Task<int> SweepAsync(PostgresTestDatabase database, Action<MusicEnricherOptions>? configure = null)
+    private async Task<int> SweepAsync(
+        PostgresTestDatabase database, Action<MusicEnricherOptions>? configure = null, params IInterceptor[] interceptors)
     {
-        await using var db = database.NewContext();
+        await using var db = database.NewContext(null, interceptors);
         var options = Options(configure);
         var registry = TestAudioAssets.Registry(options);
         var reuse = new StoredTrackReuse(
@@ -497,6 +559,23 @@ public sealed class SharedUpgradeSweepTests : IDisposable
             for (var i = 0; i < samples.Length - (lastWordMuted ? 4_000 : 0); i++)
                 samples[i] = (float)random.NextDouble() - 0.5f;
             return samples;
+        }
+    }
+
+    /// <summary>Fails the first save that changes a song.</summary>
+    private sealed class FailingFirstMove : SaveChangesInterceptor
+    {
+        public bool Failed { get; private set; }
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (!Failed && eventData.Context!.ChangeTracker.Entries<SongMetadata>().Any(e => e.State == EntityState.Modified))
+            {
+                Failed = true;
+                throw new DbUpdateException("the database was busy");
+            }
+            return base.SavingChangesAsync(eventData, result, cancellationToken);
         }
     }
 

@@ -98,8 +98,8 @@ public class SongReportService(
             if (fileIsShared && LibraryOwner.Owns(ownerId))
             {
                 var path = Assets.AudioAssetRegistry.NormalizePath(song.SourcePath);
-                foreach (var asset in await db.AudioAssets.Where(a => a.StoragePath == path && a.PurgedAtUtc == null).ToListAsync(ct))
-                    asset.SupersededAtUtc = now;
+                foreach (var asset in await db.AudioAssets.Where(a => a.Id == song.AudioAssetId || a.StoragePath == path).ToListAsync(ct))
+                    Assets.AudioAssetRegistry.MarkLeft(asset, path);
             }
 
             // The staged download first: if it stays, the next scan brings the song back, so a failure

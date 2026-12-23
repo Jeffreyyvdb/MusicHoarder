@@ -120,7 +120,7 @@ internal sealed class SharedUpgradeSweep(
         var withFile = db.Songs
             .IgnoreQueryFilters()
             .ExcludingDemoTenant()
-            .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic && s.Isrc != null && s.Isrc != "" && s.AudioAssetId != null);
+            .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic && s.Isrc != null && s.Isrc.Trim().Replace("-", "") != "" && s.AudioAssetId != null);
         var onSeveralFiles = withFile
             .GroupBy(s => s.Isrc!.Trim().ToUpper().Replace("-", ""))
             .Where(g => g.Select(s => s.AudioAssetId).Distinct().Count() > 1)
@@ -172,7 +172,7 @@ internal sealed class SharedUpgradeSweep(
                 && s.EnrichmentStatus == EnrichmentStatus.Matched
                 && s.LibraryBuildStatus == LibraryBuildStatus.Done
                 && s.AudioAssetId != null
-                && s.Isrc != null && s.Isrc != ""
+                && s.Isrc != null && s.Isrc.Trim().Replace("-", "") != ""
                 && (s.LastPlayedAtUtc == null || s.LastPlayedAtUtc < quietSince))
             .Where(s => !db.UpgradeRequests.IgnoreQueryFilters().Any(u => u.SongId == s.Id
                 && (u.Status == UpgradeRequestStatus.Queued
@@ -361,6 +361,8 @@ internal sealed class SharedUpgradeSweep(
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DbUpdateException)
         {
             logger.LogWarning(ex, "Could not move song {SongId} to stored file {AssetId}", song.Id, pair.Better.AssetId);
+            // Or the next save would write this move after all, without the claim or the checks.
+            db.ChangeTracker.Clear();
             return false;
         }
         logger.LogInformation("Song {SongId} moved from stored file {OldAssetId} to {AssetId}", song.Id, pair.Own.AssetId, pair.Better.AssetId);
@@ -370,6 +372,7 @@ internal sealed class SharedUpgradeSweep(
     private async Task PointAtAsync(SongMetadata song, Pair pair, string path, bool hasCover, CancellationToken ct)
     {
         var oldPath = song.SourcePath;
+        var wasReleased = song.IsSourceReleased;
         var indexedAt = song.IndexedAtUtc;
         var file = new FileInfo(path);
         song.ApplySourceUpgrade(
@@ -384,7 +387,9 @@ internal sealed class SharedUpgradeSweep(
         song.MarkBuiltInPlace();
 
         var assets = await db.AudioAssets.Where(a => a.Id == pair.Own.AssetId || a.Id == pair.Better.AssetId).ToDictionaryAsync(a => a.Id, ct);
-        assets[pair.Own.AssetId].SupersededAtUtc = time.GetUtcNow().UtcDateTime;
+        // Not the file its asset is stored at: that can be somebody else's own, which they never left.
+        if (!wasReleased)
+            AudioAssetRegistry.MarkLeft(assets[pair.Own.AssetId], oldPath);
         assetRegistry.Link(song, assets[pair.Better.AssetId], path, storageKnownPresent: true);
 
         await WishlistDownloadProcessor.FollowMovedSongAsync(db, song, oldPath, ct);

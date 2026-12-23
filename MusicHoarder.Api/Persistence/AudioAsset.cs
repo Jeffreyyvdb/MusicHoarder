@@ -49,11 +49,13 @@ public class AudioAsset
     public DateTime LastReferencedAtUtc { get; set; }
 
     /// <summary>
-    /// When a song left this file for a better copy of the same recording, or the library owner removed theirs
-    /// while another song still plays it. The file stays on disk, and the
-    /// scanner does not index it as a new song. Null again once a song or a download uses the file.
+    /// Where files with these bytes still lie that a song left: for a better copy of the same recording, or
+    /// because the library owner removed it while another song plays the file. The scanner makes no new song of
+    /// a file there. Kept per path, as the bytes can also lie where nobody left them, and
+    /// <see cref="StoragePath"/> can change. A path goes once a song or a download uses the file there.
+    /// Null when there are none.
     /// </summary>
-    public DateTime? SupersededAtUtc { get; set; }
+    public List<string>? LeftPaths { get; set; }
 
     /// <summary>When the file was deleted on purpose. The row stays.</summary>
     public DateTime? PurgedAtUtc { get; set; }

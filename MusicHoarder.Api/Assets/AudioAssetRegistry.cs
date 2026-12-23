@@ -301,9 +301,7 @@ public sealed class AudioAssetRegistry(
             asset.PurgedAtUtc = null;
             asset.StoragePath = NormalizePath(filePath);
         }
-        // A song that plays its own copy of the bytes leaves the superseded file as it is.
-        if (asset.StoragePath == NormalizePath(filePath))
-            asset.SupersededAtUtc = null;
+        UnmarkLeft(asset, NormalizePath(filePath));
         song.AudioAsset = asset;
         if (asset.Id != 0)
             song.AudioAssetId = asset.Id;
@@ -319,7 +317,24 @@ public sealed class AudioAssetRegistry(
     public void TouchReferenced(AudioAsset asset)
     {
         asset.LastReferencedAtUtc = time.GetUtcNow().UtcDateTime;
-        asset.SupersededAtUtc = null;
+        UnmarkLeft(asset, asset.StoragePath);
+    }
+
+    /// <summary>
+    /// Records that a song left the file at <paramref name="path"/>, which stays on disk
+    /// (<see cref="AudioAsset.LeftPaths"/>). Does not save.
+    /// </summary>
+    public static void MarkLeft(AudioAsset asset, string path)
+    {
+        var left = NormalizePath(path);
+        if (asset.LeftPaths?.Contains(left) != true)
+            asset.LeftPaths = [.. asset.LeftPaths ?? [], left];
+    }
+
+    private static void UnmarkLeft(AudioAsset asset, string path)
+    {
+        if (asset.LeftPaths?.Contains(path) == true)
+            asset.LeftPaths = asset.LeftPaths.Count == 1 ? null : [.. asset.LeftPaths.Where(p => p != path)];
     }
 
     /// <summary>
@@ -428,7 +443,10 @@ public sealed class AudioAssetRegistry(
 
         var now = time.GetUtcNow().UtcDateTime;
         foreach (var asset in assets.Where(a => !played.Contains(a.StoragePath)))
+        {
             asset.PurgedAtUtc = now;
+            UnmarkLeft(asset, asset.StoragePath);
+        }
         return paths.Where(p => played.Contains(NormalizePath(p))).ToHashSet(StringComparer.Ordinal);
     }
 
