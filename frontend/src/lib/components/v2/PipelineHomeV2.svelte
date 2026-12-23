@@ -1272,11 +1272,11 @@
                   <Button
                     variant="bordered"
                     size="sm"
-                    href="/settings?tab=instance"
+                    href="/settings?tab=sources"
                     class="rounded-full"
                   >
                     <Settings class="size-4" aria-hidden="true" />
-                    Instance settings
+                    Configure sources
                   </Button>
                 </div>
               {/if}
