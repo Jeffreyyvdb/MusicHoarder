@@ -9,7 +9,8 @@
 #     Major updates (`version-update:semver-major`) and unknown/empty update types are blocked.
 #   - Pre-1.0 (`0.x`) minor bumps (e.g. `0.85.0` -> `0.86.0`) are treated as potentially breaking
 #     per SemVer 2.0.0 and blocked, both for single-package updates (`previous-version`/`new-version`)
-#     and for grouped PRs (by inspecting markdown version tables in the PR body).
+#     and for grouped PRs (by inspecting the versions listed in the PR body). A grouped PR whose body
+#     does not show the versions of every package is blocked.
 #   - Conventional Commit breaking-change markers (`!:` in the PR title or `BREAKING CHANGE:` /
 #     `BREAKING-CHANGE:` in the PR body) are blocked.
 #
@@ -43,7 +44,7 @@ while [ "$#" -gt 0 ]; do
       shift 2
       ;;
     -h|--help)
-      sed -n '2,32p' "$0"
+      sed -n '2,33p' "$0"
       exit 0
       ;;
     *)
@@ -125,38 +126,37 @@ check_version_pair_breaking() {
   return 1
 }
 
-# Scans a grouped Dependabot PR body markdown table (e.g. `| [pkg](url) | 0.85.0 | 0.86.0 |`)
-# for any major bump or pre-1.0 (0.x) minor bump.
-scan_body_for_breaking_versions() {
+# Lists every update the PR body names, as `<package> TAB <from> TAB <to>` lines. Dependabot writes them
+# as a table (`| [pkg](url) | 0.85.0 | 0.86.0 |`) or, for a small group, as sentences
+# (`Updates `pkg` from 0.85.0 to 0.86.0`).
+list_body_updates() {
   local body="$1"
-  local line col1 col2 col3 pkg_name reason
+  local prose_re='^(Updates|Bumps) (`([^`]+)`|\[([^]]+)\]\([^)]*\)) from ([^[:space:]]+) to ([^[:space:]]+)$'
+  local line pkg_name from to
 
   while IFS= read -r line; do
-    line="${line%$'\r'}"
-    # Match markdown table rows with at least 3 columns: | package | from | to |
-    if [[ "$line" =~ ^[[:space:]]*\|([^|]+)\|([^|]+)\|([^|]+)\| ]]; then
-      col1="$(trim "${BASH_REMATCH[1]}")"
-      col2="$(trim "${BASH_REMATCH[2]}")"
-      col3="$(trim "${BASH_REMATCH[3]}")"
+    line="$(trim "$line")"
+    if [[ "$line" =~ ^\|([^|]+)\|([^|]+)\|([^|]+)\| ]]; then
+      pkg_name="$(trim "${BASH_REMATCH[1]}")"
+      from="$(trim "${BASH_REMATCH[2]}")"
+      to="$(trim "${BASH_REMATCH[3]}")"
 
       # Skip header / separator rows.
-      if [[ "$col2" == "---"* || "$col2" == ":---"* || "$col2" == "From" || "$col2" == "from" ]]; then
+      if [[ "$from" == "---"* || "$from" == ":---"* || "$from" == "From" || "$from" == "from" ]]; then
         continue
       fi
-
-      pkg_name="$col1"
-      if [[ "$pkg_name" =~ ^\[([^\]]+)\]\(.*\)$ ]]; then
+      if [[ "$pkg_name" =~ ^\[([^]]+)\]\(.*\)$ ]]; then
         pkg_name="${BASH_REMATCH[1]}"
       fi
-
-      if reason="$(check_version_pair_breaking " for ${pkg_name}" "$col2" "$col3")"; then
-        printf '%s' "$reason"
-        return 0
-      fi
+    elif [[ "$line" =~ $prose_re ]]; then
+      pkg_name="${BASH_REMATCH[3]}${BASH_REMATCH[4]}"
+      from="${BASH_REMATCH[5]}"
+      to="${BASH_REMATCH[6]%.}"
+    else
+      continue
     fi
+    printf '%s\t%s\t%s\n' "$pkg_name" "$from" "$to"
   done <<< "$body"
-
-  return 1
 }
 
 ecosystem="${DEPENDABOT_ECOSYSTEM:-}"
@@ -166,6 +166,7 @@ target_branch="${DEPENDABOT_TARGET_BRANCH:-main}"
 previous_version="${DEPENDABOT_PREVIOUS_VERSION:-}"
 new_version="${DEPENDABOT_NEW_VERSION:-}"
 dependency_names="${DEPENDABOT_DEPENDENCY_NAMES:-}"
+dependency_group="${DEPENDABOT_DEPENDENCY_GROUP:-}"
 pr_title="${PR_TITLE:-}"
 pr_body="${PR_BODY:-}"
 pr_draft="${PR_DRAFT:-false}"
@@ -230,12 +231,34 @@ elif [ "$update_type" = "version-update:semver-minor" ] && [ -n "$previous_versi
   fi
 fi
 
-# For grouped PRs (or whenever the PR body includes a version table), scan every package row.
-if [ -n "$pr_body" ]; then
-  if body_reason="$(scan_body_for_breaking_versions "$pr_body")"; then
+# Check every update the PR body lists.
+declare -A verified_updates=()
+while IFS=$'\t' read -r pkg_name from to; do
+  [ -n "$pkg_name" ] || continue
+  if body_reason="$(check_version_pair_breaking " for ${pkg_name}" "$from" "$to")"; then
     emit_result "false" "breaking" "$body_reason"
     exit 0
   fi
+  if parse_major_minor "$from" >/dev/null && parse_major_minor "$to" >/dev/null; then
+    verified_updates["$pkg_name"]=1
+  fi
+done <<< "$(list_body_updates "$pr_body")"
+
+# A grouped PR carries no versions in its metadata, so the body is the only evidence that no package makes
+# a breaking jump. Fail closed when it does not show the versions of one of them.
+if [ -n "$dependency_group" ]; then
+  if [ -z "$(trim "$dependency_names")" ]; then
+    emit_result "false" "breaking" "The grouped update names no packages, so their versions cannot be checked; manual review is required."
+    exit 0
+  fi
+  IFS=',' read -ra grouped_names <<< "$dependency_names"
+  for pkg_name in "${grouped_names[@]}"; do
+    pkg_name="$(trim "$pkg_name")"
+    if [ -n "$pkg_name" ] && [ -z "${verified_updates["$pkg_name"]:-}" ]; then
+      emit_result "false" "breaking" "The PR body does not show which versions ${pkg_name} moves between; manual review is required."
+      exit 0
+    fi
+  done
 fi
 
 emit_result "true" "eligible" "Eligible frontend bun ${update_type} targeting main."

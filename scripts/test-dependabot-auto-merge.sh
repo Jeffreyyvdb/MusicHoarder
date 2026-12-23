@@ -145,6 +145,7 @@ assert_policy "frontend-bun-grouped-safe-including-0x-patch" "true" "eligible" "
   DEPENDABOT_UPDATE_TYPE="version-update:semver-minor" \
   DEPENDABOT_TARGET_BRANCH="main" \
   DEPENDABOT_DEPENDENCY_GROUP="production-deps" \
+  DEPENDABOT_DEPENDENCY_NAMES="svelte, @opentelemetry/sdk-node" \
   PR_TITLE="fix(deps): bump the production-deps group across 1 directory with 2 updates" \
   PR_BODY="| Package | From | To |
 | --- | --- | --- |
@@ -192,6 +193,41 @@ assert_policy "frontend-bun-grouped-major-in-table-blocked" "false" "breaking" "
   PR_BODY="| Package | From | To |
 | --- | --- | --- |
 | [vite](https://github.com/vitejs/vite) | 8.4.4 | 9.0.0 |"
+
+assert_policy "frontend-bun-grouped-prose-safe" "true" "eligible" "Eligible frontend bun" \
+  DEPENDABOT_ECOSYSTEM="bun" \
+  DEPENDABOT_DIRECTORY="/frontend" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-minor" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_DEPENDENCY_GROUP="production-deps" \
+  DEPENDABOT_DEPENDENCY_NAMES="svelte, bits-ui" \
+  PR_TITLE="fix(deps): bump the production-deps group in /frontend with 2 updates" \
+  PR_BODY="Updates \`svelte\` from 5.61.0 to 5.62.0
+Updates \`bits-ui\` from 2.1.0 to 2.2.0" \
+  PR_DRAFT="false"
+
+assert_policy "frontend-bun-grouped-prose-0x-minor-blocked" "false" "breaking" "Pre-1.0 (0.x) minor bump detected for @opentelemetry/sdk-node" \
+  DEPENDABOT_ECOSYSTEM="bun" \
+  DEPENDABOT_DIRECTORY="/frontend" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-minor" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_DEPENDENCY_GROUP="production-deps" \
+  DEPENDABOT_DEPENDENCY_NAMES="svelte, @opentelemetry/sdk-node" \
+  PR_TITLE="fix(deps): bump the production-deps group in /frontend with 2 updates" \
+  PR_BODY="Updates \`svelte\` from 5.61.0 to 5.62.0
+Updates \`@opentelemetry/sdk-node\` from 0.303.0 to 0.304.0" \
+  PR_DRAFT="false"
+
+assert_policy "frontend-bun-grouped-unlisted-version-blocked" "false" "breaking" "does not show which versions bits-ui" \
+  DEPENDABOT_ECOSYSTEM="bun" \
+  DEPENDABOT_DIRECTORY="/frontend" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-minor" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_DEPENDENCY_GROUP="production-deps" \
+  DEPENDABOT_DEPENDENCY_NAMES="svelte, bits-ui" \
+  PR_TITLE="fix(deps): bump the production-deps group in /frontend with 2 updates" \
+  PR_BODY="Updates \`svelte\` from 5.61.0 to 5.62.0" \
+  PR_DRAFT="false"
 
 assert_policy "conventional-commit-breaking-title-blocked" "false" "breaking" "Conventional Commit breaking change" \
   DEPENDABOT_ECOSYSTEM="bun" \
