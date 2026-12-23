@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
@@ -19,27 +20,30 @@ public sealed class StoredGenreCleanupTests
         await using var database = await PostgresTestDatabase.CreateAsync();
         var interceptor = new RebuildOnMetadataChangeInterceptor(new FixedOptions(new() { AutoStartPipeline = true }));
 
-        var mixed = Song(1, Junk);
-        var onlyJunk = Song(2, "Offizielle Charts");
-        var clean = Song(3, "Hip Hop; Contemporary R&B");
-        // Edited by hand: "Road Trip" is the user's, the chart tag was already there from MusicBrainz.
-        var edited = Song(4, "Road Trip; Offizielle Charts; Pop");
-        edited.LockManualApproval();
-        edited.ProviderAttempts.Add(new SongProviderAttempt
-        {
-            Provider = EnrichmentProvider.MusicBrainzWeb,
-            Status = ProviderAttemptStatus.Matched,
-            AttemptedAtUtc = DateTime.UtcNow,
-            MatchedDataJson = """{"MatchWarnings":[],"Genre":"Offizielle Charts; Pop"}""",
-        });
+        var mixed = Song(1, Junk, answer: Junk);
+        // Its answer is gone; the change log still says where the label came from.
+        var onlyJunk = Song(2, "Offizielle Charts", answer: null);
+        var clean = Song(3, "Hip Hop; Contemporary R&B", answer: "Hip Hop; Contemporary R&B");
+        // "Road Trip" is the user's, the chart tag was already there; the song has been unlocked since.
+        var edited = Song(4, "Road Trip; Offizielle Charts; Pop", answer: "Offizielle Charts; Pop");
+        // Was "Road Trip" when it was played, and was edited to Pop afterwards.
+        var editedLater = Song(5, "Pop", answer: "Pop");
+        var building = Song(6, Junk, answer: Junk);
+        building.LibraryBuildStatus = LibraryBuildStatus.Copied;
+        SongMetadata[] all = [mixed, onlyJunk, clean, edited, editedLater, building];
 
         await using (var db = database.NewContext())
         {
-            db.Songs.AddRange(mixed, onlyJunk, clean, edited);
+            db.Songs.AddRange(all);
             await db.SaveChangesAsync();
+            db.SongMetadataChanges.Add(new SongMetadataChange
+            {
+                SongId = onlyJunk.Id, FieldName = "Genre", NewValue = "Offizielle Charts", Source = "MusicBrainzWeb",
+                CreatedAtUtc = DateTime.UtcNow,
+            });
             const int gone = 999_999;
-            foreach (var (id, genre) in new[]
-                { (mixed.Id, Junk), (onlyJunk.Id, "Offizielle Charts"), (clean.Id, clean.Genre!), (edited.Id, edited.Genre!), (gone, Junk) })
+            foreach (var (id, genre) in all.Where(s => s != editedLater).Select(s => (s.Id, s.Genre!))
+                .Append((editedLater.Id, "Road Trip")).Append((gone, "Road Trip; " + Junk)))
             {
                 var tags = new SongTags("t", null, null, null, genre, null);
                 db.ListeningEvents.Add(ListeningEvent.From(WellKnownUsers.OwnerId, id, tags, DateTime.UtcNow));
@@ -53,27 +57,47 @@ public sealed class StoredGenreCleanupTests
             var first = await StoredGenreCleanup.RunAsync(db, retagBuiltFiles: true);
             Assert.Equal((3, 4, 4), (first.Songs, first.Plays, first.Skips));
             Assert.Equal(["5+ Wochen", "Offizielle Charts"], first.RemovedLabels);
+        }
 
+        await using (var db = database.NewContext())
+        {
+            var songs = await db.Songs.IgnoreQueryFilters().OrderBy(s => s.SourcePath).ToListAsync();
+            Assert.Equal(["Pop", null, "Hip Hop; Contemporary R&B", "Road Trip; Pop", "Pop", Junk], songs.Select(s => s.Genre));
+            // Re-tagged in place: still in the library, with the date it was added.
+            Assert.Equal(
+                [LibraryBuildStatus.Pending, LibraryBuildStatus.Pending, LibraryBuildStatus.Done, LibraryBuildStatus.Pending,
+                    LibraryBuildStatus.Done, LibraryBuildStatus.Copied],
+                songs.Select(s => s.LibraryBuildStatus));
+            Assert.All(songs, s => Assert.NotNull(s.DestinationPath));
+            Assert.All(songs, s => Assert.NotNull(s.LibraryBuiltAtUtc));
+            songs[5].LibraryBuildStatus = LibraryBuildStatus.Done;
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = database.NewContext(null, interceptor))
+        {
             var second = await StoredGenreCleanup.RunAsync(db, retagBuiltFiles: true);
-            Assert.Equal((0, 0, 0), (second.Songs, second.Plays, second.Skips));
+            Assert.Equal((1, 1, 1), (second.Songs, second.Plays, second.Skips));
+            var third = await StoredGenreCleanup.RunAsync(db, retagBuiltFiles: true);
+            Assert.Equal((0, 0, 0), (third.Songs, third.Plays, third.Skips));
         }
 
         await using var check = database.NewContext();
-        var songs = await check.Songs.IgnoreQueryFilters().OrderBy(s => s.SourcePath).ToListAsync();
-        Assert.Equal(["Pop", null, "Hip Hop; Contemporary R&B", "Road Trip; Pop"], songs.Select(s => s.Genre));
-        // Re-tagged in place: still in the library, with the date it was added.
-        Assert.Equal(
-            [LibraryBuildStatus.Pending, LibraryBuildStatus.Pending, LibraryBuildStatus.Done, LibraryBuildStatus.Pending],
-            songs.Select(s => s.LibraryBuildStatus));
-        Assert.All(songs, s => Assert.NotNull(s.DestinationPath));
-        Assert.All(songs, s => Assert.NotNull(s.LibraryBuiltAtUtc));
-
-        string?[] copies = ["Pop", null, "Hip Hop; Contemporary R&B", "Road Trip; Pop", "Pop"];
-        Assert.Equal(copies, await check.ListeningEvents.IgnoreQueryFilters().OrderBy(e => e.Id).Select(e => e.Genre).ToListAsync());
-        Assert.Equal(copies, await check.SongSkips.IgnoreQueryFilters().OrderBy(e => e.Id).Select(e => e.Genre).ToListAsync());
+        var built = await check.Songs.IgnoreQueryFilters().SingleAsync(s => s.Id == building.Id);
+        Assert.Equal(("Pop", LibraryBuildStatus.Pending), (built.Genre, built.LibraryBuildStatus));
+        string?[] copies = ["Pop", null, "Hip Hop; Contemporary R&B", "Road Trip; Pop", "Pop", "Road Trip", "Road Trip; Pop"];
+        // Ordered by content: EF may insert one batch in any order.
+        Assert.Equal(copies.Order(), (await check.ListeningEvents.IgnoreQueryFilters().Select(e => e.Genre).ToListAsync()).Order());
+        Assert.Equal(copies.Order(), (await check.SongSkips.IgnoreQueryFilters().Select(e => e.Genre).ToListAsync()).Order());
     }
 
-    private static SongMetadata Song(int n, string genre) => new()
+    [Theory]
+    [InlineData("hiphop")]
+    [InlineData("Hip-Hop")]
+    [InlineData("Forro\u0301")]
+    public void A_genre_is_known_in_any_spelling(string label) => Assert.True(KnownGenres.Contains(label));
+
+    private static SongMetadata Song(int n, string genre, string? answer) => new()
     {
         OwnerUserId = WellKnownUsers.OwnerId,
         SourcePath = $"/music/{n}.flac",
@@ -86,6 +110,16 @@ public sealed class StoredGenreCleanupTests
         LibraryBuildStatus = LibraryBuildStatus.Done,
         LibraryBuiltAtUtc = DateTime.UtcNow,
         DestinationPath = $"/library/{n}.flac",
+        ProviderAttempts = answer is null ? [] :
+        [
+            new SongProviderAttempt
+            {
+                Provider = EnrichmentProvider.MusicBrainzWeb,
+                Status = ProviderAttemptStatus.Matched,
+                AttemptedAtUtc = DateTime.UtcNow,
+                MatchedDataJson = JsonSerializer.Serialize(new { MatchWarnings = Array.Empty<string>(), Genre = answer }),
+            },
+        ],
     };
 
     private sealed class FixedOptions(MusicEnricherOptions value) : IOptionsMonitor<MusicEnricherOptions>

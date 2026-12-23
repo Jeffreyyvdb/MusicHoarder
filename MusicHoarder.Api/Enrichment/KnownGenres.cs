@@ -21,7 +21,7 @@ public static class KnownGenres
 
     // "Hip-Hop", "hiphop" and "hip hop" are one genre.
     private static string Key(string label) =>
-        string.Concat(label.Where(char.IsLetterOrDigit)).ToLowerInvariant();
+        string.Concat(label.Normalize().Where(char.IsLetterOrDigit)).ToLowerInvariant();
 
     private static FrozenSet<string> Load()
     {

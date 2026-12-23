@@ -8,13 +8,13 @@ namespace MusicHoarder.Api.Enrichment;
 
 /// <summary>
 /// Takes the MusicBrainz tags that are no genre (<see cref="KnownGenres"/>) out of the songs, plays and
-/// skips saved before the mapping checked them. A genre the user typed stays: an edit locks the song, and
-/// on a locked song only the labels in its own MusicBrainz answer are removed. Runs at startup and changes
+/// skips saved before the mapping checked them. A label is removed only when MusicBrainz is on record as its
+/// source, in a stored answer or in the enrichment's change log, so a genre the user typed stays. Changes
 /// nothing once the rows are clean.
 /// </summary>
 public static class StoredGenreCleanup
 {
-    private const int BatchSize = 500;
+    private const int BatchSize = 100;
 
     public sealed record Result(int Songs, int Plays, int Skips, IReadOnlyCollection<string> RemovedLabels);
 
@@ -68,33 +68,38 @@ public static class StoredGenreCleanup
         var changed = 0;
         foreach (var batch in ids.Chunk(BatchSize))
         {
-            var answers = (await db.SongProviderAttempts.IgnoreQueryFilters()
-                    .Where(a => batch.Contains(a.SongId)
-                        && a.Song.IsManuallyApproved
-                        && a.Provider == EnrichmentProvider.MusicBrainzWeb
-                        && a.MatchedDataJson != null)
-                    .Select(a => new { a.SongId, a.MatchedDataJson })
-                    .ToListAsync(ct))
-                .ToLookup(a => a.SongId, a => a.MatchedDataJson!);
-
-            foreach (var song in await db.Songs.IgnoreQueryFilters().Where(s => batch.Contains(s.Id)).ToListAsync(ct))
+            var fromMusicBrainz = await MusicBrainzLabelsAsync(db, batch, ct);
+            changed += await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
             {
-                var fromMusicBrainz = song.IsManuallyApproved
-                    ? answers[song.Id].SelectMany(GenresIn).ToHashSet(StringComparer.OrdinalIgnoreCase)
-                    : null;
-                var cleaned = Clean(song.Genre, keep: label => fromMusicBrainz?.Contains(label) == false, removed);
-                if (cleaned == song.Genre)
-                    continue;
+                db.ChangeTracker.Clear();
+                await using var transaction = await db.Database.BeginTransactionAsync(ct);
+                // An edit saved between the read and the write would be overwritten.
+                await db.Database.ExecuteSqlAsync(
+                    $"SELECT 1 FROM \"Songs\" WHERE \"Id\" = ANY({batch}) ORDER BY \"Id\" FOR UPDATE", ct);
 
-                song.Genre = cleaned;
-                changed++;
-                // In place: the interceptor's full reset would take the song out of the library until it is
-                // rebuilt. It leaves a song alone that is no longer Done.
-                if (retagBuiltFiles && song.LibraryBuildStatus == LibraryBuildStatus.Done && LibraryOwner.Owns(song.OwnerUserId))
-                    song.RequeueForRetag();
-            }
+                var cleanedSongs = 0;
+                foreach (var song in await db.Songs.IgnoreQueryFilters().Where(s => batch.Contains(s.Id)).ToListAsync(ct))
+                {
+                    // The builder is writing the file from the genre it already read, and will mark the song
+                    // Done over a re-tag queued now. The next pass takes it.
+                    if (song.LibraryBuildStatus is LibraryBuildStatus.Copied or LibraryBuildStatus.Tagged)
+                        continue;
+                    var cleaned = Clean(song.Genre, fromMusicBrainz[song.Id].Contains, removed);
+                    if (cleaned == song.Genre)
+                        continue;
 
-            await db.SaveChangesAsync(ct);
+                    song.Genre = cleaned;
+                    cleanedSongs++;
+                    // In place: the interceptor's full reset would take the song out of the library until it is
+                    // rebuilt. It leaves a song alone that is no longer Done.
+                    if (retagBuiltFiles && song.LibraryBuildStatus == LibraryBuildStatus.Done && LibraryOwner.Owns(song.OwnerUserId))
+                        song.RequeueForRetag();
+                }
+
+                await db.SaveChangesAsync(ct);
+                await transaction.CommitAsync(ct);
+                return cleanedSongs;
+            });
             db.ChangeTracker.Clear();
         }
 
@@ -102,8 +107,37 @@ public static class StoredGenreCleanup
     }
 
     /// <summary>
-    /// The updates for one table of genre copies. A copy keeps an unknown label only while its song still
-    /// has it, which after <see cref="CleanSongsAsync"/> means the user typed it.
+    /// The labels that are no genre and that MusicBrainz gave, by song; of every song when
+    /// <paramref name="songIds"/> is null. Only MusicBrainz supplies genres, so every genre in the change log is its.
+    /// </summary>
+    private static async Task<ILookup<int, string>> MusicBrainzLabelsAsync(
+        MusicHoarderDbContext db, int[]? songIds, CancellationToken ct)
+    {
+        var labels = new HashSet<(int SongId, string Label)>();
+        void Add(int songId, string? genre) =>
+            labels.UnionWith(MultiValue.Split(genre).Where(l => !KnownGenres.Contains(l)).Select(l => (songId, l)));
+
+        var answers = db.SongProviderAttempts.IgnoreQueryFilters()
+            .Where(a => a.Provider == EnrichmentProvider.MusicBrainzWeb && a.MatchedDataJson != null);
+        var changes = db.SongMetadataChanges.IgnoreQueryFilters()
+            .Where(c => c.FieldName == "Genre" && c.NewValue != null);
+        if (songIds is not null)
+        {
+            answers = answers.Where(a => songIds.Contains(a.SongId));
+            changes = changes.Where(c => songIds.Contains(c.SongId));
+        }
+
+        await foreach (var a in answers.Select(a => new { a.SongId, a.MatchedDataJson }).AsAsyncEnumerable().WithCancellation(ct))
+            Add(a.SongId, GenreIn(a.MatchedDataJson!));
+        await foreach (var c in changes.Select(c => new { c.SongId, c.NewValue }).AsAsyncEnumerable().WithCancellation(ct))
+            Add(c.SongId, c.NewValue);
+
+        return labels.ToLookup(l => l.SongId, l => l.Label);
+    }
+
+    /// <summary>
+    /// The updates for one table of genre copies. A copy outlives its song and the answer the song had, so
+    /// a label MusicBrainz gave to any song counts, unless the copy's own song still has it.
     /// </summary>
     private static async Task<List<SnapshotUpdate>> PlanSnapshotsAsync(
         MusicHoarderDbContext db, IQueryable<Snapshot> snapshots, SortedSet<string> removed, CancellationToken ct)
@@ -119,12 +153,14 @@ public static class StoredGenreCleanup
             .Where(s => songIds.Contains(s.Id) && s.Genre != null)
             .ToDictionaryAsync(s => s.Id, s => s.Genre, ct);
 
+        var fromMusicBrainz = (await MusicBrainzLabelsAsync(db, songIds: null, ct)).SelectMany(l => l).ToHashSet();
+
         return suspect
             .Select(s =>
             {
-                var typed = MultiValue.Split(current.GetValueOrDefault(s.SongId));
+                var onSong = MultiValue.Split(current.GetValueOrDefault(s.SongId));
                 return (s.SongId, s.Genre,
-                    Cleaned: Clean(s.Genre, label => typed.Contains(label, StringComparer.OrdinalIgnoreCase), removed));
+                    Cleaned: Clean(s.Genre, label => fromMusicBrainz.Contains(label) && !onSong.Contains(label), removed));
             })
             .Where(s => s.Cleaned != s.Genre)
             .GroupBy(s => (s.Genre, s.Cleaned))
@@ -134,10 +170,10 @@ public static class StoredGenreCleanup
 
     private static bool HasUnknownLabel(string genre) => MultiValue.Split(genre).Any(label => !KnownGenres.Contains(label));
 
-    private static string? Clean(string? genre, Func<string, bool> keep, SortedSet<string> removed)
+    private static string? Clean(string? genre, Func<string, bool> remove, SortedSet<string> removed)
     {
         var labels = MultiValue.Split(genre);
-        var kept = labels.Where(label => KnownGenres.Contains(label) || keep(label)).ToArray();
+        var kept = labels.Where(label => KnownGenres.Contains(label) || !remove(label)).ToArray();
         if (kept.Length == labels.Length)
             return genre;
 
@@ -145,15 +181,15 @@ public static class StoredGenreCleanup
         return MultiValue.Join(kept);
     }
 
-    private static string[] GenresIn(string matchedDataJson)
+    private static string? GenreIn(string matchedDataJson)
     {
         try
         {
-            return MultiValue.Split(JsonSerializer.Deserialize<EnrichmentProviderResult>(matchedDataJson)?.Genre);
+            return JsonSerializer.Deserialize<EnrichmentProviderResult>(matchedDataJson)?.Genre;
         }
         catch (JsonException)
         {
-            return [];
+            return null;
         }
     }
 
