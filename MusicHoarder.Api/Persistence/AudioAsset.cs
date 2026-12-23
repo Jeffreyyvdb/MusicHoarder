@@ -48,6 +48,15 @@ public class AudioAsset
     /// <summary>The last time a song was linked to this asset.</summary>
     public DateTime LastReferencedAtUtc { get; set; }
 
+    /// <summary>
+    /// Where files with these bytes still lie that a song left: for a better copy of the same recording, or
+    /// because the library owner removed it while another song plays the file. The scanner makes no new song of
+    /// a file there. Kept per path, as the bytes can also lie where nobody left them, and
+    /// <see cref="StoragePath"/> can change. A path goes once a song or a download uses the file there.
+    /// Null when there are none.
+    /// </summary>
+    public List<string>? LeftPaths { get; set; }
+
     /// <summary>When the file was deleted on purpose. The row stays.</summary>
     public DateTime? PurgedAtUtc { get; set; }
 }
