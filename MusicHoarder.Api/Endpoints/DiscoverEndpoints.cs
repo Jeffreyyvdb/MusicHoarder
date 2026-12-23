@@ -28,7 +28,11 @@ public static class DiscoverEndpoints
     /// <summary>The <c>provider</c> a resolved link answers with when the playlist came from the archive.</summary>
     public const string ArchiveProvider = "spotifyArchive";
 
-    private static readonly TimeSpan GridCoverDeadline = TimeSpan.FromSeconds(2);
+    /// <summary>
+    /// How long the grid waits for covers it does not hold yet. Short, because the page shows the
+    /// playlists without them and asks again for the ones that were late.
+    /// </summary>
+    private static readonly TimeSpan GridCoverDeadline = TimeSpan.FromMilliseconds(150);
 
     public static IEndpointRouteBuilder MapDiscoverEndpoints(this IEndpointRouteBuilder app)
     {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AlbumSummary, ApiSong, LibraryPlaylist } from '#lib/api-client.ts';
-import { buildDownloadCollectionRows } from '#lib/components/settings/downloads-list.ts';
+import { buildDownloadCollectionRows } from '#lib/components/v2/downloads-list.ts';
 import type { DownloadLibrary } from '#lib/native/downloads.ts';
 
 function makeSong(id: number, fileSizeBytes: number): ApiSong {
@@ -80,7 +80,7 @@ describe('buildDownloadCollectionRows', () => {
 
     expect(rows[0]).toMatchObject({
       title: 'Favourites',
-      subtitle: 'Favourites · 2 songs',
+      subtitle: 'Playlist · 2 songs',
       href: '/tracks?f=mh-liked'
     });
     expect(rows[1]).toMatchObject({
@@ -96,7 +96,7 @@ describe('buildDownloadCollectionRows', () => {
     });
     expect(rows[3]).toMatchObject({
       title: 'Late Night Drive',
-      subtitle: 'Playlist · 3 songs · 1 waiting for Wi-Fi · 1 failed',
+      subtitle: '1 of 3 songs',
       href: '/playlists/42'
     });
   });
