@@ -15,6 +15,7 @@ import {
 } from '#lib/playback-quality.ts';
 import PlaybackSection from '#lib/components/settings/PlaybackSection.svelte';
 import { playbackQualityStore } from '#lib/stores/playback-quality.svelte.ts';
+import { playbackSettingsStore } from '#lib/stores/playback-settings.svelte.ts';
 
 class MemoryStorage {
   values = new Map<string, string>();
@@ -80,6 +81,7 @@ describe('playback-quality helpers', () => {
 describe('PlaybackSection SSR', () => {
   beforeEach(() => {
     playbackQualityStore.resetForTest();
+    playbackSettingsStore.resetForTest();
   });
 
   it('renders Cellular streaming bitrates, Wi-Fi quality, skip-smaller switch, and network override', () => {
@@ -109,5 +111,43 @@ describe('PlaybackSection SSR', () => {
     expect(playbackQualityStore.activeQuality).toBe('original');
     expect(listener).toHaveBeenCalledTimes(2);
     unsub();
+  });
+
+  it('disables dependent loudness controls when normalization is off and enables them when on', () => {
+    const disabledRender = render(PlaybackSection).body;
+    expect(disabledRender).toMatch(
+      /role="radiogroup"[^>]*aria-labelledby="normalization-mode-label"[^>]*aria-disabled="true"/
+    );
+    expect(disabledRender).toMatch(/role="radio"[^>]*\sdisabled=""[^>]*>\s*Auto\s*<\/button>/);
+    expect(disabledRender).toMatch(/role="radio"[^>]*\sdisabled=""[^>]*>\s*Track\s*<\/button>/);
+    expect(disabledRender).toMatch(/role="radio"[^>]*\sdisabled=""[^>]*>\s*Album\s*<\/button>/);
+    expect(disabledRender).toMatch(
+      /<button[^>]*aria-label="Prevent clipping"[^>]*\sdisabled=""[^>]*>/
+    );
+    expect(disabledRender).toMatch(
+      /<button[^>]*aria-label="Decrease fallback pre-amp"[^>]*\sdisabled=""[^>]*>/
+    );
+    expect(disabledRender).toMatch(
+      /<button[^>]*aria-label="Increase fallback pre-amp"[^>]*\sdisabled=""[^>]*>/
+    );
+    expect(disabledRender).toContain('-4.0 dB');
+
+    playbackSettingsStore.setEnabled(true);
+    const enabledRender = render(PlaybackSection).body;
+    expect(enabledRender).not.toMatch(
+      /role="radiogroup"[^>]*aria-labelledby="normalization-mode-label"[^>]*aria-disabled="true"/
+    );
+    expect(enabledRender).not.toMatch(/role="radio"[^>]*\sdisabled=""[^>]*>\s*Auto\s*<\/button>/);
+    expect(enabledRender).not.toMatch(/role="radio"[^>]*\sdisabled=""[^>]*>\s*Track\s*<\/button>/);
+    expect(enabledRender).not.toMatch(/role="radio"[^>]*\sdisabled=""[^>]*>\s*Album\s*<\/button>/);
+    expect(enabledRender).not.toMatch(
+      /<button[^>]*aria-label="Prevent clipping"[^>]*\sdisabled=""[^>]*>/
+    );
+    expect(enabledRender).not.toMatch(
+      /<button[^>]*aria-label="Decrease fallback pre-amp"[^>]*\sdisabled=""[^>]*>/
+    );
+    expect(enabledRender).not.toMatch(
+      /<button[^>]*aria-label="Increase fallback pre-amp"[^>]*\sdisabled=""[^>]*>/
+    );
   });
 });

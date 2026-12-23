@@ -1048,8 +1048,10 @@ function confirmSuspectedFormat() {
 // ── Web Audio ReplayGain GainNode ──────────────────────────────────────────
 // Routes the browser's HTMLAudioElement through a GainNode so per-track linear gain (both
 // attenuation and boost with anti-clipping peak limiting) multiplies user volume without
-// modifying source files or server streams. Connected lazily when normalization is enabled; falls
-// back gracefully to element volume scaling if AudioContext is unavailable or AirPlay is active.
+// modifying source files or server streams. Connected lazily when normalization is enabled; once
+// `createMediaElementSource` binds the singleton `<audio>` element it stays bound for the
+// element's lifetime, so disabling normalization or activating AirPlay falls back to unity
+// `GainNode` gain (`1 * volumeState`) rather than recreating the element mid-track.
 let audioCtx: AudioContext | null = null;
 let gainNode: GainNode | null = null;
 let webAudioElement: PlayerAudio | null = null;
@@ -1093,7 +1095,7 @@ function ensureWebAudioGain(el: PlayerAudio): GainNode | null {
 }
 
 function applyCurrentGain() {
-  const nextGain = currentSong ? trackGainFor(currentSong, queueIndex) : 1;
+  const nextGain = currentSong && !airPlayWireless ? trackGainFor(currentSong, queueIndex) : 1;
   const el = audioEl;
   if (!el) return;
 
@@ -1118,6 +1120,9 @@ function applyCurrentGain() {
   if (gainNode && webAudioElement === el) {
     el.volume = 1;
     gainNode.gain.value = effective;
+    if (audioCtx?.state === 'suspended' && !el.paused) {
+      void audioCtx.resume().catch(() => {});
+    }
     return;
   }
 
