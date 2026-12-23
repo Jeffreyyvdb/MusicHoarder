@@ -5,7 +5,6 @@
   import { Button } from '#lib/components/ui/button/index.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
-  import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { LinearProgress } from '#lib/components/ui/progress/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
@@ -219,7 +218,7 @@
           </Button>
         {/if}
       {/snippet}
-      {#snippet more()}
+      {#snippet more(DropdownMenu)}
         <DropdownMenu.Item onSelect={refresh}>Refresh</DropdownMenu.Item>
       {/snippet}
     </PageToolbarV2>

@@ -19,7 +19,7 @@
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { cn } from '#lib/utils.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
-  import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+  import LazyDropdownMenu from '#lib/components/ui/dropdown-menu/LazyDropdownMenu.svelte';
   import { Spinner } from '#lib/components/ui/spinner/index.ts';
   import Self from './DirectoryTreeRow.svelte';
   import SourceFileRow from './SourceFileRow.svelte';
@@ -274,42 +274,44 @@
             {enrichLabel}
           </span>
         {/if}
-        <DropdownMenu.Root>
-          <DropdownMenu.Trigger>
-            {#snippet child({ props })}
-              <Button
-                {...props}
-                variant="ghost"
-                size="icon"
-                class="text-muted-foreground size-11 rounded-full"
-                aria-label="Actions for {name}"
-              >
-                <Ellipsis aria-hidden="true" />
-              </Button>
-            {/snippet}
-          </DropdownMenu.Trigger>
-          <DropdownMenu.Content align="end" class="max-w-[min(20rem,calc(100vw-2rem))] min-w-60">
-            <!-- The folder's full source path: a phone shows only its name in the row (the
-                 desktop's hover title is out of reach of a finger), and two "Disc 1"s under
-                 different albums are told apart only here. -->
-            <DropdownMenu.Label class="font-mono font-normal break-all">
-              {node.path || node.name}
-            </DropdownMenu.Label>
-            <DropdownMenu.Separator />
-            {#if offerEnrich}
-              <DropdownMenu.Item disabled={isEnriching} onSelect={handleEnrichFolder}>
-                {enrichLabel}
-                <FolderPlus />
-              </DropdownMenu.Item>
-            {/if}
-            {#if onToggleExpected}
-              <DropdownMenu.Item onSelect={() => onToggleExpected?.(node.path, !node.expectedLow)}>
-                {node.expectedLow ? 'Clear expected-low tag' : 'Mark as expected low'}
-                {#if node.expectedLow}<Check />{:else}<Tag />{/if}
-              </DropdownMenu.Item>
-            {/if}
-          </DropdownMenu.Content>
-        </DropdownMenu.Root>
+        <LazyDropdownMenu>
+          {#snippet trigger({ props })}
+            <Button
+              {...props}
+              variant="ghost"
+              size="icon"
+              class="text-muted-foreground size-11 rounded-full"
+              aria-label="Actions for {name}"
+            >
+              <Ellipsis aria-hidden="true" />
+            </Button>
+          {/snippet}
+          {#snippet content(DropdownMenu)}
+            <DropdownMenu.Content align="end" class="max-w-[min(20rem,calc(100vw-2rem))] min-w-60">
+              <!-- The folder's full source path: a phone shows only its name in the row (the
+                   desktop's hover title is out of reach of a finger), and two "Disc 1"s under
+                   different albums are told apart only here. -->
+              <DropdownMenu.Label class="font-mono font-normal break-all">
+                {node.path || node.name}
+              </DropdownMenu.Label>
+              <DropdownMenu.Separator />
+              {#if offerEnrich}
+                <DropdownMenu.Item disabled={isEnriching} onSelect={handleEnrichFolder}>
+                  {enrichLabel}
+                  <FolderPlus />
+                </DropdownMenu.Item>
+              {/if}
+              {#if onToggleExpected}
+                <DropdownMenu.Item
+                  onSelect={() => onToggleExpected?.(node.path, !node.expectedLow)}
+                >
+                  {node.expectedLow ? 'Clear expected-low tag' : 'Mark as expected low'}
+                  {#if node.expectedLow}<Check />{:else}<Tag />{/if}
+                </DropdownMenu.Item>
+              {/if}
+            </DropdownMenu.Content>
+          {/snippet}
+        </LazyDropdownMenu>
       </div>
     {/if}
 
