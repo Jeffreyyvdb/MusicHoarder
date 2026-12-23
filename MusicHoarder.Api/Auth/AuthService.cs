@@ -127,7 +127,7 @@ public sealed class AuthService : IAuthService
             IssuedAtUtc = nowUtc,
             ExpiresAtUtc = nowUtc.AddMinutes(options.MagicLinkTtlMinutes),
             RequestedFromIp = ip,
-            RequestedUserAgent = userAgent,
+            RequestedUserAgent = ClampUserAgent(userAgent),
         };
         db.MagicLinkTokens.Add(token);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
@@ -883,6 +883,15 @@ public sealed class AuthService : IAuthService
     {
         public object Sync { get; } = new();
         public List<DateTime> FailedAtUtc { get; } = new();
+    }
+
+    // The column holds 512 characters. A surrogate pair at the boundary is dropped whole: Postgres
+    // cannot store half of one.
+    private static string? ClampUserAgent(string? userAgent)
+    {
+        const int max = 512;
+        if (userAgent is null || userAgent.Length <= max) return userAgent;
+        return userAgent[..(char.IsHighSurrogate(userAgent[max - 1]) ? max - 1 : max)];
     }
 
     private Session CreateSession(Guid userId, string? ip, string? userAgent, DateTime nowUtc) =>
