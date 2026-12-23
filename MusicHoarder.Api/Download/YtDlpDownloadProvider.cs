@@ -2,7 +2,6 @@ using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Download.Cookies;
 using MusicHoarder.Api.Import;
 using MusicHoarder.Api.Logging;
-using MusicHoarder.Api.Metadata;
 using MusicHoarder.Api.Options;
 
 namespace MusicHoarder.Api.Download;
@@ -19,9 +18,8 @@ namespace MusicHoarder.Api.Download;
 /// once enrichment knows the release).
 /// </para>
 /// <para>
-/// A search request is resolved before it is downloaded: YouTube's first hit is often the clean edit,
-/// and the library always wants the original, so the first result that is not an unrequested clean
-/// edit is the one downloaded (see <see cref="CleanEditLabel"/>).
+/// A search request is resolved before it is downloaded: YouTube's first hit is often the clean edit, a
+/// longer music video or another song, so <see cref="YtDlpSearch.Pick"/> chooses which one to download.
 /// </para>
 /// Degrades gracefully (returns a failure result) when the yt-dlp binary is missing, mirroring the
 /// fpcalc-absent handling.
@@ -189,13 +187,14 @@ public class YtDlpDownloadProvider(
                 return (null, DownloadResult.Failed(YtDlpErrors.Describe(outcome.ExitCode, outcome.Stderr)));
         }
 
-        foreach (var clean in outcome.Skipped)
+        foreach (var (hit, reason) in outcome.Skipped)
             logger.LogInformation(
-                "Skipping clean edit {VideoId} '{VideoTitle}' for '{Artist} - {Title}'",
-                clean.Id, LogSanitizer.ForLog(clean.Title), LogSanitizer.ForLog(req.Artist), LogSanitizer.ForLog(req.Title));
+                "Skipping {Reason} {VideoId} '{VideoTitle}' ({VideoSeconds}s) for '{Artist} - {Title}' ({RequestedSeconds}s)",
+                reason, hit.Id, LogSanitizer.ForLog(hit.Title), hit.DurationSeconds,
+                LogSanitizer.ForLog(req.Artist), LogSanitizer.ForLog(req.Title), req.DurationMs / 1000);
 
         return outcome.Picked is null
-            ? (null, DownloadResult.Missing("YouTube only has clean edits of this track"))
+            ? (null, DownloadResult.Missing(outcome.NothingSuitableMessage))
             : (outcome.Picked, null);
     }
 
