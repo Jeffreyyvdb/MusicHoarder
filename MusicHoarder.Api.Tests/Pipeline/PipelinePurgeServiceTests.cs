@@ -419,6 +419,73 @@ public class PipelinePurgeServiceTests
         Assert.Equal((true, true), cleaner.AtDelete);
     }
 
+    [Fact]
+    public async Task A_reset_song_no_longer_names_the_stored_file_it_deleted()
+    {
+        const string path = "/dest/Artist/Album/01 - Alone.flac";
+        await using var db = CreateDbContext();
+        var song = CreateEnrichedSong("/downloads/a.flac");
+        song.MarkBuildDone(path);
+        song.AudioAsset = new AudioAsset { Sha256 = "a", StoragePath = path, SizeBytes = 1, Container = "flac" };
+        db.Songs.Add(song);
+        await db.SaveChangesAsync();
+
+        var (service, _) = CreateService(db, new MockFileSystem(new Dictionary<string, MockFileData> { [path] = new("a") }));
+        await service.ResetPostFingerprintAsync(Guid.NewGuid(), MusicHoarder.Api.Auth.WellKnownUsers.OwnerId);
+
+        Assert.Null((await db.Songs.AsNoTracking().SingleAsync()).AudioAssetId);
+        Assert.NotNull((await db.AudioAssets.AsNoTracking().SingleAsync()).PurgedAtUtc);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_purge_stopped_halfway_leaves_no_song_that_names_a_deleted_file(bool purgeAll)
+    {
+        await using var db = CreateDbContext();
+        var files = new Dictionary<string, MockFileData>();
+        for (var i = 0; i < 250; i++)
+        {
+            var song = CreateEnrichedSong($"/src/{i}.mp3");
+            song.MarkBuildDone($"/dest/Artist/Album/{i}.mp3");
+            db.Songs.Add(song);
+            files[song.DestinationPath!] = new("audio");
+        }
+        await db.SaveChangesAsync();
+        var fileSystem = new MockFileSystem(files);
+        using var stop = new CancellationTokenSource();
+        var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        {
+            SourceDirectory = "/src",
+            DestinationDirectory = "/dest",
+        });
+        var service = new PipelinePurgeService(
+            db, options, new StoppingCleaner(new LibraryDestinationCleaner(fileSystem), stop), new JobManager(),
+            new PurgeStatusTracker(), new StagedSourceReleaseTracker(), TestAudioAssets.Registry(options),
+            NullLogger<PipelinePurgeService>.Instance);
+        var owner = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId;
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => purgeAll
+            ? service.PurgeAllAsync(Guid.NewGuid(), owner, stop.Token)
+            : service.ResetPostFingerprintAsync(Guid.NewGuid(), owner, stop.Token));
+
+        db.ChangeTracker.Clear();
+        var left = await db.Songs.Where(s => s.DestinationPath != null).Select(s => s.DestinationPath!).ToListAsync();
+        Assert.Equal(50, left.Count);
+        Assert.All(left, path => Assert.True(fileSystem.File.Exists(path)));
+        Assert.Equal(50, fileSystem.Directory.GetFiles("/dest", "*", SearchOption.AllDirectories).Length);
+    }
+
+    /// <summary>Asks for a stop at the first file it deletes.</summary>
+    private sealed class StoppingCleaner(ILibraryDestinationCleaner inner, CancellationTokenSource stop) : ILibraryDestinationCleaner
+    {
+        public void DeleteManagedPathAndPrune(string path, string destinationRoot)
+        {
+            stop.Cancel();
+            inner.DeleteManagedPathAndPrune(path, destinationRoot);
+        }
+    }
+
     private sealed class RecordingCleaner(MusicHoarderDbContext db, AudioAsset asset) : ILibraryDestinationCleaner
     {
         public (bool PurgeSaved, bool ClaimHeld)? AtDelete { get; private set; }

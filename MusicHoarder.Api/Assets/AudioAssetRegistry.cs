@@ -380,7 +380,8 @@ public sealed class AudioAssetRegistry(
 
     /// <summary>
     /// Before removing a song deletes its file: false when another live song, in any library, plays it,
-    /// through an asset stored there or as its own source. Otherwise every asset stored at the path is
+    /// through an asset stored there, as its own source, or as the only copy left of a released download.
+    /// Otherwise every asset stored at the path is
     /// marked purged, to be saved with the caller's other changes, and the caller may delete the file.
     /// </summary>
     public async Task<bool> TryPurgeForSongAsync(MusicHoarderDbContext db, string path, int songId, CancellationToken ct)
@@ -403,12 +404,16 @@ public sealed class AudioAssetRegistry(
         var players = await db.Songs
             .IgnoreQueryFilters()
             .Where(s => s.DeletedAtUtc == null
-                && (normalized.Contains(s.SourcePath) || (s.AudioAssetId != null && assetIds.Contains(s.AudioAssetId.Value))))
-            .Select(s => new { s.Id, s.SourcePath, s.AudioAssetId })
+                && (normalized.Contains(s.SourcePath)
+                    || (s.AudioAssetId != null && assetIds.Contains(s.AudioAssetId.Value))
+                    || (s.SourceReleasedAtUtc != null
+                        && (normalized.Contains(s.DestinationPath!) || normalized.Contains(s.PreviousDestinationPath!)))))
+            .Select(s => new { s.Id, s.SourcePath, s.AudioAssetId, OnlyCopy = s.SourceReleasedAtUtc != null ? s.DestinationPath ?? s.PreviousDestinationPath : null })
             .ToListAsync(ct);
         players.RemoveAll(p => songIds.Contains(p.Id));
 
         var played = players.Select(p => p.SourcePath).ToHashSet(StringComparer.Ordinal);
+        played.UnionWith(players.Select(p => p.OnlyCopy).OfType<string>());
         var playedAssets = players.Where(p => p.AudioAssetId != null).Select(p => p.AudioAssetId!.Value).ToHashSet();
         played.UnionWith(assets.Where(a => playedAssets.Contains(a.Id)).Select(a => a.StoragePath));
 

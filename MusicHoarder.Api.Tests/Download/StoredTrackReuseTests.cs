@@ -272,7 +272,7 @@ public sealed class StoredTrackReuseTests : IDisposable
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
         var options = Options();
-        var original = Path.Combine(Destination, "Artist", "song.flac").Replace('\\', '/');
+        var original = Path.Combine(Downloads, "Artist", "song.flac").Replace('\\', '/');
         Directory.CreateDirectory(Path.GetDirectoryName(original)!);
         await using (var db = database.NewContext())
         {
@@ -527,6 +527,41 @@ public sealed class StoredTrackReuseTests : IDisposable
         Assert.Empty(Directory.EnumerateFiles(Path.Combine(Downloads, ".staging")));
         // It has a fingerprint already, so it goes straight to enrichment.
         Assert.Equal(1, _enrichment.Waiting);
+    }
+
+    /// <summary>The other library's song can owe its cover to an image in its own album folder.</summary>
+    [PostgresFact]
+    public async Task A_reused_song_has_a_cover_only_when_the_stored_file_carries_one()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = Options();
+        await using (var db = database.NewContext())
+        {
+            AddMembers(db);
+            foreach (var n in new[] { 1, 2 })
+            {
+                var path = Path.Combine(Source, $"{n}.flac").Replace('\\', '/');
+                File.Copy(Path.Combine(FixtureDir, "silence.flac"), path);
+                if (n == 1)
+                {
+                    using var file = TagLib.File.Create(path);
+                    file.Tag.Pictures = [new TagLib.Picture(new TagLib.ByteVector([1, 2, 3])) { Type = TagLib.PictureType.FrontCover }];
+                    file.Save();
+                }
+                var facts = (await TestAudioAssets.Registry(options).ReadAsync(path, default))!;
+                var (song, asset) = Stored(n);
+                (song.SourcePath, song.HasCoverArt, song.DurationMs) = (path, true, facts.DurationMs);
+                (asset.Sha256, asset.StoragePath, asset.DurationMs) = (facts.Sha256, path, facts.DurationMs);
+                db.Songs.Add(song);
+                db.WishlistItems.Add(Request(Member, n));
+            }
+            await db.SaveChangesAsync();
+            Assert.Equal(new DownloadRoundResult(2, 0, 2), await RunRoundAsync(db, options));
+        }
+
+        await using var check = database.NewContext();
+        var mine = await check.Songs.IgnoreQueryFilters().Where(s => s.OwnerUserId == Member).OrderBy(s => s.Title).ToListAsync();
+        Assert.Equal([true, false], mine.Select(s => s.HasCoverArt));
     }
 
     [PostgresFact]

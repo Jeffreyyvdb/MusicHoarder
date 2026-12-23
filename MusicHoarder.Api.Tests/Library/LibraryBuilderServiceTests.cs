@@ -2107,6 +2107,40 @@ public class LibraryBuilderServiceTests
         Assert.Equal("BBBBB", fileSystem.File.ReadAllText(sharedDestination));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ProcessNextBatchAsync_KeepsTheOldFile_WhenAnotherLibraryPlaysItAsAStoredFile(bool played)
+    {
+        // The instance ran in hosted storage, which registered this library copy, and went back to folders.
+        const string oldDestination = "/dest/Old Artist/2020 - Old Album/01 - Track.mp3";
+        var fileSystem = new MockFileSystem(new Dictionary<string, MockFileData>
+        {
+            ["/source/a/track.mp3"] = new("AAAAA"),
+            [oldDestination] = new("BBBBB"),
+        });
+        await using var db = CreateDbContext();
+        var asset = new AudioAsset { Sha256 = "a", StoragePath = oldDestination, SizeBytes = 5, Container = "mp3" };
+        db.AudioAssets.Add(asset);
+        var mover = CreateMatchedSong("/source/a/track.mp3", 5);
+        mover.MarkBuildDone(oldDestination);
+        mover.ResetLibraryBuild();
+        db.Songs.Add(mover);
+        if (played)
+        {
+            var theirs = CreateMatchedSong("/content/a.mp3", 5, libraryBuildStatus: LibraryBuildStatus.Done, owner: Guid.NewGuid());
+            theirs.AudioAsset = asset;
+            db.Songs.Add(theirs);
+        }
+        await db.SaveChangesAsync();
+
+        var result = await CreateService(db, fileSystem, new RecordingTagWriter()).ProcessNextBatchAsync(Guid.NewGuid());
+
+        Assert.Equal(1, result.Done);
+        Assert.Equal(played, fileSystem.File.Exists(oldDestination));
+        Assert.Equal(played, (await db.AudioAssets.AsNoTracking().SingleAsync()).PurgedAtUtc is null);
+    }
+
     [Fact]
     public async Task ProcessNextBatchAsync_FailsClearly_WhenReleasedRowHasNoCopyLeft()
     {
@@ -2347,6 +2381,7 @@ public class LibraryBuilderServiceTests
             pathResolver,
             fileSystem,
             cleaner,
+            Assets.TestAudioAssets.Registry(options),
             tagWriter,
             coverWriter,
             new AlbumIdentityReconciler(),

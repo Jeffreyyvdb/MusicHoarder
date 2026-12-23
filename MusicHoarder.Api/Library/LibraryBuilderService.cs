@@ -479,6 +479,7 @@ public class LibraryBuilderService(
     IDestinationPathResolver destinationPathResolver,
     IFileSystem fileSystem,
     ILibraryDestinationCleaner destinationCleaner,
+    Assets.AudioAssetRegistry assetRegistry,
     ILibraryTagWriter tagWriter,
     IAlbumCoverWriter albumCoverWriter,
     IAlbumIdentityReconciler albumIdentityReconciler,
@@ -1328,6 +1329,17 @@ public class LibraryBuilderService(
             logger.LogWarning(
                 "Keeping {OldPath} after song {SongId} moved away from it: song {HolderId} still holds that file",
                 oldPath, song.Id, holder);
+            return;
+        }
+
+        // An instance that ran in hosted storage registered library copies as stored files, which songs in
+        // other libraries may play. The purge mark is saved with the row this build finishes.
+        using var claim = await Assets.AudioAssetRegistry.ClaimAsync(ct);
+        if (!await assetRegistry.TryPurgeForSongAsync(db, oldPath, song.Id, ct))
+        {
+            logger.LogWarning(
+                "Keeping {OldPath} after song {SongId} moved away from it: another song plays that stored file",
+                oldPath, song.Id);
             return;
         }
 
