@@ -113,7 +113,18 @@ jobs:
           while IFS= read -r -d '' file; do
             [ -n "$file" ] || continue
             case "$file" in
-              mobile/*|.github/workflows/codeql.yml|.github/actions/setup-bun-cached/*)
+              mobile/ios/* | \
+              mobile/plugin/ios/* | \
+              mobile/plugin/Package.swift | \
+              mobile/plugin/package.json | \
+              mobile/package.json | \
+              mobile/bun.lock | \
+              mobile/bunfig.toml | \
+              mobile/capacitor.config.ts | \
+              mobile/scripts/prepare-www.mjs | \
+              *.swift | \
+              .github/workflows/codeql.yml | \
+              .github/actions/setup-bun-cached/*)
                 should_run=true
                 break
                 ;;
