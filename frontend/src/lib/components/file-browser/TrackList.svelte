@@ -318,6 +318,7 @@
         <span class="hidden @4xl:block">{@render sortHead('artist', 'Artist')}</span>
         <span class="hidden @xl:block">{@render sortHead('album', 'Album')}</span>
         <span></span>
+        <!-- oxlint-disable-next-line local/no-dynamic-aria-label-with-pressed -- column sort header keeps static "Sort by duration" prefix and appends sort direction -->
         <button
           type="button"
           aria-pressed={view.sortKey === 'dur'}
