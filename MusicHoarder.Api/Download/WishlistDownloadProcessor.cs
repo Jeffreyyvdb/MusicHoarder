@@ -816,6 +816,8 @@ public class WishlistDownloadProcessor(
             item.DownloadedSourceId = Truncate(result.SourceId, 128);
             item.LastError = null;
             item.ProviderAttemptsJson = null;
+            item.DownloadedFromPickedProvider = item.PreferredDownloadProvider is { } picked
+                && picked.Equals(item.DownloadProvider, StringComparison.OrdinalIgnoreCase);
             item.PreferredDownloadProvider = null;
             // Delivered by a provider behind one that was down: remember which, so the upgrade
             // sweep offers this song to the preferred provider once it is reachable again.
@@ -842,6 +844,8 @@ public class WishlistDownloadProcessor(
             item.DownloadedSourceId = Truncate(result.SourceId, 128);
             item.LastError = null;
             item.ProviderAttemptsJson = null;
+            item.DownloadedFromPickedProvider = item.PreferredDownloadProvider is { } picked
+                && picked.Equals(item.DownloadProvider, StringComparison.OrdinalIgnoreCase);
             item.PreferredDownloadProvider = null;
             if (unavailableProvider is not null)
                 item.FallbackFromProvider = unavailableProvider;

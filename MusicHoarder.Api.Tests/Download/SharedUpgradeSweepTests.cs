@@ -12,6 +12,7 @@ using MusicHoarder.Api.Jobs;
 using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Pipeline;
 using MusicHoarder.Api.Scanner;
 using MusicHoarder.Api.Tests.Assets;
 using MusicHoarder.Api.Tests.Auth;
@@ -114,6 +115,11 @@ public sealed class SharedUpgradeSweepTests : IDisposable
         }),
 
         ("the song was picked by hand", false, s => s.Db.WishlistItems.Add(Picked(s.Song))),
+        ("the song came from a provider picked by hand", false, s => s.Db.WishlistItems.Add(new WishlistItem
+        {
+            OwnerUserId = s.Song.OwnerUserId, Title = s.Song.Title!, Artist = s.Song.Artist!, Status = WishlistItemStatus.Downloaded,
+            DownloadProvider = "yt-dlp", DownloadedFromPickedProvider = true, DownloadedSongId = s.Song.Id, DownloadedFilePath = s.Song.SourcePath,
+        })),
         ("the better file was picked by hand", false, s => s.Db.WishlistItems.Add(Picked(s.Better))),
         ("the song was kept by hand over a duplicate", false, s => s.Song.DuplicateKeeperPinnedAtUtc = LongAgo),
         ("the song is in somebody's own music folder", false, s =>
@@ -333,6 +339,40 @@ public sealed class SharedUpgradeSweepTests : IDisposable
         var paths = await db.Songs.IgnoreQueryFilters().Where(s => s.DeletedAtUtc == null).Select(s => s.SourcePath).ToListAsync();
         Assert.DoesNotContain(left, paths);
         Assert.Contains(owned, paths);
+    }
+
+    [PostgresFact]
+    public async Task After_a_full_purge_the_library_owners_old_files_become_songs_again_and_a_members_do_not()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        await using var db = database.NewContext();
+        AddMembers(db);
+        await db.SaveChangesAsync();
+        var paths = new List<string>();
+        foreach (var (n, owner) in new[] { Holder, Member }.Index())
+        {
+            var (_, song, _, _) = await AddPairAsync(db, n, songOwner: owner, betterOwner: Third);
+            var path = Path.Combine(Downloads, $"left-{n}.opus");
+            File.Move(song.SourcePath, path);
+            song.SourcePath = song.AudioAsset!.StoragePath = path;
+            paths.Add(path);
+        }
+        await db.SaveChangesAsync();
+        Assert.Equal(2, await SweepAsync(database));
+        db.ChangeTracker.Clear();
+        await ScanAsync(db);
+        Assert.False(await db.Songs.IgnoreQueryFilters().AnyAsync(s => paths.Contains(s.SourcePath)));
+
+        var purge = new PipelinePurgeService(
+            db, Options(), new LibraryDestinationCleaner(new System.IO.Abstractions.FileSystem()), new JobManager(), new PurgeStatusTracker(),
+            new StagedSourceReleaseTracker(), TestAudioAssets.Registry(Options()), NullLogger<PipelinePurgeService>.Instance);
+        await purge.PurgeAllAsync(Guid.NewGuid(), Member);
+        await ScanAsync(db);
+        Assert.False(await db.Songs.IgnoreQueryFilters().AnyAsync(s => paths.Contains(s.SourcePath)));
+        await purge.PurgeAllAsync(Guid.NewGuid(), Holder);
+        await ScanAsync(db);
+
+        Assert.Equal([paths[0]], await db.Songs.IgnoreQueryFilters().Where(s => paths.Contains(s.SourcePath)).Select(s => s.SourcePath).ToListAsync());
     }
 
     [PostgresFact]

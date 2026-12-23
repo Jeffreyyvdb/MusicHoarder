@@ -44,6 +44,7 @@ public class DecodedAudioDifferenceTests
         { "50 ms of silence first", [.. new float[Rate / 20], .. Encoded(Track())], true },
         { "50 ms cut from the start", Encoded(Track()[(Rate / 20)..]), false },
         { "half a sample later", [.. Track().Zip(Track().Skip(1), (a, b) => (a + b) / 2)], true },
+        { "rumble nobody hears left out", Encoded([.. Track().Select((s, i) => s + Rumble(i))]), true },
         { "0.1 s muted", Encoded(Changed(5.03, 0.1, _ => 0)), false },
         { "0.3 s at half the volume", Encoded(Changed(5.03, 0.3, s => s / 2)), false },
         { "0.3 s of something else", Encoded(Changed(5.03, 0.3, s => -s)), false },
@@ -52,6 +53,9 @@ public class DecodedAudioDifferenceTests
         { "0.4% faster", [.. Enumerable.Range(0, (int)(Track().Length / 1.004) - 1).Select(i => Track0[(int)(i * 1.004)])], false },
         { "upside down", [.. Track().Select(s => -s)], false },
     };
+
+    /// <summary>10 Hz, louder than the music.</summary>
+    private static float Rumble(int i) => (float)(0.5 * Math.Sin(2 * Math.PI * 10 * i / Rate));
 
     private static readonly float[] Track0 = Track();
 
@@ -63,6 +67,18 @@ public class DecodedAudioDifferenceTests
         var reversed = DecodedAudioDifference.Worst(other, Track(), Rate);
         Assert.True(worst <= DecodedAudioDifference.Limit == same, $"{name}: {worst}");
         Assert.True(reversed <= DecodedAudioDifference.Limit == same, $"{name}, the other way round: {reversed}");
+    }
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(0.6, true)]
+    public void A_quiet_passage_may_lose_detail_but_not_its_sound(double kept, bool same)
+    {
+        float[] WithQuietPassage(double volume) => Changed(5, 0.5, s => (float)(s * 0.06 * volume));
+
+        var worst = DecodedAudioDifference.Worst(WithQuietPassage(1), WithQuietPassage(kept), Rate);
+
+        Assert.True(worst <= DecodedAudioDifference.Limit == same, $"{worst}");
     }
 
     [Theory]

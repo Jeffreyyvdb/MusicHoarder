@@ -9,9 +9,8 @@ namespace MusicHoarder.Api.Audio;
 internal static class DecodedAudioDifference
 {
     /// <summary>
-    /// The highest share of a 100 ms stretch that may differ. Measured on 28 tracks: encodes of one recording at
-    /// 128 kbps nearly always stay below 0.16, with an Opus one above the limit now and then, which only means that
-    /// file is not used. The smallest edit tried, 0.3 s at half the volume, scores 0.25, and a mute at least 0.32.
+    /// The highest share of a 100 ms stretch that may differ. Measured on 20 whole songs: 128 kbps encodes score at
+    /// most 0.18. The smallest edit tried, 0.3 s at half the volume, scores 0.25, and a mute of 0.15 s scores 1.
     /// </summary>
     internal const double Limit = 0.2;
 
@@ -21,17 +20,22 @@ internal static class DecodedAudioDifference
     // A stretch 30 dB under the track's own level is not heard, and encoders differ most there.
     private const double AudibleShare = 0.001;
 
+    // From 20 dB under it Opus keeps less detail: up to 0.43 of a stretch differed, against 0.12 in louder ones.
+    // Counted at this weight, half of a quiet stretch may differ, and a mute there still shows.
+    private const double QuietShare = 0.01;
+    private const double QuietWeight = 0.4;
+
     /// <summary>
     /// Lines the two up, evens out their volume, and returns the share of the energy that differs in the 100 ms
-    /// where that is highest: near 0 for two encodes, 1 where one is silent and more where they play something
+    /// where that is highest, with quiet moments counting for less: near 0 for two encodes, 1 where one is silent and more where they play something
     /// else. What one has before or after the other counts too. Null when there is nothing to compare.
     /// </summary>
     public static double? Worst(float[] a, float[] b, int sampleRate)
     {
         var maxShift = MaxShift(sampleRate);
         var window = sampleRate / 10;
-        a = Smooth(a);
-        b = Smooth(b);
+        a = Audible(a, sampleRate);
+        b = Audible(b, sampleRate);
         if (Math.Min(a.Length, b.Length) <= 2 * maxShift + window)
             return null;
 
@@ -58,7 +62,7 @@ internal static class DecodedAudioDifference
         if (gain <= 0)
             return 1;
 
-        var audible = energyA / length * window * AudibleShare;
+        var level = energyA / length * window;
         var hop = window / 2;
         var worst = 0.0;
         for (var start = 0; ; start += hop)
@@ -75,8 +79,8 @@ internal static class DecodedAudioDifference
                 difference += (x - y) * (x - y);
             }
             var loudest = Math.Max(inA, inB);
-            if (loudest > audible)
-                worst = Math.Max(worst, difference / loudest);
+            if (loudest > level * AudibleShare)
+                worst = Math.Max(worst, difference / loudest * (loudest < level * QuietShare ? QuietWeight : 1));
             if (last)
                 return worst;
         }
@@ -84,13 +88,32 @@ internal static class DecodedAudioDifference
 
     private static float At(float[] samples, int i) => (uint)i < (uint)samples.Length ? samples[i] : 0;
 
-    /// <summary>Drops the highest frequencies: encoders treat those freely, and they magnify a start a fraction of a sample apart.</summary>
-    private static float[] Smooth(float[] samples)
+    /// <summary>
+    /// Keeps what a listener would miss. The highest frequencies go, as encoders treat them freely and they magnify
+    /// a start a fraction of a sample apart. So does what lies under about 50 Hz: Opus drops the rumble there, which
+    /// can hold half the energy of a quiet moment.
+    /// </summary>
+    private static float[] Audible(float[] samples, int sampleRate)
     {
-        var smooth = new float[Math.Max(samples.Length - 3, 0)];
+        var smooth = Average(samples, 8);
+        var rumble = Average(smooth, sampleRate / 50);
         for (var i = 0; i < smooth.Length; i++)
-            smooth[i] = (samples[i] + samples[i + 1] + samples[i + 2] + samples[i + 3]) / 4;
+            smooth[i] -= rumble[i];
         return smooth;
+    }
+
+    /// <summary>The average of the <paramref name="count"/> samples around each one, with silence before and after the track.</summary>
+    private static float[] Average(float[] samples, int count)
+    {
+        var average = new float[samples.Length];
+        double sum = 0;
+        for (var i = -count; i < samples.Length; i++)
+        {
+            sum += At(samples, i + count / 2) - (double)At(samples, i + count / 2 - count);
+            if (i >= 0)
+                average[i] = (float)(sum / count);
+        }
+        return average;
     }
 
     /// <summary>
