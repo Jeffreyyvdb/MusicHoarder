@@ -842,6 +842,32 @@ public sealed class OwnerAwareDownloadTests : IDisposable
     }
 
     [PostgresFact]
+    public async Task A_download_remembers_that_it_came_from_the_provider_somebody_picked()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = Options(StorageMode.Hosted);
+        await using var db = database.NewContext();
+        db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
+        // "fake" is the only provider; one that was picked but did not deliver does not count.
+        foreach (var owner in new[] { LibraryOwnerId, Member })
+            foreach (var (picked, n) in new[] { "Fake", "another", null }.Select((p, n) => (p, n)))
+            {
+                var item = YouTubeItem(owner, $"{picked ?? "none"}", n switch { 0 => "silence.opus", 1 => "silence.flac", _ => "silence.mp3" });
+                item.PreferredDownloadProvider = picked;
+                db.WishlistItems.Add(item);
+            }
+        await db.SaveChangesAsync();
+
+        await RunRoundAsync(db, options);
+
+        db.ChangeTracker.Clear();
+        var items = await db.WishlistItems.IgnoreQueryFilters().ToListAsync();
+        Assert.Equal(6, items.Count);
+        Assert.All(items, i => Assert.Equal((WishlistItemStatus.Downloaded, null, i.Title == "Fake"),
+            (i.Status, i.PreferredDownloadProvider, i.DownloadedFromPickedProvider)));
+    }
+
+    [PostgresFact]
     public async Task A_scan_skips_a_members_published_file_before_their_song_row_is_written()
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
