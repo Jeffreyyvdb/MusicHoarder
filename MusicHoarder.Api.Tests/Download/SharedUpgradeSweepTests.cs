@@ -81,7 +81,7 @@ public sealed class SharedUpgradeSweepTests : IDisposable
             (s.Song.AudioAsset!.DurationMs, s.Better.AudioAsset!.DurationMs) = (900_000, 900_000)),
         ("another ISRC", false, s => s.Better.Isrc = "USXYZ9900001"),
         ("no ISRC on the better file", false, s => s.Better.Isrc = null),
-        ("an ISRC that is only punctuation", false, s => (s.Song.Isrc, s.Better.Isrc) = (" ", "-")),
+        ("an ISRC that is only punctuation", false, s => (s.Song.Isrc, s.Better.Isrc) = ("- -", "-")),
         ("no ISRC on the song", false, s => s.Song.Isrc = null),
         ("length off by more than a second", false, s => s.Better.AudioAsset!.DurationMs = s.Better.DurationMs = 181_500),
         ("the better file is live", false, s => s.Better.Title += " (Live)"),
@@ -333,6 +333,22 @@ public sealed class SharedUpgradeSweepTests : IDisposable
         var paths = await db.Songs.IgnoreQueryFilters().Where(s => s.DeletedAtUtc == null).Select(s => s.SourcePath).ToListAsync();
         Assert.DoesNotContain(left, paths);
         Assert.Contains(owned, paths);
+    }
+
+    [PostgresFact]
+    public async Task Another_file_put_where_a_song_left_one_becomes_a_song()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        await using var db = database.NewContext();
+        var asset = await AssetAsync(Path.Combine(Downloads, "left.opus"), "silence.opus", 1, 130);
+        AudioAssetRegistry.MarkLeft(asset, asset.StoragePath);
+        db.AudioAssets.Add(asset);
+        await db.SaveChangesAsync();
+        await File.AppendAllTextAsync(asset.StoragePath, "another recording");
+
+        await ScanAsync(db);
+
+        Assert.Single(await db.Songs.IgnoreQueryFilters().ToListAsync());
     }
 
     [PostgresFact]

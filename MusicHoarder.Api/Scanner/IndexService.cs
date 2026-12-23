@@ -215,7 +215,8 @@ public class IndexService(
             var left = await LeftPathsAsync(cancellationToken);
             if (left.Count > 0)
             {
-                bool IsLeft(string file) => left.Contains(file.Replace('\\', '/'));
+                bool IsLeft(string file) => left.TryGetValue(file.Replace('\\', '/'), out var size)
+                    && new FileInfo(file) is var info && (!info.Exists || info.Length == size);
                 filesToProcess.RemoveAll(file => newFilePaths.Contains(file) && IsLeft(file));
                 newFilePaths.RemoveWhere(IsLeft);
                 unsettledNewPaths.RemoveWhere(IsLeft);
@@ -662,7 +663,7 @@ public class IndexService(
                 continue;
 
             var existing = existingByPath.GetValueOrDefault(metadata.SourcePath);
-            if (existing is not { DeletedAtUtc: null } && left.Contains(metadata.SourcePath.Replace('\\', '/')))
+            if (existing is not { DeletedAtUtc: null } && left.TryGetValue(metadata.SourcePath.Replace('\\', '/'), out var size) && size == metadata.FileSizeBytes)
                 continue;
 
             if (existing is not null)
@@ -720,11 +721,15 @@ public class IndexService(
             musicVideoChannel.Enqueue(new MusicVideoWorkItem(song.Id, MusicVideoWorkKind.Align));
     }
 
-    /// <summary>Files on disk that no new song is made from (<see cref="AudioAsset.LeftPaths"/>). Few assets have any.</summary>
-    private async Task<HashSet<string>> LeftPathsAsync(CancellationToken ct) =>
-        (await dbContext.AudioAssets.Where(a => a.LeftPaths != null).Select(a => a.LeftPaths!).ToListAsync(ct))
-            .SelectMany(paths => paths)
-            .ToHashSet(StringComparer.Ordinal);
+    /// <summary>
+    /// Files on disk that no new song is made from (<see cref="AudioAsset.LeftPaths"/>). Few assets have any. With
+    /// their size, so that another file put in the same place does become a song.
+    /// </summary>
+    private async Task<Dictionary<string, long>> LeftPathsAsync(CancellationToken ct) =>
+        (await dbContext.AudioAssets.Where(a => a.LeftPaths != null).Select(a => new { a.LeftPaths, a.SizeBytes }).ToListAsync(ct))
+            .SelectMany(a => a.LeftPaths!.Select(path => (path, a.SizeBytes)))
+            .DistinctBy(left => left.path)
+            .ToDictionary(left => left.path, left => left.SizeBytes, StringComparer.Ordinal);
 
     /// <summary>
     /// Paths of other accounts whose file the scan must not turn into a library owner's song: either a

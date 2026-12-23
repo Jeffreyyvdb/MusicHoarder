@@ -120,7 +120,7 @@ internal sealed class SharedUpgradeSweep(
         var withFile = db.Songs
             .IgnoreQueryFilters()
             .ExcludingDemoTenant()
-            .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic && s.Isrc != null && s.Isrc.Trim().Replace("-", "") != "" && s.AudioAssetId != null);
+            .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic && s.Isrc != null && s.Isrc.Replace("-", "").Trim() != "" && s.AudioAssetId != null);
         var onSeveralFiles = withFile
             .GroupBy(s => s.Isrc!.Trim().ToUpper().Replace("-", ""))
             .Where(g => g.Select(s => s.AudioAssetId).Distinct().Count() > 1)
@@ -172,7 +172,7 @@ internal sealed class SharedUpgradeSweep(
                 && s.EnrichmentStatus == EnrichmentStatus.Matched
                 && s.LibraryBuildStatus == LibraryBuildStatus.Done
                 && s.AudioAssetId != null
-                && s.Isrc != null && s.Isrc.Trim().Replace("-", "") != ""
+                && s.Isrc != null && s.Isrc.Replace("-", "").Trim() != ""
                 && (s.LastPlayedAtUtc == null || s.LastPlayedAtUtc < quietSince))
             .Where(s => !db.UpgradeRequests.IgnoreQueryFilters().Any(u => u.SongId == s.Id
                 && (u.Status == UpgradeRequestStatus.Queued
