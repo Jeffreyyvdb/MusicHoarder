@@ -51,7 +51,8 @@ internal static class DecodedAudioDifference
             energyB += y * y;
             product += x * y;
         }
-        if (energyA == 0 || energyB == 0)
+        // A damaged file can decode to samples that are not numbers, and no comparison with those is ever true.
+        if (energyA == 0 || energyB == 0 || !double.IsFinite(energyA + energyB + product))
             return null;
         var gain = product / energyB;
         if (gain <= 0)

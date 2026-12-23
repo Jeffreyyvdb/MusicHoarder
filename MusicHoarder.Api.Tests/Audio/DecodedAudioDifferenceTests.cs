@@ -65,6 +65,12 @@ public class DecodedAudioDifferenceTests
         Assert.True(reversed <= DecodedAudioDifference.Limit == same, $"{name}, the other way round: {reversed}");
     }
 
+    [Theory]
+    [InlineData(float.NaN)]
+    [InlineData(float.PositiveInfinity)]
+    public void A_sample_that_is_not_a_number_says_nothing(float sample)
+        => Assert.Null(DecodedAudioDifference.Worst(Track(), Changed(5, 0.001, _ => sample), Rate));
+
     [Fact]
     public void Silence_and_a_track_too_short_to_line_up_say_nothing()
     {
