@@ -12,7 +12,8 @@ import type {
 } from '#lib/api-client.ts';
 import { formatCount } from '#lib/formatters.ts';
 import { repeatModeAnnouncement } from '#lib/announcements.ts';
-import type { RepeatMode } from '#lib/stores/player.svelte.ts';
+import type { InboxPreviewStatus } from '#lib/stores/inbox-preview.svelte.ts';
+import type { PlayerSong, RepeatMode } from '#lib/stores/player.svelte.ts';
 import DirectoryTreeRow from './directories/DirectoryTreeRow.svelte';
 import { FavouriteButton } from './ui/favourite-button/index.ts';
 import VideoControlBar from './file-browser/VideoControlBar.svelte';
@@ -56,7 +57,10 @@ const mockState = {
     | 'loading'
     | 'buffering'
     | 'reconnecting'
-    | 'failed'
+    | 'failed',
+  inboxPreviewSong: null as PlayerSong | null,
+  inboxPreviewStatus: 'idle' as InboxPreviewStatus,
+  inboxPreviewError: null as string | null
 };
 
 vi.mock('$app/navigation', () => ({
@@ -182,6 +186,22 @@ vi.mock('#lib/stores/songs.svelte.ts', () => ({
           : null,
     playStatsOf: () => ({ playCount: 0, lastPlayedAtUtc: null }),
     toggleLike: vi.fn()
+  }
+}));
+
+vi.mock('#lib/stores/inbox-preview.svelte.ts', () => ({
+  inboxPreviewStore: {
+    get currentSong() {
+      return mockState.inboxPreviewSong;
+    },
+    get status() {
+      return mockState.inboxPreviewStatus;
+    },
+    get errorMessage() {
+      return mockState.inboxPreviewError;
+    },
+    toggle: vi.fn(),
+    stop: vi.fn()
   }
 }));
 
@@ -877,8 +897,9 @@ describe('Toggle primitives and binary controls ARIA name/state contract', () =>
       streamUrl: '/api/songs/99/stream'
     };
 
-    mockState.currentSong = null;
-    mockState.isPlaying = false;
+    mockState.inboxPreviewSong = null;
+    mockState.inboxPreviewStatus = 'idle';
+    mockState.inboxPreviewError = null;
     const stoppedBody = render(InboxPreviewButton, { props: { song } }).body;
     const stoppedBtn = stoppedBody.match(
       /<button\b([^>]*)aria-label="([^"]+)"([^>]*)>([\s\S]*?)<\/button>/
@@ -892,8 +913,21 @@ describe('Toggle primitives and binary controls ARIA name/state contract', () =>
     expect(stoppedLabel).toBe('Preview Night Drive');
     expect(stoppedLabel.toLowerCase().startsWith(stoppedVisible.toLowerCase())).toBe(true);
 
-    mockState.currentSong = song;
-    mockState.isPlaying = true;
+    mockState.inboxPreviewSong = song;
+    mockState.inboxPreviewStatus = 'loading';
+    const loadingBody = render(InboxPreviewButton, { props: { song } }).body;
+    const loadingBtn = loadingBody.match(
+      /<button\b([^>]*)aria-label="([^"]+)"([^>]*)>([\s\S]*?)<\/button>/
+    );
+    expect(loadingBtn).not.toBeNull();
+    const [, loadingBefore, loadingLabel, loadingAfter, loadingInner] = loadingBtn!;
+    const loadingAttrs = `${loadingBefore} ${loadingAfter}`;
+    expect(loadingAttrs).not.toContain('aria-pressed');
+    expect(loadingAttrs).toContain('aria-busy="true"');
+    expect(textFromHtml(loadingInner)).toBe('Loading');
+    expect(loadingLabel).toBe('Cancel preview of Night Drive');
+
+    mockState.inboxPreviewStatus = 'playing';
     const playingBody = render(InboxPreviewButton, { props: { song } }).body;
     const playingBtn = playingBody.match(
       /<button\b([^>]*)aria-label="([^"]+)"([^>]*)>([\s\S]*?)<\/button>/
@@ -903,6 +937,7 @@ describe('Toggle primitives and binary controls ARIA name/state contract', () =>
     const playingAttrs = `${playingBefore} ${playingAfter}`;
     const playingVisible = textFromHtml(playingInner);
     expect(playingAttrs).not.toContain('aria-pressed');
+    expect(playingAttrs).not.toContain('aria-busy');
     expect(playingVisible).toBe('Pause');
     expect(playingLabel).toBe('Pause preview of Night Drive');
     expect(playingLabel.toLowerCase().startsWith(playingVisible.toLowerCase())).toBe(true);

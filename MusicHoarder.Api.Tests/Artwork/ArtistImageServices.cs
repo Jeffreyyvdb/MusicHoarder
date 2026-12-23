@@ -37,5 +37,13 @@ internal static class ArtistImageServices
             new StaticProviderRegistry()
                 .Register(ProviderModuleIds.ArtistImageSpotify, ProviderCategory.ArtistImage, 100, options.Value.EnableArtistImages)
                 .Register(ProviderModuleIds.ArtistImageDeezer, ProviderCategory.ArtistImage, 200, options.Value.EnableArtistImages),
+            new EveryArtistName(),
             NullLogger<ArtistImageService>.Instance);
+}
+
+/// <summary>A caller who has every artist, for tests that are not about whose artists they are.</summary>
+internal sealed class EveryArtistName : ICallerArtistNames
+{
+    public Task<IReadOnlySet<string>> FilterAsync(IReadOnlyCollection<string> normalizedNames, CancellationToken ct) =>
+        Task.FromResult<IReadOnlySet<string>>(normalizedNames.ToHashSet(StringComparer.Ordinal));
 }

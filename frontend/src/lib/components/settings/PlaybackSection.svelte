@@ -19,6 +19,7 @@
     return `${sign}${value.toFixed(1)} dB`;
   });
 
+  const disabled = $derived(!playbackSettingsStore.enabled);
   const atMinPreamp = $derived(playbackSettingsStore.untaggedPreampDb <= PREAMP_MIN_DB);
   const atMaxPreamp = $derived(playbackSettingsStore.untaggedPreampDb >= PREAMP_MAX_DB);
 </script>
@@ -41,12 +42,16 @@
     data-slot="grouped-list-row"
     class="after:bg-separator relative flex min-h-14 w-full flex-wrap items-center justify-between gap-3 px-4 py-2.5 after:absolute after:right-0 after:bottom-0 after:left-4 after:h-(--hairline) last:after:hidden"
   >
-    <span id="normalization-mode-label" class="text-body text-foreground md:text-sm">
+    <span
+      id="normalization-mode-label"
+      class={cn('text-body md:text-sm', disabled ? 'text-muted-foreground-dim' : 'text-foreground')}
+    >
       Normalization mode
     </span>
     <div
       role="radiogroup"
       aria-labelledby="normalization-mode-label"
+      aria-disabled={disabled ? 'true' : undefined}
       class="bg-secondary inline-flex shrink-0 items-center rounded-lg p-0.5"
     >
       {#each MODES as option (option.value)}
@@ -55,12 +60,13 @@
           type="button"
           role="radio"
           aria-checked={active}
+          {disabled}
           onclick={() => playbackSettingsStore.setMode(option.value)}
           class={cn(
-            'focus-visible:ring-ring min-h-8 cursor-pointer rounded-md px-3.5 py-1 text-sm font-medium transition-all duration-150 focus-visible:ring-2 focus-visible:outline-none pointer-coarse:min-h-10',
+            'focus-visible:ring-ring min-h-8 cursor-pointer rounded-md px-3.5 py-1 text-sm font-medium transition-all duration-150 focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40 pointer-coarse:min-h-10',
             active
               ? 'bg-card text-foreground shadow-xs'
-              : 'text-muted-foreground hover:text-foreground'
+              : cn('text-muted-foreground', !disabled && 'hover:text-foreground')
           )}
         >
           {option.label}
@@ -73,6 +79,7 @@
     label="Prevent clipping"
     sublabel="Limit gain using peak metadata to avoid distortion"
     checked={playbackSettingsStore.preventClipping}
+    {disabled}
     onCheckedChange={(checked) => playbackSettingsStore.setPreventClipping(checked)}
   />
 </GroupedList.Section>
@@ -87,8 +94,20 @@
     class="relative flex min-h-14 w-full flex-wrap items-center justify-between gap-3 px-4 py-2.5"
   >
     <div class="flex min-w-0 flex-1 flex-col justify-center py-0.5">
-      <span class="text-body text-foreground md:text-sm">Fallback pre-amp</span>
-      <span class="text-subheadline text-muted-foreground md:text-xs">
+      <span
+        class={cn(
+          'text-body md:text-sm',
+          disabled ? 'text-muted-foreground-dim' : 'text-foreground'
+        )}
+      >
+        Fallback pre-amp
+      </span>
+      <span
+        class={cn(
+          'text-subheadline md:text-xs',
+          disabled ? 'text-muted-foreground-dim' : 'text-muted-foreground'
+        )}
+      >
         Applied to tracks without ReplayGain or R128 tags
       </span>
     </div>
@@ -97,25 +116,28 @@
       <button
         type="button"
         aria-label="Decrease fallback pre-amp"
-        disabled={atMinPreamp}
+        disabled={disabled || atMinPreamp}
         onclick={() => playbackSettingsStore.stepUntaggedPreamp(-1)}
-        class="text-foreground hover:bg-card focus-visible:ring-ring flex size-8 cursor-pointer items-center justify-center rounded-md transition-colors duration-150 focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40 pointer-coarse:size-10"
+        class="text-foreground enabled:hover:bg-card focus-visible:ring-ring flex size-8 cursor-pointer items-center justify-center rounded-md transition-colors duration-150 focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40 pointer-coarse:size-10"
       >
         <Minus class="size-4" aria-hidden="true" />
       </button>
       <span
         data-testid="fallback-preamp-value"
         aria-live="polite"
-        class="text-foreground min-w-[4.75rem] px-2.5 text-center text-sm font-medium tabular-nums select-none"
+        class={cn(
+          'min-w-[4.75rem] px-2.5 text-center text-sm font-medium tabular-nums select-none',
+          disabled ? 'text-muted-foreground-dim' : 'text-foreground'
+        )}
       >
         {preampLabel}
       </span>
       <button
         type="button"
         aria-label="Increase fallback pre-amp"
-        disabled={atMaxPreamp}
+        disabled={disabled || atMaxPreamp}
         onclick={() => playbackSettingsStore.stepUntaggedPreamp(1)}
-        class="text-foreground hover:bg-card focus-visible:ring-ring flex size-8 cursor-pointer items-center justify-center rounded-md transition-colors duration-150 focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40 pointer-coarse:size-10"
+        class="text-foreground enabled:hover:bg-card focus-visible:ring-ring flex size-8 cursor-pointer items-center justify-center rounded-md transition-colors duration-150 focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40 pointer-coarse:size-10"
       >
         <Plus class="size-4" aria-hidden="true" />
       </button>

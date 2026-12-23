@@ -114,7 +114,7 @@ Nothing is strictly required for a localhost trial — every value defaults. The
 | `SCAN_SETTLE_SECONDS` | `60` | How long a file must sit untouched before a scan will index it, so a scan landing mid-copy doesn't index a half-written file. `0` disables the guard. |
 | `STREAM_CACHE_MAX_MB` | `8192` | Most disk space, in MB, for songs decoded for players that cannot play the original file (Opus on an iPhone). A four-minute song takes 46 MB until it is evicted, least recently played first. It lives inside the API container, always leaves 5 GB of the disk free, and is emptied on restart. `0` turns it off, which limits how many people can listen that way at once. |
 | `ENABLE_BUILD_NEEDS_REVIEW` | `false` | When `true`, also writes "needs review" tracks into the destination folder. |
-| `STORAGE_MODE` | `Folders` | `Folders` writes tagged copies into `MUSIC_DESTINATION_PATH`; `Hosted` stores each download once in the content store with tags in Postgres (for instances without a folder-reading media server). |
+| `STORAGE_MODE` | `Folders` | `Folders` writes tagged copies into `MUSIC_DESTINATION_PATH`; `Hosted` stores each download once in the content store with tags in Postgres (for instances without a folder-reading media server). In `Hosted`, accounts share stored files: a song also moves to a better file of the same recording once the instance has one. |
 | `ENABLE_AUDIO_ASSET_ADOPTION` | `false` | When `true`, adopts existing source files into the content store without moving or modifying them. |
 | `AUDIO_ASSET_ADOPTION_CONCURRENCY` | `2` | Worker concurrency for audio asset adoption. |
 | `ENABLE_WISHLIST_DOWNLOADS` | `false` | Enables wishlist downloads in the UI and worker pipeline. |

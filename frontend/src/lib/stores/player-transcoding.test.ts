@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlayerSong } from '#lib/stores/player.svelte.ts';
 
+const toastMock = vi.hoisted(() => Object.assign(vi.fn(), { error: vi.fn(), warning: vi.fn() }));
+
 vi.mock('$app/env', () => ({ browser: true }));
-vi.mock('svelte-sonner', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }));
+vi.mock('svelte-sonner', () => ({ toast: toastMock }));
 vi.mock('#lib/api-client.ts', () => ({
   coverThumbUrl: () => null,
   fetchRadio: vi.fn(async () => []),
@@ -85,6 +87,9 @@ describe('playback under a quality cap', () => {
     vi.resetModules();
     audios.length = 0;
     fetchMock.mockClear();
+    toastMock.mockClear();
+    toastMock.error.mockClear();
+    toastMock.warning.mockClear();
     vi.stubGlobal('Audio', FakeAudio);
     vi.stubGlobal('document', { hidden: true });
     vi.stubGlobal('fetch', fetchMock);
@@ -139,5 +144,91 @@ describe('playback under a quality cap', () => {
     audio.dispatchEvent(new Event('loadedmetadata'));
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(playerStore.sourceFor(librarySong)).toEqual({ url: original, converted: false });
+  });
+
+  it('warns once per cellular session on transcode fallback and resets after a transcoded stream plays or quality changes', async () => {
+    const { playbackQualityStore, loadedFrom } = await loadPlayer();
+    playbackQualityStore.setDetectedNetwork('cellular');
+
+    expect(await loadedFrom(librarySong)).toBe(opus);
+    const audio = audios[0];
+    audio.error = { code: MEDIA_ERR_SRC_NOT_SUPPORTED };
+    audio.dispatchEvent(new Event('error'));
+    expect(audio.src).toBe(original);
+    expect(toastMock.warning).toHaveBeenCalledExactlyOnceWith(
+      'Streaming original quality',
+      expect.objectContaining({
+        id: 'transcode-fallback',
+        description: expect.stringContaining('mobile data')
+      })
+    );
+
+    // Consecutive fallback in the same cellular session is throttled.
+    const secondSong = { ...librarySong, id: 43, streamUrl: '/api/mh/songs/43/stream' };
+    expect(await loadedFrom(secondSong)).toBe('/api/mh/songs/43/stream?format=opus&bitrate=192');
+    audio.error = { code: MEDIA_ERR_SRC_NOT_SUPPORTED };
+    audio.dispatchEvent(new Event('error'));
+    expect(audio.src).toBe('/api/mh/songs/43/stream');
+    expect(toastMock.warning).toHaveBeenCalledTimes(1);
+
+    // Playing a transcoded stream resets the throttle so a later fallback warns again.
+    const thirdSong = { ...librarySong, id: 44, streamUrl: '/api/mh/songs/44/stream' };
+    expect(await loadedFrom(thirdSong)).toBe('/api/mh/songs/44/stream?format=opus&bitrate=192');
+    audio.error = null;
+    audio.dispatchEvent(new Event('playing'));
+
+    const fourthSong = { ...librarySong, id: 45, streamUrl: '/api/mh/songs/45/stream' };
+    expect(await loadedFrom(fourthSong)).toBe('/api/mh/songs/45/stream?format=opus&bitrate=192');
+    audio.error = { code: MEDIA_ERR_SRC_NOT_SUPPORTED };
+    audio.dispatchEvent(new Event('error'));
+    expect(toastMock.warning).toHaveBeenCalledTimes(2);
+
+    // Changing quality settings also resets the throttle.
+    playbackQualityStore.setCellularQuality(128);
+    const fifthSong = { ...librarySong, id: 46, streamUrl: '/api/mh/songs/46/stream' };
+    expect(await loadedFrom(fifthSong)).toBe('/api/mh/songs/46/stream?format=opus&bitrate=128');
+    audio.error = { code: MEDIA_ERR_SRC_NOT_SUPPORTED };
+    audio.dispatchEvent(new Event('error'));
+    expect(toastMock.warning).toHaveBeenCalledTimes(3);
+  });
+
+  it('warns on cellular override when network kind is unknown, and stays silent on Wi-Fi or format conversion fallback', async () => {
+    const { playbackQualityStore, loadedFrom } = await loadPlayer();
+
+    // Wi-Fi capped playback fallback should stay silent.
+    playbackQualityStore.setDetectedNetwork('wifi');
+    playbackQualityStore.setWifiQuality(192);
+    expect(await loadedFrom(librarySong)).toBe(opus);
+    const audio = audios[0];
+    audio.error = { code: MEDIA_ERR_SRC_NOT_SUPPORTED };
+    audio.dispatchEvent(new Event('error'));
+    expect(audio.src).toBe(original);
+    expect(toastMock.warning).not.toHaveBeenCalled();
+
+    // Non-transcoded format conversion fallback on cellular should stay silent.
+    playbackQualityStore.setDetectedNetwork('cellular');
+    playbackQualityStore.setCellularQuality('original');
+    const opusSong = {
+      ...librarySong,
+      id: 47,
+      streamUrl: '/api/mh/songs/47/stream',
+      format: 'opus'
+    };
+    expect(await loadedFrom(opusSong)).toBe('/api/mh/songs/47/stream');
+    audio.error = { code: MEDIA_ERR_SRC_NOT_SUPPORTED };
+    audio.dispatchEvent(new Event('error'));
+    expect(audio.src).toBe('/api/mh/songs/47/stream?format=wav');
+    expect(toastMock.warning).not.toHaveBeenCalled();
+
+    // Unknown network with cellularOverride enabled counts as cellular and warns.
+    playbackQualityStore.setDetectedNetwork('unknown');
+    playbackQualityStore.setCellularQuality(192);
+    playbackQualityStore.setCellularOverride(true);
+    const overrideSong = { ...librarySong, id: 48, streamUrl: '/api/mh/songs/48/stream' };
+    expect(await loadedFrom(overrideSong)).toBe('/api/mh/songs/48/stream?format=opus&bitrate=192');
+    audio.error = { code: MEDIA_ERR_SRC_NOT_SUPPORTED };
+    audio.dispatchEvent(new Event('error'));
+    expect(audio.src).toBe('/api/mh/songs/48/stream');
+    expect(toastMock.warning).toHaveBeenCalledTimes(1);
   });
 });
