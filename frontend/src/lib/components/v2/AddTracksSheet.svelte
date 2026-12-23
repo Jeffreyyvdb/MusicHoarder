@@ -17,7 +17,6 @@
   import { formatDuration } from '#lib/formatters.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { useSearchStatusAnnouncer } from '#lib/hooks/search-status-announcer.svelte.ts';
-  import type { SearchEntry } from '#lib/search/match.ts';
   import { playlistsStore } from '#lib/stores/playlists.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { artistOf, titleOf } from '#lib/track-list-view.svelte.ts';
@@ -26,8 +25,7 @@
     ADD_TRACKS_PAGE_SIZE,
     MAX_PLAYLIST_ADD_SONGS,
     formatAddTracksToast,
-    indexLibrarySongs,
-    queryLibrarySongs,
+    matchLibrarySongs,
     toggleTrackSelection
   } from './add-tracks-picker.ts';
 
@@ -60,10 +58,13 @@
     wasOpen = open;
   });
 
-  const searchCache = new WeakMap<ApiSong, SearchEntry<ApiSong>>();
   const builtSongs = $derived(open ? (songsStore.builtSongs ?? []) : []);
-  const indexedSongs = $derived(indexLibrarySongs(builtSongs, searchCache));
-  const searchResult = $derived(queryLibrarySongs(indexedSongs, query, shownCount));
+  const matchedSongs = $derived(matchLibrarySongs(builtSongs, query));
+  const searchResult = $derived({
+    visible: matchedSongs.matches.slice(0, shownCount),
+    totalMatches: matchedSongs.totalMatches,
+    hasQuery: matchedSongs.hasQuery
+  });
 
   const existingSongIds = $derived(new Set(playlist.songIds));
   const selectedCount = $derived(selectedIds.size);

@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'svelte/server';
 import type { ApiSong, LibraryPlaylist, PlaylistSongsResult } from '#lib/api-client.ts';
+import type { SearchEntry } from '#lib/search/match.ts';
 import {
   ADD_TRACKS_PAGE_SIZE,
   MAX_PLAYLIST_ADD_SONGS,
   formatAddTracksToast,
-  indexLibrarySongs,
+  matchLibrarySongs,
   queryLibrarySongs,
   toggleTrackSelection
 } from './add-tracks-picker.ts';
@@ -113,21 +114,19 @@ describe('add-tracks-picker helpers', () => {
       })
     ];
 
-    const index = indexLibrarySongs(songs);
-
     // Exact title match outranks remix.
-    const midnight = queryLibrarySongs(index, 'midnight city', ADD_TRACKS_PAGE_SIZE);
+    const midnight = queryLibrarySongs(songs, 'midnight city', ADD_TRACKS_PAGE_SIZE);
     expect(midnight.hasQuery).toBe(true);
     expect(midnight.totalMatches).toBe(2);
     expect(midnight.visible.map((s) => s.id)).toEqual([2, 1]);
 
     // Multi-term query spanning track artist and album succeeds even when albumArtist differs.
-    const drive = queryLibrarySongs(index, 'kavinsky drive', ADD_TRACKS_PAGE_SIZE);
+    const drive = queryLibrarySongs(songs, 'kavinsky drive', ADD_TRACKS_PAGE_SIZE);
     expect(drive.totalMatches).toBe(1);
     expect(drive.visible.map((s) => s.id)).toEqual([3]);
 
     // Diacritics are folded.
-    const beyonce = queryLibrarySongs(index, 'beyonce deja vu', ADD_TRACKS_PAGE_SIZE);
+    const beyonce = queryLibrarySongs(songs, 'beyonce deja vu', ADD_TRACKS_PAGE_SIZE);
     expect(beyonce.totalMatches).toBe(1);
     expect(beyonce.visible.map((s) => s.id)).toEqual([4]);
   });
@@ -136,20 +135,85 @@ describe('add-tracks-picker helpers', () => {
     const songs = Array.from({ length: 120 }, (_, i) =>
       makeSong(i + 1, { title: `Synthwave Track ${i + 1}`, artist: 'Artist' })
     );
-    const index = indexLibrarySongs(songs);
 
-    const unfiltered = queryLibrarySongs(index, '', ADD_TRACKS_PAGE_SIZE);
+    const unfiltered = queryLibrarySongs(songs, '', ADD_TRACKS_PAGE_SIZE);
     expect(unfiltered.hasQuery).toBe(false);
     expect(unfiltered.totalMatches).toBe(120);
     expect(unfiltered.visible).toHaveLength(ADD_TRACKS_PAGE_SIZE);
 
-    const filtered = queryLibrarySongs(index, 'synthwave', ADD_TRACKS_PAGE_SIZE);
+    const filtered = queryLibrarySongs(songs, 'synthwave', ADD_TRACKS_PAGE_SIZE);
     expect(filtered.hasQuery).toBe(true);
     expect(filtered.totalMatches).toBe(120);
     expect(filtered.visible).toHaveLength(ADD_TRACKS_PAGE_SIZE);
 
-    const expanded = queryLibrarySongs(index, 'synthwave', ADD_TRACKS_PAGE_SIZE * 2);
+    const expanded = queryLibrarySongs(songs, 'synthwave', ADD_TRACKS_PAGE_SIZE * 2);
     expect(expanded.visible).toHaveLength(ADD_TRACKS_PAGE_SIZE * 2);
+    expect(expanded.totalMatches).toBe(120);
+    expect(expanded.visible.slice(0, ADD_TRACKS_PAGE_SIZE)).toEqual(filtered.visible);
+
+    const matched = matchLibrarySongs(songs, 'synthwave');
+    expect(matched.hasQuery).toBe(true);
+    expect(matched.totalMatches).toBe(120);
+    expect(matched.matches.slice(0, ADD_TRACKS_PAGE_SIZE)).toEqual(filtered.visible);
+    expect(matched.matches.slice(0, ADD_TRACKS_PAGE_SIZE * 2)).toEqual(expanded.visible);
+  });
+
+  it('does not normalize songs on empty, whitespace, or punctuation-only queries', () => {
+    const songs = [
+      makeSong(1, { title: 'Déjà Vu', artist: 'Beyoncé' }),
+      makeSong(2, { title: 'Nightcall', artist: 'Kavinsky' })
+    ];
+    const cache = new WeakMap<ApiSong, SearchEntry<ApiSong>>();
+
+    for (const emptyQuery of ['', '   ', '!!!']) {
+      const queried = queryLibrarySongs(songs, emptyQuery, 1, cache);
+      expect(queried).toEqual({
+        visible: [songs[0]],
+        totalMatches: 2,
+        hasQuery: false
+      });
+
+      const matched = matchLibrarySongs(songs, emptyQuery, cache);
+      expect(matched.hasQuery).toBe(false);
+      expect(matched.totalMatches).toBe(2);
+      expect(matched.matches).toBe(songs);
+    }
+
+    for (const song of songs) {
+      expect(cache.has(song)).toBe(false);
+    }
+  });
+
+  it('reuses the module WeakMap cache across repeated queries and handles non-positive limits', () => {
+    const songs = [
+      makeSong(101, { title: 'Midnight City (Remix)', artist: 'M83' }),
+      makeSong(102, { title: 'Midnight City', artist: 'M83' }),
+      makeSong(103, { title: 'Nightcall', artist: 'Kavinsky' })
+    ];
+
+    const normalizeSpy = vi.spyOn(String.prototype, 'normalize');
+    try {
+      // First active query populates the module-level WeakMap for all songs (plus the query itself).
+      const first = queryLibrarySongs(songs, 'midnight', 1);
+      expect(first.totalMatches).toBe(2);
+      expect(first.visible.map((s) => s.id)).toEqual([102]);
+      expect(normalizeSpy.mock.calls.length).toBeGreaterThan(1);
+
+      // Second query on the same song objects should only normalize the query string itself.
+      normalizeSpy.mockClear();
+      const second = queryLibrarySongs(songs, 'nightcall', 5);
+      expect(second.totalMatches).toBe(1);
+      expect(second.visible.map((s) => s.id)).toEqual([103]);
+      expect(normalizeSpy).toHaveBeenCalledTimes(1);
+
+      // Non-positive and NaN limits return empty visible rows while still reporting totalMatches.
+      for (const limit of [0, -10, 0.5, Number.NaN]) {
+        const res = queryLibrarySongs(songs, 'midnight', limit);
+        expect(res).toEqual({ visible: [], totalMatches: 2, hasQuery: true });
+      }
+    } finally {
+      normalizeSpy.mockRestore();
+    }
   });
 
   it('preserves multi-select, blocks existing playlist tracks, and enforces the 1000-track cap', () => {
