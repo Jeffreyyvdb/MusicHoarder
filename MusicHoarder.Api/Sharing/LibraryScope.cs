@@ -49,6 +49,12 @@ public interface ILibraryScope
     IReadOnlyList<LibrarySlice> GrantedSlices { get; }
 
     /// <summary>
+    /// What each granted slice exposes, as resolved. <see cref="SongsFor"/> decides from nothing else,
+    /// which is what lets <see cref="Library.LibraryChangeStamp"/> name the scope a list was built with.
+    /// </summary>
+    IReadOnlyList<GrantSet> Grants { get; }
+
+    /// <summary>
     /// The songs one slice exposes.
     ///
     /// <para>
@@ -202,7 +208,7 @@ public sealed class LibraryScopeResolver(
         var self = SelfSlice(callerId);
 
         if (callerId == Guid.Empty)
-            return new LibraryScope([self], grants);
+            return new LibraryScope([self], grants, []);
 
         // LibraryChangeStamp stands for both reads when the library lists answer 304: every grant
         // row naming the caller, and the granting accounts' Users rows. A third input to what a
@@ -210,7 +216,7 @@ public sealed class LibraryScopeResolver(
         var sets = await grants.ResolveAsync(db, callerId, ct);
         if (sets.Count == 0)
         {
-            var selfOnly = new LibraryScope([self], grants);
+            var selfOnly = new LibraryScope([self], grants, []);
             _cachedScope = (db, callerId, selfOnly);
             return selfOnly;
         }
@@ -473,12 +479,14 @@ public sealed class LibraryScopeResolver(
     private sealed class LibraryScope(
         IReadOnlyList<LibrarySlice> slices,
         ISharedLibraryGrantResolver grants,
-        IReadOnlyList<GrantSet>? sets = null) : ILibraryScope
+        IReadOnlyList<GrantSet> sets) : ILibraryScope
     {
         public IReadOnlyList<LibrarySlice> Slices { get; } = slices;
 
         public IReadOnlyList<LibrarySlice> GrantedSlices { get; } =
             slices.Where(s => !s.IsSelf).ToList();
+
+        public IReadOnlyList<GrantSet> Grants { get; } = sets;
 
         public IQueryable<SongMetadata> SongsFor(MusicHoarderDbContext db, LibrarySlice slice)
         {
@@ -490,7 +498,7 @@ public sealed class LibraryScopeResolver(
                 return db.Songs.AsNoTracking().Where(s => s.DeletedAtUtc == null);
             }
 
-            var set = sets?.FirstOrDefault(s => s.OwnerUserId == slice.GrantorUserId);
+            var set = Grants.FirstOrDefault(s => s.OwnerUserId == slice.GrantorUserId);
             if (set is null)
                 return db.Songs.AsNoTracking().Where(_ => false);
 
