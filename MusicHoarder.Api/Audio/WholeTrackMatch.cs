@@ -10,7 +10,8 @@ namespace MusicHoarder.Api.Audio;
 /// <param name="Similarity">Agreement over the whole track, 0 to 1.</param>
 /// <param name="WorstStretch">Agreement over the <see cref="StretchFrames"/> frames that agree least, 0 to 1.</param>
 /// <param name="ExtraFrames">The difference in length, in fingerprint frames.</param>
-public readonly record struct WholeTrackMatch(double Similarity, double WorstStretch, int ExtraFrames)
+/// <param name="WorstMoment"><see cref="DecodedAudioDifference.Worst"/>. Null when the fingerprints already ruled the pair out.</param>
+public readonly record struct WholeTrackMatch(double Similarity, double WorstStretch, int ExtraFrames, double? WorstMoment = null)
 {
     /// <summary>About two seconds: a frame is 0.124 s. A longer stretch hides a short muted word.</summary>
     internal const int StretchFrames = 16;
@@ -26,7 +27,10 @@ public readonly record struct WholeTrackMatch(double Similarity, double WorstStr
     private const double MinWorstStretch = 0.95;
 
     /// <summary>Whether the two are the same recording, start to end, in different encodings.</summary>
-    public bool IsSameAudio =>
+    public bool IsSameAudio => FingerprintsAgree && WorstMoment <= DecodedAudioDifference.Limit;
+
+    /// <summary>Whether the fingerprints alone say so. They cannot see the last moments of a track or a very short mute.</summary>
+    public bool FingerprintsAgree =>
         Similarity >= MinSimilarity && WorstStretch >= MinWorstStretch && ExtraFrames <= MaxExtraFrames;
 
     /// <summary>Compares two compressed fingerprints. Null when either cannot be decoded.</summary>

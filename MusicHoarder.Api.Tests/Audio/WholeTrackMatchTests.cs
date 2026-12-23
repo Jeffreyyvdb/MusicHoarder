@@ -9,7 +9,7 @@ public class WholeTrackMatchTests
 
     [Fact]
     public void Another_encoding_of_the_same_recording_is_the_same_audio()
-        => Assert.True(WholeTrackMatch.Between(Track, Noisy(Track, flips: 700)).IsSameAudio);
+        => Assert.True(WholeTrackMatch.Between(Track, Noisy(Track, flips: 700)).FingerprintsAgree);
 
     [Fact]
     public void A_muted_word_is_not_the_same_audio_although_the_average_hardly_moves()
@@ -21,28 +21,28 @@ public class WholeTrackMatchTests
         var match = WholeTrackMatch.Between(Track, muted);
 
         Assert.True(match.Similarity > 0.99);
-        Assert.False(match.IsSameAudio);
+        Assert.False(match.FingerprintsAgree);
     }
 
     [Theory]
     [InlineData(1, true)]
     [InlineData(4, false)]
     public void Audio_that_starts_later_would_put_the_lyrics_out_of_time(int frames, bool same)
-        => Assert.Equal(same, WholeTrackMatch.Between(Track, Track[frames..]).IsSameAudio);
+        => Assert.Equal(same, WholeTrackMatch.Between(Track, Track[frames..]).FingerprintsAgree);
 
     [Theory]
     [InlineData(8, true)]
     [InlineData(9, false)]
     public void A_longer_ending_is_another_version(int frames, bool same)
-        => Assert.Equal(same, WholeTrackMatch.Between(Track, [.. Track, .. Frames(seed: 2, frames)]).IsSameAudio);
+        => Assert.Equal(same, WholeTrackMatch.Between(Track, [.. Track, .. Frames(seed: 2, frames)]).FingerprintsAgree);
 
     [Fact]
     public void Another_recording_is_not_the_same_audio()
-        => Assert.False(WholeTrackMatch.Between(Track, Frames(seed: 3, Track.Length)).IsSameAudio);
+        => Assert.False(WholeTrackMatch.Between(Track, Frames(seed: 3, Track.Length)).FingerprintsAgree);
 
     [Fact]
     public void Too_little_audio_proves_nothing()
-        => Assert.False(WholeTrackMatch.Between(Track[..10], Track[..10]).IsSameAudio);
+        => Assert.False(WholeTrackMatch.Between(Track[..10], Track[..10]).FingerprintsAgree);
 
     [Fact]
     public void An_unreadable_fingerprint_gives_no_answer()

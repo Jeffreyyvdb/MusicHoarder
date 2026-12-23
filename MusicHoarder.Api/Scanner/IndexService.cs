@@ -212,9 +212,8 @@ public class IndexService(
         // plays them, and a song that already has one keeps it; only a new song is not made from them.
         if (newFilePaths.Count + unsettledNewPaths.Count > 0)
         {
-            var superseded = (await dbContext.AudioAssets
-                    .Where(a => a.SupersededAtUtc != null && a.PurgedAtUtc == null && a.StoragePath.StartsWith(rootPrefix))
-                    .Select(a => a.StoragePath)
+            var superseded = (await SupersededPaths()
+                    .Where(path => path.StartsWith(rootPrefix))
                     .ToListAsync(cancellationToken))
                 .ToHashSet(StringComparer.Ordinal);
             if (superseded.Count > 0)
@@ -655,6 +654,10 @@ public class IndexService(
             .Select(p => p.Replace('\\', '/'))
             .ToHashSet(StringComparer.Ordinal);
 
+        // Also decided here: a song may have left its file for a better one after this scan listed it.
+        var superseded = (await SupersededPaths().Where(p => lookupPaths.Contains(p)).ToListAsync(ct))
+            .ToHashSet(StringComparer.Ordinal);
+
         var created = new List<SongMetadata>();
         var revived = new List<SongMetadata>();
         foreach (var metadata in batch)
@@ -662,7 +665,11 @@ public class IndexService(
             if (heldForOthers.Contains(metadata.SourcePath.Replace('\\', '/')))
                 continue;
 
-            if (existingByPath.TryGetValue(metadata.SourcePath, out var existing))
+            var existing = existingByPath.GetValueOrDefault(metadata.SourcePath);
+            if (existing is not { DeletedAtUtc: null } && superseded.Contains(metadata.SourcePath.Replace('\\', '/')))
+                continue;
+
+            if (existing is not null)
             {
                 if (existing.DeletedAtUtc is not null)
                     revived.Add(existing);
@@ -716,6 +723,11 @@ public class IndexService(
         foreach (var song in promotedVideos)
             musicVideoChannel.Enqueue(new MusicVideoWorkItem(song.Id, MusicVideoWorkKind.Align));
     }
+
+    /// <summary>Files on disk that no new song is made from (<see cref="AudioAsset.SupersededAtUtc"/>).</summary>
+    private IQueryable<string> SupersededPaths() => dbContext.AudioAssets
+        .Where(a => a.SupersededAtUtc != null && a.PurgedAtUtc == null)
+        .Select(a => a.StoragePath);
 
     /// <summary>
     /// Paths of other accounts whose file the scan must not turn into a library owner's song: either a

@@ -49,7 +49,8 @@ public class AudioAsset
     public DateTime LastReferencedAtUtc { get; set; }
 
     /// <summary>
-    /// When a song left this file for a better copy of the same recording. The file stays on disk, and the
+    /// When a song left this file for a better copy of the same recording, or the library owner removed theirs
+    /// while another song still plays it. The file stays on disk, and the
     /// scanner does not index it as a new song. Null again once a song or a download uses the file.
     /// </summary>
     public DateTime? SupersededAtUtc { get; set; }

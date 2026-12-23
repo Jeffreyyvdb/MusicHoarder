@@ -594,6 +594,9 @@ partial class _20261223120431_AddSharedUpgradeRecords
                 b.Property<double>("Similarity")
                     .HasColumnType("double precision");
 
+                b.Property<double?>("WorstMoment")
+                    .HasColumnType("double precision");
+
                 b.Property<double>("WorstStretch")
                     .HasColumnType("double precision");
 

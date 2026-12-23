@@ -26,6 +26,7 @@ public partial class _20261223120431_AddSharedUpgradeRecords : Migration
                 Similarity = table.Column<double>(type: "double precision", nullable: false),
                 WorstStretch = table.Column<double>(type: "double precision", nullable: false),
                 ExtraFrames = table.Column<int>(type: "integer", nullable: false),
+                WorstMoment = table.Column<double>(type: "double precision", nullable: true),
                 ComparedAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: false)
             },
             constraints: table =>

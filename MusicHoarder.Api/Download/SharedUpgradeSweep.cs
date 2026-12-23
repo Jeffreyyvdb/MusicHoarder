@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Assets;
 using MusicHoarder.Api.Audio;
+using MusicHoarder.Api.CleanEdits;
 using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Matching;
 using MusicHoarder.Api.Metadata;
@@ -22,7 +23,8 @@ namespace MusicHoarder.Api.Download;
 /// song on them: no other version, no clean edit, no report, no doubtful match.</item>
 /// <item>Both have the same ISRC. The explicit and the clean edition of a song have different ones, and it is
 /// the only explicit flag a stored song has.</item>
-/// <item>Lengths within a second, and the whole audio agrees (<see cref="WholeTrackMatch"/>).</item>
+/// <item>Lengths within a second, and the whole audio agrees, by fingerprint and sample by sample
+/// (<see cref="WholeTrackMatch"/>).</item>
 /// <item>Neither file was picked by hand, and the song's own file is one the app stored: a file in somebody's
 /// own music folder is left alone.</item>
 /// <item>The other file is clearly better (<see cref="IsClearlyBetter"/>).</item>
@@ -32,20 +34,22 @@ namespace MusicHoarder.Api.Download;
 /// the account's History, it does not count towards the daily download limit, and logs name ids only.
 /// </para>
 /// </summary>
-public sealed class SharedUpgradeSweep(
+internal sealed class SharedUpgradeSweep(
     MusicHoarderDbContext db,
     AudioAssetRegistry assetRegistry,
     StoredTrackReuse storedTracks,
     IFpcalcService fpcalc,
+    IMonoDecoder decoder,
     IOptions<MusicEnricherOptions> options,
     TimeProvider time,
     ILogger<SharedUpgradeSweep> logger)
 {
-    /// <summary>Pairs fingerprinted per pass. Each reads two whole files.</summary>
+    /// <summary>Pairs compared per pass. Each reads two whole files.</summary>
     internal const int MaxComparisonsPerPass = 100;
 
     private const int LookupBatchSize = 50;
-    private const int MaxTrackSeconds = 3_600;
+    // The decoder stops after this, and audio nobody compared does not count as the same. The better file may be a second longer.
+    private const int MaxTrackSeconds = FfmpegMonoDecoder.MaxSeconds - 1;
     private static readonly TimeSpan MaxLengthDifference = TimeSpan.FromSeconds(1);
 
     /// <summary>A player reads a song in parts, so its file is not changed while somebody may be listening.</summary>
@@ -190,6 +194,7 @@ public sealed class SharedUpgradeSweep(
             var pairs = files
                 .Where(f => IsClearlyBetter(f.Container, f.Bitrate, own.Container, own.Bitrate)
                     && f.DurationMs is { } length && own.DurationMs is { } ownLength
+                    && ownLength <= MaxTrackSeconds * 1000
                     && Math.Abs(length - ownLength) <= MaxLengthDifference.TotalMilliseconds)
                 .OrderByDescending(f => AudioQuality.Score("." + f.Container, f.Bitrate))
                 .ThenBy(f => f.AssetId)
@@ -279,13 +284,11 @@ public sealed class SharedUpgradeSweep(
             is { } known ? MatchOf(known) : null;
     }
 
-    /// <summary>Fingerprints both files from start to end and stores how they agree. Null when either cannot be read now.</summary>
+    /// <summary>Reads both files from start to end and stores how they agree. Null when either cannot be read now.</summary>
     private async Task<WholeTrackMatch?> CompareAsync(Pair pair, CancellationToken ct)
     {
         // The measurement is stored for the assets' bytes, so it has to be made on those bytes.
-        if (pair.Own.DurationMs > MaxTrackSeconds * 1000
-            || !await assetRegistry.StillHoldsAsync(pair.Own.StoragePath, pair.Own.Sha256, ct)
-            || !await assetRegistry.StillHoldsAsync(pair.Better.StoragePath, pair.Better.Sha256, ct))
+        if (!await BothHoldAsync(pair, ct))
             return null;
 
         var length = MaxTrackSeconds + (int)MaxLengthDifference.TotalSeconds;
@@ -293,6 +296,15 @@ public sealed class SharedUpgradeSweep(
         var better = own is null ? null : (await fpcalc.GetFingerprintAsync(pair.Better.StoragePath, length, ct)).Result;
         if (WholeTrackMatch.Between(own?.Fingerprint, better?.Fingerprint) is not { } match)
             return null;
+        if (match.FingerprintsAgree)
+        {
+            var ownAudio = await decoder.DecodeAsync(pair.Own.StoragePath, ct);
+            var betterAudio = ownAudio is null ? null : await decoder.DecodeAsync(pair.Better.StoragePath, ct);
+            if (ownAudio is null || betterAudio is null
+                || DecodedAudioDifference.Worst(ownAudio, betterAudio, BandSpectrogram.SampleRate) is not { } worst)
+                return null;
+            match = match with { WorstMoment = worst };
+        }
 
         var (low, high) = PairKey(pair.Own.AssetId, pair.Better.AssetId);
         db.AudioAssetComparisons.Add(new AudioAssetComparison
@@ -302,11 +314,16 @@ public sealed class SharedUpgradeSweep(
             Similarity = match.Similarity,
             WorstStretch = match.WorstStretch,
             ExtraFrames = match.ExtraFrames,
+            WorstMoment = match.WorstMoment,
             ComparedAtUtc = time.GetUtcNow().UtcDateTime,
         });
         await db.SaveChangesAsync(ct);
         return match;
     }
+
+    private async Task<bool> BothHoldAsync(Pair pair, CancellationToken ct) =>
+        await assetRegistry.StillHoldsAsync(pair.Own.StoragePath, pair.Own.Sha256, ct)
+        && await assetRegistry.StillHoldsAsync(pair.Better.StoragePath, pair.Better.Sha256, ct);
 
     /// <summary>
     /// Points the song at the better file, if everything found before still holds. Its path becomes the file's
@@ -316,7 +333,10 @@ public sealed class SharedUpgradeSweep(
     {
         // Without a cover in the file the album would lose the picture it shows now.
         var hasCover = StoredTrackReuse.HasEmbeddedCover(pair.Better.StoragePath, pair.Better.Container);
-        if ((seen.HasCoverArt && !hasCover) || !await storedTracks.EnsureStoredAsync(pair.Better, ct))
+        if ((seen.HasCoverArt && !hasCover)
+            // The comparison may be an old one, and a file registered in place can change.
+            || !await BothHoldAsync(pair, ct)
+            || !await storedTracks.EnsureStoredAsync(pair.Better, ct))
             return false;
         var path = storedTracks.PathOf(pair.Better);
 
@@ -391,7 +411,7 @@ public sealed class SharedUpgradeSweep(
 
     private static (int Low, int High) PairKey(int a, int b) => a < b ? (a, b) : (b, a);
 
-    private static WholeTrackMatch MatchOf(AudioAssetComparison c) => new(c.Similarity, c.WorstStretch, c.ExtraFrames);
+    private static WholeTrackMatch MatchOf(AudioAssetComparison c) => new(c.Similarity, c.WorstStretch, c.ExtraFrames, c.WorstMoment);
 
     private sealed record Pair(StoredTrack Own, StoredTrack Better);
 }

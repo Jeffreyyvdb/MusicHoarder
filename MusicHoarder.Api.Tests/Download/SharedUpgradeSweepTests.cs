@@ -4,9 +4,11 @@ using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Assets;
 using MusicHoarder.Api.Audio;
 using MusicHoarder.Api.Auth;
+using MusicHoarder.Api.CleanEdits;
 using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Jobs;
+using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Scanner;
@@ -33,6 +35,7 @@ public sealed class SharedUpgradeSweepTests : IDisposable
 
     private readonly string _root = Path.Combine(Path.GetTempPath(), $"mh-shared-upgrade-{Guid.NewGuid():N}");
     private readonly FakeFpcalc _fpcalc = new();
+    private readonly FakeDecoder _decoder = new();
 
     private string Source => Path.Combine(_root, "source");
     private string Downloads => Path.Combine(_root, "downloads");
@@ -70,6 +73,11 @@ public sealed class SharedUpgradeSweepTests : IDisposable
         ("lossless already", false, s => s.Song.AudioAsset!.Container = "wav"),
 
         ("other audio", false, s => s.Test._fpcalc.Fingerprints[s.Better.AudioAsset!.StoragePath] = OtherRecording),
+        ("other audio that has the same fingerprint", false, s =>
+            s.Test._decoder.Audio[s.Better.AudioAsset!.StoragePath] = FakeDecoder.Track(lastWordMuted: true)),
+        ("audio that cannot be decoded", false, s => s.Test._decoder.Audio[s.Song.AudioAsset!.StoragePath] = null),
+        ("longer than the decoder reads", false, s =>
+            (s.Song.AudioAsset!.DurationMs, s.Better.AudioAsset!.DurationMs) = (900_000, 900_000)),
         ("another ISRC", false, s => s.Better.Isrc = "USXYZ9900001"),
         ("no ISRC on the better file", false, s => s.Better.Isrc = null),
         ("no ISRC on the song", false, s => s.Song.Isrc = null),
@@ -267,6 +275,84 @@ public sealed class SharedUpgradeSweepTests : IDisposable
     }
 
     [PostgresFact]
+    public async Task A_scan_that_already_listed_the_old_file_does_not_make_a_song_of_it()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        await using var db = database.NewContext();
+        var asset = await AssetAsync(Path.Combine(Downloads, "left.opus"), "silence.opus", 1, 130);
+        db.AudioAssets.Add(asset);
+        await db.SaveChangesAsync();
+        var marked = false;
+
+        await OwnerAwareDownloadTests.Index(db, Options(), async () =>
+        {
+            await using var moving = database.NewContext();
+            (await moving.AudioAssets.SingleAsync()).SupersededAtUtc = DateTime.UtcNow;
+            await moving.SaveChangesAsync();
+            marked = true;
+        }).IndexAsync(Guid.NewGuid(), Downloads);
+
+        Assert.True(marked);
+        Assert.Empty(await db.Songs.IgnoreQueryFilters().ToListAsync());
+    }
+
+    [PostgresFact]
+    public async Task The_library_owner_removes_a_song_somebody_else_plays_without_learning_so_and_it_stays_gone()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        await using var db = database.NewContext();
+        AddMembers(db);
+        // The member plays the owner's file itself, or a file of their own with the same bytes.
+        var assets = new[]
+        {
+            await AssetAsync(Path.Combine(Downloads, "same.opus"), "silence.opus", 1, 130),
+            await AssetAsync(Path.Combine(Downloads, "other.opus"), "silence.opus", 2, 130),
+        };
+        var owners = assets.Select((a, n) => SongOn(a, Holder, a.StoragePath, n)).ToList();
+        var members = new[] { SongOn(assets[0], Member, assets[0].StoragePath, 0), SongOn(assets[1], Member, "/elsewhere/other.opus", 1) };
+        db.Songs.AddRange([.. owners, .. members]);
+        await db.SaveChangesAsync();
+
+        foreach (var song in owners)
+        {
+            var result = await OwnerAwareDownloadTests.ReportService(db, Options())
+                .ReportAsync(Holder, song.Id, SongReportReason.WrongSong, null, remove: true, default);
+            Assert.Equal((SongReportOutcome.Reported, null), (result.Outcome, result.Message));
+        }
+        db.ChangeTracker.Clear();
+        await ScanAsync(db);
+
+        Assert.All(assets, a => Assert.True(File.Exists(a.StoragePath)));
+        var left = await db.Songs.IgnoreQueryFilters().Where(s => s.DeletedAtUtc == null).Select(s => s.Id).ToListAsync();
+        Assert.Equal(members.Select(m => m.Id).Order(), left.Order());
+    }
+
+    [PostgresFact]
+    public async Task An_earlier_comparison_does_not_count_for_a_file_that_changed_since()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        await using var db = database.NewContext();
+        AddMembers(db);
+        await db.SaveChangesAsync();
+        var (_, song, better, _) = await AddPairAsync(db, 1);
+        var inDownloads = Path.Combine(Downloads, "own.opus");
+        File.Move(song.SourcePath, inDownloads);
+        song.SourcePath = song.AudioAsset!.StoragePath = inDownloads;
+        await db.SaveChangesAsync();
+        db.AudioAssetComparisons.Add(new AudioAssetComparison
+        {
+            LowAssetId = Math.Min(song.AudioAssetId!.Value, better.AudioAssetId!.Value),
+            HighAssetId = Math.Max(song.AudioAssetId.Value, better.AudioAssetId.Value),
+            Similarity = 1, WorstStretch = 1, WorstMoment = 0,
+        });
+        await db.SaveChangesAsync();
+        await File.AppendAllTextAsync(inDownloads, "!");
+
+        Assert.Equal(0, await SweepAsync(database));
+        Assert.Equal(0, _fpcalc.Calls);
+    }
+
+    [PostgresFact]
     public async Task A_report_that_arrives_while_the_files_are_compared_stops_the_move()
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
@@ -312,7 +398,7 @@ public sealed class SharedUpgradeSweepTests : IDisposable
             registry, TestDownloadedSongRows.Create(), new EnrichmentPipelineChannel(new JobManager(), new EnrichmentProgressTracker()),
             options, NullLogger<StoredTrackReuse>.Instance);
         return await new SharedUpgradeSweep(
-            db, registry, reuse, _fpcalc, options, TimeProvider.System, NullLogger<SharedUpgradeSweep>.Instance).SweepAsync(default);
+            db, registry, reuse, _fpcalc, _decoder, options, TimeProvider.System, NullLogger<SharedUpgradeSweep>.Instance).SweepAsync(default);
     }
 
     private Task ScanAsync(MusicHoarderDbContext db) =>
@@ -395,6 +481,24 @@ public sealed class SharedUpgradeSweepTests : IDisposable
         SourceUrl = "https://www.youtube.com/watch?v=aaaaaaaaaaa", YouTubeVideoId = $"v{song.Id:D10}",
         DownloadedSongId = song.Id, DownloadedFilePath = song.SourcePath,
     };
+
+    /// <summary>The same three seconds of audio for every file, unless a case says otherwise.</summary>
+    private sealed class FakeDecoder : IMonoDecoder
+    {
+        public Dictionary<string, float[]?> Audio { get; } = [];
+
+        public Task<float[]?> DecodeAsync(string path, CancellationToken ct) =>
+            Task.FromResult(Audio.TryGetValue(path, out var audio) ? audio : Track());
+
+        public static float[] Track(bool lastWordMuted = false)
+        {
+            var random = new Random(5);
+            var samples = new float[BandSpectrogram.SampleRate * 3];
+            for (var i = 0; i < samples.Length - (lastWordMuted ? 4_000 : 0); i++)
+                samples[i] = (float)random.NextDouble() - 0.5f;
+            return samples;
+        }
+    }
 
     private sealed class FakeFpcalc : IFpcalcService
     {

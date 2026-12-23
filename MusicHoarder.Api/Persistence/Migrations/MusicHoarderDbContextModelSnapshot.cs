@@ -596,6 +596,9 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.Property<double>("Similarity")
                     .HasColumnType("double precision");
 
+                b.Property<double?>("WorstMoment")
+                    .HasColumnType("double precision");
+
                 b.Property<double>("WorstStretch")
                     .HasColumnType("double precision");
 
