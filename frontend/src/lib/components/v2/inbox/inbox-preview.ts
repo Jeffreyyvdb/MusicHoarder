@@ -6,7 +6,8 @@ import {
   type ReviewQueueSong
 } from '#lib/api-client.ts';
 import { formatOf } from '#lib/audio-formats.ts';
-import { playerStore, type PlayerSong } from '#lib/stores/player.svelte.ts';
+import { inboxPreviewStore, type InboxPreviewStatus } from '#lib/stores/inbox-preview.svelte.ts';
+import type { PlayerSong } from '#lib/stores/player.svelte.ts';
 import { coverUrlForSongId } from './song-cover';
 
 const UNKNOWN_ARTIST = 'Unknown Artist';
@@ -81,7 +82,23 @@ export function isPreviewPlaying(
   );
 }
 
-/** Plays or pauses `song` as a single-track preview through {@link playerStore}. */
+/** Status of `song` in the Inbox preview player (`idle` when another track is loaded). */
+export function previewStatusForSong(
+  song: PlayerSong,
+  currentSong: PlayerSong | null,
+  status: InboxPreviewStatus
+): InboxPreviewStatus {
+  if (
+    currentSong === null ||
+    currentSong.id !== song.id ||
+    currentSong.streamUrl !== song.streamUrl
+  ) {
+    return 'idle';
+  }
+  return status;
+}
+
+/** Plays, pauses, cancels, or retries `song` through the isolated {@link inboxPreviewStore}. */
 export function toggleInboxPreview(song: PlayerSong): Promise<void> {
-  return playerStore.playSong(song, [song], 0);
+  return inboxPreviewStore.toggle(song);
 }
