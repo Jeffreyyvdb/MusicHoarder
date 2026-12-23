@@ -48,6 +48,8 @@
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { SearchField } from '#lib/components/ui/search-field/index.ts';
   import { Skeleton, SkeletonRegion } from '#lib/components/ui/skeleton/index.ts';
+  import DownloadMark from '#lib/components/v2/DownloadMark.svelte';
+  import DownloadsLink from '#lib/components/v2/DownloadsLink.svelte';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import PlaylistCover from '#lib/components/v2/PlaylistCover.svelte';
   import PlaylistNameSheet from '#lib/components/v2/PlaylistNameSheet.svelte';
@@ -55,7 +57,9 @@
   import { useArtistPortraits } from '#lib/library/artist-portraits.svelte.ts';
   import { canRequestMusic, isAdmin } from '#lib/auth/capabilities.ts';
   import { disclosureProps } from '#lib/disclosure.ts';
+  import { collectionMarks } from '#lib/download-status.ts';
   import { formatCount } from '#lib/formatters.ts';
+  import { FAVOURITES_COLLECTION_ID } from '#lib/native/downloads.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import {
     availableLibraryFilters,
@@ -190,6 +194,20 @@
     activeFilter && filterPills.includes(activeFilter) ? activeFilter : null
   );
 
+  // What each collection's row says about being on the phone.
+  const downloadMarks = $derived(
+    downloadsStore.available && hasDownloaded ? collectionMarks(downloadsStore.library) : null
+  );
+  function markOf(item: LibraryFeedItem) {
+    return downloadMarks?.get(item.kind === 'pinned-liked' ? FAVOURITES_COLLECTION_ID : item.id);
+  }
+  const DOWNLOAD_LABEL = {
+    ready: 'Downloaded',
+    waiting: 'Downloading',
+    'waiting-wifi': 'Waiting for Wi-Fi to download',
+    failed: 'Not fully downloaded'
+  };
+
   const downloadedCollectionIds = $derived(
     hasDownloaded && effectiveFilter === 'downloaded'
       ? downloadsStore.downloadedCollectionIds
@@ -287,7 +305,13 @@
         : 'Loading library…'
   );
   const loadError = $derived(songsStore.error && songsStore.songs.length === 0);
-  const totalUnfiltered = $derived(feed.pinned.length + feed.items.length);
+  // Offline Songs is on the unfiltered list too, or that list would show more items than its total.
+  const hasOfflineSongs = $derived(
+    hasDownloaded && downloadsStore.readySongIds.some((id) => songsStore.songsById.has(id))
+  );
+  const totalUnfiltered = $derived(
+    feed.pinned.length + feed.items.length + (hasOfflineSongs ? 1 : 0)
+  );
 
   useSearchStatusAnnouncer({
     channel: 'your-library-search',
@@ -315,7 +339,15 @@
     return parts.join(' · ') || null;
   });
 
-  function handleFilterClick(pill: LibraryFilter) {
+  // On a phone the strip is wider than the screen, so the active pill moves up beside Clear, where
+  // it is always in view.
+  const shownPills = $derived(
+    compact && effectiveFilter
+      ? [effectiveFilter, ...filterPills.filter((pill) => pill !== effectiveFilter)]
+      : filterPills
+  );
+  function handleFilterClick(event: MouseEvent, pill: LibraryFilter) {
+    (event.currentTarget as HTMLElement).closest('[data-scroll-x]')?.scrollTo({ left: 0 });
     setFilter(toggleLibraryFilter(effectiveFilter, pill));
   }
 
@@ -555,6 +587,11 @@
   {/if}
 {/snippet}
 
+{#snippet downloadMark(item: LibraryFeedItem)}
+  {@const mark = markOf(item)}
+  {#if mark}<DownloadMark state={mark} label={DOWNLOAD_LABEL[mark]} />{/if}
+{/snippet}
+
 {#snippet filterStrip()}
   {#if effectiveFilter}
     <button
@@ -566,12 +603,12 @@
       <X class="size-4" aria-hidden="true" />
     </button>
   {/if}
-  {#each filterPills as pill (pill)}
+  {#each shownPills as pill (pill)}
     {@const active = effectiveFilter === pill}
     <button
       type="button"
       aria-pressed={active}
-      onclick={() => handleFilterClick(pill)}
+      onclick={(event) => handleFilterClick(event, pill)}
       class={cn(
         'text-nav-sm focus-visible:ring-ring relative flex h-8 shrink-0 items-center rounded-full px-3.5 font-medium whitespace-nowrap transition-colors duration-150 focus-visible:ring-2 focus-visible:outline-hidden active:scale-[0.97]',
         'after:absolute after:inset-x-0 after:-inset-y-1.5',
@@ -622,6 +659,7 @@
             {#if isPinnedItem(item)}
               <div class="mt-0.5 flex flex-wrap items-center gap-1.5">
                 <Pin class="text-primary size-3 shrink-0 -rotate-45" aria-hidden="true" />
+                {@render downloadMark(item)}
                 <span class="text-footnote text-muted-foreground md:text-nav truncate">
                   {item.subtitle}
                 </span>
@@ -634,8 +672,11 @@
                 {/if}
               </div>
             {:else}
-              <p class="text-footnote text-muted-foreground md:text-nav mt-0.5 truncate">
-                {item.subtitle}
+              <p
+                class="text-footnote text-muted-foreground md:text-nav mt-0.5 flex items-center gap-1.5"
+              >
+                {@render downloadMark(item)}
+                <span class="truncate">{item.subtitle}</span>
               </p>
             {/if}
           </div>
@@ -727,11 +768,18 @@
                 class="text-footnote text-muted-foreground mt-0.5 flex items-center gap-1 truncate md:text-[0.75rem]"
               >
                 <Pin class="text-primary size-3 shrink-0 -rotate-45" aria-hidden="true" />
+                {@render downloadMark(item)}
                 <span class="truncate">{item.subtitle}</span>
               </p>
             {:else}
-              <p class="text-footnote text-muted-foreground mt-0.5 truncate md:text-[0.75rem]">
-                {item.subtitle}
+              <p
+                class={cn(
+                  'text-footnote text-muted-foreground mt-0.5 flex items-center gap-1 md:text-[0.75rem]',
+                  item.kind === 'artist' && 'justify-center'
+                )}
+              >
+                {@render downloadMark(item)}
+                <span class="truncate">{item.subtitle}</span>
               </p>
             {/if}
           </div>
@@ -787,6 +835,7 @@
     filters={filterStrip}
   >
     {#snippet actions()}
+      <DownloadsLink />
       {#if compact}
         <Button
           variant="ghost"
