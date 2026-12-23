@@ -274,6 +274,18 @@ public sealed class StoredTrackReuseTests : IDisposable
         bySpotify.Isrc = null;
         db.WishlistItems.Add(fetchedForDeezer);
         requests.AddRange([byDeezer, bySpotify]);
+        // The same without any ISRC on the song: only its Spotify id shows that it is another track.
+        var (otherSpotifyId, _) = Stored(3);
+        (otherSpotifyId.Isrc, otherSpotifyId.SpotifyId) = (null, "spotify-other-3");
+        db.Songs.Add(otherSpotifyId);
+        await db.SaveChangesAsync();
+        var fetchedForSpotify = Request(Holder, 3);
+        (fetchedForSpotify.Status, fetchedForSpotify.DownloadedSongId, fetchedForSpotify.DownloadedFilePath, fetchedForSpotify.DeezerTrackId) =
+            (WishlistItemStatus.Downloaded, otherSpotifyId.Id, otherSpotifyId.SourcePath, "deezer-3");
+        var byDeezerOnly = Request(Member, 3);
+        (byDeezerOnly.Isrc, byDeezerOnly.SpotifyTrackId, byDeezerOnly.DeezerTrackId) = (null, null, "deezer-3");
+        db.WishlistItems.Add(fetchedForSpotify);
+        requests.Add(byDeezerOnly);
         db.WishlistItems.AddRange(requests);
         await db.SaveChangesAsync();
 
