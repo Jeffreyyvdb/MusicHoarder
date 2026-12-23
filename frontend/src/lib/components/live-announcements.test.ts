@@ -21,9 +21,12 @@ import {
   pipelineActivityMilestoneAnnouncement,
   pipelineStateAnnouncement,
   playbackTransferAnnouncement,
+  playlistCustomOrderAnnouncement,
+  playlistImportPreviewAnnouncement,
   qualityGradingErrorAnnouncement,
   qualityListAnnouncement,
   quoteJumpAnnouncement,
+  trackSortAnnouncement,
   versionUpdateAnnouncement,
   videoClipEndedAnnouncement,
   videoSkipAnnouncement,
@@ -32,6 +35,7 @@ import {
   wishlistLoadMoreAnnouncement
 } from '#lib/announcements.ts';
 import type { ApiOverviewActivity, ChatMessage } from '#lib/api-client.ts';
+import type { SettingsState } from '#lib/components/settings/settings-state.svelte.ts';
 
 vi.mock('$app/env', () => ({
   browser: false
@@ -54,6 +58,8 @@ vi.mock('$app/navigation', () => ({
 
 const { default: PageToolbarV2 } = await import('./v2/PageToolbarV2.svelte');
 const { default: PeoplePicker } = await import('./chat/PeoplePicker.svelte');
+const { default: PipelineErrorsV2 } = await import('./v2/PipelineErrorsV2.svelte');
+const { default: ScrobblingCard } = await import('./settings/ScrobblingCard.svelte');
 
 describe('LiveAnnouncer component', () => {
   beforeEach(() => {
@@ -742,7 +748,7 @@ describe('LoadErrorState adoption and live status wiring across views', () => {
     expect(wishlist).toMatch(/<h2[\s\S]*?bind:this=\{requestedHeadingRef\}[\s\S]*?tabindex="-1"/);
   });
 
-  it('adopts SkeletonRegion with view-specific labels and no duplicate aria-busy wrappers across all nine views', () => {
+  it('adopts SkeletonRegion with view-specific labels and no duplicate aria-busy wrappers across all ten views', () => {
     const skeletonRegionSrc = readSrc('lib/components/ui/skeleton/skeleton-region.svelte');
     expect(skeletonRegionSrc).toContain('role="status"');
     expect(skeletonRegionSrc).toContain('aria-busy="true"');
@@ -798,6 +804,11 @@ describe('LoadErrorState adoption and live status wiring across views', () => {
         path: 'routes/(app)/clean-edits/+page.svelte',
         label: 'Loading clean edit check…',
         channel: 'clean-edits-loading'
+      },
+      {
+        path: 'lib/components/v2/PipelineErrorsV2.svelte',
+        label: 'Loading pipeline errors…',
+        channel: 'pipeline-errors-loading'
       }
     ];
 
@@ -1043,5 +1054,66 @@ describe('LoadErrorState adoption and live status wiring across views', () => {
       'You’re offline. Play your downloaded music without a connection.'
     );
     expect(announceSpy).toHaveBeenCalledTimes(3);
+  });
+
+  it('wires PlaylistDetailV2 sort handlers, PlaylistImportSheet preview/reload status, PipelineErrorsV2 SkeletonRegion, and ScrobblingCard loading state', () => {
+    expect(trackSortAnnouncement('Title', 'asc')).toBe('Sorted by Title, ascending');
+    expect(playlistCustomOrderAnnouncement()).toBe('Sorted by Custom order');
+    expect(playlistImportPreviewAnnouncement(12, 15)).toBe('12 of 15 tracks matched your library');
+    expect(playlistImportPreviewAnnouncement(0, 15)).toBe('No tracks matched your library');
+
+    const playlistDetail = readSrc('lib/components/v2/PlaylistDetailV2.svelte');
+    expect(playlistDetail).toContain("channel: 'playlist-sort'");
+    expect(playlistDetail).toContain('trackSortAnnouncement(PLAYLIST_SORT_LABELS[next], nextDir)');
+    expect(playlistDetail).toContain('trackSortAnnouncement(PLAYLIST_SORT_LABELS[sortKey], next)');
+    expect(playlistDetail).toContain('playlistCustomOrderAnnouncement()');
+    const sortKeyFn = playlistDetail.match(/function setSortKey[\s\S]*?\n {2}\}/)?.[0] ?? '';
+    const sortDirFn = playlistDetail.match(/function setSortDir[\s\S]*?\n {2}\}/)?.[0] ?? '';
+    const resetFn = playlistDetail.match(/function resetToCustomOrder[\s\S]*?\n {2}\}/)?.[0] ?? '';
+    expect(sortKeyFn).toContain('liveAnnouncer.announce(');
+    expect(sortDirFn).toContain('liveAnnouncer.announce(');
+    expect(resetFn).toContain('liveAnnouncer.announce(');
+
+    const importSheet = readSrc('lib/components/v2/PlaylistImportSheet.svelte');
+    expect(importSheet).toContain("liveAnnouncer.announce('Analyzing playlist…'");
+    expect(importSheet).toContain('playlistImportPreviewAnnouncement(');
+    expect(importSheet).toContain("channel: 'playlist-import-status'");
+    expect(importSheet).toContain('aria-busy={parsing}');
+    expect(importSheet).toContain('role="status" aria-live="off"');
+    expect(importSheet.match(/footerRole=\{error \? 'alert' : undefined\}/g)).toHaveLength(2);
+    expect(importSheet).not.toContain('aria-live="polite"');
+
+    const pipelineErrorsRender = render(PipelineErrorsV2);
+    expect(pipelineErrorsRender.body).toContain('data-slot="skeleton-region"');
+    expect(pipelineErrorsRender.body).toContain('role="status"');
+    expect(pipelineErrorsRender.body).toContain('aria-busy="true"');
+    expect(pipelineErrorsRender.body).toContain('aria-live="off"');
+    expect(pipelineErrorsRender.body).toContain('Loading pipeline errors…');
+
+    const scrobblingSrc = readSrc('lib/components/settings/ScrobblingCard.svelte');
+    expect(scrobblingSrc).toContain("liveAnnouncer.announce('Loading scrobbling settings…'");
+    expect(scrobblingSrc).toContain("channel: 'scrobbling-loading'");
+    expect(scrobblingSrc).toContain('role="status"');
+    expect(scrobblingSrc).toContain('aria-busy="true"');
+    expect(scrobblingSrc).toContain('aria-live="off"');
+    expect(scrobblingSrc).not.toContain('aria-live="polite"');
+
+    const scrobblingState = {
+      account: {
+        scrobblingStatus: null,
+        scrobblingLoaded: false,
+        scrobblingFailed: false
+      }
+    } as unknown as SettingsState;
+    const scrobblingRender = render(ScrobblingCard, {
+      props: {
+        admin: false,
+        settingsState: scrobblingState
+      }
+    });
+    expect(scrobblingRender.body).toContain('Loading scrobbling settings…');
+    expect(scrobblingRender.body).toContain('role="status"');
+    expect(scrobblingRender.body).toContain('aria-busy="true"');
+    expect(scrobblingRender.body).toContain('aria-live="off"');
   });
 });
