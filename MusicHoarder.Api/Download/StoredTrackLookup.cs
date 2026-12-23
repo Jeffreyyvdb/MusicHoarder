@@ -21,8 +21,7 @@ internal sealed record StoredTrack(
     int? Bitrate,
     int? DurationMs,
     int? DurationSeconds,
-    string? Fingerprint,
-    bool HasCoverArt);
+    string? Fingerprint);
 
 /// <summary>
 /// Finds the requests in a claimed batch whose recording is already stored on this instance for another
@@ -83,6 +82,37 @@ internal static partial class StoredTrackLookup
                 found[request.ItemId] = matches;
         }
         return found;
+    }
+
+    /// <summary>
+    /// As <see cref="FindAsync"/>, for songs instead of requests: song id → the stored files that are its
+    /// recording, its own among them when nothing speaks against it. Stricter, because here a working file would be
+    /// replaced: every song found on a file has to agree, not only one of them.
+    /// </summary>
+    public static async Task<Dictionary<int, List<StoredTrack>>> FindForSongsAsync(
+        MusicHoarderDbContext db, IEnumerable<SongMetadata> songs, MusicEnricherOptions options, CancellationToken ct)
+    {
+        var requests = songs
+            .Select(s => Request.From(new WishlistItem
+            {
+                Id = s.Id,
+                Title = s.Title ?? "",
+                Artist = s.Artist ?? "",
+                Album = s.Album,
+                Isrc = s.Isrc,
+                SpotifyTrackId = s.SpotifyId,
+                DurationMs = s.DurationMs ?? 0,
+                Origin = WishlistItemOrigin.UserRequested,
+            }))
+            .OfType<Request>()
+            .ToList();
+        if (requests.Count == 0)
+            return [];
+
+        var known = (await LoadKnownAsync(db, Guid.Empty, requests, options, ct)).ToLookup(k => k.File.AssetId);
+        return requests.ToDictionary(
+            r => r.ItemId,
+            r => known.Where(file => file.All(k => IsSameRecording(r, k))).Select(file => file.First().File).ToList());
     }
 
     private static bool IsSameRecording(Request request, Known known)
@@ -160,7 +190,7 @@ internal static partial class StoredTrackLookup
                 s.Artist, s.OriginalMetadataCaptured ? s.OriginalArtist : null, s.Album, s.OriginalAlbum,
                 s.SpotifyId, s.OriginalMetadataCaptured ? s.OriginalSpotifyId : null,
                 s.Isrc, s.OriginalMetadataCaptured ? s.OriginalIsrc : null, s.IsManuallyApproved, s.MatchWarnings, s.EnrichmentStatus, s.DuplicateOfId,
-                s.DurationMs, s.DurationSeconds, s.Fingerprint, s.HasCoverArt))
+                s.DurationMs, s.DurationSeconds, s.Fingerprint))
             .ToListAsync(ct);
 
         var assetIds = songs.Select(s => s.AssetId).OfType<int>().Distinct().ToList();
@@ -245,7 +275,7 @@ internal static partial class StoredTrackLookup
             known.Add(new Known(
                 new StoredTrack(
                     asset.Id, asset.Sha256, asset.StoragePath, asset.Container, asset.SizeBytes, asset.Bitrate, asset.DurationMs,
-                    song.DurationSeconds, asset.Fingerprint ?? song.Fingerprint, song.HasCoverArt),
+                    song.DurationSeconds, asset.Fingerprint ?? song.Fingerprint),
                 IsTagged(asset),
                 doubtful,
                 song.Artist,
@@ -273,7 +303,7 @@ internal static partial class StoredTrackLookup
                 known.Add(new Known(
                     new StoredTrack(
                         asset.Id, asset.Sha256, asset.StoragePath, asset.Container, asset.SizeBytes, asset.Bitrate, asset.DurationMs,
-                        DurationSeconds: null, asset.Fingerprint, HasCoverArt: false),
+                        DurationSeconds: null, asset.Fingerprint),
                     IsTagged(asset),
                     censoredAssets.Contains(asset.Id),
                     request.Artist,
@@ -315,7 +345,7 @@ internal static partial class StoredTrackLookup
         int Id, int? AssetId, string SourcePath, string FileName, bool IsReleased,
         string? Title, string? OriginalTitle, string? Artist, string? OriginalArtist, string? Album, string? OriginalAlbum,
         string? SpotifyId, string? OriginalSpotifyId, string? Isrc, string? OriginalIsrc, bool IsApproved, string? MatchWarnings, EnrichmentStatus Status, int? KeeperId,
-        int? DurationMs, int? DurationSeconds, string? Fingerprint, bool HasCoverArt);
+        int? DurationMs, int? DurationSeconds, string? Fingerprint);
 
     /// <summary>What an item asks for, normalized. <see cref="VideoId"/> is set for a pinned request, and is then all that counts.</summary>
     private sealed record Request(
@@ -403,7 +433,11 @@ internal static partial class StoredTrackLookup
             var isrc = ProviderIdentity.NormalizeIsrc(songIsrc);
             if (isrc.Length > 0 && request.Isrc.Length > 0)
                 return isrc != request.Isrc;
-            return !string.IsNullOrWhiteSpace(songSpotifyId) && request.SpotifyId is { } spotifyId && songSpotifyId != spotifyId;
+            // Where the request lacks an id, only the request that fetched the file can show that it was another track.
+            if (!string.IsNullOrWhiteSpace(songSpotifyId)
+                && (request.SpotifyId is { } spotifyId ? songSpotifyId != spotifyId : SpotifyIds.Any(id => id != songSpotifyId)))
+                return true;
+            return isrc.Length > 0 && Isrcs.Any(i => i != isrc);
         }
 
         public bool UnrequestedCleanEdit(Request request) =>

@@ -119,6 +119,7 @@ public class LibraryBuilderServicePropertyTests
             new DestinationPathResolver(options),
             fileSystem,
             new LibraryDestinationCleaner(fileSystem),
+            Assets.TestAudioAssets.Registry(options),
             tagWriter,
             coverWriter,
             new AlbumIdentityReconciler(),

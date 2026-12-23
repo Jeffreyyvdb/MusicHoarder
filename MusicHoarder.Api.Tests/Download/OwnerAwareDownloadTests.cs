@@ -1347,9 +1347,9 @@ public sealed class OwnerAwareDownloadTests : IDisposable
             NullLogger<WishlistDownloadProcessor>.Instance);
 
     /// <summary>The scan the worker and the auto-scan run over the download folder, reading real tags.</summary>
-    private static IndexService Index(MusicHoarderDbContext db, IOptions<MusicEnricherOptions> options)
+    internal static IndexService Index(MusicHoarderDbContext db, IOptions<MusicEnricherOptions> options, Func<Task>? whileScanning = null)
         => new(
-            new FileScanner(new FileSystem(), new NoFpcalc(), NullLogger<FileScanner>.Instance),
+            new HookedScanner(new FileScanner(new FileSystem(), new NoFpcalc(), NullLogger<FileScanner>.Instance), whileScanning),
             db,
             new ScanProgressTracker(),
             new TestOwnerLookupService(),
@@ -1438,6 +1438,17 @@ public sealed class OwnerAwareDownloadTests : IDisposable
     }
 
     /// <summary>A tag reader that cannot open anything, as when a download is truncated or unreadable.</summary>
+    /// <summary>Runs something else after the scan listed its files and before it saves them.</summary>
+    private sealed class HookedScanner(IFileScanner scanner, Func<Task>? whileScanning) : IFileScanner
+    {
+        public async Task<SongMetadata?> ScanFileAsync(string filePath, bool tagsOnly = false, CancellationToken cancellationToken = default)
+        {
+            if (whileScanning is not null)
+                await whileScanning();
+            return await scanner.ScanFileAsync(filePath, tagsOnly, cancellationToken);
+        }
+    }
+
     private sealed class UnreadableScanner : IFileScanner
     {
         public Task<SongMetadata?> ScanFileAsync(string filePath, bool tagsOnly = false, CancellationToken ct = default) =>

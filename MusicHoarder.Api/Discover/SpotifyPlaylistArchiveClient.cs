@@ -102,9 +102,17 @@ public sealed class SpotifyPlaylistArchiveClient(
         await coverGate.WaitAsync(ct);
         try
         {
+            // The page asks again for a cover that was late, so another caller may have found it while
+            // this one waited its turn.
+            if (cache.TryGetValue(cacheKey, out cached) && cached is not null)
+                return cached.Url;
+
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(CoverTimeout);
             var url = await FetchCoverAsync(playlistId, timeout.Token, ct);
+            // A lookup that failed never replaces one that ran beside it and found the cover.
+            if (url is null && cache.TryGetValue(cacheKey, out cached) && cached is not null)
+                return cached.Url;
             cache.Set(cacheKey, new CoverEntry(url), url is null ? MissingCoverTtl : CoverTtl);
             return url;
         }
