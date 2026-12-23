@@ -30,15 +30,17 @@ public sealed class StoredGenreCleanupTests
         var editedLater = Song(5, "Pop", answer: "Pop");
         var building = Song(6, Junk, answer: Junk);
         building.LibraryBuildStatus = LibraryBuildStatus.Copied;
+        // MusicBrainz gave another song the label the user typed on editedLater.
+        var otherRoadTrip = Song(7, "Pop", answer: "Road Trip; Pop");
         SongMetadata[] all = [mixed, onlyJunk, clean, edited, editedLater, building];
 
         await using (var db = database.NewContext())
         {
-            db.Songs.AddRange(all);
+            db.Songs.AddRange([.. all, otherRoadTrip]);
             await db.SaveChangesAsync();
             db.SongMetadataChanges.Add(new SongMetadataChange
             {
-                SongId = onlyJunk.Id, FieldName = "Genre", NewValue = "Offizielle Charts", Source = "MusicBrainzWeb",
+                SongId = onlyJunk.Id, FieldName = "Genre", NewValue = Junk, Source = "MusicBrainzWeb",
                 CreatedAtUtc = DateTime.UtcNow,
             });
             const int gone = 999_999;
@@ -62,11 +64,11 @@ public sealed class StoredGenreCleanupTests
         await using (var db = database.NewContext())
         {
             var songs = await db.Songs.IgnoreQueryFilters().OrderBy(s => s.SourcePath).ToListAsync();
-            Assert.Equal(["Pop", null, "Hip Hop; Contemporary R&B", "Road Trip; Pop", "Pop", Junk], songs.Select(s => s.Genre));
+            Assert.Equal(["Pop", null, "Hip Hop; Contemporary R&B", "Road Trip; Pop", "Pop", Junk, "Pop"], songs.Select(s => s.Genre));
             // Re-tagged in place: still in the library, with the date it was added.
             Assert.Equal(
                 [LibraryBuildStatus.Pending, LibraryBuildStatus.Pending, LibraryBuildStatus.Done, LibraryBuildStatus.Pending,
-                    LibraryBuildStatus.Done, LibraryBuildStatus.Copied],
+                    LibraryBuildStatus.Done, LibraryBuildStatus.Copied, LibraryBuildStatus.Done],
                 songs.Select(s => s.LibraryBuildStatus));
             Assert.All(songs, s => Assert.NotNull(s.DestinationPath));
             Assert.All(songs, s => Assert.NotNull(s.LibraryBuiltAtUtc));
