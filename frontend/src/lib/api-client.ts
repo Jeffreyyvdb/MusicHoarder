@@ -5626,7 +5626,8 @@ export interface DuplicateMember {
   trackNumber?: number | null;
   durationSeconds?: number | null;
   bitrate?: number | null;
-  fingerprint?: string | null;
+  /** The first characters of the file's fingerprint; null when it was never fingerprinted. */
+  fingerprintStart?: string | null;
   isDuplicate: boolean;
   duplicateOfId?: number | null;
   enrichmentStatus?: string | number | null;

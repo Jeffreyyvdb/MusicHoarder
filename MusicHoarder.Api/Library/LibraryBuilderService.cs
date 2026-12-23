@@ -479,6 +479,7 @@ public class LibraryBuilderService(
     IDestinationPathResolver destinationPathResolver,
     IFileSystem fileSystem,
     ILibraryDestinationCleaner destinationCleaner,
+    Assets.AudioAssetRegistry assetRegistry,
     ILibraryTagWriter tagWriter,
     IAlbumCoverWriter albumCoverWriter,
     IAlbumIdentityReconciler albumIdentityReconciler,
@@ -1225,11 +1226,7 @@ public class LibraryBuilderService(
             // the destination is the only copy of the audio, and a crash between a delete and the
             // move would lose it. Temp lives in the destination folder, so this is a plain rename.
             fileSystem.File.Move(tempPath, destinationPath, overwrite: true);
-            if (!string.IsNullOrWhiteSpace(song.PreviousDestinationPath)
-                && !PathsEqual(song.PreviousDestinationPath, destinationPath))
-            {
-                await DeleteOldCopyUnlessHeldAsync(db, song, ct);
-            }
+            var oldPath = song.PreviousDestinationPath;
 
             // Record what actually landed on disk, diffed against the previous write (or the
             // source-original baseline on first build), as the destination-side change history the
@@ -1240,6 +1237,9 @@ public class LibraryBuilderService(
             song.MarkBuildDone(destinationPath);
             YieldToBuiltSong(duplicateHolders, songId, destinationPath);
             await db.SaveChangesAsync(ct);
+            // Only now: until the row names the new file, a stopped build must still find the old one.
+            if (!string.IsNullOrWhiteSpace(oldPath) && !PathsEqual(oldPath, destinationPath))
+                await DeleteOldCopyUnlessHeldAsync(db, song, oldPath);
             logger.LogInformation("Library build complete for {Track} (SongId={SongId}): {DestinationPath}",
                 song.TrackLabel, songId, destinationPath);
 
@@ -1304,9 +1304,8 @@ public class LibraryBuilderService(
     // row that copy is the only audio left to rebuild from). The check and the delete run under the
     // old path's build lock so a build writing there in this batch can't land between them. The lock
     // is only tried, never waited on: two songs swapping paths would each hold the other's lock.
-    private async Task DeleteOldCopyUnlessHeldAsync(MusicHoarderDbContext db, SongMetadata song, CancellationToken ct)
+    private async Task DeleteOldCopyUnlessHeldAsync(MusicHoarderDbContext db, SongMetadata song, string oldPath)
     {
-        var oldPath = song.PreviousDestinationPath!;
         using var oldPathLock = TryAcquireDestinationLock(oldPath);
         if (oldPathLock is null)
         {
@@ -1322,7 +1321,7 @@ public class LibraryBuilderService(
             .Where(s => s.Id != song.Id && s.DeletedAtUtc == null
                 && (s.DestinationPath == oldPath || s.PreviousDestinationPath == oldPath))
             .Select(s => (int?)s.Id)
-            .FirstOrDefaultAsync(ct);
+            .FirstOrDefaultAsync();
         if (holderId is { } holder)
         {
             logger.LogWarning(
@@ -1331,7 +1330,30 @@ public class LibraryBuilderService(
             return;
         }
 
-        destinationCleaner.DeleteManagedPathAndPrune(oldPath, options.Value.DestinationDirectory);
+        // An instance that ran in hosted storage registered library copies as stored files, which songs in
+        // other libraries may play.
+        using var claim = await Assets.AudioAssetRegistry.ClaimAsync(CancellationToken.None);
+        if (!await assetRegistry.TryPurgeForSongAsync(db, oldPath, song.Id, CancellationToken.None))
+        {
+            logger.LogWarning(
+                "Keeping {OldPath} after song {SongId} moved away from it: another song plays that stored file",
+                oldPath, song.Id);
+            return;
+        }
+        // Saved before the file goes and before the claim is let go, so nobody links a song to it meanwhile.
+        if (db.AudioAssets.Local.Any(a => a.Id == song.AudioAssetId && a.PurgedAtUtc != null))
+            song.AudioAssetId = null;
+        await db.SaveChangesAsync();
+
+        try
+        {
+            destinationCleaner.DeleteManagedPathAndPrune(oldPath, options.Value.DestinationDirectory);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The build itself is done and saved.
+            logger.LogWarning(ex, "Could not delete {OldPath} after song {SongId} moved away from it", oldPath, song.Id);
+        }
     }
 
     private void YieldToBuiltSong(List<SongMetadata> duplicateHolders, int songId, string destinationPath)

@@ -143,6 +143,9 @@ public class WishlistDownloadProcessor(
         foreach (var (item, songId) in owned)
         {
             item.Status = WishlistItemStatus.SkippedOwned;
+            // Somebody picked the provider of an earlier download that is gone, not of this song.
+            if (item.DownloadedSongId != songId && item.DownloadedFilePath is null)
+                item.DownloadedFromPickedProvider = false;
             item.DownloadedSongId = songId;
             item.UpdatedAtUtc = now;
             progressTracker.IncrementSkipped();
@@ -525,6 +528,7 @@ public class WishlistDownloadProcessor(
         {
             var storedPath = assetRegistry.ContentPath(staged.Sha256, staged.Container);
             if (existingBySha.TryGetValue(staged.Sha256, out var existingPath)
+                && MayHoldDownload(existingPath, forLibraryOwner, opts)
                 && verifiedStorage.GetValueOrDefault(existingPath))
             {
                 // Keep staged.Path on disk until Claims confirms the existing asset was not purged.
@@ -608,6 +612,7 @@ public class WishlistDownloadProcessor(
                     string filePath;
                     if (knownAssets.TryGetValue(staged.Sha256, out var existing)
                         && existing is { PurgedAtUtc: null, Id: > 0 }
+                        && MayHoldDownload(existing.StoragePath, forLibraryOwner, opts)
                         && (verifiedStorage.GetValueOrDefault(existing.StoragePath)
                             || (assetRegistry.ContentStoreSha(existing.StoragePath) == existing.Sha256
                                 && publishedContentPaths.Contains(existing.StoragePath))))
@@ -735,6 +740,16 @@ public class WishlistDownloadProcessor(
         return (batchCount, downloadedCount - unpublishedOwner);
     }
 
+    /// <summary>
+    /// Whether a download may end at a file that is already registered at <paramref name="storagePath"/>.
+    /// Not at a library copy: the scan never reads the library folder, so the library owner would get no song.
+    /// A member's song sits in the content store only, where a path says nothing about whose it was. The bytes
+    /// then go there, and the asset with them.
+    /// </summary>
+    private static bool MayHoldDownload(string storagePath, bool forLibraryOwner, MusicEnricherOptions opts)
+        => SongOriginResolver.IsUnder(storagePath, NormalizePath(opts.ResolvedContentStoreDirectory))
+            || (forLibraryOwner && !SongOriginResolver.IsUnder(storagePath, NormalizePath(opts.DestinationDirectory)));
+
     private async Task<int> FinalizeMemberDownloadsAsync(
         MusicHoarderDbContext db,
         Guid ownerId,
@@ -804,6 +819,8 @@ public class WishlistDownloadProcessor(
             item.DownloadedSourceId = Truncate(result.SourceId, 128);
             item.LastError = null;
             item.ProviderAttemptsJson = null;
+            item.DownloadedFromPickedProvider = item.PreferredDownloadProvider is { } picked
+                && picked.Equals(item.DownloadProvider, StringComparison.OrdinalIgnoreCase);
             item.PreferredDownloadProvider = null;
             // Delivered by a provider behind one that was down: remember which, so the upgrade
             // sweep offers this song to the preferred provider once it is reachable again.
@@ -830,6 +847,8 @@ public class WishlistDownloadProcessor(
             item.DownloadedSourceId = Truncate(result.SourceId, 128);
             item.LastError = null;
             item.ProviderAttemptsJson = null;
+            item.DownloadedFromPickedProvider = item.PreferredDownloadProvider is { } picked
+                && picked.Equals(item.DownloadProvider, StringComparison.OrdinalIgnoreCase);
             item.PreferredDownloadProvider = null;
             if (unavailableProvider is not null)
                 item.FallbackFromProvider = unavailableProvider;

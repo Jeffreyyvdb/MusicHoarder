@@ -1380,6 +1380,10 @@ public class MusicEnricherOptions
     [Range(0, 10000)]
     public int MemberMaxFollowedArtists { get; set; } = 50;
 
+    /// <summary>Most playlists a member may add as wishlist sources. The shared sync loop reads each one.</summary>
+    [Range(0, 10000)]
+    public int MemberMaxWishlistSources { get; set; } = 100;
+
     // ── Storage usage ───────────────────────────────────────────────────────
 
     /// <summary>
@@ -1399,7 +1403,9 @@ public class MusicEnricherOptions
     /// <summary>
     /// Master switch for the automatic quality-upgrade sweep. Default ON, but inert unless a
     /// lossless-capable download provider (slskd or spotiflac) is configured — with none, the sweep
-    /// no-ops, so this turns itself on the moment such a provider is wired up.
+    /// no-ops, so this turns itself on the moment such a provider is wired up. In hosted storage it also
+    /// covers moving a song to a better file another account's library already has
+    /// (<see cref="Download.SharedUpgradeSweep"/>), which needs no provider.
     /// </summary>
     public bool EnableAutomaticQualityUpgrades { get; set; } = true;
 
