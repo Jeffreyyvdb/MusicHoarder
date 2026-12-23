@@ -9,8 +9,12 @@ import static org.junit.Assert.assertTrue;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
@@ -169,5 +173,146 @@ public class DownloadStoreTest {
         assertTrue(DownloadStore.isOutOfSpaceError(root));
         assertTrue(DownloadStore.isOutOfSpaceError(wrapped));
         assertFalse(DownloadStore.isOutOfSpaceError(new IOException("Connection reset")));
+    }
+
+    @Test
+    public void missingArt_incremental_tracking_covers_takeArt_skipped_removals_reload_and_removeAll() throws Exception {
+        DownloadStore store = new DownloadStore(parent, OWNER, 1);
+        assertFalse(store.hasMissingArt());
+        assertNull(store.nextMissingArt(Collections.emptySet()));
+
+        String coverA = "https://music.example.com/art/a";
+        String coverB = "https://music.example.com/art/b";
+        String coverCollection = "https://music.example.com/art/collection";
+        DownloadManifest.Song s1 = song(1, "flac", coverA);
+        DownloadManifest.Song s2 = song(2, "mp3", coverB);
+
+        store.keep(collection("album:1", coverCollection, 1, 2), Arrays.asList(s1, s2), false);
+        assertTrue(store.hasMissingArt());
+        assertEquals(new HashSet<>(Arrays.asList(coverA, coverB, coverCollection)), store.missingArt());
+
+        // Skipping a broken cover advances to the next without mutating missingArtUrls.
+        Set<String> skipped = new HashSet<>();
+        String first = store.nextMissingArt(skipped);
+        assertNotNull(first);
+        skipped.add(first);
+        String second = store.nextMissingArt(skipped);
+        assertNotNull(second);
+        assertFalse(first.equals(second));
+        skipped.add(second);
+        String third = store.nextMissingArt(skipped);
+        assertNotNull(third);
+        skipped.add(third);
+        assertNull(store.nextMissingArt(skipped));
+
+        // Original missing covers are still tracked when queried without skips.
+        assertTrue(store.hasMissingArt());
+        assertEquals(first, store.nextMissingArt(Collections.emptySet()));
+
+        // Taking art removes only that cover from missingArtUrls.
+        store.takeArt(writeTempBytes("art1", new byte[] { 1, 2 }), coverA);
+        assertTrue(store.hasMissingArt());
+        assertFalse(coverA.equals(store.nextMissingArt(Collections.emptySet())));
+
+        // Reloading from disk reflects already-present vs still-missing art.
+        DownloadStore reloaded = new DownloadStore(parent, OWNER, 1);
+        assertTrue(reloaded.hasMissingArt());
+        assertEquals(new HashSet<>(Arrays.asList(coverB, coverCollection)), reloaded.missingArt());
+        assertNotNull(reloaded.nextMissingArt(Collections.emptySet()));
+        assertFalse(coverA.equals(reloaded.nextMissingArt(Collections.emptySet())));
+
+        // Removing song 2 removes coverB from missingArtUrls while keeping collection cover.
+        reloaded.removeSong(2);
+        assertTrue(reloaded.hasMissingArt());
+        assertEquals(coverCollection, reloaded.nextMissingArt(Collections.emptySet()));
+
+        // Taking the last cover empties missingArtUrls.
+        reloaded.takeArt(writeTempBytes("artCol", new byte[] { 3, 4 }), coverCollection);
+        assertFalse(reloaded.hasMissingArt());
+        assertNull(reloaded.nextMissingArt(Collections.emptySet()));
+
+        // Adding another missing cover and calling removeAll() clears missingArtUrls.
+        reloaded.keep(collection("album:2", "https://music.example.com/art/c", 3), Collections.singletonList(song(3, "mp3", null)), false);
+        assertTrue(reloaded.hasMissingArt());
+        reloaded.removeAll();
+        assertFalse(reloaded.hasMissingArt());
+        assertNull(reloaded.nextMissingArt(Collections.emptySet()));
+    }
+
+    @Test
+    public void draining_1000_songs_and_covers_matches_legacy_and_scales_linearly() throws Exception {
+        final int count = 1000;
+        List<DownloadManifest.Song> songs = new ArrayList<>(count);
+        List<Integer> ids = new ArrayList<>(count);
+        for (int i = count; i >= 1; i--) {
+            songs.add(song(i, "mp3", "https://music.example.com/art/" + i));
+            ids.add(i);
+        }
+        DownloadManifest.Collection bulk = new DownloadManifest.Collection("bulk", "Bulk", "Sub", null, ids);
+
+        DownloadStore legacyStore = new DownloadStore(new File(temp.getRoot(), "legacy"), OWNER, count);
+        legacyStore.keep(bulk, songs, false);
+        Set<String> legacySkipped = Collections.emptySet();
+        int legacySongsDrained = 0;
+        Set<String> legacyCoversDrained = new HashSet<>();
+        long legacyLookupNanos = 0L;
+        while (true) {
+            long start = System.nanoTime();
+            List<DownloadManifest.Song> waiting = legacyStore.manifest().waiting();
+            DownloadManifest.Song nextSong = waiting.isEmpty() ? null : waiting.get(0);
+            legacyLookupNanos += System.nanoTime() - start;
+            if (nextSong == null) break;
+            legacyStore.manifest().arrived(nextSong.id, nextSong.address(), 128L);
+            legacySongsDrained++;
+        }
+        while (true) {
+            long start = System.nanoTime();
+            String nextCover = null;
+            for (String cover : legacyStore.missingArt()) {
+                if (!legacySkipped.contains(cover)) {
+                    nextCover = cover;
+                    break;
+                }
+            }
+            legacyLookupNanos += System.nanoTime() - start;
+            if (nextCover == null) break;
+            legacyStore.takeArt(writeTempBytes("legacy-art-" + legacyCoversDrained.size(), new byte[] { 1 }), nextCover);
+            legacyCoversDrained.add(nextCover);
+        }
+
+        DownloadStore incrementalStore = new DownloadStore(new File(temp.getRoot(), "incremental"), OWNER, count);
+        incrementalStore.keep(bulk, songs, false);
+        Set<String> incrementalSkipped = Collections.emptySet();
+        int incrementalSongsDrained = 0;
+        Set<String> incrementalCoversDrained = new HashSet<>();
+        long incrementalLookupNanos = 0L;
+        while (true) {
+            long start = System.nanoTime();
+            DownloadManifest.Song nextSong = incrementalStore.manifest().nextWaiting();
+            incrementalLookupNanos += System.nanoTime() - start;
+            if (nextSong == null) break;
+            incrementalStore.manifest().arrived(nextSong.id, nextSong.address(), 128L);
+            incrementalSongsDrained++;
+        }
+        while (true) {
+            long start = System.nanoTime();
+            String nextCover = incrementalStore.nextMissingArt(incrementalSkipped);
+            incrementalLookupNanos += System.nanoTime() - start;
+            if (nextCover == null) break;
+            incrementalStore.takeArt(writeTempBytes("inc-art-" + incrementalCoversDrained.size(), new byte[] { 1 }), nextCover);
+            incrementalCoversDrained.add(nextCover);
+        }
+
+        assertEquals(count, legacySongsDrained);
+        assertEquals(count, incrementalSongsDrained);
+        assertEquals(legacyCoversDrained, incrementalCoversDrained);
+        assertEquals(count, incrementalCoversDrained.size());
+        assertFalse(incrementalStore.manifest().hasWaiting());
+        assertFalse(incrementalStore.hasMissingArt());
+        assertTrue(incrementalStore.missingArt().isEmpty());
+        assertTrue(
+            "Expected incremental lookups (" + incrementalLookupNanos + " ns) to be faster than legacy scans (" + legacyLookupNanos + " ns)",
+            incrementalLookupNanos < legacyLookupNanos
+        );
     }
 }

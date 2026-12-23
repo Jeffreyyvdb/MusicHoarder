@@ -10,6 +10,8 @@ import {
 } from './lazy-dropdown-menu.ts';
 import LazyDropdownMenu from './LazyDropdownMenu.svelte';
 
+vi.mock('$app/state', () => ({ updated: { check: async () => false } }));
+
 describe('LazyDropdownMenu', () => {
   beforeEach(() => {
     resetDropdownMenuModuleCache();

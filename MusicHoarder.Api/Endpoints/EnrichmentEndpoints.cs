@@ -1,10 +1,12 @@
 using Microsoft.AspNetCore.Mvc;
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Auth.EndpointFilters;
+using MusicHoarder.Api.Auth.Middleware;
 using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Jobs;
@@ -20,6 +22,8 @@ namespace MusicHoarder.Api.Endpoints;
 
 public static class EnrichmentEndpoints
 {
+    private static readonly TimeSpan ProgressSessionRecheckInterval = TimeSpan.FromSeconds(5);
+
     private static readonly JsonSerializerOptions SseJsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase
@@ -780,8 +784,22 @@ public static class EnrichmentEndpoints
         async IAsyncEnumerable<string> StreamJson([EnumeratorCancellation] CancellationToken cancellationToken)
         {
             var wasRunning = false;
+            var checkedAt = Stopwatch.GetTimestamp();
             while (!cancellationToken.IsCancellationRequested)
             {
+                // The stream outlives authentication of the request. Re-check before sending more counters.
+                if (Stopwatch.GetElapsedTime(checkedAt) >= ProgressSessionRecheckInterval)
+                {
+                    if (context.Items[AuthenticationMiddleware.SessionIdItemKey] is not Guid sessionId)
+                        yield break;
+
+                    var live = await context.RequestServices.GetRequiredService<IAuthService>()
+                        .ResolveSessionsAsync([sessionId], cancellationToken);
+                    if (live.Count == 0) yield break;
+                    isAdmin = live[0].User.Role == UserRole.Admin;
+                    checkedAt = Stopwatch.GetTimestamp();
+                }
+
                 var snapshot = isAdmin
                     ? ProgressSnapshotFactory.Create(
                         jobManager, scanTracker, fingerprintTracker, enrichmentTracker, buildTracker, downloadTracker)

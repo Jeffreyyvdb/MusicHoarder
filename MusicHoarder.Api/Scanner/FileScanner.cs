@@ -121,6 +121,9 @@ public class FileScanner(
         }
     }
 
-    private static string? NullIfEmpty(string? value) =>
-        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+    private static string? NullIfEmpty(string? value)
+    {
+        var text = value?.Replace("\0", string.Empty);
+        return string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+    }
 }

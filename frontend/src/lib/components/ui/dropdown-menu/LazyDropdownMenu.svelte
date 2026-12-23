@@ -1,8 +1,9 @@
 <script lang="ts">
   import { untrack, type Snippet } from 'svelte';
-  import { toast } from 'svelte-sonner';
   import type { LongPressPoint } from '#lib/actions/long-press.ts';
+  import { isNewBuildLive } from '#lib/app-update.ts';
   import { createLazyOverlayController } from '#lib/components/lazy-overlay-controller.ts';
+  import { toastLoadFailure } from '#lib/load-failure-toast.ts';
   import {
     getCachedDropdownMenuModule,
     loadDropdownMenuModule,
@@ -57,6 +58,7 @@
 
   let Loaded = $state.raw<DropdownMenuModule | null>(null);
   let anchorPoint = $state<LongPressPoint | null>(null);
+  let updateReady = false;
 
   const customAnchor = $derived.by<VirtualAnchor | null>(() => {
     const point = anchorPoint;
@@ -89,13 +91,16 @@
       load: async () => ({ default: await load() }),
       maxAutoRetries,
       retryDelayMs,
+      isNewBuildLive,
       onLoaded: (mod) => {
         Loaded = mod;
       },
-      onStateChange: () => {},
+      onStateChange: (state) => {
+        updateReady = state.updateReady;
+      },
       onExhaustedError: (err) => {
         onError?.(err);
-        if (errorMessage) toast.error(errorMessage);
+        if (errorMessage) toastLoadFailure(errorMessage, updateReady);
         setOpen(false);
       }
     })
