@@ -43,10 +43,15 @@ updates:
         versions: ['5.5.5']
       - dependency-name: 'typescript'
         update-types: ['version-update:semver-major']
-    # Patch + minor bumps are grouped per dependency-type so the weekly
-    # delivery is at most two bun PRs (prod-deps, dev-deps) instead of one
-    # per package. Majors stay ungrouped — they're rare and deserve
-    # individual scrutiny.
+    # Release tooling (semantic-release, its plugins, and the conventionalcommits
+    # preset) ships coordinated majors that share peer ranges and preset shapes,
+    # so every update to them — majors included — arrives as one PR and is
+    # validated by the `semantic-release-dry-run` CI job. Listed first: a
+    # dependency joins the first group that matches it.
+    #
+    # All other patch + minor bumps are grouped per dependency-type so weekly
+    # delivery is compact instead of one PR per package. Other majors stay
+    # ungrouped — they're rare and deserve individual scrutiny.
     #
     # Auto-merge gates strictly via scripts/dependabot-auto-merge-policy.sh and
     # scripts/dependabot-wait-for-ci.sh: dependabot/fetch-metadata reports the
@@ -55,6 +60,11 @@ updates:
     # checks must pass on head.sha, and merging requires the scoped GitHub App
     # secrets (never falling back to GITHUB_TOKEN).
     groups:
+      semantic-release:
+        patterns:
+          - 'semantic-release'
+          - '@semantic-release/*'
+          - 'conventional-changelog-conventionalcommits'
       production-deps:
         dependency-type: 'production'
         update-types:
