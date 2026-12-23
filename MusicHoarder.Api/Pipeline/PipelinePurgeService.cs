@@ -110,6 +110,13 @@ public class PipelinePurgeService(
             var (filesDeleted, filesFailed) = await PurgeSongsAsync(
                 songs, LosesFile, leaving: songs, destinationRoot, db.Songs.RemoveRange, ct);
 
+            if (LibraryOwner.Owns(ownerUserId))
+            {
+                using var claim = await Assets.AudioAssetRegistry.ClaimAsync(ct);
+                await Assets.AudioAssetRegistry.ReturnOwnerLeftFilesAsync(db, ct);
+                await db.SaveChangesAsync(ct);
+            }
+
             var matchesCleared = await ClearSpotifyMatchesAsync(ownerUserId, ct);
 
             await db.SaveChangesAsync(ct);
@@ -157,26 +164,33 @@ public class PipelinePurgeService(
         var handledIds = new HashSet<int>();
         var linked = songs.Where(s => s.AudioAssetId != null).ToLookup(s => s.AudioAssetId!.Value);
         var processed = 0;
+        var held = new List<(int Id, string Path)>();
         foreach (var batch in songs.Chunk(FileDeleteBatchSize))
         {
-            using var claim = await Assets.AudioAssetRegistry.ClaimAsync(ct);
-            var files = batch.Where(losesFile).ToList();
             // A song in a later batch still holds its file: the run may be stopped before it gets there.
             handledIds.UnionWith(batch.Select(s => s.Id).Where(leavingIds.Contains));
-            var kept = await assetRegistry.PurgeForSongsAsync(
-                db, files.Select(s => s.DestinationPath!).ToList(), handledIds, ct);
+            held.AddRange(await PurgeFilesAsync(batch.Where(losesFile).Select(s => (s.Id, s.DestinationPath!)).ToList(), () => update(batch)));
+            processed += batch.Length;
+            tracker.SetSongsProcessed(processed);
+        }
+        // What only a song of a later batch held is free now.
+        foreach (var files in held.Chunk(FileDeleteBatchSize))
+            await PurgeFilesAsync(files, () => { });
+        return (counters.Deleted, counters.Failed);
+
+        async Task<IEnumerable<(int Id, string Path)>> PurgeFilesAsync(IReadOnlyCollection<(int Id, string Path)> files, Action change)
+        {
+            using var claim = await Assets.AudioAssetRegistry.ClaimAsync(ct);
+            var kept = await assetRegistry.PurgeForSongsAsync(db, files.Select(f => f.Path).ToList(), handledIds, ct);
             // The next build registers the source of a song whose stored file is gone, also of one handled before.
             foreach (var asset in db.AudioAssets.Local.Where(a => a.PurgedAtUtc != null).ToList())
                 foreach (var song in linked[asset.Id])
                     song.AudioAssetId = null;
-            var doomed = files.Where(s => !kept.Contains(s.DestinationPath!)).Select(s => (s.Id, s.DestinationPath!)).ToList();
-            update(batch);
+            change();
             await db.SaveChangesAsync(ct);
-            await DeleteFilesAsync(doomed, destinationRoot, counters);
-            processed += batch.Length;
-            tracker.SetSongsProcessed(processed);
+            await DeleteFilesAsync(files.Where(f => !kept.Contains(f.Path)), destinationRoot, counters);
+            return files.Where(f => kept.Contains(f.Path));
         }
-        return (counters.Deleted, counters.Failed);
     }
 
     private async Task DeleteFilesAsync(

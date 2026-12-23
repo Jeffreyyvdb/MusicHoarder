@@ -264,6 +264,27 @@
   // scroll height, scroll restoration, find-in-page, and keyboard navigation stay unchanged.
   const FIRST_FILL = $derived(compact ? 20 : viewMode === 'grid' ? 36 : 24);
   let itemsContainer = $state<HTMLElement | null>(null);
+
+  // Even a light item per album and artist adds up to thousands of nodes, and mounting them in one
+  // go held the tab switch up. The page opens with the items it shows (down to the scroll position
+  // it restores), and the rest follow in steps, each in a task of its own.
+  const MOUNT_STEP = 120;
+  function firstMount(): number {
+    const top = rememberedScrollTop.get(page.url.search) ?? 0;
+    const screen = typeof window === 'undefined' ? 0 : window.innerHeight;
+    // Never under what the position needs: the shortest item, and the most columns, of each layout.
+    const [height, columns] = viewMode === 'list' ? [72, 1] : [150, compact ? 3 : 6];
+    return Math.max(MOUNT_STEP / 2, Math.ceil((top + 2 * screen) / height) * columns);
+  }
+  let mountLimit = $state(untrack(firstMount));
+  const mountedItems = $derived(
+    mountLimit < queriedItems.length ? queriedItems.slice(0, mountLimit) : queriedItems
+  );
+  $effect(() => {
+    if (mountLimit >= queriedItems.length) return;
+    const timer = setTimeout(() => (mountLimit += MOUNT_STEP), 16);
+    return () => clearTimeout(timer);
+  });
   const buildState = createViewportBuildState();
   buildState.sync(
     untrack(() => queriedItems),
@@ -273,12 +294,13 @@
   $effect(() => {
     const container = itemsContainer;
     const list = queriedItems;
+    void mountedItems;
     const firstFill = FIRST_FILL;
     // Before the container check: a list that emptied has no container, and must still be forgotten.
     untrack(() => buildState.sync(list, firstFill, (item) => item.id));
     if (!container) return;
-    // A new watcher per list or view-mode switch: a changed list or switched container can hold
-    // items that did not exist a moment ago.
+    // A new watcher per list, mounted step or view-mode switch: each can hold items that did not
+    // exist a moment ago.
     const watcher = watchNearViewport(container, {
       attribute: 'data-library-key',
       isBuilt: (key) => buildState.peekBuilt(key),
@@ -996,7 +1018,7 @@
           {@render libraryListRow(item)}
         {/each}
 
-        {#each queriedItems as item, i (item.id)}
+        {#each mountedItems as item, i (item.id)}
           {@render libraryListRow(
             item,
             i < FIRST_FILL || buildState.isBuilt(item.id),
@@ -1014,7 +1036,7 @@
           {@render libraryGridCard(item)}
         {/each}
 
-        {#each queriedItems as item, i (item.id)}
+        {#each mountedItems as item, i (item.id)}
           {@render libraryGridCard(
             item,
             i < FIRST_FILL || buildState.isBuilt(item.id),
