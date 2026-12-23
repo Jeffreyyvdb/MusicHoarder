@@ -59,7 +59,7 @@ vi.mock('#lib/hooks/viewport-insets.svelte.ts', () => ({
 }));
 
 vi.mock('#lib/navigation/back-preview.ts', () => ({
-  backPreviews: { capture: vi.fn(), clear: vi.fn() }
+  backPreviews: { capture: vi.fn(), clear: vi.fn(), watchScroll: () => () => {} }
 }));
 
 vi.mock('#lib/api-client.ts', () => ({

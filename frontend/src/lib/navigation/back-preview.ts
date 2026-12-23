@@ -7,6 +7,13 @@ type Preview = {
 };
 
 const pages = new Map<string, Preview>();
+
+/**
+ * Elements that have scrolled, and so may hold an offset worth copying. Asking every element for
+ * its scrollTop instead lays out each `content-visibility: auto` row the browser had skipped, one
+ * at a time: seconds on Your Library, before the page could change.
+ */
+const scrolled = new WeakSet<EventTarget>();
 const appearance = () =>
   document.documentElement.className + document.documentElement.dataset.mhSkin;
 const key = (href: string) => {
@@ -24,7 +31,7 @@ export function copyBackPreview(node: HTMLElement): Preview {
     const copy = copies[i];
     copy.removeAttribute('id');
     copy.removeAttribute('data-mh-content');
-    if (source.scrollTop || source.scrollLeft)
+    if (scrolled.has(source) && (source.scrollTop || source.scrollLeft))
       scroll.push({ element: copy, top: source.scrollTop, left: source.scrollLeft });
   }
   // Clones must not start media or mount embedded documents.
@@ -58,6 +65,15 @@ export function mountBackPreview(preview: Preview, parent: HTMLElement): HTMLEle
 }
 
 export const backPreviews = {
+  /** Notes what scrolls inside `node`, for the copies to restore. Returns the cleanup. */
+  watchScroll(node: HTMLElement): () => void {
+    const note = (event: Event) => {
+      if (event.target) scrolled.add(event.target);
+    };
+    // Scroll events do not bubble; capturing sees those of every scroller inside.
+    node.addEventListener('scroll', note, { capture: true, passive: true });
+    return () => node.removeEventListener('scroll', note, { capture: true });
+  },
   capture(href: string, node: HTMLElement) {
     pages.delete(key(href));
     pages.set(key(href), copyBackPreview(node));

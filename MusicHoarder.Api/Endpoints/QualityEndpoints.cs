@@ -735,17 +735,32 @@ public static class QualityEndpoints
     }
 
     internal static async Task<IResult> GetOverview(
-        MusicHoarderDbContext db, IOptionsMonitor<QualityGradingOptions> options, CancellationToken ct)
+        MusicHoarderDbContext db, IOptionsMonitor<QualityGradingOptions> options, CancellationToken ct,
+        IDbContextFactory<MusicHoarderDbContext>? dbFactory = null)
     {
         var currentModel = options.CurrentValue.Model;
 
-        var gradeableTotal = await db.Songs.AsNoTracking()
+        // Each of the three reads goes through every grade or song, so they run side by side, on a
+        // context each. Without a factory (the tests) they share one and take turns.
+        async Task<T> OnOwnContext<T>(Func<MusicHoarderDbContext, Task<T>> read)
+        {
+            if (dbFactory is null)
+                return await read(db);
+            await using var own = await dbFactory.CreateDbContextAsync(ct);
+            return await read(own);
+        }
+
+        var gradeableRead = OnOwnContext(own => own.Songs.AsNoTracking()
             .Where(s => s.DeletedAtUtc == null && !s.IsDuplicate && GradeableStatuses.Contains(s.EnrichmentStatus))
-            .CountAsync(ct);
+            .CountAsync(ct));
+        if (dbFactory is null)
+            await gradeableRead;
+        var worstRead = OnOwnContext(own => BuildSongsPageQuery(own, "all", skip: 0, take: 50).ToListAsync(ct));
+        if (dbFactory is null)
+            await worstRead;
 
         QualityAggregate agg;
         int flagged, silent, verified, outdatedCount, aiFlaggedCount;
-        List<object> worst;
         List<object> directories;
 
         if (db.Database.IsRelational())
@@ -761,12 +776,6 @@ public static class QualityEndpoints
             verified = summary.VerifiedCleanCount;
             outdatedCount = summary.OutdatedCount;
             aiFlaggedCount = summary.AiFlaggedCount;
-
-            worst = summary.Graded == 0
-                ? []
-                : (await BuildSongsPageQuery(db, "all", skip: 0, take: 50).ToListAsync(ct))
-                    .Select(ToWorstOffender)
-                    .ToList();
 
             directories = summary.Graded == 0
                 ? []
@@ -807,15 +816,10 @@ public static class QualityEndpoints
 
             agg = QualityRollup.AggregatePreParsed(rollupRows);
 
-            worst = rawRows.Count == 0
-                ? []
-                : (await BuildSongsPageQuery(db, "all", skip: 0, take: 50).ToListAsync(ct))
-                    .Select(ToWorstOffender)
-                    .ToList();
-
             directories = BuildDirectoryRollups(parsedRows).Take(200).ToList();
         }
 
+        var gradeableTotal = await gradeableRead;
         return Results.Ok(new
         {
             gradeableTotal,
@@ -826,7 +830,7 @@ public static class QualityEndpoints
             verifiedCleanCount = verified,
             outdatedCount,
             aiFlaggedCount,
-            worstOffenders = worst,
+            worstOffenders = (await worstRead).Select(ToWorstOffender).ToList(),
             directories,
         });
     }
