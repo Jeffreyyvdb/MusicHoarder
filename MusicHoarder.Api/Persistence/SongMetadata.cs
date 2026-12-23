@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Matching;
 using MusicHoarder.Api.Options;
 
@@ -83,7 +84,18 @@ public class SongMetadata
 
     public required string SourcePath { get; set; }
     public required long FileSizeBytes { get; set; }
-    public required string FileName { get; set; }
+
+    private string _fileName = string.Empty;
+    public required string FileName
+    {
+        get => _fileName;
+        set
+        {
+            _fileName = value;
+            NormalizedFileName = ComputeNormalizedFileName(value);
+        }
+    }
+
     public required string Extension { get; set; }
     public required DateTime LastModifiedUtc { get; set; }
 
@@ -159,8 +171,42 @@ public class SongMetadata
     /// </summary>
     public string[]? NormalizedArtistCredits { get; private set; } = [];
 
+    /// <summary>
+    /// Normalized track-title key (<see cref="TitleNormalizer.NormalizeForSearch"/> applied to
+    /// <see cref="Title"/>), enabling indexed M3U <c>#EXTINF</c> candidate lookups in SQL. Note:
+    /// private-setter columns are omitted by <c>SongColumnSet</c>, so do not read them on
+    /// light-projected entities.
+    /// </summary>
+    public string? NormalizedTitleKey { get; private set; } = string.Empty;
+
+    /// <summary>
+    /// Lowercased <see cref="FileName"/> for indexed case-insensitive M3U filename and path-leaf
+    /// candidate lookups in SQL.
+    /// </summary>
+    public string? NormalizedFileName { get; private set; } = string.Empty;
+
+    /// <summary>
+    /// Lowercased leaf segment of <see cref="DestinationPath"/> (or <c>null</c> when
+    /// <see cref="DestinationPath"/> has no path segments), enabling indexed M3U path-suffix
+    /// candidate lookups when a track's destination filename differs from <see cref="FileName"/>.
+    /// </summary>
+    public string? NormalizedDestinationFileName { get; private set; }
+
     private void UpdateNormalizedArtistKey() =>
         NormalizedArtistKey = TitleNormalizer.NormalizeForSearch(_albumArtist ?? _artist);
+
+    /// <summary>
+    /// Upper-cased first so names that are equal under <see cref="StringComparer.OrdinalIgnoreCase"/>, which
+    /// the matcher compares with, always get the same key (Greek has two lowercase sigmas for one capital).
+    /// </summary>
+    internal static string ComputeNormalizedFileName(string? fileName) =>
+        string.IsNullOrEmpty(fileName) ? string.Empty : fileName.ToUpperInvariant().ToLowerInvariant();
+
+    internal static string? ComputeNormalizedPathLeaf(string? path)
+    {
+        var segments = M3uPlaylistParser.SplitNormalizedPathSegments(path);
+        return segments.Count > 0 ? ComputeNormalizedFileName(segments[^1]) : null;
+    }
 
     internal static string[] ComputeNormalizedArtistCredits(string? artists)
     {
@@ -181,18 +227,51 @@ public class SongMetadata
     }
 
     /// <summary>
-    /// Recomputes <see cref="NormalizedArtistKey"/>, <see cref="NormalizedAlbumKey"/>, and
-    /// <see cref="NormalizedArtistCredits"/> from the current raw fields without marking those fields
-    /// modified, so startup backfill populates legacy rows without triggering
-    /// <c>RebuildOnMetadataChangeInterceptor</c>.
+    /// A title tag has no length limit, but PostgreSQL refuses a B-tree entry over about 2,700 bytes, so an
+    /// uncut key would fail the save (and the startup backfill, on every start). The key only narrows a search:
+    /// whoever looks a title up cuts it the same way and then compares the whole title.
+    /// </summary>
+    public const int NormalizedTitleKeyMaxLength = 500;
+
+    public static string ComputeNormalizedTitleKey(string? title)
+    {
+        var normalized = TitleNormalizer.NormalizeForSearch(title);
+        if (normalized.Length <= NormalizedTitleKeyMaxLength)
+            return normalized;
+        // Never cut a surrogate pair in half: PostgreSQL rejects the lone half.
+        var length = char.IsHighSurrogate(normalized[NormalizedTitleKeyMaxLength - 1])
+            ? NormalizedTitleKeyMaxLength - 1
+            : NormalizedTitleKeyMaxLength;
+        return normalized[..length];
+    }
+
+    /// <summary>
+    /// Recomputes <see cref="NormalizedArtistKey"/>, <see cref="NormalizedAlbumKey"/>,
+    /// <see cref="NormalizedArtistCredits"/>, <see cref="NormalizedTitleKey"/>,
+    /// <see cref="NormalizedFileName"/>, and <see cref="NormalizedDestinationFileName"/> from the
+    /// current raw fields without marking those fields modified, so startup backfill populates legacy
+    /// rows without triggering <c>RebuildOnMetadataChangeInterceptor</c>.
     /// </summary>
     public void RefreshNormalizedAlbumKeys()
     {
         NormalizedArtistKey = TitleNormalizer.NormalizeForSearch(_albumArtist ?? _artist);
         NormalizedAlbumKey = TitleNormalizer.NormalizeForSearch(_album);
         NormalizedArtistCredits = ComputeNormalizedArtistCredits(_artists);
+        NormalizedTitleKey = ComputeNormalizedTitleKey(_title);
+        NormalizedFileName = ComputeNormalizedFileName(_fileName);
+        NormalizedDestinationFileName = ComputeNormalizedPathLeaf(_destinationPath);
     }
-    public string? Title { get; set; }
+
+    private string? _title;
+    public string? Title
+    {
+        get => _title;
+        set
+        {
+            _title = value;
+            NormalizedTitleKey = ComputeNormalizedTitleKey(value);
+        }
+    }
     public int? Year { get; set; }
     public int? TrackNumber { get; set; }
 
@@ -453,7 +532,16 @@ public class SongMetadata
     /// </summary>
     public int LibraryBuildAttempts { get; set; }
     public string? LibraryBuildError { get; set; }
-    public string? DestinationPath { get; set; }
+    private string? _destinationPath;
+    public string? DestinationPath
+    {
+        get => _destinationPath;
+        set
+        {
+            _destinationPath = value;
+            NormalizedDestinationFileName = ComputeNormalizedPathLeaf(value);
+        }
+    }
     public string? PreviousDestinationPath { get; set; }
 
     /// <summary>

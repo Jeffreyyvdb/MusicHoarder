@@ -57,6 +57,8 @@ public interface IM3uTrackMatcher
 
 public sealed class M3uTrackMatcher : IM3uTrackMatcher
 {
+    internal const int KeyBatchSize = 500;
+
     private sealed record ScopedSongCandidate(
         int Id,
         string SourcePath,
@@ -87,48 +89,93 @@ public sealed class M3uTrackMatcher : IM3uTrackMatcher
             return new M3uMatchResult([], [], 0);
 
         var scope = await scopeResolver.ResolveAsync(db, ct);
-        var songs = await LoadScopedSongsAsync(db, scope, ct);
+        var resolved = new (ScopedSongCandidate Song, string Reason)?[entries.Count];
 
-        if (songs.Count == 0)
+        // Pass 1: query only songs whose indexed NormalizedFileName or NormalizedDestinationFileName
+        // matches a filename from the playlist, then resolve Rule 1 (path suffix) and Rule 2 (filename).
+        var targetFileNames = entries
+            .Where(e => !string.IsNullOrEmpty(e.FileName))
+            .Select(e => SongMetadata.ComputeNormalizedFileName(e.FileName))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+
+        if (targetFileNames.Length > 0)
         {
-            var allUnmatched = entries
-                .Select(e => new M3uUnmatchedEntry(e.Index, e.DisplayText, e.RawLocation))
-                .ToList();
-            return new M3uMatchResult([], allUnmatched, 0);
+            var fileNameSongs = await LoadScopedSongsByFileNamesAsync(db, scope, targetFileNames, ct);
+            if (fileNameSongs.Count > 0)
+            {
+                var byFileName = new Dictionary<string, List<IndexedSong>>(StringComparer.OrdinalIgnoreCase);
+                var byPathLeaf = new Dictionary<string, List<IndexedSong>>(StringComparer.OrdinalIgnoreCase);
+
+                foreach (var song in fileNameSongs)
+                {
+                    var item = new IndexedSong(song);
+                    if (!string.IsNullOrWhiteSpace(song.FileName))
+                        AddToBucket(byFileName, song.FileName, item);
+                    if (item.DestinationSegments.Count > 0)
+                        AddToBucket(byPathLeaf, item.DestinationSegments[^1], item);
+                    if (item.SourceSegments.Count > 0)
+                        AddToBucket(byPathLeaf, item.SourceSegments[^1], item);
+                }
+
+                for (var i = 0; i < entries.Count; i++)
+                    resolved[i] = MatchByPathOrFileName(entries[i], byPathLeaf, byFileName);
+            }
         }
 
-        var indexed = songs.Select(s => new IndexedSong(s)).ToList();
+        // Pass 2: only for entries still unmatched after pass 1, query songs whose indexed
+        // NormalizedTitleKey matches a normalized #EXTINF title, then verify Artist / AlbumArtist.
+        List<(int EntryIndex, string NormArtist, string NormTitle)>? metadataCandidates = null;
+        HashSet<string>? targetTitleKeys = null;
 
-        // Index by filename (case-insensitive) for O(1) path-suffix candidate lookup and exact filename matching.
-        var byFileName = new Dictionary<string, List<IndexedSong>>(StringComparer.OrdinalIgnoreCase);
-        // Also index by destination/source path leaf name in case DestinationPath was renamed on build.
-        var byPathLeaf = new Dictionary<string, List<IndexedSong>>(StringComparer.OrdinalIgnoreCase);
-        // Index by normalized (artist, title) for #EXTINF metadata fallback.
-        var byArtistTitle = new Dictionary<(string Artist, string Title), ScopedSongCandidate>();
-        var byAlbumArtistTitle = new Dictionary<(string Artist, string Title), ScopedSongCandidate>();
-
-        foreach (var item in indexed)
+        for (var i = 0; i < entries.Count; i++)
         {
-            var song = item.Song;
+            if (resolved[i] is not null)
+                continue;
 
-            if (!string.IsNullOrWhiteSpace(song.FileName))
-                AddToBucket(byFileName, song.FileName, item);
+            var entry = entries[i];
+            if (string.IsNullOrWhiteSpace(entry.ExtInfArtist) || string.IsNullOrWhiteSpace(entry.ExtInfTitle))
+                continue;
 
-            if (item.DestinationSegments.Count > 0)
-                AddToBucket(byPathLeaf, item.DestinationSegments[^1], item);
-            if (item.SourceSegments.Count > 0)
-                AddToBucket(byPathLeaf, item.SourceSegments[^1], item);
+            var normArtist = TitleNormalizer.NormalizeForSearch(entry.ExtInfArtist);
+            var normTitle = TitleNormalizer.NormalizeForSearch(entry.ExtInfTitle);
+            if (normArtist.Length == 0 || normTitle.Length == 0)
+                continue;
 
-            var normTitle = TitleNormalizer.NormalizeForSearch(song.Title);
-            if (normTitle.Length > 0)
+            (metadataCandidates ??= []).Add((i, normArtist, normTitle));
+            (targetTitleKeys ??= new HashSet<string>(StringComparer.Ordinal)).Add(SongMetadata.ComputeNormalizedTitleKey(entry.ExtInfTitle));
+        }
+
+        if (targetTitleKeys is { Count: > 0 } && metadataCandidates is not null)
+        {
+            var titleSongs = await LoadScopedSongsByTitleKeysAsync(db, scope, [.. targetTitleKeys], ct);
+            if (titleSongs.Count > 0)
             {
-                var normArtist = TitleNormalizer.NormalizeForSearch(song.Artist);
-                if (normArtist.Length > 0)
-                    byArtistTitle.TryAdd((normArtist, normTitle), song);
+                var byArtistTitle = new Dictionary<(string Artist, string Title), ScopedSongCandidate>();
+                var byAlbumArtistTitle = new Dictionary<(string Artist, string Title), ScopedSongCandidate>();
 
-                var normAlbumArtist = TitleNormalizer.NormalizeForSearch(song.AlbumArtist);
-                if (normAlbumArtist.Length > 0)
-                    byAlbumArtistTitle.TryAdd((normAlbumArtist, normTitle), song);
+                foreach (var song in titleSongs)
+                {
+                    var normTitle = TitleNormalizer.NormalizeForSearch(song.Title);
+                    if (normTitle.Length == 0)
+                        continue;
+
+                    var normArtist = TitleNormalizer.NormalizeForSearch(song.Artist);
+                    if (normArtist.Length > 0)
+                        byArtistTitle.TryAdd((normArtist, normTitle), song);
+
+                    var normAlbumArtist = TitleNormalizer.NormalizeForSearch(song.AlbumArtist);
+                    if (normAlbumArtist.Length > 0)
+                        byAlbumArtistTitle.TryAdd((normAlbumArtist, normTitle), song);
+                }
+
+                foreach (var (entryIndex, normArtist, normTitle) in metadataCandidates)
+                {
+                    if (byArtistTitle.TryGetValue((normArtist, normTitle), out var byArtist))
+                        resolved[entryIndex] = (byArtist, M3uMatchReasons.Metadata);
+                    else if (byAlbumArtistTitle.TryGetValue((normArtist, normTitle), out var byAlbumArtist))
+                        resolved[entryIndex] = (byAlbumArtist, M3uMatchReasons.Metadata);
+                }
             }
         }
 
@@ -137,9 +184,10 @@ public sealed class M3uTrackMatcher : IM3uTrackMatcher
         var seenSongIds = new HashSet<int>();
         var duplicateCount = 0;
 
-        foreach (var entry in entries)
+        for (var i = 0; i < entries.Count; i++)
         {
-            var found = MatchEntry(entry, byPathLeaf, byFileName, byArtistTitle, byAlbumArtistTitle);
+            var entry = entries[i];
+            var found = resolved[i];
             if (found is null)
             {
                 unmatched.Add(new M3uUnmatchedEntry(entry.Index, entry.DisplayText, entry.RawLocation));
@@ -168,12 +216,10 @@ public sealed class M3uTrackMatcher : IM3uTrackMatcher
         return new M3uMatchResult(matched, unmatched, duplicateCount);
     }
 
-    private static (ScopedSongCandidate Song, string Reason)? MatchEntry(
+    private static (ScopedSongCandidate Song, string Reason)? MatchByPathOrFileName(
         ParsedM3uEntry entry,
         Dictionary<string, List<IndexedSong>> byPathLeaf,
-        Dictionary<string, List<IndexedSong>> byFileName,
-        Dictionary<(string Artist, string Title), ScopedSongCandidate> byArtistTitle,
-        Dictionary<(string Artist, string Title), ScopedSongCandidate> byAlbumArtistTitle)
+        Dictionary<string, List<IndexedSong>> byFileName)
     {
         // 1. Normalized path suffix against DestinationPath or SourcePath (requires >= 2 segments so
         //    bare file names fall through to rule 2).
@@ -216,20 +262,6 @@ public sealed class M3uTrackMatcher : IM3uTrackMatcher
             var exactCase = fileNameCandidates.FirstOrDefault(
                 c => string.Equals(c.Song.FileName, entry.FileName, StringComparison.Ordinal));
             return ((exactCase ?? fileNameCandidates[0]).Song, M3uMatchReasons.FileName);
-        }
-
-        // 3. Normalized #EXTINF artist + title.
-        if (!string.IsNullOrWhiteSpace(entry.ExtInfArtist) && !string.IsNullOrWhiteSpace(entry.ExtInfTitle))
-        {
-            var normArtist = TitleNormalizer.NormalizeForSearch(entry.ExtInfArtist);
-            var normTitle = TitleNormalizer.NormalizeForSearch(entry.ExtInfTitle);
-            if (normArtist.Length > 0 && normTitle.Length > 0)
-            {
-                if (byArtistTitle.TryGetValue((normArtist, normTitle), out var byArtist))
-                    return (byArtist, M3uMatchReasons.Metadata);
-                if (byAlbumArtistTitle.TryGetValue((normArtist, normTitle), out var byAlbumArtist))
-                    return (byAlbumArtist, M3uMatchReasons.Metadata);
-            }
         }
 
         return null;
@@ -278,38 +310,88 @@ public sealed class M3uTrackMatcher : IM3uTrackMatcher
             list.Add(item);
     }
 
+    private static Task<List<ScopedSongCandidate>> LoadScopedSongsByFileNamesAsync(
+        MusicHoarderDbContext db,
+        ILibraryScope scope,
+        string[] normalizedFileNames,
+        CancellationToken ct) =>
+        LoadScopedSongsAsync(
+            db,
+            scope,
+            normalizedFileNames,
+            static (query, batch) => query.Where(s =>
+                (s.NormalizedFileName != null && batch.Contains(s.NormalizedFileName))
+                || (s.NormalizedDestinationFileName != null && batch.Contains(s.NormalizedDestinationFileName))),
+            ct);
+
+    private static Task<List<ScopedSongCandidate>> LoadScopedSongsByTitleKeysAsync(
+        MusicHoarderDbContext db,
+        ILibraryScope scope,
+        string[] normalizedTitleKeys,
+        CancellationToken ct) =>
+        LoadScopedSongsAsync(
+            db,
+            scope,
+            normalizedTitleKeys,
+            static (query, batch) => query.Where(s =>
+                s.NormalizedTitleKey != null && batch.Contains(s.NormalizedTitleKey)),
+            ct);
+
     private static async Task<List<ScopedSongCandidate>> LoadScopedSongsAsync(
         MusicHoarderDbContext db,
         ILibraryScope scope,
+        string[] keys,
+        Func<IQueryable<SongMetadata>, string[], IQueryable<SongMetadata>> applyFilter,
         CancellationToken ct)
     {
+        if (keys.Length == 0)
+            return [];
+
         var results = new List<ScopedSongCandidate>();
         var seenIds = new HashSet<int>();
+        var batches = keys.Chunk(KeyBatchSize).ToArray();
 
         foreach (var slice in scope.Slices)
         {
-            var query = scope.SongsFor(db, slice);
+            var baseQuery = scope.SongsFor(db, slice);
             if (slice.IsSelf)
-                query = query.Where(s => !s.IsDuplicate);
+                baseQuery = baseQuery.Where(s => !s.IsDuplicate);
 
-            var sliceSongs = await query
-                .OrderBy(s => s.Id)
-                .Select(s => new ScopedSongCandidate(
-                    s.Id,
-                    s.SourcePath,
-                    s.DestinationPath,
-                    s.FileName,
-                    s.Artist,
-                    s.AlbumArtist,
-                    s.Title,
-                    s.Album,
-                    s.DurationSeconds))
-                .ToListAsync(ct);
+            var sliceSongs = batches.Length > 1 ? new List<ScopedSongCandidate>() : null;
 
-            foreach (var song in sliceSongs)
+            foreach (var batch in batches)
             {
-                if (seenIds.Add(song.Id))
-                    results.Add(song);
+                var batchSongs = await applyFilter(baseQuery, batch)
+                    .OrderBy(s => s.Id)
+                    .Select(s => new ScopedSongCandidate(
+                        s.Id,
+                        s.SourcePath,
+                        s.DestinationPath,
+                        s.FileName,
+                        s.Artist,
+                        s.AlbumArtist,
+                        s.Title,
+                        s.Album,
+                        s.DurationSeconds))
+                    .ToListAsync(ct);
+
+                foreach (var song in batchSongs)
+                {
+                    if (!seenIds.Add(song.Id))
+                        continue;
+
+                    if (sliceSongs is not null)
+                        sliceSongs.Add(song);
+                    else
+                        results.Add(song);
+                }
+            }
+
+            if (sliceSongs is { Count: > 0 })
+            {
+                // Preserve exact per-slice Id ascending tie-breaking when a slice spanned multiple key batches.
+                sliceSongs.Sort(static (a, b) => a.Id.CompareTo(b.Id));
+                results.AddRange(sliceSongs);
             }
         }
 
