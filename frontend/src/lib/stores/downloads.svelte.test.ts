@@ -26,17 +26,18 @@ const album = { id: 'album:a', title: 'A', subtitle: 'Artist', artwork: null };
 
 interface Keep {
   collection: { id: string; title: string };
-  songs: { id: number; url: string; extension: string }[];
+  songs: { id: number; url: string; extension: string; source?: string }[];
   append?: boolean;
 }
 
 /** The phone: keeps what it is asked to, and answers with what it has. */
-function phone(plugins = ['Downloads', 'NativeAudio']) {
+function phone(plugins = ['Downloads', 'NativeAudio'], methods: string[] = []) {
   const device = {
     songs: [] as {
       id: number;
       url: string;
       extension: string;
+      source?: string;
       state: string;
       failure?: string | null;
       bytes?: number;
@@ -61,13 +62,17 @@ function phone(plugins = ['Downloads', 'NativeAudio']) {
     Capacitor: {
       isNativePlatform: () => true,
       getPlatform: () => 'ios',
-      PluginHeaders: plugins.map((name) => ({ name })),
+      PluginHeaders: plugins.map((name) => ({
+        name,
+        methods: methods.map((each) => ({ name: each }))
+      })),
       addListener: (plugin: string, _: string, handler: () => void) => {
         if (plugin === 'Downloads') device.changed = handler;
       },
       nativePromise: (plugin: string, method: string, options: Keep & { owner: string }) => {
         if (plugin !== 'Downloads') return Promise.resolve(null);
         if (method === 'open') device.owner = options.owner;
+        if (method === 'storage') return Promise.resolve({ compressed: true, freeBytes: 5000 });
         if (method === 'keep') {
           const fresh = options.songs.filter(
             (each) => !device.songs.some((held) => held.id === each.id)
@@ -101,6 +106,10 @@ function phone(plugins = ['Downloads', 'NativeAudio']) {
         if (method === 'retryFailed') {
           for (const each of device.songs) {
             if (each.state === 'failed') {
+              Object.assign(
+                each,
+                options.songs?.find((song) => song.id === each.id)
+              );
               each.state = 'waiting';
               each.failure = null;
             }
@@ -195,6 +204,69 @@ describe('downloadsStore', () => {
     await store.forget();
     expect(device.songs).toEqual([]);
     expect(store.stateOf(1)).toBeNull();
+  });
+
+  it('knows the picked quality counts once the room was asked for, even before it opened', async () => {
+    phone(undefined, ['storage']);
+    const store = await load();
+    store.setQuality(320);
+    expect(store.quality).toBe('original');
+    expect(await store.freeBytes()).toBe(5000);
+    expect(store.quality).toBe(320);
+  });
+
+  it('fetches a compressed version, and keeps one that is already small as it is', async () => {
+    const { device } = phone(undefined, ['storage']);
+    const store = await load();
+    await store.open('me');
+    expect(store.picksQuality).toBe(true);
+    store.setQuality(320);
+    // 200 seconds: 8 MB at 320 kbps.
+    const lossless = { ...song(1), fileSizeBytes: 30_000_000 };
+    const small = { ...song(2, '.mp3'), fileSizeBytes: 5_000_000 };
+
+    expect(store.sizeOf([lossless, small])).toBe(13_000_000);
+    expect(store.sizeOf([lossless, small], 'original')).toBe(35_000_000);
+    await store.keep(album, [lossless, small]);
+    expect(device.songs[0]).toMatchObject({
+      url: expect.stringMatching(/\/songs\/1\/stream$/),
+      source: expect.stringMatching(
+        /^https:.*\/songs\/1\/stream\?format=aac&bitrate=320&skipSmaller=false$/
+      ),
+      extension: 'm4a'
+    });
+    expect(device.songs[1]).toMatchObject({ extension: 'mp3' });
+    expect(device.songs[1]?.source).toBeUndefined();
+    store.setQuality('original');
+  });
+
+  it('retries failed songs in the quality picked since', async () => {
+    const { device, finish } = phone(undefined, ['storage']);
+    const store = await load();
+    await store.open('me');
+    const lossless = { ...song(1), fileSizeBytes: 30_000_000 };
+    await store.keep(album, [lossless]);
+    await finish(1, 'failed', 'network');
+    expect(device.songs[0]?.source).toBeUndefined();
+
+    store.setQuality(128);
+    await vi.waitFor(() => expect(store.stateOf(1)).toBe('failed'));
+    await store.retryFailed(new Map([[1, lossless]]));
+    expect(device.songs[0]).toMatchObject({ state: 'waiting', extension: 'm4a' });
+    expect(device.songs[0]?.source).toContain('bitrate=128');
+    store.setQuality('original');
+  });
+
+  it('downloads originals on an app build that cannot keep anything else', async () => {
+    const { device } = phone();
+    const store = await load();
+    await store.open('me');
+    store.setQuality(128);
+    expect(store.quality).toBe('original');
+    await store.keep(album, [{ ...song(1), fileSizeBytes: 30_000_000 }]);
+    expect(device.songs[0]).toMatchObject({ extension: 'flac' });
+    expect(device.songs[0]?.source).toBeUndefined();
+    store.setQuality('original');
   });
 
   it('parses auth failures and retries failed downloads via retryFailed', async () => {

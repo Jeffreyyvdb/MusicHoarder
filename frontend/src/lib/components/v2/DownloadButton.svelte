@@ -27,7 +27,7 @@
     summarizeCollectionFailures
   } from '#lib/download-status.ts';
   import { formatBytesShort } from '#lib/formatters.ts';
-  import { freeDeviceBytes, type DownloadCollection } from '#lib/native/downloads.ts';
+  import type { DownloadCollection } from '#lib/native/downloads.ts';
   import DownloadSizeSheet from './DownloadSizeSheet.svelte';
   import { offlineStore } from '#lib/stores/offline.svelte.ts';
   import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
@@ -111,12 +111,16 @@
   type Asked = { collection: DownloadCollection; songs: readonly ApiSong[]; retrying: boolean };
   let sizeCheck = $state.raw<{ asked: Asked; plan: DownloadPlan; freeBytes: number | null }>();
   let sizeOpen = $state(false);
+  let checkingSize = false;
 
   /** Downloads what is missing, after showing its size when that is a lot. */
   async function startDownload(retrying: boolean) {
+    if (checkingSize) return;
+    checkingSize = true;
     const asked: Asked = { collection, songs: [...songs], retrying };
+    // First: right after launch this is also what makes the picked quality count.
+    const freeBytes = await downloadsStore.freeBytes().finally(() => (checkingSize = false));
     const plan = planDownload(asked.songs, downloadsStore.library, downloadsStore.sizeOf);
-    const freeBytes = await freeDeviceBytes();
     if (needsSizeCheck(plan.bytes, freeBytes)) {
       sizeCheck = { asked, plan, freeBytes };
       sizeOpen = true;
@@ -423,7 +427,7 @@
       title={asked.collection.title}
       {plan}
       {freeBytes}
-      onDownload={() => void keepCollection(asked, plan.bytes)}
+      onDownload={(bytes) => void keepCollection(asked, bytes)}
     />
   {/if}
 

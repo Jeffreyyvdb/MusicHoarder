@@ -35,6 +35,9 @@ public struct DownloadSong: Codable, Equatable, Sendable {
     /// The address the player streams it from. The player knows a track by this, so it is also
     /// how a downloaded one is found.
     public var url: String
+    /// Where the file comes from when that is not `url`: a smaller, compressed version of the song.
+    /// The player still finds it by `url`.
+    public var source: String?
     public var title: String
     public var artist: String
     public var album: String
@@ -47,9 +50,10 @@ public struct DownloadSong: Codable, Equatable, Sendable {
     public var bytes: Int64
 
     public init(id: Int, url: String, title: String, artist: String, album: String,
-                artwork: String?, duration: Double?, fileExtension: String) {
+                artwork: String?, duration: Double?, fileExtension: String, source: String? = nil) {
         self.id = id
         self.url = url
+        self.source = source
         self.title = title
         self.artist = artist
         self.album = album
@@ -60,6 +64,9 @@ public struct DownloadSong: Codable, Equatable, Sendable {
         failure = nil
         bytes = 0
     }
+
+    /// What a transfer asks for, and answers to.
+    public var address: String { source ?? url }
 
     public var fileName: String { "\(id).\(fileExtension)" }
 
@@ -111,18 +118,23 @@ public struct DownloadManifest: Codable, Equatable, Sendable {
 
     /// Keep `collection`, holding exactly these songs, or these as well when `appending`. Asking
     /// again is how a changed playlist is brought up to date and a failed song retried: what is
-    /// here already stays. Returns the files nothing names any more.
+    /// here already stays, in the quality it was downloaded in. Returns the files nothing names any
+    /// more.
     public mutating func keep(_ collection: DownloadCollection, songs wanted: [DownloadSong],
                               appending: Bool) -> [String] {
         var obsolete: [String] = []
         for song in wanted {
             guard let held = songs[song.id], held.url == song.url,
-                  held.fileExtension == song.fileExtension else {
+                  (held.source == song.source
+                      ? held.fileExtension == song.fileExtension
+                      : held.state == .ready) else {
                 if let old = songs[song.id] { obsolete.append(old.fileName) }
                 songs[song.id] = song
                 continue
             }
             var updated = song
+            updated.source = held.source
+            updated.fileExtension = held.fileExtension
             updated.state = held.state == .ready ? .ready : .waiting
             updated.bytes = held.bytes
             songs[song.id] = updated
@@ -151,7 +163,7 @@ public struct DownloadManifest: Codable, Equatable, Sendable {
     }
 
     public mutating func arrived(song id: Int, from url: String, bytes: Int64) {
-        guard var song = songs[id], song.url == url else { return }
+        guard var song = songs[id], song.address == url else { return }
         song.state = .ready
         song.failure = nil
         song.bytes = bytes
@@ -159,7 +171,7 @@ public struct DownloadManifest: Codable, Equatable, Sendable {
     }
 
     public mutating func failed(song id: Int, from url: String, because failure: DownloadSong.Failure) {
-        guard var song = songs[id], song.url == url, song.state == .waiting else { return }
+        guard var song = songs[id], song.address == url, song.state == .waiting else { return }
         song.state = .failed
         song.failure = failure
         songs[id] = song
@@ -184,6 +196,11 @@ public struct DownloadManifest: Codable, Equatable, Sendable {
     public mutating func lost(song id: Int) {
         songs[id]?.state = .waiting
         songs[id]?.bytes = 0
+    }
+
+    /// Ask again for the failed songs among `wanted`, as they are asked for now.
+    public mutating func askAgain(_ wanted: [DownloadSong]) {
+        for song in wanted where songs[song.id]?.state == .failed { songs[song.id] = song }
     }
 
     /// Move failed songs back to waiting so they are fetched again. When `only` is given, only

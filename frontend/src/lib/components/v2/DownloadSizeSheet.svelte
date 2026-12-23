@@ -4,23 +4,37 @@
   import { Button } from '#lib/components/ui/button/index.ts';
   import { formatSongCount, type DownloadPlan } from '#lib/download-status.ts';
   import { formatBytesShort } from '#lib/formatters.ts';
+  import DownloadQualityRows from '#lib/components/settings/DownloadQualityRows.svelte';
+  import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
 
-  // Asked before a download that takes a lot of room: how big it is, and whether it fits.
+  // Asked before a download that takes a lot of room: how big it is in each quality, and whether
+  // it fits.
   type Props = {
     open: boolean;
     title: string;
     plan: DownloadPlan;
     /** Null when the app does not say. */
     freeBytes: number | null;
-    onDownload: () => void;
+    onDownload: (bytes: number) => void;
   };
   let { open = $bindable(), title, plan, freeBytes, onDownload }: Props = $props();
 
-  const fits = $derived(freeBytes === null || plan.bytes <= freeBytes);
+  // Only looked at until Download is tapped, so Cancel leaves the saved quality alone. A new plan
+  // starts from the saved one again.
+  let picked = $derived.by(() => {
+    void plan;
+    return downloadsStore.quality;
+  });
+  const bytes = $derived(
+    downloadsStore.picksQuality ? downloadsStore.sizeOf(plan.songs, picked) : plan.bytes
+  );
+  const fits = $derived(freeBytes === null || bytes <= freeBytes);
 
   function download() {
+    const size = bytes;
+    if (downloadsStore.picksQuality) downloadsStore.setQuality(picked);
     open = false;
-    onDownload();
+    onDownload(size);
   }
 </script>
 
@@ -40,7 +54,7 @@
       </div>
       <div class="min-w-0">
         <h3 class="text-headline text-foreground tabular-nums">
-          About {formatBytesShort(plan.bytes)}
+          About {formatBytesShort(bytes)}
         </h3>
         <p class="text-footnote text-muted-foreground mt-1 leading-relaxed tabular-nums">
           {formatSongCount(plan.songs.length)} to download over Wi-Fi.
@@ -52,6 +66,16 @@
         </p>
       </div>
     </div>
+
+    {#if downloadsStore.picksQuality}
+      <div class="bg-card overflow-hidden rounded-xl">
+        <DownloadQualityRows
+          quality={picked}
+          onPick={(quality) => (picked = quality)}
+          detail={(quality) => formatBytesShort(downloadsStore.sizeOf(plan.songs, quality))}
+        />
+      </div>
+    {/if}
 
     <div class="flex flex-col gap-2">
       <Button variant="default" size="pill" class="w-full" onclick={download}>

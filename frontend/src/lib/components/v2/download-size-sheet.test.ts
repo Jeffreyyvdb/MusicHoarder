@@ -8,6 +8,17 @@ vi.mock('#lib/components/ui/bottom-sheet/index.ts', () => ({
   }
 }));
 
+let picksQuality = false;
+vi.mock('#lib/stores/downloads.svelte.ts', () => ({
+  downloadsStore: {
+    get picksQuality() {
+      return picksQuality;
+    },
+    quality: 320,
+    sizeOf: (_: unknown, quality: string | number) => (quality === 320 ? 33 : 112) * 1024 ** 3
+  }
+}));
+
 import DownloadSizeSheet from '#lib/components/v2/DownloadSizeSheet.svelte';
 
 const GB = 1024 ** 3;
@@ -42,5 +53,15 @@ describe('DownloadSizeSheet', () => {
 
   it('leaves the free space out when the app does not report it', () => {
     expect(sheet(null)).not.toContain('free');
+  });
+
+  it('offers each quality with its size, and counts the picked one', () => {
+    picksQuality = true;
+    const body = sheet(50 * GB);
+    picksQuality = false;
+    expect(body).toContain('About 33 GB');
+    expect(body).toContain('112 GB');
+    expect(body).toMatch(/aria-checked="true"[^>]*data-download-quality="320"/);
+    expect(body).not.toContain('Download what fits');
   });
 });

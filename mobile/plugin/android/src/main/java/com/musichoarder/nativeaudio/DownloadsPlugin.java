@@ -185,16 +185,9 @@ public class DownloadsPlugin extends Plugin {
             call.reject("A collection is needed.");
             return;
         }
-        JSArray rawSongs = call.getArray("songs", new JSArray());
-        List<DownloadManifest.Song> songs = new ArrayList<>();
+        List<DownloadManifest.Song> songs = songsOf(call);
         List<Integer> songIds = new ArrayList<>();
-        for (int i = 0; i < rawSongs.length(); i++) {
-            DownloadManifest.Song song = parseSong(rawSongs.optJSONObject(i));
-            if (song != null) {
-                songs.add(song);
-                songIds.add(song.id);
-            }
-        }
+        for (DownloadManifest.Song song : songs) songIds.add(song.id);
         DownloadManifest.Collection collection = new DownloadManifest.Collection(
             id,
             raw.optString("title", ""),
@@ -254,13 +247,14 @@ public class DownloadsPlugin extends Plugin {
     public void retryFailed(PluginCall call) {
         boolean compact = Boolean.TRUE.equals(call.getBoolean("compact", false));
         PortablePathResolver resolver = makePortablePathResolver();
-        DownloadCenter.get(getContext()).retryFailed(finish(call, compact, resolver));
+        DownloadCenter.get(getContext()).retryFailed(songsOf(call), finish(call, compact, resolver));
     }
 
     /** The room left on the phone, for the page to show before a long download. Mirrors iOS. */
     @PluginMethod
     public void storage(PluginCall call) {
         JSObject payload = new JSObject();
+        payload.put("compressed", true); // this build downloads a song from its `source`
         payload.put("freeBytes", getContext().getNoBackupFilesDir().getUsableSpace());
         call.resolve(payload);
     }
@@ -430,6 +424,16 @@ public class DownloadsPlugin extends Plugin {
         return raw;
     }
 
+    private static List<DownloadManifest.Song> songsOf(PluginCall call) {
+        JSArray raw = call.getArray("songs", new JSArray());
+        List<DownloadManifest.Song> songs = new ArrayList<>();
+        for (int i = 0; i < raw.length(); i++) {
+            DownloadManifest.Song song = parseSong(raw.optJSONObject(i));
+            if (song != null) songs.add(song);
+        }
+        return songs;
+    }
+
     @Nullable
     private static DownloadManifest.Song parseSong(@Nullable JSONObject raw) {
         if (raw == null || !raw.has("id")) return null;
@@ -450,6 +454,6 @@ public class DownloadsPlugin extends Plugin {
             artwork,
             duration,
             raw.optString("extension", "")
-        );
+        ).from(raw.isNull("source") ? null : webAddress(raw.optString("source", null)));
     }
 }
