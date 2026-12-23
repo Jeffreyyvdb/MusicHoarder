@@ -24,6 +24,7 @@
   import { loadCatalog } from '#lib/catalog-page.svelte.ts';
   import { catalogQueueEntry, totalSeconds } from '#lib/catalog-queue.ts';
   import { formatTotalDuration } from '#lib/formatters.ts';
+  import { captureFocusHandoff } from '#lib/focus-handoff.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { shuffleScopes } from '#lib/shuffle-prefs.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
@@ -111,8 +112,13 @@
   );
   let getting = $state(false);
   let asked = $state(false);
+  let getButtonEl = $state<HTMLButtonElement | HTMLAnchorElement | null>(null);
+  let askedStatusEl = $state<HTMLParagraphElement | null>(null);
+  let playbackBarEl = $state<HTMLDivElement | null>(null);
+
   async function getAlbum() {
     if (!album || getting) return;
+    const handoff = captureFocusHandoff(getButtonEl);
     getting = true;
     try {
       const result = await acquireArtistReleases(album.artist, [
@@ -126,6 +132,12 @@
       const summary = acquireSummary(result);
       if (result.queued === 0 && leftBehind) toast.error(summary, { description: album.title });
       else toast.success(summary, { description: album.title });
+      if (asked) {
+        void handoff.moveAfterTick([
+          () => askedStatusEl,
+          () => playbackBarEl?.querySelector<HTMLElement>('button:not([disabled])')
+        ]);
+      }
     } catch (err) {
       toast.error(messageOf(err, 'Could not get that album.'));
     } finally {
@@ -138,14 +150,20 @@
 
 {#snippet getButton()}
   {#if asked}
-    <p class="text-footnote text-muted-foreground mt-3 md:text-xs">
+    <p
+      bind:this={askedStatusEl}
+      role="status"
+      tabindex="-1"
+      class="text-footnote text-muted-foreground mt-3 outline-hidden md:text-xs"
+    >
       Asked for. Its tracks download in the background.
     </p>
   {:else if missing > 0}
     <Button
+      bind:ref={getButtonEl}
       variant="gray"
       class="mt-3 h-11 w-full gap-2 rounded-full px-5 md:h-8 md:w-auto md:px-3.5 md:text-sm"
-      disabled={getting}
+      busy={getting}
       onclick={() => void getAlbum()}
     >
       {#if getting}<Spinner class="size-4" />{:else}<Download class="size-4" />{/if}
@@ -249,7 +267,7 @@
         {/if}
         <p class="text-footnote text-muted-foreground mt-1">{heroMeta}</p>
         {#if tracks.length > 0}
-          <div class="mt-4 w-full md:w-auto">
+          <div bind:this={playbackBarEl} class="mt-4 w-full md:w-auto">
             <PlaybackActionBar
               appearance={compact ? 'pill' : 'sm'}
               onplay={playAll}
