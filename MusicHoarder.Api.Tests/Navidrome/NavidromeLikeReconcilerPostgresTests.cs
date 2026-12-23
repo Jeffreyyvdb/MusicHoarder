@@ -29,11 +29,11 @@ public class NavidromeLikeReconcilerPostgresTests
 
         await using (var seedDb = database.NewContext())
         {
-            var pullLike = Song("pull-like.flac", likedAt: null, mergeBase: null, mergeTarget: null);
-            var pullUnlike = Song("pull-unlike.flac", likedAt: existingLikedAt, mergeBase: true, mergeTarget: TargetKey);
-            var pushStar = Song("push-star.flac", likedAt: existingLikedAt, mergeBase: null, mergeTarget: null);
-            var pushUnstar = Song("push-unstar.flac", likedAt: null, mergeBase: true, mergeTarget: TargetKey);
-            var switchedBaseOnly = Song("switched.flac", likedAt: null, mergeBase: false, mergeTarget: "http://navidrome:4533|alice");
+            var pullLike = Song("pull-like.flac", "Pull Like", likedAt: null, mergeBase: null, mergeTarget: null);
+            var pullUnlike = Song("pull-unlike.flac", "Pull Unlike", likedAt: existingLikedAt, mergeBase: true, mergeTarget: TargetKey);
+            var pushStar = Song("push-star.flac", "Push Star", likedAt: existingLikedAt, mergeBase: null, mergeTarget: null);
+            var pushUnstar = Song("push-unstar.flac", "Push Unstar", likedAt: null, mergeBase: true, mergeTarget: TargetKey);
+            var switchedBaseOnly = Song("switched.flac", "Switched", likedAt: null, mergeBase: false, mergeTarget: "http://navidrome:4533|alice");
             switchedBaseOnly.NavidromeSongId = "old-alice-id";
 
             seedDb.Songs.AddRange(pullLike, pullUnlike, pushStar, pushUnstar, switchedBaseOnly);
@@ -50,11 +50,11 @@ public class NavidromeLikeReconcilerPostgresTests
         {
             All =
             [
-                new NavidromeSong("nav-pull-like", "Title", "Artist", null, "pull-like.flac", null, 200, null),
-                new NavidromeSong("nav-pull-unlike", "Title", "Artist", null, "pull-unlike.flac", null, 200, null),
-                new NavidromeSong("nav-push-star", "Title", "Artist", null, "push-star.flac", null, 200, null),
-                new NavidromeSong("nav-push-unstar", "Title", "Artist", null, "push-unstar.flac", null, 200, null),
-                new NavidromeSong("nav-switched", "Title", "Artist", null, "switched.flac", null, 200, null),
+                new NavidromeSong("nav-pull-like", "Pull Like", "Artist", null, "pull-like.flac", null, 200, null),
+                new NavidromeSong("nav-pull-unlike", "Pull Unlike", "Artist", null, "pull-unlike.flac", null, 200, null),
+                new NavidromeSong("nav-push-star", "Push Star", "Artist", null, "push-star.flac", null, 200, null),
+                new NavidromeSong("nav-push-unstar", "Push Unstar", "Artist", null, "push-unstar.flac", null, 200, null),
+                new NavidromeSong("nav-switched", "Switched", "Artist", null, "switched.flac", null, 200, null),
             ],
             Starred = { "nav-pull-like", "nav-push-unstar" },
         };
@@ -107,7 +107,7 @@ public class NavidromeLikeReconcilerPostgresTests
         int songId;
         await using (var seedDb = database.NewContext())
         {
-            var song = Song("push-one.flac", likedAt: DateTime.UtcNow, mergeBase: null, mergeTarget: null);
+            var song = Song("push-one.flac", "Title", likedAt: DateTime.UtcNow, mergeBase: null, mergeTarget: null);
             seedDb.Songs.Add(song);
             await seedDb.SaveChangesAsync();
             songId = song.Id;
@@ -156,7 +156,7 @@ public class NavidromeLikeReconcilerPostgresTests
             NullLogger<NavidromeLikeReconciler>.Instance);
     }
 
-    private static SongMetadata Song(string destRel, DateTime? likedAt, bool? mergeBase, string? mergeTarget) => new()
+    private static SongMetadata Song(string destRel, string title, DateTime? likedAt, bool? mergeBase, string? mergeTarget) => new()
     {
         OwnerUserId = WellKnownUsers.OwnerId,
         SourcePath = $"{SourceDir}/{destRel}",
@@ -167,7 +167,7 @@ public class NavidromeLikeReconcilerPostgresTests
         LastModifiedUtc = DateTime.UtcNow,
         IndexedAtUtc = DateTime.UtcNow,
         Artist = "Artist",
-        Title = "Title",
+        Title = title,
         DurationSeconds = 200,
         LikedAtUtc = likedAt,
         LikeLastSyncedValue = mergeBase,
