@@ -877,6 +877,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Playlists.IM3uTrackMatcher, Playlists.M3uTrackMatcher>();
         services.AddScoped<IPlaylistExportService, PlaylistExportService>();
         services.AddHostedService<PlaylistExportBackgroundService>();
+        services.AddHostedService<StoredGenreCleanupBackgroundService>();
 
         // MusicHoarder's own playlists: exported to the same folder shortly after each edit, and on an
         // interval for tracks built since.
