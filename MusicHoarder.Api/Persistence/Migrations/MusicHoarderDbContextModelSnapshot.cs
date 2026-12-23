@@ -16,7 +16,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261222181146_AddSongReplayGainFields";
+    public override string LastMigrationId => "20261223113026_AddSourcePathTextPatternOpsIndex";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2699,6 +2699,11 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex(new[] { "OwnerUserId", "EnrichedAtUtc", "IndexedAtUtc" }, "IX_Songs_Activity_NeedsReview")
                     .HasFilter("\"DeletedAtUtc\" IS NULL AND \"EnrichmentStatus\" = 2");
+
+                var index2 = b.HasIndex(new[] { "OwnerUserId", "SourcePath" }, "IX_Songs_OwnerUserId_SourcePath_Active_Prefix")
+                    .HasFilter("\"DeletedAtUtc\" IS NULL");
+
+                NpgsqlIndexBuilderExtensions.HasOperators(index2, new[] { null, "text_pattern_ops" });
 
                 b.ToTable("Songs");
             });

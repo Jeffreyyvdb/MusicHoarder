@@ -225,6 +225,10 @@ public class MusicHoarderDbContext : DbContext
         {
             entity.HasKey(e => e.Id);
             entity.HasIndex(e => new { e.OwnerUserId, e.SourcePath }).IsUnique();
+            // Owner-scoped active prefix index for folder drill-down and folder enrichment queries (StartsWith / LIKE 'prefix%').
+            entity.HasIndex(e => new { e.OwnerUserId, e.SourcePath }, "IX_Songs_OwnerUserId_SourcePath_Active_Prefix")
+                .HasOperators(null!, "text_pattern_ops")
+                .HasFilter("\"DeletedAtUtc\" IS NULL");
             entity.HasIndex(e => new { e.DeletedAtUtc, e.LastModifiedUtc });
             entity.HasIndex(e => new { e.DeletedAtUtc, e.EnrichmentStatus, e.Id });
             entity.HasIndex(e => new { e.DeletedAtUtc, e.EnrichmentStatus, e.LibraryBuildStatus, e.Id });
