@@ -12,7 +12,7 @@
   import type { Component, Snippet } from 'svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
   import PlaybackSpinner from '#lib/components/PlaybackSpinner.svelte';
-  import { formatSpeedLabel } from '#lib/components/file-browser/now-playing/playback-speed.ts';
+  import { formatSpeedTriggerAriaLabel } from '#lib/components/file-browser/now-playing/playback-speed.ts';
   import Scrubber from './Scrubber.svelte';
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import {
@@ -163,7 +163,7 @@
       aria-haspopup="menu"
       aria-expanded={speedMenuOpen}
       aria-busy={speedMenuLoading || undefined}
-      aria-label={`Playback speed, ${formatSpeedLabel(playerStore.playbackRate)}`}
+      aria-label={formatSpeedTriggerAriaLabel(playerStore.playbackRate)}
       title="Playback speed"
       onclick={openSpeedMenu}
       onkeydown={(e) => {

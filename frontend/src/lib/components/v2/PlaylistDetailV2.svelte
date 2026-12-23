@@ -50,6 +50,7 @@
   import { useSearchStatusAnnouncer } from '#lib/hooks/search-status-announcer.svelte.ts';
   import {
     defaultPlaylistSortDir,
+    formatPlaylistSortAriaLabel,
     isPlaylistSortDir,
     isPlaylistSortKey,
     PLAYLIST_SORT_KEYS,
@@ -58,6 +59,7 @@
     type PlaylistSortKey
   } from '#lib/playlist-sort-prefs.ts';
   import { missingLabel, playlistKindLabel, trackCountLabel, sourceLabel } from '#lib/playlists.ts';
+  import { playlistCustomOrderAnnouncement, trackSortAnnouncement } from '#lib/announcements.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import { playlistSortPrefs } from '#lib/stores/playlist-sort-prefs.svelte.ts';
@@ -119,17 +121,35 @@
 
   function setSortKey(next: PlaylistSortKey) {
     if (next === sortKey) return;
-    playlistSortPrefs.set(id, { key: next, dir: defaultPlaylistSortDir(next) });
+    const nextDir = defaultPlaylistSortDir(next);
+    playlistSortPrefs.set(id, { key: next, dir: nextDir });
+    liveAnnouncer.announce(
+      next === 'custom'
+        ? playlistCustomOrderAnnouncement()
+        : trackSortAnnouncement(PLAYLIST_SORT_LABELS[next], nextDir),
+      {
+        politeness: 'polite',
+        channel: 'playlist-sort'
+      }
+    );
   }
 
   function setSortDir(next: PlaylistSortDir) {
     if (sortKey === 'custom' || next === sortDir) return;
     playlistSortPrefs.set(id, { key: sortKey, dir: next });
+    liveAnnouncer.announce(trackSortAnnouncement(PLAYLIST_SORT_LABELS[sortKey], next), {
+      politeness: 'polite',
+      channel: 'playlist-sort'
+    });
   }
 
   function resetToCustomOrder() {
     clearSearch();
     playlistSortPrefs.set(id, { key: 'custom', dir: 'asc' });
+    liveAnnouncer.announce(playlistCustomOrderAnnouncement(), {
+      politeness: 'polite',
+      channel: 'playlist-sort'
+    });
   }
 
   const playlist = $derived(playlistsStore.byId.get(id) ?? null);
@@ -179,9 +199,10 @@
       });
     }
   });
+  const online = $derived(offlineStore.canMutate);
   const trackView = $derived(applyPlaylistTrackView(songs, { query, sortKey, sortDir }));
   const displayedSongs = $derived(trackView.songs);
-  const canReorder = $derived(trackView.canReorder);
+  const canReorder = $derived(online && trackView.canReorder);
 
   useSearchStatusAnnouncer({
     channel: 'playlist-detail-search',
@@ -199,7 +220,7 @@
   // Where "Added here" starts in a synced playlist (songs after it were added in MusicHoarder).
   // Hidden while a search query or non-custom sort is active.
   const firstAddedIndex = $derived(
-    canReorder && playlist?.source ? displayedSongs.findIndex((s) => added.has(s.id)) : -1
+    trackView.canReorder && playlist?.source ? displayedSongs.findIndex((s) => added.has(s.id)) : -1
   );
   const totalSeconds = $derived(songs.reduce((sum, s) => sum + (s.durationSeconds ?? 0), 0));
   const heroMeta = $derived.by(() => {
@@ -448,7 +469,7 @@
 {/snippet}
 
 {#snippet moreItems(DropdownMenu: DropdownMenuModule)}
-  {#if playlist}
+  {#if playlist && online}
     <DropdownMenu.Item onSelect={() => (addTracksOpen = true)}>
       <Plus /> Add tracks…
     </DropdownMenu.Item>
@@ -550,7 +571,7 @@
       bind:this={() => menus[song.id], (m) => (menus[song.id] = m)}
       {song}
       onplay={() => playQueue(displayedSongs, index)}
-      onremove={added.has(song.id) ? () => void removeSong(song) : undefined}
+      onremove={online && added.has(song.id) ? () => void removeSong(song) : undefined}
       triggerProps={isReorderable ? { 'data-drag-ignore': '' } : undefined}
       onCloseAutoFocus={(e) => handleMenuCloseAutoFocus(song.id, e)}
     />
@@ -616,14 +637,15 @@
       largeTitle={false}
       collapseAfter={heroTitleEl}
       back={desktopBack}
-      more={moreItems}
+      more={online ? moreItems : undefined}
     >
       {#snippet actions()}
         <Button
           variant="ghost"
           size="icon"
-          aria-label="Add tracks"
-          title="Add tracks"
+          disabled={!online}
+          aria-label={online ? 'Add tracks' : 'Add tracks — Requires connection'}
+          title={online ? 'Add tracks' : 'Requires connection'}
           onclick={() => (addTracksOpen = true)}
         >
           <Plus />
@@ -709,14 +731,28 @@
             hint={playlist.missingCount > 0
               ? 'None of its tracks are in your library yet. They play here as the wishlist brings them in, or you can add tracks from your library now.'
               : 'Add tracks from your library to play them here.'}
-            action={{ label: 'Add tracks', icon: Plus, onclick: () => (addTracksOpen = true) }}
+            action={{
+              label: 'Add tracks',
+              icon: Plus,
+              disabled: !online,
+              title: online ? undefined : 'Requires connection',
+              ariaLabel: online ? undefined : 'Add tracks — Requires connection',
+              onclick: () => (addTracksOpen = true)
+            }}
           />
         {:else}
           <EmptyState
             icon={ListVideo}
             title="This playlist is empty"
             hint="Add tracks from your library to start building this playlist."
-            action={{ label: 'Add tracks', icon: Plus, onclick: () => (addTracksOpen = true) }}
+            action={{
+              label: 'Add tracks',
+              icon: Plus,
+              disabled: !online,
+              title: online ? undefined : 'Requires connection',
+              ariaLabel: online ? undefined : 'Add tracks — Requires connection',
+              onclick: () => (addTracksOpen = true)
+            }}
           />
         {/if}
       {:else}
@@ -749,14 +785,13 @@
                   variant="ghost"
                   size="sm"
                   data-playlist-sort-trigger=""
-                  aria-label="Sort tracks"
+                  aria-label={formatPlaylistSortAriaLabel(sortKey, sortDir)}
                   class="text-muted-foreground hover:text-foreground h-9 gap-1.5 rounded-full px-3 text-xs font-medium md:h-8"
                 >
                   <ArrowUpDown class="size-3.5 shrink-0" aria-hidden="true" />
                   <span>
-                    {PLAYLIST_SORT_LABELS[sortKey]}{sortKey !== 'custom'
-                      ? ` ${sortDir === 'asc' ? '↑' : '↓'}`
-                      : ''}
+                    {PLAYLIST_SORT_LABELS[sortKey]}{#if sortKey !== 'custom'}
+                      {' '}<span aria-hidden="true">{sortDir === 'asc' ? '↑' : '↓'}</span>{/if}
                   </span>
                 </Button>
               {/snippet}
@@ -797,7 +832,7 @@
           </div>
         </div>
 
-        {#if !canReorder && baseCanReorder && displayedSongs.length > 0}
+        {#if online && !trackView.canReorder && baseCanReorder && displayedSongs.length > 0}
           <div
             data-playlist-reorder-paused=""
             class="text-footnote text-muted-foreground flex flex-wrap items-center justify-between gap-2 px-4 pb-2 md:px-2 md:text-xs"
