@@ -5,7 +5,8 @@
  */
 
 import { createSubscriber } from 'svelte/reactivity';
-import { coverThumbUrl, toPlayerSong, type ApiSong } from '#lib/api-client.ts';
+import { coverThumbUrl, toPlayerSong } from '#lib/media-urls.ts';
+import type { ApiSong } from '#lib/api/songs.ts';
 import { formatOf, transcodedStreamUrl } from '#lib/audio-formats.ts';
 import { DOWNLOAD_QUALITY_STORAGE_KEY, readDownloadQuality } from '#lib/download-quality.ts';
 import {

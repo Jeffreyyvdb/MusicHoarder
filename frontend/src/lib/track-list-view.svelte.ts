@@ -10,7 +10,7 @@ import {
   spotifyAddedTime,
   type ApiSong,
   type SongOriginSource
-} from '#lib/api-client.ts';
+} from '#lib/api/songs.ts';
 import { isBuiltSong } from '#lib/album-sections.ts';
 import {
   filterBySearch,

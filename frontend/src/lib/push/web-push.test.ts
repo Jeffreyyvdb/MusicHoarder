@@ -4,7 +4,7 @@ const fetchPushConfig = vi.fn();
 const savePushSubscription = vi.fn();
 const removePushSubscription = vi.fn();
 
-vi.mock('#lib/api-client.ts', () => ({
+vi.mock('#lib/api/push.ts', () => ({
   fetchPushConfig: (...args: unknown[]) => fetchPushConfig(...args),
   savePushSubscription: (...args: unknown[]) => savePushSubscription(...args),
   removePushSubscription: (...args: unknown[]) => removePushSubscription(...args)

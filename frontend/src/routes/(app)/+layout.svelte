@@ -32,7 +32,8 @@
   import { canTogglePlaybackWithSpace } from '#lib/keyboard.ts';
   import { can, canRequestMusic, isAdmin, isDemo } from '#lib/auth/capabilities.ts';
   import { createSessionWatch, SESSION_DEPENDENCY } from '#lib/auth/session-watch.ts';
-  import { fetchCurrentUser, fetchSettings } from '#lib/api-client.ts';
+  import { fetchCurrentUser } from '#lib/api/auth.ts';
+  import { fetchSettings } from '#lib/api/settings.ts';
   import { shouldAskAboutAutoSync } from '#lib/lyrics/auto-sync-choice.ts';
   import { findModelContext } from '#lib/webmcp/model-context.ts';
   import { setLoopingContext } from '#lib/looping.svelte.ts';

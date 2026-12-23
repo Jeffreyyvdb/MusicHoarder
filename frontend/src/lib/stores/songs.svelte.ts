@@ -11,6 +11,8 @@
 
 import { offlineStore } from './offline.svelte.ts';
 import { untrack } from 'svelte';
+import type { Revalidated } from '#lib/api/core.ts';
+import { openProgressStream, type ProgressSnapshot } from '#lib/api/overview.ts';
 import {
   buildArtistGroups,
   currentGrantors,
@@ -20,16 +22,13 @@ import {
   hydrateAlbums,
   likeSong,
   mapEnrichmentStatus,
-  openProgressStream,
   unlikeSong,
   type AlbumQuery,
   type AlbumSummaryDto,
   type ApiSong,
   type Grantor,
-  type NormalizedEnrichmentStatus,
-  type ProgressSnapshot,
-  type Revalidated
-} from '#lib/api-client.ts';
+  type NormalizedEnrichmentStatus
+} from '#lib/api/songs.ts';
 import { isBuiltSong } from '#lib/album-sections.ts';
 import { isTrackListSong } from '#lib/track-list-view.svelte.ts';
 

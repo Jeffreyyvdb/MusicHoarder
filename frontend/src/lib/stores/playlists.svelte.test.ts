@@ -11,7 +11,7 @@ const api = vi.hoisted(() => ({
   reorderPlaylistSongs: vi.fn(),
   updatePlaylist: vi.fn()
 }));
-vi.mock('#lib/api-client.ts', () => api);
+vi.mock('#lib/api/playlists.ts', () => api);
 
 function makePlaylist(id: number, name: string): LibraryPlaylist {
   return {

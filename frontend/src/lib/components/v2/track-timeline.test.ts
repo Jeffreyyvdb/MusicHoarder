@@ -5,13 +5,16 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 const fetchSongsIfChanged = vi.fn();
 const fetchAlbumsIfChanged = vi.fn();
 
-vi.mock('#lib/api-client.ts', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('#lib/api-client.ts')>()),
+vi.mock('#lib/api/songs.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('#lib/api/songs.ts')>()),
   currentGrantors: () => [],
   fetchAlbums: vi.fn(async () => []),
   fetchAlbumsIfChanged: (...args: unknown[]) => fetchAlbumsIfChanged(...args),
   fetchSongsIfChanged: (...args: unknown[]) => fetchSongsIfChanged(...args),
-  hydrateAlbums: (dtos: unknown[]) => dtos,
+  hydrateAlbums: (dtos: unknown[]) => dtos
+}));
+vi.mock('#lib/api/overview.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('#lib/api/overview.ts')>()),
   openProgressStream: () => () => {}
 }));
 
