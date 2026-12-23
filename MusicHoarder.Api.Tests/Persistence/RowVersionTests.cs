@@ -293,6 +293,9 @@ public class RowVersionTests
         await AssertSame("UPDATE \"Songs\" SET \"Artist\" = 'Aa first' WHERE \"SourcePath\" = '/a/tied.flac'");
         await AssertSame("UPDATE \"Songs\" SET \"DeletedAtUtc\" = now() WHERE \"SourcePath\" = '/y/1.flac'");
         await AssertSame("UPDATE \"Songs\" SET \"DeletedAtUtc\" = NULL WHERE \"SourcePath\" = '/y/1.flac'");
+        writer.Songs.Add(Song("/m/new.flac", "New", "Middle", "Mm middle"));
+        await writer.SaveChangesAsync();
+        await AssertSame("SELECT 1");
         await AssertSame("DELETE FROM \"SongMusicVideos\"");
         await AssertSame("DELETE FROM \"WishlistItems\"");
         await AssertSame("DELETE FROM \"Songs\" WHERE \"SourcePath\" = '/b/tied.flac'");
