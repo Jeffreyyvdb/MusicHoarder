@@ -37,6 +37,7 @@
     KeyRound,
     Loader2,
     Radar,
+    SlidersHorizontal,
     Sparkles,
     TrendingUp,
     Users
@@ -327,7 +328,7 @@
         href={sectionHref('account')}
         onclick={pane ? (e: MouseEvent) => selectPane(e, 'account') : undefined}
         label={displayName}
-        sublabel={demo ? 'Demo account' : 'Account, passkeys and mobile app'}
+        sublabel={demo ? 'Demo account' : 'Account, passkeys and devices'}
         {selected}
         chevron={!pane}
         class={selected ? PANE_SELECTED : undefined}
@@ -344,9 +345,10 @@
     </GroupedList.Section>
   {/if}
 
-  {#if canSee('playback')}
+  {#if canSee('playback') || canSee('preferences')}
     <GroupedList.Section>
       {@render row('playback', CirclePlay)}
+      {@render row('preferences', SlidersHorizontal)}
     </GroupedList.Section>
   {/if}
 
@@ -576,6 +578,18 @@
             >
               {#snippet children(PlaybackSection)}
                 <PlaybackSection />
+              {/snippet}
+            </LazyOverlay>
+          {:else if section === 'preferences'}
+            <LazyOverlay
+              active={true}
+              keepMounted={false}
+              load={() => import('#lib/components/settings/PreferencesSection.svelte')}
+              fallback={loadingSection}
+              error={panelLoadError}
+            >
+              {#snippet children(PreferencesSection)}
+                <PreferencesSection {admin} {demo} {settingsState} />
               {/snippet}
             </LazyOverlay>
           {:else if section === 'sources'}

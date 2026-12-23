@@ -16,6 +16,7 @@ export type SectionId =
   | 'sources'
   | 'account'
   | 'playback'
+  | 'preferences'
   | 'providers'
   | 'output'
   | 'instance'
@@ -33,6 +34,7 @@ export const SECTIONS: readonly Section[] = [
   { id: 'sources', label: 'Sources' },
   { id: 'account', label: 'Account' },
   { id: 'playback', label: 'Playback' },
+  { id: 'preferences', label: 'Preferences' },
   { id: 'providers', label: 'Providers' },
   { id: 'output', label: 'Library output' },
   { id: 'instance', label: 'Keys and integrations' },
@@ -56,13 +58,16 @@ const ADMIN_ONLY: ReadonlySet<SectionId> = new Set(['people', 'instance', 'diagn
  * An admin sees every section. The demo sees all but People, Keys and integrations, and
  * Diagnostics (inviting and sharing are administration, and the keys are the instance's
  * credentials; its view of the rest is read-only). A member gets Settings for their own
- * account and client-side playback preferences (sign-out, passkeys, loudness normalization,
- * streaming quality), since every other section is instance configuration.
+ * account, playback, personal preferences (scrobbling, keyboard shortcuts, notifications),
+ * and public release notes, since every other section is instance configuration.
  */
 export function visibleSections(user: Audience): Section[] {
   if (isAdmin(user)) return [...SECTIONS];
   if (isDemo(user)) return SECTIONS.filter((s) => !ADMIN_ONLY.has(s.id));
-  return SECTIONS.filter((s) => s.id === 'account' || s.id === 'playback');
+  return SECTIONS.filter(
+    (s) =>
+      s.id === 'account' || s.id === 'playback' || s.id === 'preferences' || s.id === 'whats-new'
+  );
 }
 
 /**

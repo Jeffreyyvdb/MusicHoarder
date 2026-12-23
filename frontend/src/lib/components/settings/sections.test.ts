@@ -17,11 +17,12 @@ const member = { role: 'Member', isAdmin: false } as const;
 const at = (path: string) => new URL(path, 'http://x');
 
 describe('visibleSections', () => {
-  it('gives an admin all ten, the demo all but the admin-only three, a member Account and Playback', () => {
+  it('gives an admin all eleven, the demo all but the admin-only three, a member Account, Playback, Preferences, and What’s new', () => {
     expect(visibleSections(admin).map((s) => s.id)).toEqual([
       'sources',
       'account',
       'playback',
+      'preferences',
       'providers',
       'output',
       'instance',
@@ -34,12 +35,18 @@ describe('visibleSections', () => {
       'sources',
       'account',
       'playback',
+      'preferences',
       'providers',
       'output',
       'whats-new',
       'updates'
     ]);
-    expect(visibleSections(member).map((s) => s.id)).toEqual(['account', 'playback']);
+    expect(visibleSections(member).map((s) => s.id)).toEqual([
+      'account',
+      'playback',
+      'preferences',
+      'whats-new'
+    ]);
   });
 });
 
@@ -69,7 +76,14 @@ describe('resolveSettingsView', () => {
   });
 
   it('honours the live deep links at both widths', () => {
-    for (const tab of ['people', 'sources', 'account', 'whats-new', 'updates'] as const) {
+    for (const tab of [
+      'people',
+      'sources',
+      'account',
+      'preferences',
+      'whats-new',
+      'updates'
+    ] as const) {
       for (const compact of [true, false]) {
         expect(resolveSettingsView(at(`/settings?tab=${tab}`), admin, compact)).toEqual({
           section: tab,
@@ -156,7 +170,7 @@ describe('resolveSettingsView', () => {
     ).toBeNull();
   });
 
-  it('shows a member Account and Playback, with root on phone and Account on desktop', () => {
+  it('shows a member Account, Playback, Preferences, and What’s new, with root on phone and Account on desktop', () => {
     expect(resolveSettingsView(at('/settings'), member, true)).toEqual({
       section: null,
       person: null,
@@ -168,16 +182,13 @@ describe('resolveSettingsView', () => {
       redirect: null
     });
     for (const compact of [true, false]) {
-      expect(resolveSettingsView(at('/settings?tab=account'), member, compact)).toEqual({
-        section: 'account',
-        person: null,
-        redirect: null
-      });
-      expect(resolveSettingsView(at('/settings?tab=playback'), member, compact)).toEqual({
-        section: 'playback',
-        person: null,
-        redirect: null
-      });
+      for (const tab of ['account', 'playback', 'preferences', 'whats-new'] as const) {
+        expect(resolveSettingsView(at(`/settings?tab=${tab}`), member, compact)).toEqual({
+          section: tab,
+          person: null,
+          redirect: null
+        });
+      }
     }
     expect(resolveSettingsView(at('/settings?tab=people'), member, true)).toEqual({
       section: null,
