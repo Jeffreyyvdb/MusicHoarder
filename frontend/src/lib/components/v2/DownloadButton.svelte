@@ -2,7 +2,6 @@
   import {
     ArrowDownToLine,
     CircleAlert,
-    CircleCheck,
     RotateCw,
     TriangleAlert,
     Wifi,
@@ -28,6 +27,7 @@
   } from '#lib/download-status.ts';
   import { formatBytesShort } from '#lib/formatters.ts';
   import type { DownloadCollection } from '#lib/native/downloads.ts';
+  import DownloadMark from './DownloadMark.svelte';
   import DownloadSizeSheet from './DownloadSizeSheet.svelte';
   import { offlineStore } from '#lib/stores/offline.svelte.ts';
   import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
@@ -192,7 +192,7 @@
 
 {#if downloadsStore.available && !offlineStore.active && songs.length > 0}
   <Button
-    variant={status.kind === 'ready' ? 'tinted' : 'gray'}
+    variant="gray"
     size="icon-lg"
     class="relative size-11 shrink-0 rounded-full"
     data-download-state={downloadState}
@@ -201,10 +201,10 @@
     onclick={press}
   >
     {#if status.kind === 'ready'}
-      <CircleCheck class="size-5" />
+      <DownloadMark state="ready" class="size-6" />
     {:else if status.kind === 'working' && waitsForWifi}
-      <WifiOff class="text-warning-text size-5" />
-    {:else if status.kind === 'working' && ring}
+      <WifiOff class="text-muted-foreground size-5" />
+    {:else if ring && (status.kind === 'working' || hasFailures)}
       <svg class="size-11 -rotate-90" viewBox="0 0 44 44" aria-hidden="true">
         <circle
           class="text-separator"
@@ -228,44 +228,17 @@
           stroke-dashoffset={ring.dashOffset}
         />
       </svg>
-      <ArrowDownToLine class="text-primary absolute size-[18px]" />
-    {:else if status.kind === 'partial' && hasFailures && ring}
-      <svg class="size-11 -rotate-90" viewBox="0 0 44 44" aria-hidden="true">
-        <circle
-          class="text-separator"
-          cx="22"
-          cy="22"
-          r={DOWNLOAD_RING_RADIUS}
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2.5"
-        />
-        <circle
-          class={topSeverity === 'warning' ? 'text-warning-text' : 'text-destructive-text'}
-          cx="22"
-          cy="22"
-          r={DOWNLOAD_RING_RADIUS}
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2.5"
-          stroke-linecap="round"
-          stroke-dasharray={DOWNLOAD_RING_CIRCUMFERENCE}
-          stroke-dashoffset={ring.dashOffset}
-        />
-      </svg>
-      <ArrowDownToLine
-        class={topSeverity === 'warning'
-          ? 'text-warning-text absolute size-[18px]'
-          : 'text-destructive-text absolute size-[18px]'}
-      />
-      <span
-        aria-hidden="true"
-        class={topSeverity === 'warning'
-          ? 'bg-warning absolute -top-0.5 -right-0.5 flex size-4 items-center justify-center rounded-full text-black shadow-xs'
-          : 'bg-destructive text-destructive-foreground absolute -top-0.5 -right-0.5 flex size-4 items-center justify-center rounded-full shadow-xs'}
-      >
-        <TriangleAlert class="size-2.5" />
-      </span>
+      <ArrowDownToLine class="absolute size-[18px]" />
+      {#if hasFailures}
+        <span
+          aria-hidden="true"
+          class={topSeverity === 'warning'
+            ? 'bg-warning absolute -top-0.5 -right-0.5 flex size-4 items-center justify-center rounded-full text-black shadow-xs'
+            : 'bg-destructive text-destructive-foreground absolute -top-0.5 -right-0.5 flex size-4 items-center justify-center rounded-full shadow-xs'}
+        >
+          <TriangleAlert class="size-2.5" />
+        </span>
+      {/if}
     {:else if status.kind === 'partial'}
       <RotateCw class="size-5" />
     {:else}
