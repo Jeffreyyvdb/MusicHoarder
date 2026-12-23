@@ -3,7 +3,7 @@
  * (which disable SSR) never block initial render or library fetches on `/api/version`. All `(app)`
  * surfaces read this shared snapshot and fall back to `page.data.appVersion` when SSR supplied it.
  */
-import { getVersion } from '#lib/api-client.ts';
+import { getVersion } from '#lib/api/version.ts';
 
 let current = $state<string | null>(null);
 let loaded = $state(false);

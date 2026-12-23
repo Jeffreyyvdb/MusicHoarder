@@ -16,15 +16,21 @@ const apiMocks = vi.hoisted(() => ({
 vi.mock('$app/env', () => ({ browser: true }));
 vi.mock('svelte-sonner', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }));
 
-vi.mock('#lib/api-client.ts', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('#lib/api-client.ts')>()),
+vi.mock('#lib/api/songs.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('#lib/api/songs.ts')>()),
   currentGrantors: () => [],
   fetchAlbums: vi.fn(async () => apiMocks.albums),
   fetchAlbumsIfChanged: (...args: unknown[]) => apiMocks.fetchAlbumsIfChanged(...args),
   fetchSongsIfChanged: (...args: unknown[]) => apiMocks.fetchSongsIfChanged(...args),
-  fetchPlaylists: vi.fn(async () => []),
   likeSong: (...args: unknown[]) => apiMocks.likeSong(...args),
-  unlikeSong: (...args: unknown[]) => apiMocks.unlikeSong(...args),
+  unlikeSong: (...args: unknown[]) => apiMocks.unlikeSong(...args)
+}));
+vi.mock('#lib/api/playlists.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('#lib/api/playlists.ts')>()),
+  fetchPlaylists: vi.fn(async () => [])
+}));
+vi.mock('#lib/api/overview.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('#lib/api/overview.ts')>()),
   openProgressStream: () => () => {}
 }));
 

@@ -1,4 +1,5 @@
-import { getSongCoverUrl, type ApiSong } from '#lib/api-client.ts';
+import { getSongCoverUrl } from '#lib/media-urls.ts';
+import type { ApiSong } from '#lib/api/songs.ts';
 
 /**
  * "Send to…": which song or album the people picker is sending, if any. One sheet for the whole app

@@ -7,7 +7,7 @@
 import { offlineStore } from '#lib/stores/offline.svelte.ts';
 import { formatOf } from '#lib/audio-formats.ts';
 import { API_PREFIX } from '#lib/library-requests.ts';
-import type { ApiSong } from '#lib/api-client.ts';
+import type { ApiSong } from '#lib/api/songs.ts';
 import type { PlayerSong } from '#lib/stores/player.svelte.ts';
 
 const UNKNOWN_ARTIST = 'Unknown Artist';
