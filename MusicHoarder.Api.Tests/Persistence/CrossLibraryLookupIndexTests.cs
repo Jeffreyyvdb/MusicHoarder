@@ -24,8 +24,9 @@ public sealed class CrossLibraryLookupIndexTests
             .Where(w => w.Isrc != null && isrcs.Contains(w.Isrc.Trim().ToUpper().Replace("-", "")))
             .Select(w => w.Id));
 
-        Assert.Contains("IX_Songs_NormalizedIsrc", songs);
-        Assert.Contains("IX_WishlistItems_NormalizedIsrc", requests);
+        // The condition has to be on the index: with another expression Postgres still reads the whole partial index.
+        Assert.Matches(@"IX_Songs_NormalizedIsrc.*\n\s*Index Cond:.*replace", songs);
+        Assert.Matches(@"IX_WishlistItems_NormalizedIsrc.*\n\s*Index Cond:.*replace", requests);
     }
 
     private static async Task<string> PlanAsync(MusicHoarderDbContext db, IQueryable<int> query)
