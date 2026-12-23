@@ -220,9 +220,10 @@ jobs:
           )"
 
           # Required checks that must exist and succeed on this exact commit.
+          # `Detect Swift changes` runs on every PR, so requiring it proves CodeQL has started.
           required_failures="$(
             jq -r '
-              ["ci-gate", "conventional-commit"] as $required
+              ["ci-gate", "conventional-commit", "Detect Swift changes"] as $required
               | (map({(.name): .}) | add // {}) as $by_name
               | $required
               | map(
@@ -259,9 +260,9 @@ jobs:
                 "z3-invariants",
                 "Preflight & validate PR",
                 "Build preview images",
-                "Deploy preview (Dokploy)",
+                "Deploy preview stack",
                 "Verify preview",
-                "Teardown preview",
+                "Tear down preview",
                 "auto-merge"
               ] as $ignored
               | map(select((.name as $n | $ignored | index($n)) == null))
