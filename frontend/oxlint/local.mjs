@@ -528,6 +528,56 @@ const noSilentFetchCatch = {
   }
 };
 
+// Pairing `aria-pressed` with a dynamic `aria-label` causes contradictory screen-reader
+// announcements (WCAG 2.2 SC 4.1.2): e.g. "Pause preview, toggle button, pressed" or
+// "Repeat off, toggle button, not pressed". A toggle button keeps a static accessible name and
+// conveys state through `aria-pressed`; an action or multi-state button omits `aria-pressed` and
+// describes the action/mode in its label.
+export const dynamicAriaLabelWithPressedMessage =
+  'Do not pair `aria-pressed` with a dynamic `aria-label` on a button (WCAG 2.2 SC 4.1.2): keep a static `aria-label` for binary toggle buttons, or omit `aria-pressed` when the label itself describes the action or multi-state mode. If the dynamic label never conflicts with `aria-pressed` (e.g. appending unavailability or sort metadata), disable this line with the reason.';
+
+function propertyKeyName(prop) {
+  if (!prop || prop.type !== 'Property' || prop.computed) return null;
+  if (prop.key.type === 'Literal' && typeof prop.key.value === 'string') return prop.key.value;
+  if (prop.key.type === 'Identifier') return prop.key.name;
+  return null;
+}
+
+function isStaticStringExpr(expr) {
+  if (!expr) return false;
+  if (expr.type === 'Literal') return typeof expr.value === 'string';
+  if (expr.type === 'TemplateLiteral') return expr.expressions.length === 0;
+  return false;
+}
+
+const noDynamicAriaLabelWithPressed = {
+  meta: {
+    type: 'problem',
+    docs: {
+      description: 'Disallow pairing aria-pressed with a dynamic aria-label expression.'
+    },
+    schema: []
+  },
+  create(context) {
+    return {
+      ObjectExpression(node) {
+        let hasPressed = false;
+        let dynamicLabelProp = null;
+        for (const prop of node.properties) {
+          const key = propertyKeyName(prop);
+          if (key === 'aria-pressed') hasPressed = true;
+          else if (key === 'aria-label' && !isStaticStringExpr(prop.value)) {
+            dynamicLabelProp = prop;
+          }
+        }
+        if (hasPressed && dynamicLabelProp) {
+          context.report({ node: dynamicLabelProp, message: dynamicAriaLabelWithPressedMessage });
+        }
+      }
+    };
+  }
+};
+
 const local = {
   meta: { name: 'local' },
   rules: {
@@ -545,6 +595,7 @@ const local = {
     'no-tailwind-v3-utilities': noTailwindV3Utilities,
     'no-audio-session': noAudioSession,
     'no-silent-fetch-catch': noSilentFetchCatch,
+    'no-dynamic-aria-label-with-pressed': noDynamicAriaLabelWithPressed,
     'sideways-scroller': sidewaysScroller
   }
 };

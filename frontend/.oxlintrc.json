@@ -358,6 +358,13 @@
     },
     {
       "files": ["src/**/*.ts", "src/**/*.svelte"],
+      "excludeFiles": ["src/**/*.test.ts"],
+      "rules": {
+        "local/no-dynamic-aria-label-with-pressed": "error"
+      }
+    },
+    {
+      "files": ["src/**/*.ts", "src/**/*.svelte"],
       "excludeFiles": [
         "src/lib/navigation/replace-url.ts",
         "src/lib/stores/tab-memory.svelte.ts",
