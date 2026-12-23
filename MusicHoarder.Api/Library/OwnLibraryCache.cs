@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Sharing;
 
@@ -40,6 +41,8 @@ public sealed class OwnLibraryCache
         public SemaphoreSlim Reading { get; } = new(1, 1);
         public string? Stamp { get; set; }
         public OwnLibrary? Library { get; set; }
+        /// <summary>When the database server that gave <see cref="Library"/> its row versions started.</summary>
+        public DateTime? ServerStartedAtUtc { get; set; }
         public long LastUsed { get; set; }
     }
 
@@ -76,11 +79,17 @@ public sealed class OwnLibraryCache
 
             // The stamp was read before these rows, so it can be older than them and never newer:
             // the next request then reads again, and finds nothing changed.
-            var library = await OwnLibrary.ReadAsync(db, scope.SongsFor(db, self), slot.Library, ct);
+            //
+            // Versions compare only within one run of one database server: a restore to an earlier
+            // point hands the same ones out again for other changes, and cannot happen without a restart.
+            var serverStarted = await ServerStartedAtAsync(db, ct);
+            var previous = slot.ServerStartedAtUtc == serverStarted ? slot.Library : null;
+            var library = await OwnLibrary.ReadAsync(db, scope.SongsFor(db, self), previous, ct);
             lock (_gate)
             {
                 slot.Library = library;
                 slot.Stamp = stamp;
+                slot.ServerStartedAtUtc = serverStarted;
                 Trim(slot);
             }
             return library;
@@ -90,6 +99,11 @@ public sealed class OwnLibraryCache
             slot.Reading.Release();
         }
     }
+
+    private static async Task<DateTime?> ServerStartedAtAsync(MusicHoarderDbContext db, CancellationToken ct) =>
+        db.Database.IsNpgsql()
+            ? await db.Database.SqlQueryRaw<DateTime>("SELECT pg_postmaster_start_time() AS \"Value\"").SingleAsync(ct)
+            : null;
 
     private void Trim(Slot current)
     {

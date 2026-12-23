@@ -41,6 +41,7 @@ public sealed class LibraryConditionalGetFilter : IEndpointFilter
         if (IsHeldByClient(http.Request, etag))
         {
             http.Response.Headers.ETag = etag.ToString();
+            http.Response.Headers.Append(HeaderNames.Vary, HeaderNames.AcceptEncoding);
             return Results.StatusCode(StatusCodes.Status304NotModified);
         }
 

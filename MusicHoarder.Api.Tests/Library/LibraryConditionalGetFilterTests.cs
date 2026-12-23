@@ -261,6 +261,19 @@ public class LibraryConditionalGetFilterTests
         }
     }
 
+    [Fact]
+    public async Task A_not_modified_answer_varies_as_the_list_it_stands_for()
+    {
+        var first = await Run("s1");
+        var http = NewContext("/songs", "", first.Etag, new FakeStamp(() => "s1"));
+        var result = await new LibraryConditionalGetFilter().InvokeAsync(
+            new DefaultEndpointFilterInvocationContext(http), _ => ValueTask.FromResult<object?>(Results.Ok()));
+        await Assert.IsAssignableFrom<IResult>(result).ExecuteAsync(http);
+
+        Assert.Equal(304, http.Response.StatusCode);
+        Assert.Equal("Accept-Encoding", http.Response.Headers.Vary.ToString());
+    }
+
     // ── helpers ─────────────────────────────────────────────────────────────────────────────
 
     private sealed record Call(int Status, string? Etag, bool HandlerRan, string Body, string? ContentType);
