@@ -49,6 +49,7 @@
   import { useSearchStatusAnnouncer } from '#lib/hooks/search-status-announcer.svelte.ts';
   import {
     defaultPlaylistSortDir,
+    formatPlaylistSortAriaLabel,
     isPlaylistSortDir,
     isPlaylistSortKey,
     PLAYLIST_SORT_KEYS,
@@ -784,14 +785,13 @@
                     variant="ghost"
                     size="sm"
                     data-playlist-sort-trigger=""
-                    aria-label="Sort tracks"
+                    aria-label={formatPlaylistSortAriaLabel(sortKey, sortDir)}
                     class="text-muted-foreground hover:text-foreground h-9 gap-1.5 rounded-full px-3 text-xs font-medium md:h-8"
                   >
                     <ArrowUpDown class="size-3.5 shrink-0" aria-hidden="true" />
                     <span>
-                      {PLAYLIST_SORT_LABELS[sortKey]}{sortKey !== 'custom'
-                        ? ` ${sortDir === 'asc' ? '↑' : '↓'}`
-                        : ''}
+                      {PLAYLIST_SORT_LABELS[sortKey]}{#if sortKey !== 'custom'}
+                        {' '}<span aria-hidden="true">{sortDir === 'asc' ? '↑' : '↓'}</span>{/if}
                     </span>
                   </Button>
                 {/snippet}
