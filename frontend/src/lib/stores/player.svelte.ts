@@ -8,9 +8,14 @@ import { isRefusal } from '#lib/refusal.ts';
 import {
   convertedStreamUrl,
   createUnplayableFormats,
+  isTranscodedStreamUrl,
   needsConversion,
+  preferredTranscodeFormat,
+  transcodedStreamUrl,
   type UnplayableFormats
 } from '#lib/audio-formats.ts';
+import { nativePlatform } from '#lib/native/shell.ts';
+import { playbackQualityStore } from '#lib/stores/playback-quality.svelte.ts';
 import {
   createNativeAudio,
   type NativeAudio,
@@ -26,6 +31,8 @@ import {
   type PlaybackSource
 } from '#lib/player-snapshot.ts';
 import { describeDevice } from '#lib/playback-sync/device.ts';
+import { computeTrackGain } from '#lib/audio/replay-gain.ts';
+import { playbackSettingsStore } from '#lib/stores/playback-settings.svelte.ts';
 import { previousAction } from '#lib/player-seek.ts';
 import { shuffleUpcoming, startShuffled, unshuffle } from '#lib/player-shuffle.ts';
 import type { ShuffleScope } from '#lib/shuffle-prefs.ts';
@@ -60,12 +67,20 @@ import {
   watchForWake,
   type WakeGuard
 } from '#lib/wake-guard.ts';
+import { ScrobbleTracker } from '#lib/stores/scrobble-tracker.ts';
 
 export type { PlaybackStatus };
 
+const scrobbleTracker = new ScrobbleTracker();
+
 type PlayerApiClient = Pick<
   typeof import('#lib/api-client.ts'),
-  'ApiError' | 'fetchRadio' | 'reportSongPlayed' | 'resolveCatalogFullSong'
+  | 'ApiError'
+  | 'fetchRadio'
+  | 'reportScrobbleNowPlaying'
+  | 'reportSongPlayed'
+  | 'resolveCatalogFullSong'
+  | 'submitScrobble'
 >;
 type PlayerSongsStore = (typeof import('#lib/stores/songs.svelte.ts'))['songsStore'];
 
@@ -126,6 +141,14 @@ export interface PlayerSong {
    * entries only (see `catalogPlayerSong`, and `isCatalogSong` for what it switches off).
    */
   catalogId?: string;
+  /** ReplayGain 2.0 / Opus R128 track loudness adjustment in dB (-18 LUFS reference). */
+  replayGainTrackGain?: number | null;
+  /** ReplayGain track sample peak (linear amplitude). */
+  replayGainTrackPeak?: number | null;
+  /** ReplayGain 2.0 / Opus R128 album loudness adjustment in dB (-18 LUFS reference). */
+  replayGainAlbumGain?: number | null;
+  /** ReplayGain album sample peak (linear amplitude). */
+  replayGainAlbumPeak?: number | null;
 }
 
 let currentSong = $state<PlayerSong | null>(null);
@@ -138,6 +161,28 @@ let playbackFailed = $state(false);
 let currentTime = $state(0);
 let duration = $state(0);
 let volumeState = $state(1);
+const localPlayListeners = new Set<() => void>();
+const volumeListeners = new Set<(volume: number) => void>();
+
+function notifyLocalPlay() {
+  for (const listener of localPlayListeners) {
+    try {
+      listener();
+    } catch {
+      // A failing listener must not disrupt playback.
+    }
+  }
+}
+
+function notifyVolumeChange(volume: number) {
+  for (const listener of volumeListeners) {
+    try {
+      listener(volume);
+    } catch {
+      // A failing listener must not disrupt volume updates.
+    }
+  }
+}
 /**
  * Playback speed (1 = normal). Pitch is preserved (`preservesPitch`), so
  * slowing a song down keeps it singable — this exists for practising along
@@ -440,7 +485,7 @@ function mediaSession(): MediaSession | null {
 }
 
 function updateMediaMetadata(song: PlayerSong) {
-  const track = nativeTrack(song);
+  const track = nativeTrack(song, queueIndex);
   nativeEl?.setMetadata(track);
   const ms = mediaSession();
   if (!ms) return;
@@ -505,7 +550,18 @@ function refreshActionHandlers() {
 /** How many tracks ahead the device is given: what plays on while the page sleeps. */
 const NATIVE_UPCOMING = 20;
 
-function nativeTrack(song: PlayerSong): NativeTrack {
+function trackGainFor(song: PlayerSong, index: number): number {
+  const previousAlbum = index > 0 ? (queue[index - 1]?.album ?? null) : null;
+  const nextAlbum =
+    index >= 0 && index + 1 < queue.length ? (queue[index + 1]?.album ?? null) : null;
+  return computeTrackGain(
+    song,
+    { shuffleOn, previousAlbum, nextAlbum },
+    playbackSettingsStore.current
+  ).linearGain;
+}
+
+function nativeTrack(song: PlayerSong, index = queueIndex): NativeTrack {
   return {
     url: streamSourceFor(song).url,
     title: song.title,
@@ -514,7 +570,8 @@ function nativeTrack(song: PlayerSong): NativeTrack {
     // Our own cover endpoint is sized to the 512px WebP bucket; external URLs (Spotify CDN) pass
     // through unchanged.
     artwork: coverThumbUrl(song.coverUrl, 512) ?? null,
-    ...(tracksSkips(song) ? { songId: song.id, accountId: skipAccount() ?? undefined } : {})
+    ...(tracksSkips(song) ? { songId: song.id, accountId: skipAccount() ?? undefined } : {}),
+    gain: trackGainFor(song, index)
   };
 }
 
@@ -525,17 +582,21 @@ function syncNativeQueue() {
   untrack(() => {
     native.setCommands(remoteAvailable('next'), remoteAvailable('previous'));
     native.setRepeatMode(repeatMode);
-    const upcoming: PlayerSong[] = [];
+    const upcoming: NativeTrack[] = [];
     if (queueIndex >= 0 && queue.length > 0) {
       if (repeatMode === 'all') {
         for (let offset = 1; offset <= NATIVE_UPCOMING; offset++) {
-          upcoming.push(queue[(queueIndex + offset) % queue.length]);
+          const idx = (queueIndex + offset) % queue.length;
+          upcoming.push(nativeTrack(queue[idx], idx));
         }
       } else {
-        upcoming.push(...queue.slice(queueIndex + 1, queueIndex + 1 + NATIVE_UPCOMING));
+        const end = Math.min(queue.length, queueIndex + 1 + NATIVE_UPCOMING);
+        for (let idx = queueIndex + 1; idx < end; idx++) {
+          upcoming.push(nativeTrack(queue[idx], idx));
+        }
       }
     }
-    native.setUpcoming(upcoming.map(nativeTrack));
+    native.setUpcoming(upcoming);
   });
 }
 
@@ -791,7 +852,15 @@ function reloadSource(el: PlayerAudio, song: PlayerSong) {
   sourceFinished = false;
   sourceHasPlayed = false;
   sourceNeedsReload = false;
-  el.src = sourceIsConverted ? convertedStreamUrl(song.streamUrl) : song.streamUrl;
+  if (sourceIsConverted) {
+    el.src = convertedStreamUrl(song.streamUrl);
+  } else if (isTranscodedStreamUrl(el.src)) {
+    const source = streamSourceFor(song);
+    sourceIsConverted = source.converted;
+    el.src = source.url;
+  } else {
+    el.src = song.streamUrl;
+  }
   el.load();
   // Before metadata arrives this is the start position, as in `fallBackToConverted`.
   if (lastPlayedPosition > 0) el.currentTime = lastPlayedPosition;
@@ -877,15 +946,47 @@ function unplayableFormats(): UnplayableFormats {
   return unplayable;
 }
 
-/** The URL to load for `song` here: the file as it is, unless this browser cannot play it. */
-function streamSourceFor(song: PlayerSong): { url: string; converted: boolean } {
-  if (isCatalogSong(song)) return { url: song.streamUrl, converted: false };
+/** Whether the device keeps this song's file. The downloads store, which imports this one, sets it. */
+let isDownloaded: (songId: number) => boolean = () => false;
+
+/** Throttles repeated cellular transcode fallback warnings within a session. */
+let transcodeFallbackWarned = false;
+
+function typeCheck(): ((type: string) => string) | null {
   const el = audioEl;
-  const canPlayType =
-    el && typeof el.canPlayType === 'function' ? (type: string) => el.canPlayType(type) : null;
-  return needsConversion(song.format, canPlayType, unplayableFormats())
+  return el && typeof el.canPlayType === 'function' ? (type) => el.canPlayType(type) : null;
+}
+
+/** The URL of `song` at full quality: the file as it is, unless this browser cannot play it. */
+function originalSourceFor(song: PlayerSong): { url: string; converted: boolean } {
+  return !isCatalogSong(song) && needsConversion(song.format, typeCheck(), unplayableFormats())
     ? { url: convertedStreamUrl(song.streamUrl), converted: true }
     : { url: song.streamUrl, converted: false };
+}
+
+/**
+ * The URL to load for `song` here: transcoded while a quality cap applies, else the original. A
+ * downloaded song is never capped: the device finds its file by the URL it was downloaded from.
+ */
+function streamSourceFor(song: PlayerSong): { url: string; converted: boolean } {
+  const activeQuality = playbackQualityStore.activeQuality;
+  if (activeQuality !== 'original' && !isCatalogSong(song) && !isDownloaded(song.id)) {
+    const codec = preferredTranscodeFormat({
+      platform: nativePlatform(),
+      userAgent: typeof navigator !== 'undefined' ? (navigator.userAgent ?? '') : '',
+      canPlayType: typeCheck()
+    });
+    return {
+      url: transcodedStreamUrl(
+        song.streamUrl,
+        codec,
+        activeQuality,
+        playbackQualityStore.skipSmallerFiles
+      ),
+      converted: false
+    };
+  }
+  return originalSourceFor(song);
 }
 
 /** Point the element at `song`'s source (see `streamSourceFor`) and start loading it. */
@@ -922,6 +1023,8 @@ function loadSource(el: PlayerAudio, song: PlayerSong) {
  * about the format, and remembering a format wrongly would convert every song in it from then on.
  * So the format is only suspected here, and remembered once the original proves reachable and the
  * decoded stream loads (`confirmSuspectedFormat`).
+ *
+ * A transcoded stream that fails says nothing about the file, so that falls back to the original.
  */
 function fallBackToConverted(): boolean {
   const el = audioEl;
@@ -931,8 +1034,20 @@ function fallBackToConverted(): boolean {
   // A network failure is not the format's fault; converting would not help.
   if (code !== MEDIA_ERR_DECODE && code !== MEDIA_ERR_SRC_NOT_SUPPORTED) return false;
 
+  const wasTranscoded = isTranscodedStreamUrl(el.src);
+  if (wasTranscoded && playbackQualityStore.isCellular && !transcodeFallbackWarned) {
+    transcodeFallbackWarned = true;
+    toast.warning('Streaming original quality', {
+      id: 'transcode-fallback',
+      description:
+        'Transcoding failed, so playback switched to the original file, which uses more mobile data.'
+    });
+  }
+  const fallback = wasTranscoded
+    ? originalSourceFor(song)
+    : { url: convertedStreamUrl(song.streamUrl), converted: true };
   suspectedFormat =
-    song.format && !(duration > 0)
+    !wasTranscoded && song.format && !(duration > 0)
       ? {
           songId: song.id,
           format: song.format,
@@ -943,10 +1058,10 @@ function fallBackToConverted(): boolean {
         }
       : null;
   const position = currentTime;
-  sourceIsConverted = true;
+  sourceIsConverted = fallback.converted;
   sourceHasPlayed = false;
   lastPlayedPosition = position;
-  el.src = convertedStreamUrl(song.streamUrl);
+  el.src = fallback.url;
   el.load();
   if (position > 0) el.currentTime = position;
   if (wantsPlayback) void playElement();
@@ -963,6 +1078,102 @@ function confirmSuspectedFormat() {
   });
 }
 
+// ── Web Audio ReplayGain GainNode ──────────────────────────────────────────
+// Routes the browser's HTMLAudioElement through a GainNode so per-track linear gain (both
+// attenuation and boost with anti-clipping peak limiting) multiplies user volume without
+// modifying source files or server streams. Connected lazily when normalization is enabled; once
+// `createMediaElementSource` binds the singleton `<audio>` element it stays bound for the
+// element's lifetime, so disabling normalization or activating AirPlay falls back to unity
+// `GainNode` gain (`1 * volumeState`) rather than recreating the element mid-track.
+let audioCtx: AudioContext | null = null;
+let gainNode: GainNode | null = null;
+let webAudioElement: PlayerAudio | null = null;
+let webAudioUnavailable = false;
+let airPlayWireless = false;
+
+function ensureWebAudioGain(el: PlayerAudio): GainNode | null {
+  if (nativeEl || webAudioUnavailable || airPlayWireless || typeof window === 'undefined') {
+    return null;
+  }
+  if (gainNode && webAudioElement === el) return gainNode;
+  const AudioContextCtor =
+    window.AudioContext ??
+    (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (typeof AudioContextCtor !== 'function') {
+    webAudioUnavailable = true;
+    return null;
+  }
+  try {
+    const ctx = new AudioContextCtor();
+    if (
+      typeof ctx.createMediaElementSource !== 'function' ||
+      typeof ctx.createGain !== 'function'
+    ) {
+      webAudioUnavailable = true;
+      void ctx.close?.().catch(() => {});
+      return null;
+    }
+    const source = ctx.createMediaElementSource(el as HTMLAudioElement);
+    const gain = ctx.createGain();
+    source.connect(gain);
+    gain.connect(ctx.destination);
+    audioCtx = ctx;
+    gainNode = gain;
+    webAudioElement = el;
+    return gain;
+  } catch {
+    webAudioUnavailable = true;
+    return null;
+  }
+}
+
+function applyCurrentGain() {
+  const nextGain = currentSong && !airPlayWireless ? trackGainFor(currentSong, queueIndex) : 1;
+  const el = audioEl;
+  if (!el) return;
+
+  if (nativeEl) {
+    el.volume = volumeState;
+    return;
+  }
+
+  const effective = Math.max(0, volumeState * nextGain);
+  if (playbackSettingsStore.enabled && !airPlayWireless) {
+    const node = ensureWebAudioGain(el);
+    if (node) {
+      el.volume = 1;
+      node.gain.value = effective;
+      if (audioCtx?.state === 'suspended' && !el.paused) {
+        void audioCtx.resume().catch(() => {});
+      }
+      return;
+    }
+  }
+
+  if (gainNode && webAudioElement === el) {
+    el.volume = 1;
+    gainNode.gain.value = effective;
+    if (audioCtx?.state === 'suspended' && !el.paused) {
+      void audioCtx.resume().catch(() => {});
+    }
+    return;
+  }
+
+  el.volume = Math.max(0, Math.min(1, effective));
+}
+
+function onNormalizationSettingsChanged() {
+  untrack(() => {
+    applyCurrentGain();
+    if (nativeEl && currentSong) {
+      nativeEl.setMetadata(nativeTrack(currentSong, queueIndex));
+      syncNativeQueue();
+    }
+  });
+}
+
+playbackSettingsStore.subscribe(onNormalizationSettingsChanged);
+
 /**
  * Own the audio element imperatively rather than rendering it in a component.
  * A DOM-rendered `<audio>` is subject to Svelte's reconciliation: re-renders
@@ -974,6 +1185,7 @@ function confirmSuspectedFormat() {
 function ensureAudioEl(): PlayerAudio | null {
   if (!browser) return null;
   if (audioEl) return audioEl;
+  ensureQualitySubscription();
 
   const native = createNativeAudio();
   const el: PlayerAudio = native ?? new Audio();
@@ -994,6 +1206,13 @@ function ensureAudioEl(): PlayerAudio | null {
     el.setAttribute('x-webkit-airplay', 'allow');
     el.addEventListener('webkitplaybacktargetavailabilitychanged', (event) => {
       airPlayAvailable = (event as Event & { availability?: string }).availability === 'available';
+    });
+    el.addEventListener('webkitcurrentplaybacktargetiswirelesschanged', () => {
+      airPlayWireless = Boolean(
+        (el as HTMLAudioElement & { webkitCurrentPlaybackTargetIsWireless?: boolean })
+          .webkitCurrentPlaybackTargetIsWireless
+      );
+      applyCurrentGain();
     });
   }
 
@@ -1051,9 +1270,23 @@ function ensureAudioEl(): PlayerAudio | null {
     if (trackRetries > 0 && lastPlayedPosition > retriedFrom + RETRY_BUDGET_RESET_S) {
       trackRetries = 0;
     }
+    if (currentSong && !isCatalogSong(currentSong)) {
+      const qualified = scrobbleTracker.recordProgress(
+        currentSong.id,
+        el.currentTime,
+        el.duration,
+        !el.paused && !el.error
+      );
+      if (qualified) {
+        dispatchScrobble(qualified.songId, qualified.playedAtUtc, qualified.listenedSeconds);
+      }
+    }
   });
   el.addEventListener('playing', () => {
     sourceHasPlayed = true;
+    if (isTranscodedStreamUrl(el.src)) {
+      transcodeFallbackWarned = false;
+    }
     skipsInARow = 0;
     reconnecting = false;
     playbackFailed = false;
@@ -1087,6 +1320,7 @@ function ensureAudioEl(): PlayerAudio | null {
   });
 
   audioEl = el;
+  applyCurrentGain();
   startWakeGuard();
   // Register once on the session-owned element; handlers re-evaluate queue
   // position each time they fire, and refreshActionHandlers() re-runs on load.
@@ -1120,9 +1354,14 @@ function attemptPlay(options: { quietBlock?: boolean } = {}): Promise<PlayOutcom
 
 /** The element half of `attemptPlay`, which leaves a hidden mini player hidden. */
 function playElement(options: { quietBlock?: boolean } = {}): Promise<PlayOutcome> {
+  notifyLocalPlay();
   claimPlaybackAudioSession();
   const el = audioEl;
   if (!el) return Promise.resolve('failed');
+  if (audioCtx && audioCtx.state === 'suspended') {
+    void audioCtx.resume().catch(() => {});
+  }
+  applyCurrentGain();
   playbackFailed = false;
   if (
     wantsPlayback &&
@@ -1169,6 +1408,7 @@ async function loadAndPlay(
 ) {
   if (!ensureAudioEl() || !audioEl) return;
 
+  notifyLocalPlay();
   const gen = ++loadGeneration;
   pendingLoad = { gen, songId: song.id };
 
@@ -1216,6 +1456,7 @@ async function loadAndPlay(
   currentTime = initialTime ?? 0;
   duration = 0;
   updateMediaMetadata(song);
+  applyCurrentGain();
   refreshActionHandlers(); // queue position may have changed (next/prev availability)
   loadSource(audioEl, song);
   if (initialTime !== null) {
@@ -1348,7 +1589,14 @@ function cuePaused(el: PlayerAudio, song: PlayerSong) {
  * and the songs store shows it once the track is under way.
  */
 function reportPlay(song: PlayerSong) {
-  if (isCatalogSong(song) || offlineStore.active) return;
+  if (isCatalogSong(song)) {
+    scrobbleTracker.reset();
+    return;
+  }
+  if (scrobbleTracker.startTrack(song.id, 0)) {
+    dispatchNowPlaying(song.id);
+  }
+  if (offlineStore.active) return;
   if (cachedSongsStore && cachedPlayerApi) {
     cachedSongsStore.notePlayed(song.id);
     void cachedPlayerApi.reportSongPlayed(song.id).catch(() => {});
@@ -1359,6 +1607,18 @@ function reportPlay(song: PlayerSong) {
       songsStore.notePlayed(song.id);
       return api.reportSongPlayed(song.id);
     })
+    .catch(() => {});
+}
+
+function dispatchNowPlaying(songId: number) {
+  void loadPlayerApi()
+    .then((api) => api.reportScrobbleNowPlaying?.(songId))
+    .catch(() => {});
+}
+
+function dispatchScrobble(songId: number, playedAtUtc: string, listenedSeconds: number) {
+  void loadPlayerApi()
+    .then((api) => api.submitScrobble?.(songId, playedAtUtc, listenedSeconds))
     .catch(() => {});
 }
 
@@ -1773,6 +2033,8 @@ function toggleShuffle() {
     shuffleOn = true;
   }
   if (queueSource?.shuffleScope) shufflePrefs.set(queueSource.shuffleScope, shuffleOn);
+  applyCurrentGain();
+  if (nativeEl && currentSong) nativeEl.setMetadata(nativeTrack(currentSong, queueIndex));
   refreshActionHandlers(); // the device's own upcoming tracks follow the new order
   maybePrefetchRadio();
   sync?.changed(); // "up next" is news to a device that picks the session up
@@ -2069,6 +2331,36 @@ function localPause() {
   isPlaying = false;
 }
 
+/**
+ * Pause only this device's local audio element when active, without touching `queue`,
+ * `queueIndex`, `currentSong`, `currentTime`, persistence, or any remote Connect session.
+ */
+function pauseLocal() {
+  if (
+    isPlaying ||
+    wantsPlayback ||
+    reconnecting ||
+    bufferingVisible ||
+    (audioEl !== null && !audioEl.paused)
+  ) {
+    localPause();
+  }
+}
+
+function onLocalPlay(listener: () => void): () => void {
+  localPlayListeners.add(listener);
+  return () => {
+    localPlayListeners.delete(listener);
+  };
+}
+
+function onVolumeChange(listener: (volume: number) => void): () => void {
+  volumeListeners.add(listener);
+  return () => {
+    volumeListeners.delete(listener);
+  };
+}
+
 function resume() {
   const remote = remoteView();
   if (remote) {
@@ -2162,9 +2454,10 @@ function localSeek(time: number) {
 
 function setVolume(vol: number) {
   const clamped = Math.max(0, Math.min(1, vol));
-  if (audioEl) audioEl.volume = clamped;
   volumeState = clamped;
   if (clamped > 0) lastNonZeroVolume = clamped;
+  applyCurrentGain();
+  notifyVolumeChange(clamped);
 }
 
 function setPlaybackRate(rate: number) {
@@ -2598,6 +2891,7 @@ function hydrateStandIns(rows: ReadonlyMap<number, ApiSong>) {
     if (loaded) {
       currentSong = toPlayerSong(loaded, artistOfSong(loaded));
       updateMediaMetadata(currentSong);
+      applyCurrentGain();
     }
   });
 }
@@ -2728,10 +3022,22 @@ export const localPlayback = {
  * shell (the anonymous share page) leave it off — its stream URLs carry a
  * share token and belong to nobody's library.
  */
+let qualityUnsubscribe: (() => void) | null = null;
+
+function ensureQualitySubscription(): void {
+  if (!browser || qualityUnsubscribe) return;
+  playbackQualityStore.init();
+  qualityUnsubscribe = playbackQualityStore.subscribe(() => {
+    transcodeFallbackWarned = false;
+    syncNativeQueue();
+  });
+}
+
 export function initPlayer(userId?: string): void {
   void loadPlayerApi();
   void loadSongsStore();
   ensureAudioEl();
+  ensureQualitySubscription();
   if (!userId || !browser || persistUserId === userId) return;
   persistUserId = userId;
   shufflePrefs.init(userId);
@@ -2742,10 +3048,18 @@ export function initPlayer(userId?: string): void {
 // The song, state and position getters (and the transport above) follow the account's session
 // while it plays elsewhere — see PlayerRemote. Volume, speed and the panel/bar flags stay local.
 export const playerStore = {
-  /** The stream this device plays `song` from: the original, or decoded where it cannot play that. */
+  /** Where to download `song` from: the original, or decoded where this device cannot play that. */
   sourceFor(song: PlayerSong): { url: string; converted: boolean } {
     ensureAudioEl(); // what can be played is the player's to say, so there has to be one
-    return streamSourceFor(song);
+    return originalSourceFor(song);
+  },
+  /** How to tell which songs the device keeps. */
+  setDownloadedCheck(check: (songId: number) => boolean): void {
+    isDownloaded = check;
+  },
+  /** Songs were downloaded or removed, which changes where capped playback gets them from. */
+  downloadsChanged(): void {
+    if (playbackQualityStore.activeQuality !== 'original') syncNativeQueue();
   },
   get playbackSource(): PlaybackSource | null {
     if (remoteView() || !currentSong || queue[queueIndex]?.id !== currentSong.id) return null;
@@ -2901,6 +3215,9 @@ export const playerStore = {
   toggleShuffle,
   cycleRepeat,
   pause,
+  pauseLocal,
+  onLocalPlay,
+  onVolumeChange,
   resume,
   retry,
   togglePlay,

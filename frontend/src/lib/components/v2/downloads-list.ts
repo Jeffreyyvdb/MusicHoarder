@@ -21,8 +21,6 @@ export interface DownloadCollectionRow {
   href: string;
   songCount: number;
   readyCount: number;
-  waitingCount: number;
-  failedCount: number;
   bytes: number;
   album: AlbumSummary | null;
   playlist: LibraryPlaylist | null;
@@ -67,7 +65,7 @@ function hrefForCollection(id: string, kind: DownloadCollectionKind): string {
 }
 
 /**
- * Builds the Settings Downloads per-collection storage list, sorted largest byte usage first.
+ * Builds the Downloads page's per-collection list, sorted largest byte usage first.
  * Uses native per-song `bytes` when present and falls back to `estimateSongBytes` on older iOS
  * builds that omit per-song byte counts.
  */
@@ -91,8 +89,6 @@ export function buildDownloadCollectionRows(
 
     let bytes = 0;
     let readyCount = 0;
-    let waitingCount = 0;
-    let failedCount = 0;
     let firstSong: ApiSong | undefined;
 
     for (const songId of collection.songIds) {
@@ -107,10 +103,6 @@ export function buildDownloadCollectionRows(
         } else if (apiSong) {
           bytes += estimateSongBytes(apiSong);
         }
-      } else if (entry.state === 'waiting') {
-        waitingCount += 1;
-      } else if (entry.state === 'failed') {
-        failedCount += 1;
       }
     }
 
@@ -125,16 +117,13 @@ export function buildDownloadCollectionRows(
     const baseSubtitle =
       kind === 'songs'
         ? `${songCount.toLocaleString()} individual ${songCount === 1 ? 'song' : 'songs'}`
-        : `${kind === 'album' ? 'Album' : kind === 'playlist' ? 'Playlist' : 'Favourites'} · ${formatSongCount(songCount)}`;
+        : `${kind === 'album' ? 'Album' : 'Playlist'} · ${formatSongCount(songCount)}`;
 
-    const detailParts = [
-      waitingCount > 0 &&
-        `${waitingCount.toLocaleString()} ${library.waitsForWifi ? 'waiting for Wi-Fi' : 'on the way'}`,
-      failedCount > 0 && `${failedCount.toLocaleString()} failed`
-    ].filter(Boolean);
-
+    // What is here out of what was asked for: the Downloads page says why the rest is not.
     const subtitle =
-      detailParts.length > 0 ? `${baseSubtitle} · ${detailParts.join(' · ')}` : baseSubtitle;
+      readyCount < songCount
+        ? `${readyCount.toLocaleString()} of ${formatSongCount(songCount)}`
+        : baseSubtitle;
 
     return {
       id: collection.id,
@@ -144,8 +133,6 @@ export function buildDownloadCollectionRows(
       href: hrefForCollection(collection.id, kind),
       songCount,
       readyCount,
-      waitingCount,
-      failedCount,
       bytes,
       album,
       playlist,

@@ -208,6 +208,21 @@ public class IndexService(
             }
         }
 
+        // A song left these files for a better copy of the same recording. They stay on disk for whoever else
+        // plays them, and a song that already has one keeps it; only a new song is not made from them.
+        if (newFilePaths.Count + unsettledNewPaths.Count > 0)
+        {
+            var left = await LeftPathsAsync(cancellationToken);
+            if (left.Count > 0)
+            {
+                bool IsLeft(string file) => left.TryGetValue(file.Replace('\\', '/'), out var size)
+                    && new FileInfo(file) is var info && (!info.Exists || info.Length == size);
+                filesToProcess.RemoveAll(file => newFilePaths.Contains(file) && IsLeft(file));
+                newFilePaths.RemoveWhere(IsLeft);
+                unsettledNewPaths.RemoveWhere(IsLeft);
+            }
+        }
+
         // In hosted storage a content-store file becomes a song only once its asset is saved, which
         // happens in the save that records whose download it is. A file without one is a download that
         // died between moving into the store and that save; indexing it would hand it to the library
@@ -637,6 +652,9 @@ public class IndexService(
             .Select(p => p.Replace('\\', '/'))
             .ToHashSet(StringComparer.Ordinal);
 
+        // Also decided here: a song may have left its file for a better one after this scan listed it.
+        var left = await LeftPathsAsync(ct);
+
         var created = new List<SongMetadata>();
         var revived = new List<SongMetadata>();
         foreach (var metadata in batch)
@@ -644,7 +662,11 @@ public class IndexService(
             if (heldForOthers.Contains(metadata.SourcePath.Replace('\\', '/')))
                 continue;
 
-            if (existingByPath.TryGetValue(metadata.SourcePath, out var existing))
+            var existing = existingByPath.GetValueOrDefault(metadata.SourcePath);
+            if (existing is not { DeletedAtUtc: null } && left.TryGetValue(metadata.SourcePath.Replace('\\', '/'), out var size) && size == metadata.FileSizeBytes)
+                continue;
+
+            if (existing is not null)
             {
                 if (existing.DeletedAtUtc is not null)
                     revived.Add(existing);
@@ -660,6 +682,10 @@ public class IndexService(
                 existing.DurationMs = metadata.DurationMs;
                 existing.Fingerprint = metadata.Fingerprint;
                 existing.Bitrate = metadata.Bitrate;
+                existing.ReplayGainTrackGain = metadata.ReplayGainTrackGain;
+                existing.ReplayGainTrackPeak = metadata.ReplayGainTrackPeak;
+                existing.ReplayGainAlbumGain = metadata.ReplayGainAlbumGain;
+                existing.ReplayGainAlbumPeak = metadata.ReplayGainAlbumPeak;
                 existing.HasCoverArt = metadata.HasCoverArt;
                 existing.IndexedAtUtc = metadata.IndexedAtUtc;
                 // Deliberately NOT overwritten: re-indexing a file whose bytes changed is the same track
@@ -694,6 +720,16 @@ public class IndexService(
         foreach (var song in promotedVideos)
             musicVideoChannel.Enqueue(new MusicVideoWorkItem(song.Id, MusicVideoWorkKind.Align));
     }
+
+    /// <summary>
+    /// Files on disk that no new song is made from (<see cref="AudioAsset.LeftPaths"/>). Few assets have any. With
+    /// their size, so that another file put in the same place does become a song.
+    /// </summary>
+    private async Task<Dictionary<string, long>> LeftPathsAsync(CancellationToken ct) =>
+        (await dbContext.AudioAssets.Where(a => a.LeftPaths != null).Select(a => new { a.LeftPaths, a.SizeBytes }).ToListAsync(ct))
+            .SelectMany(a => a.LeftPaths!.Select(path => (path, a.SizeBytes)))
+            .DistinctBy(left => left.path)
+            .ToDictionary(left => left.path, left => left.SizeBytes, StringComparer.Ordinal);
 
     /// <summary>
     /// Paths of other accounts whose file the scan must not turn into a library owner's song: either a

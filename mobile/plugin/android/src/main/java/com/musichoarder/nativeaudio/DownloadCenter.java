@@ -24,6 +24,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -110,6 +111,11 @@ final class DownloadCenter {
         }
     }
 
+    /**
+     * Server errors per song. Kept here and not in the worker, which starts over after each one: a
+     * song the server can never deliver would otherwise hold up every song after it.
+     */
+    final Map<Integer, Integer> serverRetries = new ConcurrentHashMap<>();
     private final Context context;
     private final File downloadsParent;
     private final ExecutorService io = Executors.newSingleThreadExecutor(r -> {
@@ -125,8 +131,8 @@ final class DownloadCenter {
     @Nullable
     private String indexedOwner;
 
-    private Map<String, File> indexedReadyAudioByUrl = Collections.emptyMap();
-    private Map<String, File> indexedArtByCoverUrl = Collections.emptyMap();
+    private final Map<String, File> indexedReadyAudioByUrl = new HashMap<>();
+    private final Map<String, File> indexedArtByCoverUrl = new HashMap<>();
 
     // Accessed exclusively on `io`.
     @Nullable
@@ -240,6 +246,7 @@ final class DownloadCenter {
                 flushQuietly();
                 generation++;
                 cancelWork();
+                serverRetries.clear();
                 store = new DownloadStore(downloadsParent, owner);
                 flushQuietly();
                 preferences().edit().putString(KEY_OWNER, owner).apply();
@@ -300,6 +307,7 @@ final class DownloadCenter {
             }
             Set<Integer> previousIds = new HashSet<>(store.manifest().songs().keySet());
             try {
+                serverRetries.clear();
                 store.keep(collection, songs, appending);
             } catch (IOException e) {
                 deltaAccumulator.recordFullSync();
@@ -325,7 +333,7 @@ final class DownloadCenter {
         });
     }
 
-    void retryFailed(ResultCallback callback) {
+    void retryFailed(List<DownloadManifest.Song> wanted, ResultCallback callback) {
         io.execute(() -> {
             if (store == null) {
                 DownloadStore.Snapshot snap = makeSnapshot();
@@ -338,7 +346,8 @@ final class DownloadCenter {
                 if (song.state == DownloadManifest.State.FAILED) failedIds.add(song.id);
             }
             try {
-                store.retryFailed(null);
+                serverRetries.clear();
+                store.retryFailed(wanted);
             } catch (IOException e) {
                 deltaAccumulator.recordFullSync();
                 notifyChange();
@@ -488,16 +497,13 @@ final class DownloadCenter {
     WorkItem nextWorkItem(Set<String> skippedArtUrls) {
         return runSyncOnIo(() -> {
             if (store == null) return null;
-            List<DownloadManifest.Song> waiting = store.manifest().waiting();
-            if (!waiting.isEmpty()) {
-                DownloadManifest.Song next = waiting.get(0);
-                return WorkItem.song(generation, store.owner(), next.id, next.url, store.tmpDir());
+            DownloadManifest.Song next = store.manifest().nextWaiting();
+            if (next != null) {
+                return WorkItem.song(generation, store.owner(), next.id, next.address(), store.tmpDir());
             }
-            Set<String> missingArt = store.missingArt();
-            for (String cover : missingArt) {
-                if (!skippedArtUrls.contains(cover)) {
-                    return WorkItem.art(generation, store.owner(), cover, store.tmpDir());
-                }
+            String cover = store.nextMissingArt(skippedArtUrls);
+            if (cover != null) {
+                return WorkItem.art(generation, store.owner(), cover, store.tmpDir());
             }
             return null;
         });
@@ -511,8 +517,9 @@ final class DownloadCenter {
             }
             try {
                 store.take(tempFile, item.songId, item.url);
-                File file = store.localAudio(item.url);
-                if (file != null) insertReadyAudio(file, item.url);
+                DownloadManifest.Song song = store.manifest().song(item.songId);
+                File file = song == null ? null : store.localAudio(song.url);
+                if (file != null) insertReadyAudio(file, song.url);
                 deltaAccumulator.recordSongChanged(item.songId);
                 updateWaitsForWifiFlag();
                 postFilesChanged(false);
@@ -636,7 +643,7 @@ final class DownloadCenter {
     }
 
     private boolean hasPendingWork() {
-        return store != null && (store.manifest().hasWaiting() || !store.missingArt().isEmpty());
+        return store != null && (store.manifest().hasWaiting() || store.hasMissingArt());
     }
 
     private boolean computeWaitsForWifi() {
@@ -671,33 +678,27 @@ final class DownloadCenter {
     private void syncLookupIndex() {
         DownloadStore.LookupIndex index = store == null ? null : store.lookupIndex();
         synchronized (indexLock) {
+            indexedReadyAudioByUrl.clear();
+            indexedArtByCoverUrl.clear();
             if (index == null) {
                 indexedOwner = null;
-                indexedReadyAudioByUrl = Collections.emptyMap();
-                indexedArtByCoverUrl = Collections.emptyMap();
             } else {
                 indexedOwner = index.owner;
-                indexedReadyAudioByUrl = index.readyAudioByUrl;
-                indexedArtByCoverUrl = index.artByCoverUrl;
+                indexedReadyAudioByUrl.putAll(index.readyAudioByUrl);
+                indexedArtByCoverUrl.putAll(index.artByCoverUrl);
             }
         }
     }
 
     private void insertReadyAudio(File file, String url) {
         synchronized (indexLock) {
-            if (!indexedReadyAudioByUrl.containsKey(url)) {
-                Map<String, File> updated = new HashMap<>(indexedReadyAudioByUrl);
-                updated.put(url, file);
-                indexedReadyAudioByUrl = updated;
-            }
+            indexedReadyAudioByUrl.putIfAbsent(url, file);
         }
     }
 
     private void insertArt(File file, String coverUrl) {
         synchronized (indexLock) {
-            Map<String, File> updated = new HashMap<>(indexedArtByCoverUrl);
-            updated.put(coverUrl, file);
-            indexedArtByCoverUrl = updated;
+            indexedArtByCoverUrl.put(coverUrl, file);
         }
     }
 

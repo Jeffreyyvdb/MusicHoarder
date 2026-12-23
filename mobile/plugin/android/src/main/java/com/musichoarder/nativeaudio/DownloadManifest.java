@@ -10,7 +10,9 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.TreeSet;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -85,6 +87,13 @@ final class DownloadManifest {
 
         long bytes;
 
+        /**
+         * Where the file comes from when that is not {@code url}: a smaller, compressed version of
+         * the song. The player still finds it by {@code url}.
+         */
+        @Nullable
+        String source;
+
         Song(
             int id,
             String url,
@@ -96,6 +105,16 @@ final class DownloadManifest {
             String fileExtension
         ) {
             this(id, url, title, artist, album, artwork, duration, safeExtension(fileExtension), State.WAITING, null, 0L);
+        }
+
+        Song from(@Nullable String source) {
+            this.source = source;
+            return this;
+        }
+
+        /** What a transfer asks for, and answers to. */
+        String address() {
+            return source == null ? url : source;
         }
 
         Song(
@@ -125,7 +144,11 @@ final class DownloadManifest {
         }
 
         Song copy() {
-            return new Song(id, url, title, artist, album, artwork, duration, fileExtension, state, failure, bytes);
+            return withExtension(fileExtension);
+        }
+
+        Song withExtension(String extension) {
+            return new Song(id, url, title, artist, album, artwork, duration, extension, state, failure, bytes).from(source);
         }
 
         String fileName() {
@@ -149,6 +172,7 @@ final class DownloadManifest {
             JSONObject obj = new JSONObject();
             obj.put("id", id);
             obj.put("url", url);
+            if (source != null) obj.put("source", source);
             obj.put("title", title);
             obj.put("artist", artist);
             obj.put("album", album);
@@ -178,7 +202,8 @@ final class DownloadManifest {
             State state = State.fromWire(obj.optString("state", "waiting"));
             Failure failure = obj.isNull("failure") ? null : Failure.fromWire(obj.optString("failure", null));
             long bytes = Math.max(0L, obj.optLong("bytes", 0L));
-            return new Song(id, url, title, artist, album, artwork, duration, ext, state, failure, bytes);
+            String source = obj.isNull("source") ? null : obj.optString("source", null);
+            return new Song(id, url, title, artist, album, artwork, duration, ext, state, failure, bytes).from(source);
         }
     }
 
@@ -239,6 +264,7 @@ final class DownloadManifest {
     }
 
     private final Map<Integer, Song> songs = new HashMap<>();
+    private final TreeSet<Integer> waitingSongIds = new TreeSet<>();
     private final List<Collection> collections = new ArrayList<>();
 
     Map<Integer, Song> songs() {
@@ -263,10 +289,14 @@ final class DownloadManifest {
     }
 
     boolean hasWaiting() {
-        for (Song song : songs.values()) {
-            if (song.state == State.WAITING) return true;
-        }
-        return false;
+        return !waitingSongIds.isEmpty();
+    }
+
+    @Nullable
+    Song nextWaiting() {
+        if (waitingSongIds.isEmpty()) return null;
+        Song song = songs.get(waitingSongIds.first());
+        return song == null ? null : song.copy();
     }
 
     List<Song> waiting() {
@@ -281,22 +311,31 @@ final class DownloadManifest {
     /**
      * Keep {@code collection}, holding exactly these songs, or these as well when {@code appending}.
      * Asking again is how a changed playlist is brought up to date and a failed song retried: what
-     * is here already stays. Returns the filenames nothing names any more.
+     * is here already stays, in the quality it was downloaded in. Returns the filenames nothing
+     * names any more.
      */
     List<String> keep(Collection collection, List<Song> wanted, boolean appending) {
         List<String> obsolete = new ArrayList<>();
         for (Song song : wanted) {
             Song held = songs.get(song.id);
-            if (held == null || !held.url.equals(song.url) || !held.fileExtension.equals(song.fileExtension)) {
+            boolean stays = held != null
+                && held.url.equals(song.url)
+                && (Objects.equals(held.source, song.source)
+                    ? held.fileExtension.equals(song.fileExtension)
+                    : held.state == State.READY);
+            if (!stays) {
                 if (held != null) obsolete.add(held.fileName());
-                songs.put(song.id, song.copy());
+                Song copy = song.copy();
+                songs.put(song.id, copy);
+                syncWaiting(copy);
                 continue;
             }
-            Song updated = song.copy();
+            Song updated = song.withExtension(held.fileExtension).from(held.source);
             updated.state = held.state == State.READY ? State.READY : State.WAITING;
             updated.failure = null;
             updated.bytes = held.bytes;
             songs.put(song.id, updated);
+            syncWaiting(updated);
         }
 
         int existingIndex = -1;
@@ -346,27 +385,31 @@ final class DownloadManifest {
 
     void arrived(int id, String url, long bytes) {
         Song song = songs.get(id);
-        if (song == null || !song.url.equals(url)) return;
+        if (song == null || !song.address().equals(url)) return;
         song.state = State.READY;
         song.failure = null;
         song.bytes = Math.max(0L, bytes);
+        waitingSongIds.remove(id);
     }
 
     void failed(int id, String url, Failure failure) {
         Song song = songs.get(id);
-        if (song == null || !song.url.equals(url) || song.state != State.WAITING) return;
+        if (song == null || !song.address().equals(url) || song.state != State.WAITING) return;
         song.state = State.FAILED;
         song.failure = failure;
+        waitingSongIds.remove(id);
     }
 
     int failAllWaiting(Failure failure) {
         int count = 0;
-        for (Song song : songs.values()) {
-            if (song.state != State.WAITING) continue;
+        for (Integer id : waitingSongIds) {
+            Song song = songs.get(id);
+            if (song == null || song.state != State.WAITING) continue;
             song.state = State.FAILED;
             song.failure = failure;
             count++;
         }
+        waitingSongIds.clear();
         return count;
     }
 
@@ -377,6 +420,19 @@ final class DownloadManifest {
         song.state = State.WAITING;
         song.failure = null;
         song.bytes = 0L;
+        waitingSongIds.add(id);
+    }
+
+    /** Ask again for the failed songs among {@code wanted}, as they are asked for now. */
+    void askAgain(List<Song> wanted) {
+        for (Song song : wanted) {
+            Song held = songs.get(song.id);
+            if (held != null && held.state == State.FAILED) {
+                Song copy = song.copy();
+                songs.put(song.id, copy);
+                syncWaiting(copy);
+            }
+        }
     }
 
     /**
@@ -390,9 +446,18 @@ final class DownloadManifest {
             if (onlyReason != null && song.failure != onlyReason) continue;
             song.state = State.WAITING;
             song.failure = null;
+            waitingSongIds.add(song.id);
             reset++;
         }
         return reset;
+    }
+
+    private void syncWaiting(Song song) {
+        if (song.state == State.WAITING) {
+            waitingSongIds.add(song.id);
+        } else {
+            waitingSongIds.remove(song.id);
+        }
     }
 
     private List<String> dropUnnamed() {
@@ -408,7 +473,10 @@ final class DownloadManifest {
                 gone.add(song.fileName());
             }
         }
-        for (Integer id : toRemove) songs.remove(id);
+        for (Integer id : toRemove) {
+            songs.remove(id);
+            waitingSongIds.remove(id);
+        }
         return gone;
     }
 
@@ -434,7 +502,10 @@ final class DownloadManifest {
             if (songsArray != null) {
                 for (int i = 0; i < songsArray.length(); i++) {
                     Song song = Song.fromJson(songsArray.optJSONObject(i));
-                    if (song != null) manifest.songs.put(song.id, song);
+                    if (song != null) {
+                        manifest.songs.put(song.id, song);
+                        manifest.syncWaiting(song);
+                    }
                 }
             }
             JSONArray collectionsArray = root.optJSONArray("collections");

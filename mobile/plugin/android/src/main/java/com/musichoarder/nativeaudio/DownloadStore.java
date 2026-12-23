@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -120,6 +121,7 @@ final class DownloadStore {
     private final Map<String, File> readyAudioByUrl = new HashMap<>();
     private final Map<String, File> artByCoverUrl = new HashMap<>();
     private final Map<String, Integer> namedArtCounts = new HashMap<>();
+    private final Set<String> missingArtUrls = new LinkedHashSet<>();
     private long readyBytes = 0L;
 
     DownloadStore(File parent, String owner) {
@@ -150,7 +152,7 @@ final class DownloadStore {
                 manifest.lost(song.id);
                 reconciled = true;
             } else if (song.state == DownloadManifest.State.WAITING && file.isFile() && file.length() > 0L) {
-                manifest.arrived(song.id, song.url, file.length());
+                manifest.arrived(song.id, song.address(), file.length());
                 reconciled = true;
             }
         }
@@ -201,6 +203,20 @@ final class DownloadStore {
     File localArt(String coverUrl) {
         String name = cachedArtName(coverUrl);
         return presentArtFiles.contains(name) ? new File(artDir, name) : null;
+    }
+
+    boolean hasMissingArt() {
+        return !missingArtUrls.isEmpty();
+    }
+
+    @Nullable
+    String nextMissingArt(@Nullable Set<String> skippedArtUrls) {
+        for (String cover : missingArtUrls) {
+            if (skippedArtUrls == null || !skippedArtUrls.contains(cover)) {
+                return cover;
+            }
+        }
+        return null;
     }
 
     Set<String> missingArt() {
@@ -254,7 +270,7 @@ final class DownloadStore {
     /** Take the file a transfer left at {@code temporary}. Throws when the disk refuses it. */
     void take(File temporary, int songId, String url) throws IOException {
         DownloadManifest.Song song = manifest.song(songId);
-        if (song == null || !song.url.equals(url)) {
+        if (song == null || !song.address().equals(url)) {
             temporary.delete();
             return;
         }
@@ -264,8 +280,8 @@ final class DownloadStore {
         long size = destination.length();
         manifest.arrived(songId, url, size);
         readyBytes += size - previousBytes;
-        if (!readyAudioByUrl.containsKey(url)) {
-            readyAudioByUrl.put(url, destination);
+        if (!readyAudioByUrl.containsKey(song.url)) {
+            readyAudioByUrl.put(song.url, destination);
         }
         markDirty();
     }
@@ -281,11 +297,12 @@ final class DownloadStore {
         move(temporary, destination);
         presentArtFiles.add(name);
         artByCoverUrl.put(coverUrl, destination);
+        missingArtUrls.remove(coverUrl);
     }
 
     void failed(int songId, String url, DownloadManifest.Failure failure) throws IOException {
         DownloadManifest.Song song = manifest.song(songId);
-        if (song == null || !song.url.equals(url) || song.state != DownloadManifest.State.WAITING) return;
+        if (song == null || !song.address().equals(url) || song.state != DownloadManifest.State.WAITING) return;
         manifest.failed(songId, url, failure);
         markDirty();
     }
@@ -302,6 +319,14 @@ final class DownloadStore {
         return count;
     }
 
+    /** {@code wanted} says how some failed songs are asked for now; the others go as they were. */
+    void retryFailed(List<DownloadManifest.Song> wanted) throws IOException {
+        manifest.askAgain(wanted);
+        manifest.retryFailed(null);
+        rebuildIndices();
+        save();
+    }
+
     boolean flushIfNeeded() throws IOException {
         if (!isDirty()) return false;
         save();
@@ -315,6 +340,7 @@ final class DownloadStore {
         readyAudioByUrl.clear();
         artByCoverUrl.clear();
         namedArtCounts.clear();
+        missingArtUrls.clear();
         readyBytes = 0L;
         dirtyMutationCount = 0;
         if (root.exists() && !deleteRecursively(root)) {
@@ -410,6 +436,7 @@ final class DownloadStore {
         readyAudioByUrl.clear();
         artByCoverUrl.clear();
         namedArtCounts.clear();
+        missingArtUrls.clear();
         readyBytes = 0L;
 
         for (DownloadManifest.Song song : manifest.songs().values()) {
@@ -437,6 +464,9 @@ final class DownloadStore {
             String name = cachedArtName(coverUrl);
             if (presentArtFiles.contains(name)) {
                 artByCoverUrl.put(coverUrl, new File(artDir, name));
+                missingArtUrls.remove(coverUrl);
+            } else {
+                missingArtUrls.add(coverUrl);
             }
         }
     }

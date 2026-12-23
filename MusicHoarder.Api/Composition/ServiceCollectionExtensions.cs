@@ -34,6 +34,7 @@ using MusicHoarder.Api.Notifications;
 using MusicHoarder.Api.Quality;
 using MusicHoarder.Api.Quality.Jev;
 using MusicHoarder.Api.Scanner;
+using MusicHoarder.Api.Scrobbling;
 using MusicHoarder.Api.Settings;
 using MusicHoarder.Api.Settings.Instance;
 using MusicHoarder.Api.Snapshots;
@@ -123,6 +124,12 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IValidateOptions<NavidromeOptions>, NavidromeOptionsValidator>();
 
         services
+            .AddOptions<LastFmOptions>()
+            .BindConfiguration(LastFmOptions.SectionName)
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
+        services
             .AddOptions<SpotifyOptions>()
             .BindConfiguration(SpotifyOptions.SectionName);
 
@@ -166,6 +173,7 @@ public static class ServiceCollectionExtensions
         // request's own DbContext, as the caller the request resolved.
         services.AddScoped<ILibraryChangeStamp, LibraryChangeStamp>();
         services.AddSingleton<LibraryListBodyCache>();
+        services.AddSingleton<OwnLibraryCache>();
         // Share-link open/play counter: holds the day's in-memory visitor salt and the per-share cap.
         services.AddSingleton<Sharing.ShareVisitTracker>();
 
@@ -286,6 +294,8 @@ public static class ServiceCollectionExtensions
         // TagLib read (see GetSongCover's fast path).
         services.AddSingleton<ICoverResolutionCache, CoverResolutionCache>();
         services.AddScoped<IArtistImageService, ArtistImageService>();
+        services.AddSingleton<LibraryArtistNameCache>();
+        services.AddScoped<ICallerArtistNames, CallerArtistNames>();
         // Portrait prefetch: the in-memory known-artist set, the request→worker queue, and the
         // worker that drains it (live provider lookups never happen on the HTTP request path).
         services.AddSingleton<IKnownArtistIndex, KnownArtistIndex>();
@@ -307,6 +317,22 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<CachedPcmDecoder>();
         services.AddSingleton<IPcmDecoder>(sp => sp.GetRequiredService<CachedPcmDecoder>());
         services.AddHostedService(sp => sp.GetRequiredService<CachedPcmDecoder>());
+        // Bounded on-disk cache of lossy transcoded streams (?format=aac|opus|mp3&bitrate=...).
+        services.AddSingleton<ITranscodeCacheService>(sp =>
+        {
+            var opts = sp.GetRequiredService<IOptions<MusicEnricherOptions>>();
+            var configured = Environment.GetEnvironmentVariable("Audio__TranscodeCacheDir");
+            var preferred = !string.IsNullOrWhiteSpace(configured)
+                ? configured
+                : !string.IsNullOrWhiteSpace(opts.Value.TranscodeCacheDir)
+                    ? opts.Value.TranscodeCacheDir
+                    : "/data/transcode-cache";
+            var dir = ResolveWritableDirectory(preferred, "transcode-cache");
+            return new TranscodeCacheService(
+                dir.FullName,
+                opts,
+                sp.GetRequiredService<ILogger<TranscodeCacheService>>());
+        });
         services.AddScoped<ILibraryTagWriter, TagLibLibraryTagWriter>();
         services.AddScoped<ILibraryDestinationCleaner, LibraryDestinationCleaner>();
         services.AddScoped<LibraryBuilderService>();
@@ -445,6 +471,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<QualityUpgradeService>();
         services.AddScoped<UpgradeMergeService>();
         services.AddScoped<AutomaticUpgradeSweep>();
+        services.AddScoped<SharedUpgradeSweep>();
         services.AddHostedService<QualityUpgradeBackgroundService>();
 
         // Instance sync (receive side): ingest applies pushed tracks; the endpoint filter is the
@@ -473,6 +500,16 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<INavidromeLikeEnqueuer, NavidromeLikeEnqueuer>();
         services.AddScoped<NavidromeLikeReconciler>();
         services.AddHostedService<NavidromeLikeSyncBackgroundService>();
+
+        // Per-user Last.fm and ListenBrainz scrobbling with durable PostgreSQL outbox.
+        services.AddSingleton<ILastFmScrobbleClient>(sp => new LastFmScrobbleClient(
+            SingletonHttpClientFactory.Create(timeout: TimeSpan.FromSeconds(15)),
+            sp.GetRequiredService<IOptionsMonitor<LastFmOptions>>()));
+        services.AddSingleton<IListenBrainzScrobbleClient>(_ => new ListenBrainzScrobbleClient(
+            SingletonHttpClientFactory.Create(timeout: TimeSpan.FromSeconds(15), allowAutoRedirect: false)));
+        services.AddSingleton<ScrobbleWakeSignal>();
+        services.AddScoped<ScrobbleOutboxProcessor>();
+        services.AddHostedService<ScrobbleDeliveryBackgroundService>();
 
         // Multi-provider canonical album tracklists (full-album view, missing tracks greyed out).
         services.AddSingleton<IAlbumTracklistProvider, MusicBrainzAlbumTracklistProvider>();
@@ -586,11 +623,14 @@ public static class ServiceCollectionExtensions
             return new JuiceWrldTrackerService(httpClient, options, logger);
         });
 
+        // Allow for search results, JSON escaping and Genius HTML while bounding buffered replies.
+        const long maxLyricsResponseBytes = 8 * 1024 * 1024;
         services.AddSingleton<ILrcLibService>(sp =>
         {
             var httpClient = SingletonHttpClientFactory.Create(
                 baseAddress: new Uri("https://lrclib.net/"),
                 userAgent: "MusicHoarder/1.0 (https://github.com/Jeffreyyvdb/MusicHoarder)");
+            httpClient.MaxResponseContentBufferSize = maxLyricsResponseBytes;
             var logger = sp.GetRequiredService<ILogger<LrcLibService>>();
             return new LrcLibService(httpClient, logger);
         });
@@ -602,6 +642,7 @@ public static class ServiceCollectionExtensions
                 timeout: TimeSpan.FromSeconds(15),
                 baseAddress: new Uri("https://genius.com/"),
                 userAgent: "MusicHoarder/1.0 (+https://github.com/Jeffreyyvdb/MusicHoarder)");
+            httpClient.MaxResponseContentBufferSize = maxLyricsResponseBytes;
             return new GeniusLyricsService(
                 httpClient,
                 sp.GetRequiredService<IOptions<MusicEnricherOptions>>(),
@@ -615,6 +656,7 @@ public static class ServiceCollectionExtensions
                 timeout: TimeSpan.FromSeconds(20),
                 baseAddress: new Uri("https://lyrics.paxsenix.org/"),
                 userAgent: "MusicHoarder/1.0 (+https://github.com/Jeffreyyvdb/MusicHoarder)");
+            httpClient.MaxResponseContentBufferSize = maxLyricsResponseBytes;
             return new AppleMusicLyricsService(
                 httpClient,
                 sp.GetRequiredService<IAppleMusicCatalogService>(),

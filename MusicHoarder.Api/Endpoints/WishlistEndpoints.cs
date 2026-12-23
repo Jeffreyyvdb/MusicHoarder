@@ -5,7 +5,10 @@ using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Auth.EndpointFilters;
 using MusicHoarder.Api.Download;
+using MusicHoarder.Api.Download.Cookies;
+using MusicHoarder.Api.Import;
 using MusicHoarder.Api.Jobs;
+using MusicHoarder.Api.Metadata;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Sharing;
@@ -81,7 +84,7 @@ public static class WishlistEndpoints
                     query = query.Where(w => w.Status == s);
 
                 var total = await query.CountAsync(ct);
-                var items = await query
+                var rawItems = await query
                     // Origin first, mirroring the downloader's claim order — and because album-fill rows
                     // carry a null SpotifyAddedAtUtc, which Postgres sorts NULLS FIRST on DESC and would
                     // otherwise float them to the top of the list.
@@ -91,7 +94,8 @@ public static class WishlistEndpoints
                     .ThenByDescending(w => w.Id)
                     .Skip(skip)
                     .Take(take)
-                    .Select(w => new WishlistItemDto(
+                    .Select(w => new
+                    {
                         w.Id,
                         w.SpotifyTrackId,
                         w.DeezerTrackId,
@@ -102,7 +106,7 @@ public static class WishlistEndpoints
                         w.DurationMs,
                         w.AlbumArt,
                         w.SpotifyAddedAtUtc,
-                        w.Status.ToString(),
+                        Status = w.Status.ToString(),
                         w.DownloadProvider,
                         w.DownloadedFilePath,
                         w.DownloadedSongId,
@@ -110,12 +114,44 @@ public static class WishlistEndpoints
                         w.LastError,
                         w.NextAttemptAtUtc,
                         w.FallbackFromProvider,
-                        w.DownloadedSong != null ? w.DownloadedSong.EnrichmentStatus.ToString() : null,
-                        w.DownloadedSong != null ? w.DownloadedSong.LibraryBuildStatus.ToString() : null,
+                        LibraryEnrichmentStatus = w.DownloadedSong != null ? w.DownloadedSong.EnrichmentStatus.ToString() : null,
+                        LibraryBuildStatus = w.DownloadedSong != null ? w.DownloadedSong.LibraryBuildStatus.ToString() : null,
                         w.CreatedAtUtc,
                         w.UpdatedAtUtc,
-                        w.Origin.ToString()))
+                        Origin = w.Origin.ToString(),
+                        w.ProviderAttemptsJson,
+                    })
                     .ToListAsync(ct);
+
+                var items = rawItems.ConvertAll(w =>
+                {
+                    var attempts = WishlistItem.ParseProviderAttempts(w.ProviderAttemptsJson);
+                    return new WishlistItemDto(
+                        w.Id,
+                        w.SpotifyTrackId,
+                        w.DeezerTrackId,
+                        w.Title,
+                        w.Artist,
+                        w.Album,
+                        w.Isrc,
+                        w.DurationMs,
+                        w.AlbumArt,
+                        w.SpotifyAddedAtUtc,
+                        w.Status,
+                        w.DownloadProvider,
+                        w.DownloadedFilePath,
+                        w.DownloadedSongId,
+                        w.AttemptCount,
+                        w.LastError,
+                        w.NextAttemptAtUtc,
+                        w.FallbackFromProvider,
+                        w.LibraryEnrichmentStatus,
+                        w.LibraryBuildStatus,
+                        w.CreatedAtUtc,
+                        w.UpdatedAtUtc,
+                        w.Origin,
+                        attempts.Count > 0 ? attempts : null);
+                });
 
                 if (!HostDetails.VisibleTo(currentUser.User))
                     items = items.ConvertAll(item => item.WithoutHostDetails());
@@ -282,6 +318,10 @@ public static class WishlistEndpoints
 
                     return Results.Json(new { sourceId, queued = true }, statusCode: StatusCodes.Status202Accepted);
                 }
+                catch (SourceQuotaExceededException ex)
+                {
+                    return MemberQuotas.SourceRefusal(ex.Room);
+                }
                 catch (InvalidOperationException ex)
                 {
                     return Results.BadRequest(new { message = ex.Message });
@@ -334,9 +374,14 @@ public static class WishlistEndpoints
             .WithSummary("Remove a wishlist source (keeps already-acquired items).")
             .RequireMusicRequest();
 
-        group.MapPost("/items/{id:int}/retry", RetryItem)
+        group.MapGet("/items/{id:int}/candidates", GetItemCandidates)
+            .WithName("GetWishlistItemCandidates")
+            .WithSummary("Search selectable download candidates for a wishlist item (capped to YtDlpSearch.ResultCount with a 15-second timeout).")
+            .RequireCapability(Capability.DownloadMusic);
+
+        group.MapPost("/items/{id:int}/retry", RetryItemEndpoint)
             .WithName("RetryWishlistItem")
-            .WithSummary("Reset a wishlist item to Pending so the download worker retries it.")
+            .WithSummary("Reset a wishlist item to Pending so the download worker retries it, optionally with a sourceUrl or provider override.")
             .RequireMusicRequest();
 
         group.MapPost("/items/retry-failed", RetryFailed)
@@ -413,8 +458,115 @@ public static class WishlistEndpoints
         return app;
     }
 
+    internal static readonly TimeSpan CandidateSearchTimeout = TimeSpan.FromSeconds(15);
+
+    internal static async Task<IResult> GetItemCandidates(
+        int id,
+        string? q,
+        MusicHoarderDbContext db,
+        ICurrentUserAccessor currentUser,
+        IYtDlpCookieJar cookieJar,
+        IOptions<MusicEnricherOptions> options,
+        CancellationToken ct)
+    {
+        var item = await db.WishlistItems.AsNoTracking().FirstOrDefaultAsync(w => w.Id == id, ct);
+        if (item is null)
+            return Results.NotFound(new { message = $"Wishlist item {id} not found." });
+
+        var opts = options.Value;
+        var forLibraryOwner = LibraryOwner.Owns(currentUser.UserId);
+        var req = new DownloadRequest(
+            item.Artist, item.Title, item.Album, item.Isrc, item.DurationMs,
+            opts.DownloadDirectory ?? string.Empty,
+            item.SpotifyTrackId, item.SourceUrl, IsLibraryOwner: forLibraryOwner);
+
+        var queryText = !string.IsNullOrWhiteSpace(q)
+            ? q.Trim()
+            : string.IsNullOrWhiteSpace(item.Artist)
+                ? item.Title.Trim()
+                : $"{item.Artist} {item.Title}".Trim();
+
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeoutCts.CancelAfter(CandidateSearchTimeout);
+
+        await using var cookies = forLibraryOwner ? await cookieJar.AcquireAsync(timeoutCts.Token) : null;
+        try
+        {
+            var outcome = await YtDlpSearch.RunAsync(
+                opts,
+                req,
+                cookies?.Path,
+                timeoutCts.Token,
+                anonymous: !forLibraryOwner,
+                queryOverride: string.IsNullOrWhiteSpace(q) ? null : q.Trim());
+
+            var candidates = outcome.Candidates
+                .Take(YtDlpSearch.ResultCount)
+                .Select(c => new WishlistCandidateDto(
+                    c.Id,
+                    c.Title,
+                    c.Channel,
+                    c.DurationSeconds is { } d && d > 0 ? (int)Math.Round(d) : null,
+                    c.ThumbnailUrl,
+                    ImportUrlParser.YouTubeWatchUrl(c.Id),
+                    CleanEditLabel.IsUnrequestedCleanEdit(c.Title, item.Artist, item.Title)))
+                .ToList();
+
+            string? error = null;
+            if (candidates.Count == 0 && outcome.Status == YtDlpSearchStatus.Failed)
+            {
+                error = HostDetails.VisibleTo(currentUser.User)
+                    ? YtDlpErrors.Describe(outcome.ExitCode, outcome.Stderr)
+                    : MemberRequests.CategorizeError(outcome.Stderr, nameof(WishlistItemStatus.Failed));
+            }
+
+            return Results.Ok(new WishlistCandidatesResponse(queryText, candidates, error));
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return Results.Json(
+                new { message = "Candidate search timed out after 15 seconds. Try a more specific search query." },
+                statusCode: StatusCodes.Status504GatewayTimeout);
+        }
+    }
+
+    private static async Task<IResult> RetryItemEndpoint(
+        int id,
+        HttpRequest request,
+        MusicHoarderDbContext db,
+        ICurrentUserAccessor currentUser,
+        JobManager jobManager,
+        IOptions<MusicEnricherOptions> options,
+        CancellationToken ct)
+    {
+        RetryWishlistItemRequest? body = null;
+        if (request.HasJsonContentType() && request.ContentLength != 0)
+        {
+            try
+            {
+                body = await request.ReadFromJsonAsync<RetryWishlistItemRequest>(ct);
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                return Results.BadRequest(new { message = "Invalid JSON request body." });
+            }
+        }
+
+        return await RetryItem(id, body, db, currentUser, jobManager, options, ct);
+    }
+
+    internal static Task<IResult> RetryItem(
+        int id,
+        MusicHoarderDbContext db,
+        ICurrentUserAccessor currentUser,
+        JobManager jobManager,
+        IOptions<MusicEnricherOptions> options,
+        CancellationToken ct) =>
+        RetryItem(id, null, db, currentUser, jobManager, options, ct);
+
     internal static async Task<IResult> RetryItem(
         int id,
+        RetryWishlistItemRequest? body,
         MusicHoarderDbContext db,
         ICurrentUserAccessor currentUser,
         JobManager jobManager,
@@ -424,6 +576,25 @@ public static class WishlistEndpoints
         var item = await db.WishlistItems.FirstOrDefaultAsync(w => w.Id == id, ct);
         if (item is null)
             return Results.NotFound(new { message = $"Wishlist item {id} not found." });
+
+        string? validatedSourceUrl = null;
+        string? validatedYouTubeId = null;
+        if (!string.IsNullOrWhiteSpace(body?.SourceUrl))
+        {
+            var rawUrl = body.SourceUrl.Trim();
+            if (!ImportUrlParser.TryParse(rawUrl, out var kind, out var videoId) || kind != ImportUrlKind.YouTube)
+                return Results.BadRequest(new { message = "sourceUrl must be a valid YouTube video URL." });
+            validatedSourceUrl = ImportUrlParser.YouTubeWatchUrl(videoId);
+            validatedYouTubeId = videoId;
+        }
+
+        string? validatedProvider = null;
+        if (!string.IsNullOrWhiteSpace(body?.Provider))
+        {
+            validatedProvider = body.Provider.Trim();
+            if (validatedProvider.Length > 64)
+                return Results.BadRequest(new { message = "provider name is too long." });
+        }
 
         // Another account's download runs outside the claim lock, and its row must stay Downloading
         // until it is done: a requeue would let the request be removed while it runs. Under the lock
@@ -449,9 +620,34 @@ public static class WishlistEndpoints
         }
 
         item.Requeue(DateTime.UtcNow);
+        if (validatedSourceUrl is not null)
+        {
+            item.SourceUrl = validatedSourceUrl;
+            // One request per video and account (unique index), so another request for it keeps the id.
+            if (item.YouTubeVideoId is null
+                && !await db.WishlistItems.AnyAsync(w => w.Id != item.Id && w.YouTubeVideoId == validatedYouTubeId, ct))
+                item.YouTubeVideoId = validatedYouTubeId;
+            // A picked YouTube URL should be fetched via yt-dlp first unless the caller named another provider.
+            item.PreferredDownloadProvider = validatedProvider ?? "yt-dlp";
+        }
+        else if (validatedProvider is not null)
+        {
+            item.PreferredDownloadProvider = validatedProvider;
+        }
+
         await db.SaveChangesAsync(ct);
-        WakeForOthers(jobManager, currentUser, requeued: 1);
-        return Results.Ok(new { item.Id, status = item.Status.ToString() });
+        if (validatedSourceUrl is not null || validatedProvider is not null)
+            jobManager.WakeDownloads();
+        else
+            WakeForOthers(jobManager, currentUser, requeued: 1);
+
+        return Results.Ok(new
+        {
+            item.Id,
+            status = item.Status.ToString(),
+            sourceUrl = item.SourceUrl,
+            provider = item.PreferredDownloadProvider,
+        });
     }
 
     internal const string ItemDownloadingCode = "wishlist_item_downloading";
@@ -496,6 +692,8 @@ public static class WishlistEndpoints
             .ExecuteUpdateAsync(s => s
                 .SetProperty(w => w.Status, WishlistItemStatus.Pending)
                 .SetProperty(w => w.LastError, (string?)null)
+                .SetProperty(w => w.ProviderAttemptsJson, (string?)null)
+                .SetProperty(w => w.PreferredDownloadProvider, (string?)null)
                 .SetProperty(w => w.AttemptCount, 0)
                 .SetProperty(w => w.NextAttemptAtUtc, (DateTime?)null)
                 .SetProperty(w => w.UpdatedAtUtc, now), ct);
@@ -549,23 +747,43 @@ public sealed record WishlistItemDto(
     string? LibraryBuildStatus,
     DateTime CreatedAtUtc,
     DateTime UpdatedAtUtc,
-    string Origin)
+    string Origin,
+    IReadOnlyList<WishlistProviderAttempt>? ProviderAttempts = null)
 {
     /// <summary>
     /// The row for a caller who may not see the host (<see cref="HostDetails"/>): no file path, no provider
-    /// (a song reused from a stored file has none, which would tell that another library has it), and a plain
-    /// sentence where the provider or yt-dlp wrote its own error text.
+    /// (a song reused from a stored file has none, which would tell that another library has it), no raw
+    /// stderr, and a safe categorized failure reason.
     /// </summary>
     public WishlistItemDto WithoutHostDetails() => this with
     {
-        DownloadedFilePath = null,
         DownloadProvider = null,
+        DownloadedFilePath = null,
         FallbackFromProvider = null,
-        LastError = LastError is null
+        LastError = LastError is null && (ProviderAttempts is null || ProviderAttempts.Count == 0)
             ? null
-            : Status == nameof(WishlistItemStatus.NotFound) ? MemberRequests.NothingFound : MemberRequests.DownloadFailed,
+            : MemberRequests.CategorizeError(LastError, Status, ProviderAttempts),
+        ProviderAttempts = null,
     };
 }
+
+public sealed record RetryWishlistItemRequest(
+    string? SourceUrl = null,
+    string? Provider = null);
+
+public sealed record WishlistCandidateDto(
+    string VideoId,
+    string Title,
+    string Channel,
+    int? DurationSeconds,
+    string? ThumbnailUrl,
+    string Url,
+    bool IsCleanEdit = false);
+
+public sealed record WishlistCandidatesResponse(
+    string Query,
+    IReadOnlyList<WishlistCandidateDto> Candidates,
+    string? Error = null);
 
 public sealed record WishlistItemsResponse(
     int Total,

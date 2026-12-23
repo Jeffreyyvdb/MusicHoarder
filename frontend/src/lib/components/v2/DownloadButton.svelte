@@ -2,7 +2,6 @@
   import {
     ArrowDownToLine,
     CircleAlert,
-    CircleCheck,
     RotateCw,
     TriangleAlert,
     Wifi,
@@ -20,10 +19,16 @@
     DOWNLOAD_RING_RADIUS,
     downloadRingMetrics,
     formatSongCount,
+    needsSizeCheck,
+    planDownload,
+    readyBytesOf,
+    type DownloadPlan,
     summarizeCollectionFailures
   } from '#lib/download-status.ts';
   import { formatBytesShort } from '#lib/formatters.ts';
   import type { DownloadCollection } from '#lib/native/downloads.ts';
+  import DownloadMark from './DownloadMark.svelte';
+  import DownloadSizeSheet from './DownloadSizeSheet.svelte';
   import { offlineStore } from '#lib/stores/offline.svelte.ts';
   import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
 
@@ -47,7 +52,7 @@
       ? downloadRingMetrics(status.ready, status.total)
       : null
   );
-  const estimatedBytes = $derived(downloadsStore.sizeOf(songs));
+  const readyBytes = $derived(readyBytesOf(songs, downloadsStore.library));
 
   const downloadState = $derived.by(() => {
     if (status.kind === 'ready') return 'ready';
@@ -80,9 +85,7 @@
   const sheetDescription = $derived.by(() => {
     if (status.kind !== 'working' && status.kind !== 'partial') return undefined;
     const progressText = `${status.ready} of ${formatSongCount(status.total)} downloaded`;
-    return estimatedBytes > 0
-      ? `${progressText} · ${formatBytesShort(estimatedBytes)}`
-      : progressText;
+    return readyBytes > 0 ? `${progressText} · ${formatBytesShort(readyBytes)}` : progressText;
   });
 
   let statusOpen = $state(false);
@@ -104,7 +107,29 @@
     }
   }
 
-  async function keepCollection(retrying: boolean) {
+  /** The list as it was when the user asked for it: what the sheet shows is what is downloaded. */
+  type Asked = { collection: DownloadCollection; songs: readonly ApiSong[]; retrying: boolean };
+  let sizeCheck = $state.raw<{ asked: Asked; plan: DownloadPlan; freeBytes: number | null }>();
+  let sizeOpen = $state(false);
+  let checkingSize = false;
+
+  /** Downloads what is missing, after showing its size when that is a lot. */
+  async function startDownload(retrying: boolean) {
+    if (checkingSize) return;
+    checkingSize = true;
+    const asked: Asked = { collection, songs: [...songs], retrying };
+    // First: right after launch this is also what makes the picked quality count.
+    const freeBytes = await downloadsStore.freeBytes().finally(() => (checkingSize = false));
+    const plan = planDownload(asked.songs, downloadsStore.library, downloadsStore.sizeOf);
+    if (needsSizeCheck(plan.bytes, freeBytes)) {
+      sizeCheck = { asked, plan, freeBytes };
+      sizeOpen = true;
+      return;
+    }
+    await keepCollection(asked, plan.bytes);
+  }
+
+  async function keepCollection({ collection, songs, retrying }: Asked, bytes: number) {
     if (keeping) return;
     keeping = true;
     try {
@@ -120,7 +145,7 @@
         toast(waitingForWifi ? `Queued ${collection.title}` : `Downloading ${collection.title}`, {
           description: waitingForWifi
             ? 'Waiting for Wi-Fi to download.'
-            : `${formatBytesShort(estimatedBytes)}, over Wi-Fi only.`
+            : `${formatBytesShort(bytes)}, over Wi-Fi only.`
         });
       }
     } catch {
@@ -139,13 +164,13 @@
       statusOpen = true;
       return;
     }
-    void keepCollection(false);
+    void startDownload(false);
   }
 
   function retryCollection() {
     const retrying = hasFailures;
     statusOpen = false;
-    void keepCollection(retrying);
+    void startDownload(retrying);
   }
 
   function removeCollection() {
@@ -167,7 +192,7 @@
 
 {#if downloadsStore.available && !offlineStore.active && songs.length > 0}
   <Button
-    variant={status.kind === 'ready' ? 'tinted' : 'gray'}
+    variant="gray"
     size="icon-lg"
     class="relative size-11 shrink-0 rounded-full"
     data-download-state={downloadState}
@@ -176,10 +201,10 @@
     onclick={press}
   >
     {#if status.kind === 'ready'}
-      <CircleCheck class="size-5" />
+      <DownloadMark state="ready" class="size-6" />
     {:else if status.kind === 'working' && waitsForWifi}
-      <WifiOff class="text-warning-text size-5" />
-    {:else if status.kind === 'working' && ring}
+      <WifiOff class="text-muted-foreground size-5" />
+    {:else if ring && (status.kind === 'working' || hasFailures)}
       <svg class="size-11 -rotate-90" viewBox="0 0 44 44" aria-hidden="true">
         <circle
           class="text-separator"
@@ -203,44 +228,17 @@
           stroke-dashoffset={ring.dashOffset}
         />
       </svg>
-      <ArrowDownToLine class="text-primary absolute size-[18px]" />
-    {:else if status.kind === 'partial' && hasFailures && ring}
-      <svg class="size-11 -rotate-90" viewBox="0 0 44 44" aria-hidden="true">
-        <circle
-          class="text-separator"
-          cx="22"
-          cy="22"
-          r={DOWNLOAD_RING_RADIUS}
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2.5"
-        />
-        <circle
-          class={topSeverity === 'warning' ? 'text-warning-text' : 'text-destructive-text'}
-          cx="22"
-          cy="22"
-          r={DOWNLOAD_RING_RADIUS}
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2.5"
-          stroke-linecap="round"
-          stroke-dasharray={DOWNLOAD_RING_CIRCUMFERENCE}
-          stroke-dashoffset={ring.dashOffset}
-        />
-      </svg>
-      <ArrowDownToLine
-        class={topSeverity === 'warning'
-          ? 'text-warning-text absolute size-[18px]'
-          : 'text-destructive-text absolute size-[18px]'}
-      />
-      <span
-        aria-hidden="true"
-        class={topSeverity === 'warning'
-          ? 'bg-warning absolute -top-0.5 -right-0.5 flex size-4 items-center justify-center rounded-full text-black shadow-xs'
-          : 'bg-destructive text-destructive-foreground absolute -top-0.5 -right-0.5 flex size-4 items-center justify-center rounded-full shadow-xs'}
-      >
-        <TriangleAlert class="size-2.5" />
-      </span>
+      <ArrowDownToLine class="absolute size-[18px]" />
+      {#if hasFailures}
+        <span
+          aria-hidden="true"
+          class={topSeverity === 'warning'
+            ? 'bg-warning absolute -top-0.5 -right-0.5 flex size-4 items-center justify-center rounded-full text-black shadow-xs'
+            : 'bg-destructive text-destructive-foreground absolute -top-0.5 -right-0.5 flex size-4 items-center justify-center rounded-full shadow-xs'}
+        >
+          <TriangleAlert class="size-2.5" />
+        </span>
+      {/if}
     {:else if status.kind === 'partial'}
       <RotateCw class="size-5" />
     {:else}
@@ -394,6 +392,17 @@
       </div>
     </div>
   </BottomSheet.Root>
+
+  {#if sizeCheck}
+    {@const { asked, plan, freeBytes } = sizeCheck}
+    <DownloadSizeSheet
+      bind:open={sizeOpen}
+      title={asked.collection.title}
+      {plan}
+      {freeBytes}
+      onDownload={(bytes) => void keepCollection(asked, bytes)}
+    />
+  {/if}
 
   <AlertDialog.Root bind:open={removeOpen}>
     <AlertDialog.Content>

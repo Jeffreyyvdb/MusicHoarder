@@ -916,6 +916,19 @@ public class MusicEnricherOptions
     /// </summary>
     public string StreamDecodeCacheDirectory { get; set; } = "/data/stream-cache";
 
+    /// <summary>
+    /// Directory for the on-demand lossy transcode cache (derived, regenerable artifacts). Empty uses
+    /// <c>Audio__TranscodeCacheDir</c> or <c>/data/transcode-cache</c>.
+    /// </summary>
+    public string TranscodeCacheDir { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Maximum disk budget (in bytes) for the on-demand transcode cache before least-recently-used
+    /// entries are evicted. Defaults to 2 GiB.
+    /// </summary>
+    [Range(1024 * 1024, long.MaxValue)]
+    public long TranscodeCacheMaxBytes { get; set; } = 2L * 1024 * 1024 * 1024;
+
     /// <summary>Number of concurrent downloads.</summary>
     [Range(1, 16)]
     public int DownloadConcurrency { get; set; } = 2;
@@ -1367,6 +1380,10 @@ public class MusicEnricherOptions
     [Range(0, 10000)]
     public int MemberMaxFollowedArtists { get; set; } = 50;
 
+    /// <summary>Most playlists a member may add as wishlist sources. The shared sync loop reads each one.</summary>
+    [Range(0, 10000)]
+    public int MemberMaxWishlistSources { get; set; } = 100;
+
     // ── Storage usage ───────────────────────────────────────────────────────
 
     /// <summary>
@@ -1386,7 +1403,9 @@ public class MusicEnricherOptions
     /// <summary>
     /// Master switch for the automatic quality-upgrade sweep. Default ON, but inert unless a
     /// lossless-capable download provider (slskd or spotiflac) is configured — with none, the sweep
-    /// no-ops, so this turns itself on the moment such a provider is wired up.
+    /// no-ops, so this turns itself on the moment such a provider is wired up. In hosted storage it also
+    /// covers moving a song to a better file another account's library already has
+    /// (<see cref="Download.SharedUpgradeSweep"/>), which needs no provider.
     /// </summary>
     public bool EnableAutomaticQualityUpgrades { get; set; } = true;
 

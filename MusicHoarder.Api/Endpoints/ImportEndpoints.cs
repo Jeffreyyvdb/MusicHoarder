@@ -259,42 +259,21 @@ public static class ImportEndpoints
         var downloadMusicVideo = LibraryOwner.Owns(ownerId) ? body.DownloadMusicVideo : false;
 
         // The ISRC only identifies a track here when Deezer vouched for it; a client-typed one is not a key.
-        var dedupeIsrc = NullIfBlank(deezerTrack?.Isrc);
+        var keys = new ImportTrackKeys(sourceUrl, youTubeVideoId, spotifyTrackId, deezerTrackId, VouchedIsrc: NullIfBlank(deezerTrack?.Isrc));
+        var track = new ImportedTrack(keys, title, artist, album, isrc, durationMs, coverUrl, downloadMusicVideo);
 
         // Idempotent: re-importing the same track requeues the existing row instead of piling up
         // duplicates (matches the wishlist's per-track dedupe on sync) — including a video a
         // synced YouTube playlist already put on the wishlist.
-        // The Deezer id is unique per owner, so the row holding it wins: requeueing another match
-        // and giving it this id would collide with that row. An ISRC is only a fallback key.
         // Read under the claim lock, so the worker cannot claim another account's row between this
         // read and the requeue below (see the Downloading check there).
         using var claim = await WishlistDownloadProcessor.LockMemberClaimsAsync(currentUser.UserId, ct);
         var holder = QuotaHolder.Of(currentUser);
         using var admission = await MemberQuotas.AdmitRequestsAsync(db, opts, holder, ct);
-        var candidates = await db.WishlistItems.Where(w =>
-            (sourceUrl != null && w.SourceUrl == sourceUrl) ||
-            (youTubeVideoId != null && w.YouTubeVideoId == youTubeVideoId) ||
-            (spotifyTrackId != null && w.SpotifyTrackId == spotifyTrackId) ||
-            (deezerTrackId != null && w.DeezerTrackId == deezerTrackId) ||
-            (dedupeIsrc != null && w.Isrc == dedupeIsrc)).ToListAsync(ct);
-        var existing =
-            candidates.FirstOrDefault(w => deezerTrackId != null && w.DeezerTrackId == deezerTrackId)
-            ?? candidates.FirstOrDefault(w =>
-                (sourceUrl != null && w.SourceUrl == sourceUrl) ||
-                (youTubeVideoId != null && w.YouTubeVideoId == youTubeVideoId) ||
-                (spotifyTrackId != null && w.SpotifyTrackId == spotifyTrackId))
-            ?? candidates.FirstOrDefault();
+        var match = keys.Match(await db.WishlistItems.Where(keys.SharesAKey()).ToListAsync(ct));
+        var existing = match.Item;
 
-        // A row found only through the ISRC is another import of the same recording (a Spotify like,
-        // a playlist). Requeueing it would restart a download in progress or fetch a finished one
-        // again, so it is only taken over when its download came to nothing.
-        var matchedByIsrcOnly = existing is not null
-            && !(deezerTrackId != null && existing.DeezerTrackId == deezerTrackId)
-            && !(sourceUrl != null && existing.SourceUrl == sourceUrl)
-            && !(youTubeVideoId != null && existing.YouTubeVideoId == youTubeVideoId)
-            && !(spotifyTrackId != null && existing.SpotifyTrackId == spotifyTrackId);
-        if (existing is not null && matchedByIsrcOnly
-            && existing.Status is not (WishlistItemStatus.Failed or WishlistItemStatus.NotFound))
+        if (existing is not null && match.LeavesTheRowAlone)
         {
             existing.DeezerTrackId ??= deezerTrackId;
             await db.SaveChangesAsync(ct);
@@ -318,44 +297,12 @@ public static class ImportEndpoints
         WishlistItem item;
         if (existing is not null)
         {
-            existing.Requeue(now);
-            existing.Title = title;
-            existing.Artist = artist;
-            existing.Album = album;
-            existing.Isrc = isrc ?? existing.Isrc;
-            existing.DeezerTrackId ??= deezerTrackId;
-            if (durationMs > 0) existing.DurationMs = durationMs;
-            if (coverUrl is not null) existing.AlbumArt = coverUrl;
-            if (downloadMusicVideo is not null) existing.DownloadMusicVideo = downloadMusicVideo;
-            // A row imported before the column existed: it is this video, so give it the key.
-            if (existing.SourceUrl == sourceUrl) existing.YouTubeVideoId ??= youTubeVideoId;
-            existing.UpdatedAtUtc = now;
+            track.Requeue(existing, now);
             item = existing;
         }
         else
         {
-            item = new WishlistItem
-            {
-                OwnerUserId = ownerId,
-                WishlistSourceId = null,
-                SpotifyTrackId = spotifyTrackId,
-                DeezerTrackId = deezerTrackId,
-                SourceUrl = sourceUrl,
-                YouTubeVideoId = youTubeVideoId,
-                Title = title,
-                Artist = artist,
-                Album = album,
-                Isrc = isrc,
-                DurationMs = durationMs,
-                AlbumArt = coverUrl,
-                DownloadMusicVideo = downloadMusicVideo,
-                // Manually imported "right now" — sort it to the top of the wishlist (which orders
-                // by SpotifyAddedAtUtc desc) and prioritize it in the download batch.
-                SpotifyAddedAtUtc = now,
-                Status = WishlistItemStatus.Pending,
-                CreatedAtUtc = now,
-                UpdatedAtUtc = now,
-            };
+            item = track.ToNewItem(ownerId, now);
             db.WishlistItems.Add(item);
         }
 

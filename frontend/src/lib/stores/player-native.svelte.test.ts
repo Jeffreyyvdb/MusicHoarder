@@ -296,6 +296,19 @@ describe('the device moving on by itself', () => {
     ]);
   });
 
+  it('is followed onto a track it has in another quality than the store would pick now', async () => {
+    const { playerStore } = await loadPlayer();
+    await playerStore.playSong(song(1), [song(1), song(2)]);
+    await settle();
+
+    const capped = `${url(2)}?format=aac&bitrate=192`;
+    device.state({ trail: [url(1), capped], position: 40, duration: 150 });
+    await settle();
+
+    expect(playerStore.currentSong?.id).toBe(2);
+    expect(device.of('loadTrack')).toHaveLength(1);
+  });
+
   it('is followed through every track that played while the page slept', async () => {
     const { playerStore, reportSongPlayed } = await loadPlayer();
     await playerStore.playSong(song(1), [song(1), song(2), song(3), song(4)]);
@@ -471,6 +484,48 @@ describe('a track the device cannot play', () => {
 
     expect(playerStore.currentSong?.id).toBe(1);
     expect(device.last('loadTrack')).toMatchObject({ url: `${url(1)}?format=wav`, autoplay: true });
+  });
+});
+
+describe('ReplayGain loudness normalization on native devices', () => {
+  it('passes per-track linear gain on loadTrack, setUpcoming, and live setMetadata updates', async () => {
+    const { playbackSettingsStore } = await import('./playback-settings.svelte');
+    playbackSettingsStore.resetForTest();
+    playbackSettingsStore.setEnabled(true);
+    playbackSettingsStore.setMode('track');
+
+    const { playerStore } = await loadPlayer();
+    const track1: PlayerSong = {
+      ...song(1),
+      replayGainTrackGain: -6.0,
+      replayGainTrackPeak: 0.98,
+      replayGainAlbumGain: -3.0
+    };
+    const track2: PlayerSong = {
+      ...song(2),
+      replayGainTrackGain: -12.0,
+      replayGainTrackPeak: 0.99
+    };
+
+    await playerStore.playSong(track1, [track1, track2]);
+    await settle();
+
+    expect(device.last('loadTrack').gain).toBeCloseTo(10 ** (-6 / 20), 5);
+    const upcomingTracks = device.last('setUpcoming').items as Array<{ gain?: number }>;
+    expect(upcomingTracks[0]?.gain).toBeCloseTo(10 ** (-12 / 20), 5);
+
+    // Changing mode updates the active track via setMetadata without reloading
+    const loadsBefore = device.of('loadTrack').length;
+    playbackSettingsStore.setMode('album');
+    await settle();
+
+    expect(device.of('loadTrack').length).toBe(loadsBefore);
+    expect(device.last('setMetadata').gain).toBeCloseTo(10 ** (-3 / 20), 5);
+
+    // Disabling normalization restores unity gain immediately
+    playbackSettingsStore.setEnabled(false);
+    await settle();
+    expect(device.last('setMetadata').gain).toBe(1);
   });
 });
 

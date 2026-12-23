@@ -57,6 +57,8 @@ export interface NativeTrack {
   songId?: number;
   /** The account a skip of it belongs to; the device keeps it with the skip. */
   accountId?: string;
+  /** Per-track ReplayGain linear amplitude multiplier (1.0 = unity / disabled). */
+  gain?: number;
 }
 
 /** A press on the lock screen, Control Center, a headset or a car display. */
@@ -286,8 +288,11 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
       this.send('stop');
       return;
     }
-    if (this.inFinish && this.catchingUp && this.trail[this.adopted] === this.url) {
-      // The track the device moved on to by itself: nothing to send.
+    const playing = this.trail[this.adopted];
+    if (this.inFinish && this.catchingUp && playing && sameStream(playing, this.url)) {
+      // The track the device moved on to by itself: nothing to send. It may have it in another
+      // quality than the store would pick now, after the network changed while the page slept.
+      this.url = playing;
       this.adopted += 1;
       this.followed = true;
       this.adoptedNow = true;
@@ -457,7 +462,7 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
       // `at` names the track this list follows, as the device counts them: one that has moved on
       // by itself since must not take the list as following where it is now.
       const at = this.offset + this.adopted - 1;
-      const sent = `${this.loadId}:${at}:${this.upcoming.map((track) => track.url).join('\n')}`;
+      const sent = `${this.loadId}:${at}:${this.upcoming.map((track) => `${track.url}@${track.gain ?? 1}`).join('\n')}`;
       // The store says what follows on every load and queue change; mostly it is what the device
       // already holds, and 20 tracks need not cross the bridge again to say so.
       if (sent !== this.upcomingSent) {
@@ -480,7 +485,8 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
       album: this.meta?.album ?? '',
       artwork: this.meta?.artwork ? absolute(this.meta.artwork) : null,
       ...(this.meta?.songId === undefined ? {} : { songId: this.meta.songId }),
-      ...(this.meta?.accountId === undefined ? {} : { accountId: this.meta.accountId })
+      ...(this.meta?.accountId === undefined ? {} : { accountId: this.meta.accountId }),
+      ...(this.meta?.gain === undefined ? {} : { gain: this.meta.gain })
     };
   }
 
@@ -699,6 +705,9 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
     }
   }
 }
+
+/** Whether two URLs stream the same song, in whatever quality. */
+const sameStream = (a: string, b: string) => a.split('?')[0] === b.split('?')[0];
 
 function absolute(url: string): string {
   try {

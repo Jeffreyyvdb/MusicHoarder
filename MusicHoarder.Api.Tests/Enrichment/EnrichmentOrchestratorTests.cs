@@ -57,6 +57,11 @@ public class EnrichmentOrchestratorTests
         { "another version by name", StorageMode.Hosted, (_, second) => second.Title += " (Live)", true },
         { "another artist by name", StorageMode.Hosted, (_, second) => second.Artist = "Somebody Else", true },
         { "another album by name", StorageMode.Hosted, (_, second) => second.Album = "Another Album", true },
+        { "the second song was renamed since it arrived", StorageMode.Hosted, (_, second) =>
+        {
+            second.CaptureOriginalMetadata();
+            second.Title = "Corrected title";
+        }, true },
         { "the first song is the demo account's", StorageMode.Hosted, (first, _) => first.OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.DemoId, true },
         { "the second song is the demo account's", StorageMode.Hosted, (_, second) => second.OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.DemoId, true },
         { "the first song was removed", StorageMode.Hosted, (first, _) => first.SoftDelete(), true },
@@ -211,6 +216,30 @@ public class EnrichmentOrchestratorTests
 
         Assert.Equal([EnrichmentOutcome.Matched, EnrichmentOutcome.Matched], outcomes);
         Assert.Equal(1, calls);
+    }
+
+    [Fact]
+    public async Task ProcessSong_WhileItFetchesLyrics_LetsTheNextSongOnTheFileGoAhead()
+    {
+        await using var db = CreateDb();
+        var song = AddPendingSong(db);
+        song.AudioAssetId = 7;
+        await db.SaveChangesAsync();
+        var free = false;
+        var lyrics = new StubLrcLibService(async fetched =>
+        {
+            using var giveUp = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            using var gate = await StoredFileMatches.LockFileAsync(db, fetched, giveUp.Token);
+            free = true;
+            return null;
+        });
+        var orchestrator = CreateOrchestratorWithProviders(
+            db, EchoingProviders(() => { }), StorageOptions(StorageMode.Hosted), lyrics);
+
+        await orchestrator.ProcessSongAsync(song.Id);
+
+        Assert.Equal(1, lyrics.CallCount);
+        Assert.True(free);
     }
 
     [Fact]

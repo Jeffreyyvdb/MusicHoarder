@@ -28,16 +28,10 @@ export interface CollectionFailureSummary {
   authOnly: boolean;
 }
 
-export interface DominantFailureSummary {
-  reason: DownloadFailureKey;
-  count: number;
-  totalFailed: number;
-  shortReason: string;
-}
-
 /** Priority order when surfacing multiple failure reasons so actionable blockers come first. */
 const FAILURE_ORDER: readonly DownloadFailureKey[] = [
   'space',
+  'device',
   'auth',
   'network',
   'server',
@@ -61,6 +55,14 @@ export function downloadFailureCopy(reason: DownloadFailureKey): DownloadFailure
         severity: 'warning',
         detail: (count) =>
           `${formatSongCount(count)} could not be downloaded. Free up space on your iPhone or remove old downloads, then try again.`
+      };
+    case 'device':
+      return {
+        title: 'Couldn’t save on this iPhone',
+        shortReason: 'Couldn’t save on this iPhone',
+        severity: 'error',
+        detail: (count) =>
+          `${formatSongCount(count)} could not be saved, though your iPhone has space left. Try again.`
       };
     case 'auth':
       return {
@@ -106,6 +108,28 @@ export function downloadFailureCopy(reason: DownloadFailureKey): DownloadFailure
   }
 }
 
+type FailureCounts = Map<DownloadFailureKey, number>;
+
+function failureGroups(counts: FailureCounts): DownloadFailureGroup[] {
+  return FAILURE_ORDER.flatMap((reason) => {
+    const count = counts.get(reason) ?? 0;
+    if (count === 0) return [];
+    const { title, shortReason, severity, detail } = downloadFailureCopy(reason);
+    return [{ reason, count, title, shortReason, severity, detail: detail(count) }];
+  });
+}
+
+/** Every failed song on the phone, grouped by reason, the most actionable first. */
+export function libraryFailures(library: DownloadLibrary): DownloadFailureGroup[] {
+  const counts: FailureCounts = new Map();
+  for (const { state, failure } of library.songs.values()) {
+    if (state !== 'failed') continue;
+    const key = failure ?? 'unknown';
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return failureGroups(counts);
+}
+
 /**
  * Groups failed songs in `collectionId` by plain-language reason and counts newly added songs
  * that are not yet in the kept collection.
@@ -117,7 +141,7 @@ export function summarizeCollectionFailures(
 ): CollectionFailureSummary {
   const kept = library.collections.find((collection) => collection.id === collectionId);
   const named = new Set(kept?.songIds);
-  const counts = new Map<DownloadFailureKey, number>();
+  const counts: FailureCounts = new Map();
   let failedCount = 0;
   let unfetchedCount = 0;
 
@@ -138,21 +162,7 @@ export function summarizeCollectionFailures(
     }
   }
 
-  const groups: DownloadFailureGroup[] = [];
-  for (const reason of FAILURE_ORDER) {
-    const count = counts.get(reason) ?? 0;
-    if (count === 0) continue;
-    const copy = downloadFailureCopy(reason);
-    groups.push({
-      reason,
-      count,
-      title: copy.title,
-      shortReason: copy.shortReason,
-      severity: copy.severity,
-      detail: copy.detail(count)
-    });
-  }
-
+  const groups = failureGroups(counts);
   const hasSpaceFailure = (counts.get('space') ?? 0) > 0;
   const hasAuthFailure = (counts.get('auth') ?? 0) > 0;
   const authOnly = hasAuthFailure && groups.length === 1 && unfetchedCount === 0;
@@ -167,36 +177,76 @@ export function summarizeCollectionFailures(
   };
 }
 
-/** Summarizes the dominant failure reason across all failed songs in the device library. */
-export function dominantLibraryFailure(library: DownloadLibrary): DominantFailureSummary | null {
-  const counts = new Map<DownloadFailureKey, number>();
-  let totalFailed = 0;
+/** How a track or a collection is marked. `ready` alone plays without a connection. */
+export type DownloadMarkState = 'ready' | 'waiting' | 'waiting-wifi' | 'failed';
 
-  for (const entry of library.songs.values()) {
-    if (entry.state !== 'failed') continue;
-    const key: DownloadFailureKey = entry.failure ?? 'unknown';
-    counts.set(key, (counts.get(key) ?? 0) + 1);
-    totalFailed += 1;
-  }
-
-  if (totalFailed === 0) return null;
-
-  let bestReason: DownloadFailureKey = 'unknown';
-  let bestCount = -1;
-  for (const reason of FAILURE_ORDER) {
-    const count = counts.get(reason) ?? 0;
-    if (count > bestCount) {
-      bestCount = count;
-      bestReason = reason;
+/**
+ * The mark of every collection on the phone. One that only got some of its songs is `failed`: it
+ * needs a look before it can be counted on without a connection.
+ */
+export function collectionMarks(library: DownloadLibrary): Map<string, DownloadMarkState> {
+  const marks = new Map<string, DownloadMarkState>();
+  for (const { id, songIds } of library.collections) {
+    let mark: DownloadMarkState = 'ready';
+    for (const songId of songIds) {
+      const state = library.songs.get(songId)?.state;
+      if (state === 'waiting') {
+        mark = library.waitsForWifi ? 'waiting-wifi' : 'waiting';
+        break;
+      }
+      if (state !== 'ready') mark = 'failed';
     }
+    marks.set(id, mark);
   }
+  return marks;
+}
 
-  return {
-    reason: bestReason,
-    count: bestCount,
-    totalFailed,
-    shortReason: downloadFailureCopy(bestReason).shortReason
-  };
+export interface DownloadsSummary {
+  ready: number;
+  waiting: number;
+  failed: number;
+  total: number;
+}
+
+/** Where everything on the phone stands, each song once however many collections it is in. */
+export function summarizeDownloads(library: DownloadLibrary): DownloadsSummary {
+  const summary = { ready: 0, waiting: 0, failed: 0, total: library.songs.size };
+  for (const { state } of library.songs.values()) summary[state] += 1;
+  return summary;
+}
+
+/** A download at least this big is confirmed first. */
+export const LARGE_DOWNLOAD_BYTES = 2 * 1024 ** 3;
+
+export interface DownloadPlan {
+  /** What is not on the phone yet, and so what this download adds. */
+  songs: readonly ApiSong[];
+  bytes: number;
+}
+
+/** What downloading `songs` would add to the phone. */
+export function planDownload(
+  songs: readonly ApiSong[],
+  library: DownloadLibrary,
+  sizeOf: (songs: readonly ApiSong[]) => number
+): DownloadPlan {
+  const missing = songs.filter((song) => library.songs.get(song.id)?.state !== 'ready');
+  return { songs: missing, bytes: sizeOf(missing) };
+}
+
+/** Whether a download needs a look at its size before it starts. */
+export function needsSizeCheck(bytes: number, freeBytes: number | null): boolean {
+  return bytes >= LARGE_DOWNLOAD_BYTES || (freeBytes !== null && bytes > freeBytes);
+}
+
+/** The bytes `songs` take on the phone now. */
+export function readyBytesOf(songs: readonly ApiSong[], library: DownloadLibrary): number {
+  let bytes = 0;
+  for (const { id } of songs) {
+    const kept = library.songs.get(id);
+    if (kept?.state === 'ready') bytes += kept.bytes ?? 0;
+  }
+  return bytes;
 }
 
 /** Computes clamped progress ratio [0, 1] and SVG dashoffset for the circular progress ring. */

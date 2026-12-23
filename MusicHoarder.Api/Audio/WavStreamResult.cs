@@ -5,15 +5,24 @@ using Microsoft.Net.Http.Headers;
 
 namespace MusicHoarder.Api.Audio;
 
-/// <summary>What a stream request asked for: the file as it is, or decoded to WAV.</summary>
+/// <summary>What a stream request asked for: the file as it is, decoded to WAV, or transcoded to a lossy codec.</summary>
 public enum StreamFormat
 {
     Original,
     Wav,
+    Aac,
+    Opus,
+    Mp3,
 }
 
 public static class StreamFormats
 {
+    /// <summary>Supported target bitrates (kbps) for on-demand lossy transcoding.</summary>
+    public static readonly int[] AllowedBitrates = [128, 192, 256, 320];
+
+    /// <summary>Default target bitrate (kbps) when a transcoded format is requested without <c>?bitrate=</c>.</summary>
+    public const int DefaultBitrate = 192;
+
     /// <summary>
     /// Parses the stream endpoints' <c>?format=</c> value. Absent means the original; anything other
     /// than a known format is rejected rather than silently served as the original, so a client asking
@@ -29,8 +38,64 @@ public static class StreamFormats
             format = StreamFormat.Wav;
             return true;
         }
+        if (string.Equals(value, "aac", StringComparison.OrdinalIgnoreCase))
+        {
+            format = StreamFormat.Aac;
+            return true;
+        }
+        if (string.Equals(value, "opus", StringComparison.OrdinalIgnoreCase))
+        {
+            format = StreamFormat.Opus;
+            return true;
+        }
+        if (string.Equals(value, "mp3", StringComparison.OrdinalIgnoreCase))
+        {
+            format = StreamFormat.Mp3;
+            return true;
+        }
         return false;
     }
+
+    /// <summary>
+    /// Validates the optional <c>?bitrate=</c> query value (kbps). Null resolves to
+    /// <see cref="DefaultBitrate"/>; any non-null value outside <see cref="AllowedBitrates"/> is rejected.
+    /// </summary>
+    public static bool TryParseBitrate(int? value, out int bitrate)
+    {
+        if (value is null)
+        {
+            bitrate = DefaultBitrate;
+            return true;
+        }
+        if (Array.IndexOf(AllowedBitrates, value.Value) >= 0)
+        {
+            bitrate = value.Value;
+            return true;
+        }
+        bitrate = 0;
+        return false;
+    }
+
+    public static bool IsTranscoded(StreamFormat format) =>
+        format is StreamFormat.Aac or StreamFormat.Opus or StreamFormat.Mp3;
+
+    public static string ContentTypeFor(StreamFormat format) => format switch
+    {
+        StreamFormat.Aac => "audio/mp4",
+        StreamFormat.Opus => "audio/ogg",
+        StreamFormat.Mp3 => "audio/mpeg",
+        StreamFormat.Wav => "audio/wav",
+        _ => "application/octet-stream",
+    };
+
+    public static string FileExtensionFor(StreamFormat format) => format switch
+    {
+        StreamFormat.Aac => ".m4a",
+        StreamFormat.Opus => ".opus",
+        StreamFormat.Mp3 => ".mp3",
+        StreamFormat.Wav => ".wav",
+        _ => string.Empty,
+    };
 }
 
 /// <summary>

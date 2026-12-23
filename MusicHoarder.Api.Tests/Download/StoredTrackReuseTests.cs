@@ -65,6 +65,7 @@ public sealed class StoredTrackReuseTests : IDisposable
         ("length off by two seconds", true, (_, w, _) => w.DurationMs += 2_000),
         ("live request asks for the live song", true, (s, w, _) => { s.Title += " (Live)"; w.Title += " - Live"; }),
 
+        ("source picked by hand", false, (_, w, _) => w.PreferredDownloadProvider = "yt-dlp"),
         ("no shared id, same names", false, (s, w, _) => { s.SpotifyId = "other"; w.Isrc = null; }),
         ("same Spotify id but another ISRC", false, (_, w, _) => w.Isrc = "USXYZ9900001"),
         ("ISRC on the wrong song", false, (s, _, _) => { s.SpotifyId = null; s.Title = "Something Else"; }),
@@ -123,6 +124,23 @@ public sealed class StoredTrackReuseTests : IDisposable
         ("stored song is another remix", false, (s, w, _) => { s.Title += " (Alice Remix)"; w.Title += " (Bob Remix)"; }),
         ("stored song is sped up", false, (s, _, _) => s.Title += " (Sped Up)"),
         ("request is sped up", false, (_, w, _) => w.Title += " - Sped Up"),
+        ("stored song is a sped up edit", false, (s, _, _) => s.Title += " (Sped Up Edit)"),
+        ("stored song was a slowed edit before it was enriched", false, (s, _, _) =>
+        {
+            s.CaptureOriginalMetadata();
+            s.OriginalTitle += " (Slowed Edit)";
+        }),
+        ("stored file is named sped up", false, (s, _, _) => s.FileName = "Song_(Sped_Up).flac"),
+        ("stored song is from a sped up album", false, (s, _, _) => s.Album = "Hits (Sped Up)"),
+        ("both are sped up", true, (s, w, _) => { s.Title += " (Sped Up)"; w.Title += " - Sped Up"; }),
+        ("stored song is a radio edit", false, (s, _, _) => s.Title += " (Radio Edit)"),
+        ("both are the radio edit", true, (s, w, _) => { s.Title += " (Radio Edit)"; w.Title += " - Radio Edit"; }),
+        ("both are edits, by different people", false, (s, w, _) => { s.Title += " (Alice Edit)"; w.Title += " (Bob Edit)"; }),
+        ("file was tagged with another artist before it was enriched", false, (s, _, _) =>
+        {
+            s.CaptureOriginalMetadata();
+            s.OriginalArtist = "Tribute Band";
+        }),
         ("stored song is another part", false, (s, w, _) => { s.Title += " (Part 1)"; w.Title += " (Part 2)"; }),
         ("stored song is a labelled clean edit", false, (s, _, _) => s.Title += " (Clean)"),
         ("stored file is named clean", false, (s, _, _) => s.FileName = "Song [Clean].flac"),
@@ -201,6 +219,121 @@ public sealed class StoredTrackReuseTests : IDisposable
         Assert.Equal(
             [CleanEditVerdict.Explicit, CleanEditVerdict.NoCleanEdition, CleanEditVerdict.NoReference, CleanEditVerdict.Failed],
             reused);
+    }
+
+    [PostgresFact]
+    public async Task A_censored_copy_is_recognised_by_its_path_when_its_song_has_no_stored_file_linked()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        await using var db = database.NewContext();
+        var (song, asset) = Stored(0);
+        var removed = SongOn(asset, SecondMember, asset.StoragePath);
+        removed.AudioAsset = null;
+        removed.SoftDelete();
+        db.Songs.AddRange(song, removed);
+        var request = Request(Member, 0);
+        db.WishlistItems.Add(request);
+        await db.SaveChangesAsync();
+        db.CleanEditChecks.Add(new CleanEditCheck { SongId = removed.Id, OwnerUserId = SecondMember, Verdict = CleanEditVerdict.MutedWords });
+        await db.SaveChangesAsync();
+
+        Assert.Empty(await StoredTrackLookup.FindAsync(db, Member, [request], Options().Value, default));
+    }
+
+    /// <summary>The provider fetched the wrong recording, and enrichment recognised what it really is.</summary>
+    [PostgresFact]
+    public async Task A_file_recognised_as_another_track_than_it_was_fetched_for_is_not_reused()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        await using var db = database.NewContext();
+        var (withIsrc, _) = Stored(0);
+        (withIsrc.Isrc, withIsrc.SpotifyId) = ("USOTHER99999", "spotify-other");
+        var (withoutIsrc, _) = Stored(1);
+        (withoutIsrc.Isrc, withoutIsrc.SpotifyId) = (null, "spotify-other");
+        db.Songs.AddRange(withIsrc, withoutIsrc);
+        await db.SaveChangesAsync();
+        var requests = new List<WishlistItem>();
+        foreach (var (n, song) in new[] { withIsrc, withoutIsrc }.Index())
+        {
+            var fetched = Request(Holder, n);
+            (fetched.Status, fetched.DownloadedSongId, fetched.DownloadedFilePath) = (WishlistItemStatus.Downloaded, song.Id, song.SourcePath);
+            db.WishlistItems.Add(fetched);
+            requests.Add(Request(Member, n));
+        }
+        // Asked for without an ISRC, by a Deezer id only: what enrichment found still contradicts the fetching request.
+        var (deezerOnly, _) = Stored(2);
+        (deezerOnly.Isrc, deezerOnly.SpotifyId) = ("USOTHER99998", null);
+        db.Songs.Add(deezerOnly);
+        await db.SaveChangesAsync();
+        var fetchedForDeezer = Request(Holder, 2);
+        (fetchedForDeezer.Status, fetchedForDeezer.DownloadedSongId, fetchedForDeezer.DownloadedFilePath, fetchedForDeezer.DeezerTrackId) =
+            (WishlistItemStatus.Downloaded, deezerOnly.Id, deezerOnly.SourcePath, "deezer-2");
+        var byDeezer = Request(Member, 2);
+        (byDeezer.Isrc, byDeezer.SpotifyTrackId, byDeezer.DeezerTrackId) = (null, null, "deezer-2");
+        var bySpotify = Request(SecondMember, 2);
+        bySpotify.Isrc = null;
+        db.WishlistItems.Add(fetchedForDeezer);
+        requests.AddRange([byDeezer, bySpotify]);
+        // The same without any ISRC on the song: only its Spotify id shows that it is another track.
+        var (otherSpotifyId, _) = Stored(3);
+        (otherSpotifyId.Isrc, otherSpotifyId.SpotifyId) = (null, "spotify-other-3");
+        db.Songs.Add(otherSpotifyId);
+        await db.SaveChangesAsync();
+        var fetchedForSpotify = Request(Holder, 3);
+        (fetchedForSpotify.Status, fetchedForSpotify.DownloadedSongId, fetchedForSpotify.DownloadedFilePath, fetchedForSpotify.DeezerTrackId) =
+            (WishlistItemStatus.Downloaded, otherSpotifyId.Id, otherSpotifyId.SourcePath, "deezer-3");
+        var byDeezerOnly = Request(Member, 3);
+        (byDeezerOnly.Isrc, byDeezerOnly.SpotifyTrackId, byDeezerOnly.DeezerTrackId) = (null, null, "deezer-3");
+        db.WishlistItems.Add(fetchedForSpotify);
+        requests.Add(byDeezerOnly);
+        db.WishlistItems.AddRange(requests);
+        await db.SaveChangesAsync();
+
+        Assert.Empty(await StoredTrackLookup.FindAsync(db, Member, requests, Options().Value, default));
+    }
+
+    /// <summary>The lookup finds no certain match, and the download turns out to be a file that is registered in place.</summary>
+    [PostgresFact]
+    public async Task A_download_with_the_bytes_of_a_file_in_the_download_folder_is_stored_and_built_without_its_path()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = Options();
+        var original = Path.Combine(Downloads, "Artist", "song.flac").Replace('\\', '/');
+        Directory.CreateDirectory(Path.GetDirectoryName(original)!);
+        await using (var db = database.NewContext())
+        {
+            AddMembers(db);
+            db.WishlistItems.Add(Request(SecondMember, 1));
+            await db.SaveChangesAsync();
+            await RunRoundAsync(db, options);
+        }
+        await using (var db = database.NewContext())
+        {
+            var theirs = await db.Songs.IgnoreQueryFilters().SingleAsync();
+            var asset = await db.AudioAssets.SingleAsync();
+            File.Move(theirs.SourcePath, original);
+            File.SetLastWriteTimeUtc(original, DateTime.UtcNow.AddDays(-30));
+            (theirs.SourcePath, theirs.EnrichmentStatus, asset.StoragePath) = (original, EnrichmentStatus.NeedsReview, original);
+            db.WishlistItems.Add(Request(Member, 1));
+            await db.SaveChangesAsync();
+        }
+        await using (var db = database.NewContext())
+        {
+            await RunRoundAsync(db, options);
+            Assert.Equal(2, _downloads.Count);
+            var mine = await db.Songs.IgnoreQueryFilters().SingleAsync(s => s.OwnerUserId == Member);
+            Assert.StartsWith(Path.Combine(Downloads, "content"), mine.SourcePath);
+            Assert.True(File.Exists(original));
+            mine.EnrichmentStatus = EnrichmentStatus.Matched;
+            mine.Fingerprint = "fp";
+            await db.SaveChangesAsync();
+        }
+
+        await HostedBuilder(database, options).ProcessNextBatchAsync(Guid.NewGuid());
+
+        await using var check = database.NewContext();
+        var built = await check.Songs.IgnoreQueryFilters().Include(s => s.AudioAsset).SingleAsync(s => s.OwnerUserId == Member);
+        Assert.Equal((LibraryBuildStatus.Done, built.SourcePath), (built.LibraryBuildStatus, built.AudioAsset?.StoragePath));
     }
 
     [PostgresFact]
@@ -421,6 +554,41 @@ public sealed class StoredTrackReuseTests : IDisposable
         Assert.Empty(Directory.EnumerateFiles(Path.Combine(Downloads, ".staging")));
         // It has a fingerprint already, so it goes straight to enrichment.
         Assert.Equal(1, _enrichment.Waiting);
+    }
+
+    /// <summary>The other library's song can owe its cover to an image in its own album folder.</summary>
+    [PostgresFact]
+    public async Task A_reused_song_has_a_cover_only_when_the_stored_file_carries_one()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = Options();
+        await using (var db = database.NewContext())
+        {
+            AddMembers(db);
+            foreach (var n in new[] { 1, 2 })
+            {
+                var path = Path.Combine(Source, $"{n}.flac").Replace('\\', '/');
+                File.Copy(Path.Combine(FixtureDir, "silence.flac"), path);
+                if (n == 1)
+                {
+                    using var file = TagLib.File.Create(path);
+                    file.Tag.Pictures = [new TagLib.Picture(new TagLib.ByteVector([1, 2, 3])) { Type = TagLib.PictureType.FrontCover }];
+                    file.Save();
+                }
+                var facts = (await TestAudioAssets.Registry(options).ReadAsync(path, default))!;
+                var (song, asset) = Stored(n);
+                (song.SourcePath, song.HasCoverArt, song.DurationMs) = (path, true, facts.DurationMs);
+                (asset.Sha256, asset.StoragePath, asset.DurationMs) = (facts.Sha256, path, facts.DurationMs);
+                db.Songs.Add(song);
+                db.WishlistItems.Add(Request(Member, n));
+            }
+            await db.SaveChangesAsync();
+            Assert.Equal(new DownloadRoundResult(2, 0, 2), await RunRoundAsync(db, options));
+        }
+
+        await using var check = database.NewContext();
+        var mine = await check.Songs.IgnoreQueryFilters().Where(s => s.OwnerUserId == Member).OrderBy(s => s.Title).ToListAsync();
+        Assert.Equal([true, false], mine.Select(s => s.HasCoverArt));
     }
 
     [PostgresFact]

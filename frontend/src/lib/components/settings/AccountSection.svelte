@@ -8,8 +8,8 @@
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
-  import DownloadsCard from '#lib/components/settings/DownloadsCard.svelte';
   import InstallAppCard from '#lib/components/settings/InstallAppCard.svelte';
+  import ScrobblingCard from '#lib/components/settings/ScrobblingCard.svelte';
   import ActionRow from '#lib/components/settings/ActionRow.svelte';
   import SwitchRow from '#lib/components/settings/SwitchRow.svelte';
   import FieldRow from '#lib/components/settings/FieldRow.svelte';
@@ -414,6 +414,10 @@
     <GroupedList.Row label="Role" value={roleLabel(user.role)} />
   </GroupedList.Section>
 
+  {#if !demo}
+    <ScrobblingCard {admin} {settingsState} />
+  {/if}
+
   <GroupedList.Section
     headingLevel={2}
     header="Keyboard"
@@ -645,9 +649,6 @@
       {/if}
     </GroupedList.Section>
   {/if}
-
-  <!-- Renders only in the iPhone app. -->
-  <DownloadsCard />
 
   {#if !demo}
     <!-- Renders only in Safari on iPhone/iPad. -->

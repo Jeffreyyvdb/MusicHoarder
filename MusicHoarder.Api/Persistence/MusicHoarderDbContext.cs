@@ -146,6 +146,7 @@ public class MusicHoarderDbContext : DbContext
 
     public DbSet<SongMetadata> Songs { get; set; } = null!;
     public DbSet<AudioAsset> AudioAssets { get; set; } = null!;
+    public DbSet<AudioAssetComparison> AudioAssetComparisons { get; set; } = null!;
     public DbSet<SongDuplicateLink> SongDuplicateLinks { get; set; } = null!;
     public DbSet<ArtistAlias> ArtistAliases { get; set; } = null!;
     public DbSet<DedupDismissal> DedupDismissals { get; set; } = null!;
@@ -167,6 +168,8 @@ public class MusicHoarderDbContext : DbContext
     public DbSet<GraderTrialLabel> GraderTrialLabels { get; set; } = null!;
     public DbSet<DirectoryPreference> DirectoryPreferences { get; set; } = null!;
     public DbSet<SpotifySettings> SpotifySettings { get; set; } = null!;
+    public DbSet<UserScrobbleSettings> UserScrobbleSettings { get; set; } = null!;
+    public DbSet<ScrobbleOutboxItem> ScrobbleOutboxItems { get; set; } = null!;
     public DbSet<SpotifyTrackLibraryMatch> SpotifyTrackLibraryMatches { get; set; } = null!;
     public DbSet<SpotifyLikeMirror> SpotifyLikeMirrors { get; set; } = null!;
     public DbSet<WishlistSource> WishlistSources { get; set; } = null!;
@@ -259,6 +262,12 @@ public class MusicHoarderDbContext : DbContext
             entity.HasIndex(e => new { e.OwnerUserId, e.AcquisitionIntent, e.NormalizedAlbumKey });
             // Supports identifier-based lookups / dedupe by ISRC.
             entity.HasIndex(e => e.Isrc);
+            // Hosted storage looks for a recording or a file in every library at once, so these do not lead with
+            // the owner. The ISRC is compared normalized: its index is on that expression, which only SQL can
+            // declare (migration AddCrossLibraryLookupIndexes).
+            entity.HasIndex(e => e.SourcePath);
+            entity.HasIndex(e => e.PreviousDestinationPath).HasFilter("\"PreviousDestinationPath\" IS NOT NULL");
+            entity.HasIndex(e => e.SpotifyId).HasFilter("\"SpotifyId\" IS NOT NULL");
             // Drives the lyrics backfill + re-check sweeps, which scan by lyrics state and take the
             // longest-overdue re-checks first (EnrichmentQueries.WhereReadyForLyricsRecheck).
             entity.HasIndex(e => new { e.DeletedAtUtc, e.LyricsStatus, e.LyricsNextRecheckAfterUtc });
@@ -324,6 +333,13 @@ public class MusicHoarderDbContext : DbContext
             entity.HasIndex(e => e.StoragePath);
             entity.Property(e => e.Container).HasMaxLength(16);
             entity.Property(e => e.Codec).HasMaxLength(128);
+        });
+
+        modelBuilder.Entity<AudioAssetComparison>(entity =>
+        {
+            entity.HasKey(e => new { e.LowAssetId, e.HighAssetId });
+            entity.HasOne<AudioAsset>().WithMany().HasForeignKey(e => e.LowAssetId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<AudioAsset>().WithMany().HasForeignKey(e => e.HighAssetId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<SongDuplicateLink>(entity =>
@@ -596,6 +612,31 @@ public class MusicHoarderDbContext : DbContext
             entity.HasQueryFilter(s => !hasUser || s.OwnerUserId == FilterUserId);
         });
 
+        modelBuilder.Entity<UserScrobbleSettings>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => e.OwnerUserId).IsUnique();
+
+            if (_secretProtector is not null)
+            {
+                var protectedString = new ProtectedStringConverter(_secretProtector);
+                entity.Property(e => e.LastFmSessionKey).HasConversion(protectedString);
+                entity.Property(e => e.ListenBrainzToken).HasConversion(protectedString);
+            }
+
+            entity.HasQueryFilter(s => !hasUser || s.OwnerUserId == FilterUserId);
+        });
+
+        modelBuilder.Entity<ScrobbleOutboxItem>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => new { e.Status, e.NextAttemptAtUtc });
+            entity.HasIndex(e => new { e.UserId, e.Status, e.CreatedAtUtc });
+            entity.HasIndex(e => new { e.UserId, e.Provider, e.Status });
+
+            entity.HasQueryFilter(e => !hasUser || e.UserId == FilterUserId);
+        });
+
         // Instance-wide, like RuntimeSettings: no owner, so no query filter.
         modelBuilder.Entity<InstanceSetting>(entity =>
         {
@@ -728,6 +769,10 @@ public class MusicHoarderDbContext : DbContext
             // Speeds up SpotifySaveDates.LoadAsync and LibraryChangeStamp linked-song scans.
             entity.HasIndex(e => new { e.OwnerUserId, e.DownloadedSongId })
                 .HasFilter("\"DownloadedSongId\" IS NOT NULL");
+            // The same lookup over every library's requests, with the ISRC in SQL here too.
+            entity.HasIndex(e => e.SpotifyTrackId).HasFilter("\"SpotifyTrackId\" IS NOT NULL");
+            entity.HasIndex(e => e.DeezerTrackId).HasFilter("\"DeezerTrackId\" IS NOT NULL");
+            entity.HasIndex(e => e.DownloadedSourceId).HasFilter("\"DownloadedSourceId\" IS NOT NULL");
             entity.HasIndex(e => new { e.OwnerUserId, e.CreatedAtUtc });
             entity.HasIndex(e => new { e.OwnerUserId, e.UpdatedAtUtc });
 
@@ -886,6 +931,9 @@ public class MusicHoarderDbContext : DbContext
             entity.HasIndex(e => new { e.OwnerUserId, e.WrittenAtUtc });
             // Per-album/artist filter within the feed.
             entity.HasIndex(e => new { e.OwnerUserId, e.AlbumArtist, e.Album, e.WrittenAtUtc });
+            // "Which folders got a cover" and "whose folder is this" (Insights, History). The table is
+            // the largest one here and only grows, and both read all of it without this.
+            entity.HasIndex(e => new { e.OwnerUserId, e.AlbumFolder, e.Kind });
 
             // SongId is optional (album-level cover events have none), so keep the events even if a
             // song row is ever hard-deleted (songs are soft-deleted in practice; SetNull is defensive).
