@@ -45,7 +45,7 @@ public interface ITranscodeCacheService
 public sealed class TranscodeCacheService(
     string cacheDirectory,
     IOptions<MusicEnricherOptions> options,
-    ILogger<TranscodeCacheService> logger) : ITranscodeCacheService
+    ILogger<TranscodeCacheService> logger) : ITranscodeCacheService, IDisposable
 {
     private readonly ConcurrentDictionary<string, Task<TranscodeResult>> _inFlight = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _librarySlots = new(
@@ -54,7 +54,18 @@ public sealed class TranscodeCacheService(
     private readonly SemaphoreSlim _shareSlots = new(
         Math.Max(1, Math.Min(options.Value.ShareStreamDecodeConcurrency, options.Value.StreamDecodeConcurrency)),
         Math.Max(1, Math.Min(options.Value.ShareStreamDecodeConcurrency, options.Value.StreamDecodeConcurrency)));
-    private readonly SemaphoreSlim _evictionLock = new(1, 1);
+
+    private readonly Lock _evictionStateLock = new();
+    private readonly CancellationTokenSource _shutdownCts = new();
+    private readonly HashSet<string> _promotingPaths = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _protectedForCurrentPass = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _protectedForNextPass = new(StringComparer.Ordinal);
+    private bool _evictionRunning;
+    private bool _evictionPending;
+    private long _knownBytes = -1;
+    private long _addedSinceScanStart;
+    private TaskCompletionSource? _evictionIdleTcs;
+    private bool _disposed;
 
     public string CacheDirectory => cacheDirectory;
 
@@ -63,6 +74,42 @@ public sealed class TranscodeCacheService(
     /// waits for a response, and "come back" is an answer a client can act on.
     /// </summary>
     internal TimeSpan MaxWait { get; init; } = WavStreamResult.ReplyWithin;
+
+    /// <summary>
+    /// Minimum interval between LRU timestamp writes for the same cached file so rapid HTTP
+    /// byte-range seeks do not issue redundant filesystem metadata writes.
+    /// </summary>
+    internal TimeSpan LruTouchCooldown { get; init; } = TimeSpan.FromMinutes(1);
+
+    /// <summary>Optional synchronization hook invoked at the start of each background eviction pass.</summary>
+    internal Func<CancellationToken, Task>? OnBeforeEvictionScanAsync { get; init; }
+
+    internal Task WaitForEvictionAsync(CancellationToken ct = default)
+    {
+        lock (_evictionStateLock)
+        {
+            if (!_evictionRunning)
+                return Task.CompletedTask;
+
+            _evictionIdleTcs ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            return _evictionIdleTcs.Task.WaitAsync(ct);
+        }
+    }
+
+    public void Dispose()
+    {
+        lock (_evictionStateLock)
+        {
+            if (_disposed)
+                return;
+            _disposed = true;
+            _evictionIdleTcs?.TrySetCanceled();
+            _evictionIdleTcs = null;
+        }
+
+        try { _shutdownCts.Cancel(); }
+        catch (ObjectDisposedException) { }
+    }
 
     public async Task<TranscodeResult> GetOrTranscodeAsync(
         string sourcePath,
@@ -82,9 +129,7 @@ public sealed class TranscodeCacheService(
             var k = CacheKey(sourcePath, info.Length, info.LastWriteTimeUtc.Ticks, format, bitrate);
             var h = Hash(k);
             var file = CacheFileForHash(cacheDirectory, h, format);
-            var hit = File.Exists(file);
-            if (hit)
-                TouchLruTimestamp(file);
+            var hit = TryTouchCacheHit(file);
             return (k, h, file, hit);
         }, ct).ConfigureAwait(false);
 
@@ -160,17 +205,16 @@ public sealed class TranscodeCacheService(
         DecodePool pool)
     {
         // Re-check after winning single-flight in case another pass finished right before us.
-        if (File.Exists(cacheFile))
-        {
-            TouchLruTimestamp(cacheFile);
+        if (TryTouchCacheHit(cacheFile))
             return new TranscodeResult(TranscodeOutcome.Ok, cacheFile, contentType, etag, FromCache: true);
-        }
 
         var slots = pool == DecodePool.Share ? _shareSlots : _librarySlots;
         if (!slots.Wait(0))
             return new TranscodeResult(TranscodeOutcome.Busy);
 
         string? tmpPath = null;
+        bool slotReleased = false;
+        bool promotingRegistered = false;
         try
         {
             var dir = Path.GetDirectoryName(cacheFile)!;
@@ -202,7 +246,16 @@ public sealed class TranscodeCacheService(
 
             var stdoutTask = process.StandardOutput.ReadToEndAsync();
             var stderrTask = process.StandardError.ReadToEndAsync();
-            await process.WaitForExitAsync().ConfigureAwait(false);
+            try
+            {
+                await process.WaitForExitAsync(_shutdownCts.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (_shutdownCts.IsCancellationRequested)
+            {
+                try { process.Kill(entireProcessTree: true); }
+                catch { }
+                return new TranscodeResult(TranscodeOutcome.Failed);
+            }
             _ = await stdoutTask.ConfigureAwait(false);
             var stderr = (await stderrTask.ConfigureAwait(false)).Trim();
 
@@ -223,11 +276,20 @@ public sealed class TranscodeCacheService(
                 return new TranscodeResult(TranscodeOutcome.Failed);
             }
 
+            var promotedBytes = tmpInfo.Length;
+            lock (_evictionStateLock)
+                _promotingPaths.Add(cacheFile);
+            promotingRegistered = true;
+
             File.Move(tmpPath, cacheFile, overwrite: true);
             tmpPath = null; // Promoted; do not delete in finally.
             TouchLruTimestamp(cacheFile);
 
-            await EvictIfNeededAsync(protectedPath: cacheFile).ConfigureAwait(false);
+            slots.Release();
+            slotReleased = true;
+
+            ScheduleEvictionIfNeeded(cacheFile, promotedBytes);
+            promotingRegistered = false;
 
             return new TranscodeResult(TranscodeOutcome.Ok, cacheFile, contentType, etag, FromCache: false);
         }
@@ -239,61 +301,203 @@ public sealed class TranscodeCacheService(
         }
         finally
         {
-            slots.Release();
+            if (promotingRegistered)
+            {
+                lock (_evictionStateLock)
+                    _promotingPaths.Remove(cacheFile);
+            }
+            if (!slotReleased)
+                slots.Release();
             if (tmpPath is not null)
                 TryDeleteFile(tmpPath);
         }
     }
 
-    internal async Task EvictIfNeededAsync(string? protectedPath = null)
+    private void ScheduleEvictionIfNeeded(string cacheFile, long addedBytes)
     {
         var maxBytes = options.Value.TranscodeCacheMaxBytes;
-        if (maxBytes <= 0 || !Directory.Exists(cacheDirectory))
-            return;
+        bool startWorker = false;
 
-        if (!await _evictionLock.WaitAsync(0).ConfigureAwait(false))
-            return;
-
-        try
+        lock (_evictionStateLock)
         {
-            var entries = new List<(string Path, long Length, DateTime LastWriteUtc)>();
-            long totalBytes = 0;
-
-            foreach (var file in Directory.EnumerateFiles(cacheDirectory, "*", SearchOption.AllDirectories))
-            {
-                if (file.Contains(".tmp", StringComparison.OrdinalIgnoreCase))
-                    continue;
-                try
-                {
-                    var info = new FileInfo(file);
-                    if (!info.Exists)
-                        continue;
-                    totalBytes += info.Length;
-                    entries.Add((file, info.Length, info.LastWriteTimeUtc));
-                }
-                catch (IOException) { }
-                catch (UnauthorizedAccessException) { }
-            }
-
-            if (totalBytes <= maxBytes)
+            _promotingPaths.Remove(cacheFile);
+            if (_disposed || maxBytes <= 0)
                 return;
 
-            entries.Sort(static (a, b) => a.LastWriteUtc.CompareTo(b.LastWriteUtc));
+            _addedSinceScanStart += addedBytes;
+            var needsEviction = _knownBytes < 0 || (_knownBytes + _addedSinceScanStart > maxBytes);
 
-            foreach (var entry in entries)
+            if (_evictionRunning)
             {
-                if (totalBytes <= maxBytes)
-                    break;
-                if (protectedPath is not null && string.Equals(entry.Path, protectedPath, StringComparison.Ordinal))
-                    continue;
-                if (TryDeleteFile(entry.Path))
-                    totalBytes -= entry.Length;
+                _protectedForCurrentPass.Add(cacheFile);
+                _protectedForNextPass.Add(cacheFile);
+                if (needsEviction)
+                    _evictionPending = true;
             }
+            else if (needsEviction)
+            {
+                _protectedForNextPass.Add(cacheFile);
+                _evictionRunning = true;
+                _evictionPending = false;
+                startWorker = true;
+            }
+        }
+
+        if (startWorker)
+            _ = Task.Run(RunBackgroundEvictionLoopAsync);
+    }
+
+    private async Task RunBackgroundEvictionLoopAsync()
+    {
+        var ct = _shutdownCts.Token;
+        try
+        {
+            while (true)
+            {
+                lock (_evictionStateLock)
+                {
+                    if (_disposed)
+                        return;
+
+                    _protectedForCurrentPass.Clear();
+                    foreach (var p in _protectedForNextPass)
+                        _protectedForCurrentPass.Add(p);
+                    _protectedForNextPass.Clear();
+
+                    _addedSinceScanStart = 0;
+                    _evictionPending = false;
+                }
+
+                var scannedBytes = await RunEvictionPassAsync(ct).ConfigureAwait(false);
+
+                lock (_evictionStateLock)
+                {
+                    _protectedForCurrentPass.Clear();
+
+                    if (scannedBytes >= 0)
+                        _knownBytes = scannedBytes;
+
+                    var maxBytes = options.Value.TranscodeCacheMaxBytes;
+                    var needsFollowUp = !_disposed
+                        && scannedBytes >= 0
+                        && maxBytes > 0
+                        && (_evictionPending
+                            || (_addedSinceScanStart > 0 && _knownBytes + _addedSinceScanStart > maxBytes));
+
+                    if (!needsFollowUp)
+                    {
+                        _protectedForNextPass.Clear();
+                        return;
+                    }
+                }
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // Host shutdown or disposal; exit cleanly.
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Background transcode cache eviction failed");
         }
         finally
         {
-            _evictionLock.Release();
+            lock (_evictionStateLock)
+            {
+                _protectedForCurrentPass.Clear();
+                _protectedForNextPass.Clear();
+                _evictionRunning = false;
+                _evictionPending = false;
+                _evictionIdleTcs?.TrySetResult();
+                _evictionIdleTcs = null;
+            }
         }
+    }
+
+    private async Task<long> RunEvictionPassAsync(CancellationToken ct)
+    {
+        if (OnBeforeEvictionScanAsync is { } beforeScan)
+            await beforeScan(ct).ConfigureAwait(false);
+
+        ct.ThrowIfCancellationRequested();
+
+        var maxBytes = options.Value.TranscodeCacheMaxBytes;
+        if (maxBytes <= 0 || !Directory.Exists(cacheDirectory))
+            return 0;
+
+        var entries = new List<(string Path, long Length, DateTime LastWriteUtc)>();
+        long totalBytes = 0;
+
+        IEnumerable<string> files;
+        try
+        {
+            files = Directory.EnumerateFiles(cacheDirectory, "*", SearchOption.AllDirectories);
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return 0;
+        }
+
+        foreach (var file in files)
+        {
+            if (ct.IsCancellationRequested)
+                return -1;
+
+            if (file.Contains(".tmp", StringComparison.OrdinalIgnoreCase))
+                continue;
+            try
+            {
+                var info = new FileInfo(file);
+                if (!info.Exists)
+                    continue;
+                totalBytes += info.Length;
+                entries.Add((file, info.Length, info.LastWriteTimeUtc));
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+
+        if (totalBytes <= maxBytes)
+            return totalBytes;
+
+        entries.Sort(static (a, b) => a.LastWriteUtc.CompareTo(b.LastWriteUtc));
+
+        foreach (var entry in entries)
+        {
+            if (ct.IsCancellationRequested)
+                return -1;
+
+            if (totalBytes <= maxBytes)
+                break;
+            if (IsProtected(entry.Path))
+                continue;
+            if (TryDeleteFile(entry.Path))
+                totalBytes -= entry.Length;
+        }
+
+        return totalBytes;
+    }
+
+    private bool IsProtected(string path)
+    {
+        lock (_evictionStateLock)
+        {
+            return _promotingPaths.Contains(path)
+                || _protectedForCurrentPass.Contains(path)
+                || _protectedForNextPass.Contains(path);
+        }
+    }
+
+    private bool TryTouchCacheHit(string path)
+    {
+        var cacheInfo = new FileInfo(path);
+        if (!cacheInfo.Exists)
+            return false;
+
+        if (DateTime.UtcNow - cacheInfo.LastWriteTimeUtc >= LruTouchCooldown)
+            TouchLruTimestamp(path);
+
+        return true;
     }
 
     /// <summary>ffmpeg arguments to transcode <paramref name="sourcePath"/> into <paramref name="outputPath"/>.</summary>

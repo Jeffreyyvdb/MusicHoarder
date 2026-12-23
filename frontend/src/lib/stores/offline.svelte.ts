@@ -25,6 +25,9 @@ export const offlineStore = {
   get active() {
     return session !== null || disconnected;
   },
+  get canMutate() {
+    return !this.active;
+  },
   get bundled() {
     return session !== null;
   },

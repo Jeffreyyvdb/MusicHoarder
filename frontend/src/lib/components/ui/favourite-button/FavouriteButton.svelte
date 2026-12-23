@@ -18,10 +18,12 @@
     size?: ButtonSize;
     class?: ClassValue;
     /**
-     * Sighted hover tooltip. `aria-label` stays static ("Favourite") so screen readers announce a
-     * consistent name paired with `aria-pressed` instead of an inverted action.
+     * Sighted hover tooltip. `aria-label` stays static ("Favourite") by default so screen readers
+     * announce a consistent name paired with `aria-pressed` instead of an inverted action; callers
+     * may pass an override when disabled offline to explain the unavailable state.
      */
     title?: string;
+    'aria-label'?: string;
     onclick?: ButtonProps['onclick'];
   } & Omit<
     ButtonProps,
@@ -43,6 +45,7 @@
     size = 'icon',
     class: className,
     title,
+    'aria-label': ariaLabel,
     onclick,
     ...restProps
   }: Props = $props();
@@ -53,7 +56,7 @@
 <Button
   {variant}
   {size}
-  aria-label="Favourite"
+  aria-label={ariaLabel ?? 'Favourite'}
   aria-pressed={liked}
   title={resolvedTitle}
   class={className}
