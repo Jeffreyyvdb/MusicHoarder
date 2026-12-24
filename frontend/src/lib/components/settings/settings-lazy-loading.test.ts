@@ -55,6 +55,9 @@ const lazyCalls = vi.hoisted(
 );
 
 vi.mock('$app/env', () => ({ browser: false, dev: false, building: false }));
+vi.mock('#lib/analytics/tracking-choice.svelte.ts', () => ({
+  trackingChoice: { available: false, allowed: false, set: vi.fn() }
+}));
 vi.mock('$app/env/public', () => ({ PUBLIC_LOOPING_URL: '' }));
 vi.mock('$app/navigation', () => ({
   beforeNavigate: vi.fn(),

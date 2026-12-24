@@ -122,7 +122,7 @@
           <GroupedList.Row {...props} label="Delete account…" destructive {busy} />
         {/snippet}
       </AlertDialog.Trigger>
-      <AlertDialog.Content>
+      <AlertDialog.Content class="rr-block">
         <AlertDialog.Header>
           <AlertDialog.Title>Delete your account?</AlertDialog.Title>
           <AlertDialog.Description>

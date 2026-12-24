@@ -29,6 +29,8 @@
     /** Custom leading content (a status dot, a tile). */
     leading?: Snippet;
     class?: string;
+    /** The control's name in usage analytics, stamped by `scripts/usage/control-names.ts`. */
+    'data-ui'?: string;
   };
 
   const {
@@ -40,7 +42,8 @@
     onCheckedChange,
     ariaLabel,
     leading,
-    class: className
+    class: className,
+    'data-ui': controlName
   }: Props = $props();
 
   // The sublabel is the switch's description: its aria-label (the row's label, or a longer
@@ -90,6 +93,7 @@
           onCheckedChange(v);
         }
       }
+      data-ui={controlName}
       disabled={busy ? undefined : disabled}
       aria-label={ariaLabel ?? label}
       aria-describedby={sublabel ? `${id}-desc` : undefined}

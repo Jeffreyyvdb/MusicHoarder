@@ -116,7 +116,7 @@
       onclick={() => (open = true)}
       {...prefetchOnIntent(loadAccountSheet, loadAccountPanel)}
       class={cn(
-        'mh-glass mh-chrome relative grid size-11 shrink-0 place-items-center rounded-full focus-visible:outline-hidden',
+        'rr-block mh-glass mh-chrome relative grid size-11 shrink-0 place-items-center rounded-full focus-visible:outline-hidden',
         'focus-visible:ring-ring transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] focus-visible:ring-2 active:scale-[0.94]',
         className
       )}
@@ -171,7 +171,7 @@
           aria-expanded={open}
           onclick={() => (open = true)}
           class={cn(
-            'grid size-8 shrink-0 place-items-center rounded-full focus-visible:outline-hidden',
+            'rr-block grid size-8 shrink-0 place-items-center rounded-full focus-visible:outline-hidden',
             'focus-visible:ring-ring focus-visible:ring-2',
             className
           )}
@@ -204,7 +204,7 @@
               open = true;
               retry();
             }}
-            class="focus-visible:ring-ring grid size-8 shrink-0 place-items-center rounded-full focus-visible:ring-2 focus-visible:outline-hidden"
+            class="rr-block focus-visible:ring-ring grid size-8 shrink-0 place-items-center rounded-full focus-visible:ring-2 focus-visible:outline-hidden"
           >
             {@render avatar(name, user.email, 'size-7 text-nav-xs')}
           </button>

@@ -31,6 +31,7 @@ import { API_PREFIX } from '#lib/library-requests.ts';
 import { isRefusal } from '#lib/refusal.ts';
 import type { LyricsProvenance, LyricsSyncStatus } from '#lib/types.ts';
 import {
+  apiFetch,
   ApiError,
   isPermissionError,
   knownErrorMessage,
@@ -1180,7 +1181,7 @@ export type RebuildAlbumResult =
  */
 export async function rebuildAlbum(artist: string, album: string): Promise<RebuildAlbumResult> {
   const qs = new URLSearchParams({ artist, album }).toString();
-  const response = await fetch(`${API_PREFIX}/api/enrichment/rebuild/album?${qs}`, {
+  const response = await apiFetch(`/api/enrichment/rebuild/album?${qs}`, {
     method: 'POST',
     cache: 'no-store'
   });
@@ -1218,7 +1219,7 @@ export type PurgeStartResult =
   | { ok: false; status: number; message: string };
 
 async function startPurge(path: string, mode: PurgeMode): Promise<PurgeStartResult> {
-  const response = await fetch(`${API_PREFIX}${path}`, {
+  const response = await apiFetch(path, {
     method: 'POST',
     cache: 'no-store'
   });
@@ -1314,7 +1315,7 @@ export async function fetchStagedSourcePreview(): Promise<StagedSourceReleasePre
 }
 
 export async function startStagedSourceRelease(): Promise<StagedSourceReleaseStartResult> {
-  const response = await fetch(`${API_PREFIX}/api/enrichment/staged-sources/release`, {
+  const response = await apiFetch('/api/enrichment/staged-sources/release', {
     method: 'POST',
     cache: 'no-store'
   });
@@ -1935,7 +1936,7 @@ export async function resetSongVideoOffset(songId: number): Promise<SongVideoInf
 
 /** Remove the song's music video (deletes the downloaded file). */
 export async function deleteSongVideo(songId: number): Promise<void> {
-  await fetch(`${API_PREFIX}/songs/${songId}/video`, { method: 'DELETE', cache: 'no-store' });
+  await apiFetch(`/songs/${songId}/video`, { method: 'DELETE', cache: 'no-store' });
 }
 
 // ── Share links (owner-only management; the public consumption lives in share-client.ts) ─────
@@ -2326,7 +2327,7 @@ export async function uploadSongCover(
   const form = new FormData();
   form.append('file', file);
   const path = `/songs/${songId}/cover`;
-  const response = await fetch(`${API_PREFIX}${path}`, {
+  const response = await apiFetch(path, {
     method: 'PUT',
     body: form,
     cache: 'no-store'
@@ -3311,7 +3312,7 @@ export async function setAccountPassword(input: {
   newPassword: string;
   revokeOtherSessions?: boolean;
 }): Promise<UpdateAccountPasswordResult> {
-  const response = await fetch(`${API_PREFIX}/api/auth/password`, {
+  const response = await apiFetch('/api/auth/password', {
     method: 'PUT',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
@@ -3347,7 +3348,7 @@ export type RemoveAccountPasswordResult =
 export async function removeAccountPassword(
   currentPassword: string
 ): Promise<RemoveAccountPasswordResult> {
-  const response = await fetch(`${API_PREFIX}/api/auth/password`, {
+  const response = await apiFetch('/api/auth/password', {
     method: 'DELETE',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ currentPassword: currentPassword || null }),
@@ -3405,7 +3406,7 @@ export interface SignOutResult {
 }
 
 export async function signOut(allSessions = false): Promise<SignOutResult> {
-  const response = await fetch(`${API_PREFIX}/api/auth/logout${allSessions ? '?all=true' : ''}`, {
+  const response = await apiFetch(`/api/auth/logout${allSessions ? '?all=true' : ''}`, {
     method: 'POST',
     cache: 'no-store'
   });
@@ -3427,7 +3428,7 @@ export async function listAccounts(): Promise<AccountView[]> {
  * (its parked session expired or was revoked) — the server prunes it in that case.
  */
 export async function switchAccount(userId: string): Promise<AccountView | null> {
-  const response = await fetch(`${API_PREFIX}/api/auth/switch`, {
+  const response = await apiFetch('/api/auth/switch', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ userId }),
@@ -3459,7 +3460,7 @@ const WEBAUTHN_PREFIX = `${API_PREFIX}/api/auth/webauthn`;
 
 /** Enrolls a new passkey for the signed-in owner. Runs the full begin → ceremony → complete flow. */
 export async function registerPasskey(displayName: string): Promise<PasskeyView> {
-  const beginRes = await fetch(`${WEBAUTHN_PREFIX}/register/begin`, {
+  const beginRes = await apiFetch('/api/auth/webauthn/register/begin', {
     method: 'POST',
     cache: 'no-store'
   });
@@ -3472,7 +3473,7 @@ export async function registerPasskey(displayName: string): Promise<PasskeyView>
 
   const attestation = await createPasskey(options);
 
-  const completeRes = await fetch(`${WEBAUTHN_PREFIX}/register/complete`, {
+  const completeRes = await apiFetch('/api/auth/webauthn/register/complete', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ attestation, displayName }),
@@ -4977,7 +4978,7 @@ export async function saveInstanceSettings(
   values: Record<string, string | null>
 ): Promise<InstanceSettingsSaveResult> {
   const path = '/api/settings/instance';
-  const response = await fetch(`${API_PREFIX}${path}`, {
+  const response = await apiFetch(path, {
     method: 'PUT',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ values }),

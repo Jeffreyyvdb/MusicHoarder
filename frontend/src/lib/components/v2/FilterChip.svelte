@@ -24,6 +24,8 @@
     title?: string;
     class?: string;
     children: Snippet;
+    /** The control's name in usage analytics, stamped by `scripts/usage/control-names.ts`. */
+    'data-ui'?: string;
   };
 
   const {
@@ -33,13 +35,15 @@
     count = null,
     title,
     class: className,
-    children
+    children,
+    'data-ui': controlName
   }: Props = $props();
 </script>
 
 <button
   type="button"
   data-slot="filter-chip"
+  data-ui={controlName}
   {onclick}
   {title}
   aria-pressed={pressed}

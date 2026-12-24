@@ -1,11 +1,11 @@
-import { API_PREFIX } from '#lib/library-requests.ts';
+import { apiFetch } from '#lib/api/core.ts';
 
 export type EnrichmentTriggerResult =
   | { ok: true; jobId: string }
   | { ok: false; status: number; message: string };
 
 async function triggerEnrichmentJob(path: string): Promise<EnrichmentTriggerResult> {
-  const response = await fetch(`${API_PREFIX}${path}`, {
+  const response = await apiFetch(path, {
     method: 'POST',
     cache: 'no-store'
   });

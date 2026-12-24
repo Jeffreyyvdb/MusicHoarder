@@ -17,8 +17,8 @@ const event = fc.oneof(
 );
 
 describe('wake guard (f50d89cb)', () => {
-  it('a play is put down to a wake exactly when the machine slept since the clocks were last read, under five seconds ago', () => {
-    fc.assert(
+  it('a play is put down to a wake exactly when the machine slept since the clocks were last read, under five seconds ago', async () => {
+    await fc.assert(
       fc.property(fc.array(event, { maxLength: 30 }), (events) => {
         let wall = 1_700_000_000_000;
         let mono = 1_000;

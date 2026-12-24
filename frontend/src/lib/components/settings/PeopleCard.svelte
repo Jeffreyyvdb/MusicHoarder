@@ -718,7 +718,7 @@
               <GroupedList.Row {...props} label="Remove access…" destructive />
             {/snippet}
           </AlertDialog.Trigger>
-          <AlertDialog.Content>
+          <AlertDialog.Content class="rr-block">
             <AlertDialog.Header>
               <AlertDialog.Title>Remove {friend.email}?</AlertDialog.Title>
               <AlertDialog.Description>

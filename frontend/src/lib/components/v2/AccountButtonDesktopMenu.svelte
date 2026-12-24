@@ -34,7 +34,7 @@
     {...prefetchOnIntent(loadAccountPanel)}
     aria-label={label}
     class={cn(
-      'grid size-8 shrink-0 place-items-center rounded-full focus-visible:outline-hidden',
+      'rr-block grid size-8 shrink-0 place-items-center rounded-full focus-visible:outline-hidden',
       'focus-visible:ring-ring focus-visible:ring-2',
       className
     )}

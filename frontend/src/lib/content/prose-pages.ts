@@ -190,7 +190,7 @@ export const privacyPage: ProsePage = {
         {
           kind: 'list',
           items: [
-            'Analytics: a self-hosted Umami instance (umami.jeffreyyvdb.com), operated by the maintainer rather than by an advertising company. It records page views and basic performance timings — on a shared-song page, also which shared song or album was opened and played — and it includes a session recorder with moderate input masking and a five-minute cap so UI problems can be diagnosed. Umami does not use tracking cookies and does not build cross-site profiles.',
+            'Analytics: a self-hosted Umami instance (umami.jeffreyyvdb.com), operated by the maintainer rather than by an advertising company. It records which pages are opened, which buttons and features are used and whether they worked, basic performance timings and page errors, with the kind of visitor (administrator, member, demo or signed out) but no account, name or email address. Search text and the names of pages you open are not sent; on a shared-song page, which shared song or album was opened and played is. It also includes a session recorder with a five-minute cap so UI problems can be diagnosed: it records the screen, but not what you type, your chats, or the account and people pages. Umami does not use tracking cookies and does not build cross-site profiles. You can turn all of it off with the switch at the bottom of this page.',
             'Session cookie: starting the demo sets a single first-party cookie named mh_session, which identifies your demo session and nothing else. It is removed when you sign out and expires on its own.',
             'Server and edge logs: the site is served through Cloudflare, so requests carry the usual technical data — IP address, user agent, requested path — which is used for delivery, abuse prevention and debugging. Request traces of the app itself, and a searchable copy of its server logs, are kept for seven days. The server logs themselves are kept until newer logs push them out, which at the current volume takes a few months. Sign-in, invite and share tokens are removed from traces before they are stored.',
             'Email: an address is only ever processed if you enter one to request a magic sign-in link, in which case it is passed to Resend to deliver that one email. The demo does not require an email address.'
@@ -253,7 +253,7 @@ export const privacyPage: ProsePage = {
       blocks: [
         {
           kind: 'paragraph',
-          text: 'You can browse this site with an ad or tracker blocker and everything except the demo will work normally; the analytics script fails closed. To remove the demo session cookie, sign out or clear cookies for this domain. Browsing this site creates no account and no stored profile, and the analytics are anonymous and not tied to anyone, so there is nothing per person in them to export or delete. If you have an account on musichoarder.app, you can ask for it, or some of its data, to be deleted: the delete-account page below says how, what is removed and what is kept.'
+          text: 'To turn analytics off in this browser, use the switch at the bottom of this page, or in the app Settings, then Preferences, then Privacy: nothing is recorded or sent from then on. You can also browse with an ad or tracker blocker and everything except the demo will work normally; the analytics script fails closed. To remove the demo session cookie, sign out or clear cookies for this domain. Browsing this site creates no account and no stored profile, and the analytics are anonymous and not tied to anyone, so there is nothing per person in them to export or delete. If you have an account on musichoarder.app, you can ask for it, or some of its data, to be deleted: the delete-account page below says how, what is removed and what is kept.'
         },
         {
           kind: 'links',
@@ -355,7 +355,7 @@ export const deleteAccountPage: ProsePage = {
           items: [
             'A music file that someone else’s library uses too stays for them. It is no longer tied to you.',
             'Server and Cloudflare logs hold the usual technical data of requests (IP address, user agent, requested path). They are not linked to your account and roll over on their own.',
-            'Page-view analytics (a self-hosted Umami instance) are anonymous and aggregated. They are not tied to an account, so there is nothing in them to delete per person.'
+            'Usage analytics (a self-hosted Umami instance) are anonymous and aggregated. They are not tied to an account, so there is nothing in them to delete per person.'
           ]
         },
         {
