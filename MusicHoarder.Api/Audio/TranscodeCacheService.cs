@@ -519,7 +519,9 @@ public sealed class TranscodeCacheService(
                 args.AddRange(["-c:a", "aac", "-b:a", $"{bitrate}k", "-movflags", "+faststart", "-f", "mp4", outputPath]);
                 break;
             case StreamFormat.Opus:
-                args.AddRange(["-c:a", "libopus", "-b:a", $"{bitrate}k", "-vbr", "on", "-f", "ogg", outputPath]);
+                // bitexact: without it every run draws a new Ogg stream serial, so the same song transcoded again
+                // after a restart is another file under the same ETag, and a resumed download joins the two.
+                args.AddRange(["-c:a", "libopus", "-b:a", $"{bitrate}k", "-vbr", "on", "-fflags", "+bitexact", "-f", "ogg", outputPath]);
                 break;
             case StreamFormat.Mp3:
                 args.AddRange(["-c:a", "libmp3lame", "-b:a", $"{bitrate}k", "-f", "mp3", outputPath]);
