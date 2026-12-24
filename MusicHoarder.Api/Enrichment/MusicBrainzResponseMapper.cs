@@ -71,7 +71,7 @@ internal static class MusicBrainzResponseMapper
             CatalogNumber: string.IsNullOrWhiteSpace(catalogNumber) ? null : catalogNumber,
             Barcode: string.IsNullOrWhiteSpace(release?.Barcode) ? null : release!.Barcode,
             ArtistSort: BuildArtistSortCredit(r.ArtistCredit),
-            AlbumArtistSort: r.ArtistCredit is { Count: > 0 } ? NullIfBlank(r.ArtistCredit[0].Artist?.SortName) : null);
+            AlbumArtistSort: r.ArtistCredit is { Count: > 0 } ? r.ArtistCredit[0].Artist?.SortName.TrimToNull() : null);
     }
 
     internal static MusicBrainzRelease MapRelease(MusicBrainzReleaseDetailDto r)
@@ -156,10 +156,8 @@ internal static class MusicBrainzResponseMapper
 
         var sort = string.Concat(credits.Select(c =>
             (c.Artist?.SortName ?? c.Name ?? c.Artist?.Name ?? string.Empty) + (c.JoinPhrase ?? string.Empty))).Trim();
-        return NullIfBlank(sort);
+        return sort.TrimToNull();
     }
-
-    private static string? NullIfBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     private static string BuildArtistCredit(List<MusicBrainzArtistCreditDto>? credits)
     {

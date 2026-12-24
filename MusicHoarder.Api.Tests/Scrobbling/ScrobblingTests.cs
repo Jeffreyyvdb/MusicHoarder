@@ -83,20 +83,20 @@ public class ScrobblingTests
             resp.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(90));
             return resp;
         })), opts);
-        var r429 = await rateLimited.ScrobbleAsync("sk", track, DateTime.UtcNow, CancellationToken.None);
+        var r429 = await rateLimited.ScrobbleBatchAsync("sk", [new ScrobbleSubmission(track, DateTime.UtcNow)], CancellationToken.None);
         Assert.Equal(ScrobbleDeliveryOutcomeKind.TransientFailure, r429.Kind);
         Assert.Equal(TimeSpan.FromSeconds(90), r429.RetryAfter);
 
         // Last.fm error 16 (Temporarily unavailable) -> Transient
         var tempUnavailable = new LastFmScrobbleClient(new HttpClient(new StubHandler(_ =>
             JsonResponse(HttpStatusCode.OK, """{"error":16,"message":"Temporarily unavailable"}"""))), opts);
-        var r16 = await tempUnavailable.ScrobbleAsync("sk", track, DateTime.UtcNow, CancellationToken.None);
+        var r16 = await tempUnavailable.ScrobbleBatchAsync("sk", [new ScrobbleSubmission(track, DateTime.UtcNow)], CancellationToken.None);
         Assert.Equal(ScrobbleDeliveryOutcomeKind.TransientFailure, r16.Kind);
 
         // Last.fm error 9 (Invalid session key) -> Permanent
         var badSession = new LastFmScrobbleClient(new HttpClient(new StubHandler(_ =>
             JsonResponse(HttpStatusCode.OK, """{"error":9,"message":"Invalid session key"}"""))), opts);
-        var r9 = await badSession.ScrobbleAsync("sk", track, DateTime.UtcNow, CancellationToken.None);
+        var r9 = await badSession.ScrobbleBatchAsync("sk", [new ScrobbleSubmission(track, DateTime.UtcNow)], CancellationToken.None);
         Assert.Equal(ScrobbleDeliveryOutcomeKind.PermanentFailure, r9.Kind);
     }
 
@@ -124,7 +124,7 @@ public class ScrobblingTests
         })));
 
         var track = new ScrobbleTrackPayload(7, "Nights", "Frank Ocean", "Blonde", null, 9, 307, "mbid-rec", "mbid-rel");
-        var outcome = await client.ScrobbleAsync("https://lb.selfhosted.local", "my-token", track, new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc), CancellationToken.None);
+        var outcome = await client.ScrobbleBatchAsync("https://lb.selfhosted.local", "my-token", [new ScrobbleSubmission(track, new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc))], CancellationToken.None);
 
         Assert.Equal(ScrobbleDeliveryOutcomeKind.Delivered, outcome.Kind);
         Assert.Equal("https://lb.selfhosted.local/1/submit-listens", capturedUri?.ToString());
@@ -1282,9 +1282,6 @@ public class ScrobblingTests
                 ? onNowPlaying(sessionKey, track, ct)
                 : Task.FromResult(scrobbleOutcome);
 
-        public Task<ScrobbleDeliveryOutcome> ScrobbleAsync(string sessionKey, ScrobbleTrackPayload track, DateTime playedAtUtc, CancellationToken ct) =>
-            ScrobbleBatchAsync(sessionKey, [new ScrobbleSubmission(track, playedAtUtc)], ct);
-
         public Task<ScrobbleDeliveryOutcome> ScrobbleBatchAsync(string sessionKey, IReadOnlyList<ScrobbleSubmission> submissions, CancellationToken ct)
         {
             ScrobbleBatches.Enqueue((sessionKey, submissions));
@@ -1311,9 +1308,6 @@ public class ScrobblingTests
             onNowPlaying is not null
                 ? onNowPlaying(baseUrl, token, track, ct)
                 : Task.FromResult(outcome);
-
-        public Task<ScrobbleDeliveryOutcome> ScrobbleAsync(string baseUrl, string token, ScrobbleTrackPayload track, DateTime playedAtUtc, CancellationToken ct) =>
-            ScrobbleBatchAsync(baseUrl, token, [new ScrobbleSubmission(track, playedAtUtc)], ct);
 
         public Task<ScrobbleDeliveryOutcome> ScrobbleBatchAsync(string baseUrl, string token, IReadOnlyList<ScrobbleSubmission> submissions, CancellationToken ct)
         {

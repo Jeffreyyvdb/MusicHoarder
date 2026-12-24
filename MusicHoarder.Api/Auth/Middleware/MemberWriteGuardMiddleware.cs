@@ -163,7 +163,7 @@ public sealed partial class MemberWriteGuardMiddleware
             return;
         }
 
-        if (IsSafeMethod(context.Request.Method))
+        if (DemoReadOnlyMiddleware.IsSafeMethod(context.Request.Method))
         {
             await _next(context);
             return;
@@ -202,9 +202,6 @@ public sealed partial class MemberWriteGuardMiddleware
         }
         return null;
     }
-
-    private static bool IsSafeMethod(string method) =>
-        HttpMethods.IsGet(method) || HttpMethods.IsHead(method) || HttpMethods.IsOptions(method);
 
     [GeneratedRegex(@"^/api/auth/logout/?$", RegexOptions.IgnoreCase)]
     private static partial Regex AuthLogoutPattern();

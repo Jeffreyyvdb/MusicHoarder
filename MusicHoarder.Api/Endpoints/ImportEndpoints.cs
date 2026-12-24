@@ -200,7 +200,7 @@ public static class ImportEndpoints
         // Never queue an albumless item — the downloader stamps this onto the file, and a blank
         // album is what lands the track in an "Unknown Album" destination folder with no cover.
         var album = DownloadTagWriter.ResolveAlbum(FirstFilled(body.Album, deezerTrack?.AlbumName), title);
-        var isrc = NullIfBlank(FirstFilled(body.Isrc, deezerTrack?.Isrc));
+        var isrc = FirstFilled(body.Isrc, deezerTrack?.Isrc).NullIfBlank();
         var durationMs = body.DurationMs is > 0 ? body.DurationMs.Value : deezerTrack?.DurationMs ?? 0;
 
         // Re-validate a supplied SourceUrl through the parser rather than trusting the client —
@@ -245,21 +245,21 @@ public static class ImportEndpoints
         string? coverUrl;
         if (LibraryOwner.Owns(ownerId))
         {
-            var requestedCoverUrl = NullIfBlank(body.CoverUrl?.Trim());
+            var requestedCoverUrl = body.CoverUrl?.Trim().NullIfBlank();
             if (requestedCoverUrl is not null && !ArtworkCdnHosts.Allows(requestedCoverUrl))
                 return Results.BadRequest(new { error = "invalid_cover_url", message = "Cover URL must be an HTTPS link from a supported artwork CDN." });
-            coverUrl = requestedCoverUrl ?? NullIfBlank(deezerTrack?.CoverUrl?.Trim());
+            coverUrl = requestedCoverUrl ?? deezerTrack?.CoverUrl?.Trim().NullIfBlank();
         }
         else
         {
-            coverUrl = NullIfBlank(deezerTrack?.CoverUrl)
+            coverUrl = deezerTrack?.CoverUrl.NullIfBlank()
                 ?? (youTubeVideoId is null ? null : ImportUrlParser.YouTubeThumbnailUrl(youTubeVideoId));
         }
         // Music videos are the library owner's alone, whatever anyone else's request says.
         var downloadMusicVideo = LibraryOwner.Owns(ownerId) ? body.DownloadMusicVideo : false;
 
         // The ISRC only identifies a track here when Deezer vouched for it; a client-typed one is not a key.
-        var keys = new ImportTrackKeys(sourceUrl, youTubeVideoId, spotifyTrackId, deezerTrackId, VouchedIsrc: NullIfBlank(deezerTrack?.Isrc));
+        var keys = new ImportTrackKeys(sourceUrl, youTubeVideoId, spotifyTrackId, deezerTrackId, VouchedIsrc: deezerTrack?.Isrc.NullIfBlank());
         var track = new ImportedTrack(keys, title, artist, album, isrc, durationMs, coverUrl, downloadMusicVideo);
 
         // Idempotent: re-importing the same track requeues the existing row instead of piling up
@@ -335,8 +335,6 @@ public static class ImportEndpoints
 
     private static string FirstFilled(string? preferred, string? fallback) =>
         !string.IsNullOrWhiteSpace(preferred) ? preferred.Trim() : fallback?.Trim() ?? "";
-
-    private static string? NullIfBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
 }
 
 public sealed record ImportResolveRequest(string? Url);

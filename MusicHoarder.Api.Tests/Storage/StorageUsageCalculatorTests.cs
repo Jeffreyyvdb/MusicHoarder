@@ -471,7 +471,6 @@ public class StorageUsageCalculatorTests
     private sealed class StubThumbnails(string directory) : ICoverThumbnailService
     {
         public string CacheDirectory => directory;
-        public int ClampToBucket(int requestedSize) => requestedSize;
         public Task<ResolvedCover?> GetThumbnailAsync(ResolvedCover source, string identityPath, int size, CancellationToken ct = default)
             => Task.FromResult<ResolvedCover?>(null);
         public string? GetCachedPath(string identityPath, long identityStamp, int requestedSize) => null;

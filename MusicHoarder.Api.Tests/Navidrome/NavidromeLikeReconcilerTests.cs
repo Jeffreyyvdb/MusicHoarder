@@ -739,8 +739,6 @@ public class NavidromeLikeReconcilerTests
         public Action? OnGetStarred { get; init; }
         public Action? OnSearch { get; init; }
         public Action? OnStar { get; init; }
-
-        public Task<bool> PingAsync(CancellationToken ct) => Task.FromResult(true);
         public Task<IReadOnlyList<NavidromeSong>> GetStarredSongsAsync(CancellationToken ct)
         {
             OnGetStarred?.Invoke();
@@ -842,8 +840,6 @@ public class NavidromeLikeReconcilerTests
         public int UnstarBatchCalls { get; private set; }
         public int SingleStarCalls { get; private set; }
         public int SingleUnstarCalls { get; private set; }
-
-        public Task<bool> PingAsync(CancellationToken ct) => Task.FromResult(true);
 
         public Task<IReadOnlyList<NavidromeSong>> GetStarredSongsAsync(CancellationToken ct)
         {

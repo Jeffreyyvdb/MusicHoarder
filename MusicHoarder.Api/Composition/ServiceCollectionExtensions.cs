@@ -497,8 +497,7 @@ public static class ServiceCollectionExtensions
         // The Subsonic client uses an infinite HttpClient timeout; per-call CTS owns the deadline.
         services.AddSingleton<INavidromeClient>(sp => new NavidromeSubsonicClient(
             SingletonHttpClientFactory.Create(timeout: Timeout.InfiniteTimeSpan),
-            sp.GetRequiredService<IOptionsMonitor<NavidromeOptions>>(),
-            sp.GetRequiredService<ILogger<NavidromeSubsonicClient>>()));
+            sp.GetRequiredService<IOptionsMonitor<NavidromeOptions>>()));
         services.AddSingleton<NavidromeLikeSyncChannel>();
         services.AddSingleton<INavidromeLikeEnqueuer, NavidromeLikeEnqueuer>();
         services.AddScoped<NavidromeLikeReconciler>();

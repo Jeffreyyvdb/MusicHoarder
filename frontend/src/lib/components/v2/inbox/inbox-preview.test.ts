@@ -18,7 +18,6 @@ vi.mock('./song-cover', () => ({
 import {
   duplicateMemberToPlayerSong,
   extensionFromFileName,
-  isPreviewPlaying,
   previewStatusForSong,
   qualityRowToPlayerSong,
   reviewSongToPlayerSong,
@@ -243,20 +242,7 @@ describe('inbox-preview', () => {
     });
   });
 
-  describe('isPreviewPlaying and toggleInboxPreview', () => {
-    it('matches only when the same song id and streamUrl are actively playing', () => {
-      const song = duplicateMemberToPlayerSong(makeDuplicateMember());
-      const other = duplicateMemberToPlayerSong(makeDuplicateMember({ id: 999 }));
-
-      expect(isPreviewPlaying(song, song, true)).toBe(true);
-      expect(isPreviewPlaying(song, song, false)).toBe(false);
-      expect(isPreviewPlaying(song, null, true)).toBe(false);
-      expect(isPreviewPlaying(song, other, true)).toBe(false);
-      expect(
-        isPreviewPlaying(song, { ...song, streamUrl: '/api/mh/share/token/stream' }, true)
-      ).toBe(false);
-    });
-
+  describe('previewStatusForSong and toggleInboxPreview', () => {
     it('maps previewStatusForSong to idle for non-matching songs and preserves active status for matches', () => {
       const song = duplicateMemberToPlayerSong(makeDuplicateMember());
       const other = duplicateMemberToPlayerSong(makeDuplicateMember({ id: 999 }));

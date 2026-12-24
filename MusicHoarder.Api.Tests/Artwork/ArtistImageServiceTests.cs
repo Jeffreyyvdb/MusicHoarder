@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging.Abstractions;
 using MusicHoarder.Api.Artwork;
 using MusicHoarder.Api.Deezer;
 using MusicHoarder.Api.Enrichment;
@@ -10,7 +9,7 @@ using MusicHoarder.Api.Spotify;
 namespace MusicHoarder.Api.Tests.Artwork;
 
 /// <summary>
-/// The HTTP-facing half of <see cref="ArtistImageService"/>: <see cref="IArtistImageService.GetImageUrlAsync"/>
+/// The HTTP-facing half of <see cref="ArtistImageService"/>: <see cref="IArtistImageService.LookupAsync"/>
 /// only ever reads the cache and enqueues a background refresh — it never calls a provider, so a
 /// slow or rate-limited Spotify/Deezer can never hold up an image request. The provider-facing half
 /// (<see cref="IArtistImageService.RefreshAsync"/>) is what the prefetch worker runs; the fetch
@@ -35,7 +34,7 @@ public class ArtistImageServiceTests
         await db.SaveChangesAsync();
         var (service, prefetcher, deezer, spotify) = CreateService(db);
 
-        Assert.Equal("https://i.scdn.example/dp.jpg", await service.GetImageUrlAsync("Daft Punk"));
+        Assert.Equal("https://i.scdn.example/dp.jpg", (await service.LookupAsync("Daft Punk")).Url);
 
         Assert.Equal(0, deezer.SearchCalls);
         Assert.Equal(0, spotify.SearchCalls);
@@ -67,10 +66,10 @@ public class ArtistImageServiceTests
         await db.SaveChangesAsync();
         var (service, _, _, _) = CreateService(db);
 
-        Assert.Equal("https://i.scdn.example/dp-xl.jpg", await service.GetImageUrlAsync("Daft Punk", large: true));
-        Assert.Equal("https://i.scdn.example/dp.jpg", await service.GetImageUrlAsync("Daft Punk"));
+        Assert.Equal("https://i.scdn.example/dp-xl.jpg", (await service.LookupAsync("Daft Punk", large: true)).Url);
+        Assert.Equal("https://i.scdn.example/dp.jpg", (await service.LookupAsync("Daft Punk")).Url);
         // A row from before the large column existed serves its grid URL for both.
-        Assert.Equal("https://i.scdn.example/old.jpg", await service.GetImageUrlAsync("Old Row", large: true));
+        Assert.Equal("https://i.scdn.example/old.jpg", (await service.LookupAsync("Old Row", large: true)).Url);
     }
 
     [Fact]
@@ -83,7 +82,7 @@ public class ArtistImageServiceTests
 
         // First request: no row, so null (404) — but the name is queued for the background fetch
         // instead of blocking the request on the providers.
-        Assert.Null(await service.GetImageUrlAsync("Daft Punk"));
+        Assert.Null((await service.LookupAsync("Daft Punk")).Url);
         Assert.Equal(0, spotify.SearchCalls);
         Assert.Equal(1, prefetcher.PendingCount);
 
@@ -91,7 +90,7 @@ public class ArtistImageServiceTests
         // re-enqueued.
         await service.RefreshAsync("Daft Punk");
         prefetcher.Release("Daft Punk");
-        Assert.Equal("https://i.scdn.example/dp.jpg", await service.GetImageUrlAsync("Daft Punk"));
+        Assert.Equal("https://i.scdn.example/dp.jpg", (await service.LookupAsync("Daft Punk")).Url);
         Assert.Equal(1, spotify.SearchCalls);
         Assert.Equal(0, deezer.SearchCalls);
         var row = Assert.Single(db.ArtistImages);
@@ -118,7 +117,7 @@ public class ArtistImageServiceTests
         spotify.Candidates = [new SpotifyArtistCandidate("Daft Punk", "https://i.scdn.example/dp.jpg")];
 
         // Stale-while-revalidate: the old portrait is served now, the refresh is queued.
-        Assert.Equal("https://cdn.deezer.example/dp.jpg", await service.GetImageUrlAsync("Daft Punk"));
+        Assert.Equal("https://cdn.deezer.example/dp.jpg", (await service.LookupAsync("Daft Punk")).Url);
         Assert.Equal(1, prefetcher.PendingCount);
         Assert.Equal(0, spotify.SearchCalls);
 
@@ -136,7 +135,7 @@ public class ArtistImageServiceTests
         var (service, prefetcher, deezer, spotify) = CreateService(db);
 
         for (var i = 0; i < 5; i++)
-            Assert.Null(await service.GetImageUrlAsync($"zz made up artist {i:000}"));
+            Assert.Null((await service.LookupAsync($"zz made up artist {i:000}")).Url);
 
         Assert.Equal(0, prefetcher.PendingCount);
         Assert.Equal(0, deezer.SearchCalls);
@@ -397,7 +396,7 @@ public class ArtistImageServiceTests
         spotify.Candidates = [new SpotifyArtistCandidate("Daft Punk", "https://i.scdn.example/dp.jpg")];
         deezer.Candidates = [new DeezerArtistCandidate("Daft Punk", "https://cdn.deezer.example/dp.jpg")];
 
-        Assert.Null(await service.GetImageUrlAsync("Daft Punk"));
+        Assert.Null((await service.LookupAsync("Daft Punk")).Url);
         await service.RefreshAsync("Daft Punk");
 
         Assert.Equal(0, spotify.SearchCalls);

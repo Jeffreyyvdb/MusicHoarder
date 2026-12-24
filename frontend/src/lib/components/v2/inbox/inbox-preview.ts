@@ -68,20 +68,6 @@ export function qualityRowToPlayerSong(row: QualitySongRow): PlayerSong {
   };
 }
 
-/** True when `song` is the currently loaded track in the player and actively playing. */
-export function isPreviewPlaying(
-  song: PlayerSong,
-  currentSong: PlayerSong | null,
-  isPlaying: boolean
-): boolean {
-  return (
-    isPlaying &&
-    currentSong !== null &&
-    currentSong.id === song.id &&
-    currentSong.streamUrl === song.streamUrl
-  );
-}
-
 /** Status of `song` in the Inbox preview player (`idle` when another track is loaded). */
 export function previewStatusForSong(
   song: PlayerSong,

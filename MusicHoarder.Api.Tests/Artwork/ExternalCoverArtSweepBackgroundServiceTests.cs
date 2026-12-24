@@ -602,8 +602,6 @@ public class ExternalCoverArtSweepBackgroundServiceTests
         public List<(string Folder, ExternalCoverArtQuery? Query)> Calls { get; } = [];
         public List<(string Folder, ExternalCoverArtQuery Query)> ReplaceCalls { get; } = [];
 
-        public bool WriteIfMissing(string destinationDirectory, string sourceAudioPath) => false;
-
         public Task<AlbumCoverWriteResult> WriteIfMissingAsync(
             string destinationDirectory, string sourceAudioPath, ExternalCoverArtQuery? externalQuery, CancellationToken ct = default)
         {

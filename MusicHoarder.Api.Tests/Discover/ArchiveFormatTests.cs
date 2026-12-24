@@ -10,38 +10,41 @@ public class ArchiveFormatTests
 
     private static MemoryStream Json(string json) => new(Encoding.UTF8.GetBytes(json));
 
+    /// <summary>Fails on a synchronous read: the parsers read a response body that is still arriving.</summary>
+    private static AsyncOnlyMemoryStream AsyncJson(string json) => new(Encoding.UTF8.GetBytes(json));
+
     private static string Entry(string name, long followers, string? description = null, string snapshot = "s") =>
         $$"""{ "description": {{(description is null ? "null" : $"\"{description}\"")}}, "num_followers": {{followers}}, "original_name": "{{name}}", "owner": { "name": "Spotify", "url": "u" }, "snapshot_id": "{{snapshot}}", "unique_name": "{{name}}", "url": "x" }""";
 
-    private static IReadOnlyList<ArchivedPlaylist> Parse(string baseUrl, params (string Id, string Entry)[] entries) =>
-        ArchiveFormat.ParseMetadata(Json("{" + string.Join(",", entries.Select(e => $"\"{e.Id}\": {e.Entry}")) + "}"), baseUrl);
+    private static Task<IReadOnlyList<ArchivedPlaylist>> Parse(string baseUrl, params (string Id, string Entry)[] entries) =>
+        ArchiveFormat.ParseMetadataAsync(AsyncJson("{" + string.Join(",", entries.Select(e => $"\"{e.Id}\": {e.Entry}")) + "}"), baseUrl);
 
     private const string IdA = "37i9dQZF1DXcBWIGoYBM5M";
     private const string IdB = "37i9dQZF1DX0XUsuxWHRQd";
     private const string IdC = "37i9dQZF1DX4JAvHpjipBk";
 
     [Fact]
-    public void ParseMetadata_ReadsTheArchiveShape()
+    public async Task ParseMetadata_ReadsTheArchiveShape()
     {
-        var playlists = Parse(Old, (IdA, Entry("Today’s Top Hits", 33_574_029, "The hottest 50.", "snap")));
+        var playlists = await Parse(Old, (IdA, Entry("Today’s Top Hits", 33_574_029, "The hottest 50.", "snap")));
 
         var p = Assert.Single(playlists);
         Assert.Equal(new ArchivedPlaylist(IdA, "Today’s Top Hits", "The hottest 50.", 33_574_029, "Spotify", "snap", Old), p);
     }
 
     [Fact]
-    public void ParseMetadata_SkipsKeysThatAreNotPlaylistIds()
+    public async Task ParseMetadata_SkipsKeysThatAreNotPlaylistIds()
     {
-        var playlists = Parse(Old, ("../x", Entry("Bad", 1)), (IdA, Entry("Good", 1)));
+        var playlists = await Parse(Old, ("../x", Entry("Bad", 1)), (IdA, Entry("Good", 1)));
 
         Assert.Equal([IdA], playlists.Select(p => p.Id));
     }
 
     [Fact]
-    public void Merge_ALaterSourceOverridesAnEarlierOne_AndAnIdOnlyTheOlderListsStays()
+    public async Task Merge_ALaterSourceOverridesAnEarlierOne_AndAnIdOnlyTheOlderListsStays()
     {
-        var old = Parse(Old, (IdA, Entry("Old name", 10)), (IdB, Entry("Only in old", 5)));
-        var current = Parse(New, (IdA, Entry("New name", 20)), (IdC, Entry("Only in new", 1)));
+        var old = await Parse(Old, (IdA, Entry("Old name", 10)), (IdB, Entry("Only in old", 5)));
+        var current = await Parse(New, (IdA, Entry("New name", 20)), (IdC, Entry("Only in new", 1)));
 
         var catalog = ArchiveFormat.Merge([old, current]);
 
@@ -52,9 +55,9 @@ public class ArchiveFormatTests
     }
 
     [Fact]
-    public void Search_RanksByFollowersThenName_WithOrWithoutAQuery()
+    public async Task Search_RanksByFollowersThenName_WithOrWithoutAQuery()
     {
-        var catalog = ArchiveFormat.Merge([Parse(Old,
+        var catalog = ArchiveFormat.Merge([await Parse(Old,
             (IdA, Entry("Rap Small", 5)), (IdB, Entry("Rap Big", 500)), (IdC, Entry("Aaa Rap", 5)))]);
 
         Assert.Equal(["Rap Big", "Aaa Rap", "Rap Small"], ArchiveFormat.Search(catalog.Values, null, 10).Select(p => p.Name));
@@ -63,9 +66,9 @@ public class ArchiveFormatTests
     }
 
     [Fact]
-    public void Search_EveryTermMustMatchTheNameOrTheDescription_FoldingCaseDiacriticsAndApostrophes()
+    public async Task Search_EveryTermMustMatchTheNameOrTheDescription_FoldingCaseDiacriticsAndApostrophes()
     {
-        var catalog = ArchiveFormat.Merge([Parse(Old,
+        var catalog = ArchiveFormat.Merge([await Parse(Old,
             (IdA, Entry("Today’s Top Hits", 3, "The hottest 50.")),
             (IdB, Entry("Café del Mar", 2, "Chill out")),
             (IdC, Entry("RapCaviar", 1, "New music from Offset")))]);
@@ -77,9 +80,9 @@ public class ArchiveFormatTests
     }
 
     [Fact]
-    public void ParseTracks_TakesTheIdFromTheUrl_SkipsTracksWithoutOne_AndReadsAddedAtAsUtc()
+    public async Task ParseTracks_TakesTheIdFromTheUrl_SkipsTracksWithoutOne_AndReadsAddedAtAsUtc()
     {
-        var tracks = ArchiveFormat.ParseTracks(Json("""
+        var tracks = await ArchiveFormat.ParseTracksAsync(AsyncJson("""
             { "tracks": [
               { "added_at": "2026-11-06 05:02:41", "album": { "name": "Album", "url": "a" },
                 "artists": [ { "name": "KAROL G", "url": "a" }, { "name": "Judeline", "url": "b" } ],
@@ -110,50 +113,6 @@ public class ArchiveFormatTests
     [InlineData("37i9dQZF1DXcBWIGoYBM5M\n", false)]
     public void IsSpotifyId_AcceptsOnlyTwentyTwoAlphanumerics(string? id, bool expected) =>
         Assert.Equal(expected, ArchiveFormat.IsSpotifyId(id));
-
-    [Fact]
-    public async Task ParseMetadataAsync_MatchesSyncParsing_UsingAsyncStreamReads()
-    {
-        var raw = "{" + string.Join(",", [
-            $"\"../x\": {Entry("Bad", 1)}",
-            $"\"{IdA}\": {Entry("Today’s Top Hits", 33_574_029, "The hottest 50.", "snap")}",
-        ]) + "}";
-
-        var sync = ArchiveFormat.ParseMetadata(Json(raw), Old);
-        await using var asyncOnly = new AsyncOnlyMemoryStream(Encoding.UTF8.GetBytes(raw));
-        var asyncResult = await ArchiveFormat.ParseMetadataAsync(asyncOnly, Old, default);
-
-        Assert.Equal(sync, asyncResult);
-    }
-
-    [Fact]
-    public async Task ParseTracksAsync_MatchesSyncParsing_UsingAsyncStreamReads()
-    {
-        const string raw = """
-            { "tracks": [
-              { "added_at": "2026-11-06 05:02:41", "album": { "name": "Album", "url": "a" },
-                "artists": [ { "name": "KAROL G", "url": "a" }, { "name": "Judeline", "url": "b" } ],
-                "duration_ms": 225834, "name": "BbY WOW", "url": "https://open.spotify.com/track/3h5T5JypYU7huFiVYhv1dr" },
-              { "added_at": "2026-11-06 05:02:41", "artists": [], "duration_ms": 1, "name": "Local file", "url": null },
-              { "added_at": "garbage", "artists": [ { "name": "Solo" } ], "name": "Undated", "url": "https://open.spotify.com/track/2sFepQNyl1WjpROruP8bJ0" }
-            ] }
-            """;
-
-        var sync = ArchiveFormat.ParseTracks(Json(raw));
-        await using var asyncOnly = new AsyncOnlyMemoryStream(Encoding.UTF8.GetBytes(raw));
-        var asyncResult = await ArchiveFormat.ParseTracksAsync(asyncOnly, default);
-
-        Assert.Equal(sync.Count, asyncResult.Count);
-        for (var i = 0; i < sync.Count; i++)
-        {
-            Assert.Equal(sync[i].SpotifyTrackId, asyncResult[i].SpotifyTrackId);
-            Assert.Equal(sync[i].Title, asyncResult[i].Title);
-            Assert.Equal(sync[i].Artists, asyncResult[i].Artists);
-            Assert.Equal(sync[i].Album, asyncResult[i].Album);
-            Assert.Equal(sync[i].DurationMs, asyncResult[i].DurationMs);
-            Assert.Equal(sync[i].AddedAtUtc, asyncResult[i].AddedAtUtc);
-        }
-    }
 
     [Fact]
     public async Task ParseMetadataAsync_AndParseTracksAsync_PropagateCancellationToken()

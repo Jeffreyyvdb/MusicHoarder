@@ -46,7 +46,7 @@ public static class NavidromeLikeMatcher
             songId,
             DestinationRelPath: ToRelative(destinationPath, destinationDirectory),
             SourceRelPath: ToRelative(sourcePath, sourceDirectory),
-            MusicBrainzId: Blank(musicBrainzId),
+            MusicBrainzId: musicBrainzId.NullIfBlank(),
             NormalizedArtist: NormalizeText(artist),
             NormalizedTitle: NormalizeText(title),
             DurationSeconds: durationSeconds);
@@ -78,8 +78,6 @@ public static class NavidromeLikeMatcher
         var norm = TitleNormalizer.NormalizeForSearch(value);
         return string.IsNullOrWhiteSpace(norm) ? null : norm;
     }
-
-    private static string? Blank(string? v) => string.IsNullOrWhiteSpace(v) ? null : v;
 
     internal static string? NavPathKey(NavidromeSong s)
         => string.IsNullOrWhiteSpace(s.Path) ? null : NormalizePath(s.Path);

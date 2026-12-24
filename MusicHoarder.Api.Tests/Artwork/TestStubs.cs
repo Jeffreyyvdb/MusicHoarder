@@ -7,7 +7,6 @@ namespace MusicHoarder.Api.Tests.Artwork;
 internal sealed class StubCoverThumbnailService : ICoverThumbnailService
 {
     public string CacheDirectory => "/cache";
-    public int ClampToBucket(int requestedSize) => requestedSize;
     public string? GetCachedPath(string identityPath, long identityStamp, int requestedSize) => null;
     public Task<ResolvedCover?> GetThumbnailAsync(ResolvedCover source, string identityPath, int size, CancellationToken ct = default)
         => Task.FromResult<ResolvedCover?>(null);

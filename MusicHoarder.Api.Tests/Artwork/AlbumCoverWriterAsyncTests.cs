@@ -175,7 +175,7 @@ public class AlbumCoverWriterAsyncTests
     }
 
     [Fact]
-    public void SyncWriteIfMissingNeverFetchesExternally()
+    public async Task WithoutAnExternalQueryNothingIsFetched()
     {
         var fs = new MockFileSystem(new Dictionary<string, MockFileData>
         {
@@ -188,7 +188,7 @@ public class AlbumCoverWriterAsyncTests
         };
         var writer = CreateWriter(fs, fetcher);
 
-        Assert.False(writer.WriteIfMissing("/dest/Album", "/source/track.mp3"));
+        Assert.False((await writer.WriteIfMissingAsync("/dest/Album", "/source/track.mp3", externalQuery: null)).Written);
         Assert.Empty(fetcher.Calls);
     }
 

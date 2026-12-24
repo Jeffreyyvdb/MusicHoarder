@@ -9,7 +9,6 @@ import {
   createPlaylistReorderQueue,
   formatPlaylistMoveAnnouncement,
   playlistReorderBounds,
-  playlistRowMoveCapabilities,
   type PendingPlaylistOrder
 } from './playlist-reorder.ts';
 
@@ -327,30 +326,6 @@ describe('playlist reorder helpers', () => {
     expect(playlistReorderBounds(syncedNoneAdded, songs)).toBeNull();
     expect(playlistReorderBounds(syncedOneAdded, songs)).toBeNull();
     expect(playlistReorderBounds(syncedTwoAdded, songs)).toEqual({ start: 1, end: 3 });
-  });
-
-  it('computes move capabilities within reorderable bounds', () => {
-    const bounds = { start: 2, end: 5 };
-    expect(playlistRowMoveCapabilities(1, bounds)).toEqual({
-      canMoveUp: false,
-      canMoveDown: false,
-      canMoveToTop: false
-    });
-    expect(playlistRowMoveCapabilities(2, bounds)).toEqual({
-      canMoveUp: false,
-      canMoveDown: true,
-      canMoveToTop: false
-    });
-    expect(playlistRowMoveCapabilities(3, bounds)).toEqual({
-      canMoveUp: true,
-      canMoveDown: true,
-      canMoveToTop: true
-    });
-    expect(playlistRowMoveCapabilities(4, bounds)).toEqual({
-      canMoveUp: true,
-      canMoveDown: false,
-      canMoveToTop: true
-    });
   });
 
   it('calculates move-up, move-down, and move-to-top orders while preserving unloaded addedSongIds', () => {

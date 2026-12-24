@@ -31,7 +31,8 @@ public class WishlistServiceTests
         };
         var service = CreateService(db, api);
 
-        var result = await service.AddSourceAsync(Owner, WishlistSourceType.LikedSongs, null, autoSync: true, default);
+        var result = await service.SyncSourceAsync(
+            Owner, await service.CreateOrUpdateSourceAsync(Owner, WishlistSourceType.LikedSongs, null, autoSync: true, default), default);
 
         Assert.Equal(2, result.Added);
         var source = await db.WishlistSources.IgnoreQueryFilters().SingleAsync();
@@ -51,7 +52,7 @@ public class WishlistServiceTests
         var service = CreateService(db, new FakeSpotifyApi());
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            service.AddSourceAsync(Owner, WishlistSourceType.Playlist, null, false, default));
+            service.CreateOrUpdateSourceAsync(Owner, WishlistSourceType.Playlist, null, false, default));
     }
 
     [Fact]
@@ -930,7 +931,8 @@ public class WishlistServiceTests
         archive.Covers[ArchiveId] = "https://i.scdn.co/cover";
         var service = CreateService(db, new FakeSpotifyApi(), archive: archive);
 
-        var result = await service.AddSourceAsync(Owner, WishlistSourceType.SpotifyArchivePlaylist, ArchiveId, autoSync: true, default);
+        var result = await service.SyncSourceAsync(
+            Owner, await service.CreateOrUpdateSourceAsync(Owner, WishlistSourceType.SpotifyArchivePlaylist, ArchiveId, autoSync: true, default), default);
 
         Assert.Equal(2, result.Added);
         var source = await db.WishlistSources.IgnoreQueryFilters().SingleAsync();
@@ -1034,7 +1036,7 @@ public class WishlistServiceTests
         var service = CreateService(db, new FakeSpotifyApi());
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            service.AddSourceAsync(Owner, WishlistSourceType.SpotifyArchivePlaylist, id, false, default));
+            service.CreateOrUpdateSourceAsync(Owner, WishlistSourceType.SpotifyArchivePlaylist, id, false, default));
     }
 
     private static WishlistSource ArchiveSource() => new()

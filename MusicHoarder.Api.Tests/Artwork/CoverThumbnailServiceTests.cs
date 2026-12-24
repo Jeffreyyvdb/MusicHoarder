@@ -101,8 +101,7 @@ public sealed class CoverThumbnailServiceTests : IDisposable
     [InlineData(700, 640)]
     public void ClampToBucket_RoundsUpToNearestBucket(int requested, int expected)
     {
-        var service = new CoverThumbnailService(_dir, NullLogger<CoverThumbnailService>.Instance);
-        Assert.Equal(expected, service.ClampToBucket(requested));
+        Assert.Equal(expected, CoverThumbnailService.ClampToBucket(requested));
     }
 
     [Fact]
