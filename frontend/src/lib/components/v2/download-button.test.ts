@@ -236,6 +236,7 @@ describe('DownloadButton', () => {
     expect(workingCopy.title).toBe('Stop download and remove 2 songs?');
     expect(workingCopy.description).toContain('2 songs');
     expect(workingCopy.description).toContain('42 MB');
+    expect(workingCopy.description).toContain('from this phone');
     expect(workingCopy.confirmLabel).toBe('Stop & remove');
 
     const partialCopy = collectionRemovalCopy({

@@ -38,7 +38,7 @@ export function collectionRemovalCopy(input: {
   const isWorking = statusKind === 'working';
   return {
     title: isWorking ? `Stop download and remove ${countText}?` : `Remove ${countText}?`,
-    description: `This removes ${sizeText} from this iPhone. “${title}” stays in your library and plays with a connection.`,
+    description: `This removes ${sizeText} from this phone. “${title}” stays in your library and plays with a connection.`,
     confirmLabel: isWorking ? 'Stop & remove' : 'Remove'
   };
 }
