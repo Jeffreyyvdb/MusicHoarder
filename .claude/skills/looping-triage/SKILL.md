@@ -34,7 +34,7 @@ This skill operates in two modes depending on the environment:
   run on a `.git`-free working copy with only `Read`, `Edit`, `Write`, `Glob`, and `Grep` (no `Bash`, no
   MCP server, no `git`, and no `gh`); you read pre-fetched report artifacts and write a structured result
   file plus working-tree edits. A separate secret-free `verify` job (`permissions: {}`) validates and
-  applies `fix.patch` and runs path-routed frontend/mobile Bun, .NET, and spotiflac Python checks before
+  applies `fix.patch` and runs path-routed frontend ci-checks.sh, mobile Bun, .NET, and spotiflac Python checks before
   `publish` creates the issue and optional draft PR.
 
 ## Interactive local MCP mode
@@ -133,9 +133,7 @@ When invoked by `.github/workflows/looping.yml` (`triage` job):
      and the downstream secret-free `verify` job (`permissions: {}`) applies `fix.patch` and runs only the
      checks matching the patched paths:
      - Frontend (`frontend/src/`, `frontend/static/`):
-       - `bun --cwd frontend run check`
-       - `bun --cwd frontend run lint`
-       - `bun --cwd frontend run test`
+       - `bash frontend/scripts/ci-checks.sh`
      - .NET (`MusicHoarder.Api/`, `MusicHoarder.Api.Tests/`, `MusicHoarder.ServiceDefaults/`):
        - `dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj -c Release --filter "FullyQualifiedName!~MusicHoarder.Api.Tests.Invariants"`
      - Mobile (`mobile/www/`, `mobile/test/`):

@@ -161,7 +161,7 @@ fi
 
 dir="$tmp_dir/fail-single-check"
 write_pr_fixture "$dir"
-if expect_pass "fail-single-check" "$dir" "false" '["bun --cwd frontend run test"]'; then
+if expect_pass "fail-single-check" "$dir" "false" '["bash frontend/scripts/ci-checks.sh"]'; then
   if [[ -s "$dir/fix.patch" ]]; then
     echo "FAIL [fail-single-check]: fix.patch was not stripped" >&2
     failed=$((failed + 1))
@@ -170,7 +170,7 @@ if expect_pass "fail-single-check" "$dir" "false" '["bun --cwd frontend run test
     echo "FAIL [fail-single-check]: .pr was not downgraded to {\"create\":false}" >&2
     failed=$((failed + 1))
   fi
-  if ! jq -e '.issue.body | contains("Automated draft PR was skipped because patch verification failed (bun --cwd frontend run test).")' "$dir/triage-result.json" >/dev/null; then
+  if ! jq -e '.issue.body | contains("Automated draft PR was skipped because patch verification failed (bash frontend/scripts/ci-checks.sh).")' "$dir/triage-result.json" >/dev/null; then
     echo "FAIL [fail-single-check]: expected failure note missing from .issue.body" >&2
     failed=$((failed + 1))
   fi
@@ -221,14 +221,14 @@ fi
 dir="$tmp_dir/fail-all-checks-long-body"
 long_body="$(python3 -c 'print("x" * 31990)')"
 write_pr_fixture "$dir" "$long_body"
-all_checks='["bun --cwd frontend run check","bun --cwd frontend run lint","bun --cwd frontend run test","dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj -c Release --filter \"FullyQualifiedName!~MusicHoarder.Api.Tests.Invariants\"","bun --cwd mobile run check","bun --cwd mobile run lint","bun --cwd mobile run test","ruff check sidecars/spotiflac","ruff format --check sidecars/spotiflac","mypy sidecars/spotiflac","python -m unittest discover -s sidecars/spotiflac -p \"test_*.py\" -v"]'
+all_checks='["bash frontend/scripts/ci-checks.sh","dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj -c Release --filter \"FullyQualifiedName!~MusicHoarder.Api.Tests.Invariants\"","bun --cwd mobile run check","bun --cwd mobile run lint","bun --cwd mobile run test","ruff check sidecars/spotiflac","ruff format --check sidecars/spotiflac","mypy sidecars/spotiflac","python -m unittest discover -s sidecars/spotiflac -p \"test_*.py\" -v"]'
 if expect_pass "fail-all-checks-long-body" "$dir" "false" "$all_checks"; then
   body_len="$(jq -r '.issue.body | length' "$dir/triage-result.json")"
   if [[ "$body_len" -gt 32000 ]]; then
     echo "FAIL [fail-all-checks-long-body]: .issue.body exceeded 32000 chars (${body_len})" >&2
     failed=$((failed + 1))
   fi
-  if ! jq -e '.issue.body | endswith("Automated draft PR was skipped because patch verification failed (bun --cwd frontend run check, bun --cwd frontend run lint, bun --cwd frontend run test, dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj -c Release --filter \"FullyQualifiedName!~MusicHoarder.Api.Tests.Invariants\", bun --cwd mobile run check, bun --cwd mobile run lint, bun --cwd mobile run test, ruff check sidecars/spotiflac, ruff format --check sidecars/spotiflac, mypy sidecars/spotiflac, python -m unittest discover -s sidecars/spotiflac -p \"test_*.py\" -v).")' "$dir/triage-result.json" >/dev/null; then
+  if ! jq -e '.issue.body | endswith("Automated draft PR was skipped because patch verification failed (bash frontend/scripts/ci-checks.sh, dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj -c Release --filter \"FullyQualifiedName!~MusicHoarder.Api.Tests.Invariants\", bun --cwd mobile run check, bun --cwd mobile run lint, bun --cwd mobile run test, ruff check sidecars/spotiflac, ruff format --check sidecars/spotiflac, mypy sidecars/spotiflac, python -m unittest discover -s sidecars/spotiflac -p \"test_*.py\" -v).")' "$dir/triage-result.json" >/dev/null; then
     echo "FAIL [fail-all-checks-long-body]: expected failure note missing from truncated .issue.body" >&2
     failed=$((failed + 1))
   fi
@@ -266,11 +266,11 @@ expect_fail "fail-unknown-check" "$dir" "false" '["rm -rf /"]' "Invalid or unrec
 
 dir="$tmp_dir/fail-mixed-checks"
 write_pr_fixture "$dir"
-expect_fail "fail-mixed-checks" "$dir" "false" '["bun --cwd frontend run test","evil command"]' "Invalid or unrecognized failed_checks"
+expect_fail "fail-mixed-checks" "$dir" "false" '["bash frontend/scripts/ci-checks.sh","evil command"]' "Invalid or unrecognized failed_checks"
 
 dir="$tmp_dir/fail-duplicate-checks"
 write_pr_fixture "$dir"
-expect_fail "fail-duplicate-checks" "$dir" "false" '["bun --cwd frontend run test","bun --cwd frontend run test"]' "Invalid or unrecognized failed_checks"
+expect_fail "fail-duplicate-checks" "$dir" "false" '["bash frontend/scripts/ci-checks.sh","bash frontend/scripts/ci-checks.sh"]' "Invalid or unrecognized failed_checks"
 
 dir="$tmp_dir/fail-invalid-json"
 write_pr_fixture "$dir"
@@ -278,11 +278,11 @@ expect_fail "fail-invalid-json" "$dir" "false" "not-json" "Invalid or unrecogniz
 
 dir="$tmp_dir/fail-non-array-json"
 write_pr_fixture "$dir"
-expect_fail "fail-non-array-json" "$dir" "false" '{"check":"bun --cwd frontend run test"}' "Invalid or unrecognized failed_checks"
+expect_fail "fail-non-array-json" "$dir" "false" '{"check":"bash frontend/scripts/ci-checks.sh"}' "Invalid or unrecognized failed_checks"
 
 dir="$tmp_dir/fail-true-with-failures"
 write_pr_fixture "$dir"
-expect_fail "fail-true-with-failures" "$dir" "true" '["bun --cwd frontend run lint"]' "Contradictory verification verdict"
+expect_fail "fail-true-with-failures" "$dir" "true" '["bash frontend/scripts/ci-checks.sh"]' "Contradictory verification verdict"
 
 dir="$tmp_dir/fail-false-with-empty-failures"
 write_pr_fixture "$dir"
@@ -290,7 +290,7 @@ expect_fail "fail-false-with-empty-failures" "$dir" "false" "[]" "Contradictory 
 
 dir="$tmp_dir/fail-skipped-with-failures"
 write_issue_only_fixture "$dir" "false"
-expect_fail "fail-skipped-with-failures" "$dir" "skipped" '["bun --cwd frontend run lint"]' "Contradictory verification verdict"
+expect_fail "fail-skipped-with-failures" "$dir" "skipped" '["bash frontend/scripts/ci-checks.sh"]' "Contradictory verification verdict"
 
 dir="$tmp_dir/fail-true-when-pr-false"
 write_issue_only_fixture "$dir" "false"
@@ -298,7 +298,7 @@ expect_fail "fail-true-when-pr-false" "$dir" "true" "[]" "Unexpected verificatio
 
 dir="$tmp_dir/fail-false-when-pr-false"
 write_issue_only_fixture "$dir" "false"
-expect_fail "fail-false-when-pr-false" "$dir" "false" '["bun --cwd frontend run lint"]' "Unexpected verification_passed='false'"
+expect_fail "fail-false-when-pr-false" "$dir" "false" '["bash frontend/scripts/ci-checks.sh"]' "Unexpected verification_passed='false'"
 
 if [[ "$failed" -gt 0 ]]; then
   echo "looping-apply-verification regression tests: ${passed} passed, ${failed} failed" >&2
