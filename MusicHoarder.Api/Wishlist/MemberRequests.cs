@@ -1,3 +1,4 @@
+using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Discover;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
@@ -105,6 +106,13 @@ public static class MemberRequests
     /// </summary>
     public static bool CanBeStored(StorageMode storage, Guid requesterId) =>
         storage == StorageMode.Hosted || LibraryOwner.Owns(requesterId);
+
+    /// <summary>
+    /// The capabilities a client is told an account has. One whose requests would all be refused is not
+    /// offered them; the grant itself stays, for when the instance moves to hosted storage.
+    /// </summary>
+    public static Capability Offered(Capability effective, StorageMode storage, Guid userId) =>
+        CanBeStored(storage, userId) ? effective : effective & ~Capability.DownloadMusic;
 
     public static IResult StorageRefusal() => Refusal(
         NeedsHostedStorage,

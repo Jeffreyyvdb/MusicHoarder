@@ -614,7 +614,7 @@ public sealed class AccountEraserTests : IAsyncLifetime
         await new AuthenticationMiddleware(c =>
         {
             var accessor = new TestCurrentUserAccessor(c.Items[HttpContextCurrentUserAccessor.HttpContextItemKey] as CurrentUser);
-            me = AuthEndpoints.GetMe(accessor, new RecordingSender(), c);
+            me = AuthEndpoints.GetMe(accessor, new RecordingSender(), Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions()), c);
             return Task.CompletedTask;
         }).InvokeAsync(ctx, _auth, cookies);
         var body = Assert.IsAssignableFrom<IValueHttpResult>(me).Value!;
