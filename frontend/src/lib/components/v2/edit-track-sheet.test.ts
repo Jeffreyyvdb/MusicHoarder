@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'svelte/server';
 import { updateSongMetadata, uploadSongCover, type ApiSong } from '#lib/api-client.ts';
 import {
+  buildTrackEditInitial,
   buildUpdateMetadataPayload,
   hasUnsavedTagChanges,
   mergeHydratedDetail,
@@ -182,6 +183,43 @@ describe('TrackTimelineV2 Edit tags owner visibility', () => {
 });
 
 describe('edit-track-sheet state & snapshot logic', () => {
+  it('builds TrackEditInitial from ApiSong and prefers detail current discNumber and genre', () => {
+    const song = makeSong();
+
+    expect(buildTrackEditInitial(song)).toEqual({
+      title: 'Midnight City',
+      artist: 'M83',
+      albumArtist: 'M83',
+      album: "Hurry Up, We're Dreaming",
+      year: 2011,
+      trackNumber: 2,
+      discNumber: undefined,
+      genre: 'Synthpop',
+      destinationPath: "/dest/M83/Hurry Up, We're Dreaming/02 Midnight City.flac",
+      fileName: '02 Midnight City.flac'
+    });
+
+    expect(
+      buildTrackEditInitial(song, {
+        current: {
+          discNumber: 2,
+          genre: 'Dream Pop'
+        }
+      })
+    ).toEqual({
+      title: 'Midnight City',
+      artist: 'M83',
+      albumArtist: 'M83',
+      album: "Hurry Up, We're Dreaming",
+      year: 2011,
+      trackNumber: 2,
+      discNumber: 2,
+      genre: 'Dream Pop',
+      destinationPath: "/dest/M83/Hurry Up, We're Dreaming/02 Midnight City.flac",
+      fileName: '02 Midnight City.flac'
+    });
+  });
+
   it('snapshots initial songId and metadata independently of later prop/store changes', () => {
     const song = makeSong();
     const snapshot = seedTrackSnapshot(42, song, { discNumber: 1 });
