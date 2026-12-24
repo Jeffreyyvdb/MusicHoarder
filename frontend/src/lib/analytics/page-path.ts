@@ -51,6 +51,7 @@ export const PAGE_ROUTES = [
   '/shares',
   '/spotify',
   '/stats',
+  '/terms',
   '/track/:id',
   '/tracks',
   '/unused-files',

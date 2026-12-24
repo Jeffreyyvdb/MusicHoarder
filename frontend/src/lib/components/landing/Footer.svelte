@@ -8,6 +8,7 @@
     { label: 'About', href: '/about' },
     { label: 'Contact', href: '/contact' },
     { label: 'Privacy', href: '/privacy' },
+    { label: 'Terms', href: '/terms' },
     { label: 'Docs', href: 'https://github.com/Jeffreyyvdb/MusicHoarder#readme' },
     { label: 'Changelog', href: 'https://github.com/Jeffreyyvdb/MusicHoarder/releases' },
     { label: 'GitHub', href: 'https://github.com/Jeffreyyvdb/MusicHoarder' }

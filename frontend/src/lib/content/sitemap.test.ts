@@ -26,6 +26,7 @@ describe('renderSitemap', () => {
   it('writes absolute locs with ISO lastmod dates', () => {
     expect(xml).toContain(`<loc>${SITE}/</loc>`);
     expect(xml).toContain(`<loc>${SITE}/privacy</loc>`);
+    expect(xml).toContain(`<loc>${SITE}/terms</loc>`);
     for (const lastmod of xml.matchAll(/<lastmod>([^<]+)<\/lastmod>/g)) {
       expect(lastmod[1]).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     }

@@ -121,9 +121,10 @@ agents; whether server logs make them a declared data type is an open question.
 | Device or other IDs | required | app functionality | playback sync's per-device id (`mh:device-id`) |
 
 Also declared: encrypted in transit; account creation by *username and other authentication*
-(email link or passkey, no password); users can request deletion of the whole account or of
+(email link or passkey, and a password if the person sets one); users can request deletion of the whole account or of
 part of their data, in the app (Settings → Account, whole account only) or at
-`https://musichoarder.app/delete-account`. The CSV import rejects
+`https://musichoarder.app/delete-account`. A person can also download their data themselves in
+Settings → Account; Play asks nothing about that. The CSV import rejects
 `PSL_HAS_OUTSIDE_APP_ACCOUNTS` for an app that creates accounts in the app, so leave it blank.
 
 **Financial features, health, government:** none.
@@ -153,7 +154,8 @@ part of their data, in the app (Settings → Account, whole account only) or at
 | asks for a new Android permission (location, contacts, microphone, files) | Data safety, the privacy page |
 | changes how sign-in works (passwords, OAuth sign-in, Sign in with Google or Apple) | Data safety account-creation method, Play sign-in details, Apple's review notes |
 | breaks or restricts the demo account or "Try the demo" | Play sign-in details and Apple's review notes, **before** the next review |
-| deletes accounts automatically, or changes how to ask for it | the `/delete-account` page and `apple/review-notes.txt` (both describe deletion by hand within 30 days) |
+| changes what a deletion erases or keeps, deletes accounts without an administrator, or changes how to ask for it | the `/delete-account` page and `apple/review-notes.txt` (both describe a deletion an administrator carries out within 30 days) |
+| changes the rules for an account | the `/terms` page, which is a draft until the maintainer has checked it |
 | changes what the demo library contains | `demo-library.md`; Content rating, if it adds content the answers above do not cover |
 
 ## Apple App Store (later)
@@ -190,8 +192,10 @@ the app removed.
   review notes say so.
 - **Music in the demo and the screenshots (5.2).** Only what `demo-library.md` allows.
 - **Account deletion (5.1.1(v)).** Settings → Account → "Delete account…" records a request on the
-  server. An administrator deletes the account by hand within 30 days and confirms by email. App
-  Review cannot see it in the demo, so the review notes need a member account.
+  server. An administrator carries it out within 30 days and the server sends an email to confirm
+  it. The app removes its offline songs when it next connects, unless its sign-in ran out first (30
+  days without opening it). Personal data is erased; stored music files and a nameless record of the
+  library's songs stay (see `/delete-account`). App Review cannot see it in the demo, so the review notes need a member account.
 - **Minimum functionality (4.2).** A web view around a website is a common rejection. The review
   notes name the native parts: the `AVQueuePlayer` that keeps playing on the lock screen, offline
   listening and the Home Screen widgets.

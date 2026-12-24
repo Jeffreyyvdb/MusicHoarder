@@ -75,6 +75,14 @@ describe('trust anchor pages', () => {
     expect(markdown).toContain('## Self-hosted instances');
   });
 
+  it('says the terms are a draft before anything else', () => {
+    const page = prosePages.find((candidate) => candidate.path === '/terms');
+    const markdown = renderProseMarkdown(page!, SITE);
+    expect(page!.title).toContain('draft');
+    expect(markdown.indexOf('not legal advice')).toBeGreaterThan(-1);
+    expect(markdown.indexOf('not legal advice')).toBeLessThan(markdown.indexOf('## Your account'));
+  });
+
   it('links the delete-account page from privacy and contact', () => {
     for (const path of ['/privacy', '/contact']) {
       const page = prosePages.find((candidate) => candidate.path === path);
