@@ -297,19 +297,15 @@ jobs:
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
-      # GitHub's default provenance names the commit the workflow ran at, which on a manual
-      # re-publish is the tip of main rather than the tag checked out and built. The predicate
-      # names the built one. Older tags predate scripts/build-provenance.sh, so fall back to the
-      # copy on the triggering commit.
+      # GitHub's default provenance names the commit the workflow ran at, which on a manual re-
+      # publish is the tip of main rather than the tag checked out and built. The predicate names
+      # the built one. The script comes from the workflow's own commit: an older tag has no copy, or
+      # one from before a fix.
       - name: Describe the build for its attestations
         if: steps.ship.outputs.version != ''
         run: |
           set -euo pipefail
-          if [ -f scripts/build-provenance.sh ]; then
-            bash scripts/build-provenance.sh "$RUNNER_TEMP/provenance.json"
-          else
-            git show "$GITHUB_SHA:scripts/build-provenance.sh" | bash -s -- "$RUNNER_TEMP/provenance.json"
-          fi
+          git show "$GITHUB_SHA:scripts/build-provenance.sh" | bash -s -- "$RUNNER_TEMP/provenance.json"
 
       - name: Setup JDK
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0

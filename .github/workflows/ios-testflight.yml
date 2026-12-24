@@ -124,18 +124,14 @@ jobs:
 
       # GitHub's default provenance names the commit the workflow ran at, which on a release
       # dispatch is the tip of main rather than the tag checked out and built. The predicate names
-      # the built one. Older tags predate scripts/build-provenance.sh, so fall back to the copy on
-      # the triggering commit.
+      # the built one. The script comes from the workflow's own commit: an older tag has no copy, or
+      # one from before a fix.
       - name: Describe the build for its attestations
         if: steps.preflight.outputs.ok == 'true'
         working-directory: .
         run: |
           set -euo pipefail
-          if [ -f scripts/build-provenance.sh ]; then
-            bash scripts/build-provenance.sh "$RUNNER_TEMP/provenance.json"
-          else
-            git show "$GITHUB_SHA:scripts/build-provenance.sh" | bash -s -- "$RUNNER_TEMP/provenance.json"
-          fi
+          git show "$GITHUB_SHA:scripts/build-provenance.sh" | bash -s -- "$RUNNER_TEMP/provenance.json"
 
       - uses: ./.github/actions/setup-bun-cached
         if: steps.preflight.outputs.ok == 'true'
