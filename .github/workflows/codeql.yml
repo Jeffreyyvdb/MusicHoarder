@@ -28,8 +28,32 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Pull requests scan only the languages they touch; main and the weekly run scan every one, so
+  # main's alerts never depend on this filter. The rules are in the script.
+  changes:
+    name: Detect changed languages
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      languages: ${{ steps.changes.outputs.languages }}
+      swift: ${{ steps.changes.outputs.swift }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Detect changed languages
+        id: changes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: bash scripts/codeql-languages.sh | tee -a "$GITHUB_OUTPUT"
+
   analyze:
     name: Analyze (${{ matrix.language }})
+    needs: [changes]
+    if: needs.changes.outputs.languages != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -40,7 +64,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        language: [actions, csharp, java-kotlin, javascript-typescript, python, ruby]
+        language: ${{ fromJson(needs.changes.outputs.languages) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -55,93 +79,10 @@ jobs:
         with:
           category: /language:${{ matrix.language }}
 
-  detect-swift-changes:
-    name: Detect Swift changes
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      should_run: ${{ steps.changes.outputs.should_run }}
-    steps:
-      - if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-
-      - name: Detect Swift-relevant changes
-        id: changes
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PUSH_BEFORE_SHA: ${{ github.event.before }}
-        run: |
-          set -euo pipefail
-
-          if [ "$EVENT_NAME" = "schedule" ] || [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            echo "should_run=true" >> "$GITHUB_OUTPUT"
-            echo "Unconditional Swift CodeQL scan for ${EVENT_NAME} event."
-            exit 0
-          fi
-
-          base_sha=""
-          if [ "$EVENT_NAME" = "pull_request" ]; then
-            base_sha="$PR_BASE_SHA"
-          elif [ "$EVENT_NAME" = "push" ]; then
-            base_sha="$PUSH_BEFORE_SHA"
-          fi
-
-          if [ -z "$base_sha" ] || [ "$base_sha" = "0000000000000000000000000000000000000000" ]; then
-            echo "should_run=true" >> "$GITHUB_OUTPUT"
-            echo "Base SHA unavailable for ${EVENT_NAME}; failing open to run Swift CodeQL."
-            exit 0
-          fi
-
-          if ! git cat-file -e "${base_sha}^{commit}" 2>/dev/null; then
-            echo "should_run=true" >> "$GITHUB_OUTPUT"
-            echo "Base commit ${base_sha} not found in git history; failing open to run Swift CodeQL."
-            exit 0
-          fi
-
-          changed_files="${RUNNER_TEMP}/swift-changed-files.bin"
-          if ! git -c core.quotepath=false diff --no-renames --name-only -z "${base_sha}...HEAD" > "$changed_files"; then
-            echo "should_run=true" >> "$GITHUB_OUTPUT"
-            echo "git diff against ${base_sha} failed; failing open to run Swift CodeQL."
-            exit 0
-          fi
-
-          should_run=false
-          while IFS= read -r -d '' file; do
-            [ -n "$file" ] || continue
-            case "$file" in
-              mobile/ios/* | \
-              mobile/plugin/ios/* | \
-              mobile/plugin/Package.swift | \
-              mobile/plugin/package.json | \
-              mobile/package.json | \
-              mobile/bun.lock | \
-              mobile/bunfig.toml | \
-              mobile/capacitor.config.ts | \
-              mobile/scripts/prepare-www.mjs | \
-              *.swift | \
-              .github/workflows/codeql.yml | \
-              .github/actions/setup-bun-cached/*)
-                should_run=true
-                break
-                ;;
-            esac
-          done < "$changed_files"
-
-          echo "should_run=${should_run}" >> "$GITHUB_OUTPUT"
-          if [ "$should_run" = true ]; then
-            echo "Swift-relevant paths changed; running Analyze (swift)."
-          else
-            echo "No Swift-relevant paths changed; skipping Analyze (swift)."
-          fi
-
   analyze-swift:
     name: Analyze (swift)
-    needs: [detect-swift-changes]
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || needs.detect-swift-changes.outputs.should_run == 'true'
+    needs: [changes]
+    if: needs.changes.outputs.swift == 'true'
     # Not the xcode-27 image mobile.yml uses: CodeQL cannot trace builds on macOS 27 or Xcode 27
     # (https://github.blog/changelog/2026-10-19-codeql-changes-for-macos-27-xcode-27-and-swift-6-4/).
     # Under that image SwiftPM's sandbox-exec fails with "Bad CPU type in executable".

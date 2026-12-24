@@ -7,6 +7,7 @@
 # reachable at https://pr-<n>-<PREVIEW_BASE_DOMAIN>, torn down when the PR closes.
 #
 # Usage:
+#   PR=123 ... ./scripts/dokploy-preview.sh room      (is there a slot for this PR? asked before building)
 #   PR=123 ... ./scripts/dokploy-preview.sh provision
 #   PR=123 ... ./scripts/dokploy-preview.sh destroy
 #   ...        ./scripts/dokploy-preview.sh reap      (DRY_RUN=1 lists what it would remove)
@@ -41,7 +42,7 @@
 #   API_IMAGE, FRONTEND_IMAGE       full ghcr image refs incl. :pr-<n> tag  (provision only)
 #   PREVIEW_POSTGRES_PASSWORD       throwaway db password                   (provision only)
 #   PREVIEW_OWNER_EMAIL             owner account for magic-link sign-in     (provision only)
-# Optional env (provision):
+# Optional env (provision; PREVIEW_MAX_STACKS also for room):
 #   PREVIEW_SOURCE_DIR   default /srv/mh-preview/sample-source  (shared, read-only sample library)
 #   PREVIEW_MAX_STACKS   default 5  (skip provisioning if this many pr-* composes already exist)
 # Required env (destroy, reap): GH_TOKEN and GITHUB_REPOSITORY, to ask GitHub whether a PR is open.
@@ -136,6 +137,26 @@ count_preview_stacks() {
       | select(.name | startswith("pr-")) ] | length'
 }
 
+# Whether this PR may have a preview, from a project.all payload on stdin: it has one already, or
+# fewer than the cap exist. Warns when it may not.
+has_room() {
+  local projects max="${PREVIEW_MAX_STACKS:-5}" existing
+  projects="$(cat)"
+  [[ -z "$(printf '%s' "$projects" | find_compose_id)" ]] || return 0
+  existing="$(printf '%s' "$projects" | count_preview_stacks)"
+  (( existing >= max )) || return 0
+  echo "::warning::Preview stack cap reached (${existing}/${max}). Skipping preview for ${NAME} — close an open PR's preview or raise PREVIEW_MAX_STACKS." >&2
+  return 1
+}
+
+# Tells the workflow, before it builds any image, whether provision would skip this PR.
+room() {
+  local projects room=true
+  projects="$(get project.all)"
+  printf '%s' "$projects" | has_room || room=false
+  echo "room=${room}" | tee -a "${GITHUB_OUTPUT:-/dev/null}"
+}
+
 # The newest deployment of a compose, as one JSON object (empty when it has none).
 latest_deployment() {
   get "deployment.allByCompose?composeId=$1" | jq -c '((.data? // .) | sort_by(.createdAt) | last) // empty'
@@ -189,7 +210,6 @@ provision() {
   : "${PREVIEW_POSTGRES_PASSWORD:?PREVIEW_POSTGRES_PASSWORD is required}"
   : "${PREVIEW_OWNER_EMAIL:?PREVIEW_OWNER_EMAIL is required}"
   local source_dir="${PREVIEW_SOURCE_DIR:-/srv/mh-preview/sample-source}"
-  local max="${PREVIEW_MAX_STACKS:-5}"
   local host="${NAME}-${PREVIEW_BASE_DOMAIN}"
   local public_url="https://${host}"
 
@@ -268,13 +288,10 @@ EOF
   compose_id="$(printf '%s' "$projects" | find_compose_id)"
 
   if [[ -z "$compose_id" ]]; then
-    local existing
-    existing="$(printf '%s' "$projects" | count_preview_stacks)"
-    if (( existing >= max )); then
+    if ! printf '%s' "$projects" | has_room; then
       # Non-fatal: the author's PR shouldn't show a red check because *other* PRs hold open
       # previews. Skip cleanly (no preview_url → the comment step is a no-op; deployed=false →
       # the verify job skips) and let genuine provisioning errors below still fail loudly.
-      echo "::warning::Preview stack cap reached (${existing}/${max}). Skipping preview for ${NAME} — close an open PR's preview or raise PREVIEW_MAX_STACKS." >&2
       if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
         echo "deployed=false" >>"$GITHUB_OUTPUT"
       fi
@@ -600,6 +617,7 @@ reap() {
 }
 
 case "$CMD" in
+  room)      room ;;
   provision) provision ;;
   destroy)
     # A preview kept because its PR is open again is not a failure, but the workflow's later steps
@@ -610,5 +628,5 @@ case "$CMD" in
       [[ -z "${GITHUB_OUTPUT:-}" ]] || echo "kept=true" >>"$GITHUB_OUTPUT"
     } ;;
   reap)      reap ;;
-  *) echo "Usage: PR=<n> $0 {provision|destroy} | $0 reap" >&2; exit 64 ;;
+  *) echo "Usage: PR=<n> $0 {room|provision|destroy} | $0 reap" >&2; exit 64 ;;
 esac
