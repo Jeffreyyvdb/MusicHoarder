@@ -171,23 +171,23 @@ public class SongReportService(
             OwnerUserId = ownerId,
             SongId = song.Id,
             Reason = reason,
-            Note = Clip(string.IsNullOrWhiteSpace(note) ? null : note.Trim(), 1000),
-            Title = Clip(song.Title, 512),
-            Artist = Clip(song.Artist, 512),
-            Album = Clip(song.Album, 512),
+            Note = note.TrimToNull().Truncate(1000),
+            Title = song.Title.Truncate(512),
+            Artist = song.Artist.Truncate(512),
+            Album = song.Album.Truncate(512),
             DurationMs = song.DurationMs ?? (song.DurationSeconds is { } seconds ? seconds * 1000 : null),
-            FileName = Clip(song.FileName, 512),
-            MatchedBy = Clip(song.MatchedBy, 64),
+            FileName = song.FileName.Truncate(512),
+            MatchedBy = song.MatchedBy.Truncate(64),
             MatchConfidence = song.MatchConfidence,
             WishlistItemId = item?.Id,
             Origin = item?.Origin,
-            RequestedTitle = Clip(item?.Title, 512),
-            RequestedArtist = Clip(item?.Artist, 512),
-            RequestedAlbum = Clip(item?.Album, 512),
+            RequestedTitle = item?.Title.Truncate(512),
+            RequestedArtist = item?.Artist.Truncate(512),
+            RequestedAlbum = item?.Album.Truncate(512),
             RequestedDurationMs = item is { DurationMs: > 0 } ? item.DurationMs : null,
             SpotifyTrackId = item?.SpotifyTrackId,
             DeezerTrackId = item?.DeezerTrackId,
-            Isrc = item?.Isrc ?? Clip(song.Isrc, 32),
+            Isrc = item?.Isrc ?? song.Isrc.Truncate(32),
             DownloadProvider = item?.DownloadProvider,
             DownloadedSourceId = item?.DownloadedSourceId,
             SourceUrl = item?.SourceUrl,
@@ -215,7 +215,4 @@ public class SongReportService(
             return false;
         }
     }
-
-    private static string? Clip(string? value, int maxLength)
-        => value is null || value.Length <= maxLength ? value : value[..maxLength];
 }

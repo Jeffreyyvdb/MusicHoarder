@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
   accumulatePaletteArtistSummaries,
@@ -18,8 +16,6 @@ import {
   warmPaletteSearchCache,
   WARM_SLICE
 } from './command-palette-search.ts';
-
-const COMMAND_PALETTE_PATH = resolve(import.meta.dirname, 'CommandPalette.svelte');
 
 function makeSong(id: number, overrides: Partial<ApiSong> = {}): ApiSong {
   return {
@@ -113,24 +109,6 @@ describe('accumulatePaletteArtistSummaries + finalizePaletteArtistSummaries', ()
       label: '21 Savage',
       trackCount: 2
     });
-  });
-
-  it('produces identical rankBySearch results and tie-breaking order to buildArtistGroups', () => {
-    const songs: ApiSong[] = [
-      makeSong(1, { artists: 'Alpha Bravo' }),
-      makeSong(2, { artists: 'Alpha Beta' }),
-      makeSong(3, { artists: 'Alpha' }),
-      makeSong(4, { artists: 'Alpha Zulu; Beta Alpha' })
-    ];
-
-    const fullIndex = match.indexForSearch(buildArtistGroups(songs), (a) => [a.label]);
-    const caches = createPaletteSearchCaches();
-    const lightIndex = indexPaletteArtists(summarizePaletteArtists(songs), caches.artists);
-
-    const terms = match.searchTerms('alpha');
-    expect(match.rankBySearch(lightIndex, terms, 8).map((a) => a.key)).toEqual(
-      match.rankBySearch(fullIndex, terms, 8).map((a) => a.key)
-    );
   });
 });
 
@@ -266,22 +244,5 @@ describe('warmPaletteSearchCache and string-keyed artist cache', () => {
 
     const hits = match.rankBySearch(refreshedIndex, match.searchTerms('brand new'), 8);
     expect(hits.map((a) => a.label)).toEqual(['Brand New Artist']);
-  });
-});
-
-describe('CommandPalette.svelte artist search contracts', () => {
-  it('uses lightweight artist summaries, string-keyed artist cache, and preserves artist row rendering', () => {
-    const source = readFileSync(COMMAND_PALETTE_PATH, 'utf8');
-
-    expect(source).not.toContain('buildArtistGroups');
-    expect(source).not.toContain('new WeakMap<GroupSummary');
-    expect(source).toContain('getPaletteArtistSummaries(builtSongs, paletteSearchCaches)');
-    expect(source).toContain('indexPaletteArtists(artists, artistSearchCache)');
-    expect(source).toContain(
-      'warmPaletteSearchCache(currentSongs, currentAlbums, currentPlaylists)'
-    );
-    expect(source).toContain('navigate(`/library?artist=${encodeURIComponent(artist.key)}`)');
-    expect(source).toContain('{artist.label}');
-    expect(source).toContain('{artist.trackCount}');
   });
 });

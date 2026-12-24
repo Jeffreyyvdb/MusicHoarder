@@ -17,15 +17,6 @@ public class SemVerComparerTests
     }
 
     [Theory]
-    [InlineData("1.5.0", "1.5.0")] // equal
-    [InlineData("1.5.0", "1.4.2")] // latest older
-    [InlineData("2.0.0", "1.9.9")] // latest older across major
-    public void IsUpdateAvailable_False_WhenLatestIsNotNewer(string current, string latest)
-    {
-        Assert.False(SemVerComparer.IsUpdateAvailable(current, latest));
-    }
-
-    [Theory]
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]

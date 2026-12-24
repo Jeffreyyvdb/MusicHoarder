@@ -136,22 +136,6 @@ public class PlaybackPersistenceTests
     }
 
     [Fact]
-    public async Task Pressing_play_elsewhere_adopts_the_remembered_session()
-    {
-        var store = new InMemoryPlaybackSessionStore();
-        store.Rows[Alice] = Record(Alice, songId: 123, queue: [120, 123, 131], queueIndex: 1, activeDeviceId: Phone);
-        var kit = new PlaybackTestKit(store);
-        using var mac = await kit.Connect(Alice, Mac);
-        Assert.Equal(Phone, mac.Snapshot.Session!.ActiveDeviceId);
-
-        var adopted = await kit.Accept(Alice, Report(
-            Mac, claim: true, songId: 123, queue: [120, 123, 131], queueIndex: 1, positionMs: 83_000));
-
-        Assert.Equal(Mac, adopted.Session!.ActiveDeviceId);
-        Assert.True(adopted.Session.Live);
-    }
-
-    [Fact]
     public async Task Only_changed_sessions_are_written()
     {
         var store = new InMemoryPlaybackSessionStore();

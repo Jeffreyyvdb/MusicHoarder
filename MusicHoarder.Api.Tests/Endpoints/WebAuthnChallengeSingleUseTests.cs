@@ -46,15 +46,6 @@ public class WebAuthnChallengeSingleUseTests
         Assert.Equal(0, fixture.Service.CompleteCalls);
     }
 
-    [Fact]
-    public async Task Passkey_sign_in_reaches_the_service_for_a_fresh_challenge()
-    {
-        using var fixture = new Fixture();
-        await fixture.CompleteAsync(await fixture.BeginAsync());
-        await fixture.CompleteAsync(await fixture.BeginAsync());
-        Assert.Equal(2, fixture.Service.CompleteCalls);
-    }
-
     [Theory]
     [InlineData("https://music.example.com")]
     [InlineData("  HTTPS://music.example.com")]

@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   formatQueueClearAnnouncement,
   formatQueueMoveAnnouncement,
-  formatQueueRemoveAnnouncement,
   formatQueueRestoreAnnouncement,
   queueRowMoveCapabilities
 } from './queue-row-actions.ts';
@@ -24,14 +23,6 @@ describe('queueRowMoveCapabilities', () => {
     });
   });
 
-  it('allows all move actions for a middle row', () => {
-    expect(queueRowMoveCapabilities(3, { start: 2, end: 5 })).toEqual({
-      canMoveUp: true,
-      canMoveDown: true,
-      canMoveToTop: true
-    });
-  });
-
   it('allows Move up and Move to top for the last row', () => {
     expect(queueRowMoveCapabilities(4, { start: 2, end: 5 })).toEqual({
       canMoveUp: true,
@@ -49,10 +40,6 @@ describe('queue announcement formatting', () => {
     expect(formatQueueMoveAnnouncement('Blurred', 4, { start: 2, end: 5 })).toBe(
       'Blurred, moved to 3 of 3'
     );
-  });
-
-  it('reports track removal', () => {
-    expect(formatQueueRemoveAnnouncement('Says')).toBe('Says removed from the queue');
   });
 
   it('reports clearing hand-added tracks with singular and plural counts', () => {

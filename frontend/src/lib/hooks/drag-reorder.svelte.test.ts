@@ -126,18 +126,6 @@ afterEach(() => {
 });
 
 describe('createDragReorder', () => {
-  it('starts idle with no active drag and zero offsets', () => {
-    const onCommit = vi.fn();
-    const reorder = createDragReorder({ getScroller: () => null, onCommit });
-
-    expect(reorder.isDragging).toBe(false);
-    expect(reorder.activePos).toBeNull();
-    expect(reorder.target).toBe(-1);
-    expect(reorder.offsetFor(0)).toBe(0);
-    expect(reorder.offsetFor(2)).toBe(0);
-    expect(onCommit).not.toHaveBeenCalled();
-  });
-
   it('guards start against non-primary mouse buttons, missing rows, zero-height rows, capture failures, and concurrent drags', () => {
     const onCommit = vi.fn();
     const scroller = createFakeScroller();

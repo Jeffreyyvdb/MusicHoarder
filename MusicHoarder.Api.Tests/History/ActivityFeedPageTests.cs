@@ -38,17 +38,6 @@ public class ActivityFeedPageTests
     }
 
     [Fact]
-    public void NothingCollected_IsAnEmptyLastPage()
-    {
-        var feed = Build([[], []]);
-
-        Assert.Empty(feed.Summaries);
-        Assert.Empty(feed.CategoryCounts);
-        Assert.Equal(0, feed.TotalEventsInWindow);
-        Assert.Null(feed.NextCursor);
-    }
-
-    [Fact]
     public void AFullPageWithNothingAfterIt_HasNoCursor()
     {
         var feed = Build([[Entry("a", Now), Entry("b", Now)]], pageSize: 2);

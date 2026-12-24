@@ -331,7 +331,7 @@ public sealed class DeezerCatalogService(
 
         var title = el.TryGetProperty("title", out var tEl) && tEl.ValueKind == JsonValueKind.String ? tEl.GetString() ?? "" : "";
         string? description = el.TryGetProperty("description", out var dEl) && dEl.ValueKind == JsonValueKind.String
-            ? NullIfEmpty(dEl.GetString())
+            ? dEl.GetString().NullIfBlank()
             : null;
         var cover = FirstString(el, "picture_xl", "picture_big", "picture_medium", "picture");
         var trackCount = el.TryGetProperty("nb_tracks", out var nbEl) && nbEl.ValueKind == JsonValueKind.Number ? nbEl.GetInt32() : 0;
@@ -384,7 +384,7 @@ public sealed class DeezerCatalogService(
                 if (t.TryGetProperty("album", out var albEl) && albEl.ValueKind == JsonValueKind.Object)
                 {
                     if (albEl.TryGetProperty("title", out var alt) && alt.ValueKind == JsonValueKind.String)
-                        album = NullIfEmpty(alt.GetString());
+                        album = alt.GetString().NullIfBlank();
                     cover = FirstString(albEl, "cover_medium", "cover_big", "cover_xl", "cover");
                 }
 
@@ -413,8 +413,6 @@ public sealed class DeezerCatalogService(
         }
         return null;
     }
-
-    private static string? NullIfEmpty(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
 
     private void CacheTrack(string cacheKey, DeezerCatalogTrack? track) =>
         cache.Set(cacheKey, track, new MemoryCacheEntryOptions

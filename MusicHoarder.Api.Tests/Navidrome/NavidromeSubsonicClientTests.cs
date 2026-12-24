@@ -2,7 +2,6 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Web;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Navidrome;
 using MusicHoarder.Api.Options;
@@ -72,62 +71,8 @@ public class NavidromeSubsonicClientTests
         var json = """{"subsonic-response":{"status":"failed","error":{"code":40,"message":"Wrong username or password"}}}""";
         var client = Client(new CapturingHandler(json));
 
-        var ex = await Assert.ThrowsAsync<NavidromeApiException>(() => client.PingAsyncThrowing(default));
+        var ex = await Assert.ThrowsAsync<NavidromeApiException>(() => client.GetStarredSongsAsync(default));
         Assert.Equal(40, ex.Code);
-    }
-
-    [Fact]
-    public async Task Ping_ReturnsFalseOnFailure_WithoutThrowing()
-    {
-        var client = Client(new CapturingHandler("""{"subsonic-response":{"status":"failed","error":{"code":40,"message":"nope"}}}"""));
-        Assert.False(await client.PingAsync(default));
-    }
-
-    [Fact]
-    public async Task ForConnection_StaysPinnedToCapturedServerEvenWhenLiveOptionsChange()
-    {
-        var handler = new CapturingHandler("""{"subsonic-response":{"status":"ok","version":"1.16.1"}}""");
-        var monitor = new MutableOptionsMonitor<NavidromeOptions>(new NavidromeOptions
-        {
-            Enabled = true,
-            BaseUrl = "http://nav-a:4533",
-            Username = "alice",
-            Password = "pw-a",
-        });
-        var client = new NavidromeSubsonicClient(
-            new HttpClient(handler), monitor, NullLogger<NavidromeSubsonicClient>.Instance);
-        var bound = client.ForConnection(NavidromeConnection.From(monitor.CurrentValue)!);
-
-        // Live options switch to server B before the bound client sends its next request.
-        monitor.CurrentValue = new NavidromeOptions
-        {
-            Enabled = true,
-            BaseUrl = "http://nav-b:4533",
-            Username = "bob",
-            Password = "pw-b",
-        };
-
-        await bound.StarAsync("navA-song-1", default);
-
-        var uri = handler.LastRequest!;
-        Assert.Equal("nav-a", uri.Host);
-        Assert.Equal("alice", HttpUtility.ParseQueryString(uri.Query)["u"]);
-    }
-
-    [Fact]
-    public async Task StarBatch_EncodesRepeatedIdParamsInSingleRequest()
-    {
-        var handler = new CapturingHandler("""{"subsonic-response":{"status":"ok","version":"1.16.1"}}""");
-        var client = Client(handler);
-
-        await client.StarBatchAsync(["id-1", "id-2", "id-3"], default);
-
-        Assert.Single(handler.Requests);
-        var uri = handler.Requests[0];
-        Assert.Equal("/rest/star.view", uri.AbsolutePath);
-        var ids = HttpUtility.ParseQueryString(uri.Query).GetValues("id");
-        Assert.NotNull(ids);
-        Assert.Equal(["id-1", "id-2", "id-3"], ids);
     }
 
     [Fact]
@@ -209,7 +154,7 @@ public class NavidromeSubsonicClientTests
             Password = "pw-a",
         });
         var client = new NavidromeSubsonicClient(
-            new HttpClient(handler), monitor, NullLogger<NavidromeSubsonicClient>.Instance);
+            new HttpClient(handler), monitor);
         var bound = client.ForConnection(NavidromeConnection.From(monitor.CurrentValue)!);
 
         monitor.CurrentValue = new NavidromeOptions
@@ -242,8 +187,7 @@ public class NavidromeSubsonicClientTests
         };
         return new NavidromeSubsonicClient(
             new HttpClient(handler),
-            new StaticMonitor<NavidromeOptions>(opts),
-            NullLogger<NavidromeSubsonicClient>.Instance);
+            new StaticMonitor<NavidromeOptions>(opts));
     }
 
     private sealed class CapturingHandler(string responseJson) : HttpMessageHandler
@@ -266,15 +210,5 @@ public class NavidromeSubsonicClientTests
         public T CurrentValue => value;
         public T Get(string? name) => value;
         public IDisposable? OnChange(Action<T, string?> listener) => null;
-    }
-}
-
-internal static class NavidromeClientTestExtensions
-{
-    /// <summary>Ping variant that surfaces the exception, to assert the failed-envelope path.</summary>
-    public static async Task PingAsyncThrowing(this INavidromeClient client, CancellationToken ct)
-    {
-        // GetStarredSongsAsync goes through the same SendAsync envelope check as ping but rethrows.
-        await client.GetStarredSongsAsync(ct);
     }
 }

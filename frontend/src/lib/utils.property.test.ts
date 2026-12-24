@@ -34,8 +34,8 @@ const color = fc.constantFrom(
 const other = fc.constantFrom('font-medium', 'px-2', 'rounded-full', 'truncate', 'tabular-nums');
 
 describe('cn and the custom type scale (#399)', () => {
-  it('keeps a custom text size beside any text colour, in either order', () => {
-    fc.assert(
+  it('keeps a custom text size beside any text colour, in either order', async () => {
+    await fc.assert(
       fc.property(
         customSize,
         color,
@@ -52,9 +52,9 @@ describe('cn and the custom type scale (#399)', () => {
     );
   });
 
-  it('collapses two text sizes to the last one, custom or stock', () => {
+  it('collapses two text sizes to the last one, custom or stock', async () => {
     const anySize = fc.oneof(customSize, fc.constantFrom('text-sm', 'text-xs', 'text-lg'));
-    fc.assert(
+    await fc.assert(
       fc.property(anySize, anySize, color, (first, last, tint) => {
         fc.pre(first !== last);
         const classes = cn(first, tint, last).split(' ');
@@ -101,8 +101,8 @@ const BADGE_VARIANTS = [
 ] as const;
 
 describe('variant recipes and the custom type scale (#591)', () => {
-  it('a button keeps a custom text size beside a text colour, whatever its variant and size', () => {
-    fc.assert(
+  it('a button keeps a custom text size beside a text colour, whatever its variant and size', async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom(...BUTTON_VARIANTS),
         fc.constantFrom(...BUTTON_SIZES),
@@ -119,8 +119,8 @@ describe('variant recipes and the custom type scale (#591)', () => {
     );
   });
 
-  it('a badge keeps its own text style beside any variant’s or caller’s colour', () => {
-    fc.assert(
+  it('a badge keeps its own text style beside any variant’s or caller’s colour', async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom(...BADGE_VARIANTS),
         fc.option(color, { nil: undefined }),

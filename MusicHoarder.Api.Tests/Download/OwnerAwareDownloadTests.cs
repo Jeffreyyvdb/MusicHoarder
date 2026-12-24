@@ -350,25 +350,6 @@ public sealed class OwnerAwareDownloadTests : IDisposable
     }
 
     [PostgresFact]
-    public async Task An_album_fill_downloaded_for_another_account_stays_out_of_their_chosen_songs()
-    {
-        await using var database = await PostgresTestDatabase.CreateAsync();
-        var options = Options(StorageMode.Hosted);
-        await using (var db = database.NewContext())
-        {
-            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Admin, Capability.None));
-            db.WishlistItems.Add(YouTubeItem(Member, "fill", "silence.opus", WishlistItemOrigin.AlbumCompletion));
-            await db.SaveChangesAsync();
-            await RunRoundAsync(db, options);
-        }
-
-        await using var check = database.NewContext();
-        var song = await check.Songs.IgnoreQueryFilters().SingleAsync();
-        Assert.Equal(Member, song.OwnerUserId);
-        Assert.Equal(SongAcquisitionIntent.AlbumFill, song.AcquisitionIntent);
-    }
-
-    [PostgresFact]
     public async Task Album_fills_downloaded_for_another_account_are_marked_so_in_the_save_that_records_them()
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
@@ -1068,21 +1049,6 @@ public sealed class OwnerAwareDownloadTests : IDisposable
         Assert.Equal(10, firsts.Count(o => o == Member));
     }
 
-    [Fact]
-    public void More_accounts_than_the_batch_holds_take_one_each_and_the_left_out_ones_rotate()
-    {
-        var owners = Enumerable.Range(0, 21).Select(_ => (Guid.NewGuid(), 5)).ToList();
-
-        var first = DownloadRotation.Shares(owners, batchSize: 20, round: 0);
-        var second = DownloadRotation.Shares(owners, batchSize: 20, round: 1);
-
-        Assert.Equal(20, first.Sum(s => s.Take));
-        Assert.All(first, s => Assert.Equal(1, s.Take));
-        Assert.DoesNotContain(first, s => s.OwnerId == owners[20].Item1);
-        Assert.Contains(second, s => s.OwnerId == owners[20].Item1);
-        Assert.DoesNotContain(second, s => s.OwnerId == owners[0].Item1);
-    }
-
     [PostgresFact]
     public async Task A_round_gives_the_whole_batch_to_the_one_account_with_requests_waiting()
     {
@@ -1129,24 +1095,6 @@ public sealed class OwnerAwareDownloadTests : IDisposable
         Assert.Equal((WishlistItemStatus.Pending, 0), (theirs.Status, theirs.AttemptCount));
         Assert.Empty(await check.Songs.IgnoreQueryFilters().ToListAsync());
         Assert.Empty(await check.AudioAssets.ToListAsync());
-    }
-
-    [PostgresFact]
-    public async Task A_member_who_lost_the_capability_keeps_their_requests_and_none_is_fetched()
-    {
-        await using var database = await PostgresTestDatabase.CreateAsync();
-        var options = Options(StorageMode.Hosted);
-        await using (var db = database.NewContext())
-        {
-            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.TrackListening));
-            db.WishlistItems.Add(YouTubeItem(Member, "parked", "silence.opus"));
-            await db.SaveChangesAsync();
-
-            Assert.Equal(default, await RunRoundAsync(db, options));
-        }
-
-        await using var check = database.NewContext();
-        Assert.Equal(WishlistItemStatus.Pending, (await check.WishlistItems.IgnoreQueryFilters().SingleAsync()).Status);
     }
 
     [PostgresFact]

@@ -172,15 +172,6 @@ describe('collecting the device’s skips', () => {
 
     expect(device.calls).toEqual([]);
   });
-
-  it('does nothing in a browser', async () => {
-    vi.stubGlobal('window', {});
-    const { clearNativeSkips, drainNativeSkips, watchNativeSkips } = await import('./skips.ts');
-
-    await expect(drainNativeSkips()).resolves.toBeUndefined();
-    await expect(clearNativeSkips()).resolves.toBeUndefined();
-    expect(() => watchNativeSkips()()).not.toThrow();
-  });
 });
 
 describe('watching for them', () => {

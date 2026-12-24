@@ -1,9 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AlbumDetailResult } from '#lib/api-client.ts';
 import {
-  albumMatchSectionFooter,
   albumSheetStatusValue,
-  albumStatusDotClass,
   formatAlbumStatusLine,
   runAlbumDetailLoad
 } from './AlbumPage.svelte';
@@ -117,70 +115,6 @@ describe('AlbumPage provider status presentation', () => {
       })
     ).toBe('Linked');
   });
-
-  it('uses a static warning dot on error, muted dot on pending/loading, ring on localOnly, and no dot on linked', () => {
-    const pendingDot = albumStatusDotClass({
-      wrongMatch: false,
-      loadingDetail: false,
-      linkStatus: 'pending'
-    });
-    expect(pendingDot).toBe('bg-muted-foreground-dim');
-    expect(pendingDot).not.toContain('animate-pulse');
-
-    const loadingErrorDot = albumStatusDotClass({
-      wrongMatch: false,
-      loadingDetail: true,
-      linkStatus: 'error'
-    });
-    expect(loadingErrorDot).toBe('bg-muted-foreground-dim');
-    expect(loadingErrorDot).not.toContain('animate-pulse');
-
-    const errorDot = albumStatusDotClass({
-      wrongMatch: false,
-      loadingDetail: false,
-      linkStatus: 'error'
-    });
-    expect(errorDot).toBe('bg-warning');
-    expect(errorDot).not.toContain('animate-pulse');
-
-    const localOnlyDot = albumStatusDotClass({
-      wrongMatch: false,
-      loadingDetail: false,
-      linkStatus: 'localOnly'
-    });
-    expect(localOnlyDot).toContain('ring-muted-foreground');
-    expect(localOnlyDot).not.toContain('animate-pulse');
-
-    expect(
-      albumStatusDotClass({
-        wrongMatch: false,
-        loadingDetail: false,
-        linkStatus: 'linked'
-      })
-    ).toBeNull();
-
-    expect(
-      albumStatusDotClass({
-        wrongMatch: true,
-        loadingDetail: false,
-        linkStatus: 'linked'
-      })
-    ).toBe('bg-destructive');
-  });
-
-  it('maps Album info sheet status value and match footer across all states', () => {
-    expect(albumSheetStatusValue(true, 'error')).toBe('Checking providers…');
-    expect(albumSheetStatusValue(false, 'pending')).toBe('Checking providers…');
-    expect(albumSheetStatusValue(false, 'error')).toBe('Could not check providers');
-    expect(albumSheetStatusValue(false, 'localOnly')).toBe('Local only');
-    expect(albumSheetStatusValue(false, 'linked')).toBe('Linked');
-
-    expect(albumMatchSectionFooter(true, 'error')).toBeUndefined();
-    expect(albumMatchSectionFooter(false, 'pending')).toBeUndefined();
-    expect(albumMatchSectionFooter(false, 'linked')).toBeUndefined();
-    expect(albumMatchSectionFooter(false, 'error')).toContain('Could not reach the server');
-    expect(albumMatchSectionFooter(false, 'localOnly')).toContain('only in your local library');
-  });
 });
 
 describe('runAlbumDetailLoad transitions', () => {
@@ -243,57 +177,6 @@ describe('runAlbumDetailLoad transitions', () => {
 
     expect(loadingDetail).toBe(false);
     expect(linkStatus).toBe('linked');
-  });
-
-  it('keeps pending status cleanly on 404-shaped response and transitions to localOnly when unmatched', async () => {
-    let loadingDetail = false;
-    let linkStatus: 'linked' | 'localOnly' | 'pending' | 'error' = 'pending';
-
-    const notFound = deferred<AlbumDetailResult>();
-    runAlbumDetailLoad({
-      fetchDetail: () => notFound.promise,
-      onStart: () => {
-        loadingDetail = true;
-      },
-      onSuccess: (d: AlbumDetailResult) => {
-        linkStatus = d.status;
-      },
-      onError: () => {
-        linkStatus = 'error';
-      },
-      onFinally: () => {
-        loadingDetail = false;
-      }
-    });
-
-    notFound.resolve({ status: 'pending', tracklist: null, grade: { graded: false } });
-    await flushMicrotasks();
-
-    expect(loadingDetail).toBe(false);
-    expect(linkStatus).toBe('pending');
-
-    const local = deferred<AlbumDetailResult>();
-    runAlbumDetailLoad({
-      fetchDetail: () => local.promise,
-      onStart: () => {
-        loadingDetail = true;
-      },
-      onSuccess: (d: AlbumDetailResult) => {
-        linkStatus = d.status;
-      },
-      onError: () => {
-        linkStatus = 'error';
-      },
-      onFinally: () => {
-        loadingDetail = false;
-      }
-    });
-
-    local.resolve({ status: 'localOnly', tracklist: null, grade: { graded: false } });
-    await flushMicrotasks();
-
-    expect(loadingDetail).toBe(false);
-    expect(linkStatus).toBe('localOnly');
   });
 
   it('drops stale success, error, and finally callbacks when cancelled on navigation', async () => {

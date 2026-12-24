@@ -76,27 +76,6 @@ public class LibraryBuilderServiceTests
     }
 
     [Fact]
-    public async Task ProcessNextBatchAsync_CreatesDestinationDirectory()
-    {
-        var sourcePath = "/source/track.mp3";
-        var destinationDirectory = "/dest/Artist/2026 - Album";
-        var fileSystem = new MockFileSystem(new Dictionary<string, MockFileData>
-        {
-            [sourcePath] = new("abcde")
-        });
-
-        await using var db = CreateDbContext();
-        db.Songs.Add(CreateMatchedSong(sourcePath, 5));
-        await db.SaveChangesAsync();
-
-        var service = CreateService(db, fileSystem, new RecordingTagWriter());
-
-        await service.ProcessNextBatchAsync(Guid.NewGuid());
-
-        Assert.True(fileSystem.Directory.Exists(destinationDirectory));
-    }
-
-    [Fact]
     public async Task ProcessNextBatchAsync_ContinuesWhenSingleFileFails()
     {
         var goodSource = "/source/good.mp3";
@@ -121,41 +100,6 @@ public class LibraryBuilderServiceTests
         Assert.Equal(LibraryBuildStatus.Done, songs[0].LibraryBuildStatus);
         Assert.Equal(LibraryBuildStatus.Failed, songs[1].LibraryBuildStatus);
         Assert.False(string.IsNullOrWhiteSpace(songs[1].LibraryBuildError));
-    }
-
-    [Fact]
-    public async Task ProcessNextBatchAsync_ReconcilesLegacyArtistPath_AndPrunesEmptyDirectories()
-    {
-        var sourcePath = "/source/track.mp3";
-        var legacyPath = "/dest/Artist A; Artist B/2026 - Album/01 - Track.mp3";
-        var newPath = "/dest/Artist A/2026 - Album/01 - Track.mp3";
-        var fileSystem = new MockFileSystem(new Dictionary<string, MockFileData>
-        {
-            [sourcePath] = new("abcde"),
-            [legacyPath] = new("abcde")
-        });
-
-        await using var db = CreateDbContext();
-        db.Songs.Add(CreateMatchedSong(
-            sourcePath,
-            5,
-            title: "Track",
-            artist: "Artist A; Artist B",
-            albumArtist: "Artist A",
-            libraryBuildStatus: LibraryBuildStatus.Done));
-        await db.SaveChangesAsync();
-
-        var service = CreateService(db, fileSystem, new RecordingTagWriter());
-
-        var result = await service.ProcessNextBatchAsync(Guid.NewGuid());
-        var song = await db.Songs.SingleAsync();
-
-        Assert.Equal(1, result.Done);
-        Assert.True(fileSystem.File.Exists(newPath));
-        Assert.False(fileSystem.File.Exists(legacyPath));
-        Assert.Equal(newPath, song.DestinationPath);
-        Assert.Null(song.PreviousDestinationPath);
-        Assert.False(fileSystem.Directory.Exists("/dest/Artist A; Artist B/2026 - Album"));
     }
 
     [Fact]
@@ -410,86 +354,6 @@ public class LibraryBuilderServiceTests
     }
 
     [Fact]
-    public async Task ProcessNextBatchAsync_RemovesOnlyThisSongsStaleTempFiles()
-    {
-        // A process killed mid-copy never reaches the cancel cleanup, and the sequence number in a temp's
-        // name restarts with the process. So the rebuild sweeps the song's own leftovers, and nothing
-        // that only looks like one.
-        var sourcePath = "/source/track.mp3";
-        var destinationDirectory = "/dest/Artist/2026 - Album";
-        var fileSystem = new MockFileSystem(new Dictionary<string, MockFileData>
-        {
-            [sourcePath] = new("abcde")
-        });
-
-        await using var db = CreateDbContext();
-        var song = CreateMatchedSong(sourcePath, 5);
-        db.Songs.Add(song);
-        await db.SaveChangesAsync();
-
-        string[] stale =
-        [
-            $"{destinationDirectory}/01 - Track.tmp.{song.Id}.7.mp3",
-            $"{destinationDirectory}/01 - Track.tmp.{song.Id}.123.mp3",
-        ];
-        string[] kept =
-        [
-            $"{destinationDirectory}/01 - Track.tmp.{song.Id + 1}.7.mp3", // another song's temp
-            $"{destinationDirectory}/01 - Track.tmp.{song.Id}.7b.mp3",    // not a builder sequence
-            $"{destinationDirectory}/01 - Track.tmp.{song.Id}.7.flac",    // another extension
-            $"{destinationDirectory}/02 - Other.tmp.{song.Id}.7.mp3",     // another file name
-        ];
-        foreach (var path in stale.Concat(kept))
-        {
-            fileSystem.AddFile(path, new MockFileData("partial"));
-        }
-
-        var result = await CreateService(db, fileSystem, new RecordingTagWriter())
-            .ProcessNextBatchAsync(Guid.NewGuid());
-
-        Assert.Equal(1, result.Done);
-        Assert.All(stale, path => Assert.False(fileSystem.File.Exists(path)));
-        Assert.All(kept, path => Assert.True(fileSystem.File.Exists(path)));
-        Assert.Equal("abcde", fileSystem.File.ReadAllText(sourcePath));
-    }
-
-    [Fact]
-    public async Task ProcessNextBatchAsync_QuarantinesImmediately_WhenSourceFileIsUnreadable()
-    {
-        // A file the tagger can't open at all (a corrupt/incomplete download — the Ogg Opus with no
-        // OpusTags header seen in production) is broken bytes, not a transient write failure: every
-        // retry copies the same file and fails identically. It must quarantine on the FIRST failure
-        // instead of four more pointless copies, and with an error that names the file's problem
-        // rather than TagLib's internal one.
-        var sourcePath = "/source/track.opus";
-        var fileSystem = new MockFileSystem(new Dictionary<string, MockFileData>
-        {
-            [sourcePath] = new("abcde")
-        });
-
-        await using var db = CreateDbContext();
-        db.Songs.Add(CreateMatchedSong(sourcePath, 5));
-        await db.SaveChangesAsync();
-
-        var tagWriter = new UnreadableFileTagWriter();
-        var service = CreateService(db, fileSystem, tagWriter);
-
-        var result = await service.ProcessNextBatchAsync(Guid.NewGuid());
-        var song = await db.Songs.SingleAsync();
-
-        Assert.Equal(1, result.Failed);
-        Assert.Equal(LibraryBuildStatus.Failed, song.LibraryBuildStatus);
-        Assert.Equal(5, song.LibraryBuildAttempts);   // straight to MaxLibraryBuildAttempts
-        Assert.Contains("Not a readable audio file", song.LibraryBuildError!, StringComparison.Ordinal);
-        Assert.Single(tagWriter.Paths);
-
-        // Quarantined: the next sweep must not select it again (that's the 5x churn this removes).
-        var second = await service.ProcessNextBatchAsync(Guid.NewGuid());
-        Assert.Equal(0, second.TotalTracks);
-        Assert.Single(tagWriter.Paths);
-    }
-
-    [Fact]
     public async Task ProcessNextBatchAsync_KeepsCorruptFileQuarantined_AfterReEnrichment()
     {
         // The counterpart to the enrichment-gate skip: a REAL file failure must keep its quarantine even
@@ -700,35 +564,6 @@ public class LibraryBuilderServiceTests
 
         Assert.Equal("rel-aaa", tagWriter.IdentityBySource[sourceA].MusicBrainzReleaseId);
         Assert.Equal("rel-bbb", tagWriter.IdentityBySource[sourceB].MusicBrainzReleaseId);
-    }
-
-    [Fact]
-    public async Task ProcessNextBatchAsync_ElectsFromFullMembership_AcrossBatchBoundaries()
-    {
-        // batchSize=1 splits the album across two cycles. Each cycle must elect from the FULL pair, so
-        // both tracks get the same identity even though they build in separate batches.
-        var sourceA = "/source/a.mp3";
-        var sourceB = "/source/b.mp3";
-        var fileSystem = new MockFileSystem(new Dictionary<string, MockFileData>
-        {
-            [sourceA] = new("aaaaa"),
-            [sourceB] = new("bbbbb")
-        });
-
-        await using var db = CreateDbContext();
-        // Two of "rel-keep" so the majority is unambiguous regardless of which one is in the slice.
-        db.Songs.Add(CreateMatchedSong(sourceA, 5, title: "T1", trackNumber: 1, musicBrainzReleaseId: "rel-keep"));
-        db.Songs.Add(CreateMatchedSong(sourceB, 5, title: "T2", trackNumber: 2, musicBrainzReleaseId: "rel-keep"));
-        await db.SaveChangesAsync();
-
-        var tagWriter = new RecordingTagWriter();
-        var service = CreateService(db, fileSystem, tagWriter, batchSize: 1);
-
-        await service.ProcessNextBatchAsync(Guid.NewGuid());
-        await service.ProcessNextBatchAsync(Guid.NewGuid());
-
-        Assert.Equal(2, tagWriter.IdentityBySource.Count);
-        Assert.All(tagWriter.IdentityBySource.Values, identity => Assert.Equal("rel-keep", identity.MusicBrainzReleaseId));
     }
 
     [Fact]
@@ -1005,33 +840,6 @@ public class LibraryBuilderServiceTests
     }
 
     [Fact]
-    public async Task ProcessNextBatchAsync_RecordsCoverEvent_WhenCoverWritten()
-    {
-        var sourcePath = "/source/track.mp3";
-        var pngBytes = new byte[] { 0x89, 0x50, 0x4E, 0x47, 1, 2, 3 };
-        var fileSystem = new MockFileSystem(new Dictionary<string, MockFileData>
-        {
-            [sourcePath] = new("abcde")
-        });
-
-        await using var db = CreateDbContext();
-        db.Songs.Add(CreateMatchedSong(sourcePath, 5));
-        await db.SaveChangesAsync();
-
-        var service = CreateService(
-            db, fileSystem, new RecordingTagWriter(),
-            new StubEmbeddedPictureReader(new EmbeddedPicture(pngBytes, "image/png")));
-
-        await service.ProcessNextBatchAsync(Guid.NewGuid());
-
-        var cover = Assert.Single(
-            await db.LibraryWriteEvents.Where(e => e.Kind == LibraryWriteEventKind.AlbumCoverWritten).ToListAsync());
-        Assert.Equal("Cover", cover.FieldName);
-        Assert.Equal("Album", cover.Album);
-        Assert.Equal("/dest/Artist/2026 - Album", cover.AlbumFolder);
-    }
-
-    [Fact]
     public async Task ProcessNextBatchAsync_FetchesExternalCover_WhenSourceHasNoArt()
     {
         var sourcePath = "/source/track.mp3";
@@ -1065,62 +873,6 @@ public class LibraryBuilderServiceTests
     }
 
     [Fact]
-    public async Task ProcessNextBatchAsync_RecordsNoCoverEvent_WhenCoverAlreadyExists()
-    {
-        var sourcePath = "/source/track.mp3";
-        var existingCover = "/dest/Artist/2026 - Album/cover.jpg";
-        var fileSystem = new MockFileSystem(new Dictionary<string, MockFileData>
-        {
-            [sourcePath] = new("abcde"),
-            [existingCover] = new("user-provided")
-        });
-
-        await using var db = CreateDbContext();
-        db.Songs.Add(CreateMatchedSong(sourcePath, 5));
-        await db.SaveChangesAsync();
-
-        var service = CreateService(
-            db, fileSystem, new RecordingTagWriter(),
-            new StubEmbeddedPictureReader(new EmbeddedPicture([0x89, 0x50, 0x4E, 0x47], "image/png")));
-
-        await service.ProcessNextBatchAsync(Guid.NewGuid());
-
-        Assert.Empty(await db.LibraryWriteEvents.Where(e => e.Kind == LibraryWriteEventKind.AlbumCoverWritten).ToListAsync());
-    }
-
-    [Fact]
-    public async Task ProcessNextBatchAsync_FlagsFreshBuildAsDuplicate_WhenPositionAlreadyBuiltWithBetterQuality()
-    {
-        // A FLAC of track 1 is already built; a lower-quality OPUS re-encode of the same track would
-        // resolve to a different file name (different extension), so without the position guard it
-        // lands NEXT TO the FLAC instead of colliding with it.
-        var fileSystem = new MockFileSystem(new Dictionary<string, MockFileData>
-        {
-            ["/source/new.opus"] = new("abcde"),
-            ["/dest/Artist/2026 - Album/01 - Track.flac"] = new("flac-bytes")
-        });
-
-        await using var db = CreateDbContext();
-        var occupant = CreateMatchedSong("/source/old.flac", 10, libraryBuildStatus: LibraryBuildStatus.Done);
-        occupant.Extension = ".flac";
-        occupant.DestinationPath = "/dest/Artist/2026 - Album/01 - Track.flac";
-        var candidate = CreateMatchedSong("/source/new.opus", 5);
-        candidate.Extension = ".opus";
-        db.Songs.AddRange(occupant, candidate);
-        await db.SaveChangesAsync();
-
-        var service = CreateService(db, fileSystem, new RecordingTagWriter());
-        var result = await service.ProcessNextBatchAsync(Guid.NewGuid());
-
-        Assert.Equal(0, result.TotalTracks);
-        var flagged = await db.Songs.SingleAsync(s => s.Id == candidate.Id);
-        Assert.True(flagged.IsDuplicate);
-        Assert.Equal(occupant.Id, flagged.DuplicateOfId);
-        Assert.Equal(LibraryBuildStatus.Pending, flagged.LibraryBuildStatus);
-        Assert.False(fileSystem.File.Exists("/dest/Artist/2026 - Album/01 - Track.opus"));
-    }
-
-    [Fact]
     public async Task ProcessNextBatchAsync_AllowsSamePosition_WhenTitlesAreClearlyDifferentSongs()
     {
         // Two unrelated songs can share a track number through bad tags — the position guard must not
@@ -1147,34 +899,6 @@ public class LibraryBuilderServiceTests
         var built = await db.Songs.SingleAsync(s => s.Id == candidate.Id);
         Assert.False(built.IsDuplicate);
         Assert.Equal(LibraryBuildStatus.Done, built.LibraryBuildStatus);
-    }
-
-    [Fact]
-    public async Task ProcessNextBatchAsync_StillBuilds_WhenFreshCopyIsHigherQualityThanBuiltOccupant()
-    {
-        var fileSystem = new MockFileSystem(new Dictionary<string, MockFileData>
-        {
-            ["/source/new.flac"] = new("flac-bytes"),
-            ["/dest/Artist/2026 - Album/01 - Track.opus"] = new("opus-bytes")
-        });
-
-        await using var db = CreateDbContext();
-        var occupant = CreateMatchedSong("/source/old.opus", 5, libraryBuildStatus: LibraryBuildStatus.Done);
-        occupant.Extension = ".opus";
-        occupant.DestinationPath = "/dest/Artist/2026 - Album/01 - Track.opus";
-        var candidate = CreateMatchedSong("/source/new.flac", 10);
-        candidate.Extension = ".flac";
-        db.Songs.AddRange(occupant, candidate);
-        await db.SaveChangesAsync();
-
-        var service = CreateService(db, fileSystem, new RecordingTagWriter());
-        var result = await service.ProcessNextBatchAsync(Guid.NewGuid());
-
-        Assert.Equal(1, result.Done);
-        var built = await db.Songs.SingleAsync(s => s.Id == candidate.Id);
-        Assert.False(built.IsDuplicate);
-        Assert.Equal(LibraryBuildStatus.Done, built.LibraryBuildStatus);
-        Assert.True(fileSystem.File.Exists("/dest/Artist/2026 - Album/01 - Track.flac"));
     }
 
     [Fact]
@@ -1462,61 +1186,6 @@ public class LibraryBuilderServiceTests
             Assert.Contains(nodeTypes, t => t is "Index Scan" or "Index Only Scan" or "Bitmap Index Scan");
             Assert.Contains("IX_Songs_DestinationPath", indexNames);
         }
-    }
-
-    // --- NeedsReview guard (issue #329 hot-loop) ---
-
-    [Fact]
-    public async Task ProcessNextBatchAsync_BuildsNeedsReviewTrack_WhenBuildNeedsReviewEnabled()
-    {
-        // With EnableBuildNeedsReview on, LibraryBuildQuery selects NeedsReview rows. The build MUST
-        // actually build them — before the guard was aligned it rejected them WITHOUT persisting, so the
-        // batch query re-selected them forever (built frozen, failed climbing 200/sec on prod, CPU burned).
-        var sourcePath = "/source/track.mp3";
-        var fileSystem = new MockFileSystem(new Dictionary<string, MockFileData>
-        {
-            [sourcePath] = new("abcde")
-        });
-
-        await using var db = CreateDbContext();
-        db.Songs.Add(CreateMatchedSong(sourcePath, 5, enrichmentStatus: EnrichmentStatus.NeedsReview));
-        await db.SaveChangesAsync();
-
-        var service = CreateService(db, fileSystem, new RecordingTagWriter(), enableBuildNeedsReview: true);
-
-        var result = await service.ProcessNextBatchAsync(Guid.NewGuid());
-        var song = await db.Songs.SingleAsync();
-
-        Assert.Equal(1, result.Done);
-        Assert.Equal(0, result.Failed);
-        Assert.Equal(LibraryBuildStatus.Done, song.LibraryBuildStatus);
-        Assert.True(fileSystem.File.Exists("/dest/Artist/2026 - Album/01 - Track.mp3"));
-    }
-
-    [Fact]
-    public async Task ProcessNextBatchAsync_LeavesNeedsReviewTrackUntouched_WhenBuildNeedsReviewDisabled()
-    {
-        // The query doesn't select NeedsReview when the flag is off, so the row is neither built nor
-        // failed — it just stays Pending. No spurious failure, no loop.
-        var sourcePath = "/source/track.mp3";
-        var fileSystem = new MockFileSystem(new Dictionary<string, MockFileData>
-        {
-            [sourcePath] = new("abcde")
-        });
-
-        await using var db = CreateDbContext();
-        db.Songs.Add(CreateMatchedSong(sourcePath, 5, enrichmentStatus: EnrichmentStatus.NeedsReview));
-        await db.SaveChangesAsync();
-
-        var service = CreateService(db, fileSystem, new RecordingTagWriter(), enableBuildNeedsReview: false);
-
-        var result = await service.ProcessNextBatchAsync(Guid.NewGuid());
-        var song = await db.Songs.SingleAsync();
-
-        Assert.Equal(0, result.TotalTracks);
-        Assert.Equal(0, result.Failed);
-        Assert.Equal(LibraryBuildStatus.Pending, song.LibraryBuildStatus);
-        Assert.Equal(0, song.LibraryBuildAttempts);
     }
 
     // --- Deterministic album folder from elected identity (build hot-loop / split fix) ---

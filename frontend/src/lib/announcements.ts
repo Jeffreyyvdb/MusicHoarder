@@ -30,8 +30,6 @@ export function offlineDownloadsAnnouncement(): string {
   return 'You’re offline. Play your downloaded music without a connection.';
 }
 
-export { playbackTransferAnnouncement } from '#lib/playback-sync/session.ts';
-
 export function repeatModeAnnouncement(mode: RepeatMode): string {
   if (mode === 'one') return 'Repeat one';
   if (mode === 'all') return 'Repeat all';

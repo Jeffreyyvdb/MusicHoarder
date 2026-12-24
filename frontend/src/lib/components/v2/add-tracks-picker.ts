@@ -9,12 +9,6 @@ export const MAX_PLAYLIST_ADD_SONGS = 1000;
 /** Maximum rows rendered per page inside the picker sheet to keep large libraries responsive. */
 export const ADD_TRACKS_PAGE_SIZE = 50;
 
-export type LibrarySongSearchResult = {
-  visible: ApiSong[];
-  totalMatches: number;
-  hasQuery: boolean;
-};
-
 export type LibrarySongMatchResult = {
   matches: readonly ApiSong[];
   totalMatches: number;
@@ -71,40 +65,6 @@ export function matchLibrarySongs(
   );
   return {
     matches: items,
-    totalMatches,
-    hasQuery: true
-  };
-}
-
-/**
- * Filter, rank, and paginate library tracks for the picker sheet in a single pass.
- * When `query` has no searchable terms, slices `songs` directly without normalizing any rows.
- */
-export function queryLibrarySongs(
-  songs: readonly ApiSong[],
-  query: string,
-  limit: number,
-  cache: WeakMap<ApiSong, SearchEntry<ApiSong>> = songSearchCache
-): LibrarySongSearchResult {
-  const cap = limit > 0 ? (Number.isFinite(limit) ? Math.floor(limit) : songs.length) : 0;
-  const terms = searchTerms(query);
-  if (terms.length === 0) {
-    return {
-      visible: cap === 0 ? [] : songs.slice(0, cap),
-      totalMatches: songs.length,
-      hasQuery: false
-    };
-  }
-
-  const { items, totalMatches } = rankRowsBySearchWithCount(
-    songs,
-    terms,
-    songSearchFields,
-    cap,
-    cache
-  );
-  return {
-    visible: items,
     totalMatches,
     hasQuery: true
   };

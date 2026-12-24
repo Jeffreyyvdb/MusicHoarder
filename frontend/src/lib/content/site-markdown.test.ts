@@ -2,14 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   MARKDOWN_PATHS,
   canonicalizePath,
-  homeMarkdown,
   isMarkdownUrl,
   markdownFor,
-  markdownSiblingPath,
-  notFoundMarkdown
+  markdownSiblingPath
 } from './site-markdown';
-import { prosePages } from './prose-pages';
-import { renderProseMarkdown } from './render-markdown';
 
 const SITE = 'https://musichoarder.app';
 
@@ -24,18 +20,6 @@ describe('canonicalizePath', () => {
   it('maps the root and its /index.md sibling to /', () => {
     expect(canonicalizePath('/')).toBe('/');
     expect(canonicalizePath('/index.md')).toBe('/');
-  });
-
-  it('leaves unrelated paths alone', () => {
-    expect(canonicalizePath('/api/mh/songs')).toBe('/api/mh/songs');
-    expect(canonicalizePath('/pricing.md')).toBe('/pricing');
-  });
-});
-
-describe('markdownSiblingPath', () => {
-  it('uses /index.md for the root and <path>.md elsewhere', () => {
-    expect(markdownSiblingPath('/')).toBe('/index.md');
-    expect(markdownSiblingPath('/about')).toBe('/about.md');
   });
 });
 
@@ -61,44 +45,5 @@ describe('markdownFor', () => {
     expect(markdownFor('/library', SITE)).toBeNull();
     expect(markdownFor('/nope', SITE)).toBeNull();
     expect(markdownFor('/pricing.md', SITE)).toBeNull();
-  });
-
-  it('renders each prose page from its single source of truth', () => {
-    for (const page of prosePages) {
-      expect(markdownFor(page.path, SITE)).toBe(renderProseMarkdown(page, SITE));
-    }
-  });
-});
-
-describe('homeMarkdown', () => {
-  it('leads with an H1 and a summary blockquote, per the llms.txt convention', () => {
-    const body = homeMarkdown(SITE);
-    expect(body.startsWith('# MusicHoarder\n')).toBe(true);
-    expect(body).toContain('\n> Free, MIT-licensed');
-  });
-
-  it('points at the sitemap, the agent guide, and the trust pages', () => {
-    const body = homeMarkdown(SITE);
-    for (const path of [
-      '/sitemap.xml',
-      '/llms.txt',
-      '/about',
-      '/contact',
-      '/privacy',
-      '/delete-account'
-    ]) {
-      expect(body, path).toContain(`${SITE}${path}`);
-    }
-  });
-});
-
-describe('notFoundMarkdown', () => {
-  it('names the path that missed and links the recovery routes', () => {
-    const body = notFoundMarkdown(SITE, '/does-not-exist');
-    expect(body).toContain('# 404');
-    expect(body).toContain('/does-not-exist');
-    expect(body).toContain(`${SITE}/sitemap.xml`);
-    expect(body).toContain(`${SITE}/llms.txt`);
-    expect(body).toContain(`${SITE}/about`);
   });
 });

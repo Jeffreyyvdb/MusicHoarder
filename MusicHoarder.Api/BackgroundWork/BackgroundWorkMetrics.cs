@@ -8,7 +8,8 @@ namespace MusicHoarder.Api.BackgroundWork;
 /// <summary>
 /// The Pipeline page's job rows as OpenTelemetry gauges. They read one snapshot that a collection
 /// refreshes in the background at most once per <see cref="MaxAge"/>, so an instance with no OTLP
-/// reader (nothing collects) runs no extra queries. Tags are the job's wire id and, for the state gauge,
+/// reader (nothing collects) runs no extra queries. The Pipeline page is answered from the same
+/// snapshot, through <see cref="ReadForAsync"/>. Tags are the job's wire id and, for the state gauge,
 /// the state: never a label, caption or reason, which are free text. The job tag is not named <c>job</c>
 /// because Prometheus's OTLP ingestion sets its own <c>job</c> label.
 /// </summary>
@@ -21,7 +22,10 @@ public sealed class BackgroundWorkMetrics
     public static readonly TimeSpan MaxAge = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan RefreshTimeout = TimeSpan.FromMinutes(2);
 
-    private sealed record Snapshot(IReadOnlyList<BackgroundJobRead> Jobs);
+    /// <summary>A request that finds the snapshot older than this has it refreshed behind it.</summary>
+    internal static readonly TimeSpan RequestRefreshAge = TimeSpan.FromSeconds(20);
+
+    internal sealed record Snapshot(DateTime ReadAtUtc, IReadOnlyList<BackgroundJobRead> Jobs);
 
     private readonly IServiceScopeFactory _scopes;
     private readonly TimeProvider _clock;
@@ -61,21 +65,43 @@ public sealed class BackgroundWorkMetrics
     /// <summary>The latest refresh, running or finished. Tests await it.</summary>
     internal Task? Refresh { get; private set; }
 
+    /// <summary>
+    /// The job rows for a request by <paramref name="userId"/>, and when they were read. The library
+    /// owner gets the snapshot while it is within <see cref="MaxAge"/>; the page polls, so its next
+    /// request gets the refresh this one started. The snapshot holds only the owner's rows, so any other
+    /// admin reads their own.
+    /// </summary>
+    internal async Task<Snapshot> ReadForAsync(Guid userId, Func<Task<IReadOnlyList<BackgroundJobRead>>> read)
+    {
+        var now = _clock.GetUtcNow().UtcDateTime;
+        if (userId != WellKnownUsers.OwnerId)
+            return new Snapshot(now, await read());
+
+        if (_snapshot is { } held && now - held.ReadAtUtc <= MaxAge)
+        {
+            if (now - held.ReadAtUtc > RequestRefreshAge)
+                StartRefreshIfDue(RequestRefreshAge);
+            return held;
+        }
+
+        return _snapshot = new Snapshot(now, await read());
+    }
+
     private IReadOnlyList<BackgroundJobRead> Jobs()
     {
-        StartRefreshIfDue();
+        StartRefreshIfDue(MaxAge);
         return _snapshot?.Jobs ?? [];
     }
 
-    private void StartRefreshIfDue()
+    private void StartRefreshIfDue(TimeSpan age)
     {
         if (_stopping.IsCancellationRequested || Interlocked.CompareExchange(ref _refreshing, 1, 0) != 0)
             return;
 
         // Due from the last attempt, not the last success, so a failing refresh is retried once per
-        // MaxAge instead of by every gauge of every collection.
+        // that age instead of by every gauge of every collection.
         var now = _clock.GetUtcNow();
-        if (_lastAttempt is { } last && now - last <= MaxAge)
+        if (_lastAttempt is { } last && now - last <= age)
         {
             Volatile.Write(ref _refreshing, 0);
             return;
@@ -93,6 +119,7 @@ public sealed class BackgroundWorkMetrics
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(_stopping);
             cts.CancelAfter(RefreshTimeout);
+            var readAt = _clock.GetUtcNow().UtcDateTime;
             await using var scope = _scopes.CreateAsyncScope();
             scope.ServiceProvider.GetRequiredService<HttpContextCurrentUserAccessor>()
                 .ActAs(new CurrentUser(WellKnownUsers.OwnerId, "", UserRole.Admin, null));
@@ -102,7 +129,7 @@ public sealed class BackgroundWorkMetrics
                 scope.ServiceProvider.GetServices<IBackgroundJobInsight>(),
                 _logger,
                 cts.Token);
-            _snapshot = new Snapshot(jobs);
+            _snapshot = new Snapshot(readAt, jobs);
         }
         catch (Exception ex)
         {

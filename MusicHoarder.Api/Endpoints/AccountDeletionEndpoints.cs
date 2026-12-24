@@ -56,7 +56,7 @@ public static class AccountDeletionEndpoints
         ILoggerFactory loggers,
         CancellationToken ct)
     {
-        if (accessor.User is not { } current) return Unauthenticated();
+        if (accessor.User is not { } current) return EndpointResults.Unauthenticated();
         if (current.Id != account) return AccountChanged();
 
         // Locked, so of two requests at once the first sets the date and tells the administrators.
@@ -116,7 +116,7 @@ public static class AccountDeletionEndpoints
     internal static async Task<IResult> WithdrawRequest(
         Guid? account, ICurrentUserAccessor accessor, MusicHoarderDbContext db, CancellationToken ct)
     {
-        if (accessor.User is not { } current) return Unauthenticated();
+        if (accessor.User is not { } current) return EndpointResults.Unauthenticated();
         if (current.Id != account) return AccountChanged();
         return await db.WithUserLockedAsync(current.Id, async () =>
         {
@@ -128,9 +128,6 @@ public static class AccountDeletionEndpoints
         }, ct);
     }
 
-    private static IResult Unauthenticated() =>
-        Results.Json(new { error = "unauthenticated" }, statusCode: StatusCodes.Status401Unauthorized);
-
     private static IResult AccountChanged() => Results.Json(
         new { error = "account_changed", message = "You are signed in to another account now. Reload this page and try again." },
         statusCode: StatusCodes.Status409Conflict);
@@ -140,7 +137,7 @@ public static class AccountDeletionEndpoints
         ICurrentUserAccessor accessor, MusicHoarderDbContext db, CancellationToken ct)
     {
         if (accessor.User is not { } current)
-            return (null, Unauthenticated());
+            return (null, EndpointResults.Unauthenticated());
         var me = await db.Users.SingleOrDefaultAsync(u => u.Id == current.Id, ct);
         return me is null or { IsDisabled: true } or { Role: UserRole.Demo }
             ? (null, Results.Json(new { error = "user_unavailable" }, statusCode: StatusCodes.Status403Forbidden))

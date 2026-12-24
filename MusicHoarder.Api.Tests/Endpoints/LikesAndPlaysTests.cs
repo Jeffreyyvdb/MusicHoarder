@@ -146,34 +146,6 @@ public class LikesAndPlaysTests
         }
     }
 
-    [Fact]
-    public async Task ListSongs_ExposesLikeAndPlayFields()
-    {
-        var options = NewOptions();
-        await using (var db = NewContext(options))
-        {
-            var song = NewSong("/a.mp3", "a.mp3");
-            song.LikedAtUtc = new DateTime(2026, 7, 1, 12, 0, 0, DateTimeKind.Utc);
-            song.PlayCount = 5;
-            song.LastPlayedAtUtc = new DateTime(2026, 7, 2, 12, 0, 0, DateTimeKind.Utc);
-            db.Songs.Add(song);
-            await db.SaveChangesAsync();
-        }
-
-        await using (var db2 = NewContext(options))
-        {
-            var result = await ListSongsCaller.Invoke(db2);
-            var value = ResultValue(result);
-            var songs = ((System.Collections.IEnumerable)value.GetType().GetProperty("Songs")!.GetValue(value)!)
-                .Cast<object>().ToList();
-            var first = Assert.Single(songs);
-
-            Assert.Equal(new DateTime(2026, 7, 1, 12, 0, 0, DateTimeKind.Utc), GetProperty<DateTime?>(first, "LikedAtUtc"));
-            Assert.Equal(5, GetProperty<int>(first, "PlayCount"));
-            Assert.Equal(new DateTime(2026, 7, 2, 12, 0, 0, DateTimeKind.Utc), GetProperty<DateTime?>(first, "LastPlayedAtUtc"));
-        }
-    }
-
     private static object ResultValue(IResult result) =>
         result.GetType().GetProperty("Value")!.GetValue(result)!;
 

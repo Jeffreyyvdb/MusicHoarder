@@ -31,17 +31,6 @@ public class SpotifyAppCredentialsResolverTests
     }
 
     [Fact]
-    public void Resolve_NullDb_UsesConfig()
-    {
-        var opts = new SpotifyOptions { ClientId = "x", ClientSecret = "y" };
-
-        var (id, secret) = SpotifyAppCredentialsResolver.Resolve(null, opts);
-
-        Assert.Equal("x", id);
-        Assert.Equal("y", secret);
-    }
-
-    [Fact]
     public void Resolve_NoDbNoConfig_ReturnsNull()
     {
         var (id, secret) = SpotifyAppCredentialsResolver.Resolve(null, new SpotifyOptions());

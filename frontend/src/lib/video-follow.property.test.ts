@@ -15,8 +15,8 @@ const ticks = fc.array(
 );
 
 describe('music video follower', () => {
-  it('never sends a second seek while one is still on its way (#748)', () => {
-    fc.assert(
+  it('never sends a second seek while one is still on its way (#748)', async () => {
+    await fc.assert(
       fc.property(ticks, (steps) => {
         const follower = createVideoFollower();
         let mapped = 10;
@@ -31,7 +31,7 @@ describe('music video follower', () => {
     );
   });
 
-  it('a backdrop gives up once its video has been out of step for the give-up span of audio played, stalls not counted (#748, #765)', () => {
+  it('a backdrop gives up once its video has been out of step for the give-up span of audio played, stalls not counted (#748, #765)', async () => {
     // Play runs of 10 Hz ticks, each followed by a stall: wall time passes, the audio does not move.
     const runs = fc.array(
       fc.record({
@@ -41,7 +41,7 @@ describe('music video follower', () => {
       { minLength: 1, maxLength: 12 }
     );
     const lag = fc.double({ min: DRIFT_TOLERANCE_S + 0.05, max: 5, noNaN: true });
-    fc.assert(
+    await fc.assert(
       fc.property(runs, lag, fc.boolean(), (plan, behind, seeking) => {
         const follower = createVideoFollower({ giveUpAfterS: BACKDROP_GIVE_UP_S });
         let mapped = 30;

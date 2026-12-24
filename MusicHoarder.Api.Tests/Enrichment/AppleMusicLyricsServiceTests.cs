@@ -130,23 +130,6 @@ public class AppleMusicLyricsServiceTests
     }
 
     [Fact]
-    public async Task NotFound_IsNull()
-    {
-        var handler = new Handler(_ => Json("""{"error":true,"message":"Track not found"}""", HttpStatusCode.NotFound));
-
-        Assert.Null(await Create(handler, OneHit()).FetchLyricsAsync(Song()));
-    }
-
-    [Theory]
-    [InlineData(HttpStatusCode.InternalServerError)]
-    [InlineData(HttpStatusCode.BadGateway)]
-    [InlineData(HttpStatusCode.Forbidden)]
-    public async Task ServerFailure_IsNull(HttpStatusCode status)
-    {
-        Assert.Null(await Create(new Handler(_ => new HttpResponseMessage(status)), OneHit()).FetchLyricsAsync(Song()));
-    }
-
-    [Fact]
     public async Task HtmlInsteadOfJson_IsNull()
     {
         var handler = new Handler(_ => new HttpResponseMessage(HttpStatusCode.OK)

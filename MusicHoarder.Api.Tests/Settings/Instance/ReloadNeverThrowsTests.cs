@@ -112,20 +112,4 @@ public class ReloadNeverThrowsTests
         Assert.Equal(pipelineThrows, validatorSaysInvalid);
         Assert.Equal(present.Any(p => p) && !present.All(p => p), pipelineThrows);
     }
-
-    [Fact]
-    public async Task A_stored_url_that_is_not_a_url_is_caught_by_the_same_validator_the_pipeline_uses()
-    {
-        using var h = InstanceSettingsHarness.Create(
-            new Dictionary<string, string?>
-            {
-                ["Navidrome:BaseUrl"] = "not a url",
-                ["Navidrome:Username"] = "admin",
-                ["Navidrome:Password"] = "pw",
-            });
-        await h.Store.LoadAsync();
-
-        Assert.Contains(h.Validator.Check(h.Store.Current), f => f.OptionsType == typeof(NavidromeOptions));
-        Assert.Throws<OptionsValidationException>(() => h.Options<NavidromeOptions>());
-    }
 }

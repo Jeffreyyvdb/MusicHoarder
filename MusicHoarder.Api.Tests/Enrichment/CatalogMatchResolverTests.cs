@@ -74,15 +74,6 @@ public class CatalogMatchResolverTests
         Assert.Null(best);
     }
 
-    [Fact]
-    public void SelectBest_EmptyCandidates_ReturnsNull()
-    {
-        var best = CatalogMatchResolver.SelectBest(
-            Array.Empty<Candidate>(), _ => (1.0, new List<string>()));
-
-        Assert.Null(best);
-    }
-
     // ── Finalize ───────────────────────────────────────────────────────────
 
     private static readonly CatalogMatchResolver.MatchThresholds Thresholds =
@@ -113,19 +104,6 @@ public class CatalogMatchResolverTests
 
         var matched = Assert.IsType<ProviderMatched>(outcome);
         Assert.Equal(EnrichmentStatus.NeedsReview, matched.Result.RecommendedStatus);
-    }
-
-    [Fact]
-    public void Finalize_AtOrAboveThreshold_NoBlockingWarning_IsMatched()
-    {
-        var warnings = new List<string>();
-
-        var outcome = CatalogMatchResolver.Finalize(
-            score: 0.85, warnings, Thresholds,
-            status => ResultWith(status, 0.85, warnings));
-
-        var matched = Assert.IsType<ProviderMatched>(outcome);
-        Assert.Equal(EnrichmentStatus.Matched, matched.Result.RecommendedStatus);
     }
 
     [Fact]

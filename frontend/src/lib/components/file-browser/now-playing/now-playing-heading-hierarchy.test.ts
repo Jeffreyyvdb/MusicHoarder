@@ -94,15 +94,4 @@ describe('NowPlayingLayout condensedTitleTag heading hierarchy', () => {
     });
     expect(wideBody.match(/<h1\b/g) ?? []).toHaveLength(1);
   });
-
-  it('leaves the condensed top-bar button unwrapped when condensedTitleTag is omitted', () => {
-    const body = renderLayout({
-      wide: false,
-      stage: 'lyrics'
-    });
-
-    expect(body).not.toContain('<h1');
-    expect(body).not.toContain('<h2');
-    expect(body).toContain('aria-label="Midnight Drive by The Band. Show the artwork"');
-  });
 });

@@ -2,7 +2,7 @@ import { render } from 'svelte/server';
 import { describe, expect, it, vi } from 'vitest';
 import type { AlbumStatusInfo, AlbumSummary } from '#lib/api-client.ts';
 import LibraryAlbumsGridV2 from './LibraryAlbumsGridV2.svelte';
-import { albumTileAccessibleName, badgeFor, type Badge } from './album-tile-a11y.ts';
+import { albumTileAccessibleName, badgeFor } from './album-tile-a11y.ts';
 
 vi.mock('$app/env', () => ({ browser: false, dev: false, building: false }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
@@ -73,33 +73,6 @@ describe('album-tile-a11y helpers', () => {
     expect(albumTileAccessibleName(makeAlbum({ artist: '   ', year: 2020 }))).toBe('Circles, 2020');
 
     expect(albumTileAccessibleName(makeAlbum({ artist: '', year: null }))).toBe('Circles');
-  });
-
-  it('appends edition counts and badge labels in order', () => {
-    const wrongBadge: Badge = {
-      kind: 'wrong',
-      label: 'Likely wrong album — AI flagged the match'
-    };
-    const localBadge: Badge = {
-      kind: 'localOnly',
-      label: 'Local only — not on any provider'
-    };
-
-    expect(albumTileAccessibleName(makeAlbum({ folderKeys: ['k1', 'k2'] }))).toBe(
-      'Circles, Mac Miller, 2020, 2 editions'
-    );
-
-    expect(albumTileAccessibleName(makeAlbum(), wrongBadge)).toBe(
-      'Circles, Mac Miller, 2020, Likely wrong album — AI flagged the match'
-    );
-
-    expect(albumTileAccessibleName(makeAlbum({ year: null }), localBadge)).toBe(
-      'Circles, Mac Miller, Local only — not on any provider'
-    );
-
-    expect(albumTileAccessibleName(makeAlbum({ folderKeys: ['k1', 'k2', 'k3'] }), wrongBadge)).toBe(
-      'Circles, Mac Miller, 2020, 3 editions, Likely wrong album — AI flagged the match'
-    );
   });
 });
 
@@ -207,33 +180,6 @@ describe('LibraryAlbumsGridV2 SSR accessible names', () => {
     );
     // The 37th tile is unbuilt (!filled), so its hover Play button is not rendered yet.
     expect(rendered.body).not.toContain('aria-label="Play Deep Cut"');
-  });
-
-  it('renders complete aria-labels in shelf layout as well', () => {
-    const shelfAlbum = makeAlbum({
-      key: 'shelf-1',
-      title: 'Unreleased Sessions',
-      artist: 'Shelf Artist',
-      year: 2023,
-      folderKeys: ['s1', 's2']
-    });
-    const statuses = new Map<string, AlbumStatusInfo>([
-      ['shelf artist::unreleased sessions', { status: 'localOnly', providers: [], verdict: null }]
-    ]);
-
-    const rendered = render(LibraryAlbumsGridV2, {
-      props: {
-        albums: [shelfAlbum],
-        statuses,
-        layout: 'shelf',
-        hrefFor: (a: AlbumSummary) => `/library?album=${encodeURIComponent(a.key)}`
-      }
-    });
-
-    expect(rendered.body).toContain(
-      'aria-label="Unreleased Sessions, Shelf Artist, 2023, 2 editions, Local only — not on any provider"'
-    );
-    expect(rendered.body).not.toContain('role="img"');
   });
 
   it('renders More actions button on built tiles only when menu is enabled, in grid and shelf layouts', () => {

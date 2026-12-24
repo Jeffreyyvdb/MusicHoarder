@@ -1,23 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
-/**
- * The now-playing equalizer animates for as long as a song plays with its row on screen, so the
- * property it animates decides what every one of those frames costs. A transform runs on the
- * compositor. `height`, which it used to animate, had the browser lay the document out and paint
- * it sixty times a second, for three bars.
- *
- * No test in this suite renders a component, so this reads the shared rule in `src/app.css` and
- * verifies that none of the track components carry a local copy of it.
- */
-const TRACK_COMPONENTS = [
-  'PlaybackEqualizer.svelte',
-  'file-browser/TrackList.svelte',
-  'file-browser/AlbumPage.svelte',
-  'v2/LibraryArtistDetailV2.svelte',
-  'catalog/CatalogTrackRows.svelte'
-];
-
 /** Properties a browser animates without layout or paint. */
 const COMPOSITED = ['transform', 'opacity'];
 
@@ -83,10 +66,5 @@ describe('the shared now-playing equalizer in app.css', () => {
     const reduced = blockAfter(css, '@media (prefers-reduced-motion: reduce)');
     const bars = blockAfter(reduced, '.mh-eq.is-playing >');
     expect(bars).toMatch(/animation:\s*none/);
-  });
-
-  it.each(TRACK_COMPONENTS)('does not duplicate @keyframes mh-eq in %s', (file) => {
-    const source = readFileSync(new URL(`./${file}`, import.meta.url), 'utf8');
-    expect(source).not.toContain('@keyframes mh-eq');
   });
 });

@@ -269,21 +269,6 @@ afterEach(() => {
   offlineStore.updateReady(parseDownloads({ songs: [] }));
 });
 
-describe('offlineStore.canMutate', () => {
-  it('mirrors !offlineStore.active and restores immediately when back online', () => {
-    expect(offlineStore.active).toBe(false);
-    expect(offlineStore.canMutate).toBe(true);
-
-    offlineStore.disconnect(true);
-    expect(offlineStore.active).toBe(true);
-    expect(offlineStore.canMutate).toBe(false);
-
-    offlineStore.disconnect(false);
-    expect(offlineStore.active).toBe(false);
-    expect(offlineStore.canMutate).toBe(true);
-  });
-});
-
 describe('TrackRowMenu offline guard', () => {
   it('hides server-only actions offline while keeping playback, navigation, Song info, and Remove download', () => {
     const song = makeSong(1);

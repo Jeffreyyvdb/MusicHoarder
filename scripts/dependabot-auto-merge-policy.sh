@@ -3,7 +3,14 @@
 # Evaluates whether a Dependabot pull request is eligible for auto-merge.
 #
 # Policy enforced:
-#   - Only `bun` updates under `/frontend` targeting `main` are in scope.
+#   - Only updates targeting `main` in the 8 `ci-gate`-covered `.github/dependabot.yml` entries
+#     are in scope:
+#       * `bun` in `/frontend` and `/perf`
+#       * `pip` in `/sidecars/spotiflac` and `/`
+#       * `nuget` in `/`
+#       * `docker` in `/`, `/frontend`, and `/sidecars/spotiflac`
+#     Excluded entries (`github-actions`, `pip` in `/invariants`, `bun` in `/mobile`, `gradle`
+#     in `/mobile/android` and `/mobile/plugin/android`) are out of scope.
 #   - Draft pull requests are never eligible.
 #   - Only `version-update:semver-patch` and `version-update:semver-minor` are allowed.
 #     Major updates (`version-update:semver-major`) and unknown/empty update types are blocked.
@@ -177,10 +184,14 @@ if [ "${pr_draft,,}" = "true" ]; then
   exit 0
 fi
 
-if [ "$ecosystem" != "bun" ] || [ "$directory" != "/frontend" ]; then
-  emit_result "false" "out-of-scope" "Auto-merge is scoped to bun updates in /frontend (got ecosystem='${ecosystem:-<empty>}', directory='${directory:-<empty>}')."
-  exit 0
-fi
+case "${ecosystem}:${directory}" in
+  bun:/frontend|bun:/perf|pip:/sidecars/spotiflac|pip:/|nuget:/|docker:/|docker:/frontend|docker:/sidecars/spotiflac)
+    ;;
+  *)
+    emit_result "false" "out-of-scope" "Auto-merge is scoped to CI-gated ecosystems/directories (got ecosystem='${ecosystem:-<empty>}', directory='${directory:-<empty>}')."
+    exit 0
+    ;;
+esac
 
 if [ -n "$target_branch" ] && [ "$target_branch" != "main" ]; then
   emit_result "false" "target-branch" "Auto-merge only targets 'main' (got target-branch='${target_branch}')."
@@ -262,4 +273,4 @@ if [ -n "$dependency_group" ]; then
   done
 fi
 
-emit_result "true" "eligible" "Eligible frontend bun ${update_type} targeting main."
+emit_result "true" "eligible" "Eligible ${ecosystem} update in ${directory} (${update_type}) targeting main."

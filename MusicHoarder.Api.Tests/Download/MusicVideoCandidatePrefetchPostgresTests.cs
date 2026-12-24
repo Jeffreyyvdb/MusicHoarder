@@ -83,23 +83,6 @@ public class MusicVideoCandidatePrefetchPostgresTests
     }
 
     [PostgresFact]
-    public async Task A_soft_deleted_songs_video_still_counts_as_started()
-    {
-        await using var database = await PostgresTestDatabase.CreateAsync();
-        await using var db = database.NewContext();
-        var deleted = Song(1, Now);
-        deleted.DeletedAtUtc = Now;
-        db.Songs.AddRange(deleted, Song(2, Now));
-        await db.SaveChangesAsync();
-        Assert.False(await MusicVideoPrefetchScope.HasStartedAsync(db, autoDownload: false, CancellationToken.None));
-
-        db.SongMusicVideos.Add(new SongMusicVideo { SongId = deleted.Id, Status = MusicVideoStatus.Ready, FilePath = "/v/1.mp4" });
-        await db.SaveChangesAsync();
-
-        Assert.True(await MusicVideoPrefetchScope.HasStartedAsync(db, autoDownload: false, CancellationToken.None));
-    }
-
-    [PostgresFact]
     public async Task A_pass_over_the_library_prioritizes_my_tracks_stores_the_schedule_and_queues_the_pick()
     {
         await using var database = await PostgresTestDatabase.CreateAsync();

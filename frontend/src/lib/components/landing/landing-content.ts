@@ -19,69 +19,69 @@
  *  • No `app.css` edits.
  */
 
-import type { LucideIcon } from '@lucide/svelte';
+import type { Snippet } from 'svelte';
 import {
-  Accessibility,
-  AudioWaveform,
-  Compass,
-  Copy,
-  Disc3,
-  Download,
-  FolderLock,
-  Gift,
-  Heart,
-  Image,
-  Layers,
-  Link,
-  ListVideo,
-  MessageSquareQuote,
-  Music2,
-  Puzzle,
-  Radio,
-  ScrollText,
-  Share2,
-  Smartphone,
-  Sparkles,
-  Tags,
-  Users,
-  UsersRound,
-  Vote
-} from '@lucide/svelte';
+  accessibilityIcon,
+  audioWaveformIcon,
+  compassIcon,
+  copyIcon,
+  disc3Icon,
+  downloadIcon,
+  folderLockIcon,
+  giftIcon,
+  heartIcon,
+  imageIcon,
+  layersIcon,
+  linkIcon,
+  listVideoIcon,
+  messageSquareQuoteIcon,
+  music2Icon,
+  puzzleIcon,
+  radioIcon,
+  scrollTextIcon,
+  share2Icon,
+  smartphoneIcon,
+  sparklesIcon,
+  tagsIcon,
+  usersIcon,
+  usersRoundIcon,
+  voteIcon
+} from '#lib/components/public-icons.svelte';
 
 export const githubUrl = 'https://github.com/Jeffreyyvdb/MusicHoarder';
 
-export type Feature = { icon: LucideIcon; title: string; body: string };
+export type Feature = { icon: Snippet<[className: string]>; title: string; body: string };
 
 /* ── Listen ──────────────────────────────────────────────────────────────────────────────────── */
 
 export const listenFeatures: readonly Feature[] = [
   {
-    icon: MessageSquareQuote,
+    icon: messageSquareQuoteIcon,
     title: 'Now Playing, with the words',
     body: 'Full-screen and always dark, over the cover or the song’s own music video. Synced lyrics follow along, and tapping a line jumps there.'
   },
   {
-    icon: Smartphone,
+    icon: smartphoneIcon,
     title: 'Built like an iPhone app',
     body: 'A floating tab bar, large titles that collapse as you scroll, grouped lists, sheets, long-press menus and an edge swipe for Back.'
   },
   {
-    icon: Radio,
+    icon: radioIcon,
     title: 'It keeps playing',
     body: 'When the queue runs out, a radio continues with similar songs from your library. It plays on in the background, and decodes formats Safari can’t play.'
   },
   {
-    icon: Accessibility,
+    icon: accessibilityIcon,
     title: 'Accessible by default',
     body: 'Text follows the iPhone’s Text Size, and Reduce Motion, Reduce Transparency and Increase Contrast are all honoured. Every text colour is contrast-checked.'
   },
   {
-    icon: Heart,
+    icon: heartIcon,
     title: 'Likes and play history',
     body: 'Heart anything. Plays are counted, so the Overview’s shelves come from what you actually listen to: favourites, recently added, most played.'
   },
   {
-    icon: Download,
+    icon: downloadIcon,
     title: 'Install it',
     body: 'Add it to your iPhone’s Home Screen, or install it from Chrome or Edge. The MusicHoarder app for iPhone and Android keeps the music playing on a locked phone.'
   }
@@ -91,32 +91,32 @@ export const listenFeatures: readonly Feature[] = [
 
 export const organizeFeatures: readonly Feature[] = [
   {
-    icon: AudioWaveform,
+    icon: audioWaveformIcon,
     title: 'Identified by sound',
     body: 'Chromaprint and AcoustID fingerprint every file, so track_047.mp3 with empty tags is recognised for what it is.'
   },
   {
-    icon: Vote,
+    icon: voteIcon,
     title: 'Consensus, not the first hit',
     body: 'AcoustID, MusicBrainz, Spotify, Apple Music, Deezer and community trackers each answer independently. Agreement auto-matches; disagreement goes to you.'
   },
   {
-    icon: FolderLock,
+    icon: folderLockIcon,
     title: 'Your originals, untouched',
     body: 'The source is read-only. Clean copies are written to a separate library, and a good tag is never overwritten without a strong consensus.'
   },
   {
-    icon: Disc3,
+    icon: disc3Icon,
     title: 'Whole, complete albums',
     body: 'One identity per album folder keeps albums whole in Navidrome and friends, and a cross-checked tracklist shows which tracks you’re missing.'
   },
   {
-    icon: Image,
+    icon: imageIcon,
     title: 'Real covers, synced lyrics',
     body: 'Artwork from the folder, the file or Cover Art Archive, Deezer and iTunes. Time-synced lyrics from LRCLIB, embedded in the file.'
   },
   {
-    icon: Copy,
+    icon: copyIcon,
     title: 'The best copy wins',
     body: 'Duplicates are grouped by fingerprint and ranked by codec, bitrate and tag quality, so only the best version is built.'
   }
@@ -126,22 +126,22 @@ export const organizeFeatures: readonly Feature[] = [
 
 export const reviewFeatures: readonly Feature[] = [
   {
-    icon: Tags,
+    icon: tagsIcon,
     title: 'Tag review',
     body: 'Low-confidence matches with every provider’s candidate and a field-by-field diff of what will be written. Approve, correct, or bulk-approve.'
   },
   {
-    icon: Layers,
+    icon: layersIcon,
     title: 'Duplicates and names',
     body: 'Compare fingerprint twins and keep the best, and merge spellings of one artist or album into a single name.'
   },
   {
-    icon: Sparkles,
+    icon: sparklesIcon,
     title: 'Graded by an LLM',
     body: 'An optional quality grader scores every match 0–100 and flags what looks wrong. It is OpenAI-compatible, and works with a local Ollama.'
   },
   {
-    icon: ScrollText,
+    icon: scrollTextIcon,
     title: 'Nothing is a black box',
     body: 'Any track tells its whole story: the file it came from, every provider’s answer, its AI grade, and a timeline of how it reached the library.'
   }
@@ -151,32 +151,32 @@ export const reviewFeatures: readonly Feature[] = [
 
 export const growFeatures: readonly Feature[] = [
   {
-    icon: Compass,
+    icon: compassIcon,
     title: 'Discover',
     body: 'Browse Spotify’s own playlists, or paste a playlist link, and subscribe so new tracks are wishlisted as they appear.'
   },
   {
-    icon: Music2,
+    icon: music2Icon,
     title: 'Spotify sync',
     body: 'Connect Spotify read-only to see your Liked Songs and playlists matched against your library, and sync any of them into the wishlist.'
   },
   {
-    icon: Gift,
+    icon: giftIcon,
     title: 'Wishlist, downloaded',
     body: 'Optionally, wishlisted songs are fetched for you through a chain of sources — a self-run Soulseek client and yt-dlp among them — and land in the right album.'
   },
   {
-    icon: Link,
+    icon: linkIcon,
     title: 'Add from a link',
     body: 'Paste a Spotify track or YouTube link, and the song is downloaded straight into your library.'
   },
   {
-    icon: ListVideo,
+    icon: listVideoIcon,
     title: 'Playlist sync',
     body: 'Mirror Liked Songs or any playlist as an .m3u8 file in the library, so Navidrome, Plex and Jellyfin pick it up.'
   },
   {
-    icon: Puzzle,
+    icon: puzzleIcon,
     title: 'And more',
     body: 'Two-way likes with Navidrome, in-place quality upgrades from Soulseek, and NAS-to-VPS instance sync — each optional.'
   }
@@ -186,17 +186,17 @@ export const growFeatures: readonly Feature[] = [
 
 export const shareFeatures: readonly Feature[] = [
   {
-    icon: Share2,
+    icon: share2Icon,
     title: 'Share links',
     body: 'A revocable, no-account link to one track or a whole album, played on a clean page with full-screen synced lyrics.'
   },
   {
-    icon: Users,
+    icon: usersIcon,
     title: 'Member accounts',
     body: 'Invite people by email and share albums, artists or everything. They get the same listening app, with their own likes and plays.'
   },
   {
-    icon: UsersRound,
+    icon: usersRoundIcon,
     title: 'More than one account',
     body: 'Sign in to several accounts on one browser or phone, and switch between them from the account menu.'
   }

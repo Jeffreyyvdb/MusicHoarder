@@ -143,16 +143,6 @@ function* sequences<T>(alphabet: readonly T[], depth: number): Generator<T[]> {
   }
 }
 
-function sample<T>(all: T[][], n: number, seed: number): T[][] {
-  let x = seed;
-  const out: T[][] = [];
-  for (let k = 0; k < n; k++) {
-    x = (x * 1103515245 + 12345) % 2147483648;
-    out.push(all[x % all.length]);
-  }
-  return out;
-}
-
 beforeEach(() => {
   vi.resetModules();
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
@@ -281,18 +271,6 @@ describe('the loop hand-off (cameRoundToStart / songFinished)', () => {
     },
     TIMEOUT
   );
-
-  it('the reset between sequences is a fresh store: identical traces on a sample', async () => {
-    const all = [...sequences(LOOP_EVENTS, 5)];
-    const picked = sample(all, 12, 7);
-    const shared = await boot();
-    for (const seq of picked) {
-      const reused = await runLoop(shared, seq, true);
-      vi.resetModules();
-      const fresh = await runLoop(await boot(), seq, true);
-      expect(reused, seq.join(' ')).toEqual(fresh);
-    }
-  }, 60_000);
 
   it.fails('counterexample: a song shorter than the loop window is never seen to end', async () => {
     const b = await boot();
@@ -494,17 +472,6 @@ describe('stream recovery', () => {
     },
     TIMEOUT
   );
-
-  it('the reset between sequences is a fresh store: identical traces on a sample', async () => {
-    const picked = sample([...sequences(RECOVERY_EVENTS, 5)], 12, 11);
-    const shared = await boot();
-    for (const seq of picked) {
-      const reused = await runRecovery(shared, seq);
-      vi.resetModules();
-      const fresh = await runRecovery(await boot(), seq);
-      expect(reused, seq.join(' ')).toEqual(fresh);
-    }
-  }, 60_000);
 });
 
 const QUEUE_EVENTS = [

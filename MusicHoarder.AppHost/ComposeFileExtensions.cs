@@ -133,6 +133,8 @@ internal static class ComposeFileExtensions
         // large libraries.
         api.Deploy!.Resources = new() { Limits = new() { Memory = "${API_MEMORY_LIMIT:-3g}" } };
         frontend.WithHttpHealthcheck("8001", "/api/health", startPeriod: "20s").WithRollingUpdate();
+        FinishStreamsBeforeStopping(frontend);
+        file.KeepEarlierBuilds(frontend);
 
         // Postgres has a single data volume, so it must never run two tasks at once — stop-first
         // releases the volume before any replacement claims it. (Usually a no-op on app-only deploys:
@@ -241,6 +243,14 @@ internal static class ComposeFileExtensions
         frontend.PullPolicy = "always";
         frontend.Restart = "always";
         postgres.Restart = "always";
+
+        // Previews run on the machine that serves production. One systemd slice for all of them lets the
+        // host rank and cap them together (CPUWeight, CPUQuota, MemoryHigh in its previews.slice unit);
+        // where no such unit exists, systemd makes the slice with its defaults and nothing changes.
+        foreach (var service in file.Services.Values)
+        {
+            service.CgroupParent = "previews.slice";
+        }
 
         // Readiness probes for Dokploy (no swarm rolling-update gating). Same endpoints as the swarm build.
         api.WithHttpHealthcheck("${API_PORT}", "/alive", startPeriod: "40s");
@@ -625,6 +635,36 @@ internal static class ComposeFileExtensions
     {
         api.AddVolume(new Volume { Name = "musichoarder-cover-thumbs", Type = "volume", Source = "musichoarder-cover-thumbs", Target = "/data/cover-thumbs" });
         file.Volumes["musichoarder-cover-thumbs"] = new Volume { Name = "musichoarder-cover-thumbs", Driver = "local" };
+    }
+
+    /// <summary>
+    /// Lets a replaced frontend finish the songs it is sending. Every stream passes through it, and swarm
+    /// kills a stopping task after 10s, which cut whatever was playing on every deploy. New requests
+    /// already go to the new task, and the old one exits as soon as its last stream ends, so the ten
+    /// minutes are only a limit. SHUTDOWN_TIMEOUT is adapter-node's own limit in seconds, a little shorter
+    /// so that it closes what is left itself.
+    /// <para>
+    /// Not the api: its background pipeline keeps running while it drains, and two of those must not
+    /// overlap for minutes. The frontend's proxy picks a stream up again from the new api instead
+    /// (frontend/src/lib/server/resumable-body.ts).
+    /// </para>
+    /// </summary>
+    private static void FinishStreamsBeforeStopping(Service frontend)
+    {
+        frontend.StopGracePeriod = "10m";
+        frontend.Environment["SHUTDOWN_TIMEOUT"] = "590";
+    }
+
+    /// <summary>
+    /// Shares the JavaScript of earlier builds between frontend containers, so an app that was open
+    /// before a deploy can still load its views (frontend/server/kept-builds.ts). The image creates the
+    /// directory for its own user, which is where a new named volume takes its owner from.
+    /// </summary>
+    private static void KeepEarlierBuilds(this ComposeFile file, Service frontend)
+    {
+        frontend.Environment["KEPT_BUILDS_DIR"] = "/data/kept-builds";
+        frontend.AddVolume(new Volume { Name = "musichoarder-kept-builds", Type = "volume", Source = "musichoarder-kept-builds", Target = "/data/kept-builds" });
+        file.Volumes["musichoarder-kept-builds"] = new Volume { Name = "musichoarder-kept-builds", Driver = "local" };
     }
 
     /// <summary>

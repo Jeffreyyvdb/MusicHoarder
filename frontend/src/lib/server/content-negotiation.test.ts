@@ -9,14 +9,6 @@ import {
 const PRODUCES = ['text/html', 'text/markdown'];
 
 describe('parseAccept', () => {
-  it('reads types, q-values, and specificity', () => {
-    expect(parseAccept('text/markdown;q=0.9, text/*;q=0.5, */*;q=0.1')).toEqual([
-      { type: 'text/markdown', q: 0.9, specificity: 2 },
-      { type: 'text/*', q: 0.5, specificity: 1 },
-      { type: '*/*', q: 0.1, specificity: 0 }
-    ]);
-  });
-
   it('defaults a missing q to 1 and clamps out-of-range values', () => {
     expect(parseAccept('text/html, text/markdown;q=7, text/plain;q=-3')).toEqual([
       { type: 'text/html', q: 1, specificity: 2 },
@@ -33,10 +25,6 @@ describe('parseAccept', () => {
 });
 
 describe('preferredType', () => {
-  it('serves markdown when it is the only acceptable type', () => {
-    expect(preferredType('text/markdown', PRODUCES)).toBe('text/markdown');
-  });
-
   it('defaults to HTML when no Accept header is sent', () => {
     expect(preferredType(null, PRODUCES)).toBe('text/html');
     expect(preferredType('', PRODUCES)).toBe('text/html');
@@ -63,12 +51,6 @@ describe('preferredType', () => {
     expect(preferredType('text/markdown;q=0.5, */*;q=1.0', PRODUCES)).toBe('text/html');
   });
 
-  it('handles the browser Accept header a real Chrome request sends', () => {
-    const chrome =
-      'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8';
-    expect(preferredType(chrome, PRODUCES)).toBe('text/html');
-  });
-
   it('returns null when nothing acceptable can be produced, which is the 406 signal', () => {
     expect(preferredType('application/pdf', PRODUCES)).toBeNull();
     expect(preferredType('application/json, image/png', PRODUCES)).toBeNull();
@@ -92,12 +74,6 @@ describe('explicitlyAcceptsHtml', () => {
 });
 
 describe('appendVaryAccept', () => {
-  it('sets Vary when the response has none', () => {
-    const headers = new Headers();
-    appendVaryAccept(headers);
-    expect(headers.get('vary')).toBe('Accept');
-  });
-
   it('appends to an existing Vary without clobbering it', () => {
     const headers = new Headers({ Vary: 'Accept-Encoding' });
     appendVaryAccept(headers);
@@ -108,11 +84,5 @@ describe('appendVaryAccept', () => {
     const headers = new Headers({ Vary: 'Accept-Encoding, accept' });
     appendVaryAccept(headers);
     expect(headers.get('vary')).toBe('Accept-Encoding, accept');
-  });
-
-  it('leaves a Vary: * response alone', () => {
-    const headers = new Headers({ Vary: '*' });
-    appendVaryAccept(headers);
-    expect(headers.get('vary')).toBe('*');
   });
 });

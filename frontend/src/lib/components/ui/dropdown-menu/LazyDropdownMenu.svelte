@@ -3,6 +3,7 @@
   import type { LongPressPoint } from '#lib/actions/long-press.ts';
   import { isNewBuildLive } from '#lib/app-update.ts';
   import { createLazyOverlayController } from '#lib/components/lazy-overlay-controller.ts';
+  import { prefetchOnIntent } from '#lib/lazy-views.ts';
   import { toastLoadFailure } from '#lib/load-failure-toast.ts';
   import {
     getCachedDropdownMenuModule,
@@ -136,6 +137,7 @@
   const placeholderTriggerProps = $derived<Record<string, unknown>>({
     'aria-haspopup': 'menu',
     'aria-expanded': open,
+    ...prefetchOnIntent(load),
     onclick: (e: MouseEvent) => {
       if (e.defaultPrevented) return;
       setOpen(true);

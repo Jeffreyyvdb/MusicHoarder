@@ -1,11 +1,6 @@
-import {
-  baseSongLikedAt,
-  seededOrder,
-  topSongsByRecentlyLiked,
-  type AlbumSummary,
-  type ApiSong,
-  type LibraryPlaylist
-} from '#lib/api-client.ts';
+import { baseSongLikedAt, seededOrder, topSongsByRecentlyLiked } from '#lib/api/album-order.ts';
+import type { LibraryPlaylist } from '#lib/api/playlists.ts';
+import type { AlbumSummary, ApiSong } from '#lib/api/songs.ts';
 import {
   compareLibraryItems,
   type LibraryCollectionItem,

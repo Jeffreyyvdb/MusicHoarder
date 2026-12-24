@@ -30,6 +30,7 @@
   import DevicePicker from '#lib/components/playback-sync/DevicePicker.svelte';
   import { DEVICE_ICONS } from '#lib/components/playback-sync/device-icons.ts';
   import { seekTargetForKey } from '#lib/player-seek.ts';
+  import { loadSongDetail, prefetchOnIntent } from '#lib/lazy-views.ts';
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
   import { playerSwipe } from '#lib/actions/player-swipe.ts';
   import { longpress, type LongPressPoint } from '#lib/actions/long-press.ts';
@@ -118,6 +119,8 @@
       });
     }
   }
+
+  const prefetchNowPlaying = prefetchOnIntent(loadSongDetail);
 
   function openNowPlaying() {
     const id = playerStore.currentSong?.id;
@@ -495,6 +498,7 @@
             aria-hidden="true"
             onclick={openNowPlaying}
             data-mh-np-opener
+            {...prefetchNowPlaying}
             class="row-span-2 self-center rounded-md focus-visible:outline-hidden"
           >
             <Cover
@@ -510,6 +514,7 @@
             type="button"
             onclick={openNowPlaying}
             data-mh-np-opener
+            {...prefetchNowPlaying}
             aria-label={`${song.title} by ${song.artist} — Open now playing`}
             class="text-subheadline focus-visible:ring-ring flex min-w-0 items-end rounded-md text-left font-semibold focus-visible:ring-2 focus-visible:outline-hidden"
           >
@@ -557,6 +562,7 @@
               type="button"
               onclick={openNowPlaying}
               data-mh-np-opener
+              {...prefetchNowPlaying}
               class="focus-visible:ring-ring col-start-1 row-start-1 flex min-w-0 items-center gap-3 rounded-full pl-3.5 text-left focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset"
             >
               <Cover
@@ -759,6 +765,7 @@
                 type="button"
                 onclick={openNowPlaying}
                 data-mh-np-opener
+                {...prefetchNowPlaying}
                 class="group/np focus-visible:ring-ring col-start-1 row-start-1 flex max-w-full min-w-0 items-center gap-2.5 rounded-md px-1.5 py-0.5 text-left focus-visible:ring-2 focus-visible:outline-hidden"
               >
                 <!-- Album art with an Apple-Music-style enlarge affordance: the cover
@@ -982,6 +989,7 @@
               class="text-muted-foreground hover:text-foreground size-8"
               onclick={openLyrics}
               data-mh-np-opener
+              {...prefetchNowPlaying}
               aria-label="Lyrics"
             >
               <Quote class="size-4" />

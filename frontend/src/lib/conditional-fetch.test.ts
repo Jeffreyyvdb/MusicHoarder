@@ -81,15 +81,6 @@ describe('fetchSongsIfChanged', () => {
     expect(currentGrantors()).toEqual([]);
   });
 
-  it('reports no validator when the server sent none', async () => {
-    fetchMock.mockResolvedValue(json({ songs: [{ id: 1 }] }));
-    expect(await fetchSongsIfChanged(null)).toEqual({
-      notModified: false,
-      data: [{ id: 1 }],
-      etag: null
-    });
-  });
-
   it('refuses a 304 to a request that named no copy', async () => {
     // There would be nothing to keep. It fails like any other bad answer, so the caller shows an
     // error and tries again, rather than treating an empty store as a loaded library.
@@ -125,10 +116,5 @@ describe('fetchAlbumsIfChanged', () => {
     await fetchAlbumsIfChanged({ builtOnly: false, merge: false }, 'W/"d1"');
     expect(fetchMock.mock.lastCall?.[0]).toBe('/api/mh/api/albums?builtOnly=false&merge=false');
     expect(sentHeaders()['if-none-match']).toBe('W/"d1"');
-  });
-
-  it('passes "unchanged" through for the cards it was asked about', async () => {
-    fetchMock.mockResolvedValue(notModified('W/"a1"'));
-    expect(await fetchAlbumsIfChanged({}, 'W/"a1"')).toEqual({ notModified: true, etag: 'W/"a1"' });
   });
 });

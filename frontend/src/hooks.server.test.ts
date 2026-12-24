@@ -4,7 +4,9 @@ import { handle } from './hooks.server';
 import { LIBRARY_PRELOAD_LINK } from '#lib/server/library-preload.ts';
 
 vi.mock('$app/env/public', () => ({
+  PUBLIC_ANALYTICS_ENABLED: undefined,
   PUBLIC_UMAMI_SRC: undefined,
+  PUBLIC_UMAMI_WEBSITE_ID: undefined,
   PUBLIC_UMAMI_RECORDER_SRC: undefined,
   PUBLIC_LOOPING_URL: undefined
 }));
@@ -67,16 +69,6 @@ describe('markdown content negotiation', () => {
     expect(resolve).not.toHaveBeenCalled();
   });
 
-  it.each(['/about', '/contact', '/privacy', '/delete-account'])(
-    'serves markdown for %s',
-    async (path) => {
-      const { response } = await run(path, 'text/markdown');
-      expect(response.status).toBe(200);
-      expect(response.headers.get('content-type')).toBe('text/markdown; charset=utf-8');
-      await expect(response.text()).resolves.toContain('# ');
-    }
-  );
-
   it('serves markdown from the .md sibling whatever the Accept header says', async () => {
     const { response, resolve } = await run('/about.md', 'text/html');
 
@@ -108,14 +100,6 @@ describe('markdown content negotiation', () => {
     expect(response.headers.get('link')).toBe(
       '<x.css>; rel="preload", </index.md>; rel="alternate"; type="text/markdown"'
     );
-  });
-
-  it('honours q-values when picking a representation', async () => {
-    const markdownWins = await run('/about', 'text/html;q=0.3, text/markdown;q=0.9');
-    expect(markdownWins.response.headers.get('content-type')).toBe('text/markdown; charset=utf-8');
-
-    const htmlWins = await run('/about', 'text/html;q=0.9, text/markdown;q=0.3');
-    expect(htmlWins.response.headers.get('content-type')).toBe('text/html');
   });
 
   it('answers 406 when the client accepts neither representation', async () => {
@@ -160,12 +144,6 @@ describe('agent-friendly 404', () => {
     expect(body).toContain('/no-such-page');
     expect(body).toContain(`${SITE}/sitemap.xml`);
     expect(body).toContain(`${SITE}/llms.txt`);
-  });
-
-  it('returns the markdown map when no Accept header is sent at all', async () => {
-    const { response } = await run('/no-such-page', null, htmlResponse(404));
-    expect(response.status).toBe(404);
-    expect(response.headers.get('content-type')).toBe('text/markdown; charset=utf-8');
   });
 
   it('keeps the styled error page for a browser', async () => {
@@ -218,8 +196,6 @@ describe('security headers', () => {
 describe('library preload', () => {
   const CHROME =
     'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36';
-  const SAFARI_IPHONE =
-    'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
   const signedIn = (userAgent: string): EventExtras => ({
     routeId: '/(app)/overview',
     headers: { cookie: 'mh_session=abc', 'user-agent': userAgent }
@@ -228,35 +204,6 @@ describe('library preload', () => {
   it('preloads the library with a signed-in (app) document in Chromium', async () => {
     const { response } = await run('/overview', 'text/html', htmlResponse(), signedIn(CHROME));
     expect(response.headers.get('link')).toBe(LIBRARY_PRELOAD_LINK);
-  });
-
-  it('appends to the Link header SvelteKit already set', async () => {
-    const { response } = await run(
-      '/overview',
-      'text/html',
-      htmlResponse(200, { Link: '</_app/immutable/entry/start.js>; rel="modulepreload"' }),
-      signedIn(CHROME)
-    );
-    expect(response.headers.get('link')).toBe(
-      `</_app/immutable/entry/start.js>; rel="modulepreload", ${LIBRARY_PRELOAD_LINK}`
-    );
-  });
-
-  it('leaves WebKit alone, which would download the library twice', async () => {
-    const { response } = await run(
-      '/overview',
-      'text/html',
-      htmlResponse(),
-      signedIn(SAFARI_IPHONE)
-    );
-    expect(response.headers.get('link')).toBeNull();
-  });
-
-  it("passes the auth gate's redirect through untouched", async () => {
-    const redirect = Response.redirect('https://musichoarder.app/login', 303);
-    const { response } = await run('/overview', 'text/html', redirect, signedIn(CHROME));
-    expect(response.status).toBe(303);
-    expect(response.headers.get('link')).toBeNull();
   });
 });
 

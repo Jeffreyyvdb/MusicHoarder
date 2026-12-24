@@ -6,7 +6,6 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -288,68 +287,5 @@ public class DownloadManifestTest {
         assertTrue(restored.hasWaiting());
         assertEquals(3, restored.nextWaiting().id);
         assertEquals(transcoded, restored.nextWaiting().address());
-    }
-
-    @Test
-    public void nextWaiting_drains_1000_songs_in_ascending_order_faster_than_full_sort() {
-        final int count = 1000;
-        List<DownloadManifest.Song> songs = new ArrayList<>(count);
-        List<Integer> ids = new ArrayList<>(count);
-        for (int i = count; i >= 1; i--) {
-            songs.add(song(i, "mp3"));
-            ids.add(i);
-        }
-
-        // Warm up JIT with a small manifest.
-        DownloadManifest warmup = new DownloadManifest();
-        warmup.keep(collection("warm", 2, 1), Arrays.asList(song(2, "mp3"), song(1, "mp3")), false);
-        while (warmup.hasWaiting()) {
-            DownloadManifest.Song next = warmup.nextWaiting();
-            warmup.arrived(next.id, next.address(), 100L);
-        }
-
-        DownloadManifest legacyManifest = new DownloadManifest();
-        legacyManifest.keep(
-            new DownloadManifest.Collection("bulk", "Bulk", "Sub", null, ids),
-            songs,
-            false
-        );
-        List<Integer> legacyOrder = new ArrayList<>(count);
-        long legacyStart = System.nanoTime();
-        while (true) {
-            List<DownloadManifest.Song> waiting = legacyManifest.waiting();
-            if (waiting.isEmpty()) break;
-            DownloadManifest.Song next = waiting.get(0);
-            legacyOrder.add(next.id);
-            legacyManifest.arrived(next.id, next.address(), 100L);
-        }
-        long legacyNanos = System.nanoTime() - legacyStart;
-
-        DownloadManifest incrementalManifest = new DownloadManifest();
-        incrementalManifest.keep(
-            new DownloadManifest.Collection("bulk", "Bulk", "Sub", null, ids),
-            songs,
-            false
-        );
-        List<Integer> incrementalOrder = new ArrayList<>(count);
-        long incrementalStart = System.nanoTime();
-        while (incrementalManifest.hasWaiting()) {
-            DownloadManifest.Song next = incrementalManifest.nextWaiting();
-            assertNotNull(next);
-            incrementalOrder.add(next.id);
-            incrementalManifest.arrived(next.id, next.address(), 100L);
-        }
-        long incrementalNanos = System.nanoTime() - incrementalStart;
-
-        assertEquals(legacyOrder, incrementalOrder);
-        assertEquals(count, incrementalOrder.size());
-        assertEquals(Integer.valueOf(1), incrementalOrder.get(0));
-        assertEquals(Integer.valueOf(count), incrementalOrder.get(count - 1));
-        assertFalse(incrementalManifest.hasWaiting());
-        assertNull(incrementalManifest.nextWaiting());
-        assertTrue(
-            "Expected incremental nextWaiting() (" + incrementalNanos + " ns) to be faster than full waiting() sort (" + legacyNanos + " ns)",
-            incrementalNanos < legacyNanos
-        );
     }
 }

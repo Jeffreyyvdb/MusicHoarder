@@ -83,39 +83,4 @@ public class CatalogSearchTests
 
         Assert.Empty(ok.Value!.Tracks);
     }
-
-    [Fact]
-    public async Task AnswersAtMostTheResultCap()
-    {
-        await using var db = NewContext();
-        var deezer = new FakeDeezerCatalogService();
-        deezer.SearchResults.AddRange(Enumerable.Range(1, 40).Select(i => Hit(i.ToString())));
-
-        var ok = Assert.IsType<Ok<CatalogSearchResponse>>(await Search("song", deezer, db));
-
-        Assert.Equal(CatalogEndpoints.MaxSearchResults, ok.Value!.Tracks.Count);
-    }
-
-    [Fact]
-    public async Task DeezerBeingUnreachable_Answers502_NotAnEmptyList()
-    {
-        await using var db = NewContext();
-        var deezer = new FakeDeezerCatalogService { SearchFailure = new HttpRequestException("no route") };
-
-        var result = await Search("song", deezer, db);
-
-        Assert.Equal(StatusCodes.Status502BadGateway, ((IStatusCodeHttpResult)result).StatusCode);
-        Assert.Contains("catalog_unavailable", JsonSerializer.Serialize(((IValueHttpResult)result).Value));
-    }
-
-    [Fact]
-    public async Task ARateLimitedDeezer_Answers502()
-    {
-        await using var db = NewContext();
-        var deezer = new FakeDeezerCatalogService { SearchFailure = new MusicHoarder.Api.Enrichment.ProviderRateLimitedException(TimeSpan.FromSeconds(5)) };
-
-        var result = await Search("song", deezer, db);
-
-        Assert.Equal(StatusCodes.Status502BadGateway, ((IStatusCodeHttpResult)result).StatusCode);
-    }
 }

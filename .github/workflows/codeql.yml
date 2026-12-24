@@ -103,7 +103,7 @@ jobs:
           fi
 
           changed_files="${RUNNER_TEMP}/swift-changed-files.bin"
-          if ! git -c core.quotepath=false diff --name-only -z "${base_sha}...HEAD" > "$changed_files"; then
+          if ! git -c core.quotepath=false diff --no-renames --name-only -z "${base_sha}...HEAD" > "$changed_files"; then
             echo "should_run=true" >> "$GITHUB_OUTPUT"
             echo "git diff against ${base_sha} failed; failing open to run Swift CodeQL."
             exit 0
@@ -113,7 +113,18 @@ jobs:
           while IFS= read -r -d '' file; do
             [ -n "$file" ] || continue
             case "$file" in
-              mobile/*|.github/workflows/codeql.yml|.github/actions/setup-bun-cached/*)
+              mobile/ios/* | \
+              mobile/plugin/ios/* | \
+              mobile/plugin/Package.swift | \
+              mobile/plugin/package.json | \
+              mobile/package.json | \
+              mobile/bun.lock | \
+              mobile/bunfig.toml | \
+              mobile/capacitor.config.ts | \
+              mobile/scripts/prepare-www.mjs | \
+              *.swift | \
+              .github/workflows/codeql.yml | \
+              .github/actions/setup-bun-cached/*)
                 should_run=true
                 break
                 ;;

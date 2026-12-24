@@ -94,7 +94,7 @@ public static class PushEndpoints
         IOptions<WebPushOptions> options,
         CancellationToken ct)
     {
-        if (accessor.User is not { } me) return Unauthenticated();
+        if (accessor.User is not { } me) return EndpointResults.Unauthenticated();
         if (body.UserId is { } meant && meant != me.Id) return WrongAccount();
         if (!options.Value.Enabled)
             return Results.Json(new { error = "push_disabled", message = "Notifications are switched off on this server." }, statusCode: 409);
@@ -133,7 +133,7 @@ public static class PushEndpoints
     internal static async Task<IResult> Unsubscribe(
         UnsubscribeRequest body, ICurrentUserAccessor accessor, MusicHoarderDbContext db, CancellationToken ct)
     {
-        if (accessor.User is not { } me) return Unauthenticated();
+        if (accessor.User is not { } me) return EndpointResults.Unauthenticated();
         var endpoint = body.Endpoint?.Trim();
         if (string.IsNullOrEmpty(endpoint)) return Results.NoContent();
 
@@ -152,7 +152,7 @@ public static class PushEndpoints
         IOptions<ApnsOptions> apns,
         CancellationToken ct)
     {
-        if (accessor.User is not { } me) return Unauthenticated();
+        if (accessor.User is not { } me) return EndpointResults.Unauthenticated();
         if (!options.Value.Enabled)
             return Results.Json(new { error = "push_disabled", message = "Notifications are switched off on this server." }, statusCode: 409);
         if (!apns.Value.IsConfigured)
@@ -194,7 +194,7 @@ public static class PushEndpoints
     internal static async Task<IResult> RemoveDevice(
         RemoveDeviceRequest body, ICurrentUserAccessor accessor, MusicHoarderDbContext db, CancellationToken ct)
     {
-        if (accessor.User is not { } me) return Unauthenticated();
+        if (accessor.User is not { } me) return EndpointResults.Unauthenticated();
         if (ApnsDeviceToken.Normalize(body.Token) is not { } token) return Results.NoContent();
 
         var rows = await db.ApnsDevices.Where(d => d.UserId == me.Id && d.Token == token).ToListAsync(ct);
@@ -206,7 +206,7 @@ public static class PushEndpoints
     internal static async Task<IResult> SendTest(
         ICurrentUserAccessor accessor, IPushDispatcher dispatcher, PushTestLimiter limiter, CancellationToken ct)
     {
-        if (accessor.User is not { } me) return Unauthenticated();
+        if (accessor.User is not { } me) return EndpointResults.Unauthenticated();
         if (!limiter.TryAcquire(me.Id))
             return Results.Json(
                 new { error = "push_test_rate_limited", message = "Too many test notifications. Wait a moment before trying again." },
@@ -269,7 +269,7 @@ public static class PushEndpoints
         {
             await db.SaveChangesAsync(ct);
         }
-        catch (DbUpdateException ex) when (IsUniqueViolation(ex))
+        catch (DbUpdateException ex) when (ex.IsUniqueViolation())
         {
             // The same browser or app saved it twice at once; the other request's row stands.
             added = null;
@@ -280,7 +280,7 @@ public static class PushEndpoints
         if (!await SessionStillActiveAsync(db, http, CancellationToken.None))
         {
             if (added is not null) await TakeBackAsync(db, added, CancellationToken.None);
-            return Unauthenticated();
+            return EndpointResults.Unauthenticated();
         }
         return Results.NoContent();
     }
@@ -326,10 +326,4 @@ public static class PushEndpoints
     /// </summary>
     private static IResult WrongAccount() =>
         Results.Json(new { error = "account_changed", message = "The signed-in account changed. Turn notifications on again for this one." }, statusCode: 409);
-
-    private static bool IsUniqueViolation(DbUpdateException ex) =>
-        ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation };
-
-    private static IResult Unauthenticated() =>
-        Results.Json(new { error = "unauthenticated" }, statusCode: StatusCodes.Status401Unauthorized);
 }

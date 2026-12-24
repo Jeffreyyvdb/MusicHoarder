@@ -26,6 +26,7 @@
   import { storageUsage } from '#lib/stores/storage-usage.svelte.ts';
   import { bottomBar } from '#lib/stores/bottom-bar.svelte.ts';
   import { cn } from '#lib/utils.ts';
+  import { loadSongDetail } from '#lib/lazy-views.ts';
   import { isAdmin } from '#lib/auth/capabilities.ts';
   import { navGroupsFor, surfaceFor } from '#lib/nav.ts';
   import { refreshInboxQueueCounts } from '#lib/stores/nav-badges.svelte.ts';
@@ -241,7 +242,7 @@
        inside the provider only for its context. -->
   <LazyOverlay
     active={songDetail.isOpen}
-    load={() => import('#lib/components/v2/SongDetailHost.svelte')}
+    load={loadSongDetail}
     onError={() => songDetail.close()}
   />
   <!-- Storage breakdown, opened from the sidebar footer, the Manage hub and the account panel. -->

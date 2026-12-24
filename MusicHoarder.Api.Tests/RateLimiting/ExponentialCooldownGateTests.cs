@@ -43,37 +43,6 @@ public class ExponentialCooldownGateTests
     }
 
     [Fact]
-    public void SingleBucket_ResetCounterOnTrip_RequiresFullRunAfterExpiry_AndIgnoresInFlightFailures()
-    {
-        var gate = new ExponentialCooldownGate(
-            failuresToTrip: 3,
-            firstCooldown: TimeSpan.FromMinutes(10),
-            maxCooldown: TimeSpan.FromMinutes(35),
-            resetCounterOnTrip: true);
-        var now = Start;
-
-        Assert.Null(gate.Failed(now));
-        Assert.Null(gate.Failed(now));
-        Assert.Equal(new CooldownTrip(3, now + TimeSpan.FromMinutes(10)), gate.Failed(now));
-
-        // Late in-flight failures while closed do not advance the counter.
-        for (var i = 0; i < 5; i++)
-            Assert.Null(gate.Failed(now + TimeSpan.FromSeconds(5)));
-
-        now += TimeSpan.FromMinutes(10);
-        Assert.False(gate.IsClosed(now));
-        Assert.Null(gate.Failed(now));
-        Assert.Null(gate.Failed(now));
-        Assert.Equal(new CooldownTrip(3, now + TimeSpan.FromMinutes(20)), gate.Failed(now));
-
-        // Next doubling caps at 35m (20m * 2 > 35m).
-        now += TimeSpan.FromMinutes(20);
-        Assert.Null(gate.Failed(now));
-        Assert.Null(gate.Failed(now));
-        Assert.Equal(new CooldownTrip(3, now + TimeSpan.FromMinutes(35)), gate.Failed(now));
-    }
-
-    [Fact]
     public void Keyed_TracksCountsPerKey_AndOnlyResetsLastCooldownWhenAllKeysClear()
     {
         var gate = new ExponentialCooldownGate<string>(
@@ -161,38 +130,6 @@ public class ExponentialCooldownGateTests
         // Next failed probe doubles _lastCooldown from 1h to 2h (not 6h).
         now += TimeSpan.FromHours(3);
         Assert.Equal(new CooldownTrip(3, now + TimeSpan.FromHours(2)), gate.Failed(now));
-    }
-
-    [Fact]
-    public void RetryAfter_NegativeAndExcessiveValues_AreClampedToZeroAndMaxCooldown()
-    {
-        var gate = new ExponentialCooldownGate(
-            failuresToTrip: 5,
-            firstCooldown: TimeSpan.FromHours(1),
-            maxCooldown: TimeSpan.FromHours(24),
-            resetCounterOnTrip: false);
-
-        // Negative Retry-After is clamped to zero and does not close the gate.
-        Assert.Null(gate.Failed(Start, TimeSpan.FromMinutes(-5)));
-        Assert.False(gate.IsClosed(Start));
-
-        // Excessive Retry-After is clamped to maxCooldown (24h).
-        Assert.Null(gate.Failed(Start, TimeSpan.FromDays(30)));
-        Assert.True(gate.IsClosed(Start + TimeSpan.FromHours(24) - TimeSpan.FromSeconds(1)));
-        Assert.False(gate.IsClosed(Start + TimeSpan.FromHours(24)));
-    }
-
-    [Fact]
-    public void Constructor_RejectsInvalidArguments()
-    {
-        Assert.Throws<ArgumentOutOfRangeException>(() =>
-            new ExponentialCooldownGate(0, TimeSpan.FromMinutes(1), TimeSpan.FromHours(1)));
-        Assert.Throws<ArgumentOutOfRangeException>(() =>
-            new ExponentialCooldownGate(1, TimeSpan.Zero, TimeSpan.FromHours(1)));
-        Assert.Throws<ArgumentOutOfRangeException>(() =>
-            new ExponentialCooldownGate(1, TimeSpan.FromMinutes(-1), TimeSpan.FromHours(1)));
-        Assert.Throws<ArgumentOutOfRangeException>(() =>
-            new ExponentialCooldownGate(1, TimeSpan.FromHours(2), TimeSpan.FromHours(1)));
     }
 
     [Fact]

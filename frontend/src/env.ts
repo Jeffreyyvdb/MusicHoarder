@@ -11,6 +11,8 @@ export const variables = defineEnvVars({
   SPOTIFY_OAUTH_STATE_SIGNING_KEY: { schema: optional },
   SPOTIFY_RETURN_ORIGIN_ALLOWLIST: { schema: optional },
   WEBMCP_ORIGIN_TRIAL_TOKEN: { schema: optional },
+  // `false` turns all usage analytics off, whatever the PUBLIC_UMAMI_* ones say (#lib/analytics).
+  PUBLIC_ANALYTICS_ENABLED: { public: true, schema: optional },
   PUBLIC_UMAMI_WEBSITE_ID: { public: true, schema: optional },
   PUBLIC_UMAMI_SRC: { public: true, schema: optional },
   PUBLIC_UMAMI_RECORDER_SRC: { public: true, schema: optional },

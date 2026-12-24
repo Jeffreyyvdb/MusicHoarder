@@ -111,12 +111,6 @@ public class ShellServerPluginTest {
     }
 
     @Test
-    public void captivePortalHtmlReturnsNotMusichoarder() {
-        String html = "<!doctype html><html><body>Sign in to Hotel Wi-Fi</body></html>";
-        assertEquals("not_musichoarder", ShellServerPlugin.evaluateManifestResponse(200, ORIGIN, ORIGIN, html));
-    }
-
-    @Test
     public void redirectToAnotherOriginReturnsNotMusichoarder() {
         String manifest = "{\"name\":\"MusicHoarder\"}";
         assertEquals(

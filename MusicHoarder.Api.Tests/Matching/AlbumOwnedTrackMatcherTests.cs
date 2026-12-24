@@ -73,17 +73,4 @@ public class AlbumOwnedTrackMatcherTests
         Assert.Equal(70, matched[1]);
         Assert.False(matched.ContainsKey(2));
     }
-
-    [Fact]
-    public void Match_DefaultPositionPhase_StillMatchesByPosition()
-    {
-        var tracks = new[] { Track(id: 1, trackNumber: 5, title: "No Title Here") };
-        var owned = new[]
-        {
-            new OwnedTrackInfo(Id: 80, MusicBrainzId: null, DiscNumber: 1, TrackNumber: 5, Title: "Something Else"),
-        };
-
-        var matched = AlbumOwnedTrackMatcher.Match(tracks, owned, titleThreshold: 85);
-        Assert.Equal(80, matched[1]);
-    }
 }

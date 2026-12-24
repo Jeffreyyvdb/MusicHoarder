@@ -14,17 +14,14 @@
   import LibraryLoadErrorV2 from '#lib/components/v2/LibraryLoadErrorV2.svelte';
   import LibrarySearchEmptyStateV2 from '#lib/components/v2/LibrarySearchEmptyStateV2.svelte';
   import YourLibraryV2 from '#lib/components/v2/YourLibraryV2.svelte';
+  import { isAlbumSortKey, sortAlbums, type AlbumSortKey } from '#lib/api/album-order.ts';
+  import { fetchAlbumCanonicalStatuses, type AlbumStatusInfo } from '#lib/api/album-status.ts';
   import {
     buildArtistGroups,
-    fetchAlbumCanonicalStatuses,
     fetchAlbums,
     hydrateAlbums,
-    isAlbumSortKey,
-    sortAlbums,
-    type AlbumSortKey,
-    type AlbumStatusInfo,
     type AlbumSummary
-  } from '#lib/api-client.ts';
+  } from '#lib/api/songs.ts';
   import { parseBrowseFilter, browseFilterLabel } from '#lib/browse-filter.ts';
   import { formatCount } from '#lib/formatters.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';

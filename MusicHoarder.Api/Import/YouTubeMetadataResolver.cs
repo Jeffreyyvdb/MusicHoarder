@@ -113,10 +113,10 @@ public sealed class YouTubeMetadataResolver(
             var root = doc.RootElement;
             if (root.ValueKind != JsonValueKind.Object) return null;
 
-            var rawTitle = GetString(root, "title") ?? "";
-            var track = GetString(root, "track");
-            var artistField = GetString(root, "artist");
-            var uploader = GetString(root, "uploader") ?? GetString(root, "channel");
+            var rawTitle = root.StringOrNull("title") ?? "";
+            var track = root.StringOrNull("track");
+            var artistField = root.StringOrNull("artist");
+            var uploader = root.StringOrNull("uploader") ?? root.StringOrNull("channel");
 
             var (artist, title) = Derive(rawTitle, track, artistField, uploader);
             if (string.IsNullOrWhiteSpace(title)) return null;
@@ -127,7 +127,7 @@ public sealed class YouTubeMetadataResolver(
 
             // YouTube Music / "- Topic" uploads carry the real release name here. Everything else has
             // no album at all — the import endpoint files those as a single named after the track.
-            var album = GetString(root, "album")?.Trim();
+            var album = root.StringOrNull("album")?.Trim();
 
             return new YouTubeProbeResult(
                 title, artist, string.IsNullOrWhiteSpace(album) ? null : album, durationMs, PickThumbnail(root));
@@ -181,7 +181,7 @@ public sealed class YouTubeMetadataResolver(
             foreach (var thumb in thumbs.EnumerateArray())
             {
                 if (thumb.ValueKind != JsonValueKind.Object) continue;
-                var url = GetString(thumb, "url");
+                var url = thumb.StringOrNull("url");
                 if (string.IsNullOrWhiteSpace(url)) continue;
 
                 lastAny = url;
@@ -193,11 +193,6 @@ public sealed class YouTubeMetadataResolver(
             }
         }
 
-        return lastJpeg ?? GetString(root, "thumbnail") ?? lastAny;
+        return lastJpeg ?? root.StringOrNull("thumbnail") ?? lastAny;
     }
-
-    private static string? GetString(JsonElement root, string name) =>
-        root.TryGetProperty(name, out var el) && el.ValueKind == JsonValueKind.String
-            ? el.GetString()
-            : null;
 }

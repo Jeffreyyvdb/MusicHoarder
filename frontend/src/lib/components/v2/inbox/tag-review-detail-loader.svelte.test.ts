@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from 'vitest';
 import type { EnrichmentDetail } from '#lib/api-client.ts';
 import {
   createTagReviewDetailLoader,
-  formatTagReviewDetailError,
   mergeSeededMetadata
 } from './tag-review-detail-loader.svelte.ts';
 
@@ -229,12 +228,6 @@ describe('createTagReviewDetailLoader', () => {
     expect(loader.detailOf(7)).toBeNull();
     expect(onSuccess).not.toHaveBeenCalled();
   });
-
-  it('formats fallback messages for non-Error rejection reasons', () => {
-    expect(formatTagReviewDetailError(new Error('  Network error  '))).toBe('Network error');
-    expect(formatTagReviewDetailError('Gateway timeout')).toBe('Gateway timeout');
-    expect(formatTagReviewDetailError(null)).toContain("couldn't load enrichment details");
-  });
 });
 
 describe('mergeSeededMetadata', () => {
@@ -268,18 +261,5 @@ describe('mergeSeededMetadata', () => {
       year: '1999',
       trackNumber: '7'
     });
-  });
-
-  it('uses all seeded fields when no fields are marked dirty', () => {
-    const seeded = {
-      title: 'Provider Title',
-      artist: 'Provider Artist',
-      album: 'Provider Album',
-      albumArtist: '',
-      year: '2024',
-      trackNumber: ''
-    };
-
-    expect(mergeSeededMetadata(undefined, undefined, seeded)).toEqual(seeded);
   });
 });

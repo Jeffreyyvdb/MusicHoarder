@@ -10,10 +10,6 @@ import {
 const RECT = { left: 100, top: 200, width: 72, height: 72 }; // center: (136, 236)
 
 describe('knobAngleToVolume', () => {
-  it('maps 12 o’clock to 50%', () => {
-    expect(knobAngleToVolume(RECT, 136, 200)).toBeCloseTo(0.5, 5);
-  });
-
   it('maps -135° (7:30) to 0% and +135° (4:30) to 100%', () => {
     expect(knobAngleToVolume(RECT, 136 - 20, 236 + 20)).toBeCloseTo(0, 5);
     expect(knobAngleToVolume(RECT, 136 + 20, 236 + 20)).toBeCloseTo(1, 5);

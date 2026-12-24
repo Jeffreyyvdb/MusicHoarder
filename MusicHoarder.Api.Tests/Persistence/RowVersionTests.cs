@@ -239,6 +239,42 @@ public class RowVersionTests
         await AssertMoves("UPDATE \"WishlistSources\" SET \"LastSyncedAtUtc\" = now() WHERE \"Name\" = 'Untracked'");
     }
 
+    // While the database's snapshot stands, the stamp is answered without reading the tables. A write
+    // that is still open when that happens has to move the stamp once it commits, and not before.
+    [PostgresFact]
+    public async Task The_library_stamp_moves_when_a_write_that_was_open_during_the_last_read_commits()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        await using var db = database.NewContextFor(Owner);
+        await using var writer = database.NewContext();
+        await Seed(db);
+        Task<string?> Stamp(MusicHoarderDbContext reader) => new LibraryChangeStamp(
+            reader,
+            new TestCurrentUserAccessor(Owner),
+            TestLibraryScope.For(Owner),
+            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { SourceDirectory = "/source", DestinationDirectory = "/dest" }),
+            Microsoft.Extensions.Options.Options.Create(new SyncOptions()),
+            NullLogger<LibraryChangeStamp>.Instance).ComputeAsync(CancellationToken.None);
+
+        var before = await Stamp(db);
+        await using (var open = await writer.Database.BeginTransactionAsync())
+        {
+            await Execute(writer, "UPDATE \"Songs\" SET \"Title\" = 'Renamed' WHERE \"Title\" = 'On Sight'");
+            Assert.Equal(before, await Stamp(db));
+            // Another write ends in the meantime, so the snapshot moves with this one still open.
+            await using (var other = database.NewContext())
+                await Execute(other, "UPDATE \"WishlistSources\" SET \"LastSyncedAtUtc\" = now()");
+            Assert.Equal(before, await Stamp(db));
+            Assert.Equal(before, await Stamp(db));
+            Assert.NotEqual(before, await Stamp(writer));
+            await open.CommitAsync();
+        }
+
+        var after = await Stamp(db);
+        Assert.NotEqual(before, after);
+        Assert.Equal(after, await Stamp(db));
+    }
+
     // OwnLibraryCache reads again only the songs whose version moved, so whatever is written, the
     // lists made from it must be the ones a whole read gives. Every column of every table the lists
     // read is written once, then the rows themselves come, go, and trade places in the order.

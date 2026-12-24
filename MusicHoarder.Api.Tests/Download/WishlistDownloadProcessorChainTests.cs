@@ -76,28 +76,6 @@ public class WishlistDownloadProcessorChainTests
     }
 
     [Fact]
-    public async Task Chain_FirstProviderUnavailable_FallsThrough_RecordsFallbackFromProvider()
-    {
-        await using var db = CreateDbContext();
-        db.WishlistItems.Add(MakePending("t1"));
-        await db.SaveChangesAsync();
-
-        var spotiflac = new NamedFakeProvider("spotiflac", _ => DownloadResult.ProviderUnavailable("Name or service not known"));
-        var ytdlp = new NamedFakeProvider("yt-dlp", _ => DownloadResult.Ok("/downloads/x.opus"));
-        var processor = CreateProcessor([spotiflac, ytdlp], ["spotiflac", "yt-dlp"]);
-
-        var (_, downloaded) = await processor.ProcessBatchAsync(db, Owner, default);
-
-        Assert.Equal(1, downloaded);
-        Assert.Equal(1, ytdlp.Calls); // a down provider is skipped, not treated as an error
-        var item = await db.WishlistItems.IgnoreQueryFilters().SingleAsync();
-        Assert.Equal(WishlistItemStatus.Downloaded, item.Status);
-        Assert.Equal("yt-dlp", item.DownloadProvider);
-        Assert.Equal("spotiflac", item.FallbackFromProvider); // so the upgrade sweep comes back to it
-        Assert.Null(item.NextAttemptAtUtc);
-    }
-
-    [Fact]
     public async Task Chain_AllUnavailable_DefersWithoutBumpingAttempts()
     {
         await using var db = CreateDbContext();

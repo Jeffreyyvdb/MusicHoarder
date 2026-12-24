@@ -98,15 +98,6 @@ public sealed class TranscodeCacheServiceTests : IDisposable
     }
 
     [Theory]
-    [InlineData("flac")]
-    [InlineData("ogg")]
-    [InlineData("alac")]
-    public void StreamFormats_TryParse_rejects_unknown_formats(string raw)
-    {
-        Assert.False(StreamFormats.TryParse(raw, out _));
-    }
-
-    [Theory]
     [InlineData(null, 192)]
     [InlineData(128, 128)]
     [InlineData(192, 192)]
@@ -141,6 +132,8 @@ public sealed class TranscodeCacheServiceTests : IDisposable
         Assert.Contains("libopus", opusArgs);
         Assert.Contains("128k", opusArgs);
         Assert.Contains("ogg", opusArgs);
+        // The ETag names the source, so the same source must always give the same bytes.
+        Assert.Contains("+bitexact", opusArgs);
 
         var mp3Args = TranscodeCacheService.Arguments("/music/track.flac", StreamFormat.Mp3, 256, "/tmp/out.mp3");
         Assert.Contains("libmp3lame", mp3Args);

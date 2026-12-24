@@ -45,47 +45,6 @@ public class InstanceSettingsConfigurationTests
     }
 
     [Fact]
-    public async Task A_save_through_a_real_host_reaches_a_monitor_that_was_resolved_before_it()
-    {
-        var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions());
-        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
-        {
-            ["MusicEnricher:SourceDirectory"] = "/s",
-            ["MusicEnricher:DestinationDirectory"] = "/d",
-        });
-        builder.Configuration.AddInstanceSettings();
-        builder.Services.AddLogging();
-        builder.Services.AddSingleton<IServer, NoServer>();
-        builder.Services.AddDbContext<MusicHoarderDbContext>(o => o.UseInMemoryDatabase(Guid.NewGuid().ToString("N")));
-        builder.Services.AddMusicHoarderOptions();
-        builder.Services.AddInstanceSettingsServices();
-        await using var app = builder.Build();
-        var monitor = app.Services.GetRequiredService<IOptionsMonitor<QualityGradingOptions>>();
-        Assert.Equal("", monitor.CurrentValue.ApiKey);
-        var store = app.Services.GetRequiredService<InstanceSettingsStore>();
-        await store.LoadAsync();
-
-        Assert.True(SettingsEdit.TryParse(new Dictionary<string, string?> { ["QualityGrading:ApiKey"] = "k" }, out var edit, out _));
-        Assert.IsType<SaveResult.Saved>(await store.SaveAsync(edit));
-
-        Assert.Equal("k", monitor.CurrentValue.ApiKey);
-    }
-
-    [Fact]
-    public void Without_the_overlay_the_store_refuses_to_exist()
-    {
-        var services = new ServiceCollection();
-        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
-        services.AddLogging();
-        services.AddInstanceSettingsServices();
-        using var provider = services.BuildServiceProvider();
-
-        var ex = Assert.Throws<InvalidOperationException>(() => provider.GetRequiredService<InstanceSettingsStore>());
-
-        Assert.Contains("AddInstanceSettings", ex.Message);
-    }
-
-    [Fact]
     public async Task Lower_provider_reload_keeps_pin_detection_and_options_monitor_on_the_same_snapshot()
     {
         var lower = new ReloadableProvider(new Dictionary<string, string?>

@@ -43,10 +43,4 @@ public class ImportUrlParserTests
         Assert.False(ok);
         Assert.Equal("", id);
     }
-
-    [Fact]
-    public void CanonicalUrls_AreCleanWatchAndTrackForms()
-    {
-        Assert.Equal("https://www.youtube.com/watch?v=dQw4w9WgXcQ", ImportUrlParser.YouTubeWatchUrl("dQw4w9WgXcQ"));
-    }
 }

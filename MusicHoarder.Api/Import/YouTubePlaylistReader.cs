@@ -128,9 +128,9 @@ public sealed class YouTubePlaylistReader(
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
             if (root.ValueKind != JsonValueKind.Object) return null;
-            if (GetString(root, "_type") is { } type && type != "playlist") return null;
+            if (root.StringOrNull("_type") is { } type && type != "playlist") return null;
 
-            var id = GetString(root, "id");
+            var id = root.StringOrNull("id");
             if (string.IsNullOrWhiteSpace(id)) return null;
 
             var entries = new List<YouTubePlaylistEntry>();
@@ -139,8 +139,8 @@ public sealed class YouTubePlaylistReader(
                 foreach (var entry in list.EnumerateArray())
                 {
                     if (entry.ValueKind != JsonValueKind.Object) continue;
-                    var videoId = GetString(entry, "id");
-                    var title = GetString(entry, "title")?.Trim() ?? "";
+                    var videoId = entry.StringOrNull("id");
+                    var title = entry.StringOrNull("title")?.Trim() ?? "";
                     if (!ImportUrlParser.IsYouTubeVideoId(videoId) || IsUnavailablePlaceholder(title)) continue;
 
                     var durationMs = entry.TryGetProperty("duration", out var d) && d.ValueKind == JsonValueKind.Number
@@ -156,7 +156,7 @@ public sealed class YouTubePlaylistReader(
 
             return new YouTubePlaylist(
                 id,
-                GetString(root, "title")?.Trim() is { Length: > 0 } t ? t : id,
+                root.StringOrNull("title")?.Trim() is { Length: > 0 } t ? t : id,
                 PickThumbnail(root),
                 Math.Max(count, entries.Count),
                 entries);
@@ -182,15 +182,10 @@ public sealed class YouTubePlaylistReader(
         foreach (var thumb in thumbs.EnumerateArray())
         {
             if (thumb.ValueKind != JsonValueKind.Object) continue;
-            var url = GetString(thumb, "url");
+            var url = thumb.StringOrNull("url");
             if (string.IsNullOrWhiteSpace(url) || url.Contains("no_thumbnail", StringComparison.OrdinalIgnoreCase)) continue;
             best = url;
         }
         return best;
     }
-
-    private static string? GetString(JsonElement root, string name) =>
-        root.TryGetProperty(name, out var el) && el.ValueKind == JsonValueKind.String
-            ? el.GetString()
-            : null;
 }

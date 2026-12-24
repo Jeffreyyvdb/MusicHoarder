@@ -237,7 +237,7 @@
     <div class="flex flex-col gap-7 pt-2">
       <!-- Who you are. Not a row: the Settings row below is where it leads. -->
       <GroupedList.Section>
-        <div class="flex items-center gap-3.5 px-4 py-3">
+        <div class="rr-block flex items-center gap-3.5 px-4 py-3">
           {@render avatar(name, user.email, 'size-14 text-title-3')}
           <div class="flex min-w-0 flex-col">
             <p class="text-title-3 truncate">{name}</p>
@@ -341,6 +341,7 @@
           {#each accounts as account (account.userId)}
             {@const accountName = account.displayName?.trim() || account.email}
             <GroupedList.Row
+              class="rr-block"
               onclick={account.isActive ? undefined : () => handleSwitch(account)}
               busy={!account.isActive && accountActions.busy}
               label={accountName}
@@ -465,7 +466,7 @@
     </div>
   {:else}
     <!-- Desktop menu. Same content, menu idiom: items for the actions, headings for the groups. -->
-    <div class="flex items-center gap-3 px-2 py-2">
+    <div class="rr-block flex items-center gap-3 px-2 py-2">
       {@render avatar(name, user.email, 'size-10 text-sm')}
       <div class="flex min-w-0 flex-col">
         <span class="truncate text-sm font-semibold">{name}</span>
@@ -508,7 +509,7 @@
             disabled={accountActions.busy && accountActions.switchingTo !== account.userId}
             aria-disabled={accountActions.switchingTo === account.userId ? 'true' : undefined}
             aria-busy={accountActions.switchingTo === account.userId ? 'true' : undefined}
-            class="gap-2.5"
+            class="rr-block gap-2.5"
           >
             {@render avatar(accountName, account.email, 'size-7 text-nav-xs')}
             <span class="flex min-w-0 flex-1 flex-col">

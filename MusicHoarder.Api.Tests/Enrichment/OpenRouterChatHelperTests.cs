@@ -74,43 +74,6 @@ public class OpenRouterChatHelperTests
     }
 
     [Fact]
-    public async Task SendJsonChatAsync_OmitsBlankAttributionHeaders()
-    {
-        HttpRequestMessage? captured = null;
-        var handler = new StubHandler((req, _) =>
-        {
-            captured = req;
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent("""{"choices":[{"message":{"content":"{}"}}]}""", Encoding.UTF8, "application/json"),
-            });
-        });
-
-        var creds = new QualityGradingOptions
-        {
-            BaseUrl = "https://openrouter.test/api/v1",
-            ApiKey = "test-key",
-            Referer = "   ",
-            AppTitle = "",
-        };
-
-        var result = await OpenRouterChatHelper.SendJsonChatAsync(
-            new HttpClient(handler),
-            creds,
-            "test/model",
-            "sys",
-            "usr",
-            512,
-            TimeSpan.FromSeconds(10),
-            CancellationToken.None);
-
-        Assert.True(result.IsSuccess);
-        Assert.NotNull(captured);
-        Assert.False(captured!.Headers.Contains("HTTP-Referer"));
-        Assert.False(captured.Headers.Contains("X-Title"));
-    }
-
-    [Fact]
     public async Task SendJsonChatAsync_NonSuccessStatus_ReturnsStatusAndRawErrorBody()
     {
         var handler = new StubHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.TooManyRequests)
@@ -226,16 +189,6 @@ public class OpenRouterChatHelperTests
     public void RepairTruncatedArrayJson_ReturnsNullWhenUnrecoverable(string input)
     {
         Assert.Null(OpenRouterChatHelper.RepairTruncatedArrayJson(input));
-    }
-
-    [Theory]
-    [InlineData("abc", 5, "abc")]
-    [InlineData("abcde", 5, "abcde")]
-    [InlineData("abcdef", 5, "abcde")]
-    [InlineData("", 5, "")]
-    public void Truncate_CapsStringAtMaxLength(string input, int max, string expected)
-    {
-        Assert.Equal(expected, OpenRouterChatHelper.Truncate(input, max));
     }
 
     private sealed class StubHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send)

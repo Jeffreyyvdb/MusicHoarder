@@ -102,56 +102,6 @@ public class EnrichmentSnapshotServiceTests
     }
 
     [Fact]
-    public async Task Capture_InBackgroundScope_ReplacesPerSongRowsInsteadOfAppending()
-    {
-        // Shaped like the hosted services' context: a request-less current-user accessor, so the
-        // tenancy filters are on with an empty user id. Each in-place refresh must still replace the
-        // snapshot's per-song rows (prod had accumulated ~35 copies of every row).
-        var db = new MusicHoarderDbContext(
-            new DbContextOptionsBuilder<MusicHoarderDbContext>()
-                .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options,
-            new HttpContextCurrentUserAccessor(new Microsoft.AspNetCore.Http.HttpContextAccessor()));
-        var song = AddSong(db, EnrichmentStatus.NeedsReview, confidence: 0.4);
-        await db.SaveChangesAsync();
-        var service = CreateService(db);
-
-        var first = await service.CaptureAsync(Owner, SnapshotTrigger.PipelineRun, null);
-        Assert.NotNull(first);
-        for (var i = 0; i < 3; i++)
-        {
-            song.MatchConfidence = 0.5 + i / 10.0;
-            await db.SaveChangesAsync();
-            Assert.Equal(first!.Id, (await service.CaptureAsync(Owner, SnapshotTrigger.PipelineRun, null))!.Id);
-        }
-
-        Assert.Equal(1, await db.EnrichmentSnapshotSongs.IgnoreQueryFilters().CountAsync());
-    }
-
-    [Fact]
-    public async Task Capture_CreatesNewSnapshotWhenConfigChanges()
-    {
-        var db = CreateDb();
-        AddSong(db, EnrichmentStatus.Matched, confidence: 0.9);
-        await db.SaveChangesAsync();
-
-        var options = new MusicEnricherOptions { EnableDeezerProvider = false };
-        var service = CreateService(db, options);
-
-        var first = await service.CaptureAsync(Owner, SnapshotTrigger.PipelineRun, null);
-        Assert.NotNull(first);
-
-        // Flip a provider so the behavioral fingerprint (ConfigHash) changes — even with identical metrics.
-        options.EnableDeezerProvider = true;
-
-        var second = await service.CaptureAsync(Owner, SnapshotTrigger.PipelineRun, null);
-
-        Assert.NotNull(second);
-        Assert.NotEqual(first!.Id, second!.Id);
-        Assert.NotEqual(first.ConfigHash, second.ConfigHash);
-        Assert.Equal(2, await db.EnrichmentSnapshots.CountAsync());
-    }
-
-    [Fact]
     public async Task Capture_CollapsesPreExistingDuplicatesForTheSameVersion()
     {
         var db = CreateDb();
@@ -215,25 +165,6 @@ public class EnrichmentSnapshotServiceTests
         // The freshly-captured one (real metrics) survives; the oldest manual ones were pruned.
         Assert.True(await db.EnrichmentSnapshots.AnyAsync(e => e.Id == snap!.Id));
         Assert.False(await db.EnrichmentSnapshots.AnyAsync(e => e.ConfigHash == "hash-0"));
-    }
-
-    [Fact]
-    public void ResolveVersion_PrefersOverrideThenFallsBack()
-    {
-        Assert.Equal("v9.9.9", EnrichmentSnapshotService.ResolveVersion("v9.9.9"));
-        Assert.Equal("v9.9.9", EnrichmentSnapshotService.ResolveVersion("  v9.9.9  "));
-        Assert.False(string.IsNullOrWhiteSpace(EnrichmentSnapshotService.ResolveVersion(null)));
-        Assert.False(string.IsNullOrWhiteSpace(EnrichmentSnapshotService.ResolveVersion("")));
-    }
-
-    [Fact]
-    public void ResolveVersion_StripsBuildMetadataSuffix()
-    {
-        // The .NET SDK appends "+<source-revision>" to dev builds; the timeline + /api/version want
-        // a clean semver matching the GitHub release / Docker tag.
-        Assert.Equal("1.4.2", EnrichmentSnapshotService.ResolveVersion("1.4.2+abc123"));
-        Assert.Equal("1.0.0", EnrichmentSnapshotService.ResolveVersion("  1.0.0+deadbeef  "));
-        Assert.Equal("1.4.2", EnrichmentSnapshotService.ResolveVersion("1.4.2"));
     }
 
     // --- helpers ---

@@ -70,8 +70,8 @@ const start = fc.integer({ min: 0, max: EDGE });
 const step = fc.integer({ min: 8, max: 40 });
 
 describe('edge swipe Back (#663)', () => {
-  it('the page follows the finger one-to-one, held between the edge and its own width', () => {
-    fc.assert(
+  it('the page follows the finger one-to-one, held between the edge and its own width', async () => {
+    await fc.assert(
       fc.property(
         start,
         fc.integer({ min: 11, max: 80 }),
@@ -91,8 +91,8 @@ describe('edge swipe Back (#663)', () => {
     );
   });
 
-  it('a release while the finger heads back to the edge never goes back, however far the page was pulled', () => {
-    fc.assert(
+  it('a release while the finger heads back to the edge never goes back, however far the page was pulled', async () => {
+    await fc.assert(
       fc.property(
         start,
         fc.array(fc.integer({ min: 11, max: 120 }), { minLength: 1, maxLength: 10 }),

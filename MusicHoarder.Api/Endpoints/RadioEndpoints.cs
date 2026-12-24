@@ -47,14 +47,17 @@ public static class RadioEndpoints
         CancellationToken ct,
         int seedSongId,
         string? exclude = null,
-        int limit = DefaultLimit)
+        int limit = DefaultLimit,
+        HttpContext? http = null,
+        ILibraryChangeStamp? changeStamp = null,
+        OwnLibraryCache? ownLibraries = null)
     {
         limit = Math.Clamp(limit, 1, MaxLimit);
 
         var scope = await scopeResolver.ResolveAsync(db, ct);
 
         var candidates = new List<RadioTrackRow>();
-        candidates.AddRange(await OwnRowsAsync(db, scope, ct));
+        candidates.AddRange(OwnRows(await OwnLibraryAsync()));
         candidates.AddRange(await SharedSongProjection.BuildRadioRowsAsync(
             db, scope, scope.Slices[0].GrantorUserId, ct));
 
@@ -69,6 +72,15 @@ public static class RadioEndpoints
         var songIds = RadioRanker.Rank(seed, candidates, excluded, limit, DateTime.UtcNow);
 
         return Results.Ok(new { SeedSongId = seedSongId, Count = songIds.Count, SongIds = songIds });
+
+        // The library both lists hold, so a station costs reading only what changed since. The stamp
+        // says whether it still stands; without one it is read whole.
+        async Task<OwnLibrary> OwnLibraryAsync()
+        {
+            if (http is not null && changeStamp is not null && await changeStamp.ComputeAsync(ct) is { } stamp)
+                http.Features.Set(new LibraryStampFeature(stamp));
+            return await OwnLibraryCache.ReadAsync(ownLibraries, http, db, scope, ct);
+        }
     }
 
     private static HashSet<int> ParseExcluded(string? exclude)
@@ -88,10 +100,9 @@ public static class RadioEndpoints
     /// The caller's own rows. Duplicates are dropped — a confirmed duplicate is the same recording
     /// the keeper already offers, and a station that plays both sounds broken.
     /// </summary>
-    private static async Task<List<RadioTrackRow>> OwnRowsAsync(
-        MusicHoarderDbContext db, ILibraryScope scope, CancellationToken ct) =>
-        await scope.SongsFor(db, scope.Slices[0])
-            .AsNoTracking()
+    private static IEnumerable<RadioTrackRow> OwnRows(OwnLibrary library) =>
+        library.Songs
+            .Select(song => song.Columns)
             .Where(s => s.DeletedAtUtc == null && !s.IsDuplicate)
             .Select(s => new RadioTrackRow(
                 s.Id,
@@ -103,10 +114,9 @@ public static class RadioEndpoints
                 s.Genre,
                 s.Label,
                 s.Year,
-                s.DurationSeconds,
+                s.MeasuredDurationSeconds,
                 s.PlayCount,
                 s.LikedAtUtc,
                 s.LastPlayedAtUtc,
-                s.LibraryBuildStatus == LibraryBuildStatus.Done && (s.DestinationPath != null || s.AudioAssetId != null)))
-            .ToListAsync(ct);
+                s.IsBuilt));
 }

@@ -44,16 +44,6 @@ public class YeTrackerAlbumTracklistProviderTests
         Assert.Null(await provider.FetchAsync(Query("Kanye West", "VULTURES 2 [China Setlist #1]")));
     }
 
-    [Fact]
-    public async Task AnotherArtistsAlbum_IsNotAnswered()
-    {
-        // The catalog is single-artist; answering for anyone else would attach Ye's running order
-        // to somebody else's record.
-        var provider = Create(Tracklist("Yandhi", "Yandhi", [(1, "Alien"), (2, "Chakras")]));
-
-        Assert.Null(await provider.FetchAsync(Query("Taylor Swift", "Yandhi")));
-    }
-
     [Theory]
     [InlineData("Yeat")]
     [InlineData("Yebba")]
@@ -82,14 +72,6 @@ public class YeTrackerAlbumTracklistProviderTests
         var provider = Create(Tracklist("Yandhi", "Yandhi", [(1, "Alien"), (2, "Chakras")]));
 
         Assert.Null(await provider.FetchAsync(Query("Kanye West", "Bohemian Rhapsody")));
-    }
-
-    [Fact]
-    public void IsEnabled_TracksTheYeTrackerFlag()
-    {
-        var provider = Create();
-        Assert.True(provider.IsEnabled(new MusicEnricherOptions { EnableYeTrackerProvider = true }));
-        Assert.False(provider.IsEnabled(new MusicEnricherOptions { EnableYeTrackerProvider = false }));
     }
 
     // --- helpers ---

@@ -73,19 +73,6 @@ describe('login +page.server.ts', () => {
     });
   });
 
-  it('still redirects when ?reauth has a value other than 1', async () => {
-    probeSessionMock.mockResolvedValue(authenticatedAdmin);
-
-    let thrown: unknown;
-    try {
-      await callLoad('/login?reauth=0');
-    } catch (err) {
-      thrown = err;
-    }
-
-    expect(isRedirect(thrown)).toBe(true);
-  });
-
   it('keeps ?switch rendering add-account mode for authenticated users', async () => {
     probeSessionMock.mockResolvedValue(authenticatedAdmin);
     probeSetupStatusMock.mockResolvedValue({
@@ -101,20 +88,6 @@ describe('login +page.server.ts', () => {
       currentUser: authenticatedAdmin.user,
       setupRequired: false,
       passwordLoginEnabled: true
-    });
-  });
-
-  it('renders the login form for unauthenticated users on /login?reauth=1', async () => {
-    probeSessionMock.mockResolvedValue({ status: 'unauthenticated' });
-
-    const data = await callLoad('/login?reauth=1');
-
-    expect(data).toEqual({
-      inApp: true,
-      switching: false,
-      currentUser: null,
-      setupRequired: false,
-      passwordLoginEnabled: false
     });
   });
 

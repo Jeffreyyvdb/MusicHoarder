@@ -2,9 +2,9 @@ import {
   discreteArtistsForSong,
   isLocalFile,
   isSpotifyLiked,
-  toPlayerSong,
   type ApiSong
-} from '#lib/api-client.ts';
+} from '#lib/api/songs.ts';
+import { toPlayerSong } from '#lib/media-urls.ts';
 import type { LibraryCollectionItem, LibraryPinnedItem } from '#lib/library-feed.ts';
 import type { PlaybackSource } from '#lib/player-snapshot.ts';
 import { shuffleScopes, type ShuffleScope } from '#lib/shuffle-prefs.ts';

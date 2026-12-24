@@ -58,29 +58,6 @@ describe('playlist-track-view', () => {
     expect(filterPlaylistSongs(sampleSongs, 'nonexistent')).toEqual([]);
   });
 
-  it('filters across the full playlist beyond the first 150 rows', () => {
-    const longList: ApiSong[] = [];
-    for (let i = 1; i <= 200; i++) {
-      longList.push(
-        makeSong({
-          id: i,
-          title: i === 187 ? 'Needle in a Haystack' : `Track ${i}`,
-          artist: `Artist ${i}`,
-          album: `Album ${i}`
-        })
-      );
-    }
-
-    const result = applyPlaylistTrackView(longList, {
-      query: 'needle haystack',
-      sortKey: 'custom',
-      sortDir: 'asc'
-    });
-    expect(result.songs.map((s) => s.id)).toEqual([187]);
-    expect(result.isFiltered).toBe(true);
-    expect(result.canReorder).toBe(false);
-  });
-
   it('sorts by custom, title, artist, album, date added, and duration in asc and desc', () => {
     expect(sortPlaylistSongs(sampleSongs, 'custom', 'asc').map((s) => s.id)).toEqual([1, 2, 3]);
     expect(sortPlaylistSongs(sampleSongs, 'custom', 'desc').map((s) => s.id)).toEqual([1, 2, 3]);

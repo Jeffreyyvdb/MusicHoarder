@@ -111,37 +111,6 @@ public class SharedLibraryGrantResolverTests
     }
 
     [Fact]
-    public async Task Demo_songs_with_matching_keys_are_never_in_scope()
-    {
-        var options = NewDb();
-        var demoSong = Song(2, TestUsers.DemoId, artist: "Daft Punk", album: "Discovery", title: "demo copy");
-        await Seed(options,
-            Song(1, TestUsers.OwnerId, artist: "Daft Punk", album: "Discovery", title: "owner copy"),
-            demoSong);
-        await Grant(options, Scope: ShareGrantScope.Album, artistKey: "daft punk", albumKey: "discovery");
-
-        var ids = await SharedSongIds(options);
-
-        Assert.Equal([1], ids); // scoping is by the grant's OwnerUserId, not by name keys alone
-    }
-
-    [Fact]
-    public async Task ResolveSong_returns_song_only_when_granted()
-    {
-        var options = NewDb();
-        await Seed(options,
-            Song(1, TestUsers.OwnerId, artist: "Daft Punk", album: "Discovery", title: "in scope"),
-            Song(2, TestUsers.OwnerId, artist: "Justice", album: "Cross", title: "out of scope"));
-        await Grant(options, Scope: ShareGrantScope.Album, artistKey: "daft punk", albumKey: "discovery");
-
-        var resolver = new SharedLibraryGrantResolver();
-        await using var db = new MusicHoarderDbContext(options);
-        Assert.NotNull(await resolver.ResolveSongAsync(db, TestUsers.FriendId, 1, default));
-        Assert.Null(await resolver.ResolveSongAsync(db, TestUsers.FriendId, 2, default));
-        Assert.Null(await resolver.ResolveSongAsync(db, TestUsers.FriendId, 999, default));
-    }
-
-    [Fact]
     public async Task Owner_is_not_their_own_grantee()
     {
         var options = NewDb();

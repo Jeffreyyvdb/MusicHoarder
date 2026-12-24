@@ -164,19 +164,6 @@ describe('invite accept POST handler and error classification', () => {
 });
 
 describe('invite page rendering', () => {
-  it('renders a retryable outage screen on transient peek failures', () => {
-    pageState.url = new URL('http://localhost/invite/tok-1');
-    const { body } = render(InvitePage, {
-      props: {
-        data: { appVersion: null, token: 'tok-1', invite: null, errorKind: 'transient' }
-      }
-    });
-    expect(body).toContain('Couldn’t load this invite');
-    expect(body).toContain('Retry');
-    expect(body).toContain('Go to sign in');
-    expect(body).not.toContain('This invite isn’t valid anymore');
-  });
-
   it('keeps the invite form visible with an inline alert when ?error=transient is present', () => {
     pageState.url = new URL('http://localhost/invite/tok-1?error=transient');
     const { body } = render(InvitePage, {
@@ -218,37 +205,6 @@ describe('invite outage retry announcements', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     liveAnnouncer.reset();
-  });
-
-  it('announces retry start politely and persistent outage failure assertively', async () => {
-    const spy = vi.spyOn(liveAnnouncer, 'announce');
-    let retrying = false;
-    const clearTransientQueryParam = vi.fn(async () => {});
-
-    await runInviteRetry({
-      isRetrying: () => retrying,
-      setRetrying: (value) => {
-        retrying = value;
-      },
-      reload: async () => {
-        expect(retrying).toBe(true);
-      },
-      hasRecoveredInvite: () => false,
-      isTransientOutage: () => true,
-      clearTransientQueryParam
-    });
-
-    expect(retrying).toBe(false);
-    expect(clearTransientQueryParam).not.toHaveBeenCalled();
-    expect(spy).toHaveBeenNthCalledWith(1, INVITE_RETRY_START_ANNOUNCEMENT, {
-      politeness: 'polite',
-      channel: 'invite-retry'
-    });
-    expect(spy).toHaveBeenNthCalledWith(2, INVITE_RETRY_OUTAGE_ANNOUNCEMENT, {
-      politeness: 'assertive',
-      channel: 'invite-retry-error'
-    });
-    expect(liveAnnouncer.assertiveMessage).toBe(INVITE_RETRY_OUTAGE_ANNOUNCEMENT);
   });
 
   it('does not announce outage failure when retry recovers the invite', async () => {

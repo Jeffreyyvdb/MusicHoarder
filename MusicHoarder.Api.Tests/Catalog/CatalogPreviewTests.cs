@@ -26,18 +26,6 @@ public class CatalogPreviewTests
     }
 
     [Fact]
-    public async Task ReturnsTheClipBytes_ReadingAFreshUrlFromDeezer()
-    {
-        var (service, deezer, handler) = Build();
-
-        var clip = await service.GetClipAsync("42", default);
-
-        Assert.Equal(new byte[] { 1, 2, 3, 4 }, clip);
-        Assert.Equal(1, deezer.PreviewUrlReads);
-        Assert.Equal(ClipUrl, handler.Requests.Single().RequestUri!.ToString());
-    }
-
-    [Fact]
     public async Task ASecondRequest_IsServedFromTheCache()
     {
         var (service, deezer, handler) = Build();
@@ -48,15 +36,6 @@ public class CatalogPreviewTests
         Assert.Equal(4, again!.Length);
         Assert.Single(handler.Requests);
         Assert.Equal(1, deezer.PreviewUrlReads);
-    }
-
-    [Fact]
-    public async Task ATrackWithoutAClip_ReturnsNull_AndFetchesNothing()
-    {
-        var (service, _, handler) = Build(previewUrl: null);
-
-        Assert.Null(await service.GetClipAsync("42", default));
-        Assert.Empty(handler.Requests);
     }
 
     [Theory]

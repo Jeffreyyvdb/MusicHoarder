@@ -174,6 +174,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ILibraryChangeStamp, LibraryChangeStamp>();
         services.AddSingleton<LibraryListBodyCache>();
         services.AddSingleton<OwnLibraryCache>();
+        services.AddSingleton<SnapshotCache>();
         // Share-link open/play counter: holds the day's in-memory visitor salt and the per-share cap.
         services.AddSingleton<Sharing.ShareVisitTracker>();
 
@@ -497,8 +498,7 @@ public static class ServiceCollectionExtensions
         // The Subsonic client uses an infinite HttpClient timeout; per-call CTS owns the deadline.
         services.AddSingleton<INavidromeClient>(sp => new NavidromeSubsonicClient(
             SingletonHttpClientFactory.Create(timeout: Timeout.InfiniteTimeSpan),
-            sp.GetRequiredService<IOptionsMonitor<NavidromeOptions>>(),
-            sp.GetRequiredService<ILogger<NavidromeSubsonicClient>>()));
+            sp.GetRequiredService<IOptionsMonitor<NavidromeOptions>>()));
         services.AddSingleton<NavidromeLikeSyncChannel>();
         services.AddSingleton<INavidromeLikeEnqueuer, NavidromeLikeEnqueuer>();
         services.AddScoped<NavidromeLikeReconciler>();

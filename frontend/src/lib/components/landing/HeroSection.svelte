@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ChevronRight } from '@lucide/svelte';
+  import { chevronRightIcon } from '#lib/components/public-icons.svelte';
   import PublicButton from '#lib/components/landing/PublicButton.svelte';
   import Screenshot from '#lib/components/landing/Screenshot.svelte';
   import { createPrimaryCta } from '#lib/components/landing/cta.svelte.ts';
@@ -35,7 +35,7 @@
         class="text-primary text-body inline-flex min-h-11 items-center font-medium hover:underline"
       >
         View on GitHub
-        <ChevronRight class="size-4" aria-hidden="true" />
+        {@render chevronRightIcon('size-4')}
       </a>
     </div>
 
@@ -46,7 +46,7 @@
         priority
         width={2400}
         height={1543}
-        sizes="(min-width: 1200px) 1200px, 100vw"
+        sizes="(min-width: 1200px) 1200px, calc(100vw - 2rem)"
         alt="MusicHoarder on a desktop and an iPhone: the Home page of a real library, next to Now Playing with time-synced lyrics over the song's music video"
       />
     </div>

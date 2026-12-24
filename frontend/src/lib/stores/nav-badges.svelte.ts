@@ -178,11 +178,3 @@ export function inboxCounts(): InboxCounts {
 export function inboxBadgeCount(): number | null {
   return inboxCounts().total;
 }
-
-/**
- * The Tag review queue's own size — needs-review only. A queue row (the sidebar's Tag review item,
- * the Inbox hub) says what its page lists.
- */
-export function tagReviewCount(): number | null {
-  return reviewCount();
-}

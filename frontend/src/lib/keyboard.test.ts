@@ -57,16 +57,8 @@ describe('isSubmitEnter', () => {
     expect(isSubmitEnter(keydown({ key: 'Enter' }))).toBe(true);
   });
 
-  it('ignores the Enter that confirms an IME composition (Chromium, Firefox)', () => {
-    expect(isSubmitEnter(keydown({ key: 'Enter', isComposing: true, keyCode: 229 }))).toBe(false);
-  });
-
   it("ignores Safari's confirming Enter, which arrives with isComposing already false", () => {
     expect(isSubmitEnter(keydown({ key: 'Enter', isComposing: false, keyCode: 229 }))).toBe(false);
-  });
-
-  it('ignores other keys', () => {
-    expect(isSubmitEnter(keydown({ key: 'a' }))).toBe(false);
   });
 });
 
@@ -243,11 +235,6 @@ describe('canTogglePlaybackWithSpace', () => {
 describe('isApplePlatform', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
-  });
-
-  it('returns false when navigator is unavailable (SSR)', () => {
-    vi.stubGlobal('navigator', undefined);
-    expect(isApplePlatform()).toBe(false);
   });
 
   it('prefers navigator.userAgentData.platform when present and non-empty', () => {

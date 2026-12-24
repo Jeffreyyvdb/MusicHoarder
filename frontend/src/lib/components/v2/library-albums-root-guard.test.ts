@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { render } from 'svelte/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AlbumSummary } from '#lib/api-client.ts';
@@ -104,11 +102,13 @@ vi.mock('#lib/search/match.ts', async (importOriginal) => {
     }
   };
 });
-vi.mock('#lib/api-client.ts', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('#lib/api-client.ts')>();
+vi.mock('#lib/api/album-status.ts', () => ({
+  fetchAlbumCanonicalStatuses: vi.fn(async () => new Map())
+}));
+vi.mock('#lib/api/album-order.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('#lib/api/album-order.ts')>();
   return {
     ...actual,
-    fetchAlbumCanonicalStatuses: vi.fn(async () => new Map()),
     sortAlbums: (...args: Parameters<typeof actual.sortAlbums>) => {
       sortAlbumsSpy(...args);
       return actual.sortAlbums(...args);
@@ -167,16 +167,5 @@ describe('LibraryAlbumsViewV2 unified library root guards', () => {
     const albumRender = render(LibraryAlbumsViewV2);
     expect(albumRender.body).not.toContain('data-mock="your-library"');
     expect(capturedAnnouncer.options?.enabled?.()).toBe(false);
-  });
-
-  it('guards statusAlbums with isUnifiedLibraryRoot || albumKey while preserving song lifecycle hooks', () => {
-    const source = readFileSync(join(import.meta.dirname, 'LibraryAlbumsViewV2.svelte'), 'utf8');
-
-    expect(source).toMatch(
-      /const statusAlbums = \$derived\(\s*isUnifiedLibraryRoot \|\| albumKey \? \[\] : isAlbumFilterActive \? scopedAlbums : allAlbums\s*\);/
-    );
-    expect(source).toContain('enabled: () => !isUnifiedLibraryRoot && !albumKey && !isArtistView');
-    expect(source).toContain('useSongsStoreLifecycle();');
-    expect(source).toContain('useSongDeepLink({ preserveAlbumContext: () => true });');
   });
 });

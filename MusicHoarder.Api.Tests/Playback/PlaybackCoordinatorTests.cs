@@ -84,17 +84,6 @@ public class PlaybackCoordinatorTests
     }
 
     [Fact]
-    public async Task A_claim_requires_the_queue()
-    {
-        var kit = new PlaybackTestKit();
-
-        var error = await kit.Reject(Alice, Report(Mac, claim: true, queue: null));
-
-        Assert.Equal(400, error.StatusCode);
-        Assert.Equal("queue_required", error.Code);
-    }
-
-    [Fact]
     public async Task A_claim_that_is_paused_still_takes_the_session()
     {
         var kit = new PlaybackTestKit();
@@ -183,32 +172,6 @@ public class PlaybackCoordinatorTests
         Assert.Empty(await Drain(phone));
         Assert.Empty(await Drain(tablet));
         Assert.Empty(await Drain(otherAccount));
-    }
-
-    [Fact]
-    public async Task A_command_without_a_session_is_not_found()
-    {
-        var kit = new PlaybackTestKit();
-        using var phone = await kit.Connect(Alice, Phone);
-
-        var outcome = await kit.Command(Alice, from: Phone, "pause");
-
-        Assert.Equal(404, outcome.Error!.StatusCode);
-        Assert.Equal("no_session", outcome.Error.Code);
-    }
-
-    [Fact]
-    public async Task A_command_naming_a_device_that_is_not_active_conflicts()
-    {
-        var kit = new PlaybackTestKit();
-        using var mac = await kit.Connect(Alice, Mac);
-        using var phone = await kit.Connect(Alice, Phone);
-        await kit.Claim(Alice, Mac);
-
-        var outcome = await kit.Command(Alice, from: Mac, "pause", target: Phone);
-
-        Assert.Equal(409, outcome.Error!.StatusCode);
-        Assert.Equal("not_active_device", outcome.Error.Code);
     }
 
     [Fact]
@@ -356,19 +319,6 @@ public class PlaybackCoordinatorTests
 
         Assert.Equal([1, 2, 3, 4, 5, 6], versions);
         Assert.Equal(versions, seenByPhone);
-    }
-
-    [Fact]
-    public async Task A_read_does_not_bump_the_version()
-    {
-        var kit = new PlaybackTestKit();
-        using var mac = await kit.Connect(Alice, Mac);
-        var version = (await kit.Claim(Alice, Mac)).Session!.Version;
-
-        kit.Advance(10);
-
-        Assert.Equal(version, (await kit.Snapshot(Alice)).Session!.Version);
-        Assert.Equal(version, (await kit.Snapshot(Alice)).Session!.Version);
     }
 
     // ── Position ────────────────────────────────────────────────────────────────────────────

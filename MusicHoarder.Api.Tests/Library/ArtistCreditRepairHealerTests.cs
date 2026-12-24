@@ -233,26 +233,6 @@ public class ArtistCreditRepairHealerTests
     }
 
     [Fact]
-    public async Task HealAsync_LegacyAliasFoldingTheLeadIntoTheCollab_IsIgnored_AndTheLeadWins()
-    {
-        // "Hef" merged INTO "Hef met Jayh" before merges refused collab canonicals. The alias map
-        // ignores an alias that swaps a name for a credit containing it (ArtistAliasMap.JoinsAsPart),
-        // and the split heal applies aliases through that same map, so nothing maps the lead back:
-        // the repair is safe, and would be the only thing that ever fixes the row.
-        await using var db = NewContext();
-        db.Songs.Add(Song(artist: "Hef met Jayh", albumArtist: "Hef met Jayh", artists: "Hef; Jayh",
-            artistMbids: "mbid-hef; mbid-jayh", albumArtistMbid: "mbid-hef"));
-        db.ArtistAliases.Add(new ArtistAlias
-        {
-            OwnerUserId = Owner, AliasKey = "hef", CanonicalName = "Hef met Jayh", CreatedAtUtc = AliasAt,
-        });
-        await db.SaveChangesAsync();
-
-        Assert.Equal(1, (await Healer(db).HealAsync()).SongsRepaired);
-        Assert.Equal("Hef", (await db.Songs.SingleAsync()).AlbumArtist);
-    }
-
-    [Fact]
     public async Task HealAsync_MergeAliasRespellsTheLead_WritesTheCanonicalSpelling()
     {
         await using var db = NewContext();

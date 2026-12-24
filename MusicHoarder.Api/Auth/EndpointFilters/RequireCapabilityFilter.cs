@@ -1,3 +1,4 @@
+using MusicHoarder.Api.Endpoints;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Wishlist;
@@ -25,7 +26,7 @@ public sealed class RequireCapabilityFilter(Capability required, string errorCod
         var http = context.HttpContext;
         var accessor = http.RequestServices.GetRequiredService<ICurrentUserAccessor>();
         if (accessor.User is null)
-            return Results.Json(new { error = "unauthenticated" }, statusCode: StatusCodes.Status401Unauthorized);
+            return EndpointResults.Unauthenticated();
         if (!accessor.User.Can(required) && !DemoReadable.Permits(http, accessor.User))
             return Results.Json(
                 new { error = accessor.User.IsDemo ? RouteHandlerBuilderExtensions.AdminRequired : errorCode },
@@ -105,7 +106,7 @@ public sealed class RequireNonDemoFilter : IEndpointFilter
     {
         var accessor = context.HttpContext.RequestServices.GetRequiredService<ICurrentUserAccessor>();
         if (accessor.User is null)
-            return Results.Json(new { error = "unauthenticated" }, statusCode: StatusCodes.Status401Unauthorized);
+            return EndpointResults.Unauthenticated();
         if (accessor.User.IsDemo)
             return Results.Json(new { error = "demo_read_only" }, statusCode: StatusCodes.Status403Forbidden);
 

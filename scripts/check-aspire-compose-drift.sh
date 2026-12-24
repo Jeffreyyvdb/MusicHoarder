@@ -211,6 +211,7 @@ require_nonempty_keys "postgres" "$postgres_keys"
 API_PREVIEW_ONLY="MusicEnricher__AutoStartPipeline Spotify__WishlistSyncIntervalMinutes"  # ConfigureForPreview only
 API_SELFHOST_ONLY="Spotify__OAuthRedirectBaseUrl PUID PGID"                               # ConfigureForSelfHost only
 API_SELFHOST_DROPS="MusicEnricher__DemoMediaDirectory Spotify__OAuthRelayUrl Spotify__OAuthStateSigningKey"
+FRONTEND_SWARM_ONLY="SHUTDOWN_TIMEOUT KEPT_BUILDS_DIR"                                    # ConfigureForSwarm only
 FRONTEND_SELFHOST_DROPS="SPOTIFY_OAUTH_STATE_SIGNING_KEY SPOTIFY_RETURN_ORIGIN_ALLOWLIST"
 
 # extract_compose_service_env_keys <compose-file> <service>
@@ -359,11 +360,11 @@ check_generated "$PROD_COMPOSE"     "aspire-output (swarm/prod)"        "postgre
 check_generated "$PROD_COMPOSE"     "aspire-output (swarm/prod)"        "spotiflac" "$spotiflac_keys" ""
 
 check_generated "$PREVIEW_COMPOSE"  "aspire-output-preview (preview)"   "api"       "$api_keys"       "$API_SELFHOST_ONLY"
-check_generated "$PREVIEW_COMPOSE"  "aspire-output-preview (preview)"   "frontend"  "$frontend_keys"  ""
+check_generated "$PREVIEW_COMPOSE"  "aspire-output-preview (preview)"   "frontend"  "$frontend_keys"  "$FRONTEND_SWARM_ONLY"
 check_generated "$PREVIEW_COMPOSE"  "aspire-output-preview (preview)"   "postgres"  "$postgres_keys"  ""
 
 check_generated "$SELFHOST_COMPOSE" "docker-compose.yml (self-host)"    "api"       "$api_keys"       "$API_PREVIEW_ONLY $API_SELFHOST_DROPS"
-check_generated "$SELFHOST_COMPOSE" "docker-compose.yml (self-host)"    "frontend"  "$frontend_keys"  "$FRONTEND_SELFHOST_DROPS"
+check_generated "$SELFHOST_COMPOSE" "docker-compose.yml (self-host)"    "frontend"  "$frontend_keys"  "$FRONTEND_SWARM_ONLY $FRONTEND_SELFHOST_DROPS"
 check_generated "$SELFHOST_COMPOSE" "docker-compose.yml (self-host)"    "postgres"  "$postgres_keys"  ""
 check_generated "$SELFHOST_COMPOSE" "docker-compose.yml (self-host)"    "spotiflac" "$spotiflac_keys" ""
 

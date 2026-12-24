@@ -284,7 +284,7 @@ public sealed class ClaimLockNarrowingTests : IDisposable
         services.AddDbContext<MusicHoarderDbContext>(o => o.UseInMemoryDatabase(dbName));
         await using var provider = services.BuildServiceProvider();
 
-        using (AudioAssetRegistry.ReserveRestampPath(reservedPath))
+        using (AudioAssetRegistry.ReserveRestampPaths([reservedPath]))
         {
             await using var adoptDb = NewDb(dbName);
             var adoption = new AudioAssetAdoptionService(

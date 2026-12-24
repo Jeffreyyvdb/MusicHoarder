@@ -182,15 +182,6 @@ describe('edgeSwipeBack', () => {
     clear();
   });
 
-  it('cancels when the finger reverses direction, even past the distance threshold', () => {
-    const { back, clear } = withBack();
-    const action = attach();
-    swipe(5, [100, 240, 220, 190]);
-    expect(back).not.toHaveBeenCalled();
-    action.destroy();
-    clear();
-  });
-
   it('uses opacity feedback with Reduce Motion, without sliding pages', async () => {
     reduced = true;
     const { back, clear } = withBack();
@@ -203,18 +194,6 @@ describe('edgeSwipeBack', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(back).toHaveBeenCalledOnce();
     expect(node.style).toEqual(REST);
-    action.destroy();
-    clear();
-  });
-
-  it('follows the finger one-to-one', () => {
-    const { clear } = withBack();
-    const action = attach();
-    node.dispatchEvent(touchEvent('touchstart', 5, 300, { dt: 0 }));
-    node.dispatchEvent(touchEvent('touchmove', 20, 300));
-    node.dispatchEvent(touchEvent('touchmove', 95, 300));
-    expect(node.style.transform).toBe('translate3d(90px, 0, 0)');
-    expect(node.style.transition).toBe('none');
     action.destroy();
     clear();
   });

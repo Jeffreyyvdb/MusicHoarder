@@ -1,35 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render } from 'svelte/server';
-import {
-  getSongCoverUrl,
-  type FailedEnrichmentItem,
-  type QuarantinedBuildItem,
-  type StuckItemsResponse,
-  type UpdateSongMetadataResponse
+import type {
+  FailedEnrichmentItem,
+  QuarantinedBuildItem,
+  StuckItemsResponse,
+  UpdateSongMetadataResponse
 } from '#lib/api-client.ts';
 import {
   createPipelineErrorsController,
   type PipelineErrorsState
 } from './pipeline-errors-controller.ts';
-
-vi.mock('$app/env', () => ({ browser: false, dev: false, building: false }));
-vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
-vi.mock('$app/state', () => ({
-  page: {
-    url: new URL('http://localhost/pipeline/errors'),
-    data: {
-      user: {
-        id: 'u1',
-        email: 'owner@example.com',
-        role: 'Admin',
-        isAdmin: true,
-        capabilities: []
-      }
-    }
-  }
-}));
-
-const { default: PipelineErrorsV2 } = await import('./PipelineErrorsV2.svelte');
 
 function makeFailedItem(overrides: Partial<FailedEnrichmentItem> = {}): FailedEnrichmentItem {
   return {
@@ -157,62 +136,7 @@ function createHarness(initial?: Partial<PipelineErrorsState>) {
   };
 }
 
-describe('PipelineErrorsV2 rendering', () => {
-  it('renders cover art, track timeline links, and Edit tags buttons on both Failed enrichment and Quarantined builds rows', () => {
-    const failed = makeFailedItem({ id: 101, hasCoverArt: true });
-    const quarantinedWithCover = makeQuarantinedItem({ id: 202, hasCoverArt: true });
-    const quarantinedWithoutCover = makeQuarantinedItem({
-      id: 203,
-      title: 'Sub-Zero Resonance',
-      artist: 'Alva Noto',
-      hasCoverArt: false
-    });
-
-    const { body } = render(PipelineErrorsV2, {
-      props: {
-        initialData: {
-          failedEnrichment: [failed],
-          quarantined: [quarantinedWithCover, quarantinedWithoutCover]
-        }
-      }
-    });
-
-    // Cover thumbnails for both failed enrichment and quarantined rows
-    expect(body).toContain(`src="${getSongCoverUrl(101)}"`);
-    expect(body).toContain(`src="${getSongCoverUrl(202)}"`);
-    expect(body).not.toContain(`src="${getSongCoverUrl(203)}"`);
-
-    // Track timeline links for every row (both cover thumbnail and title)
-    expect(body.match(/href="\/track\/101"/g)?.length).toBe(2);
-    expect(body.match(/href="\/track\/202"/g)?.length).toBe(2);
-    expect(body.match(/href="\/track\/203"/g)?.length).toBe(2);
-
-    // Edit tags button on every row alongside Retry / Rebuild
-    expect(body.match(/Edit tags/g)?.length).toBe(3);
-    expect(body).toContain('Retry');
-    expect(body).toContain('Rebuild');
-  });
-});
-
 describe('createPipelineErrorsController', () => {
-  it('opens EditTrackSheet with the selected row fields', () => {
-    const failed = makeFailedItem();
-    const { state, controller } = createHarness({
-      failedEnrichment: [failed]
-    });
-
-    controller.openEditTags(failed);
-
-    expect(state.editOpen).toBe(true);
-    expect(state.editTarget).toEqual({
-      id: failed.id,
-      title: failed.title,
-      artist: failed.artist,
-      album: failed.album,
-      fileName: failed.fileName
-    });
-  });
-
   it('removes a saved track from failedEnrichment and triggers a silent refresh', async () => {
     const failedA = makeFailedItem({ id: 101 });
     const failedB = makeFailedItem({ id: 102, title: 'Solstice in Oslo' });

@@ -10,9 +10,6 @@ public interface ICoverThumbnailService
     /// <summary>The on-disk cache root, so storage accounting can measure it.</summary>
     string CacheDirectory { get; }
 
-    /// <summary>Clamps an arbitrary requested size up to the nearest supported bucket.</summary>
-    int ClampToBucket(int requestedSize);
-
     /// <summary>
     /// The cache file a thumbnail for <paramref name="identityPath"/> at <paramref name="size"/>
     /// would live in, when it already exists — without touching the source image. Null when the
@@ -93,7 +90,7 @@ public sealed class CoverThumbnailService(string cacheDirectory, ILogger<CoverTh
 
     public string CacheDirectory => cacheDirectory;
 
-    public int ClampToBucket(int requestedSize)
+    internal static int ClampToBucket(int requestedSize)
     {
         foreach (var b in BucketSizes)
             if (requestedSize <= b)
@@ -268,15 +265,7 @@ public sealed class CoverThumbnailService(string cacheDirectory, ILogger<CoverTh
     }
 
     private static string ThumbnailKey(string identityPath, long stamp, int requestedSize) =>
-        $"{identityPath}|{stamp}|{ClampToBucketStatic(requestedSize)}";
-
-    private static int ClampToBucketStatic(int requestedSize)
-    {
-        foreach (var b in BucketSizes)
-            if (requestedSize <= b)
-                return b;
-        return BucketSizes[^1];
-    }
+        $"{identityPath}|{stamp}|{ClampToBucket(requestedSize)}";
 
     /// <summary>
     /// Scales <paramref name="original"/> down to fit within a <paramref name="size"/>×<paramref name="size"/>
@@ -298,7 +287,7 @@ public sealed class CoverThumbnailService(string cacheDirectory, ILogger<CoverTh
 
     private static ResolvedCover Webp(string path) => new() { FilePath = path, ContentType = "image/webp" };
 
-    private static long SafeLastWriteTicks(string path)
+    internal static long SafeLastWriteTicks(string path)
     {
         try { return File.GetLastWriteTimeUtc(path).Ticks; }
         catch { return 0; }

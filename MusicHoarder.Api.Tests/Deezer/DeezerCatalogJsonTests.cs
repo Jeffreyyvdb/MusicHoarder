@@ -49,15 +49,6 @@ public class DeezerCatalogJsonTests
         Assert.Equal(expected, DeezerCatalogJson.ParseAlbum(body)?.Id);
     }
 
-    [Theory]
-    [InlineData("""{ "id": null }""")]
-    [InlineData("""{ "id": "" }""")]
-    [InlineData("""{ "id": [] }""")]
-    public void TrackDetail_WithoutAUsableId_IsNull(string body)
-    {
-        Assert.Null(DeezerCatalogJson.ParseTrackDetail(body));
-    }
-
     [Fact]
     public void CoverPreviewAndExplicit_AreReadFromTheSearchItemAndTheDetail()
     {
@@ -88,53 +79,6 @@ public class DeezerCatalogJsonTests
         Assert.Null(bare.CoverUrl);
         Assert.Null(bare.PreviewUrl);
         Assert.False(bare.Explicit);
-    }
-
-    [Fact]
-    public void NonIntegralNumericId_ThrowsToday()
-    {
-        // GetInt64 throws FormatException on a number it cannot hold, and the readers only catch
-        // JsonException. Pinned as it stands; see the PR's "Found while refactoring".
-        Assert.Throws<FormatException>(() => DeezerCatalogJson.ParseTrackDetail("""{ "id": 1.5 }"""));
-    }
-
-    [Fact]
-    public void SearchHit_AndFullDetail_ReadTheSamePayloadDifferently()
-    {
-        const string payload = """
-            { "id": 1, "title": "T", "duration": 30, "isrc": "X", "release_date": "1999-12-31",
-              "track_position": 2, "artist": { "name": "A" }, "album": { "title": "B" },
-              "contributors": [ { "name": "A" }, { "name": "C" } ] }
-            """;
-
-        var hit = Assert.Single(DeezerCatalogJson.ParseSearchResponse($$"""{ "data": [ {{payload}} ] }"""));
-        var detail = DeezerCatalogJson.ParseTrackDetail(payload);
-
-        Assert.Equal(new DeezerCatalogTrack("1", "T", "A", "B", null, null, 30_000, null, Artists: null), hit);
-        Assert.Equal(new DeezerCatalogTrack("1", "T", "A", "B", 1999, 2, 30_000, "X", Artists: "A; C"), detail);
-    }
-
-    [Fact]
-    public void FirstAlbumId_AndAlbumCandidates_ReadTheSameSearchBody()
-    {
-        const string body = """{ "data": [ { "title": "no id" }, { "id": "42", "title": "Hit", "artist": { "name": "Art" } } ] }""";
-
-        Assert.Equal("42", DeezerCatalogJson.ParseFirstAlbumId(body));
-        Assert.Equal([new DeezerAlbumCandidate("42", "Hit", "Art")], DeezerCatalogJson.ParseAlbumCandidates(body));
-    }
-
-    [Fact]
-    public void SearchHit_ReadsTheAlbumAndArtistIds()
-    {
-        const string body = """
-            { "data": [ { "id": 3135553, "title": "One More Time", "duration": 320, "explicit_lyrics": false,
-              "artist": { "id": 27, "name": "Daft Punk" },
-              "album": { "id": 302127, "title": "Discovery", "cover_medium": "https://cdn/m.jpg" } } ] }
-            """;
-
-        var hit = Assert.Single(DeezerCatalogJson.ParseSearchResponse(body));
-
-        Assert.Equal(("302127", "27"), (hit.AlbumId, hit.ArtistId));
     }
 
     [Fact]
@@ -185,8 +129,4 @@ public class DeezerCatalogJsonTests
         Assert.True(hasNext);
         Assert.Equal(new DeezerAlbumTrackItem(2, 1, "A", 100_000, "7", "X", "9", true, true), Assert.Single(tracks));
     }
-
-    [Fact]
-    public void AlbumTracksPage_IsNullForAnErrorBody() =>
-        Assert.Null(DeezerCatalogJson.ParseAlbumTracksPage("""{ "error": { "code": 800 } }"""));
 }

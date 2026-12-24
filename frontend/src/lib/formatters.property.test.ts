@@ -10,8 +10,8 @@ const nonPrintable = fc
   .map((codePoint) => String.fromCodePoint(codePoint));
 
 describe('cleanDisplayName (#112)', () => {
-  it('drops every code point with no glyph and keeps the printable text around it', () => {
-    fc.assert(
+  it('drops every code point with no glyph and keeps the printable text around it', async () => {
+    await fc.assert(
       fc.property(
         fc.array(fc.tuple(printable, fc.option(nonPrintable, { nil: '' })), {
           minLength: 1,

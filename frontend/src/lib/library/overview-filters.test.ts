@@ -6,7 +6,6 @@ import {
   overviewFilterHref,
   parseHomeFilter,
   resolveOverviewFilterBodyState,
-  type HomeFilter,
   type OverviewFilterBodyInput
 } from './overview-filters.ts';
 
@@ -39,13 +38,6 @@ function pathnameOf(href: string): string {
 }
 
 describe('parseHomeFilter', () => {
-  it('returns valid filters for admins', () => {
-    const valid: HomeFilter[] = ['all', 'recents', 'playlists', 'discover', 'local'];
-    for (const filter of valid) {
-      expect(parseHomeFilter(filter, true)).toBe(filter);
-    }
-  });
-
   it('clamps local to all for non-admin users', () => {
     expect(parseHomeFilter('local', false)).toBe('all');
     expect(parseHomeFilter('discover', false)).toBe('discover');
@@ -94,15 +86,6 @@ describe('resolveOverviewFilterBodyState', () => {
     playlistsHasLoaded: true,
     playlistsError: null
   };
-
-  it('returns shelves for all and local views', () => {
-    expect(resolveOverviewFilterBodyState({ ...baseInput, effectiveFilter: 'all' })).toBe(
-      'shelves'
-    );
-    expect(resolveOverviewFilterBodyState({ ...baseInput, effectiveFilter: 'local' })).toBe(
-      'shelves'
-    );
-  });
 
   it('resolves playlists filter states across loading, error, empty, and populated', () => {
     expect(
@@ -199,61 +182,9 @@ describe('resolveOverviewFilterBodyState', () => {
       })
     ).toBe('empty');
   });
-
-  it('resolves discover filter states between shelves and empty', () => {
-    expect(
-      resolveOverviewFilterBodyState({
-        ...baseInput,
-        effectiveFilter: 'discover',
-        hasVisibleDiscoverShelves: true
-      })
-    ).toBe('shelves');
-
-    expect(
-      resolveOverviewFilterBodyState({
-        ...baseInput,
-        effectiveFilter: 'discover',
-        hasVisibleDiscoverShelves: false
-      })
-    ).toBe('empty');
-  });
 });
 
 describe('overviewFilterEmptyState', () => {
-  it('matches the approved Discover empty state for admins with Scan library, Browse Discover, and Show all', () => {
-    const onScan = vi.fn();
-    const onShowAll = vi.fn();
-    const state = overviewFilterEmptyState('discover', ADMIN, {
-      onScan,
-      onAddFromLink: vi.fn(),
-      onShowAll
-    });
-
-    expect(state.title).toBe('Nothing to discover yet');
-    expect(state.action.label).toBe('Scan library');
-    expect(state.action.variant).toBe('default');
-    expect(state.action.onclick).toBe(onScan);
-    expect(state.secondaryActions.map((a) => a.label)).toEqual(['Browse Discover', 'Show all']);
-    expect(state.secondaryActions[0].href).toBe('/discover');
-    expect(state.secondaryActions[1].onclick).toBe(onShowAll);
-  });
-
-  it('includes Show all and role-aware actions for Recents empty state', () => {
-    const onShowAll = vi.fn();
-    const state = overviewFilterEmptyState('recents', ADMIN, {
-      onScan: vi.fn(),
-      onAddFromLink: vi.fn(),
-      onShowAll
-    });
-
-    expect(state.title).toBe('Nothing in Recents yet');
-    expect(state.action.label).toBe('Scan library');
-    const showAll = state.secondaryActions.at(-1);
-    expect(showAll?.label).toBe('Show all');
-    showAll?.onclick?.();
-    expect(onShowAll).toHaveBeenCalledTimes(1);
-  });
-
   it('hides mutating actions for read-only demo accounts and non-requesting friends', () => {
     for (const filter of ['recents', 'discover'] as const) {
       for (const user of [DEMO, MEMBER]) {

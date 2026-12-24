@@ -506,8 +506,6 @@ public static class EnrichmentEndpoints
         return Results.Accepted("/api/enrichment/staged-sources/status", new { jobId });
     }
 
-    private static string? NullIfEmpty(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
-
     /// <summary>
     /// Re-stamps every linked wishlist download owned by <paramref name="ownerId"/> from its
     /// authoritative <see cref="WishlistItem"/> identity — both the on-disk file (durable against a
@@ -644,11 +642,11 @@ public static class EnrichmentEndpoints
                     if (!stored && await artworkEmbedder.EmbedAsync(song.SourcePath, c.AlbumArt, ownerId, ct))
                         song.HasCoverArt = true;
 
-                    song.Artist = NullIfEmpty(c.Artist);
-                    song.Title = NullIfEmpty(c.Title);
+                    song.Artist = c.Artist.NullIfBlank();
+                    song.Title = c.Title.NullIfBlank();
                     song.Album = c.ResolvedAlbum;
                     song.AlbumArtist = ArtistCreditNormalizer.GetPrimaryArtist(c.Artist);
-                    song.Isrc = NullIfEmpty(c.Isrc);
+                    song.Isrc = c.Isrc.NullIfBlank();
 
                     song.ResetEnrichment(restoreOriginal: false);
                     song.ResetLibraryBuild();

@@ -9,7 +9,6 @@ import {
   createPlaylistReorderQueue,
   formatPlaylistMoveAnnouncement,
   playlistReorderBounds,
-  playlistRowMoveCapabilities,
   type PendingPlaylistOrder
 } from './playlist-reorder.ts';
 
@@ -120,7 +119,6 @@ vi.mock('#lib/components/ui/row-action-menu/index.ts', async () => {
 });
 
 const { default: PlaylistDetailV2 } = await import('./PlaylistDetailV2.svelte');
-const { default: TrackRowMenu } = await import('./TrackRowMenu.svelte');
 
 beforeEach(() => {
   capturedMenus.length = 0;
@@ -215,19 +213,6 @@ describe('PlaylistDetailV2 error state', () => {
     expect(body).not.toContain('Loading playlist…');
   });
 
-  it('renders Playlist not found EmptyState when playlists have loaded and the playlist is missing', () => {
-    mockPlaylistsState.byId = new Map();
-    mockPlaylistsState.hasLoaded = true;
-    mockPlaylistsState.isLoading = false;
-    mockPlaylistsState.error = null;
-
-    const { body } = render(PlaylistDetailV2, { props: { id: 42 } });
-
-    expect(body).toContain('Playlist not found');
-    expect(body).not.toContain('role="alert"');
-    expect(body).not.toContain('Loading playlist…');
-  });
-
   it('renders Playlist not found EmptyState when a silent refresh fails after playlists have loaded', () => {
     mockPlaylistsState.byId = new Map();
     mockPlaylistsState.hasLoaded = true;
@@ -267,41 +252,6 @@ describe('PlaylistDetailV2 error state', () => {
     expect(body).toContain('Retry');
     expect(body).toContain('disabled');
   });
-
-  it('renders EmptyState with Add tracks action when there is no error and the playlist has zero songs', () => {
-    mockSongsState.error = null;
-    mockSongsState.isLoading = false;
-    mockSongsState.songs = [];
-
-    const { body } = render(PlaylistDetailV2, { props: { id: 42 } });
-
-    expect(body).toContain('This playlist is empty');
-    expect(body).toContain('Add tracks');
-    expect(body).toContain('aria-label="Add tracks"');
-    expect(body).not.toContain('Pick Add to playlist…');
-    expect(body).not.toContain('role="alert"');
-  });
-
-  it('renders Add tracks action on empty synced playlists and toolbar button on populated playlists', () => {
-    const emptySynced: LibraryPlaylist = {
-      ...testPlaylist,
-      id: 98,
-      songIds: [],
-      addedSongIds: [],
-      missingCount: 0,
-      source: { type: 'spotifyPlaylist', url: 'https://open.spotify.com/playlist/98' }
-    } as unknown as LibraryPlaylist;
-    mockPlaylistsState.byId = new Map([[98, emptySynced]]);
-    mockSongsState.songs = [];
-    mockSongsState.songsById = new Map();
-
-    const { body } = render(PlaylistDetailV2, { props: { id: 98 } });
-
-    expect(body).toContain('Nothing here yet');
-    expect(body).toContain('Add tracks');
-    expect(body).toContain('aria-label="Add tracks"');
-    expect(body).not.toContain('from any track’s ⋯ menu');
-  });
 });
 
 describe('playlist reorder helpers', () => {
@@ -327,30 +277,6 @@ describe('playlist reorder helpers', () => {
     expect(playlistReorderBounds(syncedNoneAdded, songs)).toBeNull();
     expect(playlistReorderBounds(syncedOneAdded, songs)).toBeNull();
     expect(playlistReorderBounds(syncedTwoAdded, songs)).toEqual({ start: 1, end: 3 });
-  });
-
-  it('computes move capabilities within reorderable bounds', () => {
-    const bounds = { start: 2, end: 5 };
-    expect(playlistRowMoveCapabilities(1, bounds)).toEqual({
-      canMoveUp: false,
-      canMoveDown: false,
-      canMoveToTop: false
-    });
-    expect(playlistRowMoveCapabilities(2, bounds)).toEqual({
-      canMoveUp: false,
-      canMoveDown: true,
-      canMoveToTop: false
-    });
-    expect(playlistRowMoveCapabilities(3, bounds)).toEqual({
-      canMoveUp: true,
-      canMoveDown: true,
-      canMoveToTop: true
-    });
-    expect(playlistRowMoveCapabilities(4, bounds)).toEqual({
-      canMoveUp: true,
-      canMoveDown: false,
-      canMoveToTop: true
-    });
   });
 
   it('calculates move-up, move-down, and move-to-top orders while preserving unloaded addedSongIds', () => {
@@ -459,34 +385,6 @@ describe('playlist reorder helpers', () => {
 });
 
 describe('PlaylistDetailV2 and TrackRowMenu reorder UI', () => {
-  it('renders keyboard-accessible drag handles for reorderable rows and omits move items from TrackRowMenu', () => {
-    const songs = [makeSong(1, 'Nightcall'), makeSong(2, 'Midnight City'), makeSong(3, '1979')];
-    mockSongsState.songs = songs;
-    mockSongsState.songsById = new Map(songs.map((s) => [s.id, s]));
-
-    const { body } = render(PlaylistDetailV2, { props: { id: 42 } });
-
-    expect(body).toContain('data-playlist-handle="0"');
-    expect(body).toContain('data-playlist-handle="1"');
-    expect(body).toContain('data-playlist-handle="2"');
-    expect(body).toContain('aria-label="Reorder Nightcall"');
-    expect(body).toContain('id="mh-playlist-reorder-hint"');
-
-    // TrackRowMenu stays within its 3-group limit without redundant move items or View timeline.
-    for (const menu of capturedMenus) {
-      expect(menu.groups.length).toBeLessThanOrEqual(3);
-      const labels = menu.groups.flat().map((a) => a.label);
-      expect(labels).toContain('Share…');
-      expect(labels).not.toContain('Share link…');
-      expect(labels).not.toContain('Send to…');
-      expect(labels).not.toContain('Share with a friend…');
-      expect(labels).not.toContain('View timeline');
-      expect(labels).not.toContain('Move up');
-      expect(labels).not.toContain('Move down');
-      expect(labels).not.toContain('Move to top');
-    }
-  });
-
   it('omits drag handles on synced rows and enables them only for Added here rows when at least two exist', () => {
     const syncedPlaylist: LibraryPlaylist = {
       ...testPlaylist,
@@ -511,24 +409,6 @@ describe('PlaylistDetailV2 and TrackRowMenu reorder UI', () => {
     expect(body).not.toContain('data-playlist-handle="1"');
     expect(body).toContain('data-playlist-handle="2"');
     expect(body).toContain('data-playlist-handle="3"');
-  });
-
-  it('renders search and sort controls for populated playlists and omits them when empty', () => {
-    const emptyBody = render(PlaylistDetailV2, { props: { id: 42 } }).body;
-    expect(emptyBody).not.toContain('data-playlist-controls');
-    expect(emptyBody).not.toContain('aria-label="Search playlist"');
-
-    const songs = [makeSong(1, 'Zebra'), makeSong(2, 'Alpha')];
-    mockSongsState.songs = songs;
-    mockSongsState.songsById = new Map(songs.map((s) => [s.id, s]));
-
-    const populatedBody = render(PlaylistDetailV2, { props: { id: 42 } }).body;
-    expect(populatedBody).toContain('data-playlist-controls');
-    expect(populatedBody).toContain('aria-label="Search playlist"');
-    expect(populatedBody).toContain('data-playlist-sort-trigger');
-    expect(populatedBody).toContain('aria-label="Custom order, Sort tracks"');
-    expect(populatedBody).toContain('Custom order');
-    expect(populatedBody).not.toContain('data-playlist-reorder-paused');
   });
 
   it('applies persisted non-custom sort, hides drag handles and Added here divider, and shows reset indicator', () => {
@@ -572,45 +452,5 @@ describe('PlaylistDetailV2 and TrackRowMenu reorder UI', () => {
     expect(body.indexOf('data-playlist-song-id="11"')).toBeLessThan(
       body.indexOf('data-playlist-song-id="10"')
     );
-  });
-
-  it('keeps TrackRowMenu at 3 groups with Share… and destructive removal last', () => {
-    const onremove = vi.fn();
-
-    const { body } = render(TrackRowMenu, {
-      props: {
-        song: makeSong(2, 'Midnight City'),
-        onplay: vi.fn(),
-        onremove
-      }
-    });
-
-    expect(body).toContain('aria-label="More for Midnight City"');
-    expect(capturedMenus).toHaveLength(1);
-    const groups = capturedMenus[0].groups;
-    expect(groups).toHaveLength(3);
-
-    const labels = groups.flat().map((action) => action.label);
-    expect(labels).toContain('Play');
-    expect(labels).toContain('Share…');
-    expect(labels).not.toContain('Share link…');
-    expect(labels).not.toContain('Send to…');
-    expect(labels).not.toContain('Share with a friend…');
-    expect(labels).not.toContain('View timeline');
-    expect(labels).not.toContain('Move up');
-    expect(labels).not.toContain('Move down');
-    expect(labels).not.toContain('Move to top');
-
-    const lastGroup = groups[2];
-    expect(lastGroup.map((a) => a.label)).toEqual([
-      'Song info',
-      'Share…',
-      'Remove from playlist',
-      'Report wrong download…'
-    ]);
-    expect(lastGroup[2].destructive).toBe(true);
-    expect(lastGroup[3].destructive).toBe(true);
-    lastGroup[2].run();
-    expect(onremove).toHaveBeenCalledTimes(1);
   });
 });

@@ -13,7 +13,9 @@
   import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
   import { longpress, type LongPressPoint } from '#lib/actions/long-press.ts';
   import { easeInOut, easeOut, prefersReducedMotion } from '#lib/motion.ts';
-  import { toPlayerSong, type AlbumStatusInfo, type AlbumSummary } from '#lib/api-client.ts';
+  import type { AlbumStatusInfo } from '#lib/api/album-status.ts';
+  import type { AlbumSummary } from '#lib/api/songs.ts';
+  import { toPlayerSong } from '#lib/media-urls.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import { shuffleScopes } from '#lib/shuffle-prefs.ts';
   import { cn } from '#lib/utils.ts';

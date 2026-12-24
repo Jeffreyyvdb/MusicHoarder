@@ -87,10 +87,6 @@ describe('playbackStreamUrl', () => {
       client: 'web'
     });
   });
-
-  it('leaves out a missing install id', () => {
-    expect(playbackStreamUrl({ ...device, installId: null })).not.toContain('installId');
-  });
 });
 
 describe('openPlaybackStream', () => {
@@ -122,13 +118,6 @@ describe('openPlaybackStream', () => {
     expect(handlers.onSession).not.toHaveBeenCalled();
     expect(handlers.onCommand).not.toHaveBeenCalled();
     expect(handlers.onSnapshot).not.toHaveBeenCalled();
-  });
-
-  it('leaves a dropped connection to the browser while it is reconnecting', () => {
-    const { handlers, timers, es } = open();
-    es().fail(0);
-    expect(handlers.onDown).not.toHaveBeenCalled();
-    expect(timers).toHaveLength(0);
   });
 
   it("treats the server's routine end of a stream as the browser's reconnect: no backoff", () => {

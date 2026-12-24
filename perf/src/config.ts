@@ -59,6 +59,10 @@ export interface StackConfig {
   webUrl: string;
   connection: string;
   ownerEmail: string;
+  /** The second API of a comparison: see `rivalOf` in stack.ts. */
+  rival?: boolean;
+  /** Milliseconds every open of a music file waits: see load/slow-open.c. */
+  slowOpenMs?: number;
 }
 
 export function stackConfig(size: SizeName, env: Env = process.env): StackConfig {

@@ -10,10 +10,9 @@ import { extendTailwindMerge } from 'tailwind-merge';
  * Registering the names under `font-size` puts them in the right conflict group:
  * a size and a color now coexist, and two sizes still collapse to the last one.
  *
- * tailwind-variants runs its own merge inside `tv()` with the stock config, so a
- * variant table that pairs a text style with a colour (`text-headline` +
- * `text-primary`) must pass the exported `twMerge` below as `{ twMerge }` or lose one
- * of the two.
+ * `tv()` comes from `tailwind-variants/lite`: the main entry bundles a second copy of
+ * tailwind-merge, with the stock config. Lite does not merge, so wrap a variant's classes in
+ * `cn()`, or pass the exported `twMerge` below as `{ twMerge }` when they are used as they are.
  */
 const twMergeConfig = {
   extend: {

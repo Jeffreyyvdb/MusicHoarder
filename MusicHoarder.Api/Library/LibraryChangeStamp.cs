@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -103,6 +104,17 @@ public sealed class LibraryChangeStamp(
 
     private static string? _sql;
 
+    /// <summary>Whose row versions: the caller and the accounts sharing with them, in order.</summary>
+    private sealed record Reader(Guid Caller, string Grantors);
+
+    /// <param name="Snapshot">
+    /// <see cref="SnapshotCache.SnapshotSql"/>: while it stands, every row reads the same.
+    /// </param>
+    private sealed record RowVersionsRead(string Snapshot, string RowVersions);
+
+    private const int MaxReaders = 1_000;
+    private static readonly ConcurrentDictionary<Reader, RowVersionsRead> LastRead = new();
+
     public async Task<string?> ComputeAsync(CancellationToken ct)
     {
         var callerId = currentUser.UserId;
@@ -172,6 +184,12 @@ public sealed class LibraryChangeStamp(
 
     private async Task<string> ReadRowVersionsAsync(Guid callerId, Guid[] grantorIds, CancellationToken ct)
     {
+        // Row versions as this caller last read them, with the snapshot they were read in. A snapshot
+        // equal to that one sees the same rows, so then the tables need not be read to know the answer.
+        // Inside a transaction the caller's own writes are visible without moving the snapshot.
+        var reader = new Reader(callerId, string.Join(',', grantorIds));
+        var known = db.Database.CurrentTransaction is null ? LastRead.GetValueOrDefault(reader) : null;
+
         // One statement, so one snapshot: every table is read as of the same instant.
         var rows = await db.Database
             .SqlQueryRaw<string>(
@@ -179,9 +197,22 @@ public sealed class LibraryChangeStamp(
                 new NpgsqlParameter<Guid>("caller", callerId),
                 new NpgsqlParameter<Guid[]>("owners", [callerId, .. grantorIds]),
                 new NpgsqlParameter<Guid[]>("grantors", grantorIds),
-                new NpgsqlParameter<string>("likedSync", SpotifyLibraryComparisonService.SourceLikedSync))
+                new NpgsqlParameter<string>("likedSync", SpotifyLibraryComparisonService.SourceLikedSync),
+                new NpgsqlParameter<string>("known", known?.Snapshot ?? string.Empty))
             .ToListAsync(ct);
-        return rows.Single();
+        var answer = rows.Single();
+        if (known is not null && answer == known.Snapshot)
+            return known.RowVersions;
+
+        var end = answer.IndexOf('\n', StringComparison.Ordinal);
+        var read = new RowVersionsRead(answer[..end], answer[(end + 1)..]);
+        if (db.Database.CurrentTransaction is null)
+        {
+            if (LastRead.Count >= MaxReaders)
+                LastRead.Clear();
+            LastRead[reader] = read;
+        }
+        return read.RowVersions;
     }
 
     /// <summary>
@@ -214,8 +245,9 @@ public sealed class LibraryChangeStamp(
         // The server's start time comes first: row versions are only comparable within one run of
         // one database server. A restore to an earlier point hands the same transaction ids out
         // again for different changes, and cannot happen without a restart.
+        const string snapshot = SnapshotCache.SnapshotSql;
         return $"""
-            SELECT concat_ws('|',
+            SELECT CASE WHEN {snapshot} = @known THEN @known ELSE {snapshot} || E'\n' || concat_ws('|',
               pg_postmaster_start_time()::text,
               (SELECT {RowVersions.FoldSql("s", songId, RowVersions.Kept("s", RowVersions.List))}
                  FROM {songs} s
@@ -249,7 +281,7 @@ public sealed class LibraryChangeStamp(
               (SELECT {RowVersions.FoldSql("t", Column<UserSongState>(nameof(UserSongState.Id)), RowVersions.Physical("t"))}
                  FROM {Table<UserSongState>()} t
                 WHERE t.{Column<UserSongState>(nameof(UserSongState.UserId))} = @caller)
-            ) AS "Value"
+            ) END AS "Value"
             """;
     }
 }

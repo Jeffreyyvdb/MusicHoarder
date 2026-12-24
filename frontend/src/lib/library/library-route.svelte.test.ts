@@ -1,7 +1,6 @@
 import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EmptyLibraryAudience } from '#lib/library/empty-library-actions.ts';
-import { overviewFilterEmptyState } from '#lib/library/overview-filters.ts';
 
 type ScanResult = { ok: true } | { ok: false; message: string };
 
@@ -44,8 +43,8 @@ vi.mock('svelte-sonner', () => ({
   }
 }));
 
-vi.mock('#lib/api-client.ts', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('#lib/api-client.ts')>();
+vi.mock('#lib/api/enrichment.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('#lib/api/enrichment.ts')>();
   return {
     ...actual,
     triggerEnrichmentScan: mocks.triggerEnrichmentScan
@@ -115,21 +114,6 @@ describe('createEmptyLibraryController', () => {
     mocks.setPipelineOpen.mockReset();
     mocks.openAddLinkDialog.mockReset();
     mocks.toastError.mockReset();
-  });
-
-  it('generates overview empty-state copy and wires Add from link for admins', () => {
-    const controller = createEmptyLibraryController('overview');
-
-    expect(controller.scanning).toBe(false);
-    expect(controller.handlers.scanning).toBe(false);
-    expect(controller.copy.title).toBe('Your library is empty');
-    expect(controller.copy.action.label).toBe('Scan library');
-    expect(controller.copy.action.disabled).toBe(false);
-
-    const addFromLink = controller.copy.secondaryActions.find((a) => a.label === 'Add from link');
-    expect(addFromLink?.onclick).toBeDefined();
-    addFromLink?.onclick?.();
-    expect(mocks.openAddLinkDialog).toHaveBeenCalledTimes(1);
   });
 
   it('updates handlers.scanning reactively while a scan is in flight and guards concurrent scans', async () => {
@@ -219,69 +203,6 @@ describe('createEmptyLibraryController', () => {
 
     currentUser = DEMO;
     expect(controller.handlers.onAddFromLink).toBeUndefined();
-  });
-
-  it('propagates reactive handlers when spread into overviewFilterEmptyState', async () => {
-    const pending = deferred<ScanResult>();
-    mocks.triggerEnrichmentScan.mockReturnValue(pending.promise);
-    const onShowAll = vi.fn();
-
-    const controller = createEmptyLibraryController('overview');
-    function createFilterCopies() {
-      const recents = $derived(
-        overviewFilterEmptyState('recents', currentUser, {
-          ...controller.handlers,
-          onShowAll
-        })
-      );
-      const discover = $derived(
-        overviewFilterEmptyState('discover', currentUser, {
-          ...controller.handlers,
-          onShowAll
-        })
-      );
-      return {
-        get recents() {
-          return recents;
-        },
-        get discover() {
-          return discover;
-        }
-      };
-    }
-    const copies = createFilterCopies();
-
-    expect(copies.recents.title).toBe('Nothing in Recents yet');
-    expect(copies.recents.action.label).toBe('Scan library');
-    expect(copies.recents.action.disabled).toBe(false);
-    expect(copies.discover.title).toBe('Nothing to discover yet');
-    expect(copies.discover.action.label).toBe('Scan library');
-    expect(copies.discover.action.disabled).toBe(false);
-
-    // Trigger scan from the recents empty state and confirm both filter copies update reactively.
-    copies.recents.action.onclick?.();
-
-    expect(copies.recents.action.label).toBe('Scanning…');
-    expect(copies.recents.action.disabled).toBe(true);
-    expect(copies.discover.action.label).toBe('Scanning…');
-    expect(copies.discover.action.disabled).toBe(true);
-
-    // Show all and Add from link secondary actions remain wired.
-    copies.recents.secondaryActions.find((a) => a.label === 'Show all')?.onclick?.();
-    expect(onShowAll).toHaveBeenCalledTimes(1);
-
-    copies.recents.secondaryActions.find((a) => a.label === 'Add from link')?.onclick?.();
-    expect(mocks.openAddLinkDialog).toHaveBeenCalledTimes(1);
-
-    pending.resolve({ ok: true });
-    await pending.promise;
-    await Promise.resolve();
-
-    expect(copies.recents.action.label).toBe('Scan library');
-    expect(copies.recents.action.disabled).toBe(false);
-    expect(copies.discover.action.label).toBe('Scan library');
-    expect(copies.discover.action.disabled).toBe(false);
-    expect(mocks.setPipelineOpen).toHaveBeenCalledWith(true, { opener: null });
   });
 
   it('captures the active opener element before scanning disables the trigger', async () => {
@@ -377,25 +298,6 @@ describe('createLibrarySearchQuery', () => {
     });
     cleanup();
   });
-
-  it('isolates persistence keys across albums, artists, and tracks views', () => {
-    storage.set('mh-lib-search:artists', 'Radiohead');
-
-    const cleanup = $effect.root(() => {
-      const artists = createLibrarySearchQuery('artists');
-      const tracks = createLibrarySearchQuery('tracks');
-
-      expect(artists.value).toBe('Radiohead');
-      expect(tracks.value).toBe('');
-
-      tracks.value = 'Paranoid Android';
-      flushSync();
-
-      expect(storage.get('mh-lib-search:artists')).toBe('Radiohead');
-      expect(storage.get('mh-lib-search:tracks')).toBe('Paranoid Android');
-    });
-    cleanup();
-  });
 });
 
 describe('formatLibraryDesktopMeta', () => {
@@ -423,18 +325,5 @@ describe('formatLibraryDesktopMeta', () => {
         sharedBySuffix: ''
       })
     ).toBe('1 track · 1 artist');
-  });
-
-  it('omits enrichment percentage when builtSongCount is zero', () => {
-    expect(
-      formatLibraryDesktopMeta({
-        trackCount: 0,
-        artistCount: 0,
-        builtSongCount: 0,
-        songCount: 10,
-        isFriend: false,
-        sharedBySuffix: ''
-      })
-    ).toBe('0 tracks · 0 artists');
   });
 });

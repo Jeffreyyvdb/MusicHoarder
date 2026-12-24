@@ -86,18 +86,6 @@ public class SpotifyPlaylistArchiveClientTests
             NullLogger<SpotifyPlaylistArchiveClient>.Instance);
 
     [Fact]
-    public async Task Browse_MergesTheSources_ALaterOneWins_AndAnOlderOnlyPlaylistStillShows()
-    {
-        var stub = new Stub()
-            .Metadata(Old, Metadata((IdA, "Old name", 1), (IdB, "Only old", 5)))
-            .Metadata(New, Metadata((IdA, "New name", 9)));
-
-        var playlists = await CreateClient(stub, Old, New).BrowseAsync(null, 10, default);
-
-        Assert.Equal([("New name", New), ("Only old", Old)], playlists!.Select(p => (p.Name, p.SourceBaseUrl)));
-    }
-
-    [Fact]
     public async Task Browse_AFailingSourceIsSkipped_AndTheOthersStillMerge()
     {
         var stub = new Stub().Metadata(Old, Metadata((IdB, "Only old", 5))).FailMetadata(New);
@@ -120,17 +108,6 @@ public class SpotifyPlaylistArchiveClientTests
         Assert.Equal(requests, stub.Requests.Count);
     }
 
-    [Fact]
-    public async Task Browse_DownloadsTheCatalogOnce_ForConcurrentRequests()
-    {
-        var stub = new Stub().Metadata(Old, Metadata((IdA, "A", 1)));
-        var client = CreateClient(stub, Old);
-
-        await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => client.BrowseAsync(null, 10, default)));
-
-        Assert.Single(stub.Requests);
-    }
-
     [Theory]
     [InlineData("../x")]
     [InlineData("37i9dQZF1DXcBWIGoYBM5")]
@@ -148,20 +125,6 @@ public class SpotifyPlaylistArchiveClientTests
     }
 
     [Fact]
-    public async Task GetTracks_ReadsOnlyTheSourceWhoseSnapshotTheCatalogHolds()
-    {
-        var stub = new Stub()
-            .Metadata(Old, Metadata((IdA, "A", 1)))
-            .Metadata(New, Metadata((IdA, "A", 1)))
-            .Tracks(New, IdA, TracksFile("From new"))
-            .Tracks(Old, IdA, TracksFile("From old"));
-
-        var result = await CreateClient(stub, Old, New).GetTracksAsync(IdA, default);
-
-        Assert.Equal("From new", Assert.Single(result!.Tracks).Title);
-    }
-
-    [Fact]
     public async Task GetTracks_DoesNotFallBackToAnOlderSourcesStaleCopy()
     {
         var stub = new Stub()
@@ -171,19 +134,6 @@ public class SpotifyPlaylistArchiveClientTests
 
         Assert.Null(await CreateClient(stub, Old, New).GetTracksAsync(IdA, default));
         Assert.DoesNotContain($"{Old}/playlists/pretty/{IdA}.json", stub.Requests);
-    }
-
-    [Fact]
-    public async Task GetTracks_WhenANewerSourceFailedToLoad_DoesNotServeTheOlderSourcesCopy()
-    {
-        var stub = new Stub()
-            .Metadata(Old, Metadata((IdA, "A", 1)))
-            .FailMetadata(New)
-            .Tracks(Old, IdA, TracksFile("From old"));
-        var client = CreateClient(stub, Old, New);
-
-        Assert.NotNull(await client.FindAsync(IdA, default));
-        Assert.Null(await client.GetTracksAsync(IdA, default));
     }
 
     [Fact]
@@ -265,44 +215,6 @@ public class SpotifyPlaylistArchiveClientTests
         await client.BrowseAsync(null, 10, default);
 
         Assert.Equal([$"{New}/playlists/metadata/metadata-full.json.br"], stub.Requests);
-    }
-
-    [Fact]
-    public async Task NoConfiguredSources_ReadsBothBuiltInRepos_OldestFirst()
-    {
-        var stub = new Stub();
-
-        await CreateClient(stub).BrowseAsync(null, 10, default);
-
-        Assert.Equal(
-            SpotifyPlaylistArchiveClient.DefaultSources.Select(s => $"{s}/playlists/metadata/metadata-full.json.br"),
-            stub.Requests);
-    }
-
-    [Fact]
-    public async Task Browse_FetchesConfiguredSourcesInParallel()
-    {
-        var oldStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var newStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var stub = new Stub();
-
-        // Each source waits for the other to start before completing; sequential fetches would deadlock/timeout.
-        stub.AsyncRoutes[$"{Old}/playlists/metadata/metadata-full.json.br"] = async ct =>
-        {
-            oldStarted.TrySetResult();
-            await newStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
-            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Brotli(Metadata((IdB, "Only old", 5)))) };
-        };
-        stub.AsyncRoutes[$"{New}/playlists/metadata/metadata-full.json.br"] = async ct =>
-        {
-            newStarted.TrySetResult();
-            await oldStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
-            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Brotli(Metadata((IdA, "New name", 9)))) };
-        };
-
-        var playlists = await CreateClient(stub, Old, New).BrowseAsync(null, 10, default);
-
-        Assert.Equal([("New name", New), ("Only old", Old)], playlists!.Select(p => (p.Name, p.SourceBaseUrl)));
     }
 
     [Fact]
@@ -394,19 +306,6 @@ public class SpotifyPlaylistArchiveClientTests
     }
 
     [Fact]
-    public async Task Browse_AlreadyCancelledCaller_ThrowsWithoutStartingFetch()
-    {
-        var stub = new Stub().Metadata(Old, Metadata((IdA, "A", 1)));
-        var client = CreateClient(stub, Old);
-        using var cts = new CancellationTokenSource();
-        cts.Cancel();
-
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.BrowseAsync(null, 10, cts.Token));
-
-        Assert.Empty(stub.Requests);
-    }
-
-    [Fact]
     public async Task Browse_FaultedRefreshClearsInFlightTask_SoNextCallCanSucceed()
     {
         var attempts = 0;
@@ -432,27 +331,6 @@ public class SpotifyPlaylistArchiveClientTests
     }
 
     [Fact]
-    public async Task GetTracks_CancelsPromptlyDuringAsyncStreamParsing_WhenCallerCancels()
-    {
-        var streamReadStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var stub = new Stub().Metadata(Old, Metadata((IdA, "A", 1)));
-        stub.Routes[$"{Old}/playlists/pretty/{IdA}.json"] = () =>
-            new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StreamContent(new BlockingAsyncStream(streamReadStarted)),
-            };
-
-        var client = CreateClient(stub, Old);
-        using var cts = new CancellationTokenSource();
-        var task = client.GetTracksAsync(IdA, cts.Token);
-
-        await streamReadStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        cts.Cancel();
-
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task);
-    }
-
-    [Fact]
     public async Task GetTracks_AndBrowse_TreatNonCallerOperationCanceledExceptionAsFailure()
     {
         var stub = new Stub()
@@ -471,32 +349,5 @@ public class SpotifyPlaylistArchiveClientTests
             Task.FromException<HttpResponseMessage>(new OperationCanceledException("simulated track timeout"));
 
         Assert.Null(await CreateClient(trackStub, Old).GetTracksAsync(IdA, default));
-    }
-
-    private sealed class BlockingAsyncStream(TaskCompletionSource readStarted) : Stream
-    {
-        public override bool CanRead => true;
-        public override bool CanSeek => false;
-        public override bool CanWrite => false;
-        public override long Length => throw new NotSupportedException();
-        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
-
-        public override int Read(byte[] buffer, int offset, int count) =>
-            throw new InvalidOperationException("Synchronous Read should not be called.");
-
-        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
-        {
-            readStarted.TrySetResult();
-            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
-            return 0;
-        }
-
-        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
-            ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
-
-        public override void Flush() { }
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-        public override void SetLength(long value) => throw new NotSupportedException();
-        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 }

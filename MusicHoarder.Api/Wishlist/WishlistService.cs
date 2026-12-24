@@ -22,14 +22,6 @@ public record WishlistSyncResult(int SourceId, int Added, int AlreadyPresent, in
 public interface IWishlistService
 {
     /// <summary>
-    /// Creates (or updates) a wishlist source for the owner and snapshots its current tracks
-    /// into Pending wishlist items now. Snapshotting a large library is long-running — prefer
-    /// <see cref="CreateOrUpdateSourceAsync"/> + a background <see cref="SyncSourceAsync"/> off the request path.
-    /// </summary>
-    Task<WishlistSyncResult> AddSourceAsync(
-        Guid ownerId, WishlistSourceType type, string? playlistId, bool autoSync, CancellationToken ct);
-
-    /// <summary>
     /// Creates or updates just the source row (fast: one optional metadata lookup, no track
     /// snapshot) and returns it. Callers then run <see cref="SyncSourceAsync"/> in the background.
     /// </summary>
@@ -70,13 +62,6 @@ public class WishlistService(
     internal const int DeezerMaxConcurrency = 4;
     internal const int YouTubeChunkSize = 10;
     internal const int YouTubeMaxConcurrency = 3;
-
-    public async Task<WishlistSyncResult> AddSourceAsync(
-        Guid ownerId, WishlistSourceType type, string? playlistId, bool autoSync, CancellationToken ct)
-    {
-        var source = await CreateOrUpdateSourceAsync(ownerId, type, playlistId, autoSync, ct);
-        return await SyncSourceAsync(ownerId, source, ct);
-    }
 
     public async Task<WishlistSource> CreateOrUpdateSourceAsync(
         Guid ownerId, WishlistSourceType type, string? playlistId, bool autoSync, CancellationToken ct)
@@ -974,7 +959,7 @@ public class WishlistService(
                 budget.MarkOmissionPersisted();
             return (batch.Count, 0);
         }
-        catch (DbUpdateException ex) when (IsUniqueViolation(ex))
+        catch (DbUpdateException ex) when (ex.IsUniqueViolation())
         {
             foreach (var item in batch)
                 db.Entry(item).State = EntityState.Detached;
@@ -995,7 +980,7 @@ public class WishlistService(
                         needsOmissionPersist = false;
                     }
                 }
-                catch (DbUpdateException itemEx) when (IsUniqueViolation(itemEx))
+                catch (DbUpdateException itemEx) when (itemEx.IsUniqueViolation())
                 {
                     db.Entry(item).State = EntityState.Detached;
                     budget.Refund();
@@ -1013,9 +998,6 @@ public class WishlistService(
             return (saved, collided);
         }
     }
-
-    private static bool IsUniqueViolation(DbUpdateException ex) =>
-        ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation };
 
     /// <summary>
     /// The Spotify ids of the source's recorded tracks that no Deezer id in <paramref name="tracks"/>

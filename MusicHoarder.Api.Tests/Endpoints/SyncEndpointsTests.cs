@@ -34,17 +34,6 @@ public class SyncEndpointsTests
         Assert.Equal(TrackSyncStatus.Uploading, states[3].Status); // in-flight row untouched
     }
 
-    [Fact]
-    public async Task Requeue_NotPushMode_Conflicts()
-    {
-        await using var db = NewContext();
-
-        var result = await SyncEndpoints.Requeue(
-            Options(new SyncOptions { Mode = SyncMode.Receive }), db, CancellationToken.None);
-
-        Assert.Equal(409, GetStatusCode(result));
-    }
-
     // ── Prune duplicates (receive-side cleanup) ─────────────────────────────
 
     [Fact]

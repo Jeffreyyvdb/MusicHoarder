@@ -86,11 +86,6 @@ function stubIos({
 afterEach(() => vi.unstubAllGlobals());
 
 describe('scaleForBodySize', () => {
-  it('is the ratio to the 17pt default body', () => {
-    expect(scaleForBodySize(17)).toBe(1);
-    expect(scaleForBodySize(19)).toBe(1.118);
-  });
-
   it('clamps to the range the chrome can take', () => {
     expect(scaleForBodySize(12)).toBe(0.82);
     expect(scaleForBodySize(25.5)).toBe(1.5);

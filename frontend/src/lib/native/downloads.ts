@@ -135,14 +135,6 @@ export async function openOfflineDownloads(): Promise<boolean> {
   return true;
 }
 
-/** Whether at least one downloaded song is ready to play offline. */
-export function hasReadyDownload(library: DownloadLibrary): boolean {
-  for (const song of library.songs.values()) {
-    if (song.state === 'ready') return true;
-  }
-  return false;
-}
-
 function list(value: unknown): Record<string, unknown>[] {
   return Array.isArray(value)
     ? value.filter((item): item is Record<string, unknown> => typeof item === 'object' && !!item)

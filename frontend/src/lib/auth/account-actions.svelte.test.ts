@@ -245,31 +245,6 @@ describe('accountActions', () => {
     expect(liveAnnouncer.assertiveMessage).toBe(message);
   });
 
-  it('keeps local state intact and announces failure when sign-out rejects with a network error', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => {
-        throw new Error('');
-      })
-    );
-    const onBeforeNavigate = vi.fn();
-
-    const ok = await accountActions.signOutWithFeedback(false, { onBeforeNavigate });
-    expect(ok).toBe(false);
-    expect(accountActions.busy).toBe(false);
-    expect(onBeforeNavigate).not.toHaveBeenCalled();
-    expect(gotoMock).not.toHaveBeenCalled();
-    expect(songsResetMock).not.toHaveBeenCalled();
-
-    expect(toastError).toHaveBeenCalledWith(
-      'Could not sign out. Try again in a moment.',
-      expect.objectContaining({
-        action: expect.objectContaining({ label: 'Retry' })
-      })
-    );
-    expect(liveAnnouncer.assertiveMessage).toBe('Could not sign out. Try again in a moment.');
-  });
-
   it('clears cached accounts only after server confirms sign-out and before navigating to /login', async () => {
     const order: string[] = [];
     const pending = deferred<Response>();

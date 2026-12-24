@@ -63,7 +63,7 @@ public sealed class SlskdClient(
             var responses = new List<SlskdSearchResponse>();
             foreach (var el in doc.RootElement.EnumerateArray())
             {
-                var username = GetString(el, "username");
+                var username = el.StringOrNull("username");
                 if (string.IsNullOrEmpty(username))
                     continue;
 
@@ -73,7 +73,7 @@ public sealed class SlskdClient(
                     files = [];
                     foreach (var f in filesEl.EnumerateArray())
                     {
-                        var filename = GetString(f, "filename");
+                        var filename = f.StringOrNull("filename");
                         if (string.IsNullOrEmpty(filename))
                             continue;
                         files.Add(new SlskdFile(
@@ -81,7 +81,7 @@ public sealed class SlskdClient(
                             GetLong(f, "size") ?? 0,
                             (int?)GetLong(f, "bitRate"),
                             (int?)GetLong(f, "length"),
-                            GetString(f, "extension"),
+                            f.StringOrNull("extension"),
                             GetBool(f, "isLocked")));
                     }
                 }
@@ -150,10 +150,10 @@ public sealed class SlskdClient(
             var root = doc.RootElement;
             string? serverState = null;
             if (root.TryGetProperty("server", out var server))
-                serverState = GetString(server, "state");
+                serverState = server.StringOrNull("state");
             string? version = null;
             if (root.TryGetProperty("version", out var ver))
-                version = ver.ValueKind == JsonValueKind.Object ? GetString(ver, "full") : ver.GetString();
+                version = ver.ValueKind == JsonValueKind.Object ? ver.StringOrNull("full") : ver.GetString();
             return new SlskdApplicationState(serverState, version);
         }
         catch (JsonException)
@@ -215,8 +215,8 @@ public sealed class SlskdClient(
                 return null;
             return new SlskdSearchState(
                 id,
-                GetString(root, "state"),
-                GetString(root, "searchText"),
+                root.StringOrNull("state"),
+                root.StringOrNull("searchText"),
                 (int?)GetLong(root, "responseCount") ?? 0,
                 (int?)GetLong(root, "fileCount") ?? 0);
         }
@@ -239,7 +239,7 @@ public sealed class SlskdClient(
         {
             if (group.ValueKind != JsonValueKind.Object)
                 continue;
-            var username = GetString(group, "username") ?? "";
+            var username = group.StringOrNull("username") ?? "";
             if (!group.TryGetProperty("directories", out var dirs) || dirs.ValueKind != JsonValueKind.Array)
                 continue;
             foreach (var dir in dirs.EnumerateArray())
@@ -248,25 +248,22 @@ public sealed class SlskdClient(
                     continue;
                 foreach (var f in files.EnumerateArray())
                 {
-                    var id = GetString(f, "id");
-                    var filename = GetString(f, "filename");
+                    var id = f.StringOrNull("id");
+                    var filename = f.StringOrNull("filename");
                     if (id is null || filename is null)
                         continue;
                     transfers.Add(new SlskdTransfer(
                         id,
-                        GetString(f, "username") ?? username,
+                        f.StringOrNull("username") ?? username,
                         filename,
                         GetLong(f, "size") ?? 0,
-                        GetString(f, "state"),
+                        f.StringOrNull("state"),
                         GetLong(f, "bytesTransferred") ?? 0));
                 }
             }
         }
         return transfers;
     }
-
-    private static string? GetString(JsonElement el, string name) =>
-        el.TryGetProperty(name, out var p) && p.ValueKind == JsonValueKind.String ? p.GetString() : null;
 
     private static long? GetLong(JsonElement el, string name) =>
         el.TryGetProperty(name, out var p) && p.ValueKind == JsonValueKind.Number ? (long?)p.GetDouble() : null;

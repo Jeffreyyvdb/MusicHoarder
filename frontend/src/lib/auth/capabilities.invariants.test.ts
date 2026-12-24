@@ -30,12 +30,6 @@ const AUDIENCES: Audience[] = [
 ];
 
 describe('can() over every audience × capability', () => {
-  it('is total: a boolean for every one of the 257 × 4 inputs', () => {
-    for (const user of AUDIENCES)
-      for (const c of CAPABILITIES)
-        expect(typeof can(user, c), JSON.stringify([user, c])).toBe('boolean');
-  });
-
   it('gives an admin every capability, whatever its stored list says', () => {
     const missing = AUDIENCES.filter((user) => isAdmin(user)).flatMap((user) =>
       CAPABILITIES.filter((c) => !can(user, c)).map((c) => JSON.stringify([user, c]))

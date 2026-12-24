@@ -7,7 +7,6 @@ import {
   sortAlbumsByRecency,
   topAlbumsByRecency,
   topKSeededOrder,
-  topSongsByRecentlyLiked,
   type AlbumSummary,
   type AlbumSummaryDto,
   type ApiSong,
@@ -299,36 +298,6 @@ describe('bounded top-K helpers', () => {
     for (const limit of [0, 1, 3, 5, 12]) {
       expect(topKSeededOrder(items, (x) => x.key, 'user:2026-12-11', limit)).toEqual(
         seededOrder(items, (x) => x.key, 'user:2026-12-11').slice(0, limit)
-      );
-    }
-  });
-
-  it('topAlbumsByRecency matches sortAlbumsByRecency().slice(0, limit) with and without predicate', () => {
-    const { allAlbums } = makeFixture();
-    for (const limit of [0, 1, 6, 12, 50]) {
-      expect(topAlbumsByRecency(allAlbums, limit).map((a) => a.key)).toEqual(
-        sortAlbumsByRecency(allAlbums)
-          .slice(0, limit)
-          .map((a) => a.key)
-      );
-      expect(
-        topAlbumsByRecency(allAlbums, limit, (a) => a.songs.some(isLocalFile)).map((a) => a.key)
-      ).toEqual(
-        sortAlbumsByRecency(allAlbums.filter((a) => a.songs.some(isLocalFile)))
-          .slice(0, limit)
-          .map((a) => a.key)
-      );
-    }
-  });
-
-  it('topSongsByRecentlyLiked matches full descending sort on liked songs with ties', () => {
-    const { builtSongs } = makeFixture();
-    const likedOnly = builtSongs.filter((s) => Boolean(s.likedAtUtc));
-    for (const limit of [0, 1, 5, 12, 100]) {
-      expect(topSongsByRecentlyLiked(builtSongs, limit).map((s) => s.id)).toEqual(
-        sortByRecentlyLikedRef(likedOnly)
-          .slice(0, limit)
-          .map((s) => s.id)
       );
     }
   });

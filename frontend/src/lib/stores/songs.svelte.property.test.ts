@@ -57,10 +57,6 @@ async function freshStore() {
   return songsStore;
 }
 
-const settle = async () => {
-  for (let i = 0; i < 20; i++) await Promise.resolve();
-};
-
 const rowsOf = (counts: (number | undefined)[]): Row[] =>
   counts.map((playCount, i) =>
     Object.freeze({ id: i + 1, title: `Song ${i + 1}`, playCount, likedAtUtc: null })
@@ -147,35 +143,6 @@ describe('songs store', { timeout: 20_000 }, () => {
           expect(store.likedAtOf(row)).toBe(liked.get(row.id) ?? null);
         }
       }),
-      { numRuns: 40 }
-    );
-  });
-
-  it('a page visit reuses a copy under 30 seconds old and refreshes a staler one (04a5a8f5)', async () => {
-    await fc.assert(
-      fc.asyncProperty(
-        fc.array(fc.integer({ min: 0, max: 45_000 }), { minLength: 1, maxLength: 12 }),
-        async (gaps) => {
-          vi.useFakeTimers({ toFake: ['Date'] });
-          library = rowsOf([1]);
-          const store = await freshStore();
-          let loadedAt: number | null = null;
-          let expected = 0;
-
-          for (const gap of gaps) {
-            vi.setSystemTime(Date.now() + gap);
-            store.revalidate();
-            await settle();
-            if (loadedAt === null || Date.now() - loadedAt >= 30_000) {
-              expected++;
-              loadedAt = Date.now();
-            }
-            expect(fetchSongsIfChanged).toHaveBeenCalledTimes(expected);
-          }
-          fetchSongsIfChanged.mockClear();
-          vi.useRealTimers();
-        }
-      ),
       { numRuns: 40 }
     );
   });

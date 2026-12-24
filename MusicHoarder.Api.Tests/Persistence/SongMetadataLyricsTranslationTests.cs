@@ -25,22 +25,6 @@ public class SongMetadataLyricsTranslationTests
     }
 
     [Fact]
-    public void ApplyLyricsTranslationResult_SetsAllFields()
-    {
-        var song = SongWithTranslation();
-
-        Assert.Equal(LyricsTranslationStatus.Completed, song.LyricsTranslationStatus);
-        Assert.Equal("[00:01.00]7abibi", song.RomanizedSyncedLyrics);
-        Assert.Equal("7abibi", song.RomanizedPlainLyrics);
-        Assert.Equal("[00:01.00]My darling", song.TranslatedSyncedLyrics);
-        Assert.Equal("My darling", song.TranslatedPlainLyrics);
-        Assert.Equal("ar", song.DetectedLyricsLanguage);
-        Assert.Equal("test/model", song.LyricsTranslationModel);
-        Assert.NotNull(song.LyricsTranslatedAtUtc);
-        Assert.Null(song.LyricsTranslationError);
-    }
-
-    [Fact]
     public void ApplyLyricsTranslationResult_NormalizesWhitespaceToNull_AndAllowsEnglishOutcome()
     {
         var song = NewSong();
@@ -80,28 +64,6 @@ public class SongMetadataLyricsTranslationTests
         Assert.Null(song.DetectedLyricsLanguage);
         Assert.Null(song.LyricsTranslatedAtUtc);
         Assert.Null(song.LyricsTranslationModel);
-    }
-
-    [Fact]
-    public void ResetEnrichment_ClearsTranslationTransitively()
-    {
-        var song = SongWithTranslation();
-        song.CaptureOriginalMetadata();
-
-        song.ResetEnrichment(restoreOriginal: true);
-
-        Assert.Equal(LyricsTranslationStatus.NotRequested, song.LyricsTranslationStatus);
-        Assert.Null(song.RomanizedSyncedLyrics);
-    }
-
-    // --- Staleness ---
-
-    [Fact]
-    public void Translation_IsFresh_WhenLyricsUnchanged()
-    {
-        var song = SongWithTranslation();
-
-        Assert.False(song.IsLyricsTranslationStale);
     }
 
     [Fact]

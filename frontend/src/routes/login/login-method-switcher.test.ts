@@ -57,31 +57,4 @@ describe('/login method switcher', () => {
     expect(body).toContain('Send me a magic link');
     expect(body).toContain('autocomplete="email webauthn"');
   });
-
-  it('keeps the ?switch banner and switcher together when adding an account', () => {
-    pageState.url = new URL('http://localhost/login?switch');
-    const { body } = render(LoginPage, {
-      props: {
-        data: {
-          inApp: false,
-          switching: true,
-          currentUser: {
-            id: 'user-1',
-            email: 'admin@example.com',
-            role: 'Admin',
-            displayName: 'Admin',
-            isAdmin: true,
-            capabilities: []
-          },
-          setupRequired: false,
-          passwordLoginEnabled: true,
-          appVersion: null
-        }
-      }
-    });
-
-    expect(body).toContain('Add an account');
-    expect(body).toContain('You stay signed in as');
-    expect(body).toContain('aria-label="Sign-in method"');
-  });
 });

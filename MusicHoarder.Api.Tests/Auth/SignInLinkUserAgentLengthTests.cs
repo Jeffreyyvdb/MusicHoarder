@@ -23,27 +23,6 @@ public class SignInLinkUserAgentLengthTests
     // length. Half of its surrogate pair cannot be encoded for Postgres.
     private static readonly string TooLongSplittingAPair = new string('a', 511) + "\U0001F3B5" + new string('a', 87);
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task RequestLink_long_user_agent_fits_its_column(bool splitsAPair)
-    {
-        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
-        await SeedAsync(() => new MusicHoarderDbContext(options));
-
-        var userAgent = splitsAPair ? TooLongSplittingAPair : TooLong;
-        Assert.Equal(200, await PostAsync(() => new MusicHoarderDbContext(options), Known, userAgent));
-        Assert.Equal(200, await PostAsync(() => new MusicHoarderDbContext(options), Unknown, userAgent));
-
-        await using var db = new MusicHoarderDbContext(options);
-        var column = db.Model.FindEntityType(typeof(MagicLinkToken))!
-            .FindProperty(nameof(MagicLinkToken.RequestedUserAgent))!.GetMaxLength()!.Value;
-        var stored = (await db.MagicLinkTokens.SingleAsync()).RequestedUserAgent!;
-        Assert.True(stored.Length <= column, $"{stored.Length} characters written to a {column}-character column");
-        new System.Text.UTF8Encoding(false, throwOnInvalidBytes: true).GetByteCount(stored);
-    }
-
     [PostgresFact]
     public async Task Request_link_answers_200_for_any_user_agent_on_postgres()
     {

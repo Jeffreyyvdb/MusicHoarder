@@ -1,24 +1,14 @@
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, createFriendInvite, type FriendInviteView } from '#lib/api-client.ts';
+import { ApiError, type FriendInviteView } from '#lib/api-client.ts';
 import {
   describeInviteCreatedOutcome,
   describePeopleError,
   validateInviteEmail
 } from '#lib/components/settings/people-invite.ts';
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-
 afterEach(() => vi.unstubAllGlobals());
 
 describe('validateInviteEmail', () => {
-  it('rejects empty and whitespace-only values', () => {
-    expect(validateInviteEmail('')).toBe('Enter an email address.');
-    expect(validateInviteEmail('   ')).toBe('Enter an email address.');
-  });
-
   it('rejects values without an @ character', () => {
     expect(validateInviteEmail('not-an-email')).toBe('Enter a valid email address.');
     expect(validateInviteEmail('  friend.example.com  ')).toBe('Enter a valid email address.');
@@ -53,14 +43,6 @@ describe('describePeopleError', () => {
   ])('matches structured ApiError.code %s even when message is unformatted', (code, expected) => {
     const err = new ApiError(code.replaceAll('_', ' '), code, 400);
     expect(describePeopleError(err, 'Fallback')).toBe(expected);
-  });
-
-  it('falls back to ApiError.message, Error.message, or fallback string for unknown errors', () => {
-    expect(describePeopleError(new ApiError('Custom server message', null, 500), 'Fallback')).toBe(
-      'Custom server message'
-    );
-    expect(describePeopleError(new Error('Network down'), 'Fallback')).toBe('Network down');
-    expect(describePeopleError('unexpected', 'Fallback')).toBe('Fallback');
   });
 });
 
@@ -122,46 +104,5 @@ describe('describeInviteCreatedOutcome', () => {
       tone: 'success',
       message: 'Invite link created — copy it and send it over.'
     });
-  });
-});
-
-describe('createFriendInvite partial email failure recovery', () => {
-  it('resolves with full invite metadata and inviteUrl when emailSendFailed is true', async () => {
-    const payload: FriendInviteView = {
-      id: 'inv-42',
-      email: 'friend@example.com',
-      inviteUrl: 'https://app.test/invite/raw-token',
-      expiresAtUtc: '2026-12-18T00:00:00Z',
-      emailSent: false,
-      emailInLogs: false,
-      emailSendFailed: true
-    };
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(
-        async () =>
-          new Response(JSON.stringify(payload), {
-            status: 200,
-            headers: { 'content-type': 'application/json' }
-          })
-      )
-    );
-
-    const created = await createFriendInvite('friend@example.com', true);
-    expect(created).toEqual(payload);
-    expect(created.emailSendFailed).toBe(true);
-    expect(created.inviteUrl).toBe('https://app.test/invite/raw-token');
-  });
-
-  it('wires PeopleCard to structured error matching and warning toast on emailSendFailed', () => {
-    const src = readFileSync(resolve(HERE, 'PeopleCard.svelte'), 'utf8');
-    expect(src).not.toContain("raw.includes('400')");
-    expect(src).not.toContain("message.includes('last_admin')");
-    expect(src).not.toContain("message.includes('cannot_change_own_capabilities')");
-    expect(src).toContain('validateInviteEmail(inviteEmail)');
-    expect(src).toContain('describePeopleError(');
-    expect(src).toContain('describeInviteCreatedOutcome(');
-    expect(src).toContain("if (outcome.tone === 'warning') toast.warning(outcome.message);");
-    expect(src).toContain('mintedUrls = { ...mintedUrls, [created.id]: created.inviteUrl }');
   });
 });

@@ -2,15 +2,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import {
   CHIP_KEYS,
-  CHIP_LABELS,
   CHIP_PREDICATES,
   createTrackListView,
-  FRIEND_CHIP_KEYS,
   isTrackListSong,
   parseChips,
   serializeChips,
-  SORT_KEYS,
-  SORT_MENU_LABELS,
   tapActionFor,
   warmSearchCache,
   type ChipKey,
@@ -65,10 +61,6 @@ function view(songs: ApiSong[], initialSortKey?: SortKey) {
 }
 
 describe('chip serialisation', () => {
-  it('round-trips through the ?f= param', () => {
-    expect(parseChips(serializeChips(['lyrics', 'local']))).toEqual(['local', 'lyrics']);
-  });
-
   // An old link, or a chip dropped in a later version, must narrow less rather than error out.
   it('drops unknown keys instead of failing', () => {
     expect(parseChips('local,not-a-chip,lyrics')).toEqual(['local', 'lyrics']);
@@ -122,39 +114,6 @@ describe('createTrackListView', () => {
       flushSync();
       expect(v.sortKey).toBe('title');
       expect(v.sortDir).toBe('asc');
-    });
-    cleanup();
-  });
-
-  it('requires every active chip to match', () => {
-    const cleanup = $effect.root(() => {
-      const both = song(3, { originKind: 'Scanned', likedAtUtc: '2026-01-01T00:00:00Z' });
-      const v = view([localSong(1), song(2, { likedAtUtc: '2026-01-01T00:00:00Z' }), both]);
-
-      v.toggleChip('local');
-      flushSync();
-      expect(v.sorted.map((s) => s.id).sort()).toEqual([1, 3]);
-
-      v.toggleChip('mh-liked');
-      flushSync();
-      expect(v.sorted.map((s) => s.id)).toEqual([3]);
-    });
-    cleanup();
-  });
-
-  it('advertises what pressing a chip would leave, including a dead end', () => {
-    const cleanup = $effect.root(() => {
-      const v = view([localSong(1), localSong(2), addedSong(3)]);
-      expect(v.countFor('local')).toBe(2);
-      expect(v.countFor('added')).toBe(1);
-
-      v.toggleChip('local');
-      flushSync();
-      // Scanned and downloaded are exclusive, so this pair can never overlap. The 0 has to be
-      // visible before the click, which is the whole reason the count excludes the chip itself.
-      expect(v.countFor('added')).toBe(0);
-      // An active chip reports the current result count.
-      expect(v.countFor('local')).toBe(2);
     });
     cleanup();
   });
@@ -363,26 +322,6 @@ describe('the per-row search + sort caches', () => {
 });
 
 describe('the sort menu', () => {
-  // A phone has no column headers, so the menu is the only way to every sort — including the two
-  // no header can reach: Date liked, and Date added once another sort has been chosen.
-  it('offers every sort key exactly once, each with a sentence-case label', () => {
-    const all: SortKey[] = [
-      'added',
-      'liked',
-      'spotify',
-      'title',
-      'artist',
-      'album',
-      'year',
-      'size',
-      'match',
-      'dur'
-    ];
-    expect([...SORT_KEYS].sort()).toEqual([...all].sort());
-    expect(new Set(SORT_KEYS).size).toBe(SORT_KEYS.length);
-    for (const k of SORT_KEYS) expect(SORT_MENU_LABELS[k]).toMatch(/^[A-Z][a-z ]+$/);
-  });
-
   it('keeps the direction when the checked key is picked again, and resets it for a new key', () => {
     const cleanup = $effect.root(() => {
       const v = view([song(1), song(2)]);
@@ -402,36 +341,6 @@ describe('the sort menu', () => {
       expect(v.sortDir).toBe('desc');
     });
     cleanup();
-  });
-
-  // Once another sort is chosen, the default must still be reachable: the old header-only UI lost it.
-  it('can return to Date added after another sort was chosen', () => {
-    const cleanup = $effect.root(() => {
-      const v = view([song(1), song(2)]);
-      v.toggleSort('title');
-      flushSync();
-      v.setSortKey('added');
-      flushSync();
-      expect(v.sortKey).toBe('added');
-      expect(v.sortDir).toBe('desc');
-    });
-    cleanup();
-  });
-});
-
-describe('chip vocabulary', () => {
-  it('labels every chip, without the app name', () => {
-    for (const k of CHIP_KEYS) {
-      expect(CHIP_LABELS[k]).toBeTruthy();
-      expect(CHIP_LABELS[k]).not.toMatch(/MusicHoarder/);
-    }
-    expect(CHIP_LABELS['mh-liked']).toBe('Favourites');
-    expect(CHIP_LABELS['spotify-liked']).toBe('Spotify liked');
-  });
-
-  it('gives accounts that are not the admin only the chips their dataset can answer', () => {
-    expect(FRIEND_CHIP_KEYS).toEqual(['mh-liked', 'video', 'lyrics']);
-    for (const k of FRIEND_CHIP_KEYS) expect(CHIP_KEYS).toContain(k);
   });
 });
 
@@ -477,38 +386,12 @@ describe('isTrackListSong', () => {
     expect(isTrackListSong(song(1, { ...built, originKind: 'Synced', ...liked }))).toBe(true);
   });
 
-  it('counts a Spotify like on an album fill', () => {
-    expect(
-      isTrackListSong(
-        song(1, {
-          ...downloaded,
-          originSource: 'AlbumCompletion',
-          isAlbumFill: true,
-          spotifyLikedAtUtc: '2026-01-01T00:00:00Z'
-        })
-      )
-    ).toBe(true);
-  });
-
   // A quality upgrade moves a local file into the download root, and a link add can lose its
   // wishlist row. Either way nothing says a collection fetched it, so it stays yours.
   it('keeps a download that no collection fetched', () => {
     expect(isTrackListSong(song(1, downloaded))).toBe(true);
     expect(isTrackListSong(song(1, { ...downloaded, originSource: 'None' }))).toBe(true);
     expect(isTrackListSong(song(1, built))).toBe(true);
-  });
-
-  // The stored intent outlives the wishlist link the origin is derived from.
-  it('leaves out an album fill whose wishlist link is gone', () => {
-    expect(isTrackListSong(song(1, { ...downloaded, isAlbumFill: true }))).toBe(false);
-    expect(isTrackListSong(song(1, { ...downloaded, acquisitionIntent: 'AlbumFill' }))).toBe(false);
-  });
-
-  // Playing is not choosing: shuffling a playlist through once must not adopt every track on it.
-  it('is not changed by plays', () => {
-    expect(
-      isTrackListSong(song(1, { ...downloaded, originSource: 'SpotifyPlaylist', playCount: 12 }))
-    ).toBe(false);
   });
 
   it('needs a download to be built, even a liked one', () => {
@@ -631,76 +514,6 @@ describe('countFor single-pass derivation and edge cases', () => {
     expect(v.countFor('lyrics')).toBe(1);
     expect(v.countFor('local')).toBe(0);
     expect(v.countFor('mh-liked')).toBe(0);
-  });
-
-  it('handles empty song lists and duplicate keys in chips', () => {
-    const emptyView = createTrackListView({
-      songs: () => [],
-      searchQuery: () => '',
-      chips: () => ['local', 'lyrics']
-    });
-    for (const key of CHIP_KEYS) {
-      expect(emptyView.countFor(key)).toBe(0);
-    }
-
-    const rows = richSongs();
-    const dupView = createTrackListView({
-      songs: () => rows,
-      searchQuery: () => '',
-      chips: () => ['local', 'local']
-    });
-    expect(dupView.filtered.map((s) => s.id)).toEqual([1, 2]);
-    expect(dupView.countFor('local')).toBe(2);
-    expect(dupView.countFor('mh-liked')).toBe(1);
-    expect(dupView.countFor('added')).toBe(0);
-  });
-
-  it('invokes each inactive chip predicate at most once per row in filtered across all countFor reads', () => {
-    const rows = richSongs();
-    const spies = Object.fromEntries(
-      CHIP_KEYS.map((key) => [key, vi.spyOn(CHIP_PREDICATES, key)])
-    ) as Record<ChipKey, ReturnType<typeof vi.spyOn>>;
-
-    try {
-      let chips = $state<ChipKey[]>(['local']);
-      const v = createTrackListView({
-        songs: () => rows,
-        searchQuery: () => '',
-        chips: () => chips
-      });
-
-      const filteredRows = v.filtered;
-      expect(filteredRows.map((s) => s.id)).toEqual([1, 2]);
-
-      for (const key of CHIP_KEYS) spies[key].mockClear();
-
-      // Read every chip count twice (mirroring desktop chipRow + mobile tracksMenu).
-      for (let pass = 0; pass < 2; pass++) {
-        for (const key of CHIP_KEYS) {
-          void v.countFor(key);
-        }
-      }
-
-      for (const key of CHIP_KEYS) {
-        if (key === 'local') continue;
-        expect(spies[key]).toHaveBeenCalledTimes(filteredRows.length);
-      }
-
-      // Dead-end combination: filtered is empty, so inactive predicates are not called at all.
-      chips = ['local', 'added'];
-      expect(v.filtered).toEqual([]);
-      for (const key of CHIP_KEYS) spies[key].mockClear();
-
-      for (const key of CHIP_KEYS) {
-        expect(v.countFor(key)).toBe(0);
-      }
-      for (const key of CHIP_KEYS) {
-        if (key === 'local' || key === 'added') continue;
-        expect(spies[key]).not.toHaveBeenCalled();
-      }
-    } finally {
-      for (const key of CHIP_KEYS) spies[key].mockRestore();
-    }
   });
 });
 

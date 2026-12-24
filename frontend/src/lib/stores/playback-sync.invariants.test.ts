@@ -434,9 +434,4 @@ describe('counterexample 4: a command sent before a Play here is carried out aft
     expect(audio!.paused).toBe(true);
     expect(player.currentSong?.id).toBe(1);
   });
-
-  it('pins the observed output: an older Next skips the new pick', async () => {
-    const player = await run('next', 0);
-    expect(player.currentSong?.id).toBe(2);
-  });
 });

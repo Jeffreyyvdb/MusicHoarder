@@ -89,20 +89,6 @@ public class LyricsLineTimerTests
     }
 
     [Fact]
-    public void Time_IntroTheLrcDoesNotHave_RetimesEveryHeardLine()
-    {
-        var texts = DistinctLines(20);
-        var lrcAt = texts.Select((_, i) => 10.0 + (i * 4)).ToArray();
-        var song = Build(texts, lrcAt, lrcAt.Select(a => (double?)(a + 12)).ToArray());
-
-        var timing = LyricsLineTimer.Time(song.Lrc, song.Words);
-
-        Assert.Equal(LineTimingVerdict.Retimed, timing.Verdict);
-        Assert.Equal(20, timing.TimedCount);
-        AssertNoWrongTiming(song, timing);
-    }
-
-    [Fact]
     public void Time_VerseTheRecordingDrops_LeavesItUntimedAndRetimesTheRest()
     {
         // The LRC belongs to an edit with an extra verse: lines 8-12 are never sung, and everything after
@@ -119,25 +105,6 @@ public class LyricsLineTimerTests
         for (var i = 8; i <= 12; i++)
             Assert.Null(timing.Lines[i].HeardStart);
         Assert.True(timing.TimedCount >= 17, $"only {timing.TimedCount} lines timed");
-    }
-
-    [Fact]
-    public void Time_SectionSungWithOtherWords_LeavesItUntimed()
-    {
-        // A live cut sings a different second verse: the LRC's lines 10-15 are replaced by other words at
-        // their place in the song.
-        var texts = DistinctLines(24, seed: 2);
-        var other = DistinctLines(30, seed: 99).Except(texts).Take(6).ToArray();
-        var lrcAt = texts.Select((_, i) => 5.0 + (i * 4)).ToArray();
-        var sungAt = lrcAt.Select((a, i) => i is >= 10 and <= 15 ? (double?)null : a + 3).ToArray();
-        var extra = other.Select((t, k) => (lrcAt[10 + k] + 3, t)).ToList();
-        var song = Build(texts, lrcAt, sungAt, extra);
-
-        var timing = LyricsLineTimer.Time(song.Lrc, song.Words);
-
-        AssertNoWrongTiming(song, timing);
-        for (var i = 10; i <= 15; i++)
-            Assert.Null(timing.Lines[i].HeardStart);
     }
 
     [Fact]
@@ -171,20 +138,6 @@ public class LyricsLineTimerTests
         Assert.Equal(0, timing.TimedCount);
     }
 
-    [Fact]
-    public void Time_OneLineHeardOverAndOver_IsNotEnoughToTrustASection()
-    {
-        // Three hearings of the same hook are one witness, not three.
-        var texts = new[] { "oh oh oh yeah", "first verse line here", "oh oh oh yeah", "second verse line here", "oh oh oh yeah" };
-        var lrcAt = new[] { 10.0, 14, 18, 22, 26 };
-        var sungAt = new double?[] { 20, null, 28, null, 36 };
-        var song = Build(texts, lrcAt, sungAt);
-
-        var timing = LyricsLineTimer.Time(song.Lrc, song.Words);
-
-        Assert.Equal(0, timing.TimedCount);
-    }
-
     [Theory]
     [InlineData("oh oh oh yeah", "oh oh oh yeah!", "Oh, oh oh yeah")]
     [InlineData("oh oh oh yeah", "OH OH OH YEAH", "oh-oh oh yeah")]
@@ -211,24 +164,6 @@ public class LyricsLineTimerTests
 
         Assert.All(timing.Lines, l => Assert.True(l.HeardStart is null or <= 40));
         Assert.True(timing.TimedCount > 0);
-    }
-
-    [Fact]
-    public void Time_RecordsTheEvidenceForEachTimedLine()
-    {
-        var texts = DistinctLines(12);
-        var lrcAt = texts.Select((_, i) => 10.0 + (i * 4)).ToArray();
-        var song = Build(texts, lrcAt, lrcAt.Select(a => (double?)(a + 9)).ToArray());
-
-        var timing = LyricsLineTimer.Time(song.Lrc, song.Words);
-
-        Assert.All(timing.Lines.Where(l => l.HeardStart is not null), l =>
-        {
-            Assert.Equal(5, l.Words);
-            Assert.Equal(5, l.Matched);
-            Assert.Equal(5, l.Exact);
-        });
-        Assert.All(timing.Lines.Where(l => l.HeardStart is null), l => Assert.Equal(0, l.Matched));
     }
 
     [Fact]

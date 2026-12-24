@@ -62,10 +62,11 @@
 <!--
 	Token colours only. `richColors` is forced off after the spread: its green/red/amber toast
 	fills are neither the app's tokens nor contrast-checked; status reads from the tinted icon.
+	rr-block: messages name people, so session recordings leave them out.
 -->
 <Sonner
   theme={mode.current}
-  class="toaster group"
+  class="toaster group rr-block"
   style="--normal-bg: var(--color-popover); --normal-text: var(--color-popover-foreground); --normal-border: var(--color-border); --border-radius: var(--radius-xl);"
   {...restProps}
   richColors={false}

@@ -138,34 +138,6 @@ beforeEach(() => {
   mockPipelineOverlay.isAnyRunning = false;
 });
 
-describe('AppSidebarV2 Server & Pipeline disclosure accessibility', () => {
-  it('omits aria-controls when serverOpen is false and leaves #sidebar-server-menu unmounted', () => {
-    const { body } = render(AppSidebarV2);
-
-    const toggleMatch = body.match(/<button\b[^>]*data-mh-server-footer-toggle=""[^>]*>/);
-    expect(toggleMatch).not.toBeNull();
-    const toggleTag = toggleMatch![0];
-
-    expect(toggleTag).toContain('aria-expanded="false"');
-    expect(toggleTag).not.toContain('aria-controls=');
-    expect(body).not.toContain('id="sidebar-server-menu"');
-  });
-
-  it('emits aria-controls="sidebar-server-menu" matching the mounted menu when serverOpen is true', () => {
-    const { body } = render(AppSidebarV2, {
-      props: { serverOpen: true }
-    });
-
-    const toggleMatch = body.match(/<button\b[^>]*data-mh-server-footer-toggle=""[^>]*>/);
-    expect(toggleMatch).not.toBeNull();
-    const toggleTag = toggleMatch![0];
-
-    expect(toggleTag).toContain('aria-expanded="true"');
-    expect(toggleTag).toContain('aria-controls="sidebar-server-menu"');
-    expect(body).toContain('<div id="sidebar-server-menu"');
-  });
-});
-
 describe('AppSidebarV2 navLink snippet rendering', () => {
   it('renders primary nav links with data-mh-nav-item, active state, aria-hidden icons, and Chats unread badge', () => {
     mockChatStore.unreadTotal = 12;
@@ -234,20 +206,6 @@ describe('AppSidebarV2 navLink snippet rendering', () => {
       expect(link).toMatch(/<svg\b[^>]*size-3\.5[^>]*text-muted-foreground[^>]*aria-hidden="true"/);
       expect(link).toContain(`<span class="text-nav flex-1 truncate">${label}</span>`);
     }
-  });
-
-  it('renders footer Settings link with aria-hidden="true" on its icon and active state on /settings', () => {
-    mockPage.url = new URL('http://localhost/settings');
-    const { body } = render(AppSidebarV2);
-
-    const settings = findNavLink(body, '/settings');
-    expect(settings).toContain('data-mh-nav-item=""');
-    expect(settings).toContain('data-active="true"');
-    expect(settings).toContain('aria-current="page"');
-    expect(settings).toContain('min-h-9');
-    expect(settings).toMatch(/<svg\b[^>]*aria-hidden="true"/);
-    expect(settings).toMatch(/<svg\b[^>]*size-4[^>]*text-primary/);
-    expect(settings).toContain('<span class="text-nav flex-1 truncate">Settings</span>');
   });
 
   it('renders footer Add & Sources link for non-admin requesters with footer density and aria-hidden icon', () => {

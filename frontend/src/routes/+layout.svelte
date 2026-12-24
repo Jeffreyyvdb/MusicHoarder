@@ -24,6 +24,21 @@
   type Props = { children: Snippet };
   const { children }: Props = $props();
 
+  // A theme change should switch at once, so mode-watcher turns every transition off around it by
+  // adding a `*` rule and removing it a frame later. It does that on load too, where app.html has
+  // already applied the theme and nothing changes, and each step restyles the whole page inside
+  // hydration. So it is asked to only once the page is idle.
+  let themeTransitionsOff = $state(false);
+  onMount(() => {
+    const enable = () => (themeTransitionsOff = true);
+    if (!('requestIdleCallback' in window)) {
+      const timer = setTimeout(enable, 1000);
+      return () => clearTimeout(timer);
+    }
+    const idle = requestIdleCallback(enable);
+    return () => cancelIdleCallback(idle);
+  });
+
   let announcedUpdate = false;
   $effect(() => {
     if (!updated.current || announcedUpdate) return;
@@ -113,7 +128,11 @@
   });
 </script>
 
-<ModeWatcher defaultMode="system" disableHeadScriptInjection />
+<ModeWatcher
+  defaultMode="system"
+  disableHeadScriptInjection
+  disableTransitions={themeTransitionsOff}
+/>
 <Analytics />
 <LiveAnnouncer />
 
