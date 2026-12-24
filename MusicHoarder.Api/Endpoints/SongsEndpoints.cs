@@ -295,14 +295,15 @@ public static class SongsEndpoints
     }
 
     /// <summary>
-    /// Takes the like off a removed song of the caller's own, which another device can still show. The like
+    /// Takes the like off a song of the caller's own that is being replaced, which another device can still show. The like
     /// waits there for the song's replacement (<see cref="ReplacedSongState"/>), and must not come back with it.
     /// </summary>
     private static Task<bool> WithdrawWaitingLikeAsync(MusicHoarderDbContext db, int id, CancellationToken ct) =>
         db.WithSongLockedAsync(id, async () =>
         {
             var song = await db.Songs.FirstOrDefaultAsync(
-                s => s.Id == id && s.DeletedAtUtc != null && s.LikedAtUtc != null, ct);
+                s => s.Id == id && s.DeletedAtUtc != null && s.LikedAtUtc != null
+                    && db.WishlistItems.Any(w => w.ReplacesSongId == s.Id), ct);
             if (song is null)
                 return false;
             song.LikedAtUtc = null;

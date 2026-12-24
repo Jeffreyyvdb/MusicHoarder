@@ -1,6 +1,8 @@
 using System.IO.Abstractions.TestingHelpers;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Logging.Abstractions;
 using MusicHoarder.Api.Assets;
 using MusicHoarder.Api.Auth;
@@ -8,6 +10,7 @@ using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Spotify;
 using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Enrichment;
 using MusicHoarder.Api.Tests.Persistence;
@@ -26,6 +29,7 @@ public sealed class ReplacedSongStateTests : IAsyncLifetime
 
     private readonly RecordingNavidromeEnqueuer _navidrome = new();
     private readonly RecordingSpotifyLikeTrigger _spotify = new();
+    private readonly SpotifyLikeSweepGate _sweep = new();
     private PostgresTestDatabase _pg = null!;
     private int _files;
 
@@ -182,10 +186,14 @@ public sealed class ReplacedSongStateTests : IAsyncLifetime
         await using (var db = _pg.NewContext())
             await Reports(db).ReportAsync(Member, old, SongReportReason.WrongSong, null, remove: true, default);
 
+        await using (var db = _pg.NewContextFor(TestCurrentUserAccessor.FriendUser))
+            Assert.Equal(StatusCodes.Status404NotFound, await UnlikeAsync(db, old));
+
         var arrived = await ArriveAsync(request);
         await MoveAsync();
 
         Assert.Equal((null, 0), Heart(await SongAsync(arrived)));
+        Assert.Equal((Liked, 2), Heart(await SongAsync(old)));
     }
 
     [PostgresFact]
@@ -198,10 +206,7 @@ public sealed class ReplacedSongStateTests : IAsyncLifetime
 
         await using (var db = _pg.NewContextFor(TestCurrentUserAccessor.FriendUser))
         {
-            var unliked = await SongsEndpoints.UnlikeSong(
-                old, db, TestLibraryScope.For(Member), new TestCurrentUserAccessor(TestCurrentUserAccessor.FriendUser),
-                _navidrome, new RecordingTrackSyncEnqueuer(), _spotify, default);
-            Assert.Equal(StatusCodes.Status200OK, Assert.IsAssignableFrom<IStatusCodeHttpResult>(unliked).StatusCode);
+            Assert.Equal(StatusCodes.Status200OK, await UnlikeAsync(db, old));
             await db.PlaylistEntries.Where(e => e.SongId == old).ExecuteDeleteAsync();
         }
         var arrived = await ArriveAsync(request);
@@ -285,12 +290,87 @@ public sealed class ReplacedSongStateTests : IAsyncLifetime
         Assert.Equal((null, 0), Heart(await SongAsync(arrived)));
     }
 
+    /// <summary>
+    /// No pass had moved the first song's state yet, or even linked the request, and the second has gathered
+    /// some of its own.
+    /// </summary>
+    [PostgresTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_replacement_reported_before_anything_moved_adds_its_own_state(bool linked)
+    {
+        var (old, request) = await AddDownloadedAsync(Member);
+        await UseAsync(Member, old, plays: 2);
+        await ReplaceAsync(Member, old);
+        var second = await AddSongAsync(Member);
+        await UseAsync(Member, second, plays: 1);
+        var playlist = await AddPlaylistAsync(Member, second);
+        await using (var db = _pg.NewContext())
+        {
+            var item = await db.WishlistItems.SingleAsync(w => w.Id == request);
+            (item.Status, item.DownloadedFilePath) = (WishlistItemStatus.Downloaded, (await SongAsync(second)).SourcePath);
+            item.DownloadedSongId = linked ? second : null;
+            await db.SaveChangesAsync();
+        }
+
+        await ReplaceAsync(Member, second);
+        var third = await ArriveAsync(request);
+        await MoveAsync();
+
+        Assert.Equal((Liked, 3), Heart(await SongAsync(third)));
+        Assert.Equal([third], await EntriesAsync(playlist));
+    }
+
+    [PostgresFact]
+    public async Task A_like_waits_for_a_spotify_sweep_that_is_running()
+    {
+        var (old, request) = await AddDownloadedAsync(WellKnownUsers.OwnerId);
+        await UseAsync(WellKnownUsers.OwnerId, old, plays: 1);
+        await ReplaceAsync(WellKnownUsers.OwnerId, old);
+        var arrived = await ArriveAsync(request);
+
+        using (await _sweep.EnterAsync(default))
+            await MoveAsync();
+        Assert.Equal((Liked, 1), Heart(await SongAsync(old)));
+
+        await MoveAsync();
+        Assert.Equal((Liked, 1), Heart(await SongAsync(arrived)));
+    }
+
+    [PostgresFact]
+    public async Task A_replacement_asked_for_before_the_upgrade_still_gets_the_state()
+    {
+        var (old, request) = await AddDownloadedAsync(Member);
+        await UseAsync(Member, old, plays: 2);
+        await ReplaceAsync(Member, old);
+        var (removed, parked) = await AddDownloadedAsync(Member);
+        await using (var db = _pg.NewContext())
+        {
+            await Reports(db).ReportAsync(Member, removed, SongReportReason.WrongSong, null, remove: true, default);
+            var migrator = db.GetService<IMigrator>();
+            await migrator.MigrateAsync("20261224184412_StopUsingDeletedAccountSessions");
+            await migrator.MigrateAsync();
+        }
+
+        await using (var db = _pg.NewContext())
+            Assert.Null((await db.WishlistItems.SingleAsync(w => w.Id == parked)).ReplacesSongId);
+        var arrived = await ArriveAsync(request);
+        await MoveAsync();
+
+        Assert.Equal((Liked, 2), Heart(await SongAsync(arrived)));
+    }
+
     // ── Helpers ──────────────────────────────────────────────────────────────
+
+    private async Task<int?> UnlikeAsync(MusicHoarderDbContext db, int songId) =>
+        Assert.IsAssignableFrom<IStatusCodeHttpResult>(await SongsEndpoints.UnlikeSong(
+            songId, db, TestLibraryScope.For(Member), new TestCurrentUserAccessor(TestCurrentUserAccessor.FriendUser),
+            _navidrome, new RecordingTrackSyncEnqueuer(), _spotify, default)).StatusCode;
 
     private async Task MoveAsync()
     {
         await using var db = _pg.NewContext();
-        await TestReplacedState.For(db, _navidrome, _spotify).MoveArrivedAsync(default);
+        await TestReplacedState.For(db, _navidrome, _spotify, _sweep).MoveArrivedAsync(default);
     }
 
     private async Task ReplaceAsync(Guid owner, int songId)

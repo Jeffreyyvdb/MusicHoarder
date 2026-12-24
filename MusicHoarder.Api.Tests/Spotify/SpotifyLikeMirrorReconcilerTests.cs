@@ -1066,7 +1066,7 @@ public class SpotifyLikeMirrorReconcilerTests
         {
             await using var db = Db();
             var reconciler = new SpotifyLikeMirrorReconciler(
-                db, Spotify, Isrc, new TestOwnerLookupService(), NullLogger<SpotifyLikeMirrorReconciler>.Instance,
+                db, Spotify, Isrc, new TestOwnerLookupService(), new SpotifyLikeSweepGate(), NullLogger<SpotifyLikeMirrorReconciler>.Instance,
                 new FakeRegistry(() => ModuleEnabled));
             return await reconciler.ReconcileAsync(default);
         }

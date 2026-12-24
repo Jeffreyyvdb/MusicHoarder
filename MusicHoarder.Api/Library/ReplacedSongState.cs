@@ -30,6 +30,7 @@ public sealed class ReplacedSongState(
     INavidromeLikeEnqueuer navidrome,
     ITrackSyncEnqueuer trackSync,
     ISpotifyLikeMirrorTrigger spotifyLikes,
+    SpotifyLikeSweepGate spotifySweep,
     LibraryPlaylistExportQueue playlistExport,
     ILogger<ReplacedSongState> logger)
 {
@@ -39,7 +40,8 @@ public sealed class ReplacedSongState(
 
     /// <summary>
     /// Moves the state of every replaced song whose replacement is in the library, of one account or of all.
-    /// A move that fails is logged and tried again on the next call.
+    /// A move that fails is logged and tried again on the next call, and so is one that finds a Spotify sweep
+    /// running. A report of one account's song (<paramref name="ownerId"/>) cannot wait for that and goes ahead.
     /// </summary>
     public async Task MoveArrivedAsync(CancellationToken ct, Guid? ownerId = null)
     {
@@ -56,6 +58,9 @@ public sealed class ReplacedSongState(
 
         foreach (var arrival in arrivals)
         {
+            using var turn = LibraryOwner.Owns(arrival.OwnerId) ? spotifySweep.TryEnter() : null;
+            if (turn is null && ownerId is null && LibraryOwner.Owns(arrival.OwnerId))
+                continue;
             try
             {
                 await MoveAsync(arrival, ct);

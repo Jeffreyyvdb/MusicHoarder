@@ -86,10 +86,6 @@ public class SongReportService(
         Guid ownerId, int songId, SongReportReason reason, string? note, bool remove, QuotaHolder? replacementFor,
         CancellationToken ct)
     {
-        // This song may itself be a replacement that has not been given the state of the one before it.
-        if (remove)
-            await replacedState.MoveArrivedAsync(ct, ownerId);
-
         // Lock order as in the download worker: the account's requests before the stored files.
         using var requestClaim = replacementFor is null
             ? null
@@ -102,18 +98,20 @@ public class SongReportService(
         // file in between and outlive the removal.
         using var assetClaim = remove ? await Assets.AudioAssetRegistry.ClaimAsync(ct) : null;
 
-        var song = await db.Songs
-            .FirstOrDefaultAsync(s => s.Id == songId && s.OwnerUserId == ownerId && s.DeletedAtUtc == null, ct);
+        var (song, items) = await LoadAsync(ownerId, songId, ct);
+        if (remove && song is not null && items.Any(w => w.ReplacesSongId is { } earlier && earlier != songId))
+        {
+            // The song is itself a replacement that has not been given the state of the one before it.
+            foreach (var item in items)
+                item.DownloadedSongId = songId;
+            await db.SaveChangesAsync(ct);
+            await replacedState.MoveArrivedAsync(ct, ownerId);
+            db.ChangeTracker.Clear();
+            (song, items) = await LoadAsync(ownerId, songId, ct);
+        }
         if (song is null)
             return new SongReportResult(SongReportOutcome.NotFound, Message: $"Song {songId} not found.");
 
-        // A request that fetched the same file but is not linked to a song yet goes too: still naming
-        // the file, it would claim the bytes back for this library once anyone stores them there again.
-        var items = await db.WishlistItems
-            .Where(w => w.OwnerUserId == ownerId
-                && (w.DownloadedSongId == song.Id
-                    || (w.DownloadedSongId == null && w.DownloadedFilePath == song.SourcePath)))
-            .ToListAsync(ct);
         // The item that fetched this file, when several point at the song (one Downloaded, others
         // SkippedOwned because the track was already here when they synced).
         var fetcher = items.FirstOrDefault(w => w.DownloadedSongId == song.Id && w.DownloadedFilePath == song.SourcePath)
@@ -154,7 +152,7 @@ public class SongReportService(
                 item.NextAttemptAtUtc = waits ? now + OtherRequestsWait : null;
                 item.LastError = WishlistReportedError;
                 item.DownloadedSongId = null;
-                // An older song's state that could not be moved yet is worth more than what this one gathered since.
+                // When the move above failed, the older song's state is worth more than what this one gathered since.
                 item.ReplacesSongId = replacementFor is null ? null : item.ReplacesSongId ?? song.Id;
                 item.DownloadedFilePath = null;
                 item.DownloadedVideoFilePath = null;
@@ -178,6 +176,24 @@ public class SongReportService(
             song.Id, reason, report.DownloadProvider ?? "none", report.RemovedAtUtc is not null, replacement?.Id);
 
         return new SongReportResult(SongReportOutcome.Reported, report, ReplacementItemId: replacement?.Id);
+    }
+
+    /// <summary>
+    /// The song and the requests that go with it. A request that fetched the same file but is not linked to a
+    /// song yet is one: still naming the file, it would claim the bytes back for this library once anyone
+    /// stores them there again.
+    /// </summary>
+    private async Task<(SongMetadata? Song, List<WishlistItem> Items)> LoadAsync(Guid ownerId, int songId, CancellationToken ct)
+    {
+        var song = await db.Songs
+            .FirstOrDefaultAsync(s => s.Id == songId && s.OwnerUserId == ownerId && s.DeletedAtUtc == null, ct);
+        return (song, song is null
+            ? []
+            : await db.WishlistItems
+                .Where(w => w.OwnerUserId == ownerId
+                    && (w.DownloadedSongId == song.Id
+                        || (w.DownloadedSongId == null && w.DownloadedFilePath == song.SourcePath)))
+                .ToListAsync(ct));
     }
 
     /// <summary>Deletes what MusicHoarder stored for the library owner's song. Null when the song may go.</summary>
