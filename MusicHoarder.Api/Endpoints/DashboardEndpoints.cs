@@ -718,7 +718,12 @@ public static class DashboardEndpoints
         return (inMemTopArtists, inMemTopAlbums, artistGroups.Count, albumGroups.Count);
     }
 
-    internal static async Task<IResult> GetStats(MusicHoarderDbContext db)
+    internal static async Task<IResult> GetStats(
+        MusicHoarderDbContext db, ICurrentUserAccessor? currentUser = null, SnapshotCache? snapshots = null) =>
+        Results.Ok(await SnapshotCache.ReadAsync(
+            snapshots, db, currentUser?.UserId ?? Guid.Empty, nameof(GetStats), () => ReadStatsAsync(db)));
+
+    private static async Task<object> ReadStatsAsync(MusicHoarderDbContext db)
     {
         // Single table scan grouped by Extension for all scalar aggregates and extension counts
         // (uses stored HasFingerprint so Fingerprint TOAST values are never detoasted).
@@ -820,8 +825,12 @@ public static class DashboardEndpoints
                 },
         };
 
-        return Results.Ok(stats);
+        return stats;
     }
+
+    /// <summary>The part of the overview that comes from the caller's rows alone.</summary>
+    private sealed record OverviewRows(
+        PipelineCounts Counts, DateTime? NewestIndexedAtUtc, IReadOnlyList<RecentActivityEvent> Activities);
 
     internal static async Task<IResult> GetOverview(
         MusicHoarderDbContext db,
@@ -830,14 +839,20 @@ public static class DashboardEndpoints
         FingerprintProgressTracker fingerprintTracker,
         EnrichmentProgressTracker enrichmentTracker,
         JobManager jobManager,
-        ICurrentUserAccessor currentUser)
+        ICurrentUserAccessor currentUser,
+        SnapshotCache? snapshots = null)
     {
         var opts = options.Value;
         // Host paths and process-wide pipeline state are for admins only, as in the settings endpoint.
         var isAdmin = currentUser.User?.IsAdmin == true;
         var active = db.Songs.Where(s => s.DeletedAtUtc == null);
 
-        var (counts, newestIndexed) = await PipelineSnapshot.ComputeOverviewCountsAsync(active);
+        var rows = await SnapshotCache.ReadAsync(snapshots, db, currentUser.UserId, nameof(GetOverview), async () =>
+        {
+            var (counted, newest) = await PipelineSnapshot.ComputeOverviewCountsAsync(active);
+            return new OverviewRows(counted, newest, await PipelineSnapshot.ComputeRecentActivityAsync(active, 50));
+        });
+        var (counts, newestIndexed, activities) = rows;
 
         var scanState = isAdmin ? scanTracker.GetCurrent() : null;
         var scanRunning = scanState is { IsComplete: false };
@@ -850,7 +865,6 @@ public static class DashboardEndpoints
         var buildRunning = isAdmin && jobManager.GetStepSnapshot(JobType.Build).Status == "Running";
 
         var now = DateTime.UtcNow;
-        var activities = await PipelineSnapshot.ComputeRecentActivityAsync(active, 50);
 
         var startedAt = scanState?.StartedAt ?? newestIndexed ?? now;
 

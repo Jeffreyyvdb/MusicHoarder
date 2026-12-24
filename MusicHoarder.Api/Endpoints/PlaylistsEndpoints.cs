@@ -131,12 +131,17 @@ public static class PlaylistsEndpoints
         ICurrentUserAccessor currentUser,
         ILibraryScopeResolver scopeResolver,
         IOwnerLookupService ownerLookup,
-        CancellationToken ct)
+        CancellationToken ct,
+        SnapshotCache? snapshots = null)
     {
-        var (playlists, sources) = await PlaylistProjection.LoadWithSourcePlaylistsAsync(db, currentUser.UserId, ct);
-        var dtos = await PlaylistProjection.BuildAsync(db, scopeResolver, playlists, ct, sources);
+        var listed = await SnapshotCache.ReadAsync(snapshots, db, currentUser.UserId, nameof(ListPlaylists), async () =>
+        {
+            var (playlists, sources) = await PlaylistProjection.LoadWithSourcePlaylistsAsync(db, currentUser.UserId, ct);
+            var dtos = await PlaylistProjection.BuildAsync(db, scopeResolver, playlists, ct, sources);
+            return dtos.OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(p => p.Id).ToList();
+        });
         return Results.Ok(new PlaylistsResponse(
-            dtos.OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(p => p.Id).ToList(),
+            listed,
             IsLibraryOwner(currentUser, ownerLookup)));
     }
 

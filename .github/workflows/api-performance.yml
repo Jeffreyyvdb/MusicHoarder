@@ -1,0 +1,93 @@
+# Did this pull request make the API's reads slower, or answer differently?
+#
+# Runs both builds of the API, the base branch's and the pull request's, side by side on one runner
+# against one seeded library, because neither a time nor a stored answer carries over from one
+# runner to the next:
+#
+#   1. the contract lock: what the base build answers is recorded, for the owner, for a member, for
+#      nobody and for bad input, and the pull request's build has to answer the same;
+#   2. the load test: short blocks of k6 load alternate between the builds. An endpoint fails when
+#      its p99 or p95 is worse by more than the noise, and is so again in a second, longer run.
+#
+# Not a required check, and not part of ci-gate: a pull request that changes a response on purpose
+# fails the lock, and that is the moment to look at the difference and say so in the pull request.
+# See "Load test and contract lock" in perf/README.md.
+name: API performance
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'MusicHoarder.Api/**'
+      - 'MusicHoarder.ServiceDefaults/**'
+      - 'Directory.*'
+      - 'global.json'
+      - 'perf/src/load/**'
+      - 'perf/seed/**'
+      - '.github/workflows/api-performance.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: api-performance-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      BASE_BUILD: ${{ github.workspace }}/.perf-builds/base
+      HEAD_BUILD: ${{ github.workspace }}/.perf-builds/head
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check out the base branch beside it
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: .perf-base
+
+      - name: Setup .NET
+        uses: ./.github/actions/setup-dotnet-cached
+        with:
+          read-only-cache: 'true'
+
+      - uses: ./.github/actions/setup-bun-cached
+        with:
+          working-directory: perf
+          read-only-cache: 'true'
+
+      - name: Install ffmpeg
+        run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends ffmpeg libchromaprint-tools
+
+      - name: Publish both builds
+        run: |
+          dotnet publish .perf-base/MusicHoarder.Api -c Release --ucr --self-contained false -o "$BASE_BUILD" --nologo -v quiet
+          dotnet publish MusicHoarder.Api -c Release --ucr --self-contained false -o "$HEAD_BUILD" --nologo -v quiet
+
+      - name: Start the stack
+        working-directory: perf
+        run: bun perf up --size small --api-only
+
+      - name: Contract lock
+        working-directory: perf
+        run: |
+          bun perf contract record --size small --api-dir "$BASE_BUILD"
+          bun perf contract check --size small --api-dir "$HEAD_BUILD" --original "$BASE_BUILD"
+
+      - name: Load test
+        if: ${{ !cancelled() }}
+        working-directory: perf
+        run: bun perf versus "$BASE_BUILD" "$HEAD_BUILD" --size small --rounds 3 --seconds 3 --label pull-request --gate
+
+      - name: Report
+        if: ${{ !cancelled() }}
+        working-directory: perf
+        run: |
+          if [ -f results/load/pull-request.md ]; then
+            cat results/load/pull-request.md >> "$GITHUB_STEP_SUMMARY"
+          fi
