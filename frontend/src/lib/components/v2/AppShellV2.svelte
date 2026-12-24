@@ -264,92 +264,73 @@
     load={() => import('#lib/components/MiniPlayer.svelte')}
   >
     {#snippet fallback()}
-      {#if playerStore.currentSong && !playerStore.isPanelMounted}
-        {@const song = playerStore.currentSong}
-        <div
-          role="status"
-          aria-live="polite"
-          data-mh-mini-fallback=""
-          class={cn(
-            'mh-glass mh-chrome fixed z-40 flex items-center gap-3',
-            isMobile.current
-              ? 'right-[max(16px,env(safe-area-inset-right))] bottom-(--mh-player-bottom) left-[max(16px,env(safe-area-inset-left))] h-(--mh-player-h) rounded-full px-3.5'
-              : 'bottom-3 left-1/2 h-16 w-[calc(100%-1.5rem)] max-w-3xl -translate-x-1/2 rounded-2xl px-4'
-          )}
-        >
-          <Button
-            variant="ghost"
-            size="icon"
-            class="size-11 shrink-0 md:size-9"
-            onclick={() => playerStore.togglePlay()}
-            aria-label={transportPlayAriaLabel(playerStore.playbackStatus)}
-          >
-            {#if playerStore.playbackStatus === 'playing'}
-              <Pause class="size-5" fill="currentColor" strokeWidth={1.5} />
-            {:else}
-              <Play class="size-5 translate-x-px" fill="currentColor" strokeWidth={1.5} />
-            {/if}
-          </Button>
-          <div class="flex min-w-0 flex-1 flex-col">
-            <span class="truncate text-sm font-semibold">{song.title}</span>
-            <span class="text-muted-foreground truncate text-xs">
-              {song.artist ? `${song.artist} · Loading player…` : 'Loading player…'}
-            </span>
-          </div>
-        </div>
-      {/if}
+      {@render miniPlayerChrome(
+        'fallback',
+        playerStore.currentSong?.artist
+          ? `${playerStore.currentSong.artist} · Loading player…`
+          : 'Loading player…'
+      )}
     {/snippet}
     {#snippet error(retry, info)}
-      {#if playerStore.currentSong && !playerStore.isPanelMounted}
-        {@const song = playerStore.currentSong}
-        <div
-          role="alert"
-          data-mh-mini-error=""
-          class={cn(
-            'mh-glass mh-chrome fixed z-40 flex items-center gap-2',
-            isMobile.current
-              ? 'right-[max(16px,env(safe-area-inset-right))] bottom-(--mh-player-bottom) left-[max(16px,env(safe-area-inset-left))] h-(--mh-player-h) rounded-full px-3'
-              : 'bottom-3 left-1/2 h-16 w-[calc(100%-1.5rem)] max-w-3xl -translate-x-1/2 rounded-2xl px-4'
-          )}
-        >
-          <Button
-            variant="ghost"
-            size="icon"
-            class="size-11 shrink-0 md:size-9"
-            onclick={() => playerStore.togglePlay()}
-            aria-label={transportPlayAriaLabel(playerStore.playbackStatus)}
-          >
-            {#if playerStore.playbackStatus === 'playing'}
-              <Pause class="size-5" fill="currentColor" strokeWidth={1.5} />
-            {:else}
-              <Play class="size-5 translate-x-px" fill="currentColor" strokeWidth={1.5} />
-            {/if}
+      {#snippet errorActions()}
+        <div class="flex shrink-0 items-center gap-1.5">
+          <Button variant="gray" size="sm" class="h-8 rounded-full px-3" onclick={retry}>
+            Retry
           </Button>
-          <div class="flex min-w-0 flex-1 flex-col">
-            <span class="truncate text-sm font-semibold">{song.title}</span>
-            <span class="text-muted-foreground truncate text-xs">
-              {info.isChunkError
-                ? 'Player update needed — retry or reload'
-                : 'Couldn’t load full player'}
-            </span>
-          </div>
-          <div class="flex shrink-0 items-center gap-1.5">
-            <Button variant="gray" size="sm" class="h-8 rounded-full px-3" onclick={retry}>
-              Retry
+          {#if info.isChunkError}
+            <Button variant="outline" size="sm" class="h-8 rounded-full px-3" onclick={info.reload}>
+              Reload app
             </Button>
-            {#if info.isChunkError}
-              <Button
-                variant="outline"
-                size="sm"
-                class="h-8 rounded-full px-3"
-                onclick={info.reload}
-              >
-                Reload app
-              </Button>
-            {/if}
-          </div>
+          {/if}
         </div>
-      {/if}
+      {/snippet}
+      {@render miniPlayerChrome(
+        'error',
+        info.isChunkError ? 'Player update needed — retry or reload' : 'Couldn’t load full player',
+        errorActions
+      )}
     {/snippet}
   </LazyOverlay>
 </Sidebar.Provider>
+
+{#snippet miniPlayerChrome(variant: 'fallback' | 'error', subtitle: string, actions?: Snippet)}
+  {#if playerStore.currentSong && !playerStore.isPanelMounted}
+    {@const song = playerStore.currentSong}
+    {@const isError = variant === 'error'}
+    <div
+      role={isError ? 'alert' : 'status'}
+      aria-live={isError ? undefined : 'polite'}
+      data-mh-mini-fallback={isError ? undefined : ''}
+      data-mh-mini-error={isError ? '' : undefined}
+      class={cn(
+        'mh-glass mh-chrome fixed z-40 flex items-center',
+        isError ? 'gap-2' : 'gap-3',
+        isMobile.current
+          ? cn(
+              'right-[max(16px,env(safe-area-inset-right))] bottom-(--mh-player-bottom) left-[max(16px,env(safe-area-inset-left))] h-(--mh-player-h) rounded-full',
+              isError ? 'px-3' : 'px-3.5'
+            )
+          : 'bottom-3 left-1/2 h-16 w-[calc(100%-1.5rem)] max-w-3xl -translate-x-1/2 rounded-2xl px-4'
+      )}
+    >
+      <Button
+        variant="ghost"
+        size="icon"
+        class="size-11 shrink-0 md:size-9"
+        onclick={() => playerStore.togglePlay()}
+        aria-label={transportPlayAriaLabel(playerStore.playbackStatus)}
+      >
+        {#if playerStore.playbackStatus === 'playing'}
+          <Pause class="size-5" fill="currentColor" strokeWidth={1.5} />
+        {:else}
+          <Play class="size-5 translate-x-px" fill="currentColor" strokeWidth={1.5} />
+        {/if}
+      </Button>
+      <div class="flex min-w-0 flex-1 flex-col">
+        <span class="truncate text-sm font-semibold">{song.title}</span>
+        <span class="text-muted-foreground truncate text-xs">{subtitle}</span>
+      </div>
+      {@render actions?.()}
+    </div>
+  {/if}
+{/snippet}
