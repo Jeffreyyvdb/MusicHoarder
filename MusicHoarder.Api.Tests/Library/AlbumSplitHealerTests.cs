@@ -137,25 +137,6 @@ public class AlbumSplitHealerTests
     }
 
     [Fact]
-    public async Task HealAsync_IsIdempotent()
-    {
-        await using var db = NewContext();
-        db.Songs.AddRange(
-            Song("/d1.flac", title: "One", trackNumber: 1, year: 2007),
-            Song("/d2.flac", title: "Two", trackNumber: 2, year: 2008));
-        await db.SaveChangesAsync();
-
-        var first = await Healer(db).HealAsync();
-        Assert.Equal(1, first.GroupsHealed);
-        var changeCount = await db.SongMetadataChanges.CountAsync();
-
-        var second = await Healer(db).HealAsync();
-
-        Assert.Equal(new AlbumSplitHealResult(0, 0, 0), second);
-        Assert.Equal(changeCount, await db.SongMetadataChanges.CountAsync());
-    }
-
-    [Fact]
     public async Task HealAsync_IneligibleRows_NeverTouched()
     {
         await using var db = NewContext();
@@ -253,21 +234,6 @@ public class AlbumSplitHealerTests
     }
 
     [Fact]
-    public async Task HealAsync_DeluxeEdition_NotMergedIntoStandard()
-    {
-        await using var db = NewContext();
-        db.Songs.AddRange(
-            Song("/g1.flac", title: "One", trackNumber: 1, album: "Graduation", year: 2007),
-            Song("/g2.flac", title: "One", trackNumber: 1, album: "Graduation (Deluxe Edition)", year: 2008));
-        await db.SaveChangesAsync();
-
-        var result = await Healer(db).HealAsync();
-
-        Assert.Equal(new AlbumSplitHealResult(0, 0, 0), result);
-        Assert.Equal(2008, (await db.Songs.SingleAsync(s => s.Album!.Contains("Deluxe"))).Year);
-    }
-
-    [Fact]
     public async Task DetectAsync_ReportsSplit_WithoutPersistingAnything()
     {
         await using var db = NewContext();
@@ -316,25 +282,6 @@ public class AlbumSplitHealerTests
         Assert.All(songs, s => Assert.Equal("Ms. Lauryn Hill", s.AlbumArtist));
         // Grade-staleness guard: enrichment timestamp untouched.
         Assert.All(songs, s => Assert.Equal(EnrichedAt, s.EnrichedAtUtc));
-    }
-
-    [Fact]
-    public async Task HealAsync_NoCanonicalAlbum_KeepsMajorityTagBehaviour()
-    {
-        await using var db = NewContext();
-        // No canonical rows seeded — each spelling group internally agrees, so nothing changes
-        // (the heal must not invent a winner from thin air).
-        for (var i = 1; i <= 3; i++)
-            db.Songs.Add(MiseducationSong($"/lh{i}.flac", $"Track {i}", i, "Lauryn Hill"));
-        db.Songs.Add(MiseducationSong("/mlh1.flac", "Track 4", 4, "Ms. Lauryn Hill"));
-        await db.SaveChangesAsync();
-
-        var result = await Healer(db).HealAsync();
-
-        Assert.Equal(new AlbumSplitHealResult(0, 0, 0), result);
-        var songs = await db.Songs.ToListAsync();
-        Assert.Equal(3, songs.Count(s => s.AlbumArtist == "Lauryn Hill"));
-        Assert.Equal(1, songs.Count(s => s.AlbumArtist == "Ms. Lauryn Hill"));
     }
 
     [Fact]

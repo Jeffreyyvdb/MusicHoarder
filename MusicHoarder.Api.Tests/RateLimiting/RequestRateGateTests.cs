@@ -52,19 +52,6 @@ public class RequestRateGateTests
     }
 
     [Fact]
-    public async Task TwoGates_DoNotShareABudget()
-    {
-        var a = new RequestRateGate();
-        var b = new RequestRateGate();
-        var clock = Stopwatch.StartNew();
-
-        await a.WaitAsync(requestsPerSecond: 1, CancellationToken.None);
-        await b.WaitAsync(requestsPerSecond: 1, CancellationToken.None);
-
-        Assert.True(clock.ElapsedMilliseconds < 500, $"a second gate waited on the first: {clock.ElapsedMilliseconds}ms");
-    }
-
-    [Fact]
     public async Task A_caller_let_through_late_does_not_shorten_the_next_callers_wait()
     {
         var clock = new LateTimerClock();

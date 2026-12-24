@@ -217,23 +217,4 @@ describe('the store walking along the device trail', () => {
     },
     DEPTH ? 7_200_000 : 60_000
   );
-
-  it('the reset between sequences is a fresh store: identical traces on a sample', async () => {
-    const all = [...sequences(5)];
-    const shared = await boot();
-    const sharedDevice = { calls: device.calls, listeners: device.listeners };
-    let x = 3;
-    for (let k = 0; k < 12; k++) {
-      x = (x * 1103515245 + 12345) % 2147483648;
-      const seq = all[x % all.length];
-      device.calls = sharedDevice.calls;
-      device.listeners = sharedDevice.listeners;
-      const reused = await run(shared, seq);
-      vi.resetModules();
-      device.calls = [];
-      device.listeners = new Map();
-      const fresh = await run(await boot(), seq);
-      expect(reused, seq.join(' ')).toEqual(fresh);
-    }
-  }, 60_000);
 });

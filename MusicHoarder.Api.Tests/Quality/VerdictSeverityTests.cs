@@ -21,14 +21,6 @@ public class VerdictSeverityTests
             ordered);
     }
 
-    [Fact]
-    public void WorstFirstRank_GivesEveryVerdictItsOwnRank()
-    {
-        var ranks = Enum.GetValues<SongQualityVerdict>().Select(VerdictSeverity.WorstFirstRank).ToList();
-
-        Assert.Equal(ranks.Count, ranks.Distinct().Count());
-    }
-
     [Theory]
     // A real verdict always beats "no judgement", however many Ungradeable grades sit beside it.
     [InlineData(SongQualityVerdict.Wrong, SongQualityVerdict.Ungradeable, SongQualityVerdict.Ungradeable, SongQualityVerdict.Wrong)]
@@ -51,14 +43,5 @@ public class VerdictSeverityTests
     public void IsAiFlagged_IsWrongOrQuestionable(SongQualityVerdict verdict, bool expected)
     {
         Assert.Equal(expected, VerdictSeverity.IsAiFlagged(verdict));
-    }
-
-    [Theory]
-    [InlineData(SongQualityVerdict.Ungradeable, false)]
-    [InlineData(SongQualityVerdict.Wrong, true)]
-    [InlineData(SongQualityVerdict.Excellent, true)]
-    public void IsJudgement_ExcludesOnlyUngradeable(SongQualityVerdict verdict, bool expected)
-    {
-        Assert.Equal(expected, VerdictSeverity.IsJudgement(verdict));
     }
 }

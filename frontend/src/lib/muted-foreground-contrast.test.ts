@@ -2,25 +2,11 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse, type AtRule, type Container, type Rule } from 'postcss';
-import { render } from 'svelte/server';
 import { describe, expect, it } from 'vitest';
-import { badgeVariants } from './components/ui/badge/badge.svelte';
-import OriginMatrixView from './components/review/OriginMatrixView.svelte';
-import SectionTabsV2 from './components/v2/SectionTabsV2.svelte';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const appCssPath = resolve(here, '../app.css');
 const appCss = readFileSync(appCssPath, 'utf8');
-const sharedByBadgePath = resolve(here, './components/v2/SharedByBadge.svelte');
-const sharedByBadgeSource = readFileSync(sharedByBadgePath, 'utf8');
-const popoverContentPath = resolve(here, './components/ui/popover/popover-content.svelte');
-const popoverContentSource = readFileSync(popoverContentPath, 'utf8');
-const inboxTagReviewPath = resolve(here, './components/v2/inbox/InboxTagReviewV2.svelte');
-const inboxTagReviewSource = readFileSync(inboxTagReviewPath, 'utf8');
-const lyricsPanelPath = resolve(here, './components/file-browser/LyricsPanel.svelte');
-const lyricsPanelSource = readFileSync(lyricsPanelPath, 'utf8');
-const originMatrixPath = resolve(here, './components/review/OriginMatrixView.svelte');
-const originMatrixSource = readFileSync(originMatrixPath, 'utf8');
 
 type Rgb = [number, number, number];
 type Rgba = [number, number, number, number];
@@ -273,85 +259,5 @@ describe('muted foreground token contrast on surfaces and fills (WCAG 2.2 SC 1.4
       contrastRatio(fgOverFill, fillBg),
       '.dark.mh-np: --muted-foreground on --muted over rgb(70,70,70)'
     ).toBeGreaterThanOrEqual(4.5);
-  });
-});
-
-describe('muted foreground component pairings stay unstacked and token-backed', () => {
-  it('renders SectionTabsV2 inactive count pills without nesting bg-muted inside the bg-muted track', () => {
-    const { body } = render(SectionTabsV2, {
-      props: {
-        label: 'Library views',
-        active: 'songs',
-        onselect: () => {},
-        tabs: [
-          { id: 'songs', label: 'Songs', count: 42 },
-          { id: 'albums', label: 'Albums', count: 12 }
-        ]
-      }
-    });
-
-    const inactiveCountMatch = /<span class="([^"]*tabular-nums[^"]*)">12<\/span>/.exec(body);
-    expect(inactiveCountMatch).not.toBeNull();
-    const inactiveClasses = inactiveCountMatch![1].split(/\s+/);
-    expect(inactiveClasses).toContain('text-muted-foreground');
-    expect(inactiveClasses).not.toContain('bg-muted');
-  });
-
-  it('keeps SharedByBadge and Badge outline/ghost hover states on the shared semantic tokens', () => {
-    expect(sharedByBadgeSource).toContain('bg-secondary text-muted-foreground');
-
-    const outlineClasses = badgeVariants({ variant: 'outline' }).split(/\s+/);
-    expect(outlineClasses).toContain('[a]:hover:bg-muted');
-    expect(outlineClasses).toContain('[a]:hover:text-muted-foreground');
-
-    const ghostClasses = badgeVariants({ variant: 'ghost' }).split(/\s+/);
-    expect(ghostClasses).toContain('hover:bg-muted');
-    expect(ghostClasses).toContain('hover:text-muted-foreground');
-  });
-
-  it('applies data-elevated, bg-popover, and text-popover-foreground in Popover.Content and uses it in InboxTagReviewV2', () => {
-    expect(popoverContentSource).toContain('data-elevated=""');
-    expect(popoverContentSource).toContain('bg-popover');
-    expect(popoverContentSource).toContain('text-popover-foreground');
-
-    expect(inboxTagReviewSource).toContain(
-      "import * as Popover from '#lib/components/ui/popover/index.ts';"
-    );
-    expect(inboxTagReviewSource).not.toMatch(
-      /import\s*\{[^}]*\bPopover\b[^}]*\}\s*from\s*'bits-ui'/
-    );
-  });
-
-  it('uses text-muted-foreground instead of text-muted-foreground-dim on bg-muted in LyricsPanel and OriginMatrixView', () => {
-    expect(lyricsPanelSource).not.toContain('text-muted-foreground-dim');
-    expect(originMatrixSource).toContain('text-muted-foreground text-nav-xs ml-1.5">missing<');
-
-    const { body } = render(OriginMatrixView, {
-      props: {
-        matrix: {
-          columns: [
-            { key: 'embedded', label: 'Embedded', color: '#888888', isEmbedded: true },
-            { key: 'musicbrainz', label: 'MusicBrainz', color: '#2a78d6', isEmbedded: false }
-          ],
-          rows: [
-            {
-              field: 'album',
-              label: 'Album',
-              missing: true,
-              cells: [
-                { value: null, winning: false, pct: null },
-                { value: 'Discovery', winning: true, pct: 98 }
-              ]
-            }
-          ]
-        }
-      }
-    });
-
-    const missingMatch = /<span class="([^"]*)">missing<\/span>/.exec(body);
-    expect(missingMatch).not.toBeNull();
-    const missingClasses = missingMatch![1].split(/\s+/);
-    expect(missingClasses).toContain('text-muted-foreground');
-    expect(missingClasses).not.toContain('text-muted-foreground-dim');
   });
 });

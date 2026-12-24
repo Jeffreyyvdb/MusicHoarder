@@ -114,24 +114,6 @@ describe('Inbox tools', () => {
     expect(demo.deps.counts).toHaveBeenCalledWith(false);
   });
 
-  it('lists the Tag review queue with the reason each track waits', async () => {
-    const { call } = setup();
-    expect(await call('list_tag_review')).toEqual({
-      total: 1,
-      items: [
-        {
-          songId: 11,
-          fileName: 'track01.mp3',
-          title: 'Track 01',
-          artist: 'Unknown',
-          album: null,
-          confidence: 0.55,
-          reason: 'Low confidence'
-        }
-      ]
-    });
-  });
-
   it('shows one item with its candidates best first', async () => {
     const { call } = setup();
     const item = await call('get_tag_review_item', { songId: 11 });

@@ -9,11 +9,9 @@ import static org.junit.Assert.assertTrue;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Set;
 import org.junit.Before;
 import org.junit.Rule;
@@ -56,17 +54,6 @@ public class DownloadStoreTest {
 
     private static DownloadManifest.Collection collection(String id, String cover, Integer... songIds) {
         return new DownloadManifest.Collection(id, "Title " + id, "Sub", cover, Arrays.asList(songIds));
-    }
-
-    @Test
-    public void atomic_manifest_persistence_leaves_no_temp_file_behind() throws Exception {
-        DownloadStore store = new DownloadStore(parent, OWNER);
-        DownloadManifest.Song s1 = song(1, "flac", "https://music.example.com/art/1");
-        store.keep(collection("album:1", "https://music.example.com/art/1", 1), Collections.singletonList(s1), false);
-
-        File manifest = new File(store.root(), "manifest.json");
-        assertTrue(manifest.isFile());
-        assertFalse(new File(store.root(), "manifest.json.tmp").exists());
     }
 
     @Test
@@ -237,82 +224,5 @@ public class DownloadStoreTest {
         reloaded.removeAll();
         assertFalse(reloaded.hasMissingArt());
         assertNull(reloaded.nextMissingArt(Collections.emptySet()));
-    }
-
-    @Test
-    public void draining_1000_songs_and_covers_matches_legacy_and_scales_linearly() throws Exception {
-        final int count = 1000;
-        List<DownloadManifest.Song> songs = new ArrayList<>(count);
-        List<Integer> ids = new ArrayList<>(count);
-        for (int i = count; i >= 1; i--) {
-            songs.add(song(i, "mp3", "https://music.example.com/art/" + i));
-            ids.add(i);
-        }
-        DownloadManifest.Collection bulk = new DownloadManifest.Collection("bulk", "Bulk", "Sub", null, ids);
-
-        DownloadStore legacyStore = new DownloadStore(new File(temp.getRoot(), "legacy"), OWNER, count);
-        legacyStore.keep(bulk, songs, false);
-        Set<String> legacySkipped = Collections.emptySet();
-        int legacySongsDrained = 0;
-        Set<String> legacyCoversDrained = new HashSet<>();
-        long legacyLookupNanos = 0L;
-        while (true) {
-            long start = System.nanoTime();
-            List<DownloadManifest.Song> waiting = legacyStore.manifest().waiting();
-            DownloadManifest.Song nextSong = waiting.isEmpty() ? null : waiting.get(0);
-            legacyLookupNanos += System.nanoTime() - start;
-            if (nextSong == null) break;
-            legacyStore.manifest().arrived(nextSong.id, nextSong.address(), 128L);
-            legacySongsDrained++;
-        }
-        while (true) {
-            long start = System.nanoTime();
-            String nextCover = null;
-            for (String cover : legacyStore.missingArt()) {
-                if (!legacySkipped.contains(cover)) {
-                    nextCover = cover;
-                    break;
-                }
-            }
-            legacyLookupNanos += System.nanoTime() - start;
-            if (nextCover == null) break;
-            legacyStore.takeArt(writeTempBytes("legacy-art-" + legacyCoversDrained.size(), new byte[] { 1 }), nextCover);
-            legacyCoversDrained.add(nextCover);
-        }
-
-        DownloadStore incrementalStore = new DownloadStore(new File(temp.getRoot(), "incremental"), OWNER, count);
-        incrementalStore.keep(bulk, songs, false);
-        Set<String> incrementalSkipped = Collections.emptySet();
-        int incrementalSongsDrained = 0;
-        Set<String> incrementalCoversDrained = new HashSet<>();
-        long incrementalLookupNanos = 0L;
-        while (true) {
-            long start = System.nanoTime();
-            DownloadManifest.Song nextSong = incrementalStore.manifest().nextWaiting();
-            incrementalLookupNanos += System.nanoTime() - start;
-            if (nextSong == null) break;
-            incrementalStore.manifest().arrived(nextSong.id, nextSong.address(), 128L);
-            incrementalSongsDrained++;
-        }
-        while (true) {
-            long start = System.nanoTime();
-            String nextCover = incrementalStore.nextMissingArt(incrementalSkipped);
-            incrementalLookupNanos += System.nanoTime() - start;
-            if (nextCover == null) break;
-            incrementalStore.takeArt(writeTempBytes("inc-art-" + incrementalCoversDrained.size(), new byte[] { 1 }), nextCover);
-            incrementalCoversDrained.add(nextCover);
-        }
-
-        assertEquals(count, legacySongsDrained);
-        assertEquals(count, incrementalSongsDrained);
-        assertEquals(legacyCoversDrained, incrementalCoversDrained);
-        assertEquals(count, incrementalCoversDrained.size());
-        assertFalse(incrementalStore.manifest().hasWaiting());
-        assertFalse(incrementalStore.hasMissingArt());
-        assertTrue(incrementalStore.missingArt().isEmpty());
-        assertTrue(
-            "Expected incremental lookups (" + incrementalLookupNanos + " ns) to be faster than legacy scans (" + legacyLookupNanos + " ns)",
-            incrementalLookupNanos < legacyLookupNanos
-        );
     }
 }

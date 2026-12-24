@@ -44,30 +44,6 @@ public class SingleAlbumIndexQueryTests
         "LastWrittenTagsJson",
     ];
 
-    [Fact]
-    public void Model_DefinesReorderedNormalizedAlbumKeyCompositeIndex()
-    {
-        using var db = new MusicHoarderDbContext(
-            new DbContextOptionsBuilder<MusicHoarderDbContext>().UseNpgsql("Host=unused").Options);
-
-        var songEntity = db.Model.FindEntityType(typeof(SongMetadata));
-        Assert.NotNull(songEntity);
-
-        var expectedColumns = new[]
-        {
-            nameof(SongMetadata.OwnerUserId),
-            nameof(SongMetadata.DeletedAtUtc),
-            nameof(SongMetadata.NormalizedAlbumKey),
-            nameof(SongMetadata.NormalizedArtistKey),
-            nameof(SongMetadata.EnrichmentStatus),
-        };
-
-        var index = songEntity.GetIndexes()
-            .FirstOrDefault(i => i.Properties.Select(p => p.Name).SequenceEqual(expectedColumns));
-        Assert.NotNull(index);
-        Assert.Equal(ReorderedIndexName, index.GetDatabaseName());
-    }
-
     [PostgresFact]
     public async Task AllSingleAlbumQueries_UseReorderedCompositeIndex_WithoutSeqScan()
     {

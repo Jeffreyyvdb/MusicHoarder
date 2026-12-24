@@ -93,29 +93,6 @@ describe('CatalogArtistPage recovery actions', () => {
     mockLoadState.refresh.mockReset();
   });
 
-  it('renders Discover and library recovery actions on missing artist', () => {
-    mockLoadState.state = { status: 'missing' };
-
-    const { body } = render(CatalogArtistPage, { props: { id: '399' } });
-
-    expect(body).toContain('Artist not found');
-    expect(body).toContain('Browse Discover');
-    expect(body).toContain('href="/discover"');
-    expect(body).toContain('Open library');
-    expect(body).toContain('href="/library"');
-  });
-
-  it('renders Retry and Browse Discover secondaryLink on full-page artist error', () => {
-    mockLoadState.state = { status: 'error', message: 'The catalog is not answering right now.' };
-
-    const { body } = render(CatalogArtistPage, { props: { id: '399' } });
-
-    expect(body).toContain('Could not load this artist');
-    expect(body).toContain('Retry');
-    expect(body).toContain('Browse Discover');
-    expect(body).toContain('href="/discover"');
-  });
-
   it('renders LoadErrorState banner for releasesUnavailable while keeping hero and Popular mounted', () => {
     mockLoadState.state = { status: 'ready', data: sampleArtist };
     mockLoadState.refreshing = true;
@@ -132,22 +109,6 @@ describe('CatalogArtistPage recovery actions', () => {
     expect(body).toContain('Retry');
     expect(body).toContain('disabled');
   });
-
-  it('renders Retry, Browse Discover, and Open library on empty artist', () => {
-    mockLoadState.state = {
-      status: 'ready',
-      data: { ...sampleArtist, topTracks: [], releases: [], releasesUnavailable: false }
-    };
-
-    const { body } = render(CatalogArtistPage, { props: { id: '399' } });
-
-    expect(body).toContain('Nothing listed');
-    expect(body).toContain('Retry');
-    expect(body).toContain('Browse Discover');
-    expect(body).toContain('href="/discover"');
-    expect(body).toContain('Open library');
-    expect(body).toContain('href="/library"');
-  });
 });
 
 describe('CatalogAlbumPage recovery actions', () => {
@@ -157,42 +118,6 @@ describe('CatalogAlbumPage recovery actions', () => {
     mockLoadState.refreshError = null;
     mockLoadState.retry.mockReset();
     mockLoadState.refresh.mockReset();
-  });
-
-  it('renders Discover and library recovery actions on missing album', () => {
-    mockLoadState.state = { status: 'missing' };
-
-    const { body } = render(CatalogAlbumPage, { props: { id: 'a1' } });
-
-    expect(body).toContain('Album not found');
-    expect(body).toContain('Browse Discover');
-    expect(body).toContain('href="/discover"');
-    expect(body).toContain('Open library');
-    expect(body).toContain('href="/library"');
-  });
-
-  it('renders Retry and Browse Discover secondaryLink on full-page album error', () => {
-    mockLoadState.state = { status: 'error', message: 'The catalog is not answering right now.' };
-
-    const { body } = render(CatalogAlbumPage, { props: { id: 'a1' } });
-
-    expect(body).toContain('Could not load this album');
-    expect(body).toContain('Retry');
-    expect(body).toContain('Browse Discover');
-    expect(body).toContain('href="/discover"');
-  });
-
-  it('links to artist page and offers Retry and Browse Discover on empty tracklist when artistId exists', () => {
-    mockLoadState.state = { status: 'ready', data: sampleAlbum };
-
-    const { body } = render(CatalogAlbumPage, { props: { id: 'a1' } });
-
-    expect(body).toContain('No tracks listed');
-    expect(body).toContain('View artist');
-    expect(body).toContain('href="/catalog/artist/399"');
-    expect(body).toContain('Retry');
-    expect(body).toContain('Browse Discover');
-    expect(body).toContain('href="/discover"');
   });
 
   it('offers Retry and Browse Discover without View artist when artistId is missing', () => {

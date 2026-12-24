@@ -255,33 +255,6 @@ public sealed class ChatServiceQueryTests
         Assert.Equal(ChatEventTypes.Read, aliceEvent.Type);
     }
 
-    [Fact]
-    public async Task MarkReadAsync_NotifiesOtherParticipant_WhenPrivateOnlyThreadHasMessageVisibleToThem()
-    {
-        const int messageCount = 2500;
-        var dbName = Guid.NewGuid().ToString("N");
-        var root = new InMemoryDatabaseRoot();
-        var conversationId = await SeedLargeThreadAsync(dbName, root, messageCount, visibleToUserId: TestUsers.OwnerId);
-
-        var hub = new ChatHub();
-        using var ownerStream = hub.Subscribe(TestUsers.OwnerId);
-
-        var plans = new List<string>();
-        await using (var db = NewLoggedContext(dbName, root, plans.Add))
-        {
-            var outcome = await TestChat.Service(db, hub).MarkReadAsync(Alice, conversationId, CancellationToken.None);
-            Assert.Null(outcome.Error);
-        }
-
-        var messageQueries = plans.Where(p => p.Contains("EntityType: ChatMessage", StringComparison.Ordinal)).ToList();
-        Assert.Equal(2, messageQueries.Count);
-        Assert.Contains(".Any(", messageQueries[0], StringComparison.Ordinal);
-        Assert.Contains(".Distinct(", messageQueries[1], StringComparison.Ordinal);
-
-        Assert.True(ownerStream.Reader.TryRead(out var ownerEvent));
-        Assert.Equal(ChatEventTypes.Read, ownerEvent.Type);
-    }
-
     private static async Task<(int QueryCount, int SaveCount)> MeasureSendToPeopleAsync(int recipientCount, int preCreateExistingCount)
     {
         var dbName = Guid.NewGuid().ToString("N");

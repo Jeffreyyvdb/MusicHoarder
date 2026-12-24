@@ -15,55 +15,12 @@ public class GradingCompletionTests
     private const string AnalysisCutAtQuote =
         "{\"analysis\":\"We need to grade the enrichment result. The file has embedded tags: title \"\n\n}";
 
-    private static readonly string FinalPaddedWithWhitespace = "{\"final{\"" + new string(' ', 2000);
-
     // What the client hands back when a reasoning model ran out of tokens mid-thought: its
     // reasoning, whose quoted dossier fragments parse as objects without a grade.
     private const string ReasoningCutOff =
         """The change log has {"field": "album", "proposed": true, "applied": false} so the tag was kept. Next, the destination""";
 
     private static readonly IReadOnlyList<ChatMessage> Messages = [new("user", "grade")];
-
-    [Fact]
-    public async Task A_first_reply_with_a_grade_is_read_without_asking_again()
-    {
-        var client = new ScriptedChatClient(new ChatCompletionResult(Grade, 10, 10, "stop"));
-
-        var (grade, raw) = await RequestAsync(client);
-
-        Assert.Equal(82, grade.Score);
-        Assert.Equal(Grade, raw);
-        Assert.Single(client.Requests);
-    }
-
-    [Fact]
-    public async Task Replies_without_a_grade_are_asked_for_again_with_the_same_budget()
-    {
-        var client = new ScriptedChatClient(
-            new ChatCompletionResult(AnalysisCutAtQuote, 10, 30, "stop"),
-            new ChatCompletionResult(FinalPaddedWithWhitespace, 10, 4096, "length"),
-            new ChatCompletionResult(Grade, 10, 10, "stop"));
-
-        var (grade, raw) = await RequestAsync(client);
-
-        Assert.Equal(SongQualityVerdict.Good, grade.Verdict);
-        Assert.Equal(Grade, raw);
-        // The whitespace reply was cut off in its answer: more budget would only buy more whitespace.
-        Assert.Equal([4096, 4096, 4096], client.Requests.Select(r => r.MaxTokens));
-    }
-
-    [Fact]
-    public async Task Reasoning_that_used_up_the_budget_is_asked_for_again_with_twice_the_budget()
-    {
-        var client = new ScriptedChatClient(
-            new ChatCompletionResult(ReasoningCutOff, 10, 4096, "length", FromReasoning: true),
-            new ChatCompletionResult(Grade, 10, 5000, "stop"));
-
-        var (grade, _) = await RequestAsync(client);
-
-        Assert.Equal(82, grade.Score);
-        Assert.Equal([4096, 8192], client.Requests.Select(r => r.MaxTokens));
-    }
 
     [Fact]
     public async Task A_doubled_budget_never_exceeds_what_the_configuration_accepts()

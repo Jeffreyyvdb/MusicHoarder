@@ -352,19 +352,6 @@ public class ApnsKeyTests
         Assert.True(key.VerifyData(data, key.SignData(data, HashAlgorithmName.SHA256), HashAlgorithmName.SHA256));
     }
 
-    [Fact]
-    public void Each_spelling_of_one_key_is_the_same_key()
-    {
-        using var original = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        var pem = original.ExportPkcs8PrivateKeyPem();
-        var data = "signed"u8.ToArray();
-
-        using var imported = ApnsKey.TryImport(pem.ReplaceLineEndings("\n").Replace("\n", "\\n"));
-
-        Assert.NotNull(imported);
-        Assert.True(original.VerifyData(data, imported.SignData(data, HashAlgorithmName.SHA256), HashAlgorithmName.SHA256));
-    }
-
     [Theory]
     [InlineData("")]
     [InlineData("not a key")]

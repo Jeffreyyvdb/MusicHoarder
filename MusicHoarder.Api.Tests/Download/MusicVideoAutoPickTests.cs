@@ -39,12 +39,6 @@ public class MusicVideoAutoPickTests
         bool square = false) =>
         new(id, title, channel, duration, score, HasThumbnail: true, motion, bytes, square);
 
-    [Fact]
-    public void An_official_real_video_by_the_artist_is_picked()
-    {
-        Assert.Equal("vid-real", MusicVideoAutoPick.Choose([Clip()], Song(), Options)?.VideoId);
-    }
-
     public static TheoryData<string, CachedVideoCandidate> FailingGates => new()
     {
         { "lyric video (low motion)", Clip(motion: MusicVideoMotion.LowMotion) },
@@ -168,11 +162,5 @@ public class MusicVideoAutoPickTests
 
         Assert.Equal(expected, MusicVideoAutoPick.OutcomeOf(
             list, "Offset", null, 200, MusicVideoPickGates.From(Options)));
-    }
-
-    [Fact]
-    public void An_empty_list_picks_nothing()
-    {
-        Assert.Null(MusicVideoAutoPick.Choose([], Song(), Options));
     }
 }

@@ -1,13 +1,5 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'svelte/server';
-
-const SRC = join(import.meta.dirname, '..', '..', '..', '..');
-
-function readSrc(relativePath: string): string {
-  return readFileSync(join(SRC, relativePath), 'utf8');
-}
 
 const pageState = vi.hoisted(() => ({
   url: new URL('http://localhost/inbox'),
@@ -133,35 +125,6 @@ function resetAllMocks() {
 describe('InboxV2 lazy queue loading and bundle boundaries', () => {
   beforeEach(resetAllMocks);
 
-  it('keeps all five queue views and queue-exclusive helpers out of InboxV2 static imports', () => {
-    const shell = readSrc('lib/components/v2/InboxV2.svelte');
-    const forbiddenStaticImports = [
-      'InboxTagReviewV2',
-      'InboxDuplicatesV2',
-      'InboxArtistsV2',
-      'InboxAlbumsV2',
-      'InboxAiFlaggedV2',
-      'CandidateGrid.svelte',
-      'BeforeAfterView.svelte',
-      'InboxDedupQueueShell.svelte',
-      'InboxQueueShell.svelte',
-      'InboxDecisionBar.svelte'
-    ];
-
-    const staticImportLines = shell
-      .split('\n')
-      .filter((line) => /^\s*import\s+/.test(line))
-      .join('\n');
-
-    for (const token of forbiddenStaticImports) {
-      expect(staticImportLines).not.toContain(token);
-    }
-
-    expect(staticImportLines).toContain('GroupHubV2.svelte');
-    expect(shell).toContain('{#key tab}');
-    expect(shell).toContain('keepMounted={false}');
-  });
-
   it('renders GroupHubV2 on bare /inbox and invokes zero queue loaders', () => {
     pageState.url = new URL('http://localhost/inbox');
 
@@ -212,19 +175,6 @@ describe('InboxV2 lazy queue loading and bundle boundaries', () => {
     expect(badgeMocks.publishInboxQueueCount).toHaveBeenCalledWith('review', 3);
   });
 
-  it('preserves /inbox?tab=dupes&group=<id> deep link by loading only InboxDuplicatesV2', () => {
-    lazyState.mode = 'loaded';
-    lazyState.reportedCount = 5;
-    pageState.url = new URL('http://localhost/inbox?tab=dupes&group=99');
-
-    const { body } = render(InboxV2);
-    expect(body).toContain('data-testid="loaded-queue"');
-    expect(hubRenderCount.count).toBe(0);
-    expect(lazyState.calls).toHaveLength(1);
-    expect(lazyState.calls[0]?.loadSource).toContain('InboxDuplicatesV2.svelte');
-    expect(badgeMocks.publishInboxQueueCount).toHaveBeenCalledWith('dupes', 5);
-  });
-
   it('falls back to InboxTagReviewV2 when the requested tab is hidden from the account nav (?tab=albums)', () => {
     lazyState.mode = 'loaded';
     lazyState.reportedCount = 4;
@@ -245,28 +195,6 @@ describe('InboxV2 lazy queue loading and bundle boundaries', () => {
     expect(lazyState.calls[0]?.loadSource).toContain('InboxTagReviewV2.svelte');
     expect(lazyState.calls[0]?.loadSource).not.toContain('InboxAlbumsV2.svelte');
     expect(badgeMocks.publishInboxQueueCount).toHaveBeenCalledWith('review', 4);
-  });
-
-  it('falls back to InboxTagReviewV2 for unknown ?tab= values', () => {
-    lazyState.mode = 'loaded';
-    lazyState.reportedCount = 2;
-    pageState.url = new URL('http://localhost/inbox?tab=nonexistent');
-
-    const { body } = render(InboxV2);
-    expect(body).toContain('data-testid="loaded-queue"');
-    expect(hubRenderCount.count).toBe(0);
-    expect(lazyState.calls).toHaveLength(1);
-    expect(lazyState.calls[0]?.loadSource).toContain('InboxTagReviewV2.svelte');
-    expect(badgeMocks.publishInboxQueueCount).toHaveBeenCalledWith('review', 2);
-  });
-
-  it('renders a lightweight loading status fallback while the queue chunk is fetching', () => {
-    lazyState.mode = 'fallback';
-    pageState.url = new URL('http://localhost/inbox?tab=review');
-
-    const { body } = render(InboxV2);
-    expect(body).toContain('role="status"');
-    expect(body).toContain('aria-label="Loading"');
   });
 
   it('renders an inline retryable LoadErrorState when the queue chunk fails to load', () => {

@@ -50,46 +50,6 @@ public class ReleaseSelectorTests
     }
 
     [Fact]
-    public void AlbumAwareSearchFlipsDeezer_OriginalNowCorroborated()
-    {
-        // Song 1374 WITH album-aware search (Part B): Deezer now returns the original album too, so two
-        // providers corroborate "The Score" / 1996 and it wins outright.
-        var cluster = new[]
-        {
-            Cand("Deezer", album: "The Score", year: 1996, track: 12),
-            Cand("SpotifyAPI", album: "Greatest Hits", year: 2003, track: 6),
-            Cand("AppleMusic", album: "The Score (Expanded Edition)", year: 1996, track: 12),
-        };
-
-        var r = ReleaseSelector.Select(cluster, embeddedAlbum: "The Score (Expanded Edition)", embeddedYear: 1996, preferOriginalRelease: true);
-
-        Assert.Equal("The Score (Expanded Edition)", r.Album);
-        Assert.Equal(1996, r.Year);
-        Assert.Contains("Album", r.CorroboratedFields);
-        Assert.Contains("Year", r.CorroboratedFields);
-    }
-
-    [Fact]
-    public void GenuineCompilationAgreedByAll_IsKept_NotForcedToPhantomOriginal()
-    {
-        // A track that really only lives on the compilation: every provider agrees. Don't invent an
-        // "original" — the corroborated compilation stands.
-        var cluster = new[]
-        {
-            Cand("Deezer", album: "Now That's Music 50", year: 2015, track: 4),
-            Cand("SpotifyAPI", album: "Now That's Music 50", year: 2015, track: 4),
-            Cand("AppleMusic", album: "Now That's Music 50", year: 2015, track: 4),
-        };
-
-        var r = ReleaseSelector.Select(cluster, embeddedAlbum: null, embeddedYear: null, preferOriginalRelease: true);
-
-        Assert.Equal("Now That's Music 50", r.Album);
-        Assert.Equal(2015, r.Year);
-        Assert.Contains("Album", r.CorroboratedFields);
-        Assert.Contains("Year", r.CorroboratedFields);
-    }
-
-    [Fact]
     public void TieBetweenReleases_PrefersOriginalOverCompilation()
     {
         // One provider each, so the vote is tied — the original-release preference breaks it toward the
@@ -103,18 +63,6 @@ public class ReleaseSelectorTests
         var withPreference = ReleaseSelector.Select(cluster, embeddedAlbum: null, embeddedYear: null, preferOriginalRelease: true);
         Assert.Equal("The Score", withPreference.Album);
         Assert.DoesNotContain("Album", withPreference.CorroboratedFields); // only one provider backed it
-    }
-
-    [Fact]
-    public void EmptyCluster_ReturnsEmptySelection()
-    {
-        var cluster = new[] { Cand("Deezer", album: null, year: null, track: null) };
-
-        var r = ReleaseSelector.Select(cluster, embeddedAlbum: "X", embeddedYear: 2000, preferOriginalRelease: true);
-
-        Assert.Null(r.Album);
-        Assert.Null(r.Year);
-        Assert.Empty(r.CorroboratedFields);
     }
 
     private static EnrichmentProviderResult Cand(

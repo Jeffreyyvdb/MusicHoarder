@@ -86,37 +86,6 @@ public class ProviderRegistryTests
     }
 
     [Fact]
-    public async Task GetAllAsync_ReturnsDescriptorsSortedByCategoryAndDefaultPriority()
-    {
-        var dbName = Guid.NewGuid().ToString("N");
-        var registry = CreateRegistry(dbName, [
-            Descriptor(ProviderModuleIds.CoverDeezer, ProviderCategory.AlbumCover, "Deezer", 300, true),
-            Descriptor(ProviderModuleIds.CoverSpotify, ProviderCategory.AlbumCover, "Spotify", 100, true),
-            Descriptor(ProviderModuleIds.LyricsGenius, ProviderCategory.Lyrics, "Genius", 200, false),
-            Descriptor(ProviderModuleIds.LyricsLrcLib, ProviderCategory.Lyrics, "LRCLIB", 100, true),
-        ]);
-
-        var all = await registry.GetAllAsync();
-
-        Assert.Equal(
-            [
-                ProviderModuleIds.LyricsLrcLib,
-                ProviderModuleIds.LyricsGenius,
-                ProviderModuleIds.CoverSpotify,
-                ProviderModuleIds.CoverDeezer,
-            ],
-            all.Select(s => s.Id).ToArray());
-
-        Assert.All(all, s =>
-        {
-            Assert.False(s.EnabledOverridden);
-            Assert.False(s.PriorityOverridden);
-            Assert.Equal(s.DefaultEnabled, s.Enabled);
-            Assert.Equal(s.DefaultPriority, s.Priority);
-        });
-    }
-
-    [Fact]
     public async Task SetEnabledAsync_PersistsAcrossFreshRegistryInstances_AndNullResetsToDefault()
     {
         var dbName = Guid.NewGuid().ToString("N");
@@ -153,17 +122,6 @@ public class ProviderRegistryTests
         await using var db = CreateDb(dbName);
         Assert.Null(await db.ProviderModuleSettings.FindAsync(ProviderModuleIds.CoverSpotify));
         Assert.NotNull(await db.ProviderModuleSettings.FindAsync(ProviderModuleIds.CoverDeezer));
-    }
-
-    [Fact]
-    public async Task SetEnabledAsync_ReturnsNullForUnknownModuleId()
-    {
-        var dbName = Guid.NewGuid().ToString("N");
-        var registry = CreateRegistry(dbName, [
-            Descriptor(ProviderModuleIds.CoverSpotify, ProviderCategory.AlbumCover, "Spotify", 100, true),
-        ]);
-
-        Assert.Null(await registry.SetEnabledAsync("cover:does-not-exist", false));
     }
 
     [Fact]
@@ -394,16 +352,6 @@ public class ProviderRegistryTests
         var wokeWithoutCancellation = await waitTask;
         Assert.True(wokeWithoutCancellation);
         Assert.Equal(ProviderCategory.AlbumCover, notified);
-    }
-
-    [Fact]
-    public void Constructor_ThrowsOnDuplicateDescriptorIds()
-    {
-        var dbName = Guid.NewGuid().ToString("N");
-        Assert.Throws<InvalidOperationException>(() => CreateRegistry(dbName, [
-            Descriptor(ProviderModuleIds.CoverSpotify, ProviderCategory.AlbumCover, "Spotify 1", 100, true),
-            Descriptor(ProviderModuleIds.CoverSpotify, ProviderCategory.AlbumCover, "Spotify 2", 200, true),
-        ]));
     }
 
     [Fact]

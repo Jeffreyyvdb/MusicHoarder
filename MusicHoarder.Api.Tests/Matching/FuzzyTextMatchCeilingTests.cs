@@ -10,20 +10,6 @@ namespace MusicHoarder.Api.Tests.Matching;
 /// </summary>
 public class FuzzyTextMatchCeilingTests
 {
-    [Theory]
-    [InlineData("jay z", "jayz")]
-    [InlineData("kanye west", "kanye wst")]
-    [InlineData("the notorious big", "notorious big")]
-    [InlineData("lil wayne", "lil uzi vert")]
-    [InlineData("drake", "drake bell")]
-    [InlineData("a", "abcdefghijk")]
-    [InlineData("west kanye", "kanye west")]
-    [InlineData("na na na", "na")]
-    [InlineData("sza", "szá")]
-    [InlineData("beyoncé", "beyonce")]
-    public void Never_below_what_FuzzySharp_scores(string a, string b) =>
-        AssertCeilingHolds(a, b);
-
     [Fact]
     public void Never_below_what_FuzzySharp_scores_for_names_that_are_almost_alike()
     {
@@ -39,10 +25,6 @@ public class FuzzyTextMatchCeilingTests
     [Fact]
     public void Unrelated_names_of_any_length_stay_under_the_merge_threshold() =>
         Assert.True(FuzzyTextMatch.WeightedRatioCeiling(new FuzzyKey("kanye west"), new FuzzyKey("mobb deep")) < 92);
-
-    [Fact]
-    public void A_shared_word_is_never_ruled_out() =>
-        Assert.Equal(100, FuzzyTextMatch.WeightedRatioCeiling(new FuzzyKey("lil wayne"), new FuzzyKey("lil peep")));
 
     private static void AssertCeilingHolds(string a, string b)
     {

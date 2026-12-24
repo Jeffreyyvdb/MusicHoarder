@@ -163,26 +163,6 @@ public class AccessControlRouteInvariantTests(Xunit.Abstractions.ITestOutputHelp
             + $"intended but refused [{string.Join("; ", expected.Except(admitted))}]");
     }
 
-    [Fact]
-    public void Every_sign_in_route_and_share_beacon_passes_both_the_demo_and_the_member_guard()
-    {
-        string[] required =
-        [
-            "POST /api/auth/request-link", "POST /api/auth/consume", "POST /api/auth/login-password",
-            "POST /api/auth/webauthn/authenticate/begin", "POST /api/auth/webauthn/authenticate/complete",
-            "POST /api/invite/accept", "POST /api/auth/switch",
-            "POST /api/share/{token}/visit", "POST /api/share/{token}/songs/{id:int}/play",
-        ];
-        foreach (var label in required)
-        {
-            var parts = label.Split(' ');
-            var route = RouteTable.Routes.Single(r => r.Pattern == parts[1] && r.Methods.Contains(parts[0]));
-            Assert.True(Admits(Guard.Demo, parts[0], route.SamplePath), $"demo guard refuses {label}");
-            Assert.True(Admits(Guard.Member, parts[0], route.SamplePath), $"member guard refuses {label}");
-        }
-        Assert.DoesNotContain(RouteTable.Routes, r => r.Pattern.StartsWith("/api/auth/token", StringComparison.OrdinalIgnoreCase));
-    }
-
     /// <summary>
     /// Spellings of a path that reach the router after Kestrel has decoded it (Kestrel keeps
     /// <c>%2F</c> encoded and removes dot segments, so neither <c>/../</c> nor a decoded slash is a

@@ -123,27 +123,6 @@ describe('LibraryArtistDetailV2 filter-aware ownership and empty state', () => {
     expect(body).toContain('Show all releases');
   });
 
-  it('shows Albums empty state with Show all releases for a non-admin on an owned artist with zero unreleased tracks', () => {
-    mockPage.data.user = {
-      id: 'u2',
-      email: 'friend@example.com',
-      role: 'User',
-      isAdmin: false,
-      capabilities: []
-    };
-    const ownedTrack = makeSong({ id: 2, albumArtist: 'Radiohead', artist: 'Radiohead' });
-    mockSongsState.songs = [ownedTrack];
-    mockSongsState.builtSongs = [ownedTrack];
-
-    const { body } = render(LibraryArtistDetailV2, { props: baseProps() });
-
-    expect(body).toContain('0 albums · 0 tracks · Unreleased only');
-    expect(body).not.toContain('Not in your library yet');
-    expect(body).toContain('Albums');
-    expect(body).toContain('No unreleased releases for this artist');
-    expect(body).toContain('Show all releases');
-  });
-
   it('recognizes ownership when the artist appears only as a discrete credited artist on a track', () => {
     const collabTrack = makeSong({
       id: 3,

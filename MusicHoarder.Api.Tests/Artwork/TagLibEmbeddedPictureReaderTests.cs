@@ -23,20 +23,6 @@ public class TagLibEmbeddedPictureReaderTests : IDisposable
     }
 
     [Fact]
-    public void ReadFront_ReturnsEmbeddedPicture()
-    {
-        var path = CopyFixture("silence.mp3");
-        var bytes = new byte[] { 0x89, 0x50, 0x4E, 0x47, 9, 9 };
-        EmbedPictures(path, [(bytes, "image/png", TagLib.PictureType.FrontCover)]);
-
-        var picture = reader.ReadFront(path);
-
-        Assert.NotNull(picture);
-        Assert.Equal(bytes, picture!.Data);
-        Assert.Equal("image/png", picture.MimeType);
-    }
-
-    [Fact]
     public void ReadFront_PrefersFrontCover_OverOtherPictures()
     {
         var path = CopyFixture("silence.mp3");

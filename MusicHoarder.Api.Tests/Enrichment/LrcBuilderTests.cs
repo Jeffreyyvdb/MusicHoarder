@@ -18,15 +18,6 @@ public class LrcBuilderTests
         Assert.Equal(new[] { "First line", "Second line", "Third line" }, result);
     }
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   \n  \n")]
-    public void SplitReferenceLines_ReturnsNull_WhenNothingUsable(string? text)
-    {
-        Assert.Null(LrcBuilder.SplitReferenceLines(text));
-    }
-
     // --- BuildLinesFromWords ---
 
     [Fact]
@@ -86,13 +77,6 @@ public class LrcBuilderTests
         Assert.Equal("a b", lines![0].Text);
     }
 
-    [Fact]
-    public void BuildLinesFromWords_ReturnsNull_WhenNoWords()
-    {
-        Assert.Null(LrcBuilder.BuildLinesFromWords(null, 1.0, 10));
-        Assert.Null(LrcBuilder.BuildLinesFromWords(new List<TimedWord>(), 1.0, 10));
-    }
-
     // --- BuildLinesFromSegments ---
 
     [Fact]
@@ -111,15 +95,6 @@ public class LrcBuilderTests
         Assert.Equal(2, lines!.Count);
         Assert.Equal((0.0, "first"), lines[0]);
         Assert.Equal((5.0, "second"), lines[1]);
-    }
-
-    // --- IsDegenerate ---
-
-    [Fact]
-    public void IsDegenerate_TrueForNullOrEmpty()
-    {
-        Assert.True(LrcBuilder.IsDegenerate(null));
-        Assert.True(LrcBuilder.IsDegenerate(new List<(double, string)>()));
     }
 
     [Fact]

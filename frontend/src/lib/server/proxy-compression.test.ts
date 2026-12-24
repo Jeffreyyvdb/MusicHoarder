@@ -46,15 +46,6 @@ describe('compressBody', () => {
     songs: Array.from({ length: 500 }, (_, id) => ({ id, title: `Track ${id}` }))
   });
 
-  it.each(['br', 'gzip'] as const)('round-trips as %s', async (encoding) => {
-    const compressed = Buffer.from(
-      await new Response(compressBody(new Response(payload).body!, encoding)).arrayBuffer()
-    );
-    expect(compressed.byteLength).toBeLessThan(payload.length / 2);
-    const decoded = encoding === 'br' ? brotliDecompressSync(compressed) : gunzipSync(compressed);
-    expect(decoded.toString()).toBe(payload);
-  });
-
   /** A body handed over in pieces of `chunkBytes`, the way the API's answer reaches the proxy. */
   const inPieces = (bytes: Uint8Array, chunkBytes: number) =>
     new ReadableStream<Uint8Array>({

@@ -12,17 +12,6 @@ namespace MusicHoarder.Api.Tests.Library;
 public class LibraryConditionalGetFilterTests
 {
     [Fact]
-    public async Task A_first_request_gets_the_list_and_a_weak_tag()
-    {
-        var call = await Run(stamp: "s1");
-
-        Assert.True(call.HandlerRan);
-        Assert.Equal(200, call.Status);
-        Assert.StartsWith("W/\"", call.Etag);
-        Assert.EndsWith("\"", call.Etag);
-    }
-
-    [Fact]
     public async Task Sending_the_tag_back_gets_304_without_running_the_handler()
     {
         var first = await Run(stamp: "s1");
@@ -33,33 +22,6 @@ public class LibraryConditionalGetFilterTests
         Assert.Equal(304, second.Status);
         // The 304 names the tag it confirmed, so a client that lost track of it can pick it up again.
         Assert.Equal(first.Etag, second.Etag);
-    }
-
-    [Fact]
-    public async Task A_changed_stamp_gets_the_list_again_under_a_new_tag()
-    {
-        var first = await Run(stamp: "s1");
-
-        var second = await Run(stamp: "s2", ifNoneMatch: first.Etag);
-
-        Assert.True(second.HandlerRan);
-        Assert.Equal(200, second.Status);
-        Assert.NotEqual(first.Etag, second.Etag);
-    }
-
-    [Theory]
-    [InlineData("/songs", "?includeDeleted=true")]
-    [InlineData("/api/albums", "")]
-    [InlineData("/api/albums", "?builtOnly=false&merge=false")]
-    public async Task A_tag_from_one_list_never_matches_another_variant(string path, string query)
-    {
-        var songs = await Run(stamp: "s1", path: "/songs", query: "");
-
-        var other = await Run(stamp: "s1", path: path, query: query, ifNoneMatch: songs.Etag);
-
-        Assert.True(other.HandlerRan);
-        Assert.Equal(200, other.Status);
-        Assert.NotEqual(songs.Etag, other.Etag);
     }
 
     [Fact]

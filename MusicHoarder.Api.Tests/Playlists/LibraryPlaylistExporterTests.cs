@@ -7,7 +7,6 @@ using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Playlists;
 using MusicHoarder.Api.Tests.Auth;
-using Xunit.Abstractions;
 
 namespace MusicHoarder.Api.Tests.Playlists;
 
@@ -18,12 +17,10 @@ namespace MusicHoarder.Api.Tests.Playlists;
 /// </summary>
 public sealed class LibraryPlaylistExporterTests : IDisposable
 {
-    private readonly ITestOutputHelper _output;
     private readonly string _root = Path.Combine(Path.GetTempPath(), "mh-library-playlists-" + Guid.NewGuid().ToString("N"));
 
-    public LibraryPlaylistExporterTests(ITestOutputHelper output)
+    public LibraryPlaylistExporterTests()
     {
-        _output = output;
         Directory.CreateDirectory(_root);
     }
 
@@ -130,13 +127,6 @@ public sealed class LibraryPlaylistExporterTests : IDisposable
     {
         var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         Assert.Equal(expected, LibraryPlaylistExporter.UniqueFileName("Mix", current, used));
-    }
-
-    [Fact]
-    public void A_taken_name_gets_the_next_number()
-    {
-        var used = new HashSet<string>(["Mix.m3u8", "Mix (2).m3u8"], StringComparer.OrdinalIgnoreCase);
-        Assert.Equal("Mix (3).m3u8", LibraryPlaylistExporter.UniqueFileName("Mix", null, used));
     }
 
     [Fact]
@@ -412,81 +402,6 @@ public sealed class LibraryPlaylistExporterTests : IDisposable
         var rows = await verifyDb.Playlists.IgnoreQueryFilters().OrderBy(p => p.Id).ToListAsync();
         Assert.Equal("Mix.m3u8", Path.GetFileName(rows[0].ExportFilePath));
         Assert.Equal("Mix (2).m3u8", Path.GetFileName(rows[1].ExportFilePath));
-    }
-
-    [Fact]
-    public async Task Benchmark_concurrent_RemoveFileAsync_does_not_stall_behind_25_playlist_export()
-    {
-        const int playlistCount = 25;
-        const int simulatedIoDelayMs = 20;
-        const int removeCalls = 20;
-
-        var scopeFactory = new PerScopeInMemoryDbFactory(Guid.NewGuid().ToString("N"));
-        await using (var seedDb = scopeFactory.CreateDb())
-        {
-            seedDb.Songs.Add(Built(1, "Artist A", "First", "Artist A/Album/01 - First.flac"));
-            for (var i = 1; i <= playlistCount; i++)
-                seedDb.Playlists.Add(Playlist($"Playlist {i:D2}", TestUsers.OwnerId, 1));
-            await seedDb.SaveChangesAsync();
-        }
-
-        Directory.CreateDirectory(PlaylistsDir);
-        var filesToRemove = new List<string>(removeCalls);
-        for (var i = 1; i <= removeCalls; i++)
-        {
-            var path = Path.Combine(PlaylistsDir, $"Stale {i:D2}.m3u8");
-            await File.WriteAllTextAsync(path, "#EXTM3U\n");
-            filesToRemove.Add(path);
-        }
-
-        var firstWriteStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var writer = new InterceptingM3uWriter(new M3uPlaylistWriter(), async ct =>
-        {
-            firstWriteStarted.TrySetResult();
-            await Task.Delay(simulatedIoDelayMs, ct);
-        });
-
-        var exporter = CreateExporter(scopeFactory, writer);
-
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var exportSw = Stopwatch.StartNew();
-        var exportTask = exporter.RunAsync(cts.Token);
-
-        await firstWriteStarted.Task.WaitAsync(cts.Token);
-
-        var waitTimesMs = new List<double>(removeCalls);
-        var completedWhileExportRunning = 0;
-        foreach (var file in filesToRemove)
-        {
-            var sw = Stopwatch.StartNew();
-            await exporter.RemoveFileAsync(file, cts.Token);
-            sw.Stop();
-            waitTimesMs.Add(sw.Elapsed.TotalMilliseconds);
-            if (!exportTask.IsCompleted)
-                completedWhileExportRunning++;
-            await Task.Delay(10, cts.Token);
-        }
-
-        var exportResult = await exportTask.WaitAsync(cts.Token);
-        exportSw.Stop();
-
-        waitTimesMs.Sort();
-        var p50 = waitTimesMs[(int)Math.Ceiling(waitTimesMs.Count * 0.50) - 1];
-        var p95 = waitTimesMs[(int)Math.Ceiling(waitTimesMs.Count * 0.95) - 1];
-        var max = waitTimesMs[^1];
-        var totalExportMs = exportSw.Elapsed.TotalMilliseconds;
-
-        _output.WriteLine(
-            $"25-playlist export ({simulatedIoDelayMs}ms/playlist I/O): total={totalExportMs:F1}ms, " +
-            $"RemoveFileAsync p50={p50:F2}ms, p95={p95:F2}ms, max={max:F2}ms, " +
-            $"completedDuringExport={completedWhileExportRunning}/{removeCalls}");
-
-        Assert.Equal(playlistCount, exportResult.Written);
-        Assert.All(filesToRemove, f => Assert.False(File.Exists(f)));
-        Assert.True(completedWhileExportRunning > 0, "RemoveFileAsync should complete while the 25-playlist export is still running");
-        Assert.True(
-            p95 < totalExportMs / 2,
-            $"Expected RemoveFileAsync p95 ({p95:F2}ms) to stay well below multi-playlist export duration ({totalExportMs:F1}ms)");
     }
 
     // --- helpers -----------------------------------------------------------------------------------

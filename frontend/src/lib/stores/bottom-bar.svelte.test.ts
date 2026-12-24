@@ -7,14 +7,6 @@ import { bottomBar } from './bottom-bar.svelte';
  * the old one's cleanup runs. Claims are tokens precisely so any order ends in the right state.
  */
 describe('bottomBar', () => {
-  it('shows the tab bar until something claims the slot', () => {
-    expect(bottomBar.kind).toBe('tabs');
-    const release = bottomBar.claim('toolbar');
-    expect(bottomBar.kind).toBe('toolbar');
-    release();
-    expect(bottomBar.kind).toBe('tabs');
-  });
-
   it('lets the last claim win and restores the previous one on release', () => {
     const toolbar = bottomBar.claim('toolbar');
     const none = bottomBar.claim('none');

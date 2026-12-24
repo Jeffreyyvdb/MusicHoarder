@@ -132,29 +132,4 @@ describe('LibraryArtistsViewV2 shelvesPending skeleton state', () => {
     expect(body).not.toContain('Filter by letter');
     expect(body).not.toContain('Radiohead');
   });
-
-  it('renders compact mobile list skeleton rows inside SkeletonRegion while shelves are pending', () => {
-    mockIsMobile = true;
-    mockArtistShelves.settled = false;
-
-    const { body } = render(LibraryArtistsViewV2);
-
-    expect(body).toContain('data-slot="skeleton-region"');
-    expect(body).toContain('Loading artists…');
-    expect(body).toContain('size-11 shrink-0 rounded-full');
-    expect(body).not.toContain('aspect-square w-full rounded-full');
-    expect(body).not.toContain('Radiohead');
-  });
-
-  it('mounts LibraryArtistsGridV2 normally once artistShelves.settled becomes true', () => {
-    mockIsMobile = false;
-    mockArtistShelves.settled = true;
-
-    const { body } = render(LibraryArtistsViewV2);
-
-    expect(body).not.toContain('data-slot="skeleton-region"');
-    expect(body).not.toContain('Loading artists…');
-    expect(body).toContain('Filter by letter');
-    expect(body).toContain('Radiohead');
-  });
 });

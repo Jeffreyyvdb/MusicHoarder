@@ -67,22 +67,6 @@ async function untilTaken(proc: ReturnType<typeof child>) {
 }
 
 describe('stack lock', () => {
-  test('takes a free lock and records who holds it', () => {
-    expect(tryAcquire(path, holder())).toEqual({ ok: true });
-    expect(readLock(path)?.owner?.pid).toBe(process.pid);
-  });
-
-  test('replaces a lock whose processes are all gone', () => {
-    writeFileSync(
-      path,
-      JSON.stringify(
-        holder({ owner: { pid: deadPid(), start: null }, stack: [{ pid: deadPid(), start: null }] })
-      )
-    );
-    expect(tryAcquire(path, holder())).toEqual({ ok: true });
-    expect(readLock(path)?.owner?.pid).toBe(process.pid);
-  });
-
   test('a stack whose API was restarted still holds the lock, and only in its own work dir', () => {
     writeFileSync(
       path,

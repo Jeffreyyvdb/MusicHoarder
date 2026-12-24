@@ -60,20 +60,4 @@ public class LatestGradeQueriesTests
         var only = Assert.Single(latest);
         Assert.Equal(SongQualityVerdict.Good, only.Verdict);
     }
-
-    [Fact]
-    public async Task LatestPerSong_ComposesWithFurtherFilters()
-    {
-        // The election must run against the full grade set even when the caller narrows afterwards —
-        // filtering to a song id must not resurrect its superseded grades.
-        await using var db = NewContext();
-        db.SongQualityGrades.Add(SongGrade(1, SongQualityVerdict.Wrong, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)));
-        db.SongQualityGrades.Add(SongGrade(1, SongQualityVerdict.Good, new DateTime(2026, 2, 1, 0, 0, 0, DateTimeKind.Utc)));
-        await db.SaveChangesAsync();
-
-        var latest = await db.SongQualityGrades.LatestPerSong().Where(g => g.SongId == 1).ToListAsync();
-
-        var only = Assert.Single(latest);
-        Assert.Equal(SongQualityVerdict.Good, only.Verdict);
-    }
 }

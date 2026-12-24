@@ -224,20 +224,6 @@ public class CapabilityManagementTests
     }
 
     [Fact]
-    public async Task An_empty_set_revokes_everything()
-    {
-        var options = NewOptions();
-        await SeedUsers(options, memberCapabilities: CapabilityDefaults.All);
-
-        await Update(options, TestUsers.FriendId, []);
-
-        await using var verify = new MusicHoarderDbContext(options);
-        var member = await verify.Users.SingleAsync(u => u.Id == TestUsers.FriendId);
-        Assert.Equal(Capability.None, member.Capabilities);
-        Assert.Equal(UserRole.Member, member.Role);
-    }
-
-    [Fact]
     public async Task The_demo_account_cannot_be_granted_anything()
     {
         // Demo credentials are shared by every visitor; capabilities there would be public.

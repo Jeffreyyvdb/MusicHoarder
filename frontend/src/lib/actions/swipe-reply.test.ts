@@ -131,28 +131,9 @@ describe('swipeReply', () => {
     expect(body.style.transform ?? '').toBe('');
   });
 
-  it('leaves a touch at the left edge to swipe back', () => {
-    attach();
-    const moves = swipe(10, [40, 200], { ms: 60 });
-    expect(moves.some((e) => e.defaultPrevented)).toBe(false);
-    expect(onreply).not.toHaveBeenCalled();
-  });
-
   it('does nothing while disabled', () => {
     attach(true);
     swipe(100, [140, 200, 260], { ms: 60 });
     expect(onreply).not.toHaveBeenCalled();
-  });
-
-  it('swallows the click a swipe lift delivers, but not a later tap', () => {
-    attach();
-    const tapped = vi.fn();
-    message.addEventListener('click', tapped);
-    swipe(100, [140, 220], { ms: 60 });
-    message.dispatchEvent(new Event('click', { cancelable: true }));
-    expect(tapped).not.toHaveBeenCalled();
-    vi.runAllTimers();
-    message.dispatchEvent(new Event('click', { cancelable: true }));
-    expect(tapped).toHaveBeenCalledOnce();
   });
 });

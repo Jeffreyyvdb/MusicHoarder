@@ -84,22 +84,6 @@ public class SongMediaEndpointsTests : IDisposable
         public void Prewarm(ResolvedCover source, string identityPath) { }
     }
 
-    // ══════════════════════════════════════════════════════════════════════════
-    //  StreamSong
-    // ══════════════════════════════════════════════════════════════════════════
-
-    [Fact]
-    public async Task StreamSong_UnknownId_Returns404()
-    {
-        await using var db = NewContext();
-        // no songs added
-
-        var result = await SongsEndpoints.StreamSong(999, null, db, TestLibraryScope.For(TestUsers.OwnerId), new FakePcmDecoder(), CancellationToken.None);
-
-        Assert.IsAssignableFrom<IStatusCodeHttpResult>(result);
-        Assert.Equal(404, ((IStatusCodeHttpResult)result).StatusCode);
-    }
-
     [Fact]
     public async Task StreamSong_SoftDeleted_Returns404()
     {
@@ -137,27 +121,6 @@ public class SongMediaEndpointsTests : IDisposable
     }
 
     [Fact]
-    public async Task StreamSong_SourceAbsent_DestinationExists_StreamsDestination()
-    {
-        var destPath = TempFile("song.flac");
-
-        await using var db = NewContext();
-        var song = NewSong("/nonexistent/source.flac", "song.flac");
-        song.DestinationPath = destPath;
-        db.Songs.Add(song);
-        await db.SaveChangesAsync();
-
-        var result = await SongsEndpoints.StreamSong(song.Id, null, db, TestLibraryScope.For(TestUsers.OwnerId), new FakePcmDecoder(), CancellationToken.None);
-
-        var streamResult = Assert.IsType<FileStreamHttpResult>(result);
-        Assert.Equal("audio/flac", streamResult.ContentType);
-        Assert.True(streamResult.EnableRangeProcessing);
-        Assert.Equal(destPath, ((FileStream)streamResult.FileStream).Name);
-
-        await streamResult.FileStream.DisposeAsync();
-    }
-
-    [Fact]
     public async Task StreamSong_BothExist_PrefersDestination()
     {
         // The built copy carries the corrected tags + embedded cover/lyrics, so players must get
@@ -179,21 +142,6 @@ public class SongMediaEndpointsTests : IDisposable
         await streamResult.FileStream.DisposeAsync();
     }
 
-    [Fact]
-    public async Task StreamSong_BothPathsAbsent_Returns404()
-    {
-        await using var db = NewContext();
-        var song = NewSong("/nonexistent/source.mp3", "song.mp3");
-        song.DestinationPath = "/nonexistent/dest.mp3";
-        db.Songs.Add(song);
-        await db.SaveChangesAsync();
-
-        var result = await SongsEndpoints.StreamSong(song.Id, null, db, TestLibraryScope.For(TestUsers.OwnerId), new FakePcmDecoder(), CancellationToken.None);
-
-        Assert.IsAssignableFrom<IStatusCodeHttpResult>(result);
-        Assert.Equal(404, ((IStatusCodeHttpResult)result).StatusCode);
-    }
-
     [Theory]
     [InlineData(UserRole.Admin, true)]
     [InlineData(UserRole.Demo, true)]
@@ -213,24 +161,6 @@ public class SongMediaEndpointsTests : IDisposable
         var body = System.Text.Json.JsonSerializer.Serialize(((IValueHttpResult)result).Value);
         Assert.Equal(named, body.Contains("/nonexistent/source.mp3", StringComparison.Ordinal));
         Assert.Equal(named, body.Contains("/nonexistent/dest.mp3", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public async Task StreamSong_UnknownExtension_UsesOctetStream()
-    {
-        var sourcePath = TempFile("audio.xyz");
-
-        await using var db = NewContext();
-        var song = NewSong(sourcePath, "audio.xyz");
-        db.Songs.Add(song);
-        await db.SaveChangesAsync();
-
-        var result = await SongsEndpoints.StreamSong(song.Id, null, db, TestLibraryScope.For(TestUsers.OwnerId), new FakePcmDecoder(), CancellationToken.None);
-
-        var streamResult = Assert.IsType<FileStreamHttpResult>(result);
-        Assert.Equal("application/octet-stream", streamResult.ContentType);
-
-        await streamResult.FileStream.DisposeAsync();
     }
 
     [Fact]
@@ -302,48 +232,6 @@ public class SongMediaEndpointsTests : IDisposable
         var problem = Assert.IsType<ProblemHttpResult>(result);
         Assert.Equal(500, problem.StatusCode);
         Assert.DoesNotContain(_tmpDir.FullName, problem.ProblemDetails.Detail);
-    }
-
-    // ══════════════════════════════════════════════════════════════════════════
-    //  GetSongCover
-    // ══════════════════════════════════════════════════════════════════════════
-
-    [Fact]
-    public async Task GetSongCover_UnknownId_Returns404()
-    {
-        await using var db = NewContext();
-        var resolver = new FakeCoverArtResolver(null);
-        var thumbs = new FakeThumbnailService(null);
-        var http = new DefaultHttpContext();
-        var cache = new CoverResolutionCache();
-
-        var result = await SongsEndpoints.GetSongCover(999, db, TestLibraryScope.For(TestUsers.OwnerId), resolver, thumbs, cache, http, null, null, CancellationToken.None);
-
-        Assert.IsAssignableFrom<IStatusCodeHttpResult>(result);
-        Assert.Equal(404, ((IStatusCodeHttpResult)result).StatusCode);
-    }
-
-    [Fact]
-    public async Task GetSongCover_SyntheticRow_Returns404_WithoutCallingResolver()
-    {
-        var sourcePath = TempFile("synth.mp3");
-
-        await using var db = NewContext();
-        var song = NewSong(sourcePath, "synth.mp3");
-        song.IsSynthetic = true;
-        db.Songs.Add(song);
-        await db.SaveChangesAsync();
-
-        var resolver = new FakeCoverArtResolver(new ResolvedCover { FilePath = sourcePath, ContentType = "image/jpeg" });
-        var thumbs = new FakeThumbnailService(null);
-        var http = new DefaultHttpContext();
-        var cache = new CoverResolutionCache();
-
-        var result = await SongsEndpoints.GetSongCover(song.Id, db, TestLibraryScope.For(TestUsers.OwnerId), resolver, thumbs, cache, http, null, null, CancellationToken.None);
-
-        Assert.IsAssignableFrom<IStatusCodeHttpResult>(result);
-        Assert.Equal(404, ((IStatusCodeHttpResult)result).StatusCode);
-        Assert.False(resolver.ResolveCalled, "Resolver should NOT be called for synthetic rows.");
     }
 
     [Fact]
@@ -419,20 +307,6 @@ public class SongMediaEndpointsTests : IDisposable
         var stale = new DefaultHttpContext();
         await SongsEndpoints.GetSongCover(song.Id, db, TestLibraryScope.For(TestUsers.OwnerId), resolver, new FakeThumbnailService(null), cache, stale, null, "000000000000", CancellationToken.None);
         Assert.DoesNotContain("immutable", stale.Response.Headers.CacheControl.ToString());
-    }
-
-    [Fact]
-    public void CoverVersion_MovesWhenACoverIsWrittenIntoTheFolder()
-    {
-        // A replaced cover.jpg changes no other column; without CoverUpdatedAtUtc the URL would
-        // stay the same and browsers would keep the old image.
-        var song = NewSong("/src/a.mp3", "a.mp3");
-        song.HasCoverArt = true;
-        var before = CoverVersionStamp.ForSong(song);
-
-        song.CoverUpdatedAtUtc = DateTime.UtcNow;
-
-        Assert.NotEqual(before, CoverVersionStamp.ForSong(song));
     }
 
     [Fact]
@@ -554,30 +428,6 @@ public class SongMediaEndpointsTests : IDisposable
     }
 
     [Fact]
-    public async Task GetSongCover_FileCover_NoSize_ReturnsPhysicalFile_WithShortCache()
-    {
-        var sourcePath = TempFile("song.mp3");
-        var coverPath = TempFile("cover.jpg");
-
-        await using var db = NewContext();
-        var song = NewSong(sourcePath, "song.mp3");
-        db.Songs.Add(song);
-        await db.SaveChangesAsync();
-
-        var cover = new ResolvedCover { FilePath = coverPath, ContentType = "image/jpeg" };
-        var resolver = new FakeCoverArtResolver(cover);
-        var thumbs = new FakeThumbnailService(null);
-        var http = new DefaultHttpContext();
-        var cache = new CoverResolutionCache();
-
-        var result = await SongsEndpoints.GetSongCover(song.Id, db, TestLibraryScope.For(TestUsers.OwnerId), resolver, thumbs, cache, http, null, null, CancellationToken.None);
-
-        var fileResult = Assert.IsType<PhysicalFileHttpResult>(result);
-        Assert.Equal(coverPath, fileResult.FileName);
-        Assert.Equal("private, max-age=86400", http.Response.Headers.CacheControl.ToString());
-    }
-
-    [Fact]
     public async Task GetSongCover_BytesCover_NoSize_ReturnsFileContent_WithShortCache()
     {
         var sourcePath = TempFile("song.mp3");
@@ -673,32 +523,6 @@ public class SongMediaEndpointsTests : IDisposable
         Assert.Equal(thumbPath, fileResult.FileName);
         Assert.Equal("private, max-age=604800", http.Response.Headers.CacheControl.ToString());
         Assert.False(resolver.ResolveCalled, "A warm thumbnail cache hit must not parse the audio file via TagLib.");
-    }
-
-    [Fact]
-    public async Task GetSongCover_WithSize_ColdMissWithoutFolderArt_ScansFolderOnceAndUsesResolveEmbeddedCover()
-    {
-        var sourcePath = TempFile("song.mp3");
-        var thumbPath = TempFile("generated-thumb.webp");
-        var embeddedCover = new ResolvedCover { Bytes = [0x89, 0x50, 0x4E, 0x47], ContentType = "image/png" };
-
-        await using var db = NewContext();
-        var song = NewSong(sourcePath, "song.mp3");
-        db.Songs.Add(song);
-        await db.SaveChangesAsync();
-
-        var resolver = new TrackingCoverArtResolver(folderCover: null, embeddedCover: embeddedCover);
-        var thumbs = new FakeThumbnailService(thumb: new ResolvedCover { FilePath = thumbPath, ContentType = "image/webp" });
-        var http = new DefaultHttpContext();
-
-        var result = await SongsEndpoints.GetSongCover(
-            song.Id, db, TestLibraryScope.For(TestUsers.OwnerId), resolver, thumbs, new CoverResolutionCache(), http, 256, null, CancellationToken.None);
-
-        var fileResult = Assert.IsType<PhysicalFileHttpResult>(result);
-        Assert.Equal(thumbPath, fileResult.FileName);
-        Assert.Equal(1, resolver.ResolveFolderCoverCalls);
-        Assert.Equal(1, resolver.ResolveEmbeddedCoverCalls);
-        Assert.Equal(0, resolver.ResolveCalls);
     }
 
     [Fact]

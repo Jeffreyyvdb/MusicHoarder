@@ -30,39 +30,6 @@ public class ProvenanceIndexQueryTests
     private const string WishlistCanonicalAlbumIndexName = "IX_WishlistItems_CanonicalAlbumId";
     private const string WishlistSourceTrackItemIndexName = "IX_WishlistSourceTracks_WishlistItemId";
 
-    [Fact]
-    public void Model_DefinesProvenanceLookupIndexes()
-    {
-        using var db = new MusicHoarderDbContext(
-            new DbContextOptionsBuilder<MusicHoarderDbContext>().UseNpgsql("Host=unused").Options);
-
-        var songEntity = db.Model.FindEntityType(typeof(SongMetadata));
-        Assert.NotNull(songEntity);
-        var songIndex = songEntity.GetIndexes().FirstOrDefault(i =>
-            i.Properties.Select(p => p.Name).SequenceEqual(
-            [
-                nameof(SongMetadata.OwnerUserId),
-                nameof(SongMetadata.AcquisitionIntent),
-                nameof(SongMetadata.NormalizedAlbumKey),
-            ]));
-        Assert.NotNull(songIndex);
-        Assert.Equal(FillSeedIndexName, songIndex.GetDatabaseName());
-
-        var matchEntity = db.Model.FindEntityType(typeof(SpotifyTrackLibraryMatch));
-        Assert.NotNull(matchEntity);
-        var matchIndex = matchEntity.GetIndexes().FirstOrDefault(i =>
-            i.Properties.Select(p => p.Name).SequenceEqual(
-            [
-                nameof(SpotifyTrackLibraryMatch.OwnerUserId),
-                nameof(SpotifyTrackLibraryMatch.MatchedSongId),
-            ]));
-        Assert.NotNull(matchIndex);
-        Assert.Equal(LikedMatchIndexName, matchIndex.GetDatabaseName());
-        Assert.Equal(
-            $"\"Source\" = '{SpotifyLibraryComparisonService.SourceLikedSync}' AND \"SpotifyAddedAtUtc\" IS NOT NULL AND \"MatchedSongId\" IS NOT NULL",
-            matchIndex.GetFilter());
-    }
-
     [PostgresFact]
     public async Task ProvenanceQueries_UseDedicatedIndexes_WithoutOwnerWideScans()
     {

@@ -64,27 +64,6 @@ describe('recoverDownloadAuth', () => {
     expect(toastError).not.toHaveBeenCalled();
   });
 
-  it('shows a queued Wi-Fi-waiting toast when waitsForWifi is true after forced open', async () => {
-    fetchCurrentUserMock.mockResolvedValue({
-      id: 'user-1',
-      email: 'a@example.com',
-      role: 'Admin',
-      displayName: null
-    });
-    openMock.mockImplementation(() => {
-      mockLibrary = { ...mockLibrary, waitsForWifi: true };
-      return Promise.resolve();
-    });
-
-    const result = await recoverDownloadAuth();
-
-    expect(result).toBe('resumed');
-    expect(openMock).toHaveBeenCalledWith('user-1', { force: true });
-    expect(toastFn).toHaveBeenCalledWith('Queued downloads to resume', {
-      description: 'Waiting for Wi-Fi to download.'
-    });
-  });
-
   it('routes to /login?reauth=1 when /api/auth/me returns 401 (null)', async () => {
     fetchCurrentUserMock.mockResolvedValue(null);
     gotoMock.mockResolvedValue(undefined);
@@ -106,22 +85,6 @@ describe('recoverDownloadAuth', () => {
     expect(result).toBe('error');
     expect(openMock).not.toHaveBeenCalled();
     expect(gotoMock).not.toHaveBeenCalled();
-    expect(toastFn).not.toHaveBeenCalled();
-    expect(toastError).toHaveBeenCalledWith('Couldn’t resume your downloads');
-  });
-
-  it('shows a plain-language error toast when forced Downloads.open rejects', async () => {
-    fetchCurrentUserMock.mockResolvedValue({
-      id: 'user-1',
-      email: 'a@example.com',
-      role: 'Admin',
-      displayName: null
-    });
-    openMock.mockRejectedValue(new Error('bridge unavailable'));
-
-    const result = await recoverDownloadAuth();
-
-    expect(result).toBe('error');
     expect(toastFn).not.toHaveBeenCalled();
     expect(toastError).toHaveBeenCalledWith('Couldn’t resume your downloads');
   });

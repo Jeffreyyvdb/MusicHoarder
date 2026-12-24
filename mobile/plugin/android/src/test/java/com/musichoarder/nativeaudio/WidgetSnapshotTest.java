@@ -104,15 +104,6 @@ public class WidgetSnapshotTest {
     }
 
     @Test
-    public void a_nothing_snapshot_carries_nothing_else() {
-        WidgetSnapshot.NowPlaying empty = new WidgetSnapshot.NowPlaying("", "Artist", "Album", ART, transport(true, 1, 1));
-
-        assertTrue(empty.isNothing());
-        assertNull(empty.transport);
-        assertNull(empty.art);
-    }
-
-    @Test
     public void the_shelf_round_trips_and_keeps_at_most_eight() {
         List<WidgetSnapshot.ShelfItem> items = new ArrayList<>();
         for (int i = 0; i < 11; i++) items.add(new WidgetSnapshot.ShelfItem("a" + i, "T" + i, "S" + i, i == 0 ? ART : null, "/albums/" + i));

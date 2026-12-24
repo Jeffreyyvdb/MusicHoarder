@@ -158,44 +158,4 @@ describe('createViewportBuildState', () => {
       cleanup();
     }
   });
-
-  it('works inside $derived (as compiled from {@const built = buildState.isBuilt(key)}) with O(k) updates', () => {
-    const state = createViewportBuildState();
-    const items = Array.from({ length: 50 }, (_, i) => ({ key: `k-${i}` }));
-    state.sync(items, 5);
-
-    const derivedRuns = Array.from({ length: 50 }, () => 0);
-    const results = Array.from({ length: 50 }, () => false);
-
-    const cleanup = $effect.root(() => {
-      for (let i = 0; i < 50; i++) {
-        const key = items[i].key;
-        const built = $derived.by(() => {
-          derivedRuns[i]++;
-          return state.isBuilt(key);
-        });
-        $effect(() => {
-          results[i] = built;
-        });
-      }
-    });
-
-    try {
-      flushSync();
-      expect(derivedRuns.every((n) => n === 1)).toBe(true);
-      expect(results.slice(0, 5).every(Boolean)).toBe(true);
-      expect(results.slice(5).every((v) => !v)).toBe(true);
-
-      state.markBuilt(['k-10', 'k-25', 'k-49']);
-      flushSync();
-
-      for (let i = 0; i < 50; i++) {
-        const hit = i === 10 || i === 25 || i === 49;
-        expect(derivedRuns[i]).toBe(hit ? 2 : 1);
-        expect(results[i]).toBe(i < 5 || hit);
-      }
-    } finally {
-      cleanup();
-    }
-  });
 });

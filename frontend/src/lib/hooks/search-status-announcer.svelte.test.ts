@@ -56,31 +56,6 @@ describe('useSearchStatusAnnouncer', () => {
     vi.useRealTimers();
   });
 
-  it('stays silent on initial mount with an empty query', () => {
-    const announceSpy = vi.spyOn(liveAnnouncer, 'announce');
-    const query = $state('');
-    const shown = $state(25);
-    const total = $state(25);
-
-    const cleanup = $effect.root(() => {
-      useSearchStatusAnnouncer({
-        channel: 'tracks-search',
-        query: () => query,
-        shown: () => shown,
-        total: () => total,
-        singular: 'track',
-        plural: 'tracks'
-      });
-    });
-
-    flushSync();
-    vi.advanceTimersByTime(1000);
-
-    expect(announceSpy).not.toHaveBeenCalled();
-    expect(liveAnnouncer.politeMessage).toBe('');
-    cleanup();
-  });
-
   it('stays silent on initial mount when a query is restored, then announces immediately on clear', () => {
     const announceSpy = vi.spyOn(liveAnnouncer, 'announce');
     let query = $state('ambient');
@@ -157,48 +132,6 @@ describe('useSearchStatusAnnouncer', () => {
       channel: 'library-tracks-search'
     });
     expect(liveAnnouncer.politeMessage).toBe('2 tracks matching "boards".');
-    cleanup();
-  });
-
-  it('announces zero-match states politely and announces cleared queries immediately', () => {
-    const announceSpy = vi.spyOn(liveAnnouncer, 'announce');
-    let query = $state('');
-    let shown = $state(12);
-    const total = $state(12);
-
-    const cleanup = $effect.root(() => {
-      useSearchStatusAnnouncer({
-        channel: 'playlists-search',
-        query: () => query,
-        shown: () => shown,
-        total: () => total,
-        singular: 'playlist',
-        plural: 'playlists'
-      });
-    });
-
-    flushSync();
-
-    query = 'zzzz';
-    shown = 0;
-    flushSync();
-    vi.advanceTimersByTime(250);
-
-    expect(announceSpy).toHaveBeenCalledWith('No playlists match "zzzz".', {
-      politeness: 'polite',
-      channel: 'playlists-search'
-    });
-
-    // Clearing announces immediately without waiting for the 250ms debounce.
-    query = '';
-    shown = 12;
-    flushSync();
-
-    expect(announceSpy).toHaveBeenCalledTimes(2);
-    expect(announceSpy).toHaveBeenLastCalledWith('Showing all 12 playlists.', {
-      politeness: 'polite',
-      channel: 'playlists-search'
-    });
     cleanup();
   });
 

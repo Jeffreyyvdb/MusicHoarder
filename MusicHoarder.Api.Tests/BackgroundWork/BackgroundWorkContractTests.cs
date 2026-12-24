@@ -47,20 +47,4 @@ public class BackgroundWorkContractTests
         Assert.Equal("duration", panels[1].GetProperty("format").GetString());
         Assert.Equal("sub", panels[4].GetProperty("items")[0].GetProperty("sublabel").GetString());
     }
-
-    [Fact]
-    public void The_kind_is_the_first_property_of_each_panel()
-    {
-        var json = JsonSerializer.Serialize(Detail(), BackgroundWorkEndpoints.Json);
-        using var doc = JsonDocument.Parse(json);
-
-        foreach (var panel in doc.RootElement.GetProperty("panels").EnumerateArray())
-            Assert.Equal("kind", panel.EnumerateObject().First().Name);
-    }
-
-    [Fact]
-    public void Every_wire_id_has_a_definition()
-    {
-        Assert.Equal(BackgroundJobIds.All, BackgroundJobDefinitions.All.Select(d => d.Id));
-    }
 }

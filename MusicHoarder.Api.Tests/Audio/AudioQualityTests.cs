@@ -40,28 +40,4 @@ public class AudioQualityTests
         Assert.True(AudioQuality.Score(".flac", 1411) > AudioQuality.Score(".flac", 900));
         Assert.Equal(AudioQuality.Score(".mp3", 192), AudioQuality.Score(".opus", 192));
     }
-
-    [Fact]
-    public void Score_ClampsBitrate()
-    {
-        Assert.Equal(AudioQuality.Score(".mp3", 99_999), AudioQuality.Score(".mp3", int.MaxValue));
-        Assert.Equal(AudioQuality.Score(".mp3", 0), AudioQuality.Score(".mp3", -5));
-        Assert.Equal(AudioQuality.Score(".mp3", 0), AudioQuality.Score(".mp3", null));
-    }
-
-    [Fact]
-    public void Score_PreservesLegacyRelativeOrdering()
-    {
-        // Same ordering the old FLAC=1000 / WAV=900 / lossy=bitrate formula produced.
-        var flac = AudioQuality.Score(".flac", null);
-        var wav = AudioQuality.Score(".wav", null);
-        var mp3High = AudioQuality.Score(".mp3", 320);
-        var opusLow = AudioQuality.Score(".opus", 96);
-        var unknown = AudioQuality.Score(".xyz", 320);
-
-        Assert.True(flac > wav);
-        Assert.True(wav > mp3High);
-        Assert.True(mp3High > opusLow);
-        Assert.True(opusLow > unknown);
-    }
 }

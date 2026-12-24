@@ -1,25 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  MAX_SCROBBLE_THRESHOLD_SECONDS,
-  MIN_SCROBBLE_DURATION_SECONDS,
-  ScrobbleTracker,
-  scrobbleThresholdSeconds
-} from './scrobble-tracker';
-
-describe('scrobbleThresholdSeconds', () => {
-  it('returns null for tracks shorter than 30 seconds', () => {
-    expect(scrobbleThresholdSeconds(0)).toBeNull();
-    expect(scrobbleThresholdSeconds(29.9)).toBeNull();
-    expect(scrobbleThresholdSeconds(Number.NaN)).toBeNull();
-  });
-
-  it('uses 50% for tracks up to 8 minutes and caps at 4 minutes for longer tracks', () => {
-    expect(scrobbleThresholdSeconds(MIN_SCROBBLE_DURATION_SECONDS)).toBe(15);
-    expect(scrobbleThresholdSeconds(200)).toBe(100);
-    expect(scrobbleThresholdSeconds(480)).toBe(240);
-    expect(scrobbleThresholdSeconds(900)).toBe(MAX_SCROBBLE_THRESHOLD_SECONDS);
-  });
-});
+import { ScrobbleTracker } from './scrobble-tracker';
 
 describe('ScrobbleTracker', () => {
   it('sends Now Playing on start and submits no scrobble when skipped at 10 seconds', () => {

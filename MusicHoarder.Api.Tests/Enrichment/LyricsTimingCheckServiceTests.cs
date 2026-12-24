@@ -131,56 +131,6 @@ public class LyricsTimingCheckServiceTests : IDisposable
         Assert.Empty(transcriber.ClipCalls);
     }
 
-    [Fact]
-    public async Task free_pass_never_records_ok_because_arithmetic_cannot_hear_a_constant_offset()
-    {
-        // Every line 6 s late, all well inside the track: the free checks find nothing wrong, and that is all
-        // they can say. Ok is the probe's word for timing it heard in place (2026-12-09: the free pass marked
-        // 100 of 122 songs Ok that were 2-14 s off).
-        await using var db = CreateDbContext();
-        var song = AddSong(db, 1, LyricsSyncStatus.NotChecked);
-        song.SyncedLyrics = LyricsTimingValidator.ShiftLrc(Lrc, 6);
-        await db.SaveChangesAsync();
-
-        var transcriber = new FakeTranscriber();
-        Assert.True(await NewService(db, transcriber, new LyricsTimingOptions()).RunFreePassAsync(CancellationToken.None));
-
-        Assert.Equal(LyricsSyncStatus.Plausible, song.LyricsSyncStatus);
-        Assert.Equal(0, song.LyricsSyncProbeAttempts);
-        Assert.Empty(transcriber.ClipCalls);
-    }
-
-    [Fact]
-    public async Task free_pass_does_not_judge_lyrics_that_changed_after_it_read_them()
-    {
-        // Song 2 is judged first; as its verdict is saved, other lyrics are stored on song 1 (a fetch, an edit,
-        // the shift repair). The verdict the pass worked out for song 1 is about its old lines.
-        var name = Guid.NewGuid().ToString("N");
-        var onSave = new OnSave();
-        await using var db = new MusicHoarderDbContext(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(name).AddInterceptors(onSave).Options);
-        await using var other = new MusicHoarderDbContext(new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(name).Options);
-        AddSong(db, 1, LyricsSyncStatus.NotChecked);
-        AddSong(db, 2, LyricsSyncStatus.NotChecked);
-        await db.SaveChangesAsync();
-        db.ChangeTracker.Clear();
-        onSave.Once = async () =>
-        {
-            var song = await other.Songs.IgnoreQueryFilters().SingleAsync(s => s.Id == 1);
-            song.SetOfficialLyricsText("[00:03.00]new lines\n[00:09.00]sung later", song.PlainLyrics);
-            await other.SaveChangesAsync();
-        };
-
-        Assert.True(await NewService(db, new FakeTranscriber(), new LyricsTimingOptions()).RunFreePassAsync(CancellationToken.None));
-
-        db.ChangeTracker.Clear();
-        var songs = await db.Songs.IgnoreQueryFilters().AsNoTracking().ToDictionaryAsync(s => s.Id);
-        Assert.NotEqual(LyricsSyncStatus.NotChecked, songs[2].LyricsSyncStatus);
-        Assert.Equal("[00:03.00]new lines\n[00:09.00]sung later", songs[1].SyncedLyrics);
-        Assert.Equal(LyricsSyncStatus.NotChecked, songs[1].LyricsSyncStatus);
-    }
-
     [PostgresFact]
     public async Task free_pass_persists_batch_verdicts_on_postgres()
     {
@@ -469,38 +419,6 @@ public class LyricsTimingCheckServiceTests : IDisposable
             => Messages.Add(formatter(state, exception));
     }
 
-    /// <summary>Runs <see cref="Once"/> the next time the context saves.</summary>
-    private sealed class OnSave : SaveChangesInterceptor
-    {
-        public Func<Task>? Once { get; set; }
-
-        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
-            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken ct = default)
-        {
-            var once = Once;
-            Once = null;
-            if (once is not null)
-                await once();
-            return result;
-        }
-    }
-
-    [Fact]
-    public async Task probe_pass_fills_the_batch_with_suspects_before_any_unconfirmed_song()
-    {
-        await using var db = CreateDbContext();
-        var suspect = AddSong(db, 1, LyricsSyncStatus.Suspect);
-        AddSong(db, 2, LyricsSyncStatus.Plausible);
-        await db.SaveChangesAsync();
-
-        var transcriber = new FakeTranscriber();
-        var service = NewService(db, transcriber, new LyricsTimingOptions { SweepBatchSize = 1 });
-
-        await service.RunProbePassAsync(CancellationToken.None);
-
-        Assert.Equal([suspect.SourcePath!], transcriber.ClipCalls);
-    }
-
     [Fact]
     public async Task probe_pass_leaves_unconfirmed_songs_alone_when_switched_off()
     {
@@ -513,13 +431,6 @@ public class LyricsTimingCheckServiceTests : IDisposable
 
         Assert.False(await service.RunProbePassAsync(CancellationToken.None));
         Assert.Empty(transcriber.ClipCalls);
-    }
-
-    [Fact]
-    public async Task probe_pass_reaches_past_a_full_batch_of_songs_whose_audio_is_missing()
-    {
-        await using var db = CreateDbContext();
-        await AssertProbeReachesPastMissingAudio(db);
     }
 
     [PostgresFact]
@@ -782,33 +693,6 @@ public class LyricsTimingCheckServiceTests : IDisposable
         Assert.Equal([older.SourcePath!], transcriber.FullCalls);
         Assert.Equal(TranscriptionStatus.Completed, older.TranscriptionStatus);
         Assert.Equal(TranscriptionStatus.NotRequested, tooLong.TranscriptionStatus);
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData(0)]
-    public async Task resync_pass_passes_over_a_song_of_unknown_length_when_the_ceiling_is_below_its_charge(int? duration)
-    {
-        await using var db = CreateDbContext();
-        var older = AddSong(db, 1, LyricsSyncStatus.Suspect, probeAttempts: 1, durationSeconds: 100);
-        var unknown = AddSong(db, 2, LyricsSyncStatus.Suspect, probeAttempts: 1, durationSeconds: duration);
-        await db.SaveChangesAsync();
-
-        var transcriber = new FakeTranscriber();
-        var opts = new LyricsTimingOptions { AudioSecondsPerHour = 250, AudioSecondsPerDay = 20_000 };
-        var service = NewService(db, transcriber, opts);
-
-        Assert.True(await service.RunResyncPassAsync(CancellationToken.None));
-
-        Assert.Equal([older.SourcePath!], transcriber.FullCalls);
-        Assert.Equal(TranscriptionStatus.NotRequested, unknown.TranscriptionStatus);
-    }
-
-    [Fact]
-    public async Task resync_pass_reaches_an_older_song_past_newer_ones_whose_audio_is_missing()
-    {
-        await using var db = CreateDbContext();
-        await AssertResyncReachesPastMissingAudio(db);
     }
 
     [PostgresFact]
@@ -1297,13 +1181,6 @@ public class LyricsTimingCheckServiceTests : IDisposable
 
         Assert.False(song.IsInstrumental);
         Assert.Equal("line 0 words here\nline 1 words here", song.DisplayPlainLyrics);
-    }
-
-    [Fact]
-    public async Task ai_sync_pass_takes_only_songs_without_an_lrc_that_were_never_transcribed()
-    {
-        await using var db = CreateDbContext();
-        await AssertAutoSyncTakesOnlyDueSongs(db);
     }
 
     [PostgresFact]

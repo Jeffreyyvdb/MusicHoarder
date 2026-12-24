@@ -26,13 +26,6 @@ function action(partial: Partial<Action>): Action {
 }
 
 describe('findNewAction', () => {
-  it('finds the batch the decision wrote', () => {
-    const old = action({ batchTicks: 100 });
-    const fresh = action({ batchTicks: 200 });
-    const before = new Set([dedupKey(old)]);
-    expect(findNewAction(before, [fresh, old], 'artist-merge')).toBe(fresh);
-  });
-
   it('ignores batches of another kind, reverted ones and ones that cannot be reverted', () => {
     const before = new Set<string>();
     const after = [

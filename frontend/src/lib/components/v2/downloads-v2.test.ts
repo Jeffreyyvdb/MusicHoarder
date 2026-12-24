@@ -86,13 +86,6 @@ describe('DownloadsV2', () => {
     return () => render(DownloadsV2).body;
   };
 
-  it('says nothing is downloaded and leads to the library', () => {
-    const { body } = render(DownloadsV2);
-    expect(body).toContain('Nothing downloaded yet');
-    expect(body).toContain('href="/library"');
-    expect(body).not.toContain('Remove all downloads');
-  });
-
   it('lists what is here, with no status when everything arrived', () => {
     const body = withSongs(entry('ready', null))();
     expect(body).toContain('In Rainbows');

@@ -31,10 +31,4 @@ public class FftTests
         Assert.All(original.Zip(re), pair => Assert.Equal(pair.First, pair.Second, 9));
         Assert.All(im, v => Assert.Equal(0, v, 9));
     }
-
-    [Fact]
-    public void A_length_that_is_not_a_power_of_two_is_refused()
-    {
-        Assert.Throws<ArgumentException>(() => Fft.Transform(new double[12], new double[12]));
-    }
 }

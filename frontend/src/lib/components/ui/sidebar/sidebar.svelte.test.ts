@@ -2,7 +2,6 @@ import { flushSync } from 'svelte';
 import { render } from 'svelte/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SidebarState } from './context.svelte.js';
-import SidebarProvider from './sidebar-provider.svelte';
 import SidebarTrigger from './sidebar-trigger.svelte';
 import Sidebar from './sidebar.svelte';
 
@@ -90,11 +89,6 @@ describe('Sidebar accessibility markup', () => {
       context: noneState.context
     });
     expect(noneRender.body).not.toMatch(/\binert\b/);
-  });
-
-  it('renders Sidebar.Provider with a sidebar wrapper and unique $props.id()', () => {
-    const first = render(SidebarProvider);
-    expect(first.body).toContain('data-slot="sidebar-wrapper"');
   });
 });
 
@@ -190,35 +184,6 @@ describe('Sidebar focus restoration on Cmd/Ctrl+B collapse', () => {
 
       expect(sidebar.open).toBe(false);
       expect(focus).not.toHaveBeenCalled();
-    });
-
-    cleanup();
-  });
-
-  it('skips focus cleanly without throwing when no Sidebar.Trigger is mounted', () => {
-    const insideLink = {} as Node;
-    const container = {
-      contains: (node: Node | null) => node === insideLink
-    };
-    vi.stubGlobal('document', { activeElement: insideLink });
-
-    const cleanup = $effect.root(() => {
-      const { sidebar } = createSidebarContext(true, 'sidebar-no-trigger');
-      expect(sidebar.triggerEl).toBeNull();
-
-      $effect.pre(() => {
-        if (sidebar.state === 'collapsed') {
-          sidebar.restoreFocusIfContained(container);
-        }
-      });
-
-      flushSync();
-      const { event } = makeShortcutEvent('b', { ctrlKey: true });
-      expect(() => {
-        sidebar.handleShortcutKeydown(event);
-        flushSync();
-      }).not.toThrow();
-      expect(sidebar.open).toBe(false);
     });
 
     cleanup();

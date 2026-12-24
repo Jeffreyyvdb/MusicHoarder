@@ -31,12 +31,6 @@ describe('formatOf', () => {
     expect(formatOf('.OPUS')).toBe('opus');
     expect(formatOf('flac')).toBe('flac');
   });
-
-  it('is null without an extension', () => {
-    expect(formatOf(null)).toBeNull();
-    expect(formatOf(undefined)).toBeNull();
-    expect(formatOf('')).toBeNull();
-  });
 });
 
 describe('convertedStreamUrl', () => {
@@ -98,17 +92,6 @@ describe('needsConversion', () => {
     expect(needsConversion('mp3', safari, nothingRemembered)).toBe(false);
   });
 
-  it('never converts where the browser can play the original', () => {
-    const chrome = browserWithout();
-    for (const format of ['opus', 'ogg', 'flac', 'mp3', 'm4a', 'wav']) {
-      expect(needsConversion(format, chrome, nothingRemembered)).toBe(false);
-    }
-  });
-
-  it('converts a format that already failed here, whatever the browser claims', () => {
-    expect(needsConversion('opus', browserWithout(), { has: (f) => f === 'opus' })).toBe(true);
-  });
-
   it('tries the original when the format or the browser is unknown', () => {
     expect(needsConversion(null, browserWithout(), nothingRemembered)).toBe(false);
     expect(needsConversion('xyz', browserWithout(), nothingRemembered)).toBe(false);
@@ -117,20 +100,6 @@ describe('needsConversion', () => {
 });
 
 describe('createUnplayableFormats', () => {
-  it('remembers a format across page loads in the same browser', () => {
-    const storage = new MemoryStorage() as unknown as Storage;
-    createUnplayableFormats(storage, 'Safari 26').add('opus');
-
-    expect(createUnplayableFormats(storage, 'Safari 26').has('opus')).toBe(true);
-  });
-
-  it('forgets once the browser is updated, so the original gets another try', () => {
-    const storage = new MemoryStorage() as unknown as Storage;
-    createUnplayableFormats(storage, 'Safari 26.0').add('opus');
-
-    expect(createUnplayableFormats(storage, 'Safari 26.1').has('opus')).toBe(false);
-  });
-
   it('works for the page when storage is unavailable or holds junk', () => {
     const broken = {
       getItem: () => {

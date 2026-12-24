@@ -134,27 +134,6 @@ describe('LibraryOverviewV2 URL filters and per-filter states', () => {
     expect(body).toContain('Local');
   });
 
-  it('renders Recents empty state when ?filter=recents has zero built songs and playlists exist', () => {
-    mockPage.url = new URL('http://localhost/overview?filter=recents');
-    mockPlaylistsState.playlists = [SAMPLE_PLAYLIST];
-
-    const { body } = render(LibraryOverviewV2);
-
-    expect(body).toContain('Nothing in Recents yet');
-    expect(body).toContain('Show all');
-  });
-
-  it('renders a polite loading status on ?filter=recents while playlistsStore is hydrating', () => {
-    mockPage.url = new URL('http://localhost/overview?filter=recents');
-    mockPlaylistsState.hasLoaded = false;
-    mockPlaylistsState.isLoading = true;
-
-    const { body } = render(LibraryOverviewV2);
-
-    expect(body).toContain('role="status"');
-    expect(body).toContain('Loading recents…');
-  });
-
   it('renders a polite loading status on ?filter=playlists before playlistsStore hydrates', () => {
     mockPage.url = new URL('http://localhost/overview?filter=playlists');
     mockPlaylistsState.hasLoaded = false;

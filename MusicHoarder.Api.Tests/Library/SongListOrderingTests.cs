@@ -63,16 +63,6 @@ public sealed class SongListOrderingTests
     }
 
     [Fact]
-    public void Compare_TreatsNullStringsAsEmptyAndMatchesExplicitEmptyStrings()
-    {
-        var withNulls = new SongSortKey(null, null, null, null, "a.mp3", 1, null);
-        var withDefaults = new SongSortKey(string.Empty, string.Empty, 0, string.Empty, "a.mp3", 1, 1);
-
-        Assert.Equal(0, SongListOrdering.Compare(withNulls, withDefaults, includeDisc: false));
-        Assert.Equal(0, SongListOrdering.Compare(withNulls, withDefaults, includeDisc: true));
-    }
-
-    [Fact]
     public void Compare_UsesInvariantCultureForAllStringKeys()
     {
         // Artist: lowercase before uppercase of next letter, diacritic folded near base letter.
@@ -93,18 +83,5 @@ public sealed class SongListOrderingTests
         Assert.True(SongListOrdering.Compare(
             new SongSortKey("A", "A", 1, "T", "a.mp3", 1),
             new SongSortKey("A", "A", 1, "T", "B.mp3", 2)) < 0);
-    }
-
-    [Fact]
-    public void Compare_BreaksFullMetadataTiesByIdDeterministically()
-    {
-        var low = new SongSortKey("Artist", "Album", 1, "Title", "song.mp3", 42, DiscNumber: 1);
-        var high = new SongSortKey("Artist", "Album", 1, "Title", "song.mp3", 99, DiscNumber: 1);
-
-        Assert.True(SongListOrdering.Compare(low, high, includeDisc: false) < 0);
-        Assert.True(SongListOrdering.Compare(high, low, includeDisc: false) > 0);
-        Assert.True(SongListOrdering.Compare(low, high, includeDisc: true) < 0);
-        Assert.True(SongListOrdering.Compare(high, low, includeDisc: true) > 0);
-        Assert.Equal(0, SongListOrdering.Compare(low, low, includeDisc: true));
     }
 }

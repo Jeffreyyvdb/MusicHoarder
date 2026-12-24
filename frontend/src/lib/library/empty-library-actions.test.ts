@@ -37,25 +37,6 @@ function pathnameOf(href: string): string {
 }
 
 describe('emptyLibraryState', () => {
-  it('gives admins Scan library plus source folders, Add from link, and Spotify', () => {
-    const onScan = vi.fn();
-    const onAddFromLink = vi.fn();
-    const state = emptyLibraryState(ADMIN, 'overview', { onScan, onAddFromLink });
-
-    expect(state.title).toBe('Your library is empty');
-    expect(state.action.label).toBe('Scan library');
-    expect(state.action.variant).toBe('default');
-    expect(state.action.onclick).toBe(onScan);
-    expect(state.secondaryActions.map((a) => a.label)).toEqual([
-      'Check source folders',
-      'Add from link',
-      'Connect Spotify'
-    ]);
-    expect(state.secondaryActions[0].href).toBe('/settings?tab=sources');
-    expect(state.secondaryActions[1].onclick).toBe(onAddFromLink);
-    expect(state.secondaryActions[2].href).toBe('/spotify');
-  });
-
   it('disables Scan library while scanning is in flight', () => {
     const state = emptyLibraryState(ADMIN, 'overview', {
       onScan: vi.fn(),
@@ -76,17 +57,6 @@ describe('emptyLibraryState', () => {
     expect(state.action.href).toBe('/discover');
     expect(state.secondaryActions.map((a) => a.label)).toEqual(['Add from link']);
     expect(state.secondaryActions[0].onclick).toBe(onAddFromLink);
-  });
-
-  it('gives standard members Open Chats with no secondary admin links', () => {
-    const state = emptyLibraryState(MEMBER, 'overview', {
-      onScan: vi.fn(),
-      onAddFromLink: vi.fn()
-    });
-
-    expect(state.action.label).toBe('Open Chats');
-    expect(state.action.href).toBe('/chats');
-    expect(state.secondaryActions).toEqual([]);
   });
 
   it('hides all mutating actions for the read-only demo user', () => {

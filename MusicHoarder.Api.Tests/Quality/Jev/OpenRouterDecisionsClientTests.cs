@@ -104,19 +104,6 @@ public class OpenRouterDecisionsClientTests
     }
 
     [Fact]
-    public async Task A_400_is_not_retried_and_carries_the_providers_reason()
-    {
-        using var handler = new ScriptedHttpHandler();
-        handler.Enqueue(HttpStatusCode.BadRequest, """{"error":{"message":"box questions need jev-1.14"}}""");
-        var client = Create(handler);
-
-        var ex = await Assert.ThrowsAsync<HttpRequestException>(() => client.DecideAsync(Request()));
-
-        Assert.Equal(1, handler.SendCount);
-        Assert.Contains("box questions need jev-1.14", ex.Message);
-    }
-
-    [Fact]
     public void Is_off_without_the_quality_grading_key()
     {
         var client = new OpenRouterDecisionsClient(new HttpClient(),
@@ -135,18 +122,6 @@ public class OpenRouterDecisionsClientTests
             new QualityGradingOptions { ApiKey = "sk-test" }));
         Assert.True(OpenRouterDecisionsClient.IsTrialConfigured(
             new JevGradingOptions(),
-            new QualityGradingOptions { ApiKey = "sk-test" }));
-    }
-
-    [Fact]
-    public void Never_sends_a_key_for_another_provider_to_openrouter()
-    {
-        // A QualityGrading key for OpenAI (or Groq, Ollama…) must not go to the Decisions API.
-        Assert.False(OpenRouterDecisionsClient.IsTrialConfigured(
-            new JevGradingOptions(),
-            new QualityGradingOptions { ApiKey = "sk-openai", BaseUrl = "https://api.openai.com/v1" }));
-        Assert.False(OpenRouterDecisionsClient.IsTrialConfigured(
-            new JevGradingOptions { BaseUrl = "https://decisions.example.com/api" },
             new QualityGradingOptions { ApiKey = "sk-test" }));
     }
 

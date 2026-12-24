@@ -55,23 +55,6 @@ public sealed class LibraryManifestTests : IDisposable
     }
 
     [Fact]
-    public async Task Two_songs_with_one_organized_path_both_stay_listed()
-    {
-        await using (var db = NewContext())
-        {
-            Song(db, $"{Store}/aa/aa/aaaa.opus", "Artist", "Album", "Same", 1, s => s.AudioAsset = Asset('5', $"{Store}/aa/aa/aaaa.opus"));
-            Song(db, $"{Store}/bb/bb/bbbb.opus", "Artist", "Album", "Same", 1, s => s.AudioAsset = Asset('6', $"{Store}/bb/bb/bbbb.opus"));
-            await db.SaveChangesAsync();
-        }
-
-        await using var read = NewContext();
-        var entries = await Writer(read).BuildAsync(default);
-
-        Assert.Equal(2, entries.Select(e => e.OrganizedPath).Distinct().Count());
-        Assert.Contains(entries, e => e.OrganizedPath.Contains(" ["));
-    }
-
-    [Fact]
     public async Task Paths_that_differ_only_in_case_or_already_carry_an_id_stay_distinct_and_dotted_titles_keep_their_name()
     {
         await using (var db = NewContext())

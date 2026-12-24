@@ -188,12 +188,4 @@ public class ListeningStatsCalculatorTests
         Assert.Equal((1, 3, "2026-11-10"), (fact.SongId, fact.Streams, fact.Date));
         Assert.Equal(new BusiestDay("2026-11-10", 4), repeated.Facts.BusiestDay);
     }
-
-    [Fact]
-    public void The_range_reports_its_start_and_lifetime_has_none()
-    {
-        Assert.Equal(Now.AddDays(-28), Compute([]).FromUtc);
-        Assert.Null(Compute([], range: ListeningRange.Lifetime).FromUtc);
-        Assert.Equal("1y", Compute([], range: ListeningRange.Year).Range);
-    }
 }

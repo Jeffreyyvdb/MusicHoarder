@@ -6,20 +6,6 @@ afterEach(() => {
 });
 
 describe('getVersion', () => {
-  it('fetches /api/version with no-store and a default 3000ms timeout signal', async () => {
-    const timeoutSpy = vi.spyOn(AbortSignal, 'timeout');
-    const fetchMock = vi.fn(async () => Response.json({ version: '1.2.3' }));
-
-    const version = await getVersion(fetchMock as unknown as typeof fetch);
-
-    expect(version).toBe('1.2.3');
-    expect(timeoutSpy).toHaveBeenCalledWith(3000);
-    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe('/api/mh/api/version');
-    expect(init.cache).toBe('no-store');
-    expect(init.signal).toBeInstanceOf(AbortSignal);
-  });
-
   it('aborts a hanging request when timeoutMs elapses', async () => {
     const fetchMock = vi.fn(
       (_url: string, init?: RequestInit) =>

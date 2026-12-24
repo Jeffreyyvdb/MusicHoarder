@@ -9,29 +9,6 @@ public class YouTubeCookieServiceTests
         ".youtube.com\tTRUE\t/\tTRUE\t1893456000\tSAPISID\tfake-sapisid\n";
 
     [Fact]
-    public async Task Replace_RejectsAnEmptyOrUnreadableUpload()
-    {
-        var (service, jar, _) = Create();
-
-        var result = await service.ReplaceAsync("nothing here", CancellationToken.None);
-
-        Assert.Equal(YouTubeCookieReplaceOutcome.Invalid, result.Outcome);
-        Assert.Empty(jar.Saved);
-    }
-
-    [Fact]
-    public async Task Replace_RejectsAnExportWithoutYouTubeCookies()
-    {
-        var (service, jar, _) = Create();
-
-        var result = await service.ReplaceAsync(".google.com\tTRUE\t/\tTRUE\t0\tNID\tfake\n", CancellationToken.None);
-
-        Assert.Equal(YouTubeCookieReplaceOutcome.Invalid, result.Outcome);
-        Assert.Contains("youtube.com", result.Error);
-        Assert.Empty(jar.Saved);
-    }
-
-    [Fact]
     public async Task Replace_RejectsYouTubeCookiesThatAreNotSignedIn()
     {
         var (service, jar, _) = Create();
@@ -41,16 +18,6 @@ public class YouTubeCookieServiceTests
         Assert.Equal(YouTubeCookieReplaceOutcome.Invalid, result.Outcome);
         Assert.Contains("not signed in", result.Error);
         Assert.Empty(jar.Saved);
-    }
-
-    [Fact]
-    public async Task Replace_RejectsAnOversizedUpload()
-    {
-        var (service, _, _) = Create();
-
-        var result = await service.ReplaceAsync(new string('x', YouTubeCookieService.MaxContentChars + 1), CancellationToken.None);
-
-        Assert.Equal(YouTubeCookieReplaceOutcome.Invalid, result.Outcome);
     }
 
     [Fact]

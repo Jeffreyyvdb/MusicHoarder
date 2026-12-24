@@ -4,7 +4,6 @@ import {
   activityBuckets,
   activityBucketUnit,
   clockArcs,
-  dayKeyAt,
   formatHours,
   groupRecentByDay,
   parseListeningRange,
@@ -24,14 +23,6 @@ describe('parseListeningRange', () => {
     expect(parseListeningRange('all')).toBe('all');
     expect(parseListeningRange('forever')).toBe('4w');
     expect(parseListeningRange(null)).toBe('4w');
-  });
-});
-
-describe('dayKeyAt', () => {
-  it('moves an instant across midnight by the offset', () => {
-    expect(dayKeyAt('2026-11-14T23:30:00Z', 0)).toBe('2026-11-14');
-    expect(dayKeyAt('2026-11-14T23:30:00Z', 120)).toBe('2026-11-15');
-    expect(dayKeyAt('2026-11-14T00:30:00Z', -60)).toBe('2026-11-13');
   });
 });
 

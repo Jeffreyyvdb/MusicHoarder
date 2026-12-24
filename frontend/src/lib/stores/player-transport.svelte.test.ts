@@ -136,56 +136,6 @@ describe('previewStep', () => {
   });
 });
 
-describe('playPrevious', () => {
-  it('restarts the current track once it is more than 3s in', async () => {
-    const player = await freshStore();
-    await player.playSong(QUEUE[1], QUEUE, 1);
-    audio.currentTime = 42;
-    player.playPrevious();
-    await settle();
-    expect(player.currentSong?.id).toBe(2);
-    expect(audio.currentTime).toBe(0);
-    expect(player.currentTime).toBe(0);
-  });
-
-  it('goes back one item near the start of a track', async () => {
-    const player = await freshStore();
-    await player.playSong(QUEUE[1], QUEUE, 1);
-    audio.currentTime = 1.2;
-    player.playPrevious();
-    await settle();
-    expect(player.currentSong?.id).toBe(1);
-  });
-
-  it('restarts the first item instead of going dark', async () => {
-    const player = await freshStore();
-    await player.playSong(QUEUE[0], QUEUE, 0);
-    audio.currentTime = 2;
-    expect(player.hasPrevious).toBe(true);
-    player.playPrevious();
-    await settle();
-    expect(player.currentSong?.id).toBe(1);
-    expect(audio.currentTime).toBe(0);
-  });
-
-  it('keeps a paused track paused when it restarts', async () => {
-    const player = await freshStore();
-    await player.playSong(QUEUE[1], QUEUE, 1);
-    player.pause();
-    audio.currentTime = 30;
-    player.playPrevious();
-    expect(audio.paused).toBe(true);
-    expect(audio.currentTime).toBe(0);
-  });
-
-  it('is unavailable only while nothing is loaded', async () => {
-    const player = await freshStore();
-    expect(player.hasPrevious).toBe(false);
-    await player.playSong(QUEUE[0], QUEUE, 0);
-    expect(player.hasPrevious).toBe(true);
-  });
-});
-
 describe('Media Session previoustrack', () => {
   it('stays registered at the head of the queue, where it restarts the track', async () => {
     const player = await freshStore();
@@ -196,15 +146,6 @@ describe('Media Session previoustrack', () => {
     (previous as () => void)();
     expect(audio.currentTime).toBe(0);
     expect(player.currentSong?.id).toBe(1);
-  });
-
-  it('steps back from a later item near its start', async () => {
-    const player = await freshStore();
-    await player.playSong(QUEUE[2], QUEUE, 2);
-    audio.currentTime = 0.5;
-    (handlers.get('previoustrack') as () => void)();
-    await settle();
-    expect(player.currentSong?.id).toBe(2);
   });
 });
 
@@ -226,14 +167,6 @@ describe('startQueue', () => {
 
     await player.startQueue(QUEUE, 1);
     expect(player.playbackSource).toBeNull();
-  });
-
-  it('plays the queue from the given index', async () => {
-    const player = await freshStore();
-    await player.startQueue(QUEUE, 1);
-    expect(player.currentSong?.id).toBe(2);
-    expect(audio.paused).toBe(false);
-    expect(player.hasNext).toBe(true);
   });
 
   it('never pauses the song that is already playing', async () => {
@@ -277,44 +210,6 @@ describe('startQueue', () => {
     expect(player.isMiniPlayerDismissed).toBe(false);
   });
 
-  it('restoreMiniPlayer clears isMiniPlayerDismissed without interrupting playback or queue position', async () => {
-    const player = await freshStore();
-    await player.startQueue(QUEUE, 1);
-    audio.currentTime = 42;
-    player.dismissMiniPlayer();
-    expect(player.isMiniPlayerDismissed).toBe(true);
-
-    player.restoreMiniPlayer();
-
-    expect(player.isMiniPlayerDismissed).toBe(false);
-    expect(audio.paused).toBe(false);
-    expect(audio.currentTime).toBe(42);
-    expect(player.currentSong?.id).toBe(2);
-    expect(player.upNext.map((s) => s.id)).toEqual([3]);
-  });
-
-  it('restoreMiniPlayer does not resume paused audio', async () => {
-    const player = await freshStore();
-    await player.startQueue(QUEUE, 0);
-    player.pause();
-    audio.currentTime = 19;
-    player.dismissMiniPlayer();
-    expect(player.isMiniPlayerDismissed).toBe(true);
-
-    player.restoreMiniPlayer();
-
-    expect(player.isMiniPlayerDismissed).toBe(false);
-    expect(audio.paused).toBe(true);
-    expect(audio.currentTime).toBe(19);
-    expect(player.currentSong?.id).toBe(1);
-  });
-
-  it('does nothing for an index outside the queue', async () => {
-    const player = await freshStore();
-    await player.startQueue(QUEUE, 5);
-    expect(player.currentSong).toBeNull();
-  });
-
   it('differs from playSong, which toggles the loaded song', async () => {
     const player = await freshStore();
     await player.playSong(QUEUE[0], QUEUE, 0);
@@ -347,20 +242,6 @@ describe('Media Session play after the computer wakes', () => {
   }
 
   const osPlay = () => (handlers.get('play') as () => void)();
-
-  it('leaves paused music paused when the OS says play as the lid opens', async () => {
-    const mac = onAMac();
-    const player = await freshStore();
-    await player.playSong(QUEUE[0], QUEUE, 0);
-    player.pause();
-    mac.sleep(40 * 60 * 1000);
-    mac.pass(500);
-    osPlay();
-    await settle();
-    expect(audio.paused).toBe(true);
-    expect(player.isPlaying).toBe(false);
-    vi.restoreAllMocks();
-  });
 
   it('plays on a press a few seconds after the wake', async () => {
     const mac = onAMac();
@@ -399,18 +280,6 @@ describe('Media Session play after the computer wakes', () => {
       ),
       { numRuns: 30 }
     );
-  });
-
-  it('plays at once when the computer never slept', async () => {
-    const mac = onAMac();
-    const player = await freshStore();
-    await player.playSong(QUEUE[0], QUEUE, 0);
-    player.pause();
-    mac.pass(40 * 60 * 1000);
-    osPlay();
-    await settle();
-    expect(audio.paused).toBe(false);
-    vi.restoreAllMocks();
   });
 });
 

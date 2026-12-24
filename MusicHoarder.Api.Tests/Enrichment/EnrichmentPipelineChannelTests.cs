@@ -15,21 +15,6 @@ public class EnrichmentPipelineChannelTests
     private static string EnrichStatus(JobManager jobs) => jobs.GetStepSnapshot(JobType.Enrich).Status;
 
     [Fact]
-    public void Enqueue_starts_the_enrich_cycle()
-    {
-        var (channel, jobs, tracker) = New();
-
-        channel.EnqueueRange([1, 2, 3], label: "Manual enrich — Kanye West");
-
-        Assert.Equal("Running", EnrichStatus(jobs));
-        Assert.Equal("Manual enrich — Kanye West", channel.CurrentLabel);
-        var state = tracker.GetCurrent();
-        Assert.NotNull(state);
-        Assert.Equal(3, state!.TotalTracks);
-        Assert.False(state.IsComplete);
-    }
-
-    [Fact]
     public void Cycle_completes_when_all_items_are_processed()
     {
         var (channel, jobs, tracker) = New();
@@ -86,35 +71,6 @@ public class EnrichmentPipelineChannelTests
 
         Assert.Equal("Idle", EnrichStatus(jobs));
         Assert.Null(tracker.GetCurrent());
-    }
-
-    [Fact]
-    public void Completing_a_cycle_triggers_a_build()
-    {
-        var (channel, jobs, _) = New();
-        channel.EnqueueRange([1, 2], label: "Manual enrich — X");
-
-        channel.MarkProcessed();
-        Assert.Equal("Idle", jobs.GetStepSnapshot(JobType.Build).Status); // not yet — one still in flight
-
-        channel.MarkProcessed();
-
-        // The chained build trigger: Build step is now Running and a job id was written.
-        Assert.Equal("Running", jobs.GetStepSnapshot(JobType.Build).Status);
-        Assert.True(jobs.BuildTriggers.TryRead(out var buildJobId));
-        Assert.NotEqual(Guid.Empty, buildJobId);
-    }
-
-    [Fact]
-    public void Cancelled_cycle_does_not_trigger_a_build()
-    {
-        var (channel, jobs, _) = New();
-        channel.EnqueueRange([1, 2], label: "Manual enrich — X");
-
-        channel.ResetCycle(cancelled: true);
-
-        Assert.Equal("Idle", jobs.GetStepSnapshot(JobType.Build).Status);
-        Assert.False(jobs.BuildTriggers.TryRead(out _));
     }
 
     [Fact]

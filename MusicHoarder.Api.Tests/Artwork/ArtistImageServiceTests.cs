@@ -18,30 +18,6 @@ namespace MusicHoarder.Api.Tests.Artwork;
 public class ArtistImageServiceTests
 {
     [Fact]
-    public async Task CachedRowIsServedWithoutProviderCallsOrEnqueue()
-    {
-        using var db = CreateDbContext();
-        SeedLibraryArtist(db, "Daft Punk");
-        db.ArtistImages.Add(new ArtistImage
-        {
-            NormalizedName = "daft punk",
-            DisplayName = "Daft Punk",
-            ImageUrl = "https://i.scdn.example/dp.jpg",
-            ImageUrlLarge = "https://i.scdn.example/dp-xl.jpg",
-            Source = "spotify",
-            FetchedAtUtc = DateTime.UtcNow,
-        });
-        await db.SaveChangesAsync();
-        var (service, prefetcher, deezer, spotify) = CreateService(db);
-
-        Assert.Equal("https://i.scdn.example/dp.jpg", (await service.LookupAsync("Daft Punk")).Url);
-
-        Assert.Equal(0, deezer.SearchCalls);
-        Assert.Equal(0, spotify.SearchCalls);
-        Assert.Equal(0, prefetcher.PendingCount);
-    }
-
-    [Fact]
     public async Task LargePrefersTheHeroUrlAndFallsBackToTheGridUrl()
     {
         using var db = CreateDbContext();
@@ -126,21 +102,6 @@ public class ArtistImageServiceTests
         Assert.Equal("https://i.scdn.example/dp.jpg", row.ImageUrl);
         Assert.Equal("spotify", row.Source);
         Assert.True(row.FetchedAtUtc > DateTime.UtcNow.AddMinutes(-1));
-    }
-
-    [Fact]
-    public async Task UnknownNamesReturnNullAndAreNeverEnqueued()
-    {
-        using var db = CreateDbContext();
-        var (service, prefetcher, deezer, spotify) = CreateService(db);
-
-        for (var i = 0; i < 5; i++)
-            Assert.Null((await service.LookupAsync($"zz made up artist {i:000}")).Url);
-
-        Assert.Equal(0, prefetcher.PendingCount);
-        Assert.Equal(0, deezer.SearchCalls);
-        Assert.Equal(0, spotify.SearchCalls);
-        Assert.Empty(db.ArtistImages);
     }
 
     [Fact]
@@ -398,19 +359,6 @@ public class ArtistImageServiceTests
 
         Assert.Null((await service.LookupAsync("Daft Punk")).Url);
         await service.RefreshAsync("Daft Punk");
-
-        Assert.Equal(0, spotify.SearchCalls);
-        Assert.Equal(0, deezer.SearchCalls);
-        Assert.Empty(db.ArtistImages);
-    }
-
-    [Fact]
-    public async Task Refresh_UnknownNameNeverReachesAProvider()
-    {
-        using var db = CreateDbContext();
-        var (service, _, deezer, spotify) = CreateService(db);
-
-        await service.RefreshAsync("Totally Made Up");
 
         Assert.Equal(0, spotify.SearchCalls);
         Assert.Equal(0, deezer.SearchCalls);

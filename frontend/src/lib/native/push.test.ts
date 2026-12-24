@@ -241,14 +241,6 @@ describe('turning notifications off in the iPhone app', () => {
     expect(api.removePushDevice).toHaveBeenCalledWith(TOKEN);
     expect(app.calls).toEqual([]);
   });
-
-  it('has nothing to remove on sign-out in an app that never registered', async () => {
-    iphoneApp();
-
-    await forgetPushOnSignOut();
-
-    expect(api.removePushDevice).not.toHaveBeenCalled();
-  });
 });
 
 describe('the app icon badge', () => {

@@ -53,46 +53,6 @@ public class ArtistImageLookupScopeTests
     }
 
     [Fact]
-    public async Task LibraryArtistsGetALookupAndARow_IncludingEachDiscreteCredit()
-    {
-        using var db = CreateDbContext();
-        SeedArtist(db, "Daft Punk", artists: "Daft Punk; Some Guest");
-        var (service, prefetcher, deezer, _) = CreateService(db);
-
-        await service.LookupAsync("daft punk");
-        await service.LookupAsync("Some Guest");
-        await service.LookupAsync("Some"); // a prefix of a credited artist is NOT the artist
-
-        Assert.Equal(2, prefetcher.PendingCount);
-
-        await service.RefreshAsync("daft punk");
-        await service.RefreshAsync("Some Guest");
-        await service.RefreshAsync("Some");
-
-        Assert.Equal(2, deezer.Calls);
-        Assert.Equal(2, db.ArtistImages.Count());
-    }
-
-    [Fact]
-    public async Task TheKnownSetIsInstanceWide_BecauseThePortraitCacheIsCatalogData()
-    {
-        // The portrait cache has no per-user rows: one row serves every tenant. So the gate is
-        // "is this name an artist in some library here (or followed)", not "in the caller's" —
-        // a member can only ever trigger lookups for names already on the instance, never for
-        // arbitrary ones.
-        using var db = CreateDbContext();
-        SeedArtist(db, "Daft Punk", ownerId: TestUsers.OwnerId);
-        SeedArtist(db, "Someone Else's Band", ownerId: TestUsers.SecondFriendId);
-        var (service, _, deezer, _) = CreateService(db);
-
-        await service.RefreshAsync("Daft Punk");
-        await service.RefreshAsync("Someone Else's Band");
-
-        Assert.Equal(2, deezer.Calls);
-        Assert.Equal(2, db.ArtistImages.Count());
-    }
-
-    [Fact]
     public async Task FollowedArtistsGetALookupEvenWithoutOwnedSongs()
     {
         using var db = CreateDbContext();

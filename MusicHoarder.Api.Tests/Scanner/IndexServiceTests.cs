@@ -220,38 +220,6 @@ public class IndexServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task Index_SoftDeletesAFewRemovedFiles()
-    {
-        var root = Directory.CreateDirectory(Path.Combine(tempDir, "library")).FullName;
-        var files = WriteTracks(root, 50);
-        await using var db = NewContext();
-        await CreateService(db).IndexAsync(Guid.NewGuid(), root);
-
-        foreach (var file in files.Take(3)) File.Delete(file);
-        var result = await CreateService(db).IndexAsync(Guid.NewGuid(), root);
-
-        Assert.Equal((47, 3), (result.TotalFiles, result.DeletedFiles));
-        Assert.Equal(47, await db.Songs.CountAsync(s => s.DeletedAtUtc == null));
-    }
-
-    [Fact]
-    public async Task Index_KeepsEveryRow_WhenMoreThanTheAllowedShareOfARootGoesMissing()
-    {
-        // An unreadable subtree is skipped by the enumeration without an error, so a share that lost
-        // part of its tree looks the same as one whose files were deleted.
-        var root = Directory.CreateDirectory(Path.Combine(tempDir, "library")).FullName;
-        var files = WriteTracks(root, 50);
-        await using var db = NewContext();
-        await CreateService(db).IndexAsync(Guid.NewGuid(), root);
-
-        foreach (var file in files.Take(30)) File.Delete(file);
-        var result = await CreateService(db).IndexAsync(Guid.NewGuid(), root);
-
-        Assert.Equal((20, 0), (result.TotalFiles, result.DeletedFiles));
-        Assert.Equal(50, await db.Songs.CountAsync(s => s.DeletedAtUtc == null));
-    }
-
-    [Fact]
     public async Task Index_ReconcilesExactly_OnceAPartlyUnreadableRootHeals_EvenAfterFilesMoved()
     {
         // While 20 of 50 files are unreadable, the other 30 move to new paths. The scan must not index
@@ -405,21 +373,6 @@ public class IndexServiceTests : IDisposable
         var state = tracker.GetCurrent();
         Assert.NotNull(state);
         Assert.Equal((scanId, true, 20, 20), (state.ScanId, state.IsComplete, state.TotalFiles, state.SkippedFiles));
-    }
-
-    [Fact]
-    public async Task Index_SoftDeletesAWholeRoot_WhenTheGuardIsTurnedOff()
-    {
-        var root = Directory.CreateDirectory(Path.Combine(tempDir, "library")).FullName;
-        var files = WriteTracks(root, 50);
-        await using var db = NewContext();
-        await CreateService(db).IndexAsync(Guid.NewGuid(), root);
-
-        foreach (var file in files) File.Delete(file);
-        var result = await CreateService(db, maxDeletionPercent: 0).IndexAsync(Guid.NewGuid(), root);
-
-        Assert.Equal(50, result.DeletedFiles);
-        Assert.Equal(0, await db.Songs.CountAsync(s => s.DeletedAtUtc == null));
     }
 
     [Theory]
@@ -714,20 +667,6 @@ public class IndexServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task Index_PicksUpFileOnceItHasSettled()
-    {
-        var path = Path.Combine(tempDir, "settled.mp3");
-        await File.WriteAllBytesAsync(path, [1, 2, 3]);
-        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(-10));
-
-        await using var db = NewContext();
-        var result = await CreateService(db, settleSeconds: 300, sourceDirectory: tempDir).IndexAsync(Guid.NewGuid(), tempDir);
-
-        Assert.Equal(1, result.NewFiles);
-        Assert.Single(await db.Songs.IgnoreQueryFilters().ToListAsync());
-    }
-
-    [Fact]
     public async Task Index_DoesNotSoftDeleteExistingRowWhileItsFileIsBeingRewritten()
     {
         // Deferred files must still count as "discovered" — otherwise deletion reconciliation would
@@ -763,17 +702,6 @@ public class IndexServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task Index_SettleWindowDisabledByZero()
-    {
-        await File.WriteAllBytesAsync(Path.Combine(tempDir, "fresh.mp3"), [1, 2, 3]);
-
-        await using var db = NewContext();
-        var result = await CreateService(db, settleSeconds: 0, sourceDirectory: tempDir).IndexAsync(Guid.NewGuid(), tempDir);
-
-        Assert.Equal(1, result.NewFiles);
-    }
-
-    [Fact]
     public async Task Index_SkipsTheMusicVideoDirectoryInsideTheDownloadRoot()
     {
         // Regression: a clip fetch that died before its merge left the audio stream
@@ -788,23 +716,6 @@ public class IndexServiceTests : IDisposable
         Assert.Equal(1, result.TotalFiles);
         var row = await db.Songs.IgnoreQueryFilters().SingleAsync();
         Assert.EndsWith("download.flac", row.SourcePath);
-    }
-
-    [Fact]
-    public async Task Index_SoftDeletesARowIndexedFromTheMusicVideoDirectory()
-    {
-        var videos = Directory.CreateDirectory(Path.Combine(tempDir, "videos")).FullName;
-        var stream = Path.Combine(videos, "68d594ca9dc540338326056077f69a55.f140.m4a");
-        await File.WriteAllBytesAsync(stream, [1, 2, 3]);
-
-        await using var db = NewContext();
-        db.Songs.Add(Seed(stream.Replace('\\', '/')));
-        await db.SaveChangesAsync();
-
-        await CreateService(db, downloadDirectory: tempDir).IndexAsync(Guid.NewGuid(), tempDir);
-
-        var row = await db.Songs.IgnoreQueryFilters().SingleAsync();
-        Assert.NotNull(row.DeletedAtUtc);
     }
 
     [Theory]

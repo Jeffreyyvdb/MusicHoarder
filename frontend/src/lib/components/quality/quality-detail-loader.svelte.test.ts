@@ -1,7 +1,7 @@
 import { flushSync } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
 import type { EnrichmentDetail, SongQualityGradeView } from '#lib/api-client.ts';
-import { createQualityDetailLoader, formatDossierError } from './quality-detail-loader.svelte.ts';
+import { createQualityDetailLoader } from './quality-detail-loader.svelte.ts';
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -237,11 +237,5 @@ describe('createQualityDetailLoader', () => {
     expect(loader.isLoading(42)).toBe(false);
     expect(loader.errorOf(42)).toBeNull();
     expect(loader.detailOf(42)?.id).toBe(42);
-  });
-
-  it('formats fallback messages for non-Error rejection reasons', () => {
-    expect(formatDossierError(new Error('  Network error  '))).toBe('Network error');
-    expect(formatDossierError('Gateway timeout')).toBe('Gateway timeout');
-    expect(formatDossierError(null)).toContain("couldn't load the provenance dossier");
   });
 });

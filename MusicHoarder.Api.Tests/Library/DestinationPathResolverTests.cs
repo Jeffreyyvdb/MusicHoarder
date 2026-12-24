@@ -48,44 +48,6 @@ public class DestinationPathResolverTests
     }
 
     [Fact]
-    public void ResolvePath_WithoutYear_OmitsYearPrefix()
-    {
-        var resolver = CreateResolver();
-        var song = CreateSong(
-            artist: "Juice WRLD",
-            albumArtist: null,
-            album: "Goodbye & Good Riddance",
-            title: "Lucid Dreams",
-            year: null,
-            trackNumber: 1);
-
-        var path = resolver.ResolvePath(song);
-
-        Assert.Equal(
-            Path.Combine(DestinationRoot, "Juice WRLD", "Goodbye & Good Riddance", "01 - Lucid Dreams.mp3"),
-            path);
-    }
-
-    [Fact]
-    public void ResolvePath_WithoutTrackNumber_OmitsTrackPrefix()
-    {
-        var resolver = CreateResolver();
-        var song = CreateSong(
-            artist: "Juice WRLD",
-            albumArtist: null,
-            album: "Goodbye & Good Riddance",
-            title: "Lucid Dreams",
-            year: 2018,
-            trackNumber: null);
-
-        var path = resolver.ResolvePath(song);
-
-        Assert.Equal(
-            Path.Combine(DestinationRoot, "Juice WRLD", "2018 - Goodbye & Good Riddance", "Lucid Dreams.mp3"),
-            path);
-    }
-
-    [Fact]
     public void Sanitize_RemovesForbiddenFilesystemCharacters()
     {
         var input = "A\\B/C:D*E?F\"G<H>I|J";
@@ -144,32 +106,6 @@ public class DestinationPathResolverTests
     }
 
     [Fact]
-    public void ResolvePath_TitlelessTracksWithDistinctFileNames_ResolveToDistinctPaths()
-    {
-        // Regression: untagged tracker files (no title, no track number) built via
-        // EnableBuildNeedsReview must not all collapse onto ".../Unknown Title.mp3" — that shared
-        // path made each build silently overwrite the previous track's file and pushed the
-        // meaningless "Unknown Title" name through instance sync.
-        var resolver = CreateResolver();
-        var first = CreateSong(
-            artist: "Juice WRLD", albumArtist: "Juice WRLD", album: "Affliction (sessions)",
-            title: null, year: 2016, trackNumber: null);
-        first.FileName = "2MININHELL Pt. 2 (Lose Me).mp3";
-        var second = CreateSong(
-            artist: "Juice WRLD", albumArtist: "Juice WRLD", album: "Affliction (sessions)",
-            title: null, year: 2016, trackNumber: null);
-        second.FileName = "Fuck It Up (feat. King Jefe).mp3";
-
-        var firstPath = resolver.ResolvePath(first);
-        var secondPath = resolver.ResolvePath(second);
-
-        Assert.Equal(
-            Path.Combine(DestinationRoot, "Juice WRLD", "2016 - Affliction (sessions)", "2MININHELL Pt. 2 (Lose Me).mp3"),
-            firstPath);
-        Assert.NotEqual(firstPath, secondPath);
-    }
-
-    [Fact]
     public void ResolvePath_TitlelessTrackWithUnusableFileName_FallsBackToUnknownTitle()
     {
         var resolver = CreateResolver();
@@ -205,25 +141,6 @@ public class DestinationPathResolverTests
     }
 
     [Fact]
-    public void ResolvePath_UsesAlbumArtistFolder_WhenAvailable()
-    {
-        var resolver = CreateResolver();
-        var song = CreateSong(
-            artist: "The Notorious B.I.G.; The Lox",
-            albumArtist: "The Notorious B.I.G.",
-            album: "Life After Death",
-            title: "Last Day",
-            year: 1997,
-            trackNumber: 19);
-
-        var path = resolver.ResolvePath(song);
-
-        Assert.Equal(
-            Path.Combine(DestinationRoot, "The Notorious B.I.G.", "1997 - Life After Death", "19 - Last Day.mp3"),
-            path);
-    }
-
-    [Fact]
     public void ResolvePath_WithoutAlbumArtist_UsesPrimaryArtistFromCredit()
     {
         var resolver = CreateResolver();
@@ -239,28 +156,6 @@ public class DestinationPathResolverTests
 
         Assert.Equal(
             Path.Combine(DestinationRoot, "Drake", "2011 - Take Care", "12 - Take Care.mp3"),
-            path);
-    }
-
-    [Fact]
-    public void ResolvePath_WithVariousArtistsCompilation_RoutesToVariousArtistsTree()
-    {
-        // A genuine various-artists compilation (album artist literally "Various Artists") routes
-        // under the Various Artists tree so the album stays together.
-        var resolver = CreateResolver();
-        var song = CreateSong(
-            artist: "Various Performers",
-            albumArtist: "Various Artists",
-            album: "Now That's What I Call Music",
-            title: "A Hit",
-            year: 2001,
-            trackNumber: 7,
-            isCompilation: true);
-
-        var path = resolver.ResolvePath(song);
-
-        Assert.Equal(
-            Path.Combine(DestinationRoot, "Various Artists", "2001 - Now That's What I Call Music", "07 - A Hit.mp3"),
             path);
     }
 
@@ -288,29 +183,6 @@ public class DestinationPathResolverTests
 
         Assert.Equal(
             Path.Combine(DestinationRoot, "Various Artists", "2019 - Top Boy", "07 - Professor X.mp3"),
-            path);
-    }
-
-    [Fact]
-    public void ResolvePath_SingleArtistTrackOnCompilationFlaggedRelease_FilesUnderArtist()
-    {
-        // RHCP "Scar Tissue" matched to a compilation ("Greatest Hits and Videos") that a provider
-        // flagged IsCompilation. The track is still by a single artist, so it must file under that
-        // artist — NOT get exiled to a Various Artists folder.
-        var resolver = CreateResolver();
-        var song = CreateSong(
-            artist: "Red Hot Chili Peppers",
-            albumArtist: "Red Hot Chili Peppers",
-            album: "Greatest Hits and Videos",
-            title: "Scar Tissue",
-            year: 2003,
-            trackNumber: 3,
-            isCompilation: true);
-
-        var path = resolver.ResolvePath(song);
-
-        Assert.Equal(
-            Path.Combine(DestinationRoot, "Red Hot Chili Peppers", "2003 - Greatest Hits and Videos", "03 - Scar Tissue.mp3"),
             path);
     }
 

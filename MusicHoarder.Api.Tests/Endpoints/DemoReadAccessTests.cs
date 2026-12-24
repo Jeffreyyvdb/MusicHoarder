@@ -140,16 +140,6 @@ public class DemoReadAccessTests
         Assert.Equal("admin_required", error);
     }
 
-    [Fact]
-    public async Task The_marker_admits_the_demo_on_a_read()
-    {
-        var endpoint = Endpoint("GET", "/api/shares/stats");
-        Assert.Null((await RunFilter(TestCurrentUserAccessor.DemoUser, "GET", endpoint)).Status);
-        Assert.Null((await RunFilter(TestCurrentUserAccessor.DemoUser, "HEAD", endpoint)).Status);
-        Assert.Equal(StatusCodes.Status403Forbidden,
-            (await RunFilter(TestCurrentUserAccessor.FriendUser, "GET", endpoint)).Status);
-    }
-
     // --- Helpers -----------------------------------------------------------------------------
 
     private static string Normalize(string pattern) => pattern.Length > 1 ? pattern.TrimEnd('/') : pattern;

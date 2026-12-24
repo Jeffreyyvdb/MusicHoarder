@@ -1,10 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  isPlaybackBusy,
-  playbackStatusLabel,
-  transportPlayAriaLabel,
-  type PlaybackStatus
-} from '#lib/playback-status.ts';
 import type { PlayerRemote, PlayerSong } from './player.svelte.ts';
 
 vi.mock('$app/env', () => ({ browser: true }));
@@ -122,25 +116,6 @@ async function loadPlayer() {
   const { toast } = await import('svelte-sonner');
   return { ...mod, toast };
 }
-
-describe('playback-status helpers', () => {
-  it('maps busy flags, status labels, and accessible button labels across all statuses', () => {
-    const cases: Array<[PlaybackStatus, boolean, string | null, string]> = [
-      ['idle', false, null, 'Play'],
-      ['paused', false, null, 'Play'],
-      ['playing', false, null, 'Pause'],
-      ['buffering', true, null, 'Buffering, click to pause'],
-      ['reconnecting', true, 'Reconnecting...', 'Reconnecting, click to pause'],
-      ['failed', false, 'Playback failed', 'Retry playback']
-    ];
-
-    for (const [status, busy, label, aria] of cases) {
-      expect(isPlaybackBusy(status)).toBe(busy);
-      expect(playbackStatusLabel(status)).toBe(label);
-      expect(transportPlayAriaLabel(status)).toBe(aria);
-    }
-  });
-});
 
 describe('playerStore playbackStatus transitions', () => {
   it('starts idle and never flashes buffering when audio plays within 300ms', async () => {

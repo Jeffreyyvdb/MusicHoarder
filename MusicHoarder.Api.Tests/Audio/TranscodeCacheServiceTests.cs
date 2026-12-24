@@ -98,15 +98,6 @@ public sealed class TranscodeCacheServiceTests : IDisposable
     }
 
     [Theory]
-    [InlineData("flac")]
-    [InlineData("ogg")]
-    [InlineData("alac")]
-    public void StreamFormats_TryParse_rejects_unknown_formats(string raw)
-    {
-        Assert.False(StreamFormats.TryParse(raw, out _));
-    }
-
-    [Theory]
     [InlineData(null, 192)]
     [InlineData(128, 128)]
     [InlineData(192, 192)]

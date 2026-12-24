@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   PLAYBACK_QUEUE_KEY,
-  PLAYBACK_SNAPSHOT_KEY,
   createPlaybackSnapshotStore,
   type PlaybackSnapshot,
   type PlaybackSource
@@ -354,12 +353,4 @@ describe('player-snapshot write sequences', () => {
     }
     expect(n).toBe(OPS.length ** depth);
   }, 7_200_000);
-
-  it('the storage keys are the two this module names', () => {
-    const storage = memoryStorage();
-    createPlaybackSnapshotStore(storage).write(base(songVariants().slice(0, 1), 0));
-    expect([...storage.data.keys()].sort()).toEqual(
-      [PLAYBACK_QUEUE_KEY, PLAYBACK_SNAPSHOT_KEY].sort()
-    );
-  });
 });

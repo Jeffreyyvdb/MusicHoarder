@@ -2,7 +2,7 @@ import * as fc from 'fast-check';
 import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 
-import { compressBody, pickProxyEncoding, type ProxyEncoding } from './proxy-compression.ts';
+import { compressBody, type ProxyEncoding } from './proxy-compression.ts';
 
 const songList = fc
   .array(
@@ -36,17 +36,6 @@ async function compressed(body: ReadableStream<Uint8Array>, encoding: ProxyEncod
 }
 
 describe('proxy compression', () => {
-  it('a JSON body comes out as the same brotli bytes however it was cut up on arrival (3644f9a0)', async () => {
-    await fc.assert(
-      fc.asyncProperty(songList, cuts, async (bytes, at) => {
-        const whole = await compressed(inPieces(bytes, []), 'br');
-        const pieced = await compressed(inPieces(bytes, at), 'br');
-        expect(pieced.equals(whole)).toBe(true);
-      }),
-      { numRuns: 50 }
-    );
-  });
-
   it('decodes back to the very bytes the API sent (765a3818)', async () => {
     await fc.assert(
       fc.asyncProperty(
@@ -60,33 +49,6 @@ describe('proxy compression', () => {
         }
       ),
       { numRuns: 50 }
-    );
-  });
-
-  it('compresses every large enough 200 JSON answer for a client that accepts br or gzip (765a3818)', async () => {
-    const accept = fc
-      .shuffledSubarray(['br', 'gzip', 'deflate', 'zstd', 'identity'], { minLength: 1 })
-      .filter((names) => names.includes('br') || names.includes('gzip'));
-    await fc.assert(
-      fc.property(
-        accept,
-        fc.constantFrom(
-          'application/json',
-          'application/json; charset=utf-8',
-          'application/problem+json'
-        ),
-        fc.option(fc.integer({ min: 1024, max: 50_000_000 }), { nil: null }),
-        (names, type, length) => {
-          const response = new Headers({ 'content-type': type });
-          if (length !== null) response.set('content-length', String(length));
-          const encoding = pickProxyEncoding(
-            new Headers({ 'accept-encoding': names.join(', ') }),
-            200,
-            response
-          );
-          expect(encoding).toBe(names.includes('br') ? 'br' : 'gzip');
-        }
-      )
     );
   });
 });

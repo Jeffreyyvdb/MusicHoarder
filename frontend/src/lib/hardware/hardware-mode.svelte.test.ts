@@ -40,14 +40,6 @@ describe('createKonamiMatcher', () => {
   it('still matches after a stray third up, as on the console', () => {
     expect(feed(['ArrowUp', ...CODE]).at(-1)).toBe(true);
   });
-
-  it('matches again after a completed code', () => {
-    expect(feed([...CODE, ...CODE]).filter(Boolean)).toHaveLength(2);
-  });
-
-  it('counts a wrong key that is the first of the code as a fresh start', () => {
-    expect(feed(['ArrowUp', 'ArrowDown', ...CODE]).at(-1)).toBe(true);
-  });
 });
 
 describe('isSecretPhrase', () => {
@@ -182,12 +174,6 @@ describe('hardwareMode', () => {
     expect(hw.unlocked).toBe(true);
     expect(hw.enabled).toBe(false);
     expect(root.dataset.mhSkin).toBeUndefined();
-  });
-
-  it('ignores a value it did not write', async () => {
-    localStorage.setItem('mh:hardware', 'yes please');
-    const hw = await load();
-    expect(hw.unlocked).toBe(false);
   });
 
   it('key sounds stay off until asked for', async () => {

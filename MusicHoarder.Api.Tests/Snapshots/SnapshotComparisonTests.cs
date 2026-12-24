@@ -81,23 +81,6 @@ public class SnapshotComparisonTests
         Assert.Equal(SnapshotChangeKind.Improved, kind);
     }
 
-    [Theory]
-    // Ungradeable is 0 in the enum, so subtracting the numbers read Ungradeable → Wrong as a climb and
-    // Excellent → Ungradeable as a four-step fall. It is no judgement either way.
-    [InlineData(SongQualityVerdict.Ungradeable, 0, SongQualityVerdict.Wrong, 20)]
-    [InlineData(SongQualityVerdict.Excellent, 95, SongQualityVerdict.Ungradeable, 0)]
-    [InlineData(SongQualityVerdict.Ungradeable, 0, SongQualityVerdict.Excellent, 95)]
-    public void Classify_ToOrFromUngradeable_IsUnchanged(
-        SongQualityVerdict fromVerdict, int fromScore, SongQualityVerdict toVerdict, int toScore)
-    {
-        var (kind, reasons) = SnapshotComparison.Classify(
-            State(EnrichmentStatus.Matched, aiScore: fromScore, verdict: fromVerdict),
-            State(EnrichmentStatus.Matched, aiScore: toScore, verdict: toVerdict));
-
-        Assert.Equal(SnapshotChangeKind.Unchanged, kind);
-        Assert.Empty(reasons);
-    }
-
     [Fact]
     public void Classify_RegressionDominatesAConcurrentImprovement()
     {

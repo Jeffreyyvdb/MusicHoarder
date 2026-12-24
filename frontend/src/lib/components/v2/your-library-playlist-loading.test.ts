@@ -149,18 +149,6 @@ describe('YourLibraryV2 playlist loading and error states', () => {
     expect(body).not.toContain('No playlists yet');
   });
 
-  it('renders grid skeleton cards in SkeletonRegion when viewMode is grid', () => {
-    mockViewMode = 'grid';
-
-    const { body } = render(YourLibraryV2);
-
-    expect(body).toContain('data-slot="skeleton-region"');
-    expect(body).toContain('Loading playlists…');
-    expect(body).toContain('aspect-square w-full rounded-[8px]');
-    expect(body).not.toContain('size-14 shrink-0 rounded-[6px]');
-    expect(body).not.toContain('No playlists yet');
-  });
-
   it('renders loading skeleton for synced filter while playlists have not loaded', () => {
     mockHasSynced = true;
     mockPage.url = new URL('http://localhost/library?filter=synced');

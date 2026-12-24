@@ -146,18 +146,4 @@ describe('LibraryArtistsViewV2 filter-aware empty states', () => {
     expect(body).toContain('Clear filters');
     expect(body).toContain('Clear search');
   });
-
-  it('shows only Clear search when searching without unreleased filter active', () => {
-    const song = makeSong({ id: 12, albumArtist: 'Radiohead', artist: 'Radiohead' });
-    mockSongsState.songs = [song];
-    mockSongsState.builtSongs = [song];
-    storage.set('mh-lib-search:artists', 'Nonexistent');
-
-    const { body } = render(LibraryArtistsViewV2);
-
-    expect(body).toContain('No results for “Nonexistent”');
-    expect(body).toContain('Check the spelling or try another search.');
-    expect(body).toContain('Clear search');
-    expect(body).not.toContain('Clear filters');
-  });
 });

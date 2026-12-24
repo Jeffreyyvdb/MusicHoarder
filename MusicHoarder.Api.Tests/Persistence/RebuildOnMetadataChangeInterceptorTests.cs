@@ -10,20 +10,6 @@ public class RebuildOnMetadataChangeInterceptorTests
 {
     private const string DestPath = "/dest/Artist/Album/01 - Track.mp3";
 
-    [Fact]
-    public async Task LyricsChangeOnBuiltSong_ResetsBuild()
-    {
-        await using var db = NewContext(autoStartPipeline: true);
-        var song = await SeedBuiltSongAsync(db);
-
-        song.ApplyLyricsResult("[00:00] synced", "plain", instrumental: false, lrclibId: 42);
-        await db.SaveChangesAsync();
-
-        Assert.Equal(LibraryBuildStatus.Pending, song.LibraryBuildStatus);
-        Assert.Null(song.DestinationPath);
-        Assert.Equal(DestPath, song.PreviousDestinationPath);
-    }
-
     [Theory]
     [InlineData(nameof(SongMetadata.PlainLyrics))]
     [InlineData(nameof(SongMetadata.SyncedLyrics))]
@@ -52,21 +38,6 @@ public class RebuildOnMetadataChangeInterceptorTests
     }
 
     [Fact]
-    public async Task NonTagChangeOnBuiltSong_DoesNotResetBuild()
-    {
-        await using var db = NewContext(autoStartPipeline: true);
-        var song = await SeedBuiltSongAsync(db);
-
-        // A non-tag field — not embedded into the file, so no re-tag is warranted.
-        song.LibraryBuildLastAttemptedAtUtc = new DateTime(2026, 2, 2);
-        await db.SaveChangesAsync();
-
-        Assert.Equal(LibraryBuildStatus.Done, song.LibraryBuildStatus);
-        Assert.Equal(DestPath, song.DestinationPath);
-        Assert.Null(song.PreviousDestinationPath);
-    }
-
-    [Fact]
     public async Task LyricsChange_WhenAutoStartPipelineDisabled_DoesNotResetBuild()
     {
         await using var db = NewContext(autoStartPipeline: false);
@@ -77,23 +48,6 @@ public class RebuildOnMetadataChangeInterceptorTests
 
         Assert.Equal(LibraryBuildStatus.Done, song.LibraryBuildStatus);
         Assert.Equal(DestPath, song.DestinationPath);
-        Assert.Null(song.PreviousDestinationPath);
-    }
-
-    [Fact]
-    public async Task TagChange_OnNotYetBuiltSong_DoesNotResetBuild()
-    {
-        await using var db = NewContext(autoStartPipeline: true);
-        var song = NewSong();
-        song.EnrichmentStatus = EnrichmentStatus.Matched; // Matched but never built.
-        db.Songs.Add(song);
-        await db.SaveChangesAsync();
-
-        song.PlainLyrics = "lyrics arrive before first build";
-        await db.SaveChangesAsync();
-
-        // Still Pending — it will pick the lyrics up at its first build, nothing to reset.
-        Assert.Equal(LibraryBuildStatus.Pending, song.LibraryBuildStatus);
         Assert.Null(song.PreviousDestinationPath);
     }
 

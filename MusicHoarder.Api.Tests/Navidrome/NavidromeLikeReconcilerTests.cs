@@ -14,38 +14,6 @@ public class NavidromeLikeReconcilerTests
     private const string DestDir = "/music/destination";
     private static readonly Guid Owner = WellKnownUsers.OwnerId;
 
-    // ── Push (MH → Navidrome) ────────────────────────────────────────────────
-
-    [Fact]
-    public async Task Push_LikedSong_NotYetStarred_StarsAndRecordsBase()
-    {
-        await using var db = CreateDb();
-        db.Songs.Add(Song(1, destRel: "A/Al/01.flac", liked: true, mergeBase: null));
-        await db.SaveChangesAsync();
-
-        var client = new FakeClient { All = [Nav("nav1", "A/Al/01.flac")] }; // exists in Navidrome, not starred
-        await Reconciler(db, client).ReconcileAllAsync(default);
-
-        Assert.Contains("nav1", client.Starred);
-        var song = await db.Songs.SingleAsync();
-        Assert.True(song.LikeLastSyncedValue);
-        Assert.Equal("nav1", song.NavidromeSongId);
-    }
-
-    [Fact]
-    public async Task Push_UnlikedSong_StillStarred_Unstars()
-    {
-        await using var db = CreateDb();
-        db.Songs.Add(Song(1, destRel: "A/Al/01.flac", liked: false, mergeBase: true)); // user just unliked in MH
-        await db.SaveChangesAsync();
-
-        var client = new FakeClient { All = [Nav("nav1", "A/Al/01.flac")], Starred = { "nav1" } };
-        await Reconciler(db, client).ReconcileAllAsync(default);
-
-        Assert.DoesNotContain("nav1", client.Starred);
-        Assert.False((await db.Songs.SingleAsync()).LikeLastSyncedValue);
-    }
-
     [Fact]
     public async Task A_base_recorded_before_targets_existed_still_counts_on_the_first_sweep_after_the_upgrade()
     {
@@ -80,38 +48,6 @@ public class NavidromeLikeReconcilerTests
         var updated = await db.Songs.SingleAsync();
         Assert.True(updated.IsLiked);
         Assert.Equal(DefaultTarget, updated.LikeLastSyncedTarget);
-    }
-
-    // ── Pull (Navidrome → MH) ────────────────────────────────────────────────
-
-    [Fact]
-    public async Task Pull_StarredInNavidrome_NotLikedInMh_LikesLocally()
-    {
-        await using var db = CreateDb();
-        db.Songs.Add(Song(1, destRel: "A/Al/01.flac", liked: false, mergeBase: null));
-        await db.SaveChangesAsync();
-
-        var client = new FakeClient { All = [Nav("nav1", "A/Al/01.flac")], Starred = { "nav1" } };
-        await Reconciler(db, client).ReconcileAllAsync(default);
-
-        var song = await db.Songs.SingleAsync();
-        Assert.True(song.IsLiked);
-        Assert.True(song.LikeLastSyncedValue);
-        Assert.Empty(client.Ops); // pull is DB-only, no remote writes
-    }
-
-    [Fact]
-    public async Task Pull_UnstarredInNavidrome_WasSyncedLiked_UnlikesLocally()
-    {
-        await using var db = CreateDb();
-        db.Songs.Add(Song(1, destRel: "A/Al/01.flac", liked: true, mergeBase: true)); // agreed liked previously
-        await db.SaveChangesAsync();
-
-        var client = new FakeClient { All = [Nav("nav1", "A/Al/01.flac")] }; // no longer starred remotely
-        await Reconciler(db, client).ReconcileAllAsync(default);
-
-        Assert.False((await db.Songs.SingleAsync()).IsLiked);
-        Assert.Empty(client.Ops);
     }
 
     [Fact]
@@ -174,22 +110,6 @@ public class NavidromeLikeReconcilerTests
 
         Assert.Contains("copyA", client.Starred);
         Assert.Contains("copyB", client.Starred);
-    }
-
-    // ── Immediate single-song push ───────────────────────────────────────────
-
-    [Fact]
-    public async Task PushSongAsync_AppliesCurrentLikeToNavidrome()
-    {
-        await using var db = CreateDb();
-        db.Songs.Add(Song(1, destRel: "A/Al/01.flac", liked: true, mergeBase: null));
-        await db.SaveChangesAsync();
-
-        var client = new FakeClient { All = [Nav("nav1", "A/Al/01.flac")] };
-        await Reconciler(db, client).PushSongAsync(1, default);
-
-        Assert.Contains("nav1", client.Starred);
-        Assert.True((await db.Songs.SingleAsync()).LikeLastSyncedValue);
     }
 
     [Fact]

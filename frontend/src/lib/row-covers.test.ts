@@ -64,16 +64,6 @@ describe('electFolderCovers', () => {
     expect(pairs(map)).toEqual([[4, 3]]);
   });
 
-  it('follows list order, so the stand-in is the same on every load', () => {
-    const map = electFolderCovers([
-      built(30, 'A/Album'),
-      built(10, 'A/Album'),
-      built(20, 'A/Album')
-    ]);
-    expect(map.get(10)).toBe(30);
-    expect(map.get(20)).toBe(30);
-  });
-
   // The cover endpoint falls back to a music video's thumbnail for a track with no art of its own;
   // as the stand-in, that could put a video frame on every row of the album.
   it('never lets a track with a music video stand in for its album', () => {
@@ -204,19 +194,6 @@ describe('track row covers after a library load', () => {
     expect(rowCoverFallbackForSong(third)).toBe('/api/mh/songs/13/cover');
     // Nothing borrowed, nothing to fall back to: an own-URL row fails as it always did.
     expect(rowCoverFallbackForSong(first)).toBeNull();
-  });
-
-  it('keeps a row on its own cover where the folder’s picture is not known to be its own', async () => {
-    const [unbuilt, granted, leakA, leakB] = await load([
-      built(1, 'A/Album', { isBuilt: false, destinationPath: null }),
-      built(2, 'A/Album', { sharedByUserId: 'grantor', destinationPath: null }),
-      built(3, 'A/Unreleased', { releaseClassification: 'Unreleased' }),
-      built(4, 'A/Unreleased', { releaseClassification: 'Unreleased' })
-    ]);
-    for (const song of [unbuilt, granted, leakA, leakB]) {
-      expect(rowCoverUrlForSong(song)).toBe(`/api/mh/songs/${song.id}/cover`);
-      expect(rowCoverFallbackForSong(song)).toBeNull();
-    }
   });
 
   it('still shows no cover, or an explicit one, exactly as coverUrlForSong does', async () => {

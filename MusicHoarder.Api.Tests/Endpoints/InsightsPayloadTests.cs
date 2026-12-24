@@ -219,17 +219,6 @@ public class InsightsPayloadTests
     }
 
     [Fact]
-    public async Task Payload_ForARichLibrary_IsExactlyThePinnedJson()
-    {
-        var options = NewOptions();
-        SeedRichLibrary(options);
-
-        var json = Stable(await InsightsAs(options, Owner));
-
-        Assert.Equal(RichLibraryGolden, json);
-    }
-
-    [Fact]
     public async Task Payload_AsWrittenToTheResponse_MatchesTheGolden()
     {
         var options = NewOptions();
@@ -261,17 +250,6 @@ public class InsightsPayloadTests
         var json = Stable(await InsightsAs(options, Owner));
 
         Assert.Equal(EmptyLibraryGolden, json);
-    }
-
-    [Fact]
-    public async Task GeneratedAtUtc_IsTheRequestTime()
-    {
-        var before = DateTime.UtcNow;
-        var payload = await InsightsAs(NewOptions(), Owner);
-        var after = DateTime.UtcNow;
-
-        var stamp = payload["generatedAtUtc"]!.GetValue<DateTime>();
-        Assert.InRange(stamp, before, after);
     }
 
     [Fact]

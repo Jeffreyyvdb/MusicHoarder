@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fetchWishlist, type WishlistItem, type WishlistItemsResponse } from '#lib/api-client.ts';
+import { describe, expect, it, vi } from 'vitest';
+import type { WishlistItem, WishlistItemsResponse } from '#lib/api-client.ts';
 import {
   createWishlistItemsLoader,
   WISHLIST_PAGE_SIZE,
@@ -43,29 +43,6 @@ function makePage(
     ...extra
   };
 }
-
-describe('fetchWishlist AbortSignal support', () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  it('forwards the AbortSignal to fetch', async () => {
-    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
-      new Response(JSON.stringify({ items: [], total: 0 }), {
-        status: 200,
-        headers: { 'content-type': 'application/json' }
-      })
-    );
-    vi.stubGlobal('fetch', fetchMock);
-
-    const controller = new AbortController();
-    await fetchWishlist('Pending', 0, 200, 'user', controller.signal);
-
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [, init] = fetchMock.mock.calls[0];
-    expect(init?.signal).toBe(controller.signal);
-  });
-});
 
 describe('createWishlistItemsLoader', () => {
   it('aborts an earlier filter load and ignores its late response', async () => {

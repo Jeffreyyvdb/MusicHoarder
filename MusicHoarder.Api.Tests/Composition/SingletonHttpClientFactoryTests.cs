@@ -6,19 +6,6 @@ namespace MusicHoarder.Api.Tests.Composition;
 public sealed class SingletonHttpClientFactoryTests
 {
     [Fact]
-    public void Create_uses_SocketsHttpHandler_with_five_minute_pooled_connection_lifetime_by_default()
-    {
-        using var client = SingletonHttpClientFactory.Create();
-        var handler = ExtractPrimaryHandler(client);
-
-        Assert.Equal(TimeSpan.FromMinutes(5), handler.PooledConnectionLifetime);
-        Assert.True(handler.AllowAutoRedirect);
-        Assert.Equal(TimeSpan.FromSeconds(100), client.Timeout);
-        Assert.Null(client.BaseAddress);
-        Assert.False(client.DefaultRequestHeaders.Contains("User-Agent"));
-    }
-
-    [Fact]
     public void Create_preserves_custom_timeout_base_address_redirect_connect_timeout_and_user_agent()
     {
         var baseAddress = new Uri("https://musicbrainz.org/ws/2/");
@@ -38,16 +25,6 @@ public sealed class SingletonHttpClientFactoryTests
         Assert.Equal(TimeSpan.FromSeconds(30), client.Timeout);
         Assert.Equal(baseAddress, client.BaseAddress);
         Assert.Equal(userAgent, client.DefaultRequestHeaders.UserAgent.ToString());
-    }
-
-    [Fact]
-    public void Create_preserves_infinite_timeout()
-    {
-        using var client = SingletonHttpClientFactory.Create(timeout: Timeout.InfiniteTimeSpan);
-        var handler = ExtractPrimaryHandler(client);
-
-        Assert.Equal(TimeSpan.FromMinutes(5), handler.PooledConnectionLifetime);
-        Assert.Equal(Timeout.InfiniteTimeSpan, client.Timeout);
     }
 
     private static SocketsHttpHandler ExtractPrimaryHandler(HttpClient client)

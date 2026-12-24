@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { flushSync, tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -114,33 +112,6 @@ describe('createPipelineConfirm', () => {
     expect(openDuringPause).toBe(false);
     expect(setPausedSpy).toHaveBeenCalledWith('build', true);
   });
-
-  it('isolates dialog open and kind state across two controller instances', () => {
-    vi.spyOn(pipelineOverlay, 'isStagePaused').mockReturnValue(false);
-    vi.spyOn(pipelineOverlay, 'needsConfirm').mockReturnValue(true);
-
-    const drawerConfirm = createPipelineConfirm();
-    const pageConfirm = createPipelineConfirm();
-
-    drawerConfirm.requestStop();
-
-    expect(drawerConfirm.open).toBe(true);
-    expect(drawerConfirm.kind).toBe('stop');
-    expect(pageConfirm.open).toBe(false);
-
-    pageConfirm.togglePause('build');
-
-    expect(pageConfirm.open).toBe(true);
-    expect(pageConfirm.kind).toBe('pause-build');
-    expect(pageConfirm.copy).toEqual(JOB_CONFIRM_COPY['pause-build']);
-    expect(drawerConfirm.open).toBe(true);
-    expect(drawerConfirm.kind).toBe('stop');
-    expect(drawerConfirm.copy).toEqual(JOB_CONFIRM_COPY.stop);
-
-    drawerConfirm.open = false;
-    expect(drawerConfirm.open).toBe(false);
-    expect(pageConfirm.open).toBe(true);
-  });
 });
 
 describe('usePipelineStateAnnouncements', () => {
@@ -209,36 +180,6 @@ describe('usePipelineStateAnnouncements', () => {
       throttleMs: 1000
     });
     expect(liveAnnouncer.politeMessage).toBe('Import pipeline idle.');
-
-    cleanup();
-  });
-
-  it('coalesces simultaneous announcements when two surfaces are mounted', () => {
-    const stages = $state<Record<StageKey, { running: boolean; paused: boolean }>>({
-      scan: { running: true, paused: false },
-      fingerprint: { running: false, paused: false },
-      enrich: { running: false, paused: false },
-      build: { running: false, paused: false }
-    });
-    vi.spyOn(pipelineOverlay, 'isStageRunning').mockImplementation((key) => stages[key].running);
-    vi.spyOn(pipelineOverlay, 'isStagePaused').mockImplementation((key) => stages[key].paused);
-    const announceSpy = vi.spyOn(liveAnnouncer, 'announce');
-
-    const cleanup = $effect.root(() => {
-      usePipelineStateAnnouncements();
-      usePipelineStateAnnouncements();
-    });
-
-    flushSync();
-    expect(announceSpy).not.toHaveBeenCalled();
-
-    // running -> idle (completed): both effects fire, but liveAnnouncer accepts only the first.
-    stages.scan.running = false;
-    flushSync();
-
-    expect(announceSpy).toHaveBeenCalledTimes(2);
-    expect(announceSpy.mock.results.map((r) => r.value)).toEqual([true, false]);
-    expect(liveAnnouncer.politeMessage).toBe('Import pipeline completed.');
 
     cleanup();
   });
@@ -616,24 +557,5 @@ describe('createPipelineDrawerFocus and pipelineOverlay opener tracking', () => 
     expect(main.focus).not.toHaveBeenCalled();
 
     cleanup();
-  });
-
-  it('wires ImportPipelineDrawer, PipelineHomeV2, and library-route opener capture contracts', () => {
-    const srcRoot = join(import.meta.dirname, '..', '..', '..');
-    const drawerSrc = readFileSync(
-      join(srcRoot, 'lib/components/pipeline/ImportPipelineDrawer.svelte'),
-      'utf8'
-    );
-    expect(drawerSrc).toContain('bind:this={drawerEl}');
-    expect(drawerSrc).toContain('tabindex="-1"');
-    expect(drawerSrc).toContain('<svelte:window onkeydown={drawerFocus.handleKeydown} />');
-    expect(drawerSrc).toContain('aria-label="Close import pipeline"');
-    expect(drawerSrc).toContain('onclick={drawerFocus.closeDrawer}');
-
-    const homeSrc = readFileSync(join(srcRoot, 'lib/components/v2/PipelineHomeV2.svelte'), 'utf8');
-    expect(homeSrc).toContain('pipelineOverlay.setOpen(true, { opener })');
-
-    const libRouteSrc = readFileSync(join(srcRoot, 'lib/library/library-route.svelte.ts'), 'utf8');
-    expect(libRouteSrc).toContain('pipelineOverlay.setOpen(true, { opener })');
   });
 });

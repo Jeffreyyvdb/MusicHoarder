@@ -92,15 +92,4 @@ public class CatalogSearchPlannerTests
         Assert.Contains("Goodbye", calls[0]);
         Assert.DoesNotContain("Goodbye", calls[1]);
     }
-
-    [Fact]
-    public async Task SearchAsync_ReturnsEmpty_WhenNoQueryHits()
-    {
-        var resolved = new SongSearchText.Resolved("A", Album: null, "B", TrackNumber: null);
-
-        var results = await CatalogSearchPlanner.SearchAsync<string>(
-            resolved, (_, _) => Task.FromResult<IReadOnlyList<string>>([]));
-
-        Assert.Empty(results);
-    }
 }

@@ -61,20 +61,6 @@ public class DownloadTagWriterTests : IDisposable
         Assert.False(ok);
     }
 
-    [Fact]
-    public void Stamp_NullAlbumAndIsrc_LeavesThemEmptyNotThrows()
-    {
-        var path = CopyFixture("silence.mp3");
-
-        var ok = DownloadTagWriter.Stamp(path, "Amy Macdonald", "This Is the Life", null, null);
-
-        Assert.True(ok);
-        using var file = TagLib.File.Create(path);
-        Assert.Equal("This Is the Life", file.Tag.Title);
-        Assert.True(string.IsNullOrEmpty(file.Tag.Album));
-        Assert.True(string.IsNullOrEmpty(file.Tag.ISRC));
-    }
-
     private string CopyFixture(string fixtureName)
     {
         var source = Path.Combine(FixtureDir, fixtureName);

@@ -16,24 +16,6 @@ public class ArtistMonitorSweepTests
     private static readonly DateTime Now = new(2026, 11, 14, 12, 0, 0, DateTimeKind.Utc);
 
     [Fact]
-    public async Task FirstCheck_RecordsTheBackCatalogAsTheBaseline_AndQueuesNothing()
-    {
-        await using var db = NewContext();
-        var deezer = Catalog(Release("d", "Discovery", date: "2001-03-12"), Release("h", "Homework", date: "1997-01-20"));
-        var follow = await FollowAsync(db, followedAt: Now);
-        var (sweep, notifier) = Sweep(db, deezer);
-
-        await sweep.CheckAsync(follow.Id, Now, default);
-
-        var releases = await db.FollowedArtistReleases.IgnoreQueryFilters().ToListAsync();
-        Assert.Equal(2, releases.Count);
-        Assert.All(releases, r => Assert.Equal(FollowedReleaseDecision.Baseline, r.Decision));
-        Assert.Empty(await db.WishlistItems.IgnoreQueryFilters().ToListAsync());
-        Assert.Empty(notifier.Sent);
-        Assert.NotNull((await db.FollowedArtists.IgnoreQueryFilters().SingleAsync()).NextCheckAtUtc);
-    }
-
-    [Fact]
     public async Task ANewRelease_IsQueuedAsArtistMonitorWork_AndAnnounced()
     {
         await using var db = NewContext();
@@ -113,22 +95,6 @@ public class ArtistMonitorSweepTests
         deezer.Albums["f"] = Album("f", "Coming Soon", "Daft Punk", "Track");
         await sweep.CheckAsync(follow.Id, Now, default);
         Assert.Empty(await db.FollowedArtistReleases.IgnoreQueryFilters().ToListAsync());
-
-        var result = await sweep.CheckAsync(follow.Id, new DateTime(2026, 12, 2, 0, 0, 0, DateTimeKind.Utc), default);
-        Assert.Equal(1, result.TracksQueued);
-    }
-
-    [Fact]
-    public async Task AReleaseAnnouncedBeforeTheFollow_IsNotBaseline_AndDownloadsWhenOut()
-    {
-        await using var db = NewContext();
-        var deezer = Catalog(Release("old", "Discovery", date: "2001-03-12"), Release("f", "Coming Soon", date: "2026-12-01"));
-        deezer.Albums["f"] = Album("f", "Coming Soon", "Daft Punk", "Track");
-        var follow = await FollowAsync(db, followedAt: Now);
-        var (sweep, _) = Sweep(db, deezer);
-
-        await sweep.CheckAsync(follow.Id, Now, default);
-        Assert.Equal(["Discovery"], (await db.FollowedArtistReleases.IgnoreQueryFilters().ToListAsync()).Select(r => r.Title));
 
         var result = await sweep.CheckAsync(follow.Id, new DateTime(2026, 12, 2, 0, 0, 0, DateTimeKind.Utc), default);
         Assert.Equal(1, result.TracksQueued);

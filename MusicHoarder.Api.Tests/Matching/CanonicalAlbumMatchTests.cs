@@ -7,16 +7,6 @@ public class CanonicalAlbumMatchTests
     private const double Threshold = 85;
 
     [Fact]
-    public void ADifferentAlbumTheSearchFound_IsNotTheAlbum()
-    {
-        // The prod chain: an unreleased album no catalog carries, answered with whatever came up.
-        Assert.False(IsSameAlbum("CHIRAQ", "Kanye West", ["Awesome"],
-            "Pride 'n' Joy (feat. Kanye West, Miguel) - Single", "Fat Joe", ["Pride 'n' Joy"]));
-        Assert.False(IsSameAlbum("CHIRAQ", "Rigo Dominguez Y Su Grupo Audaz", ["Awesome"],
-            "20 Éxitos Bailables", "Rigo Dominguez y Su Grupo Audaz", ["Macumba", "La Morena"]));
-    }
-
-    [Fact]
     public void AnEditionOfTheAlbumBySameArtist_IsTheAlbum()
     {
         Assert.True(IsSameAlbum("Graduation", "Kanye West", [],

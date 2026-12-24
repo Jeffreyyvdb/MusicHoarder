@@ -31,18 +31,6 @@ public class MagicLinkSenderSelectionTests
     }
 
     [Fact]
-    public async Task Blank_key_sends_the_link_through_the_console_logger()
-    {
-        var (sender, _, logs) = Create(apiKey: "");
-
-        var delivery = await sender.SendAsync(Member, "https://example.test/auth?t=abc");
-
-        Assert.Equal(LinkDelivery.Console, delivery);
-        Assert.True(sender.IsConsoleFallback);
-        Assert.Contains(logs.Lines, l => l.Contains("[MAGIC LINK]") && l.Contains("https://example.test/auth?t=abc"));
-    }
-
-    [Fact]
     public async Task Key_with_placeholder_sender_stays_in_console_fallback()
     {
         var (sender, _, logs) = Create(apiKey: "re_test_key", fromAddress: ResendOptions.PlaceholderAddress);

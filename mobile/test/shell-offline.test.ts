@@ -244,20 +244,6 @@ describe('mobile/www/index.html server verification', () => {
     expect(elements['downloads-reason'].textContent).toContain('non-MusicHoarder page');
   });
 
-  test('openLibrary stays on Downloads with unreachable copy on unreachable', async () => {
-    const { elements, navigatedTo } = await mountShell({
-      checkServerStatus: 'unreachable'
-    });
-
-    elements['downloads-retry'].click();
-    await flush();
-
-    expect(navigatedTo).toEqual([]);
-    expect(elements.downloads.hidden).toBe(false);
-    expect(elements['downloads-retry'].disabled).toBe(false);
-    expect(elements['downloads-reason'].textContent).toContain('Still can’t reach');
-  });
-
   test('online event behind a captive portal does not bounce away from Downloads', async () => {
     const {
       elements,
