@@ -10,7 +10,10 @@
    * `priority` is for the one screenshot that is the page's largest paint (the hero): it loads at
    * once, at high priority. Lazy loading cannot pick the theme's file there, so a `<picture>` picks
    * it from the system scheme, which is what the page follows unless an app theme was set against
-   * it. Only then is the other file shown — lazily, so the common case fetches one image.
+   * it. Only then is the other file shown — lazily, so the common case fetches one image. The
+   * first view waits for that one image, so it also comes as AVIF (a third smaller) and in a `-900`
+   * size. A size's rounded height is what lays the page out: 900x579 has exactly the shape of
+   * 1200x772, where 800x514 would move everything below it by a pixel or two.
    */
   type Props = {
     name: string;
@@ -37,14 +40,23 @@
   const src = (file: string) => `/screenshots/${file}.webp`;
   const srcset = (file: string) =>
     `/screenshots/${file}-1200.webp 1200w, /screenshots/${file}.webp ${width}w`;
+  const prioritySrcset = (file: string, format: 'webp' | 'avif') =>
+    `/screenshots/${file}-900.${format} 900w, /screenshots/${file}-1200.${format} 1200w, /screenshots/${file}.${format} ${width}w`;
 </script>
 
 {#if priority && dark}
   <picture class="mh-shot-system block">
-    <source media="(prefers-color-scheme: dark)" srcset={srcset(dark)} {sizes} />
+    <source
+      media="(prefers-color-scheme: dark)"
+      type="image/avif"
+      srcset={prioritySrcset(dark, 'avif')}
+      {sizes}
+    />
+    <source media="(prefers-color-scheme: dark)" srcset={prioritySrcset(dark, 'webp')} {sizes} />
+    <source type="image/avif" srcset={prioritySrcset(name, 'avif')} {sizes} />
     <img
       src={src(name)}
-      srcset={srcset(name)}
+      srcset={prioritySrcset(name, 'webp')}
       {sizes}
       {alt}
       {width}

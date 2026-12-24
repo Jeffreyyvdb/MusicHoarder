@@ -37,7 +37,6 @@
   )}
 >
   {#each items as feature (feature.title)}
-    {@const Icon = feature.icon}
     <li
       class={clsx(
         'relative flex gap-4 px-4 py-4 sm:block sm:rounded-[22px] sm:p-6 md:p-7',
@@ -51,7 +50,7 @@
         class="bg-muted text-foreground grid size-11 shrink-0 place-items-center rounded-[12px]"
         aria-hidden="true"
       >
-        <Icon class="size-6" />
+        {@render feature.icon('size-6')}
       </span>
       <div class="min-w-0">
         <h3

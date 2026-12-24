@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Check, Copy } from '@lucide/svelte';
+  import { checkIcon, copyIcon } from '#lib/components/public-icons.svelte';
 
   type Props = {
     /** The exact text copied to the clipboard (and rendered, unless `children` overrides). */
@@ -57,11 +57,11 @@
       class="text-primary hover:bg-accent focus-visible:ring-ring relative ml-auto inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium transition-colors after:absolute after:-inset-x-1 after:-inset-y-2.5 focus-visible:ring-2 focus-visible:outline-hidden"
     >
       {#if copied}
-        <Check class="size-3" aria-hidden="true" /> Copied
+        {@render checkIcon('size-3')} Copied
       {:else if copyFailed}
-        <Copy class="size-3" aria-hidden="true" /> Failed
+        {@render copyIcon('size-3')} Failed
       {:else}
-        <Copy class="size-3" aria-hidden="true" /> Copy
+        {@render copyIcon('size-3')} Copy
       {/if}
     </button>
   </div>
