@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  import { type VariantProps, tv } from 'tailwind-variants';
+  import { type VariantProps, tv } from 'tailwind-variants/lite';
   import { twMerge } from '#lib/utils.js';
 
   export const badgeVariants = tv(

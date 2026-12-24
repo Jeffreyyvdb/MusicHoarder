@@ -46,7 +46,7 @@
     type ChipKey,
     type SortKey
   } from '#lib/track-list-view.svelte.ts';
-  import { rowCoverUrlForSong, type ApiSong } from '#lib/api-client.ts';
+  import { rowCoverUrlForSong, type ApiSong } from '#lib/api/songs.ts';
   import { parseBrowseFilter, applyBrowseFilter, browseFilterLabel } from '#lib/browse-filter.ts';
   import { formatCount, formatFileSize, formatTotalDuration } from '#lib/formatters.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';

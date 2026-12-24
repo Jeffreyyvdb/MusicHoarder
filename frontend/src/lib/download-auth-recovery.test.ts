@@ -20,7 +20,7 @@ vi.mock('svelte-sonner', () => ({
     error: (...args: unknown[]) => toastError(...args)
   })
 }));
-vi.mock('#lib/api-client.ts', () => ({
+vi.mock('#lib/api/auth.ts', () => ({
   fetchCurrentUser: () => fetchCurrentUserMock()
 }));
 vi.mock('#lib/stores/downloads.svelte.ts', () => ({

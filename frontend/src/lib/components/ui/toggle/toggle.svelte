@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  import { type VariantProps, tv } from 'tailwind-variants';
+  import { type VariantProps, tv } from 'tailwind-variants/lite';
 
   export const toggleVariants = tv({
     base: "hover:text-foreground aria-pressed:bg-muted focus-ring aria-invalid:ring-1 aria-invalid:ring-ring-destructive aria-invalid:border-border-destructive data-[state=on]:bg-muted gap-1 rounded-lg text-sm font-medium transition-[color,background-color,border-color,box-shadow] [&_svg:not([class*='size-'])]:size-4 group/toggle hover:bg-muted inline-flex items-center justify-center whitespace-nowrap disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0",

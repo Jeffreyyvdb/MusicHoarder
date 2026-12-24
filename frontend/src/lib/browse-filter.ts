@@ -7,7 +7,7 @@
  * before its usual album grouping.
  */
 import type { ReadonlyURLSearchParams } from '$app/state';
-import { discreteArtistsForSong, UNKNOWN_GROUP, type ApiSong } from '#lib/api-client.ts';
+import { discreteArtistsForSong, UNKNOWN_GROUP, type ApiSong } from '#lib/api/songs.ts';
 
 const UNKNOWN_ARTIST = 'Unknown Artist';
 const UNKNOWN_YEAR_PARAM = UNKNOWN_GROUP.toLowerCase(); // "unknown"

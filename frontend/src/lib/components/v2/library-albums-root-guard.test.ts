@@ -104,11 +104,13 @@ vi.mock('#lib/search/match.ts', async (importOriginal) => {
     }
   };
 });
-vi.mock('#lib/api-client.ts', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('#lib/api-client.ts')>();
+vi.mock('#lib/api/album-status.ts', () => ({
+  fetchAlbumCanonicalStatuses: vi.fn(async () => new Map())
+}));
+vi.mock('#lib/api/album-order.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('#lib/api/album-order.ts')>();
   return {
     ...actual,
-    fetchAlbumCanonicalStatuses: vi.fn(async () => new Map()),
     sortAlbums: (...args: Parameters<typeof actual.sortAlbums>) => {
       sortAlbumsSpy(...args);
       return actual.sortAlbums(...args);

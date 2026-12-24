@@ -27,9 +27,9 @@
     mapEnrichmentStatus,
     rowCoverFallbackForSong,
     rowCoverUrlForSong,
-    toPlayerSong,
     type ApiSong
-  } from '#lib/api-client.ts';
+  } from '#lib/api/songs.ts';
+  import { toPlayerSong } from '#lib/media-urls.ts';
   import {
     artistOf,
     hasLyrics,

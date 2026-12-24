@@ -1,13 +1,9 @@
 import { untrack } from 'svelte';
 import { page } from '$app/state';
 import { toast } from 'svelte-sonner';
-import {
-  toPlayerSong,
-  triggerEnrichmentScan,
-  type AlbumSummary,
-  type ApiSong,
-  type GroupSummary
-} from '#lib/api-client.ts';
+import { triggerEnrichmentScan } from '#lib/api/enrichment.ts';
+import type { AlbumSummary, ApiSong, GroupSummary } from '#lib/api/songs.ts';
+import { toPlayerSong } from '#lib/media-urls.ts';
 import { canRequestMusic } from '#lib/auth/capabilities.ts';
 import { formatCount } from '#lib/formatters.ts';
 import {

@@ -44,8 +44,8 @@ vi.mock('svelte-sonner', () => ({
   }
 }));
 
-vi.mock('#lib/api-client.ts', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('#lib/api-client.ts')>();
+vi.mock('#lib/api/enrichment.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('#lib/api/enrichment.ts')>();
   return {
     ...actual,
     triggerEnrichmentScan: mocks.triggerEnrichmentScan

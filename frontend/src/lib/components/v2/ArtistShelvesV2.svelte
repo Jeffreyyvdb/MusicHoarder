@@ -7,7 +7,8 @@
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { Spinner } from '#lib/components/ui/spinner/index.ts';
-  import { getArtistImageUrl, type ArtistSuggestion } from '#lib/api-client.ts';
+  import type { ArtistSuggestion } from '#lib/api-client.ts';
+  import { getArtistImageUrl } from '#lib/api/artist-images.ts';
   import { catalogChoiceAdvice, messageOf } from '#lib/artist-discography.ts';
   import { easeInOut, prefersReducedMotion } from '#lib/motion.ts';
   import { artistShelves } from '#lib/stores/artist-shelves.svelte.ts';
