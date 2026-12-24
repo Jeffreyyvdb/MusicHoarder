@@ -103,7 +103,7 @@ jobs:
           fi
 
           changed_files="${RUNNER_TEMP}/swift-changed-files.bin"
-          if ! git -c core.quotepath=false diff --name-only -z "${base_sha}...HEAD" > "$changed_files"; then
+          if ! git -c core.quotepath=false diff --no-renames --name-only -z "${base_sha}...HEAD" > "$changed_files"; then
             echo "should_run=true" >> "$GITHUB_OUTPUT"
             echo "git diff against ${base_sha} failed; failing open to run Swift CodeQL."
             exit 0
