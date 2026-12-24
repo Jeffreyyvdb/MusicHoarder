@@ -57,6 +57,8 @@ public static class ImportLists
 
     public const string TooManyRows = "This file lists too many songs (maximum 10,000). Split it into smaller files.";
 
+    public static readonly string TooManyPlaylists = $"This file has too many playlists (maximum {MaxPlaylists}).";
+
     public const string UnsupportedExtension = "Choose a .json, .csv, .m3u or .m3u8 file.";
 
     public static bool IsSupportedExtension(string? fileName) =>
@@ -78,12 +80,12 @@ public static class ImportLists
             buffer.Write(chunk, 0, read);
         }
 
-        if (Decode(buffer.GetBuffer().AsSpan(0, (int)buffer.Length)) is not { } text)
-            return ImportListOutcome.Failure("The file is not a text file.");
-        if (string.IsNullOrWhiteSpace(text))
+        if (buffer.Length == 0)
             return ImportListOutcome.Failure("The file is empty.");
 
-        var outcome = IsJson(fileName) ? SpotifyExportParser.Parse(text) : CsvTrackListParser.Parse(text, NameFrom(fileName));
+        var outcome = IsJson(fileName)
+            ? SpotifyExportParser.Parse(buffer.GetBuffer().AsSpan(0, (int)buffer.Length))
+            : ParseCsv(buffer, NameFrom(fileName));
         return outcome.List is { Rows.Count: 0 }
             ? ImportListOutcome.Failure("This file does not list any songs with an artist and a title.")
             : outcome;
@@ -139,25 +141,33 @@ public static class ImportLists
         Clean(Path.GetFileNameWithoutExtension(fileName), MaxPlaylistNameLength);
 
     // UTF-16 is what Apple Music and Excel write when saving a list as text; its byte order mark says so.
-    private static string? Decode(ReadOnlySpan<byte> bytes)
+    private static ImportListOutcome ParseCsv(MemoryStream file, string? suggestedName)
     {
+        var bytes = file.GetBuffer();
+        var length = (int)file.Length;
+        var text = bytes.AsSpan(0, length);
         Encoding encoding = new UTF8Encoding(false, throwOnInvalidBytes: true);
-        if (bytes.StartsWith(Encoding.UTF8.Preamble))
-            bytes = bytes[3..];
-        else if (bytes.StartsWith(Encoding.Unicode.Preamble) || bytes.StartsWith(Encoding.BigEndianUnicode.Preamble))
+        var start = 0;
+        if (text.StartsWith(Encoding.UTF8.Preamble))
+            start = 3;
+        else if (text.StartsWith(Encoding.Unicode.Preamble) || text.StartsWith(Encoding.BigEndianUnicode.Preamble))
         {
-            encoding = new UnicodeEncoding(bigEndian: bytes[0] == 0xFE, byteOrderMark: false, throwOnInvalidBytes: true);
-            bytes = bytes[2..];
+            encoding = new UnicodeEncoding(bigEndian: text[0] == 0xFE, byteOrderMark: false, throwOnInvalidBytes: true);
+            start = 2;
         }
 
+        const string notText = "The file is not a text file.";
+        if (encoding is UTF8Encoding && text.Contains((byte)0))
+            return ImportListOutcome.Failure(notText);
         try
         {
-            var text = encoding.GetString(bytes);
-            return text.Contains('\0') ? null : text;
+            return CsvTrackListParser.Parse(
+                () => new StreamReader(new MemoryStream(bytes, start, length - start), encoding, detectEncodingFromByteOrderMarks: false),
+                suggestedName);
         }
         catch (DecoderFallbackException)
         {
-            return null;
+            return ImportListOutcome.Failure(notText);
         }
     }
 

@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 
 namespace MusicHoarder.Api.Library;
@@ -5,7 +6,8 @@ namespace MusicHoarder.Api.Library;
 /// <summary>
 /// Reads the two files of Spotify's "download your data" that name songs: <c>YourLibrary.json</c>
 /// (the saved tracks) and <c>Playlist*.json</c>. Albums, shows, episodes and local files are left out.
-/// Every field may be missing, null or of another type.
+/// Every field may be missing, null or of another type. The file is read token by token and only up to the
+/// limits, because a document of a file this size takes twenty times its size in memory.
 /// </summary>
 public static class SpotifyExportParser
 {
@@ -14,86 +16,193 @@ public static class SpotifyExportParser
     private const string NotAnExport =
         "This is not a Spotify library or playlist file. Choose YourLibrary.json or a Playlist file from your Spotify data.";
 
-    public static ImportListOutcome Parse(string json)
+    public static ImportListOutcome Parse(ReadOnlySpan<byte> json)
     {
-        JsonDocument document;
+        if (json.StartsWith(Encoding.UTF8.Preamble))
+            json = json[3..];
         try
         {
-            document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = MaxDepth });
+            return Read(new Utf8JsonReader(json, new JsonReaderOptions { MaxDepth = MaxDepth }));
         }
-        catch (JsonException)
+        // The second is a string that is no text: bytes that are not UTF-8, or half of a \u pair.
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
             return ImportListOutcome.Failure("The file is not valid JSON.");
         }
-
-        using (document)
-        {
-            var root = document.RootElement;
-            var tracks = Array(root, "tracks");
-            var playlists = Array(root, "playlists");
-            if (tracks is null && playlists is null)
-                return ImportListOutcome.Failure(NotAnExport);
-
-            var reader = new Reader();
-            foreach (var track in tracks?.EnumerateArray() ?? default)
-            {
-                if (!reader.Add(null, Text(track, "artist"), Text(track, "track"), Text(track, "album"), Text(track, "uri")))
-                    return ImportListOutcome.Failure(ImportLists.TooManyRows);
-            }
-
-            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var playlist in playlists?.EnumerateArray() ?? default)
-            {
-                var name = ImportLists.Clean(Text(playlist, "name"), ImportLists.MaxPlaylistNameLength) ?? "Untitled playlist";
-                if (names.Add(name) && names.Count > ImportLists.MaxPlaylists)
-                    return ImportListOutcome.Failure($"This file has too many playlists (maximum {ImportLists.MaxPlaylists}).");
-
-                foreach (var item in Array(playlist, "items")?.EnumerateArray() ?? default)
-                {
-                    var track = Object(item, "track") ?? default;
-                    if (!reader.Add(name, Text(track, "artistName"), Text(track, "trackName"), Text(track, "albumName"), Text(track, "trackUri")))
-                        return ImportListOutcome.Failure(ImportLists.TooManyRows);
-                }
-            }
-
-            return ImportListOutcome.Success(new ImportList(reader.Rows, SuggestedName: null, IsOnePlaylist: false, reader.Skipped));
-        }
     }
 
-    private sealed class Reader
+    private static ImportListOutcome Read(Utf8JsonReader json)
+    {
+        var tracks = new Tracks();
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var isExport = false;
+
+        json.Read();
+        if (json.TokenType != JsonTokenType.StartObject)
+            json.Skip();
+        else
+        {
+            while (NextProperty(ref json) is { } property)
+            {
+                if (property is not ("tracks" or "playlists") || json.TokenType != JsonTokenType.StartArray)
+                {
+                    json.Skip();
+                    continue;
+                }
+
+                isExport = true;
+                while (NextItem(ref json))
+                {
+                    if (property == "tracks")
+                    {
+                        if (!tracks.Add(ReadTrack(ref json, "artist", "track", "album", "uri")))
+                            return ImportListOutcome.Failure(ImportLists.TooManyRows);
+                        continue;
+                    }
+
+                    var first = tracks.Rows.Count;
+                    if (!ReadPlaylist(ref json, tracks, out var name))
+                        return ImportListOutcome.Failure(ImportLists.TooManyRows);
+                    name = ImportLists.Clean(name, ImportLists.MaxPlaylistNameLength) ?? "Untitled playlist";
+                    if (names.Add(name) && names.Count > ImportLists.MaxPlaylists)
+                        return ImportListOutcome.Failure(ImportLists.TooManyPlaylists);
+                    // The name may come after the songs.
+                    for (var i = first; i < tracks.Rows.Count; i++)
+                        tracks.Rows[i] = tracks.Rows[i] with { Playlist = name };
+                }
+            }
+        }
+        // Refuses anything after the document.
+        json.Read();
+
+        return isExport
+            ? ImportListOutcome.Success(new ImportList(tracks.Rows, SuggestedName: null, IsOnePlaylist: false, tracks.Skipped))
+            : ImportListOutcome.Failure(NotAnExport);
+    }
+
+    /// <summary>False when the file has more entries than an import takes.</summary>
+    private static bool ReadPlaylist(ref Utf8JsonReader json, Tracks tracks, out string? name)
+    {
+        name = null;
+        if (json.TokenType != JsonTokenType.StartObject)
+        {
+            json.Skip();
+            return true;
+        }
+
+        while (NextProperty(ref json) is { } property)
+        {
+            if (property == "name")
+                name = Text(ref json);
+            else if (property != "items" || json.TokenType != JsonTokenType.StartArray)
+                json.Skip();
+            else
+            {
+                while (NextItem(ref json))
+                {
+                    if (!tracks.Add(ReadItem(ref json)))
+                        return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static Track ReadItem(ref Utf8JsonReader json)
+    {
+        var track = default(Track);
+        if (json.TokenType != JsonTokenType.StartObject)
+        {
+            json.Skip();
+            return track;
+        }
+
+        while (NextProperty(ref json) is { } property)
+        {
+            if (property == "track")
+                track = ReadTrack(ref json, "artistName", "trackName", "albumName", "trackUri");
+            else
+                json.Skip();
+        }
+        return track;
+    }
+
+    private static Track ReadTrack(ref Utf8JsonReader json, string artist, string title, string album, string uri)
+    {
+        var track = default(Track);
+        if (json.TokenType != JsonTokenType.StartObject)
+        {
+            json.Skip();
+            return track;
+        }
+
+        while (NextProperty(ref json) is { } property)
+        {
+            if (property == artist)
+                track.Artist = Text(ref json);
+            else if (property == title)
+                track.Title = Text(ref json);
+            else if (property == album)
+                track.Album = Text(ref json);
+            else if (property == uri)
+                track.Uri = Text(ref json);
+            else
+                json.Skip();
+        }
+        return track;
+    }
+
+    private record struct Track(string? Artist, string? Title, string? Album, string? Uri);
+
+    private sealed class Tracks
     {
         public List<ImportRow> Rows { get; } = [];
 
         public int Skipped { get; private set; }
 
         /// <summary>False when the file has more entries than an import takes.</summary>
-        public bool Add(string? playlist, string? artist, string? title, string? album, string? uri)
+        public bool Add(Track track)
         {
             if (Rows.Count + Skipped >= ImportLists.MaxRows)
                 return false;
 
-            if (ImportLists.Clean(artist) is not { } cleanArtist || ImportLists.Clean(title) is not { } cleanTitle)
+            if (ImportLists.Clean(track.Artist) is not { } artist || ImportLists.Clean(track.Title) is not { } title)
             {
                 Skipped++;
                 return true;
             }
 
             Rows.Add(new ImportRow(
-                Rows.Count, playlist, cleanArtist, cleanTitle, ImportLists.Clean(album),
-                Isrc: null, SpotifyTrackIds.From(uri), DurationMs: 0, $"{cleanArtist} - {cleanTitle}"));
+                Rows.Count, Playlist: null, artist, title, ImportLists.Clean(track.Album),
+                Isrc: null, SpotifyTrackIds.From(track.Uri), DurationMs: 0, $"{artist} - {title}"));
             return true;
         }
     }
 
-    private static JsonElement? Property(JsonElement element, string name, JsonValueKind kind) =>
-        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var value) && value.ValueKind == kind
-            ? value
-            : null;
+    // Each of these leaves the reader on the last token of what it read.
 
-    private static JsonElement? Array(JsonElement element, string name) => Property(element, name, JsonValueKind.Array);
+    /// <summary>Moves to the next property's value and gives its name; null at the end of the object.</summary>
+    private static string? NextProperty(ref Utf8JsonReader json)
+    {
+        json.Read();
+        if (json.TokenType != JsonTokenType.PropertyName)
+            return null;
+        var name = json.GetString();
+        json.Read();
+        return name;
+    }
 
-    private static JsonElement? Object(JsonElement element, string name) => Property(element, name, JsonValueKind.Object);
+    private static bool NextItem(ref Utf8JsonReader json)
+    {
+        json.Read();
+        return json.TokenType != JsonTokenType.EndArray;
+    }
 
-    private static string? Text(JsonElement element, string name) =>
-        Property(element, name, JsonValueKind.String)?.GetString();
+    private static string? Text(ref Utf8JsonReader json)
+    {
+        if (json.TokenType == JsonTokenType.String)
+            return json.GetString();
+        json.Skip();
+        return null;
+    }
 }

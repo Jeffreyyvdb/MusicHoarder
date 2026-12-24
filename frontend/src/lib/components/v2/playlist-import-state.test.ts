@@ -95,6 +95,19 @@ describe('playlist-import-state', () => {
     expect(importPlan(preview({ alreadyRequestedCount: 2 }), 0, true).canImport).toBe(true);
   });
 
+  it('says why there is nothing to import when the missing songs are asked for', () => {
+    const why = (patch: Partial<PlaylistImportPreview>, excluded = 0) =>
+      importPlan(preview(patch), excluded, true).nothingToRequest;
+    expect(why({ suggestedName: null, matchedCount: 3, alreadyRequestedCount: 1 })).toBe(
+      'Every song in this file is already in your library or requested.'
+    );
+    expect(why({ unmatchedCount: 2 })).toContain('no artist and title');
+    expect(why({ matchedCount: 1 }, 1)).toBe('Select at least one song.');
+    // The limit has its own line, and an import that does something needs none.
+    expect(why({ leftOutCount: 5 })).toBeNull();
+    expect(why({ matchedCount: 1 })).toBeNull();
+  });
+
   it('says what an import did and what the quota left for later', () => {
     const lines = importResultLines({
       playlistIds: [1, 2],

@@ -87,7 +87,8 @@
 
   // A playlist's page (/playlists/[id]): the album page's shape — cover, name, Play / Shuffle — over
   // the songs in play order. A synced playlist lists its own tracks first, then "Added here"; only
-  // the added ones can be removed here (the rest belong to the remote playlist).
+  // the added ones can be removed here (the rest belong to the remote playlist). An imported playlist
+  // follows nothing, so every song on it can go.
   type Props = { id: number };
   const { id }: Props = $props();
 
@@ -223,7 +224,9 @@
   // Where "Added here" starts in a synced playlist (songs after it were added in MusicHoarder).
   // Hidden while a search query or non-custom sort is active.
   const firstAddedIndex = $derived(
-    trackView.canReorder && playlist?.source ? displayedSongs.findIndex((s) => added.has(s.id)) : -1
+    trackView.canReorder && playlist && isSynced(playlist)
+      ? displayedSongs.findIndex((s) => added.has(s.id))
+      : -1
   );
   const totalSeconds = $derived(songs.reduce((sum, s) => sum + (s.durationSeconds ?? 0), 0));
   const heroMeta = $derived.by(() => {
@@ -574,7 +577,9 @@
       bind:this={() => menus[song.id], (m) => (menus[song.id] = m)}
       {song}
       onplay={() => playQueue(displayedSongs, index)}
-      onremove={online && added.has(song.id) ? () => void removeSong(song) : undefined}
+      onremove={online && playlist && (added.has(song.id) || !isSynced(playlist))
+        ? () => void removeSong(song)
+        : undefined}
       triggerProps={isReorderable ? { 'data-drag-ignore': '' } : undefined}
       onCloseAutoFocus={(e) => handleMenuCloseAutoFocus(song.id, e)}
     />

@@ -396,7 +396,7 @@
         <GroupedList.Section
           footer={wantsRequest && preview.leftOutCount > 0
             ? leftOutMessage(preview.leftOutCount)
-            : undefined}
+            : (plan?.nothingToRequest ?? undefined)}
         >
           <GroupedList.Row
             label="Request missing songs"

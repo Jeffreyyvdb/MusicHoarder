@@ -9,9 +9,9 @@ internal static class WishlistSourceTracks
     /// <summary>
     /// Records the remote list's tracks, in order, as the source's <see cref="WishlistSourceTrack"/>
     /// rows (a track listed twice keeps its first place). Rows are reused by position, so an unchanged
-    /// list writes nothing and a track appended at the end is one insert.
+    /// list writes nothing and a track appended at the end is one insert. False when nothing was written.
     /// </summary>
-    public static async Task RecordAsync(
+    public static async Task<bool> RecordAsync(
         MusicHoarderDbContext db, WishlistSource source, IReadOnlyList<int> itemIds, CancellationToken ct)
     {
         var ordered = itemIds.Distinct().ToList();
@@ -42,6 +42,6 @@ internal static class WishlistSourceTracks
             db.WishlistSourceTracks.RemoveRange(rows.Skip(ordered.Count));
 
         source.TracksRecordedAtUtc ??= DateTime.UtcNow;
-        await db.SaveChangesAsync(ct);
+        return await db.SaveChangesAsync(ct) > 0;
     }
 }

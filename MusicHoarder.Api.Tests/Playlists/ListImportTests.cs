@@ -2,6 +2,7 @@ using System.Text;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Endpoints;
@@ -11,6 +12,7 @@ using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Playlists;
 using MusicHoarder.Api.Tests.Auth;
+using MusicHoarder.Api.Tests.Persistence;
 using MusicHoarder.Api.Tests.Sharing;
 using MusicHoarder.Api.Wishlist;
 using static MusicHoarder.Api.Endpoints.PlaylistsEndpoints;
@@ -40,7 +42,7 @@ public sealed class ListImportTests
         Owned,Band,Evening
         """;
 
-    private readonly DbContextOptions<MusicHoarderDbContext> _options =
+    private DbContextOptions<MusicHoarderDbContext> _options =
         new DbContextOptionsBuilder<MusicHoarderDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
 
     [Fact]
@@ -84,7 +86,7 @@ public sealed class ListImportTests
 
         Assert.Equal((1, 2, 0), (second.Requested, second.AlreadyRequested, second.LeftOut));
         Assert.Equal((0, 3, 0), (third.Requested, third.AlreadyRequested, third.LeftOut));
-        Assert.Equal(first.PlaylistIds, third.PlaylistIds);
+        Assert.Equal((2, 1, 0), (first.PlaylistIds.Count, second.PlaylistIds.Count, third.PlaylistIds.Count));
         Assert.Equal([["Owned", "First", "Second"], ["Third", "Owned"]], await Tracklists(MemberId));
         await using var after = new MusicHoarderDbContext(_options);
         Assert.Equal(4, await after.WishlistItems.CountAsync());
@@ -144,11 +146,11 @@ public sealed class ListImportTests
         Assert.False(preview.CanRequest);
         Assert.Equal((0, 0), (preview.RequestCount, preview.LeftOutCount));
         Assert.Equal(StatusCodes.Status403Forbidden, ((IStatusCodeHttpResult)refused).StatusCode);
-        Assert.Equal(imported.PlaylistIds, again.PlaylistIds);
+        Assert.Equal(4, imported.PlaylistIds.Concat(again.PlaylistIds).Distinct().Count());
         await using var db = new MusicHoarderDbContext(_options);
         Assert.Empty(await db.WishlistItems.ToListAsync());
         Assert.Empty(await db.WishlistSources.ToListAsync());
-        Assert.Equal([1, 1], (await db.PlaylistEntries.ToListAsync()).Select(e => e.SongId));
+        Assert.Equal([1, 1, 1, 1], (await db.PlaylistEntries.ToListAsync()).Select(e => e.SongId));
     }
 
     [Fact]
@@ -206,14 +208,14 @@ public sealed class ListImportTests
             Assert.Equal("Yours", Value<PlaylistDto>(renamed).Name);
         }
 
-        var again = await Imported(Member, "Artist,Title\nBand,First\n", name: "Mine");
+        var again = await Imported(Member, "Artist,Title\nBand,First\nBand,Second\n", name: "Mine");
 
         Assert.Equal([id], again.PlaylistIds);
         await using var after = Context(Member);
         await PlaylistsEndpoints.DeletePlaylist(id, after, new NoExporter(), default);
         Assert.Empty(await after.Playlists.ToListAsync());
         Assert.Empty(await after.WishlistSources.ToListAsync());
-        Assert.Equal(1, await after.WishlistItems.CountAsync());
+        Assert.Equal(2, await after.WishlistItems.CountAsync());
     }
 
     [Fact]
@@ -232,6 +234,7 @@ public sealed class ListImportTests
     [InlineData("list.txt", "Artist,Title\na,b\n")]
     [InlineData("list.csv", "a,b\nc,d\n")]
     [InlineData("list.json", "{}")]
+    [InlineData("list.json", """{ "tracks": [ { "artist": "Band", "track": "\ud800" } ] }""")]
     public async Task An_unreadable_upload_is_a_bad_request(string fileName, string content)
     {
         var preview = await Preview(Member, fileName, content);
@@ -239,6 +242,206 @@ public sealed class ListImportTests
 
         Assert.Equal(StatusCodes.Status400BadRequest, ((IStatusCodeHttpResult)preview).StatusCode);
         Assert.Equal(StatusCodes.Status400BadRequest, ((IStatusCodeHttpResult)import).StatusCode);
+    }
+
+    private const string IdA = "4uLU6hMCjMI75M1A2tKUQC";
+    private const string IdB = "0DiWol3AO6WpXZgp0goxAV";
+
+    [Theory]
+    [InlineData("Spotify id", IdA, IdB)]
+    [InlineData("ISRC", "GBDUW0000059", "USRC17607839")]
+    public async Task Two_recordings_of_one_name_stay_two_and_a_row_without_an_identifier_joins_the_first(
+        string column, string first, string second)
+    {
+        var csv = $"Artist,Title,{column}\nBand,Song,\nBand,Song,{first}\nBand,Song,{second}\nBand,Song,{second}\n";
+
+        var imported = await Imported(Member, csv);
+        var again = await Imported(Member, csv);
+
+        Assert.Equal((2, 0), (imported.Requested, imported.AlreadyRequested));
+        Assert.Equal((0, 2), (again.Requested, again.AlreadyRequested));
+        Assert.Equal([["Song", "Song"]], await Tracklists(MemberId));
+    }
+
+    [Fact]
+    public async Task A_request_for_another_recording_of_the_name_does_not_stand_for_this_one()
+    {
+        await SeedItem(MemberId, "Band", "Song", i => i.SpotifyTrackId = IdA);
+
+        var other = await Imported(Member, $"Artist,Title,Spotify id\nBand,Song,{IdB}\n");
+        var unnamed = await Imported(Member, "Artist,Title\nBand,Song\n");
+
+        Assert.Equal((1, 0), (other.Requested, other.AlreadyRequested));
+        Assert.Equal((0, 1), (unnamed.Requested, unnamed.AlreadyRequested));
+    }
+
+    [Fact]
+    public async Task An_import_without_requests_leaves_a_playlist_of_the_same_name_alone()
+    {
+        await SeedSong(MemberId, 1, "Band", "Owned");
+        await SeedSong(MemberId, 2, "Band", "Other");
+
+        var first = await Imported(Member, "Artist,Title\nBand,Owned\n", request: false, name: "Mine");
+        var second = await Imported(Member, "Artist,Title\nBand,Other\n", request: false, name: "Mine");
+
+        Assert.Equal([1], (await Playlist(Member, Assert.Single(first.PlaylistIds))).SongIds);
+        Assert.Equal([2], (await Playlist(Member, Assert.Single(second.PlaylistIds))).SongIds);
+    }
+
+    [Fact]
+    public async Task A_list_the_quota_leaves_out_whole_is_made_when_the_file_is_imported_again()
+    {
+        const string csv = "Artist,Title,Playlist\nBand,First,One\nBand,Second,Two\n";
+
+        var first = await Imported(Member, csv, limit: 1);
+
+        Assert.Equal((1, 1), (first.PlaylistIds.Count, first.LeftOut));
+        await using (var db = new MusicHoarderDbContext(_options))
+        {
+            Assert.Equal("One", (await db.WishlistSources.SingleAsync()).Name);
+            Assert.Equal("One", (await db.Playlists.SingleAsync()).Name);
+        }
+
+        var second = await Imported(Member, csv, limit: 2);
+
+        Assert.Equal("Two", (await Playlist(Member, Assert.Single(second.PlaylistIds))).Name);
+    }
+
+    [Fact]
+    public async Task A_playlist_line_that_names_only_its_file_takes_its_names_from_the_song()
+    {
+        await SeedSong(MemberId, 1, "Band", "Owned");
+        const string m3u = "#EXTM3U\n/old/Owned.mp3\n";
+
+        await Import(Member, "mix.m3u8", m3u, request: true);
+        await Import(Member, "mix.m3u8", m3u, request: true);
+
+        await using var db = new MusicHoarderDbContext(_options);
+        var item = await db.WishlistItems.SingleAsync();
+        Assert.Equal(("Band", "Owned", WishlistItemStatus.SkippedOwned, 1),
+            (item.Artist, item.Title, item.Status, item.DownloadedSongId));
+    }
+
+    [Fact]
+    public async Task Two_songs_of_one_name_that_an_M3U_names_by_file_are_both_kept()
+    {
+        await SeedSong(MemberId, 1, "Band", "Song");
+        await SeedSong(MemberId, 2, "Band", "Song", "Song (2).mp3");
+        await SeedItem(MemberId, "Band", "Song");
+        const string m3u = "#EXTM3U\n#EXTINF:1,Band - Song\n/old/Song.mp3\n#EXTINF:1,Band - Song\n/old/Song (2).mp3\n";
+
+        foreach (var request in new[] { true, false })
+        {
+            var imported = Value<PlaylistImportResponse>(await Import(Member, "mix.m3u8", m3u, request));
+            var playlist = await Playlist(Member, Assert.Single(imported.PlaylistIds));
+            Assert.Equal([1, 2], playlist.SongIds);
+            Assert.Equal(0, playlist.MissingCount);
+        }
+    }
+
+    [Theory]
+    [InlineData(WishlistItemStatus.Pending, WishlistItemStatus.SkippedOwned, 1, 0)]
+    [InlineData(WishlistItemStatus.NotFound, WishlistItemStatus.SkippedOwned, 1, 0)]
+    [InlineData(WishlistItemStatus.Downloading, WishlistItemStatus.Downloading, null, 1)]
+    public async Task An_old_request_for_a_song_the_library_has_is_settled_unless_it_is_downloading(
+        WishlistItemStatus before, WishlistItemStatus after, int? songId, int missing)
+    {
+        await SeedSong(MemberId, 1, "Band", "Owned");
+        await SeedItem(MemberId, "Band", "Owned", i => i.Status = before);
+
+        var imported = await Imported(Member, "Artist,Title\nBand,Owned\n");
+
+        var playlist = await Playlist(Member, Assert.Single(imported.PlaylistIds));
+        Assert.Equal((songId is null ? 0 : 1, missing), (playlist.SongIds.Count, playlist.MissingCount));
+        Assert.Empty(playlist.AddedSongIds);
+        await using var db = new MusicHoarderDbContext(_options);
+        var item = await db.WishlistItems.SingleAsync();
+        Assert.Equal((after, songId), (item.Status, item.DownloadedSongId));
+    }
+
+    [Fact]
+    public async Task A_song_can_be_taken_off_an_imported_playlist_and_only_off_that_one()
+    {
+        await SeedSong(MemberId, 1, "Band", "Owned");
+        var imported = await Imported(Member, TwoPlaylists);
+        var (roadTrip, evening) = (imported.PlaylistIds[0], imported.PlaylistIds[1]);
+
+        var stranger = await RemoveSong(OtherMember, roadTrip, 1);
+        var removed = Value<PlaylistDto>(await RemoveSong(Member, roadTrip, 1));
+        var again = await RemoveSong(Member, roadTrip, 1);
+
+        Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)stranger).StatusCode);
+        Assert.Equal((0, 2), (removed.SongIds.Count, removed.MissingCount));
+        Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)again).StatusCode);
+        Assert.Equal([1], (await Playlist(Member, evening)).SongIds);
+        await using var db = new MusicHoarderDbContext(_options);
+        Assert.Equal(4, await db.WishlistItems.CountAsync());
+    }
+
+    [PostgresFact]
+    public async Task An_import_that_fails_halfway_saves_nothing()
+    {
+        await using var database = await UsePostgresAsync();
+        await SeedSong(MemberId, 1, "Band", "Owned");
+        await SeedItem(MemberId, "Band", "Owned");
+
+        var failed = await Import(Member, "list.csv", TwoPlaylists, request: true, interceptors: new FailsOnSourceTracks());
+
+        Assert.Equal(StatusCodes.Status409Conflict, ((IStatusCodeHttpResult)failed).StatusCode);
+        await using (var db = new MusicHoarderDbContext(_options))
+        {
+            Assert.Equal(WishlistItemStatus.Pending, (await db.WishlistItems.SingleAsync()).Status);
+            Assert.Empty(await db.WishlistSources.ToListAsync());
+            Assert.Empty(await db.Playlists.ToListAsync());
+        }
+
+        var retried = await Imported(Member, TwoPlaylists);
+        Assert.Equal((3, 2), (retried.Requested, retried.PlaylistIds.Count));
+    }
+
+    [PostgresFact]
+    public async Task Two_imports_of_one_file_at_once_add_it_once()
+    {
+        await using var database = await UsePostgresAsync();
+
+        var both = await Task.WhenAll(Imported(Member, TwoPlaylists), Imported(Member, TwoPlaylists));
+
+        Assert.Equal([0, 4], both.Select(r => r.Requested).Order());
+        await using var db = new MusicHoarderDbContext(_options);
+        Assert.Equal(4, await db.WishlistItems.CountAsync());
+        Assert.Equal(2, await db.WishlistSources.CountAsync());
+        Assert.Equal(2, await db.Playlists.CountAsync());
+        Assert.Equal(5, await db.WishlistSourceTracks.CountAsync());
+    }
+
+    private sealed class FailsOnSourceTracks : SaveChangesInterceptor
+    {
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default) =>
+            eventData.Context!.ChangeTracker.Entries<WishlistSourceTrack>().Any()
+                ? throw new DbUpdateException("The save failed.")
+                : ValueTask.FromResult(result);
+    }
+
+    /// <summary>Moves this test onto Postgres, with the retrying strategy the app runs with.</summary>
+    private async Task<PostgresTestDatabase> UsePostgresAsync()
+    {
+        var database = await PostgresTestDatabase.CreateAsync();
+        await using var seed = database.NewContext();
+        _options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
+            .UseNpgsql(seed.Database.GetConnectionString(), npgsql => npgsql.EnableRetryOnFailure())
+            .Options;
+        seed.Users.Add(DownloadOwnersTests.Account(MemberId, UserRole.Member, Capability.DownloadMusic));
+        await seed.SaveChangesAsync();
+        return database;
+    }
+
+    private async Task<IResult> RemoveSong(CurrentUser user, int playlistId, int songId)
+    {
+        await using var db = Context(user);
+        return await PlaylistsEndpoints.RemoveSong(
+            playlistId, songId, db, Accessor(user), TestLibraryScope.For(user), new TestOwnerLookupService(),
+            new LibraryPlaylistExportQueue(), default);
     }
 
     private sealed class NoExporter : ILibraryPlaylistExporter
@@ -251,7 +454,9 @@ public sealed class ListImportTests
 
     private static TestCurrentUserAccessor Accessor(CurrentUser user) => new(user);
 
-    private MusicHoarderDbContext Context(CurrentUser user) => new(_options, new TestCurrentUserAccessor(user));
+    private MusicHoarderDbContext Context(CurrentUser user, params IInterceptor[] interceptors) => new(
+        new DbContextOptionsBuilder<MusicHoarderDbContext>(_options).AddInterceptors(interceptors).Options,
+        new TestCurrentUserAccessor(user));
 
     private static IOptions<MusicEnricherOptions> Settings(StorageMode storage, int limit) =>
         Microsoft.Extensions.Options.Options.Create(
@@ -270,9 +475,9 @@ public sealed class ListImportTests
 
     private async Task<IResult> Import(
         CurrentUser user, string fileName, string content, bool request, string? name = null, int limit = 100,
-        StorageMode storage = StorageMode.Hosted, string excluded = "")
+        StorageMode storage = StorageMode.Hosted, string excluded = "", params IInterceptor[] interceptors)
     {
-        await using var db = Context(user);
+        await using var db = Context(user, interceptors);
         var options = Settings(storage, limit);
         return await PlaylistsEndpoints.ImportPlaylist(
             Upload(fileName, content, ("request", request ? "true" : "false"), ("name", name ?? ""), ("excluded", excluded)),
@@ -323,7 +528,7 @@ public sealed class ListImportTests
     private static T Value<T>(IResult result) =>
         Assert.IsType<T>(Assert.IsAssignableFrom<IValueHttpResult>(result).Value);
 
-    private async Task SeedSong(Guid ownerId, int id, string artist, string title)
+    private async Task SeedSong(Guid ownerId, int id, string artist, string title, string? fileName = null)
     {
         await using var db = new MusicHoarderDbContext(_options);
         db.Songs.Add(new SongMetadata
@@ -331,7 +536,7 @@ public sealed class ListImportTests
             Id = id,
             OwnerUserId = ownerId,
             SourcePath = $"/music/{id}.mp3",
-            FileName = $"{title}.mp3",
+            FileName = fileName ?? $"{title}.mp3",
             Extension = ".mp3",
             FileSizeBytes = 1,
             Artist = artist,
@@ -345,10 +550,12 @@ public sealed class ListImportTests
         await db.SaveChangesAsync();
     }
 
-    private async Task SeedItem(Guid ownerId, string artist, string title)
+    private async Task SeedItem(Guid ownerId, string artist, string title, Action<WishlistItem>? set = null)
     {
         await using var db = new MusicHoarderDbContext(_options);
-        db.WishlistItems.Add(new WishlistItem { OwnerUserId = ownerId, Artist = artist, Title = title });
+        var item = new WishlistItem { OwnerUserId = ownerId, Artist = artist, Title = title };
+        set?.Invoke(item);
+        db.WishlistItems.Add(item);
         await db.SaveChangesAsync();
     }
 }

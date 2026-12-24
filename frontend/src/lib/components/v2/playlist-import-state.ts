@@ -85,7 +85,13 @@ export function importPlan(
   preview: PlaylistImportPreview,
   excludedCount: number,
   request: boolean
-): { canImport: boolean; actionLabel: string; makesPlaylist: boolean } {
+): {
+  canImport: boolean;
+  actionLabel: string;
+  makesPlaylist: boolean;
+  /** Why asking for the missing songs leaves nothing to import, unless the limit is the reason. */
+  nothingToRequest: string | null;
+} {
   const onePlaylist = preview.suggestedName !== null;
   const inLibrary = preview.matchedCount - excludedCount;
   const hasNamedMatch = preview.playlists.some((p) => p.matchedCount > 0);
@@ -95,7 +101,8 @@ export function importPlan(
     return {
       canImport: inLibrary > 0 && (onePlaylist || hasNamedMatch),
       actionLabel: onePlaylist ? formatImportActionLabel(inLibrary) : 'Import',
-      makesPlaylist
+      makesPlaylist,
+      nothingToRequest: null
     };
   }
 
@@ -106,8 +113,17 @@ export function importPlan(
     canImport: addsSomething,
     // The count is on the switch's row: a longer label runs into the title on a phone.
     actionLabel: 'Import',
-    makesPlaylist
+    makesPlaylist,
+    nothingToRequest:
+      addsSomething || preview.leftOutCount > 0 ? null : nothingToRequest(preview, excludedCount)
   };
+}
+
+function nothingToRequest(preview: PlaylistImportPreview, excludedCount: number): string {
+  if (preview.unmatchedCount > 0)
+    return 'The missing songs have no artist and title in this file, so they cannot be requested.';
+  if (excludedCount > 0) return 'Select at least one song.';
+  return 'Every song in this file is already in your library or requested.';
 }
 
 /** What an import did, one sentence a line. */

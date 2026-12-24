@@ -21,8 +21,22 @@ namespace MusicHoarder.Api.Playlists;
 public sealed record ImportSong(
     int Id, string Title, string Artist, string? Album, int? DurationSeconds, string MatchReason, bool IsOwn);
 
+/// <summary>The identifiers a list, a library or a wishlist gives a recording. Either may be missing.</summary>
+public readonly record struct RecordingIds(string? SpotifyTrackId, string? Isrc)
+{
+    /// <summary>
+    /// Whether two things of the same name can be one recording. One recording can have several Spotify
+    /// ids, so an ISRC on both sides decides alone.
+    /// </summary>
+    public bool Fits(RecordingIds other) => Isrc is not null && other.Isrc is not null
+        ? Isrc == other.Isrc
+        : SpotifyTrackId is null || other.SpotifyTrackId is null || SpotifyTrackId == other.SpotifyTrackId;
+
+    public RecordingIds Or(RecordingIds other) => new(SpotifyTrackId ?? other.SpotifyTrackId, Isrc ?? other.Isrc);
+}
+
 /// <summary>The caller's wishlist row that already asks for an imported track.</summary>
-public sealed record ImportRequested(int Id, int? DownloadedSongId);
+public sealed record ImportRequested(int Id, int? DownloadedSongId, RecordingIds Ids);
 
 /// <summary>One distinct track of an upload, checked against the caller's library and wishlist.</summary>
 public sealed class ImportTrack(ImportRow row)
@@ -56,9 +70,9 @@ public sealed record ImportResult(
 /// already asked for, and which an import would ask for. <see cref="PlanAsync"/> writes nothing.
 /// <para>
 /// An import that asks for music makes each named list a source-backed playlist
-/// (<see cref="WishlistSourceType.ImportedList"/>), which fills in as its songs arrive; one that does
-/// not makes a plain playlist of the songs the library has. Either way, importing the same list again
-/// adds only what is new.
+/// (<see cref="WishlistSourceType.ImportedList"/>), which fills in as its songs arrive; importing the
+/// same list again adds what is new to it. One that does not makes a new plain playlist of the songs the
+/// library has, every time.
 /// </para>
 /// </summary>
 public sealed class ListImporter(
@@ -68,9 +82,12 @@ public sealed class ListImporter(
     IM3uTrackMatcher m3uMatcher,
     IOptions<MusicEnricherOptions> options)
 {
-    // Two imports for one account never interleave, so a double submit adds nothing twice.
     private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> Imports = new();
 
+    /// <summary>
+    /// Held from reading a file to answering for it, so one account has one file in memory at a time and
+    /// a double submit adds nothing twice.
+    /// </summary>
     public async Task<IDisposable> LockAsync(CancellationToken ct)
     {
         var gate = Imports.GetOrAdd(currentUser.UserId, _ => new SemaphoreSlim(1, 1));
@@ -103,8 +120,9 @@ public sealed class ListImporter(
 
         var tracks = new List<ImportTrack>();
         var bySpotifyId = new Dictionary<string, ImportTrack>(StringComparer.Ordinal);
-        var byName = new Dictionary<string, ImportTrack>(StringComparer.Ordinal);
+        var byName = new NameIndex<ImportTrack>();
         var bySong = new Dictionary<int, ImportTrack>();
+        var byRequest = new Dictionary<int, ImportTrack>();
         var playlists = new Dictionary<string, (string Name, List<ImportTrack> Tracks, HashSet<ImportTrack> Seen)>(
             StringComparer.OrdinalIgnoreCase);
         var duplicates = 0;
@@ -118,31 +136,49 @@ public sealed class ListImporter(
             }
 
             var name = TrackName(row.Artist, row.Title);
+            var ids = new RecordingIds(row.SpotifyTrackId, row.Isrc);
+            // A line found by its file is that file's song, whatever other line has the same name.
+            m3uMatches.TryGetValue(row.Index, out var m);
             ImportTrack? track = null;
-            if (row.SpotifyTrackId is { } spotifyId)
-                bySpotifyId.TryGetValue(spotifyId, out track);
-            if (track is null && name is not null)
-                byName.TryGetValue(name, out track);
+            if (m is null)
+            {
+                if (row.SpotifyTrackId is { } spotifyId)
+                    bySpotifyId.TryGetValue(spotifyId, out track);
+                track ??= byName.Find(name, ids);
+            }
 
             if (track is null)
             {
-                var fresh = new ImportTrack(row);
-                fresh.Song = m3uMatches.TryGetValue(row.Index, out var m)
-                    ? new ImportSong(m.SongId, m.Title, m.Artist, m.Album, m.DurationSeconds, m.MatchReason, library.IsOwn(m.SongId))
-                    : library.Find(row, name);
-                if (fresh.Song is { } song && bySong.TryGetValue(song.Id, out track))
+                var fresh = new ImportTrack(row)
                 {
-                    duplicates++;
+                    Song = m is not null
+                        ? new ImportSong(m.SongId, m.Title, m.Artist, m.Album, m.DurationSeconds, m.MatchReason, library.IsOwn(m.SongId))
+                        : library.Find(row, name),
+                };
+                fresh.Requested = (fresh.Song is { } own ? requests.ForSong(own.Id) : null) ?? requests.Find(row, name, ids);
+
+                if (fresh.Song is { } song)
+                    bySong.TryGetValue(song.Id, out track);
+                else if (fresh.Requested is { } asked)
+                    byRequest.TryGetValue(asked.Id, out track);
+
+                if (track is null)
+                {
+                    // One request stands for one track: another song of the same name gets its own row.
+                    if (fresh.Requested is { } request && !byRequest.TryAdd(request.Id, fresh))
+                        fresh.Requested = null;
+                    if (fresh.Song is null && fresh.Requested?.DownloadedSongId is { } downloaded)
+                        fresh.Song = library.ById(downloaded);
+                    if (fresh.Song is { } found)
+                        bySong.TryAdd(found.Id, fresh);
+                    if (fresh.Requested is { } known)
+                        ids = ids.Or(known.Ids);
+                    track = fresh;
+                    tracks.Add(track);
                 }
                 else
                 {
-                    fresh.Requested = requests.Find(row, name);
-                    if (fresh.Song is null && fresh.Requested?.DownloadedSongId is { } downloaded)
-                        fresh.Song = library.ById(downloaded);
-                    track = fresh;
-                    tracks.Add(track);
-                    if (track.Song is { } found)
-                        bySong.TryAdd(found.Id, track);
+                    duplicates++;
                 }
             }
             else
@@ -152,8 +188,8 @@ public sealed class ListImporter(
 
             if (row.SpotifyTrackId is { } id)
                 bySpotifyId.TryAdd(id, track);
-            if (name is not null)
-                byName.TryAdd(name, track);
+            if (byName.Find(name, ids) is null)
+                byName.Add(name, ids, track);
 
             if (row.Playlist is { } playlist)
             {
@@ -181,64 +217,92 @@ public sealed class ListImporter(
     }
 
     /// <summary>
-    /// Writes what <paramref name="plan"/> says. With <paramref name="request"/>, asks for as many of the
-    /// missing tracks as the request quota has room for; without it, only makes playlists of what the
-    /// library has. Call under <see cref="LockAsync"/>, with a plan made under it.
+    /// Plans <paramref name="list"/> and writes the plan, all of it or nothing. With
+    /// <paramref name="request"/>, asks for as many of the missing tracks as the request quota has room
+    /// for; without it, only makes playlists of what the library has. Null when the list gives neither
+    /// anything to do. Call under <see cref="LockAsync"/>.
     /// </summary>
-    public async Task<ImportResult> ImportAsync(ImportPlan plan, string? name, bool request, CancellationToken ct)
+    public async Task<ImportResult?> ImportAsync(
+        ImportList list, IReadOnlySet<int> excluded, string? name, bool request, CancellationToken ct)
+    {
+        // In this order everywhere: the account's claims, then its quota. Both are held past the commit.
+        using var claim = request ? await WishlistDownloadProcessor.LockMemberClaimsAsync(currentUser.UserId, ct) : null;
+        using var admission = request
+            ? await MemberQuotas.AdmitRequestsAsync(db, options.Value, QuotaHolder.Of(currentUser), ct)
+            : null;
+
+        if (!db.Database.IsRelational())
+            return await PlanAndWriteAsync();
+
+        // Run again when the connection drops, also at the commit, so the plan is made inside: a second
+        // run finds what the first one saved.
+        return await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            var result = await PlanAndWriteAsync();
+            await tx.CommitAsync(ct);
+            return result;
+        });
+
+        async Task<ImportResult?> PlanAndWriteAsync()
+        {
+            db.ChangeTracker.Clear();
+            var plan = await PlanAsync(list, excluded, ct);
+            var lists = list.IsOnePlaylist
+                ? [new ImportPlaylistPlan(
+                    ImportLists.Clean(name, ImportLists.MaxPlaylistNameLength) ?? list.SuggestedName ?? "Imported Playlist",
+                    plan.Tracks)]
+                : plan.Playlists;
+
+            if (admission is not null)
+                return plan.Tracks.Any(t => t.Song is not null || t.Requested is not null || t.CanBeRequested)
+                    ? await RequestAsync(plan, lists, admission.Room, ct)
+                    : null;
+
+            var made = await AddNativePlaylistsAsync(lists, ct);
+            return made.Count == 0
+                ? null
+                : new ImportResult(made, plan.Tracks.Count(t => t.Song is not null), 0, 0, 0);
+        }
+    }
+
+    private async Task<ImportResult> RequestAsync(
+        ImportPlan plan, IReadOnlyList<ImportPlaylistPlan> lists, QuotaRoom room, CancellationToken ct)
     {
         var ownerId = currentUser.UserId;
-        var lists = plan.List.IsOnePlaylist
-            ? [new ImportPlaylistPlan(
-                ImportLists.Clean(name, ImportLists.MaxPlaylistNameLength) ?? plan.List.SuggestedName ?? "Imported Playlist",
-                plan.Tracks)]
-            : plan.Playlists;
-
-        var inLibrary = plan.Tracks.Count(t => t.Song is not null);
-        var alreadyRequested = plan.Tracks.Count(t => t.IsAlreadyRequested);
-        if (!request)
-        {
-            var made = await AddNativePlaylistsAsync(ownerId, lists, ct);
-            return new ImportResult(made, inLibrary, 0, 0, 0);
-        }
-
         var now = DateTime.UtcNow;
-        var targets = new List<(ImportPlaylistPlan Plan, WishlistSource Source, Playlist Playlist)>();
+        var missing = plan.Tracks.Where(t => t.IsNew).ToList();
+        var items = missing.Take(room.Remaining).ToDictionary(t => t, t => NewItem(ownerId, t.Row, now));
+        var requested = items.Count;
+        await LinkOwnedAsync(plan, now, ct);
+
+        var targets = new List<(ImportPlaylistPlan List, WishlistSource Source, Playlist Playlist, bool Changed)>();
         foreach (var list in lists)
         {
+            // A list the quota leaves out whole is made when the file is imported again.
+            if (!list.Tracks.Any(t => t.Song is not null || t.Requested is not null || items.ContainsKey(t)))
+                continue;
+
             var (source, playlist) = await SourcePlaylistAsync(ownerId, list.Name, now, ct);
-            targets.Add((list, source, playlist));
-        }
-
-        var missing = plan.Tracks.Where(t => t.IsNew).ToList();
-        var items = new Dictionary<ImportTrack, WishlistItem>();
-        int leftOut;
-        using (var admission = await MemberQuotas.AdmitRequestsAsync(db, options.Value, QuotaHolder.Of(currentUser), ct))
-        {
-            var admitted = missing.Take(admission.Room.Remaining).ToList();
-            leftOut = missing.Count - admitted.Count;
-            foreach (var track in admitted)
-                items[track] = NewItem(ownerId, track.Row, now);
-
-            // A song the library has needs a row too, to hold its place on a playlist that fills in.
-            foreach (var (list, source, _) in targets)
+            foreach (var track in list.Tracks)
             {
-                foreach (var track in list.Tracks)
-                {
-                    if (track.Requested is null && !items.ContainsKey(track) && track.Song is { IsOwn: true } song)
-                        items[track] = OwnedItem(ownerId, track.Row, song.Id, now);
-                    if (items.TryGetValue(track, out var item))
-                        item.WishlistSource ??= source;
-                }
+                // A song the library has needs a row too, to hold its place on a playlist that fills in.
+                if (track.Requested is null && track.Song is { IsOwn: true } song && !items.ContainsKey(track))
+                    items[track] = OwnedItem(ownerId, track.Row, song, now);
+                if (items.TryGetValue(track, out var item))
+                    item.WishlistSource ??= source;
             }
-
-            db.WishlistItems.AddRange(items.Values);
-            await db.SaveChangesAsync(ct);
+            var appended = Append(playlist, list.Tracks.Where(PlaysSharedSong).Select(t => t.Song!.Id), now);
+            targets.Add((list, source, playlist, appended || db.Entry(playlist).State == EntityState.Added));
         }
+        db.WishlistItems.AddRange(items.Values);
+        await db.SaveChangesAsync(ct);
 
-        foreach (var (list, source, playlist) in targets)
+        var changed = new List<int>();
+        foreach (var (list, source, playlist, alreadyChanged) in targets)
         {
             var itemIds = list.Tracks
+                .Where(t => !PlaysSharedSong(t))
                 .Select(t => items.TryGetValue(t, out var item) ? item.Id : t.Requested?.Id)
                 .OfType<int>()
                 .ToList();
@@ -248,48 +312,58 @@ public sealed class ListImporter(
                 .OrderBy(t => t.Position)
                 .Select(t => t.WishlistItemId)
                 .ToListAsync(ct);
-            await WishlistSourceTracks.RecordAsync(db, source, [.. itemIds, .. kept], ct);
-
-            // Songs no row will ever point at: shared with the caller, or asked for by a row that got no song.
-            Append(playlist, list.Tracks
-                .Where(t => t.Song is { } song && !items.ContainsKey(t)
-                    && (t.Requested is null ? !song.IsOwn : t.Requested.DownloadedSongId is null))
-                .Select(t => t.Song!.Id), now);
+            var recorded = await WishlistSourceTracks.RecordAsync(db, source, [.. itemIds, .. kept], ct);
+            if (alreadyChanged || recorded)
+                changed.Add(playlist.Id);
         }
-        await db.SaveChangesAsync(ct);
 
         return new ImportResult(
-            [.. targets.Select(t => t.Playlist.Id)],
-            inLibrary,
-            missing.Count - leftOut,
-            alreadyRequested,
-            leftOut);
+            changed,
+            plan.Tracks.Count(t => t.Song is not null),
+            requested,
+            plan.Tracks.Count(t => t.IsAlreadyRequested),
+            missing.Count - requested);
     }
 
-    private async Task<List<int>> AddNativePlaylistsAsync(
-        Guid ownerId, IReadOnlyList<ImportPlaylistPlan> lists, CancellationToken ct)
+    /// <summary>A song shared with the caller, which no wishlist row of theirs points at.</summary>
+    private static bool PlaysSharedSong(ImportTrack track) =>
+        track.Song is { IsOwn: false } && track.Requested?.DownloadedSongId is null;
+
+    /// <summary>
+    /// Settles the caller's requests for songs that are in their library by now, which would otherwise
+    /// count as missing from the playlist. A download that is running links its own song.
+    /// </summary>
+    private async Task LinkOwnedAsync(ImportPlan plan, DateTime now, CancellationToken ct)
+    {
+        var songs = plan.Tracks
+            .Where(t => t.Song is { IsOwn: true } && t.Requested is { DownloadedSongId: null })
+            .ToDictionary(t => t.Requested!.Id, t => t.Song!.Id);
+        if (songs.Count == 0)
+            return;
+
+        var ids = songs.Keys.ToList();
+        var items = await db.WishlistItems
+            .Where(w => ids.Contains(w.Id) && w.DownloadedSongId == null && w.Status != WishlistItemStatus.Downloading)
+            .ToListAsync(ct);
+        foreach (var item in items)
+        {
+            item.Status = WishlistItemStatus.SkippedOwned;
+            item.DownloadedSongId = songs[item.Id];
+            item.UpdatedAtUtc = now;
+        }
+    }
+
+    private async Task<List<int>> AddNativePlaylistsAsync(IReadOnlyList<ImportPlaylistPlan> lists, CancellationToken ct)
     {
         var now = DateTime.UtcNow;
         var made = new List<Playlist>();
         foreach (var list in lists)
         {
-            var songIds = list.Tracks.Where(t => t.Song is not null).Select(t => t.Song!.Id).ToList();
-            if (songIds.Count == 0)
-                continue;
-
-            var playlist = await db.Playlists
-                .Include(p => p.Entries)
-                .Where(p => p.WishlistSourceId == null && p.Name == list.Name)
-                .OrderBy(p => p.Id)
-                .FirstOrDefaultAsync(ct);
-            if (playlist is null)
-            {
-                playlist = NewPlaylist(ownerId, list.Name, now);
-                db.Playlists.Add(playlist);
-            }
-            Append(playlist, songIds, now);
-            made.Add(playlist);
+            var playlist = NewPlaylist(currentUser.UserId, list.Name, now);
+            if (Append(playlist, list.Tracks.Where(t => t.Song is not null).Select(t => t.Song!.Id), now))
+                made.Add(playlist);
         }
+        db.Playlists.AddRange(made);
         await db.SaveChangesAsync(ct);
         return [.. made.Select(p => p.Id)];
     }
@@ -337,9 +411,11 @@ public sealed class ListImporter(
         UpdatedAtUtc = now,
     };
 
-    private static void Append(Playlist playlist, IEnumerable<int> songIds, DateTime now)
+    /// <summary>False when the playlist already had every song.</summary>
+    private static bool Append(Playlist playlist, IEnumerable<int> songIds, DateTime now)
     {
         var present = playlist.Entries.Select(e => e.SongId).ToHashSet();
+        var before = present.Count;
         var position = playlist.Entries.Count == 0 ? 0 : playlist.Entries.Max(e => e.Position) + 1;
         foreach (var songId in songIds)
         {
@@ -348,6 +424,7 @@ public sealed class ListImporter(
             playlist.Entries.Add(new PlaylistEntry { SongId = songId, Position = position++, AddedAtUtc = now });
             playlist.UpdatedAtUtc = now;
         }
+        return present.Count > before;
     }
 
     private static WishlistItem NewItem(Guid ownerId, ImportRow row, DateTime now) => new()
@@ -365,11 +442,17 @@ public sealed class ListImporter(
         UpdatedAtUtc = now,
     };
 
-    private static WishlistItem OwnedItem(Guid ownerId, ImportRow row, int songId, DateTime now)
+    private static WishlistItem OwnedItem(Guid ownerId, ImportRow row, ImportSong song, DateTime now)
     {
-        var item = NewItem(ownerId, row, now);
+        // A playlist line can name only its file.
+        var item = NewItem(ownerId, row with
+        {
+            Title = row.Title.Length > 0 ? row.Title : ImportLists.Clean(song.Title) ?? "",
+            Artist = row.Artist.Length > 0 ? row.Artist : ImportLists.Clean(song.Artist) ?? "",
+            Album = row.Album ?? ImportLists.Clean(song.Album),
+        }, now);
         item.Status = WishlistItemStatus.SkippedOwned;
-        item.DownloadedSongId = songId;
+        item.DownloadedSongId = song.Id;
         // It was not saved anywhere just now; a date here would read as one.
         item.SpotifyAddedAtUtc = null;
         return item;
@@ -381,6 +464,36 @@ public sealed class ListImporter(
         var lead = TitleNormalizer.NormalizeArtistKey(ArtistCreditNormalizer.GetPrimaryArtist(artist));
         var version = SpotifyTrackLibraryMatcher.VersionedTitle(title);
         return lead.Length == 0 || version.Length == 0 ? null : $"{lead}\0{version}";
+    }
+
+    /// <summary>What goes by a lead artist and a title. Things of one name are told apart by their identifiers.</summary>
+    private sealed class NameIndex<T> where T : class
+    {
+        private readonly Dictionary<string, List<(RecordingIds Ids, T Value)>> _byName = new(StringComparer.Ordinal);
+
+        public void Add(string? name, RecordingIds ids, T value)
+        {
+            if (name is null)
+                return;
+            if (!_byName.TryGetValue(name, out var same))
+                _byName[name] = same = [];
+            same.Add((ids, value));
+        }
+
+        /// <summary>
+        /// The first of that name that <paramref name="ids"/> fit. It takes on the identifiers it lacked, so
+        /// that a third recording with other ones no longer fits it.
+        /// </summary>
+        public T? Find(string? name, RecordingIds ids)
+        {
+            if (name is null || !_byName.TryGetValue(name, out var same))
+                return null;
+            var index = same.FindIndex(e => e.Ids.Fits(ids));
+            if (index < 0)
+                return null;
+            same[index] = (same[index].Ids.Or(ids), same[index].Value);
+            return same[index].Value;
+        }
     }
 
     /// <summary>The songs the caller may play, keyed the ways an imported track can name one.</summary>
@@ -441,7 +554,8 @@ public sealed class ListImporter(
     private sealed class RequestIndex
     {
         private readonly Dictionary<string, ImportRequested> _bySpotifyId = new(StringComparer.Ordinal);
-        private readonly Dictionary<string, ImportRequested> _byName = new(StringComparer.Ordinal);
+        private readonly NameIndex<ImportRequested> _byName = new();
+        private readonly Dictionary<int, ImportRequested> _bySong = [];
         private readonly Dictionary<(string Isrc, string Title), ImportRequested> _byIsrc = [];
 
         public static async Task<RequestIndex> LoadAsync(MusicHoarderDbContext db, Guid ownerId, CancellationToken ct)
@@ -456,20 +570,24 @@ public sealed class ListImporter(
                 .ToListAsync(ct);
             foreach (var w in items)
             {
-                var item = new ImportRequested(w.Id, w.DownloadedSongId);
+                var isrc = ProviderIdentity.NormalizeIsrc(w.Isrc) is { Length: > 0 } code ? code : null;
+                var item = new ImportRequested(w.Id, w.DownloadedSongId, new RecordingIds(w.SpotifyTrackId, isrc));
                 if (w.SpotifyTrackId is not null)
                     index._bySpotifyId.TryAdd(w.SpotifyTrackId, item);
-                if (TrackName(w.Artist, w.Title) is { } name)
-                    index._byName.TryAdd(name, item);
-                if (ProviderIdentity.NormalizeIsrc(w.Isrc) is { Length: > 0 } isrc)
+                index._byName.Add(TrackName(w.Artist, w.Title), item.Ids, item);
+                if (w.DownloadedSongId is { } songId)
+                    index._bySong.TryAdd(songId, item);
+                if (isrc is not null)
                     index._byIsrc.TryAdd((isrc, SpotifyTrackLibraryMatcher.VersionedTitle(w.Title)), item);
             }
             return index;
         }
 
-        public ImportRequested? Find(ImportRow row, string? name) =>
+        public ImportRequested? ForSong(int songId) => _bySong.GetValueOrDefault(songId);
+
+        public ImportRequested? Find(ImportRow row, string? name, RecordingIds ids) =>
             (row.SpotifyTrackId is { } id ? _bySpotifyId.GetValueOrDefault(id) : null)
             ?? (row.Isrc is { } isrc ? _byIsrc.GetValueOrDefault((isrc, SpotifyTrackLibraryMatcher.VersionedTitle(row.Title))) : null)
-            ?? (name is not null ? _byName.GetValueOrDefault(name) : null);
+            ?? _byName.Find(name, ids);
     }
 }

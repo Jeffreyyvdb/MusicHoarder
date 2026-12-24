@@ -146,6 +146,62 @@ public sealed class ImportListTests
         Assert.Equal(ImportLists.TooManyRows, await Refusal("x.csv", csv));
     }
 
+    [Theory]
+    [InlineData(" \n")]
+    [InlineData("\n")]
+    [InlineData(" , \n")]
+    public async Task A_csv_of_blank_lines_is_not_read_to_its_end(string line)
+    {
+        var csv = "Artist,Title\n" + string.Concat(Enumerable.Repeat(line, ImportLists.MaxRows + 1)) + "a,b\n";
+
+        Assert.Equal(ImportLists.TooManyRows, await Refusal("x.csv", csv));
+    }
+
+    [Fact]
+    public async Task A_file_of_more_playlists_than_an_import_makes_is_refused()
+    {
+        var numbers = Enumerable.Range(0, ImportLists.MaxPlaylists + 1).ToList();
+        var csv = "Artist,Title,Playlist\n" + string.Concat(numbers.Select(i => $"a,b,list {i}\n"));
+        var json = $$"""{ "playlists": [{{string.Join(',', numbers.Select(i => $$"""{ "name": "list {{i}}", "items": [] }"""))}}] }""";
+
+        Assert.Equal(ImportLists.TooManyPlaylists, await Refusal("x.csv", csv));
+        Assert.Equal(ImportLists.TooManyPlaylists, await Refusal("x.json", json));
+    }
+
+    [Theory]
+    [InlineData("albums", false)]
+    [InlineData("tracks", true)]
+    public void A_spotify_file_of_the_largest_size_costs_little_memory(string property, bool tooManySongs)
+    {
+        var entries = string.Concat(Enumerable.Repeat("""{"artist":"","album":""},""", 450_000));
+        var json = Encoding.UTF8.GetBytes($$"""{ "playlists": [], "{{property}}": [{{entries}}{}] }""");
+        Assert.InRange(json.Length, 10_000_000, ImportLists.MaxFileSizeBytes);
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var outcome = SpotifyExportParser.Parse(json);
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.Equal(tooManySongs, outcome.ErrorMessage == ImportLists.TooManyRows);
+        Assert.InRange(allocated, 0, 10_000_000);
+    }
+
+    [Fact]
+    public async Task A_playlist_named_after_its_songs_still_names_them()
+    {
+        var list = await Parse("Playlist1.json",
+            """{ "playlists": [ { "items": [ { "track": { "trackName": "Genesis", "artistName": "Justice" } } ], "name": "Late" } ] }""");
+
+        Assert.Equal("Late", Assert.Single(list.Rows).Playlist);
+    }
+
+    [Theory]
+    [InlineData("""{ "tracks": [ { "artist": "a", "track": "b" } ] } x""")]
+    [InlineData("""{ "tracks": [ { "artist": "a", "track": "b" } ]""")]
+    [InlineData("""{ "tracks": [ { "artist": "a", "track": "\ud800" } ] }""")]
+    [InlineData("""{ "tr\udc00": 1, "tracks": [] }""")]
+    public async Task A_broken_json_file_is_refused(string json) =>
+        Assert.Equal("The file is not valid JSON.", await Refusal("x.json", json));
+
     [Fact]
     public async Task Binary_bytes_and_an_oversized_file_are_refused()
     {

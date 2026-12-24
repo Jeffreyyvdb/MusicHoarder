@@ -27,22 +27,38 @@ public static class CsvTrackListParser
     private static readonly string[] DurationColumns =
         ["durationms", "trackdurationms", "duration", "trackduration", "durationseconds", "totaltime", "time", "length"];
 
-    public static ImportListOutcome Parse(string text, string? suggestedName)
+    /// <summary>
+    /// Reads the file from the start each time <paramref name="open"/> is called, and stops at the limits,
+    /// so a large file is never held as text.
+    /// </summary>
+    public static ImportListOutcome Parse(Func<TextReader> open, string? suggestedName)
     {
-        var start = 0;
-        var delimiter = '\0';
+        using var text = open();
         // Excel's own hint line.
-        if (text.StartsWith("sep=", StringComparison.OrdinalIgnoreCase) && text.Length > 5 && text[5] is '\r' or '\n')
-        {
-            delimiter = text[4];
-            start = 5;
-        }
-        if (delimiter == '\0')
-            delimiter = DetectDelimiter(text);
+        var hint = new char[6];
+        var hinted = text.ReadBlock(hint) == hint.Length
+            && hint.AsSpan().StartsWith("sep=", StringComparison.OrdinalIgnoreCase) && hint[5] is '\r' or '\n';
+        using var body = hinted ? text : open();
+        var delimiter = hinted ? hint[4] : DetectDelimiter(open);
 
-        using var records = Records(text, start, delimiter).GetEnumerator();
-        if (!records.MoveNext())
-            return ImportListOutcome.Failure(NoHeader);
+        using var records = Records(body, delimiter).GetEnumerator();
+        var blank = 0;
+
+        // False at the end of the file, or past as many blank lines as an import takes songs.
+        bool Next()
+        {
+            while (records.MoveNext())
+            {
+                if (!records.Current.TrueForAll(string.IsNullOrWhiteSpace))
+                    return true;
+                if (++blank > ImportLists.MaxRows)
+                    return false;
+            }
+            return false;
+        }
+
+        if (!Next())
+            return ImportListOutcome.Failure(blank > ImportLists.MaxRows ? ImportLists.TooManyRows : NoHeader);
 
         var headers = records.Current.Select(Fold).ToList();
         var title = Column(headers, TitleColumns);
@@ -59,11 +75,9 @@ public static class CsvTrackListParser
         var rows = new List<ImportRow>();
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var skipped = 0;
-        while (records.MoveNext())
+        while (Next())
         {
             var record = records.Current;
-            if (record.TrueForAll(string.IsNullOrWhiteSpace))
-                continue;
             if (rows.Count + skipped >= ImportLists.MaxRows)
                 return ImportListOutcome.Failure(ImportLists.TooManyRows);
 
@@ -76,7 +90,7 @@ public static class CsvTrackListParser
 
             var list = ImportLists.Clean(Cell(playlist), ImportLists.MaxPlaylistNameLength);
             if (list is not null && names.Add(list) && names.Count > ImportLists.MaxPlaylists)
-                return ImportListOutcome.Failure($"This file has too many playlists (maximum {ImportLists.MaxPlaylists}).");
+                return ImportListOutcome.Failure(ImportLists.TooManyPlaylists);
 
             rows.Add(new ImportRow(
                 rows.Count,
@@ -89,6 +103,9 @@ public static class CsvTrackListParser
                 Milliseconds(Cell(duration), durationInMs),
                 $"{cleanArtist} - {cleanTitle}"));
         }
+
+        if (blank > ImportLists.MaxRows)
+            return ImportListOutcome.Failure(ImportLists.TooManyRows);
 
         var onePlaylist = names.Count == 0;
         return ImportListOutcome.Success(new ImportList(
@@ -139,12 +156,14 @@ public static class CsvTrackListParser
         return ms is > 0 and <= 24 * 60 * 60 * 1000 ? (int)Math.Round(ms) : 0;
     }
 
-    private static char DetectDelimiter(string text)
+    private static char DetectDelimiter(Func<TextReader> open)
     {
+        using var text = open();
         int commas = 0, semicolons = 0, tabs = 0;
         var quoted = false;
-        foreach (var c in text)
+        for (var next = text.Read(); next >= 0; next = text.Read())
         {
+            var c = (char)next;
             if (c == '"')
                 quoted = !quoted;
             else if (quoted)
@@ -165,7 +184,7 @@ public static class CsvTrackListParser
     }
 
     // RFC 4180, forgiving: a quote only opens a field at its start, and an unclosed one ends with the file.
-    private static IEnumerable<List<string>> Records(string text, int start, char delimiter)
+    private static IEnumerable<List<string>> Records(TextReader text, char delimiter)
     {
         var record = new List<string>();
         var cell = new StringBuilder();
@@ -186,17 +205,17 @@ public static class CsvTrackListParser
             cellStarted = false;
         }
 
-        for (var i = start; i < text.Length; i++)
+        for (var next = text.Read(); next >= 0; next = text.Read())
         {
-            var c = text[i];
+            var c = (char)next;
             if (quoted)
             {
                 if (c != '"')
                     Append(c);
-                else if (i + 1 < text.Length && text[i + 1] == '"')
+                else if (text.Peek() == '"')
                 {
                     Append('"');
-                    i++;
+                    text.Read();
                 }
                 else
                     quoted = false;
@@ -210,10 +229,8 @@ public static class CsvTrackListParser
                 EndCell();
             else if (c is '\r' or '\n')
             {
-                if (c == '\r' && i + 1 < text.Length && text[i + 1] == '\n')
-                    i++;
-                if (record.Count == 0 && cell.Length == 0 && !cellStarted)
-                    continue;
+                if (c == '\r' && text.Peek() == '\n')
+                    text.Read();
                 EndCell();
                 yield return record;
                 record = [];
