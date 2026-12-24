@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Auth.EndpointFilters;
 using MusicHoarder.Api.Contracts;
+using MusicHoarder.Api.Downloads;
 using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Sharing;
@@ -29,6 +30,11 @@ public static class AlbumsEndpoints
             .WithSummary("Every album the caller may see, grouped server-side: destination folder first, then folded by name. Carries track ids rather than track rows — clients join them against GET /songs.")
             .WithTags("Library")
             .WithLibraryChangeEtag();
+
+        app.MapGet("/api/albums/download", DownloadAlbum)
+            .WithName("DownloadAlbum")
+            .WithSummary("Download an authorized album as a streaming uncompressed ZIP archive.")
+            .WithTags("Library");
 
         app.MapGet("/api/albums/detail", GetAlbumDetail)
             .WithName("GetAlbumDetail")
@@ -110,6 +116,141 @@ public static class AlbumsEndpoints
         HttpContext? http = null,
         OwnLibraryCache? ownLibraries = null)
     {
+        var (_, albums) = await LoadAlbumsAsync(
+            db, scopeResolver, ct, builtOnly, merge, artist, year, unreleased, http, ownLibraries);
+
+        return Results.Ok(new { Count = albums.Count, Albums = albums });
+    }
+
+    internal static async Task<IResult> DownloadAlbum(
+        string? key,
+        MusicHoarderDbContext db,
+        ILibraryScopeResolver scopeResolver,
+        IOptions<MusicEnricherOptions> options,
+        CancellationToken ct,
+        bool builtOnly = true,
+        bool merge = true,
+        string? artist = null,
+        string? year = null,
+        bool unreleased = false,
+        HttpContext? http = null,
+        OwnLibraryCache? ownLibraries = null,
+        ZipDownloadConcurrencyGate? zipGate = null)
+    {
+        if (!options.Value.EnableDownloads)
+            return DownloadFilename.DownloadsDisabled();
+
+        if (string.IsNullOrWhiteSpace(key))
+            return Results.BadRequest(new { message = "An album key is required." });
+
+        var (scope, albums) = await LoadAlbumsAsync(
+            db, scopeResolver, ct, builtOnly, merge, artist, year, unreleased, http, ownLibraries);
+
+        var album = albums.FirstOrDefault(a =>
+            string.Equals(a.Key, key, StringComparison.Ordinal)
+            || a.FolderKeys.Contains(key, StringComparer.Ordinal)
+            || string.Equals(a.NameKey, key, StringComparison.OrdinalIgnoreCase));
+
+        if (album is null || album.TrackIds.Count == 0)
+            return Results.NotFound(new { message = "Album not found." });
+
+        var targetIds = album.TrackIds.Distinct().ToList();
+        var songsById = new Dictionary<int, AlbumDownloadSong>(targetIds.Count);
+
+        foreach (var slice in scope.Slices)
+        {
+            var remaining = targetIds.Where(id => !songsById.ContainsKey(id)).ToList();
+            if (remaining.Count == 0)
+                break;
+
+            var sliceSongs = await scope.SongsFor(db, slice)
+                .AsNoTracking()
+                .Where(s => remaining.Contains(s.Id) && s.DeletedAtUtc == null)
+                .Select(s => new AlbumDownloadSong(
+                    s.Id,
+                    s.DestinationPath,
+                    s.SourcePath,
+                    s.FileName,
+                    s.Extension,
+                    s.Artist,
+                    s.AlbumArtist,
+                    s.Title,
+                    s.TrackNumber))
+                .ToListAsync(ct);
+
+            foreach (var s in sliceSongs)
+                songsById.TryAdd(s.Id, s);
+        }
+
+        var entries = new List<ZipTrackEntry>(album.TrackIds.Count);
+        var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var position = 0;
+
+        foreach (var trackId in album.TrackIds)
+        {
+            if (!songsById.TryGetValue(trackId, out var song))
+                continue;
+
+            var filePath = SongsEndpoints.ResolveAudioFilePath(song.DestinationPath, song.SourcePath);
+            if (filePath is null)
+                continue;
+
+            var fileInfo = new FileInfo(filePath);
+            if (!fileInfo.Exists)
+                continue;
+
+            position++;
+            var ext = Path.GetExtension(filePath);
+            if (string.IsNullOrWhiteSpace(ext))
+                ext = song.Extension;
+
+            var entryName = DownloadFilename.UniqueZipEntryName(
+                position,
+                song.TrackNumber,
+                song.Artist ?? song.AlbumArtist,
+                song.Title,
+                song.FileName,
+                ext,
+                includeArtist: false,
+                usedNames);
+
+            entries.Add(new ZipTrackEntry(entryName, filePath, fileInfo.Length));
+        }
+
+        if (entries.Count == 0)
+            return Results.NotFound(new { message = "No downloadable audio files found for this album." });
+
+        var limitError = ZipArchiveStreamResult.ValidateLimits(entries, options.Value);
+        if (limitError is not null)
+            return limitError;
+
+        var archiveName = DownloadFilename.ForAlbumArchive(album.Artist, album.Title);
+        return new ZipArchiveStreamResult(archiveName, entries, zipGate);
+    }
+
+    private sealed record AlbumDownloadSong(
+        int Id,
+        string? DestinationPath,
+        string SourcePath,
+        string FileName,
+        string Extension,
+        string? Artist,
+        string? AlbumArtist,
+        string? Title,
+        int? TrackNumber);
+
+    private static async Task<(ILibraryScope Scope, List<AlbumSummaryDto> Albums)> LoadAlbumsAsync(
+        MusicHoarderDbContext db,
+        ILibraryScopeResolver scopeResolver,
+        CancellationToken ct,
+        bool builtOnly,
+        bool merge,
+        string? artist,
+        string? year,
+        bool unreleased,
+        HttpContext? http,
+        OwnLibraryCache? ownLibraries)
+    {
         var scope = await scopeResolver.ResolveAsync(db, ct);
         // Stamp: every Songs row of the caller, and whether they may see host paths.
         var library = await OwnLibraryCache.ReadAsync(ownLibraries, http, db, scope, ct);
@@ -149,9 +290,7 @@ public static class AlbumsEndpoints
             }
         }
 
-        var albums = AlbumProjection.Build(rows, merge);
-
-        return Results.Ok(new { Count = albums.Count, Albums = albums });
+        return (scope, AlbumProjection.Build(rows, merge));
     }
 
     /// <summary>

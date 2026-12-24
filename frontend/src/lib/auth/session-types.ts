@@ -29,4 +29,6 @@ export interface SessionUser {
   hasPassword?: boolean;
   /** Whether the server has an email provider configured for magic-link delivery. */
   emailDeliveryConfigured?: boolean;
+  /** Whether the server allows browser file, ZIP, and playlist downloads. */
+  downloadsEnabled?: boolean;
 }

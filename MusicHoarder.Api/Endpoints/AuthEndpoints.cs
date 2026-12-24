@@ -296,6 +296,7 @@ public static class AuthEndpoints
             displayName = user.DisplayName,
             hasPassword = user.HasPassword,
             emailDeliveryConfigured = !magicLinkSender.IsConsoleFallback,
+            downloadsEnabled = options.Value.EnableDownloads,
         });
     }
 
