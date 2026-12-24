@@ -95,4 +95,7 @@ bash "$ROOT/scripts/test-sync-main-ruleset.sh"
 echo "Running ruleset drift issue regression tests..."
 bash "$ROOT/scripts/test-sync-ruleset-drift-issue.sh"
 
-echo "shellcheck, actionlint, action pinning, Dependabot labels, Dockerfile pinning, workflow concurrency, workflow permissions, cache isolation, triage validation, budget action, looping verdict, Dependabot auto-merge, and ruleset drift checks passed"
+echo "Running PR preview GHCR prune regression tests..."
+bash "$ROOT/scripts/test-pr-preview-ghcr-prune.sh"
+
+echo "shellcheck, actionlint, action pinning, Dependabot labels, Dockerfile pinning, workflow concurrency, workflow permissions, cache isolation, triage validation, budget action, looping verdict, Dependabot auto-merge, ruleset drift, and PR preview GHCR prune checks passed"
