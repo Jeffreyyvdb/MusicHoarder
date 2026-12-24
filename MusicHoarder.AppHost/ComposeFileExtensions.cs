@@ -242,6 +242,14 @@ internal static class ComposeFileExtensions
         frontend.Restart = "always";
         postgres.Restart = "always";
 
+        // Previews run on the machine that serves production. One systemd slice for all of them lets the
+        // host rank and cap them together (CPUWeight, CPUQuota, MemoryHigh in its previews.slice unit);
+        // where no such unit exists, systemd makes the slice with its defaults and nothing changes.
+        foreach (var service in file.Services.Values)
+        {
+            service.CgroupParent = "previews.slice";
+        }
+
         // Readiness probes for Dokploy (no swarm rolling-update gating). Same endpoints as the swarm build.
         api.WithHttpHealthcheck("${API_PORT}", "/alive", startPeriod: "40s");
         frontend.WithHttpHealthcheck("8001", "/api/health", startPeriod: "20s");

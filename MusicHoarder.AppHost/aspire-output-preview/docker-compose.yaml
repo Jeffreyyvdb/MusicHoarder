@@ -14,6 +14,7 @@ services:
         source: "musichoarder-volume"
         read_only: false
     restart: "always"
+    cgroup_parent: "previews.slice"
   api:
     image: "${API_IMAGE}"
     pull_policy: "always"
@@ -122,6 +123,7 @@ services:
       timeout: "5s"
       retries: 6
       start_period: "40s"
+    cgroup_parent: "previews.slice"
   frontend:
     image: "${FRONTEND_IMAGE}"
     pull_policy: "always"
@@ -157,6 +159,7 @@ services:
       timeout: "5s"
       retries: 6
       start_period: "20s"
+    cgroup_parent: "previews.slice"
 volumes:
   musichoarder-volume:
     driver: "local"
