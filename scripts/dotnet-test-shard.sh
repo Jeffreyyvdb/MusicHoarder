@@ -11,7 +11,7 @@
 #   bash scripts/dotnet-test-shard.sh <1|2> [--print-filter]
 set -euo pipefail
 
-SHARD_1=(Persistence Playlists Spotify Endpoints Assets)
+SHARD_1=(Persistence Playlists Spotify Endpoints Assets Download)
 
 prefix=MusicHoarder.Api.Tests
 
