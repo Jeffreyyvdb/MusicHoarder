@@ -89,6 +89,7 @@ public static class WebApplicationExtensions
         app.MapYouTubeCookieEndpoints();
         app.MapAuthEndpoints();
         app.MapAccountDeletionEndpoints();
+        app.MapDataExportEndpoints();
         app.MapWebAuthnEndpoints();
         app.MapDebugEndpoints();
         return app;
