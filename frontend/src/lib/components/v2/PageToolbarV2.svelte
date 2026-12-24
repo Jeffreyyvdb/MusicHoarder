@@ -25,6 +25,8 @@
   import { tabMemory } from '#lib/stores/tab-memory.svelte.ts';
   import { navBack } from '#lib/stores/nav-back.svelte.ts';
   import { cn } from '#lib/utils.ts';
+  import { glassSurface } from '#lib/glass/glass.svelte.ts';
+  import { chromeGlass } from '#lib/glass/surfaces.ts';
 
   // The page's navigation bar — the one page-header idiom, now shaped like UIKit's.
   //
@@ -434,6 +436,7 @@
             aria-label="Back to {backTarget.label}"
             onclick={(e) => goBack(e, backTarget)}
             class="mh-glass mh-chrome text-foreground focus-visible:ring-ring grid size-11 place-items-center rounded-full transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] focus-visible:ring-2 focus-visible:outline-hidden active:scale-[0.94]"
+            {@attach glassSurface(chromeGlass)}
           >
             <!-- Nudged left a hair: a chevron's visual centre is right of its box's. -->
             <ChevronLeft
@@ -487,6 +490,7 @@
               'nav-items flex h-11 items-center rounded-full',
               !itemsEmpty && 'mh-glass mh-chrome'
             )}
+            {@attach itemsEmpty ? undefined : glassSurface(chromeGlass)}
           >
             {@render actions?.()}
             {#if more}
@@ -651,6 +655,11 @@
 {/if}
 
 <style>
+  :global(html[data-mh-glass]) header[data-mh-navbar] {
+    background-color: color-mix(in oklab, var(--page-bg) 80%, transparent);
+    backdrop-filter: blur(20px) saturate(150%);
+  }
+
   /* The scroll edge: no bar background — a band behind the bar that is solid page colour at
      the top, fades out over the 16px below the bar, and softly blurs what passes under it. It
      fades in only once the large title has gone (data-collapsed on the bar). */
@@ -766,8 +775,10 @@
     box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent);
   }
 
-  /* A status dot or a word (the pipeline's live dot) keeps clear of the capsule's round ends. */
-  .nav-items > :global(:not([data-slot='button'], [data-slot='dropdown-menu-trigger'], button, a)) {
+  /* A status dot or a word (the pipeline's live dot) keeps clear of the capsule's round ends. The
+     Glass theme's canvas is a child too, and it places itself: a margin would slide it off. */
+  .nav-items
+    > :global(:not([data-slot='button'], [data-slot='dropdown-menu-trigger'], button, a, canvas)) {
     margin-inline: 12px;
   }
 </style>
