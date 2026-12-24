@@ -220,11 +220,57 @@ jobs:
           warn_seconds: 90
           seconds: 150
 
+  invariants-changes:
+    # Which invariant checks a pull request can affect. Pushes to main and merge groups run them all.
+    # The Z3 proofs work on formulas written out in invariants/ and read no other source, so only a
+    # change there (or to this file) can change their answer.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      api: ${{ steps.changes.outputs.api }}
+      frontend: ${{ steps.changes.outputs.frontend }}
+      z3: ${{ steps.changes.outputs.z3 }}
+    steps:
+      # A pull request is checked out as its merge commit, so depth 2 brings the base as HEAD^1.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/budget
+
+      - name: Detect affected invariant checks
+        id: changes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          affected() {
+            [ "$EVENT_NAME" != pull_request ] || ! git diff --quiet --no-renames HEAD^1 HEAD -- "$@"
+          }
+          api=false frontend=false z3=false
+          if affected .github/workflows/ci.yml .github/actions/setup-dotnet-cached invariants MusicHoarder.Api \
+            MusicHoarder.Api.Tests MusicHoarder.ServiceDefaults 'Directory.*' global.json .editorconfig; then
+            api=true
+          fi
+          if affected .github/workflows/ci.yml .github/actions/setup-bun-cached invariants frontend; then
+            frontend=true
+          fi
+          if affected .github/workflows/ci.yml invariants; then
+            z3=true
+          fi
+          printf 'api=%s\nfrontend=%s\nz3=%s\n' "$api" "$frontend" "$z3" | tee -a "$GITHUB_OUTPUT"
+
+      - uses: ./.github/actions/budget
+        with:
+          seconds: 30
+
   invariants:
     # The exhaustive and state-space invariant checkers (MusicHoarder.Api.Tests/Invariants and the
     # frontend's *.invariants.test.ts). They need more time than the dotnet and frontend budgets
     # leave, so they run here, beside those jobs. Not a required check: a failure leaves the run
     # successful, so it does not hold back the deploy that follows.
+    needs: invariants-changes
+    if: needs.invariants-changes.outputs.api == 'true' || needs.invariants-changes.outputs.frontend == 'true'
     continue-on-error: true
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -235,21 +281,25 @@ jobs:
       - uses: ./.github/actions/budget
 
       - name: Setup .NET
+        if: needs.invariants-changes.outputs.api == 'true'
         uses: ./.github/actions/setup-dotnet-cached
         with:
           read-only-cache: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
 
       - name: API invariants
+        if: needs.invariants-changes.outputs.api == 'true'
         run: >-
           dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj -c Release
           --filter "FullyQualifiedName~MusicHoarder.Api.Tests.Invariants"
 
       - uses: ./.github/actions/setup-bun-cached
+        if: needs.invariants-changes.outputs.frontend == 'true'
         with:
           working-directory: frontend
           read-only-cache: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
 
       - name: Frontend invariants
+        if: needs.invariants-changes.outputs.frontend == 'true'
         working-directory: frontend
         run: bun run test:invariants
 
@@ -262,6 +312,8 @@ jobs:
     # spotiflac (60s budget) and invariants (480s budget) because floor_draw.py takes ~195s.
     # Not a required check: a failure leaves the run successful, so it does not hold back the
     # deploy that follows.
+    needs: invariants-changes
+    if: needs.invariants-changes.outputs.z3 == 'true'
     continue-on-error: true
     runs-on: ubuntu-latest
     timeout-minutes: 10
