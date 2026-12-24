@@ -436,93 +436,95 @@
         </p>
       {/if}
 
-      <!-- 2. Matched in library -->
-      <GroupedList.Section
-        header={`Matched in library (${preview.matchedCount})`}
-        footer={preview.matchedCount > preview.matched.length
-          ? `The first ${preview.matched.length} are shown. The rest are imported too.`
-          : undefined}
-        contentClass={preview.matched.length > 0 ? 'max-h-[260px] overflow-y-auto' : undefined}
-      >
-        {#if preview.matched.length === 0}
-          <GroupedList.Row
-            label="No tracks matched your library"
-            sublabel="Check that the songs in this playlist are indexed and visible to your account."
-          />
-        {:else}
-          <ul aria-label="Matched library tracks">
-            {#each preview.matched as track, index (track.sourceIndex)}
-              {@const isSelected = !excluded.has(track.sourceIndex)}
-              {@const librarySong = songsStore.songsById.get(track.songId)}
-              {@const reasonLabel = formatMatchReason(track.matchReason)}
-              <li
-                class={cn(
-                  'relative',
-                  index < preview.matched.length - 1 &&
-                    "after:bg-separator after:absolute after:right-0 after:bottom-0 after:left-4 after:h-(--hairline) after:content-['']"
-                )}
-              >
-                <button
-                  type="button"
-                  role="checkbox"
-                  aria-checked={isSelected}
-                  aria-label={`${track.title}, ${track.artist}, ${reasonLabel}`}
-                  disabled={importing}
-                  onclick={() => handleToggleTrack(track.sourceIndex)}
+      <!-- 2. Matched in library: nothing to check when every song is requested -->
+      {#if preview.matchedCount > 0 || !wantsRequest}
+        <GroupedList.Section
+          header={`Matched in library (${preview.matchedCount})`}
+          footer={preview.matchedCount > preview.matched.length
+            ? `The first ${preview.matched.length} are shown. The rest are imported too.`
+            : undefined}
+          contentClass={preview.matched.length > 0 ? 'max-h-[260px] overflow-y-auto' : undefined}
+        >
+          {#if preview.matched.length === 0}
+            <GroupedList.Row
+              label="No tracks matched your library"
+              sublabel="Check that the songs in this playlist are indexed and visible to your account."
+            />
+          {:else}
+            <ul aria-label="Matched library tracks">
+              {#each preview.matched as track, index (track.sourceIndex)}
+                {@const isSelected = !excluded.has(track.sourceIndex)}
+                {@const librarySong = songsStore.songsById.get(track.songId)}
+                {@const reasonLabel = formatMatchReason(track.matchReason)}
+                <li
                   class={cn(
-                    'hover:bg-accent active:bg-accent focus-visible:ring-ring flex w-full cursor-pointer items-center gap-3 px-4 py-2 text-left transition-colors duration-100 focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset',
-                    importing && 'cursor-not-allowed'
+                    'relative',
+                    index < preview.matched.length - 1 &&
+                      "after:bg-separator after:absolute after:right-0 after:bottom-0 after:left-4 after:h-(--hairline) after:content-['']"
                   )}
                 >
-                  <span
-                    aria-hidden="true"
+                  <button
+                    type="button"
+                    role="checkbox"
+                    aria-checked={isSelected}
+                    aria-label={`${track.title}, ${track.artist}, ${reasonLabel}`}
+                    disabled={importing}
+                    onclick={() => handleToggleTrack(track.sourceIndex)}
                     class={cn(
-                      'grid size-[18px] shrink-0 place-items-center rounded-full border transition-colors',
-                      isSelected
-                        ? 'border-primary bg-primary text-primary-foreground'
-                        : 'border-muted-foreground-dim bg-transparent'
+                      'hover:bg-accent active:bg-accent focus-visible:ring-ring flex w-full cursor-pointer items-center gap-3 px-4 py-2 text-left transition-colors duration-100 focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset',
+                      importing && 'cursor-not-allowed'
                     )}
                   >
-                    {#if isSelected}
-                      <Check class="size-3" strokeWidth={3} />
-                    {/if}
-                  </span>
+                    <span
+                      aria-hidden="true"
+                      class={cn(
+                        'grid size-[18px] shrink-0 place-items-center rounded-full border transition-colors',
+                        isSelected
+                          ? 'border-primary bg-primary text-primary-foreground'
+                          : 'border-muted-foreground-dim bg-transparent'
+                      )}
+                    >
+                      {#if isSelected}
+                        <Check class="size-3" strokeWidth={3} />
+                      {/if}
+                    </span>
 
-                  <Cover
-                    artist={track.artist}
-                    title={track.album ?? track.title}
-                    coverUrl={librarySong ? rowCoverUrlForSong(librarySong) : null}
-                    fallbackUrl={librarySong ? rowCoverFallbackForSong(librarySong) : null}
-                    size={36}
-                    corner={6}
-                    dprCap={3}
-                    class="shrink-0"
-                  />
+                    <Cover
+                      artist={track.artist}
+                      title={track.album ?? track.title}
+                      coverUrl={librarySong ? rowCoverUrlForSong(librarySong) : null}
+                      fallbackUrl={librarySong ? rowCoverFallbackForSong(librarySong) : null}
+                      size={36}
+                      corner={6}
+                      dprCap={3}
+                      class="shrink-0"
+                    />
 
-                  <div class="min-w-0 flex-1">
-                    <p class="text-body text-foreground truncate font-semibold md:text-sm">
-                      {track.title}
-                    </p>
-                    <p class="text-footnote text-muted-foreground truncate">
-                      {track.artist}
-                    </p>
-                  </div>
+                    <div class="min-w-0 flex-1">
+                      <p class="text-body text-foreground truncate font-semibold md:text-sm">
+                        {track.title}
+                      </p>
+                      <p class="text-footnote text-muted-foreground truncate">
+                        {track.artist}
+                      </p>
+                    </div>
 
-                  <span class="text-footnote text-muted-foreground shrink-0">
-                    {reasonLabel}
-                  </span>
+                    <span class="text-footnote text-muted-foreground shrink-0">
+                      {reasonLabel}
+                    </span>
 
-                  <span
-                    class="text-footnote text-muted-foreground w-10 shrink-0 text-right tabular-nums"
-                  >
-                    {formatDuration(track.durationSeconds)}
-                  </span>
-                </button>
-              </li>
-            {/each}
-          </ul>
-        {/if}
-      </GroupedList.Section>
+                    <span
+                      class="text-footnote text-muted-foreground w-10 shrink-0 text-right tabular-nums"
+                    >
+                      {formatDuration(track.durationSeconds)}
+                    </span>
+                  </button>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        </GroupedList.Section>
+      {/if}
 
       <!-- 3. Not in library -->
       {#if preview.unmatchedCount > 0}
