@@ -12,9 +12,9 @@ function svg(html: string): string {
   return /<svg.*<\/svg>/s.exec(markup)?.[0].replace(/\s*\/>/g, '/>') ?? '';
 }
 
-const icons = Object.entries(publicIcons).filter(([name]) => name.endsWith('Icon')) as Array<
-  [string, Snippet<[string]>]
->;
+const icons = Object.entries<unknown>(publicIcons).filter(([name]) =>
+  name.endsWith('Icon')
+) as Array<[string, Snippet<[string]>]>;
 
 describe('public icons', () => {
   it.each(icons)('%s is drawn as Lucide draws it', async (_name, icon) => {
