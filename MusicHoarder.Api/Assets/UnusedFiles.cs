@@ -71,6 +71,9 @@ public sealed class UnusedFiles(
     /// <summary>Files per claim: every link and download waits while one batch is checked and deleted.</summary>
     internal const int DeleteBatchSize = 50;
 
+    /// <summary>How long after its mark a file that is still there was left by a deletion that stopped.</summary>
+    internal static readonly TimeSpan StoppedDeletionAge = TimeSpan.FromHours(1);
+
     private static readonly UpgradeRequestStatus[] ActiveUpgrades =
     [
         UpgradeRequestStatus.Queued, UpgradeRequestStatus.Searching,
@@ -305,8 +308,11 @@ public sealed class UnusedFiles(
     /// </summary>
     private async Task UnmarkUndeletedAsync(CancellationToken ct)
     {
+        // The claim below does not reach another process, and during a deploy two run: a deletion there may
+        // have marked its files and not deleted them yet.
+        var before = time.GetUtcNow().UtcDateTime - StoppedDeletionAge;
         var roots = DeletableRoots.From(options.Value, syncOptions.CurrentValue);
-        var left = (await db.AudioAssets.AsNoTracking().Where(a => a.PurgedAtUtc != null).ToListAsync(ct))
+        var left = (await db.AudioAssets.AsNoTracking().Where(a => a.PurgedAtUtc < before).ToListAsync(ct))
             .Where(a => roots.Allows(a.StoragePath) && IsOnDisk(a))
             .Select(a => a.Id)
             .ToList();
@@ -315,7 +321,7 @@ public sealed class UnusedFiles(
 
         // A deletion holds the claim from its marks to its deletes: what is still marked and there now stayed.
         using var claim = await AudioAssetRegistry.ClaimAsync(ct);
-        var assets = await db.AudioAssets.Where(a => left.Contains(a.Id) && a.PurgedAtUtc != null).ToListAsync(ct);
+        var assets = await db.AudioAssets.Where(a => left.Contains(a.Id) && a.PurgedAtUtc < before).ToListAsync(ct);
         foreach (var asset in assets.Where(IsOnDisk))
             asset.PurgedAtUtc = null;
         await db.SaveChangesAsync(ct);

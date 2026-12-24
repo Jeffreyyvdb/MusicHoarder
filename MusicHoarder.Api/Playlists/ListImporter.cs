@@ -355,10 +355,9 @@ public sealed class ListImporter(
 
     /// <summary>
     /// Settles the caller's requests for songs that are in their library by now, which would otherwise
-    /// count as missing from the playlist. One that is downloading only gets the link: it keeps its status
-    /// until the worker is done, and a finished download puts its own song there.
+    /// count as missing from the playlist. A download that is running links its own song.
     /// </summary>
-    /// <returns>The requests it linked.</returns>
+    /// <returns>The requests it settled.</returns>
     private async Task<HashSet<int>> LinkOwnedAsync(ImportPlan plan, DateTime now, CancellationToken ct)
     {
         var songs = plan.Tracks
@@ -377,17 +376,7 @@ public sealed class ListImporter(
             item.DownloadedSongId = songs[item.Id];
             item.UpdatedAtUtc = now;
         }
-        var linked = items.Select(i => i.Id).ToHashSet();
-        foreach (var (id, songId) in songs.Where(s => !linked.Contains(s.Key)))
-        {
-            // One statement: the worker may finish the download at any moment, and its link must win.
-            var updated = await db.WishlistItems
-                .Where(w => w.Id == id && w.DownloadedSongId == null && w.Status == WishlistItemStatus.Downloading)
-                .ExecuteUpdateAsync(u => u.SetProperty(w => w.DownloadedSongId, songId), ct);
-            if (updated > 0)
-                linked.Add(id);
-        }
-        return linked;
+        return [.. items.Select(i => i.Id)];
     }
 
     private async Task<List<int>> AddNativePlaylistsAsync(IReadOnlyList<ImportPlaylistPlan> lists, CancellationToken ct)

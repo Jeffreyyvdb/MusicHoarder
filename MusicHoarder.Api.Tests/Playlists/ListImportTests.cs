@@ -343,25 +343,24 @@ public sealed class ListImportTests
         }
     }
 
-    [PostgresTheory]
-    [InlineData(WishlistItemStatus.Pending, WishlistItemStatus.SkippedOwned)]
-    [InlineData(WishlistItemStatus.NotFound, WishlistItemStatus.SkippedOwned)]
-    [InlineData(WishlistItemStatus.Downloading, WishlistItemStatus.Downloading)]
-    public async Task An_old_request_for_a_song_the_library_has_does_not_count_as_missing(
-        WishlistItemStatus before, WishlistItemStatus after)
+    [Theory]
+    [InlineData(WishlistItemStatus.Pending, WishlistItemStatus.SkippedOwned, 1, 0)]
+    [InlineData(WishlistItemStatus.NotFound, WishlistItemStatus.SkippedOwned, 1, 0)]
+    [InlineData(WishlistItemStatus.Downloading, WishlistItemStatus.Downloading, null, 1)]
+    public async Task An_old_request_for_a_song_the_library_has_is_settled_unless_it_is_downloading(
+        WishlistItemStatus before, WishlistItemStatus after, int? songId, int missing)
     {
-        await using var database = await UsePostgresAsync();
         await SeedSong(MemberId, 1, "Band", "Owned");
         await SeedItem(MemberId, "Band", "Owned", i => i.Status = before);
 
         var imported = await Imported(Member, "Artist,Title\nBand,Owned\n");
 
         var playlist = await Playlist(Member, Assert.Single(imported.PlaylistIds));
-        Assert.Equal((1, 0), (playlist.SongIds.Count, playlist.MissingCount));
+        Assert.Equal((songId is null ? 0 : 1, missing), (playlist.SongIds.Count, playlist.MissingCount));
         Assert.Empty(playlist.AddedSongIds);
         await using var db = new MusicHoarderDbContext(_options);
         var item = await db.WishlistItems.SingleAsync();
-        Assert.Equal((after, 1), (item.Status, item.DownloadedSongId));
+        Assert.Equal((after, songId), (item.Status, item.DownloadedSongId));
     }
 
     [Fact]

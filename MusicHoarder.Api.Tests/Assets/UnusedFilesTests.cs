@@ -413,6 +413,10 @@ public sealed class UnusedFilesTests : IAsyncLifetime
             await Assert.ThrowsAsync<IOException>(() => Unused(stopped).DeleteAsync([Audio(asset)], default));
         await using var db = _database.NewContext();
         Assert.Equal(3, await db.AudioAssets.CountAsync(a => a.PurgedAtUtc != null));
+        // Another process may still be at it.
+        Assert.Empty((await Unused(db).ListAsync(UnusedFileSort.Size, true, 0, 10, default)).Files);
+        var earlier = DateTime.UtcNow - UnusedFiles.StoppedDeletionAge - TimeSpan.FromMinutes(1);
+        await db.AudioAssets.ExecuteUpdateAsync(a => a.SetProperty(x => x.PurgedAtUtc, earlier));
 
         var listed = Assert.Single((await Unused(db).ListAsync(UnusedFileSort.Size, true, 0, 10, default)).Files);
 

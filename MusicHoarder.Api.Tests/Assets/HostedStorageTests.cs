@@ -827,29 +827,6 @@ public sealed class HostedStorageTests : IDisposable
         Assert.Equal((1, 1), await batch);
     }
 
-    /// <summary>The scan makes a song of a finished download only when its request has no link yet.</summary>
-    [Fact]
-    public async Task A_link_an_import_made_during_the_library_owners_download_gives_way_to_the_new_file()
-    {
-        await using var db = NewContext();
-        var owned = AddSong(db, Path.Combine(Source, "owned.flac"));
-        owned.Title = "Another title";
-        db.WishlistItems.Add(Pending("track-1"));
-        await db.SaveChangesAsync();
-        var provider = new CopyingProvider("silence.opus", _ =>
-        {
-            using var import = NewContext();
-            import.WishlistItems.IgnoreQueryFilters().Single().DownloadedSongId = owned.Id;
-            import.SaveChanges();
-        });
-
-        await Processor(provider, Options(StorageMode.Hosted)).ProcessBatchAsync(db, Owner, default);
-
-        await using var check = NewContext();
-        var item = await check.WishlistItems.IgnoreQueryFilters().SingleAsync();
-        Assert.Equal((WishlistItemStatus.Downloaded, null), (item.Status, item.DownloadedSongId));
-    }
-
     [PostgresFact]
     public async Task On_postgres_a_released_library_copy_is_adopted_and_kept_while_another_library_plays_it()
     {

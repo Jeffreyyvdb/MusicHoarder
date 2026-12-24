@@ -422,7 +422,7 @@ public class WishlistDownloadProcessor(
             if (result.Success && filePath is not null)
             {
                 ApplyDownloadedItem(
-                    db, item, result, unavailableProvider, video, filePath, read,
+                    item, result, unavailableProvider, video, filePath, read,
                     forLibraryOwner, deletedPreviousSongIds, memberToFinalize, ref downloadedCount);
             }
             else
@@ -662,7 +662,7 @@ public class WishlistDownloadProcessor(
                     }
 
                     ApplyDownloadedItem(
-                        db, item, result, unavailableProvider, video, filePath, read,
+                        item, result, unavailableProvider, video, filePath, read,
                         forLibraryOwner, deletedPreviousSongIds, memberToFinalize, ref downloadedCount);
                 }
                 else
@@ -726,7 +726,7 @@ public class WishlistDownloadProcessor(
                     parked.Add((item, filePath));
 
                 ApplyDownloadedItem(
-                    db, item, entry.Result, entry.UnavailableProvider, entry.Video, filePath, entry.Read,
+                    item, entry.Result, entry.UnavailableProvider, entry.Video, filePath, entry.Read,
                     forLibraryOwner, deletedPreviousSongIds, memberToFinalize, ref downloadedCount);
             }
 
@@ -832,7 +832,6 @@ public class WishlistDownloadProcessor(
     }
 
     private void ApplyDownloadedItem(
-        MusicHoarderDbContext db,
         WishlistItem item,
         DownloadResult result,
         string? unavailableProvider,
@@ -854,9 +853,6 @@ public class WishlistDownloadProcessor(
             if (item.DownloadedFilePath != filePath
                 || (item.DownloadedSongId is { } prevSongId && deletedPreviousSongIds.Contains(prevSongId)))
                 item.DownloadedSongId = null;
-            // An import may have linked the request to an owned song while it was fetched (ListImporter). The
-            // scan claims the file only for a request without a link, so write what this batch knows.
-            db.Entry(item).Property(w => w.DownloadedSongId).IsModified = true;
             item.DownloadedFilePath = filePath;
             item.DownloadedSourceId = result.SourceId.Truncate(128);
             item.LastError = null;
