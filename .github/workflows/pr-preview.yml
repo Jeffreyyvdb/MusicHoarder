@@ -104,11 +104,21 @@ jobs:
           fi
 
   build:
-    name: Build preview images
+    # One job per image, side by side: the deploy waits for the slower one, not for their sum.
+    name: Build preview image (${{ matrix.name }})
     needs: preflight
     if: needs.preflight.outputs.configured == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      matrix:
+        include:
+          - name: api
+            context: .
+            file: Dockerfile
+          - name: frontend
+            context: ./frontend
+            file: frontend/Dockerfile
     permissions:
       contents: read
       packages: write
@@ -136,24 +146,14 @@ jobs:
       # Preview builds intentionally omit `cache-to` so PRs never write per-PR BuildKit blobs into
       # the shared 10 GB Actions cache quota. provenance:false keeps a plain single-image manifest
       # (matching the old `docker build`) so the :pr-<n> tag shape teardown prunes is intact.
-      - name: Build & push API image
+      - name: Build & push ${{ matrix.name }} image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          context: .
-          file: Dockerfile
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
           push: true
-          tags: ${{ needs.preflight.outputs.api_image }}
-          cache-from: type=gha,scope=ci-docker-api
-          provenance: false
-
-      - name: Build & push frontend image
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: ./frontend
-          file: frontend/Dockerfile
-          push: true
-          tags: ${{ needs.preflight.outputs.frontend_image }}
-          cache-from: type=gha,scope=ci-docker-frontend
+          tags: ${{ matrix.name == 'api' && needs.preflight.outputs.api_image || needs.preflight.outputs.frontend_image }}
+          cache-from: type=gha,scope=ci-docker-${{ matrix.name }}
           provenance: false
 
   deploy:
