@@ -4,8 +4,9 @@ import { formatFileSize, formatRelativeTime } from '#lib/formatters.ts';
 /** The most files one deletion takes; the API refuses more. */
 export const MAX_SELECTION = 500;
 
-export function unusedFileKey(file: Pick<UnusedFile, 'kind' | 'id'>): string {
-  return `${file.kind}:${file.id}`;
+/** With the name, as a video's row can hold another clip after a reload. */
+export function unusedFileKey(file: Pick<UnusedFile, 'kind' | 'id' | 'fileName'>): string {
+  return `${file.kind}:${file.id}:${file.fileName}`;
 }
 
 /** The last song that had the file, else the file's own name. */

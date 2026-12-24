@@ -2487,11 +2487,11 @@ export async function listUnusedFiles(query: {
 }
 
 export async function deleteUnusedFiles(
-  files: Pick<UnusedFile, 'kind' | 'id'>[]
+  files: Pick<UnusedFile, 'kind' | 'id' | 'fileName'>[]
 ): Promise<UnusedFileDeletion> {
   return requestJson<UnusedFileDeletion>('/api/unused-files/delete', {
     method: 'POST',
-    body: JSON.stringify({ files: files.map(({ kind, id }) => ({ kind, id })) })
+    body: JSON.stringify({ files: files.map(({ kind, id, fileName }) => ({ kind, id, fileName })) })
   });
 }
 

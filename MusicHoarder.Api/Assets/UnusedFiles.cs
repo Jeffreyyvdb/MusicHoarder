@@ -36,11 +36,15 @@ public sealed record UnusedFile(
 /// <summary><paramref name="Total"/> and <paramref name="TotalBytes"/> cover every unused file, not just this page.</summary>
 public sealed record UnusedFilesPage(IReadOnlyList<UnusedFile> Files, int Total, long TotalBytes);
 
-public readonly record struct UnusedFileRef(UnusedFileKind Kind, int Id);
+/// <summary>
+/// A file as it was listed. A music video row can hold another clip by the time it is deleted, which
+/// <paramref name="FileName"/> (unique per fetch) tells; an audio file's id always stands for the same bytes.
+/// </summary>
+public readonly record struct UnusedFileRef(UnusedFileKind Kind, int Id, string FileName);
 
 /// <summary>
 /// What a deletion did. <paramref name="InUse"/> counts files something started to use since they were
-/// listed; <paramref name="Failed"/> those that could not be deleted. Both stay.
+/// listed; <paramref name="Failed"/> those that could not be deleted, or whose row holds another file now. Both stay.
 /// </summary>
 public sealed record UnusedFileDeletion(int Deleted, long DeletedBytes, int InUse, int Failed);
 
@@ -233,6 +237,7 @@ public sealed class UnusedFiles(
         UnusedFileSort sort, bool descending, int skip, int take, CancellationToken ct)
     {
         await MeasureVideosAsync(ct);
+        await UnmarkUndeletedAsync(ct);
 
         var direction = descending ? "DESC" : "ASC";
         var column = sort == UnusedFileSort.Size ? "size" : "last_used";
@@ -294,6 +299,42 @@ public sealed class UnusedFiles(
             await db.SaveChangesAsync(ct);
     }
 
+    /// <summary>
+    /// Takes the purge mark off audio files that are still there, so they are listed again: a deletion that
+    /// stopped between its marks and its deletes, or whose delete failed, left them on disk.
+    /// </summary>
+    private async Task UnmarkUndeletedAsync(CancellationToken ct)
+    {
+        var roots = DeletableRoots.From(options.Value, syncOptions.CurrentValue);
+        var left = (await db.AudioAssets.AsNoTracking().Where(a => a.PurgedAtUtc != null).ToListAsync(ct))
+            .Where(a => roots.Allows(a.StoragePath) && IsOnDisk(a))
+            .Select(a => a.Id)
+            .ToList();
+        if (left.Count == 0)
+            return;
+
+        // A deletion holds the claim from its marks to its deletes: what is still marked and there now stayed.
+        using var claim = await AudioAssetRegistry.ClaimAsync(ct);
+        var assets = await db.AudioAssets.Where(a => left.Contains(a.Id) && a.PurgedAtUtc != null).ToListAsync(ct);
+        foreach (var asset in assets.Where(IsOnDisk))
+            asset.PurgedAtUtc = null;
+        await db.SaveChangesAsync(ct);
+    }
+
+    // By size too: somebody may have put another file at the path since.
+    private bool IsOnDisk(AudioAsset asset) => PathsOf(asset).Any(path =>
+    {
+        try
+        {
+            var file = fileSystem.FileInfo.New(path);
+            return file.Exists && file.Length == asset.SizeBytes;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    });
+
     private sealed class Tally
     {
         public int Deleted;
@@ -303,7 +344,7 @@ public sealed class UnusedFiles(
     }
 
     /// <summary>A file to delete, with every row that names it and all it has on disk.</summary>
-    private sealed record Candidate(UnusedFileRef File, string[] Paths, AudioAsset[] Assets, SongMusicVideo[] Videos)
+    private sealed record Candidate((UnusedFileKind Kind, int Id) File, string[] Paths, AudioAsset[] Assets, SongMusicVideo[] Videos)
     {
         public void Mark(DateTime? purgedAtUtc)
         {
@@ -322,8 +363,8 @@ public sealed class UnusedFiles(
     /// <para>
     /// What remains: another process that starts to use a file after the second check, while this batch is
     /// being deleted, and that looked at the file or its mark before then, ends up with a row without a file.
-    /// A run that dies between the marks and the deletes leaves files on disk: a video is listed again, a marked
-    /// audio file is not, until a download of the same bytes takes it over.
+    /// A run that dies between the marks and the deletes leaves files on disk, which the next listing shows again
+    /// (<see cref="UnmarkUndeletedAsync"/>).
     /// </para>
     /// </summary>
     public async Task<UnusedFileDeletion> DeleteAsync(IReadOnlyCollection<UnusedFileRef> files, CancellationToken ct)
@@ -334,7 +375,8 @@ public sealed class UnusedFiles(
         {
             using var claim = await AudioAssetRegistry.ClaimAsync(ct);
             db.ChangeTracker.Clear();
-            var candidates = await CandidatesAsync(batch, ct);
+            var (candidates, replaced) = await CandidatesAsync(batch, ct);
+            tally.Failed += replaced;
             tally.Failed += candidates.RemoveAll(c => !c.Paths.All(roots.Allows));
             var unused = await StillUnusedAsync(candidates, ct);
             tally.InUse += candidates.RemoveAll(c => !unused.Contains(c.File));
@@ -377,10 +419,12 @@ public sealed class UnusedFiles(
         return new UnusedFileDeletion(tally.Deleted, tally.Bytes, tally.InUse, tally.Failed);
     }
 
-    private async Task<List<Candidate>> CandidatesAsync(UnusedFileRef[] batch, CancellationToken ct)
+    /// <returns>The files, and how many of <paramref name="batch"/> are videos whose row holds another clip now.</returns>
+    private async Task<(List<Candidate> Candidates, int Replaced)> CandidatesAsync(UnusedFileRef[] batch, CancellationToken ct)
     {
         var audioIds = batch.Where(f => f.Kind == UnusedFileKind.Audio).Select(f => f.Id).ToList();
-        var videoIds = batch.Where(f => f.Kind == UnusedFileKind.Video).Select(f => f.Id).ToList();
+        var chosen = batch.Where(f => f.Kind == UnusedFileKind.Video).ToList();
+        var videoIds = chosen.Select(f => f.Id).ToList();
         // With every other row at the same path: the file goes for all of them.
         var assets = await db.AudioAssets
             .Where(a => a.PurgedAtUtc == null
@@ -392,17 +436,21 @@ public sealed class UnusedFiles(
                 && db.SongMusicVideos.IgnoreQueryFilters().Any(o => videoIds.Contains(o.Id) && o.FilePath == v.FilePath))
             .ToListAsync(ct);
 
-        return
+        var names = videos.ToDictionary(v => v.Id, v => Path.GetFileName(v.FilePath));
+        var replaced = chosen.RemoveAll(f => names.TryGetValue(f.Id, out var name) && name != f.FileName);
+        var current = chosen.Select(f => f.Id).ToHashSet();
+
+        return (
         [
             .. assets.Where(a => audioIds.Contains(a.Id)).Select(a => new Candidate(
-                new(UnusedFileKind.Audio, a.Id), PathsOf(a), [.. assets.Where(o => o.StoragePath == a.StoragePath)], [])),
-            .. videos.Where(v => videoIds.Contains(v.Id)).DistinctBy(v => v.FilePath).Select(v => new Candidate(
-                new(UnusedFileKind.Video, v.Id), [v.FilePath!, Path.ChangeExtension(v.FilePath!, ".jpg")],
+                (UnusedFileKind.Audio, a.Id), PathsOf(a), [.. assets.Where(o => o.StoragePath == a.StoragePath)], [])),
+            .. videos.Where(v => current.Contains(v.Id)).DistinctBy(v => v.FilePath).Select(v => new Candidate(
+                (UnusedFileKind.Video, v.Id), [v.FilePath!, Path.ChangeExtension(v.FilePath!, ".jpg")],
                 [], [.. videos.Where(o => o.FilePath == v.FilePath)])),
-        ];
+        ], replaced);
     }
 
-    private async Task<HashSet<UnusedFileRef>> StillUnusedAsync(List<Candidate> candidates, CancellationToken ct)
+    private async Task<HashSet<(UnusedFileKind Kind, int Id)>> StillUnusedAsync(List<Candidate> candidates, CancellationToken ct)
     {
         if (candidates.Count == 0)
             return [];
@@ -410,7 +458,7 @@ public sealed class UnusedFiles(
             .SqlQueryRaw<RefRow>(StillUnusedSql,
                 [.. Parameters(Ids(UnusedFileKind.Audio)), new NpgsqlParameter("videos", Ids(UnusedFileKind.Video))])
             .ToListAsync(ct);
-        return [.. rows.Select(r => new UnusedFileRef((UnusedFileKind)r.Kind, r.Id))];
+        return [.. rows.Select(r => ((UnusedFileKind)r.Kind, r.Id))];
 
         int[] Ids(UnusedFileKind kind) => [.. candidates.Where(c => c.File.Kind == kind).Select(c => c.File.Id)];
     }

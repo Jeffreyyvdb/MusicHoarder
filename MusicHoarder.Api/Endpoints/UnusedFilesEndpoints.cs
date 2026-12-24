@@ -43,7 +43,8 @@ public static class UnusedFilesEndpoints
     public sealed record UnusedFilesDto(
         IReadOnlyList<UnusedFileDto> Files, int Total, long TotalBytes, int Page, int PageSize);
 
-    public sealed record UnusedFileSelection(string? Kind, int Id);
+    /// <summary>A listed file. <paramref name="FileName"/> is the name it was listed with.</summary>
+    public sealed record UnusedFileSelection(string? Kind, int Id, string? FileName);
 
     public sealed record DeleteUnusedFilesRequest(IReadOnlyList<UnusedFileSelection>? Files);
 
@@ -78,7 +79,10 @@ public static class UnusedFilesEndpoints
         {
             if (file.Kind is not ("audio" or "video"))
                 return Results.BadRequest(new { message = "Unknown kind of file." });
-            files.Add(new UnusedFileRef(file.Kind == "audio" ? UnusedFileKind.Audio : UnusedFileKind.Video, file.Id));
+            if (string.IsNullOrEmpty(file.FileName))
+                return Results.BadRequest(new { message = "Name each file as it was listed. Reload the page and choose again." });
+            files.Add(new UnusedFileRef(
+                file.Kind == "audio" ? UnusedFileKind.Audio : UnusedFileKind.Video, file.Id, file.FileName));
         }
 
         return Results.Ok(await unused.DeleteAsync(files, ct));

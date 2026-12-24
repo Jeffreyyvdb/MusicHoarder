@@ -442,19 +442,20 @@ public sealed class AudioAssetRegistry(
             .ToListAsync(ct);
 
         var assetIds = assets.Select(a => a.Id).ToList();
+        // Songs keep the system's own slashes, which on Windows can be mixed within one path.
         var players = await db.Songs
             .IgnoreQueryFilters()
             .Where(s => s.DeletedAtUtc == null
-                && (normalized.Contains(s.SourcePath)
+                && (normalized.Contains(s.SourcePath.Replace("\\", "/"))
                     || (s.AudioAssetId != null && assetIds.Contains(s.AudioAssetId.Value))
-                    || normalized.Contains(s.DestinationPath!)
-                    || (s.SourceReleasedAtUtc != null && normalized.Contains(s.PreviousDestinationPath!))))
+                    || normalized.Contains(s.DestinationPath!.Replace("\\", "/"))
+                    || (s.SourceReleasedAtUtc != null && normalized.Contains(s.PreviousDestinationPath!.Replace("\\", "/")))))
             .Select(s => new { s.Id, s.SourcePath, s.AudioAssetId, Copy = s.DestinationPath ?? (s.SourceReleasedAtUtc != null ? s.PreviousDestinationPath : null) })
             .ToListAsync(ct);
         players.RemoveAll(p => songIds.Contains(p.Id));
 
-        var played = players.Select(p => p.SourcePath).ToHashSet(StringComparer.Ordinal);
-        played.UnionWith(players.Select(p => p.Copy).OfType<string>());
+        var played = players.Select(p => NormalizePath(p.SourcePath)).ToHashSet(StringComparer.Ordinal);
+        played.UnionWith(players.Select(p => p.Copy).OfType<string>().Select(NormalizePath));
         var playedAssets = players.Where(p => p.AudioAssetId != null).Select(p => p.AudioAssetId!.Value).ToHashSet();
         played.UnionWith(assets.Where(a => playedAssets.Contains(a.Id)).Select(a => a.StoragePath));
 

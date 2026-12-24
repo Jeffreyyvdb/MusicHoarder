@@ -24,6 +24,10 @@ describe('unused files', () => {
     expect(unusedFileKey(file)).not.toBe(unusedFileKey({ ...file, kind: 'video' }));
   });
 
+  it('does not carry a selection over to another clip on the same row', () => {
+    expect(unusedFileKey(file)).not.toBe(unusedFileKey({ ...file, fileName: 'other.mp4' }));
+  });
+
   it('warns without a size when none is known', () => {
     expect(deletionWarning(3 * 1024 ** 2)).toMatch(/^3\.0 MB will be deleted/);
     expect(deletionWarning(0)).toMatch(/^The selection will be deleted/);

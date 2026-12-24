@@ -781,6 +781,32 @@ public sealed class HostedStorageTests : IDisposable
             Assert.True(IsBuiltInSongsList(await ListSongsCaller.Invoke(db)));
     }
 
+    /// <summary>Windows songs keep their own slashes, in one path sometimes both kinds.</summary>
+    [PostgresTheory]
+    [InlineData("source")]
+    [InlineData("copy")]
+    [InlineData("released copy")]
+    public async Task On_postgres_a_file_a_song_names_with_other_slashes_is_not_purged(string column)
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        await using var db = database.NewContext();
+        const string stored = "C:/music/album/a.flac";
+        const string native = @"C:/music\album\a.flac";
+        var song = AddSong(db, "/elsewhere/a.flac");
+        if (column == "source")
+            song.SourcePath = native;
+        if (column == "copy")
+            song.DestinationPath = native;
+        if (column == "released copy")
+            (song.SourceReleasedAtUtc, song.PreviousDestinationPath) = (DateTime.UtcNow, native);
+        await db.SaveChangesAsync();
+        var registry = Registry(Options(StorageMode.Hosted));
+
+        Assert.Equal([stored], await registry.PurgeForSongsAsync(db, [stored], new HashSet<int>(), default));
+        Assert.Equal([native], await registry.PurgeForSongsAsync(db, [native], new HashSet<int>(), default));
+        Assert.Empty(await registry.PurgeForSongsAsync(db, [stored], new HashSet<int> { song.Id }, default));
+    }
+
     [PostgresFact]
     public async Task On_postgres_a_released_library_copy_is_adopted_and_kept_while_another_library_plays_it()
     {
