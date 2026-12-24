@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { CleanEditItem, CleanEditVerdict } from '#lib/api-client.ts';
-import { clock, evidenceLine, notCheckedCount, replacementLine } from './clean-edits.ts';
+import {
+  automaticReplacementDescription,
+  clock,
+  evidenceLine,
+  notCheckedCount,
+  replacementLine,
+  shouldShowRetry
+} from './clean-edits.ts';
 
 const item = (over: Partial<CleanEditItem>): CleanEditItem => ({
   songId: 1,
@@ -51,18 +58,63 @@ describe('clean edits', () => {
     expect(clock(3725)).toBe('62:05');
   });
 
-  it('says what is being done about a found song, with the reason a search came up empty', () => {
+  it('says what is being done about a found song, with eligibility and keep states', () => {
     const line = (explicitVersion: CleanEditItem['explicitVersion']) =>
       replacementLine(item({ explicitVersion }));
 
     expect(line(undefined)).toBeNull();
+    expect(line({ state: 'waiting' })).toBe('Waiting to look for the explicit version');
     expect(line({ state: 'searching' })).toBe('Looking for the explicit version');
+    expect(line({ state: 'replacing' })).toBe('Explicit version found, replacing the file');
+    expect(line({ state: 'retrying', detail: 'provider down' })).toBe(
+      'Will look again: provider down'
+    );
     expect(line({ state: 'ownFile' })).toBe('Your own file, not replaced automatically');
+    expect(line({ state: 'noProvider' })).toBe('No download provider configured');
+    expect(line({ state: 'needsLosslessProvider', detail: 'FLAC' })).toBe(
+      'Needs a lossless download provider (FLAC)'
+    );
+    expect(line({ state: 'needsLosslessProvider' })).toBe('Needs a lossless download provider');
+    expect(line({ state: 'kept' })).toBe('Kept as clean edit');
     expect(
       line({
         state: 'notFound',
         detail: 'the downloaded file is also the clean edit'
       })
     ).toBe('No explicit version yet: the downloaded file is also the clean edit');
+  });
+
+  it('describes automatic replacement accurately for configured providers', () => {
+    expect(automaticReplacementDescription(false, false)).toContain('No download provider');
+    expect(automaticReplacementDescription(true, false)).toBe(
+      'Replaces managed lossy clean edits automatically. Add a lossless provider for FLAC files.'
+    );
+    expect(automaticReplacementDescription(true, true)).toContain(
+      'Replaces managed clean edits automatically'
+    );
+  });
+
+  it('shows Retry only for eligible or failed active rows', () => {
+    expect(shouldShowRetry(item({ canRetry: true, explicitVersion: { state: 'notFound' } }))).toBe(
+      true
+    );
+    expect(shouldShowRetry(item({ canRetry: true, explicitVersion: { state: 'retrying' } }))).toBe(
+      true
+    );
+    expect(
+      shouldShowRetry(item({ canRetry: false, explicitVersion: { state: 'searching' } }))
+    ).toBe(false);
+    expect(
+      shouldShowRetry(
+        item({ canRetry: false, explicitVersion: { state: 'needsLosslessProvider' } })
+      )
+    ).toBe(false);
+    expect(shouldShowRetry(item({ canRetry: false, explicitVersion: { state: 'ownFile' } }))).toBe(
+      false
+    );
+    expect(
+      shouldShowRetry(item({ kept: true, canRetry: false, explicitVersion: { state: 'kept' } }))
+    ).toBe(false);
+    expect(shouldShowRetry(item({ canRetry: true, explicitVersion: null }))).toBe(true);
   });
 });

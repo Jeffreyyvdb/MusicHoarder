@@ -17,7 +17,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261224202332_AddWishlistItemReplacesSong";
+    public override string LastMigrationId => "20261224210854_AddCleanEditKeepAndAutoExplicitSetting";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -924,6 +924,12 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasMaxLength(2048)
                     .HasColumnType("character varying(2048)");
+
+                b.Property<DateTime?>("KeptAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<bool>("KeptClean")
+                    .HasColumnType("boolean");
 
                 b.Property<double?>("Margin")
                     .HasColumnType("double precision");
@@ -1953,6 +1959,9 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("boolean");
 
                 b.Property<bool?>("AutoDownloadWishlist")
+                    .HasColumnType("boolean");
+
+                b.Property<bool?>("AutomaticExplicitUpgradesEnabled")
                     .HasColumnType("boolean");
 
                 b.Property<bool?>("EnableAcoustIdProvider")

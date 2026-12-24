@@ -7,6 +7,7 @@ using MusicHoarder.Api.CleanEdits;
 using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Settings;
 using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.CleanEdits;
 using MusicHoarder.Api.Tests.Persistence;
@@ -29,7 +30,12 @@ public sealed class ExplicitUpgradeSweepTests : IDisposable
 
     private MusicHoarderDbContext NewContext() => new(_options);
 
-    private async Task<int> SweepAsync(bool automatic = true, bool provider = true, bool lossyOnly = false, Func<MusicHoarderDbContext>? contexts = null)
+    private async Task<int> SweepAsync(
+        bool automatic = true,
+        bool provider = true,
+        bool lossyOnly = false,
+        Func<MusicHoarderDbContext>? contexts = null,
+        IRuntimeSettingsService? runtimeSettings = null)
     {
         contexts ??= NewContext;
         var services = new ServiceCollection();
@@ -43,7 +49,7 @@ public sealed class ExplicitUpgradeSweepTests : IDisposable
         var queued = await new ExplicitUpgradeSweep(
             db, provider ? [new AnyProvider(lossyOnly)] : [], [], _channel, _checks, new OwnerLookupService(),
             CleanEditSettings.Enricher(automatic: automatic), CleanEditSettings.Slskd(), TimeProvider.System,
-            NullLogger<ExplicitUpgradeSweep>.Instance).SweepAsync(default);
+            NullLogger<ExplicitUpgradeSweep>.Instance, runtimeSettings: runtimeSettings).SweepAsync(default);
         var deadline = DateTime.UtcNow.AddSeconds(30);
         while (_checks.ProgressFor(Owner).Running)
         {
@@ -195,6 +201,31 @@ public sealed class ExplicitUpgradeSweepTests : IDisposable
         Assert.Equal(queued ? 1 : 0, await SweepAsync());
     }
 
+    [Fact]
+    public async Task Kept_clean_edits_are_skipped_by_the_sweep_until_restored()
+    {
+        await using var db = NewContext();
+        var kept = await AddSongAsync(db, "kept", CleanEditVerdict.CleanMaster);
+        var active = await AddSongAsync(db, "active", CleanEditVerdict.CleanMaster);
+        var check = await db.CleanEditChecks.IgnoreQueryFilters().SingleAsync(c => c.SongId == kept);
+        check.KeptClean = true;
+        check.KeptAtUtc = DateTime.UtcNow;
+        await db.SaveChangesAsync();
+
+        Assert.Equal(1, await SweepAsync());
+        Assert.Equal(active, (await db.UpgradeRequests.AsNoTracking().SingleAsync()).SongId);
+    }
+
+    [Fact]
+    public async Task RuntimeSettings_override_can_disable_automatic_explicit_upgrades()
+    {
+        await using var db = NewContext();
+        await AddSongAsync(db, "clean", CleanEditVerdict.CleanMaster);
+
+        Assert.Equal(0, await SweepAsync(automatic: true, runtimeSettings: new FixedRuntimeSettings(false)));
+        Assert.Empty(await db.UpgradeRequests.AsNoTracking().ToListAsync());
+    }
+
     [PostgresFact]
     public async Task The_sweep_and_the_page_run_on_postgres()
     {
@@ -213,7 +244,8 @@ public sealed class ExplicitUpgradeSweepTests : IDisposable
         await using var caller = database.NewContextFor(TestCurrentUserAccessor.OwnerUser);
         var list = Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.Ok<CleanEditEndpoints.CleanEditListDto>>(
             await CleanEditEndpoints.List(
-                caller, CleanEditSettings.Enricher(), CleanEditSettings.Slskd(), null, null, CancellationToken.None)).Value!;
+                caller, CleanEditSettings.Enricher(), CleanEditSettings.Slskd(), null, null, CancellationToken.None,
+                upgradeProviders: [new AnyProvider(lossyOnly: false)])).Value!;
         Assert.Equal(["searching", "notFound", "ownFile"], list.Items.Select(i => i.ExplicitVersion!.State));
         Assert.Equal("reason", list.Items[1].ExplicitVersion!.Detail);
     }
@@ -224,5 +256,15 @@ public sealed class ExplicitUpgradeSweepTests : IDisposable
         public bool CanUpgrade(UpgradeFloor floor) => !lossyOnly || floor.Tier < AudioCodecTier.Lossless;
         public Task<DownloadResult> DownloadBetterAsync(DownloadRequest req, UpgradeFloor floor, CancellationToken ct) =>
             Task.FromResult(DownloadResult.Missing("test"));
+    }
+
+    private sealed class FixedRuntimeSettings(bool automaticExplicitUpgrades) : IRuntimeSettingsService
+    {
+        private readonly EffectiveSettings _effective = new(
+            true, true, true, true, true, true, false, false, false, false, null,
+            AutomaticExplicitUpgradesEnabled: automaticExplicitUpgrades);
+
+        public Task<EffectiveSettings> GetAsync(CancellationToken ct = default) => Task.FromResult(_effective);
+        public Task<EffectiveSettings> UpdateAsync(RuntimeSettingsUpdate update, CancellationToken ct = default) => Task.FromResult(_effective);
     }
 }

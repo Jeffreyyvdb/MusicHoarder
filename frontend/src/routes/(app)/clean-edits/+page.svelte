@@ -2,12 +2,18 @@
   import { onMount } from 'svelte';
   import { ChevronRight, Loader2, Play, ScanSearch, Square, VolumeX } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
+  import SwitchRow from '#lib/components/settings/SwitchRow.svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { LinearProgress } from '#lib/components/ui/progress/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
+  import {
+    SegmentedControl,
+    tabpanelProps,
+    type SegmentedControlItem
+  } from '#lib/components/ui/segmented-control/index.ts';
   import { Skeleton, SkeletonRegion } from '#lib/components/ui/skeleton/index.ts';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import {
@@ -15,17 +21,23 @@
     fetchCleanEditProgress,
     fetchCleanEdits,
     isPermissionError,
+    retryCleanEditSearch,
+    setCleanEditKept,
     startCleanEditCheck,
     stopCleanEditCheck,
     toPlayerSong,
+    updateSettings,
+    type CleanEditItem,
     type CleanEditList,
     type CleanEditProgress
   } from '#lib/api-client.ts';
   import {
+    automaticReplacementDescription,
     evidenceLine,
     notCheckedCount,
     progressLine,
     replacementLine,
+    shouldShowRetry,
     verdictLabel,
     VERDICT_ROWS
   } from '#lib/clean-edits.ts';
@@ -39,6 +51,8 @@
   // previews of both editions, about three seconds a song, and survives leaving the page: the run
   // lives on the server, so the page only follows it.
 
+  type FilterTab = 'active' | 'kept';
+
   const PAGE = 200;
 
   let list = $state<CleanEditList | null>(null);
@@ -46,6 +60,10 @@
   let loading = $state(true);
   let error = $state<string | null>(null);
   let loadingMore = $state(false);
+  let filterTab = $state<FilterTab>('active');
+  let autoReplaceSaving = $state(false);
+  let keepingIds = $state<ReadonlySet<number>>(new Set());
+  let retryingIds = $state<ReadonlySet<number>>(new Set());
 
   let stopRunPoll: (() => void) | null = null;
   let destroyed = false;
@@ -56,10 +74,10 @@
 
   const running = $derived(progress?.running ?? false);
 
-  async function load(count = PAGE) {
+  async function load(count = PAGE, tab: FilterTab = filterTab) {
     try {
-      const latest = await fetchCleanEdits(count, 0);
-      if (destroyed) return;
+      const latest = await fetchCleanEdits(count, 0, tab === 'kept');
+      if (destroyed || tab !== filterTab) return;
       list = latest;
       error = null;
     } catch (e) {
@@ -75,12 +93,95 @@
     await load();
   }
 
+  async function selectFilter(next: FilterTab) {
+    if (next === filterTab) return;
+    filterTab = next;
+    await load(PAGE, next);
+  }
+
+  async function toggleAutomaticReplacement(next: boolean) {
+    if (!list || autoReplaceSaving) return;
+    const previous = list.automaticReplacementEnabled ?? true;
+    autoReplaceSaving = true;
+    list = { ...list, automaticReplacementEnabled: next };
+    try {
+      await updateSettings({ downloads: { automaticExplicitUpgrades: next } });
+      if (destroyed) return;
+      await load(Math.max(PAGE, list?.items.length ?? 0), filterTab);
+    } catch (e) {
+      if (!destroyed && list) {
+        list = { ...list, automaticReplacementEnabled: previous };
+      }
+      toast.error('Could not update automatic replacement', {
+        description: e instanceof Error ? e.message : undefined
+      });
+    } finally {
+      autoReplaceSaving = false;
+    }
+  }
+
+  async function toggleKeep(item: CleanEditItem) {
+    if (!list || keepingIds.has(item.songId)) return;
+    const nextKept = !(item.kept ?? false);
+    keepingIds = new Set([...keepingIds, item.songId]);
+    try {
+      await setCleanEditKept(item.songId, nextKept);
+      if (destroyed || !list) return;
+      const delta = nextKept ? 1 : -1;
+      const activeTotal = Math.max(0, (list.activeTotal ?? list.foundTotal) - delta);
+      const keptTotal = Math.max(0, (list.keptTotal ?? 0) + delta);
+      const remaining = list.items.filter((row) => row.songId !== item.songId);
+      list = {
+        ...list,
+        activeTotal,
+        keptTotal,
+        foundTotal: filterTab === 'kept' ? keptTotal : activeTotal,
+        items: remaining
+      };
+      toast.success(nextKept ? 'Kept as clean edit' : 'Restored to active clean edits');
+    } catch (e) {
+      toast.error(nextKept ? 'Could not keep clean edit' : 'Could not restore clean edit', {
+        description: e instanceof Error ? e.message : undefined
+      });
+    } finally {
+      const updated = new Set(keepingIds);
+      updated.delete(item.songId);
+      keepingIds = updated;
+    }
+  }
+
+  async function retryItem(item: CleanEditItem) {
+    if (!list || !item.canRetry || retryingIds.has(item.songId)) return;
+    retryingIds = new Set([...retryingIds, item.songId]);
+    try {
+      const result = await retryCleanEditSearch(item.songId);
+      if (destroyed || !list) return;
+      list = {
+        ...list,
+        items: list.items.map((row) =>
+          row.songId === item.songId
+            ? { ...row, explicitVersion: result.explicitVersion, canRetry: false }
+            : row
+        )
+      };
+    } catch (e) {
+      toast.error('Could not retry explicit search', {
+        description: e instanceof Error ? e.message : undefined
+      });
+    } finally {
+      const updated = new Set(retryingIds);
+      updated.delete(item.songId);
+      retryingIds = updated;
+    }
+  }
+
   async function showMore() {
     if (!list || loadingMore) return;
+    const tab = filterTab;
     loadingMore = true;
     try {
-      const next = await fetchCleanEdits(PAGE, list.items.length);
-      if (destroyed || !list) return;
+      const next = await fetchCleanEdits(PAGE, list.items.length, tab === 'kept');
+      if (destroyed || !list || tab !== filterTab) return;
       // A running check can add a song earlier in the A to Z order, which shifts the next page by
       // one: drop a row already on screen rather than show it, and key it, twice.
       const shown = new Set(list.items.map((item) => item.songId));
@@ -189,13 +290,22 @@
     );
   }
 
+  const activeTotal = $derived(list ? (list.activeTotal ?? list.foundTotal) : 0);
+  const keptTotal = $derived(list ? (list.keptTotal ?? 0) : 0);
+  const autoReplaceEnabled = $derived(list?.automaticReplacementEnabled ?? true);
+
+  const filterItems = $derived<SegmentedControlItem<FilterTab>[]>([
+    { value: 'active', label: 'Active', count: activeTotal },
+    { value: 'kept', label: 'Kept', count: keptTotal }
+  ]);
+
   const headerMeta = $derived.by(() => {
     if (progress) {
       const line = progressLine(progress);
       if (line) return line;
     }
     if (!list) return loading ? null : undefined;
-    return `${list.foundTotal.toLocaleString()} found · ${list.eligible.toLocaleString()} built songs`;
+    return `${activeTotal.toLocaleString()} found · ${list.eligible.toLocaleString()} built songs`;
   });
 
   const notChecked = $derived(list ? notCheckedCount(list.counts, list.eligible) : 0);
@@ -228,9 +338,7 @@
       <p class="text-subheadline text-muted-foreground px-8 md:px-4 md:text-sm">
         Finds songs that are a label’s clean edit, or have words muted, although the explicit
         original exists. Each built file is compared with the free previews of both editions from
-        iTunes and Deezer, about three seconds a song. When a download provider is set up, new songs
-        are checked automatically, and a clean download is replaced once an explicit copy passes the
-        same check.
+        iTunes and Deezer, about three seconds a song.
       </p>
 
       {#if running && progress}
@@ -263,87 +371,165 @@
           </GroupedList.Section>
         </SkeletonRegion>
       {:else if list}
-        <GroupedList.Section
-          headingLevel={2}
-          header="Found"
-          footer={list.foundTotal > 0
-            ? 'Songs whose file is not the explicit original, A to Z by artist.'
-            : undefined}
-        >
-          {#if list.items.length === 0}
-            <EmptyState
-              icon={VolumeX}
-              title={checkedAny ? 'No clean edits found' : 'Nothing checked yet'}
-              hint={checkedAny
-                ? 'Every song checked so far follows its explicit original, or could not be told apart.'
-                : 'Check library compares each built song with its explicit and clean previews.'}
-              action={checkedAny || running
-                ? undefined
-                : { label: 'Check library', onclick: start }}
-            />
-          {:else}
-            {#each list.items as item (item.songId)}
-              {@const available = songsStore.songsById.has(item.songId)}
-              {@const replacement = replacementLine(item)}
-              <div
-                class="after:bg-separator relative flex min-h-14 items-center py-1 pr-2 pl-1 after:absolute after:right-0 after:bottom-0 after:left-14 after:h-(--hairline) last:after:hidden"
-              >
-                <button
-                  type="button"
-                  class="text-primary hover:bg-accent focus-visible:ring-ring flex size-11 shrink-0 items-center justify-center rounded-full focus-visible:ring-2 focus-visible:outline-hidden disabled:opacity-40"
-                  aria-label={`Play ${item.title ?? 'song'}`}
-                  disabled={!available}
-                  onclick={() => play(item.songId)}
-                >
-                  <Play class="size-5" aria-hidden="true" />
-                </button>
-                <a
-                  href={`/track/${item.songId}`}
-                  class="hover:bg-accent focus-visible:ring-ring flex min-w-0 flex-1 items-center gap-2 rounded-lg py-1.5 pr-1 pl-2 focus-visible:ring-2 focus-visible:outline-hidden"
-                >
-                  <span class="flex min-w-0 flex-1 flex-col">
-                    <span class="flex min-w-0 items-center gap-1.5">
-                      <span class="text-body truncate md:text-sm">{item.title ?? '—'}</span>
-                      <span
-                        class="text-caption-1 bg-warning/6 text-warning-text dark:bg-warning/15 shrink-0 rounded-full px-1.5 py-px"
-                      >
-                        {verdictLabel(item.verdict)}
-                      </span>
-                    </span>
-                    <span class="text-subheadline text-muted-foreground truncate md:text-xs">
-                      {item.artist ?? '—'}{item.album ? ` · ${item.album}` : ''}
-                    </span>
-                    <span class="text-footnote text-muted-foreground line-clamp-2 md:text-xs">
-                      {evidenceLine(item)}
-                    </span>
-                    {#if replacement}
-                      <span class="text-footnote text-muted-foreground line-clamp-2 md:text-xs">
-                        {replacement}
-                      </span>
-                    {/if}
-                  </span>
-                  <ChevronRight
-                    class="text-muted-foreground-dim size-4 shrink-0"
-                    aria-hidden="true"
-                  />
-                </a>
-              </div>
-            {/each}
-            {#if list.items.length < list.foundTotal}
-              <GroupedList.Row
-                label={loadingMore
-                  ? 'Loading…'
-                  : `Show more (${(list.foundTotal - list.items.length).toLocaleString()} left)`}
-                onclick={showMore}
-                disabled={loadingMore}
-              >
-                {#snippet trailing()}
-                  {#if loadingMore}<Loader2 class="size-4 animate-spin" aria-hidden="true" />{/if}
-                {/snippet}
-              </GroupedList.Row>
-            {/if}
-          {/if}
+        <GroupedList.Section>
+          <SwitchRow
+            label="Automatic replacement"
+            sublabel={automaticReplacementDescription(
+              list.hasUpgradeProvider ?? false,
+              list.hasLosslessUpgradeProvider ?? false
+            )}
+            checked={autoReplaceEnabled}
+            busy={autoReplaceSaving}
+            onCheckedChange={(v) => void toggleAutomaticReplacement(v)}
+          />
         </GroupedList.Section>
+
+        <div class="flex flex-col gap-1.5">
+          <div class="mx-4 flex flex-wrap items-center justify-between gap-2 px-4 md:mx-0">
+            <h2 id="clean-edits-found-heading" class="text-footnote text-muted-foreground">
+              Found
+            </h2>
+            <SegmentedControl
+              idPrefix="clean-edits-found"
+              label="Filter found tracks"
+              items={filterItems}
+              value={filterTab}
+              onValueChange={(next) => void selectFilter(next)}
+              class="w-auto min-w-44"
+            />
+          </div>
+
+          <div {...tabpanelProps('clean-edits-found', filterTab)}>
+            <GroupedList.Section
+              footer={list.foundTotal > 0
+                ? filterTab === 'kept'
+                  ? 'Clean edits you chose to keep, A to Z by artist. Automatic replacement skips these until restored.'
+                  : 'Songs whose file is not the explicit original, A to Z by artist.'
+                : undefined}
+            >
+              {#if list.items.length === 0}
+                {#if filterTab === 'kept'}
+                  <EmptyState
+                    icon={VolumeX}
+                    title="No kept clean edits"
+                    hint="Tracks you choose to keep as clean edits appear here and are skipped by automatic replacement."
+                  />
+                {:else}
+                  <EmptyState
+                    icon={VolumeX}
+                    title={checkedAny ? 'No clean edits found' : 'Nothing checked yet'}
+                    hint={checkedAny
+                      ? keptTotal > 0
+                        ? 'Every active clean edit has been kept or replaced.'
+                        : 'Every song checked so far follows its explicit original, or could not be told apart.'
+                      : 'Check library compares each built song with its explicit and clean previews.'}
+                    action={checkedAny || running
+                      ? undefined
+                      : { label: 'Check library', onclick: start }}
+                  />
+                {/if}
+              {:else}
+                {#each list.items as item (item.songId)}
+                  {@const available = songsStore.songsById.has(item.songId)}
+                  {@const replacement = replacementLine(item)}
+                  {@const showRetry = shouldShowRetry(item)}
+                  <div
+                    class="after:bg-separator relative flex min-h-14 items-center gap-1.5 py-1.5 pr-2 pl-1 after:absolute after:right-0 after:bottom-0 after:left-14 after:h-(--hairline) last:after:hidden"
+                  >
+                    <button
+                      type="button"
+                      class="text-primary hover:bg-accent focus-visible:ring-ring flex size-11 shrink-0 items-center justify-center rounded-full focus-visible:ring-2 focus-visible:outline-hidden disabled:opacity-40"
+                      aria-label={`Play ${item.title ?? 'song'}`}
+                      disabled={!available}
+                      onclick={() => play(item.songId)}
+                    >
+                      <Play class="size-5" aria-hidden="true" />
+                    </button>
+                    <a
+                      href={`/track/${item.songId}`}
+                      class="hover:bg-accent focus-visible:ring-ring flex min-w-0 flex-1 items-center gap-2 rounded-lg py-1.5 pr-2 pl-2 focus-visible:ring-2 focus-visible:outline-hidden"
+                    >
+                      <span class="flex min-w-0 flex-1 flex-col">
+                        <span class="flex min-w-0 items-center gap-1.5">
+                          <span class="text-body truncate font-medium md:text-sm">
+                            {item.title ?? '—'}
+                          </span>
+                          <span
+                            class="text-caption-1 bg-warning/6 text-warning-text dark:bg-warning/15 shrink-0 rounded-full px-1.5 py-px"
+                          >
+                            {verdictLabel(item.verdict)}
+                          </span>
+                        </span>
+                        <span class="text-subheadline text-muted-foreground truncate md:text-xs">
+                          {item.artist ?? '—'}{item.album ? ` · ${item.album}` : ''}
+                        </span>
+                        <span class="text-footnote text-muted-foreground line-clamp-2 md:text-xs">
+                          {evidenceLine(item)}
+                        </span>
+                        {#if replacement}
+                          <span
+                            class="text-footnote text-foreground line-clamp-2 pt-0.5 font-medium md:text-xs"
+                          >
+                            {replacement}
+                          </span>
+                        {/if}
+                      </span>
+                    </a>
+                    <div class="flex shrink-0 items-center gap-1">
+                      {#if showRetry}
+                        <Button
+                          variant="gray"
+                          size="sm"
+                          busy={retryingIds.has(item.songId)}
+                          disabled={!item.canRetry}
+                          aria-label={`Retry explicit search for ${item.title ?? 'song'}`}
+                          onclick={() => void retryItem(item)}
+                        >
+                          Retry
+                        </Button>
+                      {/if}
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        busy={keepingIds.has(item.songId)}
+                        aria-label={item.kept
+                          ? `Restore ${item.title ?? 'song'} to active clean edits`
+                          : `Keep ${item.title ?? 'song'} as clean edit`}
+                        onclick={() => void toggleKeep(item)}
+                      >
+                        {item.kept ? 'Restore' : 'Keep'}
+                      </Button>
+                      <a
+                        href={`/track/${item.songId}`}
+                        tabindex="-1"
+                        aria-hidden="true"
+                        class="text-muted-foreground-dim hover:text-foreground flex size-7 items-center justify-center rounded-md"
+                      >
+                        <ChevronRight class="size-4" aria-hidden="true" />
+                      </a>
+                    </div>
+                  </div>
+                {/each}
+                {#if list.items.length < list.foundTotal}
+                  <GroupedList.Row
+                    label={loadingMore
+                      ? 'Loading…'
+                      : `Show more (${(list.foundTotal - list.items.length).toLocaleString()} left)`}
+                    onclick={showMore}
+                    disabled={loadingMore}
+                  >
+                    {#snippet trailing()}
+                      {#if loadingMore}<Loader2
+                          class="size-4 animate-spin"
+                          aria-hidden="true"
+                        />{/if}
+                    {/snippet}
+                  </GroupedList.Row>
+                {/if}
+              {/if}
+            </GroupedList.Section>
+          </div>
+        </div>
 
         <GroupedList.Section
           headingLevel={2}

@@ -66,4 +66,13 @@ public class CleanEditCheck
     public string FileStamp { get; set; } = "";
 
     public DateTime CheckedAtUtc { get; set; }
+
+    /// <summary>
+    /// True when an admin chose to keep this clean edit as-is so automatic replacement skips it.
+    /// Cleared automatically if the underlying file is replaced and re-checked.
+    /// </summary>
+    public bool KeptClean { get; set; }
+
+    /// <summary>When the admin marked this clean edit as kept, or null when not kept.</summary>
+    public DateTime? KeptAtUtc { get; set; }
 }
