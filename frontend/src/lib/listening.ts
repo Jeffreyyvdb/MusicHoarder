@@ -37,7 +37,8 @@ export function dayKeyAt(iso: string, offsetMinutes: number): string {
   return Number.isNaN(ms) ? '' : keyOf(ms + offsetMinutes * 60_000);
 }
 
-export type RecentGroup = { key: string; label: string; items: ListeningRecentStream[] };
+export type IndexedRecentStream = ListeningRecentStream & { index: number };
+export type RecentGroup = { key: string; label: string; items: IndexedRecentStream[] };
 
 /** Recent streams (newest first) under one header per local day: Today, Yesterday, then "Tue 12 Aug". */
 export function groupRecentByDay(
@@ -48,17 +49,43 @@ export function groupRecentByDay(
   const today = keyOf(nowMs + offsetMinutes * 60_000);
   const yesterday = keyOf(dayMs(today) - DAY_MS);
   const groups: RecentGroup[] = [];
-  for (const item of recent) {
+  for (let index = 0; index < recent.length; index++) {
+    const item = recent[index];
     const key = dayKeyAt(item.playedAtUtc, offsetMinutes);
     if (!key) continue;
+    const entry: IndexedRecentStream = { ...item, index };
     const last = groups.at(-1);
     if (last && last.key === key) {
-      last.items.push(item);
+      last.items.push(entry);
       continue;
     }
-    groups.push({ key, label: dayLabel(key, today, yesterday), items: [item] });
+    groups.push({ key, label: dayLabel(key, today, yesterday), items: [entry] });
   }
   return groups;
+}
+
+export type PlayableQueue<T> = { items: T[]; startIndex: number };
+
+/**
+ * Resolves `ids` against `lookup`, keeping every playable entry in order and returning the exact
+ * queue index corresponding to `from` (even when `ids` repeats a song ID or has removed tracks
+ * before `from`). Returns `null` when `from` is out of bounds or not playable.
+ */
+export function buildPlayableQueue<T>(
+  ids: readonly number[],
+  from: number,
+  lookup: ReadonlyMap<number, T>
+): PlayableQueue<T> | null {
+  if (!Number.isInteger(from) || from < 0 || from >= ids.length) return null;
+  const items: T[] = [];
+  let startIndex = -1;
+  for (let i = 0; i < ids.length; i++) {
+    const song = lookup.get(ids[i]);
+    if (song === undefined) continue;
+    if (i === from) startIndex = items.length;
+    items.push(song);
+  }
+  return startIndex === -1 ? null : { items, startIndex };
 }
 
 function dayLabel(key: string, today: string, yesterday: string): string {
