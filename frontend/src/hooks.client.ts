@@ -1,4 +1,5 @@
 import type { HandleClientError } from '@sveltejs/kit/hooks';
+import { trackEvent } from '#lib/analytics/umami.ts';
 import { isChunkLoadError } from '#lib/chunk-load-error.ts';
 
 export const handleError: HandleClientError = ({ kind, error }) => {
@@ -13,5 +14,6 @@ export const handleError: HandleClientError = ({ kind, error }) => {
   // and message meant for the error page, so keep them; only an unexpected throw is masked.
   if (kind !== 'unknown') return error;
 
+  trackEvent('app-error');
   return { message: 'Something went wrong.' };
 };

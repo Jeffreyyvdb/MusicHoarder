@@ -66,6 +66,9 @@ var spotifyReturnOriginAllowlist = builder.AddParameter("spotify-return-origin-a
 // (non-secret) runtime env vars on the frontend container. Default to empty so the AppHost boots and
 // `aspire do push` resolves them without prompting; the tracker script only renders when both
 // public-umami-src and public-umami-website-id are non-empty (filled in Dokploy).
+var publicAnalyticsEnabled = builder.AddParameter("public-analytics-enabled", builder.Configuration["Parameters:public-analytics-enabled"] ?? "")
+    .WithDescription("The one switch for usage analytics: 'false' turns all of it off. Blank leaves it on wherever the Umami values below are set.")
+    .AsOptional();
 var publicUmamiSrc = builder.AddParameter("public-umami-src", builder.Configuration["Parameters:public-umami-src"] ?? "")
     .WithDescription("Full Umami tracker URL ending in /script.js. Blank disables analytics.")
     .AsOptional();
@@ -248,6 +251,7 @@ var frontend = builder.AddViteApp("frontend", "../frontend")
     // state before bouncing the browser to the originating env's callback.
     .WithEnvironment("SPOTIFY_OAUTH_STATE_SIGNING_KEY", spotifyOAuthStateKey)
     .WithEnvironment("SPOTIFY_RETURN_ORIGIN_ALLOWLIST", spotifyReturnOriginAllowlist)
+    .WithEnvironment("PUBLIC_ANALYTICS_ENABLED", publicAnalyticsEnabled)
     .WithEnvironment("PUBLIC_UMAMI_SRC", publicUmamiSrc)
     .WithEnvironment("PUBLIC_UMAMI_WEBSITE_ID", publicUmamiWebsiteId)
     .WithEnvironment("PUBLIC_UMAMI_RECORDER_SRC", publicUmamiRecorderSrc)

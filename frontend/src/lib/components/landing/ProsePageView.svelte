@@ -2,9 +2,10 @@
   import SeoHead from '#lib/components/SeoHead.svelte';
   import PublicPageShell from '#lib/components/landing/PublicPageShell.svelte';
   import type { ProsePage } from '#lib/content/types.ts';
+  import type { Snippet } from 'svelte';
 
-  type Props = { page: ProsePage; eyebrow?: string };
-  const { page, eyebrow }: Props = $props();
+  type Props = { page: ProsePage; eyebrow?: string; children?: Snippet };
+  const { page, eyebrow, children }: Props = $props();
 
   /** Markdown sibling of this page, for readers who would rather have the plain-text version. */
   const markdownPath = $derived(`${page.path}.md`);
@@ -76,6 +77,8 @@
         {/each}
       </section>
     {/each}
+
+    {@render children?.()}
 
     <p class="text-muted-foreground text-nav mt-14 leading-[1.38]">
       Last updated {page.updated} ·

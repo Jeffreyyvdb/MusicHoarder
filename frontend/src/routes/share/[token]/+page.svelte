@@ -45,7 +45,7 @@
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { themeSurface } from '#lib/stores/theme-surface.svelte.ts';
   import { offersChats } from '#lib/native/ios-limits.ts';
-  import { trackUmamiEvent } from '#lib/analytics/umami.ts';
+  import { trackEvent } from '#lib/analytics/umami.ts';
   import type { SharePlaybackBridge } from '#lib/share-playback-bridge.ts';
   import {
     classifyShareLoadError,
@@ -143,7 +143,7 @@
       .then((context) => {
         if (data.token === token) chatContext = context;
       });
-    trackUmamiEvent('share-open', shareOpenEventData(payload));
+    trackEvent('share-open', shareOpenEventData(payload));
   });
   $effect(() => {
     const song = controller.isPlaying ? controller.currentSong : null;
@@ -153,7 +153,7 @@
     reportedPlays.add(playingId);
     reportSharePlay(data.token, playingId);
     const track = tracks.find((t) => t.id === playingId);
-    if (payload && track) trackUmamiEvent('share-play', sharePlayEventData(payload, track));
+    if (payload && track) trackEvent('share-play', sharePlayEventData(payload, track));
   });
 
   // ── Display metadata ────────────────────────────────────────────────────────

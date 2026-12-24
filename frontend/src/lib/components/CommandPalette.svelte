@@ -49,6 +49,7 @@
     type LucideIcon
   } from '@lucide/svelte';
   import * as Command from '#lib/components/ui/command/index.ts';
+  import { trackEvent } from '#lib/analytics/umami.ts';
   import {
     commandPaletteLabel,
     commandPaletteStatus
@@ -83,6 +84,7 @@
 
   // Cap each result group so typing stays snappy on large libraries.
   const MAX_PER_GROUP = 8;
+  const SEARCH_SETTLE_MS = 1_000;
 
   type NavCommand = {
     label: string;
@@ -460,6 +462,22 @@
   }
   // Per viewer and per browser — a convenience, so a blocked storage just starts empty.
   let recentSearches = $state<string[]>(readRecent());
+  // A search counts once the typing pauses. How many results it had, never what was typed.
+  $effect(() => {
+    if (!dialogOpen || !query.trim() || secret || loopingCommand || loading) return;
+    const results =
+      navMatches.length +
+      libraryPlaylists.length +
+      libraryArtists.length +
+      libraryAlbums.length +
+      libraryTracks.length;
+    const timer = setTimeout(
+      () => trackEvent(results > 0 ? 'search-run' : 'search-no-results', { results }),
+      SEARCH_SETTLE_MS
+    );
+    return () => clearTimeout(timer);
+  });
+
   function rememberSearch() {
     const term = query.trim();
     if (!term) return;
@@ -687,7 +705,11 @@
           {#if recentSearches.length > 0}
             <Command.Group heading="Recent searches">
               {#each recentSearches as term (term)}
-                <Command.Item value={`recent-${term}`} onSelect={() => (query = term)}>
+                <Command.Item
+                  data-ui="CommandPalette: Recent search"
+                  value={`recent-${term}`}
+                  onSelect={() => (query = term)}
+                >
                   <span class="min-w-0 flex-1 truncate">{term}</span>
                 </Command.Item>
               {/each}
@@ -696,7 +718,11 @@
           {#if recentlyPlayed.length > 0}
             <Command.Group heading="Recently played">
               {#each recentlyPlayed as track (track.id)}
-                <Command.Item value={`played-${track.id}`} onSelect={() => openTrack(track)}>
+                <Command.Item
+                  data-ui="CommandPalette: Recently played"
+                  value={`played-${track.id}`}
+                  onSelect={() => openTrack(track)}
+                >
                   <span class={twoLine}>
                     <span class="truncate">{track.title ?? track.fileName}</span>
                     <span class={secondLine}>{trackArtist(track)}</span>
@@ -707,7 +733,11 @@
           {/if}
           <Command.Group heading="Go to">
             {#each goTo as dest (dest.href)}
-              <Command.Item value={`goto-${dest.href}`} onSelect={() => navigate(dest.href)}>
+              <Command.Item
+                data-ui="CommandPalette: Go to"
+                value={`goto-${dest.href}`}
+                onSelect={() => navigate(dest.href)}
+              >
                 <dest.icon class="text-muted-foreground" />
                 <span class="min-w-0 flex-1 truncate">{dest.label}</span>
               </Command.Item>
@@ -719,6 +749,7 @@
           <Command.Group heading="Pages">
             {#each navMatches as cmd (`${cmd.group}:${cmd.label}`)}
               <Command.Item
+                data-ui="CommandPalette: Page result"
                 value={`nav-${cmd.group}-${cmd.label}`}
                 onSelect={() => navigate(cmd.href)}
               >
@@ -738,6 +769,7 @@
           <Command.Group heading="Playlists">
             {#each libraryPlaylists as playlist (playlist.id)}
               <Command.Item
+                data-ui="CommandPalette: Playlist result"
                 value={`lib-playlist-${playlist.id}`}
                 onSelect={() => navigate(`/playlists/${playlist.id}`)}
               >
@@ -754,6 +786,7 @@
           <Command.Group heading="Artists">
             {#each libraryArtists as artist (artist.key)}
               <Command.Item
+                data-ui="CommandPalette: Artist result"
                 value={`lib-artist-${artist.key}`}
                 onSelect={() => navigate(`/library?artist=${encodeURIComponent(artist.key)}`)}
               >
@@ -771,6 +804,7 @@
           <Command.Group heading="Albums">
             {#each libraryAlbums as album (album.key)}
               <Command.Item
+                data-ui="CommandPalette: Album result"
                 value={`lib-album-${album.key}`}
                 onSelect={() => navigate(`/library?album=${encodeURIComponent(album.key)}`)}
               >
@@ -786,7 +820,11 @@
         {#if libraryTracks.length > 0}
           <Command.Group heading="Tracks">
             {#each libraryTracks as track (track.id)}
-              <Command.Item value={`lib-track-${track.id}`} onSelect={() => openTrack(track)}>
+              <Command.Item
+                data-ui="CommandPalette: Track result"
+                value={`lib-track-${track.id}`}
+                onSelect={() => openTrack(track)}
+              >
                 <span class={twoLine}>
                   <span class="truncate">{track.title ?? track.fileName}</span>
                   <span class={secondLine}>

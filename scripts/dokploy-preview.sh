@@ -227,6 +227,7 @@ DEMO_MEDIA_DIRECTORY=
 # Frontend: analytics off, and the relay return-origin allowlist empty (previews route OAuth through
 # the prod relay; they are not the relay themselves).
 SPOTIFY_RETURN_ORIGIN_ALLOWLIST=
+PUBLIC_ANALYTICS_ENABLED=false
 PUBLIC_UMAMI_SRC=
 PUBLIC_UMAMI_WEBSITE_ID=
 PUBLIC_UMAMI_RECORDER_SRC=

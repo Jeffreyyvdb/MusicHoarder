@@ -13,7 +13,14 @@ import {
   shouldPreloadLibrary
 } from '#lib/server/library-preload.ts';
 import { applySecurityHeaders, originOf, requestIsHttps } from '#lib/server/security-headers.ts';
-import { PUBLIC_LOOPING_URL, PUBLIC_UMAMI_RECORDER_SRC, PUBLIC_UMAMI_SRC } from '$app/env/public';
+import {
+  PUBLIC_ANALYTICS_ENABLED,
+  PUBLIC_LOOPING_URL,
+  PUBLIC_UMAMI_RECORDER_SRC,
+  PUBLIC_UMAMI_SRC,
+  PUBLIC_UMAMI_WEBSITE_ID
+} from '$app/env/public';
+import { analyticsConfigured } from '#lib/analytics/config.ts';
 import { WEBMCP_ORIGIN_TRIAL_TOKEN } from '$app/env/private';
 import {
   canonicalizePath,
@@ -101,8 +108,13 @@ function withPageFills(
 const ANALYTICS_ORIGINS: string[] = [
   ...new Set(
     [
-      originOf(PUBLIC_UMAMI_SRC),
-      originOf(PUBLIC_UMAMI_RECORDER_SRC),
+      ...(analyticsConfigured({
+        enabled: PUBLIC_ANALYTICS_ENABLED,
+        src: PUBLIC_UMAMI_SRC,
+        websiteId: PUBLIC_UMAMI_WEBSITE_ID
+      })
+        ? [originOf(PUBLIC_UMAMI_SRC), originOf(PUBLIC_UMAMI_RECORDER_SRC)]
+        : []),
       originOf(PUBLIC_LOOPING_URL)
     ].filter((o): o is string => o !== null)
   )

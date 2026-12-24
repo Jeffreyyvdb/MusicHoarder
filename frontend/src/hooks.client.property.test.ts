@@ -18,6 +18,8 @@ const thrown = fc
     return shape === 'error' ? new Error(message) : shape === 'string' ? message : { message };
   });
 
+vi.mock('#lib/analytics/umami.ts', () => ({ trackEvent: () => {} }));
+
 describe('client error hook (#779)', () => {
   it('answers every error with a message and never loads the page again', async () => {
     await fc.assert(

@@ -369,7 +369,8 @@
   </ScrollArea>
 {/snippet}
 
-<div class="flex min-h-0 flex-1">
+<!-- rr-block: never in a session recording (Analytics.svelte). -->
+<div class="rr-block flex min-h-0 flex-1">
   {#if showList}
     <div
       class={cn(

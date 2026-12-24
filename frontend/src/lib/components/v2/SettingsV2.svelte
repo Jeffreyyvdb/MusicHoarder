@@ -333,7 +333,7 @@
         sublabel={demo ? 'Demo account' : 'Account, passkeys and devices'}
         {selected}
         chevron={!pane}
-        class={selected ? PANE_SELECTED : undefined}
+        class={['rr-block', selected && PANE_SELECTED]}
         aria-label="Account, {displayName}"
       >
         {#snippet leading()}
@@ -568,7 +568,10 @@
               error={panelLoadError}
             >
               {#snippet children(AccountSection)}
-                <AccountSection {admin} {demo} {settingsState} />
+                <!-- rr-block: names and email addresses, never in a session recording (Analytics.svelte). -->
+                <div class="rr-block flex flex-col gap-8">
+                  <AccountSection {admin} {demo} {settingsState} />
+                </div>
               {/snippet}
             </LazyOverlay>
           {:else if section === 'playback'}
@@ -641,7 +644,9 @@
                 error={panelLoadError}
               >
                 {#snippet children(PeopleCard)}
-                  <PeopleCard personId={person} bind:title={personTitle} />
+                  <div class="rr-block flex flex-col gap-8">
+                    <PeopleCard personId={person} bind:title={personTitle} />
+                  </div>
                 {/snippet}
               </LazyOverlay>
             {:else}

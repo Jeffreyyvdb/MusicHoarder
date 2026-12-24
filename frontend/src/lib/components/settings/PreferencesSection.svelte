@@ -6,6 +6,7 @@
   import ActionRow from '#lib/components/settings/ActionRow.svelte';
   import SwitchRow from '#lib/components/settings/SwitchRow.svelte';
   import type { SettingsState } from '#lib/components/settings/settings-state.svelte.ts';
+  import { trackingChoice } from '#lib/analytics/tracking-choice.svelte.ts';
   import { shortcutPrefs } from '#lib/stores/shortcut-prefs.svelte.ts';
   import { offersChats } from '#lib/native/ios-limits.ts';
   import { isNativeShell } from '#lib/native/shell.ts';
@@ -124,6 +125,21 @@
     onCheckedChange={(v) => shortcutPrefs.setEnabled(v)}
   />
 </GroupedList.Section>
+
+{#if trackingChoice.available}
+  <GroupedList.Section
+    headingLevel={2}
+    header="Privacy"
+    footer="Which pages and buttons get used and how fast pages load, sent to this server’s own analytics, with a recording of the screen if it makes those. Not tied to your account. Off stops all of it in this browser."
+  >
+    <SwitchRow
+      label="Share usage statistics"
+      sublabel="Shows what is worth improving"
+      checked={trackingChoice.allowed}
+      onCheckedChange={(v) => trackingChoice.set(v)}
+    />
+  </GroupedList.Section>
+{/if}
 
 {#if user && !demo && pushStatus && pushStatus !== 'unsupported'}
   <GroupedList.Section
