@@ -28,6 +28,9 @@ final class OfflineMediaSync {
         session = URLSession(configuration: config, delegate: nil, delegateQueue: delegateQueue)
     }
 
+    /// No transfer of its own is writing to the app's temporary folder.
+    var isIdle: Bool { active.isEmpty }
+
     var hasPendingToStart: Bool {
         wifi && pauseEnd == nil && !pending.isEmpty && active.count < Self.limit
     }

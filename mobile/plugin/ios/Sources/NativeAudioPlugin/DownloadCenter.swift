@@ -663,10 +663,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
     }
 
     private func start(besides tasks: [URLSessionTask]) {
-        // `active` too: an answer from before another start does not know that one's transfers.
-        if tasks.isEmpty, active.isEmpty, let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first {
-            DownloadSpace.removeLeftovers(inCaches: caches)
-        }
+        removeLeftovers(besides: tasks)
         let wanted = wanted()
         var liveTaskIDs: Set<Int> = []
         for task in tasks where task.state == .running || task.state == .suspended {
@@ -691,6 +688,31 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
         // Refresh cookies on explicit resume so re-authenticated sessions pick up fresh cookies.
         cachedCookies = nil
         drainPendingOnQueue()
+    }
+
+    /// Gives back the room that failed and cancelled transfers still take, once none is running.
+    private func removeLeftoversWhenIdle() {
+        guard active.isEmpty else { return }
+        let expectedGeneration = generation
+        session.getAllTasks { [weak self] tasks in
+            self?.queue.async {
+                guard let self, self.generation == expectedGeneration else { return }
+                self.removeLeftovers(besides: tasks)
+            }
+        }
+    }
+
+    private func removeLeftovers(besides tasks: [URLSessionTask]) {
+        // `active` too: an answer from before another start does not know that one's transfers.
+        guard active.isEmpty, tasks.allSatisfy({ $0.state == .completed }) else { return }
+        let nothingWaiting = store?.manifest.waiting.isEmpty ?? false
+        if let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first {
+            DownloadSpace.removeLeftovers(inCaches: caches, nothingWaiting: nothingWaiting)
+        }
+        if media.isIdle {
+            DownloadSpace.removeLeftovers(
+                inTemporary: FileManager.default.temporaryDirectory, nothingWaiting: nothingWaiting)
+        }
     }
 
     private static var uptime: TimeInterval { ProcessInfo.processInfo.systemUptime }
@@ -774,6 +796,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
             task.cancel()
         }
         scheduler.prune(wanted: wanted)
+        removeLeftoversWhenIdle()
     }
 
     /// The room iOS would make for something the user asked for: what Settings calls available.
@@ -832,6 +855,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
         if !waitingIds.isEmpty { deltaAccumulator.recordSongsChanged(waitingIds) }
         syncLookupIndex()
         notifyChange()
+        removeLeftoversWhenIdle()
     }
 
     // MARK: - URLSessionDownloadDelegate
@@ -945,6 +969,7 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
         drainPendingOnQueue()
         if active.isEmpty {
             flushManifestIfNeeded()
+            removeLeftoversWhenIdle()
         }
         notifyChange()
     }
