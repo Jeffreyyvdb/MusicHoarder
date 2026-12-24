@@ -367,7 +367,7 @@ public class InstanceSettingsStoreTests
     }
 
     [Fact]
-    public async Task Existing_compose_install_keeps_honoring_groq_and_deepseek_defaults()
+    public async Task Existing_compose_install_keeps_groq_and_moves_to_the_current_grading_model()
     {
         using var h = InstanceSettingsHarness.Create(Env(
             ("LyricsTranscription:ApiKey", "gsk-compose-test"),
@@ -380,7 +380,7 @@ public class InstanceSettingsStoreTests
         var transcription = h.Options<LyricsTranscriptionOptions>();
         Assert.Equal("https://api.groq.com/openai/v1", transcription.BaseUrl);
         Assert.Equal("whisper-large-v3", transcription.Model);
-        Assert.Equal("deepseek/deepseek-v4-flash", h.Options<QualityGradingOptions>().Model);
+        Assert.Equal("qwen/qwen4-35b-a3b", h.Options<QualityGradingOptions>().Model);
         // Model stays editable when not pinned; BaseUrl is locked because ApiKey is pinned in env.
         Assert.Equal(SettingSource.Default, h.Store.Current["LyricsTranscription:Model"].Source);
         Assert.Equal(SettingSource.Environment, h.Store.Current["LyricsTranscription:BaseUrl"].Source);

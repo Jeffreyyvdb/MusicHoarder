@@ -59,7 +59,7 @@ public class ResolvedSettingsTests
 
     [Theory]
     [MemberData(nameof(KeysWithABakedValue))]
-    public void A_value_an_older_compose_file_bakes_in_is_not_a_pin_and_stays_the_effective_default(string key)
+    public void A_value_a_compose_file_bakes_in_is_not_a_pin_and_resolves_to_the_current_baked_default(string key)
     {
         var def = InstanceSettingsHarness.Def(key);
         foreach (var baked in def.ComposeBakedValues)
@@ -70,9 +70,20 @@ public class ResolvedSettingsTests
 
             var withoutSaved = Resolve(key, $" {baked} ");
             Assert.Equal(SettingSource.Default, withoutSaved.Source);
-            Assert.Equal(baked, withoutSaved.Value);
-            Assert.Equal(baked, withoutSaved.DefaultValue);
+            Assert.Equal(def.ComposeBakedValues[0], withoutSaved.Value);
+            Assert.Equal(def.ComposeBakedValues[0], withoutSaved.DefaultValue);
         }
+    }
+
+    [Theory]
+    [InlineData("LyricsTranslation:Model", "google/gemini-2.5-flash", "google/gemini-3.8-flash")]
+    [InlineData("QualityGrading:Model", "deepseek/deepseek-v4-flash", "qwen/qwen4-35b-a3b")]
+    public void An_older_compose_file_moves_to_the_current_model(string key, string older, string current)
+    {
+        var setting = Resolve(key, older);
+
+        Assert.Equal(SettingSource.Default, setting.Source);
+        Assert.Equal(current, setting.Value);
     }
 
     [Theory]

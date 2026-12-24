@@ -25,7 +25,7 @@ public static class InstanceSettingsCatalog
         Def<QualityGradingOptions>(QualityGradingOptions.SectionName, o => o.BaseUrl, Url, SettingGroup.AiGrading, "QUALITY_GRADING_BASE_URL",
             "https://openrouter.ai/api/v1"),
         Def<QualityGradingOptions>(QualityGradingOptions.SectionName, o => o.Model, Text, SettingGroup.AiGrading, "QUALITY_GRADING_MODEL",
-            "deepseek/deepseek-v4-flash"),
+            "qwen/qwen4-35b-a3b", "deepseek/deepseek-v4-flash"),
 
         Def<LyricsTranscriptionOptions>(LyricsTranscriptionOptions.SectionName, o => o.ApiKey, Secret, SettingGroup.Lyrics, "LYRICS_TRANSCRIPTION_API_KEY"),
         Def<LyricsTranscriptionOptions>(LyricsTranscriptionOptions.SectionName, o => o.BaseUrl, Url, SettingGroup.Lyrics, "LYRICS_TRANSCRIPTION_BASE_URL",
@@ -36,7 +36,7 @@ public static class InstanceSettingsCatalog
             "google/gemini-2.5-flash-lite"),
         Def<LyricsTranscriptionOptions>(LyricsTranscriptionOptions.SectionName, o => o.GeminiApiKey, Secret, SettingGroup.Lyrics, "LYRICS_GEMINI_API_KEY"),
         Def<LyricsTranslationOptions>(LyricsTranslationOptions.SectionName, o => o.Model, Text, SettingGroup.Lyrics, "LYRICS_TRANSLATION_MODEL",
-            "google/gemini-2.5-flash"),
+            "google/gemini-3.8-flash", "google/gemini-2.5-flash"),
 
         Def<NavidromeOptions>(NavidromeOptions.SectionName, o => o.BaseUrl, Url, SettingGroup.Navidrome, "NAVIDROME_URL"),
         Def<NavidromeOptions>(NavidromeOptions.SectionName, o => o.Username, Text, SettingGroup.Navidrome, "NAVIDROME_USERNAME"),
@@ -67,7 +67,7 @@ public static class InstanceSettingsCatalog
     // The baked values above are what existing compose files inject via ${VAR:-default}. Three of
     // them (QualityGrading:Model, LyricsTranscription:BaseUrl and :Model) differ from the bare API
     // options defaults so bare installs keep OpenAI/whisper-1/gpt-4o-mini while compose installs keep
-    // Groq/whisper-large-v3/deepseek-v4-flash as their effective default when unpinned.
+    // Groq/whisper-large-v3/qwen4-35b-a3b as their effective default when unpinned.
     // .env.example's RESEND_FROM_ADDRESS=auth@example.com is left out on purpose.
     private static SettingDefinition Def<TOptions>(string section, Expression<Func<TOptions, string>> property,
         SettingKind kind, SettingGroup group, string composeVariable, params string[] composeBaked)

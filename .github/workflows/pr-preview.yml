@@ -196,7 +196,7 @@ jobs:
           # into the API so the wishlist downloader can clear YouTube's datacenter-IP bot check.
           PREVIEW_YTDLP_COOKIES_HOST_PATH: ${{ vars.PREVIEW_YTDLP_COOKIES_HOST_PATH }}
           # AI quality grading. Key empty → grading stays a no-op in the preview. Model/base URL
-          # default in the script (deepseek/deepseek-v4-flash on OpenRouter); override via repo vars.
+          # default in the script (qwen/qwen4-35b-a3b on OpenRouter); override via repo vars.
           PREVIEW_QUALITY_GRADING_API_KEY: ${{ secrets.PREVIEW_QUALITY_GRADING_API_KEY }}
           PREVIEW_QUALITY_GRADING_MODEL: ${{ vars.PREVIEW_QUALITY_GRADING_MODEL }}
           PREVIEW_QUALITY_GRADING_BASE_URL: ${{ vars.PREVIEW_QUALITY_GRADING_BASE_URL }}

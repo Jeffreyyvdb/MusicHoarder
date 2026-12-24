@@ -100,8 +100,8 @@ var qualityGradingApiKey = builder.AddParameter("quality-grading-api-key", build
     .AsOptional();
 var qualityGradingBaseUrl = builder.AddParameter("quality-grading-base-url", builder.Configuration["Parameters:quality-grading-base-url"] ?? "https://openrouter.ai/api/v1")
     .WithDescription("Base URL of the OpenAI-compatible chat-completions API used for grading.");
-var qualityGradingModel = builder.AddParameter("quality-grading-model", builder.Configuration["Parameters:quality-grading-model"] ?? "deepseek/deepseek-v4-flash")
-    .WithDescription("Cheap model id used for grading (provider namespace, e.g. deepseek/deepseek-v4-flash or google/gemini-2.0-flash-001).");
+var qualityGradingModel = builder.AddParameter("quality-grading-model", builder.Configuration["Parameters:quality-grading-model"] ?? "qwen/qwen4-35b-a3b")
+    .WithDescription("Cheap model id used for grading (provider namespace, e.g. qwen/qwen4-35b-a3b or google/gemini-2.0-flash-001).");
 
 // Notifications for the iPhone app go through Apple's push service, signed with an APNs auth key of
 // the Apple developer team that built the app (mobile/README.md, "Notifications"). All blank: the
@@ -137,8 +137,8 @@ var lyricsGeminiApiKey = builder.AddParameter("lyrics-gemini-api-key", builder.C
     .AsOptional();
 // On-demand lyrics pronunciation (romanization) + English translation. Called over the QualityGrading
 // OpenRouter creds with reasoning off — needs strong multilingual coverage, so a Flash-class model.
-var lyricsTranslationModel = builder.AddParameter("lyrics-translation-model", builder.Configuration["Parameters:lyrics-translation-model"] ?? "google/gemini-2.5-flash")
-    .WithDescription("LLM that generates lyric pronunciation guides + English translations over the QualityGrading OpenRouter creds (provider namespace, e.g. google/gemini-2.5-flash).");
+var lyricsTranslationModel = builder.AddParameter("lyrics-translation-model", builder.Configuration["Parameters:lyrics-translation-model"] ?? "google/gemini-3.8-flash")
+    .WithDescription("LLM that generates lyric pronunciation guides + English translations over the QualityGrading OpenRouter creds (provider namespace, e.g. google/gemini-3.8-flash).");
 
 // Soulseek via a user-operated slskd instance (never provisioned here — the user runs slskd
 // themselves; MusicHoarder only needs to reach its REST API and read its completed-downloads dir).

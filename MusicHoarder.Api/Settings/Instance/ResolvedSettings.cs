@@ -144,7 +144,9 @@ public sealed class ResolvedSettings
             var isComposeBaked = !string.IsNullOrWhiteSpace(op)
                 && def.ComposeBakedValues.Contains(op.Trim(), StringComparer.Ordinal);
             var directlyPinned = !string.IsNullOrWhiteSpace(op) && !isComposeBaked;
-            var effectiveDefault = isComposeBaked ? op!.Trim() : def.Default;
+            // The first baked value is the current one. An older one gives way to it: a compose file from
+            // before the change still injects a model its provider may have retired.
+            var effectiveDefault = isComposeBaked ? def.ComposeBakedValues[0] : def.Default;
 
             opByKey[def.Key] = op;
             directlyPinnedByKey[def.Key] = directlyPinned;

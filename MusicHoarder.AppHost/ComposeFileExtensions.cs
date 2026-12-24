@@ -443,12 +443,12 @@ internal static class ComposeFileExtensions
     /// </summary>
     private static void ApplyProviderEnvDefaults(Service api)
     {
-        api.Environment["QualityGrading__Model"] = "${QUALITY_GRADING_MODEL:-deepseek/deepseek-v4-flash}";
+        api.Environment["QualityGrading__Model"] = "${QUALITY_GRADING_MODEL:-qwen/qwen4-35b-a3b}";
         api.Environment["QualityGrading__BaseUrl"] = "${QUALITY_GRADING_BASE_URL:-https://openrouter.ai/api/v1}";
         api.Environment["LyricsTranscription__BaseUrl"] = "${LYRICS_TRANSCRIPTION_BASE_URL:-https://api.groq.com/openai/v1}";
         api.Environment["LyricsTranscription__Model"] = "${LYRICS_TRANSCRIPTION_MODEL:-whisper-large-v3}";
         api.Environment["LyricsTranscription__LlmModel"] = "${LYRICS_TRANSCRIPTION_LLM_MODEL:-google/gemini-2.5-flash-lite}";
-        api.Environment["LyricsTranslation__Model"] = "${LYRICS_TRANSLATION_MODEL:-google/gemini-2.5-flash}";
+        api.Environment["LyricsTranslation__Model"] = "${LYRICS_TRANSLATION_MODEL:-google/gemini-3.8-flash}";
         // Notifications for the iPhone app (APNs). All blank → the app gets none, which is every
         // instance whose operator does not build the app themselves; the bundle id alone has a default.
         api.Environment["Apns__TeamId"] = "${APNS_TEAM_ID:-}";
