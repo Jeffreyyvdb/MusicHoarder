@@ -50,19 +50,19 @@ export function downloadFailureCopy(reason: DownloadFailureKey): DownloadFailure
   switch (reason) {
     case 'space':
       return {
-        title: 'Not enough space on iPhone',
-        shortReason: 'Not enough space on iPhone',
+        title: 'Not enough space on this phone',
+        shortReason: 'Not enough space on this phone',
         severity: 'warning',
         detail: (count) =>
-          `${formatSongCount(count)} could not be downloaded. Free up space on your iPhone or remove old downloads, then try again.`
+          `${formatSongCount(count)} could not be downloaded. Free up space on your phone or remove old downloads, then try again.`
       };
     case 'device':
       return {
-        title: 'Couldn’t save on this iPhone',
-        shortReason: 'Couldn’t save on this iPhone',
+        title: 'Couldn’t save on this phone',
+        shortReason: 'Couldn’t save on this phone',
         severity: 'error',
         detail: (count) =>
-          `${formatSongCount(count)} could not be saved, though your iPhone has space left. Try again.`
+          `${formatSongCount(count)} could not be saved, though your phone has space left. Try again.`
       };
     case 'auth':
       return {

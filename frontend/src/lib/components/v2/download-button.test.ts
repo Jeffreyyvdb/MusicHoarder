@@ -125,6 +125,7 @@ describe('DownloadButton', () => {
     const { body } = render(DownloadButton, { props: { collection, songs } });
     expect(body).toContain('data-download-state="waiting-wifi"');
     expect(body).toContain('Waiting for Wi-Fi, 1 of 4 songs');
+    expect(body).toContain('Your phone is on cellular data.');
   });
 
   it('renders a determinate circular progress ring reflecting ready / total during active download', () => {
@@ -152,7 +153,7 @@ describe('DownloadButton', () => {
     ]);
     const { body } = render(DownloadButton, { props: { collection, songs } });
     expect(body).toContain('data-download-state="partial-error"');
-    expect(body).toContain('Not enough space on iPhone, 2 of 4 songs downloaded');
+    expect(body).toContain('Not enough space on this phone, 2 of 4 songs downloaded');
     expect(body).toContain('bg-warning');
     expect(body).toContain('text-black');
     expect(body).not.toContain('text-white');

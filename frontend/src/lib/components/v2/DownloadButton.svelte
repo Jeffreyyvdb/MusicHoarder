@@ -264,7 +264,7 @@
             <div class="min-w-0">
               <h3 class="text-headline text-foreground">Waiting for Wi-Fi</h3>
               <p class="text-footnote text-muted-foreground mt-1 leading-relaxed">
-                Your iPhone is on cellular data. This download will start automatically as soon as
+                Your phone is on cellular data. This download will start automatically as soon as
                 Wi-Fi is available.
               </p>
             </div>

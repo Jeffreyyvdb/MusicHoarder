@@ -141,7 +141,18 @@ describe('download-status', () => {
     const library = makeLibrary([{ id: 1, state: 'failed', failure: 'device' }]);
     const summary = summarizeCollectionFailures('album:1', [{ id: 1 } as ApiSong], library);
     expect(summary.hasSpaceFailure).toBe(false);
-    expect(summary.groups[0]?.title).toBe('Couldn’t save on this iPhone');
+    expect(summary.groups[0]?.title).toBe('Couldn’t save on this phone');
+    expect(summary.groups[0]?.shortReason).toBe('Couldn’t save on this phone');
+    expect(summary.groups[0]?.detail).toContain('your phone has space left');
+  });
+
+  it('uses platform-neutral phone copy for storage failures', () => {
+    const library = makeLibrary([{ id: 1, state: 'failed', failure: 'space' }]);
+    const summary = summarizeCollectionFailures('album:1', [{ id: 1 } as ApiSong], library);
+    expect(summary.hasSpaceFailure).toBe(true);
+    expect(summary.groups[0]?.title).toBe('Not enough space on this phone');
+    expect(summary.groups[0]?.shortReason).toBe('Not enough space on this phone');
+    expect(summary.groups[0]?.detail).toContain('Free up space on your phone');
   });
 
   it('plans only the songs that are not on the phone yet', () => {
