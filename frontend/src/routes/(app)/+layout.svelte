@@ -3,10 +3,18 @@
   import { afterNavigate, beforeNavigate, goto, invalidate } from '$app/navigation';
   import { page } from '$app/state';
   import { toast } from 'svelte-sonner';
-  import { Toaster } from '#lib/components/ui/sonner/index.ts';
   import { offlineDownloadsAnnouncement } from '#lib/announcements.ts';
   import LazyOverlay from '#lib/components/LazyOverlay.svelte';
   import AppShellV2 from '#lib/components/v2/AppShellV2.svelte';
+  import {
+    loadAccountSheet,
+    loadAddFromUrlDialog,
+    loadCommandPalette,
+    loadRowActionSheet,
+    loadToaster,
+    prefetchViews,
+    whenIdle
+  } from '#lib/lazy-views.ts';
   import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
   import { offlineStore } from '#lib/stores/offline.svelte.ts';
   import { offlineSync, watchOfflineLibrary } from '#lib/stores/offline-sync.svelte.ts';
@@ -78,6 +86,17 @@
     themeSurface.media
       ? 'calc(76px + env(safe-area-inset-top))'
       : 'calc(16px + env(safe-area-inset-top))'
+  );
+
+  // The toaster is not part of the first paint, so it loads once the page is idle. A toast raised
+  // before that waits in svelte-sonner's own list and shows when the toaster mounts. On a phone the
+  // bottom sheets come along, so a menu still opens when the connection has gone by then.
+  let toasterWanted = $state(false);
+  $effect(() =>
+    whenIdle(() => {
+      toasterWanted = true;
+      if (isMobile.current) prefetchViews(loadRowActionSheet, loadAccountSheet);
+    })
   );
 
   // The (app) group is ssr=false and the pages render their content through shared
@@ -473,13 +492,17 @@
      (`--mh-toast-bottom`, app.css): a top toast covered the nav bar's Back, chevrons and More for
      seconds after every Accept or merge. Sonner switches to its own mobile offsets below 600px,
      so the bottom offset is given at both widths. -->
-<Toaster
-  position={toastPosition}
-  richColors
-  closeButton
-  offset={{ top: 'calc(24px + env(safe-area-inset-top))', bottom: 'var(--mh-toast-bottom)' }}
-  mobileOffset={{ top: toastMobileTop, bottom: 'var(--mh-toast-bottom)' }}
-/>
+<LazyOverlay active={toasterWanted} load={loadToaster} onError={() => {}} errorMessage={null}>
+  {#snippet children(Toaster)}
+    <Toaster
+      position={toastPosition}
+      richColors
+      closeButton
+      offset={{ top: 'calc(24px + env(safe-area-inset-top))', bottom: 'var(--mh-toast-bottom)' }}
+      mobileOffset={{ top: toastMobileTop, bottom: 'var(--mh-toast-bottom)' }}
+    />
+  {/snippet}
+</LazyOverlay>
 
 <AppShellV2>
   {#snippet topBanner()}
@@ -513,7 +536,7 @@
 
 <LazyOverlay
   active={commandPalette.open}
-  load={() => import('#lib/components/CommandPalette.svelte')}
+  load={loadCommandPalette}
   onError={() => commandPalette.setOpen(false)}
 />
 <LazyOverlay
@@ -534,7 +557,7 @@
 {#if canRequest}
   <LazyOverlay
     active={addLinkDialog.isOpen}
-    load={() => import('#lib/components/v2/AddFromUrlDialog.svelte')}
+    load={loadAddFromUrlDialog}
     onError={() => addLinkDialog.close()}
   />
 {/if}

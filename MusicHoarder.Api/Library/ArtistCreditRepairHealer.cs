@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -301,7 +300,7 @@ public sealed partial class ArtistCreditRepairHealer(
             .Where(a => a.Provider == provider && a.AttemptedAtUtc <= last.CreatedAtUtc)
             .OrderByDescending(a => a.AttemptedAtUtc)
             .FirstOrDefault();
-        var candidate = attempt is null ? null : TryDeserialize(attempt.MatchedDataJson!);
+        var candidate = attempt is null ? null : ConsensusEvaluator.TryDeserialize(attempt.MatchedDataJson!);
         if (candidate is null || !string.Equals(candidate.MatchedBy, last.Source, StringComparison.Ordinal))
             return;
 
@@ -576,18 +575,6 @@ public sealed partial class ArtistCreditRepairHealer(
         .IgnoreQueryFilters()
         .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic)
         .ExcludingDemoTenant();
-
-    private static EnrichmentProviderResult? TryDeserialize(string json)
-    {
-        try
-        {
-            return JsonSerializer.Deserialize<EnrichmentProviderResult>(json);
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-    }
 
     private sealed record ChangeRow(
         int Id, int SongId, string FieldName, string Source, string? OldValue, string? NewValue,

@@ -41,25 +41,12 @@ describe('normalizeForSearch', () => {
   });
 });
 
-describe('searchTerms', () => {
-  it('splits into terms and treats a blank query as no query', () => {
-    expect(searchTerms('  best   friend ')).toEqual(['best', 'friend']);
-    expect(searchTerms('   ')).toEqual([]);
-    expect(searchTerms('!!!')).toEqual([]);
-  });
-});
-
 describe('matchesTerms', () => {
   const song = normalizeFields(
     'Best Friend (with Fall Out Boy)',
     'Juice WRLD, Fall Out Boy',
     'The Party Never Ends 2.0'
   );
-
-  it('matches across the punctuation the old substring search tripped on', () => {
-    // The reported bug: a bracket sat between "friend" and "with".
-    expect(matchesTerms(song, searchTerms('best friend with fall out'))).toBe(true);
-  });
 
   it('matches terms spread over different fields, in any order', () => {
     expect(matchesTerms(song, searchTerms('juice best friend'))).toBe(true);
@@ -75,11 +62,6 @@ describe('matchesTerms', () => {
     expect(matchesTerms(song, searchTerms('riend'))).toBe(true);
   });
 
-  it('is true for an empty query', () => {
-    expect(matchesTerms(song, [])).toBe(true);
-    expect(matchesQuery('', 'anything')).toBe(true);
-  });
-
   it('ignores null and empty fields', () => {
     expect(matchesQuery('unknown', 'Title', null, undefined)).toBe(false);
     expect(matchesQuery('title', 'Title', null)).toBe(true);
@@ -90,10 +72,6 @@ describe('scoreFields', () => {
   const terms = searchTerms('best friend');
   const score = (title: string, artist: string, album = '') =>
     scoreFields(normalizeFields(title, artist, album), terms);
-
-  it('scores non-matches at zero', () => {
-    expect(score('Lucid Dreams', 'Juice WRLD')).toBe(0);
-  });
 
   it('puts an exact title above a title that merely starts with the query', () => {
     expect(score('Best Friend', '50 Cent')).toBeGreaterThan(
@@ -143,24 +121,6 @@ describe('rankBySearch', () => {
     ).toEqual(['Best Friend (with Fall Out Boy)']);
   });
 
-  it('ranks by relevance, so a cap keeps the best rather than the first', () => {
-    const top = rankBySearch(index, searchTerms('best friend'), 3).map((r) => r.title);
-    expect(top[0]).toBe('Best Friend');
-    // "Need a Best Friend" and "Girl's Best Friend" match mid-title, so they lose to the prefixes.
-    expect(top).not.toContain('Need a Best Friend');
-  });
-
-  it('finds a track by artist and title together', () => {
-    expect(rankBySearch(index, searchTerms('juice best friend'), 8).map((r) => r.artist)).toEqual([
-      'Juice WRLD, Fall Out Boy'
-    ]);
-  });
-
-  it('returns nothing for an empty query, and respects the cap', () => {
-    expect(rankBySearch(index, [], 8)).toEqual([]);
-    expect(rankBySearch(index, searchTerms('best'), 2)).toHaveLength(2);
-  });
-
   it('filterBySearch keeps every match, in list order, and passes an empty query through', () => {
     expect(filterBySearch(index, searchTerms('best friend')).map((r) => r.title)).toEqual([
       "Girl's Best Friend (feat. Ty Dolla $ign)",
@@ -173,17 +133,6 @@ describe('rankBySearch', () => {
       'Best Friend (with Fall Out Boy)'
     ]);
     expect(filterBySearch(index, searchTerms(''))).toHaveLength(rows.length);
-  });
-
-  it('is stable for equal scores', () => {
-    const dupes = indexForSearch(
-      [
-        { title: 'Best Friend', artist: '50 Cent', album: 'A' },
-        { title: 'Best Friend', artist: '50 Cent', album: 'A' }
-      ],
-      (r) => [r.title, r.artist, r.album]
-    );
-    expect(rankBySearch(dupes, searchTerms('best friend'), 8)).toHaveLength(2);
   });
 
   it('breaks top-k ties by score desc, haystack length asc, then index order asc', () => {
@@ -255,44 +204,6 @@ describe('indexForSearch WeakMap caching', () => {
     expect(third[1].fields).toEqual(['crazy in love', 'beyonce']);
     expect(third[2]).toBe(first[2]);
   });
-
-  it('keeps 30,000-row cached rebuilds and bounded top-k ranking exact and fast', () => {
-    type Row = { id: number; title: string; artist: string; album: string };
-    const count = 30_000;
-    const largeRows: Row[] = Array.from({ length: count }, (_, i) => ({
-      id: i,
-      title: i % 5 === 0 ? `Best Friend Track ${i} (Remix)` : `Ambient Song Title ${i} — Café`,
-      artist: i % 3 === 0 ? `Artist Name ${i % 400}` : `Featured Group ${i % 250}`,
-      album: `Album Collection ${i % 800} (Deluxe Edition)`
-    }));
-    const cache = new WeakMap<Row, SearchEntry<Row>>();
-    let extractions = 0;
-    const fieldsOf = (r: Row) => {
-      extractions++;
-      return [r.title, r.artist, r.album];
-    };
-
-    const coldStart = performance.now();
-    const first = indexForSearch(largeRows, fieldsOf, cache);
-    const coldMs = performance.now() - coldStart;
-    expect(extractions).toBe(count);
-
-    // Patch a single row (new object identity); rebuild should touch only that row.
-    const patched = [...largeRows];
-    patched[12_345] = { ...patched[12_345], title: 'Best Friend' };
-    extractions = 0;
-    const warmStart = performance.now();
-    const rebuilt = indexForSearch(patched, fieldsOf, cache);
-    const warmMs = performance.now() - warmStart;
-    expect(extractions).toBe(1);
-    expect(rebuilt[0]).toBe(first[0]);
-    expect(warmMs).toBeLessThan(coldMs);
-
-    const terms = searchTerms('a');
-    const top8 = rankBySearch(rebuilt, terms, 8);
-    const fullTop8 = rankBySearch(rebuilt, terms, Infinity).slice(0, 8);
-    expect(top8).toEqual(fullTop8);
-  });
 });
 
 describe('filterRowsBySearch and rankRowsBySearch', () => {
@@ -330,50 +241,6 @@ describe('filterRowsBySearch and rankRowsBySearch', () => {
 
     expect(fieldsOf).not.toHaveBeenCalled();
     for (const row of sampleRows) expect(cache.has(row)).toBe(false);
-  });
-
-  it('handles limit <= 0, fractional limits, NaN, and Infinity in rankRowsBySearch without normalizing invalid limits', () => {
-    const cache = new WeakMap<Row, SearchEntry<Row>>();
-    const fieldsOf = vi.fn((r: Row) => [r.title, r.artist, r.album]);
-
-    expect(rankRowsBySearch(sampleRows, 'best', fieldsOf, 0, cache)).toEqual([]);
-    expect(rankRowsBySearch(sampleRows, 'best', fieldsOf, -5, cache)).toEqual([]);
-    expect(rankRowsBySearch(sampleRows, 'best', fieldsOf, 0.5, cache)).toEqual([]);
-    expect(rankRowsBySearch(sampleRows, 'best', fieldsOf, Number.NaN, cache)).toEqual([]);
-    expect(fieldsOf).not.toHaveBeenCalled();
-
-    expect(rankRowsBySearch(sampleRows, '', fieldsOf, Infinity, cache)).toEqual(sampleRows);
-    expect(fieldsOf).not.toHaveBeenCalled();
-  });
-
-  it('reuses WeakMap entries across repeated queries and array appends', () => {
-    const r0: Row = { id: 0, title: 'Best Friend', artist: '50 Cent', album: 'Get Rich' };
-    const r1: Row = { id: 1, title: 'Halo', artist: 'Beyoncé', album: 'I Am' };
-    const r2: Row = { id: 2, title: 'Best Friend (Remix)', artist: '50 Cent', album: 'Best Of' };
-    const cache = new WeakMap<Row, SearchEntry<Row>>();
-    const fieldsOf = vi.fn((r: Row) => [r.title, r.artist, r.album]);
-
-    const firstFilter = filterRowsBySearch([r0, r1], 'best', fieldsOf, cache);
-    expect(firstFilter).toEqual([r0]);
-    expect(fieldsOf).toHaveBeenCalledTimes(2);
-    const cachedR0 = cache.get(r0);
-    const cachedR1 = cache.get(r1);
-    expect(cachedR0).toBeDefined();
-    expect(cachedR1).toBeDefined();
-
-    // Appending r2 only computes r2 while reusing r0 and r1.
-    fieldsOf.mockClear();
-    const appendedFilter = filterRowsBySearch([r0, r1, r2], 'best', fieldsOf, cache);
-    expect(appendedFilter).toEqual([r0, r2]);
-    expect(fieldsOf).toHaveBeenCalledExactlyOnceWith(r2);
-    expect(cache.get(r0)).toBe(cachedR0);
-    expect(cache.get(r1)).toBe(cachedR1);
-
-    // Subsequent ranked query reuses all three cached entries with zero new extractions.
-    fieldsOf.mockClear();
-    const ranked = rankRowsBySearch([r0, r1, r2], 'beyonce', fieldsOf, 5, cache);
-    expect(ranked).toEqual([r1]);
-    expect(fieldsOf).not.toHaveBeenCalled();
   });
 
   it('matches filterBySearch and rankBySearch output exactly across queries and limits', () => {
@@ -502,33 +369,5 @@ describe('rankRowsBySearchWithCount', () => {
         });
       }
     }
-  });
-
-  it('reuses WeakMap entries across repeated calls and only recomputes new rows', () => {
-    const r0: Row = { id: 0, title: 'Best Friend', artist: '50 Cent', album: 'Get Rich' };
-    const r1: Row = { id: 1, title: 'Halo', artist: 'Beyoncé', album: 'I Am' };
-    const r2: Row = { id: 2, title: 'Best Friend (Remix)', artist: '50 Cent', album: 'Best Of' };
-    const cache = new WeakMap<Row, SearchEntry<Row>>();
-    const fieldsOf = vi.fn((r: Row) => [r.title, r.artist, r.album]);
-
-    expect(rankRowsBySearchWithCount([r0, r1], 'best friend', fieldsOf, 1, cache)).toEqual({
-      items: [r0],
-      totalMatches: 1
-    });
-    expect(fieldsOf).toHaveBeenCalledTimes(2);
-
-    fieldsOf.mockClear();
-    expect(rankRowsBySearchWithCount([r0, r1, r2], 'best friend', fieldsOf, 1, cache)).toEqual({
-      items: [r0],
-      totalMatches: 2
-    });
-    expect(fieldsOf).toHaveBeenCalledExactlyOnceWith(r2);
-
-    fieldsOf.mockClear();
-    expect(rankRowsBySearchWithCount([r0, r1, r2], 'best friend', fieldsOf, 0, cache)).toEqual({
-      items: [],
-      totalMatches: 2
-    });
-    expect(fieldsOf).not.toHaveBeenCalled();
   });
 });

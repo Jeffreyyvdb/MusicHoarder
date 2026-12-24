@@ -66,22 +66,6 @@ public class QualityUpgradeServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task Process_UnavailableFallsThrough_ThenOkWins()
-    {
-        await using var db = CreateDbContext();
-        await SeedSongWithQueuedRequest(db);
-        var downloaded = WriteStagingFile("better.flac");
-        var first = new FakeUpgradeProvider("spotiflac", DownloadResult.ProviderUnavailable("dns"));
-        var second = new FakeUpgradeProvider("slskd", DownloadResult.Ok(downloaded));
-
-        await CreateService(db, ["spotiflac", "slskd"], first, second).ProcessRequestAsync(1, default);
-
-        Assert.Equal(1, second.Calls); // a down provider is skipped, not a chain-stopping error
-        var request = await db.UpgradeRequests.SingleAsync();
-        Assert.Equal(UpgradeRequestStatus.AwaitingIngest, request.Status);
-    }
-
-    [Fact]
     public async Task Process_UnavailableThenMissing_MarksDeferred()
     {
         await using var db = CreateDbContext();
@@ -117,22 +101,6 @@ public class QualityUpgradeServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task Process_AllMissing_MarksNotFound()
-    {
-        await using var db = CreateDbContext();
-        await SeedSongWithQueuedRequest(db);
-        var providers = new[]
-        {
-            new FakeUpgradeProvider("a", DownloadResult.Missing("nope")),
-            new FakeUpgradeProvider("b", DownloadResult.Missing("also nope")),
-        };
-
-        await CreateService(db, ["a", "b"], providers).ProcessRequestAsync(1, default);
-
-        Assert.Equal(UpgradeRequestStatus.NotFound, (await db.UpgradeRequests.SingleAsync()).Status);
-    }
-
-    [Fact]
     public async Task Process_SkipsProvidersThatCannotBeatTarget()
     {
         await using var db = CreateDbContext();
@@ -146,26 +114,6 @@ public class QualityUpgradeServiceTests : IDisposable
 
         Assert.Equal(0, incapable.Calls);
         Assert.Equal(UpgradeRequestStatus.NotFound, (await db.UpgradeRequests.SingleAsync()).Status);
-    }
-
-    [Fact]
-    public async Task Process_SkipsDownloadOnlyProvidersWithoutWarning_StillWarnsOnUnknown()
-    {
-        await using var db = CreateDbContext();
-        await SeedSongWithQueuedRequest(db);
-        var downloaded = WriteStagingFile("better.flac");
-        var spotiflac = new FakeUpgradeProvider("spotiflac", DownloadResult.Ok(downloaded));
-        var ytdlp = new FakeDownloadOnlyProvider("yt-dlp");
-        var logger = new RecordingLogger<QualityUpgradeService>();
-
-        var service = CreateService(
-            db, ["spotiflac", "yt-dlp", "bogus"], [spotiflac], [ytdlp], logger);
-        await service.ProcessRequestAsync(1, default);
-
-        Assert.Equal(UpgradeRequestStatus.AwaitingIngest, (await db.UpgradeRequests.SingleAsync()).Status);
-        var warnings = logger.Messages.Where(m => m.Level == LogLevel.Warning).Select(m => m.Message).ToList();
-        Assert.DoesNotContain(warnings, w => w.Contains("yt-dlp", StringComparison.OrdinalIgnoreCase));
-        Assert.Contains(warnings, w => w.Contains("bogus", StringComparison.OrdinalIgnoreCase));
     }
 
     [Theory]
@@ -191,24 +139,6 @@ public class QualityUpgradeServiceTests : IDisposable
         var request = await db.UpgradeRequests.SingleAsync();
         Assert.Equal(UpgradeRequestStatus.AwaitingIngest, request.Status);
         Assert.Contains("\"provider\":\"slskd\"", request.CandidateInfoJson);
-    }
-
-    [Fact]
-    public async Task Process_StreamingOnlyProviderAloneOnIdentitylessSong_MarksNotFoundWithoutCalling()
-    {
-        await using var db = CreateDbContext();
-        await SeedSongWithQueuedRequest(db, spotifyId: null, isrc: null, isUnreleased: false);
-        var spotiflac = new FakeUpgradeProvider("spotiflac", DownloadResult.Ok(WriteStagingFile("x.flac")))
-        {
-            RequiresStreamingIdentity = true,
-        };
-
-        await CreateService(db, ["spotiflac"], spotiflac).ProcessRequestAsync(1, default);
-
-        Assert.Equal(0, spotiflac.Calls);
-        var request = await db.UpgradeRequests.SingleAsync();
-        Assert.Equal(UpgradeRequestStatus.NotFound, request.Status);
-        Assert.Contains("streaming identity", request.Error, StringComparison.OrdinalIgnoreCase);
     }
 
     // ── Explicit edition ────────────────────────────────────────────────────

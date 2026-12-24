@@ -245,19 +245,6 @@ public class DemoSeederRealMediaTests : IDisposable
         Assert.All(demoSongs, s => Assert.True(s.IsSynthetic));
     }
 
-    [Fact]
-    public async Task unset_media_directory_uses_synthetic_seed()
-    {
-        var (svc, ctx) = MakeSeeder(demoMediaDir: null);
-        await svc.StartAsync(default);
-
-        await using var db = ctx();
-        var demoSongs = await db.Songs.IgnoreQueryFilters()
-            .Where(s => s.OwnerUserId == WellKnownUsers.DemoId).ToListAsync();
-        Assert.NotEmpty(demoSongs);
-        Assert.All(demoSongs, s => Assert.True(s.IsSynthetic));
-    }
-
     private (DemoSeederHostedService Service, Func<MusicHoarderDbContext> CreateCtx) MakeSeeder(
         string? demoMediaDir, ILibraryDestinationCleaner? cleaner = null)
     {

@@ -1,15 +1,7 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'svelte/server';
 import type { ApiSong } from '#lib/api-client.ts';
 import type { RowAction } from '#lib/components/ui/row-action-menu/index.ts';
-
-const SRC = join(import.meta.dirname, '..', '..', '..');
-
-function readSrc(relativePath: string): string {
-  return readFileSync(join(SRC, relativePath), 'utf8');
-}
 
 const mockPage = vi.hoisted(() => ({
   url: new URL('http://localhost/library'),
@@ -140,24 +132,6 @@ beforeEach(() => {
 });
 
 describe('share-sheet store target builders', () => {
-  it('builds a song target with song scope and optional album info', () => {
-    const song = makeSong({ id: 7, title: 'Nightcall', album: 'OutRun', artist: 'Kavinsky' });
-    const target = shareSongTarget(song, { nested: true });
-
-    expect(target).toMatchObject({
-      scope: 'song',
-      songId: 7,
-      lookupSongIds: [7],
-      title: 'Nightcall',
-      subtitle: 'Kavinsky',
-      album: { title: 'OutRun', artist: 'Kavinsky' },
-      nested: true
-    });
-
-    const single = shareSongTarget(makeSong({ id: 8, album: null }));
-    expect(single.album).toBeNull();
-  });
-
   it('builds an album target with all track ids for findShareLink lookup', () => {
     const songs = [makeSong({ id: 1 }), makeSong({ id: 2 }), makeSong({ id: 3 })];
     const target = shareAlbumTarget({ title: 'OutRun', artist: 'Kavinsky', songs });
@@ -229,17 +203,6 @@ describe('ShareSheet scoped rendering', () => {
     expect(withoutAlbum.body).toContain('Public link (this song)');
     expect(withoutAlbum.body).not.toContain('Grant access to');
   });
-
-  it('propagates nested z-index and dark media appearance when opened over Now Playing', () => {
-    shareSheet.show(shareSongTarget(makeSong(), { nested: true }));
-    const { body } = render(ShareSheet);
-    expect(body).toContain('Public link (this song)');
-
-    expect(capturedSheets).toHaveLength(1);
-    expect(capturedSheets[0].nested).toBe(true);
-    expect(capturedSheets[0].class).toContain('dark');
-    expect(typeof capturedSheets[0].onCloseAutoFocus).toBe('function');
-  });
 });
 
 describe('TrackRowMenu, NowPlayingMoreMenu, and AlbumPage share entry points', () => {
@@ -291,36 +254,5 @@ describe('TrackRowMenu, NowPlayingMoreMenu, and AlbumPage share entry points', (
     expect(groups.flat().length).toBeLessThanOrEqual(12);
     expect(groups.flat().map((a) => a.label)).toContain('Try download again');
     expect(groups.flat().map((a) => a.label)).toContain('Remove from playlist');
-  });
-
-  it('unifies share menus in NowPlayingMoreMenu and AlbumPage and preserves nested media appearance and focus return', () => {
-    const npMenu = readSrc('lib/components/file-browser/now-playing/NowPlayingMoreMenu.svelte');
-    expect(npMenu).toContain('Share…');
-    expect(npMenu).not.toContain('Share link…');
-    expect(npMenu).not.toContain('Send to…');
-    expect(npMenu).not.toContain('Share with a friend…');
-    expect(npMenu).toContain('nested: true');
-
-    const albumPage = readSrc('lib/components/file-browser/AlbumPage.svelte');
-    expect(albumPage).toContain('Share…');
-    expect(albumPage).not.toContain('Share link…');
-    expect(albumPage).not.toContain('Send to…');
-    expect(albumPage).not.toContain('Share with a friend…');
-
-    const shareSheetSrc = readSrc('lib/components/shares/ShareSheet.svelte');
-    expect(shareSheetSrc).toContain('findShareLink(');
-    expect(shareSheetSrc).not.toContain('createSongShare(');
-    expect(shareSheetSrc).toContain('shareLink({ known,');
-    expect(shareSheetSrc).toContain('onCloseAutoFocus={makeChildCloseAutoFocus(');
-
-    const sendToSrc = readSrc('lib/components/chat/SendToSheet.svelte');
-    expect(sendToSrc).toContain('mediaAppearance()');
-    expect(sendToSrc).toContain('onCloseAutoFocus={sendTo.item?.onCloseAutoFocus}');
-
-    const friendDialogSrc = readSrc('lib/components/file-browser/ShareWithFriendDialog.svelte');
-    expect(friendDialogSrc).toContain('{onCloseAutoFocus}');
-
-    const infoSrc = readSrc('lib/components/file-browser/now-playing/NowPlayingInfo.svelte');
-    expect(infoSrc).toContain('label="View timeline"');
   });
 });

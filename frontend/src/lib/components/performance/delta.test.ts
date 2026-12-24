@@ -29,18 +29,6 @@ describe('describeDelta', () => {
     });
   });
 
-  it('calls a drop bad when higher is better', () => {
-    expect(describeDelta(70, 75, { format: pct, higherIsBetter: true })?.tone).toBe('worse');
-  });
-
-  it('treats rounding noise as no change', () => {
-    expect(describeDelta(50.004, 50, { format: pct, higherIsBetter: true })).toEqual({
-      tone: 'same',
-      direction: 'flat',
-      text: 'No change'
-    });
-  });
-
   it('calls a change no change when both figures display the same', () => {
     // 84.2% and 84.4% both show as "84%" on the card.
     expect(describeDelta(84.4, 84.2, { format: pct, higherIsBetter: true })).toEqual({

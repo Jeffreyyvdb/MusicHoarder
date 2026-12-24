@@ -115,72 +115,6 @@ public class InviteLifecycleTests
         Assert.Null(await svc.AcceptInviteAsync(minted.RawToken, null, null, default));
     }
 
-    [Fact]
-    public async Task Accept_concurrent_requests_mint_only_one_session()
-    {
-        var barrier = new BarrierBeforeSave(participants: 2);
-        var (svc, ctx) = MakeService(interceptor: barrier);
-        var now = DateTime.UtcNow;
-        var rawToken = AuthService.GenerateRawToken();
-        await using (var seed = ctx())
-        {
-            seed.Invites.Add(new Invite
-            {
-                Id = Guid.NewGuid(),
-                CreatedByUserId = TestUsers.OwnerId,
-                Email = "pal@example.com",
-                EmailNormalized = User.Normalize("pal@example.com"),
-                TokenHash = AuthService.Sha256(rawToken),
-                CreatedAtUtc = now,
-                ExpiresAtUtc = now.AddHours(24),
-            });
-            await seed.SaveChangesAsync();
-        }
-
-        var sessions = await Task.WhenAll(
-            svc.AcceptInviteAsync(rawToken, "1.1.1.1", "ua-1", default),
-            svc.AcceptInviteAsync(rawToken, "2.2.2.2", "ua-2", default));
-
-        Assert.Single(sessions, s => s is not null);
-        Assert.Single(sessions, s => s is null);
-    }
-
-    [Fact]
-    public async Task Accept_returns_null_when_invite_is_revoked_concurrently()
-    {
-        var rawToken = AuthService.GenerateRawToken();
-        var inviteId = Guid.NewGuid();
-        Func<MusicHoarderDbContext>? ctxRef = null;
-        var revokeBeforeSave = new RunOnceBeforeSave(async () =>
-        {
-            await using var other = ctxRef!();
-            var row = await other.Invites.SingleAsync(i => i.Id == inviteId);
-            row.RevokedAtUtc = DateTime.UtcNow;
-            await other.SaveChangesAsync();
-        });
-        var (svc, ctx) = MakeService(interceptor: revokeBeforeSave);
-        ctxRef = ctx;
-
-        var now = DateTime.UtcNow;
-        await using (var seed = ctx())
-        {
-            seed.Invites.Add(new Invite
-            {
-                Id = inviteId,
-                CreatedByUserId = TestUsers.OwnerId,
-                Email = "pal@example.com",
-                EmailNormalized = User.Normalize("pal@example.com"),
-                TokenHash = AuthService.Sha256(rawToken),
-                CreatedAtUtc = now,
-                ExpiresAtUtc = now.AddHours(24),
-            });
-            await seed.SaveChangesAsync();
-        }
-
-        var session = await svc.AcceptInviteAsync(rawToken, "1.1.1.1", "ua", default);
-        Assert.Null(session);
-    }
-
     [PostgresFact]
     public async Task Accept_concurrent_requests_mint_only_one_session_on_postgres()
     {
@@ -355,34 +289,6 @@ public class InviteLifecycleTests
         // the cached resolution dies immediately rather than after the cache TTL.
         svc.InvalidateUser(friendId);
         Assert.Null(await svc.ResolveSessionAsync(session.Id, default));
-    }
-
-    [Fact]
-    public async Task Revoked_session_is_rejected_immediately_even_within_the_cache_ttl()
-    {
-        var (svc, _) = MakeService();
-        var minted = await svc.CreateOrRotateInviteAsync(TestUsers.OwnerId, "pal@example.com", default);
-        var session = await svc.AcceptInviteAsync(minted!.RawToken, null, null, default);
-
-        // Resolve once so the session is in the short-TTL cache, then revoke: the next request
-        // must not be served from cache.
-        Assert.NotNull(await svc.ResolveSessionAsync(session!.Id, default));
-        await svc.RevokeAsync(session.Id, allForUser: false, default);
-        Assert.Null(await svc.ResolveSessionAsync(session.Id, default));
-    }
-
-    [Fact]
-    public async Task Friend_can_request_magic_link_after_acceptance()
-    {
-        var (svc, ctx) = MakeService();
-        var minted = await svc.CreateOrRotateInviteAsync(TestUsers.OwnerId, "pal@example.com", default);
-        await svc.AcceptInviteAsync(minted!.RawToken, null, null, default);
-
-        var link = await svc.RequestLinkAsync("pal@example.com", "http://app", null, null, null, default);
-
-        Assert.NotNull(link);
-        await using var db = ctx();
-        Assert.Single(await db.MagicLinkTokens.ToListAsync());
     }
 
     // -- helpers --

@@ -80,44 +80,44 @@ public static class ChatEndpoints
     }
 
     internal static async Task<IResult> ListPeople(ICurrentUserAccessor accessor, ChatService chat, CancellationToken ct) =>
-        accessor.User is { } me ? Results.Ok(await chat.ListPeopleAsync(me, ct)) : Unauthenticated();
+        accessor.User is { } me ? Results.Ok(await chat.ListPeopleAsync(me, ct)) : EndpointResults.Unauthenticated();
 
     internal static async Task<IResult> ListConversations(ICurrentUserAccessor accessor, ChatService chat, CancellationToken ct) =>
-        accessor.User is { } me ? Results.Ok(await chat.ListConversationsAsync(me, ct)) : Unauthenticated();
+        accessor.User is { } me ? Results.Ok(await chat.ListConversationsAsync(me, ct)) : EndpointResults.Unauthenticated();
 
     internal static async Task<IResult> StartConversation(
         StartConversationRequest body, ICurrentUserAccessor accessor, ChatService chat, CancellationToken ct) =>
-        accessor.User is { } me ? ToResult(await chat.StartAsync(me, body.UserId, ct)) : Unauthenticated();
+        accessor.User is { } me ? ToResult(await chat.StartAsync(me, body.UserId, ct)) : EndpointResults.Unauthenticated();
 
     internal static async Task<IResult> GetConversation(Guid id, ICurrentUserAccessor accessor, ChatService chat, CancellationToken ct)
     {
-        if (accessor.User is not { } me) return Unauthenticated();
+        if (accessor.User is not { } me) return EndpointResults.Unauthenticated();
         var conversation = await chat.GetConversationAsync(me, id, ct);
         return conversation is null ? ErrorResult(ChatError.NotFound()) : Results.Ok(conversation);
     }
 
     internal static async Task<IResult> ListMessages(
         Guid id, long? before, long? after, int? limit, ICurrentUserAccessor accessor, ChatService chat, CancellationToken ct) =>
-        accessor.User is { } me ? ToResult(await chat.ListMessagesAsync(me, id, before, after, limit, ct)) : Unauthenticated();
+        accessor.User is { } me ? ToResult(await chat.ListMessagesAsync(me, id, before, after, limit, ct)) : EndpointResults.Unauthenticated();
 
     internal static async Task<IResult> SendMessage(
         Guid id, SendChatMessageRequest body, ICurrentUserAccessor accessor, ChatService chat, CancellationToken ct) =>
-        accessor.User is { } me ? ToResult(await chat.SendAsync(me, id, body, ct)) : Unauthenticated();
+        accessor.User is { } me ? ToResult(await chat.SendAsync(me, id, body, ct)) : EndpointResults.Unauthenticated();
 
     internal static async Task<IResult> MarkRead(Guid id, ICurrentUserAccessor accessor, ChatService chat, CancellationToken ct) =>
-        accessor.User is { } me ? ToResult(await chat.MarkReadAsync(me, id, ct)) : Unauthenticated();
+        accessor.User is { } me ? ToResult(await chat.MarkReadAsync(me, id, ct)) : EndpointResults.Unauthenticated();
 
     internal static async Task<IResult> SendToPeople(
         SendToPeopleRequest body, ICurrentUserAccessor accessor, ChatService chat, CancellationToken ct) =>
-        accessor.User is { } me ? ToResult(await chat.SendToPeopleAsync(me, body, ct)) : Unauthenticated();
+        accessor.User is { } me ? ToResult(await chat.SendToPeopleAsync(me, body, ct)) : EndpointResults.Unauthenticated();
 
     internal static async Task<IResult> GetUnread(ICurrentUserAccessor accessor, ChatService chat, CancellationToken ct) =>
-        accessor.User is { } me ? Results.Ok(await chat.GetUnreadAsync(me, ct)) : Unauthenticated();
+        accessor.User is { } me ? Results.Ok(await chat.GetUnreadAsync(me, ct)) : EndpointResults.Unauthenticated();
 
     internal static async Task<IResult> GetShareContext(
         string token, ICurrentUserAccessor accessor, ChatService chat, CancellationToken ct)
     {
-        if (accessor.User is not { } me) return Unauthenticated();
+        if (accessor.User is not { } me) return EndpointResults.Unauthenticated();
         var context = await chat.GetShareContextAsync(me, token, ct);
         return context is null ? ErrorResult(ChatError.NotFound("Conversation")) : Results.Ok(context);
     }
@@ -130,10 +130,10 @@ public static class ChatEndpoints
         IHostApplicationLifetime lifetime,
         ILoggerFactory loggerFactory)
     {
-        if (accessor.User is not { } me) return Unauthenticated();
+        if (accessor.User is not { } me) return EndpointResults.Unauthenticated();
 
         var logger = loggerFactory.CreateLogger("MusicHoarder.Api.Endpoints.ChatEndpoints");
-        if (PlaybackEndpoints.SessionCheck(http, auth, me.Id, logger) is not { } stillSignedIn) return Unauthenticated();
+        if (PlaybackEndpoints.SessionCheck(http, auth, me.Id, logger) is not { } stillSignedIn) return EndpointResults.Unauthenticated();
 
         http.Response.Headers.Append("X-Accel-Buffering", "no");
         return TypedResults.ServerSentEvents(StreamEventsAsync(
@@ -204,7 +204,4 @@ public static class ChatEndpoints
 
     private static IResult ErrorResult(ChatError error) =>
         Results.Json(new { error = error.Code, message = error.Message }, statusCode: error.StatusCode);
-
-    private static IResult Unauthenticated() =>
-        Results.Json(new { error = "unauthenticated" }, statusCode: StatusCodes.Status401Unauthorized);
 }

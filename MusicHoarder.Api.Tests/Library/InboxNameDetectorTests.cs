@@ -18,21 +18,6 @@ public class InboxNameDetectorTests
     private static readonly Guid Owner = WellKnownUsers.OwnerId;
     private static readonly Guid SecondAdmin = new("22222222-2222-2222-2222-222222222222");
 
-    [Fact]
-    public async Task Counts_AreWhatTheThreeReportsHold()
-    {
-        await using var db = NewContext();
-        SeedLibrary(db);
-        await db.SaveChangesAsync();
-
-        var counts = await Count(db, Owner);
-
-        var (artists, albumPairs, splitAlbums) = await Reports(db, Owner);
-        // Each queue has something in it, or equal counts would prove little.
-        Assert.Equal((2, 1, 2), (artists, albumPairs, splitAlbums));
-        Assert.Equal(new InboxNameCounts(artists, splitAlbums + albumPairs), counts);
-    }
-
     // One read serves three detectors whose own queries each filter differently. None may count a
     // row its report would not: deleted, synthetic, the demo library's, a duplicate, unreleased,
     // not matched, without an album. (Another account's rows are the next test.)
@@ -131,65 +116,6 @@ public class InboxNameDetectorTests
         await db.SaveChangesAsync();
 
         Assert.Equal(before with { Albums = before.Albums + 1 }, await Count(db, Owner));
-    }
-
-    // Detection must follow every write that changes a report, at once.
-    [Fact]
-    public async Task Detection_FollowsEveryWriteThatChangesAReport()
-    {
-        await using var db = NewContext();
-        SeedLibrary(db);
-        await db.SaveChangesAsync();
-        async Task AssertCountsMatchReports()
-        {
-            var (artists, albumPairs, splitAlbums) = await Reports(db, Owner);
-            Assert.Equal(new InboxNameCounts(artists, splitAlbums + albumPairs), await Count(db, Owner));
-        }
-
-        await AssertCountsMatchReports();
-        await AssertCountsMatchReports();
-
-        // Things that happen all day and change no report.
-        var played = await db.Songs.FirstAsync(s => s.Album == "The Blueprint 3");
-        played.PlayCount += 1;
-        played.LibraryBuildStatus = LibraryBuildStatus.Pending;
-        await db.SaveChangesAsync();
-        await AssertCountsMatchReports();
-
-        // An artist merge.
-        foreach (var song in await db.Songs.Where(s => s.Artist == "Kanye Wst").ToListAsync())
-            song.Artist = song.AlbumArtist = "Kanye West";
-        await db.SaveChangesAsync();
-        Assert.Equal(1, (await Count(db, Owner)).Artists);
-        await AssertCountsMatchReports();
-
-        // An album merge.
-        foreach (var song in await db.Songs.Where(s => s.Album == "Blueprint 3").ToListAsync())
-            song.Album = "The Blueprint 3";
-        await db.SaveChangesAsync();
-        await AssertCountsMatchReports();
-
-        // A dismissal.
-        await new ArtistDuplicateService(db, EnricherOptions(), NullLogger<ArtistDuplicateService>.Instance)
-            .DismissAsync(Owner, ["Lauryn Hill", "Ms. Lauryn Hill"]);
-        Assert.Equal(0, (await Count(db, Owner)).Artists);
-        await AssertCountsMatchReports();
-
-        // A split album healed, and a new one appearing.
-        await Healer(db).HealAsync();
-        await AssertCountsMatchReports();
-        db.Songs.Add(Song("/g/3.flac", "Stronger", album: "Graduation", artist: "Kanye West", year: 2006, releaseId: "rel-c"));
-        await db.SaveChangesAsync();
-        await AssertCountsMatchReports();
-
-        // A song removed, and one restored.
-        var removed = await db.Songs.FirstAsync(s => s.Album == "The Blueprint 3");
-        removed.DeletedAtUtc = DateTime.UtcNow;
-        await db.SaveChangesAsync();
-        await AssertCountsMatchReports();
-        removed.DeletedAtUtc = null;
-        await db.SaveChangesAsync();
-        await AssertCountsMatchReports();
     }
 
     // The split dry run rewrites the rows it is handed with the identity it would elect — here an

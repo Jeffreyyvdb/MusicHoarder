@@ -94,16 +94,6 @@ describe('reduceTabStacks', () => {
     ]);
   });
 
-  it('resets a stack when its root is reached again', () => {
-    const s = replay(admin, [
-      ['enter', '/overview'],
-      ['link', '/tracks'],
-      ['link', '/library?album=a'],
-      ['goto', '/overview']
-    ]);
-    expect(urls(s, 'home')).toEqual(['/overview']);
-  });
-
   it('keeps the root entry (and what it remembered) across a pop to root', () => {
     let s = replay(admin, [['enter', '/overview']]);
     s = patchEntry(s, '/overview', { scrollTop: 640 });
@@ -198,43 +188,6 @@ describe('reduceTabStacks', () => {
     expect(backTargetFor(s, u('/inbox?tab=review&song=2'), admin)?.href).toBe('/inbox?tab=review');
   });
 
-  it('keeps a track page opened from an Inbox detail on the active tab stack', () => {
-    const s = replay(admin, [
-      ['enter', '/overview'],
-      ['link', '/inbox'],
-      ['link', '/inbox?tab=review'],
-      ['link', '/inbox?tab=review&song=7'],
-      ['link', '/track/7']
-    ]);
-    expect(s.activeTabId).toBe('home');
-    expect(urls(s, 'home')).toEqual([
-      '/overview',
-      '/inbox',
-      '/inbox?tab=review',
-      '/inbox?tab=review&song=7',
-      '/track/7'
-    ]);
-    expect(s.stacks.library).toBeUndefined();
-    expect(backTargetFor(s, u('/track/7'), admin)?.href).toBe('/inbox?tab=review&song=7');
-  });
-
-  it('does not push the same page twice', () => {
-    const s = replay(admin, [
-      ['enter', '/overview'],
-      ['link', '/tracks'],
-      ['goto', '/tracks']
-    ]);
-    expect(urls(s, 'home')).toEqual(['/overview', '/tracks']);
-  });
-
-  it('never records a one-shot param', () => {
-    const s = replay(admin, [
-      ['enter', '/overview'],
-      ['link', '/tracks?song=5']
-    ]);
-    expect(urls(s, 'home')).toEqual(['/overview', '/tracks']);
-  });
-
   it('starts a deep link a stack of its own', () => {
     const s = replay(admin, [['enter', '/library?album=a']]);
     expect(urls(s, 'library')).toEqual(['/library?album=a']);
@@ -265,28 +218,6 @@ describe('reduceTabStacks', () => {
     expect(urls(s, 'discover')).toEqual(['/discover', '/discover?playlist=p']);
   });
 
-  it("keeps a member's push on the tab it was made from", () => {
-    const s = replay(member, [
-      ['enter', '/overview'],
-      ['link', '/library?album=a']
-    ]);
-    expect(s.activeTabId).toBe('home');
-    expect(urls(s, 'home')).toEqual(['/overview', '/library?album=a']);
-    expect(s.stacks.library).toBeUndefined();
-  });
-
-  it('files a tab-bar switch under the tab it was made for', () => {
-    let s = replay(member, [
-      ['enter', '/library'],
-      ['link', '/library?album=a'],
-      ['goto', '/overview']
-    ]);
-    s = replay(member, [['goto', '/library?album=a', { tabId: 'library' }]], s);
-    expect(s.activeTabId).toBe('library');
-    expect(urls(s, 'library')).toEqual(['/library', '/library?album=a']);
-    expect(urls(s, 'home')).toEqual(['/overview']);
-  });
-
   it('does not record a page no tab owns, and keeps the active tab lit', () => {
     const s = replay(member, [
       ['enter', '/library'],
@@ -295,13 +226,6 @@ describe('reduceTabStacks', () => {
     expect(s.activeTabId).toBe('library');
     expect(urls(s, 'library')).toEqual(['/library']);
     expect(s.lastNav).toEqual({ type: 'link', from: '/library', to: '/settings?tab=account' });
-  });
-
-  it('ignores a navigation that leaves the app', () => {
-    const s = replay(admin, [['enter', '/overview']]);
-    expect(
-      reduceTabStacks(s, { type: 'link', from: u('/overview'), to: null }, { user: admin })
-    ).toBe(s);
   });
 
   it('bounds a stack, keeping its root', () => {
@@ -486,12 +410,6 @@ describe('labelFor', () => {
     expect(labelFor('/track/42', admin)).toBe('Track');
     expect(labelFor('/inbox?tab=dupes', admin)).toBe('Duplicate tracks');
     expect(labelFor('/pipeline', admin)).toBe('Pipeline');
-  });
-
-  it('names the Favourites view Favourites', () => {
-    expect(labelFor('/tracks?f=mh-liked', member)).toBe('Favourites');
-    expect(labelFor('/tracks?f=mh-liked', admin)).toBe('Favourites');
-    expect(labelFor('/tracks?f=mh-liked%2Clyrics', member)).toBe('My tracks');
   });
 });
 

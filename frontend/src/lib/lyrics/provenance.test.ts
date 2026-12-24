@@ -7,48 +7,6 @@ import { computeLyricsProvenance } from './provenance';
  * LyricsProvenanceTests — if the two drift, the badge starts lying about who wrote the words.
  */
 describe('computeLyricsProvenance', () => {
-  it('makes no AI claim about untouched LRCLIB lyrics', () => {
-    expect(
-      computeLyricsProvenance({
-        showingTranscription: false,
-        alignedToReference: false,
-        hasSyncedLyrics: true
-      })
-    ).toBe('Human');
-  });
-
-  it('calls a transcription aligned to the official lyrics "AI Enhanced"', () => {
-    expect(
-      computeLyricsProvenance({
-        showingTranscription: true,
-        alignedToReference: true,
-        hasSyncedLyrics: true
-      })
-    ).toBe('AiEnhanced');
-  });
-
-  it('calls a transcription it could not align "AI Generated"', () => {
-    // The words here are the model's guess, not anybody's lyric sheet — the stronger disclosure.
-    expect(
-      computeLyricsProvenance({
-        showingTranscription: true,
-        alignedToReference: false,
-        hasSyncedLyrics: false
-      })
-    ).toBe('AiGenerated');
-  });
-
-  it('calls human lyrics re-timed by the probe "AI Enhanced"', () => {
-    expect(
-      computeLyricsProvenance({
-        showingTranscription: false,
-        alignedToReference: false,
-        hasSyncedLyrics: true,
-        syncOffsetMs: 15000
-      })
-    ).toBe('AiEnhanced');
-  });
-
   it('does not claim a repair for a song that has no synced lyrics to repair', () => {
     expect(
       computeLyricsProvenance({

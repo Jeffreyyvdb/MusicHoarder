@@ -209,10 +209,6 @@ public class WishlistEndpointsTests
 
     private sealed class ThrowingWishlistService(Func<Exception> exceptionFactory) : IWishlistService
     {
-        public Task<WishlistSyncResult> AddSourceAsync(
-            Guid ownerId, WishlistSourceType type, string? playlistId, bool autoSync, CancellationToken ct) =>
-            throw exceptionFactory();
-
         public Task<WishlistSource> CreateOrUpdateSourceAsync(
             Guid ownerId, WishlistSourceType type, string? playlistId, bool autoSync, CancellationToken ct) =>
             throw exceptionFactory();

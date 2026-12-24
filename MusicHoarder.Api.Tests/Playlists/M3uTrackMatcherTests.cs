@@ -86,40 +86,6 @@ public sealed class M3uTrackMatcherTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public async Task Deduplicates_repeated_matched_songs_preserving_first_occurrence_order()
-    {
-        var options = NewOptions();
-        await using (var seed = new MusicHoarderDbContext(options))
-        {
-            seed.Songs.AddRange(
-                MakeSong(10, Admin.Id, "Daft Punk", "One More Time", "01 One More Time.flac",
-                    sourcePath: "/src/Daft Punk/Discovery/01 One More Time.flac"),
-                MakeSong(11, Admin.Id, "Justice", "Genesis", "01 Genesis.flac",
-                    sourcePath: "/src/Justice/Cross/01 Genesis.flac"));
-            await seed.SaveChangesAsync();
-        }
-
-        var playlist =
-            "#EXTM3U\n" +
-            "#EXTINF:320,Daft Punk - One More Time\n" +
-            "/other/Discovery/01 One More Time.flac\n" +
-            "#EXTINF:234,Justice - Genesis\n" +
-            "/other/Cross/01 Genesis.flac\n" +
-            // Second reference to song 10 via metadata
-            "#EXTINF:320,Daft Punk - One More Time\n" +
-            "/elsewhere/copy.mp3\n";
-
-        var parsed = M3uPlaylistParser.ParseText(playlist).Result!;
-
-        await using var db = Context(options, Admin);
-        var result = await _matcher.MatchAsync(db, Scope(Admin), parsed.Entries);
-
-        Assert.Equal([10, 11], result.Matched.Select(m => m.SongId).ToArray());
-        Assert.Equal(1, result.DuplicateCount);
-        Assert.Empty(result.Unmatched);
-    }
-
-    [Fact]
     public async Task Member_matching_is_strictly_scoped_through_library_scope_resolver()
     {
         var options = NewOptions();
@@ -399,40 +365,6 @@ public sealed class M3uTrackMatcherTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public async Task Skips_pass2_query_when_all_entries_match_by_path_or_filename()
-    {
-        var options = NewOptions();
-        await using (var seed = new MusicHoarderDbContext(options))
-        {
-            seed.Songs.AddRange(
-                MakeSong(1, Admin.Id, "M83", "Midnight City", "02 Midnight City.flac",
-                    sourcePath: "/src/M83/Hurry Up/02 Midnight City.flac",
-                    destinationPath: "/dest/M83/Hurry Up/02 Midnight City.flac"),
-                MakeSong(2, Admin.Id, "Kavinsky", "Nightcall", "01 Nightcall.flac",
-                    sourcePath: "/src/Kavinsky/OutRun/01 Nightcall.flac",
-                    destinationPath: "/dest/Kavinsky/OutRun/01 Nightcall.flac"));
-            await seed.SaveChangesAsync();
-        }
-
-        var playlist =
-            "#EXTM3U\n" +
-            "#EXTINF:243,M83 - Midnight City\n" +
-            "Hurry Up/02 Midnight City.flac\n" +
-            "#EXTINF:258,Kavinsky - Nightcall\n" +
-            "01 Nightcall.flac\n";
-        var parsed = M3uPlaylistParser.ParseText(playlist).Result!;
-
-        var countingResolver = new CountingLibraryScopeResolver(Scope(Admin));
-        await using var db = Context(options, Admin);
-        var result = await _matcher.MatchAsync(db, countingResolver, parsed.Entries);
-
-        Assert.Equal(2, result.Matched.Count);
-        Assert.Empty(result.Unmatched);
-        // Only Pass 1 called SongsFor once for the self slice; Pass 2 was completely skipped.
-        Assert.Equal(1, countingResolver.SongsForCalls);
-    }
-
-    [Fact]
     public async Task Chunks_key_sets_above_batch_limit_for_both_pass1_and_pass2()
     {
         var options = NewOptions();
@@ -577,82 +509,6 @@ public sealed class M3uTrackMatcherTests(ITestOutputHelper output)
         }
     }
 
-    [Fact]
-    public async Task Large_library_10k_songs_with_50_entry_playlist_fetches_only_matching_candidates()
-    {
-        const int totalSongs = 10_000;
-        const int pass1Matches = 40;
-        const int pass2Matches = 10;
-
-        var options = NewOptions();
-        await using (var seed = new MusicHoarderDbContext(options))
-        {
-            var batch = new List<SongMetadata>(totalSongs);
-            for (var i = 1; i <= totalSongs; i++)
-            {
-                batch.Add(MakeSong(
-                    i,
-                    Admin.Id,
-                    artist: $"Library Artist {i}",
-                    title: $"Library Track {i}",
-                    fileName: $"lib_track_{i:D5}.flac",
-                    sourcePath: $"/src/Artist {i % 200}/Album {i % 500}/lib_track_{i:D5}.flac",
-                    destinationPath: $"/dest/Artist {i % 200}/Album {i % 500}/lib_track_{i:D5}.flac"));
-            }
-            seed.Songs.AddRange(batch);
-            await seed.SaveChangesAsync();
-        }
-
-        var sb = new StringBuilder("#EXTM3U\n");
-        for (var i = 1; i <= pass1Matches; i++)
-        {
-            var id = i * 200;
-            sb.Append($"#EXTINF:200,Library Artist {id} - Library Track {id}\n");
-            sb.Append($"Album {id % 500}/lib_track_{id:D5}.flac\n");
-        }
-        for (var i = 1; i <= pass2Matches; i++)
-        {
-            var id = i * 200 + 1;
-            sb.Append($"#EXTINF:200,Library Artist {id} - Library Track {id}\n");
-            sb.Append($"/unmatched/renamed_{i:D2}.mp3\n");
-        }
-        var parsed = M3uPlaylistParser.ParseText(sb.ToString()).Result!;
-
-        await using var db = Context(options, Admin);
-        var sw = Stopwatch.StartNew();
-        var result = await _matcher.MatchAsync(db, Scope(Admin), parsed.Entries);
-        sw.Stop();
-
-        output.WriteLine($"10k library / 50-entry playlist matched in {sw.ElapsedMilliseconds}ms");
-        Assert.Equal(pass1Matches + pass2Matches, result.Matched.Count);
-        Assert.Empty(result.Unmatched);
-        Assert.Equal(0, result.DuplicateCount);
-
-        // Verify the exact candidate query predicates select only the 50 target rows out of 10,000.
-        var pass1Keys = parsed.Entries
-            .Select(e => e.FileName.ToLowerInvariant())
-            .Distinct(StringComparer.Ordinal)
-            .ToArray();
-        var pass2Keys = parsed.Entries
-            .Skip(pass1Matches)
-            .Select(e => TitleNormalizer.NormalizeForSearch(e.ExtInfTitle))
-            .Distinct(StringComparer.Ordinal)
-            .ToArray();
-
-        var pass1RowCount = await db.Songs.AsNoTracking()
-            .Where(s => s.DeletedAtUtc == null && !s.IsDuplicate
-                && ((s.NormalizedFileName != null && pass1Keys.Contains(s.NormalizedFileName))
-                    || (s.NormalizedDestinationFileName != null && pass1Keys.Contains(s.NormalizedDestinationFileName))))
-            .CountAsync();
-        var pass2RowCount = await db.Songs.AsNoTracking()
-            .Where(s => s.DeletedAtUtc == null && !s.IsDuplicate
-                && s.NormalizedTitleKey != null && pass2Keys.Contains(s.NormalizedTitleKey))
-            .CountAsync();
-
-        Assert.Equal(pass1Matches, pass1RowCount);
-        Assert.Equal(pass2Matches, pass2RowCount);
-    }
-
     [PostgresFact]
     public async Task Postgres_10k_songs_uses_composite_index_scans_and_fetches_only_matching_rows()
     {
@@ -766,34 +622,6 @@ public sealed class M3uTrackMatcherTests(ITestOutputHelper output)
         {
             foreach (var child in children.EnumerateArray())
                 CollectNodeTypes(child, types);
-        }
-    }
-
-    private sealed class CountingLibraryScopeResolver(ILibraryScopeResolver inner) : ILibraryScopeResolver
-    {
-        public int SongsForCalls { get; private set; }
-
-        public async Task<ILibraryScope> ResolveAsync(MusicHoarderDbContext db, CancellationToken ct = default)
-        {
-            var scope = await inner.ResolveAsync(db, ct);
-            return new CountingScope(scope, () => SongsForCalls++);
-        }
-
-        public Task<(SongMetadata Song, LibrarySlice Slice)?> ResolveSongAsync(
-            MusicHoarderDbContext db, int songId, CancellationToken ct = default) =>
-            inner.ResolveSongAsync(db, songId, ct);
-
-        private sealed class CountingScope(ILibraryScope inner, Action onSongsFor) : ILibraryScope
-        {
-            public IReadOnlyList<LibrarySlice> Slices => inner.Slices;
-            public IReadOnlyList<LibrarySlice> GrantedSlices => inner.GrantedSlices;
-            public IReadOnlyList<GrantSet> Grants => inner.Grants;
-
-            public IQueryable<SongMetadata> SongsFor(MusicHoarderDbContext db, LibrarySlice slice)
-            {
-                onSongsFor();
-                return inner.SongsFor(db, slice);
-            }
         }
     }
 

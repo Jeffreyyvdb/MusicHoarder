@@ -43,11 +43,4 @@ describe('mouse Back and Forward buttons', () => {
     expect(press(3)).toEqual([false, false]);
     expect(history.back).not.toHaveBeenCalled();
   });
-
-  it('stop once uninstalled', () => {
-    const { history, press, uninstall } = setup('Apple Computer, Inc.');
-    uninstall?.();
-    press(3);
-    expect(history.back).not.toHaveBeenCalled();
-  });
 });

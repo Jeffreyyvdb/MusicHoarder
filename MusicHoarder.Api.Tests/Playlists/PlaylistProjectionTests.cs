@@ -82,13 +82,6 @@ public class PlaylistProjectionTests
         Assert.Equal([7], dto.AddedSongIds);
     }
 
-    [Fact]
-    public async Task Build_of_no_playlists_reads_nothing()
-    {
-        await using var db = Context(NewOptions());
-        Assert.Empty(await PlaylistProjection.BuildAsync(db, new ThrowingScopeResolver(), [], default));
-    }
-
     private static DbContextOptions<MusicHoarderDbContext> NewOptions() =>
         new DbContextOptionsBuilder<MusicHoarderDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
@@ -134,15 +127,5 @@ public class PlaylistProjectionTests
             && x.AddedSongIds.SequenceEqual(y.AddedSongIds);
 
         public int GetHashCode(Api.Endpoints.PlaylistsEndpoints.PlaylistDto obj) => obj.Id;
-    }
-
-    private sealed class ThrowingScopeResolver : Api.Sharing.ILibraryScopeResolver
-    {
-        public Task<Api.Sharing.ILibraryScope> ResolveAsync(MusicHoarderDbContext db, CancellationToken ct) =>
-            throw new InvalidOperationException("An empty build must not resolve the caller's scope.");
-
-        public Task<(SongMetadata Song, Api.Sharing.LibrarySlice Slice)?> ResolveSongAsync(
-            MusicHoarderDbContext db, int songId, CancellationToken ct) =>
-            throw new InvalidOperationException("An empty build must not resolve a song.");
     }
 }

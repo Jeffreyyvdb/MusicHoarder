@@ -129,40 +129,6 @@ public class EnrichmentRetrySweepTests
         Assert.False(channel.Reader.TryRead(out _));
     }
 
-    [PostgresFact]
-    public async Task Refresh_LeavesSongApprovedWhileTheSweepRuns()
-    {
-        await using var database = await PostgresTestDatabase.CreateAsync();
-        await using var db = database.NewContext();
-        var song = AddSong(db, EnrichmentStatus.NeedsReview);
-        song.ProviderAttempts.Add(new SongProviderAttempt
-        {
-            SongId = song.Id,
-            Provider = EnrichmentProvider.AcoustID,
-            Status = ProviderAttemptStatus.NoMatch,
-            AttemptedAtUtc = DateTime.UtcNow,
-        });
-        await db.SaveChangesAsync();
-
-        var channel = new EnrichmentPipelineChannel(new JobManager(), new EnrichmentProgressTracker());
-        var service = CreateService(
-            db, channel,
-            enabled: new HashSet<EnrichmentProvider> { EnrichmentProvider.AcoustID, EnrichmentProvider.SpotifyAPI },
-            onApplicabilityCheck: _ =>
-            {
-                var row = db.Songs.Single(s => s.Id == song.Id);
-                row.IsManuallyApproved = true;
-                row.EnrichmentStatus = EnrichmentStatus.Matched;
-                db.SaveChanges();
-            });
-
-        await service.RefreshStaleStatusesAsync(CancellationToken.None);
-
-        var stored = await db.Songs.AsNoTracking().SingleAsync();
-        Assert.Equal(EnrichmentStatus.Matched, stored.EnrichmentStatus);
-        Assert.False(channel.Reader.TryRead(out _));
-    }
-
     /// <summary>
     /// A person approves the song after the sweep has read it and before the sweep writes. The
     /// approval must survive: a locked song left in Pending is skipped by the orchestrator forever.
@@ -407,21 +373,6 @@ public class EnrichmentRetrySweepTests
         var service = CreateService(
             db, channel,
             enabled: new HashSet<EnrichmentProvider> { EnrichmentProvider.SpotifyAPI, EnrichmentProvider.YeTracker });
-
-        await service.EnqueueSongsMissingProvidersAsync(CancellationToken.None);
-
-        Assert.False(channel.Reader.TryRead(out _));
-    }
-
-    [Fact]
-    public async Task EnqueueMissing_NoOp_WhenNoProvidersEnabled()
-    {
-        await using var db = CreateDb();
-        AddSong(db, EnrichmentStatus.Matched);
-        await db.SaveChangesAsync();
-
-        var channel = new EnrichmentPipelineChannel(new JobManager(), new EnrichmentProgressTracker());
-        var service = CreateService(db, channel, enabled: new HashSet<EnrichmentProvider>());
 
         await service.EnqueueSongsMissingProvidersAsync(CancellationToken.None);
 

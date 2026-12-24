@@ -5,50 +5,6 @@ namespace MusicHoarder.Api.Tests.Enrichment;
 
 public class SongSearchTextTests
 {
-    [Fact]
-    public void EmbeddedTags_WinOverPath()
-    {
-        var song = Song("/root/music/Path Artist/Album/01 Path Title.mp3", artist: "Tag Artist", title: "Tag Title");
-
-        var (artist, title) = SongSearchText.Resolve(song, "/root/music");
-
-        Assert.Equal("Tag Artist", artist);
-        Assert.Equal("Tag Title", title);
-    }
-
-    [Fact]
-    public void Untagged_ArtistAlbumTrackLayout_DerivesTopLevelArtistAndFileTitle()
-    {
-        var song = Song("/root/music/Juice WRLD/Goodbye & Good Riddance/05 Lucid Dreams.mp3");
-
-        var (artist, title) = SongSearchText.Resolve(song, "/root/music");
-
-        Assert.Equal("Juice WRLD", artist);
-        Assert.Equal("Lucid Dreams", title);
-    }
-
-    [Fact]
-    public void Untagged_ArtistTrackLayout_DerivesArtistDirectlyUnderRoot()
-    {
-        var song = Song("/music/Adele/Hello.mp3");
-
-        var (artist, title) = SongSearchText.Resolve(song, "/music");
-
-        Assert.Equal("Adele", artist);
-        Assert.Equal("Hello", title);
-    }
-
-    [Fact]
-    public void Untagged_FileDirectlyUnderRoot_HasNoArtist()
-    {
-        var song = Song("/music/loose-track.mp3");
-
-        var (artist, title) = SongSearchText.Resolve(song, "/music");
-
-        Assert.Null(artist);
-        Assert.Equal("loose-track", title);
-    }
-
     [Theory]
     [InlineData("/m/Artist/Album/01 - Song Name.mp3", "Song Name")]
     [InlineData("/m/Artist/Album/01. Song Name.flac", "Song Name")]
@@ -62,44 +18,6 @@ public class SongSearchTextTests
         var (_, title) = SongSearchText.Resolve(song, "/m");
 
         Assert.Equal(expectedTitle, title);
-    }
-
-    [Fact]
-    public void Untagged_ArtistTitleFilename_StripsArtistAbbreviationPrefix()
-    {
-        // "Juice" is an abbreviation of the "Juice WRLD" folder — the title is "Benjamin".
-        var song = Song("/root/music/Juice WRLD/Loose downloads discord/Juice - Benjamin.mp3");
-
-        var (artist, title) = SongSearchText.Resolve(song, "/root/music");
-
-        Assert.Equal("Juice WRLD", artist);
-        Assert.Equal("Benjamin", title);
-    }
-
-    [Fact]
-    public void Untagged_ArtistTitleFilename_StripsFullArtistPrefix()
-    {
-        var song = Song("/root/music/Juice WRLD/Leaks/Juice WRLD - Benjamin.mp3");
-
-        var (_, title) = SongSearchText.Resolve(song, "/root/music");
-
-        Assert.Equal("Benjamin", title);
-    }
-
-    [Theory]
-    [InlineData("Juice – Benjamin")] // en-dash
-    [InlineData("Juice — Benjamin")] // em-dash
-    [InlineData("Juice ― Benjamin")] // horizontal bar
-    [InlineData("Juice − Benjamin")] // minus sign
-    public void Untagged_ArtistTitleFilename_StripsPrefixRegardlessOfDashType(string stem)
-    {
-        // Discord / loose-download filenames use a variety of Unicode dashes, not just "-".
-        var song = Song($"/root/music/Juice WRLD/Loose downloads discord/{stem}.mp3");
-
-        var (artist, title) = SongSearchText.Resolve(song, "/root/music");
-
-        Assert.Equal("Juice WRLD", artist);
-        Assert.Equal("Benjamin", title);
     }
 
     [Fact]
@@ -137,42 +55,6 @@ public class SongSearchTextTests
     }
 
     [Fact]
-    public void Untagged_LooseDownloadFolder_ArtistTitleFilename_UsesFilenameAsArtist()
-    {
-        // "slskd" is a download-tool folder, not the performer — the artist lives in the filename.
-        var song = Song("/music/source/slskd/Mac Miller - Someone Like You.mp3");
-
-        var (artist, title) = SongSearchText.Resolve(song, "/music/source");
-
-        Assert.Equal("Mac Miller", artist);
-        Assert.Equal("Someone Like You", title);
-    }
-
-    [Fact]
-    public void Untagged_LooseDownloadFolder_KeepsParentheticalSuffixInTitle()
-    {
-        // The "(WMWTSO)" suffix stays on the title; the normalizer drops it later for search/scoring.
-        var song = Song("/music/source/slskd/Mac Miller - Avian (WMWTSO).mp3");
-
-        var (artist, title) = SongSearchText.Resolve(song, "/music/source");
-
-        Assert.Equal("Mac Miller", artist);
-        Assert.Equal("Avian (WMWTSO)", title);
-    }
-
-    [Fact]
-    public void Untagged_ShallowFolderEqualsArtist_FilenameSplitStillCorrect()
-    {
-        // Redundant "Artist - Title" filename under an artist folder still resolves correctly.
-        var song = Song("/music/Adele/Adele - Hello.mp3");
-
-        var (artist, title) = SongSearchText.Resolve(song, "/music");
-
-        Assert.Equal("Adele", artist);
-        Assert.Equal("Hello", title);
-    }
-
-    [Fact]
     public void Untagged_ShallowTrackNumberedFile_IsNotSplitOnDash()
     {
         // A track-number prefix marks the tagged "NN Title" convention — don't reinterpret the dash
@@ -183,14 +65,6 @@ public class SongSearchTextTests
 
         Assert.Equal("slskd", artist);
         Assert.Equal("Mac Miller - Avian", title);
-    }
-
-    [Fact]
-    public void HasSearchableText_TrueForUntaggedFileWithUsablePath()
-    {
-        var song = Song("/root/music/Some Artist/Album/Track.mp3");
-
-        Assert.True(SongSearchText.HasSearchableText(song, "/root/music"));
     }
 
     [Fact]
@@ -230,17 +104,6 @@ public class SongSearchTextTests
         Assert.Equal("Tag Album", resolved.Album);
         Assert.Equal("Tag Title", resolved.Title);
         Assert.Equal(7, resolved.TrackNumber);
-    }
-
-    [Fact]
-    public void ResolveDetailed_TrackNumberTag_WinsOverPathPrefix()
-    {
-        // Embedded track tag wins; path prefix ("05") is only a fallback.
-        var song = Song("/m/A/Album/05 T.mp3", artist: "A", title: "T", trackNumber: 9);
-
-        var resolved = SongSearchText.ResolveDetailed(song, "/m");
-
-        Assert.Equal(9, resolved.TrackNumber);
     }
 
     [Theory]

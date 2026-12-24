@@ -1,11 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   MAIN_CONTENT_SELECTOR,
-  activeMenuContainer,
   captureBannerDismissHandoff,
   captureFocusHandoff,
   captureListRemovalHandoff,
-  hasFocusWithin,
   isFocusableTarget,
   resolveFocusTarget
 } from '#lib/focus-handoff.ts';
@@ -64,33 +62,6 @@ function installFakeDocument(
 
 afterEach(() => {
   vi.unstubAllGlobals();
-});
-
-describe('hasFocusWithin', () => {
-  it('returns false when document is unavailable (SSR)', () => {
-    vi.stubGlobal('document', undefined);
-    const container = fakeContainer(new Set());
-    expect(hasFocusWithin(container)).toBe(false);
-  });
-
-  it('checks single and multiple containers for document.activeElement', () => {
-    const insideA = fakeElement();
-    const insideB = fakeElement();
-    const outside = fakeElement();
-    const containerA = fakeContainer(new Set([insideA]));
-    const containerB = fakeContainer(new Set([insideB]));
-
-    const doc = installFakeDocument(insideA);
-    expect(hasFocusWithin(containerA)).toBe(true);
-    expect(hasFocusWithin(containerB)).toBe(false);
-    expect(hasFocusWithin([containerA, containerB])).toBe(true);
-
-    doc.activeElement = insideB;
-    expect(hasFocusWithin([containerA, containerB])).toBe(true);
-
-    doc.activeElement = outside;
-    expect(hasFocusWithin([containerA, containerB])).toBe(false);
-  });
 });
 
 describe('isFocusableTarget and resolveFocusTarget', () => {
@@ -201,27 +172,6 @@ describe('captureFocusHandoff', () => {
     const focused = await handoff.moveAfterTick([replacement]);
     expect(focused).toBe(replacement);
     expect(replacement.focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
-  });
-});
-
-describe('activeMenuContainer', () => {
-  it('returns null during SSR or when activeElement is outside any menu container', () => {
-    vi.stubGlobal('document', undefined);
-    expect(activeMenuContainer()).toBeNull();
-
-    const button = fakeElement();
-    installFakeDocument(button);
-    expect(activeMenuContainer()).toBeNull();
-  });
-
-  it('returns the closest portaled dropdown menu or bottom sheet holding activeElement', () => {
-    const menuEl = fakeElement();
-    const menuItem = fakeElement({
-      closestMatch: (selector) => (selector.includes('dropdown-menu-content') ? menuEl : null)
-    });
-    installFakeDocument(menuItem);
-
-    expect(activeMenuContainer()).toBe(menuEl);
   });
 });
 
@@ -386,25 +336,6 @@ describe('captureListRemovalHandoff', () => {
     expect(focusedB).toBeNull();
     expect(nextTrigger.focus).not.toHaveBeenCalled();
   });
-
-  it('does not hijack focus when triggered by a pointer click while focus is outside the list', async () => {
-    const outsideButton = fakeElement();
-    const rowB = fakeElement();
-    const listContainer = fakeContainer(new Set([rowB]));
-    installFakeDocument(outsideButton);
-
-    const handoff = captureListRemovalHandoff({
-      containers: listContainer,
-      keys: ['a', 'b'],
-      removedIndex: 0,
-      resolveItem: () => rowB
-    });
-
-    expect(handoff.hadFocus).toBe(false);
-    const focused = await handoff.complete();
-    expect(focused).toBeNull();
-    expect(rowB.focus).not.toHaveBeenCalled();
-  });
 });
 
 describe('captureBannerDismissHandoff', () => {
@@ -463,20 +394,6 @@ describe('captureBannerDismissHandoff', () => {
     });
     doc.activeElement = doc.body;
 
-    const focused = await handoff.complete();
-    expect(focused).toBeNull();
-    expect(mainContent.focus).not.toHaveBeenCalled();
-  });
-
-  it('does not move focus when the banner is dismissed while focus is outside it', async () => {
-    const outsideLink = fakeElement();
-    const mainContent = fakeElement({ attrs: { tabindex: '-1' } });
-    const bannerContainer = fakeContainer(new Set());
-    installFakeDocument(outsideLink, fakeElement(), {
-      [MAIN_CONTENT_SELECTOR]: mainContent
-    });
-
-    const handoff = captureBannerDismissHandoff({ containers: bannerContainer });
     const focused = await handoff.complete();
     expect(focused).toBeNull();
     expect(mainContent.focus).not.toHaveBeenCalled();

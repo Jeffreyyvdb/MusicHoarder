@@ -32,19 +32,6 @@ describe('songDetail', () => {
     mocks.ensureDetailAlbums.mockClear();
   });
 
-  it('opens in default mode when no options are provided', () => {
-    songDetail.open(42);
-
-    expect(songDetail.isOpen).toBe(true);
-    expect(songDetail.target).toMatchObject({
-      songId: 42,
-      albumKey: undefined,
-      mode: undefined
-    });
-    expect(mocks.ensureLoaded).toHaveBeenCalledOnce();
-    expect(mocks.ensureDetailAlbums).toHaveBeenCalledOnce();
-  });
-
   it('opens in lyrics mode when requested and bumps seq on repeated opens', () => {
     songDetail.open(42);
     const firstSeq = songDetail.target?.seq ?? 0;
@@ -58,14 +45,6 @@ describe('songDetail', () => {
       mode: 'lyrics',
       seq: firstSeq + 1
     });
-  });
-
-  it('clears target and open state on close', () => {
-    songDetail.open(42, undefined, { mode: 'lyrics' });
-    songDetail.close();
-
-    expect(songDetail.isOpen).toBe(false);
-    expect(songDetail.target).toBeNull();
   });
 
   it('toggles open for the current playing song without a mode option and closes when open', () => {

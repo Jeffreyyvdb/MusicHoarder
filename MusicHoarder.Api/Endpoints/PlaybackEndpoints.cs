@@ -76,7 +76,7 @@ public static class PlaybackEndpoints
     internal static async Task<IResult> GetPlayback(
         ICurrentUserAccessor accessor, PlaybackCoordinator coordinator, CancellationToken ct)
     {
-        if (accessor.User is not { } user) return Unauthenticated();
+        if (accessor.User is not { } user) return EndpointResults.Unauthenticated();
         return Results.Ok(await coordinator.GetSnapshotAsync(user.Id, ct));
     }
 
@@ -93,11 +93,11 @@ public static class PlaybackEndpoints
         string? kind,
         string? client)
     {
-        if (accessor.User is not { } user) return Unauthenticated();
+        if (accessor.User is not { } user) return EndpointResults.Unauthenticated();
 
         // The stream outlives the check that let it in, so it re-checks that same session as it goes.
         var logger = loggerFactory.CreateLogger("MusicHoarder.Api.Endpoints.PlaybackEndpoints");
-        if (SessionCheck(http, auth, user.Id, logger) is not { } stillSignedIn) return Unauthenticated();
+        if (SessionCheck(http, auth, user.Id, logger) is not { } stillSignedIn) return EndpointResults.Unauthenticated();
 
         var error = PlaybackRules.TryParseDevice(deviceId, installId, name, kind, client, out var device);
         if (error is not null) return ErrorResult(error);
@@ -116,7 +116,7 @@ public static class PlaybackEndpoints
         PlaybackCoordinator coordinator,
         CancellationToken ct)
     {
-        if (accessor.User is not { } user) return Unauthenticated();
+        if (accessor.User is not { } user) return EndpointResults.Unauthenticated();
 
         var outcome = await coordinator.ReportAsync(user.Id, report, ct);
         return outcome.Error is { } error ? ErrorResult(error) : Results.Ok(outcome.Value);
@@ -128,7 +128,7 @@ public static class PlaybackEndpoints
         PlaybackCoordinator coordinator,
         CancellationToken ct)
     {
-        if (accessor.User is not { } user) return Unauthenticated();
+        if (accessor.User is not { } user) return EndpointResults.Unauthenticated();
 
         var outcome = await coordinator.SendCommandAsync(user.Id, request, ct);
         return outcome.Error is { } error
@@ -227,7 +227,4 @@ public static class PlaybackEndpoints
 
     private static IResult ErrorResult(PlaybackError error) =>
         Results.Json(new { error = error.Code }, statusCode: error.StatusCode);
-
-    private static IResult Unauthenticated() =>
-        Results.Json(new { error = "unauthenticated" }, statusCode: StatusCodes.Status401Unauthorized);
 }

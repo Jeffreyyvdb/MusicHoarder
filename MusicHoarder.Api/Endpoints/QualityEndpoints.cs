@@ -1134,9 +1134,11 @@ public static class QualityEndpoints
         var items = new List<object>(songIds.Count);
         foreach (var chunk in songIds.Chunk(ExportChunkSize))
         {
+            // Split, or the join repeats each song's lyrics and fingerprint once per attempt.
             var songs = await db.Songs
                 .AsNoTracking()
                 .Include(s => s.ProviderAttempts)
+                .AsSplitQuery()
                 .Where(s => chunk.Contains(s.Id) && s.DeletedAtUtc == null)
                 .ToDictionaryAsync(s => s.Id, ct);
 

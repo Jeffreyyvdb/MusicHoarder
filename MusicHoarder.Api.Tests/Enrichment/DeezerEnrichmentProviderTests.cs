@@ -187,22 +187,6 @@ public class DeezerEnrichmentProviderTests
     }
 
     [Fact]
-    public async Task TryEnrichAsync_CommaInArtistName_AlbumArtistNotTruncated()
-    {
-        // "Tyler, The Creator" must not be truncated to "Tyler" for album-artist (GetPrimaryArtist
-        // splits on ", "), which used to split single-artist albums.
-        var track = new DeezerCatalogTrack("d-1", "Noid", "Tyler, The Creator", "CHROMAKOPIA", 2024, 1, 200_000, "USY10700001");
-        var catalog = new StubDeezerCatalog { OnSearch = _ => [track], OnLookupId = _ => track };
-        var provider = CreateProvider(catalog);
-        var song = Song(artist: "Tyler, The Creator", albumArtist: "Tyler, The Creator", title: "Noid", durationSec: 200);
-
-        var result = await provider.TryEnrichAsync(song);
-
-        var matched = Assert.IsType<ProviderMatched>(result);
-        Assert.Equal("Tyler, The Creator", matched.Result.AlbumArtist);
-    }
-
-    [Fact]
     public async Task TryEnrichAsync_UntaggedAlbumArtist_StillFallsBackToTrackPrimary()
     {
         // When the file has no curated album-artist, the track-primary fallback still fills one so

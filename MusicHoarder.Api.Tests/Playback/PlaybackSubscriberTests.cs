@@ -80,16 +80,6 @@ public class PlaybackSubscriberTests
     }
 
     [Fact]
-    public async Task Nothing_to_send_becomes_a_ping()
-    {
-        var subscriber = new PlaybackSubscriber("device-0001");
-
-        var next = await subscriber.NextAsync(TimeSpan.FromMilliseconds(20), CancellationToken.None);
-
-        Assert.Same(PlaybackStreamEvent.Ping, next);
-    }
-
-    [Fact]
     public async Task A_waiting_reader_wakes_on_the_next_event()
     {
         var subscriber = new PlaybackSubscriber("device-0001");

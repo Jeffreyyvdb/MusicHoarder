@@ -6,6 +6,6 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true
   },
-  "include": ["src", "vite.config.ts"],
+  "include": ["src", "server", "vite.config.ts", "scripts/usage"],
   "exclude": ["src/service-worker"]
 }

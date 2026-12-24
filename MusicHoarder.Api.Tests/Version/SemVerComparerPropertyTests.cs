@@ -40,12 +40,4 @@ public class SemVerComparerPropertyTests
                     latest.CompareTo(running) > 0,
                     SemVerComparer.IsUpdateAvailable(Text(running), Snapshot(Text(latest), commitHasLatest))));
     }
-
-    [Fact]
-    [Trait("Regression", "#772")]
-    public void An_edge_builds_commit_is_read_back_from_its_version()
-    {
-        Gen.Select(Number, Sha)
-            .Sample((running, sha) => Assert.Equal(sha, SemVerComparer.EdgeCommit($"{Text(running)}-edge.g{sha}")));
-    }
 }

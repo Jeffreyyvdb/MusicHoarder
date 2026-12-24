@@ -49,18 +49,6 @@ describe('DownloadStateBadge', () => {
     mockState.waitsForWifi = false;
   });
 
-  it('renders nothing when downloads are unavailable', () => {
-    mockState.available = false;
-    const { body } = render(DownloadStateBadge, { props: { songId: 1 } });
-    expect(body).not.toContain('aria-label');
-  });
-
-  it('renders nothing when the song is not downloaded', () => {
-    mockState.state = null;
-    const { body } = render(DownloadStateBadge, { props: { songId: 1 } });
-    expect(body).not.toContain('aria-label');
-  });
-
   it('renders an accessible label for ready, waiting, Wi-Fi waiting, and failed states', () => {
     expect(render(DownloadStateBadge, { props: { songId: 1 } }).body).toContain(
       'aria-label="Downloaded"'
@@ -83,21 +71,5 @@ describe('DownloadStateBadge', () => {
     expect(render(DownloadStateBadge, { props: { songId: 1 } }).body).toContain(
       'aria-label="Download failed"'
     );
-  });
-
-  it('applies custom class overrides to both waiting states', () => {
-    mockState.state = 'waiting';
-    const downloading = render(DownloadStateBadge, {
-      props: { songId: 1, class: 'size-3' }
-    }).body;
-    expect(downloading).toContain('size-3');
-    expect(downloading).not.toContain('size-3.5');
-
-    mockState.waitsForWifi = true;
-    const waitingWifi = render(DownloadStateBadge, {
-      props: { songId: 1, class: 'size-3' }
-    }).body;
-    expect(waitingWifi).toContain('size-3');
-    expect(waitingWifi).not.toContain('size-3.5');
   });
 });

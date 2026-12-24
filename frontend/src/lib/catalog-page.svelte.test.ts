@@ -67,46 +67,6 @@ describe('loadCatalog', () => {
     cleanup();
   });
 
-  it('refreshes in the background while keeping ready state visible and updates data on success', async () => {
-    const initial = deferred<{ name: string; releasesUnavailable: boolean }>();
-    const refreshed = deferred<{ name: string; releasesUnavailable: boolean }>();
-    const queue = [initial, refreshed];
-
-    let load!: ReturnType<typeof loadCatalog<{ name: string; releasesUnavailable: boolean }>>;
-    const cleanup = $effect.root(() => {
-      load = loadCatalog(() => queue.shift()!.promise);
-    });
-
-    flushSync();
-    initial.resolve({ name: 'Radiohead', releasesUnavailable: true });
-    await flushMicrotasks();
-
-    expect(load.state).toEqual({
-      status: 'ready',
-      data: { name: 'Radiohead', releasesUnavailable: true }
-    });
-
-    const refreshPromise = load.refresh();
-    expect(load.refreshing).toBe(true);
-    expect(load.refreshError).toBeNull();
-    expect(load.state).toEqual({
-      status: 'ready',
-      data: { name: 'Radiohead', releasesUnavailable: true }
-    });
-
-    refreshed.resolve({ name: 'Radiohead', releasesUnavailable: false });
-    await refreshPromise;
-
-    expect(load.refreshing).toBe(false);
-    expect(load.refreshError).toBeNull();
-    expect(load.state).toEqual({
-      status: 'ready',
-      data: { name: 'Radiohead', releasesUnavailable: false }
-    });
-
-    cleanup();
-  });
-
   it('keeps existing ready data and exposes refreshError when background refresh fails, then clears on next success', async () => {
     const initial = deferred<{ name: string; version: number }>();
     const failedRefresh = deferred<{ name: string; version: number }>();

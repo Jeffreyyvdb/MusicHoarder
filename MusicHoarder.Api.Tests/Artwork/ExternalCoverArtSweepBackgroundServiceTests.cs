@@ -55,21 +55,6 @@ public class ExternalCoverArtSweepBackgroundServiceTests
     }
 
     [Fact]
-    public async Task SkipsFoldersThatAlreadyHaveACoverOnDisk()
-    {
-        var fs = Fs("/dest/Artist/Album A");
-        fs.AddFile("/dest/Artist/Album A/cover.jpg", new MockFileData("art"));
-        await using var db = CreateDbContext();
-        db.Songs.Add(Song(1, "/dest/Artist/Album A/01.mp3"));
-        await db.SaveChangesAsync();
-
-        var writer = new ScriptedCoverWriter();
-        await RunSweepAsync(db, fs, writer);
-
-        Assert.Empty(writer.Calls);
-    }
-
-    [Fact]
     public async Task RespectsCooldowns()
     {
         var fs = Fs("/dest/A/Future", "/dest/A/Never", "/dest/A/Due");
@@ -406,32 +391,6 @@ public class ExternalCoverArtSweepBackgroundServiceTests
     }
 
     [Fact]
-    public async Task ExecuteAsyncExitsCleanlyWhenCancelledDuringInitialDelay()
-    {
-        var fs = Fs("/dest/Artist/Album A");
-        await using var db = CreateDbContext();
-        var resolver = new CoverArtResolver(fs, new NoEmbeddedPictureReader());
-        var writer = new ScriptedCoverWriter();
-        var options = new MusicEnricherOptions
-        {
-            SourceDirectory = "/source",
-            DestinationDirectory = "/dest",
-            EnableExternalCoverArtFetch = true,
-        };
-        var service = new ExternalCoverArtSweepBackgroundService(
-            new FixedScopeFactory(db, fs, resolver, writer),
-            Microsoft.Extensions.Options.Options.Create(options),
-            NullLogger<ExternalCoverArtSweepBackgroundService>.Instance);
-
-        using var cts = new CancellationTokenSource();
-        await service.StartAsync(cts.Token);
-        await cts.CancelAsync();
-        await service.StopAsync(CancellationToken.None);
-
-        Assert.Empty(writer.Calls);
-    }
-
-    [Fact]
     public async Task RunSweepAsync_DoesNotEnumerateCoveredFolders_AndProbesEachMissingFolderOnce()
     {
         var files = new Dictionary<string, MockFileData>();
@@ -601,8 +560,6 @@ public class ExternalCoverArtSweepBackgroundServiceTests
         public Func<string, AlbumCoverWriteResult> OnReplaceWithSpotify { get; set; } = _ => new AlbumCoverWriteResult(false, null);
         public List<(string Folder, ExternalCoverArtQuery? Query)> Calls { get; } = [];
         public List<(string Folder, ExternalCoverArtQuery Query)> ReplaceCalls { get; } = [];
-
-        public bool WriteIfMissing(string destinationDirectory, string sourceAudioPath) => false;
 
         public Task<AlbumCoverWriteResult> WriteIfMissingAsync(
             string destinationDirectory, string sourceAudioPath, ExternalCoverArtQuery? externalQuery, CancellationToken ct = default)

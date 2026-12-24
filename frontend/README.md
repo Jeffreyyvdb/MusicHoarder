@@ -40,26 +40,49 @@ always required. API failures are surfaced as UI errors.
 
 ## Analytics (optional)
 
-Umami analytics are loaded when `PUBLIC_UMAMI_SRC` and `PUBLIC_UMAMI_WEBSITE_ID` are set. Session replay is optional via `PUBLIC_UMAMI_RECORDER_SRC`. All `PUBLIC_UMAMI_*` vars are read at runtime (`$env/dynamic/public`), so they can be set in the container env (e.g. docker-compose / Dokploy) without a rebuild.
-
-Load the tracker straight from the Umami host — `PUBLIC_UMAMI_SRC` is the full tracker URL ending in `/script.js` (not the dashboard root), and the tracker posts events to that same origin:
+Usage analytics go to a self-hosted [Umami](https://umami.is) (3.1 or later). They run only where `PUBLIC_UMAMI_SRC` and `PUBLIC_UMAMI_WEBSITE_ID` are set:
 
 ```bash
-PUBLIC_UMAMI_SRC="https://your-umami-host/script.js"
+PUBLIC_UMAMI_SRC="https://your-umami-host/script.js"              # the full tracker URL, not the dashboard root
 PUBLIC_UMAMI_WEBSITE_ID="<your-website-id>"
-PUBLIC_UMAMI_RECORDER_SRC="https://your-umami-host/recorder.js"   # only if using the recorder
+PUBLIC_UMAMI_RECORDER_SRC="https://your-umami-host/recorder.js"   # optional: session recordings and heatmaps
 ```
 
-The tracker tag sets `data-performance="true"`, so Core Web Vitals are collected on Umami server **v3.1.0+** (silently ignored by older servers).
+These are read when the server starts, so a change needs a restart and no rebuild.
 
-Public share pages (`/share/{token}`) also send two named events, so a shared link reads by name in Umami's **Events** view instead of as a page view of an opaque token URL:
+### Turning it off
 
-| Event        | When                                         | Properties                                             |
-| ------------ | -------------------------------------------- | ------------------------------------------------------ |
-| `share-open` | once per load of a share page                | `scope` (`song` / `album`), `title`, `artist`          |
-| `share-play` | the first time each track plays on that page | `scope`, `title`, `artist`, `album` (album links only) |
+- **For the instance:** `PUBLIC_ANALYTICS_ENABLED=false`. No script loads, no listener runs and nothing is sent, whatever the other variables say.
+- **For one browser:** **Settings → Preferences → Privacy**, or the switch at the bottom of `/privacy` when signed out. This is Umami's own `umami.disabled` key in `localStorage`.
 
-Umami counts every visitor, the link's owner included; the in-app **Share links** page (Manage → Share links) keeps its own counts, which leave the owner, bots and quick reloads out. To keep your own browser out of Umami, set `localStorage.setItem('umami.disabled', '1')` in it.
+Server telemetry (OpenTelemetry) is separate and has its own variables, see `docs/SELF_HOSTING.md`.
+
+### What is recorded
+
+| What                                                                 | Where in Umami                | Defined in                                           |
+| -------------------------------------------------------------------- | ----------------------------- | ---------------------------------------------------- |
+| Pages, by route and view: `/settings/people`, `/library/album`       | Pages                         | `src/lib/analytics/page-path.ts`                     |
+| Every button, link, switch and menu item: `MiniPlayer: Next track`   | Events                        | named by the build, `scripts/usage/control-names.ts` |
+| What people get done: `playlist-create`, or `playlist-create-failed` | Events                        | `src/lib/analytics/api-actions.ts`                   |
+| Searches, share pages, crashed pages                                 | Events                        | `src/lib/analytics/events.ts`                        |
+| Load times, and uncaught errors on Umami 3.5 or later                | Performance, Errors           | the tracker                                          |
+| Role (`admin`, `member`, `demo`, `visitor`)                          | Sessions, Properties          | `src/lib/components/Analytics.svelte`                |
+| Browser, installed app, `ios-app` or `android-app`                   | the Tag filter, on any report | `src/lib/components/Analytics.svelte`                |
+
+Ids, tokens, searches, page titles and account details are never sent. The one place that names music is a public share page: `share-open` and `share-play` carry the `title` and `artist` of what was shared. Session recordings show the screen, so they do show music. They hide typed text, chats, messages that pop up, and the account and people pages, and do not run on pages with a secret in the address.
+
+A new button is counted without any work. A new API call that changes something needs a line in `api-actions.ts`; a test fails until it has one.
+
+### What is used, and what is not
+
+```bash
+UMAMI_URL=https://your-umami-host UMAMI_WEBSITE_ID=... UMAMI_USERNAME=... UMAMI_PASSWORD=... \
+  bun run usage --days 90
+```
+
+It ranks pages, buttons and actions by use, then lists the ones that exist in this code and were never used. `--json` prints the same as data. Run it on the version that is deployed: a button whose text changed counts as a new one.
+
+The in-app **Share links** page (Manage → Share links) keeps its own counts, which leave the owner, bots and quick reloads out. Umami counts everyone.
 
 ## Local frontend-only run (optional)
 

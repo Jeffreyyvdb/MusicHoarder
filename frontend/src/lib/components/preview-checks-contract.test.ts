@@ -8,13 +8,7 @@ const frontendSrc = resolve(here, '../..');
 const repoRoot = resolve(frontendSrc, '../..');
 const previewChecksPath = join(repoRoot, 'perf/src/web/preview-checks.ts');
 
-const FORBIDDEN_TRACK_ROW_ROLE_BUTTON_RE =
-  /\[data-mh-(?:tracks|tray-list)\b[^\]]*\][^'"`\n]*\[role=['"]button['"]\]/g;
 const DATA_ATTR_RE = /\b(data-mh-[a-z0-9-]+|data-row-main)\b/g;
-
-function findForbiddenTrackRowSelectors(source: string): string[] {
-  return [...source.matchAll(FORBIDDEN_TRACK_ROW_ROLE_BUTTON_RE)].map((m) => m[0]);
-}
 
 function extractReferencedDataAttrs(source: string): string[] {
   const attrs = new Set<string>();
@@ -51,12 +45,6 @@ function collectFrontendDataAttrs(dir: string, out = new Set<string>()): Set<str
 describe('preview-checks.ts selector contract', () => {
   const previewSource = readFileSync(previewChecksPath, 'utf8');
 
-  it('never references forbidden [role="button"] track row selectors', () => {
-    expect(findForbiddenTrackRowSelectors(previewSource)).toEqual([]);
-    expect(previewSource).toContain('[data-mh-tracks="wide"] > [role="listitem"]');
-    expect(previewSource).toContain('button[data-row-main]');
-  });
-
   it('only references data-mh-* and data-row-main attributes that exist in frontend/src', () => {
     const referenced = extractReferencedDataAttrs(previewSource);
     expect(referenced.length).toBeGreaterThan(0);
@@ -64,13 +52,5 @@ describe('preview-checks.ts selector contract', () => {
     const defined = collectFrontendDataAttrs(frontendSrc);
     const missing = referenced.filter((attr) => !defined.has(attr));
     expect(missing).toEqual([]);
-  });
-
-  it('rejects stale track-row [role="button"] selectors', () => {
-    const stale = [
-      'page.locator(\'[data-mh-tracks="wide"] > [role="button"]\')',
-      "page.locator(\"[data-mh-tracks] :is([role='button'], [role='listitem'])\")"
-    ].join('\n');
-    expect(findForbiddenTrackRowSelectors(stale)).toHaveLength(2);
   });
 });

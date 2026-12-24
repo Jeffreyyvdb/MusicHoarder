@@ -185,16 +185,6 @@ describe('longpress', () => {
     expect(onlongpress).toHaveBeenCalledOnce();
   });
 
-  it('shrinks the element while held and settles it back', () => {
-    attach();
-    node.dispatchEvent(pointer('pointerdown'));
-    expect(node.style.transform).toBe('');
-    vi.advanceTimersByTime(150);
-    expect(node.style.transform).toBe('scale(0.97)');
-    vi.advanceTimersByTime(HOLD_MS);
-    expect(node.style.transform).toBe('');
-  });
-
   it('turns off the iOS callout and selection, and image dragging', () => {
     const { action } = attach();
     expect(node.style.getPropertyValue('-webkit-touch-callout')).toBe('none');

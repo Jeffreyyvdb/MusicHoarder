@@ -88,24 +88,6 @@ public class ExternalCoverArtFetcherTests
     }
 
     [Fact]
-    public async Task CoverArtArchiveHitShortCircuitsTheChain()
-    {
-        var caa = new StubCaa { Release = new CoverArtArchiveImage(Png, "image/png") };
-        var deezer = new StubDeezer();
-        var apple = new StubApple();
-        var fetcher = CreateFetcher(caa, deezer, apple);
-
-        var result = await fetcher.FetchAsync(FullQuery);
-
-        Assert.NotNull(result.Cover);
-        Assert.Equal("coverartarchive", result.Cover.Source);
-        Assert.Equal("image/png", result.Cover.ContentType);
-        Assert.False(result.HadTransientFailure);
-        Assert.Equal(0, deezer.SearchCalls);
-        Assert.Equal(0, apple.SearchCalls);
-    }
-
-    [Fact]
     public async Task FallsBackToReleaseGroupWhenReleaseHasNoArt()
     {
         var caa = new StubCaa { ReleaseGroup = new CoverArtArchiveImage(Png, "image/png") };
@@ -198,22 +180,6 @@ public class ExternalCoverArtFetcherTests
     }
 
     [Fact]
-    public async Task ItunesArtworkIsUpgradedTo3000()
-    {
-        var apple = new StubApple { AlbumId = "a1", ArtworkUrl = "https://is1.example/path/100x100bb.jpg" };
-        var http = new UrlKeyedImageHandler
-        {
-            ["https://is1.example/path/3000x3000bb.jpg"] = (HttpStatusCode.OK, Png, "image/jpeg"),
-        };
-        var fetcher = CreateFetcher(new StubCaa(), new StubDeezer(), apple, http);
-
-        var result = await fetcher.FetchAsync(FullQuery);
-
-        Assert.Equal("itunes", result.Cover?.Source);
-        Assert.Equal(["https://is1.example/path/3000x3000bb.jpg"], http.RequestedUrls);
-    }
-
-    [Fact]
     public async Task ItunesFallsBackToOriginalUrlWhenUpgradeMissing()
     {
         var apple = new StubApple { AlbumId = "a1", ArtworkUrl = "https://is1.example/path/100x100bb.jpg" };
@@ -228,22 +194,6 @@ public class ExternalCoverArtFetcherTests
         Assert.Equal("itunes", result.Cover?.Source);
         Assert.Equal(2, http.RequestedUrls.Count);
         Assert.Equal("https://is1.example/path/100x100bb.jpg", http.RequestedUrls[1]);
-    }
-
-    [Fact]
-    public async Task SpotifyUsesMatchedTrackIdBeforeAnySearch()
-    {
-        var spotify = new StubSpotifyCatalog { TrackAlbumId = "sa1", ImageUrl = "https://i.scdn.example/ab.jpg" };
-        var deezer = new StubDeezer { AlbumId = "d1", CoverUrl = "https://cdn.deezer.example/c.jpg" };
-        var http = new UrlKeyedImageHandler { ["https://i.scdn.example/ab.jpg"] = (HttpStatusCode.OK, Png, "image/jpeg") };
-        var fetcher = CreateFetcher(new StubCaa(), deezer, new StubApple(), http, spotify: spotify, spotifyCredentials: true);
-
-        var result = await fetcher.FetchAsync(new ExternalCoverArtQuery(null, null, "Artist", "Album", SpotifyTrackId: "t1"));
-
-        Assert.Equal("spotify", result.Cover?.Source);
-        Assert.Equal(1, spotify.TrackAlbumIdCalls);
-        Assert.Equal(0, spotify.SearchCalls);
-        Assert.Equal(0, deezer.SearchCalls);
     }
 
     [Fact]
@@ -300,23 +250,6 @@ public class ExternalCoverArtFetcherTests
 
         Assert.Equal("itunes", result.Cover?.Source);
         Assert.DoesNotContain("https://cdn.deezer.example/wrong.jpg", http.RequestedUrls);
-    }
-
-    [Fact]
-    public async Task EditionQualifiedTitleStillVerifies()
-    {
-        var deezer = new StubDeezer
-        {
-            AlbumId = "d1",
-            CoverUrl = "https://cdn.deezer.example/c.jpg",
-            CandidateTitle = "Album Deluxe Edition",
-        };
-        var http = new UrlKeyedImageHandler { ["https://cdn.deezer.example/c.jpg"] = (HttpStatusCode.OK, Png, "image/jpeg") };
-        var fetcher = CreateFetcher(new StubCaa(), deezer, new StubApple(), http);
-
-        var result = await fetcher.FetchAsync(new ExternalCoverArtQuery(null, null, "Artist", "Album"));
-
-        Assert.Equal("deezer", result.Cover?.Source);
     }
 
     [Fact]

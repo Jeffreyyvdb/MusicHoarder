@@ -2,7 +2,7 @@
 // `api-client.ts` so signed-out visitors only download the magic-link and passkey sign-in flow
 // instead of the full authenticated API client.
 
-import { API_PREFIX } from '#lib/library-requests.ts';
+import { apiFetch } from '#lib/api/core.ts';
 import {
   getPasskeyAssertion,
   signalUnknownPasskey,
@@ -21,7 +21,7 @@ export async function requestMagicLink(
   email: string,
   options: { fromApp?: boolean } = {}
 ): Promise<RequestLinkResult> {
-  const response = await fetch(`${API_PREFIX}/api/auth/request-link`, {
+  const response = await apiFetch('/api/auth/request-link', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     // `client: "app"` makes the emailed link open a page that hands the token to the app
@@ -48,7 +48,7 @@ export async function completeAdminSetup(input: {
   displayName?: string | null;
   password: string;
 }): Promise<SetupAccountResult> {
-  const response = await fetch(`${API_PREFIX}/api/auth/setup`, {
+  const response = await apiFetch('/api/auth/setup', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
@@ -73,7 +73,7 @@ export async function loginWithPassword(input: {
   email: string;
   password: string;
 }): Promise<PasswordLoginResult> {
-  const response = await fetch(`${API_PREFIX}/api/auth/login-password`, {
+  const response = await apiFetch('/api/auth/login-password', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
@@ -90,8 +90,6 @@ export async function loginWithPassword(input: {
     status: response.status
   };
 }
-
-const WEBAUTHN_PREFIX = `${API_PREFIX}/api/auth/webauthn`;
 
 /** The server refused the passkey that was picked (as opposed to a cancelled or failed request). */
 export class PasskeyRefusedError extends Error {
@@ -115,7 +113,7 @@ export class UnknownPasskeyError extends PasskeyRefusedError {
  * autofill instead of opening a sheet; abort it through `mode.signal` before starting another.
  */
 export async function loginWithPasskey(mode: AssertionMode = {}): Promise<void> {
-  const beginRes = await fetch(`${WEBAUTHN_PREFIX}/authenticate/begin`, {
+  const beginRes = await apiFetch('/api/auth/webauthn/authenticate/begin', {
     method: 'POST',
     cache: 'no-store',
     signal: mode.signal
@@ -127,7 +125,7 @@ export async function loginWithPasskey(mode: AssertionMode = {}): Promise<void> 
 
   const assertion = await getPasskeyAssertion(options, mode);
 
-  const completeRes = await fetch(`${WEBAUTHN_PREFIX}/authenticate/complete`, {
+  const completeRes = await apiFetch('/api/auth/webauthn/authenticate/complete', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(assertion),

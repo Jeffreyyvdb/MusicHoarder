@@ -35,7 +35,7 @@ public class WishlistErrorAndSourcePickerTests
         Assert.DoesNotContain("not reached", item.LastError ?? "", StringComparison.OrdinalIgnoreCase);
         Assert.Contains("spotiflac container down", item.LastError ?? "");
 
-        var attempts = item.GetProviderAttempts();
+        var attempts = WishlistItem.ParseProviderAttempts(item.ProviderAttemptsJson);
         Assert.Equal(2, attempts.Count);
         Assert.Equal("spotiflac", attempts[0].Provider);
         Assert.Equal("Unavailable", attempts[0].Status);

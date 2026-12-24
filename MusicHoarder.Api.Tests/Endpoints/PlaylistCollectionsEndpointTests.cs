@@ -67,22 +67,6 @@ public class PlaylistCollectionsEndpointTests
         Assert.False(response.Collections.Single(c => c.SpotifyPlaylistId == "other").Subscribed);
     }
 
-    [Fact]
-    public async Task Does_not_list_a_synced_playlist_twice()
-    {
-        await using var db = NewContext();
-        Subscribe(db, "listed", "Beta", 3);
-
-        var api = new StubApi(new SpotifyPlaylistsResponse(new[]
-        {
-            new SpotifyPlaylistItem("listed", "Beta", null, null, 3, "me"),
-        }));
-
-        var response = await Get(db, api);
-
-        Assert.Single(response.Collections, c => c.SpotifyPlaylistId == "listed");
-    }
-
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

@@ -34,12 +34,6 @@ describe('matteScale', () => {
     expect(both).toBeCloseTo(Math.max(letterboxOnly, pillarboxOnly), 6);
   });
 
-  it('is 1 for a full-frame picture or an unmeasured video', () => {
-    expect(matteScale(...PHONE, ...FRAME, { letterbox: 0, pillarbox: 0 })).toBe(1);
-    expect(matteScale(...PHONE, ...FRAME, { letterbox: null, pillarbox: null })).toBe(1);
-    expect(matteScale(...PHONE, ...FRAME, {})).toBe(1);
-  });
-
   it('is 1 until the box and the frame have a size', () => {
     expect(matteScale(0, 0, ...FRAME, { letterbox: LETTERBOX })).toBe(1);
     expect(matteScale(...PHONE, 0, 0, { letterbox: LETTERBOX })).toBe(1);

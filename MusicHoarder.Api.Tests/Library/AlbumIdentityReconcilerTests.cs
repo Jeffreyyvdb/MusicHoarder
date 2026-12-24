@@ -45,22 +45,6 @@ public class AlbumIdentityReconcilerTests
     }
 
     [Fact]
-    public void Reconcile_NoMemberHasReleaseId_LeavesItNull_ButHarmonizesOtherFields()
-    {
-        var members = new[]
-        {
-            Song(releaseId: null, album: "1999", year: 2012),
-            Song(releaseId: null, album: "1999", year: 2012),
-        };
-
-        var identity = reconciler.Reconcile(members);
-
-        Assert.Null(identity.MusicBrainzReleaseId);
-        Assert.Equal("1999", identity.Album);
-        Assert.Equal(2012, identity.Year);
-    }
-
-    [Fact]
     public void Reconcile_Compilation_IsAdditive_OneTrueFlagWins()
     {
         var members = new[]

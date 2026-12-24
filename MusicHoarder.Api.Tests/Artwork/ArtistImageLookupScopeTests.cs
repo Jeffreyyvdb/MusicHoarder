@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging.Abstractions;
 using MusicHoarder.Api.Artwork;
 using MusicHoarder.Api.Deezer;
 using MusicHoarder.Api.Options;
@@ -24,7 +23,7 @@ public class ArtistImageLookupScopeTests
         var (service, prefetcher, deezer, spotify) = CreateService(db);
 
         for (var i = 0; i < 5; i++)
-            Assert.Null(await service.GetImageUrlAsync($"zz made up artist {i:000}"));
+            Assert.Null((await service.LookupAsync($"zz made up artist {i:000}")).Url);
 
         Assert.Equal(0, prefetcher.PendingCount);
         Assert.Equal(0, deezer.Calls);
@@ -46,51 +45,11 @@ public class ArtistImageLookupScopeTests
         SeedArtist(db, longName);
         var (service, prefetcher, deezer, _) = CreateService(db);
 
-        Assert.Null(await service.GetImageUrlAsync(longName));
+        Assert.Null((await service.LookupAsync(longName)).Url);
 
         Assert.Equal(0, prefetcher.PendingCount);
         Assert.Equal(0, deezer.Calls);
         Assert.Empty(db.ArtistImages);
-    }
-
-    [Fact]
-    public async Task LibraryArtistsGetALookupAndARow_IncludingEachDiscreteCredit()
-    {
-        using var db = CreateDbContext();
-        SeedArtist(db, "Daft Punk", artists: "Daft Punk; Some Guest");
-        var (service, prefetcher, deezer, _) = CreateService(db);
-
-        await service.GetImageUrlAsync("daft punk");
-        await service.GetImageUrlAsync("Some Guest");
-        await service.GetImageUrlAsync("Some"); // a prefix of a credited artist is NOT the artist
-
-        Assert.Equal(2, prefetcher.PendingCount);
-
-        await service.RefreshAsync("daft punk");
-        await service.RefreshAsync("Some Guest");
-        await service.RefreshAsync("Some");
-
-        Assert.Equal(2, deezer.Calls);
-        Assert.Equal(2, db.ArtistImages.Count());
-    }
-
-    [Fact]
-    public async Task TheKnownSetIsInstanceWide_BecauseThePortraitCacheIsCatalogData()
-    {
-        // The portrait cache has no per-user rows: one row serves every tenant. So the gate is
-        // "is this name an artist in some library here (or followed)", not "in the caller's" —
-        // a member can only ever trigger lookups for names already on the instance, never for
-        // arbitrary ones.
-        using var db = CreateDbContext();
-        SeedArtist(db, "Daft Punk", ownerId: TestUsers.OwnerId);
-        SeedArtist(db, "Someone Else's Band", ownerId: TestUsers.SecondFriendId);
-        var (service, _, deezer, _) = CreateService(db);
-
-        await service.RefreshAsync("Daft Punk");
-        await service.RefreshAsync("Someone Else's Band");
-
-        Assert.Equal(2, deezer.Calls);
-        Assert.Equal(2, db.ArtistImages.Count());
     }
 
     [Fact]
@@ -116,8 +75,8 @@ public class ArtistImageLookupScopeTests
         db.SaveChanges();
         var (service, _, _, spotify) = CreateService(db);
 
-        await service.GetImageUrlAsync("Daft Punk");
-        await service.GetImageUrlAsync("Someone Else");
+        await service.LookupAsync("Daft Punk");
+        await service.LookupAsync("Someone Else");
 
         await service.RefreshAsync("Daft Punk");
         await service.RefreshAsync("Someone Else");

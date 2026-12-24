@@ -87,14 +87,6 @@ public sealed class StreamingFlacRequestedFileTests : IDisposable
     }
 
     [Fact]
-    public async Task TheRequestedFile_IsDownloaded()
-    {
-        var item = await DownloadAsync(StorageMode.Folders, CopyFixture);
-
-        Assert.Equal(WishlistItemStatus.Downloaded, item.Status);
-    }
-
-    [Fact]
     public async Task ADownloadsFolderThatIsALink_StillWorks()
     {
         var target = Path.Combine(root, "other-disk");

@@ -277,28 +277,6 @@ public class PlaylistExportServiceTests
     }
 
     [Fact]
-    public async Task RunExport_SkipsUnsubscribedPlaylist()
-    {
-        using var temp = new TempDir();
-        await using var db = CreateDb();
-        SeedBuilt(db, 1, "sp:a", "A", "Aaa", Path.Combine(temp.Root, "A", "Album", "01 - Aaa.flac"));
-        await db.SaveChangesAsync();
-
-        // Spotify exposes a playlist, but it is not subscribed, so it must not be written.
-        var api = new StubApi(
-            new SpotifyLikedSongsResponse(0, 0, 50, []),
-            playlists: new SpotifyPlaylistsResponse(new[] { new SpotifyPlaylistItem("pl1", "My Mix", null, null, 1, "me") }),
-            playlistTracks: new SpotifyPlaylistTracksResponse(1, 0, 50, new[] { Track("sp:a", "A", "Aaa") }));
-
-        var service = CreateService(db, api, temp.Root);
-        var result = await service.RunExportAsync();
-
-        Assert.Equal(0, result.PlaylistsWritten);
-        Assert.False(File.Exists(Path.Combine(temp.Root, "Playlists", "My Mix.m3u8")));
-        Assert.False(await db.ExportedPlaylists.IgnoreQueryFilters().AnyAsync());
-    }
-
-    [Fact]
     public async Task Subscribe_ThenRunExport_WritesTheSubscribedCollection()
     {
         using var temp = new TempDir();

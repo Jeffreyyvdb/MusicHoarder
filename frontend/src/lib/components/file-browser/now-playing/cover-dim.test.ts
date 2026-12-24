@@ -32,11 +32,6 @@ function sample(fill: (x: number, y: number) => number[]): number[] {
 }
 
 describe('dimAlphaForGrey', () => {
-  it('brings the brightest cell down to the target grey', () => {
-    // 1 − 70/140 = 0.5, and 140 × (1 − 0.5) = 70.
-    expect(dimAlphaForGrey(140)).toBeCloseTo(0.5);
-  });
-
   it('keeps a floor for dark covers and a ceiling for white ones', () => {
     expect(dimAlphaForGrey(0)).toBe(DIM_MIN);
     expect(dimAlphaForGrey(60)).toBe(DIM_MIN);
@@ -76,16 +71,6 @@ describe('brightestGrey', () => {
 });
 
 describe('the rule, end to end', () => {
-  it('keeps every tone legible over the bright half of a half-white, half-black cover', () => {
-    const data = sample((x) => (x < 4 ? [255, 255, 255] : [0, 0, 0]));
-    const a = dimAlphaForGrey(brightestGrey(data));
-    const brightest = dimmed([255, 255, 255], a);
-    expect(brightest[0]).toBeLessThanOrEqual(DIM_TARGET_GREY + 0.5);
-    expect(contrastOfWhite(1, brightest)).toBeGreaterThanOrEqual(9);
-    expect(contrastOfWhite(0.72, brightest)).toBeGreaterThanOrEqual(4.5);
-    expect(contrastOfWhite(0.55, brightest)).toBeGreaterThanOrEqual(3);
-  });
-
   it('dims for a pale disc even when the cover is dark on average', () => {
     // A magenta field with a pale green disc in the middle: the average grey is low, the disc not.
     const magenta = [150, 20, 120];

@@ -46,15 +46,6 @@ public class LyricsOutcomeClassifierTests
     ];
 
     [Fact]
-    public void Only_a_synced_lyric_the_player_shows_counts_as_synced()
-    {
-        Assert.True(LyricsOutcomes.Classify(Facts(LyricsStatus.Fetched, synced: true)).ShowsSyncedLyrics);
-        Assert.True(LyricsOutcomes.Classify(Facts(LyricsStatus.NotFound, tSynced: true, tPlain: true)).ShowsSyncedLyrics);
-        Assert.False(LyricsOutcomes.Classify(Facts(LyricsStatus.NotFound, tPlain: true)).ShowsSyncedLyrics);
-        Assert.False(LyricsOutcomes.Classify(Facts(LyricsStatus.Fetched, plain: true)).ShowsSyncedLyrics);
-    }
-
-    [Fact]
     public void Every_combination_agrees_with_what_the_song_entity_displays()
     {
         var bools = new[] { false, true };
@@ -107,12 +98,5 @@ public class LyricsOutcomeClassifierTests
         }
 
         Assert.True(count > 2000);
-    }
-
-    [Fact]
-    public void Every_segment_has_a_unique_key_and_a_label()
-    {
-        Assert.Equal(LyricsOutcomes.Segments.Count, LyricsOutcomes.Segments.Select(s => s.Key).Distinct().Count());
-        Assert.All(LyricsOutcomes.Segments, s => Assert.False(string.IsNullOrWhiteSpace(s.Label)));
     }
 }

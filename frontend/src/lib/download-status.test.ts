@@ -4,16 +4,13 @@ import type { DownloadFailure, DownloadLibrary } from '#lib/native/downloads.ts'
 import {
   DOWNLOAD_RING_CIRCUMFERENCE,
   collectionMarks,
-  downloadFailureCopy,
   downloadRingMetrics,
   formatSongCount,
   LARGE_DOWNLOAD_BYTES,
   needsSizeCheck,
   planDownload,
   libraryFailures,
-  summarizeCollectionFailures,
-  summarizeDownloads,
-  type DownloadFailureKey
+  summarizeCollectionFailures
 } from '#lib/download-status.ts';
 
 const song = (id: number) => ({ id, title: `Song ${id}` }) as ApiSong;
@@ -54,19 +51,6 @@ function makeLibrary(
 }
 
 describe('download-status', () => {
-  it('provides plain-language copy for every failure type without HTTP codes or raw enum names', () => {
-    const reasons: DownloadFailureKey[] = ['space', 'auth', 'gone', 'server', 'network', 'unknown'];
-    for (const reason of reasons) {
-      const copy = downloadFailureCopy(reason);
-      const texts = [copy.title, copy.shortReason, copy.detail(1), copy.detail(3)];
-      for (const text of texts) {
-        expect(text.length).toBeGreaterThan(0);
-        expect(text).not.toMatch(/\b(401|403|404|429|500|502|503)\b/);
-        expect(text).not.toMatch(/\b(auth|gone|ENOSPC|URLError)\b/);
-      }
-    }
-  });
-
   it('groups collection failures in priority order and tracks unfetched songs', () => {
     const songs = [song(1), song(2), song(3), song(4), song(5)];
     const library = makeLibrary(
@@ -118,16 +102,6 @@ describe('download-status', () => {
       ['unknown', 1]
     ]);
     expect(libraryFailures(makeLibrary([{ id: 1, state: 'ready' }]))).toEqual([]);
-  });
-
-  it('counts where the songs on the phone stand', () => {
-    const library = makeLibrary([
-      { id: 1, state: 'ready' },
-      { id: 2, state: 'waiting' },
-      { id: 3, state: 'waiting' },
-      { id: 4, state: 'failed' }
-    ]);
-    expect(summarizeDownloads(library)).toEqual({ ready: 1, waiting: 2, failed: 1, total: 4 });
   });
 
   it('marks a collection as downloaded only when every one of its songs is', () => {

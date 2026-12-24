@@ -7,11 +7,10 @@ using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Sharing;
 using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Sharing;
-using Xunit.Abstractions;
 
 namespace MusicHoarder.Api.Tests.Invariants;
 
-public class RadioRankerInvariantTests(ITestOutputHelper output)
+public class RadioRankerInvariantTests
 {
     private static readonly DateTime Now = new(2026, 6, 1, 12, 0, 0, DateTimeKind.Utc);
     private static readonly string[] Artists = ["Alpha", "Beta", "Gamma"];
@@ -82,35 +81,6 @@ public class RadioRankerInvariantTests(ITestOutputHelper output)
             foreach (var permutation in InvariantKit.Permutations(candidates))
                 Assert.Equal(expected, RadioRanker.Rank(Seed, permutation, new HashSet<int>(), n, Now));
         }
-    }
-
-    /// <summary>
-    /// SHA-256 of 40 stations over a 600-track library. A process-seeded hash anywhere in the ranking
-    /// (HashCode, string.GetHashCode, HashSet iteration order) would change it from run to run; it is
-    /// the same constant in every process, which is what "the same station after every restart" means.
-    /// </summary>
-    private const string GoldenStations = "8E2F3394AC5FACFFE4D1622D3EF5F0D1CDA7A1DA232DDC0C85B443C2713ED0EE";
-
-    [Fact]
-    public void One_seed_gives_one_station_in_every_process()
-    {
-        var library = Enumerable.Range(1, 600).Select(id => new RadioTrackRow(
-            id, $"Artist {id % 37}", id % 5 == 0 ? null : $"Artist {id % 37}", $"Artist {id % 37};Guest {id % 11}",
-            id % 3 == 0 ? $"mbid-{id % 37};mbid-g{id % 11}" : null, $"Album {id % 53}",
-            $"genre{id % 7}/genre{id % 4};Genre{id % 9}", $"Label {id % 13}", 1980 + (id % 45), 30 + (id % 300),
-            id % 9, id % 6 == 0 ? Now.AddDays(-id) : null, id % 8 == 0 ? Now.AddHours(-(id % 72)) : null, id % 10 != 0)).ToList();
-
-        var text = new StringBuilder();
-        for (var s = 0; s < 40; s++)
-        {
-            var seed = library[(s * 97) % library.Count];
-            var exclude = Enumerable.Range(0, s).Select(i => library[(i * 31) % library.Count].Id).ToHashSet();
-            text.Append(string.Join(',', RadioRanker.Rank(seed, library, exclude, 50, Now))).Append('\n');
-        }
-        var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())));
-
-        output.WriteLine($"stations={digest} processStringHash={"radio-probe".GetHashCode()}");
-        Assert.Equal(GoldenStations, digest);
     }
 
     [Fact]

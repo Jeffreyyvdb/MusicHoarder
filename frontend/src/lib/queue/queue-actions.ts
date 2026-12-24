@@ -1,5 +1,6 @@
 import { toast } from 'svelte-sonner';
-import { toPlayerSong, type ApiSong } from '#lib/api-client.ts';
+import type { ApiSong } from '#lib/api/songs.ts';
+import { toPlayerSong } from '#lib/media-urls.ts';
 import { playerStore, type PlayerSong } from '#lib/stores/player.svelte.ts';
 import { songDetail } from '#lib/stores/song-detail.svelte.ts';
 import { artistOf } from '#lib/track-list-view.svelte.ts';

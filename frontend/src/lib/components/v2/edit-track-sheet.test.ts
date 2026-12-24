@@ -3,7 +3,6 @@ import { render } from 'svelte/server';
 import { updateSongMetadata, uploadSongCover, type ApiSong } from '#lib/api-client.ts';
 import {
   buildUpdateMetadataPayload,
-  formatTrackSubtitle,
   hasUnsavedTagChanges,
   mergeHydratedDetail,
   seedTrackSnapshot,
@@ -50,7 +49,6 @@ vi.mock('#lib/stores/songs.svelte.ts', () => ({
 }));
 
 const { default: TrackTimelineV2 } = await import('./TrackTimelineV2.svelte');
-const { default: EditTrackSheet } = await import('./EditTrackSheet.svelte');
 
 function makeSong(): ApiSong {
   return {
@@ -135,51 +133,6 @@ describe('track edit API helpers', () => {
     expect(init?.body).toBe(JSON.stringify({ album: "Hurry Up, We're Dreaming", year: 2011 }));
   });
 
-  it('updateSongMetadata sends explicit clear flags in PATCH JSON body', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({
-          id: 42,
-          fileName: '02 Midnight City.flac',
-          title: 'Midnight City',
-          artist: 'M83',
-          albumArtist: 'M83',
-          album: "Hurry Up, We're Dreaming",
-          year: null,
-          trackNumber: null,
-          discNumber: null,
-          genre: 'Synthpop',
-          enrichmentStatus: 2,
-          libraryBuildStatus: 0,
-          isManuallyApproved: true,
-          hasCoverArt: true,
-          coverVersion: 'v1'
-        }),
-        { status: 200, headers: { 'content-type': 'application/json' } }
-      )
-    );
-
-    const res = await updateSongMetadata(42, {
-      title: 'Midnight City',
-      clearYear: true,
-      clearTrackNumber: true,
-      clearDiscNumber: true
-    });
-
-    expect(res.year).toBeNull();
-    expect(res.trackNumber).toBeNull();
-    expect(res.discNumber).toBeNull();
-    const [, init] = fetchSpy.mock.calls[0];
-    expect(init?.body).toBe(
-      JSON.stringify({
-        title: 'Midnight City',
-        clearYear: true,
-        clearTrackNumber: true,
-        clearDiscNumber: true
-      })
-    );
-  });
-
   it('uploadSongCover sends PUT /songs/{id}/cover with FormData', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       new Response(
@@ -225,22 +178,6 @@ describe('TrackTimelineV2 Edit tags owner visibility', () => {
     };
     const { body } = render(TrackTimelineV2, { props: { songId: 42 } });
     expect(body).not.toContain('Edit tags');
-  });
-});
-
-describe('EditTrackSheet rendering', () => {
-  it('renders without error when closed', () => {
-    const { body } = render(EditTrackSheet, {
-      props: { open: false, songId: 42 }
-    });
-    expect(body).toBeTypeOf('string');
-  });
-
-  it('supports nested mode without error when closed', () => {
-    const { body } = render(EditTrackSheet, {
-      props: { open: false, songId: 42, nested: true }
-    });
-    expect(body).toBeTypeOf('string');
   });
 });
 
@@ -424,15 +361,5 @@ describe('edit-track-sheet state & snapshot logic', () => {
     expect(() =>
       buildUpdateMetadataPayload({ ...base.values, trackNumber: '-2' }, base.hadNumericValue)
     ).toThrow(expect.objectContaining({ field: 'trackNumber' }));
-  });
-
-  it('formats the snapshotted drawer header subtitle cleanly', () => {
-    expect(formatTrackSubtitle('Midnight City', 'M83', '02 Midnight City.flac')).toBe(
-      'Midnight City · M83'
-    );
-    expect(formatTrackSubtitle('', 'M83', '02 Midnight City.flac')).toBe(
-      '02 Midnight City.flac · M83'
-    );
-    expect(formatTrackSubtitle('Midnight City', '', '02 Midnight City.flac')).toBe('Midnight City');
   });
 });

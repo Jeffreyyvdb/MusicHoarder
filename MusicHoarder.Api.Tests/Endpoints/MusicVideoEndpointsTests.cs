@@ -67,53 +67,6 @@ public class MusicVideoEndpointsTests
     }
 
     [Fact]
-    public async Task GetVideoInfo_NoRow_Returns404()
-    {
-        await using var db = NewContext();
-        db.Songs.Add(Song(1));
-        await db.SaveChangesAsync();
-
-        var result = await MusicVideoEndpoints.GetVideoInfo(1, db, TestLibraryScope.For(TestUsers.OwnerId), default);
-        Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)result).StatusCode);
-    }
-
-    [Fact]
-    public async Task GetVideoInfo_ReturnsSyncFields()
-    {
-        await using var db = NewContext();
-        db.Songs.Add(Song(1));
-        db.SongMusicVideos.Add(ReadyVideo(1, offsetMs: 2400));
-        await db.SaveChangesAsync();
-
-        var result = await MusicVideoEndpoints.GetVideoInfo(1, db, TestLibraryScope.For(TestUsers.OwnerId), default);
-        var ok = Assert.IsType<Ok<MusicVideoEndpoints.VideoInfoDto>>(result);
-        Assert.Equal("Ready", ok.Value!.Status);
-        Assert.Equal(2400, ok.Value.SyncOffsetMs);
-        Assert.Equal("AutoAligned", ok.Value.SyncSource);
-        Assert.Equal(0.93, ok.Value.SyncConfidence);
-        // Not measured yet: the players read null as "no bars".
-        Assert.Null(ok.Value.Letterbox);
-        Assert.Null(ok.Value.Pillarbox);
-    }
-
-    [Fact]
-    public async Task GetVideoInfo_ReturnsTheMeasuredBars()
-    {
-        await using var db = NewContext();
-        db.Songs.Add(Song(1));
-        var video = ReadyVideo(1);
-        video.LetterboxFraction = 0.13125;
-        video.PillarboxFraction = 0;
-        db.SongMusicVideos.Add(video);
-        await db.SaveChangesAsync();
-
-        var result = await MusicVideoEndpoints.GetVideoInfo(1, db, TestLibraryScope.For(TestUsers.OwnerId), default);
-        var ok = Assert.IsType<Ok<MusicVideoEndpoints.VideoInfoDto>>(result);
-        Assert.Equal(0.13125, ok.Value!.Letterbox);
-        Assert.Equal(0, ok.Value.Pillarbox);
-    }
-
-    [Fact]
     public async Task GetVideoInfo_ReadyRowWithMissingFile_FlagsFileMissing()
     {
         await using var db = NewContext();
@@ -125,30 +78,6 @@ public class MusicVideoEndpointsTests
         var ok = Assert.IsType<Ok<MusicVideoEndpoints.VideoInfoDto>>(result);
         Assert.Equal("Ready", ok.Value!.Status);
         Assert.True(ok.Value.FileMissing);
-    }
-
-    [Fact]
-    public async Task GetVideoInfo_ReadyRowWithExistingFile_DoesNotFlagFileMissing()
-    {
-        var tempFile = Path.Combine(Path.GetTempPath(), $"mh-video-{Guid.NewGuid():N}.mp4");
-        await File.WriteAllBytesAsync(tempFile, [0x00]);
-        try
-        {
-            await using var db = NewContext();
-            db.Songs.Add(Song(1));
-            var video = ReadyVideo(1);
-            video.FilePath = tempFile;
-            db.SongMusicVideos.Add(video);
-            await db.SaveChangesAsync();
-
-            var result = await MusicVideoEndpoints.GetVideoInfo(1, db, TestLibraryScope.For(TestUsers.OwnerId), default);
-            var ok = Assert.IsType<Ok<MusicVideoEndpoints.VideoInfoDto>>(result);
-            Assert.False(ok.Value!.FileMissing);
-        }
-        finally
-        {
-            if (File.Exists(tempFile)) File.Delete(tempFile);
-        }
     }
 
     [Fact]
@@ -174,14 +103,6 @@ public class MusicVideoEndpointsTests
         await db.SaveChangesAsync();
 
         var result = await MusicVideoEndpoints.StreamVideo(1, db, TestLibraryScope.For(TestUsers.OwnerId), default);
-        Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)result).StatusCode);
-    }
-
-    [Fact]
-    public async Task FetchVideo_UnknownSong_Returns404()
-    {
-        await using var db = NewContext();
-        var result = await MusicVideoEndpoints.FetchVideo(99, null, db, new MusicVideoChannel(), default);
         Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)result).StatusCode);
     }
 

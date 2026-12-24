@@ -65,41 +65,4 @@ public class EnrichmentProviderResultExtensionsTests
         Assert.Equal(EnrichmentStatus.Matched, match.RecommendedStatus);
         Assert.Equal("[\"duration_mismatch\"]", match.WarningsJson);
     }
-
-    [Fact]
-    public void ToMatchData_NoWarnings_LeavesWarningsJsonNull()
-    {
-        var candidate = NewMinimalCandidate(warnings: []);
-
-        var match = candidate.ToMatchData(EnrichmentStatus.Matched);
-
-        Assert.Null(match.WarningsJson);
-    }
-
-    [Fact]
-    public void ToMatchData_SubstitutesTheRequestedRecommendedStatus()
-    {
-        var candidate = NewMinimalCandidate(warnings: ["x"]) with { RecommendedStatus = EnrichmentStatus.Failed };
-
-        var match = candidate.ToMatchData(EnrichmentStatus.NeedsReview);
-
-        Assert.Equal(EnrichmentStatus.NeedsReview, match.RecommendedStatus);
-    }
-
-    private static EnrichmentProviderResult NewMinimalCandidate(List<string> warnings) =>
-        new(
-            Artist: "A",
-            AlbumArtist: "A",
-            Title: "T",
-            Year: null,
-            TrackNumber: null,
-            MusicBrainzId: null,
-            MusicBrainzReleaseId: null,
-            SpotifyId: null,
-            AcoustIdTrackId: null,
-            Isrc: null,
-            MatchedBy: "SpotifyAPI",
-            MatchConfidence: 0.5,
-            MatchWarnings: warnings,
-            RecommendedStatus: EnrichmentStatus.NeedsReview);
 }

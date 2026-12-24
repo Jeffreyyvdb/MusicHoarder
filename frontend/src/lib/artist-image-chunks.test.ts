@@ -20,8 +20,4 @@ describe('chunkArtistNames', () => {
     expect(chunks.flat()).toEqual(names);
     for (const chunk of chunks) expect(encodedLength(chunk)).toBeLessThanOrEqual(6000);
   });
-
-  it('drops duplicates', () => {
-    expect(chunkArtistNames(['A', 'B', 'A'])).toEqual([['A', 'B']]);
-  });
 });

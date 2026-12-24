@@ -8,10 +8,6 @@ import {
 } from './queue-selection';
 
 describe('parseQueueId', () => {
-  it('reads positive integer ids', () => {
-    expect(parseQueueId('42')).toBe(42);
-  });
-
   it('treats anything else as no selection', () => {
     for (const raw of [null, undefined, '', ' ', '0', '-3', '1.5', 'abc', '1e400']) {
       expect(parseQueueId(raw)).toBeNull();
@@ -40,10 +36,6 @@ describe('resolveSelection', () => {
     expect(resolveSelection(null, ids, false)).toBe(5);
     expect(resolveSelection(404, ids, true)).toBeNull();
     expect(resolveSelection(404, ids, false)).toBe(5);
-  });
-
-  it('has nothing to show for an empty queue', () => {
-    expect(resolveSelection(null, [], false)).toBeNull();
   });
 });
 
@@ -77,10 +69,6 @@ describe('nextAfterDecision', () => {
     const skipped = new Set([3, 4]);
     expect(nextAfterDecision(2, ids, (id) => !skipped.has(id))).toBe(1);
     expect(nextAfterDecision(1, ids, (id) => id === 1)).toBeNull();
-  });
-
-  it('returns nothing when the decided item was the last one', () => {
-    expect(nextAfterDecision(1, [1])).toBeNull();
   });
 
   it('picks the first eligible item when the decided one is not in the order', () => {

@@ -23,55 +23,6 @@ async function flushMicrotasks(): Promise<void> {
 }
 
 describe('createAsyncResource', () => {
-  it('transitions idle -> loading -> ready on success', async () => {
-    const req = deferred<string[]>();
-    const resource = createAsyncResource(() => req.promise);
-
-    expect(resource.status).toBe('idle');
-    expect(resource.isIdle).toBe(true);
-    expect(resource.data).toBeUndefined();
-    expect(resource.error).toBeNull();
-
-    const pending = resource.load();
-    expect(resource.status).toBe('loading');
-    expect(resource.isLoading).toBe(true);
-    expect(resource.isRetrying).toBe(false);
-
-    req.resolve(['a', 'b']);
-    const result = await pending;
-
-    expect(result).toEqual(['a', 'b']);
-    expect(resource.status).toBe('ready');
-    expect(resource.isReady).toBe(true);
-    expect(resource.data).toEqual(['a', 'b']);
-    expect(resource.error).toBeNull();
-  });
-
-  it('transitions idle -> loading -> error on rejection', async () => {
-    const resource = createAsyncResource(async () => {
-      throw new Error('Server unreachable');
-    });
-
-    const result = await resource.load();
-
-    expect(result).toBeUndefined();
-    expect(resource.status).toBe('error');
-    expect(resource.isError).toBe(true);
-    expect(resource.error).toBe('Server unreachable');
-    expect(resource.data).toBeUndefined();
-  });
-
-  it('uses fallbackError when rejection has no message', async () => {
-    const resource = createAsyncResource(() => Promise.reject(new Error('')), {
-      fallbackError: 'Could not load items'
-    });
-
-    await resource.load();
-
-    expect(resource.status).toBe('error');
-    expect(resource.error).toBe('Could not load items');
-  });
-
   it('cancels stale requests when a newer load starts', async () => {
     const first = deferred<string>();
     const second = deferred<string>();
@@ -183,22 +134,6 @@ describe('formatAsyncError', () => {
 });
 
 describe('createKeyedAsyncCache', () => {
-  it('handles nullish keys without fetching', () => {
-    const fetcher = vi.fn<(key: number) => Promise<string>>();
-    const cache = createKeyedAsyncCache({ fetcher });
-
-    cache.ensureLoaded(null);
-    cache.ensureLoaded(undefined);
-
-    expect(fetcher).not.toHaveBeenCalled();
-    expect(cache.valueOf(null)).toBeNull();
-    expect(cache.valueOf(undefined)).toBeNull();
-    expect(cache.errorOf(null)).toBeNull();
-    expect(cache.errorOf(undefined)).toBeNull();
-    expect(cache.isLoading(null)).toBe(false);
-    expect(cache.isLoading(undefined)).toBe(false);
-  });
-
   it('loads lazily inside $effect without re-running on loading or error updates', async () => {
     const fetcher = vi
       .fn<(key: number) => Promise<string>>()

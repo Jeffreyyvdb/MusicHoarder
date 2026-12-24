@@ -18,14 +18,9 @@ public interface IArtistImageService
     /// a missing or stale row is enqueued for <see cref="ArtistImagePrefetchBackgroundService"/>
     /// and whatever is cached (possibly stale, possibly null = negative cache) is returned now.
     /// <paramref name="large"/> picks the hero-sized portrait when the provider offered one.
-    /// Null when disabled, the name is blank or over-long, or no row exists yet.
-    /// </summary>
-    Task<string?> GetImageUrlAsync(string name, bool large = false, CancellationToken ct = default);
-
-    /// <summary>
-    /// <see cref="GetImageUrlAsync"/>, also saying whether a background lookup is pending for the
-    /// name — so a miss can be cached briefly while the portrait may still arrive, and for longer
-    /// once the providers have said they have none.
+    /// Null when disabled, the name is blank or over-long, or no row exists yet. Also says whether a
+    /// background lookup is pending for the name — so a miss can be cached briefly while the portrait
+    /// may still arrive, and for longer once the providers have said they have none.
     /// </summary>
     Task<ArtistImageLookup> LookupAsync(string name, bool large = false, CancellationToken ct = default);
 
@@ -87,9 +82,6 @@ public sealed class ArtistImageService : IArtistImageService
         _callerArtists = callerArtists;
         _logger = logger;
     }
-
-    public async Task<string?> GetImageUrlAsync(string name, bool large = false, CancellationToken ct = default) =>
-        (await LookupAsync(name, large, ct)).Url;
 
     public async Task<ArtistImageLookup> LookupAsync(string name, bool large = false, CancellationToken ct = default)
     {

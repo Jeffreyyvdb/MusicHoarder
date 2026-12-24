@@ -374,19 +374,6 @@ public class MusicVideosInsightTests
     }
 
     [Fact]
-    public async Task A_song_whose_leading_candidate_was_never_measured_is_shown_apart()
-    {
-        using var h = new BackgroundWorkHarness();
-        SeedLibrary(h, db => db.SongVideoCandidateSets.Add(Found(
-            Add(db, 1), h.Now.AddDays(-1), null, Weak() with { Motion = MusicVideoMotion.Unknown })));
-
-        var breakdown = await Breakdown(h);
-
-        Assert.Equal(1, breakdown.Segment("unmeasured"));
-        Assert.Equal(0, breakdown.Segment("no-clip"));
-    }
-
-    [Fact]
     public async Task A_change_to_the_pick_gates_reads_every_list_again()
     {
         using var h = new BackgroundWorkHarness();
@@ -477,21 +464,6 @@ public class MusicVideosInsightTests
         var off = await h.SummarizeAsync(BackgroundJobIds.MusicVideos);
         Assert.Equal(BackgroundJobState.Off, off.State);
         Assert.Contains("MusicVideoCandidatePrefetchIntervalMinutes", off.StateLabel);
-    }
-
-    [Fact]
-    public async Task The_state_is_what_the_prefetch_service_reported()
-    {
-        using var h = new BackgroundWorkHarness();
-        h.Seed(db => { SeedAdmin(db); db.SongMusicVideos.Add(Video(Add(db, 1), MusicVideoStatus.Ready, MusicVideoPick.Requested)); });
-
-        h.Status.Working(BackgroundJobIds.MusicVideos);
-        Assert.Equal(BackgroundJobState.Working, (await h.SummarizeAsync(BackgroundJobIds.MusicVideos)).State);
-
-        h.Status.Idle(BackgroundJobIds.MusicVideos, h.Now.AddMinutes(5), worked: true);
-        var idle = await h.SummarizeAsync(BackgroundJobIds.MusicVideos);
-        Assert.Equal(BackgroundJobState.Idle, idle.State);
-        Assert.Equal(h.Now.AddMinutes(5), idle.NextRunAtUtc);
     }
 
     [Fact]

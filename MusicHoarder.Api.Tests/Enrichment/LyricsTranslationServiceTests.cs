@@ -124,22 +124,6 @@ public class LyricsTranslationServiceTests
             service.TranslateAsync("[00:01.00]a", null, null, null, CancellationToken.None));
     }
 
-    [Fact]
-    public void IsConfigured_FalseWithoutOpenRouterKey()
-    {
-        var service = CreateService(new ScriptedChatHandler(_ => Chat("{}")), apiKey: "");
-
-        Assert.False(service.IsConfigured);
-    }
-
-    [Fact]
-    public void IsConfigured_FalseWhenDisabledOrModelMissing()
-    {
-        Assert.False(CreateService(new ScriptedChatHandler(_ => Chat("{}")), enabled: false).IsConfigured);
-        Assert.False(CreateService(new ScriptedChatHandler(_ => Chat("{}")), model: "").IsConfigured);
-        Assert.True(CreateService(new ScriptedChatHandler(_ => Chat("{}"))).IsConfigured);
-    }
-
     // --- helpers ---
 
     private static LyricsTranslationService CreateService(

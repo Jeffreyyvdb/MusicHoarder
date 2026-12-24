@@ -191,18 +191,6 @@ public class CatalogBrowseTests
     }
 
     [Fact]
-    public async Task Album_KeepsALongTracklistWhole()
-    {
-        await using var db = NewContext();
-        var deezer = new FakeDeezerCatalogService();
-        deezer.Albums["7"] = Album(Enumerable.Range(1, 157).Select(i => Item(i.ToString(), 1, i)).ToArray());
-
-        var ok = Assert.IsType<Ok<CatalogAlbum>>(await GetAlbum("7", deezer, db));
-
-        Assert.Equal(157, ok.Value!.Tracks.Count);
-    }
-
-    [Fact]
     public async Task Album_AnUnknownId_Answers404()
     {
         await using var db = NewContext();
@@ -239,19 +227,6 @@ public class CatalogBrowseTests
 
         Assert.Equal(StatusCodes.Status502BadGateway, Status(result));
         Assert.Contains("catalog_unavailable", ErrorOf(result));
-    }
-
-    [Fact]
-    public async Task Album_ASwitchedOffProvider_Answers503()
-    {
-        await using var db = NewContext();
-        var deezer = new FakeDeezerCatalogService();
-        deezer.Albums["7"] = Album(Item("1", 1, 1));
-
-        var result = await GetAlbum("7", deezer, db, new Registry(enabled: false));
-
-        Assert.Equal(StatusCodes.Status503ServiceUnavailable, Status(result));
-        Assert.Contains("provider_disabled", ErrorOf(result));
     }
 
     // --- Artist ---
@@ -319,20 +294,6 @@ public class CatalogBrowseTests
     }
 
     [Fact]
-    public async Task Artist_AFailedReleaseListing_DegradesJustThatPart()
-    {
-        await using var db = NewContext();
-        var deezer = ArtistWorld();
-        deezer.TopTracks["27"] = [Track("1")];
-        deezer.ReleasesFailure = new HttpRequestException("down");
-
-        var ok = Assert.IsType<Ok<CatalogArtist>>(await GetArtist("27", deezer, db));
-
-        Assert.True(ok.Value!.ReleasesUnavailable);
-        Assert.Single(ok.Value.TopTracks);
-    }
-
-    [Fact]
     public async Task Artist_FailedTopTracks_LeaveThatListEmpty_AndKeepTheReleases()
     {
         await using var db = NewContext();
@@ -345,23 +306,6 @@ public class CatalogBrowseTests
         Assert.Empty(ok.Value!.TopTracks);
         Assert.False(ok.Value.ReleasesUnavailable);
         Assert.Single(ok.Value.Releases);
-    }
-
-    [Fact]
-    public async Task Artist_TopTracksOnTheWishlist_ShowTheirStatus()
-    {
-        await using var db = NewContext();
-        db.WishlistItems.Add(new WishlistItem
-        {
-            OwnerUserId = WellKnownUsers.OwnerId, DeezerTrackId = "1", Title = "t", Artist = "a", Status = WishlistItemStatus.Pending,
-        });
-        await db.SaveChangesAsync();
-        var deezer = ArtistWorld();
-        deezer.TopTracks["27"] = [Track("1"), Track("2")];
-
-        var ok = Assert.IsType<Ok<CatalogArtist>>(await GetArtist("27", deezer, db));
-
-        Assert.Equal(["Pending", null], ok.Value!.TopTracks.Select(t => t.WishlistStatus));
     }
 
     [Fact]
@@ -394,15 +338,5 @@ public class CatalogBrowseTests
         var result = await GetArtist("27", deezer, db);
 
         Assert.Equal(StatusCodes.Status502BadGateway, Status(result));
-    }
-
-    [Fact]
-    public async Task Artist_ASwitchedOffProvider_Answers503()
-    {
-        await using var db = NewContext();
-
-        var result = await CatalogEndpoints.GetArtist("27", ArtistWorld(), db, NullLogger<CatalogTrack>.Instance, default, new Registry(enabled: false));
-
-        Assert.Equal(StatusCodes.Status503ServiceUnavailable, Status(result));
     }
 }

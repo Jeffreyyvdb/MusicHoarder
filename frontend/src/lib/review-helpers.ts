@@ -291,16 +291,6 @@ export function elapsedMs(detail: EnrichmentDetail | null | undefined): number |
   return Math.max(...times) - Math.min(...times);
 }
 
-/** "79ms" / "1.2s" / "3m 05s" — honest formatting of a derived duration. */
-export function formatElapsed(ms: number | null): string {
-  if (ms == null) return '—';
-  if (ms < 1000) return `${ms}ms`;
-  if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
-  const m = Math.floor(ms / 60_000);
-  const s = Math.round((ms % 60_000) / 1000);
-  return `${m}m ${String(s).padStart(2, '0')}s`;
-}
-
 /** The big DECISION KPI: where the song currently stands. */
 export function decisionLabel(detail: EnrichmentDetail | null | undefined): string {
   const status = (detail?.enrichmentStatus ?? '').toLowerCase();

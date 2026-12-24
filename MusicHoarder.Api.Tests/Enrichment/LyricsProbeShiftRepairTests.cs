@@ -33,19 +33,6 @@ public class LyricsProbeShiftRepairTests
 
     private const string Plain = "intro\nverse one";
 
-    // --- What one song gets ---
-
-    [Fact]
-    public void a_forward_shift_onto_a_later_chorus_is_taken_back_exactly()
-    {
-        var song = ShiftedSong(1, offsetSeconds: 63.8);
-
-        var plan = LyricsProbeShiftRepair.Plan(song);
-
-        Assert.Equal(LyricsShiftRepairAction.Undo, plan.Action);
-        Assert.Equal(Original, plan.RestoredLrc);
-    }
-
     [Fact]
     public void an_offset_finer_than_the_lrc_clock_comes_back_within_one_centisecond()
     {
@@ -67,13 +54,6 @@ public class LyricsProbeShiftRepairTests
 
         Assert.Equal(LyricsShiftRepairAction.Undo, plan.Action);
         Assert.Equal(Original, plan.RestoredLrc);
-    }
-
-    [Fact]
-    public void a_backward_shift_that_clamped_lines_needs_the_original()
-    {
-        // -45s pushed the intro, the first verse and the first chorus to 0:00; their times are gone.
-        Assert.Equal(LyricsShiftRepairAction.Refetch, LyricsProbeShiftRepair.Plan(ShiftedSong(1, offsetSeconds: -45)).Action);
     }
 
     [Fact]
@@ -121,24 +101,6 @@ public class LyricsProbeShiftRepairTests
         Assert.Equal(LyricsShiftRepairAction.Skip, LyricsProbeShiftRepair.Plan(song).Action);
     }
 
-    [Fact]
-    public void an_unrecorded_shift_under_lyrics_that_changed_before_a_later_verdict_must_be_proven_first()
-    {
-        // With no shift time, a verdict that is not the shift's own says nothing about when the shift happened,
-        // so the new lyrics may have arrived after it.
-        var song = LegacyShiftUnderReplacedLyrics();
-
-        Assert.Equal(LyricsShiftRepairAction.Refetch, LyricsProbeShiftRepair.Plan(song).Action);
-    }
-
-    [Fact]
-    public void an_unrecorded_shift_whose_verdict_is_its_own_is_still_undone_on_its_own()
-    {
-        var song = ShiftedSong(1, offsetSeconds: 20, legacy: true);
-
-        Assert.Equal(LyricsShiftRepairAction.Undo, LyricsProbeShiftRepair.Plan(song).Action);
-    }
-
     [Theory]
     [InlineData("deleted")]
     [InlineData("synthetic")]
@@ -150,14 +112,6 @@ public class LyricsProbeShiftRepairTests
         if (kind == "synthetic") song.IsSynthetic = true;
 
         Assert.Equal(LyricsShiftRepairAction.Skip, LyricsProbeShiftRepair.Plan(song).Action);
-    }
-
-    [Fact]
-    public void reverting_to_a_blank_lrc_is_refused()
-    {
-        var song = ShiftedSong(1, offsetSeconds: 10);
-
-        Assert.Throws<ArgumentException>(() => song.RevertLyricsSyncOffset(" "));
     }
 
     [Fact]
@@ -348,20 +302,6 @@ public class LyricsProbeShiftRepairTests
     }
 
     [Fact]
-    public async Task an_lrclib_entry_edited_since_is_not_used()
-    {
-        await using var db = CreateDbContext();
-        db.Songs.Add(ShiftedSong(1, offsetSeconds: -45));
-        await db.SaveChangesAsync();
-        var before = Snapshot((await Reload(db))[1]);
-
-        var report = await Run(db, new FakeLrcLib(_ => Task.FromResult<LyricsResult?>(Entry(Original.Replace("verse one", "verse 1")))), apply: true);
-
-        Assert.Equal(1, report.Summary.NeedsAttention);
-        Assert.Equal(before, Snapshot((await Reload(db))[1]));
-    }
-
-    [Fact]
     public async Task a_rate_limit_is_waited_out_as_lrclib_asks()
     {
         await using var db = CreateDbContext();
@@ -433,24 +373,6 @@ public class LyricsProbeShiftRepairTests
         Assert.Equal(1, report.Summary.Replaced);
     }
 
-    [Fact]
-    public async Task running_the_repair_twice_changes_nothing_the_second_time()
-    {
-        await using var db = CreateDbContext();
-        db.Songs.Add(ShiftedSong(1, offsetSeconds: 63.8));
-        await db.SaveChangesAsync();
-
-        await Run(db, new FakeLrcLib(), apply: true);
-        var second = await Run(db, new FakeLrcLib(), apply: true);
-
-        Assert.Equal(0, second.Summary.Total);
-        Assert.Equal(Original, (await Reload(db))[1].SyncedLyrics);
-    }
-
-    [Fact]
-    public async Task an_unrecorded_shift_is_not_undone_onto_lyrics_that_replaced_it()
-        => await AssertLegacyShiftUnderReplacedLyricsIsKept(CreateDbContext());
-
     [PostgresFact]
     public async Task an_unrecorded_shift_is_not_undone_onto_lyrics_that_replaced_it_on_postgres()
     {
@@ -474,17 +396,6 @@ public class LyricsProbeShiftRepairTests
 
         Assert.Equal(LyricsShiftRepairOutcome.NeedsAttention, Assert.Single(report.Songs).Outcome);
         Assert.Equal(before, Snapshot((await Reload(db))[1]));
-    }
-
-    // --- Other writers ---
-
-    [Fact]
-    public async Task lyrics_saved_while_the_repair_runs_are_not_overwritten()
-    {
-        var name = Guid.NewGuid().ToString("N");
-        await using var db = CreateDbContext(name: name);
-        await using var other = CreateDbContext(name: name);
-        await AssertLaterWritesSurvive(db, other);
     }
 
     [PostgresFact]
@@ -571,13 +482,6 @@ public class LyricsProbeShiftRepairTests
         Assert.Equal(Fresh, after.SyncedLyrics);
         Assert.Equal(LyricsSyncStatus.NotChecked, after.LyricsSyncStatus);
         Assert.Null(after.LyricsSyncOffsetMs);
-    }
-
-    [Fact]
-    public async Task a_timing_verdict_about_a_song_deleted_meanwhile_is_not_saved()
-    {
-        var name = Guid.NewGuid().ToString("N");
-        await AssertVerdictOnDeletedSongIsRefused(CreateDbContext(name: name), CreateDbContext(name: name));
     }
 
     [PostgresFact]

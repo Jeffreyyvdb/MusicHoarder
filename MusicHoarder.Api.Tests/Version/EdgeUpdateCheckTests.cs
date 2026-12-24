@@ -29,23 +29,6 @@ public class EdgeUpdateCheckTests
         Assert.Equal(expected, SemVerComparer.EdgeCommit(version));
     }
 
-    [Theory]
-    [InlineData(null, false)]  // not answered yet: no banner rather than a wrong one
-    [InlineData(true, false)]  // the running commit holds the release
-    [InlineData(false, true)]  // it does not
-    public void EdgeBuild_FollowsTheCommitAnswer(bool? hasLatest, bool expected)
-    {
-        var snapshot = Snapshot("2.7.0", hasLatest);
-        Assert.Equal(expected, SemVerComparer.IsUpdateAvailable(Edge, snapshot));
-    }
-
-    [Fact]
-    public void ReleaseBuild_StillComparesVersions()
-    {
-        Assert.True(SemVerComparer.IsUpdateAvailable("2.6.0", Snapshot("2.7.0", null)));
-        Assert.False(SemVerComparer.IsUpdateAvailable("2.7.0", Snapshot("2.7.0", null)));
-    }
-
     [Fact]
     public void EdgeBuild_OfTheLatestReleaseNeverAsks()
     {

@@ -25,7 +25,7 @@ public static class DownloadTagWriter
     /// track is later matched to a real release. Null only when neither is known.
     /// </summary>
     public static string? ResolveAlbum(string? album, string? title) =>
-        NullIfEmpty(album?.Trim()) ?? NullIfEmpty(title?.Trim());
+        album?.Trim().NullIfBlank() ?? title?.Trim().NullIfBlank();
 
     /// <summary>
     /// Overwrites the file's ARTIST/TITLE/ALBUM/ALBUMARTIST/ISRC with the supplied identity and saves.
@@ -41,13 +41,13 @@ public static class DownloadTagWriter
             var tag = tagFile.Tag;
 
             tag.Performers = string.IsNullOrWhiteSpace(artist) ? [] : [artist];
-            tag.Title = NullIfEmpty(title);
-            tag.Album = NullIfEmpty(album);
+            tag.Title = title.NullIfBlank();
+            tag.Album = album.NullIfBlank();
             // Mirror the scanner's AlbumArtist derivation (FileScanner falls back to GetPrimaryArtist)
             // so a downloaded track groups under the same album-artist the rest of the pipeline expects.
             var albumArtist = ArtistCreditNormalizer.GetPrimaryArtist(artist);
             tag.AlbumArtists = string.IsNullOrWhiteSpace(albumArtist) ? [] : [albumArtist];
-            tag.ISRC = NullIfEmpty(isrc) ?? string.Empty;
+            tag.ISRC = isrc.NullIfBlank() ?? string.Empty;
 
             tagFile.Save();
             return true;
@@ -61,6 +61,4 @@ public static class DownloadTagWriter
             return false;
         }
     }
-
-    private static string? NullIfEmpty(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
 }

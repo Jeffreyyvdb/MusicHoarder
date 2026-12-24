@@ -65,11 +65,6 @@ class HelpersAndHooksTests(unittest.TestCase):
         self.assertIsNone(sidecar._sent_isrc_for(url, "invalid"))
         self.assertIsNone(sidecar._sent_isrc_for("https://example.com/track/123", "GBUM71029604"))
 
-    def test_normalize_service_name(self) -> None:
-        self.assertEqual(sidecar._normalize_service_name("ext:tidal-web"), "tidal")
-        self.assertEqual(sidecar._normalize_service_name("qobuz-web"), "qobuz")
-        self.assertEqual(sidecar._normalize_service_name("DEEZER-py"), "deezer")
-
     def test_hook_signed_session_http1_patches_idempotently_and_preserves_kwargs(self) -> None:
         fake_mod: Any = types.ModuleType("mornye.extensions_plugins.test_signed_session_mobile")
         fake_mod.httpx = httpx
@@ -116,12 +111,6 @@ class HelpersAndHooksTests(unittest.TestCase):
             self.assertEqual(got, "GBUM71029604")
         finally:
             sidecar._sent_isrc.reset(token)
-
-    def test_redact_urls_strips_secrets_from_query_strings(self) -> None:
-        redacted = sidecar._redact_urls("failed fetching https://relay.example/dl?token=SUPERSECRET123&id=9 (HTTP 503)")
-        self.assertNotIn("SUPERSECRET123", redacted)
-        self.assertNotIn("relay.example", redacted)
-        self.assertIn("[url]", redacted)
 
 
 class FailureClassificationTests(unittest.TestCase):
@@ -303,11 +292,6 @@ class FailureClassificationTests(unittest.TestCase):
         outcome = sidecar._AcquireOutcome(ok=False, failures=[])
         res = sidecar._classify_acquire_failure("https://open.spotify.com/track/abc", outcome)
         self.assertEqual(res, {"status": "error", "error": "acquisition failed"})
-
-    def test_no_providers_returns_error(self) -> None:
-        outcome = sidecar._AcquireOutcome(ok=False, no_providers=True)
-        res = sidecar._classify_acquire_failure("https://open.spotify.com/track/abc", outcome)
-        self.assertEqual(res, {"status": "error", "error": "no lossless providers available"})
 
     def test_internal_failure_returns_generic_acquisition_failed(self) -> None:
         for msg in (

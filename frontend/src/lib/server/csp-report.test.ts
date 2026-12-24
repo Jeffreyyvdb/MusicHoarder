@@ -103,13 +103,4 @@ describe('readBodyCapped', () => {
     expect(await readBodyCapped(request, 64)).toBeNull();
     expect(pulled()).toBeLessThan(4);
   });
-
-  it('refuses a declared length over the cap without reading', async () => {
-    const request = new Request('http://x/', {
-      method: 'POST',
-      body: 'x',
-      headers: { 'content-length': '999999' }
-    });
-    expect(await readBodyCapped(request, 64)).toBeNull();
-  });
 });

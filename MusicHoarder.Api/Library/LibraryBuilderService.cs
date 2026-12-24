@@ -64,8 +64,8 @@ public class TagLibLibraryTagWriter : ILibraryTagWriter
         var compilation = albumIdentity.IsCompilation;
         var albumArtists = compilation ? [VariousArtists] : BuildAlbumArtistArray(albumIdentity.AlbumArtist, song.Artist);
 
-        tag.Title = NullIfEmpty(song.Title);
-        tag.Album = NullIfEmpty(albumIdentity.Album);
+        tag.Title = song.Title.TrimToNull();
+        tag.Album = albumIdentity.Album.TrimToNull();
         // Singular ARTIST is the DISPLAY credit (Navidrome uses it as the display name when the
         // plural ARTISTS frames are present) — always a single value, never a multi-valued frame.
         var displayArtist = BuildDisplayArtist(song.Artist);
@@ -79,32 +79,32 @@ public class TagLibLibraryTagWriter : ILibraryTagWriter
         tag.TrackCount = song.TotalTracks is > 0 ? (uint)song.TotalTracks.Value : 0;
         tag.Disc = song.DiscNumber is > 0 ? (uint)song.DiscNumber.Value : 0;
         tag.DiscCount = albumIdentity.TotalDiscs is > 0 ? (uint)albumIdentity.TotalDiscs.Value : 0;
-        tag.ISRC = NullIfEmpty(song.Isrc) ?? string.Empty;
+        tag.ISRC = song.Isrc.TrimToNull() ?? string.Empty;
 
         // MusicBrainz IDs — the generic Tag writes the Picard-compatible frame per format.
         // Gotcha: MusicBrainzTrackId is the field that holds the RECORDING id (track-level).
         // Only assign when present: the Xiph (FLAC) setters throw on null.
-        SetIfPresent(NullIfEmpty(song.MusicBrainzId), v => tag.MusicBrainzTrackId = v);
-        SetIfPresent(NullIfEmpty(albumIdentity.MusicBrainzReleaseId), v => tag.MusicBrainzReleaseId = v);
-        SetIfPresent(NullIfEmpty(albumIdentity.MusicBrainzReleaseGroupId), v => tag.MusicBrainzReleaseGroupId = v);
+        SetIfPresent(song.MusicBrainzId.TrimToNull(), v => tag.MusicBrainzTrackId = v);
+        SetIfPresent(albumIdentity.MusicBrainzReleaseId.TrimToNull(), v => tag.MusicBrainzReleaseId = v);
+        SetIfPresent(albumIdentity.MusicBrainzReleaseGroupId.TrimToNull(), v => tag.MusicBrainzReleaseGroupId = v);
         SetIfPresent(
-            compilation ? VariousArtistsMbid : NullIfEmpty(albumIdentity.AlbumArtistMusicBrainzId),
+            compilation ? VariousArtistsMbid : albumIdentity.AlbumArtistMusicBrainzId.TrimToNull(),
             v => tag.MusicBrainzReleaseArtistId = v);
         var artistIds = MusicHoarder.Api.Metadata.MultiValue.Split(song.ArtistMusicBrainzIds);
         SetIfPresent(artistIds.Length > 0 ? artistIds[0] : null, v => tag.MusicBrainzArtistId = v);
 
         // Embed lyrics: the user's preferred source (AI transcription or LRCLIB), synced over plain.
-        tag.Lyrics = NullIfEmpty(song.EffectiveSyncedLyrics) ?? NullIfEmpty(song.EffectivePlainLyrics) ?? string.Empty;
+        tag.Lyrics = song.EffectiveSyncedLyrics.TrimToNull() ?? song.EffectivePlainLyrics.TrimToNull() ?? string.Empty;
 
         // Descriptive metadata the generic Tag exposes natively (writes the correct per-format frame:
         // GENRE/TCON/©gen, COMPOSER/TCOM/©wrt, COPYRIGHT/TCOP/cprt, ARTISTSORT/TSOP/soar,
         // ALBUMARTISTSORT/TSO2/soaa). Multi-values become real repeated frames; empty clears the frame.
         tag.Genres = MusicHoarder.Api.Metadata.MultiValue.Split(song.Genre);
         tag.Composers = MusicHoarder.Api.Metadata.MultiValue.Split(song.Composer);
-        tag.Copyright = NullIfEmpty(song.Copyright);
+        tag.Copyright = song.Copyright.TrimToNull();
         // Sort names align positionally with the single-value display ARTIST / the album artist.
-        tag.PerformersSort = NullIfEmpty(song.ArtistSort) is string artistSort ? [artistSort] : [];
-        var albumArtistSort = compilation ? VariousArtists : NullIfEmpty(song.AlbumArtistSort);
+        tag.PerformersSort = song.ArtistSort.TrimToNull() is string artistSort ? [artistSort] : [];
+        var albumArtistSort = compilation ? VariousArtists : song.AlbumArtistSort.TrimToNull();
         tag.AlbumArtistsSort = albumArtistSort is null ? [] : [albumArtistSort];
 
         // Provisional (NeedsReview) tracks are built — when EnableBuildNeedsReview is on — but flagged so
@@ -225,8 +225,8 @@ public class TagLibLibraryTagWriter : ILibraryTagWriter
         var barcode = SingleOrEmpty(song.Upc);
         // Full-precision release dates. A present value overrides the year-only DATE the generic Tag
         // already wrote; absent, we leave that year in place (never clear it back).
-        var releaseDate = NullIfEmpty(song.ReleaseDate);
-        var originalDate = NullIfEmpty(song.OriginalReleaseDate);
+        var releaseDate = song.ReleaseDate.TrimToNull();
+        var originalDate = song.OriginalReleaseDate.TrimToNull();
         var originalYear = originalDate is not null
             ? MusicHoarder.Api.Metadata.ReleaseDateParser.ParseYear(originalDate)?.ToString()
             : null;
@@ -276,7 +276,7 @@ public class TagLibLibraryTagWriter : ILibraryTagWriter
 
     /// <summary>A single tag value as a one-element array, or empty (to clear the frame) when blank.</summary>
     private static string[] SingleOrEmpty(string? value)
-        => NullIfEmpty(value) is string v ? [v] : [];
+        => value.TrimToNull() is string v ? [v] : [];
 
     private const string DashMean = "com.apple.iTunes";
 
@@ -406,7 +406,7 @@ public class TagLibLibraryTagWriter : ILibraryTagWriter
 
     private static string[] SplitOnSemicolon(string? artist)
     {
-        var normalized = NullIfEmpty(artist);
+        var normalized = artist.TrimToNull();
         if (normalized is null)
         {
             return [];
@@ -425,18 +425,15 @@ public class TagLibLibraryTagWriter : ILibraryTagWriter
 
     private static string[] BuildAlbumArtistArray(string? albumArtist, string? artist)
     {
-        var normalizedAlbumArtist = NullIfEmpty(albumArtist);
+        var normalizedAlbumArtist = albumArtist.TrimToNull();
         if (normalizedAlbumArtist is not null)
         {
             return [normalizedAlbumArtist];
         }
 
-        var fallbackArtist = NullIfEmpty(artist);
+        var fallbackArtist = artist.TrimToNull();
         return fallbackArtist is null ? [] : [fallbackArtist];
     }
-
-    private static string? NullIfEmpty(string? value)
-        => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }
 
 // Identity is the reconciled album identity elected for this track's logical album (null when

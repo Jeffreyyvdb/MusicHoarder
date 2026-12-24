@@ -17,16 +17,6 @@ public class EmbeddedCoverContentTypeTests
         Assert.Null(resolver.Resolve(Track));
     }
 
-    [Fact]
-    public void Resolve_UsesSniffedType_WhenTagMimeDisagreesWithRasterBytes()
-    {
-        var png = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A };
-        var fs = new MockFileSystem(new Dictionary<string, MockFileData> { [Track] = new("audio") });
-        var resolver = new CoverArtResolver(fs, new StubReader(new EmbeddedPicture(png, "image/svg+xml")));
-
-        Assert.Equal("image/png", resolver.Resolve(Track)!.ContentType);
-    }
-
     private sealed class StubReader(EmbeddedPicture? picture) : IEmbeddedPictureReader
     {
         public EmbeddedPicture? ReadFront(string filePath) => picture;

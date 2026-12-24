@@ -31,7 +31,8 @@ public class WishlistServiceTests
         };
         var service = CreateService(db, api);
 
-        var result = await service.AddSourceAsync(Owner, WishlistSourceType.LikedSongs, null, autoSync: true, default);
+        var result = await service.SyncSourceAsync(
+            Owner, await service.CreateOrUpdateSourceAsync(Owner, WishlistSourceType.LikedSongs, null, autoSync: true, default), default);
 
         Assert.Equal(2, result.Added);
         var source = await db.WishlistSources.IgnoreQueryFilters().SingleAsync();
@@ -42,16 +43,6 @@ public class WishlistServiceTests
         Assert.Equal(2, await db.WishlistItems.IgnoreQueryFilters().CountAsync());
         Assert.All(await db.WishlistItems.IgnoreQueryFilters().ToListAsync(),
             i => Assert.Equal(WishlistItemStatus.Pending, i.Status));
-    }
-
-    [Fact]
-    public async Task AddSource_Playlist_RequiresPlaylistId()
-    {
-        await using var db = CreateDbContext();
-        var service = CreateService(db, new FakeSpotifyApi());
-
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            service.AddSourceAsync(Owner, WishlistSourceType.Playlist, null, false, default));
     }
 
     [Fact]
@@ -499,16 +490,6 @@ public class WishlistServiceTests
         Assert.Null(source.SpotifyPlaylistId);
     }
 
-    [Fact]
-    public async Task CreateOrUpdateSource_DeezerPlaylist_RequiresDeezerPlaylistId()
-    {
-        await using var db = CreateDbContext();
-        var service = CreateService(db, new FakeSpotifyApi());
-
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            service.CreateOrUpdateSourceAsync(Owner, WishlistSourceType.DeezerPlaylist, null, false, default));
-    }
-
     // ── YouTube playlists ────────────────────────────────────────────────────────
 
     private const string YouTubeListId = "PLexampleCoolMusic";
@@ -706,16 +687,6 @@ public class WishlistServiceTests
         Assert.False(only.AutoSync);
     }
 
-    [Fact]
-    public async Task CreateOrUpdateSource_YouTubePlaylist_RequiresAListId()
-    {
-        await using var db = CreateDbContext();
-        var service = CreateService(db, new FakeSpotifyApi());
-
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            service.CreateOrUpdateSourceAsync(Owner, WishlistSourceType.YouTubePlaylist, " ", false, default));
-    }
-
     // --- The source's own tracklist (for its playlist) ------------------------------------------
 
     [Fact]
@@ -874,26 +845,6 @@ public class WishlistServiceTests
         Assert.NotNull(source.TracksRecordedAtUtc);
     }
 
-    [Fact]
-    public async Task SyncSource_YouTubePlaylist_RecordsTheListInOrder()
-    {
-        await using var db = CreateDbContext();
-        var source = await AddYouTubeSourceAsync(db);
-        var reader = new FakeYouTubePlaylistReader();
-        reader.Playlists[YouTubeListId] = FakeYouTubePlaylistReader.Playlist(YouTubeListId, "Cool music",
-            new YouTubePlaylistEntry("vid00000002", "Artist - Two", 200_000),
-            new YouTubePlaylistEntry("vid00000001", "Artist - One", 200_000));
-
-        await CreateService(db, new FakeSpotifyApi(), youTubePlaylists: reader).SyncSourceAsync(Owner, source, default);
-
-        var recorded = await db.WishlistSourceTracks.IgnoreQueryFilters()
-            .Where(t => t.WishlistSourceId == source.Id)
-            .OrderBy(t => t.Position)
-            .Select(t => t.WishlistItem.YouTubeVideoId)
-            .ToListAsync();
-        Assert.Equal(["vid00000002", "vid00000001"], recorded);
-    }
-
     private static Task<List<string?>> RecordedSpotifyIdsAsync(MusicHoarderDbContext db, int sourceId) =>
         db.WishlistSourceTracks.IgnoreQueryFilters()
             .Where(t => t.WishlistSourceId == sourceId)
@@ -930,7 +881,8 @@ public class WishlistServiceTests
         archive.Covers[ArchiveId] = "https://i.scdn.co/cover";
         var service = CreateService(db, new FakeSpotifyApi(), archive: archive);
 
-        var result = await service.AddSourceAsync(Owner, WishlistSourceType.SpotifyArchivePlaylist, ArchiveId, autoSync: true, default);
+        var result = await service.SyncSourceAsync(
+            Owner, await service.CreateOrUpdateSourceAsync(Owner, WishlistSourceType.SpotifyArchivePlaylist, ArchiveId, autoSync: true, default), default);
 
         Assert.Equal(2, result.Added);
         var source = await db.WishlistSources.IgnoreQueryFilters().SingleAsync();
@@ -1034,7 +986,7 @@ public class WishlistServiceTests
         var service = CreateService(db, new FakeSpotifyApi());
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            service.AddSourceAsync(Owner, WishlistSourceType.SpotifyArchivePlaylist, id, false, default));
+            service.CreateOrUpdateSourceAsync(Owner, WishlistSourceType.SpotifyArchivePlaylist, id, false, default));
     }
 
     private static WishlistSource ArchiveSource() => new()
@@ -1591,87 +1543,6 @@ public class WishlistServiceTests
         Assert.True(totalQueries <= 10, $"Expected <= 10 WishlistItems queries (per-chunk pre-probe), got {totalQueries}.");
         Assert.Equal(videoCount, await db.WishlistItems.IgnoreQueryFilters().CountAsync());
         Assert.Equal(entries.Select(e => (string?)e.VideoId).ToList(), await RecordedAsync(db, source, w => w.YouTubeVideoId));
-    }
-
-    [Fact]
-    public async Task Concurrent_Deezer_and_YouTube_chunk_commits_respect_member_quota_and_stay_parallel_and_batched()
-    {
-        const int quota = 12;
-        const int itemsPerSource = 15;
-        var dbName = Guid.NewGuid().ToString("N");
-        var member = Guid.NewGuid();
-
-        await using (var seed = CreateDbContext(dbName))
-        {
-            seed.Users.Add(DownloadOwnersTests.Account(member, UserRole.Member, Capability.DownloadMusic));
-            seed.WishlistSources.AddRange(DeezerSource(member), YouTubeSource(member, "PLquota"));
-            await seed.SaveChangesAsync();
-        }
-
-        var deezer = new DelayedDeezerCatalogService(delayMs: 25)
-        {
-            Playlist = new DeezerPlaylistSummary("pl1", "Member Deezer", null, null, itemsPerSource, null, "chk-q"),
-            Tracks = Enumerable.Range(0, itemsPerSource)
-                .Select(i => new DeezerPlaylistTrack($"dq{i:D2}", $"Song {i}", "A", null, 200_000, null))
-                .ToList(),
-        };
-
-        var reader = new FakeYouTubePlaylistReader();
-        reader.Playlists["PLquota"] = FakeYouTubePlaylistReader.Playlist("PLquota", "Member YouTube",
-            [.. Enumerable.Range(0, itemsPerSource).Select(i => new YouTubePlaylistEntry($"ytq000000{i:D2}", $"A - Song {i}", 200_000))]);
-
-        var ytInFlight = 0;
-        var ytMaxInFlight = 0;
-        var videos = new FakeYouTubeMetadataResolver
-        {
-            OnProbe = async _ =>
-            {
-                var current = Interlocked.Increment(ref ytInFlight);
-                UpdateMax(ref ytMaxInFlight, current);
-                try { await Task.Delay(25); }
-                finally { Interlocked.Decrement(ref ytInFlight); }
-            },
-        };
-
-        var deezerSaves = new SaveChangesCountingInterceptor();
-        var ytSaves = new SaveChangesCountingInterceptor();
-        var options = new MusicEnricherOptions { MemberMaxOutstandingRequests = quota };
-
-        async Task<WishlistSyncResult> RunDeezerAsync()
-        {
-            var opts = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-                .UseInMemoryDatabase(dbName)
-                .AddInterceptors(deezerSaves)
-                .Options;
-            await using var db = new MusicHoarderDbContext(opts);
-            var source = await db.WishlistSources.IgnoreQueryFilters().SingleAsync(s => s.DeezerPlaylistId == "pl1");
-            var svc = CreateService(db, new FakeSpotifyApi(), deezer, options: options);
-            return await svc.SyncSourceAsync(member, source, default);
-        }
-
-        async Task<WishlistSyncResult> RunYouTubeAsync()
-        {
-            var opts = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-                .UseInMemoryDatabase(dbName)
-                .AddInterceptors(ytSaves)
-                .Options;
-            await using var db = new MusicHoarderDbContext(opts);
-            var source = await db.WishlistSources.IgnoreQueryFilters().SingleAsync(s => s.YouTubePlaylistId == "PLquota");
-            var svc = CreateService(db, new FakeSpotifyApi(), youTubePlaylists: reader, youTubeVideos: videos, options: options);
-            return await svc.SyncSourceAsync(member, source, default);
-        }
-
-        var results = await Task.WhenAll(Task.Run(RunDeezerAsync), Task.Run(RunYouTubeAsync));
-
-        await using var check = CreateDbContext(dbName);
-        Assert.Equal(quota, await check.WishlistItems.IgnoreQueryFilters().CountAsync());
-        Assert.Equal(quota, results.Sum(r => r.Added));
-        Assert.Equal((itemsPerSource * 2) - quota, results.Sum(r => r.LeftOut));
-        Assert.True(deezer.MaxInFlight > 1, "Deezer chunk lookups must run concurrently.");
-        Assert.True(ytMaxInFlight > 1, "YouTube chunk probes must run concurrently.");
-        // Chunked commits must stay well below per-item saves.
-        Assert.True(deezerSaves.Count <= 6, $"Expected batched Deezer commits, got {deezerSaves.Count} SaveChangesAsync calls.");
-        Assert.True(ytSaves.Count <= 6, $"Expected batched YouTube commits, got {ytSaves.Count} SaveChangesAsync calls.");
     }
 
     [Fact]

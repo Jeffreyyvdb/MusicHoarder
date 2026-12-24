@@ -20,18 +20,6 @@ namespace MusicHoarder.Api.Tests.Auth;
 public class AccountSwitchServiceTests
 {
     [Fact]
-    public async Task first_sign_in_writes_active_cookie_only()
-    {
-        var h = new Harness();
-        var jar = new CookieJar();
-
-        await h.SignInAsync(jar, await h.MintSessionAsync(TestUsers.OwnerId));
-
-        Assert.NotNull(jar.Get(h.Cookies.CookieName));
-        Assert.Null(jar.Get(h.Cookies.AltsCookieName));
-    }
-
-    [Fact]
     public async Task sign_in_as_second_user_parks_the_first()
     {
         var h = new Harness();

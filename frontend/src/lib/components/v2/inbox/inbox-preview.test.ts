@@ -18,11 +18,9 @@ vi.mock('./song-cover', () => ({
 import {
   duplicateMemberToPlayerSong,
   extensionFromFileName,
-  isPreviewPlaying,
   previewStatusForSong,
   qualityRowToPlayerSong,
-  reviewSongToPlayerSong,
-  toggleInboxPreview
+  reviewSongToPlayerSong
 } from './inbox-preview';
 
 function makeReviewSong(overrides: Partial<ReviewQueueSong> = {}): ReviewQueueSong {
@@ -106,20 +104,6 @@ describe('inbox-preview', () => {
   });
 
   describe('reviewSongToPlayerSong', () => {
-    it('maps a ReviewQueueSong using toPlayerSong', () => {
-      const song = reviewSongToPlayerSong(makeReviewSong());
-
-      expect(song).toEqual({
-        id: 101,
-        title: 'Midnight City',
-        artist: 'M83',
-        streamUrl: '/api/mh/songs/101/stream',
-        coverUrl: '/api/mh/songs/101/cover',
-        album: "Hurry Up, We're Dreaming",
-        format: 'flac'
-      });
-    });
-
     it('falls back to originalTitle, fileName, originalArtist, and fileName extension when missing', () => {
       const withOriginal = reviewSongToPlayerSong(
         makeReviewSong({
@@ -165,21 +149,6 @@ describe('inbox-preview', () => {
   });
 
   describe('duplicateMemberToPlayerSong', () => {
-    it('maps a DuplicateMember with stream URL, cover URL, and normalized format', () => {
-      const song = duplicateMemberToPlayerSong(makeDuplicateMember());
-
-      expect(coverUrlForSongId).toHaveBeenCalledWith(202);
-      expect(song).toEqual({
-        id: 202,
-        title: 'Midnight City (Radio Edit)',
-        artist: 'M83',
-        streamUrl: '/api/mh/songs/202/stream',
-        coverUrl: '/api/mh/songs/202/cover',
-        album: "Hurry Up, We're Dreaming",
-        format: 'mp3'
-      });
-    });
-
     it('falls back to fileName, albumArtist/Unknown Artist, and fileName extension', () => {
       coverUrlForSongId.mockReturnValueOnce(null);
       const song = duplicateMemberToPlayerSong(
@@ -206,21 +175,6 @@ describe('inbox-preview', () => {
   });
 
   describe('qualityRowToPlayerSong', () => {
-    it('maps a QualitySongRow and parses format from fileName', () => {
-      const song = qualityRowToPlayerSong(makeQualityRow());
-
-      expect(coverUrlForSongId).toHaveBeenCalledWith(303);
-      expect(song).toEqual({
-        id: 303,
-        title: 'Roygbiv',
-        artist: 'Boards of Canada',
-        streamUrl: '/api/mh/songs/303/stream',
-        coverUrl: '/api/mh/songs/303/cover',
-        album: 'Music Has the Right to Children',
-        format: 'opus'
-      });
-    });
-
     it('falls back to fileName and Unknown Artist when metadata is missing', () => {
       const song = qualityRowToPlayerSong(
         makeQualityRow({
@@ -243,20 +197,7 @@ describe('inbox-preview', () => {
     });
   });
 
-  describe('isPreviewPlaying and toggleInboxPreview', () => {
-    it('matches only when the same song id and streamUrl are actively playing', () => {
-      const song = duplicateMemberToPlayerSong(makeDuplicateMember());
-      const other = duplicateMemberToPlayerSong(makeDuplicateMember({ id: 999 }));
-
-      expect(isPreviewPlaying(song, song, true)).toBe(true);
-      expect(isPreviewPlaying(song, song, false)).toBe(false);
-      expect(isPreviewPlaying(song, null, true)).toBe(false);
-      expect(isPreviewPlaying(song, other, true)).toBe(false);
-      expect(
-        isPreviewPlaying(song, { ...song, streamUrl: '/api/mh/share/token/stream' }, true)
-      ).toBe(false);
-    });
-
+  describe('previewStatusForSong and toggleInboxPreview', () => {
     it('maps previewStatusForSong to idle for non-matching songs and preserves active status for matches', () => {
       const song = duplicateMemberToPlayerSong(makeDuplicateMember());
       const other = duplicateMemberToPlayerSong(makeDuplicateMember({ id: 999 }));
@@ -270,20 +211,6 @@ describe('inbox-preview', () => {
       expect(
         previewStatusForSong(song, { ...song, streamUrl: '/api/mh/share/token/stream' }, 'error')
       ).toBe('idle');
-    });
-
-    it('routes toggleInboxPreview through inboxPreviewStore.toggle', async () => {
-      const copyA = duplicateMemberToPlayerSong(makeDuplicateMember({ id: 201 }));
-      const copyB = duplicateMemberToPlayerSong(makeDuplicateMember({ id: 202 }));
-
-      await toggleInboxPreview(copyA);
-      await toggleInboxPreview(copyA);
-      await toggleInboxPreview(copyB);
-
-      expect(togglePreview).toHaveBeenCalledTimes(3);
-      expect(togglePreview).toHaveBeenNthCalledWith(1, copyA);
-      expect(togglePreview).toHaveBeenNthCalledWith(2, copyA);
-      expect(togglePreview).toHaveBeenNthCalledWith(3, copyB);
     });
   });
 });

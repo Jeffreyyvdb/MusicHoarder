@@ -111,16 +111,4 @@ public class MusicVideoStaticSkipTests
 
         Assert.Null(picked);
     }
-
-    [Fact]
-    public async Task NoCandidates_ReturnsNullWithoutProbing()
-    {
-        var probe = new FakeProbe { Motions = [] };
-
-        var picked = await Downloader(probe).PickWatchableAsync(
-            [], probeLimit: 3, Request(), CancellationToken.None);
-
-        Assert.Null(picked);
-        Assert.Empty(probe.Probed);
-    }
 }

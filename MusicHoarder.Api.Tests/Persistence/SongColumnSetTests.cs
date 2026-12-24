@@ -16,25 +16,6 @@ public class SongColumnSetTests
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .Options);
 
-    [Fact]
-    public void Copy_CarriesTheNamedColumns_AndLeavesEveryOtherAsABlankSongHasIt()
-    {
-        using var db = NewContext();
-        var song = SongColumnFill.Blank().FillExcept(db, seed: 3);
-        song.Id = 42;
-        var columns = new SongColumnSet(
-            nameof(SongMetadata.Id), nameof(SongMetadata.Album), nameof(SongMetadata.Year),
-            nameof(SongMetadata.IsCompilation), nameof(SongMetadata.AcquisitionIntent));
-
-        var copy = columns.Copy(song);
-
-        var blank = SongColumnFill.Blank();
-        Assert.NotSame(song, copy);
-        Assert.All(SongColumnFill.Mapped(db), column =>
-            Assert.Equal(column.GetValue(columns.Names.Contains(column.Name) ? song : blank), column.GetValue(copy)));
-        Assert.Equal([42], columns.Copy([song]).Select(s => s.Id));
-    }
-
     // Column by column: a copy carries a column exactly when the set names it.
     [Fact]
     public void ACopyCarries_ExactlyTheColumnsTheSetNames()

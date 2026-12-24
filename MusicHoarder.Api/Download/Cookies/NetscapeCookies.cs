@@ -153,13 +153,13 @@ public static class NetscapeCookies
         {
             if (e.ValueKind != JsonValueKind.Object)
                 continue;
-            var domain = Str(e, "domain");
-            var name = Str(e, "name");
+            var domain = e.StringOrNull("domain");
+            var name = e.StringOrNull("name");
             if (string.IsNullOrEmpty(domain) || string.IsNullOrEmpty(name))
                 continue;
             // A tab or newline would split the Netscape line this cookie is later written as.
-            var path = Str(e, "path") is { Length: > 0 } p ? p : "/";
-            var value = Str(e, "value") ?? "";
+            var path = e.StringOrNull("path") is { Length: > 0 } p ? p : "/";
+            var value = e.StringOrNull("value") ?? "";
             if (new[] { domain, name, path, value }.Any(s => s.Any(char.IsControl)))
                 continue;
 
@@ -179,9 +179,6 @@ public static class NetscapeCookies
         }
         return cookies;
     }
-
-    private static string? Str(JsonElement e, string name) =>
-        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 
     private static bool Flag(JsonElement e, string name) =>
         e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;

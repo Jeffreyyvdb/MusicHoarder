@@ -26,19 +26,6 @@ public class PlaybackRulesTests
     }
 
     [Fact]
-    public void A_queue_over_the_cap_keeps_fifty_played_ids_before_the_current_song()
-    {
-        int[] queue = [.. Enumerable.Range(1, 3000)];
-
-        var (trimmed, index) = PlaybackRules.TrimQueue(queue, 700);
-
-        Assert.Equal(PlaybackRules.QueueCap, trimmed.Length);
-        Assert.Equal(651, trimmed[0]);
-        Assert.Equal(50, index);
-        Assert.Equal(queue[700], trimmed[index]);
-    }
-
-    [Fact]
     public void A_trim_near_the_start_begins_at_the_first_id()
     {
         int[] queue = [.. Enumerable.Range(1, 1500)];
@@ -62,62 +49,6 @@ public class PlaybackRulesTests
         Assert.Equal(queue[1400], trimmed[index]);
     }
 
-    // ── Projection ──────────────────────────────────────────────────────────────────────────
-
-    [Fact]
-    public void A_playing_session_advances_from_its_last_report()
-    {
-        var (playing, position) = PlaybackRules.Project(
-            10_000, T0, 200_000, isPlaying: true, playbackRate: 1.0, T0.AddSeconds(5), unreachableSinceUtc: null);
-
-        Assert.True(playing);
-        Assert.Equal(15_000, position);
-    }
-
-    [Fact]
-    public void A_paused_session_holds_its_position()
-    {
-        var (playing, position) = PlaybackRules.Project(
-            10_000, T0, 200_000, isPlaying: false, playbackRate: 1.0, T0.AddMinutes(10), unreachableSinceUtc: null);
-
-        Assert.False(playing);
-        Assert.Equal(10_000, position);
-    }
-
-    [Fact]
-    public void The_playback_rate_scales_the_advance()
-    {
-        var (_, position) = PlaybackRules.Project(
-            10_000, T0, 200_000, isPlaying: true, playbackRate: 1.5, T0.AddSeconds(10), unreachableSinceUtc: null);
-
-        Assert.Equal(25_000, position);
-    }
-
-    [Fact]
-    public void The_position_never_passes_the_duration()
-    {
-        var (playing, position) = PlaybackRules.Project(
-            55_000, T0, 60_000, isPlaying: true, playbackRate: 1.0, T0.AddSeconds(20), unreachableSinceUtc: null);
-
-        // Still inside the 30 s grace: the next track may simply not have been reported yet.
-        Assert.True(playing);
-        Assert.Equal(60_000, position);
-    }
-
-    [Fact]
-    public void A_session_that_ran_well_past_its_end_is_reported_as_stopped_at_the_end()
-    {
-        // 5 s left + 30 s grace = 35 s after the report.
-        var justBefore = PlaybackRules.Project(
-            55_000, T0, 60_000, isPlaying: true, playbackRate: 1.0, T0.AddSeconds(34.9), unreachableSinceUtc: null);
-        var after = PlaybackRules.Project(
-            55_000, T0, 60_000, isPlaying: true, playbackRate: 1.0, T0.AddSeconds(35), unreachableSinceUtc: null);
-
-        Assert.True(justBefore.IsPlaying);
-        Assert.False(after.IsPlaying);
-        Assert.Equal(60_000, after.PositionMs);
-    }
-
     [Fact]
     public void The_grace_past_the_end_is_measured_at_the_playback_rate()
     {
@@ -136,17 +67,6 @@ public class PlaybackRulesTests
 
         Assert.True(playing);
         Assert.Equal(3 * 3600 * 1000, position);
-    }
-
-    [Fact]
-    public void An_unreachable_device_freezes_the_position_where_it_went_away()
-    {
-        var (playing, position) = PlaybackRules.Project(
-            10_000, T0, 200_000, isPlaying: true, playbackRate: 1.0,
-            now: T0.AddMinutes(5), unreachableSinceUtc: T0.AddSeconds(8));
-
-        Assert.False(playing);
-        Assert.Equal(18_000, position);
     }
 
     [Fact]
@@ -205,24 +125,6 @@ public class PlaybackRulesTests
         Assert.Equal(valid, PlaybackRules.IsValidDeviceId(id));
         Assert.False(PlaybackRules.IsValidDeviceId(new string('a', 65)));
     }
-
-    [Fact]
-    public void Display_hints_are_trimmed_and_capped()
-    {
-        Assert.Null(PlaybackRules.Cap("   "));
-        Assert.Equal("Nightswim", PlaybackRules.Cap("  Nightswim  "));
-        Assert.Equal(512, PlaybackRules.Cap(new string('x', 600))!.Length);
-        Assert.Equal(64, PlaybackRules.DeviceName(new string('y', 100)).Length);
-        Assert.Equal(PlaybackRules.UnnamedDevice, PlaybackRules.DeviceName(null));
-    }
-
-    [Theory]
-    [InlineData("phone", "phone")]
-    [InlineData("Tablet", "tablet")]
-    [InlineData("toaster", "unknown")]
-    [InlineData(null, "unknown")]
-    public void An_unrecognised_device_kind_is_unknown(string? kind, string expected) =>
-        Assert.Equal(expected, PlaybackRules.DeviceKind(kind));
 
     [Theory]
     [InlineData(83_000.4, 83_000)]

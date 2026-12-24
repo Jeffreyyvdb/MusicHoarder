@@ -1,12 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  instanceGroupHref,
   personHref,
   requestedSection,
   resolveSettingsView,
-  sectionHref,
   settingsTargetHref,
-  settingsTargetLabel,
   visibleSections
 } from './sections';
 
@@ -83,26 +80,6 @@ describe('resolveSettingsView', () => {
       redirect: null
     });
     expect(resolveSettingsView(at('/settings'), demo, true).section).toBeNull();
-  });
-
-  it('honours the live deep links at both widths', () => {
-    for (const tab of [
-      'people',
-      'sources',
-      'account',
-      'preferences',
-      'whats-new',
-      'updates'
-    ] as const) {
-      for (const compact of [true, false]) {
-        expect(resolveSettingsView(at(`/settings?tab=${tab}`), admin, compact)).toEqual({
-          section: tab,
-          person: null,
-          redirect: null
-        });
-      }
-    }
-    expect(resolveSettingsView(at('/settings#updates'), admin, true).section).toBe('updates');
   });
 
   it('folds an invalid or disallowed section to the root (phone) or the first section (desktop)', () => {
@@ -211,46 +188,6 @@ describe('resolveSettingsView', () => {
       redirect: '/settings?tab=account'
     });
   });
-
-  it('resolves typed deep links for sources and instance groups at both widths', () => {
-    expect(sectionHref('sources')).toBe('/settings?tab=sources');
-    expect(instanceGroupHref('ai-grading')).toBe('/settings?tab=instance&group=ai-grading');
-
-    for (const compact of [true, false]) {
-      expect(resolveSettingsView(at(sectionHref('sources')), admin, compact)).toEqual({
-        section: 'sources',
-        person: null,
-        redirect: null
-      });
-      expect(resolveSettingsView(at(instanceGroupHref('ai-grading')), admin, compact)).toEqual({
-        section: 'instance',
-        person: null,
-        redirect: null
-      });
-    }
-
-    // Demo and member accounts are redirected away from admin-only instance deep links.
-    expect(resolveSettingsView(at(instanceGroupHref('ai-grading')), demo, true)).toEqual({
-      section: null,
-      person: null,
-      redirect: '/settings'
-    });
-    expect(resolveSettingsView(at(instanceGroupHref('ai-grading')), demo, false)).toEqual({
-      section: 'sources',
-      person: null,
-      redirect: '/settings?tab=sources'
-    });
-    expect(resolveSettingsView(at(instanceGroupHref('ai-grading')), member, true)).toEqual({
-      section: null,
-      person: null,
-      redirect: '/settings'
-    });
-    expect(resolveSettingsView(at(instanceGroupHref('ai-grading')), member, false)).toEqual({
-      section: 'account',
-      person: null,
-      redirect: '/settings?tab=account'
-    });
-  });
 });
 
 describe('settingsTargetHref and settingsTargetLabel', () => {
@@ -271,14 +208,5 @@ describe('settingsTargetHref and settingsTargetLabel', () => {
     expect(settingsTargetHref('sources', null, demo)).toBeNull();
     expect(settingsTargetHref('instance', 'ai-grading', member)).toBeNull();
     expect(settingsTargetHref('sources', null, member)).toBeNull();
-  });
-
-  it('formats human-readable destination labels for tabs and instance groups', () => {
-    expect(settingsTargetLabel('instance', 'ai-grading')).toBe(
-      'Keys and integrations · AI grading'
-    );
-    expect(settingsTargetLabel('instance', 'navidrome')).toBe('Keys and integrations · Navidrome');
-    expect(settingsTargetLabel('sources', null)).toBe('Sources');
-    expect(settingsTargetLabel('nope', null)).toBeNull();
   });
 });

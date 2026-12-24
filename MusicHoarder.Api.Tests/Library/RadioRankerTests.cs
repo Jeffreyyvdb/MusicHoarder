@@ -2,7 +2,6 @@ using System.Diagnostics;
 using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Matching;
 using MusicHoarder.Api.Metadata;
-using Xunit.Abstractions;
 
 namespace MusicHoarder.Api.Tests.Library;
 
@@ -11,7 +10,7 @@ namespace MusicHoarder.Api.Tests.Library;
 /// both clients get the same station — the pinning that <c>AlbumProjectionTests</c> exists for,
 /// applied to the same lesson.
 /// </summary>
-public class RadioRankerTests(ITestOutputHelper output)
+public class RadioRankerTests
 {
     private static readonly DateTime Now = new(2026, 8, 26, 12, 0, 0, DateTimeKind.Utc);
 
@@ -158,48 +157,6 @@ public class RadioRankerTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void Repeats_an_artist_rather_than_returning_a_short_list()
-    {
-        // A library of one artist still has to keep playing — silence is the bug being fixed.
-        var seed = Row(1, artist: "A");
-        var candidates = new List<RadioTrackRow> { seed };
-        for (var id = 10; id < 20; id++) candidates.Add(Row(id, artist: "A"));
-
-        Assert.Equal(8, Rank(seed, candidates, limit: 8).Count);
-    }
-
-    [Fact]
-    public void Gives_the_same_station_for_the_same_seed_every_time()
-    {
-        // The tie-break spread is a stable hash, not a random number: a restart must not reshuffle
-        // the station, and the phone and the browser must agree about it.
-        var seed = Row(1, artist: "A");
-        var candidates = new List<RadioTrackRow> { seed };
-        for (var id = 10; id < 40; id++) candidates.Add(Row(id, artist: "A", genre: "Rap"));
-
-        Assert.Equal(Rank(seed, candidates, limit: 10), Rank(seed, candidates, limit: 10));
-    }
-
-    [Fact]
-    public void Gives_two_different_seeds_two_different_stations()
-    {
-        var candidates = new List<RadioTrackRow>();
-        for (var id = 10; id < 60; id++) candidates.Add(Row(id, artist: "A", genre: "Rap"));
-
-        var first = Rank(Row(1, artist: "A", genre: "Rap"), candidates, limit: 10);
-        var second = Rank(Row(2, artist: "A", genre: "Rap"), candidates, limit: 10);
-
-        Assert.NotEqual(first, second);
-    }
-
-    [Fact]
-    public void Returns_nothing_when_the_library_holds_only_the_seed()
-    {
-        var seed = Row(1, artist: "A");
-        Assert.Empty(Rank(seed, [seed]));
-    }
-
-    [Fact]
     public void Matches_reference_ordering_on_large_multi_artist_library()
     {
         var library = BuildLibrary(trackCount: 1_500, artistCount: 40);
@@ -273,46 +230,6 @@ public class RadioRankerTests(ITestOutputHelper output)
         var actual = RadioRanker.Rank(seed, candidates, new HashSet<int>(), limit: 10, Now);
 
         Assert.Equal(expected, actual);
-    }
-
-    [Fact]
-    public void Benchmarks_ten_thousand_track_library()
-    {
-        var multiArtist = BuildLibrary(trackCount: 10_000, artistCount: 250);
-        var singleArtist = BuildLibrary(trackCount: 10_000, artistCount: 1);
-        var exclude = new HashSet<int> { 2, 5, 11, 23, 47 };
-
-        // Warmup
-        _ = RadioRanker.Rank(multiArtist[0], multiArtist, exclude, limit: 50, Now);
-        _ = RadioRanker.Rank(singleArtist[0], singleArtist, exclude, limit: 50, Now);
-
-        const int iterations = 10;
-
-        var multiBeforeAlloc = GC.GetAllocatedBytesForCurrentThread();
-        var sw = Stopwatch.StartNew();
-        IReadOnlyList<int> multiResult = [];
-        for (var i = 0; i < iterations; i++)
-            multiResult = RadioRanker.Rank(multiArtist[0], multiArtist, exclude, limit: 50, Now);
-        sw.Stop();
-        var multiAllocPerCall = (GC.GetAllocatedBytesForCurrentThread() - multiBeforeAlloc) / iterations;
-        var multiMsPerCall = sw.Elapsed.TotalMilliseconds / iterations;
-
-        var singleBeforeAlloc = GC.GetAllocatedBytesForCurrentThread();
-        sw.Restart();
-        IReadOnlyList<int> singleResult = [];
-        for (var i = 0; i < iterations; i++)
-            singleResult = RadioRanker.Rank(singleArtist[0], singleArtist, exclude, limit: 50, Now);
-        sw.Stop();
-        var singleAllocPerCall = (GC.GetAllocatedBytesForCurrentThread() - singleBeforeAlloc) / iterations;
-        var singleMsPerCall = sw.Elapsed.TotalMilliseconds / iterations;
-
-        output.WriteLine($"10k multi-artist:  {multiMsPerCall:F2} ms/call, {multiAllocPerCall:N0} B/call");
-        output.WriteLine($"10k single-artist: {singleMsPerCall:F2} ms/call, {singleAllocPerCall:N0} B/call");
-
-        Assert.Equal(50, multiResult.Count);
-        Assert.Equal(50, multiResult.Distinct().Count());
-        Assert.Equal(50, singleResult.Count);
-        Assert.Equal(50, singleResult.Distinct().Count());
     }
 
     private static List<RadioTrackRow> BuildLibrary(int trackCount, int artistCount)

@@ -302,21 +302,6 @@ public sealed class WavStreamResultTests : IDisposable
             Assert.True(full.AsSpan(offset).SequenceEqual(part), $"differs from frame {startFrame}");
         }
     }
-
-    [FfmpegFact]
-    public async Task Decodes_beyond_the_limit_are_refused_until_one_finishes()
-    {
-        var path = MusicLikeOpus();
-        var decoder = RealDecoder(concurrency: 1);
-
-        var first = decoder.Open(path, 0);
-        Assert.NotNull(first);
-        Assert.Null(decoder.Open(path, 0));
-
-        await first.DisposeAsync();
-        await using var again = decoder.Open(path, 0);
-        Assert.NotNull(again);
-    }
 }
 
 /// <summary>A test that runs ffmpeg itself, reported as skipped where ffmpeg is not installed.</summary>

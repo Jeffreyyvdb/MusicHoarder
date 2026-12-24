@@ -118,16 +118,6 @@ public class SongMetadataLyricsRecheckTests
     }
 
     [Fact]
-    public void Upgrade_IgnoresAPlainOnlyResponseForASongThatAlreadyHasPlainLyrics()
-    {
-        var song = PlainOnlySong();
-
-        Assert.False(song.TryApplyLyricsUpgrade(null, "a different line", instrumental: false));
-
-        Assert.Equal("a line", song.PlainLyrics);
-    }
-
-    [Fact]
     public void Upgrade_NeverClearsLyricsOnAnInstrumentalVerdict()
     {
         var song = PlainOnlySong();
@@ -147,17 +137,6 @@ public class SongMetadataLyricsRecheckTests
 
         Assert.Equal(LyricsStatus.Instrumental, song.LyricsStatus);
         Assert.False(song.IsLyricsRecheckCandidate);
-    }
-
-    [Fact]
-    public void Upgrade_IsANoOpForASongThatAlreadyHasSyncedLyrics()
-    {
-        var song = NewSong();
-        song.ApplyLyricsResult("[00:01.00]mine", "mine", instrumental: false);
-
-        Assert.False(song.TryApplyLyricsUpgrade("[00:02.00]theirs", "theirs", instrumental: false));
-
-        Assert.Equal("[00:01.00]mine", song.SyncedLyrics);
     }
 
     // --- Backoff ---

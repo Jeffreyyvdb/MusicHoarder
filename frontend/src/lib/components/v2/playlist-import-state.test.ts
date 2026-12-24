@@ -3,7 +3,6 @@ import type { PlaylistImportMatchedTrack } from '#lib/api-client.ts';
 import {
   MAX_M3U_FILE_BYTES,
   formatImportActionLabel,
-  formatMatchReason,
   initialSelectedSongIds,
   orderedSelectedSongIds,
   toggleImportSelection,
@@ -33,12 +32,6 @@ describe('playlist-import-state', () => {
     expect(
       validatePlaylistImportFile({ name: 'mix.m3u8', size: MAX_M3U_FILE_BYTES + 1 })
     ).toContain('5 MB');
-  });
-
-  it('formats match reasons for the preview list', () => {
-    expect(formatMatchReason('path')).toBe('Path match');
-    expect(formatMatchReason('filename')).toBe('Filename match');
-    expect(formatMatchReason('metadata')).toBe('Tag match');
   });
 
   it('preserves matched source order when toggling track selection', () => {

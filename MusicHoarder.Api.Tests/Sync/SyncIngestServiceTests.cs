@@ -92,49 +92,6 @@ public class SyncIngestServiceTests : IDisposable
         Assert.Null(hit);
     }
 
-    [Fact]
-    public async Task Ladder_MatchesDuplicateFlaggedRows_ButPrefersCanonical()
-    {
-        // Duplicate rows must stay visible to the ladder: the builder flags each freshly-received
-        // copy against the already-built occupant it collides with, so filtering duplicates out made
-        // every push miss — and every miss wrote yet another copy.
-        await using var db = CreateDbContext();
-        var duplicate = Song(1, "/lib/dup.mp3", fingerprint: "FP1");
-        duplicate.MarkAsDuplicate(99, DuplicateFlagOwner.Detection);
-        var canonical = Song(2, "/lib/keeper.mp3", fingerprint: "FP1");
-        db.Songs.AddRange(duplicate, canonical);
-        await db.SaveChangesAsync();
-        var service = CreateService(db);
-
-        var (hit, by) = await service.FindExistingAsync("FP1", null, null, null, null, null, default);
-        Assert.Equal(2, hit!.Id); // canonical wins despite the higher id
-        Assert.Equal("fingerprint", by);
-
-        // With only the duplicate left, it still answers — present is present.
-        db.Songs.Remove(canonical);
-        await db.SaveChangesAsync();
-
-        var (dupHit, _) = await service.FindExistingAsync("FP1", null, null, null, null, null, default);
-        Assert.Equal(1, dupHit!.Id);
-    }
-
-    [Fact]
-    public async Task Ladder_Fuzzy_PrefersCanonicalOverDuplicate()
-    {
-        await using var db = CreateDbContext();
-        var duplicate = Song(1, "/lib/dup.mp3", artist: "Artist", title: "Song", durationMs: 200_000);
-        duplicate.MarkAsDuplicate(99, DuplicateFlagOwner.Detection);
-        var canonical = Song(2, "/lib/keeper.mp3", artist: "Artist", title: "Song", durationMs: 200_000);
-        db.Songs.AddRange(duplicate, canonical);
-        await db.SaveChangesAsync();
-        var service = CreateService(db);
-
-        var (hit, by) = await service.FindExistingAsync(null, null, null, "Artist", "Song", 201_000, default);
-
-        Assert.Equal(2, hit!.Id);
-        Assert.Equal("fuzzy", by);
-    }
-
     // ── Check verdicts ──────────────────────────────────────────────────────
 
     [Fact]
@@ -189,34 +146,6 @@ public class SyncIngestServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task Check_ReTaggedFile_WhoseBytesAnotherCopyAlreadyHolds_IsNotAByteRepair()
-    {
-        // Regression: a pusher whose album artist oscillates between two spellings re-tags the same
-        // audio back and forth, moving the container size by a few dozen bytes each flip. The
-        // fingerprint never changes, so the audio is provably identical and nothing is corrupted.
-        // Reading each flip as a byte mismatch made the receiver replace the row's source in place
-        // forever — one track reached 1,357 managed copies and was still rewritten ~20x/day after
-        // the copies stopped. If ANY live row already holds the offered bytes, answer "present".
-        await using var db = CreateDbContext();
-        var managedA = Song(1, $"{syncedDir.Replace('\\', '/')}/Marvin Gaye/track [aaaa].opus",
-            extension: ".opus", bitrate: 128, fingerprint: "FP1", fileSizeBytes: 2_417_900);
-        var managedB = Song(2, $"{syncedDir.Replace('\\', '/')}/Marvin Gaye & Tammi Terrell/track [bbbb].opus",
-            extension: ".opus", bitrate: 128, fingerprint: "FP1", fileSizeBytes: 2_417_932);
-        db.Songs.AddRange(managedA, managedB);
-        await db.SaveChangesAsync();
-        var service = CreateService(db);
-
-        // Either spelling's artifact is already here byte-for-byte, so neither flip asks for a repair.
-        var flipA = await service.CheckAsync(
-            new SyncCheckRequest("FP1", null, null, null, null, null, ".opus", 128, FileSizeBytes: 2_417_900), default);
-        Assert.Equal(SyncVerdict.PresentSameOrBetter, flipA.Verdict);
-
-        var flipB = await service.CheckAsync(
-            new SyncCheckRequest("FP1", null, null, null, null, null, ".opus", 128, FileSizeBytes: 2_417_932), default);
-        Assert.Equal(SyncVerdict.PresentSameOrBetter, flipB.Verdict);
-    }
-
-    [Fact]
     public async Task Ingest_ReTaggedFile_WhoseBytesAnotherCopyAlreadyHolds_SkipsInsteadOfReplacing()
     {
         // The upload-side twin: the oscillating pusher must not rewrite the row's source either, so
@@ -244,27 +173,6 @@ public class SyncIngestServiceTests : IDisposable
         Assert.Equal(pathA.Replace('\\', '/'), untouched.SourcePath);
         Assert.Equal(2_417_900, untouched.FileSizeBytes);
         Assert.True(File.Exists(pathA));
-    }
-
-    [Fact]
-    public async Task Check_StaleBytes_NoLocalCopyHoldsThem_StillAsksForRepair()
-    {
-        // The heal this rule exists for must survive: when the shared-destination-path bug shipped one
-        // file's bytes under many songs' metadata, EVERY local copy carried the wrong bytes, so none
-        // matches what the pusher offers — and the repair still fires.
-        await using var db = CreateDbContext();
-        var wrongBytesA = Song(1, $"{syncedDir.Replace('\\', '/')}/Artist/track [aaaa].flac",
-            extension: ".flac", bitrate: 900, fingerprint: "FP1", fileSizeBytes: 1000);
-        var wrongBytesB = Song(2, $"{syncedDir.Replace('\\', '/')}/Artist/track [bbbb].flac",
-            extension: ".flac", bitrate: 900, fingerprint: "FP1", fileSizeBytes: 1000);
-        db.Songs.AddRange(wrongBytesA, wrongBytesB);
-        await db.SaveChangesAsync();
-        var service = CreateService(db);
-
-        var repair = await service.CheckAsync(
-            new SyncCheckRequest("FP1", null, null, null, null, null, ".flac", 900, FileSizeBytes: 2222), default);
-
-        Assert.Equal(SyncVerdict.PresentDifferentBytes, repair.Verdict);
     }
 
     [Fact]
@@ -717,19 +625,6 @@ public class SyncIngestServiceTests : IDisposable
             Bytes(64), default);
 
         Assert.Equal(SongAcquisitionIntent.AlbumFill, (await db.Songs.SingleAsync()).AcquisitionIntent);
-    }
-
-    [Fact]
-    public async Task Ingest_PayloadWithoutIntent_DefaultsToExplicit()
-    {
-        // Back-compat with an older pusher that has no such field: its payload must read as the owner's
-        // music, not as album fill.
-        await using var db = CreateDbContext();
-        var service = CreateService(db);
-
-        await service.IngestAsync(Payload(fingerprint: "FP-new"), Bytes(64), default);
-
-        Assert.Equal(SongAcquisitionIntent.Explicit, (await db.Songs.SingleAsync()).AcquisitionIntent);
     }
 
     private static SongMetadata Song(

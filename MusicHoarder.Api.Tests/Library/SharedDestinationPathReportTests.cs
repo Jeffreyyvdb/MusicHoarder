@@ -8,23 +8,6 @@ public sealed class SharedDestinationPathReportTests
 {
     private const string SharedPath = "/dest/Artist/2026 - Album/Track.mp3";
 
-    [Fact]
-    public async Task Reports_a_path_two_live_rows_hold_with_both_song_ids()
-    {
-        await using var db = LibraryBuilderServiceTests.CreateDbContext();
-        var first = Built("/source/a.mp3", SharedPath);
-        var second = Built("/source/b.mp3", SharedPath);
-        var alone = Built("/source/c.mp3", "/dest/Artist/2026 - Album/Other.mp3");
-        db.Songs.AddRange(first, second, alone);
-        await db.SaveChangesAsync();
-
-        var shared = await SharedDestinationPathReport.FindAsync(db, limit: 50);
-
-        var entry = Assert.Single(shared);
-        Assert.Equal(SharedPath, entry.DestinationPath);
-        Assert.Equal([first.Id, second.Id], entry.SongIds);
-    }
-
     [PostgresFact]
     public async Task Reports_a_shared_path_on_postgres()
     {

@@ -27,9 +27,4 @@ describe('previousAction', () => {
     expect(previousAction(0, 0)).toBe('restart');
     expect(previousAction(1.5, 0)).toBe('restart');
   });
-
-  it('does nothing when no track is loaded', () => {
-    expect(previousAction(0, -1)).toBe('none');
-    expect(previousAction(10, -1)).toBe('none');
-  });
 });

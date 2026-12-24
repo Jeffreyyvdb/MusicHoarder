@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Enrichment;
@@ -153,7 +152,7 @@ public sealed class ArtistCreditHealer(
             if (attempt is null)
                 continue;
 
-            var candidate = TryDeserialize(attempt.MatchedDataJson!);
+            var candidate = ConsensusEvaluator.TryDeserialize(attempt.MatchedDataJson!);
             if (candidate is null || string.IsNullOrWhiteSpace(candidate.Artists))
                 continue;
 
@@ -182,17 +181,5 @@ public sealed class ArtistCreditHealer(
         }
 
         return null;
-    }
-
-    private static EnrichmentProviderResult? TryDeserialize(string json)
-    {
-        try
-        {
-            return JsonSerializer.Deserialize<EnrichmentProviderResult>(json);
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
     }
 }

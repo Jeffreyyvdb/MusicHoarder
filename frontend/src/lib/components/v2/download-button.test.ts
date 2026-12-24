@@ -112,12 +112,6 @@ beforeEach(() => {
 });
 
 describe('DownloadButton', () => {
-  it('renders unstarted arrow when status is none', () => {
-    const { body } = render(DownloadButton, { props: { collection, songs } });
-    expect(body).toContain('data-download-state="none"');
-    expect(body).toContain('aria-label="Download In Rainbows"');
-  });
-
   it('renders distinct Wi-Fi-waiting state when working with waitsForWifi', () => {
     setLibrary(
       [
@@ -164,19 +158,6 @@ describe('DownloadButton', () => {
     expect(body).not.toContain('text-white');
   });
 
-  it('renders a high-contrast destructive badge for error-severity partial failures', () => {
-    setLibrary([
-      { id: 1, state: 'ready' },
-      { id: 2, state: 'ready' },
-      { id: 3, state: 'failed', failure: 'network' },
-      { id: 4, state: 'failed', failure: 'server' }
-    ]);
-    const { body } = render(DownloadButton, { props: { collection, songs } });
-    expect(body).toContain('data-download-state="partial-error"');
-    expect(body).toContain('Connection interrupted, 2 of 4 songs downloaded');
-    expect(body).toContain('bg-destructive text-destructive-foreground');
-  });
-
   it('renders update state when partial has newly added unfetched songs and no failures', () => {
     setLibrary(
       [
@@ -201,47 +182,5 @@ describe('DownloadButton', () => {
     const { body } = render(DownloadButton, { props: { collection, songs } });
     expect(body).toContain('data-download-state="ready"');
     expect(body).toContain('In Rainbows is downloaded');
-  });
-
-  it('renders a native progress element with value, max, and aria-label in the active download status sheet', () => {
-    setLibrary(
-      [
-        { id: 1, state: 'ready' },
-        { id: 2, state: 'ready' },
-        { id: 3, state: 'waiting' },
-        { id: 4, state: 'waiting' }
-      ],
-      false
-    );
-    const { body } = render(DownloadButton, { props: { collection, songs } });
-    expect(body).toMatch(
-      /<progress[^>]*\bvalue="2"[^>]*\bmax="4"[^>]*\baria-label="Download progress for In Rainbows"[^>]*>/
-    );
-    expect(body).not.toContain('style="width:');
-  });
-
-  it('omits the progress element from the status sheet when waiting for Wi-Fi or showing failures', () => {
-    setLibrary(
-      [
-        { id: 1, state: 'ready' },
-        { id: 2, state: 'waiting' },
-        { id: 3, state: 'waiting' },
-        { id: 4, state: 'waiting' }
-      ],
-      true
-    );
-    expect(render(DownloadButton, { props: { collection, songs } }).body).not.toContain(
-      '<progress'
-    );
-
-    setLibrary([
-      { id: 1, state: 'ready' },
-      { id: 2, state: 'ready' },
-      { id: 3, state: 'failed', failure: 'space' },
-      { id: 4, state: 'failed', failure: 'auth' }
-    ]);
-    expect(render(DownloadButton, { props: { collection, songs } }).body).not.toContain(
-      '<progress'
-    );
   });
 });

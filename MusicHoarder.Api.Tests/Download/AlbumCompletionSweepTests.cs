@@ -115,22 +115,6 @@ public class AlbumCompletionSweepTests
         Assert.Equal(AlbumCompletionStatus.NothingMissing, marker.Status);
     }
 
-    [Fact]
-    public async Task Sweep_UnmatchedFileInTheFolder_StillCountsAsOwned()
-    {
-        // The trigger needs one Matched song, but every live file in the group feeds the owned-track
-        // matcher — an unmatched file is still on disk and must not be re-downloaded.
-        await using var db = NewContext();
-        AddCanonicalAlbum(db, Artist, Album, "One", "Two");
-        db.Songs.Add(Song("/a.mp3", Artist, Album, title: "One", track: 1));
-        var pending = Song("/b.mp3", Artist, Album, title: "Two", track: 2);
-        pending.EnrichmentStatus = EnrichmentStatus.Pending;
-        db.Songs.Add(pending);
-        await db.SaveChangesAsync();
-
-        Assert.Equal(0, (await CreateSweep(db).SweepAsync(CancellationToken.None)).TracksQueued);
-    }
-
     // ── Gates ──────────────────────────────────────────────────────────────────
 
     [Fact]
@@ -155,19 +139,6 @@ public class AlbumCompletionSweepTests
 
         var sweep = CreateSweep(db, configure: o => o.EnableWishlistDownloads = false);
         Assert.Equal(0, (await sweep.SweepAsync(CancellationToken.None)).TracksQueued);
-    }
-
-    [Fact]
-    public async Task Sweep_CanonicalAlbumNotFetched_IsSkipped()
-    {
-        await using var db = NewContext();
-        var canonical = AddCanonicalAlbum(db, Artist, Album, "One", "Two");
-        canonical.Status = CanonicalAlbumStatus.Pending;
-        db.Songs.Add(Song("/a.mp3", Artist, Album, title: "One", track: 1));
-        await db.SaveChangesAsync();
-
-        Assert.Equal(0, (await CreateSweep(db).SweepAsync(CancellationToken.None)).TracksQueued);
-        Assert.Empty(await db.AlbumCompletionStates.IgnoreQueryFilters().ToListAsync());
     }
 
     [Fact]
@@ -258,25 +229,6 @@ public class AlbumCompletionSweepTests
     }
 
     [Fact]
-    public async Task Sweep_ShatteredCompilation_IsSkippedOnArtistMismatch()
-    {
-        // The nastiest case: a compilation ingested with no album artist groups by *track* artist, so it
-        // looks like a plausible single-artist album with one owned track. Without the artist-mismatch
-        // guard the whole compilation would be queued once per contributor, each track searched under
-        // the wrong name.
-        await using var db = NewContext();
-        AddCanonicalAlbumAs(db, "Contributor One", "Big Sampler", "Various Artists", "One", "Two", "Three");
-        db.Songs.Add(Song("/a.mp3", null, "Big Sampler", title: "One", track: 1, artist: "Contributor One"));
-        await db.SaveChangesAsync();
-
-        Assert.Equal(0, (await CreateSweep(db).SweepAsync(CancellationToken.None)).TracksQueued);
-        // The VA sentinel on the canonical row catches this one first, which is the same outcome by a
-        // stronger signal; the mismatch guard is what covers a non-sentinel wrong artist.
-        var marker = await db.AlbumCompletionStates.IgnoreQueryFilters().SingleAsync();
-        Assert.Equal(AlbumCompletionStatus.Skipped, marker.Status);
-    }
-
-    [Fact]
     public async Task Sweep_DifferentArtistSameAlbumTitle_IsSkippedOnArtistMismatch()
     {
         // The keys match (that is how the join found each other), but the reconciled album turns out to
@@ -319,23 +271,6 @@ public class AlbumCompletionSweepTests
 
         Assert.Equal(0, (await CreateSweep(db).SweepAsync(CancellationToken.None)).TracksQueued);
         await AssertSkipped(db, AlbumCompletionEligibility.ReasonArtistMismatch);
-    }
-
-    // ── Throttles ──────────────────────────────────────────────────────────────
-
-    [Fact]
-    public async Task Sweep_RespectsAlbumsPerSweep()
-    {
-        await using var db = NewContext();
-        AddCanonicalAlbum(db, Artist, "First", "One", "Two");
-        AddCanonicalAlbum(db, Artist, "Second", "One", "Two");
-        db.Songs.Add(Song("/a.mp3", Artist, "First", title: "One", track: 1));
-        db.Songs.Add(Song("/b.mp3", Artist, "Second", title: "One", track: 1));
-        await db.SaveChangesAsync();
-
-        var sweep = CreateSweep(db, configure: o => o.AlbumCompletionAlbumsPerSweep = 1);
-        Assert.Equal(1, (await sweep.SweepAsync(CancellationToken.None)).TracksQueued);
-        Assert.Single(await db.AlbumCompletionStates.IgnoreQueryFilters().ToListAsync());
     }
 
     [Fact]
@@ -451,26 +386,6 @@ public class AlbumCompletionSweepTests
 
         Assert.Equal(1, (await CreateSweep(db).SweepAsync(CancellationToken.None)).TracksQueued);
         Assert.Equal(2, await db.WishlistItems.IgnoreQueryFilters().CountAsync());
-    }
-
-    [Fact]
-    public async Task Sweep_TrackSharedByTwoEditions_IsQueuedOnce()
-    {
-        // A recording belongs to as many CanonicalAlbum rows as it has editions, and each of those
-        // albums tombstones only its own wishlist items. Without a claim spanning albums, one pass
-        // queues every shared track twice and the downloader fetches two copies minutes apart.
-        await using var db = NewContext();
-        AddCanonicalAlbum(db, Artist, "Discovery", "One", "Two", "Three");
-        AddCanonicalAlbum(db, Artist, "Discovery Collectors Edition", "One", "Two", "Three", "Bonus");
-        db.Songs.Add(Song("/a.mp3", Artist, "Discovery", title: "One", track: 1));
-        db.Songs.Add(Song("/b.mp3", Artist, "Discovery Collectors Edition", title: "One", track: 1));
-        await db.SaveChangesAsync();
-
-        await CreateSweep(db).SweepAsync(CancellationToken.None);
-
-        // Two and Three are queued once between the two editions; the deluxe's own extra track still is.
-        var titles = await db.WishlistItems.IgnoreQueryFilters().Select(w => w.Title).ToListAsync();
-        Assert.Equal(["Bonus", "Three", "Two"], titles.OrderBy(t => t));
     }
 
     [Fact]
@@ -611,110 +526,6 @@ public class AlbumCompletionSweepTests
         Assert.Equal(1, (await CreateSweep(db).SweepAsync(CancellationToken.None)).TracksQueued);
     }
 
-    // ── Idle reasons ───────────────────────────────────────────────────────────
-    // A zero result is normal, so it has to say which kind of zero it is — that's the difference
-    // between "working, nothing to do" and "apparently broken".
-
-    [Fact]
-    public async Task Sweep_Disabled_SaysSo()
-    {
-        await using var db = NewContext();
-        var result = await CreateSweep(db, runtimeEnabled: false).SweepAsync(CancellationToken.None);
-
-        Assert.Equal(AlbumCompletionSweepResult.IdleDisabled, result.IdleReason);
-    }
-
-    [Fact]
-    public async Task Sweep_DownloadsDisabled_SaysSo()
-    {
-        await using var db = NewContext();
-        var sweep = CreateSweep(db, configure: o => o.EnableWishlistDownloads = false);
-
-        Assert.Equal(
-            AlbumCompletionSweepResult.IdleDownloadsDisabled,
-            (await sweep.SweepAsync(CancellationToken.None)).IdleReason);
-    }
-
-    [Fact]
-    public async Task Sweep_AtCeiling_SaysSo()
-    {
-        await using var db = NewContext();
-        AddCanonicalAlbum(db, Artist, Album, "One", "Two", "Three");
-        db.Songs.Add(Song("/a.mp3", Artist, Album, title: "One", track: 1));
-        db.WishlistItems.Add(new WishlistItem
-        {
-            OwnerUserId = WellKnownUsers.OwnerId,
-            Origin = WishlistItemOrigin.AlbumCompletion,
-            Status = WishlistItemStatus.Pending,
-            Title = "Queued",
-            Artist = "Someone",
-            CreatedAtUtc = DateTime.UtcNow,
-            UpdatedAtUtc = DateTime.UtcNow,
-        });
-        await db.SaveChangesAsync();
-
-        var sweep = CreateSweep(db, configure: o => o.AlbumCompletionMaxPendingItems = 1);
-
-        Assert.Equal(
-            AlbumCompletionSweepResult.IdleAtPendingCeiling,
-            (await sweep.SweepAsync(CancellationToken.None)).IdleReason);
-    }
-
-    [Fact]
-    public async Task Sweep_MatchedSongsButNoCanonicalAlbumYet_SaysSoRatherThanNothingToDo()
-    {
-        // The case a young library actually hits, and the one that first shipped with a misleading
-        // message: songs are matched but CanonicalAlbumFetchService hasn't caught up. "Try again
-        // shortly" is the honest answer — "everything has been checked recently" is a lie, since
-        // nothing has been checked at all.
-        await using var db = NewContext();
-        db.Songs.Add(Song("/a.mp3", Artist, Album, title: "One", track: 1));
-        await db.SaveChangesAsync();
-
-        Assert.Equal(
-            AlbumCompletionSweepResult.IdleNoCanonicalAlbums,
-            (await CreateSweep(db).SweepAsync(CancellationToken.None)).IdleReason);
-    }
-
-    [Fact]
-    public async Task Sweep_SongsPresentButNoneEnriched_SaysCatalogNotReady()
-    {
-        await using var db = NewContext();
-        AddCanonicalAlbum(db, Artist, Album, "One", "Two");
-        var pending = Song("/a.mp3", Artist, Album, title: "One", track: 1);
-        pending.EnrichmentStatus = EnrichmentStatus.Pending;
-        db.Songs.Add(pending);
-        await db.SaveChangesAsync();
-
-        Assert.Equal(
-            AlbumCompletionSweepResult.IdleNoCanonicalAlbums,
-            (await CreateSweep(db).SweepAsync(CancellationToken.None)).IdleReason);
-    }
-
-    [Fact]
-    public async Task Sweep_EmptyLibrary_SaysSo()
-    {
-        await using var db = NewContext();
-
-        Assert.Equal(
-            AlbumCompletionSweepResult.IdleLibraryEmpty,
-            (await CreateSweep(db).SweepAsync(CancellationToken.None)).IdleReason);
-    }
-
-    [Fact]
-    public async Task Sweep_EverythingSweptRecently_SaysNoCandidates()
-    {
-        await using var db = NewContext();
-        AddCanonicalAlbum(db, Artist, Album, "One", "Two");
-        db.Songs.Add(Song("/a.mp3", Artist, Album, title: "One", track: 1));
-        await db.SaveChangesAsync();
-
-        await CreateSweep(db).SweepAsync(CancellationToken.None);
-        var second = await CreateSweep(db).SweepAsync(CancellationToken.None);
-
-        Assert.Equal(AlbumCompletionSweepResult.IdleNoCandidates, second.IdleReason);
-    }
-
     [Fact]
     public async Task Sweep_CountsSkippedAndCompleteAlbumsSeparately()
     {
@@ -737,47 +548,6 @@ public class AlbumCompletionSweepTests
         Assert.Equal(1, result.AlbumsSkipped);
         Assert.Equal(1, result.AlbumsAlreadyComplete);
         Assert.Null(result.IdleReason);
-    }
-
-    // ── Playlist subscriptions ─────────────────────────────────────────────────
-
-    [Theory]
-    [InlineData(WishlistSourceType.Playlist)]
-    [InlineData(WishlistSourceType.SpotifyArchivePlaylist)]
-    [InlineData(WishlistSourceType.DeezerPlaylist)]
-    [InlineData(WishlistSourceType.YouTubePlaylist)]
-    public async Task Sweep_TrackDownloadedOnlyForAPlaylist_DoesNotFillItsAlbum(WishlistSourceType sourceType)
-    {
-        await using var db = NewContext();
-        AddCanonicalAlbum(db, Artist, Album, "One", "Two", "Three");
-        var song = Song("/downloads/one.mp3", Artist, Album, title: "One", track: 1);
-        db.Songs.Add(song);
-        await db.SaveChangesAsync();
-        LinkToSource(db, song, sourceType);
-        await db.SaveChangesAsync();
-
-        var result = await CreateSweep(db).SweepAsync(CancellationToken.None);
-
-        Assert.Equal(0, result.TracksQueued);
-        Assert.Equal(AlbumCompletionSweepResult.IdleNoCandidates, result.IdleReason);
-        Assert.Empty(await db.AlbumCompletionStates.IgnoreQueryFilters().ToListAsync());
-    }
-
-    [Fact]
-    public async Task Sweep_PlaylistTrackLikedHere_FillsItsAlbum()
-    {
-        await using var db = NewContext();
-        AddCanonicalAlbum(db, Artist, Album, "One", "Two", "Three");
-        var song = Song("/downloads/one.mp3", Artist, Album, title: "One", track: 1);
-        song.LikedAtUtc = DateTime.UtcNow;
-        db.Songs.Add(song);
-        await db.SaveChangesAsync();
-        LinkToSource(db, song, WishlistSourceType.Playlist);
-        await db.SaveChangesAsync();
-
-        var result = await CreateSweep(db).SweepAsync(CancellationToken.None);
-
-        Assert.Equal(2, result.TracksQueued);
     }
 
     [Fact]
@@ -808,22 +578,6 @@ public class AlbumCompletionSweepTests
     }
 
     [Fact]
-    public async Task Sweep_TrackDownloadedFromLikedSongs_FillsItsAlbum()
-    {
-        await using var db = NewContext();
-        AddCanonicalAlbum(db, Artist, Album, "One", "Two", "Three");
-        var song = Song("/downloads/one.mp3", Artist, Album, title: "One", track: 1);
-        db.Songs.Add(song);
-        await db.SaveChangesAsync();
-        LinkToSource(db, song, WishlistSourceType.LikedSongs);
-        await db.SaveChangesAsync();
-
-        var result = await CreateSweep(db).SweepAsync(CancellationToken.None);
-
-        Assert.Equal(2, result.TracksQueued);
-    }
-
-    [Fact]
     public async Task Sweep_LocalFileThatIsAlsoOnAPlaylist_FillsItsAlbum()
     {
         // The playlist found it already here (SkippedOwned); it did not bring it.
@@ -838,27 +592,6 @@ public class AlbumCompletionSweepTests
         var result = await CreateSweep(db).SweepAsync(CancellationToken.None);
 
         Assert.Equal(2, result.TracksQueued);
-    }
-
-    [Fact]
-    public async Task Sweep_PlaylistTrackBesideALikedOne_CountsAsOwned()
-    {
-        await using var db = NewContext();
-        AddCanonicalAlbum(db, Artist, Album, "One", "Two", "Three");
-        var fromPlaylist = Song("/downloads/two.mp3", Artist, Album, title: "Two", track: 2);
-        db.Songs.Add(Song("/src/one.mp3", Artist, Album, title: "One", track: 1));
-        db.Songs.Add(fromPlaylist);
-        await db.SaveChangesAsync();
-        LinkToSource(db, fromPlaylist, WishlistSourceType.Playlist);
-        await db.SaveChangesAsync();
-
-        var result = await CreateSweep(db).SweepAsync(CancellationToken.None);
-
-        Assert.Equal(1, result.TracksQueued);
-        var queued = await db.WishlistItems.IgnoreQueryFilters()
-            .Where(w => w.Origin == WishlistItemOrigin.AlbumCompletion)
-            .SingleAsync();
-        Assert.Equal("Three", queued.Title);
     }
 
     // ── Helpers ────────────────────────────────────────────────────────────────

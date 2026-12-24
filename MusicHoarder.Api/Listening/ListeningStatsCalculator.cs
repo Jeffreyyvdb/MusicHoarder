@@ -1,5 +1,4 @@
 using System.Globalization;
-using MusicHoarder.Api.Metadata;
 
 namespace MusicHoarder.Api.Listening;
 
@@ -445,13 +444,6 @@ public static class ListeningStatsCalculator
     private static int Minutes(long seconds) => (int)Math.Round(seconds / 60.0, MidpointRounding.AwayFromZero);
 
     private static string DayKey(DateTime day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-
-    internal static IEnumerable<string> ArtistsOf(string? credit) =>
-        string.IsNullOrWhiteSpace(credit)
-            ? []
-            : ArtistCreditNormalizer.SplitArtists(credit)
-                .Where(a => !string.IsNullOrWhiteSpace(a))
-                .DistinctBy(a => a, StringComparer.OrdinalIgnoreCase);
 
     private static (string Artist, string Album)? AlbumKeyOf(string? artist, string? albumArtist, string? album)
     {

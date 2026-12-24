@@ -73,8 +73,8 @@ describe(`song fields across ${FILES.length} source files`, () => {
 
   it("reads play counts off a row only where the reader is handed the store's stats", () => {
     const allowed = [
-      'lib/api-client.ts: (a, b) => b.playCount',
-      'lib/api-client.ts: a.playCount',
+      'lib/api/album-order.ts: (a, b) => b.playCount',
+      'lib/api/album-order.ts: a.playCount',
       'lib/api/songs.ts: (song) => song.lastPlayedAtUtc',
       'lib/library-feed.ts: song.lastPlayedAtUtc',
       'lib/stores/songs.svelte.ts: before.playCount'
@@ -102,7 +102,7 @@ describe(`song fields across ${FILES.length} source files`, () => {
 
   it('reads likedAtUtc off a row only in the store and default helper accessors', () => {
     const allowed = [
-      'lib/api-client.ts: (song) => song.likedAtUtc',
+      'lib/api/album-order.ts: (song) => song.likedAtUtc',
       'lib/api/songs.ts: (song) => song.likedAtUtc',
       'lib/library-feed.ts: (song: ApiSong) => song.likedAtUtc',
       'lib/stores/songs.svelte.ts: result.likedAtUtc',

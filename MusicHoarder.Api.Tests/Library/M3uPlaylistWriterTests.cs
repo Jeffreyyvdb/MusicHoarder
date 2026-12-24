@@ -6,16 +6,6 @@ namespace MusicHoarder.Api.Tests.Library;
 public class M3uPlaylistWriterTests
 {
     [Fact]
-    public void BuildRelativePath_FromPlaylistsSubfolder_UsesParentRelativeForwardSlashes()
-    {
-        var rel = M3uPlaylistWriter.BuildRelativePath(
-            playlistsDir: Path.Combine("/music", "Playlists"),
-            destinationPath: Path.Combine("/music", "Tyler, The Creator", "2021 - Call Me If You Get Lost", "01 - Sir Baudelaire.flac"));
-
-        Assert.Equal("../Tyler, The Creator/2021 - Call Me If You Get Lost/01 - Sir Baudelaire.flac", rel);
-    }
-
-    [Fact]
     public void BuildContent_EmitsExtendedHeaderAndExtinfPerTrackInOrder()
     {
         var playlistsDir = Path.Combine("/music", "Playlists");

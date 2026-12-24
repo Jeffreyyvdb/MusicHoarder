@@ -182,20 +182,6 @@ public class ArtistCreditHealerTests
     }
 
     [Fact]
-    public async Task HealAsync_SecondPass_NoOp()
-    {
-        await using var db = NewContext();
-        var song = Song("/a.flac", musicBrainzId: "rec-1");
-        AddAttempt(song, EnrichmentProvider.MusicBrainzWeb,
-            Candidate(mbid: "rec-1", artists: "Alice; Bob"));
-        db.Songs.Add(song);
-        await db.SaveChangesAsync();
-
-        Assert.Equal(1, (await Healer(db).HealAsync()).SongsHealed);
-        Assert.Equal(0, (await Healer(db).HealAsync()).SongsHealed);
-    }
-
-    [Fact]
     public async Task DetectAsync_ReportsGapWithoutMutating()
     {
         await using var db = NewContext();

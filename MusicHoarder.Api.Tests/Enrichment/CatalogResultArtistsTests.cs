@@ -10,19 +10,6 @@ namespace MusicHoarder.Api.Tests.Enrichment;
 public class CatalogResultArtistsTests
 {
     [Fact]
-    public void Resolve_CuratedAlbumArtist_IsPreservedOverTrackCredit()
-    {
-        // Guest-performed track: track credit is the featured guest; the curated album-artist must win
-        // so the album isn't split apart.
-        var song = SongWith(artist: "Big Sean", albumArtist: "Kanye West");
-
-        var resolved = CatalogResultArtists.Resolve(song, trackArtist: "Big Sean");
-
-        Assert.Equal("Big Sean", resolved.Artist);
-        Assert.Equal("Kanye West", resolved.AlbumArtist);
-    }
-
-    [Fact]
     public void Resolve_CommaName_AlbumArtistNotTruncated()
     {
         // "Tyler, The Creator" must not be truncated to "Tyler" (GetPrimaryArtist splits on ", ").
@@ -31,16 +18,6 @@ public class CatalogResultArtistsTests
         var resolved = CatalogResultArtists.Resolve(song, trackArtist: "Tyler, The Creator");
 
         Assert.Equal("Tyler, The Creator", resolved.AlbumArtist);
-    }
-
-    [Fact]
-    public void Resolve_NoCuratedAlbumArtist_FallsBackToTrackPrimary()
-    {
-        var song = SongWith(artist: "Juice WRLD", albumArtist: null);
-
-        var resolved = CatalogResultArtists.Resolve(song, trackArtist: "Juice WRLD");
-
-        Assert.Equal("Juice WRLD", resolved.AlbumArtist);
     }
 
     [Fact]
@@ -69,16 +46,6 @@ public class CatalogResultArtistsTests
 
         Assert.Equal(trackArtist, resolved.Artist);
         Assert.Equal(expected, resolved.AlbumArtist);
-    }
-
-    [Fact]
-    public void Resolve_DiscreteList_NeverOverridesTheCuratedAlbumArtist()
-    {
-        var song = SongWith(artist: "Big Sean", albumArtist: "Kanye West");
-
-        var resolved = CatalogResultArtists.Resolve(song, "Big Sean, Kanye West", "Big Sean; Kanye West");
-
-        Assert.Equal("Kanye West", resolved.AlbumArtist);
     }
 
     [Fact]

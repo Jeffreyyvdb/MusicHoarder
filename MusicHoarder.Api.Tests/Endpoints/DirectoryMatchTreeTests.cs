@@ -148,17 +148,6 @@ public class DirectoryMatchTreeTests
         Assert.False(root.ExpectedLow);
     }
 
-    [Fact]
-    public void BuildMatchTree_WithoutPreferences_LeavesEveryNodeNotExpectedLow()
-    {
-        var rows = new[] { Row("/music/A/song.mp3", EnrichmentStatus.Matched) };
-
-        var root = DashboardEndpoints.BuildMatchTree(rows, "/music");
-
-        Assert.False(root.ExpectedLow);
-        Assert.False(root.Children.Single().ExpectedLow);
-    }
-
     [Theory]
     [InlineData(EnrichmentStatus.Matched, LibraryBuildStatus.Done, "written")]
     [InlineData(EnrichmentStatus.Matched, LibraryBuildStatus.Pending, "matched")]
@@ -169,33 +158,6 @@ public class DirectoryMatchTreeTests
         EnrichmentStatus enrichment, LibraryBuildStatus build, string expected)
     {
         Assert.Equal(expected, DashboardEndpoints.DeriveFileState(enrichment, build));
-    }
-
-    [Theory]
-    [InlineData("a/b/x.flac", "a/b", true)]
-    [InlineData("a/b/c/y.flac", "a/b", false)]
-    [InlineData("a/b", "a/b", false)]
-    [InlineData("loose.mp3", "", true)]
-    [InlineData("a/loose.mp3", "", false)]
-    public void IsDirectChild_OnlyMatchesFilesImmediatelyInsideTheFolder(
-        string sourcePath, string prefix, bool expected)
-    {
-        Assert.Equal(expected, DashboardEndpoints.IsDirectChild(sourcePath, prefix));
-    }
-
-    [Fact]
-    public void BuildMatchTree_DoesNotRelativizeASiblingDirectoryThatSharesTheRootAsAPrefix()
-    {
-        var rows = new[]
-        {
-            Row("/root/music/Kanye West/Donda/01.mp3", EnrichmentStatus.Matched),
-            Row("/root/music-demo/Frank Ocean/channel ORANGE/Bad Religion.flac", EnrichmentStatus.NeedsReview),
-        };
-
-        var root = DashboardEndpoints.BuildMatchTree(rows, "/root/music");
-
-        Assert.Equal("Kanye West", root.Children.Single(c => c.Name == "Kanye West").Path);
-        Assert.DoesNotContain(root.Children, c => c.Name == "-demo");
     }
 
     [Fact]

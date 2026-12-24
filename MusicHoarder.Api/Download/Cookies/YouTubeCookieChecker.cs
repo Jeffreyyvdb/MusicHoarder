@@ -211,17 +211,15 @@ public sealed partial class YouTubeCookieChecker(
         if (!parent.TryGetProperty(property, out var node) || node.ValueKind != JsonValueKind.Object)
             return null;
         if (node.TryGetProperty("simpleText", out var simple) && simple.ValueKind == JsonValueKind.String)
-            return Clean(simple.GetString());
+            return simple.GetString().TrimToNull();
         if (node.TryGetProperty("runs", out var runs) && runs.ValueKind == JsonValueKind.Array)
         {
             var joined = string.Concat(runs.EnumerateArray()
                 .Select(r => r.TryGetProperty("text", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() : null));
-            return Clean(joined);
+            return joined.TrimToNull();
         }
         return null;
     }
-
-    private static string? Clean(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 
     [GeneratedRegex("\"LOGGED_IN\"\\s*:\\s*(true|false)")]
     private static partial Regex LoggedInPattern();

@@ -227,26 +227,6 @@ describe('music video info (#408)', () => {
       { numRuns: 30 }
     );
   });
-
-  it('on mount, any run of dropped answers is waited out until a definitive one', async () => {
-    await fc.assert(
-      fc.asyncProperty(
-        fc.array(transient, { maxLength: 8 }),
-        fc.constantFrom('ok' as const, 404),
-        async (failures, last) => {
-          vi.useFakeTimers();
-          try {
-            stubAnswers([...failures, last]);
-            const info = getSongVideoInfoUntilSettled(7, { signal: new AbortController().signal });
-            await expect(settle(info, 5000)).resolves.toEqual(last === 'ok' ? INFO : null);
-          } finally {
-            vi.useRealTimers();
-          }
-        }
-      ),
-      { numRuns: 30 }
-    );
-  });
 });
 
 describe('progress stream (#225)', () => {

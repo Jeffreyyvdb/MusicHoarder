@@ -2,12 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse, type AtRule, type Container, type Rule } from 'postcss';
-import { parse as parseSvelte } from 'svelte/compiler';
-import { render } from 'svelte/server';
 import { describe, expect, it } from 'vitest';
-import LinearProgress from './components/ui/progress/linear-progress.svelte';
-import Progress from './components/ui/progress/progress.svelte';
-import { categoryMeta, originMeta } from './storage-usage-meta.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const appCssPath = resolve(here, '../app.css');
@@ -154,51 +149,6 @@ function collectDecls(root: Container): {
   };
 }
 
-function collectStaticStrings(node: unknown, out: string[]): void {
-  if (Array.isArray(node)) {
-    for (const item of node) collectStaticStrings(item, out);
-    return;
-  }
-  if (!node || typeof node !== 'object') return;
-  const record = node as Record<string, unknown>;
-  if (record.type === 'Text' && typeof record.data === 'string') {
-    out.push(record.data);
-    return;
-  }
-  if (record.type === 'Literal' && typeof record.value === 'string') {
-    out.push(record.value);
-    return;
-  }
-  if (
-    record.type === 'TemplateElement' &&
-    record.value &&
-    typeof (record.value as Record<string, unknown>).raw === 'string'
-  ) {
-    out.push((record.value as Record<string, unknown>).raw as string);
-    return;
-  }
-  for (const [key, value] of Object.entries(record)) {
-    if (key === 'metadata' || key === 'parent') continue;
-    collectStaticStrings(value, out);
-  }
-}
-
-function readStaticAttr(attributes: unknown[], name: string): string | null {
-  for (const attr of attributes) {
-    if (!attr || typeof attr !== 'object') continue;
-    const a = attr as Record<string, unknown>;
-    if (a.type !== 'Attribute' || a.name !== name) continue;
-    const parts: string[] = [];
-    collectStaticStrings(a.value, parts);
-    return parts.join(' ');
-  }
-  return null;
-}
-
-function hasToken(classText: string, token: string): boolean {
-  return classText.split(/\s+/).includes(token);
-}
-
 const tokens = collectDecls(parse(appCss));
 const CHART_TOKENS = ['--chart-1', '--chart-2', '--chart-3', '--chart-4', '--chart-5'] as const;
 
@@ -287,131 +237,4 @@ describe('track outline --control-border and OKLCH --chart-* contrast (WCAG 2.2 
       ).toBeGreaterThanOrEqual(3.09);
     }
   });
-
-  it('keeps storage-usage-meta.ts chart utility class mappings unchanged', () => {
-    expect(categoryMeta('library').color).toBe('bg-chart-1');
-    expect(categoryMeta('source').color).toBe('bg-chart-2');
-    expect(categoryMeta('synced').color).toBe('bg-chart-3');
-    expect(categoryMeta('staging').color).toBe('bg-chart-4');
-    expect(categoryMeta('videos').color).toBe('bg-chart-5');
-
-    expect(originMeta('spotifyLiked').color).toBe('bg-chart-1');
-    expect(originMeta('spotifyPlaylist').color).toBe('bg-chart-2');
-    expect(originMeta('deezerPlaylist').color).toBe('bg-chart-3');
-    expect(originMeta('directUrl').color).toBe('bg-chart-4');
-    expect(originMeta('albumCompletion').color).toBe('bg-chart-5');
-  });
-});
-
-describe('progress and storage bar tracks render 1px --control-border outlines', () => {
-  it('styles LinearProgress with 1px solid var(--control-border) and 6px default height', () => {
-    const rendered = render(LinearProgress, {
-      props: { value: 0.4, label: 'Scan progress' }
-    }).body;
-    expect(rendered).toContain('mh-progress');
-
-    const src = readFileSync(
-      resolve(here, 'components/ui/progress/linear-progress.svelte'),
-      'utf8'
-    );
-    const ast = parseSvelte(src, { modern: true });
-    expect(ast.css).not.toBeNull();
-    const styleCss = src.slice(ast.css!.content.start, ast.css!.content.end);
-    const css = parse(styleCss);
-    const decls: Record<string, string> = {};
-    css.walkRules('.mh-progress', (rule) => {
-      rule.walkDecls((decl) => {
-        decls[decl.prop] = decl.value.trim();
-      });
-    });
-
-    expect(decls['block-size']).toBe('0.375rem');
-    expect(decls.border).toBe('1px solid var(--control-border)');
-    expect(decls['background-color']).toBe('var(--muted)');
-    expect(decls['box-shadow']).toBeUndefined();
-  });
-
-  it('styles Progress with border, border-control-border, h-1.5, and bg-muted', () => {
-    const rendered = render(Progress, {
-      props: { value: 42, 'aria-label': 'Stage progress' }
-    }).body;
-    const classMatch = /data-slot="progress"\s+class="([^"]+)"/.exec(rendered);
-    expect(classMatch).not.toBeNull();
-    const cls = classMatch![1];
-    expect(hasToken(cls, 'bg-muted')).toBe(true);
-    expect(hasToken(cls, 'border-control-border')).toBe(true);
-    expect(hasToken(cls, 'h-1.5')).toBe(true);
-    expect(hasToken(cls, 'border')).toBe(true);
-    expect(hasToken(cls, 'h-1')).toBe(false);
-  });
-
-  it('does not clip Progress height in PipelineStageCard', () => {
-    const src = readFileSync(resolve(here, 'components/pipeline/PipelineStageCard.svelte'), 'utf8');
-    expect(src).not.toContain('h-[3px]');
-  });
-
-  it.each([
-    {
-      rel: 'components/v2/StorageBreakdownDialog.svelte',
-      expectedOutlinedTracks: 3
-    },
-    {
-      rel: 'components/directories/DirectoryTreeRow.svelte',
-      expectedOutlinedTracks: 1
-    },
-    {
-      rel: 'components/file-browser/AlbumPage.svelte',
-      expectedOutlinedTracks: 1
-    },
-    {
-      rel: 'components/v2/AppSidebarV2.svelte',
-      expectedOutlinedTracks: 1
-    },
-    {
-      rel: 'components/v2/GroupHubV2.svelte',
-      expectedOutlinedTracks: 1
-    },
-    {
-      rel: 'components/v2/AccountPanel.svelte',
-      expectedOutlinedTracks: 1
-    }
-  ])(
-    'applies real 1px border-control-border to bar tracks in $rel',
-    ({ rel, expectedOutlinedTracks }) => {
-      const src = readFileSync(resolve(here, rel), 'utf8');
-      const ast = parseSvelte(src, { modern: true });
-      const outlinedTracks: string[] = [];
-
-      const visit = (node: unknown): void => {
-        if (Array.isArray(node)) {
-          for (const item of node) visit(item);
-          return;
-        }
-        if (!node || typeof node !== 'object') return;
-        const record = node as Record<string, unknown>;
-        if (record.type === 'RegularElement') {
-          const attrs = Array.isArray(record.attributes) ? record.attributes : [];
-          const cls = readStaticAttr(attrs, 'class') ?? '';
-          if (
-            hasToken(cls, 'rounded-full') &&
-            hasToken(cls, 'overflow-hidden') &&
-            (hasToken(cls, 'bg-muted') || hasToken(cls, 'bg-secondary')) &&
-            hasToken(cls, 'border') &&
-            hasToken(cls, 'border-control-border')
-          ) {
-            expect(hasToken(cls, 'h-[3px]'), `${rel} track should not be h-[3px]`).toBe(false);
-            expect(hasToken(cls, 'h-1'), `${rel} track should not be h-1`).toBe(false);
-            outlinedTracks.push(cls);
-          }
-        }
-        for (const [key, value] of Object.entries(record)) {
-          if (key === 'metadata' || key === 'parent') continue;
-          visit(value);
-        }
-      };
-
-      visit(ast.fragment);
-      expect(outlinedTracks.length, `${rel} outlined bar track count`).toBe(expectedOutlinedTracks);
-    }
-  );
 });

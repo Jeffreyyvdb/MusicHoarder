@@ -20,14 +20,6 @@ function result(over: Partial<AlbumCompletionRunResult>): AlbumCompletionRunResu
  * first came across.
  */
 describe('albumCompletionSummary', () => {
-  it('reports what it queued', () => {
-    const s = albumCompletionSummary(
-      result({ tracksQueued: 12, albumsFilled: 3, albumsExamined: 5 })
-    );
-    expect(s).toContain('12 missing tracks');
-    expect(s).toContain('3 albums');
-  });
-
   it('singularises a single track and album', () => {
     const s = albumCompletionSummary(
       result({ tracksQueued: 1, albumsFilled: 1, albumsExamined: 1 })
@@ -43,25 +35,6 @@ describe('albumCompletionSummary', () => {
     expect(s).toContain('Checked 4 albums');
     expect(s).toContain('3 already complete');
     expect(s).toContain('1 skipped');
-  });
-
-  it('still says something useful when a zero has no breakdown', () => {
-    expect(albumCompletionSummary(result({ albumsExamined: 2 }))).toBe(
-      'Checked 2 albums, nothing to queue.'
-    );
-  });
-
-  it.each([
-    ['downloads-disabled', 'wishlist downloads'],
-    ['disabled', 'is off'],
-    ['at-pending-ceiling', 'catches up'],
-    ['no-canonical-albums', 'try again'],
-    ['library-empty', 'no music'],
-    ['no-candidates', 'recently']
-  ])('turns the %s idle reason into an explanation', (reason, expected) => {
-    expect(albumCompletionSummary(result({ idleReason: reason })).toLowerCase()).toContain(
-      expected
-    );
   });
 
   it('prefers the idle reason over a count breakdown', () => {

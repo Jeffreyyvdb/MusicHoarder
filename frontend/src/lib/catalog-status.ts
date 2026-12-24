@@ -17,7 +17,3 @@ export function wishlistLabel(status: string | null | undefined): string | null 
   if (status == null || RETRYABLE.has(status)) return null;
   return LABELS[status] ?? 'In wishlist';
 }
-
-export function isRetry(status: string | null | undefined): boolean {
-  return status != null && RETRYABLE.has(status);
-}

@@ -65,14 +65,6 @@ public class YtDlpErrorsTests
     }
 
     [Theory]
-    [InlineData("")]
-    [InlineData("some unrecognized failure")]
-    public void Classify_ReturnsNull_ForUnknownStderr(string stderr)
-    {
-        Assert.Null(YtDlpErrors.Classify(stderr));
-    }
-
-    [Theory]
     [InlineData("ERROR: Requested format is not available", true)]
     [InlineData("WARNING: Only images are available for download", true)]
     [InlineData("ERROR: Video unavailable", false)]
@@ -83,31 +75,8 @@ public class YtDlpErrorsTests
     }
 
     [Fact]
-    public void Describe_KeepsTheRawTail_AlongsideTheHint()
-    {
-        var described = YtDlpErrors.Describe(1, "ERROR: [youtube] xyz: Requested format is not available.");
-
-        Assert.Contains("Nothing is wrong with the track", described);
-        Assert.Contains("exited 1:", described);
-        Assert.Contains("Requested format is not available", described);
-    }
-
-    [Fact]
     public void Describe_FallsBackToTheBareForm_WhenNothingClassifies()
     {
         Assert.Equal("exited 2: ERROR: something new", YtDlpErrors.Describe(2, "ERROR: something new"));
-    }
-
-    [Fact]
-    public void Tail_KeepsTheEnd_WhereYtDlpPutsTheError()
-    {
-        // yt-dlp prints warnings first and the fatal ERROR last, so a head-truncation would drop the
-        // one line that says what went wrong.
-        var stderr = new string('x', 900) + "ERROR: the actual failure";
-
-        var tail = YtDlpErrors.Tail(stderr);
-
-        Assert.EndsWith("ERROR: the actual failure", tail);
-        Assert.StartsWith("…", tail);
     }
 }

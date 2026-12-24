@@ -23,18 +23,6 @@ public class TagLibLibraryTagWriterPropertyTests
 
     [Fact]
     [Trait("Regression", "#242")]
-    public void Re_tagging_an_m4a_with_any_mix_of_filled_and_blank_frames_never_fails_and_a_blank_clears_the_atom()
-    {
-        WriteGen.Array[2, 4].Sample(writes =>
-        {
-            var (artists, _) = ArtistsAfter(writes);
-            if (writes[^1].Artists is null)
-                Assert.Null(artists);
-        }, iter: 40);
-    }
-
-    [Fact]
-    [Trait("Regression", "#242")]
     public void Re_tagging_an_m4a_leaves_exactly_the_last_written_artists()
     {
         WriteGen.Array[2, 4].Sample(writes => AssertExactly(writes[^1], ArtistsAfter(writes)), iter: 40);
@@ -124,19 +112,6 @@ public class TagLibLibraryTagWriterPropertyTests
 
     private static readonly Gen<(string Fixture, double Keep)> CutShort =
         Gen.Select(Gen.OneOf("silence.mp3", "silence.flac", "silence.opus", "silence.m4a"), Gen.Double[0, 1]);
-
-    [Fact]
-    [Trait("Regression", "#467")]
-    public void A_file_cut_short_so_the_tagger_cannot_open_it_is_refused_as_unreadable()
-    {
-        CutShort.Sample((fixture, keep) => WithCopy(fixture, bytes => bytes[..(int)(bytes.Length * keep)], path =>
-        {
-            var opens = Record.Exception(() => TagLib.File.Create(path).Dispose()) is null;
-            var error = WriteFixture(path, fixture);
-            if (!opens)
-                Assert.IsType<UnreadableAudioFileException>(error);
-        }));
-    }
 
     [Fact]
     [Trait("Regression", "#467")]

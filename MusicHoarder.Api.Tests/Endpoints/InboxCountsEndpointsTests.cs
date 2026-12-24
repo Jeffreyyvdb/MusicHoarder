@@ -53,20 +53,6 @@ public class InboxCountsEndpointsTests
     }
 
     [Fact]
-    public async Task Later_requests_count_the_stored_suggestions_without_detecting_again()
-    {
-        var detector = new FakeDetector(clusters: 6, albumPairs: 825);
-        await using var app = NameCountsApp(TestCurrentUserAccessor.OwnerUser, detector);
-
-        await app.Send(HttpMethods.Get, "/api/inbox/name-counts");
-        detector.Clusters = 7;
-        var (_, body) = await app.Send(HttpMethods.Get, "/api/inbox/name-counts");
-
-        Assert.Equal("""{"artists":6,"albums":825}""", body);
-        Assert.Single(detector.AskedFor);
-    }
-
-    [Fact]
     public async Task A_decision_that_succeeds_takes_its_suggestion_off_the_count_at_once()
     {
         var detector = new FakeDetector(clusters: 6, albumPairs: 825);

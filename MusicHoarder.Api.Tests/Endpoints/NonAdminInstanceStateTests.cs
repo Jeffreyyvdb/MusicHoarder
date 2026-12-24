@@ -121,6 +121,7 @@ public class NonAdminInstanceStateTests
         grading.RecordError("out_of_credits", ProviderText);
 
         var builder = WebApplication.CreateSlimBuilder();
+        builder.Services.AddSingleton<SnapshotCache>();
         builder.Services.AddSingleton<ICurrentUserAccessor>(accessor);
         builder.Services.AddScoped(_ => new MusicHoarderDbContext(dbOptions, accessor));
         builder.Services.AddSingleton<IOptions<MusicEnricherOptions>>(Microsoft.Extensions.Options.Options.Create(

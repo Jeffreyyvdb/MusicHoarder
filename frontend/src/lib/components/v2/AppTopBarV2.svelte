@@ -1,5 +1,11 @@
 <script lang="ts">
   import { Link, Search } from '@lucide/svelte';
+  import {
+    loadAddFromUrlDialog,
+    loadCommandPalette,
+    prefetchOnIntent,
+    prefetchViews
+  } from '#lib/lazy-views.ts';
   import { page } from '$app/state';
   import * as Sidebar from '#lib/components/ui/sidebar/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
@@ -45,6 +51,7 @@
   function warmSearchStores() {
     songsStore.ensureLoaded();
     playlistsStore.revalidate();
+    prefetchViews(loadCommandPalette);
   }
 </script>
 
@@ -97,6 +104,7 @@
         size="sm"
         class="h-8 gap-1.5 rounded-full px-3"
         onclick={() => addLinkDialog.open()}
+        {...prefetchOnIntent(loadAddFromUrlDialog)}
         title="Add a track or playlist from a Spotify, Deezer, or YouTube link"
       >
         <Link class="size-4" />

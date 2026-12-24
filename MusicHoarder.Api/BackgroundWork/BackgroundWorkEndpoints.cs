@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Auth.EndpointFilters;
 using MusicHoarder.Api.BackgroundWork.Charts;
 using MusicHoarder.Api.Persistence;
@@ -22,29 +23,36 @@ public static class BackgroundWorkEndpoints
                 IDbContextFactory<MusicHoarderDbContext> dbFactory,
                 IEnumerable<IBackgroundJobInsight> insights,
                 ILogger<IBackgroundJobInsight> logger,
-                CancellationToken ct) => GetSummaries(dbFactory, insights, logger, ct))
+                BackgroundWorkMetrics metrics,
+                ICurrentUserAccessor currentUser,
+                CancellationToken ct) => GetSummaries(metrics, currentUser, dbFactory, insights, logger, ct))
             .WithName("GetBackgroundWork").RequireAdmin();
         app.MapGet("/api/background-work/{id}", GetDetail).WithName("GetBackgroundJob").RequireAdmin();
         return app;
     }
 
     internal static async Task<IResult> GetSummaries(
+        BackgroundWorkMetrics metrics,
+        ICurrentUserAccessor currentUser,
         IDbContextFactory<MusicHoarderDbContext>? dbFactory,
         IEnumerable<IBackgroundJobInsight> insights,
         ILogger<IBackgroundJobInsight> logger,
-        CancellationToken ct,
-        int maxConcurrency = DefaultMaxProviderConcurrency)
+        CancellationToken ct)
     {
-        var jobs = await ReadSummariesAsync(dbFactory, insights, logger, ct, maxConcurrency);
-        return Results.Json(new BackgroundWorkSummaryDto(DateTime.UtcNow, [.. jobs.Select(j => j.Summary)]), Json);
+        var snapshot = await metrics.ReadForAsync(
+            currentUser.UserId, () => ReadSummariesAsync(dbFactory, insights, logger, ct));
+        return Answer(snapshot.ReadAtUtc, snapshot.Jobs);
     }
 
+    private static IResult Answer(DateTime readAtUtc, IReadOnlyList<BackgroundJobRead> jobs) =>
+        Results.Json(new BackgroundWorkSummaryDto(readAtUtc, [.. jobs.Select(j => j.Summary)]), Json);
+
     /// <summary>Single-context overload retained for unit tests that supply a shared InMemory context.</summary>
-    internal static Task<IResult> GetSummaries(
+    internal static async Task<IResult> GetSummaries(
         IEnumerable<IBackgroundJobInsight> insights,
         ILogger<IBackgroundJobInsight> logger,
         CancellationToken ct)
-        => GetSummaries(dbFactory: null, insights, logger, ct, maxConcurrency: 1);
+        => Answer(DateTime.UtcNow, await ReadSummariesAsync(insights, logger, ct));
 
     /// <summary>
     /// Every job's row in the Pipeline page's order. One job that cannot be read becomes an "unknown" row

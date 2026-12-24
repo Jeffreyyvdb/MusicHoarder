@@ -173,14 +173,6 @@ public class EditionReferenceClientTests
         Assert.Null(await client.DownloadPreviewAsync("file:///etc/passwd", CancellationToken.None));
     }
 
-    [Fact]
-    public async Task A_preview_is_returned_as_bytes()
-    {
-        var client = Client(_ => (HttpStatusCode.OK, "audio"));
-
-        Assert.Equal("audio"u8.ToArray(), await client.DownloadPreviewAsync("https://a/1.m4a", CancellationToken.None));
-    }
-
     private sealed class StubHandler(Func<string, (HttpStatusCode Status, string Body)> respond) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)

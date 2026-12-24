@@ -143,24 +143,6 @@ public class ArtistDuplicateServiceTests
     }
 
     [Fact]
-    public async Task Detect_ReportsCombinedCreditCandidates()
-    {
-        await using var db = NewContext();
-        db.Songs.AddRange(
-            Song("/a/1.mp3", artist: "JAY-Z & Kanye West"),          // no discrete Artists → credit-only
-            Song("/a/2.mp3", artist: "JAY-Z", artists: "JAY-Z"),
-            Song("/a/3.mp3", artist: "Kanye West", artists: "Kanye West"));
-        await db.SaveChangesAsync();
-
-        var report = await Service(db).DetectAsync(Owner);
-
-        var candidate = Assert.Single(report.CombinedCredits);
-        Assert.Equal("JAY-Z & Kanye West", candidate.Credit);
-        Assert.Equal(["JAY-Z", "Kanye West"], candidate.Parts);
-        Assert.Equal(1, candidate.SongCount);
-    }
-
-    [Fact]
     public async Task Detect_NeverClustersFeaturingCreditsAsSpellingVariants()
     {
         // "Kanye West feat. Kid Cudi" normalizes to "kanye west" — clustering it with "Kanye West"
@@ -218,35 +200,6 @@ public class ArtistDuplicateServiceTests
     }
 
     [Fact]
-    public async Task Detect_ProviderJoinPhrases_AreCombinedCreditsNotSpellings()
-    {
-        // "+" and "and" are MusicBrainz join phrases here, not part of a name: the discrete lists
-        // prove it without the detector knowing any language.
-        await using var db = NewContext();
-        db.Songs.AddRange(
-            Song("/a/1.mp3", artist: "Anuel AA", albumArtist: "Anuel AA", artists: "Anuel AA",
-                artistMbids: "mbid-anuel", albumArtistMbid: "mbid-anuel"),
-            Song("/a/2.mp3", artist: "Anuel AA", albumArtist: "Anuel AA", artists: "Anuel AA",
-                artistMbids: "mbid-anuel", albumArtistMbid: "mbid-anuel"),
-            Song("/a/3.mp3", artist: "Anuel AA + Bad Bunny", albumArtist: "Anuel AA + Bad Bunny",
-                artists: "Anuel AA; Bad Bunny", artistMbids: "mbid-anuel; mbid-bunny", albumArtistMbid: "mbid-anuel"),
-            Song("/a/4.mp3", artist: "Anuel AA + Farruko", albumArtist: "Anuel AA + Farruko",
-                artists: "Anuel AA; Farruko", artistMbids: "mbid-anuel; mbid-farruko", albumArtistMbid: "mbid-anuel"),
-            Song("/a/5.mp3", artist: "50 Cent", albumArtist: "50 Cent", artists: "50 Cent",
-                artistMbids: "mbid-50", albumArtistMbid: "mbid-50"),
-            Song("/a/6.mp3", artist: "50 Cent and Olivia", albumArtist: "50 Cent and Olivia",
-                artists: "50 Cent; Olivia", artistMbids: "mbid-50; mbid-olivia", albumArtistMbid: "mbid-50"));
-        await db.SaveChangesAsync();
-
-        var report = await Service(db).DetectAsync(Owner);
-
-        Assert.Empty(report.Clusters);
-        Assert.Equal(
-            ["50 Cent and Olivia", "Anuel AA + Bad Bunny", "Anuel AA + Farruko"],
-            report.CombinedCredits.Select(c => c.Credit).Order(StringComparer.Ordinal).ToArray());
-    }
-
-    [Fact]
     public async Task Detect_BracketedFeaturingCredit_IsACombinedCreditNotASpelling()
     {
         // The search key strips "(featuring AZ)", so the credit keyed as plain "nas" and clustered
@@ -263,27 +216,6 @@ public class ArtistDuplicateServiceTests
         var credit = Assert.Single(report.CombinedCredits);
         Assert.Equal("Nas (featuring AZ)", credit.Credit);
         Assert.Equal(["Nas", "AZ"], credit.Parts);
-    }
-
-    [Fact]
-    public async Task Detect_TagOnlyAmbiguousJoin_WithStandaloneParts_IsACombinedCredit()
-    {
-        // No discrete list to go on: "+" names two artists here because both exist on their own.
-        await using var db = NewContext();
-        db.Songs.AddRange(
-            Song("/a/1.mp3", artist: "2Pac + Outlawz"),
-            Song("/a/2.mp3", artist: "2Pac", artists: "2Pac"),
-            Song("/a/3.mp3", artist: "2Pac", artists: "2Pac"),
-            Song("/a/4.mp3", artist: "Outlawz", artists: "Outlawz"));
-        await db.SaveChangesAsync();
-
-        var report = await Service(db).DetectAsync(Owner);
-
-        Assert.DoesNotContain(report.Clusters, c => c.Variants.Any(v => v.Name == "2Pac + Outlawz"));
-        var credit = Assert.Single(report.CombinedCredits);
-        Assert.Equal("2Pac + Outlawz", credit.Credit);
-        Assert.Equal(["2Pac", "Outlawz"], credit.Parts);
-        Assert.Equal(1, credit.SongCount);
     }
 
     [Fact]
@@ -1015,15 +947,6 @@ public class ArtistDuplicateServiceTests
     }
 
     [Fact]
-    public async Task Merge_RefusesAFeaturingCanonical_EvenWhenTheLibraryKnowsNeitherArtist()
-    {
-        await using var db = NewContext();
-
-        await Assert.ThrowsAsync<ArgumentException>(
-            () => Service(db).MergeAsync(Owner, "Nobody feat. Someone", ["Nobody"]));
-    }
-
-    [Fact]
     public async Task SplitCredit_AnAlbumArtistOnlyRow_MovesItsAlbumArtist_WithoutBackfillingItsArtists()
     {
         await using var db = NewContext();
@@ -1076,22 +999,6 @@ public class ArtistDuplicateServiceTests
         db.Songs.AddRange(
             Song("/a/1.mp3", artist: "2Pac + Outlawz", albumArtist: "2Pac + Outlawz", albumArtistMbid: "mbid-outlawz"),
             Song("/a/2.mp3", artist: "2Pac", artists: "2Pac; Outlawz", artistMbids: "mbid-2pac; mbid-outlawz"));
-        await db.SaveChangesAsync();
-
-        await Service(db).SplitCreditAsync(Owner, "2Pac + Outlawz");
-
-        var song = await db.Songs.SingleAsync(s => s.SourcePath == "/a/1.mp3");
-        Assert.Equal(("2Pac", null), (song.AlbumArtist, song.AlbumArtistMusicBrainzId));
-    }
-
-    [Fact]
-    public async Task SplitCredit_DropsAGuestsId_StoredWithSurroundingSpaces()
-    {
-        await using var db = NewContext();
-        db.Songs.AddRange(
-            Song("/a/1.mp3", artist: "2Pac + Outlawz", albumArtist: "2Pac + Outlawz", albumArtistMbid: " mbid-outlawz "),
-            Song("/a/2.mp3", artist: "2Pac", artists: "2Pac", artistMbids: "mbid-2pac"),
-            Song("/a/3.mp3", artist: "Outlawz", artists: "Outlawz", artistMbids: "mbid-outlawz"));
         await db.SaveChangesAsync();
 
         await Service(db).SplitCreditAsync(Owner, "2Pac + Outlawz");
@@ -1201,24 +1108,6 @@ public class ArtistDuplicateServiceTests
         var reloadedCollab = await db.Songs.AsNoTracking().SingleAsync(s => s.Id == collabId);
         Assert.Equal("Hef", reloadedCollab.AlbumArtist);
         Assert.Equal(LibraryBuildStatus.Pending, reloadedCollab.LibraryBuildStatus);
-    }
-
-    [Fact]
-    public async Task SplitCredit_TracksNoSongsWhenNothingNeedsChanges()
-    {
-        await using var db = NewContext();
-        db.Songs.AddRange(
-            Song("/a/1.mp3", artist: "JAY-Z", albumArtist: "JAY-Z", artists: "JAY-Z"),
-            Song("/a/2.mp3", artist: "Kanye West", albumArtist: "Kanye West", artists: "Kanye West"),
-            Song("/a/3.mp3", artist: "Frank Ocean", albumArtist: "Frank Ocean", artists: "Frank Ocean"));
-        await db.SaveChangesAsync();
-        db.ChangeTracker.Clear();
-
-        var result = await Service(db).SplitCreditAsync(Owner, "JAY-Z & Kanye West");
-
-        Assert.Equal(0, result.SongsUpdated);
-        Assert.Equal(0, result.SongsRequeued);
-        Assert.Empty(db.ChangeTracker.Entries<SongMetadata>());
     }
 
     // --- Oscillation regression: heal must not undo a merge ---

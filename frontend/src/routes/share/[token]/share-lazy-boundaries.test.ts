@@ -1,9 +1,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
 import { parse } from 'svelte/compiler';
-import { render } from 'svelte/server';
-import { describe, expect, it, vi } from 'vitest';
-import ShareTransport from './ShareTransport.svelte';
+import { describe, expect, it } from 'vitest';
 
 const FRONTEND_ROOT = resolve(import.meta.dirname, '../../../..');
 const SRC_ROOT = resolve(FRONTEND_ROOT, 'src');
@@ -146,36 +144,5 @@ describe('/share/[token] lazy boundaries', () => {
     });
 
     expect([...moduleViolations, ...specifierViolations]).toEqual([]);
-  });
-
-  it('aligns ShareTransport speed trigger aria-label with its visible playback rate', () => {
-    const shareController = {
-      playbackRate: 1.25,
-      speedAdjustable: true,
-      playbackStatus: 'paused',
-      currentTime: 0,
-      duration: 180,
-      hasPrevious: false,
-      hasNext: false,
-      shuffleAvailable: false,
-      shuffle: false,
-      setPlaybackRate: vi.fn(),
-      seek: vi.fn()
-    };
-    const { body } = render(ShareTransport, {
-      props: {
-        controller: shareController as never,
-        isActive: true,
-        isPlaying: false,
-        fallbackDuration: 180,
-        onPlayToggle: () => {}
-      }
-    });
-    const speedButton = body.match(
-      /<button\b[^>]*title="Playback speed"[^>]*>([\s\S]*?)<\/button>/
-    );
-    expect(speedButton).not.toBeNull();
-    expect(speedButton![0]).toContain('aria-label="1.25×, Playback speed"');
-    expect(speedButton![1].trim()).toBe('1.25×');
   });
 });

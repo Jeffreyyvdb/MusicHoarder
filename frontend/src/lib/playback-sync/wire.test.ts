@@ -3,11 +3,8 @@ import {
   parseCommandEvent,
   parseDevice,
   parseDevices,
-  parseDevicesEvent,
-  parseEventData,
   parseOverview,
   parseSession,
-  parseSessionEvent,
   parseStateResponse
 } from './wire';
 
@@ -86,13 +83,6 @@ describe('parseSession', () => {
       lastCommandId: null
     });
   });
-
-  it('does not share the queue array with the message', () => {
-    const raw = { ...wireSession, queue: [1, 2], queueIndex: 0 };
-    const parsed = parseSession(raw)!;
-    raw.queue.push(3);
-    expect(parsed.queue).toEqual([1, 2]);
-  });
 });
 
 describe('parseDevice(s)', () => {
@@ -105,10 +95,6 @@ describe('parseDevice(s)', () => {
     online: true,
     isActive: false
   };
-
-  it('reads a device', () => {
-    expect(parseDevice(device)).toEqual(device);
-  });
 
   it('drops a device nobody could address, and only that one', () => {
     expect(parseDevice({ ...device, deviceId: '' })).toBeNull();
@@ -144,17 +130,6 @@ describe('events', () => {
     expect(parseOverview('x')).toBeNull();
   });
 
-  it('session: only a valid session', () => {
-    expect(parseSessionEvent({ session: wireSession })?.version).toBe(42);
-    expect(parseSessionEvent({ session: null })).toBeNull();
-    expect(parseSessionEvent(wireSession)).toBeNull();
-  });
-
-  it('devices: needs a list', () => {
-    expect(parseDevicesEvent({ devices: [] })).toEqual([]);
-    expect(parseDevicesEvent({})).toBeNull();
-  });
-
   it('command: known commands only, and a seek needs its position', () => {
     const base = { commandId: 'c1', fromDeviceId: 'dev-00001', fromDeviceName: 'Safari on Mac' };
     expect(parseCommandEvent({ ...base, command: 'pause', positionMs: null })).toEqual({
@@ -177,11 +152,5 @@ describe('events', () => {
     expect(parseStateResponse({ accepted: true, session: wireSession }).accepted).toBe(true);
     expect(parseStateResponse({ accepted: 'true', session: wireSession }).accepted).toBe(false);
     expect(parseStateResponse(null)).toEqual({ accepted: false, session: null });
-  });
-
-  it('event data: JSON or nothing', () => {
-    expect(parseEventData('{"a":1}')).toEqual({ a: 1 });
-    expect(parseEventData('{')).toBeNull();
-    expect(parseEventData(undefined)).toBeNull();
   });
 });

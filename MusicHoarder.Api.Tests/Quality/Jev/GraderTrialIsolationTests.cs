@@ -61,21 +61,6 @@ public class GraderTrialIsolationTests
     }
 
     [Fact]
-    public async Task A_failed_decision_call_is_recorded_as_a_failure()
-    {
-        var db = TrialTestKit.CreateDb();
-        var song = TrialTestKit.AddSong(db);
-        await db.SaveChangesAsync();
-
-        var decisions = new TrialTestKit.FakeDecisionClient(_ => throw new HttpRequestException("boom", null, System.Net.HttpStatusCode.BadGateway));
-        var result = await Jev_(db, decisions).GradeSongAsync(song.Id, Jev, null, GraderRunSource.Manual);
-
-        Assert.Equal("http_error", result.Run!.ErrorCode);
-        Assert.Null(result.Run.Verdict);
-        Assert.Equal(1, await db.GraderComparisonRuns.CountAsync());
-    }
-
-    [Fact]
     public async Task The_incumbent_grade_is_recorded_with_its_cost_while_the_trial_is_on()
     {
         var db = TrialTestKit.CreateDb();

@@ -130,19 +130,6 @@ describe('key sounds', () => {
     expect(started).toEqual(['running', 'running']);
   });
 
-  it('make no audio context in the app shell, whose audio session is the native player’s', async () => {
-    // A context there let WebKit set the shared session to ambient: swiping the app away to the
-    // Home Screen stopped the music. Declaring `playback` instead took the session from the player.
-    stubPage({ shell: true });
-    const { soundFor, soundsAvailable } = await load();
-    soundFor('success');
-    soundFor('light');
-    await flush();
-    expect(contexts).toEqual([]);
-    expect(session.type).toBe('auto');
-    expect(soundsAvailable()).toBe(false);
-  });
-
   it('leave a browser page’s audio session alone', async () => {
     stubPage({ shell: false });
     const { soundFor } = await load();

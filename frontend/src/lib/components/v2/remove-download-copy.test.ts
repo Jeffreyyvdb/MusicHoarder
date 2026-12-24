@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   affectedDownloadCollections,
-  formatAffectedCollections,
-  removeDownloadDescription
+  formatAffectedCollections
 } from '#lib/components/v2/remove-download-copy.ts';
 import {
   FAVOURITES_COLLECTION_ID,
@@ -39,12 +38,6 @@ describe('affectedDownloadCollections', () => {
       'Favourites'
     ]);
   });
-
-  it('falls back to Favourites or collection id when title is blank', () => {
-    const collections = [col(FAVOURITES_COLLECTION_ID, '   ', [3]), col('album:fallback', '', [3])];
-
-    expect(affectedDownloadCollections(3, collections)).toEqual(['Favourites', '“album:fallback”']);
-  });
 });
 
 describe('formatAffectedCollections', () => {
@@ -60,97 +53,5 @@ describe('formatAffectedCollections', () => {
     expect(
       formatAffectedCollections(['“In Rainbows”', '“Road Trip”', 'Favourites', '“Workout”'])
     ).toBe('“In Rainbows”, “Road Trip”, and 2 other downloads');
-  });
-});
-
-describe('removeDownloadDescription', () => {
-  it('names a single affected collection and notes library retention, connection, and Wi-Fi', () => {
-    const text = removeDownloadDescription({
-      songId: 10,
-      songTitle: 'Reckoner',
-      state: 'ready',
-      collections: [col('album:1', 'In Rainbows', [10])]
-    });
-
-    expect(text).toBe(
-      'Removes “Reckoner” from “In Rainbows” on this iPhone. It stays in your library, needs a connection to play, and requires Wi-Fi to download again.'
-    );
-  });
-
-  it('names two collections and summarizes overflow when more than two match', () => {
-    const twoText = removeDownloadDescription({
-      songId: 10,
-      songTitle: 'Reckoner',
-      state: 'ready',
-      collections: [
-        col('album:1', 'In Rainbows', [10]),
-        col(FAVOURITES_COLLECTION_ID, 'Favourites', [10])
-      ]
-    });
-    expect(twoText).toContain('from “In Rainbows” and Favourites on this iPhone');
-    expect(twoText).toContain('requires Wi-Fi to download again');
-
-    const fourText = removeDownloadDescription({
-      songId: 10,
-      songTitle: 'Reckoner',
-      state: 'ready',
-      collections: [
-        col('album:1', 'In Rainbows', [10]),
-        col('playlist:1', 'Road Trip', [10]),
-        col(FAVOURITES_COLLECTION_ID, 'Favourites', [10]),
-        col('playlist:2', 'Chill', [10]),
-        col(PICKED_COLLECTION_ID, 'Songs', [10])
-      ]
-    });
-    expect(fourText).toContain('from “In Rainbows”, “Road Trip”, and 2 other downloads');
-    expect(fourText).not.toContain('“Songs”');
-  });
-
-  it('uses individual-download copy when only in PICKED_COLLECTION_ID', () => {
-    const text = removeDownloadDescription({
-      songId: 10,
-      songTitle: 'Reckoner',
-      state: 'ready',
-      collections: [col(PICKED_COLLECTION_ID, 'Songs', [10])]
-    });
-
-    expect(text).toBe(
-      'Removes “Reckoner” from this iPhone. It stays in your library, needs a connection to play, and requires Wi-Fi to download again.'
-    );
-    expect(text).not.toContain('Songs');
-  });
-
-  it('explains pending and failed download removal with affected collections', () => {
-    const collections = [col('album:1', 'In Rainbows', [10]), col('playlist:1', 'Road Trip', [10])];
-
-    const waitingText = removeDownloadDescription({
-      songId: 10,
-      songTitle: 'Reckoner',
-      state: 'waiting',
-      collections
-    });
-    expect(waitingText).toBe(
-      'Removes the pending download of “Reckoner” from “In Rainbows” and “Road Trip”. It stays in your library and requires Wi-Fi to download again.'
-    );
-
-    const failedText = removeDownloadDescription({
-      songId: 10,
-      songTitle: 'Reckoner',
-      state: 'failed',
-      collections
-    });
-    expect(failedText).toBe(
-      'Removes the failed download of “Reckoner” from “In Rainbows” and “Road Trip”. It stays in your library and requires Wi-Fi to download again.'
-    );
-
-    const waitingPickedText = removeDownloadDescription({
-      songId: 10,
-      songTitle: 'Reckoner',
-      state: 'waiting',
-      collections: [col(PICKED_COLLECTION_ID, 'Songs', [10])]
-    });
-    expect(waitingPickedText).toBe(
-      'Removes the pending download of “Reckoner” from this iPhone. It stays in your library and requires Wi-Fi to download again.'
-    );
   });
 });

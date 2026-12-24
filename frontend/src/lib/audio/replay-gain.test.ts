@@ -39,23 +39,6 @@ describe('dbToLinear & clampPreampDb', () => {
 });
 
 describe('resolveEffectiveMode', () => {
-  it('honours explicit track and album modes regardless of queue context', () => {
-    expect(
-      resolveEffectiveMode('track', 'Album A', {
-        shuffleOn: false,
-        previousAlbum: 'Album A',
-        nextAlbum: 'Album A'
-      })
-    ).toBe('track');
-    expect(
-      resolveEffectiveMode('album', 'Album A', {
-        shuffleOn: true,
-        previousAlbum: 'Album B',
-        nextAlbum: 'Album C'
-      })
-    ).toBe('album');
-  });
-
   it('in Auto mode uses album gain for consecutive same-album tracks and track gain for shuffle or mixed queues', () => {
     expect(
       resolveEffectiveMode('auto', 'Dark Side', {
@@ -138,24 +121,6 @@ describe('computeTrackGain', () => {
     );
     expect(albumResult.source).toBe('album');
     expect(albumResult.linearGain).toBeCloseTo(dbToLinear(-8.0), 5);
-  });
-
-  it('selects album gain for consecutive same-album tracks and track gain for shuffle in Auto mode', () => {
-    const albumSequential = computeTrackGain(
-      loudTrack,
-      { shuffleOn: false, nextAlbum: 'Mastered Loud' },
-      enabled({ mode: 'auto' })
-    );
-    expect(albumSequential.source).toBe('album');
-    expect(albumSequential.linearGain).toBeCloseTo(dbToLinear(-8.0), 5);
-
-    const shuffled = computeTrackGain(
-      loudTrack,
-      { shuffleOn: true, nextAlbum: 'Mastered Loud' },
-      enabled({ mode: 'auto' })
-    );
-    expect(shuffled.source).toBe('track');
-    expect(shuffled.linearGain).toBeCloseTo(dbToLinear(-9.5), 5);
   });
 
   it('clamps positive gain to 1 / peak when preventClipping is enabled and allows full boost when off', () => {

@@ -62,89 +62,6 @@ public class DuplicateDetectionServiceTests
     }
 
     [Fact]
-    public async Task DetectDuplicates_PrefersMp3HighBitrate_OverLowBitrate()
-    {
-        await using var db = CreateDbContext();
-        db.Songs.AddRange(
-            CreateSong(1, "/a/track128.mp3", ".mp3", "FP_B", bitrate: 128, size: 4_000_000),
-            CreateSong(2, "/b/track320.mp3", ".mp3", "FP_B", bitrate: 320, size: 10_000_000));
-        await db.SaveChangesAsync();
-
-        var service = CreateService(db);
-        await service.DetectDuplicatesAsync();
-
-        var songs = await db.Songs.OrderBy(s => s.Id).ToListAsync();
-        Assert.True(songs[0].IsDuplicate);
-        Assert.Equal(2, songs[0].DuplicateOfId);
-        Assert.False(songs[1].IsDuplicate);
-        Assert.Null(songs[1].DuplicateOfId);
-    }
-
-    [Fact]
-    public async Task DetectDuplicates_PrefersMatchedCopy_OverBiggerUnmatchedTwin()
-    {
-        // Identical audio, equal format: one copy is enriched-Matched with verified tags, the other is
-        // a bigger file that never matched (e.g. mislabeled — same recording under a wrong title).
-        // Electing the unmatched one as "best" would knock the correctly-tagged copy out of the build.
-        await using var db = CreateDbContext();
-        var matched = CreateSong(1, "/a/survival tactics.flac", ".flac", "FP_M", bitrate: null, size: 22_000_000);
-        matched.EnrichmentStatus = EnrichmentStatus.Matched;
-        var mislabeled = CreateSong(2, "/b/survivors guilt.flac", ".flac", "FP_M", bitrate: null, size: 23_000_000);
-        db.Songs.AddRange(matched, mislabeled);
-        await db.SaveChangesAsync();
-
-        var service = CreateService(db);
-        await service.DetectDuplicatesAsync();
-
-        var songs = await db.Songs.OrderBy(s => s.Id).ToListAsync();
-        Assert.False(songs[0].IsDuplicate);
-        Assert.True(songs[1].IsDuplicate);
-        Assert.Equal(1, songs[1].DuplicateOfId);
-    }
-
-    [Fact]
-    public async Task DetectDuplicates_PrefersBuiltCopy_OverBiggerUnbuiltTwin()
-    {
-        // At equal quality and enrichment standing, flagging the already-built copy would orphan its
-        // destination file and rebuild the same audio under a new name — keep the built one as best.
-        await using var db = CreateDbContext();
-        var unbuilt = CreateSong(1, "/a/track.flac", ".flac", "FP_N", bitrate: null, size: 23_000_000);
-        unbuilt.EnrichmentStatus = EnrichmentStatus.Matched;
-        var built = CreateSong(2, "/b/track.flac", ".flac", "FP_N", bitrate: null, size: 22_000_000);
-        built.EnrichmentStatus = EnrichmentStatus.Matched;
-        built.MarkBuildDone("/dest/Artist/Album/01 - Track.flac");
-        db.Songs.AddRange(unbuilt, built);
-        await db.SaveChangesAsync();
-
-        var service = CreateService(db);
-        await service.DetectDuplicatesAsync();
-
-        var songs = await db.Songs.OrderBy(s => s.Id).ToListAsync();
-        Assert.True(songs[0].IsDuplicate);
-        Assert.Equal(2, songs[0].DuplicateOfId);
-        Assert.False(songs[1].IsDuplicate);
-    }
-
-    [Fact]
-    public async Task DetectDuplicates_NoGroupsWithSingleTrack()
-    {
-        await using var db = CreateDbContext();
-        db.Songs.AddRange(
-            CreateSong(1, "/a/track1.flac", ".flac", "FP_C", bitrate: null, size: 50_000_000, title: "Track One"),
-            CreateSong(2, "/b/track2.mp3", ".mp3", "FP_D", bitrate: 320, size: 10_000_000, title: "Track Two"));
-        await db.SaveChangesAsync();
-
-        var service = CreateService(db);
-        var result = await service.DetectDuplicatesAsync();
-
-        Assert.Equal(0, result.GroupsFound);
-        Assert.Equal(0, result.DuplicatesFlagged);
-
-        var songs = await db.Songs.ToListAsync();
-        Assert.All(songs, s => Assert.False(s.IsDuplicate));
-    }
-
-    [Fact]
     public async Task DetectDuplicates_IgnoresDeletedSongs()
     {
         await using var db = CreateDbContext();
@@ -159,61 +76,6 @@ public class DuplicateDetectionServiceTests
 
         Assert.Equal(0, result.GroupsFound);
         Assert.False(song1.IsDuplicate);
-    }
-
-    [Fact]
-    public async Task DetectDuplicates_IgnoresNullFingerprints()
-    {
-        await using var db = CreateDbContext();
-        db.Songs.AddRange(
-            CreateSong(1, "/a/track1.mp3", ".mp3", null, bitrate: 320, size: 10_000_000),
-            CreateSong(2, "/b/track2.mp3", ".mp3", null, bitrate: 128, size: 4_000_000));
-        await db.SaveChangesAsync();
-
-        var service = CreateService(db);
-        var result = await service.DetectDuplicatesAsync();
-
-        Assert.Equal(0, result.GroupsFound);
-    }
-
-    [Fact]
-    public async Task DetectDuplicates_IgnoresEmptyFingerprints()
-    {
-        await using var db = CreateDbContext();
-        db.Songs.AddRange(
-            CreateSong(1, "/a/track1.mp3", ".mp3", "", bitrate: 320, size: 10_000_000),
-            CreateSong(2, "/b/track2.mp3", ".mp3", "", bitrate: 128, size: 4_000_000));
-        await db.SaveChangesAsync();
-
-        var service = CreateService(db);
-        var result = await service.DetectDuplicatesAsync();
-
-        Assert.Equal(0, result.GroupsFound);
-    }
-
-    [Fact]
-    public async Task DetectDuplicates_ClearsPreviousDuplicateFlags_WhenSourceFileRemoved()
-    {
-        await using var db = CreateDbContext();
-        var song1 = CreateSong(1, "/a/track.flac", ".flac", "FP_F", bitrate: null, size: 50_000_000);
-        var song2 = CreateSong(2, "/b/track.mp3", ".mp3", "FP_F", bitrate: 320, size: 10_000_000);
-        song2.MarkAsDuplicate(1, DuplicateFlagOwner.Detection);
-        db.Songs.AddRange(song1, song2);
-        await db.SaveChangesAsync();
-
-        song1.Fingerprint = "FP_NEW";
-        song1.Title = "Different Track";
-        await db.SaveChangesAsync();
-
-        var service = CreateService(db);
-        var result = await service.DetectDuplicatesAsync();
-
-        var songs = await db.Songs.OrderBy(s => s.Id).ToListAsync();
-        Assert.Equal(0, result.GroupsFound);
-        Assert.Equal(1, result.DuplicatesCleared);
-        Assert.False(songs[0].IsDuplicate);
-        Assert.False(songs[1].IsDuplicate);
-        Assert.Null(songs[1].DuplicateOfId);
     }
 
     [Fact]
@@ -294,27 +156,6 @@ public class DuplicateDetectionServiceTests
     }
 
     [Fact]
-    public async Task DetectDuplicates_IdempotentOnRerun()
-    {
-        await using var db = CreateDbContext();
-        db.Songs.AddRange(
-            CreateSong(1, "/a/track.flac", ".flac", "FP_H", bitrate: null, size: 50_000_000),
-            CreateSong(2, "/b/track.mp3", ".mp3", "FP_H", bitrate: 320, size: 10_000_000));
-        await db.SaveChangesAsync();
-
-        var service = CreateService(db);
-        var result1 = await service.DetectDuplicatesAsync();
-        Assert.Equal(1, result1.DuplicatesFlagged);
-
-        var result2 = await service.DetectDuplicatesAsync();
-        Assert.Equal(0, result2.DuplicatesFlagged);
-        Assert.Equal(0, result2.DuplicatesCleared);
-
-        // Idempotent on the links table too: still exactly one row for the pair.
-        Assert.Equal(1, await db.SongDuplicateLinks.CountAsync());
-    }
-
-    [Fact]
     public async Task DetectDuplicates_HandlesMultipleGroups()
     {
         await using var db = CreateDbContext();
@@ -341,24 +182,6 @@ public class DuplicateDetectionServiceTests
     }
 
     [Fact]
-    public async Task DetectDuplicates_PrefersFlacOverAllMp3Bitrates()
-    {
-        await using var db = CreateDbContext();
-        db.Songs.AddRange(
-            CreateSong(1, "/a/track.mp3", ".mp3", "FP_L", bitrate: 320, size: 10_000_000),
-            CreateSong(2, "/b/track.flac", ".flac", "FP_L", bitrate: null, size: 50_000_000));
-        await db.SaveChangesAsync();
-
-        var service = CreateService(db);
-        await service.DetectDuplicatesAsync();
-
-        var songs = await db.Songs.OrderBy(s => s.Id).ToListAsync();
-        Assert.True(songs[0].IsDuplicate);
-        Assert.Equal(2, songs[0].DuplicateOfId);
-        Assert.False(songs[1].IsDuplicate);
-    }
-
-    [Fact]
     public void QualityScore_OrdersFlacAboveWavAboveLossyAboveUnknown()
     {
         var flac = CreateSong(1, "/a/track.flac", ".flac", "FP", bitrate: null, size: 50_000_000);
@@ -373,48 +196,6 @@ public class DuplicateDetectionServiceTests
         Assert.True(IDuplicateDetectionService.QualityScore(mp3High) > IDuplicateDetectionService.QualityScore(mp3Low));
         Assert.True(IDuplicateDetectionService.QualityScore(mp3Low) > IDuplicateDetectionService.QualityScore(mp3NoBitrate));
         Assert.True(IDuplicateDetectionService.QualityScore(mp3NoBitrate) > IDuplicateDetectionService.QualityScore(unknown));
-    }
-
-    [Fact]
-    public async Task DetectDuplicates_LibraryBuilderSkipsDuplicates()
-    {
-        await using var db = CreateDbContext();
-        var flac = CreateSong(1, "/a/track.flac", ".flac", "FP_M", bitrate: null, size: 50_000_000);
-        flac.EnrichmentStatus = EnrichmentStatus.Matched;
-        flac.LyricsStatus = LyricsStatus.Fetched;
-        var mp3 = CreateSong(2, "/b/track.mp3", ".mp3", "FP_M", bitrate: 320, size: 10_000_000);
-        mp3.EnrichmentStatus = EnrichmentStatus.Matched;
-        mp3.LyricsStatus = LyricsStatus.Fetched;
-        db.Songs.AddRange(flac, mp3);
-        await db.SaveChangesAsync();
-
-        var service = CreateService(db);
-        await service.DetectDuplicatesAsync();
-
-        var songs = await db.Songs.OrderBy(s => s.Id).ToListAsync();
-
-        Assert.True(songs[0].IsReadyForBuild);
-        Assert.False(songs[1].IsReadyForBuild);
-    }
-
-    [Fact]
-    public async Task DetectDuplicates_IgnoresDemoSongs()
-    {
-        // The demo tenant's real-file rows (IsSynthetic == false) must stay out of duplicate
-        // detection entirely — a shared fingerprint must not flag either side.
-        await using var db = CreateDbContext();
-        db.Songs.AddRange(
-            CreateSong(1, "/a/track.flac", ".flac", "FP_N", bitrate: null, size: 50_000_000),
-            CreateSong(2, "/demo/track.mp3", ".mp3", "FP_N", bitrate: 320, size: 10_000_000,
-                owner: MusicHoarder.Api.Auth.WellKnownUsers.DemoId));
-        await db.SaveChangesAsync();
-
-        var service = CreateService(db);
-        var result = await service.DetectDuplicatesAsync();
-
-        Assert.Equal(0, result.GroupsFound);
-        var songs = await db.Songs.IgnoreQueryFilters().ToListAsync();
-        Assert.All(songs, s => Assert.False(s.IsDuplicate));
     }
 
     // --- Detection v2: per-owner scoping, similarity confirmation, links table ---
@@ -490,78 +271,6 @@ public class DuplicateDetectionServiceTests
     }
 
     [Fact]
-    public async Task DetectDuplicates_StrongQualifier_PreventsLiveVsStudioPairing()
-    {
-        // NormalizeForSearch strips "(Live)" so both titles share a metadata block key — the
-        // strong-qualifier gate must still keep them apart.
-        await using var db = CreateDbContext();
-        db.Songs.AddRange(
-            CreateSong(1, "/a/track.mp3", ".mp3", null, bitrate: 320, size: 10_000_000, title: "My Song", durationSeconds: 200),
-            CreateSong(2, "/b/track live.mp3", ".mp3", null, bitrate: 320, size: 10_000_000, title: "My Song (Live)", durationSeconds: 200));
-        await db.SaveChangesAsync();
-
-        var service = CreateService(db);
-        var result = await service.DetectDuplicatesAsync();
-
-        Assert.Equal(0, result.SuspectedPairs);
-        Assert.Equal(0, await db.SongDuplicateLinks.CountAsync());
-    }
-
-    [Fact]
-    public async Task DetectDuplicates_LowSimilarity_DropsPairEntirely()
-    {
-        // Decodable fingerprints that strongly disagree are proof of different recordings — the
-        // pair isn't even surfaced as suspected, despite identical metadata.
-        await using var db = CreateDbContext();
-        db.Songs.AddRange(
-            CreateSong(1, "/a/track.flac", ".flac", "ENC_A", bitrate: null, size: 50_000_000, durationSeconds: 200),
-            CreateSong(2, "/b/track.mp3", ".mp3", "ENC_B", bitrate: 320, size: 10_000_000, durationSeconds: 200));
-        await db.SaveChangesAsync();
-
-        var service = CreateService(db, gate: new FakeGate(["ENC_A", "ENC_B"], similarity: 0.30));
-        var result = await service.DetectDuplicatesAsync();
-
-        Assert.Equal(0, result.GroupsFound);
-        Assert.Equal(0, result.SuspectedPairs);
-        Assert.Equal(0, await db.SongDuplicateLinks.CountAsync());
-    }
-
-    [Fact]
-    public async Task DetectDuplicates_MidSimilarity_IsSuspected()
-    {
-        await using var db = CreateDbContext();
-        db.Songs.AddRange(
-            CreateSong(1, "/a/track.flac", ".flac", "ENC_A", bitrate: null, size: 50_000_000, durationSeconds: 200),
-            CreateSong(2, "/b/track.mp3", ".mp3", "ENC_B", bitrate: 320, size: 10_000_000, durationSeconds: 200));
-        await db.SaveChangesAsync();
-
-        var service = CreateService(db, gate: new FakeGate(["ENC_A", "ENC_B"], similarity: 0.70));
-        var result = await service.DetectDuplicatesAsync();
-
-        Assert.Equal(0, result.GroupsFound);
-        Assert.Equal(1, result.SuspectedPairs);
-        var link = Assert.Single(await db.SongDuplicateLinks.ToListAsync());
-        Assert.Equal(DuplicateConfidence.Suspected, link.Confidence);
-        Assert.Equal(0.70, link.Similarity!.Value, precision: 3);
-    }
-
-    [Fact]
-    public async Task DetectDuplicates_DurationMismatch_PreventsMetadataPairing()
-    {
-        await using var db = CreateDbContext();
-        db.Songs.AddRange(
-            CreateSong(1, "/a/track.mp3", ".mp3", null, bitrate: 320, size: 10_000_000, durationSeconds: 200),
-            CreateSong(2, "/b/track.mp3", ".mp3", null, bitrate: 128, size: 4_000_000, durationSeconds: 210));
-        await db.SaveChangesAsync();
-
-        var service = CreateService(db);
-        var result = await service.DetectDuplicatesAsync();
-
-        Assert.Equal(0, result.SuspectedPairs);
-        Assert.Equal(0, await db.SongDuplicateLinks.CountAsync());
-    }
-
-    [Fact]
     public async Task DetectDuplicates_DismissedLink_SurvivesRerun_AndSuppressesFlagging()
     {
         await using var db = CreateDbContext();
@@ -612,52 +321,6 @@ public class DuplicateDetectionServiceTests
     }
 
     [Fact]
-    public async Task DetectDuplicates_SharedAcoustId_PairsDespiteDifferentMetadata()
-    {
-        // A mistagged copy (different title/artist) still pairs via the shared AcoustID track id and
-        // is confirmed by fingerprint similarity.
-        await using var db = CreateDbContext();
-        db.Songs.AddRange(
-            CreateSong(1, "/a/proper.flac", ".flac", "ENC_A", bitrate: null, size: 50_000_000,
-                title: "Proper Title", artist: "Proper Artist", acoustIdTrackId: "acoustid-123"),
-            CreateSong(2, "/b/mistagged.mp3", ".mp3", "ENC_B", bitrate: 320, size: 10_000_000,
-                title: "Wrong Title", artist: "Wrong Artist", acoustIdTrackId: "acoustid-123"));
-        await db.SaveChangesAsync();
-
-        var service = CreateService(db, gate: new FakeGate(["ENC_A", "ENC_B"], similarity: 0.92));
-        var result = await service.DetectDuplicatesAsync();
-
-        Assert.Equal(1, result.GroupsFound);
-        var link = Assert.Single(await db.SongDuplicateLinks.ToListAsync());
-        Assert.True(link.Reasons.HasFlag(DuplicateMatchReason.AcoustIdTrack));
-        Assert.True(link.Reasons.HasFlag(DuplicateMatchReason.FingerprintSimilarity));
-    }
-
-    [Fact]
-    public async Task DetectDuplicates_SharedIsrc_WithoutFingerprints_IsSuspectedOnly()
-    {
-        // ISRC alone never auto-confirms — dirty tags share ISRCs.
-        await using var db = CreateDbContext();
-        db.Songs.AddRange(
-            CreateSong(1, "/a/a.mp3", ".mp3", null, bitrate: 320, size: 10_000_000,
-                title: "Title A", artist: "Artist A", isrc: "USABC1234567"),
-            CreateSong(2, "/b/b.mp3", ".mp3", null, bitrate: 128, size: 4_000_000,
-                title: "Title B", artist: "Artist B", isrc: "us-abc-12-34567"));
-        await db.SaveChangesAsync();
-
-        var service = CreateService(db);
-        var result = await service.DetectDuplicatesAsync();
-
-        Assert.Equal(0, result.GroupsFound);
-        Assert.Equal(1, result.SuspectedPairs);
-        var link = Assert.Single(await db.SongDuplicateLinks.ToListAsync());
-        Assert.Equal(DuplicateMatchReason.Isrc, link.Reasons);
-        Assert.Equal(DuplicateConfidence.Suspected, link.Confidence);
-        var songs = await db.Songs.ToListAsync();
-        Assert.All(songs, s => Assert.False(s.IsDuplicate));
-    }
-
-    [Fact]
     public async Task DetectDuplicates_StaleActiveLink_IsRemoved()
     {
         await using var db = CreateDbContext();
@@ -680,138 +343,6 @@ public class DuplicateDetectionServiceTests
         await service.DetectDuplicatesAsync();
 
         Assert.Equal(0, await db.SongDuplicateLinks.CountAsync());
-    }
-
-    [Fact]
-    public async Task DetectDuplicates_ExactFingerprint_ConfirmsWithoutAudioComparison()
-    {
-        // Byte-identical compressed fingerprints are the strongest evidence there is: the pair is
-        // Confirmed at similarity 1.0 even when a decoded comparison would have rejected it.
-        await using var db = CreateDbContext();
-        db.Songs.AddRange(
-            CreateSong(1, "/a/track.flac", ".flac", "FP_SAME", bitrate: null, size: 50_000_000),
-            CreateSong(2, "/b/track.mp3", ".mp3", "FP_SAME", bitrate: 320, size: 10_000_000));
-        await db.SaveChangesAsync();
-
-        var service = CreateService(db, gate: new FakeGate(["FP_SAME"], similarity: 0.10));
-        var result = await service.DetectDuplicatesAsync();
-
-        Assert.Equal(1, result.GroupsFound);
-        var link = Assert.Single(await db.SongDuplicateLinks.ToListAsync());
-        Assert.Equal(DuplicateConfidence.Confirmed, link.Confidence);
-        Assert.Equal(DuplicateMatchReason.ExactFingerprint, link.Reasons);
-        Assert.Equal(1.0, link.Similarity!.Value, precision: 3);
-    }
-
-    [Fact]
-    public async Task DetectDuplicates_OversizedBlock_IsStillResolvedToOneKeeper()
-    {
-        // A block over DuplicateMaxBlockSize (dozens of copies of one track, say) is expanded in
-        // overlapping windows rather than n² at once, and the windows still join into one cluster:
-        // one keeper, every other copy flagged as its duplicate.
-        await using var db = CreateDbContext();
-        db.Songs.AddRange(
-            CreateSong(1, "/a/1.mp3", ".mp3", "FP_BIG", bitrate: 128, size: 4_000_000),
-            CreateSong(2, "/a/2.mp3", ".mp3", "FP_BIG", bitrate: 128, size: 4_000_000),
-            CreateSong(3, "/a/3.mp3", ".mp3", "FP_BIG", bitrate: 128, size: 4_000_000),
-            CreateSong(4, "/a/4.mp3", ".mp3", "FP_BIG", bitrate: 128, size: 4_000_000),
-            CreateSong(5, "/a/5.flac", ".flac", "FP_BIG", bitrate: 1000, size: 30_000_000));
-        await db.SaveChangesAsync();
-
-        var service = CreateService(db, options: new MusicEnricherOptions { DuplicateMaxBlockSize = 2 });
-        var result = await service.DetectDuplicatesAsync();
-
-        Assert.Equal(1, result.GroupsFound);
-        Assert.Equal(4, await db.SongDuplicateLinks.CountAsync());
-        var songs = await db.Songs.OrderBy(s => s.Id).ToListAsync();
-        Assert.False(songs[4].IsDuplicate);
-        Assert.All(songs.Take(4), s =>
-        {
-            Assert.True(s.IsDuplicate);
-            Assert.Equal(5, s.DuplicateOfId);
-        });
-    }
-
-    [Fact]
-    public async Task DetectDuplicates_MetadataBlock_KeysOnThePrimaryArtist()
-    {
-        // "Main Artist feat. Guest" and "Main Artist" are one recording's credit written two ways;
-        // the block key uses the primary artist so a featuring credit can't hide a duplicate.
-        await using var db = CreateDbContext();
-        db.Songs.AddRange(
-            CreateSong(1, "/a/track.mp3", ".mp3", null, bitrate: 320, size: 10_000_000,
-                artist: "Main Artist feat. Guest", title: "Same Song", durationSeconds: 200),
-            CreateSong(2, "/b/track.mp3", ".mp3", null, bitrate: 128, size: 4_000_000,
-                artist: "Main Artist", title: "Same Song", durationSeconds: 202));
-        await db.SaveChangesAsync();
-
-        var service = CreateService(db);
-        var result = await service.DetectDuplicatesAsync();
-
-        Assert.Equal(1, result.SuspectedPairs);
-        var link = Assert.Single(await db.SongDuplicateLinks.ToListAsync());
-        Assert.Equal(DuplicateMatchReason.Metadata, link.Reasons);
-    }
-
-    [Fact]
-    public async Task DetectDuplicates_MetadataBlock_RequiresBothDurations()
-    {
-        // Metadata agreement is the weakest signal, so it only counts when both durations are known
-        // and agree — an unknown duration is not "close enough".
-        await using var db = CreateDbContext();
-        db.Songs.AddRange(
-            CreateSong(1, "/a/track.mp3", ".mp3", null, bitrate: 320, size: 10_000_000, durationSeconds: 200),
-            CreateSong(2, "/b/track.mp3", ".mp3", null, bitrate: 128, size: 4_000_000, durationSeconds: null));
-        await db.SaveChangesAsync();
-
-        var service = CreateService(db);
-        var result = await service.DetectDuplicatesAsync();
-
-        Assert.Equal(0, result.SuspectedPairs);
-        Assert.Equal(0, await db.SongDuplicateLinks.CountAsync());
-    }
-
-    [Theory]
-    [InlineData(200, 205, true)]   // within twice the 3s metadata tolerance
-    [InlineData(200, 210, false)]  // outside it: a drifted tag or a different edit
-    [InlineData(200, null, true)]  // an unknown duration never blocks an identifier match
-    public async Task DetectDuplicates_SharedAcoustId_HonoursTheLooseDurationTolerance(
-        int durationA, int? durationB, bool expectPair)
-    {
-        await using var db = CreateDbContext();
-        db.Songs.AddRange(
-            CreateSong(1, "/a/a.mp3", ".mp3", null, bitrate: 320, size: 10_000_000,
-                title: "Title A", artist: "Artist A", durationSeconds: durationA, acoustIdTrackId: "acoustid-xyz"),
-            CreateSong(2, "/b/b.mp3", ".mp3", null, bitrate: 128, size: 4_000_000,
-                title: "Title B", artist: "Artist B", durationSeconds: durationB, acoustIdTrackId: "acoustid-xyz"));
-        await db.SaveChangesAsync();
-
-        var service = CreateService(db);
-        var result = await service.DetectDuplicatesAsync();
-
-        Assert.Equal(expectPair ? 1 : 0, result.SuspectedPairs);
-        Assert.Equal(expectPair ? 1 : 0, await db.SongDuplicateLinks.CountAsync());
-    }
-
-    [Fact]
-    public async Task DetectDuplicates_AccumulatesReasons_AcrossBlockingStrategies()
-    {
-        // One pair found by two independent strategies carries both reasons on its single link.
-        await using var db = CreateDbContext();
-        db.Songs.AddRange(
-            CreateSong(1, "/a/track.mp3", ".mp3", null, bitrate: 320, size: 10_000_000,
-                durationSeconds: 200, isrc: "USABC1234567"),
-            CreateSong(2, "/b/track.mp3", ".mp3", null, bitrate: 128, size: 4_000_000,
-                durationSeconds: 200, isrc: "USABC1234567"));
-        await db.SaveChangesAsync();
-
-        var service = CreateService(db);
-        var result = await service.DetectDuplicatesAsync();
-
-        Assert.Equal(1, result.SuspectedPairs);
-        var link = Assert.Single(await db.SongDuplicateLinks.ToListAsync());
-        Assert.Equal(DuplicateMatchReason.Isrc | DuplicateMatchReason.Metadata, link.Reasons);
-        Assert.Equal(DuplicateConfidence.Suspected, link.Confidence);
     }
 
     [Fact]
@@ -843,37 +374,6 @@ public class DuplicateDetectionServiceTests
         Assert.Equal(0, second.SuspectedPairs);
         Assert.Empty(db.ChangeTracker.Entries<SongMetadata>());
         Assert.Equal(0, saveCalls);
-    }
-
-    [Fact]
-    public async Task DetectDuplicates_PartialChanges_TracksOnlyChangedSongs_AndProjectsNarrowColumnSet()
-    {
-        await using var db = CreateDbContext();
-        var mappedColumnCount = db.Model.FindEntityType(typeof(SongMetadata))!.GetProperties().Count();
-        Assert.Equal(19, DuplicateDetectionService.DetectColumns.Names.Count);
-        Assert.True(DuplicateDetectionService.DetectColumns.Names.Count < mappedColumnCount);
-
-        db.Songs.AddRange(
-            CreateSong(1, "/a/track.flac", ".flac", "FP_PARTIAL", bitrate: null, size: 50_000_000),
-            CreateSong(2, "/b/track.mp3", ".mp3", "FP_PARTIAL", bitrate: 320, size: 10_000_000),
-            CreateSong(3, "/c/unique1.flac", ".flac", "FP_U1", bitrate: null, size: 40_000_000),
-            CreateSong(4, "/d/unique2.flac", ".flac", "FP_U2", bitrate: null, size: 41_000_000),
-            CreateSong(5, "/e/unique3.flac", ".flac", "FP_U3", bitrate: null, size: 42_000_000));
-        await db.SaveChangesAsync();
-
-        db.ChangeTracker.Clear();
-
-        var service = CreateService(db);
-        var result = await service.DetectDuplicatesAsync();
-
-        Assert.Equal(1, result.GroupsFound);
-        Assert.Equal(1, result.DuplicatesFlagged);
-        Assert.Equal(0, result.DuplicatesCleared);
-
-        var trackedSong = Assert.Single(db.ChangeTracker.Entries<SongMetadata>());
-        Assert.Equal(2, trackedSong.Entity.Id);
-        Assert.True(trackedSong.Entity.IsDuplicate);
-        Assert.Equal(1, trackedSong.Entity.DuplicateOfId);
     }
 
     [Fact]

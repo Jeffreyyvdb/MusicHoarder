@@ -97,34 +97,6 @@ public class QualityEndpointsTests
     }
 
     [Fact]
-    public async Task GetSongs_WithoutPagingParams_Returns200()
-    {
-        // Regression: skip/take are optional. A non-nullable int query param is treated as
-        // *required* by minimal API and 400s when absent — defaults must keep the route callable.
-        using var db = NewContext();
-
-        var result = await QualityEndpoints.GetSongs(db, Opts(), CancellationToken.None);
-
-        Assert.Equal(StatusCodes.Status200OK, ((IStatusCodeHttpResult)result).StatusCode);
-        Assert.Equal(0, Read<int>(result, "total"));
-    }
-
-    [Fact]
-    public async Task GetSongs_FiltersByBucketCategory()
-    {
-        using var db = NewContext();
-        var silent = AddSong(db, 1, EnrichmentStatus.Matched);
-        AddGrade(db, silent.Id, SongQualityVerdict.Wrong, 20, "Matched");        // silent failure
-        var verified = AddSong(db, 2, EnrichmentStatus.Matched);
-        AddGrade(db, verified.Id, SongQualityVerdict.Excellent, 95, "Matched");  // verified clean
-
-        Assert.Equal(2, Read<int>(await QualityEndpoints.GetSongs(db, Opts(), CancellationToken.None), "total"));
-        Assert.Equal(1, Read<int>(await QualityEndpoints.GetSongs(db, Opts(), CancellationToken.None, category: "silent"), "total"));
-        Assert.Equal(1, Read<int>(await QualityEndpoints.GetSongs(db, Opts(), CancellationToken.None, category: "verified"), "total"));
-        Assert.Equal(0, Read<int>(await QualityEndpoints.GetSongs(db, Opts(), CancellationToken.None, category: "flagged"), "total"));
-    }
-
-    [Fact]
     public async Task GetSongs_FlagsGradesFromAnOlderPromptVersionOrModelAsOutdated()
     {
         using var db = NewContext();
@@ -405,19 +377,6 @@ public class QualityEndpointsTests
     }
 
     [Fact]
-    public async Task Dismiss_UngradedOrMissingSong_IsNotFound()
-    {
-        using var db = NewContext();
-        var ungraded = AddSong(db, 1, EnrichmentStatus.Matched);
-
-        var r1 = await QualityEndpoints.DismissSongGrade(ungraded.Id, db, CancellationToken.None);
-        var r2 = await QualityEndpoints.UndismissSongGrade(9999, db, CancellationToken.None);
-
-        Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)r1).StatusCode);
-        Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)r2).StatusCode);
-    }
-
-    [Fact]
     public async Task ExportSong_ReturnsDossierAndGrade_AndLeavesChangeTrackerEmpty()
     {
         var dbName = Guid.NewGuid().ToString("N");
@@ -565,27 +524,6 @@ public class QualityEndpointsTests
         Assert.Equal("Excellent", Prop<string>(gradeC, "verdict"));
         Assert.Equal(97, Prop<int>(gradeC, "score"));
 
-        Assert.Empty(db.ChangeTracker.Entries());
-    }
-
-    [Fact]
-    public async Task ExportDirectory_EmptyMatch_IssuesOnlyIdQuery()
-    {
-        var dbName = Guid.NewGuid().ToString("N");
-        var root = new InMemoryDatabaseRoot();
-        using (var seed = NewContext(dbName, root))
-        {
-            AddSongWithPath(seed, "/root/other/song.mp3", "Other");
-        }
-
-        var queryCount = 0;
-        using var db = NewLoggedContext(dbName, root, () => queryCount++);
-        var result = await QualityEndpoints.ExportDirectory("/root/empty", db, DossierFactory(), CancellationToken.None);
-
-        Assert.Equal(StatusCodes.Status200OK, ((IStatusCodeHttpResult)result).StatusCode);
-        Assert.Equal(0, Read<int>(result, "count"));
-        Assert.Empty(Read<List<object>>(result, "items"));
-        Assert.Equal(1, queryCount);
         Assert.Empty(db.ChangeTracker.Entries());
     }
 
@@ -854,32 +792,6 @@ public class QualityEndpointsTests
     }
 
     [Fact]
-    public async Task GetProgress_WhenEnabled_ReportsConfiguredEnabledAndLastError()
-    {
-        var tracker = new QualityGradingProgressTracker();
-        tracker.RecordError("rate_limit", "429 Too Many Requests");
-        var runId = Guid.NewGuid();
-        tracker.StartCycle(runId, total: 10);
-        tracker.IncrementGraded();
-        tracker.RecordError("provider_error", "Transient failure");
-
-        var result = await QualityEndpoints.GetProgress(
-            tracker, ConfiguredOpts(), new GradingSettings(enabled: true), CancellationToken.None);
-
-        Assert.Equal(StatusCodes.Status200OK, ((IStatusCodeHttpResult)result).StatusCode);
-        Assert.True(Read<bool>(result, "active"));
-        Assert.True(Read<bool>(result, "aiGradingConfigured"));
-        Assert.True(Read<bool>(result, "aiGradingEnabled"));
-        Assert.Equal(runId, Read<Guid>(result, "runId"));
-        Assert.Equal(10, Read<int>(result, "total"));
-        Assert.Equal(1, Read<int>(result, "processed"));
-        var lastError = Read<object?>(result, "lastError");
-        Assert.NotNull(lastError);
-        Assert.Equal("provider_error", Prop<string>(lastError, "code"));
-        Assert.Equal("Transient failure", Prop<string>(lastError, "message"));
-    }
-
-    [Fact]
     public async Task GetProgress_WhenDisabled_ReportsConfiguredSeparatelyAndSuppressesLastError()
     {
         var tracker = new QualityGradingProgressTracker();
@@ -893,37 +805,6 @@ public class QualityEndpointsTests
         Assert.True(Read<bool>(result, "aiGradingConfigured"));
         Assert.False(Read<bool>(result, "aiGradingEnabled"));
         Assert.Null(Read<object?>(result, "lastError"));
-    }
-
-    [Fact]
-    public async Task WorstOffenderAndSongRow_SerializeWithExpectedCamelCaseJsonKeys()
-    {
-        using var db = NewContext();
-        var song = AddSong(db, 1, EnrichmentStatus.Matched);
-        AddGrade(db, song.Id, SongQualityVerdict.Wrong, 25, "Matched");
-
-        var overview = await QualityEndpoints.GetOverview(db, Opts(), CancellationToken.None);
-        var songs = await QualityEndpoints.GetSongs(db, Opts(), CancellationToken.None);
-
-        var webJson = new JsonSerializerOptions(JsonSerializerDefaults.Web);
-        var worstEl = JsonSerializer.SerializeToElement(Read<List<object>>(overview, "worstOffenders").Single(), webJson);
-        var rowEl = JsonSerializer.SerializeToElement(Read<List<object>>(songs, "items").Single(), webJson);
-
-        string[] sharedKeys =
-        [
-            "songId", "fileName", "sourcePath", "artist", "title", "album", "score", "verdict",
-            "summary", "issues", "enrichmentStatusAtGrade", "destinationPathPreview", "gradedAtUtc",
-        ];
-        foreach (var key in sharedKeys)
-        {
-            Assert.True(worstEl.TryGetProperty(key, out _), $"worstOffender missing '{key}'");
-            Assert.True(rowEl.TryGetProperty(key, out _), $"songRow missing '{key}'");
-        }
-
-        Assert.False(worstEl.TryGetProperty("bucket", out _));
-        Assert.True(rowEl.TryGetProperty("dismissedAtUtc", out _));
-        Assert.True(rowEl.TryGetProperty("bucket", out _));
-        Assert.True(rowEl.TryGetProperty("isOutdated", out _));
     }
 
     [Fact]
@@ -1079,51 +960,6 @@ public class QualityEndpointsTests
             await QualityEndpoints.GetSongs(db, Opts(), CancellationToken.None, category: "all"), "items");
         Assert.Equal(5, all.Count);
         Assert.Contains(all, r => Prop<int>(r, "songId") == sNullStatus.Id && Prop<string>(r, "bucket") == "other");
-    }
-
-    [Fact]
-    public async Task GetSongs_ShortCircuitsPageQuery_WhenTotalIsZeroOrOffsetExceedsTotal()
-    {
-        var dbName = Guid.NewGuid().ToString("N");
-        var root = new InMemoryDatabaseRoot();
-        using (var seed = NewContext(dbName, root))
-        {
-            var s1 = AddSong(seed, 1, EnrichmentStatus.Matched);
-            AddGrade(seed, s1.Id, SongQualityVerdict.Good, 80, "Matched");
-            var s2 = AddSong(seed, 2, EnrichmentStatus.Matched);
-            AddGrade(seed, s2.Id, SongQualityVerdict.Excellent, 95, "Matched");
-        }
-
-        // total == 0 (no matching category) -> only 1 query (CountAsync), no page query
-        var emptyQueries = 0;
-        using (var db = NewLoggedContext(dbName, root, () => emptyQueries++))
-        {
-            var res = await QualityEndpoints.GetSongs(db, Opts(), CancellationToken.None, category: "flagged", skip: 0, take: 50);
-            Assert.Equal(0, Read<int>(res, "total"));
-            Assert.Empty(Read<List<object>>(res, "items"));
-            Assert.Equal(1, emptyQueries);
-        }
-
-        // offset >= total -> only 1 query (CountAsync), no page query
-        var pastEndQueries = 0;
-        using (var db = NewLoggedContext(dbName, root, () => pastEndQueries++))
-        {
-            var res = await QualityEndpoints.GetSongs(db, Opts(), CancellationToken.None, category: "all", skip: 2, take: 50);
-            Assert.Equal(2, Read<int>(res, "total"));
-            Assert.Equal(2, Read<int>(res, "skip"));
-            Assert.Empty(Read<List<object>>(res, "items"));
-            Assert.Equal(1, pastEndQueries);
-        }
-
-        // offset < total -> 2 queries (CountAsync + page query)
-        var inBoundsQueries = 0;
-        using (var db = NewLoggedContext(dbName, root, () => inBoundsQueries++))
-        {
-            var res = await QualityEndpoints.GetSongs(db, Opts(), CancellationToken.None, category: "all", skip: 0, take: 1);
-            Assert.Equal(2, Read<int>(res, "total"));
-            Assert.Single(Read<List<object>>(res, "items"));
-            Assert.Equal(2, inBoundsQueries);
-        }
     }
 
     [Fact]

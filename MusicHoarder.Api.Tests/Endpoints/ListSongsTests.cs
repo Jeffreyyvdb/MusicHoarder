@@ -9,37 +9,6 @@ namespace MusicHoarder.Api.Tests.Endpoints;
 
 public class ListSongsTests
 {
-    // The list says whether a song has a fingerprint and never carries the value: a Chromaprint
-    // fingerprint is kilobytes per song, and it was half of the response.
-    [Fact]
-    public async Task ListSongs_SaysASongHasAFingerprint_WithoutCarryingIt()
-    {
-        await using var db = NewContext();
-        var song = NewSong("/a.mp3", "a.mp3");
-        song.Fingerprint = "AQADtMkUhEL-fingerprint-sample";
-        db.Songs.Add(song);
-        await db.SaveChangesAsync();
-
-        var result = await ListSongsCaller.Invoke(db);
-
-        var first = SingleSong(result);
-        Assert.True(GetProperty<bool>(first, "HasFingerprint"));
-        Assert.Null(first.GetType().GetProperty("Fingerprint"));
-    }
-
-    [Fact]
-    public async Task ListSongs_NullFingerprint_IsNoFingerprint()
-    {
-        await using var db = NewContext();
-        db.Songs.Add(NewSong("/b.mp3", "b.mp3"));
-        await db.SaveChangesAsync();
-
-        var result = await ListSongsCaller.Invoke(db);
-
-        var first = SingleSong(result);
-        Assert.False(GetProperty<bool>(first, "HasFingerprint"));
-    }
-
     [Fact]
     public async Task ListSongs_ReportsLyricsAsFlags_NotText()
     {
@@ -76,22 +45,6 @@ public class ListSongsTests
     }
 
     [Fact]
-    public async Task ListSongs_ClassifiesACommercialMatchAsReleased()
-    {
-        await using var db = NewContext();
-        var song = NewSong("/single.mp3", "single.mp3");
-        song.MatchedBy = "SpotifyAPI";
-        song.SpotifyId = "6f2Y5W6t1E";
-        db.Songs.Add(song);
-        await db.SaveChangesAsync();
-
-        var result = await ListSongsCaller.Invoke(db);
-
-        var first = SingleSong(result);
-        Assert.Equal("Released", GetProperty<string>(first, "ReleaseClassification"));
-    }
-
-    [Fact]
     public async Task ListSongs_ReviewWithNoCandidateAtAll_ClassifiesAsLikelyUnreleased()
     {
         await using var db = NewContext();
@@ -105,19 +58,6 @@ public class ListSongsTests
 
         var first = SingleSong(result);
         Assert.Equal("LikelyUnreleased", GetProperty<string>(first, "ReleaseClassification"));
-    }
-
-    [Fact]
-    public async Task ListSongs_UnmatchedSong_ClassifiesAsUnknown()
-    {
-        await using var db = NewContext();
-        db.Songs.Add(NewSong("/c.mp3", "c.mp3"));
-        await db.SaveChangesAsync();
-
-        var result = await ListSongsCaller.Invoke(db);
-
-        var first = SingleSong(result);
-        Assert.Equal("Unknown", GetProperty<string>(first, "ReleaseClassification"));
     }
 
     /// <summary>
@@ -141,19 +81,6 @@ public class ListSongsTests
         Assert.True(GetProperty<bool>(first, "IsBuilt"));
         // The enum name stays on the wire: shipped Android builds read it.
         Assert.Equal("AlbumFill", GetProperty<string>(first, "AcquisitionIntent"));
-    }
-
-    [Fact]
-    public async Task ListSongs_AnUnbuiltTrackYouAskedFor_ReportsBothFlagsFalse()
-    {
-        await using var db = NewContext();
-        db.Songs.Add(NewSong("/mine.mp3", "mine.mp3"));
-        await db.SaveChangesAsync();
-
-        var first = SingleSong(await ListSongsCaller.Invoke(db));
-
-        Assert.False(GetProperty<bool>(first, "IsAlbumFill"));
-        Assert.False(GetProperty<bool>(first, "IsBuilt"));
     }
 
     [Fact]

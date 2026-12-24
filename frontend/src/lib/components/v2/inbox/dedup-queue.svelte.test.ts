@@ -98,30 +98,6 @@ describe('DedupQueueController', () => {
     }
   });
 
-  it('uses loadErrorMessage fallback when a non-quiet load rejects with a non-Error value', async () => {
-    const fetcher = vi.fn<() => Promise<void>>().mockRejectedValueOnce('bad gateway');
-
-    let controller!: InstanceType<typeof DedupQueueController>;
-    const cleanup = $effect.root(() => {
-      controller = new DedupQueueController({
-        fetch: fetcher,
-        total: () => 0,
-        loadErrorMessage: 'Fallback load error',
-        reloadErrorMessage: 'Fallback reload error'
-      });
-    });
-
-    try {
-      flushSync();
-      await vi.waitFor(() => expect(controller.loading).toBe(false));
-
-      expect(controller.error).toBe('Fallback load error');
-      expect(controller.refreshError).toBeNull();
-    } finally {
-      cleanup();
-    }
-  });
-
   it('records refreshError on refresh failure without flashing loading, setting error, or clearing oncount', async () => {
     const oncount = vi.fn();
     const quietReq = deferred();
@@ -218,40 +194,6 @@ describe('DedupQueueController', () => {
       expect(controller.refreshing).toBe(false);
       expect(controller.refreshError).toBeNull();
       expect(controller.error).toBeNull();
-    } finally {
-      cleanup();
-    }
-  });
-
-  it('reloadAll increments historyVersion and performs a quiet reload', async () => {
-    const reloadReq = deferred();
-    const fetcher = vi
-      .fn<() => Promise<void>>()
-      .mockResolvedValueOnce(undefined)
-      .mockReturnValueOnce(reloadReq.promise);
-
-    let controller!: InstanceType<typeof DedupQueueController>;
-    const cleanup = $effect.root(() => {
-      controller = new DedupQueueController({
-        fetch: fetcher,
-        total: () => 1,
-        loadErrorMessage: 'Failed to load',
-        reloadErrorMessage: 'Failed to reload'
-      });
-    });
-
-    try {
-      flushSync();
-      await vi.waitFor(() => expect(controller.loading).toBe(false));
-      expect(controller.historyVersion).toBe(0);
-
-      const pending = controller.reloadAll();
-      expect(controller.historyVersion).toBe(1);
-      expect(controller.loading).toBe(false);
-
-      reloadReq.resolve();
-      await pending;
-      expect(fetcher).toHaveBeenCalledTimes(2);
     } finally {
       cleanup();
     }

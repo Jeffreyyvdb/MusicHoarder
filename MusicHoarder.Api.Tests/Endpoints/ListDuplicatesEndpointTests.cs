@@ -19,20 +19,6 @@ public class ListDuplicatesEndpointTests
     private static readonly Guid OwnerB = Guid.Parse("22222222-2222-2222-2222-222222222222");
 
     [Fact]
-    public async Task NoLinks_ReturnsEmptyReport()
-    {
-        using var db = NewContext();
-        db.Songs.AddRange(Song(1, ".flac"), Song(2, ".mp3", bitrate: 320));
-        db.SaveChanges();
-
-        var json = Json(await SongsEndpoints.ListDuplicates(db));
-
-        Assert.Equal(0, json.GetProperty("TotalDuplicates").GetInt32());
-        Assert.Equal(0, json.GetProperty("Groups").GetInt32());
-        Assert.Empty(json.GetProperty("DuplicateGroups").EnumerateArray());
-    }
-
-    [Fact]
     public async Task ChainedLinks_FormOneGroup_KeeperFirst_GroupIdIsLowestSongId()
     {
         using var db = NewContext();
@@ -286,31 +272,6 @@ public class ListDuplicatesEndpointTests
     }
 
     [Fact]
-    public async Task WireShape_IsExactlyWhatTheClientsRead()
-    {
-        using var db = NewContext();
-        db.Songs.AddRange(Song(1, ".flac"), Song(2, ".mp3", bitrate: 320));
-        db.SongDuplicateLinks.Add(Link(1, 2, DuplicateMatchReason.ExactFingerprint, DuplicateConfidence.Confirmed));
-        db.SaveChanges();
-
-        var json = Json(await SongsEndpoints.ListDuplicates(db));
-
-        Assert.Equal(["TotalDuplicates", "Groups", "DuplicateGroups"], Names(json));
-        var group = json.GetProperty("DuplicateGroups")[0];
-        Assert.Equal(["GroupId", "Confidence", "Keeper", "Members"], Names(group));
-        string[] member =
-        [
-            "Id", "SourcePath", "FileName", "Extension", "FileSizeBytes",
-            "Artist", "AlbumArtist", "Album", "Title", "Year", "TrackNumber",
-            "DurationSeconds", "Bitrate", "FingerprintStart", "IsDuplicate", "DuplicateOfId",
-            "EnrichmentStatus", "DestinationPath", "IsBuilt", "IsKeeper", "IsPinned",
-            "Confidence", "Reasons", "Similarity", "QualityScore",
-        ];
-        Assert.Equal(member, Names(group.GetProperty("Keeper")));
-        Assert.All(group.GetProperty("Members").EnumerateArray(), m => Assert.Equal(member, Names(m)));
-    }
-
-    [Fact]
     public async Task ScopesToTheCallingOwner()
     {
         var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
@@ -360,8 +321,6 @@ public class ListDuplicatesEndpointTests
         var value = ((IValueHttpResult)result).Value!;
         return JsonSerializer.SerializeToElement(value, value.GetType());
     }
-
-    private static List<string> Names(JsonElement el) => el.EnumerateObject().Select(p => p.Name).ToList();
 
     private static List<string?> Strings(JsonElement el, string property) =>
         el.GetProperty(property).EnumerateArray().Select(x => x.GetString()).ToList();

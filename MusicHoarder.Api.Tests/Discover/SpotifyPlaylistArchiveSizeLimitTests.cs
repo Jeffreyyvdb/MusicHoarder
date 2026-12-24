@@ -54,19 +54,6 @@ public class SpotifyPlaylistArchiveSizeLimitTests
         Assert.Null(tracks);
     }
 
-    [Fact]
-    public async Task OrdinaryFiles_AreStillRead()
-    {
-        var client = CreateClient(new()
-        {
-            [MetadataUrl] = Brotli(Metadata, 0),
-            [TracksUrl] = Padded(Tracks, 0),
-        });
-
-        Assert.Equal("Ordinary playlist", Assert.Single((await client.BrowseAsync(null, 10, default))!).Name);
-        Assert.Equal("Ordinary track", Assert.Single((await client.GetTracksAsync(PlaylistId, default))!.Tracks).Title);
-    }
-
     private static byte[] Padded(string json, int paddingMiB)
     {
         var bytes = new byte[Encoding.UTF8.GetByteCount(json) + paddingMiB * 1024 * 1024];

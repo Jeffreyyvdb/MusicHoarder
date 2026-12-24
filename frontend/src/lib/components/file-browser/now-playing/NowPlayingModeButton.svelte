@@ -14,6 +14,8 @@
     /** Reason appended to the accessible name when availability is 'none'. */
     why?: string;
     onclick: () => void;
+    /** The control's name in usage analytics, stamped by `scripts/usage/control-names.ts`. */
+    'data-ui'?: string;
   };
   const {
     label,
@@ -23,7 +25,8 @@
     wide = false,
     availability = 'ready',
     why = '',
-    onclick
+    onclick,
+    'data-ui': controlName
   }: Props = $props();
 
   const none = $derived(availability === 'none' && !active);
@@ -34,6 +37,7 @@
 <!-- oxlint-disable-next-line local/no-dynamic-aria-label-with-pressed -- label stays static while active/available; only appends unavailability reason when aria-disabled -->
 <button
   type="button"
+  data-ui={controlName}
   class={[
     'focus-visible:ring-ring flex size-11 items-center justify-center rounded-full transition-colors focus-visible:ring-2 focus-visible:outline-hidden',
     none

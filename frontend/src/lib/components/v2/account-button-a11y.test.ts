@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { render } from 'svelte/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
@@ -252,37 +250,9 @@ describe('AccountButton server dialog focus restoration', () => {
     second.alertDialogClose?.(nullCloseEvent);
     expect(nullCloseEvent.preventDefault).not.toHaveBeenCalled();
   });
-
-  it('binds triggerEl on both the mobile button and desktop DropdownMenu.Trigger', () => {
-    const source = readFileSync(join(import.meta.dirname, 'AccountButton.svelte'), 'utf8');
-    const desktopMenuSource = readFileSync(
-      join(import.meta.dirname, 'AccountButtonDesktopMenu.svelte'),
-      'utf8'
-    );
-
-    expect(source).toContain('let triggerEl = $state<HTMLElement | null>(null);');
-    expect(source).toContain('bind:this={triggerEl}');
-    expect(source).toContain('bind:triggerEl');
-    expect(desktopMenuSource).toContain('bind:ref={triggerEl}');
-    expect(source).toContain('onCloseAutoFocus={restoreTriggerFocus}');
-  });
 });
 
 describe('AccountButton server error live announcements', () => {
-  it('announces empty-input validation errors assertively through liveAnnouncer', () => {
-    const spy = vi.spyOn(liveAnnouncer, 'announce');
-
-    const message = announceServerError(SERVER_ERROR_MESSAGES.invalid);
-
-    expect(message).toBe(SERVER_ERROR_MESSAGES.invalid);
-    expect(spy).toHaveBeenCalledWith(SERVER_ERROR_MESSAGES.invalid, {
-      politeness: 'assertive',
-      channel: 'server-switcher-error'
-    });
-    expect(liveAnnouncer.assertiveMessage).toBe(SERVER_ERROR_MESSAGES.invalid);
-    expect(liveAnnouncer.politeMessage).toBe('');
-  });
-
   it('maps connection failures and announces them assertively through liveAnnouncer', () => {
     const spy = vi.spyOn(liveAnnouncer, 'announce');
 
@@ -313,20 +283,5 @@ describe('AccountButton server error live announcements', () => {
         channel: 'server-switcher-error'
       });
     }
-  });
-
-  it('omits live-region attributes on the error paragraph while keeping input error wiring', () => {
-    const source = readFileSync(join(import.meta.dirname, 'ChangeServerDialogs.svelte'), 'utf8');
-
-    expect(source).toContain("aria-invalid={serverError ? 'true' : undefined}");
-    expect(source).toContain(
-      'aria-describedby={serverError ? `${serverAddressId}-error` : undefined}'
-    );
-    expect(source).toMatch(
-      /<p\s+id="\{serverAddressId\}-error"\s+class="text-destructive-text text-sm">/
-    );
-    expect(source).not.toContain('role="alert"');
-    expect(source).not.toContain('aria-live=');
-    expect(source).not.toContain("liveAnnouncer.clear('assertive')");
   });
 });

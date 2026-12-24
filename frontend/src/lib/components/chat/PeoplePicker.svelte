@@ -76,7 +76,8 @@
   });
 </script>
 
-<div class="flex flex-col gap-4">
+<!-- rr-block: names and email addresses, never in a session recording (Analytics.svelte). -->
+<div class="rr-block flex flex-col gap-4">
   {#if people.length > 6}
     <SearchField bind:value={query} label="Search people" class="mx-4 md:mx-0" />
   {/if}

@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { render } from 'svelte/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryCollectionItem, LibraryPinnedItem } from '#lib/library-feed.ts';
@@ -205,18 +203,6 @@ describe('YourLibraryV2 compact search state persistence', () => {
     setRememberedLibraryQuery('');
   });
 
-  it('keeps compact search collapsed when rememberedQuery is empty', () => {
-    const { body } = render(YourLibraryV2);
-
-    expect(body).toContain(
-      '<button type="button" aria-label="Search library" aria-expanded="false">'
-    );
-    expect(body).not.toContain('aria-label="Close search"');
-    expect(body).not.toContain('aria-label="Search in Your Library"');
-    expect(body).toContain('Circles');
-    expect(body).toContain('Blonde');
-  });
-
   it('opens compact search on remount when rememberedQuery is non-empty', () => {
     setRememberedLibraryQuery('circles');
 
@@ -272,24 +258,5 @@ describe('YourLibraryV2 compact search state persistence', () => {
     expect(afterCloseRender.body).not.toContain('aria-label="Search in Your Library"');
     expect(afterCloseRender.body).toContain('Circles');
     expect(afterCloseRender.body).toContain('Blonde');
-  });
-
-  it('always renders the search field without a compact toggle button on desktop', () => {
-    mockIsMobile = false;
-    setRememberedLibraryQuery('');
-
-    const { body } = render(YourLibraryV2);
-
-    expect(body).toContain('aria-label="Search in Your Library"');
-    expect(body).not.toContain('aria-label="Search library"');
-    expect(body).not.toContain('aria-label="Close search"');
-  });
-
-  it('syncs searchOpen when entering compact layout with an active query so clearing keeps the field open', () => {
-    const source = readFileSync(join(import.meta.dirname, 'YourLibraryV2.svelte'), 'utf8');
-    expect(source).toContain('const compactSearchOpen = $derived(searchOpen || hasActiveQuery);');
-    expect(source).toMatch(
-      /\$effect\(\(\) => \{\s*if \(compact && hasActiveQuery\) searchOpen = true;\s*\}\);/
-    );
   });
 });

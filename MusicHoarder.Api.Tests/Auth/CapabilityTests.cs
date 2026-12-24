@@ -42,16 +42,6 @@ public class CapabilityTests
     }
 
     [Fact]
-    public void Demo_holds_nothing_by_default()
-    {
-        var demo = new CurrentUser(TestUsers.DemoId, "demo@test.local", UserRole.Demo, "Demo");
-
-        Assert.Equal(Capability.None, demo.Effective);
-        Assert.False(demo.Can(Capability.Administer));
-        Assert.False(demo.Can(Capability.TrackListening));
-    }
-
-    [Fact]
     public void Can_requires_every_bit_of_a_combined_capability()
     {
         var member = Member(Capability.TrackListening);

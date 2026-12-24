@@ -23,30 +23,6 @@ public class LibraryChangeStampTests
     private static readonly Guid GrantorB = TestUsers.SecondFriendId;
 
     [Fact]
-    public async Task There_is_no_stamp_where_rows_carry_no_version()
-    {
-        // The in-memory provider has no row versions, so every endpoint test keeps getting the plain
-        // 200 it always got.
-        await using var db = NewContext(TestCurrentUserAccessor.OwnerUser);
-
-        Assert.Null(await Stamp(db, TestCurrentUserAccessor.OwnerUser).ComputeAsync(CancellationToken.None));
-    }
-
-    [Fact]
-    public async Task There_is_no_stamp_without_a_caller()
-    {
-        await using var db = NewContext(caller: null);
-
-        Assert.Null(await Stamp(db, caller: null).ComputeAsync(CancellationToken.None));
-    }
-
-    [Fact]
-    public void The_same_inputs_give_the_same_stamp()
-    {
-        Assert.Equal(Compose(), Compose());
-    }
-
-    [Fact]
     public void Every_input_moves_the_stamp()
     {
         var baseline = Compose();
@@ -107,24 +83,4 @@ public class LibraryChangeStampTests
             downloadDirectory,
             syncedSourceDirectory,
             rowVersions);
-
-    private static MusicHoarderDbContext NewContext(CurrentUser? caller) =>
-        new(
-            new DbContextOptionsBuilder<MusicHoarderDbContext>()
-                .UseInMemoryDatabase(Guid.NewGuid().ToString())
-                .Options,
-            new TestCurrentUserAccessor(caller));
-
-    private static LibraryChangeStamp Stamp(MusicHoarderDbContext db, CurrentUser? caller) =>
-        new(
-            db,
-            new TestCurrentUserAccessor(caller),
-            TestLibraryScope.For(caller),
-            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
-            {
-                SourceDirectory = "/source",
-                DestinationDirectory = "/dest",
-            }),
-            Microsoft.Extensions.Options.Options.Create(new SyncOptions()),
-            NullLogger<LibraryChangeStamp>.Instance);
 }

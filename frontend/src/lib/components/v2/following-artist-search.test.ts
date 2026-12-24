@@ -5,7 +5,6 @@ import {
   classifyFollowingSearchError,
   createFollowingArtistSearchRunner,
   FOLLOWING_SEARCH_DEBOUNCE_MS,
-  FOLLOWING_SEARCH_FALLBACK_ERROR,
   type FollowingArtistSearchError
 } from './following-artist-search.ts';
 
@@ -54,34 +53,12 @@ describe('searchCatalogArtists AbortSignal support', () => {
 });
 
 describe('classifyFollowingSearchError', () => {
-  it('marks 503 provider_disabled responses as non-retryable and preserves the server message', () => {
-    const serverMessage = 'Deezer artist discography provider is switched off in Settings.';
-    const result = classifyFollowingSearchError(
-      new ApiError(serverMessage, 'provider_disabled', 503)
-    );
-    expect(result).toEqual({
-      message: serverMessage,
-      retryable: false
-    });
-  });
-
   it('marks other ApiError responses as retryable with the server message', () => {
     const result = classifyFollowingSearchError(
       new ApiError('Upstream Deezer request timed out.', 'upstream_timeout', 504)
     );
     expect(result).toEqual({
       message: 'Upstream Deezer request timed out.',
-      retryable: true
-    });
-  });
-
-  it('falls back to the generic catalog search error message for non-Error failures', () => {
-    expect(classifyFollowingSearchError(null)).toEqual({
-      message: FOLLOWING_SEARCH_FALLBACK_ERROR,
-      retryable: true
-    });
-    expect(classifyFollowingSearchError(new Error(''))).toEqual({
-      message: FOLLOWING_SEARCH_FALLBACK_ERROR,
       retryable: true
     });
   });

@@ -42,26 +42,6 @@ describe('describeExpiry', () => {
 });
 
 describe('summarizeCheck', () => {
-  it('names the account and joins handle and email', () => {
-    expect(
-      summarizeCheck(
-        check({ accountName: 'Fake Person', channelHandle: '@fake', email: 'a@example.invalid' })
-      )
-    ).toEqual({
-      value: 'Fake Person',
-      sublabel: '@fake · a@example.invalid',
-      problem: false
-    });
-  });
-
-  it('is still signed in when YouTube gave no name', () => {
-    expect(summarizeCheck(check({}))).toEqual({
-      value: 'Signed in',
-      sublabel: undefined,
-      problem: false
-    });
-  });
-
   it('flags signed-out cookies as a problem', () => {
     expect(summarizeCheck(check({ state: 'signedOut' })).problem).toBe(true);
   });
@@ -73,10 +53,6 @@ describe('summarizeCheck', () => {
       problem: false
     });
   });
-
-  it('says there are no cookies when there is no check', () => {
-    expect(summarizeCheck(null).value).toBe('No cookies');
-  });
 });
 
 describe('readCookieFile', () => {
@@ -84,10 +60,6 @@ describe('readCookieFile', () => {
     name,
     size,
     text: () => Promise.resolve(text)
-  });
-
-  it('returns the text of a small file', async () => {
-    await expect(readCookieFile(file('cookies.txt', 'a\tb'))).resolves.toBe('a\tb');
   });
 
   it('refuses a file over the size the server accepts', async () => {

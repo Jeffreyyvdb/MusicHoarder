@@ -20,9 +20,8 @@
   import { toast } from 'svelte-sonner';
   import type { LongPressPoint } from '#lib/actions/long-press.ts';
   import LazyOverlay from '#lib/components/LazyOverlay.svelte';
-  import RemoveDownloadDialog from '#lib/components/v2/RemoveDownloadDialog.svelte';
   import { RowActionMenuShell, type RowAction } from '#lib/components/ui/row-action-menu/index.ts';
-  import { albumKeyForSong, type ApiSong } from '#lib/api-client.ts';
+  import { albumKeyForSong, type ApiSong } from '#lib/api/songs.ts';
   import { isAdmin } from '#lib/auth/capabilities.ts';
   import { formatBytesShort } from '#lib/formatters.ts';
   import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
@@ -115,10 +114,8 @@
     reportOpen = true;
   }
 
-  let removeDownloadMounted = $state(false);
   let removeDownloadOpen = $state(false);
   function openRemoveDownload() {
-    removeDownloadMounted = true;
     removeDownloadOpen = true;
   }
 
@@ -240,13 +237,21 @@
   {onCloseAutoFocus}
 />
 
-{#if downloadsStore.available && removeDownloadMounted}
-  <RemoveDownloadDialog
-    bind:open={removeDownloadOpen}
-    songId={song.id}
-    songTitle={title}
-    onconfirm={confirmRemoveDownload}
-  />
+{#if downloadsStore.available}
+  <LazyOverlay
+    active={removeDownloadOpen}
+    load={() => import('#lib/components/v2/RemoveDownloadDialog.svelte')}
+    onError={() => (removeDownloadOpen = false)}
+  >
+    {#snippet children(RemoveDownloadDialogView)}
+      <RemoveDownloadDialogView
+        bind:open={removeDownloadOpen}
+        songId={song.id}
+        songTitle={title}
+        onconfirm={confirmRemoveDownload}
+      />
+    {/snippet}
+  </LazyOverlay>
 {/if}
 
 <LazyOverlay

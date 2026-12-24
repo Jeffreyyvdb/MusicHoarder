@@ -155,14 +155,6 @@ public class ArtistCreditEvidenceTests
         Assert.Equal(("AlbumArtistMusicBrainzId", " mbid-jayh ", null), edit.Changes[1]);
     }
 
-    [Fact]
-    public void PlanSplit_OfAnUnsplittableCredit_IsEmpty()
-    {
-        var row = Song("Simon and Garfunkel");
-
-        Assert.Empty(ArtistCreditEvidence.Build([row], ["Simon and Garfunkel"]).PlanSplit("Simon and Garfunkel", [row]));
-    }
-
     [Theory]
     [InlineData("Various Artists", true)]
     [InlineData(" verschiedene interpreten ", true)]

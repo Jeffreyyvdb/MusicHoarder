@@ -188,41 +188,6 @@ public sealed class MemberQuotaTests
     }
 
     [Fact]
-    public async Task A_followed_release_finished_over_several_checks_gets_no_more_tracks_than_one_check_would()
-    {
-        await using var db = ArtistTestKit.NewContext();
-        db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
-        var follow = new FollowedArtist
-        {
-            OwnerUserId = Member, DeezerArtistId = "27", Name = "Daft Punk", ArtistKey = "daft punk",
-            FollowedAtUtc = Now.AddDays(-30),
-        };
-        db.FollowedArtists.Add(follow);
-        await db.SaveChangesAsync();
-        var deezer = new FakeDeezerCatalogService();
-        deezer.ArtistReleases["27"] = [];
-        var options = ArtistTestKit.EnricherOptions(o =>
-        {
-            o.MemberMaxOutstandingRequests = 2;
-            o.ArtistMonitorMaxTracksPerRelease = 3;
-        });
-        var sweep = new ArtistMonitorSweep(
-            db, deezer, ArtistTestKit.Queuer(db, deezer, options), new ArtistTestKit.RecordingNotifier(),
-            Microsoft.Extensions.Options.Options.Create(options), NullLogger<ArtistMonitorSweep>.Instance);
-        await sweep.CheckAsync(follow.Id, Now.AddDays(-30), default);
-        deezer.ArtistReleases["27"]!.Add(ArtistTestKit.Release("n", "New Album", date: "2026-11-30"));
-        deezer.Albums["n"] = ArtistTestKit.Album("n", "New Album", "Daft Punk", "One", "Two", "Three", "Four", "Five");
-
-        await sweep.CheckAsync(follow.Id, Now, default);
-        await db.WishlistItems.ForEachAsync(w => w.Status = WishlistItemStatus.Downloaded);
-        await db.SaveChangesAsync();
-        await sweep.CheckAsync(follow.Id, Now.AddDays(1), default);
-
-        Assert.Equal(3, await db.WishlistItems.CountAsync());
-        Assert.Equal(FollowedReleaseDecision.Queued, (await db.FollowedArtistReleases.SingleAsync(r => r.DeezerAlbumId == "n")).Decision);
-    }
-
-    [Fact]
     public async Task A_followed_release_queued_in_part_keeps_its_track_limit_after_the_member_removes_finished_requests()
     {
         await using var db = ArtistTestKit.NewContext();

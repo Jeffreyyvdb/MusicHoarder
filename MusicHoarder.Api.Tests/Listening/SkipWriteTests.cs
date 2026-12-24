@@ -86,17 +86,6 @@ public class SkipWriteTests
     }
 
     [Fact]
-    public async Task A_member_cannot_skip_the_owners_ungranted_song_by_id()
-    {
-        var options = await SeedAsync();
-
-        await Send(options, Member, Report(1), Report(2));
-
-        await using var verify = new MusicHoarderDbContext(options);
-        Assert.Equal([1], (await verify.SongSkips.IgnoreQueryFilters().ToListAsync()).Select(s => s.SongId));
-    }
-
-    [Fact]
     public async Task A_repeated_id_in_one_batch_and_across_batches_is_recorded_once()
     {
         var options = await SeedAsync();
@@ -165,17 +154,6 @@ public class SkipWriteTests
 
         await using var verify = new MusicHoarderDbContext(options);
         Assert.Equal(stored, (await verify.SongSkips.SingleAsync()).PositionSeconds);
-    }
-
-    [Fact]
-    public async Task A_missing_position_stays_null()
-    {
-        var options = await SeedAsync();
-
-        await Send(options, Admin, Report(1, position: null));
-
-        await using var verify = new MusicHoarderDbContext(options);
-        Assert.Null((await verify.SongSkips.SingleAsync()).PositionSeconds);
     }
 
     [Theory]

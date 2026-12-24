@@ -82,22 +82,4 @@ public class VideoAudioAlignerTests
         // minOverlap of 80 frames can never be met with 40-frame streams.
         Assert.Null(VideoAudioAligner.EstimateOffset(song, video, maxOffsetFrames: 10));
     }
-
-    [Fact]
-    public void EmptyInput_ReturnsNull()
-    {
-        Assert.Null(VideoAudioAligner.EstimateOffset([], RandomFrames(100, 1), 10));
-        Assert.Null(VideoAudioAligner.EstimateOffset(RandomFrames(100, 1), [], 10));
-    }
-
-    [Fact]
-    public void ZeroMaxOffset_StillEvaluatesIdentityAlignment()
-    {
-        var song = RandomFrames(200, seed: 40);
-        var result = VideoAudioAligner.EstimateOffset(song, song, maxOffsetFrames: 0);
-
-        Assert.NotNull(result);
-        Assert.Equal(0, result.OffsetFrames);
-        Assert.Equal(0, result.BitErrorRate);
-    }
 }

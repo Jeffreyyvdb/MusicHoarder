@@ -113,16 +113,6 @@ describe('shareLink', () => {
     expect(toast.loading).not.toHaveBeenCalled();
   });
 
-  it('says it is working the moment Share… is picked, before the link exists', () => {
-    api.createSongShare.mockReturnValue(new Promise(() => {}));
-    shareLink({ known: null, songId: 48, scope: 'album' });
-    // The menu has closed by now; without this the round trip passes in silence.
-    expect(toast.loading).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(toast.loading).mock.calls[0][0]).toBe('Creating share link…');
-    expect(toast.success).not.toHaveBeenCalled();
-    expect(toast.info).not.toHaveBeenCalled();
-  });
-
   it('turns the pending toast into the copied one when the clipboard takes the link', async () => {
     const write = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal(

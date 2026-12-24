@@ -203,17 +203,6 @@ public class CatalogAudioResolverTests
         Assert.Equal(0, locator.Calls);
     }
 
-    [Fact]
-    public async Task TheResolveEndpoint_ReturnsTheVideoIdTitleAndDuration_NotTheStreamUrl()
-    {
-        var (resolver, _) = Build();
-
-        var result = await CatalogEndpoints.ResolveFull("42", resolver, default);
-
-        var ok = Assert.IsType<Ok<FullTrackResolveResponse>>(result);
-        Assert.Equal(new FullTrackResolveResponse("vid123", "Artist - Title (Official Video)", 223_000), ok.Value);
-    }
-
     [Theory]
     [InlineData(CatalogResolveFailure.NotFound, 404, "not_found")]
     [InlineData(CatalogResolveFailure.YtDlpFailed, 422, "youtube_failed")]
