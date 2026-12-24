@@ -51,7 +51,8 @@
     type SegmentedControlItem
   } from '#lib/components/ui/segmented-control/index.ts';
   import { accountActions } from '#lib/auth/account-actions.svelte.ts';
-  import { canRequestMusic, isAdmin, isDemo, roleLabel } from '#lib/auth/capabilities.ts';
+  import { isAdmin, roleLabel } from '#lib/auth/capabilities.ts';
+  import { navGroupsFor } from '#lib/nav.ts';
   import { canChangeServer } from '#lib/native/shell.ts';
   import { appVersionStore } from '#lib/stores/app-version.svelte.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
@@ -85,9 +86,8 @@
 
   const user = $derived(page.data.user);
   const admin = $derived(isAdmin(user));
-  const demo = $derived(isDemo(user));
-  const showServerSection = $derived(admin || demo);
-  const showRequestsSection = $derived(!showServerSection && canRequestMusic(user));
+  // The nav rather than canRequestMusic: the demo sees a requester's Add pages and can add nothing.
+  const showRequestsSection = $derived(!admin && navGroupsFor(user).some((g) => g.id === 'add'));
   const pipelineRunning = $derived(admin && pipelineOverlay.isAnyRunning);
   // No count: the live stream's stage counters have different scopes, so none of them is an
   // honest "tracks left".
@@ -97,10 +97,6 @@
     appVersionStore.current ?? (page.data.appVersion as string | null | undefined) ?? null
   );
   const name = $derived(user ? user.displayName?.trim() || user.email : '');
-
-  // Admin and demo get the Settings root (demo sees every section but People, read-only); a
-  // member has exactly one section, so go straight to it rather than to a root of one row.
-  const settingsHref = $derived(admin || isDemo(user) ? '/settings' : '/settings?tab=account');
 
   // Lazy: nothing is fetched until the panel first opens. Storage and folders are admin-only
   // chrome — the chrome treats Demo as a non-admin (their endpoints would 403 or read empty). The
@@ -272,7 +268,7 @@
         />
       </GroupedList.Section>
 
-      {#if !showServerSection}
+      {#if !admin}
         <GroupedList.Section>
           <GroupedList.Row
             href="/inbox?tab=review"
@@ -285,8 +281,7 @@
         </GroupedList.Section>
       {/if}
 
-      <!-- Server & Curation (Admin and Demo read-only) -->
-      {#if showServerSection}
+      {#if admin}
         <GroupedList.Section header="Server & Curation">
           <GroupedList.Row
             href="/inbox"
@@ -428,7 +423,7 @@
 
       <GroupedList.Section footer={admin && folders.length ? watchingFooter : undefined}>
         <GroupedList.Row
-          href={settingsHref}
+          href="/settings"
           onclick={close}
           icon={Settings}
           label="Settings"
@@ -615,7 +610,7 @@
     </DropdownMenu.Item>
     <DropdownMenu.Item>
       {#snippet child({ props })}
-        <a href={settingsHref} {...props}><Settings /> Settings</a>
+        <a href="/settings" {...props}><Settings /> Settings</a>
       {/snippet}
     </DropdownMenu.Item>
     {#if looping.active}

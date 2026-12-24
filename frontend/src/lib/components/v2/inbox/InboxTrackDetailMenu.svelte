@@ -4,7 +4,7 @@
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import { copySongDossierWithToast } from './track-detail-actions';
 
-  /** The dossier names files on the server, so it is for an admin and the demo. */
+  /** The dossier names files on the server, so it is for an admin. */
   type Props = { songId: number; showsDossier?: boolean };
   const { songId, showsDossier = true }: Props = $props();
 </script>

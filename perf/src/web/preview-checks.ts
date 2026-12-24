@@ -9,7 +9,13 @@
 // Prints one PASS/FAIL line per check and exits 1 when any fails. Runs under Node (like run.ts),
 // since Playwright loses its browser pipe under Bun. Chromium: PERF_CHROMIUM, else the one
 // `node node_modules/playwright-core/cli.js install chromium` puts in place.
-import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
+import {
+  chromium,
+  type Browser,
+  type BrowserContext,
+  type Page,
+  type Response
+} from 'playwright-core';
 
 const base = (process.argv[2] ?? '').replace(/\/+$/, '');
 if (!/^https?:\/\//.test(base)) {
@@ -322,13 +328,23 @@ for (const forcedColors of ['none', 'active'] as const) {
     '/artists',
     '/tracks',
     '/playlists',
-    '/pipeline',
-    '/quality',
-    '/playlist-sync',
+    '/listening',
+    '/inbox?tab=review',
+    '/discover',
+    '/wishlist',
+    '/add',
     '/settings'
   ]) {
+    // A page the demo may open must stay open and get every read it asks for. A failing music
+    // source is not this check's business, so only the API's own refusals count.
+    const refused: string[] = [];
+    const onResponse = (res: Response) => {
+      if (res.status() === 401 || res.status() === 403) refused.push(new URL(res.url()).pathname);
+    };
+    page.on('response', onResponse);
     await page.goto(base + path, { waitUntil: 'networkidle' });
     await page.waitForTimeout(500);
+    page.off('response', onResponse);
     const info = await page.evaluate(() => ({
       path: location.pathname,
       mains: document.querySelectorAll('main').length,
@@ -340,6 +356,28 @@ for (const forcedColors of ['none', 'active'] as const) {
       info.mains === 1 && info.handMadeBars === 0,
       JSON.stringify(info)
     );
+    check(
+      `${path}: open to the demo`,
+      info.path === new URL(path, base).pathname && refused.length === 0,
+      JSON.stringify({ path: info.path, refused })
+    );
+  }
+  {
+    // Admin pages are not the demo's: the route guard sends it home.
+    const reached: string[] = [];
+    for (const path of [
+      '/pipeline',
+      '/manage',
+      '/history',
+      '/stats',
+      '/quality',
+      '/playlist-sync',
+      '/shares'
+    ]) {
+      await page.goto(base + path, { waitUntil: 'domcontentloaded' });
+      if (new URL(page.url()).pathname !== '/overview') reached.push(path);
+    }
+    check('demo: admin pages lead back to the Overview', reached.length === 0, reached.join(', '));
   }
   {
     // The instance's keys are admin-only: the demo, which any visitor can open, is folded away from them.

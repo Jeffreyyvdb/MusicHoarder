@@ -23,7 +23,7 @@ public static class AlbumsEndpoints
     {
         // GET /api/albums has no RequireAdmin so members and the demo can browse albums (scoped to
         // the caller's own + shared rows, without host paths for members). /detail and /timeline
-        // inspect canonical albums and folder-level write events, so they are admin-only with demo read.
+        // inspect canonical albums and folder-level write events, so they are admin-only.
         app.MapGet("/api/albums", ListAlbums)
             .WithName("ListAlbums")
             .WithSummary("Every album the caller may see, grouped server-side: destination folder first, then folded by name. Carries track ids rather than track rows — clients join them against GET /songs.")
@@ -34,8 +34,7 @@ public static class AlbumsEndpoints
             .WithName("GetAlbumDetail")
             .WithSummary("Combined per-album payload: reconciled canonical tracklist (owned-annotated) plus the latest reconciliation grade, resolved in one request.")
             .WithTags("Library")
-            .RequireAdmin()
-            .AllowDemoRead();
+            .RequireAdmin();
 
         app.MapPost("/api/albums/canonical-status", GetCanonicalStatuses)
             .WithName("GetAlbumCanonicalStatuses")
@@ -47,8 +46,7 @@ public static class AlbumsEndpoints
             .WithName("GetAlbumTimeline")
             .WithSummary("Chronological provenance timeline for an album: discovery, per-provider enrichment rollups, canonical resolution, AI grades, and destination writes.")
             .WithTags("Library")
-            .RequireAdmin()
-            .AllowDemoRead();
+            .RequireAdmin();
 
         app.MapPost("/api/albums/tracks/{canonicalTrackId:int}/acquire", AcquireCanonicalTrack)
             .WithName("AcquireCanonicalTrack")

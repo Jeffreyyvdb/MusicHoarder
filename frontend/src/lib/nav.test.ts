@@ -192,31 +192,39 @@ describe('what each account may see', () => {
     }
   });
 
-  it('hides from the demo account only the pages whose data is not its own', () => {
-    // Their reads are instance-wide (or admin-only by design), so the API refuses the demo; the
-    // nav and the route guard follow rather than show a page that only errors.
-    const demo = { role: 'Demo' as const, isAdmin: false, capabilities: [] };
-    const ids = navGroupsFor(demo).flatMap((g) => g.items.map((i) => i.id));
-    for (const id of DEMO_HIDDEN_ITEMS) expect(ids).not.toContain(id);
-    const all = NAV_GROUPS.flatMap((g) => g.items.map((i) => i.id));
-    expect(all.filter((id) => !ids.includes(id)).sort()).toEqual([...DEMO_HIDDEN_ITEMS].sort());
+  it('gives the demo what a requesting member has, minus chats and Following', () => {
+    const itemIds = (user: Parameters<typeof navGroupsFor>[0]) =>
+      navGroupsFor(user).flatMap((g) => g.items.map((i) => i.id));
+    const asked = { role: 'Member' as const, capabilities: ['DownloadMusic' as const] };
+    const theirs = itemIds({ ...asked, isAdmin: false });
+    const demoUser = { role: 'Demo' as const, isAdmin: false, capabilities: [] };
+    expect(itemIds(demoUser).filter((id) => !theirs.includes(id))).toEqual([]);
+    expect(theirs.filter((id) => !itemIds(demoUser).includes(id))).toEqual([...DEMO_HIDDEN_ITEMS]);
 
+    for (const path of ['/inbox', '/discover', '/wishlist', '/add', '/settings', '/track/42']) {
+      expect(allowed(path, demoUser), path).toBe(true);
+    }
     for (const path of [
-      '/grader-trial',
+      '/chats',
+      '/following',
+      '/spotify',
+      '/manage',
+      '/pipeline',
+      '/history',
+      '/stats',
+      '/directories',
+      '/quality',
+      '/album-quality',
       '/clean-edits',
-      '/performance',
+      '/shares',
+      '/reports',
       '/playlist-sync',
+      '/grader-trial',
       '/performance/'
     ]) {
-      expect(allowed(path, demo)).toBe(false);
-      expect(allowed(path, admin)).toBe(true);
+      expect(allowed(path, demoUser), path).toBe(false);
+      expect(allowed(path, admin), path).toBe(true);
     }
-    // Album matches and the Album names queue read only the demo's own rows (the server counts and
-    // skips what is not), so they stay.
-    expect(ids).toContain('album-quality');
-    expect(ids).toContain('dupe-albums');
-    expect(allowed('/album-quality', demo)).toBe(true);
-    expect(hiddenPathPrefixesFor(demo)).not.toContain('/inbox');
   });
 
   it('hides nothing from an admin', () => {
@@ -315,7 +323,7 @@ describe('a member who may request music', () => {
       ['listen', 'chats', 'inbox', 'add', 'manage'],
       ['home', 'library', 'discover', 'chats']
     ],
-    ['demo', demo, ['listen', 'inbox', 'add', 'manage'], ['home', 'library', 'discover']],
+    ['demo', demo, ['listen', 'inbox', 'add'], ['home', 'library', 'discover']],
     ['member', member, ['listen', 'chats', 'inbox'], ['home', 'library', 'chats']],
     [
       'requester',
@@ -356,12 +364,7 @@ describe('a member who may request music', () => {
 
   it('keeps the demo out of the flow even when its row holds the capability', () => {
     const demoWithFlag = { ...demo, capabilities: ['DownloadMusic' as const] };
-    expect(navGroupsFor(demoWithFlag).map((g) => g.id)).toEqual([
-      'listen',
-      'inbox',
-      'add',
-      'manage'
-    ]);
+    expect(navGroupsFor(demoWithFlag).map((g) => g.id)).toEqual(['listen', 'inbox', 'add']);
     expect(isPathAllowedFor('/following', demoWithFlag)).toBe(false);
   });
 });
@@ -448,13 +451,13 @@ describe('tabFor', () => {
     expect(tab('/library?album=abc', admin)).toBe('library');
     expect(tab('/inbox?tab=dupes', admin)).toBe('home');
     expect(tab('/wishlist', admin)).toBe('discover');
-    expect(tab('/settings', demo)).toBe('home');
+    expect(tab('/settings', demo)).toBeNull();
     expect(tab('/pipeline', admin)).toBe('home');
   });
 
   it('keeps pushed pages on whichever tab opened them', () => {
     expect(tab('/settings', admin, 'library')).toBe('library');
-    expect(tab('/settings?tab=people', demo, 'discover')).toBe('discover');
+    expect(tab('/wishlist', demo, 'library')).toBe('library');
     expect(tab('/inbox', admin, 'home')).toBe('home');
     expect(tab('/catalog/album/302127', admin, 'discover')).toBe('discover');
     expect(tab('/catalog/album/302127', admin)).toBe('library');
@@ -575,9 +578,11 @@ describe('backFor', () => {
     });
   });
 
-  it("sends a member's non-root pages, settings included, back to Home or Library", () => {
+  it("sends a member's non-root pages back to Home or Library, and a settings section to Settings", () => {
     expect(back('/settings', member)).toEqual({ label: 'Home', href: '/overview' });
-    expect(back('/settings?tab=account', member)).toEqual({ label: 'Home', href: '/overview' });
+    for (const user of [member, demo]) {
+      expect(back('/settings?tab=account', user)).toEqual({ label: 'Settings', href: '/settings' });
+    }
     expect(back('/library?view=source', member)).toEqual({ label: 'Library', href: '/library' });
   });
 });

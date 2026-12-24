@@ -35,8 +35,7 @@
   const { children, topBanner }: Props = $props();
 
   // The three banners report pipeline/grading/update state — owner concerns their endpoints would
-  // just 403/empty for anyone else. Demo counts as "anyone else" here even though it keeps the
-  // full nav: it has no pipeline stream, no storage, no Add-from-link.
+  // just 403/empty for anyone else, the demo included.
   const isFriend = $derived(!isAdmin(page.data.user));
 
   const isMobile = new IsMobile();

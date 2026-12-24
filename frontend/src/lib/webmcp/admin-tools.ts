@@ -1,8 +1,7 @@
 /**
- * Phase 2 WebMCP tools: the Inbox, for the accounts that see it. Reading the queues is offered to
- * admin and demo (demo shows the whole product and is write-blocked server-side); deciding a Tag
- * review item is admin only, and is marked consequential — approving rewrites the track's tags in
- * the built library, so an agent should confirm with the user first.
+ * Phase 2 WebMCP tools: the Inbox, for an admin. Deciding a Tag review item is marked
+ * consequential — approving rewrites the track's tags in the built library, so an agent should
+ * confirm with the user first.
  *
  * Duplicates, AI flagged and the name queues stay with their pages for now: each decision there
  * merges or deletes, and the pages show evidence (waveforms, the files side by side) that a tool
@@ -30,14 +29,13 @@ import {
 } from './tool-input.ts';
 
 export interface InboxDeps {
-  /** Fresh counts. `includeNames` asks for the Artist and Album names figures too (admin only). */
-  counts(includeNames: boolean): Promise<InboxCounts>;
+  /** Fresh counts, the Artist and Album names figures included. */
+  counts(): Promise<InboxCounts>;
   reviewQueue(): Promise<ApiSong[]>;
   enrichmentDetail(songId: number): Promise<EnrichmentDetail>;
   submitReview(songId: number, request: ManualReviewRequest): Promise<ManualReviewResponse>;
   /** Tell the open Tag review page (if any) and the badges that an item was decided. */
   afterDecision(songId: number): void;
-  isAdmin: boolean;
 }
 
 function tags(c: EnrichmentCandidate | null | undefined) {
@@ -67,22 +65,23 @@ function queueRow(s: ApiSong) {
 const OVERRIDE_FIELDS = ['title', 'artist', 'albumArtist', 'album'] as const;
 
 export function createInboxTools(deps: InboxDeps): ModelContextTool[] {
-  const tools: ModelContextTool[] = [
+  return [
     {
       name: 'get_inbox_summary',
       title: 'Inbox summary',
       description:
-        'How many items wait in each Inbox queue: Tag review (uncertain matches), Duplicate tracks, AI flagged, and, for admins, Artist names and Album names. Also the failed matches.',
+        'How many items wait in each Inbox queue: Tag review (uncertain matches), Duplicate tracks, AI flagged, Artist names and Album names. Also the failed matches.',
       inputSchema: { type: 'object', properties: {} },
       annotations: { readOnlyHint: true },
       execute: () =>
         guarded(async () => {
-          const c = await deps.counts(deps.isAdmin);
+          const c = await deps.counts();
           return {
             tagReview: c.review,
             duplicateTracks: c.dupes,
             aiFlagged: c.ai,
-            ...(deps.isAdmin ? { artistNames: c.artists, albumNames: c.albums } : {}),
+            artistNames: c.artists,
+            albumNames: c.albums,
             failedMatches: c.failed,
             badgeTotal: c.total
           };
@@ -142,62 +141,57 @@ export function createInboxTools(deps: InboxDeps): ModelContextTool[] {
               }))
           };
         })
+    },
+    {
+      name: 'decide_tag_review',
+      title: 'Approve or reject a Tag review item',
+      description:
+        "Approve a Tag review track (optionally correcting its tags first) so the library is built with those tags, or reject its match. Approving rewrites the track's tags in the built library. Confirm with the user before calling. Fields left out keep their current value.",
+      inputSchema: {
+        type: 'object',
+        properties: {
+          songId: { type: 'integer' },
+          decision: { type: 'string', enum: ['approve', 'reject'] },
+          title: { type: 'string' },
+          artist: { type: 'string' },
+          albumArtist: { type: 'string' },
+          album: { type: 'string' },
+          year: { type: 'integer' },
+          trackNumber: { type: 'integer' }
+        },
+        required: ['songId', 'decision']
+      },
+      annotations: { consequentialHint: true },
+      execute: (input) =>
+        guarded(async () => {
+          const id = requiredInteger(input, 'songId');
+          const decision = oneOf(input, 'decision', ['approve', 'reject']);
+          const request: ManualReviewRequest = { decision };
+          if (decision === 'approve') {
+            for (const field of OVERRIDE_FIELDS) {
+              const value = optionalString(input, field);
+              if (value !== null) request[field] = value;
+            }
+            const year = optionalInteger(input, 'year');
+            if (year !== null) request.year = year;
+            const trackNumber = optionalInteger(input, 'trackNumber');
+            if (trackNumber !== null) request.trackNumber = trackNumber;
+          }
+          const queue = await deps.reviewQueue();
+          if (!queue.some((s) => s.id === id)) {
+            return toolFailure(`Song ${id} is not in the Tag review queue.`);
+          }
+          const result = await deps.submitReview(id, request);
+          deps.afterDecision(id);
+          return {
+            songId: result.id,
+            decision: result.decision,
+            title: result.title ?? null,
+            artist: result.artist ?? null,
+            album: result.album ?? null,
+            year: result.year ?? null
+          };
+        })
     }
   ];
-
-  if (!deps.isAdmin) return tools;
-
-  tools.push({
-    name: 'decide_tag_review',
-    title: 'Approve or reject a Tag review item',
-    description:
-      "Approve a Tag review track (optionally correcting its tags first) so the library is built with those tags, or reject its match. Approving rewrites the track's tags in the built library. Confirm with the user before calling. Fields left out keep their current value.",
-    inputSchema: {
-      type: 'object',
-      properties: {
-        songId: { type: 'integer' },
-        decision: { type: 'string', enum: ['approve', 'reject'] },
-        title: { type: 'string' },
-        artist: { type: 'string' },
-        albumArtist: { type: 'string' },
-        album: { type: 'string' },
-        year: { type: 'integer' },
-        trackNumber: { type: 'integer' }
-      },
-      required: ['songId', 'decision']
-    },
-    annotations: { consequentialHint: true },
-    execute: (input) =>
-      guarded(async () => {
-        const id = requiredInteger(input, 'songId');
-        const decision = oneOf(input, 'decision', ['approve', 'reject']);
-        const request: ManualReviewRequest = { decision };
-        if (decision === 'approve') {
-          for (const field of OVERRIDE_FIELDS) {
-            const value = optionalString(input, field);
-            if (value !== null) request[field] = value;
-          }
-          const year = optionalInteger(input, 'year');
-          if (year !== null) request.year = year;
-          const trackNumber = optionalInteger(input, 'trackNumber');
-          if (trackNumber !== null) request.trackNumber = trackNumber;
-        }
-        const queue = await deps.reviewQueue();
-        if (!queue.some((s) => s.id === id)) {
-          return toolFailure(`Song ${id} is not in the Tag review queue.`);
-        }
-        const result = await deps.submitReview(id, request);
-        deps.afterDecision(id);
-        return {
-          songId: result.id,
-          decision: result.decision,
-          title: result.title ?? null,
-          artist: result.artist ?? null,
-          album: result.album ?? null,
-          year: result.year ?? null
-        };
-      })
-  });
-
-  return tools;
 }

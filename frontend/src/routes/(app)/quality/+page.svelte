@@ -100,7 +100,6 @@
     overviewController = controller;
     isLoading = true;
     try {
-      // Grading progress is the admin's to see; everyone else (the demo account) gets the rollups alone.
       const [ov] = await Promise.all([
         fetchQualityOverview(controller.signal),
         gradingRun.loadProgress()

@@ -18,12 +18,10 @@ public static class AlbumQualityEndpoints
 {
     public static IEndpointRouteBuilder MapAlbumQualityEndpoints(this IEndpointRouteBuilder app)
     {
-        // The demo account may read the overview: grades are per user, and the coverage total is
-        // counted through the caller's own songs (CountGradeableAsync). Every other route stays admin-only.
         app.MapGet("/api/albums/quality/overview", GetOverview)
             .WithName("GetAlbumQualityOverview")
             .WithSummary("Library-wide album-reconciliation grade rollup: verdict counts, average score, worst-offender albums.")
-            .WithTags("Quality").RequireAdmin().AllowDemoRead();
+            .WithTags("Quality").RequireAdmin();
 
         app.MapPost("/api/albums/quality/grade", GradeAlbum)
             .WithName("GradeAlbumQuality")

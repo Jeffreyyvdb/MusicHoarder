@@ -24,9 +24,9 @@
   // The active queue is driven by ?tab= so the Inbox hub and
   // browser back/forward all stay in sync. The queues are NAV_GROUPS items (with `inboxTab()`
   // matchers), so those surfaces render them as real links — this component only reads the
-  // resulting URL. Falls back to Tag review, also for a queue this account's nav leaves out (the
-  // demo account has no Album names; see DEMO_HIDDEN_ITEMS) — the route guard cannot tell the
-  // queues apart, since they share /inbox.
+  // resulting URL. Falls back to Tag review, also for a queue this account's nav leaves out (only
+  // an admin has the other queues) — the route guard cannot tell the queues apart, since they share
+  // /inbox.
   const shown = $derived(
     navGroupsFor(page.data.user)
       .find((g) => g.id === 'inbox')

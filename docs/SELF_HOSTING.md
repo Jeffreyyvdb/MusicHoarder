@@ -204,7 +204,8 @@ You can also enroll a **passkey** under **Settings → Account** (when served ov
   one.
 
 There's also a read-only **demo** account (`DEMO_USER_EMAIL`) reachable via the "Try the demo"
-button — handy for showing the UI without exposing write access.
+button. It shows what an invited member who may request music gets, without chats or Following, and
+cannot change anything.
 
 ## Behind your reverse proxy
 

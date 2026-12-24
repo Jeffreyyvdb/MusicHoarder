@@ -9,6 +9,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { page } from '$app/state';
+  import { isDemo } from '#lib/auth/capabilities.ts';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { Switch } from '#lib/components/ui/switch/index.ts';
@@ -98,6 +99,9 @@
 
   // ── Shared feedback ───────────────────────────────────────────────────────
   let busyKeys = $state(new Set<string>());
+  // Only a requester and the demo reach this page.
+  const canRequest = $derived(!isDemo(page.data.user));
+
   // Deploy-time switch: whether subscribing also auto-downloads. null until settings load.
   let downloadsEnabled = $state<boolean | null>(null);
 
@@ -427,7 +431,7 @@
                 {p.description}
               </p>
             {/if}
-            {#if !p.subscribed}
+            {#if canRequest && !p.subscribed}
               <!-- The page's one prominent action. -->
               <Button
                 size="pill"
@@ -448,7 +452,7 @@
           </div>
         </div>
 
-        {#if p.subscribed}
+        {#if canRequest && p.subscribed}
           <div class="pb-6 md:max-w-xl md:px-7">
             <GroupedList.Section
               header="Subscription"
@@ -596,7 +600,8 @@
           <SearchField bind:value={searchQuery} label="Search playlists" />
         {/snippet}
         {#snippet actions()}
-          {#if compact}
+          <!-- The layout mounts the add-link dialog for requesters only, so not for the demo. -->
+          {#if canRequest && compact}
             <Button
               variant="ghost"
               size="icon"
@@ -605,7 +610,7 @@
             >
               <Link2 />
             </Button>
-          {:else}
+          {:else if canRequest}
             <Button
               variant="outline"
               size="sm"
@@ -636,20 +641,28 @@
             role={null}
             icon={Search}
             title="No playlists match your search"
-            hint="Check the spelling, clear the search, or add a playlist from a link."
+            hint={canRequest
+              ? 'Check the spelling, clear the search, or add a playlist from a link.'
+              : 'Check the spelling or clear the search.'}
             action={{ label: 'Clear search', onclick: clearSearch }}
-            secondaryActions={[{ label: 'Add from link', icon: Link2, onclick: openAddLinkDialog }]}
+            secondaryActions={canRequest
+              ? [{ label: 'Add from link', icon: Link2, onclick: openAddLinkDialog }]
+              : []}
           />
         {:else}
           <EmptyState
             role={null}
             icon={Compass}
             title="No playlists found"
-            hint="Add a playlist from a Spotify or YouTube link, or try loading again."
-            action={{ label: 'Add from link', icon: Link2, onclick: openAddLinkDialog }}
-            secondaryActions={[
-              { label: 'Retry', icon: RefreshCw, onclick: () => void loadPlaylists() }
-            ]}
+            hint={canRequest
+              ? 'Add a playlist from a Spotify or YouTube link, or try loading again.'
+              : 'Try loading again.'}
+            action={canRequest
+              ? { label: 'Add from link', icon: Link2, onclick: openAddLinkDialog }
+              : { label: 'Retry', icon: RefreshCw, onclick: () => void loadPlaylists() }}
+            secondaryActions={canRequest
+              ? [{ label: 'Retry', icon: RefreshCw, onclick: () => void loadPlaylists() }]
+              : []}
           />
         {/if}
       {:else}
@@ -665,7 +678,7 @@
               onOpen={rememberGridScroll}
               completed={playlist.subscribed}
               completedLabel="Subscribed"
-              onAction={() => subscribe(playlist)}
+              onAction={canRequest ? () => subscribe(playlist) : undefined}
               actionAriaLabel="Subscribe to {playlist.title}"
               actionTitle="Subscribe"
               isBusy={busyKeys.has(playlist.id)}

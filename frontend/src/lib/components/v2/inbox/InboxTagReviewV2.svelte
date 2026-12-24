@@ -86,7 +86,9 @@
 
   // A member has no files to look at, and a rejected song would stay waiting for somebody to retag its
   // file. For them "none of these" ends the review: the song keeps the names it has.
-  const isMember = $derived(canEditLibrary(page.data.user) && !isAdmin(page.data.user));
+  const isMember = $derived(!isAdmin(page.data.user));
+  // The demo can open every candidate, but the API refuses its decisions.
+  const canDecide = $derived(canEditLibrary(page.data.user));
   const rejectLabel = $derived(isMember ? 'Keep as is' : 'Reject');
 
   type Decision = 'accept' | 'reject' | 'skip';
@@ -388,7 +390,7 @@
 
   async function handleAccept() {
     const track = selectedTrack;
-    if (!track || actionLoading) return;
+    if (!track || actionLoading || !canDecide) return;
     if (detailLoader.isLoading(track.id) && !editedMetadata[track.id]) return;
     queueFocus.capture({ itemKey: track.id });
     try {
@@ -432,7 +434,7 @@
 
   async function handleReject() {
     const track = selectedTrack;
-    if (!track || actionLoading) return;
+    if (!track || actionLoading || !canDecide) return;
     queueFocus.capture({ itemKey: track.id });
     try {
       actionLoading = true;
@@ -633,7 +635,7 @@
 
 {#snippet listMore()}
   <DropdownMenu.Item
-    disabled={actionLoading || tracks.length === 0}
+    disabled={actionLoading || tracks.length === 0 || !canDecide}
     onSelect={() => (bulkOpen = true)}
   >
     <CheckCheck /> Bulk approve…
@@ -648,7 +650,7 @@
     variant="outline"
     size="sm"
     class="h-8 gap-1.5 px-2.5"
-    disabled={tracks.length === 0}
+    disabled={tracks.length === 0 || !canDecide}
     busy={actionLoading}
     onclick={() => (bulkOpen = true)}
   >
@@ -789,7 +791,9 @@
 
       <GroupedList.Section
         header="Candidates"
-        footer="Pick a provider’s answer, or edit the tags below."
+        footer={canDecide
+          ? 'Pick a provider’s answer, or edit the tags below.'
+          : 'Look at every provider’s answer. The demo is read-only, so it cannot save a choice.'}
       >
         <CandidateGrid
           layout="rows"
@@ -828,6 +832,7 @@
           !isMember && 'text-destructive-text hover:text-destructive-text'
         )}
         onclick={handleReject}
+        disabled={!canDecide}
         busy={actionLoading}
         data-queue-focus="reject"
       >
@@ -847,7 +852,7 @@
       <Button
         class="text-headline ml-auto h-11 gap-1.5 rounded-full px-5 in-data-tight:min-w-0 in-data-tight:shrink"
         onclick={handleAccept}
-        disabled={acceptBlocked}
+        disabled={acceptBlocked || !canDecide}
         busy={actionLoading}
         data-queue-focus="accept"
       >
@@ -1057,12 +1062,18 @@
             </Popover.Content>
           </Popover.Root>
         </div>
+        {#if !canDecide}
+          <p class="text-muted-foreground text-xs">
+            The demo is read-only, so it cannot save a choice.
+          </p>
+        {/if}
         <!-- The phone's order and words: the destructive action first, the prominent one
              last. -->
         <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
           <Button
             variant="outline"
             onclick={handleReject}
+            disabled={!canDecide}
             busy={actionLoading}
             data-queue-focus="reject"
             class={cn('gap-1.5', !isMember && 'text-destructive-text hover:text-destructive-text')}
@@ -1082,7 +1093,7 @@
           </Button>
           <Button
             onclick={handleAccept}
-            disabled={acceptBlocked}
+            disabled={acceptBlocked || !canDecide}
             busy={actionLoading}
             data-queue-focus="accept"
             class="gap-1.5"

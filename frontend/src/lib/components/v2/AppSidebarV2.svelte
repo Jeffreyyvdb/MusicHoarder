@@ -54,7 +54,7 @@
 
   // Desktop sidebar: consumer-first top navigation, scrollable "Your Library" with mini filters
   // and interleaved recents, and a quiet collapsed-by-default "Server & Pipeline" footer for
-  // admins and the demo account.
+  // admins.
 
   const sidebar = Sidebar.useSidebar();
 
@@ -69,8 +69,8 @@
 
   const canDiscover = $derived(navGroups.some((g) => g.id === 'add'));
   const canChats = $derived(navGroups.some((g) => g.id === 'chats'));
-  const showServerFooter = $derived(admin || demo);
-  const showRequestsLink = $derived(!showServerFooter && canAddFromLink);
+  // canDiscover rather than canAddFromLink: the demo sees a requester's Add pages and can add nothing.
+  const showRequestsLink = $derived(!admin && canDiscover);
 
   const settingsItem = $derived(
     navGroups.flatMap((g) => g.items).find((item) => item.id === 'settings') ?? null
@@ -328,7 +328,7 @@
           density: 'primary'
         })}
 
-        {#if !showServerFooter && (inboxPending > 0 || inboxActive)}
+        {#if !admin && (inboxPending > 0 || inboxActive)}
           {@render navLink({
             href: '/inbox?tab=review',
             active: inboxActive,
@@ -534,10 +534,10 @@
       </nav>
     </ScrollArea>
 
-    <!-- Footer: Collapsed Server & Pipeline control (Admin/Demo) + Storage + Settings -->
-    {#if showServerFooter || showRequestsLink || settingsItem}
+    <!-- Footer: Collapsed Server & Pipeline control (Admin) + Storage + Settings -->
+    {#if admin || showRequestsLink || settingsItem}
       <Sidebar.Footer class="border-sidebar-border gap-1 border-t p-3">
-        {#if showServerFooter}
+        {#if admin}
           <div class="flex flex-col gap-0.5">
             <button
               type="button"

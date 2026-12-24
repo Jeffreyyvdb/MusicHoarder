@@ -209,13 +209,15 @@ describe('the route guard and the nav it is derived from', () => {
     expect(failures, 'allowed routes outside every visible group').toEqual([]);
   });
 
-  it('refuses the demo exactly the hidden items, and nothing a visible item shares a path with', () => {
+  it('gives the demo exactly the pages of a member who may request music, minus the hidden items', () => {
     const demo: NavAudience = { role: 'Demo', isAdmin: false, capabilities: [] };
+    const member: NavAudience = { role: 'Member', isAdmin: false, capabilities: ['DownloadMusic'] };
     const visible = navGroupsFor(demo).flatMap((g) => g.items);
     const visiblePaths = new Set(visible.map((i) => i.href.split('?')[0]));
     for (const item of NAV_GROUPS.flatMap((g) => g.items)) {
       const path = item.href.split('?')[0];
-      const expected = !DEMO_HIDDEN_ITEMS.has(item.id) || visiblePaths.has(path);
+      const expected =
+        allowed(u(path), member) && (!DEMO_HIDDEN_ITEMS.has(item.id) || visiblePaths.has(path));
       expect(allowed(u(path), demo), `demo guard on ${item.id} (${path})`).toBe(expected);
     }
   });

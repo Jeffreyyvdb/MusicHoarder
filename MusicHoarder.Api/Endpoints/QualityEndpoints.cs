@@ -25,29 +25,25 @@ public static class QualityEndpoints
             .WithName("GetQualityOverview")
             .WithSummary("Library-wide AI quality rollup: verdict counts, average score, top issues, AI-flagged count, worst offenders, per-directory breakdown.")
             .WithTags("Quality")
-            .RequireAdmin()
-            .AllowDemoRead();
+            .RequireAdmin();
 
         app.MapGet("/api/quality/directories", GetDirectories)
             .WithName("GetQualityDirectories")
             .WithSummary("Per-directory AI quality rollups.")
             .WithTags("Quality")
-            .RequireAdmin()
-            .AllowDemoRead();
+            .RequireAdmin();
 
         app.MapGet("/api/quality/songs", GetSongs)
             .WithName("ListQualitySongs")
             .WithSummary("Graded songs classified into flagged / silent-failure / verified-clean, by verdict, or wrong-or-questionable (the Inbox's AI-flagged queue), worst first, paged.")
             .WithTags("Quality")
-            .RequireAdmin()
-            .AllowDemoRead();
+            .RequireAdmin();
 
         app.MapGet("/api/quality/songs/{id:int}", GetSongGrade)
             .WithName("GetSongQualityGrade")
             .WithSummary("Latest AI quality grade for one song, plus its grade history count.")
             .WithTags("Quality")
-            .RequireAdmin()
-            .AllowDemoRead();
+            .RequireAdmin();
 
         app.MapPost("/api/quality/songs/{id:int}/grade", GradeSong)
             .WithName("GradeSongQuality")
@@ -95,22 +91,19 @@ public static class QualityEndpoints
             .WithName("ExportSongQuality")
             .WithSummary("Download the full dossier + grade for one song (for feeding to an agent).")
             .WithTags("Quality")
-            .RequireAdmin()
-            .AllowDemoRead();
+            .RequireAdmin();
 
         app.MapGet("/api/quality/export/directory", ExportDirectory)
             .WithName("ExportDirectoryQuality")
             .WithSummary("Download dossiers + grades for every song under a source directory.")
             .WithTags("Quality")
-            .RequireAdmin()
-            .AllowDemoRead();
+            .RequireAdmin();
 
         app.MapGet("/api/quality/export/library", ExportLibrary)
             .WithName("ExportLibraryQuality")
             .WithSummary("Download dossiers + grades for the whole library.")
             .WithTags("Quality")
-            .RequireAdmin()
-            .AllowDemoRead();
+            .RequireAdmin();
 
         return app;
     }
