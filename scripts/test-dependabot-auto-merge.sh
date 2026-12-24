@@ -347,13 +347,14 @@ ALL_GREEN_CHECKS='{
     {"id": 6, "name": "spotiflac", "status": "completed", "conclusion": "success"},
     {"id": 7, "name": "perf", "status": "completed", "conclusion": "success"},
     {"id": 8, "name": "docker-builds-gate", "status": "completed", "conclusion": "success"},
-    {"id": 9, "name": "ci-gate", "status": "completed", "conclusion": "success"},
-    {"id": 10, "name": "conventional-commit", "status": "completed", "conclusion": "success"},
-    {"id": 11, "name": "auto-merge", "status": "in_progress", "conclusion": null}
+    {"id": 9, "name": "semantic-release-dry-run-gate", "status": "completed", "conclusion": "success"},
+    {"id": 10, "name": "ci-gate", "status": "completed", "conclusion": "success"},
+    {"id": 11, "name": "conventional-commit", "status": "completed", "conclusion": "success"},
+    {"id": 12, "name": "auto-merge", "status": "in_progress", "conclusion": null}
   ]
 }'
 
-assert_wait_ci "all-required-green" 0 "All 10 required CI checks passed" "$ALL_GREEN_CHECKS"
+assert_wait_ci "all-required-green" 0 "All 11 required CI checks passed" "$ALL_GREEN_CHECKS"
 
 # Live ruleset drift case: dotnet + frontend passed, but docker-builds-gate & ci-gate are still running.
 assert_wait_ci "ruleset-drift-pending-ci-gate" 2 "Waiting for required CI checks" '{
@@ -379,11 +380,11 @@ assert_wait_ci "non-advisory-codeql-failed" 1 "Non-advisory CI checks failed: An
   "$(jq '.check_runs += [{"id": 20, "name": "Analyze (javascript-typescript)", "status": "completed", "conclusion": "failure"}]' <<< "$ALL_GREEN_CHECKS")"
 
 # Advisory check (invariants / z3-invariants) failed must NOT block merge.
-assert_wait_ci "advisory-invariants-failed-allowed" 0 "All 10 required CI checks passed" \
+assert_wait_ci "advisory-invariants-failed-allowed" 0 "All 11 required CI checks passed" \
   "$(jq '.check_runs += [{"id": 21, "name": "invariants", "status": "completed", "conclusion": "failure"}, {"id": 22, "name": "z3-invariants", "status": "completed", "conclusion": "failure"}]' <<< "$ALL_GREEN_CHECKS")"
 
 # Re-run: older failed ci-gate (id 9) superseded by newer passing ci-gate (id 99).
-assert_wait_ci "rerun-latest-wins" 0 "All 10 required CI checks passed" \
+assert_wait_ci "rerun-latest-wins" 0 "All 11 required CI checks passed" \
   "$(jq '.check_runs |= map(if .name == "ci-gate" then .conclusion = "failure" else . end) | .check_runs += [{"id": 99, "name": "ci-gate", "status": "completed", "conclusion": "success"}]' <<< "$ALL_GREEN_CHECKS")"
 
 # Commit status failure must fail fast.

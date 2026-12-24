@@ -77,6 +77,12 @@ bash "$ROOT/scripts/test-check-workflow-permissions.sh"
 echo "Running workflow cache isolation regression tests..."
 bash "$ROOT/scripts/test-check-workflow-cache-isolation.sh"
 
+echo "Checking ci-gate job lists..."
+bash "$ROOT/scripts/check-ci-gate-lists.sh"
+
+echo "Running ci-gate list regression tests..."
+bash "$ROOT/scripts/test-check-ci-gate-lists.sh"
+
 echo "Running Looping triage validation regression tests..."
 bash "$ROOT/scripts/test-looping-validate-triage.sh"
 
@@ -104,4 +110,4 @@ bash "$ROOT/scripts/test-sync-ruleset-drift-issue.sh"
 echo "Running PR preview GHCR prune regression tests..."
 bash "$ROOT/scripts/test-pr-preview-ghcr-prune.sh"
 
-echo "shellcheck, actionlint, action pinning, Dependabot labels, Dockerfile pinning, workflow concurrency, workflow permissions, cache isolation, triage validation, budget action, looping verdict, looping verify parity, Dependabot auto-merge, ruleset drift, and PR preview GHCR prune checks passed"
+echo "shellcheck, actionlint, action pinning, Dependabot labels, Dockerfile pinning, workflow concurrency, workflow permissions, cache isolation, ci-gate lists, triage validation, budget action, looping verdict, looping verify parity, Dependabot auto-merge, ruleset drift, and PR preview GHCR prune checks passed"

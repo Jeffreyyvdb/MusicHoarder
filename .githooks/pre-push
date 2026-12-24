@@ -43,6 +43,7 @@ check_workflow_permissions=0
 check_workflow_timeouts=0
 check_workflow_concurrency=0
 check_workflow_cache_isolation=0
+check_ci_gate_lists=0
 check_perf=0
 check_mobile=0
 cs_sln=()
@@ -130,6 +131,7 @@ for file in "${changed[@]}"; do
       check_workflow_timeouts=1
       check_workflow_concurrency=1
       check_workflow_cache_isolation=1
+      [[ $file == .github/workflows/ci.yml ]] && check_ci_gate_lists=1
       ;;
     scripts/check-workflow-permissions.sh)
       check_workflow_permissions=1
@@ -143,6 +145,9 @@ for file in "${changed[@]}"; do
     scripts/check-workflow-cache-isolation.sh)
       check_workflow_cache_isolation=1
       ;;
+    scripts/dependabot-wait-for-ci.sh|scripts/check-ci-gate-lists.sh|scripts/test-check-ci-gate-lists.sh)
+      check_ci_gate_lists=1
+      ;;
   esac
 
   if [[ -f $root/$file ]]; then
@@ -155,7 +160,7 @@ for file in "${changed[@]}"; do
   fi
 done
 
-((check_compose_drift || check_action_pinning || check_dockerfile_pinning || check_workflow_permissions || check_workflow_timeouts || check_workflow_concurrency || check_workflow_cache_isolation || check_perf || check_mobile || ${#dotnet_targets[@]} || ${#cs_sln[@]} || ${#cs_perf[@]} || ${#frontend[@]} || frontend_deleted_code || ${#python_files[@]} || check_all_python || ${#shell_scripts[@]} || ${#workflows[@]})) || exit 0
+((check_compose_drift || check_action_pinning || check_dockerfile_pinning || check_workflow_permissions || check_workflow_timeouts || check_workflow_concurrency || check_workflow_cache_isolation || check_ci_gate_lists || check_perf || check_mobile || ${#dotnet_targets[@]} || ${#cs_sln[@]} || ${#cs_perf[@]} || ${#frontend[@]} || frontend_deleted_code || ${#python_files[@]} || check_all_python || ${#shell_scripts[@]} || ${#workflows[@]})) || exit 0
 
 failed=0
 frontend_failed=0
@@ -340,6 +345,10 @@ fi
 
 if ((check_workflow_cache_isolation)); then
   step workflow-cache-isolation bash "$root/scripts/check-workflow-cache-isolation.sh" || true
+fi
+
+if ((check_ci_gate_lists)); then
+  step ci-gate-lists bash "$root/scripts/check-ci-gate-lists.sh" || true
 fi
 
 if ((${#workflows[@]})); then
