@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ListMusic, Plus, Check, Loader2 } from '@lucide/svelte';
+  import { Button } from '#lib/components/ui/button/index.ts';
 
   // Shared playlist cover tile for Discover and Spotify grids: square artwork (8px radius, no
   // card border) with the title and subtitle under it. The tile is a link to the playlist detail
@@ -83,19 +84,20 @@
       <Check class="size-4" strokeWidth={2.75} aria-hidden="true" />
     </span>
   {:else if onAction}
-    <button
-      type="button"
+    <Button
+      variant="ghost"
+      size="icon"
       aria-label={actionAriaLabel}
       title={actionTitle}
-      disabled={isBusy}
+      busy={isBusy}
       onclick={() => onAction?.()}
-      class="focus-ring absolute top-1.5 right-1.5 grid size-8 place-items-center rounded-full bg-black/50 text-white shadow-sm backdrop-blur-md transition-[background-color,transform] duration-150 after:absolute after:-inset-1.5 hover:bg-black/65 active:scale-[0.94] disabled:opacity-60"
+      class="focus-ring absolute top-1.5 right-1.5 grid size-8 place-items-center rounded-full bg-black/50 text-white shadow-sm backdrop-blur-md transition-[background-color,transform] duration-150 after:absolute after:-inset-1.5 hover:bg-black/65 hover:text-white active:scale-[0.94] aria-disabled:opacity-60"
     >
       {#if isBusy}
         <Loader2 class="size-4 animate-spin" aria-hidden="true" />
       {:else}
         <Plus class="size-[18px]" strokeWidth={2.5} aria-hidden="true" />
       {/if}
-    </button>
+    </Button>
   {/if}
 </div>

@@ -332,7 +332,7 @@
         <GroupedList.Row
           label="Revoke link"
           destructive
-          disabled={revoking}
+          busy={revoking}
           onclick={() => (confirmRevoke = true)}
         />
       </GroupedList.Section>

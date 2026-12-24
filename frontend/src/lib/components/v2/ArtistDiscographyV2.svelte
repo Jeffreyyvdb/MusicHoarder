@@ -263,18 +263,18 @@
 
       {#if canDownload && (canAcquire(release) || busy)}
         <!-- The one action a missing release has. At rest on every card: there is no hover on a phone. -->
-        <button
-          type="button"
-          class="bg-primary text-primary-foreground focus-visible:ring-ring absolute right-2 bottom-2 grid size-11 place-items-center rounded-full shadow-[0_4px_14px_rgb(0_0_0/0.3)] transition-transform duration-150 focus-visible:ring-2 focus-visible:outline-hidden active:scale-95 disabled:opacity-80 md:size-10 md:hover:scale-105"
+        <Button
+          size="icon"
+          class="bg-primary text-primary-foreground focus-visible:ring-ring absolute right-2 bottom-2 grid size-11 place-items-center rounded-full shadow-[0_4px_14px_rgb(0_0_0/0.3)] transition-transform duration-150 focus-visible:ring-2 focus-visible:outline-hidden active:scale-95 aria-disabled:opacity-80 md:size-10 md:hover:scale-105"
           aria-label={state === 'partial'
             ? `Get the rest of ${release.title}`
             : `Get ${release.title}`}
           title={state === 'partial' ? 'Get the missing tracks' : 'Get this release'}
-          disabled={busy}
+          {busy}
           onclick={() => void page.acquire([release])}
         >
           {#if busy}<Spinner class="size-5" />{:else}<Download class="size-5" />{/if}
-        </button>
+        </Button>
       {/if}
     </div>
 

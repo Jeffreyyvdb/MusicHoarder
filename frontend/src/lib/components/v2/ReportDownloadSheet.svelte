@@ -122,7 +122,7 @@
             role="radio"
             aria-checked={reason === option.id}
             tabindex={radioTabIndex(index, selectedIndex)}
-            disabled={busy}
+            {busy}
             label={option.label}
             sublabel={option.sublabel}
             onclick={() => (reason = option.id)}
@@ -168,7 +168,7 @@
             role="radio"
             aria-checked={outcome === option.id}
             tabindex={radioTabIndex(index, outcomeIndex)}
-            disabled={busy}
+            {busy}
             label={option.label}
             sublabel={option.sublabel}
             onclick={() => (outcome = option.id)}

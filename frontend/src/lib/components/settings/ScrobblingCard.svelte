@@ -633,7 +633,7 @@
                 placeholder={DEFAULT_LB_URL}
                 bind:value={lbBaseUrl}
                 oninput={() => (lbFeedback = null)}
-                disabled={lbSaving || lbTesting}
+                busy={lbSaving || lbTesting}
               />
             </div>
           {/if}
@@ -651,7 +651,7 @@
                 : 'Paste ListenBrainz user token'}
               bind:value={lbToken}
               oninput={() => (lbFeedback = null)}
-              disabled={lbSaving || lbTesting}
+              busy={lbSaving || lbTesting}
             />
           </div>
         </div>

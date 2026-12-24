@@ -301,10 +301,11 @@
                 <Button
                   variant="bordered"
                   class={cn(
-                    'text-subheadline relative rounded-full px-4 font-semibold after:absolute after:inset-x-0 after:-inset-y-1.5 after:content-[""] disabled:opacity-60 md:text-sm',
+                    'text-subheadline relative rounded-full px-4 font-semibold after:absolute after:inset-x-0 after:-inset-y-1.5 after:content-[""] disabled:opacity-60 aria-disabled:opacity-60 md:text-sm',
                     !following && 'hover:border-foreground'
                   )}
-                  disabled={following || busy.has(artist.id)}
+                  busy={busy.has(artist.id)}
+                  disabled={following}
                   onclick={() => follow(artist)}
                 >
                   <StableLabel

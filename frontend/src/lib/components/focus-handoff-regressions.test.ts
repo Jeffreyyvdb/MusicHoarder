@@ -9,38 +9,16 @@ function readSrc(relativePath: string): string {
   return readFileSync(resolve(SRC, relativePath), 'utf8');
 }
 
-/**
- * Legacy files with pre-existing `<Button disabled={...}>` containing a spinner (`Loader2`/`Spinner`)
- * without `busy={...}`. New files and migrated flows must not be added here — use `Button`'s `busy`
- * prop so async actions keep keyboard focus while in flight.
- */
-const LEGACY_DISABLED_SPINNER_BUTTON_FILES = new Set([
-  'lib/components/chat/ChatShareTargetV2.svelte',
-  'lib/components/chat/ChatThread.svelte',
-  'lib/components/directories/DirectoryTreeRow.svelte',
-  'lib/components/file-browser/AlbumPage.svelte',
-  'lib/components/file-browser/LyricsPanel.svelte',
-  'lib/components/file-browser/now-playing/ManageVideoSheet.svelte',
-  'lib/components/file-browser/now-playing/NowPlayingLyrics.svelte',
-  'lib/components/pipeline/ImportPipelineDrawer.svelte',
-  'lib/components/pipeline/PipelineStageCard.svelte',
-  'lib/components/spotify/PlaylistDetailView.svelte',
-  'lib/components/v2/ArtistActionsV2.svelte',
-  'lib/components/v2/DiscoverV2.svelte',
-  'lib/components/v2/EditTrackSheet.svelte',
-  'lib/components/v2/FollowingV2.svelte',
-  'lib/components/v2/PipelineHomeV2.svelte',
-  'lib/components/v2/PlaybackActionBar.svelte',
-  'lib/components/v2/PlaylistSyncV2.svelte',
-  'lib/components/v2/TrackTimelineV2.svelte',
-  'lib/components/v2/WishlistSourcePickerSheet.svelte',
-  'lib/components/v2/WishlistV2.svelte',
-  'routes/(app)/album-quality/+page.svelte',
-  'routes/(app)/grader-trial/+page.svelte',
-  'routes/(app)/performance/+page.svelte',
-  'routes/(app)/quality/+page.svelte',
-  'routes/(app)/spotify/+page.svelte'
-]);
+const ASYNC_DISABLED_EXPR_RE =
+  /\b(?:busy|isBusy|saving|isSaving|loading|isLoading|submitting|isSubmitting|pending|isPending|running|isRunning|cancelling|isCancelling|removing|isRemoving|deleting|isDeleting|revoking|isRevoking|creating|isCreating|testing|isTesting|updating|isUpdating|probing|acquiring|uploading|reenriching|rescanning|capturing|connecting|isConnecting|adding|isAdding|retrying|regenerating|grading|computing)\b/i;
+
+type AstAttr = {
+  type?: string;
+  name?: string;
+  start?: number;
+  end?: number;
+  value?: unknown;
+};
 
 function astContainsSpinner(node: unknown): boolean {
   if (Array.isArray(node)) return node.some(astContainsSpinner);
@@ -54,45 +32,90 @@ function astContainsSpinner(node: unknown): boolean {
   );
 }
 
-function findDisabledSpinnerButtons(node: unknown, hits: number[] = []): number[] {
+function getAttr(attrs: AstAttr[], name: string): AstAttr | undefined {
+  return attrs.find((a) => a.type === 'Attribute' && a.name === name);
+}
+
+function attrSource(source: string, attr: AstAttr | undefined): string {
+  if (!attr || typeof attr.start !== 'number' || typeof attr.end !== 'number') return '';
+  return source.slice(attr.start, attr.end);
+}
+
+interface Hit {
+  kind: string;
+  start: number;
+}
+
+function findDisabledAsyncControls(node: unknown, source: string, hits: Hit[] = []): Hit[] {
   if (Array.isArray(node)) {
-    for (const child of node) findDisabledSpinnerButtons(child, hits);
+    for (const child of node) findDisabledAsyncControls(child, source, hits);
     return hits;
   }
   if (!node || typeof node !== 'object') return hits;
   const record = node as Record<string, unknown>;
+  const attrs = (record.attributes ?? []) as AstAttr[];
+  const disabledAttr = getAttr(attrs, 'disabled');
+  const hasDisabled = Boolean(disabledAttr);
+  const hasBusy = Boolean(getAttr(attrs, 'busy'));
+  const hasOnclick = Boolean(getAttr(attrs, 'onclick'));
+  const start = typeof record.start === 'number' ? record.start : 0;
+
   if (record.type === 'Component' && (record.name === 'Button' || record.name === 'PublicButton')) {
-    const attrs = (record.attributes ?? []) as Array<{ type?: string; name?: string }>;
-    const hasDisabled = attrs.some((a) => a.type === 'Attribute' && a.name === 'disabled');
-    const hasBusy = attrs.some((a) => a.type === 'Attribute' && a.name === 'busy');
     if (hasDisabled && !hasBusy && astContainsSpinner(record.fragment)) {
-      hits.push(typeof record.start === 'number' ? record.start : 0);
+      hits.push({ kind: String(record.name), start });
     }
+  } else if (record.type === 'RegularElement' && record.name === 'button') {
+    if (hasDisabled && astContainsSpinner(record.fragment)) {
+      hits.push({ kind: '<button>', start });
+    }
+  } else if (record.type === 'Component' && record.name === 'AlertDialog.Action') {
+    if (
+      hasDisabled &&
+      !hasBusy &&
+      (astContainsSpinner(record.fragment) ||
+        ASYNC_DISABLED_EXPR_RE.test(attrSource(source, disabledAttr)))
+    ) {
+      hits.push({ kind: 'AlertDialog.Action', start });
+    }
+  } else if (record.type === 'Component' && record.name === 'GroupedList.Row') {
+    if (hasDisabled && !hasBusy && hasOnclick) {
+      hits.push({ kind: 'GroupedList.Row', start });
+    }
+  } else if (
+    record.type === 'Component' &&
+    record.name === 'Input' &&
+    hasDisabled &&
+    !hasBusy &&
+    ASYNC_DISABLED_EXPR_RE.test(attrSource(source, disabledAttr))
+  ) {
+    hits.push({ kind: 'Input', start });
   }
+
   for (const [key, value] of Object.entries(record)) {
     if (key === 'metadata' || key === 'parent') continue;
-    findDisabledSpinnerButtons(value, hits);
+    findDisabledAsyncControls(value, source, hits);
   }
   return hits;
 }
 
-describe('focus handoff regressions across audited removal and dismissal flows', () => {
-  it('prevents new Button/PublicButton async spinner controls from using native disabled without busy', () => {
+describe('focus handoff regressions across async controls', () => {
+  it('prevents Button, PublicButton, raw <button>, AlertDialog.Action, GroupedList.Row, and async Input controls from using native disabled without busy', () => {
     const unexpected: string[] = [];
     for (const entry of readdirSync(SRC, { recursive: true })) {
       const rel = String(entry).replaceAll('\\', '/');
       if (!rel.endsWith('.svelte')) continue;
       const source = readSrc(rel);
-      if (!source.includes('Button') || !source.includes('disabled')) continue;
+      if (!source.includes('disabled')) continue;
       const ast = parse(source, { modern: true });
-      const hits = findDisabledSpinnerButtons(ast.fragment);
-      if (hits.length > 0 && !LEGACY_DISABLED_SPINNER_BUTTON_FILES.has(rel)) {
-        unexpected.push(`${relative(SRC, resolve(SRC, rel))} (${hits.length})`);
+      const hits = findDisabledAsyncControls(ast.fragment, source);
+      if (hits.length > 0) {
+        const kinds = [...new Set(hits.map((h) => h.kind))].join(', ');
+        unexpected.push(`${relative(SRC, resolve(SRC, rel))} (${hits.length}: ${kinds})`);
       }
     }
     expect(
       unexpected,
-      'Use Button/PublicButton `busy={...}` instead of native `disabled` while an async spinner runs'
+      'Use `busy={...}` instead of native `disabled` while an async action runs so keyboard focus is preserved'
     ).toEqual([]);
   });
 });

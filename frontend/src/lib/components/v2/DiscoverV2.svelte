@@ -436,7 +436,7 @@
               <Button
                 size="pill"
                 class="mt-5 min-w-44 md:h-9 md:min-w-0 md:px-4 md:text-sm"
-                disabled={detailBusy}
+                busy={detailBusy}
                 onclick={() => subscribe(p)}
               >
                 {#if detailBusy}<Loader2 class="animate-spin" />{:else}<Plus />{/if}
@@ -476,7 +476,7 @@
               <GroupedList.Row
                 label="Unsubscribe"
                 destructive
-                disabled={detailBusy}
+                busy={detailBusy}
                 onclick={() => (confirmUnsubscribe = true)}
               />
             </GroupedList.Section>

@@ -1144,8 +1144,7 @@
                   <Button
                     variant="bordered"
                     size="sm"
-                    disabled={acquiring.has(id)}
-                    aria-busy={acquiring.has(id) || undefined}
+                    busy={acquiring.has(id)}
                     onclick={() => onAcquire(id)}
                     class="relative h-7 shrink-0 rounded-full px-3 after:absolute after:-inset-2 after:content-['']"
                     aria-label={acquiring.has(id) ? `Queueing ${row.title}` : `Get ${row.title}`}
@@ -1396,8 +1395,7 @@
                           <Button
                             variant="ghost"
                             size="xs"
-                            disabled={acquiring.has(id)}
-                            aria-busy={acquiring.has(id) || undefined}
+                            busy={acquiring.has(id)}
                             onclick={() => onAcquire(id)}
                             class="text-muted-foreground hover:text-primary -ml-2 h-6"
                             title="Queue this track for download"
@@ -1584,7 +1582,7 @@
           {#if linkStatus === 'error'}
             <GroupedList.Row
               onclick={retryDetail}
-              disabled={loadingDetail}
+              busy={loadingDetail}
               icon={RefreshCw}
               label="Try again"
               sublabel="Check provider matches for this album"
@@ -1626,7 +1624,7 @@
             {#if albumGrade?.graded && albumGrade.verdict}
               <GroupedList.Row
                 onclick={gradeNow}
-                disabled={grading}
+                busy={grading}
                 label="Match: {albumGrade.verdict}{albumGrade.score != null
                   ? ` · ${albumGrade.score}`
                   : ''}"
@@ -1645,7 +1643,7 @@
             {:else}
               <GroupedList.Row
                 onclick={gradeNow}
-                disabled={grading}
+                busy={grading}
                 icon={Sparkles}
                 label={grading ? 'Grading…' : 'Grade match'}
                 sublabel="Ask the AI whether this is the right provider album"

@@ -828,7 +828,7 @@
             oninput={() => (inviteError = null)}
             aria-invalid={invalid}
             aria-describedby={describedBy}
-            disabled={isCreating}
+            busy={isCreating}
           />
         {/snippet}
       </FieldRow>
