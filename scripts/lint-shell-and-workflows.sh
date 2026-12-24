@@ -21,7 +21,6 @@ fi
 
 shell_scripts=(
   scripts/dokploy-preview.sh
-  scripts/test-pr-preview-ghcr-prune.sh
   scripts/check-action-pinning.sh
   scripts/check-aspire-compose-drift.sh
   scripts/check-dependabot-labels.sh
