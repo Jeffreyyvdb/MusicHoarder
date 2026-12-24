@@ -105,7 +105,7 @@ for file in "${changed[@]}"; do
     perf/src/*|perf/tsconfig.json|perf/package.json|perf/bun.lock|perf/.oxfmtrc.json|perf/.oxlintrc.json)
       check_perf=1
       ;;
-    mobile/capacitor.config.ts|mobile/scripts/*|mobile/test/*|mobile/www/*|mobile/tsconfig.json|mobile/package.json|mobile/bun.lock|mobile/.oxfmtrc.json|mobile/.oxlintrc.json)
+    mobile/capacitor.config.ts|mobile/scripts/*|mobile/test/*|mobile/www/*|mobile/tsconfig.json|mobile/package.json|mobile/bun.lock|mobile/.oxfmtrc.json|mobile/.oxlintrc.json|frontend/src/lib/native/*)
       check_mobile=1
       ;;
   esac
