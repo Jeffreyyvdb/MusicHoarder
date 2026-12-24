@@ -297,6 +297,16 @@ jobs:
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
+      # GitHub's default provenance names the commit the workflow ran at, which on a manual re-
+      # publish is the tip of main rather than the tag checked out and built. The predicate names
+      # the built one. The script comes from the workflow's own commit: an older tag has no copy, or
+      # one from before a fix.
+      - name: Describe the build for its attestations
+        if: steps.ship.outputs.version != ''
+        run: |
+          set -euo pipefail
+          git show "$GITHUB_SHA:scripts/build-provenance.sh" | bash -s -- "$RUNNER_TEMP/provenance.json"
+
       - name: Setup JDK
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
@@ -402,12 +412,16 @@ jobs:
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: ${{ steps.apk.outputs.apk }}
+          predicate-type: https://slsa.dev/provenance/v1
+          predicate-path: ${{ runner.temp }}/provenance.json
 
       - name: Attest Android App Bundle build provenance
         if: steps.apk.outputs.aab != ''
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: ${{ steps.apk.outputs.aab }}
+          predicate-type: https://slsa.dev/provenance/v1
+          predicate-path: ${{ runner.temp }}/provenance.json
 
       - name: Upload the APK and checksums as a job artifact
         id: upload_apk
