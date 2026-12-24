@@ -30,10 +30,11 @@
   import { Ellipsis } from '@lucide/svelte';
   import type { ClassValue } from 'svelte/elements';
   import type { LongPressPoint } from '#lib/actions/long-press.ts';
-  import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
+  import LazyOverlay from '#lib/components/LazyOverlay.svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
   import LazyDropdownMenu from '#lib/components/ui/dropdown-menu/LazyDropdownMenu.svelte';
-  import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
+  import { loadDropdownMenuModule } from '#lib/components/ui/dropdown-menu/lazy-dropdown-menu.ts';
+  import { loadRowActionSheet, prefetchViews } from '#lib/lazy-views.ts';
 
   type Props = {
     /** Action groups to render once mounted. Read lazily so idle rows skip building them. */
@@ -101,11 +102,9 @@
     setOpen(true);
   }
 
-  // The sheet closes before its action runs, as an iOS action sheet does, so the sheet or page
-  // the action opens is the only thing on screen.
-  function pick(action: RowAction) {
-    setOpen(false);
-    action.run();
+  /** Fetches whichever of the two this width opens. */
+  function prefetch() {
+    prefetchViews(isCompact() ? loadRowActionSheet : loadDropdownMenuModule);
   }
 </script>
 
@@ -121,6 +120,8 @@
     aria-haspopup={isCompact() ? 'dialog' : 'menu'}
     aria-expanded={open}
     class={cn(RESTING_TRIGGER, triggerClass)}
+    onpointerenter={prefetch}
+    onfocus={prefetch}
     onclick={(e) => {
       // The row behind this button plays or opens the song on click; the menu must not.
       e.stopPropagation();
@@ -210,43 +211,17 @@
 {/if}
 
 {#if mounted && isCompact()}
-  <!-- showClose off: Cancel is the way out, at the bottom where the thumb is (see ActionSheet). -->
-  <BottomSheet.Root
-    bind:open={() => open, setOpen}
-    {nested}
-    showClose={false}
-    class={sheetClass}
-    title={sheetTitle}
-    description={sheetDescription}
-    {onCloseAutoFocus}
-  >
-    <div class={cn('flex flex-col', nested ? 'gap-3' : 'gap-4')}>
-      {#each groups as group, i (i)}
-        <GroupedList.Section>
-          {#each group as action (action.label)}
-            <GroupedList.Row
-              label={action.label}
-              destructive={action.destructive}
-              onclick={() => pick(action)}
-            >
-              {#snippet trailing()}
-                <action.icon
-                  aria-hidden="true"
-                  class={cn(
-                    'size-5',
-                    action.destructive ? 'text-destructive-text' : 'text-muted-foreground'
-                  )}
-                />
-              {/snippet}
-            </GroupedList.Row>
-          {/each}
-        </GroupedList.Section>
-      {/each}
-      <GroupedList.Section>
-        <GroupedList.Row onclick={() => setOpen(false)}>
-          <span class="text-body text-primary text-center font-semibold">Cancel</span>
-        </GroupedList.Row>
-      </GroupedList.Section>
-    </div>
-  </BottomSheet.Root>
+  <LazyOverlay active={open} load={loadRowActionSheet} onError={() => setOpen(false)}>
+    {#snippet children(RowActionSheet)}
+      <RowActionSheet
+        bind:open={() => open, setOpen}
+        {groups}
+        {nested}
+        class={sheetClass}
+        title={sheetTitle}
+        description={sheetDescription}
+        {onCloseAutoFocus}
+      />
+    {/snippet}
+  </LazyOverlay>
 {/if}

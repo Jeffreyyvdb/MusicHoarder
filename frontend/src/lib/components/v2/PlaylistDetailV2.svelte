@@ -37,12 +37,8 @@
   import { longpress, type LongPressPoint } from '#lib/actions/long-press.ts';
   import { swipeRow } from '#lib/actions/swipe-row.ts';
   import { ADD_TO_QUEUE_ICON, queueSong } from '#lib/queue/queue-actions.ts';
-  import {
-    rowCoverFallbackForSong,
-    rowCoverUrlForSong,
-    toPlayerSong,
-    type ApiSong
-  } from '#lib/api-client.ts';
+  import { rowCoverFallbackForSong, rowCoverUrlForSong, type ApiSong } from '#lib/api/songs.ts';
+  import { toPlayerSong } from '#lib/media-urls.ts';
   import { formatDuration, formatTotalDuration } from '#lib/formatters.ts';
   import { activeMenuContainer, captureListRemovalHandoff } from '#lib/focus-handoff.ts';
   import { createDragReorder } from '#lib/hooks/drag-reorder.svelte.ts';

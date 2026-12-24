@@ -1,12 +1,12 @@
 <script lang="ts">
   import { page } from '$app/state';
-  import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
   import { isAdmin } from '#lib/auth/capabilities.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { canSetServer } from '#lib/native/shell.ts';
   import { inboxBadgeCount } from '#lib/stores/nav-badges.svelte.ts';
   import { pipelineOverlay } from '#lib/stores/pipeline-overlay.svelte.ts';
   import { storageUsage } from '#lib/stores/storage-usage.svelte.ts';
+  import { loadAccountPanel, loadAccountSheet, prefetchOnIntent } from '#lib/lazy-views.ts';
   import { cn } from '#lib/utils.ts';
   import LazyOverlay from '#lib/components/LazyOverlay.svelte';
   import { avatar } from '#lib/components/v2/AccountAvatar.svelte';
@@ -80,7 +80,7 @@
   <LazyOverlay
     active={open}
     keepMounted={true}
-    load={() => import('#lib/components/v2/AccountPanel.svelte')}
+    load={loadAccountPanel}
     onError={() => (open = false)}
   >
     {#snippet children(AccountPanelView)}
@@ -114,6 +114,7 @@
       aria-haspopup="dialog"
       aria-expanded={open}
       onclick={() => (open = true)}
+      {...prefetchOnIntent(loadAccountSheet, loadAccountPanel)}
       class={cn(
         'mh-glass mh-chrome relative grid size-11 shrink-0 place-items-center rounded-full focus-visible:outline-hidden',
         'focus-visible:ring-ring transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] focus-visible:ring-2 active:scale-[0.94]',
@@ -135,12 +136,13 @@
         ></span>
       {/if}
     </button>
-    <BottomSheet.Root bind:open title="Account" {onCloseAutoFocus}>
-      {#snippet trailing()}
-        <BottomSheet.Action prominent onclick={() => (open = false)}>Done</BottomSheet.Action>
+    <LazyOverlay active={open} load={loadAccountSheet} onError={() => (open = false)}>
+      {#snippet children(AccountSheet)}
+        <AccountSheet bind:open {onCloseAutoFocus}>
+          {@render accountPanel('sheet')}
+        </AccountSheet>
       {/snippet}
-      {@render accountPanel('sheet')}
-    </BottomSheet.Root>
+    </LazyOverlay>
   {:else}
     <LazyOverlay
       active={!isMobile.current}

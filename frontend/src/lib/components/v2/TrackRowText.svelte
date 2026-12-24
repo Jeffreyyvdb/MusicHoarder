@@ -5,7 +5,7 @@
   import { Badge } from '#lib/components/ui/badge/index.ts';
   import DownloadStateBadge from '#lib/components/v2/DownloadStateBadge.svelte';
   import SharedByBadge from '#lib/components/v2/SharedByBadge.svelte';
-  import { mapEnrichmentStatus, type ApiSong } from '#lib/api-client.ts';
+  import { mapEnrichmentStatus, type ApiSong } from '#lib/api/songs.ts';
   import { artistOf, titleOf } from '#lib/track-list-view.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { cn } from '#lib/utils.ts';

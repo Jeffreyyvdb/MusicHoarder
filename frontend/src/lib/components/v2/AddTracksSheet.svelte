@@ -8,12 +8,8 @@
   import { SearchField } from '#lib/components/ui/search-field/index.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import TrackRowText from '#lib/components/v2/TrackRowText.svelte';
-  import {
-    rowCoverFallbackForSong,
-    rowCoverUrlForSong,
-    type ApiSong,
-    type LibraryPlaylist
-  } from '#lib/api-client.ts';
+  import type { LibraryPlaylist } from '#lib/api/playlists.ts';
+  import { rowCoverFallbackForSong, rowCoverUrlForSong, type ApiSong } from '#lib/api/songs.ts';
   import { formatDuration } from '#lib/formatters.ts';
   import { captureBannerDismissHandoff } from '#lib/focus-handoff.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';

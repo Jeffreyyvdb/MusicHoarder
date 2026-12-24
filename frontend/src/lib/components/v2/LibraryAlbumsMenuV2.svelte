@@ -3,7 +3,7 @@
   import { Button } from '#lib/components/ui/button/index.ts';
   import LazyDropdownMenu from '#lib/components/ui/dropdown-menu/LazyDropdownMenu.svelte';
   import UnreleasedFilterMenuItem from '#lib/components/v2/UnreleasedFilterMenuItem.svelte';
-  import { ALBUM_SORT_OPTIONS, isAlbumSortKey, type AlbumSortKey } from '#lib/api-client.ts';
+  import { ALBUM_SORT_OPTIONS, isAlbumSortKey, type AlbumSortKey } from '#lib/api/album-order.ts';
 
   type Props = {
     albumSort: AlbumSortKey;

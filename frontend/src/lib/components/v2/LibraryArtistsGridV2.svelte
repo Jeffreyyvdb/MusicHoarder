@@ -6,7 +6,8 @@
   import LibraryArtistsSkeletonV2 from '#lib/components/v2/LibraryArtistsSkeletonV2.svelte';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { cn } from '#lib/utils.ts';
-  import { getArtistImageUrl, type ArtistPortrait, type GroupSummary } from '#lib/api-client.ts';
+  import { getArtistImageUrl, type ArtistPortrait } from '#lib/api/artist-images.ts';
+  import type { GroupSummary } from '#lib/api/songs.ts';
   import { watchNearViewport } from '#lib/viewport-fill.ts';
   import { createViewportBuildState } from '#lib/viewport-fill.svelte.ts';
   import {

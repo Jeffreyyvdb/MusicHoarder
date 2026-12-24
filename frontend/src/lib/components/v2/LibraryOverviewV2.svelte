@@ -27,16 +27,15 @@
   import TrackRowText from '#lib/components/v2/TrackRowText.svelte';
   import { longpress, type LongPressPoint } from '#lib/actions/long-press.ts';
   import { verticalWheel } from '#lib/actions/vertical-wheel.ts';
+  import { topAlbumsByRecency, topKSeededOrder } from '#lib/api/album-order.ts';
   import {
     isLocalFile,
     rowCoverFallbackForSong,
     rowCoverUrlForSong,
-    toPlayerSong,
-    topAlbumsByRecency,
-    topKSeededOrder,
     type ApiSong,
     type GroupSummary
-  } from '#lib/api-client.ts';
+  } from '#lib/api/songs.ts';
+  import { toPlayerSong } from '#lib/media-urls.ts';
   import { isAdmin } from '#lib/auth/capabilities.ts';
   import { formatCount } from '#lib/formatters.ts';
   import { albumHref } from '#lib/library/last-played.ts';

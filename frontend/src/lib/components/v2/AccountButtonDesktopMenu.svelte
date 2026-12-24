@@ -2,6 +2,7 @@
   import type { Snippet } from 'svelte';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import { avatar } from '#lib/components/v2/AccountAvatar.svelte';
+  import { loadAccountPanel, prefetchOnIntent } from '#lib/lazy-views.ts';
   import { cn } from '#lib/utils.ts';
 
   type Props = {
@@ -30,6 +31,7 @@
 <DropdownMenu.Root bind:open>
   <DropdownMenu.Trigger
     bind:ref={triggerEl}
+    {...prefetchOnIntent(loadAccountPanel)}
     aria-label={label}
     class={cn(
       'grid size-8 shrink-0 place-items-center rounded-full focus-visible:outline-hidden',
