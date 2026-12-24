@@ -9,6 +9,8 @@
   import { loadAccountPanel, loadAccountSheet, prefetchOnIntent } from '#lib/lazy-views.ts';
   import { cn } from '#lib/utils.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
+  import { glassSurface } from '#lib/glass/glass.svelte.ts';
+  import { chromeGlass } from '#lib/glass/surfaces.ts';
   import LazyOverlay from '#lib/components/LazyOverlay.svelte';
   import { avatar } from '#lib/components/v2/AccountAvatar.svelte';
 
@@ -121,6 +123,7 @@
         'focus-visible:ring-ring transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] focus-visible:ring-2 active:scale-[0.94]',
         className
       )}
+      {@attach glassSurface(chromeGlass)}
     >
       {@render avatar(name, user.email, 'size-8 text-nav')}
       {#if running}
