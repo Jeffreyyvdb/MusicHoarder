@@ -1338,7 +1338,10 @@
   background: var(--rk-divider);
   box-shadow: 1px 0 0 var(--rk-divider-light);
 }
-:root[data-mh-skin='hardware'] [data-mh-np='keys'] [data-mh-rocker] > button[aria-pressed='true'] {
+:root[data-mh-skin='hardware']
+  [data-mh-np='keys']
+  [data-mh-rocker]
+  > button:is([aria-pressed='true'], [data-active]) {
   color: var(--np-liked);
 }
 :root[data-mh-skin='hardware'] [data-mh-np='keys'] [data-mh-rocker] > button > svg {

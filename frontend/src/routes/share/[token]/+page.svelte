@@ -44,6 +44,7 @@
   import { canTogglePlaybackWithSpace } from '#lib/keyboard.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { themeSurface } from '#lib/stores/theme-surface.svelte.ts';
+  import { offersChats } from '#lib/native/ios-limits.ts';
   import { trackUmamiEvent } from '#lib/analytics/umami.ts';
   import type { SharePlaybackBridge } from '#lib/share-playback-bridge.ts';
   import {
@@ -138,7 +139,7 @@
     // Signed in to this MusicHoarder? The open just put this in your chat with whoever shared it;
     // say so, with the way there. An anonymous visitor's check is a quiet 401.
     void reportShareVisit(token, externalReferrer(document.referrer, location.origin))
-      .then(() => fetchChatShareContext(token))
+      .then(() => (offersChats() ? fetchChatShareContext(token) : null))
       .then((context) => {
         if (data.token === token) chatContext = context;
       });

@@ -32,6 +32,7 @@
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { artistOf, titleOf } from '#lib/track-list-view.svelte.ts';
   import { queueSong } from '#lib/queue/queue-actions.ts';
+  import { offersMusicSources } from '#lib/native/ios-limits.ts';
 
   // The one action set for a song wherever it is listed — Tracks rows, album tracklists, the
   // Overview's favourites, an artist's songs — behind a visible ⋯ button and, on the row, a
@@ -85,7 +86,7 @@
   const canShare = $derived(admin);
   // Only a download can be reported and removed: a file from the owner's own music folder is never
   // deleted by MusicHoarder, so the server would refuse it.
-  const canReport = $derived(admin && song.originKind === 'Downloaded');
+  const canReport = $derived(admin && offersMusicSources() && song.originKind === 'Downloaded');
 
   const title = $derived(titleOf(song));
   const isLiked = $derived(Boolean(songsStore.likedAtOf(song)));
@@ -160,23 +161,23 @@
 
   // Read only once the menu or sheet is open, so a row that is never opened never builds it.
   const groups = $derived.by((): RowAction[][] => {
+    const online = offlineStore.canMutate;
     const playback: RowAction[] = [
       { label: 'Play', icon: Play, run: onplay },
       { label: 'Play next', icon: ListStart, run: () => queueSong(song, 'next') },
       { label: 'Add to queue', icon: ListEnd, run: () => queueSong(song, 'last') }
     ];
-    const library: RowAction[] = [
-      isLiked
-        ? { label: 'Remove from favourites', icon: HeartOff, run: toggleLike }
-        : { label: 'Add to favourites', icon: Heart, run: toggleLike },
-      { label: 'Add to playlist…', icon: ListPlus, run: openAddToPlaylist }
-    ];
+    const library: RowAction[] = [];
+    if (online) {
+      library.push(
+        isLiked
+          ? { label: 'Remove from favourites', icon: HeartOff, run: toggleLike }
+          : { label: 'Add to favourites', icon: Heart, run: toggleLike },
+        { label: 'Add to playlist…', icon: ListPlus, run: openAddToPlaylist }
+      );
+    }
     const download = downloadsStore.available ? downloadsStore.stateOf(song.id) : null;
-    if (
-      downloadsStore.available &&
-      !offlineStore.active &&
-      (download === null || download === 'failed')
-    ) {
+    if (downloadsStore.available && online && (download === null || download === 'failed')) {
       library.push({
         label: download ? 'Try download again' : 'Download',
         icon: ArrowDownToLine,
@@ -191,14 +192,14 @@
       library.push({ label: 'Go to artist', icon: Mic2, run: () => void goto(artistHref) });
     }
     const about: RowAction[] = [{ label: 'Song info', icon: Info, run: songInfo }];
-    if (canShare) {
+    if (online && canShare) {
       about.push({
         label: 'Share…',
         icon: Share,
         run: () => shareSheet.show(shareSongTarget(song))
       });
     }
-    if (onremove) {
+    if (online && onremove) {
       about.push({
         label: 'Remove from playlist',
         icon: ListMinus,
@@ -214,7 +215,7 @@
         destructive: true
       });
     }
-    if (canReport) {
+    if (online && canReport) {
       about.push({
         label: 'Report wrong download…',
         icon: Flag,

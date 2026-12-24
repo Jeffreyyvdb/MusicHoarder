@@ -23,8 +23,10 @@ shell_scripts=(
   scripts/dokploy-preview.sh
   scripts/check-action-pinning.sh
   scripts/check-aspire-compose-drift.sh
+  scripts/check-dependabot-labels.sh
   scripts/check-dockerfile-pinning.sh
   scripts/test-budget-action.sh
+  scripts/test-check-dependabot-labels.sh
   scripts/test-check-dockerfile-pinning.sh
   scripts/check-workflow-cache-isolation.sh
   scripts/test-check-workflow-cache-isolation.sh
@@ -33,16 +35,24 @@ shell_scripts=(
   scripts/check-workflow-permissions.sh
   scripts/test-check-workflow-permissions.sh
   scripts/check-workflow-timeouts.sh
+  scripts/dependabot-auto-merge-policy.sh
+  scripts/dependabot-wait-for-ci.sh
+  scripts/test-dependabot-auto-merge.sh
   scripts/install-git-hooks.sh
   scripts/lint-shell-and-workflows.sh
   scripts/looping-apply-verification.sh
   scripts/test-looping-apply-verification.sh
   scripts/looping-validate-triage.sh
   scripts/test-looping-validate-triage.sh
+  scripts/sync-labels.sh
   scripts/sync-main-ruleset.sh
+  scripts/test-sync-main-ruleset.sh
+  scripts/sync-ruleset-drift-issue.sh
+  scripts/test-sync-ruleset-drift-issue.sh
   .githooks/commit-msg
   .githooks/pre-push
   frontend/scripts/ci-checks.sh
+  frontend/scripts/verify-semantic-release.sh
   docker/api-entrypoint.sh
   invariants/player/run-deep.sh
 )
@@ -55,6 +65,12 @@ echo "Running actionlint on .github/workflows/..."
 
 echo "Checking GitHub Actions commit SHA pinning..."
 bash "$ROOT/scripts/check-action-pinning.sh"
+
+echo "Checking Dependabot labels manifest..."
+bash "$ROOT/scripts/check-dependabot-labels.sh"
+
+echo "Running Dependabot labels regression tests..."
+bash "$ROOT/scripts/test-check-dependabot-labels.sh"
 
 echo "Checking Dockerfile image digest pinning..."
 bash "$ROOT/scripts/check-dockerfile-pinning.sh"
@@ -80,4 +96,13 @@ bash "$ROOT/scripts/test-budget-action.sh"
 echo "Running looping verification verdict regression tests..."
 bash "$ROOT/scripts/test-looping-apply-verification.sh"
 
-echo "shellcheck, actionlint, action pinning, Dockerfile pinning, workflow concurrency, workflow permissions, cache isolation, triage validation, budget action, and looping verdict checks passed"
+echo "Running Dependabot auto-merge regression tests..."
+bash "$ROOT/scripts/test-dependabot-auto-merge.sh"
+
+echo "Running main ruleset sync regression tests..."
+bash "$ROOT/scripts/test-sync-main-ruleset.sh"
+
+echo "Running ruleset drift issue regression tests..."
+bash "$ROOT/scripts/test-sync-ruleset-drift-issue.sh"
+
+echo "shellcheck, actionlint, action pinning, Dependabot labels, Dockerfile pinning, workflow concurrency, workflow permissions, cache isolation, triage validation, budget action, looping verdict, Dependabot auto-merge, and ruleset drift checks passed"

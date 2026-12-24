@@ -1,5 +1,6 @@
 <script lang="ts">
   import {
+    Heart,
     Info,
     ListMusic,
     Loader2,
@@ -56,12 +57,14 @@
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import { shuffleScopes } from '#lib/shuffle-prefs.ts';
   import { playbackSync } from '#lib/stores/playback-sync.svelte.ts';
+  import { offlineStore } from '#lib/stores/offline.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { featuresStore } from '#lib/stores/features.svelte.ts';
   import type { DetailMode as RequestedDetailMode } from '#lib/stores/song-detail.svelte.ts';
   import { isAdmin } from '#lib/auth/capabilities.ts';
   import { cn } from '#lib/utils.ts';
   import { DYNAMIC_TYPE_CHANGE, dynamicTypeScale } from '#lib/dynamic-type.ts';
+  import { offersMusicSources } from '#lib/native/ios-limits.ts';
 
   /**
    * Now Playing's content. One fixed frame whose MIDDLE swaps between modes — `player` (the art
@@ -151,24 +154,27 @@
   type DetailMode = RequestedDetailMode | 'lyrics-video' | 'artwork';
   let mode = $state<DetailMode>('player');
 
+  const online = $derived(offlineStore.canMutate);
   const lyrics = $derived(
     lyricsAvailability({
       hasLyrics: viewerDoc.hasAny,
-      busy: ai.enhanceBusy,
+      busy: online && ai.enhanceBusy,
       instrumental: ai.confirmedInstrumental,
-      canRecheck: isOwner,
-      canEnhance: ai.canEnhance
+      canRecheck: online && isOwner,
+      canEnhance: online && ai.canEnhance
     })
   );
   const videoState = $derived(
     videoAvailability({
       playable: video.playable,
       settled: video.settled && video.songId === song.id,
-      canManage: isOwner
+      canManage: online && isOwner && offersMusicSources()
     })
   );
   // The reason a toggle is disabled, for its tooltip and accessible name.
-  const lyricsWhy = $derived(ai.isInstrumental ? 'instrumental' : 'none for this song');
+  const lyricsWhy = $derived(
+    !online ? 'unavailable offline' : ai.isInstrumental ? 'instrumental' : 'none for this song'
+  );
   // The panel mounts on each open, so it starts on the artwork. A request that names a mode (a row
   // menu's "Song info") switches to it. One that names none is the host following playback to the
   // next song: the view the listener picked stays, except Lyrics for a song that has none — decided
@@ -270,7 +276,14 @@
     const press = mediaPress(lyrics, content === 'lyrics' || content === 'lyrics-video');
     if (press === 'toggle') toggleMode('lyrics');
     else if (press === 'offer') lyricsOfferOpen = true;
-    else toast(ai.isInstrumental ? 'This song is instrumental' : 'No lyrics for this song');
+    else
+      toast(
+        !online
+          ? 'Lyrics unavailable offline'
+          : ai.isInstrumental
+            ? 'This song is instrumental'
+            : 'No lyrics for this song'
+      );
   }
 
   function pressVideo() {
@@ -279,9 +292,11 @@
     else if (press === 'offer') videoOfferOpen = true;
     else
       toast(
-        video.settled && video.songId === song.id
-          ? 'No music video for this song'
-          : 'Still checking for a music video'
+        !online
+          ? 'Video unavailable offline'
+          : video.settled && video.songId === song.id
+            ? 'No music video for this song'
+            : 'Still checking for a music video'
       );
   }
 
@@ -525,6 +540,9 @@
 {#snippet heart(size: 'lg' | 'md')}
   <FavouriteButton
     liked={isLiked}
+    disabled={!online}
+    title={online ? undefined : 'Requires connection'}
+    aria-label={online ? undefined : 'Favourite — Requires connection'}
     onclick={toggleLike}
     class="focus-visible:ring-ring relative z-10 size-11 shrink-0 rounded-full hover:bg-transparent focus-visible:ring-2 active:scale-90"
     iconClass={cn(
@@ -554,7 +572,7 @@
     onEnhance={() => (aiConfirmOpen = true)}
     onManageVideo={() => (manageVideoOpen = true)}
     onAddToPlaylist={() => onAddToPlaylist?.()}
-    onReport={onReport ? () => onReport() : undefined}
+    onReport={onReport && offersMusicSources() ? () => onReport() : undefined}
     onHidePlayer={hidePlayer}
     class="focus-visible:ring-ring relative z-10 focus-visible:ring-2"
   />
@@ -590,6 +608,12 @@
     </div>
     {#if withHeart}{@render heart('lg')}{/if}
   </div>
+  {#if !online}
+    <p class="text-caption-1 text-muted-foreground mt-1 flex items-center gap-1.5">
+      <Heart class="size-3.5 shrink-0" aria-hidden="true" />
+      <span>Favourites require a connection</span>
+    </p>
+  {/if}
   {#if song.sharedByUserId}
     <div class="mt-2 flex flex-wrap items-center gap-2">
       <SharedByBadge {song} />
@@ -656,7 +680,7 @@
       mediaToggle
       wide={wide.current}
       availability={videoState}
-      why="none for this song"
+      why={online ? 'none for this song' : 'unavailable offline'}
       onclick={pressVideo}
     />
     <NowPlayingModeButton
@@ -963,7 +987,7 @@
   </LazyOverlay>
 {/if}
 
-{#if ai.canEnhance}
+{#if online && ai.canEnhance}
   <ActionSheet
     bind:open={aiConfirmOpen}
     title={`${ai.enhanceLabel}?`}
@@ -972,7 +996,7 @@
   />
 {/if}
 
-{#if isOwner}
+{#if online && isOwner}
   <ActionSheet
     bind:open={lyricsOfferOpen}
     title="No lyrics for this song"
@@ -981,7 +1005,7 @@
   />
   <ActionSheet bind:open={videoOfferOpen} title={videoOfferTitle} actions={videoOfferActions} />
   <LazyOverlay
-    active={isOwner && manageVideoOpen}
+    active={online && isOwner && manageVideoOpen}
     load={() => import('#lib/components/file-browser/now-playing/ManageVideoSheet.svelte')}
     keepMounted={true}
     onError={() => (manageVideoOpen = false)}

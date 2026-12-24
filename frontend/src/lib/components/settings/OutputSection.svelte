@@ -24,6 +24,7 @@
     type PurgeSnapshot
   } from '#lib/api-client.ts';
   import { Loader2 } from '@lucide/svelte';
+  import { offersMusicSources } from '#lib/native/ios-limits.ts';
 
   type Props = {
     admin: boolean;
@@ -233,7 +234,7 @@
   </GroupedList.Section>
 
   <!-- An API too old to report the setting would ignore the switch, so it is not offered there. -->
-  {#if admin && settingsState.settings?.downloads.autoDownloadMusicVideos !== undefined}
+  {#if admin && offersMusicSources() && settingsState.settings?.downloads.autoDownloadMusicVideos !== undefined}
     {#snippet musicVideosFooter()}
       <div class="flex flex-col gap-2">
         {#if videoAutoError}
@@ -261,7 +262,9 @@
     </GroupedList.Section>
   {/if}
 
-  <MusicVideoAuditCard {admin} />
+  {#if offersMusicSources()}
+    <MusicVideoAuditCard {admin} />
+  {/if}
 
   <!-- Danger zone (real purge actions). Here rather than under Account: both delete what the
        pipeline built — enrichment state and the destination copies — not anything personal. -->

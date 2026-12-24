@@ -158,7 +158,7 @@ public class PushDeviceEndpointsTests
         Assert.Equal(2, outcome.Body!.Value.GetProperty("delivered").GetInt32());
         var sent = Assert.Single(apns.Sent);
         Assert.Equal(TestPush.Token('a'), sent.Token);
-        Assert.Equal(("test", "/chats"), (sent.Notification.Type, sent.Notification.Url));
+        Assert.Equal(("test", "/overview"), (sent.Notification.Type, sent.Notification.Url));
     }
 
     [Fact]

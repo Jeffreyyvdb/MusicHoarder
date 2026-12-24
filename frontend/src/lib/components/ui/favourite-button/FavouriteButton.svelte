@@ -18,10 +18,12 @@
     size?: ButtonSize;
     class?: ClassValue;
     /**
-     * Sighted hover tooltip. `aria-label` stays static ("Favourite") so screen readers announce a
-     * consistent name paired with `aria-pressed` instead of an inverted action.
+     * Sighted hover tooltip. `aria-label` stays static ("Favourite") by default so screen readers
+     * announce a consistent name paired with `aria-pressed` instead of an inverted action; callers
+     * may pass an override when disabled offline to explain the unavailable state.
      */
     title?: string;
+    'aria-label'?: string;
     onclick?: ButtonProps['onclick'];
   } & Omit<
     ButtonProps,
@@ -43,6 +45,7 @@
     size = 'icon',
     class: className,
     title,
+    'aria-label': ariaLabel,
     onclick,
     ...restProps
   }: Props = $props();
@@ -50,10 +53,11 @@
   const resolvedTitle = $derived(title ?? (liked ? 'Remove from favourites' : 'Add to favourites'));
 </script>
 
+<!-- oxlint-disable-next-line local/no-dynamic-aria-label-with-pressed -- an override only appends why the button is unavailable offline -->
 <Button
   {variant}
   {size}
-  aria-label="Favourite"
+  aria-label={ariaLabel ?? 'Favourite'}
   aria-pressed={liked}
   title={resolvedTitle}
   class={className}

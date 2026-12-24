@@ -114,7 +114,7 @@ export const contactPage: ProsePage = {
             {
               label: 'Delete your account or data',
               href: '/delete-account',
-              note: 'private, by email — no public issue needed'
+              note: 'in your account settings or by email — no public issue needed'
             },
             {
               label: 'Contribute a change',
@@ -169,7 +169,7 @@ export const privacyPage: ProsePage = {
   title: 'Privacy at MusicHoarder',
   description:
     'What musichoarder.app collects (privacy-friendly self-hosted analytics and a session cookie) and what a self-hosted MusicHoarder instance does with your music, metadata and credentials.',
-  updated: '2026-11-14',
+  updated: '2026-12-23',
   sections: [
     {
       heading: 'The short version',
@@ -207,13 +207,15 @@ export const privacyPage: ProsePage = {
       blocks: [
         {
           kind: 'paragraph',
-          text: 'The MusicHoarder app is the same web app in a native frame: it loads the pages of whichever MusicHoarder server you connect it to, and has no pages or data of its own. It ships with no server built in, and the address you enter is stored on your phone and in its own backups, nowhere else. Because it shows that server’s pages, everything described above for the website (analytics, the session cookie, email for sign-in links) applies inside the app as well, and for a self-hosted server whatever that server does. The app itself adds nothing on top:'
+          text: 'The MusicHoarder app is the same web app in a native frame: it loads the pages of whichever MusicHoarder server you connect it to. It ships with no server built in, and the address you enter is stored on your phone and in its own backups, nowhere else. Because it shows that server’s pages, everything described above for the website (analytics, the session cookie, email for sign-in links) applies inside the app as well, and for a self-hosted server whatever that server does. The app itself adds only this:'
         },
         {
           kind: 'list',
           items: [
             'No tracking, analytics, crash-reporting or advertising SDK of its own.',
             'Music plays through the phone’s own media player, which shows what is playing on the lock screen and in the notification. Audio streams straight from your server and goes nowhere else.',
+            'Kept on the phone: on an iPhone, the songs you choose to keep for offline listening, and what the Home Screen widgets show (the last track, recently played albums and their covers). None of it is sent anywhere, and signing out removes it.',
+            'Notifications, on an iPhone only and only if you turn them on: Apple gives the app a device token, which your server stores with your account and uses to send notifications through Apple. It is deleted when you turn notifications off or sign out.',
             'Permissions: internet access, plus what Android needs to keep music playing in the background (a media-playback foreground service and a wake lock). No location, contacts, microphone or file access.',
             'Signing in with an email link hands a one-time token to the app through a musichoarder:// link; it is used only to sign you in.'
           ]
@@ -282,7 +284,7 @@ export const deleteAccountPage: ProsePage = {
   title: 'Delete your MusicHoarder account',
   description:
     'How to ask for your MusicHoarder account, or some of its data, to be deleted: what to send, what is removed, what is kept, and how long it takes.',
-  updated: '2026-11-14',
+  updated: '2026-12-23',
   sections: [
     {
       heading: 'How to ask',
@@ -294,8 +296,8 @@ export const deleteAccountPage: ProsePage = {
         {
           kind: 'list',
           items: [
-            `By email: write to ${DELETION_EMAIL} from the address you sign in with, and say "Delete my MusicHoarder account". If you cannot write from that address, name it in the message; you will be asked to confirm from it before anything is deleted.`,
-            'In the app: signed-in members can send the request to the administrator in Chats. The request is then already tied to your account.'
+            'In the app or on the website: sign in, open Settings, then Account, and choose "Delete account" at the bottom. You can take the request back there until the account is deleted.',
+            `By email: write to ${DELETION_EMAIL} from the address you sign in with, and say "Delete my MusicHoarder account". If you cannot write from that address, name it in the message; you will be asked to confirm from it before anything is deleted.`
           ]
         },
         {
@@ -310,7 +312,7 @@ export const deleteAccountPage: ProsePage = {
         },
         {
           kind: 'paragraph',
-          text: 'You get a reply when the request has been received, and another when it is done. Requests are completed within 30 days. A deletion cannot be undone.'
+          text: 'Settings shows that a request made there has been received; an emailed one gets a reply. You get an email when the deletion is done. Requests are completed within 30 days. A deletion cannot be undone.'
         }
       ]
     },
@@ -319,7 +321,7 @@ export const deleteAccountPage: ProsePage = {
       blocks: [
         {
           kind: 'paragraph',
-          text: 'You can also ask for part of your data to be deleted and keep the account — for example your chat messages, your play history, or your likes. Ask the same way, and say which data you mean. These requests are also completed within 30 days.'
+          text: 'You can also ask for part of your data to be deleted and keep the account — for example your chat messages, your play history, or your likes. Ask by email, and say which data you mean. These requests are also completed within 30 days.'
         }
       ]
     },
@@ -337,7 +339,7 @@ export const deleteAccountPage: ProsePage = {
             'Your sessions, sign-in links and passkeys, so every device you were signed in on is signed out.',
             'The chat messages you sent, and your place in each conversation.',
             'Your likes, play counts, play history, the songs you skipped and other listening state.',
-            'The playlists you created, and your playback-sync state (the queue and position shared between your devices).',
+            'The songs in your own library, the playlists you created, and your playback-sync state (the queue and position shared between your devices).',
             'Notification subscriptions for your devices.',
             'Share links you created, with their visit counts.',
             'Invites tied to your email address, and any access to a library that was shared with you.'
@@ -351,6 +353,7 @@ export const deleteAccountPage: ProsePage = {
         {
           kind: 'list',
           items: [
+            'A music file that someone else’s library uses too stays for them. It is no longer tied to you.',
             'Server and Cloudflare logs hold the usual technical data of requests (IP address, user agent, requested path). They are not linked to your account and roll over on their own.',
             'Page-view analytics (a self-hosted Umami instance) are anonymous and aggregated. They are not tied to an account, so there is nothing in them to delete per person.'
           ]

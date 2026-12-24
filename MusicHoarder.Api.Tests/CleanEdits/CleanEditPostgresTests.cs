@@ -73,7 +73,7 @@ public sealed class CleanEditPostgresTests : IDisposable
 
         await using var caller = database.NewContextFor(TestCurrentUserAccessor.OwnerUser);
         var list = Assert.IsType<Ok<CleanEditEndpoints.CleanEditListDto>>(
-            await CleanEditEndpoints.List(caller, null, null, CancellationToken.None)).Value!;
+            await CleanEditEndpoints.List(caller, CleanEditSettings.Enricher(), CleanEditSettings.Slskd(), null, null, CancellationToken.None)).Value!;
         Assert.Equal(1, list.Counts["cleanMaster"]);
         Assert.Equal(1, list.Counts["noReference"]);
         Assert.Equal(2, list.Eligible);

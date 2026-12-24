@@ -1,0 +1,276 @@
+#!/usr/bin/env bash
+#
+# Evaluates whether a Dependabot pull request is eligible for auto-merge.
+#
+# Policy enforced:
+#   - Only updates targeting `main` in the 8 `ci-gate`-covered `.github/dependabot.yml` entries
+#     are in scope:
+#       * `bun` in `/frontend` and `/perf`
+#       * `pip` in `/sidecars/spotiflac` and `/`
+#       * `nuget` in `/`
+#       * `docker` in `/`, `/frontend`, and `/sidecars/spotiflac`
+#     Excluded entries (`github-actions`, `pip` in `/invariants`, `bun` in `/mobile`, `gradle`
+#     in `/mobile/android` and `/mobile/plugin/android`) are out of scope.
+#   - Draft pull requests are never eligible.
+#   - Only `version-update:semver-patch` and `version-update:semver-minor` are allowed.
+#     Major updates (`version-update:semver-major`) and unknown/empty update types are blocked.
+#   - Pre-1.0 (`0.x`) minor bumps (e.g. `0.85.0` -> `0.86.0`) are treated as potentially breaking
+#     per SemVer 2.0.0 and blocked, both for single-package updates (`previous-version`/`new-version`)
+#     and for grouped PRs (by inspecting the versions listed in the PR body). A grouped PR whose body
+#     does not show the versions of every package is blocked.
+#   - Conventional Commit breaking-change markers (`!:` in the PR title or `BREAKING CHANGE:` /
+#     `BREAKING-CHANGE:` in the PR body) are blocked.
+#
+# Inputs (via environment variables):
+#   DEPENDABOT_ECOSYSTEM         dependabot/fetch-metadata `package-ecosystem`
+#   DEPENDABOT_DIRECTORY         dependabot/fetch-metadata `directory`
+#   DEPENDABOT_UPDATE_TYPE       dependabot/fetch-metadata `update-type`
+#   DEPENDABOT_TARGET_BRANCH     dependabot/fetch-metadata `target-branch` (optional; defaults to main)
+#   DEPENDABOT_PREVIOUS_VERSION  dependabot/fetch-metadata `previous-version` (optional)
+#   DEPENDABOT_NEW_VERSION       dependabot/fetch-metadata `new-version` (optional)
+#   DEPENDABOT_DEPENDENCY_NAMES  dependabot/fetch-metadata `dependency-names` (optional)
+#   DEPENDABOT_DEPENDENCY_GROUP  dependabot/fetch-metadata `dependency-group` (optional)
+#   PR_TITLE                     Pull request title (optional)
+#   PR_BODY                      Pull request body (optional)
+#   PR_DRAFT                     "true" if the PR is a draft (optional)
+#
+# Usage:
+#   bash scripts/dependabot-auto-merge-policy.sh [--github-output <file>]
+set -euo pipefail
+
+GITHUB_OUTPUT_FILE=""
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --github-output)
+      if [ "$#" -lt 2 ]; then
+        echo "error: --github-output requires a file path" >&2
+        exit 2
+      fi
+      GITHUB_OUTPUT_FILE="$2"
+      shift 2
+      ;;
+    -h|--help)
+      sed -n '2,33p' "$0"
+      exit 0
+      ;;
+    *)
+      echo "error: unknown argument '$1'" >&2
+      exit 2
+      ;;
+  esac
+done
+
+emit_result() {
+  local eligible="$1"
+  local category="$2"
+  local reason="$3"
+
+  printf 'eligible=%s\n' "$eligible"
+  printf 'category=%s\n' "$category"
+  printf 'reason=%s\n' "$reason"
+
+  if [ -n "$GITHUB_OUTPUT_FILE" ]; then
+    {
+      printf 'eligible=%s\n' "$eligible"
+      printf 'category=%s\n' "$category"
+      printf 'reason=%s\n' "$reason"
+    } >> "$GITHUB_OUTPUT_FILE"
+  fi
+}
+
+trim() {
+  local s="$1"
+  s="${s#"${s%%[![:space:]]*}"}"
+  s="${s%"${s##*[![:space:]]}"}"
+  printf '%s' "$s"
+}
+
+# Parses `major.minor` from a semver-like string (with optional leading `v` or backticks).
+# Prints "<major> <minor>" on stdout and returns 0, or returns 1 if not semver-like.
+parse_major_minor() {
+  local raw="$1"
+  local clean
+  clean="$(trim "$raw")"
+  clean="${clean#\`}"
+  clean="${clean%\`}"
+  clean="${clean#v}"
+  if [[ "$clean" =~ ^([0-9]+)\.([0-9]+)(\.[0-9]+)?([+-].*)?$ ]]; then
+    printf '%s %s' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+    return 0
+  fi
+  return 1
+}
+
+# Checks whether transitioning from old_ver to new_ver is a major bump or a pre-1.0 (0.x) minor bump.
+# Prints a human-readable reason and returns 0 if breaking; returns 1 if safe.
+check_version_pair_breaking() {
+  local pkg_label="$1"
+  local old_ver="$2"
+  local new_ver="$3"
+  local old_pair new_pair old_major old_minor new_major new_minor
+
+  if ! old_pair="$(parse_major_minor "$old_ver")"; then
+    return 1
+  fi
+  if ! new_pair="$(parse_major_minor "$new_ver")"; then
+    return 1
+  fi
+
+  read -r old_major old_minor <<< "$old_pair"
+  read -r new_major new_minor <<< "$new_pair"
+
+  if [ "$old_major" != "$new_major" ]; then
+    printf 'Major version bump detected%s (%s -> %s); manual review is required.' "$pkg_label" "$old_ver" "$new_ver"
+    return 0
+  fi
+
+  if [ "$old_major" = "0" ] && [ "$old_minor" != "$new_minor" ]; then
+    printf 'Pre-1.0 (0.x) minor bump detected%s (%s -> %s), which may contain breaking changes per SemVer; manual review is required.' "$pkg_label" "$old_ver" "$new_ver"
+    return 0
+  fi
+
+  return 1
+}
+
+# Lists every update the PR body names, as `<package> TAB <from> TAB <to>` lines. Dependabot writes them
+# as a table (`| [pkg](url) | 0.85.0 | 0.86.0 |`) or, for a small group, as sentences
+# (`Updates `pkg` from 0.85.0 to 0.86.0`).
+list_body_updates() {
+  local body="$1"
+  # shellcheck disable=SC2016 # the backticks are Markdown, not a command
+  local prose_re='^(Updates|Bumps) (`([^`]+)`|\[([^]]+)\]\([^)]*\)) from ([^[:space:]]+) to ([^[:space:]]+)$'
+  local line pkg_name from to
+
+  while IFS= read -r line; do
+    line="$(trim "$line")"
+    if [[ "$line" =~ ^\|([^|]+)\|([^|]+)\|([^|]+)\| ]]; then
+      pkg_name="$(trim "${BASH_REMATCH[1]}")"
+      from="$(trim "${BASH_REMATCH[2]}")"
+      to="$(trim "${BASH_REMATCH[3]}")"
+
+      # Skip header / separator rows.
+      if [[ "$from" == "---"* || "$from" == ":---"* || "$from" == "From" || "$from" == "from" ]]; then
+        continue
+      fi
+      if [[ "$pkg_name" =~ ^\[([^]]+)\]\(.*\)$ ]]; then
+        pkg_name="${BASH_REMATCH[1]}"
+      fi
+    elif [[ "$line" =~ $prose_re ]]; then
+      pkg_name="${BASH_REMATCH[3]}${BASH_REMATCH[4]}"
+      from="${BASH_REMATCH[5]}"
+      to="${BASH_REMATCH[6]%.}"
+    else
+      continue
+    fi
+    printf '%s\t%s\t%s\n' "$pkg_name" "$from" "$to"
+  done <<< "$body"
+}
+
+ecosystem="${DEPENDABOT_ECOSYSTEM:-}"
+directory="${DEPENDABOT_DIRECTORY:-}"
+update_type="${DEPENDABOT_UPDATE_TYPE:-}"
+target_branch="${DEPENDABOT_TARGET_BRANCH:-main}"
+previous_version="${DEPENDABOT_PREVIOUS_VERSION:-}"
+new_version="${DEPENDABOT_NEW_VERSION:-}"
+dependency_names="${DEPENDABOT_DEPENDENCY_NAMES:-}"
+dependency_group="${DEPENDABOT_DEPENDENCY_GROUP:-}"
+pr_title="${PR_TITLE:-}"
+pr_body="${PR_BODY:-}"
+pr_draft="${PR_DRAFT:-false}"
+
+if [ "${pr_draft,,}" = "true" ]; then
+  emit_result "false" "draft" "Pull request is a draft; skipping auto-merge."
+  exit 0
+fi
+
+case "${ecosystem}:${directory}" in
+  bun:/frontend|bun:/perf|pip:/sidecars/spotiflac|pip:/|nuget:/|docker:/|docker:/frontend|docker:/sidecars/spotiflac)
+    ;;
+  *)
+    emit_result "false" "out-of-scope" "Auto-merge is scoped to CI-gated ecosystems/directories (got ecosystem='${ecosystem:-<empty>}', directory='${directory:-<empty>}')."
+    exit 0
+    ;;
+esac
+
+if [ -n "$target_branch" ] && [ "$target_branch" != "main" ]; then
+  emit_result "false" "target-branch" "Auto-merge only targets 'main' (got target-branch='${target_branch}')."
+  exit 0
+fi
+
+# Check Conventional Commit breaking-change indicator in PR title (e.g. `fix(deps)!: ...`).
+if [[ "$pr_title" =~ ^[a-z]+(\([^()]+\))?!:[[:space:]] ]]; then
+  emit_result "false" "breaking" "PR title declares a Conventional Commit breaking change ('!:'); manual review is required."
+  exit 0
+fi
+
+# Check explicit BREAKING CHANGE footer/marker in PR body.
+if printf '%s\n' "$pr_body" | grep -Eq '^[[:space:]]*BREAKING[ -]CHANGE:[[:space:]]'; then
+  emit_result "false" "breaking" "PR body contains a BREAKING CHANGE notice; manual review is required."
+  exit 0
+fi
+
+case "$update_type" in
+  version-update:semver-major)
+    emit_result "false" "breaking" "Major version update (${update_type}) is blocked from auto-merge and requires manual review."
+    exit 0
+    ;;
+  version-update:semver-minor|version-update:semver-patch)
+    ;;
+  *)
+    emit_result "false" "breaking" "Unsupported or unknown Dependabot update-type '${update_type:-<empty>}'; manual review is required."
+    exit 0
+    ;;
+esac
+
+# Check single-package version pair when provided by dependabot/fetch-metadata.
+if [ -n "$previous_version" ] && [ -n "$new_version" ]; then
+  pkg_label=""
+  if [ -n "$dependency_names" ]; then
+    pkg_label=" for ${dependency_names}"
+  fi
+  if breaking_reason="$(check_version_pair_breaking "$pkg_label" "$previous_version" "$new_version")"; then
+    emit_result "false" "breaking" "$breaking_reason"
+    exit 0
+  fi
+elif [ "$update_type" = "version-update:semver-minor" ] && [ -n "$previous_version" ]; then
+  if old_pair="$(parse_major_minor "$previous_version")"; then
+    read -r old_major _ <<< "$old_pair"
+    if [ "$old_major" = "0" ]; then
+      emit_result "false" "breaking" "Pre-1.0 (0.x) minor update from ${previous_version} may contain breaking changes; manual review is required."
+      exit 0
+    fi
+  fi
+fi
+
+# Check every update the PR body lists.
+declare -A verified_updates=()
+while IFS=$'\t' read -r pkg_name from to; do
+  [ -n "$pkg_name" ] || continue
+  if body_reason="$(check_version_pair_breaking " for ${pkg_name}" "$from" "$to")"; then
+    emit_result "false" "breaking" "$body_reason"
+    exit 0
+  fi
+  if parse_major_minor "$from" >/dev/null && parse_major_minor "$to" >/dev/null; then
+    verified_updates["$pkg_name"]=1
+  fi
+done <<< "$(list_body_updates "$pr_body")"
+
+# A grouped PR carries no versions in its metadata, so the body is the only evidence that no package makes
+# a breaking jump. Fail closed when it does not show the versions of one of them.
+if [ -n "$dependency_group" ]; then
+  if [ -z "$(trim "$dependency_names")" ]; then
+    emit_result "false" "breaking" "The grouped update names no packages, so their versions cannot be checked; manual review is required."
+    exit 0
+  fi
+  IFS=',' read -ra grouped_names <<< "$dependency_names"
+  for pkg_name in "${grouped_names[@]}"; do
+    pkg_name="$(trim "$pkg_name")"
+    if [ -n "$pkg_name" ] && [ -z "${verified_updates["$pkg_name"]:-}" ]; then
+      emit_result "false" "breaking" "The PR body does not show which versions ${pkg_name} moves between; manual review is required."
+      exit 0
+    fi
+  done
+fi
+
+emit_result "true" "eligible" "Eligible ${ecosystem} update in ${directory} (${update_type}) targeting main."

@@ -19,7 +19,7 @@
   import { page } from '$app/state';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
-  import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+  import LazyDropdownMenu from '#lib/components/ui/dropdown-menu/LazyDropdownMenu.svelte';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { tabMemory } from '#lib/stores/tab-memory.svelte.ts';
@@ -58,6 +58,7 @@
   import { isAdmin, isDemo } from '#lib/auth/capabilities.ts';
   import { isBuiltSong } from '#lib/album-sections.ts';
   import { cn } from '#lib/utils.ts';
+  import { offersMusicSources } from '#lib/native/ios-limits.ts';
 
   type Props = { songId: number };
   const { songId }: Props = $props();
@@ -280,7 +281,7 @@
   let upgradeRequestError = $state<string | null>(null);
 
   $effect(() => {
-    if (!isOwner) return;
+    if (!isOwner || !offersMusicSources()) return;
     let cancelled = false;
     void soulseek
       .getStatus()
@@ -424,40 +425,40 @@
             Re-enrich
           </Button>
         {/if}
-        <DropdownMenu.Root>
-          <DropdownMenu.Trigger>
-            {#snippet child({ props })}
-              <Button {...props} variant="ghost" size="icon" aria-label="More">
-                <Ellipsis />
-              </Button>
-            {/snippet}
-          </DropdownMenu.Trigger>
-          <DropdownMenu.Content align="end" class="w-64 pointer-coarse:w-72">
-            {#if compact}
-              <DropdownMenu.Item onSelect={() => (editOpen = true)} disabled={!song}>
-                <Pencil />
-                Edit tags
+        <LazyDropdownMenu>
+          {#snippet trigger({ props })}
+            <Button {...props} variant="ghost" size="icon" aria-label="More">
+              <Ellipsis />
+            </Button>
+          {/snippet}
+          {#snippet content(DropdownMenu)}
+            <DropdownMenu.Content align="end" class="w-64 pointer-coarse:w-72">
+              {#if compact}
+                <DropdownMenu.Item onSelect={() => (editOpen = true)} disabled={!song}>
+                  <Pencil />
+                  Edit tags
+                </DropdownMenu.Item>
+              {/if}
+              {#if soulseekConfigured}
+                <DropdownMenu.Item
+                  onSelect={handleFindBetterQuality}
+                  disabled={requestingUpgrade || !song || detail?.upgrade?.active === true}
+                >
+                  {#if requestingUpgrade || detail?.upgrade?.active}
+                    <Loader2 class="animate-spin" />
+                  {:else}
+                    <Search />
+                  {/if}
+                  {upgradeActiveLabel ?? 'Find better quality'}
+                </DropdownMenu.Item>
+              {/if}
+              <DropdownMenu.Item onSelect={() => void goto(libraryHref)}>
+                {#if opensInbox}<Inbox />{:else}<Disc3 />{/if}
+                {libraryLabel}
               </DropdownMenu.Item>
-            {/if}
-            {#if soulseekConfigured}
-              <DropdownMenu.Item
-                onSelect={handleFindBetterQuality}
-                disabled={requestingUpgrade || !song || detail?.upgrade?.active === true}
-              >
-                {#if requestingUpgrade || detail?.upgrade?.active}
-                  <Loader2 class="animate-spin" />
-                {:else}
-                  <Search />
-                {/if}
-                {upgradeActiveLabel ?? 'Find better quality'}
-              </DropdownMenu.Item>
-            {/if}
-            <DropdownMenu.Item onSelect={() => void goto(libraryHref)}>
-              {#if opensInbox}<Inbox />{:else}<Disc3 />{/if}
-              {libraryLabel}
-            </DropdownMenu.Item>
-          </DropdownMenu.Content>
-        </DropdownMenu.Root>
+            </DropdownMenu.Content>
+          {/snippet}
+        </LazyDropdownMenu>
       {:else}
         <!-- Without admin actions a one-item menu would be a detour: the link is the button. An
              album glyph, not an "external link" one: it goes to the track's album, in the app. -->

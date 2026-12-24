@@ -94,7 +94,7 @@ public static class DashboardEndpoints
     /// Lists the songs that live <em>directly</em> inside a single source folder (not in nested
     /// sub-folders), so the directory-tree UI can lazily drill into a folder's actual files.
     /// </summary>
-    private static async Task<IResult> GetDirectoryFiles(
+    internal static async Task<IResult> GetDirectoryFiles(
         string? path,
         MusicHoarderDbContext db,
         IOptions<MusicEnricherOptions> options,
@@ -104,16 +104,33 @@ public static class DashboardEndpoints
             SourceRootFor(currentUser.User, options.Value), path ?? string.Empty);
         var prefixSlash = prefix.Length == 0 ? string.Empty : prefix + "/";
 
-        // Narrow to the folder's subtree in SQL (translatable + InMemory-test friendly, same as the
-        // enrich/folder endpoint), then keep only direct children — paths whose remainder has no '/'.
-        var candidates = await db.Songs
+        // Filter directly to the folder's immediate children in SQL so PostgreSQL uses the
+        // owner-scoped text_pattern_ops prefix index and never transfers nested-subfolder rows.
+        var query = db.Songs
             .AsNoTracking()
-            .Where(s => s.DeletedAtUtc == null)
-            .Where(s => prefixSlash == "" || s.SourcePath.StartsWith(prefixSlash))
+            .Where(s => s.DeletedAtUtc == null);
+
+        if (prefixSlash.Length == 0)
+        {
+            query = query.Where(s =>
+                !s.SourcePath.Contains('/')
+                && !s.SourcePath.Contains('\\'));
+        }
+        else
+        {
+            // PostgreSQL counts characters, where .NET's Length counts an emoji as two.
+            var prefixLen = prefixSlash.EnumerateRunes().Count();
+            query = query.Where(s =>
+                s.SourcePath.StartsWith(prefixSlash)
+                && s.SourcePath.Length > prefixLen
+                && !s.SourcePath.Substring(prefixLen).Contains('/')
+                && !s.SourcePath.Substring(prefixLen).Contains('\\'));
+        }
+
+        var directRows = await query
             .Select(s => new
             {
                 s.Id,
-                s.SourcePath,
                 s.FileName,
                 s.Extension,
                 s.FileSizeBytes,
@@ -124,8 +141,7 @@ public static class DashboardEndpoints
             })
             .ToListAsync();
 
-        var files = candidates
-            .Where(s => IsDirectChild(NormalizePath(s.SourcePath), prefix))
+        var files = directRows
             .OrderBy(s => s.FileName, StringComparer.OrdinalIgnoreCase)
             .Select(s => new
             {

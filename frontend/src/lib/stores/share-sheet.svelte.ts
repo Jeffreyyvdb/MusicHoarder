@@ -1,4 +1,5 @@
-import { getSongCoverUrl, type ApiSong } from '#lib/api-client.ts';
+import { getSongCoverUrl } from '#lib/media-urls.ts';
+import type { ApiSong } from '#lib/api/songs.ts';
 import type { ShareScope } from '#lib/share-links.ts';
 import { artistOf, titleOf } from '#lib/track-list-view.svelte.ts';
 

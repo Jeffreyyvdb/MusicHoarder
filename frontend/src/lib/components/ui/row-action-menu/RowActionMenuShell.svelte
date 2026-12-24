@@ -32,7 +32,7 @@
   import type { LongPressPoint } from '#lib/actions/long-press.ts';
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
-  import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+  import LazyDropdownMenu from '#lib/components/ui/dropdown-menu/LazyDropdownMenu.svelte';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
 
   type Props = {
@@ -154,59 +154,59 @@
     </svg>
   </button>
 {:else}
-  <DropdownMenu.Root bind:open={() => open, setOpen}>
-    <DropdownMenu.Trigger>
-      {#snippet child({ props })}
-        <Button
-          {...props}
-          {...triggerProps}
-          variant="ghost"
-          size="icon"
-          aria-label={triggerLabel}
-          class={cn(
-            'text-muted-foreground hover:text-foreground aria-expanded:text-foreground shrink-0 rounded-full pointer-coarse:size-11',
-            triggerClass
-          )}
-          onclick={(e: MouseEvent) => {
-            // The row behind this button plays or opens the song on click; the menu must not.
-            e.stopPropagation();
-            (props.onclick as ((ev: MouseEvent) => void) | undefined)?.(e);
-          }}
-          onkeydown={(e: KeyboardEvent) => {
-            // Rows handle Enter/Space themselves; keep the trigger's own key press from reaching them.
-            e.stopPropagation();
-            (props.onkeydown as ((ev: KeyboardEvent) => void) | undefined)?.(e);
-          }}
-        >
-          <Ellipsis class="size-5" />
-        </Button>
-      {/snippet}
-    </DropdownMenu.Trigger>
-    <!-- Capped at the room the screen has: opened from a row mid-way down a phone, the full menu is
-       taller than the space on either side, and it would run off the top, Play and all. -->
-    <DropdownMenu.Content
-      {customAnchor}
-      side="bottom"
-      align={anchor ? 'start' : 'end'}
-      {onCloseAutoFocus}
-      class={contentClass}
-    >
-      {#each groups as group, i (i)}
-        {#if i > 0}<DropdownMenu.Separator />{/if}
-        <DropdownMenu.Group>
-          {#each group as action (action.label)}
-            <DropdownMenu.Item
-              variant={action.destructive ? 'destructive' : 'default'}
-              onSelect={action.run}
-            >
-              <action.icon />
-              {action.label}
-            </DropdownMenu.Item>
-          {/each}
-        </DropdownMenu.Group>
-      {/each}
-    </DropdownMenu.Content>
-  </DropdownMenu.Root>
+  <LazyDropdownMenu bind:open={() => open, setOpen}>
+    {#snippet trigger({ props })}
+      <Button
+        {...props}
+        {...triggerProps}
+        variant="ghost"
+        size="icon"
+        aria-label={triggerLabel}
+        class={cn(
+          'text-muted-foreground hover:text-foreground aria-expanded:text-foreground shrink-0 rounded-full pointer-coarse:size-11',
+          triggerClass
+        )}
+        onclick={(e: MouseEvent) => {
+          // The row behind this button plays or opens the song on click; the menu must not.
+          e.stopPropagation();
+          (props.onclick as ((ev: MouseEvent) => void) | undefined)?.(e);
+        }}
+        onkeydown={(e: KeyboardEvent) => {
+          // Rows handle Enter/Space themselves; keep the trigger's own key press from reaching them.
+          e.stopPropagation();
+          (props.onkeydown as ((ev: KeyboardEvent) => void) | undefined)?.(e);
+        }}
+      >
+        <Ellipsis class="size-5" />
+      </Button>
+    {/snippet}
+    {#snippet content(DropdownMenu)}
+      <!-- Capped at the room the screen has: opened from a row mid-way down a phone, the full menu is
+         taller than the space on either side, and it would run off the top, Play and all. -->
+      <DropdownMenu.Content
+        {customAnchor}
+        side="bottom"
+        align={anchor ? 'start' : 'end'}
+        {onCloseAutoFocus}
+        class={contentClass}
+      >
+        {#each groups as group, i (i)}
+          {#if i > 0}<DropdownMenu.Separator />{/if}
+          <DropdownMenu.Group>
+            {#each group as action (action.label)}
+              <DropdownMenu.Item
+                variant={action.destructive ? 'destructive' : 'default'}
+                onSelect={action.run}
+              >
+                <action.icon />
+                {action.label}
+              </DropdownMenu.Item>
+            {/each}
+          </DropdownMenu.Group>
+        {/each}
+      </DropdownMenu.Content>
+    {/snippet}
+  </LazyDropdownMenu>
 {/if}
 
 {#if mounted && isCompact()}

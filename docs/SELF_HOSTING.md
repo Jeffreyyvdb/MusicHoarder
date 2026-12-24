@@ -174,9 +174,10 @@ screen — no Resend API key or terminal log access is required:
 2. Enter your admin email, an optional display name, and a local password (at least 12 characters).
 3. Click **Create admin account** to lock first-run setup and sign in immediately.
 
-On subsequent visits (including over plain HTTP on a local network), sign in with that email and
-password. You can also enroll a **passkey** under **Settings → Account** (when served over HTTPS)
-or use **magic-link** sign-in:
+On subsequent visits (including over plain HTTP on a local network), `/login` offers an **Email
+link / Password** switcher so both password-based and passwordless accounts can sign in directly.
+You can also enroll a **passkey** under **Settings → Account** (when served over HTTPS) or use
+**magic-link** sign-in:
 
 - If you configure Resend in **Settings → Server → Keys and integrations** (or pin
   `RESEND_API_KEY`), magic links are delivered by email.
@@ -186,6 +187,20 @@ or use **magic-link** sign-in:
   ```bash
   docker compose logs api | grep -i magic
   ```
+
+### Rotating or recovering a local password
+
+- **Change or remove a password**: Signed-in admins and members can set, rotate (optionally signing
+  out other active sessions), or remove their local password under **Settings → Account →
+  Password**. Removing it asks for the current password, unless you signed in within the last 15
+  minutes, and requires at least one enrolled passkey or a configured Resend
+  email sender so you cannot lock yourself out.
+- **Admin password recovery**: If you forget your password, select **Email link** on `/login` and
+  request a magic link for your admin email. When Resend is configured, open the emailed link; when
+  Resend is not configured, copy the one-time URL from `docker compose logs api | grep -i magic`,
+  open it in your browser, and enroll a passkey under **Settings → Account** if this server has no
+  email delivery. Then remove the forgotten password within 15 minutes of signing in, and set a new
+  one.
 
 There's also a read-only **demo** account (`DEMO_USER_EMAIL`) reachable via the "Try the demo"
 button — handy for showing the UI without exposing write access.
@@ -295,6 +310,13 @@ prefer declarative management.
   provider chain quietly falls through to yt-dlp. Etiquette: share a folder in your slskd config —
   zero-share accounts get queued or banned by many peers — and leave MusicHoarder's built-in
   search rate limit alone unless you know why you're raising it.
+- **Clean edits are replaced automatically** — MusicHoarder compares each built song with the free
+  iTunes and Deezer previews of its clean and explicit editions. When a song it downloaded turns out
+  to be the clean edit, or has muted words, it looks for the explicit original through your download
+  chain and replaces the file once a copy passes the same comparison. A lossless file is only
+  replaced by a lossless one, so yt-dlp serves lossy songs only. Songs from your own source library
+  are reported but never replaced. Set `MusicEnricher__EnableAutomaticExplicitUpgrades=false` on the
+  API to turn it off.
 - **Streaming-FLAC acquisition (`spotiflac`)** — *legally grey, off by default.* MusicHoarder can
   fetch true-lossless FLAC for wishlist downloads via an **acquisition sidecar** (a small FastAPI
   wrapper around the [`SpotiFLAC`](https://pypi.org/project/SpotiFLAC/) module, in

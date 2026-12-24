@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const getVersion = vi.fn<() => Promise<string>>();
 
-vi.mock('#lib/api-client.ts', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('#lib/api-client.ts')>()),
+vi.mock('#lib/api/version.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('#lib/api/version.ts')>()),
   getVersion: () => getVersion()
 }));
 

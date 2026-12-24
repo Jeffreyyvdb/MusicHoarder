@@ -15,6 +15,7 @@ public sealed class TranscodeCacheServiceTests : IDisposable
 {
     private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("mh-transcode-");
     private readonly string _cacheDir;
+    private readonly List<TranscodeCacheService> _services = [];
 
     public TranscodeCacheServiceTests()
     {
@@ -23,6 +24,8 @@ public sealed class TranscodeCacheServiceTests : IDisposable
 
     public void Dispose()
     {
+        foreach (var service in _services)
+            service.Dispose();
         try { _root.Delete(recursive: true); }
         catch (IOException) { }
     }
@@ -41,8 +44,11 @@ public sealed class TranscodeCacheServiceTests : IDisposable
         int concurrency = 4,
         int shareConcurrency = 2,
         long maxBytes = 1024 * 1024 * 10,
-        TimeSpan? maxWait = null) =>
-        new(
+        TimeSpan? maxWait = null,
+        TimeSpan? lruTouchCooldown = null,
+        Func<CancellationToken, Task>? onBeforeEvictionScanAsync = null)
+    {
+        var service = new TranscodeCacheService(
             _cacheDir,
             Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
             {
@@ -54,7 +60,12 @@ public sealed class TranscodeCacheServiceTests : IDisposable
             NullLogger<TranscodeCacheService>.Instance)
         {
             MaxWait = maxWait ?? WavStreamResult.ReplyWithin,
+            LruTouchCooldown = lruTouchCooldown ?? TimeSpan.FromMinutes(1),
+            OnBeforeEvictionScanAsync = onBeforeEvictionScanAsync,
         };
+        _services.Add(service);
+        return service;
+    }
 
     private static DefaultHttpContext CreateHttpContext(string? range = null)
     {
@@ -330,6 +341,7 @@ public sealed class TranscodeCacheServiceTests : IDisposable
         var service = CreateService(ffmpeg, maxBytes: 220);
 
         var r1 = await service.GetOrTranscodeAsync(s1, StreamFormat.Opus, 192);
+        await service.WaitForEvictionAsync();
         var r2 = await service.GetOrTranscodeAsync(s2, StreamFormat.Opus, 192);
 
         // Make r2 older than r1 so r2 is the least recently used.
@@ -337,10 +349,158 @@ public sealed class TranscodeCacheServiceTests : IDisposable
         File.SetLastWriteTimeUtc(r1.FilePath!, DateTime.UtcNow.AddMinutes(-1));
 
         var r3 = await service.GetOrTranscodeAsync(s3, StreamFormat.Opus, 192);
+        await service.WaitForEvictionAsync();
 
         Assert.True(File.Exists(r3.FilePath));
         Assert.True(File.Exists(r1.FilePath));
         Assert.False(File.Exists(r2.FilePath));
+    }
+
+    [Fact]
+    public async Task GetOrTranscodeAsync_releases_slot_and_returns_before_slow_eviction_completes()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        var s1 = Path.Combine(_root.FullName, "slot-1.flac");
+        var s2 = Path.Combine(_root.FullName, "slot-2.flac");
+        await File.WriteAllBytesAsync(s1, [1]);
+        await File.WriteAllBytesAsync(s2, [2]);
+
+        var evictionStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var allowEvictionToFinish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var ffmpeg = WriteStubFfmpeg(
+            "for last; do true; done\n" +
+            "dd if=/dev/zero of=\"$last\" bs=100 count=1 2>/dev/null");
+
+        // Single share slot and small budget so every transcode triggers eviction.
+        var service = CreateService(
+            ffmpeg,
+            concurrency: 1,
+            shareConcurrency: 1,
+            maxBytes: 120,
+            onBeforeEvictionScanAsync: async ct =>
+            {
+                evictionStarted.TrySetResult();
+                await allowEvictionToFinish.Task.WaitAsync(ct);
+            });
+
+        var r1 = await service.GetOrTranscodeAsync(s1, StreamFormat.Opus, 192, DecodePool.Share);
+        Assert.Equal(TranscodeOutcome.Ok, r1.Outcome);
+        Assert.False(r1.FromCache);
+
+        // Background eviction has started and is blocked on allowEvictionToFinish.
+        await evictionStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.False(allowEvictionToFinish.Task.IsCompleted);
+
+        // The single DecodePool.Share slot must already be free while eviction is still blocked.
+        var r2 = await service.GetOrTranscodeAsync(s2, StreamFormat.Opus, 192, DecodePool.Share);
+        Assert.Equal(TranscodeOutcome.Ok, r2.Outcome);
+        Assert.False(r2.FromCache);
+        Assert.True(File.Exists(r2.FilePath));
+
+        allowEvictionToFinish.TrySetResult();
+        await service.WaitForEvictionAsync().WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public async Task Writes_during_active_eviction_coalesce_into_one_follow_up_pass_within_budget()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        var s1 = Path.Combine(_root.FullName, "coalesce-1.flac");
+        var s2 = Path.Combine(_root.FullName, "coalesce-2.flac");
+        var s3 = Path.Combine(_root.FullName, "coalesce-3.flac");
+        await File.WriteAllBytesAsync(s1, [1]);
+        await File.WriteAllBytesAsync(s2, [2]);
+        await File.WriteAllBytesAsync(s3, [3]);
+
+        int passCount = 0;
+        var pass1Started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releasePass1 = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var ffmpeg = WriteStubFfmpeg(
+            "for last; do true; done\n" +
+            "dd if=/dev/zero of=\"$last\" bs=100 count=1 2>/dev/null");
+
+        // Budget fits 2 files (220 bytes); 3 files (300 bytes) must evict down to <= 220 bytes.
+        var service = CreateService(
+            ffmpeg,
+            maxBytes: 220,
+            onBeforeEvictionScanAsync: async ct =>
+            {
+                if (Interlocked.Increment(ref passCount) == 1)
+                {
+                    pass1Started.TrySetResult();
+                    await releasePass1.Task.WaitAsync(ct);
+                }
+            });
+
+        var r1 = await service.GetOrTranscodeAsync(s1, StreamFormat.Opus, 192);
+        Assert.Equal(TranscodeOutcome.Ok, r1.Outcome);
+        await pass1Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        // Backdate r1 so it is the oldest entry once pass 2 runs.
+        File.SetLastWriteTimeUtc(r1.FilePath!, DateTime.UtcNow.AddMinutes(-10));
+
+        // Two writes finish while pass 1 is still active; they must coalesce into ONE follow-up pass.
+        var r2 = await service.GetOrTranscodeAsync(s2, StreamFormat.Opus, 192);
+        var r3 = await service.GetOrTranscodeAsync(s3, StreamFormat.Opus, 192);
+        Assert.Equal(TranscodeOutcome.Ok, r2.Outcome);
+        Assert.Equal(TranscodeOutcome.Ok, r3.Outcome);
+
+        releasePass1.TrySetResult();
+        await service.WaitForEvictionAsync().WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal(2, passCount);
+        Assert.True(File.Exists(r2.FilePath));
+        Assert.True(File.Exists(r3.FilePath));
+        Assert.False(File.Exists(r1.FilePath));
+
+        long totalBytes = Directory.EnumerateFiles(_cacheDir, "*", SearchOption.AllDirectories)
+            .Sum(f => new FileInfo(f).Length);
+        Assert.True(totalBytes <= 220, $"Expected cache bytes <= 220, got {totalBytes}");
+    }
+
+    [Fact]
+    public async Task Cache_hits_within_throttle_window_do_not_repeatedly_mutate_LastWriteTimeUtc()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        var source = Path.Combine(_root.FullName, "seek-track.flac");
+        await File.WriteAllBytesAsync(source, [1, 2, 3, 4]);
+
+        var ffmpeg = WriteStubFfmpeg(
+            "for last; do true; done\n" +
+            "printf 'FAKE-AAC-STREAM' > \"$last\"");
+
+        var service = CreateService(ffmpeg, lruTouchCooldown: TimeSpan.FromMinutes(1));
+
+        var initial = await service.GetOrTranscodeAsync(source, StreamFormat.Aac, 192);
+        Assert.Equal(TranscodeOutcome.Ok, initial.Outcome);
+        Assert.False(initial.FromCache);
+
+        // Backdate past the cooldown so the first hit updates LastWriteTimeUtc.
+        var staleTimestamp = DateTime.UtcNow.AddMinutes(-5);
+        File.SetLastWriteTimeUtc(initial.FilePath!, staleTimestamp);
+
+        var hit1 = await service.GetOrTranscodeAsync(source, StreamFormat.Aac, 192);
+        Assert.True(hit1.FromCache);
+        var touchedTimestamp = File.GetLastWriteTimeUtc(initial.FilePath!);
+        Assert.True(touchedTimestamp > staleTimestamp);
+
+        // Wait briefly so a subsequent write would produce a distinct timestamp, then hit repeatedly.
+        await Task.Delay(50);
+
+        var hit2 = await service.GetOrTranscodeAsync(source, StreamFormat.Aac, 192);
+        var hit3 = await service.GetOrTranscodeAsync(source, StreamFormat.Aac, 192);
+        Assert.True(hit2.FromCache);
+        Assert.True(hit3.FromCache);
+
+        Assert.Equal(touchedTimestamp, File.GetLastWriteTimeUtc(initial.FilePath!));
     }
 
     [Fact]
