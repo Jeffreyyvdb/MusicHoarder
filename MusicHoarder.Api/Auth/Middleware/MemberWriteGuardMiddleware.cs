@@ -123,10 +123,13 @@ public sealed partial class MemberWriteGuardMiddleware
         // the caller's is a 404, and every song added is checked against what the caller may read —
         // see PlaylistsEndpoints. One rule per verb and shape: nothing else under /api/playlists.
         new("POST", PlaylistsPattern(), Capability.None),
+        new("POST", PlaylistSmartPattern(), Capability.None),
+        new("POST", PlaylistSmartPreviewPattern(), Capability.None),
         new("POST", PlaylistImportPreviewPattern(), Capability.None),
         new("POST", PlaylistImportPattern(), Capability.None),
         new("PATCH", PlaylistByIdPattern(), Capability.None),
         new("DELETE", PlaylistByIdPattern(), Capability.None),
+        new("PUT", PlaylistRulesPattern(), Capability.None),
         new("POST", PlaylistSongsPattern(), Capability.None),
         new("PUT", PlaylistSongsPattern(), Capability.None),
         new("DELETE", PlaylistSongByIdPattern(), Capability.None),
@@ -332,6 +335,15 @@ public sealed partial class MemberWriteGuardMiddleware
 
     [GeneratedRegex(@"^/api/playlists/?$", RegexOptions.IgnoreCase)]
     private static partial Regex PlaylistsPattern();
+
+    [GeneratedRegex(@"^/api/playlists/smart/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex PlaylistSmartPattern();
+
+    [GeneratedRegex(@"^/api/playlists/smart/preview/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex PlaylistSmartPreviewPattern();
+
+    [GeneratedRegex(@"^/api/playlists/\d+/rules/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex PlaylistRulesPattern();
 
     [GeneratedRegex(@"^/api/playlists/import/preview/?$", RegexOptions.IgnoreCase)]
     private static partial Regex PlaylistImportPreviewPattern();

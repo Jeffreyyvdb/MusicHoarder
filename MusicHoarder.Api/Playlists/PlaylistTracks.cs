@@ -59,6 +59,68 @@ public static class PlaylistTracks
     }
 
     /// <summary>
+    /// Evaluates smart playlists against the caller's <see cref="ILibraryScope"/> in one shared
+    /// library read, merging <see cref="SongMetadata"/> listening columns for owned songs with
+    /// <see cref="UserSongState"/> for granted songs and excluding soft-deleted and duplicate rows.
+    /// </summary>
+    public static async Task<Dictionary<int, ResolvedPlaylistTracks>> ResolveSmartForScopeAsync(
+        MusicHoarderDbContext db,
+        ILibraryScope scope,
+        Guid callerId,
+        IReadOnlyCollection<Playlist> smartPlaylists,
+        CancellationToken ct)
+    {
+        var result = new Dictionary<int, ResolvedPlaylistTracks>(smartPlaylists.Count);
+        if (smartPlaylists.Count == 0) return result;
+
+        var candidates = await SmartPlaylistEvaluator.LoadCandidatesForScopeAsync(db, scope, callerId, ct);
+        var utcNow = DateTime.UtcNow;
+        foreach (var playlist in smartPlaylists)
+        {
+            var rules = SmartPlaylistSerializer.TryDeserialize(playlist.SmartRulesJson);
+            if (rules is null)
+            {
+                result[playlist.Id] = new ResolvedPlaylistTracks([], [], 0);
+                continue;
+            }
+            var evaluated = SmartPlaylistEvaluator.Evaluate(candidates, rules, utcNow, sampleLimit: 0);
+            result[playlist.Id] = new ResolvedPlaylistTracks(evaluated.SongIds, [], 0);
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// Evaluates an owner's smart playlists outside an HTTP request (for <see cref="LibraryPlaylistExporter"/>),
+    /// returning track references in evaluated order.
+    /// </summary>
+    public static async Task<Dictionary<int, List<PlaylistTrackRef>>> LoadSmartRefsForOwnerAsync(
+        MusicHoarderDbContext db,
+        Guid ownerId,
+        IReadOnlyCollection<Playlist> smartPlaylists,
+        CancellationToken ct)
+    {
+        var result = new Dictionary<int, List<PlaylistTrackRef>>(smartPlaylists.Count);
+        if (smartPlaylists.Count == 0) return result;
+
+        var candidates = await SmartPlaylistEvaluator.LoadCandidatesForOwnerAsync(db, ownerId, ct);
+        var utcNow = DateTime.UtcNow;
+        foreach (var playlist in smartPlaylists)
+        {
+            var rules = SmartPlaylistSerializer.TryDeserialize(playlist.SmartRulesJson);
+            if (rules is null)
+            {
+                result[playlist.Id] = [];
+                continue;
+            }
+            var evaluated = SmartPlaylistEvaluator.Evaluate(candidates, rules, utcNow, sampleLimit: 0);
+            result[playlist.Id] = evaluated.SongIds
+                .Select(id => new PlaylistTrackRef(id, FromSource: false))
+                .ToList();
+        }
+        return result;
+    }
+
+    /// <summary>
     /// Applies a song-id mapping (see <see cref="PlayableForCallerAsync"/>) to a playlist's tracks. A
     /// song plays once, at its first place; an addition that is also a synced track is not "added".
     /// </summary>

@@ -18,8 +18,10 @@ export const API_ACTIONS = {
 
   // Playlists
   'POST /api/playlists': 'playlist-create',
+  'POST /api/playlists/smart': 'playlist-smart-create',
   'POST /api/playlists/import': 'playlist-import',
   'PATCH /api/playlists/:id': 'playlist-edit',
+  'PUT /api/playlists/:id/rules': 'playlist-smart-edit',
   'DELETE /api/playlists/:id': 'playlist-delete',
   'POST /api/playlists/:id/songs': 'playlist-add-songs',
   'PUT /api/playlists/:id/songs': 'playlist-reorder',

@@ -12,6 +12,7 @@
     Pencil,
     Plus,
     Search,
+    SlidersHorizontal,
     Trash2
   } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
@@ -30,6 +31,8 @@
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import PlaylistCover from '#lib/components/v2/PlaylistCover.svelte';
   import PlaylistNameSheet from '#lib/components/v2/PlaylistNameSheet.svelte';
+  import SmartPlaylistBuilderSheet from '#lib/components/v2/SmartPlaylistBuilderSheet.svelte';
+  import type { SmartPlaylistRules } from '#lib/api/playlists.ts';
   import TrackRowCover from '#lib/components/v2/TrackRowCover.svelte';
   import TrackRowMenu from '#lib/components/v2/TrackRowMenu.svelte';
   import { activateTrack } from '#lib/components/v2/activate-track.ts';
@@ -55,6 +58,7 @@
     type PlaylistSortKey
   } from '#lib/playlist-sort-prefs.ts';
   import {
+    isSmart,
     missingLabel,
     playlistKindLabel,
     trackCountLabel,
@@ -360,8 +364,10 @@
 
   // ── editing ─────────────────────────────────────────────────────────────────
   let addTracksOpen = $state(false);
+  let editRulesOpen = $state(false);
   let renameOpen = $state(false);
   let deleteOpen = $state(false);
+  const smartPlaylist = $derived(playlist ? isSmart(playlist) : false);
   let heroTitleEl = $state<HTMLElement | null>(null);
   let tracksListEl = $state<HTMLUListElement | null>(null);
   let suppressRemoveAutoFocusSongId: number | null = null;
@@ -426,6 +432,12 @@
     await playlistsStore.rename(playlist.id, name);
   }
 
+  async function saveSmartRules(name: string, rules: SmartPlaylistRules) {
+    if (!playlist) return;
+    await playlistsStore.updateSmartRules(playlist.id, rules, name);
+    toast.success('Updated smart playlist rules');
+  }
+
   async function setExport(on: boolean) {
     if (!playlist) return;
     try {
@@ -476,9 +488,15 @@
 
 {#snippet moreItems(DropdownMenu: DropdownMenuModule)}
   {#if playlist && online}
-    <DropdownMenu.Item onSelect={() => (addTracksOpen = true)}>
-      <Plus /> Add tracks…
-    </DropdownMenu.Item>
+    {#if smartPlaylist}
+      <DropdownMenu.Item onSelect={() => (editRulesOpen = true)}>
+        <SlidersHorizontal /> Edit rules…
+      </DropdownMenu.Item>
+    {:else}
+      <DropdownMenu.Item onSelect={() => (addTracksOpen = true)}>
+        <Plus /> Add tracks…
+      </DropdownMenu.Item>
+    {/if}
     {#if !isSynced(playlist)}
       <DropdownMenu.Item onSelect={() => (renameOpen = true)}>
         <Pencil /> Rename…
@@ -577,7 +595,7 @@
       bind:this={() => menus[song.id], (m) => (menus[song.id] = m)}
       {song}
       onplay={() => playQueue(displayedSongs, index)}
-      onremove={online && playlist && (added.has(song.id) || !isSynced(playlist))
+      onremove={online && playlist && !smartPlaylist && (added.has(song.id) || !isSynced(playlist))
         ? () => void removeSong(song)
         : undefined}
       triggerProps={isReorderable ? { 'data-drag-ignore': '' } : undefined}
@@ -648,16 +666,29 @@
       more={online ? moreItems : undefined}
     >
       {#snippet actions()}
-        <Button
-          variant="ghost"
-          size="icon"
-          disabled={!online}
-          aria-label={online ? 'Add tracks' : 'Add tracks — Requires connection'}
-          title={online ? 'Add tracks' : 'Requires connection'}
-          onclick={() => (addTracksOpen = true)}
-        >
-          <Plus />
-        </Button>
+        {#if smartPlaylist}
+          <Button
+            variant="ghost"
+            size="icon"
+            disabled={!online}
+            aria-label={online ? 'Edit rules' : 'Edit rules — Requires connection'}
+            title={online ? 'Edit rules' : 'Requires connection'}
+            onclick={() => (editRulesOpen = true)}
+          >
+            <SlidersHorizontal />
+          </Button>
+        {:else}
+          <Button
+            variant="ghost"
+            size="icon"
+            disabled={!online}
+            aria-label={online ? 'Add tracks' : 'Add tracks — Requires connection'}
+            title={online ? 'Add tracks' : 'Requires connection'}
+            onclick={() => (addTracksOpen = true)}
+          >
+            <Plus />
+          </Button>
+        {/if}
       {/snippet}
     </PageToolbarV2>
 
@@ -748,6 +779,20 @@
               title: online ? undefined : 'Requires connection',
               ariaLabel: online ? undefined : 'Add tracks — Requires connection',
               onclick: () => (addTracksOpen = true)
+            }}
+          />
+        {:else if smartPlaylist}
+          <EmptyState
+            icon={ListVideo}
+            title="No matching tracks"
+            hint="None of the tracks in your library match these rules yet. Edit the rules or add more music."
+            action={{
+              label: 'Edit rules',
+              icon: SlidersHorizontal,
+              disabled: !online,
+              title: online ? undefined : 'Requires connection',
+              ariaLabel: online ? undefined : 'Edit rules — Requires connection',
+              onclick: () => (editRulesOpen = true)
             }}
           />
         {:else}
@@ -893,6 +938,17 @@
   </ScrollArea>
 
   <AddTracksSheet bind:open={addTracksOpen} {playlist} />
+
+  {#if smartPlaylist}
+    <SmartPlaylistBuilderSheet
+      bind:open={editRulesOpen}
+      title="Edit Smart Playlist"
+      actionLabel="Save"
+      initialName={playlist.name}
+      initialRules={playlist.smartRules ?? null}
+      onsubmit={saveSmartRules}
+    />
+  {/if}
 
   <PlaylistNameSheet
     bind:open={renameOpen}

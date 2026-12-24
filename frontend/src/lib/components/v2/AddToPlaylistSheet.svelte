@@ -7,7 +7,7 @@
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import PlaylistCover from '#lib/components/v2/PlaylistCover.svelte';
-  import { playlistSubtitle } from '#lib/playlists.ts';
+  import { isSmart, playlistSubtitle } from '#lib/playlists.ts';
   import { playlistsStore } from '#lib/stores/playlists.svelte.ts';
 
   // "Add to Playlist": Apple Music's sheet — New Playlist… first, then every playlist, most recently
@@ -44,7 +44,9 @@
   });
 
   const recent = $derived(
-    [...playlistsStore.playlists].sort((a, b) => b.updatedAtUtc.localeCompare(a.updatedAtUtc))
+    playlistsStore.playlists
+      .filter((p) => !isSmart(p))
+      .sort((a, b) => b.updatedAtUtc.localeCompare(a.updatedAtUtc))
   );
 
   const what = $derived(songIds.length === 1 ? label : `${songIds.length} tracks`);

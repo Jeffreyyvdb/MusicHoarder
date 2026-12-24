@@ -10,6 +10,7 @@
 import {
   addPlaylistSongs,
   createPlaylist,
+  createSmartPlaylist,
   deletePlaylist,
   fetchPlaylists,
   importPlaylist as importPlaylistApi,
@@ -17,7 +18,9 @@ import {
   type PlaylistImportResult,
   removePlaylistSong,
   reorderPlaylistSongs,
+  type SmartPlaylistRules,
   updatePlaylist,
+  updateSmartPlaylistRules,
   type LibraryPlaylist,
   type PlaylistSongsResult
 } from '#lib/api/playlists.ts';
@@ -90,6 +93,22 @@ function byName(a: LibraryPlaylist, b: LibraryPlaylist): number {
 
 async function create(name: string, songIds: number[] = []): Promise<LibraryPlaylist> {
   return upsert(await createPlaylist(name, songIds));
+}
+
+async function createSmart(
+  name: string,
+  rules: SmartPlaylistRules,
+  exportToLibrary?: boolean
+): Promise<LibraryPlaylist> {
+  return upsert(await createSmartPlaylist(name, rules, exportToLibrary));
+}
+
+async function updateSmartRules(
+  id: number,
+  rules: SmartPlaylistRules,
+  name?: string
+): Promise<LibraryPlaylist> {
+  return upsert(await updateSmartPlaylistRules(id, rules, name));
 }
 
 async function importPlaylist(
@@ -179,6 +198,8 @@ export const playlistsStore = {
   load,
   revalidate,
   create,
+  createSmart,
+  updateSmartRules,
   importPlaylist,
   addSongs,
   removeSong,

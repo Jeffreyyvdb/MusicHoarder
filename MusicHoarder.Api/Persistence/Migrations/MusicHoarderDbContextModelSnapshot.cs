@@ -17,7 +17,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261224202332_AddWishlistItemReplacesSong";
+    public override string LastMigrationId => "20261224211120_AddPlaylistSmartRules";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1866,6 +1866,9 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<Guid>("OwnerUserId")
                     .HasColumnType("uuid");
+
+                b.Property<string>("SmartRulesJson")
+                    .HasColumnType("text");
 
                 b.Property<DateTime>("UpdatedAtUtc")
                     .HasColumnType("timestamp with time zone");
