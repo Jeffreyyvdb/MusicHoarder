@@ -69,23 +69,23 @@ public class BrowserDownloadEndpointsTests : IDisposable
         int? trackNumber = null,
         int? durationSeconds = 180,
         bool isBuilt = true) => new()
-    {
-        OwnerUserId = ownerId,
-        SourcePath = sourcePath,
-        DestinationPath = destinationPath,
-        FileName = fileName,
-        Extension = Path.GetExtension(fileName),
-        FileSizeBytes = File.Exists(destinationPath ?? sourcePath) ? new FileInfo(destinationPath ?? sourcePath).Length : 128,
-        Title = title,
-        Artist = artist,
-        AlbumArtist = artist,
-        Album = album,
-        TrackNumber = trackNumber,
-        DurationSeconds = durationSeconds,
-        LibraryBuildStatus = isBuilt ? LibraryBuildStatus.Done : LibraryBuildStatus.Pending,
-        LastModifiedUtc = DateTime.UtcNow,
-        IndexedAtUtc = DateTime.UtcNow,
-    };
+        {
+            OwnerUserId = ownerId,
+            SourcePath = sourcePath,
+            DestinationPath = destinationPath,
+            FileName = fileName,
+            Extension = Path.GetExtension(fileName),
+            FileSizeBytes = File.Exists(destinationPath ?? sourcePath) ? new FileInfo(destinationPath ?? sourcePath).Length : 128,
+            Title = title,
+            Artist = artist,
+            AlbumArtist = artist,
+            Album = album,
+            TrackNumber = trackNumber,
+            DurationSeconds = durationSeconds,
+            LibraryBuildStatus = isBuilt ? LibraryBuildStatus.Done : LibraryBuildStatus.Pending,
+            LastModifiedUtc = DateTime.UtcNow,
+            IndexedAtUtc = DateTime.UtcNow,
+        };
 
     private sealed class FakeTranscodeCache(TranscodeResult result) : ITranscodeCacheService
     {
