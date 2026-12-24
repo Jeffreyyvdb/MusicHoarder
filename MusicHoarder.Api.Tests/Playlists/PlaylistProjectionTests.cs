@@ -82,6 +82,51 @@ public class PlaylistProjectionTests
         Assert.Equal([7], dto.AddedSongIds);
     }
 
+    [Fact]
+    public async Task Build_projects_description_and_versioned_cover_url_for_native_playlists()
+    {
+        var options = NewOptions();
+        var updatedAt = new DateTime(2026, 6, 15, 12, 30, 0, DateTimeKind.Utc);
+        int withCoverId, withoutCoverId;
+        await using (var seed = new MusicHoarderDbContext(options))
+        {
+            var withCover = new Playlist
+            {
+                OwnerUserId = TestUsers.OwnerId,
+                Name = "Late Night",
+                Description = "Synthwave for long drives",
+                CoverImagePath = "/data/playlist-covers/playlist-1.jpg",
+                CoverContentType = "image/jpeg",
+                CoverUpdatedAtUtc = updatedAt,
+                CreatedAtUtc = updatedAt,
+                UpdatedAtUtc = updatedAt,
+            };
+            var withoutCover = new Playlist
+            {
+                OwnerUserId = TestUsers.OwnerId,
+                Name = "Plain",
+                CreatedAtUtc = updatedAt,
+                UpdatedAtUtc = updatedAt,
+            };
+            seed.Playlists.AddRange(withCover, withoutCover);
+            await seed.SaveChangesAsync();
+            withCoverId = withCover.Id;
+            withoutCoverId = withoutCover.Id;
+        }
+
+        await using var db = Context(options);
+        var rows = await db.Playlists.AsNoTracking().Include(p => p.Entries).ToListAsync();
+        var dtos = await PlaylistProjection.BuildAsync(db, TestLibraryScope.For(TestCurrentUserAccessor.OwnerUser), rows, default);
+
+        var withCoverDto = dtos.Single(p => p.Id == withCoverId);
+        Assert.Equal("Synthwave for long drives", withCoverDto.Description);
+        Assert.Equal($"/api/playlists/{withCoverId}/cover?v={updatedAt.Ticks}", withCoverDto.CoverUrl);
+
+        var withoutCoverDto = dtos.Single(p => p.Id == withoutCoverId);
+        Assert.Null(withoutCoverDto.Description);
+        Assert.Null(withoutCoverDto.CoverUrl);
+    }
+
     private static DbContextOptions<MusicHoarderDbContext> NewOptions() =>
         new DbContextOptionsBuilder<MusicHoarderDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString())

@@ -17,7 +17,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261224202332_AddWishlistItemReplacesSong";
+    public override string LastMigrationId => "20261224210932_AddPlaylistCoverAndDescription";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1846,8 +1846,23 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
 
+                b.Property<string>("CoverContentType")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)");
+
+                b.Property<string>("CoverImagePath")
+                    .HasMaxLength(2048)
+                    .HasColumnType("character varying(2048)");
+
+                b.Property<DateTime?>("CoverUpdatedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
                 b.Property<DateTime>("CreatedAtUtc")
                     .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("Description")
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)");
 
                 b.Property<string>("ExportFilePath")
                     .HasMaxLength(2048)

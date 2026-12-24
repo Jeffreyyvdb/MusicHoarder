@@ -127,6 +127,8 @@ public sealed partial class MemberWriteGuardMiddleware
         new("POST", PlaylistImportPattern(), Capability.None),
         new("PATCH", PlaylistByIdPattern(), Capability.None),
         new("DELETE", PlaylistByIdPattern(), Capability.None),
+        new("PUT", PlaylistCoverPattern(), Capability.None),
+        new("DELETE", PlaylistCoverPattern(), Capability.None),
         new("POST", PlaylistSongsPattern(), Capability.None),
         new("PUT", PlaylistSongsPattern(), Capability.None),
         new("DELETE", PlaylistSongByIdPattern(), Capability.None),
@@ -341,6 +343,9 @@ public sealed partial class MemberWriteGuardMiddleware
 
     [GeneratedRegex(@"^/api/playlists/\d+/?$", RegexOptions.IgnoreCase)]
     private static partial Regex PlaylistByIdPattern();
+
+    [GeneratedRegex(@"^/api/playlists/\d+/cover/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex PlaylistCoverPattern();
 
     [GeneratedRegex(@"^/api/playlists/\d+/songs/?$", RegexOptions.IgnoreCase)]
     private static partial Regex PlaylistSongsPattern();

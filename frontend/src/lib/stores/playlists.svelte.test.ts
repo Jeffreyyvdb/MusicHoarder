@@ -5,11 +5,13 @@ const api = vi.hoisted(() => ({
   addPlaylistSongs: vi.fn(),
   createPlaylist: vi.fn(),
   deletePlaylist: vi.fn(),
+  deletePlaylistCover: vi.fn(),
   fetchPlaylists: vi.fn(),
   importPlaylist: vi.fn(),
   removePlaylistSong: vi.fn(),
   reorderPlaylistSongs: vi.fn(),
-  updatePlaylist: vi.fn()
+  updatePlaylist: vi.fn(),
+  uploadPlaylistCover: vi.fn()
 }));
 vi.mock('#lib/api/playlists.ts', () => api);
 
@@ -63,5 +65,40 @@ describe('playlists store sorting', () => {
     await store.create(created.name);
 
     expect(store.playlists.map((p) => p.id)).toEqual(expectedByLocaleCompare.map((p) => p.id));
+  });
+
+  it('updates details, uploads a custom cover, and removes the cover', async () => {
+    const initial = makePlaylist(10, 'Night Drive');
+    const store = await loadStore([initial]);
+
+    const updated = { ...initial, name: 'Late Night', description: 'Synthwave for highways' };
+    api.updatePlaylist.mockResolvedValue(updated);
+    const detailsResult = await store.updateDetails(10, {
+      name: 'Late Night',
+      description: 'Synthwave for highways'
+    });
+    expect(api.updatePlaylist).toHaveBeenCalledExactlyOnceWith(10, {
+      name: 'Late Night',
+      description: 'Synthwave for highways'
+    });
+    expect(detailsResult.description).toBe('Synthwave for highways');
+    expect(store.byId.get(10)?.description).toBe('Synthwave for highways');
+
+    const withCover = { ...updated, coverUrl: '/api/playlists/10/cover?v=12345' };
+    const file = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'cover.jpg', {
+      type: 'image/jpeg'
+    });
+    api.uploadPlaylistCover.mockResolvedValue(withCover);
+    const uploaded = await store.uploadCover(10, file);
+    expect(api.uploadPlaylistCover).toHaveBeenCalledExactlyOnceWith(10, file);
+    expect(uploaded.coverUrl).toBe('/api/playlists/10/cover?v=12345');
+    expect(store.byId.get(10)?.coverUrl).toBe('/api/playlists/10/cover?v=12345');
+
+    const cleared = { ...updated, coverUrl: null };
+    api.deletePlaylistCover.mockResolvedValue(cleared);
+    const removed = await store.removeCover(10);
+    expect(api.deletePlaylistCover).toHaveBeenCalledExactlyOnceWith(10);
+    expect(removed.coverUrl).toBeNull();
+    expect(store.byId.get(10)?.coverUrl).toBeNull();
   });
 });

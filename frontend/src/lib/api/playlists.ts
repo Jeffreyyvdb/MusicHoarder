@@ -1,4 +1,5 @@
 import { requestJson } from '#lib/api/core.ts';
+import { API_PREFIX } from '#lib/library-requests.ts';
 
 export type PlaylistSourceType =
   | 'spotifyLiked'
@@ -22,6 +23,8 @@ export interface PlaylistSource {
 export interface LibraryPlaylist {
   id: number;
   name: string;
+  description?: string | null;
+  coverUrl?: string | null;
   source: PlaylistSource | null;
   // What plays, in order: the synced tracks, then the ones added in MusicHoarder.
   songIds: number[];
@@ -109,11 +112,16 @@ export async function fetchPlaylists(): Promise<PlaylistsResponse> {
 
 export async function createPlaylist(
   name: string,
-  songIds: number[] = []
+  songIds: number[] = [],
+  description?: string | null
 ): Promise<LibraryPlaylist> {
   return requestJson<LibraryPlaylist>('/api/playlists', {
     method: 'POST',
-    body: JSON.stringify({ name, songIds })
+    body: JSON.stringify({
+      name,
+      songIds,
+      ...(description !== undefined ? { description } : {})
+    })
   });
 }
 
@@ -132,12 +140,39 @@ export async function importPlaylist(
 
 export async function updatePlaylist(
   id: number,
-  patch: { name?: string; exportToLibrary?: boolean }
+  patch: { name?: string; description?: string | null; exportToLibrary?: boolean }
 ): Promise<LibraryPlaylist> {
   return requestJson<LibraryPlaylist>(`/api/playlists/${id}`, {
     method: 'PATCH',
     body: JSON.stringify(patch)
   });
+}
+
+export async function uploadPlaylistCover(id: number, file: File): Promise<LibraryPlaylist> {
+  const form = new FormData();
+  form.append('file', file, file.name);
+  return requestJson<LibraryPlaylist>(`/api/playlists/${id}/cover`, {
+    method: 'PUT',
+    body: form
+  });
+}
+
+export async function deletePlaylistCover(id: number): Promise<LibraryPlaylist> {
+  return requestJson<LibraryPlaylist>(`/api/playlists/${id}/cover`, {
+    method: 'DELETE'
+  });
+}
+
+/**
+ * Resolves a playlist cover URL for browser `<img>` elements: relative `/api/...` paths are
+ * routed through the same-origin proxy (`API_PREFIX`), while external URLs pass through unchanged.
+ */
+export function resolvePlaylistCoverUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  if (url.startsWith('/api/') && !url.startsWith(`${API_PREFIX}/`)) {
+    return `${API_PREFIX}${url}`;
+  }
+  return url;
 }
 
 export async function deletePlaylist(id: number): Promise<{ message: string }> {
