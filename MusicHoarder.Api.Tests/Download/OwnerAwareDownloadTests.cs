@@ -33,6 +33,7 @@ using MusicHoarder.Api.Tests.Deezer;
 using MusicHoarder.Api.Tests.Discover;
 using MusicHoarder.Api.Tests.Endpoints;
 using MusicHoarder.Api.Tests.Import;
+using MusicHoarder.Api.Tests.Library;
 using MusicHoarder.Api.Tests.Persistence;
 using MusicHoarder.Api.Tests.Sharing;
 using MusicHoarder.Api.Wishlist;
@@ -1447,7 +1448,7 @@ public sealed class OwnerAwareDownloadTests : IDisposable
         => new(
             db, new FileSystem(), new LibraryDestinationCleaner(new FileSystem()), options,
             new StaticOptionsMonitor<SlskdOptions>(new SlskdOptions()), Registry(options),
-            NullLogger<SongReportService>.Instance);
+            TestReplacedState.For(db), NullLogger<SongReportService>.Instance);
 
     private static HostedLibraryBuilder HostedBuilder(PostgresTestDatabase database, IOptions<MusicEnricherOptions> options)
     {

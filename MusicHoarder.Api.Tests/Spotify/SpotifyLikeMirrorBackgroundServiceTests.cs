@@ -120,6 +120,7 @@ public class SpotifyLikeMirrorBackgroundServiceTests
                 .AddSingleton<ISpotifyApiService>(Spotify)
                 .AddSingleton<ISpotifyIsrcResolver, MusicHoarder.Api.Tests.Deezer.FakeSpotifyIsrcResolver>()
                 .AddSingleton<IOwnerLookupService, TestOwnerLookupService>()
+                .AddSingleton<SpotifyLikeSweepGate>()
                 .AddScoped<SpotifyLikeMirrorReconciler>()
                 .BuildServiceProvider();
 

@@ -51,7 +51,8 @@ public sealed record SongReportResult(
 /// staying "Downloaded": the track is no longer in the library, a parked failure is not retried on its
 /// own (album completion reads it as a tombstone, and a playlist sync keeps the existing row), and the
 /// wishlist's Retry is there for a person who wants another attempt. A replacement queues the item that
-/// fetched the song at once; <see cref="ReportedSources"/> keeps it from fetching the same file.
+/// fetched the song at once; <see cref="ReportedSources"/> keeps it from fetching the same file. The like,
+/// plays and playlist places stay on the removed row until <see cref="ReplacedSongState"/> moves them.
 /// </para>
 /// </summary>
 public class SongReportService(
@@ -61,6 +62,7 @@ public class SongReportService(
     IOptions<MusicEnricherOptions> options,
     IOptionsMonitor<SlskdOptions> slskdOptions,
     Assets.AudioAssetRegistry assetRegistry,
+    ReplacedSongState replacedState,
     ILogger<SongReportService> logger)
 {
     public const string WishlistReportedError = "Reported as a wrong download and removed from the library.";
@@ -96,18 +98,20 @@ public class SongReportService(
         // file in between and outlive the removal.
         using var assetClaim = remove ? await Assets.AudioAssetRegistry.ClaimAsync(ct) : null;
 
-        var song = await db.Songs
-            .FirstOrDefaultAsync(s => s.Id == songId && s.OwnerUserId == ownerId && s.DeletedAtUtc == null, ct);
+        var (song, items) = await LoadAsync(ownerId, songId, ct);
+        if (remove && song is not null && items.Any(w => w.ReplacesSongId is { } earlier && earlier != songId))
+        {
+            // The song is itself a replacement that has not been given the state of the one before it.
+            foreach (var item in items)
+                item.DownloadedSongId = songId;
+            await db.SaveChangesAsync(ct);
+            await replacedState.MoveArrivedAsync(ct, ownerId);
+            db.ChangeTracker.Clear();
+            (song, items) = await LoadAsync(ownerId, songId, ct);
+        }
         if (song is null)
             return new SongReportResult(SongReportOutcome.NotFound, Message: $"Song {songId} not found.");
 
-        // A request that fetched the same file but is not linked to a song yet goes too: still naming
-        // the file, it would claim the bytes back for this library once anyone stores them there again.
-        var items = await db.WishlistItems
-            .Where(w => w.OwnerUserId == ownerId
-                && (w.DownloadedSongId == song.Id
-                    || (w.DownloadedSongId == null && w.DownloadedFilePath == song.SourcePath)))
-            .ToListAsync(ct);
         // The item that fetched this file, when several point at the song (one Downloaded, others
         // SkippedOwned because the track was already here when they synced).
         var fetcher = items.FirstOrDefault(w => w.DownloadedSongId == song.Id && w.DownloadedFilePath == song.SourcePath)
@@ -133,6 +137,11 @@ public class SongReportService(
             report.RemovedAtUtc = now;
             report.ReplacementRequested = replacementFor is not null;
 
+            // Requests that were still to deliver a copy of this song (it was a replacement itself) forget it too.
+            if (replacementFor is null)
+                foreach (var item in await db.WishlistItems.Where(w => w.OwnerUserId == ownerId && w.ReplacesSongId == song.Id).ToListAsync(ct))
+                    item.ReplacesSongId = null;
+
             // A request that waits counts as outstanding, so without room for it, it stays put until retried by hand.
             var spare = (admission?.Room.Remaining ?? 0) - (fetcher is null || MemberQuotas.RequeueAdds(fetcher) ? 1 : 0);
             foreach (var item in items)
@@ -143,6 +152,8 @@ public class SongReportService(
                 item.NextAttemptAtUtc = waits ? now + OtherRequestsWait : null;
                 item.LastError = WishlistReportedError;
                 item.DownloadedSongId = null;
+                // When the move above failed, the older song's state is worth more than what this one gathered since.
+                item.ReplacesSongId = replacementFor is null ? null : item.ReplacesSongId ?? song.Id;
                 item.DownloadedFilePath = null;
                 item.DownloadedVideoFilePath = null;
                 item.UpdatedAtUtc = now;
@@ -165,6 +176,24 @@ public class SongReportService(
             song.Id, reason, report.DownloadProvider ?? "none", report.RemovedAtUtc is not null, replacement?.Id);
 
         return new SongReportResult(SongReportOutcome.Reported, report, ReplacementItemId: replacement?.Id);
+    }
+
+    /// <summary>
+    /// The song and the requests that go with it. A request that fetched the same file but is not linked to a
+    /// song yet is one: still naming the file, it would claim the bytes back for this library once anyone
+    /// stores them there again.
+    /// </summary>
+    private async Task<(SongMetadata? Song, List<WishlistItem> Items)> LoadAsync(Guid ownerId, int songId, CancellationToken ct)
+    {
+        var song = await db.Songs
+            .FirstOrDefaultAsync(s => s.Id == songId && s.OwnerUserId == ownerId && s.DeletedAtUtc == null, ct);
+        return (song, song is null
+            ? []
+            : await db.WishlistItems
+                .Where(w => w.OwnerUserId == ownerId
+                    && (w.DownloadedSongId == song.Id
+                        || (w.DownloadedSongId == null && w.DownloadedFilePath == song.SourcePath)))
+                .ToListAsync(ct));
     }
 
     /// <summary>Deletes what MusicHoarder stored for the library owner's song. Null when the song may go.</summary>
@@ -248,6 +277,7 @@ public class SongReportService(
                 Album = DownloadTagWriter.ResolveAlbum(captured ? song.OriginalAlbum : song.Album, title).Truncate(512),
                 Isrc = (captured ? song.OriginalIsrc : song.Isrc).Truncate(32),
                 CreatedAtUtc = now,
+                ReplacesSongId = song.Id,
             };
             db.WishlistItems.Add(fetcher);
         }

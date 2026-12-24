@@ -204,6 +204,7 @@ public class SongReportServiceTests
             options,
             new StaticOptionsMonitor<SlskdOptions>(new SlskdOptions()),
             new MusicHoarder.Api.Assets.AudioAssetRegistry(options, TimeProvider.System, NullLogger<MusicHoarder.Api.Assets.AudioAssetRegistry>.Instance),
+            TestReplacedState.For(db),
             NullLogger<SongReportService>.Instance);
     }
 

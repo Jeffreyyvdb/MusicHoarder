@@ -437,6 +437,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<Artists.ArtistReleaseQueuer>();
         services.AddScoped<Artists.ArtistDiscographyService>();
         services.AddScoped<Library.SongReportService>();
+        services.AddScoped<Library.ReplacedSongState>();
         services.AddScoped<Artists.IArtistReleaseNotifier, Artists.ArtistReleaseNotifier>();
         services.AddScoped<Artists.ArtistMonitorSweep>();
         services.AddHostedService<Artists.ArtistMonitorBackgroundService>();
@@ -792,6 +793,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<SpotifyTokenRefreshHealth>();
         services.AddHostedService<SpotifyTokenRefreshService>();
         services.AddHostedService<SpotifyLibraryMatchBackgroundService>();
+        services.AddSingleton<SpotifyLikeSweepGate>();
         services.AddScoped<SpotifyLikeMirrorReconciler>();
         services.AddSingleton<SpotifyLikeMirrorBackgroundService>();
         services.AddSingleton<ISpotifyLikeMirrorTrigger>(sp => sp.GetRequiredService<SpotifyLikeMirrorBackgroundService>());
