@@ -7,8 +7,8 @@ const size = fc.integer({ min: 100, max: 4000 });
 const bar = fc.option(fc.double({ min: 0.01, max: 0.45, noNaN: true }), { nil: null });
 
 describe('crop matte (f9a0c1e6)', () => {
-  it('the picture inside the bars always covers the box once scaled, and the video never shrinks', () => {
-    fc.assert(
+  it('the picture inside the bars always covers the box once scaled, and the video never shrinks', async () => {
+    await fc.assert(
       fc.property(
         size,
         size,

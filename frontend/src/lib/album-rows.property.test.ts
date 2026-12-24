@@ -47,8 +47,8 @@ const tracklist: fc.Arbitrary<AlbumTracklist | null> = fc.option(
 );
 
 describe('album display rows (#335)', () => {
-  it('no two rows share a key, whatever the songs and tracklist', () => {
-    fc.assert(
+  it('no two rows share a key, whatever the songs and tracklist', async () => {
+    await fc.assert(
       fc.property(ownedSongs, tracklist, (songs, tl) => {
         const keys = buildDisplayRows(songs, tl).map((r) => r.key);
         expect(new Set(keys).size).toBe(keys.length);
@@ -56,8 +56,8 @@ describe('album display rows (#335)', () => {
     );
   });
 
-  it('every owned song shows exactly once, and every canonical track keeps its slot', () => {
-    fc.assert(
+  it('every owned song shows exactly once, and every canonical track keeps its slot', async () => {
+    await fc.assert(
       fc.property(ownedSongs, tracklist, (songs, tl) => {
         const rows = buildDisplayRows(songs, tl);
         const ownedIds = rows.flatMap((r) => (r.kind === 'owned' ? [r.song.id] : []));

@@ -652,14 +652,33 @@ final class OfflineMusicTests: XCTestCase {
         for file in [leftover, other, outside] { try Data("x".utf8).write(to: file) }
 
         // It may be a finished transfer iOS has yet to hand over.
-        XCTAssertEqual(DownloadSpace.removeLeftovers(inCaches: parent), 0)
+        XCTAssertEqual(DownloadSpace.removeLeftovers(inCaches: parent, nothingWaiting: false), 0)
         let later = Date().addingTimeInterval(2 * 24 * 60 * 60)
-        XCTAssertEqual(DownloadSpace.removeLeftovers(inCaches: parent, now: later), 1)
+        XCTAssertEqual(DownloadSpace.removeLeftovers(inCaches: parent, nothingWaiting: false, now: later), 1)
 
         XCTAssertFalse(FileManager.default.fileExists(atPath: leftover.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: other.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: outside.path))
-        XCTAssertEqual(DownloadSpace.removeLeftovers(inCaches: parent.appendingPathComponent("none")), 0)
+        XCTAssertEqual(DownloadSpace.removeLeftovers(inCaches: parent.appendingPathComponent("none"), nothingWaiting: true), 0)
+    }
+
+    func testRecentLeftoversGoAtOnceWhenNoSongIsWaiting() throws {
+        let caches = parent.appendingPathComponent("caches")
+        let folder = caches.appendingPathComponent("com.apple.nsurlsessiond/Downloads/com.example.app")
+        let temporary = parent.appendingPathComponent("tmp")
+        for place in [folder, temporary] {
+            try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+            for name in ["CFNetworkDownload_abc123.tmp", "notes.txt"] {
+                try Data("x".utf8).write(to: place.appendingPathComponent(name))
+            }
+        }
+
+        XCTAssertEqual(DownloadSpace.removeLeftovers(inTemporary: temporary, nothingWaiting: false), 0)
+        XCTAssertEqual(DownloadSpace.removeLeftovers(inTemporary: temporary, nothingWaiting: true), 1)
+        XCTAssertEqual(DownloadSpace.removeLeftovers(inCaches: caches, nothingWaiting: true), 1)
+        for place in [folder, temporary] {
+            XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: place.path), ["notes.txt"])
+        }
     }
 
     func testRemoveCollectionDeletesFilesBeforeSavingAndFallsBackOnAtomicOutOfSpace() throws {

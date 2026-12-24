@@ -26,8 +26,8 @@ const action = fc.oneof(
 );
 
 describe('input modality (ee6f546b)', () => {
-  it('only the skin, while it is on, marks how focus last moved', () => {
-    fc.assert(
+  it('only the skin, while it is on, marks how focus last moved', async () => {
+    await fc.assert(
       fc.property(fc.array(action, { maxLength: 30 }), (actions) => {
         const documentElement = { dataset: {} as Record<string, string> };
         const page = Object.assign(new EventTarget(), { documentElement });

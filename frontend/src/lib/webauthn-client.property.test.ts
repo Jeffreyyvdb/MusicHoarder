@@ -14,8 +14,8 @@ const capacitor = fc.option(
 );
 
 describe('passkey support (9cc71b45)', () => {
-  it('is never offered inside the app shell, and in a browser exactly when it has WebAuthn', () => {
-    fc.assert(
+  it('is never offered inside the app shell, and in a browser exactly when it has WebAuthn', async () => {
+    await fc.assert(
       fc.property(
         capacitor,
         fc.boolean(),

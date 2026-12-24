@@ -65,8 +65,8 @@ describe('one cover per album folder (e0e6f0be)', () => {
   const eligible = (song: ApiSong) =>
     song.isBuilt === true && !song.sharedByUserId && !song.deletedAtUtc;
 
-  it('a folder whose tracks all carry art loads one picture: its first track without a video', () => {
-    fc.assert(
+  it('a folder whose tracks all carry art loads one picture: its first track without a video', async () => {
+    await fc.assert(
       fc.property(library, (songs) => {
         const covers = electFolderCovers(songs);
         for (const folder of FOLDERS) {
@@ -85,8 +85,8 @@ describe('one cover per album folder (e0e6f0be)', () => {
     );
   });
 
-  it('a row borrows only from a track of its own folder, never a shared, unbuilt or deleted one', () => {
-    fc.assert(
+  it('a row borrows only from a track of its own folder, never a shared, unbuilt or deleted one', async () => {
+    await fc.assert(
       fc.property(library, (songs) => {
         const byId = new Map(songs.map((s) => [s.id, s]));
         for (const [id, standInId] of electFolderCovers(songs)) {
@@ -110,8 +110,8 @@ describe('when a song was added and liked (#384)', () => {
   });
   const ms = (value: string | null) => (value ? Date.parse(value) : Number.POSITIVE_INFINITY);
 
-  it('a liked song is liked at the earlier of its like and its Spotify save; an unliked one never is', () => {
-    fc.assert(
+  it('a liked song is liked at the earlier of its like and its Spotify save; an unliked one never is', async () => {
+    await fc.assert(
       fc.property(dates, (d) => {
         const liked = songLikedTime(d as ApiSong);
         const saved = d.spotifyLikedAtUtc ?? d.spotifyAddedAtUtc;
@@ -121,8 +121,8 @@ describe('when a song was added and liked (#384)', () => {
     );
   });
 
-  it('a song is added at the earlier of its acquisition and its Spotify save', () => {
-    fc.assert(
+  it('a song is added at the earlier of its acquisition and its Spotify save', async () => {
+    await fc.assert(
       fc.property(dates, (d) => {
         const added = songAddedIso(d as ApiSong);
         const earliest = Math.min(ms(d.acquiredAtUtc), ms(d.spotifyAddedAtUtc));
@@ -133,14 +133,14 @@ describe('when a song was added and liked (#384)', () => {
 });
 
 describe('Recently added (#78)', () => {
-  it('orders albums by when they were added, newest first, whatever their track ids', () => {
+  it('orders albums by when they were added, newest first, whatever their track ids', async () => {
     const album = fc.record({
       addedAtUtc: fc.option(iso, { nil: null }),
       firstTrackId: fc.integer({ min: 1, max: 100_000 }),
       tracks: fc.integer({ min: 1, max: 30 }),
       title: fc.stringMatching(/^[A-Z][a-z]{0,6}$/)
     });
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(album, { maxLength: 20 }), (rows) => {
         const albums = rows.map(
           (row) =>
@@ -263,7 +263,7 @@ describe('progress stream (#225)', () => {
     }
   }
 
-  it('closes after three malformed snapshots in a row, and only then', () => {
+  it('closes after three malformed snapshots in a row, and only then', async () => {
     const message = fc.oneof(
       fc
         .integer({ min: 0, max: 5000 })
@@ -272,7 +272,7 @@ describe('progress stream (#225)', () => {
     );
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
-      fc.assert(
+      await fc.assert(
         fc.property(fc.array(message, { maxLength: 20 }), (messages) => {
           vi.stubGlobal('EventSource', FakeEventSource);
           const seen: unknown[] = [];

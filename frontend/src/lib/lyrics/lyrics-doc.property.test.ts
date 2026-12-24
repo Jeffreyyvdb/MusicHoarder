@@ -20,8 +20,8 @@ const handedIn = fc.array(
 );
 
 describe('lyrics document follows the song (#199)', () => {
-  it('shows the text the current song was opened with, through track changes and prop refreshes', () => {
-    fc.assert(
+  it('shows the text the current song was opened with, through track changes and prop refreshes', async () => {
+    await fc.assert(
       fc.property(handedIn, (steps) => {
         let input = steps[0];
         const doc = createLyricsDoc({

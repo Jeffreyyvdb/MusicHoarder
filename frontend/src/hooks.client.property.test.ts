@@ -19,8 +19,8 @@ const thrown = fc
   });
 
 describe('client error hook (#779)', () => {
-  it('answers every error with a message and never loads the page again', () => {
-    fc.assert(
+  it('answers every error with a message and never loads the page again', async () => {
+    await fc.assert(
       fc.property(
         thrown,
         fc.constantFrom('unknown', 'app', 'framework'),

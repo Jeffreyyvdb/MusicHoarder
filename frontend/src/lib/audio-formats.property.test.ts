@@ -34,32 +34,32 @@ function memoryStorage(): Storage {
 }
 
 describe('audio formats (bbeb961a)', () => {
-  it('a format the browser says it cannot play is always decoded on the server', () => {
-    fc.assert(
+  it('a format the browser says it cannot play is always decoded on the server', async () => {
+    await fc.assert(
       fc.property(knownFormat, (format) => {
         expect(needsConversion(format, () => '', new Set())).toBe(true);
       })
     );
   });
 
-  it('a format the browser claims and never failed is streamed as it is', () => {
-    fc.assert(
+  it('a format the browser claims and never failed is streamed as it is', async () => {
+    await fc.assert(
       fc.property(anyFormat, claim, (format, answer) => {
         expect(needsConversion(format, () => answer, new Set())).toBe(false);
       })
     );
   });
 
-  it('a format that once failed is decoded whatever the browser claims', () => {
-    fc.assert(
+  it('a format that once failed is decoded whatever the browser claims', async () => {
+    await fc.assert(
       fc.property(anyFormat, claim, (format, answer) => {
         expect(needsConversion(format, () => answer, new Set([format]))).toBe(true);
       })
     );
   });
 
-  it('what one browser build failed to play is never held against another', () => {
-    fc.assert(
+  it('what one browser build failed to play is never held against another', async () => {
+    await fc.assert(
       fc.property(formats, fc.string(), fc.string(), (failed, agent, otherAgent) => {
         fc.pre(agent !== otherAgent);
         const storage = memoryStorage();
