@@ -108,23 +108,11 @@ jobs:
         with:
           seconds: 30
 
-  dotnet:
+  dotnet-checks:
+    # Everything about the .NET code except running its tests: formatting, and a build of every project
+    # with the analyzers on and warnings as errors.
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # For the few tests that need what only Postgres does ([PostgresFact]); the rest use EF InMemory.
-    # Same major as the AppHost's image. Throwaway credentials, reachable only inside this job.
-    services:
-      postgres:
-        image: postgres:17.6
-        env:
-          POSTGRES_PASSWORD: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -159,37 +147,83 @@ jobs:
       - name: Build AppHost
         run: dotnet build MusicHoarder.AppHost/MusicHoarder.AppHost.csproj --no-restore -c Release
 
+      - uses: ./.github/actions/budget
+        with:
+          warn_seconds: 270
+          seconds: 360
+
+  dotnet-tests:
+    # The test suite in two parallel shards. Each builds for itself instead of waiting for a shared
+    # build, and leaves the analyzers to `dotnet-checks`: they are more than half of the compile.
+    # A third shard would not answer sooner, because `dotnet-checks` takes about as long as these two.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    # For the few tests that need what only Postgres does ([PostgresFact]); the rest use EF InMemory.
+    # Same major as the AppHost's image. Throwaway credentials, reachable only inside this job.
+    services:
+      postgres:
+        image: postgres:17.6
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/budget
+
+      - name: Setup .NET
+        uses: ./.github/actions/setup-dotnet-cached
+        with:
+          read-only-cache: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
+
+      - name: Restore
+        run: dotnet restore MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj
+
+      - name: Build
+        run: dotnet build MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj --no-restore -c Release -p:RunAnalyzers=false
+
       - name: Test
-        run: >-
-          dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj --no-build -c Release --verbosity normal
-          --filter "FullyQualifiedName!~MusicHoarder.Api.Tests.Invariants"
+        run: bash scripts/dotnet-test-shard.sh ${{ matrix.shard }}
         env:
           MUSICHOARDER_TEST_POSTGRES: Host=127.0.0.1;Port=5432;Username=postgres;Password=postgres
 
-      # 200 since the clean-edit check (PR #805): main already ran 165-170 s, and the check adds a
-      # migration snapshot to build and spectrogram tests to run, about 15 s together. 210 since hosted
-      # storage (PR #809): main ran about 194 s, and the PR's migration snapshot and asset tests add
-      # 3 s to the build and 2 s to the tests, which left no room for a restore that varies by 10 s.
-      # 240 since 2026-11-27: the runners alone move this job by about 80 s. One commit of PR #807
-      # measured 135 s and then 216 s, and main itself ranged 122-194 s over the same evening, so
-      # 210 failed changes that had made nothing slower. 240 still catches a real jump.
-      # 300 since 2026-12-02: from 2026-11-30 to 2026-12-02 main ran 138-258 s (p50 about 205 s) and
-      # PRs 142-254 s (p50 193 s, p95 246 s), and PR #823 went over at 244 s and 283 s with every test
-      # passing. The Test step itself grew from about 60 s to about 110 s over that week as tests were
-      # added, which moved the whole band up. 300 is about 50 s over the p95. It fails a change that
-      # adds about 100 s to a typical run, or a minute to a slow one; a smaller slowdown has to be
-      # caught by watching the trend, because the runners alone vary this job by about 80 s.
-      # 360 since 2026-12-05: main's last six pushes ran 224-300 s (two at 299 s and 300 s), and
-      # PR #870, a frontend-only change, went over at 331 s and 307 s with all 6,370 tests passing.
-      # The Test step alone now runs 124-171 s, up from about 110 s on 2026-12-02.
-      # warn 360 / hard 480 since 2026-12-21: across runs 3560-3582 (n=19, warm caches), dotnet ran
-      # min 234 s, p50 263 s, p95 357 s, max 367 s (PR #1327 failed at 367 s of 360 s with an 8 s
-      # cached restore and all tests passing). Keep a soft warning at 360 s and raise the hard
-      # ceiling to 480 s to absorb runner CPU variance without blocking ci-gate.
+      # Six shard runs on 2026-12-24 took 170-274 s with the same tests: the runners alone vary this
+      # much, so the hard limit leaves room above the slowest.
       - uses: ./.github/actions/budget
         with:
-          warn_seconds: 360
-          seconds: 480
+          warn_seconds: 300
+          seconds: 420
+
+  dotnet:
+    # One stable check over the .NET jobs, for ci-gate and the Dependabot wait list.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [dotnet-checks, dotnet-tests]
+    if: always()
+    steps:
+      - name: Check .NET results
+        env:
+          CHECKS_RESULT: ${{ needs.dotnet-checks.result }}
+          TESTS_RESULT: ${{ needs.dotnet-tests.result }}
+        run: |
+          set -euo pipefail
+          echo "dotnet-checks: ${CHECKS_RESULT}"
+          echo "dotnet-tests: ${TESTS_RESULT}"
+          if [ "${CHECKS_RESULT}" != "success" ] || [ "${TESTS_RESULT}" != "success" ]; then
+            echo "::error::The .NET checks or a test shard did not succeed."
+            exit 1
+          fi
 
   frontend:
     runs-on: ubuntu-latest
