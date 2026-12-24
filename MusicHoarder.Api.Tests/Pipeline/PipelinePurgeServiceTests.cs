@@ -569,7 +569,13 @@ public class PipelinePurgeServiceTests
             var claim = MusicHoarder.Api.Assets.AudioAssetRegistry.ClaimAsync(giveUp.Token);
             AtDelete = (saved, !claim.IsCompleted);
             giveUp.Cancel();
-            if (claim.IsCompletedSuccessfully) claim.Result.Dispose();
+            // The claim can still be granted after the cancel, when the purge lets go before the cancellation
+            // runs. It is process-wide, so dropping it unreleased hangs every later test that needs it.
+            _ = claim.ContinueWith(
+                granted => granted.Result.Dispose(),
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnRanToCompletion,
+                TaskScheduler.Default);
         }
     }
 
