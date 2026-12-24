@@ -113,6 +113,9 @@ bash "$ROOT/scripts/test-sync-main-ruleset.sh"
 echo "Running ruleset drift issue regression tests..."
 bash "$ROOT/scripts/test-sync-ruleset-drift-issue.sh"
 
+echo "Running Dependabot App secrets issue regression tests..."
+bash "$ROOT/scripts/test-sync-dependabot-app-secrets-issue.sh"
+
 echo "Running PR preview GHCR prune regression tests..."
 bash "$ROOT/scripts/test-pr-preview-ghcr-prune.sh"
 
