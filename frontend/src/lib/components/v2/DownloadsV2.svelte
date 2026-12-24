@@ -14,6 +14,7 @@
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { recoverDownloadAuth } from '#lib/download-auth-recovery.ts';
   import {
+    COLLECTION_DOWNLOAD_LABELS,
     collectionMarks,
     formatSongCount,
     libraryFailures,
@@ -200,6 +201,7 @@
 
       <ul class="-mx-2 flex flex-col" aria-label="On this phone">
         {#each rows as row (row.id)}
+          {@const mark = marks.get(row.id) ?? 'failed'}
           <li
             data-mh-download-row={row.id}
             class="hover:bg-accent flex items-center rounded-xl transition-colors"
@@ -216,7 +218,7 @@
                 <span
                   class="text-footnote text-muted-foreground md:text-nav mt-0.5 flex items-center gap-1.5 tabular-nums"
                 >
-                  <DownloadMark state={marks.get(row.id) ?? 'failed'} />
+                  <DownloadMark state={mark} label={COLLECTION_DOWNLOAD_LABELS[mark]} />
                   <span class="truncate">{row.subtitle} · {formatBytesShort(row.bytes)}</span>
                 </span>
               </span>

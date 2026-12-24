@@ -123,4 +123,34 @@ describe('DownloadsV2', () => {
     expect(body).toContain('Not enough space');
     expect(body).not.toContain('Try again');
   });
+
+  it('announces the download status on each collection row icon', () => {
+    const statusIconTag = (html: string) => {
+      const rowMatch = html.match(/<li[^>]*data-mh-download-row="album:1"[^>]*>([\s\S]*?)<\/li>/);
+      expect(rowMatch).not.toBeNull();
+      const linkMatch = rowMatch![1].match(/<a\b[^>]*>([\s\S]*?)<\/a>/);
+      expect(linkMatch).not.toBeNull();
+      const svgMatch = linkMatch![1].match(/<svg\b[^>]*role="img"[^>]*>/);
+      expect(svgMatch).not.toBeNull();
+      return svgMatch![0];
+    };
+
+    const readyIcon = statusIconTag(withSongs(entry('ready', null))());
+    expect(readyIcon).toContain('aria-label="Downloaded"');
+    expect(readyIcon).not.toContain('aria-hidden="true"');
+
+    const waitingPage = withSongs(entry('ready', null), entry('waiting', null));
+    const waitingIcon = statusIconTag(waitingPage());
+    expect(waitingIcon).toContain('aria-label="Downloading"');
+    expect(waitingIcon).not.toContain('aria-hidden="true"');
+
+    mockLibrary = { ...mockLibrary, waitsForWifi: true };
+    const wifiIcon = statusIconTag(waitingPage());
+    expect(wifiIcon).toContain('aria-label="Waiting for Wi-Fi to download"');
+    expect(wifiIcon).not.toContain('aria-hidden="true"');
+
+    const failedIcon = statusIconTag(withSongs(entry('ready', null), entry('failed', 'network'))());
+    expect(failedIcon).toContain('aria-label="Not fully downloaded"');
+    expect(failedIcon).not.toContain('aria-hidden="true"');
+  });
 });
