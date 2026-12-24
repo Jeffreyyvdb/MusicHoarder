@@ -305,20 +305,11 @@ jobs:
           fi
           echo "version=${version}" >>"$GITHUB_OUTPUT"
 
-      # Cache ~/.cache/ms-playwright keyed on the exact playwright-core version and perf/bun.lock.
-      # Manual workflow_dispatch runs check out the PR head under the main ref, so use read-only
-      # restore to avoid writing untrusted data into the main cache scope.
-      - name: Cache Playwright browsers
-        id: playwright-cache
-        if: github.event_name == 'pull_request'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}-${{ hashFiles('perf/bun.lock') }}
-
+      # Restore ~/.cache/ms-playwright read-only from the shared main cache seeded by ci.yml (perf).
+      # Avoiding writes on pull_request prevents 307 MiB per-PR cache bloat, and avoiding writes on
+      # workflow_dispatch prevents poisoning the main cache scope from a PR head checkout.
       - name: Restore Playwright browsers (read-only)
-        id: playwright-cache-restore
-        if: github.event_name != 'pull_request'
+        id: playwright-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
@@ -330,7 +321,7 @@ jobs:
         run: node node_modules/playwright-core/cli.js install-deps chromium
 
       - name: Install Playwright Chromium
-        if: steps.playwright-cache.outputs.cache-hit != 'true' && steps.playwright-cache-restore.outputs.cache-hit != 'true'
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
         working-directory: perf
         run: node node_modules/playwright-core/cli.js install chromium
 
