@@ -46,7 +46,7 @@
         priority
         width={2400}
         height={1543}
-        sizes="(min-width: 1200px) 1200px, 100vw"
+        sizes="(min-width: 1200px) 1200px, calc(100vw - 2rem)"
         alt="MusicHoarder on a desktop and an iPhone: the Home page of a real library, next to Now Playing with time-synced lyrics over the song's music video"
       />
     </div>

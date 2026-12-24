@@ -198,7 +198,7 @@ for (const scheme of ['light', 'dark'] as const) {
     `[${scheme}] theme class matches the scheme on the first frame`,
     landing.dark === (scheme === 'dark')
   );
-  const heroPattern = scheme === 'dark' ? /^hero-dark/ : /^hero(-\d+)?\.webp$/;
+  const heroPattern = scheme === 'dark' ? /^hero-dark/ : /^hero(-\d+)?\.(avif|webp)$/;
   check(
     `[${scheme}] hero shows the theme's file, eager, high priority`,
     heroPattern.test(landing.heroFile ?? '') &&
