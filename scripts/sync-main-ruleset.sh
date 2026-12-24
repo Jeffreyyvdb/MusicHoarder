@@ -10,6 +10,10 @@
 #
 # Note: Run --apply only after any PR adding newly required checks (such as ci-gate or merge_group
 # support) has merged to `main`, so queued PRs do not wait on a check that does not yet exist.
+#
+# The ruleset has no merge_queue rule because GitHub offers merge queues only to repositories owned
+# by an organization, and this one is owned by a user. Its one bypass actor (RepositoryRole 5) is
+# the repository admin role.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -279,8 +283,16 @@ if [ "$mode" = "check" ]; then
     exit 2
   fi
 
-  jq -S "$NORMALIZE_FILTER" "$live_raw" > "$live_norm"
-  jq -S "$NORMALIZE_FILTER" "$RULESET_FILE" > "$desired_norm"
+  # GitHub leaves bypass_actors out for callers without write access to the ruleset, such as the
+  # drift workflow's token. An absent list is unknown, not empty, so it is not compared.
+  compare_filter="$NORMALIZE_FILTER"
+  if jq -e 'has("bypass_actors") | not' "$live_raw" >/dev/null; then
+    compare_filter="${NORMALIZE_FILTER} | del(.bypass_actors)"
+    echo "note: bypass_actors is not visible to this token and was not compared" >&2
+  fi
+
+  jq -S "$compare_filter" "$live_raw" > "$live_norm"
+  jq -S "$compare_filter" "$RULESET_FILE" > "$desired_norm"
 
   rel_file="${RULESET_FILE#"$ROOT"/}"
   if diff -u --label "live:${REPO}#${RULESET_ID}" --label "desired:${rel_file}" "$live_norm" "$desired_norm"; then

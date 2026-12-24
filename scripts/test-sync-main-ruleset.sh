@@ -4,6 +4,7 @@
 # Verifies that:
 #   - `--check` exits 0 when live ruleset matches `.github/rulesets/main.json` (ignoring metadata
 #     and array ordering), exits 1 with a unified diff on drift, and exits 2 on GitHub API errors.
+#   - `--check` compares bypass actors only when the token can see them.
 #   - `--verify-checks` confirms required checks (`ci-gate`, `conventional-commit`) appeared across
 #     recent `main` commit check runs and recent PR head check runs, and fails with exit 1 when any
 #     required check is missing.
@@ -154,13 +155,29 @@ out="$(run_script "$state" --check 2>&1)" || status=$?
 assert_eq "check-clean-exit" "0" "$status"
 assert_contains "check-clean-msg" "$out" "matches .github/rulesets/main.json"
 
-# 2. --check drift detection (missing merge_queue and ci-gate)
+# 2. --check drift detection (missing required_status_checks rule)
 reset_state "$state"
-jq '.rules |= map(select(.type != "merge_queue"))' "$RULESET_FILE" > "$state/live-ruleset.json"
+jq '.rules |= map(select(.type != "required_status_checks"))' "$RULESET_FILE" > "$state/live-ruleset.json"
 status=0
 out="$(run_script "$state" --check 2>&1)" || status=$?
 assert_eq "check-drift-exit" "1" "$status"
-assert_contains "check-drift-diff" "$out" '"type": "merge_queue"'
+assert_contains "check-drift-diff" "$out" '+            "context": "ci-gate"'
+
+# 2b. --check ignores bypass_actors when the API leaves it out (read-only token)
+reset_state "$state"
+jq 'del(.bypass_actors)' "$RULESET_FILE" > "$state/live-ruleset.json"
+status=0
+out="$(run_script "$state" --check 2>&1)" || status=$?
+assert_eq "check-hidden-bypass-exit" "0" "$status"
+assert_contains "check-hidden-bypass-note" "$out" "bypass_actors is not visible"
+
+# 2c. --check reports a visible bypass list that differs, including an empty one
+reset_state "$state"
+jq '.bypass_actors = []' "$RULESET_FILE" > "$state/live-ruleset.json"
+status=0
+out="$(run_script "$state" --check 2>&1)" || status=$?
+assert_eq "check-bypass-drift-exit" "1" "$status"
+assert_contains "check-bypass-drift-diff" "$out" '"actor_type": "RepositoryRole"'
 
 # 3. --check API error exits 2 (not 1, so workflow does not treat outages as drift)
 reset_state "$state"
