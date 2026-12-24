@@ -1,6 +1,7 @@
 # Audits live GitHub ruleset 16612368 on `main` against `.github/rulesets/main.json` in read-only
-# mode so branch protection or merge queue drift is caught without storing repository admin secrets
-# in GitHub Actions.
+# mode so branch protection drift is caught without storing repository admin secrets in GitHub
+# Actions. The token cannot see the ruleset's bypass actors, so a change to those is only caught by
+# running `scripts/sync-main-ruleset.sh --check` as a maintainer.
 #
 # When drift is detected, `check-drift` publishes the unified diff to the workflow job summary and
 # `report-drift` (the only job granted `issues: write`) opens or updates a single `ruleset-drift`
