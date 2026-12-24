@@ -508,7 +508,7 @@
             error={panelLoadError}
           >
             {#snippet children(ProvidersSection)}
-              <ProvidersSection {admin} {demo} {settingsState} />
+              <ProvidersSection {admin} {settingsState} />
             {/snippet}
           </LazyOverlay>
         </div>
@@ -619,7 +619,7 @@
               error={panelLoadError}
             >
               {#snippet children(SourcesSection)}
-                <SourcesSection {admin} {demo} {settingsState} />
+                <SourcesSection {admin} {settingsState} />
               {/snippet}
             </LazyOverlay>
           {:else if section === 'output'}
@@ -631,7 +631,7 @@
               error={panelLoadError}
             >
               {#snippet children(OutputSection)}
-                <OutputSection {admin} {demo} {settingsState} />
+                <OutputSection {admin} {settingsState} />
               {/snippet}
             </LazyOverlay>
           {:else if section === 'people'}

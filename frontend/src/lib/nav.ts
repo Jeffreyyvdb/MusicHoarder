@@ -493,11 +493,8 @@ export function navGroupsFor(user: NavAudience): NavGroup[] {
 }
 
 function accountGroupsFor(user: NavAudience): NavGroup[] {
-  // The demo keeps the full nav on purpose: it exists to show the whole product, pipeline
-  // included, and it is already write-blocked server-side by DemoReadOnlyMiddleware. Narrowing it
-  // to Listen would quietly turn the public demo into a music player. It loses only the pages in
-  // DEMO_HIDDEN_ITEMS, whose data is not the demo's own. A member is narrowed to listening,
-  // chatting and reviewing their own songs.
+  // The demo shows what an invited member who may request music gets, read-only:
+  // DemoReadOnlyMiddleware refuses its writes.
   if (isAdmin(user)) return NAV_GROUPS;
   if (isDemo(user)) return DEMO_GROUPS;
   if (canRequestMusic(user)) return REQUESTER_GROUPS;
@@ -505,23 +502,11 @@ function accountGroupsFor(user: NavAudience): NavGroup[] {
 }
 
 /**
- * The pages the demo account does not see, by nav item id. The demo reads every other page
- * through the ordinary per-user query filter, so it only ever sees its own seeded rows; each of
- * these instead reads something about the instance or is disabled in demo mode:
+ * The pages a requesting member has and the demo account does not, by nav item id:
  * - `messages`: chats are disabled in the shared public demo.
- * - `playlist-sync`: lists the Spotify account the instance is connected to.
- * - `clean-edits`: runs against the instance's files and third-party catalogs, admin-only.
  * - `following`: reads a third-party catalog for the instance, and following queues downloads.
- *
- * Hiding an item here hides it from every nav surface, and the route guard
- * ({@link isPathAllowedFor}) follows for any path no visible item shares.
  */
-export const DEMO_HIDDEN_ITEMS: ReadonlySet<string> = new Set([
-  'messages',
-  'following',
-  'playlist-sync',
-  'clean-edits'
-]);
+export const DEMO_HIDDEN_ITEMS: ReadonlySet<string> = new Set(['messages', 'following']);
 
 /** The groups without the hidden items; a group left with none goes too. */
 function withoutHidden(groups: NavGroup[], hidden: ReadonlySet<string>): NavGroup[] {
@@ -530,8 +515,6 @@ function withoutHidden(groups: NavGroup[], hidden: ReadonlySet<string>): NavGrou
     .map((g) => ({ ...g, items: g.items.filter((item) => !hidden.has(item.id)) }))
     .filter((g) => g.items.length > 0);
 }
-
-const DEMO_GROUPS: NavGroup[] = withoutHidden(NAV_GROUPS, DEMO_HIDDEN_ITEMS);
 
 /**
  * Pages about getting music from other services, by nav item id: every Add page, the Spotify mirror
@@ -583,6 +566,8 @@ const REQUESTER_GROUPS: NavGroup[] = [
   }))
 ];
 
+const DEMO_GROUPS: NavGroup[] = withoutHidden(REQUESTER_GROUPS, DEMO_HIDDEN_ITEMS);
+
 /** Whoever the nav is being built for. Structural, so tests can pass a bare object. */
 export type NavAudience = Pick<SessionUser, 'role' | 'isAdmin' | 'capabilities'> | null | undefined;
 
@@ -595,9 +580,7 @@ export type NavAudience = Pick<SessionUser, 'role' | 'isAdmin' | 'capabilities'>
  * through to its track page was silently bounced to the overview.
  */
 export function allowedPathPrefixesFor(user: NavAudience): string[] {
-  // Admin and demo roam freely; the demo's few hidden pages are taken out by
-  // hiddenPathPrefixesFor — see navGroupsFor.
-  if (isAdmin(user) || isDemo(user)) return ['/'];
+  if (isAdmin(user)) return ['/'];
 
   const fromNav = navGroupsFor(user).flatMap((g) => [
     pathOf(g.hub),
@@ -624,9 +607,8 @@ export function allowedPathPrefixesFor(user: NavAudience): string[] {
  * Paths the route guard refuses on top of {@link allowedPathPrefixesFor}: the paths of nav items
  * this account's nav leaves out. A path stays open when a visible item lives there too (the
  * Inbox's queues share `/inbox` and are told apart by `?tab=`, so a hidden queue is handled by
- * the Inbox itself) or when the allowlist names it outright (a member's own `/settings`). This is
- * what keeps the demo account, which otherwise roams everywhere, off the pages its nav hides.
- * The admin-only pages no nav item names are refused the same way, and so is everything the iOS app
+ * the Inbox itself) or when the allowlist names it outright (a member's own `/settings`). The
+ * admin-only pages no nav item names are refused the same way, and so is everything the iOS app
  * leaves out.
  */
 export function hiddenPathPrefixesFor(user: NavAudience): string[] {
@@ -851,7 +833,7 @@ export function isTabRoot(url: ReadonlyURL, user: NavAudience): boolean {
  *    - Library collections & track pages (/library?..., /artists, /tracks, /playlists, /track,
  *      /catalog) → Library
  *    - Listening & server/admin routes (/listening, /inbox, /manage, /pipeline, /settings for
- *      admin/demo) → Home
+ *      an admin) → Home
  *    - Unowned routes outside the audience's nav groups (e.g. a member deep-linking /settings
  *      with no active tab) → null.
  */

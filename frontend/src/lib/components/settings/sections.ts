@@ -1,6 +1,6 @@
 import type { ReadonlyURL } from '$app/state';
 import type { InstanceSettingGroup } from '#lib/api-client.ts';
-import { isAdmin, isDemo } from '#lib/auth/capabilities.ts';
+import { isAdmin } from '#lib/auth/capabilities.ts';
 import type { SessionUser } from '#lib/auth/session-types.ts';
 import { offersMusicSources } from '#lib/native/ios-limits.ts';
 import { GROUPS as INSTANCE_GROUPS } from '#lib/components/settings/instance-settings.ts';
@@ -63,16 +63,11 @@ const MEMBER_SECTIONS: ReadonlySet<SectionId> = new Set([
   'whats-new'
 ]);
 
-/** Instance-wide administration: the demo account, which any stranger can open, never sees it. */
-const ADMIN_ONLY: ReadonlySet<SectionId> = new Set(['people', 'instance', 'diagnostics']);
-
 /** Where music comes from and how it is fetched: not in the iOS app (`#lib/native/ios-limits`). */
 const MUSIC_SOURCE_SECTIONS: ReadonlySet<SectionId> = new Set(['sources', 'providers']);
 
 /**
- * An admin sees every section. The demo sees all but People, Keys and integrations, and
- * Diagnostics (inviting and sharing are administration, and the keys are the instance's
- * credentials; its view of the rest is read-only). A member gets Settings for their own
+ * An admin sees every section. Everyone else, the demo included, gets Settings for their own
  * account, playback, personal preferences (scrobbling, keyboard shortcuts, notifications),
  * and public release notes, since every other section is instance configuration. `keepsDownloads`
  * is whether this device can keep music on it: only then is there anything to set under Downloads.
@@ -84,7 +79,6 @@ export function visibleSections(user: Audience, keepsDownloads = false): Section
       (offersMusicSources() || !MUSIC_SOURCE_SECTIONS.has(s.id))
   );
   if (isAdmin(user)) return sections;
-  if (isDemo(user)) return sections.filter((s) => !ADMIN_ONLY.has(s.id));
   return sections.filter((s) => MEMBER_SECTIONS.has(s.id));
 }
 
@@ -100,7 +94,7 @@ export function requestedSection(url: ReadonlyURL): string | null {
 }
 
 export type SettingsView = {
-  /** The section to show; null shows the root list (stacked admin/demo only). */
+  /** The section to show; null shows the root list (a stacked admin only). */
   section: SectionId | null;
   /**
    * The person a People URL drills into (`?tab=people&person=<id>`): a detail page pushed over

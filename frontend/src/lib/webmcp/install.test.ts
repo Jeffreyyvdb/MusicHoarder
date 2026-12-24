@@ -64,13 +64,13 @@ describe('webmcp install', () => {
     expect(names.some((name) => name.includes('inbox') || name.includes('review'))).toBe(false);
   });
 
-  it('loads inbox tools dynamically for admin and demo users', async () => {
+  it('loads inbox tools for an admin only', async () => {
     const adminNames = (await toolsFor(adminUser)).map((t) => t.name);
-    const demoNames = (await toolsFor(demoUser)).map((t) => t.name);
     expect(adminNames).toContain('get_inbox_summary');
     expect(adminNames).toContain('decide_tag_review');
-    expect(demoNames).toContain('get_inbox_summary');
-    expect(demoNames).not.toContain('decide_tag_review');
+    for (const user of [demoUser, memberUser]) {
+      expect((await toolsFor(user)).map((t) => t.name)).not.toContain('get_inbox_summary');
+    }
   });
 
   it('does nothing when the browser has no WebMCP context or there is no user', async () => {

@@ -60,8 +60,8 @@ export function emptyLibraryState(
   if (isDemo(user) && !offersMusicSources()) {
     return {
       title,
-      hint: 'This demo account is read-only. Open Pipeline to see how MusicHoarder works.',
-      action: { label: 'Open Pipeline', icon: Workflow, variant: 'default', href: '/pipeline' },
+      hint: 'This demo account is read-only.',
+      action: { label: 'Open Settings', icon: Settings, variant: 'default', href: '/settings' },
       secondaryActions: []
     };
   }
@@ -69,20 +69,14 @@ export function emptyLibraryState(
   if (isDemo(user)) {
     return {
       title,
-      hint: 'This demo account is read-only. Explore Discover or open Pipeline to see how MusicHoarder works.',
+      hint: 'This demo account is read-only. Explore Discover to see how members find music.',
       action: {
         label: 'Browse Discover',
         icon: Compass,
         variant: 'default',
         href: '/discover'
       },
-      secondaryActions: [
-        {
-          label: 'Open Pipeline',
-          icon: Workflow,
-          href: '/pipeline'
-        }
-      ]
+      secondaryActions: []
     };
   }
 

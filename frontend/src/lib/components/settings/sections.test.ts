@@ -14,7 +14,7 @@ const member = { role: 'Member', isAdmin: false } as const;
 const at = (path: string) => new URL(path, 'http://x');
 
 describe('visibleSections', () => {
-  it('gives an admin all eleven, the demo all but the admin-only three, a member Account, Playback, Preferences, and What’s new', () => {
+  it('gives an admin all eleven, a member and the demo Account, Playback, Preferences, and What’s new', () => {
     expect(visibleSections(admin).map((s) => s.id)).toEqual([
       'sources',
       'account',
@@ -28,22 +28,14 @@ describe('visibleSections', () => {
       'updates',
       'diagnostics'
     ]);
-    expect(visibleSections(demo).map((s) => s.id)).toEqual([
-      'sources',
-      'account',
-      'playback',
-      'preferences',
-      'providers',
-      'output',
-      'whats-new',
-      'updates'
-    ]);
-    expect(visibleSections(member).map((s) => s.id)).toEqual([
-      'account',
-      'playback',
-      'preferences',
-      'whats-new'
-    ]);
+    for (const user of [member, demo]) {
+      expect(visibleSections(user).map((s) => s.id)).toEqual([
+        'account',
+        'playback',
+        'preferences',
+        'whats-new'
+      ]);
+    }
   });
 
   it('adds Downloads for everyone, and only on a device that keeps music', () => {
@@ -99,9 +91,9 @@ describe('resolveSettingsView', () => {
     );
     // People is administration: the demo is folded away from it, person and all.
     expect(resolveSettingsView(at('/settings?tab=people&person=7'), demo, false)).toEqual({
-      section: 'sources',
+      section: 'account',
       person: null,
-      redirect: '/settings?tab=sources'
+      redirect: '/settings?tab=account'
     });
     // So are the instance's keys and diagnostics: a demo link to them lands on the root or the first section.
     expect(resolveSettingsView(at('/settings?tab=instance'), demo, true)).toEqual({
@@ -111,9 +103,9 @@ describe('resolveSettingsView', () => {
     });
     expect(resolveSettingsView(at('/settings?tab=instance'), admin, true).section).toBe('instance');
     expect(resolveSettingsView(at('/settings?tab=diagnostics'), demo, false)).toEqual({
-      section: 'sources',
+      section: 'account',
       person: null,
-      redirect: '/settings?tab=sources'
+      redirect: '/settings?tab=account'
     });
     expect(resolveSettingsView(at('/settings?tab=diagnostics'), admin, false).section).toBe(
       'diagnostics'
@@ -128,7 +120,7 @@ describe('resolveSettingsView', () => {
         redirect: '/settings?tab=providers'
       });
     }
-    expect(resolveSettingsView(at('/settings?tab=rules'), demo, true).section).toBe('providers');
+    expect(resolveSettingsView(at('/settings?tab=rules'), demo, true).redirect).toBe('/settings');
     expect(resolveSettingsView(at('/settings?tab=rules'), member, true)).toEqual({
       section: null,
       person: null,

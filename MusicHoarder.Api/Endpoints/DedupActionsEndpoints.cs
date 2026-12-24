@@ -19,7 +19,7 @@ public static class DedupActionsEndpoints
         app.MapGet("/api/library/dedup/actions", List)
             .WithName("ListDedupActions")
             .WithSummary("Recent dedup actions (merges, credit splits, heals) with per-batch summaries and revert eligibility.")
-            .WithTags("Library").RequireAdmin().AllowDemoRead();
+            .WithTags("Library").RequireAdmin();
 
         app.MapPost("/api/library/dedup/actions/revert", Revert)
             .WithName("RevertDedupAction")

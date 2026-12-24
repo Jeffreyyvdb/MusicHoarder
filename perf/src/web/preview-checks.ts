@@ -322,9 +322,11 @@ for (const forcedColors of ['none', 'active'] as const) {
     '/artists',
     '/tracks',
     '/playlists',
-    '/pipeline',
-    '/quality',
-    '/playlist-sync',
+    '/listening',
+    '/inbox?tab=review',
+    '/discover',
+    '/wishlist',
+    '/add',
     '/settings'
   ]) {
     await page.goto(base + path, { waitUntil: 'networkidle' });
@@ -340,6 +342,23 @@ for (const forcedColors of ['none', 'active'] as const) {
       info.mains === 1 && info.handMadeBars === 0,
       JSON.stringify(info)
     );
+  }
+  {
+    // Admin pages are not the demo's: the route guard sends it home.
+    const reached: string[] = [];
+    for (const path of [
+      '/pipeline',
+      '/manage',
+      '/history',
+      '/stats',
+      '/quality',
+      '/playlist-sync',
+      '/shares'
+    ]) {
+      await page.goto(base + path, { waitUntil: 'domcontentloaded' });
+      if (new URL(page.url()).pathname !== '/overview') reached.push(path);
+    }
+    check('demo: admin pages lead back to the Overview', reached.length === 0, reached.join(', '));
   }
   {
     // The instance's keys are admin-only: the demo, which any visitor can open, is folded away from them.

@@ -21,12 +21,12 @@
   //
   // The rows are built from $lib/nav, never a hand-kept list, so a page added to a group shows up
   // here the day it lands. What the rows add on top — counts, live status, storage — follows the
-  // chrome's gating: Demo keeps the full nav but none of the admin-only live data (it has no
-  // pipeline stream, no storage, no Add-from-link).
+  // chrome's gating: the admin-only live data (pipeline stream, storage) is the admin's alone, and
+  // only an account that may request music gets Add-from-link.
   type Props = { group: Exclude<NavGroupId, 'listen'> };
   const { group }: Props = $props();
 
-  // navGroupsFor, not NAV_GROUPS: the demo account's nav leaves out a few pages (DEMO_HIDDEN_ITEMS).
+  // navGroupsFor, not NAV_GROUPS: each account's nav has its own pages.
   const navGroup = $derived(navGroupsFor(page.data.user).find((g) => g.id === group));
   const admin = $derived(isAdmin(page.data.user));
   const canRequest = $derived(canRequestMusic(page.data.user));
@@ -85,7 +85,7 @@
         return null;
     }
   }
-  // Admin only: the name-merge endpoints are admin-gated (a demo's queues there read an error too).
+  // Admin only: the name-merge endpoints are admin-gated.
   $effect(() => {
     if (group === 'inbox' && admin) void refreshInboxNameCounts();
   });

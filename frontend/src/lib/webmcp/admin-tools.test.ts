@@ -49,7 +49,7 @@ const detail = {
   ]
 } as unknown as EnrichmentDetail;
 
-function setup(isAdmin = true) {
+function setup() {
   const deps: InboxDeps = {
     counts: vi.fn(async () => ({
       review: 1,
@@ -71,8 +71,7 @@ function setup(isAdmin = true) {
       title: request.title ?? 'Track 01',
       artist: request.artist ?? 'Unknown'
     })),
-    afterDecision: vi.fn(),
-    isAdmin
+    afterDecision: vi.fn()
   };
   const tools = createInboxTools(deps);
   const call = (name: string, input: Record<string, unknown> = {}) => {
@@ -86,20 +85,14 @@ function setup(isAdmin = true) {
 }
 
 describe('Inbox tools', () => {
-  it('gives demo the read tools and no decision tool', () => {
-    const demo = setup(false).tools.map((t) => t.name);
-    expect(demo).toEqual(['get_inbox_summary', 'list_tag_review', 'get_tag_review_item']);
-    expect(setup(true).tools.map((t) => t.name)).toContain('decide_tag_review');
-  });
-
   it('marks the decision consequential, so an agent confirms with the user first', () => {
     const decide = setup().tools.find((t) => t.name === 'decide_tag_review')!;
     expect(decide.annotations).toEqual({ consequentialHint: true });
   });
 
-  it('summarises the queues, the name queues for an admin only', async () => {
-    const admin = setup(true);
-    expect(await admin.call('get_inbox_summary')).toEqual({
+  it('summarises every queue', async () => {
+    const { call } = setup();
+    expect(await call('get_inbox_summary')).toEqual({
       tagReview: 1,
       duplicateTracks: 2,
       aiFlagged: 3,
@@ -108,10 +101,6 @@ describe('Inbox tools', () => {
       failedMatches: 6,
       badgeTotal: 6
     });
-    expect(admin.deps.counts).toHaveBeenCalledWith(true);
-    const demo = setup(false);
-    expect(await demo.call('get_inbox_summary')).not.toHaveProperty('artistNames');
-    expect(demo.deps.counts).toHaveBeenCalledWith(false);
   });
 
   it('shows one item with its candidates best first', async () => {

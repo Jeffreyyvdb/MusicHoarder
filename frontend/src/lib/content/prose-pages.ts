@@ -55,7 +55,7 @@ export const aboutPage: ProsePage = {
         },
         {
           kind: 'paragraph',
-          text: 'This site, musichoarder.app, is the project home page. It also hosts a read-only demo account so you can walk through a real library — the player, the Inbox, the match grades, the album pages — before you install anything.'
+          text: 'This site, musichoarder.app, is the project home page. It also hosts a read-only demo account so you can see what an invited member gets — the player, the albums, Discover and the songs waiting for review — before you install anything.'
         },
         {
           kind: 'links',

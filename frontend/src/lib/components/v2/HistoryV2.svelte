@@ -65,7 +65,7 @@
   let loadingMore = $state(false);
   let error = $state<string | null>(null);
   let loadMoreError = $state<string | null>(null);
-  /** The endpoint is admin-only while the nav deliberately shows this page to the demo account. */
+  /** The endpoint is admin-only, and it refused this session. */
   let forbidden = $state(false);
   let expanded = $state<Set<string>>(new Set());
 
@@ -104,7 +104,7 @@
   );
 
   // Phones carry the filters in a sheet, so the subtitle names them; the desktop's chips already
-  // show them, so its meta is just the count. An account the feed refuses (the demo) gets no
+  // show them, so its meta is just the count. A session the feed refuses gets no
   // figure at all — "0 events · Last 7 days" over "History is for administrators" contradicts it.
   const headerMeta = $derived.by(() => {
     if (forbidden) return undefined;

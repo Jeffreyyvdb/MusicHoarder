@@ -28,11 +28,10 @@
 
   type Props = {
     admin: boolean;
-    demo: boolean;
     settingsState: SettingsState;
   };
 
-  const { admin, demo, settingsState }: Props = $props();
+  const { admin, settingsState }: Props = $props();
 
   let isLoading = $state(untrack(() => admin && !settingsState.output.loaded));
 
@@ -195,7 +194,6 @@
 
   function pathText(value: string | null | undefined): string {
     if (value) return value;
-    if (demo) return 'Hidden in the demo';
     if (settingsState.settingsFailed) return 'Unavailable';
     return settingsState.settingsLoading || isLoading ? 'Loading…' : 'Not set';
   }
@@ -263,7 +261,7 @@
   {/if}
 
   {#if offersMusicSources()}
-    <MusicVideoAuditCard {admin} />
+    <MusicVideoAuditCard />
   {/if}
 
   <!-- Danger zone (real purge actions). Here rather than under Account: both delete what the

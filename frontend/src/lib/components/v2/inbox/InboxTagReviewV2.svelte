@@ -11,7 +11,7 @@
     SkipForward
   } from '@lucide/svelte';
   import { page } from '$app/state';
-  import { canEditLibrary, isAdmin } from '#lib/auth/capabilities.ts';
+  import { isAdmin } from '#lib/auth/capabilities.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { QueueFocus } from '#lib/hooks/queue-focus.svelte.ts';
   import type { ApiSong, EnrichmentDetail, ReviewQueueSong } from '#lib/api-client.ts';
@@ -86,7 +86,7 @@
 
   // A member has no files to look at, and a rejected song would stay waiting for somebody to retag its
   // file. For them "none of these" ends the review: the song keeps the names it has.
-  const isMember = $derived(canEditLibrary(page.data.user) && !isAdmin(page.data.user));
+  const isMember = $derived(!isAdmin(page.data.user));
   const rejectLabel = $derived(isMember ? 'Keep as is' : 'Reject');
 
   type Decision = 'accept' | 'reject' | 'skip';

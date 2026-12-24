@@ -35,7 +35,7 @@ public static class InboxCountsEndpoints
         app.MapGet("/api/inbox/decision-counts", DecisionCounts)
             .WithName("GetInboxDecisionCounts")
             .WithSummary("How many items the Inbox's Duplicate tracks and AI flagged queues hold, without loading the duplicate report or quality overview.")
-            .WithTags("Library").RequireAdmin().AllowDemoRead();
+            .WithTags("Library").RequireAdmin();
 
         return app;
     }

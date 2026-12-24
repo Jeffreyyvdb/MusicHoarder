@@ -11,10 +11,9 @@ using MusicHoarder.Api.Tests.Auth;
 namespace MusicHoarder.Api.Tests.Endpoints;
 
 /// <summary>
-/// The demo account may read the admin pages whose data is only ever its own rows (History, the
-/// Artist names, Album names and Duplicate tracks queues, Share links, Wishlist, Album matches, AI grades, Folders), and
-/// nothing else; a member gets none of them. Runs each route's real request delegate, so the filters
-/// are the ones the route table actually wires.
+/// The demo account shows what an invited member who may request music gets, so it may read its own
+/// wishlist and no admin route; a member gets no admin route either. Runs each route's real request
+/// delegate, so the filters are the ones the route table actually wires.
 ///
 /// <para>
 /// Services are dummies: a caller the filter rejects never reaches the handler, and a caller it
@@ -25,17 +24,24 @@ namespace MusicHoarder.Api.Tests.Endpoints;
 /// </summary>
 public class DemoReadAccessTests
 {
-    /// <summary>The reads the demo account may make: per-user-filtered rows only.</summary>
+    /// <summary>The reads the demo account may make past a gate it does not hold.</summary>
     private static readonly string[] DemoRoutes =
     [
+        "/api/wishlist",
+        "/api/wishlist/sources",
+    ];
+
+    public static TheoryData<string> DemoReadableRoutes => new(DemoRoutes);
+
+    /// <summary>Admin reads: the demo's screens call none of them.</summary>
+    public static TheoryData<string> AdminOnlyReads => new()
+    {
         "/api/history",
         "/api/library/artists/duplicates",
         "/api/library/dedup/actions",
         "/api/shares",
         "/api/shares/stats",
         "/api/shares/{id:int}/stats",
-        "/api/wishlist",
-        "/api/wishlist/sources",
         "/api/albums/detail",
         "/api/albums/timeline",
         "/api/albums/quality/overview",
@@ -51,16 +57,6 @@ public class DemoReadAccessTests
         "/api/quality/export/library",
         "/library/directory-tree",
         "/library/directory-tree/files",
-    ];
-
-    public static TheoryData<string> DemoReadableRoutes => new(DemoRoutes);
-
-    /// <summary>
-    /// Reads the demo account must not make: instance-wide data or documented admin-only, behind
-    /// pages it does not see or parts of a page it skips.
-    /// </summary>
-    public static TheoryData<string> AdminOnlyReads => new()
-    {
         "/api/quality/trial/status",
         "/api/quality/trial/labels/queue",
         "/api/quality/trial/report",
@@ -134,7 +130,7 @@ public class DemoReadAccessTests
     [InlineData("DELETE")]
     public async Task The_marker_never_admits_a_write(string method)
     {
-        var endpoint = Endpoint("GET", "/api/shares/stats");
+        var endpoint = Endpoint("GET", "/api/wishlist");
         var (status, error) = await RunFilter(TestCurrentUserAccessor.DemoUser, method, endpoint);
         Assert.Equal(StatusCodes.Status403Forbidden, status);
         Assert.Equal("admin_required", error);

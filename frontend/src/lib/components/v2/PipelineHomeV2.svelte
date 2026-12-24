@@ -68,11 +68,6 @@
   // the same sections carry the six-figure strip and the horizontal conveyor; below lg (a phone,
   // or an iPad in portrait beside the sidebar, where seven nodes and six figures truncate) they
   // stay value rows and a vertical timeline.
-  //
-  // The demo account is read-only — hide the mutating controls (Rescan, Pause/Resume, Stop; the
-  // backend rejects them regardless, this just avoids dead buttons). Defaults false so non-demo
-  // callers are unaffected.
-  let { isDemo = false }: { isDemo?: boolean } = $props();
 
   // ── data layer ────────────────────────────────────────────────────────────
   // The library itself (songs and album cards) is the shell's copy in songsStore: this page used
@@ -753,24 +748,22 @@
             <span class="sr-only">running</span>
           </span>
         {/if}
-        {#if !isDemo}
-          <Button
-            variant="gray"
-            class="rounded-full"
-            onclick={handleRescan}
-            disabled={rescanning || anyRunning}
-          >
-            <!-- The Scan stage's own glyph: Rescan runs that step. A circular arrow would read as
+        <Button
+          variant="gray"
+          class="rounded-full"
+          onclick={handleRescan}
+          disabled={rescanning || anyRunning}
+        >
+          <!-- The Scan stage's own glyph: Rescan runs that step. A circular arrow would read as
                  "refresh this page", which is what it means everywhere else. -->
-            {#if rescanning}
-              <Loader2 class="animate-spin" aria-hidden="true" />
-            {:else}
-              <ScanLine aria-hidden="true" />
-            {/if}
-            <!-- The phone bar shows the glyph alone; the word stays its accessible name. -->
-            <span class="max-md:sr-only">Rescan</span>
-          </Button>
-        {/if}
+          {#if rescanning}
+            <Loader2 class="animate-spin" aria-hidden="true" />
+          {:else}
+            <ScanLine aria-hidden="true" />
+          {/if}
+          <!-- The phone bar shows the glyph alone; the word stays its accessible name. -->
+          <span class="max-md:sr-only">Rescan</span>
+        </Button>
       {/snippet}
     </PageToolbarV2>
 
@@ -813,31 +806,29 @@
                 />
               {/if}
               {#snippet trailing()}
-                {#if !isDemo}
-                  <Button
-                    variant="gray"
-                    size="sm"
-                    class="text-nav relative h-8 rounded-full px-3 pointer-coarse:after:absolute pointer-coarse:after:-inset-1.5"
-                    onclick={() => confirm.togglePause(j.key)}
-                    disabled={j.busy}
-                    aria-label={j.paused
-                      ? `Resume ${j.label.toLowerCase()}`
-                      : `Pause ${j.label.toLowerCase()}`}
-                  >
-                    {#if j.busy}
-                      <Loader2 class="animate-spin" aria-hidden="true" />
-                    {:else if j.paused}
-                      <Play aria-hidden="true" />
-                    {:else}
-                      <Pause aria-hidden="true" />
-                    {/if}
-                    <StableLabel labels={PAUSE_LABELS} current={j.paused ? 'Resume' : 'Pause'} />
-                  </Button>
-                {/if}
+                <Button
+                  variant="gray"
+                  size="sm"
+                  class="text-nav relative h-8 rounded-full px-3 pointer-coarse:after:absolute pointer-coarse:after:-inset-1.5"
+                  onclick={() => confirm.togglePause(j.key)}
+                  disabled={j.busy}
+                  aria-label={j.paused
+                    ? `Resume ${j.label.toLowerCase()}`
+                    : `Pause ${j.label.toLowerCase()}`}
+                >
+                  {#if j.busy}
+                    <Loader2 class="animate-spin" aria-hidden="true" />
+                  {:else if j.paused}
+                    <Play aria-hidden="true" />
+                  {:else}
+                    <Pause aria-hidden="true" />
+                  {/if}
+                  <StableLabel labels={PAUSE_LABELS} current={j.paused ? 'Resume' : 'Pause'} />
+                </Button>
               {/snippet}
             </GroupedList.Row>
           {/each}
-          {#if !isDemo && pipelineOverlay.canStop}
+          {#if pipelineOverlay.canStop}
             <!-- Destructive, last in its group; confirms while the build runs (needsConfirm). -->
             <GroupedList.Row
               onclick={confirm.requestStop}
@@ -853,13 +844,9 @@
         <GroupedList.Section
           headingLevel={2}
           header="Get started"
-          footer={!offersMusicSources()
-            ? isDemo
-              ? 'This demo account is read-only.'
-              : 'Add audio files to a watched folder on your server, then run a scan.'
-            : isDemo
-              ? 'This demo account is read-only. Explore source folders or Spotify settings.'
-              : 'Add audio files to a watched folder, run a scan, or import tracks to populate your library.'}
+          footer={offersMusicSources()
+            ? 'Add audio files to a watched folder, run a scan, or import tracks to populate your library.'
+            : 'Add audio files to a watched folder on your server, then run a scan.'}
         >
           {#if offersMusicSources()}
             <GroupedList.Row
@@ -870,23 +857,22 @@
               chevron
             />
           {/if}
-          {#if !isDemo}
+          <GroupedList.Row
+            onclick={() => void handleRescan()}
+            disabled={rescanning}
+            icon={ScanLine}
+            label={rescanning ? 'Starting scan…' : 'Run first scan'}
+            sublabel="Index files from your source folders into the library"
+          />
+          {#if offersMusicSources()}
             <GroupedList.Row
-              onclick={() => void handleRescan()}
-              disabled={rescanning}
-              icon={ScanLine}
-              label={rescanning ? 'Starting scan…' : 'Run first scan'}
-              sublabel="Index files from your source folders into the library"
+              onclick={() => addLinkDialog.open()}
+              icon={Link2}
+              label="Add from link"
+              sublabel="Paste a Spotify or YouTube link to download a track"
             />
-            {#if offersMusicSources()}
-              <GroupedList.Row
-                onclick={() => addLinkDialog.open()}
-                icon={Link2}
-                label="Add from link"
-                sublabel="Paste a Spotify or YouTube link to download a track"
-              />
-            {/if}
           {/if}
+
           {#if offersMusicSources()}
             <GroupedList.Row
               href="/spotify"
@@ -1263,34 +1249,32 @@
           {:else}
             <div class="flex flex-col items-center gap-3 px-4 py-6 text-center">
               <p class="text-body text-muted-foreground md:text-sm">Nothing in the library yet.</p>
-              {#if !isDemo}
-                <div class="flex flex-wrap items-center justify-center gap-2">
-                  <Button
-                    variant="default"
-                    size="sm"
-                    onclick={() => void handleRescan()}
-                    disabled={rescanning || anyRunning}
-                    class="rounded-full"
-                  >
-                    {#if rescanning}
-                      <Loader2 class="size-4 animate-spin" aria-hidden="true" />
-                      Starting scan…
-                    {:else}
-                      <ScanLine class="size-4" aria-hidden="true" />
-                      Run scan
-                    {/if}
-                  </Button>
-                  <Button
-                    variant="bordered"
-                    size="sm"
-                    href="/settings?tab=sources"
-                    class="rounded-full"
-                  >
-                    <Settings class="size-4" aria-hidden="true" />
-                    Configure sources
-                  </Button>
-                </div>
-              {/if}
+              <div class="flex flex-wrap items-center justify-center gap-2">
+                <Button
+                  variant="default"
+                  size="sm"
+                  onclick={() => void handleRescan()}
+                  disabled={rescanning || anyRunning}
+                  class="rounded-full"
+                >
+                  {#if rescanning}
+                    <Loader2 class="size-4 animate-spin" aria-hidden="true" />
+                    Starting scan…
+                  {:else}
+                    <ScanLine class="size-4" aria-hidden="true" />
+                    Run scan
+                  {/if}
+                </Button>
+                <Button
+                  variant="bordered"
+                  size="sm"
+                  href="/settings?tab=sources"
+                  class="rounded-full"
+                >
+                  <Settings class="size-4" aria-hidden="true" />
+                  Configure sources
+                </Button>
+              </div>
             </div>
           {/if}
         </GroupedList.Section>

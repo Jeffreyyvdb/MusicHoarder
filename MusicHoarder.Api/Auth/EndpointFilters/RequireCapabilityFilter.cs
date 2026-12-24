@@ -60,13 +60,12 @@ public sealed class RequestStorageFilter : IEndpointFilter
 /// <see cref="RouteHandlerBuilderExtensions.AllowDemoRead"/>.
 ///
 /// <para>
-/// The demo account exists to show the whole product, so it keeps the admin's pages (see
-/// <c>navGroupsFor</c> in the frontend's <c>#lib/nav</c>). It owns its own seeded rows, so a read
+/// The demo account shows what an invited member who may request music gets (see
+/// <c>navGroupsFor</c> in the frontend's <c>#lib/nav</c>). It can be granted no capability, so a
+/// read such a member's page needs is marked with this. It owns its own seeded rows, so a read
 /// that goes only through the ambient per-user query filter returns only demo data. Mark a read
-/// with this only when that is all it returns: nothing instance-wide (host paths, process-wide
-/// pipeline or job state, catalog tables without a query filter, the instance owner's Spotify
-/// account), nothing of another account's, no credentials or costs. Otherwise leave it admin-only
-/// and hide the page from the demo's nav instead.
+/// with this only when that is all it returns: nothing instance-wide, nothing of another account's,
+/// no credentials or costs. Admin pages are not the demo's, so their reads are never marked.
 /// </para>
 ///
 /// <para>

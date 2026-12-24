@@ -45,7 +45,7 @@
   let loading = $state(true);
   let loaded = $state(false);
   let error = $state<string | null>(null);
-  /** The endpoint is admin-only while the nav deliberately shows this page to the demo account. */
+  /** The endpoint is admin-only, and it refused this session. */
   let forbidden = $state(false);
 
   async function load() {

@@ -20,9 +20,9 @@ public static class DashboardEndpoints
         app.MapGet("/insights", GetInsights).WithName("GetInsights");
         app.MapGet("/overview", GetOverview).WithName("GetOverview");
         app.MapGet("/library/directory-tree", GetDirectoryTree).WithName("GetDirectoryTree")
-            .RequireAdmin().AllowDemoRead();
+            .RequireAdmin();
         app.MapGet("/library/directory-tree/files", GetDirectoryFiles).WithName("GetDirectoryFiles")
-            .RequireAdmin().AllowDemoRead();
+            .RequireAdmin();
         app.MapPost("/library/directory-preferences", SetDirectoryPreference).WithName("SetDirectoryPreference")
             .RequireAdmin();
         return app;

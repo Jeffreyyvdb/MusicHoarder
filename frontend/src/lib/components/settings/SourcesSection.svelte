@@ -56,11 +56,10 @@
 
   type Props = {
     admin: boolean;
-    demo: boolean;
     settingsState: SettingsState;
   };
 
-  const { admin, demo, settingsState }: Props = $props();
+  const { admin, settingsState }: Props = $props();
 
   const formatBytes = (bytes: number) => (bytes > 0 ? formatFileSize(bytes) : '0 B');
 
@@ -547,11 +546,9 @@
         ? 'Reconnect needed'
         : savedCredentials?.hasClientSecret
           ? 'Credentials set'
-          : demo
-            ? 'Hidden in the demo'
-            : admin && !spotifyLoaded
-              ? 'Loading…'
-              : 'Not configured'
+          : admin && !spotifyLoaded
+            ? 'Loading…'
+            : 'Not configured'
   );
 
   // A failed copy says so (plain-http LAN hosts have no async clipboard); the text is selectable.
@@ -572,11 +569,9 @@
     setTimeout(() => (redirectCopied = false), 2000);
   }
 
-  // A read-only server path, or why there is none to show. The demo cannot read the settings
-  // document (it is admin-only), so it says so instead of rendering an empty field.
+  // A read-only server path, or why there is none to show.
   function pathText(value: string | null | undefined): string {
     if (value) return value;
-    if (demo) return 'Hidden in the demo';
     if (settingsState.settingsFailed) return 'Unavailable';
     return settingsState.settingsLoading || isLoading ? 'Loading…' : 'Not set';
   }
@@ -770,8 +765,8 @@
         </div>
       {/snippet}
     </FieldRow>
-    <!-- Only from the settings document: before it loads (and for the demo, which cannot read
-         it) the fallback would be a made-up loopback address, not this server's. -->
+    <!-- Only from the settings document: before it loads, the fallback would be a made-up
+         loopback address, not this server's. -->
     {#if settingsState.settings}
       <!-- Shown whole (wrapping, select-all) rather than in a read-only field that cut it off at
            a phone's or a tablet pane's width: it has to be typed or pasted exactly. -->
@@ -931,7 +926,7 @@
     </GroupedList.Section>
   {/if}
 
-  <!-- YouTube cookies for yt-dlp: an instance-wide credential, so admin-only (not even read by the demo). -->
+  <!-- YouTube cookies for yt-dlp: an instance-wide credential, so admin-only. -->
   {#if admin}
     <YouTubeCookiesCard />
   {/if}

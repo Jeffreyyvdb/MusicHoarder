@@ -202,10 +202,10 @@ public class InboxCountsEndpointsTests
     }
 
     [Fact]
-    public async Task DecisionCounts_allows_demo_and_rejects_member_and_anonymous()
+    public async Task DecisionCounts_rejects_demo_member_and_anonymous()
     {
         var dbName = Guid.NewGuid().ToString("N");
-        Assert.Equal(StatusCodes.Status200OK, (await GetDecisionCounts(TestCurrentUserAccessor.DemoUser, dbName)).Status);
+        Assert.Equal(StatusCodes.Status403Forbidden, (await GetDecisionCounts(TestCurrentUserAccessor.DemoUser, dbName)).Status);
         Assert.Equal(StatusCodes.Status403Forbidden, (await GetDecisionCounts(TestCurrentUserAccessor.FriendUser, dbName)).Status);
         Assert.Equal(StatusCodes.Status401Unauthorized, (await GetDecisionCounts(null, dbName)).Status);
     }

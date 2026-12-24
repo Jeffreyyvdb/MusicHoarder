@@ -75,8 +75,7 @@ public static class SongsEndpoints
             .WithName("GetDuplicates")
             .WithSummary("List duplicate clusters (confirmed + suspected) with keeper election and per-member match evidence.")
             .WithTags("Library")
-            .RequireAdmin()
-            .AllowDemoRead();
+            .RequireAdmin();
 
         app.MapPatch("/songs/{id:int}/manual-review", ManualReviewTrack)
             .WithName("ManualReviewTrack")

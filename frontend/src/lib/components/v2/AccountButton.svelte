@@ -1,6 +1,6 @@
 <script lang="ts">
   import { page } from '$app/state';
-  import { canEditLibrary, isAdmin } from '#lib/auth/capabilities.ts';
+  import { isAdmin } from '#lib/auth/capabilities.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { canSetServer } from '#lib/native/shell.ts';
   import { inboxBadgeCount } from '#lib/stores/nav-badges.svelte.ts';
@@ -61,7 +61,7 @@
 
   const admin = $derived(isAdmin(user));
   const running = $derived(admin && pipelineOverlay.isAnyRunning);
-  const inboxPending = $derived(canEditLibrary(user) ? (inboxBadgeCount() ?? 0) : 0);
+  const inboxPending = $derived(inboxBadgeCount() ?? 0);
 
   const label = $derived.by(() => {
     const base = user ? `Account: ${user.displayName?.trim() || user.email}` : 'Account';

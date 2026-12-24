@@ -16,7 +16,7 @@ namespace MusicHoarder.Api.Endpoints;
 /// removes the track and can ask for another copy. Anybody reports songs of their own library; what
 /// removal does to the file is <see cref="SongReportService"/>'s to decide. The list is Manage → Reported
 /// downloads, admin-only evidence for improving how downloads are found. It holds the caller's own rows
-/// through the per-user query filter, so the demo may read it.
+/// through the per-user query filter.
 /// </summary>
 public static class SongReportsEndpoints
 {
@@ -29,7 +29,6 @@ public static class SongReportsEndpoints
 
         app.MapGet("/api/song-reports", List)
             .RequireAdmin()
-            .AllowDemoRead()
             .WithName("ListSongReports")
             .WithTags("Tracks")
             .WithSummary("Reported downloads, newest first: what was asked for, what arrived, and from where.");
