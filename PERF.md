@@ -6,7 +6,9 @@ is waiting for a decision. How to measure it again is in [perf/README.md](perf/R
 
 **No answer changed.** 1,782 answers (status, body and the headers a client acts on, for the owner, a
 member, nobody, and bad input) were recorded from the code before these changes and compared after, at
-rest and under load. Two moved with the clock, and the old build moved with them. `/storage` was
+rest and under load. Six had moved since the recording (the
+overview, the history, the wishlist sources and three about playlists); the old build, asked at the same
+moment, had moved to the same answers. `/storage` was
 compared by status and headers only, because its body reports a measurement still running.
 
 ## Results
