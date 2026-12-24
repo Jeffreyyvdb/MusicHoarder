@@ -501,13 +501,12 @@ public class IndexService(
                     && w.DownloadedSongId != null
                     && revivedIds.Contains(w.DownloadedSongId.Value))
                 .ToListAsync(ct);
-        var hasVideo = revivedIds.Count == 0
+        var videos = revivedIds.Count == 0
             ? []
-            : (await dbContext.SongMusicVideos
+            : await dbContext.SongMusicVideos
                 .IgnoreQueryFilters()
                 .Where(v => revivedIds.Contains(v.SongId))
-                .Select(v => v.SongId)
-                .ToListAsync(ct)).ToHashSet();
+                .ToDictionaryAsync(v => v.SongId, ct);
 
         var now = DateTime.UtcNow;
         var songByPath = rows.ToDictionary(s => s.SourcePath, StringComparer.Ordinal);
@@ -523,13 +522,21 @@ public class IndexService(
                 item.UpdatedAtUtc = now;
             }
 
-            if (isRevived && hasVideo.Contains(song.Id)) continue;
+            var existingVideo = isRevived ? videos.GetValueOrDefault(song.Id) : null;
+            if (existingVideo is { PurgedAtUtc: null }) continue;
             var withVideo = claim.FirstOrDefault(w =>
                 w.DownloadedVideoFilePath is { } video && File.Exists(video));
             if (withVideo is null) continue;
             var row = WishlistDownloadProcessor.DownloadedVideoRow(withVideo, now);
-            row.Song = song;
-            dbContext.SongMusicVideos.Add(row);
+            if (existingVideo is null)
+            {
+                row.Song = song;
+                dbContext.SongMusicVideos.Add(row);
+            }
+            else
+            {
+                existingVideo.Replace(row);
+            }
             promoted.Add(song);
         }
 

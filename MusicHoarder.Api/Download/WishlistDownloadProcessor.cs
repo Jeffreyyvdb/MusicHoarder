@@ -632,6 +632,8 @@ public class WishlistDownloadProcessor(
                     if (knownAssets.TryGetValue(staged.Sha256, out var existing)
                         && existing is { PurgedAtUtc: null, Id: > 0 }
                         && MayHoldDownload(existing.StoragePath, forLibraryOwner, opts)
+                        // A delete whose purge mark did not save leaves a row without its file.
+                        && File.Exists(existing.StoragePath)
                         && (verifiedStorage.GetValueOrDefault(existing.StoragePath)
                             || (assetRegistry.ContentStoreSha(existing.StoragePath) == existing.Sha256
                                 && publishedContentPaths.Contains(existing.StoragePath))))
@@ -1438,21 +1440,23 @@ public class WishlistDownloadProcessor(
         var existing = await db.SongMusicVideos
             .IgnoreQueryFilters()
             .Where(v => songIds.Contains(v.SongId))
-            .Select(v => v.SongId)
-            .ToListAsync(ct);
-        var existingSet = existing.ToHashSet();
+            .ToDictionaryAsync(v => v.SongId, ct);
 
         var toAlign = new List<int>();
         var now = DateTime.UtcNow;
         foreach (var item in candidates)
         {
             var songId = item.DownloadedSongId!.Value;
-            if (existingSet.Contains(songId)) continue;
+            var row = existing.GetValueOrDefault(songId);
+            if (row is { PurgedAtUtc: null }) continue;
             if (!File.Exists(item.DownloadedVideoFilePath!)) continue;
 
             var video = DownloadedVideoRow(item, now);
             video.SongId = songId;
-            db.SongMusicVideos.Add(video);
+            if (row is null)
+                db.SongMusicVideos.Add(video);
+            else
+                row.Replace(video);
             // Every promoted video visits the worker: it fetches the YouTube thumbnail (the artless-
             // song cover fallback) and estimates the sync offset — the latter skipped for SameSource
             // rows, whose offset is exact by construction.

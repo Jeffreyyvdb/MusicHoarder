@@ -507,7 +507,7 @@ public static class SharesEndpoints
             return ShareNotFound();
 
         var video = await db.SongMusicVideos.IgnoreQueryFilters().AsNoTracking()
-            .FirstOrDefaultAsync(v => v.SongId == id, ct);
+            .FirstOrDefaultAsync(v => v.SongId == id && v.PurgedAtUtc == null, ct);
         return await MusicVideoEndpoints.StreamVideoFileAsync(video, ct);
     }
 

@@ -291,6 +291,7 @@ public class MusicVideoBackgroundService(
         }
         video.Status = MusicVideoStatus.Fetching;
         video.LastError = null;
+        video.PurgedAtUtc = null;
         await db.SaveChangesAsync(ct);
 
         var previousPath = video.FilePath;
@@ -313,6 +314,7 @@ public class MusicVideoBackgroundService(
             }
 
             video.FilePath = result.FilePath.Replace('\\', '/');
+            video.FileSizeBytes = null;
             video.YouTubeVideoId = result.YouTubeVideoId;
             video.DurationSeconds = result.DurationSeconds;
             video.Status = MusicVideoStatus.Ready;
