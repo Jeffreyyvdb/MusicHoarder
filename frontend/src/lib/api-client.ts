@@ -2419,6 +2419,63 @@ export async function listSongReports(): Promise<SongReport[]> {
   return requestJson<SongReport[]>('/api/song-reports');
 }
 
+// ── Unused files API (admin) ──────────────────────────────────────────────────
+
+/** A stored audio or music video file that no library uses any more. */
+export interface UnusedFile {
+  kind: 'audio' | 'video';
+  id: number;
+  title: string | null;
+  artist: string | null;
+  fileName: string;
+  sizeBytes: number;
+  lastUsedAtUtc: string;
+  lastOwner: string | null;
+}
+
+export interface UnusedFilesPage {
+  files: UnusedFile[];
+  /** Over every unused file, not just this page. */
+  total: number;
+  totalBytes: number;
+  page: number;
+  pageSize: number;
+}
+
+export interface UnusedFileDeletion {
+  deleted: number;
+  deletedBytes: number;
+  /** Kept because something started to use them since they were listed. */
+  inUse: number;
+  failed: number;
+}
+
+export type UnusedFileSort = 'size' | 'lastUsed';
+
+export async function listUnusedFiles(query: {
+  sort: UnusedFileSort;
+  direction: 'asc' | 'desc';
+  page: number;
+  pageSize: number;
+}): Promise<UnusedFilesPage> {
+  const params = new URLSearchParams({
+    sort: query.sort,
+    direction: query.direction,
+    page: String(query.page),
+    pageSize: String(query.pageSize)
+  });
+  return requestJson<UnusedFilesPage>(`/api/unused-files?${params}`);
+}
+
+export async function deleteUnusedFiles(
+  files: Pick<UnusedFile, 'kind' | 'id'>[]
+): Promise<UnusedFileDeletion> {
+  return requestJson<UnusedFileDeletion>('/api/unused-files/delete', {
+    method: 'POST',
+    body: JSON.stringify({ files: files.map(({ kind, id }) => ({ kind, id })) })
+  });
+}
+
 // ── Spotify API ───────────────────────────────────────────────────────────────
 
 export interface SpotifyStatusResponse {

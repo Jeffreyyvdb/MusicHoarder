@@ -344,6 +344,7 @@ public static class ServiceCollectionExtensions
                 ? sp.GetRequiredService<HostedLibraryBuilder>()
                 : sp.GetRequiredService<LibraryBuilderService>());
         services.AddSingleton<Assets.AudioAssetRegistry>();
+        services.AddScoped<Assets.UnusedFiles>();
         services.AddScoped<IPipelinePurgeService, PipelinePurgeService>();
 
         // Demo seeder runs first so its data is in place before background workers (which are

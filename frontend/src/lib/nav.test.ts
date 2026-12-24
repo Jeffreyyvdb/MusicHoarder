@@ -56,6 +56,7 @@ const APP_ROUTES: [path: string, group: NavGroupId][] = [
   ['/stats', 'manage'],
   ['/track/42', 'listen'],
   ['/tracks', 'listen'],
+  ['/unused-files', 'manage'],
   ['/wishlist', 'add']
 ];
 
@@ -78,6 +79,7 @@ describe('NAV_GROUPS', () => {
     }
     expect(manage!.items.find((i) => i.id === 'clean-edits')?.hubSection).toBe('library');
     expect(manage!.items.find((i) => i.id === 'reports')?.hubSection).toBe('activity');
+    expect(manage!.items.find((i) => i.id === 'unused-files')?.hubSection).toBe('library');
     expect(manage!.items.find((i) => i.id === 'playlist-sync')?.hubSection).toBe('sharing');
   });
 });

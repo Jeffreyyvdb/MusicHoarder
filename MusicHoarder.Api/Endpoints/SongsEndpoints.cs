@@ -1516,7 +1516,7 @@ public static class SongsEndpoints
         SongMediaRef song, MusicHoarderDbContext db, ICoverArtResolver coverArtResolver, CancellationToken ct)
     {
         // A music video's thumbnail counts as a cover too, and its file may only be out of reach.
-        if (await db.SongMusicVideos.IgnoreQueryFilters().AnyAsync(v => v.SongId == song.Id, ct))
+        if (await db.SongMusicVideos.IgnoreQueryFilters().AnyAsync(v => v.SongId == song.Id && v.PurgedAtUtc == null, ct))
             return;
 
         var proven = await RunCoverIoAsync(() =>
@@ -1630,7 +1630,7 @@ public static class SongsEndpoints
         MusicHoarderDbContext db, int songId, CancellationToken ct)
     {
         var videoFilePath = await db.SongMusicVideos.IgnoreQueryFilters().AsNoTracking()
-            .Where(v => v.SongId == songId)
+            .Where(v => v.SongId == songId && v.PurgedAtUtc == null)
             .Select(v => v.FilePath)
             .FirstOrDefaultAsync(ct);
         if (videoFilePath is null)

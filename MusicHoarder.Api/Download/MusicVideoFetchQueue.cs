@@ -45,11 +45,11 @@ public static class MusicVideoFetchQueue
     }
 
     /// <summary>
-    /// An automatic pick of <paramref name="videoId"/>. Never touches a song that has any row, whatever
-    /// its status: a video a person chose stays theirs, and a failed one waits for a person, or the
+    /// An automatic pick of <paramref name="videoId"/>. Never touches a song that has a row, other than a
+    /// purged one, whatever its status: a video a person chose stays theirs, and a failed one waits for a person, or the
     /// next pass would retry the same failing video forever. Null when it was refused for that.
     /// <para>
-    /// On PostgreSQL the insert is atomic (<c>ON CONFLICT ("SongId") DO NOTHING</c>) so a manual pick
+    /// On PostgreSQL the insert is atomic (<c>ON CONFLICT ("SongId")</c>) so a manual pick
     /// racing between check and insert cannot throw a unique violation and abort the prefetch pass.
     /// When <paramref name="estimatedBytes"/> is positive, the reservation is recorded before the item
     /// reaches <paramref name="channel"/> so a fast worker cannot release before reserve runs.
@@ -70,7 +70,10 @@ public static class MusicVideoFetchQueue
                     ("SongId", "Status", "Pick", "YouTubeVideoId", "SyncOffsetMs", "SyncSource", "FetchedAtUtc")
                 VALUES ({songId}, {(int)MusicVideoStatus.Fetching}, {(int)MusicVideoPick.Automatic}, {videoId},
                     {0}, {(int)MusicVideoSyncSource.Unaligned}, {DateTime.SpecifyKind(default, DateTimeKind.Utc)})
-                ON CONFLICT ("SongId") DO NOTHING
+                ON CONFLICT ("SongId") DO UPDATE SET
+                    "Status" = EXCLUDED."Status", "Pick" = EXCLUDED."Pick",
+                    "YouTubeVideoId" = EXCLUDED."YouTubeVideoId", "LastError" = NULL, "PurgedAtUtc" = NULL
+                    WHERE "SongMusicVideos"."PurgedAtUtc" IS NOT NULL
                 """, ct);
             if (inserted == 0)
                 return null;
@@ -82,13 +85,13 @@ public static class MusicVideoFetchQueue
                 .FirstOrDefaultAsync(v => v.SongId == songId, ct);
         }
 
-        var exists = await db.SongMusicVideos.IgnoreQueryFilters().AnyAsync(v => v.SongId == songId, ct);
-        if (exists)
+        var existing = await db.SongMusicVideos.IgnoreQueryFilters().FirstOrDefaultAsync(v => v.SongId == songId, ct);
+        if (existing is { PurgedAtUtc: null })
             return null;
 
         try
         {
-            return await QueueAsync(db, channel, null, songId, videoId, MusicVideoPick.Automatic, ct, estimatedBytes);
+            return await QueueAsync(db, channel, existing, songId, videoId, MusicVideoPick.Automatic, ct, estimatedBytes);
         }
         catch (DbUpdateException)
         {
@@ -115,6 +118,7 @@ public static class MusicVideoFetchQueue
 
         video.Status = MusicVideoStatus.Fetching;
         video.LastError = null;
+        video.PurgedAtUtc = null;
         video.Pick = pick;
         // Stamp the pinned id so a restart's re-enqueue (which only has the row) retries the same video.
         if (pinnedVideoId is not null)

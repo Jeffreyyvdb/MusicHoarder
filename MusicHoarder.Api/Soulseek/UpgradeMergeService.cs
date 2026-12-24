@@ -177,7 +177,7 @@ public class UpgradeMergeService(
             // the fingerprint ApplySourceUpgrade just installed.
             musicVideo = await db.SongMusicVideos
                 .IgnoreQueryFilters()
-                .FirstOrDefaultAsync(v => v.SongId == target.Id, ct);
+                .FirstOrDefaultAsync(v => v.SongId == target.Id && v.PurgedAtUtc == null, ct);
             if (musicVideo is not null)
             {
                 musicVideo.SyncOffsetMs = 0;

@@ -53,6 +53,7 @@ export const PAGE_ROUTES = [
   '/stats',
   '/track/:id',
   '/tracks',
+  '/unused-files',
   '/wishlist'
 ] as const;
 

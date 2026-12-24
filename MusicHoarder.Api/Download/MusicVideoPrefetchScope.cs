@@ -69,7 +69,8 @@ public static class MusicVideoPrefetchScope
     public static IQueryable<SongMusicVideo> VideosOfEligible(MusicHoarderDbContext db)
     {
         var eligible = Eligible(db).Select(s => s.Id);
-        return db.SongMusicVideos.IgnoreQueryFilters().AsNoTracking().Where(v => eligible.Contains(v.SongId));
+        return db.SongMusicVideos.IgnoreQueryFilters().AsNoTracking()
+            .Where(v => v.PurgedAtUtc == null && eligible.Contains(v.SongId));
     }
 
     /// <summary>
@@ -78,7 +79,7 @@ public static class MusicVideoPrefetchScope
     /// </summary>
     public static IQueryable<SongMetadata> InPrefetchScope(MusicHoarderDbContext db)
         => Eligible(db).Where(s => !db.SongMusicVideos.IgnoreQueryFilters()
-            .Any(v => v.SongId == s.Id && v.Status != MusicVideoStatus.Failed));
+            .Any(v => v.SongId == s.Id && v.Status != MusicVideoStatus.Failed && v.PurgedAtUtc == null));
 
     /// <summary>
     /// Whether the search runs at all: only where music videos are used, so an instance that has never fetched
@@ -87,7 +88,8 @@ public static class MusicVideoPrefetchScope
     /// </summary>
     public static async Task<bool> HasStartedAsync(MusicHoarderDbContext db, bool autoDownload, CancellationToken ct)
         => autoDownload || await db.SongMusicVideos.IgnoreQueryFilters()
-            .AnyAsync(v => db.Songs.IgnoreQueryFilters().OnlyLibraryOwner().Any(s => s.Id == v.SongId), ct);
+            .AnyAsync(v => v.PurgedAtUtc == null
+                && db.Songs.IgnoreQueryFilters().OnlyLibraryOwner().Any(s => s.Id == v.SongId), ct);
 
     /// <summary>
     /// Newest first within each priority tier: a song just added is searched before the back catalogue.

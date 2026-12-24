@@ -337,7 +337,8 @@ public static class SharesEndpoints
         // audioTime + offsetMs/1000) — anonymous viewers get it read-only.
         var songIds = songs.Select(s => s.Id).ToList();
         var videos = await db.SongMusicVideos.IgnoreQueryFilters().AsNoTracking()
-            .Where(v => songIds.Contains(v.SongId) && v.Status == MusicVideoStatus.Ready && v.FilePath != null)
+            .Where(v => songIds.Contains(v.SongId) && v.Status == MusicVideoStatus.Ready && v.FilePath != null
+                && v.PurgedAtUtc == null)
             .ToDictionaryAsync(v => v.SongId, ct);
 
         return Results.Ok(new
@@ -507,7 +508,7 @@ public static class SharesEndpoints
             return ShareNotFound();
 
         var video = await db.SongMusicVideos.IgnoreQueryFilters().AsNoTracking()
-            .FirstOrDefaultAsync(v => v.SongId == id, ct);
+            .FirstOrDefaultAsync(v => v.SongId == id && v.PurgedAtUtc == null, ct);
         return await MusicVideoEndpoints.StreamVideoFileAsync(video, ct);
     }
 

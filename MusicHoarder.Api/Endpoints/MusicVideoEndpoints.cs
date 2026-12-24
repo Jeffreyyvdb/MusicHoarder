@@ -151,7 +151,7 @@ public static partial class MusicVideoEndpoints
         if (slice is null) return (null, false);
 
         var video = await db.SongMusicVideos.IgnoreQueryFilters().AsNoTracking()
-            .FirstOrDefaultAsync(v => v.SongId == id, ct);
+            .FirstOrDefaultAsync(v => v.SongId == id && v.PurgedAtUtc == null, ct);
         return (video, slice.ShowsHostDetails);
     }
 
@@ -231,7 +231,7 @@ public static partial class MusicVideoEndpoints
         // Offer the currently attached video alongside the alternatives — seeing that what you have
         // is the static one is the whole point of the picker.
         var current = await db.SongMusicVideos.AsNoTracking()
-            .Where(v => v.SongId == id)
+            .Where(v => v.SongId == id && v.PurgedAtUtc == null)
             .Select(v => v.YouTubeVideoId)
             .FirstOrDefaultAsync(ct);
 
@@ -397,7 +397,8 @@ public static partial class MusicVideoEndpoints
         // IgnoreQueryFilters is NOT used here: the audit is an owner tool over the caller's own
         // library, so the ambient tenant filter is exactly the scope wanted.
         var videos = await db.SongMusicVideos.AsNoTracking()
-            .Where(v => v.Status == MusicVideoStatus.Ready && v.FilePath != null && v.Song.DeletedAtUtc == null)
+            .Where(v => v.Status == MusicVideoStatus.Ready && v.FilePath != null && v.PurgedAtUtc == null
+                && v.Song.DeletedAtUtc == null)
             .OrderBy(v => v.SongId)
             .Select(v => new
             {
@@ -490,7 +491,7 @@ public static partial class MusicVideoEndpoints
         int id, SetOffsetRequest request, MusicHoarderDbContext db, MusicVideoChannel channel, CancellationToken ct)
     {
         var video = await db.SongMusicVideos
-            .FirstOrDefaultAsync(v => v.SongId == id && v.Song.DeletedAtUtc == null, ct);
+            .FirstOrDefaultAsync(v => v.SongId == id && v.Song.DeletedAtUtc == null && v.PurgedAtUtc == null, ct);
         if (video is null)
             return Results.NotFound(new { message = "No music video for this song." });
 
@@ -521,7 +522,7 @@ public static partial class MusicVideoEndpoints
     internal static async Task<IResult> DeleteVideo(int id, MusicHoarderDbContext db, CancellationToken ct)
     {
         var video = await db.SongMusicVideos
-            .FirstOrDefaultAsync(v => v.SongId == id, ct);
+            .FirstOrDefaultAsync(v => v.SongId == id && v.PurgedAtUtc == null, ct);
         if (video is null)
             return Results.NotFound(new { message = "No music video for this song." });
 

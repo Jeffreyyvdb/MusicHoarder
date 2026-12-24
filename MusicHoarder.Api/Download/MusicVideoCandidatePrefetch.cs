@@ -129,7 +129,7 @@ public sealed class MusicVideoCandidatePrefetch(
         // Only Failed rows can exist for songs in InPrefetchScope (Ready and Fetching are excluded);
         // they name the current video for picker searches and are never downloaded automatically.
         var failedVideos = await db.SongMusicVideos.IgnoreQueryFilters().AsNoTracking()
-            .Where(v => v.Status == MusicVideoStatus.Failed)
+            .Where(v => v.Status == MusicVideoStatus.Failed && v.PurgedAtUtc == null)
             .ToDictionaryAsync(v => v.SongId, v => v.YouTubeVideoId, ct);
 
         var downloadSlots = 0;

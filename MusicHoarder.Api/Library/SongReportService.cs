@@ -215,7 +215,7 @@ public class SongReportService(
         }
 
         // Its music video was fetched for the same wrong download.
-        var video = await db.SongMusicVideos.FirstOrDefaultAsync(v => v.SongId == song.Id, ct);
+        var video = await db.SongMusicVideos.FirstOrDefaultAsync(v => v.SongId == song.Id && v.PurgedAtUtc == null, ct);
         if (video is not null)
         {
             if (video.FilePath is not null)

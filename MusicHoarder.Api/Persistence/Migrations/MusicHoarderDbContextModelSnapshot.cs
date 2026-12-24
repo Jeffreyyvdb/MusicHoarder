@@ -2846,6 +2846,9 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(2048)
                     .HasColumnType("character varying(2048)");
 
+                b.Property<long?>("FileSizeBytes")
+                    .HasColumnType("bigint");
+
                 b.Property<string>("LastError")
                     .HasMaxLength(2048)
                     .HasColumnType("character varying(2048)");
@@ -2861,6 +2864,9 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<double?>("PillarboxFraction")
                     .HasColumnType("double precision");
+
+                b.Property<DateTime?>("PurgedAtUtc")
+                    .HasColumnType("timestamp with time zone");
 
                 b.Property<int>("SongId")
                     .HasColumnType("integer");
