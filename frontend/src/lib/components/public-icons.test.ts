@@ -7,7 +7,8 @@ import * as publicIcons from './public-icons.svelte';
 /** The one `<svg>` in some server-rendered markup, without Svelte's hydration comments. */
 function svg(html: string): string {
   const markup = html
-    .replace(/<!--.*?-->/gs, '')
+    .split(/<!--.*?-->/s)
+    .join('')
     .replace(/><\/(?:path|circle|rect|line|polyline)>/g, '/>');
   return /<svg.*<\/svg>/s.exec(markup)?.[0].replace(/\s*\/>/g, '/>') ?? '';
 }
