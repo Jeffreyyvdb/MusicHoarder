@@ -215,7 +215,7 @@ function scrollsY(el: Element): boolean {
  * column stands in for it; the document scroller is the last resort (it never scrolls in the
  * shell, but it is the right answer outside it).
  */
-export function findPageScroller(): HTMLElement | null {
+function findPageScroller(): HTMLElement | null {
   if (typeof document === 'undefined') return null;
   for (const bar of document.querySelectorAll<HTMLElement>('[data-mh-navbar]')) {
     // A nav bar hidden at this width (display: none) has no box and no scroller worth using.
@@ -415,7 +415,6 @@ export const tabMemory = {
   backTarget,
   goBack,
   select,
-  resetTab,
   saveScroll,
   captureScroll,
   setTitle,
