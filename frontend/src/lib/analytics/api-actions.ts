@@ -153,6 +153,8 @@ export const API_ACTIONS = {
   'DELETE /api/auth/webauthn/credentials/:id': 'passkey-remove',
   'POST /api/auth/deletion-request': 'account-deletion-request',
   'DELETE /api/auth/deletion-request': 'account-deletion-withdraw',
+  'POST /api/auth/pairing/create': 'device-pair-create',
+  'POST /api/auth/quick-connect/approve': 'quick-connect-approve',
   'POST /api/auth/switch': 'account-switch',
   'POST /api/auth/logout': 'sign-out',
 
@@ -161,6 +163,8 @@ export const API_ACTIONS = {
   'POST /api/auth/request-link': 'sign-in-link-request',
   'POST /api/auth/login-password': 'sign-in-password',
   'POST /api/auth/webauthn/authenticate/complete': 'sign-in-passkey',
+  'POST /api/auth/pairing/exchange': 'sign-in-pairing',
+  'POST /api/auth/quick-connect/initiate': 'quick-connect-request',
   'POST /api/auth/setup': 'instance-setup'
 } as const satisfies Record<`${Method} /${string}`, string>;
 

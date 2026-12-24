@@ -15,6 +15,8 @@ export const PAGE_ROUTES = [
   '/album-quality',
   '/artists',
   '/auth/app',
+  '/auth/pair',
+  '/auth/quick-connect',
   '/catalog/album/:id',
   '/catalog/artist/:id',
   '/chats',
