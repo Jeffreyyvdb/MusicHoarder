@@ -173,6 +173,13 @@ public final class DownloadStore {
         return folder
     }
 
+    /// Deletes everything kept for `owner`, whose store must not be open. Safe to run again.
+    public static func remove(owner: String, parent: URL) throws {
+        let root = parent.appendingPathComponent(hash(owner), isDirectory: true)
+        guard FileManager.default.fileExists(atPath: root.path) else { return }
+        try FileManager.default.removeItem(at: root)
+    }
+
     /// Normalized `scheme://host[:port]` origin for an HTTP(S) URL, omitting default ports.
     public static func serverOrigin(of url: URL) -> String? {
         guard let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http",
