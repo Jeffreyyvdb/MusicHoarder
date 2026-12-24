@@ -425,7 +425,7 @@ export function createTrackListView(opts: {
 }) {
   const initialSortKey = opts.initialSortKey ?? 'added';
   const likedAtOf = opts.likedAtOf ?? ((song: ApiSong) => song.likedAtUtc);
-  const playCountOf = opts.playCountOf ?? ((song: ApiSong) => song.playCount ?? 0);
+  const playCountOf = opts.playCountOf ?? ((song) => song.playCount ?? 0);
 
   let sortKey = $state<SortKey>(initialSortKey);
   let sortDir = $state<'asc' | 'desc'>('desc');
