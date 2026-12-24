@@ -176,6 +176,8 @@ beforeEach(() => {
   api.fetchPlayback.mockReset();
   api.fetchPlayback.mockResolvedValue({ session: null, devices: [] });
   api.reportSongPlayed.mockClear();
+  api.resolveCatalogFullSong.mockReset();
+  api.resolveCatalogFullSong.mockResolvedValue({});
   shell.installed = false;
   library.rows = new Map();
   for (const id of [1, 2, 3]) library.rows.set(id, row(id));
@@ -292,6 +294,7 @@ async function boot(
   user: Parameters<typeof import('./playback-sync.svelte').playbackSync.start>[0] = USER
 ) {
   const player = await import('./player.svelte');
+  await player.preloadPlayerLibraryDeps();
   const { liveAnnouncer } = await import('./live-announcer.svelte');
   liveAnnouncer.reset();
   const { playbackSync } = await import('./playback-sync.svelte');

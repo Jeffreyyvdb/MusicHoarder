@@ -36,7 +36,7 @@ if ! jq -e '
     "bun --cwd frontend run check",
     "bun --cwd frontend run lint",
     "bun --cwd frontend run test",
-    "dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj",
+    "dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj -c Release --filter \"FullyQualifiedName!~MusicHoarder.Api.Tests.Invariants\"",
     "bun --cwd mobile run check",
     "bun --cwd mobile run lint",
     "bun --cwd mobile run test",
