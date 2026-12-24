@@ -11,7 +11,7 @@
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
-  import { LinearProgress } from '#lib/components/ui/progress/index.ts';
+  import { LinearProgress, ProgressRing } from '#lib/components/ui/progress/index.ts';
   import type { ApiSong } from '#lib/api-client.ts';
   import { recoverDownloadAuth } from '#lib/download-auth-recovery.ts';
   import {
@@ -205,29 +205,13 @@
     {:else if status.kind === 'working' && waitsForWifi}
       <WifiOff class="text-muted-foreground size-5" />
     {:else if ring && (status.kind === 'working' || hasFailures)}
-      <svg class="size-11 -rotate-90" viewBox="0 0 44 44" aria-hidden="true">
-        <circle
-          class="text-separator"
-          cx="22"
-          cy="22"
-          r={DOWNLOAD_RING_RADIUS}
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2.5"
-        />
-        <circle
-          class="text-primary transition-[stroke-dashoffset] duration-300"
-          cx="22"
-          cy="22"
-          r={DOWNLOAD_RING_RADIUS}
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2.5"
-          stroke-linecap="round"
-          stroke-dasharray={DOWNLOAD_RING_CIRCUMFERENCE}
-          stroke-dashoffset={ring.dashOffset}
-        />
-      </svg>
+      <ProgressRing
+        radius={DOWNLOAD_RING_RADIUS}
+        circumference={DOWNLOAD_RING_CIRCUMFERENCE}
+        dashOffset={ring.dashOffset}
+        strokeWidth={2.5}
+        class="size-11"
+      />
       <ArrowDownToLine class="absolute size-[18px]" />
       {#if hasFailures}
         <span
