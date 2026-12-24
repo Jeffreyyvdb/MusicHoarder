@@ -8,7 +8,7 @@ HOW TO SIGN IN
 The demo is a shared, read-only account. Its music is freely licensed.
 
 ACCOUNT DELETION (5.1.1(v))
-The demo account is shared by everyone, so it cannot be deleted. To see account deletion, sign out and sign in with the email address and password in the sign-in information. Then open Settings, Account, and choose "Delete account..." at the bottom. The server records the request. The administrator deletes the account and its data within 30 days and confirms by email, because the account's songs can share stored files with other people's libraries.
+The demo account is shared by everyone, so it cannot be deleted. To see account deletion, sign out and sign in with the email address and password in the sign-in information. Then open Settings, Account, and choose "Delete account..." at the bottom. The server records the request. An administrator carries out the deletion within 30 days, and the server sends an email to confirm it. An administrator does this because the account's songs can share stored files with other people's libraries. The person's data is erased. Stored music files stay, and https://musichoarder.app/delete-account lists what else is kept.
 Accounts exist by invitation only.
 
 NATIVE FEATURES (4.2)
