@@ -23,10 +23,16 @@ export function installBottomInsetTracker(): () => void {
   const vv = window.visualViewport;
   const root = document.documentElement;
 
+  // Unset reads as 0px, so only a change is written: the variable inherits from <html>, and writing
+  // it restyles the whole page, which on a cold load would land in the middle of hydration.
+  let published = 0;
+
   const update = (): void => {
     // Space between the layout-viewport bottom and the visible (visual) viewport
     // bottom = browser bottom chrome + keyboard. Clamp to >= 0.
     const bottom = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+    if (bottom === published) return;
+    published = bottom;
     root.style.setProperty('--mh-vv-bottom', `${bottom}px`);
   };
 

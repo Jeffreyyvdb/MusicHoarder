@@ -55,6 +55,19 @@ describe('installBottomInsetTracker', () => {
     expect(removeProperty).toHaveBeenCalledWith('--mh-vv-bottom');
   });
 
+  it('writes nothing while there is no browser chrome, since writing restyles the whole page', () => {
+    const { vv, setProperty } = stubBrowser({ innerHeight: 852, visualHeight: 852 });
+
+    installBottomInsetTracker();
+    vv.dispatchEvent(new Event('scroll'));
+    expect(setProperty).not.toHaveBeenCalled();
+
+    vv.height = 796;
+    vv.dispatchEvent(new Event('resize'));
+    vv.dispatchEvent(new Event('scroll'));
+    expect(setProperty).toHaveBeenCalledExactlyOnceWith('--mh-vv-bottom', '56px');
+  });
+
   it('is a no-op in an installed app (display-mode: standalone)', () => {
     // A visual viewport shorter than the layout viewport must still publish nothing here: an
     // installed app has no browser chrome, whatever the difference is.
