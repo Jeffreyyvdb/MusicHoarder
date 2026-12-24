@@ -206,6 +206,18 @@ export function updateLock(path: string, change: (holder: LockHolder) => LockHol
   });
 }
 
+/** Adds a process to the running stack in `workDir`, so the lock is held for as long as it lives. */
+export function joinStack(path: string, workDir: string, pid: number) {
+  withGuard(path, () => {
+    const holder = readLock(path);
+    if (holder?.workDir !== workDir) return;
+    const tmp = `${path}.${process.pid}.tmp`;
+    const stack = [...holder.stack.filter(running), ref(pid)];
+    writeFileSync(tmp, JSON.stringify({ ...holder, stack }, null, 2));
+    renameSync(tmp, path);
+  });
+}
+
 /** Removes the lock when `matches` says it is this caller's to release. */
 export function releaseLock(path: string, matches: (holder: LockHolder) => boolean): boolean {
   return withGuard(path, () => {

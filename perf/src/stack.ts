@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } 
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { REPO_ROOT, PERF_ROOT, type StackConfig, type Target } from './config.ts';
+import { joinStack } from './lock.ts';
 import { availableBytes, FOOTPRINT_MB, limitsFor, memoryShortfall } from './memory.ts';
 import { scoped, stopScopes, unitName, type ScopeRequest } from './scope.ts';
 
@@ -340,7 +341,7 @@ function spawnDetached(
 
 /** Each API has its own thumbnails, so two builds side by side never serve each other's. */
 const coversDir = (cfg: StackConfig) => join(cfg.workDir, `covers${cfg.rival ? '-rival' : ''}`);
-const apiLogFile = (cfg: StackConfig) =>
+export const apiLogFile = (cfg: StackConfig) =>
   join(cfg.workDir, `logs/api${cfg.rival ? '-rival' : ''}.log`);
 
 function apiEnvironment(cfg: StackConfig): Record<string, string> {
@@ -592,13 +593,21 @@ export async function up(cfg: StackConfig, options: UpOptions): Promise<Target> 
 }
 
 /**
+ * `PERF_PRIORITY=1` puts the stack ahead of everything else on the machine, for steadier numbers on
+ * one shared with other work. Never on a host that serves people: they are what it takes the CPU from.
+ */
+const PRIORITY = process.env.PERF_PRIORITY === '1';
+
+/**
  * Swaps the running API for the build in `apiDir`, with the thumbnail cache emptied, so every
  * measured run starts from the same place. The sessions live in the database and stay valid.
  */
 export async function restartApi(cfg: StackConfig, apiDir: string) {
   const state = JSON.parse(readFileSync(statePath(cfg), 'utf8')) as StackState;
-  spawnSync('docker', ['update', ...CONTAINER_PRIORITY, cfg.pgContainer]);
+  if (PRIORITY) spawnSync('docker', ['update', ...CONTAINER_PRIORITY, cfg.pgContainer]);
   const old = cfg.rival ? state.rivalPid : state.apiPid;
+  // The API holds the machine's lock; this process does while there is none.
+  joinStack(cfg.lockFile, cfg.workDir, process.pid);
   if (old && alive(old)) await stopApi(old);
   // A run that was killed leaves its API behind, and that one would answer in this one's place.
   if (await fetch(`${cfg.apiUrl}/api/auth/me`).catch(() => null))
@@ -614,6 +623,7 @@ export async function restartApi(cfg: StackConfig, apiDir: string) {
     apiLogFile(cfg),
     null
   );
+  joinStack(cfg.lockFile, cfg.workDir, pid);
   writeFileSync(
     statePath(cfg),
     JSON.stringify({ ...state, [cfg.rival ? 'rivalPid' : 'apiPid']: pid } satisfies StackState)
@@ -631,12 +641,14 @@ export async function restartApi(cfg: StackConfig, apiDir: string) {
  * API took and not how long it queued behind somebody's compiler. systemd-run execs in place.
  */
 const priority = () =>
-  Bun.which('systemd-run') && existsSync(`${process.env.XDG_RUNTIME_DIR}/systemd/private`)
+  PRIORITY &&
+  Bun.which('systemd-run') &&
+  existsSync(`${process.env.XDG_RUNTIME_DIR}/systemd/private`)
     ? ['systemd-run', '--user', '--scope', '--quiet', '-p', 'CPUWeight=10000', '--']
     : [];
 
 /** The same for a container, among the containers. */
-export const CONTAINER_PRIORITY = ['--cpu-shares', '262144'];
+export const CONTAINER_PRIORITY = PRIORITY ? ['--cpu-shares', '262144'] : [];
 
 /** With `slowOpenMs`, the API opens music files as slowly as over a network mount. */
 function slowOpens(cfg: StackConfig): Record<string, string> {

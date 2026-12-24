@@ -34,24 +34,47 @@ public sealed class SnapshotCache
 
     /// <param name="caller">Whose rows the ambient tenancy filter gives <paramref name="read"/>.</param>
     /// <param name="what">Names the read; it is the same for the same query only.</param>
+    /// <param name="keep">Asked after <paramref name="read"/>; false when what it gave is not to be handed out again.</param>
     internal static Task<T> ReadAsync<T>(
-        SnapshotCache? cache, MusicHoarderDbContext db, Guid caller, string what, Func<Task<T>> read)
+        SnapshotCache? cache, MusicHoarderDbContext db, Guid caller, string what, Func<Task<T>> read,
+        CancellationToken ct = default, Func<bool>? keep = null)
         where T : class =>
         // Inside a transaction the caller's own writes are visible without moving the snapshot.
         cache is null || caller == Guid.Empty || !db.Database.IsNpgsql() || db.Database.CurrentTransaction is not null
             ? read()
-            : cache.GetAsync(db, (caller, what), read);
+            : cache.GetAsync(db, (caller, what), read, keep, ct);
 
-    private async Task<T> GetAsync<T>(MusicHoarderDbContext db, (Guid, string) key, Func<Task<T>> read) where T : class
+    private async Task<T> GetAsync<T>(
+        MusicHoarderDbContext db, (Guid, string) key, Func<Task<T>> read, Func<bool>? keep, CancellationToken ct)
+        where T : class
     {
-        var before = await SnapshotAsync(db);
+        // One connection throughout: over several hosts, each statement could otherwise reach another
+        // server, and the snapshot of one says nothing about what was read from the next.
+        await db.Database.OpenConnectionAsync(ct);
+        try
+        {
+            return await GetOnOneConnectionAsync(db, key, read, keep, ct);
+        }
+        finally
+        {
+            await db.Database.CloseConnectionAsync();
+        }
+    }
+
+    private async Task<T> GetOnOneConnectionAsync<T>(
+        MusicHoarderDbContext db, (Guid, string) key, Func<Task<T>> read, Func<bool>? keep, CancellationToken ct)
+        where T : class
+    {
+        var before = await SnapshotAsync(db, ct);
         if (_held.TryGetValue(key, out var held) && held.Snapshot == before)
             return (T)held.Value;
 
         var value = await read();
+        if (keep is not null && !keep())
+            return value;
         // Several statements each see their own snapshot. Only when it stood throughout do they agree
         // with one another and with the snapshot the answer is kept under.
-        if (await SnapshotAsync(db) == before)
+        if (await SnapshotAsync(db, ct) == before)
         {
             if (_held.Count >= MaxHeld)
                 _held.Clear();
@@ -60,6 +83,6 @@ public sealed class SnapshotCache
         return value;
     }
 
-    private static Task<string> SnapshotAsync(MusicHoarderDbContext db) =>
-        db.Database.SqlQueryRaw<string>($"SELECT {SnapshotSql} AS \"Value\"").SingleAsync();
+    private static Task<string> SnapshotAsync(MusicHoarderDbContext db, CancellationToken ct) =>
+        db.Database.SqlQueryRaw<string>($"SELECT {SnapshotSql} AS \"Value\"").SingleAsync(ct);
 }

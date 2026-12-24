@@ -24,9 +24,17 @@ public class SnapshotCacheTests
             return (await db.Database.SqlQueryRaw<int>("SELECT n AS \"Value\" FROM answers").SingleAsync()).ToString();
         });
 
-        Assert.Equal("1", await Read());
-        Assert.Equal("1", await Read());
-        Assert.Equal(1, reads);
+        // Transaction ids are the server's, not the database's, so a test writing next to this one
+        // moves the snapshot as well. A repeat between two of its writes is answered without reading.
+        var kept = false;
+        for (var attempt = 0; attempt < 500 && !kept; attempt++)
+        {
+            Assert.Equal("1", await Read());
+            var before = reads;
+            Assert.Equal("1", await Read());
+            kept = reads == before;
+        }
+        Assert.True(kept);
 
         await using (var open = await writer.Database.BeginTransactionAsync())
         {
@@ -60,6 +68,18 @@ public class SnapshotCacheTests
         Assert.Equal("friend", await SnapshotCache.ReadAsync(cache, db, TestUsers.FriendId, "name", () => Task.FromResult("friend")));
         Assert.Equal("nobody", await SnapshotCache.ReadAsync(cache, db, Guid.Empty, "name", () => Task.FromResult("nobody")));
         Assert.Equal("somebody", await SnapshotCache.ReadAsync(cache, db, Guid.Empty, "name", () => Task.FromResult("somebody")));
+    }
+
+    [PostgresFact]
+    public async Task ReadAsync_ReadsAgain_WhenTheAnswerWasNotToBeKept()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        await using var db = database.NewContext();
+        var cache = new SnapshotCache();
+
+        for (var read = 1; read <= 3; read++)
+            Assert.Equal($"{read}", await SnapshotCache.ReadAsync(
+                cache, db, Caller, "partial", () => Task.FromResult($"{read}"), keep: () => false));
     }
 
     private static Task Execute(MusicHoarderDbContext db, string sql) => db.Database.ExecuteSqlRawAsync(sql);

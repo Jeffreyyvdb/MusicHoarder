@@ -161,10 +161,13 @@ const NOISE_MS = 1;
  */
 export const regressions = (duels: Duel[]): string[] =>
   duels
-    .filter((d) =>
-      [
-        { ratio: d.p99Ratio, ms: d.after.p99 - d.before.p99 },
-        { ratio: d.p95Ratio, ms: d.after.p95 - d.before.p95 }
-      ].some((tail) => tail.ratio > NOISE_RATIO && tail.ms > NOISE_MS)
+    .filter(
+      (d) =>
+        // One that answers fewer requests in the same time is slower, whatever those few took.
+        d.after.requests < d.before.requests * 0.9 ||
+        [
+          { ratio: d.p99Ratio, ms: d.after.p99 - d.before.p99 },
+          { ratio: d.p95Ratio, ms: d.after.p95 - d.before.p95 }
+        ].some((tail) => tail.ratio > NOISE_RATIO && tail.ms > NOISE_MS)
     )
     .map((d) => d.route);

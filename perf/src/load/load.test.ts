@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { differingFields, maskedHash } from './contract.ts';
+import { differingFields, maskedHash, movedWithTheClock } from './contract.ts';
 import { regressions, type Duel } from './versus.ts';
 
 const answer = (at: number, total: number) => maskedHash({ at, total }, ['$.at']);
@@ -23,7 +23,22 @@ const duel = (p99: [number, number], p95: [number, number]): Duel => ({
   foreignCores: 0
 });
 
+test('an endpoint that answers far fewer requests has regressed, however fast those were', () => {
+  const starved = duel([10, 5], [8, 4]);
+  starved.before.requests = 60;
+  starved.after.requests = 1;
+  expect(regressions([starved])).toEqual(['r']);
+});
+
 describe('the contract lock', () => {
+  test('calls a difference drift only when the original build moved as well', () => {
+    expect(movedWithTheClock('A', 'B', 'B')).toBe(true);
+    // Wrong once under load and right when asked again: the original never moved.
+    expect(movedWithTheClock('A', 'A', 'A')).toBe(false);
+    expect(movedWithTheClock('A', 'B', 'C')).toBe(false);
+    expect(movedWithTheClock('A', undefined, 'A')).toBe(false);
+  });
+
   test('names the fields two answers differ in, whatever their place in a list', () => {
     const a = {
       at: 1,

@@ -23,6 +23,12 @@ public static class DatabaseConnections
     /// <summary>
     /// Statements each connection keeps prepared, the most used ones, from their fifth use on. The
     /// statements EF writes for one song take Postgres longer to plan than to run.
+    ///
+    /// <para>
+    /// Adding a column leaves them valid, because EF names its columns. A migration that changes a
+    /// column's type under a running API fails each such statement once per connection ("cached plan
+    /// must not change result type"), after which Npgsql prepares it again.
+    /// </para>
     /// </summary>
     internal const int KeptPrepared = 100;
 

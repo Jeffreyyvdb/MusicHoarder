@@ -94,9 +94,10 @@ export function hotRoutes(cfg: StackConfig): Route[] {
       rate: 20,
       seconds: 15,
       status: 200,
-      paths: artful
-        .slice(1000)
-        .map((id, i) => `/songs/${id}/cover?size=${[128, 256, 400, 640][i % 4]}`)
+      // A small library has no second thousand; its covers are shared with cover-warm then.
+      paths: (artful.length > 1000 ? artful.slice(1000) : artful).map(
+        (id, i) => `/songs/${id}/cover?size=${[128, 256, 400, 640][i % 4]}`
+      )
     },
     {
       name: 'cover-none',

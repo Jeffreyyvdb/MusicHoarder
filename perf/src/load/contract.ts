@@ -261,6 +261,15 @@ export async function recordContract(
 }
 
 /**
+ * Whether an answer that differed from the lock did so because time passed: the original build no
+ * longer gives the locked answer either, and now gives the same as the build under test. An original
+ * that still answers as locked proves the difference was the build's own, even if it was gone when
+ * asked again.
+ */
+export const movedWithTheClock = (locked: string, original: string | undefined, again: string) =>
+  original !== undefined && original !== locked && original === again;
+
+/**
  * Compares what the running build answers with the lock. Some answers move with the clock (the
  * activity feed is a window that ends now), so where one differs from the lock and `original` (the
  * build the lock was recorded from) is up beside it, both are asked again back to back: only the
@@ -279,13 +288,15 @@ export async function checkContract(
       withoutGeneratedTime(unstable ? { ...answer, body, bodyBytes: -1 } : answer)
     );
   };
+  const locked = (key: string): string | undefined => {
+    const expected = contract.answers[key];
+    if (!expected) return undefined;
+    return key.endsWith(MEASURED_LATER)
+      ? JSON.stringify([expected.status, expected.headers])
+      : JSON.stringify(withoutGeneratedTime(expected));
+  };
   const asked = await askAll(cfg);
-  const differing = asked.filter((one) => {
-    const expected = contract.answers[one.key];
-    if (expected && one.key.endsWith(MEASURED_LATER))
-      return comparable(one) !== JSON.stringify([expected.status, expected.headers]);
-    return !expected || comparable(one) !== JSON.stringify(withoutGeneratedTime(expected));
-  });
+  const differing = asked.filter((one) => comparable(one) !== locked(one.key));
 
   const broken: string[] = [];
   const drifted: string[] = [];
@@ -297,13 +308,10 @@ export async function checkContract(
       )
     );
     for (const one of differing) {
-      const expected = contract.answers[one.key];
-      if (expected && originals && originals.get(one.key) === again!.get(one.key))
+      const expected = locked(one.key);
+      if (expected && movedWithTheClock(expected, originals?.get(one.key), again!.get(one.key)!))
         drifted.push(one.key);
-      else
-        broken.push(
-          `${one.key}\n    expected ${originals?.get(one.key) ?? JSON.stringify(expected)}\n    got      ${comparable(one)}`
-        );
+      else broken.push(`${one.key}\n    expected ${expected}\n    got      ${comparable(one)}`);
     }
   }
   if (asked.length !== Object.keys(contract.answers).length)

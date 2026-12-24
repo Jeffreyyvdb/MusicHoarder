@@ -4,9 +4,10 @@ What was done to the p95 and p99 of the API's hot reads, what it gained, what di
 is waiting for a decision. How to measure it again is in [perf/README.md](perf/README.md), under
 "Load test and contract lock".
 
-**No answer changed.** 1,782 answers (status, headers and body, for the owner, a member, nobody, and
-bad input) were recorded from the code before these changes and compared after, at rest and under
-load.
+**No answer changed.** 1,782 answers (status, body and the headers a client acts on, for the owner, a
+member, nobody, and bad input) were recorded from the code before these changes and compared after, at
+rest and under load. Two moved with the clock, and the old build moved with them. `/storage` was
+compared by status and headers only, because its body reports a measurement still running.
 
 ## Results
 
@@ -51,7 +52,7 @@ Changes are the median over the rounds, so they can differ a little from the two
 Read a single-digit change as "the same".
 
 **These are the times with nobody writing to the database.** With five commits a second (a load
-chosen as a bad case; how often production writes is not known), the times were:
+chosen as a bad case), the times were:
 
 | Endpoint | p50 | p99 | p99 change |
 |---|---|---|---|
@@ -63,6 +64,11 @@ chosen as a bad case; how often production writes is not known), the times were:
 | playlists | 11.4 → 1.3 | 15.0 → 14.7 | -4% |
 
 So the snapshot fixes below take the tail away between writes and leave it as it was during them.
+
+Production, read once at a quiet hour, wrote about 0.4 times a second. An answer there is reused for
+about 2.6 seconds on average, so these fixes help requests that come close together (a page loading,
+several people, a poll), and do little for one that comes minutes after the last. Radio, the warm
+connections and the prepared statements do not depend on it.
 
 ## Where the time went
 

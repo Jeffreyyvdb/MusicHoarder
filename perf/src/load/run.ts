@@ -51,6 +51,8 @@ export interface LoadOptions {
   togetherSeconds: number;
   /** How long to wait for other work on the machine to finish first. */
   quietWaitMs: number;
+  /** Called once everything is prepared and k6 is about to send. */
+  onTraffic?: () => void;
 }
 
 export async function runLoad(cfg: StackConfig, options: LoadOptions): Promise<LoadRun> {
@@ -102,6 +104,7 @@ export async function runLoad(cfg: StackConfig, options: LoadOptions): Promise<L
       for (let attempt = 1; ; attempt++) {
         await waitForQuiet(meter, options.quietWaitMs);
         const from = Date.now();
+        options.onTraffic?.();
         const metrics = await runK6(cfg, routes, scenarios);
         const foreignCores = meter.foreignCores(from, Date.now());
         const noisy = !(foreignCores < noisyCores());

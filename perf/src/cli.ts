@@ -377,7 +377,10 @@ async function main() {
         throw new Error('versus takes two published builds: bun perf versus <before> <after>');
       ensureFixtures(cfg);
       try {
-        const pids = [await restartApi(cfg, before), await restartApi(rivalOf(cfg), after)];
+        const restartBoth = async () => [
+          await restartApi(cfg, before),
+          await restartApi(rivalOf(cfg), after)
+        ];
         const label = flags.get('label') ?? 'versus';
         const options = {
           only: flags.get('only')?.split(',') ?? null,
@@ -385,7 +388,7 @@ async function main() {
           seconds: Number(flags.get('seconds') ?? 5),
           together: flags.has('together'),
           quietSeconds: Number(flags.get('quiet-wait') ?? 0),
-          pids
+          pids: await restartBoth()
         };
         const duels = await runDuel(cfg, options);
         const dir = join(resultsRoot, 'load');
@@ -397,11 +400,24 @@ async function main() {
         if (duels.some((d) => d.before.errors + d.after.errors)) process.exitCode = 1;
         const suspects = flags.has('gate') ? regressions(duels) : [];
         if (suspects.length) {
-          console.log(`Looks slower, so asked again for longer: ${suspects.join(', ')}`);
-          const again = { ...options, only: suspects, rounds: options.rounds * 2 + 1 };
-          const slower = regressions(await runDuel(cfg, again));
-          console.log(slower.length ? `The tail regressed: ${slower.join(', ')}` : 'Not so again.');
-          if (slower.length) process.exitCode = 1;
+          const asked = `Looks slower, so asked again for longer: ${suspects.join(', ')}`;
+          console.log(asked);
+          // Fresh builds, so covers made during the first run are cold again.
+          const again = await runDuel(cfg, {
+            ...options,
+            only: suspects,
+            rounds: options.rounds * 2 + 1,
+            pids: await restartBoth()
+          });
+          const slower = regressions(again);
+          const verdict = slower.length
+            ? `The tail regressed: ${slower.join(', ')}`
+            : 'Not so again.';
+          console.log(verdict);
+          const second = [DUEL_HEAD, ...again.map(duelRow)].join('\n');
+          writeFileSync(join(dir, `${label}.md`), [table, asked, second, verdict].join('\n\n'));
+          if (slower.length || again.some((d) => d.before.errors + d.after.errors))
+            process.exitCode = 1;
         }
       } finally {
         await stopRival(cfg);
@@ -419,22 +435,33 @@ async function main() {
           console.log(`  not locked, differs by itself: ${key} ${fields.join(', ')}`);
         break;
       }
+      const original = flags.get('original');
+      if (original) await restartApi(rivalOf(cfg), resolve(original));
+      const traffic = Promise.withResolvers<void>();
+      let loadEnded = false;
       const load = flags.has('under-load')
         ? runLoad(cfg, {
             label: 'under-contract',
             commit: '',
             only: [],
-            togetherSeconds: 45,
-            quietWaitMs: 0
-          })
+            togetherSeconds: 60,
+            quietWaitMs: 0,
+            onTraffic: traffic.resolve
+          }).finally(() => (loadEnded = true))
         : null;
-      const original = flags.get('original');
-      if (original) await restartApi(rivalOf(cfg), resolve(original));
+      // k6's container takes a moment to start sending.
+      if (load) await Promise.race([traffic.promise.then(() => Bun.sleep(4000)), load]);
       const { checked, broken, drifted } = await checkContract(
         cfg,
         original ? rivalOf(cfg) : null
       ).finally(() => (original ? stopRival(cfg) : undefined));
-      await load;
+      if (loadEnded) {
+        console.log('  the load ended before every answer was checked');
+        process.exitCode = 1;
+      }
+      const wrong = (await load)?.results.filter((r) => r.errors) ?? [];
+      for (const r of wrong) console.log(`  ${r.route}: ${r.errors} wrong statuses under load`);
+      if (wrong.length) process.exitCode = 1;
       console.log(`${checked} answers checked, ${broken.length} differ from the lock.`);
       for (const key of drifted) console.log(`  moved with the clock, the original agrees: ${key}`);
       for (const line of broken.slice(0, 40)) console.log(`  ${line}`);

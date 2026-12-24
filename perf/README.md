@@ -137,6 +137,9 @@ API keeps up, with [k6](https://k6.io) in Docker, and are read by p95 and p99. E
 its paths from the whole library, so a cache does not win by being asked the same thing twice. Every
 one of them is a GET, on the local throwaway stack only.
 
+`PERF_PRIORITY=1` gives the stack more CPU than everything else on a shared workstation. Never set it on
+a host that serves people.
+
 To see what a change did, publish both versions and let them take turns:
 
 ```bash

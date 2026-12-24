@@ -26,7 +26,9 @@ function usage(apis: number[], postgres: Set<number>) {
         pid === process.pid ||
         postgres.has(Number(fields[1])) ||
         /^k6 |\/k6 /.test(command);
-      if (mine && OURS.test(command)) ours += Number(fields[11]) + Number(fields[12]);
+      // ffmpeg and ffprobe, which the API starts for a stream.
+      const helper = apis.includes(Number(fields[1]));
+      if (helper || (mine && OURS.test(command))) ours += Number(fields[11]) + Number(fields[12]);
     } catch {
       // gone between the listing and the read
     }
