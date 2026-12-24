@@ -12,14 +12,8 @@
  * picture of the page (`data-glass-skip`), as the library's own dialog and toaster are.
  */
 import type { Attachment } from 'svelte/attachments';
-import {
-  GLASS_PANE,
-  glassPane as pane,
-  glassSheet as sheet,
-  glassSkip as skip,
-  glassToastList
-} from 'liquid-glass-svelte';
 import { glassActive } from './glass-mode.svelte.ts';
+import { glassLibrary } from './glass.svelte.ts';
 
 /** Whether the overlays are glass: for the classes a pane changes while they are. */
 export const glassOverlay = {
@@ -46,28 +40,40 @@ export const PANE_BODY_CLASS = 'min-h-0 overflow-y-auto overscroll-contain round
 export const PANE_SHADOW_CLASS =
   'pointer-events-none absolute inset-0 -z-[3] rounded-[inherit] shadow-[0_28px_70px_rgb(0_0_0/0.16),0_16px_36px_rgb(0_0_0/0.08)]';
 
+type Library = NonNullable<ReturnType<typeof glassLibrary>>;
+
+/** Nothing while the theme is off; what `make` attaches while it is on, from when the library is here. */
+function whileOn<E extends HTMLElement = HTMLElement>(
+  make: (library: Library) => Attachment<E>
+): Attachment<E> {
+  return (el) => {
+    const library = glassActive() ? glassLibrary() : undefined;
+    return library && make(library)(el);
+  };
+}
+
 /** Leaves an element out of every glass's picture of the page while the theme is on. */
 export function glassSkip(): Attachment<HTMLElement> {
-  return (el) => (glassActive() ? skip()(el) : undefined);
+  return whileOn((library) => library.glassSkip());
 }
 
 /**
  * A pane leaves the floating bars it covers (the tab bar, the MiniPlayer) out of its picture: they
  * are words and icons of their own, and on a phone they were a ghost behind a sheet's text.
  */
-const PANE = { ...GLASS_PANE, except: '.mh-chrome' };
+const pane = (library: Library) => ({ ...library.GLASS_PANE, except: '.mh-chrome' });
 
 /** On a dialog's or an alert's content: the library's pane (GlassDialog's glass); Command-Period cancels. */
 export function glassPane(): Attachment<HTMLElement> {
-  return (el) => (glassActive() ? pane(PANE)(el) : undefined);
+  return whileOn((library) => library.glassPane(pane(library)));
 }
 
 /** On a bottom sheet's content: the pane, following the sheet while it slides or is dragged on a phone. */
 export function glassSheet(compact: () => boolean): Attachment<HTMLElement> {
-  return (el) => (glassActive() ? sheet(compact, PANE)(el) : undefined);
+  return whileOn((library) => library.glassSheet(compact, pane(library)));
 }
 
 /** On Sonner's list: every toast that shows is a glass toast for as long as it does. */
 export function glassToasts(): Attachment<HTMLOListElement> {
-  return (list) => (glassActive() ? glassToastList()(list) : undefined);
+  return whileOn((library) => library.glassToastList());
 }

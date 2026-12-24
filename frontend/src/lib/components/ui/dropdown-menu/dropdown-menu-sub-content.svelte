@@ -20,7 +20,8 @@
 
   // Under the Glass theme the panel is a glass card, its text following the glass's own tone as
   // the parent menu's does.
-  const glass = useGlassMenu();
+  const menu = useGlassMenu();
+  const glass = $derived(menu?.current);
 </script>
 
 {#snippet panel()}
@@ -37,7 +38,7 @@
     )}
     {...restProps}
     data-glass-keep-shadow={glass?.on ? '' : undefined}
-    {@attach glassSubMenu(glass)}
+    {@attach glassSubMenu(menu)}
   />
 {/snippet}
 

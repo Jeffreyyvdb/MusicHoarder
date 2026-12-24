@@ -3,8 +3,8 @@
   import DropdownMenuPortal from './dropdown-menu-portal.svelte';
   import { DropdownMenu as DropdownMenuPrimitive } from 'bits-ui';
   import type { ComponentProps } from 'svelte';
-  import { GlassPopupSurface, glassQueue } from 'liquid-glass-svelte';
-  import { glassMenuContent, glassSubMenu, useGlassMenu } from '#lib/glass/glass-menu.svelte.ts';
+  import { glassSubMenu, useGlassMenu } from '#lib/glass/glass-menu.svelte.ts';
+  import { glassLibrary } from '#lib/glass/glass.svelte.ts';
 
   let {
     ref = $bindable(null),
@@ -25,10 +25,12 @@
     detached?: boolean;
   } = $props();
 
-  const glass = useGlassMenu();
+  const menu = useGlassMenu();
+  const glass = $derived(menu?.current);
+  const library = $derived(glassLibrary());
 </script>
 
-{#if glass?.on && !detached}
+{#if library && glass?.on && !detached}
   <!-- The Glass theme: the library's popup content (GlassDropdownMenuContent's markup) on bits-ui's
        element. The glass forces the content's overflow visible, so the list is what scrolls a menu
        capped by a max height. -->
@@ -48,13 +50,13 @@
               'group/glass relative z-50 flex min-w-44 flex-col rounded-3xl p-1.5 text-[0.9375rem] text-neutral-900 outline-none data-[glass-tone=dark]:text-white data-[glass-tone=light]:text-neutral-900',
               className
             )}
-            {@attach glassMenuContent(glass)}
+            {@attach library.glassMenuContent(glass)}
           >
-            <GlassPopupSurface popup={glass.popup} />
+            <library.GlassPopupSurface popup={glass.popup} />
             <div
               data-glass-list=""
               class="flex min-h-0 flex-col overflow-x-hidden overflow-y-auto overscroll-contain"
-              {@attach glassQueue}
+              {@attach library.glassQueue}
             >
               {@render children?.()}
             </div>
@@ -79,7 +81,7 @@
       {children}
       {...restProps}
       data-glass-keep-shadow={glass?.on ? '' : undefined}
-      {@attach glassSubMenu(glass)}
+      {@attach glassSubMenu(menu)}
     />
   </DropdownMenuPortal>
 {/if}

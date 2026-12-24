@@ -289,12 +289,12 @@ const strip = (text: string) =>
     .filter(Boolean)
     .join('\n');
 
-function compare(name: string, html: string): void {
-  writeFileSync(join(out, `off-${name}.html`), `${html}\n`);
+function compare(run: Run, name: string, html: string): void {
+  writeFileSync(join(out, `${run}-${name}.html`), `${html}\n`);
   if (!baseline) return;
   const file = join(baseline, `off-${name}.html`);
   if (!existsSync(file))
-    return check(`off (f): ${name} markup matches the baseline`, false, `no ${file}`);
+    return check(`${run} (f): ${name} markup matches the baseline`, false, `no ${file}`);
   const was = readFileSync(file, 'utf8');
   const same = strip(was) === strip(html);
   let at = '';
@@ -304,9 +304,9 @@ function compare(name: string, html: string): void {
     const i = a.findIndex((line, n) => line !== b[n]);
     at = `first difference at line ${i + 1}: ${JSON.stringify(a[i]?.slice(0, 160))} vs ${JSON.stringify(b[i]?.slice(0, 160))}`;
   }
-  check(`off (f): ${name} markup matches the baseline (comment anchors aside)`, same, at);
+  check(`${run} (f): ${name} markup matches the baseline (comment anchors aside)`, same, at);
   if (same && was.trim() !== html.trim())
-    info(`off: ${name} differs from the baseline only in Svelte comment anchors`);
+    info(`${run}: ${name} differs from the baseline only in Svelte comment anchors`);
 }
 
 /** A pane's glass and its parts: a canvas first and painted, the pane left out of the page's picture, its own fill gone. */
@@ -381,12 +381,6 @@ async function panes(page: Page, run: Run): Promise<void> {
     check(
       `${run} (a): the dialog is a glass pane (canvas first and painted, fill gone, overflow visible, pane and dim left out of the picture)`,
       opened && d.canvases === 1 && d.skip && d.dimSkipped === true && d.overflow === 'visible',
-      JSON.stringify(d)
-    );
-  if (run === 'no-webgl2')
-    check(
-      `${run} (a): the dialog keeps its own look`,
-      !d.ready && d.fill !== 'rgba(0, 0, 0, 0)',
       JSON.stringify(d)
     );
   await shot(page, run, 'a-dialog');
@@ -502,12 +496,6 @@ async function panes(page: Page, run: Run): Promise<void> {
       alertReady && a.canvases === 1 && a.skip && a.dimSkipped === true && a.overflow === 'visible',
       JSON.stringify(a)
     );
-  if (run === 'no-webgl2')
-    check(
-      `${run} (c): the alert keeps its own look`,
-      !a.ready && a.fill !== 'rgba(0, 0, 0, 0)',
-      JSON.stringify(a)
-    );
   await shot(page, run, 'c-alert');
   await page.mouse.click(20, 20);
   await page.waitForTimeout(300);
@@ -550,12 +538,6 @@ async function panes(page: Page, run: Run): Promise<void> {
       JSON.stringify({ ...p, root })
     );
   }
-  if (run === 'no-webgl2')
-    check(
-      `${run} (f): the palette keeps its own look`,
-      !p.ready && p.fill !== 'rgba(0, 0, 0, 0)',
-      JSON.stringify(p)
-    );
   await shot(page, run, 'f-palette');
   await page.setViewportSize({ width: DESKTOP.width, height: 200 });
   const list = `${P} [data-slot=command-list]`;
@@ -623,12 +605,6 @@ async function sheetOnPhone(run: Run): Promise<void> {
     check(
       `${run} (d): the sheet is glass on a phone (painted, left out of the picture, the dim too)`,
       ready && glass.canvases === 1 && glass.skip && glass.dimSkipped === true,
-      JSON.stringify(glass)
-    );
-  if (run === 'no-webgl2')
-    check(
-      `${run} (d): the sheet keeps its own look`,
-      !glass.ready && glass.fill !== 'rgba(0, 0, 0, 0)',
       JSON.stringify(glass)
     );
   await shot(page, run, 'd-sheet-phone');
@@ -737,41 +713,28 @@ async function sheetOnDesktop(page: Page, run: Run): Promise<void> {
   );
 }
 
-/** The popover: one card of glass over the page, in its own look without WebGL2. */
+/** The popover: one card of glass over the page. */
 async function popover(page: Page, run: Run): Promise<void> {
   const sel = probe('popover');
   await page.click(probe('open-popover'));
   check(`${run} (g): the popover opens`, await isOpen(page, sel));
-  if (run === 'no-webgl2') {
-    await page.waitForTimeout(500);
-    check(
-      `${run} (g): the popover keeps its own look`,
-      await page.$eval(
-        sel,
-        (el) =>
-          !el.hasAttribute('data-glass-ready') &&
-          getComputedStyle(el).backgroundColor !== 'rgba(0, 0, 0, 0)'
-      )
-    );
-  } else {
-    check(
-      `${run} (g): the popover is glass (canvas first and painted, its own fill gone, its shadow kept)`,
-      await until(
-        page,
-        (s) => {
-          const el = document.querySelector(s);
-          if (!el?.hasAttribute('data-glass-ready')) return false;
-          const style = getComputedStyle(el);
-          return (
-            window.__overlays.painted(el.firstElementChild) &&
-            style.backgroundColor === 'rgba(0, 0, 0, 0)' &&
-            style.boxShadow !== 'none'
-          );
-        },
-        sel
-      )
-    );
-  }
+  check(
+    `${run} (g): the popover is glass (canvas first and painted, its own fill gone, its shadow kept)`,
+    await until(
+      page,
+      (s) => {
+        const el = document.querySelector(s);
+        if (!el?.hasAttribute('data-glass-ready')) return false;
+        const style = getComputedStyle(el);
+        return (
+          window.__overlays.painted(el.firstElementChild) &&
+          style.backgroundColor === 'rgba(0, 0, 0, 0)' &&
+          style.boxShadow !== 'none'
+        );
+      },
+      sel
+    )
+  );
   await shot(page, run, 'g-popover');
   await page.keyboard.press('Escape');
   check(`${run} (g): Escape closes the popover`, await gone(page, sel));
@@ -807,11 +770,7 @@ async function toasts(page: Page, run: Run): Promise<void> {
       }),
       T
     );
-    check(
-      `${run} (e): a toast shows${run === 'no-webgl2' ? ' in its own look' : ''}`,
-      shown && (run !== 'no-webgl2' || (!t.ready && t.fill !== 'rgba(0, 0, 0, 0)')),
-      JSON.stringify(t)
-    );
+    check(`${run} (e): a toast shows`, shown, JSON.stringify(t));
   }
   for (let i = 0; i < 4; i++) await make();
   await page.waitForTimeout(600);
@@ -855,12 +814,6 @@ async function toasts(page: Page, run: Run): Promise<void> {
       JSON.stringify({ expanded, followed, painted })
     );
   }
-  if (run === 'no-webgl2')
-    check(
-      `${run} (e): without WebGL2 nothing follows the toasts`,
-      followed === 0,
-      JSON.stringify({ followed })
-    );
   await shot(page, run, 'e-toasts-open');
   await page.click(`${TOAST}[data-front=true] [data-button]`);
   check(
@@ -868,19 +821,6 @@ async function toasts(page: Page, run: Run): Promise<void> {
     await until(page, (s) => document.querySelector(s)?.textContent === '1', probe('undone'))
   );
   await page.mouse.move(20, 300);
-  if (run === 'no-webgl2') {
-    await page.waitForTimeout(1200);
-    const rafs = await page.evaluate(async () => {
-      const from = window.__overlays.rafs;
-      await new Promise((done) => setTimeout(done, 1000));
-      return window.__overlays.rafs - from;
-    });
-    check(
-      `${run} (e): with the toasts at rest, nothing runs frame by frame`,
-      rafs < 5,
-      `${rafs} frames requested in a second`
-    );
-  }
 }
 
 // ── The theme on ─────────────────────────────────────────────────────────────────────────────────
@@ -939,9 +879,9 @@ if (runs.includes('on') && !phoneOnly) {
   await done();
 }
 
-// ── The theme on without WebGL2, and under reduced motion ────────────────────────────────────────
-for (const run of ['no-webgl2', 'reduced'] as const) {
-  if (!runs.includes(run)) continue;
+// ── The theme on, under reduced motion ───────────────────────────────────────────────────────────
+if (runs.includes('reduced')) {
+  const run: Run = 'reduced';
   if (!phoneOnly) {
     const { page, errors, done } = await open(run);
     check(
@@ -958,12 +898,12 @@ for (const run of ['no-webgl2', 'reduced'] as const) {
   await sheetOnPhone(run);
 }
 
-// ── The theme off ────────────────────────────────────────────────────────────────────────────────
-if (runs.includes('off')) {
-  const run: Run = 'off';
+// ── The theme off, and on without WebGL2: the app's own look, to the last attribute ──────────────
+for (const run of ['off', 'no-webgl2'] as const) {
+  if (!runs.includes(run)) continue;
   const { page, errors, done } = await open(run);
   check(
-    `${run}: the Glass theme is off`,
+    `${run}: the Glass theme is not drawn`,
     !(await page.evaluate(() => document.documentElement.hasAttribute('data-mh-glass')))
   );
   const overlays: [string, string, string][] = [
@@ -983,7 +923,7 @@ if (runs.includes('off')) {
       found.length === 0,
       found.join(' ')
     );
-    compare(name, await markup(page, sel));
+    compare(run, name, await markup(page, sel));
     await shot(page, run, name);
     await page.keyboard.press('Escape');
     await gone(page, sel);
@@ -999,6 +939,7 @@ if (runs.includes('off')) {
   const found = await marks(page, '[data-sonner-toaster]');
   check(`${run} (f): a toast carries no glass`, found.length === 0, found.join(' '));
   compare(
+    run,
     'toast',
     await page.evaluate((s) => document.querySelector(s)!.outerHTML.replaceAll('><', '>\n<'), TOAST)
   );
@@ -1011,7 +952,7 @@ if (runs.includes('off')) {
     await phone.page.click(trigger);
     await isOpen(phone.page, sel);
     await phone.page.waitForTimeout(600);
-    compare(`${name}-phone`, await markup(phone.page, sel));
+    compare(run, `${name}-phone`, await markup(phone.page, sel));
     await shot(phone.page, run, `${name}-phone`);
     await phone.page.keyboard.press('Escape');
     await gone(phone.page, sel);

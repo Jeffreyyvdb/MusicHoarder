@@ -14,7 +14,8 @@ const PUBLIC_ENTRIES = [
 
 // Lucide's component is slow to hydrate: public-icons.svelte has its icons as plain markup.
 // liquid-glass-svelte is the Glass theme's WebGL engine: the theme is switched on inside the app, so
-// the public pages never draw it and must not ship it.
+// the public pages never draw it and must not ship it (glass-imports.test.ts holds the whole app to
+// loading it lazily; this holds these entries to not reaching it at all).
 const FORBIDDEN_PACKAGES = [
   '@lucide/svelte',
   'bits-ui',
@@ -141,20 +142,6 @@ describe('public shell static import boundaries', () => {
       });
 
       expect([...packageViolations, ...fileViolations]).toEqual([]);
-    }
-  );
-
-  // Every page loads the root layout and the root error page up front (SvelteKit loads the error
-  // page with the first route), the public ones included, so nothing they import statically may
-  // pull in the Glass theme's engine: the theme's own code loads once it is switched on.
-  it.each([resolve(SRC_ROOT, 'routes/+layout.svelte'), resolve(SRC_ROOT, 'routes/+error.svelte')])(
-    '%s excludes liquid-glass-svelte',
-    (entry) => {
-      const { packages } = collectStaticGraph(entry);
-      const glass = [...packages]
-        .filter(([pkg]) => pkg === 'liquid-glass-svelte' || pkg.startsWith('liquid-glass-svelte/'))
-        .map(([pkg, chain]) => `${pkg} <- ${chain.join(' -> ')}`);
-      expect(glass).toEqual([]);
     }
   );
 });

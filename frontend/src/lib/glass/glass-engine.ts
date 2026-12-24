@@ -1,6 +1,28 @@
 /**
- * The part of liquid-glass-svelte that Button and the text fields draw with. They are on the public
- * pages too (the root error page, the login form), so this is imported only once the theme is on
- * (`withEngine`, glass.svelte.ts), and only these exports, so the rest of the library is not with it.
+ * What the app draws with from liquid-glass-svelte, and the only module that imports it at runtime:
+ * the library is a WebGL engine that the public pages, and anyone with the theme off, must not
+ * download. glass.svelte.ts imports this once the theme is on (glass-imports.test.ts holds to both).
  */
-export { glass, glassField, GLASS_FIELD, injectGlassCss, keepFocusRing } from 'liquid-glass-svelte';
+export {
+  glass,
+  GLASS_FIELD,
+  GLASS_PANE,
+  glassControlsReady,
+  glassField,
+  glassMenuAnchor,
+  glassMenuContent,
+  glassPane,
+  GlassPopupSurface,
+  glassQueue,
+  glassSegments,
+  glassSheet,
+  glassSkip,
+  glassSlider,
+  glassSubMenu,
+  glassSwitch,
+  glassToastList,
+  glassTrack,
+  injectGlassCss,
+  keepFocusRing,
+  provideGlassMenu
+} from 'liquid-glass-svelte';

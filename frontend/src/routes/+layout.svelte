@@ -68,7 +68,7 @@
   // (search finds it on a phone — CommandPalette). Arrow keys typed into a field don't count.
   onMount(() => {
     hardwareMode.init();
-    glassMode.init();
+    glassMode.init(() => page.route.id);
     const konami = createKonamiMatcher();
     const onKey = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey) return;

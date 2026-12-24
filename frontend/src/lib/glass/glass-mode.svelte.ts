@@ -8,6 +8,8 @@
  * It gives way to the hardware skin: with both switched on the hardware skin shows, because each
  * restyles the same surfaces and the two looks do not mix. Turning the hardware skin off brings the
  * glass back without touching this switch.
+ * And it is the app's look only: the public pages (a share link, the login page) keep their own, for
+ * someone who has it on as well, and so does every page where WebGL2 does not run.
  *
  * Like the hardware skin it marks `<html>` (`data-mh-glass`), app.html does the same before the
  * first frame, and components never read the flag: they ask for glass through `glassSurface`
@@ -15,6 +17,7 @@
  */
 import { MediaQuery } from 'svelte/reactivity';
 import { hardwareMode } from '#lib/hardware/hardware-mode.svelte.ts';
+import { webgl2Works } from './webgl2.ts';
 
 /** Read by app.html before the first frame too; keep the two in step. */
 export const GLASS_STORAGE_KEY = 'mh:glass';
@@ -41,6 +44,7 @@ export const GLASS_OPAQUE_QUERY =
 
 let enabled = $state(false);
 let initialised = false;
+let routeId: () => string | null = () => '/(app)';
 let opaque: MediaQuery | undefined;
 
 function wantsOpaque(): boolean {
@@ -49,8 +53,13 @@ function wantsOpaque(): boolean {
   return opaque.current;
 }
 
+/** The signed-in app, and the probes' own pages (`vite dev` only). */
+function onAppRoute(): boolean {
+  return /^\/(?:\(app\)|dev)(?:\/|$)/.test(routeId() ?? '');
+}
+
 function isActive(): boolean {
-  return enabled && !hardwareMode.active && !wantsOpaque();
+  return enabled && onAppRoute() && !hardwareMode.active && !wantsOpaque() && webgl2Works();
 }
 
 const FIELDS = 'input, textarea';
@@ -115,17 +124,18 @@ export const glassMode = {
   get enabled(): boolean {
     return enabled;
   },
-  /** Whether glass is drawn: switched on, the hardware skin not showing, and no system setting asking for opaque controls. */
+  /** Whether glass is drawn: switched on, on a page of the app, the hardware skin not showing, no system setting asking for opaque controls, and WebGL2 running. */
   get active(): boolean {
     return isActive();
   },
   /**
    * Read the stored switch and keep `<html>` in step with it and with the hardware skin, for the
-   * life of the page. The root layout calls it once.
+   * life of the page. The root layout calls it once, with the route the page is on.
    */
-  init(): void {
+  init(route: () => string | null): void {
     if (initialised || typeof document === 'undefined') return;
     initialised = true;
+    routeId = route;
     enabled = read();
     // Registered before the MediaQuery's own listener, so the field is noted before the switch.
     matchMedia(GLASS_OPAQUE_QUERY).addEventListener('change', keepFocusAcrossSwitch);

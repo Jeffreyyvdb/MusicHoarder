@@ -525,12 +525,7 @@ const allReady = (page: Page) =>
     found.length === 0,
     found.join(' ')
   );
-  const html = await page.evaluate(
-    () =>
-      document.querySelector('form')!.outerHTML.replaceAll('><', '>\n<') +
-      '\n' +
-      document.querySelector('[data-probe=many]')!.outerHTML.replaceAll('><', '>\n<')
-  );
+  const html = await fieldsMarkup(page);
   writeFileSync(join(out, 'off.html'), html);
   if (baseline && existsSync(baseline)) {
     const same = strip(html) === strip(readFileSync(baseline, 'utf8'));
@@ -549,39 +544,26 @@ const allReady = (page: Page) =>
   await done();
 }
 
+/** The page's fields as they render, one tag to a line. */
+function fieldsMarkup(page: Page): Promise<string> {
+  return page.evaluate(
+    () =>
+      document.querySelector('form')!.outerHTML.replaceAll('><', '>\n<') +
+      '\n' +
+      document.querySelector('[data-probe=many]')!.outerHTML.replaceAll('><', '>\n<')
+  );
+}
+
 // ── The theme on, without WebGL2 ─────────────────────────────────────────────────────────────────
 {
   const run: Run = 'no-webgl2';
   const { page, errors, done } = await open(run);
   await page.waitForTimeout(1500);
-  const states: Record<string, Awaited<ReturnType<typeof glassState>>> = {};
-  for (const n of BODIES) states[n] = await glassState(page, n);
+  // The run with the theme off, above, wrote this.
   check(
-    `${run} (k): nothing is drawn (no host ready or painted)`,
-    BODIES.every((n) => states[n] && !states[n]!.ready && !states[n]!.painted),
-    JSON.stringify(Object.fromEntries(BODIES.map((n) => [n, states[n]?.ready])))
-  );
-  check(
-    `${run} (k): the app's own field look stays: a filled control with its border, a group and a search field with their fill`,
-    ['plain', 'textarea', 'invalid', 'search-type'].every(
-      (n) =>
-        states[n]!.controlBg !== 'rgba(0, 0, 0, 0)' &&
-        states[n]!.controlBorder !== 'rgba(0, 0, 0, 0)'
-    ) &&
-      states.group!.hostBg !== 'rgba(0, 0, 0, 0)' &&
-      states.search!.hostBg !== 'rgba(0, 0, 0, 0)',
-    JSON.stringify({
-      plain: states.plain,
-      group: states.group?.hostBg,
-      search: states.search?.hostBg
-    })
-  );
-  await page.focus(probeSel('plain'));
-  const own = await outlines(page, 'plain');
-  check(
-    `${run} (k): focus shows the field's own ring, and no pseudo-element ring is added`,
-    own.control !== '' && (await ring(page, 'plain')) === 'none',
-    JSON.stringify(own)
+    `${run} (k): the fields are the app's own, the markup the same as with the theme off`,
+    strip(await fieldsMarkup(page)) === strip(readFileSync(join(out, 'off.html'), 'utf8')) &&
+      (await page.evaluate(() => !document.documentElement.hasAttribute('data-mh-glass')))
   );
   await page.focus(probeSel('group-input'));
   check(

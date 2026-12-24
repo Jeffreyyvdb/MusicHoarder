@@ -284,8 +284,8 @@ const triggerGlass = (page: Page, sel: string) =>
     (await focused(page)) === 'Archive',
     await focused(page)
   );
-  // (bits-ui's typeahead buffer clears after a second of quiet)
-  await page.waitForTimeout(1100);
+  // (bits-ui's typeahead buffer clears after a second of quiet, on a page that software GL keeps busy)
+  await page.waitForTimeout(2000);
   await page.keyboard.type('m');
   const tm = await focused(page);
   await page.keyboard.press('ArrowRight');

@@ -48,7 +48,8 @@ type Paint = { count: number; width: number; height: number };
 /** What the page keeps for the checks, put in place before any script of the app runs. */
 type ControlsProbe = {
   paint: (canvas: Element | null | undefined) => Paint;
-  webgl2: number;
+  /** The page's WebGL2 contexts. The theme's own test for WebGL2 makes one and gives it back at once. */
+  webgl2: WebGL2RenderingContext[];
 };
 declare global {
   interface Window {
@@ -95,7 +96,7 @@ async function open(
         }
         return count ? { count, width: x1 - x0 + 1, height: y1 - y0 + 1 } : none;
       },
-      webgl2: 0
+      webgl2: []
     };
     window.__controls = probe;
     HTMLCanvasElement.prototype.getContext = function (
@@ -103,11 +104,12 @@ async function open(
       kind: string,
       ...rest: unknown[]
     ) {
-      if (kind === 'webgl2') {
-        if (stub) return null;
-        probe.webgl2++;
+      if (kind === 'webgl2' && stub) return null;
+      const made = (getContext as (...a: unknown[]) => unknown).call(this, kind, ...rest);
+      if (made instanceof WebGL2RenderingContext && !probe.webgl2.includes(made)) {
+        probe.webgl2.push(made);
       }
-      return (getContext as (...a: unknown[]) => unknown).call(this, kind, ...rest);
+      return made;
     } as typeof getContext;
   }, run === 'no-webgl2');
   const page = await context.newPage();
@@ -562,7 +564,7 @@ if (process.env.GLASS_PROBE_BASELINE) {
     switches: document.querySelectorAll('[role=switch]').length,
     switchCanvases: document.querySelectorAll('[role=switch] > canvas').length,
     canvases: document.querySelectorAll('canvas').length,
-    webgl2: window.__controls.webgl2
+    webgl2: window.__controls.webgl2.filter((gl) => !gl.isContextLost()).length
   }));
   check(
     `${run} (hosts): one canvas per switch, and at most two WebGL2 contexts for the whole page`,

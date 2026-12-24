@@ -10,8 +10,9 @@
  * WebGL2; then the library drops its background, border and shadow (`[data-glass-ready]`).
  *
  * Button is on every page, the root error page included, which SvelteKit loads up front on the
- * public pages too, so the engine is imported only once the theme is on (`withEngine`).
+ * public pages too, so the library is imported only once the theme is on (`glassLibrary`).
  */
+import { untrack } from 'svelte';
 import type { Attachment } from 'svelte/attachments';
 import type { GlassLayerProps } from 'liquid-glass-svelte';
 import { glassActive } from './glass-mode.svelte.ts';
@@ -29,25 +30,40 @@ export const GLASS_MENU_TRIGGER = '[data-slot=dropdown-menu-trigger]';
 export const bareTrigger = () => (glassActive() ? { 'data-variant': 'ghost' } : undefined);
 
 type Engine = typeof import('./glass-engine.ts');
-let engine: Engine | undefined;
+let engine = $state.raw<Engine>();
 let loading: Promise<Engine> | undefined;
+
+function load(): Promise<Engine> {
+  // A failed load leaves every surface its own look, and the next surface asks again.
+  return (loading ??= import('./glass-engine.ts').then(
+    (loaded) => (engine = loaded),
+    (error: unknown) => {
+      loading = undefined;
+      throw error;
+    }
+  ));
+}
+
+/**
+ * The library, once it is loaded; asking while the theme is on loads it. Reactive: an attachment or
+ * a template that found nothing runs again when it arrives, and it stays once it is here.
+ */
+export function glassLibrary(): Engine | undefined {
+  if (!engine && glassActive()) void load().catch(() => {});
+  return engine;
+}
 
 /**
  * Runs `attach` with the engine in an effect scope of its own: at once once the engine is loaded,
  * else when it arrives (the first glass after the theme is switched on). Returns what undoes it.
  */
 export function withEngine(attach: (engine: Engine) => (() => void) | void): () => void {
-  if (engine) return $effect.root(() => attach(engine!));
+  const ready = untrack(() => engine);
+  if (ready) return $effect.root(() => attach(ready));
   let stop: (() => void) | undefined;
   let gone = false;
-  // A failed load leaves the surface its own look, and the next surface asks again.
-  loading ??= import('./glass-engine.ts').catch((error: unknown) => {
-    loading = undefined;
-    throw error;
-  });
-  void loading.then(
+  void load().then(
     (loaded) => {
-      engine = loaded;
       if (!gone) stop = $effect.root(() => attach(loaded));
     },
     () => {}

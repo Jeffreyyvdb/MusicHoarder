@@ -4,12 +4,12 @@
 
   let { ref = $bindable(null), ...restProps }: DropdownMenuPrimitive.TriggerProps = $props();
 
-  const glass = useGlassMenu();
+  const menu = useGlassMenu();
 </script>
 
 <DropdownMenuPrimitive.Trigger
   bind:ref
   data-slot="dropdown-menu-trigger"
   {...restProps}
-  {@attach glassMenuAnchor(glass)}
+  {@attach glassMenuAnchor(menu)}
 />
