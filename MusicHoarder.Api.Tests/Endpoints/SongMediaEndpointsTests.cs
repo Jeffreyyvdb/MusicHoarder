@@ -49,8 +49,10 @@ public class SongMediaEndpointsTests : IDisposable
     }
 
     // ── fakes ─────────────────────────────────────────────────────────────────
-    private sealed class FakeCoverArtResolver(ResolvedCover? cover) : ICoverArtResolver
+    private sealed class FakeCoverArtResolver(ResolvedCover? cover, Func<string, bool>? hasNoCover = null) : ICoverArtResolver
     {
+        public bool HasNoCover(string audioFilePath) => hasNoCover?.Invoke(audioFilePath) ?? false;
+
         public bool ResolveCalled { get; private set; }
 
         public ResolvedCover? Resolve(string audioFilePath)
@@ -364,6 +366,36 @@ public class SongMediaEndpointsTests : IDisposable
         Assert.IsAssignableFrom<IStatusCodeHttpResult>(result);
         Assert.Equal(404, ((IStatusCodeHttpResult)result).StatusCode);
         Assert.False(resolver.ResolveCalled, "Resolver should NOT be called when the audio file is missing.");
+    }
+
+    [Theory]
+    [InlineData(true, true, false, false)]
+    [InlineData(false, true, false, true)] // the source could not be read, which proves nothing
+    [InlineData(true, false, false, true)] // nor does an unreadable destination
+    [InlineData(true, true, true, true)] // a music video's thumbnail may be back later
+    public async Task GetSongCover_NothingFound_ClearsTheCoverFlag_OnlyWhenTheFilesProveIt(
+        bool sourceHasNone, bool destinationHasNone, bool hasVideo, bool flagAfter)
+    {
+        await using var db = NewContext();
+        var source = TempFile("source.flac");
+        var destination = TempFile("destination.flac");
+        var song = NewSong(source, "source.flac");
+        song.HasCoverArt = true;
+        song.DestinationPath = destination;
+        db.Songs.Add(song);
+        await db.SaveChangesAsync();
+        if (hasVideo)
+        {
+            db.SongMusicVideos.Add(new SongMusicVideo { SongId = song.Id, FilePath = "/away/video.mp4" });
+            await db.SaveChangesAsync();
+        }
+        db.ChangeTracker.Clear();
+        var resolver = new FakeCoverArtResolver(null, path => path == source ? sourceHasNone : destinationHasNone);
+
+        var result = await SongsEndpoints.GetSongCover(song.Id, db, TestLibraryScope.For(TestUsers.OwnerId), resolver, new FakeThumbnailService(null), new CoverResolutionCache(), new DefaultHttpContext(), null, null, CancellationToken.None);
+
+        Assert.Equal(404, Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode);
+        Assert.Equal(flagAfter, (await db.Songs.IgnoreQueryFilters().AsNoTracking().SingleAsync()).HasCoverArt);
     }
 
     [Fact]

@@ -48,6 +48,12 @@ public interface ICoverArtResolver
     /// </summary>
     ResolvedCover? ResolveEmbeddedCover(string audioFilePath) => Resolve(audioFilePath);
 
+    /// <summary>
+    /// True only when the file and its directory were both read and neither holds a cover. A missing
+    /// or unreadable one gives <c>false</c>: a storage mount that is away says nothing about covers.
+    /// </summary>
+    bool HasNoCover(string audioFilePath) => false;
+
     /// <summary>True when <paramref name="directory"/> contains a <c>cover/folder/front.*</c> image.</summary>
     bool DirectoryHasCoverImage(string? directory);
 
@@ -104,6 +110,10 @@ public class CoverArtResolver(IFileSystem fileSystem, IEmbeddedPictureReader emb
 
     public ResolvedCover? Resolve(string audioFilePath) =>
         ResolveFolderCover(audioFilePath) ?? ResolveEmbeddedCover(audioFilePath);
+
+    public bool HasNoCover(string audioFilePath) =>
+        ProbeDirectoryCover(fileSystem.Path.GetDirectoryName(audioFilePath)) == FolderCoverState.MissingCover
+        && embeddedReader.HasNoPicture(audioFilePath);
 
     public bool DirectoryHasCoverImage(string? directory) => FindCoverImage(directory) is not null;
 
