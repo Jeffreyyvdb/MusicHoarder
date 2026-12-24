@@ -431,7 +431,7 @@
                 {p.description}
               </p>
             {/if}
-            {#if !p.subscribed}
+            {#if canRequest && !p.subscribed}
               <!-- The page's one prominent action. -->
               <Button
                 size="pill"
@@ -452,7 +452,7 @@
           </div>
         </div>
 
-        {#if p.subscribed}
+        {#if canRequest && p.subscribed}
           <div class="pb-6 md:max-w-xl md:px-7">
             <GroupedList.Section
               header="Subscription"
@@ -678,7 +678,7 @@
               onOpen={rememberGridScroll}
               completed={playlist.subscribed}
               completedLabel="Subscribed"
-              onAction={() => subscribe(playlist)}
+              onAction={canRequest ? () => subscribe(playlist) : undefined}
               actionAriaLabel="Subscribe to {playlist.title}"
               actionTitle="Subscribe"
               isBusy={busyKeys.has(playlist.id)}
