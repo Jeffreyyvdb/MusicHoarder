@@ -100,11 +100,11 @@
   </span>
   <span class="mt-1 flex flex-wrap items-center gap-1.5">
     {#if s.bucket === 'flagged'}
-      <Badge variant="warning" class="md:text-nav-xs">
+      <Badge variant="warning" glass={false} class="md:text-nav-xs">
         <TriangleAlert aria-hidden="true" /> Flagged
       </Badge>
     {:else if s.bucket === 'silent'}
-      <Badge variant="destructive" class="md:text-nav-xs">
+      <Badge variant="destructive" glass={false} class="md:text-nav-xs">
         <EarOff aria-hidden="true" /> Silent failure
       </Badge>
     {/if}
@@ -134,6 +134,7 @@
     {#if s.isOutdated}
       <Badge
         variant="warning"
+        glass={false}
         class="md:text-nav-xs"
         title="Graded with an older prompt or model — re-grade to refresh."
       >
