@@ -60,16 +60,19 @@ function browser(start: Geometry, installed: 'tab' | 'standalone' | 'ios') {
 
 const inset = (g: Geometry) => `${Math.max(0, g.innerHeight - g.height - g.offsetTop)}px`;
 
+// What the page gets: app.css reads the variable as `var(--mh-vv-bottom, 0px)`.
+const read = (published: string[]) => published.at(-1) ?? '0px';
+
 describe('bottom inset tracker', () => {
   it('in a browser tab, always publishes the space below the visual viewport, never negative (#172)', () => {
     fc.assert(
       fc.property(geometry, fc.array(change, { maxLength: 8 }), (start, changes) => {
         const { published, apply } = browser(start, 'tab');
         const cleanup = installBottomInsetTracker();
-        expect(published.at(-1)).toBe(inset(start));
+        expect(read(published)).toBe(inset(start));
         for (const next of changes) {
           apply(next);
-          expect(published.at(-1)).toBe(inset(next.geometry));
+          expect(read(published)).toBe(inset(next.geometry));
         }
         cleanup();
       })
