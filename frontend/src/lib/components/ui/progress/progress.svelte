@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Progress as ProgressPrimitive } from 'bits-ui';
   import { cn, type WithoutChildrenOrChild } from '#lib/utils.js';
+  import { glassTrack } from '#lib/glass/glass-controls.svelte.ts';
 
   let {
     ref = $bindable(null),
@@ -21,6 +22,7 @@
   {value}
   {max}
   {...restProps}
+  {@attach glassTrack(() => (value ?? 0) / (max || 1))}
 >
   <div
     data-slot="progress-indicator"
