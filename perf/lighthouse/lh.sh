@@ -22,13 +22,14 @@ quiet() {
 }
 
 for f in mobile desktop; do
+  flags=(--only-categories=performance --quiet)
+  if [ "$f" = desktop ]; then flags+=(--preset=desktop); fi
   for i in 1 2 3; do
     quiet
     # The self-signed certificate is edge.mjs's; the flag changes nothing on a real site.
-    npx -y lighthouse@13.9.1 "$URL" --only-categories=performance --quiet \
+    npx -y lighthouse@13.9.1 "$URL" "${flags[@]}" \
       --chrome-flags="--headless=new --ignore-certificate-errors" \
-      --output=json --output-path=".lh/$f-$i.json" \
-      $([ $f = desktop ] && echo --preset=desktop)
+      --output=json --output-path=".lh/$f-$i.json"
   done
   echo "$f median: $(for i in 1 2 3; do jq '.categories.performance.score*100|round' .lh/$f-$i.json; done | sort -n | sed -n 2p)"
   jq -r '.audits | "  FCP \(.["first-contentful-paint"].numericValue|round)  LCP \(.["largest-contentful-paint"].numericValue|round)  TBT \(.["total-blocking-time"].numericValue|round)  CLS \(.["cumulative-layout-shift"].numericValue)  SI \(.["speed-index"].numericValue|round)"' .lh/$f-{1,2,3}.json
