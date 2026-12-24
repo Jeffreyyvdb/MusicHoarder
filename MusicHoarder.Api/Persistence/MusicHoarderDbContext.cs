@@ -423,6 +423,10 @@ public class MusicHoarderDbContext : DbContext
             entity.HasKey(e => e.Id);
             entity.HasIndex(e => new { e.SongId, e.Provider }).IsUnique();
             entity.HasIndex(e => new { e.Status, e.RetryAfterUtc });
+            entity.HasIndex(e => new { e.AttemptedAtUtc, e.SongId });
+            // Status 2 and 4 are NoMatch and Failed, the ones a cooldown brings back.
+            entity.HasIndex(e => e.NextRetryAfterUtc)
+                .HasFilter("\"Status\" IN (2, 4) AND \"NextRetryAfterUtc\" IS NOT NULL");
 
             entity.HasOne(e => e.Song)
                 .WithMany(s => s.ProviderAttempts)
@@ -904,6 +908,9 @@ public class MusicHoarderDbContext : DbContext
         {
             entity.HasKey(e => e.Id);
             entity.HasIndex(e => new { e.OwnerUserId, e.StartedAtUtc });
+            // The filter is PipelineActivitySource.ReportsAChange: most runs change nothing, and History skips them.
+            entity.HasIndex(e => new { e.OwnerUserId, e.StartedAtUtc }, "IX_IngestRuns_ReportsAChange")
+                .HasFilter("\"Status\" IN (0, 2, 3) OR \"NewTracks\" > 0 OR \"NewReview\" > 0 OR \"NewFailed\" > 0");
 
             entity.HasQueryFilter(r => !hasUser || r.OwnerUserId == FilterUserId);
         });
