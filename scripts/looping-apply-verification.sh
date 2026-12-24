@@ -33,9 +33,7 @@ fi
 # Validate failed_checks_json against the strict allowlist of known verification commands.
 if ! jq -e '
   def allowed_checks: [
-    "bun --cwd frontend run check",
-    "bun --cwd frontend run lint",
-    "bun --cwd frontend run test",
+    "bash frontend/scripts/ci-checks.sh",
     "dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj -c Release --filter \"FullyQualifiedName!~MusicHoarder.Api.Tests.Invariants\"",
     "bun --cwd mobile run check",
     "bun --cwd mobile run lint",
