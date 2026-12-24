@@ -1,10 +1,11 @@
 import { expect, test } from '@playwright/test';
 
 const PAGES = ['/', '/login', '/about', '/contact', '/privacy', '/delete-account'];
-// The phone also at 3x, the density real phones pick their image files with.
+// Phones also at the densities they pick their image files with: an iPhone's 3x, a Pixel's 2.625x.
 const VIEWPORTS = [
   { width: 390, height: 844, scale: 1 },
   { width: 390, height: 844, scale: 3 },
+  { width: 412, height: 915, scale: 2.625 },
   { width: 1440, height: 900, scale: 1 }
 ];
 
@@ -27,7 +28,14 @@ for (const colorScheme of ['light', 'dark'] as const) {
             await document.fonts.ready;
             const shown = [...document.images].filter((i) => i.checkVisibility());
             await Promise.all(
-              shown.map((i) => (i.complete ? 0 : new Promise((r) => (i.onload = i.onerror = r))))
+              shown.map((i) =>
+                i.complete
+                  ? 0
+                  : new Promise((r) => {
+                      i.addEventListener('load', r);
+                      i.addEventListener('error', r);
+                    })
+              )
             );
             // They decode off the main thread, so a loaded one can still be missing from the shot.
             await Promise.all(shown.map((i) => i.decode()));

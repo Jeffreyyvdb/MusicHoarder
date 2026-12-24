@@ -16,6 +16,12 @@ cd3dca94a2f0cffb84c35d9b892ba89085cf2a26a6643112b91aa71d7f8f4a99  design-lock.sp
 0483acb76acb3a479f627c3cc60343d18eb5d0711958bded83215d404dae1647  design-lock.spec.ts-snapshots/dark-390-3x-delete-account-1-linux.png
 39fae5542ac459334ec03e047d3d1ce48f96e8b89e2688f04319a203cf06fbd2  design-lock.spec.ts-snapshots/dark-390-3x-login-1-linux.png
 8d6a56dee11c9640ea739c850941b45754befdfd32b42d187ddaa4fe7af0daff  design-lock.spec.ts-snapshots/dark-390-3x-privacy-1-linux.png
+bb0dca8cc65ce0d5296d763675c0b024a9bf4175e3961c753cd1b9fdfd2d7a17  design-lock.spec.ts-snapshots/dark-412-2-625x-1-linux.png
+58a235d6a436d8e84c53d921dcef8555f82cf743b1425911af4de0029141a9e1  design-lock.spec.ts-snapshots/dark-412-2-625x-about-1-linux.png
+1bacabfc4f0e3a1dcf2b32ffb72d44512cd67ce7544d700128096742b2cbc570  design-lock.spec.ts-snapshots/dark-412-2-625x-contact-1-linux.png
+99cf7c4e6995e54a2bd3f621f50812f078299e895d71c7f8ac30cffcae8747cf  design-lock.spec.ts-snapshots/dark-412-2-625x-delete-account-1-linux.png
+fa4c72b4d8cb4f8cfe559cf6f88493301613a227e185c7c239d566eb852f5bbd  design-lock.spec.ts-snapshots/dark-412-2-625x-login-1-linux.png
+c738331d975ee8527b3918f591a9ce508e52428011465e81d6f14e8a7e3f9e1a  design-lock.spec.ts-snapshots/dark-412-2-625x-privacy-1-linux.png
 ec4a31b29961a5ef19d158ff14220fd35672850ad8050595c0fa375005d475de  design-lock.spec.ts-snapshots/light-1440-1x-1-linux.png
 4cba85e29d077f27c3df5208aedc158af1edd165b93fa825aeca7977ecafd2db  design-lock.spec.ts-snapshots/light-1440-1x-about-1-linux.png
 53c405f5a0829bb9172208ea207cbe86d9f7c17f244733acbab14072eac41624  design-lock.spec.ts-snapshots/light-1440-1x-contact-1-linux.png
@@ -34,3 +40,9 @@ bdf8d1c3046da4eeb56f191e4e277615fa595a5287d3d0e8c32e970a2926439a  design-lock.sp
 bb61a1b96709e0080a51bb84f47b1eba3848b6707788e65530c9fcc2e6dffb9c  design-lock.spec.ts-snapshots/light-390-3x-delete-account-1-linux.png
 1be75d245f4988795160a035d3369befbd1df60296ecf62735b2a0b73f23f957  design-lock.spec.ts-snapshots/light-390-3x-login-1-linux.png
 e10d6ee022a907ee59f0183c0b56b3fddb6eab08897cd8d63e7baa86a82490ef  design-lock.spec.ts-snapshots/light-390-3x-privacy-1-linux.png
+66c63f6c8770e3832e8c0033148ddd1e8de8a23e18ed55216fc0b7b820c61fc6  design-lock.spec.ts-snapshots/light-412-2-625x-1-linux.png
+c856dd594b707653c425abf8b675c3579a9c5bbbaaa698a482836014f912137d  design-lock.spec.ts-snapshots/light-412-2-625x-about-1-linux.png
+d8af280473cc2c953e9855ce85448e9a0f4292142026166936632fb8818bd3ea  design-lock.spec.ts-snapshots/light-412-2-625x-contact-1-linux.png
+fb7ca7bee69b8261376fef56705d7aac6e3b1f8ab3b61b4f664a4915ac68ad88  design-lock.spec.ts-snapshots/light-412-2-625x-delete-account-1-linux.png
+5b8183e5ca5bda034675b11345497720b74df1565a37cafef7dcbc7cefd945ba  design-lock.spec.ts-snapshots/light-412-2-625x-login-1-linux.png
+065621c3ad99308387f4d00bd6d78117313a541cf70960028f299012c2b078de  design-lock.spec.ts-snapshots/light-412-2-625x-privacy-1-linux.png
