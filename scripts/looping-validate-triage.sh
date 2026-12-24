@@ -203,6 +203,13 @@ if [[ -f "$patch_file" && -s "$patch_file" ]]; then
     exit 1
   fi
 
+  # Git shows a file with a NUL byte as binary, so a text diff that holds one was made by hand. Bash
+  # also drops NULs when it reads a line, which would hide a header from the checks below.
+  if [[ "$(tr -d '\0' < "$patch_file" | wc -c | tr -d '[:space:]')" != "$patch_bytes" ]]; then
+    echo "::error::fix.patch contains NUL bytes (binary content), which is not allowed." >&2
+    exit 1
+  fi
+
   scan_for_secrets "$patch_file" "fix.patch"
 
   # Parse all diff path, mode, and binary headers directly to catch disallowed entries even before git apply.
@@ -217,14 +224,18 @@ if [[ -f "$patch_file" && -s "$patch_file" ]]; then
       saw_header=1
       header_path="${BASH_REMATCH[2]%%$'\t'*}"
       validate_patch_path "$header_path"
-    elif [[ "$line" =~ ^(rename|copy)\ (from|to)\ (.+)$ ]]; then
+    elif [[ "$line" =~ ^(rename|copy)\ (from|to|old|new)\ (.+)$ ]]; then
       saw_header=1
       validate_patch_path "${BASH_REMATCH[3]}"
     elif [[ "$line" =~ ^(new\ file\ mode|deleted\ file\ mode|old\ mode|new\ mode)\ (.+)$ ]]; then
       validate_patch_mode "${BASH_REMATCH[2]}"
     elif [[ "$line" =~ ^index\ [0-9a-fA-F]+\.\.[0-9a-fA-F]+\ (.+)$ ]]; then
       validate_patch_mode "${BASH_REMATCH[1]}"
-    elif [[ "$line" =~ ^GIT\ binary\ patch$ || "$line" =~ ^Binary\ files\ .+\ differ$ ]]; then
+    elif [[ "$line" == index\ * && ! "$line" =~ ^index\ [0-9a-fA-F]+\.\.[0-9a-fA-F]+$ ]]; then
+      # `git apply` also reads a mode from forms git never writes, such as `index .. 120000`.
+      echo "::error::fix.patch contains a malformed index header, which is not allowed." >&2
+      exit 1
+    elif [[ "$line" =~ ^GIT\ binary\ patch$ || "$line" =~ ^(Binary\ files|Files)\ .+\ differ$ ]]; then
       echo "::error::fix.patch contains a binary diff payload, which is not allowed." >&2
       exit 1
     fi

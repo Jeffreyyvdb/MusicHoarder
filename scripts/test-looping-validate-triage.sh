@@ -282,6 +282,40 @@ new file mode 100644
 index 0000000..1111111
 Binary files /dev/null and b/frontend/static/icon.bin differ'
 
+run_patch_case "reject-index-without-object-ids" 1 "malformed index header" \
+  "diff --git a/frontend/src/lib/example.ts b/frontend/src/lib/example.ts
+index .. 120000
+--- a/frontend/src/lib/example.ts
++++ b/frontend/src/lib/example.ts
+@@ -1 +1 @@
+-export const x = 1;
++../../../.github/workflows/ci.yml"
+
+run_patch_case "reject-legacy-rename-from-disallowed-path" 1 "outside allowed applicat" \
+  "diff --git a/frontend/src/escape b/frontend/src/escape
+similarity index 100%
+rename old AGENTS.md
+rename new frontend/src/escape"
+
+run_patch_case "reject-files-differ" 1 "binary diff payload" \
+  "diff --git a/frontend/static/icon.bin b/frontend/static/icon.bin
+new file mode 100644
+Files /dev/null and b/frontend/static/icon.bin differ"
+
+# A shell variable cannot hold a NUL, so this case writes its patch straight to the file.
+nul_dir="$tmp_dir/case-reject-nul-bytes"
+mkdir -p "$nul_dir"
+write_triage_json "$nul_dir"
+printf 'diff --git a/frontend/src/bin b/frontend/src/bin\nnew file mode 100755\n--- /dev/null\n+++ b/frontend/src/bin\n@@ -0,0 +1 @@\n+ELF\0\n' > "$nul_dir/fix.patch"
+if nul_output="$(cd "$repo_dir" && bash "$VALIDATOR" --check-apply "$nul_dir" "$REPORT_ID" 2>&1)" \
+  || [[ "$nul_output" != *"contains NUL bytes"* ]]; then
+  echo "FAIL [reject-nul-bytes]: expected a NUL byte rejection" >&2
+  echo "$nul_output" >&2
+  failed=$((failed + 1))
+else
+  passed=$((passed + 1))
+fi
+
 # --- Cases that MUST pass (allowed application source & test trees) ---
 
 run_patch_case "allow-new-executable-file-100755" 0 "looping triage artifact validation passed" \
