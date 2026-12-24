@@ -43,13 +43,14 @@ env:
   IMAGE_BASE: ghcr.io/${{ github.repository_owner }}/musichoarder
 
 jobs:
-  # Runs without checking out any repository code so untrusted PR contents can never read
-  # Dokploy secrets or execute before PR number validation.
+  # Never checks out the PR: the only code it runs is main's preview script, so untrusted PR contents
+  # can never read Dokploy secrets or execute before PR number validation.
   preflight:
     name: Preflight & validate PR
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions: {}
+    permissions:
+      contents: read
     # Skip on PR close (that's the teardown job). Run for manual dispatch, or for non-close PR
     # events that are same-repo, non-draft, not from a `looping/*` branch, and not authored by
     # `github-actions[bot]`. workflow_dispatch is an explicit escape hatch by design — only users
@@ -63,7 +64,8 @@ jobs:
        !startsWith(github.event.pull_request.head.ref, 'looping/') &&
        github.event.pull_request.user.login != 'github-actions[bot]')
     outputs:
-      configured: ${{ steps.pre.outputs.configured }}
+      # False as well when every preview slot is taken: building images for no preview is wasted.
+      configured: ${{ steps.pre.outputs.configured == 'true' && steps.room.outputs.room != 'false' }}
       pr: ${{ steps.vars.outputs.pr }}
       api_image: ${{ steps.vars.outputs.api_image }}
       frontend_image: ${{ steps.vars.outputs.frontend_image }}
@@ -102,6 +104,26 @@ jobs:
             echo "configured=false" >>"$GITHUB_OUTPUT"
             echo "::notice::Dokploy preview secrets not set — skipping preview build/deploy. See README 'PR preview environments'."
           fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.pre.outputs.configured == 'true'
+        with:
+          ref: main
+          sparse-checkout: scripts
+          persist-credentials: false
+
+      # Provision checks the cap again, since a slot can go while the images build. A failure here
+      # builds anyway, and provision then reports what is wrong.
+      - name: Is there a free preview slot?
+        id: room
+        if: steps.pre.outputs.configured == 'true'
+        continue-on-error: true
+        env:
+          DOKPLOY_URL: ${{ secrets.DOKPLOY_URL }}
+          DOKPLOY_API_KEY: ${{ secrets.DOKPLOY_API_KEY }}
+          DOKPLOY_PREVIEW_ENVIRONMENT_ID: ${{ secrets.DOKPLOY_PREVIEW_ENVIRONMENT_ID }}
+          PR: ${{ steps.vars.outputs.pr }}
+        run: ./scripts/dokploy-preview.sh room
 
   build:
     # One job per image, side by side: the deploy waits for the slower one, not for their sum.

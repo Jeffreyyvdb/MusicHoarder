@@ -89,6 +89,9 @@ bash "$ROOT/scripts/test-looping-validate-triage.sh"
 echo "Running budget action regression tests..."
 bash "$ROOT/scripts/test-budget-action.sh"
 
+echo "Testing the preview slot check..."
+bash "$ROOT/scripts/test-dokploy-preview-room.sh"
+
 echo "Running looping verification verdict regression tests..."
 bash "$ROOT/scripts/test-looping-apply-verification.sh"
 
