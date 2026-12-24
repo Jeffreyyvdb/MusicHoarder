@@ -431,7 +431,7 @@ jobs:
               exit 1
             fi
             changed_files="${RUNNER_TEMP}/docker-changed-files.bin"
-            git -c core.quotepath=false diff --name-only -z "${BASE_SHA}...HEAD" > "$changed_files"
+            git -c core.quotepath=false diff --no-renames --name-only -z "${BASE_SHA}...HEAD" > "$changed_files"
             while IFS= read -r -d '' file; do
               [ -n "$file" ] || continue
               case "$file" in
