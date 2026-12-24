@@ -132,7 +132,8 @@ REQUIRED_CHECKS_JSON='[
   "frontend",
   "spotiflac",
   "perf",
-  "docker-builds-gate"
+  "docker-builds-gate",
+  "semantic-release-dry-run-gate"
 ]'
 
 if [ -f "$RULESET_FILE" ]; then
