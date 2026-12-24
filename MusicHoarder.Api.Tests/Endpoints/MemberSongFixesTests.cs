@@ -77,11 +77,36 @@ public class MemberSongFixesTests
     [Fact]
     public async Task Bulk_approval_decides_the_callers_own_songs_only()
     {
-        var bobs = await AddSongAsync(TestUsers.SecondFriendId);
+        static void WithCandidate(SongMetadata song)
+        {
+            var candidate = new EnrichmentProviderResult(
+                "Artist", "Artist", "Song", 2024, 1, null, null, null, null, null,
+                "SpotifyAPI", 0.9, [], EnrichmentStatus.Matched, Album: "Album");
+            song.ProviderAttempts.Add(new SongProviderAttempt
+            {
+                Provider = EnrichmentProvider.SpotifyAPI, Status = ProviderAttemptStatus.Matched,
+                MatchedDataJson = System.Text.Json.JsonSerializer.Serialize(candidate),
+            });
+            song.MarkProviderNeedsReview("SpotifyAPI", 0.9, null);
+        }
+        var mine = await AddSongAsync(Alice.Id, WithCandidate);
+        var bobs = await AddSongAsync(TestUsers.SecondFriendId, WithCandidate);
 
-        await SendAsync(Alice, "POST", "/songs/bulk-approve", new BulkApproveRequest(0));
+        var outcome = await SendAsync(Alice, "POST", "/songs/bulk-approve", new BulkApproveRequest(0));
 
+        Assert.Equal(StatusCodes.Status200OK, outcome.Status);
+        Assert.Equal((EnrichmentStatus.Matched, true), ((await SongAsync(mine)).EnrichmentStatus, (await SongAsync(mine)).IsBuilt));
         Assert.Equal(EnrichmentStatus.NeedsReview, (await SongAsync(bobs)).EnrichmentStatus);
+    }
+
+    [Fact]
+    public async Task A_removed_song_is_not_matched_again()
+    {
+        var mine = await AddSongAsync(Alice.Id, song => song.SoftDelete());
+
+        var outcome = await SendAsync(Alice, "POST", $"/songs/{mine}/reset-enrichment");
+
+        Assert.Equal(StatusCodes.Status404NotFound, outcome.Status);
     }
 
     [Fact]
@@ -158,6 +183,24 @@ public class MemberSongFixesTests
         var reported = await SendAsync(Listener, "POST", $"/api/songs/{mine}/report", new ReportSongRequest("WrongSong", null, true));
         Assert.Equal(StatusCodes.Status200OK, reported.Status);
         Assert.True((await SongAsync(mine)).IsDeleted);
+    }
+
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(2, true)]
+    public async Task Other_requests_for_the_song_wait_for_the_replacement_only_within_the_quota(int limit, bool waits)
+    {
+        _options.MemberMaxOutstandingRequests = limit;
+        var mine = await AddSongAsync(Alice.Id);
+        var fetched = await AddRequestAsync(Alice.Id, mine, WishlistItemStatus.Downloaded);
+        var alsoWanted = await AddRequestAsync(Alice.Id, mine, WishlistItemStatus.SkippedOwned);
+
+        await SendAsync(
+            Alice, "POST", $"/api/songs/{mine}/report", new ReportSongRequest("WrongSong", null, null, Replace: true));
+
+        await using var db = Db();
+        Assert.Equal(WishlistItemStatus.Pending, (await db.WishlistItems.SingleAsync(w => w.Id == fetched)).Status);
+        Assert.Equal(waits, (await db.WishlistItems.SingleAsync(w => w.Id == alsoWanted)).NextAttemptAtUtc is not null);
     }
 
     [Fact]

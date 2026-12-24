@@ -131,11 +131,16 @@ public class SongReportService(
 
             song.SoftDelete();
             report.RemovedAtUtc = now;
+            report.ReplacementRequested = replacementFor is not null;
 
+            // A request that waits counts as outstanding, so without room for it, it stays put until retried by hand.
+            var spare = (admission?.Room.Remaining ?? 0) - (fetcher is null || MemberQuotas.RequeueAdds(fetcher) ? 1 : 0);
             foreach (var item in items)
             {
+                var waits = replacementFor is not null
+                    && (item == fetcher || !MemberQuotas.RequeueAdds(item) || spare-- > 0);
                 item.Status = WishlistItemStatus.Failed;
-                item.NextAttemptAtUtc = replacementFor is null ? null : now + OtherRequestsWait;
+                item.NextAttemptAtUtc = waits ? now + OtherRequestsWait : null;
                 item.LastError = WishlistReportedError;
                 item.DownloadedSongId = null;
                 item.DownloadedFilePath = null;

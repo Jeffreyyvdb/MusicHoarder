@@ -3684,11 +3684,12 @@ export async function removeYouTubeCookies(): Promise<YouTubeCookieStatus> {
 /** Enrichment-review queue filter: songs still needing a human, or already matched. */
 export type ReviewQueueFilter = 'needsreview' | 'matched';
 
-/** Fetch songs for the Provenance & review queue by enrichment status. */
+/** Fetch the caller's own songs for the review queue. The route adds songs shared with them unfiltered. */
 export async function fetchReviewQueue(filter: ReviewQueueFilter): Promise<ReviewQueueSong[]> {
   const result = await requestJson<SongsResponse>(`/songs?enrichmentStatus=${filter}`);
   const originals = result.originalTags ?? {};
-  return (result.songs ?? []).map((song) => {
+  const own = (result.songs ?? []).filter((song) => !song.sharedByUserId);
+  return own.map((song) => {
     const tags = originals[song.id];
     return tags
       ? {

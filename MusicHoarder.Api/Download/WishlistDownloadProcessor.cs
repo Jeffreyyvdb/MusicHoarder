@@ -219,7 +219,7 @@ public class WishlistDownloadProcessor(
         var resultsLock = new Lock();
         if (toDownload.Count > 0)
         {
-            var reported = await ReportedSources.FindAsync(db, ownerId, toDownload, ct);
+            var reported = await ReportedSources.FindAsync(db, ownerId, toDownload, replacementsOnly: !hosted, ct);
             if (hosted)
                 Directory.CreateDirectory(destinationDir);
             await Parallel.ForEachAsync(
@@ -320,6 +320,13 @@ public class WishlistDownloadProcessor(
                             // The item is retried with a fresh download; this copy would never be read.
                             TryDelete(result.FilePath);
                         }
+                    }
+                    if (staged is not null && reported.GetValueOrDefault(item.Id)?.Files.Contains(staged.Sha256) == true)
+                    {
+                        TryDelete(staged.Path);
+                        staged = null;
+                        result = DownloadResult.Missing("The source delivered the reported file again.");
+                        attempts[^1] = attempts[^1] with { Status = "NotFound", Error = result.Error };
                     }
                     // Anyone else's song row is built from these tags, read while the file is still in
                     // staging: once stored it is only parked under a hidden name until the item is saved.
@@ -773,9 +780,16 @@ public class WishlistDownloadProcessor(
     {
         var finalizedCount = 0;
         var intentGiven = new HashSet<SongMetadata>(ReferenceEqualityComparer.Instance);
+        // A report can have taken a request back since its path was saved. Its song must not come back then.
+        var requestIds = memberToFinalize.Select(m => m.Item.Id).ToList();
+        var stillFetching = await db.WishlistItems
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(w => requestIds.Contains(w.Id) && w.Status == WishlistItemStatus.Downloading)
+            .ToDictionaryAsync(w => w.Id, w => w.DownloadedFilePath, CancellationToken.None);
         foreach (var (item, filePath, read) in memberToFinalize)
         {
-            if (failedPaths.Contains(filePath))
+            if (failedPaths.Contains(filePath) || stillFetching.GetValueOrDefault(item.Id) != filePath)
                 continue;
             if (!fileExists(filePath))
             {

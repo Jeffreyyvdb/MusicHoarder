@@ -217,20 +217,26 @@ public class WishlistDownloadProcessorChainTests
         Assert.Equal(["wrong-video"], Assert.Single(rejected).Value);
     }
 
-    [Fact]
-    public async Task A_track_only_the_reported_source_has_is_not_found()
+    /// <summary>In folder mode a plain report only took the file away: retrying the track fetches it as before.</summary>
+    [Theory]
+    [InlineData(true, 0, WishlistItemStatus.NotFound)]
+    [InlineData(false, 1, WishlistItemStatus.Downloaded)]
+    public async Task A_track_only_the_reported_source_has_is_not_found_once_another_copy_was_asked_for(
+        bool replacement, int calls, WishlistItemStatus expected)
     {
         await using var db = CreateDbContext();
         var item = MakePending("t1");
         db.WishlistItems.Add(item);
         await db.SaveChangesAsync();
-        db.SongReports.Add(Report(item, "streaming", sourceId: null));
+        var report = Report(item, "streaming", sourceId: null);
+        report.ReplacementRequested = replacement;
+        db.SongReports.Add(report);
         await db.SaveChangesAsync();
         var streaming = new NamedFakeProvider("streaming", _ => DownloadResult.Ok("/downloads/s.flac"));
 
         await CreateProcessor([streaming], ["streaming"]).ProcessBatchAsync(db, Owner, default);
 
-        Assert.Equal((0, WishlistItemStatus.NotFound), (streaming.Calls, item.Status));
+        Assert.Equal((calls, expected), (streaming.Calls, item.Status));
     }
 
     [Fact]
@@ -288,6 +294,7 @@ public class WishlistDownloadProcessorChainTests
 
     private static SongReport Report(WishlistItem item, string provider, string? sourceId, Guid? owner = null) => new()
     {
+        ReplacementRequested = true,
         OwnerUserId = owner ?? item.OwnerUserId,
         SpotifyTrackId = item.SpotifyTrackId,
         DownloadProvider = provider,

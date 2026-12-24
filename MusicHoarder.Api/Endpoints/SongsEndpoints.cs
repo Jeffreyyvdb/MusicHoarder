@@ -1033,7 +1033,7 @@ public static class SongsEndpoints
         // ProviderAttempts must be loaded — see ResetEnrichmentBatch.
         var song = await db.Songs
             .Include(s => s.ProviderAttempts)
-            .FirstOrDefaultAsync(s => s.Id == id);
+            .FirstOrDefaultAsync(s => s.Id == id && s.DeletedAtUtc == null);
         if (song is null)
             return Results.NotFound(new { message = $"Song with id {id} not found." });
 

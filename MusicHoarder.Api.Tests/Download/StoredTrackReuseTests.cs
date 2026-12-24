@@ -415,6 +415,49 @@ public sealed class StoredTrackReuseTests : IDisposable
         Assert.True(File.Exists(path));
         Assert.True(await check.Songs.IgnoreQueryFilters().AnyAsync(s => s.OwnerUserId == SecondMember && s.DeletedAtUtc == null));
         Assert.False(await check.AudioAssets.AnyAsync(a => a.PurgedAtUtc != null));
+        // The other upload held the same bytes, so it does not count as another copy.
+        Assert.Equal(WishlistItemStatus.NotFound, (await MemberRequestAsync(check)).Status);
+        Assert.False(await check.Songs.IgnoreQueryFilters().AnyAsync(s => s.OwnerUserId == Member && s.DeletedAtUtc == null));
+
+        // Different bytes do.
+        await using var again = database.NewContext();
+        var request = await MemberRequestAsync(again);
+        request.Requeue(DateTime.UtcNow);
+        request.DurationMs = OpusDurationMs;
+        await again.SaveChangesAsync();
+        await RunRoundAsync(again, options);
+        var replacement = await again.Songs.IgnoreQueryFilters().SingleAsync(s => s.OwnerUserId == Member && s.DeletedAtUtc == null);
+        Assert.NotEqual(path, replacement.SourcePath);
+    }
+
+    private static Task<WishlistItem> MemberRequestAsync(MusicHoarderDbContext db) =>
+        db.WishlistItems.IgnoreQueryFilters().SingleAsync(w => w.OwnerUserId == Member);
+
+    /// <summary>The worker saves a member's file path first and the song later; a report can come in between.</summary>
+    [PostgresFact]
+    public async Task A_request_taken_back_while_its_file_was_stored_brings_no_song()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        await using var db = database.NewContext();
+        AddMembers(db);
+        db.WishlistItems.Add(Request(Member, 0));
+        await db.SaveChangesAsync();
+        db.SavedChanges += (_, _) =>
+        {
+            using var other = database.NewContext();
+            other.WishlistItems.IgnoreQueryFilters()
+                .Where(w => w.DownloadedFilePath != null)
+                .ExecuteUpdate(u => u
+                    .SetProperty(w => w.Status, WishlistItemStatus.Failed)
+                    .SetProperty(w => w.DownloadedFilePath, (string?)null));
+        };
+
+        await RunRoundAsync(db, Options());
+
+        await using var check = database.NewContext();
+        Assert.Single(_downloads);
+        Assert.Equal(WishlistItemStatus.Failed, (await MemberRequestAsync(check)).Status);
+        Assert.False(await check.Songs.IgnoreQueryFilters().AnyAsync(s => s.OwnerUserId == Member));
     }
 
     [PostgresFact]
