@@ -6,6 +6,7 @@ import {
   formatImportActionLabel,
   importPlan,
   importResultLines,
+  requestsByDefault,
   toggleImportExclusion,
   validatePlaylistImportFile
 } from './playlist-import-state.ts';
@@ -117,5 +118,13 @@ describe('playlist-import-state', () => {
         leftOut: 0
       })
     ).toEqual(['Nothing new to add.']);
+  });
+});
+
+describe('requestsByDefault', () => {
+  it('leaves an M3U to what the library has until the person asks for more', () => {
+    expect(requestsByDefault({ name: 'Mix.M3U8' })).toBe(false);
+    expect(requestsByDefault({ name: 'mix.csv' })).toBe(true);
+    expect(requestsByDefault({ name: 'Playlist1.json' })).toBe(true);
   });
 });

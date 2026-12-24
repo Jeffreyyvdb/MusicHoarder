@@ -10,6 +10,19 @@ export const MAX_LIST_FILE_BYTES = 12 * 1024 * 1024;
 const M3U_EXTENSIONS = ['.m3u', '.m3u8'];
 const LIST_EXTENSIONS = ['.json', '.csv', ...M3U_EXTENSIONS];
 
+function isM3u(name: string): boolean {
+  const lower = name.trim().toLowerCase();
+  return M3U_EXTENSIONS.some((ext) => lower.endsWith(ext));
+}
+
+/**
+ * Whether the missing songs of a file are requested unless the person says otherwise. An M3U lists files
+ * someone already has, and importing one never downloaded anything.
+ */
+export function requestsByDefault(file: Pick<File, 'name'>): boolean {
+  return !isM3u(file.name);
+}
+
 /** `m3uOnly` is the iPhone app, which imports playlist files and nothing else. */
 export function validatePlaylistImportFile(
   file: Pick<File, 'name' | 'size'>,
@@ -24,7 +37,7 @@ export function validatePlaylistImportFile(
   if (file.size === 0) {
     return 'The selected file is empty.';
   }
-  const m3u = M3U_EXTENSIONS.some((ext) => lower.endsWith(ext));
+  const m3u = isM3u(file.name);
   if (file.size > (m3u ? MAX_M3U_FILE_BYTES : MAX_LIST_FILE_BYTES)) {
     return m3u
       ? 'Playlist file is too large (maximum 5 MB).'

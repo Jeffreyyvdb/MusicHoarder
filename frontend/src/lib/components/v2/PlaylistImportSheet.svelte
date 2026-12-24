@@ -29,6 +29,7 @@
     importPlan,
     importResultLines,
     leftOutMessage,
+    requestsByDefault,
     toggleImportExclusion,
     validatePlaylistImportFile
   } from './playlist-import-state.ts';
@@ -114,6 +115,7 @@
     try {
       const read = await previewPlaylistImport(picked);
       file = picked;
+      request = requestsByDefault(picked);
       preview = read;
       playlistName = read.suggestedName ?? '';
       excluded = new Set();
