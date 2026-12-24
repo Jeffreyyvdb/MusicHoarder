@@ -176,6 +176,91 @@ public class EnrichmentRetrySweepTests
         Assert.Equal(EnrichmentStatus.Matched, stored.EnrichmentStatus);
     }
 
+    [PostgresFact]
+    public Task Retry_KeepsAnApprovalMadeAfterItPickedTheSong()
+        => AssertKeepsAnApprovalMadeAfterPickingTheSong(s => s.RetryStaleStatusesAsync(CancellationToken.None));
+
+    [PostgresFact]
+    public Task AlgorithmStale_KeepsAnApprovalMadeAfterItPickedTheSong()
+        => AssertKeepsAnApprovalMadeAfterPickingTheSong(s => s.EnqueueAlgorithmStaleSongsAsync(CancellationToken.None));
+
+    /// <summary>
+    /// The two sweeps that reset songs from scratch had the same race: an approval made after they picked the
+    /// song must keep its status, its match and its provider attempts. A second song shows the sweep did run.
+    /// </summary>
+    private static async Task AssertKeepsAnApprovalMadeAfterPickingTheSong(
+        Func<EnrichmentBackgroundService, Task> sweep)
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        int approvedId, untouchedId;
+        await using (var seed = database.NewContext())
+        {
+            var songs = new[] { AddSong(seed, EnrichmentStatus.NeedsReview), AddSong(seed, EnrichmentStatus.NeedsReview) };
+            foreach (var song in songs)
+            {
+                song.LastEnrichmentAlgorithmVersion = EnrichmentAlgorithm.CurrentVersion - 1;
+                song.MatchedBy = "AcoustID";
+                song.ProviderAttempts.Add(new SongProviderAttempt
+                {
+                    Provider = EnrichmentProvider.AcoustID,
+                    Status = ProviderAttemptStatus.Matched,
+                    AttemptedAtUtc = DateTime.UtcNow,
+                });
+            }
+            await seed.SaveChangesAsync();
+            (approvedId, untouchedId) = (songs[0].Id, songs[1].Id);
+        }
+
+        var approveAfterPick = new AfterFirstSongsQuery(async ct =>
+        {
+            await using var reviewer = database.NewContext();
+            var row = await reviewer.Songs.IgnoreQueryFilters().SingleAsync(s => s.Id == approvedId, ct);
+            row.EnrichmentStatus = EnrichmentStatus.Matched;
+            row.LockManualApproval();
+            await reviewer.SaveChangesAsync(ct);
+        });
+        await using var sweepDb = database.NewContext(interceptors: approveAfterPick);
+        var channel = new EnrichmentPipelineChannel(new JobManager(), new EnrichmentProgressTracker());
+        var service = CreateService(
+            sweepDb, channel,
+            enabled: new HashSet<EnrichmentProvider> { EnrichmentProvider.AcoustID },
+            retryNeedsReview: true);
+
+        await sweep(service);
+
+        Assert.True(approveAfterPick.Fired, "the approval ran after the sweep picked its songs");
+        await using var read = database.NewContext();
+        var stored = await read.Songs.IgnoreQueryFilters().AsNoTracking()
+            .Include(s => s.ProviderAttempts)
+            .ToDictionaryAsync(s => s.Id);
+        Assert.True(stored[approvedId].IsManuallyApproved);
+        Assert.Equal(EnrichmentStatus.Matched, stored[approvedId].EnrichmentStatus);
+        Assert.Equal("AcoustID", stored[approvedId].MatchedBy);
+        Assert.Single(stored[approvedId].ProviderAttempts);
+        Assert.Equal(EnrichmentStatus.Pending, stored[untouchedId].EnrichmentStatus);
+        Assert.Empty(stored[untouchedId].ProviderAttempts);
+        Assert.True(channel.Reader.TryRead(out var enqueued));
+        Assert.Equal(untouchedId, enqueued);
+        Assert.False(channel.Reader.TryRead(out _));
+    }
+
+    /// <summary>Runs an action once, right after the sweep's first read of the songs table.</summary>
+    private sealed class AfterFirstSongsQuery(Func<CancellationToken, Task> action) : DbCommandInterceptor
+    {
+        public bool Fired { get; private set; }
+
+        public override async ValueTask<DbDataReader> ReaderExecutedAsync(
+            DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken ct = default)
+        {
+            if (!Fired && command.CommandText.Contains("FROM \"Songs\""))
+            {
+                Fired = true;
+                await action(ct);
+            }
+            return result;
+        }
+    }
+
     /// <summary>Runs an action once, right after the sweep's query that loads songs with their attempts.</summary>
     private sealed class AfterCandidateLoad(Func<CancellationToken, Task> action) : DbCommandInterceptor
     {

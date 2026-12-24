@@ -11,8 +11,16 @@ public static class SongRowLock
     /// run again if the connection drops, so it must read the song afresh rather than assume earlier state.
     /// Without a relational database (the in-memory test provider) it simply runs.
     /// </summary>
-    public static async Task<T> WithSongLockedAsync<T>(
+    public static Task<T> WithSongLockedAsync<T>(
         this MusicHoarderDbContext db, int songId, Func<Task<T>> work, CancellationToken ct)
+        => db.WithSongsLockedAsync([songId], work, ct);
+
+    /// <summary>
+    /// <see cref="WithSongLockedAsync"/> for several songs at once, locked in id order so that two callers with
+    /// overlapping songs wait for each other instead of deadlocking.
+    /// </summary>
+    public static async Task<T> WithSongsLockedAsync<T>(
+        this MusicHoarderDbContext db, int[] songIds, Func<Task<T>> work, CancellationToken ct)
     {
         if (!db.Database.IsRelational())
             return await work();
@@ -21,7 +29,7 @@ public static class SongRowLock
         {
             await using var tx = await db.Database.BeginTransactionAsync(ct);
             await db.Database.ExecuteSqlAsync(
-                $"SELECT 1 FROM \"Songs\" WHERE \"Id\" = {songId} FOR UPDATE", ct);
+                $"SELECT 1 FROM \"Songs\" WHERE \"Id\" = ANY({songIds}) ORDER BY \"Id\" FOR UPDATE", ct);
             var result = await work();
             await tx.CommitAsync(ct);
             return result;
