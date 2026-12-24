@@ -443,7 +443,7 @@ internal static class ComposeFileExtensions
     /// </summary>
     private static void ApplyProviderEnvDefaults(Service api)
     {
-        api.Environment["QualityGrading__Model"] = "${QUALITY_GRADING_MODEL:-deepseek/deepseek-v4-flash}";
+        api.Environment["QualityGrading__Model"] = "${QUALITY_GRADING_MODEL:-qwen/qwen4-35b-a3b}";
         api.Environment["QualityGrading__BaseUrl"] = "${QUALITY_GRADING_BASE_URL:-https://openrouter.ai/api/v1}";
         api.Environment["LyricsTranscription__BaseUrl"] = "${LYRICS_TRANSCRIPTION_BASE_URL:-https://api.groq.com/openai/v1}";
         api.Environment["LyricsTranscription__Model"] = "${LYRICS_TRANSCRIPTION_MODEL:-whisper-large-v3}";

@@ -153,7 +153,7 @@ any value saved in the database.
 | `RESEND_FROM_ADDRESS` | `noreply@musichoarder.local` | **Server → Keys and integrations** (`?tab=instance`) | Verified sender address for Resend magic-link emails. |
 | `QUALITY_GRADING_API_KEY` | — | **Server → Keys and integrations** (`?tab=instance`) | API key for optional AI quality grading (OpenAI-compatible). |
 | `QUALITY_GRADING_BASE_URL` | `https://openrouter.ai/api/v1` | **Server → Keys and integrations** (`?tab=instance`) | OpenAI-compatible base URL for AI quality grading (also reused by lyrics cleanup/translation). |
-| `QUALITY_GRADING_MODEL` | `deepseek/deepseek-v4-flash` | **Server → Keys and integrations** (`?tab=instance`) | Model ID used for AI quality grading. |
+| `QUALITY_GRADING_MODEL` | `qwen/qwen4-35b-a3b` | **Server → Keys and integrations** (`?tab=instance`) | Model ID used for AI quality grading. |
 | `LYRICS_TRANSCRIPTION_API_KEY` | — | **Server → Keys and integrations** (`?tab=instance`) | AI lyrics transcription + sync. **Blank → the feature is hidden in the UI.** Groq recommended. |
 | `LYRICS_TRANSCRIPTION_BASE_URL` | `https://api.groq.com/openai/v1` | **Server → Keys and integrations** (`?tab=instance`) | OpenAI-compatible Whisper transcription endpoint. |
 | `LYRICS_TRANSCRIPTION_MODEL` | `whisper-large-v3` | **Server → Keys and integrations** (`?tab=instance`) | Whisper model ID for audio transcription. |

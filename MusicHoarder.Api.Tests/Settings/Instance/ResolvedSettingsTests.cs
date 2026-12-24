@@ -75,13 +75,15 @@ public class ResolvedSettingsTests
         }
     }
 
-    [Fact]
-    public void An_older_compose_file_does_not_keep_a_retired_translation_model()
+    [Theory]
+    [InlineData("LyricsTranslation:Model", "google/gemini-2.5-flash", "google/gemini-3.8-flash")]
+    [InlineData("QualityGrading:Model", "deepseek/deepseek-v4-flash", "qwen/qwen4-35b-a3b")]
+    public void An_older_compose_file_moves_to_the_current_model(string key, string older, string current)
     {
-        var setting = Resolve("LyricsTranslation:Model", "google/gemini-2.5-flash");
+        var setting = Resolve(key, older);
 
         Assert.Equal(SettingSource.Default, setting.Source);
-        Assert.Equal("google/gemini-3.8-flash", setting.Value);
+        Assert.Equal(current, setting.Value);
     }
 
     [Theory]

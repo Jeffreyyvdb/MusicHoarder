@@ -44,7 +44,7 @@ services:
       Resend__FromAddress: "${RESEND_FROM_ADDRESS:-noreply@musichoarder.local}"
       QualityGrading__ApiKey: "${QUALITY_GRADING_API_KEY}"
       QualityGrading__BaseUrl: "${QUALITY_GRADING_BASE_URL:-https://openrouter.ai/api/v1}"
-      QualityGrading__Model: "${QUALITY_GRADING_MODEL:-deepseek/deepseek-v4-flash}"
+      QualityGrading__Model: "${QUALITY_GRADING_MODEL:-qwen/qwen4-35b-a3b}"
       Apns__TeamId: "${APNS_TEAM_ID:-}"
       Apns__KeyId: "${APNS_KEY_ID:-}"
       Apns__BundleId: "${APNS_BUNDLE_ID:-com.musichoarder.app}"

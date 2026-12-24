@@ -15,7 +15,7 @@ public partial class InstanceSettingsCatalogTests
     {
         ["Resend:FromAddress"] = ["noreply@musichoarder.local"],
         ["QualityGrading:BaseUrl"] = ["https://openrouter.ai/api/v1"],
-        ["QualityGrading:Model"] = ["deepseek/deepseek-v4-flash"],
+        ["QualityGrading:Model"] = ["qwen/qwen4-35b-a3b", "deepseek/deepseek-v4-flash"],
         ["LyricsTranscription:BaseUrl"] = ["https://api.groq.com/openai/v1"],
         ["LyricsTranscription:Model"] = ["whisper-large-v3"],
         ["LyricsTranscription:LlmModel"] = ["google/gemini-2.5-flash-lite"],

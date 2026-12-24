@@ -53,7 +53,7 @@
 #   PREVIEW_SPOTIFY_OAUTH_STATE_KEY  shared HMAC key signing the OAuth state; MUST equal the prod relay's key.
 #   PREVIEW_QUALITY_GRADING_API_KEY  OpenRouter (or other OpenAI-compatible) key for AI quality grading.
 #                                   Empty → grading is a no-op in the preview.
-#   PREVIEW_QUALITY_GRADING_MODEL    model id; default deepseek/deepseek-v4-flash.
+#   PREVIEW_QUALITY_GRADING_MODEL    model id; default qwen/qwen4-35b-a3b.
 #   PREVIEW_QUALITY_GRADING_BASE_URL OpenAI-compatible base URL; default https://openrouter.ai/api/v1.
 #   PREVIEW_LYRICS_TRANSCRIPTION_API_KEY  Whisper key (Groq recommended) for experimental AI lyrics
 #                                   transcription. Empty → the feature stays hidden in the preview UI.
@@ -250,7 +250,7 @@ YTDLP_EXTRA_ARGS=${PREVIEW_YTDLP_EXTRA_ARGS:-}
 YTDLP_COOKIES_HOST_PATH=${cookies_host}
 YTDLP_COOKIES_PATH=${cookies_path}
 QUALITY_GRADING_API_KEY=${PREVIEW_QUALITY_GRADING_API_KEY:-}
-QUALITY_GRADING_MODEL=${PREVIEW_QUALITY_GRADING_MODEL:-deepseek/deepseek-v4-flash}
+QUALITY_GRADING_MODEL=${PREVIEW_QUALITY_GRADING_MODEL:-qwen/qwen4-35b-a3b}
 QUALITY_GRADING_BASE_URL=${PREVIEW_QUALITY_GRADING_BASE_URL:-https://openrouter.ai/api/v1}
 LYRICS_TRANSCRIPTION_API_KEY=${PREVIEW_LYRICS_TRANSCRIPTION_API_KEY:-}
 LYRICS_TRANSCRIPTION_BASE_URL=${PREVIEW_LYRICS_TRANSCRIPTION_BASE_URL:-https://api.groq.com/openai/v1}
