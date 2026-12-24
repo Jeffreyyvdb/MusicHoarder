@@ -92,7 +92,7 @@
   // No count: the live stream's stage counters have different scopes, so none of them is an
   // honest "tracks left".
   const pipelineSublabel = $derived(pipelineRunning ? 'Running…' : undefined);
-  const inboxPending = $derived(showServerSection ? (inboxBadgeCount() ?? 0) : 0);
+  const inboxPending = $derived(inboxBadgeCount() ?? 0);
   const version = $derived(
     appVersionStore.current ?? (page.data.appVersion as string | null | undefined) ?? null
   );
@@ -232,6 +232,16 @@
   {/each}
 {/snippet}
 
+{#snippet inboxCount()}
+  {#if inboxPending > 0}
+    <span
+      class="bg-warning/15 text-warning-text text-caption-1 rounded-full px-2 py-0.5 font-semibold tabular-nums"
+    >
+      {inboxPending > 99 ? '99+' : inboxPending.toLocaleString()}
+    </span>
+  {/if}
+{/snippet}
+
 {#if user}
   {#if presentation === 'sheet'}
     <div class="flex flex-col gap-7 pt-2">
@@ -262,20 +272,30 @@
         />
       </GroupedList.Section>
 
+      {#if !showServerSection}
+        <GroupedList.Section>
+          <GroupedList.Row
+            href="/inbox?tab=review"
+            onclick={close}
+            icon={Inbox}
+            label="Songs to review"
+            trailing={inboxCount}
+            chevron
+          />
+        </GroupedList.Section>
+      {/if}
+
       <!-- Server & Curation (Admin and Demo read-only) -->
       {#if showServerSection}
         <GroupedList.Section header="Server & Curation">
-          <GroupedList.Row href="/inbox" onclick={close} icon={Inbox} label="Review Inbox" chevron>
-            {#snippet trailing()}
-              {#if inboxPending > 0}
-                <span
-                  class="bg-warning/15 text-warning-text text-caption-1 rounded-full px-2 py-0.5 font-semibold tabular-nums"
-                >
-                  {inboxPending > 99 ? '99+' : inboxPending.toLocaleString()}
-                </span>
-              {/if}
-            {/snippet}
-          </GroupedList.Row>
+          <GroupedList.Row
+            href="/inbox"
+            onclick={close}
+            icon={Inbox}
+            label="Review Inbox"
+            trailing={inboxCount}
+            chevron
+          />
           <GroupedList.Row
             href="/pipeline"
             onclick={close}

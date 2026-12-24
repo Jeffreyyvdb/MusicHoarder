@@ -4,6 +4,7 @@
     ExternalLink,
     EyeOff,
     Flag,
+    Trash2,
     GitCompareArrows,
     ListPlus,
     Loader2,
@@ -40,7 +41,7 @@
    *   Add to playlist… · Go to album · Go to artist
    *   Share…                                                    (admin)
    *   Lyrics › · Music video › · Playback speed › · Hide player
-   *   Report wrong download…                                    (admin, a downloaded track)
+   *   Report wrong download… · Remove from library…             (your own song, see songFixes)
    *
    * Lyrics › gathers what used to be lg-only or buried in the compare split — the view, Synced /
    * Plain, the player's default source, Compare, the AI run, the timing check, the LRCLIB
@@ -75,6 +76,8 @@
     onAddToPlaylist: () => void;
     /** "Report wrong download…": the host opens the report sheet over Now Playing. */
     onReport?: () => void;
+    /** "Remove from library…": the host asks first. */
+    onRemove?: () => void;
     onHidePlayer: () => void;
     class?: string;
   };
@@ -98,6 +101,7 @@
     onManageVideo,
     onAddToPlaylist,
     onReport,
+    onRemove,
     onHidePlayer,
     class: className
   }: Props = $props();
@@ -123,10 +127,6 @@
   // Offline, only a cached playable video has local controls to show.
   const showVideoMenu = $derived(
     online ? (isOwner && offersMusicSources()) || video.info !== null : video.playable
-  );
-  // Only a download can be reported and removed (see TrackRowMenu).
-  const canReport = $derived(
-    online && isOwner && song.originKind === 'Downloaded' && onReport != null
   );
 
   function openShare() {
@@ -297,13 +297,21 @@
     {/if}
   </DropdownMenu.Group>
 
-  {#if canReport}
+  {#if online && (onReport || onRemove)}
     <DropdownMenu.Separator />
     <DropdownMenu.Group>
-      <DropdownMenu.Item variant="destructive" onSelect={onReport}>
-        <Flag />
-        Report wrong download…
-      </DropdownMenu.Item>
+      {#if onReport}
+        <DropdownMenu.Item variant="destructive" onSelect={onReport}>
+          <Flag />
+          Report wrong download…
+        </DropdownMenu.Item>
+      {/if}
+      {#if onRemove}
+        <DropdownMenu.Item variant="destructive" onSelect={onRemove}>
+          <Trash2 />
+          Remove from library…
+        </DropdownMenu.Item>
+      {/if}
     </DropdownMenu.Group>
   {/if}
 </NowPlayingMoreMenuShell>

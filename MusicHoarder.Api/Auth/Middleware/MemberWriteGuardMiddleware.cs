@@ -16,8 +16,8 @@ namespace MusicHoarder.Api.Auth.Middleware;
 ///
 /// <para>
 /// Matching is by route pattern, not prefix. A prefix rule is dangerous here: allowing
-/// <c>/songs/</c> so a member can like a track would also allow <c>DELETE /songs/7</c>, which
-/// soft-deletes the admin's row. Each entry therefore pins the verb and the exact shape, and may
+/// <c>/songs/</c> so a member can like a track would also allow <c>PATCH /songs/7/metadata</c>, which
+/// is the admin's. Each entry therefore pins the verb and the exact shape, and may
 /// additionally require a <see cref="Capability"/> the admin has granted.
 /// </para>
 ///
@@ -90,11 +90,21 @@ public sealed partial class MemberWriteGuardMiddleware
 
         // Listening state. These write a UserSongState row keyed to the caller, never the
         // grantor's song row — see SongsEndpoints.LikeSong. Note how narrow the patterns are:
-        // "/songs/{id}/like" is allowed while "/songs/{id}" (soft-delete) is not.
+        // "/songs/{id}/like" is allowed while "/songs/{id}/lyrics/preferred" is not.
         new("POST", SongLikePattern(), Capability.TrackListening),
         new("DELETE", SongLikePattern(), Capability.TrackListening),
         new("POST", SongPlayedPattern(), Capability.TrackListening),
         new("POST", ListeningSkipsPattern(), Capability.TrackListening),
+
+        // The caller's own songs: remove one, report a wrong download, and decide an uncertain match
+        // (with its Undo). db.Songs is filtered to the caller, so another account's song is a 404, and
+        // none of these touch a stored file: SongReportService deletes files for the library owner only.
+        // Getting another copy asks for DownloadMusic in the route itself, since a plain report does not.
+        new("DELETE", SongByIdPattern(), Capability.None),
+        new("POST", SongReportPattern(), Capability.None),
+        new("PATCH", SongManualReviewPattern(), Capability.None),
+        new("POST", SongsBulkApprovePattern(), Capability.None),
+        new("POST", SongResetEnrichmentPattern(), Capability.None),
 
         // Per-user scrobbling: each member manages only their own credentials/preferences (scoped
         // by ambient OwnerUserId filter) and dispatches scrobbles/Now Playing for their own plays.
@@ -271,6 +281,21 @@ public sealed partial class MemberWriteGuardMiddleware
 
     [GeneratedRegex(@"^/songs/\d+/like/?$", RegexOptions.IgnoreCase)]
     private static partial Regex SongLikePattern();
+
+    [GeneratedRegex(@"^/songs/\d+/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex SongByIdPattern();
+
+    [GeneratedRegex(@"^/api/songs/\d+/report/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex SongReportPattern();
+
+    [GeneratedRegex(@"^/songs/\d+/manual-review/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex SongManualReviewPattern();
+
+    [GeneratedRegex(@"^/songs/bulk-approve/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex SongsBulkApprovePattern();
+
+    [GeneratedRegex(@"^/songs/\d+/reset-enrichment/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex SongResetEnrichmentPattern();
 
     [GeneratedRegex(@"^/songs/\d+/played/?$", RegexOptions.IgnoreCase)]
     private static partial Regex SongPlayedPattern();

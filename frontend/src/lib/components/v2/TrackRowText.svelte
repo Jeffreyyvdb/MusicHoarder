@@ -1,11 +1,9 @@
 <script lang="ts">
   import { Heart } from '@lucide/svelte';
-  import { page } from '$app/state';
-  import { hasReviewQueue } from '#lib/auth/capabilities.ts';
   import { Badge } from '#lib/components/ui/badge/index.ts';
   import DownloadStateBadge from '#lib/components/v2/DownloadStateBadge.svelte';
   import SharedByBadge from '#lib/components/v2/SharedByBadge.svelte';
-  import { mapEnrichmentStatus, type ApiSong } from '#lib/api/songs.ts';
+  import { awaitsReview, type ApiSong } from '#lib/api/songs.ts';
   import { artistOf, titleOf } from '#lib/track-list-view.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { cn } from '#lib/utils.ts';
@@ -47,9 +45,7 @@
     class: className
   }: Props = $props();
 
-  const needsReview = $derived(
-    hasReviewQueue(page.data.user) && mapEnrichmentStatus(song.enrichmentStatus) === 'needsreview'
-  );
+  const needsReview = $derived(awaitsReview(song));
   const liked = $derived(heart && Boolean(songsStore.likedAtOf(song)));
   const line = $derived(secondary ?? `${artistOf(song)}${song.album ? ` · ${song.album}` : ''}`);
 </script>

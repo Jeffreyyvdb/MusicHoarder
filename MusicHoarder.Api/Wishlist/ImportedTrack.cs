@@ -57,10 +57,12 @@ internal readonly record struct ImportMatch(WishlistItem? Item, bool ByIsrcOnly)
     /// <summary>
     /// A row found only through the ISRC is another import of the same recording (a Spotify like,
     /// a playlist). Requeueing it would restart a download in progress or fetch a finished one
-    /// again, so it is only taken over when its download came to nothing.
+    /// again, so it is only taken over when its download came to nothing or its song was removed.
     /// </summary>
     public bool LeavesTheRowAlone =>
-        ByIsrcOnly && Item is { Status: not (WishlistItemStatus.Failed or WishlistItemStatus.NotFound) };
+        ByIsrcOnly
+        && Item is { Status: not (WishlistItemStatus.Failed or WishlistItemStatus.NotFound) }
+        && Item.DownloadedSong is not { IsDeleted: true };
 }
 
 /// <summary>A track to import, with its metadata settled, and what it writes on the wishlist.</summary>

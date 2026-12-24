@@ -270,7 +270,7 @@ public static class ImportEndpoints
         using var claim = await WishlistDownloadProcessor.LockMemberClaimsAsync(currentUser.UserId, ct);
         var holder = QuotaHolder.Of(currentUser);
         using var admission = await MemberQuotas.AdmitRequestsAsync(db, opts, holder, ct);
-        var match = keys.Match(await db.WishlistItems.Where(keys.SharesAKey()).ToListAsync(ct));
+        var match = keys.Match(await db.WishlistItems.Include(w => w.DownloadedSong).Where(keys.SharesAKey()).ToListAsync(ct));
         var existing = match.Item;
 
         if (existing is not null && match.LeavesTheRowAlone)

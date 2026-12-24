@@ -148,7 +148,7 @@
     fetchAlbumDetail,
     fetchSongProvenance,
     gradeAlbum,
-    mapEnrichmentStatus,
+    awaitsReview,
     prettyProvider,
     rebuildAlbum,
     toPlayerSong,
@@ -170,7 +170,7 @@
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
   import { tabMemory } from '#lib/stores/tab-memory.svelte.ts';
   import { cn } from '#lib/utils.ts';
-  import { hasReviewQueue, isAdmin } from '#lib/auth/capabilities.ts';
+  import { isAdmin } from '#lib/auth/capabilities.ts';
   import { offersMusicSources } from '#lib/native/ios-limits.ts';
 
   type Props = {
@@ -495,7 +495,6 @@
   // Account-to-account sharing (grants) and public links are an owner power; friends/demo get
   // neither (and no ⋯ at all — every item in it is an admin action).
   const isOwner = $derived(isAdmin(page.data.user));
-  const showsReview = $derived(hasReviewQueue(page.data.user));
 
   function openShare() {
     if (!album) return;
@@ -1035,8 +1034,7 @@
             {@const unavailable = !offlineStore.canPlay(song.id)}
             {@const isLoaded = playerStore.currentSong?.id === song.id}
             {@const artist = trackArtist(song)}
-            {@const needsReview =
-              showsReview && mapEnrichmentStatus(song.enrichmentStatus) === 'needsreview'}
+            {@const needsReview = awaitsReview(song)}
             <li
               use:longpress={{ onlongpress: (p) => menus[song.id]?.openAt(p) }}
               use:swipeRow={{
@@ -1296,7 +1294,7 @@
                     class="text-muted-foreground mt-0.5 flex items-center gap-2 text-[0.71875rem]"
                   >
                     <span class="truncate">{artist ?? album.artist}</span>
-                    {#if showsReview && mapEnrichmentStatus(song.enrichmentStatus) === 'needsreview'}
+                    {#if awaitsReview(song)}
                       <Badge
                         variant="warning"
                         class="min-h-0 px-1.5 py-px"

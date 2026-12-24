@@ -118,6 +118,9 @@ public class WishlistDownloadProcessor(
         var cachedOwned = await db.SpotifyTrackLibraryMatches
             .IgnoreQueryFilters()
             .Where(m => m.OwnerUserId == ownerId && trackIds.Contains(m.SpotifyTrackId) && m.MatchStatus == inLibrary)
+            // A song removed since the cache was written is not owned any more.
+            .Where(m => m.MatchedSongId == null
+                || !db.Songs.IgnoreQueryFilters().Any(s => s.Id == m.MatchedSongId && s.DeletedAtUtc != null))
             .ToDictionaryAsync(m => m.SpotifyTrackId, m => m.MatchedSongId, ct);
         var foundOwned = await OwnedWishlistTracks.FindAsync(
             db, ownerId, [.. batch.Where(w => w.SpotifyTrackId is not { } sid || !cachedOwned.ContainsKey(sid))], ct);
@@ -216,6 +219,7 @@ public class WishlistDownloadProcessor(
         var resultsLock = new Lock();
         if (toDownload.Count > 0)
         {
+            var reported = await ReportedSources.FindAsync(db, ownerId, toDownload, ct);
             if (hosted)
                 Directory.CreateDirectory(destinationDir);
             await Parallel.ForEachAsync(
@@ -223,7 +227,8 @@ public class WishlistDownloadProcessor(
                 new ParallelOptions { MaxDegreeOfParallelism = opts.DownloadConcurrency, CancellationToken = ct },
                 async (item, token) =>
                 {
-                    var req = new DownloadRequest(item.Artist, item.Title, item.Album, item.Isrc, item.DurationMs, destinationDir, item.SpotifyTrackId, item.SourceUrl, IsLibraryOwner: forLibraryOwner);
+                    var req = new DownloadRequest(item.Artist, item.Title, item.Album, item.Isrc, item.DurationMs, destinationDir, item.SpotifyTrackId, item.SourceUrl, IsLibraryOwner: forLibraryOwner,
+                        RejectedSourceIds: reported.GetValueOrDefault(item.Id)?.SourceIds);
                     // Provider chain: fall through to the next provider on NotFound, and also when the
                     // provider itself could not be reached (down / mid-redeploy) — remembering the
                     // first such provider so the item can be offered to it again later. A transient
@@ -233,6 +238,13 @@ public class WishlistDownloadProcessor(
                     // try that provider first.
                     var orderedProviders = OrderProvidersForItem(providers, item.PreferredDownloadProvider);
                     var result = DownloadResult.Missing("no download provider configured");
+                    if (reported.GetValueOrDefault(item.Id) is { Providers.Count: > 0 } wrong)
+                    {
+                        // A source picked by hand is asked again all the same.
+                        orderedProviders = [.. orderedProviders.Where(p => !wrong.Providers.Contains(p.Name)
+                            || string.Equals(p.Name, item.PreferredDownloadProvider?.Trim(), StringComparison.OrdinalIgnoreCase))];
+                        result = DownloadResult.Missing("No other source has this track.");
+                    }
                     var providerName = orderedProviders.Count > 0 ? orderedProviders[0].Name : "";
                     string? unavailableProvider = null;
                     string? unavailableError = null;

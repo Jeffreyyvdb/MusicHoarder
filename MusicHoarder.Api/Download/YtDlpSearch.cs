@@ -26,6 +26,8 @@ internal enum YtDlpRejection
     OtherVersion,
     /// <summary>Too short or too long to be the requested recording.</summary>
     OtherLength,
+    /// <summary>The requester already had this upload and reported it as wrong.</summary>
+    Reported,
 }
 
 internal sealed record YtDlpSkippedHit(MusicVideoDownloader.SearchCandidate Candidate, YtDlpRejection Reason);
@@ -132,6 +134,8 @@ internal static partial class YtDlpSearch
     private static YtDlpRejection? Rejection(
         MusicVideoDownloader.SearchCandidate candidate, DownloadRequest req, MusicVideoCandidateRanker.SongTarget target)
     {
+        if (req.RejectedSourceIds?.Contains(candidate.Id) == true)
+            return YtDlpRejection.Reported;
         if (CleanEditLabel.IsUnrequestedCleanEdit(candidate.Title, req.Artist, req.Title))
             return YtDlpRejection.CleanEdit;
         if (!MusicVideoCandidateRanker.NamesTheSong(candidate, target)

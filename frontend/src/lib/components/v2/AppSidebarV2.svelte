@@ -151,7 +151,7 @@
   const storage = $derived(storageSummary(storageUsage.snapshot, storageUsage.computing));
   const indexing = $derived(admin && pipelineOverlay.isAnyRunning);
   const inbox = $derived(inboxCounts());
-  const inboxPending = $derived(showServerFooter ? (inbox.total ?? 0) : 0);
+  const inboxPending = $derived(inbox.total ?? 0);
 
   const isServerRouteActive = $derived(
     match !== null &&
@@ -327,6 +327,17 @@
           label: 'Listening',
           density: 'primary'
         })}
+
+        {#if !showServerFooter && (inboxPending > 0 || inboxActive)}
+          {@render navLink({
+            href: '/inbox?tab=review',
+            active: inboxActive,
+            Icon: Inbox,
+            label: 'Songs to review',
+            density: 'primary',
+            trailing: inboxPendingCount
+          })}
+        {/if}
       </nav>
 
       <!-- Your Library header + mini filter pills -->

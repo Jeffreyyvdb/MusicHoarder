@@ -92,14 +92,16 @@
   $effect(() => untrack(() => songsStore.retainViews()));
 
   // The Inbox badge adds the Duplicate tracks and AI flagged queues to Tag review, and those two
-  // figures need requests of their own (nav-badges.svelte.ts). Whoever has an Inbox (admin and
-  // demo) fetches them once at start, and again on every entry to and exit from the Inbox — the
+  // figures need requests of their own (nav-badges.svelte.ts). Whoever has those queues (admin
+  // and demo) fetches them once at start, and again on every entry to and exit from the Inbox — the
   // moments a decision there can have changed them.
-  const hasInbox = $derived(navGroupsFor(page.data.user).some((g) => g.id === 'inbox'));
+  const hasCountedQueues = $derived(
+    navGroupsFor(page.data.user).some((g) => g.items.some((item) => item.id === 'dupes'))
+  );
   const inInbox = $derived(page.url.pathname.startsWith('/inbox'));
   let wasInInbox: boolean | null = null;
   $effect(() => {
-    if (!hasInbox) return;
+    if (!hasCountedQueues) return;
     const now = inInbox;
     untrack(() => {
       void refreshInboxQueueCounts(wasInInbox !== null && wasInInbox !== now);

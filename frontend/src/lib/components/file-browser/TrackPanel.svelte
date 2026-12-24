@@ -64,6 +64,7 @@
   import { isAdmin } from '#lib/auth/capabilities.ts';
   import { cn } from '#lib/utils.ts';
   import { DYNAMIC_TYPE_CHANGE, dynamicTypeScale } from '#lib/dynamic-type.ts';
+  import { songFixes } from '#lib/library/song-fixes.ts';
   import { offersMusicSources } from '#lib/native/ios-limits.ts';
 
   /**
@@ -99,6 +100,8 @@
     onAddToPlaylist?: () => void;
     /** "Report wrong download…": the host opens the report sheet over this overlay. */
     onReport?: () => void;
+    /** "Remove from library…": the host asks over this overlay. */
+    onRemove?: () => void;
     /** Out: Video mode is up, so the host blurs the backdrop's copy of the clip behind it. */
     watching?: boolean;
   };
@@ -115,12 +118,14 @@
     timelineHref,
     onAddToPlaylist,
     onReport,
+    onRemove,
     watching = $bindable(false)
   }: Props = $props();
 
   // Fingerprint + Enrichment, the AI actions, sharing and video management are owner vocabulary
   // hitting owner-only endpoints. isAdmin is false for Demo too — it sees the member panel here.
   const isOwner = $derived(isAdmin(page.data.user));
+  const fixes = $derived(songFixes(page.data.user, song));
   // The two-column layout is genuinely wider work (lyrics beside the art), so it waits for lg;
   // md–lg keeps the phone layout, centred.
   const wide = new MediaQuery('(min-width: 1024px)');
@@ -572,7 +577,8 @@
     onEnhance={() => (aiConfirmOpen = true)}
     onManageVideo={() => (manageVideoOpen = true)}
     onAddToPlaylist={() => onAddToPlaylist?.()}
-    onReport={onReport && offersMusicSources() ? () => onReport() : undefined}
+    onReport={fixes.report ? onReport : undefined}
+    onRemove={fixes.remove ? onRemove : undefined}
     onHidePlayer={hidePlayer}
     class="focus-visible:ring-ring relative z-10 focus-visible:ring-2"
   />

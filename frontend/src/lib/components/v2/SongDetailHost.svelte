@@ -342,6 +342,14 @@
     reportOpen = true;
   }
 
+  let removal = $state<{ songId: number; title: string } | null>(null);
+  let removalOpen = $state(false);
+  function removeSong() {
+    if (!r) return;
+    removal = { songId: r.song.id, title: r.song.title ?? r.song.fileName };
+    removalOpen = true;
+  }
+
   // ── Drag to dismiss ─────────────────────────────────────────────────────────
   // A touch pulls the whole overlay down from anywhere on it; a mouse from the top bar and the
   // artwork (#lib/actions/drag-dismiss decides what is a pull). The overlay follows the finger with
@@ -505,6 +513,7 @@
             timelineHref={`/track/${r.song.id}`}
             onAddToPlaylist={addToPlaylist}
             onReport={reportSong}
+            onRemove={removeSong}
             bind:watching={videoWatching}
           />
         {:else if catalog}
@@ -621,7 +630,7 @@
   </LazyOverlay>
 {/if}
 
-{#if report && isAdmin(page.data.user)}
+{#if report}
   {@const target = report}
   <LazyOverlay
     active={reportOpen}
@@ -636,6 +645,20 @@
         songId={target.songId}
         label={target.title}
       />
+    {/snippet}
+  </LazyOverlay>
+{/if}
+
+{#if removal}
+  {@const target = removal}
+  <LazyOverlay
+    active={removalOpen}
+    load={() => import('#lib/components/v2/RemoveSongDialog.svelte')}
+    keepMounted={true}
+    onError={() => (removalOpen = false)}
+  >
+    {#snippet children(RemoveSongDialogView)}
+      <RemoveSongDialogView bind:open={removalOpen} songId={target.songId} label={target.title} />
     {/snippet}
   </LazyOverlay>
 {/if}

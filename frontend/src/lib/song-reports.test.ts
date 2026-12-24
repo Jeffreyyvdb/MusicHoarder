@@ -35,6 +35,7 @@ function report(over: Partial<SongReport> = {}): SongReport {
     sourceUrl: null,
     removedAtUtc: '2026-11-14T10:00:00Z',
     createdAtUtc: '2026-11-14T10:00:00Z',
+    replacementItemId: null,
     ...over
   };
 }

@@ -189,6 +189,112 @@ public class WishlistDownloadProcessorChainTests
         Assert.Equal("yt-dlp", resolved[0].Name);
     }
 
+    [Fact]
+    public async Task A_reported_source_is_not_fetched_again_for_the_track_it_was_reported_for()
+    {
+        await using var db = CreateDbContext();
+        var reported = MakePending("t1");
+        var other = MakePending("t2");
+        db.WishlistItems.AddRange(reported, other);
+        await db.SaveChangesAsync();
+        db.SongReports.AddRange(
+            Report(reported, "streaming", sourceId: null),
+            Report(reported, "yt-dlp", sourceId: "wrong-video"),
+            Report(reported, "yt-dlp", sourceId: "theirs", owner: Guid.NewGuid()));
+        await db.SaveChangesAsync();
+
+        var streaming = new NamedFakeProvider("streaming", _ => DownloadResult.Ok("/downloads/s.flac"));
+        var rejected = new System.Collections.Concurrent.ConcurrentDictionary<string, string[]>();
+        var ytdlp = new NamedFakeProvider("yt-dlp", req =>
+        {
+            rejected[req.SpotifyTrackId!] = [.. req.RejectedSourceIds ?? new HashSet<string>()];
+            return DownloadResult.Ok("/downloads/x.opus", "right-video");
+        });
+
+        await CreateProcessor([streaming, ytdlp], ["streaming", "yt-dlp"]).ProcessBatchAsync(db, Owner, default);
+
+        Assert.Equal(("yt-dlp", "streaming"), (reported.DownloadProvider, other.DownloadProvider));
+        Assert.Equal(["wrong-video"], Assert.Single(rejected).Value);
+    }
+
+    [Fact]
+    public async Task A_track_only_the_reported_source_has_is_not_found()
+    {
+        await using var db = CreateDbContext();
+        var item = MakePending("t1");
+        db.WishlistItems.Add(item);
+        await db.SaveChangesAsync();
+        db.SongReports.Add(Report(item, "streaming", sourceId: null));
+        await db.SaveChangesAsync();
+        var streaming = new NamedFakeProvider("streaming", _ => DownloadResult.Ok("/downloads/s.flac"));
+
+        await CreateProcessor([streaming], ["streaming"]).ProcessBatchAsync(db, Owner, default);
+
+        Assert.Equal((0, WishlistItemStatus.NotFound), (streaming.Calls, item.Status));
+    }
+
+    [Fact]
+    public async Task A_link_somebody_pasted_is_fetched_though_it_was_reported()
+    {
+        await using var db = CreateDbContext();
+        var item = MakePending("t1");
+        (item.SourceUrl, item.YouTubeVideoId) = ("https://www.youtube.com/watch?v=wrong-video", "wrong-video");
+        db.WishlistItems.Add(item);
+        await db.SaveChangesAsync();
+        db.SongReports.Add(Report(item, "yt-dlp", sourceId: null));
+        await db.SaveChangesAsync();
+        var ytdlp = new NamedFakeProvider("yt-dlp", _ => DownloadResult.Ok("/downloads/x.opus", "wrong-video"));
+
+        await CreateProcessor([ytdlp], ["yt-dlp"]).ProcessBatchAsync(db, Owner, default);
+
+        Assert.Equal((1, WishlistItemStatus.Downloaded), (ytdlp.Calls, item.Status));
+    }
+
+    [Theory]
+    [InlineData(true, WishlistItemStatus.Downloaded)]
+    [InlineData(false, WishlistItemStatus.SkippedOwned)]
+    public async Task A_song_removed_since_it_was_matched_is_downloaded_again(bool removed, WishlistItemStatus expected)
+    {
+        await using var db = CreateDbContext();
+        var song = new SongMetadata
+        {
+            OwnerUserId = Owner,
+            SourcePath = "/downloads/old.opus",
+            FileName = "old.opus",
+            Extension = ".opus",
+            FileSizeBytes = 1,
+            LastModifiedUtc = DateTime.UtcNow,
+            IndexedAtUtc = DateTime.UtcNow,
+        };
+        if (removed) song.SoftDelete();
+        db.Songs.Add(song);
+        var item = MakePending("t1");
+        db.WishlistItems.Add(item);
+        await db.SaveChangesAsync();
+        db.SpotifyTrackLibraryMatches.Add(new SpotifyTrackLibraryMatch
+        {
+            OwnerUserId = Owner,
+            SpotifyTrackId = "t1",
+            MatchedSongId = song.Id,
+            MatchStatus = (int)MusicHoarder.Api.Spotify.ComparisonMatchStatus.InLibrary,
+        });
+        await db.SaveChangesAsync();
+        var ytdlp = new NamedFakeProvider("yt-dlp", _ => DownloadResult.Ok("/downloads/x.opus"));
+
+        await CreateProcessor([ytdlp], ["yt-dlp"]).ProcessBatchAsync(db, Owner, default);
+
+        Assert.Equal(expected, item.Status);
+    }
+
+    private static SongReport Report(WishlistItem item, string provider, string? sourceId, Guid? owner = null) => new()
+    {
+        OwnerUserId = owner ?? item.OwnerUserId,
+        SpotifyTrackId = item.SpotifyTrackId,
+        DownloadProvider = provider,
+        DownloadedSourceId = sourceId,
+        CreatedAtUtc = DateTime.UtcNow,
+    };
+
     private static WishlistItem MakePending(string trackId) => new()
     {
         OwnerUserId = Owner,

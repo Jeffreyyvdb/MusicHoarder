@@ -28,7 +28,8 @@ public class ManualReviewUndoTests
         db.Songs.Add(song);
         await db.SaveChangesAsync();
 
-        await SongsEndpoints.ManualReviewTrack(song.Id, new ManualReviewRequest("approve", Title: "MITSUBISHI"), db);
+        await SongsEndpoints.ManualReviewTrack(song.Id, new ManualReviewRequest("approve", Title: "MITSUBISHI"), db,
+            Microsoft.Extensions.Options.Options.Create(new MusicHoarder.Api.Options.MusicEnricherOptions { SourceDirectory = "/source", DestinationDirectory = "/dest" }));
 
         Assert.Equal("MITSUBISHI", song.Title);
         song.ResetEnrichment(restoreOriginal: true, force: true);

@@ -39,8 +39,9 @@ public class MemberWriteGuardMiddlewareTests
     }
 
     [Theory]
-    [InlineData("DELETE", "/songs/1")]           // soft-delete the admin's row
-    [InlineData("POST", "/songs/1/reset-enrichment")]
+    [InlineData("PATCH", "/songs/1/metadata")]
+    [InlineData("PUT", "/songs/1/cover")]
+    [InlineData("POST", "/enrichment/reset")]
     [InlineData("POST", "/songs/1/lyrics/transcribe")]
     [InlineData("POST", "/songs/1/video/fetch")]
     [InlineData("DELETE", "/songs/1/video")]
@@ -49,13 +50,25 @@ public class MemberWriteGuardMiddlewareTests
     public async Task Allowing_like_did_not_open_up_neighbouring_song_writes(string method, string path)
     {
         // THE test for this middleware. Allowing a member to like a track means allowing a write
-        // under /songs/{id}/ — and a prefix rule would have allowed DELETE /songs/{id} with it,
-        // letting a guest soft-delete the admin's library. Patterns are anchored per verb for
-        // exactly this reason.
+        // under /songs/{id}/ — and a prefix rule would have allowed every curation route there with it.
+        // Patterns are anchored per verb for exactly this reason.
         var (ctx, nextCalled) = await InvokeAsync(Listener, method, path);
 
         Assert.False(nextCalled());
         Assert.Equal(StatusCodes.Status403Forbidden, ctx.Response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("DELETE", "/songs/1")]
+    [InlineData("POST", "/api/songs/1/report")]
+    [InlineData("PATCH", "/songs/1/manual-review")]
+    [InlineData("POST", "/songs/bulk-approve")]
+    [InlineData("POST", "/songs/1/reset-enrichment")]
+    public async Task Member_may_remove_report_and_review_songs_without_any_capability(string method, string path)
+    {
+        var (_, nextCalled) = await InvokeAsync(NoCapabilities, method, path);
+
+        Assert.True(nextCalled());
     }
 
     // --- Reads ---------------------------------------------------------------------------------

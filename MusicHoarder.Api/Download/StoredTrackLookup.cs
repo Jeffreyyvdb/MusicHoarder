@@ -185,7 +185,7 @@ internal static partial class StoredTrackLookup
                 || fetchedSongIds.Contains(s.Id)
                 || fetchedPaths.Contains(s.SourcePath))
             .Select(s => new Song(
-                s.Id, s.AudioAssetId, s.SourcePath, s.FileName, s.SourceReleasedAtUtc != null,
+                s.Id, s.OwnerUserId, s.AudioAssetId, s.SourcePath, s.FileName, s.SourceReleasedAtUtc != null,
                 s.Title, s.OriginalMetadataCaptured ? s.OriginalTitle : null,
                 s.Artist, s.OriginalMetadataCaptured ? s.OriginalArtist : null, s.Album, s.OriginalAlbum,
                 s.SpotifyId, s.OriginalMetadataCaptured ? s.OriginalSpotifyId : null,
@@ -264,6 +264,8 @@ internal static partial class StoredTrackLookup
                 .ToList();
             var byTrack = requestsForIt.Where(f => !f.IsPinned).ToList();
             var doubtful = song.Status is EnrichmentStatus.NeedsReview or EnrichmentStatus.Failed
+                // A member's own review names the song for them. It is no evidence for anybody else.
+                || (song.IsApproved && !LibraryOwner.Owns(song.OwnerId))
                 || censoredSongs.Contains(song.Id)
                 || (song.KeeperId is { } keeper && censoredSongs.Contains(keeper))
                 || censoredAssets.Contains(asset.Id)
@@ -342,7 +344,7 @@ internal static partial class StoredTrackLookup
         string Title, string Artist, string? Album, string? SourceVideoId);
 
     private sealed record Song(
-        int Id, int? AssetId, string SourcePath, string FileName, bool IsReleased,
+        int Id, Guid OwnerId, int? AssetId, string SourcePath, string FileName, bool IsReleased,
         string? Title, string? OriginalTitle, string? Artist, string? OriginalArtist, string? Album, string? OriginalAlbum,
         string? SpotifyId, string? OriginalSpotifyId, string? Isrc, string? OriginalIsrc, bool IsApproved, string? MatchWarnings, EnrichmentStatus Status, int? KeeperId,
         int? DurationMs, int? DurationSeconds, string? Fingerprint);
