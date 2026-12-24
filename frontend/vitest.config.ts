@@ -83,7 +83,8 @@ export default defineConfig({
           'src/**/*.{test,spec}.ts',
           'server/**/*.test.ts',
           'oxlint/**/*.test.ts',
-          'release-notes/**/*.test.ts'
+          'release-notes/**/*.test.ts',
+          'scripts/**/*.test.ts'
         ],
     exclude: invariants
       ? configDefaults.exclude

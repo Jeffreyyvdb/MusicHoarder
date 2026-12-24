@@ -51,12 +51,40 @@ export function isPermissionError(err: unknown): boolean {
   return err.status === 403 || (err.code != null && PERMISSION_CODES.has(err.code));
 }
 
+export interface ApiMutation {
+  method: string;
+  /** The API path, without the proxy prefix. */
+  path: string;
+  ok: boolean;
+  status: number;
+}
+
+let mutationListener: ((mutation: ApiMutation) => void) | null = null;
+
+/** Hear about every call that changes something, once the server has answered it. One listener. */
+export function onApiMutation(listener: (mutation: ApiMutation) => void): () => void {
+  mutationListener = listener;
+  return () => {
+    if (mutationListener === listener) mutationListener = null;
+  };
+}
+
+/** `fetch` for an API path. Every call to the API that changes something goes through here. */
+export async function apiFetch(path: string, init?: RequestInit): Promise<Response> {
+  const response = await fetch(`${API_PREFIX}${path}`, init);
+  const method = (init?.method ?? 'GET').toUpperCase();
+  if (mutationListener && method !== 'GET' && method !== 'HEAD') {
+    mutationListener({ method, path, ok: response.ok, status: response.status });
+  }
+  return response;
+}
+
 export async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   const method = (init?.method ?? 'GET').toUpperCase();
   const isBodyMethod = method !== 'GET' && method !== 'HEAD';
   const isFormData = typeof FormData !== 'undefined' && init?.body instanceof FormData;
 
-  const response = await fetch(`${API_PREFIX}${path}`, {
+  const response = await apiFetch(path, {
     ...init,
     headers:
       isBodyMethod && !isFormData
@@ -77,7 +105,7 @@ export async function requestVoid(
   init?: RequestInit,
   fallbackMessage?: string
 ): Promise<void> {
-  const response = await fetch(`${API_PREFIX}${path}`, {
+  const response = await apiFetch(path, {
     ...init,
     ...(init?.body !== undefined
       ? {

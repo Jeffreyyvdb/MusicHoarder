@@ -4,6 +4,7 @@ import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 import { sveltekit } from '@sveltejs/kit/vite';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'vite';
+import { controlNames } from './scripts/usage/control-names.ts';
 import { releaseNotes } from './release-notes/build.mjs';
 
 export default defineConfig({
@@ -11,7 +12,7 @@ export default defineConfig({
     releaseNotes(),
     tailwindcss(),
     sveltekit({
-      preprocess: vitePreprocess(),
+      preprocess: [controlNames(), vitePreprocess()],
       adapter: adapter(),
       // Poll _app/version.json so the app notices a new deploy and can do a full
       // page navigation instead of client-routing into deleted chunks.

@@ -134,6 +134,7 @@ Nothing is strictly required for a localhost trial — every value defaults. The
 | `SYNC_API_KEY` / `SYNC_REMOTE_URL` | — | Shared secret and receiver API origin (`https://…`) for instance sync. |
 | `SYNC_SOURCE_DIR` | `/data/synced-source` | Container path where a `Receive` instance stores synced source files. |
 | `APNS_TEAM_ID` / `APNS_KEY_ID` / `APNS_PRIVATE_KEY` / `APNS_BUNDLE_ID` | — / `com.musichoarder.app` | Notifications for the iPhone app, for an operator who builds the app under their own Apple developer team. See [`mobile/README.md`](../mobile/README.md#notifications). Blank → the app gets none; browsers are unaffected. |
+| `PUBLIC_ANALYTICS_ENABLED` | — | `false` turns all usage analytics off, whatever the Umami variables say. Blank leaves it on where they are set. |
 | `PUBLIC_UMAMI_SRC` / `PUBLIC_UMAMI_WEBSITE_ID` / `PUBLIC_UMAMI_RECORDER_SRC` | — | Optional self-hosted Umami analytics script URL, website ID, and session recorder URL. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` / `OTEL_EXPORTER_OTLP_PROTOCOL` / `OTEL_EXPORTER_OTLP_HEADERS` | — / `grpc` / — | Optional OpenTelemetry export to any OTLP receiver. Blank endpoint → off. |
 | `PUBLIC_LOOPING_URL` | — | Optional [Looping](https://github.com/Jeffreyyvdb/looping) problem-report inbox origin. Blank loads nothing. |
@@ -290,7 +291,10 @@ prefer declarative management.
   URL, username, and password in **Settings → Server → Keys and integrations** (or pin
   `NAVIDROME_URL`, `NAVIDROME_USERNAME`, and `NAVIDROME_PASSWORD`).
 - **Umami analytics** — set `PUBLIC_UMAMI_SRC` (full `…/script.js` URL) and
-  `PUBLIC_UMAMI_WEBSITE_ID` to load a self-hosted Umami tracker.
+  `PUBLIC_UMAMI_WEBSITE_ID` to load a self-hosted Umami tracker. It counts page views, every button
+  and what people get done, without ids, names or searches (see `frontend/README.md`, "Analytics").
+  `PUBLIC_ANALYTICS_ENABLED=false` turns all of it off for the instance; anyone can turn it off for
+  their own browser under **Settings → Preferences → Privacy**.
 - **OpenTelemetry (logs, traces, metrics)** — off by default; the app's logs still go to
   `docker compose logs`. To keep them searchable, set `OTEL_EXPORTER_OTLP_ENDPOINT` to any OTLP
   receiver you run. The smallest option is one container of the standalone

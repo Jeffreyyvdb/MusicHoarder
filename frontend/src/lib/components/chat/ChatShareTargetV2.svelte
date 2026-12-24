@@ -97,7 +97,7 @@
   }
 </script>
 
-<div class="bg-background-grouped flex min-h-0 flex-1 flex-col">
+<div class="rr-block bg-background-grouped flex min-h-0 flex-1 flex-col">
   <ScrollArea class="min-h-0 flex-1" viewportClass="overscroll-contain">
     <PageToolbarV2 title="Send to" grouped back={{ label: 'Chats', href: '/chats' }} />
 
