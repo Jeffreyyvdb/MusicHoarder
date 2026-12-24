@@ -7,7 +7,14 @@
   import type { StorageRoot } from '#lib/api-client.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { storageUsage } from '#lib/stores/storage-usage.svelte.ts';
-  import { categoryMeta, originMeta, rootLabel } from '#lib/storage-usage-meta.ts';
+  import {
+    categoryMeta,
+    libraryVolume,
+    originMeta,
+    rootLabel,
+    volumeLabel,
+    volumeUsage
+  } from '#lib/storage-usage-meta.ts';
   import { formatBytesShort, formatFileSize, formatRelativeTime } from '#lib/formatters.ts';
   import { offersMusicSources } from '#lib/native/ios-limits.ts';
 
@@ -65,11 +72,12 @@
     }
   });
 
-  // The bar is drawn against the volume when one could be probed, so the unfilled remainder reads as
-  // "the rest of the disk"; without a volume it is drawn against what we manage.
-  const barTotal = $derived(
-    snap ? (snap.capacityBytes > 0 ? snap.capacityBytes : snap.managedBytes) : 0
-  );
+  // The library's volume first: how full that one is decides whether more music fits.
+  const volumes = $derived.by(() => {
+    if (!snap) return [];
+    const library = libraryVolume(snap);
+    return library ? [library, ...snap.volumes.filter((v) => v !== library)] : snap.volumes;
+  });
   const categories = $derived((snap?.categories ?? []).filter((c) => c.bytes > 0));
   const libraryBytes = $derived(snap?.categories.find((c) => c.key === 'library')?.bytes ?? 0);
   const origins = $derived(
@@ -162,23 +170,52 @@
     </div>
   {:else}
     <div class="flex flex-col gap-7 pt-2">
-      <!-- Headline: the managed total against the volume, and the bar the rows below explain. -->
-      <GroupedList.Section contentClass="px-4 py-3.5">
-        <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-          <div class="flex items-baseline gap-1.5">
-            <span class="text-title-1 tabular-nums">{formatBytesShort(snap.managedBytes)}</span>
-            {#if snap.capacityBytes > 0}
-              <span class="text-subheadline text-muted-foreground md:text-sm">
-                of {formatBytesShort(snap.capacityBytes)}
+      {#if volumes.length > 0}
+        <GroupedList.Section
+          header="Drives"
+          footer="Used space includes files MusicHoarder does not manage."
+        >
+          {#each volumes as v (v.samplePath)}
+            {@const usage = volumeUsage(v)}
+            <GroupedList.Row>
+              <span class="flex flex-wrap items-baseline justify-between gap-x-3">
+                <span class="text-body md:text-sm">{volumeLabel(snap, v)}</span>
+                <span
+                  class="text-subheadline tabular-nums md:text-sm {usage.nearlyFull
+                    ? 'text-warning-text font-semibold'
+                    : 'text-muted-foreground'}"
+                >
+                  {usage.pct.toFixed(0)}% full
+                </span>
               </span>
-            {/if}
-          </div>
-          {#if snap.capacityBytes > 0}
-            <span class="text-subheadline text-muted-foreground tabular-nums md:text-sm">
-              {formatBytesShort(snap.freeBytes)} free
-            </span>
-          {/if}
-        </div>
+              <span
+                class="bg-muted border-control-border mt-1.5 block h-3 w-full overflow-hidden rounded-full border"
+                aria-hidden="true"
+              >
+                <span
+                  class="block h-full {usage.nearlyFull ? 'bg-warning' : 'bg-chart-1'}"
+                  style="width: {usage.pct}%"
+                ></span>
+              </span>
+              <span class="text-footnote text-muted-foreground mt-1 tabular-nums md:text-xs">
+                {formatBytesShort(v.freeBytes)} free · {formatBytesShort(usage.usedBytes)} of {formatBytesShort(
+                  v.totalBytes
+                )} used
+              </span>
+              <span
+                class="text-footnote text-muted-foreground truncate font-mono md:text-xs"
+                title={v.samplePath}
+              >
+                {v.samplePath}
+              </span>
+            </GroupedList.Row>
+          {/each}
+        </GroupedList.Section>
+      {/if}
+
+      <!-- What we manage, over all drives together, and the bar the rows below explain. -->
+      <GroupedList.Section header="MusicHoarder's files" contentClass="px-4 py-3.5">
+        <span class="text-title-1 tabular-nums">{formatBytesShort(snap.managedBytes)}</span>
         <div
           class="bg-muted border-control-border mt-3 flex h-3 overflow-hidden rounded-full border"
           role="img"
@@ -188,17 +225,11 @@
             {@const meta = categoryMeta(c.key)}
             <div
               class={meta.color}
-              style="width: {pct(c.bytes, barTotal)}%"
+              style="width: {pct(c.bytes, snap.managedBytes)}%"
               title="{meta.label}: {formatFileSize(c.bytes)}"
             ></div>
           {/each}
         </div>
-        {#if snap.capacityBytes > 0}
-          <p class="text-footnote text-muted-foreground mt-2 md:text-xs">
-            The unfilled part is the rest of the volume: free space and files MusicHoarder does not
-            manage.
-          </p>
-        {/if}
       </GroupedList.Section>
 
       <GroupedList.Section header="By type">
@@ -259,33 +290,6 @@
           {/each}
         {/if}
       </GroupedList.Section>
-
-      {#if snap.volumes.length > 0}
-        <GroupedList.Section header="Volumes">
-          {#each snap.volumes as v (v.samplePath)}
-            {@const used = v.totalBytes - v.freeBytes}
-            <GroupedList.Row>
-              <span class="text-subheadline truncate font-mono md:text-xs" title={v.samplePath}>
-                {v.samplePath}
-              </span>
-              <span
-                class="bg-muted border-control-border mt-1.5 block h-1.5 w-full overflow-hidden rounded-full border"
-                aria-hidden="true"
-              >
-                <span
-                  class="bg-muted-foreground block h-full rounded-full"
-                  style="width: {pct(used, v.totalBytes)}%"
-                ></span>
-              </span>
-              <span class="text-footnote text-muted-foreground mt-1 tabular-nums md:text-xs">
-                {formatBytesShort(used)} of {formatBytesShort(v.totalBytes)} · {formatBytesShort(
-                  v.freeBytes
-                )} free
-              </span>
-            </GroupedList.Row>
-          {/each}
-        </GroupedList.Section>
-      {/if}
 
       <!-- Prose, one note per cell. -->
       <GroupedList.Section

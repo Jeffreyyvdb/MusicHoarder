@@ -108,13 +108,13 @@ export interface StorageRoot {
   untrackedAudioBytes: number;
   untrackedAudioFiles: number;
   durationMs: number;
+  /** `samplePath` of the volume this root is on; null when it could not be probed. */
+  volume: string | null;
 }
 export interface StorageUsageSnapshot {
   computedAtUtc: string;
   durationMs: number;
   managedBytes: number;
-  capacityBytes: number;
-  freeBytes: number;
   volumes: StorageVolume[];
   roots: StorageRoot[];
   categories: StorageBucket<StorageCategoryKey>[];
