@@ -1,4 +1,3 @@
-using MusicHoarder.Api.Auth;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth.EndpointFilters;
@@ -737,19 +736,9 @@ public static class QualityEndpoints
 
     internal static async Task<IResult> GetOverview(
         MusicHoarderDbContext db, IOptionsMonitor<QualityGradingOptions> options, CancellationToken ct,
-        IDbContextFactory<MusicHoarderDbContext>? dbFactory = null,
-        QualityOverviewCache? cache = null, ICurrentUserAccessor? currentUser = null)
+        IDbContextFactory<MusicHoarderDbContext>? dbFactory = null)
     {
         var currentModel = options.CurrentValue.Model;
-        return Results.Ok(cache is null || currentUser is null
-            ? await ReadOverviewAsync(db, currentModel, dbFactory, ct)
-            : await cache.GetAsync(db, currentUser.UserId, currentModel,
-                () => ReadOverviewAsync(db, currentModel, dbFactory, ct), ct));
-    }
-
-    private static async Task<object> ReadOverviewAsync(
-        MusicHoarderDbContext db, string currentModel, IDbContextFactory<MusicHoarderDbContext>? dbFactory, CancellationToken ct)
-    {
 
         // Each of the three reads goes through every grade or song, so they run side by side, on a
         // context each. Without a factory (the tests) they share one and take turns.
@@ -831,7 +820,7 @@ public static class QualityEndpoints
         }
 
         var gradeableTotal = await gradeableRead;
-        return new
+        return Results.Ok(new
         {
             gradeableTotal,
             coverage = gradeableTotal == 0 ? 0d : Math.Round((double)agg.Graded / gradeableTotal, 3),
@@ -843,7 +832,7 @@ public static class QualityEndpoints
             aiFlaggedCount,
             worstOffenders = (await worstRead).Select(ToWorstOffender).ToList(),
             directories,
-        };
+        });
     }
 
     /// <summary>
