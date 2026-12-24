@@ -419,13 +419,12 @@ public sealed class StoredTrackReuseTests : IDisposable
         Assert.Equal(WishlistItemStatus.NotFound, (await MemberRequestAsync(check)).Status);
         Assert.False(await check.Songs.IgnoreQueryFilters().AnyAsync(s => s.OwnerUserId == Member && s.DeletedAtUtc == null));
 
-        // Different bytes do.
+        // The next provider is asked then, and its different bytes do.
         await using var again = database.NewContext();
-        var request = await MemberRequestAsync(again);
-        request.Requeue(DateTime.UtcNow);
-        request.DurationMs = OpusDurationMs;
+        (await MemberRequestAsync(again)).Requeue(DateTime.UtcNow);
         await again.SaveChangesAsync();
-        await RunRoundAsync(again, options);
+        await RunRoundAsync(again, Options(o => o.DownloadProviders = ["fake", "other"]));
+        Assert.Equal((WishlistItemStatus.Downloaded, "other"), ((await MemberRequestAsync(again)).Status, (await MemberRequestAsync(again)).DownloadProvider));
         var replacement = await again.Songs.IgnoreQueryFilters().SingleAsync(s => s.OwnerUserId == Member && s.DeletedAtUtc == null);
         Assert.NotEqual(path, replacement.SourcePath);
     }
@@ -811,7 +810,7 @@ public sealed class StoredTrackReuseTests : IDisposable
         var registry = TestAudioAssets.Registry(options);
         var rows = TestDownloadedSongRows.Create();
         var processor = new WishlistDownloadProcessor(
-            [new CountingProvider(_downloads, failFirst)],
+            [new CountingProvider(_downloads, failFirst), new CountingProvider(_downloads, false, "other", "silence.opus")],
             new DownloadProgressTracker(),
             new FakeMusicVideoDownloader(),
             new MusicVideoChannel(),
@@ -901,9 +900,10 @@ public sealed class StoredTrackReuseTests : IDisposable
         UpdatedAtUtc = DateTime.UtcNow,
     };
 
-    private sealed class CountingProvider(List<DownloadRequest> downloads, bool failFirst) : IDownloadProvider
+    private sealed class CountingProvider(
+        List<DownloadRequest> downloads, bool failFirst, string name = "fake", string? delivers = null) : IDownloadProvider
     {
-        public string Name => "fake";
+        public string Name => name;
 
         public Task<DownloadResult> DownloadAsync(DownloadRequest req, CancellationToken ct)
         {
@@ -913,7 +913,7 @@ public sealed class StoredTrackReuseTests : IDisposable
                 if (failFirst && downloads.Count == 1)
                     return Task.FromResult(DownloadResult.Failed("The provider is having a bad day."));
             }
-            var fixture = req.DurationMs == OpusDurationMs ? "silence.opus" : "silence.flac";
+            var fixture = delivers ?? (req.DurationMs == OpusDurationMs ? "silence.opus" : "silence.flac");
             Directory.CreateDirectory(req.DestinationDirectory);
             var target = Path.Combine(req.DestinationDirectory, $"{Guid.NewGuid():N}{Path.GetExtension(fixture)}");
             File.Copy(Path.Combine(FixtureDir, fixture), target);
