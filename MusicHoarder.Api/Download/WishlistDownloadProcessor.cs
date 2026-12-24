@@ -28,7 +28,8 @@ public class WishlistDownloadProcessor(
     IOptions<MusicEnricherOptions> options,
     ILogger<WishlistDownloadProcessor> logger,
     IProviderRegistry? providerRegistry = null,
-    StoredTrackReuse? storedTracks = null)
+    StoredTrackReuse? storedTracks = null,
+    RequestedTrackIdentity? trackIdentity = null)
 {
     private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> MemberClaims = new();
 
@@ -200,6 +201,10 @@ public class WishlistDownloadProcessor(
         }
 
         memberClaim?.Dispose();
+
+        // Before the reuse check, which needs the length and ISRC an imported row lacks.
+        if (trackIdentity is not null)
+            await trackIdentity.FillAsync(toDownload, opts.DownloadConcurrency, ct);
 
         // A recording another library already stores is not downloaded again. The library owner is left out:
         // their songs come from the scan, never from here.

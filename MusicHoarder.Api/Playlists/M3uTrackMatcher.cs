@@ -31,10 +31,12 @@ public sealed record M3uUnmatchedEntry(
     string RawLocation);
 
 /// <summary>Outcome of matching parsed M3U entries against the caller's scoped library.</summary>
+/// <param name="Repeats">The entries counted by <paramref name="DuplicateCount"/>, by their index.</param>
 public sealed record M3uMatchResult(
     IReadOnlyList<M3uMatchedTrack> Matched,
     IReadOnlyList<M3uUnmatchedEntry> Unmatched,
-    int DuplicateCount);
+    int DuplicateCount,
+    IReadOnlyList<int> Repeats);
 
 public interface IM3uTrackMatcher
 {
@@ -86,7 +88,7 @@ public sealed class M3uTrackMatcher : IM3uTrackMatcher
         CancellationToken ct = default)
     {
         if (entries.Count == 0)
-            return new M3uMatchResult([], [], 0);
+            return new M3uMatchResult([], [], 0, []);
 
         var scope = await scopeResolver.ResolveAsync(db, ct);
         var resolved = new (ScopedSongCandidate Song, string Reason)?[entries.Count];
@@ -182,7 +184,7 @@ public sealed class M3uTrackMatcher : IM3uTrackMatcher
         var matched = new List<M3uMatchedTrack>();
         var unmatched = new List<M3uUnmatchedEntry>();
         var seenSongIds = new HashSet<int>();
-        var duplicateCount = 0;
+        var repeats = new List<int>();
 
         for (var i = 0; i < entries.Count; i++)
         {
@@ -197,7 +199,7 @@ public sealed class M3uTrackMatcher : IM3uTrackMatcher
             var (song, reason) = found.Value;
             if (!seenSongIds.Add(song.Id))
             {
-                duplicateCount++;
+                repeats.Add(entry.Index);
                 continue;
             }
 
@@ -213,7 +215,7 @@ public sealed class M3uTrackMatcher : IM3uTrackMatcher
                 SourceIndex: entry.Index));
         }
 
-        return new M3uMatchResult(matched, unmatched, duplicateCount);
+        return new M3uMatchResult(matched, unmatched, repeats.Count, repeats);
     }
 
     private static (ScopedSongCandidate Song, string Reason)? MatchByPathOrFileName(
