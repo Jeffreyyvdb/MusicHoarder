@@ -1,11 +1,12 @@
-# Automatically squash-merge eligible Stitch PRs (`google-labs-stitch[bot]`) targeting `main`
-# after verifying full CI on the exact `head.sha`.
+# Automatically squash-merge eligible, maintainer-approved Stitch PRs (`google-labs-stitch[bot]`)
+# targeting `main` after verifying full CI on the exact `head.sha`.
 #
 # Why this does not rely on GitHub's native auto-merge alone:
 #   Live ruleset 16612368 on `main` only enforces `dotnet` and `frontend`, so native auto-merge
 #   would merge before `ci-gate`, `conventional-commit`, `CodeQL`, or applicable `Mobile` checks
-#   finish. This workflow explicitly verifies full CI on the exact `head.sha`, checks mergeability
-#   and review state, and merges with `--match-head-commit` to prevent race conditions.
+#   finish. This workflow explicitly verifies full CI (both workflow runs and check runs) on the
+#   exact `head.sha`, checks mergeability, workflow-file boundaries, and maintainer approval, and
+#   merges with `--match-head-commit` to prevent race conditions.
 #
 # Security & trigger design:
 #   - Uses `pull_request`, `pull_request_review`, and `workflow_run` (never `pull_request_target`,
@@ -13,7 +14,14 @@
 #   - Never checks out repository or PR code.
 #   - Strict eligibility: open, non-draft, same-repo (`head.repo.full_name == github.repository`),
 #     targeting `main`, authored by `google-labs-stitch[bot]` (`user.type == "Bot"`), mergeable,
-#     and no reviewer with an active `CHANGES_REQUESTED` review.
+#     does not modify `.github/workflows/*` (the App token intentionally omits `workflows`
+#     permission), has no reviewer with an active `CHANGES_REQUESTED` review, and has an explicit
+#     `APPROVED` review on the exact `head.sha` from a human maintainer (`OWNER`, `MEMBER`, or
+#     `COLLABORATOR`).
+#   - Checks all applicable `pull_request` workflow runs on `head.sha` are completed and passing
+#     before checking individual check runs, closing the gap between change-detection jobs
+#     (`Detect Swift changes`, `changes`) finishing and downstream jobs (`Analyze (swift)`, `ios`,
+#     `android`) being created.
 #
 # GitHub App token (required):
 #   Merging with `GITHUB_TOKEN` suppresses post-merge `push` events on `main` (skipping CI,
@@ -70,6 +78,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      actions: read
       contents: read
       pull-requests: read
       checks: read
@@ -95,6 +104,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           EVENT_PR_NUMBER: ${{ github.event.pull_request.number }}
           EVENT_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.workflow_run.head_sha }}
+          CURRENT_RUN_ID: ${{ github.run_id }}
           STITCH_BOT_LOGIN: google-labs-stitch[bot]
         run: |
           set -euo pipefail
@@ -192,19 +202,125 @@ jobs:
               ;;
           esac
 
-          # Block merge if any reviewer's latest decisive review requests changes.
-          reviews_json="$(gh api --paginate "repos/${REPO}/pulls/${pr_number}/reviews?per_page=100" | jq -s 'add // []')"
-          changes_requested_by="$(
+          # Skip PRs that touch workflow files: the auto-merge GitHub App intentionally omits
+          # `workflows` permission, so attempting to merge them would fail at the merge step.
+          pr_changed_files="$(jq -r '.changed_files // 0' <<<"$pr_json")"
+          pr_files_json="$(gh api --paginate "repos/${REPO}/pulls/${pr_number}/files?per_page=100" | jq -s 'add // []')"
+          fetched_files_count="$(jq 'length' <<<"$pr_files_json")"
+          if [ "$fetched_files_count" -lt "$pr_changed_files" ]; then
+            skip "PR #${pr_number} reports ${pr_changed_files} changed files but only ${fetched_files_count} were returned; cannot verify workflow files are untouched; leaving for manual merge."
+          fi
+          workflow_files="$(
             jq -r '
+              [
+                .[]
+                | (.filename // ""), (.previous_filename // "")
+                | select(startswith(".github/workflows/"))
+              ]
+              | unique
+              | join(", ")
+            ' <<<"$pr_files_json"
+          )"
+          if [ -n "$workflow_files" ]; then
+            skip "PR #${pr_number} modifies workflow file(s) (${workflow_files}), which require manual merge because the auto-merge App intentionally omits workflows permission; skipping."
+          fi
+
+          # Require an explicit approving review from a human maintainer on the exact `head.sha`,
+          # and block merge if any reviewer's latest decisive review requests changes.
+          reviews_json="$(gh api --paginate "repos/${REPO}/pulls/${pr_number}/reviews?per_page=100" | jq -s 'add // []')"
+          latest_reviews_json="$(
+            jq '
               [.[] | select(.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED")]
               | group_by(.user.login // "unknown")
-              | map(last)
-              | map(select(.state == "CHANGES_REQUESTED") | (.user.login // "unknown"))
-              | join(", ")
+              | map(max_by(.id))
             ' <<<"$reviews_json"
+          )"
+          changes_requested_by="$(
+            jq -r '
+              map(select(.state == "CHANGES_REQUESTED") | (.user.login // "unknown"))
+              | join(", ")
+            ' <<<"$latest_reviews_json"
           )"
           if [ -n "$changes_requested_by" ]; then
             skip "PR #${pr_number} has changes requested by: ${changes_requested_by}; skipping."
+          fi
+          approved_by="$(
+            jq -r \
+              --arg sha "$pr_head_sha" \
+              '
+                map(
+                  select(
+                    .state == "APPROVED"
+                    and .commit_id == $sha
+                    and (.user.type // "") == "User"
+                    and ((.author_association // "") as $assoc | (["OWNER", "MEMBER", "COLLABORATOR"] | index($assoc)) != null)
+                  )
+                  | (.user.login // "unknown")
+                )
+                | join(", ")
+              ' <<<"$latest_reviews_json"
+          )"
+          if [ -z "$approved_by" ]; then
+            skip "PR #${pr_number} has no approving maintainer review for ${pr_head_sha}; waiting for review."
+          fi
+
+          # Verify no applicable `pull_request` workflow run is still unfinished (or failed on
+          # its latest run) on this exact commit. This closes the gap between change-detection
+          # jobs (`Detect Swift changes`, `changes`) finishing and downstream jobs (`Analyze
+          # (swift)`, `ios`, `android`) being created.
+          workflow_runs_json="$(
+            gh api --paginate "repos/${REPO}/actions/runs?head_sha=${pr_head_sha}&event=pull_request&per_page=100" \
+              | jq -s '[.[].workflow_runs[]]'
+          )"
+          unfinished_workflow_runs="$(
+            jq -r \
+              --arg current_run_id "${CURRENT_RUN_ID:-}" \
+              '
+                [
+                  "Stitch auto-merge",
+                  "PR preview (Dokploy)",
+                  "Dependabot auto-merge"
+                ] as $ignored
+                | map(
+                    select(
+                      (.id | tostring) != $current_run_id
+                      and ((.name as $n | $ignored | index($n)) == null)
+                      and (.status != "completed")
+                    )
+                    | "\(.name // "unknown") (#\(.id)): \(.status // "unknown")"
+                  )
+                | join(", ")
+              ' <<<"$workflow_runs_json"
+          )"
+          if [ -n "$unfinished_workflow_runs" ]; then
+            skip "PR #${pr_number} has unfinished workflow run(s) on ${pr_head_sha}: ${unfinished_workflow_runs}; waiting."
+          fi
+          failed_workflow_runs="$(
+            jq -r \
+              --arg current_run_id "${CURRENT_RUN_ID:-}" \
+              '
+                [
+                  "Stitch auto-merge",
+                  "PR preview (Dokploy)",
+                  "Dependabot auto-merge"
+                ] as $ignored
+                | map(
+                    select(
+                      (.id | tostring) != $current_run_id
+                      and ((.name as $n | $ignored | index($n)) == null)
+                    )
+                  )
+                | group_by(.workflow_id // .name)
+                | map(max_by(.id))
+                | map(
+                    select(.conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral")
+                    | "\(.name // "unknown") (#\(.id)): \(.conclusion // "none")"
+                  )
+                | join(", ")
+              ' <<<"$workflow_runs_json"
+          )"
+          if [ -n "$failed_workflow_runs" ]; then
+            skip "PR #${pr_number} has non-passing workflow run(s) on ${pr_head_sha}: ${failed_workflow_runs}; waiting."
           fi
 
           # Verify full CI on the exact `head.sha` (latest check run per check name).
