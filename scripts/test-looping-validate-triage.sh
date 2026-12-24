@@ -220,7 +220,126 @@ run_patch_case "reject-mixed-allowed-and-disallowed" 1 "outside allowed applicat
   "$(make_modify_patch "frontend/src/lib/example.ts" "export const x = 1;" "export const x = 2;")
 $(make_modify_patch "Directory.Build.props" "<Project />" "<Project><PropertyGroup /></Project>")"
 
+# --- Cases that MUST fail (symlinks, submodules, and binary payloads inside allowed trees) ---
+
+run_patch_case "reject-new-symlink-mode" 1 "disallowed file mode '120000'" \
+  "diff --git a/frontend/src/poc-symlink-escape b/frontend/src/poc-symlink-escape
+new file mode 120000
+--- /dev/null
++++ b/frontend/src/poc-symlink-escape
+@@ -0,0 +1 @@
++../../.github/workflows/ci.yml"
+
+run_patch_case "reject-mode-change-to-symlink" 1 "disallowed file mode '120000'" \
+  "diff --git a/frontend/src/lib/example.ts b/frontend/src/lib/example.ts
+old mode 100644
+new mode 120000
+--- a/frontend/src/lib/example.ts
++++ b/frontend/src/lib/example.ts
+@@ -1 +1 @@
+-export const x = 1;
++../../../.github/workflows/ci.yml"
+
+run_patch_case "reject-new-submodule-mode" 1 "disallowed file mode '160000'" \
+  "diff --git a/frontend/src/submod b/frontend/src/submod
+new file mode 160000
+--- /dev/null
++++ b/frontend/src/submod
+@@ -0,0 +1 @@
++Subproject commit 0123456789abcdef0123456789abcdef01234567"
+
+run_patch_case "reject-deleted-symlink-mode" 1 "disallowed file mode '120000'" \
+  "diff --git a/frontend/src/lib/example.ts b/frontend/src/lib/example.ts
+deleted file mode 120000
+--- a/frontend/src/lib/example.ts
++++ /dev/null
+@@ -1 +0,0 @@
+-export const x = 1;"
+
+run_patch_case "reject-index-symlink-mode" 1 "disallowed file mode '120000'" \
+  "diff --git a/frontend/src/lib/example.ts b/frontend/src/lib/example.ts
+index 1111111..2222222 120000
+--- a/frontend/src/lib/example.ts
++++ b/frontend/src/lib/example.ts
+@@ -1 +1 @@
+-export const x = 1;
++../../../.github/workflows/ci.yml"
+
+run_patch_case "reject-git-binary-patch" 1 "binary diff payload" \
+  'diff --git a/frontend/static/icon.bin b/frontend/static/icon.bin
+new file mode 100644
+index 0000000..1111111
+GIT binary patch
+literal 4
+LcmZQzU|<0R002M$
+
+literal 0
+HcmV?d00001'
+
+run_patch_case "reject-binary-files-differ" 1 "binary diff payload" \
+  'diff --git a/frontend/static/icon.bin b/frontend/static/icon.bin
+new file mode 100644
+index 0000000..1111111
+Binary files /dev/null and b/frontend/static/icon.bin differ'
+
+run_patch_case "reject-index-without-object-ids" 1 "malformed index header" \
+  "diff --git a/frontend/src/lib/example.ts b/frontend/src/lib/example.ts
+index .. 120000
+--- a/frontend/src/lib/example.ts
++++ b/frontend/src/lib/example.ts
+@@ -1 +1 @@
+-export const x = 1;
++../../../.github/workflows/ci.yml"
+
+run_patch_case "reject-legacy-rename-from-disallowed-path" 1 "outside allowed applicat" \
+  "diff --git a/frontend/src/escape b/frontend/src/escape
+similarity index 100%
+rename old AGENTS.md
+rename new frontend/src/escape"
+
+run_patch_case "reject-files-differ" 1 "binary diff payload" \
+  "diff --git a/frontend/static/icon.bin b/frontend/static/icon.bin
+new file mode 100644
+Files /dev/null and b/frontend/static/icon.bin differ"
+
+# A shell variable cannot hold a NUL, so this case writes its patch straight to the file.
+nul_dir="$tmp_dir/case-reject-nul-bytes"
+mkdir -p "$nul_dir"
+write_triage_json "$nul_dir"
+printf 'diff --git a/frontend/src/bin b/frontend/src/bin\nnew file mode 100755\n--- /dev/null\n+++ b/frontend/src/bin\n@@ -0,0 +1 @@\n+ELF\0\n' > "$nul_dir/fix.patch"
+if nul_output="$(cd "$repo_dir" && bash "$VALIDATOR" --check-apply "$nul_dir" "$REPORT_ID" 2>&1)" \
+  || [[ "$nul_output" != *"contains NUL bytes"* ]]; then
+  echo "FAIL [reject-nul-bytes]: expected a NUL byte rejection" >&2
+  echo "$nul_output" >&2
+  failed=$((failed + 1))
+else
+  passed=$((passed + 1))
+fi
+
 # --- Cases that MUST pass (allowed application source & test trees) ---
+
+run_patch_case "allow-new-executable-file-100755" 0 "looping triage artifact validation passed" \
+  'diff --git a/sidecars/spotiflac/run.py b/sidecars/spotiflac/run.py
+new file mode 100755
+--- /dev/null
++++ b/sidecars/spotiflac/run.py
+@@ -0,0 +1 @@
++#!/usr/bin/env python3'
+
+run_patch_case "allow-hunk-text-mentioning-disallowed-headers" 0 "looping triage artifact validation passed" \
+  "diff --git a/frontend/static/robots.txt b/frontend/static/robots.txt
+--- a/frontend/static/robots.txt
++++ b/frontend/static/robots.txt
+@@ -1 +1,8 @@
+-User-agent: *
++User-agent: *
++new file mode 120000
++new file mode 160000
++old mode 100644
++new mode 120000
++index 1111111..2222222 120000
++GIT binary patch
++Binary files /dev/null and b/frontend/static/icon.bin differ"
 
 run_patch_case "allow-frontend-src" 0 "looping triage artifact validation passed" \
   "$(make_modify_patch "frontend/src/lib/example.ts" "export const x = 1;" "export const x = 2;")"
