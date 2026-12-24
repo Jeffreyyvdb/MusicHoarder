@@ -157,6 +157,7 @@ import {
   isLocalFile,
   isSpotifyLiked,
   likeSong,
+  awaitsReview,
   mapEnrichmentStatus,
   resetFolderCovers,
   resetGrantors,
@@ -236,6 +237,7 @@ export {
   knownErrorMessage,
   likeSong,
   loginWithPasskey,
+  awaitsReview,
   mapEnrichmentStatus,
   markChatRead,
   nextStreamBackoff,
@@ -2389,21 +2391,28 @@ export interface SongReport {
   /** When the report took the song out of the library; null when it only recorded it. */
   removedAtUtc: string | null;
   createdAtUtc: string;
+  /** The wishlist item that fetches the track again, when the report asked for that. */
+  replacementItemId: number | null;
 }
 
 /**
- * Report a downloaded track as wrong. With `remove` (the default) it also leaves the library: its
- * downloaded file and library copy are deleted and its wishlist item is parked as a failure. A file
- * from your own music folder cannot be removed this way (409) — MusicHoarder never deletes there.
+ * Report a downloaded track as wrong. With `remove` (the default) it also leaves your library and its
+ * wishlist item is parked as a failure; with `replace` the track is then requested again from another
+ * source. Only an admin's removal deletes files, and never one from their own music folder (409).
  */
 export async function reportSong(
   songId: number,
-  body: { reason: SongReportReason; note?: string | null; remove?: boolean }
+  body: { reason: SongReportReason; note?: string | null; remove?: boolean; replace?: boolean }
 ): Promise<SongReport> {
   return requestJson<SongReport>(`/api/songs/${songId}/report`, {
     method: 'POST',
     body: JSON.stringify(body)
   });
+}
+
+/** Take a song out of your library. The stored file stays. */
+export async function removeSongFromLibrary(songId: number): Promise<void> {
+  return requestVoid(`/songs/${songId}`, { method: 'DELETE' });
 }
 
 export async function listSongReports(): Promise<SongReport[]> {
@@ -3675,11 +3684,12 @@ export async function removeYouTubeCookies(): Promise<YouTubeCookieStatus> {
 /** Enrichment-review queue filter: songs still needing a human, or already matched. */
 export type ReviewQueueFilter = 'needsreview' | 'matched';
 
-/** Fetch songs for the Provenance & review queue by enrichment status. */
+/** Fetch the caller's own songs for the review queue. The route adds songs shared with them unfiltered. */
 export async function fetchReviewQueue(filter: ReviewQueueFilter): Promise<ReviewQueueSong[]> {
   const result = await requestJson<SongsResponse>(`/songs?enrichmentStatus=${filter}`);
   const originals = result.originalTags ?? {};
-  return (result.songs ?? []).map((song) => {
+  const own = (result.songs ?? []).filter((song) => !song.sharedByUserId);
+  return own.map((song) => {
     const tags = originals[song.id];
     return tags
       ? {

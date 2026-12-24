@@ -16,6 +16,9 @@ namespace MusicHoarder.Api.Tests.Endpoints;
 /// </summary>
 public class ResetEnrichmentEndpointTests
 {
+    private static readonly Microsoft.Extensions.Options.IOptions<MusicHoarder.Api.Options.MusicEnricherOptions> FolderMode =
+        Microsoft.Extensions.Options.Options.Create(new MusicHoarder.Api.Options.MusicEnricherOptions { SourceDirectory = "/source", DestinationDirectory = "/dest" });
+
     [Fact]
     public async Task ResetSong_clears_provider_attempts_and_enqueues()
     {
@@ -38,7 +41,7 @@ public class ResetEnrichmentEndpointTests
         var (channel, _, _) = NewChannel();
         await using (var db = CreateDb(dbName))
         {
-            var result = await SongsEndpoints.ResetSongEnrichment(songId, db, channel);
+            var result = await SongsEndpoints.ResetSongEnrichment(songId, db, channel, FolderMode);
             Assert.IsNotType<Microsoft.AspNetCore.Http.HttpResults.NotFound>(result);
         }
 
@@ -74,7 +77,7 @@ public class ResetEnrichmentEndpointTests
 
         var (channel, _, _) = NewChannel();
         await using (var db = CreateDb(dbName))
-            await SongsEndpoints.ResetSongEnrichment(songId, db, channel);
+            await SongsEndpoints.ResetSongEnrichment(songId, db, channel, FolderMode);
 
         await using (var verify = CreateDb(dbName))
         {

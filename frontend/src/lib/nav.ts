@@ -482,8 +482,8 @@ export const NAV_GROUPS: NavGroup[] = [
 /**
  * The groups an account may see. A member reuses the admin's Listen routes and components
  * unchanged — the data layer no longer branches, because the ordinary endpoints already scope
- * to what was shared with them — but none of the curation machinery: Inbox, Add, and Manage are
- * administration, not listening.
+ * to their own rows and what was shared with them — and reviews the uncertain matches of their own
+ * songs. The rest of the Inbox, Add and Manage are administration, not listening.
  *
  * One filter here narrows the sidebar, the tab bar, the hubs and the command palette together, and {@link allowedPathPrefixesFor} derives the route guard from the
  * same data, so the two can no longer disagree.
@@ -496,12 +496,12 @@ function accountGroupsFor(user: NavAudience): NavGroup[] {
   // The demo keeps the full nav on purpose: it exists to show the whole product, pipeline
   // included, and it is already write-blocked server-side by DemoReadOnlyMiddleware. Narrowing it
   // to Listen would quietly turn the public demo into a music player. It loses only the pages in
-  // DEMO_HIDDEN_ITEMS, whose data is not the demo's own. A member is narrowed to listening and
-  // chatting.
+  // DEMO_HIDDEN_ITEMS, whose data is not the demo's own. A member is narrowed to listening,
+  // chatting and reviewing their own songs.
   if (isAdmin(user)) return NAV_GROUPS;
   if (isDemo(user)) return DEMO_GROUPS;
   if (canRequestMusic(user)) return REQUESTER_GROUPS;
-  return NAV_GROUPS.filter((g) => g.id === 'listen' || g.id === 'chats');
+  return MEMBER_GROUPS;
 }
 
 /**
@@ -564,12 +564,24 @@ function platformHiddenItems(): ReadonlySet<string> {
  */
 export const REQUESTER_HIDDEN_ITEMS: ReadonlySet<string> = new Set(['spotify']);
 
-/** A member holding DownloadMusic: Listen, Chats and a trimmed Add. A constant, so it is referentially stable. */
-const REQUESTER_GROUPS: NavGroup[] = NAV_GROUPS.filter(
-  (g) => g.id === 'listen' || g.id === 'chats' || g.id === 'add'
+/**
+ * What every member has: Listen, Chats and the one Inbox queue about their own songs. The other queues
+ * read or change the files. A constant, so it is referentially stable.
+ */
+const MEMBER_GROUPS: NavGroup[] = NAV_GROUPS.filter((g) =>
+  ['listen', 'chats', 'inbox'].includes(g.id)
 ).map((g) =>
-  g.id === 'add' ? { ...g, items: g.items.filter((i) => !REQUESTER_HIDDEN_ITEMS.has(i.id)) } : g
+  g.id === 'inbox' ? { ...g, items: g.items.filter((item) => item.id === 'review') } : g
 );
+
+/** A member holding DownloadMusic: the same, and a trimmed Add. */
+const REQUESTER_GROUPS: NavGroup[] = [
+  ...MEMBER_GROUPS,
+  ...NAV_GROUPS.filter((g) => g.id === 'add').map((g) => ({
+    ...g,
+    items: g.items.filter((item) => !REQUESTER_HIDDEN_ITEMS.has(item.id))
+  }))
+];
 
 /** Whoever the nav is being built for. Structural, so tests can pass a bare object. */
 export type NavAudience = Pick<SessionUser, 'role' | 'isAdmin' | 'capabilities'> | null | undefined;
@@ -927,7 +939,8 @@ export function backFor(url: ReadonlyURL, user: NavAudience): NavBack | null {
   if (path === '/listening') return homeBack;
 
   // A page of a group this account does not have (e.g. a member's /settings) hangs off Home.
-  if (!navGroupsFor(user).some((g) => g.id === match.group.id)) return homeBack;
+  const group = navGroupsFor(user).find((g) => g.id === match.group.id);
+  if (!group) return homeBack;
 
   // Pushed details go back to their list rather than straight to a hub/Home.
   if (
@@ -938,7 +951,10 @@ export function backFor(url: ReadonlyURL, user: NavAudience): NavBack | null {
     return to(match.item);
   }
   if (match.group.id === 'inbox') {
-    return isInboxHub(url) ? homeBack : { label: match.group.label, href: match.group.hub };
+    // An account with one queue has no list of queues to go back to.
+    return isInboxHub(url) || group.items.length === 1
+      ? homeBack
+      : { label: group.label, href: group.hub };
   }
   if (match.item && path === '/discover' && param(url, 'playlist')) return to(match.item);
   if (path === '/add' || path === '/manage') return homeBack;

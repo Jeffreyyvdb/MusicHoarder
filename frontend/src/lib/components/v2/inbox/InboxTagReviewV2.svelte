@@ -10,6 +10,8 @@
     CheckCheck,
     SkipForward
   } from '@lucide/svelte';
+  import { page } from '$app/state';
+  import { canEditLibrary, isAdmin } from '#lib/auth/capabilities.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { QueueFocus } from '#lib/hooks/queue-focus.svelte.ts';
   import type { ApiSong, EnrichmentDetail, ReviewQueueSong } from '#lib/api-client.ts';
@@ -81,6 +83,11 @@
   // the keyboard triage.
   const isMobile = new IsMobile();
   const compact = $derived(isMobile.current);
+
+  // A member has no files to look at, and a rejected song would stay waiting for somebody to retag its
+  // file. For them "none of these" ends the review: the song keeps the names it has.
+  const isMember = $derived(canEditLibrary(page.data.user) && !isAdmin(page.data.user));
+  const rejectLabel = $derived(isMember ? 'Keep as is' : 'Reject');
 
   type Decision = 'accept' | 'reject' | 'skip';
 
@@ -430,15 +437,18 @@
     try {
       actionLoading = true;
       error = null;
-      await submitManualReview(track.id, { decision: 'reject' });
+      await submitManualReview(track.id, { decision: isMember ? 'approve' : 'reject' });
       decisions = { ...decisions, [track.id]: 'reject' };
       advanceAfter(track.id, true);
       tracks = tracks.filter((t) => t.id !== track.id);
       void songsStore.loadSongs({ silent: true });
       const title = track.title || track.fileName;
-      toast.success(`Rejected “${title}”`, {
+      toast.success(isMember ? `Kept “${title}” as it is` : `Rejected “${title}”`, {
         duration: 10_000,
-        action: { label: 'Undo', onClick: () => void undoReject(track.id, title) }
+        action: {
+          label: 'Undo',
+          onClick: () => void (isMember ? undoAccept(track.id, title) : undoReject(track.id, title))
+        }
       });
     } catch (err) {
       error = err instanceof Error ? err.message : 'Failed to reject track';
@@ -659,7 +669,7 @@
 
 {#snippet detailMore()}
   {#if selectedTrack}
-    <InboxTrackDetailMenu songId={selectedTrack.id} />
+    <InboxTrackDetailMenu songId={selectedTrack.id} showsDossier={!isMember} />
   {/if}
 {/snippet}
 
@@ -767,7 +777,9 @@
                 : ''}
             </p>
           {/if}
-          <p class="mt-1 font-mono break-all">{original.fileName}</p>
+          {#if !isMember}
+            <p class="mt-1 font-mono break-all">{original.fileName}</p>
+          {/if}
         {/snippet}
       </GroupedList.Section>
 
@@ -800,6 +812,7 @@
         destFormat={destFormat(selectedTrack)}
         onset={setField}
         oncopy={copyEmbedded}
+        showsFile={!isMember}
       />
     {/if}
   {/snippet}
@@ -810,13 +823,16 @@
     <InboxDecisionBar label="Review decision">
       <Button
         variant="ghost"
-        class="text-destructive-text hover:text-destructive-text text-body h-11 rounded-full px-4 in-data-tight:px-3"
+        class={cn(
+          'text-body h-11 rounded-full px-4 in-data-tight:px-3',
+          !isMember && 'text-destructive-text hover:text-destructive-text'
+        )}
         onclick={handleReject}
         busy={actionLoading}
         data-queue-focus="reject"
       >
         <X class="hidden size-5 in-data-tight:block" aria-hidden="true" />
-        <span class="in-data-tight:sr-only">Reject</span>
+        <span class="in-data-tight:sr-only">{rejectLabel}</span>
       </Button>
       <Button
         variant="ghost"
@@ -888,9 +904,11 @@
           {#if original.subtitle}<div class="text-muted-foreground text-nav-sm truncate">
               {original.subtitle}
             </div>{/if}
-          <div class="text-muted-foreground-dim text-nav-xs truncate font-mono">
-            {original.fileName}
-          </div>
+          {#if !isMember}
+            <div class="text-muted-foreground-dim text-nav-xs truncate font-mono">
+              {original.fileName}
+            </div>
+          {/if}
           {#if guess.title && guess.title !== original.title}
             <div class="text-muted-foreground mt-1.5 truncate text-xs">
               Best guess: <span class="text-foreground">{guess.title}</span>{guess.subtitle
@@ -901,14 +919,16 @@
         </div>
         <div class="flex w-full flex-wrap items-center gap-2 @min-[36rem]:w-auto">
           <InboxPreviewButton song={reviewSongToPlayerSong(selectedTrack)} />
-          <Button
-            variant="outline"
-            size="sm"
-            class="gap-1.5"
-            onclick={() => void copySongDossierWithToast(selectedTrack.id)}
-          >
-            <Copy class="size-3.5" /> Copy dossier
-          </Button>
+          {#if !isMember}
+            <Button
+              variant="outline"
+              size="sm"
+              class="gap-1.5"
+              onclick={() => void copySongDossierWithToast(selectedTrack.id)}
+            >
+              <Copy class="size-3.5" /> Copy dossier
+            </Button>
+          {/if}
           <Button variant="outline" size="sm" class="gap-1.5" href={`/track/${selectedTrack.id}`}>
             <History class="size-3.5" /> View timeline
           </Button>
@@ -956,6 +976,7 @@
             onset={setField}
             oncopy={copyEmbedded}
             cellClass="bg-muted"
+            showsFile={!isMember}
           />
         </div>
       </ScrollArea>
@@ -1015,7 +1036,7 @@
                     !shortcutPrefs.enabled && 'text-muted-foreground-dim line-through'
                   )}
                 >
-                  <dt>Reject</dt>
+                  <dt>{rejectLabel}</dt>
                   <dd class="font-mono">⇧R</dd>
                 </div>
                 <div class="flex items-center justify-between gap-3">
@@ -1044,12 +1065,12 @@
             onclick={handleReject}
             busy={actionLoading}
             data-queue-focus="reject"
-            class="text-destructive-text hover:text-destructive-text gap-1.5"
+            class={cn('gap-1.5', !isMember && 'text-destructive-text hover:text-destructive-text')}
           >
             {#if actionLoading}<Loader2 class="size-3.5 animate-spin" />{:else}<X
                 class="size-3.5"
               />{/if}
-            Reject
+            {rejectLabel}
           </Button>
           <Button
             variant="outline"

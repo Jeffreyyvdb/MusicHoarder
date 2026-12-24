@@ -58,6 +58,7 @@ export const API_ACTIONS = {
   'POST /songs/:id/video/fetch': 'video-fetch',
   'PATCH /songs/:id/video/offset': 'video-offset-edit',
   'DELETE /songs/:id/video': 'video-delete',
+  'DELETE /songs/:id': 'song-remove',
   'PATCH /songs/:id/metadata': 'song-edit-tags',
   'PUT /songs/:id/cover': 'song-edit-cover',
   'POST /api/songs/:id/report': 'song-report',

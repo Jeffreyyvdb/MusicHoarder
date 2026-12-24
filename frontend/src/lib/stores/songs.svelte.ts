@@ -552,7 +552,10 @@ const enrichmentStatusCounts = $derived.by(() => {
     needsreview: 0,
     failed: 0
   };
-  for (const s of songs) counts[mapEnrichmentStatus(s.enrichmentStatus)] += 1;
+  // Not the rows shared with you: only their owner can review or retry those.
+  for (const s of songs) {
+    if (!s.sharedByUserId) counts[mapEnrichmentStatus(s.enrichmentStatus)] += 1;
+  }
   return counts;
 });
 /** Count of server-liked tracks in `trackListSongs` (recomputes only when `trackListSongs` changes). */

@@ -129,8 +129,8 @@ function load(kind: 'decisions' | 'names', force: boolean): Promise<void> {
 }
 
 /**
- * Fetch the Duplicate tracks and AI flagged figures the badge adds up. Anyone who sees the Inbox
- * calls this (admin and demo; a member has no Inbox). `force` skips the once-a-minute throttle.
+ * Fetch the Duplicate tracks and AI flagged figures the badge adds up. For whoever has those queues
+ * (admin and demo; a member has Tag review only). `force` skips the once-a-minute throttle.
  */
 export function refreshInboxQueueCounts(force = false): Promise<void> {
   return load('decisions', force);

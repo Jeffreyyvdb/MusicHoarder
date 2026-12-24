@@ -266,7 +266,6 @@ describe('what each account may see', () => {
   it('keeps a member out of every administration route', () => {
     for (const path of [
       '/pipeline',
-      '/inbox',
       '/wishlist',
       '/discover',
       '/album-quality',
@@ -283,7 +282,7 @@ describe('what each account may see', () => {
   });
 
   it('treats an unknown or absent account as a member, not an admin', () => {
-    expect(navGroupsFor(null).map((g) => g.id)).toEqual(['listen', 'chats']);
+    expect(navGroupsFor(null).map((g) => g.id)).toEqual(['listen', 'chats', 'inbox']);
     expect(allowed('/pipeline', null)).toBe(false);
   });
 
@@ -292,7 +291,8 @@ describe('what each account may see', () => {
     expect(navGroupsFor({ role: 'Member', isAdmin: true })).toHaveLength(NAV_GROUPS.length);
     expect(navGroupsFor({ role: 'Admin', isAdmin: false }).map((g) => g.id)).toEqual([
       'listen',
-      'chats'
+      'chats',
+      'inbox'
     ]);
   });
 });
@@ -316,13 +316,28 @@ describe('a member who may request music', () => {
       ['home', 'library', 'discover', 'chats']
     ],
     ['demo', demo, ['listen', 'inbox', 'add', 'manage'], ['home', 'library', 'discover']],
-    ['member', member, ['listen', 'chats'], ['home', 'library', 'chats']],
-    ['requester', requester, ['listen', 'chats', 'add'], ['home', 'library', 'discover', 'chats']]
+    ['member', member, ['listen', 'chats', 'inbox'], ['home', 'library', 'chats']],
+    [
+      'requester',
+      requester,
+      ['listen', 'chats', 'inbox', 'add'],
+      ['home', 'library', 'discover', 'chats']
+    ]
   ];
 
   it.each(rows)('%s: groups and tabs', (_name, user, groups, tabs) => {
     expect(navGroupsFor(user).map((g) => g.id)).toEqual(groups);
     expect(tabsFor(user).map((t) => t.id)).toEqual(tabs);
+  });
+
+  it('has one Inbox queue, about their own songs, straight under Home', () => {
+    for (const user of [member, requester]) {
+      const inbox = navGroupsFor(user).find((g) => g.id === 'inbox');
+      expect(inbox?.items.map((i) => i.id)).toEqual(['review']);
+      expect(isPathAllowedFor('/inbox', user)).toBe(true);
+      expect(backFor(url('/inbox?tab=review'), user)?.href).toBe('/overview');
+      expect(backFor(url('/inbox?tab=review&song=4'), user)?.href).toBe('/inbox?tab=review');
+    }
   });
 
   it('gets Discover, Following and Wishlist in Add, never Spotify or Playlist sync', () => {
@@ -334,7 +349,7 @@ describe('a member who may request music', () => {
     for (const path of ['/add', '/discover', '/following', '/wishlist', '/overview', '/chats']) {
       expect(isPathAllowedFor(path, requester), path).toBe(true);
     }
-    for (const path of ['/spotify', '/playlist-sync', '/inbox', '/pipeline', '/manage', '/stats']) {
+    for (const path of ['/spotify', '/playlist-sync', '/pipeline', '/manage', '/stats']) {
       expect(isPathAllowedFor(path, requester), path).toBe(false);
     }
   });

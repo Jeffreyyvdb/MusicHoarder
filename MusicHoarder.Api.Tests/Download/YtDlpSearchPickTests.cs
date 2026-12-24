@@ -24,6 +24,19 @@ public class YtDlpSearchPickTests
     }
 
     [Fact]
+    public void Takes_the_next_upload_when_the_first_was_reported()
+    {
+        var (picked, skipped) = YtDlpSearch.Pick(
+        [
+            new("wrong", "Jack - Intro", "Jack", 167),
+            new("right", "Jack - Intro", "Jack", 168),
+        ], Request("Jack", "Intro", 167_297) with { RejectedSourceIds = new HashSet<string> { "wrong" } });
+
+        Assert.Equal("right", picked?.Id);
+        Assert.Equal(YtDlpRejection.Reported, Assert.Single(skipped).Reason);
+    }
+
+    [Fact]
     public void Takes_the_upload_as_long_as_the_song_over_the_music_video_above_it()
     {
         var (picked, _) = YtDlpSearch.Pick(

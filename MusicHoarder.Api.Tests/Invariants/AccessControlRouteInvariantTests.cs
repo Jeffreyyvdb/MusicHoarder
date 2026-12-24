@@ -109,6 +109,8 @@ public class AccessControlRouteInvariantTests(Xunit.Abstractions.ITestOutputHelp
             "POST /api/scrobbling/queue/retry", "DELETE /api/scrobbling/queue/failed",
             "POST /api/scrobbling/scrobble",
             "POST /api/share/{token}/songs/{id:int}/play", "POST /api/share/{token}/visit",
+            "POST /api/songs/{id:int}/report", "DELETE /songs/{id:int}",
+            "PATCH /songs/{id:int}/manual-review", "POST /songs/{id:int}/reset-enrichment", "POST /songs/bulk-approve",
             "POST /songs/{id:int}/like", "DELETE /songs/{id:int}/like", "POST /songs/{id:int}/played",
         ],
     };

@@ -324,6 +324,11 @@ export type NormalizedEnrichmentStatus =
   | 'failed'
   | 'needsreview';
 
+/** True for a song of your own whose match is uncertain: it plays, and waits in Tag review. */
+export function awaitsReview(song: Pick<ApiSong, 'enrichmentStatus' | 'sharedByUserId'>): boolean {
+  return !song.sharedByUserId && mapEnrichmentStatus(song.enrichmentStatus) === 'needsreview';
+}
+
 export function mapEnrichmentStatus(status?: string | number | null): NormalizedEnrichmentStatus {
   if (typeof status === 'number') {
     switch (status) {

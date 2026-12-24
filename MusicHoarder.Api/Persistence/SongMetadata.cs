@@ -1499,6 +1499,17 @@ public class SongMetadata
     }
 
     /// <summary>
+    /// <see cref="ResetLibraryBuild"/> after somebody decided what a song is. Does nothing for a song built
+    /// in <see cref="StorageMode.Hosted"/>: no file carries its tags there, and the reset would only take
+    /// the song out of the library until the next build.
+    /// </summary>
+    public void ResetLibraryBuildAfterReview(StorageMode storageMode)
+    {
+        if (storageMode != StorageMode.Hosted || !IsBuilt)
+            ResetLibraryBuild();
+    }
+
+    /// <summary>
     /// Re-queues an already-built track so the next build re-copies and re-tags its destination file
     /// in place — WITHOUT touching enrichment. Keeps <see cref="DestinationPath"/> and points
     /// <see cref="PreviousDestinationPath"/> at it: that's the signal the builder's skip-copy fast path

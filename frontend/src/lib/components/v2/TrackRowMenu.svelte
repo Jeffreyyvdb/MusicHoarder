@@ -31,7 +31,7 @@
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { artistOf, titleOf } from '#lib/track-list-view.svelte.ts';
   import { queueSong } from '#lib/queue/queue-actions.ts';
-  import { offersMusicSources } from '#lib/native/ios-limits.ts';
+  import { songFixes } from '#lib/library/song-fixes.ts';
 
   // The one action set for a song wherever it is listed — Tracks rows, album tracklists, the
   // Overview's favourites, an artist's songs — behind a visible ⋯ button and, on the row, a
@@ -42,7 +42,8 @@
   //   2. Add to / Remove from favourites · Add to playlist… · Download (iPhone app) · Go to album ·
   //      Go to artist
   //   3. Song info · Share… · Remove from playlist (playlist page) · Remove download (iPhone app,
-  //      when downloaded/queued/failed) · Report wrong download… (owner, downloaded track)
+  //      when downloaded/queued/failed) · Report wrong download… (a downloaded track of your own) ·
+  //      Remove from library… (a member's own song)
   type Props = {
     song: ApiSong;
     /**
@@ -83,9 +84,7 @@
   // Public links and grants are the library owner's to hand out; neither exists for someone
   // else's rows.
   const canShare = $derived(admin);
-  // Only a download can be reported and removed: a file from the owner's own music folder is never
-  // deleted by MusicHoarder, so the server would refuse it.
-  const canReport = $derived(admin && offersMusicSources() && song.originKind === 'Downloaded');
+  const fixes = $derived(songFixes(user, song));
 
   const title = $derived(titleOf(song));
   const isLiked = $derived(Boolean(songsStore.likedAtOf(song)));
@@ -112,6 +111,11 @@
   let reportOpen = $state(false);
   function openReport() {
     reportOpen = true;
+  }
+
+  let removeSongOpen = $state(false);
+  function openRemoveSong() {
+    removeSongOpen = true;
   }
 
   let removeDownloadOpen = $state(false);
@@ -212,11 +216,19 @@
         destructive: true
       });
     }
-    if (online && canReport) {
+    if (online && fixes.report) {
       about.push({
         label: 'Report wrong download…',
         icon: Flag,
         run: openReport,
+        destructive: true
+      });
+    }
+    if (online && fixes.remove) {
+      about.push({
+        label: 'Remove from library…',
+        icon: Trash2,
+        run: openRemoveSong,
         destructive: true
       });
     }
@@ -271,5 +283,15 @@
 >
   {#snippet children(ReportDownloadSheetView)}
     <ReportDownloadSheetView bind:open={reportOpen} songId={song.id} label={title} />
+  {/snippet}
+</LazyOverlay>
+
+<LazyOverlay
+  active={removeSongOpen}
+  load={() => import('#lib/components/v2/RemoveSongDialog.svelte')}
+  onError={() => (removeSongOpen = false)}
+>
+  {#snippet children(RemoveSongDialogView)}
+    <RemoveSongDialogView bind:open={removeSongOpen} songId={song.id} label={title} />
   {/snippet}
 </LazyOverlay>

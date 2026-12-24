@@ -878,6 +878,39 @@ public sealed class OwnerAwareDownloadTests : IDisposable
     }
 
     [PostgresFact]
+    public async Task Recovery_brings_no_song_back_for_a_request_a_report_took_away_meanwhile()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = Options(StorageMode.Hosted);
+        await using (var db = database.NewContext())
+        {
+            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
+            db.WishlistItems.Add(YouTubeItem(Member, "reported-mid-recovery", "silence.opus"));
+            await db.SaveChangesAsync();
+        }
+        await using (var db = database.NewContext(null, new FailingSavesAfterStoring()))
+            await Assert.ThrowsAsync<DbUpdateException>(() => Processor(options).ProcessRoundAsync(db, [Member], 0, default));
+
+        var requestsRead = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var recoveryDb = database.NewContext(null, new OnReading("WishlistItems", requestsRead));
+        Task<int> recovery;
+        using (await AudioAssetRegistry.ClaimAsync(default))
+        {
+            recovery = Processor(options).RecoverParkedDownloadsAsync(recoveryDb, default);
+            await requestsRead.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            await using var report = database.NewContext();
+            await report.WishlistItems.IgnoreQueryFilters().ExecuteUpdateAsync(u => u
+                .SetProperty(w => w.Status, WishlistItemStatus.Failed)
+                .SetProperty(w => w.DownloadedFilePath, (string?)null));
+        }
+
+        Assert.Equal(0, await recovery);
+        await using var check = database.NewContext();
+        Assert.Equal(WishlistItemStatus.Failed, (await check.WishlistItems.IgnoreQueryFilters().SingleAsync()).Status);
+        Assert.Empty(await check.Songs.IgnoreQueryFilters().ToListAsync());
+    }
+
+    [PostgresFact]
     public async Task A_download_of_bytes_whose_asset_was_purged_and_whose_save_fails_never_publishes_its_file()
     {
         await using var database = await PostgresTestDatabase.CreateAsync();

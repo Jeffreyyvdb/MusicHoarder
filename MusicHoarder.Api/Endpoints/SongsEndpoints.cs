@@ -56,7 +56,7 @@ public static class SongsEndpoints
             .WithTags("Lyrics")
             .RequireAdmin();
         app.MapPost("/enrichment/reset", ResetEnrichmentBatch).WithName("ResetEnrichmentBatch").RequireAdmin();
-        app.MapPost("/songs/{id:int}/reset-enrichment", ResetSongEnrichment).WithName("ResetSongEnrichment").RequireAdmin();
+        app.MapPost("/songs/{id:int}/reset-enrichment", ResetSongEnrichment).WithName("ResetSongEnrichment");
         app.MapPost("/songs/{id:int}/unlock", UnlockSong)
             .WithName("UnlockSong")
             .WithSummary("Clear a song's manual-approval lock so the pipeline can re-enrich it.")
@@ -1026,13 +1026,14 @@ public static class SongsEndpoints
         int id,
         MusicHoarderDbContext db,
         EnrichmentPipelineChannel channel,
+        IOptions<MusicEnricherOptions> options,
         bool restoreOriginalMetadata = true,
         bool force = false)
     {
         // ProviderAttempts must be loaded — see ResetEnrichmentBatch.
         var song = await db.Songs
             .Include(s => s.ProviderAttempts)
-            .FirstOrDefaultAsync(s => s.Id == id);
+            .FirstOrDefaultAsync(s => s.Id == id && s.DeletedAtUtc == null);
         if (song is null)
             return Results.NotFound(new { message = $"Song with id {id} not found." });
 
@@ -1045,7 +1046,7 @@ public static class SongsEndpoints
             });
 
         song.ResetEnrichment(restoreOriginalMetadata, force);
-        song.ResetLibraryBuild();
+        song.ResetLibraryBuildAfterReview(options.Value.StorageMode);
 
         await db.SaveChangesAsync();
 
@@ -1821,7 +1822,10 @@ public static class SongsEndpoints
         return Results.Ok(DuplicateGroupProjection.Build(links, songs));
     }
 
-    internal static async Task<IResult> ManualReviewTrack(int id, ManualReviewRequest request, MusicHoarderDbContext db)
+    private const int MaxReviewTextLength = 512;
+
+    internal static async Task<IResult> ManualReviewTrack(
+        int id, ManualReviewRequest request, MusicHoarderDbContext db, IOptions<MusicEnricherOptions> options)
     {
         var song = await db.Songs.FirstOrDefaultAsync(s => s.Id == id);
         if (song is null)
@@ -1840,6 +1844,8 @@ public static class SongsEndpoints
         var decision = request.Decision?.Trim().ToLowerInvariant();
         if (decision is not ("approve" or "reject"))
             return Results.BadRequest(new { message = "Decision must be 'approve' or 'reject'." });
+        if (new[] { request.Artist, request.AlbumArtist, request.Album, request.Title, request.RejectReason }.Any(v => v?.Length > MaxReviewTextLength))
+            return Results.BadRequest(new { message = $"A name is limited to {MaxReviewTextLength} characters." });
 
         if (decision == "approve")
         {
@@ -1858,7 +1864,7 @@ public static class SongsEndpoints
             song.EnrichmentStatus = EnrichmentStatus.Matched;
             song.EnrichmentError = null;
             song.LockManualApproval();
-            song.ResetLibraryBuild();
+            song.ResetLibraryBuildAfterReview(options.Value.StorageMode);
         }
         else
         {
@@ -2131,7 +2137,8 @@ public static class SongsEndpoints
         return trimmed.Length == 0 ? null : trimmed;
     }
 
-    private static async Task<IResult> BulkApprove(BulkApproveRequest? request, MusicHoarderDbContext db)
+    private static async Task<IResult> BulkApprove(
+        BulkApproveRequest? request, MusicHoarderDbContext db, IOptions<MusicEnricherOptions> options)
     {
         var minConfidence = request?.MinConfidence ?? 0.75;
 
@@ -2160,7 +2167,7 @@ public static class SongsEndpoints
             song.EnrichmentStatus = EnrichmentStatus.Matched;
             song.EnrichmentError = null;
             song.LockManualApproval();
-            song.ResetLibraryBuild();
+            song.ResetLibraryBuildAfterReview(options.Value.StorageMode);
             approvedIds.Add(song.Id);
         }
 

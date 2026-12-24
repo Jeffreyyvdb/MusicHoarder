@@ -31,6 +31,8 @@
      * detail pane, white in light mode) passes `bg-muted` so the cells still read as a group.
      */
     cellClass?: string;
+    /** Off for somebody who may not see where files are on the server. */
+    showsFile?: boolean;
   };
 
   const {
@@ -45,7 +47,8 @@
     onset,
     oncopy,
     inset = !readonly,
-    cellClass
+    cellClass,
+    showsFile = true
   }: Props = $props();
 
   const uid = $props.id();
@@ -102,28 +105,32 @@
   <!-- ── Wide: path cards + the field table ───────────────────────────────────────────── -->
   <div class="hidden @min-[34rem]:block">
     <!-- From → will write to (paths stay monospace — genuinely technical strings). -->
-    <div class="grid grid-cols-[1fr_auto_1fr] items-stretch gap-3">
-      <div class="bg-muted rounded-lg p-4">
-        <div class="text-muted-foreground text-nav-xs font-medium">From</div>
-        <div class="text-muted-foreground text-nav-xs mt-2 font-mono break-all">{fromFolder}/</div>
-        <div class="text-nav mt-0.5 font-mono font-semibold break-all">{fileName}</div>
-        <div class="text-muted-foreground text-nav-xs mt-2">{fromMeta}</div>
-      </div>
-      <div class="text-muted-foreground flex items-center justify-center">
-        <ArrowRight class="size-5" aria-hidden="true" />
-      </div>
-      <div class="border-primary bg-primary/10 rounded-lg border p-4">
-        <div class="text-primary text-nav-xs font-medium">Will write to</div>
-        <div class="text-muted-foreground text-nav-xs mt-2 font-mono break-all">{destDir}</div>
-        <div class="text-primary text-nav mt-0.5 font-mono font-semibold break-all">
-          {destFile}
+    {#if showsFile}
+      <div class="grid grid-cols-[1fr_auto_1fr] items-stretch gap-3">
+        <div class="bg-muted rounded-lg p-4">
+          <div class="text-muted-foreground text-nav-xs font-medium">From</div>
+          <div class="text-muted-foreground text-nav-xs mt-2 font-mono break-all">
+            {fromFolder}/
+          </div>
+          <div class="text-nav mt-0.5 font-mono font-semibold break-all">{fileName}</div>
+          <div class="text-muted-foreground text-nav-xs mt-2">{fromMeta}</div>
         </div>
-        <div class="text-muted-foreground text-nav-xs mt-2">{destFormat}</div>
+        <div class="text-muted-foreground flex items-center justify-center">
+          <ArrowRight class="size-5" aria-hidden="true" />
+        </div>
+        <div class="border-primary bg-primary/10 rounded-lg border p-4">
+          <div class="text-primary text-nav-xs font-medium">Will write to</div>
+          <div class="text-muted-foreground text-nav-xs mt-2 font-mono break-all">{destDir}</div>
+          <div class="text-primary text-nav mt-0.5 font-mono font-semibold break-all">
+            {destFile}
+          </div>
+          <div class="text-muted-foreground text-nav-xs mt-2">{destFormat}</div>
+        </div>
       </div>
-    </div>
+    {/if}
 
     <!-- FIELD / EMBEDDED / FINAL / SOURCE. -->
-    <div class="border-border mt-4 overflow-hidden rounded-lg border">
+    <div class={cn('border-border overflow-hidden rounded-lg border', showsFile && 'mt-4')}>
       <!-- Fixed columns: sized by content, they reflowed when a candidate's values and sources
            arrived, sliding the edit fields sideways under the pointer. -->
       <Table.Root class="table-fixed">
@@ -305,9 +312,11 @@
       {/each}
     </GroupedList.Section>
 
-    <GroupedList.Section class={cn(!inset && 'mx-0')} contentClass={cellClass} header="File">
-      {@render pathRow('From', `${fromFolder}/`, fileName, fromMeta)}
-      {@render pathRow(readonly ? 'Writes to' : 'Will write to', destDir, destFile, destFormat)}
-    </GroupedList.Section>
+    {#if showsFile}
+      <GroupedList.Section class={cn(!inset && 'mx-0')} contentClass={cellClass} header="File">
+        {@render pathRow('From', `${fromFolder}/`, fileName, fromMeta)}
+        {@render pathRow(readonly ? 'Writes to' : 'Will write to', destDir, destFile, destFormat)}
+      </GroupedList.Section>
+    {/if}
   </div>
 </div>

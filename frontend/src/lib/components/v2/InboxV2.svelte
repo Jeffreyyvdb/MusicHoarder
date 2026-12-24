@@ -42,8 +42,8 @@
   // A bare /inbox opens the list of queues (the hub) on every screen size, like /add and /manage:
   // the desktop sidebar links only to /inbox, so the hub is how a desktop reaches the other
   // queues. Every link into a queue carries ?tab=, and a bare /inbox?song= deep link still means
-  // Tag review.
-  const showHub = $derived(isInboxHub(page.url));
+  // Tag review. An account with one queue goes straight to it.
+  const showHub = $derived(isInboxHub(page.url) && shown.length > 1);
 
   $effect(() => {
     void tab;

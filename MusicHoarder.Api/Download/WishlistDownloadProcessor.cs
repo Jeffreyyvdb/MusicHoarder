@@ -118,6 +118,9 @@ public class WishlistDownloadProcessor(
         var cachedOwned = await db.SpotifyTrackLibraryMatches
             .IgnoreQueryFilters()
             .Where(m => m.OwnerUserId == ownerId && trackIds.Contains(m.SpotifyTrackId) && m.MatchStatus == inLibrary)
+            // A song removed since the cache was written is not owned any more.
+            .Where(m => m.MatchedSongId == null
+                || !db.Songs.IgnoreQueryFilters().Any(s => s.Id == m.MatchedSongId && s.DeletedAtUtc != null))
             .ToDictionaryAsync(m => m.SpotifyTrackId, m => m.MatchedSongId, ct);
         var foundOwned = await OwnedWishlistTracks.FindAsync(
             db, ownerId, [.. batch.Where(w => w.SpotifyTrackId is not { } sid || !cachedOwned.ContainsKey(sid))], ct);
@@ -216,6 +219,7 @@ public class WishlistDownloadProcessor(
         var resultsLock = new Lock();
         if (toDownload.Count > 0)
         {
+            var reported = await ReportedSources.FindAsync(db, ownerId, toDownload, replacementsOnly: !hosted, ct);
             if (hosted)
                 Directory.CreateDirectory(destinationDir);
             await Parallel.ForEachAsync(
@@ -223,7 +227,8 @@ public class WishlistDownloadProcessor(
                 new ParallelOptions { MaxDegreeOfParallelism = opts.DownloadConcurrency, CancellationToken = ct },
                 async (item, token) =>
                 {
-                    var req = new DownloadRequest(item.Artist, item.Title, item.Album, item.Isrc, item.DurationMs, destinationDir, item.SpotifyTrackId, item.SourceUrl, IsLibraryOwner: forLibraryOwner);
+                    var req = new DownloadRequest(item.Artist, item.Title, item.Album, item.Isrc, item.DurationMs, destinationDir, item.SpotifyTrackId, item.SourceUrl, IsLibraryOwner: forLibraryOwner,
+                        RejectedSourceIds: reported.GetValueOrDefault(item.Id)?.SourceIds);
                     // Provider chain: fall through to the next provider on NotFound, and also when the
                     // provider itself could not be reached (down / mid-redeploy) — remembering the
                     // first such provider so the item can be offered to it again later. A transient
@@ -233,14 +238,65 @@ public class WishlistDownloadProcessor(
                     // try that provider first.
                     var orderedProviders = OrderProvidersForItem(providers, item.PreferredDownloadProvider);
                     var result = DownloadResult.Missing("no download provider configured");
+                    if (reported.GetValueOrDefault(item.Id) is { Providers.Count: > 0 } wrong)
+                    {
+                        // A source picked by hand is asked again all the same.
+                        orderedProviders = [.. orderedProviders.Where(p => !wrong.Providers.Contains(p.Name)
+                            || string.Equals(p.Name, item.PreferredDownloadProvider?.Trim(), StringComparison.OrdinalIgnoreCase))];
+                        result = DownloadResult.Missing("No other source has this track.");
+                    }
                     var providerName = orderedProviders.Count > 0 ? orderedProviders[0].Name : "";
                     string? unavailableProvider = null;
                     string? unavailableError = null;
                     var attempts = new List<WishlistProviderAttempt>(orderedProviders.Count);
+                    AudioFileFacts? staged = null;
                     foreach (var candidate in orderedProviders)
                     {
                         providerName = candidate.Name;
                         result = await candidate.DownloadAsync(req, token);
+                        if (result is { Success: true, FilePath: { } path })
+                        {
+                            // Refresh mtime right away so recovery's age cutoff measures when this file
+                            // arrived in staging, even if a provider kept an old upstream timestamp and
+                            // tag stamping below fails.
+                            DownloadPublication.TouchNow(path);
+                            // Stamp the authoritative Spotify identity onto the file so the scanner reads it as
+                            // the source identity (instead of the downloader's native YouTube tags). Disk-only,
+                            // so it stays inside the DB-free parallel section. Tolerant: a stamp failure leaves
+                            // the download intact and just falls back to whatever tags the file carries.
+                            // ResolveAlbum: an item that reached the downloader without an album (a pasted
+                            // YouTube video) is filed as a single named after the track — a blank ALBUM tag
+                            // is what routes a build into a shared "Unknown Album" folder.
+                            DownloadTagWriter.Stamp(
+                                path, item.Artist, item.Title,
+                                DownloadTagWriter.ResolveAlbum(item.Album, item.Title), result.Isrc ?? item.Isrc, logger);
+                            // Give the file the artwork of the identity it was requested for (Spotify album
+                            // image / YouTube thumbnail). yt-dlp embeds nothing, and the build's cover pass
+                            // searches the external providers by album — which finds nothing for a one-off
+                            // single. Network + disk only, and never fails the download.
+                            await artworkEmbedder.EmbedAsync(path, item.AlbumArt, item.OwnerUserId, token);
+                            // Hosted storage: hash the finished file here, in parallel; storing it needs the database.
+                            if (hosted)
+                            {
+                                try
+                                {
+                                    staged = await assetRegistry.ReadAsync(path, token);
+                                }
+                                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                                {
+                                    logger.LogWarning(ex, "Could not hash hosted download {Path}", Logging.LogSanitizer.ForLog(path));
+                                    // The item is retried with a fresh download; this copy would never be read.
+                                    TryDelete(path);
+                                }
+                            }
+                            // The reported file again, under another id: the next source may have a different one.
+                            if (staged is not null && reported.GetValueOrDefault(item.Id)?.Files.Contains(staged.Sha256) == true)
+                            {
+                                TryDelete(staged.Path);
+                                staged = null;
+                                result = DownloadResult.Missing("The source delivered the reported file again.");
+                            }
+                        }
                         var attemptStatus = result.Success ? "Succeeded"
                             : result.Unavailable ? "Unavailable"
                             : result.NotFound ? "NotFound"
@@ -257,28 +313,6 @@ public class WishlistDownloadProcessor(
                         if (!result.FallsThrough)
                             break;
                     }
-                    // Stamp the authoritative Spotify identity onto the file so the scanner reads it as
-                    // the source identity (instead of the downloader's native YouTube tags). Disk-only,
-                    // so it stays inside the DB-free parallel section. Tolerant: a stamp failure leaves
-                    // the download intact and just falls back to whatever tags the file carries.
-                    if (result.Success && result.FilePath is not null)
-                    {
-                        // Refresh mtime right away so recovery's age cutoff measures when this file
-                        // arrived in staging, even if a provider kept an old upstream timestamp and
-                        // tag stamping below fails.
-                        DownloadPublication.TouchNow(result.FilePath);
-                        // ResolveAlbum: an item that reached the downloader without an album (a pasted
-                        // YouTube video) is filed as a single named after the track — a blank ALBUM tag
-                        // is what routes a build into a shared "Unknown Album" folder.
-                        DownloadTagWriter.Stamp(
-                            result.FilePath, item.Artist, item.Title,
-                            DownloadTagWriter.ResolveAlbum(item.Album, item.Title), result.Isrc ?? item.Isrc, logger);
-                        // Give the file the artwork of the identity it was requested for (Spotify album
-                        // image / YouTube thumbnail). yt-dlp embeds nothing, and the build's cover pass
-                        // searches the external providers by album — which finds nothing for a one-off
-                        // single. Network + disk only, and never fails the download.
-                        await artworkEmbedder.EmbedAsync(result.FilePath, item.AlbumArt, item.OwnerUserId, token);
-                    }
                     // Companion music video: a second yt-dlp fetch, pinned to the exact video the audio
                     // came from when the audio provider knows it (SourceId), else the item's pasted
                     // YouTube URL, else a search. The pin is provenance (not explicit), so an
@@ -294,21 +328,6 @@ public class WishlistDownloadProcessor(
                                 result.SourceId ?? item.SourceUrl, PinIsExplicit: false,
                                 item.Artist, item.Title, item.DurationMs),
                             token);
-                    // Hosted storage: hash the finished file here, in parallel; storing it needs the database.
-                    AudioFileFacts? staged = null;
-                    if (hosted && result.Success && result.FilePath is not null)
-                    {
-                        try
-                        {
-                            staged = await assetRegistry.ReadAsync(result.FilePath, token);
-                        }
-                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                        {
-                            logger.LogWarning(ex, "Could not hash hosted download {Path}", Logging.LogSanitizer.ForLog(result.FilePath));
-                            // The item is retried with a fresh download; this copy would never be read.
-                            TryDelete(result.FilePath);
-                        }
-                    }
                     // Anyone else's song row is built from these tags, read while the file is still in
                     // staging: once stored it is only parked under a hidden name until the item is saved.
                     SongMetadata? read = null;
@@ -761,9 +780,10 @@ public class WishlistDownloadProcessor(
     {
         var finalizedCount = 0;
         var intentGiven = new HashSet<SongMetadata>(ReferenceEqualityComparer.Instance);
+        var stillFetching = await StillFetchingAsync(db, memberToFinalize.Select(m => m.Item));
         foreach (var (item, filePath, read) in memberToFinalize)
         {
-            if (failedPaths.Contains(filePath))
+            if (failedPaths.Contains(filePath) || stillFetching.GetValueOrDefault(item.Id) != filePath)
                 continue;
             if (!fileExists(filePath))
             {
@@ -791,6 +811,20 @@ public class WishlistDownloadProcessor(
         }
 
         return finalizedCount;
+    }
+
+    /// <summary>
+    /// The path each request still being fetched is saved with. Read it under the asset claim: a report can
+    /// have taken a request back since its path was saved, and its song must not come back then.
+    /// </summary>
+    private static Task<Dictionary<int, string?>> StillFetchingAsync(MusicHoarderDbContext db, IEnumerable<WishlistItem> items)
+    {
+        var ids = items.Select(i => i.Id).ToList();
+        return db.WishlistItems
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(w => ids.Contains(w.Id) && w.Status == WishlistItemStatus.Downloading)
+            .ToDictionaryAsync(w => w.Id, w => w.DownloadedFilePath, CancellationToken.None);
     }
 
     private void ApplyDownloadedItem(
@@ -1199,8 +1233,12 @@ public class WishlistDownloadProcessor(
         var finalized = 0;
 
         var intentGiven = new HashSet<SongMetadata>(ReferenceEqualityComparer.Instance);
-        foreach (var (ownerId, path, items, exists, read) in preparedGroups)
+        var stillFetching = await StillFetchingAsync(db, awaitingFinalization);
+        foreach (var (ownerId, path, claimed, exists, read) in preparedGroups)
         {
+            var items = claimed.Where(w => stillFetching.GetValueOrDefault(w.Id) == path).ToList();
+            if (items.Count == 0)
+                continue;
             if (!exists)
             {
                 foreach (var item in items)

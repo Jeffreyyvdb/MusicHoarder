@@ -42,6 +42,9 @@ public static class MemberRequests
         if (string.Equals(status, nameof(WishlistItemStatus.NotFound), StringComparison.OrdinalIgnoreCase))
             return NothingFound;
 
+        if (lastError == Library.SongReportService.WishlistReportedError)
+            return lastError;
+
         if (!string.IsNullOrWhiteSpace(lastError))
         {
             var raw = lastError;

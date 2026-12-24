@@ -106,5 +106,8 @@ public class SongReport
     /// <summary>When the song was taken out of the library; null when the report only recorded it.</summary>
     public DateTime? RemovedAtUtc { get; set; }
 
+    /// <summary>Whether another copy was asked for in its place.</summary>
+    public bool ReplacementRequested { get; set; }
+
     public DateTime CreatedAtUtc { get; set; }
 }

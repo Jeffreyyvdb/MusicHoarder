@@ -16,6 +16,10 @@ namespace MusicHoarder.Api.Download;
 /// required for content (remixes/edits) that has no streaming-service equivalent. Providers that can't
 /// use a raw URL ignore it.
 /// </para>
+/// <para>
+/// <paramref name="RejectedSourceIds"/> are the <see cref="DownloadResult.SourceId"/>s the requester
+/// reported as wrong for this track. A search never picks one of them again.
+/// </para>
 /// </summary>
 public record DownloadRequest(
     string Artist,
@@ -26,7 +30,8 @@ public record DownloadRequest(
     string DestinationDirectory,
     string? SpotifyTrackId = null,
     string? SourceUrl = null,
-    bool IsLibraryOwner = true);
+    bool IsLibraryOwner = true,
+    IReadOnlySet<string>? RejectedSourceIds = null);
 
 /// <summary>
 /// Outcome of a download attempt. Three failure kinds, and a provider chain treats them differently:

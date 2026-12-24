@@ -354,6 +354,111 @@ public sealed class StoredTrackReuseTests : IDisposable
         Assert.Empty(await StoredTrackLookup.FindAsync(db, Member, [request], Options().Value, default));
     }
 
+    /// <summary>A member's review names the song in their own library. It must not decide what others are given.</summary>
+    [PostgresFact]
+    public async Task A_song_another_member_approved_by_hand_is_not_reused()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        await using var db = database.NewContext();
+        var (song, _) = Stored(0);
+        song.OwnerUserId = SecondMember;
+        song.LockManualApproval();
+        db.Songs.Add(song);
+        var request = Request(Member, 0);
+        db.WishlistItems.Add(request);
+        await db.SaveChangesAsync();
+
+        Assert.Empty(await StoredTrackLookup.FindAsync(db, Member, [request], Options().Value, default));
+
+        song.UnlockManualApproval();
+        await db.SaveChangesAsync();
+        Assert.Single(await StoredTrackLookup.FindAsync(db, Member, [request], Options().Value, default));
+    }
+
+    [PostgresFact]
+    public async Task A_member_who_reports_a_reused_file_gets_neither_that_file_nor_its_source_again()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = Options();
+        await using (var db = database.NewContext())
+        {
+            AddMembers(db);
+            db.WishlistItems.Add(Request(SecondMember, 0));
+            await db.SaveChangesAsync();
+            await RunRoundAsync(db, options);
+            await db.Songs.IgnoreQueryFilters().ExecuteUpdateAsync(u => u.SetProperty(s => s.EnrichmentStatus, EnrichmentStatus.Matched));
+            db.WishlistItems.Add(Request(Member, 0));
+            await db.SaveChangesAsync();
+            await RunRoundAsync(db, options);
+        }
+
+        string path;
+        await using (var db = database.NewContextFor(TestCurrentUserAccessor.FriendUser))
+        {
+            var mine = await db.Songs.IgnoreQueryFilters().SingleAsync(s => s.OwnerUserId == Member);
+            Assert.True(mine.ReusedStoredFile);
+            path = mine.SourcePath;
+            var reports = new SongReportService(
+                db, new System.IO.Abstractions.FileSystem(), new LibraryDestinationCleaner(new System.IO.Abstractions.FileSystem()),
+                options, new MutableOptionsMonitor<SlskdOptions>(new SlskdOptions()), TestAudioAssets.Registry(options), NullLogger<SongReportService>.Instance);
+
+            var result = await reports.ReplaceAsync(new QuotaHolder(Member, false), mine.Id, SongReportReason.WrongVersion, null, default);
+
+            Assert.Equal(SongReportOutcome.Reported, result.Outcome);
+            Assert.Equal(("fake", "upload-1"), (result.Report!.DownloadProvider, result.Report.DownloadedSourceId));
+        }
+
+        await using var check = database.NewContext();
+        await RunRoundAsync(check, options);
+        Assert.Equal(2, _downloads.Count);
+        Assert.Equal(["upload-1"], _downloads[1].RejectedSourceIds);
+        Assert.True(File.Exists(path));
+        Assert.True(await check.Songs.IgnoreQueryFilters().AnyAsync(s => s.OwnerUserId == SecondMember && s.DeletedAtUtc == null));
+        Assert.False(await check.AudioAssets.AnyAsync(a => a.PurgedAtUtc != null));
+        // The other upload held the same bytes, so it does not count as another copy.
+        Assert.Equal(WishlistItemStatus.NotFound, (await MemberRequestAsync(check)).Status);
+        Assert.False(await check.Songs.IgnoreQueryFilters().AnyAsync(s => s.OwnerUserId == Member && s.DeletedAtUtc == null));
+
+        // The next provider is asked then, and its different bytes do.
+        await using var again = database.NewContext();
+        (await MemberRequestAsync(again)).Requeue(DateTime.UtcNow);
+        await again.SaveChangesAsync();
+        await RunRoundAsync(again, Options(o => o.DownloadProviders = ["fake", "other"]));
+        Assert.Equal((WishlistItemStatus.Downloaded, "other"), ((await MemberRequestAsync(again)).Status, (await MemberRequestAsync(again)).DownloadProvider));
+        var replacement = await again.Songs.IgnoreQueryFilters().SingleAsync(s => s.OwnerUserId == Member && s.DeletedAtUtc == null);
+        Assert.NotEqual(path, replacement.SourcePath);
+    }
+
+    private static Task<WishlistItem> MemberRequestAsync(MusicHoarderDbContext db) =>
+        db.WishlistItems.IgnoreQueryFilters().SingleAsync(w => w.OwnerUserId == Member);
+
+    /// <summary>The worker saves a member's file path first and the song later; a report can come in between.</summary>
+    [PostgresFact]
+    public async Task A_request_taken_back_while_its_file_was_stored_brings_no_song()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        await using var db = database.NewContext();
+        AddMembers(db);
+        db.WishlistItems.Add(Request(Member, 0));
+        await db.SaveChangesAsync();
+        db.SavedChanges += (_, _) =>
+        {
+            using var other = database.NewContext();
+            other.WishlistItems.IgnoreQueryFilters()
+                .Where(w => w.DownloadedFilePath != null)
+                .ExecuteUpdate(u => u
+                    .SetProperty(w => w.Status, WishlistItemStatus.Failed)
+                    .SetProperty(w => w.DownloadedFilePath, (string?)null));
+        };
+
+        await RunRoundAsync(db, Options());
+
+        await using var check = database.NewContext();
+        Assert.Single(_downloads);
+        Assert.Equal(WishlistItemStatus.Failed, (await MemberRequestAsync(check)).Status);
+        Assert.False(await check.Songs.IgnoreQueryFilters().AnyAsync(s => s.OwnerUserId == Member));
+    }
+
     [PostgresFact]
     public async Task The_best_stored_file_comes_first_and_an_untagged_one_wins_a_tie()
     {
@@ -705,7 +810,7 @@ public sealed class StoredTrackReuseTests : IDisposable
         var registry = TestAudioAssets.Registry(options);
         var rows = TestDownloadedSongRows.Create();
         var processor = new WishlistDownloadProcessor(
-            [new CountingProvider(_downloads, failFirst)],
+            [new CountingProvider(_downloads, failFirst), new CountingProvider(_downloads, false, "other", "silence.opus")],
             new DownloadProgressTracker(),
             new FakeMusicVideoDownloader(),
             new MusicVideoChannel(),
@@ -795,9 +900,10 @@ public sealed class StoredTrackReuseTests : IDisposable
         UpdatedAtUtc = DateTime.UtcNow,
     };
 
-    private sealed class CountingProvider(List<DownloadRequest> downloads, bool failFirst) : IDownloadProvider
+    private sealed class CountingProvider(
+        List<DownloadRequest> downloads, bool failFirst, string name = "fake", string? delivers = null) : IDownloadProvider
     {
-        public string Name => "fake";
+        public string Name => name;
 
         public Task<DownloadResult> DownloadAsync(DownloadRequest req, CancellationToken ct)
         {
@@ -807,11 +913,11 @@ public sealed class StoredTrackReuseTests : IDisposable
                 if (failFirst && downloads.Count == 1)
                     return Task.FromResult(DownloadResult.Failed("The provider is having a bad day."));
             }
-            var fixture = req.DurationMs == OpusDurationMs ? "silence.opus" : "silence.flac";
+            var fixture = delivers ?? (req.DurationMs == OpusDurationMs ? "silence.opus" : "silence.flac");
             Directory.CreateDirectory(req.DestinationDirectory);
             var target = Path.Combine(req.DestinationDirectory, $"{Guid.NewGuid():N}{Path.GetExtension(fixture)}");
             File.Copy(Path.Combine(FixtureDir, fixture), target);
-            return Task.FromResult(DownloadResult.Ok(target));
+            return Task.FromResult(DownloadResult.Ok(target, $"upload-{downloads.Count}"));
         }
     }
 }
