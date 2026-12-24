@@ -116,4 +116,10 @@ bash "$ROOT/scripts/test-sync-ruleset-drift-issue.sh"
 echo "Running PR preview GHCR prune regression tests..."
 bash "$ROOT/scripts/test-pr-preview-ghcr-prune.sh"
 
-echo "shellcheck, actionlint, action pinning, Dependabot labels, Dockerfile pinning, workflow concurrency, workflow permissions, cache isolation, ci-gate lists, triage validation, budget action, looping verdict, looping verify parity, mobile native paths, Dependabot auto-merge, ruleset drift, and PR preview GHCR prune checks passed"
+echo "Checking pre-push hook parity with CI guardrails and tests..."
+bash "$ROOT/scripts/check-pre-push-parity.sh"
+
+echo "Running pre-push hook regression tests..."
+bash "$ROOT/scripts/test-pre-push.sh"
+
+echo "shellcheck, actionlint, action pinning, Dependabot labels, Dockerfile pinning, workflow concurrency, workflow permissions, cache isolation, ci-gate lists, triage validation, budget action, looping verdict, looping verify parity, mobile native paths, Dependabot auto-merge, ruleset drift, PR preview GHCR prune, and pre-push parity checks passed"
