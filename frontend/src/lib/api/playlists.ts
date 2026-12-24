@@ -95,6 +95,8 @@ export interface PlaylistImportOptions {
 
 export interface PlaylistImportResult {
   playlistIds: number[];
+  /** How many of `playlistIds` this import made; the others it added to. */
+  createdPlaylists: number;
   inLibrary: number;
   requested: number;
   alreadyRequested: number;

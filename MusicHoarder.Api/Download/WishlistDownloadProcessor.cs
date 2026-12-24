@@ -31,21 +31,18 @@ public class WishlistDownloadProcessor(
     StoredTrackReuse? storedTracks = null,
     RequestedTrackIdentity? trackIdentity = null)
 {
-    private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> MemberClaims = new();
+    private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> AccountClaims = new();
 
-    // Keep removal from racing the interval between selecting and marking a member's batch. One lock
-    // per account: the worker claims one account's batch at a time, so other accounts never wait.
-    internal static async Task<IDisposable?> LockMemberClaimsAsync(Guid ownerId, CancellationToken ct)
+    // Keep a removal or an import from racing the interval between selecting and marking an account's batch.
+    // One lock per account: the worker claims one account's batch at a time, so other accounts never wait.
+    internal static async Task<IDisposable> LockClaimsAsync(Guid ownerId, CancellationToken ct)
     {
-        if (LibraryOwner.Owns(ownerId))
-            return null;
-
-        var gate = MemberClaims.GetOrAdd(ownerId, _ => new SemaphoreSlim(1, 1));
+        var gate = AccountClaims.GetOrAdd(ownerId, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(ct);
-        return new MemberClaim(gate);
+        return new AccountClaim(gate);
     }
 
-    private sealed class MemberClaim(SemaphoreSlim gate) : IDisposable
+    private sealed class AccountClaim(SemaphoreSlim gate) : IDisposable
     {
         private int _released;
 
@@ -87,7 +84,7 @@ public class WishlistDownloadProcessor(
         var batchSize = Math.Clamp(opts.WishlistDownloadBatchSize, 1, 500);
         if (take is { } share)
             batchSize = Math.Clamp(share, 1, batchSize);
-        using var memberClaim = await LockMemberClaimsAsync(ownerId, ct);
+        using var accountClaim = await LockClaimsAsync(ownerId, ct);
         var claimTime = DateTime.UtcNow;
 
         var batch = await db.WishlistItems
@@ -200,7 +197,7 @@ public class WishlistDownloadProcessor(
             await db.SaveChangesAsync(ct);
         }
 
-        memberClaim?.Dispose();
+        accountClaim.Dispose();
 
         // Before the reuse check, which needs the length and ISRC an imported row lacks.
         if (trackIdentity is not null)
@@ -425,7 +422,7 @@ public class WishlistDownloadProcessor(
             if (result.Success && filePath is not null)
             {
                 ApplyDownloadedItem(
-                    item, result, unavailableProvider, video, filePath, read,
+                    db, item, result, unavailableProvider, video, filePath, read,
                     forLibraryOwner, deletedPreviousSongIds, memberToFinalize, ref downloadedCount);
             }
             else
@@ -665,7 +662,7 @@ public class WishlistDownloadProcessor(
                     }
 
                     ApplyDownloadedItem(
-                        item, result, unavailableProvider, video, filePath, read,
+                        db, item, result, unavailableProvider, video, filePath, read,
                         forLibraryOwner, deletedPreviousSongIds, memberToFinalize, ref downloadedCount);
                 }
                 else
@@ -729,7 +726,7 @@ public class WishlistDownloadProcessor(
                     parked.Add((item, filePath));
 
                 ApplyDownloadedItem(
-                    item, entry.Result, entry.UnavailableProvider, entry.Video, filePath, entry.Read,
+                    db, item, entry.Result, entry.UnavailableProvider, entry.Video, filePath, entry.Read,
                     forLibraryOwner, deletedPreviousSongIds, memberToFinalize, ref downloadedCount);
             }
 
@@ -835,6 +832,7 @@ public class WishlistDownloadProcessor(
     }
 
     private void ApplyDownloadedItem(
+        MusicHoarderDbContext db,
         WishlistItem item,
         DownloadResult result,
         string? unavailableProvider,
@@ -856,6 +854,9 @@ public class WishlistDownloadProcessor(
             if (item.DownloadedFilePath != filePath
                 || (item.DownloadedSongId is { } prevSongId && deletedPreviousSongIds.Contains(prevSongId)))
                 item.DownloadedSongId = null;
+            // An import may have linked the request to an owned song while it was fetched (ListImporter). The
+            // scan claims the file only for a request without a link, so write what this batch knows.
+            db.Entry(item).Property(w => w.DownloadedSongId).IsModified = true;
             item.DownloadedFilePath = filePath;
             item.DownloadedSourceId = result.SourceId.Truncate(128);
             item.LastError = null;

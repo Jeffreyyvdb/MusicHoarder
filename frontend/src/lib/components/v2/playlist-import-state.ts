@@ -127,6 +127,10 @@ function nothingToRequest(preview: PlaylistImportPreview, excludedCount: number)
   return 'Every song in this file is already in your library or requested.';
 }
 
+function playlists(count: number): string {
+  return `${count.toLocaleString()} ${count === 1 ? 'playlist' : 'playlists'}`;
+}
+
 /** What an import did, one sentence a line. */
 export function importResultLines(result: PlaylistImportResult): string[] {
   const lines: string[] = [];
@@ -134,12 +138,9 @@ export function importResultLines(result: PlaylistImportResult): string[] {
   if (result.inLibrary > 0) lines.push(`${songs(result.inLibrary)} already in your library.`);
   if (result.alreadyRequested > 0)
     lines.push(`${songs(result.alreadyRequested)} already requested.`);
-  if (result.playlistIds.length > 0)
-    lines.push(
-      result.playlistIds.length === 1
-        ? '1 playlist updated.'
-        : `${result.playlistIds.length.toLocaleString()} playlists updated.`
-    );
+  const updated = result.playlistIds.length - result.createdPlaylists;
+  if (result.createdPlaylists > 0) lines.push(`${playlists(result.createdPlaylists)} created.`);
+  if (updated > 0) lines.push(`${playlists(updated)} updated.`);
   if (result.leftOut > 0)
     lines.push(
       `Your limit left ${songs(result.leftOut)} out. Import the same file again later to add the rest.`

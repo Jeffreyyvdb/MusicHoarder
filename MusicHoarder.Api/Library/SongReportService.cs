@@ -87,7 +87,7 @@ public class SongReportService(
         // Lock order as in the download worker: the account's requests before the stored files.
         using var requestClaim = replacementFor is null
             ? null
-            : await WishlistDownloadProcessor.LockMemberClaimsAsync(ownerId, ct);
+            : await WishlistDownloadProcessor.LockClaimsAsync(ownerId, ct);
         using var admission = replacementFor is { } holder
             ? await MemberQuotas.AdmitRequestsAsync(db, options.Value, holder, ct)
             : null;

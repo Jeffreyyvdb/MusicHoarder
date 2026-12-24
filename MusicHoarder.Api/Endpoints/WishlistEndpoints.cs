@@ -396,7 +396,7 @@ public static class WishlistEndpoints
                 int id, MusicHoarderDbContext db, ICurrentUserAccessor currentUser, CancellationToken ct) =>
             {
                 var ownerId = currentUser.UserId;
-                using var claim = await WishlistDownloadProcessor.LockMemberClaimsAsync(ownerId, ct);
+                using var claim = await WishlistDownloadProcessor.LockClaimsAsync(ownerId, ct);
                 var item = await db.WishlistItems.FirstOrDefaultAsync(w => w.Id == id, ct);
                 if (item is null)
                     return Results.NotFound(new { message = $"Wishlist item {id} not found." });
@@ -602,18 +602,15 @@ public static class WishlistEndpoints
         // Another account's download runs outside the claim lock, and its row must stay Downloading
         // until it is done: a requeue would let the request be removed while it runs. Under the lock
         // the worker cannot claim the row between the check and the save.
-        using var claim = await WishlistDownloadProcessor.LockMemberClaimsAsync(currentUser.UserId, ct);
+        using var claim = await WishlistDownloadProcessor.LockClaimsAsync(currentUser.UserId, ct);
         var holder = QuotaHolder.Of(currentUser);
         using var admission = await MemberQuotas.AdmitRequestsAsync(db, options.Value, holder, ct);
         // The worker may have claimed or finished the download since the read, or another request may
         // have deleted it.
-        if (claim is not null || admission.Room.Limit is not null)
-        {
-            await db.Entry(item).ReloadAsync(ct);
-            if (db.Entry(item).State == EntityState.Detached)
-                return Results.NotFound(new { message = $"Wishlist item {id} not found." });
-        }
-        if (claim is not null && item.Status == WishlistItemStatus.Downloading)
+        await db.Entry(item).ReloadAsync(ct);
+        if (db.Entry(item).State == EntityState.Detached)
+            return Results.NotFound(new { message = $"Wishlist item {id} not found." });
+        if (!LibraryOwner.Owns(currentUser.UserId) && item.Status == WishlistItemStatus.Downloading)
             return DownloadInProgress("This request is downloading now.");
         if (MemberQuotas.RequeueAdds(item) && admission.Room.IsFull)
         {
