@@ -23,8 +23,8 @@ const isRotation = <T>(a: readonly T[], b: readonly T[]) =>
   a.length === b.length && a.some((_, k) => a.every((x, i) => x === b[(i + k) % b.length]));
 
 describe('Overview shelves (#793)', () => {
-  it('the seed holds all day for an account and changes the next day', () => {
-    fc.assert(
+  it('the seed holds all day for an account and changes the next day', async () => {
+    await fc.assert(
       fc.property(userId, day, msIntoDay, msIntoDay, (user, d, a, b) => {
         expect(overviewDailySeed(user, at(d, a))).toBe(overviewDailySeed(user, at(d, b)));
         const next = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
@@ -33,8 +33,8 @@ describe('Overview shelves (#793)', () => {
     );
   });
 
-  it('the next day’s shelf is a new shuffle, not the same order rotated', () => {
-    fc.assert(
+  it('the next day’s shelf is a new shuffle, not the same order rotated', async () => {
+    await fc.assert(
       fc.property(
         userId,
         day,
