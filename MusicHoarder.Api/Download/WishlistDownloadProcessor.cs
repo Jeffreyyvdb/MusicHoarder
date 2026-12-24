@@ -816,7 +816,7 @@ public class WishlistDownloadProcessor(
                 || (item.DownloadedSongId is { } prevSongId && deletedPreviousSongIds.Contains(prevSongId)))
                 item.DownloadedSongId = null;
             item.DownloadedFilePath = filePath;
-            item.DownloadedSourceId = Truncate(result.SourceId, 128);
+            item.DownloadedSourceId = result.SourceId.Truncate(128);
             item.LastError = null;
             item.ProviderAttemptsJson = null;
             item.DownloadedFromPickedProvider = item.PreferredDownloadProvider is { } picked
@@ -844,7 +844,7 @@ public class WishlistDownloadProcessor(
             // downstream workers never see a row before its audio exists, a failed publish never
             // creates or soft-deletes a song row, and the outstanding-request slot stays reserved.
             item.DownloadedFilePath = filePath;
-            item.DownloadedSourceId = Truncate(result.SourceId, 128);
+            item.DownloadedSourceId = result.SourceId.Truncate(128);
             item.LastError = null;
             item.ProviderAttemptsJson = null;
             item.DownloadedFromPickedProvider = item.PreferredDownloadProvider is { } picked
@@ -1552,7 +1552,4 @@ public class WishlistDownloadProcessor(
 
     /// <summary>Normalize to forward slashes to match how the scanner stores <see cref="SongMetadata.SourcePath"/>.</summary>
     private static string NormalizePath(string path) => path.Replace('\\', '/');
-
-    private static string? Truncate(string? value, int maxLength)
-        => value is null || value.Length <= maxLength ? value : value[..maxLength];
 }

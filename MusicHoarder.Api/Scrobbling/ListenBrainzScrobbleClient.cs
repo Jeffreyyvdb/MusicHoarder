@@ -11,14 +11,11 @@ public interface IListenBrainzScrobbleClient
 {
     Task<ScrobbleConnectionTestResult> ValidateTokenAsync(string baseUrl, string token, CancellationToken ct);
     Task<ScrobbleDeliveryOutcome> UpdateNowPlayingAsync(string baseUrl, string token, ScrobbleTrackPayload track, CancellationToken ct);
-    Task<ScrobbleDeliveryOutcome> ScrobbleAsync(string baseUrl, string token, ScrobbleTrackPayload track, DateTime playedAtUtc, CancellationToken ct);
     Task<ScrobbleDeliveryOutcome> ScrobbleBatchAsync(string baseUrl, string token, IReadOnlyList<ScrobbleSubmission> submissions, CancellationToken ct);
 }
 
 public sealed class ListenBrainzScrobbleClient(HttpClient httpClient) : IListenBrainzScrobbleClient
 {
-    public const string HttpClientName = "ListenBrainzScrobble";
-
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
@@ -106,10 +103,6 @@ public sealed class ListenBrainzScrobbleClient(HttpClient httpClient) : IListenB
             [new ListenBrainzListenItem(null, BuildTrackMetadata(track))]);
         return SubmitListenAsync(baseUrl, token, payload, ct);
     }
-
-    public Task<ScrobbleDeliveryOutcome> ScrobbleAsync(
-        string baseUrl, string token, ScrobbleTrackPayload track, DateTime playedAtUtc, CancellationToken ct) =>
-        ScrobbleBatchAsync(baseUrl, token, [new ScrobbleSubmission(track, playedAtUtc)], ct);
 
     public Task<ScrobbleDeliveryOutcome> ScrobbleBatchAsync(
         string baseUrl, string token, IReadOnlyList<ScrobbleSubmission> submissions, CancellationToken ct)

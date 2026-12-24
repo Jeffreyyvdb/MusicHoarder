@@ -5,6 +5,7 @@ using System.Text.Json.Serialization;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Providers;
+using MusicHoarder.Api.Quality;
 
 namespace MusicHoarder.Api.Enrichment;
 
@@ -51,7 +52,7 @@ public sealed class GeminiTranscriptionClient(
                 if (response.IsSuccessStatusCode)
                     return Read(await response.Content.ReadFromJsonAsync<Interaction>(Json, ct));
 
-                if (attempt < opts.MaxRetries && LyricsTranscriptionService.IsRetryableStatus(response.StatusCode))
+                if (attempt < opts.MaxRetries && RetryingJsonPost.IsRetryableStatus(response.StatusCode))
                 {
                     await Task.Delay(LyricsTranscriptionService.ComputeBackoff(attempt), ct);
                     continue;

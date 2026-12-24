@@ -68,8 +68,6 @@ public class SongMediaEndpointsTests : IDisposable
 
         public string CacheDirectory => "/cache";
 
-        public int ClampToBucket(int requestedSize) => requestedSize;
-
         public ResolvedCover? TryGetCachedThumbnail(string identityPath, int size) => cachedThumb;
 
         public Task<ResolvedCover?> GetThumbnailAsync(

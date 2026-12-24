@@ -20,7 +20,6 @@ import {
   pipelineActivityFailureAnnouncement,
   pipelineActivityMilestoneAnnouncement,
   pipelineStateAnnouncement,
-  playbackTransferAnnouncement,
   playlistCustomOrderAnnouncement,
   playlistImportPreviewAnnouncement,
   qualityGradingErrorAnnouncement,
@@ -34,6 +33,7 @@ import {
   wishlistFilterAnnouncement,
   wishlistLoadMoreAnnouncement
 } from '#lib/announcements.ts';
+import { playbackTransferAnnouncement } from '#lib/playback-sync/session.ts';
 import type { ApiOverviewActivity, ChatMessage } from '#lib/api-client.ts';
 import type { SettingsState } from '#lib/components/settings/settings-state.svelte.ts';
 

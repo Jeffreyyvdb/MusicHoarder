@@ -1,5 +1,3 @@
-using System.ComponentModel.DataAnnotations;
-
 namespace MusicHoarder.Api.Options;
 
 /// <summary>
@@ -22,10 +20,6 @@ public class LastFmOptions
 
     /// <summary>Last.fm web authorization URL. Overridable for testing.</summary>
     public string AuthBaseUrl { get; set; } = "https://www.last.fm/api/auth/";
-
-    /// <summary>Per-request HTTP timeout for Last.fm and ListenBrainz scrobble calls.</summary>
-    [Range(5, 120)]
-    public int RequestTimeoutSeconds { get; set; } = 15;
 
     public bool IsConfigured =>
         !string.IsNullOrWhiteSpace(ApiKey)

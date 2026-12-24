@@ -1213,7 +1213,6 @@ public class SharesEndpointsTests
     private sealed class StubShareThumbnails : ICoverThumbnailService
     {
         public string CacheDirectory => "/cache";
-        public int ClampToBucket(int requestedSize) => requestedSize;
         public string? GetCachedPath(string identityPath, long identityStamp, int requestedSize) => null;
         public ResolvedCover? TryGetCachedThumbnail(string identityPath, int size) => null;
         public Task<ResolvedCover?> GetThumbnailAsync(ResolvedCover source, string identityPath, int size, CancellationToken ct = default) =>

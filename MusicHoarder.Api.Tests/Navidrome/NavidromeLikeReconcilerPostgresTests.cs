@@ -179,8 +179,6 @@ public class NavidromeLikeReconcilerPostgresTests
     {
         public List<NavidromeSong> All { get; init; } = [];
         public HashSet<string> Starred { get; init; } = [];
-
-        public Task<bool> PingAsync(CancellationToken ct) => Task.FromResult(true);
         public Task<IReadOnlyList<NavidromeSong>> GetStarredSongsAsync(CancellationToken ct)
             => Task.FromResult<IReadOnlyList<NavidromeSong>>(All.Where(s => Starred.Contains(s.Id)).ToList());
         public Task<IReadOnlyList<NavidromeSong>> SearchSongsAsync(string query, int limit, CancellationToken ct)

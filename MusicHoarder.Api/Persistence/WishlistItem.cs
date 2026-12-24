@@ -292,10 +292,6 @@ public class WishlistItem
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
     };
 
-    /// <summary>Deserializes <see cref="ProviderAttemptsJson"/> into a structured list.</summary>
-    public IReadOnlyList<WishlistProviderAttempt> GetProviderAttempts() =>
-        ParseProviderAttempts(ProviderAttemptsJson);
-
     /// <summary>Parses a stored <see cref="ProviderAttemptsJson"/> value, tolerating null or malformed JSON.</summary>
     public static IReadOnlyList<WishlistProviderAttempt> ParseProviderAttempts(string? json)
     {

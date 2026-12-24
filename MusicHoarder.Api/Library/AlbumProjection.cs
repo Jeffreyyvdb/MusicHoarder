@@ -109,16 +109,16 @@ internal static class AlbumProjection
             }
             else
             {
-                title = NonEmpty(row.Album) ?? UnknownAlbum;
-                artist = NonEmpty(row.AlbumArtist) ?? NonEmpty(row.Artist) ?? UnknownArtist;
+                title = row.Album.TrimToNull() ?? UnknownAlbum;
+                artist = row.AlbumArtist.TrimToNull() ?? row.Artist.TrimToNull() ?? UnknownArtist;
                 nameKey = NameKey(artist, title);
                 key = nameKey;
             }
 
             if (!byKey.TryGetValue(key, out var entry))
             {
-                title ??= NonEmpty(row.Album) ?? UnknownAlbum;
-                artist ??= NonEmpty(row.AlbumArtist) ?? NonEmpty(row.Artist) ?? UnknownArtist;
+                title ??= row.Album.TrimToNull() ?? UnknownAlbum;
+                artist ??= row.AlbumArtist.TrimToNull() ?? row.Artist.TrimToNull() ?? UnknownArtist;
                 nameKey ??= NameKey(artist, title);
                 entry = new Entry
                 {
@@ -147,12 +147,12 @@ internal static class AlbumProjection
             entry.DurationSeconds += row.DurationSeconds ?? 0;
             entry.ByteSize += row.FileSizeBytes;
             if (row.Year is > 0 && (entry.Year is null or 0 || row.Year < entry.Year)) entry.Year = row.Year;
-            entry.Genre ??= NonEmpty(row.Genre);
-            entry.Label ??= NonEmpty(row.Label);
-            entry.CatalogNumber ??= NonEmpty(row.CatalogNumber);
-            entry.Upc ??= NonEmpty(row.Upc);
-            entry.ReleaseDate ??= NonEmpty(row.ReleaseDate);
-            entry.MusicBrainzReleaseId ??= NonEmpty(row.MusicBrainzReleaseId);
+            entry.Genre ??= row.Genre.TrimToNull();
+            entry.Label ??= row.Label.TrimToNull();
+            entry.CatalogNumber ??= row.CatalogNumber.TrimToNull();
+            entry.Upc ??= row.Upc.TrimToNull();
+            entry.ReleaseDate ??= row.ReleaseDate.TrimToNull();
+            entry.MusicBrainzReleaseId ??= row.MusicBrainzReleaseId.TrimToNull();
             if (entry.CoverSongId is null && row.HasCoverArt) entry.CoverSongId = row.Id;
             entry.Tracks.Add(row);
         }
@@ -297,7 +297,7 @@ internal static class AlbumProjection
     /// </summary>
     private static string? DestinationFolderOf(AlbumTrackRow row)
     {
-        var path = NonEmpty(row.DestinationPath);
+        var path = row.DestinationPath.TrimToNull();
         if (path is null) return null;
         var idx = path.LastIndexOf('/');
         return idx > 0 ? path[..idx] : path;
@@ -305,12 +305,6 @@ internal static class AlbumProjection
 
     private static string NameKey(string artist, string title) =>
         $"{artist.ToLowerInvariant()}::{title.ToLowerInvariant()}";
-
-    private static string? NonEmpty(string? value)
-    {
-        var trimmed = (value ?? string.Empty).Trim();
-        return trimmed.Length > 0 ? trimmed : null;
-    }
 
     private static bool IsLater(DateTime? candidate, DateTime? current) =>
         candidate is not null && (current is null || candidate > current);

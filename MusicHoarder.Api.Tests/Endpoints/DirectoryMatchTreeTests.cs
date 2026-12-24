@@ -171,18 +171,6 @@ public class DirectoryMatchTreeTests
         Assert.Equal(expected, DashboardEndpoints.DeriveFileState(enrichment, build));
     }
 
-    [Theory]
-    [InlineData("a/b/x.flac", "a/b", true)]
-    [InlineData("a/b/c/y.flac", "a/b", false)]
-    [InlineData("a/b", "a/b", false)]
-    [InlineData("loose.mp3", "", true)]
-    [InlineData("a/loose.mp3", "", false)]
-    public void IsDirectChild_OnlyMatchesFilesImmediatelyInsideTheFolder(
-        string sourcePath, string prefix, bool expected)
-    {
-        Assert.Equal(expected, DashboardEndpoints.IsDirectChild(sourcePath, prefix));
-    }
-
     [Fact]
     public void BuildMatchTree_DoesNotRelativizeASiblingDirectoryThatSharesTheRootAsAPrefix()
     {

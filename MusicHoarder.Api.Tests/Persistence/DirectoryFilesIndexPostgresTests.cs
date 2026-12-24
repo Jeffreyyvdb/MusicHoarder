@@ -180,7 +180,7 @@ public class DirectoryFilesIndexPostgresTests(ITestOutputHelper output)
         }
 
         // 6. Before-and-after benchmark on the nested TopFolder (5 direct files + 250 nested songs):
-        //    compare legacy subtree materialization (StartsWith -> ToListAsync -> IsDirectChild)
+        //    compare legacy subtree materialization (StartsWith -> ToListAsync -> filter in memory)
         //    against the new SQL direct-child query in GetDirectoryFiles.
         {
             const string prefix = "/music/TopFolder";
@@ -208,7 +208,7 @@ public class DirectoryFilesIndexPostgresTests(ITestOutputHelper output)
                     })
                     .ToListAsync();
                 var files = candidates
-                    .Where(s => DashboardEndpoints.IsDirectChild(s.SourcePath, prefix))
+                    .Where(s => !s.SourcePath[prefixSlash.Length..].Contains('/'))
                     .OrderBy(s => s.FileName, StringComparer.OrdinalIgnoreCase)
                     .ToList();
                 sw.Stop();

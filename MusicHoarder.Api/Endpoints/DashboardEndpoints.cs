@@ -160,16 +160,6 @@ public static class DashboardEndpoints
         return Results.Ok(new { Path = path ?? string.Empty, Count = files.Count, Files = files });
     }
 
-    internal static bool IsDirectChild(string normalizedSourcePath, string prefix)
-    {
-        if (prefix.Length == 0)
-            return !normalizedSourcePath.Contains('/');
-        if (!normalizedSourcePath.StartsWith(prefix + "/", StringComparison.OrdinalIgnoreCase))
-            return false;
-        var remainder = normalizedSourcePath[(prefix.Length + 1)..];
-        return remainder.Length > 0 && !remainder.Contains('/');
-    }
-
     // Collapses the two persisted status enums into the single per-file state the UI renders.
     internal static string DeriveFileState(EnrichmentStatus enrichment, LibraryBuildStatus build)
         => build == LibraryBuildStatus.Done

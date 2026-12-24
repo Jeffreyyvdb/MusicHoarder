@@ -367,8 +367,8 @@ internal static partial class StoredTrackLookup
                 item.Id,
                 item.SourceUrl is null ? null : item.YouTubeVideoId,
                 item.Origin != WishlistItemOrigin.UserRequested,
-                NullIfBlank(item.SpotifyTrackId),
-                NullIfBlank(item.DeezerTrackId),
+                item.SpotifyTrackId.NullIfBlank(),
+                item.DeezerTrackId.NullIfBlank(),
                 ProviderIdentity.NormalizeIsrc(item.Isrc),
                 LeadArtist(item.Artist),
                 SpotifyTrackLibraryMatcher.VersionedTitle(item.Title),
@@ -382,8 +382,6 @@ internal static partial class StoredTrackLookup
                 SpeedWords = Set(SpeedWordsIn(item.Title).Concat(SpeedWordsIn(item.Album))),
             };
         }
-
-        private static string? NullIfBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
     }
 
     /// <summary>A stored file and everything the libraries that hold it know about it, normalized like a <see cref="Request"/>.</summary>

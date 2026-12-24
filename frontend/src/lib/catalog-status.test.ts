@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isRetry, wishlistLabel } from '#lib/catalog-status.ts';
+import { wishlistLabel } from '#lib/catalog-status.ts';
 
 describe('wishlistLabel', () => {
   it('offers Add for a track not on the wishlist', () => {
@@ -10,8 +10,6 @@ describe('wishlistLabel', () => {
   it('offers Add again after a download that produced no file', () => {
     expect(wishlistLabel('Failed')).toBeNull();
     expect(wishlistLabel('NotFound')).toBeNull();
-    expect(isRetry('NotFound')).toBe(true);
-    expect(isRetry(null)).toBe(false);
   });
 
   it('names a queued or finished download instead of offering a second add', () => {

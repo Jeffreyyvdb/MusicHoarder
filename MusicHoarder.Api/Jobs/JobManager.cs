@@ -41,8 +41,6 @@ public class JobManager
     {
         public JobRunStatus Status = JobRunStatus.Idle;
         public Guid JobId;
-        public DateTime? StartedAt;
-        public DateTime? CompletedAt;
         public CancellationTokenSource? Cts;
         public bool IsPaused;
     }
@@ -238,7 +236,6 @@ public class JobManager
             var step = _steps[jobType];
             if (step.JobId != jobId) return;
             step.Status = cancelled ? JobRunStatus.Cancelled : JobRunStatus.Completed;
-            step.CompletedAt = DateTime.UtcNow;
         }
     }
 
@@ -249,7 +246,6 @@ public class JobManager
             var step = _steps[jobType];
             if (step.JobId != jobId) return;
             step.Status = JobRunStatus.Failed;
-            step.CompletedAt = DateTime.UtcNow;
         }
     }
 
@@ -337,8 +333,6 @@ public class JobManager
     {
         step.JobId = jobId;
         step.Status = JobRunStatus.Running;
-        step.StartedAt = DateTime.UtcNow;
-        step.CompletedAt = null;
         step.Cts?.Dispose();
         step.Cts = new CancellationTokenSource();
     }

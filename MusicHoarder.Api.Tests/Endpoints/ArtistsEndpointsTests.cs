@@ -12,9 +12,6 @@ public class ArtistsEndpointsTests
     private sealed class FakeArtistImages(Dictionary<string, ArtistImage?> rows, ArtistImageLookup lookup = default)
         : IArtistImageService
     {
-        public Task<string?> GetImageUrlAsync(string name, bool large = false, CancellationToken ct = default) =>
-            Task.FromResult(lookup.Url);
-
         public Task<ArtistImageLookup> LookupAsync(string name, bool large = false, CancellationToken ct = default) =>
             Task.FromResult(lookup);
 

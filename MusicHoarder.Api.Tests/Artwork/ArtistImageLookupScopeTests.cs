@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging.Abstractions;
 using MusicHoarder.Api.Artwork;
 using MusicHoarder.Api.Deezer;
 using MusicHoarder.Api.Options;
@@ -24,7 +23,7 @@ public class ArtistImageLookupScopeTests
         var (service, prefetcher, deezer, spotify) = CreateService(db);
 
         for (var i = 0; i < 5; i++)
-            Assert.Null(await service.GetImageUrlAsync($"zz made up artist {i:000}"));
+            Assert.Null((await service.LookupAsync($"zz made up artist {i:000}")).Url);
 
         Assert.Equal(0, prefetcher.PendingCount);
         Assert.Equal(0, deezer.Calls);
@@ -46,7 +45,7 @@ public class ArtistImageLookupScopeTests
         SeedArtist(db, longName);
         var (service, prefetcher, deezer, _) = CreateService(db);
 
-        Assert.Null(await service.GetImageUrlAsync(longName));
+        Assert.Null((await service.LookupAsync(longName)).Url);
 
         Assert.Equal(0, prefetcher.PendingCount);
         Assert.Equal(0, deezer.Calls);
@@ -60,9 +59,9 @@ public class ArtistImageLookupScopeTests
         SeedArtist(db, "Daft Punk", artists: "Daft Punk; Some Guest");
         var (service, prefetcher, deezer, _) = CreateService(db);
 
-        await service.GetImageUrlAsync("daft punk");
-        await service.GetImageUrlAsync("Some Guest");
-        await service.GetImageUrlAsync("Some"); // a prefix of a credited artist is NOT the artist
+        await service.LookupAsync("daft punk");
+        await service.LookupAsync("Some Guest");
+        await service.LookupAsync("Some"); // a prefix of a credited artist is NOT the artist
 
         Assert.Equal(2, prefetcher.PendingCount);
 
@@ -116,8 +115,8 @@ public class ArtistImageLookupScopeTests
         db.SaveChanges();
         var (service, _, _, spotify) = CreateService(db);
 
-        await service.GetImageUrlAsync("Daft Punk");
-        await service.GetImageUrlAsync("Someone Else");
+        await service.LookupAsync("Daft Punk");
+        await service.LookupAsync("Someone Else");
 
         await service.RefreshAsync("Daft Punk");
         await service.RefreshAsync("Someone Else");

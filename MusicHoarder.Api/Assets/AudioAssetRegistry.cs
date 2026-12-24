@@ -80,9 +80,6 @@ public sealed class AudioAssetRegistry(
         return new RestampReservation(normalized);
     }
 
-    /// <summary>Reserves a single path for an in-flight restamp.</summary>
-    public static IDisposable ReserveRestampPath(string path) => ReserveRestampPaths([path]);
-
     /// <summary>True when a restamp is currently rewriting tags or embedding artwork at <paramref name="path"/>.</summary>
     public static bool IsRestampReserved(string path)
     {
@@ -543,7 +540,7 @@ public sealed class AudioAssetRegistry(
             StoragePath = storagePath,
             SizeBytes = facts.SizeBytes,
             Container = facts.Container,
-            Codec = Clip(facts.Codec, 128),
+            Codec = facts.Codec.Truncate(128),
             Bitrate = facts.Bitrate,
             SampleRate = facts.SampleRate,
             DurationMs = facts.DurationMs,
@@ -593,6 +590,4 @@ public sealed class AudioAssetRegistry(
         => System.IO.Path.GetExtension(path).TrimStart('.').ToLowerInvariant() is { Length: > 0 and <= 16 } ext ? ext : "";
 
     internal static string NormalizePath(string path) => path.Replace('\\', '/');
-
-    private static string? Clip(string? value, int max) => value is null || value.Length <= max ? value : value[..max];
 }

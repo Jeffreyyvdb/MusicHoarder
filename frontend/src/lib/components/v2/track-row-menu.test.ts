@@ -121,8 +121,7 @@ vi.mock('#lib/stores/song-detail.svelte.ts', () => ({
   songDetail: { open: vi.fn() }
 }));
 vi.mock('#lib/stores/send-to.svelte.ts', () => ({
-  sendTo: { show: vi.fn() },
-  sendToSong: vi.fn()
+  sendTo: { show: vi.fn() }
 }));
 vi.mock('#lib/queue/queue-actions.ts', () => ({
   queueSong: vi.fn()
