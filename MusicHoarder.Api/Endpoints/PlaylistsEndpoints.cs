@@ -131,12 +131,21 @@ public static class PlaylistsEndpoints
         ICurrentUserAccessor currentUser,
         ILibraryScopeResolver scopeResolver,
         IOwnerLookupService ownerLookup,
-        CancellationToken ct)
+        CancellationToken ct,
+        SnapshotCache? snapshots = null)
     {
-        var (playlists, sources) = await PlaylistProjection.LoadWithSourcePlaylistsAsync(db, currentUser.UserId, ct);
-        var dtos = await PlaylistProjection.BuildAsync(db, scopeResolver, playlists, ct, sources);
+        // Reading creates the playlist of a source that has none. When that failed, the next request has
+        // to try again, and a write that failed does not move the snapshot.
+        var complete = false;
+        var listed = await SnapshotCache.ReadAsync(snapshots, db, currentUser.UserId, nameof(ListPlaylists), async () =>
+        {
+            var (playlists, sources) = await PlaylistProjection.LoadWithSourcePlaylistsAsync(db, currentUser.UserId, ct);
+            complete = sources.Keys.All(id => playlists.Any(p => p.WishlistSourceId == id));
+            var dtos = await PlaylistProjection.BuildAsync(db, scopeResolver, playlists, ct, sources);
+            return dtos.OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(p => p.Id).ToList();
+        }, ct, keep: () => complete);
         return Results.Ok(new PlaylistsResponse(
-            dtos.OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(p => p.Id).ToList(),
+            listed,
             IsLibraryOwner(currentUser, ownerLookup)));
     }
 

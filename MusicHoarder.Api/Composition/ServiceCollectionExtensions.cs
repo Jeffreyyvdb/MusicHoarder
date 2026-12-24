@@ -174,6 +174,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ILibraryChangeStamp, LibraryChangeStamp>();
         services.AddSingleton<LibraryListBodyCache>();
         services.AddSingleton<OwnLibraryCache>();
+        services.AddSingleton<SnapshotCache>();
         // Share-link open/play counter: holds the day's in-memory visitor salt and the per-share cap.
         services.AddSingleton<Sharing.ShareVisitTracker>();
 

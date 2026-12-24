@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   acquire,
+  joinStack,
   LockBusyError,
   readLock,
   ref,
@@ -80,6 +81,17 @@ describe('stack lock', () => {
     );
     expect(tryAcquire(path, holder())).toEqual({ ok: true });
     expect(readLock(path)?.owner?.pid).toBe(process.pid);
+  });
+
+  test('a stack whose API was restarted still holds the lock, and only in its own work dir', () => {
+    writeFileSync(
+      path,
+      JSON.stringify(holder({ owner: null, stack: [{ pid: deadPid(), start: null }] }))
+    );
+    joinStack(path, '/work/b/small', process.pid);
+    expect(readLock(path)?.stack[0]?.pid).not.toBe(process.pid);
+    joinStack(path, '/work/a/small', process.pid);
+    expect(tryAcquire(path, holder({ workDir: '/work/b/small' })).ok).toBe(false);
   });
 
   test('a reused pid does not keep a stale lock alive', () => {

@@ -4,8 +4,9 @@ using MusicHoarder.Api.Persistence;
 namespace MusicHoarder.Api.Library;
 
 /// <summary>
-/// The columns of a caller's own song that <c>GET /songs</c> and <c>GET /api/albums</c> are made
-/// from. Projected in SQL, so Postgres never reads the fingerprint or the lyrics out of TOAST.
+/// The columns of a caller's own song that <c>GET /songs</c>, <c>GET /api/albums</c> and
+/// <c>GET /api/radio</c> are made from. Projected in SQL, so Postgres never reads the fingerprint
+/// or the lyrics out of TOAST.
 /// </summary>
 internal sealed class OwnSongColumns
 {
@@ -24,6 +25,8 @@ internal sealed class OwnSongColumns
     public required DateTime? DeletedAtUtc { get; init; }
     public required string? Artist { get; init; }
     public required string? Artists { get; init; }
+    /// <summary>Radio only.</summary>
+    public required string? ArtistMusicBrainzIds { get; init; }
     public required string? AlbumArtist { get; init; }
     public required string? Album { get; init; }
     public required string? Title { get; init; }
@@ -31,6 +34,8 @@ internal sealed class OwnSongColumns
     public required int? TrackNumber { get; init; }
     public required int? DurationSeconds { get; init; }
     public required int? DurationMs { get; init; }
+    /// <summary><see cref="DurationSeconds"/> without the fallback to the tags. Radio only.</summary>
+    public required int? MeasuredDurationSeconds { get; init; }
     public required int? Bitrate { get; init; }
     public required double? ReplayGainTrackGain { get; init; }
     public required double? ReplayGainTrackPeak { get; init; }
@@ -98,6 +103,7 @@ internal sealed class OwnSongColumns
         DeletedAtUtc = s.DeletedAtUtc,
         Artist = s.Artist,
         Artists = s.Artists,
+        ArtistMusicBrainzIds = s.ArtistMusicBrainzIds,
         AlbumArtist = s.AlbumArtist,
         Album = s.Album,
         Title = s.Title,
@@ -107,6 +113,7 @@ internal sealed class OwnSongColumns
         // from its tags (DurationMs), and a list showing "—" for it reads as broken.
         DurationSeconds = s.DurationSeconds ?? s.DurationMs / 1000,
         DurationMs = s.DurationMs,
+        MeasuredDurationSeconds = s.DurationSeconds,
         Bitrate = s.Bitrate,
         ReplayGainTrackGain = s.ReplayGainTrackGain,
         ReplayGainTrackPeak = s.ReplayGainTrackPeak,
