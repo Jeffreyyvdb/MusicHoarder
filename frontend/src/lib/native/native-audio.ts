@@ -1,3 +1,4 @@
+import { normalizeEqualizerBands } from '#lib/audio/equalizer.ts';
 import { offlineStore } from '#lib/stores/offline.svelte.ts';
 import { nativePlatform, nativePlugin, type NativePlatform, type NativePlugin } from './shell.ts';
 
@@ -139,6 +140,10 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
   private commandsDirty = false;
   private repeatMode: NativeRepeatMode = 'off';
   private repeatDirty = false;
+  private equalizerEnabled = false;
+  private equalizerBands: number[] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  private equalizerDirty = false;
+  private equalizerSent = false;
 
   private last: NativeState | null = null;
   private lastError: { index: number; kind: string } | null = null;
@@ -376,6 +381,20 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
     this.scheduleFlush();
   }
 
+  /** Real-time 10-band ISO equalizer state forwarded to iOS and Android audio engines. */
+  setEqualizer(enabled: boolean, bands: readonly number[]): void {
+    const normalized = normalizeEqualizerBands(bands);
+    const same =
+      this.equalizerSent &&
+      this.equalizerEnabled === enabled &&
+      normalized.every((gain, i) => this.equalizerBands[i] === gain);
+    if (same) return;
+    this.equalizerEnabled = enabled;
+    this.equalizerBands = normalized;
+    this.equalizerDirty = true;
+    this.scheduleFlush();
+  }
+
   /**
    * Whether there is a route sheet to open. Android's output switcher sits on the media
    * notification instead, where the system puts it.
@@ -455,6 +474,14 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
     if (this.repeatDirty) {
       this.repeatDirty = false;
       this.send('setRepeatMode', { mode: this.repeatMode });
+    }
+    if (this.equalizerDirty) {
+      this.equalizerDirty = false;
+      this.equalizerSent = true;
+      this.send('setEqualizer', {
+        enabled: this.equalizerEnabled,
+        bands: [...this.equalizerBands]
+      });
     }
     // While the store is behind, its idea of what follows is behind too.
     if (this.upcomingDirty && this.url && !this.catchingUp && !this.stale) {

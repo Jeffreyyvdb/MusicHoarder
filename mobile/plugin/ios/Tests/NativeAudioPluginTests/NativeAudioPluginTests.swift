@@ -686,4 +686,79 @@ final class NativeAudioPluginTests: XCTestCase {
             XCTAssertEqual(ShellServerPlugin.parse(url), .invalid, url)
         }
     }
+
+    // MARK: - EqualizerDSP & EqualizerProcessor
+
+    func testEqualizerClampsBandsAndComputesHeadroom() {
+        let snapshot = EqualizerDSP.makeSnapshot(
+            version: 1,
+            enabled: true,
+            bands: [20, -25, 3.26, Float.nan, 6, 0, 0, 0, 0, 0]
+        )
+        XCTAssertEqual(snapshot.gain(at: 0), 12)
+        XCTAssertEqual(snapshot.gain(at: 1), -12)
+        XCTAssertEqual(snapshot.gain(at: 2), 3.5)
+        XCTAssertEqual(snapshot.gain(at: 3), 0)
+        XCTAssertEqual(snapshot.gain(at: 4), 6)
+        XCTAssertTrue(snapshot.hasActiveBands)
+        XCTAssertEqual(snapshot.headroomLinear, powf(10.0, -12.0 / 20.0), accuracy: 0.0001)
+
+        let disabled = EqualizerDSP.makeSnapshot(version: 2, enabled: false, bands: [6, 6, 0, 0, 0, 0, 0, 0, 0, 0])
+        XCTAssertEqual(disabled.headroomLinear, 1.0, accuracy: 0.0001)
+    }
+
+    func testEqualizerBiquadCoefficientsAndUnityBypass() {
+        XCTAssertEqual(
+            EqualizerDSP.computeCoefficients(type: .peaking, frequency: 1000, sampleRate: 48000, gainDb: 0),
+            .unity
+        )
+        let peak = EqualizerDSP.computeCoefficients(type: .peaking, frequency: 1000, sampleRate: 48000, gainDb: 6)
+        let w = (2.0 * Double.pi * 1000.0) / 48000.0
+        let numRe = peak.b0 + peak.b1 * cos(w) + peak.b2 * cos(2 * w)
+        let numIm = -(peak.b1 * sin(w) + peak.b2 * sin(2 * w))
+        let denRe = 1.0 + peak.a1 * cos(w) + peak.a2 * cos(2 * w)
+        let denIm = -(peak.a1 * sin(w) + peak.a2 * sin(2 * w))
+        let mag = hypot(numRe, numIm) / hypot(denRe, denIm)
+        XCTAssertEqual(mag, pow(10.0, 6.0 / 20.0), accuracy: 0.001)
+    }
+
+    func testEqualizerProcessorBypassAndClippingSafety() {
+        let processor = EqualizerProcessor(sampleRate: 48000, channels: 1)
+        processor.prepare(sampleRate: 48000, channels: 1)
+
+        // Disabled EQ with unity ReplayGain must leave samples untouched
+        let disabledSnap = EqualizerDSP.makeSnapshot(version: 1, enabled: false, bands: [12, 12, 0, 0, 0, 0, 0, 0, 0, 0])
+        processor.syncSnapshot(disabledSnap)
+        var samples: [Float] = [0.25, -0.5, 0.75, -0.125]
+        let original = samples
+        samples.withUnsafeMutableBufferPointer { buf in
+            processor.process(
+                samples: buf.baseAddress!,
+                sampleCount: buf.count,
+                channelsInBuffer: 1,
+                channelOffset: 0,
+                replayGain: 1.0
+            )
+        }
+        XCTAssertEqual(samples, original)
+
+        // Enabled EQ with +12 dB boost and +6 dB ReplayGain must stay clamped within [-1, 1]
+        let boostedSnap = EqualizerDSP.makeSnapshot(version: 2, enabled: true, bands: [0, 0, 0, 0, 0, 12, 0, 0, 0, 0])
+        processor.syncSnapshot(boostedSnap)
+        var sine = (0..<512).map { i in Float(sin(2.0 * Double.pi * 1000.0 * Double(i) / 48000.0)) }
+        sine.withUnsafeMutableBufferPointer { buf in
+            processor.process(
+                samples: buf.baseAddress!,
+                sampleCount: buf.count,
+                channelsInBuffer: 1,
+                channelOffset: 0,
+                replayGain: 2.0
+            )
+        }
+        for sample in sine {
+            XCTAssertGreaterThanOrEqual(sample, -1.0)
+            XCTAssertLessThanOrEqual(sample, 1.0)
+            XCTAssertTrue(sample.isFinite)
+        }
+    }
 }

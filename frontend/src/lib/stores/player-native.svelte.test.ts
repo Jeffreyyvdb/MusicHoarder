@@ -529,6 +529,41 @@ describe('ReplayGain loudness normalization on native devices', () => {
   });
 });
 
+describe('10-band equalizer on native devices', () => {
+  it('syncs setEqualizer on initialization and live updates without reloading playback', async () => {
+    const { playbackSettingsStore } = await import('./playback-settings.svelte');
+    playbackSettingsStore.resetForTest();
+    playbackSettingsStore.setEqualizerEnabled(true);
+    playbackSettingsStore.setEqualizerPreset('bass-boost');
+
+    const { playerStore } = await loadPlayer();
+    await playerStore.playSong(song(1), [song(1)]);
+    await settle();
+
+    expect(device.last('setEqualizer')).toEqual({
+      enabled: true,
+      bands: [6, 5, 4, 2, 0, 0, 0, 0, 0, 0]
+    });
+
+    const loadsBefore = device.of('loadTrack').length;
+    playbackSettingsStore.setEqualizerBand(5, 8.5);
+    await settle();
+
+    expect(device.of('loadTrack').length).toBe(loadsBefore);
+    expect(device.last('setEqualizer')).toEqual({
+      enabled: true,
+      bands: [6, 5, 4, 2, 0, 8.5, 0, 0, 0, 0]
+    });
+
+    playbackSettingsStore.setEqualizerEnabled(false);
+    await settle();
+    expect(device.last('setEqualizer')).toEqual({
+      enabled: false,
+      bands: [6, 5, 4, 2, 0, 8.5, 0, 0, 0, 0]
+    });
+  });
+});
+
 describe('repeat mode on the device', () => {
   it('syncs setRepeatMode and wraps upcoming tracks up to 20 items for Repeat All', async () => {
     const { playerStore } = await loadPlayer();
