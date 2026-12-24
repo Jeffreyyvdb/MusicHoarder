@@ -564,7 +564,7 @@ describe('no-color-only-inline-link in .svelte markup', () => {
     '<Card>Open <a href="/settings" class={cn("text-primary", "underline-offset-2 hover:underline")}>Settings</a>.</Card>',
     '<p>Read <a href="/guide" class="mh-inline-link">the guide</a>.</p>',
     '<p>Read <a href="/faq" class="text-primary underline hover:decoration-2">the FAQ</a>.</p>',
-    '<div class="flex"><a href="/all" class="text-primary inline-flex items-center hover:underline">See all</a></div>'
+    '<div class="flex"><a href="/all" class="text-primary mh-target-min hover:underline">See all</a></div>'
   ].join('\n');
 
   it('reports inline prose <a> links combining text-primary and hover:underline without resting underline', () => {
@@ -677,6 +677,30 @@ describe('no-coarse-only-target-expansion in .svelte markup', () => {
       'Controls.svelte:8:1: local(no-coarse-only-target-expansion)'
     ]);
   });
+
+  it('resolves local <script> class constants such as INLINE_LINK and HEADER_LINK', () => {
+    const withConstants = [
+      '<script lang="ts">',
+      "  const INLINE_LINK = 'relative hover:underline pointer-coarse:after:absolute pointer-coarse:after:-inset-y-3';",
+      "  const HEADER_LINK = 'text-primary relative inline-flex items-center pointer-coarse:after:absolute pointer-coarse:after:-top-5';",
+      "  const GOOD_LINK = 'mh-target-min focus-ring relative hover:underline pointer-coarse:after:absolute pointer-coarse:after:-inset-y-3';",
+      '</script>',
+      '',
+      '<a href="/track/1" class={cn("text-foreground", INLINE_LINK)}>Track</a>',
+      '<a href="/inbox" class="{HEADER_LINK} shrink-0">Open Inbox</a>',
+      '<a href="/track/2" class={cn("text-foreground", GOOD_LINK)}>Compliant</a>',
+      '<a href="/inbox" class="{HEADER_LINK} min-h-6">Overridden</a>'
+    ].join('\n');
+
+    expect(
+      checkSvelteMarkup('History.svelte', withConstants).map((p) =>
+        p.split(': ').slice(0, 2).join(': ')
+      )
+    ).toEqual([
+      'History.svelte:7:1: local(no-coarse-only-target-expansion)',
+      'History.svelte:8:1: local(no-coarse-only-target-expansion)'
+    ]);
+  });
 });
 
 describe('no-undersized-target in .svelte markup', () => {
@@ -723,6 +747,73 @@ describe('no-undersized-target in .svelte markup', () => {
       'Buttons.svelte:3:1: local(no-undersized-target)'
     ]);
     expect(problems.every((p) => p.includes('mh-target-min'))).toBe(true);
+  });
+
+  it('flags unpadded standalone <a> elements outside prose containers and exempts compliant links and wrappers', () => {
+    const source = [
+      '<script lang="ts">',
+      "  import { ExternalLink } from '@lucide/svelte';",
+      "  import CoverArt from './CoverArt.svelte';",
+      "  const COMPACT_LINK = 'text-foreground focus-ring truncate text-sm font-semibold hover:underline';",
+      '</script>',
+      '',
+      '<div class="min-w-0"><a href="/album/1" class="text-subheadline block truncate font-semibold hover:underline md:text-sm">Release</a></div>',
+      '<div class="flex items-baseline gap-2"><a href="/track/1" class={COMPACT_LINK}>Track</a></div>',
+      '<ul class="space-y-1.5"><li class="flex items-baseline gap-1.5"><a href="/track/2" class="text-foreground font-medium hover:underline">Row link</a></li></ul>',
+      '<div class="min-w-0"><a href="/album/1" class="text-subheadline mh-target-min focus-ring max-w-full rounded-xs font-semibold md:text-sm"><span class="min-w-0 truncate">Release</span></a></div>',
+      '<p>Open <a href="/settings" class="text-primary underline hover:decoration-2">settings</a> for more.</p>',
+      '<div><a href="/spotify" class="mh-inline-link">Open Spotify</a></div>',
+      '<a href="/track/3" class="text-primary relative text-xs after:absolute after:-inset-y-2 after:inset-x-0">Expanded</a>',
+      '<a href="/track/4" class="inline-flex h-8 items-center px-2 text-sm">Tall link</a>',
+      '<a href="/track/5" class="inline-flex items-center rounded-md px-2 py-1 text-xs">Padded link</a>',
+      '<div class="grid grid-cols-2"><a href="/card" class="flex items-center text-sm">Grid item</a></div>',
+      '<a href="/playlist/1" class="focus-ring block rounded-md"><div class="aspect-square">Card</div></a>',
+      '<a href="/album/2" class="focus-ring block rounded-md"><CoverArt /></a>',
+      '<a href="/track/6" class="min-w-0 hover:underline"><span class="block truncate text-sm">Title</span><span class="block truncate text-xs">Artist</span></a>',
+      '<a href="#main" class="sr-only focus:not-sr-only">Skip to content</a>',
+      '<a href="/ext" class="text-primary inline-flex items-center gap-1 text-xs hover:underline">Open <ExternalLink class="size-3" /></a>'
+    ].join('\n');
+
+    const problems = checkSvelteMarkup('Links.svelte', source);
+    expect(problems.map((p) => p.split(': ').slice(0, 2).join(': '))).toEqual([
+      'Links.svelte:7:22: local(no-undersized-target)',
+      'Links.svelte:8:40: local(no-undersized-target)',
+      'Links.svelte:9:65: local(no-undersized-target)',
+      'Links.svelte:21:1: local(no-undersized-target)'
+    ]);
+    expect(problems.every((p) => p.includes('mh-target-min'))).toBe(true);
+  });
+});
+
+describe('no-underline-only-focus in .svelte markup', () => {
+  it('flags interactive elements and <script> class constants combining focus-visible:outline-hidden with focus-visible:underline', () => {
+    const source = [
+      '<script lang="ts">',
+      "  const BAD_LINK = 'mh-target-min relative focus-visible:outline-hidden hover:underline focus-visible:underline';",
+      "  const HIDE_ONLY = 'mh-target-min relative focus-visible:outline-hidden';",
+      "  const GOOD_LINK = 'mh-target-min focus-ring relative rounded-xs hover:underline';",
+      '</script>',
+      '',
+      '<button type="button" class="text-primary h-8 px-2 focus-visible:underline focus-visible:outline-hidden">Clear</button>',
+      '<a href="/track/1" class="mh-target-min focus-visible:outline-hidden focus-visible:underline">Track</a>',
+      '<a href="/track/2" class={cn("text-primary", HIDE_ONLY, "focus-visible:underline")}>Split</a>',
+      '<a href="/track/3" class={cn("text-primary", BAD_LINK)}>Uses bad constant</a>',
+      '<button type="button" class="text-primary focus-ring h-8 rounded-xs px-2">Good</button>',
+      '<button type="button" class="text-primary focus-ring-inset h-8 px-2 focus-visible:underline focus-visible:outline-hidden">Inset</button>',
+      '<button type="button" class="text-destructive focus-ring-destructive h-8 px-2 focus-visible:underline focus-visible:outline-hidden">Delete</button>',
+      '<a href="/docs" class="mh-target-min focus-visible:outline-2 focus-visible:outline-ring focus-visible:underline">Explicit outline</a>',
+      '<a href="/docs" class="mh-target-min focus-visible:underline">Native outline kept</a>',
+      '<a href="/track/4" class={cn("text-primary", GOOD_LINK)}>Uses good constant</a>'
+    ].join('\n');
+
+    const problems = checkSvelteMarkup('FocusLinks.svelte', source);
+    expect(problems.map((p) => p.split(': ').slice(0, 2).join(': '))).toEqual([
+      'FocusLinks.svelte:2:9: local(no-underline-only-focus)',
+      'FocusLinks.svelte:7:1: local(no-underline-only-focus)',
+      'FocusLinks.svelte:8:1: local(no-underline-only-focus)',
+      'FocusLinks.svelte:9:1: local(no-underline-only-focus)'
+    ]);
+    expect(problems.every((p) => p.includes('focus-ring'))).toBe(true);
   });
 });
 

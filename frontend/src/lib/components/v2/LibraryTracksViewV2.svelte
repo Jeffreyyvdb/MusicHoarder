@@ -478,7 +478,7 @@
       <button
         type="button"
         onclick={() => listView.clearFilters()}
-        class="text-primary text-subheadline relative flex h-8 shrink-0 items-center px-2 font-medium after:absolute after:inset-x-0 after:-inset-y-1.5 focus-visible:underline focus-visible:outline-hidden"
+        class="text-primary text-subheadline focus-ring relative flex h-8 shrink-0 items-center rounded-xs px-2 font-medium after:absolute after:inset-x-0 after:-inset-y-1.5"
       >
         Clear
       </button>

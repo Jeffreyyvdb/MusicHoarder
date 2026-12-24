@@ -1615,7 +1615,7 @@
                title is a button stretched over the row; the disclosure and menu sit above it. -->
           <button
             type="button"
-            class="text-body active:after:bg-accent block w-full truncate text-left after:absolute after:inset-0 focus-visible:underline focus-visible:outline-hidden"
+            class="text-body active:after:bg-accent focus-ring block w-full truncate rounded-xs text-left after:absolute after:inset-0"
             onclick={() => songDetail.open(songId)}
           >
             {item.title}

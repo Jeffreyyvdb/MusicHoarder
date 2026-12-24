@@ -306,15 +306,15 @@
                   <div class="flex min-w-48 flex-1 items-center gap-3">
                     {@render coverThumbnail(item)}
                     <div class="min-w-0 flex-1">
-                      <div class="flex items-baseline gap-2 truncate">
+                      <div class="flex items-baseline gap-2">
                         <a
                           href={`/track/${item.id}`}
-                          class="text-foreground hover:text-primary focus-ring truncate rounded-xs text-sm font-semibold transition-colors hover:underline"
+                          class="text-foreground hover:text-primary mh-target-min focus-ring min-w-0 rounded-xs text-sm font-semibold transition-colors hover:underline"
                         >
-                          {item.title}
+                          <span class="min-w-0 truncate">{item.title}</span>
                         </a>
                         {#if item.artist}
-                          <span class="text-muted-foreground truncate text-sm">
+                          <span class="text-muted-foreground min-w-0 truncate text-sm">
                             {item.artist}
                           </span>
                         {/if}
@@ -367,15 +367,15 @@
                   <div class="flex min-w-48 flex-1 items-center gap-3">
                     {@render coverThumbnail(item)}
                     <div class="min-w-0 flex-1">
-                      <div class="flex items-baseline gap-2 truncate">
+                      <div class="flex items-baseline gap-2">
                         <a
                           href={`/track/${item.id}`}
-                          class="text-foreground hover:text-primary focus-ring truncate rounded-xs text-sm font-semibold transition-colors hover:underline"
+                          class="text-foreground hover:text-primary mh-target-min focus-ring min-w-0 rounded-xs text-sm font-semibold transition-colors hover:underline"
                         >
-                          {item.title}
+                          <span class="min-w-0 truncate">{item.title}</span>
                         </a>
                         {#if item.artist}
-                          <span class="text-muted-foreground truncate text-sm">
+                          <span class="text-muted-foreground min-w-0 truncate text-sm">
                             {item.artist}
                           </span>
                         {/if}

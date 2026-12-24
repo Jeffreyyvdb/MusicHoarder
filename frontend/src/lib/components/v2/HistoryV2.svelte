@@ -323,9 +323,10 @@
     'relative -my-2 flex h-11 items-center before:pointer-events-none before:absolute before:inset-x-0 before:inset-y-1 before:rounded-lg before:bg-muted has-[input:focus-visible]:before:outline-2 has-[input:focus-visible]:before:outline-offset-2 has-[input:focus-visible]:before:outline-ring';
   const DATE_FIELD = 'relative h-11 bg-transparent px-2.5 text-base focus-visible:outline-hidden';
 
-  // An in-row text link (track, album, artist): 44pt tall on touch via a pseudo-element.
+  // An in-row text link (track, album, artist): >=24px desktop target via mh-target-min and 44pt
+  // tall on touch via a pseudo-element.
   const INLINE_LINK =
-    'relative focus-visible:outline-hidden hover:underline focus-visible:underline pointer-coarse:after:absolute pointer-coarse:after:-inset-y-3 pointer-coarse:after:-inset-x-1';
+    'mh-target-min focus-ring relative rounded-xs hover:underline pointer-coarse:after:absolute pointer-coarse:after:-inset-y-3 pointer-coarse:after:-inset-x-1';
 </script>
 
 <!-- ── desktop chip bands (a phone uses the sheet below) ───────────────────── -->
