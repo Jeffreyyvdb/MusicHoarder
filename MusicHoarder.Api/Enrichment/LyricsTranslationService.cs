@@ -38,8 +38,9 @@ public interface ILyricsTranslationService
 /// (<see cref="LyricsTranslationOptions.Model"/>) and reasoning off — same credential pattern as
 /// <see cref="LlmLyricsAligner"/>. The LLM only ever sees numbered text lines (timestamps stripped);
 /// code re-attaches the original LRC tags via <see cref="TranslatedLyricsAssembler"/>, so timing can
-/// never be corrupted by the model. Every chunk must return exactly one entry per input line or the
-/// whole generation fails — a misaligned document is worse than none.
+/// never be corrupted by the model. Every chunk must return exactly one entry per input line, or the
+/// explicit all-English reply (<c>"en"</c> with an empty array), or the whole generation fails — a
+/// misaligned document is worse than none.
 /// </summary>
 public sealed class LyricsTranslationService(
     HttpClient httpClient,
@@ -100,11 +101,18 @@ public sealed class LyricsTranslationService(
             var chunk = source.Skip(offset).Take(opts.ChunkSize).Select(l => l.Text).ToList();
             var response = await TranslateChunkAsync(chunk, artist, title, language, creds, opts, ct);
 
-            language ??= response.Language?.Trim().ToLowerInvariant();
+            // "en" only says this chunk is English, so any other language a chunk reports names the song.
+            var chunkLanguage = response.Language?.Trim().ToLowerInvariant();
+            if ((language is null or "en") && !string.IsNullOrEmpty(chunkLanguage))
+                language = chunkLanguage;
 
-            // Whole-song-English short-circuit: signalled by an empty lines array on the first chunk.
-            if (offset == 0 && language == "en" && response.Lines is not { Count: > 0 })
-                return new LyricsTranslationResult(null, null, null, null, "en", model);
+            // All-English chunk: nothing to translate here, but another chunk may still need it.
+            if (chunkLanguage == "en" && response.Lines is { Count: 0 })
+            {
+                romanized.AddRange(chunk);
+                translated.AddRange(chunk);
+                continue;
+            }
 
             if (response.Lines is null || response.Lines.Count != chunk.Count)
                 throw new InvalidOperationException(
@@ -121,8 +129,8 @@ public sealed class LyricsTranslationService(
             }
         }
 
-        // A model may answer an all-English song with per-line passthrough instead of the empty-lines
-        // signal; storing verbatim copies would surface a pointless toggle, so detect and drop them.
+        // An all-English song ends up as verbatim copies, whether its chunks came back empty or as
+        // per-line passthrough; storing those would surface a pointless toggle, so drop them.
         if (language == "en"
             && romanized.SequenceEqual(source.Select(l => l.Text))
             && translated.SequenceEqual(source.Select(l => l.Text)))
@@ -151,16 +159,18 @@ public sealed class LyricsTranslationService(
             "line's word order and rhythm so it can be sung along.\n" +
             "2. \"t\" — a natural English translation of the line.\n" +
             "Lines that are already English: return the line unchanged for both \"r\" and \"t\".\n" +
-            "If the ENTIRE song is in English, return {\"language\":\"en\",\"lines\":[]} instead.\n" +
-            "Also detect the song's dominant language as an ISO 639-1 code.\n" +
+            "The lines may be only one part of a song; judge just the numbered lines you are given.\n" +
+            "If EVERY given line is in English, return {\"language\":\"en\",\"lines\":[]} instead, even when the " +
+            "rest of the song is in another language.\n" +
+            "Otherwise \"language\" is the ISO 639-1 code of the main non-English language in the given lines.\n" +
             "Return ONLY JSON: {\"language\":\"xx\",\"lines\":[{\"i\":<line number>,\"r\":\"...\",\"t\":\"...\"}]} " +
             "with exactly one entry per input line, in order, using the given line numbers.";
 
         var sb = new StringBuilder();
         if (!string.IsNullOrWhiteSpace(artist) || !string.IsNullOrWhiteSpace(title))
             sb.Append("Song: ").Append(artist).Append(" — ").Append(title).Append('\n');
-        if (!string.IsNullOrWhiteSpace(knownLanguage))
-            sb.Append("Dominant language (already detected from earlier lines): ").Append(knownLanguage).Append('\n');
+        if (!string.IsNullOrWhiteSpace(knownLanguage) && knownLanguage != "en")
+            sb.Append("Non-English language found in earlier lines of this song: ").Append(knownLanguage).Append('\n');
         sb.Append("LYRIC LINES (number then a tab then the text):\n");
         for (var i = 0; i < lines.Count; i++)
             sb.Append(i).Append('\t').Append(lines[i]).Append('\n');
