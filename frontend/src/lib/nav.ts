@@ -31,6 +31,7 @@ import Settings from '@lucide/svelte/icons/settings';
 import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
 import Sparkles from '@lucide/svelte/icons/sparkles';
 import Tags from '@lucide/svelte/icons/tags';
+import Trash2 from '@lucide/svelte/icons/trash-2';
 import UserCheck from '@lucide/svelte/icons/user-check';
 import Users from '@lucide/svelte/icons/users';
 import VolumeX from '@lucide/svelte/icons/volume-x';
@@ -391,6 +392,15 @@ export const NAV_GROUPS: NavGroup[] = [
         icon: FolderTree,
         hubSection: 'library',
         keywords: 'directories folders tree match'
+      },
+      {
+        // Stored files no library uses any more, kept until the admin deletes them.
+        id: 'unused-files',
+        label: 'Unused files',
+        href: '/unused-files',
+        icon: Trash2,
+        hubSection: 'library',
+        keywords: 'unused files delete disk space storage cleanup orphan removed songs videos'
       },
       {
         id: 'quality',

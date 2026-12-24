@@ -62,6 +62,7 @@ export const API_ACTIONS = {
   'PATCH /songs/:id/metadata': 'song-edit-tags',
   'PUT /songs/:id/cover': 'song-edit-cover',
   'POST /api/songs/:id/report': 'song-report',
+  'POST /api/unused-files/delete': 'unused-files-delete',
 
   // Sharing and people
   'POST /api/shares': 'share-create',

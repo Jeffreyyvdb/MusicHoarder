@@ -59,7 +59,8 @@ export const GROUPED_PAGES: readonly string[] = [
   '/stats',
   '/history',
   '/shares',
-  '/reports'
+  '/reports',
+  '/unused-files'
 ];
 
 /**

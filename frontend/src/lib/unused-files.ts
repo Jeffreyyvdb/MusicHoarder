@@ -1,0 +1,49 @@
+import type { UnusedFile, UnusedFileDeletion } from '#lib/api-client.ts';
+import { formatFileSize, formatRelativeTime } from '#lib/formatters.ts';
+
+/** The most files one deletion takes; the API refuses more. */
+export const MAX_SELECTION = 500;
+
+export function unusedFileKey(file: Pick<UnusedFile, 'kind' | 'id'>): string {
+  return `${file.kind}:${file.id}`;
+}
+
+/** The last song that had the file, else the file's own name. */
+export function unusedFileName(file: UnusedFile): string {
+  const title = file.title?.trim();
+  const artist = file.artist?.trim();
+  if (title && artist) return `${title} — ${artist}`;
+  return title || file.fileName;
+}
+
+export function unusedFileDetails(file: UnusedFile): string {
+  return [
+    file.kind === 'video' ? 'Music video' : 'Audio',
+    formatFileSize(file.sizeBytes),
+    `last used ${formatRelativeTime(file.lastUsedAtUtc)}`,
+    file.lastOwner
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+export function fileCount(count: number): string {
+  return `${count.toLocaleString()} ${count === 1 ? 'file' : 'files'}`;
+}
+
+export function deletionSummary({
+  deleted,
+  deletedBytes,
+  inUse,
+  failed
+}: UnusedFileDeletion): string {
+  return [
+    deletedBytes > 0
+      ? `Deleted ${fileCount(deleted)}, ${formatFileSize(deletedBytes)}.`
+      : `Deleted ${fileCount(deleted)}.`,
+    inUse > 0 ? `Kept ${fileCount(inUse)} now in use again.` : null,
+    failed > 0 ? `Couldn't delete ${fileCount(failed)}.` : null
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
