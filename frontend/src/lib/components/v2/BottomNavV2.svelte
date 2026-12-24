@@ -39,6 +39,29 @@
   });
   const visible = $derived(!songDetail.covering && bottomBar.kind === 'tabs');
 
+  let navEl = $state<HTMLElement | null>(null);
+  $effect(() => {
+    const el = navEl;
+    if (!el) {
+      bottomBar.setTabBarHeight(undefined);
+      return;
+    }
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver((entries) => {
+      const blockSize = entries[0]?.borderBoxSize?.[0]?.blockSize;
+      const height =
+        typeof blockSize === 'number' && blockSize > 0
+          ? blockSize
+          : el.getBoundingClientRect().height;
+      bottomBar.setTabBarHeight(height);
+    });
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      bottomBar.setTabBarHeight(undefined);
+    };
+  });
+
   // Admins only: a demo session has no pipeline stream, so its dot could only ever lie.
   const running = $derived(isAdmin(user) && pipelineOverlay.isAnyRunning);
   // The same figure as the sidebar's Inbox badge and the sum of the Inbox hub's first section —
@@ -64,12 +87,13 @@
        shapes take them. Positioned from the shared geometry vars (app.css), like the MiniPlayer
        that docks above it and the content padding that clears both. -->
   <nav
+    bind:this={navEl}
     aria-label="Tabs"
-    class="pointer-events-none fixed inset-x-0 bottom-(--mh-tabbar-offset) z-40 flex gap-2 pr-[max(16px,env(safe-area-inset-right))] pl-[max(16px,env(safe-area-inset-left))] md:hidden"
+    class="pointer-events-none fixed inset-x-0 bottom-(--mh-tabbar-offset) z-40 flex gap-[8px] pr-[max(16px,env(safe-area-inset-right))] pl-[max(16px,env(safe-area-inset-left))] md:hidden"
   >
     <div
       data-mh-tabbar=""
-      class="mh-glass mh-chrome pointer-events-auto flex h-(--mh-tabbar-h) min-w-0 flex-1 items-stretch rounded-full p-1"
+      class="mh-glass mh-chrome pointer-events-auto flex min-h-(--mh-tabbar-h) min-w-0 flex-1 items-stretch rounded-full p-[4px]"
     >
       {#each tabs as tab (tab.id)}
         {@const isActive = tab.id === activeId}
@@ -88,7 +112,7 @@
           aria-current={isActive ? 'page' : undefined}
           aria-label={extras.length ? `${tab.label}, ${extras.join(', ')}` : undefined}
           class={cn(
-            'relative flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-full focus-visible:outline-hidden',
+            'relative flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-full py-1 focus-visible:outline-hidden',
             'text-foreground data-[active=true]:bg-foreground/[0.08] data-[active=true]:text-tab-active',
             'focus-visible:ring-ring focus-visible:ring-2 focus-visible:ring-inset'
           )}
@@ -98,13 +122,15 @@
             strokeWidth={isActive ? 2.25 : 1.75}
             aria-hidden="true"
           />
-          <span class="text-caption-2 max-w-full truncate px-px">{tab.label}</span>
+          <span class="text-caption-2 max-w-full px-px text-center [overflow-wrap:anywhere]">
+            {tab.label}
+          </span>
           {#if badge != null}
             <!-- z-10: every tab is positioned, so a later tab (the active one's fill) would otherwise
                  paint over a badge wide enough ("99+") to reach into it. -->
             <span
               data-mh-tab-badge=""
-              class="bg-destructive text-destructive-foreground text-caption-2 absolute top-[3px] left-[calc(50%+4px)] z-10 grid h-[18px] min-w-[18px] place-items-center rounded-full px-[5px] font-semibold tabular-nums"
+              class="bg-destructive text-destructive-foreground text-caption-2 absolute top-[0.1875rem] left-[calc(50%+0.25rem)] z-10 grid min-h-[1.125rem] min-w-[1.125rem] place-items-center rounded-full px-[0.3125rem] font-semibold tabular-nums"
               aria-hidden="true"
             >
               {badge > 99 ? '99+' : badge}
@@ -126,7 +152,7 @@
       type="button"
       aria-label="Search"
       data-mh-tabbar-search=""
-      class="mh-glass mh-chrome text-foreground focus-visible:ring-ring pointer-events-auto grid size-(--mh-tabbar-h) shrink-0 place-items-center rounded-full focus-visible:ring-2 focus-visible:outline-hidden"
+      class="mh-glass mh-chrome text-foreground focus-visible:ring-ring pointer-events-auto grid min-h-(--mh-tabbar-h) min-w-[62px] shrink-0 place-items-center self-stretch rounded-full px-[6px] focus-visible:ring-2 focus-visible:outline-hidden"
       onpointerdown={warmSearch}
       onfocus={warmSearch}
       onclick={() => commandPalette.setOpen(true)}

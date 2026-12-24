@@ -140,11 +140,27 @@
   });
   $effect(() => () => backPreviews.clear());
   let gradingErrorVisible = $state(false);
+
+  // Keep Sonner's root-level toast clearance (--mh-toast-bar) in step with the live rendered
+  // bottom bar height when the bar grows under 200% text resize or Dynamic Type.
+  $effect(() => {
+    if (typeof document === 'undefined') return;
+    const root = document.documentElement;
+    const height = bottomBar.kind === 'none' ? undefined : bottomBar.height;
+    if (height) {
+      root.style.setProperty('--mh-toast-bar', `${height}px`);
+    } else {
+      root.style.removeProperty('--mh-toast-bar');
+    }
+    return () => {
+      root.style.removeProperty('--mh-toast-bar');
+    };
+  });
 </script>
 
 <Sidebar.Provider
   bind:open={sidebarOpen}
-  style={bottomBar.height ? `--mh-bar-h: ${bottomBar.height}px` : ''}
+  style={bottomBar.kind !== 'none' && bottomBar.height ? `--mh-bar-h: ${bottomBar.height}px` : ''}
   data-mh-bar={bottomBar.kind}
   data-mh-player={playerState}
   data-mh-drawer={drawerOpen ? '1' : '0'}

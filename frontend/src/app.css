@@ -684,7 +684,9 @@
    sits the bar 10px into the home-indicator inset (as iOS does) but never closer than 8px to the
    edge; --mh-vv-bottom is the browser's bottom chrome in a tab (0 in the installed app). */
 [data-slot='sidebar-wrapper'] {
-  --mh-tabbar-h: 62px;
+  /* 62px at the default 16px root font size and --mh-dt: 1, growing with browser text resize and
+     Dynamic Type so BottomNavV2 and InboxDecisionBar keep breathing room around scaled labels. */
+  --mh-tabbar-h: max(62px, calc(18px + 2.75rem * var(--mh-dt, 1)));
   /* 56px at the default Text Size, growing with browser root font size and Dynamic Type (--mh-dt):
      its two lines of text (1.25rem + 1.125rem = 2.375rem) plus 18px of padding, so a larger
      setting never presses them to the edges. */
@@ -728,7 +730,7 @@
    under its own name, derived from the wrapper's attributes through :has(). Only the (app) shell
    uses it; the sizes repeat the wrapper's (62px bar, 56px player). */
 :root {
-  --mh-toast-bar: 62px;
+  --mh-toast-bar: max(62px, calc(18px + 2.75rem * var(--mh-dt, 1)));
   --mh-toast-player: 0px;
   --mh-toast-bottom: calc(
     max(8px, calc(max(env(safe-area-inset-bottom), var(--mh-vv-bottom, 0px)) - 10px)) +
