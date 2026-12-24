@@ -1,6 +1,6 @@
 # Multi-stage build for SvelteKit + Bun + adapter-node.
 # Build stages use Bun for fast installs; the runtime stage uses Bun to serve
-# the adapter-node output via `bun build/index.js`.
+# the adapter-node output via `bun server/index.ts`.
 #
 # The stages are cut by what invalidates them. Both installs read only package.json and bun.lock,
 # so a source change runs `bun run build` and replaces the small build layer, and nothing else:
@@ -47,13 +47,15 @@ ENV BODY_SIZE_LIMIT=11M
 
 RUN apk add --no-cache curl \
     && addgroup --system --gid 1001 svelte \
-    && adduser --system --uid 1001 svelte
+    && adduser --system --uid 1001 svelte \
+    && install -d -o 1001 -g 1001 /data/kept-builds
 
 # Ordered from what changes least to what changes with every commit. --link makes each layer
 # independent of the ones under it, so it is reused when they change; it cannot look a user name
 # up in the image, hence the numeric ids (svelte:svelte, created above).
 COPY --link --from=prod-deps --chown=1001:1001 /app/node_modules /app/node_modules
 COPY --link --chown=1001:1001 package.json /app/package.json
+COPY --link --chown=1001:1001 server /app/server
 COPY --link --from=build --chown=1001:1001 /app/build /app/build
 
 USER svelte
@@ -67,4 +69,4 @@ EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
     CMD curl -fsS "http://localhost:${PORT:-3000}/api/health" || exit 1
 
-CMD ["bun", "build/index.js"]
+CMD ["bun", "server/index.ts"]

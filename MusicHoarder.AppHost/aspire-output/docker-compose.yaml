@@ -180,9 +180,15 @@ services:
       OTEL_EXPORTER_OTLP_PROTOCOL: "${OTEL_EXPORTER_OTLP_PROTOCOL:-grpc}"
       OTEL_EXPORTER_OTLP_HEADERS: "${OTEL_EXPORTER_OTLP_HEADERS:-}"
       OTEL_SERVICE_NAME: "frontend"
+      SHUTDOWN_TIMEOUT: "590"
+      KEPT_BUILDS_DIR: "/data/kept-builds"
     expose:
       - "8000"
       - "8001"
+    volumes:
+      - type: "volume"
+        target: "/data/kept-builds"
+        source: "musichoarder-kept-builds"
     networks:
       - "aspire"
       - "observability"
@@ -208,6 +214,7 @@ services:
       timeout: "5s"
       retries: 6
       start_period: "20s"
+    stop_grace_period: "10m"
   spotiflac:
     image: "ghcr.io/jeffreyyvdb/musichoarder/spotiflac:${SPOTIFLAC_VERSION:-latest}"
     environment:
@@ -259,4 +266,6 @@ volumes:
   musichoarder-dpkeys:
     driver: "local"
   musichoarder-cover-thumbs:
+    driver: "local"
+  musichoarder-kept-builds:
     driver: "local"

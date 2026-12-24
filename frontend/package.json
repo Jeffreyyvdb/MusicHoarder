@@ -10,7 +10,7 @@
     "dev": "vite dev",
     "build": "vite build",
     "preview": "vite preview",
-    "start:prod": "bun build/index.js",
+    "start:prod": "bun server/index.ts",
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --tsgo-experimental-api && tsrs --noEmit -p src/service-worker/tsconfig.json --pretty false",
     "check:sw": "svelte-kit sync && tsrs --noEmit -p src/service-worker/tsconfig.json --pretty false",
     "check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
