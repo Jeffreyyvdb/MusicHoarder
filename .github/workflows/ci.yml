@@ -153,14 +153,15 @@ jobs:
           seconds: 360
 
   dotnet-tests:
-    # The test suite in three parallel shards. Each builds for itself instead of waiting for a shared
+    # The test suite in two parallel shards. Each builds for itself instead of waiting for a shared
     # build, and leaves the analyzers to `dotnet-checks`: they are more than half of the compile.
+    # A third shard would not answer sooner, because `dotnet-checks` takes about as long as these two.
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2]
     # For the few tests that need what only Postgres does ([PostgresFact]); the rest use EF InMemory.
     # Same major as the AppHost's image. Throwaway credentials, reachable only inside this job.
     services:

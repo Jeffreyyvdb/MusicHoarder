@@ -3,16 +3,15 @@
 # Runs one shard of the API tests that CI's `dotnet` check covers (all but the Invariants namespace,
 # which has its own job). The build must exist already: this passes --no-build.
 #
-# Shards 1 and 2 name the test namespaces they take, and the last shard takes whatever is not named.
-# So every test runs in exactly one shard, and a new namespace needs no change here. Move a name
-# between the lists when one shard has grown much slower than the others.
+# Shard 1 names the test namespaces it takes, and shard 2 takes whatever is not named.
+# So every test runs in exactly one shard, and a new namespace needs no change here. Add or
+# remove a name when one shard has grown much slower than the other.
 #
 # Usage:
-#   bash scripts/dotnet-test-shard.sh <1|2|3> [--print-filter]
+#   bash scripts/dotnet-test-shard.sh <1|2> [--print-filter]
 set -euo pipefail
 
-SHARD_1=(Persistence Playlists Spotify)
-SHARD_2=(Endpoints Download Assets Auth Listening)
+SHARD_1=(Persistence Playlists Spotify Endpoints Assets)
 
 prefix=MusicHoarder.Api.Tests
 
@@ -28,10 +27,9 @@ join() {
 
 case "${1:-}" in
   1) filter="$(join '~' '|' "${SHARD_1[@]}")" ;;
-  2) filter="$(join '~' '|' "${SHARD_2[@]}")" ;;
-  3) filter="$(join '!~' '&' "${SHARD_1[@]}" "${SHARD_2[@]}" Invariants)" ;;
+  2) filter="$(join '!~' '&' "${SHARD_1[@]}" Invariants)" ;;
   *)
-    echo "usage: $0 <1|2|3> [--print-filter]" >&2
+    echo "usage: $0 <1|2> [--print-filter]" >&2
     exit 2
     ;;
 esac
