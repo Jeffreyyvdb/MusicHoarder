@@ -39,6 +39,7 @@ describe('describePeopleError', () => {
     ['last_admin', 'Someone has to stay an administrator.'],
     ['cannot_change_own_capabilities', 'You cannot change your own access.'],
     ['cannot_promote_disabled_account', 'A removed account cannot be made an administrator.'],
+    ['cannot_grant_administer', 'Accounts on this server cannot be made administrators.'],
     ['unknown_capability', 'That permission is not recognized by this server.']
   ])('matches structured ApiError.code %s even when message is unformatted', (code, expected) => {
     const err = new ApiError(code.replaceAll('_', ' '), code, 400);

@@ -180,8 +180,7 @@ public static class FriendsEndpoints
         Role = WireRole.ToWire(user.Role),
         IsAdmin = user.Role == UserRole.Admin,
         CanBeAdmin = user.Role == UserRole.Admin || CanMakeAdmins(options),
-        Capabilities = WireRole.ToWire(
-            user.Role == UserRole.Admin ? CapabilityDefaults.All : user.Capabilities),
+        Capabilities = WireRole.ToWire(CapabilityDefaults.Effective(user.Role, user.Capabilities)),
     });
 
     /// <summary>
@@ -353,8 +352,7 @@ public static class FriendsEndpoints
             CanBeAdmin = f.Role == UserRole.Admin || canMakeAdmins,
             // Effective, not stored: an admin holds everything regardless of their column, and the
             // toggles must show that rather than a misleading set of empty switches.
-            Capabilities = WireRole.ToWire(
-                f.Role == UserRole.Admin ? CapabilityDefaults.All : f.Capabilities),
+            Capabilities = WireRole.ToWire(CapabilityDefaults.Effective(f.Role, f.Capabilities)),
             Grants = grants
                 .Where(g => g.GranteeUserId == f.Id)
                 .Select(g => new

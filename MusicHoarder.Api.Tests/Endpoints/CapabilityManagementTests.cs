@@ -77,6 +77,7 @@ public class CapabilityManagementTests
             options, TestUsers.FriendId, ["TrackListening", "Administer"], storage: StorageMode.Hosted);
 
         Assert.Equal(StatusCodes.Status400BadRequest, StatusOf(result));
+        Assert.Equal("cannot_grant_administer", ErrorOf(result));
         await using var verify = new MusicHoarderDbContext(options);
         Assert.Equal(UserRole.Member, (await verify.Users.SingleAsync(u => u.Id == TestUsers.FriendId)).Role);
     }
@@ -284,6 +285,27 @@ public class CapabilityManagementTests
         // Never the caller (nothing to manage) and never the shared demo login.
         Assert.DoesNotContain(TestUsers.OwnerId, ids);
         Assert.DoesNotContain(TestUsers.DemoId, ids);
+    }
+
+    [Theory]
+    [InlineData(StorageMode.Hosted, false)]
+    [InlineData(StorageMode.Folders, true)]
+    public async Task People_say_who_can_be_an_administrator(StorageMode storage, bool memberCanBe)
+    {
+        var options = NewOptions();
+        await SeedUsers(options, secondAdmin: true);
+
+        await using var db = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(Caller));
+        var result = await FriendsEndpoints.ListFriends(
+            db, new TestCurrentUserAccessor(Caller), Settings(storage), default);
+        var people = ((System.Collections.IEnumerable)result.GetType().GetProperty("Value")!.GetValue(result)!)
+            .Cast<object>().ToDictionary(p => Get<Guid>(p, "Id"), p => Get<bool>(p, "CanBeAdmin"));
+
+        Assert.Equal(memberCanBe, people[TestUsers.FriendId]);
+        Assert.True(people[SecondAdminId]);
+
+        var demoted = await Invoke(options, SecondAdminId, ["TrackListening"], storage: storage);
+        Assert.Equal(memberCanBe, Get<bool>(demoted.GetType().GetProperty("Value")!.GetValue(demoted)!, "CanBeAdmin"));
     }
 
     // --- helpers -----------------------------------------------------------------------------

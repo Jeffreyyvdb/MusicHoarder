@@ -69,4 +69,12 @@ public static class CapabilityDefaults
     /// the same.
     /// </summary>
     public const Capability NewMember = Capability.TrackListening;
+
+    /// <summary>
+    /// What an account may really do. Only the role makes an administrator: it holds every flag whatever
+    /// its column says, and a stored <see cref="Capability.Administer"/> on any other account counts for
+    /// nothing. So a permission change that crosses a demotion cannot leave administrator rights behind.
+    /// </summary>
+    public static Capability Effective(UserRole role, Capability stored) =>
+        role == UserRole.Admin ? All : stored & ~Capability.Administer;
 }

@@ -19,7 +19,8 @@ public class AuthInvariantTests
     /// <summary>
     /// Bounded over every role value the enum defines plus one undefined value, every stored
     /// capability mask over the defined bits and one undefined high bit, and every queried mask
-    /// over the same bits: Can is a bitwise function of (role, stored, query), so these are all
+    /// over the same bits. Only the role makes an administrator, so a stored Administer bit on anyone
+    /// else counts for nothing. Can is a bitwise function of (role, stored, query), so these are all
     /// of its cases.
     /// </summary>
     [Fact]
@@ -40,7 +41,7 @@ public class AuthInvariantTests
                     cases++;
                     var expected = role == UserRole.Admin
                         ? (CapabilityDefaults.All & query) == query
-                        : (stored & query) == query;
+                        : (stored & ~Capability.Administer & query) == query;
                     Assert.True(expected == user.Can(query), $"role={role} stored={stored} query={query}");
                 }
                 if (role == UserRole.Admin)
