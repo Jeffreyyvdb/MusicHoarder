@@ -198,10 +198,12 @@ jobs:
         env:
           MUSICHOARDER_TEST_POSTGRES: Host=127.0.0.1;Port=5432;Username=postgres;Password=postgres
 
+      # Seven shard runs on 2026-12-24 took 170-274 s with the same tests: the runners alone vary this
+      # much, so the hard limit leaves room above the slowest.
       - uses: ./.github/actions/budget
         with:
-          warn_seconds: 270
-          seconds: 360
+          warn_seconds: 300
+          seconds: 420
 
   dotnet:
     # One stable check over the .NET jobs, for ci-gate and the Dependabot wait list.
