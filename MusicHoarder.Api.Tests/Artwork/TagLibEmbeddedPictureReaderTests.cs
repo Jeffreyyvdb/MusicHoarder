@@ -18,6 +18,8 @@ public class TagLibEmbeddedPictureReaderTests : IDisposable
     {
         var path = CopyFixture("silence.mp3");
         Assert.Null(reader.ReadFront(path));
+        Assert.True(reader.HasNoPicture(path));
+        Assert.False(reader.HasNoPicture(path + ".missing"));
     }
 
     [Fact]
