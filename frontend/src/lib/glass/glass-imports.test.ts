@@ -10,7 +10,7 @@ const sources = readdirSync(SRC, { recursive: true, encoding: 'utf8' })
   .filter((file) => /\.(?:ts|svelte)$/.test(file) && !file.endsWith('.test.ts'))
   .map((file) => ({
     file: relative(SRC, join(SRC, file)),
-    code: readFileSync(join(SRC, file), 'utf8').replace(/\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->/g, '')
+    code: readFileSync(join(SRC, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
   }));
 
 /** Files with an import of `specifier` that is still there once the types are gone. */
