@@ -15,6 +15,7 @@ import { replaceUrl } from '#lib/navigation/replace-url.ts';
 import { isAnyUnreleasedSong, isUnreleasedSong } from '#lib/release-status.ts';
 import { shuffleScopes } from '#lib/shuffle-prefs.ts';
 import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
+import { commandPalette } from '#lib/stores/command-palette.svelte.ts';
 import { importListDialog } from '#lib/stores/import-list-dialog.svelte.ts';
 import { pipelineOverlay } from '#lib/stores/pipeline-overlay.svelte.ts';
 import { playerStore, type StartQueueOptions } from '#lib/stores/player.svelte.ts';
@@ -120,6 +121,7 @@ export function createEmptyLibraryController(kind: EmptyLibrarySurface) {
   const handlers = $derived<EmptyLibraryHandlers>({
     onScan: () => void handleScan(),
     scanning,
+    onFindMusic: canAddFromLink ? () => commandPalette.setOpen(true) : undefined,
     onAddFromLink: canAddFromLink ? () => addLinkDialog.open() : undefined,
     onImportList: canAddFromLink ? () => importListDialog.open() : undefined
   });

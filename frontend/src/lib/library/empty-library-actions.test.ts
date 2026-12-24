@@ -46,17 +46,35 @@ describe('emptyLibraryState', () => {
     expect(state.action.disabled).toBe(true);
   });
 
-  it('gives requester members Browse Discover and Add from link with zero admin routes', () => {
-    const onAddFromLink = vi.fn();
-    const state = emptyLibraryState(REQUESTER, 'overview', {
-      onScan: vi.fn(),
-      onAddFromLink
-    });
+  it('starts a member who can request music with search, then a list, then Discover', () => {
+    const onFindMusic = vi.fn();
+    const onImportList = vi.fn();
+    for (const surface of SURFACES) {
+      const state = emptyLibraryState(REQUESTER, surface, {
+        onScan: vi.fn(),
+        onFindMusic,
+        onImportList,
+        onAddFromLink: vi.fn()
+      });
 
-    expect(state.action.label).toBe('Browse Discover');
-    expect(state.action.href).toBe('/discover');
-    expect(state.secondaryActions.map((a) => a.label)).toEqual(['Add from link']);
-    expect(state.secondaryActions[0].onclick).toBe(onAddFromLink);
+      expect(state.action.onclick).toBe(onFindMusic);
+      expect(state.secondaryActions.map((a) => a.label)).toEqual([
+        'Import a list',
+        'Browse Discover'
+      ]);
+      expect(state.secondaryActions[0].onclick).toBe(onImportList);
+      expect(state.hint).not.toMatch(/connect spotify/i);
+    }
+  });
+
+  it('tells a member who cannot request music who to ask, and offers no way to add it', () => {
+    const state = emptyLibraryState(MEMBER, 'overview', {
+      onFindMusic: vi.fn(),
+      onImportList: vi.fn(),
+      onAddFromLink: vi.fn()
+    });
+    expect(state.hint).toContain('Ask the person who invited you');
+    expect([state.action, ...state.secondaryActions].every((a) => !a.onclick)).toBe(true);
   });
 
   it('hides all mutating actions for the read-only demo user', () => {

@@ -94,15 +94,26 @@ describe.each(ACCOUNTS)('the iOS app, for %s', (_name, user) => {
   });
 
   it('offers no way to add music on an empty library', () => {
+    const addsMusic = () => {};
+    const handlers = {
+      onScan: () => {},
+      onFindMusic: addsMusic,
+      onImportList: addsMusic,
+      onAddFromLink: addsMusic
+    };
     const states = [
-      emptyLibraryState(user, 'overview', { onScan: () => {} }),
-      overviewFilterEmptyState('recents', user, { onScan: () => {}, onShowAll: () => {} }),
-      overviewFilterEmptyState('discover', user, { onScan: () => {}, onShowAll: () => {} })
+      emptyLibraryState(user, 'overview', handlers),
+      overviewFilterEmptyState('recents', user, { ...handlers, onShowAll: () => {} }),
+      overviewFilterEmptyState('discover', user, { ...handlers, onShowAll: () => {} })
     ];
     for (const state of states) {
       expect(state.hint).not.toMatch(/link to request|Spotify|from a link|Browse Discover/);
-      const actions: { href?: string }[] = [state.action, ...state.secondaryActions];
+      const actions: { href?: string; onclick?: () => void }[] = [
+        state.action,
+        ...state.secondaryActions
+      ];
       for (const action of actions) {
+        expect(action.onclick).not.toBe(addsMusic);
         if (action.href) expect(isPathAllowedFor(action.href.split('?')[0], user)).toBe(true);
       }
     }

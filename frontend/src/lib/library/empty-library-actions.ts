@@ -6,6 +6,7 @@ import {
   MessageCircle,
   Music2,
   ScanLine,
+  Search,
   Settings,
   Workflow
 } from '@lucide/svelte';
@@ -26,6 +27,8 @@ export type EmptyLibraryHandlers = {
   onScan?: () => void;
   /** Disables the scan button while a scan request is in flight. */
   scanning?: boolean;
+  /** Opens the search, which finds catalog music and accepts a pasted link. */
+  onFindMusic?: () => void;
   /** Opens the AddFromUrlDialog modal/sheet. */
   onAddFromLink?: () => void;
   /** Opens the list import sheet. */
@@ -142,30 +145,39 @@ export function emptyLibraryState(
   }
 
   if (canRequestMusic(user)) {
+    const discover: EmptyStateAction = {
+      label: 'Browse Discover',
+      icon: Compass,
+      href: '/discover'
+    };
+    const importList: EmptyStateAction[] = handlers.onImportList
+      ? [{ label: 'Import a list', icon: FileUp, onclick: handlers.onImportList }]
+      : [];
+    if (!handlers.onFindMusic) {
+      return {
+        title,
+        hint: 'Browse Discover to request your first songs.',
+        action: { ...discover, variant: 'default' },
+        secondaryActions: importList
+      };
+    }
     return {
       title,
-      hint: 'Nothing is in your library yet. Browse Discover or paste a link to request your first tracks.',
+      hint: 'Search for a song or paste a link to add your first music. Or import a list from Spotify, Apple Music or another service.',
       action: {
-        label: 'Browse Discover',
-        icon: Compass,
+        label: 'Search or paste a link',
+        icon: Search,
         variant: 'default',
-        href: '/discover'
+        onclick: handlers.onFindMusic
       },
-      secondaryActions: [
-        ...(handlers.onAddFromLink
-          ? [{ label: 'Add from link', icon: Link2, onclick: handlers.onAddFromLink }]
-          : []),
-        ...(handlers.onImportList
-          ? [{ label: 'Import a list', icon: FileUp, onclick: handlers.onImportList }]
-          : [])
-      ]
+      secondaryActions: [...importList, discover]
     };
   }
 
   if (!offersChats()) {
     return {
       title,
-      hint: 'The library owner has not shared any tracks with you yet. Songs they share with you show up here.',
+      hint: 'Nothing is in your library yet. Songs someone shares with you show up here.',
       action: { label: 'Open Settings', icon: Settings, variant: 'default', href: '/settings' },
       secondaryActions: []
     };
@@ -173,7 +185,7 @@ export function emptyLibraryState(
 
   return {
     title,
-    hint: 'The library owner has not shared any tracks with you yet. Open Chats to see shared links or ask for music.',
+    hint: 'Your account cannot add music yet. Ask the person who invited you to turn it on. Songs they share with you show up here and in Chats.',
     action: {
       label: 'Open Chats',
       icon: MessageCircle,

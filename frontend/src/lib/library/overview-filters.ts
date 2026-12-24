@@ -140,7 +140,7 @@ export function overviewFilterEmptyState(
     if (canRequestMusic(user)) {
       return {
         title,
-        hint: 'Browse Discover or paste a link to request your first tracks and unlock personalized albums and artists.',
+        hint: 'Add your first songs to see albums and artists picked for you here.',
         action: base.action,
         secondaryActions: [...base.secondaryActions, showAllAction]
       };
@@ -177,7 +177,7 @@ export function overviewFilterEmptyState(
   if (canRequestMusic(user)) {
     return {
       title,
-      hint: 'Browse Discover or paste a link to request tracks and see your recently added and played music here.',
+      hint: 'Add your first songs to see what you recently added and played here.',
       action: base.action,
       secondaryActions: [...base.secondaryActions, showAllAction]
     };
