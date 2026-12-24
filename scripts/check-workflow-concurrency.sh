@@ -40,17 +40,19 @@ fi
 fail=0
 checked=0
 
+# Sets the variable named by $1. The per-line calls use this instead of $(trim ...), because a
+# command substitution forks a subshell and thousands of forks made this check take seconds.
+trim_into() {
+  local s="$2"
+  s="${s#"${s%%[![:space:]]*}"}"
+  printf -v "$1" '%s' "${s%"${s##*[![:space:]]}"}"
+}
+
 trim() {
   local s="$1"
   s="${s#"${s%%[![:space:]]*}"}"
   s="${s%"${s##*[![:space:]]}"}"
   printf '%s' "$s"
-}
-
-leading_spaces() {
-  local s="$1"
-  local rest="${s#"${s%%[^ ]*}"}"
-  printf '%d' $(( ${#s} - ${#rest} ))
 }
 
 strip_quotes() {
@@ -170,13 +172,14 @@ check_file() {
     line="${line%$'\r'}"
 
     # Skip blank lines and full-line comments.
-    stripped="$(trim "$line")"
+    trim_into stripped "$line"
     if [ -z "$stripped" ] || [[ "$stripped" == \#* ]]; then
       continue
     fi
 
-    indent="$(leading_spaces "$line")"
-    no_comment="$(trim "${stripped%%#*}")"
+    indent="${line%%[^ ]*}"
+    indent="${#indent}"
+    trim_into no_comment "${stripped%%#*}"
 
     if [ "$in_top_group_block" -eq 1 ]; then
       if [ "$indent" -gt "$top_group_block_indent" ]; then
