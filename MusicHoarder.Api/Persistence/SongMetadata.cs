@@ -905,7 +905,7 @@ public class SongMetadata
     /// <summary>Fraction of probed reference words the transcript agreed with, 0-1. Diagnostics + label confidence.</summary>
     public double? LyricsSyncConfidence { get; set; }
 
-    /// <summary>How many times the paid AI timing probe has run for this song. Bounds the retry on a Suspect row.</summary>
+    /// <summary>How many times the paid AI timing probe has listened to this song. Bounds the retry on a Suspect row.</summary>
     public int LyricsSyncProbeAttempts { get; set; }
 
     /// <summary>
@@ -1947,7 +1947,7 @@ public class SongMetadata
     public bool LyricsSyncHeard => LyricsSyncStatus == LyricsSyncStatus.Corrected
         || (LyricsSyncStatus != LyricsSyncStatus.NotChecked && LyricsSyncProbeAttempts > 0);
 
-    /// <summary>Notes that the paid AI probe ran, whatever it concluded, so a hopeless row stops being retried.</summary>
+    /// <summary>Notes that the paid AI probe listened, whatever it concluded, so a hopeless row stops being retried.</summary>
     public void RecordLyricsSyncProbeAttempt() => LyricsSyncProbeAttempts++;
 
     // --- AI pronunciation/translation lifecycle ---
