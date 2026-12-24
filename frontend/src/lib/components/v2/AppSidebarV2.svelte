@@ -21,7 +21,8 @@
     Server,
     SlidersHorizontal,
     Workflow,
-    type LucideIcon
+    type LucideIcon,
+    FileUp
   } from '@lucide/svelte';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
@@ -41,6 +42,7 @@
     type LibraryFilter
   } from '#lib/library-feed.ts';
   import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
+  import { importListDialog } from '#lib/stores/import-list-dialog.svelte.ts';
   import { appVersionStore } from '#lib/stores/app-version.svelte.ts';
   import { chatStore } from '#lib/stores/chat.svelte.ts';
   import { inboxCounts } from '#lib/stores/nav-badges.svelte.ts';
@@ -377,6 +379,9 @@
                 </DropdownMenu.Item>
                 <DropdownMenu.Item onSelect={() => addLinkDialog.open()}>
                   <Link /> Add from link
+                </DropdownMenu.Item>
+                <DropdownMenu.Item onSelect={() => importListDialog.open()}>
+                  <FileUp /> Import a list…
                 </DropdownMenu.Item>
               </DropdownMenu.Content>
             </DropdownMenu.Root>

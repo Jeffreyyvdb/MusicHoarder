@@ -16,6 +16,7 @@
     whenIdle
   } from '#lib/lazy-views.ts';
   import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
+  import { importListDialog } from '#lib/stores/import-list-dialog.svelte.ts';
   import { offlineStore } from '#lib/stores/offline.svelte.ts';
   import { offlineSync, watchOfflineLibrary } from '#lib/stores/offline-sync.svelte.ts';
   import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
@@ -561,6 +562,12 @@
     onError={() => addLinkDialog.close()}
   />
 {/if}
+
+<LazyOverlay
+  active={importListDialog.isOpen}
+  load={() => import('#lib/components/v2/PlaylistImportSheet.svelte')}
+  onError={() => (importListDialog.isOpen = false)}
+/>
 
 {#if !isFriendSession}
   <LazyOverlay

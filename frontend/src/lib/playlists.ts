@@ -13,7 +13,14 @@ export function sourceLabel(type: PlaylistSourceType): string {
       return 'Deezer';
     case 'youtube':
       return 'YouTube';
+    case 'imported':
+      return 'Imported';
   }
+}
+
+/** True for a playlist that follows one on another service. An imported list follows nothing. */
+export function isSynced(playlist: Pick<LibraryPlaylist, 'source'>): boolean {
+  return playlist.source != null && playlist.source.type !== 'imported';
 }
 
 /** "1 track", "42 tracks" — the app's one word for them, as the Tracks tab and album pages say. */

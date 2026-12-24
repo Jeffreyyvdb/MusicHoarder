@@ -1,17 +1,34 @@
-import type { PlaylistImportMatchedTrack, PlaylistImportMatchReason } from '#lib/api-client.ts';
+import type {
+  PlaylistImportMatchReason,
+  PlaylistImportPreview,
+  PlaylistImportResult
+} from '#lib/api-client.ts';
 
 export const MAX_M3U_FILE_BYTES = 5 * 1024 * 1024;
+export const MAX_LIST_FILE_BYTES = 12 * 1024 * 1024;
 
-export function validatePlaylistImportFile(file: Pick<File, 'name' | 'size'>): string | null {
+const M3U_EXTENSIONS = ['.m3u', '.m3u8'];
+const LIST_EXTENSIONS = ['.json', '.csv', ...M3U_EXTENSIONS];
+
+/** `m3uOnly` is the iPhone app, which imports playlist files and nothing else. */
+export function validatePlaylistImportFile(
+  file: Pick<File, 'name' | 'size'>,
+  m3uOnly: boolean
+): string | null {
   const lower = file.name.trim().toLowerCase();
-  if (!lower.endsWith('.m3u') && !lower.endsWith('.m3u8')) {
-    return 'Only .m3u and .m3u8 playlist files are supported.';
+  if (!(m3uOnly ? M3U_EXTENSIONS : LIST_EXTENSIONS).some((ext) => lower.endsWith(ext))) {
+    return m3uOnly
+      ? 'Only .m3u and .m3u8 playlist files are supported.'
+      : 'Choose a .json, .csv, .m3u or .m3u8 file.';
   }
   if (file.size === 0) {
-    return 'The selected playlist file is empty.';
+    return 'The selected file is empty.';
   }
-  if (file.size > MAX_M3U_FILE_BYTES) {
-    return 'Playlist file is too large (maximum 5 MB).';
+  const m3u = M3U_EXTENSIONS.some((ext) => lower.endsWith(ext));
+  if (file.size > (m3u ? MAX_M3U_FILE_BYTES : MAX_LIST_FILE_BYTES)) {
+    return m3u
+      ? 'Playlist file is too large (maximum 5 MB).'
+      : 'The file is too large (maximum 12 MB).';
   }
   return null;
 }
@@ -27,31 +44,75 @@ export function formatMatchReason(reason: PlaylistImportMatchReason): string {
   }
 }
 
-export function initialSelectedSongIds(
-  matched: readonly PlaylistImportMatchedTrack[]
+export function toggleImportExclusion(
+  excluded: ReadonlySet<number>,
+  sourceIndex: number
 ): Set<number> {
-  return new Set(matched.map((track) => track.songId));
-}
-
-export function toggleImportSelection(selected: ReadonlySet<number>, songId: number): Set<number> {
-  const next = new Set(selected);
-  if (next.has(songId)) next.delete(songId);
-  else next.add(songId);
+  const next = new Set(excluded);
+  if (next.has(sourceIndex)) next.delete(sourceIndex);
+  else next.add(sourceIndex);
   return next;
-}
-
-export function orderedSelectedSongIds(
-  matched: readonly PlaylistImportMatchedTrack[],
-  selected: ReadonlySet<number>
-): number[] {
-  const ids: number[] = [];
-  for (const track of matched) {
-    if (selected.has(track.songId)) ids.push(track.songId);
-  }
-  return ids;
 }
 
 export function formatImportActionLabel(selectedCount: number): string {
   if (selectedCount <= 0) return 'Import';
   return `Import ${selectedCount} ${selectedCount === 1 ? 'Track' : 'Tracks'}`;
+}
+
+function songs(count: number): string {
+  return `${count.toLocaleString()} ${count === 1 ? 'song' : 'songs'}`;
+}
+
+export function leftOutMessage(count: number): string {
+  return `Your limit leaves ${songs(count)} out. Import the same file again later to add the rest.`;
+}
+
+/** What confirming this preview does, given the rows left out and whether to ask for the rest. */
+export function importPlan(
+  preview: PlaylistImportPreview,
+  excludedCount: number,
+  request: boolean
+): { canImport: boolean; actionLabel: string; makesPlaylist: boolean } {
+  const onePlaylist = preview.suggestedName !== null;
+  const inLibrary = preview.matchedCount - excludedCount;
+  const hasNamedMatch = preview.playlists.some((p) => p.matchedCount > 0);
+  const makesPlaylist = onePlaylist || preview.playlists.length > 0;
+
+  if (!request) {
+    return {
+      canImport: inLibrary > 0 && (onePlaylist || hasNamedMatch),
+      actionLabel: onePlaylist ? formatImportActionLabel(inLibrary) : 'Import',
+      makesPlaylist
+    };
+  }
+
+  const addsSomething =
+    preview.requestCount > 0 ||
+    (makesPlaylist && (inLibrary > 0 || preview.alreadyRequestedCount > 0));
+  return {
+    canImport: addsSomething,
+    actionLabel: preview.requestCount > 0 ? `Request ${songs(preview.requestCount)}` : 'Import',
+    makesPlaylist
+  };
+}
+
+/** What an import did, one sentence a line. */
+export function importResultLines(result: PlaylistImportResult): string[] {
+  const lines: string[] = [];
+  if (result.requested > 0) lines.push(`${songs(result.requested)} requested.`);
+  if (result.inLibrary > 0) lines.push(`${songs(result.inLibrary)} already in your library.`);
+  if (result.alreadyRequested > 0)
+    lines.push(`${songs(result.alreadyRequested)} already requested.`);
+  if (result.playlistIds.length > 0)
+    lines.push(
+      result.playlistIds.length === 1
+        ? '1 playlist updated.'
+        : `${result.playlistIds.length.toLocaleString()} playlists updated.`
+    );
+  if (result.leftOut > 0)
+    lines.push(
+      `Your limit left ${songs(result.leftOut)} out. Import the same file again later to add the rest.`
+    );
+  if (lines.length === 0) lines.push('Nothing new to add.');
+  return lines;
 }

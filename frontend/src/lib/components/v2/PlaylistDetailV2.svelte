@@ -54,7 +54,13 @@
     type PlaylistSortDir,
     type PlaylistSortKey
   } from '#lib/playlist-sort-prefs.ts';
-  import { missingLabel, playlistKindLabel, trackCountLabel, sourceLabel } from '#lib/playlists.ts';
+  import {
+    missingLabel,
+    playlistKindLabel,
+    trackCountLabel,
+    isSynced,
+    sourceLabel
+  } from '#lib/playlists.ts';
   import { playlistCustomOrderAnnouncement, trackSortAnnouncement } from '#lib/announcements.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
@@ -470,7 +476,7 @@
     <DropdownMenu.Item onSelect={() => (addTracksOpen = true)}>
       <Plus /> Add tracks…
     </DropdownMenu.Item>
-    {#if !playlist.source}
+    {#if !isSynced(playlist)}
       <DropdownMenu.Item onSelect={() => (renameOpen = true)}>
         <Pencil /> Rename…
       </DropdownMenu.Item>
@@ -490,7 +496,7 @@
         <FolderDown /> Export to library
       </DropdownMenu.CheckboxItem>
     {/if}
-    {#if !playlist.source}
+    {#if !isSynced(playlist)}
       <DropdownMenu.Separator />
       <DropdownMenu.Item variant="destructive" onSelect={() => (deleteOpen = true)}>
         <Trash2 /> Delete playlist…

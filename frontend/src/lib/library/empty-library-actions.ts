@@ -1,5 +1,6 @@
 import {
   Compass,
+  FileUp,
   FolderOpen,
   Link2,
   MessageCircle,
@@ -27,6 +28,8 @@ export type EmptyLibraryHandlers = {
   scanning?: boolean;
   /** Opens the AddFromUrlDialog modal/sheet. */
   onAddFromLink?: () => void;
+  /** Opens the list import sheet. */
+  onImportList?: () => void;
 };
 
 export type EmptyLibraryCopy = {
@@ -148,15 +151,14 @@ export function emptyLibraryState(
         variant: 'default',
         href: '/discover'
       },
-      secondaryActions: handlers.onAddFromLink
-        ? [
-            {
-              label: 'Add from link',
-              icon: Link2,
-              onclick: handlers.onAddFromLink
-            }
-          ]
-        : []
+      secondaryActions: [
+        ...(handlers.onAddFromLink
+          ? [{ label: 'Add from link', icon: Link2, onclick: handlers.onAddFromLink }]
+          : []),
+        ...(handlers.onImportList
+          ? [{ label: 'Import a list', icon: FileUp, onclick: handlers.onImportList }]
+          : [])
+      ]
     };
   }
 

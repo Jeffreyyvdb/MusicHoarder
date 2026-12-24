@@ -1,54 +1,121 @@
 import { describe, expect, it } from 'vitest';
-import type { PlaylistImportMatchedTrack } from '#lib/api-client.ts';
+import type { PlaylistImportPreview } from '#lib/api-client.ts';
 import {
+  MAX_LIST_FILE_BYTES,
   MAX_M3U_FILE_BYTES,
   formatImportActionLabel,
-  initialSelectedSongIds,
-  orderedSelectedSongIds,
-  toggleImportSelection,
+  importPlan,
+  importResultLines,
+  toggleImportExclusion,
   validatePlaylistImportFile
 } from './playlist-import-state.ts';
 
-function track(
-  songId: number,
-  matchReason: PlaylistImportMatchedTrack['matchReason'] = 'path'
-): PlaylistImportMatchedTrack {
+function preview(patch: Partial<PlaylistImportPreview> = {}): PlaylistImportPreview {
   return {
-    songId,
-    title: `Track ${songId}`,
-    artist: 'Artist',
-    durationSeconds: 200,
-    matchReason,
-    sourceIndex: songId
+    suggestedName: 'Mix',
+    fileName: 'mix.csv',
+    totalEntries: 0,
+    duplicateCount: 0,
+    skippedCount: 0,
+    playlists: [],
+    matched: [],
+    matchedCount: 0,
+    unmatched: [],
+    unmatchedCount: 0,
+    canRequest: true,
+    requestCount: 0,
+    alreadyRequestedCount: 0,
+    leftOutCount: 0,
+    ...patch
   };
 }
 
 describe('playlist-import-state', () => {
-  it('validates file extension, emptiness, and 5 MB limit', () => {
-    expect(validatePlaylistImportFile({ name: 'mix.m3u', size: 120 })).toBeNull();
-    expect(validatePlaylistImportFile({ name: 'MIX.M3U8', size: 120 })).toBeNull();
-    expect(validatePlaylistImportFile({ name: 'mix.txt', size: 120 })).toContain('.m3u');
-    expect(validatePlaylistImportFile({ name: 'mix.m3u8', size: 0 })).toContain('empty');
+  it('takes list files in a browser, each within its own size limit', () => {
+    for (const name of ['YourLibrary.json', 'list.CSV', 'mix.m3u', 'MIX.M3U8'])
+      expect(validatePlaylistImportFile({ name, size: 120 }, false), name).toBeNull();
+    expect(validatePlaylistImportFile({ name: 'mix.txt', size: 120 }, false)).toContain('.csv');
+    expect(validatePlaylistImportFile({ name: 'mix.csv', size: 0 }, false)).toContain('empty');
     expect(
-      validatePlaylistImportFile({ name: 'mix.m3u8', size: MAX_M3U_FILE_BYTES + 1 })
+      validatePlaylistImportFile({ name: 'mix.m3u8', size: MAX_M3U_FILE_BYTES + 1 }, false)
     ).toContain('5 MB');
+    expect(
+      validatePlaylistImportFile({ name: 'mix.csv', size: MAX_M3U_FILE_BYTES + 1 }, false)
+    ).toBeNull();
+    expect(
+      validatePlaylistImportFile({ name: 'mix.json', size: MAX_LIST_FILE_BYTES + 1 }, false)
+    ).toContain('12 MB');
   });
 
-  it('preserves matched source order when toggling track selection', () => {
-    const matched = [track(30, 'path'), track(10, 'filename'), track(20, 'metadata')];
-    let selected = initialSelectedSongIds(matched);
-    expect(orderedSelectedSongIds(matched, selected)).toEqual([30, 10, 20]);
+  it('takes only playlist files in the iOS app', () => {
+    expect(validatePlaylistImportFile({ name: 'mix.m3u', size: 120 }, true)).toBeNull();
+    expect(validatePlaylistImportFile({ name: 'list.csv', size: 120 }, true)).toContain('.m3u');
+    expect(validatePlaylistImportFile({ name: 'a.json', size: 120 }, true)).toContain('.m3u');
+  });
 
-    selected = toggleImportSelection(selected, 10);
-    expect(orderedSelectedSongIds(matched, selected)).toEqual([30, 20]);
-
-    selected = toggleImportSelection(selected, 10);
-    expect(orderedSelectedSongIds(matched, selected)).toEqual([30, 10, 20]);
+  it('toggles which rows are left out', () => {
+    const once = toggleImportExclusion(new Set(), 3);
+    expect([...once]).toEqual([3]);
+    expect([...toggleImportExclusion(once, 3)]).toEqual([]);
   });
 
   it('formats the primary import CTA label', () => {
     expect(formatImportActionLabel(0)).toBe('Import');
     expect(formatImportActionLabel(1)).toBe('Import 1 Track');
     expect(formatImportActionLabel(14)).toBe('Import 14 Tracks');
+  });
+
+  it('without requests, needs a song of the library on a playlist', () => {
+    expect(importPlan(preview({ matchedCount: 2 }), 0, false)).toMatchObject({
+      canImport: true,
+      actionLabel: 'Import 2 Tracks'
+    });
+    expect(importPlan(preview({ matchedCount: 2 }), 2, false).canImport).toBe(false);
+    expect(importPlan(preview({ suggestedName: null, matchedCount: 2 }), 0, false)).toMatchObject({
+      canImport: false,
+      makesPlaylist: false
+    });
+    const named = [{ name: 'Road', trackCount: 3, matchedCount: 1 }];
+    expect(
+      importPlan(preview({ suggestedName: null, playlists: named, matchedCount: 1 }), 0, false)
+        .canImport
+    ).toBe(true);
+  });
+
+  it('with requests, offers what the quota has room for', () => {
+    expect(
+      importPlan(preview({ suggestedName: null, requestCount: 40, leftOutCount: 5 }), 0, true)
+    ).toMatchObject({ canImport: true, actionLabel: 'Request 40 songs' });
+    // Quota full and no playlist to fill: nothing would happen.
+    expect(
+      importPlan(preview({ suggestedName: null, leftOutCount: 5, matchedCount: 3 }), 0, true)
+        .canImport
+    ).toBe(false);
+    expect(importPlan(preview({ alreadyRequestedCount: 2 }), 0, true).canImport).toBe(true);
+  });
+
+  it('says what an import did and what the quota left for later', () => {
+    const lines = importResultLines({
+      playlistIds: [1, 2],
+      inLibrary: 1,
+      requested: 40,
+      alreadyRequested: 0,
+      leftOut: 5
+    });
+    expect(lines).toEqual([
+      '40 songs requested.',
+      '1 song already in your library.',
+      '2 playlists updated.',
+      'Your limit left 5 songs out. Import the same file again later to add the rest.'
+    ]);
+    expect(
+      importResultLines({
+        playlistIds: [],
+        inLibrary: 0,
+        requested: 0,
+        alreadyRequested: 0,
+        leftOut: 0
+      })
+    ).toEqual(['Nothing new to add.']);
   });
 });
