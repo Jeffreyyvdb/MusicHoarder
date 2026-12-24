@@ -11,6 +11,7 @@ on:
     branches: [main]
     paths:
       - "mobile/**"
+      - "frontend/src/lib/native/**"
       - ".github/workflows/mobile.yml"
       - ".github/actions/setup-bun-cached/**"
       - ".github/actions/run-ios-plugin-tests/**"
@@ -18,6 +19,7 @@ on:
     branches: [main]
     paths:
       - "mobile/**"
+      - "frontend/src/lib/native/**"
       - ".github/workflows/mobile.yml"
       - ".github/actions/setup-bun-cached/**"
       - ".github/actions/run-ios-plugin-tests/**"
@@ -95,7 +97,7 @@ jobs:
               mobile/android/*|mobile/plugin/android/*)
                 run_android=true
                 ;;
-              .github/workflows/mobile.yml|.github/actions/setup-bun-cached/*|mobile/*)
+              .github/workflows/mobile.yml|.github/actions/setup-bun-cached/*|mobile/*|frontend/src/lib/native/*)
                 run_ios=true
                 run_android=true
                 ;;

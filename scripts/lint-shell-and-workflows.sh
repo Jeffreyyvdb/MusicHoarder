@@ -92,6 +92,12 @@ bash "$ROOT/scripts/test-budget-action.sh"
 echo "Running looping verification verdict regression tests..."
 bash "$ROOT/scripts/test-looping-apply-verification.sh"
 
+echo "Checking mobile.yml native web protocol paths..."
+bash "$ROOT/scripts/check-mobile-native-paths.sh"
+
+echo "Running mobile native path regression tests..."
+bash "$ROOT/scripts/test-check-mobile-native-paths.sh"
+
 echo "Checking Looping frontend verify parity with CI..."
 bash "$ROOT/scripts/check-looping-verify-parity.sh"
 
@@ -110,4 +116,4 @@ bash "$ROOT/scripts/test-sync-ruleset-drift-issue.sh"
 echo "Running PR preview GHCR prune regression tests..."
 bash "$ROOT/scripts/test-pr-preview-ghcr-prune.sh"
 
-echo "shellcheck, actionlint, action pinning, Dependabot labels, Dockerfile pinning, workflow concurrency, workflow permissions, cache isolation, ci-gate lists, triage validation, budget action, looping verdict, looping verify parity, Dependabot auto-merge, ruleset drift, and PR preview GHCR prune checks passed"
+echo "shellcheck, actionlint, action pinning, Dependabot labels, Dockerfile pinning, workflow concurrency, workflow permissions, cache isolation, ci-gate lists, triage validation, budget action, looping verdict, looping verify parity, mobile native paths, Dependabot auto-merge, ruleset drift, and PR preview GHCR prune checks passed"
