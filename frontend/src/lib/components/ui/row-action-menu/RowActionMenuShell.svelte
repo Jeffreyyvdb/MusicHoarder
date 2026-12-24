@@ -33,7 +33,13 @@
   import LazyOverlay from '#lib/components/LazyOverlay.svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
   import LazyDropdownMenu from '#lib/components/ui/dropdown-menu/LazyDropdownMenu.svelte';
-  import { loadDropdownMenuModule } from '#lib/components/ui/dropdown-menu/lazy-dropdown-menu.ts';
+  import {
+    focusElement,
+    handleMenuTriggerKeyDown,
+    isElementFocused,
+    loadDropdownMenuModule,
+    type MenuFocusTarget
+  } from '#lib/components/ui/dropdown-menu/lazy-dropdown-menu.ts';
   import { loadRowActionSheet, prefetchViews } from '#lib/lazy-views.ts';
 
   type Props = {
@@ -80,6 +86,10 @@
   // and dismiss layers) was close to half of what a row cost to create, paid again for every row
   // a scroll or a search brings in. Until it is first opened the menu is only its ⋯ button.
   let mounted = $state(false);
+  let restingTriggerEl = $state<HTMLButtonElement | null>(null);
+  let dropdownTriggerRef = $state<HTMLElement | null>(null);
+  let pendingTriggerFocus = $state(false);
+  let initialFocusTarget = $state<MenuFocusTarget | null>(null);
   // Set while the menu is open from a touch-and-hold or a right-click: the content then anchors at
   // that point instead of at the ⋯ button, the way an iOS context menu grows from the finger.
   let anchor = $state<LongPressPoint | null>(null);
@@ -90,15 +100,37 @@
   });
 
   function setOpen(next: boolean) {
-    if (next) mounted = true;
+    if (next) {
+      if (!mounted && !isCompact() && isElementFocused(restingTriggerEl)) {
+        pendingTriggerFocus = true;
+      }
+      mounted = true;
+    } else {
+      anchor = null;
+      initialFocusTarget = null;
+      pendingTriggerFocus = false;
+    }
     open = next;
-    if (!next) anchor = null;
     onOpenChange?.(next);
   }
+
+  function openFromRestingTrigger(target: MenuFocusTarget | null) {
+    initialFocusTarget = target;
+    setOpen(true);
+  }
+
+  $effect(() => {
+    if (!pendingTriggerFocus || !dropdownTriggerRef) return;
+    pendingTriggerFocus = false;
+    if (!isElementFocused(dropdownTriggerRef)) {
+      focusElement(dropdownTriggerRef);
+    }
+  });
 
   /** Open the menu at a point — the row's long-press and right-click. */
   export function openAt(point: LongPressPoint) {
     anchor = point;
+    initialFocusTarget = null;
     setOpen(true);
   }
 
@@ -113,6 +145,7 @@
        were, after the menu itself, most of what was left of a row's cost. On a phone it stays the
        trigger, for the sheet below. -->
   <button
+    bind:this={restingTriggerEl}
     type="button"
     data-slot="button"
     {...triggerProps}
@@ -125,15 +158,16 @@
     onclick={(e) => {
       // The row behind this button plays or opens the song on click; the menu must not.
       e.stopPropagation();
-      setOpen(true);
+      openFromRestingTrigger(e.detail === 0 ? 'first' : null);
     }}
     onkeydown={(e) => {
       // Rows handle Enter/Space themselves; keep the button's own key press from reaching them.
       e.stopPropagation();
-      if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        setOpen(true);
-      }
+      handleMenuTriggerKeyDown(e, {
+        open,
+        onOpen: (target) => openFromRestingTrigger(target),
+        onCancel: () => setOpen(false)
+      });
     }}
   >
     <!-- lucide's ellipsis, inline -->
@@ -155,7 +189,11 @@
     </svg>
   </button>
 {:else}
-  <LazyDropdownMenu bind:open={() => open, setOpen}>
+  <LazyDropdownMenu
+    bind:open={() => open, setOpen}
+    bind:triggerRef={dropdownTriggerRef}
+    {initialFocusTarget}
+  >
     {#snippet trigger({ props })}
       <Button
         {...props}
