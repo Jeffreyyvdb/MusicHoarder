@@ -218,6 +218,7 @@ public class MusicHoarderDbContext : DbContext
     public DbSet<User> Users { get; set; } = null!;
     public DbSet<Invite> Invites { get; set; } = null!;
     public DbSet<Session> Sessions { get; set; } = null!;
+    public DbSet<DeletedAccountSession> DeletedAccountSessions { get; set; } = null!;
     public DbSet<MagicLinkToken> MagicLinkTokens { get; set; } = null!;
     public DbSet<WebAuthnCredential> WebAuthnCredentials { get; set; } = null!;
 
@@ -1241,6 +1242,12 @@ public class MusicHoarderDbContext : DbContext
                 .WithMany()
                 .HasForeignKey(e => e.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<DeletedAccountSession>(entity =>
+        {
+            entity.HasKey(e => e.SessionHash);
+            entity.HasIndex(e => e.ExpiresAtUtc);
         });
 
         modelBuilder.Entity<MagicLinkToken>(entity =>

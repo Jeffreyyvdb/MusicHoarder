@@ -9,7 +9,7 @@ namespace MusicHoarder.Api.Endpoints;
 /// <summary>
 /// A person asking for their own account to be deleted, from the app's settings (App Store guideline
 /// 5.1.1(v) wants that to start inside the app). It records the request and deletes nothing: an
-/// administrator does that by hand, because an account's songs can share stored files with other
+/// administrator does that (<see cref="AccountEraser"/>), because an account's songs can share stored files with other
 /// people's libraries. The account keeps working until then, so the request can be withdrawn.
 /// </summary>
 public static class AccountDeletionEndpoints

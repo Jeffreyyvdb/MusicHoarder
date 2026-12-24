@@ -2140,7 +2140,7 @@ export interface FriendView {
   isDisabled: boolean;
   createdAtUtc: string;
   lastLoginAtUtc?: string | null;
-  /** When they asked for their account to be deleted. It is done by hand, within 30 days. */
+  /** When they asked for their account to be deleted. An administrator does it, within 30 days. */
   deletionRequestedAtUtc?: string | null;
   /** "Admin" | "Demo" | "Member", for display. Prefer `isAdmin`. */
   role?: string;
@@ -2189,6 +2189,19 @@ export async function removeFriend(userId: string): Promise<void> {
     { method: 'DELETE' },
     'Could not remove this person. Try again in a moment.'
   );
+}
+
+/**
+ * Delete an account's data for good. `requested`: they asked for it, so the server refuses when they
+ * have taken that back since.
+ */
+export async function eraseFriend(
+  userId: string,
+  requested: boolean
+): Promise<{ emailSent: boolean; alreadyDeleted: boolean }> {
+  return requestJson(`/api/people/${userId}/erase${requested ? '?requested=true' : ''}`, {
+    method: 'POST'
+  });
 }
 
 export async function createFriendGrant(

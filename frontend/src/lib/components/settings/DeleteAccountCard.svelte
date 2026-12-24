@@ -15,7 +15,7 @@
 
   /**
    * Asking for this account to be deleted. App Store guideline 5.1.1(v) wants that to start inside
-   * the app, without an email or a chat. An administrator deletes the account by hand, so this is a
+   * the app, without an email or a chat. An administrator carries out the deletion, so this is a
    * request that can be taken back until then.
    */
   type Props = {
@@ -127,8 +127,9 @@
           <AlertDialog.Title>Delete your account?</AlertDialog.Title>
           <AlertDialog.Description>
             This asks an administrator to delete {email}, with your library, playlists, likes, play
-            history, messages and share links. It is done by hand within 30 days, and you get an
-            email when it is finished. You can change your mind until then, not after.
+            history, messages and share links. That happens within 30 days, and you get an email
+            when it is finished. The music files stay on the server. You can change your mind until
+            then, not after.
           </AlertDialog.Description>
         </AlertDialog.Header>
         <AlertDialog.Footer>

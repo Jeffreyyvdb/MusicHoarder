@@ -139,6 +139,8 @@
               text && 'mt-1'
             )}
           />
+        {:else if message.kind === 'share'}
+          <p class="text-footnote text-muted-foreground px-1 md:text-xs">No longer available</p>
         {/if}
         {#if message.link}
           <ChatLinkCard

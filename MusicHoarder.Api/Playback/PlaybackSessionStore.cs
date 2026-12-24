@@ -78,7 +78,8 @@ public sealed class EfPlaybackSessionStore(IServiceScopeFactory scopeFactory) : 
             Apply(session, row);
         }
 
-        await db.SaveChangesAsync(ct);
+        // An account deleted meanwhile is left out; it must not keep the others from being saved.
+        await db.SaveSkippingVanishedRowsAsync(ct);
     }
 
     private static void Apply(PlaybackSessionRecord source, PlaybackSession row)

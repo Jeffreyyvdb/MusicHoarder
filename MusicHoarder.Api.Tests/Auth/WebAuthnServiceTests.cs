@@ -270,6 +270,9 @@ public class WebAuthnServiceTests
         public bool IsConsoleFallback => isConsoleFallback;
         public Task<LinkDelivery> SendAsync(User user, string magicLinkUrl, CancellationToken ct = default) =>
             throw new NotSupportedException();
+        public Task<LinkDelivery> SendAccountDeletedAsync(Guid userId, string email, CancellationToken ct = default) =>
+            Task.FromResult(LinkDelivery.Console);
+
         public Task<LinkDelivery> SendInviteAsync(User inviter, string inviteeEmail, string inviteUrl, CancellationToken ct = default) =>
             throw new NotSupportedException();
     }

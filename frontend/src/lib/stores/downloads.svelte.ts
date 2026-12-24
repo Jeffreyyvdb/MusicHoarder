@@ -581,5 +581,24 @@ export const downloadsStore = {
     librarySyncInFlight = null;
     applyLibrary(EMPTY_DOWNLOADS);
     account = null;
+  },
+
+  /**
+   * Remove what this phone keeps for `userId`, signed in or not. Throws when that did not finish,
+   * so it can be tried again. Leaves no account open.
+   */
+  async removeAccount(userId: string): Promise<void> {
+    const owner = `${location.origin}|${userId}`;
+    account = userId;
+    await ask('open', { owner });
+    // `removeAll` empties whichever account the phone has open, and another may have signed in.
+    if (account !== userId) throw new Error('Another account was opened');
+    await ask('removeAll');
+    if (hasMethod('Downloads', 'clearOfflineLibrary'))
+      await downloadsPlugin()?.call('clearOfflineLibrary', { owner });
+    if (account !== userId) return;
+    librarySyncInFlight = null;
+    applyLibrary(EMPTY_DOWNLOADS);
+    account = null;
   }
 };

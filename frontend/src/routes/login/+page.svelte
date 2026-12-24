@@ -52,7 +52,8 @@
   // page must not render whatever a crafted ?error= says.
   const CALLBACK_ERRORS: Record<string, string> = {
     link: 'That sign-in link has expired or was already used. Enter your email to get a new one.',
-    signin: "Sign-in didn't go through. Try again, or ask for a new link."
+    signin: "Sign-in didn't go through. Try again, or ask for a new link.",
+    deleted: 'This account and its data have been deleted.'
   };
 
   const callbackError = page.url.searchParams.get('error');
@@ -121,6 +122,12 @@
       // ignore storage access errors in private browsing
     }
     ready = true;
+  });
+
+  // A deleted account's songs leave this phone. Loaded only in the app: a browser keeps none.
+  $effect(() => {
+    if (!isNativeShell()) return;
+    void import('#lib/auth/deleted-accounts.ts').then((m) => m.removeDeletedAccounts(null));
   });
 
   function handleLoginMethodChange(next: LoginMethod) {

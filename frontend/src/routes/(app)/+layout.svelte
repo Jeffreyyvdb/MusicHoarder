@@ -245,6 +245,13 @@
     if (offlineStore.supported) return watchOfflineLibrary(user);
     void downloadsStore.open(user.id);
   });
+  // An account parked beside this one may have been deleted: its songs leave this phone.
+  const downloadsAccount = $derived(offlineStore.bundled ? null : (page.data.user?.id ?? null));
+  $effect(() => {
+    const id = downloadsAccount;
+    if (!id || !nativePlatform()) return;
+    void import('#lib/auth/deleted-accounts.ts').then((m) => m.removeDeletedAccounts(id));
+  });
   $effect(() => {
     if (offlineStore.active) offlineStore.updateReady(downloadsStore.library);
   });

@@ -230,6 +230,19 @@ public static class AuthEndpoints
             })
             .WithName("AuthAccounts");
 
+        // Anonymous on purpose: the caller's session is over. It answers only for the sessions in the caller's
+        // own signed cookies, so without one of a deleted account's the list is empty.
+        group.MapGet("/deleted-accounts", async (
+                HttpContext ctx,
+                IAccountSwitchService accountSwitch,
+                CancellationToken ct) =>
+            {
+                ctx.Response.Headers.CacheControl = "no-store";
+                return Results.Ok(new { accountIds = await accountSwitch.DeletedAccountsAsync(ctx, ct) });
+            })
+            .WithName("AuthDeletedAccounts")
+            .WithSummary("Which accounts this device was signed in to have been deleted since.");
+
         // CSRF posture matches /logout: SameSite=Lax withholds the cookies on cross-site POSTs,
         // and a forged switch could only shuffle between sessions already present in the victim's
         // own browser — possession of the HttpOnly alts cookie is the credential, no session is
@@ -255,9 +268,11 @@ public static class AuthEndpoints
         return app;
     }
 
-    internal static IResult GetMe(ICurrentUserAccessor accessor, IMagicLinkSender magicLinkSender)
+    internal static IResult GetMe(ICurrentUserAccessor accessor, IMagicLinkSender magicLinkSender, HttpContext ctx)
     {
         var user = accessor.User;
+        if (user is null && ctx.Items.ContainsKey(AuthenticationMiddleware.AccountDeletedItemKey))
+            return Results.Json(new { error = "account_deleted" }, statusCode: StatusCodes.Status401Unauthorized);
         if (user is null)
             return EndpointResults.Unauthenticated();
         return Results.Ok(new

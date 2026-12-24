@@ -45,4 +45,10 @@ public interface IAccountSwitchService
     /// leaves the browser signed out.
     /// </summary>
     Task<LogoutOutcome> LogoutAsync(HttpContext ctx, bool allForActiveUser, CancellationToken ct);
+
+    /// <summary>
+    /// The accounts whose sessions this browser still holds, active or parked, and that have been deleted. The
+    /// signed cookies are the proof: nobody learns of an account they were not signed in to here.
+    /// </summary>
+    Task<IReadOnlyList<Guid>> DeletedAccountsAsync(HttpContext ctx, CancellationToken ct);
 }

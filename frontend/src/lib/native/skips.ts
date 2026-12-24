@@ -83,6 +83,19 @@ export function watchNativeSkips(): () => void {
   return () => document.removeEventListener('visibilitychange', onVisibility);
 }
 
+/** Forgets the skips of one account and leaves those of the others on this device. */
+export async function dropNativeSkips(accountId: string): Promise<void> {
+  const plugin = pluginWith('pendingSkips', 'clearSkips');
+  if (!plugin) return;
+  const answer = (await plugin.call('pendingSkips')) as { skips?: unknown } | null;
+  const stored: unknown[] = Array.isArray(answer?.skips) ? answer.skips : [];
+  const ids = stored
+    .map(parseNativeSkip)
+    .filter((skip) => skip?.accountId === accountId)
+    .map((skip) => skip!.entry.id);
+  if (ids.length > 0) await plugin.call('clearSkips', { ids });
+}
+
 export async function clearNativeSkips(): Promise<void> {
   try {
     await pluginWith('forgetSkips')?.call('forgetSkips');

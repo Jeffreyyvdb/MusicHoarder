@@ -22,7 +22,8 @@ export function hasSessionCookie(cookieHeader: string | null | undefined): cooki
  * session cookie still in their browser.
  */
 export type SessionProbe =
-  | { status: 'anonymous' }
+  /** `accountDeleted`: this browser held a session of an account that has been deleted since. */
+  | { status: 'anonymous'; accountDeleted?: true }
   | { status: 'authenticated'; user: SessionUser }
   | { status: 'unavailable' };
 
@@ -60,7 +61,12 @@ export async function probeSession(
   }
 
   // Only a 401 is the API telling us the session is genuinely no good.
-  if (response.status === 401) return { status: 'anonymous' };
+  if (response.status === 401) {
+    const body = (await response.json().catch(() => null)) as { error?: unknown } | null;
+    return body?.error === 'account_deleted'
+      ? { status: 'anonymous', accountDeleted: true }
+      : { status: 'anonymous' };
+  }
   if (!response.ok) return { status: 'unavailable' };
 
   try {

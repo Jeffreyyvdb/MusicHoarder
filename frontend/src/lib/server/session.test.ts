@@ -22,6 +22,22 @@ afterEach(() => {
 });
 
 describe('probeSession', () => {
+  it('tells a deleted account from a session that ended', async () => {
+    const answers = [
+      Response.json({ error: 'account_deleted' }, { status: 401 }),
+      Response.json({ error: 'unauthenticated' }, { status: 401 }),
+      new Response('<html>', { status: 401 }),
+      Response.json({ error: 'account_deleted' }, { status: 503 })
+    ];
+    stubFetch(async () => answers.shift()!);
+
+    const probe = () => probeSession('mh_session=abc');
+    await expect(probe()).resolves.toEqual({ status: 'anonymous', accountDeleted: true });
+    await expect(probe()).resolves.toEqual({ status: 'anonymous' });
+    await expect(probe()).resolves.toEqual({ status: 'anonymous' });
+    await expect(probe()).resolves.toEqual({ status: 'unavailable' });
+  });
+
   it('forwards the cookie header and returns the user on 200', async () => {
     const fetchMock = stubFetch(async () => Response.json(OWNER));
 

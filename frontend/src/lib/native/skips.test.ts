@@ -208,6 +208,18 @@ describe('an account leaving', () => {
     expect(device.calls).toEqual([{ method: 'forgetSkips', options: {} }]);
   });
 
+  it('has the device forget the skips of one deleted account only', async () => {
+    const device = shellWith(
+      ['pendingSkips', 'clearSkips'],
+      [onDevice('a'), onDevice('b', { accountId: 'gone' })]
+    );
+    const { dropNativeSkips } = await import('./skips.ts');
+
+    await dropNativeSkips('gone');
+
+    expect(device.of('clearSkips').map((call) => call.options)).toEqual([{ ids: ['b'] }]);
+  });
+
   it('calls nothing on a build without forgetSkips', async () => {
     const device = shellWith(['pendingSkips', 'clearSkips'], [onDevice('a')]);
     const { clearNativeSkips } = await import('./skips.ts');

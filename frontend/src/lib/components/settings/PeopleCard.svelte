@@ -54,6 +54,7 @@
     fetchAlbums,
     listFriendInvites,
     listFriends,
+    eraseFriend,
     removeFriend,
     revokeFriendGrant,
     revokeFriendInvite,
@@ -384,6 +385,29 @@
     }
   }
 
+  let eraseOpen = $state(false);
+  let erasing = $state(false);
+
+  async function handleEraseFriend(friend: FriendView) {
+    erasing = true;
+    try {
+      const { emailSent, alreadyDeleted } = await eraseFriend(
+        friend.id,
+        !!friend.deletionRequestedAtUtc
+      );
+      if (emailSent || alreadyDeleted) toast.success(`${friend.email} deleted.`);
+      else
+        toast.warning(
+          `${friend.email} deleted, but no email could be sent. Tell them yourself that it is done.`
+        );
+    } catch (err) {
+      toast.error(describePeopleError(err, 'Could not delete that account.'));
+    } finally {
+      erasing = false;
+    }
+    await refresh();
+  }
+
   function grantLabel(grant: FriendGrantView): string {
     if (grant.scope === 'Library') return 'Entire library';
     if (grant.scope === 'Artist') return `Artist · ${grant.artist ?? '?'}`;
@@ -581,7 +605,7 @@
       <GroupedList.Section
         footer={checkedPersonId !== friend.id
           ? 'They may have taken this back since. Wait for this page to load, or reload it, before you act on it.'
-          : `${friend.isAdmin ? 'They are an administrator, and the server can’t run without one. Make sure another one stays before you delete them. ' : ''}They can take this back until it is done, so reload this page just before you delete anything. Delete the account and its data by hand within 30 days of this date, then tell them by email. Removing access deletes nothing, and stops them from taking it back.`}
+          : `${friend.isAdmin ? 'They are an administrator, and the server can’t run without one. Make sure another one stays before you delete them. ' : ''}They can take this back until it is done. Delete the account within 30 days of this date, with the button at the bottom of this page; they get an email when it is done. Removing access deletes nothing, and stops them from taking it back.`}
       >
         <GroupedList.Row
           label="Asked for their account to be deleted"
@@ -742,6 +766,41 @@
         </AlertDialog.Root>
       </GroupedList.Section>
     {/if}
+
+    <GroupedList.Section
+      footer="Deletes the account and its personal data for good. Removing access keeps everything."
+    >
+      <AlertDialog.Root bind:open={eraseOpen}>
+        <AlertDialog.Trigger>
+          {#snippet child({ props })}
+            <GroupedList.Row {...props} label="Delete account…" destructive busy={erasing} />
+          {/snippet}
+        </AlertDialog.Trigger>
+        <AlertDialog.Content class="rr-block">
+          <AlertDialog.Header>
+            <AlertDialog.Title>Delete {friend.email} for good?</AlertDialog.Title>
+            <AlertDialog.Description>
+              Their profile, sign-ins, likes, listening history, playlists, requests, shares and the
+              chat messages they sent are erased. The music files stay on the server, and so do the
+              messages others sent them. You can’t undo this. A new invite to this address starts an
+              empty account.
+            </AlertDialog.Description>
+          </AlertDialog.Header>
+          <AlertDialog.Footer>
+            <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
+            <AlertDialog.Action
+              variant="destructive"
+              onclick={() => {
+                eraseOpen = false;
+                void handleEraseFriend(friend);
+              }}
+            >
+              Delete account
+            </AlertDialog.Action>
+          </AlertDialog.Footer>
+        </AlertDialog.Content>
+      </AlertDialog.Root>
+    </GroupedList.Section>
   {/if}
 {:else}
   <!-- ── Invite ─────────────────────────────────────────────────────────────── -->

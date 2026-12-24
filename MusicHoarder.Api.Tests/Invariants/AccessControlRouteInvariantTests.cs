@@ -49,7 +49,7 @@ public class AccessControlRouteInvariantTests(Xunit.Abstractions.ITestOutputHelp
         [Guard.Anonymous] =
         [
             "GET /api/auth/accounts", "POST /api/auth/consume", "POST /api/auth/demo-login",
-            "GET /api/auth/export",
+            "GET /api/auth/deleted-accounts", "GET /api/auth/export",
             "GET /api/auth/deletion-request", "POST /api/auth/deletion-request", "DELETE /api/auth/deletion-request",
             "POST /api/auth/logout", "GET /api/auth/me", "PATCH /api/auth/me",
             "PUT /api/auth/password", "DELETE /api/auth/password",
@@ -242,6 +242,7 @@ public class AccessControlRouteInvariantTests(Xunit.Abstractions.ITestOutputHelp
     {
         string[] servesAnonymous =
         [
+            "GET /api/auth/deleted-accounts", // names only accounts whose signed session cookie came along
             "POST /api/auth/consume", "POST /api/auth/demo-login", "POST /api/auth/logout",
             "POST /api/auth/login-password", "POST /api/auth/request-link",
             "POST /api/auth/setup", "GET /api/auth/setup-status",
