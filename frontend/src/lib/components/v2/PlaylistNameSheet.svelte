@@ -191,7 +191,8 @@
                 type="button"
                 variant="secondary"
                 size="sm"
-                disabled={coverBusy || saving}
+                busy={uploadingCover}
+                disabled={removingCover || saving}
                 onclick={() => fileInput?.click()}
               >
                 {#if uploadingCover}
@@ -206,7 +207,8 @@
                   type="button"
                   variant="ghost"
                   size="sm"
-                  disabled={coverBusy || saving}
+                  busy={removingCover}
+                  disabled={uploadingCover || saving}
                   class="text-destructive hover:text-destructive"
                   onclick={() => void handleRemoveCover()}
                 >
