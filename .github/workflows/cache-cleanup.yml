@@ -12,10 +12,12 @@
 #          closed `refs/pull/*` caches (including fork PRs), and caches for deleted non-`main`
 #          branches.
 #       2. Prunes superseded `refs/heads/main` caches for keyed dependency and CodeQL prefixes
-#          (`nuget-Linux-`, `bun-`, `pip-`, `gradle-`, and per-language `codeql-overlay-`), always
-#          retaining the newest entry per active prefix.
-#       3. Prunes stale `refs/heads/main` BuildKit entries (`index-ci-docker-` and
-#          `buildkit-blob-`) whose `last_accessed_at` timestamp is older than 72 hours.
+#          (`nuget-Linux-`, `bun-`, `pip-`, `gradle-home-`, and per-language `codeql-overlay-`),
+#          always retaining the newest entry per prefix.
+#
+# Entries that a kept cache can still point at are left to GitHub's own eviction: BuildKit layers
+# (`buildkit-blob-`, shared by every image's index) and the Gradle payloads next to `gradle-home-`
+# (`gradle-dependencies-`, `gradle-transforms-`, ...).
 name: Cache cleanup
 
 on:
@@ -69,7 +71,6 @@ jobs:
           PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
           DELETE_REF: ${{ github.event.ref }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && '1' || '' }}
-          BUILDKIT_MAX_AGE_HOURS: "72"
         run: |
           set -euo pipefail
 
@@ -111,18 +112,13 @@ jobs:
             #      Dependency Submission runs on open feature branches), refs/heads/dependabot/*
             #      caches, closed refs/pull/* caches, and deleted non-main branch caches.
             #   2. Prune superseded refs/heads/main caches for keyed dependency and CodeQL prefixes
-            #      (nuget-Linux-, bun-, pip-, gradle-, and per-language codeql-overlay-), keeping
-            #      the newest entry per prefix.
-            #   3. Prune stale refs/heads/main BuildKit entries (index-ci-docker- and
-            #      buildkit-blob-) whose last_accessed_at is older than BUILDKIT_MAX_AGE_HOURS.
+            #      (nuget-Linux-, bun-, pip-, gradle-home-, and per-language codeql-overlay-),
+            #      keeping the newest entry per prefix.
             open_prs_json="$(gh api --paginate "/repos/${REPO}/pulls?state=open&per_page=100" | jq -s '[.[][]?.number | tostring]')"
             branches_json="$(gh api --paginate "/repos/${REPO}/branches?per_page=100" | jq -s '[.[][]?.name]')"
-            now_epoch="$(date -u +%s)"
-            buildkit_cutoff_epoch=$(( now_epoch - (BUILDKIT_MAX_AGE_HOURS * 3600) ))
             targets_json="$(jq -c \
               --argjson open_prs "$open_prs_json" \
               --argjson branches "$branches_json" \
-              --argjson buildkit_cutoff "$buildkit_cutoff_epoch" \
               '
               def parse_epoch:
                 if type == "string" and length > 0 then
@@ -138,8 +134,8 @@ jobs:
                   capture("^(?<p>bun-.+-)[0-9a-fA-F]{8,}$").p
                 elif test("^pip-.+-[0-9a-fA-F]{8,}$") then
                   capture("^(?<p>pip-.+-)[0-9a-fA-F]{8,}$").p
-                elif test("^gradle-.+[-|][0-9a-fA-F]{8,}$") then
-                  capture("^(?<p>gradle-.+[-|])[0-9a-fA-F]{8,}$").p
+                elif test("^gradle-home-.+[-|][0-9a-fA-F]{8,}$") then
+                  capture("^(?<p>gradle-home-.+[-|])[0-9a-fA-F]{8,}$").p
                 elif test("^codeql-overlay-") then
                   sub("-[0-9a-f]{40}-[0-9]+-[0-9]+$"; "")
                 else
@@ -169,16 +165,6 @@ jobs:
                     | .[1:][]
                     | del(._prefix) + {reason: "main-superseded"}
                   )
-              ) + (
-                [.[] | select(
-                  .ref == "refs/heads/main" and (
-                    ((.key // "") | startswith("index-ci-docker-")) or
-                    ((.key // "") | startswith("buildkit-blob-"))
-                  )
-                ) | select(
-                  ((.last_accessed_at // .created_at) | parse_epoch) as $ts
-                  | $ts != null and $ts < $buildkit_cutoff
-                ) | . + {reason: "main-stale-buildkit"}]
               )
               | unique_by(.id)
               ' <<< "$caches_json")"
@@ -196,13 +182,13 @@ jobs:
           bytes_reclaimed_main=0
           while IFS=$'\t' read -r cache_id cache_ref cache_reason cache_size cache_key; do
             # Defense in depth: pull_request and delete events must never touch refs/heads/main,
-            # and sweeps may only delete explicitly classified superseded/stale main caches.
+            # and sweeps may only delete main caches classified as superseded.
             if [ "$cache_ref" = "refs/heads/main" ]; then
               if [ "$EVENT_NAME" != "schedule" ] && [ "$EVENT_NAME" != "workflow_dispatch" ]; then
                 echo "::error::Refusing to delete main cache ${cache_id} (${cache_key}) on ${EVENT_NAME} event."
                 exit 1
               fi
-              if [ "$cache_reason" != "main-superseded" ] && [ "$cache_reason" != "main-stale-buildkit" ]; then
+              if [ "$cache_reason" != "main-superseded" ]; then
                 echo "::error::Refusing to delete main cache ${cache_id} (${cache_key}) with unexpected reason '${cache_reason}'."
                 exit 1
               fi

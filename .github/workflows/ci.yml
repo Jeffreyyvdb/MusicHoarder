@@ -386,9 +386,8 @@ jobs:
           seconds: 60
 
   docker-changes:
-    # Maps changed files on push, pull_request, and merge_group events to affected Docker build
-    # targets. On push to main, diffs github.event.before...HEAD and fails open to all four targets
-    # when the before SHA is unavailable or missing from history.
+    # Maps changed files on pull_request and merge_group events to affected Docker build targets; on
+    # pushes to main, emits all four targets so Buildx GHA layer caches stay warm for PRs and forks.
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -406,46 +405,29 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
-          PUSH_BEFORE_SHA: ${{ github.event.before }}
         run: |
           set -euo pipefail
           build_api=false
           build_api_base=false
           build_frontend=false
           build_spotiflac=false
-          fail_open=false
-          changed_files="${RUNNER_TEMP}/docker-changed-files.bin"
 
           if [ "$EVENT_NAME" = "push" ]; then
-            base_sha="$PUSH_BEFORE_SHA"
-            if [ -z "$base_sha" ] || [ "$base_sha" = "0000000000000000000000000000000000000000" ]; then
-              echo "Base SHA unavailable for push; failing open to all Docker build targets."
-              fail_open=true
-            elif ! git cat-file -e "${base_sha}^{commit}" 2>/dev/null; then
-              echo "Base commit ${base_sha} not found in git history; failing open to all Docker build targets."
-              fail_open=true
-            elif ! git -c core.quotepath=false diff --no-renames --name-only -z "${base_sha}...HEAD" > "$changed_files"; then
-              echo "git diff against ${base_sha} failed; failing open to all Docker build targets."
-              fail_open=true
-            fi
-          else
-            if [ -z "$BASE_SHA" ]; then
-              echo "::error::${EVENT_NAME} base SHA is empty."
-              exit 1
-            fi
-            if ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
-              echo "::error::${EVENT_NAME} base commit ${BASE_SHA} is missing from git history."
-              exit 1
-            fi
-            git -c core.quotepath=false diff --no-renames --name-only -z "${BASE_SHA}...HEAD" > "$changed_files"
-          fi
-
-          if [ "$fail_open" = true ]; then
             build_api=true
             build_api_base=true
             build_frontend=true
             build_spotiflac=true
           else
+            if [ -z "$BASE_SHA" ]; then
+              echo "::error::${EVENT_NAME} base SHA is empty."
+              exit 1
+            fi
+            if ! git cat-file -e "${BASE_SHA}^{commit}"; then
+              echo "::error::${EVENT_NAME} base commit ${BASE_SHA} is missing from git history."
+              exit 1
+            fi
+            changed_files="${RUNNER_TEMP}/docker-changed-files.bin"
+            git -c core.quotepath=false diff --no-renames --name-only -z "${BASE_SHA}...HEAD" > "$changed_files"
             while IFS= read -r -d '' file; do
               [ -n "$file" ] || continue
               case "$file" in
