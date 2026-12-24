@@ -64,10 +64,18 @@ vi.mock('#lib/stores/downloads.svelte.ts', () => ({
         : { kind: 'partial' as const, ready, total };
     },
     keep: vi.fn(),
-    remove: vi.fn()
+    remove: vi.fn(),
+    removeSong: vi.fn(),
+    freeBytes: vi.fn(async () => null)
   }
 }));
 
+import {
+  clearUnavailableSongs,
+  collectionRemovalCopy,
+  filterRetryableSongs,
+  shouldConfirmCollectionRemoval
+} from '#lib/components/v2/download-recovery.ts';
 import DownloadButton from '#lib/components/v2/DownloadButton.svelte';
 
 const collection = { id: 'album:1', title: 'In Rainbows', subtitle: 'Radiohead', artwork: null };
@@ -182,5 +190,73 @@ describe('DownloadButton', () => {
     const { body } = render(DownloadButton, { props: { collection, songs } });
     expect(body).toContain('data-download-state="ready"');
     expect(body).toContain('In Rainbows is downloaded');
+  });
+
+  it('renders Clear unavailable songs and hides Retry when all failures are gone', () => {
+    setLibrary([
+      { id: 1, state: 'ready' },
+      { id: 2, state: 'ready' },
+      { id: 3, state: 'failed', failure: 'gone' },
+      { id: 4, state: 'failed', failure: 'gone' }
+    ]);
+    const { body } = render(DownloadButton, { props: { collection, songs } });
+    expect(body).toContain('Clear unavailable songs');
+    expect(body).not.toContain('Retry ');
+  });
+
+  it('counts only retryable songs in Retry button and offers Clear unavailable for mixed failures', () => {
+    setLibrary([
+      { id: 1, state: 'ready' },
+      { id: 2, state: 'failed', failure: 'network' },
+      { id: 3, state: 'failed', failure: 'gone' },
+      { id: 4, state: 'failed', failure: 'gone' }
+    ]);
+    const { body } = render(DownloadButton, { props: { collection, songs } });
+    expect(body).toContain('Retry 1 failed song');
+    expect(body).not.toContain('Retry 3 failed');
+    expect(body).toContain('Clear 2 unavailable songs');
+  });
+
+  it('gates Stop/Remove download confirmation on status.ready > 0', () => {
+    expect(shouldConfirmCollectionRemoval({ kind: 'none' })).toBe(false);
+    expect(shouldConfirmCollectionRemoval({ kind: 'working', ready: 0, total: 4 })).toBe(false);
+    expect(shouldConfirmCollectionRemoval({ kind: 'partial', ready: 0, total: 4 })).toBe(false);
+    expect(shouldConfirmCollectionRemoval({ kind: 'working', ready: 2, total: 4 })).toBe(true);
+    expect(shouldConfirmCollectionRemoval({ kind: 'partial', ready: 1, total: 4 })).toBe(true);
+    expect(shouldConfirmCollectionRemoval({ kind: 'ready' })).toBe(true);
+  });
+
+  it('formats removal confirmation copy with downloaded song count and bytes', () => {
+    const workingCopy = collectionRemovalCopy({
+      title: 'In Rainbows',
+      statusKind: 'working',
+      readyCount: 2,
+      readyBytes: 42 * 1024 ** 2
+    });
+    expect(workingCopy.title).toBe('Stop download and remove 2 songs?');
+    expect(workingCopy.description).toContain('2 songs');
+    expect(workingCopy.description).toContain('42 MB');
+    expect(workingCopy.confirmLabel).toBe('Stop & remove');
+
+    const partialCopy = collectionRemovalCopy({
+      title: 'In Rainbows',
+      statusKind: 'partial',
+      readyCount: 1,
+      readyBytes: 0
+    });
+    expect(partialCopy.title).toBe('Remove 1 song?');
+    expect(partialCopy.description).toContain('1 song');
+    expect(partialCopy.description).not.toContain('0 B');
+    expect(partialCopy.confirmLabel).toBe('Remove');
+  });
+
+  it('filters gone songs out on retry and clears only gone songs via removeSong', async () => {
+    expect(filterRetryableSongs(songs, [3, 4]).map((song) => song.id)).toEqual([1, 2]);
+
+    const removed: number[] = [];
+    await clearUnavailableSongs([3, 4], async (id) => {
+      removed.push(id);
+    });
+    expect(removed).toEqual([3, 4]);
   });
 });
