@@ -109,7 +109,7 @@ internal static class RouteHarness
         if (path.Contains('?')) http.Request.QueryString = new QueryString(path[path.IndexOf('?')..]);
         new TemplateMatcher(TemplateParser.Parse(route.Endpoint.RoutePattern.RawText!.TrimStart('/')), new RouteValueDictionary())
             .TryMatch(pathOnly, http.Request.RouteValues);
-        http.Response.Body = new MemoryStream();
+        http.Response.Body = new AsyncOnlyBody();
         http.SetEndpoint(route.Endpoint);
 
         RequestDelegate handler = endpoint ? route.Endpoint.RequestDelegate! : _ => Task.CompletedTask;
@@ -145,5 +145,24 @@ internal static class RouteHarness
             var method = frame.GetMethod();
             return method == handler || (stateMachine is not null && method?.DeclaringType == stateMachine);
         });
+    }
+
+    /// <summary>Refuses a synchronous write, as Kestrel does.</summary>
+    private sealed class AsyncOnlyBody : MemoryStream
+    {
+        public override void Write(byte[] buffer, int offset, int count) => throw Refused();
+        public override void Write(ReadOnlySpan<byte> buffer) => throw Refused();
+        public override void WriteByte(byte value) => throw Refused();
+
+        public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken ct) =>
+            WriteAsync(buffer.AsMemory(offset, count), ct).AsTask();
+
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken ct = default)
+        {
+            base.Write(buffer.ToArray(), 0, buffer.Length);
+            return ValueTask.CompletedTask;
+        }
+
+        private static InvalidOperationException Refused() => new("Synchronous operations are disallowed.");
     }
 }

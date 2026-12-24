@@ -49,6 +49,7 @@ public class AccessControlRouteInvariantTests(Xunit.Abstractions.ITestOutputHelp
         [Guard.Anonymous] =
         [
             "GET /api/auth/accounts", "POST /api/auth/consume", "POST /api/auth/demo-login",
+            "GET /api/auth/export",
             "GET /api/auth/deletion-request", "POST /api/auth/deletion-request", "DELETE /api/auth/deletion-request",
             "POST /api/auth/logout", "GET /api/auth/me", "PATCH /api/auth/me",
             "PUT /api/auth/password", "DELETE /api/auth/password",

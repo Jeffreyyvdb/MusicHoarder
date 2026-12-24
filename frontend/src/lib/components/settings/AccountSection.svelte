@@ -11,6 +11,7 @@
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import InstallAppCard from '#lib/components/settings/InstallAppCard.svelte';
+  import ExportDataCard from '#lib/components/settings/ExportDataCard.svelte';
   import DeleteAccountCard from '#lib/components/settings/DeleteAccountCard.svelte';
   import ActionRow from '#lib/components/settings/ActionRow.svelte';
   import FieldRow from '#lib/components/settings/FieldRow.svelte';
@@ -928,6 +929,8 @@
       {/snippet}
     </GroupedList.Row>
   </GroupedList.Section>
+
+  <ExportDataCard {demo} />
 
   <DeleteAccountCard {demo} userId={user.id} email={user.email} />
 
