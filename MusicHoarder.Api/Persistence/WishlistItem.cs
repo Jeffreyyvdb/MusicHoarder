@@ -259,6 +259,12 @@ public class WishlistItem
     public int? DownloadedSongId { get; set; }
     public SongMetadata? DownloadedSong { get; set; }
 
+    /// <summary>
+    /// The reported song this request has to replace, until <see cref="Library.ReplacedSongState"/> has given
+    /// the song it delivers what the owner did with that one. A plain id, like <see cref="SongReport.SongId"/>.
+    /// </summary>
+    public int? ReplacesSongId { get; set; }
+
     public int AttemptCount { get; set; }
 
     [MaxLength(2048)]

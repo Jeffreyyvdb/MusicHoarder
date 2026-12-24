@@ -10,6 +10,7 @@ using MusicHoarder.Api.Jobs;
 using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Tests.Library;
 using MusicHoarder.Api.Tests.Assets;
 using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Persistence;
@@ -400,7 +401,7 @@ public sealed class StoredTrackReuseTests : IDisposable
             path = mine.SourcePath;
             var reports = new SongReportService(
                 db, new System.IO.Abstractions.FileSystem(), new LibraryDestinationCleaner(new System.IO.Abstractions.FileSystem()),
-                options, new MutableOptionsMonitor<SlskdOptions>(new SlskdOptions()), TestAudioAssets.Registry(options), NullLogger<SongReportService>.Instance);
+                options, new MutableOptionsMonitor<SlskdOptions>(new SlskdOptions()), TestAudioAssets.Registry(options), TestReplacedState.For(db), NullLogger<SongReportService>.Instance);
 
             var result = await reports.ReplaceAsync(new QuotaHolder(Member, false), mine.Id, SongReportReason.WrongVersion, null, default);
 

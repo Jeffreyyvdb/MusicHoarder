@@ -14,6 +14,7 @@ using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Tests.Auth;
+using MusicHoarder.Api.Tests.Library;
 using static MusicHoarder.Api.Endpoints.SongReportsEndpoints;
 
 namespace MusicHoarder.Api.Tests.Endpoints;
@@ -257,6 +258,7 @@ public class MemberSongFixesTests
             services.AddSingleton<IOptionsMonitor<SlskdOptions>>(new MutableOptionsMonitor<SlskdOptions>(new SlskdOptions()));
             services.AddSingleton<AudioAssetRegistry>();
             services.AddScoped<SongReportService>();
+            services.AddScoped(sp => TestReplacedState.For(sp.GetRequiredService<MusicHoarderDbContext>()));
             services.AddSingleton(jobs);
             services.AddSingleton(new EnrichmentPipelineChannel(jobs, new EnrichmentProgressTracker()));
         }, body);

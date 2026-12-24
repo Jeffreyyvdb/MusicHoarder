@@ -17,7 +17,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261224184412_StopUsingDeletedAccountSessions";
+    public override string LastMigrationId => "20261224202332_AddWishlistItemReplacesSong";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -3838,6 +3838,9 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(4096)
                     .HasColumnType("character varying(4096)");
 
+                b.Property<int?>("ReplacesSongId")
+                    .HasColumnType("integer");
+
                 b.Property<string>("SourceUrl")
                     .HasMaxLength(2048)
                     .HasColumnType("character varying(2048)");
@@ -3894,6 +3897,9 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("OwnerUserId", "DownloadedSongId")
                     .HasFilter("\"DownloadedSongId\" IS NOT NULL");
+
+                b.HasIndex("OwnerUserId", "ReplacesSongId")
+                    .HasFilter("\"ReplacesSongId\" IS NOT NULL");
 
                 b.HasIndex("OwnerUserId", "SpotifyTrackId")
                     .IsUnique()

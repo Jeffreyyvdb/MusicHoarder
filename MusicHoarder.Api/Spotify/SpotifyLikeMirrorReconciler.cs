@@ -48,6 +48,7 @@ public sealed class SpotifyLikeMirrorReconciler(
     ISpotifyApiService spotify,
     ISpotifyIsrcResolver isrcResolver,
     IOwnerLookupService ownerLookup,
+    SpotifyLikeSweepGate gate,
     ILogger<SpotifyLikeMirrorReconciler> logger,
     IProviderRegistry? providerRegistry = null)
 {
@@ -73,6 +74,7 @@ public sealed class SpotifyLikeMirrorReconciler(
 
         try
         {
+            using var turn = await gate.EnterAsync(ct);
             await SweepAsync(ownerId, ct);
         }
         catch (SpotifyNotConnectedException)

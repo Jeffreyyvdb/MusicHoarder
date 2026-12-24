@@ -12,6 +12,7 @@ using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Tests.Library;
 using MusicHoarder.Api.Tests.Download;
 
 namespace MusicHoarder.Api.Tests.Assets;
@@ -138,6 +139,7 @@ public sealed class ClaimLockNarrowingTests : IDisposable
                 opts,
                 new StaticOptionsMonitor<SlskdOptions>(new SlskdOptions()),
                 registry,
+                TestReplacedState.For(reportDb),
                 NullLogger<SongReportService>.Instance);
 
             // Interactive removal must complete promptly without waiting for the blocked artwork fetch.
@@ -227,7 +229,7 @@ public sealed class ClaimLockNarrowingTests : IDisposable
         var registry = new AudioAssetRegistry(opts, TimeProvider.System, NullLogger<AudioAssetRegistry>.Instance);
         var service = new SongReportService(
             db, fs, new LibraryDestinationCleaner(fs), opts,
-            new StaticOptionsMonitor<SlskdOptions>(new SlskdOptions()), registry,
+            new StaticOptionsMonitor<SlskdOptions>(new SlskdOptions()), registry, TestReplacedState.For(db),
             NullLogger<SongReportService>.Instance);
 
         var result = await service.ReportAsync(Owner, song.Id, SongReportReason.WrongSong, "bad", remove: true, CancellationToken.None);

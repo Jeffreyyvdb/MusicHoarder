@@ -394,7 +394,7 @@ public class SpotifyLikeMirrorSafetyTests
             using var scope = _scopes.CreateScope();
             var reconciler = new SpotifyLikeMirrorReconciler(
                 scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>(), _api, _isrcResolver, _owner,
-                NullLogger<SpotifyLikeMirrorReconciler>.Instance);
+                new SpotifyLikeSweepGate(), NullLogger<SpotifyLikeMirrorReconciler>.Instance);
             await reconciler.ReconcileAsync(default);
         }
 
