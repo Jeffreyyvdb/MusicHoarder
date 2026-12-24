@@ -2,6 +2,7 @@ import {
   fetchProviderModules,
   fetchSettings,
   type AccountView,
+  type AppAlertCategory,
   type PasskeyView,
   type ProviderCategoryDto,
   type ProviderModuleDto,
@@ -27,6 +28,7 @@ export type AccountSectionCache = {
   passkeysLoaded: boolean;
   passkeysFailed: boolean;
   pushStatus: PushState | null;
+  pushAppAlertCategories: AppAlertCategory[] | null;
   pushLoadedForUserId: string | null;
   scrobblingStatus: ScrobblingStatusResponse | null;
   scrobblingLoaded: boolean;
@@ -107,6 +109,7 @@ export class SettingsState {
     passkeysLoaded: false,
     passkeysFailed: false,
     pushStatus: null,
+    pushAppAlertCategories: null,
     pushLoadedForUserId: null,
     scrobblingStatus: null,
     scrobblingLoaded: false,
