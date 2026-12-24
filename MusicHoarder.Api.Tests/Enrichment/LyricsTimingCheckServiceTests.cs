@@ -868,6 +868,31 @@ public class LyricsTimingCheckServiceTests : IDisposable
         Assert.Equal(30, await db.TranscriptionAudioSpends.SumAsync(entry => entry.AudioSeconds));
     }
 
+    [Theory]
+    [InlineData(LyricsSyncStatus.Suspect)]
+    [InlineData(LyricsSyncStatus.Plausible)]
+    public async Task a_probe_that_never_listened_is_no_attempt_and_the_song_is_not_taken_again(LyricsSyncStatus status)
+    {
+        // Four stamps for the free checks, but the last is blank: three sung lines are too few to listen for.
+        await using var db = CreateDbContext();
+        var song = AddSong(db, 1, status);
+        song.SyncedLyrics = "[00:05.00]line 0 words here\n[00:15.00]line 1 words here\n[00:25.00]line 2 words here\n[00:35.00]";
+        await db.SaveChangesAsync();
+
+        var transcriber = new FakeTranscriber();
+        var service = NewService(db, transcriber, new LyricsTimingOptions());
+
+        Assert.True(await service.RunProbePassAsync(CancellationToken.None));
+
+        Assert.Empty(transcriber.ClipCalls);
+        var stored = await db.Songs.AsNoTracking().SingleAsync();
+        Assert.Equal(0, stored.LyricsSyncProbeAttempts);
+        Assert.False(stored.LyricsSyncHeard);
+        Assert.Equal(LyricsSyncStatus.Unverifiable, stored.LyricsSyncStatus);
+        Assert.False(await service.RunFreePassAsync(CancellationToken.None));
+        Assert.False(await service.RunProbePassAsync(CancellationToken.None));
+    }
+
     [Fact]
     public async Task verdicts_already_paid_for_survive_a_cancelled_batch()
     {

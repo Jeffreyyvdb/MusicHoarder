@@ -715,6 +715,9 @@ public sealed partial class LyricsTimingCheckService(
     /// The free checks' verdict never replaces one a probe heard on the same lines, whatever it says: a Plausible
     /// says less than what the audio showed, and a Suspect or Unverifiable from arithmetic alone would undo a
     /// heard Ok or shift (and a free Suspect on a probed row would queue it for a paid re-sync).
+    ///
+    /// A probe that stopped before listening is not an attempt, but its Unverifiable is still saved: that verdict
+    /// is what keeps every pass from taking the song again.
     /// </summary>
     internal static Task<bool> SaveTimingVerdictAsync(
         MusicHoarderDbContext db, SongMetadata song, string? checkedLrc, LyricsTimingVerdict? free,
@@ -727,7 +730,8 @@ public sealed partial class LyricsTimingCheckService(
                 song.ApplyLyricsSyncVerdict(free.Status, free.Issue);
             if (probe is not null)
             {
-                song.RecordLyricsSyncProbeAttempt();
+                if (probe.SpentBudget)
+                    song.RecordLyricsSyncProbeAttempt();
                 ApplyProbeResult(song, probe, opts);
             }
             return true;
