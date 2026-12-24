@@ -318,7 +318,7 @@ public class AuthInvariantTests
         {
             var me = before.Value.User;
             var accessor = new TestCurrentUserAccessor(new CurrentUser(me.Id, me.Email, me.Role, me.DisplayName, me.Capabilities));
-            var result = await AuthEndpoints.UpdateMe(new UpdateMeBody("Renamed"), accessor, db, default);
+            var result = await AuthEndpoints.UpdateMe(new UpdateMeBody("Renamed"), accessor, db, Microsoft.Extensions.Options.Options.Create(new Api.Options.MusicEnricherOptions()), default);
             Assert.Equal(StatusCodes.Status200OK, (result as IStatusCodeHttpResult)?.StatusCode);
         }
 

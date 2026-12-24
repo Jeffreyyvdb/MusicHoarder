@@ -110,7 +110,8 @@ describe('playlist-import-state', () => {
 
   it('says what an import did and what the quota left for later', () => {
     const lines = importResultLines({
-      playlistIds: [1, 2],
+      playlistIds: [1, 2, 3],
+      createdPlaylists: 1,
       inLibrary: 1,
       requested: 40,
       alreadyRequested: 0,
@@ -119,12 +120,14 @@ describe('playlist-import-state', () => {
     expect(lines).toEqual([
       '40 songs requested.',
       '1 song already in your library.',
+      '1 playlist created.',
       '2 playlists updated.',
       'Your limit left 5 songs out. Import the same file again later to add the rest.'
     ]);
     expect(
       importResultLines({
         playlistIds: [],
+        createdPlaylists: 0,
         inLibrary: 0,
         requested: 0,
         alreadyRequested: 0,

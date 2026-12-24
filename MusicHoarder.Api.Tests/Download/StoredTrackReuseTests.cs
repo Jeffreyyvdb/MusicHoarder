@@ -429,6 +429,51 @@ public sealed class StoredTrackReuseTests : IDisposable
         Assert.NotEqual(path, replacement.SourcePath);
     }
 
+    /// <summary>
+    /// Another account can hold a second download of what a member reported. Its bytes differ, as each
+    /// download gets the names and artwork of its own request.
+    /// </summary>
+    [PostgresTheory]
+    [InlineData("upload-1", null, "fake", "upload-2", null, true)]
+    [InlineData("upload-1", null, "fake", "upload-1", null, false)]
+    [InlineData(null, null, "fake", null, null, false)]
+    [InlineData(null, null, "other", null, null, true)]
+    [InlineData("upload-1", "audio", "fake", "upload-2", "audio", false)]
+    [InlineData("upload-1", "audio", "fake", "upload-2", "more audio", true)]
+    public async Task A_stored_file_from_the_source_a_member_reported_is_not_reused(
+        string? reportedId, string? reportedAudio, string provider, string? sourceId, string? audio, bool reused)
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = Options();
+        var path = Path.Combine(Source, "theirs.flac").Replace('\\', '/');
+        File.Copy(Path.Combine(FixtureDir, "silence.flac"), path);
+        await using var db = database.NewContext();
+        AddMembers(db);
+        var facts = (await TestAudioAssets.Registry(options).ReadAsync(path, default))!;
+        var (theirs, asset) = Stored(1);
+        (theirs.OwnerUserId, theirs.SourcePath, theirs.DurationMs) = (SecondMember, path, facts.DurationMs);
+        (asset.Sha256, asset.StoragePath, asset.DurationMs, asset.Fingerprint) = (facts.Sha256, path, facts.DurationMs, audio);
+        var fetched = Request(SecondMember, 1);
+        (fetched.Status, fetched.DownloadedSong, fetched.DownloadedFilePath) = (WishlistItemStatus.Downloaded, theirs, path);
+        (fetched.DownloadProvider, fetched.DownloadedSourceId) = (provider, sourceId);
+        var reported = SongOn(Stored(2, 'b').Asset, Member, "/elsewhere/reported.flac", 1);
+        reported.Fingerprint = reportedAudio;
+        reported.SoftDelete();
+        var request = Request(Member, 1);
+        db.AddRange(theirs, fetched, reported, request);
+        await db.SaveChangesAsync();
+        db.SongReports.Add(new SongReport
+        {
+            OwnerUserId = Member, SongId = reported.Id, WishlistItemId = request.Id, Reason = SongReportReason.WrongVersion,
+            DownloadProvider = "fake", DownloadedSourceId = reportedId,
+        });
+        await db.SaveChangesAsync();
+
+        await RunRoundAsync(db, options);
+
+        Assert.Equal(reused, await db.Songs.IgnoreQueryFilters().AnyAsync(s => s.OwnerUserId == Member && s.ReusedStoredFile));
+    }
+
     private static Task<WishlistItem> MemberRequestAsync(MusicHoarderDbContext db) =>
         db.WishlistItems.IgnoreQueryFilters().SingleAsync(w => w.OwnerUserId == Member);
 

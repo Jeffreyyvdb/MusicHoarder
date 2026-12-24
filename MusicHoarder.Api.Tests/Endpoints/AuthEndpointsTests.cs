@@ -1,7 +1,9 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Endpoints;
+using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Tests.Auth;
 
@@ -21,7 +23,7 @@ public class AuthEndpointsTests
         await using var db = new MusicHoarderDbContext(options);
 
         var result = await AuthEndpoints.UpdateMe(
-            new UpdateMeBody("  Jeffrey  "), OwnerAccessor(), db, CancellationToken.None);
+            new UpdateMeBody("  Jeffrey  "), OwnerAccessor(), db, Storage(StorageMode.Folders), CancellationToken.None);
 
         var value = Value(result);
         Assert.Equal("Jeffrey", GetProperty<string?>(value, "displayName"));
@@ -42,7 +44,7 @@ public class AuthEndpointsTests
         await using var db = new MusicHoarderDbContext(options);
 
         var result = await AuthEndpoints.UpdateMe(
-            new UpdateMeBody(input), OwnerAccessor(), db, CancellationToken.None);
+            new UpdateMeBody(input), OwnerAccessor(), db, Storage(StorageMode.Folders), CancellationToken.None);
 
         Assert.Null(GetProperty<string?>(Value(result), "displayName"));
 
@@ -57,7 +59,7 @@ public class AuthEndpointsTests
         await using var db = new MusicHoarderDbContext(options);
 
         var result = await AuthEndpoints.UpdateMe(
-            new UpdateMeBody(new string('x', 101)), OwnerAccessor(), db, CancellationToken.None);
+            new UpdateMeBody(new string('x', 101)), OwnerAccessor(), db, Storage(StorageMode.Folders), CancellationToken.None);
 
         Assert.Equal(StatusCodes.Status400BadRequest, ((IStatusCodeHttpResult)result).StatusCode);
 
@@ -72,7 +74,7 @@ public class AuthEndpointsTests
         await using var db = new MusicHoarderDbContext(options);
 
         var result = await AuthEndpoints.UpdateMe(
-            new UpdateMeBody("Anyone"), new TestCurrentUserAccessor(null), db, CancellationToken.None);
+            new UpdateMeBody("Anyone"), new TestCurrentUserAccessor(null), db, Storage(StorageMode.Folders), CancellationToken.None);
 
         Assert.Equal(StatusCodes.Status401Unauthorized, ((IStatusCodeHttpResult)result).StatusCode);
     }
@@ -90,7 +92,7 @@ public class AuthEndpointsTests
 
         await using var db = new MusicHoarderDbContext(options);
         var result = await AuthEndpoints.UpdateMe(
-            new UpdateMeBody("Jeffrey"), OwnerAccessor(), db, CancellationToken.None);
+            new UpdateMeBody("Jeffrey"), OwnerAccessor(), db, Storage(StorageMode.Folders), CancellationToken.None);
 
         Assert.Equal(StatusCodes.Status403Forbidden, ((IStatusCodeHttpResult)result).StatusCode);
     }
@@ -106,6 +108,7 @@ public class AuthEndpointsTests
         var adminResult = AuthEndpoints.GetMe(
             new TestCurrentUserAccessor(adminWithPassword),
             new StubMagicLinkSender(isConsoleFallback: true),
+            Storage(StorageMode.Folders),
             new DefaultHttpContext());
         var adminValue = Value(adminResult);
         Assert.True(GetProperty<bool>(adminValue, "hasPassword"));
@@ -114,11 +117,35 @@ public class AuthEndpointsTests
         var memberResult = AuthEndpoints.GetMe(
             new TestCurrentUserAccessor(memberWithoutPassword),
             new StubMagicLinkSender(isConsoleFallback: false),
+            Storage(StorageMode.Folders),
             new DefaultHttpContext());
         var memberValue = Value(memberResult);
         Assert.False(GetProperty<bool>(memberValue, "hasPassword"));
         Assert.True(GetProperty<bool>(memberValue, "emailDeliveryConfigured"));
     }
+
+    [Theory]
+    [InlineData(StorageMode.Hosted, UserRole.Member, true)]
+    [InlineData(StorageMode.Folders, UserRole.Member, false)]
+    [InlineData(StorageMode.Folders, UserRole.Admin, true)]
+    public async Task An_account_is_offered_requests_only_where_they_are_accepted(StorageMode storage, UserRole role, bool offered)
+    {
+        var id = role == UserRole.Admin ? TestUsers.OwnerId : TestUsers.FriendId;
+        await using var db = new MusicHoarderDbContext(
+            new DbContextOptionsBuilder<MusicHoarderDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        db.Users.Add(new User { Id = id, Email = "a@example.com", Role = role, Capabilities = Capability.DownloadMusic });
+        await db.SaveChangesAsync();
+        var accessor = new TestCurrentUserAccessor(new CurrentUser(id, "a@example.com", role, "A", Capability.DownloadMusic));
+
+        var me = Value(AuthEndpoints.GetMe(accessor, new StubMagicLinkSender(isConsoleFallback: true), Storage(storage), new DefaultHttpContext()));
+        var renamed = Value(await AuthEndpoints.UpdateMe(new UpdateMeBody("B"), accessor, db, Storage(storage), default));
+
+        foreach (var answer in new[] { me, renamed })
+            Assert.Equal(offered, GetProperty<IEnumerable<string>>(answer, "capabilities").Contains("DownloadMusic"));
+    }
+
+    private static IOptions<MusicEnricherOptions> Storage(StorageMode mode) =>
+        Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { StorageMode = mode });
 
     [Fact]
     public async Task UpdatePassword_and_RemovePassword_reject_anonymous_and_demo()

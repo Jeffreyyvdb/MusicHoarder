@@ -89,7 +89,9 @@ public sealed class UnusedFilesTests : IAsyncLifetime
 
         Asset(db, Path.Combine(Source, "mine.flac"));
         Asset(db, Path.Combine(Destination, "library.flac"));
-        Asset(db, Stored("purged")).PurgedAtUtc = Long;
+        var purged = Asset(db, Stored("purged"));
+        purged.PurgedAtUtc = Long;
+        File.Delete(purged.StoragePath);
 
         var removed = Asset(db, Stored("removed", length: 30));
         var removedSong = Song(db, removed.StoragePath, deleted: true);
@@ -223,7 +225,7 @@ public sealed class UnusedFilesTests : IAsyncLifetime
         Assert.Equal((UnusedFileKind.Video, dead.Id, 40L), (listed.Kind, listed.Id, listed.SizeBytes));
 
         var result = await Unused(db).DeleteAsync(
-            [new(UnusedFileKind.Video, dead.Id), new(UnusedFileKind.Video, live.Id)], default);
+            [Clip(dead), Clip(live)], default);
 
         Assert.Equal(new UnusedFileDeletion(1, 42, 1, 0), result);
         Assert.False(File.Exists(path));
@@ -258,7 +260,7 @@ public sealed class UnusedFilesTests : IAsyncLifetime
             await other.SaveChangesAsync();
         }));
 
-        var result = await Unused(db).DeleteAsync([Audio(asset), new(UnusedFileKind.Video, video.Id)], default);
+        var result = await Unused(db).DeleteAsync([Audio(asset), Clip(video)], default);
 
         Assert.Equal(2, marked);
         Assert.Equal(new UnusedFileDeletion(0, 0, 2, 0), result);
@@ -341,7 +343,7 @@ public sealed class UnusedFilesTests : IAsyncLifetime
 
         Assert.Null((await db.WishlistItems.IgnoreQueryFilters().AsNoTracking().SingleAsync()).DownloadedSongId);
         Assert.Equal(2, (await Unused(db).ListAsync(UnusedFileSort.Size, true, 0, 10, default)).Total);
-        var result = await Unused(db).DeleteAsync([Audio(asset), new(UnusedFileKind.Video, video.Id)], default);
+        var result = await Unused(db).DeleteAsync([Audio(asset), Clip(video)], default);
         Assert.Equal((2, 0), (result.Deleted, result.InUse));
     }
 
@@ -357,7 +359,7 @@ public sealed class UnusedFilesTests : IAsyncLifetime
         await db.SaveChangesAsync();
 
         Assert.Equal(0, (await Unused(db).ListAsync(UnusedFileSort.Size, true, 0, 10, default)).Total);
-        var result = await Unused(db).DeleteAsync([Audio(asset), new(UnusedFileKind.Video, video.Id)], default);
+        var result = await Unused(db).DeleteAsync([Audio(asset), Clip(video)], default);
         Assert.Equal((0, 2), (result.Deleted, result.InUse));
     }
 
@@ -375,8 +377,53 @@ public sealed class UnusedFilesTests : IAsyncLifetime
 
         Assert.Equal((2, 2, 4L), (page.Files.Count, page.Total, page.TotalBytes));
         Assert.Equal([4L, 0L], page.Files.Select(f => f.SizeBytes));
-        Assert.Equal(1, (await Unused(db).DeleteAsync([new(UnusedFileKind.Video, page.Files[0].Id)], default)).Deleted);
+        Assert.Equal(1, (await Unused(db).DeleteAsync([new(UnusedFileKind.Video, page.Files[0].Id, page.Files[0].FileName)], default)).Deleted);
         Assert.Equal(2, await db.SongMusicVideos.IgnoreQueryFilters().CountAsync(v => v.PurgedAtUtc != null && v.FilePath == null));
+    }
+
+    /// <summary>The row of a removed song can get another clip between the listing and the deletion.</summary>
+    [PostgresFact]
+    public async Task A_selection_of_a_clip_does_not_delete_the_one_that_replaced_it()
+    {
+        await using var db = _database.NewContext();
+        var video = Video(db, Song(db, Elsewhere("dead"), deleted: true), "first", length: 4);
+        await db.SaveChangesAsync();
+        var shown = Clip(video);
+        video.FilePath = Path.Combine(Downloads, "videos", "second.mp4");
+        Write(video.FilePath, new byte[5]);
+        await db.SaveChangesAsync();
+
+        Assert.Equal(new UnusedFileDeletion(0, 0, 0, 1), await Unused(db).DeleteAsync([shown], default));
+
+        Assert.True(File.Exists(video.FilePath));
+        Assert.Equal(new UnusedFileDeletion(1, 5, 0, 0), await Unused(db).DeleteAsync([Clip(video)], default));
+    }
+
+    [PostgresFact]
+    public async Task A_file_left_by_a_deletion_that_stopped_halfway_is_listed_again()
+    {
+        await using var seed = _database.NewContext();
+        var gone = Asset(seed, Stored("gone"));
+        var replaced = Asset(seed, Path.Combine(Downloads, "replaced.flac"));
+        var asset = Asset(seed, Stored("song"));
+        await seed.SaveChangesAsync();
+        await Unused(seed).DeleteAsync([Audio(gone), Audio(replaced)], default);
+        Write(replaced.StoragePath, new byte[3]);
+        await using (var stopped = _database.NewContext(null, new AfterFirstSave(() => throw new IOException("The connection is gone."))))
+            await Assert.ThrowsAsync<IOException>(() => Unused(stopped).DeleteAsync([Audio(asset)], default));
+        await using var db = _database.NewContext();
+        Assert.Equal(3, await db.AudioAssets.CountAsync(a => a.PurgedAtUtc != null));
+        // Another process may still be at it.
+        Assert.Empty((await Unused(db).ListAsync(UnusedFileSort.Size, true, 0, 10, default)).Files);
+        var earlier = DateTime.UtcNow - UnusedFiles.StoppedDeletionAge - TimeSpan.FromMinutes(1);
+        await db.AudioAssets.ExecuteUpdateAsync(a => a.SetProperty(x => x.PurgedAtUtc, earlier));
+
+        var listed = Assert.Single((await Unused(db).ListAsync(UnusedFileSort.Size, true, 0, 10, default)).Files);
+
+        Assert.Equal(asset.Id, listed.Id);
+        Assert.True(File.Exists(asset.StoragePath));
+        Assert.Equal(1, (await Unused(db).DeleteAsync([Audio(asset)], default)).Deleted);
+        Assert.False(File.Exists(asset.StoragePath));
     }
 
     [PostgresFact]
@@ -389,7 +436,7 @@ public sealed class UnusedFilesTests : IAsyncLifetime
 
         Assert.Empty((await Unused(db).ListAsync(UnusedFileSort.Size, true, 0, 10, default)).Files);
         Assert.Equal(new UnusedFileDeletion(0, 0, 1, 0),
-            await Unused(db).DeleteAsync([new(UnusedFileKind.Video, video.Id)], default));
+            await Unused(db).DeleteAsync([Clip(video)], default));
         Assert.True(File.Exists(video.FilePath));
     }
 
@@ -507,7 +554,9 @@ public sealed class UnusedFilesTests : IAsyncLifetime
         }
     }
 
-    private static UnusedFileRef Audio(AudioAsset asset) => new(UnusedFileKind.Audio, asset.Id);
+    private static UnusedFileRef Audio(AudioAsset asset) => new(UnusedFileKind.Audio, asset.Id, Path.GetFileName(asset.StoragePath));
+
+    private static UnusedFileRef Clip(SongMusicVideo video) => new(UnusedFileKind.Video, video.Id, Path.GetFileName(video.FilePath!));
 
     private IOptions<MusicEnricherOptions> Options() => Microsoft.Extensions.Options.Options.Create(
         new MusicEnricherOptions

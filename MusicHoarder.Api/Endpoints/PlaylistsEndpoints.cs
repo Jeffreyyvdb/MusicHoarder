@@ -123,7 +123,7 @@ public static class PlaylistsEndpoints
     public sealed record PlaylistImportListDto(string Name, int TrackCount, int MatchedCount);
 
     public sealed record PlaylistImportResponse(
-        IReadOnlyList<int> PlaylistIds, int InLibrary, int Requested, int AlreadyRequested, int LeftOut);
+        IReadOnlyList<int> PlaylistIds, int CreatedPlaylists, int InLibrary, int Requested, int AlreadyRequested, int LeftOut);
 
     /// <param name="Type"><c>spotifyLiked</c>, <c>spotifyPlaylist</c>, <c>deezer</c> or <c>youtube</c>.</param>
     public sealed record PlaylistSourceDto(
@@ -342,7 +342,7 @@ public static class PlaylistsEndpoints
             exportQueue.Request();
 
         return Results.Ok(new PlaylistImportResponse(
-            result.PlaylistIds, result.InLibrary, result.Requested, result.AlreadyRequested, result.LeftOut));
+            result.PlaylistIds, result.CreatedPlaylists, result.InLibrary, result.Requested, result.AlreadyRequested, result.LeftOut));
     }
 
     private static bool CanRequest(ICurrentUserAccessor currentUser, MusicEnricherOptions options) =>

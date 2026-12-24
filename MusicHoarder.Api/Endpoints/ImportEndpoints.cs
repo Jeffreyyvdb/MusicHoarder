@@ -267,7 +267,7 @@ public static class ImportEndpoints
         // synced YouTube playlist already put on the wishlist.
         // Read under the claim lock, so the worker cannot claim another account's row between this
         // read and the requeue below (see the Downloading check there).
-        using var claim = await WishlistDownloadProcessor.LockMemberClaimsAsync(currentUser.UserId, ct);
+        using var claim = await WishlistDownloadProcessor.LockClaimsAsync(currentUser.UserId, ct);
         var holder = QuotaHolder.Of(currentUser);
         using var admission = await MemberQuotas.AdmitRequestsAsync(db, opts, holder, ct);
         var match = keys.Match(await db.WishlistItems.Include(w => w.DownloadedSong).Where(keys.SharesAKey()).ToListAsync(ct));
@@ -282,7 +282,7 @@ public static class ImportEndpoints
 
         // Another account's download keeps its row Downloading until it is done; requeueing it would
         // let the request be removed while it runs. Importing it again changes nothing then.
-        if (claim is not null && existing?.Status == WishlistItemStatus.Downloading)
+        if (!LibraryOwner.Owns(ownerId) && existing?.Status == WishlistItemStatus.Downloading)
             return Results.Ok(new { wishlistItemId = existing.Id, jobStarted = false, jobId = (Guid?)null, status = existing.Status.ToString() });
 
         if (existing is null || MemberQuotas.RequeueAdds(existing))

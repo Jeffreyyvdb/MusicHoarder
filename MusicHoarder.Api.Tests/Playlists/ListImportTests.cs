@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
+using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Jobs;
 using MusicHoarder.Api.Library;
@@ -88,6 +89,7 @@ public sealed class ListImportTests
         Assert.Equal((1, 2, 0), (second.Requested, second.AlreadyRequested, second.LeftOut));
         Assert.Equal((0, 3, 0), (third.Requested, third.AlreadyRequested, third.LeftOut));
         Assert.Equal((2, 1, 0), (first.PlaylistIds.Count, second.PlaylistIds.Count, third.PlaylistIds.Count));
+        Assert.Equal((2, 0, 0), (first.CreatedPlaylists, second.CreatedPlaylists, third.CreatedPlaylists));
         Assert.Equal([["Owned", "First", "Second"], ["Third", "Owned"]], await Tracklists(MemberId));
         await using var after = new MusicHoarderDbContext(_options);
         Assert.Equal(4, await after.WishlistItems.CountAsync());
@@ -285,6 +287,7 @@ public sealed class ListImportTests
         var first = await Imported(Member, "Artist,Title\nBand,Owned\n", request: false, name: "Mine");
         var second = await Imported(Member, "Artist,Title\nBand,Other\n", request: false, name: "Mine");
 
+        Assert.Equal((1, 1), (first.CreatedPlaylists, second.CreatedPlaylists));
         Assert.Equal([1], (await Playlist(Member, Assert.Single(first.PlaylistIds))).SongIds);
         Assert.Equal([2], (await Playlist(Member, Assert.Single(second.PlaylistIds))).SongIds);
     }
@@ -470,6 +473,20 @@ public sealed class ListImportTests
         }
 
         Assert.Empty(Value<PlaylistDto>(await removal).SongIds);
+    }
+
+    [Fact]
+    public async Task The_library_owners_import_waits_while_their_worker_claims_requests()
+    {
+        Task<PlaylistImportResponse> import;
+        using (await WishlistDownloadProcessor.LockClaimsAsync(TestUsers.OwnerId, default))
+        {
+            import = Task.Run(() => Imported(TestCurrentUserAccessor.OwnerUser, TwoPlaylists));
+            await Task.Delay(100);
+            Assert.False(import.IsCompleted);
+        }
+
+        Assert.Equal(4, (await import).Requested);
     }
 
     private sealed class LosesTheFirstCommitReply : DbTransactionInterceptor

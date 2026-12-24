@@ -31,21 +31,18 @@ public class WishlistDownloadProcessor(
     StoredTrackReuse? storedTracks = null,
     RequestedTrackIdentity? trackIdentity = null)
 {
-    private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> MemberClaims = new();
+    private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> AccountClaims = new();
 
-    // Keep removal from racing the interval between selecting and marking a member's batch. One lock
-    // per account: the worker claims one account's batch at a time, so other accounts never wait.
-    internal static async Task<IDisposable?> LockMemberClaimsAsync(Guid ownerId, CancellationToken ct)
+    // Keep a removal or an import from racing the interval between selecting and marking an account's batch.
+    // One lock per account: the worker claims one account's batch at a time, so other accounts never wait.
+    internal static async Task<IDisposable> LockClaimsAsync(Guid ownerId, CancellationToken ct)
     {
-        if (LibraryOwner.Owns(ownerId))
-            return null;
-
-        var gate = MemberClaims.GetOrAdd(ownerId, _ => new SemaphoreSlim(1, 1));
+        var gate = AccountClaims.GetOrAdd(ownerId, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(ct);
-        return new MemberClaim(gate);
+        return new AccountClaim(gate);
     }
 
-    private sealed class MemberClaim(SemaphoreSlim gate) : IDisposable
+    private sealed class AccountClaim(SemaphoreSlim gate) : IDisposable
     {
         private int _released;
 
@@ -87,7 +84,7 @@ public class WishlistDownloadProcessor(
         var batchSize = Math.Clamp(opts.WishlistDownloadBatchSize, 1, 500);
         if (take is { } share)
             batchSize = Math.Clamp(share, 1, batchSize);
-        using var memberClaim = await LockMemberClaimsAsync(ownerId, ct);
+        using var accountClaim = await LockClaimsAsync(ownerId, ct);
         var claimTime = DateTime.UtcNow;
 
         var batch = await db.WishlistItems
@@ -200,7 +197,7 @@ public class WishlistDownloadProcessor(
             await db.SaveChangesAsync(ct);
         }
 
-        memberClaim?.Dispose();
+        accountClaim.Dispose();
 
         // Before the reuse check, which needs the length and ISRC an imported row lacks.
         if (trackIdentity is not null)
@@ -209,9 +206,10 @@ public class WishlistDownloadProcessor(
         // A recording another library already stores is not downloaded again. The library owner is left out:
         // their songs come from the scan, never from here.
         var reusedCount = 0;
+        var reported = await ReportedSources.FindAsync(db, ownerId, toDownload, replacementsOnly: !hosted, ct);
         if (hosted && !forLibraryOwner && storedTracks is not null && toDownload.Count > 0)
         {
-            (var settled, reusedCount) = await storedTracks.ReuseAsync(db, ownerId, toDownload, ct);
+            (var settled, reusedCount) = await storedTracks.ReuseAsync(db, ownerId, toDownload, reported, ct);
             toDownload.RemoveAll(item => settled.Contains(item.Id));
             for (var i = 0; i < reusedCount; i++)
                 progressTracker.IncrementDownloaded();
@@ -224,7 +222,6 @@ public class WishlistDownloadProcessor(
         var resultsLock = new Lock();
         if (toDownload.Count > 0)
         {
-            var reported = await ReportedSources.FindAsync(db, ownerId, toDownload, replacementsOnly: !hosted, ct);
             if (hosted)
                 Directory.CreateDirectory(destinationDir);
             await Parallel.ForEachAsync(

@@ -372,10 +372,19 @@ for (const forcedColors of ['none', 'active'] as const) {
       '/stats',
       '/quality',
       '/playlist-sync',
-      '/shares'
+      '/shares',
+      '/unused-files'
     ]) {
       await page.goto(base + path, { waitUntil: 'domcontentloaded' });
-      if (new URL(page.url()).pathname !== '/overview') reached.push(path);
+      // The guard runs in the browser, so the address changes only after the app shell has loaded.
+      const home = page.waitForURL('**/overview', { timeout: 10_000, waitUntil: 'commit' });
+      if (
+        !(await home.then(
+          () => true,
+          () => false
+        ))
+      )
+        reached.push(path);
     }
     check('demo: admin pages lead back to the Overview', reached.length === 0, reached.join(', '));
   }

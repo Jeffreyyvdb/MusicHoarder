@@ -69,8 +69,10 @@ public sealed record ImportPlaylistPlan(string Name, IReadOnlyList<ImportTrack> 
 public sealed record ImportPlan(
     ImportList List, IReadOnlyList<ImportTrack> Tracks, IReadOnlyList<ImportPlaylistPlan> Playlists, int DuplicateCount);
 
+/// <param name="PlaylistIds">The playlists it made or added to.</param>
+/// <param name="CreatedPlaylists">How many of those are new.</param>
 public sealed record ImportResult(
-    IReadOnlyList<int> PlaylistIds, int InLibrary, int Requested, int AlreadyRequested, int LeftOut);
+    IReadOnlyList<int> PlaylistIds, int CreatedPlaylists, int InLibrary, int Requested, int AlreadyRequested, int LeftOut);
 
 /// <summary>
 /// Turns a parsed upload into what it does for one account: which tracks the library has, which are
@@ -243,7 +245,7 @@ public sealed class ListImporter(
         ImportList list, IReadOnlySet<int> excluded, string? name, bool request, CancellationToken ct)
     {
         // In this order everywhere: the account's claims, then its quota. Both are held past the commit.
-        using var claim = request ? await WishlistDownloadProcessor.LockMemberClaimsAsync(currentUser.UserId, ct) : null;
+        using var claim = request ? await WishlistDownloadProcessor.LockClaimsAsync(currentUser.UserId, ct) : null;
         using var admission = request
             ? await MemberQuotas.AdmitRequestsAsync(db, options.Value, QuotaHolder.Of(currentUser), ct)
             : null;
@@ -281,7 +283,7 @@ public sealed class ListImporter(
             var made = await AddNativePlaylistsAsync(lists, ct);
             return made.Count == 0
                 ? null
-                : new ImportResult(made, plan.Tracks.Count(t => t.Song is not null), 0, 0, 0);
+                : new ImportResult(made, made.Count, plan.Tracks.Count(t => t.Song is not null), 0, 0, 0);
         }
     }
 
@@ -295,7 +297,7 @@ public sealed class ListImporter(
         var requested = items.Count;
         var linked = await LinkOwnedAsync(plan, now, ct);
 
-        var targets = new List<(ImportPlaylistPlan List, WishlistSource Source, Playlist Playlist, bool Changed)>();
+        var targets = new List<(ImportPlaylistPlan List, WishlistSource Source, Playlist Playlist, bool Created, bool Changed)>();
         foreach (var list in lists)
         {
             // A list the quota leaves out whole is made when the file is imported again.
@@ -313,14 +315,14 @@ public sealed class ListImporter(
             }
             var appended = Append(playlist, list.Tracks.Where(PlaysSharedSong).Select(t => t.Song!.Id), now);
             var filledIn = list.Tracks.Any(t => t.Requested is { } r && linked.Contains(r.Id));
-            targets.Add((list, source, playlist, appended || filledIn || db.Entry(playlist).State == EntityState.Added));
+            targets.Add((list, source, playlist, db.Entry(playlist).State == EntityState.Added, appended || filledIn));
         }
         db.WishlistItems.AddRange(items.Values);
         _madeItem = items.Values.FirstOrDefault();
         await db.SaveChangesAsync(ct);
 
         var changed = new List<int>();
-        foreach (var (list, source, playlist, alreadyChanged) in targets)
+        foreach (var (list, source, playlist, created, alreadyChanged) in targets)
         {
             var itemIds = list.Tracks
                 .Where(t => !PlaysSharedSong(t))
@@ -334,12 +336,13 @@ public sealed class ListImporter(
                 .Select(t => t.WishlistItemId)
                 .ToListAsync(ct);
             var recorded = await WishlistSourceTracks.RecordAsync(db, source, [.. itemIds, .. kept], ct);
-            if (alreadyChanged || recorded)
+            if (created || alreadyChanged || recorded)
                 changed.Add(playlist.Id);
         }
 
         return new ImportResult(
             changed,
+            targets.Count(t => t.Created),
             plan.Tracks.Count(t => t.Song is not null),
             requested,
             plan.Tracks.Count(t => t.IsAlreadyRequested),

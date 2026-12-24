@@ -6,6 +6,7 @@ using MusicHoarder.Api.Auth.EndpointFilters;
 using MusicHoarder.Api.Auth.Middleware;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Wishlist;
 
 namespace MusicHoarder.Api.Endpoints;
 
@@ -268,7 +269,7 @@ public static class AuthEndpoints
         return app;
     }
 
-    internal static IResult GetMe(ICurrentUserAccessor accessor, IMagicLinkSender magicLinkSender, HttpContext ctx)
+    internal static IResult GetMe(ICurrentUserAccessor accessor, IMagicLinkSender magicLinkSender, IOptions<MusicEnricherOptions> options, HttpContext ctx)
     {
         var user = accessor.User;
         if (user is null && ctx.Items.ContainsKey(AuthenticationMiddleware.AccountDeletedItemKey))
@@ -282,7 +283,7 @@ public static class AuthEndpoints
             // For display: clients branch on isAdmin and capabilities (see WireRole).
             role = WireRole.ToWire(user.Role),
             isAdmin = user.IsAdmin,
-            capabilities = WireRole.ToWire(user.Effective),
+            capabilities = WireRole.ToWire(MemberRequests.Offered(user.Effective, options.Value.StorageMode, user.Id)),
             displayName = user.DisplayName,
             hasPassword = user.HasPassword,
             emailDeliveryConfigured = !magicLinkSender.IsConsoleFallback,
@@ -371,6 +372,7 @@ public static class AuthEndpoints
         UpdateMeBody body,
         ICurrentUserAccessor accessor,
         MusicHoarderDbContext db,
+        IOptions<MusicEnricherOptions> options,
         CancellationToken ct)
     {
         var current = accessor.User;
@@ -397,7 +399,8 @@ public static class AuthEndpoints
             email = user.Email,
             role = WireRole.ToWire(user.Role),
             isAdmin = user.Role == UserRole.Admin,
-            capabilities = WireRole.ToWire(CapabilityDefaults.Effective(user.Role, user.Capabilities)),
+            capabilities = WireRole.ToWire(MemberRequests.Offered(
+                CapabilityDefaults.Effective(user.Role, user.Capabilities), options.Value.StorageMode, user.Id)),
             displayName = user.DisplayName,
             hasPassword = !string.IsNullOrEmpty(user.PasswordHash),
         });
