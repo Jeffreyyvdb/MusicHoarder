@@ -796,6 +796,9 @@ public class MusicHoarderDbContext : DbContext
             // Speeds up SpotifySaveDates.LoadAsync and LibraryChangeStamp linked-song scans.
             entity.HasIndex(e => new { e.OwnerUserId, e.DownloadedSongId })
                 .HasFilter("\"DownloadedSongId\" IS NOT NULL");
+            // The download worker looks for arrived replacements on every pass; there are few or none.
+            entity.HasIndex(e => new { e.OwnerUserId, e.ReplacesSongId })
+                .HasFilter("\"ReplacesSongId\" IS NOT NULL");
             // The same lookup over every library's requests, with the ISRC in SQL here too.
             entity.HasIndex(e => e.SpotifyTrackId).HasFilter("\"SpotifyTrackId\" IS NOT NULL");
             entity.HasIndex(e => e.DeezerTrackId).HasFilter("\"DeezerTrackId\" IS NOT NULL");
