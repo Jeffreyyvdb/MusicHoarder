@@ -24,6 +24,8 @@ public class DemoReadOnlyMiddlewareTests
     [InlineData("DELETE", "/api/auth/password")] // demo cannot remove a password
     [InlineData("DELETE", "/api/auth/logout")] // the allowance is for POST only
     [InlineData("PUT", "/api/share/tok/visit")]
+    [InlineData("POST", "/api/playlists/import/preview")]
+    [InlineData("POST", "/api/playlists/import")]
     public async Task demo_unsafe_request_is_rejected_with_403(string method, string path)
     {
         var (ctx, nextCalled) = await InvokeAsync(Demo(), method, path);
