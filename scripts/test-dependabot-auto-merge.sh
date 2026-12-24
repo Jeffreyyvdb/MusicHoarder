@@ -291,6 +291,89 @@ assert_policy "root-nuget-patch" "true" "eligible" "Eligible nuget update in /" 
   DEPENDABOT_UPDATE_TYPE="version-update:semver-patch" \
   DEPENDABOT_TARGET_BRANCH="main"
 
+assert_policy "root-nuget-grouped-updated-safe" "true" "eligible" "Eligible nuget update in /" \
+  DEPENDABOT_ECOSYSTEM="nuget" \
+  DEPENDABOT_DIRECTORY="/" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-minor" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_DEPENDENCY_GROUP="nuget-deps" \
+  DEPENDABOT_DEPENDENCY_NAMES="OpenTelemetry.Instrumentation.AspNetCore, OpenTelemetry.Instrumentation.Http, OpenTelemetry.Instrumentation.Runtime, Scalar.AspNetCore" \
+  PR_TITLE="chore: Bump the nuget-deps group with 4 updates" \
+  PR_BODY="Updated [OpenTelemetry.Instrumentation.AspNetCore](https://github.com/open-telemetry/opentelemetry-dotnet-contrib) from 1.21.0 to 1.22.0.
+
+<details>
+<summary>Release notes</summary>
+
+* Updated OpenTelemetry core component version(s) to \`1.22.0\`.
+</details>
+
+Updated [OpenTelemetry.Instrumentation.Http](https://github.com/open-telemetry/opentelemetry-dotnet-contrib) from 1.21.0 to 1.22.0.
+Updated [OpenTelemetry.Instrumentation.Runtime](https://github.com/open-telemetry/opentelemetry-dotnet-contrib) from 1.21.0 to 1.22.0.
+Updated [Scalar.AspNetCore](https://github.com/scalar/scalar) from 3.5.2 to 3.6.0." \
+  PR_DRAFT="false"
+
+assert_policy "root-nuget-grouped-pinned-post1-safe" "true" "eligible" "Eligible nuget update in /" \
+  DEPENDABOT_ECOSYSTEM="nuget" \
+  DEPENDABOT_DIRECTORY="/" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-minor" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_DEPENDENCY_GROUP="nuget-deps" \
+  DEPENDABOT_DEPENDENCY_NAMES="aspire.cli, Aspire.Npgsql.EntityFrameworkCore.PostgreSQL, Microsoft.Extensions.Http.Resilience" \
+  PR_TITLE="chore: Bump aspire.cli and 2 others" \
+  PR_BODY="Updated [aspire.cli](https://github.com/microsoft/aspire) from 17.0.1 to 17.0.2.
+
+Pinned [Aspire.Npgsql.EntityFrameworkCore.PostgreSQL](https://github.com/microsoft/aspire) at 17.0.2.
+
+Pinned \`Microsoft.Extensions.Http.Resilience\` at 11.1.0." \
+  PR_DRAFT="false"
+
+assert_policy "root-nuget-grouped-updated-0x-minor-blocked" "false" "breaking" "Pre-1.0 (0.x) minor bump detected for Some.PreRelease.Pkg" \
+  DEPENDABOT_ECOSYSTEM="nuget" \
+  DEPENDABOT_DIRECTORY="/" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-minor" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_DEPENDENCY_GROUP="nuget-deps" \
+  DEPENDABOT_DEPENDENCY_NAMES="Scalar.AspNetCore, Some.PreRelease.Pkg" \
+  PR_TITLE="chore: Bump the nuget-deps group with 2 updates" \
+  PR_BODY="Updated [Scalar.AspNetCore](https://github.com/scalar/scalar) from 3.5.2 to 3.6.0.
+Updated [Some.PreRelease.Pkg](https://github.com/example/pkg) from 0.4.0 to 0.5.0." \
+  PR_DRAFT="false"
+
+assert_policy "root-nuget-grouped-updated-major-blocked" "false" "breaking" "Major version bump detected for Scalar.AspNetCore" \
+  DEPENDABOT_ECOSYSTEM="nuget" \
+  DEPENDABOT_DIRECTORY="/" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-minor" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_DEPENDENCY_GROUP="nuget-deps" \
+  DEPENDABOT_DEPENDENCY_NAMES="Scalar.AspNetCore" \
+  PR_TITLE="chore: Bump the nuget-deps group with 1 update" \
+  PR_BODY="Updated [Scalar.AspNetCore](https://github.com/scalar/scalar) from 3.5.2 to 4.0.0." \
+  PR_DRAFT="false"
+
+assert_policy "root-nuget-grouped-pinned-0x-blocked" "false" "breaking" "Pre-1.0 (0.x) pinned package detected for Some.PreRelease.Pin" \
+  DEPENDABOT_ECOSYSTEM="nuget" \
+  DEPENDABOT_DIRECTORY="/" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-minor" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_DEPENDENCY_GROUP="nuget-deps" \
+  DEPENDABOT_DEPENDENCY_NAMES="aspire.cli, Some.PreRelease.Pin" \
+  PR_TITLE="chore: Bump aspire.cli and 1 other" \
+  PR_BODY="Updated [aspire.cli](https://github.com/microsoft/aspire) from 17.0.1 to 17.0.2.
+Pinned [Some.PreRelease.Pin](https://github.com/example/pin) at 0.9.1." \
+  PR_DRAFT="false"
+
+assert_policy "root-nuget-grouped-pinned-non-semver-blocked" "false" "breaking" "does not show which versions Some.NonSemver.Pin" \
+  DEPENDABOT_ECOSYSTEM="nuget" \
+  DEPENDABOT_DIRECTORY="/" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-minor" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_DEPENDENCY_GROUP="nuget-deps" \
+  DEPENDABOT_DEPENDENCY_NAMES="aspire.cli, Some.NonSemver.Pin" \
+  PR_TITLE="chore: Bump aspire.cli and 1 other" \
+  PR_BODY="Updated [aspire.cli](https://github.com/microsoft/aspire) from 17.0.1 to 17.0.2.
+Pinned [Some.NonSemver.Pin](https://github.com/example/pin) at latest." \
+  PR_DRAFT="false"
+
 assert_policy "root-docker-patch" "true" "eligible" "Eligible docker update in /" \
   DEPENDABOT_ECOSYSTEM="docker" \
   DEPENDABOT_DIRECTORY="/" \

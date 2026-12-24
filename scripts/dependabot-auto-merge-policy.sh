@@ -133,18 +133,24 @@ check_version_pair_breaking() {
   return 1
 }
 
-# Lists every update the PR body names, as `<package> TAB <from> TAB <to>` lines. Dependabot writes them
-# as a table (`| [pkg](url) | 0.85.0 | 0.86.0 |`) or, for a small group, as sentences
-# (`Updates `pkg` from 0.85.0 to 0.86.0`).
+# Lists every update the PR body names, as `<kind> TAB <package> TAB <from> TAB <to>` lines, where
+# `<kind>` is `update` or `pinned` (with `<from>` set to `-` for pinned entries so `IFS=$'\t' read`
+# never collapses empty fields). Dependabot writes them as a table (`| [pkg](url) | 0.85.0 | 0.86.0 |`),
+# as present/past-tense update sentences (`Updates `pkg` from 0.85.0 to 0.86.0`,
+# `Updated [pkg](url) from 1.21.0 to 1.22.0.`), or as transitive pin sentences
+# (`Pinned [pkg](url) at 17.0.2.`).
 list_body_updates() {
   local body="$1"
   # shellcheck disable=SC2016 # the backticks are Markdown, not a command
-  local prose_re='^(Updates|Bumps) (`([^`]+)`|\[([^]]+)\]\([^)]*\)) from ([^[:space:]]+) to ([^[:space:]]+)$'
-  local line pkg_name from to
+  local prose_re='^(Updates|Updated|Bumps|Bumped) (`([^`]+)`|\[([^]]+)\]\([^)]*\)) from ([^[:space:]]+) to ([^[:space:]]+)$'
+  # shellcheck disable=SC2016 # the backticks are Markdown, not a command
+  local pinned_re='^(Pinned|Pins) (`([^`]+)`|\[([^]]+)\]\([^)]*\)) at ([^[:space:]]+)$'
+  local line kind pkg_name from to
 
   while IFS= read -r line; do
     line="$(trim "$line")"
     if [[ "$line" =~ ^\|([^|]+)\|([^|]+)\|([^|]+)\| ]]; then
+      kind="update"
       pkg_name="$(trim "${BASH_REMATCH[1]}")"
       from="$(trim "${BASH_REMATCH[2]}")"
       to="$(trim "${BASH_REMATCH[3]}")"
@@ -157,13 +163,19 @@ list_body_updates() {
         pkg_name="${BASH_REMATCH[1]}"
       fi
     elif [[ "$line" =~ $prose_re ]]; then
+      kind="update"
       pkg_name="${BASH_REMATCH[3]}${BASH_REMATCH[4]}"
       from="${BASH_REMATCH[5]}"
       to="${BASH_REMATCH[6]%.}"
+    elif [[ "$line" =~ $pinned_re ]]; then
+      kind="pinned"
+      pkg_name="${BASH_REMATCH[3]}${BASH_REMATCH[4]}"
+      from="-"
+      to="${BASH_REMATCH[5]%.}"
     else
       continue
     fi
-    printf '%s\t%s\t%s\n' "$pkg_name" "$from" "$to"
+    printf '%s\t%s\t%s\t%s\n' "$kind" "$pkg_name" "$from" "$to"
   done <<< "$body"
 }
 
@@ -245,8 +257,19 @@ fi
 
 # Check every update the PR body lists.
 declare -A verified_updates=()
-while IFS=$'\t' read -r pkg_name from to; do
+while IFS=$'\t' read -r kind pkg_name from to; do
   [ -n "$pkg_name" ] || continue
+  if [ "$kind" = "pinned" ]; then
+    if pin_pair="$(parse_major_minor "$to")"; then
+      read -r pin_major _ <<< "$pin_pair"
+      if [ "$pin_major" = "0" ]; then
+        emit_result "false" "breaking" "Pre-1.0 (0.x) pinned package detected for ${pkg_name} (at ${to}) without a previous version; manual review is required."
+        exit 0
+      fi
+      verified_updates["$pkg_name"]=1
+    fi
+    continue
+  fi
   if body_reason="$(check_version_pair_breaking " for ${pkg_name}" "$from" "$to")"; then
     emit_result "false" "breaking" "$body_reason"
     exit 0
