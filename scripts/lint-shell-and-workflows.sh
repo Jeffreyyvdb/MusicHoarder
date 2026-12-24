@@ -98,6 +98,9 @@ bash "$ROOT/scripts/check-mobile-native-paths.sh"
 echo "Running mobile native path regression tests..."
 bash "$ROOT/scripts/test-check-mobile-native-paths.sh"
 
+echo "Testing codeql-languages..."
+bash "$ROOT/scripts/test-codeql-languages.sh"
+
 echo "Checking Looping frontend verify parity with CI..."
 bash "$ROOT/scripts/check-looping-verify-parity.sh"
 
