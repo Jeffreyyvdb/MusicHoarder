@@ -119,6 +119,15 @@ export function trackSortAnnouncement(columnLabel: string, direction: 'asc' | 'd
   return `Sorted by ${columnLabel}, ${direction === 'asc' ? 'ascending' : 'descending'}`;
 }
 
+export function trackSelectionAnnouncement(count: number, maxLimit?: number): string {
+  if (count <= 0) return 'Selection cleared.';
+  const noun = count === 1 ? 'track' : 'tracks';
+  if (maxLimit !== undefined && count >= maxLimit) {
+    return `${count.toLocaleString()} ${noun} selected (maximum batch size).`;
+  }
+  return `${count.toLocaleString()} ${noun} selected.`;
+}
+
 export function playlistCustomOrderAnnouncement(): string {
   return 'Sorted by Custom order';
 }

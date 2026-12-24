@@ -23,6 +23,7 @@ export const API_ACTIONS = {
   'DELETE /api/playlists/:id': 'playlist-delete',
   'POST /api/playlists/:id/songs': 'playlist-add-songs',
   'PUT /api/playlists/:id/songs': 'playlist-reorder',
+  'POST /api/playlists/:id/songs/remove': 'playlist-remove-songs',
   'DELETE /api/playlists/:id/songs/:id': 'playlist-remove-song',
   'POST /api/playlist-sync/subscribe': 'playlist-sync-subscribe',
   'DELETE /api/playlist-sync/:id': 'playlist-sync-unsubscribe',
