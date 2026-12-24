@@ -120,17 +120,36 @@ describe('activityBucketUnit', () => {
 });
 
 describe('clockArcs', () => {
-  it('makes 24 arcs and scales the level to the busiest hour', () => {
-    const clock = Array.from({ length: 24 }, (_, h) => (h === 5 ? 10 : h === 6 ? 5 : 0));
-    const arcs = clockArcs(clock, 50, 50, 20, 40);
+  it('makes 24 arcs and scales level and outer radius monotonically to the busiest hour', () => {
+    const clock = Array.from({ length: 24 }, (_, h) =>
+      h === 5 ? 100 : h === 6 ? 50 : h === 7 ? 1 : 0
+    );
+    const arcs = clockArcs(clock, 100, 100, 52, 92);
     expect(arcs).toHaveLength(24);
     expect(arcs[5].level).toBe(1);
     expect(arcs[6].level).toBe(0.5);
+    expect(arcs[7].level).toBe(0.01);
     expect(arcs[0].level).toBe(0);
+
+    // Zero-stream baseline stays visible above inner, with a distinct step up to the smallest non-zero hour.
+    expect(arcs[0].outerRadius).toBeGreaterThan(52);
+    expect(arcs[7].outerRadius).toBeGreaterThan(arcs[0].outerRadius + 4);
+    expect(arcs[6].outerRadius).toBeGreaterThan(arcs[7].outerRadius);
+    expect(arcs[5].outerRadius).toBe(92);
+
+    // Path arc commands reflect the scaled outer radius for each segment.
+    expect(arcs[0].path).toContain(
+      `A ${arcs[0].outerRadius.toFixed(2)} ${arcs[0].outerRadius.toFixed(2)} 0 0 1`
+    );
+    expect(arcs[5].path).toContain('A 92.00 92.00 0 0 1');
   });
 
-  it('is all zero for an empty clock', () => {
-    expect(clockArcs(new Array(24).fill(0), 0, 0, 1, 2).every((a) => a.level === 0)).toBe(true);
+  it('renders 24 visible baseline arcs without NaN for an empty clock', () => {
+    const arcs = clockArcs(new Array(24).fill(0), 100, 100, 52, 92);
+    expect(arcs).toHaveLength(24);
+    expect(arcs.every((a) => a.level === 0)).toBe(true);
+    expect(arcs.every((a) => a.outerRadius > 52 && a.outerRadius < 92)).toBe(true);
+    expect(arcs.every((a) => !a.path.includes('NaN'))).toBe(true);
   });
 });
 

@@ -154,7 +154,16 @@ export function activityBucketUnit(
   return range === '1y' || bucketCount > 6 ? 'month' : 'year';
 }
 
-export type ClockArc = { hour: number; path: string; level: number; streams: number };
+export type ClockArc = {
+  hour: number;
+  path: string;
+  level: number;
+  streams: number;
+  outerRadius: number;
+};
+
+const CLOCK_ZERO_RADIUS_FRACTION = 0.15;
+const CLOCK_MIN_NONZERO_RADIUS_FRACTION = 0.3;
 
 /** The 24 ring segments of the listening clock, midnight at the top and clockwise. `level` is 0 to 1. */
 export function clockArcs(
@@ -165,21 +174,29 @@ export function clockArcs(
   outer: number
 ): ClockArc[] {
   const max = Math.max(0, ...clock);
+  const span = outer - inner;
   const gap = 0.012;
   const point = (r: number, angle: number) =>
     `${(cx + r * Math.sin(angle)).toFixed(2)} ${(cy - r * Math.cos(angle)).toFixed(2)}`;
   return clock.map((streams, hour) => {
+    const level = max > 0 && streams > 0 ? streams / max : 0;
+    const fraction =
+      level > 0
+        ? CLOCK_MIN_NONZERO_RADIUS_FRACTION + (1 - CLOCK_MIN_NONZERO_RADIUS_FRACTION) * level
+        : CLOCK_ZERO_RADIUS_FRACTION;
+    const outerRadius = inner + span * fraction;
+    const rOuter = outerRadius.toFixed(2);
     const a0 = (hour / 24) * Math.PI * 2 + gap;
     const a1 = ((hour + 1) / 24) * Math.PI * 2 - gap;
     const path = [
       `M ${point(inner, a0)}`,
-      `L ${point(outer, a0)}`,
-      `A ${outer} ${outer} 0 0 1 ${point(outer, a1)}`,
+      `L ${point(outerRadius, a0)}`,
+      `A ${rOuter} ${rOuter} 0 0 1 ${point(outerRadius, a1)}`,
       `L ${point(inner, a1)}`,
       `A ${inner} ${inner} 0 0 0 ${point(inner, a0)}`,
       'Z'
     ].join(' ');
-    return { hour, path, streams, level: max > 0 ? streams / max : 0 };
+    return { hour, path, streams, level, outerRadius };
   });
 }
 
