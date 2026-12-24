@@ -60,12 +60,15 @@ async function proxy(
   const isLongRunning =
     pathSegments.endsWith('/lyrics/transcribe') ||
     pathSegments.endsWith('/lyrics/translate') ||
-    pathSegments.endsWith('/erase') ||
     pathSegments.startsWith('api/catalog/full/');
+  // Deleting an account is several statements, each of which the API gives 5 minutes (AccountEraser). It
+  // goes on when nobody waits for it, but then the page cannot say that it worked.
+  const isErasing = pathSegments.endsWith('/erase');
+  const timeoutMs = isErasing ? 900_000 : isLongRunning ? 240_000 : 10_000;
 
   const send = async (requestHeaders: Headers, body?: ArrayBuffer): Promise<Response> => {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), isLongRunning ? 240_000 : 10_000);
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
     // A client that leaves before the headers arrive takes its read with it, so a skipped track does
     // not keep the API working. A write is left to finish: the page that sent it may just have closed.
     const signal = shouldForwardBody
@@ -85,7 +88,9 @@ async function proxy(
             // dropping the upstream Cache-Control that lets the browser cache the redirect.
             redirect: 'manual',
             signal,
-            ...(KEEPS_ENCODING ? { decompress: false } : {})
+            ...(KEEPS_ENCODING ? { decompress: false } : {}),
+            // Bun gives up on a silent connection after 5 minutes of its own accord.
+            ...(isErasing ? { timeout: false } : {})
           });
         } catch (error) {
           // A write may have reached the API before the connection failed, so only a read is repeated.

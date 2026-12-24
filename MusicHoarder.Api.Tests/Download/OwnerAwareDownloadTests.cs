@@ -11,6 +11,7 @@ using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Artwork;
 using MusicHoarder.Api.Assets;
 using MusicHoarder.Api.Auth;
+using MusicHoarder.Api.Chat;
 using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Import;
@@ -19,11 +20,13 @@ using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Navidrome;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Playback;
 using MusicHoarder.Api.Scanner;
 using MusicHoarder.Api.Soulseek;
 using MusicHoarder.Api.Spotify;
 using MusicHoarder.Api.Sync;
 using MusicHoarder.Api.Tests.Artists;
+using MusicHoarder.Api.Tests.Artwork;
 using MusicHoarder.Api.Tests.Audio;
 using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Deezer;
@@ -875,6 +878,74 @@ public sealed class OwnerAwareDownloadTests : IDisposable
         await using var check = database.NewContext();
         var song = await check.Songs.IgnoreQueryFilters().SingleAsync();
         Assert.Equal(Member, song.OwnerUserId);
+    }
+
+    [PostgresTheory]
+    [InlineData(StorageMode.Hosted)]
+    [InlineData(StorageMode.Folders)]
+    public async Task A_deleted_accounts_unfinished_download_becomes_nobodys_song(StorageMode mode)
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = Options(mode);
+        var file = Path.Combine(Downloads, "unfinished.opus");
+        File.Copy(Path.Combine(FixtureDir, "silence.opus"), file);
+        await using (var db = database.NewContext())
+        {
+            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
+            var item = YouTubeItem(Member, "unfinished", "silence.opus");
+            (item.Status, item.DownloadedFilePath) = (WishlistItemStatus.Downloading, file);
+            db.WishlistItems.Add(item);
+            await db.SaveChangesAsync();
+        }
+
+        await DeleteAccountAsync(database, Member);
+        await using (var db = database.NewContext())
+            await Index(db, options).IndexAsync(Guid.NewGuid(), Downloads, reportProgress: false);
+
+        await using var check = database.NewContext();
+        Assert.Empty(await check.Songs.IgnoreQueryFilters().Where(s => s.DeletedAtUtc == null).ToListAsync());
+    }
+
+    [PostgresFact]
+    public async Task Recovery_finishes_the_others_downloads_when_an_account_is_deleted_meanwhile()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = Options(StorageMode.Folders);
+        var members = new[] { Member, TestUsers.SecondFriendId };
+        await using (var db = database.NewContext())
+        {
+            foreach (var member in members)
+            {
+                var file = Path.Combine(Downloads, $"{member:N}.opus");
+                File.Copy(Path.Combine(FixtureDir, "silence.opus"), file);
+                db.Users.Add(DownloadOwnersTests.Account(member, UserRole.Member, Capability.DownloadMusic));
+                var item = YouTubeItem(member, "unfinished", "silence.opus");
+                (item.Status, item.DownloadedFilePath) = (WishlistItemStatus.Downloading, file);
+                db.WishlistItems.Add(item);
+            }
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = database.NewContext(null, new RunOnceBefore("INSERT INTO \"Songs\"", () => DeleteAccountAsync(database, Member))))
+            await Processor(options).RecoverParkedDownloadsAsync(db, default);
+
+        await using var check = database.NewContext();
+        var left = await check.WishlistItems.IgnoreQueryFilters().Include(w => w.DownloadedSong).SingleAsync();
+        Assert.Equal((TestUsers.SecondFriendId, WishlistItemStatus.Downloaded), (left.OwnerUserId, left.Status));
+        Assert.Equal(TestUsers.SecondFriendId, left.DownloadedSong!.OwnerUserId);
+        Assert.Equal(left.DownloadedSongId, (await check.Songs.IgnoreQueryFilters().SingleAsync(s => s.DeletedAtUtc == null)).Id);
+    }
+
+    private static async Task DeleteAccountAsync(PostgresTestDatabase database, Guid userId)
+    {
+        await using var services = new ServiceCollection().AddScoped(_ => database.NewContext()).BuildServiceProvider();
+        var playback = new PlaybackCoordinator(
+            new EfPlaybackSessionStore(services.GetRequiredService<IServiceScopeFactory>()), TimeProvider.System,
+            NullLogger<PlaybackCoordinator>.Instance);
+        await using var db = database.NewContext();
+        var outcome = await new AccountEraser(db, new NoOpAuthService(), playback, new ChatHub(), TimeProvider.System)
+            .EraseAsync(userId, LibraryOwnerId, requested: false, default);
+        Assert.Equal(AccountEraseResult.Erased, outcome.Result);
     }
 
     [PostgresFact]

@@ -193,8 +193,8 @@ the app removed.
 - **Music in the demo and the screenshots (5.2).** Only what `demo-library.md` allows.
 - **Account deletion (5.1.1(v)).** Settings → Account → "Delete account…" records a request on the
   server. An administrator carries it out within 30 days and the server sends an email to confirm
-  it. The app removes its offline songs when it next connects, unless its sign-in ran out first (30
-  days without opening it). Personal data is erased; stored music files and a nameless record of the
+  it. The app removes its offline songs when it next connects, also when its sign-in has run out by
+  then. Personal data is erased; stored music files and a nameless record of the
   library's songs stay (see `/delete-account`). App Review cannot see it in the demo, so the review notes need a member account.
 - **Minimum functionality (4.2).** A web view around a website is a common rejection. The review
   notes name the native parts: the `AVQueuePlayer` that keeps playing on the lock screen, offline

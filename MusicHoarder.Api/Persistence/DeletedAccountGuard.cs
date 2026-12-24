@@ -25,9 +25,6 @@ public static class DeletedAccountGuard
 {
     public const string TriggerName = "DeletedAccountGuard";
 
-    /// <summary>Written by the deletion itself, about the account it deletes.</summary>
-    private static readonly Type[] Unguarded = [typeof(DeletedAccountSession)];
-
     /// <summary>Every property that holds an account's id, by the naming all of them follow.</summary>
     public static IReadOnlyList<IProperty> AccountIds(IEntityType entity) =>
         [.. entity.GetProperties().Where(p =>
@@ -37,7 +34,6 @@ public static class DeletedAccountGuard
     /// <summary>The guarded tables, each with its account columns.</summary>
     public static IReadOnlyList<(string Table, IReadOnlyList<string> Columns)> Tables(IModel model) =>
         [.. model.GetEntityTypes()
-            .Where(e => !Unguarded.Contains(e.ClrType))
             .Select(e => (Table: e.GetTableName()!, Columns: (IReadOnlyList<string>)
                 [.. AccountIds(e).Select(p => p.GetColumnName()).Order(StringComparer.Ordinal)]))
             .Where(t => t.Columns.Count > 0)

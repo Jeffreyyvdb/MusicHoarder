@@ -17,7 +17,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261224131641_AddAccountErasure";
+    public override string LastMigrationId => "20261224184412_StopUsingDeletedAccountSessions";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -29,25 +29,6 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
         modelBuilder.HasSequence("RowVersions");
-
-        modelBuilder.Entity("MusicHoarder.Api.Auth.DeletedAccountSession", b =>
-            {
-                b.Property<byte[]>("SessionHash")
-                    .HasMaxLength(32)
-                    .HasColumnType("bytea");
-
-                b.Property<DateTime>("ExpiresAtUtc")
-                    .HasColumnType("timestamp with time zone");
-
-                b.Property<Guid>("UserId")
-                    .HasColumnType("uuid");
-
-                b.HasKey("SessionHash");
-
-                b.HasIndex("ExpiresAtUtc");
-
-                b.ToTable("DeletedAccountSessions");
-            });
 
         modelBuilder.Entity("MusicHoarder.Api.Auth.Invite", b =>
             {

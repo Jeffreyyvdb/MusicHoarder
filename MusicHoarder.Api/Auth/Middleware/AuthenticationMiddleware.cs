@@ -14,9 +14,6 @@ public sealed class AuthenticationMiddleware
     /// </summary>
     public const string SessionIdItemKey = "__mh_session_id";
 
-    /// <summary>Set when the caller's session ended because their account was deleted.</summary>
-    public const string AccountDeletedItemKey = "__mh_account_deleted";
-
     private readonly RequestDelegate _next;
 
     public AuthenticationMiddleware(RequestDelegate next)
@@ -44,12 +41,7 @@ public sealed class AuthenticationMiddleware
         var resolved = await authService.ResolveSessionAsync(sessionId.Value, context.RequestAborted);
         if (resolved is null)
         {
-            // A deleted account's cookie stays: it is what lets this device ask whose music it should remove
-            // (GET /api/auth/deleted-accounts). It signs nobody in.
-            if ((await authService.DeletedAccountsOfAsync([sessionId.Value], context.RequestAborted)).Count > 0)
-                context.Items[AccountDeletedItemKey] = true;
-            else
-                cookieService.Clear(context);
+            cookieService.Clear(context);
             await _next(context);
             return;
         }

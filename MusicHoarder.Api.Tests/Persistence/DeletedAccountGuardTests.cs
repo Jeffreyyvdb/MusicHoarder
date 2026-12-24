@@ -69,4 +69,26 @@ public class DeletedAccountGuardTests
 
         Assert.True(missing.Count == 0, "Add a migration that runs:\n" + string.Join("\n", missing));
     }
+
+    /// <summary>The three update triggers: running their SQL again on a migrated database changes none of them.</summary>
+    [PostgresFact]
+    public async Task The_newest_migration_installed_the_update_triggers_as_they_are_written_here()
+    {
+        await using var pg = await PostgresTestDatabase.CreateAsync();
+        await using var db = pg.NewContext();
+        var installed = await ReadAsync();
+        Assert.Equal(["ChatParticipants", "Songs", "Users"], installed.Select(t => t.Split('|')[0]));
+
+        await db.Database.ExecuteSqlRawAsync(DeletedAccountGuard.KeptRowsSql);
+
+        Assert.Equal(await ReadAsync(), installed);
+
+        Task<List<string>> ReadAsync() => db.Database.SqlQuery<string>(
+            $"""
+            SELECT c.relname || '|' || pg_get_triggerdef(t.oid) || '|' || replace(p.prosrc, E'\r', '') AS "Value"
+            FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_proc p ON p.oid = t.tgfoid
+            WHERE t.tgname IN ('DeletedAccountSongs', 'DeletedAccountChats', 'DeletedAccountStays')
+            ORDER BY c.relname
+            """).ToListAsync();
+    }
 }

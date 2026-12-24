@@ -24,6 +24,7 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "removeCollection", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "removeSong", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "removeAll", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "removeOwner", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "openOffline", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "retryFailed", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "storage", returnType: CAPPluginReturnPromise)
@@ -222,6 +223,23 @@ public class DownloadsPlugin: CAPPlugin, CAPBridgedPlugin {
         let portablePath = makePortablePathResolver()
         DownloadCenter.shared.removeAll { result in
             Self.finish(call, with: result, compact: compact, portablePath: portablePath)
+        }
+    }
+
+    /// Removes what is kept for `owner`, whichever account is open, and leaves the others alone.
+    @objc func removeOwner(_ call: CAPPluginCall) {
+        guard let owner = call.getString("owner"),
+              DownloadStore.owner(owner, matchesServerOrigin: bridge?.config.serverURL) else {
+            call.reject("An owner on this server is needed.")
+            return
+        }
+        DownloadCenter.shared.remove(owner: owner) { result in
+            DispatchQueue.main.async {
+                switch result {
+                case .success: call.resolve()
+                case .failure(let error): call.reject(error.localizedDescription, nil, error)
+                }
+            }
         }
     }
 

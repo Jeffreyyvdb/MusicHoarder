@@ -385,7 +385,7 @@ export const deleteAccountPage: ProsePage = {
             'Your playlists, your song requests, the artists you follow, and your playback-sync state (the queue and position shared between your devices).',
             'Your connections to Spotify, Last.fm and ListenBrainz, and what was imported from them.',
             'Notification subscriptions for your devices.',
-            'Songs you saved for offline listening on an iPhone: the app removes them the next time it reaches the server. If the app has not been opened for 30 days, its sign-in has expired and it cannot tell; then remove the app from the phone to remove the songs.',
+            'Songs you saved for offline listening on an iPhone: the app removes them the next time it is opened and reaches the server, even if you were signed out by then.',
             'Share links you created, with their visit counts.',
             'Invites tied to your email address, and any access to a library that you had or gave.'
           ]

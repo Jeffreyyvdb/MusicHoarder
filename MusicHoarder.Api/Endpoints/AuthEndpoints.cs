@@ -231,18 +231,9 @@ public static class AuthEndpoints
             })
             .WithName("AuthAccounts");
 
-        // Anonymous on purpose: the caller's session is over. It answers only for the sessions in the caller's
-        // own signed cookies, so without one of a deleted account's the list is empty.
-        group.MapGet("/deleted-accounts", async (
-                HttpContext ctx,
-                IAccountSwitchService accountSwitch,
-                CancellationToken ct) =>
-            {
-                ctx.Response.Headers.CacheControl = "no-store";
-                return Results.Ok(new { accountIds = await accountSwitch.DeletedAccountsAsync(ctx, ct) });
-            })
+        group.MapGet("/deleted-accounts", GetDeletedAccounts)
             .WithName("AuthDeletedAccounts")
-            .WithSummary("Which accounts this device was signed in to have been deleted since.");
+            .WithSummary("Which of the given accounts have been deleted.");
 
         // CSRF posture matches /logout: SameSite=Lax withholds the cookies on cross-site POSTs,
         // and a forged switch could only shuffle between sessions already present in the victim's
@@ -269,11 +260,29 @@ public static class AuthEndpoints
         return app;
     }
 
-    internal static IResult GetMe(ICurrentUserAccessor accessor, IMagicLinkSender magicLinkSender, IOptions<MusicEnricherOptions> options, HttpContext ctx)
+    /// <summary>More accounts than one phone keeps music for.</summary>
+    internal const int MaxDeletedAccountIds = 20;
+
+    /// <summary>
+    /// Lets a phone find out whose offline songs to remove. Anonymous on purpose: its sign-in may have expired
+    /// long ago. An account's id is random and says nothing about the person, and the answer names only the
+    /// deleted ones: an id that never existed looks the same as one in use.
+    /// </summary>
+    internal static async Task<IResult> GetDeletedAccounts(
+        [FromQuery] Guid[] id, MusicHoarderDbContext db, HttpContext ctx, CancellationToken ct)
+    {
+        ctx.Response.Headers.CacheControl = "no-store";
+        if (id.Length > MaxDeletedAccountIds) return Results.BadRequest(new { error = "too_many_accounts" });
+        var accountIds = await db.Users.AsNoTracking()
+            .Where(u => id.Contains(u.Id) && u.DeletedAtUtc != null)
+            .Select(u => u.Id)
+            .ToListAsync(ct);
+        return Results.Ok(new { accountIds });
+    }
+
+    internal static IResult GetMe(ICurrentUserAccessor accessor, IMagicLinkSender magicLinkSender, IOptions<MusicEnricherOptions> options)
     {
         var user = accessor.User;
-        if (user is null && ctx.Items.ContainsKey(AuthenticationMiddleware.AccountDeletedItemKey))
-            return Results.Json(new { error = "account_deleted" }, statusCode: StatusCodes.Status401Unauthorized);
         if (user is null)
             return EndpointResults.Unauthenticated();
         return Results.Ok(new

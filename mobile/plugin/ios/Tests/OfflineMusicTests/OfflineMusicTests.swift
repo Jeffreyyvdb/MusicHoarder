@@ -256,6 +256,24 @@ final class OfflineMusicTests: XCTestCase {
         XCTAssertNotNil(store("server|me").localAudio(for: url(1)))
     }
 
+    func testRemovingAnAccountTakesAllOfItsFilesAndLeavesTheOpenAccountAlone() throws {
+        let open = store("server|me")
+        try open.keep(album("a"), songs: [song(1)], appending: false)
+        let gone = store("server|them")
+        try gone.keep(album("a"), songs: [song(1)], appending: false)
+        try deliver(1, to: gone)
+        try gone.saveOfflineLibrary("{}")
+
+        try DownloadStore.remove(owner: "server|them", parent: parent)
+        try DownloadStore.remove(owner: "server|them", parent: parent)
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: gone.root.path))
+        XCTAssertFalse(store("server|them").hasOfflineLibrary)
+        XCTAssertEqual(open.manifest.waiting.map(\.id), [1])
+        try deliver(1, to: open)
+        XCTAssertNotNil(store("server|me").localAudio(for: url(1)))
+    }
+
     func testAnExtensionFromThePageCannotLeaveTheFolder() {
         XCTAssertEqual(song(1, ext: "FLAC").fileName, "1.flac")
         XCTAssertEqual(song(1, ext: "/../x").fileName, "1.mp3")

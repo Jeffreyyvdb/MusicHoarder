@@ -52,8 +52,7 @@
   // page must not render whatever a crafted ?error= says.
   const CALLBACK_ERRORS: Record<string, string> = {
     link: 'That sign-in link has expired or was already used. Enter your email to get a new one.',
-    signin: "Sign-in didn't go through. Try again, or ask for a new link.",
-    deleted: 'This account and its data have been deleted.'
+    signin: "Sign-in didn't go through. Try again, or ask for a new link."
   };
 
   const callbackError = page.url.searchParams.get('error');

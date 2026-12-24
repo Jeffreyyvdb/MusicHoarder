@@ -54,11 +54,14 @@ public class DataExportEndpointsTests
         Assert.True(lastFm.GetProperty("connected").GetBoolean());
         Assert.Equal("alice-fm", lastFm.GetProperty("username").GetString());
         Assert.True(file.GetProperty("connections").GetProperty("spotify").GetProperty("connected").GetBoolean());
+        var devices = file.GetProperty("notificationDevices");
+        Assert.Equal(When, Assert.Single(devices.GetProperty("browsers").EnumerateArray()).GetProperty("createdAtUtc").GetDateTime());
+        Assert.Equal(When, Assert.Single(devices.GetProperty("iPhoneApps").EnumerateArray()).GetProperty("lastDeliveredAtUtc").GetDateTime());
 
         var text = file.GetRawText();
         foreach (var hidden in new[]
                  {
-                     "secret", "/srv/", "provider-x", "source-id", "file-hash", "bob@test.local", "Bob wrote", "Bob played",
+                     "secret", "push.example", "/srv/", "provider-x", "source-id", "file-hash", "bob@test.local", "Bob wrote", "Bob played",
                      "Bob song 1", "Alice removed", "-token", "Bob now",
                  })
             Assert.DoesNotContain(hidden, text, StringComparison.OrdinalIgnoreCase);
@@ -87,7 +90,7 @@ public class DataExportEndpointsTests
         {
             var source = new WishlistSource
             {
-                OwnerUserId = Alice.Id, SourceType = WishlistSourceType.Playlist, Name = "Synced", CreatedAtUtc = When,
+                OwnerUserId = Alice.Id, SourceType = WishlistSourceType.Playlist, Name = "Synced", CreatedAtUtc = When, TracksRecordedAtUtc = When,
             };
             db.WishlistSourceTracks.AddRange(new[] { "Second", "First" }.Select((title, i) => new WishlistSourceTrack
             {
@@ -107,6 +110,31 @@ public class DataExportEndpointsTests
 
         var synced = file.GetProperty("playlists").EnumerateArray().Single(p => p.GetProperty("name").GetString() == "Synced");
         Assert.Equal(["First", "Second", "Alice song 0"], Texts(synced, "songs", "title"));
+    }
+
+    [PostgresTheory]
+    [InlineData(WishlistSourceType.Playlist, new[] { "First", "Second", "Undated" })]
+    [InlineData(WishlistSourceType.LikedSongs, new[] { "Second", "First", "Undated" })]
+    public async Task A_playlist_synced_before_its_tracks_were_recorded_lists_what_it_brought_in(WishlistSourceType type, string[] expected)
+    {
+        await using var pg = await PostgresTestDatabase.CreateAsync();
+        await SeedAsync(pg, songs: 1);
+        await using (var db = pg.NewContext())
+        {
+            var source = new WishlistSource { OwnerUserId = Alice.Id, SourceType = type, Name = "Synced", CreatedAtUtc = When };
+            db.WishlistItems.AddRange(new[] { ("Undated", (int?)null), ("Second", 2), ("First", 1) }.Select(track => new WishlistItem
+            {
+                OwnerUserId = Alice.Id, WishlistSource = source, Title = track.Item1, Artist = "Artist",
+                SpotifyAddedAtUtc = track.Item2 is { } day ? When.AddDays(day) : null, CreatedAtUtc = When, UpdatedAtUtc = When,
+            }));
+            db.Playlists.Add(new Playlist { OwnerUserId = Alice.Id, Name = "Synced", WishlistSource = source, CreatedAtUtc = When, UpdatedAtUtc = When });
+            await db.SaveChangesAsync();
+        }
+
+        var file = (await SendAsync(pg, Alice)).Body!.Value;
+
+        var synced = file.GetProperty("playlists").EnumerateArray().Single(p => p.GetProperty("name").GetString() == "Synced");
+        Assert.Equal(expected, Texts(synced, "songs", "title"));
     }
 
     [PostgresFact]
@@ -252,6 +280,11 @@ public class DataExportEndpointsTests
             {
                 OwnerUserId = person.Id, LastFmUsername = $"{name.ToLowerInvariant()}-fm", LastFmSessionKey = "secret", ListenBrainzToken = "secret",
             });
+            db.WebPushSubscriptions.Add(new WebPushSubscription
+            {
+                UserId = person.Id, Endpoint = $"https://push.example/secret-{name}", P256dh = "secret", Auth = "secret", CreatedAtUtc = When,
+            });
+            db.ApnsDevices.Add(new ApnsDevice { UserId = person.Id, Token = $"secret-{name}", CreatedAtUtc = When, LastDeliveredAtUtc = When });
             db.SpotifySettings.Add(new SpotifySettings
             {
                 OwnerUserId = person.Id, ClientId = "secret", ClientSecret = "secret", AccessToken = "secret", RefreshToken = "secret",

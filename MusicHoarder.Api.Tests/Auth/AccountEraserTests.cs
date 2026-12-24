@@ -1,6 +1,5 @@
 using System.Data.Common;
 using System.Text;
-using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -10,10 +9,12 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Auth.Middleware;
+using MusicHoarder.Api.Chat;
 using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Playback;
+using MusicHoarder.Api.Scrobbling;
 using MusicHoarder.Api.Tests.Chat;
 using MusicHoarder.Api.Tests.Endpoints;
 using MusicHoarder.Api.Tests.Enrichment;
@@ -37,6 +38,7 @@ public sealed class AccountEraserTests : IAsyncLifetime
     private ServiceProvider _services = null!;
     private AuthService _auth = null!;
     private PlaybackCoordinator _playback = null!;
+    private readonly ChatHub _chat = new();
 
     public async Task InitializeAsync()
     {
@@ -156,7 +158,7 @@ public sealed class AccountEraserTests : IAsyncLifetime
         await EraseAsync(Alice.Id);
 
         await using var after = _pg.NewContext();
-        Assert.Equal(["/srv/store/a.flac"], (await after.AudioAssets.SingleAsync()).LeftPaths!);
+        await AssertHeldByAliceAsync(after, "/srv/store/a.flac");
     }
 
     [PostgresFact]
@@ -180,7 +182,7 @@ public sealed class AccountEraserTests : IAsyncLifetime
         await EraseAsync(Alice.Id);
 
         await using var after = _pg.NewContext();
-        Assert.Empty((await after.AudioAssets.SingleAsync()).LeftPaths ?? []);
+        Assert.Empty(await after.Songs.ToListAsync());
     }
 
     [PostgresFact]
@@ -210,7 +212,70 @@ public sealed class AccountEraserTests : IAsyncLifetime
         Assert.Equal(AccountEraseResult.Erased, (await erasing).Result);
         await using var after = _pg.NewContext();
         Assert.Empty(await after.WishlistItems.ToListAsync());
-        Assert.Equal(["/srv/store/a.flac"], (await after.AudioAssets.SingleAsync()).LeftPaths!);
+        await AssertHeldByAliceAsync(after, "/srv/store/a.flac");
+    }
+
+    [PostgresFact]
+    public async Task A_finished_download_leaves_what_a_worker_is_writing_to_the_stored_file_alone()
+    {
+        await using var worker = _pg.NewContext();
+        var asset = new AudioAsset
+        {
+            Sha256 = new string('a', 64), StoragePath = "/srv/store/a.flac", SizeBytes = 1, Container = "flac",
+            CreatedAtUtc = When, LastReferencedAtUtc = When,
+        };
+        worker.AudioAssets.Add(asset);
+        worker.WishlistItems.Add(new WishlistItem
+        {
+            OwnerUserId = Alice.Id, Title = "T", Artist = "A", Status = WishlistItemStatus.Downloading,
+            DownloadedFilePath = "/srv/store/a.flac", CreatedAtUtc = When, UpdatedAtUtc = When,
+        });
+        await worker.SaveChangesAsync();
+        await using var tx = await worker.Database.BeginTransactionAsync();
+        asset.LeftPaths = ["/srv/music/other.flac"];
+        await worker.SaveChangesAsync();
+
+        // It does not wait for the worker's row either, so the two cannot end up waiting for each other.
+        await EraseAsync(Alice.Id).WaitAsync(TimeSpan.FromSeconds(20));
+        await tx.CommitAsync();
+
+        await using var after = _pg.NewContext();
+        Assert.Equal(["/srv/music/other.flac"], (await after.AudioAssets.SingleAsync()).LeftPaths!);
+        await AssertHeldByAliceAsync(after, "/srv/store/a.flac");
+    }
+
+    [PostgresFact]
+    public async Task Rows_that_link_two_accounts_go_whichever_of_them_is_deleted()
+    {
+        await using (var db = _pg.NewContext())
+        {
+            Chat(db, Alice.Id, Bob.Id, (Bob.Id, "for everyone"), (Bob.Id, "for Alice only"));
+            db.LibraryShareGrants.AddRange(
+                Grant(Bob.Id, Alice.Id), Grant(Admin.Id, Alice.Id), Grant(Admin.Id, Bob.Id));
+            // Accepted by Alice, but sent to another address than the one she has now.
+            db.Invites.AddRange(Invited("old@test.local", Alice.Id, 1), Invited("bob@test.local", Bob.Id, 2));
+            await db.SaveChangesAsync();
+            await db.ChatMessages.Where(m => m.Text == "for Alice only")
+                .ExecuteUpdateAsync(set => set.SetProperty(m => m.VisibleToUserId, Alice.Id));
+        }
+
+        await EraseAsync(Alice.Id);
+
+        await using var after = _pg.NewContext();
+        Assert.Equal("for everyone", (await after.ChatMessages.SingleAsync()).Text);
+        var grant = await after.LibraryShareGrants.SingleAsync();
+        Assert.Equal((Admin.Id, Bob.Id), (grant.OwnerUserId, grant.GranteeUserId));
+        Assert.Equal(Bob.Id, (await after.Invites.SingleAsync()).ConsumedByUserId);
+
+        static LibraryShareGrant Grant(Guid owner, Guid grantee) => new()
+        {
+            OwnerUserId = owner, GranteeUserId = grantee, Scope = ShareGrantScope.Library, CreatedAtUtc = When,
+        };
+        static Invite Invited(string email, Guid acceptedBy, byte token) => new()
+        {
+            Id = Guid.NewGuid(), CreatedByUserId = Admin.Id, Email = email, EmailNormalized = User.Normalize(email), TokenHash = [token],
+            CreatedAtUtc = When, ExpiresAtUtc = When.AddDays(7), ConsumedAtUtc = When, ConsumedByUserId = acceptedBy,
+        };
     }
 
     // ── Twice, and after a crash ────────────────────────────────────────────────────────────
@@ -258,7 +323,6 @@ public sealed class AccountEraserTests : IAsyncLifetime
         {
             Assert.Equal(1, await db.ListeningEvents.CountAsync());
             Assert.Equal("alice@test.local", (await db.Users.SingleAsync(u => u.Id == Alice.Id)).Email);
-            Assert.Empty(await db.DeletedAccountSessions.ToListAsync());
         }
         Assert.Equal(AccountEraseResult.Erased, (await EraseAsync(Alice.Id)).Result);
         await using var after = _pg.NewContext();
@@ -324,15 +388,86 @@ public sealed class AccountEraserTests : IAsyncLifetime
         part.LastReadAtUtc = When.AddDays(1);
         (user.IsDisabled, user.DisplayName, user.LastLoginAtUtc) = (false, "Alice again", When);
         await worker.SaveChangesAsync();
-        await worker.Songs.Where(s => s.Id == song.Id).ExecuteUpdateAsync(s => s.SetProperty(x => x.DeletedAtUtc, (DateTime?)null));
+        await worker.Songs.Where(s => s.Id == song.Id).ExecuteUpdateAsync(s => s
+            .SetProperty(x => x.DeletedAtUtc, (DateTime?)null)
+            .SetProperty(x => x.LastPlayedAtUtc, When)
+            .SetProperty(x => x.LikeLastSyncedValue, true)
+            .SetProperty(x => x.LikeLastSyncedTarget, "target"));
 
         await using var after = _pg.NewContext();
         var kept = await after.Songs.SingleAsync();
         Assert.NotNull(kept.DeletedAtUtc);
         Assert.Equal((null, 0, "Written by the worker"), (kept.LikedAtUtc, kept.PlayCount, kept.Genre));
+        Assert.Equal((null, null, null), (kept.LastPlayedAtUtc, kept.LikeLastSyncedValue, kept.LikeLastSyncedTarget));
         Assert.Null((await after.ChatParticipants.SingleAsync(p => p.UserId == Alice.Id)).LastReadAtUtc);
         var row = await after.Users.SingleAsync(u => u.Id == Alice.Id);
         Assert.Equal((true, AccountEraser.DeletedName, null), (row.IsDisabled, row.DisplayName, row.LastLoginAtUtc));
+    }
+
+    [PostgresFact]
+    public async Task Scrobbles_of_the_others_are_recorded_when_an_account_goes_during_the_delivery()
+    {
+        await using (var db = _pg.NewContext())
+        {
+            foreach (var user in new[] { Alice, Bob })
+            {
+                db.UserScrobbleSettings.Add(new UserScrobbleSettings { OwnerUserId = user.Id, ListenBrainzToken = user.DisplayName });
+                db.ScrobbleOutboxItems.Add(new ScrobbleOutboxItem
+                {
+                    UserId = user.Id, Provider = ScrobbleProvider.ListenBrainz, SongId = 1, Title = "T", Artist = "A", PlayedAtUtc = When,
+                    Status = ScrobbleDeliveryStatus.Pending, NextAttemptAtUtc = When, CreatedAtUtc = When,
+                });
+            }
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = _pg.NewContext())
+            await new ScrobbleOutboxProcessor(
+                    db, null!, new DeletingListenBrainz("Alice", () => EraseAsync(Alice.Id)), NullLogger<ScrobbleOutboxProcessor>.Instance)
+                .ProcessDueBatchAsync(When);
+
+        await using var after = _pg.NewContext();
+        var item = await after.ScrobbleOutboxItems.SingleAsync();
+        Assert.Equal((Bob.Id, ScrobbleDeliveryStatus.Delivered), (item.UserId, item.Status));
+    }
+
+    [PostgresTheory]
+    [InlineData("INSERT INTO \"ChatConversations\"", false)]
+    [InlineData("INSERT INTO \"ChatMessages\"", false)]
+    [InlineData("INSERT INTO \"ChatMessages\"", true)]
+    public async Task A_message_to_several_people_reaches_the_others_when_one_is_deleted_meanwhile(string during, bool known)
+    {
+        await using (var db = _pg.NewContext())
+        {
+            if (known) Chat(db, Admin.Id, Alice.Id);
+            await db.SaveChangesAsync();
+        }
+        var queue = new RecordingNotificationQueue();
+
+        await using (var db = _pg.NewContext(null, new RunOnceBefore(during, () => EraseAsync(Alice.Id))))
+        {
+            var outcome = await TestChat.Service(db, queue: queue).SendToPeopleAsync(
+                Admin, new SendToPeopleRequest([Alice.Id, Bob.Id], "hello", null, null, null), default);
+            Assert.Null(outcome.Error);
+            Assert.Single(outcome.Value!.Messages);
+        }
+
+        Assert.Single(queue.Enqueued);
+        await using var after = _pg.NewContext();
+        var sent = await after.ChatMessages.SingleAsync();
+        Assert.Equal(ChatConversation.DirectKeyFor(Admin.Id, Bob.Id), (await after.ChatConversations.SingleAsync(c => c.Id == sent.ConversationId)).DirectKey);
+        Assert.Equal(1, await after.ChatConversations.CountAsync());
+    }
+
+    [PostgresFact]
+    public async Task A_message_whose_only_recipient_is_deleted_meanwhile_is_refused()
+    {
+        await using var db = _pg.NewContext(null, new RunOnceBefore("INSERT INTO \"ChatConversations\"", () => EraseAsync(Alice.Id)));
+
+        var outcome = await TestChat.Service(db).SendToPeopleAsync(
+            Admin, new SendToPeopleRequest([Alice.Id], "hello", null, null, null), default);
+
+        Assert.Equal("recipient_unavailable", outcome.Error?.Code);
     }
 
     [PostgresFact]
@@ -367,84 +502,57 @@ public sealed class AccountEraserTests : IAsyncLifetime
     // ── Access ends ─────────────────────────────────────────────────────────────────────────
 
     [PostgresFact]
-    public async Task Sessions_end_at_once_and_only_the_device_that_held_one_learns_why()
+    public async Task Sessions_and_open_streams_end_at_once()
     {
-        var (alices, bobs, bobsOld) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var (alices, bobs) = (Guid.NewGuid(), Guid.NewGuid());
         await using (var db = _pg.NewContext())
         {
-            db.Sessions.AddRange(SignedIn(alices, Alice.Id), SignedIn(bobs, Bob.Id), SignedIn(bobsOld, Bob.Id, revoked: true));
+            db.Sessions.AddRange(SignedIn(alices, Alice.Id), SignedIn(bobs, Bob.Id));
             await db.SaveChangesAsync();
         }
         Assert.NotNull(await _auth.ResolveSessionAsync(alices, default));
+        await using var alicesStream = Stream(Alice.Id);
+        await using var bobsStream = Stream(Bob.Id);
+        Assert.True(await alicesStream.MoveNextAsync());
+        Assert.True(await bobsStream.MoveNextAsync());
 
         await EraseAsync(Alice.Id);
 
         Assert.Null(await _auth.ResolveSessionAsync(alices, default));
         Assert.NotNull(await _auth.ResolveSessionAsync(bobs, default));
-        var known = await _auth.DeletedAccountsOfAsync([alices, bobs, bobsOld, Guid.NewGuid()], default);
-        Assert.Equal((alices, Alice.Id), (Assert.Single(known).Key, known[alices]));
+        Assert.False(await alicesStream.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10)));
+        _chat.Publish(Bob.Id, new ChatStreamEvent(ChatEventTypes.Read, new { }));
+        Assert.True(await bobsStream.MoveNextAsync());
+        Assert.Equal(ChatEventTypes.Read, bobsStream.Current.EventType);
 
-        // The device of the deleted account: a 401 that says why, its cookie kept, and its own account's id.
-        var phone = await AskAsync(active: alices);
-        Assert.Equal((StatusCodes.Status401Unauthorized, "account_deleted", false), (phone.MeStatus, phone.MeError, phone.Cleared));
-        Assert.Equal([Alice.Id], phone.Deleted);
-        // An ordinary ended session, a forged cookie and no cookie at all learn nothing.
-        var ended = await AskAsync(active: bobsOld);
-        Assert.Equal((StatusCodes.Status401Unauthorized, "unauthenticated", true), (ended.MeStatus, ended.MeError, ended.Cleared));
-        Assert.Empty(ended.Deleted);
-        Assert.Empty((await AskAsync(active: null, raw: alices.ToString("N"))).Deleted);
-        Assert.Empty((await AskAsync(active: null)).Deleted);
-        // Signed in to another account with the deleted one parked beside it.
-        var parked = await AskAsync(active: bobs, parked: [alices]);
-        Assert.Equal((StatusCodes.Status200OK, false), (parked.MeStatus, parked.Cleared));
-        Assert.Equal([Alice.Id], parked.Deleted);
+        IAsyncEnumerator<System.Net.ServerSentEvents.SseItem<string>> Stream(Guid userId) => ChatEndpoints.StreamEventsAsync(
+            _chat, userId, TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(5), _ => Task.FromResult(true), default, default).GetAsyncEnumerator();
     }
 
     [PostgresFact]
-    public async Task Signing_in_to_another_account_keeps_the_proof_but_never_offers_the_deleted_one()
+    public async Task A_phone_learns_which_of_its_accounts_are_deleted_and_nothing_about_the_others()
     {
-        var (alices, bobs) = (Guid.NewGuid(), Guid.NewGuid());
-        await using (var db = _pg.NewContext())
-        {
-            db.Sessions.AddRange(SignedIn(alices, Alice.Id), SignedIn(bobs, Bob.Id));
-            await db.SaveChangesAsync();
-        }
         await EraseAsync(Alice.Id);
-        var cookies = new SessionCookieService(new EphemeralDataProtectionProvider(), Settings);
-        var service = new AccountSwitchService(_auth, cookies);
-
-        var signIn = Request(cookies, active: alices);
-        await service.SignInAsync(signIn, SignedIn(bobs, Bob.Id), default);
-        var next = Next(signIn);
-
-        Assert.Equal([Bob.Id], (await service.ListAccountsAsync(next, default)).Select(a => a.UserId));
-        Assert.Equal([Alice.Id], await service.DeletedAccountsAsync(Next(next, signIn), default));
-        Assert.Null(await service.SwitchAsync(Next(next, signIn), Alice.Id, default));
-    }
-
-    [PostgresFact]
-    public async Task Signing_out_of_the_last_account_keeps_the_proof_until_it_expires()
-    {
-        var (alices, bobs) = (Guid.NewGuid(), Guid.NewGuid());
         await using (var db = _pg.NewContext())
-        {
-            db.Sessions.AddRange(SignedIn(alices, Alice.Id), SignedIn(bobs, Bob.Id));
-            await db.SaveChangesAsync();
-        }
-        await EraseAsync(Alice.Id);
-        var cookies = new SessionCookieService(new EphemeralDataProtectionProvider(), Settings);
-        var service = new AccountSwitchService(_auth, cookies);
+            await db.Users.Where(u => u.Id == Bob.Id).ExecuteUpdateAsync(set => set.SetProperty(u => u.IsDisabled, true));
+        var unknown = Guid.NewGuid();
 
-        foreach (var everywhere in new[] { false, true })
-        {
-            var signOut = Request(cookies, active: bobs, parked: [alices]);
-            Assert.Null((await service.LogoutAsync(signOut, everywhere, default)).Fallback);
-            Assert.Equal([Alice.Id], await service.DeletedAccountsAsync(Next(signOut), default));
-        }
+        Assert.Equal([Alice.Id], (await AskAsync(Alice.Id, Bob.Id, Admin.Id, unknown))!);
+        // Removed, in use and never there: one and the same answer.
+        Assert.Empty((await AskAsync(Bob.Id))!);
+        Assert.Empty((await AskAsync(Admin.Id))!);
+        Assert.Empty((await AskAsync(unknown))!);
+        Assert.Empty((await AskAsync())!);
+        Assert.Null(await AskAsync([.. Enumerable.Range(0, 21).Select(_ => Alice.Id)]));
 
-        await using (var db = _pg.NewContext())
-            await db.DeletedAccountSessions.ExecuteUpdateAsync(s => s.SetProperty(x => x.ExpiresAtUtc, When));
-        Assert.Empty(await service.DeletedAccountsAsync(Request(cookies, active: null, parked: [alices]), default));
+        async Task<Guid[]?> AskAsync(params Guid[] ids)
+        {
+            await using var db = _pg.NewContext();
+            var result = await AuthEndpoints.GetDeletedAccounts(ids, db, new DefaultHttpContext(), default);
+            if (Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode != StatusCodes.Status200OK) return null;
+            var body = Assert.IsAssignableFrom<IValueHttpResult>(result).Value!;
+            return [.. (IEnumerable<Guid>)body.GetType().GetProperty("accountIds")!.GetValue(body)!];
+        }
     }
 
     [PostgresFact]
@@ -582,7 +690,7 @@ public sealed class AccountEraserTests : IAsyncLifetime
         Guid target, Guid? by = null, bool requested = false, IInterceptor? interceptor = null)
     {
         await using var db = interceptor is null ? _pg.NewContext() : _pg.NewContext(null, interceptor);
-        return await new AccountEraser(db, _auth, _playback, TimeProvider.System)
+        return await new AccountEraser(db, _auth, _playback, _chat, TimeProvider.System)
             .EraseAsync(target, by ?? Admin.Id, requested, default);
     }
 
@@ -592,6 +700,7 @@ public sealed class AccountEraserTests : IAsyncLifetime
             services.AddScoped(_ => _pg.NewContextFor(caller));
             services.AddSingleton<IAuthService>(_auth);
             services.AddSingleton(_playback);
+            services.AddSingleton(_chat);
             services.AddScoped<AccountEraser>();
             services.AddSingleton<IMagicLinkSender>(sender);
             if (log is not null) services.AddLogging(b => b.AddProvider(log));
@@ -603,47 +712,13 @@ public sealed class AccountEraserTests : IAsyncLifetime
         await db.Users.Where(u => u.Id == userId).ExecuteUpdateAsync(s => s.SetProperty(u => u.Role, UserRole.Admin));
     }
 
-    private sealed record Answer(int MeStatus, string? MeError, bool Cleared, IReadOnlyList<Guid> Deleted);
-
-    /// <summary>What a device with these cookies gets from /me and from the deleted-accounts question.</summary>
-    private async Task<Answer> AskAsync(Guid? active, Guid[]? parked = null, string? raw = null)
+    /// <summary>The scan makes nobody's song of a file that a removed song of another account is at.</summary>
+    private static async Task AssertHeldByAliceAsync(MusicHoarderDbContext db, string path)
     {
-        var cookies = new SessionCookieService(new EphemeralDataProtectionProvider(), Settings);
-        var ctx = Request(cookies, active, parked, raw);
-        IResult? me = null;
-        await new AuthenticationMiddleware(c =>
-        {
-            var accessor = new TestCurrentUserAccessor(c.Items[HttpContextCurrentUserAccessor.HttpContextItemKey] as CurrentUser);
-            me = AuthEndpoints.GetMe(accessor, new RecordingSender(), Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions()), c);
-            return Task.CompletedTask;
-        }).InvokeAsync(ctx, _auth, cookies);
-        var body = Assert.IsAssignableFrom<IValueHttpResult>(me).Value!;
-        return new Answer(
-            Assert.IsAssignableFrom<IStatusCodeHttpResult>(me).StatusCode ?? 200,
-            body.GetType().GetProperty("error")?.GetValue(body) as string,
-            ctx.Response.Headers.SetCookie.Any(c => c!.StartsWith(cookies.CookieName + "=;")),
-            await new AccountSwitchService(_auth, cookies).DeletedAccountsAsync(ctx, default));
-    }
-
-    private static DefaultHttpContext Request(ISessionCookieService cookies, Guid? active, Guid[]? parked = null, string? raw = null)
-    {
-        var given = new DefaultHttpContext();
-        if (active is { } id) cookies.Write(given, id);
-        if (parked is not null) cookies.WriteAlts(given, parked);
-        var next = Next(given);
-        if (raw is not null) next.Request.Headers.Cookie = $"{cookies.CookieName}={raw}";
-        return next;
-    }
-
-    /// <summary>The browser's next request, with the cookies these answers set (the first one that sets it wins).</summary>
-    private static DefaultHttpContext Next(params HttpContext[] answers)
-    {
-        var jar = new Dictionary<string, string>();
-        foreach (var pair in answers.SelectMany(a => a.Response.Headers.SetCookie).Select(c => c!.Split(';')[0].Split('=', 2)))
-            jar.TryAdd(pair[0], pair[1]);
-        var next = new DefaultHttpContext();
-        next.Request.Headers.Cookie = string.Join("; ", jar.Select(p => $"{p.Key}={p.Value}"));
-        return next;
+        var song = await db.Songs.SingleAsync();
+        Assert.Equal((Alice.Id, path), (song.OwnerUserId, song.SourcePath));
+        Assert.NotNull(song.DeletedAtUtc);
+        Assert.Equal((null, null), (song.Title, song.Artist));
     }
 
     /// <summary>One row for <paramref name="userId"/> in every table with an account's id, foreign keys aside.</summary>
@@ -709,10 +784,9 @@ public sealed class AccountEraserTests : IAsyncLifetime
 
     private static ListeningEvent Played(Guid userId) => new() { UserId = userId, SongId = 1, PlayedAtUtc = When, Title = "T" };
 
-    private static Session SignedIn(Guid id, Guid userId, bool revoked = false) => new()
+    private static Session SignedIn(Guid id, Guid userId) => new()
     {
         Id = id, UserId = userId, IssuedAtUtc = DateTime.UtcNow, ExpiresAtUtc = DateTime.UtcNow.AddDays(30),
-        RevokedAtUtc = revoked ? DateTime.UtcNow : null,
     };
 
     private static PlaybackSessionRecord Session(Guid userId) =>
@@ -781,6 +855,21 @@ public sealed class AccountEraserTests : IAsyncLifetime
         public void Log<TState>(LogLevel level, EventId id, TState state, Exception? ex, Func<TState, Exception?, string> format) =>
             Text.AppendLine(format(state, ex)).AppendLine(ex?.ToString());
         public void Dispose() { }
+    }
+
+    /// <summary>Accepts every scrobble, and runs <paramref name="onSend"/> while <paramref name="token"/>'s are on their way.</summary>
+    private sealed class DeletingListenBrainz(string token, Func<Task> onSend) : IListenBrainzScrobbleClient
+    {
+        public async Task<ScrobbleDeliveryOutcome> ScrobbleBatchAsync(
+            string baseUrl, string sender, IReadOnlyList<ScrobbleSubmission> submissions, CancellationToken ct)
+        {
+            if (sender == token) await onSend();
+            return ScrobbleDeliveryOutcome.Ok();
+        }
+
+        public Task<ScrobbleConnectionTestResult> ValidateTokenAsync(string baseUrl, string sender, CancellationToken ct) => throw new NotSupportedException();
+        public Task<ScrobbleDeliveryOutcome> UpdateNowPlayingAsync(string baseUrl, string sender, ScrobbleTrackPayload track, CancellationToken ct) =>
+            throw new NotSupportedException();
     }
 
     /// <summary>Stands in for the process dying at one statement.</summary>

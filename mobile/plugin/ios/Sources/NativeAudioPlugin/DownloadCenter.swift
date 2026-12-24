@@ -499,6 +499,18 @@ final class DownloadCenter: NSObject, URLSessionDownloadDelegate {
         }
     }
 
+    /// Removes what is kept for one account. Another account that is open stays open, and its downloads go on.
+    func remove(owner: String, completion: @escaping (Result<Void, Error>) -> Void) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            guard let parent = self.parent ?? DownloadStore.parentForThisApp() else {
+                return completion(.failure(CocoaError(.fileNoSuchFile)))
+            }
+            if self.store?.owner == owner { self.detachOnQueue() }
+            completion(Result { try DownloadStore.remove(owner: owner, parent: parent) })
+        }
+    }
+
     /// The downloaded file to play instead of streaming `url`, if there is one.
     func localAudio(for url: URL) -> URL? {
         snapshotLock.lock()

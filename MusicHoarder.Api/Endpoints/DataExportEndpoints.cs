@@ -109,6 +109,19 @@ public static class DataExportEndpoints
                 .OrderBy(c => c.CreatedAtUtc)
                 .Select(c => new { Name = c.DisplayName, c.CreatedAtUtc, c.LastUsedAtUtc })
                 .ToListAsync(ct));
+            Write("notificationDevices", new
+            {
+                Browsers = await Own(db.WebPushSubscriptions)
+                    .Where(d => d.UserId == _me)
+                    .OrderBy(d => d.Id)
+                    .Select(d => new { d.CreatedAtUtc, d.LastDeliveredAtUtc })
+                    .ToListAsync(ct),
+                IPhoneApps = await Own(db.ApnsDevices)
+                    .Where(d => d.UserId == _me)
+                    .OrderBy(d => d.Id)
+                    .Select(d => new { d.CreatedAtUtc, d.LastDeliveredAtUtc })
+                    .ToListAsync(ct),
+            });
 
             await WriteListAsync("songs", after => Own(db.Songs)
                 .Where(s => s.OwnerUserId == _me && s.DeletedAtUtc == null && s.Id > after)
@@ -333,6 +346,16 @@ public static class DataExportEndpoints
         /// <summary>A synced or imported playlist's own tracks, also those not in the library yet.</summary>
         private async Task WriteSourceTracksAsync(int sourceId)
         {
+            var source = await Own(db.WishlistSources)
+                .Where(s => s.Id == sourceId && s.OwnerUserId == _me)
+                .Select(s => new { s.SourceType, s.TracksRecordedAtUtc })
+                .FirstOrDefaultAsync(ct);
+            if (source is null) return;
+            if (source.TracksRecordedAtUtc is null)
+            {
+                await WriteIntroducedTracksAsync(sourceId, newestFirst: source.SourceType == WishlistSourceType.LikedSongs);
+                return;
+            }
             var (position, id) = (int.MinValue, 0);
             while (true)
             {
@@ -347,6 +370,27 @@ public static class DataExportEndpoints
                 await SendAsync();
                 if (tracks.Count < PageSize) return;
                 (position, id) = (tracks[^1].Position, tracks[^1].Id);
+            }
+        }
+
+        /// <summary>
+        /// The tracks of a list synced before tracklists were recorded: the requests it introduced, in the order
+        /// the playlist itself shows them (<see cref="Playlists.PlaylistTracks"/>).
+        /// </summary>
+        private async Task WriteIntroducedTracksAsync(int sourceId, bool newestFirst)
+        {
+            var items = Own(db.WishlistItems).Where(w => w.WishlistSourceId == sourceId && w.OwnerUserId == _me);
+            var ordered = newestFirst
+                ? items.OrderByDescending(w => w.SpotifyAddedAtUtc ?? DateTime.MinValue).ThenBy(w => w.Id)
+                : items.OrderBy(w => w.SpotifyAddedAtUtc ?? DateTime.MaxValue).ThenBy(w => w.Id);
+            for (var written = 0; ; written += PageSize)
+            {
+                var tracks = await ordered.Skip(written).Take(PageSize)
+                    .Select(w => new { w.Title, w.Artist, w.Album })
+                    .ToListAsync(ct);
+                foreach (var track in tracks) JsonSerializer.Serialize(writer, track, Json);
+                await SendAsync();
+                if (tracks.Count < PageSize) return;
             }
         }
 
