@@ -920,6 +920,9 @@ export function backFor(url: ReadonlyURL, user: NavAudience): NavBack | null {
   if (['/playlists', '/artists', '/tracks', '/downloads'].includes(path)) return libraryBack;
   if (path === '/listening') return homeBack;
 
+  // A pushed settings section goes back to the list of sections, for every account.
+  if (path === '/settings' && param(url, 'tab') && match.item) return to(match.item);
+
   // A page of a group this account does not have (e.g. a member's /settings) hangs off Home.
   const group = navGroupsFor(user).find((g) => g.id === match.group.id);
   if (!group) return homeBack;
@@ -946,7 +949,6 @@ export function backFor(url: ReadonlyURL, user: NavAudience): NavBack | null {
   if (under('/grader-trial')(url) || under('/performance')(url)) {
     return { label: 'Diagnostics', href: '/settings?tab=diagnostics' };
   }
-  if (match.item && path === '/settings' && param(url, 'tab')) return to(match.item);
   if (match.item && path === '/shares' && param(url, 'link')) {
     const revoked = url.searchParams.get('view') === 'revoked';
     return { label: match.item.label, href: revoked ? '/shares?view=revoked' : match.item.href };

@@ -578,9 +578,11 @@ describe('backFor', () => {
     });
   });
 
-  it("sends a member's non-root pages, settings included, back to Home or Library", () => {
+  it("sends a member's non-root pages back to Home or Library, and a settings section to Settings", () => {
     expect(back('/settings', member)).toEqual({ label: 'Home', href: '/overview' });
-    expect(back('/settings?tab=account', member)).toEqual({ label: 'Home', href: '/overview' });
+    for (const user of [member, demo]) {
+      expect(back('/settings?tab=account', user)).toEqual({ label: 'Settings', href: '/settings' });
+    }
     expect(back('/library?view=source', member)).toEqual({ label: 'Library', href: '/library' });
   });
 });

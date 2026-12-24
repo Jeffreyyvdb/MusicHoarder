@@ -98,9 +98,6 @@
   );
   const name = $derived(user ? user.displayName?.trim() || user.email : '');
 
-  // An admin gets the Settings root; everyone else goes straight to their account.
-  const settingsHref = $derived(admin ? '/settings' : '/settings?tab=account');
-
   // Lazy: nothing is fetched until the panel first opens. Storage and folders are admin-only
   // chrome — the chrome treats Demo as a non-admin (their endpoints would 403 or read empty). The
   // folders come from the overview the shell already fetched (it hands it to the pipeline store),
@@ -426,7 +423,7 @@
 
       <GroupedList.Section footer={admin && folders.length ? watchingFooter : undefined}>
         <GroupedList.Row
-          href={settingsHref}
+          href="/settings"
           onclick={close}
           icon={Settings}
           label="Settings"
@@ -613,7 +610,7 @@
     </DropdownMenu.Item>
     <DropdownMenu.Item>
       {#snippet child({ props })}
-        <a href={settingsHref} {...props}><Settings /> Settings</a>
+        <a href="/settings" {...props}><Settings /> Settings</a>
       {/snippet}
     </DropdownMenu.Item>
     {#if looping.active}

@@ -71,6 +71,7 @@ public class DemoReadAccessTests
         "/api/background-work",
         "/api/background-work/{id}",
         "/api/settings/instance",
+        "/api/song-reports",
     };
 
     [Theory]
@@ -170,6 +171,7 @@ public class DemoReadAccessTests
         routes.MapSongsEndpoints();
         routes.MapAlbumsEndpoints();
         routes.MapDashboardEndpoints();
+        routes.MapSongReportsEndpoints();
         return _endpoints = routes.DataSources.SelectMany(s => s.Endpoints).OfType<RouteEndpoint>().ToList();
     }
 

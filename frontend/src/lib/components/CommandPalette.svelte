@@ -143,7 +143,7 @@
     if (!commands.some((c) => c.href === '/settings')) {
       commands.push({
         label: 'Settings',
-        href: '/settings?tab=account',
+        href: '/settings',
         icon: Settings,
         keywords: 'settings preferences config',
         group: 'Account'
@@ -513,10 +513,9 @@
 
   const goTo = $derived.by<{ label: string; href: string; icon: LucideIcon }[]>(() => {
     const user = page.data.user;
-    const settingsHref = isAdmin(user) ? '/settings' : '/settings?tab=account';
     return [
       ...tabsFor(user).map((tab) => ({ label: tab.label, href: tab.root, icon: tab.icon })),
-      { label: 'Settings', href: settingsHref, icon: Settings }
+      { label: 'Settings', href: '/settings', icon: Settings }
     ];
   });
 
