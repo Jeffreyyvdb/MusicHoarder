@@ -46,7 +46,8 @@ Please make sure these pass before opening a PR — CI runs the same checks.
 bash scripts/check-aspire-compose-drift.sh
 
 # API tests (xUnit, in-memory EF provider — no Postgres/Docker required)
-dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj
+# Release, as in CI: the suite takes about three times as long in Debug
+dotnet test MusicHoarder.Api.Tests/MusicHoarder.Api.Tests.csproj -c Release
 
 # Frontend
 cd frontend
