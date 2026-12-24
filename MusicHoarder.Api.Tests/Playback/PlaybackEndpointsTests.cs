@@ -531,6 +531,21 @@ public class PlaybackEndpointsTests
 
         public Task<Session?> AcceptInviteAsync(string rawToken, string? ip, string? userAgent, CancellationToken ct)
             => throw new NotSupportedException();
+
+        public Task<PairingTokenCreateResult> CreatePairingTokenAsync(Guid userId, string origin, string? ip, string? userAgent, CancellationToken ct)
+            => throw new NotSupportedException();
+
+        public Task<PairingExchangeResult> ExchangePairingTokenAsync(string rawToken, string? expectedOrigin, string? ip, string? userAgent, CancellationToken ct)
+            => throw new NotSupportedException();
+
+        public Task<QuickConnectInitiateResult> InitiateQuickConnectAsync(string? ip, string? userAgent, CancellationToken ct)
+            => throw new NotSupportedException();
+
+        public Task<QuickConnectDecisionResult> RespondQuickConnectAsync(Guid userId, string code, bool approve, string? ip, CancellationToken ct)
+            => throw new NotSupportedException();
+
+        public Task<QuickConnectPollResult> PollQuickConnectAsync(string secret, string? ip, string? userAgent, CancellationToken ct)
+            => throw new NotSupportedException();
     }
 
     /// <summary>A response body another thread can wait on while the stream is still being written.</summary>

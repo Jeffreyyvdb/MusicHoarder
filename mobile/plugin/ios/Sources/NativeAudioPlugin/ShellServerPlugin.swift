@@ -15,11 +15,15 @@ public class ShellServerPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "getServer", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setServer", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "clearServer", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "checkServer", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "checkServer", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "takePendingPairing", returnType: CAPPluginReturnPromise)
     ]
 
-    /// UserDefaults key of the chosen server's origin. Read by the app's ServerBridgeViewController (CapacitorView.swift).
+    /// UserDefaults keys shared with the app's ServerBridgeViewController (CapacitorView.swift).
     static let storageKey = "MusicHoarderServerURL"
+    static let pendingStartPathKey = "MusicHoarderPendingStartPath"
+    static let pendingPairUrlKey = "MusicHoarderPendingPairURL"
+    static let pendingPairTokenKey = "MusicHoarderPendingPairToken"
     /// Posted (after the call resolves) to make the app build its web view again for the choice.
     static let changedNotification = Notification.Name("MusicHoarderServerChanged")
 
@@ -54,11 +58,17 @@ public class ShellServerPlugin: CAPPlugin, CAPBridgedPlugin {
             call.reject("That is not a web address.", "invalid")
             return
         }
+        let startPath = call.getString("startPath")
         Self.verify(origin) { result in
             DispatchQueue.main.async {
                 switch result {
                 case .success:
                     UserDefaults.standard.set(origin.absoluteString, forKey: Self.storageKey)
+                    if Self.isSafeStartPath(startPath) {
+                        UserDefaults.standard.set(startPath, forKey: Self.pendingStartPathKey)
+                    } else {
+                        UserDefaults.standard.removeObject(forKey: Self.pendingStartPathKey)
+                    }
                     call.resolve(["url": origin.absoluteString])
                     Self.announceChange()
                 case .failure(let error):
@@ -72,8 +82,25 @@ public class ShellServerPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func clearServer(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
             UserDefaults.standard.removeObject(forKey: Self.storageKey)
+            UserDefaults.standard.removeObject(forKey: Self.pendingStartPathKey)
+            UserDefaults.standard.removeObject(forKey: Self.pendingPairUrlKey)
+            UserDefaults.standard.removeObject(forKey: Self.pendingPairTokenKey)
             call.resolve()
             Self.announceChange()
+        }
+    }
+
+    /// Take any pending QR pairing handoff stashed by `AppShell` (for private-LAN HTTP confirmation).
+    @objc func takePendingPairing(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            let url = UserDefaults.standard.string(forKey: Self.pendingPairUrlKey)
+            let token = UserDefaults.standard.string(forKey: Self.pendingPairTokenKey)
+            UserDefaults.standard.removeObject(forKey: Self.pendingPairUrlKey)
+            UserDefaults.standard.removeObject(forKey: Self.pendingPairTokenKey)
+            call.resolve([
+                "url": url ?? NSNull(),
+                "token": token ?? NSNull()
+            ])
         }
     }
 
@@ -107,6 +134,12 @@ public class ShellServerPlugin: CAPPlugin, CAPBridgedPlugin {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
             NotificationCenter.default.post(name: changedNotification, object: nil)
         }
+    }
+
+    private static func isSafeStartPath(_ path: String?) -> Bool {
+        guard let path, !path.isEmpty else { return false }
+        guard path.hasPrefix("/"), !path.hasPrefix("//") else { return false }
+        return !path.contains("\r") && !path.contains("\n") && !path.contains("\\")
     }
 
     enum ParseResult: Equatable {

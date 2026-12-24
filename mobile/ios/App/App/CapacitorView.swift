@@ -20,6 +20,9 @@ struct CapacitorView: UIViewControllerRepresentable {
 /// `server.url`, and without that it shows the bundled page, which asks for one.
 final class ServerBridgeViewController: CAPBridgeViewController {
     static let storageKey = "MusicHoarderServerURL"
+    static let pendingStartPathKey = "MusicHoarderPendingStartPath"
+    static let pendingPairUrlKey = "MusicHoarderPendingPairURL"
+    static let pendingPairTokenKey = "MusicHoarderPendingPairToken"
 
     private var themeObservation: NSKeyValueObservation?
 
@@ -28,16 +31,28 @@ final class ServerBridgeViewController: CAPBridgeViewController {
         if let chosen = UserDefaults.standard.string(forKey: Self.storageKey),
            let url = URL(string: chosen), Self.isAllowedServerURL(url) {
             descriptor.serverURL = chosen
-            // The signed-in home, as for a build's own server (capacitor.config.ts). iOS also
-            // wants the file at this path in the bundle (www/overview).
-            descriptor.appStartPath = "/overview"
+            if let pendingPath = UserDefaults.standard.string(forKey: Self.pendingStartPathKey),
+               Self.isSafeStartPath(pendingPath) {
+                UserDefaults.standard.removeObject(forKey: Self.pendingStartPathKey)
+                descriptor.appStartPath = pendingPath
+            } else {
+                // The signed-in home, as for a build's own server (capacitor.config.ts). iOS also
+                // wants the file at this path in the bundle (www/overview).
+                descriptor.appStartPath = "/overview"
+            }
         }
         return descriptor
     }
 
+    static func isSafeStartPath(_ path: String?) -> Bool {
+        guard let path, !path.isEmpty else { return false }
+        guard path.hasPrefix("/"), !path.hasPrefix("//") else { return false }
+        return !path.contains("\r") && !path.contains("\n") && !path.contains("\\")
+    }
+
     /// Matches `ShellServerPlugin.parse(_:)`: https for any host, or plain http for private LAN
     /// hosts (RFC 1918, RFC 4193, link-local, Tailscale CGNAT, loopback, and `.local` names).
-    private static func isAllowedServerURL(_ url: URL) -> Bool {
+    static func isAllowedServerURL(_ url: URL) -> Bool {
         guard let scheme = url.scheme?.lowercased(),
               let host = url.host?.lowercased(), !host.isEmpty else { return false }
         if scheme == "https" { return true }

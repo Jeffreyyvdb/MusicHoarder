@@ -17,7 +17,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261224202332_AddWishlistItemReplacesSong";
+    public override string LastMigrationId => "20261224211024_AddPairingAndQuickConnect";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -121,6 +121,108 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("UserId", "ConsumedAtUtc", "ExpiresAtUtc");
 
                 b.ToTable("MagicLinkTokens");
+            });
+
+        modelBuilder.Entity("MusicHoarder.Api.Auth.PairingToken", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid");
+
+                b.Property<DateTime?>("ConsumedAtUtc")
+                    .IsConcurrencyToken()
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<DateTime>("ExpiresAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<DateTime>("IssuedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("Origin")
+                    .IsRequired()
+                    .HasMaxLength(256)
+                    .HasColumnType("character varying(256)");
+
+                b.Property<string>("RequestedFromIp")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)");
+
+                b.Property<string>("RequestedUserAgent")
+                    .HasMaxLength(512)
+                    .HasColumnType("character varying(512)");
+
+                b.Property<byte[]>("TokenHash")
+                    .IsRequired()
+                    .HasColumnType("bytea");
+
+                b.Property<Guid>("UserId")
+                    .HasColumnType("uuid");
+
+                b.HasKey("Id");
+
+                b.HasIndex("TokenHash")
+                    .IsUnique();
+
+                b.HasIndex("UserId", "ConsumedAtUtc", "ExpiresAtUtc");
+
+                b.ToTable("PairingTokens");
+            });
+
+        modelBuilder.Entity("MusicHoarder.Api.Auth.QuickConnectRequest", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid");
+
+                b.Property<DateTime?>("ApprovedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<Guid?>("ApprovedByUserId")
+                    .HasColumnType("uuid");
+
+                b.Property<byte[]>("CodeHash")
+                    .IsRequired()
+                    .HasColumnType("bytea");
+
+                b.Property<DateTime?>("ConsumedAtUtc")
+                    .IsConcurrencyToken()
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<DateTime>("ExpiresAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<DateTime>("IssuedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("RequestedFromIp")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)");
+
+                b.Property<string>("RequestedUserAgent")
+                    .HasMaxLength(512)
+                    .HasColumnType("character varying(512)");
+
+                b.Property<byte[]>("SecretHash")
+                    .IsRequired()
+                    .HasColumnType("bytea");
+
+                b.Property<int>("Status")
+                    .HasColumnType("integer");
+
+                b.HasKey("Id");
+
+                b.HasIndex("ApprovedByUserId");
+
+                b.HasIndex("CodeHash")
+                    .IsUnique();
+
+                b.HasIndex("SecretHash")
+                    .IsUnique();
+
+                b.HasIndex("Status", "ExpiresAtUtc");
+
+                b.ToTable("QuickConnectRequests");
             });
 
         modelBuilder.Entity("MusicHoarder.Api.Auth.Session", b =>
@@ -4052,6 +4154,27 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
 
                 b.Navigation("User");
+            });
+
+        modelBuilder.Entity("MusicHoarder.Api.Auth.PairingToken", b =>
+            {
+                b.HasOne("MusicHoarder.Api.Auth.User", "User")
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("User");
+            });
+
+        modelBuilder.Entity("MusicHoarder.Api.Auth.QuickConnectRequest", b =>
+            {
+                b.HasOne("MusicHoarder.Api.Auth.User", "ApprovedByUser")
+                    .WithMany()
+                    .HasForeignKey("ApprovedByUserId")
+                    .OnDelete(DeleteBehavior.Cascade);
+
+                b.Navigation("ApprovedByUser");
             });
 
         modelBuilder.Entity("MusicHoarder.Api.Auth.Session", b =>

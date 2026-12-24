@@ -63,6 +63,11 @@ public sealed partial class MemberWriteGuardMiddleware
         new("POST", AuthLoginPasswordPattern(), Capability.None),
         new("PUT", AuthPasswordPattern(), Capability.None),
         new("DELETE", AuthPasswordPattern(), Capability.None),
+        new("POST", AuthPairingCreatePattern(), Capability.None),
+        new("POST", AuthPairingExchangePattern(), Capability.None),
+        new("POST", AuthQuickConnectInitiatePattern(), Capability.None),
+        new("POST", AuthQuickConnectPollPattern(), Capability.None),
+        new("POST", AuthQuickConnectApprovePattern(), Capability.None),
 
         // Playback sync between the caller's own devices: report this device's player, and
         // remote-control or hand over to another of the caller's devices. Keyed by the caller's
@@ -245,6 +250,21 @@ public sealed partial class MemberWriteGuardMiddleware
 
     [GeneratedRegex(@"^/api/auth/password/?$", RegexOptions.IgnoreCase)]
     private static partial Regex AuthPasswordPattern();
+
+    [GeneratedRegex(@"^/api/auth/pairing/create/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex AuthPairingCreatePattern();
+
+    [GeneratedRegex(@"^/api/auth/pairing/exchange/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex AuthPairingExchangePattern();
+
+    [GeneratedRegex(@"^/api/auth/quick-connect/initiate/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex AuthQuickConnectInitiatePattern();
+
+    [GeneratedRegex(@"^/api/auth/quick-connect/poll/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex AuthQuickConnectPollPattern();
+
+    [GeneratedRegex(@"^/api/auth/quick-connect/approve/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex AuthQuickConnectApprovePattern();
 
     [GeneratedRegex(@"^/api/playback/state/?$", RegexOptions.IgnoreCase)]
     private static partial Regex PlaybackStatePattern();

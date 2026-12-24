@@ -219,6 +219,8 @@ public class MusicHoarderDbContext : DbContext
     public DbSet<Invite> Invites { get; set; } = null!;
     public DbSet<Session> Sessions { get; set; } = null!;
     public DbSet<MagicLinkToken> MagicLinkTokens { get; set; } = null!;
+    public DbSet<PairingToken> PairingTokens { get; set; } = null!;
+    public DbSet<QuickConnectRequest> QuickConnectRequests { get; set; } = null!;
     public DbSet<WebAuthnCredential> WebAuthnCredentials { get; set; } = null!;
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -1256,6 +1258,33 @@ public class MusicHoarderDbContext : DbContext
             entity.HasOne(e => e.User)
                 .WithMany()
                 .HasForeignKey(e => e.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<PairingToken>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => e.TokenHash).IsUnique();
+            entity.HasIndex(e => new { e.UserId, e.ConsumedAtUtc, e.ExpiresAtUtc });
+            entity.Property(e => e.ConsumedAtUtc).IsConcurrencyToken();
+
+            entity.HasOne(e => e.User)
+                .WithMany()
+                .HasForeignKey(e => e.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<QuickConnectRequest>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => e.CodeHash).IsUnique();
+            entity.HasIndex(e => e.SecretHash).IsUnique();
+            entity.HasIndex(e => new { e.Status, e.ExpiresAtUtc });
+            entity.Property(e => e.ConsumedAtUtc).IsConcurrencyToken();
+
+            entity.HasOne(e => e.ApprovedByUser)
+                .WithMany()
+                .HasForeignKey(e => e.ApprovedByUserId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
 

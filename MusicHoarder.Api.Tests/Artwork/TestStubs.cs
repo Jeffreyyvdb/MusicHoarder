@@ -70,4 +70,19 @@ internal sealed class NoOpAuthService : IAuthService
 
     public Task<RemovePasswordResult> RemovePasswordAsync(Guid userId, string? currentPassword, Guid? currentSessionId, CancellationToken ct)
         => Task.FromResult(new RemovePasswordResult(RemovePasswordStatus.UserUnavailable));
+
+    public Task<PairingTokenCreateResult> CreatePairingTokenAsync(Guid userId, string origin, string? ip, string? userAgent, CancellationToken ct)
+        => Task.FromResult(new PairingTokenCreateResult(PairingTokenCreateStatus.UserUnavailable));
+
+    public Task<PairingExchangeResult> ExchangePairingTokenAsync(string rawToken, string? expectedOrigin, string? ip, string? userAgent, CancellationToken ct)
+        => Task.FromResult(new PairingExchangeResult(PairingExchangeStatus.InvalidOrExpired));
+
+    public Task<QuickConnectInitiateResult> InitiateQuickConnectAsync(string? ip, string? userAgent, CancellationToken ct)
+        => Task.FromResult(new QuickConnectInitiateResult(QuickConnectInitiateStatus.RateLimited));
+
+    public Task<QuickConnectDecisionResult> RespondQuickConnectAsync(Guid userId, string code, bool approve, string? ip, CancellationToken ct)
+        => Task.FromResult(new QuickConnectDecisionResult(QuickConnectDecisionStatus.InvalidOrExpired));
+
+    public Task<QuickConnectPollResult> PollQuickConnectAsync(string secret, string? ip, string? userAgent, CancellationToken ct)
+        => Task.FromResult(new QuickConnectPollResult(QuickConnectPollStatus.InvalidOrExpired));
 }

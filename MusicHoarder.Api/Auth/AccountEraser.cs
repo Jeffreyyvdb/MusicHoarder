@@ -53,6 +53,8 @@ public sealed class AccountEraser(
         // Ways in.
         Delete<Session>(u => x => x.UserId == u.Id),
         Delete<MagicLinkToken>(u => x => x.UserId == u.Id),
+        Delete<PairingToken>(u => x => x.UserId == u.Id),
+        Delete<QuickConnectRequest>(u => x => x.ApprovedByUserId == u.Id),
         Delete<WebAuthnCredential>(u => x => x.UserId == u.Id),
         Delete<Invite>(u => x =>
             x.EmailNormalized == u.EmailNormalized || x.ConsumedByUserId == u.Id || x.CreatedByUserId == u.Id),
