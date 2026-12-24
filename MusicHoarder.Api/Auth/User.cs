@@ -45,6 +45,13 @@ public class User
     public DateTime? DeletionRequestedAtUtc { get; set; }
 
     /// <summary>
+    /// When an administrator deleted this account's data (<see cref="AccountEraser"/>), or null. The row stays
+    /// as "Deleted account", because kept rows point at it, and it never becomes an account again: triggers
+    /// refuse any change to it and any new row of its own (<see cref="Persistence.DeletedAccountGuard"/>).
+    /// </summary>
+    public DateTime? DeletedAtUtc { get; set; }
+
+    /// <summary>
     /// ASP.NET Core <c>PasswordHasher&lt;User&gt;</c> hash for local browser password login.
     /// Null for passwordless (magic-link / passkey only) accounts and before first-run setup.
     /// </summary>

@@ -42,6 +42,10 @@ public static class FriendsEndpoints
             .WithName("RemoveFriend")
             .WithSummary("Remove a friend: disables the account, kills its sessions, revokes its grants.");
 
+        group.MapPost("/{userId:guid}/erase", EraseAccount)
+            .WithName("EraseAccount")
+            .WithSummary("Delete an account's data for good; the stored music files stay.");
+
         group.MapPost("/{userId:guid}/grants", CreateGrant)
             .WithName("CreateFriendGrant")
             .WithSummary("Grant a friend an album, an artist, or the whole library.");
@@ -326,7 +330,7 @@ public static class FriendsEndpoints
         // Deliberately NOT filtered to Role == Member: promoting someone to admin would otherwise
         // drop them out of this list, leaving no way to demote them again short of the database.
         var friends = await db.Users.AsNoTracking()
-            .Where(u => u.Role != UserRole.Demo && u.Id != currentUser.UserId)
+            .Where(u => u.Role != UserRole.Demo && u.Id != currentUser.UserId && u.DeletedAtUtc == null)
             .OrderBy(u => u.CreatedAtUtc)
             .ToListAsync(ct);
 
@@ -416,6 +420,49 @@ public static class FriendsEndpoints
         // that raced the removal; PushEndpoints takes back any that save later.
         await AuthService.DropPushRegistrationsAsync(db, userId, revokedUtc);
         return Results.NoContent();
+    }
+
+    /// <param name="requested">
+    /// The page showed a deletion request. When the person has taken it back since, nothing is deleted.
+    /// </param>
+    internal static async Task<IResult> EraseAccount(
+        Guid userId,
+        bool? requested,
+        ICurrentUserAccessor currentUser,
+        AccountEraser eraser,
+        IMagicLinkSender sender,
+        ILoggerFactory loggers)
+    {
+        // Not the request's token: closing the page must not undo a deletion, or skip telling the person.
+        var outcome = await eraser.EraseAsync(userId, currentUser.UserId, requested == true, CancellationToken.None);
+        switch (outcome.Result)
+        {
+            case AccountEraseResult.NotFound:
+                return Results.NotFound(new { message = "Account not found." });
+            case AccountEraseResult.Refused:
+                return Results.BadRequest(new { error = outcome.Reason });
+            case AccountEraseResult.RequestWithdrawn:
+                return Results.Conflict(new
+                {
+                    error = "request_withdrawn",
+                    message = "This person took their request back. Nothing was deleted.",
+                });
+            case AccountEraseResult.AlreadyErased:
+                return Results.Ok(new { EmailSent = false, AlreadyDeleted = true });
+        }
+
+        var sent = false;
+        try
+        {
+            sent = await sender.SendAccountDeletedAsync(userId, outcome.Email!) == LinkDelivery.Email;
+        }
+        catch (Exception ex)
+        {
+            // The type only: the message could repeat the address.
+            loggers.CreateLogger(typeof(FriendsEndpoints)).LogWarning(
+                "Could not email the person whose account {UserId} was deleted: {Error}", userId, ex.GetType().Name);
+        }
+        return Results.Ok(new { EmailSent = sent, AlreadyDeleted = false });
     }
 
     internal static async Task<IResult> CreateGrant(

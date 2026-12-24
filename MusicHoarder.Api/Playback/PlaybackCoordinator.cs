@@ -384,6 +384,19 @@ public sealed class PlaybackCoordinator
         }
     }
 
+    /// <summary>The account was deleted: its session goes, unsaved, and its open streams end.</summary>
+    public void Forget(Guid userId)
+    {
+        if (!_users.TryRemove(userId, out var user)) return;
+        lock (user.Gate)
+        {
+            user.Session = null;
+            user.Dirty = false;
+            foreach (var subscriber in user.Subscribers) subscriber.Close();
+            user.Subscribers.Clear();
+        }
+    }
+
     // ── State ──────────────────────────────────────────────────────────────────────────────
 
     private DateTime Now() => _time.GetUtcNow().UtcDateTime;

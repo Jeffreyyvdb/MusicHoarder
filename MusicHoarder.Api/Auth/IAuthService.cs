@@ -42,6 +42,12 @@ public interface IAuthService
     /// </summary>
     Task<IReadOnlyList<(Session Session, User User)>> ResolveSessionsAsync(IReadOnlyCollection<Guid> sessionIds, CancellationToken ct);
 
+    /// <summary>
+    /// Of these sessions, the ones that ended because their account was deleted, each with that account's id.
+    /// Any other session, live, signed out or unknown, is left out.
+    /// </summary>
+    Task<IReadOnlyDictionary<Guid, Guid>> DeletedAccountsOfAsync(IReadOnlyCollection<Guid> sessionIds, CancellationToken ct);
+
     /// <summary>Revokes one session or all sessions for the user.</summary>
     Task RevokeAsync(Guid sessionId, bool allForUser, CancellationToken ct);
 

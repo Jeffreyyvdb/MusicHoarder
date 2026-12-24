@@ -99,4 +99,40 @@ public sealed class ResendMagicLinkSender : IMagicLinkSender
         }
         return LinkDelivery.Email;
     }
+
+    public async Task<LinkDelivery> SendAccountDeletedAsync(Guid userId, string email, CancellationToken ct = default)
+    {
+        var opts = _options.CurrentValue;
+        if (!opts.CanSend)
+        {
+            return await _fallback.SendAccountDeletedAsync(userId, email, ct);
+        }
+
+        var payload = new
+        {
+            from = opts.FromAddress,
+            to = new[] { email },
+            subject = "Your MusicHoarder account has been deleted",
+            text = "Your MusicHoarder account and its data have been deleted: your email address and name, " +
+                   "ways to sign in, likes, play history, playlists, requests, share links, messages and " +
+                   "connected services.\n\n" +
+                   "The music files stay on the server, because other people's libraries can use the same files. " +
+                   "So does a list of the songs that were in your library, without your name or email address.\n\n" +
+                   "This cannot be undone. If you are invited again, you start with a new, empty account.",
+        };
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, "https://api.resend.com/emails")
+        {
+            Content = JsonContent.Create(payload),
+        };
+        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", opts.ApiKey);
+
+        using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+        {
+            // Not the body: Resend can repeat the address in it, and nothing here may keep that.
+            throw new InvalidOperationException($"Resend account-deleted send failed: {(int)response.StatusCode}");
+        }
+        return LinkDelivery.Email;
+    }
 }

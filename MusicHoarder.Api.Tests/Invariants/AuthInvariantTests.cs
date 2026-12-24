@@ -257,6 +257,11 @@ public class AuthInvariantTests
         ["MusicHoarder.Api.Auth.AuthService.AcceptInviteAsync"] = ["User.IsDisabled"],
         // Startup only, before any request is served.
         ["MusicHoarder.Api.Auth.DemoSeederHostedService.UpdateUserEmailsAsync"] = ["User.Email"],
+        // Part of a transaction. Its caller EraseAsync invalidates once that has committed, as it must:
+        // AccountEraserTests.Sessions_end_at_once_and_only_the_device_that_held_one_learns_why.
+        ["MusicHoarder.Api.Auth.AccountEraser.EraseLockedAsync"] = ["User.ExecuteUpdateAsync"],
+        // Writes each role back as it was, to conflict with a demotion running beside it.
+        ["MusicHoarder.Api.Auth.AccountEraser.CallerIsStillAdminAsync"] = ["User.ExecuteUpdateAsync"],
         // The counterexample: renaming yourself leaves GET /api/auth/me on the old name for the TTL.
         ["MusicHoarder.Api.Endpoints.AuthEndpoints.UpdateMe"] = ["User.DisplayName"],
     };

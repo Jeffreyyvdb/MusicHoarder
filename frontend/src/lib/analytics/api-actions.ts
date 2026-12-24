@@ -73,6 +73,7 @@ export const API_ACTIONS = {
   'POST /api/people/invites': 'person-invite',
   'DELETE /api/people/invites/:id': 'person-invite-revoke',
   'DELETE /api/people/:id': 'person-remove',
+  'POST /api/people/:id/erase': 'person-delete',
   'PATCH /api/people/:id/capabilities': 'person-access-edit',
   'POST /api/people/:id/grants': 'person-library-share',
   'DELETE /api/people/:id/grants/:id': 'person-library-unshare',

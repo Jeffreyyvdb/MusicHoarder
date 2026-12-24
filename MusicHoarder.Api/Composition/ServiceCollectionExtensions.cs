@@ -162,6 +162,7 @@ public static class ServiceCollectionExtensions
         services.AddBackgroundWork();
         services.AddSingleton<ISessionCookieService, SessionCookieService>();
         services.AddSingleton<IAuthService, AuthService>();
+        services.AddScoped<AccountEraser>();
         services.AddSingleton<IAccountSwitchService, AccountSwitchService>();
         services.AddSingleton<ConsoleMagicLinkSender>();
         // Endpoint filters are not registered here: RequireCapabilityFilter is constructed with

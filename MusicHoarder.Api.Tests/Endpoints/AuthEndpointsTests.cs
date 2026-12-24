@@ -105,14 +105,16 @@ public class AuthEndpointsTests
 
         var adminResult = AuthEndpoints.GetMe(
             new TestCurrentUserAccessor(adminWithPassword),
-            new StubMagicLinkSender(isConsoleFallback: true));
+            new StubMagicLinkSender(isConsoleFallback: true),
+            new DefaultHttpContext());
         var adminValue = Value(adminResult);
         Assert.True(GetProperty<bool>(adminValue, "hasPassword"));
         Assert.False(GetProperty<bool>(adminValue, "emailDeliveryConfigured"));
 
         var memberResult = AuthEndpoints.GetMe(
             new TestCurrentUserAccessor(memberWithoutPassword),
-            new StubMagicLinkSender(isConsoleFallback: false));
+            new StubMagicLinkSender(isConsoleFallback: false),
+            new DefaultHttpContext());
         var memberValue = Value(memberResult);
         Assert.False(GetProperty<bool>(memberValue, "hasPassword"));
         Assert.True(GetProperty<bool>(memberValue, "emailDeliveryConfigured"));
@@ -174,6 +176,9 @@ public class AuthEndpointsTests
         public bool IsConsoleFallback => isConsoleFallback;
         public Task<LinkDelivery> SendAsync(User user, string magicLinkUrl, CancellationToken ct = default) =>
             Task.FromResult(isConsoleFallback ? LinkDelivery.Console : LinkDelivery.Email);
+        public Task<LinkDelivery> SendAccountDeletedAsync(Guid userId, string email, CancellationToken ct = default) =>
+            Task.FromResult(LinkDelivery.Console);
+
         public Task<LinkDelivery> SendInviteAsync(User inviter, string inviteeEmail, string inviteUrl, CancellationToken ct = default) =>
             Task.FromResult(isConsoleFallback ? LinkDelivery.Console : LinkDelivery.Email);
     }
@@ -194,6 +199,8 @@ public class AuthEndpointsTests
         public Task<(Session Session, User User)?> ResolveSessionAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
         public void InvalidateSession(Guid sessionId) { }
         public void InvalidateUser(Guid userId) { }
+        public Task<IReadOnlyDictionary<Guid, Guid>> DeletedAccountsOfAsync(IReadOnlyCollection<Guid> sessionIds, CancellationToken ct)
+            => Task.FromResult<IReadOnlyDictionary<Guid, Guid>>(new Dictionary<Guid, Guid>());
         public Task<IReadOnlyList<(Session Session, User User)>> ResolveSessionsAsync(IReadOnlyCollection<Guid> sessionIds, CancellationToken ct) => throw new NotSupportedException();
         public Task RevokeAsync(Guid sessionId, bool allForUser, CancellationToken ct) => throw new NotSupportedException();
         public Task<InviteMintResult?> CreateOrRotateInviteAsync(Guid ownerUserId, string email, CancellationToken ct) => throw new NotSupportedException();

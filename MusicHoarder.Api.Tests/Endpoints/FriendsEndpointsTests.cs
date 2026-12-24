@@ -113,6 +113,9 @@ public class FriendsEndpointsTests
         public bool IsConsoleFallback => false;
         public Task<LinkDelivery> SendAsync(User user, string magicLinkUrl, CancellationToken ct = default)
             => Task.FromResult(LinkDelivery.Console);
+        public Task<LinkDelivery> SendAccountDeletedAsync(Guid userId, string email, CancellationToken ct = default) =>
+            Task.FromResult(LinkDelivery.Console);
+
         public Task<LinkDelivery> SendInviteAsync(User inviter, string inviteeEmail, string inviteUrl, CancellationToken ct = default)
             => Task.FromResult(LinkDelivery.Console);
     }
@@ -122,6 +125,9 @@ public class FriendsEndpointsTests
         public bool IsConsoleFallback => false;
         public Task<LinkDelivery> SendAsync(User user, string magicLinkUrl, CancellationToken ct = default)
             => throw new InvalidOperationException("SMTP unavailable");
+        public Task<LinkDelivery> SendAccountDeletedAsync(Guid userId, string email, CancellationToken ct = default) =>
+            Task.FromResult(LinkDelivery.Console);
+
         public Task<LinkDelivery> SendInviteAsync(User inviter, string inviteeEmail, string inviteUrl, CancellationToken ct = default)
             => throw new InvalidOperationException("SMTP unavailable");
     }
@@ -223,6 +229,8 @@ public class FriendsEndpointsTests
         public Task<(Session Session, User User)?> ResolveSessionAsync(Guid sessionId, CancellationToken ct) => throw new NotImplementedException();
         public void InvalidateSession(Guid sessionId) => throw new NotImplementedException();
         public void InvalidateUser(Guid userId) => throw new NotImplementedException();
+        public Task<IReadOnlyDictionary<Guid, Guid>> DeletedAccountsOfAsync(IReadOnlyCollection<Guid> sessionIds, CancellationToken ct)
+            => Task.FromResult<IReadOnlyDictionary<Guid, Guid>>(new Dictionary<Guid, Guid>());
         public Task<IReadOnlyList<(Session Session, User User)>> ResolveSessionsAsync(IReadOnlyCollection<Guid> sessionIds, CancellationToken ct) => throw new NotImplementedException();
         public Task RevokeAsync(Guid sessionId, bool allForUser, CancellationToken ct) => throw new NotImplementedException();
         public Task<InvitePeekResult?> PeekInviteAsync(string rawToken, CancellationToken ct) => throw new NotImplementedException();

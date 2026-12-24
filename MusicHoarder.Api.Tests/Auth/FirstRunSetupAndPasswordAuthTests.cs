@@ -516,6 +516,9 @@ public class FirstRunSetupAndPasswordAuthTests
         public bool IsConsoleFallback => isConsoleFallback;
         public Task<LinkDelivery> SendAsync(User user, string callbackUrl, CancellationToken ct) =>
             Task.FromResult(isConsoleFallback ? LinkDelivery.Console : LinkDelivery.Email);
+        public Task<LinkDelivery> SendAccountDeletedAsync(Guid userId, string email, CancellationToken ct = default) =>
+            Task.FromResult(LinkDelivery.Console);
+
         public Task<LinkDelivery> SendInviteAsync(User inviter, string recipientEmail, string inviteUrl, CancellationToken ct) =>
             Task.FromResult(isConsoleFallback ? LinkDelivery.Console : LinkDelivery.Email);
     }

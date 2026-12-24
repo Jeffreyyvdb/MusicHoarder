@@ -1,3 +1,4 @@
+using System.Net;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -83,8 +84,35 @@ public class MagicLinkSenderSelectionTests
         Assert.Contains(logs.Lines, l => l.Contains("[MAGIC LINK]"));
     }
 
+    [Fact]
+    public async Task A_deleted_account_is_told_at_its_old_address()
+    {
+        var resend = new AnsweringHandler(HttpStatusCode.OK);
+        var (sender, _, _) = Create("re_test_key", "MusicHoarder <auth@example.com>", resend);
+
+        var delivery = await sender.SendAccountDeletedAsync(Member.Id, "gone@example.test");
+
+        Assert.Equal(LinkDelivery.Email, delivery);
+        Assert.Contains("\"to\":[\"gone@example.test\"]", resend.Sent);
+        Assert.Contains("has been deleted", resend.Sent);
+    }
+
+    [Theory]
+    [InlineData("re_test_key")]
+    [InlineData("")]
+    public async Task The_address_of_a_deleted_account_is_in_no_log_or_error(string apiKey)
+    {
+        var (sender, _, logs) = Create(
+            apiKey, "MusicHoarder <auth@example.com>", new AnsweringHandler(HttpStatusCode.UnprocessableEntity));
+
+        var error = await Record.ExceptionAsync(() => sender.SendAccountDeletedAsync(Member.Id, "gone@example.test"));
+
+        Assert.Equal(apiKey != "", error is not null);
+        Assert.DoesNotContain("gone@", error + string.Join('\n', logs.Lines));
+    }
+
     private static (ResendMagicLinkSender Sender, MutableOptionsMonitor<ResendOptions> Options, ListLoggerProvider Logs)
-        Create(string apiKey, string? fromAddress = null)
+        Create(string apiKey, string? fromAddress = null, HttpMessageHandler? handler = null)
     {
         var logs = new ListLoggerProvider();
         using var factory = LoggerFactory.Create(b => b.AddProvider(logs));
@@ -93,7 +121,7 @@ public class MagicLinkSenderSelectionTests
             opts.FromAddress = fromAddress;
         var options = new MutableOptionsMonitor<ResendOptions>(opts);
         var sender = new ResendMagicLinkSender(
-            new HttpClient(new FailingHandler()),
+            new HttpClient(handler ?? new FailingHandler()),
             options,
             new ConsoleMagicLinkSender(factory.CreateLogger<ConsoleMagicLinkSender>()),
             factory.CreateLogger<ResendMagicLinkSender>());
@@ -115,6 +143,18 @@ public class MagicLinkSenderSelectionTests
         services.AddMusicHoarderServices();
 
         return services.BuildServiceProvider().GetRequiredService<IMagicLinkSender>();
+    }
+
+    /// <summary>Answers as Resend can: with the address in the body.</summary>
+    private sealed class AnsweringHandler(HttpStatusCode status) : HttpMessageHandler
+    {
+        public string Sent { get; private set; } = "";
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Sent = await request.Content!.ReadAsStringAsync(cancellationToken);
+            return new HttpResponseMessage(status) { Content = new StringContent(Sent) };
+        }
     }
 
     private sealed class FailingHandler : HttpMessageHandler

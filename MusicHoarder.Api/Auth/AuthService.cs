@@ -261,32 +261,10 @@ public sealed class AuthService : IAuthService
 
         db.Sessions.RemoveRange(ended);
         db.Sessions.RemoveRange(overLimit);
-        await SaveSkippingVanishedRowsAsync(db, ct).ConfigureAwait(false);
+        await db.SaveSkippingVanishedRowsAsync(ct).ConfigureAwait(false);
 
         // A dropped session must stop working on its next request, not after the cache TTL.
         foreach (var session in overLimit) InvalidateSession(session.Id);
-    }
-
-    /// <summary>
-    /// Saves, leaving out any row another writer removed first. A demo session can be trimmed
-    /// while a logout or another process holds it, and that must not undo the rest of the save.
-    /// </summary>
-    private static async Task SaveSkippingVanishedRowsAsync(MusicHoarderDbContext db, CancellationToken ct)
-    {
-        // Postgres names one vanished row per failed save, so this goes round once per such row.
-        // It ends because every round takes at least one tracked row out.
-        while (true)
-        {
-            try
-            {
-                await db.SaveChangesAsync(ct).ConfigureAwait(false);
-                return;
-            }
-            catch (DbUpdateConcurrencyException ex) when (ex.Entries.Count > 0)
-            {
-                foreach (var entry in ex.Entries) entry.State = EntityState.Detached;
-            }
-        }
     }
 
     public async Task<(Session Session, User User)?> ResolveSessionAsync(Guid sessionId, CancellationToken ct)
@@ -376,6 +354,24 @@ public sealed class AuthService : IAuthService
         }
     }
 
+    public async Task<IReadOnlyDictionary<Guid, Guid>> DeletedAccountsOfAsync(
+        IReadOnlyCollection<Guid> sessionIds, CancellationToken ct)
+    {
+        if (sessionIds.Count == 0) return new Dictionary<Guid, Guid>();
+
+        using var scope = _scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
+        var ended = new Dictionary<Guid, Guid>();
+        var nowUtc = DateTime.UtcNow;
+        foreach (var id in sessionIds.Distinct())
+        {
+            var hash = DeletedAccountSession.HashOf(id);
+            if (await db.DeletedAccountSessions.AsNoTracking().FirstOrDefaultAsync(s => s.SessionHash == hash && s.ExpiresAtUtc > nowUtc, ct).ConfigureAwait(false) is { } row)
+                ended[id] = row.UserId;
+        }
+        return ended;
+    }
+
     public async Task<IReadOnlyList<(Session Session, User User)>> ResolveSessionsAsync(
         IReadOnlyCollection<Guid> sessionIds,
         CancellationToken ct)
@@ -431,7 +427,7 @@ public sealed class AuthService : IAuthService
         }
         // A row that went while this request held it (a demo session trimmed past the limit) is
         // ended just as well, and must not undo the other rows of this save.
-        await SaveSkippingVanishedRowsAsync(db, ct).ConfigureAwait(false);
+        await db.SaveSkippingVanishedRowsAsync(ct).ConfigureAwait(false);
         var revokedUtc = DateTime.UtcNow;
 
         // A revoked session must stop working on its very next request, not after the cache TTL.
@@ -452,7 +448,7 @@ public sealed class AuthService : IAuthService
     {
         // Revocation has committed: a client that goes away must not leave push registrations behind.
         await RemovePushRegistrationsAsync(db, userId, revokedUtc, CancellationToken.None).ConfigureAwait(false);
-        await SaveSkippingVanishedRowsAsync(db, CancellationToken.None).ConfigureAwait(false);
+        await db.SaveSkippingVanishedRowsAsync(CancellationToken.None).ConfigureAwait(false);
     }
 
     private static async Task RemovePushRegistrationsAsync(

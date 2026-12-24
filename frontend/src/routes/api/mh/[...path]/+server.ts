@@ -60,6 +60,7 @@ async function proxy(
   const isLongRunning =
     pathSegments.endsWith('/lyrics/transcribe') ||
     pathSegments.endsWith('/lyrics/translate') ||
+    pathSegments.endsWith('/erase') ||
     pathSegments.startsWith('api/catalog/full/');
 
   const send = async (requestHeaders: Headers, body?: ArrayBuffer): Promise<Response> => {

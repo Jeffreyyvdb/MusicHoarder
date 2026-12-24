@@ -193,7 +193,8 @@ public sealed class ScrobbleOutboxProcessor(
         if (hasImmediateUpdates || !completedOutcomes.IsEmpty)
         {
             // Persist already-delivered outcomes even if cancellation fired mid-batch so they are never re-sent.
-            await db.SaveChangesAsync(CancellationToken.None);
+            // An account deleted meanwhile took its rows along, and the other accounts' must still be saved.
+            await db.SaveSkippingVanishedRowsAsync(CancellationToken.None);
         }
 
         if (cancelled)
