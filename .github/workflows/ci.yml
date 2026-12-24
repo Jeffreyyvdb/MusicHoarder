@@ -424,7 +424,7 @@ jobs:
             elif ! git cat-file -e "${base_sha}^{commit}" 2>/dev/null; then
               echo "Base commit ${base_sha} not found in git history; failing open to all Docker build targets."
               fail_open=true
-            elif ! git -c core.quotepath=false diff --name-only -z "${base_sha}...HEAD" > "$changed_files"; then
+            elif ! git -c core.quotepath=false diff --no-renames --name-only -z "${base_sha}...HEAD" > "$changed_files"; then
               echo "git diff against ${base_sha} failed; failing open to all Docker build targets."
               fail_open=true
             fi
@@ -437,7 +437,7 @@ jobs:
               echo "::error::${EVENT_NAME} base commit ${BASE_SHA} is missing from git history."
               exit 1
             fi
-            git -c core.quotepath=false diff --name-only -z "${BASE_SHA}...HEAD" > "$changed_files"
+            git -c core.quotepath=false diff --no-renames --name-only -z "${BASE_SHA}...HEAD" > "$changed_files"
           fi
 
           if [ "$fail_open" = true ]; then
