@@ -11,7 +11,7 @@
 </script>
 
 <script lang="ts">
-  import type { Component, Snippet } from 'svelte';
+  import type { Snippet } from 'svelte';
   import { page } from '$app/state';
   import { ChevronLeft, Ellipsis } from '@lucide/svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
@@ -54,8 +54,6 @@
   type Tab = { id: string; label: string; count?: number | string | null };
 
   type BaseProps = {
-    /** Ignored — decorative page glyphs are gone. Kept so existing call sites compile. */
-    icon?: Component;
     /** The page name. Short — this is a label, not a sentence. */
     title: string;
     /**
