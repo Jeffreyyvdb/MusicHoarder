@@ -85,7 +85,7 @@ describe('playlist-import-state', () => {
   it('with requests, offers what the quota has room for', () => {
     expect(
       importPlan(preview({ suggestedName: null, requestCount: 40, leftOutCount: 5 }), 0, true)
-    ).toMatchObject({ canImport: true, actionLabel: 'Request 40 songs' });
+    ).toMatchObject({ canImport: true, actionLabel: 'Import' });
     // Quota full and no playlist to fill: nothing would happen.
     expect(
       importPlan(preview({ suggestedName: null, leftOutCount: 5, matchedCount: 3 }), 0, true)

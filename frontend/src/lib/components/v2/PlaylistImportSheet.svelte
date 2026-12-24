@@ -243,7 +243,7 @@
 
   <div bind:this={sheetBodyEl} class="flex flex-col gap-4 pt-1 pb-2">
     {#if result != null}
-      <GroupedList.Section header="Done">
+      <GroupedList.Section>
         {#each importResultLines(result) as line (line)}
           <GroupedList.Row>
             <span class="text-body py-0.5 md:text-sm">{line}</span>

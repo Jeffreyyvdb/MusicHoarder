@@ -91,7 +91,8 @@ export function importPlan(
     (makesPlaylist && (inLibrary > 0 || preview.alreadyRequestedCount > 0));
   return {
     canImport: addsSomething,
-    actionLabel: preview.requestCount > 0 ? `Request ${songs(preview.requestCount)}` : 'Import',
+    // The count is on the switch's row: a longer label runs into the title on a phone.
+    actionLabel: 'Import',
     makesPlaylist
   };
 }
