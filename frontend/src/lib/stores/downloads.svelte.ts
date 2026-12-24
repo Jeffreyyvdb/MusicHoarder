@@ -383,9 +383,13 @@ function versionOf(song: ApiSong, playable: PlayerSong, wanted: StreamQuality) {
   return { url, source, extension: 'm4a', bytes };
 }
 
-function request(song: ApiSong, fallbackArtist: string): DownloadRequest {
+function request(
+  song: ApiSong,
+  fallbackArtist: string,
+  wanted: StreamQuality = quality
+): DownloadRequest {
   const playable = toPlayerSong(song, fallbackArtist);
-  const { url, source, extension } = versionOf(song, playable, quality);
+  const { url, source, extension } = versionOf(song, playable, wanted);
   const absolute = (path: string) => new URL(path, location.href).href;
   const cover = coverThumbUrl(playable.coverUrl, 512);
   return {
@@ -535,14 +539,18 @@ export const downloadsStore = {
   },
 
   /** Keep exactly these songs as `collection`. Again for a changed list, or to retry. */
-  keep(collection: DownloadCollection, songs: readonly ApiSong[]): Promise<void> {
+  keep(
+    collection: DownloadCollection,
+    songs: readonly ApiSong[],
+    wanted?: StreamQuality
+  ): Promise<void> {
     const artwork = coverThumbUrl(collection.artwork, 512);
     return ask('keep', {
       collection: {
         ...collection,
         artwork: artwork ? new URL(artwork, location.href).href : null
       },
-      songs: songs.map((song) => request(song, fallbackArtistOf(song)))
+      songs: songs.map((song) => request(song, fallbackArtistOf(song), wanted))
     });
   },
 

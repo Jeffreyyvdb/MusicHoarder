@@ -27,6 +27,7 @@
   } from '#lib/download-status.ts';
   import { formatBytesShort } from '#lib/formatters.ts';
   import type { DownloadCollection } from '#lib/native/downloads.ts';
+  import type { StreamQuality } from '#lib/playback-quality.ts';
   import DownloadMark from './DownloadMark.svelte';
   import DownloadSizeSheet from './DownloadSizeSheet.svelte';
   import { offlineStore } from '#lib/stores/offline.svelte.ts';
@@ -129,11 +130,15 @@
     await keepCollection(asked, plan.bytes);
   }
 
-  async function keepCollection({ collection, songs, retrying }: Asked, bytes: number) {
+  async function keepCollection(
+    { collection, songs, retrying }: Asked,
+    bytes: number,
+    quality?: StreamQuality
+  ) {
     if (keeping) return;
     keeping = true;
     try {
-      await downloadsStore.keep(collection, songs);
+      await downloadsStore.keep(collection, songs, quality);
       const waitingForWifi = downloadsStore.library.waitsForWifi;
       if (retrying) {
         toast(waitingForWifi ? `Queued ${collection.title}` : `Retrying ${collection.title}`, {
@@ -400,7 +405,7 @@
       title={asked.collection.title}
       {plan}
       {freeBytes}
-      onDownload={(bytes) => void keepCollection(asked, bytes)}
+      onDownload={(bytes, quality) => void keepCollection(asked, bytes, quality)}
     />
   {/if}
 
