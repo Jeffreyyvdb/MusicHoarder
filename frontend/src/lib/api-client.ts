@@ -2145,6 +2145,8 @@ export interface FriendView {
   /** "Admin" | "Demo" | "Member", for display. Prefer `isAdmin`. */
   role?: string;
   isAdmin?: boolean;
+  /** False where the server never makes this person an administrator (hosted storage). */
+  canBeAdmin?: boolean;
   /** EFFECTIVE capabilities — an admin lists every one regardless of what is stored. */
   capabilities?: Capability[];
   grants: FriendGrantView[];
@@ -2204,7 +2206,7 @@ export async function createFriendGrant(
  *
  * The whole desired set is sent, not a delta, so the call is idempotent and two admins toggling
  * different switches cannot interleave into a state neither asked for. Including "Administer"
- * promotes the account; omitting it demotes. The server refuses to change your own capabilities
+ * promotes the account, except with hosted storage; omitting it demotes. The server refuses to change your own capabilities
  * or to demote the last remaining admin.
  */
 export async function updatePersonCapabilities(

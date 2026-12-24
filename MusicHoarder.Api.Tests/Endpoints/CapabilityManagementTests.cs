@@ -1,11 +1,13 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Endpoints;
+using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
-using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Artwork;
+using MusicHoarder.Api.Tests.Auth;
 
 namespace MusicHoarder.Api.Tests.Endpoints;
 
@@ -63,6 +65,35 @@ public class CapabilityManagementTests
 
         await using var verify = new MusicHoarderDbContext(options);
         Assert.Equal(UserRole.Admin, (await verify.Users.SingleAsync(u => u.Id == TestUsers.FriendId)).Role);
+    }
+
+    [Fact]
+    public async Task With_hosted_storage_nobody_is_made_an_administrator()
+    {
+        var options = NewOptions();
+        await SeedUsers(options);
+
+        var result = await Invoke(
+            options, TestUsers.FriendId, ["TrackListening", "Administer"], storage: StorageMode.Hosted);
+
+        Assert.Equal(StatusCodes.Status400BadRequest, StatusOf(result));
+        await using var verify = new MusicHoarderDbContext(options);
+        Assert.Equal(UserRole.Member, (await verify.Users.SingleAsync(u => u.Id == TestUsers.FriendId)).Role);
+    }
+
+    [Fact]
+    public async Task With_hosted_storage_an_existing_administrator_can_still_be_demoted()
+    {
+        var options = NewOptions();
+        await SeedUsers(options, secondAdmin: true);
+
+        Assert.Equal(StatusCodes.Status200OK, StatusOf(await Invoke(
+            options, SecondAdminId, ["Administer"], storage: StorageMode.Hosted)));
+        Assert.Equal(StatusCodes.Status200OK, StatusOf(await Invoke(
+            options, SecondAdminId, ["TrackListening"], storage: StorageMode.Hosted)));
+
+        await using var verify = new MusicHoarderDbContext(options);
+        Assert.Equal(UserRole.Member, (await verify.Users.SingleAsync(u => u.Id == SecondAdminId)).Role);
     }
 
     [Fact]
@@ -242,7 +273,8 @@ public class CapabilityManagementTests
         await SeedUsers(options, secondAdmin: true);
 
         await using var db = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(Caller));
-        var result = await FriendsEndpoints.ListFriends(db, new TestCurrentUserAccessor(Caller), default);
+        var result = await FriendsEndpoints.ListFriends(
+            db, new TestCurrentUserAccessor(Caller), Settings(StorageMode.Folders), default);
         var people = ((System.Collections.IEnumerable)result.GetType().GetProperty("Value")!.GetValue(result)!)
             .Cast<object>().ToList();
 
@@ -282,7 +314,8 @@ public class CapabilityManagementTests
         Guid targetId,
         string[] capabilities,
         Guid? caller = null,
-        NoOpAuthService? auth = null)
+        NoOpAuthService? auth = null,
+        StorageMode storage = StorageMode.Folders)
     {
         var acting = caller is { } id
             ? new CurrentUser(id, "acting@test.local", UserRole.Admin, "Acting")
@@ -294,8 +327,12 @@ public class CapabilityManagementTests
             db,
             new TestCurrentUserAccessor(acting),
             auth ?? new NoOpAuthService(),
+            Settings(storage),
             default);
     }
+
+    private static IOptions<MusicEnricherOptions> Settings(StorageMode storage) =>
+        Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { StorageMode = storage });
 
     private static async Task<object> Update(
         DbContextOptions<MusicHoarderDbContext> options, Guid targetId, string[] capabilities)

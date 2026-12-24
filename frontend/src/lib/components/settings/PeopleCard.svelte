@@ -601,7 +601,7 @@
           ? 'Administrators have every permission, so the others stay on until you turn Administrator off.'
           : undefined}
       >
-        {#each capabilities as capability (capability.key)}
+        {#each capabilities.filter((c) => c.key !== 'Administer' || friend.canBeAdmin !== false) as capability (capability.key)}
           {@const key = `${friend.id}:${capability.key}`}
           <!-- An administrator holds every other permission by implication: those switches show
                on and are held (the footer says why) instead of offering a flip the server would

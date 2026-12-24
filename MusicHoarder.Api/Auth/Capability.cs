@@ -48,7 +48,7 @@ public enum Capability
 
     /// <summary>
     /// Full instance rights. Held implicitly by every <see cref="UserRole.Admin"/>; granting it to
-    /// a member is done by promoting the role, not by setting the bit alone.
+    /// a member is done by promoting the role, not by setting the bit alone, and only in folder mode.
     /// </summary>
     Administer = 1 << 3,
 }

@@ -88,7 +88,7 @@
     headingLevel={2}
     header="Delete account"
     footer={request.onlyAdmin
-      ? 'You are now the only administrator who is staying, so nobody can delete your account. Make someone else an administrator in People, or keep your account.'
+      ? 'You are now the only administrator who is staying, so nobody can delete your account. Choose Keep my account, or delete the server’s database and files where it runs.'
       : `An administrator of this server deletes your account and its data within 30 days of your request, and emails ${email} when it is done. Until then your account works as before.`}
   >
     <GroupedList.Row
@@ -110,7 +110,7 @@
   <GroupedList.Section
     headingLevel={2}
     header="Delete account"
-    footer="You are this server’s only administrator, and the server can’t run without one. Make someone else an administrator in People first. To delete everything instead, delete the server’s database and files where it runs."
+    footer="You are this server’s only administrator, and the server can’t run without one, so your account can’t be deleted here. To delete everything, delete the server’s database and files where it runs."
   >
     <GroupedList.Row label="Delete account" disabled />
   </GroupedList.Section>
