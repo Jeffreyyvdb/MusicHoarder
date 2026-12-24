@@ -310,6 +310,13 @@ prefer declarative management.
   provider chain quietly falls through to yt-dlp. Etiquette: share a folder in your slskd config —
   zero-share accounts get queued or banned by many peers — and leave MusicHoarder's built-in
   search rate limit alone unless you know why you're raising it.
+- **Clean edits are replaced automatically** — MusicHoarder compares each built song with the free
+  iTunes and Deezer previews of its clean and explicit editions. When a song it downloaded turns out
+  to be the clean edit, or has muted words, it looks for the explicit original through your download
+  chain and replaces the file once a copy passes the same comparison. A lossless file is only
+  replaced by a lossless one, so yt-dlp serves lossy songs only. Songs from your own source library
+  are reported but never replaced. Set `MusicEnricher__EnableAutomaticExplicitUpgrades=false` on the
+  API to turn it off.
 - **Streaming-FLAC acquisition (`spotiflac`)** — *legally grey, off by default.* MusicHoarder can
   fetch true-lossless FLAC for wishlist downloads via an **acquisition sidecar** (a small FastAPI
   wrapper around the [`SpotiFLAC`](https://pypi.org/project/SpotiFLAC/) module, in

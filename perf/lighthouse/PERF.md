@@ -80,6 +80,8 @@ quota exceeded), so there is no PageSpeed score.
 
 ### Why mobile is not 100
 
+Decided 2026-12-24: the analytics scripts stay, as they are.
+
 The last point is LCP and TBT together, and nothing tried closes it without one of these decisions:
 
 1. **Analytics.** Without the two scripts, LCP drops by about 250-330 ms. That alone scored 97-99 and,

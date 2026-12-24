@@ -107,6 +107,28 @@ internal static partial class YtDlpSearch
         return (offLength, skipped);
     }
 
+    /// <summary>What to search for to find a clean edit's explicit original: uploads that say so rank higher.</summary>
+    internal static string ExplicitQuery(DownloadRequest req) =>
+        $"{req.Artist} {CleanEditLabel.Strip(req.Title)} explicit";
+
+    /// <summary>
+    /// The uploads that can be the explicit original of <paramref name="req"/>, best first: those that say
+    /// they are, then YouTube's order. Stricter than <see cref="Pick"/> on length, since the file replaces one
+    /// of the requested length. An unlabelled upload can still be the clean edit: only its audio tells.
+    /// </summary>
+    internal static IReadOnlyList<MusicVideoDownloader.SearchCandidate> ExplicitCandidates(
+        IEnumerable<MusicVideoDownloader.SearchCandidate> candidates, DownloadRequest req)
+    {
+        var target = MusicVideoCandidateRanker.SongTarget.For(req.Artist, req.Title);
+        return candidates
+            .Where(c => Rejection(c, req, target) is null && IsRequestedLength(c, req))
+            .OrderByDescending(c => ExplicitLabelPattern().IsMatch(c.Title))
+            .ToList();
+    }
+
+    [GeneratedRegex(@"\b(?:explicit|dirty|uncensored)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex ExplicitLabelPattern();
+
     private static YtDlpRejection? Rejection(
         MusicVideoDownloader.SearchCandidate candidate, DownloadRequest req, MusicVideoCandidateRanker.SongTarget target)
     {

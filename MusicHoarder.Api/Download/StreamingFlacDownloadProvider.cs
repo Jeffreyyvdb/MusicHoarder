@@ -52,16 +52,19 @@ public sealed class StreamingFlacDownloadProvider(
 
     /// <summary>The sidecar only ever produces lossless FLAC, so it can upgrade a lossy target but can't
     /// improve on one that's already lossless — skip those rather than download a same-tier file the
-    /// merge would reject.</summary>
+    /// merge would reject. A clean edit is worth replacing whatever its quality.</summary>
     public bool CanUpgrade(UpgradeFloor floor) =>
-        HasRuntimeEndpoint && floor.Tier < AudioCodecTier.Lossless;
+        HasRuntimeEndpoint && (floor.Tier < AudioCodecTier.Lossless || floor.RejectClean is not null);
 
     /// <summary>Acquisition is identical to a wishlist download (the sidecar yields a verified FLAC);
     /// the merge stage confirms it actually beats the target and is the same recording.</summary>
     public Task<DownloadResult> DownloadBetterAsync(DownloadRequest req, UpgradeFloor floor, CancellationToken ct) =>
-        DownloadAsync(req, ct);
+        AcquireAsync(req, options.CurrentValue.PreferExplicit || floor.RejectClean is not null, ct);
 
-    public async Task<DownloadResult> DownloadAsync(DownloadRequest req, CancellationToken ct)
+    public Task<DownloadResult> DownloadAsync(DownloadRequest req, CancellationToken ct) =>
+        AcquireAsync(req, options.CurrentValue.PreferExplicit, ct);
+
+    private async Task<DownloadResult> AcquireAsync(DownloadRequest req, bool preferExplicit, CancellationToken ct)
     {
         if (!HasRuntimeEndpoint)
             return DownloadResult.Missing("streaming-flac sidecar not configured");
@@ -79,7 +82,7 @@ public sealed class StreamingFlacDownloadProvider(
 
             string? explicitIsrc = null;
             string? spotifyIsrc = null;
-            if (options.CurrentValue.PreferExplicit)
+            if (preferExplicit)
                 (trackId, explicitIsrc, spotifyIsrc) = await PreferExplicitEditionAsync(trackId, clientId, clientSecret, ct);
 
             // The sidecar's own ISRC lookup can come back empty, and it then picks by title, which can

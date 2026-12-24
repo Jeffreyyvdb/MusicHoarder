@@ -57,6 +57,31 @@ public class CleanEditCheckerTests
     }
 
     [Fact]
+    public async Task Only_a_file_proven_explicit_may_replace_a_clean_edit()
+    {
+        var song = new SongMetadata
+        {
+            SourcePath = "/s", FileName = "s", Extension = ".flac", FileSizeBytes = 1,
+            LastModifiedUtc = DateTime.UnixEpoch, IndexedAtUtc = DateTime.UnixEpoch,
+            Artist = "Kanye West", Title = "Stronger", DurationMs = 46_000,
+        };
+        Task<string?> Verify(float[]? file, FakeReferences references, CleanEditVerdict found) =>
+            new ExplicitEditionVerifier(Checker(file, references, Previews()))
+                .RejectReasonAsync(song, found, "/music/stronger.flac", CancellationToken.None);
+        var both = new[] { ExplicitPreview, CleanPreview };
+
+        Assert.Null(await Verify(Explicit, Catalog(both), CleanEditVerdict.CleanMaster));
+        Assert.Contains("clean edit", await Verify(Clean, Catalog(both), CleanEditVerdict.CleanMaster));
+        Assert.Contains("could not be read", await Verify(null, Catalog(both), CleanEditVerdict.CleanMaster));
+        Assert.Contains("proven", await Verify(Explicit, Catalog(), CleanEditVerdict.CleanMaster));
+        // With no clean edition sold there is nothing to compare; a muted song's replacement is told by its mutes.
+        Assert.Null(await Verify(Explicit, Catalog(ExplicitPreview), CleanEditVerdict.MutedWords));
+        Assert.Contains("proven", await Verify(Explicit, Catalog(ExplicitPreview), CleanEditVerdict.CleanMaster));
+        await Assert.ThrowsAsync<ExplicitCheckUnavailableException>(() =>
+            Verify(Explicit, new FakeReferences(new ReferenceLookup([], Incomplete: true)), CleanEditVerdict.CleanMaster));
+    }
+
+    [Fact]
     public async Task When_the_catalogs_know_the_song_but_have_no_aligned_preview_it_has_no_reference()
     {
         var outcome = await Checker(Explicit, Catalog()).CheckAsync(Song, CancellationToken.None);

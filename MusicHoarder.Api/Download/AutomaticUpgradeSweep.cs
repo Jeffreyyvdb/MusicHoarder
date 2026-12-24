@@ -37,15 +37,8 @@ public class AutomaticUpgradeSweep(
         // Is any configured provider able to upgrade a lossy file? Probe with a lossy floor — the only
         // scope we target — so an all-lossy library on an instance with no slskd/spotiflac is a no-op.
         var lossyProbe = new UpgradeFloor(AudioCodecTier.Lossy, AudioQuality.Score(".mp3", 0), null);
-        var orderedUpgraders = providerRegistry is not null
-            ? await providerRegistry.GetEnabledAsync(
-                ProviderCategory.QualityUpgrade, upgradeProviders, p => ProviderModuleIds.ForUpgradeProvider(p.Name), ct)
-            : DownloadProviderChain.Resolve(
-                DownloadProviderChain.Names(opts),
-                upgradeProviders,
-                p => p.Name,
-                logger,
-                ignoreNames: downloadProviders.Select(p => p.Name));
+        var orderedUpgraders = await UpgradeProviders.InOrderAsync(
+            upgradeProviders, downloadProviders, opts, providerRegistry, logger, ct);
         var activeProviders = orderedUpgraders
             .Where(p => p.CanUpgrade(lossyProbe))
             .ToList();
@@ -62,7 +55,8 @@ public class AutomaticUpgradeSweep(
         // Songs to skip: one with an in-flight request, or one whose most recent attempt (of any kind)
         // is still inside the cooldown window — don't re-chase a track that just came up empty. A
         // Deferred request (the provider was unreachable, nothing was searched) only blocks for the
-        // much shorter deferred window.
+        // much shorter deferred window. A finished search for the explicit original says nothing about
+        // better quality, so it does not block.
         var blockedSongIds = await db.UpgradeRequests
             .IgnoreQueryFilters()
             .Where(r => r.OwnerUserId == ownerId
@@ -70,8 +64,8 @@ public class AutomaticUpgradeSweep(
                     || r.Status == UpgradeRequestStatus.Searching
                     || r.Status == UpgradeRequestStatus.Downloading
                     || r.Status == UpgradeRequestStatus.AwaitingIngest
-                    || (r.Status == UpgradeRequestStatus.Deferred && r.UpdatedAtUtc >= deferredCutoff)
-                    || (r.Status != UpgradeRequestStatus.Deferred && r.UpdatedAtUtc >= cutoff)))
+                    || (r.Goal == UpgradeGoal.BetterQuality
+                        && r.UpdatedAtUtc >= (r.Status == UpgradeRequestStatus.Deferred ? deferredCutoff : cutoff))))
             .Select(r => r.SongId)
             .Distinct()
             .ToListAsync(ct);

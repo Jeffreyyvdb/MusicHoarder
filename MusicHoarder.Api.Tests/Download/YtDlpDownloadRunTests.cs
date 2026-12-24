@@ -1,4 +1,6 @@
 using Microsoft.Extensions.Logging.Abstractions;
+using MusicHoarder.Api.Audio;
+using MusicHoarder.Api.CleanEdits;
 using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Download.Cookies;
 using MusicHoarder.Api.Options;
@@ -201,6 +203,84 @@ public sealed class YtDlpDownloadRunTests : IDisposable
         Assert.DoesNotContain("--ignore-config", calls[1]);
     }
 
+    private const string ThreeEditions = """
+        {"entries":[
+          {"id":"unlabelled1","title":"Kid Cudi - Make Her Say","duration":217},
+          {"id":"cleanlabel1","title":"Kid Cudi - Make Her Say (Clean Version)","duration":216},
+          {"id":"longvideo01","title":"Kid Cudi - Make Her Say (Explicit Video)","duration":240},
+          {"id":"explicit001","title":"Kid Cudi - Make Her Say (Explicit)","duration":215},
+          {"id":"unlabelled2","title":"Kid Cudi - Make Her Say","duration":214}
+        ]}
+        """;
+
+    private static UpgradeFloor CleanEdit(AudioCodecTier tier, RejectCleanDownload check) => new(tier, 0, 216_000, check);
+
+    [Fact]
+    public async Task Clean_edit_is_replaced_by_the_first_upload_that_passes_the_check()
+    {
+        var provider = Provider(search: Answer(ThreeEditions), download: WritesAudio);
+        var checks = 0;
+
+        var result = await provider.DownloadBetterAsync(
+            Request(),
+            CleanEdit(AudioCodecTier.Lossy, (_, _) => Task.FromResult(++checks == 1 ? "also clean" : null)),
+            CancellationToken.None);
+
+        Assert.True(result.Success, result.Error);
+        Assert.Equal("unlabelled1", result.SourceId);
+        var calls = Calls();
+        Assert.Equal(3, calls.Length);
+        Assert.Contains("ytsearch10:Kid Cudi Make Her Say explicit", calls[0]);
+        Assert.EndsWith("watch?v=explicit001", calls[1]);
+        Assert.EndsWith("watch?v=unlabelled1", calls[2]);
+    }
+
+    [Fact]
+    public async Task Clean_edit_with_only_rejected_uploads_is_missing_with_the_reason()
+    {
+        var provider = Provider(search: Answer(ThreeEditions), download: WritesAudio);
+
+        var result = await provider.DownloadBetterAsync(
+            Request(), CleanEdit(AudioCodecTier.Lossy, (_, _) => Task.FromResult<string?>("also clean")), CancellationToken.None);
+
+        Assert.True(result.NotFound);
+        Assert.Equal("also clean", result.Error);
+        Assert.Equal(1 + YtDlpDownloadProvider.MaxExplicitAttempts, Calls().Length);
+    }
+
+    [Theory]
+    [InlineData("echo 'ERROR: Sign in to confirm you are not a bot' >&2; exit 1", WritesAudio)]
+    [InlineData(null, "echo 'ERROR: Sign in to confirm you are not a bot' >&2; exit 1")]
+    public async Task Clean_edit_is_offered_again_soon_when_youtube_blocks_the_server(string? search, string download)
+    {
+        var provider = Provider(search ?? Answer(ThreeEditions), download);
+
+        var result = await provider.DownloadBetterAsync(
+            Request(), CleanEdit(AudioCodecTier.Lossy, (_, _) => Task.FromResult<string?>(null)), CancellationToken.None);
+
+        Assert.True(result.Unavailable);
+    }
+
+    [Fact]
+    public async Task Clean_edit_check_that_cannot_run_is_not_blamed_on_youtube()
+    {
+        var provider = Provider(search: Answer(ThreeEditions), download: WritesAudio);
+
+        await Assert.ThrowsAsync<ExplicitCheckUnavailableException>(() => provider.DownloadBetterAsync(
+            Request(), CleanEdit(AudioCodecTier.Lossy, (_, _) => throw new ExplicitCheckUnavailableException("down")),
+            CancellationToken.None));
+    }
+
+    [Fact]
+    public void Only_a_lossy_clean_edit_can_be_replaced()
+    {
+        var provider = Provider(search: "exit 1", download: "exit 1");
+
+        Assert.True(provider.CanUpgrade(UpgradeFloor.ForCleanEdit(".mp3")));
+        Assert.False(provider.CanUpgrade(UpgradeFloor.ForCleanEdit(".flac")));
+        Assert.False(provider.CanUpgrade(new UpgradeFloor(AudioCodecTier.Lossy, 0, null)));
+    }
+
     private static bool TryReadPid(string path, out int pid)
     {
         pid = 0;
@@ -300,6 +380,7 @@ public sealed class YtDlpDownloadRunTests : IDisposable
                 SourceDirectory = "/source",
                 DestinationDirectory = "/dest",
                 YtDlpPath = script,
+                EnableWishlistDownloads = true,
                 DownloadSleepSeconds = downloadSleepSeconds,
                 DownloadMaxSleepSeconds = downloadMaxSleepSeconds,
                 YtDlpExtraArgs = extraArgs ?? string.Empty,
