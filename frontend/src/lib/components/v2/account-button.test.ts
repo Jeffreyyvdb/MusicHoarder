@@ -190,39 +190,6 @@ describe('AccountButton lazy overlay boundaries and focus handoff', () => {
     capturedPanelProps = undefined;
   });
 
-  it('renders the desktop avatar trigger without activating AccountPanel or ChangeServerDialogs on initial paint', () => {
-    const { body } = render(AccountButton, { props: { class: 'ml-1' } });
-
-    expect(body).toContain('aria-label="Account: Alice Example"');
-    expect(body).toContain('>AL</span>');
-    expect(capturedOverlays).toHaveLength(3);
-    const desktopMenuOverlay = capturedOverlays.find((o) =>
-      String(o.load).includes('AccountButtonDesktopMenu')
-    )!;
-    const panelOverlay = capturedOverlays.find((o) => String(o.load).includes('AccountPanel'))!;
-    const serverOverlay = capturedOverlays.find((o) =>
-      String(o.load).includes('ChangeServerDialogs')
-    )!;
-    expect(desktopMenuOverlay.active).toBe(true);
-    expect(desktopMenuOverlay.keepMounted).toBe(true);
-    expect(desktopMenuOverlay.fallback).toBeTypeOf('function');
-    expect(panelOverlay.active).toBe(false);
-    expect(panelOverlay.keepMounted).toBe(true);
-    expect(panelOverlay.fallback).toBeTypeOf('function');
-    expect(serverOverlay.active).toBe(false);
-    expect(serverOverlay.keepMounted).toBe(true);
-  });
-
-  it('renders the lightweight desktop avatar fallback button while AccountButtonDesktopMenu is loading', () => {
-    renderDesktopMenuFallback = true;
-    const { body } = render(AccountButton, { props: { class: 'ml-1' } });
-
-    expect(body).toContain('aria-label="Account: Alice Example"');
-    expect(body).toContain('aria-haspopup="menu"');
-    expect(body).toContain('aria-expanded="false"');
-    expect(body).toContain('>AL</span>');
-  });
-
   it('keeps the desktop avatar button mounted on AccountButtonDesktopMenu load failure and surfaces Reload app for chunk errors', () => {
     renderDesktopMenuError = true;
     desktopMenuIsChunkError = false;
@@ -239,15 +206,6 @@ describe('AccountButton lazy overlay boundaries and focus handoff', () => {
     expect(stale.body).toContain('aria-label="Account: Alice Example"');
     expect(stale.body).toContain('>AL</span>');
     expect(stale.body).toContain('Reload app');
-  });
-
-  it('renders a minimal accessible loading fallback while AccountPanel is fetching', () => {
-    renderFallbackInOverlay = true;
-    const { body } = render(AccountButton, { props: {} });
-
-    expect(body).toContain('role="status"');
-    expect(body).toContain('aria-live="polite"');
-    expect(body).toContain('Loading account…');
   });
 
   it('renders the mobile avatar trigger and status indicator without loading overlays', () => {

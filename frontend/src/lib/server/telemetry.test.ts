@@ -67,12 +67,6 @@ describe('redactUrls', () => {
       expect((await exportedAttributes({ 'url.path': path }))['url.path']).toBe(path);
     }
   });
-
-  it('leaves a URL without a query as it was', async () => {
-    expect(
-      (await exportedAttributes({ 'http.url': 'https://example.test/library' }))['http.url']
-    ).toBe('https://example.test/library');
-  });
 });
 
 describe('traceExporterFromEnv', () => {

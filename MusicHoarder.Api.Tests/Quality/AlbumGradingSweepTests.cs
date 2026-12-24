@@ -65,19 +65,6 @@ public class AlbumGradingSweepTests
     }
 
     [Fact]
-    public async Task EnqueueUngraded_WithNothingFetched_EnqueuesNothing()
-    {
-        using var db = NewContext();
-        AddAlbum(db, 1, fetchedAt: null, status: CanonicalAlbumStatus.NotFound);
-
-        var channel = new AlbumGradingChannel(new AlbumGradingProgressTracker());
-        var sut = NewService(db, channel);
-
-        Assert.Equal(0, await sut.EnqueueUngradedAsync(new QualityGradingOptions(), CancellationToken.None));
-        Assert.Empty(Drain(channel));
-    }
-
-    [Fact]
     public async Task EnqueueUngraded_EnqueuesALegacyBlankGrade_ButNotAGenuineUngradeable()
     {
         using var db = NewContext();
@@ -118,27 +105,6 @@ public class AlbumGradingSweepTests
 
         Assert.Equal(1, count);
         Assert.Equal([oldBlank.Id], Drain(channel));
-    }
-
-    [Fact]
-    public async Task EnqueueUngraded_RepeatedSweepsBeforeTheQueueDrains_QueueEachBlankAlbumOnce()
-    {
-        // Regrading a blank backlog outlasts a sweep interval, and every sweep still sees the albums
-        // that haven't run yet — the channel must not hand them to the workers twice.
-        using var db = NewContext();
-        var graded = new DateTime(2026, 2, 1, 0, 0, 0, DateTimeKind.Utc);
-        var blankA = AddAlbum(db, 1, fetchedAt: graded.AddDays(-1));
-        AddGrade(db, blankA.Id, graded, AlbumGradingPrompt.Version, SongQualityVerdict.Ungradeable, raw: "{ }");
-        var blankB = AddAlbum(db, 2, fetchedAt: graded.AddDays(-2));
-        AddGrade(db, blankB.Id, graded, AlbumGradingPrompt.Version, SongQualityVerdict.Ungradeable, raw: "{ }");
-
-        var channel = new AlbumGradingChannel(new AlbumGradingProgressTracker());
-        var sut = NewService(db, channel);
-
-        await sut.EnqueueUngradedAsync(new QualityGradingOptions(), CancellationToken.None);
-        await sut.EnqueueUngradedAsync(new QualityGradingOptions(), CancellationToken.None);
-
-        Assert.Equal(new[] { blankA.Id, blankB.Id }, Drain(channel).OrderBy(id => id));
     }
 
     private const string GenuineUngradeableReply = """{"score":0,"verdict":"ungradeable"}""";

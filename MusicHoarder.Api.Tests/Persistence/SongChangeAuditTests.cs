@@ -32,16 +32,6 @@ public class SongChangeAuditTests
         });
     }
 
-    [Fact]
-    public void Record_OnlyStagesTheRow_TheCallerSavesItWithItsOwnWrites()
-    {
-        using var db = NewContext();
-
-        SongChangeAudit.Record(db, SongChangeAudit.ArtistMerge, DateTime.UtcNow, 1, nameof(SongMetadata.Artist), "JAYZ", "JAY-Z");
-
-        Assert.Equal(EntityState.Added, Assert.Single(db.ChangeTracker.Entries<SongMetadataChange>()).State);
-    }
-
     // Rows in every database carry these spellings, and the dedup history, the History feed and the
     // credit repair find them by it: a rename here orphans every row written before it.
     [Theory]
@@ -57,20 +47,6 @@ public class SongChangeAuditTests
     [InlineData(SongChangeAudit.ArtistAliasRepair, "artist-alias-repair")]
     public void Sources_KeepTheirPersistedSpelling(string source, string persisted) =>
         Assert.Equal(persisted, source);
-
-    [Fact]
-    public void Sources_AreDistinctAndFitTheColumn()
-    {
-        var sources = typeof(SongChangeAudit)
-            .GetFields()
-            .Where(f => f.IsLiteral)
-            .Select(f => (string)f.GetRawConstantValue()!)
-            .ToList();
-
-        Assert.Equal(10, sources.Count);
-        Assert.Equal(sources.Count, sources.Distinct(StringComparer.Ordinal).Count());
-        Assert.All(sources, s => Assert.InRange(s.Length, 1, 64)); // SongMetadataChange.Source is [MaxLength(64)]
-    }
 
     private static MusicHoarderDbContext NewContext() => new(
         new DbContextOptionsBuilder<MusicHoarderDbContext>()

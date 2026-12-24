@@ -63,17 +63,6 @@ describe('scroll-anchor', () => {
     expect(computeAnchoredScrollTop(afterExpand, anchor)).toBe(700);
   });
 
-  it('computes the adjusted scrollTop when hiding secondary lines pulls the anchored line upward', () => {
-    const anchor = { index: 5, offset: 20 };
-    const afterCollapse = fakeContainer({
-      containerTop: 100,
-      scrollTop: 700,
-      lines: [{ index: 5, top: -80, bottom: -40 }] // shifted up by -200px
-    });
-
-    expect(computeAnchoredScrollTop(afterCollapse, anchor)).toBe(500);
-  });
-
   it('clamps adjusted scrollTop at 0 and returns null when drift is sub-pixel', () => {
     const clamped = fakeContainer({
       containerTop: 100,

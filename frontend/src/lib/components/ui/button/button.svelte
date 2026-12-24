@@ -1,7 +1,7 @@
 <script lang="ts" module>
   import { cn, twMerge, type WithElementRef } from '#lib/utils.js';
   import type { HTMLAnchorAttributes, HTMLButtonAttributes } from 'svelte/elements';
-  import { type VariantProps, tv } from 'tailwind-variants';
+  import { type VariantProps, tv } from 'tailwind-variants/lite';
 
   export const buttonVariants = tv(
     {

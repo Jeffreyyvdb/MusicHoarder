@@ -58,7 +58,7 @@ builder.Services.AddSingleton<RebuildOnMetadataChangeInterceptor>();
 builder.Services.AddDbContext<MusicHoarderDbContext>((sp, options) =>
 {
     var configuration = sp.GetRequiredService<IConfiguration>();
-    options.UseNpgsql(configuration.GetConnectionString("musichoarderdb"));
+    options.UseNpgsql(DatabaseConnections.Tuned(configuration.GetConnectionString("musichoarderdb")));
     options.AddInterceptors(sp.GetRequiredService<RebuildOnMetadataChangeInterceptor>());
 });
 builder.EnrichNpgsqlDbContext<MusicHoarderDbContext>();

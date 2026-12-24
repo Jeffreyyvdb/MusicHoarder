@@ -17,7 +17,7 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261223224410_AddUpgradeRequestGoal";
+    public override string LastMigrationId => "20261223231900_AddRunAndProviderAttemptIndexes";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1573,6 +1573,9 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("OwnerUserId", "StartedAtUtc");
 
+                b.HasIndex(new[] { "OwnerUserId", "StartedAtUtc" }, "IX_IngestRuns_ReportsAChange")
+                    .HasFilter("\"Status\" IN (0, 2, 3) OR \"NewTracks\" > 0 OR \"NewReview\" > 0 OR \"NewFailed\" > 0");
+
                 b.ToTable("IngestRuns");
             });
 
@@ -2927,6 +2930,11 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("integer");
 
                 b.HasKey("Id");
+
+                b.HasIndex("NextRetryAfterUtc")
+                    .HasFilter("\"Status\" IN (2, 4) AND \"NextRetryAfterUtc\" IS NOT NULL");
+
+                b.HasIndex("AttemptedAtUtc", "SongId");
 
                 b.HasIndex("SongId", "Provider")
                     .IsUnique();

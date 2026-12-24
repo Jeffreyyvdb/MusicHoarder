@@ -108,7 +108,7 @@ internal static class RetryingJsonPost
         }
     }
 
-    private static bool IsRetryableStatus(HttpStatusCode status) => (int)status switch
+    internal static bool IsRetryableStatus(HttpStatusCode status) => (int)status switch
     {
         429 => true,                 // Too Many Requests — back off and retry
         >= 500 and <= 599 => true,   // transient server-side (502/503/504, …)

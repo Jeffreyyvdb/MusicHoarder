@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ChevronRight } from '@lucide/svelte';
+  import { chevronRightIcon } from '#lib/components/public-icons.svelte';
   import CommandBlock from '#lib/components/landing/CommandBlock.svelte';
   import LandingSection from '#lib/components/landing/LandingSection.svelte';
   import {
@@ -49,7 +49,7 @@
           <span class="mh-inline-link group-hover:decoration-2 group-focus-visible:decoration-2">
             docker-compose.yml
           </span>
-          <ChevronRight class="size-4" aria-hidden="true" />
+          {@render chevronRightIcon('size-4')}
         </a>
       </p>
     </div>

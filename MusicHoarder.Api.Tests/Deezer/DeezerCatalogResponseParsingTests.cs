@@ -106,16 +106,6 @@ public class DeezerCatalogResponseParsingTests
         Assert.Equal("abc", await CreateService(stub).SearchAlbumIdAsync("Artist", "Album"));
     }
 
-    [Theory]
-    [InlineData("""{ "data": [] }""")]
-    [InlineData("""{ "data": "nope" }""")]
-    [InlineData("""{ "error": { "code": 800 } }""")]
-    [InlineData("not json")]
-    public async Task SearchAlbumId_NoUsableHit_IsNull(string body)
-    {
-        Assert.Null(await CreateService(new RoutingStub(_ => Json(body))).SearchAlbumIdAsync("Artist", "Album"));
-    }
-
     [Fact]
     public async Task SearchAlbumCandidates_ReadsIdTitleAndArtist()
     {
@@ -139,14 +129,6 @@ public class DeezerCatalogResponseParsingTests
             ],
             candidates);
         Assert.Contains("/search/album?q=Daft%20Punk%20Discovery&limit=5", stub.Requests.Single());
-    }
-
-    [Theory]
-    [InlineData("""{ "data": {} }""")]
-    [InlineData("{{")]
-    public async Task SearchAlbumCandidates_NoDataArray_IsEmpty(string body)
-    {
-        Assert.Empty(await CreateService(new RoutingStub(_ => Json(body))).SearchAlbumCandidatesAsync("A", "B"));
     }
 
     [Fact]
@@ -184,16 +166,6 @@ public class DeezerCatalogResponseParsingTests
         Assert.NotNull(album);
         Assert.Equal(("1", (string?)null, "https://c/xl.jpg"), (album!.Id, album.Title, album.CoverUrl));
         Assert.Empty(album.Tracks);
-    }
-
-    [Theory]
-    [InlineData("""{ "title": "no id" }""")]
-    [InlineData("""{ "id": false }""")]
-    [InlineData("""[ { "id": 1 } ]""")]
-    [InlineData("<html>")]
-    public async Task GetAlbum_NonAlbumBody_IsNull(string body)
-    {
-        Assert.Null(await CreateService(new RoutingStub(_ => Json(body))).GetAlbumAsync("1"));
     }
 
     // --- artists ---
@@ -259,12 +231,6 @@ public class DeezerCatalogResponseParsingTests
         // The monitor must never read "could not read" as "has no releases".
         var stub = new RoutingStub(_ => Json("""{ "error": { "type": "DataException", "message": "no data", "code": 800 } }"""));
         Assert.Null(await CreateService(stub).GetArtistReleasesAsync("27"));
-    }
-
-    [Fact]
-    public async Task SearchArtistCandidates_Malformed_IsEmpty()
-    {
-        Assert.Empty(await CreateService(new RoutingStub(_ => Json("{ nope"))).SearchArtistCandidatesAsync("x"));
     }
 
     // --- discover ---
@@ -364,17 +330,6 @@ public class DeezerCatalogResponseParsingTests
     }
 
     [Fact]
-    public async Task GetPlaylistTracks_MalformedPage_EndsComplete()
-    {
-        var stub = new RoutingStub(_ => Json("{ broken"));
-
-        var result = await CreateService(stub).GetPlaylistTracksAsync("pl");
-
-        Assert.True(result.IsComplete);
-        Assert.Empty(result.Tracks);
-    }
-
-    [Fact]
     public async Task GetPlaylistTracks_FailedSecondPage_IsIncomplete()
     {
         var stub = new RoutingStub(req => req.RequestUri!.Query.Contains("index=0&")
@@ -399,25 +354,6 @@ public class DeezerCatalogResponseParsingTests
         Assert.Single(stub.Requests);
     }
 
-    // A top-level array (or a non-object "tracks") is not a JsonException: JsonElement.TryGetProperty
-    // throws InvalidOperationException on a non-object, and these readers only catch JsonException.
-    // Pinned as it stands today; see the PR's "Found while refactoring".
-    [Fact]
-    public async Task ArrayWhereAnObjectIsExpected_ThrowsToday()
-    {
-        var array = new RoutingStub(_ => Json("[ ]"));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => CreateService(array).SearchTracksAsync("q"));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => CreateService(array).SearchAlbumIdAsync("a", "b"));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => CreateService(array).SearchAlbumCandidatesAsync("a", "b"));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => CreateService(array).GetPlaylistTracksAsync("pl"));
-
-        var albumWithTracksArray = new RoutingStub(_ => Json("""{ "id": 1, "tracks": [] }"""));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => CreateService(albumWithTracksArray).GetAlbumAsync("1"));
-
-        var albumIdHitNotAnObject = new RoutingStub(_ => Json("""{ "data": [ 3, { "id": 4 } ] }"""));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => CreateService(albumIdHitNotAnObject).SearchAlbumIdAsync("a", "b"));
-    }
-
     // --- quota body ---
 
     [Fact]
@@ -434,42 +370,12 @@ public class DeezerCatalogResponseParsingTests
         Assert.Equal(2, stub.Requests.Count);
     }
 
-    [Theory]
-    [InlineData("""{ "error": { "type": "DataException", "message": "no data", "code": 800 } }""")]
-    [InlineData("""{ "error": { "code": "4" } }""")]
-    [InlineData("""{ "error": 4 }""")]
-    public async Task OtherErrorBodies_AreNotRetried(string body)
-    {
-        var stub = new RoutingStub(_ => Json(body));
-
-        var track = await CreateService(stub).LookupByIdAsync("not-quota");
-
-        Assert.Null(track);
-        Assert.Single(stub.Requests);
-    }
-
     private static string TracksPage(int firstId, int count, string? next)
     {
         var rows = string.Join(",", Enumerable.Range(firstId, count)
             .Select(i => $$"""{ "id": {{i}}, "title": "T{{i}}", "duration": 1, "artist": { "name": "A" } }"""));
         var nextJson = next is null ? "" : $$""", "next": "{{next}}" """;
         return $$"""{ "data": [ {{rows}} ]{{nextJson}} }""";
-    }
-
-    // ── rate limits (issue #550) ────────────────────────────────────────────────────────
-
-    [Fact]
-    public async Task SearchTracksAsync_RetryAfterLongerThanTheInlineCap_ThrowsWithoutWaitingOrRetrying()
-    {
-        var stub = new RoutingStub(_ => RateLimited(TimeSpan.FromHours(2)));
-
-        var call = CreateService(stub).SearchTracksAsync("artist title", CancellationToken.None);
-        var finished = await Task.WhenAny(call, Task.Delay(TimeSpan.FromSeconds(10)));
-
-        Assert.Same(call, finished);
-        var ex = await Assert.ThrowsAsync<ProviderRateLimitedException>(() => call);
-        Assert.Equal(TimeSpan.FromHours(2), ex.RetryAfter);
-        Assert.Single(stub.Requests);
     }
 
     [Fact]

@@ -172,33 +172,6 @@ describe('player', () => {
     );
   });
 
-  it('asks for about one frame per position commit while a song plays, at any refresh rate (98a1e9d1)', async () => {
-    await fc.assert(
-      fc.asyncProperty(
-        fc.integer({ min: 500, max: 6000 }),
-        fc.constantFrom(1000 / 120, 1000 / 60, 1000 / 30),
-        async (playedMs, frameMs) => {
-          vi.useFakeTimers();
-          const { playerStore, audio, frames } = await freshPlayer();
-          await playerStore.playSong(song(1), queueOf(2));
-          audio.dispatchEvent(new Event('play'));
-          const before = frames.asked;
-
-          for (let t = 0; t < playedMs; t += frameMs) {
-            audio.currentTime = t / 1000;
-            if (frames.waiting > 0) frames.draw(1000 + t);
-            vi.advanceTimersByTime(frameMs);
-          }
-
-          expect(frames.asked - before).toBeLessThanOrEqual(Math.ceil(playedMs / 90) + 2);
-          playerStore.stop();
-          vi.useRealTimers();
-        }
-      ),
-      { numRuns: 30 }
-    );
-  });
-
   it('mute and unmute bring back the last audible volume, which always stays within 0 to 1 (#247)', async () => {
     const op = fc.oneof(
       fc

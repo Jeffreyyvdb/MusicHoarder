@@ -6,12 +6,16 @@ import { existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } 
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { REPO_ROOT, PERF_ROOT, type StackConfig, type Target } from './config.ts';
+import { joinStack } from './lock.ts';
 import { availableBytes, FOOTPRINT_MB, limitsFor, memoryShortfall } from './memory.ts';
 import { scoped, stopScopes, unitName, type ScopeRequest } from './scope.ts';
 
 interface StackState {
   apiPid: number;
-  webPid: number;
+  /** Null when the stack was started without the frontend. */
+  webPid: number | null;
+  /** A second build of the API beside the first, while two are compared. */
+  rivalPid?: number;
   cookies: string[];
   /** Systemd scopes the API and the frontend run in, when started with scopes. */
   units?: string[];
@@ -335,6 +339,11 @@ function spawnDetached(
   return child.pid;
 }
 
+/** Each API has its own thumbnails, so two builds side by side never serve each other's. */
+const coversDir = (cfg: StackConfig) => join(cfg.workDir, `covers${cfg.rival ? '-rival' : ''}`);
+export const apiLogFile = (cfg: StackConfig) =>
+  join(cfg.workDir, `logs/api${cfg.rival ? '-rival' : ''}.log`);
+
 function apiEnvironment(cfg: StackConfig): Record<string, string> {
   return {
     ASPNETCORE_ENVIRONMENT: 'Production',
@@ -344,7 +353,7 @@ function apiEnvironment(cfg: StackConfig): Record<string, string> {
     MusicEnricher__DestinationDirectory: join(cfg.workDir, 'destination'),
     Auth__OwnerEmail: cfg.ownerEmail,
     Auth__DataProtectionKeysPath: join(cfg.workDir, 'dpkeys'),
-    Artwork__CoverCacheDir: join(cfg.workDir, 'covers'),
+    Artwork__CoverCacheDir: coversDir(cfg),
     Frontend__PublicBaseUrl: cfg.webUrl,
     // Nothing here may call out: the rows are invented, and a provider lookup for them would be
     // both pointless traffic and noise in the numbers.
@@ -379,14 +388,18 @@ function apiEnvironment(cfg: StackConfig): Record<string, string> {
   };
 }
 
-async function signIn(cfg: StackConfig, apiLog: string): Promise<{ cookies: string[] }> {
+export async function signIn(
+  cfg: StackConfig,
+  apiLog: string,
+  email = cfg.ownerEmail
+): Promise<{ cookies: string[] }> {
   // The console sender logs the link when no mail provider is configured; that log is the inbox.
   const requestToken = async (): Promise<string> => {
     const seen = (readFileSync(apiLog, 'utf8').match(/\[MAGIC LINK\]/g) ?? []).length;
     const response = await fetch(`${cfg.apiUrl}/api/auth/request-link`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ email: cfg.ownerEmail })
+      body: JSON.stringify({ email })
     });
     if (!response.ok)
       throw new Error(`request-link answered ${response.status}: ${await response.text()}`);
@@ -428,6 +441,8 @@ export interface UpOptions {
   force: boolean;
   /** Run the API and the frontend in systemd scopes (`useScopes`). */
   scopes: boolean;
+  /** Start the frontend too. The load test and the contract lock only talk to the API. */
+  web?: boolean;
   /** Called once the API and the frontend have pids, so the stack lock can follow them. */
   onStarted?: (pids: number[]) => void;
 }
@@ -465,7 +480,7 @@ export async function up(cfg: StackConfig, options: UpOptions): Promise<Target> 
   const seedDll = join(seedProject, 'bin/Release/net11.0/MusicHoarder.PerfSeed.dll');
   // Published, not built: the image ships compiled code, and a build output would make every first
   // request look slower than it is in production.
-  const apiDir = join(REPO_ROOT, 'MusicHoarder.Api/bin/perf-publish');
+  const apiDir = publishedApi;
   if (options.build || !existsSync(seedDll) || !existsSync(join(apiDir, 'MusicHoarder.Api.dll'))) {
     log('building the API and the seeder (Release)');
     run('dotnet', ['build', seedProject, '-c', 'Release', '--nologo', '-v', 'quiet'], {
@@ -497,8 +512,9 @@ export async function up(cfg: StackConfig, options: UpOptions): Promise<Target> 
   ]);
   psql(cfg, 'CREATE EXTENSION IF NOT EXISTS pg_stat_statements');
 
+  const withWeb = options.web !== false;
   const frontendDir = join(REPO_ROOT, 'frontend');
-  if (options.build || !existsSync(join(frontendDir, 'build/index.js'))) {
+  if (withWeb && (options.build || !existsSync(join(frontendDir, 'build/index.js')))) {
     log('building the frontend');
     if (!existsSync(join(frontendDir, 'node_modules')))
       run('bun', ['install', '--frozen-lockfile'], { cwd: frontendDir, quiet: true });
@@ -515,7 +531,7 @@ export async function up(cfg: StackConfig, options: UpOptions): Promise<Target> 
         }
       : null;
   const apiScope = scope('api');
-  const webScope = scope('frontend');
+  const webScope = withWeb ? scope('frontend') : null;
   const units = [apiScope, webScope].flatMap((s) => (s ? [s.name] : []));
   const startedApiPid = spawnDetached(
     'dotnet',
@@ -525,27 +541,29 @@ export async function up(cfg: StackConfig, options: UpOptions): Promise<Target> 
     apiLog,
     apiScope
   );
-  log(`starting the frontend on ${cfg.webUrl}`);
-  const webPid = spawnDetached(
-    'bun',
-    ['build/index.js'],
-    frontendDir,
-    {
-      NODE_ENV: 'production',
-      PORT: String(cfg.webPort),
-      HOST: '127.0.0.1',
-      ORIGIN: cfg.webUrl,
-      MUSICHOARDER_API_URL: cfg.apiUrl,
-      OTEL_EXPORTER_OTLP_ENDPOINT: ''
-    },
-    join(cfg.workDir, 'logs/web.log'),
-    webScope
-  );
+  if (withWeb) log(`starting the frontend on ${cfg.webUrl}`);
+  const webPid = !withWeb
+    ? null
+    : spawnDetached(
+        'bun',
+        ['build/index.js'],
+        frontendDir,
+        {
+          NODE_ENV: 'production',
+          PORT: String(cfg.webPort),
+          HOST: '127.0.0.1',
+          ORIGIN: cfg.webUrl,
+          MUSICHOARDER_API_URL: cfg.apiUrl,
+          OTEL_EXPORTER_OTLP_ENDPOINT: ''
+        },
+        join(cfg.workDir, 'logs/web.log'),
+        webScope
+      );
   writeFileSync(
     statePath(cfg),
     JSON.stringify({ apiPid: startedApiPid, webPid, cookies: [], units } satisfies StackState)
   );
-  options.onStarted?.([startedApiPid, webPid]);
+  options.onStarted?.([startedApiPid, webPid].filter((pid) => pid != null));
   if (units.length) log(`running in systemd scopes ${units.map((u) => `${u}.scope`).join(', ')}`);
 
   try {
@@ -553,7 +571,12 @@ export async function up(cfg: StackConfig, options: UpOptions): Promise<Target> 
       if (!alive(startedApiPid)) throw new Error('exited');
       return (await fetch(`${cfg.apiUrl}/api/auth/me`)).status === 401;
     });
-    await waitFor('the frontend', async () => (await fetch(`${cfg.webUrl}/api/health`)).ok, 60_000);
+    if (withWeb)
+      await waitFor(
+        'the frontend',
+        async () => (await fetch(`${cfg.webUrl}/api/health`)).ok,
+        60_000
+      );
   } catch (error) {
     const tail = readFileSync(apiLog, 'utf8').split('\n').slice(-25).join('\n');
     throw new Error(`${(error as Error).message}\n--- api.log ---\n${tail}`, { cause: error });
@@ -569,6 +592,99 @@ export async function up(cfg: StackConfig, options: UpOptions): Promise<Target> 
   return target(cfg);
 }
 
+/**
+ * `PERF_PRIORITY=1` puts the stack ahead of everything else on the machine, for steadier numbers on
+ * one shared with other work. Never on a host that serves people: they are what it takes the CPU from.
+ */
+const PRIORITY = process.env.PERF_PRIORITY === '1';
+
+/**
+ * Swaps the running API for the build in `apiDir`, with the thumbnail cache emptied, so every
+ * measured run starts from the same place. The sessions live in the database and stay valid.
+ */
+export async function restartApi(cfg: StackConfig, apiDir: string) {
+  const state = JSON.parse(readFileSync(statePath(cfg), 'utf8')) as StackState;
+  if (PRIORITY) spawnSync('docker', ['update', ...CONTAINER_PRIORITY, cfg.pgContainer]);
+  const old = cfg.rival ? state.rivalPid : state.apiPid;
+  // The API holds the machine's lock; this process does while there is none.
+  joinStack(cfg.lockFile, cfg.workDir, process.pid);
+  if (old && alive(old)) await stopApi(old);
+  // A run that was killed leaves its API behind, and that one would answer in this one's place.
+  if (await fetch(`${cfg.apiUrl}/api/auth/me`).catch(() => null))
+    throw new Error(`Something else already answers on ${cfg.apiUrl}; stop it first.`);
+  rmSync(coversDir(cfg), { recursive: true, force: true });
+  mkdirSync(coversDir(cfg));
+  const [command, ...args] = [...priority(), 'dotnet', join(apiDir, 'MusicHoarder.Api.dll')];
+  const pid = spawnDetached(
+    command!,
+    args,
+    apiDir,
+    { ...apiEnvironment(cfg), ...slowOpens(cfg) },
+    apiLogFile(cfg),
+    null
+  );
+  joinStack(cfg.lockFile, cfg.workDir, pid);
+  writeFileSync(
+    statePath(cfg),
+    JSON.stringify({ ...state, [cfg.rival ? 'rivalPid' : 'apiPid']: pid } satisfies StackState)
+  );
+  await waitFor('the API', async () => {
+    if (!alive(pid)) throw new Error('exited');
+    return (await fetch(`${cfg.apiUrl}/api/auth/me`)).status === 401;
+  });
+  await waitUntilIdle(pid, 'the API');
+  return pid;
+}
+
+/**
+ * On a machine other work shares, the measured API goes ahead of it: a p99 then says how long the
+ * API took and not how long it queued behind somebody's compiler. systemd-run execs in place.
+ */
+const priority = () =>
+  PRIORITY &&
+  Bun.which('systemd-run') &&
+  existsSync(`${process.env.XDG_RUNTIME_DIR}/systemd/private`)
+    ? ['systemd-run', '--user', '--scope', '--quiet', '-p', 'CPUWeight=10000', '--']
+    : [];
+
+/** The same for a container, among the containers. */
+export const CONTAINER_PRIORITY = PRIORITY ? ['--cpu-shares', '262144'] : [];
+
+/** With `slowOpenMs`, the API opens music files as slowly as over a network mount. */
+function slowOpens(cfg: StackConfig): Record<string, string> {
+  if (!cfg.slowOpenMs) return {};
+  const library = join(cfg.workDir, 'slow-open.so');
+  run('gcc', ['-shared', '-fPIC', '-O2', '-o', library, join(import.meta.dir, 'load/slow-open.c')]);
+  return {
+    LD_PRELOAD: library,
+    SLOW_OPEN_UNDER: ['source', 'destination'].map((dir) => join(cfg.workDir, dir, '/')).join(':'),
+    SLOW_OPEN_MS: String(cfg.slowOpenMs)
+  };
+}
+
+async function stopApi(pid: number) {
+  process.kill(-pid, 'SIGTERM');
+  await waitFor('the API to stop', () => !alive(pid), 30_000).catch(() =>
+    process.kill(-pid, 'SIGKILL')
+  );
+}
+
+/** The same stack seen from a second API beside the first: another build on the next port. */
+export const rivalOf = (cfg: StackConfig): StackConfig => ({
+  ...cfg,
+  rival: true,
+  apiPort: cfg.apiPort + 20,
+  apiUrl: `http://127.0.0.1:${cfg.apiPort + 20}`
+});
+
+export async function stopRival(cfg: StackConfig) {
+  const state = JSON.parse(readFileSync(statePath(cfg), 'utf8')) as StackState;
+  if (state.rivalPid && alive(state.rivalPid)) await stopApi(state.rivalPid);
+  writeFileSync(statePath(cfg), JSON.stringify({ ...state, rivalPid: undefined }));
+}
+
+export const publishedApi = join(REPO_ROOT, 'MusicHoarder.Api/bin/perf-publish');
+
 /** The running local stack as a measurement target; throws when it is not up. */
 export function target(cfg: StackConfig): Target {
   if (!existsSync(statePath(cfg)))
@@ -576,7 +692,7 @@ export function target(cfg: StackConfig): Target {
       `No ${cfg.size} stack is running. Start one with: bun perf up --size ${cfg.size}`
     );
   const state = JSON.parse(readFileSync(statePath(cfg), 'utf8')) as StackState;
-  if (!alive(state.apiPid) || !alive(state.webPid) || !state.cookies?.length)
+  if (!alive(state.apiPid) || (state.webPid && !alive(state.webPid)) || !state.cookies?.length)
     throw new Error(
       `The ${cfg.size} stack is not running any more. Start it again with: bun perf up --size ${cfg.size}`
     );
@@ -603,7 +719,8 @@ export async function down(
 ) {
   if (existsSync(statePath(cfg))) {
     const state = JSON.parse(readFileSync(statePath(cfg), 'utf8')) as StackState;
-    for (const pid of [state.apiPid, state.webPid]) {
+    const pids = [state.apiPid, state.webPid, state.rivalPid].filter((pid) => pid != null);
+    for (const pid of pids) {
       if (!alive(pid)) continue;
       // Negative pid: the whole process group, since each was started detached as its own leader.
       try {
@@ -613,7 +730,7 @@ export async function down(
       }
     }
     await sleep(800);
-    for (const pid of [state.apiPid, state.webPid]) {
+    for (const pid of pids) {
       if (alive(pid))
         try {
           process.kill(-pid, 'SIGKILL');

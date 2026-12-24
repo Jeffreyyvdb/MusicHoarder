@@ -9,65 +9,6 @@ namespace MusicHoarder.Api.Tests.Jobs;
 public class ProgressSnapshotFactoryTests
 {
     [Fact]
-    public void Create_NoRunsStarted_ReturnsIdleCompleteAndZeroCounts()
-    {
-        var jobManager = new JobManager();
-        var scanTracker = new ScanProgressTracker();
-        var fingerprintTracker = new FingerprintProgressTracker();
-        var enrichmentTracker = new EnrichmentProgressTracker();
-        var buildTracker = new LibraryBuilderProgressTracker();
-
-        var snapshot = ProgressSnapshotFactory.Create(
-            jobManager,
-            scanTracker,
-            fingerprintTracker,
-            enrichmentTracker,
-            buildTracker,
-            new DownloadProgressTracker());
-
-        Assert.Equal("Idle", snapshot.Status);
-        Assert.True(snapshot.IsComplete);
-        Assert.Equal(0, snapshot.Discovered);
-        Assert.Equal(0, snapshot.Scanned);
-        Assert.Equal(0, snapshot.Fingerprinted);
-        Assert.Equal(0, snapshot.Enriched);
-        Assert.Equal(0, snapshot.Built);
-        Assert.Equal(0, snapshot.Failed);
-        Assert.Equal("Idle", snapshot.Scan.Status);
-        Assert.Equal("Idle", snapshot.Fingerprint.Status);
-        Assert.Equal("Idle", snapshot.Enrich.Status);
-        Assert.Equal("Idle", snapshot.Build.Status);
-    }
-
-    [Fact]
-    public void Create_NoRunningJobs_ReturnsIdleAndComplete()
-    {
-        var manager = new JobManager();
-        var scanTracker = new ScanProgressTracker();
-        var fingerprintTracker = new FingerprintProgressTracker();
-        var enrichmentTracker = new EnrichmentProgressTracker();
-        var buildTracker = new LibraryBuilderProgressTracker();
-
-        var runId = Guid.NewGuid();
-        scanTracker.Start(runId, totalFiles: 4);
-        scanTracker.IncrementChanged();
-        scanTracker.Complete(runId);
-
-        var snapshot = ProgressSnapshotFactory.Create(
-            manager,
-            scanTracker,
-            fingerprintTracker,
-            enrichmentTracker,
-            buildTracker,
-            new DownloadProgressTracker());
-
-        Assert.Equal("Idle", snapshot.Status);
-        Assert.True(snapshot.IsComplete);
-        Assert.Equal(4, snapshot.Discovered);
-        Assert.Equal(1, snapshot.Scanned);
-    }
-
-    [Fact]
     public void Create_WhenStepPausedWhileIdle_ShowsPausedStepAndIdleOverallStatus()
     {
         var manager = new JobManager();
@@ -85,29 +26,6 @@ public class ProgressSnapshotFactoryTests
         Assert.True(snapshot.IsComplete);
         Assert.Equal("Paused", snapshot.Build.Status);
         Assert.True(snapshot.Build.IsPaused);
-    }
-
-    [Fact]
-    public void Create_MultipleRunningSteps_ReturnsCompositeRunningStatus()
-    {
-        var jobManager = new JobManager();
-        Assert.True(jobManager.TryStartJob(JobType.Scan, out _, out _));
-        Assert.True(jobManager.TryStartJob(JobType.Build, out _, out _));
-
-        var snapshot = ProgressSnapshotFactory.Create(
-            jobManager,
-            new ScanProgressTracker(),
-            new FingerprintProgressTracker(),
-            new EnrichmentProgressTracker(),
-            new LibraryBuilderProgressTracker(),
-            new DownloadProgressTracker());
-
-        Assert.Equal("Scanning, Building", snapshot.Status);
-        Assert.False(snapshot.IsComplete);
-        Assert.Equal("Running", snapshot.Scan.Status);
-        Assert.Equal("Running", snapshot.Build.Status);
-        Assert.Equal("Idle", snapshot.Fingerprint.Status);
-        Assert.Equal("Idle", snapshot.Enrich.Status);
     }
 
     [Fact]

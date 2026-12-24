@@ -589,7 +589,7 @@ public static partial class ConsensusEvaluator
             r.SpotifyId,
             VersionQualifier.Detect(r.Title, r.Album));
 
-    private static EnrichmentProviderResult? TryDeserialize(string json)
+    internal static EnrichmentProviderResult? TryDeserialize(string json)
     {
         try
         {

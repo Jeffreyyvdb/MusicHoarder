@@ -127,6 +127,12 @@ container first.
   `:edge` is not pulled again without it.
 - Keep the `traefik.swarm.lbswarm=true` label on both services. Without it, Traefik keeps routing to
   the stopped container for up to 15 seconds, which shows as 502 errors on every deploy.
+- A replaced frontend finishes the songs it is sending, for up to ten minutes (`stop_grace_period`).
+  When the API is replaced, the frontend asks the new one for the rest of the song.
+- The frontend keeps the JavaScript of earlier builds for a week in the `musichoarder-kept-builds`
+  volume, so an app that was open before the deploy can still load its views.
+- The old version keeps running while the new one migrates the database, so a migration must not
+  remove or rename what the old one uses. `MigrationRulesTests` checks this.
 - Use Dokploy v0.30.0 or later. Older versions cannot add their domain labels to labels written as a
   YAML map, and the service silently loses its domain.
 

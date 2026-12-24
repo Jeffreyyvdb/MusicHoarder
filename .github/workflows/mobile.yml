@@ -31,7 +31,84 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  changes:
+    # Maps changed files on pull_request events to affected mobile platforms so Android-only PRs
+    # skip the slow xcode-27 iOS job (and iOS-only PRs skip Android). Pushes to main and
+    # workflow_dispatch runs always execute both platforms.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      ios: ${{ steps.changes.outputs.ios }}
+      android: ${{ steps.changes.outputs.android }}
+    steps:
+      - if: github.event_name != 'push' && github.event_name != 'workflow_dispatch'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Detect affected mobile platforms
+        id: changes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+
+          if [ "$EVENT_NAME" = "push" ] || [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "ios=true" >> "$GITHUB_OUTPUT"
+            echo "android=true" >> "$GITHUB_OUTPUT"
+            echo "Unconditional iOS and Android builds for ${EVENT_NAME} event."
+            exit 0
+          fi
+
+          if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ]; then
+            echo "ios=true" >> "$GITHUB_OUTPUT"
+            echo "android=true" >> "$GITHUB_OUTPUT"
+            echo "Base SHA unavailable for ${EVENT_NAME}; failing open to run both iOS and Android."
+            exit 0
+          fi
+
+          if ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            echo "ios=true" >> "$GITHUB_OUTPUT"
+            echo "android=true" >> "$GITHUB_OUTPUT"
+            echo "Base commit ${BASE_SHA} not found in git history; failing open to run both iOS and Android."
+            exit 0
+          fi
+
+          changed_files="${RUNNER_TEMP}/mobile-changed-files.bin"
+          if ! git -c core.quotepath=false diff --no-renames --name-only -z "${BASE_SHA}...HEAD" > "$changed_files"; then
+            echo "ios=true" >> "$GITHUB_OUTPUT"
+            echo "android=true" >> "$GITHUB_OUTPUT"
+            echo "git diff against ${BASE_SHA} failed; failing open to run both iOS and Android."
+            exit 0
+          fi
+
+          run_ios=false
+          run_android=false
+          while IFS= read -r -d '' file; do
+            [ -n "$file" ] || continue
+            case "$file" in
+              mobile/ios/*|mobile/plugin/ios/*|mobile/plugin/Package.swift|.github/actions/run-ios-plugin-tests/*)
+                run_ios=true
+                ;;
+              mobile/android/*|mobile/plugin/android/*)
+                run_android=true
+                ;;
+              .github/workflows/mobile.yml|.github/actions/setup-bun-cached/*|mobile/*)
+                run_ios=true
+                run_android=true
+                ;;
+            esac
+          done < "$changed_files"
+
+          echo "ios=${run_ios}" >> "$GITHUB_OUTPUT"
+          echo "android=${run_android}" >> "$GITHUB_OUTPUT"
+          echo "Detected mobile platforms: ios=${run_ios}, android=${run_android}"
+
   ios:
+    needs: [changes]
+    if: needs.changes.outputs.ios == 'true'
     # The same Xcode image as ios-testflight.yml, so a PR finds what the new SDK breaks before a
     # release does.
     runs-on: xcode-27
@@ -129,6 +206,8 @@ jobs:
           retention-days: 14
 
   android:
+    needs: [changes]
+    if: needs.changes.outputs.android == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:

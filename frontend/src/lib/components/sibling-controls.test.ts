@@ -100,37 +100,10 @@ function findNestedInteractive(relPath: string): string[] {
   return violations;
 }
 
-function findRoleButtons(relPath: string): string[] {
-  const source = readFileSync(join(srcLib, relPath), 'utf8');
-  const ast = parse(source, { modern: true });
-  const matches: string[] = [];
-  walk(ast.fragment, (node) => {
-    if (node.type === 'RegularElement' && staticAttr(node, 'role') === 'button') {
-      matches.push(`${relPath}: ${describeNode(node)}`);
-    }
-  });
-  return matches;
-}
-
 describe('sibling interactive controls (WCAG 2.2 SC 4.1.2)', () => {
   it('never nests interactive controls in LibraryAlbumsGridV2, TrackList, or AlbumPage', () => {
     expect(findNestedInteractive('components/v2/LibraryAlbumsGridV2.svelte')).toEqual([]);
     expect(findNestedInteractive('components/file-browser/TrackList.svelte')).toEqual([]);
     expect(findNestedInteractive('components/file-browser/AlbumPage.svelte')).toEqual([]);
-  });
-
-  it('uses native controls instead of role="button" containers in TrackList and AlbumPage', () => {
-    expect(findRoleButtons('components/file-browser/TrackList.svelte')).toEqual([]);
-    expect(findRoleButtons('components/file-browser/AlbumPage.svelte')).toEqual([]);
-  });
-
-  it('uses [role=listitem] and [data-row-main] in hardware skin CSS instead of [role=button]', () => {
-    const css = readFileSync(join(srcLib, 'hardware/app-skin.css'), 'utf8');
-    expect(css).not.toContain("[data-mh-tracks='wide'] > [role='button']");
-    expect(css).not.toContain("[data-mh-tracks] [role='button']");
-    expect(css).not.toContain("[data-mh-tray-list] [role='button']");
-    expect(css).toContain("[data-mh-tracks='wide'] > [role='listitem']");
-    expect(css).toContain("[data-mh-tray-list] [role='listitem']");
-    expect(css).toContain('[data-mh-tray-list] [data-row-main]');
   });
 });

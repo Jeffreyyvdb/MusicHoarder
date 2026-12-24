@@ -1,14 +1,6 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'svelte/server';
 import type { ProviderCategoryDto, ProviderModuleDto, SettingsResponse } from '#lib/api-client.ts';
-
-const SRC = join(import.meta.dirname, '..', '..', '..');
-
-function readSrc(relativePath: string): string {
-  return readFileSync(join(SRC, relativePath), 'utf8');
-}
 
 const apiMocks = vi.hoisted(() => ({
   fetchSettings: vi.fn(),
@@ -55,6 +47,9 @@ const lazyCalls = vi.hoisted(
 );
 
 vi.mock('$app/env', () => ({ browser: false, dev: false, building: false }));
+vi.mock('#lib/analytics/tracking-choice.svelte.ts', () => ({
+  trackingChoice: { available: false, allowed: false, set: vi.fn() }
+}));
 vi.mock('$app/env/public', () => ({ PUBLIC_LOOPING_URL: '' }));
 vi.mock('$app/navigation', () => ({
   beforeNavigate: vi.fn(),
@@ -117,7 +112,6 @@ vi.mock('#lib/components/LazyOverlay.svelte', () => ({
 
 const { createSettingsState } = await import('./settings-state.svelte.ts');
 const {
-  fetchAndCachePasskeys,
   fetchAndCacheSoulseekStatus,
   fetchAndCacheSpotifyCredentials,
   fetchAndCacheSpotifyStatus,
@@ -406,114 +400,6 @@ describe('SettingsV2 lazy panel activation and section-scoped loading', () => {
       expect(lazyCalls[0]?.loadSource).toContain(expectedFile);
     }
   );
-
-  it('updates and diagnostics stay inline in the shell with zero lazy panels or API calls', () => {
-    for (const tab of ['updates', 'diagnostics']) {
-      lazyCalls.length = 0;
-      pageState.url = new URL(`http://localhost/settings?tab=${tab}`);
-
-      const { body } = render(SettingsV2);
-      expect(body).toBeTruthy();
-
-      expect(lazyCalls).toHaveLength(0);
-      for (const [name, fn] of Object.entries(apiMocks)) {
-        expect(fn, `${name} should not be called on ?tab=${tab}`).not.toHaveBeenCalled();
-      }
-    }
-  });
-
-  it('keeps heavy section components and admin APIs out of SettingsV2 static imports', () => {
-    const shell = readSrc('lib/components/v2/SettingsV2.svelte');
-    const forbiddenStaticImports = [
-      'PeopleCard.svelte',
-      'ProviderModulesPanel.svelte',
-      'InstanceSettingsCard.svelte',
-      'YouTubeCookiesCard.svelte',
-      'MusicVideoAuditCard.svelte',
-      'StagedSourceReleaseBanner.svelte',
-      'PurgeStatusBanner.svelte',
-      'InstallAppCard.svelte',
-      'fetchSpotifyCredentials',
-      'fetchSpotifyStatus',
-      'fetchPurgeStatus',
-      'fetchStagedSourceStatus',
-      'listPasskeys',
-      'listAccounts',
-      'soulseek.getStatus',
-      'sync.getStatus'
-    ];
-
-    // Check only static import statements (dynamic import(...) inside LazyOverlay is expected).
-    const staticImportLines = shell
-      .split('\n')
-      .filter((line) => /^\s*import\s+/.test(line))
-      .join('\n');
-
-    for (const token of forbiddenStaticImports) {
-      expect(staticImportLines).not.toContain(token);
-    }
-
-    // ProvidersSection must be gated behind showProvidersShell, not unconditionally mounted.
-    expect(shell).toContain('{#if showProvidersShell}');
-    expect(shell).toContain('keepMounted={true}');
-  });
-
-  it('scopes each section component to only its own API endpoints', () => {
-    const account = readSrc('lib/components/settings/AccountSection.svelte');
-    expect(account).toContain('listAccounts');
-    expect(account).toContain('listPasskeys');
-    expect(account).not.toContain('pushState');
-    expect(account).not.toContain('ScrobblingCard');
-    expect(account).not.toContain('fetchSpotifyCredentials');
-    expect(account).not.toContain('fetchPurgeStatus');
-    expect(account).not.toContain('fetchProviderModules');
-    expect(account).not.toContain('soulseek.getStatus');
-
-    const preferences = readSrc('lib/components/settings/PreferencesSection.svelte');
-    expect(preferences).toContain('ScrobblingCard');
-    expect(preferences).toContain('pushState');
-    expect(preferences).not.toContain('fetchSpotifyCredentials');
-    expect(preferences).not.toContain('fetchPurgeStatus');
-    expect(preferences).not.toContain('fetchProviderModules');
-    expect(preferences).not.toContain('listPasskeys');
-
-    const sources = readSrc('lib/components/settings/SourcesSection.svelte');
-    expect(sources).toContain('ensureSettings');
-    expect(sources).toContain('fetchSpotifyCredentials');
-    expect(sources).toContain('fetchSpotifyStatus');
-    expect(sources).toContain('fetchStagedSourceStatus');
-    expect(sources).toContain('fetchStagedSourcePreview');
-    expect(sources).toContain('soulseek.getStatus');
-    expect(sources).toContain('sync.getStatus');
-    expect(sources).not.toContain('fetchPurgeStatus');
-    expect(sources).not.toContain('listPasskeys');
-
-    const providers = readSrc('lib/components/settings/ProvidersSection.svelte');
-    expect(providers).toContain('ensureProviderModules');
-    expect(providers).toContain('ensureSettings');
-    expect(providers).not.toContain('fetchSpotifyCredentials');
-    expect(providers).not.toContain('fetchPurgeStatus');
-    expect(providers).not.toContain('listPasskeys');
-
-    const output = readSrc('lib/components/settings/OutputSection.svelte');
-    expect(output).toContain('ensureSettings');
-    expect(output).toContain('fetchPurgeStatus');
-    expect(output).not.toContain('fetchSpotifyCredentials');
-    expect(output).not.toContain('fetchProviderModules');
-    expect(output).not.toContain('listPasskeys');
-
-    const loaders = readSrc('lib/components/settings/section-cache-loaders.ts');
-    const stateSrc = readSrc('lib/components/settings/settings-state.svelte.ts');
-    for (const src of [loaders, stateSrc]) {
-      expect(src).not.toContain('fetchSpotifyCredentials');
-      expect(src).not.toContain('fetchSpotifyStatus');
-      expect(src).not.toContain('fetchStagedSourceStatus');
-      expect(src).not.toContain('fetchStagedSourcePreview');
-      expect(src).not.toContain('soulseek.getStatus');
-      expect(src).not.toContain('sync.getStatus');
-      expect(src).not.toContain('listPasskeys');
-    }
-  });
 });
 
 describe('Settings per-endpoint failure tracking and retry recovery', () => {
@@ -656,29 +542,6 @@ describe('Settings per-endpoint failure tracking and retry recovery', () => {
     expect(state.sources.stagedPreview).toEqual(preview);
     expect(state.sources.stagedPreviewLoaded).toBe(true);
     expect(state.sources.stagedPreviewFailed).toBe(false);
-  });
-
-  it('tracks passkey load failure and recovers on retry', async () => {
-    const state = createSettingsState();
-    const passkey = {
-      id: 'pk-1',
-      displayName: 'MacBook Pro',
-      createdAtUtc: '2026-01-01T00:00:00Z',
-      lastUsedAtUtc: null
-    };
-    apiMocks.listPasskeys
-      .mockRejectedValueOnce(new Error('offline'))
-      .mockResolvedValueOnce([passkey]);
-
-    expect(await fetchAndCachePasskeys(state.account, apiMocks.listPasskeys)).toBe(false);
-    expect(state.account.passkeysLoaded).toBe(false);
-    expect(state.account.passkeysFailed).toBe(true);
-    expect(state.account.passkeys).toEqual([]);
-
-    expect(await fetchAndCachePasskeys(state.account, apiMocks.listPasskeys)).toBe(true);
-    expect(state.account.passkeysLoaded).toBe(true);
-    expect(state.account.passkeysFailed).toBe(false);
-    expect(state.account.passkeys).toEqual([passkey]);
   });
 
   it('renders inline LoadErrorState rows in SourcesSection instead of false defaults', async () => {

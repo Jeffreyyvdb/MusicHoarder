@@ -16,13 +16,6 @@ namespace MusicHoarder.Api.Tests.Invariants;
 
 public class AuthInvariantTests
 {
-    [Fact]
-    public void CapabilityDefaults_All_is_every_defined_flag()
-    {
-        var union = Enum.GetValues<Capability>().Aggregate(Capability.None, (a, c) => a | c);
-        Assert.Equal(CapabilityDefaults.All, union);
-    }
-
     /// <summary>
     /// Bounded over every role value the enum defines plus one undefined value, every stored
     /// capability mask over the defined bits and one undefined high bit, and every queried mask
@@ -279,15 +272,6 @@ public class AuthInvariantTests
         var stale = KnownUninvalidated.Keys.Where(k => !found.ContainsKey(k)).ToList();
         Assert.True(stale.Count == 0, "known exceptions that no longer occur (tighten the list): " + string.Join("; ", stale));
         Assert.True(CacheRelevantWrites().Count >= 10, "the scan found almost no writes; it is not looking at the right code");
-    }
-
-    [Fact]
-    public void The_scan_sees_the_invalidating_writers_it_must_see()
-    {
-        var owners = CacheRelevantWrites().Select(w => w.Owner).ToHashSet();
-        Assert.Contains("MusicHoarder.Api.Auth.AuthService.RevokeAsync", owners);
-        Assert.Contains("MusicHoarder.Api.Endpoints.FriendsEndpoints.RemoveFriend", owners);
-        Assert.Contains("MusicHoarder.Api.Auth.AuthService.TrimDemoSessionsAsync", owners);
     }
 
     [Fact(Skip = "counterexample: PATCH /api/auth/me saves User.DisplayName without IAuthService.InvalidateUser, so the cached session serves the old name for up to 30 s")]

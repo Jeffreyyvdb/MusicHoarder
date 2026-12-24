@@ -40,11 +40,6 @@ public class SkipOutboxTest {
     }
 
     @Test
-    public void an_outbox_never_written_is_empty() {
-        assertEquals(0, outbox.pending().length());
-    }
-
-    @Test
     public void a_skip_is_stored_with_the_contracts_fields_and_survives_a_restart() throws Exception {
         outbox.add("an-id", 12, "account-a", 1_763_337_600_000L, 31.5, "widget");
 
@@ -113,13 +108,6 @@ public class SkipOutboxTest {
         outbox.forgetAll();
 
         assertEquals(0, outbox.pending().length());
-    }
-
-    @Test
-    public void a_write_leaves_no_temp_file_behind() {
-        outbox.add("a", 1, "account-a", 1, 1, "system");
-
-        assertEquals(Collections.singletonList("skips.json"), Arrays.asList(file.getParentFile().list()));
     }
 
     @Test

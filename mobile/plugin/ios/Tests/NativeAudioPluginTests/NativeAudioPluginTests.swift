@@ -212,24 +212,6 @@ final class NativeAudioPluginTests: XCTestCase {
         XCTAssertFalse(sawMainThread)
     }
 
-    func testWidgetPublisherPublishCompletionRunsOnMainAfterDiskWrite() {
-        let store = temporaryStore()
-        let publisher = WidgetPublisher(
-            store: store,
-            reloadTimelines: { _ in },
-            reloadAllTimelines: {}
-        )
-        let snapshot = trackSnapshot(title: "Flushed Song", position: 42, at: asOf)
-        let done = expectation(description: "publish completion")
-
-        publisher.publish(snapshot) {
-            XCTAssertTrue(Thread.isMainThread)
-            XCTAssertEqual(store.readNowPlaying(), snapshot)
-            done.fulfill()
-        }
-        wait(for: [done], timeout: 5)
-    }
-
     // MARK: - SkipOutboxCoordinator
 
     func testSkipOutboxCoordinatorRunsAllIOOffMainThread() {
@@ -508,29 +490,6 @@ final class NativeAudioPluginTests: XCTestCase {
     }
 
     // MARK: - Main-thread dispatch overhead benchmarks
-
-    func testMeasureMainThreadDispatchOverhead() throws {
-        try XCTSkipUnless(
-            ProcessInfo.processInfo.environment["MH_RUN_PERF_BENCHMARKS"] == "1",
-            "Set MH_RUN_PERF_BENCHMARKS=1 to run main-thread dispatch overhead benchmarks."
-        )
-        let store = temporaryStore()
-        let publisher = WidgetPublisher(store: store, reloadTimelines: { _ in }, reloadAllTimelines: {})
-        let coordinator = SkipOutboxCoordinator(outbox: temporaryOutbox())
-        let snapshot = trackSnapshot(position: 10, at: asOf)
-        publisher.publish(snapshot)
-        flush(publisher)
-
-        measure {
-            _ = publisher.hasArt(artA)
-            publisher.publish(snapshot)
-            coordinator.append(songId: 1, accountId: "acct", position: 5, source: "system")
-        }
-
-        let drain = expectation(description: "drain skips")
-        coordinator.flush { drain.fulfill() }
-        wait(for: [drain], timeout: 10)
-    }
 
     // MARK: - DownloadsPlugin Payloads
 

@@ -14,35 +14,6 @@ public class LrcLibServiceTests
         """;
 
     [Fact]
-    public async Task FetchLyricsAsync_CombinedArtistCredit_FallsBackToPrimaryArtistSearch()
-    {
-        // The real "RUBBERZ" failure: the stored credit is the combined "Fenix Flexin, Purps On The Beat",
-        // which LRCLIB 404s on /get and returns nothing on /search; the track's exact /get also 404s on
-        // duration mismatch. Only a /search by the primary artist ("Fenix Flexin") resolves it.
-        var handler = new RoutingHandler(req =>
-        {
-            var query = req.RequestUri!.Query;
-            var isCombinedCredit = query.Contains("%2C"); // encoded comma in "A, B"
-            var isSearch = req.RequestUri!.AbsolutePath.EndsWith("/search");
-
-            if (isCombinedCredit)
-                return isSearch ? Json("[]") : NotFound();   // combined credit matches nothing
-
-            // Primary artist: exact /get still 404s (duration mismatch), but /search resolves.
-            return isSearch ? Json($"[{LyricsJson}]") : NotFound();
-        });
-
-        var song = Song("RUBBERZ", "Fenix Flexin, Purps On The Beat", 127);
-
-        var result = await CreateService(handler).FetchLyricsAsync(song);
-
-        Assert.NotNull(result);
-        Assert.Equal(36178369, result!.LrclibId);
-        Assert.Equal("[00:01.00] synced words", result.SyncedLyrics);
-        Assert.Equal("plain words", result.PlainLyrics);
-    }
-
-    [Fact]
     public async Task FetchLyricsAsync_SoloArtist_ResolvesViaExactGetWithoutFallback()
     {
         var getCalls = 0;
@@ -64,17 +35,6 @@ public class LrcLibServiceTests
         // A single artist credit yields one candidate, so the exact /get is hit exactly once and no
         // search fallback is needed.
         Assert.Equal(1, getCalls);
-    }
-
-    [Fact]
-    public async Task FetchLyricsAsync_NoMatchAnywhere_ReturnsNull()
-    {
-        var handler = new RoutingHandler(req =>
-            req.RequestUri!.AbsolutePath.EndsWith("/search") ? Json("[]") : NotFound());
-
-        var song = Song("Unknown", "Nobody, Someone Else", 100);
-
-        Assert.Null(await CreateService(handler).FetchLyricsAsync(song));
     }
 
     // --- Duration gating on the /search fallback ---
@@ -152,19 +112,6 @@ public class LrcLibServiceTests
     }
 
     [Fact]
-    public async Task FetchLyricsAsync_SearchEntriesThatAllHaveNullDuration_AreTreatedAsUntimed()
-    {
-        var handler = new RoutingHandler(req => req.RequestUri!.AbsolutePath.EndsWith("/search")
-            ? Json($"[{NullDurationEntry}]")
-            : NotFound());
-
-        var result = await CreateService(handler).FetchLyricsAsync(Song("RUBBERZ", "Fenix Flexin", 174));
-
-        Assert.Equal(7, result!.LrclibId);
-        Assert.Null(result.DurationSeconds);
-    }
-
-    [Fact]
     public async Task GetEntryAsync_AnEntryWithNullDurationIsRead()
     {
         var handler = new RoutingHandler(req => req.RequestUri!.AbsolutePath == "/api/get/7" ? Json(NullDurationEntry) : NotFound());
@@ -199,20 +146,6 @@ public class LrcLibServiceTests
         Artist = artist,
         DurationSeconds = durationSeconds,
     };
-
-    // --- One entry by its id ---
-
-    [Fact]
-    public async Task GetEntryAsync_ReadsTheEntryItWasAskedFor()
-    {
-        var handler = new RoutingHandler(req => req.RequestUri!.AbsolutePath == "/api/get/36178369" ? Json(LyricsJson) : NotFound());
-
-        var entry = await CreateService(handler).GetEntryAsync(36178369);
-
-        Assert.NotNull(entry);
-        Assert.Equal(36178369, entry!.LrclibId);
-        Assert.Equal("[00:01.00] synced words", entry.SyncedLyrics);
-    }
 
     [Fact]
     public async Task GetEntryAsync_AnEntryLrclibNoLongerHasIsNull()

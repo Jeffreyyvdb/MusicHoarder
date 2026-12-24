@@ -197,7 +197,7 @@
         Settings → People
       </a>.
     {/snippet}
-    <GroupedList.Section header="People" footer={peopleFooter}>
+    <GroupedList.Section class="rr-block" header="People" footer={peopleFooter}>
       {#each friends as friend (friend.id)}
         {@const covered = hasLibraryGrant(friend)}
         {@const viaArtist = !covered && Boolean(artistGrantOf(friend))}

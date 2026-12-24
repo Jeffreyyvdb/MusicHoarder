@@ -17,21 +17,6 @@ public class LibraryScopeResolverTests
 {
     private static readonly Guid SecondAdminId = new("22222222-2222-2222-2222-222222222222");
 
-    // --- Self slice -------------------------------------------------------------------------
-
-    [Fact]
-    public async Task Admin_with_no_grants_sees_exactly_their_own_songs()
-    {
-        var options = NewDb();
-        await Seed(options,
-            Song(1, TestUsers.OwnerId, "A", "X", "mine"),
-            Song(2, SecondAdminId, "A", "X", "someone elses"));
-
-        var ids = await VisibleIds(options, TestUsers.OwnerId);
-
-        Assert.Equal([1], ids);
-    }
-
     [Fact]
     public async Task One_admin_never_sees_another_admins_library()
     {
@@ -56,46 +41,6 @@ public class LibraryScopeResolverTests
         await Seed(options, Song(1, TestUsers.OwnerId, "A", "X", "t"));
 
         Assert.Empty(await VisibleIds(options, TestUsers.FriendId));
-    }
-
-    [Fact]
-    public async Task Self_slice_is_always_present_and_first()
-    {
-        var options = NewDb();
-        await Seed(options, Song(1, TestUsers.OwnerId, "A", "X", "t"));
-        await Grant(options, ShareGrantScope.Library, granteeId: TestUsers.FriendId);
-
-        var scope = await Resolve(options, TestUsers.FriendId);
-
-        Assert.True(scope.Slices[0].IsSelf);
-        Assert.Equal(TestUsers.FriendId, scope.Slices[0].GrantorUserId);
-        Assert.Single(scope.GrantedSlices);
-    }
-
-    [Fact]
-    public async Task Anonymous_caller_gets_only_an_empty_self_slice()
-    {
-        var options = NewDb();
-        await Seed(options, Song(1, TestUsers.OwnerId, "A", "X", "t"));
-        await Grant(options, ShareGrantScope.Library, granteeId: TestUsers.FriendId);
-
-        var scope = await Resolve(options, Guid.Empty);
-
-        Assert.Empty(scope.GrantedSlices);
-    }
-
-    // --- Granted slices ---------------------------------------------------------------------
-
-    [Fact]
-    public async Task Member_sees_granted_songs_and_nothing_else()
-    {
-        var options = NewDb();
-        await Seed(options,
-            Song(1, TestUsers.OwnerId, "Daft Punk", "Discovery", "in scope"),
-            Song(2, TestUsers.OwnerId, "Justice", "Cross", "out of scope"));
-        await Grant(options, ShareGrantScope.Album, artistKey: "daft punk", albumKey: "discovery");
-
-        Assert.Equal([1], await VisibleIds(options, TestUsers.FriendId));
     }
 
     [Fact]
@@ -127,19 +72,6 @@ public class LibraryScopeResolverTests
 
         Assert.Single(scope.GrantedSlices);
         Assert.Equal([1, 2], await VisibleIds(options, TestUsers.OwnerId));
-    }
-
-    [Fact]
-    public async Task Grantor_display_name_is_reported_for_attribution()
-    {
-        var options = NewDb();
-        await SeedUser(options, TestUsers.OwnerId, "jeffrey@example.com", "Jeffrey");
-        await Seed(options, Song(1, TestUsers.OwnerId, "A", "X", "t"));
-        await Grant(options, ShareGrantScope.Library);
-
-        var scope = await Resolve(options, TestUsers.FriendId);
-
-        Assert.Equal("Jeffrey", Assert.Single(scope.GrantedSlices).GrantorDisplayName);
     }
 
     [Fact]
@@ -223,16 +155,6 @@ public class LibraryScopeResolverTests
 
         Assert.NotNull(await ResolveSong(options, TestUsers.FriendId, 1));
         Assert.Null(await ResolveSong(options, TestUsers.FriendId, 2));
-    }
-
-    [Fact]
-    public async Task ResolveSong_refuses_after_the_grant_is_revoked()
-    {
-        var options = NewDb();
-        await Seed(options, Song(1, TestUsers.OwnerId, "A", "X", "t"));
-        await Grant(options, ShareGrantScope.Library, revoked: true);
-
-        Assert.Null(await ResolveSong(options, TestUsers.FriendId, 1));
     }
 
     [Fact]

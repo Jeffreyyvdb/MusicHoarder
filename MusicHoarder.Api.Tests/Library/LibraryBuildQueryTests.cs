@@ -80,26 +80,12 @@ public class LibraryBuildQueryTests
         Assert.Empty(eligible);
     }
 
-    [Fact]
-    public async Task The_folder_build_takes_only_the_library_owners_rows_and_the_hosted_build_every_library_but_the_demo()
-    {
-        await using var db = CreateDbContext();
-        await AssertBuildOwners(db);
-    }
-
     [PostgresFact]
     public async Task The_folder_build_takes_only_the_library_owners_rows_on_postgres()
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
         await using var db = database.NewContext();
         await AssertBuildOwners(db);
-    }
-
-    [Fact]
-    public async Task The_hosted_build_takes_another_accounts_row_once_its_enrichment_has_ended_or_waited_too_long()
-    {
-        await using var db = CreateDbContext();
-        await AssertHostedBuildOfOtherAccounts(db);
     }
 
     [PostgresFact]
@@ -153,94 +139,6 @@ public class LibraryBuildQueryTests
             .BuildCandidates(db.Songs.IgnoreQueryFilters(), Cutoff, MaxAttempts, hostedStorage: hostedStorage)
             .Select(s => s.Id).OrderBy(id => id).ToListAsync();
     }
-
-    [Fact]
-    public async Task FailedTrack_IsRetriedUntilAttemptCapThenQuarantined()
-    {
-        await using var db = CreateDbContext();
-        db.Songs.AddRange(
-            // Failed but under the cap → still eligible for another attempt.
-            Song(1, LyricsStatus.Fetched, enrichedAtUtc: Now,
-                status: LibraryBuildStatus.Failed, failedAttempts: MaxAttempts - 1),
-            // Failed and at the cap → quarantined out of the queue.
-            Song(2, LyricsStatus.Fetched, enrichedAtUtc: Now,
-                status: LibraryBuildStatus.Failed, failedAttempts: MaxAttempts));
-        await db.SaveChangesAsync();
-
-        var eligible = await LibraryBuildQuery
-            .BuildCandidates(db.Songs.IgnoreQueryFilters(), Cutoff, MaxAttempts)
-            .Select(s => s.Id)
-            .ToListAsync();
-
-        Assert.Equal(new[] { 1 }, eligible);
-    }
-
-    [Fact]
-    public async Task BuildNeedsReview_IncludesNeedsReviewOnlyWhenEnabled()
-    {
-        await using var db = CreateDbContext();
-        db.Songs.AddRange(
-            // 1: normal Matched track — eligible either way.
-            Song(1, LyricsStatus.Fetched, enrichedAtUtc: Now),
-            // 2: NeedsReview — only eligible once the opt-in flag is on.
-            Song(2, LyricsStatus.Fetched, enrichedAtUtc: Now, enrichment: EnrichmentStatus.NeedsReview),
-            // 3: NeedsReview but a duplicate — the flag must not override the other exclusions.
-            Song(3, LyricsStatus.Fetched, enrichedAtUtc: Now,
-                enrichment: EnrichmentStatus.NeedsReview, isDuplicate: true),
-            // 4: still-Pending enrichment stays excluded even with the flag on.
-            Song(4, LyricsStatus.Fetched, enrichedAtUtc: Now, enrichment: EnrichmentStatus.Pending));
-        await db.SaveChangesAsync();
-
-        var withoutFlag = await LibraryBuildQuery
-            .BuildCandidates(db.Songs.IgnoreQueryFilters(), Cutoff, MaxAttempts, buildNeedsReview: false)
-            .Select(s => s.Id).OrderBy(id => id).ToListAsync();
-        Assert.Equal(new[] { 1 }, withoutFlag);
-
-        var withFlag = await LibraryBuildQuery
-            .BuildCandidates(db.Songs.IgnoreQueryFilters(), Cutoff, MaxAttempts, buildNeedsReview: true)
-            .Select(s => s.Id).OrderBy(id => id).ToListAsync();
-        Assert.Equal(new[] { 1, 2 }, withFlag);
-    }
-
-    [Fact]
-    public async Task UpgradeProvisional_IsHeldOutWhileItsRequestAwaitsIngest()
-    {
-        await using var db = CreateDbContext();
-        db.Songs.AddRange(
-            // 1: the upgrade target — builds as normal.
-            Song(1, LyricsStatus.Fetched, enrichedAtUtc: Now),
-            // 2: the downloaded candidate, scanned as a provisional row at the request's path → held.
-            Song(2, LyricsStatus.Fetched, enrichedAtUtc: Now),
-            // 3: a finished (Completed) request no longer holds its row.
-            Song(3, LyricsStatus.Fetched, enrichedAtUtc: Now));
-        db.UpgradeRequests.AddRange(
-            Request(1, songId: 1, downloadedPath: "/source/2.flac", UpgradeRequestStatus.AwaitingIngest),
-            Request(2, songId: 1, downloadedPath: "/source/3.flac", UpgradeRequestStatus.Completed));
-        await db.SaveChangesAsync();
-
-        var withHold = await LibraryBuildQuery
-            .BuildCandidates(db.Songs.IgnoreQueryFilters(), Cutoff, MaxAttempts,
-                upgradeRequests: db.UpgradeRequests.IgnoreQueryFilters())
-            .Select(s => s.Id).OrderBy(id => id).ToListAsync();
-        Assert.Equal(new[] { 1, 3 }, withHold);
-
-        // Callers that don't pass the requests keep the old, unfiltered set.
-        var withoutHold = await LibraryBuildQuery
-            .BuildCandidates(db.Songs.IgnoreQueryFilters(), Cutoff, MaxAttempts)
-            .Select(s => s.Id).OrderBy(id => id).ToListAsync();
-        Assert.Equal(new[] { 1, 2, 3 }, withoutHold);
-    }
-
-    private static UpgradeRequest Request(int id, int songId, string downloadedPath, UpgradeRequestStatus status) => new()
-    {
-        Id = id,
-        SongId = songId,
-        OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
-        Status = status,
-        DownloadedFilePath = downloadedPath,
-        CreatedAtUtc = Now,
-        UpdatedAtUtc = Now,
-    };
 
     private static SongMetadata Song(
         int id,

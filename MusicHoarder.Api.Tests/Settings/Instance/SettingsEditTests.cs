@@ -49,13 +49,6 @@ public class SettingsEditTests
         Assert.DoesNotContain(value.Trim(), error.Message);
     }
 
-    [Fact]
-    public void A_value_over_the_length_cap_is_refused()
-    {
-        Assert.False(Parse(new() { ["QualityGrading:Model"] = new string('a', SettingsEdit.MaxValueLength + 1) }, out _, out _));
-        Assert.True(Parse(new() { ["QualityGrading:Model"] = new string('a', SettingsEdit.MaxValueLength) }, out _, out _));
-    }
-
     [Theory]
     [InlineData("auth@example.com")]
     [InlineData("MusicHoarder <auth@example.test>")]

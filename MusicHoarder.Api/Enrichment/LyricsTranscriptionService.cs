@@ -9,6 +9,7 @@ using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Providers;
+using MusicHoarder.Api.Quality;
 using MusicHoarder.Api.RateLimiting;
 
 namespace MusicHoarder.Api.Enrichment;
@@ -160,7 +161,7 @@ public sealed class LyricsTranscriptionService(
             var heard = referenceText is null && gemini is not null ? await gemini.TryTranscribeAsync(tempMp3, ct) : null;
             heard ??= ToTranscript(await UploadWithRetryAsync(tempMp3, opts, referenceText, beforeRetry, ct), opts.Model);
             var words = WithoutBlanks(heard.Words);
-            var transcriptText = NullIfBlank(heard.Text);
+            var transcriptText = heard.Text.TrimToNull();
 
             var refLines = LrcBuilder.SplitReferenceLines(referenceText);
             List<(double Start, string Text)>? lines = null;
@@ -213,7 +214,7 @@ public sealed class LyricsTranscriptionService(
                 LrcBuilder.SpreadRepeatedConsecutiveLines(lines);
 
             var synced = lines is { Count: > 0 } ? LrcBuilder.Format(lines) : null;
-            var plain = NullIfBlank(referenceText) ?? transcriptText;
+            var plain = referenceText.TrimToNull() ?? transcriptText;
             var lineTiming = TimeOfficialLines(song, words);
             return new TranscriptionResult(synced, plain, heard.Model, alignedToReference, referenceLrclibId, lineTiming);
         }
@@ -303,7 +304,7 @@ public sealed class LyricsTranscriptionService(
         try
         {
             var result = await lrcLib.FetchLyricsAsync(song, ct);
-            var text = NullIfBlank(result?.PlainLyrics);
+            var text = result?.PlainLyrics.TrimToNull();
             return (text, text is null ? null : result?.LrclibId);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -316,8 +317,6 @@ public sealed class LyricsTranscriptionService(
             return (null, null);
         }
     }
-
-    private static string? NullIfBlank(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 
     /// <summary>
     /// Down-mixes to mono 16 kHz mp3 via ffmpeg — Whisper resamples to 16 kHz mono internally anyway,
@@ -506,7 +505,7 @@ public sealed class LyricsTranscriptionService(
                     }
                 }
 
-                if (attempt < maxAttempts - 1 && IsRetryableStatus(resp.StatusCode))
+                if (attempt < maxAttempts - 1 && RetryingJsonPost.IsRetryableStatus(resp.StatusCode))
                 {
                     lastAttemptCounted = resp.StatusCode != HttpStatusCode.TooManyRequests;
                     await Task.Delay(ComputeBackoff(attempt), ct);
@@ -545,13 +544,6 @@ public sealed class LyricsTranscriptionService(
             }
         }
     }
-
-    internal static bool IsRetryableStatus(HttpStatusCode status) => (int)status switch
-    {
-        429 => true,
-        >= 500 and <= 599 => true,
-        _ => false,
-    };
 
     /// <summary>
     /// Exponential backoff with jitter — and a floor. Full jitter (<c>rand * base</c>) can return almost

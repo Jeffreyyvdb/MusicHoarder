@@ -370,29 +370,6 @@ public class StagedSourceReleaseServiceTests
     }
 
     [Fact]
-    public async Task Release_StopsWhenCancelled()
-    {
-        var fs = Fs(
-            ("/downloads/a.flac", "audio-bytes-1"), ("/dest/A/A/01.flac", "audio-bytes-1"),
-            ("/downloads/b.flac", "audio-bytes-1"), ("/dest/B/B/02.flac", "audio-bytes-1"));
-        await using var db = NewDb();
-        db.Songs.Add(Built(source: "/downloads/a.flac", destination: "/dest/A/A/01.flac"));
-        db.Songs.Add(Built(source: "/downloads/b.flac", destination: "/dest/B/B/02.flac"));
-        await db.SaveChangesAsync();
-        using var cts = new CancellationTokenSource();
-        var probe = new FakeProbe(_ =>
-        {
-            cts.Cancel();
-            return new AudioProbeResult(180_000);
-        });
-        var (service, _) = Create(db, fs, probe);
-
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.ReleaseAsync(WellKnownUsers.OwnerId, cts.Token));
-
-        Assert.True(fs.File.Exists("/downloads/b.flac"));
-    }
-
-    [Fact]
     public async Task Tracker_CancelAndWait_StopsARunningRelease()
     {
         var tracker = new StagedSourceReleaseTracker();

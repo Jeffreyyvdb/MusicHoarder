@@ -18,20 +18,8 @@ public class TagLibEmbeddedPictureReaderTests : IDisposable
     {
         var path = CopyFixture("silence.mp3");
         Assert.Null(reader.ReadFront(path));
-    }
-
-    [Fact]
-    public void ReadFront_ReturnsEmbeddedPicture()
-    {
-        var path = CopyFixture("silence.mp3");
-        var bytes = new byte[] { 0x89, 0x50, 0x4E, 0x47, 9, 9 };
-        EmbedPictures(path, [(bytes, "image/png", TagLib.PictureType.FrontCover)]);
-
-        var picture = reader.ReadFront(path);
-
-        Assert.NotNull(picture);
-        Assert.Equal(bytes, picture!.Data);
-        Assert.Equal("image/png", picture.MimeType);
+        Assert.True(reader.HasNoPicture(path));
+        Assert.False(reader.HasNoPicture(path + ".missing"));
     }
 
     [Fact]

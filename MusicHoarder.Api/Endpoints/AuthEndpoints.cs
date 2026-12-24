@@ -223,7 +223,7 @@ public static class AuthEndpoints
                 CancellationToken ct) =>
             {
                 if (accessor.User is null)
-                    return Results.Json(new { error = "unauthenticated" }, statusCode: 401);
+                    return EndpointResults.Unauthenticated();
 
                 var accounts = await accountSwitch.ListAccountsAsync(ctx, ct);
                 return Results.Ok(new { accounts });
@@ -242,7 +242,7 @@ public static class AuthEndpoints
                 CancellationToken ct) =>
             {
                 if (accessor.User is null)
-                    return Results.Json(new { error = "unauthenticated" }, statusCode: 401);
+                    return EndpointResults.Unauthenticated();
 
                 var switched = await accountSwitch.SwitchAsync(ctx, body.UserId, ct);
                 if (switched is null)
@@ -259,7 +259,7 @@ public static class AuthEndpoints
     {
         var user = accessor.User;
         if (user is null)
-            return Results.Json(new { error = "unauthenticated" }, statusCode: 401);
+            return EndpointResults.Unauthenticated();
         return Results.Ok(new
         {
             id = user.Id,
@@ -283,7 +283,7 @@ public static class AuthEndpoints
     {
         var current = accessor.User;
         if (current is null)
-            return Results.Json(new { error = "unauthenticated" }, statusCode: 401);
+            return EndpointResults.Unauthenticated();
         if (current.IsDemo)
             return Results.Json(new { error = "demo_read_only" }, statusCode: 403);
 
@@ -333,7 +333,7 @@ public static class AuthEndpoints
     {
         var current = accessor.User;
         if (current is null)
-            return Results.Json(new { error = "unauthenticated" }, statusCode: 401);
+            return EndpointResults.Unauthenticated();
         if (current.IsDemo)
             return Results.Json(new { error = "demo_read_only" }, statusCode: 403);
 
@@ -360,7 +360,7 @@ public static class AuthEndpoints
     {
         var current = accessor.User;
         if (current is null)
-            return Results.Json(new { error = "unauthenticated" }, statusCode: 401);
+            return EndpointResults.Unauthenticated();
 
         // Empty folds to null — the UI falls back to the email in that case.
         var displayName = body.DisplayName?.Trim();

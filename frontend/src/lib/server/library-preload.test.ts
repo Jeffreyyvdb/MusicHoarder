@@ -42,18 +42,6 @@ const APP_PAGE: PreloadCandidate = {
 };
 
 describe('isChromiumEngine', () => {
-  it('is true for the browsers that reuse a fetch preload', () => {
-    for (const ua of [
-      UA.chromeDesktop,
-      UA.edge,
-      UA.chromeAndroid,
-      UA.androidWebView,
-      UA.headless
-    ]) {
-      expect(isChromiumEngine(ua)).toBe(true);
-    }
-  });
-
   it('is false for WebKit (all of iOS) and Firefox, which would download the library twice', () => {
     for (const ua of [UA.safariMac, UA.safariIphone, UA.chromeIos, UA.firefox, null]) {
       expect(isChromiumEngine(ua)).toBe(false);

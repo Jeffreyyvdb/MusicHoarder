@@ -50,10 +50,23 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      # Auto-merge is limited to safe `bun` patch + post-1.0 minor updates in
-      # `/frontend` targeting `main`. Major updates, pre-1.0 (0.x) minor bumps
-      # (single or grouped), Conventional Commit breaking-change markers, drafts,
-      # and all other ecosystems/directories are blocked for manual review.
+      # Auto-merge is limited to safe patch + post-1.0 minor updates targeting
+      # `main` across the 8 `.github/dependabot.yml` entries covered by `ci-gate`:
+      #   - `bun` in `/frontend` and `/perf`
+      #   - `pip` in `/sidecars/spotiflac` and `/`
+      #   - `nuget` in `/`
+      #   - `docker` in `/`, `/frontend`, and `/sidecars/spotiflac`
+      # Major updates, pre-1.0 (0.x) minor bumps (single or grouped),
+      # Conventional Commit breaking-change markers, drafts, and excluded
+      # ecosystems/directories (`github-actions`, `pip` in `/invariants`, `bun`
+      # in `/mobile`, `gradle` in `/mobile/android` and `/mobile/plugin/android`)
+      # are blocked for manual review.
+      #
+      # Before waiting/merging an eligible PR, a read-only preflight check
+      # queries live ruleset 16612368 with `GITHUB_TOKEN` to confirm `ci-gate` is
+      # actively enforced on `main`. If ruleset 16612368 has drifted or cannot be
+      # read, auto-merge is skipped with a warning pointing to
+      # `scripts/sync-main-ruleset.sh --apply`.
       - name: Evaluate auto-merge eligibility
         id: policy
         env:
@@ -88,6 +101,44 @@ jobs:
             echo "::notice::Auto-merge blocked (${category}): ${reason}"
           fi
 
+      - name: Check main ruleset requires ci-gate
+        id: ruleset-preflight
+        if: steps.policy.outputs.eligible == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          RULESET_ID: '16612368'
+        run: |
+          set -euo pipefail
+          ruleset_json=""
+          if ! ruleset_json="$(
+            gh api \
+              -H "Accept: application/vnd.github+json" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              "repos/${REPO}/rulesets/${RULESET_ID}"
+          )"; then
+            echo "ci_gate_required=false" >>"$GITHUB_OUTPUT"
+            echo "::warning::Unable to query live ruleset ${RULESET_ID} on ${REPO}; skipping auto-merge because ci-gate enforcement on main could not be confirmed. Reconcile from an authorized maintainer session with: bash scripts/sync-main-ruleset.sh --apply"
+            exit 0
+          fi
+
+          if jq -e '
+            .enforcement == "active"
+            and .target == "branch"
+            and ((.conditions.ref_name.include // []) | any(. == "~DEFAULT_BRANCH" or . == "refs/heads/main"))
+            and (((.conditions.ref_name.exclude // []) | any(. == "~DEFAULT_BRANCH" or . == "refs/heads/main")) | not)
+            and ((.rules // []) | any(
+              .type == "required_status_checks"
+              and ((.parameters.required_status_checks // []) | any(.context == "ci-gate"))
+            ))
+          ' >/dev/null 2>&1 <<<"${ruleset_json}"; then
+            echo "ci_gate_required=true" >>"$GITHUB_OUTPUT"
+            echo "Confirmed live ruleset ${RULESET_ID} enforces required check 'ci-gate' on main."
+          else
+            echo "ci_gate_required=false" >>"$GITHUB_OUTPUT"
+            echo "::warning::Live ruleset ${RULESET_ID} does not enforce required check 'ci-gate' on main; skipping auto-merge to prevent premature merges. Reconcile from an authorized maintainer session with: bash scripts/sync-main-ruleset.sh --apply"
+          fi
+
       # Merging with `GITHUB_TOKEN` suppresses `push` events on `main` (skipping
       # post-merge CI, CodeQL, cache refreshes, and Dokploy deploys). Require a
       # short-lived GitHub App installation token from Dependabot secrets
@@ -100,7 +151,10 @@ jobs:
       #   - Pull requests: Read and write
       - name: Check GitHub App credentials
         id: app-creds
-        if: steps.policy.outputs.eligible == 'true' || steps.policy.outputs.category == 'breaking'
+        if: >-
+          (steps.policy.outputs.eligible == 'true' &&
+          steps.ruleset-preflight.outputs.ci_gate_required == 'true') ||
+          steps.policy.outputs.category == 'breaking'
         env:
           AUTO_MERGE_APP_ID: ${{ secrets.AUTO_MERGE_APP_ID }}
           AUTO_MERGE_APP_PRIVATE_KEY: ${{ secrets.AUTO_MERGE_APP_PRIVATE_KEY }}
@@ -172,7 +226,10 @@ jobs:
       # ruleset 16612368 only requires `dotnet` and `frontend` instead of
       # `ci-gate`).
       - name: Wait for all required CI checks
-        if: steps.policy.outputs.eligible == 'true' && steps.app-token.outputs.token != ''
+        if: >-
+          steps.policy.outputs.eligible == 'true' &&
+          steps.ruleset-preflight.outputs.ci_gate_required == 'true' &&
+          steps.app-token.outputs.token != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -187,7 +244,10 @@ jobs:
             --interval-seconds 30
 
       - name: Merge verified Dependabot PR
-        if: steps.policy.outputs.eligible == 'true' && steps.app-token.outputs.token != ''
+        if: >-
+          steps.policy.outputs.eligible == 'true' &&
+          steps.ruleset-preflight.outputs.ci_gate_required == 'true' &&
+          steps.app-token.outputs.token != ''
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}

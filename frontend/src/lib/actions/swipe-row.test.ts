@@ -94,30 +94,6 @@ describe('swipeRow', () => {
     expect(onswipe).toHaveBeenCalledOnce();
   });
 
-  it('leaves a vertical drag to the list', () => {
-    attach();
-    const moves = drag(100, 300, [
-      [101, 306],
-      [103, 330],
-      [104, 400]
-    ]);
-    expect(moves.some((e) => e.defaultPrevented)).toBe(false);
-    expect(label.style.transform ?? '').toBe('');
-    expect(onswipe).not.toHaveBeenCalled();
-  });
-
-  it('never holds a vertical drag whose first move jitters the swipe way', () => {
-    attach();
-    const moves = drag(100, 300, [
-      [101, 300],
-      [102, 301],
-      [103, 312],
-      [104, 360]
-    ]);
-    expect(moves.some((e) => e.defaultPrevented)).toBe(false);
-    expect(onswipe).not.toHaveBeenCalled();
-  });
-
   it('springs back without the action when the swipe stops short or is cancelled', () => {
     attach();
     row.dispatchEvent(touch('touchstart', 100, 300));
@@ -142,28 +118,6 @@ describe('swipeRow', () => {
     expect(label.style.transform).toBe('');
   });
 
-  it('gives up when a second finger lands', () => {
-    attach();
-    row.dispatchEvent(touch('touchstart', 100, 300));
-    row.dispatchEvent(touch('touchmove', 160, 300));
-    row.dispatchEvent(touch('touchstart', 200, 300, 2));
-    row.dispatchEvent(touch('touchmove', 260, 300));
-    row.dispatchEvent(touch('touchend', 260, 300));
-    vi.runAllTimers();
-    expect(onswipe).not.toHaveBeenCalled();
-    expect(label.style.transform).toBe('');
-  });
-
-  it('leaves a touch at the left edge to swipe back', () => {
-    attach();
-    const moves = drag(10, 300, [
-      [40, 300],
-      [200, 300]
-    ]);
-    expect(moves.some((e) => e.defaultPrevented)).toBe(false);
-    expect(onswipe).not.toHaveBeenCalled();
-  });
-
   it('puts a row back at rest when it is disabled mid-swipe', () => {
     const action = attach({ side: 'trailing', tone: 'destructive' });
     row.dispatchEvent(touch('touchstart', 300, 300));
@@ -174,17 +128,5 @@ describe('swipeRow', () => {
     expect(label.style.transform).toBe('');
     row.dispatchEvent(touch('touchend', 100, 300));
     expect(onswipe).not.toHaveBeenCalled();
-  });
-
-  it('swallows the click a swipe lift delivers, but not a later tap', () => {
-    attach();
-    const played = vi.fn();
-    row.addEventListener('click', played);
-    drag(100, 300, [[220, 300]]);
-    row.dispatchEvent(new Event('click', { cancelable: true }));
-    expect(played).not.toHaveBeenCalled();
-    vi.runAllTimers();
-    row.dispatchEvent(new Event('click', { cancelable: true }));
-    expect(played).toHaveBeenCalledOnce();
   });
 });

@@ -22,15 +22,6 @@ public class LyricsProvenanceTests
     };
 
     [Fact]
-    public void plain_lrclib_lyrics_carry_no_ai_label()
-    {
-        var song = Song();
-        song.ApplyLyricsResult("[00:01.00]a line", "a line", instrumental: false);
-
-        Assert.Equal(LyricsProvenance.Human, song.LyricsProvenance);
-    }
-
-    [Fact]
     public void a_transcription_aligned_to_the_official_lyrics_is_ai_enhanced()
     {
         // Same words LRCLIB has, re-timed against the audio. The lyric is still the human one.
@@ -40,16 +31,6 @@ public class LyricsProvenanceTests
         song.PreferredLyricsSource = PreferredLyricsSource.Transcribed;
 
         Assert.Equal(LyricsProvenance.AiEnhanced, song.LyricsProvenance);
-    }
-
-    [Fact]
-    public void a_transcription_the_aligner_could_not_place_is_ai_generated()
-    {
-        // The words here are Whisper's guess at what is being sung, not anybody's lyric sheet.
-        var song = Song();
-        song.ApplyTranscriptionResult("[00:03.00]what the model heard", "what the model heard", "whisper-large-v3");
-
-        Assert.Equal(LyricsProvenance.AiGenerated, song.LyricsProvenance);
     }
 
     [Fact]

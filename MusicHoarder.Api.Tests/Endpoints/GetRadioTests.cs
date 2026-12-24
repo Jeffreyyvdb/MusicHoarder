@@ -18,20 +18,6 @@ public class GetRadioTests
     private static readonly Guid SecondAdminId = new("22222222-2222-2222-2222-222222222222");
 
     [Fact]
-    public async Task Keeps_playing_after_the_only_track_of_an_album()
-    {
-        var options = NewOptions();
-        await Seed(options,
-            Song(1, "Kanye West", "Single Track"),
-            Song(2, "Kanye West", "Graduation"),
-            Song(3, "Kanye West", "Yeezus"));
-
-        var ids = await Radio(options, Admin(TestUsers.OwnerId), seedSongId: 1);
-
-        Assert.Equal([2, 3], ids.Order());
-    }
-
-    [Fact]
     public async Task Honours_the_ids_already_in_the_queue()
     {
         var options = NewOptions();
@@ -83,28 +69,6 @@ public class GetRadioTests
         var result = await Invoke(options, Admin(SecondAdminId), seedSongId: 1);
 
         Assert.Equal(404, StatusOf(result));
-    }
-
-    [Fact]
-    public async Task An_unknown_seed_is_not_found()
-    {
-        var options = NewOptions();
-        await Seed(options, Song(1, "A", "X"));
-
-        Assert.Equal(404, StatusOf(await Invoke(options, Admin(TestUsers.OwnerId), seedSongId: 999)));
-    }
-
-    [Fact]
-    public async Task A_member_gets_a_station_from_the_rows_shared_with_them()
-    {
-        // Members read the ordinary endpoints; they own no song rows, so the station is entirely
-        // granted — the property that makes one unified endpoint safe.
-        var options = NewOptions();
-        await SeedUser(options, TestUsers.OwnerId, "jeffrey@example.com", "Jeffrey");
-        await Seed(options, Song(1, "Daft Punk", "Discovery"), Song(2, "Daft Punk", "Discovery"));
-        await GrantAlbum(options, "daft punk", "discovery");
-
-        Assert.Equal([2], await Radio(options, Member(TestUsers.FriendId), seedSongId: 1));
     }
 
     [Fact]

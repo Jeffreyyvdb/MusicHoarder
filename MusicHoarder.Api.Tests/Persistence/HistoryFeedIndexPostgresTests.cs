@@ -9,6 +9,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Logging.Abstractions;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Endpoints;
+using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.History;
 using MusicHoarder.Api.History.Sources;
 using MusicHoarder.Api.Library;
@@ -34,6 +35,12 @@ public class HistoryFeedIndexPostgresTests
     public Task ReapplyingDashboardActivityIndexes_RebuildsAnInvalidIndexLeftByAFailedConcurrentBuild() =>
         ReapplyingRebuildsAnInvalidIndex(
             "20261211215944_AddProvenanceLookupIndexes", "20261212184356_AddDashboardActivityIndexes", "IX_Songs_Activity_InLibrary");
+
+    [PostgresFact]
+    public Task ReapplyingRunAndProviderAttemptIndexes_RebuildsAnInvalidIndexLeftByAFailedConcurrentBuild() =>
+        ReapplyingRebuildsAnInvalidIndex(
+            "20261223224410_AddUpgradeRequestGoal", "20261223231900_AddRunAndProviderAttemptIndexes",
+            "IX_SongProviderAttempts_AttemptedAtUtc_SongId");
 
     private static async Task ReapplyingRebuildsAnInvalidIndex(string before, string migration, string index)
     {
@@ -118,47 +125,95 @@ public class HistoryFeedIndexPostgresTests
     }
 
     [PostgresFact]
-    public async Task LoadWriteEventsAsync_SkipsSongsTitleQueryWhenNoSongIds()
+    public async Task RunHistory_ReadsOnlyTheRunsThatChangedSomething()
     {
         await using var pg = await PostgresTestDatabase.CreateAsync();
-        var window = new ActivityWindow(Now.AddDays(-30), Now.AddDays(1), HistoryEndpoints.MaxRowsPerSource);
-        var interceptor = new SqlCaptureInterceptor();
-
-        // Case 1: No write events at all.
-        await using (var db = pg.NewContextFor(Owner, interceptor))
-        {
-            var (events, titles) = await LibraryWriteRollUp.LoadWriteEventsAsync(db, window, default);
-            Assert.Empty(events);
-            Assert.Empty(titles);
-        }
-        Assert.DoesNotContain(interceptor.Captured, q => q.Sql.Contains("FROM \"Songs\"", StringComparison.Ordinal));
-
-        // Case 2: Only cover write events (SongId is null).
         await using (var seed = pg.NewContext())
         {
-            seed.LibraryWriteEvents.Add(new LibraryWriteEvent
+            for (var i = 0; i < 4000; i++)
             {
-                OwnerUserId = Owner.Id,
-                SongId = null,
-                Kind = LibraryWriteEventKind.AlbumCoverWritten,
-                WrittenAtUtc = Now.AddHours(-1),
-                AlbumFolder = "/dest/Artist/Album",
-                Album = "Album",
-                AlbumArtist = "Artist",
-                FieldName = "Cover",
-                NewValue = "fetched:spotify",
-            });
+                seed.IngestRuns.Add(new IngestRun
+                {
+                    Id = Guid.NewGuid(),
+                    OwnerUserId = Owner.Id,
+                    StartedAtUtc = Now.AddMinutes(-5 * i),
+                    SourcePath = "/src",
+                    DestinationPath = "/dst",
+                    Status = i % 400 == 1 ? IngestRunStatus.Failed : IngestRunStatus.Completed,
+                    NewTracks = i % 400 == 2 ? 3 : 0,
+                });
+            }
             await seed.SaveChangesAsync();
+            await seed.Database.ExecuteSqlRawAsync("ANALYZE \"IngestRuns\";");
         }
 
-        interceptor.Captured.Clear();
+        var interceptor = new SqlCaptureInterceptor();
         await using (var db = pg.NewContextFor(Owner, interceptor))
         {
-            var (events, titles) = await LibraryWriteRollUp.LoadWriteEventsAsync(db, window, default);
-            Assert.Single(events);
-            Assert.Empty(titles);
+            var summaries = await new PipelineActivitySource(db).CollectAsync(
+                new ActivityWindow(Now.AddDays(-30), Now.AddDays(1), HistoryEndpoints.MaxRowsPerSource), default);
+            Assert.Equal(20, summaries.Count);
         }
-        Assert.DoesNotContain(interceptor.Captured, q => q.Sql.Contains("FROM \"Songs\"", StringComparison.Ordinal));
+
+        var runs = Assert.Single(interceptor.Captured, q => q.Sql.Contains("FROM \"IngestRuns\"", StringComparison.Ordinal));
+        Assert.Contains("IX_IngestRuns_ReportsAChange", await ExplainAsync(pg, runs), StringComparison.Ordinal);
+    }
+
+    [PostgresFact]
+    public async Task ProviderAttemptFigures_DoNotScanEveryAttempt()
+    {
+        await using var pg = await PostgresTestDatabase.CreateAsync();
+        await SeedLargeCatalogAsync(pg, songCount: 3000);
+        await using (var seed = pg.NewContext())
+        {
+            var songIds = await seed.Songs.Select(s => s.Id).ToListAsync();
+            foreach (var (songId, i) in songIds.Select((id, i) => (id, i)))
+            {
+                foreach (var provider in new[] { EnrichmentProvider.AcoustID, EnrichmentProvider.SpotifyAPI })
+                {
+                    seed.SongProviderAttempts.Add(new SongProviderAttempt
+                    {
+                        SongId = songId,
+                        Provider = provider,
+                        Status = ProviderAttemptStatus.NoMatch,
+                        AttemptedAtUtc = i < 20 ? Now.AddHours(-1) : Now.AddDays(-90),
+                        NextRetryAfterUtc = i < 20 ? Now.AddMinutes(-1) : Now.AddDays(30),
+                    });
+                }
+            }
+            await seed.SaveChangesAsync();
+            await seed.Database.ExecuteSqlRawAsync("ANALYZE \"SongProviderAttempts\";");
+        }
+
+        var interceptor = new SqlCaptureInterceptor();
+        await using (var db = pg.NewContextFor(Owner, interceptor))
+        {
+            var since = Now.AddDays(-14);
+            Assert.Equal(32, await db.SongProviderAttempts.CountAsync(a => a.AttemptedAtUtc >= since));
+            Assert.Equal(32, await db.SongProviderAttempts
+                .WhereRetryableProviderAttempts(Now, [EnrichmentProvider.AcoustID, EnrichmentProvider.SpotifyAPI])
+                .CountAsync());
+        }
+
+        Assert.Equal(2, interceptor.Captured.Count);
+        Assert.Contains("IX_SongProviderAttempts_AttemptedAtUtc_SongId", await ExplainAsync(pg, interceptor.Captured[0]), StringComparison.Ordinal);
+        Assert.Contains("IX_SongProviderAttempts_NextRetryAfterUtc", await ExplainAsync(pg, interceptor.Captured[1]), StringComparison.Ordinal);
+    }
+
+    private static async Task<string> ExplainAsync(PostgresTestDatabase pg, CapturedQuery captured)
+    {
+        await using var db = pg.NewContext();
+        await db.Database.OpenConnectionAsync();
+        await using var cmd = db.Database.GetDbConnection().CreateCommand();
+        cmd.CommandText = "EXPLAIN (FORMAT JSON) " + captured.Sql;
+        foreach (var (name, value) in captured.Parameters)
+        {
+            var p = cmd.CreateParameter();
+            p.ParameterName = name;
+            p.Value = value ?? DBNull.Value;
+            cmd.Parameters.Add(p);
+        }
+        return (string)(await cmd.ExecuteScalarAsync())!;
     }
 
     [PostgresFact]

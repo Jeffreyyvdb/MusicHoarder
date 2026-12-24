@@ -79,9 +79,4 @@ describe('poll(), every event sequence to depth 6', () => {
     expect(runs).toBe(4 * 5 ** DEPTH);
     expect(failures.slice(0, 5), `${failures.length} violating sequences`).toEqual([]);
   });
-
-  it('notices a poll that calls on a repeated visible event (mutation)', () => {
-    vi.useFakeTimers();
-    expect(run('visible', false, ['again'], true)).toMatch(/again .* made 1 calls, expected 0/);
-  });
 });

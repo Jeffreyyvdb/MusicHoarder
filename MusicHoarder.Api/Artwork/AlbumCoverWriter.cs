@@ -29,15 +29,9 @@ public interface IAlbumCoverWriter
     /// <summary>
     /// Writes <c>cover.&lt;ext&gt;</c> into <paramref name="destinationDirectory"/> — resolving the art
     /// from <paramref name="sourceAudioPath"/> (folder image first, then embedded) — unless the folder
-    /// already has a <c>cover/folder/front.*</c> image. Best-effort: failures are logged, not thrown.
-    /// Returns <c>true</c> if a cover was written.
-    /// </summary>
-    bool WriteIfMissing(string destinationDirectory, string sourceAudioPath);
-
-    /// <summary>
-    /// Like <see cref="WriteIfMissing"/>, but when the source files carry no art it falls back to
-    /// fetching a cover from external providers using <paramref name="externalQuery"/> (skipped when
-    /// null or when external fetching is disabled).
+    /// already has a <c>cover/folder/front.*</c> image. When the source files carry no art it falls back
+    /// to fetching a cover from external providers using <paramref name="externalQuery"/> (skipped when
+    /// null or when external fetching is disabled). Best-effort: failures are logged, not thrown.
     /// </summary>
     Task<AlbumCoverWriteResult> WriteIfMissingAsync(
         string destinationDirectory,
@@ -102,20 +96,6 @@ public class AlbumCoverWriter(
     ILogger<AlbumCoverWriter> logger,
     IProviderRegistry? providerRegistry = null) : IAlbumCoverWriter
 {
-    public bool WriteIfMissing(string destinationDirectory, string sourceAudioPath)
-    {
-        try
-        {
-            return DestinationNeedsCover(destinationDirectory)
-                && TryWriteFromSource(destinationDirectory, sourceAudioPath);
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Failed to write album cover in {Directory}", destinationDirectory);
-            return false;
-        }
-    }
-
     public Task<AlbumCoverWriteResult> WriteIfMissingAsync(
         string destinationDirectory,
         string sourceAudioPath,
@@ -259,35 +239,6 @@ public class AlbumCoverWriter(
     private bool DestinationNeedsCover(string destinationDirectory)
         => coverArtResolver.ProbeDirectoryCover(destinationDirectory) == FolderCoverState.MissingCover;
 
-    private bool TryWriteFromSource(string destinationDirectory, string sourceAudioPath)
-    {
-        var cover = coverArtResolver.Resolve(sourceAudioPath);
-        if (cover is null)
-        {
-            return false;
-        }
-
-        var bytes = cover.Bytes
-            ?? (cover.FilePath is not null ? fileSystem.File.ReadAllBytes(cover.FilePath) : null);
-        if (bytes is null || bytes.Length == 0)
-        {
-            return false;
-        }
-
-        // The resolver already skips an embedded picture whose bytes are not a recognised image, but a
-        // folder image (cover.jpg and friends) is taken by file name, so its bytes may still be anything.
-        // Don't propagate undecodable bytes to the destination — treating them as "no source art" lets
-        // the external fetch supply a real cover instead.
-        if (CoverArtResolver.SniffImageMime(bytes) is null)
-        {
-            logger.LogDebug("Skipping unrecognizable source art for {SourcePath}", sourceAudioPath);
-            return false;
-        }
-
-        WriteCoverFile(destinationDirectory, bytes, cover.ContentType);
-        return true;
-    }
-
     private async Task<bool> TryWriteFromSourceAsync(
         string destinationDirectory, string sourceAudioPath, CancellationToken ct)
     {
@@ -318,16 +269,6 @@ public class AlbumCoverWriter(
 
         await WriteCoverFileAsync(destinationDirectory, bytes, cover.ContentType, ct);
         return true;
-    }
-
-    private string WriteCoverFile(string destinationDirectory, byte[] bytes, string contentType)
-    {
-        var coverPath = fileSystem.Path.Combine(
-            destinationDirectory,
-            $"cover{CoverArtResolver.ExtensionForContentType(contentType)}");
-        fileSystem.File.WriteAllBytes(coverPath, bytes);
-        NotifyCoverWritten(destinationDirectory, coverPath, contentType);
-        return coverPath;
     }
 
     private async Task<string> WriteCoverFileAsync(

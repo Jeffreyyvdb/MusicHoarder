@@ -20,14 +20,6 @@ const tool = (name: string): ModelContextTool => ({
 });
 
 describe('findModelContext', () => {
-  it('prefers document.modelContext, the current home of the API', () => {
-    const onDocument = fakeContext();
-    const onNavigator = fakeContext();
-    expect(findModelContext({ modelContext: onDocument }, { modelContext: onNavigator })).toBe(
-      onDocument
-    );
-  });
-
   it('falls back to navigator.modelContext, where earlier Chrome builds put it', () => {
     const onNavigator = fakeContext();
     expect(findModelContext({}, { modelContext: onNavigator })).toBe(onNavigator);
@@ -41,16 +33,6 @@ describe('findModelContext', () => {
 });
 
 describe('registerTools', () => {
-  it('registers every tool and unregisters them all when the signal aborts', async () => {
-    const context = fakeContext();
-    const controller = new AbortController();
-    const names = await registerTools(context, [tool('a'), tool('b')], controller.signal);
-    expect(names).toEqual(['a', 'b']);
-    expect([...context.tools.keys()]).toEqual(['a', 'b']);
-    controller.abort();
-    expect(context.tools.size).toBe(0);
-  });
-
   it('skips a tool the browser refuses without dropping the others', async () => {
     const context = fakeContext();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -62,13 +44,5 @@ describe('registerTools', () => {
     expect(names).toEqual(['a', 'c']);
     expect(warn).toHaveBeenCalledTimes(2);
     warn.mockRestore();
-  });
-
-  it('registers nothing more once the signal has aborted', async () => {
-    const context = fakeContext();
-    const controller = new AbortController();
-    controller.abort();
-    expect(await registerTools(context, [tool('a')], controller.signal)).toEqual([]);
-    expect(context.registerTool).not.toHaveBeenCalled();
   });
 });

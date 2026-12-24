@@ -238,15 +238,65 @@ public sealed class BackgroundWorkMetricsTests : IDisposable
         Assert.NotEmpty(Collect(metrics));
     }
 
+    private int _liveReads;
+
+    private Task<BackgroundWorkMetrics.Snapshot> Request(BackgroundWorkMetrics metrics, Guid userId) =>
+        metrics.ReadForAsync(userId, () =>
+        {
+            _liveReads++;
+            return Task.FromResult<IReadOnlyList<BackgroundJobRead>>([new BackgroundJobRead(_rows[0], Readable: true)]);
+        });
+
     [Fact]
-    public async Task The_refresh_reads_as_the_library_owner()
+    public async Task A_request_gets_the_snapshot_with_the_time_it_was_read_and_the_next_one_gets_the_refresh()
     {
         SeedRows();
         var metrics = Build();
         Collect(metrics);
         await Refreshed(metrics);
 
-        Assert.All(_readsAs, id => Assert.Equal(WellKnownUsers.OwnerId.ToString(), id));
+        _clock.Advance(TimeSpan.FromMinutes(4));
+        _rows[0] = Row(BackgroundJobIds.All[0], BackgroundJobState.Working, 11);
+        var first = await Request(metrics, WellKnownUsers.OwnerId);
+        await Refreshed(metrics);
+        var second = await Request(metrics, WellKnownUsers.OwnerId);
+
+        Assert.Equal(0, _liveReads);
+        Assert.Equal(Today, first.ReadAtUtc);
+        Assert.Equal(10, first.Jobs[0].Summary.Headline.Value);
+        Assert.Equal(Today.AddMinutes(4), second.ReadAtUtc);
+        Assert.Equal(11, second.Jobs[0].Summary.Headline.Value);
+    }
+
+    [Fact]
+    public async Task A_request_without_a_recent_snapshot_reads_live_and_keeps_what_it_read()
+    {
+        SeedRows();
+        var metrics = Build();
+
+        await Request(metrics, WellKnownUsers.OwnerId);
+        await Request(metrics, WellKnownUsers.OwnerId);
+        Assert.Equal(1, _liveReads);
+
+        _clock.Advance(BackgroundWorkMetrics.MaxAge + TimeSpan.FromSeconds(1));
+        await Request(metrics, WellKnownUsers.OwnerId);
+        Assert.Equal(2, _liveReads);
+    }
+
+    [Fact]
+    public async Task Another_admin_never_gets_the_owners_snapshot_nor_replaces_it()
+    {
+        SeedRows();
+        var metrics = Build();
+        Collect(metrics);
+        await Refreshed(metrics);
+
+        var others = await Request(metrics, Guid.NewGuid());
+        var owners = await Request(metrics, WellKnownUsers.OwnerId);
+
+        Assert.Equal(1, _liveReads);
+        Assert.Single(others.Jobs);
+        Assert.Equal(BackgroundJobIds.All.Count, owners.Jobs.Count);
     }
 
     [Fact]

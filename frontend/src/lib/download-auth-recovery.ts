@@ -9,7 +9,7 @@
 
 import { goto } from '$app/navigation';
 import { toast } from 'svelte-sonner';
-import { fetchCurrentUser } from '#lib/api-client.ts';
+import { fetchCurrentUser } from '#lib/api/auth.ts';
 import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
 
 export type DownloadAuthRecoveryResult = 'resumed' | 'login' | 'error';

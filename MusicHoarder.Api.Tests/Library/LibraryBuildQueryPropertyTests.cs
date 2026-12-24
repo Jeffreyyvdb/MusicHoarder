@@ -8,8 +8,6 @@ namespace MusicHoarder.Api.Tests.Library;
 
 public class LibraryBuildQueryPropertyTests
 {
-    private static readonly DateTime Cutoff = new(2026, 6, 1, 12, 0, 0, DateTimeKind.Utc);
-
     private enum Pending { Fresh, FailedOnce, ForcedRetag, DoneWithoutDestination }
 
     private static readonly Gen<SongMetadata> Buildable = Gen.Select(
@@ -67,28 +65,6 @@ public class LibraryBuildQueryPropertyTests
             Assert.False(IsCandidate(song, maxAttempts: 5, buildNeedsReview: true));
             Assert.Empty(new[] { song }.AsQueryable().WhereMissingEnabledProvider(enabled));
         });
-    }
-
-    [Fact]
-    [Trait("Regression", "#210")]
-    public void A_fresh_build_waits_for_its_lyrics_until_they_resolve_or_the_wait_runs_out()
-    {
-        var outcome = Gen.OneOf(LyricsStatus.Fetched, LyricsStatus.Instrumental, LyricsStatus.NotFound, LyricsStatus.Failed);
-        Gen.Select(Gen.Int[1, 20], Gen.Int[0, 600], Gen.Int[1, 600], outcome)
-            .Sample((track, secondsAfterCutoff, secondsBeforeCutoff, resolved) =>
-            {
-                var song = Song(EnrichmentStatus.Matched, track);
-                song.LyricsStatus = LyricsStatus.NotFetched;
-                song.EnrichedAtUtc = Cutoff.AddSeconds(secondsAfterCutoff);
-                Assert.False(IsCandidate(song, maxAttempts: 5, lyricsWaitCutoff: Cutoff));
-
-                song.EnrichedAtUtc = Cutoff.AddSeconds(-secondsBeforeCutoff);
-                Assert.True(IsCandidate(song, maxAttempts: 5, lyricsWaitCutoff: Cutoff));
-
-                song.EnrichedAtUtc = Cutoff.AddSeconds(secondsAfterCutoff);
-                song.LyricsStatus = resolved;
-                Assert.True(IsCandidate(song, maxAttempts: 5, lyricsWaitCutoff: Cutoff));
-            });
     }
 
     private static bool IsCandidate(

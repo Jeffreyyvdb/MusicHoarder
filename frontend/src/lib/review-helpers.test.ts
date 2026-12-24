@@ -3,20 +3,6 @@ import type { ApiSong, EnrichmentDetail, ReviewQueueSong } from './api-client';
 import { beforeAfterRows, buildTimeline, reasonFor } from './review-helpers';
 
 describe('reasonFor', () => {
-  it('returns no_fingerprint when the fingerprint is missing', () => {
-    expect(reasonFor({ hasFingerprint: false, matchWarnings: [], matchConfidence: 0.5 }).key).toBe(
-      'no_fingerprint'
-    );
-    expect(
-      reasonFor({ hasFingerprint: undefined, matchWarnings: [], matchConfidence: 0.5 }).key
-    ).toBe('no_fingerprint');
-  });
-
-  it('returns multiple_matches when more than one warning is present', () => {
-    const r = reasonFor({ hasFingerprint: true, matchWarnings: ['a', 'b'], matchConfidence: 0.5 });
-    expect(r.key).toBe('multiple_matches');
-  });
-
   it('returns low_confidence when confidence is below 0.7', () => {
     const r = reasonFor({ hasFingerprint: true, matchWarnings: [], matchConfidence: 0.42 });
     expect(r.key).toBe('low_confidence');

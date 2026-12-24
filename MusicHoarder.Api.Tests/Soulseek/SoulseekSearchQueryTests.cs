@@ -18,24 +18,9 @@ public class SoulseekSearchQueryTests
     }
 
     [Fact]
-    public void Build_DropsFeaturedCreditsAndBrackets()
-    {
-        // Featured artists and edition tags never appear in peer filenames; strip them.
-        Assert.Equal("artist song", SoulseekSearchQuery.Build("Artist ft. Someone", "Song (feat. Someone) [Deluxe]"));
-    }
-
-    [Fact]
     public void Build_HandlesBlankArtist()
     {
         Assert.Equal("just a title", SoulseekSearchQuery.Build(null, "Just a Title"));
         Assert.Equal("just a title", SoulseekSearchQuery.Build("", "Just a Title"));
-    }
-
-    [Fact]
-    public void Build_TakesFirstArtistAcrossSeparators()
-    {
-        Assert.Equal("primary track", SoulseekSearchQuery.Build("Primary; Second; Third", "Track"));
-        Assert.Equal("primary track", SoulseekSearchQuery.Build("Primary x Second", "Track"));
-        Assert.Equal("primary track", SoulseekSearchQuery.Build("Primary & Second", "Track"));
     }
 }

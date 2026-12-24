@@ -16,7 +16,7 @@
   import ArtistShelvesV2 from '#lib/components/v2/ArtistShelvesV2.svelte';
   import UnreleasedFilterMenuItem from '#lib/components/v2/UnreleasedFilterMenuItem.svelte';
   import { artistShelves } from '#lib/stores/artist-shelves.svelte.ts';
-  import { buildArtistGroups, type GroupSummary } from '#lib/api-client.ts';
+  import { buildArtistGroups, type GroupSummary } from '#lib/api/songs.ts';
   import { useArtistPortraits } from '#lib/library/artist-portraits.svelte.ts';
   import { formatCount } from '#lib/formatters.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';

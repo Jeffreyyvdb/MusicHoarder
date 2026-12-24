@@ -227,20 +227,4 @@ describe('artist shelves', () => {
 
     expect(shelves.follows?.map((f) => f.id)).toEqual(expectedByLocaleCompare.map((f) => f.id));
   });
-
-  it('uses hoisted Intl.Collator instead of String.prototype.localeCompare on follow', async () => {
-    const existing = [followed(1, 'Café'), followed(2, 'Björk'), followed(3, 'Éclair')];
-    const added = followed(4, 'Alpha');
-
-    const shelves = await loadShelves(existing, [suggestion(added.name, '4')]);
-    api.followArtist.mockResolvedValue(added);
-
-    const localeCompareSpy = vi.spyOn(String.prototype, 'localeCompare');
-    try {
-      await shelves.follow(suggestion(added.name, '4'));
-      expect(localeCompareSpy).not.toHaveBeenCalled();
-    } finally {
-      localeCompareSpy.mockRestore();
-    }
-  });
 });

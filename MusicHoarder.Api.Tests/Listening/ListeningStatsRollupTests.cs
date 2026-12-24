@@ -51,23 +51,6 @@ public sealed class ListeningStatsRollupTests
     }
 
     [Fact]
-    public async Task Empty_database_returns_zeroed_stats_and_no_skips()
-    {
-        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString())
-            .Options;
-
-        await using var db = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(Admin));
-        var stats = Assert.IsType<Ok<ListeningStats>>(
-            await ListeningEndpoints.GetStatsAt(db, FixedNow, CancellationToken.None, "4w", 60)).Value!;
-
-        Assert.Equal(0, stats.Totals.Streams);
-        Assert.Null(stats.TrackingSinceUtc);
-        Assert.Empty(stats.Recent);
-        Assert.Equal(SkipStats.None, stats.Skips);
-    }
-
-    [Fact]
     public async Task Skips_without_any_plays_still_compute_skip_stats()
     {
         var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()

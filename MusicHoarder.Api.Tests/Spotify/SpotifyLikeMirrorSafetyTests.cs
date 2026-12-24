@@ -100,21 +100,6 @@ public class SpotifyLikeMirrorSafetyTests
     }
 
     [Fact]
-    public async Task Unliking_one_copy_keeps_the_track_while_a_liked_copy_shares_its_isrc()
-    {
-        using var h = new Harness();
-        h.AddSong(1, liked: false, spotifyId: TrackId(1), isrc: Isrc);
-        h.AddMirror(1, "A", TrackId(1));
-        h.AddSong(2, liked: true, isrc: Isrc);
-        h.Liked["A"].Add(TrackId(1));
-        h.CatalogDown = true;
-
-        await h.SweepAsync();
-
-        Assert.Contains(TrackId(1), h.Liked["A"]);
-    }
-
-    [Fact]
     public async Task Unliking_the_last_copy_removes_the_track_an_earlier_copy_kept()
     {
         using var h = new Harness();

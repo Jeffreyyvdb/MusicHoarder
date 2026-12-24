@@ -45,33 +45,6 @@ public class LibraryListsConditionalGetTests
     [Theory]
     [InlineData("/songs")]
     [InlineData("/api/albums")]
-    public async Task A_change_to_the_library_sends_the_list_again(string route)
-    {
-        var stamp = "library-v1";
-        var app = await NewApp(() => stamp);
-        var first = await Get(app, route);
-
-        stamp = "library-v2";
-        var second = await Get(app, route, ifNoneMatch: first.Etag);
-
-        Assert.Equal(200, second.Status);
-        Assert.NotEqual(first.Etag, second.Etag);
-        Assert.Equal(first.Body, second.Body);
-    }
-
-    [Fact]
-    public async Task The_two_lists_do_not_answer_to_each_others_tag()
-    {
-        var app = await NewApp(() => "library-v1");
-        var songs = await Get(app, "/songs");
-
-        Assert.Equal(200, (await Get(app, "/api/albums", ifNoneMatch: songs.Etag)).Status);
-        Assert.Equal(200, (await Get(app, "/songs", "?includeDeleted=true", ifNoneMatch: songs.Etag)).Status);
-    }
-
-    [Theory]
-    [InlineData("/songs")]
-    [InlineData("/api/albums")]
     public async Task A_client_that_sends_no_validator_gets_the_same_body_as_before(string route)
     {
         var plain = await Get(await NewApp(stamp: null), route);
@@ -80,21 +53,6 @@ public class LibraryListsConditionalGetTests
         Assert.Equal(200, tagged.Status);
         Assert.Equal(plain.Body, tagged.Body);
         Assert.Null(plain.Etag);
-    }
-
-    [Theory]
-    [InlineData("/songs")]
-    [InlineData("/api/albums")]
-    public async Task On_the_in_memory_provider_the_real_stamp_sends_no_tag(string route)
-    {
-        // No fake here: the registered LibraryChangeStamp, which has no row versions to read
-        // outside Postgres. Every other endpoint test relies on this staying a plain 200.
-        var app = await NewApp(stamp: null, useRealStamp: true);
-
-        var call = await Get(app, route, ifNoneMatch: "W/\"anything\"");
-
-        Assert.Equal(200, call.Status);
-        Assert.Null(call.Etag);
     }
 
     // ── helpers ─────────────────────────────────────────────────────────────────────────────

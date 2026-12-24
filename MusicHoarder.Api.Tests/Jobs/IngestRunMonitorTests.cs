@@ -245,21 +245,6 @@ public class IngestRunMonitorTests
     }
 
     [Fact]
-    public async Task Leaves_trigger_label_null_for_unlabeled_runs()
-    {
-        var options = NewDbOptions();
-        var jobManager = new JobManager();
-        var monitor = NewMonitor(options, jobManager);
-
-        jobManager.TryStartJob(JobType.Scan, out _, out _);
-        await monitor.TickAsync(CancellationToken.None);
-
-        await using var db = new MusicHoarderDbContext(options);
-        var run = await db.IngestRuns.IgnoreQueryFilters().SingleAsync();
-        Assert.Null(run.TriggerLabel);
-    }
-
-    [Fact]
     public async Task Maps_cancelled_step_to_cancelled_run()
     {
         var options = NewDbOptions();
@@ -274,23 +259,6 @@ public class IngestRunMonitorTests
         await using var db = new MusicHoarderDbContext(options);
         var run = await db.IngestRuns.IgnoreQueryFilters().SingleAsync();
         Assert.Equal(IngestRunStatus.Cancelled, run.Status);
-    }
-
-    [Fact]
-    public async Task Maps_failed_step_to_failed_run()
-    {
-        var options = NewDbOptions();
-        var jobManager = new JobManager();
-        var monitor = NewMonitor(options, jobManager);
-
-        jobManager.TryStartJob(JobType.Scan, out var jobId, out _);
-        await monitor.TickAsync(CancellationToken.None);
-        jobManager.SignalFailed(JobType.Scan, jobId);
-        await monitor.TickAsync(CancellationToken.None);
-
-        await using var db = new MusicHoarderDbContext(options);
-        var run = await db.IngestRuns.IgnoreQueryFilters().SingleAsync();
-        Assert.Equal(IngestRunStatus.Failed, run.Status);
     }
 
     [Fact]

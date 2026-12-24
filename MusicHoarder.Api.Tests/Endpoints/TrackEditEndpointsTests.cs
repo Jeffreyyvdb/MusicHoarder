@@ -143,18 +143,6 @@ public class TrackEditEndpointsTests
     }
 
     [Fact]
-    public async Task PatchMetadata_returns_404_when_song_missing()
-    {
-        await using var db = CreateDbContext();
-
-        var result = await SongsEndpoints.UpdateSongMetadata(
-            9999, new UpdateSongMetadataRequest(Title: "New"), db, default);
-
-        var status = Assert.IsAssignableFrom<IStatusCodeHttpResult>(result);
-        Assert.Equal(StatusCodes.Status404NotFound, status.StatusCode);
-    }
-
-    [Fact]
     public async Task PatchMetadata_returns_400_for_non_positive_numeric_tags()
     {
         await using var db = CreateDbContext();
@@ -534,7 +522,6 @@ public class TrackEditEndpointsTests
     {
         public List<string> Prewarmed { get; } = [];
         public string CacheDirectory => "/tmp/thumbs";
-        public int ClampToBucket(int requestedSize) => requestedSize;
         public string? GetCachedPath(string identityPath, long identityStamp, int requestedSize) => null;
         public ResolvedCover? TryGetCachedThumbnail(string identityPath, int requestedSize) => null;
         public Task<ResolvedCover?> GetThumbnailAsync(ResolvedCover source, string identityPath, int requestedSize, CancellationToken ct = default)

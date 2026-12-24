@@ -72,8 +72,7 @@ public static class SkipRecorder
                 await db.SaveChangesAsync(ct);
                 return fresh.Count;
             }
-            catch (DbUpdateException ex) when (attempt == 0
-                && ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation })
+            catch (DbUpdateException ex) when (attempt == 0 && ex.IsUniqueViolation())
             {
                 db.ChangeTracker.Clear();
             }

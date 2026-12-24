@@ -85,14 +85,38 @@ const CAPACITOR_PATTERN = {
   message:
     'The web bundle never imports @capacitor/*: the app shell injects its bridge, reached through #lib/native/shell, and the same pages run in a plain browser.'
 };
+const TV_PATH = {
+  name: 'tailwind-variants',
+  message:
+    'Import from tailwind-variants/lite: the main entry bundles its own copy of tailwind-merge, which #lib/utils already ships configured.'
+};
 const API_CLIENT_PATTERN = {
   group: ['#lib/api-client', '#lib/api-client.*', '**/api-client', '**/api-client.*'],
   message:
-    'The authenticated app shell must not import #lib/api-client: import from #lib/api/<domain>.ts or #lib/media-urls.ts instead so unused endpoints stay out of the initial layout bundle.'
+    'The app shell and the main listening pages must not import #lib/api-client: import from #lib/api/<domain>.ts or #lib/media-urls.ts instead so unused endpoints stay out of what they load first.'
 };
 const API_CLIENT_SHELL_FILES = [
   'src/routes/(app)/+layout.svelte',
   'src/lib/components/v2/AppShellV2.svelte',
+  'src/lib/browse-filter.ts',
+  'src/lib/components/file-browser/TrackList.svelte',
+  'src/lib/components/v2/LibraryAlbumsGridV2.svelte',
+  'src/lib/components/v2/LibraryAlbumsMenuV2.svelte',
+  'src/lib/components/v2/LibraryAlbumsViewV2.svelte',
+  'src/lib/components/v2/LibraryOverviewV2.svelte',
+  'src/lib/components/v2/LibraryTracksViewV2.svelte',
+  'src/lib/components/v2/PlaylistCover.svelte',
+  'src/lib/components/v2/PlaylistDetailV2.svelte',
+  'src/lib/components/v2/AddTracksSheet.svelte',
+  'src/lib/components/v2/TrackRowMenu.svelte',
+  'src/lib/components/v2/TrackRowText.svelte',
+  'src/lib/download-auth-recovery.ts',
+  'src/lib/library-feed.ts',
+  'src/lib/library-playback.ts',
+  'src/lib/library/artist-portraits.svelte.ts',
+  'src/lib/library/library-route.svelte.ts',
+  'src/lib/library/overview-shelves.ts',
+  'src/lib/queue/queue-actions.ts',
   'src/lib/components/library-offline-poll.svelte.ts',
   'src/lib/components/version-update-controller.svelte.ts',
   'src/lib/library/last-played.ts',
@@ -121,18 +145,18 @@ function restrictedImportOverrides() {
     {
       files: SOURCES,
       excludeFiles: [...HARDWARE_EXEMPT, FLY_HOME, ...API_CLIENT_SHELL_FILES],
-      ...rule({ patterns: [...HARDWARE_PATTERNS, CAPACITOR_PATTERN], paths: [FLY_PATH] })
+      ...rule({ patterns: [...HARDWARE_PATTERNS, CAPACITOR_PATTERN], paths: [FLY_PATH, TV_PATH] })
     },
     {
       files: API_CLIENT_SHELL_FILES,
       ...rule({
         patterns: [...HARDWARE_PATTERNS, CAPACITOR_PATTERN, API_CLIENT_PATTERN],
-        paths: [FLY_PATH]
+        paths: [FLY_PATH, TV_PATH]
       })
     },
     {
       files: HARDWARE_EXEMPT,
-      ...rule({ patterns: [CAPACITOR_PATTERN], paths: [FLY_PATH] })
+      ...rule({ patterns: [CAPACITOR_PATTERN], paths: [FLY_PATH, TV_PATH] })
     },
     { files: [FLY_HOME], ...rule({ patterns: [...HARDWARE_PATTERNS, CAPACITOR_PATTERN] }) }
   ];

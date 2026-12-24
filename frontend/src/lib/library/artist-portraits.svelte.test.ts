@@ -1,10 +1,14 @@
 import { flushSync } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fetchArtistImages, getArtistImageUrl, type ArtistPortrait } from '#lib/api-client.ts';
+import {
+  fetchArtistImages,
+  getArtistImageUrl,
+  type ArtistPortrait
+} from '#lib/api/artist-images.ts';
 import { useArtistPortraits } from './artist-portraits.svelte.ts';
 
-vi.mock('#lib/api-client.ts', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('#lib/api-client.ts')>();
+vi.mock('#lib/api/artist-images.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('#lib/api/artist-images.ts')>();
   return {
     ...actual,
     fetchArtistImages: vi.fn()

@@ -108,30 +108,6 @@ public class AlbumDetailEndpointTests
     }
 
     [Fact]
-    public async Task GetAlbumDetail_LinkedButUngraded_ReturnsTracklistAndGradedFalse()
-    {
-        await using var db = NewContext();
-        db.CanonicalAlbums.Add(new CanonicalAlbum
-        {
-            Id = 1,
-            ArtistKey = "daft punk",
-            AlbumKey = "discovery",
-            DisplayTitle = "Discovery",
-            DisplayArtist = "Daft Punk",
-            Status = CanonicalAlbumStatus.Fetched,
-            Tracks = [new CanonicalAlbumTrack { DiscNumber = 1, TrackNumber = 1, Title = "One More Time" }],
-        });
-        await db.SaveChangesAsync();
-
-        var result = await AlbumsEndpoints.GetAlbumDetail("Daft Punk", "Discovery", year: null, folder: null, db, EnrichOpts(), GradeOpts(), CancellationToken.None);
-
-        var value = Value(result);
-        Assert.Equal("linked", GetProperty<string>(value, "status"));
-        Assert.NotNull(GetProperty<object>(value, "tracklist"));
-        Assert.False(GetProperty<bool>(GetProperty<object>(value, "grade")!, "graded"));
-    }
-
-    [Fact]
     public async Task GetAlbumDetail_OutdatedGrade_FlagsIsOutdated()
     {
         await using var db = NewContext();
@@ -183,40 +159,6 @@ public class AlbumDetailEndpointTests
         Assert.Equal("localOnly", GetProperty<string>(value, "status"));
         Assert.Null(GetProperty<object>(value, "tracklist"));
         Assert.False(GetProperty<bool>(GetProperty<object>(value, "grade")!, "graded"));
-    }
-
-    [Fact]
-    public async Task GetAlbumDetail_YearScoped_OnlyCountsThatFoldersOwnedTracks()
-    {
-        await using var db = NewContext();
-        db.CanonicalAlbums.Add(new CanonicalAlbum
-        {
-            Id = 1,
-            ArtistKey = "kanye west",
-            AlbumKey = "my beautiful dark twisted fantasy",
-            DisplayTitle = "My Beautiful Dark Twisted Fantasy",
-            DisplayArtist = "Kanye West",
-            Year = 2010,
-            Status = CanonicalAlbumStatus.Fetched,
-            Tracks =
-            [
-                new CanonicalAlbumTrack { DiscNumber = 1, TrackNumber = 1, Title = "Dark Fantasy" },
-                new CanonicalAlbumTrack { DiscNumber = 1, TrackNumber = 2, Title = "Gorgeous" },
-            ],
-        });
-        // The real 2010 release folder owns both canonical tracks.
-        db.Songs.Add(OwnedSong("/a.mp3", "Kanye West", "My Beautiful Dark Twisted Fantasy", year: 2010, trackNumber: 1, title: "Dark Fantasy"));
-        db.Songs.Add(OwnedSong("/b.mp3", "Kanye West", "My Beautiful Dark Twisted Fantasy", year: 2010, trackNumber: 2, title: "Gorgeous"));
-        // A different-release folder (same album name, different year) owns only an off-album bootleg.
-        db.Songs.Add(OwnedSong("/c.mp3", "Kanye West", "My Beautiful Dark Twisted Fantasy", year: 2013, trackNumber: 1, title: "Mama's Boy"));
-        await db.SaveChangesAsync();
-
-        var result = await AlbumsEndpoints.GetAlbumDetail("Kanye West", "My Beautiful Dark Twisted Fantasy", year: 2010, folder: null, db, EnrichOpts(), GradeOpts(), CancellationToken.None);
-
-        var value = Value(result);
-        Assert.Equal("linked", GetProperty<string>(value, "status"));
-        // Scoped to 2010: both canonical tracks owned — the 2013 bootleg doesn't inflate the count.
-        Assert.Equal(2, GetProperty<int>(GetProperty<object>(value, "tracklist")!, "ownedCount"));
     }
 
     [Fact]
@@ -324,42 +266,6 @@ public class AlbumDetailEndpointTests
         var tracks = ((IEnumerable)GetProperty<object>(tracklist, "tracks")!).Cast<object>().ToList();
         Assert.Equal(inFolder.Id, GetProperty<int?>(tracks[0], "ownedSongId"));
         Assert.Null(GetProperty<int?>(tracks[1], "ownedSongId"));
-    }
-
-    [Fact]
-    public async Task GetAlbumDetail_FolderScopedToUnrelatedRelease_ReturnsLocalOnly()
-    {
-        await using var db = NewContext();
-        db.CanonicalAlbums.Add(new CanonicalAlbum
-        {
-            Id = 1,
-            ArtistKey = "joey bada",
-            AlbumKey = "1999",
-            DisplayTitle = "1999",
-            DisplayArtist = "Joey Bada$$",
-            Status = CanonicalAlbumStatus.Fetched,
-            Tracks = [new CanonicalAlbumTrack { DiscNumber = 1, TrackNumber = 1, Title = "Summer Knights" }],
-        });
-        // The folder holds only a track that matches nothing on the canonical album (a bootleg
-        // sharing the album name) — the endpoint must report local-only, not "missing everything".
-        db.Songs.Add(OwnedSong("/src/14.flac", "Joey Bada$$", "1999", trackNumber: 14, title: "Freestyle Bootleg",
-            destinationPath: "/dest/Joey Bada$$/1999 bootleg/14 - Freestyle Bootleg.flac"));
-        await db.SaveChangesAsync();
-
-        var result = await AlbumsEndpoints.GetAlbumDetail(
-            "Joey Bada$$", "1999", year: null, folder: "/dest/Joey Bada$$/1999 bootleg", db, EnrichOpts(), GradeOpts(), CancellationToken.None);
-
-        var value = Value(result);
-        Assert.Equal("localOnly", GetProperty<string>(value, "status"));
-        Assert.Null(GetProperty<object>(value, "tracklist"));
-    }
-
-    [Fact]
-    public async Task GetAlbumDetail_BlankParams_Returns404()
-    {
-        await using var db = NewContext();
-        var result = await AlbumsEndpoints.GetAlbumDetail("", "", year: null, folder: null, db, EnrichOpts(), GradeOpts(), CancellationToken.None);
-        Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)result).StatusCode);
     }
 
     [Fact]

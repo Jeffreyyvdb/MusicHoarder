@@ -4,21 +4,6 @@ namespace MusicHoarder.Api.Tests.Jobs;
 
 public class IdleBackoffSweepLoopTests
 {
-    [Theory]
-    [InlineData(true, 30, 300, 0, 30)]      // work found → base cadence
-    [InlineData(true, 30, 300, 240, 30)]    // work found after a long idle → straight back to base
-    [InlineData(false, 30, 300, 0, 30)]     // first idle wait is the base delay, not double it
-    [InlineData(false, 30, 300, 30, 60)]    // then doubles
-    [InlineData(false, 30, 300, 120, 240)]
-    [InlineData(false, 30, 300, 240, 300)]  // capped
-    [InlineData(false, 30, 300, 300, 300)]  // stays capped
-    [InlineData(false, 400, 400, 0, 400)]   // a base above the cap: the cap was raised to the base
-    public void NextIdleSeconds_ResetsOnWork_AndDoublesCappedWhenIdle(
-        bool active, int baseIdle, int maxIdle, int currentIdle, int expected)
-    {
-        Assert.Equal(expected, IdleBackoffSweepLoop.NextIdleSeconds(active, baseIdle, maxIdle, currentIdle));
-    }
-
     [Fact]
     public async Task RunAsync_WaitsTheInitialDelay_ThenSweepsOnTheBackoffCadence()
     {

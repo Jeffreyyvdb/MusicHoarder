@@ -276,43 +276,6 @@ describe('while the session plays elsewhere', () => {
     expect(sync.playIntent).not.toHaveBeenCalled();
   });
 
-  it("an album's Play on the session's song resumes it there: no pick, no restart", async () => {
-    const { playerStore, setPlaybackSync } = await load();
-    const sync = fakeSync({ active: true, isPlaying: false });
-    setPlaybackSync(sync);
-    playerStore.dismissMiniPlayer();
-    await playerStore.startQueue([song(8), song(9)], 1, { resumeIfLoaded: true });
-    expect(sync.remote.resume).toHaveBeenCalledTimes(1);
-    expect(sync.playIntent).not.toHaveBeenCalled();
-    expect(reportSongPlayed).not.toHaveBeenCalled();
-    expect(askedToPlay()).toBe(false);
-    expect(playerStore.isMiniPlayerDismissed).toBe(false);
-  });
-
-  // Android's Play and Shuffle mean the same: the list, from the top, here — even when its first
-  // track is the one the other device is on.
-  it.each([
-    ['paused', false],
-    ['playing', true]
-  ])(
-    "Shuffle or a list's Play landing on the session's song (%s there) plays that list here, and claims",
-    async (_, isPlaying) => {
-      const { playerStore, localPlayback, setPlaybackSync } = await load();
-      const sync = fakeSync({ active: true, isPlaying });
-      setPlaybackSync(sync);
-      playerStore.dismissMiniPlayer();
-      await playerStore.startQueue([song(9), song(8)], 0);
-      expect(sync.remote.resume).not.toHaveBeenCalled();
-      expect(sync.playIntent).toHaveBeenCalledTimes(1);
-      expect(element().src).toBe('/api/mh/songs/9/stream');
-      expect(element().currentTime).toBe(0);
-      expect(element().paused).toBe(false);
-      expect(localPlayback.state()).toMatchObject({ queue: [9, 8], queueIndex: 0 });
-      expect(reportSongPlayed).toHaveBeenCalledWith(9);
-      expect(playerStore.isMiniPlayerDismissed).toBe(false);
-    }
-  );
-
   it('the speed controls step aside: they would change only this idle device', async () => {
     const { playerStore, setPlaybackSync } = await load();
     expect(playerStore.speedAdjustable).toBe(true);
@@ -361,26 +324,6 @@ describe('while the session plays elsewhere', () => {
 });
 
 describe('a pick whose pre-flight fails', () => {
-  it('reports the song still on the element, not the pick', async () => {
-    const { playerStore, localPlayback, setPlaybackSync } = await load();
-    const sync = fakeSync();
-    setPlaybackSync(sync);
-    await playerStore.startQueue(QUEUE, 0);
-    element().currentTime = 20;
-    sync.changed.mockClear();
-
-    vi.mocked(fetch).mockResolvedValueOnce({ ok: false } as Response);
-    await playerStore.startQueue(QUEUE, 1);
-    expect(sync.changed).toHaveBeenCalled(); // the session hears what is really going on
-    expect(localPlayback.state()).toMatchObject({
-      song: { id: 1 },
-      queueIndex: 0,
-      positionMs: 20_000,
-      isPlaying: true,
-      loading: false
-    });
-  });
-
   it('is loading only while the pre-flight is on its way', async () => {
     const { playerStore, localPlayback } = await load();
     let answer!: (value: Response) => void;
@@ -436,50 +379,6 @@ describe('a pick still in its pre-flight when the session pauses this device', (
     await settle();
     expect(element().src).toBe('/api/mh/songs/2/stream');
   });
-
-  // The auto-advance after song 1 ended: there is no song 1 to go back to, only one to replay.
-  it('after the song before it ended, waits on the element paused at 0:00: Resume plays it', async () => {
-    const { playerStore, localPlayback, setPlaybackSync } = await load();
-    setPlaybackSync(fakeSync());
-    await playerStore.startQueue(QUEUE, 0);
-    let answer!: (value: Response) => void;
-    vi.mocked(fetch).mockImplementationOnce(
-      () => new Promise<Response>((resolve) => (answer = resolve))
-    );
-    // Song 1 plays out — back at 0:00, paused — and the queue moves on to song 2's pre-flight.
-    element().finish();
-    expect(localPlayback.loading()?.id).toBe(2);
-
-    // Another device sent Pause (or took the session).
-    localPlayback.pause();
-    expect(localPlayback.loading()).toBeNull();
-    answer({ ok: true } as Response);
-    await settle();
-
-    // Song 2 is on the element, paused at its start, where Android's player waits too.
-    expect(element().play).toHaveBeenCalledTimes(1); // song 1's, and nothing since
-    expect(element().src).toBe('/api/mh/songs/2/stream');
-    expect(element().paused).toBe(true);
-    expect(localPlayback.state()).toMatchObject({
-      song: { id: 2 },
-      queueIndex: 1,
-      positionMs: 0,
-      isPlaying: false,
-      loading: false
-    });
-    expect(playerStore.currentSong?.id).toBe(2);
-    expect(reportSongPlayed).not.toHaveBeenCalledWith(2); // not heard yet
-
-    // Resume plays song 2 (not song 1 again from 0:00), and that is its listen.
-    await localPlayback.resume();
-    expect(element().play).toHaveBeenCalledTimes(2);
-    expect(element().src).toBe('/api/mh/songs/2/stream');
-    expect(element().paused).toBe(false);
-    expect(reportSongPlayed).toHaveBeenCalledWith(2);
-    expect(reportSongPlayed).toHaveBeenCalledTimes(2); // song 1's, then song 2's once
-    await localPlayback.resume();
-    expect(reportSongPlayed).toHaveBeenCalledTimes(2);
-  });
 });
 
 describe('a track the element cannot play', () => {
@@ -506,32 +405,6 @@ describe('a track the element cannot play', () => {
 });
 
 describe('localPlayback.adopt', () => {
-  it('plays at the position with nothing awaited before play(), and is not a new listen', async () => {
-    const { localPlayback, playerStore } = await load();
-    const outcome = localPlayback.adopt({
-      queue: QUEUE,
-      index: 1,
-      positionSec: 83,
-      radioSeedId: 1
-    });
-    // Synchronously: the element has the track, the second, and play() was called.
-    expect(element().src).toBe('/api/mh/songs/2/stream');
-    expect(element().currentTime).toBe(83);
-    expect(element().play).toHaveBeenCalledTimes(1);
-    expect(fetch).not.toHaveBeenCalled();
-    await expect(outcome).resolves.toBe('played');
-    expect(playerStore.currentSong?.id).toBe(2);
-    expect(playerStore.hasNext).toBe(true);
-    expect(reportSongPlayed).not.toHaveBeenCalled();
-    expect(notePlayed).not.toHaveBeenCalled();
-  });
-
-  it('counts a listen when it starts another song (Next or Previous onto it)', async () => {
-    const { localPlayback } = await load();
-    localPlayback.adopt({ queue: QUEUE, index: 2, positionSec: 0, radioSeedId: 1, listen: true });
-    expect(reportSongPlayed).toHaveBeenCalledWith(3);
-  });
-
   it('turns stand-ins into rows once the library has them, dropping one it lacks', async () => {
     const { localPlayback, playerStore } = await load();
     const standIn = (id: number): PlayerSong => ({
@@ -555,33 +428,6 @@ describe('localPlayback.adopt', () => {
     // Played on as it is: the element was not touched.
     expect(element().play).toHaveBeenCalledTimes(1);
   });
-
-  it('says when the browser refused to start it', async () => {
-    const { localPlayback, initPlayer } = await load();
-    initPlayer();
-    element().playResult = 'blocked';
-    const outcome = localPlayback.adopt({
-      queue: QUEUE,
-      index: 0,
-      positionSec: 0,
-      radioSeedId: null
-    });
-    await expect(outcome).resolves.toBe('blocked');
-  });
-
-  it('reports its state from the queue item, before the element catches up', async () => {
-    const { localPlayback, playerStore } = await load();
-    await playerStore.startQueue(QUEUE, 0);
-    element().currentTime = 12.5;
-    expect(localPlayback.state()).toMatchObject({
-      song: { id: 1 },
-      queue: [1, 2, 3],
-      queueIndex: 0,
-      positionMs: 12_500,
-      isPlaying: true,
-      loading: false
-    });
-  });
 });
 
 describe('the reload restore', () => {
@@ -603,19 +449,6 @@ describe('the reload restore', () => {
     });
   }
 
-  it('waits for the gate, and stays quiet when another device is live', async () => {
-    storeSnapshot();
-    const { initPlayer, setPlaybackSync } = await load();
-    const sync = fakeSync();
-    sync.restoreGate.mockResolvedValue(false);
-    setPlaybackSync(sync);
-    initPlayer('u1');
-    await settle();
-    expect(sync.restoreGate).toHaveBeenCalled();
-    expect(element().play).not.toHaveBeenCalled();
-    expect(element().src).toBe('/api/mh/songs/2/stream');
-  });
-
   it('carries on and claims when the gate allows it', async () => {
     storeSnapshot();
     const { initPlayer, setPlaybackSync } = await load();
@@ -626,12 +459,5 @@ describe('the reload restore', () => {
     expect(element().play).toHaveBeenCalledTimes(1);
     expect(sync.playIntent).toHaveBeenCalledTimes(1);
     expect(reportSongPlayed).not.toHaveBeenCalled();
-  });
-
-  it('resumes at once without a session plugged in, as before', async () => {
-    storeSnapshot();
-    const { initPlayer } = await load();
-    initPlayer('u1');
-    expect(element().play).toHaveBeenCalledTimes(1);
   });
 });

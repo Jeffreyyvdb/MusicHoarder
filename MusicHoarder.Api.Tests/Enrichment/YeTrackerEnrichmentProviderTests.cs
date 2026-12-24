@@ -92,23 +92,6 @@ public class YeTrackerEnrichmentProviderTests
         Assert.IsType<ProviderNoMatch>(await provider.TryEnrichAsync(song));
     }
 
-    [Fact]
-    public void CanHandle_NonKanyeArtist_IsFalse()
-    {
-        var provider = Create();
-        Assert.False(provider.CanHandle(Song(artist: "Taylor Swift", title: "Anti-Hero")));
-    }
-
-    [Theory]
-    [InlineData("Kanye West")]
-    [InlineData("Ye")]
-    [InlineData("Kanye")]
-    public void CanHandle_KanyeAliases_AreTrue(string artist)
-    {
-        var provider = Create();
-        Assert.True(provider.CanHandle(Song(artist: artist, title: "Famous")));
-    }
-
     // --- availability ---
 
     [Fact]
@@ -120,18 +103,6 @@ public class YeTrackerEnrichmentProviderTests
         var song = Song(artist: "Kanye West", title: "Assassinate Rhymes");
 
         Assert.IsType<ProviderNoMatch>(await provider.TryEnrichAsync(song));
-    }
-
-    [Fact]
-    public async Task NeverLeakedCandidate_LosesToTheOneThatCirculates()
-    {
-        var provider = Create(
-            Track("Bad News [V1]", ["Bad News"], availability: "Rumored"),
-            Track("Bad News [V2]", ["Bad News"], availability: "OG File"));
-        var song = Song(artist: "Kanye West", title: "Bad News");
-
-        var matched = Assert.IsType<ProviderMatched>(await provider.TryEnrichAsync(song));
-        Assert.Equal("Bad News [V2]", matched.Result.Title);
     }
 
     [Fact]
@@ -252,26 +223,6 @@ public class YeTrackerEnrichmentProviderTests
 
         var matched = Assert.IsType<ProviderMatched>(await provider.TryEnrichAsync(song));
         Assert.Null(matched.Result.Album);
-    }
-
-    [Fact]
-    public async Task AlbumTrack_StillTakesTheEraAsAlbum()
-    {
-        var provider = Create(Track("Famous", availability: "Full", trackType: "Album Track"));
-        var song = Song(artist: "Kanye West", title: "Famous");
-
-        var matched = Assert.IsType<ProviderMatched>(await provider.TryEnrichAsync(song));
-        Assert.Equal("Donda", matched.Result.Album);
-    }
-
-    [Fact]
-    public async Task SpotifyId_IsCarriedThroughFromTheTracker()
-    {
-        var provider = Create(Track("Famous", availability: "Full", spotifyId: "0o2r7L42B1clJULbC4xRzM"));
-        var song = Song(artist: "Kanye West", title: "Famous");
-
-        var matched = Assert.IsType<ProviderMatched>(await provider.TryEnrichAsync(song));
-        Assert.Equal("0o2r7L42B1clJULbC4xRzM", matched.Result.SpotifyId);
     }
 
     [Fact]

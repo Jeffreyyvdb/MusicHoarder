@@ -31,6 +31,7 @@ import { API_PREFIX } from '#lib/library-requests.ts';
 import { isRefusal } from '#lib/refusal.ts';
 import type { LyricsProvenance, LyricsSyncStatus } from '#lib/types.ts';
 import {
+  apiFetch,
   ApiError,
   isPermissionError,
   knownErrorMessage,
@@ -183,6 +184,7 @@ import {
   type SongOriginSource,
   type SongsResponse
 } from '#lib/api/songs.ts';
+import type { AlbumLinkStatus } from '#lib/api/album-status.ts';
 import { fetchLatestVersion, getVersion, type LatestVersionInfo } from '#lib/api/version.ts';
 
 export {
@@ -340,6 +342,31 @@ export {
   type StorageVolume
 };
 
+export {
+  ALBUM_SORT_OPTIONS,
+  baseSongLikedAt,
+  isAlbumSortKey,
+  seededOrder,
+  sortAlbums,
+  sortAlbumsByRecency,
+  topAlbumsByRecency,
+  topKSeededOrder,
+  topSongsByRecentlyLiked,
+  type AlbumSortKey
+} from '#lib/api/album-order.ts';
+export {
+  fetchAlbumCanonicalStatuses,
+  type AlbumLinkStatus,
+  type AlbumStatusInfo
+} from '#lib/api/album-status.ts';
+export {
+  chunkArtistNames,
+  fetchArtistImages,
+  getArtistImageUrl,
+  type ArtistPortrait
+} from '#lib/api/artist-images.ts';
+export { triggerEnrichmentScan, type EnrichmentTriggerResult } from '#lib/api/enrichment.ts';
+
 export interface ApiStats {
   tracks?: {
     total?: number;
@@ -349,200 +376,6 @@ export interface ApiStats {
     totalBytes?: number;
     totalGiB?: number;
   };
-}
-
-/** Sort albums newest-first by their `addedAtUtc`. Returns a new array. */
-export function sortAlbumsByRecency(albums: AlbumSummary[]): AlbumSummary[] {
-  return sortAlbums(albums, 'recent');
-}
-
-function byArtistThenTitle(a: AlbumSummary, b: AlbumSummary): number {
-  const artistCmp = a.artist.localeCompare(b.artist);
-  return artistCmp !== 0 ? artistCmp : a.title.localeCompare(b.title);
-}
-
-/** How the album grid is ordered. */
-export type AlbumSortKey = 'recent' | 'artist' | 'title' | 'year' | 'played';
-
-export const ALBUM_SORT_OPTIONS: { key: AlbumSortKey; label: string }[] = [
-  { key: 'recent', label: 'Recently added' },
-  { key: 'artist', label: 'Artist A–Z' },
-  { key: 'title', label: 'Album title' },
-  { key: 'year', label: 'Year (newest)' },
-  { key: 'played', label: 'Most played' }
-];
-
-export function isAlbumSortKey(value: string | null | undefined): value is AlbumSortKey {
-  return ALBUM_SORT_OPTIONS.some((o) => o.key === value);
-}
-
-/**
- * Order albums for the grid. Every comparator falls back to artist-then-title so albums that tie
- * (no play count, no year, same day added) keep a stable, alphabetical order instead of the
- * arbitrary one the grouping map happened to produce.
- */
-export function sortAlbums(albums: AlbumSummary[], key: AlbumSortKey): AlbumSummary[] {
-  if (key === 'recent') {
-    // The default sort, and the one a ten-thousand-song library pays for most often: parsing
-    // `addedAtUtc` from inside the comparator re-parses it on every one of a sort's ~n·log n
-    // comparisons. Precompute it once per album instead; the tie-break stays on the items
-    // themselves, since artist/title comparisons are cheap already.
-    const withAdded = albums.map((album) => ({
-      album,
-      added: album.addedAtUtc ? Date.parse(album.addedAtUtc) : 0
-    }));
-    withAdded.sort((a, b) => b.added - a.added || byArtistThenTitle(a.album, b.album));
-    return withAdded.map((a) => a.album);
-  }
-  const compare: Record<
-    Exclude<AlbumSortKey, 'recent'>,
-    (a: AlbumSummary, b: AlbumSummary) => number
-  > = {
-    artist: () => 0,
-    title: (a, b) => a.title.localeCompare(b.title),
-    year: (a, b) => (b.year ?? 0) - (a.year ?? 0),
-    played: (a, b) => b.playCount - a.playCount
-  };
-  const primary = compare[key];
-  return [...albums].sort((a, b) => primary(a, b) || byArtistThenTitle(a, b));
-}
-
-// ── Overview shelf ordering ──────────────────────────────────────────────────
-// LibraryOverviewV2's shelves used to call their key function from inside the sort comparator —
-// hashing a ~100-character key or parsing a date on every one of a comparator's ~n·log n calls,
-// when the key is really a property of the item, computed once. These decorate (map to item +
-// key), sort on the key, then undecorate; `Array.prototype.sort` is stable, so the order is
-// exactly what calling the key function from the comparator gave, just without redoing the work.
-
-/**
- * Shared 32-bit Murmur3-finalized djb2 hash used by {@link seededOrder} and
- * {@link topKSeededOrder}.
- */
-function seededHash(s: string): number {
-  let h = 5381;
-  for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0;
-  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b) >>> 0;
-  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0;
-  return (h ^ (h >>> 16)) >>> 0;
-}
-
-/**
- * A seeded "random" order that stays stable across silent background refetches and back
- * navigations: hashing the seed before each item's key and running a 32-bit Murmur3 finalizer
- * ensures consecutive seeds (such as adjacent calendar days) and prefix-sharing keys produce
- * independent shuffles while staying deterministic for the same seed.
- */
-export function seededOrder<T>(items: readonly T[], keyOf: (item: T) => string, seed: string): T[] {
-  return items
-    .map((item) => ({ item, k: seededHash(`${seed}\0${keyOf(item)}`) }))
-    .sort((a, b) => a.k - b.k)
-    .map((d) => d.item);
-}
-
-/**
- * Bounded top-K equivalent of `seededOrder(items, keyOf, seed).slice(0, limit)`.
- * Preserves exact hash order and stable tie-breaking (earlier input index wins) in O(N) average
- * time without allocating or sorting the full array.
- */
-export function topKSeededOrder<T>(
-  items: readonly T[],
-  keyOf: (item: T) => string,
-  seed: string,
-  limit: number
-): T[] {
-  if (limit <= 0 || items.length === 0) return [];
-  const top: { item: T; k: number }[] = [];
-  for (let i = 0; i < items.length; i++) {
-    const item = items[i];
-    const k = seededHash(`${seed}\0${keyOf(item)}`);
-    if (top.length === limit && k >= top[limit - 1].k) continue;
-    let pos = top.length;
-    while (pos > 0 && k < top[pos - 1].k) pos--;
-    if (top.length < limit) {
-      top.splice(pos, 0, { item, k });
-    } else {
-      for (let j = limit - 1; j > pos; j--) top[j] = top[j - 1];
-      top[pos] = { item, k };
-    }
-  }
-  return top.map((d) => d.item);
-}
-
-/**
- * Bounded top-K equivalent of `sortAlbumsByRecency(albums.filter(predicate)).slice(0, limit)`.
- * Preserves exact `addedAtUtc` descending order, artist-then-title tie-breaking, and input-order
- * stability without sorting the entire album list.
- */
-export function topAlbumsByRecency(
-  albums: readonly AlbumSummary[],
-  limit: number,
-  predicate?: (album: AlbumSummary) => boolean
-): AlbumSummary[] {
-  if (limit <= 0 || albums.length === 0) return [];
-  const top: { album: AlbumSummary; added: number }[] = [];
-  const compare = (
-    a: { album: AlbumSummary; added: number },
-    b: { album: AlbumSummary; added: number }
-  ): number => b.added - a.added || byArtistThenTitle(a.album, b.album);
-
-  for (let i = 0; i < albums.length; i++) {
-    const album = albums[i];
-    if (predicate && !predicate(album)) continue;
-    const added = album.addedAtUtc ? Date.parse(album.addedAtUtc) : 0;
-    if (top.length === limit) {
-      const worst = top[limit - 1];
-      if (added < worst.added) continue;
-      if (added === worst.added && byArtistThenTitle(album, worst.album) >= 0) continue;
-      if (Number.isNaN(added) && compare({ album, added }, worst) >= 0) continue;
-    }
-    const entry = { album, added };
-    let pos = top.length;
-    while (pos > 0 && compare(entry, top[pos - 1]) < 0) pos--;
-    if (top.length < limit) {
-      top.splice(pos, 0, entry);
-    } else {
-      for (let j = limit - 1; j > pos; j--) top[j] = top[j - 1];
-      top[pos] = entry;
-    }
-  }
-  return top.map((d) => d.album);
-}
-
-type SongLikedAtReader = (song: ApiSong) => string | null | undefined;
-
-/**
- * Server-fetched liked timestamp reader for building base shelf indexes before live
- * `likeOverrides` are layered on top.
- */
-export const baseSongLikedAt: SongLikedAtReader = (song) => song.likedAtUtc;
-
-/**
- * Returns up to `limit` liked songs ordered by most recently liked first,
- * preserving exact descending timestamp order and input-order stability on ties.
- */
-export function topSongsByRecentlyLiked(
-  songs: readonly ApiSong[],
-  limit: number,
-  likedAtOf: (song: ApiSong) => string | null | undefined = (song) => song.likedAtUtc
-): ApiSong[] {
-  if (limit <= 0 || songs.length === 0) return [];
-  const top: { song: ApiSong; at: number }[] = [];
-  for (let i = 0; i < songs.length; i++) {
-    const song = songs[i];
-    const likedAt = likedAtOf(song);
-    if (!likedAt) continue;
-    const at = Date.parse(likedAt);
-    if (top.length === limit && !(at > top[limit - 1].at)) continue;
-    let pos = top.length;
-    while (pos > 0 && at > top[pos - 1].at) pos--;
-    if (top.length < limit) {
-      top.splice(pos, 0, { song, at });
-    } else {
-      for (let j = limit - 1; j > pos; j--) top[j] = top[j - 1];
-      top[pos] = { song, at };
-    }
-  }
-  return top.map((d) => d.song);
 }
 
 /** Lightweight artist summary used by the command palette (skips album sets, sizes, and covers). */
@@ -779,7 +612,6 @@ export interface AlbumSource {
 }
 
 /** Whether an album is matched to a provider album, only in the local library, or not yet checked. */
-export type AlbumLinkStatus = 'linked' | 'localOnly' | 'pending';
 
 /** The reconciled canonical tracklist for an album plus how much of it the user owns. */
 export interface AlbumTracklist {
@@ -857,42 +689,6 @@ export async function fetchAlbumDetail(
     tracklist: body.tracklist ?? null,
     grade: body.grade ?? { graded: false }
   };
-}
-
-/** Per-album link status for the library grid badges. */
-export interface AlbumStatusInfo {
-  status: AlbumLinkStatus;
-  providers: string[];
-  /** Latest album-reconciliation AI verdict, when graded (drives the "Wrong" red dot). */
-  verdict?: QualityVerdict | null;
-}
-
-/**
- * Batch link-status for a list of albums. Returns a map keyed by `${artist}::${album}` lowercased
- * (matches {@link AlbumSummary.key}) so callers can look up each card's badge.
- */
-export async function fetchAlbumCanonicalStatuses(
-  albums: { artist: string; album: string }[]
-): Promise<Map<string, AlbumStatusInfo>> {
-  const map = new Map<string, AlbumStatusInfo>();
-  if (albums.length === 0) return map;
-  const results = await requestJson<
-    {
-      artist: string;
-      album: string;
-      status: AlbumLinkStatus;
-      providers: string[];
-      verdict?: QualityVerdict | null;
-    }[]
-  >('/api/albums/canonical-status', { method: 'POST', body: JSON.stringify({ albums }) });
-  for (const r of results ?? []) {
-    map.set(`${r.artist.toLowerCase()}::${r.album.toLowerCase()}`, {
-      status: r.status,
-      providers: r.providers ?? [],
-      verdict: r.verdict ?? null
-    });
-  }
-  return map;
 }
 
 // ── Album provenance timeline ────────────────────────────────────────────────────
@@ -1374,32 +1170,6 @@ export async function copyAlbumDossier(artist: string, album: string): Promise<v
   return copyJsonToClipboard(`/api/albums/quality/export?${qs}`);
 }
 
-export type EnrichmentTriggerResult =
-  | { ok: true; jobId: string }
-  | { ok: false; status: number; message: string };
-
-// ── Enrichment controller API calls ──────────────────────────────────────────
-
-async function triggerEnrichmentJob(path: string): Promise<EnrichmentTriggerResult> {
-  const response = await fetch(`${API_PREFIX}${path}`, {
-    method: 'POST',
-    cache: 'no-store'
-  });
-  const body = (await response.json().catch(() => ({}))) as Record<string, string>;
-  if (response.ok) {
-    return { ok: true, jobId: body.jobId ?? '' };
-  }
-  return {
-    ok: false,
-    status: response.status,
-    message: body.message ?? `Request failed: ${response.status}`
-  };
-}
-
-export async function triggerEnrichmentScan(): Promise<EnrichmentTriggerResult> {
-  return triggerEnrichmentJob('/api/enrichment/scan');
-}
-
 export type RebuildAlbumResult =
   | { ok: true; requeued: number; jobId: string }
   | { ok: false; status: number; message: string };
@@ -1411,7 +1181,7 @@ export type RebuildAlbumResult =
  */
 export async function rebuildAlbum(artist: string, album: string): Promise<RebuildAlbumResult> {
   const qs = new URLSearchParams({ artist, album }).toString();
-  const response = await fetch(`${API_PREFIX}/api/enrichment/rebuild/album?${qs}`, {
+  const response = await apiFetch(`/api/enrichment/rebuild/album?${qs}`, {
     method: 'POST',
     cache: 'no-store'
   });
@@ -1449,7 +1219,7 @@ export type PurgeStartResult =
   | { ok: false; status: number; message: string };
 
 async function startPurge(path: string, mode: PurgeMode): Promise<PurgeStartResult> {
-  const response = await fetch(`${API_PREFIX}${path}`, {
+  const response = await apiFetch(path, {
     method: 'POST',
     cache: 'no-store'
   });
@@ -1545,7 +1315,7 @@ export async function fetchStagedSourcePreview(): Promise<StagedSourceReleasePre
 }
 
 export async function startStagedSourceRelease(): Promise<StagedSourceReleaseStartResult> {
-  const response = await fetch(`${API_PREFIX}/api/enrichment/staged-sources/release`, {
+  const response = await apiFetch('/api/enrichment/staged-sources/release', {
     method: 'POST',
     cache: 'no-store'
   });
@@ -2166,83 +1936,7 @@ export async function resetSongVideoOffset(songId: number): Promise<SongVideoInf
 
 /** Remove the song's music video (deletes the downloaded file). */
 export async function deleteSongVideo(songId: number): Promise<void> {
-  await fetch(`${API_PREFIX}/songs/${songId}/video`, { method: 'DELETE', cache: 'no-store' });
-}
-
-/**
- * Artist portrait endpoint: redirects to a verified Spotify/Deezer portrait (cached server-side by
- * normalized name) or 404s — callers fall back to an album cover / initials tile on error.
- */
-export function getArtistImageUrl(name: string): string {
-  return `${API_PREFIX}/api/artists/image?name=${encodeURIComponent(name)}&v=2`;
-}
-
-/** One artist's cached portrait, as the bulk map returns it: grid-sized `url` plus the hero `large`. */
-export interface ArtistPortrait {
-  url: string;
-  large: string;
-}
-
-/** Max names per bulk request (the server's cap is 150). */
-const ARTIST_IMAGES_CHUNK = 120;
-
-/**
- * Max encoded length of one request's `names` value. Kestrel refuses a request line over 8 KB, and
- * a non-Latin or long classical name percent-encodes to several times its length, so a count
- * alone is not enough.
- */
-const ARTIST_IMAGES_QUERY_BUDGET = 6000;
-
-/** Splits names into requests that each stay under both the name cap and the encoded-length budget. */
-export function chunkArtistNames(names: readonly string[]): string[][] {
-  const chunks: string[][] = [];
-  let current: string[] = [];
-  let length = 0;
-  for (const name of new Set(names)) {
-    const encoded = encodeURIComponent(name).length + 3; // + the %0A separator
-    // A single name over the budget cannot be asked for in bulk; its tile keeps the per-name URL.
-    if (encoded > ARTIST_IMAGES_QUERY_BUDGET) continue;
-    if (current.length >= ARTIST_IMAGES_CHUNK || length + encoded > ARTIST_IMAGES_QUERY_BUDGET) {
-      chunks.push(current);
-      current = [];
-      length = 0;
-    }
-    current.push(name);
-    length += encoded;
-  }
-  if (current.length > 0) chunks.push(current);
-  return chunks;
-}
-
-/**
- * Fetch cached portraits for many artists in a handful of requests instead of one redirect per
- * tile. Names go newline-separated (commas occur inside artist names); each name is
- * encodeURIComponent'd. Artists without a cached row are simply absent — the API enqueues them
- * for background prefetch, and the caller keeps its per-name fallback for those.
- */
-export async function fetchArtistImages(
-  names: readonly string[]
-): Promise<Map<string, ArtistPortrait>> {
-  const map = new Map<string, ArtistPortrait>();
-  await Promise.all(
-    chunkArtistNames(names).map(async (chunk) => {
-      const query = chunk.map((n) => encodeURIComponent(n)).join('%0A');
-      try {
-        const res = await fetch(`${API_PREFIX}/api/artists/images?names=${query}`);
-        if (!res.ok) return;
-        const body = (await res.json()) as {
-          images?: Record<string, { url: string | null; large: string | null } | null>;
-        };
-        for (const name of chunk) {
-          const entry = body.images?.[name];
-          if (entry?.url) map.set(name, { url: entry.url, large: entry.large ?? entry.url });
-        }
-      } catch {
-        // Best-effort: missing portraits fall back to the per-name endpoint / album cover.
-      }
-    })
-  );
-  return map;
+  await apiFetch(`/songs/${songId}/video`, { method: 'DELETE', cache: 'no-store' });
 }
 
 // ── Share links (owner-only management; the public consumption lives in share-client.ts) ─────
@@ -2633,7 +2327,7 @@ export async function uploadSongCover(
   const form = new FormData();
   form.append('file', file);
   const path = `/songs/${songId}/cover`;
-  const response = await fetch(`${API_PREFIX}${path}`, {
+  const response = await apiFetch(path, {
     method: 'PUT',
     body: form,
     cache: 'no-store'
@@ -3618,7 +3312,7 @@ export async function setAccountPassword(input: {
   newPassword: string;
   revokeOtherSessions?: boolean;
 }): Promise<UpdateAccountPasswordResult> {
-  const response = await fetch(`${API_PREFIX}/api/auth/password`, {
+  const response = await apiFetch('/api/auth/password', {
     method: 'PUT',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
@@ -3654,7 +3348,7 @@ export type RemoveAccountPasswordResult =
 export async function removeAccountPassword(
   currentPassword: string
 ): Promise<RemoveAccountPasswordResult> {
-  const response = await fetch(`${API_PREFIX}/api/auth/password`, {
+  const response = await apiFetch('/api/auth/password', {
     method: 'DELETE',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ currentPassword: currentPassword || null }),
@@ -3712,7 +3406,7 @@ export interface SignOutResult {
 }
 
 export async function signOut(allSessions = false): Promise<SignOutResult> {
-  const response = await fetch(`${API_PREFIX}/api/auth/logout${allSessions ? '?all=true' : ''}`, {
+  const response = await apiFetch(`/api/auth/logout${allSessions ? '?all=true' : ''}`, {
     method: 'POST',
     cache: 'no-store'
   });
@@ -3734,7 +3428,7 @@ export async function listAccounts(): Promise<AccountView[]> {
  * (its parked session expired or was revoked) — the server prunes it in that case.
  */
 export async function switchAccount(userId: string): Promise<AccountView | null> {
-  const response = await fetch(`${API_PREFIX}/api/auth/switch`, {
+  const response = await apiFetch('/api/auth/switch', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ userId }),
@@ -3766,7 +3460,7 @@ const WEBAUTHN_PREFIX = `${API_PREFIX}/api/auth/webauthn`;
 
 /** Enrolls a new passkey for the signed-in owner. Runs the full begin → ceremony → complete flow. */
 export async function registerPasskey(displayName: string): Promise<PasskeyView> {
-  const beginRes = await fetch(`${WEBAUTHN_PREFIX}/register/begin`, {
+  const beginRes = await apiFetch('/api/auth/webauthn/register/begin', {
     method: 'POST',
     cache: 'no-store'
   });
@@ -3779,7 +3473,7 @@ export async function registerPasskey(displayName: string): Promise<PasskeyView>
 
   const attestation = await createPasskey(options);
 
-  const completeRes = await fetch(`${WEBAUTHN_PREFIX}/register/complete`, {
+  const completeRes = await apiFetch('/api/auth/webauthn/register/complete', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ attestation, displayName }),
@@ -5284,7 +4978,7 @@ export async function saveInstanceSettings(
   values: Record<string, string | null>
 ): Promise<InstanceSettingsSaveResult> {
   const path = '/api/settings/instance';
-  const response = await fetch(`${API_PREFIX}${path}`, {
+  const response = await apiFetch(path, {
     method: 'PUT',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ values }),

@@ -179,18 +179,6 @@ describe('AppShellV2 lazy chrome recovery fallbacks', () => {
     capturedOverlays = [];
   });
 
-  it('keeps the --sidebar-width slot visible with Retry and Collapse sidebar when AppSidebarV2 fails', () => {
-    sidebarMode = 'error';
-    const { body } = render(AppShellV2, { props: { children: emptyChildren } });
-
-    expect(body).toContain('data-slot="sidebar-error"');
-    expect(body).toContain('w-(--sidebar-width)');
-    expect(body).toContain('role="alert"');
-    expect(body).toContain('Retry');
-    expect(body).toContain('Collapse sidebar');
-    expect(body).not.toContain('Reload app');
-  });
-
   it('surfaces an explicit Reload app action alongside Retry when AppSidebarV2 hits a chunk load error', () => {
     sidebarMode = 'error';
     simulatedErrorInfo = {

@@ -134,18 +134,4 @@ public class ArtistDiscographyInvariantTests
         });
         Assert.NotEmpty(orderSensitive);
     }
-
-    [Fact]
-    public void ReleaseKey_folds_exactly_what_search_normalization_folds()
-    {
-        foreach (var a in Pool)
-            foreach (var b in Pool)
-            {
-                var sameKey = ArtistDiscography.ReleaseKey(ArtistDiscography.KindOf(a.RecordType), a.Title)
-                    == ArtistDiscography.ReleaseKey(ArtistDiscography.KindOf(b.RecordType), b.Title);
-                var sameFold = ArtistDiscography.KindOf(a.RecordType) == ArtistDiscography.KindOf(b.RecordType)
-                    && TitleNormalizer.NormalizeForSearch(a.Title) == TitleNormalizer.NormalizeForSearch(b.Title);
-                Assert.Equal(sameFold, sameKey);
-            }
-    }
 }

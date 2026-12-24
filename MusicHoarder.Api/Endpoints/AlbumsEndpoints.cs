@@ -228,7 +228,7 @@ public static class AlbumsEndpoints
     /// </summary>
     private static bool CreditedTo(AlbumTrackRow row, string artist)
     {
-        var label = Trimmed(row.AlbumArtist) ?? Trimmed(row.Artist) ?? AlbumProjection.UnknownArtist;
+        var label = row.AlbumArtist.TrimToNull() ?? row.Artist.TrimToNull() ?? AlbumProjection.UnknownArtist;
         if (string.Equals(label, artist, StringComparison.OrdinalIgnoreCase)) return true;
 
         var discrete = (row.Artists ?? string.Empty)
@@ -238,12 +238,6 @@ public static class AlbumsEndpoints
             .ToList();
         return discrete.Count > 0
             && discrete.Any(n => string.Equals(n, artist, StringComparison.OrdinalIgnoreCase));
-    }
-
-    private static string? Trimmed(string? value)
-    {
-        var trimmed = (value ?? string.Empty).Trim();
-        return trimmed.Length > 0 ? trimmed : null;
     }
 
     /// <summary>

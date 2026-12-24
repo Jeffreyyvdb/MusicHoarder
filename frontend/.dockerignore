@@ -26,6 +26,7 @@ oxlint
 components.json
 scripts/*
 !scripts/offline-build.ts
+!scripts/usage/control-names.ts
 *.md
 Dockerfile
 .dockerignore

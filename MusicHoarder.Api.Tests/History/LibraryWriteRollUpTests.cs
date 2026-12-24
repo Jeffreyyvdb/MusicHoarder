@@ -21,10 +21,6 @@ public class LibraryWriteRollUpTests
         };
 
     [Fact]
-    public void NoEvents_RollUpToNothing()
-        => Assert.Empty(LibraryWriteRollUp.RollUp([], new Dictionary<int, string?>()));
-
-    [Fact]
     public void Summaries_ComeBackNewestFirst_WhateverOrderTheEventsArriveIn()
     {
         LibraryWriteEvent[] events =

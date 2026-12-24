@@ -1,3 +1,4 @@
+import type { LibraryPlaylist } from '#lib/api/playlists.ts';
 import {
   discreteArtistsForSong,
   isLocalFile,
@@ -6,9 +7,8 @@ import {
   songAddedTime,
   type AlbumSummary,
   type ApiSong,
-  type GroupSummary,
-  type LibraryPlaylist
-} from '#lib/api-client.ts';
+  type GroupSummary
+} from '#lib/api/songs.ts';
 import { albumHref } from '#lib/library/last-played.ts';
 import { playlistSubtitle, sourceLabel } from '#lib/playlists.ts';
 import {

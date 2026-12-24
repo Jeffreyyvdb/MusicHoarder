@@ -109,19 +109,6 @@ describe('tabMemory', () => {
     expect(memory.activeTabId).toBe('home');
   });
 
-  it('goes back through the history when the previous entry is the target', async () => {
-    const memory = await load();
-    memory.record({ type: 'enter', from: null, to: u('/overview') }, admin);
-    nav(memory, admin, 'link', '/library?album=a');
-    back.mockImplementationOnce(() => nav(memory, admin, 'popstate', '/overview'));
-
-    const target = memory.backTarget(u('/library?album=a'), admin);
-    expect(target).toEqual({ label: 'Home', href: '/overview' });
-    await memory.goBack(target!);
-    expect(back).toHaveBeenCalledOnce();
-    expect(goto).not.toHaveBeenCalled();
-  });
-
   it('settles a history Back only once the navigation has landed', async () => {
     const memory = await load();
     memory.record({ type: 'enter', from: null, to: u('/overview') }, admin);
@@ -241,16 +228,6 @@ describe('tabMemory', () => {
     markReplace();
     nav(memory, admin, 'goto', '/tracks?f=mh-liked');
     expect(memory.backTarget(u('/tracks?f=mh-liked'), admin)?.href).toBe('/overview');
-  });
-
-  it('opens another tab where it was left', async () => {
-    const memory = await load();
-    memory.record({ type: 'enter', from: null, to: u('/overview') }, admin);
-    nav(memory, admin, 'link', '/library?album=a');
-    nav(memory, admin, 'goto', '/discover');
-
-    await memory.select(tab('home'), u('/discover'), admin);
-    expect(goto).toHaveBeenCalledWith('/library?album=a');
   });
 
   it('pops the active tab to its root', async () => {

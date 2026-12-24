@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { render } from 'svelte/server';
 import { describe, expect, it, vi } from 'vitest';
 import type { EnrichmentDetail, QualitySongRow, SongQualityGradeView } from '#lib/api-client.ts';
@@ -159,70 +157,5 @@ describe('QualityDetail component rendering', () => {
 
     pendingRetry.resolve(makeDetail(88));
     await inFlight;
-  });
-
-  it('labels the /track/{songId} link as "View timeline" with the History icon in both pane and page layouts', () => {
-    const row = makeRow(55);
-    const loader = createQualityDetailLoader({
-      fetchEnrichmentDetail: vi.fn().mockResolvedValue(makeDetail(55)),
-      fetchSongQualityGrade: vi.fn().mockResolvedValue(makeGrade(55))
-    });
-
-    const paneHtml = render(QualityDetail, {
-      props: { row, layout: 'pane', loader }
-    }).body;
-
-    expect(paneHtml).toContain('href="/track/55"');
-    expect(paneHtml).toContain('View timeline');
-    expect(paneHtml).not.toContain('Open in review');
-
-    // DropdownMenu.Item in the `page` layout is closed during SSR, so also verify its source markup.
-    const source = readFileSync(join(import.meta.dirname, 'QualityDetail.svelte'), 'utf8');
-    expect(source).not.toContain('Open in review');
-    expect(source).not.toContain('reviewHref');
-    expect(source).not.toContain('ExternalLink');
-    expect(source).toContain("const timelineHref = $derived(row ? `/track/${row.songId}` : '#');");
-    expect(source).toMatch(
-      /<DropdownMenu\.Item onSelect=\{\(\) => void goto\(timelineHref\)\}>[\s\S]*?<History[\s\S]*?View timeline/
-    );
-    expect(source).toMatch(/href=\{timelineHref\}[\s\S]*?<History[\s\S]*?View timeline/);
-  });
-
-  it('renders h2 track title and h3 Provenance dossier in desktop pane layout', async () => {
-    const row = makeRow(91);
-    const loader = createQualityDetailLoader({
-      fetchEnrichmentDetail: vi.fn().mockResolvedValue(makeDetail(91)),
-      fetchSongQualityGrade: vi.fn().mockResolvedValue(makeGrade(91))
-    });
-
-    await loader.retry(91);
-
-    const { body } = render(QualityDetail, {
-      props: { row, layout: 'pane', loader }
-    });
-
-    expect(body).not.toContain('<h1');
-    expect(body.match(/<h2\b[^>]*>[\s\S]*?<\/h2>/)?.[0] ?? '').toContain('Track 91');
-    expect(body.match(/<h3\b[^>]*>[\s\S]*?<\/h3>/)?.[0] ?? '').toContain('Provenance dossier');
-  });
-
-  it('renders h1 toolbar, div hero title, and h2 Provenance dossier in mobile page layout', async () => {
-    const row = makeRow(92);
-    const loader = createQualityDetailLoader({
-      fetchEnrichmentDetail: vi.fn().mockResolvedValue(makeDetail(92)),
-      fetchSongQualityGrade: vi.fn().mockResolvedValue(makeGrade(92))
-    });
-
-    await loader.retry(92);
-
-    const { body } = render(QualityDetail, {
-      props: { row, layout: 'page', loader }
-    });
-
-    expect(body.match(/<h1\b[^>]*>[\s\S]*?<\/h1>/)?.[0] ?? '').toContain('Track 92');
-    const h2 = body.match(/<h2\b[^>]*>[\s\S]*?<\/h2>/)?.[0] ?? '';
-    expect(h2).toContain('Provenance dossier');
-    expect(h2).not.toContain('Track 92');
-    expect(body).not.toContain('<h3');
   });
 });

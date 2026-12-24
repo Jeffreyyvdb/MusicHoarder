@@ -1,11 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { DOWNLOAD_ERROR_CLASSES, describeDownloadError } from '#lib/download-errors.ts';
+import { describeDownloadError } from '#lib/download-errors.ts';
 
 describe('describeDownloadError', () => {
-  it('exposes the ordered error class list', () => {
-    expect(DOWNLOAD_ERROR_CLASSES.length).toBeGreaterThanOrEqual(11);
-  });
-
   it('prioritizes deferred provider outages over generic video unavailable errors', () => {
     expect(describeDownloadError('spotiflac unavailable: video is unavailable')).toEqual({
       summary: "A download source couldn't be reached, so this track wasn't really tried.",

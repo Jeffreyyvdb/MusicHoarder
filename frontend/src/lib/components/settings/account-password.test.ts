@@ -23,6 +23,9 @@ vi.mock('$app/env', () => ({
   browser: false
 }));
 
+vi.mock('#lib/analytics/tracking-choice.svelte.ts', () => ({
+  trackingChoice: { available: false, allowed: false, set: vi.fn() }
+}));
 vi.mock('$app/state', () => ({
   page: pageState
 }));

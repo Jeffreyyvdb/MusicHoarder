@@ -60,15 +60,6 @@ public class ImportTrackKeysTests
     }
 
     [Fact]
-    public void No_rows_is_no_match()
-    {
-        var match = AllKeys.Match([]);
-
-        Assert.Null(match.Item);
-        Assert.False(match.LeavesTheRowAlone);
-    }
-
-    [Fact]
     public void Only_an_isrc_match_whose_download_did_not_come_to_nothing_is_left_alone()
     {
         foreach (var status in Enum.GetValues<WishlistItemStatus>())

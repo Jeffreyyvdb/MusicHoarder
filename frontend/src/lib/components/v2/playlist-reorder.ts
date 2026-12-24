@@ -2,12 +2,6 @@ import type { ApiSong, LibraryPlaylist } from '#lib/api-client.ts';
 
 export type PlaylistReorderBounds = { start: number; end: number };
 
-export type PlaylistRowMoveCapabilities = {
-  canMoveUp: boolean;
-  canMoveDown: boolean;
-  canMoveToTop: boolean;
-};
-
 export type PendingPlaylistOrder = {
   playlistId: number;
   songIds: number[];
@@ -41,21 +35,6 @@ export function playlistReorderBounds(
   const start = songs.findIndex((song) => added.has(song.id));
   if (start < 0 || end - start < 2) return null;
   return { start, end };
-}
-
-/** Determines which single-pointer move actions apply to a row inside `bounds`. */
-export function playlistRowMoveCapabilities(
-  index: number,
-  bounds: PlaylistReorderBounds | null
-): PlaylistRowMoveCapabilities {
-  if (!bounds || index < bounds.start || index >= bounds.end) {
-    return { canMoveUp: false, canMoveDown: false, canMoveToTop: false };
-  }
-  return {
-    canMoveUp: index > bounds.start,
-    canMoveDown: index < bounds.end - 1,
-    canMoveToTop: index > bounds.start
-  };
 }
 
 /** Applies an optimistic order overlay to a playlist's resolved songs when it matches `playlistId`. */

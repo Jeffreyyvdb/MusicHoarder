@@ -2,6 +2,7 @@ import type { RequestHandler } from './$types';
 import { getApiBaseUrl } from '#lib/server/api-target.ts';
 import { compressBody, pickProxyEncoding } from '#lib/server/proxy-compression.ts';
 import { browserLocation } from '#lib/server/proxy-location.ts';
+import { resumableBody } from '#lib/server/resumable-body.ts';
 
 function buildTargetUrl(pathSegments: string, search: string): string {
   const base = getApiBaseUrl().replace(/\/$/, '');
@@ -15,6 +16,21 @@ function buildTargetUrl(pathSegments: string, search: string): string {
  * dev`) has no such option and always decodes.
  */
 const KEEPS_ENCODING = 'Bun' in globalThis;
+
+/** Pauses before a read is sent again after its connection failed: the API behind it was replaced. */
+const RECONNECT_DELAYS_MS = [100, 400];
+
+/**
+ * Aborted when this server is told to stop. A stopping server finishes the songs it is sending,
+ * which can take minutes (SHUTDOWN_TIMEOUT). An event stream never finishes, so it is ended at once:
+ * its page reconnects, to the server that took over.
+ */
+const stopping = new AbortController();
+process.once('SIGTERM', () => stopping.abort());
+
+function untilStopping(body: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> {
+  return body.pipeThrough(new TransformStream(), { signal: stopping.signal });
+}
 
 async function proxy(
   request: Request,
@@ -45,34 +61,49 @@ async function proxy(
     pathSegments.endsWith('/lyrics/transcribe') ||
     pathSegments.endsWith('/lyrics/translate') ||
     pathSegments.startsWith('api/catalog/full/');
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), isLongRunning ? 240_000 : 10_000);
 
-  // A client that leaves before the headers arrive takes its read with it, so a skipped track does
-  // not keep the API working. A write is left to finish: the page that sent it may just have closed.
-  const signal = shouldForwardBody
-    ? controller.signal
-    : AbortSignal.any([controller.signal, request.signal]);
+  const send = async (requestHeaders: Headers, body?: ArrayBuffer): Promise<Response> => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), isLongRunning ? 240_000 : 10_000);
+    // A client that leaves before the headers arrive takes its read with it, so a skipped track does
+    // not keep the API working. A write is left to finish: the page that sent it may just have closed.
+    const signal = shouldForwardBody
+      ? controller.signal
+      : AbortSignal.any([controller.signal, request.signal]);
+    try {
+      for (let attempt = 0; ; attempt += 1) {
+        try {
+          return await fetch(target, {
+            method,
+            headers: requestHeaders,
+            body,
+            cache: 'no-store',
+            // 'manual' so a 3xx from the API (the artist-portrait redirect to the CDN, the Spotify
+            // connect hand-off) is passed to the browser as-is instead of Node following it, downloading
+            // the full-res image server-side and re-streaming it through this process — while also
+            // dropping the upstream Cache-Control that lets the browser cache the redirect.
+            redirect: 'manual',
+            signal,
+            ...(KEEPS_ENCODING ? { decompress: false } : {})
+          });
+        } catch (error) {
+          // A write may have reached the API before the connection failed, so only a read is repeated.
+          if (shouldForwardBody || signal.aborted || attempt >= RECONNECT_DELAYS_MS.length) {
+            throw error;
+          }
+          await new Promise((resolve) => setTimeout(resolve, RECONNECT_DELAYS_MS[attempt]));
+        }
+      }
+    } finally {
+      clearTimeout(timeout);
+    }
+  };
 
   let response: Response;
   try {
-    response = await fetch(target, {
-      method,
-      headers,
-      body: shouldForwardBody ? await request.arrayBuffer() : undefined,
-      cache: 'no-store',
-      // 'manual' so a 3xx from the API (the artist-portrait redirect to the CDN, the Spotify
-      // connect hand-off) is passed to the browser as-is instead of Node following it, downloading
-      // the full-res image server-side and re-streaming it through this process — while also
-      // dropping the upstream Cache-Control that lets the browser cache the redirect.
-      redirect: 'manual',
-      signal,
-      ...(KEEPS_ENCODING ? { decompress: false } : {})
-    });
+    response = await send(headers, shouldForwardBody ? await request.arrayBuffer() : undefined);
   } catch {
     return new Response(null, { status: 504 });
-  } finally {
-    clearTimeout(timeout);
   }
 
   // A redirect the API meant for the browser (e.g. /api/artists/image → CDN portrait): forward
@@ -133,11 +164,28 @@ async function proxy(
     responseHeaders.append('vary', 'Accept-Encoding');
   }
 
-  return new Response(encoding ? compressBody(response.body!, encoding) : response.body, {
+  return new Response(encoding ? compressBody(response.body!, encoding) : plainBody(), {
     status: response.status,
     statusText: response.statusText,
     headers: responseHeaders
   });
+
+  function plainBody(): ReadableStream<Uint8Array> | null {
+    if (response.body && response.headers.get('content-type')?.startsWith('text/event-stream')) {
+      return untilStopping(response.body);
+    }
+    if (method !== 'GET') return response.body;
+    return resumableBody(
+      response,
+      (range) => {
+        const rest = new Headers(headers);
+        for (const name of ['if-none-match', 'if-modified-since', 'if-range']) rest.delete(name);
+        rest.set('range', range);
+        return send(rest);
+      },
+      request.signal
+    );
+  }
 }
 
 const handler: RequestHandler = async ({ request, params, url, locals }) => {

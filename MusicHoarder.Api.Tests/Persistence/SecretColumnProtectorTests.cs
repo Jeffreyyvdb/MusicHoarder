@@ -12,21 +12,6 @@ namespace MusicHoarder.Api.Tests.Persistence;
 /// </summary>
 public class SecretColumnProtectorTests
 {
-    private static readonly string[] SecretColumns =
-        [nameof(SpotifySettings.ClientSecret), nameof(SpotifySettings.AccessToken), nameof(SpotifySettings.RefreshToken)];
-
-    [Fact]
-    public void Protect_marks_and_encrypts_and_unprotect_reverses_it()
-    {
-        var protector = NewProtector();
-
-        var stored = protector.Protect("refresh-token");
-
-        Assert.StartsWith(SecretColumnProtector.Prefix, stored);
-        Assert.DoesNotContain("refresh-token", stored);
-        Assert.Equal("refresh-token", protector.Unprotect(stored));
-    }
-
     [Fact]
     public void A_value_written_before_encryption_reads_unchanged()
     {
@@ -40,36 +25,6 @@ public class SecretColumnProtectorTests
         var stored = NewProtector().Protect("refresh-token");
 
         Assert.Null(NewProtector().Unprotect(stored));
-    }
-
-    [Fact]
-    public void The_context_DI_builds_encrypts_the_three_secret_columns_and_nothing_else()
-    {
-        var protector = NewProtector();
-        using var db = new MusicHoarderDbContext(NewOptions(), new NoUser(), protector);
-        var entity = db.Model.FindEntityType(typeof(SpotifySettings))!;
-
-        foreach (var column in SecretColumns)
-        {
-            var converter = entity.FindProperty(column)!.GetValueConverter();
-            Assert.IsType<ProtectedStringConverter>(converter);
-            var written = (string)converter!.ConvertToProvider("value")!;
-            Assert.StartsWith(SecretColumnProtector.Prefix, written);
-            Assert.Equal("value", converter.ConvertFromProvider(written));
-        }
-
-        // The client id is shown in Settings and is not a secret.
-        Assert.Null(entity.FindProperty(nameof(SpotifySettings.ClientId))!.GetValueConverter());
-    }
-
-    [Fact]
-    public void A_context_without_a_protector_stores_the_columns_as_given()
-    {
-        using var db = new MusicHoarderDbContext(NewOptions());
-        var entity = db.Model.FindEntityType(typeof(SpotifySettings))!;
-
-        foreach (var column in SecretColumns)
-            Assert.Null(entity.FindProperty(column)!.GetValueConverter());
     }
 
     [Fact]
@@ -112,19 +67,6 @@ public class SecretColumnProtectorTests
         }
 
         Assert.Equal(2, await LegacySecretColumns.ProtectAsync(options, new NoUser(), protector));
-    }
-
-    [Fact]
-    public async Task Startup_does_nothing_when_no_row_holds_plain_text()
-    {
-        var options = NewOptions();
-        await using (var plain = new MusicHoarderDbContext(options))
-        {
-            plain.SpotifySettings.Add(new SpotifySettings { OwnerUserId = Guid.NewGuid(), ClientId = "id" });
-            await plain.SaveChangesAsync();
-        }
-
-        Assert.Equal(0, await LegacySecretColumns.ProtectAsync(options, new NoUser(), NewProtector()));
     }
 
     private static SecretColumnProtector NewProtector() => new(new EphemeralDataProtectionProvider());

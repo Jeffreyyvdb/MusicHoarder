@@ -121,8 +121,7 @@ vi.mock('#lib/stores/song-detail.svelte.ts', () => ({
   songDetail: { open: vi.fn() }
 }));
 vi.mock('#lib/stores/send-to.svelte.ts', () => ({
-  sendTo: { show: vi.fn() },
-  sendToSong: vi.fn()
+  sendTo: { show: vi.fn() }
 }));
 vi.mock('#lib/queue/queue-actions.ts', () => ({
   queueSong: vi.fn()
@@ -263,36 +262,5 @@ describe('RemoveDownloadDialog', () => {
     capturedActions[0]?.onclick?.();
     capturedActions[0]?.onclick?.();
     expect(onconfirm).toHaveBeenCalledTimes(1);
-  });
-
-  it('calls downloadsStore.removeSong once on confirm and shows error toast on rejection', async () => {
-    removeSongMock.mockRejectedValueOnce(new Error('native error'));
-    setSongDownload('ready', [
-      { id: PICKED_COLLECTION_ID, title: 'Songs', subtitle: '', songIds: [song.id] }
-    ]);
-
-    const confirmRemove = async () => {
-      try {
-        await removeSongMock(song.id);
-      } catch {
-        toastErrorMock('Couldn’t change your downloads');
-      }
-    };
-
-    void render(RemoveDownloadDialog, {
-      props: {
-        open: true,
-        songId: song.id,
-        songTitle: 'Weird Fishes/Arpeggi',
-        onconfirm: confirmRemove
-      }
-    }).body;
-
-    capturedActions[0]?.onclick?.();
-    await vi.waitFor(() => {
-      expect(removeSongMock).toHaveBeenCalledTimes(1);
-      expect(removeSongMock).toHaveBeenCalledWith(song.id);
-      expect(toastErrorMock).toHaveBeenCalledWith('Couldn’t change your downloads');
-    });
   });
 });

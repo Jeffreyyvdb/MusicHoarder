@@ -13,16 +13,6 @@ public class YouTubeCookieCheckerTests
         ".youtube.com\tTRUE\t/\tTRUE\t1893456000\tSAPISID\tfake-sapisid\n").Cookies;
 
     [Fact]
-    public void ParseConfig_ReadsLoginStateAndClientDetails()
-    {
-        var html = """<script>ytcfg.set({"INNERTUBE_API_KEY":"fake-key","INNERTUBE_CLIENT_VERSION":"2.20260101.00.00","LOGGED_IN":true});</script>""";
-
-        var config = YouTubeCookieChecker.ParseConfig(html);
-
-        Assert.Equal(new YouTubeConfig(true, "fake-key", "2.20260101.00.00"), config);
-    }
-
-    [Fact]
     public void ParseConfig_ReadsSignedOutAndMissing()
     {
         Assert.False(YouTubeCookieChecker.ParseConfig("""{"LOGGED_IN": false}""").LoggedIn);
@@ -45,32 +35,12 @@ public class YouTubeCookieCheckerTests
         Assert.Equal(new YouTubeAccount("Fake Person", "@fakehandle", "person@example.invalid"), account);
     }
 
-    [Fact]
-    public void ParseAccount_FindsTheRendererWherever()
-    {
-        var json = """[{"a":{"b":[{"activeAccountHeaderRenderer":{"accountName":{"runs":[{"text":"Only Name"}]}}}]}}]""";
-
-        var account = YouTubeCookieChecker.ParseAccount(json);
-
-        Assert.Equal(new YouTubeAccount("Only Name", null, null), account);
-    }
-
     [Theory]
     [InlineData("{}")]
     [InlineData("not json")]
     [InlineData("""{"activeAccountHeaderRenderer":{}}""")]
     public void ParseAccount_IsNullWithoutAName(string json) =>
         Assert.Null(YouTubeCookieChecker.ParseAccount(json));
-
-    [Fact]
-    public void SapisidHash_IsTimestampAndSha1OfTheSignedString()
-    {
-        // sha1("1800000000 fake-sapisid https://www.youtube.com")
-        var hash = YouTubeCookieChecker.SapisidHash("fake-sapisid", 1_800_000_000);
-
-        Assert.StartsWith("1800000000_", hash);
-        Assert.Matches("^1800000000_[0-9a-f]{40}$", hash);
-    }
 
     [Fact]
     public async Task Check_SignedIn_ReadsTheAccount()

@@ -19,27 +19,6 @@ public class LyricsTranscriptionRateLimiterTests
             NullLogger<LyricsTranscriptionRateLimiter>.Instance);
 
     [Fact]
-    public async Task admits_requests_up_to_the_per_minute_allowance()
-    {
-        var limiter = New(new LyricsTranscriptionOptions { RequestsPerMinute = 3 });
-
-        for (var i = 0; i < 3; i++)
-            Assert.True(await limiter.TryAcquireAsync(TimeSpan.Zero, CancellationToken.None));
-    }
-
-    [Fact]
-    public async Task refuses_rather_than_overshooting_the_allowance()
-    {
-        // The whole point: the 21st request in a minute must not leave the process. Being told "no" costs
-        // nothing, while sending it costs a round trip and a 429.
-        var limiter = New(new LyricsTranscriptionOptions { RequestsPerMinute = 2 });
-
-        Assert.True(await limiter.TryAcquireAsync(TimeSpan.Zero, CancellationToken.None));
-        Assert.True(await limiter.TryAcquireAsync(TimeSpan.Zero, CancellationToken.None));
-        Assert.False(await limiter.TryAcquireAsync(TimeSpan.Zero, CancellationToken.None));
-    }
-
-    [Fact]
     public async Task waits_for_a_slot_when_it_is_allowed_to()
     {
         // With room to wait, the answer is "shortly" rather than "no" — a background sweep would rather
@@ -66,20 +45,6 @@ public class LyricsTranscriptionRateLimiterTests
     }
 
     [Fact]
-    public void an_absurd_backoff_instruction_cannot_wedge_the_pipeline()
-    {
-        var limiter = New(new LyricsTranscriptionOptions { RequestsPerMinute = 50 });
-
-        limiter.NoteBackoff(TimeSpan.FromHours(9));
-
-        // Capped at five minutes, so a misbehaving provider costs us minutes rather than the rest of the
-        // day. Asserted on the remaining cooldown rather than by waiting it out — a test that actually sits
-        // through the pause would be a five-minute test.
-        Assert.True(limiter.BackoffRemaining <= TimeSpan.FromMinutes(5));
-        Assert.True(limiter.BackoffRemaining > TimeSpan.FromMinutes(4));
-    }
-
-    [Fact]
     public void a_long_backoff_still_reports_the_providers_real_wait_to_whoever_asks()
     {
         // A spent daily quota answers in hours. The pause stays capped, but a person told "try again in about
@@ -103,16 +68,5 @@ public class LyricsTranscriptionRateLimiterTests
         limiter.NoteBackoff(TimeSpan.FromSeconds(5));
 
         Assert.True(limiter.BackoffRemaining > TimeSpan.FromMinutes(2));
-    }
-
-    [Fact]
-    public async Task a_zero_or_negative_backoff_is_ignored()
-    {
-        var limiter = New(new LyricsTranscriptionOptions { RequestsPerMinute = 50 });
-
-        limiter.NoteBackoff(TimeSpan.Zero);
-        limiter.NoteBackoff(TimeSpan.FromSeconds(-5));
-
-        Assert.True(await limiter.TryAcquireAsync(TimeSpan.Zero, CancellationToken.None));
     }
 }

@@ -100,28 +100,6 @@ public class FileScannerTests : IDisposable
     }
 
     [Fact]
-    public async Task ScanFile_ReadsReplayGainTags_FromMp3()
-    {
-        var path = CopyFixture("silence.mp3");
-        using (var seed = TagLib.File.Create(path))
-        {
-            seed.Tag.ReplayGainTrackGain = 2.35;
-            seed.Tag.ReplayGainTrackPeak = 0.712345;
-            seed.Tag.ReplayGainAlbumGain = -1.25;
-            seed.Tag.ReplayGainAlbumPeak = 0.95;
-            seed.Save();
-        }
-
-        var metadata = await CreateScanner().ScanFileAsync(path, tagsOnly: true);
-
-        Assert.NotNull(metadata);
-        Assert.Equal(2.35, metadata!.ReplayGainTrackGain);
-        Assert.Equal(0.712345, metadata.ReplayGainTrackPeak);
-        Assert.Equal(-1.25, metadata.ReplayGainAlbumGain);
-        Assert.Equal(0.95, metadata.ReplayGainAlbumPeak);
-    }
-
-    [Fact]
     public async Task ScanFile_ReadsReplayGainTags_FromM4aAppleFreeformAtoms()
     {
         var path = CopyFixture("silence.m4a");

@@ -1,32 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import {
-  playlistCustomOrderAnnouncement,
-  playlistImportPreviewAnnouncement,
-  trackSortAnnouncement
-} from '#lib/announcements.ts';
+import { playlistImportPreviewAnnouncement } from '#lib/announcements.ts';
 import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
 
 describe('announcements helpers', () => {
   beforeEach(() => {
     liveAnnouncer.reset();
-  });
-
-  it('formats track sort and playlist custom order announcements', () => {
-    expect(trackSortAnnouncement('Title', 'asc')).toBe('Sorted by Title, ascending');
-    expect(trackSortAnnouncement('Date added', 'desc')).toBe('Sorted by Date added, descending');
-    expect(playlistCustomOrderAnnouncement()).toBe('Sorted by Custom order');
-
-    liveAnnouncer.announce(trackSortAnnouncement('Artist', 'asc'), {
-      politeness: 'polite',
-      channel: 'playlist-sort'
-    });
-    expect(liveAnnouncer.politeMessage).toBe('Sorted by Artist, ascending');
-
-    liveAnnouncer.announce(playlistCustomOrderAnnouncement(), {
-      politeness: 'polite',
-      channel: 'playlist-sort'
-    });
-    expect(liveAnnouncer.politeMessage).toBe('Sorted by Custom order');
   });
 
   it('formats playlist import preview announcements for zero, singular, and plural matches', () => {

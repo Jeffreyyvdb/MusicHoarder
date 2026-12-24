@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { trackingChoice } from '#lib/analytics/tracking-choice.svelte.ts';
   import { tick, untrack } from 'svelte';
   import { refreshAll } from '$app/navigation';
   import { page } from '$app/state';
@@ -393,8 +394,11 @@
       {#if admin}
         <!-- Was a Privacy section holding one "Soon" row; the news fits in a sentence. -->
         <p>
-          MusicHoarder ships no telemetry — track names, artists and paths never leave your server.
-          An opt-in for anonymous pipeline-performance stats is coming.
+          MusicHoarder sends nothing about you or your library back to its maker. An opt-in for
+          anonymous pipeline-performance stats is coming.
+          {#if trackingChoice.available}
+            This server keeps its own usage statistics, which you can turn off in Preferences.
+          {/if}
         </p>
       {/if}
     </div>

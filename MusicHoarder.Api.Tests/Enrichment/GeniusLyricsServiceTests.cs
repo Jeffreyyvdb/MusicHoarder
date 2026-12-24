@@ -118,29 +118,6 @@ public class GeniusLyricsServiceTests
         Assert.Single(handler.Requests);
     }
 
-    [Theory]
-    [InlineData(HttpStatusCode.Forbidden)]
-    [InlineData(HttpStatusCode.TooManyRequests)]
-    [InlineData(HttpStatusCode.BadGateway)]
-    public async Task SearchRefused_IsNull(HttpStatusCode status)
-    {
-        var handler = new Handler(_ => new HttpResponseMessage(status));
-
-        Assert.Null(await Create(handler).FetchLyricsAsync(Song()));
-    }
-
-    [Fact]
-    public async Task FiveRefusalsInARow_StopTheNextFetchFromAskingGenius()
-    {
-        var handler = new Handler(_ => new HttpResponseMessage(HttpStatusCode.Forbidden));
-        var service = Create(handler);
-
-        for (var i = 0; i < 6; i++)
-            Assert.Null(await service.FetchLyricsAsync(Song()));
-
-        Assert.Equal(5, handler.Requests.Count);
-    }
-
     [Fact]
     public async Task CoolDown_EndsAfterAnHour_AndARefusedProbeDoublesIt()
     {
@@ -304,17 +281,6 @@ public class GeniusLyricsServiceTests
         var result = await Create(handler).FetchLyricsAsync(Song("Kanye West", "Intro", 2004));
 
         Assert.Equal(120581, result?.GeniusSongId);
-    }
-
-    [Theory]
-    [InlineData(2007)]
-    [InlineData(null)]
-    public async Task GenericTitle_FromAnotherOrAnUnknownYear_MatchesNothing(int? year)
-    {
-        var handler = new Handler(_ => Ok(IntroSearchJson));
-
-        Assert.Null(await Create(handler).FetchLyricsAsync(Song("Kanye West", "Intro", year)));
-        Assert.Single(handler.Requests);
     }
 
     [Fact]

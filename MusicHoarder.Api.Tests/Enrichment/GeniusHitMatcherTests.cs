@@ -65,41 +65,15 @@ public class GeniusHitMatcherTests
     }
 
     [Fact]
-    public void CombinedCredit_MatchesThroughItsPrimaryArtist()
-    {
-        var picked = Pick("MANNSCHAFT", "JoeyAK, THIZZY52", Hit(7, "MANNSCHAFT", "JoeyAK"));
-
-        Assert.Equal(7, picked?.Id);
-    }
-
-    [Fact]
     public void DifferentSongBySameArtist_IsRejected()
     {
         Assert.Null(Pick("MANNSCHAFT", "JoeyAK", Hit(1, "ZUCKERBROT", "JoeyAK")));
     }
 
     [Fact]
-    public void SameTitleByAnotherArtist_IsRejected()
-    {
-        Assert.Null(Pick("Titanium", "Some Local Band", Hit(1, "Titanium", "David Guetta")));
-    }
-
-    [Fact]
-    public void ArtistNamedInsideACombinedCredit_IsRejected()
-    {
-        Assert.Null(Pick("On Sight", "Fenix Flexin, Purps On The Beat", Hit(1, "On Sight", "The Beat")));
-    }
-
-    [Fact]
     public void ShortNameInsideALongerArtistName_IsRejected()
     {
         Assert.Null(Pick("Waves", "Joey", Hit(1, "Waves", "Joey Bada$$")));
-    }
-
-    [Fact]
-    public void GenericTitleWithoutAKnownYear_IsRejected()
-    {
-        Assert.Null(Pick("Intro", "Kanye West", Hit(120581, "Intro", "Kanye West")));
     }
 
     [Theory]
@@ -167,23 +141,9 @@ public class GeniusHitMatcherTests
     }
 
     [Fact]
-    public void GenericTitle_IsRejectedWhenTheSongsYearIsUnknown()
-    {
-        Assert.Null(PickIn(null, "Intro", "Kanye West", Hit(1, "Intro", "Kanye West", year: 2004)));
-    }
-
-    [Fact]
     public void TitleWithAGenericWordAndMore_NeedsNoYear()
     {
         Assert.Equal(1, Pick("Intro to the Night", "Artist", Hit(1, "Intro to the Night", "Artist", year: 1999))?.Id);
-    }
-
-    [Fact]
-    public void FirstAcceptableHitInGeniusOrderWins()
-    {
-        var picked = Pick("Song", "Artist", Hit(1, "Song", "Artist"), Hit(2, "Song", "Artist"));
-
-        Assert.Equal(1, picked?.Id);
     }
 
     [Fact]

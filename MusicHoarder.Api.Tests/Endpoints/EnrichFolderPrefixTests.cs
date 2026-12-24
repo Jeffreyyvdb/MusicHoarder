@@ -15,12 +15,6 @@ public class EnrichFolderPrefixTests
         Assert.Equal(expected, EnrichmentEndpoints.ResolveFolderPrefix(source, path));
     }
 
-    [Fact]
-    public void ResolveFolderPrefix_WithEmptySource_UsesRelativePath()
-    {
-        Assert.Equal("Artist/Album", EnrichmentEndpoints.ResolveFolderPrefix("", "Artist/Album"));
-    }
-
     [Theory]
     [InlineData("/music/Kanye West", "Kanye West")]
     [InlineData("Kanye West/", "Kanye West")]

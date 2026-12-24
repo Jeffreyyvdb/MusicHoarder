@@ -1,4 +1,8 @@
-import { fetchArtistImages, getArtistImageUrl, type ArtistPortrait } from '#lib/api-client.ts';
+import {
+  fetchArtistImages,
+  getArtistImageUrl,
+  type ArtistPortrait
+} from '#lib/api/artist-images.ts';
 
 export interface ArtistPortraitsHandle {
   readonly portraits: ReadonlyMap<string, ArtistPortrait>;

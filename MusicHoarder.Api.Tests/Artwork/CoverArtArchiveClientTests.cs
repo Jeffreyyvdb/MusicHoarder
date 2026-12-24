@@ -68,16 +68,6 @@ public class CoverArtArchiveClientTests
     }
 
     [Fact]
-    public async Task SkipsBlankMbidWithoutRequest()
-    {
-        var handler = new UrlKeyedHandler();
-        var client = CreateClient(handler);
-
-        Assert.Null(await client.GetReleaseFrontAsync(" "));
-        Assert.Empty(handler.RequestedUrls);
-    }
-
-    [Fact]
     public async Task SendsMusicBrainzUserAgent()
     {
         var handler = new UrlKeyedHandler

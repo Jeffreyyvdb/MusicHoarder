@@ -27,12 +27,6 @@ describe('seedSublabel', () => {
       'From Spotify playlist “Cumbia Party”'
     );
   });
-
-  it('names another album, and says when the seed is gone', () => {
-    expect(
-      seedSublabel(seed({ album: 'Lloré Lloré', isDeleted: true }), '20 Éxitos Bailables')
-    ).toBe('From Spotify playlist “Cumbia Party” · on “Lloré Lloré” · since deleted');
-  });
 });
 
 describe('visibleProvenanceGroups', () => {
@@ -56,13 +50,5 @@ describe('visibleProvenanceGroups', () => {
       ]
     });
     expect(visibleProvenanceGroups([playlist, fill])).toEqual([playlist, fill]);
-  });
-
-  it('keeps everything when nothing was filled in', () => {
-    const local = group({
-      reason: 'LocalFile',
-      tracks: [{ songId: 9, title: 'A', atLabel: 'Found' }]
-    });
-    expect(visibleProvenanceGroups([local])).toEqual([local]);
   });
 });

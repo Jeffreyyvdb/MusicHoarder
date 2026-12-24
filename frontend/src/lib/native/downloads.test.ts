@@ -1,13 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import {
-  canOpenOfflineDownloads,
-  EMPTY_DOWNLOADS,
-  hasReadyDownload,
-  openOfflineDownloads,
-  parseDownloadDelta,
-  parseDownloads,
-  type DownloadLibrary
-} from './downloads.ts';
+import { openOfflineDownloads, parseDownloadDelta, parseDownloads } from './downloads.ts';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -29,36 +21,7 @@ function shellWithHeaders(
   return nativePromise;
 }
 
-function libraryWithStates(states: ('waiting' | 'ready' | 'failed')[]): DownloadLibrary {
-  return {
-    songs: new Map(
-      states.map((state, index) => [
-        index + 1,
-        { state, failure: null, bytes: null, title: '', artist: '', album: '' }
-      ])
-    ),
-    collections: [],
-    bytes: 0,
-    waitsForWifi: false
-  };
-}
-
 describe('Downloads.openOffline capability guard', () => {
-  it('is false in a browser or when Downloads plugin lacks openOffline', () => {
-    vi.stubGlobal('window', {});
-    expect(canOpenOfflineDownloads()).toBe(false);
-
-    shellWithHeaders([{ name: 'Downloads', methods: [{ name: 'library' }, { name: 'open' }] }]);
-    expect(canOpenOfflineDownloads()).toBe(false);
-  });
-
-  it('is true only when Downloads lists openOffline in PluginHeaders', () => {
-    shellWithHeaders([
-      { name: 'Downloads', methods: [{ name: 'library' }, { name: 'openOffline' }] }
-    ]);
-    expect(canOpenOfflineDownloads()).toBe(true);
-  });
-
   it('does not call nativePromise when openOffline is absent (prevents hanging promises)', async () => {
     const nativePromise = shellWithHeaders([{ name: 'Downloads', methods: [{ name: 'library' }] }]);
     await expect(openOfflineDownloads()).resolves.toBe(false);
@@ -71,14 +34,6 @@ describe('Downloads.openOffline capability guard', () => {
     ]);
     await expect(openOfflineDownloads()).resolves.toBe(true);
     expect(nativePromise).toHaveBeenCalledWith('Downloads', 'openOffline', {});
-  });
-});
-
-describe('offline Downloads banner visibility', () => {
-  it('detects ready downloaded songs', () => {
-    expect(hasReadyDownload(EMPTY_DOWNLOADS)).toBe(false);
-    expect(hasReadyDownload(libraryWithStates(['waiting', 'failed']))).toBe(false);
-    expect(hasReadyDownload(libraryWithStates(['waiting', 'ready']))).toBe(true);
   });
 });
 

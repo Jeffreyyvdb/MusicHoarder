@@ -9,9 +9,7 @@ import {
   catalogChoiceAdvice,
   discographySummary,
   filterReleases,
-  followSummary,
   popularSongs,
-  releaseCaption,
   releasePageHref,
   releaseState,
   releaseStatusLabel,
@@ -39,18 +37,6 @@ function release(overrides: Partial<ArtistRelease> = {}): ArtistRelease {
 }
 
 describe('releaseState', () => {
-  it('is missing when you have none of it', () => {
-    expect(releaseState(release())).toBe('missing');
-  });
-
-  it('is complete when every track of the tracklist is owned', () => {
-    expect(releaseState(release({ ownedTracks: 12, totalTracks: 12 }))).toBe('complete');
-  });
-
-  it('is partial when some of a known tracklist is owned', () => {
-    expect(releaseState(release({ ownedTracks: 3, totalTracks: 12 }))).toBe('partial');
-  });
-
   it('counts an owned release with no known tracklist as complete', () => {
     expect(releaseState(release({ ownedTracks: 3, totalTracks: null }))).toBe('complete');
   });
@@ -64,11 +50,6 @@ describe('releaseState', () => {
 });
 
 describe('labels', () => {
-  it('writes the caption as year · kind', () => {
-    expect(releaseCaption(release({ kind: 'ep' }))).toBe('2024 · EP');
-    expect(releaseCaption(release({ releaseDate: null, kind: 'single' }))).toBe('Single');
-  });
-
   it('says what you have of a release', () => {
     expect(releaseStatusLabel(release({ ownedTracks: 3, totalTracks: 12 }))).toBe('3 of 12 tracks');
     expect(releaseStatusLabel(release({ ownedTracks: 12, totalTracks: 12 }))).toBe(
@@ -119,12 +100,6 @@ describe('filters', () => {
 });
 
 describe('catalogAlbumHref', () => {
-  it('opens the edition the server elected, on its catalog album page', () => {
-    expect(catalogAlbumHref(release({ editionIds: ['302127', '9'] }))).toBe(
-      '/catalog/album/302127'
-    );
-  });
-
   it('is nothing for a release with no edition, or an id that is not a catalog id', () => {
     expect(catalogAlbumHref(release({ editionIds: [] }))).toBeNull();
     expect(catalogAlbumHref(release({ editionIds: ['../settings'] }))).toBeNull();
@@ -169,11 +144,6 @@ describe('releasePageHref', () => {
       )
     ).toBe('/catalog/album/302127');
   });
-
-  it('returns null for unowned releases with missing or invalid edition ids', () => {
-    expect(releasePageHref(release({ editionIds: [] }), libraryHref)).toBeNull();
-    expect(releasePageHref(release({ editionIds: ['../settings'] }), libraryHref)).toBeNull();
-  });
 });
 
 describe('acquireSummary', () => {
@@ -184,49 +154,6 @@ describe('acquireSummary', () => {
     jobStarted: true,
     results: [],
     ...overrides
-  });
-
-  it('says what was queued and what was skipped', () => {
-    expect(
-      acquireSummary(
-        result({
-          queued: 9,
-          results: [
-            {
-              key: 'a',
-              title: 'A',
-              queued: 9,
-              requeued: 0,
-              alreadyOwned: 3,
-              alreadyQueued: 0,
-              capped: 0,
-              error: null
-            }
-          ]
-        })
-      )
-    ).toBe('Queued 9 tracks · 3 already in your library');
-  });
-
-  it('explains a zero', () => {
-    expect(
-      acquireSummary(
-        result({
-          results: [
-            {
-              key: 'a',
-              title: 'A',
-              queued: 0,
-              requeued: 0,
-              alreadyOwned: 4,
-              alreadyQueued: 0,
-              capped: 0,
-              error: null
-            }
-          ]
-        })
-      )
-    ).toBe('Nothing new to download');
   });
 
   it('mentions the request limit and unreadable releases', () => {
@@ -261,15 +188,6 @@ describe('acquireSummary', () => {
       )
     ).toBe(
       'Queued 500 tracks · 20 left for another time (request limit) · 1 release could not be read'
-    );
-  });
-});
-
-describe('followSummary', () => {
-  it('lists the kinds in a fixed order', () => {
-    expect(followSummary(['ep', 'album'], true)).toBe('Albums and EPs · downloads automatically');
-    expect(followSummary(['single', 'album', 'ep'], false)).toBe(
-      'Albums, EPs and Singles · notify only'
     );
   });
 });

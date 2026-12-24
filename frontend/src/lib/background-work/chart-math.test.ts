@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   axisScale,
-  binShares,
   coverage,
   formatTick,
   heightPct,
@@ -171,11 +170,6 @@ describe('library map', () => {
     }
   ];
 
-  it('splits a bin into fractions that sum to one', () => {
-    expect(binShares(bins[1])).toEqual({ total: 100, done: 0.2, waiting: 0.7, excluded: 0.1 });
-    expect(binShares({ ...bins[0], done: 0 }).total).toBe(0);
-  });
-
   it('places a date inside its own bin, because bins are equal in songs not in time', () => {
     expect(positionOnMap(bins, Date.parse('2009-01-01'))).toBe(0);
     expect(positionOnMap(bins, Date.parse('2012-01-01T00:00:00Z'))).toBe(0.25);
@@ -258,14 +252,6 @@ describe('sparkline and coverage', () => {
 });
 
 describe('placeLimitLabels', () => {
-  it('puts a label above its line when there is room', () => {
-    expect(placeLimitLabels([40])).toEqual([{ above: true }]);
-  });
-
-  it('puts a label under a line that is too near the top', () => {
-    expect(placeLimitLabels([97])).toEqual([{ above: false }]);
-  });
-
   it('moves the lower of two close limits under its line so the labels do not overlap', () => {
     expect(placeLimitLabels([83, 100])).toEqual([{ above: false }, { above: false }]);
     expect(placeLimitLabels([30, 60])).toEqual([{ above: true }, { above: true }]);

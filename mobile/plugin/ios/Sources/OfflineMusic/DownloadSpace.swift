@@ -26,19 +26,32 @@ public enum DownloadSpace {
     }
 
     /// Removes the partial files of transfers that failed. iOS keeps them so a transfer can be
-    /// resumed, which this app never does. Only for when no transfer is running; one that finished
-    /// while the app was away may still be waiting to be handed over, so recent files stay. Returns
-    /// how many were removed.
+    /// resumed, which this app never does. Only for when no transfer is running. A finished one may
+    /// still be waiting to be handed over, so recent files stay, unless `nothingWaiting`: then no
+    /// song is left that could want one. Returns how many were removed.
     @discardableResult
-    public static func removeLeftovers(inCaches caches: URL, now: Date = Date()) -> Int {
+    public static func removeLeftovers(inCaches caches: URL, nothingWaiting: Bool, now: Date = Date()) -> Int {
         let root = caches.appendingPathComponent("com.apple.nsurlsessiond/Downloads", isDirectory: true)
+        return removePartialFiles(in: root, ofAnyAge: nothingWaiting, now: now)
+    }
+
+    /// The same for the app's temporary folder, where iOS moves the partial files of a transfer that
+    /// was cut off with the app, and where transfers outside the background session write theirs.
+    @discardableResult
+    public static func removeLeftovers(inTemporary folder: URL, nothingWaiting: Bool, now: Date = Date()) -> Int {
+        removePartialFiles(in: folder, ofAnyAge: nothingWaiting, now: now)
+    }
+
+    private static func removePartialFiles(in root: URL, ofAnyAge: Bool, now: Date) -> Int {
         guard let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.contentModificationDateKey])
         else { return 0 }
         var removed = 0
         for case let file as URL in files
         where file.lastPathComponent.hasPrefix("CFNetworkDownload_") && file.pathExtension == "tmp" {
-            let changed = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
-            guard let changed, now.timeIntervalSince(changed) > leftoverAge else { continue }
+            if !ofAnyAge {
+                let changed = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+                guard let changed, now.timeIntervalSince(changed) > leftoverAge else { continue }
+            }
             if (try? FileManager.default.removeItem(at: file)) != nil { removed += 1 }
         }
         return removed

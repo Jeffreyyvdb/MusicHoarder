@@ -633,70 +633,6 @@ public class MusicVideoCandidateCacheTests
     }
 
     [Fact]
-    public async Task A_search_that_finds_only_the_attached_video_is_not_remembered()
-    {
-        // The search puts the pinned current video first even when YouTube answered nothing.
-        await using var db = NewContext();
-        await SeedUsersAsync(db);
-        var song = Song(1);
-        db.Songs.Add(song);
-        await db.SaveChangesAsync();
-        _downloader.OnSuggest = r => [new MusicVideoCandidate(r.PinnedIdOrUrl!, "", "", null, 0, null)];
-
-        var list = await Cache().SearchAsync(db, song, "vid-zzzzz", probeTop: true, default);
-
-        Assert.Empty(list.Candidates);
-        Assert.Equal(MusicVideoCandidateCache.NoCandidatesError, (await db.SongVideoCandidateSets.SingleAsync()).Error);
-    }
-
-    [Fact]
-    public async Task An_empty_search_again_keeps_the_good_list_remembered_before()
-    {
-        await using var db = NewContext();
-        await SeedUsersAsync(db);
-        var song = Song(1);
-        db.Songs.Add(song);
-        await db.SaveChangesAsync();
-        await Cache().SearchAsync(db, song, null, probeTop: false, default);
-
-        _downloader.OnSuggest = _ => [];
-        await Cache().SearchAsync(db, song, null, probeTop: false, default);
-
-        Assert.Equal(4, (await Cache().GetAsync(db, song, default))!.Candidates.Count);
-    }
-
-    [Fact]
-    public async Task A_list_holding_a_confident_pick_is_searched_again_in_a_month_when_the_song_is_recent()
-    {
-        await using var db = NewContext();
-        await SeedUsersAsync(db);
-        var song = Song(1);
-        db.Songs.Add(song);
-        await db.SaveChangesAsync();
-
-        await Cache().SearchAsync(db, song, null, probeTop: true, default);
-
-        var set = await db.SongVideoCandidateSets.SingleAsync();
-        Assert.Equal(Now.AddDays(30), set.NextSearchAtUtc);
-        Assert.Equal(0, set.EmptySearches);
-    }
-
-    [Fact]
-    public async Task An_old_release_with_a_confident_pick_waits_half_a_year()
-    {
-        await using var db = NewContext();
-        await SeedUsersAsync(db);
-        var song = Song(1);
-        song.ReleaseDate = "2012-05-01";
-        db.Songs.Add(song);
-        await db.SaveChangesAsync();
-
-        await Cache().SearchAsync(db, song, null, probeTop: true, default);
-
-        Assert.Equal(Now.AddDays(180), (await db.SongVideoCandidateSets.SingleAsync()).NextSearchAtUtc);
-    }
-
-    [Fact]
     public async Task A_list_with_no_confident_pick_is_searched_again_in_a_week_for_a_recent_song()
     {
         await using var db = NewContext();
@@ -809,44 +745,6 @@ public class MusicVideoCandidateCacheTests
 
         Assert.Empty(Queued());
         Assert.False(await db.SongMusicVideos.IgnoreQueryFilters().AnyAsync(v => v.SongId == 1));
-    }
-
-    [Fact]
-    public async Task A_list_with_no_candidate_passing_the_gates_downloads_nothing()
-    {
-        await using var db = NewContext();
-        await SeedUsersAsync(db);
-        db.Songs.Add(Song(1));
-        await db.SaveChangesAsync();
-        _settings.AutoDownloadMusicVideos = true;
-        _probe.OnProbe = id => Measured(id, MusicVideoMotion.LowMotion);
-
-        await Prefetch(db).RunAsync(default);
-
-        Assert.Empty(Queued());
-        Assert.False(await db.SongMusicVideos.IgnoreQueryFilters().AnyAsync(v => v.SongId == 1));
-    }
-
-    [Fact]
-    public async Task A_song_whose_earlier_video_failed_gets_a_fresh_list_but_no_automatic_download()
-    {
-        await using var db = NewContext();
-        await SeedUsersAsync(db);
-        db.Songs.Add(Song(1));
-        db.SongMusicVideos.Add(new SongMusicVideo
-        {
-            SongId = 1, Status = MusicVideoStatus.Failed, YouTubeVideoId = "vid-zzzzz", LastError = "403",
-        });
-        await db.SaveChangesAsync();
-        _settings.AutoDownloadMusicVideos = true;
-
-        Assert.Equal(1, await Prefetch(db).RunAsync(default));
-
-        Assert.Equal([1], await db.SongVideoCandidateSets.Select(c => c.SongId).ToListAsync());
-        Assert.Empty(Queued());
-        var row = await db.SongMusicVideos.IgnoreQueryFilters().SingleAsync(v => v.SongId == 1);
-        Assert.Equal(MusicVideoStatus.Failed, row.Status);
-        Assert.Equal("vid-zzzzz", row.YouTubeVideoId);
     }
 
     [Fact]

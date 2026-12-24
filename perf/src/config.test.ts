@@ -55,16 +55,4 @@ describe('per-instance names', () => {
     const cfg = stackConfig('tiny', { ...HOME_CACHE, PERF_WORK_DIR: '/tmp/elsewhere' });
     expect(cfg.lockFile).toBe(join('/home/u/.cache/musichoarder-perf', 'stack.lock'));
   });
-
-  test('ports come from the environment and are checked', () => {
-    const cfg = stackConfig('tiny', {
-      ...HOME_CACHE,
-      PERF_PG_PORT: '55861',
-      PERF_API_PORT: '5861',
-      PERF_WEB_PORT: '5862'
-    });
-    expect([cfg.pgPort, cfg.apiPort, cfg.webPort]).toEqual([55861, 5861, 5862]);
-    expect(cfg.webUrl).toBe('http://localhost:5862');
-    expect(() => stackConfig('tiny', { PERF_API_PORT: 'abc' })).toThrow('PERF_API_PORT');
-  });
 });

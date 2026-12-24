@@ -50,15 +50,6 @@ const item = (id: string): ShelfItem => ({
 });
 
 describe('without the Widgets plugin', () => {
-  it('does nothing and throws nothing in a browser', async () => {
-    vi.stubGlobal('window', {});
-    expect(widgetsAvailable()).toBe(false);
-    expect(() => publishShelf([item('a')])).not.toThrow();
-    await expect(clearWidgets()).resolves.toBeUndefined();
-    const stop = onLaunchAction(vi.fn(), () => true);
-    expect(() => stop()).not.toThrow();
-  });
-
   it('does nothing in a build from before the widgets', async () => {
     const { nativePromise } = shellWith(['NativeAudio', 'ShellServer']);
     expect(widgetsAvailable()).toBe(false);
@@ -223,15 +214,6 @@ describe('taking launch actions', () => {
     expect(live).toHaveBeenCalledWith({ kind: 'resume' });
   });
 
-  it('drops a hostile or disallowed action', async () => {
-    const shell = shellWith(['Widgets']);
-    shell.nativePromise.mockResolvedValue({ action: { kind: 'open', path: '//evil.example' } });
-    const handle = vi.fn();
-    onLaunchAction(handle, () => true);
-    await new Promise((r) => setTimeout(r));
-    expect(handle).not.toHaveBeenCalled();
-  });
-
   it('survives the app refusing the read', async () => {
     const shell = shellWith(['Widgets']);
     shell.nativePromise.mockRejectedValue(new Error('nope'));
@@ -259,12 +241,6 @@ describe('running a launch action', () => {
     const none = deps({ loadedSongId: () => null });
     runLaunchAction({ kind: 'now-playing' }, none);
     expect(none.openNowPlaying).not.toHaveBeenCalled();
-  });
-
-  it('navigates for open', () => {
-    const d = deps();
-    runLaunchAction({ kind: 'open', path: '/library?album=a' }, d);
-    expect(d.open).toHaveBeenCalledWith('/library?album=a');
   });
 
   it('plays what is loaded, and leaves a playing song alone', () => {

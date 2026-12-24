@@ -108,7 +108,7 @@ public sealed class YeTrackerCatalogService : ITrackerCatalogService
     }
 
     /// <summary>Lowercase, letters+digits only — used for the coarse contains filter.</summary>
-    private static string Normalize(string s)
+    internal static string Normalize(string s)
     {
         Span<char> buffer = s.Length <= 256 ? stackalloc char[s.Length] : new char[s.Length];
         var n = 0;

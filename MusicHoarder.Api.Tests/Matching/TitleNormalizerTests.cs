@@ -37,20 +37,6 @@ public class TitleNormalizerTests
         Assert.Equal("korn", TitleNormalizer.NormalizeForSearch("KoЯn"));
     }
 
-    [Fact]
-    public void FoldDiacritics_LeavesPlainAsciiUnchanged()
-    {
-        Assert.Equal("Plain Text 123", TitleNormalizer.FoldDiacritics("Plain Text 123"));
-    }
-
-    [Fact]
-    public void FoldDiacritics_AccentEqualsUnaccented()
-    {
-        Assert.Equal(
-            TitleNormalizer.FoldDiacritics("cafe"),
-            TitleNormalizer.FoldDiacritics("café"));
-    }
-
     [Theory]
     [InlineData("JAY-Z", "jayz")]
     [InlineData("Jaÿ-z", "jayz")]

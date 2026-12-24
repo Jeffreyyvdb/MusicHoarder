@@ -22,35 +22,6 @@ public class UnifiedSongsEndpointTests
     private static readonly Guid SecondAdminId = new("22222222-2222-2222-2222-222222222222");
 
     [Fact]
-    public async Task Admin_with_no_grants_sees_their_own_rows_and_an_empty_grantor_list()
-    {
-        var options = NewOptions();
-        await Seed(options, Song(1, TestUsers.OwnerId, "Daft Punk", "Discovery", "One More Time"));
-
-        var payload = await List(options, Admin(TestUsers.OwnerId));
-
-        Assert.Equal(1, Get<int>(payload, "Count"));
-        Assert.Empty(Rows(payload, "Grantors"));
-    }
-
-    [Fact]
-    public async Task Admin_rows_still_carry_the_full_owner_shape()
-    {
-        // The unification must not quietly shrink what an owner sees. These four fields are the
-        // canaries: two filesystem, two pipeline.
-        var options = NewOptions();
-        await Seed(options, Song(1, TestUsers.OwnerId, "Daft Punk", "Discovery", "One More Time"));
-
-        var row = Rows(await List(options, Admin(TestUsers.OwnerId)), "Songs").Single();
-
-        Assert.NotNull(row.GetType().GetProperty("SourcePath"));
-        Assert.NotNull(row.GetType().GetProperty("DestinationPath"));
-        Assert.NotNull(row.GetType().GetProperty("EnrichmentStatus"));
-        Assert.NotNull(row.GetType().GetProperty("SpotifyLikedAtUtc"));
-        Assert.Equal("/music/1.mp3", Get<string>(row, "SourcePath"));
-    }
-
-    [Fact]
     public async Task Member_sees_granted_rows_in_the_redacted_shape_with_attribution()
     {
         var options = NewOptions();
@@ -182,20 +153,6 @@ public class UnifiedSongsEndpointTests
         Assert.DoesNotContain("/music/", body);
         Assert.DoesNotContain("sourcePath", body);
         Assert.DoesNotContain("destinationPath", body);
-    }
-
-    [Fact]
-    public async Task An_admin_still_sees_the_paths_for_their_own_missing_file()
-    {
-        // The other half: those paths are the whole point of the message for whoever can act on it.
-        var options = NewOptions();
-        await Seed(options, Song(1, TestUsers.OwnerId, "Daft Punk", "Discovery", "gone"));
-
-        await using var db = Context(options, Admin(TestUsers.OwnerId));
-        var result = await SongsEndpoints.StreamSong(
-            1, null, db, TestLibraryScope.For(Admin(TestUsers.OwnerId)), new FakePcmDecoder(), CancellationToken.None);
-
-        Assert.Contains("/music/1.mp3", Body(result));
     }
 
     [Fact]

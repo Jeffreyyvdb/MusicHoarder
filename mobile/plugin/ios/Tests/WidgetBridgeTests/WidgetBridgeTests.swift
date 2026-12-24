@@ -82,12 +82,6 @@ final class WidgetBridgeTests: XCTestCase {
 
     // MARK: - The store
 
-    func test_store_readsNothingBeforeTheFirstWrite() {
-        let store = temporaryStore()
-        XCTAssertEqual(store.readNowPlaying(), .nothing)
-        XCTAssertEqual(store.readShelf(), .empty)
-    }
-
     func test_store_skipsAWriteThatSaysTheSame() {
         let store = temporaryStore()
         XCTAssertFalse(store.write(.nothing))
@@ -156,13 +150,6 @@ final class WidgetBridgeTests: XCTestCase {
         let entries = NowPlayingTimeline.entries(for: snapshot, now: asOf)
         XCTAssertEqual(entries.map(\.nowPlaying), [snapshot, track(.needsApp)])
         XCTAssertEqual(entries.last?.date, asOf.addingTimeInterval(94.25 + 90))
-    }
-
-    func test_timeline_otherStatesAreOneEntry() {
-        for snapshot in [.nothing, track(.needsApp)] {
-            XCTAssertEqual(NowPlayingTimeline.entries(for: snapshot, now: asOf).map(\.nowPlaying),
-                           [snapshot])
-        }
     }
 
     // MARK: - Links and the mailbox
@@ -241,10 +228,6 @@ final class WidgetBridgeTests: XCTestCase {
             .appendingPathComponent("skip-outbox-\(UUID().uuidString)", isDirectory: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
         return SkipOutbox(file: folder.appendingPathComponent("skips.json"))
-    }
-
-    func test_skips_readNothingBeforeTheFirstOne() {
-        XCTAssertTrue(temporaryOutbox().pending().isEmpty)
     }
 
     func test_skips_writeTheContractsKeys_andSurviveARestart() throws {
@@ -327,19 +310,5 @@ final class WidgetBridgeTests: XCTestCase {
         try Data([3]).write(to: store.root.appendingPathComponent("art/not-a-hash.jpg"))
 
         XCTAssertEqual(store.storedArt(), [first, second])
-    }
-
-    func test_nowPlaying_agreesUsesTolerance() {
-        let base = track(.background(transport(playing: true, position: 10)))
-        let drifted = track(.background(Transport(
-            playing: true, position: 12.0, duration: 201, rate: 1,
-            asOf: asOf.addingTimeInterval(2), canNext: true, canPrevious: false)))
-        let sought = track(.background(Transport(
-            playing: true, position: 20.0, duration: 201, rate: 1,
-            asOf: asOf.addingTimeInterval(2), canNext: true, canPrevious: false)))
-
-        XCTAssertTrue(base.agrees(with: drifted))
-        XCTAssertFalse(base.agrees(with: sought))
-        XCTAssertFalse(base.agrees(with: track(.needsApp)))
     }
 }

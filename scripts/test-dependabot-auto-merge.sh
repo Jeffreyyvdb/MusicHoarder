@@ -115,7 +115,7 @@ assert_wait_ci() {
 
 # --- Policy tests ---
 
-assert_policy "frontend-bun-patch" "true" "eligible" "Eligible frontend bun" \
+assert_policy "frontend-bun-patch" "true" "eligible" "Eligible bun update in /frontend" \
   DEPENDABOT_ECOSYSTEM="bun" \
   DEPENDABOT_DIRECTORY="/frontend" \
   DEPENDABOT_UPDATE_TYPE="version-update:semver-patch" \
@@ -127,7 +127,7 @@ assert_policy "frontend-bun-patch" "true" "eligible" "Eligible frontend bun" \
   PR_BODY="Bumps svelte." \
   PR_DRAFT="false"
 
-assert_policy "frontend-bun-post1-minor" "true" "eligible" "Eligible frontend bun" \
+assert_policy "frontend-bun-post1-minor" "true" "eligible" "Eligible bun update in /frontend" \
   DEPENDABOT_ECOSYSTEM="bun" \
   DEPENDABOT_DIRECTORY="/frontend" \
   DEPENDABOT_UPDATE_TYPE="version-update:semver-minor" \
@@ -139,7 +139,7 @@ assert_policy "frontend-bun-post1-minor" "true" "eligible" "Eligible frontend bu
   PR_BODY="Bumps vite." \
   PR_DRAFT="false"
 
-assert_policy "frontend-bun-grouped-safe-including-0x-patch" "true" "eligible" "Eligible frontend bun" \
+assert_policy "frontend-bun-grouped-safe-including-0x-patch" "true" "eligible" "Eligible bun update in /frontend" \
   DEPENDABOT_ECOSYSTEM="bun" \
   DEPENDABOT_DIRECTORY="/frontend" \
   DEPENDABOT_UPDATE_TYPE="version-update:semver-minor" \
@@ -194,7 +194,7 @@ assert_policy "frontend-bun-grouped-major-in-table-blocked" "false" "breaking" "
 | --- | --- | --- |
 | [vite](https://github.com/vitejs/vite) | 8.4.4 | 9.0.0 |"
 
-assert_policy "frontend-bun-grouped-prose-safe" "true" "eligible" "Eligible frontend bun" \
+assert_policy "frontend-bun-grouped-prose-safe" "true" "eligible" "Eligible bun update in /frontend" \
   DEPENDABOT_ECOSYSTEM="bun" \
   DEPENDABOT_DIRECTORY="/frontend" \
   DEPENDABOT_UPDATE_TYPE="version-update:semver-minor" \
@@ -264,14 +264,75 @@ assert_policy "non-main-target-branch-blocked" "false" "target-branch" "only tar
   DEPENDABOT_UPDATE_TYPE="version-update:semver-patch" \
   DEPENDABOT_TARGET_BRANCH="release/v1"
 
-assert_policy "non-frontend-bun-out-of-scope" "false" "out-of-scope" "scoped to bun updates in /frontend" \
+# Expanded CI-gated ecosystems/directories (all 8 ci-gate-covered dependabot.yml entries).
+assert_policy "perf-bun-patch" "true" "eligible" "Eligible bun update in /perf" \
+  DEPENDABOT_ECOSYSTEM="bun" \
+  DEPENDABOT_DIRECTORY="/perf" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-patch" \
+  DEPENDABOT_TARGET_BRANCH="main"
+
+assert_policy "spotiflac-pip-minor" "true" "eligible" "Eligible pip update in /sidecars/spotiflac" \
+  DEPENDABOT_ECOSYSTEM="pip" \
+  DEPENDABOT_DIRECTORY="/sidecars/spotiflac" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-minor" \
+  DEPENDABOT_TARGET_BRANCH="main" \
+  DEPENDABOT_PREVIOUS_VERSION="2.1.0" \
+  DEPENDABOT_NEW_VERSION="2.2.0"
+
+assert_policy "root-pip-patch" "true" "eligible" "Eligible pip update in /" \
+  DEPENDABOT_ECOSYSTEM="pip" \
+  DEPENDABOT_DIRECTORY="/" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-patch" \
+  DEPENDABOT_TARGET_BRANCH="main"
+
+assert_policy "root-nuget-patch" "true" "eligible" "Eligible nuget update in /" \
+  DEPENDABOT_ECOSYSTEM="nuget" \
+  DEPENDABOT_DIRECTORY="/" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-patch" \
+  DEPENDABOT_TARGET_BRANCH="main"
+
+assert_policy "root-docker-patch" "true" "eligible" "Eligible docker update in /" \
+  DEPENDABOT_ECOSYSTEM="docker" \
+  DEPENDABOT_DIRECTORY="/" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-patch" \
+  DEPENDABOT_TARGET_BRANCH="main"
+
+assert_policy "frontend-docker-minor" "true" "eligible" "Eligible docker update in /frontend" \
+  DEPENDABOT_ECOSYSTEM="docker" \
+  DEPENDABOT_DIRECTORY="/frontend" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-minor" \
+  DEPENDABOT_TARGET_BRANCH="main"
+
+assert_policy "spotiflac-docker-patch" "true" "eligible" "Eligible docker update in /sidecars/spotiflac" \
+  DEPENDABOT_ECOSYSTEM="docker" \
+  DEPENDABOT_DIRECTORY="/sidecars/spotiflac" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-patch" \
+  DEPENDABOT_TARGET_BRANCH="main"
+
+# Excluded ecosystems/directories remain out of scope.
+assert_policy "github-actions-out-of-scope" "false" "out-of-scope" "scoped to CI-gated ecosystems/directories" \
+  DEPENDABOT_ECOSYSTEM="github-actions" \
+  DEPENDABOT_DIRECTORY="/" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-patch"
+
+assert_policy "invariants-pip-out-of-scope" "false" "out-of-scope" "scoped to CI-gated ecosystems/directories" \
+  DEPENDABOT_ECOSYSTEM="pip" \
+  DEPENDABOT_DIRECTORY="/invariants" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-patch"
+
+assert_policy "mobile-bun-out-of-scope" "false" "out-of-scope" "scoped to CI-gated ecosystems/directories" \
   DEPENDABOT_ECOSYSTEM="bun" \
   DEPENDABOT_DIRECTORY="/mobile" \
   DEPENDABOT_UPDATE_TYPE="version-update:semver-patch"
 
-assert_policy "nuget-out-of-scope" "false" "out-of-scope" "scoped to bun updates in /frontend" \
-  DEPENDABOT_ECOSYSTEM="nuget" \
-  DEPENDABOT_DIRECTORY="/" \
+assert_policy "mobile-android-gradle-out-of-scope" "false" "out-of-scope" "scoped to CI-gated ecosystems/directories" \
+  DEPENDABOT_ECOSYSTEM="gradle" \
+  DEPENDABOT_DIRECTORY="/mobile/android" \
+  DEPENDABOT_UPDATE_TYPE="version-update:semver-patch"
+
+assert_policy "mobile-plugin-android-gradle-out-of-scope" "false" "out-of-scope" "scoped to CI-gated ecosystems/directories" \
+  DEPENDABOT_ECOSYSTEM="gradle" \
+  DEPENDABOT_DIRECTORY="/mobile/plugin/android" \
   DEPENDABOT_UPDATE_TYPE="version-update:semver-patch"
 
 # --- CI wait / verification tests ---
@@ -364,6 +425,7 @@ check_workflow_invariant() {
 check_workflow_invariant "no-github-token-merge-fallback" "must-not-contain" 'steps\.app-token\.outputs\.token[[:space:]]*\|\|[[:space:]]*secrets\.GITHUB_TOKEN'
 check_workflow_invariant "no-job-contents-write" "must-not-contain" '^[[:space:]]+contents:[[:space:]]*write'
 check_workflow_invariant "uses-policy-script" "must-contain" 'scripts/dependabot-auto-merge-policy\.sh'
+check_workflow_invariant "uses-ruleset-preflight" "must-contain" 'steps\.ruleset-preflight\.outputs\.ci_gate_required == '\''true'\'''
 check_workflow_invariant "uses-wait-for-ci-script" "must-contain" 'scripts/dependabot-wait-for-ci\.sh'
 check_workflow_invariant "uses-match-head-commit" "must-contain" 'gh pr merge .*--match-head-commit'
 check_workflow_invariant "checkout-base-sha" "must-contain" 'ref:[[:space:]]*\$\{\{[[:space:]]*github\.event\.pull_request\.base\.sha[[:space:]]*\}\}'

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ExternalLink } from '@lucide/svelte';
+  import { externalLinkIcon } from '#lib/components/public-icons.svelte';
   import PublicButton from '#lib/components/landing/PublicButton.svelte';
   import CommandBlock from '#lib/components/landing/CommandBlock.svelte';
   import LandingSection from '#lib/components/landing/LandingSection.svelte';
@@ -31,7 +31,7 @@
       target="_blank"
       rel="noopener noreferrer"
     >
-      <ExternalLink aria-hidden="true" />
+      {@render externalLinkIcon('')}
       View on GitHub
     </PublicButton>
   </div>

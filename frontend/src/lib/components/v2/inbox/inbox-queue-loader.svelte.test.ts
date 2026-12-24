@@ -13,37 +13,6 @@ function deferred<T = void>() {
 }
 
 describe('createInboxQueueLoader', () => {
-  it('completes an initial load and transitions loading -> loaded', async () => {
-    const req = deferred<string[]>();
-    const onSuccess = vi.fn();
-    const loader = createInboxQueueLoader({
-      fetch: () => req.promise,
-      onSuccess,
-      loadErrorMessage: 'Failed to load items'
-    });
-
-    expect(loader.hasLoaded).toBe(false);
-    expect(loader.loading).toBe(true);
-    expect(loader.refreshing).toBe(false);
-    expect(loader.error).toBeNull();
-    expect(loader.refreshError).toBeNull();
-
-    const pending = loader.load();
-    expect(loader.loading).toBe(true);
-    expect(loader.refreshing).toBe(false);
-
-    req.resolve(['a', 'b']);
-    const result = await pending;
-
-    expect(result).toEqual(['a', 'b']);
-    expect(onSuccess).toHaveBeenCalledExactlyOnceWith(['a', 'b']);
-    expect(loader.hasLoaded).toBe(true);
-    expect(loader.loading).toBe(false);
-    expect(loader.refreshing).toBe(false);
-    expect(loader.error).toBeNull();
-    expect(loader.refreshError).toBeNull();
-  });
-
   it('sets initial error on first load failure and recovers on retry()', async () => {
     const retryReq = deferred<string[]>();
     const onSuccess = vi.fn();

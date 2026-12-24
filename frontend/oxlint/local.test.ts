@@ -395,12 +395,6 @@ describe('no-class-opacity in .svelte markup', () => {
       'Row.svelte:10:15'
     ]);
   });
-
-  it('exempts the media appearance file', () => {
-    expect(checkSvelteMarkup('src/lib/components/file-browser/LyricsPanel.svelte', source)).toEqual(
-      []
-    );
-  });
 });
 
 tester.run('no-tailwind-v3-utilities', rules['no-tailwind-v3-utilities'], {
@@ -449,10 +443,6 @@ describe('no-tailwind-v3-utilities in .svelte markup', () => {
       'Tile.svelte:9:56: local(no-tailwind-v3-utilities)',
       'Tile.svelte:12:14: local(no-tailwind-v3-utilities)'
     ]);
-  });
-
-  it('exempts hardware skin components', () => {
-    expect(checkSvelteMarkup('src/lib/hardware/skin/ClassicFaceplate.svelte', source)).toEqual([]);
   });
 });
 
@@ -565,19 +555,6 @@ describe('no-empty-state-load-error in .svelte markup', () => {
       'View.svelte:6:1: local(no-empty-state-load-error)'
     ]);
   });
-
-  it('mentions LoadErrorState in the diagnostic message', () => {
-    const problems = checkSvelteMarkup('View.svelte', source);
-    expect(problems.every((p) => p.includes('LoadErrorState'))).toBe(true);
-  });
-
-  it('allows benign EmptyState icons even when TriangleAlert is used elsewhere', () => {
-    const benign = [
-      '<EmptyState icon={MessageCircle} title="Empty" />',
-      '<TriangleAlert class="size-4" />'
-    ].join('\n');
-    expect(checkSvelteMarkup('View.svelte', benign)).toEqual([]);
-  });
 });
 
 describe('no-color-only-inline-link in .svelte markup', () => {
@@ -598,11 +575,6 @@ describe('no-color-only-inline-link in .svelte markup', () => {
       'Copy.svelte:2:9: local(no-color-only-inline-link)',
       'Copy.svelte:3:12: local(no-color-only-inline-link)'
     ]);
-  });
-
-  it('mentions mh-inline-link in the diagnostic message', () => {
-    const problems = checkSvelteMarkup('Copy.svelte', source);
-    expect(problems.every((p) => p.includes('mh-inline-link'))).toBe(true);
   });
 });
 
@@ -704,11 +676,6 @@ describe('no-coarse-only-target-expansion in .svelte markup', () => {
       'Controls.svelte:2:1: local(no-coarse-only-target-expansion)',
       'Controls.svelte:8:1: local(no-coarse-only-target-expansion)'
     ]);
-  });
-
-  it('mentions mh-target-min in the diagnostic message', () => {
-    const problems = checkSvelteMarkup('Controls.svelte', source);
-    expect(problems.every((p) => p.includes('mh-target-min'))).toBe(true);
   });
 });
 

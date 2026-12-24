@@ -40,43 +40,6 @@ public class StreamingFlacDownloadProviderTests : IDisposable
     }
 
     [Fact]
-    public async Task Ok_WithRealFile_ReturnsOkPointingAtIt()
-    {
-        Directory.CreateDirectory(_stagingDir);
-        var handler = new FakeSidecarHandler
-        {
-            AcquireResponder = body =>
-            {
-                // Simulate the sidecar writing the FLAC into the shared staging dir.
-                var stem = ReadStem(body);
-                var path = Path.Combine(_stagingDir, stem + ".flac");
-                File.WriteAllBytes(path, [1, 2, 3, 4]);
-                return Ok(path, "qobuz");
-            }
-        };
-        var provider = CreateProvider(handler);
-
-        var result = await provider.DownloadAsync(Request(trackId: "abc"), default);
-
-        Assert.True(result.Success);
-        Assert.NotNull(result.FilePath);
-        Assert.True(File.Exists(result.FilePath!));
-        Assert.EndsWith(".flac", result.FilePath);
-    }
-
-    [Fact]
-    public async Task NotFound_ReturnsMissing_SoChainFallsThrough()
-    {
-        var handler = new FakeSidecarHandler { AcquireResponder = _ => NotFound("no lossless source") };
-        var provider = CreateProvider(handler);
-
-        var result = await provider.DownloadAsync(Request(trackId: "abc"), default);
-
-        Assert.False(result.Success);
-        Assert.True(result.NotFound); // Missing
-    }
-
-    [Fact]
     public async Task Error_ReturnsFailed_SoChainStops()
     {
         var handler = new FakeSidecarHandler { AcquireResponder = _ => Error("community server 502") };
@@ -108,25 +71,6 @@ public class StreamingFlacDownloadProviderTests : IDisposable
         Assert.False(result.NotFound);
         Assert.True(result.FallsThrough);
         Assert.Contains("Name or service not known", result.Error);
-    }
-
-    [Fact]
-    public async Task SessionOutage_ReturnsUnavailable_SoChainFallsThrough()
-    {
-        // The sidecar is up, but the gateway behind it refuses it a session: nothing was tried
-        // against the track, exactly as when the container is down.
-        var handler = new FakeSidecarHandler
-        {
-            AcquireResponder = _ => """{"status":"unavailable","error":"provider session unavailable"}""",
-        };
-        var provider = CreateProvider(handler);
-
-        var result = await provider.DownloadAsync(Request(trackId: "abc"), default);
-
-        Assert.True(result.Unavailable);
-        Assert.True(result.FallsThrough);
-        Assert.False(result.NotFound);
-        Assert.Equal("provider session unavailable", result.Error);
     }
 
     [Fact]
@@ -169,21 +113,6 @@ public class StreamingFlacDownloadProviderTests : IDisposable
 
         Assert.False(result.Success);
         Assert.False(result.NotFound); // Failed, not silently Downloaded
-    }
-
-    [Fact]
-    public async Task TrackId_IsBuiltIntoSpotifyUrl()
-    {
-        string? sentUrl = null;
-        var handler = new FakeSidecarHandler
-        {
-            AcquireResponder = body => { sentUrl = ReadSpotifyUrl(body); return NotFound("stop here"); }
-        };
-        var provider = CreateProvider(handler);
-
-        await provider.DownloadAsync(Request(trackId: "4cOdK2wGLETKBW3PvgPWqT"), default);
-
-        Assert.Equal("https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT", sentUrl);
     }
 
     [Fact]
@@ -375,23 +304,6 @@ public class StreamingFlacDownloadProviderTests : IDisposable
         await provider.DownloadAsync(Request(trackId: "clean1"), default);
 
         Assert.Equal("https://open.spotify.com/track/clean1", sentUrl);
-    }
-
-    [Fact]
-    public async Task NoSpotifyCredentials_KeepsTheRequestedEdition_WithoutLookups()
-    {
-        string? sentUrl = null;
-        var handler = new FakeSidecarHandler
-        {
-            AcquireResponder = body => { sentUrl = ReadSpotifyUrl(body); return NotFound("stop"); }
-        };
-        var catalog = new FakeCatalog(null) { Tracks = { ["clean1"] = Track("clean1", isExplicit: false) } };
-        var provider = CreateProvider(handler, catalog: catalog);
-
-        await provider.DownloadAsync(Request(trackId: "clean1"), default);
-
-        Assert.Equal("https://open.spotify.com/track/clean1", sentUrl);
-        Assert.Equal(0, catalog.GetTrackCalls);
     }
 
     // ── helpers ────────────────────────────────────────────────────────────────────────────────

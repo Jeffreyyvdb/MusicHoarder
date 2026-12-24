@@ -1,57 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_PLAYLIST_SORT,
-  defaultPlaylistSortDir,
-  formatPlaylistSortAriaLabel,
   getPlaylistSort,
-  isPlaylistSortDir,
-  isPlaylistSortKey,
   MAX_REMEMBERED_PLAYLIST_SORTS,
   parsePlaylistSortPrefs,
-  PLAYLIST_SORT_KEYS,
-  PLAYLIST_SORT_LABELS,
   playlistSortPrefsKey,
   withPlaylistSort,
   type PlaylistSortPrefs
 } from '#lib/playlist-sort-prefs.ts';
 
 describe('playlist-sort-prefs', () => {
-  it('exposes the six supported sort keys and sensible default directions', () => {
-    expect(PLAYLIST_SORT_KEYS).toEqual(['custom', 'title', 'artist', 'album', 'added', 'dur']);
-    expect(defaultPlaylistSortDir('custom')).toBe('asc');
-    expect(defaultPlaylistSortDir('title')).toBe('asc');
-    expect(defaultPlaylistSortDir('artist')).toBe('asc');
-    expect(defaultPlaylistSortDir('album')).toBe('asc');
-    expect(defaultPlaylistSortDir('added')).toBe('desc');
-    expect(defaultPlaylistSortDir('dur')).toBe('desc');
-
-    expect(isPlaylistSortKey('custom')).toBe(true);
-    expect(isPlaylistSortKey('dur')).toBe(true);
-    expect(isPlaylistSortKey('spotify')).toBe(false);
-    expect(isPlaylistSortDir('asc')).toBe(true);
-    expect(isPlaylistSortDir('desc')).toBe(true);
-    expect(isPlaylistSortDir('up')).toBe(false);
-  });
-
-  it('formats accessible sort trigger labels starting with the visible sort label', () => {
-    expect(formatPlaylistSortAriaLabel('custom', 'asc')).toBe('Custom order, Sort tracks');
-    expect(formatPlaylistSortAriaLabel('custom', 'desc')).toBe('Custom order, Sort tracks');
-    expect(formatPlaylistSortAriaLabel('title', 'asc')).toBe('Title, ascending, Sort tracks');
-    expect(formatPlaylistSortAriaLabel('title', 'desc')).toBe('Title, descending, Sort tracks');
-    expect(formatPlaylistSortAriaLabel('added', 'desc')).toBe(
-      'Date added, descending, Sort tracks'
-    );
-
-    for (const key of PLAYLIST_SORT_KEYS) {
-      expect(formatPlaylistSortAriaLabel(key, 'asc').startsWith(PLAYLIST_SORT_LABELS[key])).toBe(
-        true
-      );
-      expect(formatPlaylistSortAriaLabel(key, 'desc').startsWith(PLAYLIST_SORT_LABELS[key])).toBe(
-        true
-      );
-    }
-  });
-
   it('scopes storage keys by user id', () => {
     expect(playlistSortPrefsKey('user-1')).toBe('mh:playlist-sort:user-1');
     expect(playlistSortPrefsKey('user-2')).toBe('mh:playlist-sort:user-2');

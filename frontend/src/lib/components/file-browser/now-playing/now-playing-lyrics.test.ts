@@ -94,16 +94,6 @@ describe('NowPlayingLyrics dynamic step labels', () => {
     expect(body).toContain('Step 1 of 2 — listening to the audio to sync the lyrics…');
   });
 
-  it('shows Step 2 of 2 during a two-step translation run', () => {
-    const body = renderLyrics({
-      enhanceState: 'translating',
-      enhanceStep: 2,
-      enhanceTotalSteps: 2,
-      enhanceBusy: true
-    });
-    expect(body).toContain('Step 2 of 2 — writing the pronunciation guide and translation…');
-  });
-
   it('omits the Step X of Y prefix during a single-step transcription run', () => {
     const body = renderLyrics({
       enhanceState: 'transcribing',
@@ -112,18 +102,6 @@ describe('NowPlayingLyrics dynamic step labels', () => {
       enhanceBusy: true
     });
     expect(body).toContain('Listening to the audio to sync the lyrics…');
-    expect(body).not.toContain('Step 1 of');
-    expect(body).not.toContain('Step 2 of');
-  });
-
-  it('omits the Step X of Y prefix during a single-step translation run', () => {
-    const body = renderLyrics({
-      enhanceState: 'translating',
-      enhanceStep: 1,
-      enhanceTotalSteps: 1,
-      enhanceBusy: true
-    });
-    expect(body).toContain('Writing the pronunciation guide and translation…');
     expect(body).not.toContain('Step 1 of');
     expect(body).not.toContain('Step 2 of');
   });

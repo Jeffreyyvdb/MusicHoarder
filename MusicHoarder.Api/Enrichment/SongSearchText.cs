@@ -92,9 +92,9 @@ public static partial class SongSearchText
     /// </param>
     public static Resolved ResolveDetailed(SongMetadata song, string? sourceRoot = null)
     {
-        var artist = Clean(song.Artist);
-        var album = Clean(song.Album);
-        var title = Clean(song.Title);
+        var artist = song.Artist.TrimToNull();
+        var album = song.Album.TrimToNull();
+        var title = song.Title.TrimToNull();
         var trackNumber = song.TrackNumber is int t && t > 0 ? t : (int?)null;
 
         // Only touch the path for fields the tags didn't supply.
@@ -161,8 +161,8 @@ public static partial class SongSearchText
         // The first directory under the source root is the artist, the one directly containing the
         // file is the album (<Artist>/<Album?>/<track>). Each only exists when the path is deep
         // enough to have that directory level above the file.
-        string? artist = segments.Length >= 2 ? Clean(segments[0]) : null;
-        string? album = segments.Length >= 3 ? Clean(segments[^2]) : null;
+        string? artist = segments.Length >= 2 ? segments[0].TrimToNull() : null;
+        string? album = segments.Length >= 3 ? segments[^2].TrimToNull() : null;
 
         // Compilation folders ("Various Artists", "VA") name the album, not the performer — keep the
         // album hint but drop the bogus artist so providers don't search for an artist named "Various".
@@ -212,9 +212,6 @@ public static partial class SongSearchText
         text = WhitespacePattern().Replace(text, " ").Trim();
         return text.Length == 0 ? null : text;
     }
-
-    private static string? Clean(string? value)
-        => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     private static bool IsCompilationMarker(string artist)
         => artist.Equals("Various Artists", StringComparison.OrdinalIgnoreCase)

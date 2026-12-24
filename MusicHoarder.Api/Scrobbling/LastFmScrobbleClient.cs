@@ -14,7 +14,6 @@ public interface ILastFmScrobbleClient
     Task<LastFmSessionResult> GetSessionAsync(string token, CancellationToken ct);
     Task<ScrobbleConnectionTestResult> TestConnectionAsync(string sessionKey, CancellationToken ct);
     Task<ScrobbleDeliveryOutcome> UpdateNowPlayingAsync(string sessionKey, ScrobbleTrackPayload track, CancellationToken ct);
-    Task<ScrobbleDeliveryOutcome> ScrobbleAsync(string sessionKey, ScrobbleTrackPayload track, DateTime playedAtUtc, CancellationToken ct);
     Task<ScrobbleDeliveryOutcome> ScrobbleBatchAsync(string sessionKey, IReadOnlyList<ScrobbleSubmission> submissions, CancellationToken ct);
 }
 
@@ -22,7 +21,6 @@ public sealed class LastFmScrobbleClient(
     HttpClient httpClient,
     IOptionsMonitor<LastFmOptions> options) : ILastFmScrobbleClient
 {
-    public const string HttpClientName = "LastFmScrobble";
     public const int MaxBatchSize = 50;
 
     // Last.fm API error codes that are transient (retryable with backoff).
@@ -145,10 +143,6 @@ public sealed class LastFmScrobbleClient(
 
         return await PostSignedAsync(opts, parameters, ct);
     }
-
-    public Task<ScrobbleDeliveryOutcome> ScrobbleAsync(
-        string sessionKey, ScrobbleTrackPayload track, DateTime playedAtUtc, CancellationToken ct) =>
-        ScrobbleBatchAsync(sessionKey, [new ScrobbleSubmission(track, playedAtUtc)], ct);
 
     public async Task<ScrobbleDeliveryOutcome> ScrobbleBatchAsync(
         string sessionKey, IReadOnlyList<ScrobbleSubmission> submissions, CancellationToken ct)

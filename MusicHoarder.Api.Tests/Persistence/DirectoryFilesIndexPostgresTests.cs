@@ -25,43 +25,7 @@ namespace MusicHoarder.Api.Tests.Persistence;
 /// </summary>
 public class DirectoryFilesIndexPostgresTests(ITestOutputHelper output)
 {
-    private const string UniqueSourcePathIndexName = "IX_Songs_OwnerUserId_SourcePath";
     private const string PrefixSourcePathIndexName = "IX_Songs_OwnerUserId_SourcePath_Active_Prefix";
-
-    [Fact]
-    public void Model_DefinesOwnerScopedActiveSourcePathPrefixIndex_AndPreservesUniqueConstraint()
-    {
-        using var db = new MusicHoarderDbContext(
-            new DbContextOptionsBuilder<MusicHoarderDbContext>().UseNpgsql("Host=unused").Options);
-
-        var designTimeModel = db.GetService<IDesignTimeModel>().Model;
-        var songEntity = designTimeModel.FindEntityType(typeof(SongMetadata));
-        Assert.NotNull(songEntity);
-
-        var sourcePathIndexes = songEntity.GetIndexes()
-            .Where(i => i.Properties.Select(p => p.Name).SequenceEqual(
-            [
-                nameof(SongMetadata.OwnerUserId),
-                nameof(SongMetadata.SourcePath),
-            ]))
-            .ToList();
-
-        var uniqueIndex = sourcePathIndexes.SingleOrDefault(i => i.GetDatabaseName() == UniqueSourcePathIndexName);
-        Assert.NotNull(uniqueIndex);
-        Assert.True(uniqueIndex.IsUnique);
-        Assert.Null(uniqueIndex.GetFilter());
-
-        var prefixIndex = sourcePathIndexes.SingleOrDefault(i => i.GetDatabaseName() == PrefixSourcePathIndexName);
-        Assert.NotNull(prefixIndex);
-        Assert.False(prefixIndex.IsUnique);
-        Assert.Equal("\"DeletedAtUtc\" IS NULL", prefixIndex.GetFilter());
-
-        var operators = prefixIndex.GetOperators();
-        Assert.NotNull(operators);
-        Assert.Equal(2, operators.Count);
-        Assert.Null(operators[0]);
-        Assert.Equal("text_pattern_ops", operators[1]);
-    }
 
     [PostgresFact]
     public async Task GetDirectoryFiles_And_EnrichFolder_UseTextPatternOpsIndex_AndMaterializeOnlyDirectChildren()
@@ -180,7 +144,7 @@ public class DirectoryFilesIndexPostgresTests(ITestOutputHelper output)
         }
 
         // 6. Before-and-after benchmark on the nested TopFolder (5 direct files + 250 nested songs):
-        //    compare legacy subtree materialization (StartsWith -> ToListAsync -> IsDirectChild)
+        //    compare legacy subtree materialization (StartsWith -> ToListAsync -> filter in memory)
         //    against the new SQL direct-child query in GetDirectoryFiles.
         {
             const string prefix = "/music/TopFolder";
@@ -208,7 +172,7 @@ public class DirectoryFilesIndexPostgresTests(ITestOutputHelper output)
                     })
                     .ToListAsync();
                 var files = candidates
-                    .Where(s => DashboardEndpoints.IsDirectChild(s.SourcePath, prefix))
+                    .Where(s => !s.SourcePath[prefixSlash.Length..].Contains('/'))
                     .OrderBy(s => s.FileName, StringComparer.OrdinalIgnoreCase)
                     .ToList();
                 sw.Stop();

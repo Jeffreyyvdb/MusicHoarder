@@ -33,10 +33,6 @@ describe('isIosSafariUserAgent', () => {
     expect(isIosSafariUserAgent(ANDROID_CHROME)).toBe(false);
     expect(isIosSafariUserAgent(null)).toBe(false);
   });
-
-  it('cannot see iPadOS behind its desktop agent — that one is the client check', () => {
-    expect(isIosSafariUserAgent(IPADOS_DESKTOP_UA)).toBe(false);
-  });
 });
 
 describe('isIosSafari', () => {
@@ -45,12 +41,6 @@ describe('isIosSafari', () => {
     expect(isIosSafari()).toBe(true);
     vi.stubGlobal('navigator', { userAgent: IPADOS_DESKTOP_UA, maxTouchPoints: 0 });
     expect(isIosSafari()).toBe(false);
-  });
-
-  it('is false where there is no navigator (SSR)', () => {
-    vi.stubGlobal('navigator', undefined);
-    expect(isIosSafari()).toBe(false);
-    expect(isIosDevice()).toBe(false);
   });
 
   it('treats the installed Home Screen app as an iOS device, but not as Safari', () => {

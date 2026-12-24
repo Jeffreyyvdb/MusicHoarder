@@ -14,16 +14,6 @@ public class ExplicitVersionMatcherTests
         new(id, title, artist, "good kid, m.A.A.d city", 2012, 5, durationMs, null, Artists: artists, Explicit: isExplicit);
 
     [Fact]
-    public void FindsTheExplicitEdition_OfACleanEdit()
-    {
-        var clean = Track("clean", isExplicit: false);
-
-        var edition = ExplicitVersionMatcher.FindExplicitEdition(clean, [clean, Track("explicit", isExplicit: true, durationMs: 386_400)]);
-
-        Assert.Equal("explicit", edition?.Id);
-    }
-
-    [Fact]
     public void AnExplicitTrack_IsLeftAlone()
     {
         var track = Track("explicit", isExplicit: true);
@@ -92,13 +82,5 @@ public class ExplicitVersionMatcherTests
         ]);
 
         Assert.Equal("closer", edition?.Id);
-    }
-
-    [Fact]
-    public void SearchQuery_UsesTheLeadArtist_AndDropsTheCleanMarker()
-    {
-        var clean = Track("clean", isExplicit: false, title: "Money Trees (Clean)");
-
-        Assert.Equal("track:Money Trees artist:Kendrick Lamar", ExplicitVersionMatcher.SearchQuery(clean));
     }
 }

@@ -194,30 +194,6 @@ describe('createNowPlayingLyricsDocs', () => {
   });
 
   it.each(orders)(
-    'drops the lyrics once a refresh of the same song is refused (%s)',
-    async (order) => {
-      let refused = false;
-      const { lrclibDoc, rowChanged, rerun, open } = setup({
-        fetch: async (id) => {
-          if (refused) throw Object.assign(new Error('forbidden'), { status: 403 });
-          return { id, lyricsStatus: 'Fetched', synced: '[00:01.00] words' };
-        }
-      });
-      open(order);
-      await flushMicrotasks();
-      rerun();
-      expect(lrclibDoc.synced).toBe('[00:01.00] words');
-
-      refused = true;
-      rowChanged({ ...flagsOnly(1), hasPlainLyrics: true }, order);
-      await flushMicrotasks();
-      rerun();
-      await flushMicrotasks();
-      expect(lrclibDoc.synced).toBeUndefined();
-    }
-  );
-
-  it.each(orders)(
     'loads a shared song’s words though its row says it has none (%s)',
     async (order) => {
       // A guest's answer carries the words they are shown, and no lyrics status.

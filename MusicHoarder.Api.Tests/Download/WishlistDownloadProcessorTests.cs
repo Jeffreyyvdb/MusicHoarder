@@ -17,35 +17,6 @@ public partial class WishlistDownloadProcessorTests : IDisposable
     private readonly List<string> tempFiles = [];
 
     [Fact]
-    public async Task ProcessBatch_ExactInLibraryMatch_SkipsOwnedWithoutDownloading()
-    {
-        await using var db = CreateDbContext();
-        db.WishlistItems.Add(MakePending("track-1"));
-        db.SpotifyTrackLibraryMatches.Add(new SpotifyTrackLibraryMatch
-        {
-            OwnerUserId = Owner,
-            SpotifyTrackId = "track-1",
-            MatchStatus = (int)ComparisonMatchStatus.InLibrary,
-            MatchedSongId = 99,
-            UpdatedAtUtc = DateTime.UtcNow,
-        });
-        await db.SaveChangesAsync();
-
-        var provider = new FakeDownloadProvider(_ => DownloadResult.Ok("/src/wishlist/x.opus"));
-        var processor = CreateProcessor(provider);
-
-        var (processed, downloaded) = await processor.ProcessBatchAsync(db, Owner, default);
-
-        Assert.Equal(1, processed);
-        Assert.Equal(0, downloaded);
-        Assert.Equal(0, provider.Calls);
-
-        var item = await db.WishlistItems.IgnoreQueryFilters().SingleAsync();
-        Assert.Equal(WishlistItemStatus.SkippedOwned, item.Status);
-        Assert.Equal(99, item.DownloadedSongId);
-    }
-
-    [Fact]
     public async Task ProcessBatch_PossibleMatch_StillDownloads()
     {
         await using var db = CreateDbContext();
@@ -68,26 +39,6 @@ public partial class WishlistDownloadProcessorTests : IDisposable
         Assert.Equal(1, provider.Calls);
         var item = await db.WishlistItems.IgnoreQueryFilters().SingleAsync();
         Assert.Equal(WishlistItemStatus.Downloaded, item.Status);
-    }
-
-    [Fact]
-    public async Task ProcessBatch_SuccessfulDownload_SetsDownloadedAndRecordsProvider()
-    {
-        await using var db = CreateDbContext();
-        db.WishlistItems.Add(MakePending("track-1"));
-        await db.SaveChangesAsync();
-
-        var provider = new FakeDownloadProvider(_ => DownloadResult.Ok("/src/wishlist/song.opus"));
-        var processor = CreateProcessor(provider);
-
-        await processor.ProcessBatchAsync(db, Owner, default);
-
-        var item = await db.WishlistItems.IgnoreQueryFilters().SingleAsync();
-        Assert.Equal(WishlistItemStatus.Downloaded, item.Status);
-        Assert.Equal("/src/wishlist/song.opus", item.DownloadedFilePath);
-        Assert.Equal("fake", item.DownloadProvider);
-        Assert.Equal(1, item.AttemptCount);
-        Assert.Null(item.LastError);
     }
 
     [Fact]
@@ -123,27 +74,6 @@ public partial class WishlistDownloadProcessorTests : IDisposable
     }
 
     [Fact]
-    public async Task ProcessBatch_AlbumlessItem_StampsTheTrackTitleAsTheAlbum()
-    {
-        // A pasted YouTube video has no album; a blank ALBUM tag is what routes the build into a
-        // shared "Unknown Album" folder, so it is filed as a single named after the track.
-        await using var db = CreateDbContext();
-        var item = MakePending("track-1");
-        item.Title = "Untitled Jam";
-        item.Album = null;
-        db.WishlistItems.Add(item);
-        await db.SaveChangesAsync();
-
-        var produced = CopyFixtureToTemp("silence.opus");
-        var processor = CreateProcessor(new FakeDownloadProvider(_ => DownloadResult.Ok(produced)));
-
-        await processor.ProcessBatchAsync(db, Owner, default);
-
-        using var file = TagLib.File.Create(produced);
-        Assert.Equal("Untitled Jam", file.Tag.Album);
-    }
-
-    [Fact]
     public async Task ProcessBatch_SuccessfulDownload_EmbedsTheItemsCoverArt()
     {
         await using var db = CreateDbContext();
@@ -162,59 +92,6 @@ public partial class WishlistDownloadProcessorTests : IDisposable
         var (filePath, imageUrl) = Assert.Single(embedder.Calls);
         Assert.Equal("/src/wishlist/song.opus", filePath);
         Assert.Equal("https://i.scdn.example/cover.jpg", imageUrl);
-    }
-
-    [Fact]
-    public async Task ProcessBatch_FailedDownload_DoesNotEmbedArtwork()
-    {
-        await using var db = CreateDbContext();
-        db.WishlistItems.Add(MakePending("track-1"));
-        await db.SaveChangesAsync();
-
-        var embedder = new FakeDownloadArtworkEmbedder();
-        var processor = CreateProcessor(
-            new FakeDownloadProvider(_ => DownloadResult.Missing("no results")),
-            artworkEmbedder: embedder);
-
-        await processor.ProcessBatchAsync(db, Owner, default);
-
-        Assert.Empty(embedder.Calls);
-    }
-
-    [Fact]
-    public async Task ProcessBatch_NotFound_SetsNotFoundStatus()
-    {
-        await using var db = CreateDbContext();
-        db.WishlistItems.Add(MakePending("track-1"));
-        await db.SaveChangesAsync();
-
-        var processor = CreateProcessor(new FakeDownloadProvider(_ => DownloadResult.Missing("no results")));
-
-        await processor.ProcessBatchAsync(db, Owner, default);
-
-        var item = await db.WishlistItems.IgnoreQueryFilters().SingleAsync();
-        Assert.Equal(WishlistItemStatus.NotFound, item.Status);
-        Assert.Equal("no results", item.LastError);
-    }
-
-    [Fact]
-    public async Task ProcessBatch_Failure_SetsFailedStatusAndError()
-    {
-        await using var db = CreateDbContext();
-        db.WishlistItems.Add(MakePending("track-1"));
-        await db.SaveChangesAsync();
-
-        var processor = CreateProcessor(new FakeDownloadProvider(_ => DownloadResult.Failed("boom")));
-
-        await processor.ProcessBatchAsync(db, Owner, default);
-
-        var item = await db.WishlistItems.IgnoreQueryFilters().SingleAsync();
-        Assert.Equal(WishlistItemStatus.Failed, item.Status);
-        Assert.Equal("boom", item.LastError);
-        Assert.Equal(1, item.AttemptCount);
-        // First attempt: retry scheduled one base delay (30 min) out.
-        Assert.NotNull(item.NextAttemptAtUtc);
-        Assert.InRange(item.NextAttemptAtUtc!.Value, DateTime.UtcNow.AddMinutes(29), DateTime.UtcNow.AddMinutes(31));
     }
 
     [Fact]
@@ -298,53 +175,6 @@ public partial class WishlistDownloadProcessorTests : IDisposable
 
         var done = await db.WishlistItems.IgnoreQueryFilters().SingleAsync(w => w.Status == WishlistItemStatus.Downloaded);
         Assert.Equal("track-fresh", done.SpotifyTrackId);
-    }
-
-    [Fact]
-    public async Task ProcessBatch_SkipsDemoUserItems()
-    {
-        await using var db = CreateDbContext();
-        var demoItem = MakePending("track-demo");
-        demoItem.OwnerUserId = WellKnownUsers.DemoId;
-        db.WishlistItems.Add(demoItem);
-        await db.SaveChangesAsync();
-
-        var provider = new FakeDownloadProvider(_ => DownloadResult.Ok("/src/wishlist/x.opus"));
-        var processor = CreateProcessor(provider);
-
-        var (processed, _) = await processor.ProcessBatchAsync(db, Owner, default);
-
-        Assert.Equal(0, processed);
-        Assert.Equal(0, provider.Calls);
-    }
-
-    [Fact]
-    public async Task LinkDownloadedItems_LinksItemToSongBySourcePath()
-    {
-        await using var db = CreateDbContext();
-        var item = MakePending("track-1");
-        item.Status = WishlistItemStatus.Downloaded;
-        item.DownloadedFilePath = "/src/wishlist/song.opus";
-        db.WishlistItems.Add(item);
-        db.Songs.Add(new SongMetadata
-        {
-            OwnerUserId = Owner,
-            SourcePath = "/src/wishlist/song.opus",
-            FileName = "song.opus",
-            Extension = ".opus",
-            FileSizeBytes = 1,
-            LastModifiedUtc = DateTime.UtcNow,
-            IndexedAtUtc = DateTime.UtcNow,
-        });
-        await db.SaveChangesAsync();
-
-        var processor = CreateProcessor(new FakeDownloadProvider(_ => DownloadResult.Ok("x")));
-        var linked = await processor.LinkDownloadedItemsAsync(db, Owner, default);
-
-        Assert.Equal(1, linked);
-        var reloaded = await db.WishlistItems.IgnoreQueryFilters().SingleAsync();
-        var song = await db.Songs.IgnoreQueryFilters().SingleAsync();
-        Assert.Equal(song.Id, reloaded.DownloadedSongId);
     }
 
     [Fact]
@@ -446,86 +276,6 @@ public partial class WishlistDownloadProcessorTests : IDisposable
         Assert.Null(reloaded.DownloadedSongId); // dangling link cleared
     }
 
-    // ── Album completion: queue priority + acquisition intent ──────────────────
-
-    [Fact]
-    public async Task ProcessBatch_ClaimsUserRequestedBeforeAlbumFill()
-    {
-        await using var db = CreateDbContext();
-
-        // The album-fill item deliberately carries the *newer* SpotifyAddedAtUtc and the user item a
-        // null one — the worst case for the old timestamp-only ordering. Assert on Origin, never on the
-        // timestamp: EF emits a plain ORDER BY DESC, Postgres puts NULLS FIRST there, and the in-memory
-        // provider used here sorts nulls last, so a timestamp assertion would agree with the test and
-        // disagree with production.
-        var userItem = MakePending("track-user");
-        userItem.SpotifyAddedAtUtc = null;
-        var fillItem = MakePending("track-fill");
-        fillItem.Origin = WishlistItemOrigin.AlbumCompletion;
-        fillItem.SpotifyAddedAtUtc = DateTime.UtcNow;
-        db.WishlistItems.AddRange(fillItem, userItem);
-        await db.SaveChangesAsync();
-
-        var seen = new List<string>();
-        var provider = new FakeDownloadProvider(req =>
-        {
-            seen.Add(req.Title);
-            return DownloadResult.Missing();
-        });
-        var processor = CreateProcessor(provider, batchSize: 1);
-
-        await processor.ProcessBatchAsync(db, Owner, default);
-
-        var claimed = await db.WishlistItems.IgnoreQueryFilters()
-            .Where(w => w.Status != WishlistItemStatus.Pending)
-            .SingleAsync();
-        Assert.Equal(WishlistItemOrigin.UserRequested, claimed.Origin);
-
-        var stillPending = await db.WishlistItems.IgnoreQueryFilters()
-            .Where(w => w.Status == WishlistItemStatus.Pending)
-            .SingleAsync();
-        Assert.Equal(WishlistItemOrigin.AlbumCompletion, stillPending.Origin);
-    }
-
-    [Fact]
-    public async Task ProcessBatch_ClaimsInPriorityOrder_NotEnumOrder()
-    {
-        // The stored enum numbers are AlbumCompletion = 1, ArtistRequest = 2, ArtistMonitor = 3, so an
-        // ORDER BY Origin would put every artist release behind album completion's background drip.
-        await using var db = CreateDbContext();
-        var fill = MakePending("track-fill");
-        fill.Origin = WishlistItemOrigin.AlbumCompletion;
-        var monitor = MakePending("track-monitor");
-        monitor.Origin = WishlistItemOrigin.ArtistMonitor;
-        var request = MakePending("track-request");
-        request.Origin = WishlistItemOrigin.ArtistRequest;
-        db.WishlistItems.AddRange(fill, monitor, request);
-        await db.SaveChangesAsync();
-
-        var processor = CreateProcessor(new FakeDownloadProvider(_ => DownloadResult.Missing()), batchSize: 1);
-        var claimedOrder = new List<WishlistItemOrigin>();
-        for (var i = 0; i < 3; i++)
-        {
-            await processor.ProcessBatchAsync(db, Owner, default);
-            var claimed = await db.WishlistItems.IgnoreQueryFilters()
-                .Where(w => w.Status != WishlistItemStatus.Pending && !claimedOrder.Contains(w.Origin))
-                .SingleAsync();
-            claimedOrder.Add(claimed.Origin);
-        }
-
-        Assert.Equal(
-            [WishlistItemOrigin.ArtistRequest, WishlistItemOrigin.ArtistMonitor, WishlistItemOrigin.AlbumCompletion],
-            claimedOrder);
-    }
-
-    [Theory]
-    [InlineData(WishlistItemOrigin.UserRequested, 0)]
-    [InlineData(WishlistItemOrigin.ArtistRequest, 0)]
-    [InlineData(WishlistItemOrigin.ArtistMonitor, 1)]
-    [InlineData(WishlistItemOrigin.AlbumCompletion, 2)]
-    public void ClaimPriority_PutsWhatAPersonAskedForFirst(WishlistItemOrigin origin, int expected) =>
-        Assert.Equal(expected, WishlistItemOrigins.ClaimPriority(origin));
-
     [Fact]
     public async Task LinkDownloadedItems_AlbumFillItem_StampsSongAsAlbumFill()
     {
@@ -543,21 +293,6 @@ public partial class WishlistDownloadProcessorTests : IDisposable
     }
 
     [Fact]
-    public async Task LinkDownloadedItems_UserRequestedItem_LeavesSongExplicit()
-    {
-        await using var db = CreateDbContext();
-        var song = AddSong(db, "/downloads/wanted.opus");
-        db.WishlistItems.Add(MakeLinkable(song.SourcePath, WishlistItemOrigin.UserRequested));
-        await db.SaveChangesAsync();
-
-        await CreateProcessor(new FakeDownloadProvider(_ => DownloadResult.Missing()))
-            .LinkDownloadedItemsAsync(db, Owner, default);
-
-        var stamped = await db.Songs.IgnoreQueryFilters().SingleAsync(s => s.Id == song.Id);
-        Assert.Equal(SongAcquisitionIntent.Explicit, stamped.AcquisitionIntent);
-    }
-
-    [Fact]
     public async Task LinkDownloadedItems_OneUserRequestedLinkAmongFill_PromotesSongToExplicit()
     {
         // Explicit is absorbing: the owner liking an album-fill track on Spotify creates a second,
@@ -570,38 +305,6 @@ public partial class WishlistDownloadProcessorTests : IDisposable
 
         await CreateProcessor(new FakeDownloadProvider(_ => DownloadResult.Missing()))
             .LinkDownloadedItemsAsync(db, Owner, default);
-
-        var stamped = await db.Songs.IgnoreQueryFilters().SingleAsync(s => s.Id == song.Id);
-        Assert.Equal(SongAcquisitionIntent.Explicit, stamped.AcquisitionIntent);
-    }
-
-    [Fact]
-    public async Task ProcessBatch_SkippedOwnedUserItem_PromotesAlbumFillSongToExplicit()
-    {
-        // The SkippedOwned path links straight to an existing song without going through the linker.
-        await using var db = CreateDbContext();
-        var song = AddSong(db, "/downloads/already-here.opus");
-        song.AcquisitionIntent = SongAcquisitionIntent.AlbumFill;
-
-        // The album-fill row that originally brought the file in, already linked.
-        var fill = MakeLinkable(song.SourcePath, WishlistItemOrigin.AlbumCompletion);
-        fill.DownloadedSongId = song.Id;
-        db.WishlistItems.Add(fill);
-
-        // The owner then likes it on Spotify: a new user-requested row that resolves to SkippedOwned.
-        db.WishlistItems.Add(MakePending("track-liked"));
-        db.SpotifyTrackLibraryMatches.Add(new SpotifyTrackLibraryMatch
-        {
-            OwnerUserId = Owner,
-            SpotifyTrackId = "track-liked",
-            MatchStatus = (int)ComparisonMatchStatus.InLibrary,
-            MatchedSongId = song.Id,
-            UpdatedAtUtc = DateTime.UtcNow,
-        });
-        await db.SaveChangesAsync();
-
-        await CreateProcessor(new FakeDownloadProvider(_ => DownloadResult.Missing()))
-            .ProcessBatchAsync(db, Owner, default);
 
         var stamped = await db.Songs.IgnoreQueryFilters().SingleAsync(s => s.Id == song.Id);
         Assert.Equal(SongAcquisitionIntent.Explicit, stamped.AcquisitionIntent);

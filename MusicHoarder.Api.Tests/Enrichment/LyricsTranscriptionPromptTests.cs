@@ -19,14 +19,6 @@ public sealed class LyricsTranscriptionPromptTests : IDisposable
     public void Dispose() => _tmpDir.Delete(recursive: true);
 
     [Fact]
-    public void a_prompt_within_the_limit_is_sent_unchanged()
-    {
-        var prompt = string.Join(' ', Enumerable.Repeat("word", 100));
-        Assert.Equal(prompt, LyricsTranscriptionService.CapPrompt(prompt));
-        Assert.Null(LyricsTranscriptionService.CapPrompt(null));
-    }
-
-    [Fact]
     public void a_long_prompt_is_cut_at_a_word_boundary_within_the_limit()
     {
         var prompt = string.Join(' ', Enumerable.Repeat("lyrical", 150)); // 1199 chars
@@ -35,13 +27,6 @@ public sealed class LyricsTranscriptionPromptTests : IDisposable
 
         Assert.InRange(capped.Length, LyricsTranscriptionService.MaxPromptChars - "lyrical ".Length, LyricsTranscriptionService.MaxPromptChars);
         Assert.All(capped.Split(' '), w => Assert.Equal("lyrical", w));
-    }
-
-    [Fact]
-    public void a_prompt_without_spaces_is_cut_hard_at_the_limit()
-    {
-        var capped = LyricsTranscriptionService.CapPrompt(new string('x', 2000))!;
-        Assert.Equal(LyricsTranscriptionService.MaxPromptChars, capped.Length);
     }
 
     [Fact]

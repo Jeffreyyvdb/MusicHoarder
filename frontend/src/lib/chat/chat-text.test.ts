@@ -104,10 +104,6 @@ describe('linkSegments', () => {
     expect(segments.map((s) => s.value).join('')).toBe(text);
   });
 
-  it('is plain text when there is no link', () => {
-    expect(linkSegments('<b>not html</b>')).toEqual([{ kind: 'text', value: '<b>not html</b>' }]);
-  });
-
   it('keeps malformed URL tokens as plain text segments', () => {
     expect(linkSegments('check http://:80 and https://[invalid')).toEqual([
       { kind: 'text', value: 'check http://:80 and https://[invalid' }

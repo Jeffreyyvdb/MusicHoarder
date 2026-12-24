@@ -9,8 +9,7 @@ import {
   reorderList,
   replaceCategoryInCatalog,
   replaceModuleInCatalog,
-  sameOrder,
-  splitCategoryProviders
+  sameOrder
 } from './provider-order.ts';
 
 function makeModule(overrides: Partial<ProviderModuleDto> = {}): ProviderModuleDto {
@@ -59,39 +58,6 @@ function makeCategory(overrides: Partial<ProviderCategoryDto> = {}): ProviderCat
 }
 
 describe('provider-order', () => {
-  it('splits mixed categories into orderable and fixed providers', () => {
-    const lyrics = makeCategory({
-      id: 'lyrics',
-      label: 'Lyrics',
-      supportsOrdering: true,
-      providers: [
-        makeModule({
-          id: 'lyrics:lrclib',
-          category: 'lyrics',
-          supportsOrdering: true,
-          priority: 100
-        }),
-        makeModule({
-          id: 'lyrics:genius',
-          category: 'lyrics',
-          supportsOrdering: true,
-          priority: 200
-        }),
-        makeModule({
-          id: 'lyrics:ai-transcription',
-          category: 'lyrics',
-          supportsOrdering: false,
-          priority: 300
-        })
-      ]
-    });
-
-    const split = splitCategoryProviders(lyrics);
-    expect(split.orderable.map((p) => p.id)).toEqual(['lyrics:lrclib', 'lyrics:genius']);
-    expect(split.fixed.map((p) => p.id)).toEqual(['lyrics:ai-transcription']);
-    expect(canReorderCategory(lyrics)).toBe(true);
-  });
-
   it('disables reordering when category does not support ordering or has <2 orderable providers', () => {
     expect(canReorderCategory(makeCategory({ supportsOrdering: false }))).toBe(false);
     expect(

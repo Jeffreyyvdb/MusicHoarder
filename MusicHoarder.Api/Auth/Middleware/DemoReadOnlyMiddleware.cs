@@ -80,7 +80,7 @@ public sealed partial class DemoReadOnlyMiddleware
         await context.Response.WriteAsJsonAsync(new { error = "demo_read_only" });
     }
 
-    private static bool IsSafeMethod(string method) =>
+    internal static bool IsSafeMethod(string method) =>
         HttpMethods.IsGet(method) || HttpMethods.IsHead(method) || HttpMethods.IsOptions(method);
 
     private static bool IsAllowlistedWrite(string? path)

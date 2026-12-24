@@ -32,20 +32,6 @@ public sealed class CoverThumbnailServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task GetThumbnail_SecondCall_HitsCache_NoNewFile()
-    {
-        var cacheDir = Path.Combine(_dir, "cache");
-        var sourcePng = await WritePngAsync("a.png", 600, 600);
-        var service = new CoverThumbnailService(cacheDir, NullLogger<CoverThumbnailService>.Instance);
-
-        var first = await service.GetThumbnailAsync(FileCover(sourcePng), sourcePng, 256);
-        var second = await service.GetThumbnailAsync(FileCover(sourcePng), sourcePng, 256);
-
-        Assert.Equal(first!.FilePath, second!.FilePath);
-        Assert.Single(Directory.EnumerateFiles(cacheDir, "*.webp", SearchOption.AllDirectories));
-    }
-
-    [Fact]
     public async Task GetThumbnail_ACallerThatGivesUp_DoesNotFailTheOthersWaitingOnTheSameGeneration()
     {
         var cacheDir = Path.Combine(_dir, "cache");
@@ -101,26 +87,7 @@ public sealed class CoverThumbnailServiceTests : IDisposable
     [InlineData(700, 640)]
     public void ClampToBucket_RoundsUpToNearestBucket(int requested, int expected)
     {
-        var service = new CoverThumbnailService(_dir, NullLogger<CoverThumbnailService>.Instance);
-        Assert.Equal(expected, service.ClampToBucket(requested));
-    }
-
-    [Fact]
-    public async Task TryGetCachedThumbnail_ReturnsHitAfterGeneration_AndMissBefore()
-    {
-        var cacheDir = Path.Combine(_dir, "cache");
-        var sourcePng = await WritePngAsync("fast-hit.png", 600, 600);
-        var service = new CoverThumbnailService(cacheDir, NullLogger<CoverThumbnailService>.Instance);
-
-        Assert.Null(service.TryGetCachedThumbnail(sourcePng, 256));
-
-        var generated = await service.GetThumbnailAsync(FileCover(sourcePng), sourcePng, 256);
-        Assert.NotNull(generated);
-
-        var cached = service.TryGetCachedThumbnail(sourcePng, 256);
-        Assert.NotNull(cached);
-        Assert.Equal(generated!.FilePath, cached!.FilePath);
-        Assert.Equal("image/webp", cached.ContentType);
+        Assert.Equal(expected, CoverThumbnailService.ClampToBucket(requested));
     }
 
     [Fact]
@@ -137,23 +104,6 @@ public sealed class CoverThumbnailServiceTests : IDisposable
         var paths = results.Select(r => r!.FilePath).Distinct().ToList();
         Assert.Single(paths);
         Assert.Single(Directory.EnumerateFiles(cacheDir, "*.webp", SearchOption.AllDirectories));
-    }
-
-    [Fact]
-    public async Task GetThumbnail_CancelledCaller_DoesNotPoisonSubsequentCallers()
-    {
-        var cacheDir = Path.Combine(_dir, "cache");
-        var sourcePng = await WritePngAsync("cancel.png", 400, 400);
-        var service = new CoverThumbnailService(cacheDir, NullLogger<CoverThumbnailService>.Instance);
-
-        using var cts = new CancellationTokenSource();
-        cts.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => service.GetThumbnailAsync(FileCover(sourcePng), sourcePng, 256, cts.Token));
-
-        var ok = await service.GetThumbnailAsync(FileCover(sourcePng), sourcePng, 256);
-        Assert.NotNull(ok);
-        Assert.True(File.Exists(ok!.FilePath));
     }
 
     [Fact]

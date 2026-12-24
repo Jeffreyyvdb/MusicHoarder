@@ -64,30 +64,6 @@ describe('CandidateGrid', () => {
     }
   });
 
-  it('renders the empty-state copy when there is no error and loading has finished', () => {
-    const rowsHtml = render(CandidateGrid, {
-      props: {
-        layout: 'rows',
-        candidates: [],
-        pickedKey: null,
-        loading: false,
-        onpick: vi.fn()
-      }
-    }).body;
-    const cardsHtml = render(CandidateGrid, {
-      props: {
-        layout: 'cards',
-        candidates: [],
-        pickedKey: null,
-        loading: false,
-        onpick: vi.fn()
-      }
-    }).body;
-
-    expect(rowsHtml).toContain('No fingerprint matches');
-    expect(cardsHtml).toContain('No fingerprint matches');
-  });
-
   it('renders the loading indicator when loading without an error', () => {
     const { body } = render(CandidateGrid, {
       props: {

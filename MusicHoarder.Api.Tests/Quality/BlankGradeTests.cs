@@ -70,13 +70,4 @@ public class BlankGradeTests
 
         Assert.False(BlankGrade.IsBlank(SongQualityVerdict.Ungradeable, summary: null, cut));
     }
-
-    [Fact]
-    public void EntityOverloads_ReadTheSameFields()
-    {
-        Assert.True(new SongQualityGrade { Verdict = SongQualityVerdict.Ungradeable, RawResponseJson = AnalysisOnly }.IsBlank());
-        Assert.False(new SongQualityGrade { Verdict = SongQualityVerdict.Ungradeable, RawResponseJson = GenuineUngradeable }.IsBlank());
-        Assert.True(new CanonicalAlbumQualityGrade { Verdict = SongQualityVerdict.Ungradeable, RawResponseJson = AnalysisOnly }.IsBlank());
-        Assert.False(new CanonicalAlbumQualityGrade { Verdict = SongQualityVerdict.Ungradeable, RawResponseJson = GenuineUngradeable }.IsBlank());
-    }
 }

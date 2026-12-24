@@ -19,39 +19,33 @@ if [[ -z "$actionlint_bin" ]]; then
   exit 1
 fi
 
-shell_scripts=(
-  scripts/dokploy-preview.sh
-  scripts/check-action-pinning.sh
-  scripts/check-aspire-compose-drift.sh
-  scripts/check-dockerfile-pinning.sh
-  scripts/test-budget-action.sh
-  scripts/test-check-dockerfile-pinning.sh
-  scripts/check-workflow-cache-isolation.sh
-  scripts/test-check-workflow-cache-isolation.sh
-  scripts/check-workflow-concurrency.sh
-  scripts/test-check-workflow-concurrency.sh
-  scripts/check-workflow-permissions.sh
-  scripts/test-check-workflow-permissions.sh
-  scripts/check-workflow-timeouts.sh
-  scripts/dependabot-auto-merge-policy.sh
-  scripts/dependabot-wait-for-ci.sh
-  scripts/test-dependabot-auto-merge.sh
-  scripts/install-git-hooks.sh
-  scripts/lint-shell-and-workflows.sh
-  scripts/looping-apply-verification.sh
-  scripts/test-looping-apply-verification.sh
-  scripts/looping-validate-triage.sh
-  scripts/test-looping-validate-triage.sh
-  scripts/sync-main-ruleset.sh
-  scripts/test-sync-main-ruleset.sh
-  scripts/sync-ruleset-drift-issue.sh
-  scripts/test-sync-ruleset-drift-issue.sh
-  .githooks/commit-msg
-  .githooks/pre-push
-  frontend/scripts/ci-checks.sh
-  docker/api-entrypoint.sh
-  invariants/player/run-deep.sh
-)
+git_bin="$(command -v git || true)"
+if [[ -z "$git_bin" ]]; then
+  echo "error: git is required on PATH" >&2
+  exit 1
+fi
+
+if ! "$git_bin" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  echo "error: must be run inside a git worktree to discover tracked shell scripts" >&2
+  exit 1
+fi
+
+shell_scripts=()
+while IFS= read -r -d '' path; do
+  [[ -f "$path" ]] || continue
+  if [[ "$path" == .githooks/* ]]; then
+    IFS= read -r first_line < "$path" || true
+    if [[ ! "$first_line" =~ ^#![[:space:]]*(/[^[:space:]]*/)?(env[[:space:]]+(-[[:alnum:]]+[[:space:]]+)*)?(ba|da|k|a)?sh([[:space:]]|$) ]]; then
+      continue
+    fi
+  fi
+  shell_scripts+=("$path")
+done < <("$git_bin" ls-files -z -- '*.sh' '.githooks/*')
+
+if [[ "${#shell_scripts[@]}" -eq 0 ]]; then
+  echo "error: no tracked shell scripts discovered" >&2
+  exit 1
+fi
 
 echo "Running shellcheck on ${#shell_scripts[@]} shell scripts..."
 "$shellcheck_bin" --severity=style "${shell_scripts[@]}"
@@ -61,6 +55,12 @@ echo "Running actionlint on .github/workflows/..."
 
 echo "Checking GitHub Actions commit SHA pinning..."
 bash "$ROOT/scripts/check-action-pinning.sh"
+
+echo "Checking Dependabot labels manifest..."
+bash "$ROOT/scripts/check-dependabot-labels.sh"
+
+echo "Running Dependabot labels regression tests..."
+bash "$ROOT/scripts/test-check-dependabot-labels.sh"
 
 echo "Checking Dockerfile image digest pinning..."
 bash "$ROOT/scripts/check-dockerfile-pinning.sh"
@@ -95,4 +95,7 @@ bash "$ROOT/scripts/test-sync-main-ruleset.sh"
 echo "Running ruleset drift issue regression tests..."
 bash "$ROOT/scripts/test-sync-ruleset-drift-issue.sh"
 
-echo "shellcheck, actionlint, action pinning, Dockerfile pinning, workflow concurrency, workflow permissions, cache isolation, triage validation, budget action, looping verdict, Dependabot auto-merge, and ruleset drift checks passed"
+echo "Running PR preview GHCR prune regression tests..."
+bash "$ROOT/scripts/test-pr-preview-ghcr-prune.sh"
+
+echo "shellcheck, actionlint, action pinning, Dependabot labels, Dockerfile pinning, workflow concurrency, workflow permissions, cache isolation, triage validation, budget action, looping verdict, Dependabot auto-merge, ruleset drift, and PR preview GHCR prune checks passed"

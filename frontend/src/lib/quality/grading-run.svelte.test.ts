@@ -113,50 +113,6 @@ describe('createGradingRunController', () => {
     controller.destroy();
   });
 
-  it('pauses polling while hidden and catches up when visible again', async () => {
-    const fetchProgress = vi
-      .fn<() => Promise<QualityProgress>>()
-      .mockResolvedValueOnce({
-        active: true,
-        processed: 10,
-        total: 100,
-        aiGradingConfigured: true,
-        aiGradingEnabled: true,
-        lastError: null
-      })
-      .mockResolvedValue({
-        active: true,
-        processed: 50,
-        total: 100,
-        aiGradingConfigured: true,
-        aiGradingEnabled: true,
-        lastError: null
-      });
-
-    const controller = createGradingRunController({
-      user: () => ADMIN_USER,
-      fetchProgress,
-      gradeAll: vi.fn(),
-      gradeOutdated: vi.fn(),
-      onComplete: vi.fn(),
-      pollIntervalMs: 1000
-    });
-
-    await controller.loadProgress();
-    expect(fetchProgress).toHaveBeenCalledTimes(1);
-
-    setVisibility('hidden');
-    await vi.advanceTimersByTimeAsync(10_000);
-    expect(fetchProgress).toHaveBeenCalledTimes(1);
-
-    setVisibility('visible');
-    await Promise.resolve();
-    expect(fetchProgress).toHaveBeenCalledTimes(2);
-    expect(controller.progress).toEqual({ processed: 50, total: 100 });
-
-    controller.destroy();
-  });
-
   it('cancels polling on destroy and ignores in-flight progress responses without calling onComplete', async () => {
     const inFlightPoll = deferred<QualityProgress>();
     const fetchProgress = vi

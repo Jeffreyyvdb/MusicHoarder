@@ -1457,12 +1457,6 @@ public static class SongsEndpoints
         }
     }
 
-    private static long SafeLastWriteTicks(string path)
-    {
-        try { return File.GetLastWriteTimeUtc(path).Ticks; }
-        catch { return 0; }
-    }
-
     internal static async Task<IResult> GetSongCover(
         int id,
         MusicHoarderDbContext db,
@@ -1504,9 +1498,45 @@ public static class SongsEndpoints
         // parent song's owner, and the song was already authorized above.
         Task<string?> FallbackVideoThumbAsync() => FindMusicVideoThumbnailAsync(db, song.Id, ct);
 
-        return await ServeCoverAsync(
+        var result = await ServeCoverAsync(
             song, coverArtResolver, thumbnails, coverCache, http, size, FallbackVideoThumbAsync,
             thumbCacheControl, fullCacheControl, version);
+        if (song.HasCoverArt && result is Microsoft.AspNetCore.Http.HttpResults.NotFound)
+            await ClearStaleCoverFlagAsync(song, db, coverArtResolver, ct);
+        return result;
+    }
+
+    /// <summary>
+    /// The app asks for a cover only while <see cref="SongMetadata.HasCoverArt"/> is set, and the cover
+    /// sweep fetches one only while it is not. A flag left behind by a cover that has since gone
+    /// therefore costs a full search on every page and keeps a new cover away. Clears it once the
+    /// files prove there is none; whatever writes a cover sets it again.
+    /// </summary>
+    private static async Task ClearStaleCoverFlagAsync(
+        SongMediaRef song, MusicHoarderDbContext db, ICoverArtResolver coverArtResolver, CancellationToken ct)
+    {
+        // A music video's thumbnail counts as a cover too, and its file may only be out of reach.
+        if (await db.SongMusicVideos.IgnoreQueryFilters().AnyAsync(v => v.SongId == song.Id, ct))
+            return;
+
+        var proven = await RunCoverIoAsync(() =>
+        {
+            var files = new[] { song.SourcePath, song.DestinationPath }
+                .Where(path => !string.IsNullOrEmpty(path) && File.Exists(path))
+                .ToList();
+            return files.Count > 0 && files.All(path => coverArtResolver.HasNoCover(path!));
+        }, ct);
+        if (!proven)
+            return;
+
+        // Only the row the search was made for: a cover written or a file moved meanwhile stands.
+        var row = await db.Songs.IgnoreQueryFilters().FirstOrDefaultAsync(
+            s => s.Id == song.Id && s.HasCoverArt && s.DestinationPath == song.DestinationPath
+                && s.LastModifiedUtc == song.LastModifiedUtc && s.CoverUpdatedAtUtc == song.CoverUpdatedAtUtc, ct);
+        if (row is null)
+            return;
+        row.HasCoverArt = false;
+        await db.SaveChangesAsync(ct);
     }
 
     /// <summary>
@@ -1547,7 +1577,7 @@ public static class SongsEndpoints
         var now = DateTime.UtcNow;
         if (coverCache.RestatDue(entry, now))
         {
-            var stamp = await RunCoverIoAsync(() => SafeLastWriteTicks(entry.IdentityPath), ioCt);
+            var stamp = await RunCoverIoAsync(() => CoverThumbnailService.SafeLastWriteTicks(entry.IdentityPath), ioCt);
             if (stamp != entry.IdentityStamp)
                 coverCache.Invalidate(song.Id);
             else
@@ -1622,25 +1652,6 @@ public static class SongsEndpoints
     /// no real cover art resolved — the common artful case skips that query altogether.
     /// </para>
     /// </summary>
-    internal static Task<IResult> ServeCoverAsync(
-        SongMetadata song,
-        ICoverArtResolver coverArtResolver,
-        ICoverThumbnailService thumbnails,
-        ICoverResolutionCache? coverCache,
-        HttpContext http,
-        int? size,
-        string? musicVideoThumbnailPath = null) =>
-        ServeCoverAsync(
-            new SongMediaRef(
-                song.Id, song.IsSynthetic, song.SourcePath, song.DestinationPath,
-                song.LastModifiedUtc, song.LibraryBuiltAtUtc, song.HasCoverArt, song.CoverUpdatedAtUtc),
-            coverArtResolver,
-            thumbnails,
-            coverCache,
-            http,
-            size,
-            musicVideoThumbnailPath is null ? null : () => Task.FromResult<string?>(musicVideoThumbnailPath));
-
     internal static async Task<IResult> ServeCoverAsync(
         SongMediaRef song,
         ICoverArtResolver coverArtResolver,
@@ -1716,7 +1727,7 @@ public static class SongsEndpoints
         if (coverCache is not null)
         {
             var identity = cover.FilePath ?? coverSourceAudioPath;
-            var identityStamp = await RunCoverIoAsync(() => SafeLastWriteTicks(identity), ioCt);
+            var identityStamp = await RunCoverIoAsync(() => CoverThumbnailService.SafeLastWriteTicks(identity), ioCt);
             coverCache.Store(song.Id, new CoverResolutionEntry(
                 AudioFilePath: filePath,
                 CoverFilePath: cover.FilePath,

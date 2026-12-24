@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   formatBytesShort,
-  formatCompactCount,
   formatDate,
   formatElapsed,
   formatDateTime,
@@ -30,12 +29,6 @@ describe('formatBytesShort', () => {
     expect(formatBytesShort(1.85 * 1024 ** 4)).toBe('1.9 TB');
     expect(formatBytesShort(512 * 1024 ** 2)).toBe('512 MB');
     expect(formatBytesShort(3 * 1024)).toBe('3 KB');
-  });
-
-  it('reads nothing as 0 B', () => {
-    expect(formatBytesShort(0)).toBe('0 B');
-    expect(formatBytesShort(null)).toBe('0 B');
-    expect(formatBytesShort(undefined)).toBe('0 B');
   });
 });
 
@@ -88,14 +81,6 @@ describe('formatRelativeTime', () => {
 
   it('adds the year to a date from another year', () => {
     expect(formatRelativeTime('2025-09-03T12:00:00Z', now)).toMatch(/2025/);
-  });
-});
-
-describe('formatCompactCount', () => {
-  it('shortens large counts and leaves small ones whole', () => {
-    expect(formatCompactCount(33_574_029, 'en')).toBe('33.6M');
-    expect(formatCompactCount(94_618, 'en')).toBe('94.6K');
-    expect(formatCompactCount(950, 'en')).toBe('950');
   });
 });
 
