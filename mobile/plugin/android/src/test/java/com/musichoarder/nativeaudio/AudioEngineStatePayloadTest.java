@@ -42,4 +42,59 @@ public class AudioEngineStatePayloadTest {
         assertEquals(2, upcomingJson.length());
         assertEquals(upcoming.get(0), upcomingJson.getString(0));
     }
+
+    @Test
+    public void sleepTimerSchedulesDeadlinePausesAndClearsOnCancel() {
+        final long[] now = { 1_000_000L };
+        final int[] pauses = { 0 };
+        final long[] scheduledDelay = { -1L };
+        final Runnable[] pending = { null };
+
+        AudioEngine.SleepTimer timer = new AudioEngine.SleepTimer(
+            new AudioEngine.SleepTimer.Scheduler() {
+                @Override
+                public void schedule(long delayMs, Runnable task) {
+                    scheduledDelay[0] = delayMs;
+                    pending[0] = task;
+                }
+
+                @Override
+                public void cancel(Runnable task) {
+                    if (pending[0] == task) {
+                        pending[0] = null;
+                    }
+                }
+            },
+            () -> now[0],
+            () -> pauses[0]++
+        );
+
+        timer.set("duration", now[0] + 900_000L);
+        assertEquals("duration", timer.mode());
+        assertEquals(Long.valueOf(now[0] + 900_000L), timer.endsAtMs());
+        assertEquals(900_000L, scheduledDelay[0]);
+        assertTrue(pending[0] != null);
+
+        // Clearing cancels the scheduled callback so stale pauses never fire.
+        Runnable cancelledTask = pending[0];
+        timer.clear();
+        assertEquals("off", timer.mode());
+        assertTrue(pending[0] == null);
+        cancelledTask.run();
+        assertEquals(0, pauses[0]);
+
+        // Re-scheduling and running the callback pauses playback and resets state.
+        timer.set("duration", now[0] + 300_000L);
+        assertTrue(pending[0] != null);
+        pending[0].run();
+        assertEquals(1, pauses[0]);
+        assertEquals("off", timer.mode());
+
+        // End-of-track mode consumes once and clears.
+        timer.set("end_of_track", null);
+        assertEquals("end_of_track", timer.mode());
+        assertTrue(timer.consumeEndOfTrack());
+        assertEquals("off", timer.mode());
+        assertFalse(timer.consumeEndOfTrack());
+    }
 }

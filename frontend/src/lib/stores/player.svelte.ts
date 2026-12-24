@@ -19,6 +19,7 @@ import { playbackQualityStore } from '#lib/stores/playback-quality.svelte.ts';
 import {
   createNativeAudio,
   type NativeAudio,
+  type NativeSleepTimer,
   type NativeTrack,
   type PlayerAudio,
   type RemoteCommand
@@ -216,6 +217,16 @@ let shuffleOn = $state(false);
  * the tail, `'all'` wraps back to index 0, and `'one'` loops the current track in place.
  */
 let repeatMode = $state<RepeatMode>('off');
+export type SleepTimerMode = 'off' | 'duration' | 'end_of_track';
+/**
+ * Local sleep timer state: `'off'`, `'duration'` (pauses when `sleepTimerEndsAt` elapses), or
+ * `'end_of_track'` (pauses once the current track finishes, even when repeat-one is active).
+ */
+let sleepTimerMode = $state<SleepTimerMode>('off');
+let sleepTimerEndsAt = $state<number | null>(null);
+let sleepTimerRemainingSeconds = $state(0);
+let sleepTimerTimeout: ReturnType<typeof setTimeout> | null = null;
+let sleepTimerInterval: ReturnType<typeof setInterval> | null = null;
 /**
  * The list the shuffled queue was made from, in its own order: what turning shuffle off goes back
  * to. Null when that order is not known here (a reload, a session picked up from another device);
@@ -582,6 +593,7 @@ function syncNativeQueue() {
   untrack(() => {
     native.setCommands(remoteAvailable('next'), remoteAvailable('previous'));
     native.setRepeatMode(repeatMode);
+    native.setSleepTimer(nativeSleepTimerPayload());
     const upcoming: NativeTrack[] = [];
     if (queueIndex >= 0 && queue.length > 0) {
       if (repeatMode === 'all') {
@@ -732,6 +744,15 @@ function cameRoundToStart(el: PlayerAudio): boolean {
 /** The song played to its end: what an `ended` event would have meant. */
 function songFinished(el: PlayerAudio) {
   lastPlayedPosition = 0; // where the element is now, so the jump is not seen twice
+  if (sleepTimerMode === 'end_of_track') {
+    cancelSleepTimer();
+    sourceFinished = true;
+    localPause();
+    currentTime = 0;
+    updatePositionState();
+    sync?.changed();
+    return;
+  }
   if (repeatMode === 'one' && currentSong) {
     // Web `<audio>` already runs with `loop = true`, so keep playback flowing from 0:00.
     currentTime = 0;
@@ -2471,6 +2492,111 @@ function setPlaybackRate(rate: number) {
   sync?.changed(); // other devices extrapolate the position at this rate
 }
 
+function clearSleepTimerHandles() {
+  if (sleepTimerTimeout !== null) clearTimeout(sleepTimerTimeout);
+  if (sleepTimerInterval !== null) clearInterval(sleepTimerInterval);
+  sleepTimerTimeout = null;
+  sleepTimerInterval = null;
+}
+
+function nativeSleepTimerPayload(): NativeSleepTimer {
+  if (sleepTimerMode === 'duration' && sleepTimerEndsAt !== null) {
+    return { mode: 'duration', endsAtMs: sleepTimerEndsAt };
+  }
+  if (sleepTimerMode === 'end_of_track') {
+    return { mode: 'end_of_track' };
+  }
+  return { mode: 'off' };
+}
+
+function syncNativeSleepTimer() {
+  nativeEl?.setSleepTimer(nativeSleepTimerPayload());
+}
+
+function updateSleepTimerRemaining() {
+  if (sleepTimerMode !== 'duration' || sleepTimerEndsAt === null) return;
+  const remainingMs = sleepTimerEndsAt - Date.now();
+  if (remainingMs <= 0) {
+    fireSleepTimer();
+    return;
+  }
+  sleepTimerRemainingSeconds = Math.ceil(remainingMs / 1000);
+}
+
+function fireSleepTimer() {
+  clearSleepTimerHandles();
+  sleepTimerMode = 'off';
+  sleepTimerEndsAt = null;
+  sleepTimerRemainingSeconds = 0;
+  syncNativeSleepTimer();
+  pauseLocal();
+}
+
+function scheduleSleepTimerDeadline(endsAtMs: number) {
+  clearSleepTimerHandles();
+  const remainingMs = endsAtMs - Date.now();
+  if (remainingMs <= 0) {
+    cancelSleepTimer();
+    return;
+  }
+  sleepTimerMode = 'duration';
+  sleepTimerEndsAt = endsAtMs;
+  sleepTimerRemainingSeconds = Math.ceil(remainingMs / 1000);
+  sleepTimerTimeout = setTimeout(() => {
+    fireSleepTimer();
+  }, remainingMs);
+  // eslint-disable-next-line local/no-bare-poll -- local sleep timer countdown clock, not a server poll
+  sleepTimerInterval = setInterval(() => {
+    updateSleepTimerRemaining();
+  }, 1000);
+  syncNativeSleepTimer();
+}
+
+function setSleepTimer(minutes: number) {
+  if (remoteView() !== null) return;
+  if (!Number.isFinite(minutes) || minutes <= 0) {
+    cancelSleepTimer();
+    return;
+  }
+  scheduleSleepTimerDeadline(Date.now() + Math.round(minutes * 60_000));
+}
+
+function adjustSleepTimer(deltaMinutes: number) {
+  if (remoteView() !== null) return;
+  if (!Number.isFinite(deltaMinutes) || deltaMinutes === 0) return;
+  if (sleepTimerMode === 'duration' && sleepTimerEndsAt !== null) {
+    const nextEndsAt = sleepTimerEndsAt + Math.round(deltaMinutes * 60_000);
+    if (nextEndsAt <= Date.now()) {
+      cancelSleepTimer();
+      return;
+    }
+    scheduleSleepTimerDeadline(nextEndsAt);
+    return;
+  }
+  if (deltaMinutes > 0) {
+    setSleepTimer(deltaMinutes);
+  } else {
+    cancelSleepTimer();
+  }
+}
+
+function setSleepTimerEndOfTrack() {
+  if (remoteView() !== null) return;
+  clearSleepTimerHandles();
+  sleepTimerMode = 'end_of_track';
+  sleepTimerEndsAt = null;
+  sleepTimerRemainingSeconds = 0;
+  syncNativeSleepTimer();
+}
+
+function cancelSleepTimer() {
+  clearSleepTimerHandles();
+  sleepTimerMode = 'off';
+  sleepTimerEndsAt = null;
+  sleepTimerRemainingSeconds = 0;
+  syncNativeSleepTimer();
+}
+
 /** Open Safari's AirPlay route picker for the audio element (no-op where it does not exist). */
 function showAirPlayPicker() {
   if (nativeEl) {
@@ -2524,6 +2650,7 @@ function stop() {
   playbackFailed = false;
   clearRecovery();
   clearBuffering();
+  cancelSleepTimer();
   sourceIsConverted = false;
   suspectedFormat = null;
   sourceNeedsReload = false;
@@ -3098,6 +3225,22 @@ export const playerStore = {
   get speedAdjustable() {
     return remoteView() === null;
   },
+  get sleepTimerMode(): SleepTimerMode {
+    return remoteView() ? 'off' : sleepTimerMode;
+  },
+  get sleepTimerEndsAt(): number | null {
+    return remoteView() ? null : sleepTimerEndsAt;
+  },
+  get sleepTimerRemainingSeconds(): number {
+    return remoteView() ? 0 : sleepTimerRemainingSeconds;
+  },
+  /**
+   * Whether the sleep timer controls act on what is heard: local-device-only, hidden while the
+   * player shows the account's session from another device.
+   */
+  get sleepTimerAvailable(): boolean {
+    return remoteView() === null;
+  },
   get trackStep(): TrackStep {
     if (remoteView() || !arrival || arrival.song !== currentSong) return 'swap';
     return arrival.step;
@@ -3224,6 +3367,10 @@ export const playerStore = {
   seek,
   setVolume,
   setPlaybackRate,
+  setSleepTimer,
+  adjustSleepTimer,
+  setSleepTimerEndOfTrack,
+  cancelSleepTimer,
   toggleMute,
   showAirPlayPicker,
   dismissMiniPlayer,

@@ -409,3 +409,152 @@ describe('repeat mode', () => {
     expect(radioMock).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('sleep timer', () => {
+  it('counts down and pauses local playback when the duration expires', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+      const player = await freshStore();
+      await player.startQueue(QUEUE, 0);
+      audio.emit('playing');
+      expect(audio.paused).toBe(false);
+      expect(player.sleepTimerAvailable).toBe(true);
+      expect(player.sleepTimerMode).toBe('off');
+
+      player.setSleepTimer(15);
+      expect(player.sleepTimerMode).toBe('duration');
+      expect(player.sleepTimerRemainingSeconds).toBe(15 * 60);
+      expect(player.sleepTimerEndsAt).toBe(Date.now() + 15 * 60_000);
+
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(player.sleepTimerRemainingSeconds).toBe(14 * 60);
+      expect(audio.paused).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(14 * 60_000);
+      expect(audio.paused).toBe(true);
+      expect(player.isPlaying).toBe(false);
+      expect(player.sleepTimerMode).toBe('off');
+      expect(player.sleepTimerRemainingSeconds).toBe(0);
+      expect(player.sleepTimerEndsAt).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('adjusts remaining minutes with plus/minus steps and clears when adjusted to zero or below', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+      const player = await freshStore();
+      await player.startQueue(QUEUE, 0);
+      audio.emit('playing');
+
+      player.setSleepTimer(10);
+      expect(player.sleepTimerRemainingSeconds).toBe(600);
+
+      player.adjustSleepTimer(5);
+      expect(player.sleepTimerRemainingSeconds).toBe(900);
+
+      player.adjustSleepTimer(-10);
+      expect(player.sleepTimerRemainingSeconds).toBe(300);
+
+      // Subtracting to zero or below clears the timer without pausing playback.
+      player.adjustSleepTimer(-5);
+      expect(player.sleepTimerMode).toBe('off');
+      expect(player.sleepTimerEndsAt).toBeNull();
+      expect(player.sleepTimerRemainingSeconds).toBe(0);
+      expect(audio.paused).toBe(false);
+
+      // Advancing past the old deadline does not pause.
+      await vi.advanceTimersByTimeAsync(20 * 60_000);
+      expect(audio.paused).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('cancels an active timer without pausing playback', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+      const player = await freshStore();
+      await player.startQueue(QUEUE, 0);
+      audio.emit('playing');
+
+      player.setSleepTimer(5);
+      player.cancelSleepTimer();
+      expect(player.sleepTimerMode).toBe('off');
+      expect(player.sleepTimerEndsAt).toBeNull();
+      expect(player.sleepTimerRemainingSeconds).toBe(0);
+
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      expect(audio.paused).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('pauses at end of track without advancing when end_of_track is active', async () => {
+    const player = await freshStore();
+    await player.startQueue(QUEUE, 0);
+    await settle();
+
+    player.setSleepTimerEndOfTrack();
+    expect(player.sleepTimerMode).toBe('end_of_track');
+
+    audio.emit('playing');
+    audio.currentTime = 180;
+    audio.emit('timeupdate');
+    audio.currentTime = 0;
+    audio.emit('seeking');
+    await settle();
+
+    expect(player.currentSong?.id).toBe(1);
+    expect(audio.paused).toBe(true);
+    expect(player.isPlaying).toBe(false);
+    expect(player.sleepTimerMode).toBe('off');
+  });
+
+  it('pauses at end of track instead of looping forever when repeatMode is one', async () => {
+    const player = await freshStore();
+    await player.startQueue(QUEUE, 0);
+    await settle();
+
+    player.cycleRepeat(); // all
+    player.cycleRepeat(); // one
+    expect(player.repeat).toBe('one');
+
+    player.setSleepTimerEndOfTrack();
+
+    audio.emit('playing');
+    audio.currentTime = 180;
+    audio.emit('timeupdate');
+    audio.currentTime = 0;
+    audio.emit('seeking');
+    await settle();
+
+    expect(player.currentSong?.id).toBe(1);
+    expect(audio.paused).toBe(true);
+    expect(player.sleepTimerMode).toBe('off');
+  });
+
+  it('clears an active sleep timer when playback stops', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+      const player = await freshStore();
+      await player.startQueue(QUEUE, 0);
+
+      player.setSleepTimer(5);
+      expect(player.sleepTimerMode).toBe('duration');
+
+      player.stop();
+      expect(player.sleepTimerMode).toBe('off');
+      expect(player.sleepTimerEndsAt).toBeNull();
+      expect(player.sleepTimerRemainingSeconds).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
