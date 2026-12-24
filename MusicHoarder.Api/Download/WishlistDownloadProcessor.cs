@@ -209,9 +209,10 @@ public class WishlistDownloadProcessor(
         // A recording another library already stores is not downloaded again. The library owner is left out:
         // their songs come from the scan, never from here.
         var reusedCount = 0;
+        var reported = await ReportedSources.FindAsync(db, ownerId, toDownload, replacementsOnly: !hosted, ct);
         if (hosted && !forLibraryOwner && storedTracks is not null && toDownload.Count > 0)
         {
-            (var settled, reusedCount) = await storedTracks.ReuseAsync(db, ownerId, toDownload, ct);
+            (var settled, reusedCount) = await storedTracks.ReuseAsync(db, ownerId, toDownload, reported, ct);
             toDownload.RemoveAll(item => settled.Contains(item.Id));
             for (var i = 0; i < reusedCount; i++)
                 progressTracker.IncrementDownloaded();
@@ -224,7 +225,6 @@ public class WishlistDownloadProcessor(
         var resultsLock = new Lock();
         if (toDownload.Count > 0)
         {
-            var reported = await ReportedSources.FindAsync(db, ownerId, toDownload, replacementsOnly: !hosted, ct);
             if (hosted)
                 Directory.CreateDirectory(destinationDir);
             await Parallel.ForEachAsync(

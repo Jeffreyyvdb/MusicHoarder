@@ -33,14 +33,26 @@ public sealed class StoredTrackReuse(
     /// Gives <paramref name="ownerId"/> the stored files that match <paramref name="items"/>, all marked
     /// Downloading by the caller, and returns the items that no longer need a download. A second request
     /// that lands on a file this batch just gave them goes back to Pending: the next round finds the song
-    /// in their library. An item whose files all turn out to be gone is left for the providers.
+    /// in their library. An item whose files all turn out to be gone is left for the providers, and so is one
+    /// whose files are all what the account <paramref name="reported"/> for its track.
     /// </summary>
     internal async Task<(HashSet<int> Settled, int Reused)> ReuseAsync(
-        MusicHoarderDbContext db, Guid ownerId, IReadOnlyCollection<WishlistItem> items, CancellationToken ct)
+        MusicHoarderDbContext db, Guid ownerId, IReadOnlyCollection<WishlistItem> items,
+        IReadOnlyDictionary<int, ReportedSources> reported, CancellationToken ct)
     {
         var opts = options.Value;
         var settled = new HashSet<int>();
         var matches = await StoredTrackLookup.FindAsync(db, ownerId, items, opts, ct);
+        if (matches.Keys.Any(reported.ContainsKey))
+        {
+            var origins = await ReportedSources.OriginsAsync(
+                db, [.. matches.Values.SelectMany(m => m).Select(t => t.AssetId).Distinct()], ct);
+            foreach (var (itemId, tracks) in matches)
+            {
+                if (reported.TryGetValue(itemId, out var wrong))
+                    tracks.RemoveAll(t => wrong.Cover(t, origins[t.AssetId]));
+            }
+        }
         if (matches.Count == 0)
             return (settled, 0);
 
