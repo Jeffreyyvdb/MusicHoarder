@@ -63,11 +63,11 @@ describe('proxy compression', () => {
     );
   });
 
-  it('compresses every large enough 200 JSON answer for a client that accepts br or gzip (765a3818)', () => {
+  it('compresses every large enough 200 JSON answer for a client that accepts br or gzip (765a3818)', async () => {
     const accept = fc
       .shuffledSubarray(['br', 'gzip', 'deflate', 'zstd', 'identity'], { minLength: 1 })
       .filter((names) => names.includes('br') || names.includes('gzip'));
-    fc.assert(
+    await fc.assert(
       fc.property(
         accept,
         fc.constantFrom(

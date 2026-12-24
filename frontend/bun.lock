@@ -36,7 +36,7 @@
         "@types/node": "^26.6.12",
         "@typescript/native": "npm:typescript@7.0.2",
         "conventional-changelog-conventionalcommits": "^10.4.3",
-        "fast-check": "^4.11.1",
+        "fast-check": "^5.0.0",
         "oxfmt": "0.83.0",
         "oxlint": "1.98.0",
         "oxlint-tsgolint": "7.1.2000",
@@ -714,7 +714,7 @@
 
     "extend": ["extend@3.0.2", "", {}, "sha512-fjquC59cD7CyW6urNXK0FBufkZcoiGG80wTuPujX590cB5Ttln20E2UB4S/WARVqhXffZl2LNgS+gQdPIIim/g=="],
 
-    "fast-check": ["fast-check@4.11.1", "", { "dependencies": { "pure-rand": "^8.0.0" } }, "sha512-Kj5b8mS4aSm19XLX0jMewF+uixh57G8Uw2kE5vhjXETUuJzAQ6r3j3c3intUplKjbw4q8nq9UkBHeSHw4gw5tA=="],
+    "fast-check": ["fast-check@5.0.0", "", { "dependencies": { "pure-rand": "^8.0.0" } }, "sha512-n1fW0ywNtHeH4A7rUkDSooxnefNGPLq0zXfg85njjkPcVwY7O4xc8fZcawxRs6sseIbyaP9XZyD+iIF4tz1K4Q=="],
 
     "fast-content-type-parse": ["fast-content-type-parse@3.0.0", "", {}, "sha512-ZvLdcY8P+N8mGQJahJV5G4U88CSvT1rP8ApL6uETe88MBXrBHAkZlSEySdUlyztF7ccb+Znos3TFqaepHxdhBg=="],
 

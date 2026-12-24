@@ -42,13 +42,13 @@ describe('session watch (57f85f46)', () => {
     );
   });
 
-  it('only a 401 is signed out; a check that could not be made never is', () => {
+  it('only a 401 is signed out; a check that could not be made never is', async () => {
     const me = fc.oneof(
       fc.constant(undefined),
       fc.constant(null),
       fc.record({ id: fc.constantFrom('a', 'b', 'c') })
     );
-    fc.assert(
+    await fc.assert(
       fc.property(fc.option(fc.constantFrom('a', 'b'), { nil: null }), me, (loaded, answer) => {
         const outcome = classifySession(loaded, answer);
         expect(outcome === 'signed-out').toBe(answer === null);

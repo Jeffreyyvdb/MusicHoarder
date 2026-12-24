@@ -59,7 +59,7 @@ const side = fc.constantFrom('leading' as const, 'trailing' as const);
 const signOf = (s: 'leading' | 'trailing') => (s === 'leading' ? 1 : -1);
 
 describe('swipe-to-queue (#681)', () => {
-  it('once a swipe has gone sideways the swipe way, no later move can scroll the list, however far it drifts', () => {
+  it('once a swipe has gone sideways the swipe way, no later move can scroll the list, however far it drifts', async () => {
     const opening = fc
       .integer({ min: 11, max: 40 })
       .chain((along) => fc.tuple(fc.constant(along), fc.integer({ min: 0, max: along - 1 })));
@@ -67,7 +67,7 @@ describe('swipe-to-queue (#681)', () => {
       along: fc.integer({ min: -60, max: 300 }),
       down: fc.integer({ min: -40, max: 400 })
     });
-    fc.assert(
+    await fc.assert(
       fc.property(side, opening, fc.array(drift, { maxLength: 12 }), (s, [along, down], rest) => {
         const move = startTouch(s);
         expect(move(along * signOf(s), down)).toBe(true);
@@ -76,7 +76,7 @@ describe('swipe-to-queue (#681)', () => {
     );
   });
 
-  it('a drag that starts with a small jitter and goes on vertically is never held', () => {
+  it('a drag that starts with a small jitter and goes on vertically is never held', async () => {
     // Inside the slop and not unmistakably sideways (4px the swipe way and twice the vertical).
     const jitter = fc
       .record({ along: fc.integer({ min: -9, max: 9 }), down: fc.integer({ min: -9, max: 9 }) })
@@ -90,7 +90,7 @@ describe('swipe-to-queue (#681)', () => {
         down: fc.constantFrom(dy, -dy)
       })
     );
-    fc.assert(
+    await fc.assert(
       fc.property(
         side,
         fc.array(jitter, { minLength: 1, maxLength: 3 }),
