@@ -1950,13 +1950,20 @@ export async function deleteSongVideo(songId: number): Promise<void> {
 export interface SongShareView {
   id: number;
   token: string;
-  scope: 'Song' | 'Album';
-  songId: number;
+  scope: 'Song' | 'Album' | 'Playlist';
+  songId?: number | null;
+  playlistId?: number | null;
   skin?: string | null;
   createdAtUtc: string;
+  expiresAtUtc?: string | null;
   title: string;
   artist?: string | null;
   album?: string | null;
+}
+
+export interface ShareExpirationOptions {
+  expiresAtUtc?: string | null;
+  clearExpiration?: boolean;
 }
 
 /**
@@ -1966,11 +1973,35 @@ export interface SongShareView {
 export async function createSongShare(
   songId: number,
   scope: 'song' | 'album',
-  skin?: string | null
+  skin?: string | null,
+  expiration?: ShareExpirationOptions
 ): Promise<SongShareView> {
+  const body: Record<string, unknown> = { songId, scope };
+  if (skin !== undefined) body.skin = skin;
+  if (expiration?.expiresAtUtc !== undefined) body.expiresAtUtc = expiration.expiresAtUtc;
+  if (expiration?.clearExpiration) body.clearExpiration = true;
   return requestJson<SongShareView>('/api/shares', {
     method: 'POST',
-    body: JSON.stringify(skin === undefined ? { songId, scope } : { songId, scope, skin })
+    body: JSON.stringify(body)
+  });
+}
+
+/**
+ * Create a public share link for a live playlist. Idempotent per playlist: re-sharing hands back
+ * the existing active link instead of minting a new token.
+ */
+export async function createPlaylistShare(
+  playlistId: number,
+  skin?: string | null,
+  expiration?: ShareExpirationOptions
+): Promise<SongShareView> {
+  const body: Record<string, unknown> = { playlistId, scope: 'playlist' };
+  if (skin !== undefined) body.skin = skin;
+  if (expiration?.expiresAtUtc !== undefined) body.expiresAtUtc = expiration.expiresAtUtc;
+  if (expiration?.clearExpiration) body.clearExpiration = true;
+  return requestJson<SongShareView>('/api/shares', {
+    method: 'POST',
+    body: JSON.stringify(body)
   });
 }
 
@@ -1990,9 +2021,11 @@ export async function revokeSongShare(id: number): Promise<void> {
 export interface ShareStatsRow {
   id: number;
   token: string;
-  scope: 'Song' | 'Album';
-  songId: number;
+  scope: 'Song' | 'Album' | 'Playlist';
+  songId?: number | null;
+  playlistId?: number | null;
   createdAtUtc: string;
+  expiresAtUtc?: string | null;
   revokedAtUtc?: string | null;
   title: string;
   artist?: string | null;

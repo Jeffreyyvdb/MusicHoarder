@@ -203,10 +203,13 @@ public static class DataExportEndpoints
                 .Select(s => new Row<object>(s.Id, new
                 {
                     s.Scope,
-                    s.Song!.Title,
-                    s.Song.Artist,
-                    s.Song.Album,
+                    Title = s.Scope == ShareScope.Playlist
+                        ? (s.Playlist != null ? s.Playlist.Name : null)
+                        : (s.Song != null ? s.Song.Title : null),
+                    Artist = s.Song != null ? s.Song.Artist : null,
+                    Album = s.Song != null ? s.Song.Album : null,
                     s.CreatedAtUtc,
+                    s.ExpiresAtUtc,
                     s.RevokedAtUtc,
                     Opened = db.ShareVisits.Count(v => v.ShareId == s.Id && v.Kind == ShareVisitKind.View),
                     Played = db.ShareVisits.Count(v => v.ShareId == s.Id && v.Kind == ShareVisitKind.Play),

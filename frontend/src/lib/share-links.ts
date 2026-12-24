@@ -1,5 +1,12 @@
 import { toast } from 'svelte-sonner';
-import { createSongShare, listSongShares, shareUrl, type SongShareView } from '#lib/api-client.ts';
+import {
+  createPlaylistShare,
+  createSongShare,
+  listSongShares,
+  shareUrl,
+  type ShareExpirationOptions,
+  type SongShareView
+} from '#lib/api-client.ts';
 import { shareSkin } from '#lib/hardware/hardware-mode.svelte.ts';
 
 /**
@@ -19,35 +26,56 @@ import { shareSkin } from '#lib/hardware/hardware-mode.svelte.ts';
  * more (activated) tap away, on the toast.
  */
 
-export type ShareScope = 'song' | 'album';
-export type ShareLink = { url: string; title: string; songId?: number; skin?: string | null };
+export type ShareScope = 'song' | 'album' | 'playlist';
+export type ShareLink = {
+  url: string;
+  title: string;
+  songId?: number;
+  playlistId?: number;
+  skin?: string | null;
+  expiresAtUtc?: string | null;
+};
 
 function normalizedSkin(skin: string | null | undefined): 'hardware' | 'default' {
   return skin === 'hardware' ? 'hardware' : 'default';
 }
 
 function toLink(share: SongShareView): ShareLink {
-  return {
+  const link: ShareLink = {
     url: shareUrl(share.token),
     title: share.artist ? `${share.title} — ${share.artist}` : share.title,
-    songId: share.songId,
     skin: share.skin ?? null
   };
+  if (share.songId != null) link.songId = share.songId;
+  if (share.playlistId != null) link.playlistId = share.playlistId;
+  if (share.expiresAtUtc != null) link.expiresAtUtc = share.expiresAtUtc;
+  return link;
+}
+
+function isExpiredShare(share: Pick<SongShareView, 'expiresAtUtc'>): boolean {
+  if (!share.expiresAtUtc) return false;
+  const parsed = Date.parse(share.expiresAtUtc);
+  return Number.isFinite(parsed) && parsed <= Date.now();
 }
 
 /**
- * The active link for `scope` among `songIds`, preferring earlier ids. An album link is looked for
- * across the whole album because the server keys it on whichever track it was created from.
+ * The active link for `scope` among `targetIds`, preferring earlier ids. An album link is looked
+ * for across the whole album because the server keys it on whichever track it was created from; a
+ * playlist link is keyed by `playlistId`.
  */
 export function pickExistingShare(
   shares: readonly SongShareView[],
-  songIds: readonly number[],
+  targetIds: readonly number[],
   scope: ShareScope
 ): SongShareView | null {
-  const wanted = scope === 'album' ? 'album' : 'song';
-  const matching = shares.filter((s) => String(s.scope).toLowerCase() === wanted);
-  for (const id of songIds) {
-    const hit = matching.find((s) => s.songId === id);
+  const matching = shares.filter(
+    (s) => String(s.scope).toLowerCase() === scope && !isExpiredShare(s)
+  );
+  for (const id of targetIds) {
+    const hit =
+      scope === 'playlist'
+        ? matching.find((s) => s.playlistId === id)
+        : matching.find((s) => s.songId === id);
     if (hit) return hit;
   }
   return null;
@@ -83,11 +111,20 @@ export async function findShareLink(
 }
 
 async function mint(
-  songId: number,
-  scope: ShareScope,
-  skin: 'hardware' | 'default'
+  target: { songId?: number; playlistId?: number; scope: ShareScope },
+  skin: 'hardware' | 'default',
+  expiration?: ShareExpirationOptions
 ): Promise<ShareLink> {
-  const share = await createSongShare(songId, scope, skin);
+  const hasExpiration =
+    expiration?.expiresAtUtc !== undefined || expiration?.clearExpiration === true;
+  const share =
+    target.scope === 'playlist'
+      ? await (hasExpiration
+          ? createPlaylistShare(target.playlistId!, skin, expiration)
+          : createPlaylistShare(target.playlistId!, skin))
+      : await (hasExpiration
+          ? createSongShare(target.songId!, target.scope, skin, expiration)
+          : createSongShare(target.songId!, target.scope, skin));
   listed = null;
   return toLink(share);
 }
@@ -123,12 +160,12 @@ function copyWhenReady(pending: Promise<ShareLink>): Promise<boolean> {
   }
 }
 
-function describeFor(noun: 'song' | 'album'): string {
+function describeFor(noun: ShareScope): string {
   return `Anyone with the link can play this ${noun} and see its lyrics.`;
 }
 
 /** The share sheet, falling back to the clipboard, falling back to showing the link. */
-async function handOff(link: ShareLink, noun: 'song' | 'album'): Promise<void> {
+async function handOff(link: ShareLink, noun: ShareScope): Promise<void> {
   if (canOpenShareSheet(link.url)) {
     try {
       await navigator.share({ url: link.url, title: link.title });
@@ -161,28 +198,54 @@ const PENDING_TOAST_MS = 30_000;
  */
 export function shareLink(opts: {
   known: ShareLink | null;
-  songId: number;
+  songId?: number;
+  playlistId?: number;
   scope: ShareScope;
+  expiresAtUtc?: string | null;
+  clearExpiration?: boolean;
 }): void {
-  const noun = opts.scope === 'album' ? 'album' : 'song';
+  const noun = opts.scope;
   const skin = shareSkin();
+  const expiration: ShareExpirationOptions | undefined =
+    opts.expiresAtUtc !== undefined || opts.clearExpiration
+      ? { expiresAtUtc: opts.expiresAtUtc, clearExpiration: opts.clearExpiration }
+      : undefined;
   if (opts.known) {
-    // Keep the share sheet synchronous inside the user's tap; if the sharer toggled SPEC-01 since
-    // this link was last created, sync the skin on the server in the background for the MATCHED
-    // share's songId (for album shares the existing token may be keyed on another track of the
-    // album, not the first one).
-    if (normalizedSkin(opts.known.skin) !== skin) {
-      const targetSongId = opts.known.songId ?? opts.songId;
+    // Keep the share sheet synchronous inside the user's tap; if the sharer toggled SPEC-01 or
+    // changed expiration since this link was last created, sync on the server in the background.
+    const skinChanged = normalizedSkin(opts.known.skin) !== skin;
+    const expirationChanged = expiration !== undefined;
+    if (skinChanged || expirationChanged) {
       const known = opts.known;
-      known.skin = skin === 'hardware' ? 'hardware' : null;
+      if (skinChanged) known.skin = skin === 'hardware' ? 'hardware' : null;
+      if (expiration?.clearExpiration) known.expiresAtUtc = null;
+      else if (expiration?.expiresAtUtc !== undefined) known.expiresAtUtc = expiration.expiresAtUtc;
       listed = null;
-      void createSongShare(targetSongId, opts.scope, skin).catch(() => {});
+      if (opts.scope === 'playlist') {
+        const targetPlaylistId = known.playlistId ?? opts.playlistId!;
+        void (
+          expiration
+            ? createPlaylistShare(targetPlaylistId, skin, expiration)
+            : createPlaylistShare(targetPlaylistId, skin)
+        ).catch(() => {});
+      } else {
+        const targetSongId = known.songId ?? opts.songId!;
+        void (
+          expiration
+            ? createSongShare(targetSongId, opts.scope, skin, expiration)
+            : createSongShare(targetSongId, opts.scope, skin)
+        ).catch(() => {});
+      }
     }
     void handOff(opts.known, noun);
     return;
   }
 
-  const pending = mint(opts.songId, opts.scope, skin);
+  const pending = mint(
+    { songId: opts.songId, playlistId: opts.playlistId, scope: opts.scope },
+    skin,
+    expiration
+  );
   const copied = copyWhenReady(pending);
   // Every outcome below reuses this id, so the pending toast changes in place rather than stacking
   // a second one. An update merges over the pending toast's props: `duration: undefined` hands the

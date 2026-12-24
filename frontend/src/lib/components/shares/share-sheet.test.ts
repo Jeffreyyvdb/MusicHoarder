@@ -95,7 +95,7 @@ vi.mock('#lib/components/ui/row-action-menu/index.ts', async () => {
   };
 });
 
-const { shareSheet, shareSongTarget, shareAlbumTarget } =
+const { shareSheet, shareSongTarget, shareAlbumTarget, sharePlaylistTarget } =
   await import('#lib/stores/share-sheet.svelte.ts');
 const { default: ShareSheet } = await import('./ShareSheet.svelte');
 const { default: TrackRowMenu } = await import('#lib/components/v2/TrackRowMenu.svelte');
@@ -147,6 +147,27 @@ describe('share-sheet store target builders', () => {
 
     expect(shareAlbumTarget({ title: 'Empty', artist: 'Kavinsky', songs: [] })).toBeNull();
   });
+
+  it('builds a playlist target with playlistId and returns null for empty playlists', () => {
+    const songs = [makeSong({ id: 1 }), makeSong({ id: 2, hasCoverArt: true })];
+    const target = sharePlaylistTarget({
+      id: 42,
+      name: 'Road Trip',
+      songs,
+      subtitle: '2 songs'
+    });
+
+    expect(target).toMatchObject({
+      scope: 'playlist',
+      playlistId: 42,
+      lookupSongIds: [42],
+      title: 'Road Trip',
+      subtitle: '2 songs',
+      album: null
+    });
+
+    expect(sharePlaylistTarget({ id: 42, name: 'Empty', songs: [] })).toBeNull();
+  });
 });
 
 describe('ShareSheet scoped rendering', () => {
@@ -176,6 +197,27 @@ describe('ShareSheet scoped rendering', () => {
     expect(body).toContain('Public link (full album)');
     expect(body).toContain('Send in chat (full album)');
     expect(body).toContain('Grant access to OutRun');
+  });
+
+  it('shows live playlist public link with expiration options and hides chat and library grants', () => {
+    shareSheet.show(
+      sharePlaylistTarget({
+        id: 42,
+        name: 'Road Trip',
+        songs: [makeSong({ id: 10 }), makeSong({ id: 11 })],
+        subtitle: '2 songs'
+      })!
+    );
+
+    const { body } = render(ShareSheet);
+
+    expect(body).toContain('Playlist · 2 songs');
+    expect(body).toContain('Public link (live playlist)');
+    expect(body).toContain('Link expires');
+    expect(body).toContain('Never');
+    expect(body).toContain('7 days');
+    expect(body).not.toContain('Send in chat');
+    expect(body).not.toContain('Grant access to');
   });
 
   it('hides library access when ManageOwnShares is absent or when the song has no album', () => {

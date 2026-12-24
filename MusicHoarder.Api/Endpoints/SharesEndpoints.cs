@@ -6,6 +6,7 @@ using MusicHoarder.Api.Auth.EndpointFilters;
 using MusicHoarder.Api.Chat;
 using MusicHoarder.Api.Matching;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Playlists;
 using MusicHoarder.Api.Sharing;
 
 namespace MusicHoarder.Api.Endpoints;
@@ -65,7 +66,13 @@ public static class SharesEndpoints
         return app;
     }
 
-    public sealed record CreateShareRequest(int SongId, string? Scope, string? Skin = null);
+    public sealed record CreateShareRequest(
+        int? SongId = null,
+        string? Scope = null,
+        string? Skin = null,
+        int? PlaylistId = null,
+        DateTime? ExpiresAtUtc = null,
+        bool ClearExpiration = false);
 
     internal static async Task<IResult> CreateShare(
         CreateShareRequest body,
@@ -74,22 +81,52 @@ public static class SharesEndpoints
         CancellationToken ct)
     {
         var scope = SongShareFactory.ParseScope(body.Scope);
+        var nowUtc = DateTime.UtcNow;
+        var expiresAtUtc = SongShareFactory.NormalizeUtc(body.ExpiresAtUtc);
+        if (expiresAtUtc is { } exp && exp <= nowUtc)
+            return Results.BadRequest(new { message = "Expiration must be in the future." });
+
+        var updateExpiration = body.ClearExpiration || expiresAtUtc is not null;
+        var targetExpiration = body.ClearExpiration ? null : expiresAtUtc;
+
+        if (scope == ShareScope.Playlist)
+        {
+            if (body.PlaylistId is not { } playlistId)
+                return Results.BadRequest(new { message = "PlaylistId is required for playlist shares." });
+
+            // Query filter scopes playlists to the current user, so this doubles as the ownership check.
+            var playlist = await db.Playlists.AsNoTracking()
+                .Include(p => p.WishlistSource)
+                .FirstOrDefaultAsync(p => p.Id == playlistId, ct);
+            if (playlist is null)
+                return Results.NotFound(new { message = $"Playlist with id {playlistId} not found." });
+
+            var playlistShare = await SongShareFactory.GetOrCreatePlaylistAsync(
+                db, currentUser.UserId, playlistId, nowUtc, ct, body.Skin, updateSkin: true,
+                expiresAtUtc: targetExpiration, updateExpiration: updateExpiration);
+            return Results.Ok(ToPlaylistShareView(playlistShare, PlaylistTitleOf(playlist)));
+        }
+
+        if (body.SongId is not { } songId)
+            return Results.BadRequest(new { message = "SongId is required for song or album shares." });
 
         // Query filter scopes to the current user, so this doubles as the ownership check.
         var song = await db.Songs.AsNoTracking()
-            .FirstOrDefaultAsync(s => s.Id == body.SongId && s.DeletedAtUtc == null, ct);
+            .FirstOrDefaultAsync(s => s.Id == songId && s.DeletedAtUtc == null, ct);
         if (song is null)
-            return Results.NotFound(new { message = $"Song with id {body.SongId} not found." });
+            return Results.NotFound(new { message = $"Song with id {songId} not found." });
 
         var share = await SongShareFactory.GetOrCreateAsync(
-            db, currentUser.UserId, body.SongId, scope, DateTime.UtcNow, ct, body.Skin, updateSkin: true);
+            db, currentUser.UserId, songId, scope, nowUtc, ct, body.Skin, updateSkin: true,
+            expiresAtUtc: targetExpiration, updateExpiration: updateExpiration);
         return Results.Ok(ToShareView(share, song));
     }
 
     internal static async Task<IResult> ListShares(MusicHoarderDbContext db, CancellationToken ct)
     {
+        var nowUtc = DateTime.UtcNow;
         var shares = await db.SongShares.AsNoTracking()
-            .Where(s => s.RevokedAtUtc == null)
+            .Where(s => s.RevokedAtUtc == null && (s.ExpiresAtUtc == null || s.ExpiresAtUtc > nowUtc))
             .OrderByDescending(s => s.CreatedAtUtc)
             .Select(s => new
             {
@@ -97,11 +134,19 @@ public static class SharesEndpoints
                 s.Token,
                 Scope = s.Scope.ToString(),
                 s.SongId,
+                s.PlaylistId,
                 s.Skin,
                 s.CreatedAtUtc,
-                Title = s.Song!.Title ?? s.Song.FileName,
-                s.Song.Artist,
-                s.Song.Album,
+                s.ExpiresAtUtc,
+                Title = s.Scope == ShareScope.Playlist
+                    ? (s.Playlist != null
+                        ? (s.Playlist.WishlistSource != null && s.Playlist.WishlistSource.Name != ""
+                            ? s.Playlist.WishlistSource.Name
+                            : s.Playlist.Name)
+                        : "Playlist")
+                    : (s.Song != null ? (s.Song.Title ?? s.Song.FileName) : ""),
+                Artist = s.Song != null ? s.Song.Artist : null,
+                Album = s.Song != null ? s.Song.Album : null,
             })
             .ToListAsync(ct);
 
@@ -126,8 +171,10 @@ public static class SharesEndpoints
         int Id,
         string Token,
         string Scope,
-        int SongId,
+        int? SongId,
+        int? PlaylistId,
         DateTime CreatedAtUtc,
+        DateTime? ExpiresAtUtc,
         DateTime? RevokedAtUtc,
         string Title,
         string? Artist,
@@ -169,11 +216,19 @@ public static class SharesEndpoints
                 s.Token,
                 s.Scope.ToString(),
                 s.SongId,
+                s.PlaylistId,
                 s.CreatedAtUtc,
+                s.ExpiresAtUtc,
                 s.RevokedAtUtc,
-                s.Song!.Title ?? s.Song.FileName,
-                s.Song.Artist,
-                s.Song.Album,
+                s.Scope == ShareScope.Playlist
+                    ? (s.Playlist != null
+                        ? (s.Playlist.WishlistSource != null && s.Playlist.WishlistSource.Name != ""
+                            ? s.Playlist.WishlistSource.Name
+                            : s.Playlist.Name)
+                        : "Playlist")
+                    : (s.Song != null ? (s.Song.Title ?? s.Song.FileName) : ""),
+                s.Song != null ? s.Song.Artist : null,
+                s.Song != null ? s.Song.Album : null,
                 0,
                 0,
                 0,
@@ -305,17 +360,39 @@ public static class SharesEndpoints
         return row with { Views = t.Views, Visitors = t.Visitors, Plays = t.Plays, LastViewedAtUtc = t.LastViewedAtUtc };
     }
 
+    private static string PlaylistTitleOf(Playlist playlist) =>
+        playlist.WishlistSource is not null && !string.IsNullOrWhiteSpace(playlist.WishlistSource.Name)
+            ? playlist.WishlistSource.Name
+            : playlist.Name;
+
     private static object ToShareView(SongShare share, SongMetadata song) => new
     {
         share.Id,
         share.Token,
         Scope = share.Scope.ToString(),
         share.SongId,
+        share.PlaylistId,
         share.Skin,
         share.CreatedAtUtc,
+        share.ExpiresAtUtc,
         Title = song.Title ?? song.FileName,
         song.Artist,
         song.Album,
+    };
+
+    private static object ToPlaylistShareView(SongShare share, string playlistTitle) => new
+    {
+        share.Id,
+        share.Token,
+        Scope = share.Scope.ToString(),
+        share.SongId,
+        share.PlaylistId,
+        share.Skin,
+        share.CreatedAtUtc,
+        share.ExpiresAtUtc,
+        Title = playlistTitle,
+        Artist = (string?)null,
+        Album = (string?)null,
     };
 
     // ── Anonymous surface ───────────────────────────────────────────────────────────────────
@@ -326,11 +403,27 @@ public static class SharesEndpoints
         if (share is null)
             return ShareNotFound();
 
-        var songs = await LoadTracklistInScopeAsync(db, share, ct);
+        string? playlistTitle = null;
+        List<ProjectedShareTrack> songs;
+        if (share.Scope == ShareScope.Playlist)
+        {
+            var resolved = await ResolvePlaylistAsync(db, share, ct);
+            if (resolved is null || resolved.Value.SongIds.Count == 0)
+                return ShareNotFound();
+            playlistTitle = resolved.Value.Title;
+            songs = await LoadOrderedTracksAsync(db, share.OwnerUserId, resolved.Value.SongIds, ct);
+        }
+        else
+        {
+            songs = await LoadTracklistInScopeAsync(db, share, ct);
+        }
+
         if (songs.Count == 0)
             return ShareNotFound();
 
-        var shared = songs.First(s => s.Id == share.SongId);
+        var shared = share.Scope == ShareScope.Playlist
+            ? songs[0]
+            : songs.First(s => s.Id == share.SongId);
 
         // Ready music videos ride along so the share page can play them as the backdrop. The sync
         // offset is the owner's curated alignment (audio is the master clock: videoTime =
@@ -346,12 +439,17 @@ public static class SharesEndpoints
             Scope = share.Scope.ToString(),
             SharedSongId = share.SongId,
             Skin = share.Skin,
-            Album = new
-            {
-                Title = shared.Album,
-                Artist = shared.AlbumArtist ?? shared.Artist,
-                shared.Year,
-            },
+            Album = share.Scope == ShareScope.Playlist
+                ? new { Title = (string?)null, Artist = (string?)null, Year = (int?)null }
+                : new
+                {
+                    Title = shared.Album,
+                    Artist = shared.AlbumArtist ?? shared.Artist,
+                    shared.Year,
+                },
+            Playlist = share.Scope == ShareScope.Playlist
+                ? new { Title = playlistTitle! }
+                : null,
             Tracks = songs.Select(s =>
             {
                 videos.TryGetValue(s.Id, out var video);
@@ -544,7 +642,9 @@ public static class SharesEndpoints
         // Opened by someone signed in to this instance: file it in their chat with the owner, the way
         // Spotify, TikTok and YouTube do. Best effort — the beacon's answer never depends on it — and
         // only for the visitor: the owner is not told who opened the link (see RecordShareOpenedAsync).
-        if (currentUser.User is { IsDemo: false } signedIn && signedIn.Id != share.OwnerUserId)
+        if (share.Scope != ShareScope.Playlist
+            && currentUser.User is { IsDemo: false } signedIn
+            && signedIn.Id != share.OwnerUserId)
         {
             try
             {
@@ -583,24 +683,109 @@ public static class SharesEndpoints
     private static IResult ShareNotFound() =>
         Results.NotFound(new { message = "This share link does not exist or has been revoked." });
 
-    private static async Task<SongShare?> ResolveShareAsync(MusicHoarderDbContext db, string token, CancellationToken ct) =>
-        await db.SongShares.IgnoreQueryFilters().AsNoTracking()
-            .FirstOrDefaultAsync(s => s.Token == token && s.RevokedAtUtc == null, ct);
+    private static async Task<SongShare?> ResolveShareAsync(MusicHoarderDbContext db, string token, CancellationToken ct)
+    {
+        var nowUtc = DateTime.UtcNow;
+        var share = await db.SongShares.IgnoreQueryFilters().AsNoTracking()
+            .FirstOrDefaultAsync(s => s.Token == token
+                && s.RevokedAtUtc == null
+                && (s.ExpiresAtUtc == null || s.ExpiresAtUtc > nowUtc), ct);
+        if (share is null)
+            return null;
+
+        if (share.Scope == ShareScope.Playlist)
+        {
+            if (share.PlaylistId is not { } playlistId)
+                return null;
+            var exists = await db.Playlists.IgnoreQueryFilters().AsNoTracking()
+                .AnyAsync(p => p.Id == playlistId && p.OwnerUserId == share.OwnerUserId, ct);
+            if (!exists)
+                return null;
+        }
+
+        return share;
+    }
+
+    private static async Task<(string Title, IReadOnlyList<int> SongIds)?> ResolvePlaylistAsync(
+        MusicHoarderDbContext db,
+        SongShare share,
+        CancellationToken ct)
+    {
+        if (share.PlaylistId is not { } playlistId)
+            return null;
+
+        var playlist = await db.Playlists.IgnoreQueryFilters().AsNoTracking()
+            .Include(p => p.Entries)
+            .FirstOrDefaultAsync(p => p.Id == playlistId && p.OwnerUserId == share.OwnerUserId, ct);
+        if (playlist is null)
+            return null;
+
+        var sources = new Dictionary<int, WishlistSource>();
+        WishlistSource? source = null;
+        if (playlist.WishlistSourceId is { } sourceId)
+        {
+            source = await db.WishlistSources.IgnoreQueryFilters().AsNoTracking()
+                .FirstOrDefaultAsync(s => s.Id == sourceId && s.OwnerUserId == share.OwnerUserId, ct);
+            if (source is not null)
+                sources[source.Id] = source;
+        }
+
+        var refsByPlaylist = await PlaylistTracks.LoadRefsAsync(db, [playlist], sources, ct);
+        var refs = refsByPlaylist.GetValueOrDefault(playlist.Id) ?? [];
+        var candidates = refs.Where(r => r.SongId != null).Select(r => r.SongId!.Value).ToList();
+        var playable = await PlaylistTracks.PlayableForOwnerAsync(db, share.OwnerUserId, candidates, ct);
+        var resolved = PlaylistTracks.Resolve(refs, playable);
+        var title = source is not null && !string.IsNullOrWhiteSpace(source.Name) ? source.Name : playlist.Name;
+        return (title, resolved.SongIds);
+    }
+
+    private static async Task<List<ProjectedShareTrack>> LoadOrderedTracksAsync(
+        MusicHoarderDbContext db,
+        Guid ownerUserId,
+        IReadOnlyList<int> orderedSongIds,
+        CancellationToken ct)
+    {
+        if (orderedSongIds.Count == 0)
+            return [];
+
+        var byId = await ProjectTracklist(
+                db.Songs.IgnoreQueryFilters().AsNoTracking()
+                    .Where(s => s.OwnerUserId == ownerUserId && s.DeletedAtUtc == null && orderedSongIds.Contains(s.Id)))
+            .ToDictionaryAsync(s => s.Id, ct);
+
+        var ordered = new List<ProjectedShareTrack>(orderedSongIds.Count);
+        foreach (var id in orderedSongIds)
+        {
+            if (byId.TryGetValue(id, out var track))
+                ordered.Add(track);
+        }
+        return ordered;
+    }
 
     /// <summary>
     /// Every song the share's token may touch, projected to tracklist columns in tracklist order.
     /// Song scope is just the shared row; Album scope is the owner's tracks carrying the same
-    /// (album-artist, album) tags — the same grouping the album pages use. Year is deliberately not
-    /// matched: per-track enrichment can leave one album's tracks with inconsistent years.
+    /// (album-artist, album) tags — the same grouping the album pages use; Playlist scope is the
+    /// live owner-owned tracks of the shared playlist in playlist order. Year is deliberately not
+    /// matched for albums: per-track enrichment can leave one album's tracks with inconsistent years.
     /// </summary>
     private static async Task<List<ProjectedShareTrack>> LoadTracklistInScopeAsync(
         MusicHoarderDbContext db,
         SongShare share,
         CancellationToken ct)
     {
+        if (share.Scope == ShareScope.Playlist)
+        {
+            var resolved = await ResolvePlaylistAsync(db, share, ct);
+            return resolved is null ? [] : await LoadOrderedTracksAsync(db, share.OwnerUserId, resolved.Value.SongIds, ct);
+        }
+
+        if (share.SongId is not { } sharedSongId)
+            return [];
+
         var shared = await ProjectTracklist(
                 db.Songs.IgnoreQueryFilters().AsNoTracking()
-                    .Where(s => s.Id == share.SongId && s.OwnerUserId == share.OwnerUserId && s.DeletedAtUtc == null))
+                    .Where(s => s.Id == sharedSongId && s.OwnerUserId == share.OwnerUserId && s.DeletedAtUtc == null))
             .FirstOrDefaultAsync(ct);
         if (shared is null)
             return [];
@@ -647,10 +832,12 @@ public static class SharesEndpoints
         MusicHoarderDbContext db,
         SongShare share,
         CancellationToken ct) =>
-        db.Songs.IgnoreQueryFilters().AsNoTracking()
-            .Where(s => s.Id == share.SongId && s.OwnerUserId == share.OwnerUserId && s.DeletedAtUtc == null)
-            .Select(s => new AnchorScope(s.Album, s.AlbumArtist, s.Artist))
-            .FirstOrDefaultAsync(ct);
+        share.SongId is not { } sharedSongId
+            ? Task.FromResult<AnchorScope?>(null)
+            : db.Songs.IgnoreQueryFilters().AsNoTracking()
+                .Where(s => s.Id == sharedSongId && s.OwnerUserId == share.OwnerUserId && s.DeletedAtUtc == null)
+                .Select(s => new AnchorScope(s.Album, s.AlbumArtist, s.Artist))
+                .FirstOrDefaultAsync(ct);
 
     /// <summary>
     /// Fast point lookup for single-song share endpoints: 1-2 primary-key projections instead of
@@ -667,13 +854,24 @@ public static class SharesEndpoints
         if (share is null)
             return default;
 
+        if (share.Scope == ShareScope.Playlist)
+        {
+            var resolved = await ResolvePlaylistAsync(db, share, ct);
+            if (resolved is null || !resolved.Value.SongIds.Contains(songId))
+                return default;
+            return await project(
+                    db.Songs.IgnoreQueryFilters().AsNoTracking()
+                        .Where(s => s.Id == songId && s.OwnerUserId == share.OwnerUserId && s.DeletedAtUtc == null))
+                .FirstOrDefaultAsync(ct);
+        }
+
         // Check the shared anchor first so it stays reachable even when flagged IsDuplicate,
         // without needing a second query or album-key columns.
-        if (songId == share.SongId)
+        if (share.SongId is { } sharedSongId && songId == sharedSongId)
         {
             return await project(
                     db.Songs.IgnoreQueryFilters().AsNoTracking()
-                        .Where(s => s.Id == share.SongId && s.OwnerUserId == share.OwnerUserId && s.DeletedAtUtc == null))
+                        .Where(s => s.Id == sharedSongId && s.OwnerUserId == share.OwnerUserId && s.DeletedAtUtc == null))
                 .FirstOrDefaultAsync(ct);
         }
 
@@ -703,10 +901,16 @@ public static class SharesEndpoints
         int songId,
         CancellationToken ct)
     {
-        if (songId == share.SongId)
+        if (share.Scope == ShareScope.Playlist)
+        {
+            var resolved = await ResolvePlaylistAsync(db, share, ct);
+            return resolved is not null && resolved.Value.SongIds.Contains(songId);
+        }
+
+        if (share.SongId is { } sharedSongId && songId == sharedSongId)
         {
             return await db.Songs.IgnoreQueryFilters().AsNoTracking()
-                .AnyAsync(s => s.Id == share.SongId && s.OwnerUserId == share.OwnerUserId && s.DeletedAtUtc == null, ct);
+                .AnyAsync(s => s.Id == sharedSongId && s.OwnerUserId == share.OwnerUserId && s.DeletedAtUtc == null, ct);
         }
 
         if (share.Scope == ShareScope.Song)
@@ -832,8 +1036,24 @@ public static class SharesEndpoints
         if (share is null)
             return null;
 
+        if (share.Scope == ShareScope.Playlist)
+        {
+            var resolved = await ResolvePlaylistAsync(db, share, ct);
+            if (resolved is null || !resolved.Value.SongIds.Contains(songId))
+                return null;
+            return await db.Songs.IgnoreQueryFilters().AsNoTracking()
+                .Where(s => s.Id == songId && s.OwnerUserId == share.OwnerUserId && s.DeletedAtUtc == null)
+                .Select(s => new SongMediaRef(
+                    s.Id, s.IsSynthetic, s.SourcePath, s.DestinationPath,
+                    s.LastModifiedUtc, s.LibraryBuiltAtUtc, s.HasCoverArt, s.CoverUpdatedAtUtc))
+                .FirstOrDefaultAsync(ct);
+        }
+
+        if (share.SongId is not { } sharedSongId)
+            return null;
+
         var shared = await db.Songs.IgnoreQueryFilters().AsNoTracking()
-            .Where(s => s.Id == share.SongId && s.OwnerUserId == share.OwnerUserId && s.DeletedAtUtc == null)
+            .Where(s => s.Id == sharedSongId && s.OwnerUserId == share.OwnerUserId && s.DeletedAtUtc == null)
             .Select(s => new
             {
                 s.Id, s.IsSynthetic, s.SourcePath, s.DestinationPath, s.Album, s.AlbumArtist, s.Artist,

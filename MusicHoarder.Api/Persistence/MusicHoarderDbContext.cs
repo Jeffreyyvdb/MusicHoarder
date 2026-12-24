@@ -1007,14 +1007,24 @@ public class MusicHoarderDbContext : DbContext
         modelBuilder.Entity<SongShare>(entity =>
         {
             entity.HasKey(e => e.Id);
+            entity.ToTable(t => t.HasCheckConstraint(
+                "CK_SongShares_Target",
+                "(\"Scope\" = 2 AND \"PlaylistId\" IS NOT NULL AND \"SongId\" IS NULL) OR (\"Scope\" IN (0, 1) AND \"SongId\" IS NOT NULL AND \"PlaylistId\" IS NULL)"));
             // Public share resolution is a point lookup by token (via IgnoreQueryFilters).
             entity.HasIndex(e => e.Token).IsUnique();
             // The owner's share list sweeps active rows.
             entity.HasIndex(e => new { e.OwnerUserId, e.RevokedAtUtc });
+            // Reuse lookup for active playlist shares.
+            entity.HasIndex(e => new { e.OwnerUserId, e.PlaylistId });
 
             entity.HasOne(e => e.Song)
                 .WithMany()
                 .HasForeignKey(e => e.SongId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(e => e.Playlist)
+                .WithMany()
+                .HasForeignKey(e => e.PlaylistId)
                 .OnDelete(DeleteBehavior.Cascade);
 
             // Owner-scoped for the management endpoints; the anonymous share endpoints resolve
