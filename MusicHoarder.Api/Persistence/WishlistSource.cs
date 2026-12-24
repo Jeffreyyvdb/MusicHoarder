@@ -26,6 +26,12 @@ public enum WishlistSourceType
     /// while Spotify is disconnected.
     /// </summary>
     SpotifyArchivePlaylist,
+
+    /// <summary>
+    /// A named list from a file the account uploaded (keyed by <see cref="WishlistSource.ImportKey"/>).
+    /// There is nothing remote to read, so it is never synced.
+    /// </summary>
+    ImportedList,
 }
 
 /// <summary>
@@ -53,6 +59,13 @@ public class WishlistSource
     /// <summary>YouTube playlist id (the <c>list=</c> value); set only for <see cref="WishlistSourceType.YouTubePlaylist"/> sources.</summary>
     [MaxLength(64)]
     public string? YouTubePlaylistId { get; set; }
+
+    /// <summary>
+    /// A hash of the list's name, set only for <see cref="WishlistSourceType.ImportedList"/> sources, so
+    /// importing the list again adds to it, also after a rename.
+    /// </summary>
+    [MaxLength(64)]
+    public string? ImportKey { get; set; }
 
     /// <summary>
     /// The remote tracklist's fingerprint from the last complete read: Deezer's playlist checksum, or an

@@ -724,6 +724,9 @@ public class MusicHoarderDbContext : DbContext
             entity.HasIndex(e => new { e.OwnerUserId, e.SourceType, e.YouTubePlaylistId })
                 .IsUnique()
                 .HasFilter("\"YouTubePlaylistId\" IS NOT NULL");
+            entity.HasIndex(e => new { e.OwnerUserId, e.SourceType, e.ImportKey })
+                .IsUnique()
+                .HasFilter("\"ImportKey\" IS NOT NULL");
 
             entity.HasQueryFilter(s => !hasUser || s.OwnerUserId == FilterUserId);
         });

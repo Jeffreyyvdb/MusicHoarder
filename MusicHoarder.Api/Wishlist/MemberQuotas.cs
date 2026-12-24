@@ -203,7 +203,8 @@ public static class MemberQuotas
             return QuotaRoom.Unlimited;
         var used = await db.WishlistSources
             .IgnoreQueryFilters()
-            .CountAsync(s => s.OwnerUserId == holder.OwnerId, ct);
+            // An imported list is never synced, so it costs what a playlist made here does.
+            .CountAsync(s => s.OwnerUserId == holder.OwnerId && s.SourceType != WishlistSourceType.ImportedList, ct);
         return new QuotaRoom(options.MemberMaxWishlistSources, used);
     }
 

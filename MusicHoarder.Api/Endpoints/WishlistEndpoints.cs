@@ -174,6 +174,7 @@ public static class WishlistEndpoints
                         s.SourceType.ToString(),
                         s.SourceType == WishlistSourceType.DeezerPlaylist ? "deezer"
                             : s.SourceType == WishlistSourceType.YouTubePlaylist ? "youtube"
+                            : s.SourceType == WishlistSourceType.ImportedList ? "import"
                             : "spotify",
                         s.SpotifyPlaylistId,
                         s.DeezerPlaylistId,
@@ -342,6 +343,8 @@ public static class WishlistEndpoints
                 if (source is null)
                     return Results.NotFound(new { message = $"Wishlist source {id} not found." });
 
+                if (body.AutoSync == true && source.SourceType == WishlistSourceType.ImportedList)
+                    return Results.BadRequest(new { message = "An imported list has nothing to sync." });
                 if (body.AutoSync is { } autoSync)
                     source.AutoSync = autoSync;
                 await db.SaveChangesAsync(ct);

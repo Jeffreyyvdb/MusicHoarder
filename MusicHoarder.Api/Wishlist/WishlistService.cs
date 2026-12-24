@@ -66,6 +66,8 @@ public class WishlistService(
     public async Task<WishlistSource> CreateOrUpdateSourceAsync(
         Guid ownerId, WishlistSourceType type, string? playlistId, bool autoSync, CancellationToken ct)
     {
+        if (type == WishlistSourceType.ImportedList)
+            throw new InvalidOperationException("An imported list is added by uploading its file.");
         if (!LibraryOwner.Owns(ownerId) && MemberRequests.ReadsTheLibraryOwnersSpotify(type))
             throw new InvalidOperationException("Live Spotify sources are only available to the library owner.");
         if (type == WishlistSourceType.Playlist && string.IsNullOrWhiteSpace(playlistId))
@@ -137,6 +139,7 @@ public class WishlistService(
         var budget = new AddBudget(db, options.Value, holder, room);
         return source.SourceType switch
         {
+            WishlistSourceType.ImportedList => new WishlistSyncResult(source.Id, 0, 0),
             WishlistSourceType.DeezerPlaylist => await SyncDeezerSourceAsync(ownerId, source, budget, ct, onBatchPersisted),
             WishlistSourceType.YouTubePlaylist => await SyncYouTubeSourceAsync(ownerId, source, budget, ct, onBatchPersisted),
             WishlistSourceType.SpotifyArchivePlaylist => await SyncSpotifyArchiveSourceAsync(ownerId, source, budget, ct, onBatchPersisted),
@@ -1086,43 +1089,8 @@ public class WishlistService(
         return ordered;
     }
 
-    /// <summary>
-    /// Records the remote list's tracks, in order, as the source's <see cref="WishlistSourceTrack"/>
-    /// rows (a track listed twice keeps its first place). Rows are reused by position, so an unchanged
-    /// list writes nothing and a track appended at the end is one insert.
-    /// </summary>
-    private async Task RecordSourceTracksAsync(WishlistSource source, IReadOnlyList<int> itemIds, CancellationToken ct)
-    {
-        var ordered = itemIds.Distinct().ToList();
-        var rows = await db.WishlistSourceTracks
-            .IgnoreQueryFilters()
-            .Where(t => t.WishlistSourceId == source.Id)
-            .OrderBy(t => t.Position)
-            .ToListAsync(ct);
-
-        for (var i = 0; i < ordered.Count; i++)
-        {
-            if (i < rows.Count)
-            {
-                rows[i].Position = i;
-                rows[i].WishlistItemId = ordered[i];
-            }
-            else
-            {
-                db.WishlistSourceTracks.Add(new WishlistSourceTrack
-                {
-                    WishlistSourceId = source.Id,
-                    Position = i,
-                    WishlistItemId = ordered[i],
-                });
-            }
-        }
-        if (rows.Count > ordered.Count)
-            db.WishlistSourceTracks.RemoveRange(rows.Skip(ordered.Count));
-
-        source.TracksRecordedAtUtc ??= DateTime.UtcNow;
-        await db.SaveChangesAsync(ct);
-    }
+    private Task RecordSourceTracksAsync(WishlistSource source, IReadOnlyList<int> itemIds, CancellationToken ct) =>
+        WishlistSourceTracks.RecordAsync(db, source, itemIds, ct);
 
     private sealed record YouTubeVideoIdentity(string Title, string Artist, string? Album, int DurationMs, string? CoverUrl);
 
