@@ -5,6 +5,7 @@
   import { seekTargetForKey } from '#lib/player-seek.ts';
   import { formatDuration, formatElapsed } from '#lib/formatters.ts';
   import { cn, mediaFocusRingClass } from '#lib/utils.ts';
+  import { glassSeek } from '#lib/glass/glass-controls.svelte.ts';
 
   type Props = {
     /** Whether this is the currently-loaded track. When false, the fill locks at 0%. */
@@ -164,6 +165,7 @@
     }
   }}
   onkeydown={onKeyDown}
+  {@attach glassSeek(() => progress)}
 >
   <div
     class={cn(

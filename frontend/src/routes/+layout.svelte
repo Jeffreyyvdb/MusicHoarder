@@ -16,6 +16,7 @@
   import { surfaceFor } from '#lib/nav-surface.ts';
   import { themeSurface } from '#lib/stores/theme-surface.svelte.ts';
   import { installLooping } from '#lib/looping.svelte.ts';
+  import { glassMode } from '#lib/glass/glass-mode.svelte.ts';
   import {
     createKonamiMatcher,
     hardwareMode,
@@ -68,6 +69,7 @@
   // (search finds it on a phone — CommandPalette). Arrow keys typed into a field don't count.
   onMount(() => {
     hardwareMode.init();
+    glassMode.init(() => page.route.id);
     const konami = createKonamiMatcher();
     const onKey = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey) return;
