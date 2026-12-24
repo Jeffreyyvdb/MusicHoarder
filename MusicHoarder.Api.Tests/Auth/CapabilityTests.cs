@@ -42,6 +42,15 @@ public class CapabilityTests
     }
 
     [Fact]
+    public void A_stored_Administer_bit_does_not_make_a_member_an_administrator()
+    {
+        var member = Member(Capability.TrackListening | Capability.Administer);
+
+        Assert.False(member.Can(Capability.Administer));
+        Assert.Equal(Capability.TrackListening, member.Effective);
+    }
+
+    [Fact]
     public void Can_requires_every_bit_of_a_combined_capability()
     {
         var member = Member(Capability.TrackListening);

@@ -24,8 +24,7 @@ public readonly record struct QuotaHolder(Guid OwnerId, bool Exempt)
     public static async Task<QuotaHolder> OfAsync(MusicHoarderDbContext db, Guid ownerId, CancellationToken ct) =>
         new(ownerId, LibraryOwner.Owns(ownerId) || await db.Users
             .IgnoreQueryFilters()
-            .AnyAsync(u => u.Id == ownerId
-                && (u.Role == UserRole.Admin || (u.Capabilities & Capability.Administer) != 0), ct));
+            .AnyAsync(u => u.Id == ownerId && u.Role == UserRole.Admin, ct));
 }
 
 /// <summary>A new wishlist source was refused: its account already has as many as it may.</summary>

@@ -144,6 +144,7 @@ const KNOWN_ERROR_MESSAGES: Record<string, string> = {
   send_failed: 'Could not send the email. Check your email configuration and try again.',
   last_admin: 'Someone has to stay an administrator.',
   cannot_change_own_capabilities: 'You cannot change your own access.',
+  cannot_grant_administer: 'Accounts on this server cannot be made administrators.',
   cannot_promote_disabled_account: 'A removed account cannot be made an administrator.',
   unknown_capability: 'That permission is not recognized by this server.',
   invalid_scope: 'Choose a valid share scope.',

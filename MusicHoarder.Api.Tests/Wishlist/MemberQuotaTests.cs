@@ -359,11 +359,13 @@ public sealed class MemberQuotaTests
     public async Task Each_quota_counts_on_Postgres_what_it_promises()
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
+        var strayBit = Guid.NewGuid();
         await using (var seed = database.NewContext())
         {
             seed.Users.AddRange(
                 DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic),
-                DownloadOwnersTests.Account(TestUsers.SecondFriendId, UserRole.Member, Capability.Administer));
+                DownloadOwnersTests.Account(TestUsers.SecondFriendId, UserRole.Admin, Capability.None),
+                DownloadOwnersTests.Account(strayBit, UserRole.Member, Capability.Administer));
             var retrying = Item(Member, "retrying", WishlistItemStatus.Failed);
             retrying.NextAttemptAtUtc = Now.AddHours(1);
             seed.WishlistItems.AddRange(
@@ -392,6 +394,7 @@ public sealed class MemberQuotaTests
 
         Assert.False(member.Exempt);
         Assert.True((await QuotaHolder.OfAsync(db, TestUsers.SecondFriendId, default)).Exempt);
+        Assert.False((await QuotaHolder.OfAsync(db, strayBit, default)).Exempt);
         Assert.True((await QuotaHolder.OfAsync(db, WellKnownUsers.OwnerId, default)).Exempt);
         Assert.Equal(new QuotaRoom(10, 3), await MemberQuotas.RequestsAsync(db, options, member, default));
         Assert.Equal(new QuotaRoom(10, 1), await MemberQuotas.DownloadsTodayAsync(db, options, member, Now, default));

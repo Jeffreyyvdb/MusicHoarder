@@ -382,8 +382,7 @@ public static class AuthEndpoints
             email = user.Email,
             role = WireRole.ToWire(user.Role),
             isAdmin = user.Role == UserRole.Admin,
-            capabilities = WireRole.ToWire(
-                user.Role == UserRole.Admin ? CapabilityDefaults.All : user.Capabilities),
+            capabilities = WireRole.ToWire(CapabilityDefaults.Effective(user.Role, user.Capabilities)),
             displayName = user.DisplayName,
             hasPassword = !string.IsNullOrEmpty(user.PasswordHash),
         });

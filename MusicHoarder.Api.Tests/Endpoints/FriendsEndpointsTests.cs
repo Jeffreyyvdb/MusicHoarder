@@ -11,8 +11,8 @@ using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
-using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Artwork;
+using MusicHoarder.Api.Tests.Auth;
 
 namespace MusicHoarder.Api.Tests.Endpoints;
 
@@ -363,7 +363,8 @@ public class FriendsEndpointsTests
 
         await using var db = OwnerContext(options);
         var list = ((System.Collections.IEnumerable)Value(
-            await FriendsEndpoints.ListFriends(db, OwnerAccessor(), CancellationToken.None))).Cast<object>().ToList();
+            await FriendsEndpoints.ListFriends(
+                db, OwnerAccessor(), Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions()), CancellationToken.None))).Cast<object>().ToList();
 
         var friend = Assert.Single(list);
         Assert.Equal("friend@test.local", GetProperty<string>(friend, "Email"));

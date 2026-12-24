@@ -70,7 +70,7 @@ public static class AccountDeletionEndpoints
             var others = await OtherAdmins(db, me).Select(u => u.Id).ToListAsync(ct);
             if (others.Count == 0)
                 return (Results.Json(
-                    new { error = "only_admin", message = "This is the server’s only administrator. Make someone else an administrator first." },
+                    new { error = "only_admin", message = "This is the server’s only administrator, so this account can’t be deleted here." },
                     statusCode: StatusCodes.Status409Conflict), null, []);
 
             me.DeletionRequestedAtUtc = time.GetUtcNow().UtcDateTime;

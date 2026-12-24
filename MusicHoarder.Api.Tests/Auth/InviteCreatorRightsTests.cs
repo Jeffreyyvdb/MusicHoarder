@@ -3,9 +3,11 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Auth.Middleware;
 using MusicHoarder.Api.Endpoints;
+using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Tests.Auth;
 
@@ -73,7 +75,8 @@ public class InviteCreatorRightsTests
         {
             var result = await FriendsEndpoints.UpdateCapabilities(
                 FormerAdminId, new FriendsEndpoints.UpdateCapabilitiesRequest(["Administer"]), db,
-                new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser), svc, default);
+                new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser), svc,
+                Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions()), default);
             Assert.Equal(200, Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode);
         }
 
@@ -104,7 +107,8 @@ public class InviteCreatorRightsTests
         {
             var result = await FriendsEndpoints.UpdateCapabilities(
                 FormerAdminId, new FriendsEndpoints.UpdateCapabilitiesRequest([]), db,
-                new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser), svc, default);
+                new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser), svc,
+                Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions()), default);
             Assert.Equal(200, Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode);
         }
         await using var check = ctx();
