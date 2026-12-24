@@ -40,9 +40,6 @@ export const load: LayoutServerLoad = async ({ request, cookies, url, depends, u
   }
 
   if (probe.status === 'anonymous') {
-    // The cookie of a deleted account stays: it is the app's only proof that the songs it keeps
-    // offline for that account may go (`#lib/auth/deleted-accounts.ts`).
-    if (probe.accountDeleted) redirect(303, '/login?error=deleted');
     // Drop any stale cookie so the browser stops sending an invalid session. Deliberately only
     // the active-session cookie: the parked-accounts cookie (mh_session_alts) stays, so accounts
     // remembered by the switcher survive an active-session expiry — the next login parks/dedupes

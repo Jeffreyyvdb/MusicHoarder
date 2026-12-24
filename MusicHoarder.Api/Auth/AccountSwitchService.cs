@@ -28,25 +28,7 @@ public sealed class AccountSwitchService : IAccountSwitchService
         var parked = RebuildParked(live, excludeUserId: newSession.UserId, excludeSessionId: newSession.Id);
 
         _cookies.Write(ctx, newSession.Id);
-        _cookies.WriteAlts(ctx, await WithDeletedAsync(parked, candidates, ct).ConfigureAwait(false));
-    }
-
-    public async Task<IReadOnlyList<Guid>> DeletedAccountsAsync(HttpContext ctx, CancellationToken ct)
-    {
-        var sessions = new List<Guid>(_cookies.ReadAlts(ctx));
-        if (ReadActiveSessionId(ctx) is { } active) sessions.Add(active);
-        var deleted = await _authService.DeletedAccountsOfAsync(sessions, ct).ConfigureAwait(false);
-        return [.. deleted.Values.Distinct()];
-    }
-
-    /// <summary>
-    /// The parked list with the deleted accounts' sessions kept at its end. They are never offered to switch to;
-    /// they are this device's only proof that it held those accounts, and it may not have asked yet.
-    /// </summary>
-    private async Task<List<Guid>> WithDeletedAsync(List<Guid> parked, IReadOnlyCollection<Guid> candidates, CancellationToken ct)
-    {
-        var deleted = await _authService.DeletedAccountsOfAsync(candidates, ct).ConfigureAwait(false);
-        return [.. parked, .. candidates.Where(deleted.ContainsKey).Distinct().Take(MaxParkedSessions)];
+        _cookies.WriteAlts(ctx, parked);
     }
 
     public async Task<IReadOnlyList<AccountView>> ListAccountsAsync(HttpContext ctx, CancellationToken ct)
@@ -63,9 +45,8 @@ public sealed class AccountSwitchService : IAccountSwitchService
         if (active.Session is null) return [];
 
         var parked = RebuildParked(live, excludeUserId: active.User.Id, excludeSessionId: activeId.Value);
-        var kept = await WithDeletedAsync(parked, alts, ct).ConfigureAwait(false);
-        if (!kept.SequenceEqual(alts))
-            _cookies.WriteAlts(ctx, kept); // self-healing: dead/duplicate entries pruned on read
+        if (!parked.SequenceEqual(alts))
+            _cookies.WriteAlts(ctx, parked); // self-healing: dead/duplicate entries pruned on read
 
         var views = new List<AccountView> { ToView(active.User, isActive: true) };
         foreach (var id in parked)
@@ -98,14 +79,13 @@ public sealed class AccountSwitchService : IAccountSwitchService
                 : RebuildParked(live,
                     excludeUserId: live.FirstOrDefault(p => p.Session.Id == activeId.Value).User?.Id,
                     excludeSessionId: activeId.Value);
-            pruned = await WithDeletedAsync(pruned, alts, ct).ConfigureAwait(false);
             if (!pruned.SequenceEqual(alts)) _cookies.WriteAlts(ctx, pruned);
             return null;
         }
 
         var parked = RebuildParked(live, excludeUserId: targetUserId, excludeSessionId: target.Session.Id);
         _cookies.Write(ctx, target.Session.Id);
-        _cookies.WriteAlts(ctx, await WithDeletedAsync(parked, candidates, ct).ConfigureAwait(false));
+        _cookies.WriteAlts(ctx, parked);
         return ToView(target.User, isActive: true);
     }
 
@@ -124,8 +104,7 @@ public sealed class AccountSwitchService : IAccountSwitchService
             // would unpair a friend's phone). No fallback either: after "sign out everywhere" the
             // browser lands signed out, not silently inside another account.
             _cookies.Clear(ctx);
-            // Empty unless one of them is of a deleted account: the only proof of that this device has.
-            _cookies.WriteAlts(ctx, await WithDeletedAsync([], activeId is { } id ? [id, .. alts] : alts, ct).ConfigureAwait(false));
+            _cookies.ClearAlts(ctx);
             return new LogoutOutcome(null);
         }
 
@@ -135,14 +114,13 @@ public sealed class AccountSwitchService : IAccountSwitchService
         if (promoted.Session is null)
         {
             _cookies.Clear(ctx);
-            // Empty unless one of them is of a deleted account: the only proof of that this device has.
-            _cookies.WriteAlts(ctx, await WithDeletedAsync([], activeId is { } id ? [id, .. alts] : alts, ct).ConfigureAwait(false));
+            _cookies.ClearAlts(ctx);
             return new LogoutOutcome(null);
         }
 
         var parked = RebuildParked(live, excludeUserId: promoted.User.Id, excludeSessionId: promoted.Session.Id);
         _cookies.Write(ctx, promoted.Session.Id);
-        _cookies.WriteAlts(ctx, await WithDeletedAsync(parked, alts, ct).ConfigureAwait(false));
+        _cookies.WriteAlts(ctx, parked);
         return new LogoutOutcome(ToView(promoted.User, isActive: true));
     }
 

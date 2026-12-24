@@ -354,24 +354,6 @@ public sealed class AuthService : IAuthService
         }
     }
 
-    public async Task<IReadOnlyDictionary<Guid, Guid>> DeletedAccountsOfAsync(
-        IReadOnlyCollection<Guid> sessionIds, CancellationToken ct)
-    {
-        if (sessionIds.Count == 0) return new Dictionary<Guid, Guid>();
-
-        using var scope = _scopeFactory.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
-        var ended = new Dictionary<Guid, Guid>();
-        var nowUtc = DateTime.UtcNow;
-        foreach (var id in sessionIds.Distinct())
-        {
-            var hash = DeletedAccountSession.HashOf(id);
-            if (await db.DeletedAccountSessions.AsNoTracking().FirstOrDefaultAsync(s => s.SessionHash == hash && s.ExpiresAtUtc > nowUtc, ct).ConfigureAwait(false) is { } row)
-                ended[id] = row.UserId;
-        }
-        return ended;
-    }
-
     public async Task<IReadOnlyList<(Session Session, User User)>> ResolveSessionsAsync(
         IReadOnlyCollection<Guid> sessionIds,
         CancellationToken ct)

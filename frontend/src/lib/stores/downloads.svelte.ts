@@ -25,6 +25,7 @@ import {
   type DownloadRequest,
   type DownloadState
 } from '#lib/native/downloads.ts';
+import { forgetPhoneAccount, rememberPhoneAccount } from '#lib/native/phone-accounts.ts';
 import { hasMethod } from '#lib/native/shell.ts';
 import type { StreamQuality } from '#lib/playback-quality.ts';
 import { playerStore, type PlayerSong } from '#lib/stores/player.svelte.ts';
@@ -333,6 +334,12 @@ async function ask(method: string, options?: Record<string, unknown>): Promise<v
     applyLibrary(parseDownloads(await plugin.call(method, { ...options, compact: true })));
 }
 
+function closeAccount(): void {
+  librarySyncInFlight = null;
+  applyLibrary(EMPTY_DOWNLOADS);
+  account = null;
+}
+
 function syncLibrary(): Promise<void> {
   if (librarySyncInFlight) return librarySyncInFlight;
   librarySyncInFlight = ask('library').finally(() => {
@@ -441,6 +448,7 @@ export const downloadsStore = {
     const plugin = downloadsPlugin();
     if (!plugin || (!options?.force && account === userId)) return;
     account = userId;
+    rememberPhoneAccount(userId);
     if (!listening) {
       listening = true;
       plugin.listen('changed', handleChanged);
@@ -577,18 +585,26 @@ export const downloadsStore = {
         })
         .catch(() => {});
     }
-    await ask('removeAll').catch(() => {});
-    librarySyncInFlight = null;
-    applyLibrary(EMPTY_DOWNLOADS);
-    account = null;
+    const leaving = account;
+    await ask('removeAll').then(
+      () => leaving && forgetPhoneAccount(leaving),
+      () => {}
+    );
+    closeAccount();
   },
 
   /**
    * Remove what this phone keeps for `userId`, signed in or not. Throws when that did not finish,
-   * so it can be tried again. Leaves no account open.
+   * so it can be tried again. An app build without `removeOwner` can only empty the account it has
+   * open, so there this opens `userId` and leaves no account open.
    */
   async removeAccount(userId: string): Promise<void> {
     const owner = `${location.origin}|${userId}`;
+    if (hasMethod('Downloads', 'removeOwner')) {
+      await downloadsPlugin()?.call('removeOwner', { owner });
+      if (account === userId) closeAccount();
+      return;
+    }
     account = userId;
     await ask('open', { owner });
     // `removeAll` empties whichever account the phone has open, and another may have signed in.
@@ -596,9 +612,6 @@ export const downloadsStore = {
     await ask('removeAll');
     if (hasMethod('Downloads', 'clearOfflineLibrary'))
       await downloadsPlugin()?.call('clearOfflineLibrary', { owner });
-    if (account !== userId) return;
-    librarySyncInFlight = null;
-    applyLibrary(EMPTY_DOWNLOADS);
-    account = null;
+    if (account === userId) closeAccount();
   }
 };

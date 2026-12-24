@@ -1280,7 +1280,8 @@ public class WishlistDownloadProcessor(
             }
         }
 
-        await db.SaveChangesAsync(CancellationToken.None);
+        // An account deleted meanwhile took its requests along, and the other accounts' must still be saved.
+        await db.SaveSkippingVanishedRowsAsync(CancellationToken.None);
         return finalized;
     }
 

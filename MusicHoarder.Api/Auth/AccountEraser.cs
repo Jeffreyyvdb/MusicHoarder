@@ -1,6 +1,6 @@
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
-using MusicHoarder.Api.Assets;
+using MusicHoarder.Api.Chat;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Playback;
 
@@ -35,7 +35,7 @@ public sealed record AccountEraseOutcome(AccountEraseResult Result, string? Reas
 /// </para>
 /// </summary>
 public sealed class AccountEraser(
-    MusicHoarderDbContext db, IAuthService auth, PlaybackCoordinator playback, TimeProvider time)
+    MusicHoarderDbContext db, IAuthService auth, PlaybackCoordinator playback, ChatHub chat, TimeProvider time)
 {
     public const string DeletedName = "Deleted account";
 
@@ -112,8 +112,6 @@ public sealed class AccountEraser(
             "That a stored file is wrong, with the note and what they had asked for cleared. Without it the file could be given to somebody else.",
         [typeof(ChatParticipant)] =
             "Only where the other person's own messages remain, so that they can still read them. When this account last read is cleared.",
-        [typeof(DeletedAccountSession)] =
-            "How a phone that was signed in learns that the account is gone. It holds a hash of the session, and goes when the session would have ended.",
     };
 
     /// <param name="requested">The page showed that the person had asked for it. Refused when they no longer do.</param>
@@ -130,6 +128,7 @@ public sealed class AccountEraser(
         {
             auth.InvalidateUser(userId);
             playback.Forget(userId);
+            chat.Forget(userId);
         }
         return outcome;
     }
@@ -147,8 +146,7 @@ public sealed class AccountEraser(
             return Refuse(user.Role == UserRole.Admin ? "last_admin" : "not_admin");
 
         var now = time.GetUtcNow().UtcDateTime;
-        await RememberSessionsAsync(userId, now, ct);
-        await LeaveUnfinishedDownloadsAsync(userId, ct);
+        await KeepUnfinishedDownloadsAsync(userId, now, ct);
 
         var conversations = db.ChatParticipants.Where(p => p.UserId == userId).Select(p => p.ConversationId);
         foreach (var step in Steps) await step.Run(db, user, ct);
@@ -212,30 +210,12 @@ public sealed class AccountEraser(
         return await db.Users.AnyAsync(u => u.Id == callerId && u.Role == UserRole.Admin && !u.IsDisabled, ct);
     }
 
-    /// <summary>What lets this account's devices learn it is gone; see <see cref="DeletedAccountSession"/>.</summary>
-    private async Task RememberSessionsAsync(Guid userId, DateTime now, CancellationToken ct)
-    {
-        await db.DeletedAccountSessions.Where(s => s.ExpiresAtUtc <= now).ExecuteDeleteAsync(ct);
-        // The ended ones too: a phone signed out from elsewhere still holds the cookie and the music.
-        var sessions = await db.Sessions.AsNoTracking()
-            .Where(s => s.UserId == userId && s.ExpiresAtUtc > now)
-            .Select(s => new { s.Id, s.ExpiresAtUtc })
-            .ToListAsync(ct);
-        db.DeletedAccountSessions.AddRange(sessions.Select(s => new DeletedAccountSession
-        {
-            SessionHash = DeletedAccountSession.HashOf(s.Id),
-            UserId = userId,
-            ExpiresAtUtc = s.ExpiresAtUtc,
-        }));
-        await db.SaveChangesAsync(ct);
-    }
-
     /// <summary>
     /// A finished download has no song yet, and only its request keeps the scan from making it the library
-    /// owner's. The request goes, so its file is marked as one no song is made from. The requests are locked
-    /// first: a worker writing a path to one either did so before this reads it, or finds the request gone.
+    /// owner's. The request goes, so a removed song takes its place, as for the songs they had. The requests are
+    /// locked first: a worker writing a path to one either did so before this reads it, or finds the request gone.
     /// </summary>
-    private async Task LeaveUnfinishedDownloadsAsync(Guid userId, CancellationToken ct)
+    private async Task KeepUnfinishedDownloadsAsync(Guid userId, DateTime now, CancellationToken ct)
     {
         if (db.Database.IsRelational())
             await db.Database.ExecuteSqlAsync(
@@ -252,8 +232,17 @@ public sealed class AccountEraser(
             .ToListAsync(ct);
         if (paths.Count == 0) return;
 
-        var assets = await db.AudioAssets.Where(a => paths.Contains(a.StoragePath)).ToListAsync(ct);
-        foreach (var asset in assets) AudioAssetRegistry.MarkLeft(asset, asset.StoragePath);
+        db.Songs.AddRange(paths.Select(path => new SongMetadata
+        {
+            OwnerUserId = userId,
+            SourcePath = path,
+            FileName = Path.GetFileName(path),
+            Extension = Path.GetExtension(path).ToLowerInvariant(),
+            FileSizeBytes = 0,
+            LastModifiedUtc = now,
+            IndexedAtUtc = now,
+            DeletedAtUtc = now,
+        }));
         await db.SaveChangesAsync(ct);
     }
 }

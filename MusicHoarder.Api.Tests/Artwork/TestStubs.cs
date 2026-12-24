@@ -34,8 +34,6 @@ internal sealed class NoOpAuthService : IAuthService
     public Task<(Session Session, User User)?> ResolveSessionAsync(Guid sessionId, CancellationToken ct)
         => Task.FromResult<(Session, User)?>(null);
 
-    public Task<IReadOnlyDictionary<Guid, Guid>> DeletedAccountsOfAsync(IReadOnlyCollection<Guid> sessionIds, CancellationToken ct)
-        => Task.FromResult<IReadOnlyDictionary<Guid, Guid>>(new Dictionary<Guid, Guid>());
     public Task<IReadOnlyList<(Session Session, User User)>> ResolveSessionsAsync(IReadOnlyCollection<Guid> sessionIds, CancellationToken ct)
         => Task.FromResult<IReadOnlyList<(Session, User)>>([]);
 

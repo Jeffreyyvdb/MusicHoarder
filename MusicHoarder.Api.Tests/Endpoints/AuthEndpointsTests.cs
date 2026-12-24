@@ -108,8 +108,7 @@ public class AuthEndpointsTests
         var adminResult = AuthEndpoints.GetMe(
             new TestCurrentUserAccessor(adminWithPassword),
             new StubMagicLinkSender(isConsoleFallback: true),
-            Storage(StorageMode.Folders),
-            new DefaultHttpContext());
+            Storage(StorageMode.Folders));
         var adminValue = Value(adminResult);
         Assert.True(GetProperty<bool>(adminValue, "hasPassword"));
         Assert.False(GetProperty<bool>(adminValue, "emailDeliveryConfigured"));
@@ -117,8 +116,7 @@ public class AuthEndpointsTests
         var memberResult = AuthEndpoints.GetMe(
             new TestCurrentUserAccessor(memberWithoutPassword),
             new StubMagicLinkSender(isConsoleFallback: false),
-            Storage(StorageMode.Folders),
-            new DefaultHttpContext());
+            Storage(StorageMode.Folders));
         var memberValue = Value(memberResult);
         Assert.False(GetProperty<bool>(memberValue, "hasPassword"));
         Assert.True(GetProperty<bool>(memberValue, "emailDeliveryConfigured"));
@@ -137,7 +135,7 @@ public class AuthEndpointsTests
         await db.SaveChangesAsync();
         var accessor = new TestCurrentUserAccessor(new CurrentUser(id, "a@example.com", role, "A", Capability.DownloadMusic));
 
-        var me = Value(AuthEndpoints.GetMe(accessor, new StubMagicLinkSender(isConsoleFallback: true), Storage(storage), new DefaultHttpContext()));
+        var me = Value(AuthEndpoints.GetMe(accessor, new StubMagicLinkSender(isConsoleFallback: true), Storage(storage)));
         var renamed = Value(await AuthEndpoints.UpdateMe(new UpdateMeBody("B"), accessor, db, Storage(storage), default));
 
         foreach (var answer in new[] { me, renamed })
@@ -226,8 +224,6 @@ public class AuthEndpointsTests
         public Task<(Session Session, User User)?> ResolveSessionAsync(Guid sessionId, CancellationToken ct) => throw new NotSupportedException();
         public void InvalidateSession(Guid sessionId) { }
         public void InvalidateUser(Guid userId) { }
-        public Task<IReadOnlyDictionary<Guid, Guid>> DeletedAccountsOfAsync(IReadOnlyCollection<Guid> sessionIds, CancellationToken ct)
-            => Task.FromResult<IReadOnlyDictionary<Guid, Guid>>(new Dictionary<Guid, Guid>());
         public Task<IReadOnlyList<(Session Session, User User)>> ResolveSessionsAsync(IReadOnlyCollection<Guid> sessionIds, CancellationToken ct) => throw new NotSupportedException();
         public Task RevokeAsync(Guid sessionId, bool allForUser, CancellationToken ct) => throw new NotSupportedException();
         public Task<InviteMintResult?> CreateOrRotateInviteAsync(Guid ownerUserId, string email, CancellationToken ct) => throw new NotSupportedException();

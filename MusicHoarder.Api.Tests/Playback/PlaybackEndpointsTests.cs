@@ -471,8 +471,6 @@ public class PlaybackEndpointsTests
             lock (_revoked) _revoked.Add(sessionId);
         }
 
-        public Task<IReadOnlyDictionary<Guid, Guid>> DeletedAccountsOfAsync(IReadOnlyCollection<Guid> sessionIds, CancellationToken ct)
-            => Task.FromResult<IReadOnlyDictionary<Guid, Guid>>(new Dictionary<Guid, Guid>());
         public Task<IReadOnlyList<(Session Session, User User)>> ResolveSessionsAsync(
             IReadOnlyCollection<Guid> sessionIds, CancellationToken ct)
         {

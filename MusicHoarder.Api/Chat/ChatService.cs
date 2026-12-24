@@ -270,21 +270,43 @@ public sealed class ChatService(
 
         var threads = await GetOrCreateDirectBatchAsync(me.Id, recipients, ct);
 
-        var sent = new List<(ChatMessage Message, List<Guid> Participants)>(recipients.Count);
-        foreach (var recipient in recipients)
+        var sent = new Dictionary<Guid, ChatMessage>(threads.Count);
+        foreach (var recipient in recipients.Where(threads.ContainsKey))
         {
             var (conversation, mine) = threads[recipient];
             var message = built.Value!.CreateFor(conversation.Id, me.Id, Now());
             db.ChatMessages.Add(message);
             MarkReadOnSend(mine, message.CreatedAtUtc);
             TouchConversation(conversation, message.CreatedAtUtc);
-            sent.Add((message, [me.Id, recipient]));
+            sent.Add(recipient, message);
         }
-        await db.SaveChangesAsync(ct);
+        while (sent.Count > 0)
+        {
+            try
+            {
+                await db.SaveChangesAsync(ct);
+                break;
+            }
+            catch (DbUpdateException)
+            {
+                // The deletion of a recipient takes a conversation nobody has written in along.
+                var gone = await DeletedAmongAsync(sent.Keys, ct);
+                if (gone.Count == 0) throw;
+                foreach (var recipient in gone)
+                {
+                    var (conversation, mine) = threads[recipient];
+                    foreach (var row in new object[] { sent[recipient], mine, conversation })
+                        db.Entry(row).State = EntityState.Detached;
+                    sent.Remove(recipient);
+                }
+            }
+        }
+        if (sent.Count == 0)
+            return new ChatError(409, "recipient_unavailable", "This person can no longer receive messages.");
 
-        foreach (var (message, members) in sent)
-            Announce(message, members);
-        return new SendToPeopleResponse(await ProjectAsync(me, sent.Select(s => s.Message).ToList(), ct));
+        foreach (var (recipient, message) in sent)
+            Announce(message, [me.Id, recipient]);
+        return new SendToPeopleResponse(await ProjectAsync(me, sent.Values.ToList(), ct));
     }
 
     public async Task<ChatOutcome<ChatReadEvent>> MarkReadAsync(CurrentUser me, Guid conversationId, CancellationToken ct)
@@ -658,7 +680,8 @@ public sealed class ChatService(
     /// <para>
     /// Missing threads are inserted in one batch; if a concurrent first message wins the unique
     /// <see cref="ChatConversation.DirectKey"/> race, the failed batch is detached, the winners are
-    /// loaded in one query, and only the remaining missing threads are retried.
+    /// loaded in one query, and only the remaining missing threads are retried. An account deleted
+    /// meanwhile is left out of the answer.
     /// </para>
     /// </summary>
     private async Task<Dictionary<Guid, (ChatConversation Conversation, ChatParticipant Sender)>> GetOrCreateDirectBatchAsync(
@@ -723,18 +746,24 @@ public sealed class ChatService(
                     .Include(c => c.Participants.Where(p => p.UserId == senderId))
                     .ToListAsync(ct);
 
-                // If none of the keys appeared in the store, the failure was not a DirectKey race.
-                if (winners.Count == 0) throw;
+                // A recipient deleted meanwhile gets no conversation, and must not keep the others from theirs.
+                var gone = await DeletedAmongAsync(missing, ct);
+
+                // If neither happened, the failure was not a DirectKey race or a deletion.
+                if (winners.Count == 0 && gone.Count == 0) throw;
 
                 foreach (var conversation in winners)
                     resolved[conversation.DirectKey!] = (conversation, conversation.Participants.First(p => p.UserId == senderId));
 
-                missing = missing.Where(r => !resolved.ContainsKey(keyByRecipient[r])).ToList();
+                missing = missing.Where(r => !gone.Contains(r) && !resolved.ContainsKey(keyByRecipient[r])).ToList();
             }
         }
 
-        return recipientIds.ToDictionary(r => r, r => resolved[keyByRecipient[r]]);
+        return recipientIds.Where(r => resolved.ContainsKey(keyByRecipient[r])).ToDictionary(r => r, r => resolved[keyByRecipient[r]]);
     }
+
+    private Task<HashSet<Guid>> DeletedAmongAsync(IEnumerable<Guid> userIds, CancellationToken ct) =>
+        db.Users.AsNoTracking().Where(u => userIds.Contains(u.Id) && u.DeletedAtUtc != null).Select(u => u.Id).ToHashSetAsync(ct);
 
     private static void TouchConversation(ChatConversation conversation, DateTime at)
     {
