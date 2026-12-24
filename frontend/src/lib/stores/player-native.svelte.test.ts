@@ -550,3 +550,47 @@ describe('repeat mode on the device', () => {
     expect(linear).toEqual([url(2), url(3)]);
   });
 });
+
+describe('crossfade and gapless transition settings on native devices', () => {
+  it('forwards crossfadeSeconds and preserveAlbumGapless via setTransitionSettings and disables album gapless during shuffle', async () => {
+    const { playbackSettingsStore } = await import('./playback-settings.svelte');
+    playbackSettingsStore.resetForTest();
+    playbackSettingsStore.setCrossfadeSeconds(5);
+    playbackSettingsStore.setPreserveAlbumGapless(true);
+
+    const { playerStore } = await loadPlayer();
+    await playerStore.playSong(song(1), [song(1), song(2), song(3)]);
+    await settle();
+
+    expect(device.last('setTransitionSettings')).toEqual({
+      crossfadeSeconds: 5,
+      preserveAlbumGapless: true
+    });
+
+    // Live updates push new transition settings without reloading the track
+    const loadsBefore = device.of('loadTrack').length;
+    playbackSettingsStore.setCrossfadeSeconds(8);
+    await settle();
+    expect(device.of('loadTrack')).toHaveLength(loadsBefore);
+    expect(device.last('setTransitionSettings')).toEqual({
+      crossfadeSeconds: 8,
+      preserveAlbumGapless: true
+    });
+
+    // Toggling shuffle turns off album-gapless preservation on the native engine
+    playerStore.toggleShuffle();
+    await settle();
+    expect(device.last('setTransitionSettings')).toEqual({
+      crossfadeSeconds: 8,
+      preserveAlbumGapless: false
+    });
+
+    // Turning shuffle back off restores preserveAlbumGapless
+    playerStore.toggleShuffle();
+    await settle();
+    expect(device.last('setTransitionSettings')).toEqual({
+      crossfadeSeconds: 8,
+      preserveAlbumGapless: true
+    });
+  });
+});

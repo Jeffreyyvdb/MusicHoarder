@@ -13,6 +13,7 @@ import {
   resolveActiveQuality,
   writePlaybackQualityPrefs
 } from '#lib/playback-quality.ts';
+import PlaybackSection from '#lib/components/settings/PlaybackSection.svelte';
 import StreamingQualitySection from '#lib/components/settings/StreamingQualitySection.svelte';
 import { playbackQualityStore } from '#lib/stores/playback-quality.svelte.ts';
 import { playbackSettingsStore } from '#lib/stores/playback-settings.svelte.ts';
@@ -95,6 +96,20 @@ describe('PlaybackSection SSR', () => {
     expect(playbackQualityStore.activeQuality).toBe('original');
     expect(listener).toHaveBeenCalledTimes(2);
     unsub();
+  });
+
+  it('renders crossfade duration and disables album-gapless toggle while crossfade is off', () => {
+    const { body: offBody } = render(PlaybackSection);
+    expect(offBody).toContain('Transitions');
+    expect(offBody).toContain('Crossfade');
+    expect(offBody).toContain('Keep album tracks gapless');
+    expect(offBody).toContain('Off');
+    expect(offBody).toMatch(/aria-label="Keep album tracks gapless"[^>]*disabled/);
+
+    playbackSettingsStore.setCrossfadeSeconds(5);
+    const { body: onBody } = render(PlaybackSection);
+    expect(onBody).toContain('5s');
+    expect(onBody).not.toMatch(/aria-label="Keep album tracks gapless"[^>]*disabled/);
   });
 });
 

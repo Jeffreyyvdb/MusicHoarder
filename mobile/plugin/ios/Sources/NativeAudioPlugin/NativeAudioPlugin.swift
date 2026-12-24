@@ -23,6 +23,7 @@ public class NativeAudioPlugin: CAPPlugin, CAPBridgedPlugin, AudioEngineDelegate
         CAPPluginMethod(name: "stop", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setCommands", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setRepeatMode", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setTransitionSettings", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "ackRemote", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getState", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "showRoutePicker", returnType: CAPPluginReturnPromise),
@@ -148,6 +149,17 @@ public class NativeAudioPlugin: CAPPlugin, CAPBridgedPlugin, AudioEngineDelegate
     @objc func setRepeatMode(_ call: CAPPluginCall) {
         let mode = call.getString("mode") ?? "off"
         onMain(call) { $0.setRepeatMode(mode) }
+    }
+
+    @objc func setTransitionSettings(_ call: CAPPluginCall) {
+        let crossfadeSeconds = call.getDouble("crossfadeSeconds") ?? 0
+        let preserveAlbumGapless = call.getBool("preserveAlbumGapless") ?? true
+        onMain(call) {
+            $0.setTransitionSettings(
+                crossfadeSeconds: crossfadeSeconds,
+                preserveAlbumGapless: preserveAlbumGapless
+            )
+        }
     }
 
     @objc func ackRemote(_ call: CAPPluginCall) {

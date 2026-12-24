@@ -40,6 +40,8 @@ public class NativeAudioPlugin extends Plugin implements AudioEngine.Listener {
     private float volume = 1f;
     private float rate = 1f;
     private String repeatMode = "off";
+    private double crossfadeSeconds = 0.0;
+    private boolean preserveAlbumGapless = true;
 
     @Override
     public void onEngineEvent(String event, JSObject data) {
@@ -136,6 +138,20 @@ public class NativeAudioPlugin extends Plugin implements AudioEngine.Listener {
         String normalized = ("all".equals(value) || "one".equals(value)) ? value : "off";
         main.post(() -> repeatMode = normalized);
         withEngine(call, false, engine -> engine.setRepeatMode(normalized));
+    }
+
+    @PluginMethod
+    public void setTransitionSettings(PluginCall call) {
+        double rawCrossfade = call.getDouble("crossfadeSeconds", 0.0);
+        double clampedCrossfade = Double.isFinite(rawCrossfade) && rawCrossfade > 0.0
+            ? Math.min(12.0, Math.max(0.0, rawCrossfade))
+            : 0.0;
+        boolean preserve = call.getBoolean("preserveAlbumGapless", true);
+        main.post(() -> {
+            crossfadeSeconds = clampedCrossfade;
+            preserveAlbumGapless = preserve;
+        });
+        withEngine(call, false, engine -> engine.setTransitionSettings(clampedCrossfade, preserve));
     }
 
     @PluginMethod
@@ -248,6 +264,7 @@ public class NativeAudioPlugin extends Plugin implements AudioEngine.Listener {
                 engine.setVolume(volume);
                 engine.setRate(rate);
                 engine.setRepeatMode(repeatMode);
+                engine.setTransitionSettings(crossfadeSeconds, preserveAlbumGapless);
                 List<EngineAction> actions = new ArrayList<>(waiting);
                 waiting.clear();
                 for (EngineAction action : actions) action.run(engine);

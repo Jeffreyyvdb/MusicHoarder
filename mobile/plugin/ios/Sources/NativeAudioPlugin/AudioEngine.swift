@@ -85,7 +85,15 @@ final class AudioEngine: NSObject {
 
     weak var delegate: AudioEngineDelegate?
 
-    private let player = AVQueuePlayer()
+    private struct ActiveFade {
+        let outgoingPlayer: AVQueuePlayer
+        let outgoingEntry: Entry
+        let startedAt: Date
+        let duration: Double
+    }
+
+    private var player = AVQueuePlayer()
+    private var standbyPlayer = AVQueuePlayer()
     private var current: Entry?
     private var upcoming: [Entry] = []
     /// The URLs that started playing since the last load, in order; the last one is current.
@@ -94,7 +102,13 @@ final class AudioEngine: NSObject {
     private var seq = 0
     private var wantsPlay = false
     private var rate: Float = 1
+    private var userVolume: Float = 1
     private var repeatMode: String = "off"
+    private var crossfadeSeconds: Double = 0
+    private var preserveAlbumGapless: Bool = true
+    private var activeFade: ActiveFade?
+    private var fadeTimer: Timer?
+    private var tickCount = 0
     /// The item the page asked for, so its arrival is not taken for the queue moving by itself.
     private var expectedItem: AVPlayerItem?
     /// The last item played to its end with nothing after it.
@@ -155,17 +169,8 @@ final class AudioEngine: NSObject {
         self.decodeImage = decodeImage
         super.init()
         player.automaticallyWaitsToMinimizeStalling = true
-        observations.append(player.observe(\.timeControlStatus) { [weak self] _, _ in
-            DispatchQueue.main.async { self?.playbackStatusChanged() }
-        })
-        observations.append(player.observe(\.currentItem) { [weak self] _, _ in
-            DispatchQueue.main.async { self?.currentItemChanged() }
-        })
-        timeObserver = player.addPeriodicTimeObserver(
-            forInterval: CMTime(seconds: 1, preferredTimescale: 10), queue: .main
-        ) { [weak self] _ in
-            self?.emitTick()
-        }
+        standbyPlayer.automaticallyWaitsToMinimizeStalling = true
+        attachActivePlayerObservers()
 
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(itemDidPlayToEnd(_:)),
@@ -184,7 +189,8 @@ final class AudioEngine: NSObject {
     }
 
     deinit {
-        if let timeObserver { player.removeTimeObserver(timeObserver) }
+        fadeTimer?.invalidate()
+        detachActivePlayerObservers()
         NotificationCenter.default.removeObserver(self)
     }
 
@@ -196,10 +202,7 @@ final class AudioEngine: NSObject {
         stop()
         for (command, target) in remoteTargets { command.removeTarget(target) }
         remoteTargets = []
-        observations.forEach { $0.invalidate() }
-        observations = []
-        if let timeObserver { player.removeTimeObserver(timeObserver) }
-        timeObserver = nil
+        detachActivePlayerObservers()
         NotificationCenter.default.removeObserver(self)
         delegate = nil
     }
@@ -208,6 +211,7 @@ final class AudioEngine: NSObject {
 
     /// Replace whatever is loaded with `track`, at `position`, playing or not.
     func load(_ track: Track, position: Double, autoplay: Bool, loadId: Int, seq: Int) {
+        cancelCrossfade()
         self.loadId = loadId
         self.seq = seq
         trail = [track.url.absoluteString]
@@ -268,6 +272,10 @@ final class AudioEngine: NSObject {
                 self.upcoming[keep].gainBox.gain = wanted[keep].gain
                 keep += 1
             }
+            let queueChanged = keep < self.upcoming.count || keep < wanted.count
+            if queueChanged {
+                self.cancelCrossfade()
+            }
             for entry in self.upcoming[keep...] {
                 self.player.remove(entry.item)
                 self.forget(entry)
@@ -302,6 +310,7 @@ final class AudioEngine: NSObject {
     }
 
     func pause(seq: Int) {
+        cancelCrossfade()
         self.seq = seq
         wantsPlay = false
         guard !loadPending else { return }
@@ -311,6 +320,7 @@ final class AudioEngine: NSObject {
     }
 
     func seek(to time: Double, seq: Int) {
+        cancelCrossfade()
         self.seq = seq
         if loadPending {
             pendingPosition = max(0, time)
@@ -348,19 +358,35 @@ final class AudioEngine: NSObject {
         rate = value
         player.defaultRate = value
         if player.timeControlStatus != .paused { player.rate = value }
+        if let fade = activeFade {
+            fade.outgoingPlayer.defaultRate = value
+            if fade.outgoingPlayer.timeControlStatus != .paused { fade.outgoingPlayer.rate = value }
+        }
         updateNowPlaying()
     }
 
     func setVolume(_ value: Float) {
-        player.volume = value
+        userVolume = value.isFinite ? max(0, min(1, value)) : 1
+        if let fade = activeFade {
+            let elapsed = max(0, Date().timeIntervalSince(fade.startedAt))
+            let progress = min(1, elapsed / fade.duration)
+            let gains = Self.equalPowerGains(progress: progress)
+            fade.outgoingPlayer.volume = userVolume * gains.outgoing
+            player.volume = userVolume * gains.incoming
+        } else {
+            player.volume = userVolume
+        }
     }
 
     func stop() {
+        cancelCrossfade()
         loadId += 1
         loadPending = false
         wantsPlay = false
         player.pause()
         player.removeAllItems()
+        standbyPlayer.pause()
+        standbyPlayer.removeAllItems()
         if let current { forget(current) }
         upcoming.forEach(forget)
         current = nil
@@ -391,7 +417,51 @@ final class AudioEngine: NSObject {
         let normalized = (mode == "all" || mode == "one") ? mode : "off"
         guard repeatMode != normalized else { return }
         repeatMode = normalized
+        if normalized == "one" { cancelCrossfade() }
         player.actionAtItemEnd = (normalized == "one") ? .none : .advance
+    }
+
+    /// Crossfade overlap and album-gapless preferences forwarded from the web settings store.
+    func setTransitionSettings(crossfadeSeconds: Double, preserveAlbumGapless: Bool) {
+        let clamped = crossfadeSeconds.isFinite && crossfadeSeconds > 0
+            ? min(12, max(0, crossfadeSeconds))
+            : 0
+        self.crossfadeSeconds = clamped
+        self.preserveAlbumGapless = preserveAlbumGapless
+        if clamped <= 0 {
+            cancelCrossfade()
+        }
+    }
+
+    static func effectiveCrossfadeSeconds(
+        crossfadeSeconds: Double,
+        preserveAlbumGapless: Bool,
+        repeatMode: String,
+        currentAlbum: String,
+        nextAlbum: String,
+        currentDuration: Double,
+        nextDuration: Double
+    ) -> Double {
+        let configured = crossfadeSeconds.isFinite && crossfadeSeconds > 0
+            ? min(12, max(0, crossfadeSeconds))
+            : 0
+        guard configured > 0 else { return 0 }
+        guard repeatMode != "one" else { return 0 }
+        if preserveAlbumGapless {
+            let a = currentAlbum.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let b = nextAlbum.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if !a.isEmpty, a == b { return 0 }
+        }
+        let minDuration = configured * 2
+        if currentDuration.isFinite, currentDuration > 0, currentDuration < minDuration { return 0 }
+        if nextDuration.isFinite, nextDuration > 0, nextDuration < minDuration { return 0 }
+        return configured
+    }
+
+    static func equalPowerGains(progress: Double) -> (outgoing: Float, incoming: Float) {
+        let t = progress.isFinite ? max(0, min(1, progress)) : 1
+        let angle = t * Double.pi * 0.5
+        return (outgoing: Float(cos(angle)), incoming: Float(sin(angle)))
     }
 
     /// The page picked a lock-screen command up, so it is not carried out here as well. False
@@ -434,6 +504,178 @@ final class AudioEngine: NSObject {
             payload["upcoming"] = upcoming.map(\.track.url.absoluteString)
         }
         return payload
+    }
+
+    // MARK: - Dual-player crossfade
+
+    private func attachActivePlayerObservers() {
+        detachActivePlayerObservers()
+        let active = player
+        observations.append(active.observe(\.timeControlStatus) { [weak self, weak active] _, _ in
+            DispatchQueue.main.async {
+                guard let self, let active, self.player === active else { return }
+                self.playbackStatusChanged()
+            }
+        })
+        observations.append(active.observe(\.currentItem) { [weak self, weak active] _, _ in
+            DispatchQueue.main.async {
+                guard let self, let active, self.player === active else { return }
+                self.currentItemChanged()
+            }
+        })
+        tickCount = 0
+        timeObserver = active.addPeriodicTimeObserver(
+            forInterval: CMTime(seconds: 0.25, preferredTimescale: 10), queue: .main
+        ) { [weak self, weak active] _ in
+            guard let self, let active, self.player === active else { return }
+            self.maybeStartCrossfade()
+            self.tickCount += 1
+            if self.tickCount % 4 == 0 {
+                self.emitTick()
+            }
+        }
+    }
+
+    private func detachActivePlayerObservers() {
+        observations.forEach { $0.invalidate() }
+        observations = []
+        if let timeObserver {
+            player.removeTimeObserver(timeObserver)
+            self.timeObserver = nil
+        }
+    }
+
+    private func maybeStartCrossfade() {
+        guard activeFade == nil,
+              !loadPending,
+              wantsPlay,
+              !interrupted,
+              crossfadeSeconds > 0,
+              repeatMode != "one",
+              player.timeControlStatus == .playing,
+              let current,
+              let next = upcoming.first,
+              !Self.hasFailed(current),
+              !Self.hasFailed(next),
+              !hasMoved(next)
+        else { return }
+
+        let duration = current.item.duration.seconds
+        let position = player.currentTime().seconds
+        guard duration.isFinite, duration > 0, position.isFinite else { return }
+
+        let nextDuration = next.item.duration.seconds
+        let effective = Self.effectiveCrossfadeSeconds(
+            crossfadeSeconds: crossfadeSeconds,
+            preserveAlbumGapless: preserveAlbumGapless,
+            repeatMode: repeatMode,
+            currentAlbum: current.track.album,
+            nextAlbum: next.track.album,
+            currentDuration: duration,
+            nextDuration: nextDuration
+        )
+        guard effective > 0 else { return }
+
+        let remaining = duration - position
+        guard remaining > 0, remaining <= effective else { return }
+
+        startCrossfade(from: current, to: next, duration: effective)
+    }
+
+    private func startCrossfade(from outgoing: Entry, to incoming: Entry, duration: Double) {
+        let outgoingPlayer = player
+        let incomingPlayer = standbyPlayer
+
+        let remainingUpcoming = Array(upcoming.dropFirst())
+        // Move upcoming items off the outgoing player so the outgoing track fades out alone
+        // and the incoming player owns the newly active track + remaining queue.
+        for entry in upcoming {
+            outgoingPlayer.remove(entry.item)
+        }
+        incomingPlayer.pause()
+        incomingPlayer.removeAllItems()
+        incomingPlayer.automaticallyWaitsToMinimizeStalling = true
+        incomingPlayer.defaultRate = rate
+        incomingPlayer.actionAtItemEnd = (repeatMode == "one") ? .none : .advance
+        incomingPlayer.volume = 0
+
+        guard incomingPlayer.canInsert(incoming.item, after: nil) else {
+            // Re-insert onto outgoing player so native gapless queueing still runs.
+            var last = outgoing.item
+            for entry in upcoming where outgoingPlayer.canInsert(entry.item, after: last) {
+                outgoingPlayer.insert(entry.item, after: last)
+                last = entry.item
+            }
+            return
+        }
+        incomingPlayer.insert(incoming.item, after: nil)
+        var last = incoming.item
+        var keptUpcoming: [Entry] = []
+        for entry in remainingUpcoming {
+            guard incomingPlayer.canInsert(entry.item, after: last) else { break }
+            incomingPlayer.insert(entry.item, after: last)
+            keptUpcoming.append(entry)
+            last = entry.item
+        }
+        for dropped in remainingUpcoming.dropFirst(keptUpcoming.count) {
+            forget(dropped)
+        }
+
+        detachActivePlayerObservers()
+        player = incomingPlayer
+        standbyPlayer = outgoingPlayer
+        attachActivePlayerObservers()
+
+        upcoming = keptUpcoming
+        current = incoming
+        expectedItem = incoming.item
+        trail.append(incoming.track.url.absoluteString)
+
+        let fade = ActiveFade(
+            outgoingPlayer: outgoingPlayer,
+            outgoingEntry: outgoing,
+            startedAt: Date(),
+            duration: duration
+        )
+        activeFade = fade
+        outgoingPlayer.volume = userVolume
+        incomingPlayer.volume = 0
+
+        startPlayback()
+        trackChanged()
+
+        fadeTimer?.invalidate()
+        fadeTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
+            self?.stepCrossfade()
+        }
+    }
+
+    private func stepCrossfade() {
+        guard let fade = activeFade else {
+            fadeTimer?.invalidate()
+            fadeTimer = nil
+            return
+        }
+        let elapsed = max(0, Date().timeIntervalSince(fade.startedAt))
+        let progress = min(1, elapsed / fade.duration)
+        let gains = Self.equalPowerGains(progress: progress)
+        fade.outgoingPlayer.volume = userVolume * gains.outgoing
+        player.volume = userVolume * gains.incoming
+        if progress >= 1 {
+            cancelCrossfade()
+        }
+    }
+
+    private func cancelCrossfade() {
+        fadeTimer?.invalidate()
+        fadeTimer = nil
+        guard let fade = activeFade else { return }
+        activeFade = nil
+        fade.outgoingPlayer.pause()
+        fade.outgoingPlayer.removeAllItems()
+        fade.outgoingPlayer.volume = userVolume
+        forget(fade.outgoingEntry)
+        player.volume = userVolume
     }
 
     // MARK: - The queue
@@ -732,6 +974,7 @@ final class AudioEngine: NSObject {
         DispatchQueue.main.async {
             switch type {
             case .began:
+                self.cancelCrossfade()
                 self.interrupted = true
                 self.emitState()
             case .ended:
@@ -757,6 +1000,7 @@ final class AudioEngine: NSObject {
               AVAudioSession.RouteChangeReason(rawValue: raw) == .oldDeviceUnavailable else { return }
         // Headphones came out: music must not carry on from the speaker.
         DispatchQueue.main.async {
+            self.cancelCrossfade()
             self.wantsPlay = false
             self.player.pause()
             self.emitState()
@@ -845,6 +1089,7 @@ final class AudioEngine: NSObject {
         case "toggle":
             if wantsPlay { pause(seq: seq) } else { play(seq: seq) }
         case "next":
+            cancelCrossfade()
             guard !upcoming.isEmpty, player.items().count > 1, let playing = player.currentItem else { return }
             // `current` follows the player only once its KVO lands, so a second Next in the same
             // run of the main queue would still name the song before.

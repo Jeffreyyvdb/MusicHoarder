@@ -67,6 +67,14 @@ export type RemoteCommand = 'play' | 'pause' | 'toggle' | 'next' | 'previous' | 
 /** Repeat mode forwarded to the native player (`one` loops the current track in place). */
 export type NativeRepeatMode = 'off' | 'all' | 'one';
 
+/** Track transition preferences forwarded to the native iOS/Android audio engines. */
+export interface NativeTransitionSettings {
+  /** Crossfade overlap duration in seconds (0 = gapless without overlap). */
+  crossfadeSeconds: number;
+  /** When true, consecutive tracks from the same album stay gapless even when crossfade > 0. */
+  preserveAlbumGapless: boolean;
+}
+
 interface NativeState {
   loadId: number;
   seq: number;
@@ -139,6 +147,11 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
   private commandsDirty = false;
   private repeatMode: NativeRepeatMode = 'off';
   private repeatDirty = false;
+  private transitions: NativeTransitionSettings = {
+    crossfadeSeconds: 0,
+    preserveAlbumGapless: true
+  };
+  private transitionsDirty = false;
 
   private last: NativeState | null = null;
   private lastError: { index: number; kind: string } | null = null;
@@ -376,6 +389,24 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
     this.scheduleFlush();
   }
 
+  /** Crossfade and album-gapless preferences for native track transitions. */
+  setTransitions(settings: NativeTransitionSettings): void {
+    const crossfadeSeconds =
+      Number.isFinite(settings.crossfadeSeconds) && settings.crossfadeSeconds > 0
+        ? settings.crossfadeSeconds
+        : 0;
+    const preserveAlbumGapless = Boolean(settings.preserveAlbumGapless);
+    if (
+      this.transitions.crossfadeSeconds === crossfadeSeconds &&
+      this.transitions.preserveAlbumGapless === preserveAlbumGapless
+    ) {
+      return;
+    }
+    this.transitions = { crossfadeSeconds, preserveAlbumGapless };
+    this.transitionsDirty = true;
+    this.scheduleFlush();
+  }
+
   /**
    * Whether there is a route sheet to open. Android's output switcher sits on the media
    * notification instead, where the system puts it.
@@ -439,6 +470,7 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
       this.upcomingDirty = true;
       this.commandsDirty = true;
       this.repeatDirty = true;
+      this.transitionsDirty = true;
     } else if (this.adoptedNow) {
       this.adoptedNow = false;
       if (this.adopted < this.trail.length) queueMicrotask(() => this.catchUp());
@@ -455,6 +487,13 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
     if (this.repeatDirty) {
       this.repeatDirty = false;
       this.send('setRepeatMode', { mode: this.repeatMode });
+    }
+    if (this.transitionsDirty) {
+      this.transitionsDirty = false;
+      this.send('setTransitionSettings', {
+        crossfadeSeconds: this.transitions.crossfadeSeconds,
+        preserveAlbumGapless: this.transitions.preserveAlbumGapless
+      });
     }
     // While the store is behind, its idea of what follows is behind too.
     if (this.upcomingDirty && this.url && !this.catchingUp && !this.stale) {
@@ -517,6 +556,7 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
     this.upcomingDirty = true;
     this.commandsDirty = true;
     this.repeatDirty = true;
+    this.transitionsDirty = true;
     this.onState(state);
     this.scheduleFlush();
   }
