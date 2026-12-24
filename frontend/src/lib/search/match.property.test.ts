@@ -10,8 +10,8 @@ const field = fc
   .map((parts) => parts.map(([w, sep]) => w + sep).join(''));
 
 describe('search terms (3ceec181)', () => {
-  it('a row matches any words taken from any of its fields, in any order', () => {
-    fc.assert(
+  it('a row matches any words taken from any of its fields, in any order', async () => {
+    await fc.assert(
       fc.property(
         fc
           .array(field, { minLength: 1, maxLength: 3 })
@@ -28,8 +28,8 @@ describe('search terms (3ceec181)', () => {
     );
   });
 
-  it('a term found in no field rules the row out', () => {
-    fc.assert(
+  it('a term found in no field rules the row out', async () => {
+    await fc.assert(
       fc.property(fc.array(field, { minLength: 1, maxLength: 3 }), word, (fields, extra) => {
         fc.pre(!fields.some((f) => f.includes(extra)));
         expect(matchesQuery(`${fields[0]} ${extra}`, ...fields)).toBe(false);
@@ -37,9 +37,9 @@ describe('search terms (3ceec181)', () => {
     );
   });
 
-  it('accents in a field never stop an unaccented query matching', () => {
+  it('accents in a field never stop an unaccented query matching', async () => {
     const accented = fc.constantFrom('é', 'è', 'ñ', 'ü', 'ô', 'å');
-    fc.assert(
+    await fc.assert(
       fc.property(word, accented, word, (before, mark, after) => {
         const plain = mark.normalize('NFD')[0];
         expect(matchesQuery(before + plain + after, before + mark + after)).toBe(true);

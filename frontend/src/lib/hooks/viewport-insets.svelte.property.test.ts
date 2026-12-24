@@ -64,8 +64,8 @@ const inset = (g: Geometry) => `${Math.max(0, g.innerHeight - g.height - g.offse
 const read = (published: string[]) => published.at(-1) ?? '0px';
 
 describe('bottom inset tracker', () => {
-  it('in a browser tab, always publishes the space below the visual viewport, never negative (#172)', () => {
-    fc.assert(
+  it('in a browser tab, always publishes the space below the visual viewport, never negative (#172)', async () => {
+    await fc.assert(
       fc.property(geometry, fc.array(change, { maxLength: 8 }), (start, changes) => {
         const { published, apply } = browser(start, 'tab');
         const cleanup = installBottomInsetTracker();
@@ -79,8 +79,8 @@ describe('bottom inset tracker', () => {
     );
   });
 
-  it('in an installed app, publishes nothing whatever the viewport does (#496)', () => {
-    fc.assert(
+  it('in an installed app, publishes nothing whatever the viewport does (#496)', async () => {
+    await fc.assert(
       fc.property(
         geometry,
         fc.array(change, { maxLength: 8 }),

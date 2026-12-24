@@ -14,8 +14,8 @@ const event = fc.record({
 });
 
 describe('sign-in hand-off into the app (8a79ffb6)', () => {
-  it('a link is taken only once per request made here, and only while that request is under twenty minutes old', () => {
-    fc.assert(
+  it('a link is taken only once per request made here, and only while that request is under twenty minutes old', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 1, max: 2e12 }),
         fc.array(event, { maxLength: 20 }),
