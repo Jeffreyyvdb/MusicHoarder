@@ -15,7 +15,7 @@ public class MusicVideoDownloadsInsightTests
         => BackgroundWorkTestData.AddSong(db, n, configure);
 
     private static StorageUsageSnapshot SnapshotWithVideos(long bytes, DateTime at) => new(
-        at, 0, 0, 0, 0, [], [], [new StorageBucket(CategoryKeys.Videos, bytes, 12)], [],
+        at, 0, 0, [], [], [new StorageBucket(CategoryKeys.Videos, bytes, 12)], [],
         new StorageDuplicates(0, 0), new StorageLyrics(0, 0), new StorageReclaimable(0, 0, null));
 
     private static BackgroundWorkHarness Automatic()

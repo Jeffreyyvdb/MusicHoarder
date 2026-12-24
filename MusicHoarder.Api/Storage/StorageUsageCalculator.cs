@@ -80,6 +80,7 @@ public sealed class StorageUsageCalculator(
         public long UntrackedBytes;
         public int UntrackedFiles;
         public long DurationMs;
+        public StorageVolume? Volume;
 
         public StorageRoot ToDto() => new(
             Key,
@@ -91,7 +92,8 @@ public sealed class StorageUsageCalculator(
             Files,
             UntrackedBytes,
             UntrackedFiles,
-            DurationMs);
+            DurationMs,
+            (SameAs ?? this).Volume?.SamplePath);
     }
 
     private sealed class Totals
@@ -136,8 +138,6 @@ public sealed class StorageUsageCalculator(
             ComputedAtUtc: DateTime.UtcNow,
             DurationMs: stopwatch.ElapsedMilliseconds,
             ManagedBytes: categories.Sum(c => c.Bytes),
-            CapacityBytes: volumes.Sum(v => v.TotalBytes),
-            FreeBytes: volumes.Sum(v => v.FreeBytes),
             Volumes: volumes,
             Roots: roots.Select(r => r.ToDto()).ToList(),
             Categories: categories,
@@ -461,18 +461,19 @@ public sealed class StorageUsageCalculator(
 
     // ── volumes ─────────────────────────────────────────────────────────────
 
+    /// <summary>Lists each volume once, however many roots are on it, and points those roots at it.</summary>
     private List<StorageVolume> ProbeVolumes(List<Root> roots)
     {
-        var volumes = new List<StorageVolume>();
+        var volumes = new List<(VolumeCapacity Capacity, StorageVolume Volume)>();
         foreach (var root in roots.Where(r => r.SameAs is null && r.Exists && r.Skipped is null))
         {
             var capacity = volumeProbe.Probe(root.Path);
             if (capacity is null) continue;
-            // Two bind mounts of one host filesystem report identical figures; count that volume once.
-            if (volumes.Any(v => v.TotalBytes == capacity.TotalBytes && v.FreeBytes == capacity.FreeBytes))
-                continue;
-            volumes.Add(new StorageVolume(root.Path, capacity.TotalBytes, capacity.FreeBytes));
+            root.Volume = volumes.FirstOrDefault(v => v.Capacity.IsSameVolumeAs(capacity)).Volume;
+            if (root.Volume is not null) continue;
+            root.Volume = new StorageVolume(root.Path, capacity.TotalBytes, capacity.FreeBytes);
+            volumes.Add((capacity, root.Volume));
         }
-        return volumes;
+        return volumes.Select(v => v.Volume).ToList();
     }
 }

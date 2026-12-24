@@ -268,23 +268,50 @@ public class StorageUsageCalculatorTests
     }
 
     [Fact]
-    public async Task Volumes_dedupe_identical_figures_and_capacity_sums_the_distinct_ones()
+    public async Task One_drive_is_one_volume_even_when_its_free_space_changes_between_probes()
     {
         await using var db = NewDb();
-        var fs = Fs(("/source/a", "a"), ("/dest/b", "b"), ("/downloads/c", "c"));
+        var fs = Fs(("/source/a", "a"), ("/dest/b", "b"), ("/cache/c", "c"));
+        var free = 100;
+        var probe = new FakeVolumeProbe(_ => new VolumeCapacity(1000, free--, "8:1"));
+
+        var snapshot = await Create(db, fs, volumes: probe).ComputeAsync();
+
+        Assert.Equal(new StorageVolume(Source, 1000, 100), Assert.Single(snapshot.Volumes));
+    }
+
+    [Fact]
+    public async Task Two_drives_with_the_same_figures_stay_two_volumes()
+    {
+        await using var db = NewDb();
+        var fs = Fs(("/source/a", "a"), ("/dest/b", "b"));
+        var probe = new FakeVolumeProbe(path => new VolumeCapacity(1000, 100, path == Source ? "8:1" : "8:17"));
+
+        var snapshot = await Create(db, fs, volumes: probe).ComputeAsync();
+
+        Assert.Equal([Source, Dest], snapshot.Volumes.Select(v => v.SamplePath));
+    }
+
+    [Fact]
+    public async Task Without_a_device_id_identical_figures_mean_one_volume_and_roots_name_theirs()
+    {
+        await using var db = NewDb();
+        var fs = Fs(("/source/a", "a"), ("/dest/b", "b"), ("/downloads/c", "c"), ("/cache/d", "d"));
         var probe = new FakeVolumeProbe(path => path switch
         {
-            Source or Dest => new VolumeCapacity(1000, 100), // two bind mounts of one filesystem
+            Source or Dest => new VolumeCapacity(1000, 100),
             Downloads => new VolumeCapacity(5000, 500),
-            _ => null,                                        // cache dir: unprobeable
+            _ => null, // cache dir: unprobeable
         });
 
         var snapshot = await Create(db, fs, volumes: probe).ComputeAsync();
 
-        Assert.Equal(2, snapshot.Volumes.Count);
-        Assert.Equal(6000, snapshot.CapacityBytes);
-        Assert.Equal(600, snapshot.FreeBytes);
-        Assert.Equal(Source, snapshot.Volumes[0].SamplePath);
+        Assert.Equal([Source, Downloads], snapshot.Volumes.Select(v => v.SamplePath));
+        string? VolumeOf(string key) => snapshot.Roots.Single(r => r.Key == key).Volume;
+        Assert.Equal(Source, VolumeOf(RootKeys.Source));
+        Assert.Equal(Source, VolumeOf(RootKeys.Destination));
+        Assert.Equal(Downloads, VolumeOf(RootKeys.Download));
+        Assert.Null(VolumeOf(RootKeys.CoverCache));
     }
 
     [Fact]
@@ -353,7 +380,7 @@ public class StorageUsageCalculatorTests
         Assert.True(store.Get().Computing);
 
         store.Complete(new StorageUsageSnapshot(
-            DateTime.UtcNow, 0, 0, 0, 0, [], [], [], [], new StorageDuplicates(0, 0), new StorageLyrics(0, 0), new StorageReclaimable(0, 0, null)));
+            DateTime.UtcNow, 0, 0, [], [], [], [], new StorageDuplicates(0, 0), new StorageLyrics(0, 0), new StorageReclaimable(0, 0, null)));
         Assert.False(store.Get().Computing);
         Assert.NotNull(store.Get().Snapshot);
     }
