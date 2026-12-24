@@ -69,6 +69,7 @@ public static class WebApplicationExtensions
         app.MapArtistsEndpoints();
         app.MapArtistDiscographyEndpoints();
         app.MapSongReportsEndpoints();
+        app.MapUnusedFilesEndpoints();
         app.MapQualityEndpoints();
         app.MapAlbumQualityEndpoints();
         app.MapQualityTrialEndpoints();
