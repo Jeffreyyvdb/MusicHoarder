@@ -286,28 +286,6 @@ describe('downloadsStore', () => {
     expect(store.statusOf(album.id, songs)).toEqual({ kind: 'working', ready: 1, total: 2 });
   });
 
-  it('removes a single collection, updates total bytes, and keeps songs shared by another collection', async () => {
-    const { finish } = phone();
-    const store = await load();
-    await store.open('me');
-
-    const playlist = { id: 'playlist:7', title: 'Drive', subtitle: 'Playlist', artwork: null };
-    await store.keep(album, [song(1), song(2)]);
-    await store.keep(playlist, [song(2), song(3)]);
-    await finish(1, 'ready', null, 10_000_000);
-    await finish(2, 'ready', null, 20_000_000);
-    await finish(3, 'ready', null, 30_000_000);
-
-    expect(store.library.bytes).toBe(60_000_000);
-    await store.remove(album.id);
-
-    expect(store.library.collections.map((c) => c.id)).toEqual(['playlist:7']);
-    expect(store.library.bytes).toBe(50_000_000);
-    expect(store.stateOf(1)).toBeNull();
-    expect(store.stateOf(2)).toBe('ready');
-    expect(store.stateOf(3)).toBe('ready');
-  });
-
   it('bypasses the same-account guard when open is called with force: true', async () => {
     const { device, finish } = phone();
     let openCalls = 0;

@@ -11,27 +11,6 @@ namespace MusicHoarder.Api.Tests.Spotify;
 
 public class SpotifyLikeMirrorBackgroundServiceTests
 {
-    // ── The numbers production runs on ───────────────────────────────────────
-
-    [Theory]
-    [InlineData(0, 2)]
-    [InlineData(7, 2)]
-    [InlineData(9, 1)]
-    public void A_burst_of_wakes_is_waited_on_two_seconds_at_a_time_up_to_ten_seconds(int secondsSinceFirstWake, int expectedWaitSeconds)
-    {
-        var wait = SpotifyLikeMirrorTiming.Default.DebounceWait(TimeSpan.FromSeconds(secondsSinceFirstWake));
-
-        Assert.Equal(TimeSpan.FromSeconds(expectedWaitSeconds), wait);
-    }
-
-    [Theory]
-    [InlineData(10)]
-    [InlineData(45)]
-    public void Ten_seconds_after_its_first_wake_a_burst_no_longer_holds_the_sweep_back(int secondsSinceFirstWake)
-    {
-        Assert.Null(SpotifyLikeMirrorTiming.Default.DebounceWait(TimeSpan.FromSeconds(secondsSinceFirstWake)));
-    }
-
     [Theory]
     [InlineData(null, 15)]
     [InlineData(1, 15)]

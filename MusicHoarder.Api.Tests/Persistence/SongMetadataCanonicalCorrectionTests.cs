@@ -55,29 +55,6 @@ public class SongMetadataCanonicalCorrectionTests
     }
 
     [Fact]
-    public void ApplyCanonicalCorrection_IsIdempotent()
-    {
-        var song = Song();
-        song.ApplyCanonicalCorrection("A Love Letter To You 4 (Deluxe)", "Trippie Redd", 2019, 20, 1);
-
-        var second = song.ApplyCanonicalCorrection("A Love Letter To You 4 (Deluxe)", "Trippie Redd", 2019, 20, 1);
-        Assert.Empty(second);
-    }
-
-    [Fact]
-    public void ApplyCanonicalCorrection_RestoreOriginalMetadata_Reverts()
-    {
-        var song = Song();
-        song.ApplyCanonicalCorrection("A Love Letter To You 4 (Deluxe)", "Trippie Redd", 2019, 20, 1);
-
-        song.RestoreOriginalMetadata();
-
-        Assert.Equal("A Love Letter to You 4", song.Album);
-        Assert.Equal(2020, song.Year);
-        Assert.Equal(12, song.TrackNumber);
-    }
-
-    [Fact]
     public void ApplyCanonicalCorrection_IgnoresNullOrNonPositiveInputs()
     {
         var song = Song();

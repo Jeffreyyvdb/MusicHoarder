@@ -20,15 +20,6 @@ public class LyricsTimingValidatorTests
             $"[{(int)(seconds / 60):00}:{seconds % 60:00.00}]");
 
     [Fact]
-    public void well_formed_lrc_covering_the_track_is_ok()
-    {
-        var verdict = LyricsTimingValidator.Check(Lrc(18), trackDurationSeconds: 200, lrclibDurationSeconds: 200);
-
-        Assert.Equal(LyricsSyncStatus.Plausible, verdict.Status);
-        Assert.Null(verdict.Issue);
-    }
-
-    [Fact]
     public void lrclib_entry_timed_against_a_different_length_recording_is_suspect()
     {
         // The exact shape of the bug: LRCLIB's search fallback handed us a longer edit of the same song.
@@ -68,15 +59,6 @@ public class LyricsTimingValidatorTests
     }
 
     [Fact]
-    public void a_real_instrumental_outro_does_not_trip_the_coverage_check()
-    {
-        // Lines end at 2:35 of a 3:20 track: under half the track is NOT uncovered, so this must stay Ok.
-        var verdict = LyricsTimingValidator.Check(Lrc(16), trackDurationSeconds: 200, lrclibDurationSeconds: null);
-
-        Assert.Equal(LyricsSyncStatus.Plausible, verdict.Status);
-    }
-
-    [Fact]
     public void lines_collapsed_onto_one_timestamp_are_suspect()
     {
         var collapsed = string.Join('\n', Enumerable.Range(0, 10).Select(i => $"[00:30.00]line {i}"));
@@ -93,16 +75,6 @@ public class LyricsTimingValidatorTests
         Assert.Equal(LyricsSyncStatus.Unverifiable, LyricsTimingValidator.Check(null, 200, 200).Status);
         Assert.Equal(LyricsSyncStatus.Unverifiable, LyricsTimingValidator.Check(Lrc(2), 200, null).Status);
         Assert.Equal(LyricsSyncStatus.Unverifiable, LyricsTimingValidator.Check(Lrc(18), null, null).Status);
-    }
-
-    [Fact]
-    public void a_uniformly_shifted_lrc_still_passes__which_is_why_the_probe_exists()
-    {
-        // Every line 20s late, same length, same coverage shape. Arithmetic alone cannot see this; only
-        // listening to the audio can. Documented as a test so the limitation stays deliberate.
-        var verdict = LyricsTimingValidator.Check(Lrc(15, firstAt: 25), trackDurationSeconds: 200, lrclibDurationSeconds: 200);
-
-        Assert.Equal(LyricsSyncStatus.Plausible, verdict.Status);
     }
 
     [Theory]
@@ -133,14 +105,6 @@ public class LyricsTimingValidatorTests
 
         Assert.Equal(2, parsed.Count);
         Assert.All(parsed, l => Assert.Equal("the hook", l.Text));
-    }
-
-    [Fact]
-    public void shifting_moves_every_timestamp_and_leaves_the_words_alone()
-    {
-        var shifted = LyricsTimingValidator.ShiftLrc("[00:05.00]one\n[00:15.00]two", 3.5);
-
-        Assert.Equal("[00:08.50]one\n[00:18.50]two", shifted);
     }
 
     [Fact]

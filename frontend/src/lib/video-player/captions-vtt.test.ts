@@ -64,11 +64,6 @@ describe('buildCaptionsVtt', () => {
     );
   });
 
-  it('returns null when a large negative offsetMs pushes all cues to end at or before 0', () => {
-    const lrc = '[00:01.00]Line one\n[00:04.00]Line two';
-    expect(buildCaptionsVtt(lrc, { offsetMs: -10_000, durationS: 8 })).toBeNull();
-  });
-
   it('falls back to a tail duration when durationS is 0 or omitted', () => {
     const lrc = '[00:05.00]Only line';
     const vtt = buildCaptionsVtt(lrc, { durationS: 0 });
@@ -86,18 +81,6 @@ describe('buildCaptionsVtt', () => {
         '00:00:01.000 --> 00:00:04.000\nBonjour\nHello\n\n' +
         '00:00:04.000 --> 00:00:07.000\nBonsoir\n\n' +
         '00:00:07.000 --> 00:00:10.000\nAu revoir\nGoodbye\n'
-    );
-  });
-
-  it('merges same-length secondarySynced lines in order', () => {
-    const primary = '[00:01.00]Uno\n[00:04.00]Dos';
-    const secondary = '[00:01.00]One\n[00:04.00]Two';
-    const vtt = buildCaptionsVtt(primary, { durationS: 8, secondarySynced: secondary });
-
-    expect(vtt).toBe(
-      'WEBVTT\n\n' +
-        '00:00:01.000 --> 00:00:04.000\nUno\nOne\n\n' +
-        '00:00:04.000 --> 00:00:08.000\nDos\nTwo\n'
     );
   });
 

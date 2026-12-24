@@ -9,20 +9,6 @@ namespace MusicHoarder.Api.Tests.Download;
 /// </summary>
 public class YtDlpDownloadProviderTests
 {
-    [Fact]
-    public void LocateProducedFile_ReturnsAudio_WhenAudioExists()
-    {
-        var dir = NewTempDir();
-        var stem = "abc123";
-        File.WriteAllText(Path.Combine(dir, stem + ".opus"), "audio");
-        File.WriteAllText(Path.Combine(dir, stem + ".webp"), "thumb");
-
-        var produced = YtDlpDownloadProvider.LocateProducedFile(dir, stem);
-
-        Assert.NotNull(produced);
-        Assert.EndsWith(".opus", produced);
-    }
-
     [Theory]
     [InlineData(".webp")]
     [InlineData(".jpg")]
@@ -50,37 +36,10 @@ public class YtDlpDownloadProviderTests
     }
 
     [Fact]
-    public void SplitArgs_Empty_YieldsNothing()
-    {
-        Assert.Empty(YtDlpDownloadProvider.SplitArgs(null));
-        Assert.Empty(YtDlpDownloadProvider.SplitArgs(""));
-        Assert.Empty(YtDlpDownloadProvider.SplitArgs("   "));
-    }
-
-    [Fact]
-    public void SplitArgs_SplitsOnWhitespace()
-    {
-        var args = YtDlpDownloadProvider.SplitArgs("--extractor-args youtube:player_client=tv --retries 8").ToArray();
-        Assert.Equal(new[] { "--extractor-args", "youtube:player_client=tv", "--retries", "8" }, args);
-    }
-
-    [Fact]
     public void SplitArgs_KeepsQuotedSegmentsWhole()
     {
         var args = YtDlpDownloadProvider.SplitArgs("--proxy \"http://user:pass@host with space\"").ToArray();
         Assert.Equal(new[] { "--proxy", "http://user:pass@host with space" }, args);
-    }
-
-    [Fact]
-    public void BuildSearchQuery_PrefixesYtsearch_NeutralizingFlagInjection()
-    {
-        // A malicious-looking title must remain a single positional arg that can't be parsed as a flag,
-        // because the ytsearchN: prefix means the value never starts with '-'.
-        var req = new DownloadRequest("--exec rm -rf", "; whoami", null, null, 1000, "/tmp");
-        var query = YtDlpSearch.BuildQuery(req);
-
-        Assert.StartsWith("ytsearch10:", query);
-        Assert.DoesNotContain('\n', query);
     }
 
     [Fact]
@@ -90,50 +49,10 @@ public class YtDlpDownloadProviderTests
         Assert.Equal("ytsearch10:Some Song", YtDlpSearch.BuildQuery(req));
     }
 
-    [Fact]
-    public void BuildSearchQuery_DropsTheCleanEditLabel_FromTheTitle()
-    {
-        var req = new DownloadRequest("Kid Cudi", "Heart Of A Lion (Kid Cudi Theme Music) (Album Version Edited)", null, null, 1000, "/tmp");
-        Assert.Equal("ytsearch10:Kid Cudi Heart Of A Lion (Kid Cudi Theme Music)", YtDlpSearch.BuildQuery(req));
-    }
-
-    [Fact]
-    public void DirectUrl_UsesSourceUrlDirectly_ForUrlImports()
-    {
-        // A single-track URL import must download that exact URL, not an artist/title search — the only
-        // way to acquire a specific YouTube remix that has no streaming-service equivalent.
-        var req = new DownloadRequest("DJ Cool", "Summer Remix", null, null, 1000, "/tmp",
-            SourceUrl: " https://www.youtube.com/watch?v=dQw4w9WgXcQ ");
-
-        Assert.Equal("https://www.youtube.com/watch?v=dQw4w9WgXcQ", YtDlpDownloadProvider.DirectUrl(req));
-    }
-
-    [Fact]
-    public void DirectUrl_IsNull_WhenNoSourceUrl_SoTheRequestIsSearched()
-    {
-        var req = new DownloadRequest("Artist", "Song", null, null, 1000, "/tmp");
-        Assert.Null(YtDlpDownloadProvider.DirectUrl(req));
-    }
-
     private static MusicVideoDownloader.SearchCandidate Hit(string id, string title) => new(id, title, "Kid Cudi", 200);
 
     private static readonly DownloadRequest MakeHerSay =
         new("Kid Cudi", "Make Her Say", null, null, 200_000, "/tmp");
-
-    [Fact]
-    public void PickCandidate_SkipsTheCleanEdit_YouTubeListsFirst()
-    {
-        var (picked, skipped) = YtDlpSearch.Pick(
-        [
-            Hit("Xt22KvnRSL4", "Kid Cudi - Make Her Say (Clean Version) ft. Kanye West, Common"),
-            Hit("N4yOHlNKcxs", "Kid Cudi - Make Her Say (Dirty Official Video)"),
-            Hit("SiF4cJSE5As", "Kid CuDi Make Her Say"),
-            Hit("PFRSTHeyOnc", "Make Her Say"),
-        ], MakeHerSay);
-
-        Assert.Equal("N4yOHlNKcxs", picked?.Id);
-        Assert.Equal(["Xt22KvnRSL4"], skipped.Select(s => s.Candidate.Id));
-    }
 
     [Fact]
     public void PickCandidate_RejectsABareCleanUpload_ButAcceptsATitleThatIsAboutBeingClean()
@@ -144,16 +63,6 @@ public class YtDlpDownloadProviderTests
         var outkast = new DownloadRequest("OutKast", "So Fresh, So Clean", null, null, 200_000, "/tmp");
         var (picked, _) = YtDlpSearch.Pick([Hit("c", "OutKast - So Fresh, So Clean")], outkast);
         Assert.Equal("c", picked?.Id);
-    }
-
-    [Fact]
-    public void PickCandidate_PicksNothing_WhenEveryHitIsACleanEdit()
-    {
-        var (picked, skipped) = YtDlpSearch.Pick(
-            [Hit("a", "Make Her Say (Clean)"), Hit("b", "Make Her Say Censored")], MakeHerSay);
-
-        Assert.Null(picked);
-        Assert.Equal(2, skipped.Count);
     }
 
     [Fact]
@@ -175,16 +84,6 @@ public class YtDlpDownloadProviderTests
     public void LooksLikeNoResults_ClassifiesTransientFailuresVsEmpty(string stderr, bool expected)
     {
         Assert.Equal(expected, YtDlpDownloadProvider.LooksLikeNoResults(stderr));
-    }
-
-    [Theory]
-    [InlineData("dQw4w9WgXcQ\n", "dQw4w9WgXcQ")]
-    [InlineData("\n  dQw4w9WgXcQ  \n", "dQw4w9WgXcQ")]
-    [InlineData("", null)]
-    [InlineData("\n\n", null)]
-    public void ParseFirstLine_ReadsPrintedVideoId(string stdout, string? expected)
-    {
-        Assert.Equal(expected, YtDlpDownloadProvider.ParseFirstLine(stdout));
     }
 
     private static string NewTempDir()

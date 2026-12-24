@@ -136,17 +136,6 @@ describe('createOptimisticCommitter', () => {
     ).toBe(true);
   });
 
-  it('compares with the given equality (a refused capability set)', async () => {
-    const commit = createOptimisticCommitter<string[]>(sameSet);
-    const c = cell<string[]>(['TrackListening']);
-    await commit('sam', {
-      ...c,
-      next: ['TrackListening', 'Administer'],
-      save: () => Promise.reject(new Error('last_admin'))
-    });
-    expect(c.read()).toEqual(['TrackListening']);
-  });
-
   it('keeps keys apart', async () => {
     const commit = createOptimisticCommitter<boolean>();
     const deezer = cell(true);

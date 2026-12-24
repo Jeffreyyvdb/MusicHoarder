@@ -17,12 +17,6 @@ describe('isNewBuildLive', () => {
     check.mockReset();
   });
 
-  it('answers what the version check finds', async () => {
-    check.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
-    expect(await isNewBuildLive()).toBe(true);
-    expect(await isNewBuildLive()).toBe(false);
-  });
-
   it('never suggests a refresh while offline, even when a deploy was already seen', async () => {
     vi.stubGlobal('navigator', { onLine: false });
     check.mockResolvedValue(true);

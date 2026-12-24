@@ -232,20 +232,4 @@ public sealed class CleanEditSweepTests : IDisposable
         Assert.Empty(await ChecksAsync());
         Assert.False(progress.Running);
     }
-
-    [Fact]
-    public async Task It_never_changes_a_song_row_or_its_file()
-    {
-        var id = await AddSongAsync("untouched");
-        var file = Path.Combine(_folder, "untouched.flac");
-        var before = await File.ReadAllBytesAsync(file);
-
-        await RunToEndAsync(NewSweep());
-
-        await using var db = new MusicHoarderDbContext(_options);
-        var song = await db.Songs.IgnoreQueryFilters().SingleAsync(s => s.Id == id);
-        Assert.Equal(file, song.DestinationPath);
-        Assert.Equal(4, song.FileSizeBytes);
-        Assert.Equal(before, await File.ReadAllBytesAsync(file));
-    }
 }

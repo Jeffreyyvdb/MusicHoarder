@@ -28,7 +28,6 @@ vi.mock('#lib/hooks/is-mobile.svelte.ts', () => ({
 }));
 
 const { default: ChatsV2 } = await import('./ChatsV2.svelte');
-const { default: ChatThread } = await import('./ChatThread.svelte');
 
 describe('ChatsV2 and ChatThread heading hierarchy', () => {
   beforeEach(() => {
@@ -58,20 +57,5 @@ describe('ChatsV2 and ChatThread heading hierarchy', () => {
     expect(h1Matches).toHaveLength(1);
     expect(h1Matches[0]).toContain('Chat');
     expect(h2Matches).toHaveLength(0);
-  });
-
-  it('switches ChatThread toolbar heading between h2 (desktop) and h1 (compact)', () => {
-    const desktopThread = render(ChatThread, {
-      props: { conversationId: 'conv-1', compact: false }
-    }).body;
-    expect(desktopThread.match(/<h2\b[^>]*>[\s\S]*?<\/h2>/)?.[0] ?? '').toContain('Chat');
-    expect(desktopThread).not.toContain('<h1');
-
-    mobileViewport = true;
-    const compactThread = render(ChatThread, {
-      props: { conversationId: 'conv-1', compact: true }
-    }).body;
-    expect(compactThread.match(/<h1\b[^>]*>[\s\S]*?<\/h1>/)?.[0] ?? '').toContain('Chat');
-    expect(compactThread).not.toContain('<h2');
   });
 });

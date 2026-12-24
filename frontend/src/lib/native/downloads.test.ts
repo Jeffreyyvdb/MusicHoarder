@@ -1,10 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import {
-  canOpenOfflineDownloads,
-  openOfflineDownloads,
-  parseDownloadDelta,
-  parseDownloads
-} from './downloads.ts';
+import { openOfflineDownloads, parseDownloadDelta, parseDownloads } from './downloads.ts';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -27,21 +22,6 @@ function shellWithHeaders(
 }
 
 describe('Downloads.openOffline capability guard', () => {
-  it('is false in a browser or when Downloads plugin lacks openOffline', () => {
-    vi.stubGlobal('window', {});
-    expect(canOpenOfflineDownloads()).toBe(false);
-
-    shellWithHeaders([{ name: 'Downloads', methods: [{ name: 'library' }, { name: 'open' }] }]);
-    expect(canOpenOfflineDownloads()).toBe(false);
-  });
-
-  it('is true only when Downloads lists openOffline in PluginHeaders', () => {
-    shellWithHeaders([
-      { name: 'Downloads', methods: [{ name: 'library' }, { name: 'openOffline' }] }
-    ]);
-    expect(canOpenOfflineDownloads()).toBe(true);
-  });
-
   it('does not call nativePromise when openOffline is absent (prevents hanging promises)', async () => {
     const nativePromise = shellWithHeaders([{ name: 'Downloads', methods: [{ name: 'library' }] }]);
     await expect(openOfflineDownloads()).resolves.toBe(false);

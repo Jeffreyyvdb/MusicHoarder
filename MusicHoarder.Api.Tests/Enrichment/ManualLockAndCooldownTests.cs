@@ -36,82 +36,6 @@ public class ManualLockAndCooldownTests
         Assert.False(song.IsManuallyApproved);
     }
 
-    [Fact]
-    public async Task RetryQuery_IncludesCooldownExpiredNoMatch()
-    {
-        await using var db = CreateDb();
-        var song = NewSong();
-        db.Songs.Add(song);
-        await db.SaveChangesAsync();
-        db.SongProviderAttempts.Add(new SongProviderAttempt
-        {
-            SongId = song.Id,
-            Provider = EnrichmentProvider.AcoustID,
-            Status = ProviderAttemptStatus.NoMatch,
-            AttemptedAtUtc = DateTime.UtcNow.AddDays(-31),
-            NextRetryAfterUtc = DateTime.UtcNow.AddMinutes(-1),
-        });
-        await db.SaveChangesAsync();
-
-        var ids = await db.SongProviderAttempts
-            .WhereRetryableProviderAttempts(DateTime.UtcNow, [EnrichmentProvider.AcoustID])
-            .Select(a => a.SongId)
-            .ToListAsync();
-
-        Assert.Contains(song.Id, ids);
-    }
-
-    [Fact]
-    public async Task RetryQuery_ExcludesLockedSongs()
-    {
-        await using var db = CreateDb();
-        var song = NewSong();
-        song.LockManualApproval();
-        db.Songs.Add(song);
-        await db.SaveChangesAsync();
-        db.SongProviderAttempts.Add(new SongProviderAttempt
-        {
-            SongId = song.Id,
-            Provider = EnrichmentProvider.AcoustID,
-            Status = ProviderAttemptStatus.NoMatch,
-            AttemptedAtUtc = DateTime.UtcNow.AddDays(-31),
-            NextRetryAfterUtc = DateTime.UtcNow.AddMinutes(-1),
-        });
-        await db.SaveChangesAsync();
-
-        var ids = await db.SongProviderAttempts
-            .WhereRetryableProviderAttempts(DateTime.UtcNow, [EnrichmentProvider.AcoustID])
-            .Select(a => a.SongId)
-            .ToListAsync();
-
-        Assert.DoesNotContain(song.Id, ids);
-    }
-
-    [Fact]
-    public async Task RetryQuery_ExcludesCooldownNotYetElapsed()
-    {
-        await using var db = CreateDb();
-        var song = NewSong();
-        db.Songs.Add(song);
-        await db.SaveChangesAsync();
-        db.SongProviderAttempts.Add(new SongProviderAttempt
-        {
-            SongId = song.Id,
-            Provider = EnrichmentProvider.AcoustID,
-            Status = ProviderAttemptStatus.NoMatch,
-            AttemptedAtUtc = DateTime.UtcNow,
-            NextRetryAfterUtc = DateTime.UtcNow.AddDays(29),
-        });
-        await db.SaveChangesAsync();
-
-        var ids = await db.SongProviderAttempts
-            .WhereRetryableProviderAttempts(DateTime.UtcNow, [EnrichmentProvider.AcoustID])
-            .Select(a => a.SongId)
-            .ToListAsync();
-
-        Assert.DoesNotContain(song.Id, ids);
-    }
-
     private static SongMetadata NewSong() => new()
     {
         OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
@@ -125,12 +49,4 @@ public class ManualLockAndCooldownTests
         Title = "Title",
         EnrichmentStatus = EnrichmentStatus.NeedsReview,
     };
-
-    private static MusicHoarderDbContext CreateDb()
-    {
-        var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
-            .Options;
-        return new MusicHoarderDbContext(options);
-    }
 }

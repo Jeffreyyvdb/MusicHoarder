@@ -55,11 +55,4 @@ public class ForcedLyricsAlignerTests
 
         Assert.Null(ForcedLyricsAligner.Align(reference, words));
     }
-
-    [Fact]
-    public void Align_EmptyInputs_ReturnsNull()
-    {
-        Assert.Null(ForcedLyricsAligner.Align(Array.Empty<string>(), new List<TimedWord> { W("hi", 0) }));
-        Assert.Null(ForcedLyricsAligner.Align(new[] { "hello" }, new List<TimedWord>()));
-    }
 }

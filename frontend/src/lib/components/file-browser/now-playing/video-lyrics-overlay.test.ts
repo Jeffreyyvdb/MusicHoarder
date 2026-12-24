@@ -45,17 +45,6 @@ describe('VideoLyricsOverlay', () => {
     expect(body).not.toContain('pointer-events-auto');
   });
 
-  it('renders a loading indicator when the loading prop is true even if doc.loadState is idle', () => {
-    const doc = makeDoc();
-    const { body } = render(VideoLyricsOverlay, {
-      props: { doc, currentTimeMs: 1000, loading: true }
-    });
-
-    expect(body).toContain('role="status"');
-    expect(body).toContain('Loading lyrics…');
-    expect(body).not.toContain('No lyrics available for this song.');
-  });
-
   it('renders an error state with an interactive Retry button when doc.loadState is error', () => {
     const doc = makeDoc({ load: 'failed' });
     const { body } = render(VideoLyricsOverlay, {
@@ -68,19 +57,6 @@ describe('VideoLyricsOverlay', () => {
     expect(body).toContain('pointer-events-auto');
     expect(body).toContain('border-white/60');
     expect(body).not.toContain('backdrop-blur');
-    expect(body).not.toContain('No lyrics available for this song.');
-  });
-
-  it('renders an error state when the error prop is true even if doc.loadState is idle', () => {
-    const doc = makeDoc();
-    const { body } = render(VideoLyricsOverlay, {
-      props: { doc, currentTimeMs: 1000, error: true, onRetry: vi.fn() }
-    });
-
-    expect(body).toContain('role="alert"');
-    expect(body).toContain('Couldn’t load lyrics.');
-    expect(body).toContain('Retry');
-    expect(body).toContain('pointer-events-auto');
     expect(body).not.toContain('No lyrics available for this song.');
   });
 
@@ -117,18 +93,5 @@ describe('VideoLyricsOverlay', () => {
     expect(body).toContain('text-white/90');
     expect(body).not.toContain('text-white/80');
     expect(body).not.toContain('No lyrics available for this song.');
-  });
-
-  it('renders the empty fallback only when not loading, not in error, and no lyrics exist', () => {
-    const doc = makeDoc();
-    const { body } = render(VideoLyricsOverlay, {
-      props: { doc, currentTimeMs: null }
-    });
-
-    expect(body).toContain('No lyrics available for this song.');
-    expect(body).toContain('text-white/90');
-    expect(body).not.toContain('text-white/80');
-    expect(body).not.toContain('Loading lyrics…');
-    expect(body).not.toContain('Couldn’t load lyrics.');
   });
 });

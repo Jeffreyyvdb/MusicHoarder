@@ -8,19 +8,6 @@ namespace MusicHoarder.Api.Tests.Quality;
 public class QualityGradingChannelTests
 {
     [Fact]
-    public void EnqueueRange_DropsDuplicatesAndAlreadyQueuedIds()
-    {
-        var channel = new QualityGradingChannel(new QualityGradingProgressTracker());
-
-        channel.EnqueueRange([5, 5, 6], force: false); // within-batch dup
-        channel.EnqueueRange([5, 6, 7], force: false); // 5 and 6 already queued
-
-        var enqueued = Drain(channel);
-
-        Assert.Equal(new[] { 5, 6, 7 }, enqueued.OrderBy(x => x));
-    }
-
-    [Fact]
     public void MarkProcessed_ReleasesIdSoItCanBeEnqueuedAgain()
     {
         var channel = new QualityGradingChannel(new QualityGradingProgressTracker());

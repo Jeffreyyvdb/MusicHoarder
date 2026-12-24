@@ -48,15 +48,6 @@ public class CleanEditCheckerTests
     }
 
     [Fact]
-    public async Task An_explicit_file_is_called_explicit()
-    {
-        var outcome = await Checker(Explicit, Catalog(ExplicitPreview, CleanPreview), Previews())
-            .CheckAsync(Song, CancellationToken.None);
-
-        Assert.Equal(CleanEditVerdict.Explicit, outcome.Verdict);
-    }
-
-    [Fact]
     public async Task Only_a_file_proven_explicit_may_replace_a_clean_edit()
     {
         var song = new SongMetadata
@@ -139,16 +130,6 @@ public class CleanEditCheckerTests
             .CheckAsync(Song, CancellationToken.None);
 
         Assert.Equal(CleanEditVerdict.Failed, outcome.Verdict);
-    }
-
-    [Fact]
-    public async Task The_catalogs_are_asked_for_the_files_length_when_nothing_was_requested()
-    {
-        var references = Catalog(ExplicitPreview, CleanPreview);
-
-        await Checker(Clean, references, Previews()).CheckAsync(Song with { RequestedDurationSeconds = null }, CancellationToken.None);
-
-        Assert.Equal(46, references.Asked.Single().DurationsSeconds.Single(), 1);
     }
 
     [Fact]

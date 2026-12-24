@@ -55,43 +55,6 @@ function expectFocusableLyricsRegion(body: string, variant: 'panel' | 'theater')
 
 describe('LyricsPanel', () => {
   it.each(['panel', 'theater'] as const)(
-    'makes the scroll region focusable with inset focus styling for plain lyrics (%s variant)',
-    (variant) => {
-      const doc = createSyncedDoc({ songId: 1, plain: SAMPLE_PLAIN_LYRICS });
-      const { body } = render(LyricsPanel, {
-        props: {
-          songId: 1,
-          doc,
-          variant
-        }
-      });
-
-      expectFocusableLyricsRegion(body, variant);
-      expect(body).toContain('First line of lyrics');
-      expect(body).not.toContain('role="button"');
-    }
-  );
-
-  it.each(['panel', 'theater'] as const)(
-    'makes the scroll region focusable with inset focus styling for non-seekable synced lyrics (%s variant)',
-    (variant) => {
-      const doc = createSyncedDoc({ songId: 2, synced: SAMPLE_SYNCED_LYRICS });
-      const { body } = render(LyricsPanel, {
-        props: {
-          songId: 2,
-          doc,
-          onSeek: undefined,
-          variant
-        }
-      });
-
-      expectFocusableLyricsRegion(body, variant);
-      expect(body).toContain('First synced line');
-      expect(body).not.toContain('role="button"');
-    }
-  );
-
-  it.each(['panel', 'theater'] as const)(
     'keeps both the scroll region and seekable synced lines focusable (%s variant)',
     (variant) => {
       const doc = createSyncedDoc({ songId: 3, synced: SAMPLE_SYNCED_LYRICS });

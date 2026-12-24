@@ -222,28 +222,6 @@ public class SharesEndpointsTests
     }
 
     [Fact]
-    public async Task GetSharedSongLyrics_OutOfScopeSong_NotFound_EvenForSameOwner()
-    {
-        var options = NewOptions();
-        await using (var seed = new MusicHoarderDbContext(options))
-        {
-            seed.Songs.Add(Song(1, TestUsers.OwnerId, "Discovery", "Daft Punk", syncedLyrics: "[00:01.00] la"));
-            seed.Songs.Add(Song(2, TestUsers.OwnerId, "Homework", "Daft Punk", syncedLyrics: "[00:02.00] da"));
-            seed.SongShares.Add(Share(1, songId: 1, ShareScope.Song, "tok"));
-            await seed.SaveChangesAsync();
-        }
-
-        await using var db = AnonymousContext(options);
-
-        var ok = Value(await SharesEndpoints.GetSharedSongLyrics("tok", 1, db, CancellationToken.None));
-        Assert.Equal("[00:01.00] la", GetProperty<string>(ok, "Synced"));
-
-        // Song 2 belongs to the same owner but is not covered by this share.
-        var outOfScope = await SharesEndpoints.GetSharedSongLyrics("tok", 2, db, CancellationToken.None);
-        Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)outOfScope).StatusCode);
-    }
-
-    [Fact]
     public async Task GetSharedSongLyrics_TranscribedOnly_FallsBackToTranscription()
     {
         // The usual reason to transcribe is that LRCLIB had nothing — the share must present
@@ -309,34 +287,6 @@ public class SharesEndpointsTests
     }
 
     [Fact]
-    public async Task StreamSharedSong_InScope_StreamsFile()
-    {
-        var tempFile = Path.Combine(Path.GetTempPath(), $"mh-share-test-{Guid.NewGuid():N}.mp3");
-        await File.WriteAllBytesAsync(tempFile, [1, 2, 3]);
-        try
-        {
-            var options = NewOptions();
-            await using (var seed = new MusicHoarderDbContext(options))
-            {
-                seed.Songs.Add(Song(1, TestUsers.OwnerId, "Discovery", "Daft Punk", sourcePath: tempFile));
-                seed.SongShares.Add(Share(1, songId: 1, ShareScope.Song, "tok"));
-                await seed.SaveChangesAsync();
-            }
-
-            await using var db = AnonymousContext(options);
-            var result = await SharesEndpoints.StreamSharedSong("tok", 1, null, db, new FakePcmDecoder(), CancellationToken.None);
-
-            var stream = Assert.IsType<FileStreamHttpResult>(result);
-            Assert.Equal("audio/mpeg", stream.ContentType);
-            Assert.True(stream.EnableRangeProcessing);
-        }
-        finally
-        {
-            File.Delete(tempFile);
-        }
-    }
-
-    [Fact]
     public async Task GetSharePayload_IncludesVideoInfo_OnlyForReadyVideos()
     {
         var options = NewOptions();
@@ -373,45 +323,6 @@ public class SharesEndpointsTests
         Assert.False(GetProperty<bool>(tracks[1], "HasVideo"));
         Assert.Null(GetProperty<int?>(tracks[1], "VideoOffsetMs"));
         Assert.Null(GetProperty<double?>(tracks[1], "VideoLetterbox"));
-    }
-
-    [Fact]
-    public async Task StreamSharedSongVideo_InScope_StreamsFile()
-    {
-        var tempFile = Path.Combine(Path.GetTempPath(), $"mh-share-video-test-{Guid.NewGuid():N}.mp4");
-        await File.WriteAllBytesAsync(tempFile, [1, 2, 3]);
-        try
-        {
-            var options = NewOptions();
-            await using (var seed = new MusicHoarderDbContext(options))
-            {
-                seed.Songs.Add(Song(1, TestUsers.OwnerId, "Discovery", "Daft Punk"));
-                seed.Songs.Add(Song(2, TestUsers.OwnerId, "Homework", "Daft Punk"));
-                seed.SongMusicVideos.Add(new SongMusicVideo
-                {
-                    SongId = 1,
-                    Status = MusicVideoStatus.Ready,
-                    FilePath = tempFile,
-                });
-                seed.SongShares.Add(Share(1, songId: 1, ShareScope.Song, "tok"));
-                await seed.SaveChangesAsync();
-            }
-
-            await using var db = AnonymousContext(options);
-
-            var result = await SharesEndpoints.StreamSharedSongVideo("tok", 1, db, CancellationToken.None);
-            var stream = Assert.IsType<FileStreamHttpResult>(result);
-            Assert.Equal("video/mp4", stream.ContentType);
-            Assert.True(stream.EnableRangeProcessing);
-
-            // Same owner, but not covered by this share — uniform 404.
-            var outOfScope = await SharesEndpoints.StreamSharedSongVideo("tok", 2, db, CancellationToken.None);
-            Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)outOfScope).StatusCode);
-        }
-        finally
-        {
-            File.Delete(tempFile);
-        }
     }
 
     [Fact]

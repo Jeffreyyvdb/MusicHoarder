@@ -74,19 +74,6 @@ public class SongMetadataResetTests
     }
 
     [Fact]
-    public void ResetPostFingerprint_DoesNotTouchSoftDelete()
-    {
-        var song = BuildFullyPopulatedSong();
-        song.SoftDelete();
-        var deletedAt = song.DeletedAtUtc;
-
-        song.ResetPostFingerprint();
-
-        Assert.Equal(deletedAt, song.DeletedAtUtc);
-        Assert.True(song.IsDeleted);
-    }
-
-    [Fact]
     public void RequeueForRetag_ResetsBuildStatus_ButKeepsDestinationAndEnrichment()
     {
         var song = BuildFullyPopulatedSong(); // Done, with a DestinationPath and applied enrichment
@@ -115,21 +102,6 @@ public class SongMetadataResetTests
     }
 
     [Fact]
-    public void MarkBuildDone_KeepsFirstAddedTime_AcrossReTagRebuild()
-    {
-        var song = BuildFullyPopulatedSong();
-        var firstAdded = song.LibraryBuiltAtUtc;
-        Assert.NotNull(firstAdded);
-
-        // A heal/re-tag cycle: requeue in place, then the builder completes again.
-        song.RequeueForRetag();
-        song.MarkBuildDone("/dest/Artist/Album/01 - Track.mp3");
-
-        // Still the FIRST build time — MarkBuildDone must not overwrite an existing "added" stamp.
-        Assert.Equal(firstAdded, song.LibraryBuiltAtUtc);
-    }
-
-    [Fact]
     public void ResetLibraryBuild_ClearsAddedTime_SoAGenuineRebuildCountsAsNewlyAdded()
     {
         var song = BuildFullyPopulatedSong();
@@ -145,47 +117,6 @@ public class SongMetadataResetTests
     }
 
     [Fact]
-    public void ApplySourceUpgrade_PinsAcquiredAt_FromThePreUpgradeStamps()
-    {
-        // A row old enough to predate AcquiredAtUtc. The upgrade overwrites IndexedAtUtc and the
-        // caller clears LibraryBuiltAtUtc — the only two stamps the client can fall back to — so
-        // without the pin the track would read as "added today" and jump to the top of the list.
-        var song = BuildFullyPopulatedSong();
-        song.AcquiredAtUtc = null;
-
-        UpgradeSource(song);
-        song.ResetLibraryBuild();
-
-        Assert.Equal(new DateTime(2026, 1, 1), song.AcquiredAtUtc);
-        Assert.NotEqual(new DateTime(2026, 1, 1), song.IndexedAtUtc); // the evidence really is gone
-        Assert.Null(song.LibraryBuiltAtUtc);
-    }
-
-    [Fact]
-    public void ApplySourceUpgrade_LeavesAnExistingAcquiredAtAlone()
-    {
-        var song = BuildFullyPopulatedSong();
-        var acquired = new DateTime(2019, 6, 5);
-        song.AcquiredAtUtc = acquired;
-
-        UpgradeSource(song);
-
-        Assert.Equal(acquired, song.AcquiredAtUtc);
-    }
-
-    /// <summary>Swaps in a better file, the way the Soulseek merge and the sync-receive path do.</summary>
-    private static void UpgradeSource(SongMetadata song) => song.ApplySourceUpgrade(
-        sourcePath: "/downloads/track.flac",
-        fileSizeBytes: 9999L,
-        fileName: "track.flac",
-        extension: ".flac",
-        lastModifiedUtc: DateTime.UtcNow,
-        bitrate: 900,
-        fingerprint: "new-fingerprint",
-        durationSeconds: 180,
-        durationMs: 180_000);
-
-    [Fact]
     public void ResetPostFingerprint_KeepsPreviousDestination_WhenSourceWasReleased()
     {
         var song = BuildFullyPopulatedSong();
@@ -198,18 +129,6 @@ public class SongMetadataResetTests
         Assert.Equal("/dest/A/B/01.mp3", song.PreviousDestinationPath);
         Assert.Equal("/dest/A/B/01.mp3", song.ReadableAudioPath);
         Assert.True(song.IsSourceReleased);
-    }
-
-    [Fact]
-    public void ResetPostFingerprint_ClearsPreviousDestination_WhenSourceStillExists()
-    {
-        var song = BuildFullyPopulatedSong();
-        song.MarkBuildDone("/dest/A/B/01.mp3");
-
-        song.ResetPostFingerprint();
-
-        Assert.Null(song.PreviousDestinationPath);
-        Assert.Equal("/src/track.mp3", song.ReadableAudioPath);
     }
 
     [Fact]

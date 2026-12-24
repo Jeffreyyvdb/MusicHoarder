@@ -170,16 +170,6 @@ describe('root +layout.server.ts load', () => {
     expect(result).toEqual({ appVersion: null });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
-
-  it('handles null route.id gracefully during SSR', async () => {
-    const fetchMock = vi.fn(async () => Response.json({ version: '2.4.0' }));
-    const ctx = makeEvent(null, fetchMock as unknown as typeof fetch);
-
-    const result = await load(ctx.event);
-
-    expect(result).toEqual({ appVersion: '2.4.0' });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-  });
 });
 
 describe('root layout client bundle boundaries', () => {

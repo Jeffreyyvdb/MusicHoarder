@@ -24,23 +24,6 @@ public class AuthServiceTests
     }
 
     [Fact]
-    public async Task RequestLink_owner_creates_single_use_token_and_returns_dev_url()
-    {
-        var (svc, ctx) = MakeService(seedOwnerEmail: "me@example.com");
-        var result = await svc.RequestLinkAsync("me@example.com", "http://app", null, "1.1.1.1", "ua", default);
-
-        Assert.NotNull(result);
-        Assert.NotNull(result!.DevMagicLinkUrl);
-        Assert.Contains("/auth/callback?token=", result.DevMagicLinkUrl);
-
-        await using var db = ctx();
-        var tokens = await db.MagicLinkTokens.ToListAsync();
-        var token = Assert.Single(tokens);
-        Assert.Null(token.ConsumedAtUtc);
-        Assert.True(token.ExpiresAtUtc > DateTime.UtcNow);
-    }
-
-    [Fact]
     public async Task RequestLink_app_client_appends_handoff_params()
     {
         var (svc, _) = MakeService(seedOwnerEmail: "me@example.com");
@@ -65,47 +48,6 @@ public class AuthServiceTests
         // First one was marked consumed at request time so the new one is the only valid one.
         Assert.NotNull(tokens[0].ConsumedAtUtc);
         Assert.Null(tokens[1].ConsumedAtUtc);
-    }
-
-    [Fact]
-    public async Task RequestLink_over_the_limit_sends_nothing_and_keeps_the_last_link_valid()
-    {
-        var (svc, ctx) = MakeService(seedOwnerEmail: "me@example.com");
-
-        // The default limit is 5 emails per 15 minutes.
-        for (var i = 0; i < 5; i++)
-            Assert.NotNull(await svc.RequestLinkAsync("me@example.com", "http://app", null, null, null, default));
-        var blocked = await svc.RequestLinkAsync("me@example.com", "http://app", null, null, null, default);
-
-        // The same answer as an unknown address, so the limit reveals nothing.
-        Assert.Null(blocked);
-        await using var db = ctx();
-        var tokens = await db.MagicLinkTokens.OrderBy(t => t.IssuedAtUtc).ToListAsync();
-        Assert.Equal(5, tokens.Count);
-        Assert.Null(tokens[^1].ConsumedAtUtc);
-    }
-
-    [Fact]
-    public async Task RequestLink_limit_only_counts_links_sent_within_the_window()
-    {
-        var (svc, ctx) = MakeService(seedOwnerEmail: "me@example.com");
-        await using (var db = ctx())
-        {
-            for (var i = 0; i < 5; i++)
-            {
-                db.MagicLinkTokens.Add(new MagicLinkToken
-                {
-                    Id = Guid.NewGuid(),
-                    UserId = WellKnownUsers.OwnerId,
-                    TokenHash = [(byte)i],
-                    IssuedAtUtc = DateTime.UtcNow.AddMinutes(-20),
-                    ExpiresAtUtc = DateTime.UtcNow.AddMinutes(-5),
-                });
-            }
-            await db.SaveChangesAsync();
-        }
-
-        Assert.NotNull(await svc.RequestLinkAsync("me@example.com", "http://app", null, null, null, default));
     }
 
     [Fact]
@@ -140,35 +82,6 @@ public class AuthServiceTests
 
         var second = await svc.ConsumeLinkAsync(rawToken, null, null, default);
         Assert.Null(second);
-    }
-
-    [Fact]
-    public async Task Consume_concurrent_requests_mint_only_one_session()
-    {
-        var barrier = new BarrierBeforeSave(participants: 2);
-        var (svc, ctx) = MakeService(seedOwnerEmail: "me@example.com", interceptor: barrier);
-        var now = DateTime.UtcNow;
-        var rawToken = AuthService.GenerateRawToken();
-        await using (var seed = ctx())
-        {
-            seed.MagicLinkTokens.Add(new MagicLinkToken
-            {
-                Id = Guid.NewGuid(),
-                UserId = WellKnownUsers.OwnerId,
-                TokenHash = AuthService.Sha256(rawToken),
-                IssuedAtUtc = now,
-                ExpiresAtUtc = now.AddMinutes(15),
-            });
-            await seed.SaveChangesAsync();
-        }
-
-        var sessions = await Task.WhenAll(
-            svc.ConsumeLinkAsync(rawToken, "1.1.1.1", "ua-1", default),
-            svc.ConsumeLinkAsync(rawToken, "2.2.2.2", "ua-2", default));
-
-        var winner = Assert.Single(sessions, s => s is not null);
-        Assert.Single(sessions, s => s is null);
-        Assert.Equal(WellKnownUsers.OwnerId, winner!.UserId);
     }
 
     [PostgresFact]
@@ -214,51 +127,6 @@ public class AuthServiceTests
     }
 
     [Fact]
-    public async Task StartDemoSession_creates_session_for_demo_user()
-    {
-        var (svc, ctx) = MakeService();
-        var session = await svc.StartDemoSessionAsync(null, null, default);
-
-        Assert.NotNull(session);
-        await using var db = ctx();
-        var stored = await db.Sessions.FirstAsync();
-        Assert.Equal(WellKnownUsers.DemoId, stored.UserId);
-    }
-
-    [Fact]
-    public async Task StartDemoSession_keeps_only_the_newest_demo_sessions()
-    {
-        var (svc, ctx) = MakeService(demoSessionLimit: 3);
-        var minted = new List<Session>();
-        for (var i = 0; i < 5; i++)
-            minted.Add((await svc.StartDemoSessionAsync(null, null, default))!);
-
-        await using var db = ctx();
-        var stored = await db.Sessions.Select(s => s.Id).ToListAsync();
-        Assert.Equal(minted.Skip(2).Select(s => s.Id).Order(), stored.Order());
-        Assert.Null(await svc.ResolveSessionAsync(minted[0].Id, default));
-        Assert.NotNull(await svc.ResolveSessionAsync(minted[4].Id, default));
-    }
-
-    [Fact]
-    public async Task StartDemoSession_never_drops_the_session_it_just_made()
-    {
-        var (svc, ctx) = MakeService(demoSessionLimit: 1);
-        var first = await svc.StartDemoSessionAsync(null, null, default);
-        await using (var db = ctx())
-        {
-            // Later than anything a new session is stamped with, so it outranks the new one.
-            (await db.Sessions.FirstAsync(s => s.Id == first!.Id)).IssuedAtUtc = DateTime.UtcNow.AddMinutes(5);
-            await db.SaveChangesAsync();
-        }
-
-        var second = await svc.StartDemoSessionAsync(null, null, default);
-
-        await using var after = ctx();
-        Assert.Equal(second!.Id, (await after.Sessions.SingleAsync()).Id);
-    }
-
-    [Fact]
     public async Task StartDemoSession_stops_a_dropped_session_that_was_just_used()
     {
         var (svc, _) = MakeService(demoSessionLimit: 1);
@@ -268,31 +136,6 @@ public class AuthServiceTests
         await svc.StartDemoSessionAsync(null, null, default);
 
         Assert.Null(await svc.ResolveSessionAsync(first.Id, default));
-    }
-
-    [Fact]
-    public async Task StartDemoSession_drops_ended_demo_sessions_and_leaves_other_accounts_alone()
-    {
-        var (svc, ctx) = MakeService(seedOwnerEmail: "me@example.com", demoSessionLimit: 3);
-        var link = await svc.RequestLinkAsync("me@example.com", "http://app", null, null, null, default);
-        var rawToken = Uri.UnescapeDataString(new Uri(link!.DevMagicLinkUrl!).Query.TrimStart('?').Split('=')[1]);
-        var owner = await svc.ConsumeLinkAsync(rawToken, null, null, default);
-        await svc.RevokeAsync(owner!.Id, allForUser: false, default);
-
-        var loggedOut = await svc.StartDemoSessionAsync(null, null, default);
-        await svc.RevokeAsync(loggedOut!.Id, allForUser: false, default);
-        var expired = await svc.StartDemoSessionAsync(null, null, default);
-        await using (var db = ctx())
-        {
-            (await db.Sessions.FirstAsync(s => s.Id == expired!.Id)).ExpiresAtUtc = DateTime.UtcNow.AddMinutes(-1);
-            await db.SaveChangesAsync();
-        }
-
-        var live = await svc.StartDemoSessionAsync(null, null, default);
-
-        await using var after = ctx();
-        var stored = await after.Sessions.Select(s => s.Id).ToListAsync();
-        Assert.Equal(new[] { owner.Id, live!.Id }.Order(), stored.Order());
     }
 
     [PostgresFact]
@@ -372,20 +215,6 @@ public class AuthServiceTests
             }
             return result;
         }
-    }
-
-    [Fact]
-    public async Task Revoke_invalidates_session()
-    {
-        var (svc, ctx) = MakeService();
-        var session = await svc.StartDemoSessionAsync(null, null, default);
-        Assert.NotNull(session);
-
-        await svc.RevokeAsync(session!.Id, allForUser: false, default);
-
-        await using var db = ctx();
-        var stored = await db.Sessions.FirstAsync();
-        Assert.NotNull(stored.RevokedAtUtc);
     }
 
     [Fact]

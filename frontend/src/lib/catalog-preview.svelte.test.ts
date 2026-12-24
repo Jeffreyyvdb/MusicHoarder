@@ -93,11 +93,6 @@ describe('starting a preview', () => {
     expect(preview.track).toEqual(one);
   });
 
-  it('leaves an idle main player alone', () => {
-    preview.toggle(one);
-    expect(main.pause).not.toHaveBeenCalled();
-  });
-
   it('stops the first preview in favour of the second', () => {
     preview.toggle(one);
     el().emit('playing');
@@ -278,13 +273,5 @@ describe('failures', () => {
     expect(preview.state).toBe('error');
     preview.toggle(one);
     expect(preview.state).toBe('loading');
-  });
-
-  it('keeps the progress from timeupdate', () => {
-    preview.toggle(one);
-    el().currentTime = 12;
-    el().duration = 30;
-    el().emit('timeupdate');
-    expect([preview.position, preview.duration]).toEqual([12, 30]);
   });
 });

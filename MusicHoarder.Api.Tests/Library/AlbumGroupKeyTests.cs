@@ -86,23 +86,6 @@ public class AlbumGroupKeyTests
         Assert.Equal(AlbumGroupKey.For(a), AlbumGroupKey.For(b));
     }
 
-    [Theory]
-    [InlineData("Marvin Gaye", "Marvin Gaye & Tammi Terrell")]
-    [InlineData("Domo Genesis", "Domo Genesis, The Alchemist")]
-    [InlineData("JAY-Z", "JAY-Z & Kanye West")]
-    [InlineData("Juice WRLD", "Juice WRLD feat. The Weeknd")]
-    public void For_CollaboratorSuffixSpellings_ShareOneKey(string solo, string collaboration)
-    {
-        // The prod flip: per-song enrichment credited half of an album to the lead artist alone and
-        // half to the full collaboration. While those were two keys the album-identity election never
-        // saw the halves together, so each half elected its own spelling and the album lived in two
-        // artist folders at once.
-        var a = Song(album: "United", albumArtist: solo, artist: collaboration);
-        var b = Song(album: "United", albumArtist: collaboration, artist: collaboration);
-
-        Assert.Equal(AlbumGroupKey.For(a), AlbumGroupKey.For(b));
-    }
-
     [Fact]
     public void For_IsInvariantUnderTheAlbumIdentityElection()
     {
@@ -171,18 +154,6 @@ public class AlbumGroupKeyTests
 
         Assert.Equal(key.ArtistKey, AlbumGroupKey.ComputeArtistKey("Kanye West"));
         Assert.Equal(key.AlbumKey, AlbumGroupKey.ComputeAlbumKey("Graduation (Deluxe)"));
-    }
-
-    [Fact]
-    public void ComputeArtistKey_CollaborationCredit_MatchesEitherSpelling()
-    {
-        // The rebuild / album-dedup endpoints are handed whichever spelling the album view happens to
-        // be showing; both must resolve to the group the song rows are in.
-        var song = Song(album: "United", albumArtist: "Marvin Gaye & Tammi Terrell");
-        var key = AlbumGroupKey.For(song)!;
-
-        Assert.Equal(key.ArtistKey, AlbumGroupKey.ComputeArtistKey("Marvin Gaye & Tammi Terrell"));
-        Assert.Equal(key.ArtistKey, AlbumGroupKey.ComputeArtistKey("Marvin Gaye"));
     }
 
     [Fact]

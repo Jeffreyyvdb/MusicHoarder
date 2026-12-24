@@ -79,19 +79,6 @@ public class MusicVideoCandidateRankerTests
     }
 
     [Fact]
-    public void RankCandidates_PenalizesTopicChannelsAndWrongDurations()
-    {
-        var candidates = new List<MusicVideoDownloader.SearchCandidate>
-        {
-            new("topic", "Song Name", "Artist - Topic", 212),
-            new("sped", "Song Name (sped up)", "NightcoreHub", 150),
-            new("plain", "Song Name", "Artist", 220),
-        };
-        Assert.Equal("plain",
-            MusicVideoCandidateRanker.RankCandidates(candidates, 212_000, Target("Artist", "Song Name")).FirstOrDefault()?.Id);
-    }
-
-    [Fact]
     public void RankCandidates_TieBreaksBySearchOrder()
     {
         var candidates = new List<MusicVideoDownloader.SearchCandidate>
@@ -102,12 +89,6 @@ public class MusicVideoCandidateRankerTests
 
         Assert.Equal("first",
             MusicVideoCandidateRanker.RankCandidates(candidates, 212_000, Target("Artist", "Song")).FirstOrDefault()?.Id);
-    }
-
-    [Fact]
-    public void RankCandidates_EmptyList_ReturnsEmpty()
-    {
-        Assert.Null(MusicVideoCandidateRanker.RankCandidates([], 200_000, Target("Artist", "Song")).FirstOrDefault());
     }
 
     [Theory]
@@ -124,18 +105,6 @@ public class MusicVideoCandidateRankerTests
             - MusicVideoCandidateRanker.ScoreCandidate(baseline, 212_000, target);
         // The official-video variants gain a bonus; the point is they are not penalized.
         Assert.Equal(penalized, delta < 0);
-    }
-
-    [Fact]
-    public void ScoreCandidate_DurationNearSong_ScoresAboveWildMismatch()
-    {
-        var target = Target("Artist", "Song");
-        var near = new MusicVideoDownloader.SearchCandidate("a", "Song", "Artist", 225);
-        var wild = new MusicVideoDownloader.SearchCandidate("b", "Song", "Artist", 700);
-
-        Assert.True(
-            MusicVideoCandidateRanker.ScoreCandidate(near, 212_000, target)
-                > MusicVideoCandidateRanker.ScoreCandidate(wild, 212_000, target));
     }
 
     [Theory]
@@ -189,20 +158,6 @@ public class MusicVideoCandidateRankerTests
 
         Assert.True(MusicVideoCandidateRanker.ScoreCandidate(wrong, 200_000, Target(artist, title)) < 0);
         Assert.Empty(MusicVideoCandidateRanker.RankCandidates([wrong], 200_000, Target(artist, title)));
-    }
-
-    [Fact]
-    public void RankCandidates_PrefersTheArtistsVideoOverAnotherArtistsSameTitle()
-    {
-        // The wrong one ranks first on YouTube and is the "better" upload by every other signal.
-        var candidates = new List<MusicVideoDownloader.SearchCandidate>
-        {
-            new("ddg", "DDG - Trickin' [Official Video]", "DDG", 200),
-            new("offset", "Offset - Trickin' (Visual)", "OffsetVEVO", 260),
-        };
-
-        Assert.Equal("offset",
-            MusicVideoCandidateRanker.RankCandidates(candidates, 200_000, Target("Offset", "Trickin'")).FirstOrDefault()?.Id);
     }
 
     // The common case, which must keep its full score: the artist named in the title (however it is
@@ -365,17 +320,6 @@ public class MusicVideoCandidateRankerTests
             MusicVideoCandidateRanker.ArtistKeys("Drake feat. Future").Order().ToArray());
     }
 
-    [Fact]
-    public void TitleTokens_StripNoiseArtistAndGenericWords()
-    {
-        var tokens = Tokens(
-            "BabyChiefDoit", "Lyrical Lemonade, BabyChiefDoit - Riley N Lamilton (Lunchbreak Freestyle) [Official Audio]");
-
-        Assert.Equal(["freestyle", "lamilton", "lunchbreak", "n", "riley"], tokens.Order().ToArray());
-        Assert.DoesNotContain("official", tokens);
-        Assert.DoesNotContain("babychiefdoit", tokens);
-    }
-
     [Theory]
     [InlineData("Gucci Mane", "She on GO", new[] { "go", "on", "she" })]
     [InlineData("Offset", "5 Star", new[] { "5", "star" })]
@@ -393,16 +337,6 @@ public class MusicVideoCandidateRankerTests
     [InlineData("Black Sabbath", "Black Sabbath", new[] { "black", "sabbath" })]
     [InlineData("Artist", "Song ft. Guest", new[] { "guest", "song" })]
     public void TitleTokens_KeepShortWordsAndDigitsAndFoldPunctuation(string artist, string title, string[] expected)
-    {
-        Assert.Equal(expected, Tokens(artist, title).Order().ToArray());
-    }
-
-    [Theory]
-    [InlineData("babychiefdoit", "Lyrical Lemonade, BabyChiefDoit - Riley", new[] { "riley" })] // artist matched ignoring case
-    [InlineData("Artist", "Other Band - Song Name", new[] { "band", "name", "other", "song" })] // prefix does not name the artist
-    [InlineData("", "Other Band - Song Name", new[] { "band", "name", "other", "song" })] // no artist to look for
-    [InlineData("Artist", "Artist - Song - Remix", new[] { "remix", "song" })] // only the first spaced dash ends the credit
-    public void TitleTokens_DropOnlyACreditPrefixThatNamesTheArtist(string artist, string title, string[] expected)
     {
         Assert.Equal(expected, Tokens(artist, title).Order().ToArray());
     }

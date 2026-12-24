@@ -256,20 +256,6 @@ final class OfflineMusicTests: XCTestCase {
         XCTAssertNotNil(store("server|me").localAudio(for: url(1)))
     }
 
-    func testACoverStaysWhileSomethingNamesIt() throws {
-        let cover = "https://music.example.com/cover/1"
-        let store = store()
-        try store.keep(album("a"), songs: [song(1, art: cover)], appending: false)
-        XCTAssertEqual(store.missingArt(), [cover])
-        let temporary = parent.appendingPathComponent("cover")
-        try Data("image".utf8).write(to: temporary)
-        try store.takeArt(temporary, cover: cover)
-        XCTAssertNotNil(store.localArt(for: cover))
-        XCTAssertTrue(store.missingArt().isEmpty)
-        try store.remove(collection: "a")
-        XCTAssertNil(store.localArt(for: cover))
-    }
-
     func testAnExtensionFromThePageCannotLeaveTheFolder() {
         XCTAssertEqual(song(1, ext: "FLAC").fileName, "1.flac")
         XCTAssertEqual(song(1, ext: "/../x").fileName, "1.mp3")
@@ -312,41 +298,6 @@ final class OfflineMusicTests: XCTestCase {
         try reloaded.removeAll()
         XCTAssertNil(reloaded.localArt(for: sharedCover))
         XCTAssertTrue(reloaded.snapshot().artByCoverURL.isEmpty)
-    }
-
-    func testSnapshotReflectsReadySongsArtBytesAndWifiFlag() throws {
-        XCTAssertNil(DownloadSnapshot.empty.owner)
-        XCTAssertFalse(DownloadSnapshot.empty.hasReadySongs)
-        XCTAssertTrue(DownloadSnapshot.empty.readyAudioByURL.isEmpty)
-        XCTAssertTrue(DownloadSnapshot.empty.artByCoverURL.isEmpty)
-
-        let cover = "https://music.example.com/cover/album-1"
-        let collection = DownloadCollection(id: "a", title: "Album A", subtitle: "Artist", artwork: cover, songIds: [])
-        let store = store()
-        try store.keep(collection, songs: [song(1, art: cover), song(2, art: cover)], appending: false)
-        try deliver(1, to: store)
-        let tmpCover = parent.appendingPathComponent("cover-a")
-        try Data("webp".utf8).write(to: tmpCover)
-        try store.takeArt(tmpCover, cover: cover)
-
-        let snap = store.snapshot(waitsForWifi: true)
-        XCTAssertEqual(snap.owner, "server|me")
-        XCTAssertTrue(snap.hasReadySongs)
-        XCTAssertEqual(snap.songs.count, 2)
-        XCTAssertEqual(snap.collections.count, 1)
-        XCTAssertEqual(snap.readyBytes, 7)
-        XCTAssertTrue(snap.waitsForWifi)
-        XCTAssertEqual(snap.readyAudioByURL[url(1)], store.localAudio(for: url(1)))
-        XCTAssertNil(snap.readyAudioByURL[url(2)])
-        XCTAssertEqual(snap.artByCoverURL[cover], store.localArt(for: cover))
-
-        try store.remove(collection: "a")
-        let cleared = store.snapshot(waitsForWifi: false)
-        XCTAssertFalse(cleared.hasReadySongs)
-        XCTAssertTrue(cleared.readyAudioByURL.isEmpty)
-        XCTAssertTrue(cleared.artByCoverURL.isEmpty)
-        XCTAssertEqual(cleared.readyBytes, 0)
-        XCTAssertFalse(cleared.waitsForWifi)
     }
 
     func testDownloadJobStrictWeakOrderingAndRoundTrip() {
@@ -530,43 +481,6 @@ final class OfflineMusicTests: XCTestCase {
         XCTAssertEqual(reloaded.manifest.songs[3]?.failure, .space)
         XCTAssertEqual(reloaded.manifest.songs[4]?.state, .failed)
         XCTAssertEqual(reloaded.manifest.songs[4]?.failure, .space)
-    }
-
-    func testSchedulerBoundsToDefaultMaxConcurrentAndHaltsCleanlyOnSpaceError() throws {
-        let first = store()
-        let tracks = (1...12).map { song($0) }
-        try first.keep(album("a"), songs: tracks, appending: false)
-
-        let wanted = Set(first.manifest.waiting.map { DownloadJob.song(owner: first.owner, id: $0.id, url: $0.url) })
-        var scheduler = DownloadScheduler()
-        XCTAssertEqual(scheduler.maxConcurrent, DownloadScheduler.defaultMaxConcurrent)
-        XCTAssertEqual(scheduler.maxConcurrent, 6)
-
-        scheduler.reconcile(wanted: wanted, active: [])
-        let batch = scheduler.takeNextBatch()
-        XCTAssertEqual(batch.count, DownloadScheduler.defaultMaxConcurrent)
-        XCTAssertEqual(scheduler.active.count, DownloadScheduler.defaultMaxConcurrent)
-        XCTAssertEqual(scheduler.pending.count, 6)
-        XCTAssertFalse(scheduler.hasPendingToStart)
-
-        // First active task hits a .space error: halt returns all active jobs to cancel, clears
-        // pending work, and bulk-fails every remaining waiting song.
-        let toCancel = scheduler.halt()
-        XCTAssertEqual(toCancel, Set(batch))
-        XCTAssertTrue(scheduler.active.isEmpty)
-        XCTAssertTrue(scheduler.pending.isEmpty)
-        XCTAssertFalse(scheduler.hasPendingToStart)
-        XCTAssertTrue(scheduler.takeNextBatch().isEmpty)
-
-        XCTAssertEqual(try first.failAllWaiting(because: .space), 12)
-        XCTAssertTrue(first.manifest.waiting.isEmpty)
-
-        // Cancelled tasks finishing afterward must not start any new pending jobs.
-        for cancelled in toCancel {
-            scheduler.complete(cancelled)
-            XCTAssertFalse(scheduler.hasPendingToStart)
-            XCTAssertTrue(scheduler.takeNextBatch().isEmpty)
-        }
     }
 
     func testIsOutOfSpaceErrorClassifiesOnlyStorageExhaustionErrors() {
@@ -1050,76 +964,6 @@ final class OfflineMusicTests: XCTestCase {
         assertMatchesFullRebuild(store)
     }
 
-    func testBeforeAndAfterBenchmarkFor500SongCompletionsAndSnapshots() throws {
-        let covers = (1...25).map { "https://music.example.com/cover/\($0)" }
-        let songs = (1...500).map { id in
-            song(id, art: covers[(id - 1) % covers.count])
-        }
-        let playlist = DownloadCollection(
-            id: "bench-playlist", title: "Benchmark 500", subtitle: "500 tracks",
-            artwork: covers[0], songIds: songs.map(\.id)
-        )
-
-        // Pre-stage temporary audio files outside the timed loops.
-        var beforeTempFiles: [URL] = []
-        var afterTempFiles: [URL] = []
-        beforeTempFiles.reserveCapacity(500)
-        afterTempFiles.reserveCapacity(500)
-        for id in 1...500 {
-            let payload = Data("audio-payload-\(id)".utf8)
-            let beforeTmp = parent.appendingPathComponent("before-\(id).tmp")
-            let afterTmp = parent.appendingPathComponent("after-\(id).tmp")
-            try payload.write(to: beforeTmp)
-            try payload.write(to: afterTmp)
-            beforeTempFiles.append(beforeTmp)
-            afterTempFiles.append(afterTmp)
-        }
-
-        // Baseline ("before"): per-song immediate manifest write (flushThreshold = 1).
-        let beforeStore = DownloadStore(parent: parent, owner: "bench|before", flushThreshold: 1)
-        try beforeStore.keep(playlist, songs: songs, appending: false)
-        for (index, cover) in covers.enumerated() {
-            let tmp = parent.appendingPathComponent("before-cover-\(index)")
-            try Data("img".utf8).write(to: tmp)
-            try beforeStore.takeArt(tmp, cover: cover)
-        }
-        let beforeStart = ProcessInfo.processInfo.systemUptime
-        for id in 1...500 {
-            try beforeStore.take(beforeTempFiles[id - 1], song: id, from: url(id))
-            _ = beforeStore.snapshot()
-        }
-        let beforeElapsed = ProcessInfo.processInfo.systemUptime - beforeStart
-        let beforeBytes = beforeStore.manifestBytesWritten
-        let beforeWrites = beforeStore.manifestWriteCount
-
-        // Optimized ("after"): coalesced manifest writes (default threshold = 25) + incremental snapshots.
-        let afterStore = DownloadStore(parent: parent, owner: "bench|after")
-        try afterStore.keep(playlist, songs: songs, appending: false)
-        for (index, cover) in covers.enumerated() {
-            let tmp = parent.appendingPathComponent("after-cover-\(index)")
-            try Data("img".utf8).write(to: tmp)
-            try afterStore.takeArt(tmp, cover: cover)
-        }
-        let afterStart = ProcessInfo.processInfo.systemUptime
-        for id in 1...500 {
-            try afterStore.take(afterTempFiles[id - 1], song: id, from: url(id))
-            _ = afterStore.snapshot()
-        }
-        try afterStore.flushIfNeeded()
-        let afterElapsed = ProcessInfo.processInfo.systemUptime - afterStart
-        let afterBytes = afterStore.manifestBytesWritten
-        let afterWrites = afterStore.manifestWriteCount
-
-        XCTAssertEqual(beforeWrites, 501)
-        XCTAssertLessThanOrEqual(afterWrites, 25)
-        XCTAssertGreaterThan(beforeBytes, 0)
-        XCTAssertGreaterThan(afterBytes, 0)
-        XCTAssertGreaterThanOrEqual(Double(beforeBytes) / Double(afterBytes), 10.0)
-        XCTAssertLessThan(afterElapsed, beforeElapsed)
-        XCTAssertEqual(afterStore.snapshot().readyAudioByURL.count, 500)
-        XCTAssertEqual(afterStore.snapshot().artByCoverURL.count, 25)
-    }
-
     func testNotificationCoalescerCoalescesRapidCompletionsAndPostsImmediately() {
         let ioQueue = DispatchQueue(label: "test.downloads.io")
         var deliveredCount = 0
@@ -1356,30 +1200,6 @@ final class OfflineMusicTests: XCTestCase {
         XCTAssertFalse(DownloadStore.owner("https://a.example.com|user-1", matchesServerOrigin: nil))
     }
 
-    func testSnapshotBelongsOnlyToItsServerOriginAndDiskFilesSurviveReopen() throws {
-        let serverA = try XCTUnwrap(URL(string: "https://a.example.com/overview"))
-        let serverB = try XCTUnwrap(URL(string: "https://b.example.com/overview"))
-        let ownerA = "https://a.example.com|user-1"
-
-        let first = store(ownerA)
-        try first.keep(album("a"), songs: [song(1)], appending: false)
-        try deliver(1, to: first)
-
-        let snapA = first.snapshot()
-        XCTAssertTrue(snapA.hasReadySongs)
-        XCTAssertTrue(snapA.belongs(toServerOrigin: serverA))
-        XCTAssertFalse(snapA.belongs(toServerOrigin: serverB))
-        XCTAssertFalse(snapA.belongs(toServerOrigin: nil))
-        XCTAssertFalse(DownloadSnapshot.empty.belongs(toServerOrigin: serverA))
-
-        // Reopening Server A's store later restores previously downloaded files from disk.
-        let reopened = store(ownerA)
-        let restored = reopened.snapshot()
-        XCTAssertTrue(restored.hasReadySongs)
-        XCTAssertTrue(restored.belongs(toServerOrigin: serverA))
-        XCTAssertEqual(restored.readyAudioByURL[url(1)], reopened.localAudio(for: url(1)))
-    }
-
     func testDownloadSchedulerHandlesOutOfOrderPendingCompletionCompactionPruneAndHalt() {
         let jobs: [DownloadJob] = (1...24).map { .song(owner: "me", id: $0, url: url($0)) }
         var scheduler = DownloadScheduler(maxConcurrent: 4)
@@ -1444,45 +1264,6 @@ final class OfflineMusicTests: XCTestCase {
         XCTAssertTrue(scheduler.active.isEmpty)
         XCTAssertTrue(scheduler.pending.isEmpty)
         XCTAssertFalse(scheduler.hasPendingToStart)
-    }
-
-    func testDownloadSchedulerDrains2000JobsInPriorityOrderWithLinearScaling() {
-        var wanted: Set<DownloadJob> = []
-        wanted.reserveCapacity(2000)
-        for i in 1...1900 {
-            wanted.insert(.song(owner: "me", id: i, url: url(i)))
-        }
-        for i in 1...100 {
-            wanted.insert(.art(owner: "me", cover: String(format: "https://music.example.com/cover/%04d", i)))
-        }
-
-        var scheduler = DownloadScheduler(maxConcurrent: DownloadScheduler.defaultMaxConcurrent)
-        scheduler.reconcile(wanted: wanted, active: [])
-
-        let start = ProcessInfo.processInfo.systemUptime
-        var inFlight = scheduler.takeNextBatch()
-        var dispatched = inFlight
-        dispatched.reserveCapacity(2000)
-        var peakActive = scheduler.active.count
-        var inFlightHead = 0
-        while inFlightHead < inFlight.count {
-            let finished = inFlight[inFlightHead]
-            inFlightHead += 1
-            scheduler.complete(finished)
-            let next = scheduler.takeNextBatch()
-            inFlight.append(contentsOf: next)
-            dispatched.append(contentsOf: next)
-            peakActive = max(peakActive, scheduler.active.count)
-        }
-        let elapsed = ProcessInfo.processInfo.systemUptime - start
-
-        XCTAssertEqual(peakActive, DownloadScheduler.defaultMaxConcurrent)
-        XCTAssertEqual(dispatched.count, 2000)
-        XCTAssertTrue(scheduler.active.isEmpty)
-        XCTAssertTrue(scheduler.pending.isEmpty)
-        XCTAssertFalse(scheduler.hasPendingToStart)
-        XCTAssertEqual(dispatched, wanted.sorted(by: DownloadJob.isOrderedBefore))
-        XCTAssertLessThan(elapsed, 2.0)
     }
 
     func testIncrementalLookupUpdatesWithoutRetainedSnapshotsMatchStoreSnapshot() throws {

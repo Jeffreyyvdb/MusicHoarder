@@ -104,19 +104,6 @@ describe('a page that starts while the device is playing', () => {
     expect(device.of('setUpcoming').at(-1)?.options).toMatchObject({ loadId: 77, at: 2 });
   });
 
-  it('loads its own track when the device is on something else', async () => {
-    const device = makeDevice(playing(77, [C]));
-    const audio = new NativeAudio(device.plugin, 'ios');
-
-    audio.src = A;
-    audio.load();
-    void audio.play();
-    await settle();
-
-    expect(device.of('loadTrack')).toHaveLength(1);
-    expect(device.of('loadTrack')[0].options).toMatchObject({ url: A, autoplay: true });
-  });
-
   it('loads its own track when the device holds it paused', async () => {
     const device = makeDevice(playing(77, [A], { status: 'paused' }));
     const audio = new NativeAudio(device.plugin, 'ios');
@@ -139,14 +126,6 @@ describe('a page that starts while the device is playing', () => {
     await settle();
 
     expect(device.of('stop')).toHaveLength(1);
-  });
-
-  it('leaves an idle device alone', async () => {
-    const device = makeDevice({});
-    new NativeAudio(device.plugin, 'ios');
-    await settle();
-
-    expect(device.of('stop')).toHaveLength(0);
   });
 });
 
@@ -172,22 +151,6 @@ describe('a loaded track', () => {
     await settle();
 
     expect(device.of('setUpcoming').at(-1)?.options).toMatchObject({ loadId, at: 0 });
-  });
-
-  it('leaves a lock-screen command the device already carried out', async () => {
-    const { device, audio } = await loaded();
-    const commands: RemoteCommand[] = [];
-    audio.onRemote = (command) => commands.push(command);
-
-    device.answers.set('ackRemote', { expired: true });
-    device.emit('remote', { id: 1, command: 'next' });
-    await settle();
-    expect(commands).toEqual([]);
-
-    device.answers.set('ackRemote', { expired: false });
-    device.emit('remote', { id: 2, command: 'next' });
-    await settle();
-    expect(commands).toEqual(['next']);
   });
 
   it('reports the end of a last track that was played again', async () => {

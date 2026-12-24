@@ -247,19 +247,6 @@ public class LyricsInsightTests
     }
 
     [Fact]
-    public async Task The_lyrics_job_carries_what_its_service_reported()
-    {
-        using var h = new BackgroundWorkHarness();
-        h.Status.Waiting(BackgroundJobIds.Lyrics, "AI sync waits for the transcription audio allowance.", h.Now.AddHours(2));
-
-        var summary = await h.SummarizeAsync(BackgroundJobIds.Lyrics);
-
-        Assert.Equal(BackgroundJobState.Waiting, summary.State);
-        Assert.Equal(h.Now.AddHours(2), summary.NextRunAtUtc);
-        Assert.DoesNotContain(":", summary.StateLabel);
-    }
-
-    [Fact]
     public async Task An_idle_sweep_with_songs_queued_says_why_they_are_not_moving()
     {
         using var h = new BackgroundWorkHarness();

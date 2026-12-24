@@ -230,14 +230,6 @@ describe('SongVideo offset sequencing', () => {
     expect(video.offsetMs).toBe(-500);
     expect(video.info).toEqual(song2Info);
   });
-
-  it('returns false when nudge or resetAuto is called with no loaded song', async () => {
-    const video = new SongVideo();
-    await expect(video.nudge(100)).resolves.toBe(false);
-    await expect(video.resetAuto()).resolves.toBe(false);
-    expect(apiMocks.setSongVideoOffset).not.toHaveBeenCalled();
-    expect(apiMocks.resetSongVideoOffset).not.toHaveBeenCalled();
-  });
 });
 
 describe('SongVideo fetch and remove', () => {

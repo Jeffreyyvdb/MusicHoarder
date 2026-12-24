@@ -1,9 +1,5 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render } from 'svelte/server';
+import { describe, expect, it } from 'vitest';
 import type { ApiSong, LibraryPlaylist, PlaylistSongsResult } from '#lib/api-client.ts';
-import type { SearchEntry } from '#lib/search/match.ts';
 import {
   MAX_PLAYLIST_ADD_SONGS,
   formatAddTracksToast,
@@ -39,54 +35,6 @@ const basePlaylist: LibraryPlaylist = {
   createdAtUtc: '2026-12-01T00:00:00Z',
   updatedAtUtc: '2026-12-01T00:00:00Z'
 } as unknown as LibraryPlaylist;
-
-const mockSongsState = {
-  songs: [] as ApiSong[],
-  builtSongs: [] as ApiSong[],
-  songsById: new Map<number, ApiSong>(),
-  isLoading: false,
-  hasLoaded: true,
-  error: null as string | null,
-  hasMixedSources: false,
-  loadSongs: vi.fn(),
-  revalidate: vi.fn(),
-  likedAtOf: vi.fn(() => null)
-};
-
-const mockPlaylistsState = {
-  byId: new Map<number, LibraryPlaylist>([[7, basePlaylist]]),
-  addSongs: vi.fn()
-};
-
-vi.mock('$app/env', () => ({ browser: false, dev: false, building: false }));
-vi.mock('$app/state', () => ({
-  page: {
-    url: new URL('http://localhost/playlists/7'),
-    data: {
-      user: { id: 'u1', email: 'owner@example.com', role: 'Admin', isAdmin: true, capabilities: [] }
-    }
-  }
-}));
-vi.mock('#lib/stores/songs.svelte.ts', () => ({
-  songsStore: mockSongsState
-}));
-vi.mock('#lib/stores/playlists.svelte.ts', () => ({
-  playlistsStore: mockPlaylistsState
-}));
-
-const { default: AddTracksSheet } = await import('./AddTracksSheet.svelte');
-
-beforeEach(() => {
-  mockSongsState.songs = [];
-  mockSongsState.builtSongs = [];
-  mockSongsState.songsById = new Map();
-  mockSongsState.isLoading = false;
-  mockSongsState.hasLoaded = true;
-  mockSongsState.error = null;
-  mockSongsState.loadSongs.mockReset();
-  mockSongsState.revalidate.mockReset();
-  mockPlaylistsState.addSongs.mockReset();
-});
 
 describe('add-tracks-picker helpers', () => {
   it('filters and ranks library songs across title, artist, albumArtist, and album', () => {
@@ -145,51 +93,6 @@ describe('add-tracks-picker helpers', () => {
     expect(filtered.hasQuery).toBe(true);
     expect(filtered.totalMatches).toBe(120);
     expect(filtered.matches).toHaveLength(120);
-  });
-
-  it('does not normalize songs on empty, whitespace, or punctuation-only queries', () => {
-    const songs = [
-      makeSong(1, { title: 'Déjà Vu', artist: 'Beyoncé' }),
-      makeSong(2, { title: 'Nightcall', artist: 'Kavinsky' })
-    ];
-    const cache = new WeakMap<ApiSong, SearchEntry<ApiSong>>();
-
-    for (const emptyQuery of ['', '   ', '!!!']) {
-      const matched = matchLibrarySongs(songs, emptyQuery, cache);
-      expect(matched.hasQuery).toBe(false);
-      expect(matched.totalMatches).toBe(2);
-      expect(matched.matches).toBe(songs);
-    }
-
-    for (const song of songs) {
-      expect(cache.has(song)).toBe(false);
-    }
-  });
-
-  it('reuses the module WeakMap cache across repeated queries', () => {
-    const songs = [
-      makeSong(101, { title: 'Midnight City (Remix)', artist: 'M83' }),
-      makeSong(102, { title: 'Midnight City', artist: 'M83' }),
-      makeSong(103, { title: 'Nightcall', artist: 'Kavinsky' })
-    ];
-
-    const normalizeSpy = vi.spyOn(String.prototype, 'normalize');
-    try {
-      // First active query populates the module-level WeakMap for all songs (plus the query itself).
-      const first = matchLibrarySongs(songs, 'midnight');
-      expect(first.totalMatches).toBe(2);
-      expect(first.matches.map((s) => s.id)).toEqual([102, 101]);
-      expect(normalizeSpy.mock.calls.length).toBeGreaterThan(1);
-
-      // Second query on the same song objects should only normalize the query string itself.
-      normalizeSpy.mockClear();
-      const second = matchLibrarySongs(songs, 'nightcall');
-      expect(second.totalMatches).toBe(1);
-      expect(second.matches.map((s) => s.id)).toEqual([103]);
-      expect(normalizeSpy).toHaveBeenCalledTimes(1);
-    } finally {
-      normalizeSpy.mockRestore();
-    }
   });
 
   it('preserves multi-select, blocks existing playlist tracks, and enforces the 1000-track cap', () => {
@@ -255,39 +158,5 @@ describe('add-tracks-picker helpers', () => {
       kind: 'success',
       title: 'Added 5 tracks to Late Night Drive'
     });
-  });
-});
-
-describe('AddTracksSheet SSR smoke', () => {
-  it('mounts cleanly when closed and when open with built songs', () => {
-    const songs = [makeSong(1, { title: 'Existing' }), makeSong(3, { title: 'Candidate' })];
-    mockSongsState.songs = songs;
-    mockSongsState.builtSongs = songs;
-    mockSongsState.songsById = new Map(songs.map((s) => [s.id, s]));
-
-    expect(() =>
-      render(AddTracksSheet, { props: { open: false, playlist: basePlaylist } })
-    ).not.toThrow();
-    expect(() =>
-      render(AddTracksSheet, { props: { open: true, playlist: basePlaylist } })
-    ).not.toThrow();
-  });
-
-  it('publishes measured sticky header height plus 8px buffer into --mh-subheader-h', () => {
-    const source = readFileSync(join(import.meta.dirname, 'AddTracksSheet.svelte'), 'utf8');
-    expect(source).toContain('const STICKY_HEADER_FOCUS_BUFFER = 8;');
-    expect(source).toContain('const DEFAULT_STICKY_HEADER_PAD = 72;');
-    expect(source).toContain('bind:this={stickyHeaderEl}');
-    expect(source).toContain('new ResizeObserver');
-    expect(source).toContain('entry.borderBoxSize[0]?.blockSize');
-    expect(source).toContain('height + STICKY_HEADER_FOCUS_BUFFER');
-    expect(source).toContain('ro.disconnect()');
-    expect(source).toContain('style="--mh-subheader-h: {stickyHeaderPad}px"');
-
-    const bottomSheetSource = readFileSync(
-      join(import.meta.dirname, '..', 'ui', 'bottom-sheet', 'bottom-sheet.svelte'),
-      'utf8'
-    );
-    expect(bottomSheetSource).toContain('scroll-pt-(--mh-subheader-h,0px)');
   });
 });

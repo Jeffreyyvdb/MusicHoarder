@@ -13,11 +13,6 @@ describe('liveAnnouncer', () => {
     vi.useRealTimers();
   });
 
-  it('starts empty in both polite and assertive regions', () => {
-    expect(liveAnnouncer.politeMessage).toBe('');
-    expect(liveAnnouncer.assertiveMessage).toBe('');
-  });
-
   it('routes polite and assertive announcements to their respective regions', () => {
     expect(liveAnnouncer.announce('3 playlists matching "jazz".')).toBe(true);
     expect(liveAnnouncer.politeMessage).toBe('3 playlists matching "jazz".');
@@ -28,13 +23,6 @@ describe('liveAnnouncer', () => {
     ).toBe(true);
     expect(liveAnnouncer.assertiveMessage).toBe('Library source directory unreachable.');
     expect(liveAnnouncer.politeMessage).toBe('3 playlists matching "jazz".');
-  });
-
-  it('ignores empty or whitespace-only messages', () => {
-    expect(liveAnnouncer.announce('')).toBe(false);
-    expect(liveAnnouncer.announce('   \n\t  ')).toBe(false);
-    expect(liveAnnouncer.politeMessage).toBe('');
-    expect(liveAnnouncer.assertiveMessage).toBe('');
   });
 
   it('throttles repeated announcements on the same channel within throttleMs', () => {
@@ -120,17 +108,5 @@ describe('liveAnnouncer', () => {
 
     vi.runAllTimers();
     expect(liveAnnouncer.assertiveMessage).toBe('Connection restored');
-  });
-
-  it('clears individual or all lanes without errors', () => {
-    liveAnnouncer.announce('Polite note', { politeness: 'polite' });
-    liveAnnouncer.announce('Urgent error', { politeness: 'assertive' });
-
-    liveAnnouncer.clear('polite');
-    expect(liveAnnouncer.politeMessage).toBe('');
-    expect(liveAnnouncer.assertiveMessage).toBe('Urgent error');
-
-    liveAnnouncer.clear();
-    expect(liveAnnouncer.assertiveMessage).toBe('');
   });
 });

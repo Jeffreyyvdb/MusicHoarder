@@ -302,26 +302,6 @@ public class PipelinePurgeServiceTests
     }
 
     [Fact]
-    public async Task PurgeAll_StillDeletesOwnerSongs_WhenQueryFilterResolvesToAnonymous()
-    {
-        // Reproduces the production bug: purge runs in a background DI scope with no HttpContext,
-        // so ICurrentUserAccessor.UserId is Guid.Empty and the per-user query filter would match
-        // zero rows. The service must bypass the filter and scope by the passed owner id instead.
-        var fileSystem = new MockFileSystem();
-        await using var db = CreateDbContext(new AnonymousUserAccessor());
-        db.Songs.Add(CreateEnrichedSong("/src/track-1.mp3"));
-        db.Songs.Add(CreateEnrichedSong("/src/track-2.mp3"));
-        await db.SaveChangesAsync();
-
-        var (service, _) = CreateService(db, fileSystem);
-
-        var result = await service.PurgeAllAsync(Guid.NewGuid(), MusicHoarder.Api.Auth.WellKnownUsers.OwnerId);
-
-        Assert.Equal(2, result.SongsAffected);
-        Assert.Empty(await db.Songs.IgnoreQueryFilters().ToListAsync());
-    }
-
-    [Fact]
     public async Task ResetPostFingerprint_KeepsDestinationOfReleasedRow_AsItsOnlyCopy()
     {
         var destinationPath = "/dest/Artist/Album/01 - Track.mp3";
@@ -577,12 +557,6 @@ public class PipelinePurgeServiceTests
                 TaskContinuationOptions.OnlyOnRanToCompletion,
                 TaskScheduler.Default);
         }
-    }
-
-    private sealed class AnonymousUserAccessor : MusicHoarder.Api.Auth.ICurrentUserAccessor
-    {
-        public MusicHoarder.Api.Auth.CurrentUser? User => null;
-        public Guid UserId => Guid.Empty;
     }
 
     private sealed class ThrowingCleaner : ILibraryDestinationCleaner

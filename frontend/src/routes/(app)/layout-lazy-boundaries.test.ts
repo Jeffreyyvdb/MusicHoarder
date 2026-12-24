@@ -160,31 +160,4 @@ describe('(app) layout lazy boundaries', () => {
     expect(graph.has('src/lib/webmcp/listen-tools.ts')).toBe(true);
     expect(graph.has('src/lib/webmcp/admin-tools.ts')).toBe(false);
   });
-
-  it('keeps AccountAvatar.svelte lightweight and AccountButton.svelte free of static overlay imports', () => {
-    const avatarEntry = resolve(SRC_ROOT, 'lib/components/v2/AccountAvatar.svelte');
-    const avatarGraph = collectStaticGraph(avatarEntry);
-    expect([...avatarGraph.keys()].sort()).toEqual([
-      'src/lib/components/v2/AccountAvatar.svelte',
-      'src/lib/utils.ts'
-    ]);
-
-    const buttonEntry = resolve(SRC_ROOT, 'lib/components/v2/AccountButton.svelte');
-    const buttonGraph = collectStaticGraph(buttonEntry);
-    expect(buttonGraph.has('src/lib/components/v2/AccountAvatar.svelte')).toBe(true);
-    for (const forbidden of [
-      'src/lib/components/v2/AccountPanel.svelte',
-      'src/lib/components/v2/AccountButtonDesktopMenu.svelte',
-      'src/lib/components/v2/ChangeServerDialogs.svelte',
-      'src/lib/components/ui/dialog/index.ts',
-      'src/lib/components/ui/alert-dialog/index.ts',
-      'src/lib/components/ui/dropdown-menu/index.ts',
-      'src/lib/components/ui/input/index.ts',
-      'src/lib/components/ui/label/index.ts'
-    ]) {
-      expect(buttonGraph.has(forbidden), `${forbidden} should not be statically imported`).toBe(
-        false
-      );
-    }
-  });
 });

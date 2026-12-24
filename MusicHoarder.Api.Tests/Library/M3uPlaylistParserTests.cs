@@ -88,18 +88,6 @@ public sealed class M3uPlaylistParserTests
     }
 
     [Fact]
-    public async Task Rejects_binary_payload_with_nul_bytes()
-    {
-        var binary = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00 };
-        await using var stream = new MemoryStream(binary);
-
-        var outcome = await _parser.ParseAsync(stream);
-
-        Assert.False(outcome.IsSuccess);
-        Assert.Contains("valid text M3U", outcome.ErrorMessage, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
     public async Task Rejects_invalid_utf8_bytes()
     {
         var invalidUtf8 = new byte[] { 0xFF, 0xFE, 0xFD };

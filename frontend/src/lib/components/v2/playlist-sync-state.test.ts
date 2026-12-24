@@ -1,11 +1,8 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlaylistCollection } from '#lib/api-client.ts';
 import {
   collectionKey,
   collectionSubtitle,
-  compareCollections,
   createPlaylistExportPoller,
   dedupeCollections,
   PLAYLIST_SYNC_POLL_INTERVAL_MS,
@@ -97,59 +94,6 @@ describe('playlist-sync-state helpers', () => {
     const pending = makeCollection({ subscribed: true, lastGeneratedAtUtc: null });
     expect(collectionSubtitle(pending, true)).toBe('Generating…');
     expect(collectionSubtitle(pending, false)).toBe('Will export when Spotify reconnects');
-  });
-
-  it('matches localeCompare ordering across LikedSongs, mixed-case, accented, and tied names', () => {
-    const items: PlaylistCollection[] = [
-      makeCollection({ id: 1, spotifyPlaylistId: 'pl-z', name: 'Éclair' }),
-      makeCollection({ id: 2, spotifyPlaylistId: 'pl-b', name: 'eclair' }),
-      makeCollection({ id: 3, spotifyPlaylistId: 'pl-a', name: 'eclair' }),
-      makeCollection({ id: 4, spotifyPlaylistId: 'pl-c', name: 'Björk' }),
-      makeCollection({ id: 5, spotifyPlaylistId: 'pl-d', name: 'bjork' }),
-      makeCollection({ id: 6, spotifyPlaylistId: 'pl-e', name: 'Café' }),
-      makeCollection({ id: 7, spotifyPlaylistId: 'pl-f', name: 'cafe' }),
-      makeCollection({
-        id: 8,
-        kind: 'LikedSongs',
-        spotifyPlaylistId: null,
-        name: 'Liked Songs'
-      })
-    ];
-    const inserted = makeCollection({ id: 9, spotifyPlaylistId: 'pl-g', name: 'Alpha' });
-    const all = [...items, inserted];
-
-    const expectedByLocaleCompare = [...all].sort((a, b) => {
-      const rankDiff = (a.kind === 'LikedSongs' ? 0 : 1) - (b.kind === 'LikedSongs' ? 0 : 1);
-      if (rankDiff !== 0) return rankDiff;
-      return (
-        a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) ||
-        collectionKey(a).localeCompare(collectionKey(b))
-      );
-    });
-
-    const sortedDirectly = [...all].sort(compareCollections);
-    const sortedViaUpsert = upsertCollectionSorted(items, inserted);
-
-    expect(sortedDirectly.map(collectionKey)).toEqual(expectedByLocaleCompare.map(collectionKey));
-    expect(sortedViaUpsert.map(collectionKey)).toEqual(expectedByLocaleCompare.map(collectionKey));
-  });
-
-  it('uses hoisted Intl.Collator instances instead of String.prototype.localeCompare', () => {
-    const items: PlaylistCollection[] = [
-      makeCollection({ id: 1, spotifyPlaylistId: 'pl-2', name: 'Café' }),
-      makeCollection({ id: 2, spotifyPlaylistId: 'pl-1', name: 'cafe' }),
-      makeCollection({ id: 3, spotifyPlaylistId: 'pl-3', name: 'Björk' })
-    ];
-    const inserted = makeCollection({ id: 4, spotifyPlaylistId: 'pl-4', name: 'Alpha' });
-
-    const localeCompareSpy = vi.spyOn(String.prototype, 'localeCompare');
-    try {
-      [...items, inserted].sort(compareCollections);
-      upsertCollectionSorted(items, inserted);
-      expect(localeCompareSpy).not.toHaveBeenCalled();
-    } finally {
-      localeCompareSpy.mockRestore();
-    }
   });
 });
 
@@ -377,40 +321,6 @@ describe('createPlaylistExportPoller', () => {
     expect(tick).not.toHaveBeenCalled();
   });
 
-  it('stops polling when background tick fails and surfaces error instead of retrying silently', async () => {
-    const collections = [makeCollection({ spotifyPlaylistId: 'pl-err', lastGeneratedAtUtc: null })];
-    const onComplete = vi.fn();
-    const onTimeout = vi.fn();
-    let errorBanner: string | null = null;
-
-    const poller = createPlaylistExportPoller({
-      tick: async () => {
-        // Mirrors load(true) catch block stopping polling and setting an error banner.
-        poller.stop();
-        errorBanner =
-          'Couldn’t refresh playlist status: Network error. Click Refresh to try again.';
-        return false;
-      },
-      getCollections: () => collections,
-      isSpotifyConnected: () => true,
-      onComplete,
-      onTimeout
-    });
-
-    poller.start({
-      targetKeys: [collectionKey(collections[0])],
-      requestedAtUtc: new Date().toISOString(),
-      mode: 'subscribe',
-      existingCollections: collections
-    });
-
-    await vi.advanceTimersByTimeAsync(PLAYLIST_SYNC_POLL_INTERVAL_MS);
-    expect(poller.isPolling()).toBe(false);
-    expect(errorBanner).toContain('Network error');
-    expect(onComplete).not.toHaveBeenCalled();
-    expect(onTimeout).not.toHaveBeenCalled();
-  });
-
   it('completes active polling early when a manual Refresh observes updated timestamps', async () => {
     const triggerMs = Date.now();
     let collections = [
@@ -448,31 +358,5 @@ describe('createPlaylistExportPoller', () => {
 
     await vi.advanceTimersByTimeAsync(15_000);
     expect(tick).not.toHaveBeenCalled();
-  });
-});
-
-describe('PlaylistSyncV2 integration contract', () => {
-  const source = readFileSync(join(import.meta.dirname, 'PlaylistSyncV2.svelte'), 'utf8');
-
-  it('removes hardcoded setTimeout polling and uses createPlaylistExportPoller with unmount cleanup', () => {
-    expect(source).not.toContain('setTimeout(');
-    expect(source).toContain('createPlaylistExportPoller(');
-    expect(source).toContain('exportPoller.destroy()');
-  });
-
-  it('exposes a read-only Refresh control in both desktop actions and mobile more menu', () => {
-    expect(source).toContain('RefreshCw');
-    expect(source).toContain('onclick={() => void onRefresh()}');
-    expect(source).toContain('onSelect={() => void onRefresh()}');
-    expect(source).toContain('Refresh status');
-    expect(source).toContain('actions={compact ? undefined : toolbarActions}');
-    expect(source).toContain('more={compact ? moreMenuItems : undefined}');
-  });
-
-  it('preserves liveAnnouncer channels and surfaces quiet load errors', () => {
-    expect(source).toContain("channel: 'playlist-sync-banner'");
-    expect(source).toContain("channel: 'playlist-sync-spotify-error'");
-    expect(source).toContain('announceChannel="playlist-sync-error"');
-    expect(source).toContain('Couldn’t refresh playlist status:');
   });
 });

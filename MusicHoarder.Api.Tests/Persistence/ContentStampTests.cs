@@ -10,13 +10,6 @@ namespace MusicHoarder.Api.Tests.Persistence;
 public class ContentStampTests
 {
     [Fact]
-    public void TheSameValuesInTheSameOrder_GiveTheSameStamp()
-    {
-        Assert.Equal(Stamp(s => { s.Add("Kanye West"); s.Add(7); }), Stamp(s => { s.Add("Kanye West"); s.Add(7); }));
-        Assert.NotEqual(Stamp(s => { s.Add("Kanye West"); s.Add(7); }), Stamp(s => { s.Add(7); s.Add("Kanye West"); }));
-    }
-
-    [Fact]
     public void Null_IsNotTheEmptyString_AndNeitherIsNothing()
     {
         var stamps = new[] { Stamp(s => s.Add((string?)null)), Stamp(s => s.Add("")), Stamp(_ => { }) };

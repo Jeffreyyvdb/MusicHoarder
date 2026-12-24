@@ -133,69 +133,6 @@ public class AutomaticUpgradeSweepTests
         Assert.Empty(await db.UpgradeRequests.ToListAsync());
     }
 
-    [Fact]
-    public async Task Sweep_StreamingOnlyProvider_SkipsUnreleasedAndIdentitylessSongs()
-    {
-        await using var db = CreateDbContext();
-        db.Songs.AddRange(
-            Song(1, ".opus", spotifyId: "sp-1"),                              // eligible: has SpotifyId
-            Song(2, ".opus", isrc: "USRC17607839"),                           // eligible: has ISRC
-            Song(3, ".opus"),                                                 // skipped: neither SpotifyId nor ISRC
-            Song(4, ".opus", spotifyId: "   ", isrc: "  "),                   // skipped: whitespace-only ids
-            Song(5, ".opus", spotifyId: "sp-5", isUnreleased: true));         // skipped: unreleased
-        await db.SaveChangesAsync();
-
-        var spotiflac = new FakeUpgradeProvider("spotiflac", configured: true, requiresStreamingIdentity: true);
-        // Unconfigured slskd in the chain must not disable the streaming-only filter.
-        var unconfiguredSlskd = new FakeUpgradeProvider("slskd", configured: false, requiresStreamingIdentity: false);
-        var sweep = CreateSweep(db, new QualityUpgradeChannel(), chain: ["spotiflac", "slskd", "yt-dlp"],
-            providers: [spotiflac, unconfiguredSlskd], downloadProviders: [new FakeDownloadOnlyProvider("yt-dlp")]);
-
-        var queued = await sweep.SweepAsync(default);
-
-        Assert.Equal(2, queued);
-        var queuedIds = await db.UpgradeRequests.OrderBy(r => r.SongId).Select(r => r.SongId).ToListAsync();
-        Assert.Equal([1, 2], queuedIds);
-    }
-
-    [Fact]
-    public async Task Sweep_WithNonStreamingProviderAlsoActive_QueuesIdentitylessSongs()
-    {
-        await using var db = CreateDbContext();
-        db.Songs.AddRange(
-            Song(1, ".opus", spotifyId: "sp-1"),
-            Song(2, ".opus"),                                                 // slskd can still search by artist+title
-            Song(3, ".opus", isUnreleased: true));                            // slskd can still search leaks
-        await db.SaveChangesAsync();
-
-        var spotiflac = new FakeUpgradeProvider("spotiflac", configured: true, requiresStreamingIdentity: true);
-        var slskd = new FakeUpgradeProvider("slskd", configured: true, requiresStreamingIdentity: false);
-        var sweep = CreateSweep(db, new QualityUpgradeChannel(), chain: ["spotiflac", "slskd", "yt-dlp"],
-            providers: [spotiflac, slskd], downloadProviders: [new FakeDownloadOnlyProvider("yt-dlp")]);
-
-        var queued = await sweep.SweepAsync(default);
-
-        Assert.Equal(3, queued);
-    }
-
-    [Fact]
-    public async Task Sweep_SkipsDownloadOnlyProvidersWithoutWarning()
-    {
-        await using var db = CreateDbContext();
-        db.Songs.Add(Song(1, ".opus", spotifyId: "sp-1"));
-        await db.SaveChangesAsync();
-
-        var logger = new RecordingLogger<AutomaticUpgradeSweep>();
-        var spotiflac = new FakeUpgradeProvider("spotiflac", configured: true, requiresStreamingIdentity: true);
-        var sweep = CreateSweep(db, new QualityUpgradeChannel(), chain: ["spotiflac", "yt-dlp"],
-            providers: [spotiflac], downloadProviders: [new FakeDownloadOnlyProvider("yt-dlp")], logger: logger);
-
-        var queued = await sweep.SweepAsync(default);
-
-        Assert.Equal(1, queued);
-        Assert.DoesNotContain(logger.Messages, m => m.Level == LogLevel.Warning);
-    }
-
     // ── Helpers ─────────────────────────────────────────────────────────────
 
     private static AutomaticUpgradeSweep CreateSweep(

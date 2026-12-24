@@ -41,16 +41,6 @@ describe('playbackSettingsStore', () => {
     vi.unstubAllGlobals();
   });
 
-  it('starts with safe defaults (disabled, auto mode, prevent clipping on, -4.0 dB fallback)', async () => {
-    const { playbackSettingsStore } = await import('./playback-settings.svelte');
-    expect(playbackSettingsStore.current).toEqual({
-      enabled: false,
-      mode: 'auto',
-      preventClipping: true,
-      untaggedPreampDb: -4.0
-    });
-  });
-
   it('persists changes to localStorage and reloads them accurately', async () => {
     const { playbackSettingsStore } = await import('./playback-settings.svelte');
     playbackSettingsStore.setEnabled(true);

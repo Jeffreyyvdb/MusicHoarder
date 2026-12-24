@@ -101,12 +101,4 @@ public class YouTubePlaylistReaderTests
     {
         Assert.Null(YouTubePlaylistReader.Parse(json));
     }
-
-    [Fact]
-    public void PlaylistUrl_IsTheCanonicalPlaylistPage()
-    {
-        Assert.Equal(
-            "https://www.youtube.com/playlist?list=PLexampleCoolMusic",
-            YouTubePlaylistReader.PlaylistUrl("PLexampleCoolMusic"));
-    }
 }

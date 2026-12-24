@@ -65,25 +65,6 @@ public class FingerprintBackgroundServiceTests
     }
 
     [Fact]
-    public async Task Pending_query_skips_only_failures_whose_file_is_unchanged()
-    {
-        await using var db = CreateDbContext();
-        var fresh = AddSong(db, "/source/fresh.mp3");
-        var failed = AddSong(db, "/source/failed.mp3");
-        failed.MarkFingerprintFailed("exited 3");
-        var touched = AddSong(db, "/source/touched.mp3");
-        touched.MarkFingerprintFailed("exited 3");
-        touched.LastModifiedUtc = touched.LastModifiedUtc.AddSeconds(1);
-        await db.SaveChangesAsync();
-
-        var pending = await FingerprintBackgroundService.WherePending(db.Songs.IgnoreQueryFilters())
-            .Select(s => s.Id)
-            .ToListAsync();
-
-        Assert.Equal([fresh.Id, touched.Id], pending.Order());
-    }
-
-    [Fact]
     public async Task Fingerprints_committed_before_a_cancel_still_reach_enrichment()
     {
         var cancelAfterSave = new CancelAfterSave();

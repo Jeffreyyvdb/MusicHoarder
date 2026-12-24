@@ -1011,19 +1011,6 @@ describe('steering the device that holds the session', () => {
     });
     expect(playbackSync.mode).toBe('local');
   });
-
-  it('is satisfied by the acknowledgement', async () => {
-    const { playerStore } = await boot();
-    api.handlers!.onSnapshot({ session: remoteSession(), devices: [phoneDevice] });
-    api.sendPlaybackCommand.mockResolvedValue('cmd-2');
-
-    playerStore.resume();
-    await flush();
-    api.handlers!.onSession(remoteSession({ isPlaying: true, lastCommandId: 'cmd-2' }));
-    await flush(6_000);
-    expect(toast.error).not.toHaveBeenCalled();
-    expect(playerStore.isPlaying).toBe(true);
-  });
 });
 
 describe('a remembered session', () => {

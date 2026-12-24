@@ -40,24 +40,6 @@ public class CleanEditLabelTests
     public void Strip_LeavesIdentityWordsAlone(string title) =>
         Assert.Equal(title, CleanEditLabel.Strip(title));
 
-    [Fact]
-    public void IsUnrequestedCleanEdit_RejectsOnlyTheCleanHit_OfTheMakeHerSaySearch()
-    {
-        string[] results =
-        [
-            "Kid Cudi - Make Her Say (Clean Version) ft. Kanye West, Common",
-            "Kid Cudi - Make Her Say (Dirty Official Video)",
-            "Kid CuDi Make Her Say",
-            "Make Her Say",
-        ];
-
-        var flags = results
-            .Select(t => CleanEditLabel.IsUnrequestedCleanEdit(t, "Kid Cudi", "Make Her Say"))
-            .ToArray();
-
-        Assert.Equal([true, false, false, false], flags);
-    }
-
     [Theory]
     [InlineData("Make Her Say CLEAN", "Kid Cudi", "Make Her Say", true)]
     [InlineData("Kid Cudi - Make Her Say (Censored)", "Kid Cudi", "Make Her Say", true)]

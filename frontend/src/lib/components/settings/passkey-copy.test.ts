@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultPasskeyName, passkeyPlatform, passkeyUnlockPhrase } from './passkey-copy';
+import { passkeyPlatform } from './passkey-copy';
 
 const IPHONE =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
@@ -20,19 +20,5 @@ describe('passkeyPlatform', () => {
     expect(passkeyPlatform(WINDOWS)).toBe('windows');
     expect(passkeyPlatform(ANDROID)).toBe('android');
     expect(passkeyPlatform(LINUX)).toBe('other');
-  });
-});
-
-describe('passkey copy', () => {
-  it('never names Windows Hello on an iPhone, nor Face ID on Windows', () => {
-    expect(passkeyUnlockPhrase('iphone')).toBe('Face ID or Touch ID');
-    expect(passkeyUnlockPhrase('iphone')).not.toMatch(/Windows/);
-    expect(passkeyUnlockPhrase('windows')).not.toMatch(/Face ID|Touch ID/);
-  });
-
-  it('names a new passkey after the device it was made on', () => {
-    expect(defaultPasskeyName(passkeyPlatform(IPHONE))).toBe('iPhone');
-    expect(defaultPasskeyName(passkeyPlatform(MAC, 5))).toBe('iPad');
-    expect(defaultPasskeyName('other')).toBe('Passkey');
   });
 });

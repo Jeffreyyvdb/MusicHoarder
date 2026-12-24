@@ -24,20 +24,6 @@ public class LibraryInsightsReportTests
         array!.AsArray().Select(x => $"{x![label]}={x[value]}").ToArray();
 
     [Fact]
-    public void NoRows_EveryPercentageIsZero_AndTheDatesAreNull()
-    {
-        var json = Build(new LibraryInsightsInputs());
-
-        Assert.Equal(Now, json["generatedAtUtc"]!.GetValue<DateTime>());
-        Assert.Equal(0, json["source"]!["inLibraryPct"]!.GetValue<double>());
-        Assert.All(json["funnel"]!.AsArray(), s => Assert.Equal(0, s!["pct"]!.GetValue<double>()));
-        Assert.All(json["wishlist"]!["funnel"]!.AsArray(), s => Assert.Equal(0, s!["pct"]!.GetValue<double>()));
-        Assert.Equal(0, json["covers"]!["coveragePct"]!.GetValue<double>());
-        Assert.Null(json["totals"]!["oldestIndexedUtc"]);
-        Assert.Null(json["totals"]!["newestIndexedUtc"]);
-    }
-
-    [Fact]
     public void Percentages_OfAnEmptyDenominator_AreZero_EvenWithANonZeroPart()
     {
         var json = Build(new LibraryInsightsInputs

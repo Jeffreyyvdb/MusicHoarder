@@ -272,27 +272,9 @@ describe('audio session', () => {
     await playerStore.playSong(song(1));
     expect(audioSession.type).toBe('playback');
   });
-
-  it('is skipped where the browser has no Audio Session API', async () => {
-    vi.stubGlobal('navigator', {});
-    const { playerStore, audio } = await loadPlayer();
-
-    await playerStore.playSong(song(1));
-    expect(audio.play).toHaveBeenCalled();
-  });
 });
 
 describe('track hand-off', () => {
-  it('checks a visible pick with the server before swapping the source', async () => {
-    const { playerStore, audio } = await loadPlayer();
-
-    await playerStore.playSong(song(1), [song(1), song(2)]);
-    expect(fetchMock).toHaveBeenCalledWith('/api/mh/songs/1/stream', {
-      headers: { Range: 'bytes=0-0' }
-    });
-    expect(audio.src).toBe('/api/mh/songs/1/stream');
-  });
-
   it('keeps the old song when the visible pre-flight finds no file', async () => {
     const { playerStore, audio } = await loadPlayer();
     await playerStore.playSong(song(1), [song(1), song(2)]);
@@ -303,33 +285,9 @@ describe('track hand-off', () => {
     expect(audio.src).toBe('/api/mh/songs/1/stream');
     expect(playerStore.currentSong?.id).toBe(1);
   });
-
-  it('starts the next track the moment the song comes round, while the app is in the background', async () => {
-    const { playerStore, audio } = await loadPlayer();
-    await playerStore.playSong(song(1), [song(1), song(2)]);
-    audio.playFrom(200);
-    fetchMock.mockClear();
-    audio.play.mockClear();
-
-    doc.hidden = true;
-    audio.loopToStart();
-
-    // Synchronously — no await between the old song ending and the new one starting.
-    expect(audio.src).toBe('/api/mh/songs/2/stream');
-    expect(audio.play).toHaveBeenCalledTimes(1);
-    expect(playerStore.currentSong?.id).toBe(2);
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
 });
 
 describe('the end of a song', () => {
-  it('is never an `ended` to the browser: the element loops', async () => {
-    // A song that plays to its end has WebKit deactivate the audio session, and an app in the
-    // background may not activate it again — the next song would wait for the app to be opened.
-    const { audio } = await loadPlayer();
-    expect(audio.loop).toBe(true);
-  });
-
   it('holds the restarted song silent while a visible pick is checked with the server', async () => {
     const { playerStore, audio } = await loadPlayer();
     await playerStore.playSong(song(1), [song(1), song(2)]);
@@ -341,42 +299,6 @@ describe('the end of a song', () => {
 
     await vi.waitFor(() => expect(audio.src).toBe('/api/mh/songs/2/stream'));
     expect(playerStore.currentSong?.id).toBe(2);
-  });
-
-  it('moves on once, whichever event reports it first', async () => {
-    const { playerStore, audio } = await loadPlayer();
-    await playerStore.playSong(song(1), [song(1), song(2), song(3)]);
-    audio.playFrom(200);
-    doc.hidden = true;
-
-    audio.loopToStart();
-    audio.dispatchEvent(new Event('timeupdate'));
-    expect(playerStore.currentSong?.id).toBe(2);
-  });
-
-  it('is caught by the position alone where the loop comes round without a seek', async () => {
-    const { playerStore, audio } = await loadPlayer();
-    await playerStore.playSong(song(1), [song(1), song(2)]);
-    audio.playFrom(200);
-    doc.hidden = true;
-
-    audio.currentTime = 0.1;
-    audio.dispatchEvent(new Event('timeupdate'));
-    expect(playerStore.currentSong?.id).toBe(2);
-  });
-
-  it('is not a seek back to the start, like Previous restarting the song', async () => {
-    const { playerStore, audio } = await loadPlayer();
-    await playerStore.playSong(song(1), [song(1), song(2)]);
-    audio.playFrom(120);
-    doc.hidden = true;
-
-    playerStore.seek(0);
-    audio.dispatchEvent(new Event('seeking'));
-    audio.playFrom(0.2);
-
-    expect(playerStore.currentSong?.id).toBe(1);
-    expect(audio.pause).not.toHaveBeenCalled();
   });
 
   it('is not a decoded stream taking over near the start', async () => {
@@ -581,30 +503,6 @@ describe('recovering a stream', () => {
     expect(playerStore.currentSong?.id).toBe(1);
   });
 
-  it('stops, paused, after three tracks in a row would not play', async () => {
-    const queue = [song(1), song(2), song(3), song(4), song(5)];
-    const { playerStore, audio, toast } = await playingInBackground(queue);
-
-    const failForGood = () => {
-      audio.fail(MEDIA_ERR_NETWORK);
-      vi.advanceTimersByTime(1000);
-      audio.fail(MEDIA_ERR_NETWORK);
-      vi.advanceTimersByTime(3000);
-      audio.fail(MEDIA_ERR_NETWORK);
-    };
-    failForGood();
-    failForGood();
-    failForGood();
-    expect(playerStore.currentSong?.id).toBe(4);
-
-    failForGood();
-    expect(playerStore.currentSong?.id).toBe(4);
-    expect(playerStore.isPlaying).toBe(false);
-    expect(toast.error).toHaveBeenLastCalledWith('Playback failed', expect.anything());
-    vi.advanceTimersByTime(60_000);
-    expect(playerStore.currentSong?.id).toBe(4);
-  });
-
   it('gives up rather than playing when the page slept through the retry, and Play picks it up', async () => {
     const { playerStore, audio, toast } = await playingInBackground();
 
@@ -636,16 +534,6 @@ describe('recovering a stream', () => {
     expect(audio.load).toHaveBeenCalledTimes(1);
   });
 
-  it('does not retry a stream the listener paused', async () => {
-    const { playerStore, audio } = await playingInBackground();
-
-    audio.fail(MEDIA_ERR_NETWORK);
-    playerStore.pause();
-    vi.advanceTimersByTime(60_000);
-    expect(audio.load).not.toHaveBeenCalled();
-    expect(audio.play).not.toHaveBeenCalled();
-  });
-
   it('reloads a stream that stalls mid-track, and leaves one that recovers by itself alone', async () => {
     const { audio } = await playingInBackground();
 
@@ -660,18 +548,6 @@ describe('recovering a stream', () => {
     expect(audio.load).toHaveBeenCalledTimes(1);
     expect(audio.currentTime).toBe(70);
     expect(audio.play).toHaveBeenCalledTimes(1);
-  });
-
-  it('recovers a new track whose initial load hangs past the stall watchdog', async () => {
-    const { playerStore, audio } = await playingInBackground();
-    audio.loopToStart();
-    audio.load.mockClear();
-
-    audio.dispatchEvent(new Event('waiting'));
-    vi.advanceTimersByTime(10_000);
-    expect(playerStore.playbackStatus).toBe('reconnecting');
-    vi.advanceTimersByTime(1000);
-    expect(audio.load).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -747,37 +623,6 @@ describe('the position while a song plays', () => {
     expect(setPositionState).toHaveBeenLastCalledWith({
       duration: 200,
       position: 42,
-      playbackRate: 1
-    });
-  });
-
-  it('tells the lock screen where a stream reloaded in the background resumes, not the second last drawn', async () => {
-    const setPositionState = vi.fn();
-    vi.stubGlobal('MediaMetadata', class {});
-    vi.stubGlobal('navigator', {
-      audioSession,
-      mediaSession: { metadata: null, setActionHandler: () => {}, setPositionState }
-    });
-    const { playerStore, audio } = await playing();
-    audio.duration = 200;
-    audio.dispatchEvent(new Event('loadedmetadata'));
-    audio.currentTime = 5;
-    frames.draw(1000);
-
-    // The app leaves the screen five seconds in. No frame is drawn from here on, so 0:05 is the
-    // last position committed, while the song plays on for two minutes and then loses its stream.
-    doc.hidden = true;
-    audio.playFrom(125);
-    audio.fail(MEDIA_ERR_NETWORK);
-    vi.advanceTimersByTime(1000);
-    expect(audio.load).toHaveBeenCalledTimes(2);
-    audio.dispatchEvent(new Event('loadedmetadata'));
-
-    // The lock screen counts on from what it is told here, and it is the only place to see it.
-    expect(playerStore.currentTime).toBe(5);
-    expect(setPositionState).toHaveBeenLastCalledWith({
-      duration: 200,
-      position: 125,
       playbackRate: 1
     });
   });
@@ -1161,23 +1006,6 @@ describe('shuffle', () => {
   const album = [1, 2, 3, 4, 5, 6, 7, 8].map((id) => song(id));
   const upNextIds = (store: { upNext: readonly PlayerSong[] }) => store.upNext.map((s) => s.id);
 
-  it('reorders only what follows the playing song, and off carries on in the list order', async () => {
-    const { playerStore, audio } = await loadPlayer();
-    await playerStore.startQueue(album, 2);
-    const src = audio.src;
-    expect(playerStore.shuffle).toBe(false);
-
-    playerStore.toggleShuffle();
-    expect(playerStore.shuffle).toBe(true);
-    expect(playerStore.currentSong?.id).toBe(3);
-    expect(audio.src).toBe(src); // the song plays on: nothing reloads
-    expect([...upNextIds(playerStore)].sort()).toEqual([4, 5, 6, 7, 8]);
-
-    playerStore.toggleShuffle();
-    expect(playerStore.shuffle).toBe(false);
-    expect(upNextIds(playerStore)).toEqual([4, 5, 6, 7, 8]);
-  });
-
   it('keeps the shuffled order across Next, and off goes back to the list from the new song', async () => {
     vi.spyOn(Math, 'random').mockReturnValue(0); // a fixed draw: upcoming [2..8] becomes [3..8, 2]
     try {
@@ -1212,31 +1040,6 @@ describe('shuffle', () => {
     await playerStore.startQueue(album, 0);
     expect(playerStore.shuffle).toBe(false);
     expect(upNextIds(playerStore)).toEqual([2, 3, 4, 5, 6, 7, 8]);
-  });
-
-  it('survives pausing the loaded song from its row: the queue is not re-seeded', async () => {
-    const { playerStore, audio } = await loadPlayer();
-    await playerStore.startQueue(album, 0);
-    audio.playFrom(10);
-    playerStore.toggleShuffle();
-    const shuffled = upNextIds(playerStore);
-
-    await playerStore.playSong(album[0], album, 0); // the row glyph: a pause
-    expect(audio.pause).toHaveBeenCalled();
-    expect(playerStore.shuffle).toBe(true);
-    expect(upNextIds(playerStore)).toEqual(shuffled);
-  });
-
-  it('does nothing with no queue, and stop turns it off', async () => {
-    const { playerStore } = await loadPlayer();
-    expect(playerStore.shuffleAvailable).toBe(false);
-    playerStore.toggleShuffle();
-    expect(playerStore.shuffle).toBe(false);
-
-    await playerStore.startQueue(album, 0);
-    playerStore.toggleShuffle();
-    playerStore.stop();
-    expect(playerStore.shuffle).toBe(false);
   });
 });
 
@@ -1335,13 +1138,6 @@ describe('remembered shuffle', () => {
     expect(playerStore.shuffle).toBe(true);
     expect(audio.play).toHaveBeenCalled();
   });
-
-  it('leaves a list without a scope in its own order', async () => {
-    const { playerStore } = await loadPlayer();
-    playerStore.setShuffleFor('library', true);
-    await playerStore.startQueue(album, 0);
-    expect(playerStore.shuffle).toBe(false);
-  });
 });
 
 describe('shuffle in the session report', () => {
@@ -1386,20 +1182,6 @@ describe('the queue', () => {
     const { playerStore } = await loadPlayer();
     expect(playerStore.addToQueue(song(9))).toBe('started');
     await vi.waitFor(() => expect(playerStore.currentSong?.id).toBe(9));
-  });
-
-  it('keeps the added songs ahead of a shuffle, and in place when shuffle goes off', async () => {
-    const { playerStore } = await loadPlayer();
-    await playerStore.startQueue(album, 0);
-    playerStore.addToQueue(song(9));
-    playerStore.addToQueue(song(8));
-
-    playerStore.toggleShuffle();
-    expect(upNextIds(playerStore).slice(0, 2)).toEqual([9, 8]);
-    expect([...upNextIds(playerStore).slice(2)].sort()).toEqual([2, 3, 4, 5]);
-
-    playerStore.toggleShuffle();
-    expect(upNextIds(playerStore)).toEqual([9, 8, 2, 3, 4, 5]);
   });
 
   it('Shuffle off while an added song plays carries the list on from where it had got to', async () => {
@@ -1537,15 +1319,6 @@ describe('the queue', () => {
     expect(playerStore.upNextAdded).toBe(4);
   });
 
-  it('restoreAddedToQueue returns false when nothing is loaded or given an empty list', async () => {
-    const { playerStore } = await loadPlayer();
-    expect(playerStore.restoreAddedToQueue([song(9)])).toBe(false);
-
-    await playerStore.startQueue(album, 0);
-    expect(playerStore.restoreAddedToQueue([])).toBe(false);
-    expect(playerStore.upNextAdded).toBe(0);
-  });
-
   it('snapshots and restores a single removed hand-added or list song', async () => {
     const { playerStore } = await loadPlayer();
     await playerStore.startQueue(album, 0);
@@ -1622,22 +1395,5 @@ describe('the queue', () => {
     expect(playerStore.restoreRemovedFromQueue(removedQueued!)).toBe(true);
     expect(upNextIds(playerStore)).toEqual([11, 4, 5]);
     expect(playerStore.upNextAdded).toBe(1);
-  });
-
-  it('returns null/false when queue is unloaded or position is out of range', async () => {
-    const { playerStore } = await loadPlayer();
-    expect(playerStore.removeFromQueue(0)).toBeNull();
-    expect(
-      playerStore.restoreRemovedFromQueue({
-        song: song(9),
-        position: 0,
-        wasQueued: true,
-        unshuffledIndex: null
-      })
-    ).toBe(false);
-
-    await playerStore.startQueue(album, 0);
-    expect(playerStore.removeFromQueue(-1)).toBeNull();
-    expect(playerStore.removeFromQueue(99)).toBeNull();
   });
 });

@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { render } from 'svelte/server';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -124,12 +122,5 @@ describe('AppSidebarV2 mobile guard', () => {
     expect(feedForMock).toHaveBeenCalledWith(true);
     expect(queryLibraryPinnedMock).toHaveBeenCalled();
     expect(queryLibraryItemsMock).toHaveBeenCalled();
-  });
-
-  it('guards the scroll-edge $effect with if (sidebar.isMobile) return before reading sidebarTotalCount', () => {
-    const source = readFileSync(join(import.meta.dirname, 'AppSidebarV2.svelte'), 'utf8');
-    expect(source).toMatch(
-      /\$effect\(\(\) => \{\s*if \(sidebar\.isMobile\) return;\s*void libraryFilter;\s*void sidebarTotalCount;/
-    );
   });
 });

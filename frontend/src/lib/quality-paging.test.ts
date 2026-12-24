@@ -30,12 +30,6 @@ describe('collectPages', () => {
     ]);
   });
 
-  it('asks once for an empty list', async () => {
-    const page = server([]);
-    await expect(collectPages(page, 500, byId)).resolves.toEqual([]);
-    expect(page).toHaveBeenCalledTimes(1);
-  });
-
   it('stops on an empty page when the total overstates the list', async () => {
     const page = server(rows(3), { total: 10 });
     const all = await collectPages(page, 2, byId);

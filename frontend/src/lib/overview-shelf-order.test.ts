@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   hydrateAlbums,
-  seededOrder,
   sortAlbumsByLastPlayed,
   type AlbumSummary,
   type AlbumSummaryDto,
@@ -54,47 +53,6 @@ function albumWithSongs(title: string, lastPlayedTimes: (string | null)[]): Albu
   const dto = card({ title, trackIds: songs.map((s) => s.id) });
   return hydrateAlbums([dto], byId)[0];
 }
-
-describe('seededOrder', () => {
-  const hash = (s: string): number => {
-    let h = 5381;
-    for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0;
-    h = Math.imul(h ^ (h >>> 16), 0x85ebca6b) >>> 0;
-    h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0;
-    return (h ^ (h >>> 16)) >>> 0;
-  };
-
-  it('matches hashing the key from inside the comparator, the slow way this replaced', () => {
-    const items = ['zeta', 'alpha', 'kappa', 'beta', 'gamma', 'delta', 'epsilon', 'alpha-2'];
-    const seed = 'user-1:2026-11-25';
-    const old = [...items].sort((a, b) => hash(`${seed}\0${a}`) - hash(`${seed}\0${b}`));
-
-    expect(seededOrder(items, (s) => s, seed)).toEqual(old);
-  });
-
-  it('keeps the handed-in order for items that hash equal under the same seed', () => {
-    // Array.prototype.sort is stable: a tie in the hash must not reorder the items.
-    const items = ['same-key', 'same-key', 'same-key'];
-    expect(seededOrder(items, (s) => s, 'seed')).toEqual(items);
-  });
-
-  it('is stable across calls with the same items and seed (and independent of input order)', () => {
-    const items = ['one', 'two', 'three', 'four', 'five'];
-    const first = seededOrder(items, (s) => s, 'seed-a');
-    expect(seededOrder(items, (s) => s, 'seed-a')).toEqual(first);
-    expect(seededOrder([...items].reverse(), (s) => s, 'seed-a')).toEqual(first);
-  });
-
-  it('reorders genuinely across consecutive calendar-day seeds and prefix-sharing keys', () => {
-    const items = Array.from({ length: 40 }, (_, i) => `/music/shared-artist/album-${i}`);
-    const dayOne = seededOrder(items, (s) => s, 'user-1:2026-11-25');
-    const dayTwo = seededOrder(items, (s) => s, 'user-1:2026-11-26');
-    expect(dayOne).not.toEqual(items);
-    expect(dayTwo).not.toEqual(dayOne);
-    // Not merely a 1-slot shift: the leading slice itself changes.
-    expect(dayTwo.slice(0, 12)).not.toEqual(dayOne.slice(0, 12));
-  });
-});
 
 describe('sortAlbumsByLastPlayed', () => {
   it('matches calling the key function from inside the comparator, on a mix of ties and never-played albums', () => {

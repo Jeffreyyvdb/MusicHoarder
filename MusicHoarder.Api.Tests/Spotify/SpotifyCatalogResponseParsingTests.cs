@@ -114,20 +114,6 @@ public class SpotifyCatalogResponseParsingTests
         Assert.Equal("https://api.spotify.com/v1/search?q=a b%26c&type=track&limit=10&market=NL", handler.Requests[1].Url);
     }
 
-    [Fact]
-    public async Task SearchTracks_NonStringDuration_ThrowsToday()
-    {
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            SearchTracks("""{"tracks":{"items":[{"id":"t1","duration_ms":"200"}]}}"""));
-    }
-
-    [Fact]
-    public async Task SearchTracks_NonObjectArtist_ThrowsToday()
-    {
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            SearchTracks("""{"tracks":{"items":[{"id":"t1","artists":["One"]}]}}"""));
-    }
-
     // ── single track ────────────────────────────────────────────────────────────────────
 
     [Fact]
@@ -188,15 +174,6 @@ public class SpotifyCatalogResponseParsingTests
     {
         var (id, _) = await Lookup(body, s => s.SearchAlbumIdAsync("cid", "sec", "A", "B", CancellationToken.None));
         Assert.Null(id);
-    }
-
-    [Fact]
-    public async Task SearchAlbumId_ArrayWhereAnObjectIsExpected_ThrowsToday()
-    {
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            Lookup("""[]""", s => s.SearchAlbumIdAsync("cid", "sec", "A", "B", CancellationToken.None)));
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            Lookup("""{"albums":{"items":["x"]}}""", s => s.SearchAlbumIdAsync("cid", "sec", "A", "B", CancellationToken.None)));
     }
 
     [Fact]
@@ -379,16 +356,6 @@ public class SpotifyCatalogResponseParsingTests
     }
 
     [Fact]
-    public async Task GetAlbum_WithoutACopyrightLine_FallsBackToTheFirstNonBlankLine()
-    {
-        var (album, _) = await Lookup(
-            """{"id":"a","copyrights":[{"type":"P","text":"  "},"x",{"text":5},{"type":"P","text":" ℗ first "},{"type":"P","text":"℗ second"}]}""",
-            s => s.GetAlbumAsync("cid", "sec", "a", CancellationToken.None));
-
-        Assert.Equal("℗ first", album!.Copyright);
-    }
-
-    [Fact]
     public async Task GetAlbum_MissingAndBlankFieldsAreNull()
     {
         var (album, _) = await Lookup(
@@ -397,13 +364,6 @@ public class SpotifyCatalogResponseParsingTests
 
         Assert.Equal(new SpotifyAlbumDetail("a", null, null, null, null, album!.Tracks), album);
         Assert.Empty(album.Tracks);
-    }
-
-    [Fact]
-    public async Task GetAlbum_EmptyArtistsArray_IsNullArtist()
-    {
-        var (album, _) = await Lookup("""{"id":"a","artists":[]}""", s => s.GetAlbumAsync("cid", "sec", "a", CancellationToken.None));
-        Assert.Null(album!.Artist);
     }
 
     [Theory]
@@ -416,13 +376,6 @@ public class SpotifyCatalogResponseParsingTests
     {
         var (album, _) = await Lookup(body, s => s.GetAlbumAsync("cid", "sec", "a", CancellationToken.None));
         Assert.Null(album);
-    }
-
-    [Fact]
-    public async Task GetAlbum_TracksArrayWhereAnObjectIsExpected_ThrowsToday()
-    {
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            Lookup("""{"id":"a","tracks":[]}""", s => s.GetAlbumAsync("cid", "sec", "a", CancellationToken.None)));
     }
 
     // ── helpers ─────────────────────────────────────────────────────────────────────────

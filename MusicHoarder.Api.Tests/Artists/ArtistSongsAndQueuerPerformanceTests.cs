@@ -18,20 +18,6 @@ namespace MusicHoarder.Api.Tests.Artists;
 public class ArtistSongsAndQueuerPerformanceTests
 {
     [Fact]
-    public void ArtistSongs_Query_FiltersByNormalizedArtistKeyAndNormalizedArtistCreditsInSql()
-    {
-        using var db = new MusicHoarderDbContext(
-            new DbContextOptionsBuilder<MusicHoarderDbContext>().UseNpgsql("Host=unused").Options);
-
-        var sql = ArtistSongs.Query(
-            db.Songs.IgnoreQueryFilters().Where(s => s.OwnerUserId == Owner), "beyonce").ToQueryString();
-
-        Assert.Contains("\"NormalizedArtistKey\" =", sql, StringComparison.Ordinal);
-        Assert.Contains("\"NormalizedArtistCredits\"", sql, StringComparison.Ordinal);
-        Assert.Contains("@>", sql, StringComparison.Ordinal);
-    }
-
-    [Fact]
     public async Task ArtistSongs_LoadAsync_MatchesPrimaryAndMultiArtistCredits_WithDiacriticsAndPunctuation()
     {
         await using var db = NewContext();

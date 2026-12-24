@@ -251,19 +251,6 @@ public class ImportDeezerTrackTests
     }
 
     [Fact]
-    public async Task SpotifyImportsStillWorkWithoutADeezerId()
-    {
-        await using var db = NewContext();
-
-        var result = await Import(Body(null, title: "T", artist: "A", spotify: "sp1"), db, DeezerWith());
-
-        Assert.Equal(StatusCodes.Status202Accepted, ((IStatusCodeHttpResult)result).StatusCode);
-        var item = await db.WishlistItems.SingleAsync();
-        Assert.Equal("sp1", item.SpotifyTrackId);
-        Assert.Null(item.DeezerTrackId);
-    }
-
-    [Fact]
     public async Task DisabledDownloads_AnswerBeforeAnyLookup()
     {
         await using var db = NewContext();

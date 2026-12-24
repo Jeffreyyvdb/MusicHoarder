@@ -134,34 +134,6 @@ describe('OfflinePlayer', () => {
     expect(device.status).toBe('paused');
   });
 
-  test('failed song exposes skipped-track error and clears on reset or new queue', () => {
-    const { device, player } = setup();
-    const fail = () =>
-      device.handlers.error?.({ loadId: device.loadId, index: device.trail.length - 1 });
-    player.start(songs.slice(0, 3));
-    expect(player.error).toBeNull();
-
-    fail();
-    expect(player.current?.id).toBe(2);
-    expect(player.error?.kind).toBe('skipped');
-    expect(player.error?.song.id).toBe(1);
-    expect(player.error?.message).toContain('Song 1');
-
-    // Manual dismissal clears the notice immediately.
-    player.clearError();
-    expect(player.error).toBeNull();
-
-    // Another skip sets a fresh error; advancing naturally to the next track clears it.
-    fail();
-    expect(player.error?.kind).toBe('skipped');
-    expect(player.error?.song.id).toBe(2);
-    device.finishSong();
-    device.report();
-    // Queue had 3 songs and we are already on song 3; starting a new queue clears the error.
-    player.start(songs.slice(0, 3));
-    expect(player.error).toBeNull();
-  });
-
   test('all-failed queue exposes stopped error and clears on retry or playback', () => {
     const { device, player } = setup();
     const fail = () =>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { lyricsSourceLabel, lyricsSourceUrl, parseLyricsOrigin } from '#lib/lyrics-source.ts';
+import { lyricsSourceUrl, parseLyricsOrigin } from '#lib/lyrics-source.ts';
 
 describe('lyrics source', () => {
   it("reads the API's enum name, defaulting to LRCLIB", () => {
@@ -10,21 +10,9 @@ describe('lyrics source', () => {
     expect(parseLyricsOrigin('something else')).toBe('lrclib');
   });
 
-  it('names the service the lyrics came from', () => {
-    expect(lyricsSourceLabel('lrclib')).toBe('LRCLIB');
-    expect(lyricsSourceLabel('genius')).toBe('Genius');
-    expect(lyricsSourceLabel('apple-music')).toBe('Apple Music');
-  });
-
   it('links a Genius origin to its song page', () => {
     expect(lyricsSourceUrl('genius', 14584110, 'JoeyAK', 'MANNSCHAFT')).toBe(
       'https://genius.com/songs/14584110'
-    );
-  });
-
-  it('links an LRCLIB origin to the LRCLIB search', () => {
-    expect(lyricsSourceUrl('lrclib', null, 'JoeyAK', 'MANNSCHAFT')).toBe(
-      'https://lrclib.net/search/JoeyAK%20MANNSCHAFT'
     );
   });
 

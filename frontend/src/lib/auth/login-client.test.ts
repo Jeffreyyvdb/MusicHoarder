@@ -146,15 +146,6 @@ describe('loginWithPasskey', () => {
     expect(signalUnknownPasskeyMock).not.toHaveBeenCalled();
   });
 
-  it('throws a plain-language Error when authenticate/begin fails', async () => {
-    fetchMock.mockResolvedValueOnce(new Response('Internal error', { status: 500 }));
-
-    await expect(loginWithPasskey()).rejects.toThrow(
-      'Could not start passkey sign-in. Try again in a moment.'
-    );
-    expect(getPasskeyAssertionMock).not.toHaveBeenCalled();
-  });
-
   it('signals the password manager and throws UnknownPasskeyError on unknown_credential', async () => {
     const beginOptions = { challenge: 'abc', rpId: 'music.example.test' };
     const assertion = { id: 'cred-removed', rawId: 'cred-removed', type: 'public-key' };

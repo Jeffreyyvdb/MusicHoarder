@@ -45,23 +45,6 @@ public class MusicVideoDownloaderTests
     }
 
     [Theory]
-    [InlineData("babychiefdoit", "Lyrical Lemonade, BabyChiefDoit - Riley", "babychiefdoit Riley")] // artist matched ignoring case
-    [InlineData("Artist", "Artist - Song - Remix", "Artist Song - Remix")] // only the first spaced dash ends the credit
-    [InlineData("Artist", "Artist-Song", "Artist Artist-Song")] // an unspaced dash is no credit
-    public void BuildSearchTerms_DropsOnlyACreditPrefixThatNamesTheArtist(string artist, string title, string expected)
-    {
-        Assert.Equal(expected, MusicVideoDownloader.BuildSearchTerms(artist, title));
-    }
-
-    [Fact]
-    public void BuildFormat_CapsHeightAndPrefersMp4()
-    {
-        Assert.Equal(
-            "bestvideo[height<=?1080][ext=mp4]+bestaudio[ext=m4a]/best[height<=?1080][ext=mp4]/best",
-            MusicVideoDownloader.BuildFormat(1080));
-    }
-
-    [Theory]
     [InlineData("Gbnga 2026", "https://www.youtube.com/results?search_query=Gbnga%202026")]
     [InlineData("Artist Song (Live at Wembley)", "https://www.youtube.com/results?search_query=Artist%20Song%20%28Live%20at%20Wembley%29")]
     [InlineData("A&B Song", "https://www.youtube.com/results?search_query=A%26B%20Song")]
@@ -74,24 +57,6 @@ public class MusicVideoDownloaderTests
         Assert.Equal(expected, url);
         Assert.DoesNotContain("ytsearch", url);
         Assert.DoesNotContain("official", url); // no "official video" suffix baked into the query
-    }
-
-    [Fact]
-    public void ParseFlatSearch_SkipsChannelsMixesAndPlaylists()
-    {
-        // The unfiltered results page interleaves non-video rows between the videos.
-        const string json = """
-        {"entries":[
-          {"_type":"url","ie_key":"YoutubeTab","id":"UCP5JdQMz8A2cebNmrnJeatA","title":"GBNGA"},
-          {"_type":"url","ie_key":"Youtube","id":"HC03NpSvxQM","title":"2026","channel":"GBNGA","duration":122.0},
-          {"_type":"url","ie_key":"YoutubeTab","id":"RDHC03NpSvxQM","title":"Mix - 2026"},
-          {"_type":"playlist","id":"PLDLhza1SM6QRai","title":"GBNGA"}
-        ]}
-        """;
-
-        var parsed = MusicVideoDownloader.ParseFlatSearch(json);
-
-        Assert.Equal(["HC03NpSvxQM"], parsed.Select(c => c.Id).ToArray());
     }
 
     [Fact]

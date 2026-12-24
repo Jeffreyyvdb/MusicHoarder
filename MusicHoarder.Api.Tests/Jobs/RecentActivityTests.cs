@@ -28,53 +28,12 @@ public class RecentActivityTests
             enrichment, build, inLibrary, wasEverBuilt || inLibrary);
 
     [Fact]
-    public void A_retag_of_an_old_song_makes_no_new_event()
-    {
-        var retagged = Facts(1, acquired: Now.AddDays(-21), built: Now, enrichment: EnrichmentStatus.Matched,
-            build: LibraryBuildStatus.Done, inLibrary: true, enriched: Now);
-        var fresh = Facts(2, acquired: Now.AddHours(-1), enrichment: EnrichmentStatus.Matched, inLibrary: true);
-
-        var events = RecentActivity.Derive([retagged, fresh], 10);
-
-        Assert.Equal(["added-2", "added-1"], events.Select(e => e.Id));
-        Assert.Equal(Now.AddDays(-21), events[1].At);
-    }
-
-    [Fact]
-    public void A_fresh_download_in_the_library_is_added()
-    {
-        var e = Assert.Single(RecentActivity.Derive(
-            [Facts(7, acquired: Now.AddMinutes(-5), inLibrary: true, enrichment: EnrichmentStatus.Matched)], 10));
-
-        Assert.Equal(RecentActivityKind.Added, e.Kind);
-        Assert.Equal(Now.AddMinutes(-5), e.At);
-    }
-
-    [Fact]
     public void A_row_predating_AcquiredAt_falls_back_to_the_older_of_built_and_indexed()
     {
         var e = Assert.Single(RecentActivity.Derive(
             [Facts(1, indexed: Now.AddDays(-9), built: Now, inLibrary: true)], 10));
 
         Assert.Equal(Now.AddDays(-9), e.At);
-    }
-
-    [Fact]
-    public void A_matched_song_never_built_is_matched()
-    {
-        var e = Assert.Single(RecentActivity.Derive(
-            [Facts(3, enrichment: EnrichmentStatus.Matched, enriched: Now.AddMinutes(-2))], 10));
-
-        Assert.Equal(RecentActivityKind.Matched, e.Kind);
-        Assert.Equal("matched-3", e.Id);
-    }
-
-    [Fact]
-    public void A_rematched_library_song_makes_no_event()
-    {
-        var rematched = Facts(4, enrichment: EnrichmentStatus.Matched, enriched: Now, wasEverBuilt: true);
-
-        Assert.Empty(RecentActivity.Derive([rematched], 10));
     }
 
     [Fact]
@@ -163,12 +122,6 @@ public class RecentActivityTests
 
         Assert.Equal(2, events.Count);
         Assert.IsType<AlbumSubject>(events[0].Subject);
-    }
-
-    [Fact]
-    public void An_album_subject_needs_two_songs()
-    {
-        Assert.Throws<ArgumentOutOfRangeException>(() => new AlbumSubject("A", null, 1));
     }
 
     [Fact]

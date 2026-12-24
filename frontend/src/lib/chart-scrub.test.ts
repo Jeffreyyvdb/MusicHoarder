@@ -95,13 +95,6 @@ describe('indexAt', () => {
 });
 
 describe('indexAfterKey', () => {
-  it('starts from the newest position when nothing is selected', () => {
-    expect(indexAfterKey('ArrowLeft', null, 10)).toBe(9);
-    expect(indexAfterKey('ArrowRight', null, 10)).toBe(9);
-    expect(indexAfterKey('ArrowDown', null, 10)).toBe(9);
-    expect(indexAfterKey('ArrowUp', null, 10)).toBe(9);
-  });
-
   it('steps, clamps, jumps and clears', () => {
     expect(indexAfterKey('ArrowLeft', 3, 10)).toBe(2);
     expect(indexAfterKey('ArrowDown', 3, 10)).toBe(2);

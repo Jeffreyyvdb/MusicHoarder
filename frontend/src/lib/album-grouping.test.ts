@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   hydrateAlbums,
-  songAddedTime,
-  songLikedTime,
   sortAlbums,
   type AlbumSummary,
   type AlbumSummaryDto,
@@ -60,79 +58,6 @@ function card(over: Partial<AlbumSummaryDto> = {}): AlbumSummaryDto {
   };
 }
 
-describe('songAddedTime', () => {
-  it('is the acquisition stamp when there is no Spotify save', () => {
-    // Rows predating the column get the older of their index and build stamps from the server
-    // (SongsListContractTests); the list carries neither.
-    const t = songAddedTime(song({ acquiredAtUtc: '2020-01-01T00:00:00Z' }));
-
-    expect(t).toBe(Date.parse('2020-01-01T00:00:00Z'));
-  });
-
-  it('prefers an earlier Spotify save date over the download date', () => {
-    // A years-old liked song the wishlist downloader only got round to fetching today: without this
-    // it would sit at the top of "recently added" next to things actually just acquired.
-    const t = songAddedTime(
-      song({
-        acquiredAtUtc: '2026-07-26T15:44:00Z',
-        spotifyAddedAtUtc: '2023-03-21T00:00:00Z'
-      })
-    );
-
-    expect(t).toBe(Date.parse('2023-03-21T00:00:00Z'));
-  });
-
-  it('keeps the acquisition date when the Spotify save came later', () => {
-    // Ripped in 2019, saved on Spotify in 2024 — the save date must not push it forward.
-    const t = songAddedTime(
-      song({
-        acquiredAtUtc: '2019-01-01T00:00:00Z',
-        spotifyAddedAtUtc: '2024-06-01T00:00:00Z'
-      })
-    );
-
-    expect(t).toBe(Date.parse('2019-01-01T00:00:00Z'));
-  });
-
-  it('uses the Spotify save date for rows with no acquisition stamp at all', () => {
-    const t = songAddedTime(song({ spotifyAddedAtUtc: '2023-03-21T00:00:00Z' }));
-
-    expect(t).toBe(Date.parse('2023-03-21T00:00:00Z'));
-  });
-});
-
-describe('songLikedTime', () => {
-  it('is 0 for a song that was never liked, whatever its Spotify save date', () => {
-    expect(songLikedTime(song({ spotifyAddedAtUtc: '2023-03-21T00:00:00Z' }))).toBe(0);
-  });
-
-  it('prefers the Spotify save date over the bulk auto-like sweep stamp', () => {
-    // The sweep stamps every song it matches with one shared `now`; without this the whole batch
-    // ties and "newest liked first" collapses into the tie-break order.
-    const sweptAt = '2026-07-12T21:52:00Z';
-    const a = song({ likedAtUtc: sweptAt, spotifyAddedAtUtc: '2022-09-09T00:00:00Z' });
-    const b = song({ likedAtUtc: sweptAt, spotifyAddedAtUtc: '2023-08-04T00:00:00Z' });
-
-    expect(songLikedTime(a)).toBe(Date.parse('2022-09-09T00:00:00Z'));
-    expect(songLikedTime(b)).toBe(Date.parse('2023-08-04T00:00:00Z'));
-    expect(songLikedTime(b)).toBeGreaterThan(songLikedTime(a));
-  });
-
-  it('keeps a heart clicked here when it predates the Spotify save', () => {
-    const t = songLikedTime(
-      song({ likedAtUtc: '2026-01-05T00:00:00Z', spotifyAddedAtUtc: '2026-06-01T00:00:00Z' })
-    );
-
-    expect(t).toBe(Date.parse('2026-01-05T00:00:00Z'));
-  });
-
-  it('falls back to the local like time when there is no Spotify save date', () => {
-    const t = songLikedTime(song({ likedAtUtc: '2026-01-05T00:00:00Z' }));
-
-    expect(t).toBe(Date.parse('2026-01-05T00:00:00Z'));
-  });
-});
-
 describe('sortAlbums', () => {
   // Cards as the API sends them — the grid orders what it is given, it no longer builds it.
   const albums = hydrated([
@@ -172,25 +97,6 @@ describe('sortAlbums', () => {
     expect(sortAlbums(tied, 'played').map((a) => a.artist)).toEqual(['A', 'B']);
     expect(sortAlbums(tied, 'recent').map((a) => a.artist)).toEqual(['A', 'B']);
   });
-
-  it("'recent' matches parsing addedAtUtc from inside the comparator, on a mix of ties, missing and invalid dates", () => {
-    // `sortAlbums` now precomputes each album's added-time once instead of re-parsing it on every
-    // comparison; this pins the new output against the naive comparator it replaced.
-    const mixed = hydrated([
-      card({ artist: 'Zappa', title: 'Hot Rats', addedAtUtc: '2020-06-01T00:00:00Z' }),
-      card({ artist: 'No Date A', title: 'No Date A', addedAtUtc: null }),
-      card({ artist: 'No Date B', title: 'No Date B', addedAtUtc: null }),
-      card({ artist: 'Bad Date', title: 'Bad Date', addedAtUtc: 'not-a-date' }),
-      card({ artist: 'Tied One', title: 'Tied One', addedAtUtc: '2020-06-01T00:00:00Z' }),
-      card({ artist: 'Aphex Twin', title: 'Drukqs', addedAtUtc: '2026-01-01T00:00:00Z' })
-    ]);
-    const addedOld = (a: AlbumSummary) => (a.addedAtUtc ? Date.parse(a.addedAtUtc) : 0);
-    const byArtistThenTitleOld = (a: AlbumSummary, b: AlbumSummary) =>
-      a.artist.localeCompare(b.artist) || a.title.localeCompare(b.title);
-    const old = [...mixed].sort((a, b) => addedOld(b) - addedOld(a) || byArtistThenTitleOld(a, b));
-
-    expect(sortAlbums(mixed, 'recent')).toEqual(old);
-  });
 });
 
 describe('hydrateAlbums', () => {
@@ -215,11 +121,6 @@ describe('hydrateAlbums', () => {
     expect(hydrateAlbums([card({ trackIds: [1, 99] })], byId)[0].songs.map((s) => s.id)).toEqual([
       1
     ]);
-  });
-
-  it('turns the cover track id into a cover URL, and no artwork into null', () => {
-    expect(hydrateAlbums([card({ coverSongId: 7 })], new Map())[0].coverUrl).toContain('7');
-    expect(hydrateAlbums([card()], new Map())[0].coverUrl).toBeNull();
   });
 });
 

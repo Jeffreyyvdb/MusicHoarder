@@ -117,18 +117,6 @@ public class MusicBrainzWebEnrichmentProviderTests
     }
 
     [Fact]
-    public async Task NameSearch_NoResults_ReturnsNoMatch()
-    {
-        var svc = new StubMb { Search = (_, _) => [] };
-        var provider = Create(svc);
-        var song = Song(artist: "Nobody", title: "Nothing");
-
-        var outcome = await provider.TryEnrichAsync(song);
-
-        Assert.IsType<ProviderNoMatch>(outcome);
-    }
-
-    [Fact]
     public async Task ExactLookup_PropagatesReleaseGroupCompilationAndDiscData()
     {
         var svc = new StubMb

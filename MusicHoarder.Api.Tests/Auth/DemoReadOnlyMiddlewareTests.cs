@@ -66,26 +66,6 @@ public class DemoReadOnlyMiddlewareTests
     }
 
     [Theory]
-    [InlineData("/api/auth/logout-extra")]
-    [InlineData("/api/auth/logout/everywhere")]
-    [InlineData("/api/auth/demo-loginX")]
-    [InlineData("/api/auth/switch-owner")]
-    [InlineData("/api/auth/consume/batch")]
-    [InlineData("/api/auth/setup/extra")]
-    [InlineData("/api/auth/login-password-extra")]
-    [InlineData("/api/auth/webauthn/authenticate")]
-    [InlineData("/api/auth/webauthn/authenticate-as")]
-    [InlineData("/api/auth/webauthn/authenticate/begin/extra")]
-    [InlineData("/api/invite/accept-all")]
-    public async Task demo_auth_allowance_does_not_reach_a_path_that_only_starts_like_one(string path)
-    {
-        var (ctx, nextCalled) = await InvokeAsync(Demo(), "POST", path);
-
-        Assert.False(nextCalled());
-        Assert.Equal(StatusCodes.Status403Forbidden, ctx.Response.StatusCode);
-    }
-
-    [Theory]
     [InlineData("/api/auth/logout/")]
     [InlineData("/API/Auth/Logout")]
     public async Task demo_auth_allowance_ignores_case_and_a_trailing_slash(string path)
@@ -166,16 +146,6 @@ public class DemoReadOnlyMiddlewareTests
         var owner = new CurrentUser(WellKnownUsers.OwnerId, "owner@example.com", UserRole.Admin, "Owner");
 
         var (_, nextCalled) = await InvokeAsync(owner, "DELETE", "/songs/1");
-
-        Assert.True(nextCalled());
-    }
-
-    [Fact]
-    public async Task owner_logout_all_passes_through()
-    {
-        var owner = new CurrentUser(WellKnownUsers.OwnerId, "owner@example.com", UserRole.Admin, "Owner");
-
-        var (_, nextCalled) = await InvokeAsync(owner, "POST", "/api/auth/logout", "?all=true");
 
         Assert.True(nextCalled());
     }

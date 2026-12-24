@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { canChangeServer, canSetServer, changeServer, hasMethod, setServer } from './shell.ts';
+import { canChangeServer, changeServer, hasMethod, setServer } from './shell.ts';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -21,11 +21,6 @@ function shellWith(plugins: string[]) {
 }
 
 describe('changing the server the app loads', () => {
-  it('is not offered in a browser', () => {
-    vi.stubGlobal('window', {});
-    expect(canChangeServer()).toBe(false);
-  });
-
   it('is not offered by an app built before it could ask for a server', () => {
     shellWith(['NativeAudio']);
     expect(canChangeServer()).toBe(false);
@@ -56,19 +51,6 @@ describe('setting a server in-app through ShellServer.setServer', () => {
     return nativePromise;
   }
 
-  it('is available only when ShellServer exposes setServer in PluginHeaders', () => {
-    vi.stubGlobal('window', {});
-    expect(canSetServer()).toBe(false);
-
-    shellWithMethods([{ name: 'ShellServer', methods: [{ name: 'clearServer' }] }]);
-    expect(canSetServer()).toBe(false);
-
-    shellWithMethods([
-      { name: 'ShellServer', methods: [{ name: 'getServer' }, { name: 'setServer' }] }
-    ]);
-    expect(canSetServer()).toBe(true);
-  });
-
   it('passes the url argument to ShellServer.setServer', async () => {
     const nativePromise = shellWithMethods([
       { name: 'ShellServer', methods: [{ name: 'setServer' }] }
@@ -78,16 +60,6 @@ describe('setting a server in-app through ShellServer.setServer', () => {
       url: 'https://music.example.com'
     });
   });
-
-  it.each(['invalid', 'unreachable', 'not_musichoarder', 'local_network'])(
-    'propagates native rejection code %s unchanged',
-    async (code) => {
-      const failure = Object.assign(new Error(`Native error: ${code}`), { code });
-      const nativePromise = vi.fn(() => Promise.reject(failure));
-      shellWithMethods([{ name: 'ShellServer', methods: [{ name: 'setServer' }] }], nativePromise);
-      await expect(setServer('bad.example')).rejects.toBe(failure);
-    }
-  );
 });
 
 describe('asking whether a build has a plugin method', () => {

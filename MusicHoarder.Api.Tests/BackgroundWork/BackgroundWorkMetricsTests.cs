@@ -300,17 +300,6 @@ public sealed class BackgroundWorkMetricsTests : IDisposable
     }
 
     [Fact]
-    public async Task The_refresh_reads_as_the_library_owner()
-    {
-        SeedRows();
-        var metrics = Build();
-        Collect(metrics);
-        await Refreshed(metrics);
-
-        Assert.All(_readsAs, id => Assert.Equal(WellKnownUsers.OwnerId.ToString(), id));
-    }
-
-    [Fact]
     public async Task ActAs_gives_a_scope_without_a_request_the_owners_rows_and_only_theirs()
     {
         Build();

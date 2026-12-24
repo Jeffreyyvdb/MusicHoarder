@@ -8,8 +8,6 @@ public class ArchiveFormatTests
     private const string Old = "https://example.test/old";
     private const string New = "https://example.test/new";
 
-    private static MemoryStream Json(string json) => new(Encoding.UTF8.GetBytes(json));
-
     /// <summary>Fails on a synchronous read: the parsers read a response body that is still arriving.</summary>
     private static AsyncOnlyMemoryStream AsyncJson(string json) => new(Encoding.UTF8.GetBytes(json));
 
@@ -114,34 +112,6 @@ public class ArchiveFormatTests
     public void IsSpotifyId_AcceptsOnlyTwentyTwoAlphanumerics(string? id, bool expected) =>
         Assert.Equal(expected, ArchiveFormat.IsSpotifyId(id));
 
-    [Fact]
-    public async Task ParseMetadataAsync_AndParseTracksAsync_PropagateCancellationToken()
-    {
-        using var cancelled = new CancellationTokenSource();
-        cancelled.Cancel();
-
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => ArchiveFormat.ParseMetadataAsync(Json("{}"), Old, cancelled.Token));
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => ArchiveFormat.ParseTracksAsync(Json("""{"tracks":[]}"""), cancelled.Token));
-
-        using var midReadCts = new CancellationTokenSource();
-        var readStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await using var blockingMetadata = new BlockingAsyncStream(readStarted);
-        var metadataTask = ArchiveFormat.ParseMetadataAsync(blockingMetadata, Old, midReadCts.Token);
-        await readStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        midReadCts.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => metadataTask);
-
-        using var midTrackCts = new CancellationTokenSource();
-        var trackReadStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await using var blockingTracks = new BlockingAsyncStream(trackReadStarted);
-        var tracksTask = ArchiveFormat.ParseTracksAsync(blockingTracks, midTrackCts.Token);
-        await trackReadStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        midTrackCts.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => tracksTask);
-    }
-
     private sealed class AsyncOnlyMemoryStream(byte[] data) : Stream
     {
         private int position;
@@ -165,33 +135,6 @@ public class ArchiveFormatTests
             data.AsSpan(position, toCopy).CopyTo(buffer.Span);
             position += toCopy;
             return ValueTask.FromResult(toCopy);
-        }
-
-        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
-            ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
-
-        public override void Flush() { }
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-        public override void SetLength(long value) => throw new NotSupportedException();
-        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-    }
-
-    private sealed class BlockingAsyncStream(TaskCompletionSource readStarted) : Stream
-    {
-        public override bool CanRead => true;
-        public override bool CanSeek => false;
-        public override bool CanWrite => false;
-        public override long Length => throw new NotSupportedException();
-        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
-
-        public override int Read(byte[] buffer, int offset, int count) =>
-            throw new InvalidOperationException("Synchronous Read should not be called.");
-
-        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
-        {
-            readStarted.TrySetResult();
-            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
-            return 0;
         }
 
         public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>

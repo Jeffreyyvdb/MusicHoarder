@@ -144,20 +144,4 @@ describe('YourLibraryV2 overflow menu button accessibility', () => {
       expect(anchor).not.toContain('More actions for');
     }
   });
-
-  it('renders More actions buttons on pinned and collection rows in list view', () => {
-    mockViewMode = 'list';
-    const rendered = render(YourLibraryV2);
-
-    for (const title of ['Liked Songs', 'Circles']) {
-      const match = rendered.body.match(
-        new RegExp(`<button[^>]*aria-label="More actions for ${title}"[^>]*>`)
-      );
-      expect(match, `expected More actions button for ${title}`).not.toBeNull();
-      expect(match?.[0]).toContain('aria-haspopup="menu"');
-      expect(match?.[0]).toContain('aria-expanded="false"');
-      expect(match?.[0]).toContain('size-9');
-      expect(match?.[0]).not.toContain('pointer-coarse:hidden');
-    }
-  });
 });

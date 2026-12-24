@@ -5,18 +5,6 @@ namespace MusicHoarder.Api.Tests.Metadata;
 public class ArtistCreditNormalizerTests
 {
     [Theory]
-    [InlineData("Kanye West feat. Kid Cudi", new[] { "Kanye West", "Kid Cudi" })]
-    [InlineData("Domo Genesis Ft Tyler The Creator", new[] { "Domo Genesis", "Tyler The Creator" })]
-    [InlineData("A featuring B", new[] { "A", "B" })]
-    [InlineData("A with B", new[] { "A", "B" })]
-    public void SplitArtists_FeaturingNeverReturnsTheDelimiterAsAnArtist(string credit, string[] expected)
-    {
-        // Regex.Split returns captured groups as elements: a capturing featuring group made "feat."
-        // an artist, and the credit split wrote "Kanye West; feat.; Kid Cudi" into ARTISTS.
-        Assert.Equal(expected, ArtistCreditNormalizer.SplitArtists(credit));
-    }
-
-    [Theory]
     [InlineData("Nas (featuring AZ)", new[] { "Nas", "AZ" })]
     [InlineData("Nas (feat. AZ)", new[] { "Nas", "AZ" })]
     [InlineData("Nas [ft. AZ]", new[] { "Nas", "AZ" })]

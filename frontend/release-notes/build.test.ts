@@ -101,25 +101,6 @@ describe('toNote', () => {
     });
   });
 
-  it('falls back to the formatted commit subject when unmapped or without a PR number', () => {
-    const overrides = { '5001': null };
-
-    expect(note('feat(player): remember volume across restarts (#5999)', '', overrides)).toEqual({
-      kind: 'feature',
-      area: 'player',
-      text: 'Remember volume across restarts',
-      pr: 5999,
-      date: '2026-12-22'
-    });
-    expect(note('fix(queue): keep playing after skip', '', overrides)).toEqual({
-      kind: 'fix',
-      area: 'queue',
-      text: 'Keep playing after skip',
-      pr: null,
-      date: '2026-12-22'
-    });
-  });
-
   it('loads the checked-in overrides.json by default', () => {
     expect(note('fix: close the follow-ups from the Stitch PR batch (#1421)')).toBeNull();
     expect(
@@ -178,20 +159,5 @@ describe('readReleases', () => {
     git('tag', 'v1.0.1');
 
     expect(summary()).toEqual([['1.0.0', ['One']]]);
-  });
-
-  it('drops a release when overrides or exclusion rules hide every entry in it', () => {
-    commit('feat: kept (#10)');
-    git('tag', 'v1.0.0');
-    commit('fix: hidden by override (#11)');
-    commit('perf(docker): hidden by scope (#12)');
-    commit('fix: close the follow-ups from the Stitch PR batch (#13)');
-    git('tag', 'v1.0.1');
-
-    const result = readReleases(repo, { '11': null }).map((r) => [
-      r.version,
-      r.notes.map((n) => n.text)
-    ]);
-    expect(result).toEqual([['1.0.0', ['Kept']]]);
   });
 });

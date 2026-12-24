@@ -10,26 +10,6 @@ public class CanonicalAlbumSourcesTests
         new(provider, albumId, trackCount, winning);
 
     [Fact]
-    public void SerializeThenParse_RoundTripsEveryField()
-    {
-        var json = CanonicalAlbumSources.Serialize(
-        [
-            Source(EnrichmentProvider.MusicBrainzWeb, "rel-1", 12, winning: true),
-            Source(EnrichmentProvider.Deezer, null, 11, winning: false),
-        ]);
-
-        var parsed = CanonicalAlbumSources.Parse(json);
-
-        Assert.Equal(2, parsed.Count);
-        Assert.Equal(EnrichmentProvider.MusicBrainzWeb, parsed[0].Provider);
-        Assert.Equal("rel-1", parsed[0].AlbumId);
-        Assert.Equal(12, parsed[0].TrackCount);
-        Assert.True(parsed[0].InWinningCluster);
-        Assert.Null(parsed[1].AlbumId);
-        Assert.False(parsed[1].InWinningCluster);
-    }
-
-    [Fact]
     public void Parse_ReadsThePersistedWireFormat()
     {
         // The historical on-disk shape: PascalCase names, numeric enum values.

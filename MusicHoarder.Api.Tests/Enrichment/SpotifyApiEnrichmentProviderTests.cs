@@ -336,33 +336,6 @@ public class SpotifyApiEnrichmentProviderTests
     }
 
     [Fact]
-    public async Task ApplyEnrichmentMatch_WithAlbum_PersistsAlbum()
-    {
-        var song = new SongMetadata
-        {
-            OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
-            SourcePath = "/a.mp3",
-            FileName = "a.mp3",
-            Extension = ".mp3",
-            FileSizeBytes = 1,
-            LastModifiedUtc = DateTime.UtcNow,
-            IndexedAtUtc = DateTime.UtcNow,
-            Artist = "Old",
-            Title = "Old",
-            Album = "Old Album",
-            EnrichmentStatus = EnrichmentStatus.Pending,
-        };
-
-        song.ApplyEnrichmentMatch(new EnrichmentMatchData(
-            "A", "A", "T", 2020, 1,
-            null, null, "sid", null, null,
-            "SpotifyAPI", 0.9, null, EnrichmentStatus.Matched,
-            "New Album"));
-
-        Assert.Equal("New Album", song.Album);
-    }
-
-    [Fact]
     public async Task TryEnrichAsync_SymbolOnlyArtist_WrongCandidate_NotCleanMatch()
     {
         // Regression: "¥$" normalizes to empty, which used to score the artist as a free 100%

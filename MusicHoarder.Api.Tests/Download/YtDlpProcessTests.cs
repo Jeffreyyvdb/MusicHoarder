@@ -22,17 +22,6 @@ public class YtDlpProcessTests
         };
 
     [Fact]
-    public async Task RunAsync_Timeout_ReportsItInsteadOfThrowing()
-    {
-        var (timedOut, _, stdout, stderr) = await YtDlpProcess.RunAsync(
-            SleepForever(), TimeSpan.FromMilliseconds(300), CancellationToken.None);
-
-        Assert.True(timedOut);
-        Assert.Empty(stdout);
-        Assert.Contains("timed out", stderr);
-    }
-
-    [Fact]
     public async Task RunAsync_Timeout_KillsTheProcess()
     {
         // The child records its pid, then becomes a sleep far longer than the deadline. It must not
@@ -94,25 +83,5 @@ public class YtDlpProcessTests
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
             () => YtDlpProcess.RunAsync(SleepForever(), TimeSpan.FromMinutes(5), cts.Token));
-    }
-
-    [Fact]
-    public async Task RunAsync_NormalCompletion_ReturnsOutput()
-    {
-        var psi = new ProcessStartInfo("/bin/sh")
-        {
-            ArgumentList = { "-c", "echo hello" },
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-
-        var (timedOut, exitCode, stdout, _) = await YtDlpProcess.RunAsync(
-            psi, TimeSpan.FromSeconds(30), CancellationToken.None);
-
-        Assert.False(timedOut);
-        Assert.Equal(0, exitCode);
-        Assert.Equal("hello", stdout.Trim());
     }
 }

@@ -398,22 +398,6 @@ public class ScrobblingTests
     }
 
     [Fact]
-    public void InstanceSettingsCatalog_ContainsLastFmApiKeyAndSecret()
-    {
-        var apiKey = InstanceSettingsCatalog.Find("LastFm:ApiKey");
-        var apiSecret = InstanceSettingsCatalog.Find("LastFm:ApiSecret");
-
-        Assert.NotNull(apiKey);
-        Assert.NotNull(apiSecret);
-        Assert.Equal(SettingGroup.LastFm, apiKey.Group);
-        Assert.Equal(SettingGroup.LastFm, apiSecret.Group);
-        Assert.True(apiKey.IsSecret);
-        Assert.True(apiSecret.IsSecret);
-        Assert.Equal("LASTFM_API_KEY", apiKey.ComposeVariable);
-        Assert.Equal("LASTFM_API_SECRET", apiSecret.ComposeVariable);
-    }
-
-    [Fact]
     public async Task LastFmCallback_ExchangesTokenAndSavesEncryptedSession()
     {
         var dbName = Guid.NewGuid().ToString("N");

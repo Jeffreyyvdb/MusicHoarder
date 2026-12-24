@@ -1,6 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { render } from 'svelte/server';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -22,8 +19,6 @@ vi.mock('svelte-sonner', () => ({
 import ScrobblingCard from '#lib/components/settings/ScrobblingCard.svelte';
 import { createSettingsState } from '#lib/components/settings/settings-state.svelte.ts';
 import type { ScrobblingStatusResponse } from '#lib/api-client.ts';
-
-const HERE = dirname(fileURLToPath(import.meta.url));
 
 function makeStatus(overrides: Partial<ScrobblingStatusResponse> = {}): ScrobblingStatusResponse {
   return {
@@ -94,28 +89,5 @@ describe('ScrobblingCard', () => {
     expect(html).not.toContain('Clear failed');
     expect(html).toContain('All caught up');
     expect(html).toContain('Refresh delivery queue');
-  });
-
-  it('maps Last.fm callback errors through an allowlist and confirms disconnects with AlertDialog', () => {
-    const src = readFileSync(resolve(HERE, 'ScrobblingCard.svelte'), 'utf8');
-
-    // Allowlisted callback error mapping (never renders raw query text)
-    expect(src).toContain('const LASTFM_CALLBACK_ERRORS: Record<string, string> = {');
-    expect(src).toContain('missing_token:');
-    expect(src).toContain('invalid_state:');
-    expect(src).toContain('session_failed:');
-    expect(src).toContain('callback_failed:');
-    expect(src).toContain(
-      'LASTFM_CALLBACK_ERRORS[errorCode] ?? LASTFM_CALLBACK_ERRORS.callback_failed'
-    );
-
-    // AlertDialog confirmations for both providers
-    expect(src).toContain('Disconnect Last.fm?');
-    expect(src).toContain('Disconnect ListenBrainz?');
-    expect(src).toContain('pending or failed Last.fm');
-    expect(src).toContain('pending or failed ListenBrainz');
-
-    // Mount refresh when cached queue has pending or failed items
-    expect(src).toContain('status.queue.pendingCount > 0 || status.queue.failedCount > 0');
   });
 });

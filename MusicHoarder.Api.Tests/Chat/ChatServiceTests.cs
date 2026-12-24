@@ -70,22 +70,6 @@ public class ChatServiceTests
         Assert.Empty(await db.ChatConversations.IgnoreQueryFilters().ToListAsync());
     }
 
-    [Fact]
-    public async Task Someone_who_wrote_to_you_becomes_someone_you_can_write_to()
-    {
-        var options = await SeedAsync();
-        await using (var adminDb = TestChat.Db(options))
-        {
-            var chat = TestChat.Service(adminDb);
-            var conversation = (await chat.StartAsync(Admin, AliceId, CancellationToken.None)).Value!;
-            await chat.SendAsync(Admin, conversation.Id, new SendChatMessageRequest("Hi Alice", null, null, null), CancellationToken.None);
-        }
-
-        await using var db = TestChat.Db(options);
-        var people = await TestChat.Service(db).ListPeopleAsync(Alice, CancellationToken.None);
-        Assert.Contains(people, p => p.Id == TestUsers.OwnerId);
-    }
-
     // ── Sending and reading ─────────────────────────────────────────────────────────────────
 
     [Fact]

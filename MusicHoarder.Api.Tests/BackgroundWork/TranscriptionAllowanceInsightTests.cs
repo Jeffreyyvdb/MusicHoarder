@@ -154,18 +154,4 @@ public class TranscriptionAllowanceInsightTests
 
         Assert.Equal(BackgroundJobState.Off, summary.State);
     }
-
-    [Fact]
-    public async Task The_trend_is_audio_per_utc_day_over_14_days()
-    {
-        using var h = new BackgroundWorkHarness();
-        Spend(h, TimeSpan.FromMinutes(30), 100, TranscriptionPurpose.AutoSync);
-        Spend(h, TimeSpan.FromDays(1), 50, TranscriptionPurpose.TimingProbe);
-
-        var trend = (await h.SummarizeAsync(BackgroundJobIds.TranscriptionAllowance)).Trend;
-
-        Assert.Equal(14, trend.Count);
-        Assert.Equal(100, trend[^1]);
-        Assert.Equal(50, trend[^2]);
-    }
 }

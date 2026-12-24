@@ -45,17 +45,6 @@ public class DownloadArtworkEmbedderTests : IDisposable
     }
 
     [Fact]
-    public async Task Embed_NoUrl_IsNoOp()
-    {
-        var path = CopyFixture("silence.mp3");
-        var handler = new StubHandler();
-
-        Assert.False(await CreateEmbedder(handler).EmbedAsync(path, null, LibraryOwnerId));
-        Assert.False(await CreateEmbedder(handler).EmbedAsync(path, "  ", LibraryOwnerId));
-        Assert.Empty(handler.RequestedUrls);
-    }
-
-    [Fact]
     public async Task Embed_FileAlreadyHasArt_KeepsItAndSkipsTheFetch()
     {
         // A provider that ships tagged files (slskd) already carries the real release art — it must

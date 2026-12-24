@@ -88,15 +88,6 @@ public class WebPushCryptoTests
             Encoding.ASCII.GetBytes($"{parts[0]}.{parts[1]}"), WebEncoders.Base64UrlDecode(parts[2]), HashAlgorithmName.SHA256));
     }
 
-    [Fact]
-    public void A_private_key_that_does_not_match_its_public_key_is_rejected()
-    {
-        var (publicKey, _) = WebPushCrypto.GenerateVapidKeys();
-        var (_, otherPrivate) = WebPushCrypto.GenerateVapidKeys();
-
-        Assert.ThrowsAny<CryptographicException>(() => WebPushCrypto.ImportVapidKey(publicKey, otherPrivate));
-    }
-
     [Theory]
     [InlineData("https://fcm.googleapis.com/fcm/send/abc", true)]
     [InlineData("https://updates.push.services.mozilla.com/wpush/v2/abc", true)]

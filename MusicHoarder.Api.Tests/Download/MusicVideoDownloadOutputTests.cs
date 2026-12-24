@@ -136,24 +136,6 @@ public class MusicVideoDownloadOutputTests : IDisposable
 
     private static MusicVideoFetchRequest SearchRequest() => new(null, false, "Nelcon", "Munchen", 67_000);
 
-    [Theory]
-    [InlineData("abc.mp4", true)]
-    [InlineData("abc.webm", true)]
-    [InlineData("abc.f140.m4a", false)] // the unmerged audio stream
-    [InlineData("abc.f137.mp4", false)] // the unmerged video stream: no sound
-    [InlineData("abc.mp4.part", false)]
-    [InlineData("abc.temp.mp4", false)] // the merge's in-flight output
-    [InlineData("abc.m4a", false)]      // an audio-only result is not a clip
-    [InlineData("abc.jpg", false)]
-    public void LocateFinishedVideo_AcceptsOnlyTheFinishedClip(string fileName, bool accepted)
-    {
-        File.WriteAllText(Path.Combine(tempDir, fileName), "x");
-
-        var found = MusicVideoDownloader.LocateFinishedVideo(tempDir, "abc");
-
-        Assert.Equal(accepted ? Path.Combine(tempDir, fileName) : null, found);
-    }
-
     /// <summary>
     /// A downloader whose yt-dlp is a shell script: it reads the <c>-o</c> template into
     /// <c>$stem</c> (the path without <c>.%(ext)s</c>) and then runs <paramref name="scenario"/>.

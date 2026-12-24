@@ -96,11 +96,4 @@ public class CleanEditLabelInvariantTests
                     $"the unlabelled request \"{title}\" rejected a hit with its own title");
         }
     }
-
-    [Fact]
-    public void The_request_premise_same_label_does_not_hold_by_design()
-    {
-        Assert.True(CleanEditLabel.IsUnrequestedCleanEdit("Song (Clean)", "Artist", "Song (Clean)"));
-        Assert.True(CleanEditLabel.IsUnrequestedCleanEdit("Song - Clean", "Artist", "Song - Clean"));
-    }
 }

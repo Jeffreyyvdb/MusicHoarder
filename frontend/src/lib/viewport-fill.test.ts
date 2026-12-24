@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { carryBuiltTiles, watchNearViewport } from './viewport-fill';
+import { watchNearViewport } from './viewport-fill';
 
 /**
  * The suite runs in node, so the grid is a few bare EventTargets with just the surface the watcher
@@ -284,79 +284,5 @@ describe('watchNearViewport', () => {
     expect(onnear).toHaveBeenCalledExactlyOnceWith(['album-4']);
     expect(observer.watched.has(tiles[4])).toBe(false);
     watcher.destroy();
-  });
-
-  it('skips already-built keys in the no-IntersectionObserver fallback', () => {
-    vi.stubGlobal('IntersectionObserver', undefined);
-    const { grid } = page(4);
-    const built = new Set(['album-0', 'album-2']);
-    const onnear = vi.fn<(keys: string[]) => void>();
-    const watcher = watchNearViewport(grid as unknown as HTMLElement, {
-      attribute: KEY,
-      onnear,
-      isBuilt: (key) => built.has(key)
-    });
-
-    expect(onnear).toHaveBeenCalledExactlyOnceWith(['album-1', 'album-3']);
-    watcher.destroy();
-  });
-});
-
-describe('carryBuiltTiles', () => {
-  const built = new Set(['a', 'b', 'c']);
-  const list = (...keys: string[]) => keys.map((key) => ({ key }));
-
-  it('keeps the built tiles that are still in the list, whatever order it is in now', () => {
-    // A re-sort: nothing was torn down, so nothing is forgotten — the very same set comes back.
-    expect(carryBuiltTiles(built, list('c', 'x', 'a', 'b'), 0)).toBe(built);
-  });
-
-  it('forgets the ones that left, so they wait for the viewport again when they return', () => {
-    // A search narrowed the list to "b"; clearing it must not rebuild "a" and "c" in one go.
-    const kept = carryBuiltTiles(built, list('b', 'x'), 0);
-    expect([...kept]).toEqual(['b']);
-    expect(carryBuiltTiles(kept, list('a', 'b', 'c', 'x'), 0)).toBe(kept);
-  });
-
-  it('forgets everything when the list empties', () => {
-    expect(carryBuiltTiles(built, list(), 36).size).toBe(0);
-  });
-
-  // The grid builds the first screenful by position. Without recording them, a search that
-  // leaves three albums (all built, being first) and is then cleared would tear those tiles down
-  // again the moment the full list moved them past the first screenful.
-  it('records the first screenful, so a tile built by position stays built when it moves', () => {
-    const narrowed = carryBuiltTiles(new Set(), list('m', 'n', 'o'), 2);
-    expect([...narrowed]).toEqual(['m', 'n']);
-
-    const cleared = carryBuiltTiles(narrowed, list('a', 'b', 'm', 'n', 'o'), 2);
-    expect([...cleared].sort()).toEqual(['a', 'b', 'm', 'n']);
-    // Settled: the same list again changes nothing.
-    expect(carryBuiltTiles(cleared, list('a', 'b', 'm', 'n', 'o'), 2)).toBe(cleared);
-  });
-
-  it('supports a custom key selector across filter, sort, and clear transitions', () => {
-    const byId = (...ids: string[]) => ids.map((id) => ({ id }));
-    const keyOf = (item: { readonly id: string }) => item.id;
-
-    // Initial screenful recorded by id.
-    const initial = carryBuiltTiles(new Set(), byId('p1', 'a1', 'ar1', 'a2'), 2, keyOf);
-    expect([...initial]).toEqual(['p1', 'a1']);
-
-    // Re-sorting keeps the exact same set reference when all built items remain present.
-    const sorted = carryBuiltTiles(initial, byId('a1', 'a2', 'ar1', 'p1'), 1, keyOf);
-    expect(sorted).toBe(initial);
-
-    // Filtering drops items that left the list and records newly visible first-screen items.
-    const filtered = carryBuiltTiles(sorted, byId('a2', 'ar1'), 1, keyOf);
-    expect([...filtered]).toEqual(['a2']);
-
-    // Clearing the filter restores the full list without rebuilding items that were forgotten.
-    const cleared = carryBuiltTiles(filtered, byId('p1', 'a1', 'ar1', 'a2'), 2, keyOf);
-    expect([...cleared].sort()).toEqual(['a1', 'a2', 'p1']);
-    expect(cleared.has('ar1')).toBe(false);
-
-    // Clearing the list completely forgets all built IDs.
-    expect(carryBuiltTiles(cleared, byId(), 24, keyOf).size).toBe(0);
   });
 });

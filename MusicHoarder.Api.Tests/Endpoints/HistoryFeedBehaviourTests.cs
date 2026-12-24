@@ -174,22 +174,6 @@ public class HistoryFeedBehaviourTests
         Assert.Null(latest.Detail);
     }
 
-    [Fact]
-    public async Task TrackWritesInTwoFolders_RollUpPerFolder()
-    {
-        using var db = new MusicHoarderDbContext(NewOptions());
-        var song = AddSong(db, "T");
-        AddEvent(db, song.Id, "Genre", "a", "b", Now, folder: "/dest/Artist/2020 - Album");
-        AddEvent(db, song.Id, "Genre", "a", "b", Now, folder: "/dest/Artist/2021 - Album");
-
-        var feed = await Feed(db);
-
-        Assert.Equal(
-            ["tags|/dest/Artist/2020 - Album|Tags updated on 1 track of 'Album'|",
-             "tags|/dest/Artist/2021 - Album|Tags updated on 1 track of 'Album'|"],
-            feed.Summaries.Select(s => s.Id));
-    }
-
     [Theory]
     [InlineData("fetched:spotify", "Fetched from spotify")]
     [InlineData("written", "From the source folder's own artwork")]

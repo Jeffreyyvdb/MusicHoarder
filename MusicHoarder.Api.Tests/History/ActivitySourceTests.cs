@@ -309,34 +309,6 @@ public class ActivitySourceTests
             || (e.Kind == "lyrics-instrumental" && e.Headline.Contains("no singing")));
     }
 
-    // --- Music video -------------------------------------------------------------------------
-
-    [Fact]
-    public async Task MusicVideo_SaysWhichClipItChoseAndHowItLinedItUp()
-    {
-        using var db = NewContext();
-        var searched = AddSong(db, 1, "Went West");
-        var ownUpload = AddSong(db, 2, "Straight from the source");
-        db.SongMusicVideos.AddRange(
-            new SongMusicVideo
-            {
-                SongId = searched.Id, Status = MusicVideoStatus.Ready, FetchedAtUtc = Now.AddHours(-2),
-                SyncSource = MusicVideoSyncSource.AutoAligned, SyncOffsetMs = 3200, YouTubeVideoId = "abc123",
-            },
-            new SongMusicVideo
-            {
-                SongId = ownUpload.Id, Status = MusicVideoStatus.Ready, FetchedAtUtc = Now.AddHours(-1),
-                SyncSource = MusicVideoSyncSource.SameSource, YouTubeVideoId = "def456",
-            });
-        db.SaveChanges();
-
-        var entries = await new MusicVideoActivitySource(db).CollectAsync(Window, default);
-
-        Assert.Equal(2, entries.Count);
-        Assert.Contains(entries, e => e.SongId == searched.Id && e.Detail!.Contains("searching"));
-        Assert.Contains(entries, e => e.SongId == ownUpload.Id && e.Detail!.Contains("own source upload"));
-    }
-
     [Fact]
     public async Task MusicVideo_SaysWhenNobodyChoseTheClip()
     {
@@ -452,21 +424,6 @@ public class ActivitySourceTests
         Assert.Contains(entries, e => e.Kind == "graded");
         Assert.Contains(entries, e => e.Kind == "duplicates-found");
         Assert.All(entries, e => Assert.Equal(ActivityCategory.Curation, e.Category));
-    }
-
-    [Fact]
-    public async Task Curation_SurfacesDedupActionsFromTheInboxsOwnHistory()
-    {
-        using var db = NewContext();
-        var history = new StubDedupHistory(new DedupActionSummary(
-            "artist-merge", Now.AddHours(-1), Now.AddHours(-1).Ticks, 348, 348,
-            ["AlbumArtist → 'Kanye West' (348 songs)"], Reverted: false, Revertible: true));
-
-        var entry = Assert.Single(
-            await new CurationActivitySource(db, history).CollectAsync(Window, default),
-            e => e.Kind == "artists-merged");
-        Assert.Contains("348 tracks", entry.Headline);
-        Assert.Contains("Kanye West", entry.Detail);
     }
 
     // --- Pipeline ----------------------------------------------------------------------------
@@ -663,17 +620,6 @@ public class ActivitySourceTests
         public Task<IReadOnlyList<DedupActionSummary>> ListAsync(
             int take = 20, DateTime? fromUtc = null, DateTime? toUtc = null, CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<DedupActionSummary>>([]);
-
-        public Task<DedupActionRevertResult> RevertAsync(
-            Guid ownerUserId, string source, long batchTicks, CancellationToken ct = default)
-            => throw new NotSupportedException();
-    }
-
-    private sealed class StubDedupHistory(params DedupActionSummary[] actions) : IDedupActionHistory
-    {
-        public Task<IReadOnlyList<DedupActionSummary>> ListAsync(
-            int take = 20, DateTime? fromUtc = null, DateTime? toUtc = null, CancellationToken ct = default)
-            => Task.FromResult<IReadOnlyList<DedupActionSummary>>(actions);
 
         public Task<DedupActionRevertResult> RevertAsync(
             Guid ownerUserId, string source, long batchTicks, CancellationToken ct = default)

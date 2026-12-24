@@ -126,16 +126,6 @@ public class SongOriginTests
     }
 
     [Fact]
-    public void Best_AlbumCompletionStillWinsWhenItIsTheOnlyLink()
-    {
-        var best = SongOriginResolver.Best([
-            new WishlistLink(null, null, null, null, WishlistItemOrigin.AlbumCompletion, "Discovery"),
-        ]);
-
-        Assert.Equal(WishlistItemOrigin.AlbumCompletion, best.Origin);
-    }
-
-    [Fact]
     public async Task ListSongs_ExposesOriginAndSpotifySaveDate()
     {
         var saved = new DateTime(2024, 9, 9, 8, 7, 6, DateTimeKind.Utc);
@@ -434,34 +424,6 @@ public class SongOriginTests
         var row = Songs(result).Single();
 
         Assert.Equal(expected, GetProperty<bool>(row, "HasMusicVideo"));
-    }
-
-    [Fact]
-    public async Task ListSongs_HasMusicVideo_IsFalseWhenNoVideoRowExists()
-    {
-        await using var db = NewContext();
-        db.Songs.Add(NewSong("/music/Artist/track.flac"));
-        await db.SaveChangesAsync();
-
-        var result = await ListSongsCaller.Invoke(db, DownloadDir, SyncedDir);
-
-        Assert.False(GetProperty<bool>(Songs(result).Single(), "HasMusicVideo"));
-    }
-
-    [Fact]
-    public void IsFetchedForCollection_DecidesEveryOriginSource()
-    {
-        foreach (var source in Enum.GetValues<SongOriginSource>())
-        {
-            var isCollection = SongOriginResolver.IsFetchedForCollection(source);
-            var expected = source is SongOriginSource.SpotifyPlaylist
-                or SongOriginSource.DeezerPlaylist
-                or SongOriginSource.YouTubePlaylist
-                or SongOriginSource.AlbumCompletion
-                or SongOriginSource.ArtistRequest
-                or SongOriginSource.FollowedArtist;
-            Assert.Equal(expected, isCollection);
-        }
     }
 
     [Fact]

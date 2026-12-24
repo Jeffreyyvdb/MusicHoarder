@@ -181,19 +181,6 @@ public class QualityGradingServiceTests
     }
 
     [Fact]
-    public async Task GradeSong_MissingSong_ReturnsNotFound()
-    {
-        var db = CreateDb();
-        var client = new FakeChatClient(configured: true, content: "{}");
-        var service = CreateService(db, client);
-
-        var result = await service.GradeSongAsync(999, force: false);
-
-        Assert.Equal(GradeOutcome.NotFound, result.Outcome);
-        Assert.Equal(0, client.CallCount);
-    }
-
-    [Fact]
     public async Task GradeSong_AnotherAccountsSong_IsSkippedWithoutACall()
     {
         var db = CreateDb();

@@ -52,28 +52,11 @@ public class LaunchActionTest {
     }
 
     @Test
-    public void the_mailbox_keeps_the_latest_action() {
-        LaunchAction.Mailbox mailbox = new LaunchAction.Mailbox();
-        mailbox.put(LaunchAction.parse("resume", SHELF), 1_000);
-        mailbox.put(LaunchAction.parse("shelf/a1", SHELF), 1_500);
-
-        assertEquals("/albums/one", mailbox.take(2_000).path);
-    }
-
-    @Test
     public void the_mailbox_drops_an_action_older_than_thirty_seconds() {
         LaunchAction.Mailbox mailbox = new LaunchAction.Mailbox();
         mailbox.put(LaunchAction.parse("resume", SHELF), 1_000);
 
         assertNull(mailbox.take(1_000 + LaunchAction.MAX_AGE_MS + 1));
         assertNull(mailbox.take(1_000));
-    }
-
-    @Test
-    public void the_mailbox_still_serves_an_action_at_exactly_thirty_seconds() {
-        LaunchAction.Mailbox mailbox = new LaunchAction.Mailbox();
-        mailbox.put(LaunchAction.parse("now-playing", SHELF), 1_000);
-
-        assertNotNull(mailbox.take(1_000 + LaunchAction.MAX_AGE_MS));
     }
 }

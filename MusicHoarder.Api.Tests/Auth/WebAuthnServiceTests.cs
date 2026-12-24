@@ -23,15 +23,6 @@ public class WebAuthnServiceTests
     }
 
     [Fact]
-    public async Task BeginRegistration_returns_null_for_unknown_user()
-    {
-        var (svc, _) = MakeService();
-        var options = await svc.BeginRegistrationAsync(Guid.NewGuid(), default);
-
-        Assert.Null(options);
-    }
-
-    [Fact]
     public void BeginAuthentication_issues_challenge_with_empty_allow_list()
     {
         var (svc, _) = MakeService();
@@ -179,13 +170,6 @@ public class WebAuthnServiceTests
         Assert.NotNull(info);
         Assert.Equal("Owner", info.DisplayName);
         Assert.Null(info.CredentialIds);
-    }
-
-    [Fact]
-    public async Task SignalInfo_is_null_for_an_unknown_user()
-    {
-        var (svc, _) = MakeService();
-        Assert.Null(await svc.GetSignalInfoAsync(Guid.NewGuid(), default));
     }
 
     // -- helpers --

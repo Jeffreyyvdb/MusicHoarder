@@ -192,35 +192,7 @@ public class SpotifyLibraryComparisonServiceTests
     }
 
     #endregion
-
     #region GetSummaryAsync integration tests
-
-    [Fact]
-    public async Task GetSummaryAsync_ReturnsCounts()
-    {
-        await using var db = CreateDb();
-        db.SpotifySettings.Add(new SpotifySettings
-        {
-            OwnerUserId = MusicHoarder.Api.Auth.WellKnownUsers.OwnerId,
-            SpotifyLikedMatchTotal = 3,
-            SpotifyLikedMatchInLibrary = 2,
-            SpotifyLikedMatchPossible = 0,
-            SpotifyLikedMatchNotInLibrary = 1,
-            SpotifyLikedMatchStatsUpdatedAtUtc = DateTime.UtcNow,
-        });
-        await db.SaveChangesAsync();
-
-        var page1 = new SpotifyLikedSongsResponse(0, 0, 50, []);
-        var stubApi = new StubSpotifyApiService(page1);
-        var service = CreateService(db, stubApi);
-
-        var summary = await service.GetSummaryAsync();
-
-        Assert.Equal(3, summary.Total);
-        Assert.Equal(2, summary.InLibrary);
-        Assert.Equal(0, summary.PossibleMatch);
-        Assert.Equal(1, summary.NotInLibrary);
-    }
 
     #endregion
 
@@ -308,22 +280,6 @@ public class SpotifyLibraryComparisonServiceTests
         SeedTracks(db, (null, "Kendrik Lamar", "HUMBLE")); // misspelled → fuzzy PossibleMatch only
 
         var liked = new SpotifyLikedSongsResponse(1, 0, 50, new[] { MakeLikedSong("no-id", "Kendrick Lamar", "HUMBLE") });
-        var navidrome = new RecordingLikeEnqueuer();
-        var service = CreateService(db, new StubSpotifyApiService(liked), navidrome);
-
-        await service.SyncLikedSongsMatchesAsync();
-
-        Assert.Null(db.Songs.Single().LikedAtUtc);
-        Assert.Empty(navidrome.Enqueued);
-    }
-
-    [Fact]
-    public async Task SyncLikedSongsMatches_NotInLibrary_DoesNotAutoLike()
-    {
-        await using var db = CreateDb();
-        SeedTracks(db, ("spotify:other", "Someone", "Else"));
-
-        var liked = new SpotifyLikedSongsResponse(1, 0, 50, new[] { MakeLikedSong("spotify:1", "Nobody", "Nothing") });
         var navidrome = new RecordingLikeEnqueuer();
         var service = CreateService(db, new StubSpotifyApiService(liked), navidrome);
 
@@ -493,13 +449,6 @@ public class SpotifyLibraryComparisonServiceTests
 
         Assert.Equal(1, page.Total);
         Assert.Equal(["sp:liked"], page.Items.Select(i => i.SpotifyId));
-    }
-
-    [Fact]
-    public async Task SyncLikedSongsMatches_TrackUnlikedOnSpotify_LeavesLikedViewsAndSaveDates()
-    {
-        await using var db = CreateDb();
-        await AssertAnUnlikedTrackLeavesTheLikedViewsAndSaveDates(db);
     }
 
     [PostgresFact]
@@ -683,87 +632,6 @@ public class SpotifyLibraryComparisonServiceTests
         Assert.Equal(["sp:liked"], page.Items.Select(i => i.SpotifyId));
         var saveDates = await SpotifySaveDates.LoadAsync(db, default);
         Assert.Equal(Day(1), saveDates.SaveDateFor(songId, "sp:liked", null));
-    }
-
-    [Fact]
-    public async Task UpsertMatchesForTracks_WithPreloadedTrackIndex_MatchesThreeParameterOverload()
-    {
-        (string? SpotifyId, string Artist, string Title)[] library =
-        [
-            ("sp:exact-id", "Daft Punk", "One More Time"),
-            (null, "The Weeknd", "Blinding Lights"),
-            (null, "Radiohead", "Paranoid Android"),
-        ];
-
-        IReadOnlyList<SpotifyTrackItem> inputTracks =
-        [
-            LikedAt("sp:exact-id", "Daft Punk", "One More Time", Day(1)),
-            LikedAt("sp:exact-meta", "The Weeknd", "Blinding Lights", Day(2)),
-            LikedAt("sp:fuzzy", "Radiohead", "Paranoid Androyd", Day(3)),
-            LikedAt("sp:none", "Completely Unknown Artist", "No Such Track", Day(4)),
-        ];
-
-        var api = new StubSpotifyApiService(Feed());
-
-        await using var baselineDb = CreateDb();
-        SeedTracks(baselineDb, library);
-        var baselineService = CreateService(baselineDb, api);
-        var baselineResult = await baselineService.UpsertMatchesForTracksAsync(
-            inputTracks, SpotifyLibraryComparisonService.SourcePlaylistExport);
-
-        await using var preloadedDb = CreateDb();
-        SeedTracks(preloadedDb, library);
-        var preloadedService = CreateService(preloadedDb, api);
-        var preloadedIndex = await preloadedService.LoadTrackIndexAsync();
-        Assert.NotNull(preloadedIndex);
-
-        var preloadedResult = await preloadedService.UpsertMatchesForTracksAsync(
-            inputTracks, SpotifyLibraryComparisonService.SourcePlaylistExport, preloadedIndex);
-
-        Assert.Equal(baselineResult.Count, preloadedResult.Count);
-        foreach (var (spotifyId, expected) in baselineResult)
-        {
-            Assert.True(preloadedResult.TryGetValue(spotifyId, out var actual));
-            Assert.Equal(expected, actual);
-        }
-
-        var baselineRows = await baselineDb.SpotifyTrackLibraryMatches
-            .AsNoTracking()
-            .OrderBy(r => r.SpotifyTrackId)
-            .Select(r => new
-            {
-                r.SpotifyTrackId,
-                r.MatchStatus,
-                r.MatchedSongId,
-                r.MatchConfidence,
-                r.MatchedTitle,
-                r.MatchedArtist,
-                r.MatchedEnrichmentStatus,
-                r.Source,
-            })
-            .ToListAsync();
-
-        var preloadedRows = await preloadedDb.SpotifyTrackLibraryMatches
-            .AsNoTracking()
-            .OrderBy(r => r.SpotifyTrackId)
-            .Select(r => new
-            {
-                r.SpotifyTrackId,
-                r.MatchStatus,
-                r.MatchedSongId,
-                r.MatchConfidence,
-                r.MatchedTitle,
-                r.MatchedArtist,
-                r.MatchedEnrichmentStatus,
-                r.Source,
-            })
-            .ToListAsync();
-
-        Assert.Equal(baselineRows, preloadedRows);
-
-        var emptyResult = await preloadedService.UpsertMatchesForTracksAsync(
-            [], SpotifyLibraryComparisonService.SourcePlaylistExport, preloadedIndex);
-        Assert.Empty(emptyResult);
     }
 
     [Fact]

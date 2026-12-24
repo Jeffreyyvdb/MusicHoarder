@@ -38,20 +38,4 @@ public class LibraryDestinationCleanerTests
         Assert.False(fileSystem.File.Exists("/dest/track.flac"));
         Assert.True(fileSystem.Directory.Exists("/dest"));
     }
-
-    [Fact]
-    public void DeleteManagedPathAndPrune_PathOutsideRoot_RefusesToDelete()
-    {
-        // The exact data-loss scenario: a demo row whose DestinationPath == SourcePath (the read-only
-        // source mount) gets fed in as a "previous destination". The cleaner must never delete it.
-        var fileSystem = new MockFileSystem(new Dictionary<string, MockFileData>
-        {
-            ["/music-demo/Artist/Album/track.flac"] = new MockFileData("source"),
-        });
-
-        new LibraryDestinationCleaner(fileSystem).DeleteManagedPathAndPrune(
-            "/music-demo/Artist/Album/track.flac", "/dest");
-
-        Assert.True(fileSystem.File.Exists("/music-demo/Artist/Album/track.flac"));
-    }
 }

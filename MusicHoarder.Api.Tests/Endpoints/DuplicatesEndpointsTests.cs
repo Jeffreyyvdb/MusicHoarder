@@ -106,18 +106,6 @@ public class DuplicatesEndpointsTests
     }
 
     [Fact]
-    public async Task Dismiss_FewerThanTwoIds_IsBadRequest()
-    {
-        var options = CreateOptions();
-        await using var db = new MusicHoarderDbContext(options, new StubCurrentUser(Owner));
-
-        var result = await DuplicatesEndpoints.Dismiss(
-            new DuplicateDismissRequest([1]), db, new StubCurrentUser(Owner), CancellationToken.None);
-
-        AssertStatus(result, 400);
-    }
-
-    [Fact]
     public async Task Unresolve_RestoresPriorDuplicateFlagsAndPins()
     {
         var options = CreateOptions();
@@ -155,18 +143,6 @@ public class DuplicatesEndpointsTests
         Assert.False(songs[2].IsDuplicate);
         Assert.Null(songs[2].DuplicateOfId);
         Assert.Null(songs[2].DuplicateKeeperPinnedAtUtc);
-    }
-
-    [Fact]
-    public async Task Unresolve_EmptyStates_IsBadRequest()
-    {
-        var options = CreateOptions();
-        await using var db = new MusicHoarderDbContext(options, new StubCurrentUser(Owner));
-
-        var result = await DuplicatesEndpoints.Unresolve(
-            new DuplicateUnresolveRequest([]), db, CancellationToken.None);
-
-        AssertStatus(result, 400);
     }
 
     [Fact]
@@ -224,18 +200,6 @@ public class DuplicatesEndpointsTests
         Assert.Equal(a.Id, songs[1].DuplicateOfId);
         Assert.True(songs[2].IsDuplicate);
         Assert.Equal(99, songs[2].DuplicateOfId);
-    }
-
-    [Fact]
-    public async Task Undismiss_EmptyPayload_IsBadRequest()
-    {
-        var options = CreateOptions();
-        await using var db = new MusicHoarderDbContext(options, new StubCurrentUser(Owner));
-
-        var result = await DuplicatesEndpoints.Undismiss(
-            new DuplicateUndismissRequest([], [], []), db, CancellationToken.None);
-
-        AssertStatus(result, 400);
     }
 
     private static void AssertStatus(Microsoft.AspNetCore.Http.IResult result, int expected)

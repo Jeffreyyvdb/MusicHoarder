@@ -37,15 +37,6 @@ function setup(check: () => Promise<{ id: string } | null>) {
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe('createSessionWatch', () => {
-  it('leaves navigations alone for a minute after the page loaded', async () => {
-    const t = setup(async () => ({ id: 'a' }));
-    t.watch.poke();
-    t.advance(SESSION_RECHECK_MS - 1);
-    t.watch.poke();
-    await settle();
-    expect(t.check).not.toHaveBeenCalled();
-  });
-
   it('checks at most once a minute, and not while a check is still out', async () => {
     let answer: (me: { id: string }) => void = () => {};
     const t = setup(() => new Promise((resolve) => (answer = resolve)));

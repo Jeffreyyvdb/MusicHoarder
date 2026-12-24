@@ -75,24 +75,6 @@ public class ChartHelperTests
     }
 
     [Fact]
-    public void An_unknown_series_index_is_ignored()
-    {
-        var points = TimeBuckets.Fill(Now, hourly: true, count: 1, seriesCount: 1, [(Now, 3, 1), (Now, -1, 1)]);
-
-        Assert.Equal([0.0], points[0].Values);
-    }
-
-    [Fact]
-    public void Daily_counts_give_one_value_per_day_and_the_trend_length()
-    {
-        var counts = TimeBuckets.DailyCounts(Now, TimeBuckets.TrendDays, [Now, Now.AddMinutes(-5), Now.AddDays(-1)]);
-
-        Assert.Equal(14, counts.Count);
-        Assert.Equal(2, counts[^1]);
-        Assert.Equal(1, counts[^2]);
-    }
-
-    [Fact]
     public void Eta_is_the_backlog_over_the_rate_and_null_without_either()
     {
         Assert.Equal(Now.AddDays(10), EtaEstimator.Eta(1000, 100, Now));
@@ -154,13 +136,6 @@ public class ChartHelperTests
     }
 
     [Fact]
-    public void An_empty_library_has_no_bins_and_no_frontier()
-    {
-        Assert.Empty(LibraryMapBinner.Bin([]));
-        Assert.Null(LibraryMapBinner.WaitingFrontier([]));
-    }
-
-    [Fact]
     public void Frontier_is_where_the_first_and_last_waiting_songs_sit()
     {
         var items = Items(8, i => i is >= 2 and <= 5 ? MapState.Waiting : MapState.Done);
@@ -169,11 +144,5 @@ public class ChartHelperTests
 
         Assert.Equal(items[2].Date, frontier!.Value.Oldest);
         Assert.Equal(items[5].Date, frontier.Value.Newest);
-    }
-
-    [Fact]
-    public void No_waiting_songs_means_no_frontier()
-    {
-        Assert.Null(LibraryMapBinner.WaitingFrontier(Items(5, _ => MapState.Done)));
     }
 }

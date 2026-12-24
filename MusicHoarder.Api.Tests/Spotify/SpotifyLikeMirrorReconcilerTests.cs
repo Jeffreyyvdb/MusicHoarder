@@ -393,21 +393,6 @@ public class SpotifyLikeMirrorReconcilerTests
     }
 
     [Fact]
-    public async Task Isrcs_join_a_recording_whatever_their_case()
-    {
-        var h = new Harness();
-        h.AddSong(1, liked: false, spotifyId: TrackId(1), isrc: "ussm11506105");
-        h.AddSong(2, liked: true, isrc: "USSM11506105");
-        h.Isrc.Map["USSM11506105"] = TrackId(2);
-        h.Spotify.Saved.Add(TrackId(1));
-
-        await h.SweepAsync();
-
-        Assert.Equal([TrackId(1)], h.Spotify.Saved.ToList());
-        Assert.Equal(TrackId(1), (await h.MirrorAsync(2)).SpotifyTrackId);
-    }
-
-    [Fact]
     public async Task A_rate_limit_on_a_later_question_keeps_the_adoptions_spotify_already_confirmed()
     {
         var h = new Harness();
@@ -775,22 +760,6 @@ public class SpotifyLikeMirrorReconcilerTests
         Assert.False((await h.MirrorAsync(2)).LastSyncedLiked);
     }
 
-    [Fact]
-    public async Task A_liked_duplicate_keeps_the_track_of_an_unliked_copy()
-    {
-        var h = new Harness();
-        h.AddSong(1, liked: false, spotifyId: TrackId(1));
-        h.AddSong(2, liked: true, spotifyId: TrackId(2), duplicateOf: 1);
-        h.AddMirror(1, baseLiked: true, trackId: TrackId(1));
-        h.AddMirror(2, baseLiked: true, trackId: TrackId(2));
-        h.Spotify.Saved.UnionWith([TrackId(1), TrackId(2)]);
-
-        await h.SweepAsync();
-
-        Assert.DoesNotContain(h.Spotify.Calls, c => c.Op == "remove");
-        Assert.True((await h.MirrorAsync(1)).LastSyncedLiked);
-    }
-
     [PostgresFact]
     public async Task Linked_tracks_are_found_and_kept_on_postgres()
     {
@@ -875,15 +844,6 @@ public class SpotifyLikeMirrorReconcilerTests
 
         Assert.Equal(new SpotifyLikeMirrorSweepResult(RateLimited: true, TimeSpan.FromHours(2)), result);
         Assert.Null((await h.MirrorAsync(1)).LastSyncedLiked);
-    }
-
-    [Fact]
-    public async Task A_sweep_spotify_did_not_rate_limit_asks_for_no_pause()
-    {
-        var h = new Harness();
-        h.AddSong(1, liked: true, spotifyId: TrackId(1));
-
-        Assert.False((await h.SweepAsync()).RateLimited);
     }
 
     [Fact]

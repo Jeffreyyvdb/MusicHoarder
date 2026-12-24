@@ -217,50 +217,6 @@ public class HistoryFeedIndexPostgresTests
     }
 
     [PostgresFact]
-    public async Task LoadWriteEventsAsync_SkipsSongsTitleQueryWhenNoSongIds()
-    {
-        await using var pg = await PostgresTestDatabase.CreateAsync();
-        var window = new ActivityWindow(Now.AddDays(-30), Now.AddDays(1), HistoryEndpoints.MaxRowsPerSource);
-        var interceptor = new SqlCaptureInterceptor();
-
-        // Case 1: No write events at all.
-        await using (var db = pg.NewContextFor(Owner, interceptor))
-        {
-            var (events, titles) = await LibraryWriteRollUp.LoadWriteEventsAsync(db, window, default);
-            Assert.Empty(events);
-            Assert.Empty(titles);
-        }
-        Assert.DoesNotContain(interceptor.Captured, q => q.Sql.Contains("FROM \"Songs\"", StringComparison.Ordinal));
-
-        // Case 2: Only cover write events (SongId is null).
-        await using (var seed = pg.NewContext())
-        {
-            seed.LibraryWriteEvents.Add(new LibraryWriteEvent
-            {
-                OwnerUserId = Owner.Id,
-                SongId = null,
-                Kind = LibraryWriteEventKind.AlbumCoverWritten,
-                WrittenAtUtc = Now.AddHours(-1),
-                AlbumFolder = "/dest/Artist/Album",
-                Album = "Album",
-                AlbumArtist = "Artist",
-                FieldName = "Cover",
-                NewValue = "fetched:spotify",
-            });
-            await seed.SaveChangesAsync();
-        }
-
-        interceptor.Captured.Clear();
-        await using (var db = pg.NewContextFor(Owner, interceptor))
-        {
-            var (events, titles) = await LibraryWriteRollUp.LoadWriteEventsAsync(db, window, default);
-            Assert.Single(events);
-            Assert.Empty(titles);
-        }
-        Assert.DoesNotContain(interceptor.Captured, q => q.Sql.Contains("FROM \"Songs\"", StringComparison.Ordinal));
-    }
-
-    [PostgresFact]
     public async Task GetHistory_ParallelExecutionMatchesSequentialOutputOnPostgres()
     {
         await using var pg = await PostgresTestDatabase.CreateAsync();

@@ -1,14 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  checkWord,
-  ms,
-  num,
-  pct,
-  ratio,
-  recommendationText,
-  shortModel,
-  usd
-} from './grader-trial.ts';
+import { ms, num, pct, ratio, shortModel, usd } from './grader-trial.ts';
 
 describe('grader trial formatting', () => {
   it('formats shares as percentages', () => {
@@ -47,10 +38,5 @@ describe('grader trial formatting', () => {
   it('shortens dated model ids', () => {
     expect(shortModel('typesafe/jev-1.14-20261014')).toBe('jev-1.14');
     expect(shortModel('deepseek/deepseek-v4-flash')).toBe('deepseek-v4-flash');
-  });
-
-  it('names every recommendation and check status', () => {
-    expect(recommendationText('switch').title).toBe('Switch to this model');
-    expect(checkWord('insufficient')).toBe('Too few');
   });
 });

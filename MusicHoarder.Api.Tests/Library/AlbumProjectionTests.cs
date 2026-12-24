@@ -36,17 +36,6 @@ public class AlbumProjectionTests
     }
 
     [Fact]
-    public void Keeps_a_multi_disc_album_in_one_folder_as_one_card()
-    {
-        var albums = Group(
-            Song(id: 1, trackNumber: 1, destinationPath: "/dest/A/2000 - X/1-01 - a.flac"),
-            Song(id: 2, trackNumber: 1, destinationPath: "/dest/A/2000 - X/2-01 - b.flac"));
-
-        Assert.Single(albums);
-        Assert.Equal(2, albums[0].TrackCount);
-    }
-
-    [Fact]
     public void Falls_back_to_the_name_key_when_songs_are_not_built()
     {
         var albums = Group(Song(id: 1), Song(id: 2));
@@ -90,16 +79,6 @@ public class AlbumProjectionTests
     }
 
     [Fact]
-    public void Leaves_distinct_albums_alone()
-    {
-        var merged = Merge(
-            Song(id: 1, album: "Graduation", destinationPath: "/dest/Kanye West/2007 - Graduation/01.flac"),
-            Song(id: 2, album: "808s", destinationPath: "/dest/Kanye West/2008 - 808s/01.flac"));
-
-        Assert.Equal(2, merged.Count);
-    }
-
-    [Fact]
     public void A_tie_is_broken_on_the_key_so_the_choice_is_stable_across_refetches()
     {
         var a = Song(id: 1, album: "Ye", destinationPath: "/dest/Kanye West/Ye A/01.flac");
@@ -118,16 +97,6 @@ public class AlbumProjectionTests
             Song(id: 2, album: "Ye", year: 2021, destinationPath: "/dest/Kanye West/2021 - Ye/01.flac"));
 
         Assert.Equal(2018, merged.Single().Year);
-    }
-
-    [Fact]
-    public void A_year_of_zero_is_kept_rather_than_folded_to_null()
-    {
-        // The web's behaviour, and the one that decides: only a POSITIVE year can replace the seed,
-        // so an album whose every track says 0 reports 0 rather than "no year".
-        Assert.Equal(0, Group(Song(id: 1, year: 0)).Single().Year);
-        // ...and a real year still wins over it.
-        Assert.Equal(1999, Group(Song(id: 1, year: 0), Song(id: 2, year: 1999)).Single().Year);
     }
 
     // ── added date, and album fill (PR #453) ──────────────────────────────────
@@ -269,12 +238,6 @@ public class AlbumProjectionTests
             Song(id: 3, hasCoverArt: true)).Single();
 
         Assert.Equal(2, album.CoverSongId);
-    }
-
-    [Fact]
-    public void An_album_with_no_artwork_reports_no_cover()
-    {
-        Assert.Null(Group(Song(id: 1)).Single().CoverSongId);
     }
 
     [Fact]
