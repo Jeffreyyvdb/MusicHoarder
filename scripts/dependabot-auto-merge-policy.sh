@@ -12,8 +12,10 @@
 #     Excluded entries (`github-actions`, `pip` in `/invariants`, `bun` in `/mobile`, `gradle`
 #     in `/mobile/android` and `/mobile/plugin/android`) are out of scope.
 #   - Draft pull requests are never eligible.
-#   - Only `version-update:semver-patch` and `version-update:semver-minor` are allowed.
-#     Major updates (`version-update:semver-major`) and unknown/empty update types are blocked.
+#   - Only `version-update:semver-patch`, `version-update:semver-minor`, and verified Docker
+#     digest-only updates (empty `update-type` for `docker` where versions are differing 7-char or
+#     64-char hex digests) are allowed. Major updates (`version-update:semver-major`) and
+#     unknown/unverified update types are blocked.
 #   - Pre-1.0 (`0.x`) minor bumps (e.g. `0.85.0` -> `0.86.0`) are treated as potentially breaking
 #     per SemVer 2.0.0 and blocked, both for single-package updates (`previous-version`/`new-version`)
 #     and for grouped PRs (by inspecting the versions listed in the PR body). A grouped PR whose body
@@ -51,7 +53,7 @@ while [ "$#" -gt 0 ]; do
       shift 2
       ;;
     -h|--help)
-      sed -n '2,33p' "$0"
+      sed -n '2,35p' "$0"
       exit 0
       ;;
     *)
@@ -100,6 +102,25 @@ parse_major_minor() {
     return 0
   fi
   return 1
+}
+
+# Normalizes a candidate hex digest by trimming whitespace, stripping optional backticks
+# and an optional `sha256:` prefix, and lowercasing.
+normalize_hex_digest() {
+  local clean
+  clean="$(trim "$1")"
+  clean="${clean#\`}"
+  clean="${clean%\`}"
+  clean="${clean#sha256:}"
+  printf '%s' "${clean,,}"
+}
+
+# Returns 0 if the input is a 7-character or 64-character hexadecimal digest (with optional
+# surrounding whitespace, backticks, or `sha256:` prefix); returns 1 otherwise.
+is_hex_digest() {
+  local clean
+  clean="$(normalize_hex_digest "$1")"
+  [[ "$clean" =~ ^([0-9a-f]{7}|[0-9a-f]{64})$ ]]
 }
 
 # Checks whether transitioning from old_ver to new_ver is a major bump or a pre-1.0 (0.x) minor bump.
@@ -156,6 +177,8 @@ list_body_updates() {
       if [[ "$pkg_name" =~ ^\[([^]]+)\]\(.*\)$ ]]; then
         pkg_name="${BASH_REMATCH[1]}"
       fi
+      pkg_name="${pkg_name#\`}"
+      pkg_name="${pkg_name%\`}"
     elif [[ "$line" =~ $prose_re ]]; then
       pkg_name="${BASH_REMATCH[3]}${BASH_REMATCH[4]}"
       from="${BASH_REMATCH[5]}"
@@ -210,6 +233,8 @@ if printf '%s\n' "$pr_body" | grep -Eq '^[[:space:]]*BREAKING[ -]CHANGE:[[:space
   exit 0
 fi
 
+effective_update_type="$update_type"
+
 case "$update_type" in
   version-update:semver-major)
     emit_result "false" "breaking" "Major version update (${update_type}) is blocked from auto-merge and requires manual review."
@@ -217,8 +242,23 @@ case "$update_type" in
     ;;
   version-update:semver-minor|version-update:semver-patch)
     ;;
+  "")
+    if [ "$ecosystem" != "docker" ]; then
+      emit_result "false" "breaking" "Unsupported or unknown Dependabot update-type '<empty>'; manual review is required."
+      exit 0
+    fi
+    if [ -z "$dependency_group" ]; then
+      if ! is_hex_digest "$previous_version" \
+        || ! is_hex_digest "$new_version" \
+        || [ "$(normalize_hex_digest "$previous_version")" = "$(normalize_hex_digest "$new_version")" ]; then
+        emit_result "false" "breaking" "Unsupported or unknown Dependabot update-type '<empty>' for docker (expected differing hex digests, got '${previous_version:-<empty>}' -> '${new_version:-<empty>}'); manual review is required."
+        exit 0
+      fi
+    fi
+    effective_update_type="digest-update"
+    ;;
   *)
-    emit_result "false" "breaking" "Unsupported or unknown Dependabot update-type '${update_type:-<empty>}'; manual review is required."
+    emit_result "false" "breaking" "Unsupported or unknown Dependabot update-type '${update_type}'; manual review is required."
     exit 0
     ;;
 esac
@@ -253,6 +293,11 @@ while IFS=$'\t' read -r pkg_name from to; do
   fi
   if parse_major_minor "$from" >/dev/null && parse_major_minor "$to" >/dev/null; then
     verified_updates["$pkg_name"]=1
+  elif [ "$ecosystem" = "docker" ] \
+    && is_hex_digest "$from" \
+    && is_hex_digest "$to" \
+    && [ "$(normalize_hex_digest "$from")" != "$(normalize_hex_digest "$to")" ]; then
+    verified_updates["$pkg_name"]=1
   fi
 done <<< "$(list_body_updates "$pr_body")"
 
@@ -273,4 +318,4 @@ if [ -n "$dependency_group" ]; then
   done
 fi
 
-emit_result "true" "eligible" "Eligible ${ecosystem} update in ${directory} (${update_type}) targeting main."
+emit_result "true" "eligible" "Eligible ${ecosystem} update in ${directory} (${effective_update_type}) targeting main."
