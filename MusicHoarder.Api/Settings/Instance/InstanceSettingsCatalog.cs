@@ -36,7 +36,7 @@ public static class InstanceSettingsCatalog
             "google/gemini-2.5-flash-lite"),
         Def<LyricsTranscriptionOptions>(LyricsTranscriptionOptions.SectionName, o => o.GeminiApiKey, Secret, SettingGroup.Lyrics, "LYRICS_GEMINI_API_KEY"),
         Def<LyricsTranslationOptions>(LyricsTranslationOptions.SectionName, o => o.Model, Text, SettingGroup.Lyrics, "LYRICS_TRANSLATION_MODEL",
-            "google/gemini-2.5-flash"),
+            "google/gemini-3.8-flash", "google/gemini-2.5-flash"),
 
         Def<NavidromeOptions>(NavidromeOptions.SectionName, o => o.BaseUrl, Url, SettingGroup.Navidrome, "NAVIDROME_URL"),
         Def<NavidromeOptions>(NavidromeOptions.SectionName, o => o.Username, Text, SettingGroup.Navidrome, "NAVIDROME_USERNAME"),

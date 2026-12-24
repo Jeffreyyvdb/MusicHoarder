@@ -137,8 +137,8 @@ var lyricsGeminiApiKey = builder.AddParameter("lyrics-gemini-api-key", builder.C
     .AsOptional();
 // On-demand lyrics pronunciation (romanization) + English translation. Called over the QualityGrading
 // OpenRouter creds with reasoning off — needs strong multilingual coverage, so a Flash-class model.
-var lyricsTranslationModel = builder.AddParameter("lyrics-translation-model", builder.Configuration["Parameters:lyrics-translation-model"] ?? "google/gemini-2.5-flash")
-    .WithDescription("LLM that generates lyric pronunciation guides + English translations over the QualityGrading OpenRouter creds (provider namespace, e.g. google/gemini-2.5-flash).");
+var lyricsTranslationModel = builder.AddParameter("lyrics-translation-model", builder.Configuration["Parameters:lyrics-translation-model"] ?? "google/gemini-3.8-flash")
+    .WithDescription("LLM that generates lyric pronunciation guides + English translations over the QualityGrading OpenRouter creds (provider namespace, e.g. google/gemini-3.8-flash).");
 
 // Soulseek via a user-operated slskd instance (never provisioned here — the user runs slskd
 // themselves; MusicHoarder only needs to reach its REST API and read its completed-downloads dir).

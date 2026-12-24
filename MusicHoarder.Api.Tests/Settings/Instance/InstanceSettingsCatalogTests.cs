@@ -10,16 +10,16 @@ namespace MusicHoarder.Api.Tests.Settings.Instance;
 /// </summary>
 public partial class InstanceSettingsCatalogTests
 {
-    /// <summary>What the compose files of the releases before this one inject when the operator set nothing.</summary>
-    private static readonly Dictionary<string, string> ComposeInjectedUntilThisRelease = new()
+    /// <summary>What the compose files inject when the operator set nothing: the current value, then those of earlier releases.</summary>
+    private static readonly Dictionary<string, string[]> ComposeInjected = new()
     {
-        ["Resend:FromAddress"] = "noreply@musichoarder.local",
-        ["QualityGrading:BaseUrl"] = "https://openrouter.ai/api/v1",
-        ["QualityGrading:Model"] = "deepseek/deepseek-v4-flash",
-        ["LyricsTranscription:BaseUrl"] = "https://api.groq.com/openai/v1",
-        ["LyricsTranscription:Model"] = "whisper-large-v3",
-        ["LyricsTranscription:LlmModel"] = "google/gemini-2.5-flash-lite",
-        ["LyricsTranslation:Model"] = "google/gemini-2.5-flash",
+        ["Resend:FromAddress"] = ["noreply@musichoarder.local"],
+        ["QualityGrading:BaseUrl"] = ["https://openrouter.ai/api/v1"],
+        ["QualityGrading:Model"] = ["deepseek/deepseek-v4-flash"],
+        ["LyricsTranscription:BaseUrl"] = ["https://api.groq.com/openai/v1"],
+        ["LyricsTranscription:Model"] = ["whisper-large-v3"],
+        ["LyricsTranscription:LlmModel"] = ["google/gemini-2.5-flash-lite"],
+        ["LyricsTranslation:Model"] = ["google/gemini-3.8-flash", "google/gemini-2.5-flash"],
     };
 
     [Fact]
@@ -50,10 +50,10 @@ public partial class InstanceSettingsCatalogTests
         var withBaked = InstanceSettingsCatalog.All.Where(d => d.ComposeBakedValues.Count > 0).ToList();
 
         Assert.Equal(
-            ComposeInjectedUntilThisRelease.Keys.Order(),
+            ComposeInjected.Keys.Order(),
             withBaked.Select(d => d.Key).Order());
         foreach (var def in withBaked)
-            Assert.Equal([ComposeInjectedUntilThisRelease[def.Key]], def.ComposeBakedValues);
+            Assert.Equal(ComposeInjected[def.Key], def.ComposeBakedValues);
 
         // Bare API installs (no Compose env) must keep the pre-PR defaults so an install with only
         // LyricsTranscription__ApiKey keeps calling OpenAI with whisper-1.
@@ -123,8 +123,8 @@ public partial class InstanceSettingsCatalogTests
 
                 var baked = match.Groups["default"].Value;
                 if (baked.Length > 0)
-                    Assert.True(def.ComposeBakedValues.Contains(baked),
-                        $"{relative}: {def.Key} has a compose default the app does not know, so it would read as a pin.");
+                    Assert.True(def.ComposeBakedValues is [var current, ..] && current == baked,
+                        $"{relative}: {def.Key} has a compose default that is not the app's current baked value, so it would read as a pin or resolve to another value.");
             }
         }
     }

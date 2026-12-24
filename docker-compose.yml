@@ -54,7 +54,7 @@ services:
       LyricsTranscription__Model: "${LYRICS_TRANSCRIPTION_MODEL:-whisper-large-v3}"
       LyricsTranscription__LlmModel: "${LYRICS_TRANSCRIPTION_LLM_MODEL:-google/gemini-2.5-flash-lite}"
       LyricsTranscription__GeminiApiKey: "${LYRICS_GEMINI_API_KEY}"
-      LyricsTranslation__Model: "${LYRICS_TRANSLATION_MODEL:-google/gemini-2.5-flash}"
+      LyricsTranslation__Model: "${LYRICS_TRANSLATION_MODEL:-google/gemini-3.8-flash}"
       Slskd__BaseUrl: "${SLSKD_URL:-}"
       Slskd__ApiKey: "${SLSKD_API_KEY:-}"
       Slskd__DownloadsDirectory: "${SLSKD_DOWNLOADS_DIR:-/data/slskd-downloads}"
