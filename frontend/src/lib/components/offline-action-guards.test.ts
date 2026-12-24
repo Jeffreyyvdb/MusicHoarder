@@ -455,13 +455,13 @@ describe('TrackPanel offline guard', () => {
 });
 
 describe('PlaylistsV2 offline guard', () => {
-  it('disables Import M3U and New playlist in both toolbar and empty state offline with Requires connection hints', () => {
+  it('disables Import list and New playlist in both toolbar and empty state offline with Requires connection hints', () => {
     mockPlaylistsState.playlists = [];
     offlineStore.disconnect(true);
 
     const offlineBody = render(PlaylistsV2).body;
     expect(offlineBody).toMatch(
-      /<button\b[^>]*aria-label="Import M3U — Requires connection"[^>]*title="Requires connection"[^>]*disabled|<button\b[^>]*disabled[^>]*aria-label="Import M3U — Requires connection"[^>]*title="Requires connection"/
+      /<button\b[^>]*aria-label="Import list — Requires connection"[^>]*title="Requires connection"[^>]*disabled|<button\b[^>]*disabled[^>]*aria-label="Import list — Requires connection"[^>]*title="Requires connection"/
     );
     expect(offlineBody).toMatch(
       /<button\b[^>]*aria-label="New playlist — Requires connection"[^>]*title="Requires connection"[^>]*disabled|<button\b[^>]*disabled[^>]*aria-label="New playlist — Requires connection"[^>]*title="Requires connection"/
@@ -471,7 +471,7 @@ describe('PlaylistsV2 offline guard', () => {
 
     offlineStore.disconnect(false);
     const onlineBody = render(PlaylistsV2).body;
-    expect(onlineBody).toContain('aria-label="Import M3U"');
+    expect(onlineBody).toContain('aria-label="Import list"');
     expect(onlineBody).toContain('aria-label="New playlist"');
     expect(onlineBody).not.toContain('Requires connection');
   });

@@ -976,6 +976,18 @@ public class WishlistServiceTests
         Assert.Empty(await db.WishlistItems.IgnoreQueryFilters().ToListAsync());
     }
 
+    [Fact]
+    public async Task AddSource_ImportedList_IsRefused_BecauseOnlyAnUploadMakesOne()
+    {
+        await using var db = CreateDbContext();
+        var service = CreateService(db, new FakeSpotifyApi());
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.CreateOrUpdateSourceAsync(Owner, WishlistSourceType.ImportedList, null, autoSync: false, default));
+
+        Assert.Empty(await db.WishlistSources.IgnoreQueryFilters().ToListAsync());
+    }
+
     [Theory]
     [InlineData("../x")]
     [InlineData("0aaaaaaaaaaaaaaaaaaaa")]

@@ -131,6 +131,27 @@ public class WishlistSyncBackgroundServiceTests
     }
 
     [Fact]
+    public async Task SyncOnce_NeverTouchesAnImportedList_EvenWithAutoSyncSetOnIt()
+    {
+        var (svc, db) = BuildService(new JobManager(), enableDownloads: false, autoDownload: false, liked: [],
+            seedExtra: ctx => ctx.WishlistSources.Add(new WishlistSource
+            {
+                OwnerUserId = Owner,
+                SourceType = WishlistSourceType.ImportedList,
+                ImportKey = "key",
+                Name = "Road Trip",
+                AutoSync = true,
+                CreatedAtUtc = DateTime.UtcNow,
+            }));
+
+        await svc.SyncOnceAsync(full: true, CancellationToken.None);
+
+        var imported = await db.WishlistSources.IgnoreQueryFilters()
+            .SingleAsync(s => s.SourceType == WishlistSourceType.ImportedList);
+        Assert.Null(imported.LastSyncedAtUtc);
+    }
+
+    [Fact]
     public async Task SyncOnce_SpotifyDisconnected_StillSyncsYouTubeAutoSyncSource()
     {
         // A YouTube playlist is read from its public page, so it keeps syncing without Spotify.

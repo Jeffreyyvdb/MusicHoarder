@@ -44,7 +44,8 @@
     Search,
     SlidersHorizontal,
     TriangleAlert,
-    X
+    X,
+    FileUp
   } from '@lucide/svelte';
   import { page } from '$app/state';
   import { canRequestMusic, isAdmin } from '#lib/auth/capabilities.ts';
@@ -76,6 +77,7 @@
     type ProgressSnapshot
   } from '#lib/api-client.ts';
   import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
+  import { importListDialog } from '#lib/stores/import-list-dialog.svelte.ts';
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { wishlistFilterAnnouncement, wishlistLoadMoreAnnouncement } from '#lib/announcements.ts';
@@ -1052,6 +1054,11 @@
 {/snippet}
 
 {#snippet moreItems(DropdownMenu: DropdownMenuModule)}
+  {#if canRequest}
+    <DropdownMenu.Item onSelect={() => importListDialog.open()}>
+      <FileUp /> Import a list…
+    </DropdownMenu.Item>
+  {/if}
   {#if compact}
     <DropdownMenu.Item disabled={retryingFailed || downloadingNow} onSelect={onRetryAllFailed}>
       <RotateCw /> Retry failed
@@ -1077,7 +1084,7 @@
       {meta}
       metaFrom="lg"
       actions={downloadAction}
-      more={compact || showCheckAlbums ? moreItems : undefined}
+      more={canRequest || compact || showCheckAlbums ? moreItems : undefined}
     >
       {#snippet filterRow()}
         {#each FILTERS as f (f)}
@@ -1248,6 +1255,9 @@
                   onclick: () => addLinkDialog.open()
                 }
               : undefined}
+            secondaryActions={canRequest
+              ? [{ label: 'Import a list', icon: FileUp, onclick: () => importListDialog.open() }]
+              : []}
           />
         {/if}
       </div>
@@ -1487,9 +1497,11 @@
     <GroupedList.Row
       class={rowClass}
       label={source.name}
-      sublabel="{playlistProviderLabel(source.provider)}{source.sourceType === 'LikedSongs'
-        ? ''
-        : ' playlist'} · {formatCount(source.itemCount, 'track')}"
+      sublabel="{source.provider === 'import'
+        ? 'Imported list'
+        : `${playlistProviderLabel(source.provider)}${
+            source.sourceType === 'LikedSongs' ? '' : ' playlist'
+          }`} · {formatCount(source.itemCount, 'track')}"
     >
       {#if source.lastSyncedAtUtc}
         <span class="text-footnote text-muted-foreground md:text-xs">
@@ -1519,14 +1531,16 @@
       {/snippet}
       {#snippet trailing()}
         <span class="flex items-center gap-1">
-          <Switch
-            bind:checked={
-              () => autoSyncPending[source.id] ?? source.autoSync,
-              (on) => void onToggleAutoSync(source, on)
-            }
-            disabled={busy}
-            aria-label="Auto-sync {source.name}"
-          />
+          {#if source.sourceType !== 'ImportedList'}
+            <Switch
+              bind:checked={
+                () => autoSyncPending[source.id] ?? source.autoSync,
+                (on) => void onToggleAutoSync(source, on)
+              }
+              disabled={busy}
+              aria-label="Auto-sync {source.name}"
+            />
+          {/if}
           <Button
             variant="ghost"
             size="icon"

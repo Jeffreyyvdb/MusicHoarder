@@ -1,9 +1,12 @@
 using System.Text;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Endpoints;
+using MusicHoarder.Api.Jobs;
 using MusicHoarder.Api.Library;
+using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Playlists;
 using MusicHoarder.Api.Spotify;
@@ -567,7 +570,7 @@ public class PlaylistsEndpointsTests
         var req = MultipartRequest("Late Night Drive.m3u8", Encoding.UTF8.GetBytes(m3u));
 
         var preview = Value<PlaylistImportPreviewResponse>(await PlaylistsEndpoints.PreviewImport(
-            req, db, Scope(Admin), new M3uPlaylistParser(), new M3uTrackMatcher(), default));
+            req, new M3uPlaylistParser(), Importer(db, Admin), Accessor(Admin), Hosted, default));
 
         Assert.Equal("Late Night Drive", preview.SuggestedName);
         Assert.Equal("Late Night Drive.m3u8", preview.FileName);
@@ -590,7 +593,7 @@ public class PlaylistsEndpointsTests
         var req = MultipartRequest(fileName, Encoding.UTF8.GetBytes(content));
 
         var result = await PlaylistsEndpoints.PreviewImport(
-            req, db, Scope(Admin), new M3uPlaylistParser(), new M3uTrackMatcher(), default);
+            req, new M3uPlaylistParser(), Importer(db, Admin), Accessor(Admin), Hosted, default);
 
         Assert.Equal(StatusCodes.Status400BadRequest, StatusOf(result));
     }
@@ -603,14 +606,14 @@ public class PlaylistsEndpointsTests
 
         var binaryReq = MultipartRequest("bad.m3u8", [0x89, 0x50, 0x4E, 0x47, 0x00, 0x01]);
         var binaryResult = await PlaylistsEndpoints.PreviewImport(
-            binaryReq, db, Scope(Admin), new M3uPlaylistParser(), new M3uTrackMatcher(), default);
+            binaryReq, new M3uPlaylistParser(), Importer(db, Admin), Accessor(Admin), Hosted, default);
         Assert.Equal(StatusCodes.Status400BadRequest, StatusOf(binaryResult));
 
         var oversized = new byte[M3uPlaylistParser.MaxFileSizeBytes + 1];
         Array.Fill(oversized, (byte)'a');
         var oversizedReq = MultipartRequest("huge.m3u8", oversized);
         var oversizedResult = await PlaylistsEndpoints.PreviewImport(
-            oversizedReq, db, Scope(Admin), new M3uPlaylistParser(), new M3uTrackMatcher(), default);
+            oversizedReq, new M3uPlaylistParser(), Importer(db, Admin), Accessor(Admin), Hosted, default);
         Assert.Equal(StatusCodes.Status400BadRequest, StatusOf(oversizedResult));
     }
 
@@ -626,12 +629,11 @@ public class PlaylistsEndpointsTests
         await using var db = Context(options, Admin);
         var exportQueue = new LibraryPlaylistExportQueue();
 
-        var result = await PlaylistsEndpoints.ImportPlaylist(
-            new ImportPlaylistRequest("Late Night Drive", [3, 1, 3, 2, 999]),
-            db, Accessor(Admin), Scope(Admin), Owner, exportQueue, default);
+        var result = await ImportM3u(db, Admin, "Late Night Drive", exportQueue,
+            "HOME - Resonance", "M83 - Midnight City", "HOME - Resonance", "Kavinsky - Nightcall", "Nobody - Nothing");
 
-        Assert.Equal(StatusCodes.Status201Created, StatusOf(result));
-        var dto = Value<PlaylistDto>(result);
+        var imported = Value<PlaylistImportResponse>(result);
+        var dto = Value<PlaylistDto>(await PlaylistsEndpoints.GetPlaylist(Assert.Single(imported.PlaylistIds), db, Scope(Admin), default));
         Assert.Equal("Late Night Drive", dto.Name);
         Assert.Null(dto.Source);
         Assert.Equal([3, 1, 2], dto.SongIds);
@@ -667,12 +669,11 @@ public class PlaylistsEndpointsTests
         await using var db = Context(options, Member);
         var exportQueue = new LibraryPlaylistExportQueue();
 
-        var result = await PlaylistsEndpoints.ImportPlaylist(
-            new ImportPlaylistRequest("Member Mix", [1, 2]),
-            db, Accessor(Member), Scope(Member), Owner, exportQueue, default);
+        var result = await ImportM3u(db, Member, "Member Mix", exportQueue,
+            "Shared Artist - Allowed Track", "Private Artist - Hidden Track");
 
-        Assert.Equal(StatusCodes.Status201Created, StatusOf(result));
-        var dto = Value<PlaylistDto>(result);
+        var imported = Value<PlaylistImportResponse>(result);
+        var dto = Value<PlaylistDto>(await PlaylistsEndpoints.GetPlaylist(Assert.Single(imported.PlaylistIds), db, Scope(Member), default));
         Assert.Equal([1], dto.SongIds);
 
         // Verify the export queue was NOT signaled for a member import.
@@ -689,7 +690,22 @@ public class PlaylistsEndpointsTests
         Assert.False(signaled);
     }
 
-    private static HttpRequest MultipartRequest(string fileName, byte[] content)
+    private static Task<IResult> ImportM3u(
+        MusicHoarderDbContext db, CurrentUser user, string name, LibraryPlaylistExportQueue exportQueue, params string[] labels)
+    {
+        var m3u = "#EXTM3U\n" + string.Concat(labels.Select((l, i) => $"#EXTINF:200,{l}\n/old/{i}.mp3\n"));
+        var request = MultipartRequest("list.m3u8", Encoding.UTF8.GetBytes(m3u), ("name", name));
+        return PlaylistsEndpoints.ImportPlaylist(
+            request, new M3uPlaylistParser(), Importer(db, user), Accessor(user), Owner, Hosted, new JobManager(), exportQueue, default);
+    }
+
+    private static ListImporter Importer(MusicHoarderDbContext db, CurrentUser user) =>
+        new(db, Accessor(user), Scope(user), new M3uTrackMatcher(), Hosted);
+
+    private static readonly IOptions<MusicEnricherOptions> Hosted =
+        Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { StorageMode = StorageMode.Hosted });
+
+    private static HttpRequest MultipartRequest(string fileName, byte[] content, params (string Name, string Value)[] fields)
     {
         const string boundary = "----MusicHoarderTestBoundary";
         var ms = new MemoryStream();
@@ -698,6 +714,8 @@ public class PlaylistsEndpointsTests
             $"Content-Disposition: form-data; name=\"file\"; filename=\"{fileName}\"\r\n" +
             "Content-Type: audio/x-mpegurl\r\n\r\n");
         var footer = Encoding.UTF8.GetBytes($"\r\n--{boundary}--\r\n");
+        foreach (var (name, value) in fields)
+            ms.Write(Encoding.UTF8.GetBytes($"--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n"));
         ms.Write(header);
         ms.Write(content);
         ms.Write(footer);

@@ -254,6 +254,38 @@ describe('PlaylistDetailV2 error state', () => {
   });
 });
 
+describe('removing a song', () => {
+  const songs = [makeSong(1, 'Own track'), makeSong(2, 'Added track')];
+  function removable(type: 'imported' | 'deezer') {
+    mockSongsState.songs = songs;
+    mockSongsState.songsById = new Map(songs.map((s) => [s.id, s]));
+    const source = { id: 1, type, name: 'Road Trip', autoSync: false };
+    mockPlaylistsState.byId = new Map([
+      [42, { ...testPlaylist, songIds: [1, 2], addedSongIds: [2], source }]
+    ]);
+    const { body } = render(PlaylistDetailV2, { props: { id: 42 } });
+    return {
+      rows: capturedMenus.map((menu) =>
+        /remove/i.test(
+          menu.groups
+            .flat()
+            .map((a) => a.label)
+            .join(' ')
+        )
+      ),
+      divider: body.includes('Added here')
+    };
+  }
+
+  it('offers it for every song of an imported playlist, which has no "Added here" part', () => {
+    expect(removable('imported')).toEqual({ rows: [true, true], divider: false });
+  });
+
+  it('offers it only for the songs added here on a synced playlist', () => {
+    expect(removable('deezer')).toEqual({ rows: [false, true], divider: true });
+  });
+});
+
 describe('playlist reorder helpers', () => {
   it('computes reorderable bounds for custom versus synced playlists', () => {
     const custom = { source: null, addedSongIds: [1, 2, 3] };

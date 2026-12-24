@@ -13,6 +13,8 @@ import {
   deletePlaylist,
   fetchPlaylists,
   importPlaylist as importPlaylistApi,
+  type PlaylistImportOptions,
+  type PlaylistImportResult,
   removePlaylistSong,
   reorderPlaylistSongs,
   updatePlaylist,
@@ -22,6 +24,7 @@ import {
 import type { ApiSong } from '#lib/api/songs.ts';
 import { offlineStore } from './offline.svelte.ts';
 import { baseCollator } from '#lib/collation.ts';
+import { notifyWishlistActivity } from '#lib/wishlist-progress.ts';
 
 let playlists = $state<LibraryPlaylist[]>([]);
 let canExport = $state(false);
@@ -89,8 +92,16 @@ async function create(name: string, songIds: number[] = []): Promise<LibraryPlay
   return upsert(await createPlaylist(name, songIds));
 }
 
-async function importPlaylist(name: string, songIds: number[]): Promise<LibraryPlaylist> {
-  return upsert(await importPlaylistApi(name, songIds));
+async function importPlaylist(
+  file: File,
+  options: PlaylistImportOptions
+): Promise<PlaylistImportResult> {
+  const result = await importPlaylistApi(file, options);
+  // A load already running may have read the list before the import.
+  await inFlight;
+  await load({ silent: true });
+  if (result.requested > 0) notifyWishlistActivity();
+  return result;
 }
 
 async function addSongs(id: number, songIds: number[]): Promise<PlaylistSongsResult> {

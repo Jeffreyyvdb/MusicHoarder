@@ -113,7 +113,9 @@ import {
   type LibraryPlaylist,
   type PlaylistImportMatchedTrack,
   type PlaylistImportMatchReason,
+  type PlaylistImportOptions,
   type PlaylistImportPreview,
+  type PlaylistImportResult,
   type PlaylistImportUnmatchedEntry,
   type PlaylistSource,
   type PlaylistSourceType,
@@ -308,7 +310,9 @@ export {
   type PlaybackStreamHandlers,
   type PlaylistImportMatchedTrack,
   type PlaylistImportMatchReason,
+  type PlaylistImportOptions,
   type PlaylistImportPreview,
+  type PlaylistImportResult,
   type PlaylistImportUnmatchedEntry,
   type PlaylistSongsResult,
   type PlaylistSource,
@@ -2617,7 +2621,8 @@ export type WishlistSourceType =
   | 'Playlist'
   | 'SpotifyArchivePlaylist'
   | 'DeezerPlaylist'
-  | 'YouTubePlaylist';
+  | 'YouTubePlaylist'
+  | 'ImportedList';
 
 export interface WishlistItem {
   id: number;
@@ -2707,7 +2712,7 @@ export interface WishlistSource {
   /** Set for YouTube-playlist sources (the link's `list=` id). */
   youTubePlaylistId?: string | null;
   /** Which upstream this source syncs from. */
-  provider: 'spotify' | 'deezer' | 'youtube';
+  provider: 'spotify' | 'deezer' | 'youtube' | 'import';
   name: string;
   imageUrl?: string | null;
   autoSync: boolean;

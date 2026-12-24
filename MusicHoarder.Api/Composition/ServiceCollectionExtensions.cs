@@ -407,6 +407,7 @@ public static class ServiceCollectionExtensions
         });
         services.AddScoped<DownloadedSongRows>();
         services.AddScoped<StoredTrackReuse>();
+        services.AddScoped<RequestedTrackIdentity>();
         services.AddScoped<WishlistDownloadProcessor>();
         services.AddHostedService<DownloadBackgroundService>();
         // Music videos ("clips"): companion YouTube fetch + audio↔video sync alignment worker.
@@ -880,6 +881,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IM3uPlaylistWriter, M3uPlaylistWriter>();
         services.AddSingleton<IM3uPlaylistParser, M3uPlaylistParser>();
         services.AddSingleton<Playlists.IM3uTrackMatcher, Playlists.M3uTrackMatcher>();
+        services.AddScoped<Playlists.ListImporter>();
         services.AddScoped<IPlaylistExportService, PlaylistExportService>();
         services.AddHostedService<PlaylistExportBackgroundService>();
         services.AddHostedService<StoredGenreCleanupBackgroundService>();

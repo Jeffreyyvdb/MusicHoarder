@@ -1,6 +1,11 @@
 import { requestJson } from '#lib/api/core.ts';
 
-export type PlaylistSourceType = 'spotifyLiked' | 'spotifyPlaylist' | 'deezer' | 'youtube';
+export type PlaylistSourceType =
+  | 'spotifyLiked'
+  | 'spotifyPlaylist'
+  | 'deezer'
+  | 'youtube'
+  | 'imported';
 
 // The collected remote playlist a playlist follows. Its tracks play first, in the remote order.
 export interface PlaylistSource {
@@ -60,13 +65,40 @@ export interface PlaylistImportUnmatchedEntry {
   rawLocation: string;
 }
 
+/** `matched` and `unmatched` hold the first rows only; the counts cover the whole file. */
 export interface PlaylistImportPreview {
-  suggestedName: string;
+  /** The name to offer when the whole file is one playlist. */
+  suggestedName: string | null;
   fileName: string;
   totalEntries: number;
   duplicateCount: number;
+  skippedCount: number;
+  /** The named playlists of a file that holds more than a plain list of songs. */
+  playlists: { name: string; trackCount: number; matchedCount: number }[];
   matched: PlaylistImportMatchedTrack[];
+  matchedCount: number;
   unmatched: PlaylistImportUnmatchedEntry[];
+  unmatchedCount: number;
+  canRequest: boolean;
+  requestCount: number;
+  alreadyRequestedCount: number;
+  leftOutCount: number;
+}
+
+export interface PlaylistImportOptions {
+  name: string;
+  /** Ask for the songs the library does not have. */
+  request: boolean;
+  /** `sourceIndex` of each row to leave out. */
+  excluded: number[];
+}
+
+export interface PlaylistImportResult {
+  playlistIds: number[];
+  inLibrary: number;
+  requested: number;
+  alreadyRequested: number;
+  leftOut: number;
 }
 
 export async function fetchPlaylists(): Promise<PlaylistsResponse> {
@@ -83,11 +115,17 @@ export async function createPlaylist(
   });
 }
 
-export async function importPlaylist(name: string, songIds: number[]): Promise<LibraryPlaylist> {
-  return requestJson<LibraryPlaylist>('/api/playlists/import', {
-    method: 'POST',
-    body: JSON.stringify({ name, songIds })
-  });
+/** The file is sent again: the server reads it itself and trusts nothing the preview said. */
+export async function importPlaylist(
+  file: File,
+  { name, request, excluded }: PlaylistImportOptions
+): Promise<PlaylistImportResult> {
+  const form = new FormData();
+  form.append('file', file, file.name);
+  form.append('name', name);
+  form.append('request', String(request));
+  form.append('excluded', excluded.join(','));
+  return requestJson<PlaylistImportResult>('/api/playlists/import', { method: 'POST', body: form });
 }
 
 export async function updatePlaylist(

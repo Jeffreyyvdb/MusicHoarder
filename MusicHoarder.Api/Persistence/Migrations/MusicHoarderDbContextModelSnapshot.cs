@@ -3932,6 +3932,10 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(1024)
                     .HasColumnType("character varying(1024)");
 
+                b.Property<string>("ImportKey")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)");
+
                 b.Property<DateTime?>("LastSyncedAtUtc")
                     .HasColumnType("timestamp with time zone");
 
@@ -3969,6 +3973,10 @@ partial class MusicHoarderDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("OwnerUserId", "SourceType", "DeezerPlaylistId")
                     .IsUnique()
                     .HasFilter("\"DeezerPlaylistId\" IS NOT NULL");
+
+                b.HasIndex("OwnerUserId", "SourceType", "ImportKey")
+                    .IsUnique()
+                    .HasFilter("\"ImportKey\" IS NOT NULL");
 
                 b.HasIndex("OwnerUserId", "SourceType", "SpotifyPlaylistId")
                     .IsUnique();

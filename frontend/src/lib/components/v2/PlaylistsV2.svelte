@@ -10,10 +10,10 @@
   import OfflineSongsCard from './OfflineSongsCard.svelte';
   import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
   import PlaylistCover from '#lib/components/v2/PlaylistCover.svelte';
-  import PlaylistImportSheet from '#lib/components/v2/PlaylistImportSheet.svelte';
   import PlaylistNameSheet from '#lib/components/v2/PlaylistNameSheet.svelte';
   import type { LibraryPlaylist } from '#lib/api-client.ts';
-  import { playlistSubtitle } from '#lib/playlists.ts';
+  import { isSynced, playlistSubtitle } from '#lib/playlists.ts';
+  import { importListDialog } from '#lib/stores/import-list-dialog.svelte.ts';
   import { filterRowsBySearch, type SearchEntry } from '#lib/search/match.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { useSearchStatusAnnouncer } from '#lib/hooks/search-status-announcer.svelte.ts';
@@ -48,14 +48,14 @@
   const online = $derived(offlineStore.canMutate);
   let query = $state('');
   let newOpen = $state(false);
-  let importOpen = $state(false);
+  const importName = $derived(offersMusicSources() ? 'Import list' : 'Import M3U');
 
   const playlistSearchCache = new WeakMap<LibraryPlaylist, SearchEntry<LibraryPlaylist>>();
   const matching = $derived(
     filterRowsBySearch(playlistsStore.playlists, query, (p) => [p.name], playlistSearchCache)
   );
-  const own = $derived(matching.filter((p) => !p.source));
-  const synced = $derived(matching.filter((p) => p.source));
+  const own = $derived(matching.filter((p) => !isSynced(p)));
+  const synced = $derived(matching.filter(isSynced));
   const showOffline = $derived(
     offlineCount > 0 && 'offline songs'.includes(query.trim().toLowerCase())
   );
@@ -81,10 +81,6 @@
 
   async function createPlaylist(name: string) {
     const playlist = await playlistsStore.create(name);
-    void goto(`/playlists/${playlist.id}`);
-  }
-
-  function handleImported(playlist: LibraryPlaylist) {
     void goto(`/playlists/${playlist.id}`);
   }
 </script>
@@ -138,13 +134,13 @@
         variant="outline"
         size="sm"
         disabled={!online}
-        aria-label={online ? 'Import M3U' : 'Import M3U — Requires connection'}
-        title={online ? 'Import M3U playlist' : 'Requires connection'}
-        onclick={() => (importOpen = true)}
+        aria-label={online ? importName : `${importName} — Requires connection`}
+        title={online ? importName : 'Requires connection'}
+        onclick={() => importListDialog.open()}
         class="gap-1.5"
       >
         <FileUp class="size-4" aria-hidden="true" />
-        <span class="hidden sm:inline">Import M3U</span>
+        <span class="hidden sm:inline">{importName}</span>
       </Button>
       <Button
         variant="ghost"
@@ -181,7 +177,9 @@
         icon={ListVideo}
         title="No playlists yet"
         hint={online
-          ? `Make one here, import an .m3u or .m3u8 file, or pick Add to playlist… from any track’s ⋯ menu.${offersMusicSources() ? ' Spotify, Deezer and YouTube playlists you collect under Add show up here too.' : ''}`
+          ? offersMusicSources()
+            ? 'Make one here, import a list, or pick Add to playlist… from any track’s ⋯ menu. Spotify, Deezer and YouTube playlists you collect under Add show up here too.'
+            : 'Make one here, import an .m3u or .m3u8 file, or pick Add to playlist… from any track’s ⋯ menu.'
           : 'Creating or importing playlists requires a connection.'}
         action={{
           label: 'New Playlist',
@@ -192,12 +190,12 @@
         }}
         secondaryActions={[
           {
-            label: 'Import M3U',
+            label: importName,
             icon: FileUp,
             disabled: !online,
             title: online ? undefined : 'Requires connection',
-            ariaLabel: online ? undefined : 'Import M3U — Requires connection',
-            onclick: () => (importOpen = true)
+            ariaLabel: online ? undefined : `${importName} — Requires connection`,
+            onclick: () => importListDialog.open()
           }
         ]}
       />
@@ -236,5 +234,3 @@
   actionLabel="Create"
   onsubmit={createPlaylist}
 />
-
-<PlaylistImportSheet bind:open={importOpen} onimported={handleImported} />

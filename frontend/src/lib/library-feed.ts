@@ -10,7 +10,7 @@ import {
   type GroupSummary
 } from '#lib/api/songs.ts';
 import { albumHref } from '#lib/library/last-played.ts';
-import { playlistSubtitle, sourceLabel } from '#lib/playlists.ts';
+import { playlistSubtitle, sourceLabel, isSynced } from '#lib/playlists.ts';
 import {
   filterBySearch,
   indexForSearch,
@@ -415,17 +415,17 @@ export function buildLibraryFeedBase(input: BuildLibraryFeedBaseInput): LibraryF
       parseUtcMs(playlist.createdAtUtc),
       parseUtcMs(playlist.source?.lastSyncedAtUtc)
     );
-    const isSynced = Boolean(playlist.source);
+    const synced = isSynced(playlist);
     const provider = playlist.source ? sourceLabel(playlist.source.type) : 'You';
 
     return {
       kind: 'playlist',
       id: playlistId,
       title: playlist.name,
-      subtitle: isSynced ? 'Playlist · Synced' : 'Playlist · You',
+      subtitle: synced ? 'Playlist · Synced' : 'Playlist · You',
       href: `/playlists/${playlist.id}`,
       playlist,
-      isSynced,
+      isSynced: synced,
       hasLocal,
       lastPlayedAtMs,
       addedAtMs,
@@ -433,7 +433,7 @@ export function buildLibraryFeedBase(input: BuildLibraryFeedBaseInput): LibraryF
         playlist.name,
         'Playlist',
         provider,
-        isSynced ? 'Synced' : 'You',
+        synced ? 'Synced' : 'You',
         playlistSubtitle(playlist)
       ]
     };

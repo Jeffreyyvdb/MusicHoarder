@@ -1,10 +1,14 @@
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
+using MusicHoarder.Api.Jobs;
 using MusicHoarder.Api.Library;
+using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Playlists;
 using MusicHoarder.Api.Sharing;
+using MusicHoarder.Api.Wishlist;
 
 namespace MusicHoarder.Api.Endpoints;
 
@@ -46,10 +50,11 @@ public static class PlaylistsEndpoints
         group.MapPost("/import/preview", PreviewImport)
             .DisableAntiforgery()
             .WithName("PreviewPlaylistImport")
-            .WithSummary("Parse an uploaded .m3u or .m3u8 file and preview which tracks match the caller's library.");
+            .WithSummary("Read an uploaded list (.json from a Spotify data export, .csv, .m3u or .m3u8) and preview what importing it would do. Writes nothing.");
         group.MapPost("/import", ImportPlaylist)
+            .DisableAntiforgery()
             .WithName("ImportPlaylist")
-            .WithSummary("Create a native playlist from confirmed matched song ids.");
+            .WithSummary("Import an uploaded list: make its playlists and, with request=true, ask for the songs the caller is missing.");
         group.MapGet("/{id:int}", GetPlaylist)
             .WithName("GetPlaylist")
             .WithSummary("One playlist with its playable song ids in order.");
@@ -67,14 +72,12 @@ public static class PlaylistsEndpoints
             .WithSummary("Reorder the songs added in MusicHoarder (a synced playlist's own tracks keep the remote order).");
         group.MapDelete("/{id:int}/songs/{songId:int}", RemoveSong)
             .WithName("RemovePlaylistSong")
-            .WithSummary("Remove a song added in MusicHoarder from a playlist.");
+            .WithSummary("Remove a song from a playlist made or imported here, or one added here from a synced playlist.");
 
         return app;
     }
 
     public sealed record CreatePlaylistRequest(string? Name, int[]? SongIds);
-
-    public sealed record ImportPlaylistRequest(string? Name, int[]? SongIds);
 
     public sealed record UpdatePlaylistRequest(string? Name, bool? ExportToLibrary);
 
@@ -94,13 +97,33 @@ public static class PlaylistsEndpoints
         string DisplayText,
         string RawLocation);
 
+    /// <param name="SuggestedName">The name for the one playlist the file makes; null when it names its own or makes none.</param>
+    /// <param name="Playlists">The playlists the file names.</param>
+    /// <param name="Matched">The first <see cref="MaxPreviewRows"/> songs the library has, of <paramref name="MatchedCount"/>.</param>
+    /// <param name="Unmatched">The first <see cref="MaxPreviewRows"/> songs it has not, of <paramref name="UnmatchedCount"/>.</param>
+    /// <param name="CanRequest">Whether this account can ask for the missing songs here.</param>
+    /// <param name="RequestCount">Songs an import would ask for now.</param>
+    /// <param name="LeftOutCount">Songs the request quota would leave for a later import.</param>
     public sealed record PlaylistImportPreviewResponse(
-        string SuggestedName,
+        string? SuggestedName,
         string FileName,
         int TotalEntries,
         int DuplicateCount,
+        int SkippedCount,
+        IReadOnlyList<PlaylistImportListDto> Playlists,
         IReadOnlyList<PlaylistImportMatchedTrackDto> Matched,
-        IReadOnlyList<PlaylistImportUnmatchedEntryDto> Unmatched);
+        int MatchedCount,
+        IReadOnlyList<PlaylistImportUnmatchedEntryDto> Unmatched,
+        int UnmatchedCount,
+        bool CanRequest,
+        int RequestCount,
+        int AlreadyRequestedCount,
+        int LeftOutCount);
+
+    public sealed record PlaylistImportListDto(string Name, int TrackCount, int MatchedCount);
+
+    public sealed record PlaylistImportResponse(
+        IReadOnlyList<int> PlaylistIds, int InLibrary, int Requested, int AlreadyRequested, int LeftOut);
 
     /// <param name="Type"><c>spotifyLiked</c>, <c>spotifyPlaylist</c>, <c>deezer</c> or <c>youtube</c>.</param>
     public sealed record PlaylistSourceDto(
@@ -202,27 +225,151 @@ public static class PlaylistsEndpoints
         return Results.Created($"/api/playlists/{playlist.Id}", dto);
     }
 
+    internal const int MaxPreviewRows = 500;
+
     internal static async Task<IResult> PreviewImport(
         HttpRequest request,
-        MusicHoarderDbContext db,
-        ILibraryScopeResolver scopeResolver,
         IM3uPlaylistParser parser,
-        IM3uTrackMatcher matcher,
+        ListImporter importer,
+        ICurrentUserAccessor currentUser,
+        IOptions<MusicEnricherOptions> options,
         CancellationToken ct)
     {
-        if (!request.HasFormContentType)
-            return Results.BadRequest(new { message = "Upload a .m3u or .m3u8 file as multipart form data." });
+        var (upload, problem) = await ReadImportUploadAsync(request, ct);
+        if (upload is null)
+            return problem!;
 
-        // Allow modest multipart boundary/header overhead over the 5 MB file cap; the exact 5 MB
-        // check is enforced on the uploaded file itself below and inside M3uPlaylistParser.
-        const long maxBodyBytes = M3uPlaylistParser.MaxFileSizeBytes + (64 * 1024);
+        using var turn = await importer.LockAsync(ct);
+        var parsed = await ParseImportAsync(upload, parser, ct);
+        if (parsed.List is not { } list)
+            return Results.BadRequest(new { message = parsed.ErrorMessage });
+
+        var plan = await importer.PlanAsync(list, excluded: null, ct);
+        var matched = plan.Tracks.Where(t => t.Song is not null).ToList();
+        var unmatched = plan.Tracks.Where(t => t.IsUnmatched).ToList();
+
+        var canRequest = CanRequest(currentUser, options.Value);
+        var wanted = canRequest ? plan.Tracks.Count(t => t.IsNew) : 0;
+        var room = wanted > 0 ? (await importer.RequestRoomAsync(ct)).Remaining : 0;
+
+        return Results.Ok(new PlaylistImportPreviewResponse(
+            SuggestedName: list.IsOnePlaylist ? list.SuggestedName : null,
+            FileName: upload.FileName,
+            TotalEntries: list.Rows.Count + list.SkippedCount,
+            DuplicateCount: plan.DuplicateCount,
+            SkippedCount: list.SkippedCount,
+            Playlists: plan.Playlists
+                .Select(p => new PlaylistImportListDto(p.Name, p.Tracks.Count, p.Tracks.Count(t => t.Song is not null)))
+                .ToList(),
+            Matched: matched
+                .Take(MaxPreviewRows)
+                .Select(t => new PlaylistImportMatchedTrackDto(
+                    t.Song!.Id, t.Song.Title, t.Song.Artist, t.Song.Album, t.Song.DurationSeconds, t.Song.MatchReason, t.Row.Index))
+                .ToList(),
+            MatchedCount: matched.Count,
+            Unmatched: unmatched
+                .Take(MaxPreviewRows)
+                .Select(t => new PlaylistImportUnmatchedEntryDto(t.Row.Index, t.Row.DisplayText, t.Row.M3u?.RawLocation ?? ""))
+                .ToList(),
+            UnmatchedCount: unmatched.Count,
+            CanRequest: canRequest,
+            RequestCount: Math.Min(wanted, room),
+            AlreadyRequestedCount: plan.Tracks.Count(t => t.IsAlreadyRequested),
+            LeftOutCount: Math.Max(0, wanted - room)));
+    }
+
+    /// <summary>
+    /// The import takes the file again rather than what the preview answered, so nothing the client
+    /// worked out is trusted. Form fields: <c>file</c>, <c>name</c> (the one playlist's), <c>request</c>
+    /// (<c>true</c> to ask for missing songs) and <c>excluded</c> (row numbers to leave out, comma separated).
+    /// </summary>
+    internal static async Task<IResult> ImportPlaylist(
+        HttpRequest request,
+        IM3uPlaylistParser parser,
+        ListImporter importer,
+        ICurrentUserAccessor currentUser,
+        IOwnerLookupService ownerLookup,
+        IOptions<MusicEnricherOptions> options,
+        JobManager jobs,
+        LibraryPlaylistExportQueue exportQueue,
+        CancellationToken ct)
+    {
+        var (upload, problem) = await ReadImportUploadAsync(request, ct);
+        if (upload is null)
+            return problem!;
+
+        var wantsSongs = string.Equals(upload.Form["request"], "true", StringComparison.OrdinalIgnoreCase);
+        if (wantsSongs)
+        {
+            if (currentUser.User?.Can(Capability.DownloadMusic) != true)
+                return Results.Json(
+                    new { error = "capability_required", capability = nameof(Capability.DownloadMusic) },
+                    statusCode: StatusCodes.Status403Forbidden);
+            if (!MemberRequests.CanBeStored(options.Value.StorageMode, currentUser.UserId))
+                return MemberRequests.StorageRefusal();
+        }
+
+        var excluded = new HashSet<int>();
+        foreach (var part in upload.Form["excluded"].ToString().Split(',', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (int.TryParse(part, out var index) && excluded.Count < ImportLists.MaxRows)
+                excluded.Add(index);
+        }
+
+        ImportResult? result;
+        using (await importer.LockAsync(ct))
+        {
+            var parsed = await ParseImportAsync(upload, parser, ct);
+            if (parsed.List is not { } list)
+                return Results.BadRequest(new { message = parsed.ErrorMessage });
+
+            try
+            {
+                result = await importer.ImportAsync(list, excluded, upload.Form["name"], wantsSongs, ct);
+            }
+            catch (DbUpdateException)
+            {
+                return Results.Conflict(new { message = "Your library changed during the import. Import the file again." });
+            }
+        }
+
+        if (result is null)
+            return Results.BadRequest(new { message = "There is nothing to import: none of these songs are in your library." });
+
+        if (result.Requested > 0)
+            DownloadKick.For(jobs, currentUser.UserId, out _);
+        if (result.PlaylistIds.Count > 0 && IsLibraryOwner(currentUser, ownerLookup))
+            exportQueue.Request();
+
+        return Results.Ok(new PlaylistImportResponse(
+            result.PlaylistIds, result.InLibrary, result.Requested, result.AlreadyRequested, result.LeftOut));
+    }
+
+    private static bool CanRequest(ICurrentUserAccessor currentUser, MusicEnricherOptions options) =>
+        currentUser.User?.Can(Capability.DownloadMusic) == true
+        && MemberRequests.CanBeStored(options.StorageMode, currentUser.UserId);
+
+    private sealed record ImportUpload(string FileName, IFormFile File, IFormCollection Form);
+
+    private static async Task<(ImportUpload? Upload, IResult? Problem)> ReadImportUploadAsync(
+        HttpRequest request, CancellationToken ct)
+    {
+        static (ImportUpload?, IResult?) Refuse(string message) => (null, Results.BadRequest(new { message }));
+
+        if (!request.HasFormContentType)
+            return Refuse("Upload the file as multipart form data.");
+
+        // Room for the multipart boundaries and the form's other fields over the file cap, which is
+        // enforced on the file itself below.
+        const long maxBodyBytes = ImportLists.MaxFileSizeBytes + (256 * 1024);
         var bodySizeFeature = request.HttpContext.Features.Get<IHttpMaxRequestBodySizeFeature>();
         if (bodySizeFeature is { IsReadOnly: false })
             bodySizeFeature.MaxRequestBodySize = maxBodyBytes;
         request.HttpContext.Features.Set<IFormFeature>(new FormFeature(request, new FormOptions
         {
             MultipartBodyLengthLimit = maxBodyBytes,
-            MemoryBufferThreshold = M3uPlaylistParser.MaxFileSizeBytes,
+            ValueLengthLimit = 128 * 1024,
+            ValueCountLimit = 8,
         }));
 
         IFormCollection form;
@@ -232,119 +379,30 @@ public static class PlaylistsEndpoints
         }
         catch (Exception ex) when (ex is InvalidDataException or BadHttpRequestException)
         {
-            return Results.BadRequest(new { message = "Playlist file is too large (maximum 5 MB) or malformed." });
+            return Refuse("The file is too large (maximum 12 MB) or the upload is malformed.");
         }
 
         var file = form.Files.GetFile("file") ?? (form.Files.Count > 0 ? form.Files[0] : null);
         if (file is null)
-            return Results.BadRequest(new { message = "Choose a .m3u or .m3u8 playlist file to upload." });
+            return Refuse("Choose a file to upload.");
 
+        // Only ever shown and read for its extension, never used as a path.
         var fileName = Path.GetFileName(file.FileName ?? string.Empty);
-        if (!M3uPlaylistParser.IsSupportedExtension(fileName))
-            return Results.BadRequest(new { message = "Only .m3u and .m3u8 playlist files are supported." });
-
+        if (!ImportLists.IsSupportedExtension(fileName))
+            return Refuse(ImportLists.UnsupportedExtension);
         if (file.Length == 0)
-            return Results.BadRequest(new { message = "The uploaded playlist file is empty." });
+            return Refuse("The file is empty.");
+        if (file.Length > ImportLists.MaxFileSizeBytes)
+            return Refuse("The file is too large (maximum 12 MB).");
 
-        if (file.Length > M3uPlaylistParser.MaxFileSizeBytes)
-            return Results.BadRequest(new { message = "Playlist file is too large (maximum 5 MB)." });
-
-        M3uParseOutcome parsed;
-        await using (var stream = file.OpenReadStream())
-        {
-            parsed = await parser.ParseAsync(stream, ct);
-        }
-
-        if (!parsed.IsSuccess || parsed.Result is null)
-            return Results.BadRequest(new { message = parsed.ErrorMessage ?? "Could not parse playlist file." });
-
-        var matchResult = await matcher.MatchAsync(db, scopeResolver, parsed.Result.Entries, ct);
-        var suggestedName = DerivePlaylistName(parsed.Result.PlaylistTitle, fileName);
-
-        var response = new PlaylistImportPreviewResponse(
-            SuggestedName: suggestedName,
-            FileName: fileName,
-            TotalEntries: parsed.Result.Entries.Count,
-            DuplicateCount: matchResult.DuplicateCount,
-            Matched: matchResult.Matched
-                .Select(m => new PlaylistImportMatchedTrackDto(
-                    m.SongId, m.Title, m.Artist, m.Album, m.DurationSeconds, m.MatchReason, m.SourceIndex))
-                .ToList(),
-            Unmatched: matchResult.Unmatched
-                .Select(u => new PlaylistImportUnmatchedEntryDto(u.SourceIndex, u.DisplayText, u.RawLocation))
-                .ToList());
-
-        return Results.Ok(response);
+        return (new ImportUpload(fileName, file, form), null);
     }
 
-    internal static async Task<IResult> ImportPlaylist(
-        ImportPlaylistRequest body,
-        MusicHoarderDbContext db,
-        ICurrentUserAccessor currentUser,
-        ILibraryScopeResolver scopeResolver,
-        IOwnerLookupService ownerLookup,
-        LibraryPlaylistExportQueue exportQueue,
-        CancellationToken ct)
+    private static async Task<ImportListOutcome> ParseImportAsync(
+        ImportUpload upload, IM3uPlaylistParser parser, CancellationToken ct)
     {
-        var name = NormalizeName(body.Name);
-        if (name is null)
-            return Results.BadRequest(new { message = "A playlist needs a name." });
-
-        var requested = body.SongIds ?? [];
-        if (requested.Length == 0)
-            return Results.BadRequest(new { message = "Select at least one track to import." });
-        if (requested.Length > M3uPlaylistParser.MaxEntries)
-            return Results.BadRequest(new { message = $"At most {M3uPlaylistParser.MaxEntries:N0} songs can be imported at once." });
-
-        var scope = await scopeResolver.ResolveAsync(db, ct);
-        var playable = await PlaylistTracks.PlayableForCallerAsync(db, scope, requested, ct);
-
-        var orderedUniqueSongIds = requested
-            .Where(playable.ContainsKey)
-            .Select(id => playable[id])
-            .Distinct()
-            .ToList();
-
-        if (orderedUniqueSongIds.Count == 0)
-            return Results.BadRequest(new { message = "None of the selected tracks are available in your library." });
-
-        var now = DateTime.UtcNow;
-        var playlist = new Playlist
-        {
-            OwnerUserId = currentUser.UserId,
-            Name = name,
-            ExportToLibrary = true,
-            CreatedAtUtc = now,
-            UpdatedAtUtc = now,
-        };
-
-        for (var i = 0; i < orderedUniqueSongIds.Count; i++)
-        {
-            playlist.Entries.Add(new PlaylistEntry
-            {
-                SongId = orderedUniqueSongIds[i],
-                Position = i,
-                AddedAtUtc = now,
-            });
-        }
-
-        db.Playlists.Add(playlist);
-        await db.SaveChangesAsync(ct);
-        if (IsLibraryOwner(currentUser, ownerLookup))
-            exportQueue.Request();
-
-        var dto = (await PlaylistProjection.BuildAsync(db, scopeResolver, [playlist], ct))[0];
-        return Results.Created($"/api/playlists/{playlist.Id}", dto);
-    }
-
-    private static string DerivePlaylistName(string? playlistTitle, string fileName)
-    {
-        if (NormalizeName(playlistTitle) is { } fromDirective)
-            return fromDirective;
-        var stem = Path.GetFileNameWithoutExtension(fileName);
-        if (NormalizeName(stem) is { } fromFileName)
-            return fromFileName;
-        return "Imported Playlist";
+        await using var stream = upload.File.OpenReadStream();
+        return await ImportLists.ParseAsync(upload.FileName, stream, parser, ct);
     }
 
     internal static async Task<IResult> UpdatePlaylist(
@@ -364,12 +422,14 @@ public static class PlaylistsEndpoints
 
         if (body.Name is not null)
         {
-            if (playlist.WishlistSourceId is not null)
+            var source = await ImportedSourceAsync(db, playlist, ct);
+            if (playlist.WishlistSourceId is not null && source is null)
                 return Results.BadRequest(new { message = "A synced playlist keeps the name of the playlist it follows." });
             var name = NormalizeName(body.Name);
             if (name is null)
                 return Results.BadRequest(new { message = "A playlist needs a name." });
             playlist.Name = name;
+            source?.Name = name;
         }
 
         string? fileToRemove = null;
@@ -406,7 +466,8 @@ public static class PlaylistsEndpoints
         var playlist = await db.Playlists.FirstOrDefaultAsync(p => p.Id == id, ct);
         if (playlist is null)
             return NotFound(id);
-        if (playlist.WishlistSourceId is not null)
+        var source = await ImportedSourceAsync(db, playlist, ct);
+        if (playlist.WishlistSourceId is not null && source is null)
             return Results.BadRequest(new
             {
                 message = "A synced playlist goes when its source does: remove the source under Wishlist.",
@@ -414,6 +475,9 @@ public static class PlaylistsEndpoints
 
         var file = playlist.ExportFilePath;
         db.Playlists.Remove(playlist);
+        // An imported list exists only as this playlist. What it asked for stays on the wishlist.
+        if (source is not null)
+            db.WishlistSources.Remove(source);
         await db.SaveChangesAsync(ct);
         await exporter.RemoveFileAsync(file, ct);
         return Results.Ok(new { message = "Playlist deleted." });
@@ -487,19 +551,27 @@ public static class PlaylistsEndpoints
         LibraryPlaylistExportQueue exportQueue,
         CancellationToken ct)
     {
+        // An import rewrites the same rows by position, so one read here could be another song's by now.
+        using var turn = await ListImporter.LockAsync(currentUser.UserId, ct);
         var playlist = await db.Playlists.Include(p => p.Entries).FirstOrDefaultAsync(p => p.Id == id, ct);
         if (playlist is null)
             return NotFound(id);
 
-        // The client names the song it plays, which for an entry pointing at a since-merged duplicate
+        // An imported list follows nothing, so its own tracks can go too. What they asked for stays on the
+        // wishlist.
+        var source = await ImportedSourceAsync(db, playlist, ct);
+        var sources = source is null ? [] : new Dictionary<int, WishlistSource> { [source.Id] = source };
+        var refs = (await PlaylistTracks.LoadRefsAsync(db, [playlist], sources, ct))[playlist.Id];
+
+        // The client names the song it plays, which for a track pointing at a since-merged duplicate
         // is the keeper — so match on both.
         var scope = await scopeResolver.ResolveAsync(db, ct);
-        var playable = await PlaylistTracks.PlayableForCallerAsync(db, scope, playlist.Entries.Select(e => e.SongId).ToList(), ct);
-        var entries = playlist.Entries
-            .Where(e => e.SongId == songId || (playable.TryGetValue(e.SongId, out var target) && target == songId))
-            .ToList();
+        var playable = await PlaylistTracks.PlayableForCallerAsync(db, scope, refs.Select(r => r.SongId).OfType<int>().ToList(), ct);
+        bool Plays(int? id) => id is { } raw && (raw == songId || (playable.TryGetValue(raw, out var target) && target == songId));
+        var entries = playlist.Entries.Where(e => Plays(e.SongId)).ToList();
+        var itemIds = refs.Where(r => r.FromSource && Plays(r.SongId)).Select(r => r.WishlistItemId).OfType<int>().ToList();
 
-        if (entries.Count == 0)
+        if (entries.Count == 0 && itemIds.Count == 0)
         {
             var current = (await PlaylistProjection.ResolveAsync(db, scope, [playlist], ct))[playlist.Id];
             return current.SongIds.Contains(songId)
@@ -509,6 +581,10 @@ public static class PlaylistsEndpoints
 
         foreach (var entry in entries)
             playlist.Entries.Remove(entry);
+        if (itemIds.Count > 0)
+            db.WishlistSourceTracks.RemoveRange(await db.WishlistSourceTracks
+                .Where(t => t.WishlistSourceId == source!.Id && itemIds.Contains(t.WishlistItemId))
+                .ToListAsync(ct));
         playlist.UpdatedAtUtc = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
         if (IsLibraryOwner(currentUser, ownerLookup))
@@ -555,6 +631,13 @@ public static class PlaylistsEndpoints
 
         return Results.Ok((await PlaylistProjection.BuildAsync(db, scopeResolver, [playlist], ct))[0]);
     }
+
+    private static async Task<WishlistSource?> ImportedSourceAsync(
+        MusicHoarderDbContext db, Playlist playlist, CancellationToken ct) =>
+        playlist.WishlistSourceId is { } id
+            ? await db.WishlistSources.FirstOrDefaultAsync(
+                s => s.Id == id && s.SourceType == WishlistSourceType.ImportedList, ct)
+            : null;
 
     private static string? NormalizeName(string? name)
     {

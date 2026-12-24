@@ -36,7 +36,8 @@
     Plus,
     Search,
     Shuffle,
-    X
+    X,
+    FileUp
   } from '@lucide/svelte';
   import { longpress, type LongPressPoint } from '#lib/actions/long-press.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
@@ -87,6 +88,7 @@
     type LibraryFeedItem
   } from '#lib/library-playback.ts';
   import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
+  import { importListDialog } from '#lib/stores/import-list-dialog.svelte.ts';
   import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import { playlistsStore } from '#lib/stores/playlists.svelte.ts';
@@ -497,6 +499,9 @@
           </DropdownMenu.Item>
           <DropdownMenu.Item onSelect={() => addLinkDialog.open()}>
             <Link /> Add from link
+          </DropdownMenu.Item>
+          <DropdownMenu.Item onSelect={() => importListDialog.open()}>
+            <FileUp /> Import a list…
           </DropdownMenu.Item>
         </DropdownMenu.Content>
       {/snippet}
