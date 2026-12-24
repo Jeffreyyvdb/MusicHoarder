@@ -442,14 +442,19 @@ public sealed class AudioAssetRegistry(
             .ToListAsync(ct);
 
         var assetIds = assets.Select(a => a.Id).ToList();
-        // Songs keep the system's own slashes, which on Windows can be mixed within one path.
-        var players = await db.Songs
-            .IgnoreQueryFilters()
-            .Where(s => s.DeletedAtUtc == null
-                && (normalized.Contains(s.SourcePath.Replace("\\", "/"))
-                    || (s.AudioAssetId != null && assetIds.Contains(s.AudioAssetId.Value))
-                    || normalized.Contains(s.DestinationPath!.Replace("\\", "/"))
-                    || (s.SourceReleasedAtUtc != null && normalized.Contains(s.PreviousDestinationPath!.Replace("\\", "/")))))
+        // Songs keep the system's own slashes, which on Windows can be mixed within one path. Only paths from
+        // there are compared by rewritten columns: no index covers those, and a rebuild asks this per song.
+        var songs = db.Songs.IgnoreQueryFilters().Where(s => s.DeletedAtUtc == null);
+        songs = normalized.Any(IsWindowsPath)
+            ? songs.Where(s => normalized.Contains(s.SourcePath.Replace("\\", "/"))
+                || (s.AudioAssetId != null && assetIds.Contains(s.AudioAssetId.Value))
+                || normalized.Contains(s.DestinationPath!.Replace("\\", "/"))
+                || (s.SourceReleasedAtUtc != null && normalized.Contains(s.PreviousDestinationPath!.Replace("\\", "/"))))
+            : songs.Where(s => normalized.Contains(s.SourcePath)
+                || (s.AudioAssetId != null && assetIds.Contains(s.AudioAssetId.Value))
+                || normalized.Contains(s.DestinationPath!)
+                || (s.SourceReleasedAtUtc != null && normalized.Contains(s.PreviousDestinationPath!)));
+        var players = await songs
             .Select(s => new { s.Id, s.SourcePath, s.AudioAssetId, Copy = s.DestinationPath ?? (s.SourceReleasedAtUtc != null ? s.PreviousDestinationPath : null) })
             .ToListAsync(ct);
         players.RemoveAll(p => songIds.Contains(p.Id));
@@ -591,4 +596,8 @@ public sealed class AudioAssetRegistry(
         => System.IO.Path.GetExtension(path).TrimStart('.').ToLowerInvariant() is { Length: > 0 and <= 16 } ext ? ext : "";
 
     internal static string NormalizePath(string path) => path.Replace('\\', '/');
+
+    // A drive ("C:/") or a network share ("//server"), after NormalizePath.
+    private static bool IsWindowsPath(string path) =>
+        path.StartsWith("//", StringComparison.Ordinal) || (path.Length > 1 && path[1] == ':');
 }
