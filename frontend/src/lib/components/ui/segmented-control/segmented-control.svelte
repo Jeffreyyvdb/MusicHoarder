@@ -132,7 +132,7 @@
       <span
         aria-hidden="true"
         data-slot="segmented-control-thumb"
-        class="bg-segmented-thumb pointer-events-none absolute inset-y-0.5 left-0.5 rounded-[7px] shadow-[0_1px_2px_rgb(0_0_0/0.12),0_0_0_0.5px_rgb(0_0_0/0.04)] transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]"
+        class="bg-segmented-thumb border-segmented-thumb-border pointer-events-none absolute inset-y-0.5 left-0.5 rounded-[7px] border shadow-[0_1px_2px_rgb(0_0_0/0.12),0_0_0_0.5px_rgb(0_0_0/0.04)] transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] forced-colors:border-2 forced-colors:border-[CanvasText]"
         style:width="calc((100% - 4px) / {items.length})"
         style:transform="translateX({selectedIndex * 100}%)"
       ></span>
@@ -154,8 +154,8 @@
         disabled={item.disabled}
         data-state={selected ? 'active' : 'inactive'}
         class={cn(
-          'text-foreground focus-visible:ring-ring text-subheadline md:text-nav relative z-10 flex min-h-7 min-w-0 items-center justify-center gap-1 rounded-[7px] px-2 font-semibold after:absolute after:inset-x-0 after:inset-y-0 focus-visible:ring-2 focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-50 md:leading-4 md:font-medium pointer-coarse:after:-inset-y-2',
-          selected && 'forced-colors:border-2'
+          'focus-visible:ring-ring text-subheadline md:text-nav relative z-10 flex min-h-7 min-w-0 items-center justify-center gap-1 rounded-[7px] px-2 font-semibold transition-colors after:absolute after:inset-x-0 after:inset-y-0 focus-visible:ring-2 focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-50 md:leading-4 md:font-medium pointer-coarse:after:-inset-y-2',
+          selected ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'
         )}
         onclick={() => select(i)}
         {onkeydown}
@@ -164,9 +164,9 @@
         {#if item.count != null}
           <!-- Muted on the track; inherits on the thumb, where muted would fall to 2.3:1 on
 					     the dark #636366 thumb. -->
-          <span class={cn('font-normal tabular-nums', !selected && 'text-muted-foreground')}
-            >{item.count}</span
-          >
+          <span class={cn('font-normal tabular-nums', !selected && 'text-muted-foreground')}>
+            {item.count}
+          </span>
         {/if}{#if selected && glassControlsOn()}
           <!-- The Glass theme's lens settles into this, in the thumb's colour and corners. (Last,
                and with no space before it, so the markup is as it was while the theme is off.) -->

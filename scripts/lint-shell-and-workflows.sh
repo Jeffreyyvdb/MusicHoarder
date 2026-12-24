@@ -19,24 +19,33 @@ if [[ -z "$actionlint_bin" ]]; then
   exit 1
 fi
 
-shell_scripts=(
-  scripts/dokploy-preview.sh
-  scripts/check-action-pinning.sh
-  scripts/check-aspire-compose-drift.sh
-  scripts/check-dockerfile-pinning.sh
-  scripts/test-check-dockerfile-pinning.sh
-  scripts/check-workflow-concurrency.sh
-  scripts/check-workflow-permissions.sh
-  scripts/check-workflow-timeouts.sh
-  scripts/install-git-hooks.sh
-  scripts/lint-shell-and-workflows.sh
-  scripts/looping-validate-triage.sh
-  .githooks/commit-msg
-  .githooks/pre-push
-  frontend/scripts/ci-checks.sh
-  docker/api-entrypoint.sh
-  invariants/player/run-deep.sh
-)
+git_bin="$(command -v git || true)"
+if [[ -z "$git_bin" ]]; then
+  echo "error: git is required on PATH" >&2
+  exit 1
+fi
+
+if ! "$git_bin" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  echo "error: must be run inside a git worktree to discover tracked shell scripts" >&2
+  exit 1
+fi
+
+shell_scripts=()
+while IFS= read -r -d '' path; do
+  [[ -f "$path" ]] || continue
+  if [[ "$path" == .githooks/* ]]; then
+    IFS= read -r first_line < "$path" || true
+    if [[ ! "$first_line" =~ ^#![[:space:]]*(/[^[:space:]]*/)?(env[[:space:]]+(-[[:alnum:]]+[[:space:]]+)*)?(ba|da|k|a)?sh([[:space:]]|$) ]]; then
+      continue
+    fi
+  fi
+  shell_scripts+=("$path")
+done < <("$git_bin" ls-files -z -- '*.sh' '.githooks/*')
+
+if [[ "${#shell_scripts[@]}" -eq 0 ]]; then
+  echo "error: no tracked shell scripts discovered" >&2
+  exit 1
+fi
 
 echo "Running shellcheck on ${#shell_scripts[@]} shell scripts..."
 "$shellcheck_bin" --severity=style "${shell_scripts[@]}"
@@ -47,10 +56,64 @@ echo "Running actionlint on .github/workflows/..."
 echo "Checking GitHub Actions commit SHA pinning..."
 bash "$ROOT/scripts/check-action-pinning.sh"
 
+echo "Checking Dependabot labels manifest..."
+bash "$ROOT/scripts/check-dependabot-labels.sh"
+
+echo "Running Dependabot labels regression tests..."
+bash "$ROOT/scripts/test-check-dependabot-labels.sh"
+
 echo "Checking Dockerfile image digest pinning..."
 bash "$ROOT/scripts/check-dockerfile-pinning.sh"
 
 echo "Running Dockerfile pinning regression tests..."
 bash "$ROOT/scripts/test-check-dockerfile-pinning.sh"
 
-echo "shellcheck, actionlint, action pinning, and Dockerfile pinning checks passed"
+echo "Running workflow concurrency regression tests..."
+bash "$ROOT/scripts/test-check-workflow-concurrency.sh"
+
+echo "Running workflow permissions regression tests..."
+bash "$ROOT/scripts/test-check-workflow-permissions.sh"
+
+echo "Running workflow cache isolation regression tests..."
+bash "$ROOT/scripts/test-check-workflow-cache-isolation.sh"
+
+echo "Checking ci-gate job lists..."
+bash "$ROOT/scripts/check-ci-gate-lists.sh"
+
+echo "Running ci-gate list regression tests..."
+bash "$ROOT/scripts/test-check-ci-gate-lists.sh"
+
+echo "Running Looping triage validation regression tests..."
+bash "$ROOT/scripts/test-looping-validate-triage.sh"
+
+echo "Running budget action regression tests..."
+bash "$ROOT/scripts/test-budget-action.sh"
+
+echo "Running looping verification verdict regression tests..."
+bash "$ROOT/scripts/test-looping-apply-verification.sh"
+
+echo "Checking mobile.yml native web protocol paths..."
+bash "$ROOT/scripts/check-mobile-native-paths.sh"
+
+echo "Running mobile native path regression tests..."
+bash "$ROOT/scripts/test-check-mobile-native-paths.sh"
+
+echo "Checking Looping frontend verify parity with CI..."
+bash "$ROOT/scripts/check-looping-verify-parity.sh"
+
+echo "Running Looping verify parity regression tests..."
+bash "$ROOT/scripts/test-check-looping-verify-parity.sh"
+
+echo "Running Dependabot auto-merge regression tests..."
+bash "$ROOT/scripts/test-dependabot-auto-merge.sh"
+
+echo "Running main ruleset sync regression tests..."
+bash "$ROOT/scripts/test-sync-main-ruleset.sh"
+
+echo "Running ruleset drift issue regression tests..."
+bash "$ROOT/scripts/test-sync-ruleset-drift-issue.sh"
+
+echo "Running PR preview GHCR prune regression tests..."
+bash "$ROOT/scripts/test-pr-preview-ghcr-prune.sh"
+
+echo "shellcheck, actionlint, action pinning, Dependabot labels, Dockerfile pinning, workflow concurrency, workflow permissions, cache isolation, ci-gate lists, triage validation, budget action, looping verdict, looping verify parity, mobile native paths, Dependabot auto-merge, ruleset drift, and PR preview GHCR prune checks passed"

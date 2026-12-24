@@ -58,7 +58,7 @@ builder.Services.AddSingleton<RebuildOnMetadataChangeInterceptor>();
 builder.Services.AddDbContext<MusicHoarderDbContext>((sp, options) =>
 {
     var configuration = sp.GetRequiredService<IConfiguration>();
-    options.UseNpgsql(configuration.GetConnectionString("musichoarderdb"));
+    options.UseNpgsql(DatabaseConnections.Tuned(configuration.GetConnectionString("musichoarderdb")));
     options.AddInterceptors(sp.GetRequiredService<RebuildOnMetadataChangeInterceptor>());
 });
 builder.EnrichNpgsqlDbContext<MusicHoarderDbContext>();
@@ -147,6 +147,11 @@ app.UseMiddleware<DemoReadOnlyMiddleware>();
 app.UseMiddleware<MemberWriteGuardMiddleware>();
 
 app.MapMusicHoarderEndpoints();
+
+// Before the port opens, so the health check that ends a deploy waits for it. A developer restarting
+// the API all day would rather have the start-up time back.
+if (!app.Environment.IsDevelopment())
+    await app.WarmUpAsync();
 
 app.Run();
 return 0;

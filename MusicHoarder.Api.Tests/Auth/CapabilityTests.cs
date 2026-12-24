@@ -42,13 +42,12 @@ public class CapabilityTests
     }
 
     [Fact]
-    public void Demo_holds_nothing_by_default()
+    public void A_stored_Administer_bit_does_not_make_a_member_an_administrator()
     {
-        var demo = new CurrentUser(TestUsers.DemoId, "demo@test.local", UserRole.Demo, "Demo");
+        var member = Member(Capability.TrackListening | Capability.Administer);
 
-        Assert.Equal(Capability.None, demo.Effective);
-        Assert.False(demo.Can(Capability.Administer));
-        Assert.False(demo.Can(Capability.TrackListening));
+        Assert.False(member.Can(Capability.Administer));
+        Assert.Equal(Capability.TrackListening, member.Effective);
     }
 
     [Fact]

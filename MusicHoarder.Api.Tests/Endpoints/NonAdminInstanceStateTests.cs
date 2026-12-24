@@ -59,8 +59,7 @@ public class NonAdminInstanceStateTests
             // As JSON numbers: the bare digits turn up inside a timestamp's fraction of a second.
             Assert.DoesNotContain(":7654", body);
             Assert.DoesNotContain(":5432", body);
-            var adminOnly = path == "/api/quality/progress"
-                || (who == "member" && path == "/library/directory-tree");
+            var adminOnly = path is "/api/quality/progress" or "/library/directory-tree";
             Assert.Equal(adminOnly ? StatusCodes.Status403Forbidden : StatusCodes.Status200OK, status);
         }
     }
@@ -121,6 +120,7 @@ public class NonAdminInstanceStateTests
         grading.RecordError("out_of_credits", ProviderText);
 
         var builder = WebApplication.CreateSlimBuilder();
+        builder.Services.AddSingleton<SnapshotCache>();
         builder.Services.AddSingleton<ICurrentUserAccessor>(accessor);
         builder.Services.AddScoped(_ => new MusicHoarderDbContext(dbOptions, accessor));
         builder.Services.AddSingleton<IOptions<MusicEnricherOptions>>(Microsoft.Extensions.Options.Options.Create(

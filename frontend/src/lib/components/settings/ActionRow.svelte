@@ -9,6 +9,8 @@
     busy?: boolean;
     destructive?: boolean;
     ariaLabel?: string;
+    /** The control's name in usage analytics, stamped by `scripts/usage/control-names.ts`. */
+    'data-ui'?: string;
   };
 
   const {
@@ -17,19 +19,22 @@
     disabled = false,
     busy = false,
     destructive = false,
-    ariaLabel
+    ariaLabel,
+    'data-ui': controlName
   }: Props = $props();
 </script>
 
 <!-- An action in a list: tint text (red for a destructive one), dimmed while unavailable. -->
-<GroupedList.Row {onclick} {disabled} {busy} aria-label={ariaLabel}>
+<GroupedList.Row data-ui={controlName} {onclick} {disabled} {busy} aria-label={ariaLabel}>
   <span
     class="text-body md:text-sm {disabled
       ? 'text-muted-foreground-dim'
       : destructive
         ? 'text-destructive-text'
-        : 'text-primary'}">{label}</span
+        : 'text-primary'}"
   >
+    {label}
+  </span>
   {#snippet trailing()}
     {#if busy}
       <Loader2 class="text-muted-foreground size-4 animate-spin" aria-hidden="true" />

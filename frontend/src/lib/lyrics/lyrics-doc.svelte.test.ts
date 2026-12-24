@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { ApiError } from '#lib/api-client.ts';
 import { createLyricsDoc, type LyricsDocApi } from './lyrics-doc.svelte';
 import type { LyricsStatus } from '#lib/types.ts';
 
@@ -295,8 +296,11 @@ describe('createLyricsDoc', () => {
   it('reports an unchanged lyrics re-check, and swaps the text in when there is news', async () => {
     const quiet = setup({ songId: 3, status: 'NotFound' });
     quiet.drive();
-    await quiet.doc.recheck();
+    const quietOutcome = await quiet.doc.recheck();
+    expect(quietOutcome).toEqual({ status: 'unchanged' });
     expect(quiet.doc.recheckState).toBe('unchanged');
+    expect(quiet.doc.recheckError).toBeNull();
+    expect(quiet.doc.recheckRetryable).toBe(false);
 
     const news = setup(
       { songId: 3, status: 'NotFound' },
@@ -313,10 +317,189 @@ describe('createLyricsDoc', () => {
       }
     );
     news.drive();
-    await news.doc.recheck();
+    const newsOutcome = await news.doc.recheck();
+    expect(newsOutcome).toEqual({ status: 'updated' });
     expect(news.doc.recheckState).toBe('idle');
+    expect(news.doc.recheckError).toBeNull();
+    expect(news.doc.recheckRetryable).toBe(false);
     expect(news.doc.status).toBe('Fetched');
     expect(news.doc.synced).toBe(lrc);
+  });
+
+  it('surfaces non-retryable backend reasons for 404, 422, and permission ApiError rejections', async () => {
+    const notFoundMsg = 'Song with id 3 not found.';
+    const notFound = setup(
+      { songId: 3, status: 'NotFound' },
+      {
+        api: {
+          recheckSongLyrics: vi.fn(async () => {
+            throw new ApiError(notFoundMsg, null, 404);
+          }) as LyricsDocApi['recheckSongLyrics']
+        }
+      }
+    );
+    notFound.drive();
+    const notFoundOutcome = await notFound.doc.recheck();
+    expect(notFoundOutcome).toEqual({
+      status: 'error',
+      message: notFoundMsg,
+      retryable: false
+    });
+    expect(notFound.doc.recheckState).toBe('error');
+    expect(notFound.doc.recheckError).toBe(notFoundMsg);
+    expect(notFound.doc.recheckRetryable).toBe(false);
+
+    const unprocessableMsg = 'Track is marked instrumental — LRCLIB has nothing to add.';
+    const unprocessable = setup(
+      { songId: 4, status: 'NotFound' },
+      {
+        api: {
+          recheckSongLyrics: vi.fn(async () => {
+            throw new ApiError(unprocessableMsg, null, 422);
+          }) as LyricsDocApi['recheckSongLyrics']
+        }
+      }
+    );
+    unprocessable.drive();
+    const unprocessableOutcome = await unprocessable.doc.recheck();
+    expect(unprocessableOutcome).toEqual({
+      status: 'error',
+      message: unprocessableMsg,
+      retryable: false
+    });
+    expect(unprocessable.doc.recheckState).toBe('error');
+    expect(unprocessable.doc.recheckError).toBe(unprocessableMsg);
+    expect(unprocessable.doc.recheckRetryable).toBe(false);
+
+    const forbiddenMsg = 'Admin access is required for this action.';
+    const forbidden = setup(
+      { songId: 5, status: 'NotFound' },
+      {
+        api: {
+          recheckSongLyrics: vi.fn(async () => {
+            throw new ApiError(forbiddenMsg, 'admin_required', 403);
+          }) as LyricsDocApi['recheckSongLyrics']
+        }
+      }
+    );
+    forbidden.drive();
+    const forbiddenOutcome = await forbidden.doc.recheck();
+    expect(forbiddenOutcome).toEqual({
+      status: 'error',
+      message: forbiddenMsg,
+      retryable: false
+    });
+    expect(forbidden.doc.recheckState).toBe('error');
+    expect(forbidden.doc.recheckError).toBe(forbiddenMsg);
+    expect(forbidden.doc.recheckRetryable).toBe(false);
+  });
+
+  it('returns a retryable user-safe error for network and 5xx recheck failures', async () => {
+    const network = setup(
+      { songId: 3, status: 'NotFound' },
+      {
+        api: {
+          recheckSongLyrics: vi.fn(async () => {
+            throw new TypeError('Failed to fetch');
+          }) as LyricsDocApi['recheckSongLyrics']
+        }
+      }
+    );
+    network.drive();
+    const networkOutcome = await network.doc.recheck();
+    expect(networkOutcome).toEqual({
+      status: 'error',
+      message: 'Could not search for lyrics right now.',
+      retryable: true
+    });
+    expect(network.doc.recheckState).toBe('error');
+    expect(network.doc.recheckError).toBe('Could not search for lyrics right now.');
+    expect(network.doc.recheckRetryable).toBe(true);
+
+    const server = setup(
+      { songId: 3, status: 'NotFound' },
+      {
+        api: {
+          recheckSongLyrics: vi.fn(async () => {
+            throw new ApiError('HTTP 500 Internal Server Error', null, 500);
+          }) as LyricsDocApi['recheckSongLyrics']
+        }
+      }
+    );
+    server.drive();
+    const serverOutcome = await server.doc.recheck();
+    expect(serverOutcome).toEqual({
+      status: 'error',
+      message: 'Could not search for lyrics right now.',
+      retryable: true
+    });
+    expect(server.doc.recheckState).toBe('error');
+    expect(server.doc.recheckError).not.toContain('500');
+    expect(server.doc.recheckRetryable).toBe(true);
+  });
+
+  it('enters a retryable error state when fetchTrackLyrics fails after a successful server recheck', async () => {
+    const { doc, drive } = setup(
+      { songId: 6, status: 'NotFound' },
+      {
+        api: {
+          recheckSongLyrics: vi.fn(async (id: number) => ({
+            id,
+            updated: true,
+            lyricsStatus: 'Fetched',
+            hasSyncedLyrics: true,
+            hasPlainLyrics: true
+          })),
+          fetchTrackLyrics: vi.fn(async () => {
+            throw new TypeError('network dropped');
+          }) as LyricsDocApi['fetchTrackLyrics']
+        }
+      }
+    );
+    drive();
+    const outcome = await doc.recheck();
+    expect(outcome).toEqual({
+      status: 'error',
+      message: 'Lyrics were found, but they could not be loaded right now.',
+      retryable: true
+    });
+    expect(doc.recheckState).toBe('error');
+    expect(doc.recheckError).toMatch(/Lyrics were found/i);
+    expect(doc.recheckRetryable).toBe(true);
+  });
+
+  it('discards stale recheck failures when switching tracks mid-request', async () => {
+    let rejectRecheck: (err: unknown) => void = () => {};
+    const { doc, drive, set } = setup(
+      { songId: 1, status: 'NotFound' },
+      {
+        api: {
+          recheckSongLyrics: vi.fn(
+            () =>
+              new Promise((_resolve, reject) => {
+                rejectRecheck = reject;
+              })
+          ) as LyricsDocApi['recheckSongLyrics']
+        }
+      }
+    );
+    drive();
+    const pending = doc.recheck();
+    expect(doc.recheckState).toBe('checking');
+    await flush();
+
+    set({ songId: 2, status: 'NotFound' });
+    drive();
+    expect(doc.recheckState).toBe('idle');
+    expect(doc.recheckError).toBeNull();
+    expect(doc.recheckRetryable).toBe(false);
+
+    rejectRecheck(new ApiError('Server error', null, 500));
+    const outcome = await pending;
+    expect(outcome).toEqual({ status: 'skipped' });
+    expect(doc.recheckState).toBe('idle');
+    expect(doc.recheckError).toBeNull();
+    expect(doc.recheckRetryable).toBe(false);
   });
 
   it('lets a caller that knows its own provenance outrank the song-level one', async () => {

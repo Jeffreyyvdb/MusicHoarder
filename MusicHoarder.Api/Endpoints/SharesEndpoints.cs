@@ -26,27 +26,22 @@ public static class SharesEndpoints
 {
     public static IEndpointRouteBuilder MapSharesEndpoints(this IEndpointRouteBuilder app)
     {
-        // The reads marked AllowDemoRead go through the per-user query filter on SongShares and
-        // ShareVisits only, so the demo account sees its own links (it cannot make any).
         var owner = app.MapGroup("/api/shares").WithTags("Shares").RequireAdmin();
         owner.MapPost("", CreateShare)
             .WithName("CreateShare")
             .WithSummary("Create (or return the existing) share link for a song or its whole album.");
         owner.MapGet("", ListShares)
             .WithName("ListShares")
-            .WithSummary("List the owner's active share links.")
-            .AllowDemoRead();
+            .WithSummary("List the owner's active share links.");
         owner.MapDelete("/{id:int}", RevokeShare)
             .WithName("RevokeShare")
             .WithSummary("Revoke a share link; the URL stops working immediately.");
         owner.MapGet("/stats", ListShareStats)
             .WithName("ListShareStats")
-            .WithSummary("Every share link the owner made, active and revoked, with open/visitor/play totals.")
-            .AllowDemoRead();
+            .WithSummary("Every share link the owner made, active and revoked, with open/visitor/play totals.");
         owner.MapGet("/{id:int}/stats", GetShareStats)
             .WithName("GetShareStats")
-            .WithSummary("One share link's totals, opens per day, where visitors came from, and plays per track.")
-            .AllowDemoRead();
+            .WithSummary("One share link's totals, opens per day, where visitors came from, and plays per track.");
 
         var pub = app.MapGroup("/api/share").WithTags("Shares");
         pub.MapGet("/{token}", GetSharePayload)
@@ -342,7 +337,8 @@ public static class SharesEndpoints
         // audioTime + offsetMs/1000) — anonymous viewers get it read-only.
         var songIds = songs.Select(s => s.Id).ToList();
         var videos = await db.SongMusicVideos.IgnoreQueryFilters().AsNoTracking()
-            .Where(v => songIds.Contains(v.SongId) && v.Status == MusicVideoStatus.Ready && v.FilePath != null)
+            .Where(v => songIds.Contains(v.SongId) && v.Status == MusicVideoStatus.Ready && v.FilePath != null
+                && v.PurgedAtUtc == null)
             .ToDictionaryAsync(v => v.SongId, ct);
 
         return Results.Ok(new
@@ -387,12 +383,31 @@ public static class SharesEndpoints
     }
 
     internal static async Task<IResult> StreamSharedSong(
-        string token, int id, string? format, MusicHoarderDbContext db, IPcmDecoder decoder, CancellationToken ct)
+        string token,
+        int id,
+        string? format,
+        MusicHoarderDbContext db,
+        IPcmDecoder decoder,
+        CancellationToken ct,
+        int? bitrate = null,
+        bool? skipSmaller = null,
+        ITranscodeCacheService? transcodeCache = null)
     {
         var paths = await ResolveSongInScopeAsync(db, token, id, ProjectStreamPaths, ct);
         return paths is null
             ? ShareNotFound()
-            : await SongsEndpoints.StreamSongFileAsync(paths.DestinationPath, paths.SourcePath, format, decoder, ct, decodePool: DecodePool.Share);
+            : await SongsEndpoints.StreamSongFileAsync(
+                paths.DestinationPath,
+                paths.SourcePath,
+                format,
+                decoder,
+                ct,
+                decodePool: DecodePool.Share,
+                bitrate: bitrate,
+                sourceExtension: paths.Extension,
+                sourceBitrate: paths.Bitrate,
+                skipSmaller: skipSmaller ?? true,
+                transcodeCache: transcodeCache);
     }
 
     internal static async Task<IResult> GetSharedSongCover(
@@ -493,8 +508,8 @@ public static class SharesEndpoints
             return ShareNotFound();
 
         var video = await db.SongMusicVideos.IgnoreQueryFilters().AsNoTracking()
-            .FirstOrDefaultAsync(v => v.SongId == id, ct);
-        return MusicVideoEndpoints.StreamVideoFile(video);
+            .FirstOrDefaultAsync(v => v.SongId == id && v.PurgedAtUtc == null, ct);
+        return await MusicVideoEndpoints.StreamVideoFileAsync(video, ct);
     }
 
     // ── Beacons ─────────────────────────────────────────────────────────────────────────────
@@ -729,7 +744,7 @@ public static class SharesEndpoints
         });
 
     internal static IQueryable<ProjectedShareStreamPaths> ProjectStreamPaths(IQueryable<SongMetadata> query) =>
-        query.Select(s => new ProjectedShareStreamPaths(s.DestinationPath, s.SourcePath));
+        query.Select(s => new ProjectedShareStreamPaths(s.DestinationPath, s.SourcePath, s.Extension, s.Bitrate));
 
     internal static IQueryable<ProjectedShareLyrics> ProjectLyrics(IQueryable<SongMetadata> query) =>
         query.Select(s => new ProjectedShareLyrics
@@ -774,7 +789,11 @@ public static class SharesEndpoints
         public required ProjectedLyricsPresence Lyrics { get; init; }
     }
 
-    internal sealed record ProjectedShareStreamPaths(string? DestinationPath, string? SourcePath);
+    internal sealed record ProjectedShareStreamPaths(
+        string? DestinationPath,
+        string? SourcePath,
+        string? Extension = null,
+        int? Bitrate = null);
 
     internal sealed record ProjectedShareLyrics
     {

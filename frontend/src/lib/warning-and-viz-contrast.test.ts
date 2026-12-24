@@ -249,6 +249,38 @@ describe('semantic warning token contrast (WCAG 2.2 SC 1.4.3 & SC 1.4.11)', () =
     // Preserves bg-warning text-black chips (e.g. TimelineList, YourLibraryV2)
     expect(contrastRatio(warningFill, [0, 0, 0])).toBeGreaterThanOrEqual(4.5);
   });
+
+  it.each([
+    ['light', tokens.light],
+    ['dark', tokens.dark],
+    ['light prefers-contrast: more', tokens.lightHighContrast],
+    ['dark prefers-contrast: more', tokens.darkHighContrast]
+  ])(
+    'clears 3.0:1 for warning and destructive glyphs over --secondary and black icon on --warning in %s',
+    (_label, themeTokens) => {
+      const secondaryFill = parseColor(themeTokens['--secondary']);
+      const destructiveText = toOpaqueRgb(themeTokens['--destructive-text']);
+      const warningText = toOpaqueRgb(themeTokens['--warning-text']);
+      const warningFill = toOpaqueRgb(themeTokens['--warning']);
+
+      for (const surface of ['--background', '--background-grouped', '--card', '--card-elevated']) {
+        const surfaceRgb = toOpaqueRgb(themeTokens[surface]);
+        const secondaryOnSurface = compositeOver(secondaryFill, surfaceRgb);
+        expect(
+          contrastRatio(destructiveText, secondaryOnSurface),
+          `--destructive-text on --secondary over ${surface}`
+        ).toBeGreaterThanOrEqual(3.0);
+        expect(
+          contrastRatio(warningText, secondaryOnSurface),
+          `--warning-text on --secondary over ${surface}`
+        ).toBeGreaterThanOrEqual(3.0);
+      }
+
+      expect(contrastRatio([0, 0, 0], warningFill), '#000000 on --warning').toBeGreaterThanOrEqual(
+        3.0
+      );
+    }
+  );
 });
 
 describe('chart --viz-* tokens and toneFills() contrast (WCAG 2.2 SC 1.4.11)', () => {

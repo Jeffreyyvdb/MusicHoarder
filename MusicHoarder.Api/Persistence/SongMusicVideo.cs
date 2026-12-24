@@ -97,4 +97,46 @@ public class SongMusicVideo
     public string? LastError { get; set; }
 
     public DateTime FetchedAtUtc { get; set; }
+
+    /// <summary>The file's size, measured once the video's song is removed, for the Unused files page. Null until then.</summary>
+    public long? FileSizeBytes { get; set; }
+
+    /// <summary>
+    /// When the file was deleted on purpose. The row stays, and every reader treats it as no video at all
+    /// until a new fetch or download takes the row over.
+    /// </summary>
+    public DateTime? PurgedAtUtc { get; set; }
+
+    /// <summary>
+    /// Forgets the deleted file and all that described it, so that a later fetch searches afresh instead of
+    /// taking the old video.
+    /// </summary>
+    public void MarkPurged(DateTime nowUtc)
+    {
+        Replace(new SongMusicVideo
+        {
+            Status = MusicVideoStatus.Failed,
+            FetchedAtUtc = DateTime.SpecifyKind(default, DateTimeKind.Utc),
+        });
+        PurgedAtUtc = nowUtc;
+    }
+
+    /// <summary>Makes the row describe <paramref name="fresh"/>, as a song has only one row.</summary>
+    public void Replace(SongMusicVideo fresh)
+    {
+        FilePath = fresh.FilePath;
+        YouTubeVideoId = fresh.YouTubeVideoId;
+        Status = fresh.Status;
+        Pick = fresh.Pick;
+        SyncOffsetMs = fresh.SyncOffsetMs;
+        SyncSource = fresh.SyncSource;
+        FetchedAtUtc = fresh.FetchedAtUtc;
+        SyncConfidence = null;
+        DurationSeconds = null;
+        LetterboxFraction = null;
+        PillarboxFraction = null;
+        FileSizeBytes = null;
+        LastError = null;
+        PurgedAtUtc = null;
+    }
 }

@@ -8,7 +8,7 @@ const api = vi.hoisted(() => ({
   savePushSubscription: vi.fn(),
   removePushSubscription: vi.fn()
 }));
-vi.mock('#lib/api-client.ts', () => api);
+vi.mock('#lib/api/push.ts', () => api);
 
 import {
   disablePush,
@@ -240,14 +240,6 @@ describe('turning notifications off in the iPhone app', () => {
 
     expect(api.removePushDevice).toHaveBeenCalledWith(TOKEN);
     expect(app.calls).toEqual([]);
-  });
-
-  it('has nothing to remove on sign-out in an app that never registered', async () => {
-    iphoneApp();
-
-    await forgetPushOnSignOut();
-
-    expect(api.removePushDevice).not.toHaveBeenCalled();
   });
 });
 

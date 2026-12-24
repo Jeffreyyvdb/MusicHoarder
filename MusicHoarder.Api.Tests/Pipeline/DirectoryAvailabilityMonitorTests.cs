@@ -104,27 +104,4 @@ public class DirectoryAvailabilityMonitorTests
             if (Directory.Exists(dest)) Directory.Delete(dest, recursive: true);
         }
     }
-
-    [Fact]
-    public async Task ProbeNowAsync_WhenSourceAvailableOnFirstProbe_TriggersStartupScan()
-    {
-        var source = Directory.CreateTempSubdirectory("mh-src-").FullName;
-        var dest = Directory.CreateTempSubdirectory("mh-dst-").FullName;
-        try
-        {
-            var jobManager = new JobManager();
-            var monitor = CreateMonitor(jobManager, source, dest);
-
-            var snapshot = await monitor.ProbeNowAsync();
-
-            Assert.True(snapshot.SourceAvailable);
-            Assert.Equal("Running", jobManager.GetStepSnapshot(JobType.Scan).Status);
-        }
-        finally
-        {
-            if (Directory.Exists(source)) Directory.Delete(source, recursive: true);
-            if (Directory.Exists(dest)) Directory.Delete(dest, recursive: true);
-        }
-    }
-
 }

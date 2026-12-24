@@ -3,7 +3,7 @@
 # built-in frontend is 1.5: with the directive BuildKit fetches a current frontend instead.
 
 # Build stage
-FROM mcr.microsoft.com/dotnet/sdk:11.0@sha256:6a14ece77c00a311b43289dd63ba7ae5aec70242374648fb9c32e629a1434f7d AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0@sha256:d50f6bd1a60bcc7a16eb0ea542e5663a7ddba5308a35f106c53e5c4465873831 AS build
 WORKDIR /src
 
 # Copy project files first so NuGet restore is cached independently of source changes
@@ -36,13 +36,13 @@ RUN dotnet publish MusicHoarder.Api/MusicHoarder.Api.csproj \
 # `docker build` uses, has no independent layers: there a deno bump also replaces the yt-dlp
 # layer. --checksum fails the build on a mismatch, as `sha256sum -c` does for deno.
 FROM scratch AS ytdlp
-ARG YTDLP_VERSION=2026.12.06
-ARG YTDLP_SHA256=babeaad74de6d6457ea026b3934fff8de57e0d65a353d93895957af07c427046
+ARG YTDLP_VERSION=2026.12.12
+ARG YTDLP_SHA256=57fb976d662123be366065e364f0f4a8924007c2988c7b1ca3b309201333cc7a
 ADD --chmod=755 --checksum=sha256:${YTDLP_SHA256} \
     https://github.com/yt-dlp/yt-dlp/releases/download/${YTDLP_VERSION}/yt-dlp_linux /yt-dlp
 
 # Runtime stage
-FROM mcr.microsoft.com/dotnet/aspnet:11.0@sha256:ec42ae2b180bd5ac1bb71d9aa746edacde13428a75ebc4d859917742a63edc30 AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:11.0@sha256:7307feb1b08419ff3d001b9f0280fbc090f5ec31f8de3caddac5b460e9e284a9 AS runtime
 
 # Runtime deps:
 #   - libchromaprint-tools → fpcalc for acoustic fingerprinting (AcoustID)
@@ -71,8 +71,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # would make every bump reinstall ffmpeg. Here neither bump touches the apt layer: a yt-dlp bump
 # replaces the yt-dlp layer, and a deno bump the deno layer (and, on the classic image store, the
 # yt-dlp layer above it).
-ARG DENO_VERSION=v2.9.8
-ARG DENO_SHA256=e890975bc2549807bbcc0b584ffafda72cc7c93349dd99c80483dd784f6c4609
+ARG DENO_VERSION=v2.9.9
+ARG DENO_SHA256=96d071a7efe3104f3aab665ea4cfd7be8268a9b0e1ecdb4648b0108da91dd909
 RUN curl -fsSL "https://github.com/denoland/deno/releases/download/${DENO_VERSION}/deno-x86_64-unknown-linux-gnu.zip" -o /tmp/deno.zip \
     && echo "${DENO_SHA256}  /tmp/deno.zip" | sha256sum -c - \
     && unzip -o /tmp/deno.zip -d /usr/local/bin \

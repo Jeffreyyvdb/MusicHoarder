@@ -42,6 +42,10 @@ public static class FriendsEndpoints
             .WithName("RemoveFriend")
             .WithSummary("Remove a friend: disables the account, kills its sessions, revokes its grants.");
 
+        group.MapPost("/{userId:guid}/erase", EraseAccount)
+            .WithName("EraseAccount")
+            .WithSummary("Delete an account's data for good; the stored music files stay.");
+
         group.MapPost("/{userId:guid}/grants", CreateGrant)
             .WithName("CreateFriendGrant")
             .WithSummary("Grant a friend an album, an artist, or the whole library.");
@@ -65,9 +69,9 @@ public static class FriendsEndpoints
     // ── Capabilities ────────────────────────────────────────────────────────────────────────
 
     /// <summary>
-    /// Set what one account may do. Granting <see cref="Capability.Administer"/> promotes the
-    /// account to <see cref="UserRole.Admin"/>; withdrawing it demotes back to
-    /// <see cref="UserRole.Member"/>.
+    /// Set what one account may do. Withdrawing <see cref="Capability.Administer"/> demotes an
+    /// administrator to <see cref="UserRole.Member"/>. Granting it promotes the account to
+    /// <see cref="UserRole.Admin"/> in folder mode only (<see cref="CanMakeAdmins"/>).
     /// </summary>
     internal static async Task<IResult> UpdateCapabilities(
         Guid userId,
@@ -75,6 +79,7 @@ public static class FriendsEndpoints
         MusicHoarderDbContext db,
         ICurrentUserAccessor currentUser,
         IAuthService authService,
+        IOptions<MusicEnricherOptions> options,
         CancellationToken ct)
     {
         // Self-demotion is refused rather than handled: an admin who clears their own Administer
@@ -91,6 +96,9 @@ public static class FriendsEndpoints
             return Results.BadRequest(new { error = "unknown_capability", capability = unknown });
 
         var shouldBeAdmin = (requested & Capability.Administer) == Capability.Administer;
+
+        if (shouldBeAdmin && user.Role != UserRole.Admin && !CanMakeAdmins(options.Value))
+            return Results.BadRequest(new { error = "cannot_grant_administer" });
 
         // A disabled account cannot sign in, so making it an admin would manufacture an admin that
         // can never act — and the last-admin guard below would then happily count it as cover for
@@ -126,6 +134,16 @@ public static class FriendsEndpoints
 
                 target.Role = UserRole.Member;
                 target.Capabilities = requested;
+
+                // Old invites must stay revoked even if the account is promoted again.
+                var nowUtc = DateTime.UtcNow;
+                var invites = await db.Invites.IgnoreQueryFilters()
+                    .Where(i => i.CreatedByUserId == userId
+                        && i.ConsumedAtUtc == null
+                        && i.RevokedAtUtc == null)
+                    .ToListAsync(ct);
+                foreach (var i in invites) i.RevokedAtUtc = nowUtc;
+
                 await db.SaveChangesAsync(ct);
                 await tx.CommitAsync(ct);
                 return false;
@@ -139,7 +157,7 @@ public static class FriendsEndpoints
 
             // Re-read: the tracker was cleared inside the strategy, so `user` is detached.
             var saved = await db.Users.AsNoTracking().FirstAsync(u => u.Id == userId, ct);
-            return CapabilitiesResponse(saved);
+            return CapabilitiesResponse(saved, options.Value);
         }
 
         user.Role = shouldBeAdmin ? UserRole.Admin : UserRole.Member;
@@ -149,18 +167,24 @@ public static class FriendsEndpoints
         // The role/capabilities a cached session resolution carries must not outlive this change.
         authService.InvalidateUser(userId);
 
-        return CapabilitiesResponse(user);
+        return CapabilitiesResponse(user, options.Value);
     }
 
-    private static IResult CapabilitiesResponse(User user) => Results.Ok(new
+    /// <summary>
+    /// With hosted storage the accounts are guests on one person's server, so none becomes an administrator
+    /// here. In folder mode a household can still share the administration.
+    /// </summary>
+    private static bool CanMakeAdmins(MusicEnricherOptions options) => options.StorageMode != StorageMode.Hosted;
+
+    private static IResult CapabilitiesResponse(User user, MusicEnricherOptions options) => Results.Ok(new
     {
         user.Id,
         user.Email,
         user.DisplayName,
         Role = WireRole.ToWire(user.Role),
         IsAdmin = user.Role == UserRole.Admin,
-        Capabilities = WireRole.ToWire(
-            user.Role == UserRole.Admin ? CapabilityDefaults.All : user.Capabilities),
+        CanBeAdmin = user.Role == UserRole.Admin || CanMakeAdmins(options),
+        Capabilities = WireRole.ToWire(CapabilityDefaults.Effective(user.Role, user.Capabilities)),
     });
 
     /// <summary>
@@ -296,14 +320,17 @@ public static class FriendsEndpoints
     internal static async Task<IResult> ListFriends(
         MusicHoarderDbContext db,
         ICurrentUserAccessor currentUser,
+        IOptions<MusicEnricherOptions> options,
         CancellationToken ct)
     {
+        var canMakeAdmins = CanMakeAdmins(options.Value);
+
         // Every real account except the caller's own and the shared demo login.
         //
         // Deliberately NOT filtered to Role == Member: promoting someone to admin would otherwise
         // drop them out of this list, leaving no way to demote them again short of the database.
         var friends = await db.Users.AsNoTracking()
-            .Where(u => u.Role != UserRole.Demo && u.Id != currentUser.UserId)
+            .Where(u => u.Role != UserRole.Demo && u.Id != currentUser.UserId && u.DeletedAtUtc == null)
             .OrderBy(u => u.CreatedAtUtc)
             .ToListAsync(ct);
 
@@ -323,12 +350,13 @@ public static class FriendsEndpoints
             f.IsDisabled,
             f.CreatedAtUtc,
             f.LastLoginAtUtc,
+            f.DeletionRequestedAtUtc,
             Role = WireRole.ToWire(f.Role),
             IsAdmin = f.Role == UserRole.Admin,
+            CanBeAdmin = f.Role == UserRole.Admin || canMakeAdmins,
             // Effective, not stored: an admin holds everything regardless of their column, and the
             // toggles must show that rather than a misleading set of empty switches.
-            Capabilities = WireRole.ToWire(
-                f.Role == UserRole.Admin ? CapabilityDefaults.All : f.Capabilities),
+            Capabilities = WireRole.ToWire(CapabilityDefaults.Effective(f.Role, f.Capabilities)),
             Grants = grants
                 .Where(g => g.GranteeUserId == f.Id)
                 .Select(g => new
@@ -375,17 +403,66 @@ public static class FriendsEndpoints
         // Removal ends every way back in: an unused invite for this email must not re-enable the
         // account later. Re-entry needs an invite minted after the removal.
         var invites = await db.Invites.IgnoreQueryFilters()
-            .Where(i => i.EmailNormalized == friend.EmailNormalized
+            .Where(i => (i.EmailNormalized == friend.EmailNormalized || i.CreatedByUserId == userId)
                 && i.ConsumedAtUtc == null
                 && i.RevokedAtUtc == null)
             .ToListAsync(ct);
         foreach (var i in invites) i.RevokedAtUtc = nowUtc;
 
         await db.SaveChangesAsync(ct);
+        var revokedUtc = DateTime.UtcNow;
 
         // The disabled user's cached session resolutions must die with the rows above.
         authService.InvalidateUser(userId);
+
+        // Drop account-wide push registrations so the signed-out browsers and phones stop receiving
+        // previews, including after a later re-enable. Read after the commit to catch registrations
+        // that raced the removal; PushEndpoints takes back any that save later.
+        await AuthService.DropPushRegistrationsAsync(db, userId, revokedUtc);
         return Results.NoContent();
+    }
+
+    /// <param name="requested">
+    /// The page showed a deletion request. When the person has taken it back since, nothing is deleted.
+    /// </param>
+    internal static async Task<IResult> EraseAccount(
+        Guid userId,
+        bool? requested,
+        ICurrentUserAccessor currentUser,
+        AccountEraser eraser,
+        IMagicLinkSender sender,
+        ILoggerFactory loggers)
+    {
+        // Not the request's token: closing the page must not undo a deletion, or skip telling the person.
+        var outcome = await eraser.EraseAsync(userId, currentUser.UserId, requested == true, CancellationToken.None);
+        switch (outcome.Result)
+        {
+            case AccountEraseResult.NotFound:
+                return Results.NotFound(new { message = "Account not found." });
+            case AccountEraseResult.Refused:
+                return Results.BadRequest(new { error = outcome.Reason });
+            case AccountEraseResult.RequestWithdrawn:
+                return Results.Conflict(new
+                {
+                    error = "request_withdrawn",
+                    message = "This person took their request back. Nothing was deleted.",
+                });
+            case AccountEraseResult.AlreadyErased:
+                return Results.Ok(new { EmailSent = false, AlreadyDeleted = true });
+        }
+
+        var sent = false;
+        try
+        {
+            sent = await sender.SendAccountDeletedAsync(userId, outcome.Email!) == LinkDelivery.Email;
+        }
+        catch (Exception ex)
+        {
+            // The type only: the message could repeat the address.
+            loggers.CreateLogger(typeof(FriendsEndpoints)).LogWarning(
+                "Could not email the person whose account {UserId} was deleted: {Error}", userId, ex.GetType().Name);
+        }
+        return Results.Ok(new { EmailSent = sent, AlreadyDeleted = false });
     }
 
     internal static async Task<IResult> CreateGrant(

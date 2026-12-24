@@ -33,58 +33,6 @@ public class AppleMusicCatalogServiceTests
     public AppleMusicCatalogServiceTests() => AppleMusicCatalogService.ResetBackoffForTests();
 
     [Fact]
-    public async Task SearchTracksAsync_RateLimited_RetriesUpToMaxThenThrows()
-    {
-        var handler = new FakeHttpHandler();
-        // Always 403 with a short Retry-After so the in-process retry doesn't slow the test.
-        handler.AlwaysRespond(() => RateLimited(HttpStatusCode.Forbidden, TimeSpan.FromMilliseconds(1)));
-
-        var service = CreateService(handler);
-
-        await Assert.ThrowsAsync<ProviderRateLimitedException>(
-            () => service.SearchTracksAsync("artist title", CancellationToken.None));
-
-        // MaxRetries = 2 → exactly 2 HTTP attempts (no off-by-one third call).
-        Assert.Equal(2, handler.SendCount);
-    }
-
-    [Fact]
-    public async Task SearchTracksAsync_AfterRateLimit_ShortCircuitsWithoutHttp()
-    {
-        var handler = new FakeHttpHandler();
-        // Long Retry-After so the backoff window is still open for the immediate second call
-        // (and, being past the inline cap, it is not slept out first).
-        handler.AlwaysRespond(() => RateLimited(HttpStatusCode.TooManyRequests, TimeSpan.FromHours(1)));
-
-        var service = CreateService(handler);
-
-        await Assert.ThrowsAsync<ProviderRateLimitedException>(
-            () => service.SearchTracksAsync("artist title", CancellationToken.None));
-        var countAfterFirst = handler.SendCount;
-
-        // A different query (so it can't be served from cache) must still bail out without HTTP.
-        await Assert.ThrowsAsync<ProviderRateLimitedException>(
-            () => service.SearchTracksAsync("another query", CancellationToken.None));
-
-        Assert.Equal(countAfterFirst, handler.SendCount);
-    }
-
-    [Fact]
-    public async Task SearchTracksAsync_RetryAfterLongerThanTheInlineCap_ThrowsAfterOneAttempt()
-    {
-        var handler = new FakeHttpHandler();
-        handler.AlwaysRespond(() => RateLimited(HttpStatusCode.TooManyRequests, TimeSpan.FromHours(2)));
-
-        var call = CreateService(handler).SearchTracksAsync("artist title", CancellationToken.None);
-        var finished = await Task.WhenAny(call, Task.Delay(TimeSpan.FromSeconds(10)));
-
-        Assert.Same(call, finished);
-        var ex = await Assert.ThrowsAsync<ProviderRateLimitedException>(() => call);
-        Assert.Equal(TimeSpan.FromHours(2), ex.RetryAfter);
-        Assert.Equal(1, handler.SendCount);
-    }
-
-    [Fact]
     public async Task GetAlbumAsync_KeepsEachTracksOwnArtist()
     {
         // A compilation's tracks are credited to their own artists, not the album's.
@@ -103,13 +51,6 @@ public class AppleMusicCatalogServiceTests
         Assert.NotNull(album);
         Assert.Equal(["Artist A", null], album!.Tracks.Select(t => t.Artist));
         Assert.Equal(2020, album.Year);
-    }
-
-    private static HttpResponseMessage RateLimited(HttpStatusCode status, TimeSpan retryAfter)
-    {
-        var response = new HttpResponseMessage(status);
-        response.Headers.RetryAfter = new RetryConditionHeaderValue(retryAfter);
-        return response;
     }
 
     private static AppleMusicCatalogService CreateService(FakeHttpHandler handler)

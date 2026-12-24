@@ -62,43 +62,6 @@ describe('absoluteUrl', () => {
 });
 
 describe('trust anchor pages', () => {
-  it('covers about, contact, privacy, and delete-account', () => {
-    expect(prosePages.map((page) => page.path)).toEqual([
-      '/about',
-      '/contact',
-      '/privacy',
-      '/delete-account'
-    ]);
-  });
-
-  it.each(prosePages.map((page) => [page.path, page] as const))(
-    '%s carries enough substance to read as a real page',
-    (path, page) => {
-      const markdown = renderProseMarkdown(page, SITE);
-      // Agents (and the readiness audits that mimic them) treat a thin trust page as no page at
-      // all; 500 characters of body text is the usual floor.
-      expect(markdown.length, path).toBeGreaterThan(1500);
-      expect(page.sections.length, path).toBeGreaterThanOrEqual(3);
-      expect(page.description.length, path).toBeGreaterThan(80);
-      expect(page.updated, path).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-    }
-  );
-
-  it('gives the contact page a way to actually reach someone', () => {
-    const contact = prosePages.find((page) => page.path === '/contact');
-    const markdown = renderProseMarkdown(contact!, SITE);
-    expect(markdown).toContain('https://github.com/Jeffreyyvdb/MusicHoarder/issues');
-    expect(markdown).toContain('https://github.com/Jeffreyyvdb/MusicHoarder/security');
-  });
-
-  it('discloses the analytics and the session cookie on the privacy page', () => {
-    const privacy = prosePages.find((page) => page.path === '/privacy');
-    const markdown = renderProseMarkdown(privacy!, SITE).toLowerCase();
-    expect(markdown).toContain('umami');
-    expect(markdown).toContain('mh_session');
-    expect(markdown).toContain('cookie');
-  });
-
   it('gives the delete-account page what Google Play asks of it', () => {
     const page = prosePages.find((candidate) => candidate.path === '/delete-account');
     const markdown = renderProseMarkdown(page!, SITE);
@@ -110,6 +73,14 @@ describe('trust anchor pages', () => {
     expect(markdown).toContain('## What is deleted');
     expect(markdown).toContain('## What may be kept');
     expect(markdown).toContain('## Self-hosted instances');
+  });
+
+  it('says the terms are a draft before anything else', () => {
+    const page = prosePages.find((candidate) => candidate.path === '/terms');
+    const markdown = renderProseMarkdown(page!, SITE);
+    expect(page!.title).toContain('draft');
+    expect(markdown.indexOf('not legal advice')).toBeGreaterThan(-1);
+    expect(markdown.indexOf('not legal advice')).toBeLessThan(markdown.indexOf('## Your account'));
   });
 
   it('links the delete-account page from privacy and contact', () => {

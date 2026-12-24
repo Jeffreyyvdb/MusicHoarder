@@ -76,28 +76,6 @@ public class WishlistDownloadProcessorChainTests
     }
 
     [Fact]
-    public async Task Chain_FirstProviderUnavailable_FallsThrough_RecordsFallbackFromProvider()
-    {
-        await using var db = CreateDbContext();
-        db.WishlistItems.Add(MakePending("t1"));
-        await db.SaveChangesAsync();
-
-        var spotiflac = new NamedFakeProvider("spotiflac", _ => DownloadResult.ProviderUnavailable("Name or service not known"));
-        var ytdlp = new NamedFakeProvider("yt-dlp", _ => DownloadResult.Ok("/downloads/x.opus"));
-        var processor = CreateProcessor([spotiflac, ytdlp], ["spotiflac", "yt-dlp"]);
-
-        var (_, downloaded) = await processor.ProcessBatchAsync(db, Owner, default);
-
-        Assert.Equal(1, downloaded);
-        Assert.Equal(1, ytdlp.Calls); // a down provider is skipped, not treated as an error
-        var item = await db.WishlistItems.IgnoreQueryFilters().SingleAsync();
-        Assert.Equal(WishlistItemStatus.Downloaded, item.Status);
-        Assert.Equal("yt-dlp", item.DownloadProvider);
-        Assert.Equal("spotiflac", item.FallbackFromProvider); // so the upgrade sweep comes back to it
-        Assert.Null(item.NextAttemptAtUtc);
-    }
-
-    [Fact]
     public async Task Chain_AllUnavailable_DefersWithoutBumpingAttempts()
     {
         await using var db = CreateDbContext();
@@ -142,25 +120,30 @@ public class WishlistDownloadProcessorChainTests
     }
 
     [Fact]
-    public async Task Chain_UnavailableThenTransientError_FailsWithBackoff()
+    public async Task Chain_UnavailableThenTransientError_WaitsLongerWithoutUsingAnAttempt()
     {
-        // The fallback was reached and genuinely failed: that is a counted attempt with backoff, and
-        // the chain stops there as before.
+        // The preferred provider was never asked, so a failing fallback must not use up the track's
+        // attempts: an outage longer than the attempt cap would park every wanted song. The fallback
+        // did fail, though, so it is not asked again every base delay either.
         await using var db = CreateDbContext();
-        db.WishlistItems.Add(MakePending("t1"));
+        var pending = MakePending("t1");
+        pending.AttemptCount = 4; // one short of the cap
+        db.WishlistItems.Add(pending);
         await db.SaveChangesAsync();
 
         var spotiflac = new NamedFakeProvider("spotiflac", _ => DownloadResult.ProviderUnavailable("dns"));
         var ytdlp = new NamedFakeProvider("yt-dlp", _ => DownloadResult.Failed("Sign in to confirm"));
         var processor = CreateProcessor([spotiflac, ytdlp], ["spotiflac", "yt-dlp"]);
 
+        var before = DateTime.UtcNow;
         await processor.ProcessBatchAsync(db, Owner, default);
 
         var item = await db.WishlistItems.IgnoreQueryFilters().SingleAsync();
         Assert.Equal(WishlistItemStatus.Failed, item.Status);
-        Assert.Equal(1, item.AttemptCount);
-        Assert.Equal("Sign in to confirm", item.LastError);
-        Assert.NotNull(item.NextAttemptAtUtc);
+        Assert.Equal(4, item.AttemptCount);
+        Assert.Equal("spotiflac unavailable: yt-dlp failed: Sign in to confirm", item.LastError);
+        // The wait before the last counted attempt: 30 min doubled three times.
+        Assert.InRange(item.NextAttemptAtUtc!.Value, before.AddMinutes(239), DateTime.UtcNow.AddMinutes(241));
     }
 
     [Fact]
@@ -205,6 +188,119 @@ public class WishlistDownloadProcessorChainTests
         Assert.Single(resolved);
         Assert.Equal("yt-dlp", resolved[0].Name);
     }
+
+    [Fact]
+    public async Task A_reported_source_is_not_fetched_again_for_the_track_it_was_reported_for()
+    {
+        await using var db = CreateDbContext();
+        var reported = MakePending("t1");
+        var other = MakePending("t2");
+        db.WishlistItems.AddRange(reported, other);
+        await db.SaveChangesAsync();
+        db.SongReports.AddRange(
+            Report(reported, "streaming", sourceId: null),
+            Report(reported, "yt-dlp", sourceId: "wrong-video"),
+            Report(reported, "yt-dlp", sourceId: "theirs", owner: Guid.NewGuid()));
+        await db.SaveChangesAsync();
+
+        var streaming = new NamedFakeProvider("streaming", _ => DownloadResult.Ok("/downloads/s.flac"));
+        var rejected = new System.Collections.Concurrent.ConcurrentDictionary<string, string[]>();
+        var ytdlp = new NamedFakeProvider("yt-dlp", req =>
+        {
+            rejected[req.SpotifyTrackId!] = [.. req.RejectedSourceIds ?? new HashSet<string>()];
+            return DownloadResult.Ok("/downloads/x.opus", "right-video");
+        });
+
+        await CreateProcessor([streaming, ytdlp], ["streaming", "yt-dlp"]).ProcessBatchAsync(db, Owner, default);
+
+        Assert.Equal(("yt-dlp", "streaming"), (reported.DownloadProvider, other.DownloadProvider));
+        Assert.Equal(["wrong-video"], Assert.Single(rejected).Value);
+    }
+
+    /// <summary>In folder mode a plain report only took the file away: retrying the track fetches it as before.</summary>
+    [Theory]
+    [InlineData(true, 0, WishlistItemStatus.NotFound)]
+    [InlineData(false, 1, WishlistItemStatus.Downloaded)]
+    public async Task A_track_only_the_reported_source_has_is_not_found_once_another_copy_was_asked_for(
+        bool replacement, int calls, WishlistItemStatus expected)
+    {
+        await using var db = CreateDbContext();
+        var item = MakePending("t1");
+        db.WishlistItems.Add(item);
+        await db.SaveChangesAsync();
+        var report = Report(item, "streaming", sourceId: null);
+        report.ReplacementRequested = replacement;
+        db.SongReports.Add(report);
+        await db.SaveChangesAsync();
+        var streaming = new NamedFakeProvider("streaming", _ => DownloadResult.Ok("/downloads/s.flac"));
+
+        await CreateProcessor([streaming], ["streaming"]).ProcessBatchAsync(db, Owner, default);
+
+        Assert.Equal((calls, expected), (streaming.Calls, item.Status));
+    }
+
+    [Fact]
+    public async Task A_link_somebody_pasted_is_fetched_though_it_was_reported()
+    {
+        await using var db = CreateDbContext();
+        var item = MakePending("t1");
+        (item.SourceUrl, item.YouTubeVideoId) = ("https://www.youtube.com/watch?v=wrong-video", "wrong-video");
+        db.WishlistItems.Add(item);
+        await db.SaveChangesAsync();
+        db.SongReports.Add(Report(item, "yt-dlp", sourceId: null));
+        await db.SaveChangesAsync();
+        var ytdlp = new NamedFakeProvider("yt-dlp", _ => DownloadResult.Ok("/downloads/x.opus", "wrong-video"));
+
+        await CreateProcessor([ytdlp], ["yt-dlp"]).ProcessBatchAsync(db, Owner, default);
+
+        Assert.Equal((1, WishlistItemStatus.Downloaded), (ytdlp.Calls, item.Status));
+    }
+
+    [Theory]
+    [InlineData(true, WishlistItemStatus.Downloaded)]
+    [InlineData(false, WishlistItemStatus.SkippedOwned)]
+    public async Task A_song_removed_since_it_was_matched_is_downloaded_again(bool removed, WishlistItemStatus expected)
+    {
+        await using var db = CreateDbContext();
+        var song = new SongMetadata
+        {
+            OwnerUserId = Owner,
+            SourcePath = "/downloads/old.opus",
+            FileName = "old.opus",
+            Extension = ".opus",
+            FileSizeBytes = 1,
+            LastModifiedUtc = DateTime.UtcNow,
+            IndexedAtUtc = DateTime.UtcNow,
+        };
+        if (removed) song.SoftDelete();
+        db.Songs.Add(song);
+        var item = MakePending("t1");
+        db.WishlistItems.Add(item);
+        await db.SaveChangesAsync();
+        db.SpotifyTrackLibraryMatches.Add(new SpotifyTrackLibraryMatch
+        {
+            OwnerUserId = Owner,
+            SpotifyTrackId = "t1",
+            MatchedSongId = song.Id,
+            MatchStatus = (int)MusicHoarder.Api.Spotify.ComparisonMatchStatus.InLibrary,
+        });
+        await db.SaveChangesAsync();
+        var ytdlp = new NamedFakeProvider("yt-dlp", _ => DownloadResult.Ok("/downloads/x.opus"));
+
+        await CreateProcessor([ytdlp], ["yt-dlp"]).ProcessBatchAsync(db, Owner, default);
+
+        Assert.Equal(expected, item.Status);
+    }
+
+    private static SongReport Report(WishlistItem item, string provider, string? sourceId, Guid? owner = null) => new()
+    {
+        ReplacementRequested = true,
+        OwnerUserId = owner ?? item.OwnerUserId,
+        SpotifyTrackId = item.SpotifyTrackId,
+        DownloadProvider = provider,
+        DownloadedSourceId = sourceId,
+        CreatedAtUtc = DateTime.UtcNow,
+    };
 
     private static WishlistItem MakePending(string trackId) => new()
     {

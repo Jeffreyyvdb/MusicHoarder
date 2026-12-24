@@ -1,95 +1,28 @@
-<script lang="ts" module>
-  /**
-   * The download worker's `lastError` is raw provider output (a stderr tail, an exception message).
-   * Recognise the failure classes that recur and say, in one sentence, what happened and what to do
-   * next; the raw text stays one tap away for anyone who needs it. Order matters: a deferred
-   * provider outage ("<provider> unavailable: …") must not read as "video unavailable", and the
-   * server-setup and bot-check hints win over the generic classes they often co-occur with.
-   */
-  type DownloadErrorSummary = { summary: string; next: string | null };
-
-  const DOWNLOAD_ERROR_CLASSES: { test: RegExp; summary: string; next: string | null }[] = [
-    {
-      test: /^[\w.-]+ unavailable: /i,
-      summary: "A download source couldn't be reached, so this track wasn't really tried.",
-      next: 'Nothing is wrong with the track.'
-    },
-    {
-      test: /not configured|no download provider|javascript runtime|precondition check failed|read-only file system|out of date/i,
-      summary: "The server's downloader needs attention before it can fetch this.",
-      next: 'Check the download setup on the server, then retry.'
-    },
-    {
-      test: /not a bot|bot check|confirm you[’']re not/i,
-      summary: 'The source asked this server to sign in (a bot check).',
-      next: 'Add signed-in browser cookies on the server, then retry.'
-    },
-    {
-      test: /age[- ]?restrict|confirm your age|inappropriate for some users/i,
-      summary: 'The source is age-restricted.',
-      next: "Retrying won't help without signed-in cookies on the server — or remove it."
-    },
-    {
-      test: /not (?:made this video )?available in your country|geo[- ]?(?:restrict|block)|blocked in your (?:country|region)/i,
-      summary: "The source is blocked in this server's region.",
-      next: "Retrying from here won't help — remove it."
-    },
-    {
-      test: /private video|video is private/i,
-      summary: 'The source video is private.',
-      next: 'Remove it, or retry if it is made public.'
-    },
-    {
-      test: /\b429\b|too many requests|rate[- ]?limit|quota/i,
-      summary: 'The source is rate-limiting this server.',
-      next: 'Nothing is wrong with the track — a later retry usually works.'
-    },
-    {
-      test: /no downloadable audio stream|requested format is not available|only images are available|po[ _]token/i,
-      summary: "The source didn't offer a downloadable audio stream to this server.",
-      next: 'Nothing is wrong with the track — a later retry usually works.'
-    },
-    {
-      test: /video (?:is )?unavailable|not available|has been removed|been terminated|copyright|no longer available/i,
-      summary: 'The source for this track was removed or is unavailable.',
-      next: 'Retry later, or remove it.'
-    },
-    {
-      test: /no results|no acceptable|no lossless source|candidates failed|no strictly better|not found|no resolvable/i,
-      summary: 'No source had a match for this track.',
-      next: 'Retry later, or remove it.'
-    },
-    {
-      test: /timed out|timeout|connection|network|unreachable|reset by peer/i,
-      summary: 'The download timed out or lost its connection.',
-      next: null
-    }
-  ];
-
-  function describeDownloadError(raw: string): DownloadErrorSummary {
-    for (const c of DOWNLOAD_ERROR_CLASSES) {
-      if (c.test.test(raw)) return { summary: c.summary, next: c.next };
-    }
-    return { summary: 'The download failed.', next: null };
-  }
-</script>
-
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
+  import { describeDownloadError } from '#lib/download-errors.ts';
   import { poll } from '#lib/poll.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { Badge } from '#lib/components/ui/badge/index.ts';
   import FilterChip from '#lib/components/v2/FilterChip.svelte';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
+  import WishlistSourcePickerSheet from '#lib/components/v2/WishlistSourcePickerSheet.svelte';
   import { Switch } from '#lib/components/ui/switch/index.ts';
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
-  import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+  import LazyDropdownMenu from '#lib/components/ui/dropdown-menu/LazyDropdownMenu.svelte';
+  import type { DropdownMenuModule } from '#lib/components/ui/dropdown-menu/lazy-dropdown-menu.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
+  import { Skeleton, SkeletonRegion } from '#lib/components/ui/skeleton/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
+  import {
+    activeMenuContainer,
+    captureBannerDismissHandoff,
+    captureListRemovalHandoff
+  } from '#lib/focus-handoff.ts';
   import { cn } from '#lib/utils.ts';
   import { scheduleUndoableToast } from '#lib/undo-toast.ts';
   import { toast } from 'svelte-sonner';
@@ -108,9 +41,11 @@
     Lock,
     Disc3,
     Ellipsis,
+    Search,
     SlidersHorizontal,
     TriangleAlert,
-    X
+    X,
+    FileUp
   } from '@lucide/svelte';
   import { page } from '$app/state';
   import { canRequestMusic, isAdmin } from '#lib/auth/capabilities.ts';
@@ -142,13 +77,16 @@
     type ProgressSnapshot
   } from '#lib/api-client.ts';
   import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
+  import { importListDialog } from '#lib/stores/import-list-dialog.svelte.ts';
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { wishlistFilterAnnouncement, wishlistLoadMoreAnnouncement } from '#lib/announcements.ts';
   import {
     isWishlistDownloadDisabled,
     retryFailedSummary,
-    wishlistCountLabel
+    wishlistCountLabel,
+    wishlistDownloadDisabledReason,
+    type WishlistSettingsStatus
   } from '#lib/wishlist-copy.ts';
   import { formatCount, formatRelativeFuture, formatRelativeTime } from '#lib/formatters.ts';
   import {
@@ -204,6 +142,7 @@
   let albumFillItems = $state<WishlistItem[]>([]);
   let albumFillTotal = $state(0);
   let albumFillOpen = $state(false);
+  const albumFillId = $props.id();
   let loadingMoreUser = $state(false);
   let loadingMoreAlbumFill = $state(false);
   let loadMoreUserError = $state<string | null>(null);
@@ -214,6 +153,48 @@
   let albumFillToggleRef = $state<HTMLElement | null>(null);
   let requestedListRef = $state<HTMLUListElement | null>(null);
   let albumFillListRef = $state<HTMLUListElement | null>(null);
+  let emptyStateRef = $state<HTMLElement | null>(null);
+  let pageEl = $state<HTMLElement | null>(null);
+  let pageBannerEl = $state<HTMLElement | null>(null);
+  let sheetBannerEl = $state<HTMLElement | null>(null);
+  let sheetBodyEl = $state<HTMLElement | null>(null);
+  let suppressRemoveAutoFocusItemId: number | null = null;
+
+  function handleItemMenuCloseAutoFocus(itemId: number, e: Event) {
+    if (suppressRemoveAutoFocusItemId !== itemId) return;
+    e.preventDefault();
+    suppressRemoveAutoFocusItemId = null;
+  }
+
+  function dismissPageBanner() {
+    const handoff = captureBannerDismissHandoff({
+      containers: pageBannerEl,
+      fallbacks: [
+        () => requestedHeadingRef,
+        () => pageEl?.querySelector<HTMLElement>('h1[tabindex="-1"], button:not([disabled])')
+      ]
+    });
+    banner = null;
+    void handoff.complete();
+  }
+
+  function dismissSheetBanner() {
+    const sheetContent = sheetBodyEl?.closest<HTMLElement>('[data-slot="bottom-sheet-content"]');
+    const handoff = captureBannerDismissHandoff({
+      containers: sheetBannerEl,
+      fallbackToMain: false,
+      fallbacks: [
+        () =>
+          sheetBodyEl?.querySelector<HTMLElement>(
+            'button:not([disabled]), [role="switch"]:not([aria-disabled="true"]), a[href], input:not([disabled])'
+          ),
+        () => sheetContent?.querySelector<HTMLElement>('button:not([disabled])'),
+        () => sheetContent
+      ]
+    });
+    sheetBanner = null;
+    void handoff.complete();
+  }
 
   function isFocusedInside(el: HTMLElement | null): boolean {
     if (typeof document === 'undefined' || !el) return false;
@@ -293,32 +274,70 @@
   let completionRunning = $state(false);
 
   // md+ stacks Downloads and Sources above the items, each from its own request. Until both have
-  // answered the page shows one spinner, so a section landing late never pushes the list down.
+  // answered the page shows a desktop skeleton, so a section landing late never pushes the list
+  // down. Retries keep the settled flags true so retrying one section stays in place.
   let sourcesSettled = $state(false);
   let settingsSettled = $state(false);
+  let sourcesStatus = $state<WishlistSettingsStatus>('loading');
+  let sourcesError = $state<string | null>(null);
+  let sourcesRetrying = $state(false);
+  let settingsStatus = $state<WishlistSettingsStatus>('loading');
+  let settingsError = $state<string | null>(null);
+  let settingsRetrying = $state(false);
 
   async function loadSources() {
+    if (sourcesStatus === 'error') {
+      sourcesRetrying = true;
+    } else if (!sourcesSettled) {
+      sourcesStatus = 'loading';
+    }
     try {
       const result = await fetchWishlistSources();
       sources = result.sources;
-    } catch {
-      // Non-fatal — the item list is the primary view.
+      sourcesError = null;
+      sourcesStatus = 'ready';
+    } catch (err) {
+      sourcesError =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Check your connection and try again to manage synced playlists.';
+      sourcesStatus = 'error';
     } finally {
+      sourcesRetrying = false;
       sourcesSettled = true;
     }
   }
 
   async function loadSettings() {
+    if (settingsStatus === 'error') {
+      settingsRetrying = true;
+    } else if (!settingsSettled) {
+      settingsStatus = 'loading';
+    }
     try {
       const settings = await fetchSettings();
       downloadsEnabled = settings.downloads.enabled;
       autoDownload = settings.downloads.autoDownload;
       albumCompletion = settings.downloads.albumCompletion ?? false;
-    } catch {
-      // Non-fatal — the download buttons still work; we just can't show the auto-download state.
+      settingsError = null;
+      settingsStatus = 'ready';
+    } catch (err) {
+      settingsError =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Auto-download and album completion controls are temporarily unavailable.';
+      settingsStatus = 'error';
     } finally {
+      settingsRetrying = false;
       settingsSettled = true;
     }
+  }
+
+  async function retryWishlistLoad(): Promise<void> {
+    const retries: Promise<void>[] = [loadItems()];
+    if (settingsStatus === 'error') retries.push(loadSettings());
+    if (sourcesStatus === 'error') retries.push(loadSources());
+    await Promise.all(retries);
   }
 
   // Every switch on this page is bound through a getter/setter: it shows the request's intent
@@ -516,8 +535,10 @@
   $effect(() => () => wishlistLoader.abort());
 
   $effect(() => {
-    void loadSources();
-    void loadSettings();
+    untrack(() => {
+      void loadSources();
+      void loadSettings();
+    });
   });
 
   // Reload the item list whenever the status filter changes.
@@ -616,6 +637,14 @@
     busyItems = next;
   }
 
+  let pickerItem = $state<WishlistItem | null>(null);
+  let pickerOpen = $state(false);
+
+  function openSourcePicker(item: WishlistItem) {
+    pickerItem = item;
+    pickerOpen = true;
+  }
+
   async function onRetry(item: WishlistItem) {
     setBusyItem(item.id, true);
     try {
@@ -668,9 +697,43 @@
     }
   }
 
-  function onRemoveItem(item: WishlistItem) {
+  function onRemoveItem(item: WishlistItem, options?: { fromMenu?: boolean }) {
     if (pendingRemoval.has(item.id)) return;
+    const inUserList = visibleItems.some((i) => i.id === item.id);
+    const list = inUserList ? visibleItems : visibleAlbumFill;
+    const listRef = inUserList ? requestedListRef : albumFillListRef;
+    const removedIndex = list.findIndex((i) => i.id === item.id);
+    if (options?.fromMenu) {
+      suppressRemoveAutoFocusItemId = item.id;
+    }
+    const handoff = captureListRemovalHandoff({
+      containers: [listRef, activeMenuContainer()],
+      keys: list.map((i) => i.id),
+      removedIndex,
+      resolveItem: (id) => {
+        const row = listRef?.querySelector<HTMLElement>(`li[data-wishlist-item-id="${id}"]`);
+        return (
+          row?.querySelector<HTMLElement>(
+            'button[aria-label^="Remove "], button[aria-label^="More for "]'
+          ) ?? row
+        );
+      },
+      fallbacks: inUserList
+        ? [
+            () => requestedHeadingRef,
+            () => emptyStateRef?.querySelector<HTMLElement>('button:not([disabled]), a[href]'),
+            () => emptyStateRef,
+            () => albumFillToggleRef
+          ]
+        : [
+            () => albumFillToggleRef,
+            () => requestedHeadingRef,
+            () => emptyStateRef?.querySelector<HTMLElement>('button:not([disabled]), a[href]'),
+            () => emptyStateRef
+          ]
+    });
     setPendingRemoval(item.id, true);
+    void handoff.complete();
     scheduleUndoableToast({
       message: 'Removed from wishlist',
       description: item.title,
@@ -799,14 +862,14 @@
     isWishlistDownloadDisabled({ downloadsEnabled, triggering, downloadingNow })
   );
   const downloadsDisabledTitle = $derived(
-    downloadsEnabled === false
-      ? 'Wishlist downloads are turned off in server configuration.'
-      : undefined
+    wishlistDownloadDisabledReason({ downloadsEnabled, settingsStatus })
   );
   // Show the toggle/hint only when the feature is available on this deployment.
   const showAutoDownloadControl = $derived(
     admin && downloadsEnabled === true && autoDownload !== null
   );
+  const showDownloadsError = $derived(admin && settingsStatus === 'error' && !errorIsPermission);
+  const showSourcesError = $derived(sourcesStatus === 'error' && !errorIsPermission);
   const sectionsPending = $derived(!compact && !(sourcesSettled && settingsSettled));
   const autoDownloadOff = $derived(showAutoDownloadControl && autoDownload === false);
   const showCheckAlbums = $derived(albumCompletion === true && showAutoDownloadControl);
@@ -817,7 +880,9 @@
   // explains the list (auto-download off: pending tracks wait) rides in the subtitle. md+ has the
   // room and keeps both sections inline.
   let settingsOpen = $state(false);
-  const showSettingsRow = $derived(showAutoDownloadControl || sources.length > 0);
+  const showSettingsRow = $derived(
+    showAutoDownloadControl || showDownloadsError || sources.length > 0 || showSourcesError
+  );
   $effect(() => {
     if (!compact) settingsOpen = false;
   });
@@ -929,9 +994,9 @@
   >
     {title}
     {#if count != null}
-      <span class="text-subheadline text-muted-foreground font-normal tabular-nums md:text-xs"
-        >{count.toLocaleString()}</span
-      >
+      <span class="text-subheadline text-muted-foreground font-normal tabular-nums md:text-xs">
+        {count.toLocaleString()}
+      </span>
     {/if}
   </h2>
 {/snippet}
@@ -979,16 +1044,21 @@
              after the page, and the label growing then pushed Retry failed and the title aside. -->
         <span class="text-nav-sm inline-grid text-center tabular-nums">
           <span class="invisible col-start-1 row-start-1" aria-hidden="true">Downloading 000…</span>
-          <span class="col-start-1 row-start-1"
-            >{downloadingNow ? `Downloading ${progress?.downloaded ?? 0}…` : 'Download now'}</span
-          >
+          <span class="col-start-1 row-start-1">
+            {downloadingNow ? `Downloading ${progress?.downloaded ?? 0}…` : 'Download now'}
+          </span>
         </span>
       </Button>
     {/if}
   {/if}
 {/snippet}
 
-{#snippet moreItems()}
+{#snippet moreItems(DropdownMenu: DropdownMenuModule)}
+  {#if canRequest}
+    <DropdownMenu.Item onSelect={() => importListDialog.open()}>
+      <FileUp /> Import a list…
+    </DropdownMenu.Item>
+  {/if}
   {#if compact}
     <DropdownMenu.Item disabled={retryingFailed || downloadingNow} onSelect={onRetryAllFailed}>
       <RotateCw /> Retry failed
@@ -1007,14 +1077,14 @@
   {/if}
 {/snippet}
 
-<div class="flex min-h-0 flex-1 flex-col">
+<div bind:this={pageEl} class="flex min-h-0 flex-1 flex-col">
   <ScrollArea class="min-h-0 flex-1" viewportClass="overscroll-contain">
     <PageToolbarV2
       title="Wishlist"
       {meta}
       metaFrom="lg"
       actions={downloadAction}
-      more={compact || showCheckAlbums ? moreItems : undefined}
+      more={canRequest || compact || showCheckAlbums ? moreItems : undefined}
     >
       {#snippet filterRow()}
         {#each FILTERS as f (f)}
@@ -1041,33 +1111,63 @@
     {/if}
 
     {#if banner}
-      <div class="px-4 pt-2 md:px-7">
-        {@render feedbackBanner(banner, () => (banner = null))}
+      <div bind:this={pageBannerEl} class="px-4 pt-2 md:px-7">
+        {@render feedbackBanner(banner, dismissPageBanner)}
       </div>
     {/if}
 
     {#if !compact && !sectionsPending}
       <!-- Downloads: the two deployment switches as list rows (a switch belongs in a row), each
            saying what it does — a hover title never reaches a phone. -->
-      {#if showAutoDownloadControl}
+      {#if showAutoDownloadControl || showDownloadsError}
         {@render sectionHeader('Downloads')}
         <div role="group" aria-label="Downloads" class="md:max-w-3xl">
-          {@render downloadsRows('md:px-7')}
+          {#if showDownloadsError}
+            <LoadErrorState
+              variant="row"
+              grouped={false}
+              class="md:px-7"
+              title="Couldn't load download settings"
+              detail={settingsError}
+              onRetry={loadSettings}
+              retrying={settingsRetrying}
+              announceChannel="wishlist-settings-error"
+            />
+          {:else}
+            {@render downloadsRows('md:px-7')}
+          {/if}
         </div>
-        <div class="text-footnote text-muted-foreground space-y-1 px-4 pt-1.5 md:px-7 md:text-xs">
-          {@render downloadsNote()}
-        </div>
+        {#if showAutoDownloadControl}
+          <div class="text-footnote text-muted-foreground space-y-1 px-4 pt-1.5 md:px-7 md:text-xs">
+            {@render downloadsNote()}
+          </div>
+        {/if}
       {/if}
 
       <!-- Sources -->
-      {#if sources.length > 0}
-        {@render sectionHeader('Sources', sources.length)}
+      {#if sources.length > 0 || showSourcesError}
+        {@render sectionHeader('Sources', sources.length > 0 ? sources.length : undefined)}
         <div role="group" aria-label="Sources" class="md:max-w-3xl">
-          {@render sourcesRows('md:px-7')}
+          {#if showSourcesError}
+            <LoadErrorState
+              variant="row"
+              grouped={false}
+              class="md:px-7"
+              title="Couldn't load playlist sources"
+              detail={sourcesError}
+              onRetry={loadSources}
+              retrying={sourcesRetrying}
+              announceChannel="wishlist-sources-error"
+            />
+          {:else}
+            {@render sourcesRows('md:px-7')}
+          {/if}
         </div>
-        <p class="text-footnote text-muted-foreground px-4 pt-1.5 md:px-7 md:text-xs">
-          {SOURCES_NOTE}
-        </p>
+        {#if sources.length > 0 && !showSourcesError}
+          <p class="text-footnote text-muted-foreground px-4 pt-1.5 md:px-7 md:text-xs">
+            {SOURCES_NOTE}
+          </p>
+        {/if}
       {/if}
     {/if}
 
@@ -1085,43 +1185,82 @@
         variant="empty"
         title="Couldn't load wishlist"
         detail={error}
-        onRetry={() => loadItems()}
+        onRetry={retryWishlistLoad}
         retrying={loading}
         announceChannel="wishlist-error"
       />
     {:else if sectionsPending}
-      <!-- Nothing yet: a spinner here would be pushed down when the sections above it land. -->
-      <span role="status" class="sr-only">Loading the wishlist…</span>
+      <SkeletonRegion label="Loading the wishlist…" announceChannel="wishlist-loading" class="pb-8">
+        <div class="px-4 pt-5 md:max-w-3xl md:px-7">
+          <Skeleton class="mb-2 h-4 w-24" />
+          <div class="space-y-3 py-2">
+            {#each Array(2) as _, i (i)}
+              <div class="flex items-center justify-between gap-4 py-1.5">
+                <div class="min-w-0 flex-1 space-y-1.5">
+                  <Skeleton class="h-4 w-36" />
+                  <Skeleton class="h-3 w-64 max-w-full" />
+                </div>
+                <Skeleton class="h-6 w-11 shrink-0 rounded-full" />
+              </div>
+            {/each}
+          </div>
+        </div>
+        <div class="px-4 pt-6 md:px-7">
+          <Skeleton class="mb-2 h-4 w-24" />
+          <div class="space-y-1">
+            {#each Array(5) as _, i (i)}
+              <div class="flex min-h-14 items-center gap-3 py-2">
+                <Skeleton class="size-10 shrink-0 rounded-sm" />
+                <div class="min-w-0 flex-1 space-y-1.5">
+                  <Skeleton class="h-4 w-48 max-w-full" />
+                  <Skeleton class="h-3 w-64 max-w-full" />
+                </div>
+                <Skeleton class="h-3.5 w-10 shrink-0" />
+                <Skeleton class="h-5 w-20 shrink-0 rounded-full" />
+              </div>
+            {/each}
+          </div>
+        </div>
+      </SkeletonRegion>
     {:else if loading}
       <div role="status" class="flex items-center justify-center py-12">
         <Loader2 class="text-muted-foreground size-6 animate-spin" aria-hidden="true" />
         <span class="sr-only">Loading the wishlist…</span>
       </div>
     {:else if visibleItems.length === 0 && visibleAlbumFillTotal === 0}
-      {#if statusFilter !== 'All'}
-        <EmptyState
-          icon={Heart}
-          title="No {STATUS_LABEL[statusFilter].toLowerCase()} wishlist items"
-          hint="Try another filter or show all wishlist items."
-          action={{ label: 'Show all', onclick: () => (statusFilter = 'All') }}
-        />
-      {:else}
-        <EmptyState
-          icon={Heart}
-          title="No wishlist items yet"
-          hint={canRequest
-            ? 'Paste a Spotify or YouTube link to request a track or subscribe to a playlist.'
-            : 'Requested tracks and followed playlists show up here.'}
-          action={canRequest
-            ? {
-                label: 'Add from link',
-                icon: Link2,
-                variant: 'default',
-                onclick: () => addLinkDialog.open()
-              }
-            : undefined}
-        />
-      {/if}
+      <div
+        bind:this={emptyStateRef}
+        tabindex="-1"
+        class="focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset"
+      >
+        {#if statusFilter !== 'All'}
+          <EmptyState
+            icon={Heart}
+            title="No {STATUS_LABEL[statusFilter].toLowerCase()} wishlist items"
+            hint="Try another filter or show all wishlist items."
+            action={{ label: 'Show all', onclick: () => (statusFilter = 'All') }}
+          />
+        {:else}
+          <EmptyState
+            icon={Heart}
+            title="No wishlist items yet"
+            hint={canRequest
+              ? 'Paste a Spotify or YouTube link to request a track or subscribe to a playlist.'
+              : 'Requested tracks and followed playlists show up here.'}
+            action={canRequest
+              ? {
+                  label: 'Add from link',
+                  icon: Link2,
+                  variant: 'default',
+                  onclick: () => addLinkDialog.open()
+                }
+              : undefined}
+            secondaryActions={canRequest
+              ? [{ label: 'Import a list', icon: FileUp, onclick: () => importListDialog.open() }]
+              : []}
+          />
+        {/if}
+      </div>
     {:else}
       {#if visibleItems.length > 0}
         <!-- No count: the subtitle already says how many. On a phone it is the first thing
@@ -1163,7 +1302,7 @@
             bind:ref={albumFillToggleRef}
             class="md:px-7"
             onclick={() => (albumFillOpen = !albumFillOpen)}
-            aria-expanded={albumFillOpen}
+            disclosure={{ open: albumFillOpen, controls: albumFillId }}
             label="Album fill"
             value={visibleAlbumFillTotal.toLocaleString()}
             sublabel="Tracks queued to complete albums you already own part of"
@@ -1178,7 +1317,7 @@
             {/snippet}
           </GroupedList.Row>
           {#if albumFillOpen}
-            <ul bind:this={albumFillListRef} aria-label="Album fill">
+            <ul id={albumFillId} bind:this={albumFillListRef} aria-label="Album fill">
               {#each visibleAlbumFill as item (item.id)}
                 {@render itemRow(item)}
               {/each}
@@ -1207,35 +1346,59 @@
     {#snippet trailing()}
       <BottomSheet.Action prominent onclick={() => (settingsOpen = false)}>Done</BottomSheet.Action>
     {/snippet}
-    <div class="flex flex-col gap-7 pb-2">
+    <div bind:this={sheetBodyEl} class="flex flex-col gap-7 pb-2">
       {#if sheetBanner}
-        <div class="px-4">
-          {@render feedbackBanner(sheetBanner, () => (sheetBanner = null))}
+        <div bind:this={sheetBannerEl} class="px-4">
+          {@render feedbackBanner(sheetBanner, dismissSheetBanner)}
         </div>
       {/if}
-      {#if showAutoDownloadControl}
+      {#if showAutoDownloadControl || showDownloadsError}
         <GroupedList.Section
           header="Downloads"
-          footer={hasDownloadsNote ? downloadsFooter : undefined}
+          footer={showAutoDownloadControl && hasDownloadsNote ? downloadsFooter : undefined}
         >
-          {@render downloadsRows('')}
-          {#if showCheckAlbums}
-            <!-- The More menu's "Check albums now", beside the switch it belongs to. -->
-            <GroupedList.Row disabled={completionRunning} onclick={onRunCompletionNow}>
-              <span class="text-body text-primary flex items-center gap-2">
-                {#if completionRunning}<Loader2
-                    class="size-4 animate-spin"
-                    aria-hidden="true"
-                  />{:else}<Disc3 class="size-4" aria-hidden="true" />{/if}
-                Check albums now
-              </span>
-            </GroupedList.Row>
+          {#if showDownloadsError}
+            <LoadErrorState
+              variant="row"
+              grouped={false}
+              title="Couldn't load download settings"
+              detail={settingsError}
+              onRetry={loadSettings}
+              retrying={settingsRetrying}
+              announceChannel="wishlist-settings-error"
+            />
+          {:else}
+            {@render downloadsRows('')}
+            {#if showCheckAlbums}
+              <!-- The More menu's "Check albums now", beside the switch it belongs to. -->
+              <GroupedList.Row disabled={completionRunning} onclick={onRunCompletionNow}>
+                <span class="text-body text-primary flex items-center gap-2">
+                  {#if completionRunning}<Loader2
+                      class="size-4 animate-spin"
+                      aria-hidden="true"
+                    />{:else}<Disc3 class="size-4" aria-hidden="true" />{/if}
+                  Check albums now
+                </span>
+              </GroupedList.Row>
+            {/if}
           {/if}
         </GroupedList.Section>
       {/if}
-      {#if sources.length > 0}
-        <GroupedList.Section header="Sources" footer={SOURCES_NOTE}>
-          {@render sourcesRows('')}
+      {#if sources.length > 0 || showSourcesError}
+        <GroupedList.Section header="Sources" footer={showSourcesError ? undefined : SOURCES_NOTE}>
+          {#if showSourcesError}
+            <LoadErrorState
+              variant="row"
+              grouped={false}
+              title="Couldn't load playlist sources"
+              detail={sourcesError}
+              onRetry={loadSources}
+              retrying={sourcesRetrying}
+              announceChannel="wishlist-sources-error"
+            />
+          {:else}
+            {@render sourcesRows('')}
+          {/if}
         </GroupedList.Section>
       {/if}
     </div>
@@ -1265,6 +1428,13 @@
     </AlertDialog.Footer>
   </AlertDialog.Content>
 </AlertDialog.Root>
+
+<WishlistSourcePickerSheet
+  bind:open={pickerOpen}
+  item={pickerItem}
+  {admin}
+  onPicked={() => void loadItems()}
+/>
 
 {#snippet downloadsRows(rowClass: string)}
   <GroupedList.Row
@@ -1327,9 +1497,11 @@
     <GroupedList.Row
       class={rowClass}
       label={source.name}
-      sublabel="{playlistProviderLabel(source.provider)}{source.sourceType === 'LikedSongs'
-        ? ''
-        : ' playlist'} · {formatCount(source.itemCount, 'track')}"
+      sublabel="{source.provider === 'import'
+        ? 'Imported list'
+        : `${playlistProviderLabel(source.provider)}${
+            source.sourceType === 'LikedSongs' ? '' : ' playlist'
+          }`} · {formatCount(source.itemCount, 'track')}"
     >
       {#if source.lastSyncedAtUtc}
         <span class="text-footnote text-muted-foreground md:text-xs">
@@ -1359,14 +1531,16 @@
       {/snippet}
       {#snippet trailing()}
         <span class="flex items-center gap-1">
-          <Switch
-            bind:checked={
-              () => autoSyncPending[source.id] ?? source.autoSync,
-              (on) => void onToggleAutoSync(source, on)
-            }
-            disabled={busy}
-            aria-label="Auto-sync {source.name}"
-          />
+          {#if source.sourceType !== 'ImportedList'}
+            <Switch
+              bind:checked={
+                () => autoSyncPending[source.id] ?? source.autoSync,
+                (on) => void onToggleAutoSync(source, on)
+              }
+              disabled={busy}
+              aria-label="Auto-sync {source.name}"
+            />
+          {/if}
           <Button
             variant="ghost"
             size="icon"
@@ -1457,36 +1631,53 @@
                  row's width; the ⋯ menu is the only trailing item). -->
             {@render statusInline(item)}
           {/if}
-          <span class="min-w-0 truncate"
-            >{item.artist}{item.album ? ` · ${item.album}` : ''}{item.downloadProvider &&
+          <span class="min-w-0 truncate">
+            {item.artist}{item.album ? ` · ${item.album}` : ''}{item.downloadProvider &&
             (item.status === 'Downloaded' || songId != null)
               ? ` · via ${item.downloadProvider}`
               : ''}{item.fallbackFromProvider && item.status === 'Downloaded'
               ? ` · ${item.fallbackFromProvider} was unavailable${item.libraryBuildStatus === 'Done' ? ', upgrade pending' : ''}`
-              : ''}</span
-          >
+              : ''}
+          </span>
         </div>
-        {#if item.lastError && failed}
+        {#if (item.lastError || (admin && item.providerAttempts?.length)) && failed}
           {#if admin}
-            {@const why = describeDownloadError(item.lastError)}
-            <p class="text-footnote mt-0.5 md:text-xs">
-              <span class="text-destructive-text">{why.summary}</span>
-              {#if why.next}<span class="text-muted-foreground"> {why.next}</span>{/if}
-            </p>
-            <!-- The raw worker output, readable on a phone (a title tooltip never shows there). -->
-            <details class="text-footnote relative z-10 md:text-xs">
-              <!-- 44pt tall on touch (it was 34): the raw error is one tap away, so that tap must land. -->
-              <summary
-                class="text-muted-foreground hover:text-foreground w-fit cursor-pointer py-1 select-none pointer-coarse:flex pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:items-center pointer-coarse:py-0"
-              >
-                Details
-              </summary>
-              <pre
-                class="bg-muted text-muted-foreground text-nav-xs mt-0.5 mb-1 max-h-40 overflow-auto rounded-md p-2 font-mono leading-snug break-all whitespace-pre-wrap">{item.lastError}</pre>
-            </details>
-          {:else}
-            {@const why = describeDownloadError(item.lastError)}
-            <p class="text-footnote text-destructive-text mt-0.5 md:text-xs">{why.summary}</p>
+            {#if item.lastError}
+              {@const why = describeDownloadError(item.lastError)}
+              <p class="text-footnote mt-0.5 md:text-xs">
+                <span class="text-destructive-text">{why.summary}</span>
+                {#if why.next}<span class="text-muted-foreground"> {why.next}</span>{/if}
+              </p>
+            {/if}
+            {#if item.providerAttempts && item.providerAttempts.length > 0}
+              <div class="text-footnote text-muted-foreground mt-0.5 space-y-0.5 md:text-xs">
+                {#each item.providerAttempts as attempt, idx (`${attempt.provider}-${idx}`)}
+                  <div class="truncate">
+                    <span class="text-foreground font-medium">{attempt.provider}:</span>
+                    {' '}{attempt.status === 'NotFound'
+                      ? attempt.error || 'Not found'
+                      : attempt.error
+                        ? `${attempt.status} (${attempt.error})`
+                        : attempt.status}
+                  </div>
+                {/each}
+              </div>
+            {/if}
+            {#if item.lastError}
+              <!-- The raw worker output, readable on a phone (a title tooltip never shows there). -->
+              <details class="text-footnote relative z-10 md:text-xs">
+                <!-- 44pt tall on touch (it was 34): the raw error is one tap away, so that tap must land. -->
+                <summary
+                  class="text-muted-foreground hover:text-foreground w-fit cursor-pointer py-1 select-none pointer-coarse:flex pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:items-center pointer-coarse:py-0"
+                >
+                  Details
+                </summary>
+                <pre
+                  class="bg-muted text-muted-foreground text-nav-xs mt-0.5 mb-1 max-h-40 overflow-auto rounded-md p-2 font-mono leading-snug break-all whitespace-pre-wrap">{item.lastError}</pre>
+              </details>
+            {/if}
+          {:else if item.lastError}
+            <p class="text-footnote text-destructive-text mt-0.5 md:text-xs">{item.lastError}</p>
           {/if}
         {/if}
         {#if item.status === 'Failed'}
@@ -1509,43 +1700,53 @@
       {#if compact}
         <!-- The row's menu: Open in library · Retry · Remove. Top-aligned, beside the title and
              artist lines, so a failed row's error and Details below don't push it downwards. -->
-        <DropdownMenu.Root>
-          <DropdownMenu.Trigger>
-            {#snippet child({ props })}
-              <Button
-                {...props}
-                variant="ghost"
-                size="icon"
-                class="text-muted-foreground relative z-10 -ml-1 size-11 shrink-0 self-start rounded-full"
-                aria-label="More for {item.title}"
-                disabled={busy}
+        <LazyDropdownMenu>
+          {#snippet trigger({ props })}
+            <Button
+              {...props}
+              variant="ghost"
+              size="icon"
+              class="text-muted-foreground relative z-10 -ml-1 size-11 shrink-0 self-start rounded-full"
+              aria-label="More for {item.title}"
+              disabled={busy}
+            >
+              {#if busy}<Loader2 class="animate-spin" />{:else}<Ellipsis />{/if}
+            </Button>
+          {/snippet}
+          {#snippet content(DropdownMenu)}
+            <DropdownMenu.Content
+              align="end"
+              class="min-w-52"
+              onCloseAutoFocus={(e) => handleItemMenuCloseAutoFocus(item.id, e)}
+            >
+              {#if songId != null}
+                <DropdownMenu.Item onSelect={() => songDetail.open(songId)}>
+                  <CircleCheck />
+                  {item.libraryBuildStatus === 'Done'
+                    ? 'Open in library'
+                    : item.libraryEnrichmentStatus === 'NeedsReview'
+                      ? 'Open (needs review)'
+                      : 'Open (processing)'}
+                </DropdownMenu.Item>
+              {/if}
+              {#if failed}
+                <DropdownMenu.Item onSelect={() => openSourcePicker(item)}>
+                  <Search /> Pick source
+                </DropdownMenu.Item>
+                <DropdownMenu.Item onSelect={() => onRetry(item)}>
+                  <RotateCw /> Retry
+                </DropdownMenu.Item>
+              {/if}
+              {#if songId != null || failed}<DropdownMenu.Separator />{/if}
+              <DropdownMenu.Item
+                variant="destructive"
+                onSelect={() => onRemoveItem(item, { fromMenu: true })}
               >
-                {#if busy}<Loader2 class="animate-spin" />{:else}<Ellipsis />{/if}
-              </Button>
-            {/snippet}
-          </DropdownMenu.Trigger>
-          <DropdownMenu.Content align="end" class="min-w-52">
-            {#if songId != null}
-              <DropdownMenu.Item onSelect={() => songDetail.open(songId)}>
-                <CircleCheck />
-                {item.libraryBuildStatus === 'Done'
-                  ? 'Open in library'
-                  : item.libraryEnrichmentStatus === 'NeedsReview'
-                    ? 'Open (needs review)'
-                    : 'Open (processing)'}
+                <Trash2 /> Remove
               </DropdownMenu.Item>
-            {/if}
-            {#if failed}
-              <DropdownMenu.Item onSelect={() => onRetry(item)}
-                ><RotateCw /> Retry</DropdownMenu.Item
-              >
-            {/if}
-            {#if songId != null || failed}<DropdownMenu.Separator />{/if}
-            <DropdownMenu.Item variant="destructive" onSelect={() => onRemoveItem(item)}>
-              <Trash2 /> Remove
-            </DropdownMenu.Item>
-          </DropdownMenu.Content>
-        </DropdownMenu.Root>
+            </DropdownMenu.Content>
+          {/snippet}
+        </LazyDropdownMenu>
       {:else}
         {#if songId != null}
           <Button
@@ -1582,6 +1783,16 @@
         </Badge>
 
         {#if failed}
+          <Button
+            variant="outline"
+            size="sm"
+            class="h-8 shrink-0 gap-1 px-2.5 text-xs font-medium"
+            disabled={busy}
+            onclick={() => openSourcePicker(item)}
+          >
+            <Search class="size-3.5 shrink-0" aria-hidden="true" />
+            Pick source
+          </Button>
           <Button
             variant="ghost"
             size="icon"

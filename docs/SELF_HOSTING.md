@@ -19,14 +19,11 @@ curl -fsSLO https://raw.githubusercontent.com/Jeffreyyvdb/MusicHoarder/main/dock
 docker compose up -d
 ```
 
-Then sign in (no email is sent — there's no email service configured):
+Then create your admin account right in the browser (no email server or container log access needed):
 
-1. Open `http://localhost:3000` and enter the default owner address `owner@musichoarder.local`.
-2. Grab the sign-in link from the API logs and open it in your browser:
-
-   ```bash
-   docker compose logs api | grep -i magic
-   ```
+1. Open `http://localhost:3000` (it redirects to `/login` and shows **Create admin account**).
+2. Enter your email address, an optional display name, and a password (at least 12 characters), then click **Create admin account**.
+3. You land directly in MusicHoarder — click **Scan library** or **Instance settings** from the empty library screen to start organizing your music.
 
 Two empty directories, `./music-source` and `./music-destination`, are created next to the
 compose file (run `mkdir music-source music-destination` yourself first if you want to control
@@ -41,7 +38,7 @@ below), and start the stack once:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Jeffreyyvdb/MusicHoarder/main/.env.example -o .env
-nano .env   # set POSTGRES_PASSWORD, MUSIC_SOURCE_PATH, MUSIC_DESTINATION_PATH, OWNER_EMAIL, PUBLIC_BASE_URL
+nano .env   # set POSTGRES_PASSWORD, MUSIC_SOURCE_PATH, MUSIC_DESTINATION_PATH, PUBLIC_BASE_URL
 docker compose up -d
 ```
 
@@ -103,7 +100,7 @@ Nothing is strictly required for a localhost trial — every value defaults. The
 | `POSTGRES_PASSWORD` | `musichoarder-dev` | Password for the bundled Postgres. Trial default is OK only because Postgres isn't published on the host; use a long random string for real installs. |
 | `MUSIC_SOURCE_PATH` | `./music-source` | Host path to your existing library. Mounted **read-only**; never modified. |
 | `MUSIC_DESTINATION_PATH` | `./music-destination` | Host path where the cleaned, organized copy is written. |
-| `OWNER_EMAIL` | `owner@musichoarder.local` | Admin account; sign in with this address. Just an identifier unless Resend is configured. |
+| `OWNER_EMAIL` | `owner@musichoarder.local` | Leave it unset to create the admin account in the browser. Setting it turns that screen off: the first sign-in for this address is then a magic link. It also replaces the admin email on restart. |
 | `PUBLIC_BASE_URL` | `http://localhost:3000` | The external URL you reach the app at (used for magic links + Spotify redirects). Set for LAN/proxy access. |
 
 #### Optional server and stack features
@@ -115,8 +112,9 @@ Nothing is strictly required for a localhost trial — every value defaults. The
 | `PUID` / `PGID` | — (root) | Run the API as this user and group instead of root. Every writable mount (the destination library, `musichoarder-dpkeys`, downloads and `musichoarder-content` volumes, a Soulseek downloads dir) must already belong to that user: nothing changes owners for you. Leave empty on an existing install unless you `chown` those first. |
 | `AUTO_SCAN_INTERVAL_MINUTES` | `15` | How often the source library is re-scanned so newly copied files are picked up without clicking Scan. `0` disables it. |
 | `SCAN_SETTLE_SECONDS` | `60` | How long a file must sit untouched before a scan will index it, so a scan landing mid-copy doesn't index a half-written file. `0` disables the guard. |
+| `STREAM_CACHE_MAX_MB` | `8192` | Most disk space, in MB, for songs decoded for players that cannot play the original file (Opus on an iPhone). A four-minute song takes 46 MB until it is evicted, least recently played first. It lives inside the API container, always leaves 5 GB of the disk free, and is emptied on restart. `0` turns it off, which limits how many people can listen that way at once. |
 | `ENABLE_BUILD_NEEDS_REVIEW` | `false` | When `true`, also writes "needs review" tracks into the destination folder. |
-| `STORAGE_MODE` | `Folders` | `Folders` writes tagged copies into `MUSIC_DESTINATION_PATH`; `Hosted` stores each download once in the content store with tags in Postgres (for instances without a folder-reading media server). |
+| `STORAGE_MODE` | `Folders` | `Folders` writes tagged copies into `MUSIC_DESTINATION_PATH`; `Hosted` stores each download once in the content store with tags in Postgres (for instances without a folder-reading media server). In `Hosted`, accounts share stored files: a song also moves to a better file of the same recording once the instance has one. |
 | `ENABLE_AUDIO_ASSET_ADOPTION` | `false` | When `true`, adopts existing source files into the content store without moving or modifying them. |
 | `AUDIO_ASSET_ADOPTION_CONCURRENCY` | `2` | Worker concurrency for audio asset adoption. |
 | `ENABLE_WISHLIST_DOWNLOADS` | `false` | Enables wishlist downloads in the UI and worker pipeline. |
@@ -136,6 +134,7 @@ Nothing is strictly required for a localhost trial — every value defaults. The
 | `SYNC_API_KEY` / `SYNC_REMOTE_URL` | — | Shared secret and receiver API origin (`https://…`) for instance sync. |
 | `SYNC_SOURCE_DIR` | `/data/synced-source` | Container path where a `Receive` instance stores synced source files. |
 | `APNS_TEAM_ID` / `APNS_KEY_ID` / `APNS_PRIVATE_KEY` / `APNS_BUNDLE_ID` | — / `com.musichoarder.app` | Notifications for the iPhone app, for an operator who builds the app under their own Apple developer team. See [`mobile/README.md`](../mobile/README.md#notifications). Blank → the app gets none; browsers are unaffected. |
+| `PUBLIC_ANALYTICS_ENABLED` | — | `false` turns all usage analytics off, whatever the Umami variables say. Blank leaves it on where they are set. |
 | `PUBLIC_UMAMI_SRC` / `PUBLIC_UMAMI_WEBSITE_ID` / `PUBLIC_UMAMI_RECORDER_SRC` | — | Optional self-hosted Umami analytics script URL, website ID, and session recorder URL. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` / `OTEL_EXPORTER_OTLP_PROTOCOL` / `OTEL_EXPORTER_OTLP_HEADERS` | — / `grpc` / — | Optional OpenTelemetry export to any OTLP receiver. Blank endpoint → off. |
 | `PUBLIC_LOOPING_URL` | — | Optional [Looping](https://github.com/Jeffreyyvdb/looping) problem-report inbox origin. Blank loads nothing. |
@@ -154,33 +153,59 @@ any value saved in the database.
 | `RESEND_FROM_ADDRESS` | `noreply@musichoarder.local` | **Server → Keys and integrations** (`?tab=instance`) | Verified sender address for Resend magic-link emails. |
 | `QUALITY_GRADING_API_KEY` | — | **Server → Keys and integrations** (`?tab=instance`) | API key for optional AI quality grading (OpenAI-compatible). |
 | `QUALITY_GRADING_BASE_URL` | `https://openrouter.ai/api/v1` | **Server → Keys and integrations** (`?tab=instance`) | OpenAI-compatible base URL for AI quality grading (also reused by lyrics cleanup/translation). |
-| `QUALITY_GRADING_MODEL` | `deepseek/deepseek-v4-flash` | **Server → Keys and integrations** (`?tab=instance`) | Model ID used for AI quality grading. |
+| `QUALITY_GRADING_MODEL` | `qwen/qwen4-35b-a3b` | **Server → Keys and integrations** (`?tab=instance`) | Model ID used for AI quality grading. |
 | `LYRICS_TRANSCRIPTION_API_KEY` | — | **Server → Keys and integrations** (`?tab=instance`) | AI lyrics transcription + sync. **Blank → the feature is hidden in the UI.** Groq recommended. |
 | `LYRICS_TRANSCRIPTION_BASE_URL` | `https://api.groq.com/openai/v1` | **Server → Keys and integrations** (`?tab=instance`) | OpenAI-compatible Whisper transcription endpoint. |
 | `LYRICS_TRANSCRIPTION_MODEL` | `whisper-large-v3` | **Server → Keys and integrations** (`?tab=instance`) | Whisper model ID for audio transcription. |
 | `LYRICS_TRANSCRIPTION_LLM_MODEL` | `google/gemini-2.5-flash-lite` | **Server → Keys and integrations** (`?tab=instance`) | Optional cleanup LLM for songs with no existing lyrics (reuses AI grading credentials). |
-| `LYRICS_TRANSLATION_MODEL` | `google/gemini-2.5-flash` | **Server → Keys and integrations** (`?tab=instance`) | Model ID for on-demand lyrics translation and romanization (reuses AI grading credentials). |
+| `LYRICS_GEMINI_API_KEY` | — | **Server → Keys and integrations** (`?tab=instance`) | Optional. Transcribes songs that have no official lyrics with Gemini Transcribe, with Whisper as the fallback. Sends their audio to Google, billed at about $0.19 per audio hour (December 2026). Needs `LYRICS_TRANSCRIPTION_API_KEY` too. |
+| `LYRICS_TRANSLATION_MODEL` | `google/gemini-3.8-flash` | **Server → Keys and integrations** (`?tab=instance`) | Model ID for on-demand lyrics translation and romanization (reuses AI grading credentials). |
 | `NAVIDROME_URL` / `NAVIDROME_USERNAME` / `NAVIDROME_PASSWORD` | — | **Server → Keys and integrations** (`?tab=instance`) | Two-way song like/star sync over Navidrome's Subsonic API. |
 | `SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET` | — | **Sources** (`?tab=sources`) | Spotify metadata enrichment and OAuth. |
 
 ## First login
 
-MusicHoarder uses passwordless **magic-link** sign-in.
+On a fresh deployment, MusicHoarder opens directly to a browser-based **Create admin account**
+screen — no Resend API key or terminal log access is required:
 
-1. Open the frontend and enter your `OWNER_EMAIL` (default: `owner@musichoarder.local`).
-2. If you configured Resend, the link arrives by email. **If you didn't** (`RESEND_API_KEY`
-   blank), the link is written to the API logs instead — the API announces this mode in its
-   logs at startup, and the login page reminds you after you submit. The link only appears
-   *after* you request one on the login page:
+> Whoever opens this screen first becomes the admin. On an instance the internet can reach, create
+> the account before you expose it, or set `OWNER_EMAIL`, which turns the screen off.
 
-   ```bash
-   docker compose logs api | grep -i magic
-   ```
+1. Open the frontend (`http://<host-ip>:3000` or your reverse-proxy URL).
+2. Enter your admin email, an optional display name, and a local password (at least 12 characters).
+3. Click **Create admin account** to lock first-run setup and sign in immediately.
 
-   Copy the URL into your browser to finish signing in.
+On subsequent visits (including over plain HTTP on a local network), `/login` offers an **Email
+link / Password** switcher so both password-based and passwordless accounts can sign in directly.
+You can also enroll a **passkey** under **Settings → Account** (when served over HTTPS) or use
+**magic-link** sign-in:
+
+- If you configure Resend in **Settings → Server → Keys and integrations** (or pin
+  `RESEND_API_KEY`), magic links are delivered by email.
+- If Resend is not configured, requesting a magic link writes the one-time URL to the API logs as a
+  fallback:
+
+  ```bash
+  docker compose logs api | grep -i magic
+  ```
+
+### Rotating or recovering a local password
+
+- **Change or remove a password**: Signed-in admins and members can set, rotate (optionally signing
+  out other active sessions), or remove their local password under **Settings → Account →
+  Password**. Removing it asks for the current password, unless you signed in within the last 15
+  minutes, and requires at least one enrolled passkey or a configured Resend
+  email sender so you cannot lock yourself out.
+- **Admin password recovery**: If you forget your password, select **Email link** on `/login` and
+  request a magic link for your admin email. When Resend is configured, open the emailed link; when
+  Resend is not configured, copy the one-time URL from `docker compose logs api | grep -i magic`,
+  open it in your browser, and enroll a passkey under **Settings → Account** if this server has no
+  email delivery. Then remove the forgotten password within 15 minutes of signing in, and set a new
+  one.
 
 There's also a read-only **demo** account (`DEMO_USER_EMAIL`) reachable via the "Try the demo"
-button — handy for showing the UI without exposing write access.
+button. It shows what an invited member who may request music gets, without chats or Following, and
+cannot change anything.
 
 ## Behind your reverse proxy
 
@@ -214,6 +239,19 @@ web form:
    container can read/write (see Troubleshooting).
 5. Deploy.
 
+### Advanced API settings
+
+The API reads these settings from its own environment. The compose file does not pass them through,
+so add them under `environment:` on the API service to change them.
+
+| Variable | Default | Purpose |
+|----------|:-------:|---------|
+| `MusicEnricher__AutoStartPipeline` | `true` | Runs the processing steps (fingerprint, match, build) automatically. With `false`, files are still indexed, and you start the heavy steps by hand. |
+| `MusicEnricher__SmbConcurrency` | `8` | How many files the API reads from the source share at once. |
+| `MusicEnricher__EnrichmentWorkerConcurrency` | `6` | How many songs are matched at once. |
+| `MusicEnricher__EnableAppleMusicLyrics` | `true` | Asks Apple Music for synced lyrics when LRCLIB has none, through the unofficial third-party Paxsenix proxy. The iTunes search receives the song's title and artist, and Paxsenix receives only the Apple catalog ID. |
+| `MusicEnricher__EnableGeniusLyrics` | `false` | Falls back to Genius's plain lyrics. Genius refuses datacenter addresses, so turn it on only where the server reaches genius.com. |
+
 ## Optional integrations
 
 Runtime integrations (AcoustID, Resend, AI quality grading, AI lyrics transcription and
@@ -242,7 +280,11 @@ prefer declarative management.
   *do* have LRCLIB lyrics are timed by deterministic forced alignment (no LLM); songs with *no*
   lyrics at all optionally use a fast cleanup LLM (`LYRICS_TRANSCRIPTION_LLM_MODEL`) via the AI
   grading credentials. On-demand lyrics translation and romanization also reuse the AI grading
-  credentials with `LYRICS_TRANSLATION_MODEL` (default `google/gemini-2.5-flash`).
+  credentials with `LYRICS_TRANSLATION_MODEL` (default `google/gemini-3.8-flash`).
+  A Google Gemini API key (`LYRICS_GEMINI_API_KEY`) is an optional extra. Songs with no official
+  lyrics then go to Gemini Transcribe, which gets more sung words right than Whisper, and Whisper
+  takes over when Gemini is busy. Google bills it per audio hour, and does not allow its free tier
+  for an app you offer to people in the EEA, Switzerland or the UK.
   The background transcription defaults are sized for Groq's free tier (10 requests a minute, 100 a
   day, 30 minutes of audio an hour, 2 hours a day) and leave a share of each limit for runs you start
   by hand.
@@ -250,7 +292,10 @@ prefer declarative management.
   URL, username, and password in **Settings → Server → Keys and integrations** (or pin
   `NAVIDROME_URL`, `NAVIDROME_USERNAME`, and `NAVIDROME_PASSWORD`).
 - **Umami analytics** — set `PUBLIC_UMAMI_SRC` (full `…/script.js` URL) and
-  `PUBLIC_UMAMI_WEBSITE_ID` to load a self-hosted Umami tracker.
+  `PUBLIC_UMAMI_WEBSITE_ID` to load a self-hosted Umami tracker. It counts page views, every button
+  and what people get done, without ids, names or searches (see `frontend/README.md`, "Analytics").
+  `PUBLIC_ANALYTICS_ENABLED=false` turns all of it off for the instance; anyone can turn it off for
+  their own browser under **Settings → Preferences → Privacy**.
 - **OpenTelemetry (logs, traces, metrics)** — off by default; the app's logs still go to
   `docker compose logs`. To keep them searchable, set `OTEL_EXPORTER_OTLP_ENDPOINT` to any OTLP
   receiver you run. The smallest option is one container of the standalone
@@ -270,6 +315,13 @@ prefer declarative management.
   provider chain quietly falls through to yt-dlp. Etiquette: share a folder in your slskd config —
   zero-share accounts get queued or banned by many peers — and leave MusicHoarder's built-in
   search rate limit alone unless you know why you're raising it.
+- **Clean edits are replaced automatically** — MusicHoarder compares each built song with the free
+  iTunes and Deezer previews of its clean and explicit editions. When a song it downloaded turns out
+  to be the clean edit, or has muted words, it looks for the explicit original through your download
+  chain and replaces the file once a copy passes the same comparison. A lossless file is only
+  replaced by a lossless one, so yt-dlp serves lossy songs only. Songs from your own source library
+  are reported but never replaced. Set `MusicEnricher__EnableAutomaticExplicitUpgrades=false` on the
+  API to turn it off.
 - **Streaming-FLAC acquisition (`spotiflac`)** — *legally grey, off by default.* MusicHoarder can
   fetch true-lossless FLAC for wishlist downloads via an **acquisition sidecar** (a small FastAPI
   wrapper around the [`SpotiFLAC`](https://pypi.org/project/SpotiFLAC/) module, in
@@ -380,5 +432,5 @@ docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 
 ## See also
 
-- Maintainer release/CI pipeline and zero-downtime (Docker Swarm) notes: the
-  [Deployment (CI/CD)](../README.md#deployment-cicd) section of the README.
+- Maintainer release pipeline and zero-downtime (Docker Swarm) notes:
+  [Releases and deployment](../CONTRIBUTING.md#releases-and-deployment) in `CONTRIBUTING.md`.

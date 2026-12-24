@@ -48,7 +48,8 @@ public sealed class AuthenticationMiddleware
 
         var (session, user) = resolved.Value;
         context.Items[HttpContextCurrentUserAccessor.HttpContextItemKey] = new CurrentUser(
-            user.Id, user.Email, user.Role, user.DisplayName, user.Capabilities);
+            user.Id, user.Email, user.Role, user.DisplayName, user.Capabilities,
+            HasPassword: !string.IsNullOrEmpty(user.PasswordHash));
         context.Items[SessionIdItemKey] = session.Id;
 
         await _next(context);

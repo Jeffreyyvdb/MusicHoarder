@@ -15,6 +15,7 @@
   import { Button } from '#lib/components/ui/button/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import NowPlayingArt from '#lib/components/file-browser/now-playing/NowPlayingArt.svelte';
+  import SwipeableArtwork from '#lib/components/file-browser/now-playing/SwipeableArtwork.svelte';
   import VolumeControl from '#lib/components/file-browser/now-playing/VolumeControl.svelte';
   import {
     arrive,
@@ -67,6 +68,8 @@
     bottomRow: Snippet;
     /** Accessible name for the desktop player column landmark. */
     playerLabel?: string;
+    /** Optional heading level wrapping the compact condensed top-bar button when `stage !== null`. */
+    condensedTitleTag?: 'h1' | 'h2';
     modeContent: Snippet;
   };
   const {
@@ -95,6 +98,7 @@
     transport,
     bottomRow,
     playerLabel = 'Now playing',
+    condensedTitleTag,
     modeContent
   }: Props = $props();
 
@@ -169,12 +173,12 @@
 {/snippet}
 
 {#snippet coverArt(size: number, className: string, playing = artPlaying)}
-  <NowPlayingArt
+  <SwipeableArtwork
+    active={isCurrentlyLoaded}
     artist={trackArtist}
     title={albumTitle}
     {coverUrl}
     {size}
-    corner={12}
     {playing}
     class={className}
   />
@@ -238,6 +242,33 @@
   </section>
 {/snippet}
 
+{#snippet condensedTrackButton()}
+  <button
+    type="button"
+    class={cn(
+      'focus-visible:ring-ring relative z-10 flex min-w-0 flex-1 items-center gap-3 rounded-lg py-1 text-left focus-visible:ring-2 focus-visible:outline-hidden',
+      !onClose && 'pl-2'
+    )}
+    aria-label={`${trackTitle} by ${trackArtist}. Show the artwork`}
+    onclick={onShowArtwork}
+  >
+    <span class="flex shrink-0" bind:this={thumbEl}>
+      <NowPlayingArt
+        artist={trackArtist}
+        title={albumTitle}
+        {coverUrl}
+        size={44}
+        corner={6}
+        class="shrink-0 shadow-[0_2px_8px_rgb(0_0_0/0.35)]!"
+      />
+    </span>
+    <span class="flex min-w-0 flex-col">
+      <span class="text-headline truncate">{trackTitle}</span>
+      <span class="text-subheadline text-muted-foreground truncate">{trackArtist}</span>
+    </span>
+  </button>
+{/snippet}
+
 <!-- Compact top bar, where a mouse can drag Now Playing down when dismissible (a touch can
      anywhere): the grabber (a tap closes too), ⌄, and the ⋯ menu. Outside the artwork the song is
      condensed into the bar — tap it to go back to the art. -->
@@ -253,7 +284,9 @@
         class="np-grabber relative mx-auto flex h-3 w-24 justify-center transition-opacity duration-200 after:absolute after:inset-x-0 after:-top-4 after:-bottom-4 focus-visible:outline-hidden"
         onclick={onClose}
       >
-        <span class="bg-foreground/35 mt-1.5 block h-[5px] w-9 rounded-full"></span>
+        <span
+          class="bg-sheet-grabber mt-1.5 block h-[5px] w-9 rounded-full forced-colors:bg-[CanvasText]"
+        ></span>
       </button>
     {/if}
     <div class="flex h-14 items-center gap-1 px-2">
@@ -263,30 +296,13 @@
         {@render headerLeft()}
       {/if}
       {#if stage !== null}
-        <button
-          type="button"
-          class={cn(
-            'focus-visible:ring-ring relative z-10 flex min-w-0 flex-1 items-center gap-3 rounded-lg py-1 text-left focus-visible:ring-2 focus-visible:outline-hidden',
-            !onClose && 'pl-2'
-          )}
-          aria-label={`${trackTitle} by ${trackArtist}. Show the artwork`}
-          onclick={onShowArtwork}
-        >
-          <span class="flex shrink-0" bind:this={thumbEl}>
-            <NowPlayingArt
-              artist={trackArtist}
-              title={albumTitle}
-              {coverUrl}
-              size={44}
-              corner={6}
-              class="shrink-0 shadow-[0_2px_8px_rgb(0_0_0/0.35)]!"
-            />
-          </span>
-          <span class="flex min-w-0 flex-col">
-            <span class="text-headline truncate">{trackTitle}</span>
-            <span class="text-subheadline text-muted-foreground truncate">{trackArtist}</span>
-          </span>
-        </button>
+        {#if condensedTitleTag}
+          <svelte:element this={condensedTitleTag} class="flex min-w-0 flex-1">
+            {@render condensedTrackButton()}
+          </svelte:element>
+        {:else}
+          {@render condensedTrackButton()}
+        {/if}
         {@render condensedRight?.()}
       {:else if headerCenter}
         {@render headerCenter()}
@@ -406,15 +422,7 @@
               data-drag-handle={onClose ? '' : undefined}
             >
               <div class="w-[min(100%,calc(100svh-120px))]" data-mh-np="screen" bind:this={artEl}>
-                <NowPlayingArt
-                  artist={trackArtist}
-                  title={albumTitle}
-                  {coverUrl}
-                  size={360}
-                  corner={12}
-                  playing={artPlaying}
-                  class="w-full"
-                />
+                {@render coverArt(360, 'w-full')}
               </div>
             </div>
           {/if}

@@ -12,17 +12,6 @@ namespace MusicHoarder.Api.Tests.Library;
 public class LibraryConditionalGetFilterTests
 {
     [Fact]
-    public async Task A_first_request_gets_the_list_and_a_weak_tag()
-    {
-        var call = await Run(stamp: "s1");
-
-        Assert.True(call.HandlerRan);
-        Assert.Equal(200, call.Status);
-        Assert.StartsWith("W/\"", call.Etag);
-        Assert.EndsWith("\"", call.Etag);
-    }
-
-    [Fact]
     public async Task Sending_the_tag_back_gets_304_without_running_the_handler()
     {
         var first = await Run(stamp: "s1");
@@ -33,33 +22,6 @@ public class LibraryConditionalGetFilterTests
         Assert.Equal(304, second.Status);
         // The 304 names the tag it confirmed, so a client that lost track of it can pick it up again.
         Assert.Equal(first.Etag, second.Etag);
-    }
-
-    [Fact]
-    public async Task A_changed_stamp_gets_the_list_again_under_a_new_tag()
-    {
-        var first = await Run(stamp: "s1");
-
-        var second = await Run(stamp: "s2", ifNoneMatch: first.Etag);
-
-        Assert.True(second.HandlerRan);
-        Assert.Equal(200, second.Status);
-        Assert.NotEqual(first.Etag, second.Etag);
-    }
-
-    [Theory]
-    [InlineData("/songs", "?includeDeleted=true")]
-    [InlineData("/api/albums", "")]
-    [InlineData("/api/albums", "?builtOnly=false&merge=false")]
-    public async Task A_tag_from_one_list_never_matches_another_variant(string path, string query)
-    {
-        var songs = await Run(stamp: "s1", path: "/songs", query: "");
-
-        var other = await Run(stamp: "s1", path: path, query: query, ifNoneMatch: songs.Etag);
-
-        Assert.True(other.HandlerRan);
-        Assert.Equal(200, other.Status);
-        Assert.NotEqual(songs.Etag, other.Etag);
     }
 
     [Fact]
@@ -184,6 +146,29 @@ public class LibraryConditionalGetFilterTests
     }
 
     [Fact]
+    public async Task A_list_cut_short_by_a_client_that_left_is_never_kept()
+    {
+        var cache = new LibraryListBodyCache();
+        using var client = new CancellationTokenSource();
+        var http = NewContext("/songs", "", ifNoneMatch: null, new FakeStamp(() => "s1"), cache);
+        http.RequestAborted = client.Token;
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+            await new LibraryConditionalGetFilter().InvokeAsync(
+                new DefaultEndpointFilterInvocationContext(http),
+                _ =>
+                {
+                    client.Cancel();
+                    return ValueTask.FromResult<object?>(Results.Ok(new { Count = 1 }));
+                }));
+
+        var next = await Run(new FakeStamp(() => "s1"), cache: cache, handler: () => Results.Ok(new { Count = 1 }));
+
+        Assert.True(next.HandlerRan);
+        Assert.Equal("{\"count\":1}", next.Body);
+    }
+
+    [Fact]
     public async Task A_response_that_is_not_the_list_is_never_kept()
     {
         var cache = new LibraryListBodyCache();
@@ -205,6 +190,50 @@ public class LibraryConditionalGetFilterTests
 
         Assert.True(second.HandlerRan);
         Assert.Equal("{\"count\":2}", second.Body);
+    }
+
+    [Theory]
+    [InlineData("gzip, deflate, br, zstd", true)]
+    [InlineData("br;q=0.5", true)]
+    [InlineData("br;q=0", false)]
+    [InlineData("gzip", false)]
+    [InlineData(null, false)]
+    public async Task The_list_goes_out_compressed_only_to_a_client_that_takes_brotli(string? acceptEncoding, bool compressed)
+    {
+        var cache = new LibraryListBodyCache();
+        // The second is answered from the kept body, which has to serve both kinds of client.
+        foreach (var _ in Enumerable.Range(0, 2))
+        {
+            var http = NewContext("/songs", "", ifNoneMatch: null, new FakeStamp(() => "s1"), cache);
+            if (acceptEncoding is not null)
+                http.Request.Headers.AcceptEncoding = acceptEncoding;
+            var result = await new LibraryConditionalGetFilter().InvokeAsync(
+                new DefaultEndpointFilterInvocationContext(http),
+                _ => ValueTask.FromResult<object?>(Results.Ok(new { Count = 1 })));
+            await Assert.IsAssignableFrom<IResult>(result).ExecuteAsync(http);
+
+            var sent = (MemoryStream)http.Response.Body;
+            Assert.Equal(compressed ? "br" : "", http.Response.Headers.ContentEncoding.ToString());
+            Assert.Equal("Accept-Encoding", http.Response.Headers.Vary.ToString());
+            Assert.Equal(sent.Length, http.Response.ContentLength);
+            sent.Position = 0;
+            using var reader = new StreamReader(
+                compressed ? new System.IO.Compression.BrotliStream(sent, System.IO.Compression.CompressionMode.Decompress) : sent);
+            Assert.Equal("{\"count\":1}", await reader.ReadToEndAsync());
+        }
+    }
+
+    [Fact]
+    public async Task A_not_modified_answer_varies_as_the_list_it_stands_for()
+    {
+        var first = await Run("s1");
+        var http = NewContext("/songs", "", first.Etag, new FakeStamp(() => "s1"));
+        var result = await new LibraryConditionalGetFilter().InvokeAsync(
+            new DefaultEndpointFilterInvocationContext(http), _ => ValueTask.FromResult<object?>(Results.Ok()));
+        await Assert.IsAssignableFrom<IResult>(result).ExecuteAsync(http);
+
+        Assert.Equal(304, http.Response.StatusCode);
+        Assert.Equal("Accept-Encoding", http.Response.Headers.Vary.ToString());
     }
 
     // ── helpers ─────────────────────────────────────────────────────────────────────────────

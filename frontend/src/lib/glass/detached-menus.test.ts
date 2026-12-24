@@ -8,7 +8,11 @@ const sources = import.meta.glob<string>('/src/{lib,routes}/**/*.svelte', {
 
 /** Each menu in a file, from its Root to its Content tag's own attributes. */
 const menus = (source: string) =>
-  [...source.matchAll(/<DropdownMenu\.Root[\s\S]*?<DropdownMenu\.Content\b[^>]*/g)].map(([m]) => m);
+  [
+    ...source.matchAll(
+      /<(?:DropdownMenu\.Root|LazyDropdownMenu)\b[\s\S]*?<DropdownMenu\.Content\b[^>]*/g
+    )
+  ].map(([m]) => m);
 
 /** A menu that opens at a point: its trigger is a hidden speck, or it is handed an anchor. */
 const opensAtPoint = (menu: string) =>

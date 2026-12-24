@@ -2,9 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CLICK_SWALLOW_MS,
   SLOP,
-  contentChildren,
   createHorizontalSwipe,
-  findTouch,
   resistedTravel,
   vibrateTick,
   type HorizontalSwipeConfig,
@@ -32,10 +30,15 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function touch(type: string, x: number, y: number, { ms = 16, fingers = 1, id = 3 } = {}): Event {
+function touch(
+  type: string,
+  x: number,
+  y: number,
+  { ms = 16, fingers = 1, id = 3, cancelable = true } = {}
+): Event {
   clock += ms;
   const t = { identifier: id, clientX: x, clientY: y };
-  const e = new Event(type, { cancelable: true });
+  const e = new Event(type, { cancelable });
   const lifted = type === 'touchend' || type === 'touchcancel';
   Object.defineProperty(e, 'timeStamp', { value: clock });
   return Object.assign(e, {
@@ -64,13 +67,6 @@ function attach(overrides: Partial<HorizontalSwipeConfig> = {}) {
 }
 
 describe('resistedTravel', () => {
-  it('clamps negative travel to 0 and follows 1:1 up to commit', () => {
-    expect(resistedTravel(-20, 64, 0.3)).toBe(0);
-    expect(resistedTravel(0, 64, 0.3)).toBe(0);
-    expect(resistedTravel(40, 64, 0.3)).toBe(40);
-    expect(resistedTravel(64, 64, 0.3)).toBe(64);
-  });
-
   it('applies linear resistance past commit', () => {
     expect(resistedTravel(164, 64, 0.3)).toBeCloseTo(94);
     expect(resistedTravel(180, 80, 0.35)).toBeCloseTo(115);
@@ -78,51 +74,27 @@ describe('resistedTravel', () => {
 });
 
 describe('vibrateTick', () => {
-  it('invokes navigator.vibrate with 10ms by default', () => {
-    const vibrate = vi.fn();
-    vi.stubGlobal('navigator', { vibrate });
-    vibrateTick();
-    expect(vibrate).toHaveBeenCalledWith(10);
-  });
-
-  it('swallows errors thrown by navigator.vibrate', () => {
-    vi.stubGlobal('navigator', {
-      vibrate: vi.fn(() => {
-        throw new Error('no user activation');
-      })
-    });
-    expect(() => vibrateTick()).not.toThrow();
-  });
-
   it('is a no-op when navigator.vibrate is unavailable', () => {
     vi.stubGlobal('navigator', {});
     expect(() => vibrateTick()).not.toThrow();
   });
 });
 
-describe('findTouch', () => {
-  it('returns the touch matching the identifier, or null when absent', () => {
-    const first = { identifier: 1, clientX: 10, clientY: 20 } as Touch;
-    const second = { identifier: 7, clientX: 30, clientY: 40 } as Touch;
-    const list = [first, second] as unknown as TouchList;
-    expect(findTouch(list, 7)).toBe(second);
-    expect(findTouch(list, 99)).toBeNull();
-  });
-});
-
-describe('contentChildren', () => {
-  it('filters out the excluded element and non-HTMLElement children', () => {
-    const rail = new FakeElement();
-    const content = new FakeElement();
-    const svgLike = { tagName: 'svg' };
-    node.children = [rail, content, svgLike];
-    expect(contentChildren(node as unknown as HTMLElement, rail as unknown as HTMLElement)).toEqual(
-      [content]
-    );
-  });
-});
-
 describe('createHorizontalSwipe', () => {
+  it('keeps row and reply swipes after scroll drift but lets artwork yield to scrolling', () => {
+    for (const requireCancelable of [undefined, true]) {
+      const { controller, onEnd } = attach({ requireCancelable });
+      node.dispatchEvent(touch('touchstart', 100, 200));
+      node.dispatchEvent(touch('touchmove', 106, 204));
+      node.dispatchEvent(touch('touchmove', 111, 207, { cancelable: false }));
+      node.dispatchEvent(touch('touchmove', 220, 216, { cancelable: false }));
+      node.dispatchEvent(touch('touchend', 220, 216));
+      if (requireCancelable) expect(onEnd).not.toHaveBeenCalled();
+      else expect(onEnd).toHaveBeenCalledWith(expect.objectContaining({ armed: true }));
+      controller.destroy();
+    }
+  });
+
   it('locks scroll before SLOP only when movement is clearly sideways', () => {
     const { onDecide } = attach();
     node.dispatchEvent(touch('touchstart', 100, 200, { ms: 0 }));

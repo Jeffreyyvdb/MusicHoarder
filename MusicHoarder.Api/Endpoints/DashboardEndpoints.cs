@@ -8,6 +8,7 @@ using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Scanner;
+using Npgsql;
 
 namespace MusicHoarder.Api.Endpoints;
 
@@ -19,9 +20,9 @@ public static class DashboardEndpoints
         app.MapGet("/insights", GetInsights).WithName("GetInsights");
         app.MapGet("/overview", GetOverview).WithName("GetOverview");
         app.MapGet("/library/directory-tree", GetDirectoryTree).WithName("GetDirectoryTree")
-            .RequireAdmin().AllowDemoRead();
+            .RequireAdmin();
         app.MapGet("/library/directory-tree/files", GetDirectoryFiles).WithName("GetDirectoryFiles")
-            .RequireAdmin().AllowDemoRead();
+            .RequireAdmin();
         app.MapPost("/library/directory-preferences", SetDirectoryPreference).WithName("SetDirectoryPreference")
             .RequireAdmin();
         return app;
@@ -93,7 +94,7 @@ public static class DashboardEndpoints
     /// Lists the songs that live <em>directly</em> inside a single source folder (not in nested
     /// sub-folders), so the directory-tree UI can lazily drill into a folder's actual files.
     /// </summary>
-    private static async Task<IResult> GetDirectoryFiles(
+    internal static async Task<IResult> GetDirectoryFiles(
         string? path,
         MusicHoarderDbContext db,
         IOptions<MusicEnricherOptions> options,
@@ -103,16 +104,33 @@ public static class DashboardEndpoints
             SourceRootFor(currentUser.User, options.Value), path ?? string.Empty);
         var prefixSlash = prefix.Length == 0 ? string.Empty : prefix + "/";
 
-        // Narrow to the folder's subtree in SQL (translatable + InMemory-test friendly, same as the
-        // enrich/folder endpoint), then keep only direct children — paths whose remainder has no '/'.
-        var candidates = await db.Songs
+        // Filter directly to the folder's immediate children in SQL so PostgreSQL uses the
+        // owner-scoped text_pattern_ops prefix index and never transfers nested-subfolder rows.
+        var query = db.Songs
             .AsNoTracking()
-            .Where(s => s.DeletedAtUtc == null)
-            .Where(s => prefixSlash == "" || s.SourcePath.StartsWith(prefixSlash))
+            .Where(s => s.DeletedAtUtc == null);
+
+        if (prefixSlash.Length == 0)
+        {
+            query = query.Where(s =>
+                !s.SourcePath.Contains('/')
+                && !s.SourcePath.Contains('\\'));
+        }
+        else
+        {
+            // PostgreSQL counts characters, where .NET's Length counts an emoji as two.
+            var prefixLen = prefixSlash.EnumerateRunes().Count();
+            query = query.Where(s =>
+                s.SourcePath.StartsWith(prefixSlash)
+                && s.SourcePath.Length > prefixLen
+                && !s.SourcePath.Substring(prefixLen).Contains('/')
+                && !s.SourcePath.Substring(prefixLen).Contains('\\'));
+        }
+
+        var directRows = await query
             .Select(s => new
             {
                 s.Id,
-                s.SourcePath,
                 s.FileName,
                 s.Extension,
                 s.FileSizeBytes,
@@ -123,8 +141,7 @@ public static class DashboardEndpoints
             })
             .ToListAsync();
 
-        var files = candidates
-            .Where(s => IsDirectChild(NormalizePath(s.SourcePath), prefix))
+        var files = directRows
             .OrderBy(s => s.FileName, StringComparer.OrdinalIgnoreCase)
             .Select(s => new
             {
@@ -141,16 +158,6 @@ public static class DashboardEndpoints
             .ToList();
 
         return Results.Ok(new { Path = path ?? string.Empty, Count = files.Count, Files = files });
-    }
-
-    internal static bool IsDirectChild(string normalizedSourcePath, string prefix)
-    {
-        if (prefix.Length == 0)
-            return !normalizedSourcePath.Contains('/');
-        if (!normalizedSourcePath.StartsWith(prefix + "/", StringComparison.OrdinalIgnoreCase))
-            return false;
-        var remainder = normalizedSourcePath[(prefix.Length + 1)..];
-        return remainder.Length > 0 && !remainder.Contains('/');
     }
 
     // Collapses the two persisted status enums into the single per-file state the UI renders.
@@ -342,15 +349,16 @@ public static class DashboardEndpoints
     /// </summary>
     internal static async Task<IResult> GetInsights(MusicHoarderDbContext db)
     {
-        var active = db.Songs.Where(s => s.DeletedAtUtc == null);
-        var built = active.Where(s => s.LibraryBuildStatus == LibraryBuildStatus.Done && (s.DestinationPath != null || s.AudioAssetId != null));
+        var active = db.Songs.AsNoTracking().Where(s => s.DeletedAtUtc == null);
 
-        // Most scalar counts batched into two GroupBy(_=>1) round-trips (same pattern as GetStats),
-        // which the EF InMemory provider translates cleanly (no GroupBy→First).
-        var a = await active
-            .GroupBy(_ => 1)
-            .Select(g => new InsightsSongCounts
+        // Single pass over active Songs grouped by Extension: rolls up active scalar counts,
+        // built-library scalar counts, and per-extension counts in memory across the small set
+        // of distinct file extensions.
+        var songRows = await active
+            .GroupBy(s => s.Extension)
+            .Select(g => new
             {
+                Ext = g.Key,
                 Indexed = g.Count(),
                 Fingerprinted = g.Count(s => s.HasFingerprint),
                 Matched = g.Count(s => s.EnrichmentStatus == EnrichmentStatus.Matched),
@@ -372,67 +380,116 @@ public static class DashboardEndpoints
                 ConfLow = g.Count(s => s.EnrichmentStatus == EnrichmentStatus.Matched && s.MatchConfidence != null && s.MatchConfidence < 0.75),
                 OldestIndexed = g.Min(s => s.IndexedAtUtc),
                 NewestIndexed = g.Max(s => s.IndexedAtUtc),
+                InLibrary = g.Count(s => s.LibraryBuildStatus == LibraryBuildStatus.Done && (s.DestinationPath != null || s.AudioAssetId != null)),
+                WithCover = g.Count(s => s.LibraryBuildStatus == LibraryBuildStatus.Done && (s.DestinationPath != null || s.AudioAssetId != null) && s.HasCoverArt),
+                WithLyrics = g.Count(s => s.LibraryBuildStatus == LibraryBuildStatus.Done && (s.DestinationPath != null || s.AudioAssetId != null) && s.LyricsStatus == LyricsStatus.Fetched),
+                DurationSeconds = g.Sum(s => s.LibraryBuildStatus == LibraryBuildStatus.Done && (s.DestinationPath != null || s.AudioAssetId != null) ? (s.DurationSeconds ?? 0) : 0),
+                Bytes = g.Sum(s => s.LibraryBuildStatus == LibraryBuildStatus.Done && (s.DestinationPath != null || s.AudioAssetId != null) ? s.FileSizeBytes : 0L),
             })
-            .SingleOrDefaultAsync();
+            .ToListAsync();
 
-        var b = await built
-            .GroupBy(_ => 1)
-            .Select(g => new InsightsBuiltCounts
+        var a = songRows.Count == 0
+            ? null
+            : new InsightsSongCounts
             {
-                InLibrary = g.Count(),
-                WithCover = g.Count(s => s.HasCoverArt),
-                WithLyrics = g.Count(s => s.LyricsStatus == LyricsStatus.Fetched),
-                DurationSeconds = g.Sum(s => s.DurationSeconds ?? 0),
-                Bytes = g.Sum(s => s.FileSizeBytes),
-            })
-            .SingleOrDefaultAsync();
+                Indexed = songRows.Sum(r => r.Indexed),
+                Fingerprinted = songRows.Sum(r => r.Fingerprinted),
+                Matched = songRows.Sum(r => r.Matched),
+                NeedsReview = songRows.Sum(r => r.NeedsReview),
+                FailedEnrich = songRows.Sum(r => r.FailedEnrich),
+                PendingEnrich = songRows.Sum(r => r.PendingEnrich),
+                LyricsFetched = songRows.Sum(r => r.LyricsFetched),
+                LyricsInstrumental = songRows.Sum(r => r.LyricsInstrumental),
+                LyricsNotFound = songRows.Sum(r => r.LyricsNotFound),
+                LyricsNotFetched = songRows.Sum(r => r.LyricsNotFetched),
+                LyricsFailed = songRows.Sum(r => r.LyricsFailed),
+                WithMbid = songRows.Sum(r => r.WithMbid),
+                WithSpotify = songRows.Sum(r => r.WithSpotify),
+                WithIsrc = songRows.Sum(r => r.WithIsrc),
+                ManualApprovals = songRows.Sum(r => r.ManualApprovals),
+                Duplicates = songRows.Sum(r => r.Duplicates),
+                Conf90 = songRows.Sum(r => r.Conf90),
+                Conf75 = songRows.Sum(r => r.Conf75),
+                ConfLow = songRows.Sum(r => r.ConfLow),
+                OldestIndexed = songRows.Min(r => r.OldestIndexed),
+                NewestIndexed = songRows.Max(r => r.NewestIndexed),
+            };
+
+        var inLibraryTotal = songRows.Sum(r => r.InLibrary);
+        var b = inLibraryTotal == 0
+            ? null
+            : new InsightsBuiltCounts
+            {
+                InLibrary = inLibraryTotal,
+                WithCover = songRows.Sum(r => r.WithCover),
+                WithLyrics = songRows.Sum(r => r.WithLyrics),
+                DurationSeconds = songRows.Sum(r => r.DurationSeconds),
+                Bytes = songRows.Sum(r => r.Bytes),
+            };
+
+        var byExtRaw = songRows
+            .Select(r => new InsightsExtensionCount(r.Ext, r.Indexed))
+            .ToList();
 
         // Album covers MusicHoarder physically wrote into the destination library (one per album folder).
         // The original source file's cover state isn't recorded, so this audit-log count is the honest
         // "covers we added" figure (vs library coverage %, which is the WithCover/InLibrary ratio below).
         var albumCoversAdded = await db.LibraryWriteEvents
+            .AsNoTracking()
             .Where(e => e.Kind == LibraryWriteEventKind.AlbumCoverWritten && e.AlbumFolder != null)
             .Select(e => e.AlbumFolder!)
             .Distinct()
             .CountAsync();
 
+        // Single pass over WishlistItems computing both LikedSongs and all-wishlist counts.
         // "In the library" = the linked downloaded song is built and live in the destination.
-        var liked = await db.WishlistItems
-            .Where(w => w.WishlistSource != null && w.WishlistSource.SourceType == WishlistSourceType.LikedSongs)
+        var wishlistRow = await db.WishlistItems
+            .AsNoTracking()
             .GroupBy(_ => 1)
-            .Select(g => new InsightsLikedCounts
+            .Select(g => new
             {
-                Total = g.Count(),
-                InLibrary = g.Count(w => w.DownloadedSong != null && w.DownloadedSong.DeletedAtUtc == null && w.DownloadedSong.LibraryBuildStatus == LibraryBuildStatus.Done && (w.DownloadedSong.DestinationPath != null || w.DownloadedSong.AudioAssetId != null)),
-                Downloaded = g.Count(w => w.Status == WishlistItemStatus.Downloaded || w.DownloadedSongId != null),
-                SkippedOwned = g.Count(w => w.Status == WishlistItemStatus.SkippedOwned),
-                Downloading = g.Count(w => w.Status == WishlistItemStatus.Downloading),
-                Pending = g.Count(w => w.Status == WishlistItemStatus.Pending),
-                NotFound = g.Count(w => w.Status == WishlistItemStatus.NotFound),
-                Failed = g.Count(w => w.Status == WishlistItemStatus.Failed),
+                AllTotal = g.Count(),
+                AllInLibrary = g.Count(w => w.DownloadedSong != null && w.DownloadedSong.DeletedAtUtc == null && w.DownloadedSong.LibraryBuildStatus == LibraryBuildStatus.Done && (w.DownloadedSong.DestinationPath != null || w.DownloadedSong.AudioAssetId != null)),
+                AllDownloaded = g.Count(w => w.Status == WishlistItemStatus.Downloaded || w.DownloadedSongId != null),
+                LikedTotal = g.Count(w => w.WishlistSource != null && w.WishlistSource.SourceType == WishlistSourceType.LikedSongs),
+                LikedInLibrary = g.Count(w => w.WishlistSource != null && w.WishlistSource.SourceType == WishlistSourceType.LikedSongs && w.DownloadedSong != null && w.DownloadedSong.DeletedAtUtc == null && w.DownloadedSong.LibraryBuildStatus == LibraryBuildStatus.Done && (w.DownloadedSong.DestinationPath != null || w.DownloadedSong.AudioAssetId != null)),
+                LikedDownloaded = g.Count(w => w.WishlistSource != null && w.WishlistSource.SourceType == WishlistSourceType.LikedSongs && (w.Status == WishlistItemStatus.Downloaded || w.DownloadedSongId != null)),
+                LikedSkippedOwned = g.Count(w => w.WishlistSource != null && w.WishlistSource.SourceType == WishlistSourceType.LikedSongs && w.Status == WishlistItemStatus.SkippedOwned),
+                LikedDownloading = g.Count(w => w.WishlistSource != null && w.WishlistSource.SourceType == WishlistSourceType.LikedSongs && w.Status == WishlistItemStatus.Downloading),
+                LikedPending = g.Count(w => w.WishlistSource != null && w.WishlistSource.SourceType == WishlistSourceType.LikedSongs && w.Status == WishlistItemStatus.Pending),
+                LikedNotFound = g.Count(w => w.WishlistSource != null && w.WishlistSource.SourceType == WishlistSourceType.LikedSongs && w.Status == WishlistItemStatus.NotFound),
+                LikedFailed = g.Count(w => w.WishlistSource != null && w.WishlistSource.SourceType == WishlistSourceType.LikedSongs && w.Status == WishlistItemStatus.Failed),
             })
             .SingleOrDefaultAsync();
 
-        var wishAll = await db.WishlistItems
-            .GroupBy(_ => 1)
-            .Select(g => new InsightsWishlistCounts
+        var liked = wishlistRow is null || wishlistRow.LikedTotal == 0
+            ? null
+            : new InsightsLikedCounts
             {
-                Total = g.Count(),
-                InLibrary = g.Count(w => w.DownloadedSong != null && w.DownloadedSong.DeletedAtUtc == null && w.DownloadedSong.LibraryBuildStatus == LibraryBuildStatus.Done && (w.DownloadedSong.DestinationPath != null || w.DownloadedSong.AudioAssetId != null)),
-                Downloaded = g.Count(w => w.Status == WishlistItemStatus.Downloaded || w.DownloadedSongId != null),
-            })
-            .SingleOrDefaultAsync();
+                Total = wishlistRow.LikedTotal,
+                InLibrary = wishlistRow.LikedInLibrary,
+                Downloaded = wishlistRow.LikedDownloaded,
+                SkippedOwned = wishlistRow.LikedSkippedOwned,
+                Downloading = wishlistRow.LikedDownloading,
+                Pending = wishlistRow.LikedPending,
+                NotFound = wishlistRow.LikedNotFound,
+                Failed = wishlistRow.LikedFailed,
+            };
 
-        var wishlistSources = await db.WishlistSources.CountAsync();
+        var wishAll = wishlistRow is null
+            ? null
+            : new InsightsWishlistCounts
+            {
+                Total = wishlistRow.AllTotal,
+                InLibrary = wishlistRow.AllInLibrary,
+                Downloaded = wishlistRow.AllDownloaded,
+            };
 
-        // Format breakdown — DB GroupBy+Count; the report normalises extensions in memory.
-        var byExtRaw = await active
-            .GroupBy(s => s.Extension)
-            .Select(g => new InsightsExtensionCount(g.Key, g.Count()))
-            .ToListAsync();
+        var wishlistSources = await db.WishlistSources.AsNoTracking().CountAsync();
 
         // Per-provider match counts (SongProviderAttempt is owner-scoped via its Song.OwnerUserId filter).
         var providerRaw = await db.SongProviderAttempts
+            .AsNoTracking()
             .GroupBy(p => p.Provider)
             .Select(g => new InsightsProviderCount(
                 g.Key,
@@ -440,11 +497,10 @@ public static class DashboardEndpoints
                 g.Count(x => x.Status == ProviderAttemptStatus.Matched)))
             .ToListAsync();
 
-        // Top artists / albums + distinct counts: pull three string columns over the built library;
-        // the report groups them in memory (case-insensitive, no DB collation).
-        var builtRows = await built
-            .Select(s => new InsightsBuiltTrack(s.AlbumArtist, s.Artist, s.Album))
-            .ToListAsync();
+        // Top-8 artists, top-8 albums, and distinct artist/album counts computed database-side.
+        var (topArtists, topAlbums, distinctArtists, distinctAlbums) = inLibraryTotal == 0
+            ? (Array.Empty<InsightsTopArtist>(), Array.Empty<InsightsTopAlbum>(), 0, 0)
+            : await QueryBuiltTopAndDistinctAsync(db, active);
 
         return Results.Ok(LibraryInsightsReport.Build(
             new LibraryInsightsInputs
@@ -457,19 +513,215 @@ public static class DashboardEndpoints
                 WishlistSources = wishlistSources,
                 SongsByExtension = byExtRaw,
                 AttemptsByProvider = providerRaw,
-                BuiltTracks = builtRows,
+                TopArtists = topArtists,
+                TopAlbums = topAlbums,
+                DistinctArtists = distinctArtists,
+                DistinctAlbums = distinctAlbums,
             },
             DateTime.UtcNow));
     }
 
-    private static async Task<IResult> GetStats(MusicHoarderDbContext db)
+    private sealed class InsightsTopRow
     {
-        // Single table scan for all scalar aggregates (uses stored HasFingerprint so Fingerprint
-        // TOAST values are never detoasted).
-        var summary = await db.Songs.AsNoTracking()
-            .GroupBy(_ => 1)
+        public string Kind { get; init; } = "";
+        public string Name { get; init; } = "";
+        public string Artist { get; init; } = "";
+        public int Tracks { get; init; }
+    }
+
+    private static readonly string BuiltTopAndDistinctSqlScoped = BuildBuiltTopAndDistinctSql(filterByOwner: true);
+    private static readonly string BuiltTopAndDistinctSqlUnscoped = BuildBuiltTopAndDistinctSql(filterByOwner: false);
+
+    private static string BuildBuiltTopAndDistinctSql(bool filterByOwner)
+    {
+        var ownerPredicate = filterByOwner
+            ? "\n      AND \"OwnerUserId\" = @ownerId"
+            : "";
+
+        return $"""
+            WITH built AS (
+                SELECT
+                    BTRIM(COALESCE("AlbumArtist", "Artist", ''), E' \t\r\n') AS artist_raw,
+                    BTRIM(COALESCE("Album", ''), E' \t\r\n') AS album_raw
+                FROM "Songs"
+                WHERE "DeletedAtUtc" IS NULL{ownerPredicate}
+                  AND "LibraryBuildStatus" = @doneStatus
+                  AND ("DestinationPath" IS NOT NULL OR "AudioAssetId" IS NOT NULL)
+            ),
+            artist_groups AS (
+                SELECT
+                    LOWER(artist_raw) AS k,
+                    MIN(artist_raw COLLATE "C") AS name,
+                    COUNT(*)::int AS tracks
+                FROM built
+                WHERE artist_raw <> ''
+                GROUP BY LOWER(artist_raw)
+            ),
+            album_groups AS (
+                SELECT
+                    LOWER(album_raw) AS ak,
+                    LOWER(artist_raw) AS ark,
+                    MIN(album_raw COLLATE "C") AS album,
+                    MIN(artist_raw COLLATE "C") AS artist,
+                    COUNT(*)::int AS tracks
+                FROM built
+                WHERE album_raw <> ''
+                GROUP BY LOWER(album_raw), LOWER(artist_raw)
+            )
+            (
+                SELECT 'artist' AS "Kind", name AS "Name", '' AS "Artist", tracks AS "Tracks"
+                FROM artist_groups
+                ORDER BY tracks DESC, k COLLATE "C" ASC
+                LIMIT 8
+            )
+            UNION ALL
+            (
+                SELECT 'album' AS "Kind", album AS "Name", artist AS "Artist", tracks AS "Tracks"
+                FROM album_groups
+                ORDER BY tracks DESC, ak COLLATE "C" ASC, ark COLLATE "C" ASC
+                LIMIT 8
+            )
+            UNION ALL
+            SELECT 'distinct_artists' AS "Kind", '' AS "Name", '' AS "Artist", COUNT(*)::int AS "Tracks"
+            FROM artist_groups
+            UNION ALL
+            SELECT 'distinct_albums' AS "Kind", '' AS "Name", '' AS "Artist", COUNT(*)::int AS "Tracks"
+            FROM album_groups
+            """;
+    }
+
+    private static async Task<(IReadOnlyList<InsightsTopArtist> TopArtists, IReadOnlyList<InsightsTopAlbum> TopAlbums, int DistinctArtists, int DistinctAlbums)> QueryBuiltTopAndDistinctAsync(
+        MusicHoarderDbContext db,
+        IQueryable<SongMetadata> active)
+    {
+        if (db.Database.IsRelational())
+        {
+            const int doneStatus = (int)LibraryBuildStatus.Done;
+            var ownerId = db.CurrentFilterUserId;
+
+            string sql;
+            object[] parameters;
+            if (ownerId is { } filterOwnerId)
+            {
+                sql = BuiltTopAndDistinctSqlScoped;
+                parameters =
+                [
+                    new NpgsqlParameter<int>("doneStatus", doneStatus),
+                    new NpgsqlParameter<Guid>("ownerId", filterOwnerId),
+                ];
+            }
+            else
+            {
+                sql = BuiltTopAndDistinctSqlUnscoped;
+                parameters =
+                [
+                    new NpgsqlParameter<int>("doneStatus", doneStatus),
+                ];
+            }
+
+            var rows = await db.Database
+                .SqlQueryRaw<InsightsTopRow>(sql, parameters)
+                .ToListAsync();
+
+            var topArtists = new List<InsightsTopArtist>(8);
+            var topAlbums = new List<InsightsTopAlbum>(8);
+            var distinctArtists = 0;
+            var distinctAlbums = 0;
+
+            foreach (var row in rows)
+            {
+                switch (row.Kind)
+                {
+                    case "artist":
+                        topArtists.Add(new InsightsTopArtist(row.Name, row.Tracks));
+                        break;
+                    case "album":
+                        topAlbums.Add(new InsightsTopAlbum(row.Name, row.Artist, row.Tracks));
+                        break;
+                    case "distinct_artists":
+                        distinctArtists = row.Tracks;
+                        break;
+                    case "distinct_albums":
+                        distinctAlbums = row.Tracks;
+                        break;
+                }
+            }
+
+            return (topArtists, topAlbums, distinctArtists, distinctAlbums);
+        }
+
+        // EF Core InMemory fallback: evaluate the same case-insensitive grouping and ordinal
+        // display-name selection rules as the PostgreSQL CTE without hitting EF InMemory's
+        // GroupBy→First translation limitation.
+        var builtRows = await active
+            .Where(s => s.LibraryBuildStatus == LibraryBuildStatus.Done && (s.DestinationPath != null || s.AudioAssetId != null))
+            .Select(s => new { s.AlbumArtist, s.Artist, s.Album })
+            .ToListAsync();
+
+        static string TrimArtist(string? albumArtist, string? artist) => (albumArtist ?? artist ?? "").Trim();
+
+        var artistGroups = builtRows
+            .Select(r => TrimArtist(r.AlbumArtist, r.Artist))
+            .Where(n => n.Length > 0)
+            .GroupBy(n => n.ToLowerInvariant(), StringComparer.Ordinal)
             .Select(g => new
             {
+                Key = g.Key,
+                Name = g.OrderBy(n => n, StringComparer.Ordinal).First(),
+                Tracks = g.Count(),
+            })
+            .ToList();
+
+        var inMemTopArtists = artistGroups
+            .OrderByDescending(x => x.Tracks)
+            .ThenBy(x => x.Key, StringComparer.Ordinal)
+            .Take(8)
+            .Select(x => new InsightsTopArtist(x.Name, x.Tracks))
+            .ToList();
+
+        var albumGroups = builtRows
+            .Where(r => !string.IsNullOrWhiteSpace(r.Album))
+            .Select(r => new
+            {
+                Album = r.Album!.Trim(),
+                Artist = TrimArtist(r.AlbumArtist, r.Artist),
+            })
+            .GroupBy(x => (AlbumKey: x.Album.ToLowerInvariant(), ArtistKey: x.Artist.ToLowerInvariant()))
+            .Select(g => new
+            {
+                g.Key.AlbumKey,
+                g.Key.ArtistKey,
+                Album = g.Select(x => x.Album).OrderBy(a => a, StringComparer.Ordinal).First(),
+                Artist = g.Select(x => x.Artist).OrderBy(a => a, StringComparer.Ordinal).First(),
+                Tracks = g.Count(),
+            })
+            .ToList();
+
+        var inMemTopAlbums = albumGroups
+            .OrderByDescending(x => x.Tracks)
+            .ThenBy(x => x.AlbumKey, StringComparer.Ordinal)
+            .ThenBy(x => x.ArtistKey, StringComparer.Ordinal)
+            .Take(8)
+            .Select(x => new InsightsTopAlbum(x.Album, x.Artist, x.Tracks))
+            .ToList();
+
+        return (inMemTopArtists, inMemTopAlbums, artistGroups.Count, albumGroups.Count);
+    }
+
+    internal static async Task<IResult> GetStats(
+        MusicHoarderDbContext db, ICurrentUserAccessor? currentUser = null, SnapshotCache? snapshots = null) =>
+        Results.Ok(await SnapshotCache.ReadAsync(
+            snapshots, db, currentUser?.UserId ?? Guid.Empty, nameof(GetStats), () => ReadStatsAsync(db)));
+
+    private static async Task<object> ReadStatsAsync(MusicHoarderDbContext db)
+    {
+        // Single table scan grouped by Extension for all scalar aggregates and extension counts
+        // (uses stored HasFingerprint so Fingerprint TOAST values are never detoasted).
+        var rows = await db.Songs.AsNoTracking()
+            .GroupBy(s => s.Extension)
+            .Select(g => new
+            {
+                Extension = g.Key,
                 TotalCount = g.Count(s => s.DeletedAtUtc == null),
                 DeletedCount = g.Count(s => s.DeletedAtUtc != null),
                 TotalBytes = g.Sum(s => s.DeletedAtUtc == null ? s.FileSizeBytes : 0L),
@@ -487,19 +739,29 @@ public static class DashboardEndpoints
                 OldestModified = g.Min(s => s.DeletedAtUtc == null ? (DateTime?)s.LastModifiedUtc : null),
                 NewestModified = g.Max(s => s.DeletedAtUtc == null ? (DateTime?)s.LastModifiedUtc : null),
             })
-            .SingleOrDefaultAsync();
-
-        var totalCount = summary?.TotalCount ?? 0;
-        var deletedCount = summary?.DeletedCount ?? 0;
-
-        var byExtensionRaw = await db.Songs.AsNoTracking()
-            .Where(s => s.DeletedAtUtc == null)
-            .GroupBy(s => s.Extension)
-            .Select(g => new { Extension = g.Key, Count = g.Count() })
             .ToListAsync();
-        var byExtension = byExtensionRaw
-            .GroupBy(x => x.Extension?.ToLowerInvariant() ?? "")
-            .Select(g => new { Extension = g.Key, Count = g.Sum(x => x.Count) })
+
+        var totalCount = rows.Sum(r => r.TotalCount);
+        var deletedCount = rows.Sum(r => r.DeletedCount);
+        var totalBytes = rows.Sum(r => r.TotalBytes);
+        var totalDurationSeconds = rows.Sum(r => r.TotalDurationSeconds);
+        var trackCountWithDuration = rows.Sum(r => r.TrackCountWithDuration);
+        var withFingerprint = rows.Sum(r => r.WithFingerprint);
+        var withMusicBrainzId = rows.Sum(r => r.WithMusicBrainzId);
+        var withSpotifyId = rows.Sum(r => r.WithSpotifyId);
+        var withIsrc = rows.Sum(r => r.WithIsrc);
+        var withArtist = rows.Sum(r => r.WithArtist);
+        var withAlbum = rows.Sum(r => r.WithAlbum);
+        var withTitle = rows.Sum(r => r.WithTitle);
+        var oldestIndexed = rows.Count == 0 ? null : rows.Min(r => r.OldestIndexed);
+        var newestIndexed = rows.Count == 0 ? null : rows.Max(r => r.NewestIndexed);
+        var oldestModified = rows.Count == 0 ? null : rows.Min(r => r.OldestModified);
+        var newestModified = rows.Count == 0 ? null : rows.Max(r => r.NewestModified);
+
+        var byExtension = rows
+            .Where(r => r.TotalCount > 0)
+            .GroupBy(r => r.Extension?.ToLowerInvariant() ?? "")
+            .Select(g => new { Extension = g.Key, Count = g.Sum(x => x.TotalCount) })
             .OrderByDescending(x => x.Count)
             .ToList();
 
@@ -510,67 +772,77 @@ public static class DashboardEndpoints
                 Total = totalCount,
                 Deleted = deletedCount,
             },
-            Storage = totalCount == 0 || summary is null
+            Storage = totalCount == 0
                 ? null
                 : new
                 {
-                    TotalBytes = summary.TotalBytes,
-                    TotalGiB = Math.Round(summary.TotalBytes / (1024.0 * 1024.0 * 1024.0), 2),
-                    AverageBytesPerTrack = summary.TotalBytes / totalCount,
+                    TotalBytes = totalBytes,
+                    TotalGiB = Math.Round(totalBytes / (1024.0 * 1024.0 * 1024.0), 2),
+                    AverageBytesPerTrack = totalBytes / totalCount,
                 },
-            Duration = summary is null || summary.TrackCountWithDuration == 0
+            Duration = trackCountWithDuration == 0
                 ? null
                 : new
                 {
-                    TotalSeconds = summary.TotalDurationSeconds,
-                    TotalHours = Math.Round(summary.TotalDurationSeconds / 3600.0, 1),
-                    TracksWithDuration = summary.TrackCountWithDuration,
-                    AverageSecondsPerTrack = (double?)Math.Round(summary.TotalDurationSeconds / (double)summary.TrackCountWithDuration, 1),
+                    TotalSeconds = totalDurationSeconds,
+                    TotalHours = Math.Round(totalDurationSeconds / 3600.0, 1),
+                    TracksWithDuration = trackCountWithDuration,
+                    AverageSecondsPerTrack = (double?)Math.Round(totalDurationSeconds / (double)trackCountWithDuration, 1),
                 },
             ByExtension = byExtension,
-            Enrichment = totalCount == 0 || summary is null
+            Enrichment = totalCount == 0
                 ? null
                 : new
                 {
-                    summary.WithFingerprint,
-                    summary.WithMusicBrainzId,
-                    summary.WithSpotifyId,
-                    summary.WithIsrc,
-                    summary.WithArtist,
-                    summary.WithAlbum,
-                    summary.WithTitle,
-                    FingerprintPct = Math.Round(100.0 * summary.WithFingerprint / totalCount, 1),
-                    MusicBrainzPct = Math.Round(100.0 * summary.WithMusicBrainzId / totalCount, 1),
+                    WithFingerprint = withFingerprint,
+                    WithMusicBrainzId = withMusicBrainzId,
+                    WithSpotifyId = withSpotifyId,
+                    WithIsrc = withIsrc,
+                    WithArtist = withArtist,
+                    WithAlbum = withAlbum,
+                    WithTitle = withTitle,
+                    FingerprintPct = Math.Round(100.0 * withFingerprint / totalCount, 1),
+                    MusicBrainzPct = Math.Round(100.0 * withMusicBrainzId / totalCount, 1),
                 },
-            IndexWindow = totalCount == 0 || summary is null
+            IndexWindow = totalCount == 0
                 ? null
                 : new
                 {
-                    OldestIndexedUtc = summary.OldestIndexed!.Value,
-                    NewestIndexedUtc = summary.NewestIndexed!.Value,
-                    OldestFileModifiedUtc = summary.OldestModified!.Value,
-                    NewestFileModifiedUtc = summary.NewestModified!.Value,
+                    OldestIndexedUtc = oldestIndexed!.Value,
+                    NewestIndexedUtc = newestIndexed!.Value,
+                    OldestFileModifiedUtc = oldestModified!.Value,
+                    NewestFileModifiedUtc = newestModified!.Value,
                 },
         };
 
-        return Results.Ok(stats);
+        return stats;
     }
 
-    private static async Task<IResult> GetOverview(
+    /// <summary>The part of the overview that comes from the caller's rows alone.</summary>
+    private sealed record OverviewRows(
+        PipelineCounts Counts, DateTime? NewestIndexedAtUtc, IReadOnlyList<RecentActivityEvent> Activities);
+
+    internal static async Task<IResult> GetOverview(
         MusicHoarderDbContext db,
         IOptions<MusicEnricherOptions> options,
         ScanProgressTracker scanTracker,
         FingerprintProgressTracker fingerprintTracker,
         EnrichmentProgressTracker enrichmentTracker,
         JobManager jobManager,
-        ICurrentUserAccessor currentUser)
+        ICurrentUserAccessor currentUser,
+        SnapshotCache? snapshots = null)
     {
         var opts = options.Value;
         // Host paths and process-wide pipeline state are for admins only, as in the settings endpoint.
         var isAdmin = currentUser.User?.IsAdmin == true;
         var active = db.Songs.Where(s => s.DeletedAtUtc == null);
 
-        var (counts, newestIndexed) = await PipelineSnapshot.ComputeOverviewCountsAsync(active);
+        var rows = await SnapshotCache.ReadAsync(snapshots, db, currentUser.UserId, nameof(GetOverview), async () =>
+        {
+            var (counted, newest) = await PipelineSnapshot.ComputeOverviewCountsAsync(active);
+            return new OverviewRows(counted, newest, await PipelineSnapshot.ComputeRecentActivityAsync(active, 50));
+        });
+        var (counts, newestIndexed, activities) = rows;
 
         var scanState = isAdmin ? scanTracker.GetCurrent() : null;
         var scanRunning = scanState is { IsComplete: false };
@@ -583,7 +855,6 @@ public static class DashboardEndpoints
         var buildRunning = isAdmin && jobManager.GetStepSnapshot(JobType.Build).Status == "Running";
 
         var now = DateTime.UtcNow;
-        var activities = await PipelineSnapshot.ComputeRecentActivityAsync(active, 50);
 
         var startedAt = scanState?.StartedAt ?? newestIndexed ?? now;
 

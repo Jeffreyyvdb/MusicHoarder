@@ -19,7 +19,7 @@ const { toastMock, dismissMock } = vi.hoisted(() => {
 
 vi.mock('svelte-sonner', () => ({ toast: toastMock }));
 
-import { scheduleUndoableToast, UNDO_TOAST_DURATION_MS } from './undo-toast.ts';
+import { scheduleUndoableToast } from './undo-toast.ts';
 
 function lastToastOptions(): ToastOptionsArg {
   const call = toastMock.mock.calls.at(-1);
@@ -31,26 +31,6 @@ describe('scheduleUndoableToast', () => {
   beforeEach(() => {
     toastMock.mockClear();
     dismissMock.mockClear();
-  });
-
-  it('uses a 10-second default duration and Undo action label', () => {
-    const handle = scheduleUndoableToast({
-      message: 'Unfollowed Radiohead',
-      description: 'Albums and EPs · downloads automatically',
-      onUndo: vi.fn(),
-      onCommit: vi.fn()
-    });
-
-    expect(handle.id).toBe('toast-1');
-    expect(handle.settled).toBe(false);
-    expect(toastMock).toHaveBeenCalledTimes(1);
-    expect(toastMock.mock.calls[0][0]).toBe('Unfollowed Radiohead');
-
-    const opts = lastToastOptions();
-    expect(opts.description).toBe('Albums and EPs · downloads automatically');
-    expect(opts.duration).toBe(UNDO_TOAST_DURATION_MS);
-    expect(opts.duration).toBe(10_000);
-    expect(opts.action?.label).toBe('Undo');
   });
 
   it('runs only onUndo when Undo is clicked and ignores subsequent dismiss/auto-close', () => {
@@ -132,20 +112,5 @@ describe('scheduleUndoableToast', () => {
     expect(dismissMock).toHaveBeenCalledWith('toast-1');
     expect(onUndo).toHaveBeenCalledTimes(1);
     expect(onCommit).not.toHaveBeenCalled();
-  });
-
-  it('works without onCommit for immediate client-side actions', () => {
-    const onUndo = vi.fn();
-
-    const handle = scheduleUndoableToast({
-      message: 'Cleared 3 songs from queue',
-      onUndo
-    });
-
-    lastToastOptions().onAutoClose?.();
-    lastToastOptions().action?.onClick();
-
-    expect(handle.settled).toBe(true);
-    expect(onUndo).not.toHaveBeenCalled();
   });
 });

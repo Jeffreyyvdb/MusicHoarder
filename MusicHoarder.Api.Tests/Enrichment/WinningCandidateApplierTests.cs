@@ -7,53 +7,20 @@ namespace MusicHoarder.Api.Tests.Enrichment;
 public class WinningCandidateApplierTests
 {
     [Fact]
-    public void TryApply_AppliesCandidateFromMatchedDataJson()
+    public void TryApply_CandidateStoredWithAChartTagAsGenre_AppliesOnlyTheGenres()
     {
-        // Tier 1 changed the orchestrator to no longer write a NeedsReview candidate's
-        // Artist/Title/Album onto the song row — those values now live only on the
-        // SongProviderAttempt's MatchedDataJson. BulkApprove must read them from there.
-        var song = NewSong(artist: "EsDeeKid", title: "4 Raws");
-        song.MatchedBy = "SpotifyAPI";
-        song.MatchConfidence = 0.78;
-        song.EnrichmentStatus = EnrichmentStatus.NeedsReview;
-
-        var candidate = new EnrichmentProviderResult(
-            Artist: "EsDeeKid",
-            AlbumArtist: "EsDeeKid",
-            Title: "4 Raws",
-            Year: 2017,
-            TrackNumber: 1,
-            MusicBrainzId: null,
-            MusicBrainzReleaseId: null,
-            SpotifyId: "spotify-real-track",
-            AcoustIdTrackId: null,
-            Isrc: "GBCEL0700066",
-            MatchedBy: "SpotifyAPI",
-            MatchConfidence: 0.78,
-            MatchWarnings: ["duration_mismatch"],
-            RecommendedStatus: EnrichmentStatus.NeedsReview,
-            Album: "Rebel");
-
+        var song = NewSong(artist: "Lord Huron", title: "The Night We Met");
+        song.MatchedBy = "MusicBrainzWeb";
         song.ProviderAttempts.Add(new SongProviderAttempt
         {
-            Provider = EnrichmentProvider.SpotifyAPI,
+            Provider = EnrichmentProvider.MusicBrainzWeb,
             Status = ProviderAttemptStatus.Matched,
             AttemptedAtUtc = DateTime.UtcNow,
-            MatchedDataJson = JsonSerializer.Serialize(candidate),
+            MatchedDataJson = """{"Title":"The Night We Met","MatchWarnings":[],"Genre":"Offizielle Charts; Indie Folk"}""",
         });
 
-        var applied = WinningCandidateApplier.TryApply(song);
-
-        Assert.True(applied);
-        Assert.Equal("EsDeeKid", song.Artist);
-        Assert.Equal("4 Raws", song.Title);
-        Assert.Equal("Rebel", song.Album);
-        Assert.Equal("spotify-real-track", song.SpotifyId);
-        Assert.Equal("GBCEL0700066", song.Isrc);
-        Assert.Equal(2017, song.Year);
-        Assert.True(song.OriginalMetadataCaptured);
-        Assert.NotNull(song.MatchWarnings);
-        Assert.Contains("duration_mismatch", song.MatchWarnings);
+        Assert.True(WinningCandidateApplier.TryApply(song));
+        Assert.Equal("Indie Folk", song.Genre);
     }
 
     [Fact]
@@ -160,15 +127,6 @@ public class WinningCandidateApplierTests
         Assert.NotNull(song.MatchWarnings);
         Assert.Contains("duration_mismatch", song.MatchWarnings);
         Assert.Contains("low_confidence", song.MatchWarnings);
-    }
-
-    [Fact]
-    public void TryApply_NoMatchedBy_ReturnsFalse()
-    {
-        var song = NewSong();
-        song.MatchedBy = null;
-
-        Assert.False(WinningCandidateApplier.TryApply(song));
     }
 
     [Fact]

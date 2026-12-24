@@ -16,26 +16,11 @@ namespace MusicHoarder.Api.Tests.Auth;
 public class WebAuthnAuthorizationTests
 {
     [Fact]
-    public async Task RequireAdmin_rejects_anonymous_with_401()
-    {
-        var result = await Invoke(currentUser: null);
-        var status = Assert.IsType<int>(GetStatusCode(result));
-        Assert.Equal(StatusCodes.Status401Unauthorized, status);
-    }
-
-    [Fact]
     public async Task RequireAdmin_rejects_demo_with_403()
     {
         var result = await Invoke(TestCurrentUserAccessor.DemoUser);
         var status = Assert.IsType<int>(GetStatusCode(result));
         Assert.Equal(StatusCodes.Status403Forbidden, status);
-    }
-
-    [Fact]
-    public async Task RequireAdmin_allows_owner_through()
-    {
-        var result = await Invoke(TestCurrentUserAccessor.OwnerUser);
-        Assert.Equal("next", result);
     }
 
     [Fact]

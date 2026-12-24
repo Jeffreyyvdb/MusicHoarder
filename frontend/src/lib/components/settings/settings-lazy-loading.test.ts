@@ -1,14 +1,6 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'svelte/server';
 import type { ProviderCategoryDto, ProviderModuleDto, SettingsResponse } from '#lib/api-client.ts';
-
-const SRC = join(import.meta.dirname, '..', '..', '..');
-
-function readSrc(relativePath: string): string {
-  return readFileSync(join(SRC, relativePath), 'utf8');
-}
 
 const apiMocks = vi.hoisted(() => ({
   fetchSettings: vi.fn(),
@@ -55,6 +47,9 @@ const lazyCalls = vi.hoisted(
 );
 
 vi.mock('$app/env', () => ({ browser: false, dev: false, building: false }));
+vi.mock('#lib/analytics/tracking-choice.svelte.ts', () => ({
+  trackingChoice: { available: false, allowed: false, set: vi.fn() }
+}));
 vi.mock('$app/env/public', () => ({ PUBLIC_LOOPING_URL: '' }));
 vi.mock('$app/navigation', () => ({
   beforeNavigate: vi.fn(),
@@ -116,6 +111,16 @@ vi.mock('#lib/components/LazyOverlay.svelte', () => ({
 }));
 
 const { createSettingsState } = await import('./settings-state.svelte.ts');
+const {
+  fetchAndCacheSoulseekStatus,
+  fetchAndCacheSpotifyCredentials,
+  fetchAndCacheSpotifyStatus,
+  fetchAndCacheStagedPreview,
+  fetchAndCacheStagedStatus,
+  fetchAndCacheSyncStatus,
+  hasUnsettledSourcesEndpoints,
+  syncSourcesLoadedFlag
+} = await import('./section-cache-loaders.ts');
 const { default: SettingsV2 } = await import('#lib/components/v2/SettingsV2.svelte');
 
 const SAMPLE_SETTINGS: SettingsResponse = {
@@ -314,7 +319,7 @@ describe('unsaved text survives leaving a section', () => {
     settingsState.drafts.clientId = 'typed-client-id';
     settingsState.drafts.clientSecret = 'typed-secret';
 
-    const { body } = render(SourcesSection, { props: { admin: true, demo: false, settingsState } });
+    const { body } = render(SourcesSection, { props: { admin: true, settingsState } });
     expect(body).toContain('typed-client-id');
     expect(body).toContain('typed-secret');
   });
@@ -373,10 +378,13 @@ describe('SettingsV2 lazy panel activation and section-scoped loading', () => {
 
   it.each([
     ['account', 'AccountSection.svelte', false],
+    ['playback', 'PlaybackSection.svelte', false],
+    ['preferences', 'PreferencesSection.svelte', false],
     ['sources', 'SourcesSection.svelte', false],
     ['providers', 'ProvidersSection.svelte', true],
     ['output', 'OutputSection.svelte', false],
     ['people', 'PeopleCard.svelte', false],
+    ['whats-new', 'WhatsNewSection.svelte', false],
     ['instance', 'InstanceSettingsCard.svelte', true]
   ] as const)(
     'admin opening ?tab=%s activates only %s with keepMounted=%s',
@@ -392,91 +400,179 @@ describe('SettingsV2 lazy panel activation and section-scoped loading', () => {
       expect(lazyCalls[0]?.loadSource).toContain(expectedFile);
     }
   );
+});
 
-  it('updates and diagnostics stay inline in the shell with zero lazy panels or API calls', () => {
-    for (const tab of ['updates', 'diagnostics']) {
-      lazyCalls.length = 0;
-      pageState.url = new URL(`http://localhost/settings?tab=${tab}`);
+describe('Settings per-endpoint failure tracking and retry recovery', () => {
+  beforeEach(resetAllMocks);
 
-      const { body } = render(SettingsV2);
-      expect(body).toBeTruthy();
+  it('tracks Spotify credentials and status failures without caching synthetic defaults and recovers on retry', async () => {
+    const state = createSettingsState();
+    apiMocks.fetchSpotifyCredentials
+      .mockRejectedValueOnce(new Error('timeout'))
+      .mockResolvedValueOnce({ clientId: 'cid-123', hasClientSecret: true });
+    apiMocks.fetchSpotifyStatus.mockRejectedValueOnce(new Error('timeout')).mockResolvedValueOnce({
+      connected: true,
+      hasCredentials: true,
+      tokenExpired: false,
+      canSaveLikes: true,
+      reconnectNeeded: false,
+      loginExpiresSoon: false,
+      connectedAt: '2026-01-10T00:00:00Z'
+    });
 
-      expect(lazyCalls).toHaveLength(0);
-      for (const [name, fn] of Object.entries(apiMocks)) {
-        expect(fn, `${name} should not be called on ?tab=${tab}`).not.toHaveBeenCalled();
-      }
-    }
+    expect(
+      await fetchAndCacheSpotifyCredentials(state.sources, apiMocks.fetchSpotifyCredentials)
+    ).toBe(false);
+    expect(await fetchAndCacheSpotifyStatus(state.sources, apiMocks.fetchSpotifyStatus)).toBe(
+      false
+    );
+    expect(state.sources.savedCredentials).toBeNull();
+    expect(state.sources.spotifyStatus).toBeNull();
+    expect(state.sources.spotifyCredentialsLoaded).toBe(false);
+    expect(state.sources.spotifyCredentialsFailed).toBe(true);
+    expect(state.sources.spotifyStatusLoaded).toBe(false);
+    expect(state.sources.spotifyStatusFailed).toBe(true);
+    expect(syncSourcesLoadedFlag(state.sources)).toBe(false);
+
+    // Retry succeeds and populates real data.
+    expect(
+      await fetchAndCacheSpotifyCredentials(state.sources, apiMocks.fetchSpotifyCredentials)
+    ).toBe(true);
+    expect(await fetchAndCacheSpotifyStatus(state.sources, apiMocks.fetchSpotifyStatus)).toBe(true);
+    expect(state.sources.savedCredentials).toEqual({
+      clientId: 'cid-123',
+      hasClientSecret: true
+    });
+    expect(state.sources.spotifyStatus?.connected).toBe(true);
+    expect(state.sources.spotifyCredentialsLoaded).toBe(true);
+    expect(state.sources.spotifyCredentialsFailed).toBe(false);
+    expect(state.sources.spotifyStatusLoaded).toBe(true);
+    expect(state.sources.spotifyStatusFailed).toBe(false);
   });
 
-  it('keeps heavy section components and admin APIs out of SettingsV2 static imports', () => {
-    const shell = readSrc('lib/components/v2/SettingsV2.svelte');
-    const forbiddenStaticImports = [
-      'PeopleCard.svelte',
-      'ProviderModulesPanel.svelte',
-      'InstanceSettingsCard.svelte',
-      'YouTubeCookiesCard.svelte',
-      'MusicVideoAuditCard.svelte',
-      'StagedSourceReleaseBanner.svelte',
-      'PurgeStatusBanner.svelte',
-      'InstallAppCard.svelte',
-      'fetchSpotifyCredentials',
-      'fetchSpotifyStatus',
-      'fetchPurgeStatus',
-      'fetchStagedSourceStatus',
-      'listPasskeys',
-      'listAccounts',
-      'soulseek.getStatus',
-      'sync.getStatus'
-    ];
+  it('isolates Soulseek and sync failures so healthy endpoints stay cached across revisits', async () => {
+    const state = createSettingsState();
+    apiMocks.fetchSpotifyCredentials.mockResolvedValueOnce({
+      clientId: 'cid',
+      hasClientSecret: true
+    });
+    apiMocks.fetchSpotifyStatus.mockResolvedValueOnce({
+      connected: true,
+      hasCredentials: true,
+      tokenExpired: false,
+      canSaveLikes: true,
+      reconnectNeeded: false,
+      loginExpiresSoon: false
+    });
+    apiMocks.fetchStagedSourceStatus.mockResolvedValueOnce({ status: 'idle' });
+    apiMocks.soulseekGetStatus
+      .mockRejectedValueOnce(new Error('503'))
+      .mockResolvedValueOnce({ configured: true, connected: true, version: '0.22' });
+    apiMocks.syncGetStatus.mockResolvedValueOnce({
+      mode: 'Push',
+      outbox: { synced: 12, pending: 1, uploading: 0, failed: 0, skippedRemoteBetter: 2 }
+    });
 
-    // Check only static import statements (dynamic import(...) inside LazyOverlay is expected).
-    const staticImportLines = shell
-      .split('\n')
-      .filter((line) => /^\s*import\s+/.test(line))
-      .join('\n');
+    await Promise.all([
+      fetchAndCacheSpotifyCredentials(state.sources, apiMocks.fetchSpotifyCredentials),
+      fetchAndCacheSpotifyStatus(state.sources, apiMocks.fetchSpotifyStatus),
+      fetchAndCacheStagedStatus(state.sources, apiMocks.fetchStagedSourceStatus),
+      fetchAndCacheSoulseekStatus(state.sources, apiMocks.soulseekGetStatus),
+      fetchAndCacheSyncStatus(state.sources, apiMocks.syncGetStatus)
+    ]);
+    syncSourcesLoadedFlag(state.sources);
 
-    for (const token of forbiddenStaticImports) {
-      expect(staticImportLines).not.toContain(token);
-    }
+    // Partial failure: healthy endpoints stay cached, failed endpoint is marked failed,
+    // and revisiting does not treat settled endpoints as unsettled.
+    expect(state.sources.loaded).toBe(false);
+    expect(hasUnsettledSourcesEndpoints(state.sources)).toBe(false);
+    expect(state.sources.soulseekFailed).toBe(true);
+    expect(state.sources.soulseekLoaded).toBe(false);
+    expect(state.sources.soulseekStatus).toBeNull();
+    expect(state.sources.syncLoaded).toBe(true);
+    expect(state.sources.syncFailed).toBe(false);
+    expect(state.sources.syncStatus?.mode).toBe('Push');
 
-    // ProvidersSection must be gated behind showProvidersShell, not unconditionally mounted.
-    expect(shell).toContain('{#if showProvidersShell}');
-    expect(shell).toContain('keepMounted={true}');
+    // Retrying only Soulseek recovers and completes sources.loaded without touching syncStatus.
+    expect(await fetchAndCacheSoulseekStatus(state.sources, apiMocks.soulseekGetStatus)).toBe(true);
+    expect(syncSourcesLoadedFlag(state.sources)).toBe(true);
+    expect(state.sources.soulseekStatus).toEqual({
+      configured: true,
+      connected: true,
+      version: '0.22'
+    });
+    expect(state.sources.syncStatus?.mode).toBe('Push');
   });
 
-  it('scopes each section component to only its own API endpoints', () => {
-    const account = readSrc('lib/components/settings/AccountSection.svelte');
-    expect(account).toContain('listAccounts');
-    expect(account).toContain('listPasskeys');
-    expect(account).toContain('pushState');
-    expect(account).not.toContain('fetchSpotifyCredentials');
-    expect(account).not.toContain('fetchPurgeStatus');
-    expect(account).not.toContain('fetchProviderModules');
-    expect(account).not.toContain('soulseek.getStatus');
+  it('tracks initial staged preview failure and preserves healthy preview if a later refresh fails', async () => {
+    const state = createSettingsState();
+    const preview = {
+      eligible: 4,
+      eligibleBytes: 4096,
+      released: 2,
+      releasedBytes: 2048,
+      graceMinutes: 15,
+      unavailableReason: null
+    };
+    apiMocks.fetchStagedSourcePreview
+      .mockRejectedValueOnce(new Error('network error'))
+      .mockResolvedValueOnce(preview)
+      .mockRejectedValueOnce(new Error('transient background failure'));
 
-    const sources = readSrc('lib/components/settings/SourcesSection.svelte');
-    expect(sources).toContain('ensureSettings');
-    expect(sources).toContain('fetchSpotifyCredentials');
-    expect(sources).toContain('fetchSpotifyStatus');
-    expect(sources).toContain('fetchStagedSourceStatus');
-    expect(sources).toContain('fetchStagedSourcePreview');
-    expect(sources).toContain('soulseek.getStatus');
-    expect(sources).toContain('sync.getStatus');
-    expect(sources).not.toContain('fetchPurgeStatus');
-    expect(sources).not.toContain('listPasskeys');
+    // Initial failure sets stagedPreviewFailed so UI renders inline retry instead of Loading…
+    expect(await fetchAndCacheStagedPreview(state.sources, apiMocks.fetchStagedSourcePreview)).toBe(
+      false
+    );
+    expect(state.sources.stagedPreview).toBeNull();
+    expect(state.sources.stagedPreviewLoaded).toBe(false);
+    expect(state.sources.stagedPreviewFailed).toBe(true);
 
-    const providers = readSrc('lib/components/settings/ProvidersSection.svelte');
-    expect(providers).toContain('ensureProviderModules');
-    expect(providers).toContain('ensureSettings');
-    expect(providers).not.toContain('fetchSpotifyCredentials');
-    expect(providers).not.toContain('fetchPurgeStatus');
-    expect(providers).not.toContain('listPasskeys');
+    // Retry recovers.
+    expect(await fetchAndCacheStagedPreview(state.sources, apiMocks.fetchStagedSourcePreview)).toBe(
+      true
+    );
+    expect(state.sources.stagedPreview).toEqual(preview);
+    expect(state.sources.stagedPreviewLoaded).toBe(true);
+    expect(state.sources.stagedPreviewFailed).toBe(false);
 
-    const output = readSrc('lib/components/settings/OutputSection.svelte');
-    expect(output).toContain('ensureSettings');
-    expect(output).toContain('fetchPurgeStatus');
-    expect(output).not.toContain('fetchSpotifyCredentials');
-    expect(output).not.toContain('fetchProviderModules');
-    expect(output).not.toContain('listPasskeys');
+    // A later background refresh failure keeps the healthy cached preview intact.
+    expect(await fetchAndCacheStagedPreview(state.sources, apiMocks.fetchStagedSourcePreview)).toBe(
+      false
+    );
+    expect(state.sources.stagedPreview).toEqual(preview);
+    expect(state.sources.stagedPreviewLoaded).toBe(true);
+    expect(state.sources.stagedPreviewFailed).toBe(false);
+  });
+
+  it('renders inline LoadErrorState rows in SourcesSection instead of false defaults', async () => {
+    const { default: SourcesSection } = await import('./SourcesSection.svelte');
+    const settingsState = createSettingsState();
+    settingsState.settings = structuredClone(SAMPLE_SETTINGS);
+    settingsState.settingsLoaded = true;
+    settingsState.sources.spotifyCredentialsFailed = true;
+    settingsState.sources.spotifyStatusFailed = true;
+    settingsState.sources.soulseekFailed = true;
+    settingsState.sources.syncLoaded = true;
+    settingsState.sources.syncStatus = {
+      mode: 'Push',
+      outbox: { synced: 5, pending: 0, uploading: 0, failed: 0, skippedRemoteBetter: 0 }
+    } as never;
+    settingsState.sources.stagedStatusFailed = true;
+    settingsState.sources.stagedPreviewFailed = true;
+
+    const { body } = render(SourcesSection, { props: { admin: true, settingsState } });
+
+    expect(body).toContain('Couldn’t load Spotify status');
+    expect(body).toContain('Couldn’t load Soulseek status');
+    expect(body).toContain('Couldn’t load staged copies waiting');
+    expect(body).toContain('Couldn’t load release status');
+    expect(body).toContain('Try again');
+    // Healthy sync card still renders its real status.
+    expect(body).toContain('Push');
+    // Failed Spotify and Soulseek cards must not render synthetic defaults.
+    expect(body).not.toContain('Not configured');
+    expect(body).not.toContain('Unavailable');
+    // Failed staged preview must not stay on Loading…
+    expect(body).not.toContain('Loading…');
   });
 });

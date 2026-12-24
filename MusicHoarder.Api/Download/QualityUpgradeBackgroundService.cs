@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using MusicHoarder.Api.BackgroundWork;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Providers;
@@ -128,13 +129,15 @@ public class QualityUpgradeBackgroundService(
                 logger.LogError(ex, "Upgrade merge sweep failed");
             }
 
-            if (!await DelayAsync(MergeSweepInterval, ct))
+            if (!await BackgroundDelay.DelayAsync(MergeSweepInterval, ct))
                 return;
         }
     }
 
     /// <summary>
-    /// Periodically queues lossy library tracks for an automatic quality upgrade. The sweep itself is
+    /// Periodically queues clean edits for their explicit original and lossy library tracks for an automatic
+    /// quality upgrade, and in hosted storage moves
+    /// songs to better files the instance already stores. The queueing sweep is
     /// gated on <see cref="MusicEnricherOptions.EnableAutomaticQualityUpgrades"/> and on a configured
     /// upgrade provider, so this loop keeps ticking (cheaply) even when the feature is off — flipping
     /// the flag takes effect on the next tick with no restart.
@@ -143,6 +146,22 @@ public class QualityUpgradeBackgroundService(
     {
         while (!ct.IsCancellationRequested)
         {
+            try
+            {
+                // Before the quality sweep: a song with a request is left alone, and a better copy of the
+                // clean edit is not worth fetching while the original is being looked for.
+                using var scope = scopeFactory.CreateScope();
+                await scope.ServiceProvider.GetRequiredService<ExplicitUpgradeSweep>().SweepAsync(ct);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Explicit upgrade sweep failed");
+            }
+
             try
             {
                 using var scope = scopeFactory.CreateScope();
@@ -158,22 +177,24 @@ public class QualityUpgradeBackgroundService(
                 logger.LogError(ex, "Automatic upgrade sweep failed");
             }
 
-            var minutes = Math.Clamp(options.CurrentValue.QualityUpgradeSweepIntervalMinutes, 1, 1440);
-            if (!await DelayAsync(TimeSpan.FromMinutes(minutes), ct))
+            try
+            {
+                // After the queueing sweep, so a song it just queued is left to its request.
+                using var scope = scopeFactory.CreateScope();
+                await scope.ServiceProvider.GetRequiredService<SharedUpgradeSweep>().SweepAsync(ct);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
                 return;
-        }
-    }
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Shared upgrade sweep failed");
+            }
 
-    private static async Task<bool> DelayAsync(TimeSpan delay, CancellationToken ct)
-    {
-        try
-        {
-            await Task.Delay(delay, ct);
-            return true;
-        }
-        catch (OperationCanceledException)
-        {
-            return false;
+            var minutes = Math.Clamp(options.CurrentValue.QualityUpgradeSweepIntervalMinutes, 1, 1440);
+            if (!await BackgroundDelay.DelayAsync(TimeSpan.FromMinutes(minutes), ct))
+                return;
         }
     }
 }

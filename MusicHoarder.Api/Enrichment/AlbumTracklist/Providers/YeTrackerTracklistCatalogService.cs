@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using MusicHoarder.Api.Enrichment.Providers;
 
 namespace MusicHoarder.Api.Enrichment.AlbumTracklist.Providers;
 
@@ -54,7 +55,7 @@ public sealed class YeTrackerTracklistCatalogService
         if (string.IsNullOrWhiteSpace(album))
             return null;
 
-        var key = Normalize(album);
+        var key = YeTrackerCatalogService.Normalize(album);
         if (key.Length == 0)
             return null;
 
@@ -65,9 +66,9 @@ public sealed class YeTrackerTracklistCatalogService
             // album's running order, so it must never stand in for one.
             if (tracklist.IsSetlist || tracklist.Tracks.Count < 2)
                 continue;
-            if (Normalize(tracklist.Album) == key)
+            if (YeTrackerCatalogService.Normalize(tracklist.Album) == key)
                 return tracklist;
-            if (byEra is null && tracklist.Era is { Length: > 0 } era && Normalize(era) == key)
+            if (byEra is null && tracklist.Era is { Length: > 0 } era && YeTrackerCatalogService.Normalize(era) == key)
                 byEra = tracklist;
         }
         return byEra;
@@ -111,18 +112,6 @@ public sealed class YeTrackerTracklistCatalogService
             logger.LogError(ex, "Failed to parse yetracker tracklists at {Path}; the provider is disabled", path);
             return [];
         }
-    }
-
-    private static string Normalize(string s)
-    {
-        Span<char> buffer = s.Length <= 256 ? stackalloc char[s.Length] : new char[s.Length];
-        var n = 0;
-        foreach (var c in s)
-        {
-            if (char.IsLetterOrDigit(c))
-                buffer[n++] = char.ToLowerInvariant(c);
-        }
-        return new string(buffer[..n]);
     }
 
     private sealed class CatalogRow

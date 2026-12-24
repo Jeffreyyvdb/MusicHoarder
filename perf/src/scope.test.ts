@@ -1,14 +1,7 @@
 import { describe, expect, test } from 'bun:test';
-import { scoped, scopeRequested, unitName } from './scope.ts';
+import { scoped, unitName } from './scope.ts';
 
 describe('systemd scopes', () => {
-  test('are opt-in', () => {
-    expect(scopeRequested(false, {})).toBe(false);
-    expect(scopeRequested(false, { PERF_SYSTEMD_SCOPE: '1' })).toBe(true);
-    expect(scopeRequested(false, { PERF_SYSTEMD_SCOPE: '0' })).toBe(false);
-    expect(scopeRequested(true, {})).toBe(true);
-  });
-
   test('wrap the command in a user scope with memory limits, command last', () => {
     const [command, args] = scoped('dotnet', ['api.dll'], {
       name: 'mh-perf-tiny-api-x',

@@ -8,7 +8,6 @@ using MusicHoarder.Api.Observability;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Providers;
-using MusicHoarder.Api.Settings;
 
 namespace MusicHoarder.Api.Enrichment;
 
@@ -57,38 +56,26 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
 {
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly IEnumerable<IEnrichmentProvider> _providers;
-    private readonly ILrcLibService _lrcLibService;
-    private readonly IGeniusLyricsService _geniusLyricsService;
-    private readonly IAppleMusicLyricsService _appleMusicLyricsService;
     private readonly IOptions<MusicEnricherOptions> _options;
-    private readonly IRuntimeSettingsService _runtimeSettings;
     private readonly PipelineMetrics _metrics;
     private readonly ILogger<EnrichmentOrchestrator> _logger;
-    private readonly IProviderRegistry? _providerRegistry;
-    private readonly ILyricsFetcher? _lyricsFetcher;
+    private readonly IProviderRegistry _providerRegistry;
+    private readonly ILyricsFetcher _lyricsFetcher;
 
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _providerSemaphores = new();
 
     public EnrichmentOrchestrator(
         IServiceScopeFactory scopeFactory,
         IEnumerable<IEnrichmentProvider> providers,
-        ILrcLibService lrcLibService,
-        IGeniusLyricsService geniusLyricsService,
-        IAppleMusicLyricsService appleMusicLyricsService,
         IOptions<MusicEnricherOptions> options,
-        IRuntimeSettingsService runtimeSettings,
         PipelineMetrics metrics,
         ILogger<EnrichmentOrchestrator> logger,
-        IProviderRegistry? providerRegistry = null,
-        ILyricsFetcher? lyricsFetcher = null)
+        IProviderRegistry providerRegistry,
+        ILyricsFetcher lyricsFetcher)
     {
         _scopeFactory = scopeFactory;
         _providers = providers;
-        _lrcLibService = lrcLibService;
-        _geniusLyricsService = geniusLyricsService;
-        _appleMusicLyricsService = appleMusicLyricsService;
         _options = options;
-        _runtimeSettings = runtimeSettings;
         _metrics = metrics;
         _logger = logger;
         _providerRegistry = providerRegistry;
@@ -151,6 +138,27 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
         // identity. Independence is the whole point of consensus — so two providers now only share an
         // MBID/ISRC when each arrived at it on its own.
         var applicableProviders = ApplicableProviders(enabledProviders, song).ToList();
+
+        // Another account's song may play this same stored file, already answered for or being asked about
+        // right now. The lock lasts until this song is saved, so the next one on the file finds its answers.
+        using var fileLock = _options.Value.StorageMode == StorageMode.Hosted
+            ? await StoredFileMatches.LockFileAsync(dbContext, song, ct)
+            : null;
+        if (fileLock is not null)
+        {
+            var unasked = applicableProviders.Select(p => p.Enum).Where(p => !existingAttempts.ContainsKey(p)).ToList();
+            foreach (var match in await StoredFileMatches.FindAsync(
+                dbContext, song, unasked, _options.Value.SourceDirectory, DateTime.UtcNow, ct))
+            {
+                UpsertAttempt(song, match.Provider, match.Status,
+                    matchedDataJson: match.MatchedDataJson, existingAttempts: existingAttempts,
+                    nextRetryAfterUtc: match.Status == ProviderAttemptStatus.NoMatch ? CooldownFor(ProviderAttemptStatus.NoMatch) : null,
+                    searchQuery: ProviderSearchQuery.For(match.Provider, song, _options.Value.SourceDirectory));
+                song.RecordEnrichmentAttempt();
+                anyProviderActed = true;
+            }
+        }
+
         var providersToRun = new List<(IEnrichmentProvider Provider, EnrichmentProvider Enum)>(applicableProviders.Count);
         foreach (var candidate in applicableProviders)
         {
@@ -244,6 +252,8 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
         if (song.EnrichmentStatus != statusBefore && TerminalOutcomeTag(song.EnrichmentStatus) is { } outcome)
             _metrics.RecordTerminal(outcome);
 
+        // The answers are saved. Lyrics are fetched per song, so the next song on the file need not wait for them.
+        fileLock?.Dispose();
         if (matched)
             await FetchLyricsForSongAsync(song, dbContext, ct);
 
@@ -590,37 +600,8 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
         };
     }
 
-    private async Task<IReadOnlyList<IEnrichmentProvider>> GetEnabledProvidersAsync(CancellationToken ct)
-    {
-        if (_providerRegistry is not null)
-        {
-            return await _providerRegistry
-                .GetEnabledAsync(ProviderCategory.Enrichment, _providers, p => p.ModuleId, ct)
-                .ConfigureAwait(false);
-        }
-
-        var effective = await _runtimeSettings.GetAsync(ct).ConfigureAwait(false);
-        return _providers
-            .Where(p => IsProviderEnabled(p, effective))
-            .OrderBy(p => p.Priority)
-            .ToList();
-    }
-
-    private bool IsProviderEnabled(IEnrichmentProvider provider, EffectiveSettings effective)
-    {
-        return provider.Name switch
-        {
-            "AcoustID" => effective.EnableAcoustIdProvider,
-            "MusicBrainzWeb" => effective.EnableMusicBrainzWebProvider,
-            "SpotifyAPI" => effective.EnableSpotifyApiProvider,
-            "Tracker" => effective.EnableTrackerProvider,
-            "Deezer" => effective.EnableDeezerProvider,
-            "AppleMusic" => effective.EnableAppleMusicProvider,
-            // Config-only toggle (no runtime/DB setting): the yetracker is a static local catalog.
-            "YeTracker" => _options.Value.EnableYeTrackerProvider,
-            _ => true
-        };
-    }
+    private Task<IReadOnlyList<IEnrichmentProvider>> GetEnabledProvidersAsync(CancellationToken ct) =>
+        _providerRegistry.GetEnabledAsync(ProviderCategory.Enrichment, _providers, p => p.ModuleId, ct);
 
     internal static EnrichmentProvider? MapProviderName(string name) => name switch
     {
@@ -690,25 +671,8 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
         }
     }
 
-    private async Task<LyricsFetchOutcome> FetchFromSourcesAsync(SongMetadata song, bool songHasNoLyrics, CancellationToken ct)
-    {
-        if (_lyricsFetcher is not null)
-            return await _lyricsFetcher.FetchAsync(song, songHasNoLyrics, ct).ConfigureAwait(false);
-
-        var registry = _providerRegistry ?? new StaticProviderRegistry()
-            .Register(ProviderModuleIds.LyricsLrcLib, ProviderCategory.Lyrics, 100, true)
-            .Register(ProviderModuleIds.LyricsAppleMusic, ProviderCategory.Lyrics, 200, _options.Value.EnableAppleMusicLyrics)
-            .Register(ProviderModuleIds.LyricsGenius, ProviderCategory.Lyrics, 300, _options.Value.EnableGeniusLyrics);
-
-        var fetcher = new LyricsFetcher(
-            [
-                new LrcLibLyricsProvider(_lrcLibService),
-                new AppleMusicLyricsProvider(_appleMusicLyricsService),
-                new GeniusLyricsProvider(_geniusLyricsService),
-            ],
-            registry);
-        return await fetcher.FetchAsync(song, songHasNoLyrics, ct).ConfigureAwait(false);
-    }
+    private Task<LyricsFetchOutcome> FetchFromSourcesAsync(SongMetadata song, bool songHasNoLyrics, CancellationToken ct) =>
+        _lyricsFetcher.FetchAsync(song, songHasNoLyrics, ct);
 
     /// <returns>Whether the answer was stored (false when the song stopped needing it meanwhile).</returns>
     private async Task<bool> FetchLyricsForSongAsync(
@@ -753,7 +717,6 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
             if (!song.IsReadyForLyricsFetch)
                 return false;
 
-            var wasBuilt = song.LibraryBuildStatus == LibraryBuildStatus.Done;
             var effectiveBefore = (song.EffectiveSyncedLyrics, song.EffectivePlainLyrics);
 
             if (failure is not null)
@@ -785,8 +748,8 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
 
             // Re-tagged in this same save, before the rebuild interceptor sees the lyrics change, so the
             // destination path the re-tag keeps is the real one.
-            if (retagIfBuilt && wasBuilt && (song.EffectiveSyncedLyrics, song.EffectivePlainLyrics) != effectiveBefore)
-                song.RequeueForRetag();
+            if (retagIfBuilt && (song.EffectiveSyncedLyrics, song.EffectivePlainLyrics) != effectiveBefore)
+                song.RequeueForLyricsRetag(_options.Value.StorageMode);
             return true;
         }, ct);
     }
@@ -841,7 +804,6 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
             if (!song.IsLyricsRecheckCandidate)
                 return false;
 
-            var wasBuilt = song.LibraryBuildStatus == LibraryBuildStatus.Done;
             improved = result is not null
                 && song.TryApplyLyricsUpgrade(
                     result.SyncedLyrics, result.PlainLyrics, result.IsInstrumental, result.LrclibId, result.DurationSeconds,
@@ -860,8 +822,8 @@ public class EnrichmentOrchestrator : IEnrichmentOrchestrator
 
             RecordLyricsAttempt(song, attemptedAt);
 
-            if (improved && wasBuilt)
-                song.RequeueForRetag();
+            if (improved)
+                song.RequeueForLyricsRetag(_options.Value.StorageMode);
             return true;
         }, ct);
         return improved;

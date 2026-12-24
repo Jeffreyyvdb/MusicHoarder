@@ -183,16 +183,17 @@ const sidewaysScroller = {
 };
 
 // Muted text dimmed with an opacity modifier multiplies an already-muted grey down to 2 to 3:1,
-// translucent focus rings (ring-ring/*, ring-destructive/*) fail 3:1 non-text contrast,
-// and the fills are translucent like iOS's, so an alpha on top multiplies to nothing.
+// translucent focus rings (ring-ring/*, ring-destructive/*) and translucent aria-invalid
+// borders/rings fail 3:1 non-text contrast (WCAG 2.2 SC 1.4.11), and the fills are translucent
+// like iOS's, so an alpha on top multiplies to nothing.
 export const opacityMessage =
-  'Do not put an opacity modifier on a text, fill, or focus-ring token: muted text dimmed by opacity falls under 3:1 contrast (use text-muted-foreground-dim for the tier below muted), translucent focus rings fail 3:1 non-text contrast (use focus-ring, focus-ring-inset, or focus-ring-destructive), and the fills (secondary, muted, accent, input, separator, switch-off) are already translucent, so the alphas multiply to nothing.';
+  'Do not put an opacity modifier on a text, fill, focus-ring, or aria-invalid border/ring token: muted text dimmed by opacity falls under 3:1 contrast (use text-muted-foreground-dim for the tier below muted), translucent focus rings and aria-invalid borders/rings fail 3:1 non-text contrast (use focus-ring, focus-ring-inset, focus-ring-destructive, border-border-destructive, or ring-ring-destructive), and the fills (secondary, muted, accent, input, separator, switch-off) are already translucent, so the alphas multiply to nothing.';
 
 /** Now Playing's media appearance is the one sanctioned use of alpha text; LyricsPanel draws it. */
 export const OPACITY_EXEMPT_FILE = 'src/lib/components/file-browser/LyricsPanel.svelte';
 
 const OPACITY_CLASS =
-  /(?<![\w-])(?:(?:[\w-]+:)*(?:text-foreground|text-muted-foreground|(?:bg|border|ring)-(?:secondary|muted|accent|input|separator|switch-off))|[^\s]*focus(?:-(?:visible|within))?[^\s]*:ring-(?:ring|destructive))\/[\d[]/;
+  /(?<![\w-])(?:(?:[\w-]+:)*(?:text-foreground|text-muted-foreground|(?:bg|border|ring)-(?:secondary|muted|accent|input|separator|switch-off))|[^\s]*focus(?:-(?:visible|within))?[^\s]*:ring-(?:ring|destructive)|[^\s]*aria-invalid[^\s]*:(?:border|ring)-(?:[\w-]+|\[[^\]]+\]))\/[\d[]/;
 
 /** Whether a class string dims a text or fill token with an opacity modifier. */
 export function hasTokenOpacity(text) {
@@ -300,6 +301,47 @@ const noPxFontSize = {
     const check = (node, text) => {
       if (typeof text === 'string' && hasPxFontSize(text))
         context.report({ node, message: pxFontSizeMessage });
+    };
+    return {
+      Literal: (node) => check(node, node.value),
+      TemplateElement: (node) => check(node, node.value.raw)
+    };
+  }
+};
+
+// Pixel-based line-height utilities (`leading-[22px]`, `sm:leading-[24px]`, `text-body/[22px]`, …)
+// do not scale with browser text resizing or iOS Dynamic Type (`--mh-dt`) and cause vertical text
+// overlap at 200% zoom (WCAG 2.2 SC 1.4.4 / Common Failure F69).
+export const pxLineHeightMessage =
+  'Do not use pixel-based line-height utilities (`leading-[...px]` or `text-*/[...px]`): fixed pixels do not scale with browser text resizing or Dynamic Type (WCAG 2.2 SC 1.4.4). Omit redundant `leading-*` overrides to inherit the token default from app.css, or use a unitless ratio (`leading-[1.4]`), relative unit (`leading-[1.375rem]`), or named utility (`leading-snug`, `leading-normal`).';
+
+const PX_LEADING = /^leading-\[(?:length:)?[^\]]*\b\d+(?:\.\d+)?px\b[^\]]*\]!?$/;
+const PX_TEXT_LINE_HEIGHT =
+  /^text-(?:[a-z0-9-]+|\[[^\]]+\])\/\[(?:length:)?[^\]]*\b\d+(?:\.\d+)?px\b[^\]]*\]!?$/;
+
+/** Whether a class string contains a pixel-based line-height utility (`leading-[...px]` or `text-<size>/[...px]`). */
+export function hasPxLineHeight(text) {
+  for (const token of text.split(/\s+/)) {
+    if (!token) continue;
+    const base = stripTailwindVariants(token);
+    if (PX_LEADING.test(base) || PX_TEXT_LINE_HEIGHT.test(base)) return true;
+  }
+  return false;
+}
+
+const noPxLineHeight = {
+  meta: {
+    type: 'problem',
+    docs: {
+      description:
+        'Disallow pixel-based line-height utilities (leading-[...px] and text-*/[...px]).'
+    },
+    schema: []
+  },
+  create(context) {
+    const check = (node, text) => {
+      if (typeof text === 'string' && hasPxLineHeight(text))
+        context.report({ node, message: pxLineHeightMessage });
     };
     return {
       Literal: (node) => check(node, node.value),
@@ -486,6 +528,56 @@ const noSilentFetchCatch = {
   }
 };
 
+// Pairing `aria-pressed` with a dynamic `aria-label` causes contradictory screen-reader
+// announcements (WCAG 2.2 SC 4.1.2): e.g. "Pause preview, toggle button, pressed" or
+// "Repeat off, toggle button, not pressed". A toggle button keeps a static accessible name and
+// conveys state through `aria-pressed`; an action or multi-state button omits `aria-pressed` and
+// describes the action/mode in its label.
+export const dynamicAriaLabelWithPressedMessage =
+  'Do not pair `aria-pressed` with a dynamic `aria-label` on a button (WCAG 2.2 SC 4.1.2): keep a static `aria-label` for binary toggle buttons, or omit `aria-pressed` when the label itself describes the action or multi-state mode. If the dynamic label never conflicts with `aria-pressed` (e.g. appending unavailability or sort metadata), disable this line with the reason.';
+
+function propertyKeyName(prop) {
+  if (!prop || prop.type !== 'Property' || prop.computed) return null;
+  if (prop.key.type === 'Literal' && typeof prop.key.value === 'string') return prop.key.value;
+  if (prop.key.type === 'Identifier') return prop.key.name;
+  return null;
+}
+
+function isStaticStringExpr(expr) {
+  if (!expr) return false;
+  if (expr.type === 'Literal') return typeof expr.value === 'string';
+  if (expr.type === 'TemplateLiteral') return expr.expressions.length === 0;
+  return false;
+}
+
+const noDynamicAriaLabelWithPressed = {
+  meta: {
+    type: 'problem',
+    docs: {
+      description: 'Disallow pairing aria-pressed with a dynamic aria-label expression.'
+    },
+    schema: []
+  },
+  create(context) {
+    return {
+      ObjectExpression(node) {
+        let hasPressed = false;
+        let dynamicLabelProp = null;
+        for (const prop of node.properties) {
+          const key = propertyKeyName(prop);
+          if (key === 'aria-pressed') hasPressed = true;
+          else if (key === 'aria-label' && !isStaticStringExpr(prop.value)) {
+            dynamicLabelProp = prop;
+          }
+        }
+        if (hasPressed && dynamicLabelProp) {
+          context.report({ node: dynamicLabelProp, message: dynamicAriaLabelWithPressedMessage });
+        }
+      }
+    };
+  }
+};
+
 const local = {
   meta: { name: 'local' },
   rules: {
@@ -499,9 +591,11 @@ const local = {
     'no-global-assignment-in-tests': noGlobalAssignmentInTests,
     'no-class-opacity': noClassOpacity,
     'no-px-font-size': noPxFontSize,
+    'no-px-line-height': noPxLineHeight,
     'no-tailwind-v3-utilities': noTailwindV3Utilities,
     'no-audio-session': noAudioSession,
     'no-silent-fetch-catch': noSilentFetchCatch,
+    'no-dynamic-aria-label-with-pressed': noDynamicAriaLabelWithPressed,
     'sideways-scroller': sidewaysScroller
   }
 };

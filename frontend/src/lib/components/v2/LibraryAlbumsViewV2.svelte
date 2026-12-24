@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { page } from '$app/state';
-  import { Disc3, Search } from '@lucide/svelte';
+  import { Disc3 } from '@lucide/svelte';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { createAsyncResource } from '#lib/async-resource.svelte.ts';
@@ -11,27 +11,29 @@
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import LibraryAlbumsGridV2 from '#lib/components/v2/LibraryAlbumsGridV2.svelte';
   import LibraryAlbumsMenuV2 from '#lib/components/v2/LibraryAlbumsMenuV2.svelte';
+  import LibraryLoadErrorV2 from '#lib/components/v2/LibraryLoadErrorV2.svelte';
+  import LibrarySearchEmptyStateV2 from '#lib/components/v2/LibrarySearchEmptyStateV2.svelte';
   import YourLibraryV2 from '#lib/components/v2/YourLibraryV2.svelte';
-  import { replaceUrl } from '#lib/navigation/replace-url.ts';
+  import { isAlbumSortKey, sortAlbums, type AlbumSortKey } from '#lib/api/album-order.ts';
+  import { fetchAlbumCanonicalStatuses, type AlbumStatusInfo } from '#lib/api/album-status.ts';
   import {
     buildArtistGroups,
-    fetchAlbumCanonicalStatuses,
     fetchAlbums,
     hydrateAlbums,
-    isAlbumSortKey,
-    sortAlbums,
-    type AlbumSortKey,
-    type AlbumStatusInfo,
     type AlbumSummary
-  } from '#lib/api-client.ts';
+  } from '#lib/api/songs.ts';
   import { parseBrowseFilter, browseFilterLabel } from '#lib/browse-filter.ts';
   import { formatCount } from '#lib/formatters.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
+  import { useSearchStatusAnnouncer } from '#lib/hooks/search-status-announcer.svelte.ts';
   import { isAdmin } from '#lib/auth/capabilities.ts';
   import {
     albumHref,
+    clearBrowseFilter,
     createEmptyLibraryController,
+    createLibrarySearchQuery,
     createUnreleasedFilter,
+    formatLibraryDesktopMeta,
     formatSharedBySuffix,
     sessionGet,
     sessionSet,
@@ -39,7 +41,7 @@
     useSongDeepLink,
     useSongsStoreLifecycle
   } from '#lib/library/library-route.svelte.ts';
-  import { filterBySearch, indexForSearch, searchTerms } from '#lib/search/match.ts';
+  import { filterRowsBySearch, type SearchEntry } from '#lib/search/match.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { tabMemory } from '#lib/stores/tab-memory.svelte.ts';
 
@@ -69,23 +71,12 @@
     compact ? undefined : tabMemory.backTarget(page.url, page.data.user)
   );
 
-  function clearBrowseFilter() {
-    const url = new URL(page.url.href);
-    url.searchParams.delete('year');
-    url.searchParams.delete('artist');
-    void replaceUrl(url.pathname + url.search);
-  }
-
-  let query = $state(untrack(() => sessionGet('mh-lib-search:albums')) ?? '');
-  $effect(() => {
-    sessionSet('mh-lib-search:albums', query);
-  });
+  const search = createLibrarySearchQuery('albums');
 
   let gridViewport = $state<HTMLElement | null>(null);
   useGridScrollRestoration(() => gridViewport);
 
   // ── derivations ─────────────────────────────────────────────────────────────
-  const builtSongs = $derived(songsStore.builtSongs);
   const unreleased = createUnreleasedFilter();
 
   // Grouping is the server's, so a card can span two destination folders that disagree about the
@@ -154,7 +145,9 @@
 
   // Provider-link status per album (linked / localOnly / pending) for the grid corner badges.
   let albumStatuses = $state<Map<string, AlbumStatusInfo>>(new Map());
-  const statusAlbums = $derived(albumKey ? [] : isAlbumFilterActive ? scopedAlbums : allAlbums);
+  const statusAlbums = $derived(
+    isUnifiedLibraryRoot || albumKey ? [] : isAlbumFilterActive ? scopedAlbums : allAlbums
+  );
   const albumIdentityKey = $derived(
     statusAlbums.map((a) => `${a.artist}\u0000${a.title}`).join('\u0001')
   );
@@ -188,9 +181,12 @@
     sessionSet('mh-lib-album-sort', albumSort);
   });
 
-  const albumSearchIndex = $derived(indexForSearch(scopedAlbums, (a) => [a.title, a.artist]));
+  const albumSearchCache = new WeakMap<AlbumSummary, SearchEntry<AlbumSummary>>();
   const filteredAlbums = $derived.by(() =>
-    sortAlbums(filterBySearch(albumSearchIndex, searchTerms(query)), albumSort)
+    sortAlbums(
+      filterRowsBySearch(scopedAlbums, search.value, (a) => [a.title, a.artist], albumSearchCache),
+      albumSort
+    )
   );
 
   const openAlbum = $derived.by(() => {
@@ -216,10 +212,6 @@
       ? songsStore.leadArtistGroups.length
       : buildArtistGroups(unreleased.releaseScoped, { primaryOnly: true }).length
   );
-  const enrichedPct = $derived.by(() => {
-    if (builtSongs.length === 0) return null;
-    return (builtSongs.length / Math.max(1, songCount)) * 100;
-  });
   const sharedBySuffix = $derived(formatSharedBySuffix(songsStore.grantors));
 
   const toolbarMeta = $derived.by(() => {
@@ -228,9 +220,14 @@
       const year = browse && !browse.artist ? `${browseFilterLabel(browse)} · ` : '';
       return `${year}${formatCount(filteredAlbums.length, 'album')}${sharedBySuffix}`;
     }
-    const enriched =
-      !isFriend && enrichedPct != null ? ` · ${enrichedPct.toFixed(1)}% enriched` : '';
-    return `${formatCount(totalTracks, 'track')} · ${formatCount(artistCount, 'artist')}${enriched}${sharedBySuffix}`;
+    return formatLibraryDesktopMeta({
+      trackCount: totalTracks,
+      artistCount,
+      builtSongCount: songsStore.builtSongs.length,
+      songCount,
+      isFriend,
+      sharedBySuffix
+    });
   });
 
   const gridMatches = $derived.by(() => {
@@ -238,10 +235,22 @@
     const detail = `${year}${sharedBySuffix}`.replace(/^ · /, '');
     return { shown: filteredAlbums.length, total: scopedAlbums.length, detail };
   });
+
+  useSearchStatusAnnouncer({
+    channel: 'library-albums-search',
+    query: () => search.value,
+    shown: () => filteredAlbums.length,
+    total: () => scopedAlbums.length,
+    singular: 'album',
+    plural: 'albums',
+    loading: () => libraryPending || albumFilterLoading,
+    error: () => Boolean((loadError && songCount === 0) || albumFilterError),
+    enabled: () => !isUnifiedLibraryRoot && !albumKey && !isArtistView
+  });
 </script>
 
 {#snippet searchField()}
-  <SearchField bind:value={query} label="Search albums" />
+  <SearchField bind:value={search.value} label="Search albums" />
 {/snippet}
 
 {#snippet albumsEmpty()}
@@ -253,16 +262,12 @@
       retrying={albumFilterResource.isRetrying}
       onRetry={() => void albumFilterResource.retry()}
     />
-  {:else if query.trim()}
-    <EmptyState
-      icon={Search}
-      title={`No results for “${query.trim()}”`}
-      hint={unreleased.active
-        ? 'Nothing matches both the search and the filters.'
-        : 'Check the spelling or try another search.'}
-      action={unreleased.active
-        ? { label: 'Clear filters', onclick: () => (unreleased.only = false) }
-        : { label: 'Clear search', onclick: () => (query = '') }}
+  {:else if search.value.trim()}
+    <LibrarySearchEmptyStateV2
+      query={search.value}
+      filtersActive={unreleased.active}
+      onClearFilters={() => (unreleased.only = false)}
+      onClearSearch={() => search.clear()}
     />
   {:else if unreleased.active}
     <EmptyState
@@ -295,25 +300,20 @@
 {:else if loadError && songCount === 0}
   <!-- Nothing loaded at all: the error and Retry, whatever the URL asked for (an album link must
        not read "Album not found" when the library simply failed to load). -->
-  <ScrollArea class="min-h-0 flex-1">
-    <PageToolbarV2
-      title={albumKey ? 'Album' : (artistName ?? 'Albums')}
-      back={albumKey || isArtistView ? desktopBack : undefined}
-    />
-    <LoadErrorState
-      variant="empty"
-      title="Couldn't load your library"
-      detail="MusicHoarder couldn't reach the server. Your library is safe. Try again in a moment."
-      retrying={isLoading}
-      onRetry={() => void songsStore.loadSongs()}
-    />
-  </ScrollArea>
+  <LibraryLoadErrorV2
+    title={albumKey ? 'Album' : (artistName ?? 'Albums')}
+    back={albumKey || isArtistView ? desktopBack : undefined}
+    retrying={isLoading}
+    onRetry={() => void songsStore.loadSongs()}
+  />
 {:else if albumKey}
   <!-- Album drilldown: lazily loaded on demand while showing the exact AlbumPage loading state. -->
   <LazyOverlay
     active={Boolean(albumKey)}
     keepMounted={false}
     load={() => import('#lib/components/file-browser/AlbumPage.svelte')}
+    loadingAnnouncement="Loading album…"
+    announceChannel="library-album-loading"
   >
     {#snippet children(AlbumPageView)}
       <AlbumPageView album={openAlbum} isLoading={isLoading || libraryPending} />
@@ -322,20 +322,25 @@
       <ScrollArea class="min-h-0 flex-1">
         <PageToolbarV2 title="Album" largeTitle={false} back={desktopBack} />
         <div
+          role="status"
+          aria-live="off"
           class="text-muted-foreground text-subheadline flex items-center justify-center p-8 md:text-sm"
         >
           Loading album…
         </div>
       </ScrollArea>
     {/snippet}
-    {#snippet error(retry)}
+    {#snippet error(retry, info)}
       <ScrollArea class="min-h-0 flex-1">
         <PageToolbarV2 title="Album" largeTitle={false} back={desktopBack} />
         <LoadErrorState
           variant="empty"
-          title="Couldn't load album"
-          detail="Check your connection and try again."
-          onRetry={retry}
+          title={info.updateReady ? 'MusicHoarder was updated' : "Couldn't load album"}
+          detail={info.updateReady
+            ? 'Refresh to open this album.'
+            : 'Check your connection and try again.'}
+          retryLabel={info.updateReady ? 'Refresh' : 'Retry'}
+          onRetry={info.updateReady ? info.reload : retry}
         />
       </ScrollArea>
     {/snippet}
@@ -346,6 +351,8 @@
     active={isArtistView && Boolean(artistName)}
     keepMounted={false}
     load={() => import('#lib/components/v2/LibraryArtistDetailV2.svelte')}
+    loadingAnnouncement="Loading artist…"
+    announceChannel="library-artist-loading"
   >
     {#snippet children(ArtistDetailView)}
       <ArtistDetailView
@@ -372,20 +379,25 @@
       <ScrollArea class="min-h-0 flex-1">
         <PageToolbarV2 title={artistName} largeTitle={false} back={desktopBack} />
         <div
+          role="status"
+          aria-live="off"
           class="text-muted-foreground text-subheadline flex items-center justify-center p-8 md:text-sm"
         >
           Loading artist…
         </div>
       </ScrollArea>
     {/snippet}
-    {#snippet error(retry)}
+    {#snippet error(retry, info)}
       <ScrollArea class="min-h-0 flex-1">
         <PageToolbarV2 title={artistName} largeTitle={false} back={desktopBack} />
         <LoadErrorState
           variant="empty"
-          title="Couldn't load artist"
-          detail="Check your connection and try again."
-          onRetry={retry}
+          title={info.updateReady ? 'MusicHoarder was updated' : "Couldn't load artist"}
+          detail={info.updateReady
+            ? 'Refresh to open this artist.'
+            : 'Check your connection and try again.'}
+          retryLabel={info.updateReady ? 'Refresh' : 'Retry'}
+          onRetry={info.updateReady ? info.reload : retry}
         />
       </ScrollArea>
     {/snippet}

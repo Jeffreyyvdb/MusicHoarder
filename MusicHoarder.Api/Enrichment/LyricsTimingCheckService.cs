@@ -43,6 +43,7 @@ public sealed partial class LyricsTimingCheckService(
     TranscriptionAudioBudget budget,
     Settings.IRuntimeSettingsService runtimeSettings,
     IOptionsMonitor<LyricsTimingOptions> options,
+    IOptions<MusicEnricherOptions> enricherOptions,
     ILogger<LyricsTimingCheckService> logger,
     BackgroundWorkStatus? status = null) : BackgroundService
 {
@@ -70,7 +71,7 @@ public sealed partial class LyricsTimingCheckService(
     /// fills an instrumental with a stock phrase or two ("Thank you for watching" is 20), which must not be
     /// shown as lyrics. A dozen sung English words is about fifty.
     /// </summary>
-    private const int MinHeardLetters = 40;
+    internal const int MinHeardLetters = 40;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -99,7 +100,7 @@ public sealed partial class LyricsTimingCheckService(
                 logger.LogError(ex, "Lyrics timing check sweep failed.");
                 status?.Failing(
                     BackgroundJobIds.Lyrics, ex, DateTime.UtcNow.AddSeconds(options.CurrentValue.SweepIdleSeconds));
-                await DelayAsync(stoppingToken);
+                await BackgroundDelay.DelayAsync(TimeSpan.FromSeconds(options.CurrentValue.SweepIdleSeconds), stoppingToken);
                 continue;
             }
 
@@ -108,21 +109,8 @@ public sealed partial class LyricsTimingCheckService(
 
             ReportIdle();
 
-            if (!await DelayAsync(stoppingToken))
+            if (!await BackgroundDelay.DelayAsync(TimeSpan.FromSeconds(options.CurrentValue.SweepIdleSeconds), stoppingToken))
                 break;
-        }
-    }
-
-    private async Task<bool> DelayAsync(CancellationToken ct)
-    {
-        try
-        {
-            await Task.Delay(TimeSpan.FromSeconds(options.CurrentValue.SweepIdleSeconds), ct);
-            return true;
-        }
-        catch (OperationCanceledException)
-        {
-            return false;
         }
     }
 
@@ -484,7 +472,7 @@ public sealed partial class LyricsTimingCheckService(
                 }
                 else
                 {
-                    var applied = LyricsResync.Apply(song, result, wordsStamp);
+                    var applied = LyricsResync.Apply(song, result, wordsStamp, enricherOptions.Value.StorageMode);
                     logger.LogInformation(
                         "Lyrics auto re-sync for {Track} (SongId={SongId}): {Shown}, line timing {Verdict}.",
                         song.TrackLabel,
@@ -650,7 +638,7 @@ public sealed partial class LyricsTimingCheckService(
             return;
         }
 
-        LyricsResync.Apply(song, result, wordsStamp);
+        LyricsResync.Apply(song, result, wordsStamp, enricherOptions.Value.StorageMode);
         logger.LogInformation(
             "Lyrics AI sync for {Track} (SongId={SongId}): {Outcome}.",
             song.TrackLabel,
@@ -727,6 +715,9 @@ public sealed partial class LyricsTimingCheckService(
     /// The free checks' verdict never replaces one a probe heard on the same lines, whatever it says: a Plausible
     /// says less than what the audio showed, and a Suspect or Unverifiable from arithmetic alone would undo a
     /// heard Ok or shift (and a free Suspect on a probed row would queue it for a paid re-sync).
+    ///
+    /// A probe that stopped before listening is not an attempt, but its Unverifiable is still saved: that verdict
+    /// is what keeps every pass from taking the song again.
     /// </summary>
     internal static Task<bool> SaveTimingVerdictAsync(
         MusicHoarderDbContext db, SongMetadata song, string? checkedLrc, LyricsTimingVerdict? free,
@@ -739,7 +730,8 @@ public sealed partial class LyricsTimingCheckService(
                 song.ApplyLyricsSyncVerdict(free.Status, free.Issue);
             if (probe is not null)
             {
-                song.RecordLyricsSyncProbeAttempt();
+                if (probe.SpentBudget)
+                    song.RecordLyricsSyncProbeAttempt();
                 ApplyProbeResult(song, probe, opts);
             }
             return true;
@@ -782,7 +774,7 @@ public static class LyricsTimingQueries
             .Where(s => s.DeletedAtUtc == null)
             .Where(s => !s.IsSynthetic)
             .ExcludingDemoTenant()
-            .Where(s => s.SyncedLyrics != null && s.SyncedLyrics != string.Empty);
+            .Where(s => s.HasSyncedLyrics);
 
     /// <summary>
     /// Songs whose timing the background probe may spend budget on: eligible, the library owner's, and still
@@ -858,7 +850,7 @@ public static class LyricsTimingQueries
                     && s.LyricsSyncStatus == LyricsSyncStatus.Suspect
                     && s.LyricsSyncProbeAttempts > 0
                     && s.TranscriptionStatus == TranscriptionStatus.NotRequested
-                    && s.PlainLyrics != null && s.PlainLyrics != string.Empty)
+                    && s.HasPlainLyrics)
                 || (s.PreferredLyricsSource == PreferredLyricsSource.Transcribed
                     && s.TranscriptionStatus == TranscriptionStatus.Completed
                     && s.TranscriptionAlignedToReference
@@ -879,16 +871,16 @@ public static class LyricsTimingQueries
             .OnlyLibraryOwner()
             .Where(s => !s.IsDuplicate)
             .Where(s => s.EnrichmentStatus == EnrichmentStatus.Matched || s.EnrichmentStatus == EnrichmentStatus.NeedsReview)
-            .Where(s => s.SyncedLyrics == null || s.SyncedLyrics == string.Empty)
+            .Where(s => !s.HasSyncedLyrics)
             .Where(s => s.DurationSeconds > 0 || s.DurationMs > 0)
-            .Where(s => s.IsInstrumental != true || (s.PlainLyrics != null && s.PlainLyrics != string.Empty))
+            .Where(s => s.IsInstrumental != true || s.HasPlainLyrics)
             .Where(s => s.LyricsStatus == LyricsStatus.Fetched
                 || s.LyricsStatus == LyricsStatus.NotFound
                 || s.LyricsStatus == LyricsStatus.Failed
                 || (s.LyricsStatus == LyricsStatus.NotFetched
                     && (string.IsNullOrWhiteSpace(s.Title) || string.IsNullOrWhiteSpace(s.Artist))))
             .Where(s => s.TranscriptionStatus == TranscriptionStatus.NotRequested
-                || (s.PlainLyrics != null && s.PlainLyrics != string.Empty
+                || (s.HasPlainLyrics
                     && s.LyricsTextChangedAtUtc != s.TranscriptionWordsStampUtc));
 
     public static IQueryable<SongMetadata> WhereFitsBackgroundAudioCeiling(

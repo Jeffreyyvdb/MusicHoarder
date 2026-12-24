@@ -1,6 +1,8 @@
 using System.Buffers.Text;
 using System.Collections.Concurrent;
+using System.ComponentModel.DataAnnotations;
 using System.Security.Cryptography;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Persistence;
@@ -24,6 +26,25 @@ public sealed class AuthService : IAuthService
 
     private const int DemoTrimBatch = 500;
     private readonly SemaphoreSlim _demoLoginLock = new(1, 1);
+
+    internal const int MinimumPasswordLength = 12;
+    internal const int MaximumPasswordLength = 1024;
+    private const int MaxTrackedAttemptBuckets = 1024;
+    private const int MaximumEmailLength = 256;
+
+    private static readonly EmailAddressAttribute EmailValidator = new();
+    private static readonly PasswordHasher<User> PasswordHasher = new();
+    private static readonly User DummyPasswordUser = new()
+    {
+        Id = Guid.Empty,
+        Email = "dummy@invalid.local",
+        EmailNormalized = "DUMMY@INVALID.LOCAL",
+    };
+    private static readonly string DummyPasswordHash =
+        PasswordHasher.HashPassword(DummyPasswordUser, "constant-time-dummy-password-padding");
+
+    private readonly SemaphoreSlim _setupLock = new(1, 1);
+    private readonly ConcurrentDictionary<string, PasswordAttemptBucket> _passwordAttempts = new(StringComparer.Ordinal);
 
     // Bumped by every invalidation. A resolution only goes into the cache when no invalidation
     // happened while it was reading: otherwise a read that saw the session just before a revoke
@@ -106,7 +127,7 @@ public sealed class AuthService : IAuthService
             IssuedAtUtc = nowUtc,
             ExpiresAtUtc = nowUtc.AddMinutes(options.MagicLinkTtlMinutes),
             RequestedFromIp = ip,
-            RequestedUserAgent = userAgent,
+            RequestedUserAgent = ClampUserAgent(userAgent),
         };
         db.MagicLinkTokens.Add(token);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
@@ -240,32 +261,10 @@ public sealed class AuthService : IAuthService
 
         db.Sessions.RemoveRange(ended);
         db.Sessions.RemoveRange(overLimit);
-        await SaveSkippingVanishedRowsAsync(db, ct).ConfigureAwait(false);
+        await db.SaveSkippingVanishedRowsAsync(ct).ConfigureAwait(false);
 
         // A dropped session must stop working on its next request, not after the cache TTL.
         foreach (var session in overLimit) InvalidateSession(session.Id);
-    }
-
-    /// <summary>
-    /// Saves, leaving out any row another writer removed first. A demo session can be trimmed
-    /// while a logout or another process holds it, and that must not undo the rest of the save.
-    /// </summary>
-    private static async Task SaveSkippingVanishedRowsAsync(MusicHoarderDbContext db, CancellationToken ct)
-    {
-        // Postgres names one vanished row per failed save, so this goes round once per such row.
-        // It ends because every round takes at least one tracked row out.
-        while (true)
-        {
-            try
-            {
-                await db.SaveChangesAsync(ct).ConfigureAwait(false);
-                return;
-            }
-            catch (DbUpdateConcurrencyException ex) when (ex.Entries.Count > 0)
-            {
-                foreach (var entry in ex.Entries) entry.State = EntityState.Detached;
-            }
-        }
     }
 
     public async Task<(Session Session, User User)?> ResolveSessionAsync(Guid sessionId, CancellationToken ct)
@@ -410,7 +409,7 @@ public sealed class AuthService : IAuthService
         }
         // A row that went while this request held it (a demo session trimmed past the limit) is
         // ended just as well, and must not undo the other rows of this save.
-        await SaveSkippingVanishedRowsAsync(db, ct).ConfigureAwait(false);
+        await db.SaveSkippingVanishedRowsAsync(ct).ConfigureAwait(false);
         var revokedUtc = DateTime.UtcNow;
 
         // A revoked session must stop working on its very next request, not after the cache TTL.
@@ -423,8 +422,15 @@ public sealed class AuthService : IAuthService
         // this read finds its session revoked and takes its own row back (PushEndpoints), so
         // between the three no registration outlives this. Only rows made before the commit: one
         // made since is a new sign-in's, or a late one that takes itself back.
-        await RemovePushRegistrationsAsync(db, session.UserId, revokedUtc, ct).ConfigureAwait(false);
-        await SaveSkippingVanishedRowsAsync(db, ct).ConfigureAwait(false);
+        await DropPushRegistrationsAsync(db, session.UserId, revokedUtc).ConfigureAwait(false);
+    }
+
+    internal static async Task DropPushRegistrationsAsync(
+        MusicHoarderDbContext db, Guid userId, DateTime revokedUtc)
+    {
+        // Revocation has committed: a client that goes away must not leave push registrations behind.
+        await RemovePushRegistrationsAsync(db, userId, revokedUtc, CancellationToken.None).ConfigureAwait(false);
+        await db.SaveSkippingVanishedRowsAsync(CancellationToken.None).ConfigureAwait(false);
     }
 
     private static async Task RemovePushRegistrationsAsync(
@@ -511,7 +517,9 @@ public sealed class AuthService : IAuthService
             .FirstOrDefaultAsync(u => u.Id == invite.CreatedByUserId, ct)
             .ConfigureAwait(false);
 
-        return new InvitePeekResult(inviter?.DisplayName ?? "The owner", invite.Email);
+        if (inviter is not { Role: UserRole.Admin, IsDisabled: false }) return null;
+
+        return new InvitePeekResult(inviter.DisplayName ?? "The owner", invite.Email);
     }
 
     public async Task<Session?> AcceptInviteAsync(string rawToken, string? ip, string? userAgent, CancellationToken ct)
@@ -532,6 +540,11 @@ public sealed class AuthService : IAuthService
                 .FirstOrDefaultAsync(i => i.TokenHash == hash, ct)
                 .ConfigureAwait(false);
             if (invite is null || !invite.IsConsumable(nowUtc)) return null;
+
+            var inviter = await db.Users.AsNoTracking()
+                .FirstOrDefaultAsync(u => u.Id == invite.CreatedByUserId, ct)
+                .ConfigureAwait(false);
+            if (inviter is not { Role: UserRole.Admin, IsDisabled: false }) return null;
 
             var user = await db.Users
                 .FirstOrDefaultAsync(u => u.EmailNormalized == invite.EmailNormalized, ct)
@@ -586,6 +599,455 @@ public sealed class AuthService : IAuthService
             }
         }
         return null;
+    }
+
+    public async Task<SetupStatusResult> GetSetupStatusAsync(CancellationToken ct)
+    {
+        using var scope = _scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
+
+        var owner = await db.Users.AsNoTracking()
+            .FirstOrDefaultAsync(u => u.Id == WellKnownUsers.OwnerId, ct)
+            .ConfigureAwait(false);
+        var setupRequired = await IsSetupRequiredAsync(db, owner, ct).ConfigureAwait(false);
+        var passwordLoginEnabled = await db.Users.AsNoTracking()
+            .AnyAsync(u => !u.IsDisabled && u.PasswordHash != null && u.PasswordHash != "", ct)
+            .ConfigureAwait(false);
+
+        return new SetupStatusResult(setupRequired, passwordLoginEnabled);
+    }
+
+    public async Task<InitialSetupResult> CompleteInitialSetupAsync(
+        string email,
+        string? displayName,
+        string password,
+        string? ip,
+        string? userAgent,
+        CancellationToken ct)
+    {
+        await _setupLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            using var scope = _scopeFactory.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
+
+            var owner = await db.Users
+                .FirstOrDefaultAsync(u => u.Id == WellKnownUsers.OwnerId, ct)
+                .ConfigureAwait(false);
+            if (!await IsSetupRequiredAsync(db, owner, ct).ConfigureAwait(false))
+                return new InitialSetupResult(InitialSetupStatus.AlreadyCompleted);
+
+            var trimmedEmail = email?.Trim() ?? string.Empty;
+            if (string.IsNullOrEmpty(trimmedEmail)
+                || trimmedEmail.Length > MaximumEmailLength
+                || !EmailValidator.IsValid(trimmedEmail))
+                return new InitialSetupResult(InitialSetupStatus.InvalidEmail);
+
+            var trimmedDisplayName = displayName?.Trim();
+            if (string.IsNullOrEmpty(trimmedDisplayName))
+                trimmedDisplayName = null;
+            if (trimmedDisplayName is { Length: > 100 })
+                return new InitialSetupResult(InitialSetupStatus.DisplayNameTooLong);
+
+            if (string.IsNullOrEmpty(password) || password.Length < MinimumPasswordLength)
+                return new InitialSetupResult(InitialSetupStatus.PasswordTooShort);
+            if (password.Length > MaximumPasswordLength)
+                return new InitialSetupResult(InitialSetupStatus.PasswordTooLong);
+
+            var normalized = User.Normalize(trimmedEmail);
+            var emailInUse = await db.Users.AsNoTracking()
+                .AnyAsync(u => u.EmailNormalized == normalized && u.Id != WellKnownUsers.OwnerId, ct)
+                .ConfigureAwait(false);
+            if (emailInUse)
+                return new InitialSetupResult(InitialSetupStatus.EmailInUse);
+
+            var nowUtc = DateTime.UtcNow;
+            owner!.Email = trimmedEmail;
+            owner.EmailNormalized = normalized;
+            owner.DisplayName = trimmedDisplayName;
+            owner.PasswordHash = PasswordHasher.HashPassword(owner, password);
+            owner.LastLoginAtUtc = nowUtc;
+
+            var session = CreateSession(owner.Id, ip, userAgent, nowUtc);
+            db.Sessions.Add(session);
+
+            try
+            {
+                await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                return new InitialSetupResult(InitialSetupStatus.AlreadyCompleted);
+            }
+
+            InvalidateUser(owner.Id);
+            return new InitialSetupResult(InitialSetupStatus.Succeeded, session);
+        }
+        finally
+        {
+            _setupLock.Release();
+        }
+    }
+
+    public async Task<PasswordLoginResult> LoginWithPasswordAsync(
+        string email,
+        string password,
+        string? ip,
+        string? userAgent,
+        CancellationToken ct)
+    {
+        // No account has a longer address, and the failed-attempt tracker below keeps the address in memory.
+        if (email is { Length: > MaximumEmailLength })
+            return new PasswordLoginResult(PasswordLoginStatus.InvalidCredentials);
+
+        var normalized = User.Normalize(email);
+        var nowUtc = DateTime.UtcNow;
+        var options = _options.CurrentValue;
+        var window = TimeSpan.FromMinutes(options.PasswordLoginLockoutWindowMinutes);
+
+        if (!string.IsNullOrEmpty(normalized)
+            && IsPasswordLoginRateLimited(normalized, nowUtc, options.PasswordLoginMaxFailedAttempts, window, out var retryAfter))
+        {
+            return new PasswordLoginResult(PasswordLoginStatus.RateLimited, RetryAfterSeconds: retryAfter);
+        }
+
+        using var scope = _scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
+
+        var user = string.IsNullOrEmpty(normalized)
+            ? null
+            : await db.Users
+                .FirstOrDefaultAsync(u => u.EmailNormalized == normalized && !u.IsDisabled, ct)
+                .ConfigureAwait(false);
+
+        var candidate = password ?? string.Empty;
+        var validLength = candidate.Length >= MinimumPasswordLength && candidate.Length <= MaximumPasswordLength;
+        var canVerifyReal = user is not null && !string.IsNullOrEmpty(user.PasswordHash) && validLength;
+
+        PasswordVerificationResult verification;
+        if (canVerifyReal)
+        {
+            verification = PasswordHasher.VerifyHashedPassword(user!, user!.PasswordHash!, candidate);
+        }
+        else
+        {
+            // Run the same PBKDF2 verification against a dummy hash so unknown emails, disabled
+            // accounts, passwordless accounts, and short passwords take the same work as a wrong password.
+            var dummyCandidate = candidate.Length <= MaximumPasswordLength ? candidate : "invalid-length-password";
+            _ = PasswordHasher.VerifyHashedPassword(DummyPasswordUser, DummyPasswordHash, dummyCandidate);
+            verification = PasswordVerificationResult.Failed;
+        }
+
+        if (verification == PasswordVerificationResult.Failed)
+        {
+            if (!string.IsNullOrEmpty(normalized))
+                RecordFailedPasswordAttempt(normalized, nowUtc, window);
+            return new PasswordLoginResult(PasswordLoginStatus.InvalidCredentials);
+        }
+
+        if (verification == PasswordVerificationResult.SuccessRehashNeeded)
+            user!.PasswordHash = PasswordHasher.HashPassword(user, candidate);
+
+        user!.LastLoginAtUtc = nowUtc;
+        var session = CreateSession(user.Id, ip, userAgent, nowUtc);
+        db.Sessions.Add(session);
+        try
+        {
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // The password was changed or removed after this one was checked against it.
+            return new PasswordLoginResult(PasswordLoginStatus.InvalidCredentials);
+        }
+
+        ClearFailedPasswordAttempts(normalized);
+        return new PasswordLoginResult(PasswordLoginStatus.Succeeded, session);
+    }
+
+    public async Task<UpdatePasswordResult> SetPasswordAsync(
+        Guid userId,
+        string? currentPassword,
+        string newPassword,
+        bool revokeOtherSessions,
+        Guid? currentSessionId,
+        CancellationToken ct)
+    {
+        using var scope = _scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
+
+        var result = await db.WithUserLockedAsync(userId, async () =>
+        {
+            var user = await db.Users.FirstOrDefaultAsync(u => u.Id == userId, ct).ConfigureAwait(false);
+            if (user is null || user.IsDisabled || user.Role == UserRole.Demo)
+                return new UpdatePasswordResult(UpdatePasswordStatus.UserUnavailable);
+
+            var nowUtc = DateTime.UtcNow;
+            if (!string.IsNullOrEmpty(user.PasswordHash))
+            {
+                var check = CheckCurrentPassword(user, currentPassword, nowUtc, out var retryAfter);
+                if (check != CurrentPasswordCheck.Correct)
+                {
+                    return new UpdatePasswordResult(check switch
+                    {
+                        CurrentPasswordCheck.Missing => UpdatePasswordStatus.CurrentPasswordRequired,
+                        CurrentPasswordCheck.RateLimited => UpdatePasswordStatus.RateLimited,
+                        _ => UpdatePasswordStatus.InvalidCurrentPassword,
+                    }, RetryAfterSeconds: retryAfter);
+                }
+            }
+
+            if (string.IsNullOrEmpty(newPassword) || newPassword.Length < MinimumPasswordLength)
+                return new UpdatePasswordResult(UpdatePasswordStatus.PasswordTooShort);
+            if (newPassword.Length > MaximumPasswordLength)
+                return new UpdatePasswordResult(UpdatePasswordStatus.PasswordTooLong);
+
+            user.PasswordHash = PasswordHasher.HashPassword(user, newPassword);
+
+            var revokedCount = 0;
+            if (revokeOtherSessions)
+            {
+                var others = await db.Sessions
+                    .Where(s => s.UserId == user.Id
+                        && s.RevokedAtUtc == null
+                        && s.ExpiresAtUtc > nowUtc
+                        && (!currentSessionId.HasValue || s.Id != currentSessionId.Value))
+                    .ToListAsync(ct)
+                    .ConfigureAwait(false);
+                foreach (var session in others)
+                    session.RevokedAtUtc = nowUtc;
+                revokedCount = others.Count;
+            }
+
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            return new UpdatePasswordResult(UpdatePasswordStatus.Succeeded, RevokedOtherSessions: revokedCount);
+        }, ct).ConfigureAwait(false);
+
+        // Also after a refusal: a commit whose reply was lost is run again and then finds the new password.
+        InvalidateUser(userId);
+        return result;
+    }
+
+    public async Task<RemovePasswordResult> RemovePasswordAsync(
+        Guid userId, string? currentPassword, Guid? currentSessionId, CancellationToken ct)
+    {
+        using var scope = _scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
+
+        var result = await db.WithUserLockedAsync(userId, async () =>
+        {
+            var user = await db.Users.FirstOrDefaultAsync(u => u.Id == userId, ct).ConfigureAwait(false);
+            if (user is null || user.IsDisabled || user.Role == UserRole.Demo)
+                return new RemovePasswordResult(RemovePasswordStatus.UserUnavailable);
+
+            if (string.IsNullOrEmpty(user.PasswordHash))
+                return new RemovePasswordResult(RemovePasswordStatus.Succeeded);
+
+            var hasEmailDelivery = !_sender.IsConsoleFallback;
+            var hasPasskey = await db.WebAuthnCredentials.AsNoTracking()
+                .AnyAsync(c => c.UserId == user.Id, ct)
+                .ConfigureAwait(false);
+            if (!hasEmailDelivery && !hasPasskey)
+                return new RemovePasswordResult(RemovePasswordStatus.NoFallbackMethod);
+
+            // Without this, any session could remove the password and then set a new one, which makes asking
+            // for the current password on a change worthless. Someone who forgot it signs in again instead.
+            var nowUtc = DateTime.UtcNow;
+            var signedInSince = nowUtc - RecentSignIn;
+            var signedInJustNow = currentSessionId is { } sessionId
+                && await db.Sessions
+                    .AnyAsync(s => s.Id == sessionId && s.UserId == user.Id && s.IssuedAtUtc >= signedInSince
+                        && s.RevokedAtUtc == null && s.ExpiresAtUtc > nowUtc, ct)
+                    .ConfigureAwait(false);
+            var retryAfter = (int?)null;
+            var check = signedInJustNow && string.IsNullOrEmpty(currentPassword)
+                ? CurrentPasswordCheck.Correct
+                : CheckCurrentPassword(user, currentPassword, nowUtc, out retryAfter);
+            if (check != CurrentPasswordCheck.Correct)
+            {
+                return new RemovePasswordResult(check switch
+                {
+                    CurrentPasswordCheck.Missing => RemovePasswordStatus.CurrentPasswordRequired,
+                    CurrentPasswordCheck.RateLimited => RemovePasswordStatus.RateLimited,
+                    _ => RemovePasswordStatus.InvalidCurrentPassword,
+                }, retryAfter);
+            }
+
+            user.PasswordHash = null;
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            return new RemovePasswordResult(RemovePasswordStatus.Succeeded);
+        }, ct).ConfigureAwait(false);
+
+        InvalidateUser(userId);
+        return result;
+    }
+
+    /// <summary>How long a new session counts as proof of who the user is, in place of the current password.</summary>
+    private static readonly TimeSpan RecentSignIn = TimeSpan.FromMinutes(15);
+
+    private enum CurrentPasswordCheck { Correct, Missing, Wrong, RateLimited }
+
+    /// <summary>Verifies the password of a signed-in user under the same rate limit as password sign-in.</summary>
+    private CurrentPasswordCheck CheckCurrentPassword(
+        User user, string? currentPassword, DateTime nowUtc, out int? retryAfterSeconds)
+    {
+        retryAfterSeconds = null;
+        var options = _options.CurrentValue;
+        var window = TimeSpan.FromMinutes(options.PasswordLoginLockoutWindowMinutes);
+
+        if (!string.IsNullOrEmpty(user.EmailNormalized)
+            && IsPasswordLoginRateLimited(
+                user.EmailNormalized, nowUtc, options.PasswordLoginMaxFailedAttempts, window, out var retryAfter))
+        {
+            retryAfterSeconds = retryAfter;
+            return CurrentPasswordCheck.RateLimited;
+        }
+
+        if (string.IsNullOrEmpty(currentPassword))
+            return CurrentPasswordCheck.Missing;
+
+        PasswordVerificationResult verification;
+        if (currentPassword.Length <= MaximumPasswordLength)
+        {
+            verification = PasswordHasher.VerifyHashedPassword(user, user.PasswordHash!, currentPassword);
+        }
+        else
+        {
+            _ = PasswordHasher.VerifyHashedPassword(DummyPasswordUser, DummyPasswordHash, "invalid-length-password");
+            verification = PasswordVerificationResult.Failed;
+        }
+
+        if (verification == PasswordVerificationResult.Failed)
+        {
+            if (!string.IsNullOrEmpty(user.EmailNormalized))
+                RecordFailedPasswordAttempt(user.EmailNormalized, nowUtc, window);
+            return CurrentPasswordCheck.Wrong;
+        }
+
+        ClearFailedPasswordAttempts(user.EmailNormalized);
+        return CurrentPasswordCheck.Correct;
+    }
+
+    private async Task<bool> IsSetupRequiredAsync(MusicHoarderDbContext db, User? owner, CancellationToken ct)
+    {
+        // A configured owner address says whose instance this is. That person signs in by magic link;
+        // without this check, the first stranger to open a public instance could claim it.
+        var configured = _options.CurrentValue.OwnerEmail?.Trim();
+        if (!string.IsNullOrEmpty(configured)
+            && !string.Equals(configured, WellKnownUsers.OwnerDefaultEmail, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        if (owner is null || owner.IsDisabled)
+            return false;
+        if (owner.LastLoginAtUtc is not null || !string.IsNullOrEmpty(owner.PasswordHash))
+            return false;
+
+        var hasPasskeys = await db.WebAuthnCredentials.AsNoTracking()
+            .AnyAsync(c => c.UserId == owner.Id, ct)
+            .ConfigureAwait(false);
+        return !hasPasskeys;
+    }
+
+    private bool IsPasswordLoginRateLimited(
+        string normalizedEmail,
+        DateTime nowUtc,
+        int maxAttempts,
+        TimeSpan window,
+        out int retryAfterSeconds)
+    {
+        retryAfterSeconds = 0;
+        if (!_passwordAttempts.TryGetValue(normalizedEmail, out var bucket))
+            return false;
+
+        var cutoff = nowUtc - window;
+        lock (bucket.Sync)
+        {
+            bucket.FailedAtUtc.RemoveAll(t => t <= cutoff);
+            if (bucket.FailedAtUtc.Count < maxAttempts)
+                return false;
+
+            var oldest = bucket.FailedAtUtc[0];
+            var remaining = (oldest + window) - nowUtc;
+            retryAfterSeconds = Math.Max(1, (int)Math.Ceiling(remaining.TotalSeconds));
+            return true;
+        }
+    }
+
+    internal void RecordFailedPasswordAttempt(string normalizedEmail, DateTime nowUtc, TimeSpan window)
+    {
+        if (_passwordAttempts.Count >= MaxTrackedAttemptBuckets)
+        {
+            PruneStalePasswordAttemptBuckets(nowUtc - window);
+            EvictOldestPasswordAttemptBuckets();
+        }
+
+        var bucket = _passwordAttempts.GetOrAdd(normalizedEmail, static _ => new PasswordAttemptBucket());
+        var cutoff = nowUtc - window;
+        lock (bucket.Sync)
+        {
+            bucket.FailedAtUtc.RemoveAll(t => t <= cutoff);
+            bucket.FailedAtUtc.Add(nowUtc);
+        }
+    }
+
+    private void ClearFailedPasswordAttempts(string normalizedEmail)
+    {
+        if (!string.IsNullOrEmpty(normalizedEmail))
+            _passwordAttempts.TryRemove(normalizedEmail, out _);
+    }
+
+    private void PruneStalePasswordAttemptBuckets(DateTime cutoffUtc)
+    {
+        foreach (var pair in _passwordAttempts)
+        {
+            var isEmpty = false;
+            lock (pair.Value.Sync)
+            {
+                pair.Value.FailedAtUtc.RemoveAll(t => t <= cutoffUtc);
+                isEmpty = pair.Value.FailedAtUtc.Count == 0;
+            }
+            if (isEmpty)
+                _passwordAttempts.TryRemove(pair.Key, out _);
+        }
+    }
+
+    /// <summary>Keeps the tracker bounded when someone sends more live addresses than it holds.</summary>
+    private void EvictOldestPasswordAttemptBuckets()
+    {
+        var excess = _passwordAttempts.Count - MaxTrackedAttemptBuckets + 1;
+        if (excess <= 0)
+            return;
+
+        var oldest = _passwordAttempts
+            .Select(pair => (pair.Key, LastFailure: LastFailureOf(pair.Value)))
+            .OrderBy(entry => entry.LastFailure)
+            .Take(excess)
+            .ToList();
+        foreach (var (key, _) in oldest)
+            _passwordAttempts.TryRemove(key, out _);
+
+        static DateTime LastFailureOf(PasswordAttemptBucket bucket)
+        {
+            lock (bucket.Sync)
+                return bucket.FailedAtUtc.Count == 0 ? DateTime.MinValue : bucket.FailedAtUtc[^1];
+        }
+    }
+
+    internal int TrackedPasswordAttemptBuckets => _passwordAttempts.Count;
+
+    private sealed class PasswordAttemptBucket
+    {
+        public object Sync { get; } = new();
+        public List<DateTime> FailedAtUtc { get; } = new();
+    }
+
+    // The column holds 512 characters. A surrogate pair at the boundary is dropped whole: Postgres
+    // cannot store half of one.
+    private static string? ClampUserAgent(string? userAgent)
+    {
+        const int max = 512;
+        if (userAgent is null || userAgent.Length <= max) return userAgent;
+        return userAgent[..(char.IsHighSurrogate(userAgent[max - 1]) ? max - 1 : max)];
     }
 
     private Session CreateSession(Guid userId, string? ip, string? userAgent, DateTime nowUtc) =>

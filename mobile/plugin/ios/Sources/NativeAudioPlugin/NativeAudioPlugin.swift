@@ -22,6 +22,7 @@ public class NativeAudioPlugin: CAPPlugin, CAPBridgedPlugin, AudioEngineDelegate
         CAPPluginMethod(name: "setVolume", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "stop", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setCommands", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setRepeatMode", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "ackRemote", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getState", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "showRoutePicker", returnType: CAPPluginReturnPromise),
@@ -50,7 +51,7 @@ public class NativeAudioPlugin: CAPPlugin, CAPBridgedPlugin, AudioEngineDelegate
         NotificationCenter.default.addObserver(
             forName: ShellServerPlugin.changedNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            SkipOutbox.forThisApp()?.forgetAll()
+            SkipOutboxCoordinator.shared.forgetAll()
             guard let self, let engine = self.engine else { return }
             engine.shutdown()
             self.engine = nil
@@ -144,6 +145,11 @@ public class NativeAudioPlugin: CAPPlugin, CAPBridgedPlugin, AudioEngineDelegate
         onMain(call) { $0.setCommands(next: next, previous: previous) }
     }
 
+    @objc func setRepeatMode(_ call: CAPPluginCall) {
+        let mode = call.getString("mode") ?? "off"
+        onMain(call) { $0.setRepeatMode(mode) }
+    }
+
     @objc func ackRemote(_ call: CAPPluginCall) {
         let id = call.getInt("id") ?? 0
         DispatchQueue.main.async {
@@ -182,22 +188,20 @@ public class NativeAudioPlugin: CAPPlugin, CAPBridgedPlugin, AudioEngineDelegate
     }
 
     @objc func pendingSkips(_ call: CAPPluginCall) {
-        DispatchQueue.main.async {
-            call.resolve(["skips": SkipOutbox.forThisApp()?.pending() ?? []])
+        SkipOutboxCoordinator.shared.pending { skips in
+            call.resolve(["skips": skips])
         }
     }
 
     @objc func clearSkips(_ call: CAPPluginCall) {
         let ids = call.getArray("ids")?.compactMap { $0 as? String } ?? []
-        DispatchQueue.main.async {
-            SkipOutbox.forThisApp()?.forget(ids: ids)
+        SkipOutboxCoordinator.shared.forget(ids: ids) {
             call.resolve()
         }
     }
 
     @objc func forgetSkips(_ call: CAPPluginCall) {
-        DispatchQueue.main.async {
-            SkipOutbox.forThisApp()?.forgetAll()
+        SkipOutboxCoordinator.shared.forgetAll {
             call.resolve()
         }
     }
@@ -221,6 +225,8 @@ public class NativeAudioPlugin: CAPPlugin, CAPBridgedPlugin, AudioEngineDelegate
               let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http"
         else { return nil }
         let artwork = (value("artwork") as? String).flatMap { URL(string: $0) }
+        let rawGain = (value("gain") as? NSNumber)?.floatValue
+        let gain: Float = rawGain.flatMap { $0.isFinite && $0 >= 0 ? min($0, 10) : nil } ?? 1
         return Track(
             url: url,
             title: value("title") as? String ?? "",
@@ -228,7 +234,8 @@ public class NativeAudioPlugin: CAPPlugin, CAPBridgedPlugin, AudioEngineDelegate
             album: value("album") as? String ?? "",
             artworkUrl: artwork,
             songId: value("songId") as? Int,
-            accountId: value("accountId") as? String
+            accountId: value("accountId") as? String,
+            gain: gain
         )
     }
 }

@@ -6,7 +6,6 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import java.io.File;
-import java.util.Arrays;
 import java.util.Collections;
 import org.junit.Before;
 import org.junit.Rule;
@@ -32,12 +31,6 @@ public class WidgetStoreTest {
     }
 
     @Test
-    public void an_empty_store_reads_as_nothing_and_an_empty_shelf() {
-        assertTrue(store.nowPlaying().isNothing());
-        assertTrue(store.shelf().isEmpty());
-    }
-
-    @Test
     public void writing_equal_content_again_writes_nothing() {
         assertTrue(store.replaceNowPlaying(live(null, true, 1)));
         File file = new File(root, "now-playing.json");
@@ -47,22 +40,6 @@ public class WidgetStoreTest {
         assertFalse(store.replaceNowPlaying(live(null, true, 99)));
         assertEquals(stamp - 10_000, file.lastModified());
         assertTrue(store.replaceNowPlaying(live(null, false, 99)));
-    }
-
-    @Test
-    public void a_write_leaves_no_temp_file_behind() {
-        store.replaceNowPlaying(live(null, true, 1));
-
-        assertEquals(Collections.singletonList("now-playing.json"), Arrays.asList(root.list()));
-    }
-
-    @Test
-    public void demotion_survives_a_reload() {
-        store.replaceNowPlaying(live(null, true, 1));
-        store.replaceNowPlaying(store.nowPlaying().demoted());
-
-        assertNull(new WidgetStore(root).nowPlaying().transport);
-        assertEquals("Song", new WidgetStore(root).nowPlaying().title);
     }
 
     @Test

@@ -74,11 +74,33 @@
 </script>
 
 <PanelFrame title={panel.title} caption={panel.caption} kind="series">
-  <p class="text-footnote text-muted-foreground md:text-xs">
-    Touch, drag or hover across the chart to read one {panel.bucket}.
-  </p>
+  <div class="min-h-[6.5rem] md:min-h-[4rem]" aria-hidden="true">
+    {#if readout}
+      <p class="text-footnote text-muted-foreground md:text-xs">
+        {readout.when}{#if readout.total}{' '}·
+          <span class="text-foreground font-semibold tabular-nums">{readout.total}</span> total{/if}
+      </p>
+      <ul class="mt-0.5 flex flex-col gap-0.5 md:flex-row md:flex-wrap md:gap-x-4">
+        {#each readout.rows as row, i (row.key)}
+          <li class="flex min-w-0 items-center gap-1.5">
+            <Swatch fill={fills[i]} tone={panel.series[i].tone} />
+            <span class="text-subheadline font-semibold tabular-nums md:text-sm">
+              {row.value}
+            </span>
+            <span class="text-footnote text-muted-foreground truncate md:text-xs">
+              {row.label}
+            </span>
+          </li>
+        {/each}
+      </ul>
+    {:else}
+      <p class="text-footnote text-muted-foreground md:text-xs">
+        Touch, drag or hover across the chart to read one {panel.bucket}.
+      </p>
+    {/if}
+  </div>
 
-  <div class="mt-3 flex gap-2">
+  <div class="mt-2 flex gap-2">
     <div class="relative h-44 w-11 shrink-0" aria-hidden="true">
       {#each scale.ticks as tick, i (i)}
         <span
@@ -177,38 +199,6 @@
             class="bg-foreground/50 absolute inset-y-0 w-px"
             style:left="{centre(selected)}%"
           ></span>
-        {/if}
-
-        {#if readout}
-          <div
-            aria-hidden="true"
-            class="bg-popover text-popover-foreground ring-foreground/10 pointer-events-none absolute top-1 z-10 max-w-[78%] rounded-lg px-2 py-1 shadow-md ring-1 {(selected ??
-              0) <
-            count / 2
-              ? 'right-1'
-              : 'left-1'}"
-          >
-            <p class="text-footnote text-muted-foreground md:text-xs">{readout.when}</p>
-            <ul class="mt-0.5 flex flex-col gap-0.5">
-              {#each readout.rows as row, i (row.key)}
-                <li class="flex items-center gap-1.5 whitespace-nowrap">
-                  <Swatch fill={fills[i]} tone={panel.series[i].tone} />
-                  <span class="text-footnote font-semibold tabular-nums md:text-xs"
-                    >{row.value}</span
-                  >
-                  <span class="text-footnote text-muted-foreground md:text-xs">{row.label}</span>
-                </li>
-              {/each}
-              {#if readout.total}
-                <li
-                  class="text-footnote border-separator flex items-center gap-1.5 border-t pt-0.5 whitespace-nowrap md:text-xs"
-                >
-                  <span class="font-semibold tabular-nums">{readout.total}</span>
-                  <span class="text-muted-foreground">Total</span>
-                </li>
-              {/if}
-            </ul>
-          </div>
         {/if}
       </div>
 

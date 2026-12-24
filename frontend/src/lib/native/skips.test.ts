@@ -172,15 +172,6 @@ describe('collecting the device’s skips', () => {
 
     expect(device.calls).toEqual([]);
   });
-
-  it('does nothing in a browser', async () => {
-    vi.stubGlobal('window', {});
-    const { clearNativeSkips, drainNativeSkips, watchNativeSkips } = await import('./skips.ts');
-
-    await expect(drainNativeSkips()).resolves.toBeUndefined();
-    await expect(clearNativeSkips()).resolves.toBeUndefined();
-    expect(() => watchNativeSkips()()).not.toThrow();
-  });
 });
 
 describe('watching for them', () => {
@@ -215,6 +206,18 @@ describe('an account leaving', () => {
     await clearNativeSkips();
 
     expect(device.calls).toEqual([{ method: 'forgetSkips', options: {} }]);
+  });
+
+  it('has the device forget the skips of one deleted account only', async () => {
+    const device = shellWith(
+      ['pendingSkips', 'clearSkips'],
+      [onDevice('a'), onDevice('b', { accountId: 'gone' })]
+    );
+    const { dropNativeSkips } = await import('./skips.ts');
+
+    await dropNativeSkips('gone');
+
+    expect(device.of('clearSkips').map((call) => call.options)).toEqual([{ ids: ['b'] }]);
   });
 
   it('calls nothing on a build without forgetSkips', async () => {

@@ -129,40 +129,6 @@ public class EnrichmentRetrySweepTests
         Assert.False(channel.Reader.TryRead(out _));
     }
 
-    [PostgresFact]
-    public async Task Refresh_LeavesSongApprovedWhileTheSweepRuns()
-    {
-        await using var database = await PostgresTestDatabase.CreateAsync();
-        await using var db = database.NewContext();
-        var song = AddSong(db, EnrichmentStatus.NeedsReview);
-        song.ProviderAttempts.Add(new SongProviderAttempt
-        {
-            SongId = song.Id,
-            Provider = EnrichmentProvider.AcoustID,
-            Status = ProviderAttemptStatus.NoMatch,
-            AttemptedAtUtc = DateTime.UtcNow,
-        });
-        await db.SaveChangesAsync();
-
-        var channel = new EnrichmentPipelineChannel(new JobManager(), new EnrichmentProgressTracker());
-        var service = CreateService(
-            db, channel,
-            enabled: new HashSet<EnrichmentProvider> { EnrichmentProvider.AcoustID, EnrichmentProvider.SpotifyAPI },
-            onApplicabilityCheck: _ =>
-            {
-                var row = db.Songs.Single(s => s.Id == song.Id);
-                row.IsManuallyApproved = true;
-                row.EnrichmentStatus = EnrichmentStatus.Matched;
-                db.SaveChanges();
-            });
-
-        await service.RefreshStaleStatusesAsync(CancellationToken.None);
-
-        var stored = await db.Songs.AsNoTracking().SingleAsync();
-        Assert.Equal(EnrichmentStatus.Matched, stored.EnrichmentStatus);
-        Assert.False(channel.Reader.TryRead(out _));
-    }
-
     /// <summary>
     /// A person approves the song after the sweep has read it and before the sweep writes. The
     /// approval must survive: a locked song left in Pending is skipped by the orchestrator forever.
@@ -208,6 +174,91 @@ public class EnrichmentRetrySweepTests
         var stored = await read.Songs.IgnoreQueryFilters().AsNoTracking().SingleAsync(s => s.Id == songId);
         Assert.True(stored.IsManuallyApproved);
         Assert.Equal(EnrichmentStatus.Matched, stored.EnrichmentStatus);
+    }
+
+    [PostgresFact]
+    public Task Retry_KeepsAnApprovalMadeAfterItPickedTheSong()
+        => AssertKeepsAnApprovalMadeAfterPickingTheSong(s => s.RetryStaleStatusesAsync(CancellationToken.None));
+
+    [PostgresFact]
+    public Task AlgorithmStale_KeepsAnApprovalMadeAfterItPickedTheSong()
+        => AssertKeepsAnApprovalMadeAfterPickingTheSong(s => s.EnqueueAlgorithmStaleSongsAsync(CancellationToken.None));
+
+    /// <summary>
+    /// The two sweeps that reset songs from scratch had the same race: an approval made after they picked the
+    /// song must keep its status, its match and its provider attempts. A second song shows the sweep did run.
+    /// </summary>
+    private static async Task AssertKeepsAnApprovalMadeAfterPickingTheSong(
+        Func<EnrichmentBackgroundService, Task> sweep)
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        int approvedId, untouchedId;
+        await using (var seed = database.NewContext())
+        {
+            var songs = new[] { AddSong(seed, EnrichmentStatus.NeedsReview), AddSong(seed, EnrichmentStatus.NeedsReview) };
+            foreach (var song in songs)
+            {
+                song.LastEnrichmentAlgorithmVersion = EnrichmentAlgorithm.CurrentVersion - 1;
+                song.MatchedBy = "AcoustID";
+                song.ProviderAttempts.Add(new SongProviderAttempt
+                {
+                    Provider = EnrichmentProvider.AcoustID,
+                    Status = ProviderAttemptStatus.Matched,
+                    AttemptedAtUtc = DateTime.UtcNow,
+                });
+            }
+            await seed.SaveChangesAsync();
+            (approvedId, untouchedId) = (songs[0].Id, songs[1].Id);
+        }
+
+        var approveAfterPick = new AfterFirstSongsQuery(async ct =>
+        {
+            await using var reviewer = database.NewContext();
+            var row = await reviewer.Songs.IgnoreQueryFilters().SingleAsync(s => s.Id == approvedId, ct);
+            row.EnrichmentStatus = EnrichmentStatus.Matched;
+            row.LockManualApproval();
+            await reviewer.SaveChangesAsync(ct);
+        });
+        await using var sweepDb = database.NewContext(interceptors: approveAfterPick);
+        var channel = new EnrichmentPipelineChannel(new JobManager(), new EnrichmentProgressTracker());
+        var service = CreateService(
+            sweepDb, channel,
+            enabled: new HashSet<EnrichmentProvider> { EnrichmentProvider.AcoustID },
+            retryNeedsReview: true);
+
+        await sweep(service);
+
+        Assert.True(approveAfterPick.Fired, "the approval ran after the sweep picked its songs");
+        await using var read = database.NewContext();
+        var stored = await read.Songs.IgnoreQueryFilters().AsNoTracking()
+            .Include(s => s.ProviderAttempts)
+            .ToDictionaryAsync(s => s.Id);
+        Assert.True(stored[approvedId].IsManuallyApproved);
+        Assert.Equal(EnrichmentStatus.Matched, stored[approvedId].EnrichmentStatus);
+        Assert.Equal("AcoustID", stored[approvedId].MatchedBy);
+        Assert.Single(stored[approvedId].ProviderAttempts);
+        Assert.Equal(EnrichmentStatus.Pending, stored[untouchedId].EnrichmentStatus);
+        Assert.Empty(stored[untouchedId].ProviderAttempts);
+        Assert.True(channel.Reader.TryRead(out var enqueued));
+        Assert.Equal(untouchedId, enqueued);
+        Assert.False(channel.Reader.TryRead(out _));
+    }
+
+    /// <summary>Runs an action once, right after the sweep's first read of the songs table.</summary>
+    private sealed class AfterFirstSongsQuery(Func<CancellationToken, Task> action) : DbCommandInterceptor
+    {
+        public bool Fired { get; private set; }
+
+        public override async ValueTask<DbDataReader> ReaderExecutedAsync(
+            DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken ct = default)
+        {
+            if (!Fired && command.CommandText.Contains("FROM \"Songs\""))
+            {
+                Fired = true;
+                await action(ct);
+            }
+            return result;
+        }
     }
 
     /// <summary>Runs an action once, right after the sweep's query that loads songs with their attempts.</summary>
@@ -414,21 +465,6 @@ public class EnrichmentRetrySweepTests
     }
 
     [Fact]
-    public async Task EnqueueMissing_NoOp_WhenNoProvidersEnabled()
-    {
-        await using var db = CreateDb();
-        AddSong(db, EnrichmentStatus.Matched);
-        await db.SaveChangesAsync();
-
-        var channel = new EnrichmentPipelineChannel(new JobManager(), new EnrichmentProgressTracker());
-        var service = CreateService(db, channel, enabled: new HashSet<EnrichmentProvider>());
-
-        await service.EnqueueSongsMissingProvidersAsync(CancellationToken.None);
-
-        Assert.False(channel.Reader.TryRead(out _));
-    }
-
-    [Fact]
     public async Task AlgorithmStale_ResetsReviewRow_BelowCurrentVersion_AndEnqueues()
     {
         await using var db = CreateDb();
@@ -606,6 +642,32 @@ public class EnrichmentRetrySweepTests
         Assert.Equal([due.Id], orchestrator.RecheckedSongIds);
     }
 
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    public async Task LyricsSweeps_WakeTheBuilder_UnlessItIsPaused(bool recheck, bool paused)
+    {
+        await using var db = CreateDb();
+        var song = AddSong(db, EnrichmentStatus.Matched);
+        if (recheck)
+            song.LyricsStatus = LyricsStatus.NotFound;
+        await db.SaveChangesAsync();
+
+        var jobs = new JobManager();
+        if (paused)
+            jobs.PauseStep(JobType.Build);
+        var service = CreateService(db, new RecordingOrchestrator { FindsLyrics = true }, jobs: jobs);
+
+        await (recheck
+            ? service.RecheckStaleLyricsAsync(CancellationToken.None)
+            : service.BackfillMissingLyricsAsync(CancellationToken.None));
+
+        Assert.Equal(paused, jobs.IsStepPaused(JobType.Build));
+        Assert.Equal(paused ? "Paused" : "Running", jobs.GetStepSnapshot(JobType.Build).Status);
+    }
+
     [Fact]
     public async Task LyricsRecheck_Disabled_ChecksNothing()
     {
@@ -682,7 +744,8 @@ public class EnrichmentRetrySweepTests
         MusicHoarderDbContext db,
         IEnrichmentOrchestrator orchestrator,
         bool enableLyricsBackfill = true,
-        bool enableLyricsRecheck = true)
+        bool enableLyricsRecheck = true,
+        JobManager? jobs = null)
     {
         var opts = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
         {
@@ -694,7 +757,7 @@ public class EnrichmentRetrySweepTests
 
         return new EnrichmentBackgroundService(
             new SimpleScopeFactory(db),
-            new JobManager(),
+            jobs ?? new JobManager(),
             new EnrichmentProgressTracker(),
             new EnrichmentPipelineChannel(new JobManager(), new EnrichmentProgressTracker()),
             orchestrator,
@@ -706,6 +769,7 @@ public class EnrichmentRetrySweepTests
     {
         private readonly List<int> _fetched = [];
         private readonly List<int> _rechecked = [];
+        public bool FindsLyrics { get; init; }
         public IReadOnlyList<int> FetchedSongIds => _fetched;
         public IReadOnlyList<int> RecheckedSongIds => _rechecked;
 
@@ -721,13 +785,13 @@ public class EnrichmentRetrySweepTests
         public Task<bool> FetchLyricsForSongAsync(int songId, CancellationToken ct = default)
         {
             lock (_fetched) _fetched.Add(songId);
-            return Task.FromResult(false);
+            return Task.FromResult(FindsLyrics);
         }
 
         public Task<bool> RecheckLyricsForSongAsync(int songId, bool force = false, CancellationToken ct = default)
         {
             lock (_rechecked) _rechecked.Add(songId);
-            return Task.FromResult(false);
+            return Task.FromResult(FindsLyrics);
         }
     }
 

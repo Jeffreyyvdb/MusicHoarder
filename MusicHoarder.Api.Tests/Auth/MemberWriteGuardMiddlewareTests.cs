@@ -39,8 +39,9 @@ public class MemberWriteGuardMiddlewareTests
     }
 
     [Theory]
-    [InlineData("DELETE", "/songs/1")]           // soft-delete the admin's row
-    [InlineData("POST", "/songs/1/reset-enrichment")]
+    [InlineData("PATCH", "/songs/1/metadata")]
+    [InlineData("PUT", "/songs/1/cover")]
+    [InlineData("POST", "/enrichment/reset")]
     [InlineData("POST", "/songs/1/lyrics/transcribe")]
     [InlineData("POST", "/songs/1/video/fetch")]
     [InlineData("DELETE", "/songs/1/video")]
@@ -49,23 +50,25 @@ public class MemberWriteGuardMiddlewareTests
     public async Task Allowing_like_did_not_open_up_neighbouring_song_writes(string method, string path)
     {
         // THE test for this middleware. Allowing a member to like a track means allowing a write
-        // under /songs/{id}/ — and a prefix rule would have allowed DELETE /songs/{id} with it,
-        // letting a guest soft-delete the admin's library. Patterns are anchored per verb for
-        // exactly this reason.
+        // under /songs/{id}/ — and a prefix rule would have allowed every curation route there with it.
+        // Patterns are anchored per verb for exactly this reason.
         var (ctx, nextCalled) = await InvokeAsync(Listener, method, path);
 
         Assert.False(nextCalled());
         Assert.Equal(StatusCodes.Status403Forbidden, ctx.Response.StatusCode);
     }
 
-    [Fact]
-    public async Task Member_still_cannot_reach_a_neighbouring_auth_write()
+    [Theory]
+    [InlineData("DELETE", "/songs/1")]
+    [InlineData("POST", "/api/songs/1/report")]
+    [InlineData("PATCH", "/songs/1/manual-review")]
+    [InlineData("POST", "/songs/bulk-approve")]
+    [InlineData("POST", "/songs/1/reset-enrichment")]
+    public async Task Member_may_remove_report_and_review_songs_without_any_capability(string method, string path)
     {
-        // Pins that widening the allowlist for `webauthn/register` did not open sibling auth writes.
-        var (ctx, nextCalled) = await InvokeAsync(Listener, "POST", "/api/auth/demo-login");
+        var (_, nextCalled) = await InvokeAsync(NoCapabilities, method, path);
 
-        Assert.False(nextCalled());
-        Assert.Equal(StatusCodes.Status403Forbidden, ctx.Response.StatusCode);
+        Assert.True(nextCalled());
     }
 
     // --- Reads ---------------------------------------------------------------------------------
@@ -113,6 +116,38 @@ public class MemberWriteGuardMiddlewareTests
             NoCapabilities, "DELETE", $"/api/auth/webauthn/credentials/{Guid.NewGuid()}");
 
         Assert.True(nextCalled());
+    }
+
+    [Theory]
+    [InlineData("PUT", "/api/auth/password")]
+    [InlineData("DELETE", "/api/auth/password")]
+    public async Task Member_may_manage_their_own_password_without_any_capability(string method, string path)
+    {
+        var (_, nextCalled) = await InvokeAsync(NoCapabilities, method, path);
+
+        Assert.True(nextCalled());
+    }
+
+    [Theory]
+    [InlineData("POST")]
+    [InlineData("DELETE")]
+    public async Task Member_may_ask_for_their_own_account_to_be_deleted_and_take_it_back(string method)
+    {
+        var (_, nextCalled) = await InvokeAsync(NoCapabilities, method, "/api/auth/deletion-request");
+
+        Assert.True(nextCalled());
+    }
+
+    [Theory]
+    [InlineData("POST", "/api/auth/password")]
+    [InlineData("PUT", "/api/auth/password/extra")]
+    [InlineData("DELETE", "/api/auth/password/other")]
+    public async Task Password_allowances_are_exact(string method, string path)
+    {
+        var (ctx, nextCalled) = await InvokeAsync(NoCapabilities, method, path);
+
+        Assert.False(nextCalled());
+        Assert.Equal(StatusCodes.Status403Forbidden, ctx.Response.StatusCode);
     }
 
     // --- Chat and notifications ------------------------------------------------------------------
@@ -186,6 +221,8 @@ public class MemberWriteGuardMiddlewareTests
 
     [Theory]
     [InlineData("POST", "/api/playlists")]
+    [InlineData("POST", "/api/playlists/import/preview")]
+    [InlineData("POST", "/api/playlists/import")]
     [InlineData("PATCH", "/api/playlists/7")]
     [InlineData("DELETE", "/api/playlists/7")]
     [InlineData("POST", "/api/playlists/7/songs")]
@@ -208,6 +245,10 @@ public class MemberWriteGuardMiddlewareTests
     [InlineData("POST", "/api/playlists/7/songs/12")]
     [InlineData("DELETE", "/api/playlists/7/songs")]
     [InlineData("POST", "/api/playlists/x/songs")]
+    [InlineData("PUT", "/api/playlists/import")]
+    [InlineData("DELETE", "/api/playlists/import")]
+    [InlineData("POST", "/api/playlists/import/other")]
+    [InlineData("POST", "/api/playlists/import/preview/extra")]
     [InlineData("POST", "/api/playlist-sync/subscribe")]
     [InlineData("POST", "/api/playlist-sync/regenerate")]
     public async Task Playlist_allowances_are_exact(string method, string path)

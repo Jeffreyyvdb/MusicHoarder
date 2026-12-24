@@ -57,9 +57,13 @@
         aria-label="Link"
       />
       <InputGroup.Addon align="inline-end">
-        <InputGroup.Button data-probe="group-button" onclick={() => (cleared += 1)} aria-label="Add"
-          ><Plus /></InputGroup.Button
+        <InputGroup.Button
+          data-probe="group-button"
+          onclick={() => (cleared += 1)}
+          aria-label="Add"
         >
+          <Plus />
+        </InputGroup.Button>
       </InputGroup.Addon>
     </InputGroup.Root>
     <InputGroup.Root data-probe="group-invalid">
@@ -76,9 +80,9 @@
       onclear={() => (cleared += 1)}
     />
     <SearchField data-probe="search-typed" bind:value={typedQuery} label="Search artists" />
-    <button type="submit" data-probe="submit" class="w-fit rounded bg-black px-3 py-1 text-white"
-      >Submit</button
-    >
+    <button type="submit" data-probe="submit" class="w-fit rounded bg-black px-3 py-1 text-white">
+      Submit
+    </button>
   </form>
 
   <p class="mt-6 text-black">

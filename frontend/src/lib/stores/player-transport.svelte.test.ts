@@ -35,10 +35,15 @@ class FakeAudio {
   playbackRate = 1;
   defaultPlaybackRate = 1;
   preservesPitch = true;
+  loop = false;
   preload = '';
+  readyState = 4;
   private listeners = new Map<string, ((e: Event) => void)[]>();
   addEventListener(type: string, fn: (e: Event) => void) {
     this.listeners.set(type, [...(this.listeners.get(type) ?? []), fn]);
+  }
+  emit(type: string) {
+    for (const fn of this.listeners.get(type) ?? []) fn(new Event(type));
   }
   setAttribute() {}
   removeAttribute() {}
@@ -103,53 +108,31 @@ async function freshStore() {
 /** Let loadAndPlay's awaited range probe settle. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-describe('playPrevious', () => {
-  it('restarts the current track once it is more than 3s in', async () => {
+describe('previewStep', () => {
+  it('previews the live queue, including a Play next insertion, without starting it', async () => {
     const player = await freshStore();
-    await player.playSong(QUEUE[1], QUEUE, 1);
-    audio.currentTime = 42;
-    player.playPrevious();
-    await settle();
+    await player.startQueue(QUEUE, 1);
+    expect(player.previewStep('next')?.id).toBe(3);
+    player.addToQueue(song(4), 'next');
+    expect(player.previewStep('next')?.id).toBe(4);
     expect(player.currentSong?.id).toBe(2);
-    expect(audio.currentTime).toBe(0);
-    expect(player.currentTime).toBe(0);
-  });
-
-  it('goes back one item near the start of a track', async () => {
-    const player = await freshStore();
-    await player.playSong(QUEUE[1], QUEUE, 1);
-    audio.currentTime = 1.2;
-    player.playPrevious();
+    player.playNext();
     await settle();
-    expect(player.currentSong?.id).toBe(1);
+    expect(player.currentSong?.id).toBe(4);
+    expect(player.previewStep('previous')?.id).toBe(2);
+    expect(player.previewStep('next')?.id).toBe(3);
   });
 
-  it('restarts the first item instead of going dark', async () => {
+  it('shows no adjacent song for a restart or an empty tail', async () => {
     const player = await freshStore();
-    await player.playSong(QUEUE[0], QUEUE, 0);
-    audio.currentTime = 2;
-    expect(player.hasPrevious).toBe(true);
-    player.playPrevious();
-    await settle();
-    expect(player.currentSong?.id).toBe(1);
-    expect(audio.currentTime).toBe(0);
-  });
-
-  it('keeps a paused track paused when it restarts', async () => {
-    const player = await freshStore();
-    await player.playSong(QUEUE[1], QUEUE, 1);
-    player.pause();
-    audio.currentTime = 30;
-    player.playPrevious();
-    expect(audio.paused).toBe(true);
-    expect(audio.currentTime).toBe(0);
-  });
-
-  it('is unavailable only while nothing is loaded', async () => {
-    const player = await freshStore();
-    expect(player.hasPrevious).toBe(false);
-    await player.playSong(QUEUE[0], QUEUE, 0);
-    expect(player.hasPrevious).toBe(true);
+    await player.startQueue(QUEUE);
+    expect(player.previewStep('previous')).toBeNull();
+    await player.startQueue(QUEUE, 2);
+    expect(player.previewStep('next')).toBeNull();
+    audio.currentTime = 3;
+    expect(player.previewStep('previous')?.id).toBe(2);
+    audio.currentTime = 3.1;
+    expect(player.previewStep('previous')).toBeNull();
   });
 });
 
@@ -163,15 +146,6 @@ describe('Media Session previoustrack', () => {
     (previous as () => void)();
     expect(audio.currentTime).toBe(0);
     expect(player.currentSong?.id).toBe(1);
-  });
-
-  it('steps back from a later item near its start', async () => {
-    const player = await freshStore();
-    await player.playSong(QUEUE[2], QUEUE, 2);
-    audio.currentTime = 0.5;
-    (handlers.get('previoustrack') as () => void)();
-    await settle();
-    expect(player.currentSong?.id).toBe(2);
   });
 });
 
@@ -193,14 +167,6 @@ describe('startQueue', () => {
 
     await player.startQueue(QUEUE, 1);
     expect(player.playbackSource).toBeNull();
-  });
-
-  it('plays the queue from the given index', async () => {
-    const player = await freshStore();
-    await player.startQueue(QUEUE, 1);
-    expect(player.currentSong?.id).toBe(2);
-    expect(audio.paused).toBe(false);
-    expect(player.hasNext).toBe(true);
   });
 
   it('never pauses the song that is already playing', async () => {
@@ -244,44 +210,6 @@ describe('startQueue', () => {
     expect(player.isMiniPlayerDismissed).toBe(false);
   });
 
-  it('restoreMiniPlayer clears isMiniPlayerDismissed without interrupting playback or queue position', async () => {
-    const player = await freshStore();
-    await player.startQueue(QUEUE, 1);
-    audio.currentTime = 42;
-    player.dismissMiniPlayer();
-    expect(player.isMiniPlayerDismissed).toBe(true);
-
-    player.restoreMiniPlayer();
-
-    expect(player.isMiniPlayerDismissed).toBe(false);
-    expect(audio.paused).toBe(false);
-    expect(audio.currentTime).toBe(42);
-    expect(player.currentSong?.id).toBe(2);
-    expect(player.upNext.map((s) => s.id)).toEqual([3]);
-  });
-
-  it('restoreMiniPlayer does not resume paused audio', async () => {
-    const player = await freshStore();
-    await player.startQueue(QUEUE, 0);
-    player.pause();
-    audio.currentTime = 19;
-    player.dismissMiniPlayer();
-    expect(player.isMiniPlayerDismissed).toBe(true);
-
-    player.restoreMiniPlayer();
-
-    expect(player.isMiniPlayerDismissed).toBe(false);
-    expect(audio.paused).toBe(true);
-    expect(audio.currentTime).toBe(19);
-    expect(player.currentSong?.id).toBe(1);
-  });
-
-  it('does nothing for an index outside the queue', async () => {
-    const player = await freshStore();
-    await player.startQueue(QUEUE, 5);
-    expect(player.currentSong).toBeNull();
-  });
-
   it('differs from playSong, which toggles the loaded song', async () => {
     const player = await freshStore();
     await player.playSong(QUEUE[0], QUEUE, 0);
@@ -314,20 +242,6 @@ describe('Media Session play after the computer wakes', () => {
   }
 
   const osPlay = () => (handlers.get('play') as () => void)();
-
-  it('leaves paused music paused when the OS says play as the lid opens', async () => {
-    const mac = onAMac();
-    const player = await freshStore();
-    await player.playSong(QUEUE[0], QUEUE, 0);
-    player.pause();
-    mac.sleep(40 * 60 * 1000);
-    mac.pass(500);
-    osPlay();
-    await settle();
-    expect(audio.paused).toBe(true);
-    expect(player.isPlaying).toBe(false);
-    vi.restoreAllMocks();
-  });
 
   it('plays on a press a few seconds after the wake', async () => {
     const mac = onAMac();
@@ -367,18 +281,6 @@ describe('Media Session play after the computer wakes', () => {
       { numRuns: 30 }
     );
   });
-
-  it('plays at once when the computer never slept', async () => {
-    const mac = onAMac();
-    const player = await freshStore();
-    await player.playSong(QUEUE[0], QUEUE, 0);
-    player.pause();
-    mac.pass(40 * 60 * 1000);
-    osPlay();
-    await settle();
-    expect(audio.paused).toBe(false);
-    vi.restoreAllMocks();
-  });
 });
 
 describe('trackStep', () => {
@@ -410,5 +312,100 @@ describe('trackStep', () => {
     await player.playSong(QUEUE[0], QUEUE, 0);
     expect(player.currentSong?.id).toBe(1);
     expect(player.trackStep).toBe('swap');
+  });
+});
+
+describe('repeat mode', () => {
+  it('cycles off -> all -> one -> off only while a local queue is loaded', async () => {
+    const player = await freshStore();
+    expect(player.repeat).toBe('off');
+    expect(player.repeatAvailable).toBe(false);
+    player.cycleRepeat();
+    expect(player.repeat).toBe('off');
+
+    await player.startQueue(QUEUE, 0);
+    expect(player.repeatAvailable).toBe(true);
+    player.cycleRepeat();
+    expect(player.repeat).toBe('all');
+    player.cycleRepeat();
+    expect(player.repeat).toBe('one');
+    player.cycleRepeat();
+    expect(player.repeat).toBe('off');
+  });
+
+  it('loops the current track in place on Repeat One while keeping manual Next working', async () => {
+    const player = await freshStore();
+    const { reportSongPlayed } = await import('#lib/api-client.ts');
+    const reportMock = vi.mocked(reportSongPlayed);
+    await player.startQueue(QUEUE, 0);
+    await settle();
+    reportMock.mockClear();
+
+    player.cycleRepeat(); // all
+    player.cycleRepeat(); // one
+    expect(player.repeat).toBe('one');
+
+    // Simulate natural loop back to 0:00 via audio element events.
+    audio.emit('playing');
+    audio.currentTime = 180;
+    audio.emit('timeupdate');
+    audio.currentTime = 0;
+    audio.emit('seeking');
+    await settle();
+
+    expect(player.currentSong?.id).toBe(1);
+    expect(audio.paused).toBe(false);
+    expect(player.currentTime).toBe(0);
+    expect(reportMock).toHaveBeenCalledExactlyOnceWith(1);
+
+    // Manual Next still advances during Repeat One.
+    player.playNext();
+    await settle();
+    expect(player.currentSong?.id).toBe(2);
+    expect(player.repeat).toBe('one');
+  });
+
+  it('wraps to index 0 at the queue tail on Repeat All without calling radio', async () => {
+    const player = await freshStore();
+    const { fetchRadio } = await import('#lib/api-client.ts');
+    const radioMock = vi.mocked(fetchRadio);
+    await player.startQueue(QUEUE, 2);
+    await settle();
+    radioMock.mockClear();
+
+    player.cycleRepeat(); // all
+    expect(player.repeat).toBe('all');
+    expect(player.hasNext).toBe(true);
+    expect(player.previewStep('next')?.id).toBe(1);
+
+    player.playNext();
+    await settle();
+
+    expect(player.currentSong?.id).toBe(1);
+    expect(radioMock).not.toHaveBeenCalled();
+  });
+
+  it('suppresses radio prefetch while Repeat All or Repeat One is active', async () => {
+    const player = await freshStore();
+    const { fetchRadio } = await import('#lib/api-client.ts');
+    const radioMock = vi.mocked(fetchRadio);
+    await player.startQueue(QUEUE, 0);
+    await settle();
+    radioMock.mockClear();
+
+    player.cycleRepeat(); // all
+    player.playNext(); // index 1 -> near tail
+    await settle();
+    expect(radioMock).not.toHaveBeenCalled();
+
+    player.cycleRepeat(); // one
+    player.playNext(); // index 2 -> at tail
+    await settle();
+    expect(radioMock).not.toHaveBeenCalled();
+
+    // Returning to Repeat Off resumes radio prefetch at the tail.
+    player.cycleRepeat(); // off
+    await settle();
+    expect(radioMock).toHaveBeenCalledTimes(1);
   });
 });

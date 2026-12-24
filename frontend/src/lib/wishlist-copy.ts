@@ -43,3 +43,26 @@ export function isWishlistDownloadDisabled(state: {
 }): boolean {
   return state.downloadsEnabled !== true || state.triggering || state.downloadingNow;
 }
+
+export type WishlistSettingsStatus = 'loading' | 'ready' | 'error';
+
+/**
+ * Explains why the Wishlist "Download now" button is unavailable. Returns `undefined` once server
+ * download settings confirm downloads are enabled.
+ */
+export function wishlistDownloadDisabledReason(state: {
+  downloadsEnabled: boolean | null;
+  settingsStatus: WishlistSettingsStatus;
+}): string | undefined {
+  if (state.downloadsEnabled === true) return undefined;
+  if (state.settingsStatus === 'error') {
+    return "Couldn't verify download settings. Retry in Downloads.";
+  }
+  if (state.settingsStatus === 'loading') {
+    return 'Checking download settings…';
+  }
+  if (state.downloadsEnabled === false) {
+    return 'Wishlist downloads are turned off in server configuration.';
+  }
+  return undefined;
+}

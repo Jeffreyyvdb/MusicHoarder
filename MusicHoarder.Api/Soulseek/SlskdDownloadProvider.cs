@@ -1,7 +1,8 @@
 using Microsoft.Extensions.Options;
-using MusicHoarder.Api.Audio;
+using MusicHoarder.Api.CleanEdits;
 using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Logging;
+using MusicHoarder.Api.Metadata;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Providers;
 
@@ -36,7 +37,21 @@ public class SlskdDownloadProvider(
     private bool HasRuntimeConnection(SlskdOptions opts) =>
         providerRegistry is not null ? opts.HasConnection : opts.IsConfigured;
 
-    public async Task<DownloadResult> DownloadAsync(DownloadRequest req, CancellationToken ct)
+    public Task<DownloadResult> DownloadAsync(DownloadRequest req, CancellationToken ct) =>
+        SearchAndFetchAsync(req, floor: null, ct);
+
+    // --- IUpgradeProvider ---------------------------------------------------------------------
+
+    /// <summary>Soulseek can beat any target when configured — peers may hold a higher-tier or
+    /// higher-bitrate copy; the actual "is it better" filtering happens per-candidate below.</summary>
+    public bool CanUpgrade(UpgradeFloor floor) => HasRuntimeConnection(options.CurrentValue);
+
+    public Task<DownloadResult> DownloadBetterAsync(
+        DownloadRequest req, UpgradeFloor floor, CancellationToken ct) =>
+        SearchAndFetchAsync(req, floor, ct);
+
+    private async Task<DownloadResult> SearchAndFetchAsync(
+        DownloadRequest req, UpgradeFloor? floor, CancellationToken ct)
     {
         var opts = options.CurrentValue;
         if (!HasRuntimeConnection(opts))
@@ -56,8 +71,20 @@ public class SlskdDownloadProvider(
                 candidates = SlskdCandidateSelector.Select(responses, req.Title, req.DurationMs, opts);
             }
 
+            if (floor is { } upgradeFloor)
+            {
+                candidates = FilterStrictlyBetter(candidates, upgradeFloor);
+                if (upgradeFloor.RejectClean is not null)
+                    candidates = PreferExplicitLabels(candidates, req);
+            }
+
             if (candidates.Count == 0)
             {
+                if (floor is not null)
+                    return DownloadResult.Missing(floor.Value.RejectClean is not null
+                        ? "no copy of the explicit version found on Soulseek"
+                        : "no strictly better copy found on Soulseek");
+
                 logger.LogInformation("slskd found no acceptable candidate for '{Artist} - {Title}'",
                     LogSanitizer.ForLog(req.Artist), LogSanitizer.ForLog(req.Title));
                 return DownloadResult.Missing("no acceptable Soulseek result");
@@ -70,9 +97,24 @@ public class SlskdDownloadProvider(
                 var outcome = await fetcher.FetchCandidateAsync(candidate, req.DestinationDirectory, ct);
                 if (outcome.Success)
                 {
-                    logger.LogInformation("slskd downloaded '{Artist} - {Title}' from {Username} ({Size} bytes)",
-                        LogSanitizer.ForLog(req.Artist), LogSanitizer.ForLog(req.Title),
-                        LogSanitizer.ForLog(candidate.Username), candidate.File.Size);
+                    if (floor?.RejectClean is { } rejectClean && outcome.FilePath is not null
+                        && await rejectClean(outcome.FilePath, ct) is { } rejection)
+                    {
+                        lastError = rejection;
+                        continue;
+                    }
+                    if (floor is not null)
+                    {
+                        logger.LogInformation("slskd upgrade candidate for '{Artist} - {Title}' from {Username} ({Size} bytes)",
+                            LogSanitizer.ForLog(req.Artist), LogSanitizer.ForLog(req.Title),
+                            LogSanitizer.ForLog(candidate.Username), candidate.File.Size);
+                    }
+                    else
+                    {
+                        logger.LogInformation("slskd downloaded '{Artist} - {Title}' from {Username} ({Size} bytes)",
+                            LogSanitizer.ForLog(req.Artist), LogSanitizer.ForLog(req.Title),
+                            LogSanitizer.ForLog(candidate.Username), candidate.File.Size);
+                    }
                     return outcome;
                 }
                 lastError = outcome.Error;
@@ -86,65 +128,18 @@ public class SlskdDownloadProvider(
         {
             throw;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not ExplicitCheckUnavailableException)
         {
-            logger.LogWarning(ex, "slskd download failed for '{Artist} - {Title}'",
-                LogSanitizer.ForLog(req.Artist), LogSanitizer.ForLog(req.Title));
-            return DownloadResult.Failed(ex.Message);
-        }
-    }
-
-    // --- IUpgradeProvider ---------------------------------------------------------------------
-
-    /// <summary>Soulseek can beat any target when configured — peers may hold a higher-tier or
-    /// higher-bitrate copy; the actual "is it better" filtering happens per-candidate below.</summary>
-    public bool CanUpgrade(UpgradeFloor floor) => HasRuntimeConnection(options.CurrentValue);
-
-    public async Task<DownloadResult> DownloadBetterAsync(
-        DownloadRequest req, UpgradeFloor floor, CancellationToken ct)
-    {
-        var opts = options.CurrentValue;
-        if (!HasRuntimeConnection(opts))
-            return DownloadResult.Missing("slskd not configured");
-
-        try
-        {
-            var responses = await fetcher.SearchAsync(BuildSearchQuery(req.Artist, req.Title), ct);
-            var candidates = SlskdCandidateSelector.Select(responses, req.Title, req.DurationMs, opts);
-            if (candidates.Count == 0 && !string.IsNullOrWhiteSpace(req.Album))
+            if (floor is not null)
             {
-                responses = await fetcher.SearchAsync(BuildSearchQuery(req.Artist, req.Album!), ct);
-                candidates = SlskdCandidateSelector.Select(responses, req.Title, req.DurationMs, opts);
+                logger.LogWarning(ex, "slskd upgrade search failed for '{Artist} - {Title}'",
+                    LogSanitizer.ForLog(req.Artist), LogSanitizer.ForLog(req.Title));
             }
-
-            var better = FilterStrictlyBetter(candidates, floor);
-            if (better.Count == 0)
-                return DownloadResult.Missing("no strictly better copy found on Soulseek");
-
-            string? lastError = null;
-            foreach (var candidate in better.Take(Math.Max(1, opts.MaxCandidateAttempts)))
+            else
             {
-                ct.ThrowIfCancellationRequested();
-                var outcome = await fetcher.FetchCandidateAsync(candidate, req.DestinationDirectory, ct);
-                if (outcome.Success)
-                {
-                    logger.LogInformation("slskd upgrade candidate for '{Artist} - {Title}' from {Username} ({Size} bytes)",
-                        LogSanitizer.ForLog(req.Artist), LogSanitizer.ForLog(req.Title),
-                        LogSanitizer.ForLog(candidate.Username), candidate.File.Size);
-                    return outcome;
-                }
-                lastError = outcome.Error;
+                logger.LogWarning(ex, "slskd download failed for '{Artist} - {Title}'",
+                    LogSanitizer.ForLog(req.Artist), LogSanitizer.ForLog(req.Title));
             }
-            return DownloadResult.Missing(lastError ?? "all Soulseek candidates failed");
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "slskd upgrade search failed for '{Artist} - {Title}'",
-                LogSanitizer.ForLog(req.Artist), LogSanitizer.ForLog(req.Title));
             return DownloadResult.Failed(ex.Message);
         }
     }
@@ -152,14 +147,24 @@ public class SlskdDownloadProvider(
     /// <summary>
     /// Keeps only candidates strictly better than <paramref name="floor"/>: at least the target's codec
     /// tier (a fatter lossy file never replaces lossless) AND a higher <see cref="AudioQuality.Score"/>
-    /// (equal-tier candidates must beat the target's bitrate). Advertised bitrates can lie — the merge
+    /// (equal-tier candidates must beat the target's bitrate; any do when replacing a clean edit). Advertised bitrates can lie — the merge
     /// re-verifies against real file facts — but this keeps obviously-worthless downloads off the wire.
     /// </summary>
     internal static IReadOnlyList<SlskdCandidate> FilterStrictlyBetter(
         IReadOnlyList<SlskdCandidate> candidates, UpgradeFloor floor) =>
         candidates
-            .Where(c => AudioQuality.TierFor(c.File.NormalizedExtension) >= floor.Tier
-                && AudioQuality.Score(c.File.NormalizedExtension, c.File.BitRate) > floor.Score)
+            .Where(c => floor.IsClearedBy(c.File.NormalizedExtension, c.File.BitRate))
+            .ToList();
+
+    /// <summary>
+    /// For a clean edit's replacement: drops files whose path says they are a clean edit too, and tries the
+    /// ones that say "explicit" first. Labels only save downloads; the audio check decides.
+    /// </summary>
+    internal static IReadOnlyList<SlskdCandidate> PreferExplicitLabels(
+        IReadOnlyList<SlskdCandidate> candidates, DownloadRequest req) =>
+        candidates
+            .Where(c => !CleanEditLabel.IsUnrequestedCleanEdit(c.File.Filename, $"{req.Artist} {req.Album}", req.Title))
+            .OrderByDescending(c => c.File.Filename.Contains("explicit", StringComparison.OrdinalIgnoreCase))
             .ToList();
 
     internal static string BuildSearchQuery(string artist, string term) =>

@@ -37,11 +37,6 @@ export function reasonFor(
   return { key: 'below_threshold', label: 'Needs review', tint: 'info' };
 }
 
-/** "82%" for 0.82; null when confidence is unknown. */
-export function confidencePercent(track: Pick<ApiSong, 'matchConfidence'>): string | null {
-  return track.matchConfidence != null ? `${Math.round(track.matchConfidence * 100)}%` : null;
-}
-
 /** Friendly source label for a provider name (handles backend enum + demo names). */
 export function providerLabel(name: string | null | undefined): string {
   switch (name) {
@@ -296,16 +291,6 @@ export function elapsedMs(detail: EnrichmentDetail | null | undefined): number |
   return Math.max(...times) - Math.min(...times);
 }
 
-/** "79ms" / "1.2s" / "3m 05s" — honest formatting of a derived duration. */
-export function formatElapsed(ms: number | null): string {
-  if (ms == null) return '—';
-  if (ms < 1000) return `${ms}ms`;
-  if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
-  const m = Math.floor(ms / 60_000);
-  const s = Math.round((ms % 60_000) / 1000);
-  return `${m}m ${String(s).padStart(2, '0')}s`;
-}
-
 /** The big DECISION KPI: where the song currently stands. */
 export function decisionLabel(detail: EnrichmentDetail | null | undefined): string {
   const status = (detail?.enrichmentStatus ?? '').toLowerCase();
@@ -476,6 +461,27 @@ function candidateValue(c: EnrichmentCandidate | null | undefined, key: string):
   }
 }
 
+function fallbackTrackEmbeddedValue(
+  track: ReviewQueueSong | null | undefined,
+  key: EditableFieldKey
+): string {
+  if (!track) return '';
+  switch (key) {
+    case 'title':
+      return track.originalTitle || track.title || '';
+    case 'artist':
+      return track.originalArtist || track.artist || '';
+    case 'albumArtist':
+      return track.albumArtist || '';
+    case 'album':
+      return track.originalAlbum || track.album || '';
+    case 'year':
+      return track.year != null ? String(track.year) : '';
+    case 'trackNumber':
+      return track.trackNumber != null ? String(track.trackNumber) : '';
+  }
+}
+
 export interface BeforeAfterRow {
   key: EditableFieldKey;
   label: string;
@@ -492,7 +498,10 @@ export interface BeforeAfterRow {
  * page as an editable input bound to its own edit state; this provides the
  * read-only EMBEDDED value and SOURCE attribution per field.
  */
-export function beforeAfterRows(detail: EnrichmentDetail | null | undefined): BeforeAfterRow[] {
+export function beforeAfterRows(
+  detail: EnrichmentDetail | null | undefined,
+  track?: ReviewQueueSong | null
+): BeforeAfterRow[] {
   const src = detail?.source;
   return EDITABLE_FIELDS.map((f) => {
     // Latest applied change for this field gives the most reliable source attribution.
@@ -512,7 +521,7 @@ export function beforeAfterRows(detail: EnrichmentDetail | null | undefined): Be
     return {
       key: f.key,
       label: f.label,
-      embedded: candidateValue(src, f.key),
+      embedded: src ? candidateValue(src, f.key) : fallbackTrackEmbeddedValue(track, f.key),
       sourceLabel,
       sourceColor: sourceLabel ? providerColor(change?.source ?? detail?.matchedBy) : null,
       sourcePct

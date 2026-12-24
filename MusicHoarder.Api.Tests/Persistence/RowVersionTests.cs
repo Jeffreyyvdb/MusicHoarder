@@ -239,6 +239,114 @@ public class RowVersionTests
         await AssertMoves("UPDATE \"WishlistSources\" SET \"LastSyncedAtUtc\" = now() WHERE \"Name\" = 'Untracked'");
     }
 
+    // While the database's snapshot stands, the stamp is answered without reading the tables. A write
+    // that is still open when that happens has to move the stamp once it commits, and not before.
+    [PostgresFact]
+    public async Task The_library_stamp_moves_when_a_write_that_was_open_during_the_last_read_commits()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        await using var db = database.NewContextFor(Owner);
+        await using var writer = database.NewContext();
+        await Seed(db);
+        Task<string?> Stamp(MusicHoarderDbContext reader) => new LibraryChangeStamp(
+            reader,
+            new TestCurrentUserAccessor(Owner),
+            TestLibraryScope.For(Owner),
+            Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { SourceDirectory = "/source", DestinationDirectory = "/dest" }),
+            Microsoft.Extensions.Options.Options.Create(new SyncOptions()),
+            NullLogger<LibraryChangeStamp>.Instance).ComputeAsync(CancellationToken.None);
+
+        var before = await Stamp(db);
+        await using (var open = await writer.Database.BeginTransactionAsync())
+        {
+            await Execute(writer, "UPDATE \"Songs\" SET \"Title\" = 'Renamed' WHERE \"Title\" = 'On Sight'");
+            Assert.Equal(before, await Stamp(db));
+            // Another write ends in the meantime, so the snapshot moves with this one still open.
+            await using (var other = database.NewContext())
+                await Execute(other, "UPDATE \"WishlistSources\" SET \"LastSyncedAtUtc\" = now()");
+            Assert.Equal(before, await Stamp(db));
+            Assert.Equal(before, await Stamp(db));
+            Assert.NotEqual(before, await Stamp(writer));
+            await open.CommitAsync();
+        }
+
+        var after = await Stamp(db);
+        Assert.NotEqual(before, after);
+        Assert.Equal(after, await Stamp(db));
+    }
+
+    // OwnLibraryCache reads again only the songs whose version moved, so whatever is written, the
+    // lists made from it must be the ones a whole read gives. Every column of every table the lists
+    // read is written once, then the rows themselves come, go, and trade places in the order.
+    [PostgresFact]
+    public async Task Lists_refreshed_song_by_song_are_the_lists_read_whole()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        await using var writer = database.NewContext();
+        await Seed(writer);
+        var cache = new OwnLibraryCache();
+        var statements = new RecordedStatements();
+        var requests = 0;
+
+        async Task<string> Lists(OwnLibraryCache? held)
+        {
+            await using var db = database.NewContextFor(Owner, held is null ? [] : [statements]);
+            // As the endpoint filter leaves it. A new stamp each time: only the versions may decide.
+            var http = new DefaultHttpContext();
+            if (held is not null)
+                http.Features.Set(new LibraryStampFeature($"stamp-{++requests}"));
+            var scope = TestLibraryScope.For(Owner);
+            return await Written(await SongsEndpoints.ListSongs(
+                    db, scope,
+                    Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { SourceDirectory = "/source", DestinationDirectory = "/dest" }),
+                    Microsoft.Extensions.Options.Options.Create(new SyncOptions()),
+                    CancellationToken.None, http: http, ownLibraries: held))
+                + await Written(await AlbumsEndpoints.ListAlbums(db, scope, CancellationToken.None, builtOnly: false, http: http, ownLibraries: held));
+        }
+
+        async Task AssertSame(string write)
+        {
+            await Execute(writer, write);
+            Assert.True(await Lists(null) == await Lists(cache), $"A refreshed list differs from a whole one after: {write}");
+        }
+
+        await AssertSame("SELECT 1");
+
+        Type[] read = [typeof(SongMetadata), typeof(SongMusicVideo), typeof(WishlistSource), typeof(WishlistItem)];
+        foreach (var entity in read.Select(t => writer.Model.FindEntityType(t)!))
+        {
+            var table = StoreObjectIdentifier.Create(entity, StoreObjectType.Table)!.Value;
+            foreach (var property in entity.GetProperties().Where(p => !p.IsKey() && !p.IsForeignKey()))
+            {
+                var column = property.GetColumnName(table)!;
+                await AssertSame($"UPDATE \"{table.Name}\" SET \"{column}\" = {Different(column, property.GetColumnType())} " +
+                    $"WHERE \"Id\" = (SELECT min(\"Id\") FROM \"{table.Name}\")");
+            }
+        }
+
+        await AssertSame("UPDATE \"Songs\" SET \"DeletedAtUtc\" = NULL");
+        await AssertSame("UPDATE \"Songs\" SET \"Artist\" = 'Zz last' WHERE \"SourcePath\" = '/a/tied.flac'");
+        await AssertSame("UPDATE \"Songs\" SET \"Artist\" = 'Aa first' WHERE \"SourcePath\" = '/a/tied.flac'");
+        await AssertSame("UPDATE \"Songs\" SET \"DeletedAtUtc\" = now() WHERE \"SourcePath\" = '/y/1.flac'");
+        await AssertSame("UPDATE \"Songs\" SET \"DeletedAtUtc\" = NULL WHERE \"SourcePath\" = '/y/1.flac'");
+        writer.Songs.Add(Song("/m/new.flac", "New", "Middle", "Mm middle"));
+        await writer.SaveChangesAsync();
+        await AssertSame("SELECT 1");
+        await AssertSame("DELETE FROM \"SongMusicVideos\"");
+        await AssertSame("DELETE FROM \"WishlistItems\"");
+        await AssertSame("DELETE FROM \"Songs\" WHERE \"SourcePath\" = '/b/tied.flac'");
+
+        // One song written: the refresh asks for that song, not for the library.
+        statements.Sql.Clear();
+        await AssertSame("UPDATE \"Songs\" SET \"PlayCount\" = \"PlayCount\" + 1 WHERE \"SourcePath\" = '/g/2.flac'");
+        Assert.Contains(statements.Sql, sql => sql.Contains("\"PlayCount\"") && sql.Contains("ANY (@changedIds)"));
+        Assert.DoesNotContain(statements.Sql, sql => sql.Contains("\"PlayCount\"") && !sql.Contains("ANY (@changedIds)"));
+
+        await AssertSame("DELETE FROM \"Songs\"");
+        await using var stranger = database.NewContextFor(Friend);
+        Assert.Empty((await OwnLibrary.ReadAsync(stranger, stranger.Songs, null, default)).Songs);
+    }
+
     [PostgresFact]
     public async Task The_name_suggestion_stamp_holds_across_a_play_and_a_build_and_moves_on_a_rename()
     {

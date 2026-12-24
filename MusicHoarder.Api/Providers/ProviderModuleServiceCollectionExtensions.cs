@@ -281,9 +281,35 @@ public static class ProviderModuleServiceCollectionExtensions
                     trans.CurrentValue.HasCredentials
                         ? ProviderReadiness.Ready
                         : ProviderReadiness.NotConfigured(
-                            "Add your Lyrics API key and endpoint URL in Keys and integrations.",
+                            "Add your Whisper API key and endpoint URL in Keys and integrations.",
                             settingsTab: "instance",
                             settingsGroup: "lyrics")));
+        });
+
+        services.AddSingleton<IProviderDescriptor>(sp =>
+        {
+            var trans = sp.GetRequiredService<IOptionsMonitor<LyricsTranscriptionOptions>>();
+            return new ProviderModuleDescriptor(
+                ProviderModuleIds.LyricsGeminiTranscription,
+                ProviderCategory.Lyrics,
+                "Gemini Transcribe",
+                "Writes out songs that have no official lyrics, in place of Whisper. Needs AI Transcription & Sync, which takes over when Gemini is busy. Billed by Google.",
+                () => 450,
+                () => true,
+                supportsOrdering: false,
+                checkReadiness: _ =>
+                {
+                    // Transcription never starts without the Whisper credentials, a Gemini key or not.
+                    var opts = trans.CurrentValue;
+                    var missing = string.IsNullOrWhiteSpace(opts.GeminiApiKey)
+                        ? "Add your Gemini API key in Keys and integrations."
+                        : opts.HasCredentials
+                            ? null
+                            : "Add your Whisper API key and endpoint URL in Keys and integrations. Gemini does not run without them.";
+                    return Task.FromResult(missing is null
+                        ? ProviderReadiness.Ready
+                        : ProviderReadiness.NotConfigured(missing, settingsTab: "instance", settingsGroup: "lyrics"));
+                });
         });
 
         services.AddSingleton<IProviderDescriptor>(sp =>
@@ -492,6 +518,23 @@ public static class ProviderModuleServiceCollectionExtensions
                     slskd.CurrentValue.HasConnection
                         ? ProviderReadiness.Ready
                         : ProviderReadiness.NotConfigured("Set Slskd:BaseUrl, ApiKey and DownloadsDirectory on the server.")));
+        });
+
+        services.AddSingleton<IProviderDescriptor>(sp =>
+        {
+            var opts = sp.GetRequiredService<IOptionsMonitor<MusicEnricherOptions>>();
+            return new ProviderModuleDescriptor(
+                ProviderModuleIds.UpgradeYtDlp,
+                ProviderCategory.QualityUpgrade,
+                "YouTube (yt-dlp)",
+                "Replaces lossy clean edits with the explicit original. It never improves quality.",
+                () => DownloadChainPriority(opts.CurrentValue, "yt-dlp", 300),
+                () => IsInDownloadChain(opts.CurrentValue, "yt-dlp"),
+                supportsOrdering: true,
+                checkReadiness: _ => Task.FromResult(
+                    opts.CurrentValue.EnableWishlistDownloads
+                        ? ProviderReadiness.Ready
+                        : ProviderReadiness.NotConfigured("Wishlist downloads are off on this server (MusicEnricher:EnableWishlistDownloads).")));
         });
     }
 

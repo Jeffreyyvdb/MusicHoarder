@@ -264,12 +264,12 @@ jobs:
       contents: read
       id-token: write
       attestations: write
+    # Actions can redact job outputs containing the app name as potential secrets.
+    # Upload IDs select the exact artifacts even when only publish-android is retried.
     outputs:
       version: ${{ steps.ship.outputs.version }}
-      apk_name: ${{ steps.apk.outputs.apk_name }}
-      apk_artifact: ${{ steps.apk.outputs.apk_artifact }}
-      aab_name: ${{ steps.apk.outputs.aab_name }}
-      aab_artifact: ${{ steps.apk.outputs.aab_artifact }}
+      apk_artifact_id: ${{ steps.upload_apk.outputs.artifact-id }}
+      aab_artifact_id: ${{ steps.upload_aab.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -297,6 +297,16 @@ jobs:
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
+      # GitHub's default provenance names the commit the workflow ran at, which on a manual re-
+      # publish is the tip of main rather than the tag checked out and built. The predicate names
+      # the built one. The script comes from the workflow's own commit: an older tag has no copy, or
+      # one from before a fix.
+      - name: Describe the build for its attestations
+        if: steps.ship.outputs.version != ''
+        run: |
+          set -euo pipefail
+          git show "$GITHUB_SHA:scripts/build-provenance.sh" | bash -s -- "$RUNNER_TEMP/provenance.json"
+
       - name: Setup JDK
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
@@ -308,7 +318,7 @@ jobs:
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           validate-wrappers: true
 
@@ -321,6 +331,10 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '26'
+
+      - name: Test the offline page's player
+        working-directory: mobile
+        run: bun run test
 
       # The Capacitor project: generate the config and web assets inside mobile/android
       # (JS deps were installed above). No MH_SERVER_URL — see above.
@@ -342,8 +356,6 @@ jobs:
           MH_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           MH_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           MH_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          RUN_ID: ${{ github.run_id }}
-          RUN_ATTEMPT: ${{ github.run_attempt }}
         run: |
           set -euo pipefail
 
@@ -363,19 +375,13 @@ jobs:
             ./gradlew :app:assembleRelease :app:bundleRelease \
               -PmhVersionName="$VERSION" -PmhVersionCode="$VERSION_CODE"
             SOURCE=app/build/outputs/apk/release/app-release.apk
-            APK_NAME="musichoarder-$VERSION.apk"
-            APK="$RUNNER_TEMP/$APK_NAME"
+            APK="$RUNNER_TEMP/musichoarder-$VERSION.apk"
 
             AAB_SOURCE=app/build/outputs/bundle/release/app-release.aab
-            AAB_NAME="musichoarder-$VERSION.aab"
-            AAB="$RUNNER_TEMP/$AAB_NAME"
+            AAB="$RUNNER_TEMP/musichoarder-$VERSION.aab"
             test -f "$AAB_SOURCE" || { echo "::error::Expected AAB at $AAB_SOURCE"; exit 1; }
             cp "$AAB_SOURCE" "$AAB"
-            {
-              echo "aab=$AAB"
-              echo "aab_name=$AAB_NAME"
-              echo "aab_artifact=musichoarder-aab-${VERSION}-${RUN_ID}-${RUN_ATTEMPT}"
-            } >> "$GITHUB_OUTPUT"
+            echo "aab=$AAB" >> "$GITHUB_OUTPUT"
           else
             # The preflight rejected the signing secrets (or there are none). `assembleRelease`
             # would yield an APK nobody can install, so publish the debug build instead and say so
@@ -385,19 +391,14 @@ jobs:
             echo "::warning title=Unsigned release::Signing preflight did not pass — attaching a debug-signed APK and skipping Google Play. See the preflight step for the reason."
             ./gradlew :app:assembleDebug -PmhVersionName="$VERSION" -PmhVersionCode="$VERSION_CODE"
             SOURCE=app/build/outputs/apk/debug/app-debug.apk
-            APK_NAME="musichoarder-$VERSION-debug.apk"
-            APK="$RUNNER_TEMP/$APK_NAME"
+            APK="$RUNNER_TEMP/musichoarder-$VERSION-debug.apk"
           fi
 
           # Fail loudly rather than uploading nothing: a renamed output would otherwise leave the
           # release quietly APK-less.
           test -f "$SOURCE" || { echo "::error::Expected APK at $SOURCE"; exit 1; }
           cp "$SOURCE" "$APK"
-          {
-            echo "apk=$APK"
-            echo "apk_name=$APK_NAME"
-            echo "apk_artifact=musichoarder-apk-${VERSION}-${RUN_ID}-${RUN_ATTEMPT}"
-          } >> "$GITHUB_OUTPUT"
+          echo "apk=$APK" >> "$GITHUB_OUTPUT"
 
           # Generate SHA-256 checksums using a relative filename so `sha256sum -c SHA256SUMS`
           # works in any download directory (covers both signed release and debug fallback APKs).
@@ -411,17 +412,22 @@ jobs:
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: ${{ steps.apk.outputs.apk }}
+          predicate-type: https://slsa.dev/provenance/v1
+          predicate-path: ${{ runner.temp }}/provenance.json
 
       - name: Attest Android App Bundle build provenance
         if: steps.apk.outputs.aab != ''
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: ${{ steps.apk.outputs.aab }}
+          predicate-type: https://slsa.dev/provenance/v1
+          predicate-path: ${{ runner.temp }}/provenance.json
 
       - name: Upload the APK and checksums as a job artifact
+        id: upload_apk
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ steps.apk.outputs.apk_artifact }}
+          name: musichoarder-apk-${{ steps.ship.outputs.version }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             ${{ steps.apk.outputs.apk }}
             ${{ steps.apk.outputs.checksums }}
@@ -433,10 +439,11 @@ jobs:
       # artifacts instead, which is where you fetch it from for the one manual Play Console upload
       # that has to happen before the API is allowed to publish (see mobile/README.md).
       - name: Upload the App Bundle as a run artifact
+        id: upload_aab
         if: steps.apk.outputs.aab != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ steps.apk.outputs.aab_artifact }}
+          name: musichoarder-aab-${{ steps.ship.outputs.version }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ steps.apk.outputs.aab }}
           retention-days: 30
           if-no-files-found: error
@@ -453,26 +460,36 @@ jobs:
     permissions:
       contents: write
     steps:
+      # An empty selector makes download-artifact fetch every artifact in the run.
+      - name: Require the expected Android artifact IDs
+        if: >-
+          needs.build-android.outputs.apk_artifact_id == '' ||
+          (needs.verify.outputs.android_signing_ok == 'true' && needs.build-android.outputs.aab_artifact_id == '')
+        run: |
+          echo "::error::Missing Android artifact ID from build-android"
+          exit 1
+
       - name: Download the APK artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ needs.build-android.outputs.apk_artifact }}
+          artifact-ids: ${{ needs.build-android.outputs.apk_artifact_id }}
           path: ${{ runner.temp }}/android-apk
 
       - name: Attach APK and checksums to the release
+        working-directory: ${{ runner.temp }}/android-apk
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ needs.build-android.outputs.version }}
-          APK: ${{ runner.temp }}/android-apk/${{ needs.build-android.outputs.apk_name }}
-          CHECKSUMS: ${{ runner.temp }}/android-apk/SHA256SUMS
-        run: gh release upload "v$VERSION" "$APK" "$CHECKSUMS" --clobber
+        run: |
+          sha256sum --check SHA256SUMS
+          gh release upload "v$VERSION" ./*.apk SHA256SUMS --clobber
 
       - name: Download the App Bundle artifact
-        if: needs.build-android.outputs.aab_artifact != '' && needs.verify.outputs.android_play_ok == 'true'
+        if: needs.build-android.outputs.aab_artifact_id != '' && needs.verify.outputs.android_play_ok == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ needs.build-android.outputs.aab_artifact }}
+          artifact-ids: ${{ needs.build-android.outputs.aab_artifact_id }}
           path: ${{ runner.temp }}/android-aab
 
       # ── Google Play ────────────────────────────────────────────────────────────────────────
@@ -485,7 +502,7 @@ jobs:
       # release that the truncation exists for.
       - name: Compose the Play release notes
         id: whatsnew
-        if: needs.build-android.outputs.aab_artifact != '' && needs.verify.outputs.android_play_ok == 'true'
+        if: needs.build-android.outputs.aab_artifact_id != '' && needs.verify.outputs.android_play_ok == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
@@ -516,12 +533,12 @@ jobs:
       # Skipped when the preflight found no service-account key, so a fork releases exactly as it
       # did before this step existed.
       - name: Publish to Google Play
-        if: needs.build-android.outputs.aab_artifact != '' && needs.verify.outputs.android_play_ok == 'true'
+        if: needs.build-android.outputs.aab_artifact_id != '' && needs.verify.outputs.android_play_ok == 'true'
         uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
         with:
           serviceAccountJsonPlainText: ${{ secrets.ANDROID_PLAY_SERVICE_ACCOUNT_JSON }}
           packageName: com.musichoarder.app
-          releaseFiles: ${{ runner.temp }}/android-aab/${{ needs.build-android.outputs.aab_name }}
+          releaseFiles: ${{ runner.temp }}/android-aab/*.aab
           track: ${{ vars.ANDROID_PLAY_TRACK || 'internal' }}
           status: ${{ vars.ANDROID_PLAY_STATUS || 'completed' }}
           whatsNewDirectory: ${{ steps.whatsnew.outputs.dir }}

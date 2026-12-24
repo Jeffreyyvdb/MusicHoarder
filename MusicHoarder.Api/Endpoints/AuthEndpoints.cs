@@ -1,8 +1,12 @@
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
+using MusicHoarder.Api.Auth.EndpointFilters;
+using MusicHoarder.Api.Auth.Middleware;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Wishlist;
 
 namespace MusicHoarder.Api.Endpoints;
 
@@ -10,7 +14,88 @@ public static class AuthEndpoints
 {
     public static IEndpointRouteBuilder MapAuthEndpoints(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/api/auth").WithTags("Auth");
+        var group = app.MapGroup("/api/auth").WithTags("Auth")
+            .AddEndpointFilter<RefuseCrossSitePostFilter>();
+
+        group.MapGet("/setup-status", async (
+                IAuthService authService,
+                CancellationToken ct) =>
+            {
+                var status = await authService.GetSetupStatusAsync(ct);
+                return Results.Ok(new
+                {
+                    setupRequired = status.SetupRequired,
+                    passwordLoginEnabled = status.PasswordLoginEnabled,
+                });
+            })
+            .WithName("AuthSetupStatus");
+
+        group.MapPost("/setup", async (
+                SetupBody body,
+                HttpContext ctx,
+                IAuthService authService,
+                IAccountSwitchService accountSwitch,
+                CancellationToken ct) =>
+            {
+                var result = await authService.CompleteInitialSetupAsync(
+                    body.Email,
+                    body.DisplayName,
+                    body.Password,
+                    ctx.Connection.RemoteIpAddress?.ToString(),
+                    ctx.Request.Headers.UserAgent.ToString(),
+                    ct);
+
+                switch (result.Status)
+                {
+                    case InitialSetupStatus.Succeeded:
+                        await accountSwitch.SignInAsync(ctx, result.Session!, ct);
+                        return Results.Ok(new { ok = true });
+                    case InitialSetupStatus.AlreadyCompleted:
+                        return Results.Json(new { error = "setup_already_completed" }, statusCode: 409);
+                    case InitialSetupStatus.InvalidEmail:
+                        return Results.BadRequest(new { error = "invalid_email" });
+                    case InitialSetupStatus.EmailInUse:
+                        return Results.BadRequest(new { error = "email_in_use" });
+                    case InitialSetupStatus.DisplayNameTooLong:
+                        return Results.BadRequest(new { error = "display_name_too_long" });
+                    case InitialSetupStatus.PasswordTooShort:
+                        return Results.BadRequest(new { error = "password_too_short" });
+                    case InitialSetupStatus.PasswordTooLong:
+                        return Results.BadRequest(new { error = "password_too_long" });
+                    default:
+                        return Results.BadRequest(new { error = "setup_failed" });
+                }
+            })
+            .WithName("AuthSetup");
+
+        group.MapPost("/login-password", async (
+                LoginPasswordBody body,
+                HttpContext ctx,
+                IAuthService authService,
+                IAccountSwitchService accountSwitch,
+                CancellationToken ct) =>
+            {
+                var result = await authService.LoginWithPasswordAsync(
+                    body.Email,
+                    body.Password,
+                    ctx.Connection.RemoteIpAddress?.ToString(),
+                    ctx.Request.Headers.UserAgent.ToString(),
+                    ct);
+
+                switch (result.Status)
+                {
+                    case PasswordLoginStatus.Succeeded:
+                        await accountSwitch.SignInAsync(ctx, result.Session!, ct);
+                        return Results.Ok(new { ok = true });
+                    case PasswordLoginStatus.RateLimited:
+                        if (result.RetryAfterSeconds is > 0)
+                            ctx.Response.Headers.RetryAfter = result.RetryAfterSeconds.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                        return Results.Json(new { error = "too_many_attempts" }, statusCode: 429);
+                    default:
+                        return Results.Json(new { error = "invalid_credentials" }, statusCode: 401);
+                }
+            })
+            .WithName("AuthLoginPassword");
 
         group.MapPost("/request-link", async (
                 RequestLinkBody body,
@@ -97,22 +182,7 @@ public static class AuthEndpoints
             })
             .WithName("AuthDemoLogin");
 
-        group.MapGet("/me", (HttpContext ctx, ICurrentUserAccessor accessor) =>
-            {
-                var user = accessor.User;
-                if (user is null)
-                    return Results.Json(new { error = "unauthenticated" }, statusCode: 401);
-                return Results.Ok(new
-                {
-                    id = user.Id,
-                    email = user.Email,
-                    // For display: clients branch on isAdmin and capabilities (see WireRole).
-                    role = WireRole.ToWire(user.Role),
-                    isAdmin = user.IsAdmin,
-                    capabilities = WireRole.ToWire(user.Effective),
-                    displayName = user.DisplayName,
-                });
-            })
+        group.MapGet("/me", GetMe)
             .WithName("AuthMe");
 
         // Rename-self. Demo and friend sessions never get here (their read-only middlewares
@@ -120,6 +190,12 @@ public static class AuthEndpoints
         // is owner-only.
         group.MapPatch("/me", UpdateMe)
             .WithName("AuthUpdateMe");
+
+        group.MapPut("/password", UpdatePassword)
+            .WithName("AuthUpdatePassword");
+
+        group.MapDelete("/password", RemovePassword)
+            .WithName("AuthRemovePassword");
 
         group.MapPost("/logout", async (
                 bool? all,
@@ -148,12 +224,16 @@ public static class AuthEndpoints
                 CancellationToken ct) =>
             {
                 if (accessor.User is null)
-                    return Results.Json(new { error = "unauthenticated" }, statusCode: 401);
+                    return EndpointResults.Unauthenticated();
 
                 var accounts = await accountSwitch.ListAccountsAsync(ctx, ct);
                 return Results.Ok(new { accounts });
             })
             .WithName("AuthAccounts");
+
+        group.MapGet("/deleted-accounts", GetDeletedAccounts)
+            .WithName("AuthDeletedAccounts")
+            .WithSummary("Which of the given accounts have been deleted.");
 
         // CSRF posture matches /logout: SameSite=Lax withholds the cookies on cross-site POSTs,
         // and a forged switch could only shuffle between sessions already present in the victim's
@@ -167,7 +247,7 @@ public static class AuthEndpoints
                 CancellationToken ct) =>
             {
                 if (accessor.User is null)
-                    return Results.Json(new { error = "unauthenticated" }, statusCode: 401);
+                    return EndpointResults.Unauthenticated();
 
                 var switched = await accountSwitch.SwitchAsync(ctx, body.UserId, ct);
                 if (switched is null)
@@ -180,15 +260,133 @@ public static class AuthEndpoints
         return app;
     }
 
-    internal static async Task<IResult> UpdateMe(
-        UpdateMeBody body,
+    /// <summary>More accounts than one phone keeps music for.</summary>
+    internal const int MaxDeletedAccountIds = 20;
+
+    /// <summary>
+    /// Lets a phone find out whose offline songs to remove. Anonymous on purpose: its sign-in may have expired
+    /// long ago. An account's id is random and says nothing about the person, and the answer names only the
+    /// deleted ones: an id that never existed looks the same as one in use.
+    /// </summary>
+    internal static async Task<IResult> GetDeletedAccounts(
+        [FromQuery] Guid[] id, MusicHoarderDbContext db, HttpContext ctx, CancellationToken ct)
+    {
+        ctx.Response.Headers.CacheControl = "no-store";
+        if (id.Length > MaxDeletedAccountIds) return Results.BadRequest(new { error = "too_many_accounts" });
+        var accountIds = await db.Users.AsNoTracking()
+            .Where(u => id.Contains(u.Id) && u.DeletedAtUtc != null)
+            .Select(u => u.Id)
+            .ToListAsync(ct);
+        return Results.Ok(new { accountIds });
+    }
+
+    internal static IResult GetMe(ICurrentUserAccessor accessor, IMagicLinkSender magicLinkSender, IOptions<MusicEnricherOptions> options)
+    {
+        var user = accessor.User;
+        if (user is null)
+            return EndpointResults.Unauthenticated();
+        return Results.Ok(new
+        {
+            id = user.Id,
+            email = user.Email,
+            // For display: clients branch on isAdmin and capabilities (see WireRole).
+            role = WireRole.ToWire(user.Role),
+            isAdmin = user.IsAdmin,
+            capabilities = WireRole.ToWire(MemberRequests.Offered(user.Effective, options.Value.StorageMode, user.Id)),
+            displayName = user.DisplayName,
+            hasPassword = user.HasPassword,
+            emailDeliveryConfigured = !magicLinkSender.IsConsoleFallback,
+        });
+    }
+
+    internal static async Task<IResult> UpdatePassword(
+        UpdatePasswordBody body,
+        HttpContext ctx,
         ICurrentUserAccessor accessor,
-        MusicHoarderDbContext db,
+        IAuthService authService,
         CancellationToken ct)
     {
         var current = accessor.User;
         if (current is null)
-            return Results.Json(new { error = "unauthenticated" }, statusCode: 401);
+            return EndpointResults.Unauthenticated();
+        if (current.IsDemo)
+            return Results.Json(new { error = "demo_read_only" }, statusCode: 403);
+
+        var result = await authService.SetPasswordAsync(
+            current.Id,
+            body.CurrentPassword,
+            body.NewPassword,
+            body.RevokeOtherSessions,
+            CurrentSessionId(ctx),
+            ct);
+
+        switch (result.Status)
+        {
+            case UpdatePasswordStatus.Succeeded:
+                return Results.Ok(new
+                {
+                    ok = true,
+                    hasPassword = true,
+                    revokedOtherSessions = result.RevokedOtherSessions,
+                });
+            case UpdatePasswordStatus.CurrentPasswordRequired:
+                return Results.BadRequest(new { error = "current_password_required" });
+            case UpdatePasswordStatus.InvalidCurrentPassword:
+                return Results.Json(new { error = "invalid_current_password" }, statusCode: 401);
+            case UpdatePasswordStatus.RateLimited:
+                if (result.RetryAfterSeconds is > 0)
+                    ctx.Response.Headers.RetryAfter = result.RetryAfterSeconds.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                return Results.Json(new { error = "too_many_attempts" }, statusCode: 429);
+            case UpdatePasswordStatus.PasswordTooShort:
+                return Results.BadRequest(new { error = "password_too_short" });
+            case UpdatePasswordStatus.PasswordTooLong:
+                return Results.BadRequest(new { error = "password_too_long" });
+            default:
+                return Results.Json(new { error = "user_unavailable" }, statusCode: 403);
+        }
+    }
+
+    private static Guid? CurrentSessionId(HttpContext ctx) =>
+        ctx.Items.TryGetValue(AuthenticationMiddleware.SessionIdItemKey, out var sid) && sid is Guid id ? id : null;
+
+    internal static async Task<IResult> RemovePassword(
+        [FromBody] RemovePasswordBody? body,
+        HttpContext ctx,
+        ICurrentUserAccessor accessor,
+        IAuthService authService,
+        CancellationToken ct)
+    {
+        var current = accessor.User;
+        if (current is null)
+            return EndpointResults.Unauthenticated();
+        if (current.IsDemo)
+            return Results.Json(new { error = "demo_read_only" }, statusCode: 403);
+
+        var result = await authService.RemovePasswordAsync(current.Id, body?.CurrentPassword, CurrentSessionId(ctx), ct);
+        if (result.RetryAfterSeconds is > 0)
+            ctx.Response.Headers.RetryAfter = result.RetryAfterSeconds.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+        return result.Status switch
+        {
+            RemovePasswordStatus.Succeeded => Results.Ok(new { ok = true, hasPassword = false }),
+            RemovePasswordStatus.NoFallbackMethod => Results.Json(new { error = "no_fallback_signin_method" }, statusCode: 409),
+            RemovePasswordStatus.CurrentPasswordRequired => Results.BadRequest(new { error = "current_password_required" }),
+            RemovePasswordStatus.InvalidCurrentPassword => Results.Json(new { error = "invalid_current_password" }, statusCode: 401),
+            RemovePasswordStatus.RateLimited => Results.Json(new { error = "too_many_attempts" }, statusCode: 429),
+            _ => Results.Json(new { error = "user_unavailable" }, statusCode: 403),
+        };
+    }
+
+    internal static async Task<IResult> UpdateMe(
+        UpdateMeBody body,
+        ICurrentUserAccessor accessor,
+        MusicHoarderDbContext db,
+        IOptions<MusicEnricherOptions> options,
+        CancellationToken ct)
+    {
+        var current = accessor.User;
+        if (current is null)
+            return EndpointResults.Unauthenticated();
 
         // Empty folds to null — the UI falls back to the email in that case.
         var displayName = body.DisplayName?.Trim();
@@ -210,9 +408,10 @@ public static class AuthEndpoints
             email = user.Email,
             role = WireRole.ToWire(user.Role),
             isAdmin = user.Role == UserRole.Admin,
-            capabilities = WireRole.ToWire(
-                user.Role == UserRole.Admin ? CapabilityDefaults.All : user.Capabilities),
+            capabilities = WireRole.ToWire(MemberRequests.Offered(
+                CapabilityDefaults.Effective(user.Role, user.Capabilities), options.Value.StorageMode, user.Id)),
             displayName = user.DisplayName,
+            hasPassword = !string.IsNullOrEmpty(user.PasswordHash),
         });
     }
 
@@ -226,4 +425,9 @@ public sealed record RequestLinkBody(string Email, string? Client = null);
 public sealed record ConsumeBody(string Token);
 public sealed record SwitchAccountBody(Guid UserId);
 public sealed record UpdateMeBody(string? DisplayName);
+public sealed record SetupBody(string Email, string Password, string? DisplayName = null);
+public sealed record LoginPasswordBody(string Email, string Password);
+public sealed record RemovePasswordBody(string? CurrentPassword);
+
+public sealed record UpdatePasswordBody(string? CurrentPassword, string NewPassword, bool RevokeOtherSessions = false);
 

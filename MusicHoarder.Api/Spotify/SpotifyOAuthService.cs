@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -29,6 +30,13 @@ public class SpotifyOAuthService(
     private const string AuthorizeUrl = "https://accounts.spotify.com/authorize";
     private const string TokenUrl = "https://accounts.spotify.com/api/token";
     private static readonly TimeSpan RefreshBuffer = TimeSpan.FromMinutes(5);
+
+    // One refresh at a time: Spotify may replace the refresh token, and a second request still carrying the
+    // old one would be refused as invalid_grant and read as the end of a working login.
+    private readonly SemaphoreSlim _refreshGate = new(1, 1);
+
+    // Makes each read-check-write of the settings row whole against this service's other writes.
+    private readonly SemaphoreSlim _settingsWriteGate = new(1, 1);
 
     public async Task<SpotifyConnectResult> GetAuthorizationUrlAsync(string redirectUri, string? returnOrigin = null, CancellationToken ct = default)
     {
@@ -64,77 +72,116 @@ public class SpotifyOAuthService(
     public async Task<SpotifyTokenResult> ExchangeCodeAsync(string code, string redirectUri, CancellationToken ct = default)
     {
         var settings = await ReadSettingsAsync(ct);
-        var (clientId, clientSecret) = SpotifyAppCredentialsResolver.Resolve(settings, spotifyOptions.Value);
 
-        if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(clientSecret))
-            return new SpotifyTokenResult(false, "Spotify credentials not configured.");
-
-        var requestBody = new FormUrlEncodedContent(new Dictionary<string, string>
-        {
-            ["grant_type"] = "authorization_code",
-            ["code"] = code,
-            ["redirect_uri"] = redirectUri,
-        });
-
-        var request = new HttpRequestMessage(HttpMethod.Post, TokenUrl)
-        {
-            Content = requestBody,
-            Headers =
+        return await SendTokenRequestAsync(
+            settings,
+            new Dictionary<string, string>
             {
-                Authorization = new AuthenticationHeaderValue("Basic",
-                    Convert.ToBase64String(Encoding.UTF8.GetBytes($"{clientId}:{clientSecret}")))
-            }
-        };
+                ["grant_type"] = "authorization_code",
+                ["code"] = code,
+                ["redirect_uri"] = redirectUri,
+            },
+            operation: "token exchange",
+            onHttpErrorAsync: (statusCode, body) =>
+                Task.FromResult(DescribeTokenError(statusCode, body, "Token exchange failed")),
+            parseErrorMessage: "Failed to parse token response.",
+            unexpectedErrorMessage: "An error occurred during token exchange.",
+            onSuccessAsync: async tokenResponse =>
+            {
+                await MutateSettingsAsync(s =>
+                    s.StoreTokens(tokenResponse.AccessToken, tokenResponse.RefreshToken!, tokenResponse.ExpiresIn, tokenResponse.Scope), ct);
 
+                logger.LogInformation("Spotify OAuth tokens stored successfully");
+
+                RunInitialLibraryMatchSyncAfterConnect();
+            },
+            ct);
+    }
+
+    public Task<SpotifyTokenResult> RefreshAccessTokenAsync(CancellationToken ct = default) =>
+        RefreshAsync(onlyIfExpiring: false, ct);
+
+    private async Task<SpotifyTokenResult> RefreshAsync(bool onlyIfExpiring, CancellationToken ct)
+    {
+        await _refreshGate.WaitAsync(ct);
+
+        // From here a caller that gives up only stops waiting. Spotify may already have replaced the refresh
+        // token, and dropping its answer would leave the old one stored, to be refused as an ended login.
+        return await RefreshAndReleaseGateAsync(onlyIfExpiring).WaitAsync(ct);
+    }
+
+    private async Task<SpotifyTokenResult> RefreshAndReleaseGateAsync(bool onlyIfExpiring)
+    {
         try
         {
-            var response = await httpClient.SendAsync(request, ct);
-            var json = await response.Content.ReadAsStringAsync(ct);
-
-            if (!response.IsSuccessStatusCode)
-            {
-                logger.LogError("Spotify token exchange failed: {StatusCode} {Body}", response.StatusCode, json);
-                return new SpotifyTokenResult(false, DescribeTokenError(response.StatusCode, json, "Token exchange failed"));
-            }
-
-            var tokenResponse = JsonSerializer.Deserialize<SpotifyTokenResponse>(json);
-            if (tokenResponse is null)
-                return new SpotifyTokenResult(false, "Failed to parse token response.");
-
-            await MutateSettingsAsync(s =>
-                s.StoreTokens(tokenResponse.AccessToken, tokenResponse.RefreshToken!, tokenResponse.ExpiresIn, tokenResponse.Scope), ct);
-
-            logger.LogInformation("Spotify OAuth tokens stored successfully");
-
-            RunInitialLibraryMatchSyncAfterConnect();
-
-            return new SpotifyTokenResult(true);
+            return await RefreshStoredTokenAsync(onlyIfExpiring, CancellationToken.None);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        finally
         {
-            logger.LogError(ex, "Error exchanging Spotify authorization code");
-            return new SpotifyTokenResult(false, "An error occurred during token exchange.");
+            _refreshGate.Release();
         }
     }
 
-    public async Task<SpotifyTokenResult> RefreshAccessTokenAsync(CancellationToken ct = default)
+    private async Task<SpotifyTokenResult> RefreshStoredTokenAsync(bool onlyIfExpiring, CancellationToken ct)
     {
         var settings = await ReadSettingsAsync(ct);
+        var sentRefreshToken = settings.RefreshToken;
 
-        if (string.IsNullOrWhiteSpace(settings.RefreshToken))
+        if (string.IsNullOrWhiteSpace(sentRefreshToken))
             return new SpotifyTokenResult(false, "No refresh token available.");
 
+        // Another caller refreshed while this one waited for its turn.
+        if (onlyIfExpiring && !settings.IsTokenExpiringSoon(RefreshBuffer))
+            return new SpotifyTokenResult(true);
+
+        return await SendTokenRequestAsync(
+            settings,
+            new Dictionary<string, string>
+            {
+                ["grant_type"] = "refresh_token",
+                ["refresh_token"] = sentRefreshToken,
+            },
+            operation: "token refresh",
+            onHttpErrorAsync: async (statusCode, body) =>
+            {
+                if (statusCode != HttpStatusCode.BadRequest || ReadTokenError(body).Error != "invalid_grant")
+                    return $"Token refresh failed: {statusCode}";
+
+                await MutateLoginAsync(sentRefreshToken, s =>
+                {
+                    s.MarkReconnectNeeded();
+                    logger.LogWarning("Spotify ended this login; syncing is stopped until the user reconnects");
+                }, ct);
+                return "Spotify ended this login. Reconnect Spotify.";
+            },
+            parseErrorMessage: "Failed to parse refresh token response.",
+            unexpectedErrorMessage: "An error occurred during token refresh.",
+            onSuccessAsync: async tokenResponse =>
+            {
+                await MutateLoginAsync(sentRefreshToken, s =>
+                    s.UpdateAccessToken(tokenResponse.AccessToken, tokenResponse.ExpiresIn, tokenResponse.RefreshToken, tokenResponse.Scope), ct);
+
+                logger.LogInformation("Spotify access token refreshed successfully");
+            },
+            ct);
+    }
+
+    private async Task<SpotifyTokenResult> SendTokenRequestAsync(
+        SpotifySettings settings,
+        Dictionary<string, string> formParameters,
+        string operation,
+        Func<HttpStatusCode, string, Task<string>> onHttpErrorAsync,
+        string parseErrorMessage,
+        string unexpectedErrorMessage,
+        Func<SpotifyTokenResponse, Task> onSuccessAsync,
+        CancellationToken ct)
+    {
         var (clientId, clientSecret) = SpotifyAppCredentialsResolver.Resolve(settings, spotifyOptions.Value);
         if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(clientSecret))
             return new SpotifyTokenResult(false, "Spotify credentials not configured.");
 
-        var requestBody = new FormUrlEncodedContent(new Dictionary<string, string>
-        {
-            ["grant_type"] = "refresh_token",
-            ["refresh_token"] = settings.RefreshToken,
-        });
-
-        var request = new HttpRequestMessage(HttpMethod.Post, TokenUrl)
+        using var requestBody = new FormUrlEncodedContent(formParameters);
+        using var request = new HttpRequestMessage(HttpMethod.Post, TokenUrl)
         {
             Content = requestBody,
             Headers =
@@ -146,29 +193,26 @@ public class SpotifyOAuthService(
 
         try
         {
-            var response = await httpClient.SendAsync(request, ct);
+            using var response = await httpClient.SendAsync(request, ct);
             var json = await response.Content.ReadAsStringAsync(ct);
 
             if (!response.IsSuccessStatusCode)
             {
-                logger.LogError("Spotify token refresh failed: {StatusCode} {Body}", response.StatusCode, json);
-                return new SpotifyTokenResult(false, $"Token refresh failed: {response.StatusCode}");
+                logger.LogError("Spotify {Operation} failed: {StatusCode} {Body}", operation, response.StatusCode, json);
+                return new SpotifyTokenResult(false, await onHttpErrorAsync(response.StatusCode, json));
             }
 
             var tokenResponse = JsonSerializer.Deserialize<SpotifyTokenResponse>(json);
             if (tokenResponse is null)
-                return new SpotifyTokenResult(false, "Failed to parse refresh token response.");
+                return new SpotifyTokenResult(false, parseErrorMessage);
 
-            await MutateSettingsAsync(s =>
-                s.UpdateAccessToken(tokenResponse.AccessToken, tokenResponse.ExpiresIn, tokenResponse.RefreshToken, tokenResponse.Scope), ct);
-
-            logger.LogInformation("Spotify access token refreshed successfully");
+            await onSuccessAsync(tokenResponse);
             return new SpotifyTokenResult(true);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            logger.LogError(ex, "Error refreshing Spotify access token");
-            return new SpotifyTokenResult(false, "An error occurred during token refresh.");
+            logger.LogError(ex, "Error during Spotify {Operation}", operation);
+            return new SpotifyTokenResult(false, unexpectedErrorMessage);
         }
     }
 
@@ -183,7 +227,10 @@ public class SpotifyOAuthService(
             settings.ConnectedAtUtc,
             SpotifyAppCredentialsResolver.HasAppCredentials(settings, spotifyOptions.Value),
             tokenExpired,
-            settings.CanSaveLikes);
+            settings.CanSaveLikes,
+            settings.ReconnectNeeded,
+            settings.LoginExpiresAtUtc,
+            settings.LoginExpiresSoon);
     }
 
     public async Task DisconnectAsync(CancellationToken ct = default)
@@ -234,7 +281,7 @@ public class SpotifyOAuthService(
         if (settings.IsTokenExpiringSoon(RefreshBuffer))
         {
             logger.LogInformation("Spotify token expiring soon, refreshing...");
-            await RefreshAccessTokenAsync(ct);
+            await RefreshAsync(onlyIfExpiring: true, ct);
         }
     }
 
@@ -278,7 +325,31 @@ public class SpotifyOAuthService(
         });
     }
 
+    /// <summary>
+    /// Applies Spotify's answer about <paramref name="refreshToken"/>, unless the user reconnected or
+    /// disconnected while it was on its way: it then says nothing about the login stored now.
+    /// </summary>
+    private Task MutateLoginAsync(string refreshToken, Action<SpotifySettings> mutate, CancellationToken ct) =>
+        MutateSettingsAsync(s =>
+        {
+            if (s.RefreshToken == refreshToken)
+                mutate(s);
+        }, ct);
+
     private async Task MutateSettingsAsync(Action<SpotifySettings> mutate, CancellationToken ct)
+    {
+        await _settingsWriteGate.WaitAsync(ct);
+        try
+        {
+            await MutateSettingsCoreAsync(mutate, ct);
+        }
+        finally
+        {
+            _settingsWriteGate.Release();
+        }
+    }
+
+    private async Task MutateSettingsCoreAsync(Action<SpotifySettings> mutate, CancellationToken ct)
     {
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
@@ -297,30 +368,42 @@ public class SpotifyOAuthService(
         await db.SaveChangesAsync(ct);
     }
 
-    private static string DescribeTokenError(System.Net.HttpStatusCode statusCode, string body, string fallback)
+    private static string DescribeTokenError(HttpStatusCode statusCode, string body, string fallback)
     {
-        // Spotify's token endpoint returns {"error":"...","error_description":"..."} on failure.
-        // Surface that reason so the caller (and the frontend banner) shows what actually went wrong
+        // Surface Spotify's own reason so the caller (and the frontend banner) shows what actually went wrong
         // (e.g. invalid_client, invalid_grant) instead of a generic message.
+        var (error, description) = ReadTokenError(body);
+        if (!string.IsNullOrWhiteSpace(error) && !string.IsNullOrWhiteSpace(description))
+            return $"{error}: {description}";
+        if (!string.IsNullOrWhiteSpace(error))
+            return error;
+        if (!string.IsNullOrWhiteSpace(description))
+            return description;
+
+        return $"{fallback}: {(int)statusCode} {statusCode}";
+    }
+
+    /// <summary>
+    /// Spotify's token endpoint answers a failure with {"error":"...","error_description":"..."}. Both are
+    /// null for any other body, such as a proxy's error page.
+    /// </summary>
+    private static (string? Error, string? Description) ReadTokenError(string body)
+    {
         try
         {
             using var doc = JsonDocument.Parse(body);
-            var root = doc.RootElement;
-            var error = root.TryGetProperty("error", out var e) ? e.GetString() : null;
-            var description = root.TryGetProperty("error_description", out var d) ? d.GetString() : null;
+            return (Text("error"), Text("error_description"));
 
-            if (!string.IsNullOrWhiteSpace(error) && !string.IsNullOrWhiteSpace(description))
-                return $"{error}: {description}";
-            if (!string.IsNullOrWhiteSpace(error))
-                return error!;
-            if (!string.IsNullOrWhiteSpace(description))
-                return description!;
+            string? Text(string name) =>
+                doc.RootElement.ValueKind == JsonValueKind.Object
+                && doc.RootElement.TryGetProperty(name, out var value)
+                && value.ValueKind == JsonValueKind.String
+                    ? value.GetString()
+                    : null;
         }
         catch (JsonException)
         {
-            // Non-JSON body — fall through to the generic message.
+            return (null, null);
         }
-
-        return $"{fallback}: {(int)statusCode} {statusCode}";
     }
 }

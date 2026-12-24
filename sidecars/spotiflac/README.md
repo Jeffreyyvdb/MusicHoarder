@@ -27,7 +27,7 @@ just the HTTP glue.
 | Endpoint | Response |
 |---|---|
 | `GET /health` | `200` `{"status":"ok","providers":["tidal"],"unhealthy_providers":{"qobuz":"HTTP 503"}}` (at least one working lossless provider) · `503` `{"status":"unhealthy","providers":[],"error":"..."}` (zero working providers) |
-| `POST /acquire` | `{"status":"ok","file":"<abs path>","provider":"tidal"}` · `{"status":"not_found","error":"no lossless source"}` · `{"status":"error","error":"..."}` |
+| `POST /acquire` | `{"status":"ok","file":"<abs path>","provider":"tidal"}` · `{"status":"not_found","error":"no lossless source"}` · `{"status":"unavailable","error":"provider session unavailable"}` · `{"status":"error","error":"..."}` |
 
 `POST /acquire` body: `{spotify_url, quality, services, output_dir, filename_stem, timeout_s, isrc}` (`isrc` optional). The file
 is written to `{output_dir}/{filename_stem}.flac` — `output_dir` is the shared staging volume, mounted
@@ -37,9 +37,13 @@ Error classification:
 - `not_found` is returned **only** when every attempted provider affirmatively reports that the
   track (or requested lossless tier) is absent from its catalog and no provider suffered an upstream
   outage, auth, session, config, or transport error.
-- `error` is returned for upstream outages (e.g. HTTP 403/429/503, dead relays, Cloudflare/session
-  failures, missing extensions, timeouts) so MusicHoarder stops the chain and retries instead of
-  silently falling through on every track.
+- `unavailable` is returned when any attempted provider failed because the gateway refused or lost the
+  signed session (its bot check did not pass, or `mornye` is pausing before the next verification).
+  That provider was never asked for the track, so MusicHoarder moves on to the next download provider,
+  remembers the fallback, and offers the song to this sidecar again later.
+- `error` is returned for other upstream failures (e.g. HTTP 429/503, dead relays, missing extensions,
+  timeouts) so MusicHoarder stops the chain and retries instead of silently falling through on every
+  track.
 
 ## Enable it (Compose)
 
@@ -116,7 +120,7 @@ Instead of the default community relay, point at your own instances:
   Xvfb (`tini` runs as PID 1 to reap child processes). On first download after container start,
   session bootstrap takes ~15–25s; subsequent downloads reuse the persisted session (~5s).
 - Amazon is out of scope (needs CENC decryption) — stick to Tidal/Qobuz (and Deezer if you want a third).
-- **Liveness vs. provider readiness.** Docker/Swarm `HEALTHCHECK` polls `GET /live`, which only checks local process/runtime readiness (`node` installed) so upstream Tidal/Qobuz outages never cause Swarm to restart the container or block rollouts. `GET /health` probes upstream providers and returns `503` when zero lossless providers are reachable.
+- **Liveness vs. provider readiness.** Docker/Swarm `HEALTHCHECK` polls `GET /live`, which only checks local process/runtime readiness (`node` installed) so upstream Tidal/Qobuz outages never cause Swarm to restart the container or block rollouts. `GET /health` probes upstream providers and returns `503` when zero lossless providers are reachable. After an acquire fails on the gateway session it reports every provider without a self-hosted backend as `session unavailable`, until an acquire through the gateway succeeds: the gateway's own status page stays green when it refuses only this server.
 - **Runtime hooks.** The wrapper applies two targeted runtime patches to `mornye` / its `utilities`
   extension:
   1. **ISRC forwarding:** answers `IsrcHelper.get_isrc_async` with the ISRC MusicHoarder sent for

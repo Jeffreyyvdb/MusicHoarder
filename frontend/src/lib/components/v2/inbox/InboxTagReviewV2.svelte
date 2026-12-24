@@ -10,6 +10,8 @@
     CheckCheck,
     SkipForward
   } from '@lucide/svelte';
+  import { page } from '$app/state';
+  import { canEditLibrary, isAdmin } from '#lib/auth/capabilities.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { QueueFocus } from '#lib/hooks/queue-focus.svelte.ts';
   import type { ApiSong, EnrichmentDetail, ReviewQueueSong } from '#lib/api-client.ts';
@@ -40,12 +42,11 @@
   import { Button } from '#lib/components/ui/button/index.ts';
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
-  import { Popover } from 'bits-ui';
+  import * as Popover from '#lib/components/ui/popover/index.ts';
   import * as Tooltip from '#lib/components/ui/tooltip/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { Switch } from '#lib/components/ui/switch/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
-  import { glassSkip } from '#lib/glass/glass-overlay.svelte.ts';
   import { canTriggerCharacterShortcut } from '#lib/keyboard.ts';
   import { shortcutPrefs } from '#lib/stores/shortcut-prefs.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
@@ -53,14 +54,22 @@
   import { cn } from '#lib/utils.ts';
   import { TAG_REVIEW_DECIDED, type TagReviewDecidedDetail } from '#lib/webmcp/events.ts';
   import InboxDecisionBar from './InboxDecisionBar.svelte';
+  import InboxPreviewButton from './InboxPreviewButton.svelte';
   import InboxQueueRow from './InboxQueueRow.svelte';
   import InboxQueueShell from './InboxQueueShell.svelte';
   import InboxQueueStates from './InboxQueueStates.svelte';
   import InboxTrackDetailMenu from './InboxTrackDetailMenu.svelte';
+  import { reviewSongToPlayerSong } from './inbox-preview';
   import { QueueSelection } from './queue-selection.svelte';
   import { publishQueueCount } from './queue-count.svelte';
   import { nextAfterDecision } from './queue-selection';
   import { copySongDossierWithToast } from './track-detail-actions';
+  import {
+    createTagReviewDetailLoader,
+    mergeSeededMetadata,
+    type DirtyFields,
+    type MetadataEdits
+  } from './tag-review-detail-loader.svelte.ts';
   import { radioGroup, radioTabIndex } from '#lib/components/review/radio-group.ts';
 
   // Reports its live remaining count up to the Inbox header (for the subtab pill).
@@ -75,7 +84,13 @@
   const isMobile = new IsMobile();
   const compact = $derived(isMobile.current);
 
-  type MetadataEdits = Partial<Record<EditableFieldKey, string>>;
+  // A member has no files to look at, and a rejected song would stay waiting for somebody to retag its
+  // file. For them "none of these" ends the review: the song keeps the names it has.
+  const isMember = $derived(!isAdmin(page.data.user));
+  // The demo can open every candidate, but the API refuses its decisions.
+  const canDecide = $derived(canEditLibrary(page.data.user));
+  const rejectLabel = $derived(isMember ? 'Keep as is' : 'Reject');
+
   type Decision = 'accept' | 'reject' | 'skip';
 
   // One status signal per row/header: a small coloured dot + sentence-case label — the word is
@@ -90,10 +105,35 @@
 
   let tracks = $state<ReviewQueueSong[]>([]);
   let editedMetadata = $state<Record<number, MetadataEdits>>({});
+  let dirtyFields = $state<Record<number, DirtyFields>>({});
   let pickedKey = $state<Record<number, string>>({});
   let decisions = $state<Record<number, Decision>>({});
-  let details = $state<Record<number, EnrichmentDetail>>({});
-  let detailLoading = $state<Record<number, boolean>>({});
+
+  const detailLoader = createTagReviewDetailLoader({
+    fetchEnrichmentDetail,
+    onSuccess(id, detail) {
+      const cands = candidatesFromDetail(detail);
+      const track = tracks.find((t) => t.id === id);
+      if (track) {
+        const seeded = seedFields(track, cands[0], detail);
+        editedMetadata = {
+          ...editedMetadata,
+          [id]: mergeSeededMetadata(editedMetadata[id], dirtyFields[id], seeded)
+        };
+      }
+      if (cands[0] && !pickedKey[id]) {
+        pickedKey = { ...pickedKey, [id]: cands[0].key };
+      }
+    },
+    onError(id) {
+      if (!editedMetadata[id]) {
+        const track = tracks.find((t) => t.id === id);
+        if (track) {
+          editedMetadata = { ...editedMetadata, [id]: seedFields(track, undefined, null) };
+        }
+      }
+    }
+  });
 
   let loading = $state(true);
   let actionLoading = $state(false);
@@ -168,7 +208,16 @@
   const selectedId = $derived(selection.selectedId);
   const position = $derived(selection.position);
   const selectedTrack = $derived(tracks.find((t) => t.id === selectedId) ?? null);
-  const selectedDetail = $derived(selectedTrack ? (details[selectedTrack.id] ?? null) : null);
+  const selectedDetail = $derived(selectedTrack ? detailLoader.detailOf(selectedTrack.id) : null);
+  const selectedDetailError = $derived(
+    selectedTrack ? detailLoader.errorOf(selectedTrack.id) : null
+  );
+  const selectedDetailLoading = $derived(
+    selectedTrack ? detailLoader.isLoading(selectedTrack.id) : false
+  );
+  const acceptBlocked = $derived(
+    selectedTrack != null && selectedDetailLoading && !editedMetadata[selectedTrack.id]
+  );
   const candidates = $derived(candidatesFromDetail(selectedDetail));
 
   async function loadQueue() {
@@ -177,14 +226,14 @@
       error = null;
       tracks = await fetchReviewQueue('needsreview');
       editedMetadata = {};
+      dirtyFields = {};
       pickedKey = {};
       decisions = {};
-      details = {};
-      detailLoading = {};
+      detailLoader.reset();
       // Prefetch just the first few rows so the detail pane feels instant; the rest
       // load lazily on selection (see the selectedId effect). Eagerly fetching every
       // row would fire one request per queue item — a fetch storm at scale.
-      for (const id of orderedIds.slice(0, 5)) void loadDetail(id);
+      for (const id of orderedIds.slice(0, 5)) detailLoader.ensureLoaded(id);
     } catch (err) {
       error = err instanceof Error ? err.message : 'Failed to load review queue';
     } finally {
@@ -232,35 +281,15 @@
     };
   }
 
-  async function loadDetail(id: number) {
-    if (details[id] || detailLoading[id]) return;
-    detailLoading = { ...detailLoading, [id]: true };
-    try {
-      const detail = await fetchEnrichmentDetail(id);
-      details = { ...details, [id]: detail };
-      if (!editedMetadata[id]) {
-        const cands = candidatesFromDetail(detail);
-        const track = tracks.find((t) => t.id === id);
-        if (track)
-          editedMetadata = { ...editedMetadata, [id]: seedFields(track, cands[0], detail) };
-        if (cands[0]) pickedKey = { ...pickedKey, [id]: cands[0].key };
-      }
-    } catch {
-      // detail is optional — the form still works from embedded tags
-    } finally {
-      detailLoading = { ...detailLoading, [id]: false };
-    }
-  }
-
   $effect(() => {
     const id = selectedId;
     if (id == null) return;
-    void loadDetail(id);
+    detailLoader.ensureLoaded(id);
     // Prefetch the next track so advancing feels instant. Read the order via untrack
     // so this effect tracks only `selectedId` (not every queue mutation).
     untrack(() => {
       const next = position.next;
-      if (next != null) void loadDetail(next);
+      if (next != null) detailLoader.ensureLoaded(next);
     });
   });
 
@@ -281,9 +310,12 @@
   }
 
   function setField(key: EditableFieldKey, value: string) {
-    const id = selectedTrack?.id;
-    if (id == null) return;
-    editedMetadata = { ...editedMetadata, [id]: { ...editedMetadata[id], [key]: value } };
+    const track = selectedTrack;
+    if (!track) return;
+    const id = track.id;
+    const base = editedMetadata[id] ?? seedFields(track, undefined, null);
+    editedMetadata = { ...editedMetadata, [id]: { ...base, [key]: value } };
+    dirtyFields = { ...dirtyFields, [id]: { ...dirtyFields[id], [key]: true } };
   }
 
   function copyEmbedded(key: EditableFieldKey, embedded: string) {
@@ -293,7 +325,7 @@
   const finalValues = $derived<Record<string, string>>(
     selectedTrack ? { ...(editedMetadata[selectedTrack.id] ?? {}) } : {}
   );
-  const beforeRows = $derived(beforeAfterRows(selectedDetail));
+  const beforeRows = $derived(beforeAfterRows(selectedDetail, selectedTrack));
   const banner = $derived(selectedTrack ? bannerFor(selectedTrack, selectedDetail) : null);
   const original = $derived(selectedTrack ? originalInfo(selectedTrack, selectedDetail) : null);
   const guess = $derived(
@@ -326,7 +358,7 @@
     subtitle: string;
     titleFromFilename: boolean;
   } {
-    const o = originalInfo(track, details[track.id]);
+    const o = originalInfo(track, detailLoader.detailOf(track.id));
     const subtitle = o.subtitle || (o.titleFromFilename ? '' : o.fileName);
     return { title: o.title, subtitle, titleFromFilename: o.titleFromFilename };
   }
@@ -358,7 +390,8 @@
 
   async function handleAccept() {
     const track = selectedTrack;
-    if (!track || actionLoading) return;
+    if (!track || actionLoading || !canDecide) return;
+    if (detailLoader.isLoading(track.id) && !editedMetadata[track.id]) return;
     queueFocus.capture({ itemKey: track.id });
     try {
       actionLoading = true;
@@ -401,20 +434,23 @@
 
   async function handleReject() {
     const track = selectedTrack;
-    if (!track || actionLoading) return;
+    if (!track || actionLoading || !canDecide) return;
     queueFocus.capture({ itemKey: track.id });
     try {
       actionLoading = true;
       error = null;
-      await submitManualReview(track.id, { decision: 'reject' });
+      await submitManualReview(track.id, { decision: isMember ? 'approve' : 'reject' });
       decisions = { ...decisions, [track.id]: 'reject' };
       advanceAfter(track.id, true);
       tracks = tracks.filter((t) => t.id !== track.id);
       void songsStore.loadSongs({ silent: true });
       const title = track.title || track.fileName;
-      toast.success(`Rejected “${title}”`, {
+      toast.success(isMember ? `Kept “${title}” as it is` : `Rejected “${title}”`, {
         duration: 10_000,
-        action: { label: 'Undo', onClick: () => void undoReject(track.id, title) }
+        action: {
+          label: 'Undo',
+          onClick: () => void (isMember ? undoAccept(track.id, title) : undoReject(track.id, title))
+        }
       });
     } catch (err) {
       error = err instanceof Error ? err.message : 'Failed to reject track';
@@ -585,10 +621,10 @@
             {#snippet detail()}
               {@render statusDot(decided ? 'info' : r.tint)}
               <span class="min-w-0 truncate">
-                {decided ? 'Skipped' : r.label}<span class="md:hidden"
-                  >{info.subtitle ? ` · ${info.subtitle}` : ''}</span
-                ></span
-              >
+                {decided ? 'Skipped' : r.label}<span class="md:hidden">
+                  {info.subtitle ? ` · ${info.subtitle}` : ''}
+                </span>
+              </span>
             {/snippet}
           </InboxQueueRow>
         {/each}
@@ -599,7 +635,7 @@
 
 {#snippet listMore()}
   <DropdownMenu.Item
-    disabled={actionLoading || tracks.length === 0}
+    disabled={actionLoading || tracks.length === 0 || !canDecide}
     onSelect={() => (bulkOpen = true)}
   >
     <CheckCheck /> Bulk approve…
@@ -614,7 +650,7 @@
     variant="outline"
     size="sm"
     class="h-8 gap-1.5 px-2.5"
-    disabled={tracks.length === 0}
+    disabled={tracks.length === 0 || !canDecide}
     busy={actionLoading}
     onclick={() => (bulkOpen = true)}
   >
@@ -635,7 +671,7 @@
 
 {#snippet detailMore()}
   {#if selectedTrack}
-    <InboxTrackDetailMenu songId={selectedTrack.id} />
+    <InboxTrackDetailMenu songId={selectedTrack.id} showsDossier={!isMember} />
   {/if}
 {/snippet}
 
@@ -661,8 +697,10 @@
       <Button
         variant="ghost"
         class="text-destructive-text h-11 shrink-0 rounded-full md:h-7"
-        onclick={() => (error = null)}>Dismiss</Button
+        onclick={() => (error = null)}
       >
+        Dismiss
+      </Button>
     </div>
   {/if}
 {/snippet}
@@ -728,6 +766,7 @@
               {banner.title}
             </p>
           </div>
+          <InboxPreviewButton song={reviewSongToPlayerSong(selectedTrack)} compact />
         </div>
         {#snippet footer()}
           <!-- The status explanation is a hover title on desktop; a finger never hovers,
@@ -740,7 +779,9 @@
                 : ''}
             </p>
           {/if}
-          <p class="mt-1 font-mono break-all">{original.fileName}</p>
+          {#if !isMember}
+            <p class="mt-1 font-mono break-all">{original.fileName}</p>
+          {/if}
         {/snippet}
       </GroupedList.Section>
 
@@ -750,13 +791,17 @@
 
       <GroupedList.Section
         header="Candidates"
-        footer="Pick a provider’s answer, or edit the tags below."
+        footer={canDecide
+          ? 'Pick a provider’s answer, or edit the tags below.'
+          : 'Look at every provider’s answer. The demo is read-only, so it cannot save a choice.'}
       >
         <CandidateGrid
           layout="rows"
           {candidates}
           pickedKey={pickedKey[selectedTrack.id] ?? null}
-          loading={detailLoading[selectedTrack.id]}
+          loading={selectedDetailLoading}
+          error={selectedDetailError}
+          onretry={() => detailLoader.retry(selectedTrack.id)}
           onpick={pickCandidate}
         />
       </GroupedList.Section>
@@ -771,6 +816,7 @@
         destFormat={destFormat(selectedTrack)}
         onset={setField}
         oncopy={copyEmbedded}
+        showsFile={!isMember}
       />
     {/if}
   {/snippet}
@@ -781,13 +827,17 @@
     <InboxDecisionBar label="Review decision">
       <Button
         variant="ghost"
-        class="text-destructive-text hover:text-destructive-text text-body h-11 rounded-full px-4 in-data-tight:px-3"
+        class={cn(
+          'text-body h-11 rounded-full px-4 in-data-tight:px-3',
+          !isMember && 'text-destructive-text hover:text-destructive-text'
+        )}
         onclick={handleReject}
+        disabled={!canDecide}
         busy={actionLoading}
         data-queue-focus="reject"
       >
         <X class="hidden size-5 in-data-tight:block" aria-hidden="true" />
-        <span class="in-data-tight:sr-only">Reject</span>
+        <span class="in-data-tight:sr-only">{rejectLabel}</span>
       </Button>
       <Button
         variant="ghost"
@@ -802,6 +852,7 @@
       <Button
         class="text-headline ml-auto h-11 gap-1.5 rounded-full px-5 in-data-tight:min-w-0 in-data-tight:shrink"
         onclick={handleAccept}
+        disabled={acceptBlocked || !canDecide}
         busy={actionLoading}
         data-queue-focus="accept"
       >
@@ -844,7 +895,7 @@
               <Tooltip.Root>
                 <Tooltip.Trigger
                   type="button"
-                  class="text-muted-foreground hover:text-foreground focus-visible:ring-ring inline-flex shrink-0 items-center gap-1.5 rounded-sm text-xs transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
+                  class="mh-target-min text-muted-foreground hover:text-foreground focus-visible:ring-ring shrink-0 gap-1.5 rounded-sm text-xs transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
                 >
                   {@render statusDot(banner.tone)}
                   {banner.title}
@@ -858,9 +909,11 @@
           {#if original.subtitle}<div class="text-muted-foreground text-nav-sm truncate">
               {original.subtitle}
             </div>{/if}
-          <div class="text-muted-foreground-dim text-nav-xs truncate font-mono">
-            {original.fileName}
-          </div>
+          {#if !isMember}
+            <div class="text-muted-foreground-dim text-nav-xs truncate font-mono">
+              {original.fileName}
+            </div>
+          {/if}
           {#if guess.title && guess.title !== original.title}
             <div class="text-muted-foreground mt-1.5 truncate text-xs">
               Best guess: <span class="text-foreground">{guess.title}</span>{guess.subtitle
@@ -870,14 +923,17 @@
           {/if}
         </div>
         <div class="flex w-full flex-wrap items-center gap-2 @min-[36rem]:w-auto">
-          <Button
-            variant="outline"
-            size="sm"
-            class="gap-1.5"
-            onclick={() => void copySongDossierWithToast(selectedTrack.id)}
-          >
-            <Copy class="size-3.5" /> Copy dossier
-          </Button>
+          <InboxPreviewButton song={reviewSongToPlayerSong(selectedTrack)} />
+          {#if !isMember}
+            <Button
+              variant="outline"
+              size="sm"
+              class="gap-1.5"
+              onclick={() => void copySongDossierWithToast(selectedTrack.id)}
+            >
+              <Copy class="size-3.5" /> Copy dossier
+            </Button>
+          {/if}
           <Button variant="outline" size="sm" class="gap-1.5" href={`/track/${selectedTrack.id}`}>
             <History class="size-3.5" /> View timeline
           </Button>
@@ -893,22 +949,24 @@
         <div class="space-y-4 px-4 py-4 @min-[36rem]:px-6">
           <div class="flex items-baseline gap-2">
             <span class="text-foreground text-nav font-semibold">Candidates</span>
-            <span class="text-muted-foreground text-[0.71875rem]"
-              >Pick a provider's answer, or override fields below.</span
-            >
+            <span class="text-muted-foreground text-[0.71875rem]">
+              Pick a provider's answer, or override fields below.
+            </span>
           </div>
           <CandidateGrid
             {candidates}
             pickedKey={pickedKey[selectedTrack.id] ?? null}
-            loading={detailLoading[selectedTrack.id]}
+            loading={selectedDetailLoading}
+            error={selectedDetailError}
+            onretry={() => detailLoader.retry(selectedTrack.id)}
             onpick={pickCandidate}
           />
 
           <div class="flex items-baseline gap-2 pt-1">
             <span class="text-foreground text-nav font-semibold">Tags to write</span>
-            <span class="text-muted-foreground text-[0.71875rem]"
-              >Embedded tags → what we'll write.</span
-            >
+            <span class="text-muted-foreground text-[0.71875rem]">
+              Embedded tags → what we'll write.
+            </span>
           </div>
           <!-- A narrow pane gets the grouped form; on this white pane its cells take the fill
              the path cards use, or the group would not show. -->
@@ -923,6 +981,7 @@
             onset={setField}
             oncopy={copyEmbedded}
             cellClass="bg-muted"
+            showsFile={!isMember}
           />
         </div>
       </ScrollArea>
@@ -949,86 +1008,92 @@
                 </Button>
               {/snippet}
             </Popover.Trigger>
-            <Popover.Portal>
-              <Popover.Content
-                side="top"
-                align="start"
-                sideOffset={8}
-                aria-label="Keyboard shortcuts"
-                class="bg-popover text-popover-foreground border-border z-50 w-64 rounded-xl border p-3 text-xs shadow-lg focus-visible:outline-hidden"
-                {@attach glassSkip()}
-              >
-                <p class="text-foreground mb-2 font-medium">Keyboard shortcuts</p>
-                <dl class="space-y-1.5">
-                  <div
-                    class={cn(
-                      'flex items-center justify-between gap-3',
-                      !shortcutPrefs.enabled && 'text-muted-foreground-dim line-through'
-                    )}
-                  >
-                    <dt>Accept</dt>
-                    <dd class="font-mono">⇧A</dd>
-                  </div>
-                  <div
-                    class={cn(
-                      'flex items-center justify-between gap-3',
-                      !shortcutPrefs.enabled && 'text-muted-foreground-dim line-through'
-                    )}
-                  >
-                    <dt>Skip</dt>
-                    <dd class="font-mono">S</dd>
-                  </div>
-                  <div
-                    class={cn(
-                      'flex items-center justify-between gap-3',
-                      !shortcutPrefs.enabled && 'text-muted-foreground-dim line-through'
-                    )}
-                  >
-                    <dt>Reject</dt>
-                    <dd class="font-mono">⇧R</dd>
-                  </div>
-                  <div class="flex items-center justify-between gap-3">
-                    <dt>Navigate queue</dt>
-                    <dd class="font-mono">← →</dd>
-                  </div>
-                </dl>
-                <label
-                  class="border-separator mt-3 flex cursor-pointer items-center justify-between gap-3 border-t pt-2.5 select-none"
+            <Popover.Content
+              side="top"
+              align="start"
+              sideOffset={8}
+              aria-label="Keyboard shortcuts"
+              class="w-64 p-3 text-xs"
+            >
+              <p class="text-foreground mb-2 font-medium">Keyboard shortcuts</p>
+              <dl class="space-y-1.5">
+                <div
+                  class={cn(
+                    'flex items-center justify-between gap-3',
+                    !shortcutPrefs.enabled && 'text-muted-foreground-dim line-through'
+                  )}
                 >
-                  <span class="text-foreground font-medium">Single-key shortcuts</span>
-                  <Switch
-                    size="sm"
-                    bind:checked={() => shortcutPrefs.enabled, (v) => shortcutPrefs.setEnabled(v)}
-                    aria-label="Single-key shortcuts"
-                  />
-                </label>
-              </Popover.Content>
-            </Popover.Portal>
+                  <dt>Accept</dt>
+                  <dd class="font-mono">⇧A</dd>
+                </div>
+                <div
+                  class={cn(
+                    'flex items-center justify-between gap-3',
+                    !shortcutPrefs.enabled && 'text-muted-foreground-dim line-through'
+                  )}
+                >
+                  <dt>Skip</dt>
+                  <dd class="font-mono">S</dd>
+                </div>
+                <div
+                  class={cn(
+                    'flex items-center justify-between gap-3',
+                    !shortcutPrefs.enabled && 'text-muted-foreground-dim line-through'
+                  )}
+                >
+                  <dt>{rejectLabel}</dt>
+                  <dd class="font-mono">⇧R</dd>
+                </div>
+                <div class="flex items-center justify-between gap-3">
+                  <dt>Navigate queue</dt>
+                  <dd class="font-mono">← →</dd>
+                </div>
+              </dl>
+              <label
+                class="border-separator mt-3 flex cursor-pointer items-center justify-between gap-3 border-t pt-2.5 select-none"
+              >
+                <span class="text-foreground font-medium">Single-key shortcuts</span>
+                <Switch
+                  size="sm"
+                  bind:checked={() => shortcutPrefs.enabled, (v) => shortcutPrefs.setEnabled(v)}
+                  aria-label="Single-key shortcuts"
+                />
+              </label>
+            </Popover.Content>
           </Popover.Root>
         </div>
+        {#if !canDecide}
+          <p class="text-muted-foreground text-xs">
+            The demo is read-only, so it cannot save a choice.
+          </p>
+        {/if}
         <!-- The phone's order and words: the destructive action first, the prominent one
              last. -->
         <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
           <Button
             variant="outline"
             onclick={handleReject}
+            disabled={!canDecide}
             busy={actionLoading}
             data-queue-focus="reject"
-            class="text-destructive-text hover:text-destructive-text gap-1.5"
+            class={cn('gap-1.5', !isMember && 'text-destructive-text hover:text-destructive-text')}
           >
             {#if actionLoading}<Loader2 class="size-3.5 animate-spin" />{:else}<X
                 class="size-3.5"
               />{/if}
-            Reject
+            {rejectLabel}
           </Button>
           <Button
             variant="outline"
             onclick={handleSkip}
             busy={actionLoading}
-            data-queue-focus="skip">Skip</Button
+            data-queue-focus="skip"
           >
+            Skip
+          </Button>
           <Button
             onclick={handleAccept}
+            disabled={acceptBlocked || !canDecide}
             busy={actionLoading}
             data-queue-focus="accept"
             class="gap-1.5"
@@ -1059,9 +1124,9 @@
   description="Approves every track whose top match is at or above the chosen confidence, applying its winning candidate. This writes to the library and can’t be undone in bulk."
 >
   {#snippet leading()}
-    <BottomSheet.Action busy={actionLoading} onclick={() => (bulkOpen = false)}
-      >Cancel</BottomSheet.Action
-    >
+    <BottomSheet.Action busy={actionLoading} onclick={() => (bulkOpen = false)}>
+      Cancel
+    </BottomSheet.Action>
   {/snippet}
   {#snippet trailing()}
     <BottomSheet.Action

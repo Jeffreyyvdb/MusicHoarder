@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -18,7 +19,10 @@ public sealed class LibraryPlaylistExporterTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "mh-library-playlists-" + Guid.NewGuid().ToString("N"));
 
-    public LibraryPlaylistExporterTests() => Directory.CreateDirectory(_root);
+    public LibraryPlaylistExporterTests()
+    {
+        Directory.CreateDirectory(_root);
+    }
 
     public void Dispose()
     {
@@ -126,19 +130,290 @@ public sealed class LibraryPlaylistExporterTests : IDisposable
     }
 
     [Fact]
-    public void A_taken_name_gets_the_next_number()
+    public async Task Does_not_hold_playlist_folder_lock_during_preparation_or_between_playlists()
     {
-        var used = new HashSet<string>(["Mix.m3u8", "Mix (2).m3u8"], StringComparer.OrdinalIgnoreCase);
-        Assert.Equal("Mix (3).m3u8", LibraryPlaylistExporter.UniqueFileName("Mix", null, used));
+        var scopeFactory = new PerScopeInMemoryDbFactory(Guid.NewGuid().ToString("N"));
+        await using (var seedDb = scopeFactory.CreateDb())
+        {
+            seedDb.Songs.Add(Built(1, "Artist A", "First", "Artist A/Album/01 - First.flac"));
+            seedDb.Playlists.AddRange(
+                Playlist("First Mix", TestUsers.OwnerId, 1),
+                Playlist("Second Mix", TestUsers.OwnerId, 1));
+            await seedDb.SaveChangesAsync();
+        }
+
+        Directory.CreateDirectory(PlaylistsDir);
+        var prepDeleteFile = Path.Combine(PlaylistsDir, "DeleteDuringPrep.m3u8");
+        var betweenDeleteFile = Path.Combine(PlaylistsDir, "DeleteBetweenCommits.m3u8");
+        await File.WriteAllTextAsync(prepDeleteFile, "#EXTM3U\n");
+        await File.WriteAllTextAsync(betweenDeleteFile, "#EXTM3U\n");
+
+        var prepStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var allowPrepFinish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var scopeCalls = 0;
+
+        var interceptingScopeFactory = new InterceptingScopeFactory(scopeFactory, () =>
+        {
+            if (Interlocked.Increment(ref scopeCalls) == 1)
+            {
+                prepStarted.TrySetResult();
+                allowPrepFinish.Task.GetAwaiter().GetResult();
+            }
+        });
+
+        var secondStageStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var allowSecondStageFinish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stageCalls = 0;
+        var writer = new InterceptingM3uWriter(new M3uPlaylistWriter(), async ct =>
+        {
+            if (Interlocked.Increment(ref stageCalls) == 2)
+            {
+                secondStageStarted.TrySetResult();
+                await allowSecondStageFinish.Task.WaitAsync(ct);
+            }
+        });
+
+        var exporter = CreateExporter(interceptingScopeFactory, writer);
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var runTask = Task.Run(() => exporter.RunAsync(cts.Token), cts.Token);
+
+        // 1. Blocked during DB preparation reads: PlaylistFolder.Lock must be free.
+        await prepStarted.Task.WaitAsync(cts.Token);
+        Assert.True(await PlaylistFolder.Lock.WaitAsync(0, cts.Token), "PlaylistFolder.Lock must not be held during preparation DB reads");
+        PlaylistFolder.Lock.Release();
+
+        await exporter.RemoveFileAsync(prepDeleteFile, cts.Token);
+        Assert.False(File.Exists(prepDeleteFile));
+        Assert.False(runTask.IsCompleted);
+
+        allowPrepFinish.TrySetResult();
+
+        // 2. Blocked between playlist commits (staging playlist 2): PlaylistFolder.Lock must be free.
+        await secondStageStarted.Task.WaitAsync(cts.Token);
+        Assert.True(File.Exists(Path.Combine(PlaylistsDir, "First Mix.m3u8")));
+        Assert.True(await PlaylistFolder.Lock.WaitAsync(0, cts.Token), "PlaylistFolder.Lock must not be held between playlist commits");
+        PlaylistFolder.Lock.Release();
+
+        await exporter.RemoveFileAsync(betweenDeleteFile, cts.Token);
+        Assert.False(File.Exists(betweenDeleteFile));
+        Assert.False(runTask.IsCompleted);
+
+        allowSecondStageFinish.TrySetResult();
+
+        var result = await runTask.WaitAsync(cts.Token);
+        Assert.Equal(2, result.Written);
+        Assert.True(File.Exists(Path.Combine(PlaylistsDir, "First Mix.m3u8")));
+        Assert.True(File.Exists(Path.Combine(PlaylistsDir, "Second Mix.m3u8")));
+        Assert.DoesNotContain(Directory.EnumerateFiles(PlaylistsDir), f => f.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task Skips_commit_and_leaves_no_orphan_file_when_playlist_is_deleted_during_preparation()
+    {
+        var scopeFactory = new PerScopeInMemoryDbFactory(Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(PlaylistsDir);
+        var existingFile = Path.Combine(PlaylistsDir, "Doomed Mix.m3u8");
+        await File.WriteAllTextAsync(existingFile, "#EXTM3U\n#stale\n");
+
+        int playlistId;
+        await using (var seedDb = scopeFactory.CreateDb())
+        {
+            seedDb.Songs.Add(Built(1, "Artist A", "First", "Artist A/Album/01 - First.flac"));
+            var playlist = Playlist("Doomed Mix", TestUsers.OwnerId, 1);
+            playlist.ExportFilePath = existingFile;
+            seedDb.Playlists.Add(playlist);
+            await seedDb.SaveChangesAsync();
+            playlistId = playlist.Id;
+        }
+
+        var stagingStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var allowStagingFinish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var writer = new InterceptingM3uWriter(new M3uPlaylistWriter(), async ct =>
+        {
+            stagingStarted.TrySetResult();
+            await allowStagingFinish.Task.WaitAsync(ct);
+        });
+
+        var exporter = CreateExporter(scopeFactory, writer);
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var runTask = exporter.RunAsync(cts.Token);
+
+        await stagingStarted.Task.WaitAsync(cts.Token);
+
+        // Simulate DELETE /api/playlists/{id} while unlocked staging is in flight.
+        await using (var deleteDb = scopeFactory.CreateDb())
+        {
+            var row = await deleteDb.Playlists.IgnoreQueryFilters().SingleAsync(p => p.Id == playlistId, cts.Token);
+            deleteDb.Playlists.Remove(row);
+            await deleteDb.SaveChangesAsync(cts.Token);
+        }
+        await exporter.RemoveFileAsync(existingFile, cts.Token);
+        Assert.False(File.Exists(existingFile));
+
+        allowStagingFinish.TrySetResult();
+        var result = await runTask.WaitAsync(cts.Token);
+
+        Assert.Equal(0, result.Written);
+        Assert.Equal(0, result.Unchanged);
+        Assert.Equal(0, result.Removed);
+        Assert.False(File.Exists(existingFile));
+        Assert.Empty(Directory.EnumerateFiles(PlaylistsDir));
+
+        await using var verifyDb = scopeFactory.CreateDb();
+        Assert.False(await verifyDb.Playlists.IgnoreQueryFilters().AnyAsync(cts.Token));
+    }
+
+    [Fact]
+    public async Task Skips_commit_and_leaves_no_orphan_file_when_export_is_disabled_during_preparation()
+    {
+        var scopeFactory = new PerScopeInMemoryDbFactory(Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(PlaylistsDir);
+        var existingFile = Path.Combine(PlaylistsDir, "Toggled Mix.m3u8");
+        await File.WriteAllTextAsync(existingFile, "#EXTM3U\n#stale\n");
+
+        int playlistId;
+        await using (var seedDb = scopeFactory.CreateDb())
+        {
+            seedDb.Songs.Add(Built(1, "Artist A", "First", "Artist A/Album/01 - First.flac"));
+            var playlist = Playlist("Toggled Mix", TestUsers.OwnerId, 1);
+            playlist.ExportFilePath = existingFile;
+            seedDb.Playlists.Add(playlist);
+            await seedDb.SaveChangesAsync();
+            playlistId = playlist.Id;
+        }
+
+        var stagingStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var allowStagingFinish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var writer = new InterceptingM3uWriter(new M3uPlaylistWriter(), async ct =>
+        {
+            stagingStarted.TrySetResult();
+            await allowStagingFinish.Task.WaitAsync(ct);
+        });
+
+        var exporter = CreateExporter(scopeFactory, writer);
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var runTask = exporter.RunAsync(cts.Token);
+
+        await stagingStarted.Task.WaitAsync(cts.Token);
+
+        // Simulate PATCH /api/playlists/{id} setting ExportToLibrary = false while staging is in flight.
+        await using (var patchDb = scopeFactory.CreateDb())
+        {
+            var row = await patchDb.Playlists.IgnoreQueryFilters().SingleAsync(p => p.Id == playlistId, cts.Token);
+            row.ExportToLibrary = false;
+            row.ExportFilePath = null;
+            row.ExportedAtUtc = null;
+            await patchDb.SaveChangesAsync(cts.Token);
+        }
+        await exporter.RemoveFileAsync(existingFile, cts.Token);
+        Assert.False(File.Exists(existingFile));
+
+        allowStagingFinish.TrySetResult();
+        var result = await runTask.WaitAsync(cts.Token);
+
+        Assert.Equal(0, result.Written);
+        Assert.Equal(0, result.Unchanged);
+        Assert.Equal(0, result.Removed);
+        Assert.False(File.Exists(existingFile));
+        Assert.Empty(Directory.EnumerateFiles(PlaylistsDir));
+
+        await using var verifyDb = scopeFactory.CreateDb();
+        var updated = await verifyDb.Playlists.IgnoreQueryFilters().SingleAsync(p => p.Id == playlistId, cts.Token);
+        Assert.False(updated.ExportToLibrary);
+        Assert.Null(updated.ExportFilePath);
+    }
+
+    [Fact]
+    public async Task Overlapping_runs_serialize_without_holding_playlist_folder_lock_during_preparation()
+    {
+        var scopeFactory = new PerScopeInMemoryDbFactory(Guid.NewGuid().ToString("N"));
+        await using (var seedDb = scopeFactory.CreateDb())
+        {
+            seedDb.Songs.Add(Built(1, "Artist A", "First", "Artist A/Album/01 - First.flac"));
+            seedDb.Playlists.Add(Playlist("Serialized Mix", TestUsers.OwnerId, 1));
+            await seedDb.SaveChangesAsync();
+        }
+
+        var firstPrepStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var allowFirstPrepFinish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var scopeCalls = 0;
+
+        var interceptingScopeFactory = new InterceptingScopeFactory(scopeFactory, () =>
+        {
+            if (Interlocked.Increment(ref scopeCalls) == 1)
+            {
+                firstPrepStarted.TrySetResult();
+                allowFirstPrepFinish.Task.GetAwaiter().GetResult();
+            }
+        });
+
+        var exporter = CreateExporter(interceptingScopeFactory, new M3uPlaylistWriter());
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var firstRun = Task.Run(() => exporter.RunAsync(cts.Token), cts.Token);
+        await firstPrepStarted.Task.WaitAsync(cts.Token);
+
+        // Start an overlapping RunAsync: it must wait on the internal run gate rather than entering preparation.
+        var secondRun = Task.Run(() => exporter.RunAsync(cts.Token), cts.Token);
+        await Task.Delay(50, cts.Token);
+        Assert.Equal(1, Volatile.Read(ref scopeCalls));
+        Assert.False(secondRun.IsCompleted);
+
+        // PlaylistFolder.Lock must still be free while the first run is paused in preparation.
+        Assert.True(await PlaylistFolder.Lock.WaitAsync(0, cts.Token));
+        PlaylistFolder.Lock.Release();
+
+        allowFirstPrepFinish.TrySetResult();
+
+        var firstResult = await firstRun.WaitAsync(cts.Token);
+        var secondResult = await secondRun.WaitAsync(cts.Token);
+
+        Assert.Equal(1, firstResult.Written);
+        Assert.Equal(0, secondResult.Written);
+        Assert.Equal(1, secondResult.Unchanged);
+    }
+
+    [Fact]
+    public async Task Duplicate_local_playlist_names_get_unique_file_names_across_per_playlist_commits()
+    {
+        var scopeFactory = new PerScopeInMemoryDbFactory(Guid.NewGuid().ToString("N"));
+        await using (var seedDb = scopeFactory.CreateDb())
+        {
+            seedDb.Songs.AddRange(
+                Built(1, "Artist A", "First", "Artist A/Album/01 - First.flac"),
+                Built(2, "Artist B", "Second", "Artist B/Album/02 - Second.flac"));
+            seedDb.Playlists.AddRange(
+                Playlist("Mix", TestUsers.OwnerId, 1),
+                Playlist("Mix", TestUsers.OwnerId, 2));
+            await seedDb.SaveChangesAsync();
+        }
+
+        var exporter = CreateExporter(scopeFactory, new M3uPlaylistWriter());
+        var result = await exporter.RunAsync();
+
+        Assert.Equal(2, result.Written);
+        Assert.True(File.Exists(Path.Combine(PlaylistsDir, "Mix.m3u8")));
+        Assert.True(File.Exists(Path.Combine(PlaylistsDir, "Mix (2).m3u8")));
+
+        await using var verifyDb = scopeFactory.CreateDb();
+        var rows = await verifyDb.Playlists.IgnoreQueryFilters().OrderBy(p => p.Id).ToListAsync();
+        Assert.Equal("Mix.m3u8", Path.GetFileName(rows[0].ExportFilePath));
+        Assert.Equal("Mix (2).m3u8", Path.GetFileName(rows[1].ExportFilePath));
     }
 
     // --- helpers -----------------------------------------------------------------------------------
 
     private LibraryPlaylistExporter CreateExporter(MusicHoarderDbContext db) =>
+        CreateExporter(new SingleContextScopeFactory(db), new M3uPlaylistWriter());
+
+    private LibraryPlaylistExporter CreateExporter(IServiceScopeFactory scopeFactory, IM3uPlaylistWriter writer) =>
         new(
-            new SingleContextScopeFactory(db),
+            scopeFactory,
             new TestOwnerLookupService(),
-            new M3uPlaylistWriter(),
+            writer,
             Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
             {
                 DestinationDirectory = _root,
@@ -195,5 +470,40 @@ public sealed class LibraryPlaylistExporterTests : IDisposable
         public IServiceProvider ServiceProvider => this;
         public object? GetService(Type serviceType) => serviceType == typeof(MusicHoarderDbContext) ? db : null;
         public void Dispose() { }
+    }
+
+    private sealed class PerScopeInMemoryDbFactory(string dbName) : IServiceScopeFactory
+    {
+        public MusicHoarderDbContext CreateDb() =>
+            new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
+                .UseInMemoryDatabase(dbName)
+                .Options);
+
+        public IServiceScope CreateScope() => new Scope(CreateDb());
+
+        private sealed class Scope(MusicHoarderDbContext db) : IServiceScope, IServiceProvider
+        {
+            public IServiceProvider ServiceProvider => this;
+            public object? GetService(Type serviceType) => serviceType == typeof(MusicHoarderDbContext) ? db : null;
+            public void Dispose() => db.Dispose();
+        }
+    }
+
+    private sealed class InterceptingScopeFactory(IServiceScopeFactory inner, Action onCreateScope) : IServiceScopeFactory
+    {
+        public IServiceScope CreateScope()
+        {
+            onCreateScope();
+            return inner.CreateScope();
+        }
+    }
+
+    private sealed class InterceptingM3uWriter(IM3uPlaylistWriter inner, Func<CancellationToken, Task> onWriteAsync) : IM3uPlaylistWriter
+    {
+        public async Task WriteAsync(string filePath, string playlistsDir, IReadOnlyList<M3uEntry> entries, CancellationToken ct = default)
+        {
+            await onWriteAsync(ct);
+            await inner.WriteAsync(filePath, playlistsDir, entries, ct);
+        }
     }
 }

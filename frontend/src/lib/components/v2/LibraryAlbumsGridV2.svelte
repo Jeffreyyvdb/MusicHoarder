@@ -7,17 +7,20 @@
   import { Disc3, Mic2, Play, Shuffle } from '@lucide/svelte';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
-  import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+  import LazyDropdownMenu from '#lib/components/ui/dropdown-menu/LazyDropdownMenu.svelte';
   import { MoreActionsButton } from '#lib/components/ui/more-actions-button/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
   import { longpress, type LongPressPoint } from '#lib/actions/long-press.ts';
   import { easeInOut, easeOut, prefersReducedMotion } from '#lib/motion.ts';
-  import { toPlayerSong, type AlbumStatusInfo, type AlbumSummary } from '#lib/api-client.ts';
+  import type { AlbumStatusInfo } from '#lib/api/album-status.ts';
+  import type { AlbumSummary } from '#lib/api/songs.ts';
+  import { toPlayerSong } from '#lib/media-urls.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import { shuffleScopes } from '#lib/shuffle-prefs.ts';
   import { cn } from '#lib/utils.ts';
-  import { carryBuiltTiles, watchNearViewport } from '#lib/viewport-fill.ts';
+  import { watchNearViewport } from '#lib/viewport-fill.ts';
+  import { createViewportBuildState } from '#lib/viewport-fill.svelte.ts';
   import { albumTileAccessibleName, badgeFor } from './album-tile-a11y.ts';
 
   // Safe to server-render: everything interactive is opt-in and browser-only — the menu is off
@@ -142,19 +145,13 @@
   // The albums whose tile has been built: the first screenful, and each one that came within two
   // screens of the viewport or took focus (see `#lib/viewport-fill.ts`). By key, and never taken
   // back while the album stays in the list, so a re-sort moves built tiles instead of tearing them
-  // down. `$state.raw`, replaced per batch: one set read by every tile is cheaper than a signal
-  // per album.
-  //
-  // It starts as what the first frame builds by position, so on a fresh grid the effect below finds
-  // nothing to add: a write there, right after mount, would make every one of the hundreds of
-  // tiles just created check again whether it is built (tens of milliseconds on a phone).
+  // down. Per-key reactive slots (`createViewportBuildState`) ensure each scroll batch notifies
+  // only the newly built tiles in O(k) instead of invalidating every rendered tile.
   let gridEl = $state<HTMLElement | null>(null);
-  let builtKeys = $state.raw<ReadonlySet<string>>(
-    carryBuiltTiles(
-      new Set(),
-      untrack(() => albums),
-      FIRST_FILL
-    )
+  const buildState = createViewportBuildState();
+  buildState.sync(
+    untrack(() => albums),
+    FIRST_FILL
   );
   $effect(() => {
     const grid = gridEl;
@@ -162,16 +159,13 @@
     // A shelf is a dozen tiles, all built.
     if (layout === 'shelf') return;
     // Before the grid check: a list that emptied has no grid, and must still be forgotten.
-    untrack(() => (builtKeys = carryBuiltTiles(builtKeys, list, FIRST_FILL)));
+    untrack(() => buildState.sync(list, FIRST_FILL));
     if (!grid) return;
     // A new watcher per list: a changed list can hold links that did not exist a moment ago.
     const watcher = watchNearViewport(grid, {
       attribute: 'data-album-key',
-      onnear: (keys) =>
-        untrack(() => {
-          const fresh = keys.filter((key) => !builtKeys.has(key));
-          if (fresh.length > 0) builtKeys = new Set([...builtKeys, ...fresh]);
-        })
+      isBuilt: (key) => buildState.peekBuilt(key),
+      onnear: (keys) => buildState.markBuilt(keys)
     });
     return () => watcher.destroy();
   });
@@ -267,7 +261,7 @@
       class="focus-visible:ring-ring flex flex-col rounded-lg after:absolute after:inset-0 after:content-[''] focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden"
     >
       {#if !filled}
-        <!-- Not built yet (see `builtKeys`): the link is already a working tile of the right size. -->
+        <!-- Not built yet (see `buildState`): the link is already a working tile of the right size. -->
         <div class="flex flex-col gap-2">
           <div class="bg-muted aspect-square w-full rounded-lg" aria-hidden="true"></div>
           {#if searchablePlaceholders.current}
@@ -387,54 +381,49 @@
 {:else}
   <div class={GRID_CLASS} bind:this={gridEl}>
     {#each albums as album, i (album.key)}
-      {@render tile(album, false, i < FIRST_FILL || builtKeys.has(album.key), i >= FIRST_FILL)}
+      {@render tile(album, false, i < FIRST_FILL || buildState.isBuilt(album.key), i >= FIRST_FILL)}
     {/each}
   </div>
 {/if}
 
 {#if menu}
-  <DropdownMenu.Root bind:open={menuOpen}>
-    <!-- The menu is anchored at the finger (customAnchor); this trigger only exists because a
-         menu needs one to return focus to. Never a tap target. -->
-    <DropdownMenu.Trigger>
-      {#snippet child({ props })}
-        <span {...props} tabindex="-1" aria-hidden="true" class="sr-only"></span>
-      {/snippet}
-    </DropdownMenu.Trigger>
-    <DropdownMenu.Content
-      customAnchor={menuAnchor}
-      detached
-      side="bottom"
-      align="start"
-      class="w-60 pointer-coarse:w-72"
-      onCloseAutoFocus={(e) => {
-        if (!menuTile?.isConnected) return;
-        e.preventDefault();
-        menuTile.focus({ preventScroll: true });
-      }}
-    >
-      {#if menuAlbum}
-        {@const album = menuAlbum}
-        <DropdownMenu.Label class="truncate">{album.title}</DropdownMenu.Label>
-        <DropdownMenu.Group>
-          <DropdownMenu.Item onSelect={() => playAlbum(album)}>
-            <Play /> Play
-          </DropdownMenu.Item>
-          <DropdownMenu.Item onSelect={() => playAlbum(album, true)}>
-            <Shuffle /> Shuffle
-          </DropdownMenu.Item>
-        </DropdownMenu.Group>
-        {#if showArtistLink}
-          <DropdownMenu.Separator />
-          <DropdownMenu.Item
-            onSelect={() => void goto(`/library?artist=${encodeURIComponent(album.artist)}`)}
-          >
-            <Mic2 /> Go to artist
-          </DropdownMenu.Item>
+  <LazyDropdownMenu bind:open={menuOpen}>
+    {#snippet content(DropdownMenu)}
+      <DropdownMenu.Content
+        customAnchor={menuAnchor}
+        detached
+        side="bottom"
+        align="start"
+        class="w-60 pointer-coarse:w-72"
+        onCloseAutoFocus={(e) => {
+          if (!menuTile?.isConnected) return;
+          e.preventDefault();
+          menuTile.focus({ preventScroll: true });
+        }}
+      >
+        {#if menuAlbum}
+          {@const album = menuAlbum}
+          <DropdownMenu.Label class="truncate">{album.title}</DropdownMenu.Label>
+          <DropdownMenu.Group>
+            <DropdownMenu.Item onSelect={() => playAlbum(album)}>
+              <Play /> Play
+            </DropdownMenu.Item>
+            <DropdownMenu.Item onSelect={() => playAlbum(album, true)}>
+              <Shuffle /> Shuffle
+            </DropdownMenu.Item>
+          </DropdownMenu.Group>
+          {#if showArtistLink}
+            <DropdownMenu.Separator />
+            <DropdownMenu.Item
+              onSelect={() => void goto(`/library?artist=${encodeURIComponent(album.artist)}`)}
+            >
+              <Mic2 /> Go to artist
+            </DropdownMenu.Item>
+          {/if}
         {/if}
-      {/if}
-    </DropdownMenu.Content>
-  </DropdownMenu.Root>
+      </DropdownMenu.Content>
+    {/snippet}
+  </LazyDropdownMenu>
 {/if}
 
 <style>

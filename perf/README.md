@@ -31,7 +31,8 @@ Chrome or Chromium binary.
 production) for the web-platform hardening — security headers and the report-only CSP with its
 report endpoint, the landing hero's loading, passkey autofill on the login field, focus outlines
 under forced colors, and, signed in as the demo account, one `<main>` and native progress bars on
-the app pages, with no CSP violations or script errors anywhere. It also loads the tracks list and
+the app pages, with no CSP violations or script errors anywhere, and that admin pages lead the demo
+back to the Overview. It also loads the tracks list and
 Now Playing (a song playing, and one only browsed) with the hardware skin off and on, and fails when
 a control or a column head is there without the skin and gone with it (a skin changes look, never
 what is reachable). It also checks that, once a newer build is known, Back to a page already loaded
@@ -97,6 +98,9 @@ bun perf up                  start the stack and leave it running (API :5599, we
 bun perf measure             measure API and web against the running stack
 bun perf api | web           one of the two
 bun perf writes              revalidate the lists after bookkeeping writes and after visible ones
+bun perf load                load on every hot read, alone and all together: p50, p95, p99, errors
+bun perf versus <a> <b>      two published API builds side by side, load alternating between them
+bun perf contract record     lock what the API answers; "check" compares a build with the lock
 bun perf down [--purge]      stop it (--purge also deletes the seeded database and files)
 bun perf compare <a> <b>     compare two runs, by label or folder
 bun perf list                runs so far
@@ -121,11 +125,49 @@ JavaScript. `--cpu-profile` saves one profile per interaction next to the report
 `desktop-play.cpuprofile`, …); load one in Chrome DevTools (Performance → Load profile) to see which functions it went to. Profiling slows
 the page, so leave it off for runs you intend to compare.
 
-`up` rebuilds the API and the frontend, so the stack always runs the code in your checkout;
+`up` publishes the API and rebuilds the frontend, so the stack always runs the code in your checkout;
 `--no-build` skips that.
 
 `--size` picks the library: `tiny` 300 songs, `small` 2,000, `medium` 10,000 (default), `large`
 30,000. Each size has its own database, seeded once and reused.
+
+## Load test and contract lock
+
+`measure` asks one question at a time. `load` and `versus` ask at a fixed rate, whether or not the
+API keeps up, with [k6](https://k6.io) in Docker, and are read by p95 and p99. Each endpoint draws
+its paths from the whole library, so a cache does not win by being asked the same thing twice. Every
+one of them is a GET, on the local throwaway stack only.
+
+`PERF_PRIORITY=1` gives the stack more CPU than everything else on a shared workstation. Never set it on
+a host that serves people.
+
+To see what a change did, publish both versions and let them take turns:
+
+```bash
+bun perf up --api-only
+git worktree add ../before origin/main
+dotnet publish ../before/MusicHoarder.Api -c Release --ucr --self-contained false -o ~/.cache/before
+dotnet publish ../MusicHoarder.Api -c Release --ucr --self-contained false -o ~/.cache/after
+bun perf versus ~/.cache/before ~/.cache/after --only songs,albums
+```
+
+- **First compare a build with a copy of itself.** That is the noise floor: a difference that size
+  means nothing. On a quiet machine most endpoints agree within 10%, and a machine that is
+  compiling something else can show a factor of two between identical builds. The last column says
+  how many cores other work was using; `--quiet-wait <s>` waits for them.
+- Trust a change when every round agrees. The range in brackets is the lowest and the highest round.
+- `--slow-open <ms>` makes every open of a music file wait, as on a network mount.
+
+The **contract lock** says whether an answer changed. `contract record` stores the status, headers
+and body of some 1,800 answers: the hot reads and their neighbours, for the owner, for a member who
+sees part of the library, for nobody, and with bad input. Record it from the build you start from,
+once. `contract check --api-dir <build>` then has to find the same, also with `--under-load`. Two
+things cannot be stored: a resized cover's `Last-Modified` is the moment it was made, and some
+answers are a window that ends now. For the second, `--original <build>` runs the build the lock
+came from beside the new one and asks both at the same moment.
+
+On a pull request that touches the API, `.github/workflows/api-performance.yml` does both against
+the base branch.
 
 ## One stack per machine
 

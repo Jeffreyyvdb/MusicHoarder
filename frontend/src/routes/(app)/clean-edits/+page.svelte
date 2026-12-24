@@ -5,11 +5,10 @@
   import { Button } from '#lib/components/ui/button/index.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
-  import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { LinearProgress } from '#lib/components/ui/progress/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
-  import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
+  import { Skeleton, SkeletonRegion } from '#lib/components/ui/skeleton/index.ts';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import {
     ApiError,
@@ -26,6 +25,7 @@
     evidenceLine,
     notCheckedCount,
     progressLine,
+    replacementLine,
     verdictLabel,
     VERDICT_ROWS
   } from '#lib/clean-edits.ts';
@@ -219,7 +219,7 @@
           </Button>
         {/if}
       {/snippet}
-      {#snippet more()}
+      {#snippet more(DropdownMenu)}
         <DropdownMenu.Item onSelect={refresh}>Refresh</DropdownMenu.Item>
       {/snippet}
     </PageToolbarV2>
@@ -228,7 +228,9 @@
       <p class="text-subheadline text-muted-foreground px-8 md:px-4 md:text-sm">
         Finds songs that are a label’s clean edit, or have words muted, although the explicit
         original exists. Each built file is compared with the free previews of both editions from
-        iTunes and Deezer, about three seconds a song. Nothing is changed or replaced.
+        iTunes and Deezer, about three seconds a song. When a download provider is set up, new songs
+        are checked automatically, and a clean download is replaced once an explicit copy passes the
+        same check.
       </p>
 
       {#if running && progress}
@@ -250,14 +252,16 @@
           retrying={loading}
         />
       {:else if loading}
-        <GroupedList.Section>
-          {#each Array(5) as _, i (i)}
-            <div class="flex items-center justify-between px-4 py-3">
-              <Skeleton class="h-4 w-32" />
-              <Skeleton class="h-4 w-10" />
-            </div>
-          {/each}
-        </GroupedList.Section>
+        <SkeletonRegion label="Loading clean edit check…" announceChannel="clean-edits-loading">
+          <GroupedList.Section>
+            {#each Array(5) as _, i (i)}
+              <div class="flex items-center justify-between px-4 py-3">
+                <Skeleton class="h-4 w-32" />
+                <Skeleton class="h-4 w-10" />
+              </div>
+            {/each}
+          </GroupedList.Section>
+        </SkeletonRegion>
       {:else if list}
         <GroupedList.Section
           headingLevel={2}
@@ -280,6 +284,7 @@
           {:else}
             {#each list.items as item (item.songId)}
               {@const available = songsStore.songsById.has(item.songId)}
+              {@const replacement = replacementLine(item)}
               <div
                 class="after:bg-separator relative flex min-h-14 items-center py-1 pr-2 pl-1 after:absolute after:right-0 after:bottom-0 after:left-14 after:h-(--hairline) last:after:hidden"
               >
@@ -301,8 +306,9 @@
                       <span class="text-body truncate md:text-sm">{item.title ?? '—'}</span>
                       <span
                         class="text-caption-1 bg-warning/6 text-warning-text dark:bg-warning/15 shrink-0 rounded-full px-1.5 py-px"
-                        >{verdictLabel(item.verdict)}</span
                       >
+                        {verdictLabel(item.verdict)}
+                      </span>
                     </span>
                     <span class="text-subheadline text-muted-foreground truncate md:text-xs">
                       {item.artist ?? '—'}{item.album ? ` · ${item.album}` : ''}
@@ -310,6 +316,11 @@
                     <span class="text-footnote text-muted-foreground line-clamp-2 md:text-xs">
                       {evidenceLine(item)}
                     </span>
+                    {#if replacement}
+                      <span class="text-footnote text-muted-foreground line-clamp-2 md:text-xs">
+                        {replacement}
+                      </span>
+                    {/if}
                   </span>
                   <ChevronRight
                     class="text-muted-foreground-dim size-4 shrink-0"
@@ -342,9 +353,9 @@
           {#each VERDICT_ROWS as row (row.verdict)}
             <GroupedList.Row label={row.label} sublabel={row.meaning}>
               {#snippet trailing()}
-                <span class="text-body text-muted-foreground tabular-nums"
-                  >{(list?.counts[row.verdict] ?? 0).toLocaleString()}</span
-                >
+                <span class="text-body text-muted-foreground tabular-nums">
+                  {(list?.counts[row.verdict] ?? 0).toLocaleString()}
+                </span>
               {/snippet}
             </GroupedList.Row>
           {/each}
@@ -353,9 +364,9 @@
             sublabel="Built songs without a check for their current file."
           >
             {#snippet trailing()}
-              <span class="text-body text-muted-foreground tabular-nums"
-                >{notChecked.toLocaleString()}</span
-              >
+              <span class="text-body text-muted-foreground tabular-nums">
+                {notChecked.toLocaleString()}
+              </span>
             {/snippet}
           </GroupedList.Row>
         </GroupedList.Section>

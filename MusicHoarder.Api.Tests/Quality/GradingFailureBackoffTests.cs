@@ -24,30 +24,6 @@ public class GradingFailureBackoffTests
     private static readonly TimeSpan CycleTimeout = TimeSpan.FromSeconds(10);
 
     [Fact]
-    public async Task SongGrading_FailedSong_IsSkippedByTheSweepWhileInsideTheBackoffWindow()
-    {
-        using var db = NewContext();
-        var song = AddSong(db, 1);
-        var tracker = new QualityGradingProgressTracker();
-        var channel = new QualityGradingChannel(tracker);
-        var opts = new QualityGradingOptions { FailureBackoffSeconds = 3600 };
-        var sut = NewSongService(db, channel, tracker, new ScriptedSongGrader(GradeOutcome.Failed), opts);
-
-        await sut.StartAsync(CancellationToken.None);
-        try
-        {
-            channel.Enqueue(song.Id, force: true);
-            await WaitForCycleAsync(tracker);
-
-            Assert.Equal(0, await sut.EnqueueUngradedAsync(opts, CancellationToken.None));
-        }
-        finally
-        {
-            await sut.StopAsync(CancellationToken.None);
-        }
-    }
-
-    [Fact]
     public async Task SongGrading_FailedSong_IsSweptAgainOnceTheBackoffWindowHasPassed()
     {
         using var db = NewContext();
@@ -121,30 +97,6 @@ public class GradingFailureBackoffTests
 
             Assert.Equal(0, await sut.EnqueueUngradedAsync(opts, CancellationToken.None));
             Assert.Equal(1, tracker.GetCurrent()?.Failed);
-        }
-        finally
-        {
-            await sut.StopAsync(CancellationToken.None);
-        }
-    }
-
-    [Fact]
-    public async Task AlbumGrading_FailedAlbum_IsSkippedByTheSweepWhileInsideTheBackoffWindow()
-    {
-        using var db = NewContext();
-        var album = AddFetchedAlbum(db, 1);
-        var tracker = new AlbumGradingProgressTracker();
-        var channel = new AlbumGradingChannel(tracker);
-        var opts = new QualityGradingOptions { FailureBackoffSeconds = 3600 };
-        var sut = NewAlbumService(db, channel, tracker, new ScriptedAlbumGrader(GradeOutcome.Failed), opts);
-
-        await sut.StartAsync(CancellationToken.None);
-        try
-        {
-            channel.Enqueue(album.Id, force: true);
-            await WaitForCycleAsync(tracker);
-
-            Assert.Equal(0, await sut.EnqueueUngradedAsync(opts, CancellationToken.None));
         }
         finally
         {

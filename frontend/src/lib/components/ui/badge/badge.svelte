@@ -1,10 +1,10 @@
 <script lang="ts" module>
-  import { type VariantProps, tv } from 'tailwind-variants';
+  import { type VariantProps, tv } from 'tailwind-variants/lite';
   import { twMerge } from '#lib/utils.js';
 
   export const badgeVariants = tv(
     {
-      base: 'min-h-5 gap-1 rounded-full border border-transparent px-2 py-0.5 text-caption-1 transition-[color,background-color,border-color,box-shadow] has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&>svg]:size-3! focus-ring aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive group/badge inline-flex w-fit shrink-0 items-center justify-center overflow-hidden whitespace-nowrap transition-colors [&>svg]:pointer-events-none',
+      base: 'min-h-5 gap-1 rounded-full border border-transparent px-2 py-0.5 text-caption-1 transition-[color,background-color,border-color,box-shadow] has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&>svg]:size-3! focus-ring aria-invalid:ring-1 aria-invalid:ring-ring-destructive aria-invalid:border-border-destructive group/badge inline-flex w-fit shrink-0 items-center justify-center overflow-hidden whitespace-nowrap transition-colors [&>svg]:pointer-events-none',
       variants: {
         variant: {
           default: 'bg-primary text-primary-foreground [a]:hover:bg-primary/80',
@@ -22,7 +22,7 @@
           outline:
             'border-border text-foreground [a]:hover:bg-muted [a]:hover:text-muted-foreground',
           ghost: 'hover:bg-muted hover:text-muted-foreground',
-          link: 'text-primary underline-offset-4 hover:underline'
+          link: 'text-primary underline underline-offset-4 decoration-1 hover:decoration-2 focus-visible:decoration-2'
         }
       },
       defaultVariants: {
@@ -47,6 +47,7 @@
     class: className,
     variant = 'default',
     glass = true,
+    srDescription,
     children,
     ...restProps
   }: WithElementRef<HTMLAnchorAttributes> & {
@@ -56,6 +57,7 @@
      * on every scroll, and a long list of them is what made /quality stutter on real GPUs.
      */
     glass?: boolean;
+    srDescription?: string;
   } = $props();
 
   // Under the Glass theme a solid badge is tinted glass (its colour is its own background) and a
@@ -84,4 +86,7 @@
   {@attach surface}
 >
   {@render children?.()}
+  {#if srDescription}
+    <span class="sr-only">{srDescription}</span>
+  {/if}
 </svelte:element>

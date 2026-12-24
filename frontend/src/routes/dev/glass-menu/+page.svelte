@@ -60,9 +60,9 @@
             <DropdownMenu.Item onSelect={() => (subChosen = 'Library')}>Library</DropdownMenu.Item>
           </DropdownMenu.SubContent>
         </DropdownMenu.Sub>
-        <DropdownMenu.Item variant="destructive" onSelect={() => (chosen = 'Delete')}
-          >Delete</DropdownMenu.Item
-        >
+        <DropdownMenu.Item variant="destructive" onSelect={() => (chosen = 'Delete')}>
+          Delete
+        </DropdownMenu.Item>
       </DropdownMenu.Content>
     </DropdownMenu.Root>
 
@@ -116,8 +116,10 @@
         const r = e.currentTarget.getBoundingClientRect();
         detachedAt = { x: r.left, y: r.bottom };
         detachedOpen = true;
-      }}>Detached</button
+      }}
     >
+      Detached
+    </button>
     <DropdownMenu.Root bind:open={detachedOpen}>
       <DropdownMenu.Trigger>
         {#snippet child({ props })}

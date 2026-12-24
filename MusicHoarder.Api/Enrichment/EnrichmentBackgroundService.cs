@@ -223,24 +223,21 @@ public class EnrichmentBackgroundService(
             if (opts.RetryNeedsReviewOnStartup) statusesToRetry.Add(EnrichmentStatus.NeedsReview);
             if (opts.RetryFailedOnStartup) statusesToRetry.Add(EnrichmentStatus.Failed);
 
-            var candidates = await db.Songs
-                .IgnoreQueryFilters()
-                .Include(s => s.ProviderAttempts)
-                .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic)
-                .Where(s => statusesToRetry.Contains(s.EnrichmentStatus))
-                .ToListAsync(ct);
-
-            if (candidates.Count == 0)
+            var reset = await ResetUnderLockAsync(
+                db,
+                db.Songs
+                    .IgnoreQueryFilters()
+                    .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic)
+                    .Where(s => !s.IsManuallyApproved)
+                    .Where(s => statusesToRetry.Contains(s.EnrichmentStatus)),
+                ct);
+            if (reset.Count == 0)
                 return;
 
-            foreach (var song in candidates)
-                song.ResetEnrichment(restoreOriginal: false);
-
-            await db.SaveChangesAsync(ct);
-            pipelineChannel.EnqueueRange(candidates.Select(s => s.Id));
+            pipelineChannel.EnqueueRange(reset);
             logger.LogInformation(
                 "Retry sweep reset {Count} songs to Pending (RetryNeedsReview={NR}, RetryFailed={F})",
-                candidates.Count, opts.RetryNeedsReviewOnStartup, opts.RetryFailedOnStartup);
+                reset.Count, opts.RetryNeedsReviewOnStartup, opts.RetryFailedOnStartup);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -268,33 +265,59 @@ public class EnrichmentBackgroundService(
             using var scope = scopeFactory.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
 
-            var candidates = await db.Songs
-                .IgnoreQueryFilters()
-                .Include(s => s.ProviderAttempts)
-                .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic)
-                .ExcludingDemoTenant()
-                .Where(s => !s.IsManuallyApproved)
-                .Where(s => s.EnrichmentStatus == EnrichmentStatus.NeedsReview
-                    || s.EnrichmentStatus == EnrichmentStatus.Failed)
-                .Where(s => s.LastEnrichmentAlgorithmVersion < EnrichmentAlgorithm.CurrentVersion)
-                .ToListAsync(ct);
-
-            if (candidates.Count == 0)
+            var reset = await ResetUnderLockAsync(
+                db,
+                db.Songs
+                    .IgnoreQueryFilters()
+                    .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic)
+                    .ExcludingDemoTenant()
+                    .Where(s => !s.IsManuallyApproved)
+                    .Where(s => s.EnrichmentStatus == EnrichmentStatus.NeedsReview
+                        || s.EnrichmentStatus == EnrichmentStatus.Failed)
+                    .Where(s => s.LastEnrichmentAlgorithmVersion < EnrichmentAlgorithm.CurrentVersion),
+                ct);
+            if (reset.Count == 0)
                 return;
 
-            foreach (var song in candidates)
-                song.ResetEnrichment(restoreOriginal: false);
-
-            await db.SaveChangesAsync(ct);
-            pipelineChannel.EnqueueRange(candidates.Select(s => s.Id));
+            pipelineChannel.EnqueueRange(reset);
             logger.LogInformation(
                 "Algorithm-version sweep reset {Count} review/failed songs to Pending for re-enrichment (algorithm v{Version})",
-                candidates.Count, EnrichmentAlgorithm.CurrentVersion);
+                reset.Count, EnrichmentAlgorithm.CurrentVersion);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogWarning(ex, "Failed to enqueue algorithm-stale songs on startup");
         }
+    }
+
+    /// <summary>
+    /// Resets the enrichment of the songs <paramref name="due"/> selects, a page at a time, and returns the ids
+    /// it reset. Each page is read again under its row locks, so a song approved or deleted since its id was
+    /// collected is no longer due and keeps its state; saving a copy loaded before the approval would write
+    /// Pending over it and leave the song locked, which the orchestrator skips forever.
+    /// </summary>
+    private static async Task<List<int>> ResetUnderLockAsync(
+        MusicHoarderDbContext db, IQueryable<SongMetadata> due, CancellationToken ct)
+    {
+        var reset = new List<int>();
+        var ids = await due.OrderBy(s => s.Id).Select(s => s.Id).ToListAsync(ct);
+        foreach (var page in ids.Chunk(SweepPageSize))
+        {
+            reset.AddRange(await db.WithSongsLockedAsync(page, async () =>
+            {
+                db.ChangeTracker.Clear();
+                var songs = await due
+                    .Include(s => s.ProviderAttempts)
+                    .Where(s => page.Contains(s.Id))
+                    .ToListAsync(ct);
+                foreach (var song in songs)
+                    song.ResetEnrichment(restoreOriginal: false);
+                await db.SaveChangesAsync(ct);
+                return songs.Select(s => s.Id).ToList();
+            }, ct));
+        }
+
+        return reset;
     }
 
     internal async Task BackfillPendingSongsAsync(CancellationToken ct)
@@ -447,7 +470,7 @@ public class EnrichmentBackgroundService(
             // Already-built songs that just got lyrics were re-queued for an in-place re-tag inside the
             // orchestrator; wake the builder once (not per song) so the destination files pick them up.
             if (fetched > 0)
-                jobManager.TryStartJob(JobType.Build, out _, out _);
+                jobManager.TryStartJobUnlessPaused(JobType.Build, out _);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -488,7 +511,7 @@ public class EnrichmentBackgroundService(
                         return;
                     sourcesChangedAt = await registry.GetLatestChangeAsync(providers.Select(p => p.ModuleId), ct);
                     if (!providers.Any(p => p.SupportsSyncedLyrics))
-                        query = query.Where(s => s.PlainLyrics == null || s.PlainLyrics == "");
+                        query = query.WhereMissingPlainLyrics();
                 }
 
                 var now = DateTime.UtcNow;
@@ -526,7 +549,7 @@ public class EnrichmentBackgroundService(
                 upgraded, candidates.Count);
 
             if (upgraded > 0)
-                jobManager.TryStartJob(JobType.Build, out _, out _);
+                jobManager.TryStartJobUnlessPaused(JobType.Build, out _);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

@@ -24,9 +24,10 @@ namespace MusicHoarder.Api.Download;
 /// <para>
 /// Falls through (<see cref="DownloadResult.Missing"/>) when the sidecar is unconfigured, no Spotify id
 /// can be resolved, or the track has no lossless source upstream — so the wishlist chain drops to slskd
-/// / yt-dlp. A sidecar that cannot be reached at all (DNS / connection refused — down or mid-redeploy)
-/// returns <see cref="DownloadResult.ProviderUnavailable"/>, which also falls through but marks the
-/// item so it is offered to this provider again once it is back. Only a failure from a reachable
+/// / yt-dlp. A sidecar that cannot be reached at all (DNS / connection refused — down or mid-redeploy),
+/// or that has no session with the gateway behind it, returns
+/// <see cref="DownloadResult.ProviderUnavailable"/>, which also falls through but marks the item so it
+/// is offered to this provider again once it is back. Only a failure from a reachable
 /// sidecar (timeout, 5xx, empty file) returns <see cref="DownloadResult.Failed"/>, which stops the
 /// chain so a flaky sidecar doesn't silently burn the fallback's quota on every track.
 /// </para>
@@ -36,6 +37,7 @@ public sealed class StreamingFlacDownloadProvider(
     ISpotifyCatalogSearchService catalogSearch,
     ISpotifyAppCredentialsProvider spotifyCredentials,
     IOptionsMonitor<StreamingFlacOptions> options,
+    IOptions<MusicEnricherOptions> enricherOptions,
     ILogger<StreamingFlacDownloadProvider> logger,
     IProviderRegistry? providerRegistry = null) : IDownloadProvider, IUpgradeProvider
 {
@@ -50,16 +52,19 @@ public sealed class StreamingFlacDownloadProvider(
 
     /// <summary>The sidecar only ever produces lossless FLAC, so it can upgrade a lossy target but can't
     /// improve on one that's already lossless — skip those rather than download a same-tier file the
-    /// merge would reject.</summary>
+    /// merge would reject. A clean edit is worth replacing whatever its quality.</summary>
     public bool CanUpgrade(UpgradeFloor floor) =>
-        HasRuntimeEndpoint && floor.Tier < AudioCodecTier.Lossless;
+        HasRuntimeEndpoint && (floor.Tier < AudioCodecTier.Lossless || floor.RejectClean is not null);
 
     /// <summary>Acquisition is identical to a wishlist download (the sidecar yields a verified FLAC);
     /// the merge stage confirms it actually beats the target and is the same recording.</summary>
     public Task<DownloadResult> DownloadBetterAsync(DownloadRequest req, UpgradeFloor floor, CancellationToken ct) =>
-        DownloadAsync(req, ct);
+        AcquireAsync(req, options.CurrentValue.PreferExplicit || floor.RejectClean is not null, ct);
 
-    public async Task<DownloadResult> DownloadAsync(DownloadRequest req, CancellationToken ct)
+    public Task<DownloadResult> DownloadAsync(DownloadRequest req, CancellationToken ct) =>
+        AcquireAsync(req, options.CurrentValue.PreferExplicit, ct);
+
+    private async Task<DownloadResult> AcquireAsync(DownloadRequest req, bool preferExplicit, CancellationToken ct)
     {
         if (!HasRuntimeEndpoint)
             return DownloadResult.Missing("streaming-flac sidecar not configured");
@@ -77,7 +82,7 @@ public sealed class StreamingFlacDownloadProvider(
 
             string? explicitIsrc = null;
             string? spotifyIsrc = null;
-            if (options.CurrentValue.PreferExplicit)
+            if (preferExplicit)
                 (trackId, explicitIsrc, spotifyIsrc) = await PreferExplicitEditionAsync(trackId, clientId, clientSecret, ct);
 
             // The sidecar's own ISRC lookup can come back empty, and it then picks by title, which can
@@ -93,10 +98,12 @@ public sealed class StreamingFlacDownloadProvider(
             switch (result.Status)
             {
                 case AcquireStatus.Ok:
-                    // The sidecar reports the path it wrote; verify it actually landed on our side of
+                    // Only the file this request asked for counts, whatever path the sidecar reports (it
+                    // resolves links, so its path can differ). Verify it actually landed on our side of
                     // the shared volume (a missing/empty file means a volume misconfig, not a real
                     // download — treat as a transient failure so it isn't marked Downloaded).
-                    if (result.File is not { } file || !File.Exists(file) || new FileInfo(file).Length == 0)
+                    var file = Path.GetFullPath(Path.Combine(req.DestinationDirectory, stem + ".flac"));
+                    if (!IsPlainFileInDownloads(file) || new FileInfo(file).Length == 0)
                     {
                         logger.LogWarning("streaming-flac reported ok but file is missing/empty: {File}",
                             LogSanitizer.ForLog(result.File ?? "(null)"));
@@ -197,6 +204,27 @@ public sealed class StreamingFlacDownloadProvider(
     }
 
     private static string? Isrc(string? isrc) => ProviderIdentity.NormalizeIsrc(isrc) is { Length: > 0 } normalized ? normalized : null;
+
+    /// <summary>
+    /// Whether the file exists and is reached without a link inside the downloads folder. That folder itself
+    /// may be a link: the operator chose it.
+    /// </summary>
+    private bool IsPlainFileInDownloads(string path)
+    {
+        var file = new FileInfo(path);
+        if (!file.Exists || file.LinkTarget is not null)
+            return false;
+
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(enricherOptions.Value.DownloadDirectory));
+        for (var directory = file.Directory; directory is not null; directory = directory.Parent)
+        {
+            if (string.Equals(directory.FullName, root, StringComparison.Ordinal))
+                return true;
+            if (directory.LinkTarget is not null)
+                return false;
+        }
+        return false; // not under the downloads folder
+    }
 
     private static string TrackUrl(string trackId) => $"https://open.spotify.com/track/{trackId}";
 }

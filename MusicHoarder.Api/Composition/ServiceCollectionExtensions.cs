@@ -34,6 +34,7 @@ using MusicHoarder.Api.Notifications;
 using MusicHoarder.Api.Quality;
 using MusicHoarder.Api.Quality.Jev;
 using MusicHoarder.Api.Scanner;
+using MusicHoarder.Api.Scrobbling;
 using MusicHoarder.Api.Settings;
 using MusicHoarder.Api.Settings.Instance;
 using MusicHoarder.Api.Snapshots;
@@ -123,6 +124,12 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IValidateOptions<NavidromeOptions>, NavidromeOptionsValidator>();
 
         services
+            .AddOptions<LastFmOptions>()
+            .BindConfiguration(LastFmOptions.SectionName)
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
+        services
             .AddOptions<SpotifyOptions>()
             .BindConfiguration(SpotifyOptions.SectionName);
 
@@ -155,6 +162,7 @@ public static class ServiceCollectionExtensions
         services.AddBackgroundWork();
         services.AddSingleton<ISessionCookieService, SessionCookieService>();
         services.AddSingleton<IAuthService, AuthService>();
+        services.AddScoped<AccountEraser>();
         services.AddSingleton<IAccountSwitchService, AccountSwitchService>();
         services.AddSingleton<ConsoleMagicLinkSender>();
         // Endpoint filters are not registered here: RequireCapabilityFilter is constructed with
@@ -166,6 +174,8 @@ public static class ServiceCollectionExtensions
         // request's own DbContext, as the caller the request resolved.
         services.AddScoped<ILibraryChangeStamp, LibraryChangeStamp>();
         services.AddSingleton<LibraryListBodyCache>();
+        services.AddSingleton<OwnLibraryCache>();
+        services.AddSingleton<SnapshotCache>();
         // Share-link open/play counter: holds the day's in-memory visitor salt and the per-share cap.
         services.AddSingleton<Sharing.ShareVisitTracker>();
 
@@ -286,6 +296,8 @@ public static class ServiceCollectionExtensions
         // TagLib read (see GetSongCover's fast path).
         services.AddSingleton<ICoverResolutionCache, CoverResolutionCache>();
         services.AddScoped<IArtistImageService, ArtistImageService>();
+        services.AddSingleton<LibraryArtistNameCache>();
+        services.AddScoped<ICallerArtistNames, CallerArtistNames>();
         // Portrait prefetch: the in-memory known-artist set, the request→worker queue, and the
         // worker that drains it (live provider lookups never happen on the HTTP request path).
         services.AddSingleton<IKnownArtistIndex, KnownArtistIndex>();
@@ -302,8 +314,27 @@ public static class ServiceCollectionExtensions
             return new CoverThumbnailService(dir.FullName, sp.GetRequiredService<ILogger<CoverThumbnailService>>());
         });
         // Decodes a song to PCM for clients that cannot play the file as it is (?format=wav on the
-        // stream endpoints). Stateless: one ffmpeg per requested range, nothing cached.
-        services.AddSingleton<IPcmDecoder, FfmpegPcmDecoder>();
+        // stream endpoints), through a disposable on-disk cache of decoded songs.
+        services.AddSingleton<IPcmSource, FfmpegPcmDecoder>();
+        services.AddSingleton<CachedPcmDecoder>();
+        services.AddSingleton<IPcmDecoder>(sp => sp.GetRequiredService<CachedPcmDecoder>());
+        services.AddHostedService(sp => sp.GetRequiredService<CachedPcmDecoder>());
+        // Bounded on-disk cache of lossy transcoded streams (?format=aac|opus|mp3&bitrate=...).
+        services.AddSingleton<ITranscodeCacheService>(sp =>
+        {
+            var opts = sp.GetRequiredService<IOptions<MusicEnricherOptions>>();
+            var configured = Environment.GetEnvironmentVariable("Audio__TranscodeCacheDir");
+            var preferred = !string.IsNullOrWhiteSpace(configured)
+                ? configured
+                : !string.IsNullOrWhiteSpace(opts.Value.TranscodeCacheDir)
+                    ? opts.Value.TranscodeCacheDir
+                    : "/data/transcode-cache";
+            var dir = ResolveWritableDirectory(preferred, "transcode-cache");
+            return new TranscodeCacheService(
+                dir.FullName,
+                opts,
+                sp.GetRequiredService<ILogger<TranscodeCacheService>>());
+        });
         services.AddScoped<ILibraryTagWriter, TagLibLibraryTagWriter>();
         services.AddScoped<ILibraryDestinationCleaner, LibraryDestinationCleaner>();
         services.AddScoped<LibraryBuilderService>();
@@ -314,6 +345,7 @@ public static class ServiceCollectionExtensions
                 ? sp.GetRequiredService<HostedLibraryBuilder>()
                 : sp.GetRequiredService<LibraryBuilderService>());
         services.AddSingleton<Assets.AudioAssetRegistry>();
+        services.AddScoped<Assets.UnusedFiles>();
         services.AddScoped<IPipelinePurgeService, PipelinePurgeService>();
 
         // Demo seeder runs first so its data is in place before background workers (which are
@@ -341,10 +373,10 @@ public static class ServiceCollectionExtensions
             sp.GetRequiredService<IOptionsMonitor<StreamingFlacOptions>>(),
             sp.GetRequiredService<ILogger<StreamingFlacSidecarClient>>()));
         // yt-dlp stays first: ResolveProviders falls back to the first registered provider when the
-        // configured chain resolves to nothing, and that fallback has always been yt-dlp. yt-dlp is
-        // download-only (it can't produce lossless, so it's not an IUpgradeProvider). slskd + spotiflac
-        // register their single instance under BOTH interfaces so the download chain and the upgrade
-        // chain share one object.
+        // configured chain resolves to nothing, and that fallback has always been yt-dlp. Each
+        // provider registers its single instance under BOTH interfaces so the download chain and the
+        // upgrade chain share one object. yt-dlp comes last among the upgrade providers for the same
+        // fallback: its audio is lossy, so it only replaces clean edits.
         services.AddSingleton<IYtDlpCookieJar, YtDlpCookieJar>();
         // The check sends exactly the cookies it was given: a pooled handler's CookieContainer would
         // add what YouTube set on an earlier check, for an earlier jar.
@@ -352,13 +384,15 @@ public static class ServiceCollectionExtensions
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { UseCookies = false });
         services.AddSingleton<IYouTubeCookieChecker, YouTubeCookieChecker>();
         services.AddSingleton<YouTubeCookieService>();
-        services.AddSingleton<IDownloadProvider, YtDlpDownloadProvider>();
+        services.AddSingleton<YtDlpDownloadProvider>();
+        services.AddSingleton<IDownloadProvider>(sp => sp.GetRequiredService<YtDlpDownloadProvider>());
         services.AddSingleton<SlskdDownloadProvider>();
         services.AddSingleton<IDownloadProvider>(sp => sp.GetRequiredService<SlskdDownloadProvider>());
         services.AddSingleton<IUpgradeProvider>(sp => sp.GetRequiredService<SlskdDownloadProvider>());
         services.AddSingleton<StreamingFlacDownloadProvider>();
         services.AddSingleton<IDownloadProvider>(sp => sp.GetRequiredService<StreamingFlacDownloadProvider>());
         services.AddSingleton<IUpgradeProvider>(sp => sp.GetRequiredService<StreamingFlacDownloadProvider>());
+        services.AddSingleton<IUpgradeProvider>(sp => sp.GetRequiredService<YtDlpDownloadProvider>());
         // Cover art for freshly-downloaded files (the wishlist item's Spotify album image / YouTube
         // thumbnail) — plain image-CDN downloads, so no base address or per-provider throttle.
         services.AddSingleton<IDownloadArtworkEmbedder>(sp =>
@@ -373,6 +407,8 @@ public static class ServiceCollectionExtensions
                 sp.GetRequiredService<ILogger<DownloadArtworkEmbedder>>());
         });
         services.AddScoped<DownloadedSongRows>();
+        services.AddScoped<StoredTrackReuse>();
+        services.AddScoped<RequestedTrackIdentity>();
         services.AddScoped<WishlistDownloadProcessor>();
         services.AddHostedService<DownloadBackgroundService>();
         // Music videos ("clips"): companion YouTube fetch + audio↔video sync alignment worker.
@@ -441,6 +477,8 @@ public static class ServiceCollectionExtensions
         services.AddScoped<QualityUpgradeService>();
         services.AddScoped<UpgradeMergeService>();
         services.AddScoped<AutomaticUpgradeSweep>();
+        services.AddScoped<ExplicitUpgradeSweep>();
+        services.AddScoped<SharedUpgradeSweep>();
         services.AddHostedService<QualityUpgradeBackgroundService>();
 
         // Instance sync (receive side): ingest applies pushed tracks; the endpoint filter is the
@@ -463,12 +501,21 @@ public static class ServiceCollectionExtensions
         // The Subsonic client uses an infinite HttpClient timeout; per-call CTS owns the deadline.
         services.AddSingleton<INavidromeClient>(sp => new NavidromeSubsonicClient(
             SingletonHttpClientFactory.Create(timeout: Timeout.InfiniteTimeSpan),
-            sp.GetRequiredService<IOptionsMonitor<NavidromeOptions>>(),
-            sp.GetRequiredService<ILogger<NavidromeSubsonicClient>>()));
+            sp.GetRequiredService<IOptionsMonitor<NavidromeOptions>>()));
         services.AddSingleton<NavidromeLikeSyncChannel>();
         services.AddSingleton<INavidromeLikeEnqueuer, NavidromeLikeEnqueuer>();
         services.AddScoped<NavidromeLikeReconciler>();
         services.AddHostedService<NavidromeLikeSyncBackgroundService>();
+
+        // Per-user Last.fm and ListenBrainz scrobbling with durable PostgreSQL outbox.
+        services.AddSingleton<ILastFmScrobbleClient>(sp => new LastFmScrobbleClient(
+            SingletonHttpClientFactory.Create(timeout: TimeSpan.FromSeconds(15)),
+            sp.GetRequiredService<IOptionsMonitor<LastFmOptions>>()));
+        services.AddSingleton<IListenBrainzScrobbleClient>(_ => new ListenBrainzScrobbleClient(
+            SingletonHttpClientFactory.Create(timeout: TimeSpan.FromSeconds(15), allowAutoRedirect: false)));
+        services.AddSingleton<ScrobbleWakeSignal>();
+        services.AddScoped<ScrobbleOutboxProcessor>();
+        services.AddHostedService<ScrobbleDeliveryBackgroundService>();
 
         // Multi-provider canonical album tracklists (full-album view, missing tracks greyed out).
         services.AddSingleton<IAlbumTracklistProvider, MusicBrainzAlbumTracklistProvider>();
@@ -518,6 +565,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IMonoDecoder, FfmpegMonoDecoder>();
         services.AddSingleton<CleanEditChecker>();
         services.AddSingleton<CleanEditSweep>();
+        services.AddSingleton<IExplicitEditionVerifier, ExplicitEditionVerifier>();
 
         // Album reconciliation grading — shares the chat client + QualityGradingOptions above.
         services.AddSingleton<AlbumGradingProgressTracker>();
@@ -582,11 +630,14 @@ public static class ServiceCollectionExtensions
             return new JuiceWrldTrackerService(httpClient, options, logger);
         });
 
+        // Allow for search results, JSON escaping and Genius HTML while bounding buffered replies.
+        const long maxLyricsResponseBytes = 8 * 1024 * 1024;
         services.AddSingleton<ILrcLibService>(sp =>
         {
             var httpClient = SingletonHttpClientFactory.Create(
                 baseAddress: new Uri("https://lrclib.net/"),
                 userAgent: "MusicHoarder/1.0 (https://github.com/Jeffreyyvdb/MusicHoarder)");
+            httpClient.MaxResponseContentBufferSize = maxLyricsResponseBytes;
             var logger = sp.GetRequiredService<ILogger<LrcLibService>>();
             return new LrcLibService(httpClient, logger);
         });
@@ -598,6 +649,7 @@ public static class ServiceCollectionExtensions
                 timeout: TimeSpan.FromSeconds(15),
                 baseAddress: new Uri("https://genius.com/"),
                 userAgent: "MusicHoarder/1.0 (+https://github.com/Jeffreyyvdb/MusicHoarder)");
+            httpClient.MaxResponseContentBufferSize = maxLyricsResponseBytes;
             return new GeniusLyricsService(
                 httpClient,
                 sp.GetRequiredService<IOptions<MusicEnricherOptions>>(),
@@ -611,6 +663,7 @@ public static class ServiceCollectionExtensions
                 timeout: TimeSpan.FromSeconds(20),
                 baseAddress: new Uri("https://lyrics.paxsenix.org/"),
                 userAgent: "MusicHoarder/1.0 (+https://github.com/Jeffreyyvdb/MusicHoarder)");
+            httpClient.MaxResponseContentBufferSize = maxLyricsResponseBytes;
             return new AppleMusicLyricsService(
                 httpClient,
                 sp.GetRequiredService<IAppleMusicCatalogService>(),
@@ -630,6 +683,11 @@ public static class ServiceCollectionExtensions
             sp.GetRequiredService<IOptionsMonitor<QualityGradingOptions>>(),
             sp.GetRequiredService<IOptionsMonitor<LyricsTranscriptionOptions>>(),
             sp.GetRequiredService<ILogger<LlmLyricsAligner>>()));
+        services.AddSingleton(sp => new GeminiTranscriptionClient(
+            SingletonHttpClientFactory.Create(timeout: Timeout.InfiniteTimeSpan),
+            sp.GetRequiredService<IOptionsMonitor<LyricsTranscriptionOptions>>(),
+            sp.GetRequiredService<IProviderRegistry>(),
+            sp.GetRequiredService<ILogger<GeminiTranscriptionClient>>()));
         services.AddSingleton<ILyricsTranscriptionService>(sp =>
         {
             var httpClient = SingletonHttpClientFactory.Create(timeout: Timeout.InfiniteTimeSpan);
@@ -641,7 +699,8 @@ public static class ServiceCollectionExtensions
                 sp.GetRequiredService<IOptionsMonitor<LyricsTranscriptionOptions>>(),
                 sp.GetRequiredService<IOptions<MusicEnricherOptions>>(),
                 sp.GetRequiredService<ILogger<LyricsTranscriptionService>>(),
-                sp.GetRequiredService<IProviderRegistry>());
+                sp.GetRequiredService<IProviderRegistry>(),
+                sp.GetRequiredService<GeminiTranscriptionClient>());
         });
 
         // The transcription audio meter. A singleton on purpose: it is one allowance for every caller (the
@@ -821,8 +880,12 @@ public static class ServiceCollectionExtensions
 
         // Export Spotify Liked Songs + playlists to on-disk .m3u8 files for Navidrome/Plex/Jellyfin.
         services.AddSingleton<IM3uPlaylistWriter, M3uPlaylistWriter>();
+        services.AddSingleton<IM3uPlaylistParser, M3uPlaylistParser>();
+        services.AddSingleton<Playlists.IM3uTrackMatcher, Playlists.M3uTrackMatcher>();
+        services.AddScoped<Playlists.ListImporter>();
         services.AddScoped<IPlaylistExportService, PlaylistExportService>();
         services.AddHostedService<PlaylistExportBackgroundService>();
+        services.AddHostedService<StoredGenreCleanupBackgroundService>();
 
         // MusicHoarder's own playlists: exported to the same folder shortly after each edit, and on an
         // interval for tracks built since.

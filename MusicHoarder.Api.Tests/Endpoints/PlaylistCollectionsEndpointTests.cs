@@ -5,6 +5,7 @@ using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Spotify;
+using MusicHoarder.Api.Tests.Auth;
 
 namespace MusicHoarder.Api.Tests.Endpoints;
 
@@ -16,7 +17,7 @@ public class PlaylistCollectionsEndpointTests
 
     private static async Task<PlaylistCollectionsResponse> Get(MusicHoarderDbContext db, ISpotifyApiService api)
     {
-        var result = await PlaylistSyncEndpoints.GetCollections(api, db, NullLoggerFactory.Instance, default);
+        var result = await PlaylistSyncEndpoints.GetCollections(api, db, new TestOwnerLookupService(), NullLoggerFactory.Instance, default);
         return (PlaylistCollectionsResponse)((IValueHttpResult)result).Value!;
     }
 
@@ -66,31 +67,41 @@ public class PlaylistCollectionsEndpointTests
         Assert.False(response.Collections.Single(c => c.SpotifyPlaylistId == "other").Subscribed);
     }
 
-    [Fact]
-    public async Task Does_not_list_a_synced_playlist_twice()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Reports_the_library_owners_ended_login_and_nobody_elses(bool ended)
     {
         await using var db = NewContext();
-        Subscribe(db, "listed", "Beta", 3);
+        Subscribe(db, "kept", "Beta", 3);
+        var settings = new SpotifySettings { OwnerUserId = WellKnownUsers.OwnerId };
+        if (ended)
+            settings.MarkReconnectNeeded();
+        db.SpotifySettings.Add(settings);
+        var someoneElse = new SpotifySettings { OwnerUserId = Guid.NewGuid() };
+        someoneElse.MarkReconnectNeeded();
+        db.SpotifySettings.Add(someoneElse);
+        await db.SaveChangesAsync();
 
-        var api = new StubApi(new SpotifyPlaylistsResponse(new[]
-        {
-            new SpotifyPlaylistItem("listed", "Beta", null, null, 3, "me"),
-        }));
+        var response = await Get(db, new StubApi(playlists: null));
 
-        var response = await Get(db, api);
-
-        Assert.Single(response.Collections, c => c.SpotifyPlaylistId == "listed");
+        Assert.False(response.SpotifyConnected);
+        Assert.Equal(ended, response.SpotifyReconnectNeeded);
+        Assert.Single(response.Collections, c => c.SpotifyPlaylistId == "kept");
     }
 
-    private sealed class StubApi(SpotifyPlaylistsResponse playlists) : ISpotifyApiService
+    /// <param name="playlists">Null for an account that is not connected.</param>
+    private sealed class StubApi(SpotifyPlaylistsResponse? playlists) : ISpotifyApiService
     {
         public Task<ISpotifyLibraryWriter> BindLibraryAsync(CancellationToken ct = default) => throw new NotSupportedException();
 
         public Task<SpotifyLikedSongsResponse> GetLikedSongsAsync(int offset = 0, int limit = 50, CancellationToken ct = default) =>
-            Task.FromResult(new SpotifyLikedSongsResponse(0, offset, limit, []));
+            playlists is null
+                ? throw new SpotifyNotConnectedException()
+                : Task.FromResult(new SpotifyLikedSongsResponse(0, offset, limit, []));
 
         public Task<SpotifyPlaylistsResponse> GetPlaylistsAsync(CancellationToken ct = default) =>
-            Task.FromResult(playlists);
+            Task.FromResult(playlists ?? throw new SpotifyNotConnectedException());
 
         public Task<SpotifyPlaylistTracksResponse> GetPlaylistTracksAsync(string playlistId, int offset = 0, int limit = 50, CancellationToken ct = default) =>
             throw new NotSupportedException();

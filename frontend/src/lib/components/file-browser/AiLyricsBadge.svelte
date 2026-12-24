@@ -54,7 +54,7 @@
   <Badge
     variant="outline"
     title={copy.detail}
-    aria-label={`${copy.label}. ${copy.detail}`}
+    srDescription={`. ${copy.detail}`}
     class={cn(
       'gap-1',
       variant === 'theater'

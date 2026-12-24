@@ -2,9 +2,9 @@ import {
   discreteArtistsForSong,
   isLocalFile,
   isSpotifyLiked,
-  toPlayerSong,
   type ApiSong
-} from '#lib/api-client.ts';
+} from '#lib/api/songs.ts';
+import { toPlayerSong } from '#lib/media-urls.ts';
 import type { LibraryCollectionItem, LibraryPinnedItem } from '#lib/library-feed.ts';
 import type { PlaybackSource } from '#lib/player-snapshot.ts';
 import { shuffleScopes, type ShuffleScope } from '#lib/shuffle-prefs.ts';
@@ -66,6 +66,7 @@ export function shuffleScopeForLibraryItem(item: LibraryFeedItem): ShuffleScope 
     case 'pinned-liked':
     case 'pinned-local':
     case 'spotify-liked':
+    case 'downloaded-songs':
     case 'artist':
       return shuffleScopes.library;
   }
@@ -88,6 +89,8 @@ export function hasPlayableLibraryTracks(
       return item.playlist.songIds.some((id) => ctx.songsById.has(id));
     case 'album':
       return item.album.songs.length > 0;
+    case 'downloaded-songs':
+      return item.songIds.some((id) => ctx.songsById.has(id));
     case 'artist':
       return item.artist.trackCount > 0 && ctx.builtSongs.length > 0;
   }
@@ -136,6 +139,14 @@ export function resolveLibraryPlayback(
     }
     case 'album': {
       const songs = item.album.songs.map((song) => toPlayerSong(song, item.album.artist));
+      return { songs, source, shuffleScope };
+    }
+    case 'downloaded-songs': {
+      const songs: PlayerSong[] = [];
+      for (const id of item.songIds) {
+        const song = ctx.songsById.get(id);
+        if (song) songs.push(toPlayerSong(song, fallbackArtist(song)));
+      }
       return { songs, source, shuffleScope };
     }
     case 'artist': {

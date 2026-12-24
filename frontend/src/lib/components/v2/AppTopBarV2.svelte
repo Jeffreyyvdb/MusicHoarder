@@ -1,5 +1,11 @@
 <script lang="ts">
   import { Link, Search } from '@lucide/svelte';
+  import {
+    loadAddFromUrlDialog,
+    loadCommandPalette,
+    prefetchOnIntent,
+    prefetchViews
+  } from '#lib/lazy-views.ts';
   import { page } from '$app/state';
   import * as Sidebar from '#lib/components/ui/sidebar/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
@@ -12,17 +18,14 @@
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { navGroupsFor, resolveNav } from '#lib/nav.ts';
   import { canRequestMusic } from '#lib/auth/capabilities.ts';
+  import { isApplePlatform } from '#lib/keyboard.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
 
   const isMobile = new IsMobile();
 
   // Cmd/Ctrl+K is the primary way into the palette; the button is the pointer's way in. The hint
   // names the modifier the keyboard actually has.
-  const shortcutHint = $derived(
-    typeof navigator !== 'undefined' && /mac|iphone|ipad|ipod/i.test(navigator.platform)
-      ? '⌘K'
-      : 'Ctrl K'
-  );
+  const shortcutHint = $derived(isApplePlatform() ? '⌘K' : 'Ctrl K');
 
   // The section tab strip lives here rather than in a row of its own, and only when the sidebar
   // isn't showing the same links (it is collapsed: `offcanvas` means gone, not an icon rail).
@@ -48,6 +51,7 @@
   function warmSearchStores() {
     songsStore.ensureLoaded();
     playlistsStore.revalidate();
+    prefetchViews(loadCommandPalette);
   }
 </script>
 
@@ -100,6 +104,7 @@
         size="sm"
         class="h-8 gap-1.5 rounded-full px-3"
         onclick={() => addLinkDialog.open()}
+        {...prefetchOnIntent(loadAddFromUrlDialog)}
         title="Add a track or playlist from a Spotify, Deezer, or YouTube link"
       >
         <Link class="size-4" />

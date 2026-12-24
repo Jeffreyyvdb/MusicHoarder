@@ -18,11 +18,8 @@
  *   their counts while they are on screen.
  */
 
-import {
-  fetchInboxDecisionCounts,
-  fetchInboxNameCounts,
-  type NormalizedEnrichmentStatus
-} from '#lib/api-client.ts';
+import { fetchInboxDecisionCounts, fetchInboxNameCounts } from '#lib/api/overview.ts';
+import type { NormalizedEnrichmentStatus } from '#lib/api/songs.ts';
 import { songsStore } from '#lib/stores/songs.svelte.ts';
 
 /** Queues whose count comes from a request of its own (Tag review's comes from the songs list). */
@@ -132,8 +129,8 @@ function load(kind: 'decisions' | 'names', force: boolean): Promise<void> {
 }
 
 /**
- * Fetch the Duplicate tracks and AI flagged figures the badge adds up. Anyone who sees the Inbox
- * calls this (admin and demo; a member has no Inbox). `force` skips the once-a-minute throttle.
+ * Fetch the Duplicate tracks and AI flagged figures the badge adds up. For whoever has those queues
+ * (admin and demo; a member has Tag review only). `force` skips the once-a-minute throttle.
  */
 export function refreshInboxQueueCounts(force = false): Promise<void> {
   return load('decisions', force);
@@ -180,12 +177,4 @@ export function inboxCounts(): InboxCounts {
 /** The tab bar's and the sidebar group's badge: {@link InboxCounts.total}. */
 export function inboxBadgeCount(): number | null {
   return inboxCounts().total;
-}
-
-/**
- * The Tag review queue's own size — needs-review only. A queue row (the sidebar's Tag review item,
- * the Inbox hub) says what its page lists.
- */
-export function tagReviewCount(): number | null {
-  return reviewCount();
 }

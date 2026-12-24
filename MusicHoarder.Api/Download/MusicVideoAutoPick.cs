@@ -9,10 +9,11 @@ namespace MusicHoarder.Api.Download;
 /// reads, taken from <see cref="MusicEnricherOptions"/> in one place. A verdict remembered under these stays
 /// valid exactly while they are equal, so a gate added here is in the remembered key without anyone listing it.
 /// </summary>
-public sealed record MusicVideoPickGates(int MinScore, int MaxClipMb)
+/// <param name="ProbeCandidates">How many leading candidates are measured: one of those left unmeasured is a failed probe.</param>
+public sealed record MusicVideoPickGates(int MinScore, int MaxClipMb, int ProbeCandidates)
 {
     public static MusicVideoPickGates From(MusicEnricherOptions options)
-        => new(options.MusicVideoAutoDownloadMinScore, options.MusicVideoAutoDownloadMaxClipMb);
+        => new(options.MusicVideoAutoDownloadMinScore, options.MusicVideoAutoDownloadMaxClipMb, options.MusicVideoProbeCandidates);
 }
 
 /// <summary>
@@ -42,7 +43,7 @@ public static class MusicVideoAutoPick
         if (songMs is not > 0)
             return null;
 
-        var artistKeys = MusicVideoDownloader.ArtistKeys(artist ?? string.Empty);
+        var artistKeys = MusicVideoCandidateRanker.ArtistKeys(artist ?? string.Empty);
         var songSeconds = songMs.Value / 1000.0;
         var maxBytes = gates.MaxClipMb * 1024L * 1024L;
 
@@ -51,7 +52,7 @@ public static class MusicVideoAutoPick
             && !c.SquareSource
             && c.Score >= gates.MinScore
             // Explicitly `is true`: a blank artist reads null here and can still score full marks.
-            && MusicVideoDownloader.NamesAnArtist(
+            && MusicVideoCandidateRanker.NamesAnArtist(
                 new MusicVideoDownloader.SearchCandidate(c.VideoId, c.Title, c.Channel, c.DurationSeconds),
                 artistKeys) is true
             && c.DurationSeconds is { } seconds
@@ -59,13 +60,11 @@ public static class MusicVideoAutoPick
             && c.EstimatedBytes is > 0 and var bytes && bytes <= maxBytes);
     }
 
-    /// <summary>What a search that returned candidates told us: a clip could be downloaded as it stands, or not.</summary>
+    /// <summary>What a stored list tells us, by the same rule as <see cref="Evaluate"/>.</summary>
     public static MusicVideoSearchOutcome OutcomeOf(
         IReadOnlyList<CachedVideoCandidate> candidates, string? artist, int? durationMs, int? durationSeconds,
         MusicVideoPickGates gates)
-        => Choose(candidates, artist, durationMs, durationSeconds, gates) is null
-            ? MusicVideoSearchOutcome.NoClip
-            : MusicVideoSearchOutcome.Clip;
+        => Evaluate(candidates, artist, durationMs, durationSeconds, gates).Verdict.Outcome;
 
     /// <summary>
     /// Evaluates a stored candidate list once, returning both the chosen clip (if any) and the
@@ -83,8 +82,12 @@ public static class MusicVideoAutoPick
             return (null, new MusicVideoVerdict(MusicVideoSearchOutcome.Empty, null, null));
 
         var pick = Choose(candidates, artist, durationMs, durationSeconds, gates);
+        var outcome = pick is not null ? MusicVideoSearchOutcome.Clip
+            : candidates.Take(gates.ProbeCandidates).Any(c => c.Motion == MusicVideoMotion.Unknown)
+                ? MusicVideoSearchOutcome.Unmeasured
+                : MusicVideoSearchOutcome.NoClip;
         var verdict = new MusicVideoVerdict(
-            pick is null ? MusicVideoSearchOutcome.NoClip : MusicVideoSearchOutcome.Clip,
+            outcome,
             candidates.Max(c => c.Score),
             pick?.EstimatedBytes);
         return (pick, verdict);

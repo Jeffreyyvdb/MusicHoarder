@@ -4,9 +4,10 @@
 // client into their initial JavaScript closure. All helpers here are also re-exported from
 // api-client.ts so existing callers keep working without changes.
 
+import { offlineStore } from '#lib/stores/offline.svelte.ts';
 import { formatOf } from '#lib/audio-formats.ts';
 import { API_PREFIX } from '#lib/library-requests.ts';
-import type { ApiSong } from '#lib/api-client.ts';
+import type { ApiSong } from '#lib/api/songs.ts';
 import type { PlayerSong } from '#lib/stores/player.svelte.ts';
 
 const UNKNOWN_ARTIST = 'Unknown Artist';
@@ -29,6 +30,8 @@ export function catalogFullUrl(deezerId: string): string {
  * clamps to its nearest size bucket. Omit `size` for the original (downloads / full-screen).
  */
 export function getSongCoverUrl(songId: number, size?: number, version?: string | null): string {
+  const local = offlineStore.cover(songId);
+  if (local) return local;
   const base = `${API_PREFIX}/songs/${songId}/cover`;
   const params = new URLSearchParams();
   if (size) params.set('size', String(Math.round(size)));
@@ -58,7 +61,7 @@ export function coverThumbUrl(url: string | null | undefined, size: number): str
 /** Cover version token per song id, from the last songs list — used when a row borrows another track's cover URL. */
 let coverVersionById: ReadonlyMap<number, string> = new Map();
 
-/** Store the latest song cover versions from `fetchSongs()`. */
+/** Store the latest song cover versions from `fetchSongsIfChanged()`. */
 export function setCoverVersions(versions: ReadonlyMap<number, string>): void {
   coverVersionById = versions;
 }
@@ -102,7 +105,11 @@ export function toPlayerSong(song: ApiSong, fallbackArtist: string): PlayerSong 
     streamUrl: getSongStreamUrl(song.id),
     coverUrl: coverUrlForSong(song),
     album: song.album ?? null,
-    format: formatOf(song.extension)
+    format: formatOf(song.extension),
+    ...(song.replayGainTrackGain != null ? { replayGainTrackGain: song.replayGainTrackGain } : {}),
+    ...(song.replayGainTrackPeak != null ? { replayGainTrackPeak: song.replayGainTrackPeak } : {}),
+    ...(song.replayGainAlbumGain != null ? { replayGainAlbumGain: song.replayGainAlbumGain } : {}),
+    ...(song.replayGainAlbumPeak != null ? { replayGainAlbumPeak: song.replayGainAlbumPeak } : {})
   };
 }
 

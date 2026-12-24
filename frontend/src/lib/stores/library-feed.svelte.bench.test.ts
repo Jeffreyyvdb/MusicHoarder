@@ -99,8 +99,8 @@ function makeLibrary(count: number): {
 
 const dataset = makeLibrary(SONG_COUNT);
 
-vi.mock('#lib/api-client.ts', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('#lib/api-client.ts')>()),
+vi.mock('#lib/api/songs.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('#lib/api/songs.ts')>()),
   currentGrantors: () => [],
   fetchAlbums: vi.fn(async () => dataset.albums),
   fetchAlbumsIfChanged: vi.fn(async () => ({
@@ -113,9 +113,15 @@ vi.mock('#lib/api-client.ts', async (importOriginal) => ({
     data: dataset.songs,
     etag: '"s1"'
   })),
-  fetchPlaylists: vi.fn(async () => ({ playlists: dataset.playlists, canExport: true })),
   likeSong: vi.fn(async (id: number) => ({ id, likedAtUtc: '2026-09-24T10:00:00Z' })),
-  unlikeSong: vi.fn(async (id: number) => ({ id, likedAtUtc: null })),
+  unlikeSong: vi.fn(async (id: number) => ({ id, likedAtUtc: null }))
+}));
+vi.mock('#lib/api/playlists.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('#lib/api/playlists.ts')>()),
+  fetchPlaylists: vi.fn(async () => ({ playlists: dataset.playlists, canExport: true }))
+}));
+vi.mock('#lib/api/overview.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('#lib/api/overview.ts')>()),
   openProgressStream: () => () => {}
 }));
 
@@ -130,7 +136,6 @@ describe('libraryFeedStore 10,000-song regression & benchmark', () => {
     vi.setSystemTime(new Date('2026-06-01T00:00:00Z'));
 
     const baseSpy = vi.spyOn(libraryFeedModule, 'buildLibraryFeedBase');
-    const fullBuildSpy = vi.spyOn(libraryFeedModule, 'buildLibraryFeed');
 
     const { songsStore } = await import('./songs.svelte.ts');
     const { playlistsStore } = await import('./playlists.svelte.ts');
@@ -151,7 +156,6 @@ describe('libraryFeedStore 10,000-song regression & benchmark', () => {
     const feed = libraryFeedStore.feedFor(true);
     const initialLikedCount = feed.likedCount;
     expect(initialLikedCount).toBe(1000);
-    expect(fullBuildSpy).not.toHaveBeenCalled();
 
     // Reset spy after initial load so we count only interaction-triggered rebuilds.
     baseSpy.mockClear();
@@ -224,7 +228,6 @@ describe('libraryFeedStore 10,000-song regression & benchmark', () => {
     const playBaseRebuilds = baseSpy.mock.calls.length;
 
     expect(playBaseRebuilds).toBe(0);
-    expect(fullBuildSpy).not.toHaveBeenCalled();
 
     console.log(
       `[10k libraryFeed] ${ITERATIONS} toggleLike: total=${likeElapsedMs.toFixed(2)}ms avg=${(likeElapsedMs / ITERATIONS).toFixed(2)}ms baseRebuilds=${likeBaseRebuilds} itemsRefChanges=${likeItemsRefChanges} | ${ITERATIONS} notePlayed: total=${playElapsedMs.toFixed(2)}ms avg=${(playElapsedMs / ITERATIONS).toFixed(2)}ms baseRebuilds=${playBaseRebuilds}`

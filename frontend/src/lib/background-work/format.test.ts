@@ -6,7 +6,6 @@ import {
   formatFraction,
   formatHourBucket,
   formatMoment,
-  formatMonthYear,
   formatSeconds,
   formatShare,
   formatValue
@@ -79,12 +78,6 @@ describe('moments in the viewer zone', () => {
   it('returns nothing for a value it cannot read', () => {
     expect(formatMoment('not a date')).toBe('');
     expect(formatEta('nope')).toBe('');
-  });
-
-  it('labels buckets and library positions', () => {
-    expect(formatDayBucket('2026-11-25T00:00:00Z', AMS)).toBe('25 Nov');
-    expect(formatHourBucket('2026-11-25T13:00:00Z', AMS)).toBe('Wed 14:00');
-    expect(formatMonthYear('2019-03-14T00:00:00Z', AMS)).toBe('Mar 2019');
   });
 
   it('names a daily bucket by its UTC day, west of UTC too', () => {

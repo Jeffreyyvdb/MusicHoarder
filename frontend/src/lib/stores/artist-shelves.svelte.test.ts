@@ -206,4 +206,25 @@ describe('artist shelves', () => {
       vi.useRealTimers();
     }
   });
+
+  it('matches localeCompare ordering across mixed-case and accented names on follow', async () => {
+    const existing = [
+      followed(1, 'Éclair'),
+      followed(2, 'Björk'),
+      followed(3, 'Café'),
+      followed(4, 'Alpha')
+    ];
+    const added = followed(5, 'cafe');
+
+    const expectedByLocaleCompare = [...existing, added].sort((a, b) =>
+      a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
+    );
+
+    const shelves = await loadShelves(existing, [suggestion(added.name, '5')]);
+    api.followArtist.mockResolvedValue(added);
+
+    await shelves.follow(suggestion(added.name, '5'));
+
+    expect(shelves.follows?.map((f) => f.id)).toEqual(expectedByLocaleCompare.map((f) => f.id));
+  });
 });

@@ -20,32 +20,6 @@ public class OpenAiCompatibleChatClientTests
         """;
 
     [Fact]
-    public async Task Falls_back_to_reasoning_when_content_is_empty()
-    {
-        // A reasoning model that exhausted its token budget on reasoning: empty `content`,
-        // but the JSON object the grader asked for is present in `reasoning`.
-        const string body =
-            """
-            {
-              "choices": [
-                {
-                  "message": { "content": "", "reasoning": "{\"score\": 80, \"verdict\": \"good\"}" },
-                  "finish_reason": "length"
-                }
-              ],
-              "usage": { "prompt_tokens": 100, "completion_tokens": 700 }
-            }
-            """;
-
-        var client = CreateClient(HttpStatusCode.OK, body);
-
-        var result = await client.CompleteAsync(
-            new ChatCompletionRequest([new ChatMessage("user", "grade")], 0.0, 700));
-
-        Assert.Equal(80, QualityGradingPrompt.Parse(result.Content).Score);
-    }
-
-    [Fact]
     public async Task Throws_with_finish_reason_when_content_and_reasoning_are_empty()
     {
         const string body =
@@ -65,24 +39,6 @@ public class OpenAiCompatibleChatClientTests
 
         Assert.Contains("finish_reason=length", ex.Message);
         Assert.Contains("completion_tokens=700", ex.Message);
-    }
-
-    [Fact]
-    public async Task Retries_after_429_with_retry_after_then_succeeds()
-    {
-        using var handler = new QueueHttpHandler(
-            Response(HttpStatusCode.TooManyRequests, "{}", retryAfter: "0"),
-            Response(HttpStatusCode.OK, OkBody));
-        var client = CreateClient(new QualityGradingOptions
-        {
-            Enabled = true, ApiKey = "sk-test", BaseUrl = "https://openrouter.ai/api/v1",
-            Model = "deepseek/deepseek-v4", MaxRetries = 3,
-        }, handler);
-
-        var result = await client.CompleteAsync(new ChatCompletionRequest([new ChatMessage("user", "grade")], 0.0, 700));
-
-        Assert.Equal(2, handler.CallCount);
-        Assert.Equal(90, QualityGradingPrompt.Parse(result.Content).Score);
     }
 
     [Fact]

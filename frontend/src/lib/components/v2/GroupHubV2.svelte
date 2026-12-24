@@ -1,12 +1,13 @@
 <script lang="ts">
   import { LinearProgress } from '#lib/components/ui/progress/index.ts';
-  import { HardDrive, Link } from '@lucide/svelte';
+  import { FileUp, HardDrive, Link } from '@lucide/svelte';
   import { page } from '$app/state';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import { navGroupsFor, type ManageHubSection, type NavGroupId, type NavItem } from '#lib/nav.ts';
   import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
+  import { importListDialog } from '#lib/stores/import-list-dialog.svelte.ts';
   import { appVersionStore } from '#lib/stores/app-version.svelte.ts';
   import { inboxCounts, refreshInboxNameCounts } from '#lib/stores/nav-badges.svelte.ts';
   import { pipelineOverlay, type StageKey } from '#lib/stores/pipeline-overlay.svelte.ts';
@@ -21,12 +22,12 @@
   //
   // The rows are built from $lib/nav, never a hand-kept list, so a page added to a group shows up
   // here the day it lands. What the rows add on top — counts, live status, storage — follows the
-  // chrome's gating: Demo keeps the full nav but none of the admin-only live data (it has no
-  // pipeline stream, no storage, no Add-from-link).
+  // chrome's gating: the admin-only live data (pipeline stream, storage) is the admin's alone, and
+  // only an account that may request music gets Add-from-link.
   type Props = { group: Exclude<NavGroupId, 'listen'> };
   const { group }: Props = $props();
 
-  // navGroupsFor, not NAV_GROUPS: the demo account's nav leaves out a few pages (DEMO_HIDDEN_ITEMS).
+  // navGroupsFor, not NAV_GROUPS: each account's nav has its own pages.
   const navGroup = $derived(navGroupsFor(page.data.user).find((g) => g.id === group));
   const admin = $derived(isAdmin(page.data.user));
   const canRequest = $derived(canRequestMusic(page.data.user));
@@ -85,7 +86,7 @@
         return null;
     }
   }
-  // Admin only: the name-merge endpoints are admin-gated (a demo's queues there read an error too).
+  // Admin only: the name-merge endpoints are admin-gated.
   $effect(() => {
     if (group === 'inbox' && admin) void refreshInboxNameCounts();
   });
@@ -178,9 +179,14 @@
           {/each}
         {:else if group === 'add'}
           {#if canRequest}
-            <GroupedList.Section footer="Paste a Spotify track, YouTube video, or playlist link.">
+            <GroupedList.Section
+              footer="Paste a Spotify track, YouTube video, or playlist link. Or import a list of songs you already have."
+            >
               <GroupedList.Row icon={Link} onclick={() => addLinkDialog.open()}>
                 <span class="text-body text-primary md:text-sm">Add from link…</span>
+              </GroupedList.Row>
+              <GroupedList.Row icon={FileUp} onclick={() => importListDialog.open()}>
+                <span class="text-body text-primary md:text-sm">Import a list…</span>
               </GroupedList.Row>
             </GroupedList.Section>
           {/if}
@@ -209,7 +215,7 @@
                   >
                     {#if storageSegments.length > 0}
                       <span
-                        class="bg-muted mt-1.5 mb-0.5 flex h-1 w-full overflow-hidden rounded-full"
+                        class="bg-muted border-control-border mt-1.5 mb-0.5 flex h-1.5 w-full overflow-hidden rounded-full border"
                         aria-hidden="true"
                       >
                         {#each storageSegments as segment (segment.key)}

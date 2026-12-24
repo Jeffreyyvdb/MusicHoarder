@@ -3,11 +3,13 @@
   import { Users } from '@lucide/svelte';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
-  import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
+  import LibraryArtistsSkeletonV2 from '#lib/components/v2/LibraryArtistsSkeletonV2.svelte';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { cn } from '#lib/utils.ts';
-  import { getArtistImageUrl, type ArtistPortrait, type GroupSummary } from '#lib/api-client.ts';
-  import { carryBuiltTiles, watchNearViewport } from '#lib/viewport-fill.ts';
+  import { getArtistImageUrl, type ArtistPortrait } from '#lib/api/artist-images.ts';
+  import type { GroupSummary } from '#lib/api/songs.ts';
+  import { watchNearViewport } from '#lib/viewport-fill.ts';
+  import { createViewportBuildState } from '#lib/viewport-fill.svelte.ts';
   import {
     ALL_LETTERS,
     ARTIST_INDEX_LETTERS as INDEX,
@@ -158,28 +160,23 @@
   let containerEl = $state<HTMLElement | null>(null);
   /** The list the watcher is built over: the letter-filtered one on desktop, all groups on a phone. */
   const watchList = $derived(compact ? groups : filtered);
-  let builtKeys = $state.raw<ReadonlySet<string>>(
-    carryBuiltTiles(
-      new Set(),
-      untrack(() => watchList),
-      untrack(() => FIRST_FILL)
-    )
+  const buildState = createViewportBuildState();
+  buildState.sync(
+    untrack(() => watchList),
+    untrack(() => FIRST_FILL)
   );
   $effect(() => {
     const container = containerEl;
     const list = watchList;
     const firstFill = FIRST_FILL;
     // Before the watcher check: a list that emptied has no container, and must still be forgotten.
-    untrack(() => (builtKeys = carryBuiltTiles(builtKeys, list, firstFill)));
+    untrack(() => buildState.sync(list, firstFill));
     if (!container) return;
     // A new watcher per list: a changed list can hold links that did not exist a moment ago.
     const watcher = watchNearViewport(container, {
       attribute: 'data-artist-key',
-      onnear: (keys) =>
-        untrack(() => {
-          const fresh = keys.filter((key) => !builtKeys.has(key));
-          if (fresh.length > 0) builtKeys = new Set([...builtKeys, ...fresh]);
-        })
+      isBuilt: (key) => buildState.peekBuilt(key),
+      onnear: (keys) => buildState.markBuilt(keys)
     });
     return () => watcher.destroy();
   });
@@ -199,17 +196,7 @@
 
 {#if compact}
   {#if isLoading && groups.length === 0}
-    <ul aria-hidden="true">
-      {#each Array(10) as _, i (i)}
-        <li class="flex min-h-14 items-center gap-3 px-4">
-          <Skeleton class="size-11 shrink-0 rounded-full" />
-          <div class="flex-1 space-y-1.5">
-            <Skeleton class="h-3.5 w-1/2" />
-            <Skeleton class="h-3 w-1/3" />
-          </div>
-        </li>
-      {/each}
-    </ul>
+    <LibraryArtistsSkeletonV2 compact ariaHidden />
   {:else if groups.length === 0}
     {@render emptyList()}
   {:else}
@@ -229,7 +216,7 @@
           </h2>
           <ul>
             {#each section.groups as group, gi (group.key)}
-              {@const built = builtKeys.has(group.key)}
+              {@const built = buildState.isBuilt(group.key)}
               <!-- Every row keeps its link and text; only the portrait is deferred until the row
                    is within reach (there is no per-row virtual window here, so rows off screen skip
                    layout and paint: with "Show featured artists" a large library lists thousands). -->
@@ -355,17 +342,7 @@
 
   {#if isLoading && groups.length === 0}
     <!-- Skeleton tiles in the real grid, not a spinner or a sentence. -->
-    <div class="grid grid-cols-4 gap-x-4 gap-y-6 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7">
-      {#each Array(14) as _, i (i)}
-        <div class="flex flex-col items-center gap-2 p-1">
-          <Skeleton class="aspect-square w-full rounded-full" />
-          <div class="w-full space-y-1.5 px-0.5">
-            <Skeleton class="mx-auto h-3 w-3/4" />
-            <Skeleton class="mx-auto h-3 w-1/2" />
-          </div>
-        </div>
-      {/each}
-    </div>
+    <LibraryArtistsSkeletonV2 compact={false} />
   {:else if groups.length === 0}
     {@render emptyList()}
   {:else if filtered.length === 0}
@@ -382,7 +359,7 @@
       bind:this={containerEl}
     >
       {#each filtered as group (group.key)}
-        {@const built = builtKeys.has(group.key)}
+        {@const built = buildState.isBuilt(group.key)}
         <a
           href={hrefFor(group)}
           data-artist-key={group.key}
@@ -402,7 +379,7 @@
               class="aspect-square h-auto! w-full! rounded-full! shadow-[0_2px_10px_rgba(0,0,0,0.12)] hover:shadow-[0_8px_24px_rgba(0,0,0,0.18)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.5)] dark:hover:shadow-[0_10px_28px_rgba(0,0,0,0.6)]"
             />
           {:else}
-            <!-- Not built yet (see `builtKeys`): the link is already a working tile of the right
+            <!-- Not built yet (see `buildState`): the link is already a working tile of the right
                  size, with the name kept for find-in-page. -->
             <div class="bg-muted aspect-square w-full rounded-full" aria-hidden="true"></div>
           {/if}

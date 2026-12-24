@@ -1,15 +1,16 @@
+import type { LibraryPlaylist } from '#lib/api/playlists.ts';
 import {
   discreteArtistsForSong,
   isLocalFile,
   isSpotifyLiked,
   mapEnrichmentStatus,
+  songAddedTime,
   type AlbumSummary,
   type ApiSong,
-  type GroupSummary,
-  type LibraryPlaylist
-} from '#lib/api-client.ts';
+  type GroupSummary
+} from '#lib/api/songs.ts';
 import { albumHref } from '#lib/library/last-played.ts';
-import { playlistSubtitle, sourceLabel } from '#lib/playlists.ts';
+import { playlistSubtitle, sourceLabel, isSynced } from '#lib/playlists.ts';
 import {
   filterBySearch,
   indexForSearch,
@@ -25,7 +26,7 @@ import {
  * desktop sidebar. Pure TypeScript with no store imports so it stays trivially unit-testable.
  */
 
-export type LibraryFilter = 'playlists' | 'albums' | 'artists' | 'local' | 'synced';
+export type LibraryFilter = 'playlists' | 'albums' | 'artists' | 'downloaded' | 'local' | 'synced';
 export type LibrarySort = 'recents' | 'added' | 'alphabetical';
 export type LibraryViewMode = 'list' | 'grid';
 
@@ -33,6 +34,7 @@ export const LIBRARY_FILTER_LABELS: Record<LibraryFilter, string> = {
   playlists: 'Playlists',
   albums: 'Albums',
   artists: 'Artists',
+  downloaded: 'Downloaded',
   local: 'Local',
   synced: 'Synced'
 };
@@ -114,6 +116,20 @@ export type LibraryCollectionItem =
       searchTerms: string[];
     }
   | {
+      kind: 'downloaded-songs';
+      id: 'virtual:downloaded-songs';
+      title: 'Downloaded Songs' | 'Offline Songs';
+      subtitle: string;
+      href: '/tracks?f=downloaded' | '/tracks?f=downloaded&offline=1';
+      trackCount: number;
+      songIds: readonly number[];
+      isSynced: false;
+      hasLocal: boolean;
+      lastPlayedAtMs: number;
+      addedAtMs: number;
+      searchTerms: string[];
+    }
+  | {
       kind: 'artist';
       id: string;
       title: string;
@@ -148,13 +164,6 @@ export type BuildLibraryFeedBaseInput = {
   playlists: readonly LibraryPlaylist[];
   /** Lookup for resolving playlist song ids. */
   songsById: ReadonlyMap<number, ApiSong>;
-};
-
-export type BuildLibraryFeedInput = BuildLibraryFeedBaseInput & {
-  /** Play-stats reader (live overlay over fetched songs). */
-  playStatsOf: PlayStatsLookup;
-  /** Like-timestamp reader (live overlay over fetched songs). */
-  likedAtOf?: (song: ApiSong) => string | null | undefined;
 };
 
 export type LibraryFeedBase = {
@@ -406,17 +415,17 @@ export function buildLibraryFeedBase(input: BuildLibraryFeedBaseInput): LibraryF
       parseUtcMs(playlist.createdAtUtc),
       parseUtcMs(playlist.source?.lastSyncedAtUtc)
     );
-    const isSynced = Boolean(playlist.source);
+    const synced = isSynced(playlist);
     const provider = playlist.source ? sourceLabel(playlist.source.type) : 'You';
 
     return {
       kind: 'playlist',
       id: playlistId,
       title: playlist.name,
-      subtitle: isSynced ? 'Playlist · Synced' : 'Playlist · You',
+      subtitle: synced ? 'Playlist · Synced' : 'Playlist · You',
       href: `/playlists/${playlist.id}`,
       playlist,
-      isSynced,
+      isSynced: synced,
       hasLocal,
       lastPlayedAtMs,
       addedAtMs,
@@ -424,7 +433,7 @@ export function buildLibraryFeedBase(input: BuildLibraryFeedBaseInput): LibraryF
         playlist.name,
         'Playlist',
         provider,
-        isSynced ? 'Synced' : 'You',
+        synced ? 'Synced' : 'You',
         playlistSubtitle(playlist)
       ]
     };
@@ -546,65 +555,42 @@ export function applyLibraryFeedPlayStats(
 }
 
 /**
- * Builds the complete, un-filtered Library feed (pinned items + interleaved collections) with
- * recency and added timestamps computed consistently across playlists, albums, and artists.
+ * Builds the synthetic "Downloaded Songs" virtual collection for individually downloaded tracks
+ * (the `PICKED` collection in `downloadsStore`).
  */
-export function buildLibraryFeed(input: BuildLibraryFeedInput): LibraryFeed {
-  const {
-    isAdmin,
-    trackListSongs,
-    albums,
-    artists,
-    playlists,
-    songsById,
-    playStatsOf,
-    likedAtOf = (song: ApiSong) => song.likedAtUtc
-  } = input;
-
-  const base = buildLibraryFeedBase({
-    isAdmin,
-    trackListSongs,
-    albums,
-    artists,
-    playlists,
-    songsById
-  });
-
-  let likedCount = 0;
-  const playOverrides = new Map<
-    number,
-    { playCount?: number | null; lastPlayedAtUtc?: string | null }
-  >();
-
-  function collectPlayOverride(song: ApiSong) {
-    if (playOverrides.has(song.id)) return;
-    const stats = playStatsOf(song);
-    if (stats.lastPlayedAtUtc !== baseLastPlayedAtUtc(song)) {
-      playOverrides.set(song.id, stats);
-    }
+export function buildDownloadedSongsItem(
+  songIds: readonly number[],
+  songsById: ReadonlyMap<number, ApiSong>,
+  playStatsOf?: PlayStatsLookup
+): Extract<LibraryCollectionItem, { kind: 'downloaded-songs' }> {
+  let lastPlayedAtMs = 0;
+  let addedAtMs = 0;
+  let hasLocal = false;
+  for (const id of songIds) {
+    const song = songsById.get(id);
+    if (!song) continue;
+    const played = parseUtcMs(
+      playStatsOf ? playStatsOf(song).lastPlayedAtUtc : baseLastPlayedAtUtc(song)
+    );
+    if (played > lastPlayedAtMs) lastPlayedAtMs = played;
+    const added = songAddedTime(song);
+    if (added > addedAtMs) addedAtMs = added;
+    if (isLocalFile(song)) hasLocal = true;
   }
-
-  for (const song of trackListSongs) {
-    if (likedAtOf(song)) likedCount += 1;
-    if (isAdmin && isSpotifyLiked(song)) collectPlayOverride(song);
-  }
-  for (const album of albums) {
-    for (const song of album.songs) collectPlayOverride(song);
-  }
-  for (const playlist of playlists) {
-    for (const songId of playlist.songIds) {
-      const song = songsById.get(songId);
-      if (song) collectPlayOverride(song);
-    }
-  }
-
+  const count = songIds.length;
   return {
-    pinned: buildLibraryPinned(base, likedCount),
-    items: applyLibraryFeedPlayStats(base, playOverrides),
-    localTrackCount: base.localTrackCount,
-    localNeedsReviewCount: base.localNeedsReviewCount,
-    likedCount,
-    hasSynced: base.hasSynced
+    kind: 'downloaded-songs',
+    id: 'virtual:downloaded-songs',
+    title: 'Downloaded Songs',
+    subtitle: `${count.toLocaleString()} individual ${count === 1 ? 'song' : 'songs'}`,
+    href: '/tracks?f=downloaded',
+    trackCount: count,
+    songIds,
+    isSynced: false,
+    hasLocal,
+    lastPlayedAtMs,
+    addedAtMs,
+    searchTerms: ['Downloaded Songs', 'Downloaded', 'Offline', 'Songs']
   };
 }
 
@@ -614,8 +600,10 @@ export function buildLibraryFeed(input: BuildLibraryFeedInput): LibraryFeed {
 export function availableLibraryFilters(opts: {
   isAdmin: boolean;
   hasSynced: boolean;
+  hasDownloaded?: boolean;
 }): LibraryFilter[] {
   const pills: LibraryFilter[] = ['playlists', 'albums', 'artists'];
+  if (opts.hasDownloaded) pills.push('downloaded');
   if (opts.isAdmin) pills.push('local');
   if (opts.hasSynced) pills.push('synced');
   return pills;
@@ -629,15 +617,29 @@ export function toggleLibraryFilter(
   return current === clicked ? null : clicked;
 }
 
-function pinnedMatchesFilter(item: LibraryPinnedItem, filter: LibraryFilter | null): boolean {
+function pinnedMatchesFilter(
+  item: LibraryPinnedItem,
+  filter: LibraryFilter | null,
+  downloadedCollectionIds?: ReadonlySet<string>
+): boolean {
   if (filter === null) return true;
   if (filter === 'playlists') return item.kind === 'pinned-liked';
   if (filter === 'local') return item.kind === 'pinned-local';
+  if (filter === 'downloaded') {
+    return item.kind === 'pinned-liked' && Boolean(downloadedCollectionIds?.has('favourites'));
+  }
   return false;
 }
 
-function itemMatchesFilter(item: LibraryCollectionItem, filter: LibraryFilter | null): boolean {
-  if (filter === null) return true;
+function itemMatchesFilter(
+  item: LibraryCollectionItem,
+  filter: LibraryFilter | null,
+  downloadedCollectionIds?: ReadonlySet<string>
+): boolean {
+  if (item.kind === 'downloaded-songs' && item.title === 'Offline Songs') {
+    return filter === null || filter === 'playlists' || filter === 'downloaded';
+  }
+  if (filter === null) return item.kind !== 'downloaded-songs';
   switch (filter) {
     case 'playlists':
       return item.kind === 'playlist' || item.kind === 'spotify-liked';
@@ -645,6 +647,12 @@ function itemMatchesFilter(item: LibraryCollectionItem, filter: LibraryFilter | 
       return item.kind === 'album';
     case 'artists':
       return item.kind === 'artist';
+    case 'downloaded':
+      if (item.kind === 'downloaded-songs') return true;
+      if (item.kind === 'album' || item.kind === 'playlist') {
+        return Boolean(downloadedCollectionIds?.has(item.id));
+      }
+      return false;
     case 'local':
       return item.hasLocal;
     case 'synced':
@@ -695,36 +703,12 @@ export function compareLibraryItems(
 export type QueryLibraryPinnedOptions = {
   filter: LibraryFilter | null;
   query: string;
+  downloadedCollectionIds?: ReadonlySet<string>;
 };
 
 export type QueryLibraryFeedOptions = QueryLibraryPinnedOptions & {
   sort: LibrarySort;
 };
-
-function queryLibraryPinnedWithTerms(
-  pinned: readonly LibraryPinnedItem[],
-  filter: LibraryFilter | null,
-  terms: readonly string[]
-): LibraryPinnedItem[] {
-  const filteredPinned = pinned.filter((item) => pinnedMatchesFilter(item, filter));
-  return terms.length === 0
-    ? filteredPinned
-    : filterBySearch(indexForSearch(filteredPinned, pinnedSearchFields, pinnedSearchCache), terms);
-}
-
-function queryLibraryItemsWithTerms(
-  items: readonly LibraryCollectionItem[],
-  filter: LibraryFilter | null,
-  sort: LibrarySort,
-  terms: readonly string[]
-): LibraryCollectionItem[] {
-  const filteredItems = items.filter((item) => itemMatchesFilter(item, filter));
-  const matchedItems =
-    terms.length === 0
-      ? filteredItems
-      : filterBySearch(indexForSearch(filteredItems, itemSearchFields, itemSearchCache), terms);
-  return [...matchedItems].sort((a, b) => compareLibraryItems(a, b, sort));
-}
 
 /**
  * Applies the active filter pill and multi-term search query to pinned rows without touching or
@@ -734,7 +718,13 @@ export function queryLibraryPinned(
   pinned: readonly LibraryPinnedItem[],
   options: QueryLibraryPinnedOptions
 ): LibraryPinnedItem[] {
-  return queryLibraryPinnedWithTerms(pinned, options.filter, searchTerms(options.query));
+  const terms = searchTerms(options.query);
+  const filteredPinned = pinned.filter((item) =>
+    pinnedMatchesFilter(item, options.filter, options.downloadedCollectionIds)
+  );
+  return terms.length === 0
+    ? filteredPinned
+    : filterBySearch(indexForSearch(filteredPinned, pinnedSearchFields, pinnedSearchCache), terms);
 }
 
 /**
@@ -744,31 +734,15 @@ export function queryLibraryItems(
   items: readonly LibraryCollectionItem[],
   options: QueryLibraryFeedOptions
 ): LibraryCollectionItem[] {
-  return queryLibraryItemsWithTerms(
-    items,
-    options.filter,
-    options.sort,
-    searchTerms(options.query)
-  );
-}
-
-/**
- * Applies the active filter pill, sort order, and multi-term search query to a {@link LibraryFeed}.
- * Pinned items stay pinned above the interleaved collection when they match both filter and search.
- */
-export function queryLibraryFeed(
-  feed: LibraryFeed,
-  options: QueryLibraryFeedOptions
-): { pinned: LibraryPinnedItem[]; items: LibraryCollectionItem[]; totalCount: number } {
   const terms = searchTerms(options.query);
-  const pinned = queryLibraryPinnedWithTerms(feed.pinned, options.filter, terms);
-  const items = queryLibraryItemsWithTerms(feed.items, options.filter, options.sort, terms);
-
-  return {
-    pinned,
-    items,
-    totalCount: pinned.length + items.length
-  };
+  const filteredItems = items.filter((item) =>
+    itemMatchesFilter(item, options.filter, options.downloadedCollectionIds)
+  );
+  const matchedItems =
+    terms.length === 0
+      ? filteredItems
+      : filterBySearch(indexForSearch(filteredItems, itemSearchFields, itemSearchCache), terms);
+  return [...matchedItems].sort((a, b) => compareLibraryItems(a, b, options.sort));
 }
 
 // ── Persisted UI preferences (safe against SSR, private-mode, quota errors) ──

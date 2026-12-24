@@ -15,6 +15,12 @@ public interface IEmbeddedPictureReader
     /// or <c>null</c> when the file has no embedded art or cannot be read.
     /// </summary>
     EmbeddedPicture? ReadFront(string filePath);
+
+    /// <summary>
+    /// True only when the file was read and carries no picture. <see cref="ReadFront"/> answers
+    /// <c>null</c> for a file it could not read as well, and that proves nothing.
+    /// </summary>
+    bool HasNoPicture(string filePath) => false;
 }
 
 public class TagLibEmbeddedPictureReader(ILogger<TagLibEmbeddedPictureReader> logger) : IEmbeddedPictureReader
@@ -43,6 +49,20 @@ public class TagLibEmbeddedPictureReader(ILogger<TagLibEmbeddedPictureReader> lo
         {
             logger.LogDebug("Could not read embedded picture from {File}: {Message}", filePath, ex.Message);
             return null;
+        }
+    }
+
+    public bool HasNoPicture(string filePath)
+    {
+        try
+        {
+            using var tagFile = TagLib.File.Create(filePath);
+            return tagFile.Tag.Pictures is null or { Length: 0 };
+        }
+        catch (Exception ex)
+        {
+            logger.LogDebug("Could not read embedded picture from {File}: {Message}", filePath, ex.Message);
+            return false;
         }
     }
 }

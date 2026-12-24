@@ -96,23 +96,42 @@ public static partial class MusicVideoEndpoints
     /// </para>
     /// </param>
     // Internal (not private) so SharedLibraryEndpoints can serve the identical, path-free shape
-    // for grant-scoped songs — same reuse contract as StreamVideoFile below.
-    internal static VideoInfoDto ToDto(SongMusicVideo v, bool includeDiagnostics = false) => new(
-        v.Status.ToString(),
-        v.SyncOffsetMs,
-        v.SyncSource.ToString(),
-        v.SyncConfidence,
-        v.DurationSeconds,
-        v.YouTubeVideoId,
-        v.FetchedAtUtc,
-        includeDiagnostics ? v.LastError : null,
-        // A Ready row whose mp4 vanished (volume moved, manual cleanup) would otherwise report
-        // healthy while the stream endpoint 404s — the UI needs to offer a refetch, not a black
-        // backdrop.
-        FileMissing: v.Status == MusicVideoStatus.Ready
-            && (v.FilePath is null || !File.Exists(v.FilePath)),
-        Letterbox: v.LetterboxFraction,
-        Pillarbox: v.PillarboxFraction);
+    // for grant-scoped songs — same reuse contract as StreamVideoFileAsync below.
+    internal static async Task<VideoInfoDto> ToDtoAsync(
+        SongMusicVideo v,
+        CancellationToken ct,
+        bool includeDiagnostics = false)
+    {
+        var fileMissing = false;
+        if (v.Status == MusicVideoStatus.Ready)
+        {
+            if (string.IsNullOrEmpty(v.FilePath))
+            {
+                fileMissing = true;
+            }
+            else
+            {
+                var filePath = v.FilePath;
+                fileMissing = !await SongsEndpoints.RunMediaIoAsync(() => File.Exists(filePath), ct);
+            }
+        }
+
+        return new VideoInfoDto(
+            v.Status.ToString(),
+            v.SyncOffsetMs,
+            v.SyncSource.ToString(),
+            v.SyncConfidence,
+            v.DurationSeconds,
+            v.YouTubeVideoId,
+            v.FetchedAtUtc,
+            includeDiagnostics ? v.LastError : null,
+            // A Ready row whose mp4 vanished (volume moved, manual cleanup) would otherwise report
+            // healthy while the stream endpoint 404s — the UI needs to offer a refetch, not a black
+            // backdrop.
+            FileMissing: fileMissing,
+            Letterbox: v.LetterboxFraction,
+            Pillarbox: v.PillarboxFraction);
+    }
 
     /// <summary>
     /// The video row for a song the caller may read — their own, or one shared with them.
@@ -128,12 +147,12 @@ public static partial class MusicVideoEndpoints
     private static async Task<(SongMusicVideo? Video, bool ShowsHostDetails)> ResolveVideoAsync(
         int id, MusicHoarderDbContext db, ILibraryScopeResolver scopeResolver, CancellationToken ct)
     {
-        var found = await scopeResolver.ResolveSongAsync(db, id, ct);
-        if (found is null) return (null, false);
+        var slice = await scopeResolver.ResolveSongSliceAsync(db, id, ct);
+        if (slice is null) return (null, false);
 
         var video = await db.SongMusicVideos.IgnoreQueryFilters().AsNoTracking()
-            .FirstOrDefaultAsync(v => v.SongId == found.Value.Song.Id, ct);
-        return (video, found.Value.Slice.ShowsHostDetails);
+            .FirstOrDefaultAsync(v => v.SongId == id && v.PurgedAtUtc == null, ct);
+        return (video, slice.ShowsHostDetails);
     }
 
     internal static async Task<IResult> GetVideoInfo(
@@ -142,32 +161,32 @@ public static partial class MusicVideoEndpoints
         var (video, showsHostDetails) = await ResolveVideoAsync(id, db, scopeResolver, ct);
         return video is null
             ? Results.NotFound(new { message = "No music video for this song." })
-            : Results.Ok(ToDto(video, includeDiagnostics: showsHostDetails));
+            : Results.Ok(await ToDtoAsync(video, ct, includeDiagnostics: showsHostDetails));
     }
 
     internal static async Task<IResult> StreamVideo(
         int id, MusicHoarderDbContext db, ILibraryScopeResolver scopeResolver, CancellationToken ct)
     {
         var (video, _) = await ResolveVideoAsync(id, db, scopeResolver, ct);
-        return StreamVideoFile(video);
+        return await StreamVideoFileAsync(video, ct);
     }
 
     /// <summary>
     /// Range-enabled mp4 stream for an already-authorized video row (shared with the anonymous
     /// share surface); 404 unless the video is Ready with an existing file.
     /// </summary>
-    internal static IResult StreamVideoFile(SongMusicVideo? video)
+    internal static async Task<IResult> StreamVideoFileAsync(SongMusicVideo? video, CancellationToken ct)
     {
-        if (video is not { Status: MusicVideoStatus.Ready, FilePath: not null } || !File.Exists(video.FilePath))
+        if (video is not { Status: MusicVideoStatus.Ready, FilePath: { Length: > 0 } filePath })
             return Results.NotFound(new { message = "No music video file for this song." });
 
-        var stream = new FileStream(
-            video.FilePath,
-            FileMode.Open,
-            FileAccess.Read,
-            FileShare.Read,
-            bufferSize: 65536,
-            useAsync: true);
+        var stream = await SongsEndpoints.RunMediaIoAsync(
+            () => SongsEndpoints.TryOpenMediaReadStream(filePath, ct),
+            ct,
+            onCanceled: static s => s?.Dispose());
+
+        if (stream is null)
+            return Results.NotFound(new { message = "No music video file for this song." });
 
         return Results.Stream(stream, contentType: "video/mp4", enableRangeProcessing: true);
     }
@@ -212,7 +231,7 @@ public static partial class MusicVideoEndpoints
         // Offer the currently attached video alongside the alternatives — seeing that what you have
         // is the static one is the whole point of the picker.
         var current = await db.SongMusicVideos.AsNoTracking()
-            .Where(v => v.SongId == id)
+            .Where(v => v.SongId == id && v.PurgedAtUtc == null)
             .Select(v => v.YouTubeVideoId)
             .FirstOrDefaultAsync(ct);
 
@@ -378,7 +397,8 @@ public static partial class MusicVideoEndpoints
         // IgnoreQueryFilters is NOT used here: the audit is an owner tool over the caller's own
         // library, so the ambient tenant filter is exactly the scope wanted.
         var videos = await db.SongMusicVideos.AsNoTracking()
-            .Where(v => v.Status == MusicVideoStatus.Ready && v.FilePath != null && v.Song.DeletedAtUtc == null)
+            .Where(v => v.Status == MusicVideoStatus.Ready && v.FilePath != null && v.PurgedAtUtc == null
+                && v.Song.DeletedAtUtc == null)
             .OrderBy(v => v.SongId)
             .Select(v => new
             {
@@ -462,7 +482,7 @@ public static partial class MusicVideoEndpoints
         }
 
         var video = await MusicVideoFetchQueue.RequestAsync(db, channel, id, pinnedVideoId, ct);
-        return Results.Accepted(value: ToDto(video, includeDiagnostics: true));
+        return Results.Accepted(value: await ToDtoAsync(video, ct, includeDiagnostics: true));
     }
 
     public record SetOffsetRequest(int? OffsetMs, bool? ResetToAuto);
@@ -471,7 +491,7 @@ public static partial class MusicVideoEndpoints
         int id, SetOffsetRequest request, MusicHoarderDbContext db, MusicVideoChannel channel, CancellationToken ct)
     {
         var video = await db.SongMusicVideos
-            .FirstOrDefaultAsync(v => v.SongId == id && v.Song.DeletedAtUtc == null, ct);
+            .FirstOrDefaultAsync(v => v.SongId == id && v.Song.DeletedAtUtc == null && v.PurgedAtUtc == null, ct);
         if (video is null)
             return Results.NotFound(new { message = "No music video for this song." });
 
@@ -485,7 +505,7 @@ public static partial class MusicVideoEndpoints
             video.SyncConfidence = null;
             await db.SaveChangesAsync(ct);
             channel.Enqueue(new MusicVideoWorkItem(id, MusicVideoWorkKind.Align));
-            return Results.Ok(ToDto(video, includeDiagnostics: true));
+            return Results.Ok(await ToDtoAsync(video, ct, includeDiagnostics: true));
         }
 
         if (request.OffsetMs is not { } offsetMs)
@@ -496,13 +516,13 @@ public static partial class MusicVideoEndpoints
         video.SyncSource = MusicVideoSyncSource.Manual;
         video.SyncConfidence = null;
         await db.SaveChangesAsync(ct);
-        return Results.Ok(ToDto(video, includeDiagnostics: true));
+        return Results.Ok(await ToDtoAsync(video, ct, includeDiagnostics: true));
     }
 
     internal static async Task<IResult> DeleteVideo(int id, MusicHoarderDbContext db, CancellationToken ct)
     {
         var video = await db.SongMusicVideos
-            .FirstOrDefaultAsync(v => v.SongId == id, ct);
+            .FirstOrDefaultAsync(v => v.SongId == id && v.PurgedAtUtc == null, ct);
         if (video is null)
             return Results.NotFound(new { message = "No music video for this song." });
 

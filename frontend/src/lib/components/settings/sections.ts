@@ -1,7 +1,8 @@
 import type { ReadonlyURL } from '$app/state';
 import type { InstanceSettingGroup } from '#lib/api-client.ts';
-import { isAdmin, isDemo } from '#lib/auth/capabilities.ts';
+import { isAdmin } from '#lib/auth/capabilities.ts';
 import type { SessionUser } from '#lib/auth/session-types.ts';
+import { offersMusicSources } from '#lib/native/ios-limits.ts';
 import { GROUPS as INSTANCE_GROUPS } from '#lib/components/settings/instance-settings.ts';
 
 /**
@@ -15,10 +16,14 @@ import { GROUPS as INSTANCE_GROUPS } from '#lib/components/settings/instance-set
 export type SectionId =
   | 'sources'
   | 'account'
+  | 'playback'
+  | 'preferences'
+  | 'downloads'
   | 'providers'
   | 'output'
   | 'instance'
   | 'people'
+  | 'whats-new'
   | 'updates'
   | 'diagnostics';
 
@@ -30,10 +35,14 @@ export type Section = { id: SectionId; label: string };
 export const SECTIONS: readonly Section[] = [
   { id: 'sources', label: 'Sources' },
   { id: 'account', label: 'Account' },
+  { id: 'playback', label: 'Playback' },
+  { id: 'preferences', label: 'Preferences' },
+  { id: 'downloads', label: 'Downloads' },
   { id: 'providers', label: 'Providers' },
   { id: 'output', label: 'Library output' },
   { id: 'instance', label: 'Keys and integrations' },
   { id: 'people', label: 'People' },
+  { id: 'whats-new', label: 'What’s new' },
   { id: 'updates', label: 'Updates' },
   { id: 'diagnostics', label: 'Diagnostics' }
 ];
@@ -45,20 +54,32 @@ const RETIRED: ReadonlyMap<string, SectionId> = new Map([['rules', 'providers']]
 
 type Audience = Pick<SessionUser, 'role' | 'isAdmin'> | null | undefined;
 
-/** Instance-wide administration: the demo account, which any stranger can open, never sees it. */
-const ADMIN_ONLY: ReadonlySet<SectionId> = new Set(['people', 'instance', 'diagnostics']);
+/** What a member has: their own account, preferences, release notes, and what is stored on their device. */
+const MEMBER_SECTIONS: ReadonlySet<SectionId> = new Set([
+  'account',
+  'playback',
+  'preferences',
+  'downloads',
+  'whats-new'
+]);
+
+/** Where music comes from and how it is fetched: not in the iOS app (`#lib/native/ios-limits`). */
+const MUSIC_SOURCE_SECTIONS: ReadonlySet<SectionId> = new Set(['sources', 'providers']);
 
 /**
- * An admin sees every section. The demo sees all but People and Keys and integrations (inviting
- * and sharing are administration, and the keys are the instance's credentials; its view of the
- * rest is read-only). A member gets Settings for their own
- * account only — sign-out, passkeys — since every other section is instance
- * configuration.
+ * An admin sees every section. Everyone else, the demo included, gets Settings for their own
+ * account, playback, personal preferences (scrobbling, keyboard shortcuts, notifications),
+ * and public release notes, since every other section is instance configuration. `keepsDownloads`
+ * is whether this device can keep music on it: only then is there anything to set under Downloads.
  */
-export function visibleSections(user: Audience): Section[] {
-  if (isAdmin(user)) return [...SECTIONS];
-  if (isDemo(user)) return SECTIONS.filter((s) => !ADMIN_ONLY.has(s.id));
-  return SECTIONS.filter((s) => s.id === 'account');
+export function visibleSections(user: Audience, keepsDownloads = false): Section[] {
+  const sections = SECTIONS.filter(
+    (s) =>
+      (keepsDownloads || s.id !== 'downloads') &&
+      (offersMusicSources() || !MUSIC_SOURCE_SECTIONS.has(s.id))
+  );
+  if (isAdmin(user)) return sections;
+  return sections.filter((s) => MEMBER_SECTIONS.has(s.id));
 }
 
 /**
@@ -73,7 +94,7 @@ export function requestedSection(url: ReadonlyURL): string | null {
 }
 
 export type SettingsView = {
-  /** The section to show; null shows the root list (stacked admin/demo only). */
+  /** The section to show; null shows the root list (a stacked admin only). */
   section: SectionId | null;
   /**
    * The person a People URL drills into (`?tab=people&person=<id>`): a detail page pushed over
@@ -102,9 +123,10 @@ export type SettingsView = {
 export function resolveSettingsView(
   url: ReadonlyURL,
   user: Audience,
-  stacked: boolean
+  stacked: boolean,
+  keepsDownloads = false
 ): SettingsView {
-  const visible = visibleSections(user);
+  const visible = visibleSections(user, keepsDownloads);
   const asked = requestedSection(url);
   const retired = asked !== null ? RETIRED.get(asked) : undefined;
   const requested = retired ?? asked;

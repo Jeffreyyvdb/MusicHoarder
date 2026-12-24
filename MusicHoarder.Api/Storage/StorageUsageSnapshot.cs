@@ -9,11 +9,11 @@ namespace MusicHoarder.Api.Storage;
 public sealed record StorageUsageSnapshot(
     DateTime ComputedAtUtc,
     long DurationMs,
-    /// <summary>Every byte under a managed root — the number the sidebar shows.</summary>
+    /// <summary>Every byte under a managed root, over all volumes together.</summary>
     long ManagedBytes,
-    /// <summary>Summed size of the distinct volumes the roots live on; 0 when none could be probed.</summary>
-    long CapacityBytes,
-    long FreeBytes,
+    /// <summary>
+    /// The distinct volumes the roots live on. Never summed: free space on one is no use to another.
+    /// </summary>
     IReadOnlyList<StorageVolume> Volumes,
     IReadOnlyList<StorageRoot> Roots,
     /// <summary>One entry per <see cref="CategoryKeys"/> key, zeros included, in display order.</summary>
@@ -32,6 +32,7 @@ public sealed record StorageVolume(string SamplePath, long TotalBytes, long Free
 /// <summary>
 /// One configured directory. <paramref name="Walked"/> is true when its files were counted, either by
 /// its own walk or by the walk of a root it sits inside. <paramref name="Skipped"/> says why not.
+/// <paramref name="Volume"/> is the <see cref="StorageVolume.SamplePath"/> of the volume it is on, null when unknown.
 /// </summary>
 public sealed record StorageRoot(
     string Key,
@@ -43,7 +44,8 @@ public sealed record StorageRoot(
     int Files,
     long UntrackedAudioBytes,
     int UntrackedAudioFiles,
-    long DurationMs);
+    long DurationMs,
+    string? Volume);
 
 /// <summary>On-disk copies of rows flagged <c>IsDuplicate</c>; tracks counts rows, bytes counts every copy.</summary>
 public sealed record StorageDuplicates(long Bytes, int Tracks);

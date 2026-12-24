@@ -44,4 +44,11 @@ public sealed class ConsoleMagicLinkSender : IMagicLinkSender
             inviter.Id, sanitizedUrl);
         return Task.FromResult(LinkDelivery.Console);
     }
+
+    public Task<LinkDelivery> SendAccountDeletedAsync(Guid userId, string email, CancellationToken ct = default)
+    {
+        _logger.LogInformation(
+            "[ACCOUNT DELETED] user {UserId}: no email service is set up, so tell them yourself", userId);
+        return Task.FromResult(LinkDelivery.Console);
+    }
 }

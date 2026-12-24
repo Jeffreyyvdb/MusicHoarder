@@ -1,7 +1,12 @@
+using System.Text;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Endpoints;
+using MusicHoarder.Api.Jobs;
+using MusicHoarder.Api.Library;
+using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Playlists;
 using MusicHoarder.Api.Spotify;
@@ -540,6 +545,188 @@ public class PlaylistsEndpointsTests
 
         Assert.Equal([upperA.Id, lowerA.Id, b.Id, c.Id], response.Playlists.Select(p => p.Id));
         Assert.True(response.CanExport);
+    }
+
+    // --- M3U playlist import ---------------------------------------------------------------------
+
+    [Fact]
+    public async Task Preview_import_returns_matches_and_unmatched_without_writing_to_database()
+    {
+        var options = NewOptions();
+        await SeedSongs(options,
+            Song(1, "M83", "Hurry Up", "Midnight City"),
+            Song(2, "Kavinsky", "OutRun", "Nightcall"));
+
+        var m3u =
+            "#EXTM3U\n" +
+            "#EXTINF:243,M83 - Midnight City\n" +
+            "/old/library/Midnight City.mp3\n" +
+            "#EXTINF:258,Kavinsky - Nightcall\n" +
+            "/old/library/renamed.mp3\n" +
+            "#EXTINF:210,Unknown - Missing Song\n" +
+            "/old/library/missing.mp3\n";
+
+        await using var db = Context(options, Admin);
+        var req = MultipartRequest("Late Night Drive.m3u8", Encoding.UTF8.GetBytes(m3u));
+
+        var preview = Value<PlaylistImportPreviewResponse>(await PlaylistsEndpoints.PreviewImport(
+            req, new M3uPlaylistParser(), Importer(db, Admin), Accessor(Admin), Hosted, default));
+
+        Assert.Equal("Late Night Drive", preview.SuggestedName);
+        Assert.Equal("Late Night Drive.m3u8", preview.FileName);
+        Assert.Equal(3, preview.TotalEntries);
+        Assert.Equal([1, 2], preview.Matched.Select(m => m.SongId).ToArray());
+        Assert.Equal(M3uMatchReasons.FileName, preview.Matched[0].MatchReason);
+        Assert.Equal(M3uMatchReasons.Metadata, preview.Matched[1].MatchReason);
+        Assert.Equal("Unknown - Missing Song", Assert.Single(preview.Unmatched).DisplayText);
+        Assert.Empty(await db.Playlists.ToListAsync());
+    }
+
+    [Theory]
+    [InlineData("playlist.txt", "#EXTM3U\ntrack.mp3\n")]
+    [InlineData("empty.m3u8", "")]
+    [InlineData("no-tracks.m3u", "#EXTM3U\n# only comments\n")]
+    public async Task Preview_import_rejects_invalid_extension_or_empty_playlist_with_400(string fileName, string content)
+    {
+        var options = NewOptions();
+        await using var db = Context(options, Admin);
+        var req = MultipartRequest(fileName, Encoding.UTF8.GetBytes(content));
+
+        var result = await PlaylistsEndpoints.PreviewImport(
+            req, new M3uPlaylistParser(), Importer(db, Admin), Accessor(Admin), Hosted, default);
+
+        Assert.Equal(StatusCodes.Status400BadRequest, StatusOf(result));
+    }
+
+    [Fact]
+    public async Task Preview_import_rejects_binary_payload_and_oversized_file_with_400()
+    {
+        var options = NewOptions();
+        await using var db = Context(options, Admin);
+
+        var binaryReq = MultipartRequest("bad.m3u8", [0x89, 0x50, 0x4E, 0x47, 0x00, 0x01]);
+        var binaryResult = await PlaylistsEndpoints.PreviewImport(
+            binaryReq, new M3uPlaylistParser(), Importer(db, Admin), Accessor(Admin), Hosted, default);
+        Assert.Equal(StatusCodes.Status400BadRequest, StatusOf(binaryResult));
+
+        var oversized = new byte[M3uPlaylistParser.MaxFileSizeBytes + 1];
+        Array.Fill(oversized, (byte)'a');
+        var oversizedReq = MultipartRequest("huge.m3u8", oversized);
+        var oversizedResult = await PlaylistsEndpoints.PreviewImport(
+            oversizedReq, new M3uPlaylistParser(), Importer(db, Admin), Accessor(Admin), Hosted, default);
+        Assert.Equal(StatusCodes.Status400BadRequest, StatusOf(oversizedResult));
+    }
+
+    [Fact]
+    public async Task Import_playlist_creates_ordered_deduplicated_native_playlist_and_queues_export_for_owner()
+    {
+        var options = NewOptions();
+        await SeedSongs(options,
+            Song(1, "M83", "Hurry Up", "Midnight City"),
+            Song(2, "Kavinsky", "OutRun", "Nightcall"),
+            Song(3, "HOME", "Odyssey", "Resonance"));
+
+        await using var db = Context(options, Admin);
+        var exportQueue = new LibraryPlaylistExportQueue();
+
+        var result = await ImportM3u(db, Admin, "Late Night Drive", exportQueue,
+            "HOME - Resonance", "M83 - Midnight City", "HOME - Resonance", "Kavinsky - Nightcall", "Nobody - Nothing");
+
+        var imported = Value<PlaylistImportResponse>(result);
+        var dto = Value<PlaylistDto>(await PlaylistsEndpoints.GetPlaylist(Assert.Single(imported.PlaylistIds), db, Scope(Admin), default));
+        Assert.Equal("Late Night Drive", dto.Name);
+        Assert.Null(dto.Source);
+        Assert.Equal([3, 1, 2], dto.SongIds);
+        Assert.Equal([3, 1, 2], dto.AddedSongIds);
+        Assert.True(dto.ExportToLibrary);
+
+        // Owner import must signal the export queue immediately.
+        var waitTask = exportQueue.WaitAsync(TimeSpan.FromMilliseconds(50), default);
+        await waitTask;
+        Assert.True(waitTask.IsCompletedSuccessfully);
+    }
+
+    [Fact]
+    public async Task Member_import_scopes_songs_to_grants_and_does_not_queue_owner_export()
+    {
+        var options = NewOptions();
+        await SeedSongs(options,
+            Song(1, "Shared Artist", "Shared Album", "Allowed Track"),
+            Song(2, "Private Artist", "Private Album", "Hidden Track"));
+        await using (var grantDb = new MusicHoarderDbContext(options))
+        {
+            grantDb.LibraryShareGrants.Add(new LibraryShareGrant
+            {
+                OwnerUserId = TestUsers.OwnerId,
+                GranteeUserId = TestUsers.FriendId,
+                Scope = ShareGrantScope.Artist,
+                ArtistKey = Api.Matching.TitleNormalizer.NormalizeArtistKey("Shared Artist"),
+                CreatedAtUtc = DateTime.UtcNow,
+            });
+            await grantDb.SaveChangesAsync();
+        }
+
+        await using var db = Context(options, Member);
+        var exportQueue = new LibraryPlaylistExportQueue();
+
+        var result = await ImportM3u(db, Member, "Member Mix", exportQueue,
+            "Shared Artist - Allowed Track", "Private Artist - Hidden Track");
+
+        var imported = Value<PlaylistImportResponse>(result);
+        var dto = Value<PlaylistDto>(await PlaylistsEndpoints.GetPlaylist(Assert.Single(imported.PlaylistIds), db, Scope(Member), default));
+        Assert.Equal([1], dto.SongIds);
+
+        // Verify the export queue was NOT signaled for a member import.
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
+        var signaled = true;
+        try
+        {
+            await exportQueue.WaitAsync(timeout: null, cts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            signaled = false;
+        }
+        Assert.False(signaled);
+    }
+
+    private static Task<IResult> ImportM3u(
+        MusicHoarderDbContext db, CurrentUser user, string name, LibraryPlaylistExportQueue exportQueue, params string[] labels)
+    {
+        var m3u = "#EXTM3U\n" + string.Concat(labels.Select((l, i) => $"#EXTINF:200,{l}\n/old/{i}.mp3\n"));
+        var request = MultipartRequest("list.m3u8", Encoding.UTF8.GetBytes(m3u), ("name", name));
+        return PlaylistsEndpoints.ImportPlaylist(
+            request, new M3uPlaylistParser(), Importer(db, user), Accessor(user), Owner, Hosted, new JobManager(), exportQueue, default);
+    }
+
+    private static ListImporter Importer(MusicHoarderDbContext db, CurrentUser user) =>
+        new(db, Accessor(user), Scope(user), new M3uTrackMatcher(), Hosted);
+
+    private static readonly IOptions<MusicEnricherOptions> Hosted =
+        Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions { StorageMode = StorageMode.Hosted });
+
+    private static HttpRequest MultipartRequest(string fileName, byte[] content, params (string Name, string Value)[] fields)
+    {
+        const string boundary = "----MusicHoarderTestBoundary";
+        var ms = new MemoryStream();
+        var header = Encoding.UTF8.GetBytes(
+            $"--{boundary}\r\n" +
+            $"Content-Disposition: form-data; name=\"file\"; filename=\"{fileName}\"\r\n" +
+            "Content-Type: audio/x-mpegurl\r\n\r\n");
+        var footer = Encoding.UTF8.GetBytes($"\r\n--{boundary}--\r\n");
+        foreach (var (name, value) in fields)
+            ms.Write(Encoding.UTF8.GetBytes($"--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n"));
+        ms.Write(header);
+        ms.Write(content);
+        ms.Write(footer);
+        ms.Position = 0;
+
+        var http = new DefaultHttpContext();
+        http.Request.Method = HttpMethods.Post;
+        http.Request.ContentType = $"multipart/form-data; boundary={boundary}";
+        http.Request.ContentLength = ms.Length;
+        http.Request.Body = ms;
+        return http.Request;
     }
 
     // --- helpers -----------------------------------------------------------------------------------

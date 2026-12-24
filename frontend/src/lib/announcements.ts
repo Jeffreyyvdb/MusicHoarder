@@ -1,5 +1,7 @@
 import type { ApiOverviewActivity, ChatMessage } from '#lib/api-client.ts';
+import { resolveHistoryEmptyState, type HistoryRangeKey } from '#lib/history.ts';
 import { activityLabel, activitySubline } from '#lib/pipeline/recent-activity.ts';
+import type { RepeatMode } from '#lib/stores/player.svelte.ts';
 
 /**
  * Concise, button-free announcement copy helpers shared across global banners,
@@ -22,6 +24,16 @@ export function qualityGradingErrorAnnouncement(
 
 export function versionUpdateAnnouncement(version: string): string {
   return `MusicHoarder ${version} is available.`;
+}
+
+export function offlineDownloadsAnnouncement(): string {
+  return 'You’re offline. Play your downloaded music without a connection.';
+}
+
+export function repeatModeAnnouncement(mode: RepeatMode): string {
+  if (mode === 'one') return 'Repeat one';
+  if (mode === 'all') return 'Repeat all';
+  return 'Repeat off';
 }
 
 function summarizeChatMessage(message: ChatMessage): string {
@@ -83,11 +95,6 @@ export function pipelineActivityMilestoneAnnouncement(
   return `${activities.length} pipeline updates, latest: ${label} ${detail}`;
 }
 
-export function discoverSearchAnnouncement(query: string, count: number): string {
-  if (count === 0) return `No playlists match "${query}".`;
-  return `${count} ${count === 1 ? 'playlist' : 'playlists'} matching "${query}".`;
-}
-
 export function wishlistFilterAnnouncement(
   filterLabel: string,
   isAll: boolean,
@@ -110,6 +117,19 @@ export function wishlistLoadMoreAnnouncement(added: number, shown: number, total
 
 export function trackSortAnnouncement(columnLabel: string, direction: 'asc' | 'desc'): string {
   return `Sorted by ${columnLabel}, ${direction === 'asc' ? 'ascending' : 'descending'}`;
+}
+
+export function playlistCustomOrderAnnouncement(): string {
+  return 'Sorted by Custom order';
+}
+
+export function playlistImportPreviewAnnouncement(matched: number, total: number): string {
+  if (matched <= 0) {
+    return 'No tracks matched your library';
+  }
+  const safeTotal = Math.max(matched, total);
+  const noun = safeTotal === 1 ? 'track' : 'tracks';
+  return `${matched.toLocaleString()} of ${safeTotal.toLocaleString()} ${noun} matched your library`;
 }
 
 export function videoVolumeAnnouncement(level: number): string {
@@ -165,15 +185,16 @@ export function historySummaryAnnouncement(opts: {
   problemCount: number;
   problemsOnly: boolean;
   anythingInWindow: boolean;
+  hasSelectedCategories?: boolean;
+  range?: HistoryRangeKey;
 }): string {
   if (opts.count === 0) {
-    if (opts.problemsOnly && !opts.anythingInWindow) {
-      return 'Nothing went wrong in this range.';
-    }
-    if (opts.anythingInWindow) {
-      return 'Nothing in the categories you picked.';
-    }
-    return 'Nothing happened in this range.';
+    return resolveHistoryEmptyState({
+      problemsOnly: opts.problemsOnly,
+      hasSelectedCategories: opts.hasSelectedCategories ?? opts.anythingInWindow,
+      anythingInWindow: opts.anythingInWindow,
+      range: opts.range ?? '7'
+    }).announcement;
   }
   const eventLabel = `${opts.totalEvents.toLocaleString()} ${opts.totalEvents === 1 ? 'event' : 'events'}`;
   if (opts.problemCount > 0 && !opts.problemsOnly) {
@@ -181,4 +202,70 @@ export function historySummaryAnnouncement(opts: {
     return `${eventLabel}, ${opts.problemCount.toLocaleString()} ${verb} a look.`;
   }
   return `${eventLabel}.`;
+}
+
+export function albumProviderMatchAnnouncement(
+  status: 'linked' | 'localOnly' | 'pending' | 'error'
+): string {
+  switch (status) {
+    case 'linked':
+      return 'Album linked to providers.';
+    case 'localOnly':
+      return 'No provider match found. Album is local only.';
+    case 'error':
+      return 'Could not check provider matches.';
+    case 'pending':
+      return 'Still checking provider matches.';
+  }
+}
+
+export function albumGradeAnnouncement(grade: {
+  graded?: boolean;
+  verdict?: string | null;
+  score?: number | null;
+}): string {
+  if (grade.graded && grade.verdict) {
+    return grade.score != null
+      ? `Graded ${grade.verdict}, score ${grade.score}.`
+      : `Graded ${grade.verdict}.`;
+  }
+  return 'Grading complete.';
+}
+
+export type SearchStatusAnnouncementOptions = {
+  query: string;
+  shown: number;
+  total: number;
+  singular: string;
+  plural: string;
+};
+
+/**
+ * Format a polite search/filter status message for screen readers:
+ * - Cleared query (`query.trim() === ''`): announces restored total (or `''` when total <= 0).
+ * - Zero matches: `No <plural> match "<query>".`
+ * - Non-zero matches: `<shown> <singular|plural> matching "<query>".`
+ */
+export function searchStatusAnnouncement({
+  query,
+  shown,
+  total,
+  singular,
+  plural
+}: SearchStatusAnnouncementOptions): string {
+  const trimmed = query.trim();
+  if (!trimmed) {
+    if (total <= 0) return '';
+    return `Showing all ${total.toLocaleString()} ${total === 1 ? singular : plural}.`;
+  }
+  if (shown === 0) return `No ${plural} match "${trimmed}".`;
+  return `${shown.toLocaleString()} ${shown === 1 ? singular : plural} matching "${trimmed}".`;
+}
+
+export function peoplePickerStatusAnnouncement(
+  query: string,
+  shown: number,
+  total: number
+): string {
+  return searchStatusAnnouncement({ query, shown, total, singular: 'person', plural: 'people' });
 }

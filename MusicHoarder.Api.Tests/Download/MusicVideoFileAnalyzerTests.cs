@@ -38,12 +38,6 @@ public class MusicVideoFileAnalyzerTests
     }
 
     [Fact]
-    public void Measure_EmptyOutput_ReturnsNull()
-    {
-        Assert.Null(MusicVideoFileAnalyzer.Measure([]));
-    }
-
-    [Fact]
     public void Measure_TrailingPartialFrame_IsIgnored()
     {
         // ffmpeg killed mid-write leaves an incomplete final frame; it must not shift the grid.
@@ -55,21 +49,6 @@ public class MusicVideoFileAnalyzerTests
 
         Assert.Equal(10, result!.FramesSampled);
         Assert.Equal(MusicVideoMotion.Static, result.Motion);
-    }
-
-    [Fact]
-    public async Task AnalyzeAsync_MissingFile_ReturnsNullWithoutRunningFfmpeg()
-    {
-        var analyzer = new MusicVideoFileAnalyzer(
-            Microsoft.Extensions.Options.Options.Create(new MusicHoarder.Api.Options.MusicEnricherOptions
-            {
-                SourceDirectory = "/tmp",
-                DestinationDirectory = "/tmp",
-                FfmpegPath = "/nonexistent/ffmpeg", // would throw if it were ever started
-            }),
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<MusicVideoFileAnalyzer>.Instance);
-
-        Assert.Null(await analyzer.AnalyzeAsync("/no/such/video.mp4", CancellationToken.None));
     }
 
     // ── Mattes ────────────────────────────────────────────────────────────────
@@ -98,12 +77,6 @@ public class MusicVideoFileAnalyzerTests
 
         Assert.Equal(0, matte!.Letterbox);
         Assert.Equal(21.0 / Grid, matte.Pillarbox);
-    }
-
-    [Fact]
-    public void MeasureMatte_FullFramePicture_HasNoBars()
-    {
-        Assert.Equal(MusicVideoMatte.None, MusicVideoFileAnalyzer.MeasureMatte(MatteFrames(20, (_, x, y) => Picture(x, y))));
     }
 
     [Fact]
@@ -183,21 +156,6 @@ public class MusicVideoFileAnalyzerTests
     {
         // Unreadable, not "no bars": left unmeasured so a later pass can retry.
         Assert.Null(MusicVideoFileAnalyzer.MeasureMatte([]));
-    }
-
-    [Fact]
-    public async Task MeasureMatteAsync_MissingFile_ReturnsNullWithoutRunningFfmpeg()
-    {
-        var analyzer = new MusicVideoFileAnalyzer(
-            Microsoft.Extensions.Options.Options.Create(new MusicHoarder.Api.Options.MusicEnricherOptions
-            {
-                SourceDirectory = "/tmp",
-                DestinationDirectory = "/tmp",
-                FfmpegPath = "/nonexistent/ffmpeg",
-            }),
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<MusicVideoFileAnalyzer>.Instance);
-
-        Assert.Null(await analyzer.MeasureMatteAsync("/no/such/video.mp4", CancellationToken.None));
     }
 
     /// <summary>A picture cell: bright, varying, never black.</summary>

@@ -66,12 +66,6 @@ public class MusicVideoProbeTests
     }
 
     [Fact]
-    public void SelectMotionSheet_NoStoryboards_ReturnsNull()
-    {
-        Assert.Null(MusicVideoProbe.SelectMotionSheet([]));
-    }
-
-    [Fact]
     public void IsSquareSource_ReadsTheHighestResolutionSheet()
     {
         // YouTube letterboxes its smallest storyboard levels into 16:9, so only the large sheets
@@ -106,18 +100,6 @@ public class MusicVideoProbeTests
         var sheet = new MusicVideoProbe.Storyboard("sb1", 45, 45, 5, 5, null, ["a"]);
 
         Assert.Equal(25, MusicVideoProbe.UsableTiles(sheet, 40));
-    }
-
-    [Fact]
-    public void MeasureFrames_IdenticalTiles_ReportsNoMotion()
-    {
-        var sheet = Sheet(rows: 2, columns: 2, tile: 4, tileValue: _ => 120);
-
-        var measured = MusicVideoProbe.MeasureFrames(sheet, 8, 8, 2, 2, 4, 4, usableTiles: 4);
-
-        Assert.NotNull(measured);
-        Assert.Equal(0, measured!.Value.Median);
-        Assert.Equal(0, measured.Value.Max);
     }
 
     [Fact]

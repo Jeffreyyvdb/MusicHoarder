@@ -14,6 +14,7 @@ services:
         source: "musichoarder-volume"
         read_only: false
     restart: "always"
+    cgroup_parent: "previews.slice"
   api:
     image: "${API_IMAGE}"
     pull_policy: "always"
@@ -43,7 +44,7 @@ services:
       Resend__FromAddress: "${RESEND_FROM_ADDRESS}"
       QualityGrading__ApiKey: "${QUALITY_GRADING_API_KEY}"
       QualityGrading__BaseUrl: "${QUALITY_GRADING_BASE_URL:-https://openrouter.ai/api/v1}"
-      QualityGrading__Model: "${QUALITY_GRADING_MODEL:-deepseek/deepseek-v4-flash}"
+      QualityGrading__Model: "${QUALITY_GRADING_MODEL:-qwen/qwen4-35b-a3b}"
       Apns__TeamId: "${APNS_TEAM_ID:-}"
       Apns__KeyId: "${APNS_KEY_ID:-}"
       Apns__BundleId: "${APNS_BUNDLE_ID:-com.musichoarder.app}"
@@ -52,7 +53,8 @@ services:
       LyricsTranscription__BaseUrl: "${LYRICS_TRANSCRIPTION_BASE_URL:-https://api.groq.com/openai/v1}"
       LyricsTranscription__Model: "${LYRICS_TRANSCRIPTION_MODEL:-whisper-large-v3}"
       LyricsTranscription__LlmModel: "${LYRICS_TRANSCRIPTION_LLM_MODEL:-google/gemini-2.5-flash-lite}"
-      LyricsTranslation__Model: "${LYRICS_TRANSLATION_MODEL:-google/gemini-2.5-flash}"
+      LyricsTranscription__GeminiApiKey: "${LYRICS_GEMINI_API_KEY}"
+      LyricsTranslation__Model: "${LYRICS_TRANSLATION_MODEL:-google/gemini-3.8-flash}"
       Slskd__BaseUrl: "${SLSKD_URL:-}"
       Slskd__ApiKey: "${SLSKD_API_KEY:-}"
       Slskd__DownloadsDirectory: "${SLSKD_DOWNLOADS_DIR:-}"
@@ -82,6 +84,7 @@ services:
       MusicEnricher__EnableBuildNeedsReview: "${ENABLE_BUILD_NEEDS_REVIEW:-false}"
       MusicEnricher__AutoScanIntervalMinutes: "${AUTO_SCAN_INTERVAL_MINUTES:-15}"
       MusicEnricher__ScanSettleSeconds: "${SCAN_SETTLE_SECONDS:-60}"
+      MusicEnricher__StreamDecodeCacheMaxMegabytes: "${STREAM_CACHE_MAX_MB:-8192}"
       OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT-}"
       OTEL_EXPORTER_OTLP_PROTOCOL: "${OTEL_EXPORTER_OTLP_PROTOCOL:-grpc}"
       OTEL_EXPORTER_OTLP_HEADERS: "${OTEL_EXPORTER_OTLP_HEADERS:-}"
@@ -120,6 +123,7 @@ services:
       timeout: "5s"
       retries: 6
       start_period: "40s"
+    cgroup_parent: "previews.slice"
   frontend:
     image: "${FRONTEND_IMAGE}"
     pull_policy: "always"
@@ -132,6 +136,7 @@ services:
       MUSICHOARDER_API_URL: "http://api:${API_PORT}"
       SPOTIFY_OAUTH_STATE_SIGNING_KEY: "${SPOTIFY_OAUTH_STATE_KEY}"
       SPOTIFY_RETURN_ORIGIN_ALLOWLIST: "${SPOTIFY_RETURN_ORIGIN_ALLOWLIST}"
+      PUBLIC_ANALYTICS_ENABLED: "${PUBLIC_ANALYTICS_ENABLED}"
       PUBLIC_UMAMI_SRC: "${PUBLIC_UMAMI_SRC}"
       PUBLIC_UMAMI_WEBSITE_ID: "${PUBLIC_UMAMI_WEBSITE_ID}"
       PUBLIC_UMAMI_RECORDER_SRC: "${PUBLIC_UMAMI_RECORDER_SRC}"
@@ -155,6 +160,7 @@ services:
       timeout: "5s"
       retries: 6
       start_period: "20s"
+    cgroup_parent: "previews.slice"
 volumes:
   musichoarder-volume:
     driver: "local"

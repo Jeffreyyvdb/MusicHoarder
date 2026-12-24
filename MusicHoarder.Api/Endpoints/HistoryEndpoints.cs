@@ -38,7 +38,7 @@ public static class HistoryEndpoints
     public static IEndpointRouteBuilder MapHistoryEndpoints(this IEndpointRouteBuilder app)
     {
         // Every source reads through the per-user query filter (catalog rows only where narrowed to the
-        // caller's own write events), so the demo account sees only its own library's history.
+        // caller's own write events).
         app.MapGet("/api/history", (
                 IDbContextFactory<MusicHoarderDbContext> dbFactory,
                 IEnumerable<IActivitySource> sources,
@@ -52,7 +52,7 @@ public static class HistoryEndpoints
                 int? take,
                 CancellationToken ct) =>
                 GetHistory(dbFactory, sources, from, to, artist, album, category, problems, cursor, take, ct))
-            .WithName("GetHistory").RequireAdmin().AllowDemoRead();
+            .WithName("GetHistory").RequireAdmin();
         return app;
     }
 
@@ -156,15 +156,6 @@ public static class HistoryEndpoints
 
         return Results.Ok(ActivityFeedPage.Build(perSource, artist, album, problems, wanted, cursorAt, cursorId, pageSize));
     }
-
-    /// <summary>
-    /// Forwards to <see cref="LibraryWriteRollUp.LoadWriteEventsAsync"/> for the Postgres index tests
-    /// only, which still call it here. Production code calls <see cref="LibraryWriteRollUp"/> directly;
-    /// delete this once those tests do too.
-    /// </summary>
-    internal static Task<(List<LibraryWriteEvent> Events, Dictionary<int, string?> Titles)> LoadWriteEventsAsync(
-        MusicHoarderDbContext db, ActivityWindow window, CancellationToken ct)
-        => LibraryWriteRollUp.LoadWriteEventsAsync(db, window, ct);
 }
 
 public record HistoryRawChange(

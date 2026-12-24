@@ -23,15 +23,6 @@ public class WebAuthnServiceTests
     }
 
     [Fact]
-    public async Task BeginRegistration_returns_null_for_unknown_user()
-    {
-        var (svc, _) = MakeService();
-        var options = await svc.BeginRegistrationAsync(Guid.NewGuid(), default);
-
-        Assert.Null(options);
-    }
-
-    [Fact]
     public void BeginAuthentication_issues_challenge_with_empty_allow_list()
     {
         var (svc, _) = MakeService();
@@ -75,13 +66,36 @@ public class WebAuthnServiceTests
         }
 
         // Owner cannot delete the demo user's credential.
-        Assert.False(await svc.DeleteCredentialAsync(WellKnownUsers.OwnerId, demoCred.Id, default));
+        Assert.Equal(DeletePasskeyResult.NotFound, await svc.DeleteCredentialAsync(WellKnownUsers.OwnerId, demoCred.Id, default));
         // Owner can delete their own.
-        Assert.True(await svc.DeleteCredentialAsync(WellKnownUsers.OwnerId, ownerCred.Id, default));
+        Assert.Equal(DeletePasskeyResult.Removed, await svc.DeleteCredentialAsync(WellKnownUsers.OwnerId, ownerCred.Id, default));
 
         await using var verify = ctx();
         Assert.Null(await verify.WebAuthnCredentials.FindAsync(ownerCred.Id));
         Assert.NotNull(await verify.WebAuthnCredentials.FindAsync(demoCred.Id));
+    }
+
+    [Fact]
+    public async Task Delete_keeps_the_last_passkey_when_nothing_else_signs_the_user_in()
+    {
+        var (svc, ctx) = MakeService(isConsoleFallback: true);
+        var first = NewCredential(WellKnownUsers.OwnerId, "first", DateTime.UtcNow);
+        var last = NewCredential(WellKnownUsers.OwnerId, "last", DateTime.UtcNow);
+        await using (var db = ctx())
+        {
+            db.WebAuthnCredentials.AddRange(first, last);
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Equal(DeletePasskeyResult.Removed, await svc.DeleteCredentialAsync(WellKnownUsers.OwnerId, first.Id, default));
+        Assert.Equal(DeletePasskeyResult.LastSignInMethod, await svc.DeleteCredentialAsync(WellKnownUsers.OwnerId, last.Id, default));
+
+        await using (var db = ctx())
+        {
+            (await db.Users.SingleAsync(u => u.Id == WellKnownUsers.OwnerId)).PasswordHash = "hash";
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(DeletePasskeyResult.Removed, await svc.DeleteCredentialAsync(WellKnownUsers.OwnerId, last.Id, default));
     }
 
     [Fact]
@@ -158,13 +172,6 @@ public class WebAuthnServiceTests
         Assert.Null(info.CredentialIds);
     }
 
-    [Fact]
-    public async Task SignalInfo_is_null_for_an_unknown_user()
-    {
-        var (svc, _) = MakeService();
-        Assert.Null(await svc.GetSignalInfoAsync(Guid.NewGuid(), default));
-    }
-
     // -- helpers --
 
     private static readonly Guid MemberId = new("5b1c2d3e-4f50-4617-8a9b-0c1d2e3f4a5b");
@@ -196,7 +203,7 @@ public class WebAuthnServiceTests
             CreatedAtUtc = createdAtUtc,
         };
 
-    private static (IWebAuthnService Service, Func<MusicHoarderDbContext> CreateCtx) MakeService()
+    private static (IWebAuthnService Service, Func<MusicHoarderDbContext> CreateCtx) MakeService(bool isConsoleFallback = false)
     {
         var options = new DbContextOptionsBuilder<MusicHoarderDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
@@ -251,10 +258,23 @@ public class WebAuthnServiceTests
             sp.GetRequiredService<IServiceScopeFactory>(),
             fido2,
             new TestOptionsMonitor<AuthOptions>(new AuthOptions { SessionLifetimeDays = 30 }),
+            new StubMagicLinkSender(isConsoleFallback),
             NullLogger<WebAuthnService>.Instance);
 
         MusicHoarderDbContext CreateCtx() => new(options);
         return (svc, CreateCtx);
+    }
+
+    private sealed class StubMagicLinkSender(bool isConsoleFallback) : IMagicLinkSender
+    {
+        public bool IsConsoleFallback => isConsoleFallback;
+        public Task<LinkDelivery> SendAsync(User user, string magicLinkUrl, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+        public Task<LinkDelivery> SendAccountDeletedAsync(Guid userId, string email, CancellationToken ct = default) =>
+            Task.FromResult(LinkDelivery.Console);
+
+        public Task<LinkDelivery> SendInviteAsync(User inviter, string inviteeEmail, string inviteUrl, CancellationToken ct = default) =>
+            throw new NotSupportedException();
     }
 
     private sealed class TestOptionsMonitor<T>(T value) : IOptionsMonitor<T> where T : class

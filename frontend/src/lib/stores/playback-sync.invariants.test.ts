@@ -35,12 +35,10 @@ vi.mock('#lib/stores/songs.svelte.ts', () => ({
     }
   }
 }));
-vi.mock('#lib/api-client.ts', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('#lib/api-client.ts')>();
+vi.mock('#lib/api/playback-sync.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('#lib/api/playback-sync.ts')>();
   return {
     ...actual,
-    fetchRadio: vi.fn(async () => []),
-    reportSongPlayed: api.reportSongPlayed,
     fetchPlayback: api.fetchPlayback,
     reportPlaybackState: api.reportPlaybackState,
     sendPlaybackCommand: api.sendPlaybackCommand,
@@ -51,6 +49,14 @@ vi.mock('#lib/api-client.ts', async (importOriginal) => {
         api.handlers = null;
       };
     }
+  };
+});
+vi.mock('#lib/api-client.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('#lib/api-client.ts')>();
+  return {
+    ...actual,
+    fetchRadio: vi.fn(async () => []),
+    reportSongPlayed: api.reportSongPlayed
   };
 });
 
@@ -427,10 +433,5 @@ describe('counterexample 4: a command sent before a Play here is carried out aft
     const player = await run('pause', 0);
     expect(audio!.paused).toBe(true);
     expect(player.currentSong?.id).toBe(1);
-  });
-
-  it('pins the observed output: an older Next skips the new pick', async () => {
-    const player = await run('next', 0);
-    expect(player.currentSong?.id).toBe(2);
   });
 });

@@ -16,9 +16,9 @@
       name="pipeline"
       width={2200}
       height={1376}
-      alt="The Pipeline dashboard: 20,192 source files, 18,530 in the library, 3,784 awaiting a decision and an average AI quality of 82.4, above the stage-by-stage conveyor and the queue of what needs you"
+      alt="The Pipeline dashboard: 21,938 source files, 19,924 in the library, 5,135 awaiting a decision and an average AI quality of 88.3, above the stage-by-stage conveyor and the queue of what needs you"
     />
-    <figcaption class="text-muted-foreground text-subheadline mt-4 text-center leading-[20px]">
+    <figcaption class="text-muted-foreground text-subheadline mt-4 text-center">
       The Pipeline shows the whole flow live: Scan, Fingerprint, Match, Decide, AI grade, Dedupe,
       Library.
     </figcaption>
@@ -34,7 +34,7 @@
       width={2200}
       height={1376}
       sizes="(min-width: 1024px) 680px, 100vw"
-      alt="An album page on the desktop: Mac Miller's Circles, linked to Spotify and Deezer with 10 of 12 tracks present, the missing opener listed with Get this track and Find this track"
+      alt="An album page on the desktop: Exodus by Bob Marley & The Wailers, linked to MusicBrainz and Deezer with 8 of 10 tracks present, the missing tracks listed with Get this track and Find this track"
     />
     <div class="text-center lg:text-left">
       <h3

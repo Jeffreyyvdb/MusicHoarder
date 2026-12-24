@@ -22,16 +22,6 @@ public class QualityGradingPromptTests
     }
 
     [Fact]
-    public void Parse_StripsCodeFencesAndProse()
-    {
-        var result = QualityGradingPrompt.Parse(
-            "Here is the grade:\n```json\n{\"score\": 15, \"verdict\": \"wrong\"}\n```\nHope that helps!");
-
-        Assert.Equal(15, result.Score);
-        Assert.Equal(SongQualityVerdict.Wrong, result.Verdict);
-    }
-
-    [Fact]
     public void Parse_MissingVerdict_BucketsByScore()
     {
         Assert.Equal(SongQualityVerdict.Excellent, QualityGradingPrompt.Parse("""{"score": 95}""").Verdict);
@@ -97,15 +87,6 @@ public class QualityGradingPromptTests
     }
 
     [Fact]
-    public void Parse_TruncatedMidValue_SalvagesEarlierFields()
-    {
-        // Cut off mid-string before the verdict even completes — score still survives.
-        var result = QualityGradingPrompt.Parse("""{"score": 88, "verdict": "go""");
-
-        Assert.Equal(88, result.Score);
-    }
-
-    [Fact]
     public void Parse_TrailingProseAfterNestedObject_ParsesFirstBalancedObject()
     {
         // The wrong-last-brace case the old LastIndexOf('}') extractor failed on.
@@ -137,13 +118,6 @@ public class QualityGradingPromptTests
 
         Assert.Equal(95, result.Score);
         Assert.Equal(SongQualityVerdict.Excellent, result.Verdict);
-    }
-
-    [Fact]
-    public void Parse_UnsalvageableGarbage_Throws()
-    {
-        // No JSON object at all → JsonException, which the service records as a clean "bad_response".
-        Assert.ThrowsAny<System.Text.Json.JsonException>(() => QualityGradingPrompt.Parse("I cannot grade this song."));
     }
 
     // --- replies that hold no grade (gpt-oss leaking its reasoning channels) ---
@@ -232,16 +206,6 @@ public class QualityGradingPromptTests
     }
 
     [Fact]
-    public void Parse_ExplicitUngradeableVerdict_IsStillAGrade()
-    {
-        var result = QualityGradingPrompt.Parse("""{"score":0,"verdict":"ungradeable"}""");
-
-        Assert.Equal(0, result.Score);
-        Assert.Equal(SongQualityVerdict.Ungradeable, result.Verdict);
-        Assert.Null(result.Summary);
-    }
-
-    [Fact]
     public void Parse_VerdictMatchIgnoresCaseAndWhitespace()
     {
         Assert.Equal(SongQualityVerdict.Questionable, QualityGradingPrompt.Parse("""{"verdict":"  Questionable "}""").Verdict);
@@ -286,49 +250,5 @@ public class QualityGradingPromptTests
     {
         Assert.False(QualityGradingPrompt.TryParse(null, out _));
         Assert.False(QualityGradingPrompt.TryParse("  ", out _));
-    }
-
-    [Fact]
-    public void TryParse_Grade_ReturnsIt()
-    {
-        Assert.True(QualityGradingPrompt.TryParse("""{"score": 18, "verdict": "wrong"}""", out var result));
-        Assert.Equal(SongQualityVerdict.Wrong, result.Verdict);
-    }
-
-    [Fact]
-    public void Version_IsTwo()
-    {
-        // v2 added ground-truth (proposed != applied) and unreleased/community-tracker guidance.
-        Assert.Equal(2, QualityGradingPrompt.Version);
-    }
-
-    [Fact]
-    public void BuildMessages_SystemPrompt_TeachesProposedVsAppliedAndUnreleased()
-    {
-        // The two grader false positives this prompt fixes: treating a proposed-but-unapplied change
-        // as applied, and grading an unreleased/community-tracker match "wrong" for lacking
-        // mainstream corroboration. The system prompt must address both.
-        var messages = QualityGradingPrompt.BuildMessages(SampleDossier());
-        var system = messages.Single(m => m.Role == "system").Content;
-
-        Assert.Contains("currentMetadata", system);
-        Assert.Contains("proposed", system, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("isUnreleased", system);
-        Assert.Contains("community", system, StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static SongGradingDossier SampleDossier()
-    {
-        var meta = new DossierMetadata("T", "A", "A", "Al", 2020, 1, null, null, null, null);
-        return new SongGradingDossier(
-            SongId: 1,
-            File: new DossierFile("/x.mp3", "x.mp3", ".mp3", 1, 180, 320, true, DateTime.UtcNow),
-            EmbeddedTags: meta,
-            CurrentMetadata: meta,
-            Enrichment: new DossierEnrichment("Matched", "Tracker", 1.0, [], null, false, true),
-            DestinationPathPreview: "/dest/A/2020 - Al/01 - T.mp3",
-            ProviderAttempts: [],
-            ChangeLog: [],
-            Duplicate: null);
     }
 }

@@ -1,14 +1,6 @@
 import { flushSync } from 'svelte';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-
-const toastError = vi.fn();
-vi.mock('svelte-sonner', () => ({
-  toast: {
-    error: (...args: unknown[]) => toastError(...args)
-  }
-}));
-
-const { DedupQueueController } = await import('./dedup-queue.svelte');
+import { describe, expect, it, vi } from 'vitest';
+import { DedupQueueController } from './dedup-queue.svelte';
 
 function deferred<T = void>() {
   let resolve!: (value: T) => void;
@@ -19,10 +11,6 @@ function deferred<T = void>() {
   });
   return { promise, resolve, reject };
 }
-
-beforeEach(() => {
-  toastError.mockReset();
-});
 
 describe('DedupQueueController', () => {
   it('runs the initial load effect and reports oncount (null while loading, then total)', async () => {
@@ -67,7 +55,7 @@ describe('DedupQueueController', () => {
     }
   });
 
-  it('sets error on initial load failure without toasting, keeps oncount null, and recovers on retry', async () => {
+  it('sets error on initial load failure, keeps oncount null, and recovers on retry', async () => {
     const oncount = vi.fn();
     let count = $state(0);
     const fetcher = vi
@@ -93,13 +81,15 @@ describe('DedupQueueController', () => {
       await vi.waitFor(() => expect(controller.loading).toBe(false));
       flushSync();
 
+      expect(controller.hasLoaded).toBe(false);
       expect(controller.error).toBe('Network down');
-      expect(toastError).not.toHaveBeenCalled();
+      expect(controller.refreshError).toBeNull();
       expect(oncount).toHaveBeenLastCalledWith(null);
       expect(oncount).not.toHaveBeenCalledWith(0);
 
-      await controller.load();
+      await controller.retry();
       flushSync();
+      expect(controller.hasLoaded).toBe(true);
       expect(controller.loading).toBe(false);
       expect(controller.error).toBeNull();
       expect(oncount).toHaveBeenLastCalledWith(4);
@@ -108,14 +98,23 @@ describe('DedupQueueController', () => {
     }
   });
 
-  it('uses loadErrorMessage fallback when a non-quiet load rejects with a non-Error value', async () => {
-    const fetcher = vi.fn<() => Promise<void>>().mockRejectedValueOnce('bad gateway');
+  it('records refreshError on refresh failure without flashing loading, setting error, or clearing oncount', async () => {
+    const oncount = vi.fn();
+    const quietReq = deferred();
+    const retryReq = deferred();
+    const fetcher = vi
+      .fn<() => Promise<void>>()
+      .mockResolvedValueOnce(undefined)
+      .mockReturnValueOnce(quietReq.promise)
+      .mockRejectedValueOnce('string failure')
+      .mockReturnValueOnce(retryReq.promise);
 
     let controller!: InstanceType<typeof DedupQueueController>;
     const cleanup = $effect.root(() => {
       controller = new DedupQueueController({
         fetch: fetcher,
-        total: () => 0,
+        total: () => 2,
+        oncount,
         loadErrorMessage: 'Fallback load error',
         reloadErrorMessage: 'Fallback reload error'
       });
@@ -124,21 +123,48 @@ describe('DedupQueueController', () => {
     try {
       flushSync();
       await vi.waitFor(() => expect(controller.loading).toBe(false));
+      flushSync();
+      expect(oncount).toHaveBeenLastCalledWith(2);
 
-      expect(controller.error).toBe('Fallback load error');
-      expect(toastError).not.toHaveBeenCalled();
+      const pendingRefresh = controller.refresh();
+      expect(controller.loading).toBe(false);
+      expect(controller.refreshing).toBe(true);
+      quietReq.reject(new Error('Reload failed'));
+      await pendingRefresh;
+      flushSync();
+
+      expect(controller.loading).toBe(false);
+      expect(controller.refreshing).toBe(false);
+      expect(controller.error).toBeNull();
+      expect(controller.refreshError).toBe('Reload failed');
+      expect(oncount).toHaveBeenLastCalledWith(2);
+
+      controller.dismissRefreshError();
+      expect(controller.refreshError).toBeNull();
+
+      await controller.refresh();
+      expect(controller.error).toBeNull();
+      expect(controller.refreshError).toBe('Fallback reload error');
+
+      const retrying = controller.retry();
+      expect(controller.refreshing).toBe(true);
+      retryReq.resolve();
+      await retrying;
+      expect(controller.refreshing).toBe(false);
+      expect(controller.refreshError).toBeNull();
     } finally {
       cleanup();
     }
   });
 
-  it('toasts on quiet reload failure without flashing loading or setting error', async () => {
-    const quietReq = deferred();
+  it('ignores stale overlapping refresh completions and rejections', async () => {
+    const staleReq = deferred();
+    const freshReq = deferred();
     const fetcher = vi
       .fn<() => Promise<void>>()
       .mockResolvedValueOnce(undefined)
-      .mockReturnValueOnce(quietReq.promise)
-      .mockRejectedValueOnce('string failure');
+      .mockReturnValueOnce(staleReq.promise)
+      .mockReturnValueOnce(freshReq.promise);
 
     let controller!: InstanceType<typeof DedupQueueController>;
     const cleanup = $effect.root(() => {
@@ -154,52 +180,20 @@ describe('DedupQueueController', () => {
       flushSync();
       await vi.waitFor(() => expect(controller.loading).toBe(false));
 
-      const pendingQuiet = controller.load(true);
-      expect(controller.loading).toBe(false);
-      quietReq.reject(new Error('Reload failed'));
-      await pendingQuiet;
+      const p1 = controller.reloadAll();
+      const p2 = controller.refresh();
+      expect(controller.refreshing).toBe(true);
 
-      expect(controller.loading).toBe(false);
+      freshReq.resolve();
+      await p2;
+      expect(controller.refreshing).toBe(false);
+      expect(controller.refreshError).toBeNull();
+
+      staleReq.reject(new Error('Stale failure'));
+      await p1;
+      expect(controller.refreshing).toBe(false);
+      expect(controller.refreshError).toBeNull();
       expect(controller.error).toBeNull();
-      expect(toastError).toHaveBeenCalledExactlyOnceWith('Reload failed');
-
-      await controller.load(true);
-      expect(controller.error).toBeNull();
-      expect(toastError).toHaveBeenLastCalledWith('Fallback reload error');
-    } finally {
-      cleanup();
-    }
-  });
-
-  it('reloadAll increments historyVersion and performs a quiet reload', async () => {
-    const reloadReq = deferred();
-    const fetcher = vi
-      .fn<() => Promise<void>>()
-      .mockResolvedValueOnce(undefined)
-      .mockReturnValueOnce(reloadReq.promise);
-
-    let controller!: InstanceType<typeof DedupQueueController>;
-    const cleanup = $effect.root(() => {
-      controller = new DedupQueueController({
-        fetch: fetcher,
-        total: () => 1,
-        loadErrorMessage: 'Failed to load',
-        reloadErrorMessage: 'Failed to reload'
-      });
-    });
-
-    try {
-      flushSync();
-      await vi.waitFor(() => expect(controller.loading).toBe(false));
-      expect(controller.historyVersion).toBe(0);
-
-      const pending = controller.reloadAll();
-      expect(controller.historyVersion).toBe(1);
-      expect(controller.loading).toBe(false);
-
-      reloadReq.resolve();
-      await pending;
-      expect(fetcher).toHaveBeenCalledTimes(2);
     } finally {
       cleanup();
     }

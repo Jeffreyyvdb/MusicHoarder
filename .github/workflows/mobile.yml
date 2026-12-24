@@ -11,14 +11,18 @@ on:
     branches: [main]
     paths:
       - "mobile/**"
+      - "frontend/src/lib/native/**"
       - ".github/workflows/mobile.yml"
       - ".github/actions/setup-bun-cached/**"
+      - ".github/actions/run-ios-plugin-tests/**"
   pull_request:
     branches: [main]
     paths:
       - "mobile/**"
+      - "frontend/src/lib/native/**"
       - ".github/workflows/mobile.yml"
       - ".github/actions/setup-bun-cached/**"
+      - ".github/actions/run-ios-plugin-tests/**"
   workflow_dispatch:
 
 permissions:
@@ -29,7 +33,84 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  changes:
+    # Maps changed files on pull_request events to affected mobile platforms so Android-only PRs
+    # skip the slow xcode-27 iOS job (and iOS-only PRs skip Android). Pushes to main and
+    # workflow_dispatch runs always execute both platforms.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      ios: ${{ steps.changes.outputs.ios }}
+      android: ${{ steps.changes.outputs.android }}
+    steps:
+      - if: github.event_name != 'push' && github.event_name != 'workflow_dispatch'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Detect affected mobile platforms
+        id: changes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+
+          if [ "$EVENT_NAME" = "push" ] || [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "ios=true" >> "$GITHUB_OUTPUT"
+            echo "android=true" >> "$GITHUB_OUTPUT"
+            echo "Unconditional iOS and Android builds for ${EVENT_NAME} event."
+            exit 0
+          fi
+
+          if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ]; then
+            echo "ios=true" >> "$GITHUB_OUTPUT"
+            echo "android=true" >> "$GITHUB_OUTPUT"
+            echo "Base SHA unavailable for ${EVENT_NAME}; failing open to run both iOS and Android."
+            exit 0
+          fi
+
+          if ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            echo "ios=true" >> "$GITHUB_OUTPUT"
+            echo "android=true" >> "$GITHUB_OUTPUT"
+            echo "Base commit ${BASE_SHA} not found in git history; failing open to run both iOS and Android."
+            exit 0
+          fi
+
+          changed_files="${RUNNER_TEMP}/mobile-changed-files.bin"
+          if ! git -c core.quotepath=false diff --no-renames --name-only -z "${BASE_SHA}...HEAD" > "$changed_files"; then
+            echo "ios=true" >> "$GITHUB_OUTPUT"
+            echo "android=true" >> "$GITHUB_OUTPUT"
+            echo "git diff against ${BASE_SHA} failed; failing open to run both iOS and Android."
+            exit 0
+          fi
+
+          run_ios=false
+          run_android=false
+          while IFS= read -r -d '' file; do
+            [ -n "$file" ] || continue
+            case "$file" in
+              mobile/ios/*|mobile/plugin/ios/*|mobile/plugin/Package.swift|.github/actions/run-ios-plugin-tests/*)
+                run_ios=true
+                ;;
+              mobile/android/*|mobile/plugin/android/*)
+                run_android=true
+                ;;
+              .github/workflows/mobile.yml|.github/actions/setup-bun-cached/*|mobile/*|frontend/src/lib/native/*)
+                run_ios=true
+                run_android=true
+                ;;
+            esac
+          done < "$changed_files"
+
+          echo "ios=${run_ios}" >> "$GITHUB_OUTPUT"
+          echo "android=${run_android}" >> "$GITHUB_OUTPUT"
+          echo "Detected mobile platforms: ios=${run_ios}, android=${run_android}"
+
   ios:
+    needs: [changes]
+    if: needs.changes.outputs.ios == 'true'
     # The same Xcode image as ios-testflight.yml, so a PR finds what the new SDK breaks before a
     # release does.
     runs-on: xcode-27
@@ -45,6 +126,7 @@ jobs:
       - uses: ./.github/actions/setup-bun-cached
         with:
           working-directory: mobile
+          read-only-cache: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
 
       # Capacitor 9's CLI (`cap sync`) refuses to run on Node older than 24.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -100,27 +182,34 @@ jobs:
           set -euo pipefail
           CONFIG="$RUNNER_TEMP/derived/Build/Products/Debug-iphonesimulator/App.app/capacitor.config.json"
           [ -f "$CONFIG" ] || { echo "::error title=Mobile::The built app has no capacitor.config.json."; exit 1; }
-          for plugin in NativeAudioPlugin ShellServerPlugin WidgetsPlugin PushPlugin; do
+          for plugin in NativeAudioPlugin ShellServerPlugin WidgetsPlugin PushPlugin DownloadsPlugin; do
             jq -e --arg plugin "$plugin" 'any(.packageClassList[]; . == $plugin)' "$CONFIG" > /dev/null \
               || { echo "::error title=Mobile::$plugin is missing from the app's plugin list, so the page would not find it."; exit 1; }
           done
 
       # What the app and the widgets share (the stored documents, when a widget stops offering a
-      # background button, which links are accepted) needs no device, so it is tested here.
-      - name: Test the widgets' shared module
-        working-directory: mobile/plugin
-        run: |
-          set -euo pipefail
-          SIMULATOR="$(xcrun simctl list devices available --json \
-            | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid // empty')"
-          [ -n "$SIMULATOR" ] || { echo "::error title=Mobile::This runner has no iPhone simulator."; exit 1; }
-          xcodebuild test \
-            -scheme MusichoarderNativeAudio-Package \
-            -destination "id=$SIMULATOR" \
-            -derivedDataPath "$RUNNER_TEMP/plugin-derived" \
-            CODE_SIGNING_ALLOWED=NO
+      # background button, which links are accepted) and what is kept for offline listening need no
+      # device, so they are tested here.
+      - name: Test the shared modules
+        timeout-minutes: 15
+        uses: ./.github/actions/run-ios-plugin-tests
+        with:
+          working-directory: mobile/plugin
+          derived-data-path: ${{ runner.temp }}/plugin-derived
+          result-bundle-path: ${{ runner.temp }}/plugin-tests.xcresult
+
+      - name: Upload iOS plugin test result bundle on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mobile-ios-plugin-xcresult-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/plugin-tests.xcresult
+          if-no-files-found: ignore
+          retention-days: 14
 
   android:
+    needs: [changes]
+    if: needs.changes.outputs.android == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
@@ -134,6 +223,7 @@ jobs:
       - uses: ./.github/actions/setup-bun-cached
         with:
           working-directory: mobile
+          read-only-cache: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
 
       # Capacitor 9's CLI (`cap sync`) refuses to run on Node older than 24.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -150,13 +240,19 @@ jobs:
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          validate-wrappers: true
+          cache-read-only: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
 
       - name: Lint and format check
         run: bun run lint
 
-      - name: Type-check Capacitor config
+      - name: Type-check mobile scripts, offline modules, and tests
         run: bun run check
+
+      - name: Test the offline page's player
+        run: bun run test
 
       - run: bun run sync
 
@@ -177,3 +273,4 @@ jobs:
           name: musichoarder-shell-debug-apk
           path: mobile/android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+          overwrite: true

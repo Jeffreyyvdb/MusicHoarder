@@ -1,7 +1,8 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { page } from '$app/state';
-  import { Heart } from '@lucide/svelte';
+  import { Disc3, Heart } from '@lucide/svelte';
+  import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
@@ -9,13 +10,14 @@
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import LibraryAlbumsGridV2 from '#lib/components/v2/LibraryAlbumsGridV2.svelte';
   import LibraryAlbumsMenuV2 from '#lib/components/v2/LibraryAlbumsMenuV2.svelte';
+  import TrackRowCover from '#lib/components/v2/TrackRowCover.svelte';
   import TrackRowMenu from '#lib/components/v2/TrackRowMenu.svelte';
   import { activateTrack } from '#lib/components/v2/activate-track.ts';
   import TrackRowText from '#lib/components/v2/TrackRowText.svelte';
   import ArtistActionsV2 from '#lib/components/v2/ArtistActionsV2.svelte';
   import ArtistDiscographyV2 from '#lib/components/v2/ArtistDiscographyV2.svelte';
   import { ArtistPageState } from '#lib/stores/artist-page.svelte.ts';
-  import { popularSongs, releaseCaption } from '#lib/artist-discography.ts';
+  import { popularSongs, releaseCaption, releasePageHref } from '#lib/artist-discography.ts';
   import { longpress, type LongPressPoint } from '#lib/actions/long-press.ts';
   import { swipeRow } from '#lib/actions/swipe-row.ts';
   import { ADD_TO_QUEUE_ICON, queueSong } from '#lib/queue/queue-actions.ts';
@@ -33,6 +35,7 @@
     type ApiSong,
     type ArtistRelease
   } from '#lib/api-client.ts';
+  import { applyBrowseFilter } from '#lib/browse-filter.ts';
   import { formatCount, formatDuration } from '#lib/formatters.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { canRequestMusic } from '#lib/auth/capabilities.ts';
@@ -44,6 +47,7 @@
     useGridScrollRestoration
   } from '#lib/library/library-route.svelte.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
+  import { offlineStore } from '#lib/stores/offline.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
   import { tabMemory } from '#lib/stores/tab-memory.svelte.ts';
@@ -272,8 +276,14 @@
     const tracks = `${artistSongs.length} track${artistSongs.length === 1 ? '' : 's'}`;
     return `${albums} · ${tracks}${unreleasedActive ? ' · Unreleased only' : ''}`;
   });
+  /** Whether the user owns at least one built track by this artist in the unfiltered library. */
+  const ownsArtistInLibrary = $derived(
+    artistSongs.length > 0 ||
+      (unreleasedActive &&
+        applyBrowseFilter(songsStore.builtSongs, { artist: artistName }).length > 0)
+  );
   /** Loaded, and none of this artist's songs are here: a followed artist's page is catalog only. */
-  const ownsNothing = $derived(artistSongs.length === 0 && !artistPending && !albumFilterError);
+  const ownsNothing = $derived(!ownsArtistInLibrary && !artistPending && !albumFilterError);
   /** The hero's line: what you have of them (or that you have nothing yet), and the follow. */
   const heroMeta = $derived.by(() => {
     const following = showCatalog && artistPage.data?.follow ? 'Following' : null;
@@ -293,6 +303,7 @@
   /** Rows on screen, when fewer than `list` (Popular before See more): the last one has no hairline. */
   shown = list.length
 )}
+  {@const unavailable = !offlineStore.canPlay(song.id)}
   {@const isLoaded = playerStore.currentSong?.id === song.id}
   {@const plays = ranked ? (songsStore.playStatsOf(song).playCount ?? 0) : 0}
   <li
@@ -303,6 +314,7 @@
       side: 'leading',
       tone: 'primary',
       icon: ADD_TO_QUEUE_ICON,
+      disabled: unavailable,
       onswipe: () => queueSong(song)
     }}
     oncontextmenu={(e) => {
@@ -312,6 +324,7 @@
     style={virtual ? `top: ${index * artistRowH}px; height: ${artistRowH}px;` : undefined}
     class={cn(
       'group has-[[data-row-main]:active]:bg-accent md:hover:bg-accent flex items-center pr-1 transition-colors duration-100 md:rounded-lg',
+      unavailable && 'cursor-default opacity-50 grayscale',
       virtual ? 'absolute inset-x-0' : 'relative min-h-16 md:min-h-14',
       index < shown - 1 &&
         "after:bg-separator after:absolute after:right-0 after:bottom-0 after:left-[76px] after:h-(--hairline) after:content-[''] md:after:left-[68px]",
@@ -321,6 +334,8 @@
     <button
       type="button"
       data-row-main=""
+      disabled={unavailable}
+      title={unavailable ? 'Not downloaded' : undefined}
       onclick={() => activateArtistSong(song, index, list)}
       aria-current={isLoaded ? 'true' : undefined}
       class={cn(
@@ -336,29 +351,15 @@
           {index + 1}
         </span>
       {/if}
-      <span class="relative shrink-0">
-        <Cover
-          artist={fallbackArtist(song)}
-          title={song.album ?? titleOf(song)}
-          coverUrl={rowCoverUrlForSong(song)}
-          fallbackUrl={rowCoverFallbackForSong(song)}
-          size={48}
-          corner={6}
-          dprCap={3}
-          class="md:size-10!"
-        />
-        {#if isLoaded}
-          <!-- The loaded song: an equalizer over its art, as in Tracks. -->
-          <span
-            class="absolute inset-0 grid place-items-center rounded-[6px] bg-black/45 text-white"
-            aria-hidden="true"
-          >
-            <span class={cn('mh-eq', playerStore.isPlaying && 'is-playing')}>
-              <i></i><i></i><i></i>
-            </span>
-          </span>
-        {/if}
-      </span>
+      <TrackRowCover
+        artist={fallbackArtist(song)}
+        title={song.album ?? titleOf(song)}
+        coverUrl={rowCoverUrlForSong(song)}
+        fallbackUrl={rowCoverFallbackForSong(song)}
+        coverClass="md:size-10!"
+        loaded={isLoaded}
+        playing={playerStore.isPlaying}
+      />
       <!-- The same text column as Tracks (heart, Review and shared marks included); the artist
            is the page, so the second line names the album. -->
       <TrackRowText
@@ -380,6 +381,19 @@
       onplay={() => playQueue(list, index, playbackSource)}
     />
   </li>
+{/snippet}
+
+{#snippet artistAlbumsEmpty()}
+  {#if unreleasedActive && !ownsNothing}
+    <EmptyState
+      icon={Disc3}
+      title="No unreleased releases for this artist"
+      hint={`${artistName} has releases in your library, but none match Unreleased only.`}
+      action={{ label: 'Show all releases', onclick: () => onUnreleasedOnlyChange(false) }}
+    />
+  {:else}
+    <EmptyState icon={Disc3} title="No albums" />
+  {/if}
 {/snippet}
 
 <!-- Artist view: a pushed page (Back → wherever you came from, else Artists). -->
@@ -441,7 +455,7 @@
       </div>
       <ArtistActionsV2
         page={showCatalog ? artistPage : null}
-        canPlay={artistSongs.length > 0}
+        canPlay={artistSongs.some((song) => offlineStore.canPlay(song.id))}
         playPending={artistPending}
         onplay={() => playAll(artistSongs, playbackSource)}
         shuffleScope={shuffleScopes.library}
@@ -501,8 +515,9 @@
                 <button
                   type="button"
                   class="hover:bg-accent focus-visible:ring-ring -mx-2 flex w-[calc(100%+1rem)] items-center gap-4 rounded-xl p-2 text-left focus-visible:ring-2 focus-visible:outline-hidden"
+                  disabled={!likedArtistSongs.some((song) => offlineStore.canPlay(song.id))}
                   onclick={() => playAll(likedArtistSongs, playbackSource)}
-                  aria-label={`Play the ${formatCount(likedArtistSongs.length, 'song')} you liked by ${artistName}`}
+                  aria-label={`${formatCount(likedArtistSongs.length, 'song')} by ${artistName}, play liked songs`}
                 >
                   <span class="relative shrink-0">
                     <Cover
@@ -521,26 +536,30 @@
                   </span>
                   <span class="min-w-0">
                     <span class="text-headline block md:text-sm md:font-semibold">
-                      {likedArtistSongs.length} song{likedArtistSongs.length === 1 ? '' : 's'}
+                      {formatCount(likedArtistSongs.length, 'song')}
                     </span>
-                    <span class="text-muted-foreground text-subheadline block truncate md:text-xs"
-                      >By {artistName}</span
-                    >
+                    <span class="text-muted-foreground text-subheadline block truncate md:text-xs">
+                      By {artistName}
+                    </span>
                   </span>
                 </button>
               </section>
             {/if}
 
             {#if latestRelease}
-              {@const href = releaseHref(latestRelease)}
+              {@const href = releasePageHref(latestRelease, releaseHref)}
               <section aria-labelledby="artist-latest-heading">
                 <h2 id="artist-latest-heading" class="text-title-2 mb-3 md:text-lg">
                   Latest release
                 </h2>
                 <svelte:element
                   this={href ? 'a' : 'div'}
-                  {href}
-                  class="hover:bg-accent focus-visible:ring-ring -mx-2 flex items-center gap-4 rounded-xl p-2 focus-visible:ring-2 focus-visible:outline-hidden"
+                  href={href ?? undefined}
+                  class={cn(
+                    '-mx-2 flex items-center gap-4 rounded-xl p-2',
+                    href &&
+                      'hover:bg-accent focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-hidden'
+                  )}
                 >
                   <Cover
                     artist={artistName}
@@ -551,12 +570,12 @@
                     class="shrink-0"
                   />
                   <span class="min-w-0">
-                    <span class="text-headline block truncate md:text-sm md:font-semibold"
-                      >{latestRelease.title}</span
-                    >
-                    <span class="text-muted-foreground text-subheadline block md:text-xs"
-                      >{releaseCaption(latestRelease)}</span
-                    >
+                    <span class="text-headline block truncate md:text-sm md:font-semibold">
+                      {latestRelease.title}
+                    </span>
+                    <span class="text-muted-foreground text-subheadline block md:text-xs">
+                      {releaseCaption(latestRelease)}
+                    </span>
                   </span>
                 </svelte:element>
               </section>
@@ -597,6 +616,7 @@
             statuses={albumStatuses}
             menu
             showArtistLink={false}
+            empty={artistAlbumsEmpty}
           />
         </div>
       </section>

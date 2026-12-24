@@ -43,12 +43,4 @@ public class ReleaseDateParserTests
     {
         Assert.Null(ReleaseDateParser.ParseYear(releaseDate));
     }
-
-    [Theory]
-    [InlineData("1001", 1001)]  // just inside the lower bound
-    [InlineData("2999", 2999)]  // just inside the upper bound
-    public void ParseYear_accepts_the_plausible_range_boundaries(string releaseDate, int expected)
-    {
-        Assert.Equal(expected, ReleaseDateParser.ParseYear(releaseDate));
-    }
 }

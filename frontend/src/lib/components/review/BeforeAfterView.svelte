@@ -31,6 +31,8 @@
      * detail pane, white in light mode) passes `bg-muted` so the cells still read as a group.
      */
     cellClass?: string;
+    /** Off for somebody who may not see where files are on the server. */
+    showsFile?: boolean;
   };
 
   const {
@@ -45,7 +47,8 @@
     onset,
     oncopy,
     inset = !readonly,
-    cellClass
+    cellClass,
+    showsFile = true
   }: Props = $props();
 
   const uid = $props.id();
@@ -102,54 +105,60 @@
   <!-- ── Wide: path cards + the field table ───────────────────────────────────────────── -->
   <div class="hidden @min-[34rem]:block">
     <!-- From → will write to (paths stay monospace — genuinely technical strings). -->
-    <div class="grid grid-cols-[1fr_auto_1fr] items-stretch gap-3">
-      <div class="bg-muted rounded-lg p-4">
-        <div class="text-muted-foreground text-nav-xs font-medium">From</div>
-        <div class="text-muted-foreground text-nav-xs mt-2 font-mono break-all">{fromFolder}/</div>
-        <div class="text-nav mt-0.5 font-mono font-semibold break-all">{fileName}</div>
-        <div class="text-muted-foreground text-nav-xs mt-2">{fromMeta}</div>
-      </div>
-      <div class="text-muted-foreground flex items-center justify-center">
-        <ArrowRight class="size-5" aria-hidden="true" />
-      </div>
-      <div class="border-primary bg-primary/10 rounded-lg border p-4">
-        <div class="text-primary text-nav-xs font-medium">Will write to</div>
-        <div class="text-muted-foreground text-nav-xs mt-2 font-mono break-all">{destDir}</div>
-        <div class="text-primary text-nav mt-0.5 font-mono font-semibold break-all">
-          {destFile}
+    {#if showsFile}
+      <div class="grid grid-cols-[1fr_auto_1fr] items-stretch gap-3">
+        <div class="bg-muted rounded-lg p-4">
+          <div class="text-muted-foreground text-nav-xs font-medium">From</div>
+          <div class="text-muted-foreground text-nav-xs mt-2 font-mono break-all">
+            {fromFolder}/
+          </div>
+          <div class="text-nav mt-0.5 font-mono font-semibold break-all">{fileName}</div>
+          <div class="text-muted-foreground text-nav-xs mt-2">{fromMeta}</div>
         </div>
-        <div class="text-muted-foreground text-nav-xs mt-2">{destFormat}</div>
+        <div class="text-muted-foreground flex items-center justify-center">
+          <ArrowRight class="size-5" aria-hidden="true" />
+        </div>
+        <div class="border-primary bg-primary/10 rounded-lg border p-4">
+          <div class="text-primary text-nav-xs font-medium">Will write to</div>
+          <div class="text-muted-foreground text-nav-xs mt-2 font-mono break-all">{destDir}</div>
+          <div class="text-primary text-nav mt-0.5 font-mono font-semibold break-all">
+            {destFile}
+          </div>
+          <div class="text-muted-foreground text-nav-xs mt-2">{destFormat}</div>
+        </div>
       </div>
-    </div>
+    {/if}
 
     <!-- FIELD / EMBEDDED / FINAL / SOURCE. -->
-    <div class="border-border mt-4 overflow-hidden rounded-lg border">
+    <div class={cn('border-border overflow-hidden rounded-lg border', showsFile && 'mt-4')}>
       <!-- Fixed columns: sized by content, they reflowed when a candidate's values and sources
            arrived, sliding the edit fields sideways under the pointer. -->
       <Table.Root class="table-fixed">
         <Table.Caption visuallyHidden>Tag comparison</Table.Caption>
         <Table.Header>
           <Table.Row class="bg-muted text-muted-foreground hover:bg-muted text-nav-xs">
-            <Table.Head class="text-muted-foreground h-auto w-20 px-4 py-2.5 font-normal"
-              >Field</Table.Head
+            <Table.Head class="text-muted-foreground h-auto w-20 px-4 py-2.5 font-normal">
+              Field
+            </Table.Head>
+            <Table.Head class="text-muted-foreground h-auto w-[30%] px-4 py-2.5 font-normal">
+              Embedded
+            </Table.Head>
+            <Table.Head class="text-muted-foreground h-auto px-4 py-2.5 font-normal">
+              {readonly ? 'Final' : 'Final · edit if needed'}
+            </Table.Head>
+            <Table.Head
+              class="text-muted-foreground h-auto w-36 px-4 py-2.5 text-right font-normal"
             >
-            <Table.Head class="text-muted-foreground h-auto w-[30%] px-4 py-2.5 font-normal"
-              >Embedded</Table.Head
-            >
-            <Table.Head class="text-muted-foreground h-auto px-4 py-2.5 font-normal"
-              >{readonly ? 'Final' : 'Final · edit if needed'}</Table.Head
-            >
-            <Table.Head class="text-muted-foreground h-auto w-36 px-4 py-2.5 text-right font-normal"
-              >Source</Table.Head
-            >
+              Source
+            </Table.Head>
           </Table.Row>
         </Table.Header>
         <Table.Body>
           {#each rows as row (row.key)}
             <Table.Row class="hover:bg-transparent">
-              <Table.Head scope="row" class="text-nav h-auto w-20 px-4 py-2.5 font-medium"
-                >{row.label}</Table.Head
-              >
+              <Table.Head scope="row" class="text-nav h-auto w-20 px-4 py-2.5 font-medium">
+                {row.label}
+              </Table.Head>
               <Table.Cell class="px-4 py-2.5">
                 <div class="flex min-w-0 items-center gap-1.5">
                   <span
@@ -178,9 +187,9 @@
               <Table.Cell class="px-4 py-2.5">
                 <div class="min-w-0">
                   {#if readonly}
-                    <span class="text-nav break-words whitespace-normal"
-                      >{values[row.key] || '—'}</span
-                    >
+                    <span class="text-nav break-words whitespace-normal">
+                      {values[row.key] || '—'}
+                    </span>
                   {:else}
                     <Input
                       value={values[row.key] ?? ''}
@@ -208,13 +217,16 @@
                         style="background: {row.sourceColor}"
                         aria-hidden="true"
                       ></span>
-                      <span class="truncate">{row.sourceLabel}</span
-                      >{#if row.sourcePct != null}<span class="shrink-0 tabular-nums"
-                          >{row.sourcePct}%</span
-                        >{/if}
+                      <span class="truncate">
+                        {row.sourceLabel}
+                      </span>{#if row.sourcePct != null}<span class="shrink-0 tabular-nums">
+                          {row.sourcePct}%
+                        </span>{/if}
                     </span>
                   {:else}
-                    <span class="text-muted-foreground-dim" aria-label="No source">·</span>
+                    <span class="text-muted-foreground-dim">
+                      <span aria-hidden="true">·</span><span class="sr-only">No source</span>
+                    </span>
                   {/if}
                 </div>
               </Table.Cell>
@@ -243,9 +255,9 @@
               {values[row.key] || '—'}
             </div>
           {:else}
-            <label for="{uid}-{row.key}" class="text-footnote text-muted-foreground block"
-              >{row.label}</label
-            >
+            <label for="{uid}-{row.key}" class="text-footnote text-muted-foreground block">
+              {row.label}
+            </label>
             <!-- Names are written as typed: iOS must not autocorrect or capitalise them ("jay-z"
                  must not arrive as "Jay-z"). -->
             <Input
@@ -278,8 +290,10 @@
                 type="button"
                 aria-label={`Use the embedded ${row.label.toLowerCase()}`}
                 class="text-primary relative z-10 shrink-0 font-medium after:absolute after:-inset-x-2 after:-top-1.5 after:-bottom-5 focus-visible:underline focus-visible:outline-hidden"
-                onclick={() => oncopy(row.key, row.embedded)}>Use</button
+                onclick={() => oncopy(row.key, row.embedded)}
               >
+                Use
+              </button>
             {/if}
             {#if row.sourceLabel}
               <span class="ml-auto flex shrink-0 items-center gap-1.5">
@@ -288,9 +302,9 @@
                   style="background: {row.sourceColor}"
                   aria-hidden="true"
                 ></span>
-                {row.sourceLabel}{#if row.sourcePct != null}&nbsp;<span class="tabular-nums"
-                    >{row.sourcePct}%</span
-                  >{/if}
+                {row.sourceLabel}{#if row.sourcePct != null}&nbsp;<span class="tabular-nums">
+                    {row.sourcePct}%
+                  </span>{/if}
               </span>
             {/if}
           </div>
@@ -298,9 +312,11 @@
       {/each}
     </GroupedList.Section>
 
-    <GroupedList.Section class={cn(!inset && 'mx-0')} contentClass={cellClass} header="File">
-      {@render pathRow('From', `${fromFolder}/`, fileName, fromMeta)}
-      {@render pathRow(readonly ? 'Writes to' : 'Will write to', destDir, destFile, destFormat)}
-    </GroupedList.Section>
+    {#if showsFile}
+      <GroupedList.Section class={cn(!inset && 'mx-0')} contentClass={cellClass} header="File">
+        {@render pathRow('From', `${fromFolder}/`, fileName, fromMeta)}
+        {@render pathRow(readonly ? 'Writes to' : 'Will write to', destDir, destFile, destFormat)}
+      </GroupedList.Section>
+    {/if}
   </div>
 </div>

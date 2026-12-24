@@ -133,6 +133,8 @@ internal static class ComposeFileExtensions
         // large libraries.
         api.Deploy!.Resources = new() { Limits = new() { Memory = "${API_MEMORY_LIMIT:-3g}" } };
         frontend.WithHttpHealthcheck("8001", "/api/health", startPeriod: "20s").WithRollingUpdate();
+        FinishStreamsBeforeStopping(frontend);
+        file.KeepEarlierBuilds(frontend);
 
         // Postgres has a single data volume, so it must never run two tasks at once — stop-first
         // releases the volume before any replacement claims it. (Usually a no-op on app-only deploys:
@@ -241,6 +243,14 @@ internal static class ComposeFileExtensions
         frontend.PullPolicy = "always";
         frontend.Restart = "always";
         postgres.Restart = "always";
+
+        // Previews run on the machine that serves production. One systemd slice for all of them lets the
+        // host rank and cap them together (CPUWeight, CPUQuota, MemoryHigh in its previews.slice unit);
+        // where no such unit exists, systemd makes the slice with its defaults and nothing changes.
+        foreach (var service in file.Services.Values)
+        {
+            service.CgroupParent = "previews.slice";
+        }
 
         // Readiness probes for Dokploy (no swarm rolling-update gating). Same endpoints as the swarm build.
         api.WithHttpHealthcheck("${API_PORT}", "/alive", startPeriod: "40s");
@@ -433,12 +443,12 @@ internal static class ComposeFileExtensions
     /// </summary>
     private static void ApplyProviderEnvDefaults(Service api)
     {
-        api.Environment["QualityGrading__Model"] = "${QUALITY_GRADING_MODEL:-deepseek/deepseek-v4-flash}";
+        api.Environment["QualityGrading__Model"] = "${QUALITY_GRADING_MODEL:-qwen/qwen4-35b-a3b}";
         api.Environment["QualityGrading__BaseUrl"] = "${QUALITY_GRADING_BASE_URL:-https://openrouter.ai/api/v1}";
         api.Environment["LyricsTranscription__BaseUrl"] = "${LYRICS_TRANSCRIPTION_BASE_URL:-https://api.groq.com/openai/v1}";
         api.Environment["LyricsTranscription__Model"] = "${LYRICS_TRANSCRIPTION_MODEL:-whisper-large-v3}";
         api.Environment["LyricsTranscription__LlmModel"] = "${LYRICS_TRANSCRIPTION_LLM_MODEL:-google/gemini-2.5-flash-lite}";
-        api.Environment["LyricsTranslation__Model"] = "${LYRICS_TRANSLATION_MODEL:-google/gemini-2.5-flash}";
+        api.Environment["LyricsTranslation__Model"] = "${LYRICS_TRANSLATION_MODEL:-google/gemini-3.8-flash}";
         // Notifications for the iPhone app (APNs). All blank → the app gets none, which is every
         // instance whose operator does not build the app themselves; the bundle id alone has a default.
         api.Environment["Apns__TeamId"] = "${APNS_TEAM_ID:-}";
@@ -485,6 +495,9 @@ internal static class ComposeFileExtensions
         // indexed — the guard that stops a scan landing mid-copy from indexing a truncated file.
         api.Environment["MusicEnricher__AutoScanIntervalMinutes"] = "${AUTO_SCAN_INTERVAL_MINUTES:-15}";
         api.Environment["MusicEnricher__ScanSettleSeconds"] = "${SCAN_SETTLE_SECONDS:-60}";
+        // Disk for songs decoded for players that cannot play the file as it is. It is /data/stream-cache in
+        // the container layer: on the host's disk, and gone with the container, so it needs no volume.
+        api.Environment["MusicEnricher__StreamDecodeCacheMaxMegabytes"] = "${STREAM_CACHE_MAX_MB:-8192}";
     }
 
     /// <summary>
@@ -622,6 +635,36 @@ internal static class ComposeFileExtensions
     {
         api.AddVolume(new Volume { Name = "musichoarder-cover-thumbs", Type = "volume", Source = "musichoarder-cover-thumbs", Target = "/data/cover-thumbs" });
         file.Volumes["musichoarder-cover-thumbs"] = new Volume { Name = "musichoarder-cover-thumbs", Driver = "local" };
+    }
+
+    /// <summary>
+    /// Lets a replaced frontend finish the songs it is sending. Every stream passes through it, and swarm
+    /// kills a stopping task after 10s, which cut whatever was playing on every deploy. New requests
+    /// already go to the new task, and the old one exits as soon as its last stream ends, so the ten
+    /// minutes are only a limit. SHUTDOWN_TIMEOUT is adapter-node's own limit in seconds, a little shorter
+    /// so that it closes what is left itself.
+    /// <para>
+    /// Not the api: its background pipeline keeps running while it drains, and two of those must not
+    /// overlap for minutes. The frontend's proxy picks a stream up again from the new api instead
+    /// (frontend/src/lib/server/resumable-body.ts).
+    /// </para>
+    /// </summary>
+    private static void FinishStreamsBeforeStopping(Service frontend)
+    {
+        frontend.StopGracePeriod = "10m";
+        frontend.Environment["SHUTDOWN_TIMEOUT"] = "590";
+    }
+
+    /// <summary>
+    /// Shares the JavaScript of earlier builds between frontend containers, so an app that was open
+    /// before a deploy can still load its views (frontend/server/kept-builds.ts). The image creates the
+    /// directory for its own user, which is where a new named volume takes its owner from.
+    /// </summary>
+    private static void KeepEarlierBuilds(this ComposeFile file, Service frontend)
+    {
+        frontend.Environment["KEPT_BUILDS_DIR"] = "/data/kept-builds";
+        frontend.AddVolume(new Volume { Name = "musichoarder-kept-builds", Type = "volume", Source = "musichoarder-kept-builds", Target = "/data/kept-builds" });
+        file.Volumes["musichoarder-kept-builds"] = new Volume { Name = "musichoarder-kept-builds", Driver = "local" };
     }
 
     /// <summary>

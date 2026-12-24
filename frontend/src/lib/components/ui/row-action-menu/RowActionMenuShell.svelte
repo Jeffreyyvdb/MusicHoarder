@@ -30,10 +30,11 @@
   import { Ellipsis } from '@lucide/svelte';
   import type { ClassValue } from 'svelte/elements';
   import type { LongPressPoint } from '#lib/actions/long-press.ts';
-  import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
+  import LazyOverlay from '#lib/components/LazyOverlay.svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
-  import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
-  import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
+  import LazyDropdownMenu from '#lib/components/ui/dropdown-menu/LazyDropdownMenu.svelte';
+  import { loadDropdownMenuModule } from '#lib/components/ui/dropdown-menu/lazy-dropdown-menu.ts';
+  import { loadRowActionSheet, prefetchViews } from '#lib/lazy-views.ts';
 
   type Props = {
     /** Action groups to render once mounted. Read lazily so idle rows skip building them. */
@@ -107,11 +108,9 @@
     setOpen(true);
   }
 
-  // The sheet closes before its action runs, as an iOS action sheet does, so the sheet or page
-  // the action opens is the only thing on screen.
-  function pick(action: RowAction) {
-    setOpen(false);
-    action.run();
+  /** Fetches whichever of the two this width opens. */
+  function prefetch() {
+    prefetchViews(isCompact() ? loadRowActionSheet : loadDropdownMenuModule);
   }
 </script>
 
@@ -127,6 +126,8 @@
     aria-haspopup={isCompact() ? 'dialog' : 'menu'}
     aria-expanded={open}
     class={cn(RESTING_TRIGGER, triggerClass)}
+    onpointerenter={prefetch}
+    onfocus={prefetch}
     onclick={(e) => {
       // The row behind this button plays or opens the song on click; the menu must not.
       e.stopPropagation();
@@ -160,100 +161,74 @@
     </svg>
   </button>
 {:else}
-  <DropdownMenu.Root bind:open={() => open, setOpen}>
-    <DropdownMenu.Trigger>
-      {#snippet child({ props })}
-        <Button
-          {...props}
-          {...triggerProps}
-          variant="ghost"
-          size="icon"
-          aria-label={triggerLabel}
-          class={cn(
-            'text-muted-foreground hover:text-foreground aria-expanded:text-foreground shrink-0 rounded-full pointer-coarse:size-11',
-            triggerClass
-          )}
-          onclick={(e: MouseEvent) => {
-            // The row behind this button plays or opens the song on click; the menu must not.
-            e.stopPropagation();
-            (props.onclick as ((ev: MouseEvent) => void) | undefined)?.(e);
-          }}
-          onkeydown={(e: KeyboardEvent) => {
-            // Rows handle Enter/Space themselves; keep the trigger's own key press from reaching them.
-            e.stopPropagation();
-            (props.onkeydown as ((ev: KeyboardEvent) => void) | undefined)?.(e);
-          }}
-        >
-          <Ellipsis class="size-5" />
-        </Button>
-      {/snippet}
-    </DropdownMenu.Trigger>
-    <!-- Capped at the room the screen has: opened from a row mid-way down a phone, the full menu is
-       taller than the space on either side, and it would run off the top, Play and all. -->
-    <DropdownMenu.Content
-      {customAnchor}
-      detached={openedAtPoint}
-      side="bottom"
-      align={anchor ? 'start' : 'end'}
-      {onCloseAutoFocus}
-      class={contentClass}
-    >
-      {#each groups as group, i (i)}
-        {#if i > 0}<DropdownMenu.Separator />{/if}
-        <DropdownMenu.Group>
-          {#each group as action (action.label)}
-            <DropdownMenu.Item
-              variant={action.destructive ? 'destructive' : 'default'}
-              onSelect={action.run}
-            >
-              <action.icon />
-              {action.label}
-            </DropdownMenu.Item>
-          {/each}
-        </DropdownMenu.Group>
-      {/each}
-    </DropdownMenu.Content>
-  </DropdownMenu.Root>
+  <LazyDropdownMenu bind:open={() => open, setOpen}>
+    {#snippet trigger({ props })}
+      <Button
+        {...props}
+        {...triggerProps}
+        variant="ghost"
+        size="icon"
+        aria-label={triggerLabel}
+        class={cn(
+          'text-muted-foreground hover:text-foreground aria-expanded:text-foreground shrink-0 rounded-full pointer-coarse:size-11',
+          triggerClass
+        )}
+        onclick={(e: MouseEvent) => {
+          // The row behind this button plays or opens the song on click; the menu must not.
+          e.stopPropagation();
+          (props.onclick as ((ev: MouseEvent) => void) | undefined)?.(e);
+        }}
+        onkeydown={(e: KeyboardEvent) => {
+          // Rows handle Enter/Space themselves; keep the trigger's own key press from reaching them.
+          e.stopPropagation();
+          (props.onkeydown as ((ev: KeyboardEvent) => void) | undefined)?.(e);
+        }}
+      >
+        <Ellipsis class="size-5" />
+      </Button>
+    {/snippet}
+    {#snippet content(DropdownMenu)}
+      <!-- Capped at the room the screen has: opened from a row mid-way down a phone, the full menu is
+         taller than the space on either side, and it would run off the top, Play and all. -->
+      <DropdownMenu.Content
+        {customAnchor}
+        detached={openedAtPoint}
+        side="bottom"
+        align={anchor ? 'start' : 'end'}
+        {onCloseAutoFocus}
+        class={contentClass}
+      >
+        {#each groups as group, i (i)}
+          {#if i > 0}<DropdownMenu.Separator />{/if}
+          <DropdownMenu.Group>
+            {#each group as action (action.label)}
+              <DropdownMenu.Item
+                variant={action.destructive ? 'destructive' : 'default'}
+                onSelect={action.run}
+              >
+                <action.icon />
+                {action.label}
+              </DropdownMenu.Item>
+            {/each}
+          </DropdownMenu.Group>
+        {/each}
+      </DropdownMenu.Content>
+    {/snippet}
+  </LazyDropdownMenu>
 {/if}
 
 {#if mounted && isCompact()}
-  <!-- showClose off: Cancel is the way out, at the bottom where the thumb is (see ActionSheet). -->
-  <BottomSheet.Root
-    bind:open={() => open, setOpen}
-    {nested}
-    showClose={false}
-    class={sheetClass}
-    title={sheetTitle}
-    description={sheetDescription}
-    {onCloseAutoFocus}
-  >
-    <div class={cn('flex flex-col', nested ? 'gap-3' : 'gap-4')}>
-      {#each groups as group, i (i)}
-        <GroupedList.Section>
-          {#each group as action (action.label)}
-            <GroupedList.Row
-              label={action.label}
-              destructive={action.destructive}
-              onclick={() => pick(action)}
-            >
-              {#snippet trailing()}
-                <action.icon
-                  aria-hidden="true"
-                  class={cn(
-                    'size-5',
-                    action.destructive ? 'text-destructive-text' : 'text-muted-foreground'
-                  )}
-                />
-              {/snippet}
-            </GroupedList.Row>
-          {/each}
-        </GroupedList.Section>
-      {/each}
-      <GroupedList.Section>
-        <GroupedList.Row onclick={() => setOpen(false)}>
-          <span class="text-body text-primary text-center font-semibold">Cancel</span>
-        </GroupedList.Row>
-      </GroupedList.Section>
-    </div>
-  </BottomSheet.Root>
+  <LazyOverlay active={open} load={loadRowActionSheet} onError={() => setOpen(false)}>
+    {#snippet children(RowActionSheet)}
+      <RowActionSheet
+        bind:open={() => open, setOpen}
+        {groups}
+        {nested}
+        class={sheetClass}
+        title={sheetTitle}
+        description={sheetDescription}
+        {onCloseAutoFocus}
+      />
+    {/snippet}
+  </LazyOverlay>
 {/if}

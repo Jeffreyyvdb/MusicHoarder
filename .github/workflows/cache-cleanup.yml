@@ -1,0 +1,235 @@
+# Prunes stale GitHub Actions caches so repository cache usage stays well below the 10 GB quota
+# and active `main` Docker Buildx, NuGet, Bun, pip, Gradle, and CodeQL caches remain warm without
+# eviction.
+#
+# Runs:
+#   - On `pull_request` `closed` (same-repo PRs): removes `refs/pull/<n>/{merge,head}` and the PR's
+#     head branch cache (strictly non-`main`).
+#   - On branch `delete` (non-`main`): removes `refs/heads/<branch>` caches (strictly non-`main`).
+#   - On `schedule` (every 6 hours) and `workflow_dispatch`:
+#       1. Sweeps non-`main` `Linux-nuget-*` caches (created by GitHub's managed Automatic
+#          Dependency Submission runs on open feature branches), `refs/heads/dependabot/*` caches,
+#          closed `refs/pull/*` caches (including fork PRs), and caches for deleted non-`main`
+#          branches.
+#       2. Prunes superseded `refs/heads/main` caches for keyed dependency and CodeQL prefixes
+#          (`nuget-Linux-`, `bun-`, `pip-`, `gradle-home-`, and per-language `codeql-overlay-`),
+#          always retaining the newest entry per prefix.
+#
+# Entries that a kept cache can still point at are left to GitHub's own eviction: BuildKit layers
+# (`buildkit-blob-`, shared by every image's index) and the Gradle payloads next to `gradle-home-`
+# (`gradle-dependencies-`, `gradle-transforms-`, ...).
+name: Cache cleanup
+
+on:
+  pull_request:
+    types: [closed]
+  delete:
+  schedule:
+    - cron: "37 */6 * * *" # every 6 hours
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only list caches that would be deleted"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# Event-driven PR/branch cleanups run per target so concurrent PR closes do not drop each other;
+# scheduled and manual sweeps serialize cleanly without cancelling an in-flight sweep.
+concurrency:
+  group: >-
+    cache-cleanup-${{
+      github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) ||
+      (github.event_name == 'delete' && format('branch-{0}', github.event.ref) || 'sweep')
+    }}
+  cancel-in-progress: false
+
+jobs:
+  prune-caches:
+    name: Prune caches
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Fork PR closes have a read-only GITHUB_TOKEN; the scheduled sweep cleans up their caches.
+    if: >-
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'delete' && github.event.ref_type == 'branch' && github.event.ref != 'main') ||
+      github.event_name == 'schedule' ||
+      github.event_name == 'workflow_dispatch'
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Prune GitHub Actions caches
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          DELETE_REF: ${{ github.event.ref }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && '1' || '' }}
+        run: |
+          set -euo pipefail
+
+          caches_json="$(gh api --paginate "/repos/${REPO}/actions/caches?per_page=100" | jq -s '[.[].actions_caches[]?]')"
+          total_caches="$(jq 'length' <<< "$caches_json")"
+          echo "Found ${total_caches} total cache entries in ${REPO}."
+
+          if [ "$total_caches" -eq 0 ]; then
+            exit 0
+          fi
+
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            if [ -z "$PR_NUMBER" ]; then
+              echo "::error::Missing PR number on pull_request event."
+              exit 1
+            fi
+            targets_json="$(jq -c \
+              --arg pr "$PR_NUMBER" \
+              --arg head_ref "$PR_HEAD_REF" \
+              '[.[] | select(
+                .ref != "refs/heads/main" and (
+                  .ref == ("refs/pull/" + $pr + "/merge") or
+                  .ref == ("refs/pull/" + $pr + "/head") or
+                  ($head_ref != "" and $head_ref != "main" and .ref == ("refs/heads/" + $head_ref))
+                )
+              ) | . + {reason: "non-main"}]' <<< "$caches_json")"
+          elif [ "$EVENT_NAME" = "delete" ]; then
+            if [ -z "$DELETE_REF" ] || [ "$DELETE_REF" = "main" ]; then
+              echo "Skipping delete event for ref '${DELETE_REF}'."
+              exit 0
+            fi
+            targets_json="$(jq -c \
+              --arg branch "$DELETE_REF" \
+              '[.[] | select(.ref != "refs/heads/main" and .ref == ("refs/heads/" + $branch)) | . + {reason: "non-main"}]' \
+              <<< "$caches_json")"
+          else
+            # schedule or workflow_dispatch:
+            #   1. Prune non-main Linux-nuget-* caches (created by GitHub's managed Automatic
+            #      Dependency Submission runs on open feature branches), refs/heads/dependabot/*
+            #      caches, closed refs/pull/* caches, and deleted non-main branch caches.
+            #   2. Prune superseded refs/heads/main caches for keyed dependency and CodeQL prefixes
+            #      (nuget-Linux-, bun-, pip-, gradle-home-, and per-language codeql-overlay-),
+            #      keeping the newest entry per prefix.
+            open_prs_json="$(gh api --paginate "/repos/${REPO}/pulls?state=open&per_page=100" | jq -s '[.[][]?.number | tostring]')"
+            branches_json="$(gh api --paginate "/repos/${REPO}/branches?per_page=100" | jq -s '[.[][]?.name]')"
+            targets_json="$(jq -c \
+              --argjson open_prs "$open_prs_json" \
+              --argjson branches "$branches_json" \
+              '
+              def parse_epoch:
+                if type == "string" and length > 0 then
+                  (sub("\\.[0-9]+Z$"; "Z") | try fromdateiso8601 catch null)
+                else
+                  null
+                end;
+
+              def main_keyed_prefix:
+                if test("^nuget-Linux-") then
+                  "nuget-Linux-"
+                elif test("^bun-.+-[0-9a-fA-F]{8,}$") then
+                  capture("^(?<p>bun-.+-)[0-9a-fA-F]{8,}$").p
+                elif test("^pip-.+-[0-9a-fA-F]{8,}$") then
+                  capture("^(?<p>pip-.+-)[0-9a-fA-F]{8,}$").p
+                elif test("^gradle-home-.+[-|][0-9a-fA-F]{8,}$") then
+                  capture("^(?<p>gradle-home-.+[-|])[0-9a-fA-F]{8,}$").p
+                elif test("^codeql-overlay-") then
+                  sub("-[0-9a-f]{40}-[0-9]+-[0-9]+$"; "")
+                else
+                  null
+                end;
+
+              (
+                [.[] | select(
+                  .ref != "refs/heads/main" and (
+                    ((.key // "") | startswith("Linux-nuget-")) or
+                    (.ref | startswith("refs/heads/dependabot/")) or
+                    ((.ref | test("^refs/pull/[0-9]+/")) and
+                      ((.ref | capture("^refs/pull/(?<n>[0-9]+)/").n) as $pr | ($open_prs | index($pr) == null))) or
+                    ((.ref | startswith("refs/heads/")) and
+                      ((.ref | sub("^refs/heads/"; "")) as $b | ($b != "main") and ($branches | index($b) == null)))
+                  )
+                ) | . + {reason: "non-main"}]
+              ) + (
+                [.[] | select(.ref == "refs/heads/main")
+                  | ((.key // "") | main_keyed_prefix) as $prefix
+                  | select($prefix != null)
+                  | . + {_prefix: $prefix}]
+                | group_by(._prefix)
+                | map(
+                    sort_by([(((.created_at // "") | parse_epoch) // 0), (((.last_accessed_at // "") | parse_epoch) // 0), (.id // 0)])
+                    | reverse
+                    | .[1:][]
+                    | del(._prefix) + {reason: "main-superseded"}
+                  )
+              )
+              | unique_by(.id)
+              ' <<< "$caches_json")"
+          fi
+
+          target_count="$(jq 'length' <<< "$targets_json")"
+          if [ "$target_count" -eq 0 ]; then
+            echo "No matching caches to prune."
+            exit 0
+          fi
+
+          deleted_non_main=0
+          bytes_reclaimed_non_main=0
+          deleted_main=0
+          bytes_reclaimed_main=0
+          while IFS=$'\t' read -r cache_id cache_ref cache_reason cache_size cache_key; do
+            # Defense in depth: pull_request and delete events must never touch refs/heads/main,
+            # and sweeps may only delete main caches classified as superseded.
+            if [ "$cache_ref" = "refs/heads/main" ]; then
+              if [ "$EVENT_NAME" != "schedule" ] && [ "$EVENT_NAME" != "workflow_dispatch" ]; then
+                echo "::error::Refusing to delete main cache ${cache_id} (${cache_key}) on ${EVENT_NAME} event."
+                exit 1
+              fi
+              if [ "$cache_reason" != "main-superseded" ]; then
+                echo "::error::Refusing to delete main cache ${cache_id} (${cache_key}) with unexpected reason '${cache_reason}'."
+                exit 1
+              fi
+            fi
+
+            size_mb=$(( (cache_size + 524288) / 1048576 ))
+            if [ -n "$DRY_RUN" ]; then
+              echo "[dry-run] Would delete cache ${cache_id}: reason=${cache_reason} ref=${cache_ref} key=${cache_key} (${size_mb} MB)"
+              if [ "$cache_ref" = "refs/heads/main" ]; then
+                deleted_main=$((deleted_main + 1))
+                bytes_reclaimed_main=$((bytes_reclaimed_main + cache_size))
+              else
+                deleted_non_main=$((deleted_non_main + 1))
+                bytes_reclaimed_non_main=$((bytes_reclaimed_non_main + cache_size))
+              fi
+              continue
+            fi
+
+            echo "Deleting cache ${cache_id}: reason=${cache_reason} ref=${cache_ref} key=${cache_key} (${size_mb} MB)"
+            if err="$(gh api --method DELETE "/repos/${REPO}/actions/caches/${cache_id}" 2>&1)"; then
+              if [ "$cache_ref" = "refs/heads/main" ]; then
+                deleted_main=$((deleted_main + 1))
+                bytes_reclaimed_main=$((bytes_reclaimed_main + cache_size))
+              else
+                deleted_non_main=$((deleted_non_main + 1))
+                bytes_reclaimed_non_main=$((bytes_reclaimed_non_main + cache_size))
+              fi
+            elif [[ "$err" == *"404"* || "$err" == *"Not Found"* ]]; then
+              echo "Cache ${cache_id} was already deleted or evicted."
+            else
+              echo "::warning::Failed to delete cache ${cache_id} (${cache_ref}): ${err}"
+            fi
+          done < <(jq -r '.[] | [.id, .ref, .reason, (.size_in_bytes // 0), .key] | @tsv' <<< "$targets_json")
+
+          deleted_total=$((deleted_non_main + deleted_main))
+          bytes_reclaimed_total=$((bytes_reclaimed_non_main + bytes_reclaimed_main))
+          reclaimed_non_main_mb=$(( (bytes_reclaimed_non_main + 524288) / 1048576 ))
+          reclaimed_main_mb=$(( (bytes_reclaimed_main + 524288) / 1048576 ))
+          reclaimed_total_mb=$(( (bytes_reclaimed_total + 524288) / 1048576 ))
+          if [ -n "$DRY_RUN" ]; then
+            echo "[dry-run] Matched ${deleted_total} cache entries (~${reclaimed_total_mb} MB): ${deleted_non_main} non-main (~${reclaimed_non_main_mb} MB), ${deleted_main} main (~${reclaimed_main_mb} MB)."
+          else
+            echo "Pruned ${deleted_total} cache entries (~${reclaimed_total_mb} MB reclaimed): ${deleted_non_main} non-main (~${reclaimed_non_main_mb} MB), ${deleted_main} main (~${reclaimed_main_mb} MB)."
+          fi

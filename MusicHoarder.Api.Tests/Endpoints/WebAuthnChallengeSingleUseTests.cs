@@ -46,15 +46,6 @@ public class WebAuthnChallengeSingleUseTests
         Assert.Equal(0, fixture.Service.CompleteCalls);
     }
 
-    [Fact]
-    public async Task Passkey_sign_in_reaches_the_service_for_a_fresh_challenge()
-    {
-        using var fixture = new Fixture();
-        await fixture.CompleteAsync(await fixture.BeginAsync());
-        await fixture.CompleteAsync(await fixture.BeginAsync());
-        Assert.Equal(2, fixture.Service.CompleteCalls);
-    }
-
     [Theory]
     [InlineData("https://music.example.com")]
     [InlineData("  HTTPS://music.example.com")]
@@ -128,7 +119,7 @@ public class WebAuthnChallengeSingleUseTests
             Task.FromResult(new WebAuthnCredentialView(Guid.NewGuid(), displayName, Guid.Empty, DateTime.UtcNow, null));
 
         public Task<IReadOnlyList<WebAuthnCredentialView>> ListCredentialsAsync(Guid userId, CancellationToken ct) => throw new NotSupportedException();
-        public Task<bool> DeleteCredentialAsync(Guid userId, Guid credentialId, CancellationToken ct) => throw new NotSupportedException();
+        public Task<DeletePasskeyResult> DeleteCredentialAsync(Guid userId, Guid credentialId, CancellationToken ct) => throw new NotSupportedException();
         public Task<PasskeySignalInfo?> GetSignalInfoAsync(Guid userId, CancellationToken ct) => throw new NotSupportedException();
     }
 

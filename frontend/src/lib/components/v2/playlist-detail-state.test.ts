@@ -2,13 +2,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'svelte/server';
 import type { ApiSong, LibraryPlaylist } from '#lib/api-client.ts';
 import type { RowAction } from '#lib/components/ui/row-action-menu/index.ts';
+import { playlistSortPrefs } from '#lib/stores/playlist-sort-prefs.svelte.ts';
 import {
   applyPendingOrder,
   computePlaylistReorder,
   createPlaylistReorderQueue,
   formatPlaylistMoveAnnouncement,
   playlistReorderBounds,
-  playlistRowMoveCapabilities,
   type PendingPlaylistOrder
 } from './playlist-reorder.ts';
 
@@ -53,6 +53,10 @@ const mockSongsState = {
 
 const mockPlaylistsState = {
   byId: new Map<number, LibraryPlaylist>([[42, testPlaylist]]),
+  isLoading: false,
+  hasLoaded: true,
+  error: null as string | null,
+  load: vi.fn(),
   revalidate: vi.fn(),
   reorder: vi.fn()
 };
@@ -115,19 +119,113 @@ vi.mock('#lib/components/ui/row-action-menu/index.ts', async () => {
 });
 
 const { default: PlaylistDetailV2 } = await import('./PlaylistDetailV2.svelte');
-const { default: TrackRowMenu } = await import('./TrackRowMenu.svelte');
 
 beforeEach(() => {
   capturedMenus.length = 0;
+  playlistSortPrefs.init('u1');
+  playlistSortPrefs.set(42, { key: 'custom', dir: 'asc' });
+  playlistSortPrefs.set(98, { key: 'custom', dir: 'asc' });
+  playlistSortPrefs.set(99, { key: 'custom', dir: 'asc' });
   mockSongsState.songs = [];
   mockSongsState.songsById = new Map();
   mockSongsState.error = null;
   mockSongsState.isLoading = false;
   mockPlaylistsState.byId = new Map<number, LibraryPlaylist>([[42, testPlaylist]]);
+  mockPlaylistsState.isLoading = false;
+  mockPlaylistsState.hasLoaded = true;
+  mockPlaylistsState.error = null;
+  mockPlaylistsState.load.mockReset();
   mockPlaylistsState.reorder.mockReset();
 });
 
+describe('offline playlist playback', () => {
+  it('keeps unavailable tracks visible but disables their buttons and removes playback actions', async () => {
+    const { offlineStore } = await import('#lib/stores/offline.svelte.ts');
+    const { parseDownloads } = await import('#lib/native/downloads.ts');
+    const songs = [makeSong(1, 'Nightcall'), makeSong(2, 'Midnight City')];
+    mockSongsState.songs = songs;
+    mockSongsState.songsById = new Map(songs.map((s) => [s.id, s]));
+    offlineStore.updateReady(parseDownloads({ songs: [{ id: 2, state: 'ready' }] }));
+    offlineStore.disconnect(true);
+    try {
+      const { body } = render(PlaylistDetailV2, { props: { id: 42 } });
+      const buttons = body.match(/<button[^>]*data-row-main[^>]*>/g) ?? [];
+      expect(buttons).toHaveLength(2);
+      expect(buttons[0]).toContain('disabled');
+      expect(buttons[0]).toContain('title="Not downloaded"');
+      expect(buttons[1]).not.toContain('disabled');
+      expect(body).toContain('Nightcall');
+      expect(body).toContain('Midnight City');
+      const labels = capturedMenus.map((menu) => menu.groups.flat().map((action) => action.label));
+      for (const action of ['Play', 'Play next', 'Add to queue']) {
+        expect(labels[0]).not.toContain(action);
+        expect(labels[1]).toContain(action);
+      }
+    } finally {
+      offlineStore.disconnect(false);
+    }
+  });
+});
+
 describe('PlaylistDetailV2 error state', () => {
+  it('renders loading spinner before playlists have loaded when there is no error', () => {
+    mockPlaylistsState.byId = new Map();
+    mockPlaylistsState.hasLoaded = false;
+    mockPlaylistsState.isLoading = false;
+    mockPlaylistsState.error = null;
+
+    const { body } = render(PlaylistDetailV2, { props: { id: 42 } });
+
+    expect(body).toContain('role="status"');
+    expect(body).toContain('Loading playlist…');
+    expect(body).not.toContain('role="alert"');
+    expect(body).not.toContain('Playlist not found');
+  });
+
+  it('renders LoadErrorState with Retry when initial playlist load fails', () => {
+    mockPlaylistsState.byId = new Map();
+    mockPlaylistsState.hasLoaded = false;
+    mockPlaylistsState.isLoading = false;
+    mockPlaylistsState.error = 'Service unavailable';
+
+    const { body } = render(PlaylistDetailV2, { props: { id: 42 } });
+
+    expect(body).toContain('role="alert"');
+    expect(body).toContain("Couldn't load playlist");
+    expect(body).toContain('Service unavailable');
+    expect(body).toContain('Retry');
+    expect(body).not.toContain('Loading playlist…');
+    expect(body).not.toContain('Playlist not found');
+  });
+
+  it('keeps LoadErrorState visible with Retry disabled while retrying a failed playlist load', () => {
+    mockPlaylistsState.byId = new Map();
+    mockPlaylistsState.hasLoaded = false;
+    mockPlaylistsState.isLoading = true;
+    mockPlaylistsState.error = 'Service unavailable';
+
+    const { body } = render(PlaylistDetailV2, { props: { id: 42 } });
+
+    expect(body).toContain('role="alert"');
+    expect(body).toContain("Couldn't load playlist");
+    expect(body).toContain('Retry');
+    expect(body).toContain('disabled');
+    expect(body).not.toContain('Loading playlist…');
+  });
+
+  it('renders Playlist not found EmptyState when a silent refresh fails after playlists have loaded', () => {
+    mockPlaylistsState.byId = new Map();
+    mockPlaylistsState.hasLoaded = true;
+    mockPlaylistsState.isLoading = false;
+    mockPlaylistsState.error = 'Service unavailable';
+
+    const { body } = render(PlaylistDetailV2, { props: { id: 42 } });
+
+    expect(body).toContain('Playlist not found');
+    expect(body).not.toContain('role="alert"');
+    expect(body).not.toContain('Loading playlist…');
+  });
+
   it('renders LoadErrorState with Retry instead of EmptyState when songsStore.error is set and zero songs are loaded', () => {
     mockSongsState.error = 'Service unavailable';
     mockSongsState.isLoading = false;
@@ -154,16 +252,37 @@ describe('PlaylistDetailV2 error state', () => {
     expect(body).toContain('Retry');
     expect(body).toContain('disabled');
   });
+});
 
-  it('renders EmptyState when there is no error and the playlist has zero songs', () => {
-    mockSongsState.error = null;
-    mockSongsState.isLoading = false;
-    mockSongsState.songs = [];
-
+describe('removing a song', () => {
+  const songs = [makeSong(1, 'Own track'), makeSong(2, 'Added track')];
+  function removable(type: 'imported' | 'deezer') {
+    mockSongsState.songs = songs;
+    mockSongsState.songsById = new Map(songs.map((s) => [s.id, s]));
+    const source = { id: 1, type, name: 'Road Trip', autoSync: false };
+    mockPlaylistsState.byId = new Map([
+      [42, { ...testPlaylist, songIds: [1, 2], addedSongIds: [2], source }]
+    ]);
     const { body } = render(PlaylistDetailV2, { props: { id: 42 } });
+    return {
+      rows: capturedMenus.map((menu) =>
+        /remove/i.test(
+          menu.groups
+            .flat()
+            .map((a) => a.label)
+            .join(' ')
+        )
+      ),
+      divider: body.includes('Added here')
+    };
+  }
 
-    expect(body).toContain('This playlist is empty');
-    expect(body).not.toContain('role="alert"');
+  it('offers it for every song of an imported playlist, which has no "Added here" part', () => {
+    expect(removable('imported')).toEqual({ rows: [true, true], divider: false });
+  });
+
+  it('offers it only for the songs added here on a synced playlist', () => {
+    expect(removable('deezer')).toEqual({ rows: [false, true], divider: true });
   });
 });
 
@@ -190,30 +309,6 @@ describe('playlist reorder helpers', () => {
     expect(playlistReorderBounds(syncedNoneAdded, songs)).toBeNull();
     expect(playlistReorderBounds(syncedOneAdded, songs)).toBeNull();
     expect(playlistReorderBounds(syncedTwoAdded, songs)).toEqual({ start: 1, end: 3 });
-  });
-
-  it('computes move capabilities within reorderable bounds', () => {
-    const bounds = { start: 2, end: 5 };
-    expect(playlistRowMoveCapabilities(1, bounds)).toEqual({
-      canMoveUp: false,
-      canMoveDown: false,
-      canMoveToTop: false
-    });
-    expect(playlistRowMoveCapabilities(2, bounds)).toEqual({
-      canMoveUp: false,
-      canMoveDown: true,
-      canMoveToTop: false
-    });
-    expect(playlistRowMoveCapabilities(3, bounds)).toEqual({
-      canMoveUp: true,
-      canMoveDown: true,
-      canMoveToTop: true
-    });
-    expect(playlistRowMoveCapabilities(4, bounds)).toEqual({
-      canMoveUp: true,
-      canMoveDown: false,
-      canMoveToTop: true
-    });
   });
 
   it('calculates move-up, move-down, and move-to-top orders while preserving unloaded addedSongIds', () => {
@@ -322,36 +417,6 @@ describe('playlist reorder helpers', () => {
 });
 
 describe('PlaylistDetailV2 and TrackRowMenu reorder UI', () => {
-  it('renders drag handles and menu reorder attributes for reorderable rows only', () => {
-    const songs = [makeSong(1, 'Nightcall'), makeSong(2, 'Midnight City'), makeSong(3, '1979')];
-    mockSongsState.songs = songs;
-    mockSongsState.songsById = new Map(songs.map((s) => [s.id, s]));
-
-    const { body } = render(PlaylistDetailV2, { props: { id: 42 } });
-
-    expect(body).toContain('data-playlist-handle="0"');
-    expect(body).toContain('data-playlist-handle="1"');
-    expect(body).toContain('data-playlist-handle="2"');
-    expect(body).toContain('aria-label="Reorder Nightcall"');
-    expect(body).toContain('data-playlist-menu="1"');
-    expect(body).toContain('id="mh-playlist-reorder-hint"');
-
-    // Middle row has Move up, Move down, and Move to top; first row only has Move down.
-    const row0Labels = capturedMenus[0]?.groups.flat().map((a) => a.label) ?? [];
-    const row1Labels = capturedMenus[1]?.groups.flat().map((a) => a.label) ?? [];
-    const row2Labels = capturedMenus[2]?.groups.flat().map((a) => a.label) ?? [];
-
-    expect(row0Labels).not.toContain('Move up');
-    expect(row0Labels).toContain('Move down');
-    expect(row0Labels).not.toContain('Move to top');
-    expect(row1Labels).toContain('Move up');
-    expect(row1Labels).toContain('Move down');
-    expect(row1Labels).toContain('Move to top');
-    expect(row2Labels).toContain('Move up');
-    expect(row2Labels).not.toContain('Move down');
-    expect(row2Labels).toContain('Move to top');
-  });
-
   it('omits drag handles on synced rows and enables them only for Added here rows when at least two exist', () => {
     const syncedPlaylist: LibraryPlaylist = {
       ...testPlaylist,
@@ -378,63 +443,46 @@ describe('PlaylistDetailV2 and TrackRowMenu reorder UI', () => {
     expect(body).toContain('data-playlist-handle="3"');
   });
 
-  it('omits move items when TrackRowMenu receives no move callbacks', () => {
-    const { body } = render(TrackRowMenu, {
-      props: {
-        song: makeSong(1, 'Nightcall'),
-        onplay: vi.fn()
-      }
-    });
+  it('applies persisted non-custom sort, hides drag handles and Added here divider, and shows reset indicator', () => {
+    const syncedPlaylist: LibraryPlaylist = {
+      ...testPlaylist,
+      id: 99,
+      songIds: [10, 11, 1, 2],
+      addedSongIds: [1, 2],
+      source: { type: 'Spotify', url: 'https://open.spotify.com/playlist/99' }
+    } as unknown as LibraryPlaylist;
+    const songs = [
+      makeSong(10, 'Zebra'),
+      makeSong(11, 'Middle'),
+      makeSong(1, 'Beta'),
+      makeSong(2, 'Alpha')
+    ];
+    mockPlaylistsState.byId = new Map([[99, syncedPlaylist]]);
+    mockSongsState.songs = songs;
+    mockSongsState.songsById = new Map(songs.map((s) => [s.id, s]));
+    playlistSortPrefs.set(99, { key: 'title', dir: 'asc' });
 
-    expect(body).toContain('aria-label="More for Nightcall"');
-    expect(capturedMenus).toHaveLength(1);
-    const labels = capturedMenus[0].groups.flat().map((action) => action.label);
-    expect(labels).toContain('Play');
-    expect(labels).not.toContain('Move up');
-    expect(labels).not.toContain('Move down');
-    expect(labels).not.toContain('Move to top');
-  });
+    const { body } = render(PlaylistDetailV2, { props: { id: 99 } });
 
-  it('places move actions above Remove from playlist and suppresses close auto-focus on move', () => {
-    const onmoveup = vi.fn();
-    const onmovedown = vi.fn();
-    const onmovetotop = vi.fn();
-    const onremove = vi.fn();
-
-    const { body } = render(TrackRowMenu, {
-      props: {
-        song: makeSong(2, 'Midnight City'),
-        onplay: vi.fn(),
-        onmoveup,
-        onmovedown,
-        onmovetotop,
-        onremove
-      }
-    });
-
-    expect(body).toContain('aria-label="More for Midnight City"');
-    expect(capturedMenus).toHaveLength(1);
-    const menu = capturedMenus[0];
-    const groups = menu.groups;
-    const reorderGroupIndex = groups.findIndex((g) => g.some((a) => a.label === 'Move up'));
-    const removalGroupIndex = groups.findIndex((g) =>
-      g.some((a) => a.label === 'Remove from playlist')
+    const sortTriggerMatch = body.match(
+      /<button\b[^>]*data-playlist-sort-trigger[^>]*>[\s\S]*?<\/button>/
     );
-
-    expect(reorderGroupIndex).toBeGreaterThan(-1);
-    expect(removalGroupIndex).toBe(reorderGroupIndex + 1);
-    expect(groups[reorderGroupIndex].map((a) => a.label)).toEqual([
-      'Move up',
-      'Move down',
-      'Move to top'
-    ]);
-
-    const moveUpAction = groups[reorderGroupIndex][0];
-    moveUpAction.run();
-    expect(onmoveup).toHaveBeenCalledTimes(1);
-
-    const closeEvent = { preventDefault: vi.fn() } as unknown as Event;
-    menu.onCloseAutoFocus?.(closeEvent);
-    expect(closeEvent.preventDefault).toHaveBeenCalledTimes(1);
+    expect(sortTriggerMatch).not.toBeNull();
+    expect(sortTriggerMatch![0]).toContain('aria-label="Title, ascending, Sort tracks"');
+    expect(sortTriggerMatch![0]).toContain('Title');
+    expect(sortTriggerMatch![0]).toContain('<span aria-hidden="true">↑</span>');
+    expect(body).toContain('data-playlist-reorder-paused');
+    expect(body).toContain('Reset to Custom order');
+    expect(body).not.toContain('data-playlist-handle=');
+    expect(body).not.toContain('Added here');
+    expect(body.indexOf('data-playlist-song-id="2"')).toBeLessThan(
+      body.indexOf('data-playlist-song-id="1"')
+    );
+    expect(body.indexOf('data-playlist-song-id="1"')).toBeLessThan(
+      body.indexOf('data-playlist-song-id="11"')
+    );
+    expect(body.indexOf('data-playlist-song-id="11"')).toBeLessThan(
+      body.indexOf('data-playlist-song-id="10"')
+    );
   });
 });

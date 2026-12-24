@@ -178,6 +178,7 @@ public class MusicVideoBackgroundService(
                 .IgnoreQueryFilters()
                 .Where(v => v.Status == MusicVideoStatus.Ready
                     && v.FilePath != null
+                    && v.PurgedAtUtc == null
                     && v.LetterboxFraction == null
                     && db.Songs.IgnoreQueryFilters().OnlyLibraryOwner().Any(s => s.Id == v.SongId && s.DeletedAtUtc == null))
                 .Select(v => v.SongId)
@@ -251,7 +252,7 @@ public class MusicVideoBackgroundService(
                 break;
 
             case MusicVideoWorkKind.Align:
-                if (video is { Status: MusicVideoStatus.Ready })
+                if (video is { Status: MusicVideoStatus.Ready, PurgedAtUtc: null })
                 {
                     await EnsureThumbnailAsync(song, video, ct);
                     // Manual offsets stand until something invalidates them (the upgrade-merge hook
@@ -267,7 +268,7 @@ public class MusicVideoBackgroundService(
 
             case MusicVideoWorkKind.Measure:
                 // Only a still-unmeasured row: a refetch since the enqueue has measured its new file.
-                if (video is { Status: MusicVideoStatus.Ready, LetterboxFraction: null })
+                if (video is { Status: MusicVideoStatus.Ready, LetterboxFraction: null, PurgedAtUtc: null })
                 {
                     await MeasureMatteAsync(video, ct);
                     await db.SaveChangesAsync(ct);
@@ -291,6 +292,7 @@ public class MusicVideoBackgroundService(
         }
         video.Status = MusicVideoStatus.Fetching;
         video.LastError = null;
+        video.PurgedAtUtc = null;
         await db.SaveChangesAsync(ct);
 
         var previousPath = video.FilePath;
@@ -313,6 +315,8 @@ public class MusicVideoBackgroundService(
             }
 
             video.FilePath = result.FilePath.Replace('\\', '/');
+            video.FileSizeBytes = null;
+            video.PurgedAtUtc = null;
             video.YouTubeVideoId = result.YouTubeVideoId;
             video.DurationSeconds = result.DurationSeconds;
             video.Status = MusicVideoStatus.Ready;
@@ -327,6 +331,8 @@ public class MusicVideoBackgroundService(
             video.LetterboxFraction = null;
             video.PillarboxFraction = null;
             await MeasureMatteAsync(video, ct);
+            // Every column, also what reads unchanged here: the row may have been purged while this downloaded.
+            db.Entry(video).State = EntityState.Modified;
         }
         else if (previousPath is not null && File.Exists(previousPath))
         {

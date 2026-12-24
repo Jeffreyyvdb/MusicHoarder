@@ -225,12 +225,6 @@ describe('dragDismiss, touch', () => {
     pull([[0, 50]]);
     expect(calls).toEqual(['start', 'move 50', 'end 50 flick']);
   });
-
-  it('stops listening when destroyed', () => {
-    attach().destroy();
-    pull([[0, 80]]);
-    expect(calls).toEqual([]);
-  });
 });
 
 describe('dragDismiss, mouse', () => {

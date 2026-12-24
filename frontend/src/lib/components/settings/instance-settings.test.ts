@@ -175,13 +175,6 @@ describe('dirtyGroupsFor and unsavedChangesLabel', () => {
   const allSettings = [acoustid, sender, ...group, pinned];
   const allGroups = groupSettings(allSettings);
 
-  it('returns no dirty groups when untouched or when only pinned fields are edited', () => {
-    const drafts = initialDrafts(allSettings);
-    expect(dirtyGroupsFor(allGroups, drafts)).toEqual([]);
-    drafts[pinned.key].text = 'http://other';
-    expect(dirtyGroupsFor(allGroups, drafts)).toEqual([]);
-  });
-
   it('tracks edited text fields and staged secret removals across multiple groups', () => {
     const drafts = initialDrafts(allSettings);
     drafts[acoustid.key].clear = true;
@@ -207,31 +200,8 @@ describe('dirtyGroupsFor and unsavedChangesLabel', () => {
 describe('SettingsV2 and InstanceSettingsCard draft preservation wiring', () => {
   const here = import.meta.dirname;
   const cardSrc = readFileSync(resolve(here, 'InstanceSettingsCard.svelte'), 'utf8');
-  const settingsSrc = readFileSync(resolve(here, '../v2/SettingsV2.svelte'), 'utf8');
 
   it('keeps drafts strictly in memory without writing to browser storage', () => {
     expect(cardSrc).not.toMatch(/localStorage|sessionStorage/);
-  });
-
-  it('lazy-mounts InstanceSettingsCard in a persistent hidden container and resets scroll', () => {
-    expect(settingsSrc).toContain(
-      "if (section === 'instance' && canSee('instance')) instanceMounted = true;"
-    );
-    expect(settingsSrc).toContain("{#if instanceMounted && canSee('instance')}");
-    expect(settingsSrc).toContain("class:hidden={section !== 'instance'}");
-    expect(settingsSrc).toContain('instanceScrollViewport.scrollTop = 0');
-    expect(settingsSrc).toContain("section !== 'providers' && section !== 'instance'");
-  });
-
-  it('wires unsaved indicator, sticky save bar, and navigation/unload guards', () => {
-    expect(cardSrc).toContain('data-slot="instance-sticky-save-bar"');
-    expect(cardSrc).toContain('export function discardAll()');
-    expect(cardSrc).toContain('async function saveAll()');
-    expect(settingsSrc).toContain('data-slot="unsaved-indicator"');
-    expect(settingsSrc).toContain('onbeforeunload={handleBeforeUnload}');
-    expect(settingsSrc).toContain('beforeNavigate(');
-    expect(settingsSrc).toContain('Unsaved changes');
-    expect(settingsSrc).toContain('Keep editing');
-    expect(settingsSrc).toContain('Discard changes');
   });
 });

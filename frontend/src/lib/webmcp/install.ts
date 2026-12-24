@@ -117,16 +117,16 @@ export async function toolsFor(user: SessionUser): Promise<ModelContextTool[]> {
     canEditPlaylists: !demo
   });
 
-  // The Inbox is admin's, and demo's to look at; a member has none.
-  if (isAdmin(user) || demo) {
+  // The Inbox tools are admin's; a member, and the demo, have none.
+  if (isAdmin(user)) {
     const { createInboxTools } = await import('./admin-tools.ts');
     tools.push(
       ...createInboxTools({
-        counts: async (includeNames) => {
+        counts: async () => {
           await Promise.all([
             library(),
             refreshInboxQueueCounts(true),
-            includeNames ? refreshInboxNameCounts(true) : Promise.resolve()
+            refreshInboxNameCounts(true)
           ]);
           return inboxCounts();
         },
@@ -139,8 +139,7 @@ export async function toolsFor(user: SessionUser): Promise<ModelContextTool[]> {
           );
           void songsStore.loadSongs({ silent: true });
           void refreshInboxQueueCounts(true);
-        },
-        isAdmin: isAdmin(user)
+        }
       })
     );
   }

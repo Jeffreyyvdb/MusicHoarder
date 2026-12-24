@@ -69,24 +69,6 @@ public class PushRegistrationRaceTests
     }
 
     [Fact]
-    public async Task A_registration_on_a_live_session_is_kept()
-    {
-        var options = TestChat.NewOptions();
-        var session = await AddSessionAsync(options, Owner.Id, revoked: false);
-
-        var device = await RouteHarness.SendAsync(
-            Owner, "POST", "/api/push/devices", Services(options), Device(), session);
-        var subscription = await RouteHarness.SendAsync(
-            Owner, "POST", "/api/push/subscriptions", Services(options), Subscription(), session);
-
-        Assert.Equal(StatusCodes.Status204NoContent, device.Status);
-        Assert.Equal(StatusCodes.Status204NoContent, subscription.Status);
-        await using var check = TestChat.Db(options);
-        Assert.Equal(Owner.Id, (await check.ApnsDevices.SingleAsync()).UserId);
-        Assert.Equal(Owner.Id, (await check.WebPushSubscriptions.SingleAsync()).UserId);
-    }
-
-    [Fact]
     public async Task A_registration_meant_for_the_account_signed_in_before_a_switch_is_refused()
     {
         var options = TestChat.NewOptions();

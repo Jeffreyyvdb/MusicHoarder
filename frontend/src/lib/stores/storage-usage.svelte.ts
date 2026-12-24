@@ -5,13 +5,13 @@
  * (minutes on a large share) and runs in the API's background, so while `computing` is set the
  * store polls until the snapshot lands (paused while the page is hidden, `#lib/poll`).
  */
+import { ApiError } from '#lib/api/core.ts';
 import {
-  ApiError,
   fetchStorageUsage,
   refreshStorageUsage,
   type StorageUsageResponse,
   type StorageUsageSnapshot
-} from '#lib/api-client.ts';
+} from '#lib/api/overview.ts';
 import { poll } from '#lib/poll.ts';
 
 const POLL_INTERVAL_MS = 2_000;
@@ -95,9 +95,6 @@ export const storageUsage = {
   },
   get error() {
     return error;
-  },
-  get loaded() {
-    return loaded;
   },
   get dialogOpen() {
     return dialogOpen;

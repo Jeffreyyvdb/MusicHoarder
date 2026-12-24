@@ -5,15 +5,24 @@ using Microsoft.Net.Http.Headers;
 
 namespace MusicHoarder.Api.Audio;
 
-/// <summary>What a stream request asked for: the file as it is, or decoded to WAV.</summary>
+/// <summary>What a stream request asked for: the file as it is, decoded to WAV, or transcoded to a lossy codec.</summary>
 public enum StreamFormat
 {
     Original,
     Wav,
+    Aac,
+    Opus,
+    Mp3,
 }
 
 public static class StreamFormats
 {
+    /// <summary>Supported target bitrates (kbps) for on-demand lossy transcoding.</summary>
+    public static readonly int[] AllowedBitrates = [128, 192, 256, 320];
+
+    /// <summary>Default target bitrate (kbps) when a transcoded format is requested without <c>?bitrate=</c>.</summary>
+    public const int DefaultBitrate = 192;
+
     /// <summary>
     /// Parses the stream endpoints' <c>?format=</c> value. Absent means the original; anything other
     /// than a known format is rejected rather than silently served as the original, so a client asking
@@ -29,8 +38,64 @@ public static class StreamFormats
             format = StreamFormat.Wav;
             return true;
         }
+        if (string.Equals(value, "aac", StringComparison.OrdinalIgnoreCase))
+        {
+            format = StreamFormat.Aac;
+            return true;
+        }
+        if (string.Equals(value, "opus", StringComparison.OrdinalIgnoreCase))
+        {
+            format = StreamFormat.Opus;
+            return true;
+        }
+        if (string.Equals(value, "mp3", StringComparison.OrdinalIgnoreCase))
+        {
+            format = StreamFormat.Mp3;
+            return true;
+        }
         return false;
     }
+
+    /// <summary>
+    /// Validates the optional <c>?bitrate=</c> query value (kbps). Null resolves to
+    /// <see cref="DefaultBitrate"/>; any non-null value outside <see cref="AllowedBitrates"/> is rejected.
+    /// </summary>
+    public static bool TryParseBitrate(int? value, out int bitrate)
+    {
+        if (value is null)
+        {
+            bitrate = DefaultBitrate;
+            return true;
+        }
+        if (Array.IndexOf(AllowedBitrates, value.Value) >= 0)
+        {
+            bitrate = value.Value;
+            return true;
+        }
+        bitrate = 0;
+        return false;
+    }
+
+    public static bool IsTranscoded(StreamFormat format) =>
+        format is StreamFormat.Aac or StreamFormat.Opus or StreamFormat.Mp3;
+
+    public static string ContentTypeFor(StreamFormat format) => format switch
+    {
+        StreamFormat.Aac => "audio/mp4",
+        StreamFormat.Opus => "audio/ogg",
+        StreamFormat.Mp3 => "audio/mpeg",
+        StreamFormat.Wav => "audio/wav",
+        _ => "application/octet-stream",
+    };
+
+    public static string FileExtensionFor(StreamFormat format) => format switch
+    {
+        StreamFormat.Aac => ".m4a",
+        StreamFormat.Opus => ".opus",
+        StreamFormat.Mp3 => ".mp3",
+        StreamFormat.Wav => ".wav",
+        _ => string.Empty,
+    };
 }
 
 /// <summary>
@@ -42,10 +107,10 @@ public static class StreamFormats
 /// PCM is what makes streaming during the conversion possible. Safari will only play media from a
 /// server that answers byte-range requests, and a compressed conversion has no length until it is
 /// finished. A PCM stream's length is known before the first byte (header plus frames × 4), and any
-/// byte maps straight to a sample, so every range, including a seek far ahead, is answered by decoding
-/// from that sample (<see cref="FfmpegPcmDecoder"/>). Playback starts in about a tenth of a second,
-/// nothing is cached, and the audio is exactly what the original decodes to: no second lossy step. The
-/// cost is bandwidth, about 1.5 Mbps.
+/// byte maps straight to a sample, so every range, including a seek far ahead, can be answered while the
+/// song is still being decoded (<see cref="CachedPcmDecoder"/>). Playback starts in about a tenth of a
+/// second, and the audio is exactly what the original decodes to: no second lossy step. The cost is
+/// bandwidth, about 1.5 Mbps.
 /// </para>
 /// </summary>
 internal sealed class WavStreamResult(string sourcePath, long frames, IPcmDecoder decoder, DecodePool pool = DecodePool.Library) : IResult
@@ -60,6 +125,15 @@ internal sealed class WavStreamResult(string sourcePath, long frames, IPcmDecode
     /// than the container's length being a little generous: one second, padded with silence.
     /// </summary>
     internal const long MaxPaddingBytes = SampleRate * BlockAlign;
+
+    /// <summary>
+    /// How long a request may wait for ffprobe and a decode slot together before it is told to come back.
+    /// The frontend proxy gives up on a response after 10 s, and a 503 with Retry-After beats its 504.
+    /// </summary>
+    internal static readonly TimeSpan ReplyWithin = TimeSpan.FromSeconds(8);
+
+    /// <summary>What is left of <see cref="ReplyWithin"/> for the decode slot.</summary>
+    public TimeSpan MaxWait { get; init; } = ReplyWithin;
 
     /// <summary>Longest song a WAV header can describe (its sizes are 32-bit): a little over six hours.</summary>
     public static bool Fits(long frames) => HeaderLength - 8 + frames * BlockAlign <= uint.MaxValue;
@@ -87,7 +161,7 @@ internal sealed class WavStreamResult(string sourcePath, long frames, IPcmDecode
         var (start, end, partial) = range.Value;
         var position = start;
 
-        // Start the decoder before committing to a status, so ffmpeg missing is a clean 500 and a
+        // Open the decode before committing to a status, so ffmpeg missing is a clean 500 and a
         // server at its decode limit a clean 503.
         Stream? pcm = null;
         long skip = 0;
@@ -96,17 +170,20 @@ internal sealed class WavStreamResult(string sourcePath, long frames, IPcmDecode
             var dataOffset = Math.Max(start, HeaderLength) - HeaderLength;
             try
             {
-                pcm = decoder.Open(sourcePath, dataOffset / BlockAlign, pool);
+                pcm = await decoder.OpenAsync(new DecodeRequest(sourcePath, frames, dataOffset / BlockAlign, pool, MaxWait), ct);
             }
             catch (InvalidOperationException)
             {
                 response.StatusCode = StatusCodes.Status500InternalServerError;
                 return;
             }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                return; // The listener left while waiting for a decode slot.
+            }
             if (pcm is null)
             {
-                response.StatusCode = StatusCodes.Status503ServiceUnavailable;
-                response.Headers.RetryAfter = "2";
+                await StreamBusyResult.Instance.ExecuteAsync(http);
                 return;
             }
             skip = dataOffset % BlockAlign;
@@ -134,7 +211,7 @@ internal sealed class WavStreamResult(string sourcePath, long frames, IPcmDecode
             }
             catch (Exception ex) when (ct.IsCancellationRequested && ex is OperationCanceledException or IOException)
             {
-                // The listener skipped or seeked; disposing the decoder stops ffmpeg.
+                // The listener skipped or seeked; the decode goes on for whoever comes next.
             }
         }
     }
@@ -237,9 +314,22 @@ internal sealed class WavStreamResult(string sourcePath, long frames, IPcmDecode
     /// </summary>
     internal static string ETagFor(string path)
     {
-        var info = new FileInfo(path);
-        var identity = string.Join('|', path, info.Length, info.LastWriteTimeUtc.Ticks, "wav-v1");
+        var version = AudioFileVersion.Of(path);
+        var identity = string.Join('|', version.Path, version.Length, version.LastWriteTicks, "wav-v1");
         var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(identity)));
         return $"\"{hash[..16]}\"";
+    }
+}
+
+/// <summary>The server is at its limit for converting tracks: a 503 that says to try again in a moment.</summary>
+internal sealed class StreamBusyResult : IResult
+{
+    public static readonly StreamBusyResult Instance = new();
+
+    public Task ExecuteAsync(HttpContext http)
+    {
+        http.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+        http.Response.Headers.RetryAfter = "2";
+        return Task.CompletedTask;
     }
 }

@@ -8,7 +8,8 @@ namespace MusicHoarder.Api.Playlists;
 /// <summary>One track of a playlist before it is checked against a library: the song it points at, if any yet.</summary>
 /// <param name="SongId">The song, or null for a synced track that is not in the library yet.</param>
 /// <param name="FromSource">True for a track of the remote playlist, false for one added in MusicHoarder.</param>
-public readonly record struct PlaylistTrackRef(int? SongId, bool FromSource);
+/// <param name="WishlistItemId">The wishlist item behind a track of the source.</param>
+public readonly record struct PlaylistTrackRef(int? SongId, bool FromSource, int? WishlistItemId = null);
 
 /// <summary>What a playlist plays, in order, once its tracks are checked against a library.</summary>
 /// <param name="SongIds">Every playable song: the synced tracks, then the MusicHoarder additions.</param>
@@ -40,14 +41,14 @@ public static class PlaylistTracks
         IReadOnlyDictionary<int, WishlistSource> sources,
         CancellationToken ct)
     {
-        var bySource = await LoadSourceSongIdsAsync(db, sources.Values, ct);
+        var bySource = await LoadSourceRefsAsync(db, sources.Values, ct);
 
         var result = new Dictionary<int, List<PlaylistTrackRef>>(playlists.Count);
         foreach (var playlist in playlists)
         {
             var refs = new List<PlaylistTrackRef>();
             if (playlist.WishlistSourceId is { } sourceId && bySource.TryGetValue(sourceId, out var synced))
-                refs.AddRange(synced.Select(id => new PlaylistTrackRef(id, FromSource: true)));
+                refs.AddRange(synced);
             refs.AddRange(playlist.Entries
                 .OrderBy(e => e.Position)
                 .ThenBy(e => e.Id)
@@ -191,11 +192,11 @@ public static class PlaylistTracks
         }
     }
 
-    /// <summary>Each source's tracks in order, as song ids (null while a track is not in the library).</summary>
-    private static async Task<Dictionary<int, List<int?>>> LoadSourceSongIdsAsync(
+    /// <summary>Each source's tracks in order (without a song while it is not in the library).</summary>
+    private static async Task<Dictionary<int, List<PlaylistTrackRef>>> LoadSourceRefsAsync(
         MusicHoarderDbContext db, IEnumerable<WishlistSource> sources, CancellationToken ct)
     {
-        var result = new Dictionary<int, List<int?>>();
+        var result = new Dictionary<int, List<PlaylistTrackRef>>();
         var list = sources.ToList();
         if (list.Count == 0) return result;
 
@@ -246,12 +247,12 @@ public static class PlaylistTracks
         var matches = await LoadInLibraryMatchesAsync(db, tracks, ct);
         foreach (var track in tracks)
         {
-            if (!result.TryGetValue(track.SourceId, out var ids))
-                result[track.SourceId] = ids = [];
+            if (!result.TryGetValue(track.SourceId, out var refs))
+                result[track.SourceId] = refs = [];
             var songId = track.DownloadedSongId;
             if (songId is null && track.SpotifyTrackId is { } spotifyId)
                 songId = matches.GetValueOrDefault((track.OwnerUserId, spotifyId));
-            ids.Add(songId);
+            refs.Add(new PlaylistTrackRef(songId, FromSource: true, track.ItemId));
         }
         return result;
     }

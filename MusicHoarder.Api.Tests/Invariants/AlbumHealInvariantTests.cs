@@ -5,6 +5,7 @@ using MusicHoarder.Api.Contracts;
 using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Library;
+using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 
 namespace MusicHoarder.Api.Tests.Invariants;
@@ -176,7 +177,8 @@ public class AlbumHealInvariantTests
         await db.SaveChangesAsync();
 
         var bulkApprove = typeof(SongsEndpoints).GetMethod("BulkApprove", BindingFlags.NonPublic | BindingFlags.Static)!;
-        await (Task<Microsoft.AspNetCore.Http.IResult>)bulkApprove.Invoke(null, [new BulkApproveRequest(), db])!;
+        await (Task<Microsoft.AspNetCore.Http.IResult>)bulkApprove.Invoke(
+            null, [new BulkApproveRequest(), db, Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions())])!;
 
         var after = await db.Songs.AsNoTracking().SingleAsync();
         Assert.Equal(EnrichmentStatus.Matched, after.EnrichmentStatus);

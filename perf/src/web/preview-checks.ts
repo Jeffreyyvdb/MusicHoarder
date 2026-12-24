@@ -9,7 +9,13 @@
 // Prints one PASS/FAIL line per check and exits 1 when any fails. Runs under Node (like run.ts),
 // since Playwright loses its browser pipe under Bun. Chromium: PERF_CHROMIUM, else the one
 // `node node_modules/playwright-core/cli.js install chromium` puts in place.
-import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
+import {
+  chromium,
+  type Browser,
+  type BrowserContext,
+  type Page,
+  type Response
+} from 'playwright-core';
 
 const base = (process.argv[2] ?? '').replace(/\/+$/, '');
 if (!/^https?:\/\//.test(base)) {
@@ -125,12 +131,12 @@ async function backAfterDeployStaysInDocument(
   const phone = await context.newPage();
   await phone.setViewportSize({ width: 393, height: 852 });
   await phone.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }));
-  const overview = phone.locator('[data-mh-content] a[href="/tracks"]').first();
+  const overview = phone.locator('[data-mh-content] a[href="/library"]').first();
   let deployNoticed = false;
   const result = await (async () => {
     await phone.goto(base + '/overview', { waitUntil: 'networkidle' });
     await overview.evaluate((el) => (el as HTMLElement).click());
-    await phone.waitForURL('**/tracks');
+    await phone.waitForURL('**/library');
     await phone.route('**/_app/version.json', (route) =>
       route.fulfill({ json: { version: 'newer-deploy' } })
     );
@@ -198,7 +204,7 @@ for (const scheme of ['light', 'dark'] as const) {
     `[${scheme}] theme class matches the scheme on the first frame`,
     landing.dark === (scheme === 'dark')
   );
-  const heroPattern = scheme === 'dark' ? /^hero-dark/ : /^hero(-1200)?\.webp$/;
+  const heroPattern = scheme === 'dark' ? /^hero-dark/ : /^hero(-\d+)?\.(avif|webp)$/;
   check(
     `[${scheme}] hero shows the theme's file, eager, high priority`,
     heroPattern.test(landing.heroFile ?? '') &&
@@ -209,12 +215,22 @@ for (const scheme of ['light', 'dark'] as const) {
   check(`[${scheme}] one hero file downloaded`, heroFiles.size === 1, [...heroFiles].join(', '));
 
   await page.goto(base + '/login', { waitUntil: 'networkidle' });
-  const autocomplete = await page.getAttribute('#login-email', 'autocomplete');
-  check(
-    `[${scheme}] login email field offers passkeys`,
-    autocomplete === 'email webauthn',
-    String(autocomplete)
-  );
+  if ((await page.locator('#setup-email').count()) > 0) {
+    const emailAuto = await page.getAttribute('#setup-email', 'autocomplete');
+    const passwordAuto = await page.getAttribute('#setup-password', 'autocomplete');
+    check(
+      `[${scheme}] first-run setup fields have expected autocomplete`,
+      emailAuto === 'email' && passwordAuto === 'new-password',
+      `email=${emailAuto}, password=${passwordAuto}`
+    );
+  } else {
+    const autocomplete = await page.getAttribute('#login-email', 'autocomplete');
+    check(
+      `[${scheme}] login email field offers passkeys`,
+      autocomplete === 'email webauthn',
+      String(autocomplete)
+    );
+  }
   check(
     `[${scheme}] no CSP violations on / and /login`,
     violations.length === 0,
@@ -233,15 +249,22 @@ for (const forcedColors of ['none', 'active'] as const) {
   const context = await browser.newContext({ forcedColors });
   const page = await context.newPage();
   await page.goto(base + '/login', { waitUntil: 'networkidle' });
-  await page.focus('#login-email');
-  await page.keyboard.press('Tab');
+  await page.locator('#setup-email, #login-email').first().focus();
+  let focusedSubmit = false;
+  for (let i = 0; i < 6; i++) {
+    await page.keyboard.press('Tab');
+    focusedSubmit = await page.evaluate(
+      () => document.activeElement?.matches('button[type="submit"]') ?? false
+    );
+    if (focusedSubmit) break;
+  }
   const style = await page.evaluate(() =>
     document.activeElement ? getComputedStyle(document.activeElement).outlineStyle : ''
   );
   check(
     `focused button outline, forced colors ${forcedColors}`,
-    forcedColors === 'none' || style !== 'none',
-    `outline-style: ${style}`
+    focusedSubmit && (forcedColors === 'none' || style !== 'none'),
+    `focusedSubmit=${focusedSubmit}, outline-style: ${style}`
   );
   await context.close();
 }
@@ -305,13 +328,23 @@ for (const forcedColors of ['none', 'active'] as const) {
     '/artists',
     '/tracks',
     '/playlists',
-    '/pipeline',
-    '/quality',
-    '/playlist-sync',
+    '/listening',
+    '/inbox?tab=review',
+    '/discover',
+    '/wishlist',
+    '/add',
     '/settings'
   ]) {
+    // A page the demo may open must stay open and get every read it asks for. A failing music
+    // source is not this check's business, so only the API's own refusals count.
+    const refused: string[] = [];
+    const onResponse = (res: Response) => {
+      if (res.status() === 401 || res.status() === 403) refused.push(new URL(res.url()).pathname);
+    };
+    page.on('response', onResponse);
     await page.goto(base + path, { waitUntil: 'networkidle' });
     await page.waitForTimeout(500);
+    page.off('response', onResponse);
     const info = await page.evaluate(() => ({
       path: location.pathname,
       mains: document.querySelectorAll('main').length,
@@ -323,6 +356,37 @@ for (const forcedColors of ['none', 'active'] as const) {
       info.mains === 1 && info.handMadeBars === 0,
       JSON.stringify(info)
     );
+    check(
+      `${path}: open to the demo`,
+      info.path === new URL(path, base).pathname && refused.length === 0,
+      JSON.stringify({ path: info.path, refused })
+    );
+  }
+  {
+    // Admin pages are not the demo's: the route guard sends it home.
+    const reached: string[] = [];
+    for (const path of [
+      '/pipeline',
+      '/manage',
+      '/history',
+      '/stats',
+      '/quality',
+      '/playlist-sync',
+      '/shares',
+      '/unused-files'
+    ]) {
+      await page.goto(base + path, { waitUntil: 'domcontentloaded' });
+      // The guard runs in the browser, so the address changes only after the app shell has loaded.
+      const home = page.waitForURL('**/overview', { timeout: 10_000, waitUntil: 'commit' });
+      if (
+        !(await home.then(
+          () => true,
+          () => false
+        ))
+      )
+        reached.push(path);
+    }
+    check('demo: admin pages lead back to the Overview', reached.length === 0, reached.join(', '));
   }
   {
     // The instance's keys are admin-only: the demo, which any visitor can open, is folded away from them.
@@ -383,16 +447,16 @@ for (const forcedColors of ['none', 'active'] as const) {
       if (on && (await page.locator('[data-mh-np="keys"]').isVisible())) {
         await page.getByRole('region', { name: 'MH-1 Player' }).waitFor({ timeout: 5000 });
       }
+      // The sidebar's shelves and version line arrive after the track list. A playing stream may
+      // keep the network busy, so this wait is bounded.
+      await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {});
       await page.waitForTimeout(500);
       const snapshot = await reachable();
       if (await pause.isVisible()) await pause.click();
       return snapshot;
     };
     const tracksList = async () => {
-      await page
-        .locator('[data-mh-tracks] :is([role="button"], [role="listitem"])')
-        .first()
-        .waitFor();
+      await page.locator('[data-mh-tracks] > [role="listitem"]').first().waitFor();
     };
     // Preview databases have demo rows without their audio files. Serve a minute of silent
     // PCM so the browser can play a real stream and exercise the loaded player's controls.
@@ -424,14 +488,19 @@ for (const forcedColors of ['none', 'active'] as const) {
     });
     const nowPlaying = (width: number, height: number, playing: boolean) => async () => {
       await page.setViewportSize({ width: 1280, height: 900 });
-      const row = page.locator('[data-mh-tracks="wide"] > [role="button"]').first();
+      const row = page.locator('[data-mh-tracks="wide"] > [role="listitem"]').first();
       if (playing) {
         await row.hover();
         await row.getByRole('button', { name: 'Play track', exact: true }).click();
         await row.getByRole('button', { name: 'Pause track', exact: true }).waitFor();
-        await page.getByRole('button', { name: 'Open now playing', exact: true }).click();
+        await page
+          .getByRole('button', { name: /Open now playing/ })
+          .first()
+          .click();
       } else {
-        await row.press('Enter');
+        const main = row.locator('button[data-row-main]');
+        await main.focus();
+        await main.press('Enter');
       }
       await page.locator('[data-mh-np="keys"]').first().waitFor();
       await page.setViewportSize({ width, height });
@@ -510,6 +579,27 @@ for (const forcedColors of ['none', 'active'] as const) {
   await page.setViewportSize({ width: 393, height: 852 });
   await page.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }));
   await page.goto(base + '/overview', { waitUntil: 'networkidle' });
+  const swipeTargets = [
+    { path: '/playlists', heading: 'Playlists' },
+    { path: '/listening', heading: 'Listening' },
+    { path: '/tracks', heading: 'Tracks' }
+  ] as const;
+  await page
+    .locator(swipeTargets.map((t) => `[data-mh-content] a[href="${t.path}"]`).join(', '))
+    .first()
+    .waitFor();
+  let swipeTarget: (typeof swipeTargets)[number] | null = null;
+  for (const candidate of swipeTargets) {
+    if ((await page.locator(`[data-mh-content] a[href="${candidate.path}"]`).count()) > 0) {
+      swipeTarget = candidate;
+      break;
+    }
+  }
+  if (!swipeTarget) {
+    throw new Error(
+      `No swipe-back target link found on /overview (tried ${swipeTargets.map((t) => t.path).join(', ')})`
+    );
+  }
   const scrollTop = await page
     .locator('[data-mh-content] [data-scroll-area-viewport]')
     .first()
@@ -519,14 +609,22 @@ for (const forcedColors of ['none', 'active'] as const) {
     });
   // Playwright's click would scroll this link back into view, changing the saved offset.
   await page
-    .locator('[data-mh-content] a[href="/playlists"]')
+    .locator(`[data-mh-content] a[href="${swipeTarget.path}"]`)
+    .first()
     .evaluate((el) => (el as HTMLElement).click());
-  await page.waitForURL('**/playlists');
-  await page.getByRole('heading', { name: 'Playlists', exact: true }).first().waitFor();
+  await page.waitForURL(`**${swipeTarget.path}`);
+  await page.getByRole('heading', { name: swipeTarget.heading, exact: true }).first().waitFor();
+  // The loading skeleton can be taller than the page that replaces it, which would move the
+  // scroll offset under the gesture.
+  await page.waitForFunction(
+    () => !document.querySelector('[data-mh-content] [data-slot="skeleton"]')
+  );
   const outgoingTop = await page
     .locator('[data-mh-content] [data-scroll-area-viewport]')
     .first()
     .evaluate((el) => {
+      // A demo account's page may fit the screen, and then there is no offset to keep.
+      (el.firstElementChild as HTMLElement).style.minHeight = '1600px';
       el.scrollTop = el.scrollHeight;
       return el.scrollTop;
     });
@@ -569,13 +667,13 @@ for (const forcedColors of ['none', 'active'] as const) {
   );
   await touch('touchcancel', 180);
   await page.waitForFunction(() => !document.querySelector('[data-mh-back-preview]'));
-  check('cancelled swipe Back keeps the page', new URL(page.url()).pathname === '/playlists');
+  check('cancelled swipe Back keeps the page', new URL(page.url()).pathname === swipeTarget.path);
   await touch('touchstart', 5);
   await touch('touchmove', 220);
   const leavingTop = await touch('touchend', 220);
   check(
     'outgoing swipe copy keeps the bottom scroll offset',
-    leavingTop === outgoingTop,
+    outgoingTop > 0 && leavingTop === outgoingTop,
     `${leavingTop} vs ${outgoingTop}`
   );
   await page.waitForURL('**/overview');

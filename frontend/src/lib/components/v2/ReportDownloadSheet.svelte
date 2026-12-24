@@ -8,17 +8,17 @@
   import { toast } from 'svelte-sonner';
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
-  import { Switch } from '#lib/components/ui/switch/index.ts';
   import { radioGroup, radioTabIndex } from '#lib/components/review/radio-group.ts';
   import { reportSong, type SongReportReason } from '#lib/api-client.ts';
   import { REPORT_REASONS } from '#lib/report-reasons.ts';
-  import { playerStore } from '#lib/stores/player.svelte.ts';
-  import { songsStore } from '#lib/stores/songs.svelte.ts';
+  import { page } from '$app/state';
+  import { canRequestMusic, isAdmin } from '#lib/auth/capabilities.ts';
+  import { afterSongRemoved } from '#lib/library/after-song-removed.ts';
 
-  // "Report wrong download": says what was wrong with a track MusicHoarder downloaded and, by
-  // default, takes it out of the library (its files are deleted and its wishlist item is parked, so
-  // nothing fetches it again by itself). The report is kept on Manage → Reported downloads, with
-  // what was asked for and where the audio came from, to learn from.
+  // "Report wrong download": says what was wrong with a track MusicHoarder downloaded, and what should
+  // happen to it. An admin's removal deletes the files; a member's only takes the song out of their
+  // library, since other libraries may play the same file. The report is kept on Manage → Reported
+  // downloads, with what was asked for and where the audio came from, to learn from.
   type Props = {
     open?: boolean;
     songId: number;
@@ -32,16 +32,39 @@
 
   let reason = $state<SongReportReason | null>(null);
   let note = $state('');
-  let remove = $state(true);
+  type Outcome = 'replace' | 'remove' | 'keep';
+  let outcome = $state<Outcome>('remove');
   let busy = $state(false);
   const selectedIndex = $derived(REPORT_REASONS.findIndex((option) => option.id === reason));
+  const admin = $derived(isAdmin(page.data.user));
+  const canReplace = $derived(canRequestMusic(page.data.user));
+  const outcomes = $derived<{ id: Outcome; label: string; sublabel: string }[]>([
+    ...(canReplace
+      ? [
+          {
+            id: 'replace' as const,
+            label: 'Get another one',
+            sublabel: 'Removes this one and requests the song from another source'
+          }
+        ]
+      : []),
+    {
+      id: 'remove',
+      label: 'Remove it',
+      sublabel: admin
+        ? 'Deletes the downloaded file and its library copy'
+        : 'Takes the song out of your library'
+    },
+    { id: 'keep', label: 'Keep it', sublabel: 'Only records the report' }
+  ]);
+  const outcomeIndex = $derived(outcomes.findIndex((option) => option.id === outcome));
   const noteHintId = $props.id();
 
   $effect(() => {
     if (open) {
       reason = null;
       note = '';
-      remove = true;
+      outcome = canReplace && !admin ? 'replace' : 'remove';
       busy = false;
     }
   });
@@ -50,18 +73,17 @@
     if (!reason || busy) return;
     busy = true;
     try {
-      await reportSong(songId, { reason, note: note.trim() || null, remove });
+      const replace = outcome === 'replace';
+      const remove = outcome !== 'keep';
+      await reportSong(songId, { reason, note: note.trim() || null, remove, replace });
       open = false;
       if (remove) {
-        toast.success(`Removed ${label}`, {
-          description: 'Reported as a wrong download and deleted from your library.'
+        toast.success(replace ? `Looking for another ${label}` : `Removed ${label}`, {
+          description: replace
+            ? 'It appears in your library when it is found. Follow it in your wishlist.'
+            : 'Reported as a wrong download and removed from your library.'
         });
-        // Its files are gone: playing on would only fail.
-        if (playerStore.currentSong?.id === songId) {
-          if (playerStore.hasNext) playerStore.moveOnFromRemovedSong();
-          else playerStore.stop();
-        }
-        void songsStore.loadSongs({ silent: true });
+        afterSongRemoved(songId);
       } else {
         toast.success('Reported', { description: `${label} stays in your library.` });
       }
@@ -88,7 +110,7 @@
   {#snippet trailing()}
     <BottomSheet.Action prominent onclick={submit} disabled={!reason || busy}>
       {#if busy}<Loader2 class="size-4 animate-spin" />{/if}
-      {remove ? 'Remove' : 'Report'}
+      {{ replace: 'Replace', remove: 'Remove', keep: 'Report' }[outcome]}
     </BottomSheet.Action>
   {/snippet}
 
@@ -135,20 +157,30 @@
     </GroupedList.Section>
 
     <GroupedList.Section
-      footer={remove
-        ? 'Deletes the downloaded file and its library copy. The wishlist keeps the track as failed, so it is not downloaded again unless you retry it.'
-        : 'Only records the report; the track stays in your library.'}
+      header="What should happen?"
+      footer={outcome === 'remove'
+        ? 'Your wishlist keeps the track as failed, so it is not downloaded again unless you retry it.'
+        : undefined}
     >
-      <GroupedList.Row label="Remove from library">
-        {#snippet trailing()}
-          <Switch
-            checked={remove}
-            onCheckedChange={(v: boolean) => (remove = v)}
+      <div role="radiogroup" aria-label="What should happen?" use:radioGroup>
+        {#each outcomes as option, index (option.id)}
+          <GroupedList.Row
+            role="radio"
+            aria-checked={outcome === option.id}
+            tabindex={radioTabIndex(index, outcomeIndex)}
             disabled={busy}
-            aria-label="Remove from library"
-          />
-        {/snippet}
-      </GroupedList.Row>
+            label={option.label}
+            sublabel={option.sublabel}
+            onclick={() => (outcome = option.id)}
+          >
+            {#snippet trailing()}
+              {#if outcome === option.id}
+                <Check class="text-primary size-5" strokeWidth={2.5} aria-hidden="true" />
+              {/if}
+            {/snippet}
+          </GroupedList.Row>
+        {/each}
+      </div>
     </GroupedList.Section>
   </div>
 </BottomSheet.Root>

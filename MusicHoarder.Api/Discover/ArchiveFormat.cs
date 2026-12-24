@@ -14,26 +14,34 @@ public static partial class ArchiveFormat
     /// <summary>A Spotify playlist or track id. Anything else never goes into a URL.</summary>
     public static bool IsSpotifyId(string? id) => id is not null && SpotifyIdRegex().IsMatch(id);
 
-    public static IReadOnlyList<ArchivedPlaylist> ParseMetadata(Stream json, string sourceBaseUrl)
+    public static async Task<IReadOnlyList<ArchivedPlaylist>> ParseMetadataAsync(
+        Stream json,
+        string sourceBaseUrl,
+        CancellationToken ct = default)
     {
-        using var doc = JsonDocument.Parse(json);
-        if (doc.RootElement.ValueKind != JsonValueKind.Object)
+        using var doc = await JsonDocument.ParseAsync(json, cancellationToken: ct);
+        return ExtractMetadata(doc.RootElement, sourceBaseUrl);
+    }
+
+    private static List<ArchivedPlaylist> ExtractMetadata(JsonElement root, string sourceBaseUrl)
+    {
+        if (root.ValueKind != JsonValueKind.Object)
             return [];
 
         var playlists = new List<ArchivedPlaylist>();
-        foreach (var entry in doc.RootElement.EnumerateObject())
+        foreach (var entry in root.EnumerateObject())
         {
             if (!IsSpotifyId(entry.Name) || entry.Value.ValueKind != JsonValueKind.Object)
                 continue;
 
             var value = entry.Value;
-            var name = String(value, "original_name") ?? String(value, "unique_name");
+            var name = value.StringOrNull("original_name") ?? value.StringOrNull("unique_name");
             if (string.IsNullOrWhiteSpace(name))
                 continue;
 
-            var description = String(value, "description");
+            var description = value.StringOrNull("description");
             var owner = value.TryGetProperty("owner", out var o) && o.ValueKind == JsonValueKind.Object
-                ? String(o, "name")
+                ? o.StringOrNull("name")
                 : null;
             var followers = value.TryGetProperty("num_followers", out var f) && f.ValueKind == JsonValueKind.Number
                 && f.TryGetInt64(out var n) ? n : 0;
@@ -44,7 +52,7 @@ public static partial class ArchiveFormat
                 string.IsNullOrWhiteSpace(description) ? null : description,
                 followers,
                 owner,
-                String(value, "snapshot_id") ?? "",
+                value.StringOrNull("snapshot_id") ?? "",
                 sourceBaseUrl));
         }
 
@@ -77,12 +85,17 @@ public static partial class ArchiveFormat
             .ToList();
     }
 
-    /// <summary>Tracks of an archived <c>pretty/{id}.json</c>. Local files and episodes have no track URL and are skipped.</summary>
-    public static IReadOnlyList<ArchivedTrack> ParseTracks(Stream json)
+    /// <summary>Asynchronously reads tracks of an archived <c>pretty/{id}.json</c>. Local files and episodes have no track URL and are skipped.</summary>
+    public static async Task<IReadOnlyList<ArchivedTrack>> ParseTracksAsync(Stream json, CancellationToken ct = default)
     {
-        using var doc = JsonDocument.Parse(json);
-        if (doc.RootElement.ValueKind != JsonValueKind.Object
-            || !doc.RootElement.TryGetProperty("tracks", out var tracks)
+        using var doc = await JsonDocument.ParseAsync(json, cancellationToken: ct);
+        return ExtractTracks(doc.RootElement);
+    }
+
+    private static List<ArchivedTrack> ExtractTracks(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object
+            || !root.TryGetProperty("tracks", out var tracks)
             || tracks.ValueKind != JsonValueKind.Array)
             return [];
 
@@ -90,25 +103,25 @@ public static partial class ArchiveFormat
         foreach (var track in tracks.EnumerateArray())
         {
             if (track.ValueKind != JsonValueKind.Object) continue;
-            var trackId = TrackIdOf(String(track, "url"));
-            var title = String(track, "name");
+            var trackId = TrackIdOf(track.StringOrNull("url"));
+            var title = track.StringOrNull("name");
             if (trackId is null || string.IsNullOrWhiteSpace(title)) continue;
 
             var artists = new List<string>();
             if (track.TryGetProperty("artists", out var artistArray) && artistArray.ValueKind == JsonValueKind.Array)
             {
                 foreach (var artist in artistArray.EnumerateArray())
-                    if (artist.ValueKind == JsonValueKind.Object && String(artist, "name") is { Length: > 0 } artistName)
+                    if (artist.ValueKind == JsonValueKind.Object && artist.StringOrNull("name") is { Length: > 0 } artistName)
                         artists.Add(artistName);
             }
 
             var album = track.TryGetProperty("album", out var a) && a.ValueKind == JsonValueKind.Object
-                ? String(a, "name")
+                ? a.StringOrNull("name")
                 : null;
             var durationMs = track.TryGetProperty("duration_ms", out var d) && d.ValueKind == JsonValueKind.Number
                 && d.TryGetInt32(out var ms) ? ms : 0;
 
-            result.Add(new ArchivedTrack(trackId, title, artists, album, durationMs, AddedAt(String(track, "added_at"))));
+            result.Add(new ArchivedTrack(trackId, title, artists, album, durationMs, AddedAt(track.StringOrNull("added_at"))));
         }
 
         return result;
@@ -129,9 +142,6 @@ public static partial class ArchiveFormat
             DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var parsed)
             ? parsed
             : null;
-
-    private static string? String(JsonElement element, string name) =>
-        element.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 
     private static bool ContainsAll(string haystack, string[] terms) =>
         terms.All(t => haystack.Contains(t, StringComparison.Ordinal));

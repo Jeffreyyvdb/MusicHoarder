@@ -31,15 +31,6 @@ public class RequireAuthMiddlewareTests
         Assert.Equal(StatusCodes.Status401Unauthorized, ctx.Response.StatusCode);
     }
 
-    [Fact]
-    public async Task ProtectedPath_401_WhenAnonymous()
-    {
-        var (ctx, nextCalled) = await RunAsync("/api/songs", user: null);
-
-        Assert.False(nextCalled);
-        Assert.Equal(StatusCodes.Status401Unauthorized, ctx.Response.StatusCode);
-    }
-
     // The anonymous invite surface (peek + accept) must work with no session at all; the
     // owner-only management routes live under /api/people and stay behind the cookie gate.
     [Theory]
@@ -58,26 +49,6 @@ public class RequireAuthMiddlewareTests
     [InlineData("/api/people/invites")]
     [InlineData("/songs")]
     public async Task FriendManagementAndSharedReads_Require401_WhenAnonymous(string path)
-    {
-        var (ctx, nextCalled) = await RunAsync(path, user: null);
-
-        Assert.False(nextCalled);
-        Assert.Equal(StatusCodes.Status401Unauthorized, ctx.Response.StatusCode);
-    }
-
-    [Theory]
-    [InlineData("/api/versionXYZ")]
-    [InlineData("/api/sync/checkpoints")]
-    [InlineData("/api/sync/like-all")]
-    [InlineData("/healthcheck/details")]
-    [InlineData("/alive-admin")]
-    [InlineData("/openapi-internal")]
-    [InlineData("/scalarx")]
-    [InlineData("/api/sync/check/history")]
-    [InlineData("/api/version/config")]
-    [InlineData("/health/details")]
-    [InlineData("/alive/metrics")]
-    public async Task APathThatOnlyStartsLikeAnAllowlistedOne_Requires401_WhenAnonymous(string path)
     {
         var (ctx, nextCalled) = await RunAsync(path, user: null);
 

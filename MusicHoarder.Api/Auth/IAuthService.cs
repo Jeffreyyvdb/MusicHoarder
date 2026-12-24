@@ -68,6 +68,55 @@ public interface IAuthService
     /// non-Friend user.
     /// </summary>
     Task<Session?> AcceptInviteAsync(string rawToken, string? ip, string? userAgent, CancellationToken ct);
+
+    /// <summary>
+    /// Reports whether browser first-run admin setup is required and whether local password login
+    /// is enabled on this instance.
+    /// </summary>
+    Task<SetupStatusResult> GetSetupStatusAsync(CancellationToken ct);
+
+    /// <summary>
+    /// Atomically claims the seeded owner account with an email, optional display name, and hashed
+    /// password, then starts an authenticated session. Subsequent calls return
+    /// <see cref="InitialSetupStatus.AlreadyCompleted"/>.
+    /// </summary>
+    Task<InitialSetupResult> CompleteInitialSetupAsync(
+        string email,
+        string? displayName,
+        string password,
+        string? ip,
+        string? userAgent,
+        CancellationToken ct);
+
+    /// <summary>
+    /// Verifies email and password with constant-time verification and per-account rate limiting,
+    /// then starts an authenticated session.
+    /// </summary>
+    Task<PasswordLoginResult> LoginWithPasswordAsync(
+        string email,
+        string password,
+        string? ip,
+        string? userAgent,
+        CancellationToken ct);
+
+    /// <summary>
+    /// Sets a local password for a passwordless user, or rotates an existing password after
+    /// verifying <paramref name="currentPassword"/> under the same PBKDF2 and rate-limit rules
+    /// as password sign-in. Optionally revokes all other active sessions for the user.
+    /// </summary>
+    Task<UpdatePasswordResult> SetPasswordAsync(
+        Guid userId,
+        string? currentPassword,
+        string newPassword,
+        bool revokeOtherSessions,
+        Guid? currentSessionId,
+        CancellationToken ct);
+
+    /// <summary>
+    /// Removes the caller's local password after verifying <paramref name="currentPassword"/>, or that
+    /// <paramref name="currentSessionId"/> signed in within the last 15 minutes, refusing if the user has no registered passkey and the server has no configured email delivery fallback.
+    /// </summary>
+    Task<RemovePasswordResult> RemovePasswordAsync(Guid userId, string? currentPassword, Guid? currentSessionId, CancellationToken ct);
 }
 
 public sealed record RequestLinkResult(string? DevMagicLinkUrl);
@@ -76,3 +125,58 @@ public sealed record RequestLinkResult(string? DevMagicLinkUrl);
 public sealed record InviteMintResult(Invite Invite, string RawToken);
 
 public sealed record InvitePeekResult(string InviterName, string Email);
+
+public sealed record SetupStatusResult(bool SetupRequired, bool PasswordLoginEnabled);
+
+public enum InitialSetupStatus
+{
+    Succeeded,
+    AlreadyCompleted,
+    InvalidEmail,
+    EmailInUse,
+    DisplayNameTooLong,
+    PasswordTooShort,
+    PasswordTooLong,
+}
+
+public sealed record InitialSetupResult(InitialSetupStatus Status, Session? Session = null);
+
+public enum PasswordLoginStatus
+{
+    Succeeded,
+    InvalidCredentials,
+    RateLimited,
+}
+
+public sealed record PasswordLoginResult(
+    PasswordLoginStatus Status,
+    Session? Session = null,
+    int? RetryAfterSeconds = null);
+
+public enum UpdatePasswordStatus
+{
+    Succeeded,
+    CurrentPasswordRequired,
+    InvalidCurrentPassword,
+    RateLimited,
+    PasswordTooShort,
+    PasswordTooLong,
+    UserUnavailable,
+}
+
+public sealed record UpdatePasswordResult(
+    UpdatePasswordStatus Status,
+    int RevokedOtherSessions = 0,
+    int? RetryAfterSeconds = null);
+
+public enum RemovePasswordStatus
+{
+    Succeeded,
+    NoFallbackMethod,
+    CurrentPasswordRequired,
+    InvalidCurrentPassword,
+    RateLimited,
+    UserUnavailable,
+}
+
+public sealed record RemovePasswordResult(RemovePasswordStatus Status, int? RetryAfterSeconds = null);

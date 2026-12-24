@@ -140,8 +140,9 @@
 {#snippet explicitBadge()}
   <span
     class="text-caption-2 text-muted-foreground border-border shrink-0 rounded-[3px] border px-1 leading-4"
-    aria-label="Explicit">E</span
   >
+    <span aria-hidden="true">E</span><span class="sr-only">Explicit</span>
+  </span>
 {/snippet}
 
 {#snippet artistRow(artist: CatalogArtistHit)}
@@ -276,11 +277,11 @@
               {#if track.explicit}{@render explicitBadge()}{/if}
             </span>
             <span class={secondLine}>
-              <span class="truncate"
-                >{track.artist}{track.album ? ` · ${track.album}` : ''} · {formatDuration(
+              <span class="truncate">
+                {track.artist}{track.album ? ` · ${track.album}` : ''} · {formatDuration(
                   track.durationMs / 1000
-                )}</span
-              >
+                )}
+              </span>
               {#if isInLibrary(owned, track)}
                 <span class="shrink-0">· In library</span>
               {/if}

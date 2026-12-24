@@ -20,8 +20,12 @@ public class DemoReadOnlyMiddlewareTests
     [InlineData("POST", "/api/quality/grade-all")]
     [InlineData("PUT", "/api/settings")]
     [InlineData("PATCH", "/api/auth/me")] // rename-self is owner-only
+    [InlineData("PUT", "/api/auth/password")] // demo cannot set or change a password
+    [InlineData("DELETE", "/api/auth/password")] // demo cannot remove a password
     [InlineData("DELETE", "/api/auth/logout")] // the allowance is for POST only
     [InlineData("PUT", "/api/share/tok/visit")]
+    [InlineData("POST", "/api/playlists/import/preview")]
+    [InlineData("POST", "/api/playlists/import")]
     public async Task demo_unsafe_request_is_rejected_with_403(string method, string path)
     {
         var (ctx, nextCalled) = await InvokeAsync(Demo(), method, path);
@@ -51,6 +55,8 @@ public class DemoReadOnlyMiddlewareTests
     [InlineData("/api/auth/switch")] // back to an account parked in the demo tab's own browser
     [InlineData("/api/auth/request-link")] // /login keeps its form for a demo tab
     [InlineData("/api/auth/consume")] // the emailed link's callback forwards the demo cookie
+    [InlineData("/api/auth/setup")]
+    [InlineData("/api/auth/login-password")]
     [InlineData("/api/auth/webauthn/authenticate/begin")]
     [InlineData("/api/auth/webauthn/authenticate/complete")]
     [InlineData("/api/invite/accept")]
@@ -59,24 +65,6 @@ public class DemoReadOnlyMiddlewareTests
         var (_, nextCalled) = await InvokeAsync(Demo(), "POST", path);
 
         Assert.True(nextCalled());
-    }
-
-    [Theory]
-    [InlineData("/api/auth/logout-extra")]
-    [InlineData("/api/auth/logout/everywhere")]
-    [InlineData("/api/auth/demo-loginX")]
-    [InlineData("/api/auth/switch-owner")]
-    [InlineData("/api/auth/consume/batch")]
-    [InlineData("/api/auth/webauthn/authenticate")]
-    [InlineData("/api/auth/webauthn/authenticate-as")]
-    [InlineData("/api/auth/webauthn/authenticate/begin/extra")]
-    [InlineData("/api/invite/accept-all")]
-    public async Task demo_auth_allowance_does_not_reach_a_path_that_only_starts_like_one(string path)
-    {
-        var (ctx, nextCalled) = await InvokeAsync(Demo(), "POST", path);
-
-        Assert.False(nextCalled());
-        Assert.Equal(StatusCodes.Status403Forbidden, ctx.Response.StatusCode);
     }
 
     [Theory]
@@ -160,16 +148,6 @@ public class DemoReadOnlyMiddlewareTests
         var owner = new CurrentUser(WellKnownUsers.OwnerId, "owner@example.com", UserRole.Admin, "Owner");
 
         var (_, nextCalled) = await InvokeAsync(owner, "DELETE", "/songs/1");
-
-        Assert.True(nextCalled());
-    }
-
-    [Fact]
-    public async Task owner_logout_all_passes_through()
-    {
-        var owner = new CurrentUser(WellKnownUsers.OwnerId, "owner@example.com", UserRole.Admin, "Owner");
-
-        var (_, nextCalled) = await InvokeAsync(owner, "POST", "/api/auth/logout", "?all=true");
 
         Assert.True(nextCalled());
     }

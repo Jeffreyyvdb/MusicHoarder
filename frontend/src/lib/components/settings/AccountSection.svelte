@@ -1,19 +1,24 @@
 <script lang="ts">
+  import { trackingChoice } from '#lib/analytics/tracking-choice.svelte.ts';
   import { tick, untrack } from 'svelte';
   import { refreshAll } from '$app/navigation';
   import { page } from '$app/state';
   import { isSubmitEnter } from '#lib/keyboard.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { Input } from '#lib/components/ui/input/index.ts';
+  import { Label } from '#lib/components/ui/label/index.ts';
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import InstallAppCard from '#lib/components/settings/InstallAppCard.svelte';
+  import ExportDataCard from '#lib/components/settings/ExportDataCard.svelte';
+  import DeleteAccountCard from '#lib/components/settings/DeleteAccountCard.svelte';
   import ActionRow from '#lib/components/settings/ActionRow.svelte';
-  import SwitchRow from '#lib/components/settings/SwitchRow.svelte';
   import FieldRow from '#lib/components/settings/FieldRow.svelte';
   import StatusLine from '#lib/components/settings/StatusLine.svelte';
+  import SwitchRow from '#lib/components/settings/SwitchRow.svelte';
   import { joinDescribedBy } from '#lib/components/settings/field-wiring.ts';
+  import { fetchAndCachePasskeys } from '#lib/components/settings/section-cache-loaders.ts';
   import type { SettingsState } from '#lib/components/settings/settings-state.svelte.ts';
   import {
     defaultPasskeyName,
@@ -22,23 +27,16 @@
     type PasskeyPlatform
   } from '#lib/components/settings/passkey-copy.ts';
   import { avatar } from '#lib/components/v2/AccountAvatar.svelte';
-  import { shortcutPrefs } from '#lib/stores/shortcut-prefs.svelte.ts';
   import { isPasskeySupported } from '#lib/webauthn-client.ts';
   import { isNativeShell } from '#lib/native/shell.ts';
   import {
-    clearPushAskDismissed,
-    disablePush,
-    enablePush,
-    pushState,
-    pushUnblockHint,
-    type PushState
-  } from '#lib/push/web-push.ts';
-  import {
+    ApiError,
     deletePasskey,
     listAccounts,
     listPasskeys,
     registerPasskey,
-    sendTestPush,
+    removeAccountPassword,
+    setAccountPassword,
     syncPasskeysWithPasswordManager,
     updateDisplayName,
     type AccountView,
@@ -48,7 +46,7 @@
   import { roleLabel } from '#lib/auth/capabilities.ts';
   import { formatDate } from '#lib/formatters.ts';
   import { toast } from 'svelte-sonner';
-  import { BellOff, KeyRound, Loader2, Plus, Share, Trash2 } from '@lucide/svelte';
+  import { Eye, EyeOff, KeyRound, Loader2, Lock, Plus, Trash2 } from '@lucide/svelte';
 
   type Props = {
     admin: boolean;
@@ -153,85 +151,14 @@
   let passkeySupported = $state(false);
   // In the app shell passkeys are off (see isPasskeySupported); say so instead of blaming a browser.
   const inApp = isNativeShell();
-  const unblockHint = pushUnblockHint(inApp);
-
-  // ── push notifications (per account on this device) ────────────────────────────
-  let pushStatus = $state<PushState | null>(untrack(() => settingsState.account.pushStatus));
-  let pushWorking = $state(false);
-  let pushTesting = $state(false);
-
-  $effect(() => {
-    if (!user || demo) return;
-    if (settingsState.account.pushLoadedForUserId === user.id) return;
-    let cancelled = false;
-    const userId = user.id;
-    void pushState(userId).then((s) => {
-      if (!cancelled) {
-        pushStatus = s;
-        settingsState.account.pushStatus = s;
-        settingsState.account.pushLoadedForUserId = userId;
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  });
-
-  async function handlePushToggle(next: boolean) {
-    if (!user || pushWorking) return;
-    const userId = user.id;
-    pushWorking = true;
-    try {
-      if (next) {
-        // Called directly inside the change handler so iOS Safari accepts the user gesture.
-        const result = await enablePush(userId);
-        pushStatus = result;
-        settingsState.account.pushStatus = result;
-        if (result === 'on') {
-          clearPushAskDismissed(userId);
-          toast.success('Notifications are on');
-        } else if (result === 'denied') {
-          toast.error(`Notifications are blocked. ${unblockHint}`);
-        } else if (result === 'unavailable') {
-          toast.error('Notifications are turned off.');
-        }
-      } else {
-        await disablePush(userId);
-        pushStatus = 'off';
-        settingsState.account.pushStatus = 'off';
-        toast.success('Notifications are off on this device');
-      }
-    } catch (e) {
-      toast.error(
-        e instanceof Error
-          ? e.message
-          : next
-            ? 'Could not turn on notifications.'
-            : 'Could not turn off notifications.'
-      );
-    } finally {
-      pushWorking = false;
-    }
-  }
-
-  async function handleTestPush() {
-    if (pushTesting) return;
-    pushTesting = true;
-    try {
-      const result = await sendTestPush();
-      if (result.delivered === 0)
-        toast.error('No device of yours is set up for notifications yet.');
-      else toast.success('Test notification sent');
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Could not send a test notification.');
-    } finally {
-      pushTesting = false;
-    }
-  }
 
   let platform = $state<PasskeyPlatform>('other');
   let passkeys = $state<PasskeyView[]>(untrack(() => settingsState.account.passkeys));
+  let passkeysLoaded = $state(untrack(() => settingsState.account.passkeysLoaded));
+  let passkeysFailed = $state(untrack(() => settingsState.account.passkeysFailed));
   let passkeysLoading = $state(false);
+  // Not reactive on purpose: it only guards against a second request while one is in flight.
+  let passkeysInFlight = false;
   let isAddingPasskey = $state(false);
   let passkeyError = $state<string | null>(null);
   // The passkey whose Remove confirm is open: one confirm per row, so the rows share this id.
@@ -244,30 +171,35 @@
     platform = passkeyPlatform(navigator.userAgent ?? '', navigator.maxTouchPoints ?? 0);
   });
 
-  $effect(() => {
-    if (!canUsePasskeys || settingsState.account.passkeysLoaded) return;
-    let cancelled = false;
+  function loadPasskeys() {
+    if (passkeysInFlight) return;
+    passkeysInFlight = true;
+    passkeysLoading = true;
     void (async () => {
-      passkeysLoading = true;
       try {
-        const list = await listPasskeys();
-        if (!cancelled) {
-          passkeys = list;
-          settingsState.account.passkeys = list;
-          settingsState.account.passkeysLoaded = true;
+        const ok = await fetchAndCachePasskeys(settingsState.account, listPasskeys);
+        if (ok) {
+          passkeys = settingsState.account.passkeys;
+          passkeysLoaded = true;
+          passkeysFailed = false;
+          // Opening the list is when a password manager can catch up with passkeys removed
+          // elsewhere (another browser, the phone).
+          void syncPasskeysWithPasswordManager();
+        } else {
+          passkeysFailed = settingsState.account.passkeysFailed;
         }
-        // Opening the list is when a password manager can catch up with passkeys removed
-        // elsewhere (another browser, the phone).
-        if (!cancelled) void syncPasskeysWithPasswordManager();
-      } catch {
-        // non-fatal; the section just shows none
       } finally {
-        if (!cancelled) passkeysLoading = false;
+        passkeysLoading = false;
+        passkeysInFlight = false;
       }
     })();
-    return () => {
-      cancelled = true;
-    };
+  }
+
+  // Fetched lazily when the Account section mounts — and again after "Try again",
+  // which only clears the failure so this is the one place a fetch starts.
+  $effect(() => {
+    if (!canUsePasskeys || passkeysLoaded || passkeysFailed) return;
+    loadPasskeys();
   });
 
   async function handleAddPasskey() {
@@ -282,6 +214,8 @@
       passkeys = [created, ...passkeys];
       settingsState.account.passkeys = passkeys;
       drafts.passkeyName = '';
+      // The list never loaded, so it holds only the new passkey under an error: fetch the rest.
+      if (passkeysFailed) loadPasskeys();
       void syncPasskeysWithPasswordManager();
     } catch (err) {
       passkeyError = err instanceof Error ? err.message : 'Could not add passkey.';
@@ -301,7 +235,131 @@
       // The row just vanishes otherwise — say it was the removal, not a glitch.
       toast.success('Passkey removed');
     } catch (err) {
-      passkeyError = err instanceof Error ? err.message : 'Could not remove passkey.';
+      passkeyError =
+        err instanceof ApiError && err.status === 409
+          ? 'This passkey is your only way to sign in. Set a password or add another passkey first.'
+          : err instanceof Error
+            ? err.message
+            : 'Could not remove passkey.';
+    }
+  }
+
+  // ── local password (admin + member; demo stays read-only) ──────────────────────
+  const MIN_PASSWORD_LENGTH = 12;
+  let isEditingPassword = $state(false);
+  let currentPassword = $state('');
+  let newPassword = $state('');
+  let confirmPassword = $state('');
+  let revokeOtherSessions = $state(false);
+  let showCurrentPassword = $state(false);
+  let showNewPassword = $state(false);
+  let isSavingPassword = $state(false);
+  let isRemovingPassword = $state(false);
+  let passwordError = $state<string | null>(null);
+  let removePasswordOpen = $state(false);
+  let removeCurrentPassword = $state('');
+  let removePasswordError = $state<string | null>(null);
+
+  const hasPassword = $derived(Boolean(user?.hasPassword));
+  const emailDeliveryConfigured = $derived(user?.emailDeliveryConfigured);
+  const canRemovePassword = $derived(
+    Boolean(emailDeliveryConfigured) || (passkeysLoaded && passkeys.length > 0)
+  );
+
+  function openPasswordEditor() {
+    currentPassword = '';
+    newPassword = '';
+    confirmPassword = '';
+    revokeOtherSessions = false;
+    showCurrentPassword = false;
+    showNewPassword = false;
+    passwordError = null;
+    isEditingPassword = true;
+  }
+
+  function closePasswordEditor() {
+    currentPassword = '';
+    newPassword = '';
+    confirmPassword = '';
+    revokeOtherSessions = false;
+    passwordError = null;
+    isEditingPassword = false;
+  }
+
+  async function handleSavePassword() {
+    if (isSavingPassword || !user) return;
+    passwordError = null;
+
+    if (hasPassword && !currentPassword) {
+      passwordError = 'Enter your current password.';
+      return;
+    }
+    if (newPassword.length < MIN_PASSWORD_LENGTH) {
+      passwordError = `Password must be at least ${MIN_PASSWORD_LENGTH} characters.`;
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      passwordError = 'New passwords do not match.';
+      return;
+    }
+
+    const wasRotating = hasPassword;
+    isSavingPassword = true;
+    try {
+      const result = await setAccountPassword({
+        currentPassword: wasRotating ? currentPassword : null,
+        newPassword,
+        revokeOtherSessions
+      });
+      if (result.ok) {
+        closePasswordEditor();
+        toast.success(wasRotating ? 'Password updated' : 'Password set');
+        await refreshAll();
+        return;
+      }
+      const messages: Record<string, string> = {
+        current_password_required: 'Enter your current password.',
+        invalid_current_password: 'Current password is incorrect.',
+        too_many_attempts: 'Too many failed attempts. Wait a few minutes and try again.',
+        password_too_short: `Password must be at least ${MIN_PASSWORD_LENGTH} characters.`,
+        password_too_long: 'Password is too long.',
+        demo_read_only: 'The demo account cannot change password settings.'
+      };
+      passwordError = messages[result.code] ?? 'Could not update your password. Please try again.';
+    } catch {
+      passwordError = "Couldn't reach the server. Check your connection and try again.";
+    } finally {
+      isSavingPassword = false;
+    }
+  }
+
+  async function handleRemovePassword() {
+    if (isRemovingPassword || !user) return;
+    removePasswordError = null;
+    isRemovingPassword = true;
+    try {
+      const result = await removeAccountPassword(removeCurrentPassword);
+      if (result.ok) {
+        removePasswordOpen = false;
+        closePasswordEditor();
+        toast.success('Password removed');
+        await refreshAll();
+        return;
+      }
+      const messages: Record<string, string> = {
+        current_password_required: 'Enter your current password.',
+        invalid_current_password: 'Current password is incorrect.',
+        too_many_attempts: 'Too many failed attempts. Wait a few minutes and try again.',
+        no_fallback_signin_method:
+          'Add a passkey or configure email delivery before removing your password so you cannot be locked out.',
+        demo_read_only: 'The demo account cannot change password settings.'
+      };
+      removePasswordError =
+        messages[result.code] ?? 'Could not remove your password. Please try again.';
+    } catch {
+      removePasswordError = "Couldn't reach the server. Check your connection and try again.";
+    } finally {
+      isRemovingPassword = false;
     }
   }
 </script>
@@ -327,14 +385,21 @@
           demo can’t change settings — scanning, editing, approving, deleting and the rest are
           turned off.
         </p>
+      {:else if hasPassword}
+        <p>You sign in with your password, an emailed link, or a passkey.</p>
       {:else}
-        <p>You sign in with an emailed link or a passkey — there are no passwords.</p>
+        <p>
+          You sign in with an emailed link or a passkey — you can also set a local password below.
+        </p>
       {/if}
       {#if admin}
         <!-- Was a Privacy section holding one "Soon" row; the news fits in a sentence. -->
         <p>
-          MusicHoarder ships no telemetry — track names, artists and paths never leave your server.
-          An opt-in for anonymous pipeline-performance stats is coming.
+          MusicHoarder sends nothing about you or your library back to its maker. An opt-in for
+          anonymous pipeline-performance stats is coming.
+          {#if trackingChoice.available}
+            This server keeps its own usage statistics, which you can turn off in Preferences.
+          {/if}
         </p>
       {/if}
     </div>
@@ -403,54 +468,6 @@
 
   <GroupedList.Section
     headingLevel={2}
-    header="Keyboard"
-    footer="Saved in this browser. Space, Escape, arrow keys, and Cmd/Ctrl shortcuts stay on."
-  >
-    <SwitchRow
-      label="Single-key shortcuts"
-      sublabel="Player controls (K, F, I, M), inbox review (⇧A, S, ⇧R), and album view (H)"
-      checked={shortcutPrefs.enabled}
-      onCheckedChange={(v) => shortcutPrefs.setEnabled(v)}
-    />
-  </GroupedList.Section>
-
-  {#if !demo && pushStatus && pushStatus !== 'unsupported'}
-    <GroupedList.Section
-      headingLevel={2}
-      header="Notifications"
-      footer="Saved per account on this device."
-    >
-      {#if pushStatus === 'on' || pushStatus === 'off'}
-        <SwitchRow
-          label="Push notifications on this device"
-          sublabel="Messages, shared songs, and new releases"
-          checked={pushStatus === 'on'}
-          busy={pushWorking}
-          onCheckedChange={handlePushToggle}
-        />
-        {#if pushStatus === 'on'}
-          <ActionRow label="Send a test notification" onclick={handleTestPush} busy={pushTesting} />
-        {/if}
-      {:else if pushStatus === 'denied'}
-        <GroupedList.Row icon={BellOff} label="Notifications are blocked" sublabel={unblockHint} />
-      {:else if pushStatus === 'install'}
-        <GroupedList.Row
-          icon={Share}
-          label="Get notified on this iPhone"
-          sublabel="Add MusicHoarder to your Home Screen (Share → Add to Home Screen), then turn notifications on there."
-        />
-      {:else if pushStatus === 'unavailable'}
-        <GroupedList.Row
-          icon={BellOff}
-          label="Notifications are unavailable"
-          sublabel="Notifications are turned off on this server."
-        />
-      {/if}
-    </GroupedList.Section>
-  {/if}
-
-  <GroupedList.Section
-    headingLevel={2}
     header="Accounts on this device"
     footer="Sign in to each account once, then switch between them without signing out."
   >
@@ -509,6 +526,239 @@
     </GroupedList.Row>
   </GroupedList.Section>
 
+  {#if !demo}
+    {#snippet passwordFooter()}
+      <div class="flex flex-col gap-2">
+        {#if passwordError}
+          <StatusLine id="account-password-error" tone="error">{passwordError}</StatusLine>
+        {/if}
+        {#if hasPassword}
+          <p>
+            A local password lets you sign in from any browser or installed web app without waiting
+            for an email.
+            {#if !canRemovePassword && passkeysLoaded}
+              Add a passkey or configure email delivery before removing it.
+            {/if}
+          </p>
+        {:else}
+          <p>
+            Optional. Set a local password (at least {MIN_PASSWORD_LENGTH} characters) to sign in without
+            an email link or passkey.
+          </p>
+        {/if}
+      </div>
+    {/snippet}
+
+    <GroupedList.Section headingLevel={2} header="Password" footer={passwordFooter}>
+      {#if isEditingPassword}
+        {#if hasPassword}
+          <FieldRow label="Current password" for="account-current-password">
+            {#snippet control({ describedBy })}
+              <div class="relative">
+                <Input
+                  id="account-current-password"
+                  type={showCurrentPassword ? 'text' : 'password'}
+                  autocomplete="current-password"
+                  enterkeyhint="next"
+                  placeholder="Enter your current password"
+                  bind:value={currentPassword}
+                  oninput={() => (passwordError = null)}
+                  aria-invalid={passwordError ? true : undefined}
+                  aria-describedby={joinDescribedBy(
+                    passwordError ? 'account-password-error' : undefined,
+                    describedBy
+                  )}
+                  class="pr-10"
+                />
+                <button
+                  type="button"
+                  onclick={() => (showCurrentPassword = !showCurrentPassword)}
+                  aria-label={showCurrentPassword
+                    ? 'Hide current password'
+                    : 'Show current password'}
+                  class="text-muted-foreground hover:text-foreground focus-visible:ring-ring absolute inset-y-0 right-0 flex items-center px-3 focus-visible:ring-2 focus-visible:outline-hidden"
+                >
+                  {#if showCurrentPassword}
+                    <EyeOff class="size-4" aria-hidden="true" />
+                  {:else}
+                    <Eye class="size-4" aria-hidden="true" />
+                  {/if}
+                </button>
+              </div>
+            {/snippet}
+          </FieldRow>
+        {/if}
+        <FieldRow label="New password" for="account-new-password">
+          {#snippet control({ describedBy })}
+            <div class="relative">
+              <Input
+                id="account-new-password"
+                type={showNewPassword ? 'text' : 'password'}
+                autocomplete="new-password"
+                enterkeyhint="next"
+                minlength={MIN_PASSWORD_LENGTH}
+                placeholder="At least {MIN_PASSWORD_LENGTH} characters"
+                bind:value={newPassword}
+                oninput={() => (passwordError = null)}
+                aria-invalid={passwordError ? true : undefined}
+                aria-describedby={joinDescribedBy(
+                  passwordError ? 'account-password-error' : undefined,
+                  describedBy
+                )}
+                class="pr-10"
+              />
+              <button
+                type="button"
+                onclick={() => (showNewPassword = !showNewPassword)}
+                aria-label={showNewPassword ? 'Hide new password' : 'Show new password'}
+                class="text-muted-foreground hover:text-foreground focus-visible:ring-ring absolute inset-y-0 right-0 flex items-center px-3 focus-visible:ring-2 focus-visible:outline-hidden"
+              >
+                {#if showNewPassword}
+                  <EyeOff class="size-4" aria-hidden="true" />
+                {:else}
+                  <Eye class="size-4" aria-hidden="true" />
+                {/if}
+              </button>
+            </div>
+          {/snippet}
+        </FieldRow>
+        <FieldRow label="Confirm new password" for="account-confirm-password">
+          {#snippet control({ describedBy })}
+            <Input
+              id="account-confirm-password"
+              type={showNewPassword ? 'text' : 'password'}
+              autocomplete="new-password"
+              enterkeyhint="done"
+              minlength={MIN_PASSWORD_LENGTH}
+              placeholder="Re-enter your new password"
+              bind:value={confirmPassword}
+              oninput={() => (passwordError = null)}
+              aria-invalid={passwordError ? true : undefined}
+              aria-describedby={joinDescribedBy(
+                passwordError ? 'account-password-error' : undefined,
+                describedBy
+              )}
+              onkeydown={(e) => {
+                if (isSubmitEnter(e)) void handleSavePassword();
+                if (e.key === 'Escape') closePasswordEditor();
+              }}
+            />
+          {/snippet}
+        </FieldRow>
+        <SwitchRow
+          label="Sign out other devices"
+          sublabel="End active sessions on other browsers and phones"
+          checked={revokeOtherSessions}
+          onCheckedChange={(v) => (revokeOtherSessions = v)}
+        />
+        <GroupedList.Row>
+          <div class="flex w-full justify-end gap-2">
+            <Button
+              variant="gray"
+              class="h-11 rounded-full px-5 md:h-8 md:px-3"
+              onclick={closePasswordEditor}
+              busy={isSavingPassword}
+            >
+              Cancel
+            </Button>
+            <Button
+              class="h-11 rounded-full px-5 md:h-8 md:px-3"
+              onclick={handleSavePassword}
+              busy={isSavingPassword}
+            >
+              {#if isSavingPassword}
+                <Loader2 class="size-4 animate-spin" />
+              {/if}
+              {hasPassword ? 'Update password' : 'Save password'}
+            </Button>
+          </div>
+        </GroupedList.Row>
+      {:else if hasPassword}
+        <GroupedList.Row icon={Lock} label="Local password" value="Set" />
+        <ActionRow label="Change password" onclick={openPasswordEditor} />
+        <GroupedList.Row
+          onclick={() => {
+            removeCurrentPassword = '';
+            removePasswordError = null;
+            removePasswordOpen = true;
+          }}
+          label="Remove password"
+          destructive
+          busy={isRemovingPassword}
+        >
+          {#snippet trailing()}
+            {#if isRemovingPassword}
+              <Loader2 class="text-muted-foreground size-5 animate-spin" aria-hidden="true" />
+              <span class="sr-only">Removing password…</span>
+            {/if}
+          {/snippet}
+        </GroupedList.Row>
+      {:else}
+        <GroupedList.Row label="No password set" disabled />
+        <ActionRow label="Set a password" onclick={openPasswordEditor} />
+      {/if}
+    </GroupedList.Section>
+
+    <AlertDialog.Root bind:open={removePasswordOpen}>
+      <AlertDialog.Content>
+        <AlertDialog.Header>
+          <AlertDialog.Title>Remove your password?</AlertDialog.Title>
+          <AlertDialog.Description>
+            {#if passkeys.length > 0 && emailDeliveryConfigured}
+              You will still be able to sign in with your passkey or an emailed link.
+            {:else if passkeys.length > 0}
+              You will still be able to sign in with your passkey.
+            {:else if emailDeliveryConfigured}
+              You will still be able to sign in with an emailed link.
+            {:else}
+              This server has no email delivery configured and you have no passkey enrolled, so
+              removing your password is blocked until you add a passkey or configure email delivery.
+            {/if}
+          </AlertDialog.Description>
+        </AlertDialog.Header>
+        <div class="flex flex-col gap-2">
+          <Label for="remove-current-password">Current password</Label>
+          <Input
+            id="remove-current-password"
+            type="password"
+            autocomplete="current-password"
+            enterkeyhint="done"
+            bind:value={removeCurrentPassword}
+            oninput={() => (removePasswordError = null)}
+            onkeydown={(e) => {
+              if (isSubmitEnter(e)) void handleRemovePassword();
+            }}
+            aria-invalid={removePasswordError ? true : undefined}
+            aria-describedby={joinDescribedBy(
+              removePasswordError ? 'remove-password-error' : undefined,
+              'remove-password-hint'
+            )}
+          />
+          <p id="remove-password-hint" class="text-muted-foreground text-xs">
+            Forgot it? Leave this empty if you signed in within the last 15 minutes. Otherwise sign
+            out and sign in again with a link or passkey first.
+          </p>
+          {#if removePasswordError}
+            <StatusLine id="remove-password-error" tone="error">{removePasswordError}</StatusLine>
+          {/if}
+        </div>
+        <AlertDialog.Footer>
+          <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
+          <AlertDialog.Action
+            variant="destructive"
+            disabled={isRemovingPassword}
+            onclick={(e) => {
+              e.preventDefault();
+              void handleRemovePassword();
+            }}
+          >
+            Remove password
+          </AlertDialog.Action>
+        </AlertDialog.Footer>
+      </AlertDialog.Content>
+    </AlertDialog.Root>
+  {/if}
+
   {#if canUsePasskeys}
     {#snippet passkeysFooter()}
       <div class="flex flex-col gap-2">
@@ -530,7 +780,18 @@
             : 'This browser doesn’t support passkeys'}
         />
       {:else}
-        {#if passkeysLoading}
+        {#if passkeysFailed}
+          <LoadErrorState
+            variant="row"
+            grouped={false}
+            title="Couldn’t load your passkeys"
+            retryLabel="Try again"
+            onRetry={() => {
+              passkeysFailed = false;
+              settingsState.account.passkeysFailed = false;
+            }}
+          />
+        {:else if passkeysLoading || !passkeysLoaded}
           <GroupedList.Row label="Loading passkeys…">
             {#snippet trailing()}
               <Loader2 class="text-muted-foreground size-5 animate-spin" aria-hidden="true" />
@@ -575,7 +836,18 @@
                       <AlertDialog.Description>
                         “{passkey.displayName}” will no longer sign you in to this account.
                         {#if passkeys.length === 1}
-                          It's your only passkey: after this you sign in with an emailed link.
+                          {#if hasPassword && emailDeliveryConfigured}
+                            It's your only passkey: after this you can still sign in with your
+                            password or an emailed link.
+                          {:else if hasPassword}
+                            It's your only passkey: after this you can still sign in with your local
+                            password.
+                          {:else if emailDeliveryConfigured === false}
+                            It's your only passkey and this server has no email service configured:
+                            after this you'll need a sign-in link from the server logs.
+                          {:else}
+                            It's your only passkey: after this you sign in with an emailed link.
+                          {/if}
                         {/if}
                       </AlertDialog.Description>
                     </AlertDialog.Header>
@@ -657,6 +929,10 @@
       {/snippet}
     </GroupedList.Row>
   </GroupedList.Section>
+
+  <ExportDataCard {demo} />
+
+  <DeleteAccountCard {demo} userId={user.id} email={user.email} />
 
   <AlertDialog.Root bind:open={signOutEverywhereOpen}>
     <AlertDialog.Content>

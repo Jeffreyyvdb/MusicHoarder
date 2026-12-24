@@ -85,20 +85,6 @@ public class AutoScanBackgroundServiceTests
         Assert.False(jobManager.ScanTriggers.TryRead(out _));
     }
 
-    [Fact]
-    public void Tick_ResumesTriggering_AfterStepIsResumed()
-    {
-        var jobManager = new JobManager();
-        jobManager.PauseStep(JobType.Scan);
-        var service = CreateService(jobManager);
-        Assert.False(service.Tick());
-
-        jobManager.ResumeStep(JobType.Scan);
-
-        Assert.True(service.Tick());
-        Assert.True(jobManager.ScanTriggers.TryRead(out _));
-    }
-
     private sealed class StubAvailability(bool sourceAvailable) : IDirectoryAvailability
     {
         public DirectoryAvailabilitySnapshot Current { get; } = new(

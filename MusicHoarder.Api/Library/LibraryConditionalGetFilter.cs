@@ -15,7 +15,7 @@ namespace MusicHoarder.Api.Library;
 /// <para>
 /// The tag is the caller's change stamp folded with the path and query string, so one account's
 /// tag never matches another's and <c>?includeDeleted=true</c> never matches the default list. It is
-/// a weak tag: the frontend proxy re-encodes the body on its way to the browser. The stamp is read
+/// a weak tag: the same list goes out compressed or not, as the client asks. The stamp is read
 /// from the database on every request, so a write, a revoked grant or a different account takes
 /// effect on the next one. The body sent under a tag is kept in <see cref="LibraryListBodyCache"/>
 /// and sent again for that same tag instead of building the list a second time, so a client that
@@ -41,6 +41,7 @@ public sealed class LibraryConditionalGetFilter : IEndpointFilter
         if (IsHeldByClient(http.Request, etag))
         {
             http.Response.Headers.ETag = etag.ToString();
+            http.Response.Headers.Append(HeaderNames.Vary, HeaderNames.AcceptEncoding);
             return Results.StatusCode(StatusCodes.Status304NotModified);
         }
 
@@ -53,6 +54,7 @@ public sealed class LibraryConditionalGetFilter : IEndpointFilter
             return new StoredBodyResult(stored);
         }
 
+        http.Features.Set(new LibraryStampFeature(stamp));
         var result = await next(context);
         // Only once the handler has produced the list: a failure must not go out carrying a tag.
         if (result is not (IResult list and IStatusCodeHttpResult { StatusCode: StatusCodes.Status200OK }))
@@ -86,6 +88,10 @@ public sealed class LibraryConditionalGetFilter : IEndpointFilter
             http.Response.Body = original;
         }
 
+        // The JSON writer swallows the cancellation when the client leaves, so an empty or cut-off
+        // buffer looks like a finished one. Kept, it would be sent as the caller's library until the next change.
+        http.RequestAborted.ThrowIfCancellationRequested();
+
         return new LibraryListBodyCache.Body(buffer.ToArray(), http.Response.ContentType);
     }
 
@@ -98,9 +104,28 @@ public sealed class LibraryConditionalGetFilter : IEndpointFilter
         {
             httpContext.Response.StatusCode = StatusCodes.Status200OK;
             httpContext.Response.ContentType = body.ContentType;
-            httpContext.Response.ContentLength = body.Bytes.Length;
-            return httpContext.Response.Body.WriteAsync(body.Bytes, httpContext.RequestAborted).AsTask();
+            httpContext.Response.Headers.Append(HeaderNames.Vary, HeaderNames.AcceptEncoding);
+            var bytes = body.Bytes;
+            if (TakesBrotli(httpContext.Request))
+            {
+                bytes = body.Brotli;
+                httpContext.Response.Headers.ContentEncoding = "br";
+            }
+            httpContext.Response.ContentLength = bytes.Length;
+            return httpContext.Response.Body.WriteAsync(bytes, httpContext.RequestAborted).AsTask();
         }
+    }
+
+    /// <summary>Every browser names it. A client that only takes gzip is left to the proxy, as before.</summary>
+    private static bool TakesBrotli(HttpRequest request)
+    {
+        foreach (var accepted in request.GetTypedHeaders().AcceptEncoding)
+        {
+            if (accepted.Value.Equals("br", StringComparison.OrdinalIgnoreCase))
+                return accepted.Quality is null or > 0;
+        }
+
+        return false;
     }
 
     /// <summary>

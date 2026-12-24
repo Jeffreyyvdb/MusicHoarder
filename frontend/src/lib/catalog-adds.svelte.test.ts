@@ -129,11 +129,4 @@ describe('adding a catalog track', () => {
     expect(adds.track(first.deezerId)).toBe(first);
     expect(adds.track(second.deezerId)).toBe(second);
   });
-
-  it('finds the last search’s tracks by id for the preview bar', () => {
-    const track = trackWith();
-    adds.remember([track]);
-    expect(adds.track(track.deezerId)).toBe(track);
-    expect(adds.track('unknown')).toBeUndefined();
-  });
 });

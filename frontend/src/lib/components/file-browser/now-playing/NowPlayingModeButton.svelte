@@ -1,6 +1,5 @@
 <script lang="ts">
   import type { Component } from 'svelte';
-  import { cn } from '#lib/utils.ts';
   import type { MediaAvailability } from './media-availability.ts';
 
   type Props = {
@@ -15,6 +14,8 @@
     /** Reason appended to the accessible name when availability is 'none'. */
     why?: string;
     onclick: () => void;
+    /** The control's name in usage analytics, stamped by `scripts/usage/control-names.ts`. */
+    'data-ui'?: string;
   };
   const {
     label,
@@ -24,7 +25,8 @@
     wide = false,
     availability = 'ready',
     why = '',
-    onclick
+    onclick,
+    'data-ui': controlName
   }: Props = $props();
 
   const none = $derived(availability === 'none' && !active);
@@ -32,16 +34,18 @@
 </script>
 
 <!-- Lyrics and video can stay pressed together. -->
+<!-- oxlint-disable-next-line local/no-dynamic-aria-label-with-pressed -- label stays static while active/available; only appends unavailability reason when aria-disabled -->
 <button
   type="button"
-  class={cn(
+  data-ui={controlName}
+  class={[
     'focus-visible:ring-ring flex size-11 items-center justify-center rounded-full transition-colors focus-visible:ring-2 focus-visible:outline-hidden',
     none
       ? 'text-muted-foreground-dim'
       : active
         ? 'text-foreground'
         : 'text-muted-foreground pointer-fine:hover:text-foreground'
-  )}
+  ]}
   aria-pressed={mediaToggle || !wide ? active : undefined}
   aria-current={!mediaToggle && wide && active ? 'true' : undefined}
   aria-label={name}
@@ -50,10 +54,10 @@
   {onclick}
 >
   <span
-    class={cn(
+    class={[
       'flex h-8 w-11 items-center justify-center rounded-full transition-colors duration-200',
       active && 'bg-[var(--np-fill)]'
-    )}
+    ]}
   >
     <Icon class="size-[22px]" />
   </span>

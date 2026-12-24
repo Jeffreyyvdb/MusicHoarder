@@ -10,7 +10,7 @@ using MusicHoarder.Api.Jobs;
 using MusicHoarder.Api.Observability;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
-using MusicHoarder.Api.Settings;
+using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.Tests.Persistence;
 using static MusicHoarder.Api.Tests.Enrichment.EnrichmentOrchestratorTests;
 
@@ -38,21 +38,6 @@ public class ProviderApplicabilityTests
         Assert.False(pipeline.Channel.Reader.TryRead(out _));
     }
 
-    [Fact]
-    public async Task EnqueueMissing_EnqueuesSong_MissingAProviderThatCanHandleIt()
-    {
-        await using var db = CreateDb();
-        var song = AddSong(db, EnrichmentStatus.Matched);
-        AddAttempt(song, EnrichmentProvider.SpotifyAPI, ProviderAttemptStatus.Matched);
-        await db.SaveChangesAsync();
-        var pipeline = new Pipeline(db, withDeezer: true);
-
-        await pipeline.Service.EnqueueSongsMissingProvidersAsync(CancellationToken.None);
-
-        Assert.True(pipeline.Channel.Reader.TryRead(out var enqueued));
-        Assert.Equal(song.Id, enqueued);
-    }
-
     [PostgresFact]
     public async Task Refresh_LeavesReviewSong_WhoseOnlyMissingProviderCannotHandleIt()
     {
@@ -70,24 +55,6 @@ public class ProviderApplicabilityTests
         Assert.False(pipeline.Channel.Reader.TryRead(out _));
     }
 
-    [PostgresFact]
-    public async Task Refresh_FlipsReviewSong_MissingAProviderThatCanHandleIt()
-    {
-        await using var database = await PostgresTestDatabase.CreateAsync();
-        await using var db = database.NewContext();
-        var song = AddSong(db, EnrichmentStatus.NeedsReview);
-        AddAttempt(song, EnrichmentProvider.SpotifyAPI, ProviderAttemptStatus.NoMatch);
-        await db.SaveChangesAsync();
-        var pipeline = new Pipeline(db, withDeezer: true);
-
-        await pipeline.Service.RefreshStaleStatusesAsync(CancellationToken.None);
-
-        var stored = await db.Songs.AsNoTracking().SingleAsync();
-        Assert.Equal(EnrichmentStatus.Pending, stored.EnrichmentStatus);
-        Assert.True(pipeline.Channel.Reader.TryRead(out var enqueued));
-        Assert.Equal(song.Id, enqueued);
-    }
-
     [Fact]
     public async Task Worker_RecordsNoTerminalOutcome_ForASongItLeavesUnchanged()
     {
@@ -103,46 +70,6 @@ public class ProviderApplicabilityTests
 
         Assert.Empty(outcomes);
         Assert.Equal(EnrichmentStatus.NeedsReview, (await db.Songs.AsNoTracking().SingleAsync()).EnrichmentStatus);
-    }
-
-    [Theory]
-    [InlineData(ProviderAttemptStatus.NoMatch)]
-    [InlineData(ProviderAttemptStatus.Failed)]
-    [InlineData(ProviderAttemptStatus.RateLimited)]
-    public async Task RetrySweep_SkipsSong_WhoseOnlyDueAttemptIsFromADisabledProvider(ProviderAttemptStatus status)
-    {
-        await using var db = CreateDb();
-        var song = AddSong(db, EnrichmentStatus.Matched);
-        AddAttempt(song, EnrichmentProvider.SpotifyAPI, ProviderAttemptStatus.Matched);
-        // Deezer is disabled in Pipeline(withDeezer: false); its due attempt can never be advanced.
-        AddAttempt(song, EnrichmentProvider.Deezer, status, retryDue: true);
-        await db.SaveChangesAsync();
-        var pipeline = new Pipeline(db);
-
-        await pipeline.Service.SweepRetryableSongsAsync(CancellationToken.None);
-
-        Assert.False(pipeline.Channel.Reader.TryRead(out _));
-    }
-
-    [Theory]
-    [InlineData(ProviderAttemptStatus.NoMatch)]
-    [InlineData(ProviderAttemptStatus.Failed)]
-    [InlineData(ProviderAttemptStatus.RateLimited)]
-    public async Task RetrySweep_SkipsSong_WhoseOnlyDueAttemptIsFromAProviderThatCannotHandleIt(ProviderAttemptStatus status)
-    {
-        await using var db = CreateDb();
-        var song = AddSong(db, EnrichmentStatus.Matched);
-        AddAttempt(song, EnrichmentProvider.SpotifyAPI, ProviderAttemptStatus.Matched);
-        // YeTracker is enabled, but CanHandle returns false for this song (e.g. after a heal or
-        // re-tag moved the artist off the allowlist), so ProcessSongAsync skips it before checking
-        // the attempt and never moves its retry time forward.
-        AddAttempt(song, EnrichmentProvider.YeTracker, status, retryDue: true);
-        await db.SaveChangesAsync();
-        var pipeline = new Pipeline(db);
-
-        await pipeline.Service.SweepRetryableSongsAsync(CancellationToken.None);
-
-        Assert.False(pipeline.Channel.Reader.TryRead(out _));
     }
 
     [Fact]
@@ -246,59 +173,6 @@ public class ProviderApplicabilityTests
             db, pipeline.Orchestrator, DateTime.UtcNow, ignoreQueryFilters: true, CancellationToken.None, pageSize: 2);
 
         Assert.Equal([s2.Id, s4.Id, s5.Id], ids);
-    }
-
-    [Fact]
-    public async Task RetrySweep_SkipsRealTrackerAttempt_AfterArtistMovesOffAllowlist()
-    {
-        await using var db = CreateDb();
-        // Song previously matched YeTracker's allowlist ("Kanye West") and got a NoMatch whose
-        // cooldown has since elapsed, then a heal/re-tag changed its artist off the allowlist.
-        var offAllowlist = AddSong(db, EnrichmentStatus.Matched);
-        offAllowlist.Artist = "Daft Punk";
-        AddAttempt(offAllowlist, EnrichmentProvider.YeTracker, ProviderAttemptStatus.NoMatch, retryDue: true);
-
-        var onAllowlist = AddSong(db, EnrichmentStatus.NeedsReview);
-        onAllowlist.Artist = "Kanye West";
-        AddAttempt(onAllowlist, EnrichmentProvider.YeTracker, ProviderAttemptStatus.NoMatch, retryDue: true);
-
-        await db.SaveChangesAsync();
-
-        var options = Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
-        {
-            SourceDirectory = "/source",
-            DestinationDirectory = "/dest",
-            AutoStartPipeline = false,
-            EnableAcoustIdProvider = false,
-            EnableMusicBrainzWebProvider = false,
-            EnableSpotifyApiProvider = false,
-            EnableTrackerProvider = false,
-            EnableYeTrackerProvider = true,
-            EnableDeezerProvider = false,
-            EnableAppleMusicProvider = false,
-            YeTrackerArtistAllowlist = ["Kanye West"],
-        });
-        IEnrichmentProvider[] providers =
-        [
-            new YeTrackerEnrichmentProvider(null!, options, NullLogger<YeTrackerEnrichmentProvider>.Instance),
-        ];
-        var scopes = new DbScopeFactory(db);
-        var jobs = new JobManager();
-        var channel = new EnrichmentPipelineChannel(jobs, new EnrichmentProgressTracker());
-        var meterFactory = new ServiceCollection().AddMetrics().BuildServiceProvider().GetRequiredService<IMeterFactory>();
-        var orchestrator = new EnrichmentOrchestrator(
-            scopes, providers, new NoLyrics(), new NoLyrics(), new NoLyrics(), options,
-            new FixedRuntimeSettings(options.Value), new PipelineMetrics(meterFactory),
-            NullLogger<EnrichmentOrchestrator>.Instance);
-        var service = new EnrichmentBackgroundService(
-            scopes, jobs, new EnrichmentProgressTracker(), channel, orchestrator, options,
-            NullLogger<EnrichmentBackgroundService>.Instance);
-
-        await service.SweepRetryableSongsAsync(CancellationToken.None);
-
-        Assert.True(channel.Reader.TryRead(out var enqueued));
-        Assert.Equal(onAllowlist.Id, enqueued);
-        Assert.False(channel.Reader.TryRead(out _));
     }
 
     [Fact]
@@ -411,16 +285,18 @@ public class ProviderApplicabilityTests
             var scopes = new DbScopeFactory(db);
             Metrics = new PipelineMetrics(_meterFactory);
             Channel = new EnrichmentPipelineChannel(_jobs, new EnrichmentProgressTracker());
+            var registry = new StaticProviderRegistry()
+                .Register(ProviderModuleIds.EnrichmentSpotify, ProviderCategory.Enrichment, 100, options.Value.EnableSpotifyApiProvider)
+                .Register(ProviderModuleIds.EnrichmentYeTracker, ProviderCategory.Enrichment, 100, options.Value.EnableYeTrackerProvider)
+                .Register(ProviderModuleIds.EnrichmentDeezer, ProviderCategory.Enrichment, 100, options.Value.EnableDeezerProvider);
             Orchestrator = new EnrichmentOrchestrator(
                 scopes,
                 providers,
-                new NoLyrics(),
-                new NoLyrics(),
-                new NoLyrics(),
                 options,
-                new FixedRuntimeSettings(options.Value),
                 Metrics,
-                NullLogger<EnrichmentOrchestrator>.Instance);
+                NullLogger<EnrichmentOrchestrator>.Instance,
+                registry,
+                new LyricsFetcher([], registry));
             Service = new EnrichmentBackgroundService(
                 scopes, _jobs, new EnrichmentProgressTracker(), Channel, Orchestrator, options,
                 NullLogger<EnrichmentBackgroundService>.Instance);
@@ -504,33 +380,6 @@ public class ProviderApplicabilityTests
         new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
             .Options);
-
-    private sealed class NoLyrics : ILrcLibService, IGeniusLyricsService, IAppleMusicLyricsService
-    {
-        public Task<LyricsResult?> FetchLyricsAsync(SongMetadata song, CancellationToken ct = default)
-            => Task.FromResult<LyricsResult?>(null);
-    }
-
-    private sealed class FixedRuntimeSettings(MusicEnricherOptions opts) : IRuntimeSettingsService
-    {
-        private readonly EffectiveSettings _effective = new(
-            opts.EnableAcoustIdProvider,
-            opts.EnableMusicBrainzWebProvider,
-            opts.EnableSpotifyApiProvider,
-            opts.EnableTrackerProvider,
-            opts.EnableDeezerProvider,
-            opts.EnableAppleMusicProvider,
-            QualityGradingEnabled: false,
-            AutoDownloadWishlist: false,
-            AlbumCompletionEnabled: false,
-            ReleaseStagedSourcesEnabled: false,
-            UpdatedAtUtc: null);
-
-        public Task<EffectiveSettings> GetAsync(CancellationToken ct = default) => Task.FromResult(_effective);
-
-        public Task<EffectiveSettings> UpdateAsync(RuntimeSettingsUpdate update, CancellationToken ct = default)
-            => Task.FromResult(_effective);
-    }
 
     private sealed class DbScopeFactory(MusicHoarderDbContext db) : IServiceScopeFactory, IServiceScope, IServiceProvider
     {

@@ -29,6 +29,7 @@ export interface HistoryFeedLoaderDeps {
   onEmptyWindow: () => void;
   onForbidden: () => void;
   onError: (message: string) => void;
+  onLoadMoreErrorChange: (message: string | null) => void;
   onAppendPage: (summaries: HistorySummary[], nextCursor: string | null) => void;
 }
 
@@ -53,6 +54,7 @@ export function createHistoryFeedLoader(deps: HistoryFeedLoaderDeps) {
     loadMoreInFlight?.abort();
     loadMoreInFlight = null;
     deps.onLoadingMoreChange(false);
+    deps.onLoadMoreErrorChange(null);
 
     const w = deps.getDateWindow();
     if (w === null) {
@@ -98,6 +100,7 @@ export function createHistoryFeedLoader(deps: HistoryFeedLoaderDeps) {
     const controller = new AbortController();
     loadMoreInFlight = controller;
     deps.onLoadingMoreChange(true);
+    deps.onLoadMoreErrorChange(null);
     try {
       const res = await deps.fetchPage(
         {
@@ -114,13 +117,18 @@ export function createHistoryFeedLoader(deps: HistoryFeedLoaderDeps) {
       // shipped that crash twice.
       const existing = deps.getSummaries();
       const seen = new Set(existing.map((s) => s.id));
+      deps.onLoadMoreErrorChange(null);
       deps.onAppendPage(
         [...existing, ...res.summaries.filter((s) => !seen.has(s.id))],
         res.nextCursor ?? null
       );
     } catch (e) {
       if (seq !== reqSeq || loadMoreInFlight !== controller || isAbortError(e)) return;
-      deps.onError(e instanceof Error ? e.message : 'Failed to load more');
+      if (e instanceof ApiError && e.status === 403) {
+        deps.onForbidden();
+      } else {
+        deps.onLoadMoreErrorChange(e instanceof Error ? e.message : 'Failed to load more');
+      }
     } finally {
       if (loadMoreInFlight === controller) loadMoreInFlight = null;
       if (seq === reqSeq && loadMoreInFlight === null) deps.onLoadingMoreChange(false);

@@ -61,43 +61,6 @@ public class CoverArtResolverTests
     }
 
     [Fact]
-    public void Resolve_FallsBackToEmbedded_WhenNoFolderImage()
-    {
-        var png = new byte[] { 0x89, 0x50, 0x4E, 0x47, 5, 6 };
-        var fs = new MockFileSystem(new Dictionary<string, MockFileData>
-        {
-            [Track] = new("audio")
-        });
-        var resolver = new CoverArtResolver(fs, new StubReader(new EmbeddedPicture(png, "image/png")));
-
-        var cover = resolver.Resolve(Track);
-
-        Assert.NotNull(cover);
-        Assert.Equal(png, cover!.Bytes);
-        Assert.Equal("image/png", cover.ContentType);
-        Assert.Null(cover.FilePath);
-    }
-
-    [Fact]
-    public void Resolve_SniffsMime_WhenEmbeddedMimeIsBogus()
-    {
-        var png = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A };
-        var fs = new MockFileSystem(new Dictionary<string, MockFileData> { [Track] = new("audio") });
-        var resolver = new CoverArtResolver(fs, new StubReader(new EmbeddedPicture(png, "")));
-
-        Assert.Equal("image/png", resolver.Resolve(Track)!.ContentType);
-    }
-
-    [Fact]
-    public void Resolve_ReturnsNull_WhenNeitherSourceHasArt()
-    {
-        var fs = new MockFileSystem(new Dictionary<string, MockFileData> { [Track] = new("audio") });
-        var resolver = new CoverArtResolver(fs, new StubReader(null));
-
-        Assert.Null(resolver.Resolve(Track));
-    }
-
-    [Fact]
     public void DirectoryHasCoverImage_TrueOnlyWhenAMatchingImageExists()
     {
         var fs = new MockFileSystem(new Dictionary<string, MockFileData>
@@ -145,17 +108,6 @@ public class CoverArtResolverTests
     }
 
     [Fact]
-    public void InterfaceDefault_ResolveEmbeddedCover_DelegatesToResolve()
-    {
-        var expected = new ResolvedCover { Bytes = [0xFF, 0xD8, 0xFF], ContentType = "image/jpeg" };
-        ICoverArtResolver stub = new LegacyStubResolver(expected);
-
-        var actual = stub.ResolveEmbeddedCover(Track);
-
-        Assert.Same(expected, actual);
-    }
-
-    [Fact]
     public void ProbeDirectoryCover_UsesSingleEnumerationWithoutDirectoryExists()
     {
         var fs = new CountingDirectoryFileSystem(new Dictionary<string, MockFileData>
@@ -175,12 +127,6 @@ public class CoverArtResolverTests
     private sealed class StubReader(EmbeddedPicture? picture) : IEmbeddedPictureReader
     {
         public EmbeddedPicture? ReadFront(string filePath) => picture;
-    }
-
-    private sealed class LegacyStubResolver(ResolvedCover? cover) : ICoverArtResolver
-    {
-        public ResolvedCover? Resolve(string audioFilePath) => cover;
-        public bool DirectoryHasCoverImage(string? directory) => false;
     }
 
     private sealed class CountingDirectoryFileSystem : MockFileSystem

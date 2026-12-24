@@ -1,6 +1,6 @@
 <script lang="ts">
   import { page } from '$app/state';
-  import { Disc3, Download, Play } from '@lucide/svelte';
+  import { Compass, Disc3, Download, Library, Mic2, RefreshCw } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
   import CatalogTrackRows from '#lib/components/catalog/CatalogTrackRows.svelte';
   import Cover from '#lib/components/file-browser/Cover.svelte';
@@ -11,7 +11,7 @@
   import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
   import { Spinner } from '#lib/components/ui/spinner/index.ts';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
-  import ShuffleToggle from '#lib/components/v2/ShuffleToggle.svelte';
+  import PlaybackActionBar from '#lib/components/v2/PlaybackActionBar.svelte';
   import {
     acquireArtistReleases,
     fetchCatalogAlbum,
@@ -24,6 +24,7 @@
   import { loadCatalog } from '#lib/catalog-page.svelte.ts';
   import { catalogQueueEntry, totalSeconds } from '#lib/catalog-queue.ts';
   import { formatTotalDuration } from '#lib/formatters.ts';
+  import { captureFocusHandoff } from '#lib/focus-handoff.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { shuffleScopes } from '#lib/shuffle-prefs.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
@@ -111,8 +112,13 @@
   );
   let getting = $state(false);
   let asked = $state(false);
+  let getButtonEl = $state<HTMLButtonElement | HTMLAnchorElement | null>(null);
+  let askedStatusEl = $state<HTMLParagraphElement | null>(null);
+  let playbackBarEl = $state<HTMLDivElement | null>(null);
+
   async function getAlbum() {
     if (!album || getting) return;
+    const handoff = captureFocusHandoff(getButtonEl);
     getting = true;
     try {
       const result = await acquireArtistReleases(album.artist, [
@@ -126,6 +132,12 @@
       const summary = acquireSummary(result);
       if (result.queued === 0 && leftBehind) toast.error(summary, { description: album.title });
       else toast.success(summary, { description: album.title });
+      if (asked) {
+        void handoff.moveAfterTick([
+          () => askedStatusEl,
+          () => playbackBarEl?.querySelector<HTMLElement>('button:not([disabled])')
+        ]);
+      }
     } catch (err) {
       toast.error(messageOf(err, 'Could not get that album.'));
     } finally {
@@ -136,37 +148,22 @@
   let heroTitleEl = $state<HTMLElement | null>(null);
 </script>
 
-{#snippet playButtons()}
-  {#if compact}
-    <div class="flex w-full gap-3">
-      <Button variant="gray" size="pill" class="text-primary flex-1" onclick={playAll}>
-        {#if starting}<Spinner />{:else}<Play fill="currentColor" />{/if} Play
-      </Button>
-      <ShuffleToggle scope={shuffleScope} appearance="pill" class="flex-1" />
-    </div>
-  {:else}
-    <div class="flex shrink-0 gap-2">
-      <Button size="sm" class="h-8 gap-1.5 rounded-full px-3" onclick={playAll}>
-        {#if starting}<Spinner class="size-4" />{:else}<Play
-            class="size-4"
-            fill="currentColor"
-          />{/if} Play
-      </Button>
-      <ShuffleToggle scope={shuffleScope} appearance="sm" />
-    </div>
-  {/if}
-{/snippet}
-
 {#snippet getButton()}
   {#if asked}
-    <p class="text-footnote text-muted-foreground mt-3 md:text-xs">
+    <p
+      bind:this={askedStatusEl}
+      role="status"
+      tabindex="-1"
+      class="text-footnote text-muted-foreground mt-3 outline-hidden md:text-xs"
+    >
       Asked for. Its tracks download in the background.
     </p>
   {:else if missing > 0}
     <Button
+      bind:ref={getButtonEl}
       variant="gray"
       class="mt-3 h-11 w-full gap-2 rounded-full px-5 md:h-8 md:w-auto md:px-3.5 md:text-sm"
-      disabled={getting}
+      busy={getting}
       onclick={() => void getAlbum()}
     >
       {#if getting}<Spinner class="size-4" />{:else}<Download class="size-4" />{/if}
@@ -220,6 +217,8 @@
       icon={Disc3}
       title="Album not found"
       hint="The catalog has no album under this address."
+      action={{ label: 'Browse Discover', icon: Compass, href: '/discover' }}
+      secondaryActions={[{ label: 'Open library', icon: Library, href: '/library' }]}
     />
   {:else if load.state.status === 'error'}
     <LoadErrorState
@@ -227,6 +226,7 @@
       title="Could not load this album"
       detail={load.state.message}
       onRetry={load.retry}
+      secondaryLink={{ label: 'Browse Discover', href: '/discover' }}
     />
   {:else if album}
     <div
@@ -267,8 +267,13 @@
         {/if}
         <p class="text-footnote text-muted-foreground mt-1">{heroMeta}</p>
         {#if tracks.length > 0}
-          <div class="mt-4 w-full md:w-auto">
-            {@render playButtons()}
+          <div bind:this={playbackBarEl} class="mt-4 w-full md:w-auto">
+            <PlaybackActionBar
+              appearance={compact ? 'pill' : 'sm'}
+              onplay={playAll}
+              {shuffleScope}
+              loading={starting}
+            />
           </div>
           {@render getButton()}
         {/if}
@@ -277,10 +282,40 @@
 
     <div class="pt-4 pb-6 md:px-5">
       {#if tracks.length === 0}
+        {#if load.refreshError}
+          <LoadErrorState
+            variant="banner"
+            title="Could not refresh album"
+            detail={load.refreshError}
+            onRetry={load.refresh}
+            retrying={load.refreshing}
+            announceChannel="catalog-album-refresh-error"
+            class="mb-4"
+          />
+        {/if}
         <EmptyState
           icon={Disc3}
           title="No tracks listed"
           hint="The catalog lists this album without a tracklist."
+          action={album.artistId
+            ? { label: 'View artist', icon: Mic2, href: `/catalog/artist/${album.artistId}` }
+            : {
+                label: load.refreshing ? 'Retrying…' : 'Retry',
+                icon: RefreshCw,
+                disabled: load.refreshing,
+                onclick: () => void load.refresh()
+              }}
+          secondaryActions={album.artistId
+            ? [
+                {
+                  label: load.refreshing ? 'Retrying…' : 'Retry',
+                  icon: RefreshCw,
+                  disabled: load.refreshing,
+                  onclick: () => void load.refresh()
+                },
+                { label: 'Browse Discover', icon: Compass, href: '/discover' }
+              ]
+            : [{ label: 'Browse Discover', icon: Compass, href: '/discover' }]}
         />
       {:else}
         <!-- Bounded by the album: a tracklist is as long as its release. -->

@@ -7,7 +7,6 @@ namespace MusicHoarder.Api.Tests.Artwork;
 internal sealed class StubCoverThumbnailService : ICoverThumbnailService
 {
     public string CacheDirectory => "/cache";
-    public int ClampToBucket(int requestedSize) => requestedSize;
     public string? GetCachedPath(string identityPath, long identityStamp, int requestedSize) => null;
     public Task<ResolvedCover?> GetThumbnailAsync(ResolvedCover source, string identityPath, int size, CancellationToken ct = default)
         => Task.FromResult<ResolvedCover?>(null);
@@ -56,4 +55,19 @@ internal sealed class NoOpAuthService : IAuthService
 
     public Task<Session?> AcceptInviteAsync(string rawToken, string? ip, string? userAgent, CancellationToken ct)
         => Task.FromResult<Session?>(null);
+
+    public Task<SetupStatusResult> GetSetupStatusAsync(CancellationToken ct)
+        => Task.FromResult(new SetupStatusResult(false, false));
+
+    public Task<InitialSetupResult> CompleteInitialSetupAsync(string email, string? displayName, string password, string? ip, string? userAgent, CancellationToken ct)
+        => Task.FromResult(new InitialSetupResult(InitialSetupStatus.AlreadyCompleted));
+
+    public Task<PasswordLoginResult> LoginWithPasswordAsync(string email, string password, string? ip, string? userAgent, CancellationToken ct)
+        => Task.FromResult(new PasswordLoginResult(PasswordLoginStatus.InvalidCredentials));
+
+    public Task<UpdatePasswordResult> SetPasswordAsync(Guid userId, string? currentPassword, string newPassword, bool revokeOtherSessions, Guid? currentSessionId, CancellationToken ct)
+        => Task.FromResult(new UpdatePasswordResult(UpdatePasswordStatus.UserUnavailable));
+
+    public Task<RemovePasswordResult> RemovePasswordAsync(Guid userId, string? currentPassword, Guid? currentSessionId, CancellationToken ct)
+        => Task.FromResult(new RemovePasswordResult(RemovePasswordStatus.UserUnavailable));
 }

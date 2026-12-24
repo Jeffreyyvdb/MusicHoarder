@@ -72,7 +72,7 @@
   </div>
   <!-- A progressbar needs a name of its own (axe: aria-progressbar-name); the card's label is the
        one on screen. -->
-  <Progress value={pct} class="h-[3px]" aria-label="{label} progress" />
+  <Progress value={pct} aria-label="{label} progress" />
   <div class="text-muted-foreground text-nav-xs mt-1.5 flex justify-between tabular-nums">
     <span>{count.toLocaleString()}{total > 0 ? ` / ${total.toLocaleString()}` : ''}</span>
     {#if total > 0}

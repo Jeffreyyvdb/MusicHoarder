@@ -737,6 +737,46 @@ async function sheetOnDesktop(page: Page, run: Run): Promise<void> {
   );
 }
 
+/** The popover: one card of glass over the page, in its own look without WebGL2. */
+async function popover(page: Page, run: Run): Promise<void> {
+  const sel = probe('popover');
+  await page.click(probe('open-popover'));
+  check(`${run} (g): the popover opens`, await isOpen(page, sel));
+  if (run === 'no-webgl2') {
+    await page.waitForTimeout(500);
+    check(
+      `${run} (g): the popover keeps its own look`,
+      await page.$eval(
+        sel,
+        (el) =>
+          !el.hasAttribute('data-glass-ready') &&
+          getComputedStyle(el).backgroundColor !== 'rgba(0, 0, 0, 0)'
+      )
+    );
+  } else {
+    check(
+      `${run} (g): the popover is glass (canvas first and painted, its own fill gone, its shadow kept)`,
+      await until(
+        page,
+        (s) => {
+          const el = document.querySelector(s);
+          if (!el?.hasAttribute('data-glass-ready')) return false;
+          const style = getComputedStyle(el);
+          return (
+            window.__overlays.painted(el.firstElementChild) &&
+            style.backgroundColor === 'rgba(0, 0, 0, 0)' &&
+            style.boxShadow !== 'none'
+          );
+        },
+        sel
+      )
+    );
+  }
+  await shot(page, run, 'g-popover');
+  await page.keyboard.press('Escape');
+  check(`${run} (g): Escape closes the popover`, await gone(page, sel));
+}
+
 /** Toasts: glass that shows, follows its toast as the stack moves, and only on toasts that show. */
 async function toasts(page: Page, run: Run): Promise<void> {
   // (The list of toasts, opened, covers the button that makes them.)
@@ -856,6 +896,7 @@ if (runs.includes('on') && !phoneOnly) {
   );
   await panes(page, run);
   await sheetOnDesktop(page, run);
+  await popover(page, run);
   await toasts(page, run);
   // The heaviest the page gets: an alert over five toasts.
   await page.click(probe('open-alert'));
@@ -909,6 +950,7 @@ for (const run of ['no-webgl2', 'reduced'] as const) {
     );
     await panes(page, run);
     await sheetOnDesktop(page, run);
+    await popover(page, run);
     await toasts(page, run);
     check(`${run} (e): no page errors`, errors.length === 0, errors.join(' | ').slice(0, 400));
     await done();

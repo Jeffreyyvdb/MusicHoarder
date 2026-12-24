@@ -37,9 +37,57 @@ export function formatOf(extension: string | null | undefined): string | null {
   return format || null;
 }
 
+/** Lossy codecs the server can transcode to on demand (`?format=<codec>&bitrate=<kbps>`). */
+export type TranscodeFormat = 'aac' | 'opus' | 'mp3';
+
 /** The decoded (WAV) version of a stream URL. */
 export function convertedStreamUrl(streamUrl: string): string {
   return `${streamUrl}${streamUrl.includes('?') ? '&' : '?'}format=wav`;
+}
+
+/**
+ * The on-demand transcoded version of a stream URL (`?format=aac&bitrate=192`, etc.).
+ * Passing `skipSmaller = false` tells the server not to bypass transcoding for smaller lossy files.
+ */
+export function transcodedStreamUrl(
+  streamUrl: string,
+  format: TranscodeFormat,
+  bitrate: number,
+  skipSmaller = true
+): string {
+  const sep = streamUrl.includes('?') ? '&' : '?';
+  const skipParam = skipSmaller ? '' : '&skipSmaller=false';
+  return `${streamUrl}${sep}format=${format}&bitrate=${bitrate}${skipParam}`;
+}
+
+/** Whether `url` is one `transcodedStreamUrl` made. */
+export const isTranscodedStreamUrl = (url: string): boolean => /[?&]bitrate=\d/.test(url);
+
+export interface PreferredTranscodeOptions {
+  platform?: 'ios' | 'android' | null;
+  userAgent?: string;
+  canPlayType?: ((mediaType: string) => string) | null;
+}
+
+/**
+ * Picks the best compressed streaming codec for this client:
+ * - `'aac'` (`audio/mp4` with faststart) on iOS native shell and Safari/WebKit browsers;
+ * - `'opus'` (`audio/ogg`) on Android native shell, Chrome, Firefox, and Edge.
+ */
+export function preferredTranscodeFormat(options: PreferredTranscodeOptions = {}): 'aac' | 'opus' {
+  if (options.platform === 'ios') return 'aac';
+  if (options.platform === 'android') return 'opus';
+
+  const ua = options.userAgent ?? '';
+  if (/(iPhone|iPad|iPod)/i.test(ua)) return 'aac';
+  // Safari on macOS/iPadOS (desktop UA): has Safari/ but not Chrome/Chromium/CriOS/FxiOS/Edg/Android.
+  if (/Safari/i.test(ua) && !/(Chrome|Chromium|CriOS|FxiOS|Firefox|Edg|Android)/i.test(ua)) {
+    return 'aac';
+  }
+  if (options.canPlayType && options.canPlayType('audio/ogg; codecs="opus"') === '') {
+    return 'aac';
+  }
+  return 'opus';
 }
 
 /**

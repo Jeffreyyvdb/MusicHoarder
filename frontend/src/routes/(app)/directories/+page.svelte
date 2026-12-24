@@ -1,7 +1,7 @@
 <script lang="ts">
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import FilterChip from '#lib/components/v2/FilterChip.svelte';
-  import { filterBySearch, indexForSearch, searchTerms } from '#lib/search/match.ts';
+  import { filterRowsBySearch, type SearchEntry } from '#lib/search/match.ts';
   import {
     fetchDirectoryMatchTree,
     setDirectoryExpectedLow,
@@ -10,15 +10,17 @@
     type ProgressSnapshot
   } from '#lib/api-client.ts';
   import DirectoryTreeRow from '#lib/components/directories/DirectoryTreeRow.svelte';
-  import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+  import LazyDropdownMenu from '#lib/components/ui/dropdown-menu/LazyDropdownMenu.svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { SearchField } from '#lib/components/ui/search-field/index.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
+  import { SheetStatusNotice } from '#lib/components/ui/sheet-status-notice/index.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
+  import { useSearchStatusAnnouncer } from '#lib/hooks/search-status-announcer.svelte.ts';
   import { cn } from '#lib/utils.ts';
-  import { Loader2, ChevronRight, ArrowUpDown, FolderSearch, FolderOpen } from '@lucide/svelte';
+  import { ChevronRight, ArrowUpDown, FolderSearch, FolderOpen } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
   import { SvelteSet } from 'svelte/reactivity';
 
@@ -224,7 +226,13 @@
   // entries are the filter nudges.
   const heroSegs = $derived([
     { key: 'written', n: written, cls: 'bg-primary', label: 'In library', filter: null },
-    { key: 'matched', n: matchedNotWritten, cls: 'bg-primary/50', label: 'Matched', filter: null },
+    {
+      key: 'matched',
+      n: matchedNotWritten,
+      cls: 'bg-status-matched',
+      label: 'Matched',
+      filter: null
+    },
     {
       key: 'review',
       n: review,
@@ -235,7 +243,7 @@
     {
       key: 'failed',
       n: failed,
-      cls: 'bg-destructive',
+      cls: 'bg-status-failed',
       label: 'No match',
       filter: 'failed' as const
     },
@@ -270,9 +278,9 @@
     return b;
   });
 
-  const childIndex = $derived(indexForSearch(children, (c) => [c.name, c.path]));
+  const childSearchCache = new WeakMap<DirectoryMatchNode, SearchEntry<DirectoryMatchNode>>();
   const visibleChildren = $derived.by(() => {
-    let rows = filterBySearch(childIndex, searchTerms(query));
+    let rows = filterRowsBySearch(children, query, (c) => [c.name, c.path], childSearchCache);
 
     if (filter === 'expected') rows = rows.filter((c) => c.expectedLow);
     else if (filter === 'review') rows = rows.filter((c) => !c.expectedLow && hasReview(c));
@@ -310,6 +318,17 @@
         ? undefined
         : `${matchedPct}% enriched · ${enriched.toLocaleString()} of ${total.toLocaleString()} files`
   );
+
+  useSearchStatusAnnouncer({
+    channel: 'directories-search',
+    query: () => query,
+    shown: () => visibleChildren.length,
+    total: () => children.length,
+    singular: 'folder',
+    plural: 'folders',
+    loading: () => isLoading,
+    error: () => Boolean(error)
+  });
 </script>
 
 <!-- The chip set, in whichever band holds it: the phone's pinned strip scrolls sideways (shrink-0
@@ -359,30 +378,30 @@
             Live
           </span>
         {/if}
-        <DropdownMenu.Root>
-          <DropdownMenu.Trigger>
-            {#snippet child({ props })}
-              <Button
-                {...props}
-                variant="gray"
-                class="rounded-full"
-                title="Sort folders"
-                aria-label={`Sort folders: ${sortLabel}`}
-              >
-                <ArrowUpDown aria-hidden="true" />
-                <span class="hidden md:inline">{sortLabel}</span>
-              </Button>
-            {/snippet}
-          </DropdownMenu.Trigger>
-          <DropdownMenu.Content align="end" class="min-w-52">
-            <DropdownMenu.Label>Sort by</DropdownMenu.Label>
-            <DropdownMenu.RadioGroup bind:value={sort}>
-              {#each SORTS as s (s.id)}
-                <DropdownMenu.RadioItem value={s.id}>{s.label}</DropdownMenu.RadioItem>
-              {/each}
-            </DropdownMenu.RadioGroup>
-          </DropdownMenu.Content>
-        </DropdownMenu.Root>
+        <LazyDropdownMenu>
+          {#snippet trigger({ props })}
+            <Button
+              {...props}
+              variant="gray"
+              class="rounded-full"
+              title="Sort folders"
+              aria-label={`Sort folders: ${sortLabel}`}
+            >
+              <ArrowUpDown aria-hidden="true" />
+              <span class="hidden md:inline">{sortLabel}</span>
+            </Button>
+          {/snippet}
+          {#snippet content(DropdownMenu)}
+            <DropdownMenu.Content align="end" class="min-w-52">
+              <DropdownMenu.Label>Sort by</DropdownMenu.Label>
+              <DropdownMenu.RadioGroup bind:value={sort}>
+                {#each SORTS as s (s.id)}
+                  <DropdownMenu.RadioItem value={s.id}>{s.label}</DropdownMenu.RadioItem>
+                {/each}
+              </DropdownMenu.RadioGroup>
+            </DropdownMenu.Content>
+          {/snippet}
+        </LazyDropdownMenu>
       {/snippet}
       {#snippet search()}
         <SearchField bind:value={query} label="Filter folders" />
@@ -395,7 +414,7 @@
       <!-- Slim segmented status bar; the headline number lives in the subtitle. -->
       <div class="px-4 pt-2 pb-3 md:px-7 md:pt-4">
         <div
-          class="bg-muted flex h-1.5 w-full gap-px overflow-hidden rounded-full"
+          class="bg-muted border-control-border flex h-1.5 w-full gap-px overflow-hidden rounded-full border"
           aria-hidden="true"
         >
           {#each heroSegs as s (s.key)}
@@ -434,7 +453,7 @@
                     <button
                       type="button"
                       onclick={() => (filter = target)}
-                      class="text-foreground focus-ring relative inline-flex items-center gap-1.5 rounded-sm font-medium hover:underline pointer-coarse:after:absolute pointer-coarse:after:-inset-x-1.5 pointer-coarse:after:-inset-y-[13px]"
+                      class="mh-target-min text-foreground focus-ring relative gap-1.5 rounded-sm font-medium hover:underline pointer-coarse:after:absolute pointer-coarse:after:-inset-x-1.5 pointer-coarse:after:-inset-y-[13px]"
                     >
                       <span class={cn('size-2 shrink-0 rounded-full', s.cls)} aria-hidden="true"
                       ></span>
@@ -512,12 +531,12 @@
       class="px-2 py-2 md:px-4"
     >
       {#if isLoading}
-        <div
-          class="text-muted-foreground text-body flex min-h-[40vh] items-center justify-center gap-2 md:text-sm"
-        >
-          <Loader2 class="size-4 animate-spin" aria-hidden="true" />
-          Loading directory tree…
-        </div>
+        <SheetStatusNotice
+          kind="loading"
+          message="Loading directory tree…"
+          announceChannel="directories-tree-loading"
+          class="text-body min-h-[40vh] py-0 md:text-sm"
+        />
       {:else if error}
         <LoadErrorState
           variant="empty"
@@ -542,6 +561,7 @@
         {:else}
           <!-- A dead end always offers the way back out: clearing whichever narrowed it. -->
           <EmptyState
+            role={query.trim() ? null : undefined}
             icon={FolderSearch}
             title={query.trim() ? 'No matching folders' : 'No folders in this filter'}
             hint={query.trim()

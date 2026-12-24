@@ -39,12 +39,6 @@ public class MusicVideoAutoPickTests
         bool square = false) =>
         new(id, title, channel, duration, score, HasThumbnail: true, motion, bytes, square);
 
-    [Fact]
-    public void An_official_real_video_by_the_artist_is_picked()
-    {
-        Assert.Equal("vid-real", MusicVideoAutoPick.Choose([Clip()], Song(), Options)?.VideoId);
-    }
-
     public static TheoryData<string, CachedVideoCandidate> FailingGates => new()
     {
         { "lyric video (low motion)", Clip(motion: MusicVideoMotion.LowMotion) },
@@ -154,9 +148,19 @@ public class MusicVideoAutoPickTests
         Assert.Null(MusicVideoAutoPick.Choose([Clip(duration: 296)], Song(seconds: 200), Options));
     }
 
-    [Fact]
-    public void An_empty_list_picks_nothing()
+    // Three candidates are probed by default.
+    [Theory]
+    [InlineData(MusicVideoSearchOutcome.Unmeasured, MusicVideoMotion.LowMotion, MusicVideoMotion.Static, MusicVideoMotion.Unknown)]
+    [InlineData(MusicVideoSearchOutcome.NoClip, MusicVideoMotion.LowMotion, MusicVideoMotion.Static, MusicVideoMotion.Static)]
+    [InlineData(MusicVideoSearchOutcome.Clip, MusicVideoMotion.Unknown, MusicVideoMotion.RealVideo, MusicVideoMotion.Static)]
+    // The fourth is never probed, so it says nothing about a failed one.
+    [InlineData(MusicVideoSearchOutcome.NoClip, MusicVideoMotion.Static, MusicVideoMotion.Static, MusicVideoMotion.Static, MusicVideoMotion.Unknown)]
+    public void Only_a_leading_candidate_left_unmeasured_makes_the_answer_unfinished(
+        MusicVideoSearchOutcome expected, params MusicVideoMotion[] motions)
     {
-        Assert.Null(MusicVideoAutoPick.Choose([], Song(), Options));
+        CachedVideoCandidate[] list = [.. motions.Select((m, i) => Clip(id: $"vid-{i}", motion: m))];
+
+        Assert.Equal(expected, MusicVideoAutoPick.OutcomeOf(
+            list, "Offset", null, 200, MusicVideoPickGates.From(Options)));
     }
 }

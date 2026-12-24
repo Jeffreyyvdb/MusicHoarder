@@ -1,3 +1,11 @@
+<script lang="ts" module>
+  import type { PushState as KnownPushState } from '#lib/push/web-push.ts';
+
+  // The last answer, so the notifications row is there from the first frame of a revisit instead of
+  // pushing the list down a moment later. An account switch reloads the document.
+  let lastPush: KnownPushState | null = null;
+</script>
+
 <script lang="ts">
   import { tick } from 'svelte';
   import { goto } from '$app/navigation';
@@ -7,11 +15,12 @@
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
-  import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+  import type { DropdownMenuModule } from '#lib/components/ui/dropdown-menu/lazy-dropdown-menu.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
-  import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
+  import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
+  import { Skeleton, SkeletonRegion } from '#lib/components/ui/skeleton/index.ts';
   import {
     listAccounts,
     fetchChatPeople,
@@ -79,7 +88,10 @@
 
   // ── Notifications (More menu) ──────────────────────────────────────────────────────────────
   const unblockHint = pushUnblockHint(isNativeShell());
-  let push = $state<PushState | null>(null);
+  let push = $state<PushState | null>(lastPush);
+  $effect(() => {
+    lastPush = push;
+  });
   let pushWorking = $state(false);
   $effect(() => {
     if (!user || demo) {
@@ -182,7 +194,7 @@
   const showThread = $derived(conversationId != null);
 </script>
 
-{#snippet moreMenu()}
+{#snippet moreMenu(DropdownMenu: DropdownMenuModule)}
   {#if push === 'on'}
     <DropdownMenu.Item onSelect={testNotification}>
       <Bell /> Send a test notification
@@ -198,7 +210,7 @@
 {/snippet}
 
 {#snippet list()}
-  <div class="min-h-0 flex-1 overflow-y-auto pb-(--mh-content-pad)">
+  <ScrollArea class="min-h-0 flex-1" viewportClass="overscroll-contain">
     <PageToolbarV2
       title="Chats"
       meta={headerMeta}
@@ -261,7 +273,11 @@
 
         <div bind:this={chatListBodyRef} class="flex flex-col">
           {#if !chatStore.loaded}
-            <div class="flex flex-col" aria-busy="true">
+            <SkeletonRegion
+              label="Loading conversations…"
+              announceChannel="chats-loading"
+              contentClass="flex flex-col"
+            >
               {#each Array(5) as _, i (i)}
                 <div class="flex items-center gap-3 px-4 py-3 md:px-3">
                   <Skeleton class="size-12 shrink-0 rounded-full" />
@@ -271,7 +287,7 @@
                   </div>
                 </div>
               {/each}
-            </div>
+            </SkeletonRegion>
           {:else if chatStore.failed && conversations.length === 0}
             <LoadErrorState
               variant="empty"
@@ -334,9 +350,10 @@
                         {#if unreadHere}
                           <span
                             class="bg-primary text-primary-foreground text-caption-2 grid h-5 min-w-5 shrink-0 place-items-center rounded-full px-1.5 font-semibold tabular-nums"
-                            aria-label={`${conversation.unreadCount} unread`}
                           >
-                            {conversation.unreadCount > 99 ? '99+' : conversation.unreadCount}
+                            <span aria-hidden="true">
+                              {conversation.unreadCount > 99 ? '99+' : conversation.unreadCount}
+                            </span><span class="sr-only">{conversation.unreadCount} unread</span>
                           </span>
                         {/if}
                       </span>
@@ -349,10 +366,11 @@
         </div>
       {/if}
     </div>
-  </div>
+  </ScrollArea>
 {/snippet}
 
-<div class="flex min-h-0 flex-1">
+<!-- rr-block: never in a session recording (Analytics.svelte). -->
+<div class="rr-block flex min-h-0 flex-1">
   {#if showList}
     <div
       class={cn(

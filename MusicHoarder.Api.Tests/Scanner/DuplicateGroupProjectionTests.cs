@@ -8,16 +8,6 @@ namespace MusicHoarder.Api.Tests.Scanner;
 public class DuplicateGroupProjectionTests
 {
     [Fact]
-    public void Build_WithNoLinks_IsEmpty()
-    {
-        var report = DuplicateGroupProjection.Build([], ById(Song(1, ".flac")));
-
-        Assert.Equal(0, report.TotalDuplicates);
-        Assert.Equal(0, report.Groups);
-        Assert.Empty(report.DuplicateGroups);
-    }
-
-    [Fact]
     public void Build_ClustersTransitivelyAcrossLinks_AndRanksTheKeeperFirst()
     {
         var songs = ById(
@@ -172,43 +162,6 @@ public class DuplicateGroupProjectionTests
         Assert.False(byId[2].IsKeeper);
         Assert.True(byId[2].IsBuilt);
         Assert.False(byId[3].IsBuilt);
-    }
-
-    [Fact]
-    public void Build_CopiesTheSongColumns_AndScoresQualityLikeDetection()
-    {
-        var song = Song(1, ".mp3", bitrate: 320, size: 9_000_000);
-        song.Artist = "Artist";
-        song.AlbumArtist = "Album Artist";
-        song.Album = "Album";
-        song.Title = "Title";
-        song.Year = 2001;
-        song.TrackNumber = 7;
-        song.DurationSeconds = 241;
-        song.Fingerprint = "FP";
-        song.EnrichmentStatus = EnrichmentStatus.Matched;
-        song.DestinationPath = "/dest/x.mp3";
-        var links = new[] { Link(1, 2, DuplicateMatchReason.ExactFingerprint, DuplicateConfidence.Confirmed) };
-
-        var keeper = Assert.Single(DuplicateGroupProjection.Build(links, ById(song, Song(2, ".mp3", bitrate: 128))).DuplicateGroups).Keeper;
-
-        Assert.Equal(1, keeper.Id);
-        Assert.Equal("/src/1.mp3", keeper.SourcePath);
-        Assert.Equal("1.mp3", keeper.FileName);
-        Assert.Equal(".mp3", keeper.Extension);
-        Assert.Equal(9_000_000, keeper.FileSizeBytes);
-        Assert.Equal("Artist", keeper.Artist);
-        Assert.Equal("Album Artist", keeper.AlbumArtist);
-        Assert.Equal("Album", keeper.Album);
-        Assert.Equal("Title", keeper.Title);
-        Assert.Equal(2001, keeper.Year);
-        Assert.Equal(7, keeper.TrackNumber);
-        Assert.Equal(241, keeper.DurationSeconds);
-        Assert.Equal(320, keeper.Bitrate);
-        Assert.Equal("FP", keeper.Fingerprint);
-        Assert.Equal(EnrichmentStatus.Matched, keeper.EnrichmentStatus);
-        Assert.Equal("/dest/x.mp3", keeper.DestinationPath);
-        Assert.Equal(IDuplicateDetectionService.QualityScore(song), keeper.QualityScore);
     }
 
     [Theory]

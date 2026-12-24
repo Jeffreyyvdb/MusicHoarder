@@ -414,4 +414,38 @@ describe('library-playback', () => {
       expect(resolveLibraryPlayback(item, emptyCtx).songs).toEqual([]);
     }
   });
+
+  it('resolves downloaded-songs tracks with library shuffle scope', () => {
+    const s1 = song({ id: 1, title: 'One', artist: 'Artist' });
+    const s2 = song({ id: 2, title: 'Two', artist: 'Artist' });
+    const item: LibraryCollectionItem = {
+      kind: 'downloaded-songs',
+      id: 'virtual:downloaded-songs',
+      title: 'Downloaded Songs',
+      subtitle: '2 individual songs',
+      href: '/tracks?f=downloaded',
+      trackCount: 2,
+      songIds: [2, 1],
+      isSynced: false,
+      hasLocal: false,
+      lastPlayedAtMs: 0,
+      addedAtMs: 0,
+      searchTerms: ['Downloaded Songs']
+    };
+    const ctx = {
+      trackListSongs: [],
+      songsById: new Map([
+        [1, s1],
+        [2, s2]
+      ]),
+      builtSongs: [s1, s2],
+      likedAtOf: () => null
+    };
+
+    expect(hasPlayableLibraryTracks(item, ctx)).toBe(true);
+    const resolved = resolveLibraryPlayback(item, ctx);
+    expect(resolved.songs.map((s) => s.id)).toEqual([2, 1]);
+    expect(resolved.source.href).toBe('/tracks?f=downloaded');
+    expect(resolved.shuffleScope).toBe(shuffleScopes.library);
+  });
 });

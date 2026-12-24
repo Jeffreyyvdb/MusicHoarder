@@ -69,7 +69,8 @@ public static class MusicVideoPrefetchScope
     public static IQueryable<SongMusicVideo> VideosOfEligible(MusicHoarderDbContext db)
     {
         var eligible = Eligible(db).Select(s => s.Id);
-        return db.SongMusicVideos.IgnoreQueryFilters().AsNoTracking().Where(v => eligible.Contains(v.SongId));
+        return db.SongMusicVideos.IgnoreQueryFilters().AsNoTracking()
+            .Where(v => v.PurgedAtUtc == null && eligible.Contains(v.SongId));
     }
 
     /// <summary>
@@ -78,7 +79,7 @@ public static class MusicVideoPrefetchScope
     /// </summary>
     public static IQueryable<SongMetadata> InPrefetchScope(MusicHoarderDbContext db)
         => Eligible(db).Where(s => !db.SongMusicVideos.IgnoreQueryFilters()
-            .Any(v => v.SongId == s.Id && v.Status != MusicVideoStatus.Failed));
+            .Any(v => v.SongId == s.Id && v.Status != MusicVideoStatus.Failed && v.PurgedAtUtc == null));
 
     /// <summary>
     /// Whether the search runs at all: only where music videos are used, so an instance that has never fetched
@@ -87,7 +88,8 @@ public static class MusicVideoPrefetchScope
     /// </summary>
     public static async Task<bool> HasStartedAsync(MusicHoarderDbContext db, bool autoDownload, CancellationToken ct)
         => autoDownload || await db.SongMusicVideos.IgnoreQueryFilters()
-            .AnyAsync(v => db.Songs.IgnoreQueryFilters().OnlyLibraryOwner().Any(s => s.Id == v.SongId), ct);
+            .AnyAsync(v => v.PurgedAtUtc == null
+                && db.Songs.IgnoreQueryFilters().OnlyLibraryOwner().Any(s => s.Id == v.SongId), ct);
 
     /// <summary>
     /// Newest first within each priority tier: a song just added is searched before the back catalogue.
@@ -148,6 +150,17 @@ public static class MusicVideoPrefetchScope
         || set.NextSearchAtUtc is not { } next
         || next <= now
         || set.QueryKey != MusicVideoCandidateCache.QueryKeyFor(song.Artist, song.Title, song.DurationMs, song.DurationSeconds);
+
+    /// <summary>
+    /// Whether a due song is due only because the ranking changed, while its own schedule says later. One
+    /// <see cref="MusicVideoCandidateCache.RankingVersion"/> bump makes every stored list due at once, so the
+    /// pass takes these at their own pace (<c>MusicVideoReRankBatchSize</c>).
+    /// </summary>
+    public static bool IsReRankOnly(PrefetchSong song, PrefetchSet? set, DateTime now) =>
+        set?.NextSearchAtUtc is { } next
+        && next > now
+        && MusicVideoCandidateCache.IsFromEarlierRanking(
+            set.QueryKey, song.Artist, song.Title, song.DurationMs, song.DurationSeconds);
 
     /// <summary>
     /// Whether an in-scope song's stored candidate set is eligible to drain directly into automatic

@@ -8,40 +8,41 @@ public class ArchiveFormatTests
     private const string Old = "https://example.test/old";
     private const string New = "https://example.test/new";
 
-    private static MemoryStream Json(string json) => new(Encoding.UTF8.GetBytes(json));
+    /// <summary>Fails on a synchronous read: the parsers read a response body that is still arriving.</summary>
+    private static AsyncOnlyMemoryStream AsyncJson(string json) => new(Encoding.UTF8.GetBytes(json));
 
     private static string Entry(string name, long followers, string? description = null, string snapshot = "s") =>
         $$"""{ "description": {{(description is null ? "null" : $"\"{description}\"")}}, "num_followers": {{followers}}, "original_name": "{{name}}", "owner": { "name": "Spotify", "url": "u" }, "snapshot_id": "{{snapshot}}", "unique_name": "{{name}}", "url": "x" }""";
 
-    private static IReadOnlyList<ArchivedPlaylist> Parse(string baseUrl, params (string Id, string Entry)[] entries) =>
-        ArchiveFormat.ParseMetadata(Json("{" + string.Join(",", entries.Select(e => $"\"{e.Id}\": {e.Entry}")) + "}"), baseUrl);
+    private static Task<IReadOnlyList<ArchivedPlaylist>> Parse(string baseUrl, params (string Id, string Entry)[] entries) =>
+        ArchiveFormat.ParseMetadataAsync(AsyncJson("{" + string.Join(",", entries.Select(e => $"\"{e.Id}\": {e.Entry}")) + "}"), baseUrl);
 
     private const string IdA = "37i9dQZF1DXcBWIGoYBM5M";
     private const string IdB = "37i9dQZF1DX0XUsuxWHRQd";
     private const string IdC = "37i9dQZF1DX4JAvHpjipBk";
 
     [Fact]
-    public void ParseMetadata_ReadsTheArchiveShape()
+    public async Task ParseMetadata_ReadsTheArchiveShape()
     {
-        var playlists = Parse(Old, (IdA, Entry("Today’s Top Hits", 33_574_029, "The hottest 50.", "snap")));
+        var playlists = await Parse(Old, (IdA, Entry("Today’s Top Hits", 33_574_029, "The hottest 50.", "snap")));
 
         var p = Assert.Single(playlists);
         Assert.Equal(new ArchivedPlaylist(IdA, "Today’s Top Hits", "The hottest 50.", 33_574_029, "Spotify", "snap", Old), p);
     }
 
     [Fact]
-    public void ParseMetadata_SkipsKeysThatAreNotPlaylistIds()
+    public async Task ParseMetadata_SkipsKeysThatAreNotPlaylistIds()
     {
-        var playlists = Parse(Old, ("../x", Entry("Bad", 1)), (IdA, Entry("Good", 1)));
+        var playlists = await Parse(Old, ("../x", Entry("Bad", 1)), (IdA, Entry("Good", 1)));
 
         Assert.Equal([IdA], playlists.Select(p => p.Id));
     }
 
     [Fact]
-    public void Merge_ALaterSourceOverridesAnEarlierOne_AndAnIdOnlyTheOlderListsStays()
+    public async Task Merge_ALaterSourceOverridesAnEarlierOne_AndAnIdOnlyTheOlderListsStays()
     {
-        var old = Parse(Old, (IdA, Entry("Old name", 10)), (IdB, Entry("Only in old", 5)));
-        var current = Parse(New, (IdA, Entry("New name", 20)), (IdC, Entry("Only in new", 1)));
+        var old = await Parse(Old, (IdA, Entry("Old name", 10)), (IdB, Entry("Only in old", 5)));
+        var current = await Parse(New, (IdA, Entry("New name", 20)), (IdC, Entry("Only in new", 1)));
 
         var catalog = ArchiveFormat.Merge([old, current]);
 
@@ -52,9 +53,9 @@ public class ArchiveFormatTests
     }
 
     [Fact]
-    public void Search_RanksByFollowersThenName_WithOrWithoutAQuery()
+    public async Task Search_RanksByFollowersThenName_WithOrWithoutAQuery()
     {
-        var catalog = ArchiveFormat.Merge([Parse(Old,
+        var catalog = ArchiveFormat.Merge([await Parse(Old,
             (IdA, Entry("Rap Small", 5)), (IdB, Entry("Rap Big", 500)), (IdC, Entry("Aaa Rap", 5)))]);
 
         Assert.Equal(["Rap Big", "Aaa Rap", "Rap Small"], ArchiveFormat.Search(catalog.Values, null, 10).Select(p => p.Name));
@@ -63,9 +64,9 @@ public class ArchiveFormatTests
     }
 
     [Fact]
-    public void Search_EveryTermMustMatchTheNameOrTheDescription_FoldingCaseDiacriticsAndApostrophes()
+    public async Task Search_EveryTermMustMatchTheNameOrTheDescription_FoldingCaseDiacriticsAndApostrophes()
     {
-        var catalog = ArchiveFormat.Merge([Parse(Old,
+        var catalog = ArchiveFormat.Merge([await Parse(Old,
             (IdA, Entry("Today’s Top Hits", 3, "The hottest 50.")),
             (IdB, Entry("Café del Mar", 2, "Chill out")),
             (IdC, Entry("RapCaviar", 1, "New music from Offset")))]);
@@ -77,9 +78,9 @@ public class ArchiveFormatTests
     }
 
     [Fact]
-    public void ParseTracks_TakesTheIdFromTheUrl_SkipsTracksWithoutOne_AndReadsAddedAtAsUtc()
+    public async Task ParseTracks_TakesTheIdFromTheUrl_SkipsTracksWithoutOne_AndReadsAddedAtAsUtc()
     {
-        var tracks = ArchiveFormat.ParseTracks(Json("""
+        var tracks = await ArchiveFormat.ParseTracksAsync(AsyncJson("""
             { "tracks": [
               { "added_at": "2026-11-06 05:02:41", "album": { "name": "Album", "url": "a" },
                 "artists": [ { "name": "KAROL G", "url": "a" }, { "name": "Judeline", "url": "b" } ],
@@ -110,4 +111,38 @@ public class ArchiveFormatTests
     [InlineData("37i9dQZF1DXcBWIGoYBM5M\n", false)]
     public void IsSpotifyId_AcceptsOnlyTwentyTwoAlphanumerics(string? id, bool expected) =>
         Assert.Equal(expected, ArchiveFormat.IsSpotifyId(id));
+
+    private sealed class AsyncOnlyMemoryStream(byte[] data) : Stream
+    {
+        private int position;
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => data.Length;
+        public override long Position { get => position; set => throw new NotSupportedException(); }
+
+        public override int Read(byte[] buffer, int offset, int count) =>
+            throw new InvalidOperationException("Synchronous Read should not be called on async parse paths.");
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var remaining = data.Length - position;
+            if (remaining <= 0)
+                return ValueTask.FromResult(0);
+            var toCopy = Math.Min(remaining, buffer.Length);
+            data.AsSpan(position, toCopy).CopyTo(buffer.Span);
+            position += toCopy;
+            return ValueTask.FromResult(toCopy);
+        }
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
 }

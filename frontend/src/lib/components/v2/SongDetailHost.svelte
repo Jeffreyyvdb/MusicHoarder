@@ -2,14 +2,11 @@
   import { holdAppHidden, holdAppInert } from '#lib/actions/inert-app.ts';
   import { tick, untrack } from 'svelte';
   import { Dialog as DialogPrimitive } from 'bits-ui';
-  import { Loader2 } from '@lucide/svelte';
   import { page } from '$app/state';
   import { Button } from '#lib/components/ui/button/index.ts';
+  import { SheetStatusNotice } from '#lib/components/ui/sheet-status-notice/index.ts';
+  import LazyOverlay from '#lib/components/LazyOverlay.svelte';
   import TrackPanel from '#lib/components/file-browser/TrackPanel.svelte';
-  import CatalogTrackPanel from '#lib/components/file-browser/CatalogTrackPanel.svelte';
-  import ShareWithFriendDialog from '#lib/components/file-browser/ShareWithFriendDialog.svelte';
-  import AddToPlaylistSheet from '#lib/components/v2/AddToPlaylistSheet.svelte';
-  import ReportDownloadSheet from '#lib/components/v2/ReportDownloadSheet.svelte';
   import VideoBackdrop from '#lib/components/v2/VideoBackdrop.svelte';
   import { SongVideo } from '#lib/components/file-browser/now-playing/song-video.svelte.ts';
   import {
@@ -18,6 +15,7 @@
   } from '#lib/components/file-browser/now-playing/cover-dim.ts';
   import { coverUrlForSong, coverThumbUrl } from '#lib/api-client.ts';
   import { isCatalogSong, isCatalogSongId } from '#lib/catalog-song.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
@@ -277,6 +275,27 @@
     const timer = setTimeout(() => (unresolvedTimedOut = true), 8000);
     return () => clearTimeout(timer);
   });
+  let lastAnnouncedDetailAlert: string | null = null;
+  $effect(() => {
+    if (!songDetail.isOpen || r || catalog) {
+      lastAnnouncedDetailAlert = null;
+      return;
+    }
+    const alertMessage =
+      detailState === 'error'
+        ? 'Couldn’t load this song.'
+        : unresolvedTimedOut && !songsStore.isLoading
+          ? 'This song isn’t in your library view any more.'
+          : null;
+    if (alertMessage && alertMessage !== lastAnnouncedDetailAlert) {
+      liveAnnouncer.announce(alertMessage, {
+        politeness: 'assertive',
+        channel: 'song-detail-error'
+      });
+    }
+    lastAnnouncedDetailAlert = alertMessage;
+  });
+
   function retryResolve() {
     resolveAttempt += 1;
     void songsStore.loadSongs();
@@ -304,18 +323,7 @@
         : 'Artwork, lyrics, video and details for this song.'
   );
 
-  // "Share with a friend…" opens the per-album grant sheet over Now Playing (nested, z-70, in the
-  // media appearance), like its other sheets, so Done lands back on the song rather than on the
-  // page underneath.
-  let friendShare = $state<{ artist: string; album: string } | null>(null);
-  let friendShareOpen = $state(false);
-  function shareWithFriend() {
-    if (!r) return;
-    friendShare = { artist: r.album.artist, album: r.album.title };
-    friendShareOpen = true;
-  }
-
-  // "Add to playlist…" likewise opens over Now Playing, for the song on screen.
+  // "Add to playlist…" opens over Now Playing, for the song on screen.
   let playlistAdd = $state<{ songId: number; title: string } | null>(null);
   let playlistAddOpen = $state(false);
   function addToPlaylist() {
@@ -332,6 +340,14 @@
     if (!r) return;
     report = { songId: r.song.id, title: r.song.title ?? r.song.fileName };
     reportOpen = true;
+  }
+
+  let removal = $state<{ songId: number; title: string } | null>(null);
+  let removalOpen = $state(false);
+  function removeSong() {
+    if (!r) return;
+    removal = { songId: r.song.id, title: r.song.title ?? r.song.fileName };
+    removalOpen = true;
   }
 
   // ── Drag to dismiss ─────────────────────────────────────────────────────────
@@ -441,6 +457,7 @@
     >
       {#if r}
         <VideoBackdrop
+          streamUrl={video.localStream}
           songId={r.song.id}
           {ambientUrl}
           {dimAlpha}
@@ -494,20 +511,70 @@
             onClose={() => songDetail.close()}
             {onResetEnrichment}
             timelineHref={`/track/${r.song.id}`}
-            onShareWithFriend={shareWithFriend}
             onAddToPlaylist={addToPlaylist}
             onReport={reportSong}
+            onRemove={removeSong}
             bind:watching={videoWatching}
           />
         {:else if catalog}
-          <CatalogTrackPanel
-            song={catalog}
-            requestedMode={songDetail.target?.mode}
-            requestSeq={songDetail.target?.seq ?? 0}
-            onClose={() => songDetail.close()}
-          />
+          {@const catalogSong = catalog}
+          <LazyOverlay
+            active={Boolean(catalog)}
+            load={() => import('#lib/components/file-browser/CatalogTrackPanel.svelte')}
+            keepMounted={false}
+            errorMessage={null}
+            errorAnnouncement="Couldn’t load this song."
+            announceChannel="song-detail-catalog-error"
+          >
+            {#snippet children(CatalogTrackPanelView)}
+              <CatalogTrackPanelView
+                song={catalogSong}
+                requestedMode={songDetail.target?.mode}
+                requestSeq={songDetail.target?.seq ?? 0}
+                onClose={() => songDetail.close()}
+              />
+            {/snippet}
+            {#snippet fallback()}
+              <SheetStatusNotice
+                kind="loading"
+                message="Loading track…"
+                announceChannel="song-detail-loading"
+                class="h-full py-0"
+                spinnerClass="motion-reduce:animate-none"
+              />
+            {/snippet}
+            {#snippet error(retry, info)}
+              <div
+                role="alert"
+                aria-live="off"
+                class="flex h-full flex-col items-center justify-center gap-4 px-8 text-center"
+              >
+                <p class="text-body text-muted-foreground max-w-xs text-balance">
+                  {info.updateReady
+                    ? 'MusicHoarder was updated. Refresh to open this song.'
+                    : 'Couldn’t load this song.'}
+                </p>
+                <div class="flex gap-3">
+                  <Button variant="gray" size="pill" onclick={() => songDetail.close()}>
+                    Close
+                  </Button>
+                  <Button
+                    variant="gray"
+                    size="pill"
+                    onclick={info.updateReady ? info.reload : retry}
+                  >
+                    {info.updateReady ? 'Refresh' : 'Retry'}
+                  </Button>
+                </div>
+              </div>
+            {/snippet}
+          </LazyOverlay>
         {:else if detailState === 'error'}
-          <div class="flex h-full flex-col items-center justify-center gap-4 px-8 text-center">
+          <div
+            role="alert"
+            aria-live="off"
+            class="flex h-full flex-col items-center justify-center gap-4 px-8 text-center"
+          >
             <p class="text-body text-muted-foreground max-w-xs text-balance">
               Couldn’t load this song.
             </p>
@@ -517,7 +584,11 @@
             </div>
           </div>
         {:else if unresolvedTimedOut && !songsStore.isLoading}
-          <div class="flex h-full flex-col items-center justify-center gap-4 px-8 text-center">
+          <div
+            role="alert"
+            aria-live="off"
+            class="flex h-full flex-col items-center justify-center gap-4 px-8 text-center"
+          >
             <p class="text-body text-muted-foreground max-w-xs text-balance">
               This song isn’t in your library view any more.
             </p>
@@ -527,11 +598,13 @@
             </div>
           </div>
         {:else}
-          <div
-            class="text-subheadline text-muted-foreground flex h-full items-center justify-center gap-2"
-          >
-            <Loader2 class="size-4 animate-spin" /> Loading track…
-          </div>
+          <SheetStatusNotice
+            kind="loading"
+            message="Loading track…"
+            announce={songDetail.isOpen}
+            announceChannel="song-detail-loading"
+            class="h-full py-0"
+          />
         {/if}
       </div>
     </DialogPrimitive.Content>
@@ -539,26 +612,55 @@
 </DialogPrimitive.Root>
 
 {#if playlistAdd}
-  <AddToPlaylistSheet
-    bind:open={playlistAddOpen}
-    nested
-    songIds={[playlistAdd.songId]}
-    label={playlistAdd.title}
-  />
+  {@const target = playlistAdd}
+  <LazyOverlay
+    active={playlistAddOpen}
+    load={() => import('#lib/components/v2/AddToPlaylistSheet.svelte')}
+    keepMounted={true}
+    onError={() => (playlistAddOpen = false)}
+  >
+    {#snippet children(AddToPlaylistSheetView)}
+      <AddToPlaylistSheetView
+        bind:open={playlistAddOpen}
+        nested
+        songIds={[target.songId]}
+        label={target.title}
+      />
+    {/snippet}
+  </LazyOverlay>
 {/if}
 
-{#if report && isAdmin(page.data.user)}
-  <ReportDownloadSheet bind:open={reportOpen} nested songId={report.songId} label={report.title} />
+{#if report}
+  {@const target = report}
+  <LazyOverlay
+    active={reportOpen}
+    load={() => import('#lib/components/v2/ReportDownloadSheet.svelte')}
+    keepMounted={true}
+    onError={() => (reportOpen = false)}
+  >
+    {#snippet children(ReportDownloadSheetView)}
+      <ReportDownloadSheetView
+        bind:open={reportOpen}
+        nested
+        songId={target.songId}
+        label={target.title}
+      />
+    {/snippet}
+  </LazyOverlay>
 {/if}
 
-{#if friendShare && isAdmin(page.data.user)}
-  <ShareWithFriendDialog
-    bind:open={friendShareOpen}
-    nested
-    artist={friendShare.artist}
-    album={friendShare.album}
-    onnavigate={() => songDetail.close()}
-  />
+{#if removal}
+  {@const target = removal}
+  <LazyOverlay
+    active={removalOpen}
+    load={() => import('#lib/components/v2/RemoveSongDialog.svelte')}
+    keepMounted={true}
+    onError={() => (removalOpen = false)}
+  >
+    {#snippet children(RemoveSongDialogView)}
+      <RemoveSongDialogView bind:open={removalOpen} songId={target.songId} label={target.title} />
+    {/snippet}
+  </LazyOverlay>
 {/if}
 
 <style>

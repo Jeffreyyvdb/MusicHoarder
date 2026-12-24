@@ -11,12 +11,13 @@ internal sealed class FakePcmDecoder(long? frames = 1_000, long? producedFrames 
 {
     public List<(string Path, long StartFrame)> Opened { get; } = [];
 
-    public Task<long?> CountFramesAsync(string path, CancellationToken ct) => Task.FromResult(frames);
+    public Task<long?> CountFramesAsync(string path, DecodePool pool, CancellationToken ct) => Task.FromResult(frames);
 
-    public Stream? Open(string path, long startFrame)
+    public Task<Stream?> OpenAsync(DecodeRequest request, CancellationToken ct) =>
+        Task.FromResult(busy ? null : Open(request.Path, request.StartFrame));
+
+    private Stream? Open(string path, long startFrame)
     {
-        if (busy)
-            return null;
         Opened.Add((path, startFrame));
         var total = (producedFrames ?? frames ?? 0) * WavStreamResult.BlockAlign;
         var start = startFrame * WavStreamResult.BlockAlign;
@@ -28,4 +29,13 @@ internal sealed class FakePcmDecoder(long? frames = 1_000, long? producedFrames 
 
     /// <summary>The byte the fake decoder produces at <paramref name="dataOffset"/> into the PCM.</summary>
     public static byte PatternAt(long dataOffset) => (byte)(dataOffset % 251);
+}
+
+internal static class FfmpegPcmDecoderExtensions
+{
+    /// <summary>A decode straight from ffmpeg, or null when every slot is taken.</summary>
+    public static Stream? Open(this FfmpegPcmDecoder decoder, string path, long startFrame, DecodePool pool = DecodePool.Library) =>
+        decoder.Slots(pool).TakeAsync(TimeSpan.Zero, CancellationToken.None).GetAwaiter().GetResult() is { } slot
+            ? decoder.Start(path, startFrame, slot)
+            : null;
 }

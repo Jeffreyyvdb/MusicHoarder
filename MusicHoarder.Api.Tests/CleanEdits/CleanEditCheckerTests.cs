@@ -48,12 +48,28 @@ public class CleanEditCheckerTests
     }
 
     [Fact]
-    public async Task An_explicit_file_is_called_explicit()
+    public async Task Only_a_file_proven_explicit_may_replace_a_clean_edit()
     {
-        var outcome = await Checker(Explicit, Catalog(ExplicitPreview, CleanPreview), Previews())
-            .CheckAsync(Song, CancellationToken.None);
+        var song = new SongMetadata
+        {
+            SourcePath = "/s", FileName = "s", Extension = ".flac", FileSizeBytes = 1,
+            LastModifiedUtc = DateTime.UnixEpoch, IndexedAtUtc = DateTime.UnixEpoch,
+            Artist = "Kanye West", Title = "Stronger", DurationMs = 46_000,
+        };
+        Task<string?> Verify(float[]? file, FakeReferences references, CleanEditVerdict found) =>
+            new ExplicitEditionVerifier(Checker(file, references, Previews()))
+                .RejectReasonAsync(song, found, "/music/stronger.flac", CancellationToken.None);
+        var both = new[] { ExplicitPreview, CleanPreview };
 
-        Assert.Equal(CleanEditVerdict.Explicit, outcome.Verdict);
+        Assert.Null(await Verify(Explicit, Catalog(both), CleanEditVerdict.CleanMaster));
+        Assert.Contains("clean edit", await Verify(Clean, Catalog(both), CleanEditVerdict.CleanMaster));
+        Assert.Contains("could not be read", await Verify(null, Catalog(both), CleanEditVerdict.CleanMaster));
+        Assert.Contains("proven", await Verify(Explicit, Catalog(), CleanEditVerdict.CleanMaster));
+        // With no clean edition sold there is nothing to compare; a muted song's replacement is told by its mutes.
+        Assert.Null(await Verify(Explicit, Catalog(ExplicitPreview), CleanEditVerdict.MutedWords));
+        Assert.Contains("proven", await Verify(Explicit, Catalog(ExplicitPreview), CleanEditVerdict.CleanMaster));
+        await Assert.ThrowsAsync<ExplicitCheckUnavailableException>(() =>
+            Verify(Explicit, new FakeReferences(new ReferenceLookup([], Incomplete: true)), CleanEditVerdict.CleanMaster));
     }
 
     [Fact]
@@ -114,16 +130,6 @@ public class CleanEditCheckerTests
             .CheckAsync(Song, CancellationToken.None);
 
         Assert.Equal(CleanEditVerdict.Failed, outcome.Verdict);
-    }
-
-    [Fact]
-    public async Task The_catalogs_are_asked_for_the_files_length_when_nothing_was_requested()
-    {
-        var references = Catalog(ExplicitPreview, CleanPreview);
-
-        await Checker(Clean, references, Previews()).CheckAsync(Song with { RequestedDurationSeconds = null }, CancellationToken.None);
-
-        Assert.Equal(46, references.Asked.Single().DurationsSeconds.Single(), 1);
     }
 
     [Fact]

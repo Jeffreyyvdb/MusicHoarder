@@ -11,8 +11,8 @@ using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
-using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Artwork;
+using MusicHoarder.Api.Tests.Auth;
 
 namespace MusicHoarder.Api.Tests.Endpoints;
 
@@ -113,6 +113,9 @@ public class FriendsEndpointsTests
         public bool IsConsoleFallback => false;
         public Task<LinkDelivery> SendAsync(User user, string magicLinkUrl, CancellationToken ct = default)
             => Task.FromResult(LinkDelivery.Console);
+        public Task<LinkDelivery> SendAccountDeletedAsync(Guid userId, string email, CancellationToken ct = default) =>
+            Task.FromResult(LinkDelivery.Console);
+
         public Task<LinkDelivery> SendInviteAsync(User inviter, string inviteeEmail, string inviteUrl, CancellationToken ct = default)
             => Task.FromResult(LinkDelivery.Console);
     }
@@ -122,6 +125,9 @@ public class FriendsEndpointsTests
         public bool IsConsoleFallback => false;
         public Task<LinkDelivery> SendAsync(User user, string magicLinkUrl, CancellationToken ct = default)
             => throw new InvalidOperationException("SMTP unavailable");
+        public Task<LinkDelivery> SendAccountDeletedAsync(Guid userId, string email, CancellationToken ct = default) =>
+            Task.FromResult(LinkDelivery.Console);
+
         public Task<LinkDelivery> SendInviteAsync(User inviter, string inviteeEmail, string inviteUrl, CancellationToken ct = default)
             => throw new InvalidOperationException("SMTP unavailable");
     }
@@ -227,6 +233,11 @@ public class FriendsEndpointsTests
         public Task RevokeAsync(Guid sessionId, bool allForUser, CancellationToken ct) => throw new NotImplementedException();
         public Task<InvitePeekResult?> PeekInviteAsync(string rawToken, CancellationToken ct) => throw new NotImplementedException();
         public Task<Session?> AcceptInviteAsync(string rawToken, string? ip, string? userAgent, CancellationToken ct) => throw new NotImplementedException();
+        public Task<SetupStatusResult> GetSetupStatusAsync(CancellationToken ct) => throw new NotImplementedException();
+        public Task<InitialSetupResult> CompleteInitialSetupAsync(string email, string? displayName, string password, string? ip, string? userAgent, CancellationToken ct) => throw new NotImplementedException();
+        public Task<PasswordLoginResult> LoginWithPasswordAsync(string email, string password, string? ip, string? userAgent, CancellationToken ct) => throw new NotImplementedException();
+        public Task<UpdatePasswordResult> SetPasswordAsync(Guid userId, string? currentPassword, string newPassword, bool revokeOtherSessions, Guid? currentSessionId, CancellationToken ct) => throw new NotImplementedException();
+        public Task<RemovePasswordResult> RemovePasswordAsync(Guid userId, string? currentPassword, Guid? currentSessionId, CancellationToken ct) => throw new NotImplementedException();
     }
 
     [Fact]
@@ -358,7 +369,8 @@ public class FriendsEndpointsTests
 
         await using var db = OwnerContext(options);
         var list = ((System.Collections.IEnumerable)Value(
-            await FriendsEndpoints.ListFriends(db, OwnerAccessor(), CancellationToken.None))).Cast<object>().ToList();
+            await FriendsEndpoints.ListFriends(
+                db, OwnerAccessor(), Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions()), CancellationToken.None))).Cast<object>().ToList();
 
         var friend = Assert.Single(list);
         Assert.Equal("friend@test.local", GetProperty<string>(friend, "Email"));

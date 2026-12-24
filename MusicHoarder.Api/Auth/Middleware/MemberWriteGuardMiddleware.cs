@@ -16,8 +16,8 @@ namespace MusicHoarder.Api.Auth.Middleware;
 ///
 /// <para>
 /// Matching is by route pattern, not prefix. A prefix rule is dangerous here: allowing
-/// <c>/songs/</c> so a member can like a track would also allow <c>DELETE /songs/7</c>, which
-/// soft-deletes the admin's row. Each entry therefore pins the verb and the exact shape, and may
+/// <c>/songs/</c> so a member can like a track would also allow <c>PATCH /songs/7/metadata</c>, which
+/// is the admin's. Each entry therefore pins the verb and the exact shape, and may
 /// additionally require a <see cref="Capability"/> the admin has granted.
 /// </para>
 ///
@@ -44,6 +44,9 @@ public sealed partial class MemberWriteGuardMiddleware
     private static readonly WriteRule[] Rules =
     [
         new("POST", AuthLogoutPattern(), Capability.None),
+        // Ask for the caller's own account to be deleted, and take that back.
+        new("POST", AuthDeletionRequestPattern(), Capability.None),
+        new("DELETE", AuthDeletionRequestPattern(), Capability.None),
         new("POST", WebAuthnAuthenticatePattern(), Capability.None),
         new("POST", WebAuthnRegisterPattern(), Capability.None),
         new("POST", WebAuthnCredentialsPattern(), Capability.None),
@@ -57,6 +60,9 @@ public sealed partial class MemberWriteGuardMiddleware
         // token is the credential; these grant nothing an anonymous caller lacks.
         new("POST", AuthRequestLinkPattern(), Capability.None),
         new("POST", AuthConsumePattern(), Capability.None),
+        new("POST", AuthLoginPasswordPattern(), Capability.None),
+        new("PUT", AuthPasswordPattern(), Capability.None),
+        new("DELETE", AuthPasswordPattern(), Capability.None),
 
         // Playback sync between the caller's own devices: report this device's player, and
         // remote-control or hand over to another of the caller's devices. Keyed by the caller's
@@ -84,16 +90,41 @@ public sealed partial class MemberWriteGuardMiddleware
 
         // Listening state. These write a UserSongState row keyed to the caller, never the
         // grantor's song row — see SongsEndpoints.LikeSong. Note how narrow the patterns are:
-        // "/songs/{id}/like" is allowed while "/songs/{id}" (soft-delete) is not.
+        // "/songs/{id}/like" is allowed while "/songs/{id}/lyrics/preferred" is not.
         new("POST", SongLikePattern(), Capability.TrackListening),
         new("DELETE", SongLikePattern(), Capability.TrackListening),
         new("POST", SongPlayedPattern(), Capability.TrackListening),
         new("POST", ListeningSkipsPattern(), Capability.TrackListening),
 
+        // The caller's own songs: remove one, report a wrong download, and decide an uncertain match
+        // (with its Undo). db.Songs is filtered to the caller, so another account's song is a 404, and
+        // none of these touch a stored file: SongReportService deletes files for the library owner only.
+        // Getting another copy asks for DownloadMusic in the route itself, since a plain report does not.
+        new("DELETE", SongByIdPattern(), Capability.None),
+        new("POST", SongReportPattern(), Capability.None),
+        new("PATCH", SongManualReviewPattern(), Capability.None),
+        new("POST", SongsBulkApprovePattern(), Capability.None),
+        new("POST", SongResetEnrichmentPattern(), Capability.None),
+
+        // Per-user scrobbling: each member manages only their own credentials/preferences (scoped
+        // by ambient OwnerUserId filter) and dispatches scrobbles/Now Playing for their own plays.
+        new("PATCH", ScrobblingPreferencesPattern(), Capability.None),
+        new("POST", ScrobblingLastFmTestPattern(), Capability.None),
+        new("DELETE", ScrobblingLastFmPattern(), Capability.None),
+        new("PUT", ScrobblingListenBrainzPattern(), Capability.None),
+        new("POST", ScrobblingListenBrainzTestPattern(), Capability.None),
+        new("DELETE", ScrobblingListenBrainzPattern(), Capability.None),
+        new("POST", ScrobblingNowPlayingPattern(), Capability.TrackListening),
+        new("POST", ScrobblingScrobblePattern(), Capability.TrackListening),
+        new("POST", ScrobblingQueueRetryPattern(), Capability.None),
+        new("DELETE", ScrobblingQueueFailedPattern(), Capability.None),
+
         // The caller's own playlists. Playlist rows are filtered to their owner, so an id that is not
         // the caller's is a 404, and every song added is checked against what the caller may read —
         // see PlaylistsEndpoints. One rule per verb and shape: nothing else under /api/playlists.
         new("POST", PlaylistsPattern(), Capability.None),
+        new("POST", PlaylistImportPreviewPattern(), Capability.None),
+        new("POST", PlaylistImportPattern(), Capability.None),
         new("PATCH", PlaylistByIdPattern(), Capability.None),
         new("DELETE", PlaylistByIdPattern(), Capability.None),
         new("POST", PlaylistSongsPattern(), Capability.None),
@@ -142,7 +173,7 @@ public sealed partial class MemberWriteGuardMiddleware
             return;
         }
 
-        if (IsSafeMethod(context.Request.Method))
+        if (DemoReadOnlyMiddleware.IsSafeMethod(context.Request.Method))
         {
             await _next(context);
             return;
@@ -182,11 +213,11 @@ public sealed partial class MemberWriteGuardMiddleware
         return null;
     }
 
-    private static bool IsSafeMethod(string method) =>
-        HttpMethods.IsGet(method) || HttpMethods.IsHead(method) || HttpMethods.IsOptions(method);
-
     [GeneratedRegex(@"^/api/auth/logout/?$", RegexOptions.IgnoreCase)]
     private static partial Regex AuthLogoutPattern();
+
+    [GeneratedRegex(@"^/api/auth/deletion-request/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex AuthDeletionRequestPattern();
 
     [GeneratedRegex(@"^/api/auth/webauthn/authenticate(/.*)?$", RegexOptions.IgnoreCase)]
     private static partial Regex WebAuthnAuthenticatePattern();
@@ -208,6 +239,12 @@ public sealed partial class MemberWriteGuardMiddleware
 
     [GeneratedRegex(@"^/api/auth/consume/?$", RegexOptions.IgnoreCase)]
     private static partial Regex AuthConsumePattern();
+
+    [GeneratedRegex(@"^/api/auth/login-password/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex AuthLoginPasswordPattern();
+
+    [GeneratedRegex(@"^/api/auth/password/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex AuthPasswordPattern();
 
     [GeneratedRegex(@"^/api/playback/state/?$", RegexOptions.IgnoreCase)]
     private static partial Regex PlaybackStatePattern();
@@ -245,14 +282,62 @@ public sealed partial class MemberWriteGuardMiddleware
     [GeneratedRegex(@"^/songs/\d+/like/?$", RegexOptions.IgnoreCase)]
     private static partial Regex SongLikePattern();
 
+    [GeneratedRegex(@"^/songs/\d+/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex SongByIdPattern();
+
+    [GeneratedRegex(@"^/api/songs/\d+/report/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex SongReportPattern();
+
+    [GeneratedRegex(@"^/songs/\d+/manual-review/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex SongManualReviewPattern();
+
+    [GeneratedRegex(@"^/songs/bulk-approve/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex SongsBulkApprovePattern();
+
+    [GeneratedRegex(@"^/songs/\d+/reset-enrichment/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex SongResetEnrichmentPattern();
+
     [GeneratedRegex(@"^/songs/\d+/played/?$", RegexOptions.IgnoreCase)]
     private static partial Regex SongPlayedPattern();
 
     [GeneratedRegex(@"^/api/listening/skips/?$", RegexOptions.IgnoreCase)]
     private static partial Regex ListeningSkipsPattern();
 
+    [GeneratedRegex(@"^/api/scrobbling/preferences/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex ScrobblingPreferencesPattern();
+
+    [GeneratedRegex(@"^/api/scrobbling/lastfm/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex ScrobblingLastFmPattern();
+
+    [GeneratedRegex(@"^/api/scrobbling/lastfm/test/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex ScrobblingLastFmTestPattern();
+
+    [GeneratedRegex(@"^/api/scrobbling/listenbrainz/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex ScrobblingListenBrainzPattern();
+
+    [GeneratedRegex(@"^/api/scrobbling/listenbrainz/test/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex ScrobblingListenBrainzTestPattern();
+
+    [GeneratedRegex(@"^/api/scrobbling/now-playing/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex ScrobblingNowPlayingPattern();
+
+    [GeneratedRegex(@"^/api/scrobbling/scrobble/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex ScrobblingScrobblePattern();
+
+    [GeneratedRegex(@"^/api/scrobbling/queue/retry/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex ScrobblingQueueRetryPattern();
+
+    [GeneratedRegex(@"^/api/scrobbling/queue/failed/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex ScrobblingQueueFailedPattern();
+
     [GeneratedRegex(@"^/api/playlists/?$", RegexOptions.IgnoreCase)]
     private static partial Regex PlaylistsPattern();
+
+    [GeneratedRegex(@"^/api/playlists/import/preview/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex PlaylistImportPreviewPattern();
+
+    [GeneratedRegex(@"^/api/playlists/import/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex PlaylistImportPattern();
 
     [GeneratedRegex(@"^/api/playlists/\d+/?$", RegexOptions.IgnoreCase)]
     private static partial Regex PlaylistByIdPattern();

@@ -3,9 +3,10 @@
   import { longpress, type LongPressPoint } from '#lib/actions/long-press.ts';
   import { swipeRow } from '#lib/actions/swipe-row.ts';
   import CatalogTrackMenu from '#lib/components/catalog/CatalogTrackMenu.svelte';
-  import Cover from '#lib/components/file-browser/Cover.svelte';
+  import PlaybackEqualizer from '#lib/components/PlaybackEqualizer.svelte';
   import { Spinner } from '#lib/components/ui/spinner/index.ts';
   import { activateTrack } from '#lib/components/v2/activate-track.ts';
+  import TrackRowCover from '#lib/components/v2/TrackRowCover.svelte';
   import TrackRowMenu from '#lib/components/v2/TrackRowMenu.svelte';
   import type { ApiSong, CatalogTrack } from '#lib/api-client.ts';
   import { catalogAdds } from '#lib/catalog-adds.svelte.ts';
@@ -79,42 +80,21 @@
             {#if isLoading}
               <Spinner class="size-4" />
             {:else if isLoaded}
-              <span
-                class={cn('mh-eq text-primary', playerStore.isPlaying && 'is-playing')}
-                aria-hidden="true"
-              >
-                <i></i><i></i><i></i>
-              </span>
+              <PlaybackEqualizer playing={playerStore.isPlaying} class="text-primary" />
             {:else}
               {track.position ?? index + 1}
             {/if}
           </span>
         {:else}
-          <span class="relative shrink-0">
-            <Cover
-              artist={track.artist}
-              title={track.album ?? track.title}
-              coverUrl={track.coverUrl}
-              size={48}
-              corner={6}
-              dprCap={3}
-              class="md:size-10!"
-            />
-            {#if isLoading || isLoaded}
-              <span
-                class="absolute inset-0 grid place-items-center rounded-[6px] bg-black/45 text-white"
-                aria-hidden="true"
-              >
-                {#if isLoading}
-                  <Spinner class="size-4" />
-                {:else}
-                  <span class={cn('mh-eq', playerStore.isPlaying && 'is-playing')}>
-                    <i></i><i></i><i></i>
-                  </span>
-                {/if}
-              </span>
-            {/if}
-          </span>
+          <TrackRowCover
+            artist={track.artist}
+            title={track.album ?? track.title}
+            coverUrl={track.coverUrl}
+            coverClass="md:size-10!"
+            loaded={isLoaded}
+            playing={playerStore.isPlaying}
+            loading={isLoading}
+          />
         {/if}
         <span class="flex min-w-0 flex-1 flex-col">
           <span class="flex min-w-0 items-center gap-1.5">

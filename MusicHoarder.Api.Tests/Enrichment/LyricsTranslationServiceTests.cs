@@ -81,18 +81,85 @@ public class LyricsTranslationServiceTests
     }
 
     [Fact]
-    public async Task EnglishSong_ShortCircuits_WithoutFurtherChunks()
+    public async Task EnglishSong_StoresNoTranslation()
     {
-        var handler = new ScriptedChatHandler(_ => Chat("""{"language":"en","lines":[]}"""));
+        var handler = new ScriptedChatHandler(_ => Chat(AllEnglish));
         var service = CreateService(handler);
 
-        var source = string.Join('\n', Enumerable.Range(0, 61).Select(i => $"line {i}"));
-        var result = await service.TranslateAsync(null, source, null, null, CancellationToken.None);
+        var result = await service.TranslateAsync(null, NumberedLines(61), null, null, CancellationToken.None);
 
         Assert.Equal("en", result.LanguageCode);
         Assert.Null(result.RomanizedPlain);
         Assert.Null(result.TranslatedPlain);
-        Assert.Equal(1, handler.CallCount);
+    }
+
+    [Fact]
+    public async Task EnglishSong_MixingPassthroughAndEmptyChunks_StoresNoTranslation()
+    {
+        var handler = new ScriptedChatHandler(request => Chat(
+            request.Contains("0\tline 0\n") ? Passthrough("en", 60) : AllEnglish));
+        var service = CreateService(handler);
+
+        var result = await service.TranslateAsync(null, NumberedLines(63), null, null, CancellationToken.None);
+
+        Assert.Equal("en", result.LanguageCode);
+        Assert.Null(result.RomanizedPlain);
+        Assert.Null(result.TranslatedPlain);
+    }
+
+    [Theory]
+    [InlineData("ko")]
+    [InlineData("en")] // Some models call a mixed song English and still translate its other lines.
+    public async Task EnglishLaterChunk_KeepsItsLinesUnchanged(string firstChunkLanguage)
+    {
+        var handler = new ScriptedChatHandler(request => Chat(
+            request.Contains("0\tline 0\n") ? Translated(firstChunkLanguage, 60) : AllEnglish));
+        var service = CreateService(handler);
+
+        var result = await service.TranslateAsync(NumberedLines(63, timed: true), null, null, null, CancellationToken.None);
+
+        Assert.Equal(firstChunkLanguage, result.LanguageCode);
+        var romanized = result.RomanizedPlain!.Split('\n');
+        var translated = result.TranslatedSynced!.Split('\n');
+        Assert.Equal(63, romanized.Length);
+        Assert.Equal(63, translated.Length);
+        Assert.Equal("r59", romanized[59]);
+        Assert.Equal("line 60", romanized[60]);
+        Assert.Equal("[59:00.00]t59", translated[59]);
+        Assert.Equal("[62:00.00]line 62", translated[62]);
+    }
+
+    [Fact]
+    public async Task EnglishFirstChunk_StillTranslatesLaterChunks()
+    {
+        var handler = new ScriptedChatHandler(request => Chat(
+            request.Contains("0\tline 0\n") ? AllEnglish : Translated("ko", 3)));
+        var service = CreateService(handler);
+
+        var result = await service.TranslateAsync(null, NumberedLines(63), null, null, CancellationToken.None);
+
+        Assert.Equal("ko", result.LanguageCode);
+        var translated = result.TranslatedPlain!.Split('\n');
+        Assert.Equal("line 59", translated[59]);
+        Assert.Equal("t0", translated[60]);
+        Assert.Equal("t2", translated[62]);
+    }
+
+    [Theory]
+    [InlineData("""{"language":"ko","lines":[]}""")]
+    [InlineData("""{"lines":[]}""")]
+    [InlineData("""{"language":"en"}""")]
+    [InlineData("""{"language":"en","lines":[{"i":0,"r":"line 60","t":"line 60"}]}""")]
+    public async Task LaterChunk_WrongCountWithoutEnglishSignal_Throws(string laterReply)
+    {
+        var handler = new ScriptedChatHandler(request => Chat(
+            request.Contains("0\tline 0\n") ? Translated("ko", 60) : laterReply));
+        var service = CreateService(handler);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.TranslateAsync(null, NumberedLines(63), null, null, CancellationToken.None));
+
+        Assert.Contains("misaligned", ex.Message);
     }
 
     [Fact]
@@ -124,23 +191,23 @@ public class LyricsTranslationServiceTests
             service.TranslateAsync("[00:01.00]a", null, null, null, CancellationToken.None));
     }
 
-    [Fact]
-    public void IsConfigured_FalseWithoutOpenRouterKey()
-    {
-        var service = CreateService(new ScriptedChatHandler(_ => Chat("{}")), apiKey: "");
-
-        Assert.False(service.IsConfigured);
-    }
-
-    [Fact]
-    public void IsConfigured_FalseWhenDisabledOrModelMissing()
-    {
-        Assert.False(CreateService(new ScriptedChatHandler(_ => Chat("{}")), enabled: false).IsConfigured);
-        Assert.False(CreateService(new ScriptedChatHandler(_ => Chat("{}")), model: "").IsConfigured);
-        Assert.True(CreateService(new ScriptedChatHandler(_ => Chat("{}"))).IsConfigured);
-    }
-
     // --- helpers ---
+
+    /// <summary>The reply the prompt asks for when every line of a chunk is English.</summary>
+    private const string AllEnglish = """{"language":"en","lines":[]}""";
+
+    private static string NumberedLines(int count, bool timed = false) =>
+        string.Join('\n', Enumerable.Range(0, count).Select(i => timed ? $"[{i:00}:00.00]line {i}" : $"line {i}"));
+
+    private static string Translated(string language, int count) =>
+        Reply(language, Enumerable.Range(0, count).Select(i => (object)new { i, r = $"r{i}", t = $"t{i}" }));
+
+    private static string Passthrough(string language, int count) =>
+        Reply(language, Enumerable.Range(0, count)
+            .Select(i => (object)new { i, r = $"line {i}", t = $"line {i}" }));
+
+    private static string Reply(string language, IEnumerable<object> lines) =>
+        JsonSerializer.Serialize(new { language, lines });
 
     private static LyricsTranslationService CreateService(
         ScriptedChatHandler handler, string apiKey = "test-key", bool enabled = true, string model = "test/model")

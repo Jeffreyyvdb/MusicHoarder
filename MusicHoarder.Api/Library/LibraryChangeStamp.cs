@@ -1,5 +1,7 @@
+using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -71,6 +73,12 @@ public interface ILibraryChangeStamp
 /// change that is later undone look like no change at all.
 /// </para>
 /// <para>
+/// The caller's scope is the exception to that order: it is resolved before the row versions are
+/// read, and the handler reuses it. A grant revoked in between would leave a list built with the old
+/// scope under the new grant's version. So the stamp also names the scope itself, every grant and
+/// grantor name in it: a list built with one scope never carries the stamp of another.
+/// </para>
+/// <para>
 /// The statement goes around the EF tenancy filter, so it is scoped by hand: the caller's id for
 /// their own rows, and for anyone else's only the grantor ids <see cref="ILibraryScopeResolver"/>
 /// resolved for this request. It returns counts and sums, never a row, and reads all of a grantor's
@@ -96,6 +104,17 @@ public sealed class LibraryChangeStamp(
 
     private static string? _sql;
 
+    /// <summary>Whose row versions: the caller and the accounts sharing with them, in order.</summary>
+    private sealed record Reader(Guid Caller, string Grantors);
+
+    /// <param name="Snapshot">
+    /// <see cref="SnapshotCache.SnapshotSql"/>: while it stands, every row reads the same.
+    /// </param>
+    private sealed record RowVersionsRead(string Snapshot, string RowVersions);
+
+    private const int MaxReaders = 1_000;
+    private static readonly ConcurrentDictionary<Reader, RowVersionsRead> LastRead = new();
+
     public async Task<string?> ComputeAsync(CancellationToken ct)
     {
         var callerId = currentUser.UserId;
@@ -114,7 +133,8 @@ public sealed class LibraryChangeStamp(
                 ProcessId,
                 callerId,
                 scope.Slices[0].ShowsHostDetails,
-                grantorIds,
+                scope.GrantedSlices,
+                scope.Grants,
                 enricherOptions.Value.DownloadDirectory,
                 syncOptions.Value.SyncedSourceDirectory,
                 rowVersions);
@@ -128,15 +148,16 @@ public sealed class LibraryChangeStamp(
     }
 
     /// <summary>
-    /// Folds everything the lists depend on into one value. The grantor ids go in as resolved, in
-    /// order: the lists append shared songs grantor by grantor, and naming them here also means row
-    /// versions read for one set of grantors can never be taken for another's.
+    /// Folds everything the lists depend on into one value. The scope goes in as resolved, in order,
+    /// since the lists append shared songs grantor by grantor. It is written out whole, so a field
+    /// added to either record is part of the stamp from the start.
     /// </summary>
     internal static string Compose(
         string processId,
         Guid callerId,
         bool showsHostDetails,
-        IReadOnlyList<Guid> grantorIds,
+        IReadOnlyList<LibrarySlice> grantedSlices,
+        IReadOnlyList<GrantSet> grants,
         string? downloadDirectory,
         string? syncedSourceDirectory,
         string rowVersions)
@@ -145,9 +166,8 @@ public sealed class LibraryChangeStamp(
         Append(hash, processId);
         Append(hash, callerId.ToString("N"));
         Append(hash, showsHostDetails.ToString());
-        Append(hash, grantorIds.Count.ToString());
-        foreach (var grantorId in grantorIds)
-            Append(hash, grantorId.ToString("N"));
+        Append(hash, JsonSerializer.Serialize(grantedSlices));
+        Append(hash, JsonSerializer.Serialize(grants));
         Append(hash, downloadDirectory);
         Append(hash, syncedSourceDirectory);
         Append(hash, rowVersions);
@@ -164,6 +184,12 @@ public sealed class LibraryChangeStamp(
 
     private async Task<string> ReadRowVersionsAsync(Guid callerId, Guid[] grantorIds, CancellationToken ct)
     {
+        // Row versions as this caller last read them, with the snapshot they were read in. A snapshot
+        // equal to that one sees the same rows, so then the tables need not be read to know the answer.
+        // Inside a transaction the caller's own writes are visible without moving the snapshot.
+        var reader = new Reader(callerId, string.Join(',', grantorIds));
+        var known = db.Database.CurrentTransaction is null ? LastRead.GetValueOrDefault(reader) : null;
+
         // One statement, so one snapshot: every table is read as of the same instant.
         var rows = await db.Database
             .SqlQueryRaw<string>(
@@ -171,9 +197,22 @@ public sealed class LibraryChangeStamp(
                 new NpgsqlParameter<Guid>("caller", callerId),
                 new NpgsqlParameter<Guid[]>("owners", [callerId, .. grantorIds]),
                 new NpgsqlParameter<Guid[]>("grantors", grantorIds),
-                new NpgsqlParameter<string>("likedSync", SpotifyLibraryComparisonService.SourceLikedSync))
+                new NpgsqlParameter<string>("likedSync", SpotifyLibraryComparisonService.SourceLikedSync),
+                new NpgsqlParameter<string>("known", known?.Snapshot ?? string.Empty))
             .ToListAsync(ct);
-        return rows.Single();
+        var answer = rows.Single();
+        if (known is not null && answer == known.Snapshot)
+            return known.RowVersions;
+
+        var end = answer.IndexOf('\n', StringComparison.Ordinal);
+        var read = new RowVersionsRead(answer[..end], answer[(end + 1)..]);
+        if (db.Database.CurrentTransaction is null)
+        {
+            if (LastRead.Count >= MaxReaders)
+                LastRead.Clear();
+            LastRead[reader] = read;
+        }
+        return read.RowVersions;
     }
 
     /// <summary>
@@ -206,8 +245,9 @@ public sealed class LibraryChangeStamp(
         // The server's start time comes first: row versions are only comparable within one run of
         // one database server. A restore to an earlier point hands the same transaction ids out
         // again for different changes, and cannot happen without a restart.
+        const string snapshot = SnapshotCache.SnapshotSql;
         return $"""
-            SELECT concat_ws('|',
+            SELECT CASE WHEN {snapshot} = @known THEN @known ELSE {snapshot} || E'\n' || concat_ws('|',
               pg_postmaster_start_time()::text,
               (SELECT {RowVersions.FoldSql("s", songId, RowVersions.Kept("s", RowVersions.List))}
                  FROM {songs} s
@@ -241,7 +281,7 @@ public sealed class LibraryChangeStamp(
               (SELECT {RowVersions.FoldSql("t", Column<UserSongState>(nameof(UserSongState.Id)), RowVersions.Physical("t"))}
                  FROM {Table<UserSongState>()} t
                 WHERE t.{Column<UserSongState>(nameof(UserSongState.UserId))} = @caller)
-            ) AS "Value"
+            ) END AS "Value"
             """;
     }
 }

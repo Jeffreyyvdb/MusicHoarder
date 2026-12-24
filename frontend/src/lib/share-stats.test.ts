@@ -6,11 +6,9 @@ import {
   parseDay,
   peakDay,
   shareDetailId,
-  shareKindLine,
   shareListHref,
   shareListView,
   shareTitle,
-  sourceLabel,
   sumDaily
 } from './share-stats';
 
@@ -51,21 +49,10 @@ describe('share link words', () => {
     );
   });
 
-  it('says what kind of link it is and whose', () => {
-    expect(shareKindLine({ scope: 'Song', artist: 'Daft Punk' })).toBe('Song · Daft Punk');
-    expect(shareKindLine({ scope: 'Album', artist: null })).toBe('Album');
-  });
-
   it('pluralises counts', () => {
     expect(countLabel(1, 'open', 'opens')).toBe('1 open');
     expect(countLabel(0, 'open', 'opens')).toBe('0 opens');
     expect(countLabel(1204, 'open', 'opens')).toBe(`${(1204).toLocaleString()} opens`);
-  });
-
-  it('names an unknown source', () => {
-    expect(sourceLabel('TikTok')).toBe('TikTok');
-    expect(sourceLabel(null)).toBe('Direct or unknown');
-    expect(sourceLabel(undefined)).toBe('Direct or unknown');
   });
 });
 

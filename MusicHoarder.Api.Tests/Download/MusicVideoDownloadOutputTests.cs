@@ -94,23 +94,47 @@ public class MusicVideoDownloadOutputTests : IDisposable
         Assert.Empty(Directory.EnumerateFiles(VideoDir));
     }
 
-    [Theory]
-    [InlineData("abc.mp4", true)]
-    [InlineData("abc.webm", true)]
-    [InlineData("abc.f140.m4a", false)] // the unmerged audio stream
-    [InlineData("abc.f137.mp4", false)] // the unmerged video stream: no sound
-    [InlineData("abc.mp4.part", false)]
-    [InlineData("abc.temp.mp4", false)] // the merge's in-flight output
-    [InlineData("abc.m4a", false)]      // an audio-only result is not a clip
-    [InlineData("abc.jpg", false)]
-    public void LocateFinishedVideo_AcceptsOnlyTheFinishedClip(string fileName, bool accepted)
+    // What yt-dlp 2026.12.12 prints when YouTube answers a search with HTTP 429.
+    [Fact]
+    public async Task ARefusedSearch_IsToldApartFromAnAnsweredOne()
     {
-        File.WriteAllText(Path.Combine(tempDir, fileName), "x");
+        var refused = Downloader("""
+            echo '{"id": "x", "_type": "playlist", "entries": [null]}'
+            echo "ERROR: query \"x\" page 1: Unable to download API page: HTTP Error 429: Too Many Requests" >&2
+            exit 1
+            """);
 
-        var found = MusicVideoDownloader.LocateFinishedVideo(tempDir, "abc");
-
-        Assert.Equal(accepted ? Path.Combine(tempDir, fileName) : null, found);
+        var ex = await Assert.ThrowsAsync<MusicVideoSearchRefusedException>(
+            () => refused.SuggestAsync(SearchRequest(), CancellationToken.None));
+        Assert.Contains("429", ex.Message);
     }
+
+    [Theory]
+    // The song's art track: the right song, dropped as a still image ("Nelcon - Munchen" in production).
+    [InlineData("""{"id":"abc12345678","ie_key":"Youtube","title":"Munchen","channel":"Nelcon - Topic","duration":67}""")]
+    [InlineData("")]
+    public async Task AnAnsweredSearchWithNothingUsable_IsAnEmptyList(string entries)
+    {
+        var answered = Downloader($$"""
+            echo '{"_type": "playlist", "entries": [{{entries}}]}'
+            """);
+
+        Assert.Empty(await answered.SuggestAsync(SearchRequest(), CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task ASearchThatFailedPartway_KeepsTheRowsItGot()
+    {
+        var partial = Downloader("""
+            echo '{"entries": [{"id":"abc12345678","title":"Nelcon - Munchen","channel":"Nelcon","duration":67,"channel_is_verified":true}, null]}'
+            exit 1
+            """);
+
+        var candidate = Assert.Single(await partial.SuggestAsync(SearchRequest(), CancellationToken.None));
+        Assert.Equal(75, candidate.Score);
+    }
+
+    private static MusicVideoFetchRequest SearchRequest() => new(null, false, "Nelcon", "Munchen", 67_000);
 
     /// <summary>
     /// A downloader whose yt-dlp is a shell script: it reads the <c>-o</c> template into

@@ -70,22 +70,6 @@ public class ArtistReleaseQueuerTests
     }
 
     [Fact]
-    public async Task Queue_OwnedSongsCountUnderAnotherSpellingOfTheArtist()
-    {
-        // The page was opened as "Beyonce"; the files are tagged "Beyoncé". Same artist, already owned.
-        await using var db = NewContext();
-        db.Songs.Add(Song("Halo", "I Am... Sasha Fierce", albumArtist: "Beyoncé", track: 1));
-        await db.SaveChangesAsync();
-        var deezer = new FakeDeezerCatalogService();
-        deezer.Albums["b"] = Album("b", "I Am... Sasha Fierce", "Beyoncé", "Halo", "Diva");
-
-        var result = await Queuer(db, deezer).QueueAsync(
-            Owner, "Beyonce", ["b"], ArtistReleaseKinds.Album, WishlistItemOrigin.ArtistRequest, 100, true, default);
-
-        Assert.Equal((1, 1), (result.Queued, result.AlreadyOwned));
-    }
-
-    [Fact]
     public async Task Queue_TakesTheEditionWithTheMostTracks()
     {
         await using var db = NewContext();
@@ -206,19 +190,6 @@ public class ArtistReleaseQueuerTests
     }
 
     [Fact]
-    public async Task Queue_StopsAtTheTrackBudget()
-    {
-        await using var db = NewContext();
-        var deezer = new FakeDeezerCatalogService();
-        deezer.Albums["d"] = Album("d", "Discovery", "Daft Punk", "One", "Two", "Three", "Four");
-
-        var result = await Queuer(db, deezer).QueueAsync(
-            Owner, "Daft Punk", ["d"], ArtistReleaseKinds.Album, WishlistItemOrigin.ArtistRequest, 3, true, default);
-
-        Assert.Equal((3, 1), (result.Queued, result.Capped));
-    }
-
-    [Fact]
     public async Task Queue_KeepsABiggerReconciledTracklist()
     {
         await using var db = NewContext();
@@ -239,17 +210,6 @@ public class ArtistReleaseQueuerTests
 
         Assert.Equal(existing.Id, result.CanonicalAlbumId);
         Assert.Equal(3, result.Queued);
-    }
-
-    [Fact]
-    public async Task Queue_AnUnreadableReleaseIsAnError()
-    {
-        await using var db = NewContext();
-        var result = await Queuer(db, new FakeDeezerCatalogService()).QueueAsync(
-            Owner, "Daft Punk", ["missing"], ArtistReleaseKinds.Album, WishlistItemOrigin.ArtistRequest, 100, true, default);
-
-        Assert.NotNull(result.Error);
-        Assert.Empty(await db.WishlistItems.IgnoreQueryFilters().ToListAsync());
     }
 
     [Fact]

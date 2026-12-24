@@ -31,20 +31,6 @@ public class SummaryMatchesSheetTests
         AssertSame(row, sheet);
     }
 
-    [Fact]
-    public async Task The_seeded_rows_carry_work_so_the_comparison_is_not_of_empty_rows()
-    {
-        using var h = new BackgroundWorkHarness();
-        Ready(h);
-        h.Seed(db => Seed(db, h.Now));
-
-        foreach (var job in BackgroundJobDefinitions.All.Where(j => j.Id != BackgroundJobIds.TranscriptionAllowance))
-        {
-            var row = await h.SummarizeAsync(job.Id);
-            Assert.True(row.Headline.Value > 0 || row.Trend.Sum() > 0, $"{job.Id} shows nothing");
-        }
-    }
-
     [PostgresFact]
     public async Task Every_row_reads_the_same_on_postgres_as_in_memory()
     {

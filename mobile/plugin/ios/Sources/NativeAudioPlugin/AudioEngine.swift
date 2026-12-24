@@ -15,6 +15,28 @@ struct Track {
     let songId: Int?
     /// The account the skip belongs to, so another account signing in never sends it.
     let accountId: String?
+    /// Per-track ReplayGain linear amplitude multiplier (1.0 = unity / disabled).
+    let gain: Float
+
+    init(
+        url: URL,
+        title: String,
+        artist: String,
+        album: String,
+        artworkUrl: URL?,
+        songId: Int?,
+        accountId: String?,
+        gain: Float = 1
+    ) {
+        self.url = url
+        self.title = title
+        self.artist = artist
+        self.album = album
+        self.artworkUrl = artworkUrl
+        self.songId = songId
+        self.accountId = accountId
+        self.gain = gain.isFinite && gain >= 0 ? min(gain, 10) : 1
+    }
 }
 
 /// What the engine tells the web player. Every call arrives on the main thread.
@@ -34,17 +56,25 @@ final class AudioEngine: NSObject {
     private final class Entry {
         var track: Track
         let item: AVPlayerItem
+        /// The item plays the downloaded file rather than the stream.
+        let isLocal: Bool
+        let gainBox: ReplayGainBox
+        var audioMixAttached = false
         var failed = false
         var statusObservation: NSKeyValueObservation?
 
-        init(track: Track, item: AVPlayerItem) {
+        init(track: Track, item: AVPlayerItem, isLocal: Bool) {
             self.track = track
             self.item = item
+            self.isLocal = isLocal
+            self.gainBox = ReplayGainBox(gain: track.gain)
         }
     }
 
     /// How many tracks past the current one are kept in the queue player.
-    static let maxUpcoming = 20
+    /// The web app sends 20; the offline page sends as many as this takes, since nothing has to be
+    /// fetched for them and a locked phone must play on for a whole flight.
+    static let maxUpcoming = 100
     /// How long the page has to pick up a lock-screen command before it is carried out here.
     private static let remoteAckTimeout: TimeInterval = 0.5
     /// How long a widget's Play may take to become audible before it is reported as failed.
@@ -64,6 +94,7 @@ final class AudioEngine: NSObject {
     private var seq = 0
     private var wantsPlay = false
     private var rate: Float = 1
+    private var repeatMode: String = "off"
     /// The item the page asked for, so its arrival is not taken for the queue moving by itself.
     private var expectedItem: AVPlayerItem?
     /// The last item played to its end with nothing after it.
@@ -88,14 +119,40 @@ final class AudioEngine: NSObject {
     /// Commands the page has not picked up yet, each with what to do once it is dealt with.
     private var pendingRemotes: [Int: () -> Void] = [:]
 
-    private var artwork: (url: URL, image: MPMediaItemArtwork, picture: UIImage)?
-    private let widgets = WidgetPublisher.shared
-    private let skips = SkipOutbox.forThisApp()
+    private(set) var artwork: (url: URL, image: MPMediaItemArtwork, picture: UIImage)?
+    private let widgets: WidgetPublisher
+    private let skips: SkipOutboxCoordinator
+    private let localArtLookup: (URL) -> URL?
+    private let decodeImage: (URL) -> UIImage?
+    private let artworkQueue = DispatchQueue(
+        label: "com.musichoarder.artwork.decode",
+        qos: .utility,
+        attributes: .concurrent
+    )
+    private var artworkGeneration = 0
     private var artworkTask: URLSessionDataTask?
     /// The lock-screen handlers added here, so `shutdown()` can take them off again.
     private var remoteTargets: [(MPRemoteCommand, Any)] = []
 
-    override init() {
+    override convenience init() {
+        self.init(
+            widgets: .shared,
+            skips: .shared,
+            localArtLookup: { DownloadCenter.shared.localArt(for: $0) },
+            decodeImage: { UIImage(contentsOfFile: $0.path) }
+        )
+    }
+
+    init(
+        widgets: WidgetPublisher,
+        skips: SkipOutboxCoordinator = .shared,
+        localArtLookup: @escaping (URL) -> URL? = { DownloadCenter.shared.localArt(for: $0) },
+        decodeImage: @escaping (URL) -> UIImage? = { UIImage(contentsOfFile: $0.path) }
+    ) {
+        self.widgets = widgets
+        self.skips = skips
+        self.localArtLookup = localArtLookup
+        self.decodeImage = decodeImage
         super.init()
         player.automaticallyWaitsToMinimizeStalling = true
         observations.append(player.observe(\.timeControlStatus) { [weak self] _, _ in
@@ -107,16 +164,20 @@ final class AudioEngine: NSObject {
         timeObserver = player.addPeriodicTimeObserver(
             forInterval: CMTime(seconds: 1, preferredTimescale: 10), queue: .main
         ) { [weak self] _ in
-            self?.emitState()
+            self?.emitTick()
         }
 
         let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(itemDidPlayToEnd(_:)),
+                           name: .AVPlayerItemDidPlayToEndTime, object: nil)
         center.addObserver(self, selector: #selector(itemFailedToPlayToEnd(_:)),
                            name: .AVPlayerItemFailedToPlayToEndTime, object: nil)
         center.addObserver(self, selector: #selector(sessionInterrupted(_:)),
                            name: AVAudioSession.interruptionNotification, object: nil)
         center.addObserver(self, selector: #selector(routeChanged(_:)),
                            name: AVAudioSession.routeChangeNotification, object: nil)
+        center.addObserver(self, selector: #selector(downloadsChanged),
+                           name: DownloadCenter.filesChanged, object: nil)
 
         configureSession()
         registerRemoteCommands()
@@ -155,7 +216,8 @@ final class AudioEngine: NSObject {
 
         // The track asked for is the one already waiting behind the current one (Next, or a song's
         // end the page saw first): step onto it, buffered as it is, instead of loading it again.
-        if position < 0.01, let next = upcoming.first, !next.failed, next.track.url == track.url {
+        if position < 0.01, let next = upcoming.first, !next.failed, next.track.url == track.url,
+           !hasMoved(next) {
             let items = player.items()
             // Already there when the song before it ended a moment ago, one behind otherwise.
             let arrived = items.first === next.item
@@ -163,6 +225,8 @@ final class AudioEngine: NSObject {
                 loadPending = false // an earlier load still waiting for cookies is superseded
                 upcoming.removeFirst()
                 if let old = current { forget(old) }
+                next.track = track
+                next.gainBox.gain = track.gain
                 current = next
                 expectedItem = next.item
                 if !arrived { player.advanceToNextItem() }
@@ -198,7 +262,10 @@ final class AudioEngine: NSObject {
             // Keep what already matches: the next item is usually buffered by now.
             var keep = 0
             while keep < wanted.count, keep < self.upcoming.count,
-                  self.upcoming[keep].track.url == wanted[keep].url, !self.upcoming[keep].failed {
+                  self.upcoming[keep].track.url == wanted[keep].url, !self.upcoming[keep].failed,
+                  !self.hasMoved(self.upcoming[keep]) {
+                self.upcoming[keep].track = wanted[keep]
+                self.upcoming[keep].gainBox.gain = wanted[keep].gain
                 keep += 1
             }
             for entry in self.upcoming[keep...] {
@@ -263,17 +330,23 @@ final class AudioEngine: NSObject {
         }
     }
 
-    /// New words for the track that is loaded (its library row arrived after it started).
+    /// New words (or updated ReplayGain scaling) for the track that is loaded.
     func setMetadata(_ track: Track, loadId: Int) {
         guard loadId == self.loadId, let current, current.track.url == track.url else { return }
         current.track = track
+        current.gainBox.gain = track.gain
+        if !current.audioMixAttached, current.item.status == .readyToPlay,
+           let mix = ReplayGainTap.makeAudioMix(for: current.item, gainBox: current.gainBox) {
+            current.item.audioMix = mix
+            current.audioMixAttached = true
+        }
         loadArtwork()
         updateNowPlaying()
     }
 
     func setRate(_ value: Float) {
         rate = value
-        if #available(iOS 16.0, *) { player.defaultRate = value }
+        player.defaultRate = value
         if player.timeControlStatus != .paused { player.rate = value }
         updateNowPlaying()
     }
@@ -294,6 +367,10 @@ final class AudioEngine: NSObject {
         upcoming = []
         trail = []
         endedAtTail = false
+        artworkGeneration += 1
+        artworkTask?.cancel()
+        artworkTask = nil
+        artwork = nil
         endBackgroundTask()
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         refreshRemoteCommands()
@@ -309,6 +386,14 @@ final class AudioEngine: NSObject {
         refreshRemoteCommands()
     }
 
+    /// How the queue player handles the end of the current item (`one` loops it in place).
+    func setRepeatMode(_ mode: String) {
+        let normalized = (mode == "all" || mode == "one") ? mode : "off"
+        guard repeatMode != normalized else { return }
+        repeatMode = normalized
+        player.actionAtItemEnd = (normalized == "one") ? .none : .advance
+    }
+
     /// The page picked a lock-screen command up, so it is not carried out here as well. False
     /// when it already has been: the page was too slow, and must leave it at that.
     func acknowledgeRemote(_ id: Int) -> Bool {
@@ -318,6 +403,10 @@ final class AudioEngine: NSObject {
     }
 
     func state() -> [String: Any] {
+        statePayload(includeTrail: true, includeUpcoming: true)
+    }
+
+    func statePayload(includeTrail: Bool, includeUpcoming: Bool) -> [String: Any] {
         let item = player.currentItem
         let duration = item?.duration.seconds ?? .nan
         let position = player.currentTime().seconds
@@ -329,16 +418,22 @@ final class AudioEngine: NSObject {
         } else {
             status = player.timeControlStatus == .playing ? "playing" : "waiting"
         }
-        return [
+        var payload: [String: Any] = [
             "loadId": loadPending ? -1 : loadId,
             "seq": seq,
             "index": max(0, trail.count - 1),
-            "trail": trail,
             "status": status,
             "position": position.isFinite ? max(0, position) : 0,
             "duration": duration.isFinite && duration > 0 ? duration : 0,
             "ended": endedAtTail
         ]
+        if includeTrail {
+            payload["trail"] = trail
+        }
+        if includeUpcoming {
+            payload["upcoming"] = upcoming.map(\.track.url.absoluteString)
+        }
+        return payload
     }
 
     // MARK: - The queue
@@ -371,24 +466,46 @@ final class AudioEngine: NSObject {
     }
 
     private func makeEntry(_ track: Track, cookies: [HTTPCookie]) -> Entry {
-        let asset = AVURLAsset(url: track.url, options: [
-            AVURLAssetHTTPCookiesKey: Self.cookies(cookies, for: track.url)
-        ])
+        // A downloaded track plays from the device, and keeps its stream's address as its name:
+        // the page never has to know which of the two it hears.
+        let file = DownloadCenter.shared.localAudio(for: track.url)
+        let asset = file.map { AVURLAsset(url: $0) }
+            ?? AVURLAsset(url: track.url, options: [
+                AVURLAssetHTTPCookiesKey: Self.cookies(cookies, for: track.url)
+            ])
         let item = AVPlayerItem(asset: asset)
         item.audioTimePitchAlgorithm = .timeDomain // a slowed song keeps its pitch
-        let entry = Entry(track: track, item: item)
+        let entry = Entry(track: track, item: item, isLocal: file != nil)
         entry.statusObservation = item.observe(\.status) { [weak self, weak entry] item, _ in
             DispatchQueue.main.async {
                 guard let self, let entry else { return }
                 if item.status == .failed {
                     self.entryFailed(entry, error: item.error)
-                } else if item.status == .readyToPlay, entry === self.current {
-                    self.emitState() // the duration is known now
-                    self.updateNowPlaying()
+                } else if item.status == .readyToPlay {
+                    if !entry.audioMixAttached,
+                       let mix = ReplayGainTap.makeAudioMix(for: item, gainBox: entry.gainBox) {
+                        item.audioMix = mix
+                        entry.audioMixAttached = true
+                    }
+                    if entry === self.current {
+                        self.emitState() // the duration is known now
+                        self.updateNowPlaying()
+                    }
                 }
             }
         }
         return entry
+    }
+
+    /// Whether the track's download arrived, or was removed, since its item was made. One that still
+    /// streams would fail the moment the connection goes, with its file right here.
+    private func hasMoved(_ entry: Entry) -> Bool {
+        entry.isLocal != (DownloadCenter.shared.localAudio(for: entry.track.url) != nil)
+    }
+
+    @objc private func downloadsChanged() {
+        guard !loadPending, upcoming.contains(where: hasMoved) else { return }
+        setUpcoming(upcoming.map(\.track), loadId: loadId, after: trail.count - 1)
     }
 
     private func forget(_ entry: Entry) {
@@ -403,6 +520,28 @@ final class AudioEngine: NSObject {
         activateSession()
         player.play()
         if rate != 1 { player.rate = rate }
+    }
+
+    @objc private func itemDidPlayToEnd(_ notification: Notification) {
+        guard let item = notification.object as? AVPlayerItem else { return }
+        DispatchQueue.main.async {
+            guard self.repeatMode == "one",
+                  let current = self.current,
+                  current.item === item,
+                  !Self.hasFailed(current)
+            else { return }
+            item.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] finished in
+                guard finished else { return }
+                DispatchQueue.main.async {
+                    guard let self, self.repeatMode == "one",
+                          self.current?.item === item, self.wantsPlay
+                    else { return }
+                    self.startPlayback()
+                    self.emitState()
+                    self.updateNowPlaying()
+                }
+            }
+        }
     }
 
     @objc private func itemFailedToPlayToEnd(_ notification: Notification) {
@@ -510,9 +649,13 @@ final class AudioEngine: NSObject {
         delegate?.audioEngine(self, didEmit: event, data: data)
     }
 
-    private func emitState() {
+    func emitTick() {
+        emitState()
+    }
+
+    private func emitState(includeTrail: Bool = false) {
         guard current != nil, !loadPending else { return }
-        emit("state", state())
+        emit("state", statePayload(includeTrail: includeTrail, includeUpcoming: false))
     }
 
     private func playbackStatusChanged() {
@@ -524,7 +667,7 @@ final class AudioEngine: NSObject {
         refreshRemoteCommands()
         loadArtwork()
         updateNowPlaying()
-        emitState()
+        emitState(includeTrail: true)
     }
 
     // MARK: - Cookies
@@ -707,9 +850,9 @@ final class AudioEngine: NSObject {
             // run of the main queue would still name the song before.
             let leaving = ([current].compactMap { $0 } + upcoming).first { $0.item === playing }?.track
             if let songId = leaving?.songId, let accountId = leaving?.accountId {
-                skips?.append(songId: songId, accountId: accountId,
-                              position: player.currentTime().seconds,
-                              source: fromWidget ? "widget" : "system")
+                skips.append(songId: songId, accountId: accountId,
+                             position: player.currentTime().seconds,
+                             source: fromWidget ? "widget" : "system")
             }
             player.advanceToNextItem()
             if wantsPlay { startPlayback() }
@@ -753,9 +896,12 @@ final class AudioEngine: NSObject {
 
     /// Tell the widgets what the device is doing. Called on every change the lock screen hears
     /// of, and never on the position tick: a widget works the position out from when this was
-    /// written. A snapshot that says what is already stored costs a file read.
-    private func publishToWidgets() {
-        guard let current, !loadPending, widgets.hasSharedContainer else { return }
+    /// written. A snapshot that says what is already stored is skipped in memory with no disk I/O.
+    private func publishToWidgets(completion: (() -> Void)? = nil) {
+        guard let current, !loadPending, widgets.hasSharedContainer else {
+            completion?()
+            return
+        }
         let track = current.track
         var art = track.artworkUrl.flatMap(WidgetPublisher.artFile(for:))
         if let file = art, !widgets.hasArt(file) {
@@ -779,7 +925,8 @@ final class AudioEngine: NSObject {
                 rate: Double(rate),
                 asOf: Date(),
                 canNext: nextEnabledByPage || !upcoming.isEmpty,
-                canPrevious: previousEnabledByPage))))
+                canPrevious: previousEnabledByPage))),
+            completion: completion)
     }
 
     /// A press on a Home Screen widget, which takes the lock screen's path: the page first, the
@@ -811,8 +958,10 @@ final class AudioEngine: NSObject {
             settled = true
         }
         if settled {
-            publishToWidgets()
-            return done(true)
+            publishToWidgets {
+                done(true)
+            }
+            return
         }
         if Date() >= deadline {
             // Only a Play that stayed silent is a failure the widget must show.
@@ -826,14 +975,43 @@ final class AudioEngine: NSObject {
 
     private func loadArtwork() {
         guard let url = current?.track.artworkUrl else {
+            artworkGeneration += 1
             artworkTask?.cancel()
+            artworkTask = nil
             artwork = nil
             return
         }
-        if artwork?.url == url { return }
+        if artwork?.url == url {
+            artworkGeneration += 1
+            artworkTask?.cancel()
+            artworkTask = nil
+            return
+        }
+        artworkGeneration += 1
+        let generation = artworkGeneration
         artworkTask?.cancel()
+        artworkTask = nil
+        if let localFile = localArtLookup(url) {
+            let decode = decodeImage
+            artworkQueue.async { [weak self] in
+                guard let image = decode(localFile) else { return }
+                let art = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+                DispatchQueue.main.async {
+                    guard let self,
+                          self.artworkGeneration == generation,
+                          self.current?.track.artworkUrl == url
+                    else { return }
+                    self.artwork = (url, art, image)
+                    self.updateNowPlaying()
+                }
+            }
+            return
+        }
         withCookies { [weak self] cookies in
-            guard let self, self.current?.track.artworkUrl == url else { return }
+            guard let self,
+                  self.artworkGeneration == generation,
+                  self.current?.track.artworkUrl == url
+            else { return }
             var request = URLRequest(url: url)
             request.httpShouldHandleCookies = false
             for (name, value) in HTTPCookie.requestHeaderFields(with: Self.cookies(cookies, for: url)) {
@@ -843,7 +1021,10 @@ final class AudioEngine: NSObject {
                 guard let data, let image = UIImage(data: data) else { return }
                 let art = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
                 DispatchQueue.main.async {
-                    guard let self, self.current?.track.artworkUrl == url else { return }
+                    guard let self,
+                          self.artworkGeneration == generation,
+                          self.current?.track.artworkUrl == url
+                    else { return }
                     self.artwork = (url, art, image)
                     self.updateNowPlaying()
                 }

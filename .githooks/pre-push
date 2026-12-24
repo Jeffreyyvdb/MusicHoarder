@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run fast, path-scoped local checks (compose drift, affected .NET builds & formatting, frontend
 # format/lint/typecheck, perf/ and mobile/ format/lint/typecheck, Python lint/format/typecheck, shell
-# scripts, and GitHub Actions workflow permissions/timeouts/concurrency/pinning/lint) before pushing so common
+# scripts, and GitHub Actions workflow permissions/timeouts/concurrency/cache-isolation/pinning/lint) before pushing so common
 # failures show up before CI. CI still runs everything; this only fails earlier.
 # Installed automatically by `dotnet build` (Directory.Build.props), `bun install` in frontend/,
 # mobile/, or perf/, or manually via `bash scripts/install-git-hooks.sh`.
@@ -42,6 +42,8 @@ check_dockerfile_pinning=0
 check_workflow_permissions=0
 check_workflow_timeouts=0
 check_workflow_concurrency=0
+check_workflow_cache_isolation=0
+check_ci_gate_lists=0
 check_perf=0
 check_mobile=0
 cs_sln=()
@@ -104,7 +106,7 @@ for file in "${changed[@]}"; do
     perf/src/*|perf/tsconfig.json|perf/package.json|perf/bun.lock|perf/.oxfmtrc.json|perf/.oxlintrc.json)
       check_perf=1
       ;;
-    mobile/capacitor.config.ts|mobile/scripts/*|mobile/tsconfig.json|mobile/package.json|mobile/bun.lock|mobile/.oxfmtrc.json|mobile/.oxlintrc.json)
+    mobile/capacitor.config.ts|mobile/scripts/*|mobile/test/*|mobile/www/*|mobile/tsconfig.json|mobile/package.json|mobile/bun.lock|mobile/.oxfmtrc.json|mobile/.oxlintrc.json|frontend/src/lib/native/*)
       check_mobile=1
       ;;
   esac
@@ -128,6 +130,8 @@ for file in "${changed[@]}"; do
       check_workflow_permissions=1
       check_workflow_timeouts=1
       check_workflow_concurrency=1
+      check_workflow_cache_isolation=1
+      [[ $file == .github/workflows/ci.yml ]] && check_ci_gate_lists=1
       ;;
     scripts/check-workflow-permissions.sh)
       check_workflow_permissions=1
@@ -137,6 +141,12 @@ for file in "${changed[@]}"; do
       ;;
     scripts/check-workflow-concurrency.sh)
       check_workflow_concurrency=1
+      ;;
+    scripts/check-workflow-cache-isolation.sh)
+      check_workflow_cache_isolation=1
+      ;;
+    scripts/dependabot-wait-for-ci.sh|scripts/check-ci-gate-lists.sh|scripts/test-check-ci-gate-lists.sh)
+      check_ci_gate_lists=1
       ;;
   esac
 
@@ -150,7 +160,7 @@ for file in "${changed[@]}"; do
   fi
 done
 
-((check_compose_drift || check_action_pinning || check_dockerfile_pinning || check_workflow_permissions || check_workflow_timeouts || check_workflow_concurrency || check_perf || check_mobile || ${#dotnet_targets[@]} || ${#cs_sln[@]} || ${#cs_perf[@]} || ${#frontend[@]} || frontend_deleted_code || ${#python_files[@]} || check_all_python || ${#shell_scripts[@]} || ${#workflows[@]})) || exit 0
+((check_compose_drift || check_action_pinning || check_dockerfile_pinning || check_workflow_permissions || check_workflow_timeouts || check_workflow_concurrency || check_workflow_cache_isolation || check_ci_gate_lists || check_perf || check_mobile || ${#dotnet_targets[@]} || ${#cs_sln[@]} || ${#cs_perf[@]} || ${#frontend[@]} || frontend_deleted_code || ${#python_files[@]} || check_all_python || ${#shell_scripts[@]} || ${#workflows[@]})) || exit 0
 
 failed=0
 frontend_failed=0
@@ -246,6 +256,7 @@ if ((${#frontend[@]} || frontend_deleted_code)); then
         step lint-markup bun oxlint/svelte-markup.mjs "${svelte[@]}" || frontend_failed=1
       fi
       step typecheck typecheck || frontend_failed=1
+      step typecheck-sw node_modules/.bin/tsrs --noEmit -p src/service-worker/tsconfig.json --pretty false || frontend_failed=1
     fi
   fi
 fi
@@ -330,6 +341,14 @@ fi
 
 if ((check_workflow_concurrency)); then
   step workflow-concurrency bash "$root/scripts/check-workflow-concurrency.sh" || true
+fi
+
+if ((check_workflow_cache_isolation)); then
+  step workflow-cache-isolation bash "$root/scripts/check-workflow-cache-isolation.sh" || true
+fi
+
+if ((check_ci_gate_lists)); then
+  step ci-gate-lists bash "$root/scripts/check-ci-gate-lists.sh" || true
 fi
 
 if ((${#workflows[@]})); then

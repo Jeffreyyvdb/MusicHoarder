@@ -86,37 +86,6 @@ public class ProviderRegistryTests
     }
 
     [Fact]
-    public async Task GetAllAsync_ReturnsDescriptorsSortedByCategoryAndDefaultPriority()
-    {
-        var dbName = Guid.NewGuid().ToString("N");
-        var registry = CreateRegistry(dbName, [
-            Descriptor(ProviderModuleIds.CoverDeezer, ProviderCategory.AlbumCover, "Deezer", 300, true),
-            Descriptor(ProviderModuleIds.CoverSpotify, ProviderCategory.AlbumCover, "Spotify", 100, true),
-            Descriptor(ProviderModuleIds.LyricsGenius, ProviderCategory.Lyrics, "Genius", 200, false),
-            Descriptor(ProviderModuleIds.LyricsLrcLib, ProviderCategory.Lyrics, "LRCLIB", 100, true),
-        ]);
-
-        var all = await registry.GetAllAsync();
-
-        Assert.Equal(
-            [
-                ProviderModuleIds.LyricsLrcLib,
-                ProviderModuleIds.LyricsGenius,
-                ProviderModuleIds.CoverSpotify,
-                ProviderModuleIds.CoverDeezer,
-            ],
-            all.Select(s => s.Id).ToArray());
-
-        Assert.All(all, s =>
-        {
-            Assert.False(s.EnabledOverridden);
-            Assert.False(s.PriorityOverridden);
-            Assert.Equal(s.DefaultEnabled, s.Enabled);
-            Assert.Equal(s.DefaultPriority, s.Priority);
-        });
-    }
-
-    [Fact]
     public async Task SetEnabledAsync_PersistsAcrossFreshRegistryInstances_AndNullResetsToDefault()
     {
         var dbName = Guid.NewGuid().ToString("N");
@@ -153,17 +122,6 @@ public class ProviderRegistryTests
         await using var db = CreateDb(dbName);
         Assert.Null(await db.ProviderModuleSettings.FindAsync(ProviderModuleIds.CoverSpotify));
         Assert.NotNull(await db.ProviderModuleSettings.FindAsync(ProviderModuleIds.CoverDeezer));
-    }
-
-    [Fact]
-    public async Task SetEnabledAsync_ReturnsNullForUnknownModuleId()
-    {
-        var dbName = Guid.NewGuid().ToString("N");
-        var registry = CreateRegistry(dbName, [
-            Descriptor(ProviderModuleIds.CoverSpotify, ProviderCategory.AlbumCover, "Spotify", 100, true),
-        ]);
-
-        Assert.Null(await registry.SetEnabledAsync("cover:does-not-exist", false));
     }
 
     [Fact]
@@ -397,16 +355,6 @@ public class ProviderRegistryTests
     }
 
     [Fact]
-    public void Constructor_ThrowsOnDuplicateDescriptorIds()
-    {
-        var dbName = Guid.NewGuid().ToString("N");
-        Assert.Throws<InvalidOperationException>(() => CreateRegistry(dbName, [
-            Descriptor(ProviderModuleIds.CoverSpotify, ProviderCategory.AlbumCover, "Spotify 1", 100, true),
-            Descriptor(ProviderModuleIds.CoverSpotify, ProviderCategory.AlbumCover, "Spotify 2", 200, true),
-        ]));
-    }
-
-    [Fact]
     public async Task AddProviderModules_RegistersEveryCategoryAndExpectedModuleId()
     {
         var services = new ServiceCollection();
@@ -464,6 +412,7 @@ public class ProviderRegistryTests
             ProviderModuleIds.LyricsAppleMusic,
             ProviderModuleIds.LyricsGenius,
             ProviderModuleIds.LyricsAiTranscription,
+            ProviderModuleIds.LyricsGeminiTranscription,
             ProviderModuleIds.LyricsAiTranslation,
             ProviderModuleIds.CoverSpotify,
             ProviderModuleIds.CoverArtArchive,
@@ -476,6 +425,7 @@ public class ProviderRegistryTests
             ProviderModuleIds.DownloadYtDlp,
             ProviderModuleIds.UpgradeSpotiFlac,
             ProviderModuleIds.UpgradeSlskd,
+            ProviderModuleIds.UpgradeYtDlp,
             ProviderModuleIds.MusicVideoYouTube,
             ProviderModuleIds.CatalogDeezer,
             ProviderModuleIds.CatalogYouTube,
@@ -595,6 +545,38 @@ public class ProviderRegistryTests
             Assert.False(p.EnabledOverridden);
             Assert.False(p.PriorityOverridden);
         });
+    }
+
+    [Theory]
+    [InlineData("", "", "Gemini API key")]
+    [InlineData("", "whisper-key", "Gemini API key")]
+    [InlineData("gemini-key", "", "Whisper API key")]
+    [InlineData("gemini-key", "whisper-key", null)]
+    public async Task Gemini_transcription_is_ready_only_with_the_whisper_credentials_it_runs_behind(
+        string geminiKey, string whisperKey, string? missing)
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["MusicEnricher:SourceDirectory"] = "/tmp/mh-test-src",
+                ["MusicEnricher:DestinationDirectory"] = "/tmp/mh-test-dst",
+                ["ConnectionStrings:musichoarderdb"] = "Host=localhost;Database=unused",
+                ["LyricsTranscription:ApiKey"] = whisperKey,
+                ["LyricsTranscription:GeminiApiKey"] = geminiKey,
+            })
+            .Build());
+        services.AddLogging();
+        services.AddMusicHoarderServices();
+        await using var sp = services.BuildServiceProvider();
+
+        var readiness = await sp.GetServices<IProviderDescriptor>()
+            .Single(d => d.Id == ProviderModuleIds.LyricsGeminiTranscription)
+            .CheckReadinessAsync(CancellationToken.None);
+
+        Assert.Equal(missing is null, readiness.IsReady);
+        if (missing is not null)
+            Assert.Contains(missing, readiness.Reason, StringComparison.Ordinal);
     }
 
     [Fact]

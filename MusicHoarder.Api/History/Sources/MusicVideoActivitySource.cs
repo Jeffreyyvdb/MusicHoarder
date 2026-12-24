@@ -30,7 +30,7 @@ public sealed class MusicVideoActivitySource(MusicHoarderDbContext db) : IActivi
         var videos = await context.SongMusicVideos
             .AsNoTracking()
             .Where(v => v.FetchedAtUtc >= window.FromUtc && v.FetchedAtUtc <= window.ToUtc
-                && v.Status != MusicVideoStatus.Fetching)
+                && v.Status != MusicVideoStatus.Fetching && v.PurgedAtUtc == null)
             .OrderByDescending(v => v.FetchedAtUtc)
             .Take(window.MaxRowsPerSource)
             .Select(v => new

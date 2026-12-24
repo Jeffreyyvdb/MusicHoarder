@@ -3,7 +3,7 @@
   import { BellRing, Ellipsis, TriangleAlert, UserPlus } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
   import { Button } from '#lib/components/ui/button/index.ts';
-  import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+  import LazyDropdownMenu from '#lib/components/ui/dropdown-menu/LazyDropdownMenu.svelte';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
@@ -35,6 +35,10 @@
     releaseCaption,
     toggleReleaseKind
   } from '#lib/artist-discography.ts';
+  import {
+    createFollowingArtistSearchRunner,
+    type FollowingArtistSearchError
+  } from '#lib/components/v2/following-artist-search.ts';
   import { formatRelativeTime } from '#lib/formatters.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { scheduleUndoableToast, type UndoableToastHandle } from '#lib/undo-toast.ts';
@@ -78,41 +82,37 @@
   let query = $state('');
   let results = $state.raw<CatalogArtist[]>([]);
   let searching = $state(false);
-  let searchToken = 0;
-  $effect(() => {
-    const q = query.trim();
-    const token = ++searchToken;
-    if (q.length < 2) {
-      results = [];
-      searching = false;
-      return;
+  let searchError = $state<FollowingArtistSearchError | null>(null);
+  let searchAttempt = $state(0);
+
+  const artistSearch = createFollowingArtistSearchRunner({
+    search: (q, signal) => searchCatalogArtists(q, signal),
+    onSearchingChange: (next) => {
+      searching = next;
+    },
+    onResultsChange: (next) => {
+      results = next;
+    },
+    onErrorChange: (next) => {
+      searchError = next;
+    },
+    onAnnounce: (message, politeness) => {
+      liveAnnouncer.announce(message, {
+        politeness,
+        channel: 'following-artist-search'
+      });
     }
-    searching = true;
-    const timer = setTimeout(async () => {
-      try {
-        const found = await searchCatalogArtists(q);
-        if (token === searchToken) {
-          results = found;
-          if (found.length === 0) {
-            liveAnnouncer.announce(`No artist called “${q}”.`, {
-              politeness: 'polite',
-              channel: 'following-artist-search'
-            });
-          }
-        }
-      } catch {
-        if (token === searchToken) {
-          results = [];
-          liveAnnouncer.announce(`No artist called “${q}”.`, {
-            politeness: 'polite',
-            channel: 'following-artist-search'
-          });
-        }
-      } finally {
-        if (token === searchToken) searching = false;
-      }
-    }, 300);
-    return () => clearTimeout(timer);
+  });
+
+  function retrySearch() {
+    if (searching) return;
+    searchAttempt += 1;
+  }
+
+  $effect(() => {
+    const q = query;
+    void searchAttempt;
+    return artistSearch.schedule(q);
   });
 
   let pendingUnfollow = $state<ReadonlyMap<number, UndoableToastHandle>>(new Map());
@@ -252,6 +252,27 @@
         </h2>
         {#if searching && results.length === 0}
           <div class="flex justify-center py-8"><Spinner class="size-5" /></div>
+        {:else if searchError}
+          {#if searchError.retryable}
+            <LoadErrorState
+              variant="banner"
+              title={searchError.message}
+              retryLabel="Try again"
+              retrying={searching}
+              announce={false}
+              onRetry={retrySearch}
+            />
+          {:else}
+            <div
+              role="alert"
+              aria-live="off"
+              class="bg-card mx-4 flex gap-3 rounded-xl p-4 md:mx-0"
+              data-elevated=""
+            >
+              <TriangleAlert class="text-warning-text mt-0.5 size-5 shrink-0" aria-hidden="true" />
+              <p class="text-subheadline md:text-sm">{searchError.message}</p>
+            </div>
+          {/if}
         {:else if results.length === 0}
           <p
             role="status"
@@ -284,7 +305,6 @@
                     !following && 'hover:border-foreground'
                   )}
                   disabled={following || busy.has(artist.id)}
-                  aria-pressed={following ? 'true' : 'false'}
                   onclick={() => follow(artist)}
                 >
                   <StableLabel
@@ -399,46 +419,46 @@
               {#if busy.has(f.id)}
                 <span class="grid size-11 place-items-center"><Spinner class="size-4" /></span>
               {:else}
-                <DropdownMenu.Root>
-                  <DropdownMenu.Trigger>
-                    {#snippet child({ props })}
-                      <Button
-                        {...props}
-                        variant="ghost"
-                        size="icon"
-                        class="size-11 rounded-full"
-                        aria-label={`Settings for ${f.name}`}
-                      >
-                        <Ellipsis class="size-5" />
-                      </Button>
-                    {/snippet}
-                  </DropdownMenu.Trigger>
-                  <DropdownMenu.Content align="end" class="w-60">
-                    <DropdownMenu.Label>New releases</DropdownMenu.Label>
-                    {#each ALL_KINDS as kind (kind)}
+                <LazyDropdownMenu>
+                  {#snippet trigger({ props })}
+                    <Button
+                      {...props}
+                      variant="ghost"
+                      size="icon"
+                      class="size-11 rounded-full"
+                      aria-label={`Settings for ${f.name}`}
+                    >
+                      <Ellipsis class="size-5" />
+                    </Button>
+                  {/snippet}
+                  {#snippet content(DropdownMenu)}
+                    <DropdownMenu.Content align="end" class="w-60">
+                      <DropdownMenu.Label>New releases</DropdownMenu.Label>
+                      {#each ALL_KINDS as kind (kind)}
+                        <DropdownMenu.CheckboxItem
+                          checked={f.releaseKinds.includes(kind)}
+                          onCheckedChange={(v) => toggleKind(f, kind, v)}
+                        >
+                          {KIND_PLURAL[kind]}
+                        </DropdownMenu.CheckboxItem>
+                      {/each}
+                      <DropdownMenu.Separator />
                       <DropdownMenu.CheckboxItem
-                        checked={f.releaseKinds.includes(kind)}
-                        onCheckedChange={(v) => toggleKind(f, kind, v)}
+                        checked={f.autoDownload}
+                        onCheckedChange={(v) => patch(f, { autoDownload: v })}
                       >
-                        {KIND_PLURAL[kind]}
+                        Download automatically
                       </DropdownMenu.CheckboxItem>
-                    {/each}
-                    <DropdownMenu.Separator />
-                    <DropdownMenu.CheckboxItem
-                      checked={f.autoDownload}
-                      onCheckedChange={(v) => patch(f, { autoDownload: v })}
-                    >
-                      Download automatically
-                    </DropdownMenu.CheckboxItem>
-                    <DropdownMenu.Separator />
-                    <DropdownMenu.Item onclick={() => checkNow(f)}>
-                      <BellRing /> Check for new releases now
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Item variant="destructive" onclick={() => unfollow(f)}
-                      >Unfollow</DropdownMenu.Item
-                    >
-                  </DropdownMenu.Content>
-                </DropdownMenu.Root>
+                      <DropdownMenu.Separator />
+                      <DropdownMenu.Item onclick={() => checkNow(f)}>
+                        <BellRing /> Check for new releases now
+                      </DropdownMenu.Item>
+                      <DropdownMenu.Item variant="destructive" onclick={() => unfollow(f)}>
+                        Unfollow
+                      </DropdownMenu.Item>
+                    </DropdownMenu.Content>
+                  {/snippet}
+                </LazyDropdownMenu>
               {/if}
             </li>
           {/each}

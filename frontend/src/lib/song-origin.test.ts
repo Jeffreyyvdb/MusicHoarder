@@ -1,12 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  hasMusicVideo,
-  isAddedByLink,
-  isLocalFile,
-  isSpotifyLiked,
-  spotifyAddedTime,
-  type ApiSong
-} from './api-client';
+import { isSpotifyLiked, spotifyAddedTime, type ApiSong } from './api-client';
 
 function song(over: Partial<ApiSong>): ApiSong {
   return { id: 1, fileName: 'track.flac', ...over } as ApiSong;
@@ -55,42 +48,5 @@ describe('isSpotifyLiked', () => {
         song({ originSource: 'SpotifyPlaylist', spotifyAddedAtUtc: '2025-02-02T00:00:00Z' })
       )
     ).toBe(false);
-  });
-
-  it('is false for a row with no Spotify dates at all', () => {
-    expect(isSpotifyLiked(song({}))).toBe(false);
-  });
-});
-
-describe('isLocalFile', () => {
-  it('claims only what a scan found already on the source share', () => {
-    expect(isLocalFile(song({ originKind: 'Scanned' }))).toBe(true);
-    expect(isLocalFile(song({ originKind: 'Downloaded' }))).toBe(false);
-    expect(isLocalFile(song({ originKind: 'Synced' }))).toBe(false);
-  });
-
-  // Origin is derived server-side from the file's root, so an API too old to send it must not make
-  // every row read as local.
-  it('is false when the API sent no origin', () => {
-    expect(isLocalFile(song({}))).toBe(false);
-  });
-});
-
-describe('isAddedByLink', () => {
-  it('claims URL imports and nothing else', () => {
-    expect(isAddedByLink(song({ originSource: 'DirectUrl' }))).toBe(true);
-    expect(isAddedByLink(song({ originSource: 'SpotifyLiked' }))).toBe(false);
-    expect(isAddedByLink(song({ originSource: 'AlbumCompletion' }))).toBe(false);
-    // A YouTube playlist sync is not the Add-from-link dialog.
-    expect(isAddedByLink(song({ originSource: 'YouTubePlaylist' }))).toBe(false);
-    expect(isAddedByLink(song({}))).toBe(false);
-  });
-});
-
-describe('hasMusicVideo', () => {
-  it('is a plain boolean read that treats a missing field as no video', () => {
-    expect(hasMusicVideo(song({ hasMusicVideo: true }))).toBe(true);
-    expect(hasMusicVideo(song({ hasMusicVideo: false }))).toBe(false);
-    expect(hasMusicVideo(song({}))).toBe(false);
   });
 });

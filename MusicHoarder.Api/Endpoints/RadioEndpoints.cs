@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using MusicHoarder.Api.Contracts;
 using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Sharing;
@@ -48,18 +47,19 @@ public static class RadioEndpoints
         CancellationToken ct,
         int seedSongId,
         string? exclude = null,
-        int limit = DefaultLimit)
+        int limit = DefaultLimit,
+        HttpContext? http = null,
+        ILibraryChangeStamp? changeStamp = null,
+        OwnLibraryCache? ownLibraries = null)
     {
         limit = Math.Clamp(limit, 1, MaxLimit);
 
         var scope = await scopeResolver.ResolveAsync(db, ct);
 
         var candidates = new List<RadioTrackRow>();
-        candidates.AddRange(await OwnRowsAsync(db, scope, ct));
-
-        var (sharedSongs, _) =
-            await SharedSongProjection.BuildAsync(db, scope, scope.Slices[0].GrantorUserId, ct);
-        candidates.AddRange(sharedSongs.Select(FromSharedRow));
+        candidates.AddRange(OwnRows(await OwnLibraryAsync()));
+        candidates.AddRange(await SharedSongProjection.BuildRadioRowsAsync(
+            db, scope, scope.Slices[0].GrantorUserId, ct));
 
         // The seed is taken from the candidate list rather than looked up separately, so a seed the
         // caller only holds through a grant is read through the shared surface too. A seed they may
@@ -72,6 +72,15 @@ public static class RadioEndpoints
         var songIds = RadioRanker.Rank(seed, candidates, excluded, limit, DateTime.UtcNow);
 
         return Results.Ok(new { SeedSongId = seedSongId, Count = songIds.Count, SongIds = songIds });
+
+        // The library both lists hold, so a station costs reading only what changed since. The stamp
+        // says whether it still stands; without one it is read whole.
+        async Task<OwnLibrary> OwnLibraryAsync()
+        {
+            if (http is not null && changeStamp is not null && await changeStamp.ComputeAsync(ct) is { } stamp)
+                http.Features.Set(new LibraryStampFeature(stamp));
+            return await OwnLibraryCache.ReadAsync(ownLibraries, http, db, scope, ct);
+        }
     }
 
     private static HashSet<int> ParseExcluded(string? exclude)
@@ -91,10 +100,9 @@ public static class RadioEndpoints
     /// The caller's own rows. Duplicates are dropped — a confirmed duplicate is the same recording
     /// the keeper already offers, and a station that plays both sounds broken.
     /// </summary>
-    private static async Task<List<RadioTrackRow>> OwnRowsAsync(
-        MusicHoarderDbContext db, ILibraryScope scope, CancellationToken ct) =>
-        await scope.SongsFor(db, scope.Slices[0])
-            .AsNoTracking()
+    private static IEnumerable<RadioTrackRow> OwnRows(OwnLibrary library) =>
+        library.Songs
+            .Select(song => song.Columns)
             .Where(s => s.DeletedAtUtc == null && !s.IsDuplicate)
             .Select(s => new RadioTrackRow(
                 s.Id,
@@ -106,32 +114,9 @@ public static class RadioEndpoints
                 s.Genre,
                 s.Label,
                 s.Year,
-                s.DurationSeconds,
+                s.MeasuredDurationSeconds,
                 s.PlayCount,
                 s.LikedAtUtc,
                 s.LastPlayedAtUtc,
-                s.LibraryBuildStatus == LibraryBuildStatus.Done && (s.DestinationPath != null || s.AudioAssetId != null)))
-            .ToListAsync(ct);
-
-    /// <summary>
-    /// A row shared with the caller, read through nothing but what <see cref="SharedSongRowDto"/>
-    /// publishes — the same discipline <c>GET /api/albums</c> applies. The null is the point:
-    /// artist MBIDs are not on that surface, so a granted row is matched on names alone.
-    /// The like and play fields are already the caller's own state, not the grantor's.
-    /// </summary>
-    private static RadioTrackRow FromSharedRow(SharedSongRowDto row) => new(
-        row.Id,
-        row.Artist,
-        row.AlbumArtist,
-        row.Artists,
-        ArtistMusicBrainzIds: null,
-        row.Album,
-        row.Genre,
-        row.Label,
-        row.Year,
-        row.DurationSeconds,
-        row.PlayCount,
-        row.LikedAtUtc,
-        row.LastPlayedAtUtc,
-        row.IsBuilt);
+                s.IsBuilt));
 }

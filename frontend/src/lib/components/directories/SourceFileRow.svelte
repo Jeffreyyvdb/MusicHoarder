@@ -14,7 +14,7 @@
     },
     matched: {
       label: 'Matched',
-      dot: 'bg-primary/50',
+      dot: 'bg-status-matched',
       pendingHint: 'awaiting library build'
     },
     review: {
@@ -24,7 +24,7 @@
     },
     failed: {
       label: 'No match',
-      dot: 'bg-destructive',
+      dot: 'bg-status-failed',
       pendingHint: 'no match'
     },
     queued: {
@@ -61,9 +61,9 @@
   <!-- filename with a muted extension prefix -->
   <span class="text-subheadline flex min-w-0 items-baseline gap-1.5 md:flex-1 md:text-xs">
     <span class="text-muted-foreground shrink-0">.{ext}</span>
-    <span class="text-foreground truncate" title={file.fileName}
-      >{cleanDisplayName(file.fileName)}</span
-    >
+    <span class="text-foreground truncate" title={file.fileName}>
+      {cleanDisplayName(file.fileName)}
+    </span>
   </span>
 
   <!-- state: dot + sentence-case label + optional confidence (+ size on a phone) -->
@@ -75,9 +75,9 @@
     {#if file.matchConfidence != null}
       <span class="text-muted-foreground-dim tabular-nums">{file.matchConfidence.toFixed(2)}</span>
     {/if}
-    <span class="text-muted-foreground-dim tabular-nums md:hidden"
-      >· {formatFileSize(file.fileSizeBytes)}</span
-    >
+    <span class="text-muted-foreground-dim tabular-nums md:hidden">
+      · {formatFileSize(file.fileSizeBytes)}
+    </span>
   </span>
 
   <!-- size -->

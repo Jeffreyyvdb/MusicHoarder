@@ -77,6 +77,12 @@ internal sealed record InsightsProviderCount(EnrichmentProvider Provider, int To
 /// <summary>The three tag columns of one built track that the top-artists/albums views group on.</summary>
 internal sealed record InsightsBuiltTrack(string? AlbumArtist, string? Artist, string? Album);
 
+/// <summary>Pre-aggregated top-artist entry computed in the database.</summary>
+internal sealed record InsightsTopArtist(string Name, int Tracks);
+
+/// <summary>Pre-aggregated top-album entry computed in the database.</summary>
+internal sealed record InsightsTopAlbum(string Album, string Artist, int Tracks);
+
 /// <summary>
 /// Everything <see cref="LibraryInsightsReport.Build"/> reads: the results of the owner-scoped
 /// queries in <c>DashboardEndpoints.GetInsights</c>, and nothing else.
@@ -95,6 +101,10 @@ internal sealed record LibraryInsightsInputs
     public IReadOnlyList<InsightsExtensionCount> SongsByExtension { get; init; } = [];
     public IReadOnlyList<InsightsProviderCount> AttemptsByProvider { get; init; } = [];
     public IReadOnlyList<InsightsBuiltTrack> BuiltTracks { get; init; } = [];
+    public IReadOnlyList<InsightsTopArtist>? TopArtists { get; init; }
+    public IReadOnlyList<InsightsTopAlbum>? TopAlbums { get; init; }
+    public int? DistinctArtists { get; init; }
+    public int? DistinctAlbums { get; init; }
 }
 
 /// <summary>
@@ -130,6 +140,7 @@ internal static class LibraryInsightsReport
             .Where(g => g.Key.Length > 0)
             .Select(g => new { format = g.Key, count = g.Sum(x => x.Count) })
             .OrderByDescending(x => x.count)
+            .ThenBy(x => x.format, StringComparer.Ordinal)
             .ToList();
 
         // Per-provider match counts.
@@ -138,40 +149,46 @@ internal static class LibraryInsightsReport
             .Select(p => new { provider = p.Provider.ToString(), total = p.Total, matched = p.Matched })
             .OrderByDescending(p => p.matched)
             .ThenByDescending(p => p.total)
+            .ThenBy(p => p.provider, StringComparer.Ordinal)
             .ToList();
 
-        // Top artists / albums + distinct counts over the built library, grouped in memory so
-        // case-insensitive grouping is correct and provider-agnostic (no DB collation).
+        // Top artists / albums + distinct counts over the built library.
+        // Production queries compute these in the database and pass them directly; unit tests
+        // exercising pure report rules can still supply BuiltTracks for in-memory grouping.
         var builtRows = inputs.BuiltTracks;
         static string ArtistOf(string? albumArtist, string? artist) => (albumArtist ?? artist ?? "").Trim();
 
-        var topArtists = builtRows
-            .Select(r => ArtistOf(r.AlbumArtist, r.Artist))
-            .Where(n => n.Length > 0)
-            .GroupBy(n => n, StringComparer.OrdinalIgnoreCase)
-            .Select(g => new { name = g.Key, tracks = g.Count() })
-            .OrderByDescending(x => x.tracks)
-            .ThenBy(x => x.name, StringComparer.OrdinalIgnoreCase)
-            .Take(8)
-            .ToList();
+        var topArtists = inputs.TopArtists is not null
+            ? inputs.TopArtists.Select(a => new { name = a.Name, tracks = a.Tracks }).ToList()
+            : builtRows
+                .Select(r => ArtistOf(r.AlbumArtist, r.Artist))
+                .Where(n => n.Length > 0)
+                .GroupBy(n => n, StringComparer.OrdinalIgnoreCase)
+                .Select(g => new { name = g.Key, tracks = g.Count() })
+                .OrderByDescending(x => x.tracks)
+                .ThenBy(x => x.name, StringComparer.OrdinalIgnoreCase)
+                .Take(8)
+                .ToList();
 
-        var topAlbums = builtRows
-            .Where(r => !string.IsNullOrWhiteSpace(r.Album))
-            .GroupBy(
-                r => (Album: r.Album!.Trim(), Artist: ArtistOf(r.AlbumArtist, r.Artist)),
-                ValueTupleCaseInsensitiveComparer.Instance)
-            .Select(g => new { album = g.Key.Album, artist = g.Key.Artist, tracks = g.Count() })
-            .OrderByDescending(x => x.tracks)
-            .ThenBy(x => x.album, StringComparer.OrdinalIgnoreCase)
-            .Take(8)
-            .ToList();
+        var topAlbums = inputs.TopAlbums is not null
+            ? inputs.TopAlbums.Select(a => new { album = a.Album, artist = a.Artist, tracks = a.Tracks }).ToList()
+            : builtRows
+                .Where(r => !string.IsNullOrWhiteSpace(r.Album))
+                .GroupBy(
+                    r => (Album: r.Album!.Trim(), Artist: ArtistOf(r.AlbumArtist, r.Artist)),
+                    ValueTupleCaseInsensitiveComparer.Instance)
+                .Select(g => new { album = g.Key.Album, artist = g.Key.Artist, tracks = g.Count() })
+                .OrderByDescending(x => x.tracks)
+                .ThenBy(x => x.album, StringComparer.OrdinalIgnoreCase)
+                .Take(8)
+                .ToList();
 
-        var distinctArtists = builtRows
+        var distinctArtists = inputs.DistinctArtists ?? builtRows
             .Select(r => ArtistOf(r.AlbumArtist, r.Artist).ToLowerInvariant())
             .Where(n => n.Length > 0)
             .Distinct()
             .Count();
-        var distinctAlbums = builtRows
+        var distinctAlbums = inputs.DistinctAlbums ?? builtRows
             .Where(r => !string.IsNullOrWhiteSpace(r.Album))
             .Select(r => $"{ArtistOf(r.AlbumArtist, r.Artist)}{r.Album!.Trim()}".ToLowerInvariant())
             .Distinct()

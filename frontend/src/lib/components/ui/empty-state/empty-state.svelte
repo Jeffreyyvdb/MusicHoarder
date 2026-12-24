@@ -12,11 +12,14 @@
     icon?: EmptyStateIcon;
     variant?: ButtonVariant;
     disabled?: boolean;
+    title?: string;
+    ariaLabel?: string;
   } & ({ onclick: () => void; href?: never } | { href: string; onclick?: never });
 </script>
 
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import type { AriaRole } from 'svelte/elements';
   import { Button } from '#lib/components/ui/button/index.js';
   import { cn } from '#lib/utils.js';
 
@@ -36,6 +39,8 @@
     action?: EmptyStateAction;
     /** Optional secondary capsule links or actions rendered below the primary action. */
     secondaryActions?: EmptyStateAction[];
+    /** Override the ARIA role; pass `null` to omit `role` when a persistent live region announces the state. */
+    role?: AriaRole | null;
     class?: string;
   };
   const {
@@ -45,11 +50,16 @@
     hint,
     action,
     secondaryActions,
+    role,
     class: className
   }: Props = $props();
+  const resolvedRole = $derived(role === undefined ? 'status' : (role ?? undefined));
 </script>
 
-<div role="status" class={cn('flex flex-col items-center gap-2 px-8 py-16 text-center', className)}>
+<div
+  role={resolvedRole}
+  class={cn('flex flex-col items-center gap-2 px-8 py-16 text-center', className)}
+>
   {#if Icon}
     <Icon class={cn('text-muted-foreground mb-1 size-7', iconClass)} aria-hidden="true" />
   {/if}
@@ -67,6 +77,8 @@
       href={action.href}
       onclick={action.onclick}
       disabled={action.disabled}
+      title={action.title}
+      aria-label={action.ariaLabel}
       class={cn(
         'mt-3 h-11 rounded-full px-5 md:h-9 md:px-5',
         actionVariant === 'gray' && 'text-primary md:h-8 md:px-3.5'
@@ -87,6 +99,8 @@
           href={item.href}
           onclick={item.onclick}
           disabled={item.disabled}
+          title={item.title}
+          aria-label={item.ariaLabel}
           class="h-10 rounded-full px-4 md:h-8 md:px-3.5"
         >
           {#if ItemIcon}

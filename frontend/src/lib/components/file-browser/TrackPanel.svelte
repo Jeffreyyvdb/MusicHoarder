@@ -1,9 +1,9 @@
 <script lang="ts">
   import {
-    ChevronRight,
     Heart,
     Info,
     ListMusic,
+    Loader2,
     MessageSquareQuote,
     MonitorPlay,
     MonitorSpeaker
@@ -13,24 +13,20 @@
   import { page } from '$app/state';
   import { goto } from '$app/navigation';
   import { toast } from 'svelte-sonner';
-  import { Button } from '#lib/components/ui/button/index.ts';
+  import LazyOverlay from '#lib/components/LazyOverlay.svelte';
+  import type { LazyOverlayErrorInfo } from '#lib/components/lazy-overlay-controller.ts';
+  import { FavouriteButton } from '#lib/components/ui/favourite-button/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
+  import { SheetStatusNotice } from '#lib/components/ui/sheet-status-notice/index.ts';
   import SongTransport from '#lib/components/file-browser/SongTransport.svelte';
-  import VideoWatchTab, {
-    type VideoHousing
-  } from '#lib/components/file-browser/VideoWatchTab.svelte';
+  import type { VideoHousing } from '#lib/components/file-browser/VideoWatchTab.svelte';
   import { skinHousing } from '#lib/hardware/hardware-mode.svelte.ts';
-  import NowPlayingInfo from '#lib/components/file-browser/now-playing/NowPlayingInfo.svelte';
   import AirPlayButton from '#lib/components/file-browser/now-playing/AirPlayButton.svelte';
-  import NowPlayingLayout, {
-    type QueuePreviewEntry
-  } from '#lib/components/file-browser/now-playing/NowPlayingLayout.svelte';
+  import NowPlayingLayout from '#lib/components/file-browser/now-playing/NowPlayingLayout.svelte';
   import NowPlayingModeButton from '#lib/components/file-browser/now-playing/NowPlayingModeButton.svelte';
-  import VideoLyricsOverlay from '#lib/components/file-browser/now-playing/VideoLyricsOverlay.svelte';
-  import NowPlayingLyrics from '#lib/components/file-browser/now-playing/NowPlayingLyrics.svelte';
   import NowPlayingMoreMenu from '#lib/components/file-browser/now-playing/NowPlayingMoreMenu.svelte';
-  import NowPlayingQueue from '#lib/components/file-browser/now-playing/NowPlayingQueue.svelte';
-  import ManageVideoSheet from '#lib/components/file-browser/now-playing/ManageVideoSheet.svelte';
-  import LyricsCompareSheet from '#lib/components/file-browser/now-playing/LyricsCompareSheet.svelte';
+  import NowPlayingSourceLink from '#lib/components/file-browser/now-playing/NowPlayingSourceLink.svelte';
+  import { buildQueuePreview } from '#lib/components/file-browser/now-playing/queue-preview.ts';
   import ActionSheet from '#lib/components/file-browser/now-playing/ActionSheet.svelte';
   import {
     lyricsAvailability,
@@ -61,12 +57,15 @@
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import { shuffleScopes } from '#lib/shuffle-prefs.ts';
   import { playbackSync } from '#lib/stores/playback-sync.svelte.ts';
+  import { offlineStore } from '#lib/stores/offline.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { featuresStore } from '#lib/stores/features.svelte.ts';
   import type { DetailMode as RequestedDetailMode } from '#lib/stores/song-detail.svelte.ts';
   import { isAdmin } from '#lib/auth/capabilities.ts';
   import { cn } from '#lib/utils.ts';
   import { DYNAMIC_TYPE_CHANGE, dynamicTypeScale } from '#lib/dynamic-type.ts';
+  import { songFixes } from '#lib/library/song-fixes.ts';
+  import { offersMusicSources } from '#lib/native/ios-limits.ts';
 
   /**
    * Now Playing's content. One fixed frame whose MIDDLE swaps between modes — `player` (the art
@@ -95,14 +94,14 @@
     video: SongVideo;
     onClose: () => void;
     onResetEnrichment?: () => void;
-    /** Link to the standalone /track/[id] provenance timeline (Enrichment's "View timeline"). */
+    /** Link to the standalone /track/[id] provenance timeline (Info's "View timeline"). */
     timelineHref?: string;
-    /** "Share with a friend…": the host closes this overlay and opens the album grant dialog. */
-    onShareWithFriend?: () => void;
     /** "Add to playlist…": the host opens the sheet over this overlay. */
     onAddToPlaylist?: () => void;
     /** "Report wrong download…": the host opens the report sheet over this overlay. */
     onReport?: () => void;
+    /** "Remove from library…": the host asks over this overlay. */
+    onRemove?: () => void;
     /** Out: Video mode is up, so the host blurs the backdrop's copy of the clip behind it. */
     watching?: boolean;
   };
@@ -117,15 +116,16 @@
     onClose,
     onResetEnrichment,
     timelineHref,
-    onShareWithFriend,
     onAddToPlaylist,
     onReport,
+    onRemove,
     watching = $bindable(false)
   }: Props = $props();
 
   // Fingerprint + Enrichment, the AI actions, sharing and video management are owner vocabulary
   // hitting owner-only endpoints. isAdmin is false for Demo too — it sees the member panel here.
   const isOwner = $derived(isAdmin(page.data.user));
+  const fixes = $derived(songFixes(page.data.user, song));
   // The two-column layout is genuinely wider work (lyrics beside the art), so it waits for lg;
   // md–lg keeps the phone layout, centred.
   const wide = new MediaQuery('(min-width: 1024px)');
@@ -159,24 +159,27 @@
   type DetailMode = RequestedDetailMode | 'lyrics-video' | 'artwork';
   let mode = $state<DetailMode>('player');
 
+  const online = $derived(offlineStore.canMutate);
   const lyrics = $derived(
     lyricsAvailability({
       hasLyrics: viewerDoc.hasAny,
-      busy: ai.enhanceBusy,
+      busy: online && ai.enhanceBusy,
       instrumental: ai.confirmedInstrumental,
-      canRecheck: isOwner,
-      canEnhance: ai.canEnhance
+      canRecheck: online && isOwner,
+      canEnhance: online && ai.canEnhance
     })
   );
   const videoState = $derived(
     videoAvailability({
       playable: video.playable,
       settled: video.settled && video.songId === song.id,
-      canManage: isOwner
+      canManage: online && isOwner && offersMusicSources()
     })
   );
   // The reason a toggle is disabled, for its tooltip and accessible name.
-  const lyricsWhy = $derived(ai.isInstrumental ? 'instrumental' : 'none for this song');
+  const lyricsWhy = $derived(
+    !online ? 'unavailable offline' : ai.isInstrumental ? 'instrumental' : 'none for this song'
+  );
   // The panel mounts on each open, so it starts on the artwork. A request that names a mode (a row
   // menu's "Song info") switches to it. One that names none is the host following playback to the
   // next song: the view the listener picked stays, except Lyrics for a song that has none — decided
@@ -278,7 +281,14 @@
     const press = mediaPress(lyrics, content === 'lyrics' || content === 'lyrics-video');
     if (press === 'toggle') toggleMode('lyrics');
     else if (press === 'offer') lyricsOfferOpen = true;
-    else toast(ai.isInstrumental ? 'This song is instrumental' : 'No lyrics for this song');
+    else
+      toast(
+        !online
+          ? 'Lyrics unavailable offline'
+          : ai.isInstrumental
+            ? 'This song is instrumental'
+            : 'No lyrics for this song'
+      );
   }
 
   function pressVideo() {
@@ -287,23 +297,45 @@
     else if (press === 'offer') videoOfferOpen = true;
     else
       toast(
-        video.settled && video.songId === song.id
-          ? 'No music video for this song'
-          : 'Still checking for a music video'
+        !online
+          ? 'Video unavailable offline'
+          : video.settled && video.songId === song.id
+            ? 'No music video for this song'
+            : 'Still checking for a music video'
       );
   }
 
-  async function recheckLyrics() {
+  async function recheckLyrics(): Promise<boolean> {
     const id = song.id;
-    await lrclibDoc.recheck();
-    if (song.id !== id) return;
-    if (lrclibDoc.hasAny) toggleMode('lyrics');
-    else toast('Still no lyrics found for this track');
+    const outcome = await lrclibDoc.recheck();
+    if (song.id !== id || outcome.status === 'skipped') return true;
+    if (outcome.status === 'error') {
+      toast.error(
+        outcome.message,
+        outcome.retryable ? { description: 'Try again in a moment.' } : undefined
+      );
+      return false;
+    }
+    if (outcome.status === 'updated' || lrclibDoc.hasAny) {
+      toggleMode('lyrics');
+      return true;
+    }
+    toast('Still no lyrics found for this track');
+    return true;
   }
 
-  function findVideo() {
-    void video.fetch();
+  async function findVideo(): Promise<boolean> {
+    const id = song.id;
+    const ok = await video.fetch();
+    if (song.id !== id) return true;
+    if (!ok) {
+      toast.error('Could not start the video search', {
+        description: 'Try again in a moment.'
+      });
+      return false;
+    }
     toast('Looking for a video — it shows up when it’s ready');
+    return true;
   }
 
   function showLyrics() {
@@ -368,7 +400,7 @@
         : 'Lyrics are added automatically once the track is matched.'
   );
   const lyricsOfferActions = $derived([
-    { label: 'Search for lyrics again', onAction: () => void recheckLyrics() },
+    { label: 'Search for lyrics again', onAction: recheckLyrics },
     // Picking it here is the confirmation: a second sheet would ask the same question again.
     ...(ai.canEnhance ? [{ label: ai.enhanceLabel, onAction: startEnhance }] : [])
   ]);
@@ -392,8 +424,11 @@
   // feature is on (signed in, not the demo), with or without another device open — the rule on
   // both clients; alone, its picker says where other devices come from. (The mini player is the
   // quiet one: nothing about devices there while the music is here and no other device is open.)
-  const elsewhere = $derived(isCurrentlyLoaded && playbackSync.showsSession);
-  const deviceLine = $derived(isCurrentlyLoaded ? playbackSync.line : null);
+  const transferring = $derived(isCurrentlyLoaded && Boolean(playbackSync.transferringTo));
+  const elsewhere = $derived(isCurrentlyLoaded && (playbackSync.showsSession || transferring));
+  const deviceLine = $derived(
+    isCurrentlyLoaded ? (playbackSync.transferringLine ?? playbackSync.line) : null
+  );
   const showDevices = $derived(playbackSync.enabled);
   // The art rests at full size for a browsed song (nothing is paused — it just isn't playing).
   const artPlaying = $derived(!isCurrentlyLoaded || playerStore.isPlaying);
@@ -494,46 +529,41 @@
     return null;
   });
 
-  const queuePreview = $derived<QueuePreviewEntry[]>(
-    isCurrentlyLoaded && queueAvailable
-      ? playerStore.upNext.slice(0, wide.current ? 5 : 3).map((entry, index) => ({
-          id: entry.id,
-          title: entry.title,
-          artist: entry.artist,
-          durationSeconds: songsStore.songsById.get(entry.id)?.durationSeconds,
-          onSelect: () => playerStore.skipToInQueue(index)
-        }))
-      : []
+  const queuePreview = $derived(
+    buildQueuePreview({
+      enabled: isCurrentlyLoaded && queueAvailable,
+      wide: wide.current,
+      upNext: playerStore.upNext,
+      durationOf: (id) => songsStore.songsById.get(id)?.durationSeconds,
+      onSelect: (index) => playerStore.skipToInQueue(index)
+    })
   );
 </script>
 
 <!-- `relative z-10` on the top bar's controls: the grabber's 44pt hit strip reaches down into the
      bar, and must only take the taps that land where nothing else is. -->
 {#snippet heart(size: 'lg' | 'md')}
-  <Button
-    variant="ghost"
-    size="icon"
+  <FavouriteButton
+    liked={isLiked}
+    disabled={!online}
+    title={online ? undefined : 'Requires connection'}
+    aria-label={online ? undefined : 'Favourite — Requires connection'}
     onclick={toggleLike}
     class="focus-visible:ring-ring relative z-10 size-11 shrink-0 rounded-full hover:bg-transparent focus-visible:ring-2 active:scale-90"
-    aria-label={isLiked ? 'Remove from favourites' : 'Add to favourites'}
-    aria-pressed={isLiked}
-    title={isLiked ? 'Remove from favourites' : 'Add to favourites'}
-  >
-    <Heart
-      class={cn(
-        size === 'lg' ? 'size-6' : 'size-5',
-        isLiked ? 'text-[var(--np-liked,var(--primary))]' : 'text-foreground'
-      )}
-      fill={isLiked ? 'currentColor' : 'none'}
-    />
-  </Button>
+    iconClass={cn(
+      size === 'lg' ? 'size-6' : 'size-5',
+      isLiked ? 'text-[var(--np-liked,var(--primary))]' : 'text-foreground'
+    )}
+  />
 {/snippet}
 
 {#snippet moreMenu()}
   <NowPlayingMoreMenu
     {song}
+    album={{ title: album.title, artist: album.artist }}
     {isOwner}
     isCurrent={isCurrentlyLoaded}
+    isLyricsVisible={content === 'lyrics'}
     {ai}
     {viewerDoc}
     {lrclibDoc}
@@ -546,9 +576,9 @@
     onCompare={openCompare}
     onEnhance={() => (aiConfirmOpen = true)}
     onManageVideo={() => (manageVideoOpen = true)}
-    onShareWithFriend={() => onShareWithFriend?.()}
     onAddToPlaylist={() => onAddToPlaylist?.()}
-    onReport={onReport ? () => onReport() : undefined}
+    onReport={fixes.report ? onReport : undefined}
+    onRemove={fixes.remove ? onRemove : undefined}
     onHidePlayer={hidePlayer}
     class="focus-visible:ring-ring relative z-10 focus-visible:ring-2"
   />
@@ -569,19 +599,27 @@
           href={artistHref}
           onclick={onClose}
           class="focus-visible:ring-ring pointer-fine:hover:text-foreground relative rounded-sm after:absolute after:inset-x-0 after:-inset-y-3 focus-visible:ring-2 focus-visible:outline-hidden pointer-fine:hover:underline"
-          >{trackArtist}</a
         >
+          {trackArtist}
+        </a>
         <span aria-hidden="true"> — </span>
         <a
           href={albumHref}
           onclick={onClose}
           class="focus-visible:ring-ring pointer-fine:hover:text-foreground relative rounded-sm after:absolute after:inset-x-0 after:-inset-y-3 focus-visible:ring-2 focus-visible:outline-hidden pointer-fine:hover:underline"
-          >{album.title}</a
         >
+          {album.title}
+        </a>
       </p>
     </div>
     {#if withHeart}{@render heart('lg')}{/if}
   </div>
+  {#if !online}
+    <p class="text-caption-1 text-muted-foreground mt-1 flex items-center gap-1.5">
+      <Heart class="size-3.5 shrink-0" aria-hidden="true" />
+      <span>Favourites require a connection</span>
+    </p>
+  {/if}
   {#if song.sharedByUserId}
     <div class="mt-2 flex flex-wrap items-center gap-2">
       <SharedByBadge {song} />
@@ -618,16 +656,24 @@
                 : 'text-muted-foreground pointer-fine:hover:text-foreground'
             )}
             aria-label={deviceLine ? `Devices. ${deviceLine}` : 'Devices'}
-            title="Devices"
+            aria-busy={transferring ? 'true' : undefined}
+            title={deviceLine ?? 'Devices'}
           >
-            <!-- Lit like a selected mode while the music is on another device. -->
+            <!-- Lit like a selected mode while the music is on another device or transferring. -->
             <span
               class={cn(
                 'flex h-8 w-11 items-center justify-center rounded-full transition-colors duration-200',
                 elsewhere && 'bg-[var(--np-fill)]'
               )}
             >
-              <MonitorSpeaker class="size-[22px]" />
+              {#if transferring}
+                <Loader2
+                  class="size-[22px] animate-spin motion-reduce:animate-none"
+                  aria-hidden="true"
+                />
+              {:else}
+                <MonitorSpeaker class="size-[22px]" />
+              {/if}
             </span>
           </button>
         {/snippet}
@@ -640,7 +686,7 @@
       mediaToggle
       wide={wide.current}
       availability={videoState}
-      why="none for this song"
+      why={online ? 'none for this song' : 'unavailable offline'}
       onclick={pressVideo}
     />
     <NowPlayingModeButton
@@ -661,7 +707,8 @@
     {/if}
   </div>
   {#if deviceLine}
-    {@const DeviceIcon = DEVICE_ICONS[playbackSync.activeKind]}
+    {@const DeviceIcon =
+      DEVICE_ICONS[transferring ? playbackSync.transferringKind : playbackSync.activeKind]}
     <DevicePicker nested>
       {#snippet trigger(props)}
         <!-- 32pt tall (above the 28pt floor) so the footer does not grow by a full 44. -->
@@ -670,11 +717,19 @@
           type="button"
           class={cn(
             'text-footnote focus-visible:ring-ring mx-auto flex h-8 max-w-full items-center gap-1.5 rounded-full px-3 focus-visible:ring-2 focus-visible:outline-hidden',
-            playbackSync.isRemote ? 'text-primary' : 'text-muted-foreground'
+            transferring || playbackSync.isRemote ? 'text-primary' : 'text-muted-foreground'
           )}
           aria-label={`${deviceLine}. Choose a device`}
+          aria-busy={transferring ? 'true' : undefined}
         >
-          <DeviceIcon class="size-4 shrink-0" />
+          {#if transferring}
+            <Loader2
+              class="size-4 shrink-0 animate-spin motion-reduce:animate-none"
+              aria-hidden="true"
+            />
+          {:else}
+            <DeviceIcon class="size-4 shrink-0" />
+          {/if}
           <span class="truncate">{deviceLine}</span>
         </button>
       {/snippet}
@@ -717,13 +772,43 @@
   </p>
 {/snippet}
 
-{#snippet videoLyrics()}
-  <VideoLyricsOverlay
-    doc={viewerDoc}
-    currentTimeMs={isCurrentlyLoaded ? playerStore.currentTime * 1000 : null}
-    secondarySynced={ai.secondarySynced}
-    secondaryPlain={ai.secondaryPlain}
+{#snippet tabLoading(label: string, channel: string)}
+  <SheetStatusNotice
+    kind="loading"
+    message={label}
+    announceChannel={channel}
+    class="flex-1 py-0"
+    spinnerClass="motion-reduce:animate-none"
   />
+{/snippet}
+
+{#snippet tabError(message: string, retry: () => void, info: LazyOverlayErrorInfo, channel: string)}
+  <LoadErrorState
+    variant="empty"
+    title={info.updateReady ? 'MusicHoarder was updated' : message}
+    detail={info.updateReady ? 'Refresh to keep going.' : null}
+    retryLabel={info.updateReady ? 'Refresh' : 'Retry'}
+    onRetry={info.updateReady ? info.reload : retry}
+    announceChannel={channel}
+    class="flex-1 justify-center py-8"
+  />
+{/snippet}
+
+{#snippet videoLyrics()}
+  <LazyOverlay
+    active={content === 'lyrics-video'}
+    load={() => import('#lib/components/file-browser/now-playing/VideoLyricsOverlay.svelte')}
+    keepMounted={false}
+  >
+    {#snippet children(VideoLyricsOverlayView)}
+      <VideoLyricsOverlayView
+        doc={viewerDoc}
+        currentTimeMs={isCurrentlyLoaded ? playerStore.currentTime * 1000 : null}
+        secondarySynced={ai.secondarySynced}
+        secondaryPlain={ai.secondaryPlain}
+      />
+    {/snippet}
+  </LazyOverlay>
 {/snippet}
 
 {#snippet videoHousing(housing: VideoHousing)}
@@ -735,85 +820,129 @@
   {/await}
 {/snippet}
 
-<!-- The swapping region: the compact middle, or the lg right column. Info stays mounted (hidden)
-     so its lazy loads settle once per song however often the mode changes. -->
+<!-- The swapping region: the compact middle, or the lg right column. Each secondary mode loads
+     lazily on first activation; Info stays mounted (hidden) once loaded so its lazy fetches
+     settle once per song however often the mode changes. -->
 {#snippet modeContent()}
   {@const monitor = skinHousing(videoHousing)}
-  {#if content === 'lyrics'}
-    <NowPlayingLyrics
-      {ai}
-      {song}
-      {lrclibDoc}
-      {aiDoc}
-      {isOwner}
-      {isCurrentlyLoaded}
-      wide={wide.current}
-      {lrclibUrl}
-    />
-  {:else if (content === 'video' || content === 'lyrics-video') && video.playable}
-    <!-- The whole middle (the whole column at lg) is the clip's stage: the watch view fits the
-         picture into it, with the status line right under the picture. -->
-    <div class={cn('flex min-h-0 flex-1 flex-col', !wide.current && 'px-4 py-3')}>
-      <VideoWatchTab
-        songId={song.id}
-        offsetMs={video.offsetMs}
-        generation={video.generation}
-        title={trackTitle}
-        artist={trackArtist}
-        fallbackDuration={song.durationSeconds ?? 0}
-        caption={videoLine ? videoCaption : undefined}
-        housing={monitor}
-        lyricsVisible={content === 'lyrics-video'}
-        lyricsAvailability={lyrics}
-        onToggleLyrics={pressLyrics}
-        lyricsOverlay={videoLyrics}
-        syncedLyrics={viewerDoc.synced}
-        secondarySynced={ai.secondarySynced}
-        onPlayRequest={handlePlayToggle}
+  {@const videoActive = (content === 'video' || content === 'lyrics-video') && video.playable}
+  <LazyOverlay
+    active={content === 'lyrics'}
+    load={() => import('#lib/components/file-browser/now-playing/NowPlayingLyrics.svelte')}
+    keepMounted={false}
+    errorMessage={null}
+  >
+    {#snippet children(NowPlayingLyricsView)}
+      <NowPlayingLyricsView
+        {ai}
+        {song}
+        {lrclibDoc}
+        {aiDoc}
+        {isOwner}
+        {isCurrentlyLoaded}
+        wide={wide.current}
+        {lrclibUrl}
       />
-    </div>
-  {:else if content === 'queue'}
-    <NowPlayingQueue wide={wide.current} />
-  {/if}
+    {/snippet}
+    {#snippet fallback()}
+      {@render tabLoading('Loading lyrics…', 'track-panel-lyrics-loading')}
+    {/snippet}
+    {#snippet error(retry, info)}
+      {@render tabError('Couldn’t load lyrics.', retry, info, 'track-panel-lyrics-error')}
+    {/snippet}
+  </LazyOverlay>
+  <LazyOverlay
+    active={videoActive}
+    load={() => import('#lib/components/file-browser/VideoWatchTab.svelte')}
+    keepMounted={false}
+    errorMessage={null}
+  >
+    {#snippet children(VideoWatchTabView)}
+      <!-- The whole middle (the whole column at lg) is the clip's stage: the watch view fits the
+           picture into it, with the status line right under the picture. -->
+      <div class={cn('flex min-h-0 flex-1 flex-col', !wide.current && 'px-4 py-3')}>
+        <VideoWatchTabView
+          streamUrl={video.localStream}
+          songId={song.id}
+          offsetMs={video.offsetMs}
+          generation={video.generation}
+          title={trackTitle}
+          artist={trackArtist}
+          fallbackDuration={song.durationSeconds ?? 0}
+          caption={videoLine ? videoCaption : undefined}
+          housing={monitor}
+          lyricsVisible={content === 'lyrics-video'}
+          lyricsAvailability={lyrics}
+          onToggleLyrics={pressLyrics}
+          lyricsOverlay={videoLyrics}
+          syncedLyrics={viewerDoc.synced}
+          secondarySynced={ai.secondarySynced}
+          onPlayRequest={handlePlayToggle}
+        />
+      </div>
+    {/snippet}
+    {#snippet fallback()}
+      {@render tabLoading('Loading video…', 'track-panel-video-loading')}
+    {/snippet}
+    {#snippet error(retry, info)}
+      {@render tabError('Couldn’t load video player.', retry, info, 'track-panel-video-error')}
+    {/snippet}
+  </LazyOverlay>
+  <LazyOverlay
+    active={content === 'queue'}
+    load={() => import('#lib/components/file-browser/now-playing/NowPlayingQueue.svelte')}
+    keepMounted={false}
+    errorMessage={null}
+  >
+    {#snippet children(NowPlayingQueueView)}
+      <NowPlayingQueueView wide={wide.current} />
+    {/snippet}
+    {#snippet fallback()}
+      {@render tabLoading('Loading queue…', 'track-panel-queue-loading')}
+    {/snippet}
+    {#snippet error(retry, info)}
+      {@render tabError('Couldn’t load queue.', retry, info, 'track-panel-queue-error')}
+    {/snippet}
+  </LazyOverlay>
   <div class={cn('flex min-h-0 flex-1 flex-col', content !== 'info' && 'hidden')}>
-    <NowPlayingInfo
-      {album}
-      {song}
-      {trackIndex}
+    <LazyOverlay
       active={content === 'info'}
-      {isOwner}
-      {trackTitle}
-      {trackArtist}
-      {artistHref}
-      {albumHref}
-      lyricsStatus={ai.lyricsStatus}
-      lyricsOrigin={lrclibDoc.origin}
-      geniusSongId={lrclibDoc.geniusSongId}
-      {formatLabel}
-      onNavigate={onClose}
-      {onResetEnrichment}
-      {timelineHref}
-    />
+      load={() => import('#lib/components/file-browser/now-playing/NowPlayingInfo.svelte')}
+      keepMounted={true}
+      errorMessage={null}
+    >
+      {#snippet children(NowPlayingInfoView)}
+        <NowPlayingInfoView
+          {album}
+          {song}
+          {trackIndex}
+          active={content === 'info'}
+          {isOwner}
+          {trackTitle}
+          {trackArtist}
+          {artistHref}
+          {albumHref}
+          lyricsStatus={ai.lyricsStatus}
+          lyricsOrigin={lrclibDoc.origin}
+          geniusSongId={lrclibDoc.geniusSongId}
+          {formatLabel}
+          onNavigate={onClose}
+          {onResetEnrichment}
+          {timelineHref}
+        />
+      {/snippet}
+      {#snippet fallback()}
+        {@render tabLoading('Loading song info…', 'track-panel-info-loading')}
+      {/snippet}
+      {#snippet error(retry, info)}
+        {@render tabError('Couldn’t load song info.', retry, info, 'track-panel-info-error')}
+      {/snippet}
+    </LazyOverlay>
   </div>
 {/snippet}
 
 {#snippet sourceLink()}
-  {#if playbackSource}
-    <div class="flex min-w-0 flex-1 justify-center">
-      <a
-        href={playbackSource.href}
-        onclick={onClose}
-        data-drag-ignore
-        class="text-subheadline focus-visible:ring-ring inline-flex min-h-11 min-w-0 items-center gap-1 rounded-lg px-3 font-semibold focus-visible:ring-2 focus-visible:outline-hidden pointer-fine:hover:underline"
-        aria-label={`Started from ${playbackSource.label}. Open source`}
-      >
-        <span class="truncate">{playbackSource.label}</span>
-        <ChevronRight class="text-muted-foreground size-3.5 shrink-0" />
-      </a>
-    </div>
-  {:else}
-    <div class="flex-1"></div>
-  {/if}
+  <NowPlayingSourceLink source={playbackSource} onNavigate={onClose} />
 {/snippet}
 
 <NowPlayingLayout
@@ -844,18 +973,27 @@
 />
 
 {#if !wide.current && ai.canCompare}
-  <LyricsCompareSheet
-    bind:open={compareOpen}
-    {ai}
-    songId={song.id}
-    {lrclibDoc}
-    {aiDoc}
-    {isCurrentlyLoaded}
-    {lrclibUrl}
-  />
+  <LazyOverlay
+    active={!wide.current && ai.canCompare && compareOpen}
+    load={() => import('#lib/components/file-browser/now-playing/LyricsCompareSheet.svelte')}
+    keepMounted={true}
+    onError={() => (compareOpen = false)}
+  >
+    {#snippet children(LyricsCompareSheetView)}
+      <LyricsCompareSheetView
+        bind:open={compareOpen}
+        {ai}
+        songId={song.id}
+        {lrclibDoc}
+        {aiDoc}
+        {isCurrentlyLoaded}
+        {lrclibUrl}
+      />
+    {/snippet}
+  </LazyOverlay>
 {/if}
 
-{#if ai.canEnhance}
+{#if online && ai.canEnhance}
   <ActionSheet
     bind:open={aiConfirmOpen}
     title={`${ai.enhanceLabel}?`}
@@ -864,7 +1002,7 @@
   />
 {/if}
 
-{#if isOwner}
+{#if online && isOwner}
   <ActionSheet
     bind:open={lyricsOfferOpen}
     title="No lyrics for this song"
@@ -872,5 +1010,18 @@
     actions={lyricsOfferActions}
   />
   <ActionSheet bind:open={videoOfferOpen} title={videoOfferTitle} actions={videoOfferActions} />
-  <ManageVideoSheet bind:open={manageVideoOpen} {video} title={`${trackTitle} — ${trackArtist}`} />
+  <LazyOverlay
+    active={online && isOwner && manageVideoOpen}
+    load={() => import('#lib/components/file-browser/now-playing/ManageVideoSheet.svelte')}
+    keepMounted={true}
+    onError={() => (manageVideoOpen = false)}
+  >
+    {#snippet children(ManageVideoSheetView)}
+      <ManageVideoSheetView
+        bind:open={manageVideoOpen}
+        {video}
+        title={`${trackTitle} — ${trackArtist}`}
+      />
+    {/snippet}
+  </LazyOverlay>
 {/if}

@@ -1,14 +1,18 @@
+import { offlineBuild } from './scripts/offline-build.ts';
 import adapter from '@sveltejs/adapter-node';
 import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 import { sveltekit } from '@sveltejs/kit/vite';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'vite';
+import { controlNames } from './scripts/usage/control-names.ts';
+import { releaseNotes } from './release-notes/build.mjs';
 
 export default defineConfig({
   plugins: [
+    releaseNotes(),
     tailwindcss(),
     sveltekit({
-      preprocess: vitePreprocess(),
+      preprocess: [controlNames(), vitePreprocess()],
       adapter: adapter(),
       // Poll _app/version.json so the app notices a new deploy and can do a full
       // page navigation instead of client-routing into deleted chunks.
@@ -38,7 +42,8 @@ export default defineConfig({
           'report-uri': ['/api/csp-report'],
           'report-to': ['csp-endpoint']
         }
-      }
+      },
+      ...(process.env.MH_OFFLINE_BUILD === '1' ? offlineBuild() : {})
     })
   ],
   optimizeDeps: { include: ['@lucide/svelte'] },

@@ -1,6 +1,4 @@
 <script lang="ts">
-  import { cn } from '#lib/utils.ts';
-
   type Props = {
     class?: string;
   };
@@ -12,7 +10,7 @@
      MH-1 hardware skin selectors (`button > svg`) apply identically to Play/Pause glyphs.
      Under prefers-reduced-motion, rotation stops and a static reduced-opacity ring remains. -->
 <svg
-  class={cn('animate-spin motion-reduce:animate-none motion-reduce:opacity-65', className)}
+  class={['animate-spin motion-reduce:animate-none motion-reduce:opacity-65', className]}
   viewBox="0 0 24 24"
   fill="none"
   aria-hidden="true"

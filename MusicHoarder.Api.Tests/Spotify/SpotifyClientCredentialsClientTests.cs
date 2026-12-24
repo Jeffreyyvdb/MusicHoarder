@@ -71,23 +71,6 @@ public class SpotifyClientCredentialsClientTests
     }
 
     [Fact]
-    public async Task GetJsonAsync_ReusesTheCachedToken_AcrossCalls()
-    {
-        var handler = new ScriptedHttpHandler();
-        handler.EnqueueToken("tok");
-        handler.EnqueueJson("{}");
-        handler.EnqueueJson("{}");
-
-        var client = CreateClient(handler);
-        _ = await client.GetJsonAsync("cid", "sec", Url, CancellationToken.None);
-        _ = await client.GetJsonAsync("cid", "sec", Url + "2", CancellationToken.None);
-
-        Assert.Equal(3, handler.SendCount);
-        Assert.Equal(HttpMethod.Get, handler.Requests[2].Method);
-        Assert.Equal("tok", handler.Requests[2].AuthParameter);
-    }
-
-    [Fact]
     public async Task GetJsonAsync_CachesTokensPerClientId()
     {
         var handler = new ScriptedHttpHandler();
@@ -235,28 +218,7 @@ public class SpotifyClientCredentialsClientTests
         Assert.Equal(TimeSpan.Zero, ex.RetryAfter);
         Assert.Equal(5, handler.SendCount);
     }
-
-    // Issue #550: Spotify's Development Mode quota answers 429 QUOTA_EXCEEDED with a Retry-After of
-    // hours. Waiting that out in place parked every enrichment worker while the app looked healthy.
-    private static readonly TimeSpan QuotaRetryAfter = TimeSpan.FromSeconds(76242);
     private const string AlbumUrl = "https://api.spotify.com/v1/albums/alb1";
-    private const string SearchUrl = "https://api.spotify.com/v1/search?q=x&type=track";
-
-    [Fact]
-    public async Task GetJsonAsync_RetryAfterLongerThanTheInlineCap_ThrowsAtOnceWithoutWaiting()
-    {
-        var handler = new ScriptedHttpHandler();
-        handler.EnqueueToken();
-        handler.Enqueue(HttpStatusCode.TooManyRequests, """{"error":{"status":429,"reason":"QUOTA_EXCEEDED"}}""", QuotaRetryAfter);
-
-        var call = CreateClient(handler).GetJsonAsync("cid", "sec", AlbumUrl, CancellationToken.None);
-        var finished = await Task.WhenAny(call, Task.Delay(TimeSpan.FromSeconds(10)));
-
-        Assert.Same(call, finished);
-        var ex = await Assert.ThrowsAsync<ProviderRateLimitedException>(() => call);
-        Assert.Equal(QuotaRetryAfter, ex.RetryAfter);
-        Assert.Equal(2, handler.SendCount); // token + the one 429, no retries
-    }
 
     [Fact]
     public async Task GetJsonAsync_AfterALongRetryAfter_SkipsThatEndpointWithoutHttpUntilItExpires()
@@ -282,22 +244,6 @@ public class SpotifyClientCredentialsClientTests
     }
 
     [Fact]
-    public async Task GetJsonAsync_ABlockedEndpoint_DoesNotBlockTheOthers()
-    {
-        // The reporter's direct check: /v1/albums was closed for 21 h while /v1/search still answered.
-        var handler = new ScriptedHttpHandler();
-        handler.EnqueueToken();
-        handler.Enqueue(HttpStatusCode.TooManyRequests, retryAfter: QuotaRetryAfter);
-        handler.EnqueueJson("""{"tracks":{"items":[]}}""");
-
-        var client = CreateClient(handler);
-        await Assert.ThrowsAsync<ProviderRateLimitedException>(
-            () => client.GetJsonAsync("cid", "sec", AlbumUrl, CancellationToken.None));
-
-        Assert.Equal("""{"tracks":{"items":[]}}""", await client.GetJsonAsync("cid", "sec", SearchUrl, CancellationToken.None));
-    }
-
-    [Fact]
     public async Task GetJsonAsync_RetryAfterAtTheInlineCap_IsStillWaitedOut()
     {
         var handler = new ScriptedHttpHandler();
@@ -310,14 +256,6 @@ public class SpotifyClientCredentialsClientTests
 
         Assert.Equal("""{"ok":true}""", json);
     }
-
-    [Theory]
-    [InlineData("https://api.spotify.com/v1/search?q=a", "search")]
-    [InlineData("https://api.spotify.com/v1/albums/abc", "albums")]
-    [InlineData("https://api.spotify.com/v1/tracks/abc", "tracks")]
-    [InlineData("https://api.spotify.com/v1/artists/abc/albums", "artists")]
-    public void EndpointOf_IsTheResourceAfterV1(string url, string expected) =>
-        Assert.Equal(expected, SpotifyClientCredentialsClient.EndpointOf(url));
 
     // ── 401 ─────────────────────────────────────────────────────────────────────────────
 

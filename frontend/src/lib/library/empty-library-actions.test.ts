@@ -37,25 +37,6 @@ function pathnameOf(href: string): string {
 }
 
 describe('emptyLibraryState', () => {
-  it('gives admins Scan library plus source folders, Add from link, and Spotify', () => {
-    const onScan = vi.fn();
-    const onAddFromLink = vi.fn();
-    const state = emptyLibraryState(ADMIN, 'overview', { onScan, onAddFromLink });
-
-    expect(state.title).toBe('Your library is empty');
-    expect(state.action.label).toBe('Scan library');
-    expect(state.action.variant).toBe('default');
-    expect(state.action.onclick).toBe(onScan);
-    expect(state.secondaryActions.map((a) => a.label)).toEqual([
-      'Check source folders',
-      'Add from link',
-      'Connect Spotify'
-    ]);
-    expect(state.secondaryActions[0].href).toBe('/settings?tab=sources');
-    expect(state.secondaryActions[1].onclick).toBe(onAddFromLink);
-    expect(state.secondaryActions[2].href).toBe('/spotify');
-  });
-
   it('disables Scan library while scanning is in flight', () => {
     const state = emptyLibraryState(ADMIN, 'overview', {
       onScan: vi.fn(),
@@ -65,28 +46,35 @@ describe('emptyLibraryState', () => {
     expect(state.action.disabled).toBe(true);
   });
 
-  it('gives requester members Browse Discover and Add from link with zero admin routes', () => {
-    const onAddFromLink = vi.fn();
-    const state = emptyLibraryState(REQUESTER, 'overview', {
-      onScan: vi.fn(),
-      onAddFromLink
-    });
+  it('starts a member who can request music with search, then a list, then Discover', () => {
+    const onFindMusic = vi.fn();
+    const onImportList = vi.fn();
+    for (const surface of SURFACES) {
+      const state = emptyLibraryState(REQUESTER, surface, {
+        onScan: vi.fn(),
+        onFindMusic,
+        onImportList,
+        onAddFromLink: vi.fn()
+      });
 
-    expect(state.action.label).toBe('Browse Discover');
-    expect(state.action.href).toBe('/discover');
-    expect(state.secondaryActions.map((a) => a.label)).toEqual(['Add from link']);
-    expect(state.secondaryActions[0].onclick).toBe(onAddFromLink);
+      expect(state.action.onclick).toBe(onFindMusic);
+      expect(state.secondaryActions.map((a) => a.label)).toEqual([
+        'Import a list',
+        'Browse Discover'
+      ]);
+      expect(state.secondaryActions[0].onclick).toBe(onImportList);
+      expect(state.hint).not.toMatch(/connect spotify/i);
+    }
   });
 
-  it('gives standard members Open Chats with no secondary admin links', () => {
+  it('tells a member who cannot request music who to ask, and offers no way to add it', () => {
     const state = emptyLibraryState(MEMBER, 'overview', {
-      onScan: vi.fn(),
+      onFindMusic: vi.fn(),
+      onImportList: vi.fn(),
       onAddFromLink: vi.fn()
     });
-
-    expect(state.action.label).toBe('Open Chats');
-    expect(state.action.href).toBe('/chats');
-    expect(state.secondaryActions).toEqual([]);
+    expect(state.hint).toContain('Ask the person who invited you');
+    expect([state.action, ...state.secondaryActions].every((a) => !a.onclick)).toBe(true);
   });
 
   it('hides all mutating actions for the read-only demo user', () => {

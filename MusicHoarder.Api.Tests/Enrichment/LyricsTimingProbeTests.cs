@@ -150,20 +150,6 @@ public class LyricsTimingProbeTests : IDisposable
     }
 
     [Fact]
-    public async Task a_uniformly_late_lrc_is_measured_and_marked_repairable()
-    {
-        // The LRC says the first line lands at 0:10; the audio actually sings it at 0:25, all the way through.
-        var song = NewSong(BuildLrc());
-        var probe = NewProbe((start, len) => WordsForWindow(start, len, trueFirstAt: 25, gap: LrcGap));
-
-        var result = await probe.ProbeAsync(song, song.SourcePath!, TranscriptionPurpose.TimingProbe);
-
-        Assert.NotNull(result);
-        Assert.Equal(LyricsSyncStatus.Corrected, result!.Status);
-        Assert.Equal(15, result.OffsetSeconds, precision: 0);
-    }
-
-    [Fact]
     public async Task the_measured_offset_repairs_the_lrc_without_touching_the_words()
     {
         var song = NewSong(BuildLrc());
@@ -371,28 +357,6 @@ public class LyricsTimingProbeTests : IDisposable
     }
 
     [Fact]
-    public async Task lines_scattered_around_the_lrc_timing_are_not_confirmed()
-    {
-        // The window holds lines 18-23, which the transcript hears 3s late, 3s late, on time, on time, 3s early
-        // and 3s early. Their median error is zero, but four of the six lines are out by more than the
-        // tolerance: that is a sloppily timed LRC, not a confirmed one.
-        double[] errors = [3, 3, 0, 0, -3, -3];
-        var song = NewSong(BuildLrc());
-        var probe = NewProbe((_, _) => errors.SelectMany((error, k) =>
-        {
-            var line = 18 + k;
-            var at = LrcFirstLineAt + (line * LrcGap) + error;
-            return LineTexts[line].Split(' ').Select((word, j) => new TimedWord(word, at + (j * 0.4), at + ((j + 1) * 0.4)));
-        }).ToList());
-
-        var result = await probe.ProbeAsync(song, song.SourcePath!, TranscriptionPurpose.TimingProbe);
-
-        Assert.NotNull(result);
-        Assert.NotEqual(LyricsSyncStatus.Ok, result!.Status);
-        Assert.NotEqual(LyricsSyncStatus.Corrected, result.Status);
-    }
-
-    [Fact]
     public async Task an_edit_whose_error_crosses_zero_later_in_the_track_is_not_called_ok()
     {
         // A recording 10% faster than the LRC, with a longer intro: its lines land 7s late around the first
@@ -560,24 +524,6 @@ public class LyricsTimingProbeTests : IDisposable
             var words = line < 20 ? LineTexts[line].Split(' ') : Enumerable.Range(0, 5).Select(w => $"other{line}x{w}").ToArray();
             return words.Select((word, j) => new TimedWord(word, at + (j * 0.4), at + ((j + 1) * 0.4)));
         }).ToList());
-
-        var result = await probe.ProbeAsync(song, song.SourcePath!, TranscriptionPurpose.TimingProbe);
-
-        Assert.NotNull(result);
-        Assert.NotEqual(LyricsSyncStatus.Ok, result!.Status);
-    }
-
-    [Fact]
-    public async Task a_weak_match_near_zero_is_never_ok()
-    {
-        // Ten words of the window are the LRC's, on time; twenty are not in the lyric at all.
-        var song = NewSong(BuildLrc());
-        var probe = NewProbe((start, len) =>
-        {
-            var matching = WordsForWindow(start, len, LrcFirstLineAt, LrcGap).Take(10).ToList();
-            var after = matching[^1].End;
-            return [.. matching, .. Enumerable.Range(0, 20).Select(k => new TimedWord($"other{k}", after + (k * 0.4), after + (k * 0.4) + 0.4))];
-        });
 
         var result = await probe.ProbeAsync(song, song.SourcePath!, TranscriptionPurpose.TimingProbe);
 

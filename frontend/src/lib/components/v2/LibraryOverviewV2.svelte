@@ -1,7 +1,17 @@
 <script lang="ts">
-  import { AudioLines, ChevronRight, Disc3, FolderOpen, Heart, ListVideo } from '@lucide/svelte';
+  import {
+    AudioLines,
+    ChevronRight,
+    Compass,
+    Disc3,
+    FolderOpen,
+    Heart,
+    History,
+    ListVideo,
+    Loader2,
+    Settings
+  } from '@lucide/svelte';
   import { page } from '$app/state';
-  import { toast } from 'svelte-sonner';
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
@@ -9,27 +19,34 @@
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import LibraryAlbumsGridV2 from '#lib/components/v2/LibraryAlbumsGridV2.svelte';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
+  import OfflineSongsCard from './OfflineSongsCard.svelte';
+  import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
   import PlaylistCover from '#lib/components/v2/PlaylistCover.svelte';
   import TrackRowMenu from '#lib/components/v2/TrackRowMenu.svelte';
   import { activateTrack } from '#lib/components/v2/activate-track.ts';
   import TrackRowText from '#lib/components/v2/TrackRowText.svelte';
   import { longpress, type LongPressPoint } from '#lib/actions/long-press.ts';
   import { verticalWheel } from '#lib/actions/vertical-wheel.ts';
+  import { topAlbumsByRecency, topKSeededOrder } from '#lib/api/album-order.ts';
   import {
     isLocalFile,
     rowCoverFallbackForSong,
     rowCoverUrlForSong,
-    toPlayerSong,
-    topAlbumsByRecency,
-    topKSeededOrder,
-    triggerEnrichmentScan,
     type ApiSong,
     type GroupSummary
-  } from '#lib/api-client.ts';
-  import { canRequestMusic, isAdmin } from '#lib/auth/capabilities.ts';
+  } from '#lib/api/songs.ts';
+  import { toPlayerSong } from '#lib/media-urls.ts';
+  import { isAdmin } from '#lib/auth/capabilities.ts';
   import { formatCount } from '#lib/formatters.ts';
-  import { emptyLibraryState } from '#lib/library/empty-library-actions.ts';
   import { albumHref } from '#lib/library/last-played.ts';
+  import { createEmptyLibraryController } from '#lib/library/library-route.svelte.ts';
+  import {
+    overviewFilterEmptyState,
+    overviewFilterHref,
+    parseHomeFilter,
+    resolveOverviewFilterBodyState,
+    type HomeFilter
+  } from '#lib/library/overview-filters.ts';
   import { overviewDailySeed } from '#lib/library/overview-seed.ts';
   import {
     applyDiscoverAlbumsOverlay,
@@ -44,31 +61,27 @@
     buildSongToAlbumKeys
   } from '#lib/library/overview-shelves.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
+  import { replaceUrl } from '#lib/navigation/replace-url.ts';
   import { playlistSubtitle } from '#lib/playlists.ts';
-  import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { pipelineOverlay } from '#lib/stores/pipeline-overlay.svelte.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import { shuffleScopes } from '#lib/shuffle-prefs.ts';
   import { playlistsStore } from '#lib/stores/playlists.svelte.ts';
   import { libraryFeedStore } from '#lib/stores/library-feed.svelte.ts';
+  import { offlineStore } from '#lib/stores/offline.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { titleOf } from '#lib/track-list-view.svelte.ts';
   import { cn } from '#lib/utils.ts';
+  import { offersMusicSources } from '#lib/native/ios-limits.ts';
 
   // Home (`/overview`): Spotify-style quick-resume grid and filterable shelves styled with
   // MusicHoarder's OLED dark / iOS 26 visual tokens.
-
-  type HomeFilter = 'all' | 'recents' | 'playlists' | 'discover' | 'local';
 
   const isMobile = new IsMobile();
   const compact = $derived(isMobile.current);
   const user = $derived(page.data.user);
   const admin = $derived(isAdmin(user));
-  const canAddFromLink = $derived(canRequestMusic(user));
-
-  let activeFilter = $state<HomeFilter>('all');
-  let scanning = $state(false);
 
   const homeFilters = $derived<readonly { id: HomeFilter; label: string }[]>([
     { id: 'all', label: 'All' },
@@ -78,38 +91,53 @@
     ...(admin ? [{ id: 'local' as const, label: 'Local' }] : [])
   ]);
 
+  // The filter lives in ?filter= so Back from any card restores the same pill without extra
+  // history entries.
   const effectiveFilter = $derived<HomeFilter>(
-    activeFilter === 'local' && !admin ? 'all' : activeFilter
+    parseHomeFilter(page.url.searchParams.get('filter'), admin)
   );
 
-  async function handleScan() {
-    if (scanning) return;
-    scanning = true;
-    try {
-      const res = await triggerEnrichmentScan();
-      if (res.ok) {
-        pipelineOverlay.setOpen(true);
-      } else {
-        toast.error(res.message);
-      }
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to start library scan');
-    } finally {
-      scanning = false;
-    }
+  function setFilter(next: HomeFilter) {
+    void replaceUrl(overviewFilterHref(page.url, next, admin));
   }
 
-  const emptyCopy = $derived(
-    emptyLibraryState(user, 'overview', {
-      onScan: () => void handleScan(),
-      scanning,
-      onAddFromLink: canAddFromLink ? () => addLinkDialog.open() : undefined
+  const emptyController = createEmptyLibraryController('overview');
+  const emptyCopy = $derived(emptyController.copy);
+  const emptySecondaryActions = $derived(
+    admin
+      ? [
+          ...emptyCopy.secondaryActions,
+          {
+            label: 'Configure sources',
+            icon: Settings,
+            href: '/settings?tab=sources'
+          }
+        ]
+      : emptyCopy.secondaryActions
+  );
+
+  const recentsEmptyCopy = $derived(
+    overviewFilterEmptyState('recents', user, {
+      ...emptyController.handlers,
+      onShowAll: () => setFilter('all')
+    })
+  );
+
+  const discoverEmptyCopy = $derived(
+    overviewFilterEmptyState('discover', user, {
+      ...emptyController.handlers,
+      onShowAll: () => setFilter('all')
     })
   );
 
   // ── data (shared songs & playlists stores) ──────────────────────────────────
   const songCount = $derived(songsStore.songs.length);
   const isLoading = $derived(songsStore.isLoading);
+  const offlineCount = $derived(
+    downloadsStore.available
+      ? downloadsStore.readySongIds.filter((id) => songsStore.songsById.has(id)).length
+      : 0
+  );
   const isInitialLoading = $derived(!songsStore.error && isLoading && songCount === 0);
 
   $effect(() => {
@@ -228,7 +256,13 @@
   // Playlists and scanned files awaiting review exist without any built song, so the empty state is
   // only for a library with none of the three; each shelf below hides itself when it has nothing.
   const libraryIsEmpty = $derived(
-    builtSongs.length === 0 && playlists.length === 0 && !(admin && libraryFeed.localTrackCount > 0)
+    builtSongs.length === 0 &&
+      playlists.length === 0 &&
+      !(admin && libraryFeed.localTrackCount > 0) &&
+      !(
+        (effectiveFilter === 'playlists' || effectiveFilter === 'recents') &&
+        (!playlistsStore.hasLoaded || Boolean(playlistsStore.error))
+      )
   );
   const showQuickResume = $derived(
     effectiveFilter === 'all' && builtSongs.length > 0 && quickResumeTiles.length > 0
@@ -243,6 +277,41 @@
       (effectiveFilter === 'local' ||
         (effectiveFilter === 'all' && builtSongs.length === 0 && libraryFeed.localTrackCount > 0))
   );
+
+  const hasVisibleRecentsShelves = $derived(
+    (recentsReady && (recentsShelf.length > 0 || builtSongs.length > 0)) ||
+      recentAlbums.length > 0 ||
+      favoriteTracks.length > 0
+  );
+  const hasVisibleDiscoverShelves = $derived(
+    newToYouAlbums.length > 0 ||
+      discoverAlbums.length > 0 ||
+      randomArtists.length > 0 ||
+      randomAlbums.length > 0
+  );
+  const filterBodyState = $derived(
+    resolveOverviewFilterBodyState({
+      effectiveFilter,
+      hasVisibleRecentsShelves,
+      hasVisibleDiscoverShelves,
+      playlistsCount: playlists.length + Number(offlineCount > 0),
+      playlistsLoading: playlistsStore.isLoading,
+      playlistsHasLoaded: playlistsStore.hasLoaded,
+      playlistsError: playlistsStore.error
+    })
+  );
+
+  $effect(() => {
+    if (!libraryIsEmpty && filterBodyState === 'loading') {
+      liveAnnouncer.announce(
+        effectiveFilter === 'playlists' ? 'Loading playlists…' : 'Loading recents…',
+        {
+          politeness: 'polite',
+          channel: 'library-overview-filter-loading'
+        }
+      );
+    }
+  });
 
   // ── playback ────────────────────────────────────────────────────────────────
   function fallbackArtist(s: ApiSong): string {
@@ -314,7 +383,7 @@
     <button
       type="button"
       aria-pressed={active}
-      onclick={() => (activeFilter = pill.id)}
+      onclick={() => setFilter(pill.id)}
       class={cn(
         'text-nav-sm focus-visible:ring-ring relative flex h-8 shrink-0 items-center rounded-full px-3.5 font-medium whitespace-nowrap transition-colors duration-150 focus-visible:ring-2 focus-visible:outline-hidden active:scale-[0.97]',
         'after:absolute after:inset-x-0 after:-inset-y-1.5',
@@ -379,7 +448,7 @@
           title={emptyCopy.title}
           hint={emptyCopy.hint}
           action={emptyCopy.action}
-          secondaryActions={emptyCopy.secondaryActions}
+          secondaryActions={emptySecondaryActions}
           class="py-12 md:py-24"
         />
       {:else}
@@ -574,7 +643,7 @@
         {/if}
 
         <!-- Your playlists -->
-        {#if showPlaylists && playlists.length > 0}
+        {#if showPlaylists && (playlists.length > 0 || offlineCount > 0)}
           <section aria-labelledby="overview-playlists">
             {@render sectionHeader('Your playlists', '/playlists', 'overview-playlists')}
             <ScrollArea
@@ -583,6 +652,9 @@
               class="[&>[data-slot=scroll-area-viewport]]:snap-x [&>[data-slot=scroll-area-viewport]]:scroll-px-4 md:[&>[data-slot=scroll-area-viewport]]:scroll-px-7"
             >
               <div class="flex gap-3.5 px-4 pt-2 pb-3 md:gap-4 md:px-7">
+                {#if offlineCount > 0}
+                  <OfflineSongsCard count={offlineCount} shelf />
+                {/if}
                 {#each playlists.slice(0, SHELF_SIZE) as playlist (playlist.id)}
                   <a
                     href="/playlists/{playlist.id}"
@@ -607,13 +679,33 @@
               </div>
             </ScrollArea>
           </section>
-        {:else if effectiveFilter === 'playlists' && playlistsStore.hasLoaded}
+        {:else if effectiveFilter === 'playlists' && filterBodyState === 'loading'}
+          <p
+            role="status"
+            class="text-subheadline text-muted-foreground flex items-center justify-center gap-2 py-16 md:text-sm"
+          >
+            <Loader2 class="size-4 animate-spin" aria-hidden="true" /> Loading playlists…
+          </p>
+        {:else if effectiveFilter === 'playlists' && filterBodyState === 'error'}
+          <LoadErrorState
+            variant="empty"
+            title="Couldn't load playlists"
+            detail={playlistsStore.error}
+            retrying={playlistsStore.isLoading}
+            announceChannel="library-overview-playlists-error"
+            onRetry={() => void playlistsStore.load()}
+          />
+        {:else if effectiveFilter === 'playlists' && filterBodyState === 'empty'}
           <EmptyState
             icon={ListVideo}
+            iconClass="size-12 text-muted-foreground-dim"
             title="No playlists yet"
-            hint="Create a playlist from Your Library or sync one from Spotify, Deezer, or YouTube."
+            hint={offersMusicSources()
+              ? 'Create a playlist from Your Library or sync one from Spotify, Deezer, or YouTube.'
+              : 'Create a playlist from Your Library.'}
             action={{ label: 'Open Playlists', href: '/playlists' }}
-            class="py-10"
+            secondaryActions={[{ label: 'Show all', onclick: () => setFilter('all') }]}
+            class="py-12 md:py-24"
           />
         {/if}
 
@@ -704,6 +796,7 @@
               )}
             >
               {#each favoriteTracks as song, i (song.id)}
+                {@const unavailable = !offlineStore.canPlay(song.id)}
                 {@const isLoaded = playerStore.currentSong?.id === song.id}
                 <div
                   use:longpress={{ onlongpress: (p) => menus[song.id]?.openAt(p) }}
@@ -715,6 +808,7 @@
                   aria-label={titleOf(song)}
                   class={cn(
                     'group has-[[data-row-main]:active]:bg-accent md:hover:bg-accent relative flex min-h-14 snap-start items-center transition-colors duration-100 md:rounded-lg',
+                    unavailable && 'cursor-default opacity-50 grayscale',
                     i % FAVOURITE_ROWS !== FAVOURITE_ROWS - 1 &&
                       i < favoriteTracks.length - 1 &&
                       "after:bg-separator after:absolute after:right-0 after:bottom-0 after:left-[60px] after:h-(--hairline) after:content-['']"
@@ -723,6 +817,8 @@
                   <button
                     type="button"
                     data-row-main=""
+                    disabled={unavailable}
+                    title={unavailable ? 'Not downloaded' : undefined}
                     onclick={() => tapFavorite(song)}
                     aria-current={isLoaded ? 'true' : undefined}
                     class="focus-visible:ring-ring flex min-h-14 min-w-0 flex-1 items-center gap-3 text-left focus-visible:ring-2 focus-visible:outline-hidden md:pl-1"
@@ -767,6 +863,45 @@
             )}
             <LibraryAlbumsGridV2 albums={randomAlbums} hrefFor={albumHref} layout="shelf" menu />
           </section>
+        {/if}
+
+        <!-- Per-filter fallbacks for Recents & Discover when no shelves are visible -->
+        {#if effectiveFilter === 'recents' && filterBodyState === 'loading'}
+          <p
+            role="status"
+            class="text-subheadline text-muted-foreground flex items-center justify-center gap-2 py-16 md:text-sm"
+          >
+            <Loader2 class="size-4 animate-spin" aria-hidden="true" /> Loading recents…
+          </p>
+        {:else if effectiveFilter === 'recents' && filterBodyState === 'error'}
+          <LoadErrorState
+            variant="empty"
+            title="Couldn't load recents"
+            detail={playlistsStore.error}
+            retrying={playlistsStore.isLoading}
+            announceChannel="library-overview-recents-error"
+            onRetry={() => void playlistsStore.load()}
+          />
+        {:else if effectiveFilter === 'recents' && filterBodyState === 'empty'}
+          <EmptyState
+            icon={History}
+            iconClass="size-12 text-muted-foreground-dim"
+            title={recentsEmptyCopy.title}
+            hint={recentsEmptyCopy.hint}
+            action={recentsEmptyCopy.action}
+            secondaryActions={recentsEmptyCopy.secondaryActions}
+            class="py-12 md:py-24"
+          />
+        {:else if effectiveFilter === 'discover' && filterBodyState === 'empty'}
+          <EmptyState
+            icon={Compass}
+            iconClass="size-12 text-muted-foreground-dim"
+            title={discoverEmptyCopy.title}
+            hint={discoverEmptyCopy.hint}
+            action={discoverEmptyCopy.action}
+            secondaryActions={discoverEmptyCopy.secondaryActions}
+            class="py-12 md:py-24"
+          />
         {/if}
       {/if}
     </div>

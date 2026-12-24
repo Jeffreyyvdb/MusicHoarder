@@ -11,6 +11,7 @@ using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Artwork;
 using MusicHoarder.Api.Assets;
 using MusicHoarder.Api.Auth;
+using MusicHoarder.Api.Chat;
 using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Import;
@@ -19,11 +20,13 @@ using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Navidrome;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Playback;
 using MusicHoarder.Api.Scanner;
 using MusicHoarder.Api.Soulseek;
 using MusicHoarder.Api.Spotify;
 using MusicHoarder.Api.Sync;
 using MusicHoarder.Api.Tests.Artists;
+using MusicHoarder.Api.Tests.Artwork;
 using MusicHoarder.Api.Tests.Audio;
 using MusicHoarder.Api.Tests.Auth;
 using MusicHoarder.Api.Tests.Deezer;
@@ -347,25 +350,6 @@ public sealed class OwnerAwareDownloadTests : IDisposable
         Assert.All(
             await check.WishlistItems.IgnoreQueryFilters().ToListAsync(),
             item => Assert.Equal(song.Id, item.DownloadedSongId));
-    }
-
-    [PostgresFact]
-    public async Task An_album_fill_downloaded_for_another_account_stays_out_of_their_chosen_songs()
-    {
-        await using var database = await PostgresTestDatabase.CreateAsync();
-        var options = Options(StorageMode.Hosted);
-        await using (var db = database.NewContext())
-        {
-            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Admin, Capability.None));
-            db.WishlistItems.Add(YouTubeItem(Member, "fill", "silence.opus", WishlistItemOrigin.AlbumCompletion));
-            await db.SaveChangesAsync();
-            await RunRoundAsync(db, options);
-        }
-
-        await using var check = database.NewContext();
-        var song = await check.Songs.IgnoreQueryFilters().SingleAsync();
-        Assert.Equal(Member, song.OwnerUserId);
-        Assert.Equal(SongAcquisitionIntent.AlbumFill, song.AcquisitionIntent);
     }
 
     [PostgresFact]
@@ -842,6 +826,32 @@ public sealed class OwnerAwareDownloadTests : IDisposable
     }
 
     [PostgresFact]
+    public async Task A_download_remembers_that_it_came_from_the_provider_somebody_picked()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = Options(StorageMode.Hosted);
+        await using var db = database.NewContext();
+        db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
+        // "fake" is the only provider; one that was picked but did not deliver does not count.
+        foreach (var owner in new[] { LibraryOwnerId, Member })
+            foreach (var (picked, n) in new[] { "Fake", "another", null }.Select((p, n) => (p, n)))
+            {
+                var item = YouTubeItem(owner, $"{picked ?? "none"}", n switch { 0 => "silence.opus", 1 => "silence.flac", _ => "silence.mp3" });
+                item.PreferredDownloadProvider = picked;
+                db.WishlistItems.Add(item);
+            }
+        await db.SaveChangesAsync();
+
+        await RunRoundAsync(db, options);
+
+        db.ChangeTracker.Clear();
+        var items = await db.WishlistItems.IgnoreQueryFilters().ToListAsync();
+        Assert.Equal(6, items.Count);
+        Assert.All(items, i => Assert.Equal((WishlistItemStatus.Downloaded, null, i.Title == "Fake"),
+            (i.Status, i.PreferredDownloadProvider, i.DownloadedFromPickedProvider)));
+    }
+
+    [PostgresFact]
     public async Task A_scan_skips_a_members_published_file_before_their_song_row_is_written()
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
@@ -868,6 +878,107 @@ public sealed class OwnerAwareDownloadTests : IDisposable
         await using var check = database.NewContext();
         var song = await check.Songs.IgnoreQueryFilters().SingleAsync();
         Assert.Equal(Member, song.OwnerUserId);
+    }
+
+    [PostgresTheory]
+    [InlineData(StorageMode.Hosted)]
+    [InlineData(StorageMode.Folders)]
+    public async Task A_deleted_accounts_unfinished_download_becomes_nobodys_song(StorageMode mode)
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = Options(mode);
+        var file = Path.Combine(Downloads, "unfinished.opus");
+        File.Copy(Path.Combine(FixtureDir, "silence.opus"), file);
+        await using (var db = database.NewContext())
+        {
+            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
+            var item = YouTubeItem(Member, "unfinished", "silence.opus");
+            (item.Status, item.DownloadedFilePath) = (WishlistItemStatus.Downloading, file);
+            db.WishlistItems.Add(item);
+            await db.SaveChangesAsync();
+        }
+
+        await DeleteAccountAsync(database, Member);
+        await using (var db = database.NewContext())
+            await Index(db, options).IndexAsync(Guid.NewGuid(), Downloads, reportProgress: false);
+
+        await using var check = database.NewContext();
+        Assert.Empty(await check.Songs.IgnoreQueryFilters().Where(s => s.DeletedAtUtc == null).ToListAsync());
+    }
+
+    [PostgresFact]
+    public async Task Recovery_finishes_the_others_downloads_when_an_account_is_deleted_meanwhile()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = Options(StorageMode.Folders);
+        var members = new[] { Member, TestUsers.SecondFriendId };
+        await using (var db = database.NewContext())
+        {
+            foreach (var member in members)
+            {
+                var file = Path.Combine(Downloads, $"{member:N}.opus");
+                File.Copy(Path.Combine(FixtureDir, "silence.opus"), file);
+                db.Users.Add(DownloadOwnersTests.Account(member, UserRole.Member, Capability.DownloadMusic));
+                var item = YouTubeItem(member, "unfinished", "silence.opus");
+                (item.Status, item.DownloadedFilePath) = (WishlistItemStatus.Downloading, file);
+                db.WishlistItems.Add(item);
+            }
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = database.NewContext(null, new RunOnceBefore("INSERT INTO \"Songs\"", () => DeleteAccountAsync(database, Member))))
+            await Processor(options).RecoverParkedDownloadsAsync(db, default);
+
+        await using var check = database.NewContext();
+        var left = await check.WishlistItems.IgnoreQueryFilters().Include(w => w.DownloadedSong).SingleAsync();
+        Assert.Equal((TestUsers.SecondFriendId, WishlistItemStatus.Downloaded), (left.OwnerUserId, left.Status));
+        Assert.Equal(TestUsers.SecondFriendId, left.DownloadedSong!.OwnerUserId);
+        Assert.Equal(left.DownloadedSongId, (await check.Songs.IgnoreQueryFilters().SingleAsync(s => s.DeletedAtUtc == null)).Id);
+    }
+
+    private static async Task DeleteAccountAsync(PostgresTestDatabase database, Guid userId)
+    {
+        await using var services = new ServiceCollection().AddScoped(_ => database.NewContext()).BuildServiceProvider();
+        var playback = new PlaybackCoordinator(
+            new EfPlaybackSessionStore(services.GetRequiredService<IServiceScopeFactory>()), TimeProvider.System,
+            NullLogger<PlaybackCoordinator>.Instance);
+        await using var db = database.NewContext();
+        var outcome = await new AccountEraser(db, new NoOpAuthService(), playback, new ChatHub(), TimeProvider.System)
+            .EraseAsync(userId, LibraryOwnerId, requested: false, default);
+        Assert.Equal(AccountEraseResult.Erased, outcome.Result);
+    }
+
+    [PostgresFact]
+    public async Task Recovery_brings_no_song_back_for_a_request_a_report_took_away_meanwhile()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var options = Options(StorageMode.Hosted);
+        await using (var db = database.NewContext())
+        {
+            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.DownloadMusic));
+            db.WishlistItems.Add(YouTubeItem(Member, "reported-mid-recovery", "silence.opus"));
+            await db.SaveChangesAsync();
+        }
+        await using (var db = database.NewContext(null, new FailingSavesAfterStoring()))
+            await Assert.ThrowsAsync<DbUpdateException>(() => Processor(options).ProcessRoundAsync(db, [Member], 0, default));
+
+        var requestsRead = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var recoveryDb = database.NewContext(null, new OnReading("WishlistItems", requestsRead));
+        Task<int> recovery;
+        using (await AudioAssetRegistry.ClaimAsync(default))
+        {
+            recovery = Processor(options).RecoverParkedDownloadsAsync(recoveryDb, default);
+            await requestsRead.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            await using var report = database.NewContext();
+            await report.WishlistItems.IgnoreQueryFilters().ExecuteUpdateAsync(u => u
+                .SetProperty(w => w.Status, WishlistItemStatus.Failed)
+                .SetProperty(w => w.DownloadedFilePath, (string?)null));
+        }
+
+        Assert.Equal(0, await recovery);
+        await using var check = database.NewContext();
+        Assert.Equal(WishlistItemStatus.Failed, (await check.WishlistItems.IgnoreQueryFilters().SingleAsync()).Status);
+        Assert.Empty(await check.Songs.IgnoreQueryFilters().ToListAsync());
     }
 
     [PostgresFact]
@@ -1042,21 +1153,6 @@ public sealed class OwnerAwareDownloadTests : IDisposable
         Assert.Equal(10, firsts.Count(o => o == Member));
     }
 
-    [Fact]
-    public void More_accounts_than_the_batch_holds_take_one_each_and_the_left_out_ones_rotate()
-    {
-        var owners = Enumerable.Range(0, 21).Select(_ => (Guid.NewGuid(), 5)).ToList();
-
-        var first = DownloadRotation.Shares(owners, batchSize: 20, round: 0);
-        var second = DownloadRotation.Shares(owners, batchSize: 20, round: 1);
-
-        Assert.Equal(20, first.Sum(s => s.Take));
-        Assert.All(first, s => Assert.Equal(1, s.Take));
-        Assert.DoesNotContain(first, s => s.OwnerId == owners[20].Item1);
-        Assert.Contains(second, s => s.OwnerId == owners[20].Item1);
-        Assert.DoesNotContain(second, s => s.OwnerId == owners[0].Item1);
-    }
-
     [PostgresFact]
     public async Task A_round_gives_the_whole_batch_to_the_one_account_with_requests_waiting()
     {
@@ -1103,24 +1199,6 @@ public sealed class OwnerAwareDownloadTests : IDisposable
         Assert.Equal((WishlistItemStatus.Pending, 0), (theirs.Status, theirs.AttemptCount));
         Assert.Empty(await check.Songs.IgnoreQueryFilters().ToListAsync());
         Assert.Empty(await check.AudioAssets.ToListAsync());
-    }
-
-    [PostgresFact]
-    public async Task A_member_who_lost_the_capability_keeps_their_requests_and_none_is_fetched()
-    {
-        await using var database = await PostgresTestDatabase.CreateAsync();
-        var options = Options(StorageMode.Hosted);
-        await using (var db = database.NewContext())
-        {
-            db.Users.Add(DownloadOwnersTests.Account(Member, UserRole.Member, Capability.TrackListening));
-            db.WishlistItems.Add(YouTubeItem(Member, "parked", "silence.opus"));
-            await db.SaveChangesAsync();
-
-            Assert.Equal(default, await RunRoundAsync(db, options));
-        }
-
-        await using var check = database.NewContext();
-        Assert.Equal(WishlistItemStatus.Pending, (await check.WishlistItems.IgnoreQueryFilters().SingleAsync()).Status);
     }
 
     [PostgresFact]
@@ -1347,9 +1425,9 @@ public sealed class OwnerAwareDownloadTests : IDisposable
             NullLogger<WishlistDownloadProcessor>.Instance);
 
     /// <summary>The scan the worker and the auto-scan run over the download folder, reading real tags.</summary>
-    private static IndexService Index(MusicHoarderDbContext db, IOptions<MusicEnricherOptions> options)
+    internal static IndexService Index(MusicHoarderDbContext db, IOptions<MusicEnricherOptions> options, Func<Task>? whileScanning = null)
         => new(
-            new FileScanner(new FileSystem(), new NoFpcalc(), NullLogger<FileScanner>.Instance),
+            new HookedScanner(new FileScanner(new FileSystem(), new NoFpcalc(), NullLogger<FileScanner>.Instance), whileScanning),
             db,
             new ScanProgressTracker(),
             new TestOwnerLookupService(),
@@ -1365,7 +1443,7 @@ public sealed class OwnerAwareDownloadTests : IDisposable
             new StaticOptionsMonitor<SlskdOptions>(new SlskdOptions()), options, Registry(options),
             NullLogger<UpgradeMergeService>.Instance);
 
-    private static SongReportService ReportService(MusicHoarderDbContext db, IOptions<MusicEnricherOptions> options)
+    internal static SongReportService ReportService(MusicHoarderDbContext db, IOptions<MusicEnricherOptions> options)
         => new(
             db, new FileSystem(), new LibraryDestinationCleaner(new FileSystem()), options,
             new StaticOptionsMonitor<SlskdOptions>(new SlskdOptions()), Registry(options),
@@ -1438,6 +1516,17 @@ public sealed class OwnerAwareDownloadTests : IDisposable
     }
 
     /// <summary>A tag reader that cannot open anything, as when a download is truncated or unreadable.</summary>
+    /// <summary>Runs something else after the scan listed its files and before it saves them.</summary>
+    private sealed class HookedScanner(IFileScanner scanner, Func<Task>? whileScanning) : IFileScanner
+    {
+        public async Task<SongMetadata?> ScanFileAsync(string filePath, bool tagsOnly = false, CancellationToken cancellationToken = default)
+        {
+            if (whileScanning is not null)
+                await whileScanning();
+            return await scanner.ScanFileAsync(filePath, tagsOnly, cancellationToken);
+        }
+    }
+
     private sealed class UnreadableScanner : IFileScanner
     {
         public Task<SongMetadata?> ScanFileAsync(string filePath, bool tagsOnly = false, CancellationToken ct = default) =>

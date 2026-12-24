@@ -2,9 +2,11 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Enrichment;
+using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Tests.Enrichment;
 
@@ -29,6 +31,45 @@ public class TranscribeLyricsEndpointTests : IDisposable
         new(new DbContextOptionsBuilder<MusicHoarderDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString("N"))
             .Options);
+
+    private static IOptions<MusicEnricherOptions> Storage(StorageMode mode) =>
+        Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        {
+            SourceDirectory = "/source",
+            DestinationDirectory = "/dest",
+            StorageMode = mode,
+        });
+
+    [Theory]
+    [InlineData(StorageMode.Hosted, LibraryBuildStatus.Done)]
+    [InlineData(StorageMode.Folders, LibraryBuildStatus.Pending)]
+    public async Task new_display_lyrics_requeue_a_built_song_only_where_its_file_carries_them(
+        StorageMode storageMode, LibraryBuildStatus expected)
+    {
+        await using var db = NewContext();
+        var song = NewBuiltSongWithLyrics();
+        db.Songs.Add(song);
+        await db.SaveChangesAsync();
+        var transcriber = new FakeTranscriber(new TranscriptionResult(
+            "[00:02.10]official line one", "official line one", "whisper-1", AlignedToReference: true));
+
+        AssertRetag(await SongsEndpoints.TranscribeLyrics(
+            song.Id, db, transcriber, TestBudget.Over(db), Storage(storageMode), CancellationToken.None), "RetagQueued");
+        Assert.Equal(PreferredLyricsSource.Transcribed, song.PreferredLyricsSource);
+
+        song.LibraryBuildStatus = LibraryBuildStatus.Done;
+        await db.SaveChangesAsync();
+        AssertRetag(await SongsEndpoints.SetPreferredLyrics(
+            song.Id, "lrclib", db, Storage(storageMode), CancellationToken.None), "retagQueued");
+        Assert.Equal(PreferredLyricsSource.Lrclib, song.PreferredLyricsSource);
+
+        void AssertRetag(IResult result, string property)
+        {
+            Assert.Equal(expected, song.LibraryBuildStatus);
+            var body = JsonSerializer.SerializeToElement(Assert.IsAssignableFrom<IValueHttpResult>(result).Value);
+            Assert.Equal(expected == LibraryBuildStatus.Pending, body.GetProperty(property).GetBoolean());
+        }
+    }
 
     private sealed class FakeTranscriber(TranscriptionResult result) : ILyricsTranscriptionService
     {
@@ -101,7 +142,7 @@ public class TranscribeLyricsEndpointTests : IDisposable
                 AlignedToReference: true);
         });
 
-        await SongsEndpoints.TranscribeLyrics(song.Id, db, transcriber, TestBudget.Over(db), CancellationToken.None);
+        await SongsEndpoints.TranscribeLyrics(song.Id, db, transcriber, TestBudget.Over(db), Storage(StorageMode.Folders), CancellationToken.None);
 
         var saved = await db.Songs.AsNoTracking().FirstAsync(s => s.Id == song.Id);
         Assert.Equal("[00:01.50]official line one\n[00:05.50]official line two", saved.DisplaySyncedLyrics);
@@ -122,7 +163,7 @@ public class TranscribeLyricsEndpointTests : IDisposable
             throw new HttpRequestException("provider error");
         });
 
-        var response = await SongsEndpoints.TranscribeLyrics(song.Id, db, transcriber, TestBudget.Over(db), CancellationToken.None);
+        var response = await SongsEndpoints.TranscribeLyrics(song.Id, db, transcriber, TestBudget.Over(db), Storage(StorageMode.Folders), CancellationToken.None);
 
         Assert.Equal(StatusCodes.Status502BadGateway, (response as IStatusCodeHttpResult)?.StatusCode);
         var saved = await db.Songs.AsNoTracking().FirstAsync(s => s.Id == song.Id);
@@ -146,7 +187,7 @@ public class TranscribeLyricsEndpointTests : IDisposable
             throw new HttpRequestException("provider error");
         });
 
-        await SongsEndpoints.TranscribeLyrics(song.Id, db, transcriber, TestBudget.Over(db), CancellationToken.None);
+        await SongsEndpoints.TranscribeLyrics(song.Id, db, transcriber, TestBudget.Over(db), Storage(StorageMode.Folders), CancellationToken.None);
 
         // Nothing recorded, so the AI sync still sees words no transcription was made for.
         var saved = await db.Songs.AsNoTracking().FirstAsync(s => s.Id == song.Id);
@@ -190,7 +231,7 @@ public class TranscribeLyricsEndpointTests : IDisposable
         var transcriber = new FakeTranscriber(Resync(
             LineTimingVerdict.Retimed, ("official line one", 1.0, 2.1), ("official line two", 5.0, null)));
 
-        var result = await SongsEndpoints.TranscribeLyrics(song.Id, db, transcriber, TestBudget.Over(db), CancellationToken.None);
+        var result = await SongsEndpoints.TranscribeLyrics(song.Id, db, transcriber, TestBudget.Over(db), Storage(StorageMode.Folders), CancellationToken.None);
 
         var saved = await db.Songs.AsNoTracking().FirstAsync(s => s.Id == song.Id);
         Assert.Equal(PreferredLyricsSource.Transcribed, saved.PreferredLyricsSource);
@@ -217,7 +258,7 @@ public class TranscribeLyricsEndpointTests : IDisposable
         var transcriber = new FakeTranscriber(Resync(
             LineTimingVerdict.Confirmed, ("official line one", 1.0, 1.0), ("official line two", 5.0, 5.0)));
 
-        await SongsEndpoints.TranscribeLyrics(song.Id, db, transcriber, TestBudget.Over(db), CancellationToken.None);
+        await SongsEndpoints.TranscribeLyrics(song.Id, db, transcriber, TestBudget.Over(db), Storage(StorageMode.Folders), CancellationToken.None);
 
         var saved = await db.Songs.AsNoTracking().FirstAsync(s => s.Id == song.Id);
         Assert.Equal(PreferredLyricsSource.Lrclib, saved.PreferredLyricsSource);
@@ -239,7 +280,7 @@ public class TranscribeLyricsEndpointTests : IDisposable
         var transcriber = new FakeTranscriber(Resync(
             LineTimingVerdict.Insufficient, ("official line one", 1.0, null), ("official line two", 5.0, null)));
 
-        await SongsEndpoints.TranscribeLyrics(song.Id, db, transcriber, TestBudget.Over(db), CancellationToken.None);
+        await SongsEndpoints.TranscribeLyrics(song.Id, db, transcriber, TestBudget.Over(db), Storage(StorageMode.Folders), CancellationToken.None);
 
         var saved = await db.Songs.AsNoTracking().FirstAsync(s => s.Id == song.Id);
         Assert.Equal(PreferredLyricsSource.Transcribed, saved.PreferredLyricsSource);
@@ -260,7 +301,7 @@ public class TranscribeLyricsEndpointTests : IDisposable
         var transcriber = new FakeTranscriber(Resync(
             LineTimingVerdict.Confirmed, ("official line one", 1.0, 1.0), ("official line two", 5.0, 5.0)));
 
-        await SongsEndpoints.TranscribeLyrics(song.Id, db, transcriber, TestBudget.Over(db), CancellationToken.None);
+        await SongsEndpoints.TranscribeLyrics(song.Id, db, transcriber, TestBudget.Over(db), Storage(StorageMode.Folders), CancellationToken.None);
 
         var saved = await db.Songs.AsNoTracking().FirstAsync(s => s.Id == song.Id);
         Assert.Equal(PreferredLyricsSource.Lrclib, saved.PreferredLyricsSource);
@@ -295,7 +336,7 @@ public class TranscribeLyricsEndpointTests : IDisposable
             "whisper-1",
             AlignedToReference: false));
 
-        await SongsEndpoints.TranscribeLyrics(song.Id, db, transcriber, TestBudget.Over(db), CancellationToken.None);
+        await SongsEndpoints.TranscribeLyrics(song.Id, db, transcriber, TestBudget.Over(db), Storage(StorageMode.Folders), CancellationToken.None);
 
         var saved = await db.Songs.AsNoTracking().FirstAsync(s => s.Id == song.Id);
         Assert.Equal(PreferredLyricsSource.Lrclib, saved.PreferredLyricsSource);
@@ -318,7 +359,7 @@ public class TranscribeLyricsEndpointTests : IDisposable
         var transcriber = new FakeTranscriber(Resync(
             LineTimingVerdict.Retimed, ("official line one", 1.0, 2.1), ("official line two", 5.0, 6.1)));
 
-        await SongsEndpoints.TranscribeLyrics(song.Id, db, transcriber, TestBudget.Over(db), CancellationToken.None);
+        await SongsEndpoints.TranscribeLyrics(song.Id, db, transcriber, TestBudget.Over(db), Storage(StorageMode.Folders), CancellationToken.None);
 
         var saved = await db.Songs.AsNoTracking().FirstAsync(s => s.Id == song.Id);
         Assert.Equal(PreferredLyricsSource.Transcribed, saved.PreferredLyricsSource);
@@ -335,7 +376,7 @@ public class TranscribeLyricsEndpointTests : IDisposable
         await db.SaveChangesAsync();
 
         var result = await SongsEndpoints.TranscribeLyrics(
-            song.Id, db, new RefusingTranscriber(TimeSpan.FromMinutes(8)), TestBudget.Over(db), CancellationToken.None);
+            song.Id, db, new RefusingTranscriber(TimeSpan.FromMinutes(8)), TestBudget.Over(db), Storage(StorageMode.Folders), CancellationToken.None);
 
         Assert.Equal(StatusCodes.Status429TooManyRequests, Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode);
         var body = JsonSerializer.SerializeToElement(Assert.IsAssignableFrom<IValueHttpResult>(result).Value);
@@ -361,7 +402,7 @@ public class TranscribeLyricsEndpointTests : IDisposable
         var transcriber = new FakeTranscriber(new TranscriptionResult(
             "[00:01.00]line", "line", "whisper-1", AlignedToReference: true));
         var transcribeResult = await SongsEndpoints.TranscribeLyrics(
-            song.Id, db, transcriber, TestBudget.Over(db), CancellationToken.None);
+            song.Id, db, transcriber, TestBudget.Over(db), Storage(StorageMode.Folders), CancellationToken.None);
         Assert.Equal(StatusCodes.Status404NotFound, Assert.IsAssignableFrom<IStatusCodeHttpResult>(transcribeResult).StatusCode);
         Assert.Empty(await db.TranscriptionAudioSpends.ToListAsync());
 

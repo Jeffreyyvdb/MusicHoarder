@@ -20,12 +20,7 @@
    *
    * Measuring decodes each file's keyframes with ffmpeg (about a tenth of a second per video), so
    * the scan is bounded by a limit rather than run on the whole library at once.
-   *
-   * The audit and the removal are admin endpoints. The demo sees the section (it shows what the
-   * product does) with the scan held back, rather than a live row that can only fail.
    */
-  type Props = { admin: boolean };
-  const { admin }: Props = $props();
 
   let audit = $state<StoredVideoAudit | null>(null);
   let loading = $state(false);
@@ -121,20 +116,16 @@
 {/snippet}
 
 <GroupedList.Section headingLevel={2} header="Stored music videos" {footer}>
-  {#if !admin}
-    <GroupedList.Row icon={Film} label="Scan stored videos" value="Hidden in the demo" disabled />
-  {:else}
-    <GroupedList.Row icon={Film} onclick={run} busy={loading}>
-      <span class="text-body text-primary md:text-sm">
-        {loading ? 'Checking…' : audit ? 'Scan again' : 'Scan stored videos'}
-      </span>
-      {#snippet trailing()}
-        {#if loading}
-          <Loader2 class="text-muted-foreground size-4 animate-spin" aria-hidden="true" />
-        {/if}
-      {/snippet}
-    </GroupedList.Row>
-  {/if}
+  <GroupedList.Row icon={Film} onclick={run} busy={loading}>
+    <span class="text-body text-primary md:text-sm">
+      {loading ? 'Checking…' : audit ? 'Scan again' : 'Scan stored videos'}
+    </span>
+    {#snippet trailing()}
+      {#if loading}
+        <Loader2 class="text-muted-foreground size-4 animate-spin" aria-hidden="true" />
+      {/if}
+    {/snippet}
+  </GroupedList.Row>
 
   {#if audit && staticRows.length === 0}
     <GroupedList.Row
@@ -150,8 +141,10 @@
         <span
           class="text-body md:text-sm {gone
             ? 'text-muted-foreground line-through'
-            : 'text-foreground'}">{titleOf(row)}</span
+            : 'text-foreground'}"
         >
+          {titleOf(row)}
+        </span>
         {#snippet trailing()}
           {#if !gone}
             <Button

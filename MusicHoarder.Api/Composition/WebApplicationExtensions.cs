@@ -43,7 +43,6 @@ public static class WebApplicationExtensions
     public static WebApplication MapMusicHoarderEndpoints(this WebApplication app)
     {
         app.MapVersionEndpoints();
-        app.MapLegacyScanEndpoints();
         app.MapEnrichmentEndpoints();
         app.MapDashboardEndpoints();
         app.MapStorageEndpoints();
@@ -51,6 +50,7 @@ public static class WebApplicationExtensions
         app.MapHistoryEndpoints();
         app.MapBackgroundWorkEndpoints();
         app.MapListeningEndpoints();
+        app.MapScrobblingEndpoints();
         app.MapSongsEndpoints();
         app.MapMusicVideoEndpoints();
         app.MapDuplicatesEndpoints();
@@ -69,6 +69,7 @@ public static class WebApplicationExtensions
         app.MapArtistsEndpoints();
         app.MapArtistDiscographyEndpoints();
         app.MapSongReportsEndpoints();
+        app.MapUnusedFilesEndpoints();
         app.MapQualityEndpoints();
         app.MapAlbumQualityEndpoints();
         app.MapQualityTrialEndpoints();
@@ -87,6 +88,8 @@ public static class WebApplicationExtensions
         app.MapInstanceSettingsEndpoints();
         app.MapYouTubeCookieEndpoints();
         app.MapAuthEndpoints();
+        app.MapAccountDeletionEndpoints();
+        app.MapDataExportEndpoints();
         app.MapWebAuthnEndpoints();
         app.MapDebugEndpoints();
         return app;

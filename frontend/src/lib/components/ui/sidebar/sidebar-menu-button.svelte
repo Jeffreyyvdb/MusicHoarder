@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  import { tv, type VariantProps } from 'tailwind-variants';
+  import { tv, type VariantProps } from 'tailwind-variants/lite';
 
   export const sidebarMenuButtonVariants = tv({
     base: 'ring-sidebar-ring hover:bg-sidebar-accent hover:text-sidebar-accent-foreground active:bg-sidebar-accent active:text-sidebar-accent-foreground data-active:bg-sidebar-accent data-active:text-sidebar-accent-foreground data-open:hover:bg-sidebar-accent data-open:hover:text-sidebar-accent-foreground gap-2 rounded-md p-2 text-left text-sm transition-[width,height,padding] group-has-data-[sidebar=menu-action]/menu-item:pr-8 group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-2! focus-visible:ring-2 data-active:font-medium peer/menu-button group/menu-button flex w-full items-center overflow-hidden focus-visible:outline-hidden disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0 [&>span:last-child]:truncate',
@@ -26,12 +26,9 @@
 </script>
 
 <script lang="ts">
-  import * as Tooltip from '#lib/components/ui/tooltip/index.js';
-  import { cn, type WithElementRef, type WithoutChildrenOrChild } from '#lib/utils.js';
-  import { mergeProps } from 'bits-ui';
-  import type { ComponentProps, Snippet } from 'svelte';
+  import { cn, type WithElementRef } from '#lib/utils.js';
+  import type { Snippet } from 'svelte';
   import type { HTMLAttributes } from 'svelte/elements';
-  import { useSidebar } from './context.svelte.js';
 
   let {
     ref = $bindable(null),
@@ -41,19 +38,13 @@
     variant = 'default',
     size = 'default',
     isActive = false,
-    tooltipContent,
-    tooltipContentProps,
     ...restProps
   }: WithElementRef<HTMLAttributes<HTMLButtonElement>, HTMLButtonElement> & {
     isActive?: boolean;
     variant?: SidebarMenuButtonVariant;
     size?: SidebarMenuButtonSize;
-    tooltipContent?: Snippet | string;
-    tooltipContentProps?: WithoutChildrenOrChild<ComponentProps<typeof Tooltip.Content>>;
     child?: Snippet<[{ props: Record<string, unknown> }]>;
   } = $props();
-
-  const sidebar = useSidebar();
 
   const buttonProps = $derived({
     class: cn(sidebarMenuButtonVariants({ variant, size }), className),
@@ -65,37 +56,10 @@
   });
 </script>
 
-{#snippet Button({ props }: { props?: Record<string, unknown> })}
-  {@const mergedProps = mergeProps(buttonProps, props)}
-  {#if child}
-    {@render child({ props: mergedProps })}
-  {:else}
-    <button bind:this={ref} {...mergedProps}>
-      {@render children?.()}
-    </button>
-  {/if}
-{/snippet}
-
-{#if !tooltipContent}
-  {@render Button({})}
+{#if child}
+  {@render child({ props: buttonProps })}
 {:else}
-  <Tooltip.Root>
-    <Tooltip.Trigger>
-      {#snippet child({ props })}
-        {@render Button({ props })}
-      {/snippet}
-    </Tooltip.Trigger>
-    <Tooltip.Content
-      side="right"
-      align="center"
-      hidden={sidebar.state !== 'collapsed' || sidebar.isMobile}
-      {...tooltipContentProps}
-    >
-      {#if typeof tooltipContent === 'string'}
-        {tooltipContent}
-      {:else if tooltipContent}
-        {@render tooltipContent()}
-      {/if}
-    </Tooltip.Content>
-  </Tooltip.Root>
+  <button bind:this={ref} {...buttonProps}>
+    {@render children?.()}
+  </button>
 {/if}

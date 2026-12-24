@@ -31,13 +31,18 @@ import Settings from '@lucide/svelte/icons/settings';
 import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
 import Sparkles from '@lucide/svelte/icons/sparkles';
 import Tags from '@lucide/svelte/icons/tags';
+import Trash2 from '@lucide/svelte/icons/trash-2';
 import UserCheck from '@lucide/svelte/icons/user-check';
 import Users from '@lucide/svelte/icons/users';
 import VolumeX from '@lucide/svelte/icons/volume-x';
 import Workflow from '@lucide/svelte/icons/workflow';
 import { APP_HOME } from '#lib/app-home.ts';
 import { canRequestMusic, isAdmin, isDemo } from '#lib/auth/capabilities.ts';
+import { offersChats, offersMusicSources } from '#lib/native/ios-limits.ts';
 import type { SessionUser } from '#lib/auth/session-types.ts';
+import { isInboxHub, param, strip, surfaceFor, under } from './nav-surface.ts';
+
+export { isInboxHub, surfaceFor };
 
 /**
  * THE nav source of truth.
@@ -59,25 +64,9 @@ import type { SessionUser } from '#lib/auth/session-types.ts';
  *   Manage — the machinery, plus the numbers it produces and the knobs it takes.
  */
 
-/** Drop a trailing slash so '/library/' matches '/library'. */
-function strip(pathname: string): string {
-  return pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
-}
-
 /** The path part of an href, so '/inbox?tab=review' yields '/inbox'. */
 function pathOf(href: string): string {
   return strip(href.split('?')[0]);
-}
-
-/**
- * Exact path or any child of it. Slash-guarded on purpose: the previous matchers used raw
- * `startsWith`, under which '/tracks' would also claim a hypothetical '/tracksomething'.
- */
-function under(base: string): (url: ReadonlyURL) => boolean {
-  return (url) => {
-    const path = strip(url.pathname);
-    return path === base || path.startsWith(base + '/');
-  };
 }
 
 const CATALOG_PATH = '/catalog';
@@ -189,7 +178,8 @@ export const NAV_GROUPS: NavGroup[] = [
     icon: Library,
     // A track page belongs to Listen without being one of its items: the sidebar lights the group
     // header, and on a phone the tab bar keeps whichever tab pushed the track page (tabFor).
-    match: (url) => under('/track')(url) || under(CATALOG_PATH)(url),
+    // So does the Downloads page, opened from Your Library in the apps that keep music.
+    match: (url) => under('/track')(url) || under(CATALOG_PATH)(url) || under('/downloads')(url),
     items: [
       {
         id: 'overview',
@@ -404,6 +394,15 @@ export const NAV_GROUPS: NavGroup[] = [
         keywords: 'directories folders tree match'
       },
       {
+        // Stored files no library uses any more, kept until the admin deletes them.
+        id: 'unused-files',
+        label: 'Unused files',
+        href: '/unused-files',
+        icon: Trash2,
+        hubSection: 'library',
+        keywords: 'unused files delete disk space storage cleanup orphan removed songs videos'
+      },
+      {
         id: 'quality',
         label: 'AI quality',
         href: '/quality',
@@ -493,47 +492,64 @@ export const NAV_GROUPS: NavGroup[] = [
 /**
  * The groups an account may see. A member reuses the admin's Listen routes and components
  * unchanged — the data layer no longer branches, because the ordinary endpoints already scope
- * to what was shared with them — but none of the curation machinery: Inbox, Add, and Manage are
- * administration, not listening.
+ * to their own rows and what was shared with them — and reviews the uncertain matches of their own
+ * songs. The rest of the Inbox, Add and Manage are administration, not listening.
  *
  * One filter here narrows the sidebar, the tab bar, the hubs and the command palette together, and {@link allowedPathPrefixesFor} derives the route guard from the
  * same data, so the two can no longer disagree.
  */
 export function navGroupsFor(user: NavAudience): NavGroup[] {
-  // The demo keeps the full nav on purpose: it exists to show the whole product, pipeline
-  // included, and it is already write-blocked server-side by DemoReadOnlyMiddleware. Narrowing it
-  // to Listen would quietly turn the public demo into a music player. It loses only the pages in
-  // DEMO_HIDDEN_ITEMS, whose data is not the demo's own. A member is narrowed to listening and
-  // chatting.
+  return withoutHidden(accountGroupsFor(user), platformHiddenItems());
+}
+
+function accountGroupsFor(user: NavAudience): NavGroup[] {
+  // The demo shows what an invited member who may request music gets, read-only:
+  // DemoReadOnlyMiddleware refuses its writes.
   if (isAdmin(user)) return NAV_GROUPS;
   if (isDemo(user)) return DEMO_GROUPS;
   if (canRequestMusic(user)) return REQUESTER_GROUPS;
-  return NAV_GROUPS.filter((g) => g.id === 'listen' || g.id === 'chats');
+  return MEMBER_GROUPS;
 }
 
 /**
- * The pages the demo account does not see, by nav item id. The demo reads every other page
- * through the ordinary per-user query filter, so it only ever sees its own seeded rows; each of
- * these instead reads something about the instance or is disabled in demo mode:
+ * The pages a requesting member has and the demo account does not, by nav item id:
  * - `messages`: chats are disabled in the shared public demo.
- * - `playlist-sync`: lists the Spotify account the instance is connected to.
- * - `clean-edits`: runs against the instance's files and third-party catalogs, admin-only.
  * - `following`: reads a third-party catalog for the instance, and following queues downloads.
- *
- * Hiding an item here hides it from every nav surface, and the route guard
- * ({@link isPathAllowedFor}) follows for any path no visible item shares.
  */
-export const DEMO_HIDDEN_ITEMS: ReadonlySet<string> = new Set([
-  'messages',
+export const DEMO_HIDDEN_ITEMS: ReadonlySet<string> = new Set(['messages', 'following']);
+
+/** The groups without the hidden items; a group left with none goes too. */
+function withoutHidden(groups: NavGroup[], hidden: ReadonlySet<string>): NavGroup[] {
+  if (hidden.size === 0) return groups;
+  return groups
+    .map((g) => ({ ...g, items: g.items.filter((item) => !hidden.has(item.id)) }))
+    .filter((g) => g.items.length > 0);
+}
+
+/**
+ * Pages about getting music from other services, by nav item id: every Add page, the Spotify mirror
+ * and the log of downloads that went wrong. The iOS app has none of them, for any account
+ * (`#lib/native/ios-limits`).
+ */
+export const MUSIC_SOURCE_ITEMS: ReadonlySet<string> = new Set([
+  'discover',
+  'spotify',
   'following',
+  'wishlist',
   'playlist-sync',
-  'clean-edits'
+  'reports'
 ]);
 
-const DEMO_GROUPS: NavGroup[] = NAV_GROUPS.map((g) => ({
-  ...g,
-  items: g.items.filter((item) => !DEMO_HIDDEN_ITEMS.has(item.id))
-})).filter((g) => g.items.length > 0);
+/** The same for the pages no nav item names: the Add hub and the catalog. */
+const MUSIC_SOURCE_PATHS: readonly string[] = ['/add', CATALOG_PATH];
+
+/** The nav items this platform leaves out for every account. */
+function platformHiddenItems(): ReadonlySet<string> {
+  return new Set([
+    ...(offersMusicSources() ? [] : MUSIC_SOURCE_ITEMS),
+    ...(offersChats() ? [] : ['messages'])
+  ]);
+}
 
 /**
  * Add pages a member who may request music does not see, by nav item id:
@@ -541,12 +557,26 @@ const DEMO_GROUPS: NavGroup[] = NAV_GROUPS.map((g) => ({
  */
 export const REQUESTER_HIDDEN_ITEMS: ReadonlySet<string> = new Set(['spotify']);
 
-/** A member holding DownloadMusic: Listen, Chats and a trimmed Add. A constant, so it is referentially stable. */
-const REQUESTER_GROUPS: NavGroup[] = NAV_GROUPS.filter(
-  (g) => g.id === 'listen' || g.id === 'chats' || g.id === 'add'
+/**
+ * What every member has: Listen, Chats and the one Inbox queue about their own songs. The other queues
+ * read or change the files. A constant, so it is referentially stable.
+ */
+const MEMBER_GROUPS: NavGroup[] = NAV_GROUPS.filter((g) =>
+  ['listen', 'chats', 'inbox'].includes(g.id)
 ).map((g) =>
-  g.id === 'add' ? { ...g, items: g.items.filter((i) => !REQUESTER_HIDDEN_ITEMS.has(i.id)) } : g
+  g.id === 'inbox' ? { ...g, items: g.items.filter((item) => item.id === 'review') } : g
 );
+
+/** A member holding DownloadMusic: the same, and a trimmed Add. */
+const REQUESTER_GROUPS: NavGroup[] = [
+  ...MEMBER_GROUPS,
+  ...NAV_GROUPS.filter((g) => g.id === 'add').map((g) => ({
+    ...g,
+    items: g.items.filter((item) => !REQUESTER_HIDDEN_ITEMS.has(item.id))
+  }))
+];
+
+const DEMO_GROUPS: NavGroup[] = withoutHidden(REQUESTER_GROUPS, DEMO_HIDDEN_ITEMS);
 
 /** Whoever the nav is being built for. Structural, so tests can pass a bare object. */
 export type NavAudience = Pick<SessionUser, 'role' | 'isAdmin' | 'capabilities'> | null | undefined;
@@ -560,9 +590,7 @@ export type NavAudience = Pick<SessionUser, 'role' | 'isAdmin' | 'capabilities'>
  * through to its track page was silently bounced to the overview.
  */
 export function allowedPathPrefixesFor(user: NavAudience): string[] {
-  // Admin and demo roam freely; the demo's few hidden pages are taken out by
-  // hiddenPathPrefixesFor — see navGroupsFor.
-  if (isAdmin(user) || isDemo(user)) return ['/'];
+  if (isAdmin(user)) return ['/'];
 
   const fromNav = navGroupsFor(user).flatMap((g) => [
     pathOf(g.hub),
@@ -577,6 +605,8 @@ export function allowedPathPrefixesFor(user: NavAudience): string[] {
       // drops them, which is exactly the bug this function replaced.
       '/track',
       '/liked',
+      // The music on this phone, opened from Your Library in the app.
+      '/downloads',
       // Everyone manages their own account: passkeys, signing out.
       '/settings'
     ])
@@ -587,15 +617,26 @@ export function allowedPathPrefixesFor(user: NavAudience): string[] {
  * Paths the route guard refuses on top of {@link allowedPathPrefixesFor}: the paths of nav items
  * this account's nav leaves out. A path stays open when a visible item lives there too (the
  * Inbox's queues share `/inbox` and are told apart by `?tab=`, so a hidden queue is handled by
- * the Inbox itself) or when the allowlist names it outright (a member's own `/settings`). This is
- * what keeps the demo account, which otherwise roams everywhere, off the pages its nav hides.
- * The admin-only pages no nav item names are refused the same way.
+ * the Inbox itself) or when the allowlist names it outright (a member's own `/settings`). The
+ * admin-only pages no nav item names are refused the same way, and so is everything the iOS app
+ * leaves out.
  */
 export function hiddenPathPrefixesFor(user: NavAudience): string[] {
-  return [...new Set([...hiddenNavPathsFor(user), ...(isAdmin(user) ? [] : ADMIN_ONLY_PATHS)])];
+  return [
+    ...new Set([
+      ...hiddenNavPathsFor(user),
+      ...(isAdmin(user) ? [] : ADMIN_ONLY_PATHS),
+      ...(offersMusicSources() ? [] : MUSIC_SOURCE_PATHS)
+    ])
+  ];
 }
 
-const ADMIN_ONLY_PATHS: readonly string[] = [CATALOG_PATH, '/grader-trial', '/performance'];
+const ADMIN_ONLY_PATHS: readonly string[] = [
+  CATALOG_PATH,
+  '/grader-trial',
+  '/performance',
+  '/pipeline/errors'
+];
 
 function hiddenNavPathsFor(user: NavAudience): string[] {
   const visible = new Set(navGroupsFor(user).flatMap((g) => g.items.map((i) => i.id)));
@@ -661,21 +702,6 @@ export function resolveNav(url: ReadonlyURL): NavMatch | null {
     if (groupOwns(group, url)) return { group, item: null };
   }
   return null;
-}
-
-/**
- * True when a URL is the Inbox hub — the list of queues shown at a bare /inbox on every screen
- * size — rather than one of the queues.
- *
- * `?song=` counts as a queue even without `?tab=`: `/inbox?song=<id>` is a live deep link into
- * Tag review (the track timeline builds one), and treating it as the hub would drop the song.
- */
-export function isInboxHub(url: ReadonlyURL): boolean {
-  return (
-    strip(url.pathname) === '/inbox' &&
-    !url.searchParams.has('tab') &&
-    !url.searchParams.has('song')
-  );
 }
 
 /**
@@ -753,17 +779,19 @@ function listenItem(id: string): NavItem {
   return item;
 }
 
-/** A non-blank query parameter, trimmed — the same test LibraryV2 applies before acting on one. */
-function param(url: ReadonlyURL, name: string): string | null {
-  const raw = url.searchParams.get(name)?.trim();
-  return raw ? raw : null;
-}
-
 /**
  * The tabs the compact tab bar shows (Option A: consumer-first, zero admin tabs on the bar).
- * The arrays are module constants, so the result is referentially stable per audience.
+ * Discover is an Add page, so the iOS app's bar goes without it.
  */
 export function tabsFor(user: NavAudience): NavTab[] {
+  const tabs = accountTabsFor(user);
+  if (offersMusicSources() && offersChats()) return tabs;
+  return tabs.filter(
+    (t) => (t !== DISCOVER_TAB || offersMusicSources()) && (t !== CHATS_TAB || offersChats())
+  );
+}
+
+function accountTabsFor(user: NavAudience): NavTab[] {
   if (isAdmin(user)) return FULL_TABS;
   if (isDemo(user)) return DEMO_TABS;
   return canRequestMusic(user) ? FULL_TABS : LISTENER_TABS;
@@ -815,7 +843,7 @@ export function isTabRoot(url: ReadonlyURL, user: NavAudience): boolean {
  *    - Library collections & track pages (/library?..., /artists, /tracks, /playlists, /track,
  *      /catalog) → Library
  *    - Listening & server/admin routes (/listening, /inbox, /manage, /pipeline, /settings for
- *      admin/demo) → Home
+ *      an admin) → Home
  *    - Unowned routes outside the audience's nav groups (e.g. a member deep-linking /settings
  *      with no active tab) → null.
  */
@@ -899,11 +927,15 @@ export function backFor(url: ReadonlyURL, user: NavAudience): NavBack | null {
   if (match.group.id === 'chats') return { label: CHATS_TAB.label, href: CHATS_TAB.root };
   // A playlist detail goes back to Playlists; Playlists, Artists and Tracks go back to Library.
   if (path !== '/playlists' && under('/playlists')(url)) return to(listenItem('playlists'));
-  if (path === '/playlists' || path === '/artists' || path === '/tracks') return libraryBack;
+  if (['/playlists', '/artists', '/tracks', '/downloads'].includes(path)) return libraryBack;
   if (path === '/listening') return homeBack;
 
+  // A pushed settings section goes back to the list of sections, for every account.
+  if (path === '/settings' && param(url, 'tab') && match.item) return to(match.item);
+
   // A page of a group this account does not have (e.g. a member's /settings) hangs off Home.
-  if (!navGroupsFor(user).some((g) => g.id === match.group.id)) return homeBack;
+  const group = navGroupsFor(user).find((g) => g.id === match.group.id);
+  if (!group) return homeBack;
 
   // Pushed details go back to their list rather than straight to a hub/Home.
   if (
@@ -914,63 +946,23 @@ export function backFor(url: ReadonlyURL, user: NavAudience): NavBack | null {
     return to(match.item);
   }
   if (match.group.id === 'inbox') {
-    return isInboxHub(url) ? homeBack : { label: match.group.label, href: match.group.hub };
+    // An account with one queue has no list of queues to go back to.
+    return isInboxHub(url) || group.items.length === 1
+      ? homeBack
+      : { label: group.label, href: group.hub };
   }
   if (match.item && path === '/discover' && param(url, 'playlist')) return to(match.item);
   if (path === '/add' || path === '/manage') return homeBack;
+  if (under('/pipeline/errors')(url)) {
+    return { label: 'Pipeline', href: '/pipeline' };
+  }
   if (under('/grader-trial')(url) || under('/performance')(url)) {
     return { label: 'Diagnostics', href: '/settings?tab=diagnostics' };
   }
-  if (match.item && path === '/settings' && param(url, 'tab')) return to(match.item);
   if (match.item && path === '/shares' && param(url, 'link')) {
     const revoked = url.searchParams.get('view') === 'revoked';
     return { label: match.item.label, href: revoked ? '/shares?view=revoked' : match.item.href };
   }
 
   return { label: match.group.label, href: match.group.hub };
-}
-
-/**
- * Pages whose whole body is inset grouped sections at every width, and so paint
- * `bg-background-grouped` themselves: the hubs, Settings, the Manage machinery pages, and a track's
- * timeline (an info page: Match, File, Identifiers sections, like Now Playing's Info).
- */
-const GROUPED_PAGES: readonly string[] = [
-  '/add',
-  '/manage',
-  '/settings',
-  '/track',
-  '/pipeline',
-  '/quality',
-  '/album-quality',
-  '/clean-edits',
-  '/grader-trial',
-  '/performance',
-  '/stats',
-  '/history',
-  '/shares',
-  '/reports'
-];
-
-/**
- * Which page background a URL sits on. Grouped pages (hubs, Settings, the Manage pages built from
- * inset sections) use the iOS grouped grey in light mode, so the installed app's status bar —
- * painted from theme-color — and the nav bar's scroll edge have to follow. This must agree with
- * what each page actually paints, in both directions. Now Playing's media appearance is not a URL
- * property; theme-surface holds that override.
- */
-export function surfaceFor(url: ReadonlyURL, isCompact: boolean): 'plain' | 'grouped' {
-  if (GROUPED_PAGES.some((base) => under(base)(url))) return 'grouped';
-  if (!under('/inbox')(url)) return 'plain';
-
-  // The merge queues (artist names, albums) are decision cards on the grouped background at every
-  // width. The other queues are plain lists — master-detail on a desktop — but on a phone their
-  // pushed detail (a song or a duplicate group) is a grouped page of its own. The Inbox hub is
-  // grouped at every width.
-  const tab = url.searchParams.get('tab');
-  if (tab === 'artists' || tab === 'albums') return 'grouped';
-  if (isInboxHub(url)) return 'grouped';
-  if (!isCompact) return 'plain';
-  const detail = tab === 'dupes' ? param(url, 'group') : param(url, 'song');
-  return detail ? 'grouped' : 'plain';
 }

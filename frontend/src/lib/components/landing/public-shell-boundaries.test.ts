@@ -12,9 +12,11 @@ const PUBLIC_ENTRIES = [
   resolve(SRC_ROOT, 'lib/components/landing/ProsePageView.svelte')
 ];
 
+// Lucide's component is slow to hydrate: public-icons.svelte has its icons as plain markup.
 // liquid-glass-svelte is the Glass theme's WebGL engine: the theme is switched on inside the app, so
 // the public pages never draw it and must not ship it.
 const FORBIDDEN_PACKAGES = [
+  '@lucide/svelte',
   'bits-ui',
   'tailwind-merge',
   'tailwind-variants',
@@ -119,7 +121,7 @@ function collectStaticGraph(entry: string): {
 
 describe('public shell static import boundaries', () => {
   it.each(PUBLIC_ENTRIES)(
-    '%s excludes bits-ui, tailwind-merge, tailwind-variants, #lib/utils, ui/button, and api-client',
+    '%s excludes @lucide/svelte, bits-ui, tailwind-merge, tailwind-variants, #lib/utils, ui/button, and api-client',
     (entry) => {
       const { files, packages } = collectStaticGraph(entry);
       // Sanity check: every public entry reaches LandingNav and ThemeToggle.

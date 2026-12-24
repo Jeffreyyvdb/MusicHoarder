@@ -23,7 +23,7 @@ public static class AlbumsEndpoints
     {
         // GET /api/albums has no RequireAdmin so members and the demo can browse albums (scoped to
         // the caller's own + shared rows, without host paths for members). /detail and /timeline
-        // inspect canonical albums and folder-level write events, so they are admin-only with demo read.
+        // inspect canonical albums and folder-level write events, so they are admin-only.
         app.MapGet("/api/albums", ListAlbums)
             .WithName("ListAlbums")
             .WithSummary("Every album the caller may see, grouped server-side: destination folder first, then folded by name. Carries track ids rather than track rows — clients join them against GET /songs.")
@@ -34,8 +34,7 @@ public static class AlbumsEndpoints
             .WithName("GetAlbumDetail")
             .WithSummary("Combined per-album payload: reconciled canonical tracklist (owned-annotated) plus the latest reconciliation grade, resolved in one request.")
             .WithTags("Library")
-            .RequireAdmin()
-            .AllowDemoRead();
+            .RequireAdmin();
 
         app.MapPost("/api/albums/canonical-status", GetCanonicalStatuses)
             .WithName("GetAlbumCanonicalStatuses")
@@ -47,8 +46,7 @@ public static class AlbumsEndpoints
             .WithName("GetAlbumTimeline")
             .WithSummary("Chronological provenance timeline for an album: discovery, per-provider enrichment rollups, canonical resolution, AI grades, and destination writes.")
             .WithTags("Library")
-            .RequireAdmin()
-            .AllowDemoRead();
+            .RequireAdmin();
 
         app.MapPost("/api/albums/tracks/{canonicalTrackId:int}/acquire", AcquireCanonicalTrack)
             .WithName("AcquireCanonicalTrack")
@@ -65,12 +63,13 @@ public static class AlbumsEndpoints
     ///
     /// <para>
     /// Scoped exactly like <c>GET /songs</c>: the caller's own rows behind the ambient tenancy
-    /// filter, plus anything shared with them. The granted half is built from
-    /// <see cref="SharedSongRowDto"/> rather than from the entities, and that is load-bearing rather
-    /// than tidy — that type is the published surface for a row you do not own, so grouping through
-    /// it is what stops a grantor's destination folders deciding the grantee's album cards, and stops
-    /// their private Spotify save history deciding the order of the grid. A grantee groups by name,
-    /// as they do today.
+    /// filter, plus anything shared with them. The granted half is built through
+    /// <see cref="SharedSongProjection.BuildAlbumRowsAsync"/> rather than from the entities, and
+    /// that is load-bearing rather than tidy — it enforces the <see cref="SharedSongRowDto"/>
+    /// published surface for a row you do not own, so grouping through it is what stops a
+    /// grantor's destination folders deciding the grantee's album cards, and stops their private
+    /// Spotify save history deciding the order of the grid. A grantee groups by name, as they do
+    /// today.
     /// </para>
     ///
     /// <para>
@@ -107,31 +106,44 @@ public static class AlbumsEndpoints
         bool merge = true,
         string? artist = null,
         string? year = null,
-        bool unreleased = false)
+        bool unreleased = false,
+        HttpContext? http = null,
+        OwnLibraryCache? ownLibraries = null)
     {
         var scope = await scopeResolver.ResolveAsync(db, ct);
-        var ownRows = await OwnRowsAsync(db, scope, builtOnly, unreleased, ct);
+        // Stamp: every Songs row of the caller, and whether they may see host paths.
+        var library = await OwnLibraryCache.ReadAsync(ownLibraries, http, db, scope, ct);
+        var ownRows = OwnRows(library, scope.Slices[0], builtOnly, unreleased);
 
-        var (sharedSongs, _) =
-            await SharedSongProjection.BuildAsync(db, scope, scope.Slices[0].GrantorUserId, ct);
+        // Shared rows always withhold release classification (IsUnreleased == false), so when
+        // unreleased is requested no shared row can match — skip loading shared slices completely.
+        var sharedRows = unreleased
+            ? []
+            : await SharedSongProjection.BuildAlbumRowsAsync(db, scope, scope.Slices[0].GrantorUserId, builtOnly, ct);
 
         List<AlbumTrackRow> rows;
-        if (sharedSongs.Count == 0 && string.IsNullOrWhiteSpace(artist) && string.IsNullOrWhiteSpace(year) && !unreleased)
+        if (sharedRows.Count == 0 && string.IsNullOrWhiteSpace(artist) && string.IsNullOrWhiteSpace(year) && !unreleased)
         {
-            // OwnRowsAsync already applied builtOnly, so no extra copy/filter pass is needed on the default call.
+            // OwnRows already applied builtOnly, so no extra copy/filter pass is needed on the default call.
             rows = ownRows;
+        }
+        else if (string.IsNullOrWhiteSpace(artist) && string.IsNullOrWhiteSpace(year) && !unreleased)
+        {
+            // Both OwnRows and BuildAlbumRowsAsync already applied builtOnly.
+            rows = new List<AlbumTrackRow>(ownRows.Count + sharedRows.Count);
+            rows.AddRange(ownRows);
+            rows.AddRange(sharedRows);
         }
         else
         {
-            rows = new List<AlbumTrackRow>(ownRows.Count + sharedSongs.Count);
+            rows = new List<AlbumTrackRow>(ownRows.Count + sharedRows.Count);
             foreach (var r in ownRows)
             {
                 if (Matches(r, builtOnly, artist, year, unreleased))
                     rows.Add(r);
             }
-            foreach (var shared in sharedSongs)
+            foreach (var r in sharedRows)
             {
-                var r = FromSharedRow(shared);
                 if (Matches(r, builtOnly, artist, year, unreleased))
                     rows.Add(r);
             }
@@ -147,43 +159,15 @@ public static class AlbumsEndpoints
     /// contract, not a detail: the projection's "first non-null" fields and the card's elected title
     /// and artist all read whichever row arrives first.
     /// </summary>
-    private static async Task<List<AlbumTrackRow>> OwnRowsAsync(
-        MusicHoarderDbContext db, ILibraryScope scope, bool builtOnly, bool unreleased, CancellationToken ct)
+    private static List<AlbumTrackRow> OwnRows(OwnLibrary library, LibrarySlice self, bool builtOnly, bool unreleased)
     {
-        var self = scope.Slices[0];
-        // Stamp: every Songs row of the caller, and whether they may see host paths.
-        var query = scope.SongsFor(db, self);
-        if (builtOnly)
-            query = query.Where(s => s.LibraryBuildStatus == LibraryBuildStatus.Done && (s.DestinationPath != null || s.AudioAssetId != null));
-
-        var songs = await query
-            .Select(s => new
-            {
-                s.Id, s.FileName, s.DestinationPath, s.Album, s.AlbumArtist, s.Artist, s.Artists,
-                s.Title, s.TrackNumber, s.Year,
-                // Same fallback as the songs list, so a card's length matches its rows.
-                DurationSeconds = s.DurationSeconds ?? s.DurationMs / 1000,
-                s.FileSizeBytes,
-                s.Genre, s.Label, s.CatalogNumber, s.Upc, s.ReleaseDate, s.MusicBrainzReleaseId,
-                s.HasCoverArt, s.PlayCount, s.LikedAtUtc, s.AcquisitionIntent, s.LibraryBuildStatus,
-                s.AudioAssetId, s.SpotifyId,
-                Isrc = unreleased ? s.Isrc : null,
-                IsUnreleased = unreleased && s.IsUnreleased,
-                EnrichmentStatus = unreleased ? s.EnrichmentStatus : default,
-                MatchedBy = unreleased ? s.MatchedBy : null,
-                MatchWarnings = unreleased ? s.MatchWarnings : null,
-                s.AcquiredAtUtc, s.LibraryBuiltAtUtc, s.IndexedAtUtc,
-            })
-            .ToListAsync(ct);
-
-        // Sort in memory to match GET /songs (InvariantCulture + deterministic Id tie-break)
-        // without paying for an unindexed 5-column COALESCE sort in PostgreSQL.
-        SongListOrdering.SortInPlace(songs, s => new SongSortKey(s.Artist, s.Album, s.TrackNumber, s.Title, s.FileName, s.Id));
-
-        var saveDates = await SpotifySaveDates.LoadAsync(db, ct);
-
-        return songs.Select(s =>
+        var rows = new List<AlbumTrackRow>(library.Songs.Count);
+        foreach (var song in library.Songs)
         {
+            var s = song.Columns;
+            if (builtOnly && !s.IsBuilt)
+                continue;
+
             var isUnreleased = false;
             if (unreleased)
             {
@@ -193,35 +177,20 @@ public static class AlbumsEndpoints
                 isUnreleased = classification is ReleaseClassification.Unreleased
                     or ReleaseClassification.LikelyUnreleased;
             }
-            return new AlbumTrackRow(
+            rows.Add(new AlbumTrackRow(
                 s.Id, s.FileName, self.ShowsHostDetails ? s.DestinationPath : null, s.Album, s.AlbumArtist, s.Artist, s.Artists,
                 s.Title, s.TrackNumber, s.Year, s.DurationSeconds, s.FileSizeBytes,
                 s.Genre, s.Label, s.CatalogNumber, s.Upc, s.ReleaseDate, s.MusicBrainzReleaseId,
                 s.HasCoverArt, s.PlayCount, s.LikedAtUtc,
                 IsAlbumFill: s.AcquisitionIntent == SongAcquisitionIntent.AlbumFill,
-                IsBuilt: s.LibraryBuildStatus == LibraryBuildStatus.Done && (s.DestinationPath != null || s.AudioAssetId != null),
+                IsBuilt: s.IsBuilt,
                 IsUnreleased: isUnreleased,
-                SpotifyAddedAtUtc: saveDates.SaveDateFor(s.Id, s.SpotifyId, saveDates.LinkFor(s.Id)?.SpotifyAddedAtUtc),
-                s.AcquiredAtUtc, s.LibraryBuiltAtUtc, s.IndexedAtUtc);
-        }).ToList();
+                SpotifyAddedAtUtc: library.SaveDates.SaveDateFor(
+                    s.Id, s.SpotifyId, library.SaveDates.LinkFor(s.Id)?.SpotifyAddedAtUtc),
+                s.AcquiredAtUtc, s.LibraryBuiltAtUtc, s.IndexedAtUtc));
+        }
+        return rows;
     }
-
-    /// <summary>
-    /// A row shared with the caller, read through nothing but what <see cref="SharedSongRowDto"/>
-    /// publishes. Every null below is a field that type deliberately withholds, and reproducing that
-    /// here is what makes the grantee's album list identical to the one they compute today:
-    /// no destination path, so their albums group by name; no Spotify save history, so the grid's
-    /// order cannot expose it; no acquisition intent, so every row reads as theirs.
-    /// </summary>
-    private static AlbumTrackRow FromSharedRow(SharedSongRowDto row) => new(
-        row.Id, row.FileName, DestinationPath: null, row.Album, row.AlbumArtist, row.Artist,
-        row.Artists, row.Title, row.TrackNumber, row.Year, row.DurationSeconds, row.FileSizeBytes,
-        row.Genre, row.Label, CatalogNumber: null, Upc: null, row.ReleaseDate,
-        row.MusicBrainzReleaseId, row.HasCoverArt, row.PlayCount, row.LikedAtUtc,
-        IsAlbumFill: false, row.IsBuilt, IsUnreleased: false, SpotifyAddedAtUtc: null,
-        // The shared row's acquisition date already falls back to its index time, so the index
-        // stamp AddedAt would fall back to is never read; it is given the same value.
-        row.AcquiredAtUtc, LibraryBuiltAtUtc: null, IndexedAtUtc: row.AcquiredAtUtc);
 
     /// <summary>
     /// The optional narrowing, applied to the songs before they are grouped rather than to the cards
@@ -257,7 +226,7 @@ public static class AlbumsEndpoints
     /// </summary>
     private static bool CreditedTo(AlbumTrackRow row, string artist)
     {
-        var label = Trimmed(row.AlbumArtist) ?? Trimmed(row.Artist) ?? AlbumProjection.UnknownArtist;
+        var label = row.AlbumArtist.TrimToNull() ?? row.Artist.TrimToNull() ?? AlbumProjection.UnknownArtist;
         if (string.Equals(label, artist, StringComparison.OrdinalIgnoreCase)) return true;
 
         var discrete = (row.Artists ?? string.Empty)
@@ -267,12 +236,6 @@ public static class AlbumsEndpoints
             .ToList();
         return discrete.Count > 0
             && discrete.Any(n => string.Equals(n, artist, StringComparison.OrdinalIgnoreCase));
-    }
-
-    private static string? Trimmed(string? value)
-    {
-        var trimmed = (value ?? string.Empty).Trim();
-        return trimmed.Length > 0 ? trimmed : null;
     }
 
     /// <summary>

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import { Check, Monitor, Moon, Sun } from '@lucide/svelte';
+  import { checkIcon, monitorIcon, moonIcon, sunIcon } from '#lib/components/public-icons.svelte';
   import { clsx } from 'clsx';
   import { mode, userPrefersMode, setMode } from 'mode-watcher';
   import {
@@ -8,6 +8,7 @@
     createThemeMenu,
     type ThemeMode
   } from '#lib/components/theme-toggle-menu.svelte.ts';
+  import { disclosureProps } from '#lib/disclosure.ts';
 
   type Props = {
     class?: string;
@@ -16,9 +17,9 @@
   const { class: className = '', variant = 'ghost' }: Props = $props();
 
   const icons = {
-    light: Sun,
-    dark: Moon,
-    system: Monitor
+    light: sunIcon,
+    dark: moonIcon,
+    system: monitorIcon
   } as const;
 
   const uid = $props.id();
@@ -95,15 +96,14 @@
     aria-label="Change theme"
     title="Change theme"
     aria-haspopup="menu"
-    aria-expanded={menu.open}
-    aria-controls={menu.open ? menuId : undefined}
+    {...disclosureProps(menu.open, menuId)}
     onclick={menu.toggle}
     onkeydown={menu.handleTriggerKeydown}
   >
     {#if mode.current === 'dark'}
-      <Moon class="text-foreground size-[1.125rem]" aria-hidden="true" />
+      {@render moonIcon('text-foreground size-[1.125rem]')}
     {:else}
-      <Sun class="text-foreground size-[1.125rem]" aria-hidden="true" />
+      {@render sunIcon('text-foreground size-[1.125rem]')}
     {/if}
   </button>
 
@@ -121,7 +121,6 @@
       )}
     >
       {#each THEME_OPTIONS as { value, label }, index (value)}
-        {@const Icon = icons[value]}
         {@const checked = userPrefersMode.current === value}
         <button
           bind:this={itemEls[index]}
@@ -137,13 +136,12 @@
             aria-hidden="true"
           >
             {#if checked}
-              <Check class="size-4 pointer-coarse:size-[18px]" strokeWidth={2.5} />
+              {@render checkIcon('size-4 pointer-coarse:size-[18px]', 2.5)}
             {/if}
           </span>
-          <Icon
-            class="size-4 pointer-coarse:order-last pointer-coarse:ml-auto pointer-coarse:size-5"
-            aria-hidden="true"
-          />
+          {@render icons[value](
+            'size-4 pointer-coarse:order-last pointer-coarse:ml-auto pointer-coarse:size-5'
+          )}
           <span>{label}</span>
         </button>
       {/each}

@@ -30,9 +30,9 @@ const wheel = fc.record({
 });
 
 describe('verticalWheel (#729)', () => {
-  it('a mostly vertical wheel over a sideways row scrolls the nearest vertical scroller above it by its own distance', () => {
+  it('a mostly vertical wheel over a sideways row scrolls the nearest vertical scroller above it by its own distance', async () => {
     vi.stubGlobal('getComputedStyle', (el: FakeElement) => ({ overflowY: el.overflowY }));
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(ancestor, { maxLength: 6 }), wheel, (chain, init) => {
         const documentScroller = new FakeElement();
         const row = new FakeElement();

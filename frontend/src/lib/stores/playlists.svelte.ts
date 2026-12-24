@@ -12,13 +12,19 @@ import {
   createPlaylist,
   deletePlaylist,
   fetchPlaylists,
+  importPlaylist as importPlaylistApi,
+  type PlaylistImportOptions,
+  type PlaylistImportResult,
   removePlaylistSong,
   reorderPlaylistSongs,
   updatePlaylist,
-  type ApiSong,
   type LibraryPlaylist,
   type PlaylistSongsResult
-} from '#lib/api-client.ts';
+} from '#lib/api/playlists.ts';
+import type { ApiSong } from '#lib/api/songs.ts';
+import { offlineStore } from './offline.svelte.ts';
+import { baseCollator } from '#lib/collation.ts';
+import { notifyWishlistActivity } from '#lib/wishlist-progress.ts';
 
 let playlists = $state<LibraryPlaylist[]>([]);
 let canExport = $state(false);
@@ -26,6 +32,7 @@ let isLoading = $state(false);
 let error = $state<string | null>(null);
 let hasLoaded = $state(false);
 let loadedAt = 0;
+let generation = 0;
 let inFlight: Promise<void> | null = null;
 
 const byId = $derived(new Map(playlists.map((p) => [p.id, p])));
@@ -37,21 +44,27 @@ const byId = $derived(new Map(playlists.map((p) => [p.id, p])));
 const REVALIDATE_AFTER_MS = 30_000;
 
 async function load(opts?: { silent?: boolean }): Promise<void> {
+  if (offlineStore.bundled) return;
   if (inFlight) return inFlight;
+  const request = generation;
   inFlight = (async () => {
     if (!opts?.silent) isLoading = true;
     try {
       const response = await fetchPlaylists();
+      if (request !== generation) return;
       playlists = response.playlists;
       canExport = response.canExport;
       hasLoaded = true;
       loadedAt = Date.now();
       error = null;
     } catch (err) {
+      if (request !== generation) return;
       error = err instanceof Error ? err.message : 'Could not load playlists';
     } finally {
-      if (!opts?.silent) isLoading = false;
-      inFlight = null;
+      if (request === generation) {
+        if (!opts?.silent) isLoading = false;
+        inFlight = null;
+      }
     }
   })();
   return inFlight;
@@ -72,11 +85,23 @@ function upsert(playlist: LibraryPlaylist): LibraryPlaylist {
 }
 
 function byName(a: LibraryPlaylist, b: LibraryPlaylist): number {
-  return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || a.id - b.id;
+  return baseCollator.compare(a.name, b.name) || a.id - b.id;
 }
 
 async function create(name: string, songIds: number[] = []): Promise<LibraryPlaylist> {
   return upsert(await createPlaylist(name, songIds));
+}
+
+async function importPlaylist(
+  file: File,
+  options: PlaylistImportOptions
+): Promise<PlaylistImportResult> {
+  const result = await importPlaylistApi(file, options);
+  // A load already running may have read the list before the import.
+  await inFlight;
+  await load({ silent: true });
+  if (result.requested > 0) notifyWishlistActivity();
+  return result;
 }
 
 async function addSongs(id: number, songIds: number[]): Promise<PlaylistSongsResult> {
@@ -123,6 +148,15 @@ export function playlistSongs(
 }
 
 export const playlistsStore = {
+  reset(saved?: LibraryPlaylist[]) {
+    generation++;
+    inFlight = null;
+    playlists = saved ?? [];
+    hasLoaded = saved !== undefined;
+    loadedAt = saved ? Date.now() : 0;
+    error = null;
+    isLoading = canExport = false;
+  },
   get playlists() {
     return playlists;
   },
@@ -145,6 +179,7 @@ export const playlistsStore = {
   load,
   revalidate,
   create,
+  importPlaylist,
   addSongs,
   removeSong,
   reorder,

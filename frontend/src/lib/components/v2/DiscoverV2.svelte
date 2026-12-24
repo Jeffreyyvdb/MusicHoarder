@@ -1,6 +1,15 @@
+<script lang="ts" module>
+  import type { DiscoverPlaylistSummary as BrowsedPlaylist } from '#lib/api-client.ts';
+
+  // The unsearched grid as last shown, so coming back to the tab opens on it instead of a skeleton.
+  // An account switch reloads the document, so it never outlives its account.
+  let lastBrowse: BrowsedPlaylist[] | null = null;
+</script>
+
 <script lang="ts">
   import { untrack } from 'svelte';
   import { page } from '$app/state';
+  import { isDemo } from '#lib/auth/capabilities.ts';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { Switch } from '#lib/components/ui/switch/index.ts';
@@ -8,9 +17,20 @@
   import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
+  import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
-  import { Compass, Link2, Loader2, ListMusic, Plus, CircleCheck, Gift } from '@lucide/svelte';
+  import {
+    Compass,
+    Link2,
+    Loader2,
+    ListMusic,
+    Plus,
+    CircleCheck,
+    Gift,
+    RefreshCw,
+    Search
+  } from '@lucide/svelte';
   import {
     fetchDiscoverPlaylists,
     fetchDiscoverPlaylist,
@@ -22,9 +42,9 @@
     type DiscoverPlaylistDetail
   } from '#lib/api-client.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
+  import { useSearchStatusAnnouncer } from '#lib/hooks/search-status-announcer.svelte.ts';
   import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
   import { tabMemory } from '#lib/stores/tab-memory.svelte.ts';
-  import { discoverSearchAnnouncement } from '#lib/announcements.ts';
   import { albumTint } from '#lib/album-tint.ts';
   import { computeInitials, formatCompactCount } from '#lib/formatters.ts';
   import { toast } from 'svelte-sonner';
@@ -37,13 +57,12 @@
   const compact = $derived(isMobile.current);
 
   // ── Browse state ────────────────────────────────────────────────────────────
-  let playlists = $state<DiscoverPlaylistSummary[]>([]);
-  let loadingPlaylists = $state(true);
+  let playlists = $state<DiscoverPlaylistSummary[]>(lastBrowse ?? []);
+  let loadingPlaylists = $state(lastBrowse === null);
   let playlistsError = $state<string | null>(null);
 
   let searchQuery = $state('');
   let debouncedSearch = $state('');
-  let hadSearch = $state(false);
 
   // ── Detail state ──────────────────────────────────────────────────────────
   // The open playlist is a page of its own: /discover?playlist=spotify:<id>, a push from the grid,
@@ -80,6 +99,9 @@
 
   // ── Shared feedback ───────────────────────────────────────────────────────
   let busyKeys = $state(new Set<string>());
+  // Only a requester and the demo reach this page.
+  const canRequest = $derived(!isDemo(page.data.user));
+
   // Deploy-time switch: whether subscribing also auto-downloads. null until settings load.
   let downloadsEnabled = $state<boolean | null>(null);
 
@@ -112,6 +134,8 @@
       const res = await fetchDiscoverPlaylists(debouncedSearch ? { search: debouncedSearch } : {});
       if (token !== playlistsReq) return; // superseded by a newer load
       playlists = res.playlists;
+      if (!debouncedSearch) lastBrowse = playlists;
+      if (!quiet && playlists.some((p) => p.coverUrl === null)) void fillLateCovers(token);
     } catch (err) {
       if (token !== playlistsReq) return;
       if (!quiet) {
@@ -119,6 +143,21 @@
       }
     } finally {
       if (token === playlistsReq && !quiet) loadingPlaylists = false;
+    }
+  }
+
+  // The API answers with the covers it holds and looks the others up after that, so the first visit
+  // gets them from a second look. A cover still missing then comes with the next visit.
+  async function fillLateCovers(token: number) {
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    if (token !== playlistsReq) return;
+    try {
+      const res = await fetchDiscoverPlaylists(debouncedSearch ? { search: debouncedSearch } : {});
+      if (token !== playlistsReq) return;
+      const covers = new Map(res.playlists.map((p) => [p.id, p.coverUrl]));
+      for (const p of playlists) p.coverUrl ??= covers.get(p.id) ?? null;
+    } catch {
+      // The grid stays as it is, with a tint where the cover would be.
     }
   }
 
@@ -137,17 +176,24 @@
   $effect(() => {
     const q = searchQuery;
     const id = setTimeout(() => {
-      const trimmed = q.trim();
-      if (trimmed) hadSearch = true;
-      debouncedSearch = trimmed;
+      debouncedSearch = q.trim();
     }, 300);
     return () => clearTimeout(id);
   });
 
   // Reload the grid whenever the debounced search changes.
   $effect(() => {
-    void debouncedSearch;
-    void loadPlaylists();
+    const search = debouncedSearch;
+    untrack(() => {
+      if (search || !lastBrowse) {
+        void loadPlaylists();
+        return;
+      }
+      playlists = lastBrowse;
+      playlistsError = null;
+      loadingPlaylists = false;
+      void loadPlaylists(true);
+    });
   });
 
   async function loadDetail(id: string, quiet = false) {
@@ -255,6 +301,11 @@
     }
   }
 
+  function clearSearch() {
+    searchQuery = '';
+    debouncedSearch = '';
+  }
+
   function openAddLinkDialog() {
     addLinkDialog.open({
       onPlaylistSubscribed: (p, res) => {
@@ -291,13 +342,16 @@
     return debouncedSearch ? `${n} matching “${debouncedSearch}”` : `Most followed · ${n}`;
   });
 
-  const searchStatusText = $derived.by(() => {
-    if (loadingPlaylists || playlistsError) return null;
-    if (debouncedSearch) return discoverSearchAnnouncement(debouncedSearch, playlists.length);
-    if (hadSearch) {
-      return `Showing ${playlists.length} ${playlists.length === 1 ? 'playlist' : 'playlists'}.`;
-    }
-    return null;
+  useSearchStatusAnnouncer({
+    channel: 'discover-search',
+    query: () => debouncedSearch,
+    shown: () => playlists.length,
+    total: () => playlists.length,
+    singular: 'playlist',
+    plural: 'playlists',
+    loading: () => loadingPlaylists,
+    error: () => Boolean(playlistsError),
+    enabled: () => !playlistParam
   });
 
   // The cover's tint fills an empty cover (no artwork) — identity lives in the art.
@@ -377,7 +431,7 @@
                 {p.description}
               </p>
             {/if}
-            {#if !p.subscribed}
+            {#if canRequest && !p.subscribed}
               <!-- The page's one prominent action. -->
               <Button
                 size="pill"
@@ -398,7 +452,7 @@
           </div>
         </div>
 
-        {#if p.subscribed}
+        {#if canRequest && p.subscribed}
           <div class="pb-6 md:max-w-xl md:px-7">
             <GroupedList.Section
               header="Subscription"
@@ -442,18 +496,27 @@
         {:else if loadingDetail && detail.tracks.length === 0}
           <TrackListSkeleton />
         {:else if detail.tracks.length === 0}
-          <div class="flex flex-col items-center justify-center py-12 text-center">
-            <ListMusic class="text-muted-foreground mb-3 size-10" aria-hidden="true" />
-            <p class="text-body text-muted-foreground md:text-sm">No tracks found</p>
-          </div>
+          <EmptyState
+            icon={ListMusic}
+            title="No tracks found"
+            hint="This playlist has no archived tracks listed yet."
+            action={{
+              label: loadingDetail ? 'Retrying…' : 'Retry',
+              icon: RefreshCw,
+              disabled: loadingDetail,
+              onclick: () => void loadDetail(p.id)
+            }}
+            secondaryActions={[{ label: 'Back to Discover', icon: Compass, href: '/discover' }]}
+          />
         {:else}
           <ul class="md:px-3" aria-label="Songs">
             {#each detail.tracks as track, i (`${i}:${track.spotifyTrackId}`)}
               <li class="md:hover:bg-accent flex items-center gap-3 pl-4 md:rounded-md">
                 <span
                   class="text-subheadline text-muted-foreground w-7 shrink-0 text-right tabular-nums md:text-xs"
-                  >{i + 1}</span
                 >
+                  {i + 1}
+                </span>
                 <!-- The hairline starts at the text, like a UITableView inset separator. -->
                 <div
                   class="after:bg-separator relative flex min-h-14 min-w-0 flex-1 items-center gap-3 self-stretch py-2 pr-4 after:absolute after:inset-x-0 after:bottom-0 after:h-(--hairline) md:after:hidden"
@@ -532,13 +595,13 @@
         meta={gridMeta}
         metaFrom="lg"
         matches={{ shown: playlists.length, total: playlists.length }}
-        statusText={searchStatusText}
       >
         {#snippet search()}
           <SearchField bind:value={searchQuery} label="Search playlists" />
         {/snippet}
         {#snippet actions()}
-          {#if compact}
+          <!-- The layout mounts the add-link dialog for requesters only, so not for the demo. -->
+          {#if canRequest && compact}
             <Button
               variant="ghost"
               size="icon"
@@ -547,7 +610,7 @@
             >
               <Link2 />
             </Button>
-          {:else}
+          {:else if canRequest}
             <Button
               variant="outline"
               size="sm"
@@ -573,12 +636,35 @@
       {:else if loadingPlaylists}
         <PlaylistGridSkeleton />
       {:else if playlists.length === 0}
-        <div class="flex flex-col items-center justify-center py-12 text-center">
-          <Compass class="text-muted-foreground mb-3 size-10" aria-hidden="true" />
-          <p class="text-body text-muted-foreground md:text-sm">
-            {debouncedSearch ? 'No playlists match your search' : 'No playlists found'}
-          </p>
-        </div>
+        {#if debouncedSearch}
+          <EmptyState
+            role={null}
+            icon={Search}
+            title="No playlists match your search"
+            hint={canRequest
+              ? 'Check the spelling, clear the search, or add a playlist from a link.'
+              : 'Check the spelling or clear the search.'}
+            action={{ label: 'Clear search', onclick: clearSearch }}
+            secondaryActions={canRequest
+              ? [{ label: 'Add from link', icon: Link2, onclick: openAddLinkDialog }]
+              : []}
+          />
+        {:else}
+          <EmptyState
+            role={null}
+            icon={Compass}
+            title="No playlists found"
+            hint={canRequest
+              ? 'Add a playlist from a Spotify or YouTube link, or try loading again.'
+              : 'Try loading again.'}
+            action={canRequest
+              ? { label: 'Add from link', icon: Link2, onclick: openAddLinkDialog }
+              : { label: 'Retry', icon: RefreshCw, onclick: () => void loadPlaylists() }}
+            secondaryActions={canRequest
+              ? [{ label: 'Retry', icon: RefreshCw, onclick: () => void loadPlaylists() }]
+              : []}
+          />
+        {/if}
       {:else}
         <div
           class="grid grid-cols-2 gap-x-4 gap-y-5 px-4 pt-2 pb-4 sm:grid-cols-3 md:grid-cols-4 md:px-7 md:pt-4 lg:grid-cols-5"
@@ -592,7 +678,7 @@
               onOpen={rememberGridScroll}
               completed={playlist.subscribed}
               completedLabel="Subscribed"
-              onAction={() => subscribe(playlist)}
+              onAction={canRequest ? () => subscribe(playlist) : undefined}
               actionAriaLabel="Subscribe to {playlist.title}"
               actionTitle="Subscribe"
               isBusy={busyKeys.has(playlist.id)}
@@ -605,8 +691,10 @@
             href="https://spotifyplaylistarchive.com/"
             target="_blank"
             rel="noopener noreferrer"
-            class="text-primary underline-offset-2 hover:underline">Spotify Playlist Archive</a
-          >.
+            class="mh-inline-link mh-inline-link-touch"
+          >
+            Spotify Playlist Archive
+          </a>.
         </p>
       {/if}
     </ScrollArea>
@@ -616,9 +704,9 @@
 <AlertDialog.Root bind:open={confirmUnsubscribe}>
   <AlertDialog.Content>
     <AlertDialog.Header>
-      <AlertDialog.Title
-        >Unsubscribe from “{detail?.playlist.title ?? 'this playlist'}”?</AlertDialog.Title
-      >
+      <AlertDialog.Title>
+        Unsubscribe from “{detail?.playlist.title ?? 'this playlist'}”?
+      </AlertDialog.Title>
       <AlertDialog.Description>
         New tracks stop syncing into your wishlist and its sync history is dropped — subscribing
         again starts over. Tracks it already added stay on the wishlist and in your library.

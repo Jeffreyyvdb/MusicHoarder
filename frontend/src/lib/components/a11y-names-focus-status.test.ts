@@ -1,10 +1,9 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { parse, type AST } from 'svelte/compiler';
 import { render } from 'svelte/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { mediaFocusRingClass } from '#lib/utils.ts';
 import type { DirectoryMatchNode } from '#lib/api-client.ts';
+import { repeatModeAnnouncement } from '#lib/announcements.ts';
+import type { RepeatMode } from '#lib/stores/player.svelte.ts';
 import DirectoryTreeRow from './directories/DirectoryTreeRow.svelte';
 
 const mockState = {
@@ -31,8 +30,17 @@ const mockState = {
   duration: 210,
   volume: 0.75,
   isPlaying: true,
+  previewSong: null as { id: number; streamUrl: string } | null,
+  previewStatus: 'idle' as 'idle' | 'loading' | 'playing' | 'error',
   isPanelMounted: false,
   isMiniPlayerDismissed: false,
+  isCurrentSongLiked: false,
+  shuffle: false,
+  shuffleAvailable: true,
+  repeat: 'off' as RepeatMode,
+  repeatAvailable: true,
+  speedAdjustable: false,
+  playbackRate: 1,
   playbackStatus: 'playing' as
     | 'playing'
     | 'paused'
@@ -42,8 +50,27 @@ const mockState = {
     | 'failed'
 };
 
+vi.mock('#lib/stores/inbox-preview.svelte.ts', () => ({
+  inboxPreviewStore: {
+    get currentSong() {
+      return mockState.previewSong;
+    },
+    get status() {
+      return mockState.previewStatus;
+    },
+    errorMessage: null
+  }
+}));
+
 vi.mock('$app/navigation', () => ({
   goto: vi.fn()
+}));
+
+vi.mock('$app/state', () => ({
+  page: {
+    url: new URL('http://localhost/library?artist=The+Neon+Echoes'),
+    data: {}
+  }
 }));
 
 vi.mock('#lib/hooks/is-mobile.svelte.ts', () => ({
@@ -56,6 +83,7 @@ vi.mock('#lib/hooks/is-mobile.svelte.ts', () => ({
 
 vi.mock('#lib/stores/player.svelte.ts', () => ({
   playerStore: {
+    setDownloadedCheck: () => {},
     get currentSong() {
       return mockState.currentSong;
     },
@@ -89,14 +117,35 @@ vi.mock('#lib/stores/player.svelte.ts', () => ({
     get trackStep() {
       return 0;
     },
+    get shuffle() {
+      return mockState.shuffle;
+    },
+    get shuffleAvailable() {
+      return mockState.shuffleAvailable;
+    },
+    get repeat() {
+      return mockState.repeat;
+    },
+    get repeatAvailable() {
+      return mockState.repeatAvailable;
+    },
+    get speedAdjustable() {
+      return mockState.speedAdjustable;
+    },
+    get playbackRate() {
+      return mockState.playbackRate;
+    },
     togglePlay: vi.fn(),
     playNext: vi.fn(),
     playPrevious: vi.fn(),
+    toggleShuffle: vi.fn(),
+    cycleRepeat: vi.fn(),
     seek: vi.fn(),
     setVolume: vi.fn(),
     toggleMute: vi.fn(),
     dismissMiniPlayer: vi.fn(),
-    restoreMiniPlayer: vi.fn()
+    restoreMiniPlayer: vi.fn(),
+    shuffleFor: vi.fn(() => false)
   }
 }));
 
@@ -123,14 +172,25 @@ vi.mock('#lib/stores/playback-sync.svelte.ts', () => ({
   }
 }));
 
+const mockSongsById = new Map<number, { id: number; likedAtUtc?: string | null }>();
+
 vi.mock('#lib/stores/songs.svelte.ts', () => ({
   songsStore: {
-    songsById: new Map(),
+    songsById: mockSongsById,
+    likedAtOf: (song?: { likedAtUtc?: string | null }) =>
+      song && 'likedAtUtc' in song
+        ? (song.likedAtUtc ?? null)
+        : mockState.isCurrentSongLiked
+          ? '2026-01-01T00:00:00Z'
+          : null,
+    playStatsOf: () => ({ playCount: 0, lastPlayedAtUtc: null }),
     toggleLike: vi.fn()
   }
 }));
 
 const { default: MiniPlayer } = await import('./MiniPlayer.svelte');
+const { default: SongTransport } = await import('./file-browser/SongTransport.svelte');
+const { default: InboxPreviewButton } = await import('./v2/inbox/InboxPreviewButton.svelte');
 
 function isAriaHidden(element: AST.RegularElement): boolean {
   return element.attributes.some(
@@ -177,6 +237,8 @@ describe('MiniPlayer accessible names, phrasing markup, and slider focus rings',
     mockState.duration = 210;
     mockState.isPanelMounted = false;
     mockState.isMiniPlayerDismissed = false;
+    mockState.isCurrentSongLiked = false;
+    mockSongsById.clear();
     mockState.playbackStatus = 'playing';
     mockState.currentSong = {
       id: 42,
@@ -239,30 +301,6 @@ describe('MiniPlayer accessible names, phrasing markup, and slider focus rings',
     expect(ariaLabelMatch![1]).toContain('Open now playing');
   });
 
-  it('desktop seek and volume sliders apply mediaFocusRingClass and volume reveals fill/thumb on focus-visible', () => {
-    mockState.isMobile = false;
-    const { body } = render(MiniPlayer);
-
-    const seekSlider = body.match(/<div\b[^>]*aria-label="Seek"[^>]*>/);
-    expect(seekSlider).not.toBeNull();
-    expect(seekSlider![0]).not.toContain('focus-visible:outline-hidden');
-    for (const token of mediaFocusRingClass.split(' ')) {
-      expect(seekSlider![0]).toContain(token);
-    }
-
-    const volumeSlider = body.match(
-      /<div\b[^>]*aria-label="Volume"[^>]*>([\s\S]*?)<\/div>\s*<\/div>\s*<\/div>/
-    );
-    expect(volumeSlider).not.toBeNull();
-    const [volumeRoot, volumeInner] = volumeSlider!;
-    expect(volumeRoot).not.toContain('focus-visible:outline-hidden');
-    for (const token of mediaFocusRingClass.split(' ')) {
-      expect(volumeRoot).toContain(token);
-    }
-    expect(volumeInner).toContain('group-focus-visible:bg-primary');
-    expect(volumeInner).toContain('group-focus-visible:opacity-100');
-  });
-
   it('seek slider announces 0:00 at track start and exposes aria-disabled when seeking is unavailable', () => {
     mockState.isMobile = false;
     mockState.currentTime = 0;
@@ -282,66 +320,6 @@ describe('MiniPlayer accessible names, phrasing markup, and slider focus rings',
     expect(disabledSlider).not.toBeNull();
     expect(disabledSlider![0]).toContain('aria-valuetext="0:00 of —"');
     expect(disabledSlider![0]).toContain('aria-disabled="true"');
-  });
-
-  it('renders the mobile floating restore pill with 44px target, glass chrome, focus-ring, 24px cover, live equalizer, and accessible track label', () => {
-    mockState.isMobile = true;
-    mockState.isMiniPlayerDismissed = true;
-    mockState.playbackStatus = 'playing';
-    const { body } = render(MiniPlayer);
-
-    const pillMatch = body.match(
-      /<button\b[^>]*data-mh-mini-restore="compact"[^>]*>([\s\S]*?)<\/button>/
-    );
-    expect(pillMatch).not.toBeNull();
-    const [fullTag, inner] = pillMatch!;
-
-    expect(fullTag).toContain('aria-label="Show player, Midnight Drive by The Neon Echoes"');
-    expect(fullTag).toContain('mh-glass');
-    expect(fullTag).toContain('mh-chrome');
-    expect(fullTag).toContain('min-h-11');
-    expect(fullTag).toContain('min-w-11');
-    expect(fullTag).toContain('focus-ring');
-    expect(fullTag).not.toContain('focus-visible:outline-hidden');
-    expect(fullTag).toContain('bottom-(--mh-player-bottom)');
-    expect(inner).toContain('width: 24px; height: 24px');
-    expect(inner).toContain('mh-eq is-playing');
-    expect(textFromHtml(inner)).toBe('Show player');
-
-    mockState.playbackStatus = 'paused';
-    const pausedBody = render(MiniPlayer).body;
-    expect(pausedBody).toContain('data-mh-mini-restore="compact"');
-    expect(pausedBody).not.toContain('mh-eq is-playing');
-  });
-
-  it('renders the desktop floating restore pill with thumbnail, Show player trigger, and quick play/pause button', () => {
-    mockState.isMobile = false;
-    mockState.isMiniPlayerDismissed = true;
-    mockState.playbackStatus = 'playing';
-    const { body } = render(MiniPlayer);
-
-    expect(body).toContain('data-mh-mini-restore="wide"');
-    expect(body).toContain('role="group"');
-    expect(body).toContain('mh-glass');
-    expect(body).toContain('mh-chrome');
-
-    const triggerMatch = body.match(
-      /<button\b[^>]*data-mh-mini-restore-trigger[^>]*>([\s\S]*?)<\/button>/
-    );
-    expect(triggerMatch).not.toBeNull();
-    expect(triggerMatch![0]).toContain(
-      'aria-label="Show player, Midnight Drive by The Neon Echoes"'
-    );
-    expect(triggerMatch![0]).toContain('focus-ring');
-    expect(triggerMatch![1]).toContain('width: 24px; height: 24px');
-    expect(textFromHtml(triggerMatch![1])).toBe('Show player');
-
-    const toggleMatch = body.match(
-      /<button\b[^>]*data-mh-mini-restore-toggle[^>]*>[\s\S]*?<\/button>/
-    );
-    expect(toggleMatch).not.toBeNull();
-    expect(toggleMatch![0]).toContain('focus-ring');
-    expect(toggleMatch![0]).toContain('aria-label="Pause"');
   });
 
   it('hides the restore pill when playback stops or when Now Playing is mounted', () => {
@@ -404,114 +382,172 @@ describe('DirectoryTreeRow accessible names and status text', () => {
     expect(body).toContain('1 failed');
   });
 
-  it('starts the desktop enrich button accessible name with "Add to library" in idle state and "Failed" in error state', () => {
-    const { body } = render(DirectoryTreeRow, {
+  it('renders non-expandable leaf folders inside a div without a row button or aria-expanded, while keeping expandable folders as buttons', () => {
+    const leafNode: DirectoryMatchNode = {
+      ...sampleNode,
+      name: 'EmptyFolder',
+      path: '/music/EmptyFolder',
+      total: 0,
+      matched: 0,
+      notMatched: 0,
+      done: 0,
+      needsReview: 0,
+      failed: 0,
+      pending: 0,
+      matchedPct: 0,
+      directFileCount: 0,
+      children: []
+    };
+
+    const { body: leafBody } = render(DirectoryTreeRow, {
+      props: { node: leafNode }
+    });
+
+    expect(leafBody).toContain('EmptyFolder');
+    expect(leafBody).not.toContain('aria-expanded=');
+    expect(leafBody).not.toMatch(/<button\b[^>]*>[\s\S]*?EmptyFolder[\s\S]*?<\/button>/);
+    expect(leafBody).toMatch(
+      /<div\b[^>]*class="[^"]*cursor-default[^"]*"[^>]*style="--depth:\s*0;?"[^>]*>[\s\S]*?EmptyFolder/
+    );
+    expect(leafBody).not.toMatch(/<div\b[^>]*focus-ring-inset[^>]*>[\s\S]*?EmptyFolder/);
+
+    // Expandable via directFileCount > 0 renders a native button with aria-expanded="false".
+    const { body: expandableFilesBody } = render(DirectoryTreeRow, {
       props: { node: sampleNode }
     });
-
-    const enrichButton = body.match(
-      /<button\b[^>]*aria-label="Add to library: Albums"[^>]*>([\s\S]*?)<\/button>/
+    expect(expandableFilesBody).toMatch(
+      /<button\b[^>]*type="button"[^>]*aria-expanded="false"[^>]*>[\s\S]*?Albums[\s\S]*?<\/button>/
     );
-    expect(enrichButton).not.toBeNull();
-    expect(textFromHtml(enrichButton![1])).toBe('Add to library');
 
-    // Error state label starts with "Failed" matching the visible "Failed" text.
-    const source = readFileSync(
-      resolve(import.meta.dirname, 'directories/DirectoryTreeRow.svelte'),
-      'utf8'
-    );
-    expect(source).toContain('`Failed: retry adding ${name} to library`');
-    expect(source).toContain('`Add to library: ${name}`');
-  });
-
-  it('uses shared Spinner with role="status" while enriching and pairs AlertCircle with sr-only text', () => {
-    const { body } = render(DirectoryTreeRow, {
-      props: { node: sampleNode, enrichingPaths: new Set([sampleNode.path]) }
+    // Expandable via child folders (directFileCount === 0, children.length > 0) also renders a button.
+    const parentNode: DirectoryMatchNode = {
+      ...leafNode,
+      name: 'ParentFolder',
+      path: '/music/ParentFolder',
+      children: [leafNode]
+    };
+    const { body: expandableChildrenBody } = render(DirectoryTreeRow, {
+      props: { node: parentNode }
     });
-
-    expect(body).toContain('role="status"');
-    expect(body).toContain('aria-label="Adding…"');
-
-    const source = readFileSync(
-      resolve(import.meta.dirname, 'directories/DirectoryTreeRow.svelte'),
-      'utf8'
+    expect(expandableChildrenBody).toMatch(
+      /<button\b[^>]*type="button"[^>]*aria-expanded="false"[^>]*>[\s\S]*?ParentFolder[\s\S]*?<\/button>/
     );
-    expect(source).not.toContain('<Loader2 class="text-primary size-4 animate-spin" aria-label=');
-    expect(source).not.toContain('<AlertCircle class="text-destructive-text size-4" aria-label=');
-    expect(source).toContain('<Spinner class="text-primary" aria-label={enrichLabel} />');
-    expect(source).toContain(
-      '<AlertCircle class="text-destructive-text size-4" aria-hidden="true" />'
-    );
-    expect(source).toContain('{enrichLabel}');
   });
 });
 
-describe('Semantic ARIA patterns across catalog, settings, and Spotify components', () => {
-  it('CatalogTrackRows hides the visual E badge glyph and exposes Explicit via sr-only', () => {
-    const source = readFileSync(
-      resolve(import.meta.dirname, 'catalog/CatalogTrackRows.svelte'),
-      'utf8'
-    );
+describe('Toggle primitives and binary controls ARIA name/state contract', () => {
+  it('MiniPlayer desktop favourite button uses FavouriteButton with static aria-label="Favourite" and dynamic aria-pressed', () => {
+    mockState.isMobile = false;
+    mockState.isPanelMounted = false;
+    mockState.isMiniPlayerDismissed = false;
+    mockState.currentSong = {
+      id: 42,
+      title: 'Midnight Drive',
+      artist: 'The Neon Echoes',
+      album: 'Night Tapes',
+      coverUrl: null
+    };
+    mockSongsById.clear();
+    mockSongsById.set(42, { id: 42 });
 
-    expect(source).not.toContain('aria-label="Explicit"');
-    expect(source).toContain(
-      '<span aria-hidden="true">E</span><span class="sr-only">Explicit</span>'
-    );
+    mockState.isCurrentSongLiked = false;
+    const unlikedBody = render(MiniPlayer).body;
+    const unlikedFav = unlikedBody.match(/<button\b[^>]*aria-label="Favourite"[^>]*>/);
+    expect(unlikedFav).not.toBeNull();
+    expect(unlikedFav![0]).toContain('data-slot="button"');
+    expect(unlikedFav![0]).toContain('aria-pressed="false"');
+    expect(unlikedBody).not.toContain('aria-label="Add to favourites"');
+    expect(unlikedBody).not.toContain('aria-label="Remove from favourites"');
+
+    mockState.isCurrentSongLiked = true;
+    const likedBody = render(MiniPlayer).body;
+    const likedFav = likedBody.match(/<button\b[^>]*aria-label="Favourite"[^>]*>/);
+    expect(likedFav).not.toBeNull();
+    expect(likedFav![0]).toContain('data-slot="button"');
+    expect(likedFav![0]).toContain('aria-pressed="true"');
+    expect(likedBody).not.toContain('aria-label="Remove from favourites"');
   });
 
-  it('CatalogAlbumPage, CatalogArtistPage, and YourLibraryV2 use role="status" with sr-only loading text', () => {
-    const cases = [
-      { file: 'catalog/CatalogAlbumPage.svelte', label: 'Loading album' },
-      { file: 'catalog/CatalogArtistPage.svelte', label: 'Loading artist' },
-      { file: 'v2/YourLibraryV2.svelte', label: 'Loading library' }
-    ];
+  it.each([
+    { mode: 'off' as RepeatMode, expectedLabel: 'Repeat off', expectActiveAttr: false },
+    { mode: 'all' as RepeatMode, expectedLabel: 'Repeat all', expectActiveAttr: true },
+    { mode: 'one' as RepeatMode, expectedLabel: 'Repeat one', expectActiveAttr: true }
+  ])(
+    'SongTransport repeat button omits aria-pressed and exposes "$expectedLabel" for mode "$mode"',
+    ({ mode, expectedLabel, expectActiveAttr }) => {
+      mockState.repeat = mode;
+      mockState.repeatAvailable = true;
+      mockState.shuffle = false;
+      mockState.shuffleAvailable = true;
 
-    for (const { file, label } of cases) {
-      const source = readFileSync(resolve(import.meta.dirname, file), 'utf8');
-      expect(source).not.toContain(`aria-label="${label}"`);
-      expect(source).toContain('role="status"');
-      expect(source).toContain(`<span class="sr-only">${label}</span>`);
+      expect(repeatModeAnnouncement(mode)).toBe(expectedLabel);
+
+      const { body } = render(SongTransport, {
+        props: {
+          isActive: true,
+          isPlaying: true,
+          fallbackDuration: 210,
+          onPlayToggle: vi.fn(),
+          shuffle: true
+        }
+      });
+
+      const repeatBtn = body.match(
+        new RegExp(`<button\\b[^>]*aria-label="${expectedLabel}"[^>]*>`)
+      );
+      expect(repeatBtn).not.toBeNull();
+      expect(repeatBtn![0]).not.toContain('aria-pressed');
+      expect(repeatBtn![0]).toContain(`title="${expectedLabel}"`);
+      if (expectActiveAttr) {
+        expect(repeatBtn![0]).toContain('data-active=""');
+      } else {
+        expect(repeatBtn![0]).not.toContain('data-active=');
+      }
+
+      // Shuffle remains a binary toggle button with static aria-label="Shuffle" and aria-pressed.
+      const shuffleBtn = body.match(/<button\b[^>]*aria-label="Shuffle"[^>]*>/);
+      expect(shuffleBtn).not.toBeNull();
+      expect(shuffleBtn![0]).toContain('aria-pressed="false"');
     }
-  });
+  );
 
-  it('InstanceSettingsCard and YouTubeCookiesCard use the shared Spinner primitive instead of raw aria-labeled Loader2', () => {
-    for (const file of [
-      'settings/InstanceSettingsCard.svelte',
-      'settings/YouTubeCookiesCard.svelte'
-    ]) {
-      const source = readFileSync(resolve(import.meta.dirname, file), 'utf8');
-      expect(source).toContain('<Spinner ');
-      expect(source).not.toMatch(/<Loader2\b[^>]*aria-label=/);
-    }
-  });
+  it('InboxPreviewButton omits aria-pressed and aligns dynamic Preview/Pause aria-label with visible text (SC 2.5.3)', () => {
+    const song = {
+      id: 99,
+      title: 'Night Drive',
+      artist: 'The Neon Echoes',
+      album: 'Night Tapes',
+      streamUrl: '/api/songs/99/stream'
+    };
 
-  it('spotify/+page.svelte and PlaylistDetailView.svelte hide Clock icons and expose Duration via sr-only', () => {
-    for (const file of [
-      '../../routes/(app)/spotify/+page.svelte',
-      'spotify/PlaylistDetailView.svelte'
-    ]) {
-      const source = readFileSync(resolve(import.meta.dirname, file), 'utf8');
-      expect(source).not.toContain('aria-label="Duration"');
-      expect(source).toContain('<Clock class="inline size-3.5" aria-hidden="true" />');
-      expect(source).toMatch(/<span class="sr-only"\s*>Duration<\/span\s*>/);
-    }
-  });
-});
-
-describe('InstanceSettingsCard remove/undo button accessibility', () => {
-  it('omits aria-pressed and aligns aria-label with visible Remove/Undo text', () => {
-    const source = readFileSync(
-      resolve(import.meta.dirname, 'settings/InstanceSettingsCard.svelte'),
-      'utf8'
+    mockState.previewSong = null;
+    mockState.previewStatus = 'idle';
+    const stoppedBody = render(InboxPreviewButton, { props: { song } }).body;
+    const stoppedBtn = stoppedBody.match(
+      /<button\b([^>]*)aria-label="([^"]+)"([^>]*)>([\s\S]*?)<\/button>/
     );
+    expect(stoppedBtn).not.toBeNull();
+    const [, stoppedBefore, stoppedLabel, stoppedAfter, stoppedInner] = stoppedBtn!;
+    const stoppedAttrs = `${stoppedBefore} ${stoppedAfter}`;
+    const stoppedVisible = textFromHtml(stoppedInner);
+    expect(stoppedAttrs).not.toContain('aria-pressed');
+    expect(stoppedVisible).toBe('Preview');
+    expect(stoppedLabel).toBe('Preview Night Drive');
+    expect(stoppedLabel.toLowerCase().startsWith(stoppedVisible.toLowerCase())).toBe(true);
 
-    const removeSnippet = source.match(/\{#snippet remove\(\)\}([\s\S]*?)\{\/snippet\}/);
-    expect(removeSnippet).not.toBeNull();
-    const snippetBody = removeSnippet![1];
-
-    expect(snippetBody).not.toContain('aria-pressed');
-    expect(snippetBody).toContain('`Undo removing ${labelOf(s.key)}`');
-    expect(snippetBody).toContain('`Remove saved ${labelOf(s.key)}`');
-    expect(snippetBody).toContain("{draft.clear ? 'Undo' : 'Remove'}");
+    mockState.previewSong = song;
+    mockState.previewStatus = 'playing';
+    const playingBody = render(InboxPreviewButton, { props: { song } }).body;
+    const playingBtn = playingBody.match(
+      /<button\b([^>]*)aria-label="([^"]+)"([^>]*)>([\s\S]*?)<\/button>/
+    );
+    expect(playingBtn).not.toBeNull();
+    const [, playingBefore, playingLabel, playingAfter, playingInner] = playingBtn!;
+    const playingAttrs = `${playingBefore} ${playingAfter}`;
+    const playingVisible = textFromHtml(playingInner);
+    expect(playingAttrs).not.toContain('aria-pressed');
+    expect(playingVisible).toBe('Pause');
+    expect(playingLabel).toBe('Pause preview of Night Drive');
+    expect(playingLabel.toLowerCase().startsWith(playingVisible.toLowerCase())).toBe(true);
   });
 });

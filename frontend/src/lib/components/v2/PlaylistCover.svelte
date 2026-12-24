@@ -1,11 +1,8 @@
 <script lang="ts">
   import Cover from '#lib/components/file-browser/Cover.svelte';
-  import {
-    albumKeyForSong,
-    coverUrlForSong,
-    type ApiSong,
-    type LibraryPlaylist
-  } from '#lib/api-client.ts';
+  import type { LibraryPlaylist } from '#lib/api/playlists.ts';
+  import { albumKeyForSong, type ApiSong } from '#lib/api/songs.ts';
+  import { coverUrlForSong } from '#lib/media-urls.ts';
   import { playlistSongs } from '#lib/stores/playlists.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { cn } from '#lib/utils.ts';

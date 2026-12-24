@@ -18,6 +18,7 @@ public class UpgradeProviderGateTests
             sidecar: null!, catalogSearch: null!,
             spotifyCredentials: null!,
             options: Monitor(new StreamingFlacOptions { Enabled = true, SidecarUrl = "http://sidecar:8080" }),
+            enricherOptions: null!,
             logger: NullLogger<StreamingFlacDownloadProvider>.Instance);
 
         Assert.True(provider.RequiresStreamingIdentity);
@@ -32,6 +33,7 @@ public class UpgradeProviderGateTests
             sidecar: null!, catalogSearch: null!,
             spotifyCredentials: null!,
             options: Monitor(new StreamingFlacOptions()), // Enabled=false
+            enricherOptions: null!,
             logger: NullLogger<StreamingFlacDownloadProvider>.Instance);
 
         Assert.False(provider.CanUpgrade(Floor(AudioCodecTier.Lossy)));

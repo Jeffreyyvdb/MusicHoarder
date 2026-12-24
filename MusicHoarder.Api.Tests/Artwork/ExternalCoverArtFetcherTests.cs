@@ -6,6 +6,7 @@ using MusicHoarder.Api.CoverArtArchive;
 using MusicHoarder.Api.Deezer;
 using MusicHoarder.Api.Enrichment;
 using MusicHoarder.Api.Options;
+using MusicHoarder.Api.Providers;
 using MusicHoarder.Api.Spotify;
 
 namespace MusicHoarder.Api.Tests.Artwork;
@@ -84,24 +85,6 @@ public class ExternalCoverArtFetcherTests
         Assert.Equal(1, spotify.SearchCalls);
         Assert.Equal(0, caa.ReleaseCalls);
         Assert.Equal(0, deezer.SearchCalls);
-    }
-
-    [Fact]
-    public async Task CoverArtArchiveHitShortCircuitsTheChain()
-    {
-        var caa = new StubCaa { Release = new CoverArtArchiveImage(Png, "image/png") };
-        var deezer = new StubDeezer();
-        var apple = new StubApple();
-        var fetcher = CreateFetcher(caa, deezer, apple);
-
-        var result = await fetcher.FetchAsync(FullQuery);
-
-        Assert.NotNull(result.Cover);
-        Assert.Equal("coverartarchive", result.Cover.Source);
-        Assert.Equal("image/png", result.Cover.ContentType);
-        Assert.False(result.HadTransientFailure);
-        Assert.Equal(0, deezer.SearchCalls);
-        Assert.Equal(0, apple.SearchCalls);
     }
 
     [Fact]
@@ -197,22 +180,6 @@ public class ExternalCoverArtFetcherTests
     }
 
     [Fact]
-    public async Task ItunesArtworkIsUpgradedTo3000()
-    {
-        var apple = new StubApple { AlbumId = "a1", ArtworkUrl = "https://is1.example/path/100x100bb.jpg" };
-        var http = new UrlKeyedImageHandler
-        {
-            ["https://is1.example/path/3000x3000bb.jpg"] = (HttpStatusCode.OK, Png, "image/jpeg"),
-        };
-        var fetcher = CreateFetcher(new StubCaa(), new StubDeezer(), apple, http);
-
-        var result = await fetcher.FetchAsync(FullQuery);
-
-        Assert.Equal("itunes", result.Cover?.Source);
-        Assert.Equal(["https://is1.example/path/3000x3000bb.jpg"], http.RequestedUrls);
-    }
-
-    [Fact]
     public async Task ItunesFallsBackToOriginalUrlWhenUpgradeMissing()
     {
         var apple = new StubApple { AlbumId = "a1", ArtworkUrl = "https://is1.example/path/100x100bb.jpg" };
@@ -227,22 +194,6 @@ public class ExternalCoverArtFetcherTests
         Assert.Equal("itunes", result.Cover?.Source);
         Assert.Equal(2, http.RequestedUrls.Count);
         Assert.Equal("https://is1.example/path/100x100bb.jpg", http.RequestedUrls[1]);
-    }
-
-    [Fact]
-    public async Task SpotifyUsesMatchedTrackIdBeforeAnySearch()
-    {
-        var spotify = new StubSpotifyCatalog { TrackAlbumId = "sa1", ImageUrl = "https://i.scdn.example/ab.jpg" };
-        var deezer = new StubDeezer { AlbumId = "d1", CoverUrl = "https://cdn.deezer.example/c.jpg" };
-        var http = new UrlKeyedImageHandler { ["https://i.scdn.example/ab.jpg"] = (HttpStatusCode.OK, Png, "image/jpeg") };
-        var fetcher = CreateFetcher(new StubCaa(), deezer, new StubApple(), http, spotify: spotify, spotifyCredentials: true);
-
-        var result = await fetcher.FetchAsync(new ExternalCoverArtQuery(null, null, "Artist", "Album", SpotifyTrackId: "t1"));
-
-        Assert.Equal("spotify", result.Cover?.Source);
-        Assert.Equal(1, spotify.TrackAlbumIdCalls);
-        Assert.Equal(0, spotify.SearchCalls);
-        Assert.Equal(0, deezer.SearchCalls);
     }
 
     [Fact]
@@ -302,23 +253,6 @@ public class ExternalCoverArtFetcherTests
     }
 
     [Fact]
-    public async Task EditionQualifiedTitleStillVerifies()
-    {
-        var deezer = new StubDeezer
-        {
-            AlbumId = "d1",
-            CoverUrl = "https://cdn.deezer.example/c.jpg",
-            CandidateTitle = "Album Deluxe Edition",
-        };
-        var http = new UrlKeyedImageHandler { ["https://cdn.deezer.example/c.jpg"] = (HttpStatusCode.OK, Png, "image/jpeg") };
-        var fetcher = CreateFetcher(new StubCaa(), deezer, new StubApple(), http);
-
-        var result = await fetcher.FetchAsync(new ExternalCoverArtQuery(null, null, "Artist", "Album"));
-
-        Assert.Equal("deezer", result.Cover?.Source);
-    }
-
-    [Fact]
     public async Task SniffedMimeOverridesBogusContentType()
     {
         var deezer = new StubDeezer { AlbumId = "d1", CoverUrl = "https://cdn.deezer.example/c" };
@@ -338,7 +272,7 @@ public class ExternalCoverArtFetcherTests
     [InlineData("https://is1.example/x/100x100bb.png", "https://is1.example/x/3000x3000bb.png")]
     [InlineData("https://is1.example/x/600x600bb.jpg", "https://is1.example/x/600x600bb.jpg")]
     public void UpgradeItunesArtworkUrlRewritesOnlyTheThumbnailSegment(string input, string expected)
-        => Assert.Equal(expected, ExternalCoverArtFetcher.UpgradeItunesArtworkUrl(input));
+        => Assert.Equal(expected, AppleMusicCoverArtProvider.UpgradeItunesArtworkUrl(input));
 
     private static ExternalCoverArtFetcher CreateFetcher(
         StubCaa caa,
@@ -357,13 +291,33 @@ public class ExternalCoverArtFetcherTests
         };
         configure?.Invoke(options);
 
-        return new ExternalCoverArtFetcher(
-            caa,
-            spotify ?? new StubSpotifyCatalog(),
-            new StubCredentials(spotifyCredentials),
-            deezer, apple,
+        var wrappedOptions = Microsoft.Extensions.Options.Options.Create(options);
+        var credentials = new StubCredentials(spotifyCredentials);
+        var downloader = new CoverImageDownloader(
             new HttpClient(http ?? new UrlKeyedImageHandler()),
-            Microsoft.Extensions.Options.Options.Create(options),
+            wrappedOptions,
+            NullLogger<CoverImageDownloader>.Instance);
+        ICoverArtProvider[] providers =
+        [
+            new SpotifyCoverArtProvider(spotify ?? new StubSpotifyCatalog(), credentials, downloader),
+            new CoverArtArchiveCoverProvider(caa, downloader),
+            new DeezerCoverArtProvider(deezer, downloader),
+            new AppleMusicCoverArtProvider(apple, downloader),
+        ];
+        var registry = new StaticProviderRegistry()
+            .Register(ProviderModuleIds.CoverSpotify, ProviderCategory.AlbumCover, 100,
+                options.EnableExternalCoverArtFetch && options.EnableSpotifyCovers)
+            .Register(ProviderModuleIds.CoverArtArchive, ProviderCategory.AlbumCover, 200,
+                options.EnableExternalCoverArtFetch && options.EnableCoverArtArchiveCovers)
+            .Register(ProviderModuleIds.CoverDeezer, ProviderCategory.AlbumCover, 300,
+                options.EnableExternalCoverArtFetch && options.EnableDeezerCovers)
+            .Register(ProviderModuleIds.CoverAppleMusic, ProviderCategory.AlbumCover, 400,
+                options.EnableExternalCoverArtFetch && options.EnableAppleMusicCovers);
+
+        return new ExternalCoverArtFetcher(
+            providers,
+            credentials,
+            registry,
             NullLogger<ExternalCoverArtFetcher>.Instance);
     }
 

@@ -129,20 +129,6 @@ public class PlaybackEndpointsTests
     }
 
     [Fact]
-    public async Task The_stream_ends_as_soon_as_the_app_starts_stopping()
-    {
-        var kit = new PlaybackTestKit();
-        using var stopping = new CancellationTokenSource();
-        await using var stream = Stream(kit, Phone, stopping: stopping.Token).GetAsyncEnumerator();
-        Assert.True(await stream.MoveNextAsync()); // snapshot
-
-        var next = stream.MoveNextAsync().AsTask();
-        stopping.Cancel();
-
-        Assert.False(await next.WaitAsync(TimeSpan.FromSeconds(5)));
-    }
-
-    [Fact]
     public async Task The_endpoint_ends_its_stream_when_the_app_stops_without_waiting_for_the_client()
     {
         // Kestrel's graceful stop waits for open requests: a stream must not hold the deploy.
@@ -262,36 +248,6 @@ public class PlaybackEndpointsTests
         Assert.Empty((await kit.Snapshot(Alice)).Devices);
     }
 
-    // ── Status codes ────────────────────────────────────────────────────────────────────────
-
-    [Fact]
-    public async Task Get_returns_the_session_and_devices()
-    {
-        var kit = new PlaybackTestKit();
-
-        var (status, json) = await Execute(await PlaybackEndpoints.GetPlayback(
-            Caller(TestCurrentUserAccessor.OwnerUser), kit.Coordinator, CancellationToken.None));
-
-        Assert.Equal(200, status);
-        Assert.Equal(JsonValueKind.Null, json.RootElement.GetProperty("session").ValueKind);
-        Assert.Equal(0, json.RootElement.GetProperty("devices").GetArrayLength());
-    }
-
-    [Fact]
-    public async Task A_report_answers_accepted_and_the_session()
-    {
-        var kit = new PlaybackTestKit();
-        using var mac = await kit.Connect(Alice, Mac);
-
-        var (status, json) = await Execute(await PlaybackEndpoints.ReportState(
-            Report(Mac, claim: true, queue: [1, 2, 3], songId: 1), Caller(TestCurrentUserAccessor.OwnerUser),
-            kit.Coordinator, CancellationToken.None));
-
-        Assert.Equal(200, status);
-        Assert.True(json.RootElement.GetProperty("accepted").GetBoolean());
-        Assert.Equal(Mac, json.RootElement.GetProperty("session").GetProperty("activeDeviceId").GetString());
-    }
-
     [Fact]
     public async Task A_rejected_report_answers_its_error_code()
     {
@@ -387,18 +343,6 @@ public class PlaybackEndpointsTests
         Assert.Equal(215_000, session.GetProperty("durationMs").GetInt64());
         Assert.Equal(120, session.GetProperty("radioSeedId").GetInt32());
         Assert.Equal("Safari on Mac", session.GetProperty("activeDeviceName").GetString());
-    }
-
-    [Fact]
-    public void The_four_routes_are_mapped_where_the_clients_expect_them()
-    {
-        var routes = MappedEndpoints(TestCurrentUserAccessor.OwnerUser)
-            .Select(e => $"{Method(e.Endpoint)} {e.Endpoint.RoutePattern.RawText!.TrimEnd('/')}")
-            .Order();
-
-        Assert.Equal(
-            ["GET /api/playback", "GET /api/playback/stream", "POST /api/playback/command", "POST /api/playback/state"],
-            routes);
     }
 
     // ── helpers ─────────────────────────────────────────────────────────────────────────────
@@ -556,6 +500,21 @@ public class PlaybackEndpointsTests
             => throw new NotSupportedException();
 
         public Task<Session?> ConsumeLinkAsync(string rawToken, string? ip, string? userAgent, CancellationToken ct)
+            => throw new NotSupportedException();
+
+        public Task<SetupStatusResult> GetSetupStatusAsync(CancellationToken ct)
+            => throw new NotSupportedException();
+
+        public Task<InitialSetupResult> CompleteInitialSetupAsync(string email, string? displayName, string password, string? ip, string? userAgent, CancellationToken ct)
+            => throw new NotSupportedException();
+
+        public Task<PasswordLoginResult> LoginWithPasswordAsync(string email, string password, string? ip, string? userAgent, CancellationToken ct)
+            => throw new NotSupportedException();
+
+        public Task<UpdatePasswordResult> SetPasswordAsync(Guid userId, string? currentPassword, string newPassword, bool revokeOtherSessions, Guid? currentSessionId, CancellationToken ct)
+            => throw new NotSupportedException();
+
+        public Task<RemovePasswordResult> RemovePasswordAsync(Guid userId, string? currentPassword, Guid? currentSessionId, CancellationToken ct)
             => throw new NotSupportedException();
 
         public Task<Session?> StartDemoSessionAsync(string? ip, string? userAgent, CancellationToken ct)

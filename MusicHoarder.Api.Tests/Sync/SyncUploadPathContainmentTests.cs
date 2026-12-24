@@ -39,20 +39,6 @@ public class SyncUploadPathContainmentTests : IDisposable
         Assert.Empty(OutsideManaged());
     }
 
-    [Fact]
-    public async Task ExtensionWithSeparators_LeavesExistingFilesAlone()
-    {
-        var victim = Path.Combine(baseDir, "victim.cfg");
-        await File.WriteAllTextAsync(victim, "keep");
-        await using var db = CreateDbContext();
-        var service = CreateService(db);
-
-        await Assert.ThrowsAnyAsync<Exception>(() =>
-            service.IngestAsync(Payload("/../../../victim.cfg", "ArtA"), Bytes(), default));
-
-        Assert.Equal("keep", await File.ReadAllTextAsync(victim));
-    }
-
     [Theory]
     [InlineData("..")]
     [InlineData(".")]

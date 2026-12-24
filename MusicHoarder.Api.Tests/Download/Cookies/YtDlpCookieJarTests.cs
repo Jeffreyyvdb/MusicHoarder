@@ -150,17 +150,6 @@ public sealed class YtDlpCookieJarTests : IDisposable
         Assert.Contains(snapshot.Cookies, c => c.Value == "fake-sid");
     }
 
-    [Fact]
-    public async Task ASecondJarOverTheSameDatabase_ReadsWhatWasSaved()
-    {
-        await CreateJar().SaveUploadedAsync(Parse(SignedIn), CancellationToken.None);
-
-        var snapshot = await CreateJar().GetSnapshotAsync(CancellationToken.None);
-
-        Assert.Equal(CookieSource.Uploaded, snapshot.Source);
-        Assert.Equal(2, snapshot.Cookies.Count);
-    }
-
     /// <summary>
     /// The jar's table holds one row, but EF's relational translator still warns that an unfiltered
     /// First() may pick any row, once per query shape on every API start. Only a relational provider

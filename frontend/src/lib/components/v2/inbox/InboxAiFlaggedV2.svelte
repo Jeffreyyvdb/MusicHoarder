@@ -10,8 +10,12 @@
     TriangleAlert,
     Info,
     History,
-    Loader2
+    Loader2,
+    Pencil
   } from '@lucide/svelte';
+  import { page } from '$app/state';
+  import { isAdmin } from '#lib/auth/capabilities.ts';
+  import LazyOverlay from '#lib/components/LazyOverlay.svelte';
   import {
     fetchAllQualitySongs,
     fetchQualitySongs,
@@ -38,10 +42,13 @@
   import { toast } from 'svelte-sonner';
   import { cn } from '#lib/utils.ts';
   import InboxDecisionBar from './InboxDecisionBar.svelte';
+  import InboxPreviewButton from './InboxPreviewButton.svelte';
   import InboxQueueRow from './InboxQueueRow.svelte';
   import InboxQueueShell from './InboxQueueShell.svelte';
   import InboxQueueStates from './InboxQueueStates.svelte';
   import InboxTrackDetailMenu from './InboxTrackDetailMenu.svelte';
+  import { createInboxQueueLoader } from './inbox-queue-loader.svelte';
+  import { qualityRowToPlayerSong } from './inbox-preview';
   import { QueueSelection } from './queue-selection.svelte';
   import { publishQueueCount } from './queue-count.svelte';
   import { nextAfterDecision } from './queue-selection';
@@ -52,10 +59,10 @@
 
   const isMobile = new IsMobile();
   const compact = $derived(isMobile.current);
+  const isOwner = $derived(isAdmin(page.data.user));
+  let editOpen = $state(false);
 
   let offenders = $state<QualitySongRow[]>([]);
-  let loading = $state(true);
-  let error = $state<string | null>(null);
   let configured = $state(true);
   let queueContainer = $state<HTMLElement | null>(null);
   const queueFocus = new QueueFocus({
@@ -63,34 +70,33 @@
     items: () => offenderIds
   });
 
-  publishQueueCount({
-    loading: () => loading,
-    error: () => error,
-    count: () => offenders.length,
-    oncount: () => oncount
-  });
-
-  async function load(quiet = false) {
-    try {
-      if (!quiet) loading = true;
-      error = null;
+  const loader = createInboxQueueLoader({
+    fetch: async () => {
       // "AI flagged" = every track the grader marked Wrong / Questionable, worst first (the
       // server's order) — the whole queue, not the overview's top-50 sample.
       const flagged = await fetchAllQualitySongs('wrong-or-questionable');
       // Only an empty queue needs to know whether grading has run at all (its empty-state copy),
       // and one row of the full graded list answers that.
-      configured = flagged.length > 0 || (await fetchQualitySongs('all', 0, 1)).total > 0;
-      offenders = flagged;
-    } catch (err) {
-      if (quiet) toast.error(err instanceof Error ? err.message : 'Failed to reload AI grades');
-      else error = err instanceof Error ? err.message : 'Failed to load AI grades';
-    } finally {
-      loading = false;
-    }
-  }
+      const isConfigured = flagged.length > 0 || (await fetchQualitySongs('all', 0, 1)).total > 0;
+      return { flagged, configured: isConfigured };
+    },
+    onSuccess: (next) => {
+      configured = next.configured;
+      offenders = next.flagged;
+    },
+    loadErrorMessage: 'Failed to load AI grades',
+    reloadErrorMessage: 'Failed to reload AI grades'
+  });
+
+  publishQueueCount({
+    loading: () => loader.loading,
+    error: () => loader.error,
+    count: () => offenders.length,
+    oncount: () => oncount
+  });
 
   $effect(() => {
-    void load();
+    void loader.load();
   });
 
   const offenderIds = $derived(offenders.map((o) => o.songId));
@@ -99,7 +105,7 @@
     param: 'song',
     ids: () => offenderIds,
     compact: () => compact,
-    ready: () => !loading
+    ready: () => !loader.loading
   });
   const selected = $derived(offenders.find((o) => o.songId === selection.selectedId) ?? null);
 
@@ -231,7 +237,7 @@
   async function undoDismissFlag(item: QualitySongRow, title: string) {
     try {
       await undismissQualitySongFlag(item.songId);
-      await load(true);
+      await loader.refresh();
       publishInboxQueueCount('ai', offenders.length);
       selection.select(item.songId);
       toast.success(`Restored AI flag for “${title}”`);
@@ -251,7 +257,7 @@
     ];
   }
 
-  const meta = $derived(loading ? null : `${offenders.length} flagged by AI`);
+  const meta = $derived(loader.loading ? null : `${offenders.length} flagged by AI`);
 </script>
 
 <!-- One line of text after the dot, so the separators are evenly spaced (a second flex item
@@ -261,9 +267,9 @@
     class={cn('size-2 shrink-0 rounded-full md:size-1.5', verdictDot(o.verdict))}
     aria-hidden="true"
   ></span>
-  <span class="min-w-0 truncate tabular-nums"
-    >{o.verdict} · {o.score}{outOf ? '/100' : ''}{after ? ` · ${after}` : ''}</span
-  >
+  <span class="min-w-0 truncate tabular-nums">
+    {o.verdict} · {o.score}{outOf ? '/100' : ''}{after ? ` · ${after}` : ''}
+  </span>
 {/snippet}
 
 {#snippet queueList(openRow: (event: MouseEvent, id: number) => void)}
@@ -288,7 +294,9 @@
 {/snippet}
 
 {#snippet refreshItem()}
-  <DropdownMenu.Item onSelect={() => void load()}><RefreshCw /> Refresh</DropdownMenu.Item>
+  <DropdownMenu.Item disabled={loader.refreshing} onSelect={() => void loader.refresh()}>
+    <RefreshCw class={cn(loader.refreshing && 'animate-spin')} /> Refresh
+  </DropdownMenu.Item>
 {/snippet}
 
 {#snippet refreshAction()}
@@ -298,9 +306,10 @@
     aria-label="Refresh AI grades"
     title="Refresh"
     data-queue-fallback=""
-    onclick={() => void load()}
+    busy={loader.refreshing}
+    onclick={() => void loader.refresh()}
   >
-    <RefreshCw />
+    <RefreshCw class={cn(loader.refreshing && 'animate-spin')} />
   </Button>
 {/snippet}
 
@@ -308,6 +317,11 @@
      the item. -->
 {#snippet detailMore()}
   {#if selected}
+    {#if isOwner}
+      <DropdownMenu.Item onSelect={() => (editOpen = true)}>
+        <Pencil /> Edit tags
+      </DropdownMenu.Item>
+    {/if}
     <InboxTrackDetailMenu songId={selected.songId} />
   {/if}
 {/snippet}
@@ -337,10 +351,10 @@
 {/snippet}
 
 {#snippet queueStates()}
-  {#if loading}
+  {#if loader.loading}
     <InboxQueueStates state="loading" label="Loading AI grades…" {compact} />
-  {:else if error}
-    <InboxQueueStates state="error" message={error} onretry={load} />
+  {:else if loader.error}
+    <InboxQueueStates state="error" message={loader.error} onretry={() => void loader.retry()} />
   {:else}
     <InboxQueueStates
       state="empty"
@@ -351,8 +365,8 @@
         The quality grader hasn't marked any tracks Wrong or Questionable.
       {:else}
         Run AI quality grading from the
-        <a href="/quality" class="text-primary hover:underline">AI quality</a> page to surface enrichments
-        that look wrong.
+        <a href="/quality" class="mh-inline-link">AI quality</a> page to surface enrichments that look
+        wrong.
       {/if}
     </InboxQueueStates>
   {/if}
@@ -361,7 +375,7 @@
 <InboxQueueShell
   bind:queueContainer
   {compact}
-  {loading}
+  loading={loader.loading}
   hasSelection={selected != null}
   {selection}
   title="AI flagged"
@@ -369,8 +383,12 @@
   listLabel="Flagged tracks"
   prevLabel="Previous flagged track"
   nextLabel="Next flagged track"
-  showCompactStates={loading || error != null || offenders.length === 0}
-  showDesktopStates={!loading && (error != null || offenders.length === 0)}
+  showCompactStates={loader.loading || loader.error != null || offenders.length === 0}
+  showDesktopStates={!loader.loading && (loader.error != null || offenders.length === 0)}
+  refreshError={loader.refreshError}
+  refreshing={loader.refreshing}
+  onRetryRefresh={() => void loader.retry()}
+  onDismissRefreshError={loader.dismissRefreshError}
   {queueList}
   {queueStates}
   compactListMore={refreshItem}
@@ -404,6 +422,7 @@
               {@render verdictLine(selected, true)}
             </p>
           </div>
+          <InboxPreviewButton song={qualityRowToPlayerSong(selected)} compact />
         </div>
       </GroupedList.Section>
 
@@ -509,9 +528,9 @@
           <div>
             <div class="flex items-baseline justify-between gap-2">
               <span class="text-foreground text-nav font-semibold">AI grader’s verdict</span>
-              <span class="text-muted-foreground text-[0.71875rem]"
-                >Graded {formatDate(selected.gradedAtUtc)}</span
-              >
+              <span class="text-muted-foreground text-[0.71875rem]">
+                Graded {formatDate(selected.gradedAtUtc)}
+              </span>
             </div>
             <div class="mt-2">
               {#if selected.summary}
@@ -572,6 +591,7 @@
       <div
         class="border-separator bg-background flex flex-wrap items-center justify-end gap-2 border-t px-4 pt-3 pb-[calc(0.75rem_+_var(--mh-content-pad))] @min-[36rem]:px-6"
       >
+        <InboxPreviewButton song={qualityRowToPlayerSong(selected)} size="default" />
         <Button
           variant="outline"
           onclick={() => void copySongDossierWithToast(selected.songId)}
@@ -582,6 +602,11 @@
         <Button variant="outline" href={timelineHref(selected.songId)} class="gap-1.5">
           <History class="size-3.5" /> View timeline
         </Button>
+        {#if isOwner}
+          <Button variant="outline" onclick={() => (editOpen = true)} class="gap-1.5">
+            <Pencil class="size-3.5" /> Edit tags
+          </Button>
+        {/if}
         <Button
           variant="outline"
           busy={dismissing != null || reenriching != null}
@@ -601,3 +626,40 @@
     {/if}
   {/snippet}
 </InboxQueueShell>
+
+{#if isOwner && selected}
+  <LazyOverlay
+    active={editOpen}
+    load={() => import('#lib/components/v2/EditTrackSheet.svelte')}
+    onError={() => (editOpen = false)}
+  >
+    {#snippet children(EditTrackSheetView)}
+      <EditTrackSheetView
+        bind:open={editOpen}
+        songId={selected.songId}
+        initial={{
+          title: selected.title,
+          artist: selected.artist,
+          album: selected.album,
+          destinationPath: selected.destinationPathPreview,
+          fileName: selected.fileName
+        }}
+        onsaved={(result) => {
+          const metaUpdate = result.metadata;
+          if (metaUpdate != null) {
+            offenders = offenders.map((o) =>
+              o.songId === metaUpdate.id
+                ? {
+                    ...o,
+                    title: metaUpdate.title ?? o.title,
+                    artist: metaUpdate.artist ?? o.artist,
+                    album: metaUpdate.album ?? o.album
+                  }
+                : o
+            );
+          }
+        }}
+      />
+    {/snippet}
+  </LazyOverlay>
+{/if}

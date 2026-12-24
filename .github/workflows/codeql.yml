@@ -46,17 +46,102 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: ${{ matrix.language }}
           build-mode: none
 
-      - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: /language:${{ matrix.language }}
 
+  detect-swift-changes:
+    name: Detect Swift changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      should_run: ${{ steps.changes.outputs.should_run }}
+    steps:
+      - if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Detect Swift-relevant changes
+        id: changes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+
+          if [ "$EVENT_NAME" = "schedule" ] || [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+            echo "Unconditional Swift CodeQL scan for ${EVENT_NAME} event."
+            exit 0
+          fi
+
+          base_sha=""
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            base_sha="$PR_BASE_SHA"
+          elif [ "$EVENT_NAME" = "push" ]; then
+            base_sha="$PUSH_BEFORE_SHA"
+          fi
+
+          if [ -z "$base_sha" ] || [ "$base_sha" = "0000000000000000000000000000000000000000" ]; then
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+            echo "Base SHA unavailable for ${EVENT_NAME}; failing open to run Swift CodeQL."
+            exit 0
+          fi
+
+          if ! git cat-file -e "${base_sha}^{commit}" 2>/dev/null; then
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+            echo "Base commit ${base_sha} not found in git history; failing open to run Swift CodeQL."
+            exit 0
+          fi
+
+          changed_files="${RUNNER_TEMP}/swift-changed-files.bin"
+          if ! git -c core.quotepath=false diff --no-renames --name-only -z "${base_sha}...HEAD" > "$changed_files"; then
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+            echo "git diff against ${base_sha} failed; failing open to run Swift CodeQL."
+            exit 0
+          fi
+
+          should_run=false
+          while IFS= read -r -d '' file; do
+            [ -n "$file" ] || continue
+            case "$file" in
+              mobile/ios/* | \
+              mobile/plugin/ios/* | \
+              mobile/plugin/Package.swift | \
+              mobile/plugin/package.json | \
+              mobile/package.json | \
+              mobile/bun.lock | \
+              mobile/bunfig.toml | \
+              mobile/capacitor.config.ts | \
+              mobile/scripts/prepare-www.mjs | \
+              *.swift | \
+              .github/workflows/codeql.yml | \
+              .github/actions/setup-bun-cached/*)
+                should_run=true
+                break
+                ;;
+            esac
+          done < "$changed_files"
+
+          echo "should_run=${should_run}" >> "$GITHUB_OUTPUT"
+          if [ "$should_run" = true ]; then
+            echo "Swift-relevant paths changed; running Analyze (swift)."
+          else
+            echo "No Swift-relevant paths changed; skipping Analyze (swift)."
+          fi
+
   analyze-swift:
     name: Analyze (swift)
+    needs: [detect-swift-changes]
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || needs.detect-swift-changes.outputs.should_run == 'true'
     # Not the xcode-27 image mobile.yml uses: CodeQL cannot trace builds on macOS 27 or Xcode 27
     # (https://github.blog/changelog/2026-10-19-codeql-changes-for-macos-27-xcode-27-and-swift-6-4/).
     # Under that image SwiftPM's sandbox-exec fails with "Bad CPU type in executable".
@@ -81,6 +166,7 @@ jobs:
       - uses: ./.github/actions/setup-bun-cached
         with:
           working-directory: mobile
+          read-only-cache: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
 
       # Capacitor 9's CLI (`cap sync`) refuses to run on Node older than 24.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -99,7 +185,7 @@ jobs:
           sudo xcode-select -s "$XCODE"
           xcodebuild -version
 
-      - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: swift
           build-mode: manual
@@ -123,6 +209,6 @@ jobs:
             SWIFT_ENABLE_COMPILE_CACHE=NO \
             SWIFT_USE_INTEGRATED_DRIVER=NO
 
-      - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: /language:swift

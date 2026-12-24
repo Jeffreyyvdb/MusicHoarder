@@ -1,5 +1,6 @@
 node_modules
 .svelte-kit
+.offline
 build
 .next
 .git
@@ -23,7 +24,9 @@ oxlint
 .oxfmtrc.json
 .releaserc
 components.json
-scripts
+scripts/*
+!scripts/offline-build.ts
+!scripts/usage/control-names.ts
 *.md
 Dockerfile
 .dockerignore

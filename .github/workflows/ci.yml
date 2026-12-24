@@ -9,6 +9,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  merge_group:
 
 permissions:
   contents: read
@@ -39,9 +40,14 @@ jobs:
 
   workflow-permissions:
     # Fails if any workflow under .github/workflows/ omits top-level `permissions:`, grants
-    # top-level write scopes, omits/exceeds calibrated job `timeout-minutes`, or sets unconditional
-    # `cancel-in-progress: true` on `push` to `main` or `schedule` triggers. Pure bash, no toolchain
-    # needed.
+    # top-level write scopes, runs a read-only `actions/checkout` step without
+    # `persist-credentials: false`, omits/exceeds calibrated job `timeout-minutes`, sets
+    # unconditional `cancel-in-progress: true` on `push` to `main`, `schedule`, or `workflow_run`
+    # triggers, uses an unfiltered shared top-level `concurrency.group` on a `workflow_run`
+    # workflow, writes caches from a PR ref checkout under `workflow_dispatch` or
+    # `pull_request_target`, introduces ungated cache writes in a `pull_request` workflow, or
+    # lets `ci-gate.needs`, the `check_job` list, and the Dependabot wait baseline drift apart.
+    # Pure bash, no toolchain needed.
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -58,6 +64,12 @@ jobs:
 
       - name: Check workflow concurrency
         run: bash scripts/check-workflow-concurrency.sh
+
+      - name: Check workflow cache isolation
+        run: bash scripts/check-workflow-cache-isolation.sh
+
+      - name: Check ci-gate job lists
+        run: bash scripts/check-ci-gate-lists.sh
 
       - uses: ./.github/actions/budget
         with:
@@ -115,10 +127,14 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/budget
 
       - name: Setup .NET
         uses: ./.github/actions/setup-dotnet-cached
+        with:
+          read-only-cache: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
 
       - name: Restore
         run: |
@@ -166,9 +182,14 @@ jobs:
       # 360 since 2026-12-05: main's last six pushes ran 224-300 s (two at 299 s and 300 s), and
       # PR #870, a frontend-only change, went over at 331 s and 307 s with all 6,370 tests passing.
       # The Test step alone now runs 124-171 s, up from about 110 s on 2026-12-02.
+      # warn 360 / hard 480 since 2026-12-21: across runs 3560-3582 (n=19, warm caches), dotnet ran
+      # min 234 s, p50 263 s, p95 357 s, max 367 s (PR #1327 failed at 367 s of 360 s with an 8 s
+      # cached restore and all tests passing). Keep a soft warning at 360 s and raise the hard
+      # ceiling to 480 s to absorb runner CPU variance without blocking ci-gate.
       - uses: ./.github/actions/budget
         with:
-          seconds: 360
+          warn_seconds: 360
+          seconds: 480
 
   frontend:
     runs-on: ubuntu-latest
@@ -185,18 +206,26 @@ jobs:
       - uses: ./.github/actions/setup-bun-cached
         with:
           working-directory: frontend
+          read-only-cache: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
 
       - name: Lint, type check, test and build (side by side)
         run: scripts/ci-checks.sh
 
+      # warn 90 / hard 150 since 2026-12-21: across runs 3560-3582 (n=18, warm caches), frontend ran
+      # min 57 s, p50 71.5 s, p95 88.4 s, max 91 s (PR #1321 failed at 91 s of 90 s on a
+      # non-frontend PR). Keep a soft warning at 90 s and raise the hard ceiling to 150 s to absorb
+      # runner CPU variance.
       - uses: ./.github/actions/budget
         with:
-          seconds: 90
+          warn_seconds: 90
+          seconds: 150
 
   invariants:
     # The exhaustive and state-space invariant checkers (MusicHoarder.Api.Tests/Invariants and the
     # frontend's *.invariants.test.ts). They need more time than the dotnet and frontend budgets
-    # leave, so they run here, beside those jobs. Not a required check.
+    # leave, so they run here, beside those jobs. Not a required check: a failure leaves the run
+    # successful, so it does not hold back the deploy that follows.
+    continue-on-error: true
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -207,6 +236,8 @@ jobs:
 
       - name: Setup .NET
         uses: ./.github/actions/setup-dotnet-cached
+        with:
+          read-only-cache: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
 
       - name: API invariants
         run: >-
@@ -216,6 +247,7 @@ jobs:
       - uses: ./.github/actions/setup-bun-cached
         with:
           working-directory: frontend
+          read-only-cache: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
 
       - name: Frontend invariants
         working-directory: frontend
@@ -228,7 +260,9 @@ jobs:
   z3-invariants:
     # Runs the five Z3 unbounded-arithmetic proof scripts under invariants/. Kept separate from
     # spotiflac (60s budget) and invariants (480s budget) because floor_draw.py takes ~195s.
-    # Not a required check.
+    # Not a required check: a failure leaves the run successful, so it does not hold back the
+    # deploy that follows.
+    continue-on-error: true
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -241,8 +275,22 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
-          cache: pip
-          cache-dependency-path: invariants/requirements.txt
+
+      - name: Cache pip packages
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: pip-${{ runner.os }}-3.13-z3-${{ hashFiles('invariants/requirements.txt') }}
+          restore-keys: pip-${{ runner.os }}-3.13-z3-
+
+      - name: Restore pip packages (read-only)
+        if: github.event_name != 'push' || github.ref != 'refs/heads/main'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: pip-${{ runner.os }}-3.13-z3-${{ hashFiles('invariants/requirements.txt') }}
+          restore-keys: pip-${{ runner.os }}-3.13-z3-
 
       - name: Install dependencies
         run: pip install -r invariants/requirements.txt
@@ -275,10 +323,22 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
-          cache: pip
-          cache-dependency-path: |
-            sidecars/spotiflac/requirements.txt
-            requirements-python-dev.txt
+
+      - name: Cache pip packages
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: pip-${{ runner.os }}-3.13-spotiflac-${{ hashFiles('sidecars/spotiflac/requirements.txt', 'requirements-python-dev.txt') }}
+          restore-keys: pip-${{ runner.os }}-3.13-spotiflac-
+
+      - name: Restore pip packages (read-only)
+        if: github.event_name != 'push' || github.ref != 'refs/heads/main'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: pip-${{ runner.os }}-3.13-spotiflac-${{ hashFiles('sidecars/spotiflac/requirements.txt', 'requirements-python-dev.txt') }}
+          restore-keys: pip-${{ runner.os }}-3.13-spotiflac-
 
       - name: Install dependencies
         run: pip install -r sidecars/spotiflac/requirements.txt -r requirements-python-dev.txt
@@ -314,6 +374,7 @@ jobs:
       - uses: ./.github/actions/setup-bun-cached
         with:
           working-directory: perf
+          read-only-cache: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
 
       - name: Lint and format check
         run: bun run lint
@@ -329,8 +390,8 @@ jobs:
           seconds: 60
 
   docker-changes:
-    # Maps changed files on pull_request events to affected Docker build targets; on pushes to
-    # main, emits all four targets so Buildx GHA layer caches stay warm for PRs and forks.
+    # Maps changed files on pull_request and merge_group events to affected Docker build targets; on
+    # pushes to main, emits all four targets so Buildx GHA layer caches stay warm for PRs and forks.
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -347,7 +408,7 @@ jobs:
         id: changes
         env:
           EVENT_NAME: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: |
           set -euo pipefail
           build_api=false
@@ -362,15 +423,15 @@ jobs:
             build_spotiflac=true
           else
             if [ -z "$BASE_SHA" ]; then
-              echo "::error::pull_request base SHA is empty."
+              echo "::error::${EVENT_NAME} base SHA is empty."
               exit 1
             fi
             if ! git cat-file -e "${BASE_SHA}^{commit}"; then
-              echo "::error::pull_request base commit ${BASE_SHA} is missing from git history."
+              echo "::error::${EVENT_NAME} base commit ${BASE_SHA} is missing from git history."
               exit 1
             fi
             changed_files="${RUNNER_TEMP}/docker-changed-files.bin"
-            git -c core.quotepath=false diff --name-only -z "${BASE_SHA}...HEAD" > "$changed_files"
+            git -c core.quotepath=false diff --no-renames --name-only -z "${BASE_SHA}...HEAD" > "$changed_files"
             while IFS= read -r -d '' file; do
               [ -n "$file" ] || continue
               case "$file" in
@@ -427,7 +488,8 @@ jobs:
 
   docker-build:
     # Validates affected Dockerfiles with Buildx (push: false) using read-only permissions and
-    # zero secrets so fork PRs execute safely against warm main GHA layer caches.
+    # zero secrets so fork PRs execute safely against warm main GHA layer caches; only pushes to
+    # main export (cache-to) GHA caches, keeping PR and merge_group runs read-only.
     name: docker-build (${{ matrix.target.name }})
     needs: docker-changes
     if: needs.docker-changes.outputs.has_targets == 'true'
@@ -453,7 +515,7 @@ jobs:
           file: ${{ matrix.target.file }}
           push: false
           cache-from: type=gha,scope=ci-docker-${{ matrix.target.name }}
-          cache-to: type=gha,mode=max,scope=ci-docker-${{ matrix.target.name }}
+          cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && format('type=gha,mode=max,scope=ci-docker-{0}', matrix.target.name) || '' }}
 
       - uses: ./.github/actions/budget
         with:
@@ -481,6 +543,174 @@ jobs:
           fi
           if [ "${BUILD_RESULT}" != "success" ] && [ "${BUILD_RESULT}" != "skipped" ]; then
             echo "::error::docker-build did not succeed or skip cleanly (result: ${BUILD_RESULT})."
+            exit 1
+          fi
+
+  semantic-release-changes:
+    # Detects changes to release dependencies, .releaserc, or release/CI workflows on pull_request
+    # and merge_group events; always runs on pushes to main so release health stays continuously
+    # verified without adding Node 26 or full-history checkout cost to the `frontend` job.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      should_run: ${{ steps.changes.outputs.should_run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/budget
+
+      - name: Detect semantic-release relevant changes
+        id: changes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        run: |
+          set -euo pipefail
+          should_run=false
+
+          if [ "$EVENT_NAME" = "push" ]; then
+            should_run=true
+          else
+            if [ -z "$BASE_SHA" ]; then
+              echo "::error::${EVENT_NAME} base SHA is empty."
+              exit 1
+            fi
+            if ! git cat-file -e "${BASE_SHA}^{commit}"; then
+              echo "::error::${EVENT_NAME} base commit ${BASE_SHA} is missing from git history."
+              exit 1
+            fi
+            changed_files="${RUNNER_TEMP}/semantic-release-changed-files.bin"
+            git -c core.quotepath=false diff --no-renames --name-only -z "${BASE_SHA}...HEAD" > "$changed_files"
+            while IFS= read -r -d '' file; do
+              [ -n "$file" ] || continue
+              case "$file" in
+                frontend/package.json|frontend/bun.lock|frontend/.releaserc|frontend/scripts/verify-semantic-release.sh|.github/workflows/release.yml|.github/workflows/ci.yml)
+                  should_run=true
+                  break
+                  ;;
+              esac
+            done < "$changed_files"
+          fi
+
+          echo "should_run=${should_run}" >> "$GITHUB_OUTPUT"
+          echo "semantic-release dry-run needed: ${should_run}"
+
+      - uses: ./.github/actions/budget
+        with:
+          seconds: 30
+
+  semantic-release-dry-run:
+    # Runs `npx semantic-release --dry-run --no-ci` under Node 26 (matching release.yml) against an
+    # ephemeral local branch with a synthetic `fix:` commit, and asserts non-empty release notes.
+    # Kept separate from `frontend` to preserve its shallow checkout and 90s/150s budget.
+    needs: semantic-release-changes
+    if: needs.semantic-release-changes.outputs.should_run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/budget
+
+      - name: Setup Bun (frontend)
+        uses: ./.github/actions/setup-bun-cached
+        with:
+          working-directory: frontend
+          read-only-cache: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
+
+      # semantic-release v26+ requires Node >=26.13.0. Bun's runtime reports
+      # process.versions.node = 20.x, so the dry-run executes under Node 26 (matching release.yml).
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+
+      - name: Verify semantic-release dry-run and release notes
+        run: bash frontend/scripts/verify-semantic-release.sh
+
+      - uses: ./.github/actions/budget
+        with:
+          seconds: 120
+
+  semantic-release-dry-run-gate:
+    # Stable status check over semantic-release-dry-run: passes when validation succeeds or skips
+    # cleanly on unrelated PRs; fails if change detection or dry-run fails or cancels.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [semantic-release-changes, semantic-release-dry-run]
+    if: always()
+    steps:
+      - name: Check semantic-release dry-run results
+        env:
+          CHANGES_RESULT: ${{ needs.semantic-release-changes.result }}
+          DRY_RUN_RESULT: ${{ needs.semantic-release-dry-run.result }}
+        run: |
+          set -euo pipefail
+          echo "semantic-release-changes: ${CHANGES_RESULT}"
+          echo "semantic-release-dry-run: ${DRY_RUN_RESULT}"
+          if [ "${CHANGES_RESULT}" != "success" ]; then
+            echo "::error::semantic-release-changes did not succeed (result: ${CHANGES_RESULT})."
+            exit 1
+          fi
+          if [ "${DRY_RUN_RESULT}" != "success" ] && [ "${DRY_RUN_RESULT}" != "skipped" ]; then
+            echo "::error::semantic-release-dry-run did not succeed or skip cleanly (result: ${DRY_RUN_RESULT})."
+            exit 1
+          fi
+
+  ci-gate:
+    # Stable aggregate status check over all required CI jobs so ruleset 16612368 only has to
+    # require `ci-gate` (plus `conventional-commit` from pr-title.yml). Fails unless every
+    # dependency finishes with `success`. `invariants` and `z3-invariants` are intentionally excluded.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs:
+      - compose-drift
+      - workflow-permissions
+      - shell-and-workflow-lint
+      - dotnet
+      - frontend
+      - spotiflac
+      - perf
+      - docker-builds-gate
+      - semantic-release-dry-run-gate
+    if: always()
+    steps:
+      - name: Check required CI job results
+        env:
+          COMPOSE_DRIFT_RESULT: ${{ needs.compose-drift.result }}
+          WORKFLOW_PERMISSIONS_RESULT: ${{ needs.workflow-permissions.result }}
+          SHELL_AND_WORKFLOW_LINT_RESULT: ${{ needs.shell-and-workflow-lint.result }}
+          DOTNET_RESULT: ${{ needs.dotnet.result }}
+          FRONTEND_RESULT: ${{ needs.frontend.result }}
+          SPOTIFLAC_RESULT: ${{ needs.spotiflac.result }}
+          PERF_RESULT: ${{ needs.perf.result }}
+          DOCKER_BUILDS_GATE_RESULT: ${{ needs.docker-builds-gate.result }}
+          SEMANTIC_RELEASE_DRY_RUN_GATE_RESULT: ${{ needs.semantic-release-dry-run-gate.result }}
+        run: |
+          set -euo pipefail
+          failed=0
+          check_job() {
+            local name="$1"
+            local result="$2"
+            echo "${name}: ${result}"
+            if [ "${result}" != "success" ]; then
+              echo "::error::${name} did not succeed (result: ${result})."
+              failed=1
+            fi
+          }
+          check_job "compose-drift" "${COMPOSE_DRIFT_RESULT}"
+          check_job "workflow-permissions" "${WORKFLOW_PERMISSIONS_RESULT}"
+          check_job "shell-and-workflow-lint" "${SHELL_AND_WORKFLOW_LINT_RESULT}"
+          check_job "dotnet" "${DOTNET_RESULT}"
+          check_job "frontend" "${FRONTEND_RESULT}"
+          check_job "spotiflac" "${SPOTIFLAC_RESULT}"
+          check_job "perf" "${PERF_RESULT}"
+          check_job "docker-builds-gate" "${DOCKER_BUILDS_GATE_RESULT}"
+          check_job "semantic-release-dry-run-gate" "${SEMANTIC_RELEASE_DRY_RUN_GATE_RESULT}"
+          if [ "${failed}" -ne 0 ]; then
             exit 1
           fi
 

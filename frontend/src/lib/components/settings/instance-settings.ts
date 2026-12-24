@@ -33,13 +33,19 @@ export const GROUPS: readonly GroupInfo[] = [
     id: 'lyrics',
     title: 'Lyrics',
     about:
-      'Transcribes lyrics through a speech-to-text endpoint. The alignment and translation models run on the AI grading endpoint and key.'
+      'Transcribes lyrics through a speech-to-text endpoint. With a Gemini API key, songs that have no official lyrics go to Gemini Transcribe first. The alignment and translation models run on the AI grading endpoint and key.'
   },
   {
     id: 'navidrome',
     title: 'Navidrome',
     about:
       'Mirrors likes and playlists to a Navidrome server. The URL, user and password are saved together.'
+  },
+  {
+    id: 'lastfm',
+    title: 'Last.fm',
+    about:
+      'Enables per-user Last.fm scrobbling in Account settings. Create an API account at last.fm/api/account/create.'
   }
 ];
 
@@ -50,17 +56,33 @@ const LABELS: Readonly<Record<string, string>> = {
   'QualityGrading:ApiKey': 'API key',
   'QualityGrading:BaseUrl': 'Endpoint URL',
   'QualityGrading:Model': 'Model',
-  'LyricsTranscription:ApiKey': 'API key',
+  'LyricsTranscription:ApiKey': 'Whisper API key',
   'LyricsTranscription:BaseUrl': 'Endpoint URL',
   'LyricsTranscription:Model': 'Transcription model',
   'LyricsTranscription:LlmModel': 'Alignment model',
+  'LyricsTranscription:GeminiApiKey': 'Gemini API key',
   'LyricsTranslation:Model': 'Translation model',
   'Navidrome:BaseUrl': 'Server URL',
   'Navidrome:Username': 'Username',
-  'Navidrome:Password': 'Password'
+  'Navidrome:Password': 'Password',
+  'LastFm:ApiKey': 'API key',
+  'LastFm:ApiSecret': 'Shared secret'
 };
 
 export const labelOf = (key: string): string => LABELS[key] ?? key;
+
+/** Where an admin gets a key, for the keys that come from one fixed place. */
+export type KeySource = { href: string; label: string; note: string };
+
+const KEY_SOURCES: Readonly<Record<string, KeySource>> = {
+  'LyricsTranscription:GeminiApiKey': {
+    href: 'https://aistudio.google.com/apikey',
+    label: 'Get a key in Google AI Studio',
+    note: 'Turn on billing for its project. Google charges for each hour of audio.'
+  }
+};
+
+export const keySourceOf = (key: string): KeySource | undefined => KEY_SOURCES[key];
 
 export type SettingsGroup = GroupInfo & { settings: InstanceSettingView[] };
 

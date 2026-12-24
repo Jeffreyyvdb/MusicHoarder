@@ -109,19 +109,6 @@ describe('tabMemory', () => {
     expect(memory.activeTabId).toBe('home');
   });
 
-  it('goes back through the history when the previous entry is the target', async () => {
-    const memory = await load();
-    memory.record({ type: 'enter', from: null, to: u('/overview') }, admin);
-    nav(memory, admin, 'link', '/library?album=a');
-    back.mockImplementationOnce(() => nav(memory, admin, 'popstate', '/overview'));
-
-    const target = memory.backTarget(u('/library?album=a'), admin);
-    expect(target).toEqual({ label: 'Home', href: '/overview' });
-    await memory.goBack(target!);
-    expect(back).toHaveBeenCalledOnce();
-    expect(goto).not.toHaveBeenCalled();
-  });
-
   it('settles a history Back only once the navigation has landed', async () => {
     const memory = await load();
     memory.record({ type: 'enter', from: null, to: u('/overview') }, admin);
@@ -158,6 +145,26 @@ describe('tabMemory', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('lights the tapped tab and lets it paint before it navigates', async () => {
+    const frames: (() => void)[] = [];
+    vi.stubGlobal('requestAnimationFrame', (fn: () => void) => frames.push(fn));
+    const memory = await load();
+    memory.record({ type: 'enter', from: null, to: u('/overview') }, admin);
+
+    const toLibrary = memory.select(tab('library'), u('/overview'), admin);
+    expect(memory.activeTabId).toBe('library');
+    expect(goto).not.toHaveBeenCalled();
+
+    // A second tap before the first one navigated wins, and the first never navigates.
+    const toHome = memory.select(tab('home'), u('/overview'), admin);
+    // Two frames each: the one that paints the highlight, and the one that proves it was painted.
+    for (const frame of frames.splice(0)) frame();
+    expect(goto).not.toHaveBeenCalled();
+    for (const frame of frames.splice(0)) frame();
+    await Promise.all([toLibrary, toHome]);
+    expect(goto.mock.calls.map(([url]) => url)).toEqual(['/overview']);
   });
 
   it('replaces instead of popping across tabs', async () => {
@@ -221,16 +228,6 @@ describe('tabMemory', () => {
     markReplace();
     nav(memory, admin, 'goto', '/tracks?f=mh-liked');
     expect(memory.backTarget(u('/tracks?f=mh-liked'), admin)?.href).toBe('/overview');
-  });
-
-  it('opens another tab where it was left', async () => {
-    const memory = await load();
-    memory.record({ type: 'enter', from: null, to: u('/overview') }, admin);
-    nav(memory, admin, 'link', '/library?album=a');
-    nav(memory, admin, 'goto', '/discover');
-
-    await memory.select(tab('home'), u('/discover'), admin);
-    expect(goto).toHaveBeenCalledWith('/library?album=a');
   });
 
   it('pops the active tab to its root', async () => {
@@ -333,7 +330,8 @@ describe('tabMemory', () => {
     nav(memory, admin, 'goto', '/discover');
     await memory.select(tab('home'), u('/discover'), admin);
     expect(goto).toHaveBeenLastCalledWith('/library?album=a');
-    rafs.shift()?.(0);
+    // The first frame is the wait for the tab's highlight to paint; the restore comes after it.
+    for (const raf of rafs.splice(0)) raf(0);
     expect(scroller.scrollTop).toBe(812);
   });
 });

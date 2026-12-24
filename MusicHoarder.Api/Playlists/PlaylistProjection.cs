@@ -147,6 +147,7 @@ internal static class PlaylistProjection
             WishlistSourceType.Playlist or WishlistSourceType.SpotifyArchivePlaylist => ("spotifyPlaylist", UrlOf("https://open.spotify.com/playlist/", source.SpotifyPlaylistId)),
             WishlistSourceType.DeezerPlaylist => ("deezer", UrlOf("https://www.deezer.com/playlist/", source.DeezerPlaylistId)),
             WishlistSourceType.YouTubePlaylist => ("youtube", UrlOf("https://www.youtube.com/playlist?list=", source.YouTubePlaylistId)),
+            WishlistSourceType.ImportedList => ("imported", null),
             _ => ("unknown", null),
         };
         return new PlaylistSourceDto(source.Id, type, source.Name, source.ImageUrl, url, source.AutoSync, source.LastSyncedAtUtc);

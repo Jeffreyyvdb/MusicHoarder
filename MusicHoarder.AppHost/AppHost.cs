@@ -66,6 +66,9 @@ var spotifyReturnOriginAllowlist = builder.AddParameter("spotify-return-origin-a
 // (non-secret) runtime env vars on the frontend container. Default to empty so the AppHost boots and
 // `aspire do push` resolves them without prompting; the tracker script only renders when both
 // public-umami-src and public-umami-website-id are non-empty (filled in Dokploy).
+var publicAnalyticsEnabled = builder.AddParameter("public-analytics-enabled", builder.Configuration["Parameters:public-analytics-enabled"] ?? "")
+    .WithDescription("The one switch for usage analytics: 'false' turns all of it off. Blank leaves it on wherever the Umami values below are set.")
+    .AsOptional();
 var publicUmamiSrc = builder.AddParameter("public-umami-src", builder.Configuration["Parameters:public-umami-src"] ?? "")
     .WithDescription("Full Umami tracker URL ending in /script.js. Blank disables analytics.")
     .AsOptional();
@@ -97,8 +100,8 @@ var qualityGradingApiKey = builder.AddParameter("quality-grading-api-key", build
     .AsOptional();
 var qualityGradingBaseUrl = builder.AddParameter("quality-grading-base-url", builder.Configuration["Parameters:quality-grading-base-url"] ?? "https://openrouter.ai/api/v1")
     .WithDescription("Base URL of the OpenAI-compatible chat-completions API used for grading.");
-var qualityGradingModel = builder.AddParameter("quality-grading-model", builder.Configuration["Parameters:quality-grading-model"] ?? "deepseek/deepseek-v4-flash")
-    .WithDescription("Cheap model id used for grading (provider namespace, e.g. deepseek/deepseek-v4-flash or google/gemini-2.0-flash-001).");
+var qualityGradingModel = builder.AddParameter("quality-grading-model", builder.Configuration["Parameters:quality-grading-model"] ?? "qwen/qwen4-35b-a3b")
+    .WithDescription("Cheap model id used for grading (provider namespace, e.g. qwen/qwen4-35b-a3b or google/gemini-2.0-flash-001).");
 
 // Notifications for the iPhone app go through Apple's push service, signed with an APNs auth key of
 // the Apple developer team that built the app (mobile/README.md, "Notifications"). All blank: the
@@ -129,10 +132,13 @@ var lyricsTranscriptionModel = builder.AddParameter("lyrics-transcription-model"
 // QualityGrading OpenRouter creds with reasoning off — keep it a low-latency non-reasoning model.
 var lyricsTranscriptionLlmModel = builder.AddParameter("lyrics-transcription-llm-model", builder.Configuration["Parameters:lyrics-transcription-llm-model"] ?? "google/gemini-2.5-flash-lite")
     .WithDescription("LLM that segments AI-transcribed lyrics for no-lyrics songs (provider namespace, e.g. google/gemini-2.5-flash-lite).");
+var lyricsGeminiApiKey = builder.AddParameter("lyrics-gemini-api-key", builder.Configuration["Parameters:lyrics-gemini-api-key"] ?? "", secret: true)
+    .WithDescription("Google Gemini API key. Optional: songs without official lyrics are then transcribed by Gemini Transcribe, with the endpoint above as fallback. Billed by Google.")
+    .AsOptional();
 // On-demand lyrics pronunciation (romanization) + English translation. Called over the QualityGrading
 // OpenRouter creds with reasoning off — needs strong multilingual coverage, so a Flash-class model.
-var lyricsTranslationModel = builder.AddParameter("lyrics-translation-model", builder.Configuration["Parameters:lyrics-translation-model"] ?? "google/gemini-2.5-flash")
-    .WithDescription("LLM that generates lyric pronunciation guides + English translations over the QualityGrading OpenRouter creds (provider namespace, e.g. google/gemini-2.5-flash).");
+var lyricsTranslationModel = builder.AddParameter("lyrics-translation-model", builder.Configuration["Parameters:lyrics-translation-model"] ?? "google/gemini-3.8-flash")
+    .WithDescription("LLM that generates lyric pronunciation guides + English translations over the QualityGrading OpenRouter creds (provider namespace, e.g. google/gemini-3.8-flash).");
 
 // Soulseek via a user-operated slskd instance (never provisioned here — the user runs slskd
 // themselves; MusicHoarder only needs to reach its REST API and read its completed-downloads dir).
@@ -188,8 +194,7 @@ var postgres = builder.AddPostgres("postgres")
     .WithDataVolume(dataVolumeName);
 var postgresdb = postgres.AddDatabase("musichoarderdb");
 
-#pragma warning disable CS0618 // AddProject: see SuppressAspireAppHostSdkObsoleteWarning in the csproj.
-var api = builder.AddProject<Projects.MusicHoarder_Api>("api")
+var api = builder.AddDotnetProject("api", "../MusicHoarder.Api/MusicHoarder.Api.csproj")
     .WaitFor(postgresdb)
     .WithReference(postgresdb)
     .WithEnvironment("MusicEnricher__SourceDirectory", sourceDirectory)
@@ -215,6 +220,7 @@ var api = builder.AddProject<Projects.MusicHoarder_Api>("api")
     .WithEnvironment("LyricsTranscription__BaseUrl", lyricsTranscriptionBaseUrl)
     .WithEnvironment("LyricsTranscription__Model", lyricsTranscriptionModel)
     .WithEnvironment("LyricsTranscription__LlmModel", lyricsTranscriptionLlmModel)
+    .WithEnvironment("LyricsTranscription__GeminiApiKey", lyricsGeminiApiKey)
     .WithEnvironment("LyricsTranslation__Model", lyricsTranslationModel)
     .WithEnvironment("Slskd__BaseUrl", slskdBaseUrl)
     .WithEnvironment("Slskd__ApiKey", slskdApiKey)
@@ -222,7 +228,6 @@ var api = builder.AddProject<Projects.MusicHoarder_Api>("api")
     .WithEnvironment("StreamingFlac__SidecarUrl", streamingFlacSidecarUrl)
     .WithExternalHttpEndpoints()
     .WithUrl("/scalar", "Scalar");
-#pragma warning restore CS0618
 #pragma warning disable ASPIRECOMPUTE003
 #pragma warning disable ASPIREPIPELINES003 // WithRemoteImageTag is experimental.
 // The tag `aspire do push` writes. CI sets MH_IMAGE_TAG: `edge` on every push to main (what our own
@@ -246,6 +251,7 @@ var frontend = builder.AddViteApp("frontend", "../frontend")
     // state before bouncing the browser to the originating env's callback.
     .WithEnvironment("SPOTIFY_OAUTH_STATE_SIGNING_KEY", spotifyOAuthStateKey)
     .WithEnvironment("SPOTIFY_RETURN_ORIGIN_ALLOWLIST", spotifyReturnOriginAllowlist)
+    .WithEnvironment("PUBLIC_ANALYTICS_ENABLED", publicAnalyticsEnabled)
     .WithEnvironment("PUBLIC_UMAMI_SRC", publicUmamiSrc)
     .WithEnvironment("PUBLIC_UMAMI_WEBSITE_ID", publicUmamiWebsiteId)
     .WithEnvironment("PUBLIC_UMAMI_RECORDER_SRC", publicUmamiRecorderSrc)

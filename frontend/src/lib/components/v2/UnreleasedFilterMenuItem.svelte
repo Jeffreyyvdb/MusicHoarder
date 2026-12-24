@@ -1,7 +1,8 @@
 <script lang="ts">
-  import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+  import type { DropdownMenuModule } from '#lib/components/ui/dropdown-menu/lazy-dropdown-menu.ts';
 
   type Props = {
+    DropdownMenu: DropdownMenuModule;
     canFilter: boolean;
     checked: boolean;
     detail: string;
@@ -10,7 +11,15 @@
     separator?: boolean;
   };
 
-  const { canFilter, checked, detail, count, onCheckedChange, separator = false }: Props = $props();
+  const {
+    DropdownMenu,
+    canFilter,
+    checked,
+    detail,
+    count,
+    onCheckedChange,
+    separator = false
+  }: Props = $props();
 </script>
 
 {#if canFilter}

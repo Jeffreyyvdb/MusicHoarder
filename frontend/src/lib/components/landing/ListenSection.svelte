@@ -18,7 +18,7 @@
       width={2400}
       height={1643}
       sizes="(min-width: 1100px) 1100px, 100vw"
-      alt="The installed app on three iPhones in dark mode: the Tracks list filtered to Spotify liked songs, Frank Ocean's Blond album page, and Now Playing over the song's music video, with the mini player above the floating tab bar"
+      alt="The installed app on three iPhones in dark mode: Home with recent albums and playlists, the album page of Exodus by Bob Marley & The Wailers, and Now Playing over the song's music video"
     />
   </div>
 
@@ -29,9 +29,9 @@
       name="now-playing"
       width={2200}
       height={1376}
-      alt="Now Playing on the desktop: Sade's Kiss of Life with its time-synced lyrics over the song's muted music video, the current line highlighted, and the cover and transport controls on the left"
+      alt="Now Playing on the desktop: Three Little Birds by Bob Marley & The Wailers with its time-synced lyrics over the song's muted music video, the current line highlighted, and the cover and transport controls on the left"
     />
-    <figcaption class="text-muted-foreground text-subheadline mt-4 text-center leading-[20px]">
+    <figcaption class="text-muted-foreground text-subheadline mt-4 text-center">
       On a bigger screen, Now Playing puts the lyrics beside the cover — here over the song’s own
       music video, playing in sync.
     </figcaption>

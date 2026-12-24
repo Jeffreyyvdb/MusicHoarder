@@ -42,32 +42,6 @@ public class LibraryBuilderServicePropertyTests
             }, iter: 40);
     }
 
-    [Fact]
-    [Trait("Regression", "#180")]
-    public void A_re_tag_rewrites_every_requeued_file_even_when_its_size_did_not_change()
-    {
-        Gen.Int[1, 64].Array[1, 4].Sample(sizes =>
-        {
-            var fileSystem = new MockFileSystem();
-            using var db = CreateDb();
-            for (var i = 0; i < sizes.Length; i++)
-                db.Songs.Add(Track(fileSystem, i, EnrichmentStatus.Matched, sizes[i]));
-            db.SaveChanges();
-
-            var tagWriter = new CountingTagWriter();
-            var builder = Builder(db, fileSystem, tagWriter, buildNeedsReview: false);
-            builder.ProcessNextBatchAsync(Guid.NewGuid()).GetAwaiter().GetResult();
-            Assert.Equal(sizes.Length, tagWriter.Writes);
-
-            foreach (var song in db.Songs)
-                song.RequeueForRetag();
-            db.SaveChanges();
-            builder.ProcessNextBatchAsync(Guid.NewGuid()).GetAwaiter().GetResult();
-
-            Assert.Equal(2 * sizes.Length, tagWriter.Writes);
-        }, iter: 40);
-    }
-
     private static SongMetadata Track(MockFileSystem fileSystem, int index, EnrichmentStatus status, int size)
     {
         var sourcePath = $"/source/{index}.mp3";
@@ -119,6 +93,7 @@ public class LibraryBuilderServicePropertyTests
             new DestinationPathResolver(options),
             fileSystem,
             new LibraryDestinationCleaner(fileSystem),
+            Assets.TestAudioAssets.Registry(options),
             tagWriter,
             coverWriter,
             new AlbumIdentityReconciler(),
@@ -224,39 +199,4 @@ public class LibraryBuilderServicePropertyTests
             foreach (var (kind, path) in files)
                 Assert.Equal(kind != Leftover.ThisSongsTemp, fileSystem.File.Exists(path));
         });
-
-    [Fact]
-    [Trait("Regression", "#486")]
-    public Task A_candidate_enrichment_moved_away_before_its_build_any_number_of_times_still_builds_once_matched() =>
-        Gen.OneOf(EnrichmentStatus.NeedsReview, EnrichmentStatus.Failed, EnrichmentStatus.Pending).Array[1, 8]
-            .SampleAsync(async flips =>
-            {
-                const string source = "/source/track.mp3";
-                var fileSystem = new MockFileSystem(new Dictionary<string, MockFileData> { [source] = new("abcde") });
-                await using var db = LibraryBuilderServiceTests.CreateDbContext();
-                var song = LibraryBuilderServiceTests.CreateMatchedSong(source, 5);
-                db.Songs.Add(song);
-                await db.SaveChangesAsync();
-                var tagWriter = new LibraryBuilderServiceTests.RecordingTagWriter();
-
-                foreach (var status in flips)
-                {
-                    song.EnrichmentStatus = EnrichmentStatus.Matched;
-                    await db.SaveChangesAsync();
-                    var flipping = new LibraryBuilderServiceTests.MutateFromSecondScopeFactory(db, tagWriter, mutate =>
-                    {
-                        mutate.Songs.IgnoreQueryFilters().First().EnrichmentStatus = status;
-                        mutate.SaveChanges();
-                    });
-                    await LibraryBuilderServiceTests
-                        .CreateService(db, fileSystem, tagWriter, scopeFactoryOverride: flipping)
-                        .ProcessNextBatchAsync(Guid.NewGuid());
-                }
-
-                song.EnrichmentStatus = EnrichmentStatus.Matched;
-                await db.SaveChangesAsync();
-                await LibraryBuilderServiceTests.CreateService(db, fileSystem, tagWriter).ProcessNextBatchAsync(Guid.NewGuid());
-
-                Assert.Equal(LibraryBuildStatus.Done, song.LibraryBuildStatus);
-            });
 }

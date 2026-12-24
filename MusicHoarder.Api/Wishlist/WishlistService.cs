@@ -22,14 +22,6 @@ public record WishlistSyncResult(int SourceId, int Added, int AlreadyPresent, in
 public interface IWishlistService
 {
     /// <summary>
-    /// Creates (or updates) a wishlist source for the owner and snapshots its current tracks
-    /// into Pending wishlist items now. Snapshotting a large library is long-running — prefer
-    /// <see cref="CreateOrUpdateSourceAsync"/> + a background <see cref="SyncSourceAsync"/> off the request path.
-    /// </summary>
-    Task<WishlistSyncResult> AddSourceAsync(
-        Guid ownerId, WishlistSourceType type, string? playlistId, bool autoSync, CancellationToken ct);
-
-    /// <summary>
     /// Creates or updates just the source row (fast: one optional metadata lookup, no track
     /// snapshot) and returns it. Callers then run <see cref="SyncSourceAsync"/> in the background.
     /// </summary>
@@ -71,16 +63,11 @@ public class WishlistService(
     internal const int YouTubeChunkSize = 10;
     internal const int YouTubeMaxConcurrency = 3;
 
-    public async Task<WishlistSyncResult> AddSourceAsync(
-        Guid ownerId, WishlistSourceType type, string? playlistId, bool autoSync, CancellationToken ct)
-    {
-        var source = await CreateOrUpdateSourceAsync(ownerId, type, playlistId, autoSync, ct);
-        return await SyncSourceAsync(ownerId, source, ct);
-    }
-
     public async Task<WishlistSource> CreateOrUpdateSourceAsync(
         Guid ownerId, WishlistSourceType type, string? playlistId, bool autoSync, CancellationToken ct)
     {
+        if (type == WishlistSourceType.ImportedList)
+            throw new InvalidOperationException("An imported list is added by uploading its file.");
         if (!LibraryOwner.Owns(ownerId) && MemberRequests.ReadsTheLibraryOwnersSpotify(type))
             throw new InvalidOperationException("Live Spotify sources are only available to the library owner.");
         if (type == WishlistSourceType.Playlist && string.IsNullOrWhiteSpace(playlistId))
@@ -104,6 +91,8 @@ public class WishlistService(
 
         var (name, imageUrl) = await ResolveSourceMetadataAsync(ownerId, type, playlistId, ct);
 
+        var holder = await QuotaHolder.OfAsync(db, ownerId, ct);
+        using var admission = await MemberQuotas.AdmitSourcesAsync(db, options.Value, holder, ct);
         var source = await db.WishlistSources
             .IgnoreQueryFilters()
             .FirstOrDefaultAsync(s => s.OwnerUserId == ownerId
@@ -114,6 +103,8 @@ public class WishlistService(
 
         if (source is null)
         {
+            if (admission.Room.IsFull)
+                throw new SourceQuotaExceededException(admission.Room);
             source = new WishlistSource
             {
                 OwnerUserId = ownerId,
@@ -148,6 +139,7 @@ public class WishlistService(
         var budget = new AddBudget(db, options.Value, holder, room);
         return source.SourceType switch
         {
+            WishlistSourceType.ImportedList => new WishlistSyncResult(source.Id, 0, 0),
             WishlistSourceType.DeezerPlaylist => await SyncDeezerSourceAsync(ownerId, source, budget, ct, onBatchPersisted),
             WishlistSourceType.YouTubePlaylist => await SyncYouTubeSourceAsync(ownerId, source, budget, ct, onBatchPersisted),
             WishlistSourceType.SpotifyArchivePlaylist => await SyncSpotifyArchiveSourceAsync(ownerId, source, budget, ct, onBatchPersisted),
@@ -970,7 +962,7 @@ public class WishlistService(
                 budget.MarkOmissionPersisted();
             return (batch.Count, 0);
         }
-        catch (DbUpdateException ex) when (IsUniqueViolation(ex))
+        catch (DbUpdateException ex) when (ex.IsUniqueViolation())
         {
             foreach (var item in batch)
                 db.Entry(item).State = EntityState.Detached;
@@ -991,7 +983,7 @@ public class WishlistService(
                         needsOmissionPersist = false;
                     }
                 }
-                catch (DbUpdateException itemEx) when (IsUniqueViolation(itemEx))
+                catch (DbUpdateException itemEx) when (itemEx.IsUniqueViolation())
                 {
                     db.Entry(item).State = EntityState.Detached;
                     budget.Refund();
@@ -1009,9 +1001,6 @@ public class WishlistService(
             return (saved, collided);
         }
     }
-
-    private static bool IsUniqueViolation(DbUpdateException ex) =>
-        ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation };
 
     /// <summary>
     /// The Spotify ids of the source's recorded tracks that no Deezer id in <paramref name="tracks"/>
@@ -1100,43 +1089,8 @@ public class WishlistService(
         return ordered;
     }
 
-    /// <summary>
-    /// Records the remote list's tracks, in order, as the source's <see cref="WishlistSourceTrack"/>
-    /// rows (a track listed twice keeps its first place). Rows are reused by position, so an unchanged
-    /// list writes nothing and a track appended at the end is one insert.
-    /// </summary>
-    private async Task RecordSourceTracksAsync(WishlistSource source, IReadOnlyList<int> itemIds, CancellationToken ct)
-    {
-        var ordered = itemIds.Distinct().ToList();
-        var rows = await db.WishlistSourceTracks
-            .IgnoreQueryFilters()
-            .Where(t => t.WishlistSourceId == source.Id)
-            .OrderBy(t => t.Position)
-            .ToListAsync(ct);
-
-        for (var i = 0; i < ordered.Count; i++)
-        {
-            if (i < rows.Count)
-            {
-                rows[i].Position = i;
-                rows[i].WishlistItemId = ordered[i];
-            }
-            else
-            {
-                db.WishlistSourceTracks.Add(new WishlistSourceTrack
-                {
-                    WishlistSourceId = source.Id,
-                    Position = i,
-                    WishlistItemId = ordered[i],
-                });
-            }
-        }
-        if (rows.Count > ordered.Count)
-            db.WishlistSourceTracks.RemoveRange(rows.Skip(ordered.Count));
-
-        source.TracksRecordedAtUtc ??= DateTime.UtcNow;
-        await db.SaveChangesAsync(ct);
-    }
+    private Task RecordSourceTracksAsync(WishlistSource source, IReadOnlyList<int> itemIds, CancellationToken ct) =>
+        WishlistSourceTracks.RecordAsync(db, source, itemIds, ct);
 
     private sealed record YouTubeVideoIdentity(string Title, string Artist, string? Album, int DurationMs, string? CoverUrl);
 
@@ -1164,7 +1118,7 @@ public class WishlistService(
 
     private static string CleanTitle(string title)
     {
-        var cleaned = MusicVideoDownloader.StripNoiseSegments(title);
+        var cleaned = MusicVideoCandidateRanker.StripNoiseSegments(title);
         return cleaned.Length > 0 ? cleaned : title.Trim();
     }
 

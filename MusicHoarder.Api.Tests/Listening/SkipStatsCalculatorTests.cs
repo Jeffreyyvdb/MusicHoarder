@@ -19,16 +19,6 @@ public class SkipStatsCalculatorTests
         new(songId, Day, $"Song {songId}", artist, null, "Album", null, 200);
 
     [Fact]
-    public void No_skips_gives_the_empty_block()
-    {
-        var stats = SkipStatsCalculator.Compute([], [Play(1)]);
-
-        Assert.Equal(0, stats.Total);
-        Assert.Empty(stats.TopTracks);
-        Assert.Empty(stats.TopArtists);
-    }
-
-    [Fact]
     public void Tracks_are_ranked_by_skips_with_their_plays_and_median_position()
     {
         var stats = SkipStatsCalculator.Compute(

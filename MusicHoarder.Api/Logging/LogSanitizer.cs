@@ -10,15 +10,12 @@ public static class LogSanitizer
     /// <summary>
     /// Returns <paramref name="value"/> with the line-break characters that enable log forging removed.
     /// Uses <see cref="string.Replace(string, string)"/> on CR/LF/tab — the pattern CodeQL's log-forging
-    /// query recognizes as a sanitizing barrier.
+    /// query recognizes as a sanitizing barrier. Never return <paramref name="value"/> itself, even when
+    /// it is empty: CodeQL follows that path around the barrier.
     /// </summary>
-    public static string? ForLog(string? value)
-    {
-        if (string.IsNullOrEmpty(value)) return value;
-
-        return value
+    public static string? ForLog(string? value) =>
+        value?
             .Replace("\r", string.Empty)
             .Replace("\n", string.Empty)
             .Replace("\t", " ");
-    }
 }

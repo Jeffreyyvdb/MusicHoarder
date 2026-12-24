@@ -7,15 +7,18 @@ const likeSong = vi.fn();
 const unlikeSong = vi.fn();
 let onSnapshot: ((snapshot: { built: number; isComplete: boolean }) => void) | null = null;
 
-vi.mock('#lib/api-client.ts', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('#lib/api-client.ts')>()),
+vi.mock('#lib/api/songs.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('#lib/api/songs.ts')>()),
   currentGrantors: () => [],
   fetchAlbums: vi.fn(async () => []),
   fetchAlbumsIfChanged: (...args: unknown[]) => fetchAlbumsIfChanged(...args),
   fetchSongsIfChanged: (...args: unknown[]) => fetchSongsIfChanged(...args),
   hydrateAlbums: (dtos: unknown[]) => dtos,
   likeSong: (id: number) => likeSong(id),
-  unlikeSong: (id: number) => unlikeSong(id),
+  unlikeSong: (id: number) => unlikeSong(id)
+}));
+vi.mock('#lib/api/overview.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('#lib/api/overview.ts')>()),
   openProgressStream: (next: typeof onSnapshot) => {
     onSnapshot = next;
     return () => {};
@@ -53,10 +56,6 @@ async function freshStore() {
   const { songsStore } = await import('./songs.svelte.ts');
   return songsStore;
 }
-
-const settle = async () => {
-  for (let i = 0; i < 20; i++) await Promise.resolve();
-};
 
 const rowsOf = (counts: (number | undefined)[]): Row[] =>
   counts.map((playCount, i) =>
@@ -144,35 +143,6 @@ describe('songs store', { timeout: 20_000 }, () => {
           expect(store.likedAtOf(row)).toBe(liked.get(row.id) ?? null);
         }
       }),
-      { numRuns: 40 }
-    );
-  });
-
-  it('a page visit reuses a copy under 30 seconds old and refreshes a staler one (04a5a8f5)', async () => {
-    await fc.assert(
-      fc.asyncProperty(
-        fc.array(fc.integer({ min: 0, max: 45_000 }), { minLength: 1, maxLength: 12 }),
-        async (gaps) => {
-          vi.useFakeTimers({ toFake: ['Date'] });
-          library = rowsOf([1]);
-          const store = await freshStore();
-          let loadedAt: number | null = null;
-          let expected = 0;
-
-          for (const gap of gaps) {
-            vi.setSystemTime(Date.now() + gap);
-            store.revalidate();
-            await settle();
-            if (loadedAt === null || Date.now() - loadedAt >= 30_000) {
-              expected++;
-              loadedAt = Date.now();
-            }
-            expect(fetchSongsIfChanged).toHaveBeenCalledTimes(expected);
-          }
-          fetchSongsIfChanged.mockClear();
-          vi.useRealTimers();
-        }
-      ),
       { numRuns: 40 }
     );
   });

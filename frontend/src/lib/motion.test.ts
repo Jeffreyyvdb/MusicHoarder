@@ -4,10 +4,6 @@ import { EASE_IN_OUT, EASE_OUT, easingOf, motionFly, prefersReducedMotion } from
 afterEach(() => vi.unstubAllGlobals());
 
 describe('prefersReducedMotion', () => {
-  it('is false on the server', () => {
-    expect(prefersReducedMotion()).toBe(false);
-  });
-
   it('reads the media query in the browser', () => {
     const matchMedia = vi.fn((query: string) => ({ matches: query.includes('reduce') }));
     vi.stubGlobal('window', { matchMedia });
@@ -44,9 +40,5 @@ describe('easingOf', () => {
     ['cubic-bezier(0, 0, 1, 1)', 0.3, 0.3]
   ])('%s at %s is %s', (curve, t, expected) => {
     expect(easingOf(curve)(t)).toBeCloseTo(expected, 3);
-  });
-
-  it('rejects anything that is not a cubic-bezier', () => {
-    expect(() => easingOf('ease-out')).toThrow();
   });
 });

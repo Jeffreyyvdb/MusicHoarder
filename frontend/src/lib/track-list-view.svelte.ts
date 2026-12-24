@@ -10,7 +10,7 @@ import {
   spotifyAddedTime,
   type ApiSong,
   type SongOriginSource
-} from '#lib/api-client.ts';
+} from '#lib/api/songs.ts';
 import { isBuiltSong } from '#lib/album-sections.ts';
 import {
   filterBySearch,
@@ -183,6 +183,7 @@ export function tapActionFor(songId: number, loadedId: number | null | undefined
 export type ChipKey =
   | 'spotify-liked'
   | 'mh-liked'
+  | 'downloaded'
   | 'local'
   | 'added'
   | 'video'
@@ -193,6 +194,7 @@ export type ChipKey =
 export const CHIP_KEYS: readonly ChipKey[] = [
   'spotify-liked',
   'mh-liked',
+  'downloaded',
   'local',
   'added',
   'video',
@@ -211,6 +213,7 @@ export const CHIP_KEYS: readonly ChipKey[] = [
 export const CHIP_LABELS: Record<ChipKey, string> = {
   'spotify-liked': 'Spotify liked',
   'mh-liked': 'Favourites',
+  downloaded: 'Downloaded',
   local: 'Local files',
   added: 'Manually added',
   video: 'Has video',
@@ -227,6 +230,7 @@ export const FRIEND_CHIP_KEYS: readonly ChipKey[] = ['mh-liked', 'video', 'lyric
 export const CHIP_PREDICATES: Record<ChipKey, (s: ApiSong) => boolean> = {
   'spotify-liked': isSpotifyLiked,
   'mh-liked': (s) => Boolean(s.likedAtUtc),
+  downloaded: () => false,
   local: isLocalFile,
   added: isAddedByLink,
   video: hasMusicVideo,
@@ -300,7 +304,7 @@ const dateKeyCache = new WeakMap<ApiSong, Partial<Record<'added' | 'spotify', nu
 const likedDateCache = new WeakMap<ApiSong, { raw: string | null | undefined; value: number }>();
 
 /** The search index's folded fields for one row, computed once and reused until it is replaced. */
-function cachedFields(s: ApiSong): string[] {
+export function cachedSearchFields(s: ApiSong): string[] {
   let fields = foldedFieldsCache.get(s);
   if (fields === undefined) {
     fields = normalizeFields(titleOf(s), artistOf(s), s.album ?? '');
@@ -322,6 +326,11 @@ function cachedDateKey(s: ApiSong, field: 'added' | 'spotify', compute: () => nu
     entry[field] = value;
   }
   return value;
+}
+
+/** Library date-added sort key for one row, cached per song object identity. */
+export function cachedAddedTime(s: ApiSong): number {
+  return cachedDateKey(s, 'added', () => songAddedTime(s));
 }
 
 /** Liked sort key for one row, reusing the parsed timestamp whenever the effective ISO is unchanged. */
@@ -358,7 +367,7 @@ export function warmSearchCache(songs: readonly ApiSong[]): void {
   let i = 0;
   const step = () => {
     const end = Math.min(i + WARM_SLICE, songs.length);
-    for (; i < end; i++) cachedFields(songs[i]);
+    for (; i < end; i++) cachedSearchFields(songs[i]);
     if (i < songs.length) scheduleIdle(step);
     else warming = false;
   };
@@ -394,6 +403,8 @@ export function createTrackListView(opts: {
   onChipsChange?: (next: ChipKey[]) => void;
   /** Live like-timestamp reader (sidecar overlay); defaults to the row's own `likedAtUtc`. */
   likedAtOf?: (song: ApiSong) => string | null | undefined;
+  /** Live device-download predicate (iOS Downloads plugin); defaults to `false`. */
+  isDownloaded?: (song: ApiSong) => boolean;
   initialSortKey?: SortKey;
 }) {
   const initialSortKey = opts.initialSortKey ?? 'added';
@@ -407,12 +418,12 @@ export function createTrackListView(opts: {
   const chips = $derived(opts.chips?.() ?? []);
 
   // Folded once per row rather than per keystroke — see `#lib/search/match.ts` for what a query means
-  // (every term, any field, punctuation and order ignored). Built from `cachedFields` rather than
+  // (every term, any field, punctuation and order ignored). Built from `cachedSearchFields` rather than
   // `indexForSearch` directly, so a row that was already folded (by a previous search, or by
   // `warmSearchCache` before typing started) is reused instead of refolded.
   const searchIndex = $derived(
     songs.map((song): SearchEntry<ApiSong> => {
-      const fields = cachedFields(song);
+      const fields = cachedSearchFields(song);
       return { value: song, fields, haystack: fields.join(' ') };
     })
   );
@@ -424,34 +435,50 @@ export function createTrackListView(opts: {
     return filterBySearch(searchIndex, terms);
   });
 
-  // The liked chip reads the live overlay, not the row's own (possibly stale) stamp.
-  const predicates: Record<ChipKey, (s: ApiSong) => boolean> = opts.likedAtOf
-    ? { ...CHIP_PREDICATES, 'mh-liked': (s) => Boolean(likedAtOf(s)) }
-    : CHIP_PREDICATES;
+  // The liked and downloaded chips read live overlays, not the row's own (possibly stale) fields.
+  const predicates: Record<ChipKey, (s: ApiSong) => boolean> =
+    opts.likedAtOf || opts.isDownloaded
+      ? {
+          ...CHIP_PREDICATES,
+          ...(opts.likedAtOf ? { 'mh-liked': (s) => Boolean(likedAtOf(s)) } : {}),
+          ...(opts.isDownloaded ? { downloaded: opts.isDownloaded } : {})
+        }
+      : CHIP_PREDICATES;
 
   const filtered = $derived(applyChips(searched, chips, predicates));
+
+  const NON_DOWNLOADED_CHIP_KEYS: readonly ChipKey[] = CHIP_KEYS.filter(
+    (key) => key !== 'downloaded'
+  );
 
   let cachedCountsSongs: ApiSong[] | null = null;
   let cachedCountsQuery = '';
   let cachedCountsChips: readonly ChipKey[] = [];
   let cachedCountsValue: Record<ChipKey, number> | null = null;
 
+  let cachedDownloadedSongs: ApiSong[] | null = null;
+  let cachedDownloadedQuery = '';
+  let cachedDownloadedChips: readonly ChipKey[] = [];
+  let cachedDownloadedCount: number | null = null;
+
   /**
-   * Per-chip counts computed in one shared pass over `filtered`: every active chip reports
-   * `filtered.length` (excluding itself and re-applying is a no-op), and every inactive chip is
-   * counted against `filtered` once. Memoized on `(songs, searchQuery, chips)` in addition to
-   * `$derived.by` so non-browser runtimes (e.g. SSR/Node tests where `$derived.by` does not
-   * memoize outside a render context) also compute counts once. Not with a `likedAtOf` overlay:
-   * a local like changes what the liked chip matches without replacing `songs`, so that key would
-   * go stale, and only `$derived.by` (which tracks the overlay's reads) memoizes.
+   * Per-chip counts for the seven non-download chips computed in one shared pass over `filtered`:
+   * every active chip reports `filtered.length` (excluding itself and re-applying is a no-op), and
+   * every inactive chip is counted against `filtered` once. Memoized on `(songs, searchQuery, chips)`
+   * in addition to `$derived.by` so non-browser runtimes (e.g. SSR/Node tests where `$derived.by`
+   * does not memoize outside a render context) also compute counts once. The `downloaded` chip is
+   * isolated into its own `$derived.by` below so static chip counts stay memoized even when
+   * `opts.isDownloaded` is provided.
    */
   const countsMemoizable = opts.likedAtOf === undefined;
   const chipCounts = $derived.by((): Record<ChipKey, number> => {
     const currentSongs = songs;
     const currentQuery = searchQuery;
     const currentChips = chips;
+    const canUseCache =
+      countsMemoizable && !(opts.isDownloaded !== undefined && currentChips.includes('downloaded'));
     if (
-      countsMemoizable &&
+      canUseCache &&
       cachedCountsValue !== null &&
       cachedCountsSongs === currentSongs &&
       cachedCountsQuery === currentQuery &&
@@ -465,6 +492,7 @@ export function createTrackListView(opts: {
     const counts: Record<ChipKey, number> = {
       'spotify-liked': 0,
       'mh-liked': 0,
+      downloaded: 0,
       local: 0,
       added: 0,
       video: 0,
@@ -472,7 +500,7 @@ export function createTrackListView(opts: {
       unreleased: 0
     };
     const inactive: Array<readonly [ChipKey, (s: ApiSong) => boolean]> = [];
-    for (const key of CHIP_KEYS) {
+    for (const key of NON_DOWNLOADED_CHIP_KEYS) {
       if (active.has(key)) {
         counts[key] = currentFiltered.length;
       } else {
@@ -492,6 +520,39 @@ export function createTrackListView(opts: {
     cachedCountsChips = [...currentChips];
     cachedCountsValue = counts;
     return counts;
+  });
+
+  const downloadedCountMemoizable = opts.isDownloaded === undefined;
+  const downloadedChipCount = $derived.by((): number => {
+    const currentSongs = songs;
+    const currentQuery = searchQuery;
+    const currentChips = chips;
+    if (
+      downloadedCountMemoizable &&
+      cachedDownloadedCount !== null &&
+      cachedDownloadedSongs === currentSongs &&
+      cachedDownloadedQuery === currentQuery &&
+      sameChips(cachedDownloadedChips, currentChips)
+    ) {
+      return cachedDownloadedCount;
+    }
+
+    const currentFiltered = filtered;
+    let count = 0;
+    if (currentChips.includes('downloaded')) {
+      count = currentFiltered.length;
+    } else if (currentFiltered.length > 0) {
+      const predicate = predicates.downloaded;
+      for (const song of currentFiltered) {
+        if (predicate(song)) count += 1;
+      }
+    }
+
+    cachedDownloadedSongs = currentSongs;
+    cachedDownloadedQuery = currentQuery;
+    cachedDownloadedChips = [...currentChips];
+    cachedDownloadedCount = count;
+    return count;
   });
 
   const sorted = $derived.by(() => {
@@ -590,7 +651,7 @@ export function createTrackListView(opts: {
      * chip's count is the current result count, since excluding itself and re-applying is a no-op.
      */
     countFor(key: ChipKey): number {
-      return chipCounts[key];
+      return key === 'downloaded' ? downloadedChipCount : chipCounts[key];
     },
 
     isChipActive(key: ChipKey): boolean {

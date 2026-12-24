@@ -3,12 +3,18 @@
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { swipeRow } from '#lib/actions/swipe-row.ts';
+  import {
+    activeMenuContainer,
+    captureFocusHandoff,
+    captureListRemovalHandoff
+  } from '#lib/focus-handoff.ts';
   import { createDragReorder } from '#lib/hooks/drag-reorder.svelte.ts';
   import { REMOVE_FROM_QUEUE_ICON } from '#lib/queue/queue-actions.ts';
   import { playerStore, type PlayerSong } from '#lib/stores/player.svelte.ts';
   import { scheduleUndoableToast } from '#lib/undo-toast.ts';
   import { cn } from '#lib/utils.ts';
-  import { carryBuiltTiles, watchNearViewport } from '#lib/viewport-fill.ts';
+  import { watchNearViewport } from '#lib/viewport-fill.ts';
+  import { createViewportBuildState } from '#lib/viewport-fill.svelte.ts';
   import { untrack } from 'svelte';
   import { glassSurface } from '#lib/glass/glass.svelte.ts';
   import { panelGlass } from '#lib/glass/surfaces.ts';
@@ -89,25 +95,23 @@
   // up to a hundred rows in one frame before anything moved.
   const FIRST_FILL = 16;
   let listEl = $state<HTMLElement | null>(null);
-  let builtKeys = $state.raw<ReadonlySet<string>>(
-    carryBuiltTiles(
-      new Set(),
-      untrack(() => keys.map((key) => ({ key }))),
-      FIRST_FILL
-    )
+  let emptyStateEl = $state<HTMLElement | null>(null);
+  let nowPlayingHeadingEl = $state<HTMLHeadingElement | null>(null);
+  const buildState = createViewportBuildState();
+  buildState.sync(
+    untrack(() => keys),
+    FIRST_FILL,
+    (key) => key
   );
   $effect(() => {
     const list = listEl;
-    const rows = keys.map((key) => ({ key }));
-    untrack(() => (builtKeys = carryBuiltTiles(builtKeys, rows, FIRST_FILL)));
+    const rowKeys = keys;
+    untrack(() => buildState.sync(rowKeys, FIRST_FILL, (key) => key));
     if (!list) return;
     const watcher = watchNearViewport(list, {
       attribute: 'data-queue-key',
-      onnear: (near) =>
-        untrack(() => {
-          const fresh = near.filter((key) => !builtKeys.has(key));
-          if (fresh.length > 0) builtKeys = new Set([...builtKeys, ...fresh]);
-        })
+      isBuilt: (key) => buildState.peekBuilt(key),
+      onnear: (near) => buildState.markBuilt(near)
     });
     return () => watcher.destroy();
   });
@@ -148,11 +152,36 @@
   }
 
   function remove(pos: number, song: PlayerSong) {
-    playerStore.removeFromQueue(pos);
+    const handoff = captureListRemovalHandoff({
+      containers: [listEl, activeMenuContainer()],
+      keys: upNext.slice(0, shown).map((_, i) => i),
+      removedIndex: pos,
+      resolveItem: (idx) => {
+        const targetPos = idx > pos ? idx - 1 : idx;
+        return (
+          scroller?.querySelector<HTMLElement>(`[data-queue-menu="${targetPos}"]`) ??
+          scroller?.querySelector<HTMLElement>(`[data-queue-handle="${targetPos}"]`)
+        );
+      },
+      fallbacks: [() => emptyStateEl, () => nowPlayingHeadingEl]
+    });
+    const removed = playerStore.removeFromQueue(pos);
+    if (!removed) return;
     announcement = formatQueueRemoveAnnouncement(song.title);
+    scheduleUndoableToast({
+      message: 'Removed from queue',
+      description: song.title,
+      onUndo: () => {
+        if (playerStore.restoreRemovedFromQueue(removed)) {
+          announcement = formatQueueRestoreAnnouncement(1);
+        }
+      }
+    });
+    void handoff.complete();
   }
 
   function clearQueue() {
+    const handoff = captureFocusHandoff(listEl);
     const cleared = playerStore.clearAddedToQueue();
     if (cleared.length === 0) return;
     const count = cleared.length;
@@ -166,6 +195,13 @@
         }
       }
     });
+    void handoff.moveAfterTick([
+      () => scroller?.querySelector<HTMLElement>('[data-queue-menu]'),
+      () => scroller?.querySelector<HTMLElement>('[data-queue-handle]'),
+      () => scroller?.querySelector<HTMLElement>('button:not([disabled])'),
+      () => emptyStateEl,
+      () => nowPlayingHeadingEl
+    ]);
   }
 
   const moreCount = $derived(upNext.length - shown);
@@ -205,7 +241,13 @@
 >
   {#if current}
     <div class="flex min-h-11 items-end px-4 pt-2 pb-1.5">
-      <h3 class="text-headline md:text-[0.9375rem] md:font-semibold">Now playing</h3>
+      <h3
+        bind:this={nowPlayingHeadingEl}
+        tabindex="-1"
+        class="text-headline focus-visible:ring-ring rounded-sm focus-visible:ring-2 focus-visible:outline-hidden md:text-[0.9375rem] md:font-semibold"
+      >
+        Now playing
+      </h3>
     </div>
     <div class="flex h-16 items-center gap-3 px-4 md:h-14">
       <Cover
@@ -222,13 +264,19 @@
   {/if}
 
   {#if upNext.length === 0}
-    <EmptyState
-      icon={ListMusic}
-      title="Nothing up next"
-      hint={editable
-        ? 'Swipe right on a song, or choose Add to queue in its menu, to play it next.'
-        : 'This music is playing on another device, and its queue is there.'}
-    />
+    <div
+      bind:this={emptyStateEl}
+      tabindex="-1"
+      class="focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset"
+    >
+      <EmptyState
+        icon={ListMusic}
+        title="Nothing up next"
+        hint={editable
+          ? 'Swipe right on a song, or choose Add to queue in its menu, to play it next.'
+          : 'This music is playing on another device, and its queue is there.'}
+      />
+    </div>
   {/if}
 
   <div bind:this={listEl}>
@@ -240,7 +288,7 @@
           {@const dragging = reorder.activePos === pos}
           {@const offset = reorder.offsetFor(pos)}
           {@const key = keys[pos]}
-          {#if !builtKeys.has(key)}
+          {#if !buildState.isBuilt(key)}
             <li
               class="h-16 md:h-14"
               data-queue-key={key}

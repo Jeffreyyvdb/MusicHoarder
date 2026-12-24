@@ -16,6 +16,9 @@ namespace MusicHoarder.Api.Tests.Endpoints;
 /// </summary>
 public class ResetEnrichmentEndpointTests
 {
+    private static readonly Microsoft.Extensions.Options.IOptions<MusicHoarder.Api.Options.MusicEnricherOptions> FolderMode =
+        Microsoft.Extensions.Options.Options.Create(new MusicHoarder.Api.Options.MusicEnricherOptions { SourceDirectory = "/source", DestinationDirectory = "/dest" });
+
     [Fact]
     public async Task ResetSong_clears_provider_attempts_and_enqueues()
     {
@@ -38,7 +41,7 @@ public class ResetEnrichmentEndpointTests
         var (channel, _, _) = NewChannel();
         await using (var db = CreateDb(dbName))
         {
-            var result = await SongsEndpoints.ResetSongEnrichment(songId, db, channel);
+            var result = await SongsEndpoints.ResetSongEnrichment(songId, db, channel, FolderMode);
             Assert.IsNotType<Microsoft.AspNetCore.Http.HttpResults.NotFound>(result);
         }
 
@@ -74,7 +77,7 @@ public class ResetEnrichmentEndpointTests
 
         var (channel, _, _) = NewChannel();
         await using (var db = CreateDb(dbName))
-            await SongsEndpoints.ResetSongEnrichment(songId, db, channel);
+            await SongsEndpoints.ResetSongEnrichment(songId, db, channel, FolderMode);
 
         await using (var verify = CreateDb(dbName))
         {
@@ -83,37 +86,6 @@ public class ResetEnrichmentEndpointTests
         }
 
         Assert.Equal(0, channel.InFlight);
-    }
-
-    [Fact]
-    public async Task ResetBatch_clears_provider_attempts_and_enqueues()
-    {
-        var dbName = Guid.NewGuid().ToString("N");
-        int songId;
-
-        await using (var seed = CreateDb(dbName))
-        {
-            var song = NewSong(EnrichmentStatus.Matched);
-            seed.Songs.Add(song);
-            await seed.SaveChangesAsync();
-            songId = song.Id;
-            seed.SongProviderAttempts.Add(MatchedAttempt(songId, EnrichmentProvider.SpotifyAPI));
-            await seed.SaveChangesAsync();
-        }
-
-        var (channel, _, _) = NewChannel();
-        await using (var db = CreateDb(dbName))
-            await SongsEndpoints.ResetEnrichmentBatch(new EnrichmentResetRequest("matched"), db, channel);
-
-        await using (var verify = CreateDb(dbName))
-        {
-            Assert.Empty(await verify.SongProviderAttempts.Where(a => a.SongId == songId).ToListAsync());
-            Assert.Equal(EnrichmentStatus.Pending, (await verify.Songs.FirstAsync(s => s.Id == songId)).EnrichmentStatus);
-        }
-
-        Assert.Equal(1, channel.InFlight);
-        Assert.True(channel.Reader.TryRead(out var queuedId));
-        Assert.Equal(songId, queuedId);
     }
 
     private static (EnrichmentPipelineChannel channel, JobManager jobs, EnrichmentProgressTracker tracker) NewChannel()

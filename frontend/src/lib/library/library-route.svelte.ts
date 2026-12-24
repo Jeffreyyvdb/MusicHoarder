@@ -1,19 +1,22 @@
 import { untrack } from 'svelte';
 import { page } from '$app/state';
 import { toast } from 'svelte-sonner';
-import {
-  toPlayerSong,
-  triggerEnrichmentScan,
-  type AlbumSummary,
-  type ApiSong,
-  type GroupSummary
-} from '#lib/api-client.ts';
+import { triggerEnrichmentScan } from '#lib/api/enrichment.ts';
+import type { AlbumSummary, ApiSong, GroupSummary } from '#lib/api/songs.ts';
+import { toPlayerSong } from '#lib/media-urls.ts';
 import { canRequestMusic } from '#lib/auth/capabilities.ts';
-import { emptyLibraryState } from '#lib/library/empty-library-actions.ts';
+import { formatCount } from '#lib/formatters.ts';
+import {
+  emptyLibraryState,
+  type EmptyLibraryHandlers,
+  type EmptyLibrarySurface
+} from '#lib/library/empty-library-actions.ts';
 import { replaceUrl } from '#lib/navigation/replace-url.ts';
 import { isAnyUnreleasedSong, isUnreleasedSong } from '#lib/release-status.ts';
 import { shuffleScopes } from '#lib/shuffle-prefs.ts';
 import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
+import { commandPalette } from '#lib/stores/command-palette.svelte.ts';
+import { importListDialog } from '#lib/stores/import-list-dialog.svelte.ts';
 import { pipelineOverlay } from '#lib/stores/pipeline-overlay.svelte.ts';
 import { playerStore, type StartQueueOptions } from '#lib/stores/player.svelte.ts';
 import { songDetail } from '#lib/stores/song-detail.svelte.ts';
@@ -43,6 +46,37 @@ export function sessionSet(key: string, value: string): void {
   }
 }
 
+export type LibrarySearchView = 'albums' | 'artists' | 'tracks';
+
+/** Persists a library view's search input in sessionStorage under `mh-lib-search:<view>`. */
+export function createLibrarySearchQuery(view: LibrarySearchView) {
+  const key = `mh-lib-search:${view}`;
+  let value = $state(untrack(() => sessionGet(key)) ?? '');
+  $effect(() => {
+    sessionSet(key, value);
+  });
+
+  return {
+    get value() {
+      return value;
+    },
+    set value(next: string) {
+      value = next;
+    },
+    clear() {
+      value = '';
+    }
+  };
+}
+
+/** Clears `year` and `artist` browse filter query parameters in place. */
+export function clearBrowseFilter(): void {
+  const url = new URL(page.url.href);
+  url.searchParams.delete('year');
+  url.searchParams.delete('artist');
+  void replaceUrl(url.pathname + url.search);
+}
+
 /** Keeps the shared songs store live and revalidated for the lifetime of a library route. */
 export function useSongsStoreLifecycle(): void {
   $effect(() => {
@@ -55,17 +89,25 @@ export function useSongsStoreLifecycle(): void {
 /**
  * Empty-library scan controller + localized empty state copy for one library view.
  */
-export function createEmptyLibraryController(kind: 'tracks' | 'albums' | 'artists') {
+export function createEmptyLibraryController(kind: EmptyLibrarySurface) {
   let scanning = $state(false);
   const canAddFromLink = $derived(canRequestMusic(page.data.user));
 
   async function handleScan() {
     if (scanning) return;
+    const opener =
+      typeof document !== 'undefined' &&
+      typeof HTMLElement !== 'undefined' &&
+      document.activeElement instanceof HTMLElement &&
+      document.activeElement !== document.body &&
+      document.activeElement !== document.documentElement
+        ? document.activeElement
+        : null;
     scanning = true;
     try {
       const res = await triggerEnrichmentScan();
       if (res.ok) {
-        pipelineOverlay.setOpen(true);
+        pipelineOverlay.setOpen(true, { opener });
       } else {
         toast.error(res.message);
       }
@@ -76,17 +118,22 @@ export function createEmptyLibraryController(kind: 'tracks' | 'albums' | 'artist
     }
   }
 
-  const copy = $derived(
-    emptyLibraryState(page.data.user, kind, {
-      onScan: () => void handleScan(),
-      scanning,
-      onAddFromLink: canAddFromLink ? () => addLinkDialog.open() : undefined
-    })
-  );
+  const handlers = $derived<EmptyLibraryHandlers>({
+    onScan: () => void handleScan(),
+    scanning,
+    onFindMusic: canAddFromLink ? () => commandPalette.setOpen(true) : undefined,
+    onAddFromLink: canAddFromLink ? () => addLinkDialog.open() : undefined,
+    onImportList: canAddFromLink ? () => importListDialog.open() : undefined
+  });
+
+  const copy = $derived(emptyLibraryState(page.data.user, kind, handlers));
 
   return {
     get copy() {
       return copy;
+    },
+    get handlers() {
+      return handlers;
     },
     get scanning() {
       return scanning;
@@ -266,4 +313,30 @@ export function formatSharedBySuffix(
   if (names.length === 1) return ` · Shared by ${names[0]}`;
   if (names.length === 2) return ` · Shared by ${names[0]} and ${names[1]}`;
   return ` · Shared by ${names[0]} and ${names.length - 1} others`;
+}
+
+export type LibraryDesktopMetaInput = {
+  trackCount: number;
+  artistCount: number;
+  builtSongCount: number;
+  songCount: number;
+  isFriend: boolean;
+  sharedBySuffix: string;
+};
+
+/**
+ * Formats the desktop toolbar metadata line shared by Albums and Artists:
+ * track count, artist count, optional admin enrichment percentage, and shared-by suffix.
+ */
+export function formatLibraryDesktopMeta({
+  trackCount,
+  artistCount,
+  builtSongCount,
+  songCount,
+  isFriend,
+  sharedBySuffix
+}: LibraryDesktopMetaInput): string {
+  const enrichedPct = builtSongCount === 0 ? null : (builtSongCount / Math.max(1, songCount)) * 100;
+  const enriched = !isFriend && enrichedPct != null ? ` · ${enrichedPct.toFixed(1)}% enriched` : '';
+  return `${formatCount(trackCount, 'track')} · ${formatCount(artistCount, 'artist')}${enriched}${sharedBySuffix}`;
 }

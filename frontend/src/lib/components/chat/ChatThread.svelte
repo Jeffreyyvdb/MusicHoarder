@@ -339,6 +339,13 @@
     };
   });
   const composerBottom = $derived(keyboard > 80 ? `${keyboard + 8}px` : 'var(--mh-tabbar-offset)');
+  const compactScrollPad = $derived(
+    !compact
+      ? '0px'
+      : keyboard > 80
+        ? `calc(${keyboard + 8}px + ${composerHeight || 62}px + 8px)`
+        : `max(var(--mh-content-pad, 0px), calc(var(--mh-tabbar-offset, 8px) + ${composerHeight || 62}px + 8px))`
+  );
 </script>
 
 {#snippet composer()}
@@ -420,13 +427,16 @@
 <div class="flex min-h-0 flex-1 flex-col md:pb-(--mh-content-pad)">
   <div
     bind:this={scroller}
+    data-mh-scrollport=""
+    data-mh-no-clearance=""
+    style:--mh-sticky-bar-pad={compactScrollPad}
     class="min-h-0 flex-1 overflow-y-auto overscroll-contain max-md:pb-(--mh-content-pad)"
     onscroll={(e) => {
       const el = e.currentTarget;
       atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
     }}
   >
-    <PageToolbarV2 {title} {meta} largeTitle={false} />
+    <PageToolbarV2 {title} {meta} largeTitle={false} headingTag={compact ? 'h1' : 'h2'} />
 
     {#if loading}
       <div class="flex flex-col gap-3 px-4 py-6 md:px-7" aria-busy="true">

@@ -12,11 +12,14 @@
 import { goto } from '$app/navigation';
 import { resetFolderCovers, resetGrantors, resetTrackLyrics, signOut } from '#lib/api-client.ts';
 import { APP_HOME } from '#lib/app-home.ts';
+import { playlistsStore } from '#lib/stores/playlists.svelte.ts';
 import { songsStore } from '#lib/stores/songs.svelte.ts';
 import { playerStore } from '#lib/stores/player.svelte.ts';
 import { playbackSync } from '#lib/stores/playback-sync.svelte.ts';
+import { signOutPrompt } from '#lib/stores/sign-out-prompt.svelte.ts';
 import { chatStore } from '#lib/stores/chat.svelte.ts';
 import { forgetPushOnSignOut } from '#lib/push/web-push.ts';
+import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
 import { clearNativeSkips } from '#lib/native/skips.ts';
 import { clearWidgets } from '#lib/native/widgets.ts';
 
@@ -29,16 +32,21 @@ export interface SignOutResetOptions {
   onBeforeNavigate?: () => void;
 }
 
+/** Asks first when music is kept on this phone; keeping it leaves the account signed in. */
 export async function signOutAndReset(
   allSessions = false,
   options?: SignOutResetOptions
 ): Promise<{ reloaded: boolean }> {
+  // Hours of downloading, perhaps minutes before a flight: never gone on one stray tap.
+  const kept = downloadsStore.library.songs.size;
+  if (kept > 0 && !(await signOutPrompt.ask(kept))) return { reloaded: false };
   // While the session still stands: this account's chat notifications stop arriving here.
   await forgetPushOnSignOut();
   const { fallback } = await signOut(allSessions);
   // Before either exit below: a home screen must not keep the last track of an account that left.
   await clearWidgets();
   await clearNativeSkips();
+  await downloadsStore.forget();
   if (fallback) {
     // The server promoted a parked account. A hard reload (not `goto`) resets every module
     // singleton for the new identity — same reasoning as `switch-account.ts`.
@@ -48,6 +56,7 @@ export async function signOutAndReset(
   // Drop cached user data so it can't leak into the next session — including who shared what,
   // or the next account would briefly see the previous one's "Shared by …" attribution.
   songsStore.reset();
+  playlistsStore.reset();
   playbackSync.stop(); // before the player stops, so stopping is not reported as this device's news
   playerStore.stop();
   chatStore.stop();

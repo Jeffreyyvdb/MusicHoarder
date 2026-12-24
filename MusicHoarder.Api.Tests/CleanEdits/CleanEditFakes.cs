@@ -1,5 +1,8 @@
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 using MusicHoarder.Api.CleanEdits;
+using MusicHoarder.Api.Options;
+using MusicHoarder.Api.Persistence;
 
 namespace MusicHoarder.Api.Tests.CleanEdits;
 
@@ -43,4 +46,33 @@ internal sealed class Lifetime(CancellationToken stopping) : IHostApplicationLif
     public CancellationToken ApplicationStopping => stopping;
     public CancellationToken ApplicationStopped => CancellationToken.None;
     public void StopApplication() { }
+}
+
+/// <summary>Takes every download for the explicit original.</summary>
+internal sealed class AcceptingVerifier : IExplicitEditionVerifier
+{
+    public Task<string?> RejectReasonAsync(SongMetadata song, CleanEditVerdict found, string path, CancellationToken ct) =>
+        Task.FromResult<string?>(null);
+}
+
+internal static class CleanEditSettings
+{
+    public static IOptions<MusicEnricherOptions> Enricher(string downloads = "/downloads", bool automatic = true) =>
+        Microsoft.Extensions.Options.Options.Create(new MusicEnricherOptions
+        {
+            SourceDirectory = "/src",
+            DestinationDirectory = "/dst",
+            DownloadDirectory = downloads,
+            DownloadProviders = ["fake"],
+            EnableAutomaticExplicitUpgrades = automatic,
+        });
+
+    public static IOptionsMonitor<SlskdOptions> Slskd() => new Fixed();
+
+    private sealed class Fixed : IOptionsMonitor<SlskdOptions>
+    {
+        public SlskdOptions CurrentValue { get; } = new();
+        public SlskdOptions Get(string? name) => CurrentValue;
+        public IDisposable? OnChange(Action<SlskdOptions, string?> listener) => null;
+    }
 }

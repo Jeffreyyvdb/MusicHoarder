@@ -10,7 +10,7 @@
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { tabpanelProps } from '#lib/components/ui/segmented-control/index.ts';
-  import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
+  import { Skeleton, SkeletonRegion } from '#lib/components/ui/skeleton/index.ts';
   import {
     ApiError,
     fetchShareStatsList,
@@ -45,7 +45,7 @@
   let loading = $state(true);
   let loaded = $state(false);
   let error = $state<string | null>(null);
-  /** The endpoint is admin-only while the nav deliberately shows this page to the demo account. */
+  /** The endpoint is admin-only, and it refused this session. */
   let forbidden = $state(false);
 
   async function load() {
@@ -54,17 +54,18 @@
       rows = await fetchShareStatsList();
       error = null;
       forbidden = false;
+      loaded = true;
     } catch (e) {
       if (e instanceof ApiError && e.status === 403) {
         forbidden = true;
         rows = [];
         error = null;
+        loaded = false;
       } else {
         error = e instanceof Error ? e.message : 'Failed to load share links';
       }
     } finally {
       loading = false;
-      loaded = true;
     }
   }
 
@@ -78,8 +79,8 @@
   const activeOpens = $derived(active.reduce((sum, r) => sum + r.views, 0));
 
   const headerMeta = $derived.by(() => {
-    if (forbidden || error) return undefined;
-    if (!loaded) return null;
+    if (forbidden) return undefined;
+    if (!loaded) return error ? undefined : null;
     if (view === 'revoked') return countLabel(revoked.length, 'revoked link', 'revoked links');
     return `${countLabel(active.length, 'active link', 'active links')} · ${countLabel(activeOpens, 'open', 'opens')}`;
   });
@@ -157,67 +158,81 @@
             'Share links are for administrators',
             'This page lists the public links an administrator has made to songs and albums, and how often each was opened.'
           )}
-        {:else if error}
+        {:else if error && !loaded}
           <LoadErrorState
+            variant="row"
             title="Couldn't load share links"
             detail={error}
             onRetry={load}
             retrying={loading}
           />
         {:else if !loaded}
-          <GroupedList.Section>
-            {#each Array(4) as _, i (i)}
-              <div class="flex items-center gap-3 px-4 py-2.5">
-                <Skeleton class="size-11 shrink-0 rounded-md" />
-                <div class="min-w-0 flex-1 space-y-1.5">
-                  <Skeleton class="h-4 w-1/2" />
-                  <Skeleton class="h-3 w-2/3" />
+          <SkeletonRegion label="Loading share links…" announceChannel="share-links-loading">
+            <GroupedList.Section>
+              {#each Array(4) as _, i (i)}
+                <div class="flex items-center gap-3 px-4 py-2.5">
+                  <Skeleton class="size-11 shrink-0 rounded-md" />
+                  <div class="min-w-0 flex-1 space-y-1.5">
+                    <Skeleton class="h-4 w-1/2" />
+                    <Skeleton class="h-3 w-2/3" />
+                  </div>
+                  <Skeleton class="h-4 w-14 shrink-0" />
                 </div>
-                <Skeleton class="h-4 w-14 shrink-0" />
-              </div>
-            {/each}
-          </GroupedList.Section>
-        {:else if shown.length === 0}
-          {#if view === 'revoked'}
-            <EmptyState
-              icon={Link2}
-              title="No revoked links"
-              hint="A link you revoke stops working, but its numbers stay listed here."
-            />
-          {:else}
-            <EmptyState
-              icon={Link2}
-              title="No share links yet"
-              hint="Pick Share link… on a song or an album to make one. This page counts how often each is opened and played."
+              {/each}
+            </GroupedList.Section>
+          </SkeletonRegion>
+        {:else}
+          {#if error}
+            <LoadErrorState
+              variant="banner"
+              title="Couldn't refresh share links"
+              detail={error}
+              onRetry={load}
+              retrying={loading}
             />
           {/if}
-        {:else}
-          <GroupedList.Section
-            footer={view === 'active'
-              ? 'An open is one visit to the link’s page: link previews, bots and your own visits aren’t counted, and a reload within 30 minutes counts once.'
-              : undefined}
-          >
-            {#each shown as row (row.id)}
-              <GroupedList.Row
-                href={rowHref(row)}
-                label={shareTitle(row)}
-                sublabel={rowSublabel(row)}
-                value={countLabel(row.views, 'open', 'opens')}
-                chevron
-              >
-                {#snippet leading()}
-                  <Cover
-                    artist={row.artist ?? ''}
-                    title={shareTitle(row)}
-                    coverUrl={getSongCoverUrl(row.songId)}
-                    size={44}
-                    corner={6}
-                    dprCap={3}
-                  />
-                {/snippet}
-              </GroupedList.Row>
-            {/each}
-          </GroupedList.Section>
+          {#if shown.length === 0}
+            {#if view === 'revoked'}
+              <EmptyState
+                icon={Link2}
+                title="No revoked links"
+                hint="A link you revoke stops working, but its numbers stay listed here."
+              />
+            {:else}
+              <EmptyState
+                icon={Link2}
+                title="No share links yet"
+                hint="Pick Share link… on a song or an album to make one. This page counts how often each is opened and played."
+              />
+            {/if}
+          {:else}
+            <GroupedList.Section
+              footer={view === 'active'
+                ? 'An open is one visit to the link’s page: link previews, bots and your own visits aren’t counted, and a reload within 30 minutes counts once.'
+                : undefined}
+            >
+              {#each shown as row (row.id)}
+                <GroupedList.Row
+                  href={rowHref(row)}
+                  label={shareTitle(row)}
+                  sublabel={rowSublabel(row)}
+                  value={countLabel(row.views, 'open', 'opens')}
+                  chevron
+                >
+                  {#snippet leading()}
+                    <Cover
+                      artist={row.artist ?? ''}
+                      title={shareTitle(row)}
+                      coverUrl={getSongCoverUrl(row.songId)}
+                      size={44}
+                      corner={6}
+                      dprCap={3}
+                    />
+                  {/snippet}
+                </GroupedList.Row>
+              {/each}
+            </GroupedList.Section>
+          {/if}
         {/if}
       </div>
     </ScrollArea>

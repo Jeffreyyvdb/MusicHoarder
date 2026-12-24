@@ -75,6 +75,90 @@ public class FileScannerTests : IDisposable
         Assert.Equal(metadata!.IndexedAtUtc, metadata.AcquiredAtUtc);
     }
 
+    [Fact]
+    public async Task ScanFile_ReadsReplayGainTags_FromFlac_WithoutModifyingFile()
+    {
+        var path = CopyFixture("silence.flac");
+        using (var seed = TagLib.File.Create(path))
+        {
+            seed.Tag.ReplayGainTrackGain = -6.42;
+            seed.Tag.ReplayGainTrackPeak = 0.988123;
+            seed.Tag.ReplayGainAlbumGain = -7.15;
+            seed.Tag.ReplayGainAlbumPeak = 0.9995;
+            seed.Save();
+        }
+        var bytesBefore = await File.ReadAllBytesAsync(path);
+
+        var metadata = await CreateScanner().ScanFileAsync(path, tagsOnly: true);
+
+        Assert.NotNull(metadata);
+        Assert.Equal(-6.42, metadata!.ReplayGainTrackGain);
+        Assert.Equal(0.988123, metadata.ReplayGainTrackPeak);
+        Assert.Equal(-7.15, metadata.ReplayGainAlbumGain);
+        Assert.Equal(0.9995, metadata.ReplayGainAlbumPeak);
+        Assert.Equal(bytesBefore, await File.ReadAllBytesAsync(path));
+    }
+
+    [Fact]
+    public async Task ScanFile_ReadsReplayGainTags_FromM4aAppleFreeformAtoms()
+    {
+        var path = CopyFixture("silence.m4a");
+        using (var seed = TagLib.File.Create(path))
+        {
+            var apple = Assert.IsType<TagLib.Mpeg4.AppleTag>(seed.GetTag(TagLib.TagTypes.Apple, create: true));
+            apple.SetDashBox("com.apple.iTunes", "replaygain_track_gain", "-5.25 dB");
+            apple.SetDashBox("com.apple.iTunes", "replaygain_track_peak", "0.941200");
+            apple.SetDashBox("com.apple.iTunes", "replaygain_album_gain", "-4.80 dB");
+            apple.SetDashBox("com.apple.iTunes", "replaygain_album_peak", "0.991000");
+            seed.Save();
+        }
+
+        var metadata = await CreateScanner().ScanFileAsync(path, tagsOnly: true);
+
+        Assert.NotNull(metadata);
+        Assert.Equal(-5.25, metadata!.ReplayGainTrackGain);
+        Assert.Equal(0.9412, metadata.ReplayGainTrackPeak);
+        Assert.Equal(-4.8, metadata.ReplayGainAlbumGain);
+        Assert.Equal(0.991, metadata.ReplayGainAlbumPeak);
+    }
+
+    [Fact]
+    public async Task ScanFile_ReadsR128Tags_FromOpus_ConvertedToReplayGainReference()
+    {
+        var path = CopyFixture("silence.opus");
+        using (var seed = TagLib.File.Create(path))
+        {
+            var xiph = Assert.IsType<TagLib.Ogg.XiphComment>(seed.GetTag(TagLib.TagTypes.Xiph, create: true));
+            // Q7.8 fixed-point relative to -23 LUFS: -2560 / 256 = -10.0 dB => -5.0 dB at -18 LUFS.
+            xiph.SetField("R128_TRACK_GAIN", "-2560");
+            // -1792 / 256 = -7.0 dB => -2.0 dB at -18 LUFS.
+            xiph.SetField("R128_ALBUM_GAIN", "-1792");
+            seed.Save();
+        }
+
+        var metadata = await CreateScanner().ScanFileAsync(path, tagsOnly: true);
+
+        Assert.NotNull(metadata);
+        Assert.Equal(-5.0, metadata!.ReplayGainTrackGain);
+        Assert.Null(metadata.ReplayGainTrackPeak);
+        Assert.Equal(-2.0, metadata.ReplayGainAlbumGain);
+        Assert.Null(metadata.ReplayGainAlbumPeak);
+    }
+
+    [Fact]
+    public async Task ScanFile_LeavesReplayGainFieldsNull_WhenUntagged()
+    {
+        var path = CopyFixture("silence.flac");
+
+        var metadata = await CreateScanner().ScanFileAsync(path, tagsOnly: true);
+
+        Assert.NotNull(metadata);
+        Assert.Null(metadata!.ReplayGainTrackGain);
+        Assert.Null(metadata.ReplayGainTrackPeak);
+        Assert.Null(metadata.ReplayGainAlbumGain);
+        Assert.Null(metadata.ReplayGainAlbumPeak);
+    }
+
     private static FileScanner CreateScanner() =>
         new(new FileSystem(), new NullFpcalcService(), NullLogger<FileScanner>.Instance);
 

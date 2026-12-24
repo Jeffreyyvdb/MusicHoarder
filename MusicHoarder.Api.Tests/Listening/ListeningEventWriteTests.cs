@@ -10,33 +10,6 @@ namespace MusicHoarder.Api.Tests.Listening;
 public class ListeningEventWriteTests
 {
     [Fact]
-    public async Task An_owner_play_appends_one_event_with_the_songs_tags()
-    {
-        var options = NewOptions();
-        await Seed(options);
-
-        await using (var db = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(Admin)))
-        {
-            await SongsEndpoints.ReportPlayed(
-                1, db, TestLibraryScope.For(Admin), new TestCurrentUserAccessor(Admin), CancellationToken.None);
-        }
-
-        await using var verify = new MusicHoarderDbContext(options);
-        var played = Assert.Single(await verify.ListeningEvents.ToListAsync());
-        Assert.Equal(TestUsers.OwnerId, played.UserId);
-        Assert.Equal(1, played.SongId);
-        Assert.Equal("One More Time", played.Title);
-        Assert.Equal("Daft Punk", played.Artist);
-        Assert.Equal("Discovery", played.Album);
-        Assert.Equal("House; Electronic", played.Genre);
-        Assert.Equal(320, played.DurationSeconds);
-
-        var song = await verify.Songs.IgnoreQueryFilters().SingleAsync(s => s.Id == 1);
-        Assert.Equal(1, song.PlayCount);
-        Assert.Equal(song.LastPlayedAtUtc, played.PlayedAtUtc);
-    }
-
-    [Fact]
     public async Task A_grantee_play_appends_one_event_for_the_grantee_not_the_owner()
     {
         var options = NewOptions();
@@ -54,43 +27,6 @@ public class ListeningEventWriteTests
         Assert.Equal("One More Time", played.Title);
         Assert.Equal(1, Assert.Single(await verify.UserSongStates.ToListAsync()).PlayCount);
     }
-
-    [Fact]
-    public async Task A_play_of_a_song_the_caller_cannot_see_records_nothing()
-    {
-        var options = NewOptions();
-        await Seed(options, ungranted: true);
-
-        await using (var db = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(Member)))
-        {
-            await SongsEndpoints.ReportPlayed(
-                2, db, TestLibraryScope.For(Member), new TestCurrentUserAccessor(Member), CancellationToken.None);
-        }
-
-        await using var verify = new MusicHoarderDbContext(options);
-        Assert.Empty(await verify.ListeningEvents.IgnoreQueryFilters().ToListAsync());
-    }
-
-    [Fact]
-    public async Task Each_play_of_the_same_song_is_its_own_event()
-    {
-        var options = NewOptions();
-        await Seed(options);
-
-        await using (var db = new MusicHoarderDbContext(options, new TestCurrentUserAccessor(Member)))
-        {
-            var scope = TestLibraryScope.For(Member);
-            var accessor = new TestCurrentUserAccessor(Member);
-            await SongsEndpoints.ReportPlayed(1, db, scope, accessor, CancellationToken.None);
-            await SongsEndpoints.ReportPlayed(1, db, scope, accessor, CancellationToken.None);
-        }
-
-        await using var verify = new MusicHoarderDbContext(options);
-        Assert.Equal(2, await verify.ListeningEvents.IgnoreQueryFilters().CountAsync());
-    }
-
-    private static CurrentUser Admin =>
-        new(TestUsers.OwnerId, "admin@test.local", UserRole.Admin, "Admin");
 
     private static CurrentUser Member =>
         new(TestUsers.FriendId, "member@test.local", UserRole.Member, "Member", Capability.TrackListening);

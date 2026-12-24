@@ -175,19 +175,19 @@ internal sealed class EditionReferenceClient(
             return found;
         foreach (var track in results.EnumerateArray())
         {
-            var edition = Text(track, "trackExplicitness") switch
+            var edition = track.StringOrNull("trackExplicitness") switch
             {
                 "explicit" => (Edition?)Edition.Explicit,
                 "cleaned" => Edition.Clean,
                 _ => null,
             };
             if (edition is null
-                || ReferenceTitle.Normalize(Text(track, "trackName") ?? "") != wanted
-                || !ReferenceTitle.SameArtist(query.Artist, Text(track, "artistName"))
+                || ReferenceTitle.Normalize(track.StringOrNull("trackName") ?? "") != wanted
+                || !ReferenceTitle.SameArtist(query.Artist, track.StringOrNull("artistName"))
                 || !query.Fits(Number(track, "trackTimeMillis") / 1000))
                 continue;
             listed.Add(edition.Value);
-            if (Text(track, "previewUrl") is not { Length: > 0 } preview)
+            if (track.StringOrNull("previewUrl") is not { Length: > 0 } preview)
                 continue;
             found.Add(new EditionReference(edition.Value, $"itunes:{Number(track, "trackId").ToString("0", CultureInfo.InvariantCulture)}", preview));
         }
@@ -232,7 +232,7 @@ internal sealed class EditionReferenceClient(
             foreach (var track in tracks)
             {
                 var id = (long)Number(track, "id");
-                var preview = Text(track, "preview");
+                var preview = track.StringOrNull("preview");
                 var edition = (int)Number(track, "explicit_content_lyrics") switch
                 {
                     1 => (Edition?)Edition.Explicit,
@@ -241,7 +241,7 @@ internal sealed class EditionReferenceClient(
                 };
                 if (!seen.Add(id) || edition is null
                     || !query.Fits(Number(track, "duration"))
-                    || ReferenceTitle.Normalize(Text(track, "title") ?? "") != wanted
+                    || ReferenceTitle.Normalize(track.StringOrNull("title") ?? "") != wanted
                     || !ReferenceTitle.SameArtist(query.Artist, ArtistName(track)))
                     continue;
                 listed.Add(edition.Value);
@@ -303,10 +303,7 @@ internal sealed class EditionReferenceClient(
     private static string Unquoted(string value) => value.Replace("\"", "", StringComparison.Ordinal);
 
     private static string? ArtistName(JsonElement track) =>
-        track.TryGetProperty("artist", out var artist) && artist.ValueKind == JsonValueKind.Object ? Text(artist, "name") : null;
-
-    private static string? Text(JsonElement element, string name) =>
-        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+        track.TryGetProperty("artist", out var artist) && artist.ValueKind == JsonValueKind.Object ? artist.StringOrNull("name") : null;
 
     private static double Number(JsonElement element, string name) =>
         element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number ? value.GetDouble() : 0;

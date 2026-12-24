@@ -4,6 +4,7 @@
     EyeOff,
     Heart,
     HeartOff,
+    Loader2,
     Maximize2,
     Mic2,
     MonitorSpeaker,
@@ -32,10 +33,12 @@
   import DevicePicker from '#lib/components/playback-sync/DevicePicker.svelte';
   import { DEVICE_ICONS } from '#lib/components/playback-sync/device-icons.ts';
   import { seekTargetForKey } from '#lib/player-seek.ts';
+  import { loadSongDetail, prefetchOnIntent } from '#lib/lazy-views.ts';
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
   import { playerSwipe } from '#lib/actions/player-swipe.ts';
   import { longpress, type LongPressPoint } from '#lib/actions/long-press.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
+  import { FavouriteButton } from '#lib/components/ui/favourite-button/index.ts';
   import { albumKeyForSong } from '#lib/api-client.ts';
   import { isCatalogSong } from '#lib/catalog-song.ts';
   import { artistOf } from '#lib/track-list-view.svelte.ts';
@@ -43,6 +46,7 @@
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import { MoreActionsButton } from '#lib/components/ui/more-actions-button/index.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
+  import PlaybackEqualizer from '#lib/components/PlaybackEqualizer.svelte';
   import PlaybackSpinner from '#lib/components/PlaybackSpinner.svelte';
   import { formatDuration, formatElapsed } from '#lib/formatters.ts';
   import {
@@ -56,6 +60,7 @@
     mediaFocusRingClass,
     transportGlyphClass
   } from '#lib/utils.ts';
+  import { captureFocusHandoff } from '#lib/focus-handoff.ts';
 
   // Two layouts. Compact (below md): an iOS mini player — a glass capsule docked above the tab bar
   // (or whatever owns the bottom slot), art · title/artist · play · next, the whole bar opening
@@ -118,6 +123,8 @@
     }
   }
 
+  const prefetchNowPlaying = prefetchOnIntent(loadSongDetail);
+
   function openNowPlaying() {
     const id = playerStore.currentSong?.id;
     if (id != null) songDetail.open(id);
@@ -132,9 +139,15 @@
   // or remembered from one ("Last played on iPhone"). The line is its own target and opens the
   // device picker; tinted only while the music is live somewhere. With the music here and no
   // other device open, nothing about devices shows at all.
-  const deviceLine = $derived(playbackSync.line);
-  const DeviceIcon = $derived(DEVICE_ICONS[playbackSync.activeKind]);
-  const deviceTone = $derived(playbackSync.isRemote ? 'text-primary' : 'text-muted-foreground');
+  const transferring = $derived(Boolean(playbackSync.transferringTo));
+  const deviceLine = $derived(playbackSync.transferringLine ?? playbackSync.line);
+  const devicePlace = $derived(playbackSync.transferringPlace ?? playbackSync.place);
+  const DeviceIcon = $derived(
+    DEVICE_ICONS[transferring ? playbackSync.transferringKind : playbackSync.activeKind]
+  );
+  const deviceTone = $derived(
+    transferring || playbackSync.isRemote ? 'text-primary' : 'text-muted-foreground'
+  );
 
   // ── compact: long-press menu ──────────────────────────────────────────────
   // iOS never sends `contextmenu` for a touch-and-hold, so the menu opens from the longpress action
@@ -144,7 +157,12 @@
   let menuOpen = $state(false);
   let menuPoint = $state({ x: 0, y: 0 });
   let barEl: HTMLDivElement | null = $state(null);
+  let wideBarEl: HTMLDivElement | null = $state(null);
+  let compactRestoreEl: HTMLButtonElement | null = $state(null);
+  let wideRestoreEl: HTMLDivElement | null = $state(null);
+  let menuContentEl: HTMLDivElement | null = $state(null);
   let menuReturnTarget: HTMLElement | null = null;
+  let dismissingFromMenu = false;
 
   let trackEl: HTMLButtonElement | null = $state(null);
 
@@ -184,7 +202,46 @@
     const rect = barEl?.getBoundingClientRect();
     menuPoint = { x: rect ? point.x - rect.left : 0, y: 0 };
     menuReturnTarget = returnTarget;
+    dismissingFromMenu = false;
     menuOpen = true;
+  }
+
+  function restoreCompactMiniPlayer(e: MouseEvent) {
+    blurAfterPointerClick(e);
+    const handoff = captureFocusHandoff(compactRestoreEl);
+    playerStore.restoreMiniPlayer();
+    void handoff.moveAfterTick([
+      () => barEl?.querySelector<HTMLElement>('[data-mh-np-opener]:not([tabindex="-1"])'),
+      () => barEl?.querySelector<HTMLElement>('button:not([tabindex="-1"])')
+    ]);
+  }
+
+  function restoreDesktopMiniPlayer(e: MouseEvent) {
+    blurAfterPointerClick(e);
+    const handoff = captureFocusHandoff(wideRestoreEl);
+    playerStore.restoreMiniPlayer();
+    void handoff.moveAfterTick([
+      () => wideBarEl?.querySelector<HTMLElement>('button[aria-label="Hide player"]'),
+      () => wideBarEl?.querySelector<HTMLElement>('[data-mh-np-opener]:not([tabindex="-1"])')
+    ]);
+  }
+
+  function dismissCompactMiniPlayer() {
+    dismissingFromMenu = true;
+    const handoff = captureFocusHandoff([barEl, menuContentEl]);
+    playerStore.dismissMiniPlayer();
+    void handoff.moveAfterTick([
+      () => document.querySelector<HTMLElement>('[data-mh-mini-restore="compact"]')
+    ]);
+  }
+
+  function dismissDesktopMiniPlayer(e: MouseEvent) {
+    blurAfterPointerClick(e);
+    const handoff = captureFocusHandoff(wideBarEl);
+    playerStore.dismissMiniPlayer();
+    void handoff.moveAfterTick([
+      () => document.querySelector<HTMLElement>('[data-mh-mini-restore-trigger]')
+    ]);
   }
 
   function openMenuFromButton(e: MouseEvent) {
@@ -311,16 +368,14 @@
   {#if playerStore.isMiniPlayerDismissed}
     {#if isMobile.current}
       <!-- Compact restore pill: frosted glass capsule docked above the trailing Search circle
-           (--mh-player-bottom). Keeps a >=44x44px touch target without claiming full-bar
-           bottom padding (--mh-player-space remains 0). -->
+           (--mh-player-bottom). Keeps a >=44x44px touch target and reserves compact clearance via
+           data-mh-player="minimized" (--mh-player-space: 52px). -->
       <button
+        bind:this={compactRestoreEl}
         type="button"
         data-mh-mini-restore="compact"
         aria-label={restorePillLabel}
-        onclick={(e) => {
-          blurAfterPointerClick(e);
-          playerStore.restoreMiniPlayer();
-        }}
+        onclick={restoreCompactMiniPlayer}
         class="mh-mini-enter mh-glass mh-chrome focus-ring text-foreground fixed right-[max(16px,env(safe-area-inset-right))] bottom-(--mh-player-bottom) z-40 inline-flex min-h-11 min-w-11 items-center gap-2 rounded-full pr-3.5 pl-2.5 transition-transform active:scale-[0.98] motion-reduce:transition-none"
         out:fly={miniExit()}
         {@attach glassSurface(barGlass)}
@@ -336,9 +391,7 @@
         {#if isBusy}
           <PlaybackSpinner class="text-primary size-3.5 shrink-0" />
         {:else if playbackStatus === 'playing'}
-          <span aria-hidden="true" class="mh-eq is-playing text-primary shrink-0">
-            <i></i><i></i><i></i>
-          </span>
+          <PlaybackEqualizer playing class="text-primary shrink-0" />
         {:else}
           <Pause
             class="text-muted-foreground size-3.5 shrink-0"
@@ -351,8 +404,10 @@
       </button>
     {:else}
       <!-- Desktop restore pill: bottom-right glass capsule with thumbnail, Show player trigger,
-           and quick play/pause toggle. Leaves --mh-content-pad reclaimed at 0px. -->
+           and quick play/pause toggle. Reserves compact clearance via data-mh-player="minimized"
+           (--mh-content-pad: 64px when the pipeline drawer is closed). -->
       <div
+        bind:this={wideRestoreEl}
         role="group"
         aria-label="Minimized player"
         data-mh-mini-restore="wide"
@@ -364,10 +419,7 @@
           type="button"
           data-mh-mini-restore-trigger
           aria-label={restorePillLabel}
-          onclick={(e) => {
-            blurAfterPointerClick(e);
-            playerStore.restoreMiniPlayer();
-          }}
+          onclick={restoreDesktopMiniPlayer}
           class="focus-ring hover:bg-accent text-foreground flex h-9 items-center gap-2 rounded-full pr-2.5 pl-1.5 text-left transition-colors active:scale-[0.98] motion-reduce:transition-none"
         >
           <Cover
@@ -379,9 +431,7 @@
             class="size-6 shrink-0"
           />
           {#if playbackStatus === 'playing'}
-            <span aria-hidden="true" class="mh-eq is-playing text-primary shrink-0">
-              <i></i><i></i><i></i>
-            </span>
+            <PlaybackEqualizer playing class="text-primary shrink-0" />
           {/if}
           <span class="text-xs font-medium whitespace-nowrap">Show player</span>
         </button>
@@ -454,6 +504,7 @@
             aria-hidden="true"
             onclick={openNowPlaying}
             data-mh-np-opener
+            {...prefetchNowPlaying}
             class="row-span-2 self-center rounded-md focus-visible:outline-hidden"
           >
             <Cover
@@ -469,6 +520,7 @@
             type="button"
             onclick={openNowPlaying}
             data-mh-np-opener
+            {...prefetchNowPlaying}
             aria-label={`${song.title} by ${song.artist} — Open now playing`}
             class="text-subheadline focus-visible:ring-ring flex min-w-0 items-end rounded-md text-left font-semibold focus-visible:ring-2 focus-visible:outline-hidden"
           >
@@ -480,12 +532,20 @@
                 {...props}
                 type="button"
                 aria-label={`${deviceLine}. Choose a device`}
+                aria-busy={transferring ? 'true' : undefined}
                 class={cn(
                   'text-footnote focus-visible:ring-ring flex min-w-0 items-start gap-1 rounded-md text-left focus-visible:ring-2 focus-visible:outline-hidden',
                   deviceTone
                 )}
               >
-                <DeviceIcon class="mt-0.5 size-3.5 shrink-0" />
+                {#if transferring}
+                  <Loader2
+                    class="mt-0.5 size-3.5 shrink-0 animate-spin motion-reduce:animate-none"
+                    aria-hidden="true"
+                  />
+                {:else}
+                  <DeviceIcon class="mt-0.5 size-3.5 shrink-0" />
+                {/if}
                 <span class="truncate">{deviceLine}</span>
               </button>
             {/snippet}
@@ -508,6 +568,7 @@
               type="button"
               onclick={openNowPlaying}
               data-mh-np-opener
+              {...prefetchNowPlaying}
               class="focus-visible:ring-ring col-start-1 row-start-1 flex min-w-0 items-center gap-3 rounded-full pl-3.5 text-left focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset"
             >
               <Cover
@@ -592,11 +653,16 @@
         </DropdownMenu.Trigger>
         <DropdownMenu.Content
           detached
+          bind:ref={menuContentEl}
           side="top"
           align="center"
           sideOffset={8}
           class="w-60 pointer-coarse:w-72"
           onCloseAutoFocus={(e) => {
+            if (dismissingFromMenu) {
+              e.preventDefault();
+              return;
+            }
             if (!menuReturnTarget?.isConnected) return;
             e.preventDefault();
             menuReturnTarget.focus({ preventScroll: true });
@@ -624,7 +690,7 @@
             </DropdownMenu.Group>
             <DropdownMenu.Separator />
           {/if}
-          <DropdownMenu.Item onSelect={() => playerStore.dismissMiniPlayer()}>
+          <DropdownMenu.Item onSelect={dismissCompactMiniPlayer}>
             <EyeOff /> Hide player
           </DropdownMenu.Item>
         </DropdownMenu.Content>
@@ -634,6 +700,7 @@
     <!-- md+: the macOS Music bar — transport leading, now-playing centre with a seek line,
          actions trailing — centred over the page, 12px off the bottom. -->
     <div
+      bind:this={wideBarEl}
       data-mh-mini="wide"
       class="mh-mini-enter mh-glass mh-chrome fixed bottom-3 left-1/2 z-40 w-[calc(100%-1.5rem)] max-w-3xl -translate-x-1/2 overflow-hidden rounded-2xl"
       out:fly={miniExit()}
@@ -706,6 +773,7 @@
                 type="button"
                 onclick={openNowPlaying}
                 data-mh-np-opener
+                {...prefetchNowPlaying}
                 class="group/np focus-visible:ring-ring col-start-1 row-start-1 flex max-w-full min-w-0 items-center gap-2.5 rounded-md px-1.5 py-0.5 text-left focus-visible:ring-2 focus-visible:outline-hidden"
               >
                 <!-- Album art with an Apple-Music-style enlarge affordance: the cover
@@ -777,12 +845,12 @@
           >
             <div
               class={cn(
-                'bg-foreground/20 relative h-[3px] w-full overflow-hidden rounded-full transition-[height] duration-150 ease-out group-hover/seek:h-[7px] group-focus-visible/seek:h-[7px] motion-reduce:transition-none',
+                'bg-slider-track relative h-[3px] w-full overflow-hidden rounded-full transition-[height] duration-150 ease-out group-hover/seek:h-[7px] group-focus-visible/seek:h-[7px] motion-reduce:transition-none forced-colors:border forced-colors:border-[CanvasText]',
                 seekDragging && 'h-[7px]'
               )}
             >
               <div
-                class="bg-foreground/45 group-hover/seek:bg-primary group-focus-visible/seek:bg-primary absolute inset-0 origin-left rounded-full transition-colors"
+                class="bg-foreground group-hover/seek:bg-primary group-focus-visible/seek:bg-primary absolute inset-0 origin-left rounded-full transition-colors"
                 style="transform: scaleX({progress})"
               ></div>
               {#if isBusy}
@@ -793,9 +861,10 @@
               {/if}
             </div>
             <div
+              aria-hidden="true"
               class={cn(
-                'border-ring pointer-events-none absolute size-3 -translate-x-1/2 rounded-full border bg-white opacity-0 shadow-sm transition-opacity group-hover/seek:opacity-100 group-focus-visible/seek:opacity-100 pointer-coarse:opacity-100',
-                seekDragging && 'opacity-100'
+                'border-ring pointer-events-none absolute size-2.5 -translate-x-1/2 rounded-full border bg-white shadow-sm transition-transform duration-150 group-hover/seek:scale-125 group-focus-visible/seek:scale-125 motion-reduce:transition-none',
+                seekDragging && 'scale-125'
               )}
               style="left: {progress * 100}%"
             ></div>
@@ -820,15 +889,24 @@
                     {...props}
                     type="button"
                     aria-label={`${deviceLine}. Choose a device`}
+                    aria-busy={transferring ? 'true' : undefined}
                     title={deviceLine}
                     {...bareTrigger()}
                     class={cn(
                       'focus-visible:ring-ring pointer-fine:hover:bg-accent relative flex h-8 max-w-40 min-w-0 items-center gap-1.5 rounded-full px-2 text-xs focus-visible:ring-2 focus-visible:outline-hidden',
+                      transferring && 'bg-primary/10',
                       deviceTone
                     )}
                   >
-                    <DeviceIcon class="size-4 shrink-0" />
-                    <span class="truncate">{playbackSync.place}</span>
+                    {#if transferring}
+                      <Loader2
+                        class="size-4 shrink-0 animate-spin motion-reduce:animate-none"
+                        aria-hidden="true"
+                      />
+                    {:else}
+                      <DeviceIcon class="size-4 shrink-0" />
+                    {/if}
+                    <span class="truncate">{devicePlace}</span>
                   </button>
                 {/snippet}
               </DevicePicker>
@@ -856,7 +934,7 @@
             <div
               class={cn(
                 'hidden items-center gap-1.5',
-                !playbackSync.showsSession && 'pointer-fine:flex'
+                !playbackSync.showsSession && !transferring && 'pointer-fine:flex'
               )}
             >
               <Button
@@ -890,14 +968,17 @@
                 onkeydown={onVolumeKeyDown}
                 {@attach glassSlider(() => playerStore.volume)}
               >
-                <div class="bg-foreground/15 relative h-1 w-full overflow-hidden rounded-full">
+                <div
+                  class="bg-slider-track relative h-1 w-full overflow-hidden rounded-full forced-colors:border forced-colors:border-[CanvasText]"
+                >
                   <div
-                    class="bg-foreground/55 group-hover:bg-primary group-focus-visible:bg-primary absolute inset-0 origin-left rounded-full transition-colors"
+                    class="bg-foreground group-hover:bg-primary group-focus-visible:bg-primary absolute inset-0 origin-left rounded-full transition-colors"
                     style="transform: scaleX({playerStore.volume})"
                   ></div>
                 </div>
                 <div
-                  class="border-ring pointer-events-none absolute size-3 -translate-x-1/2 rounded-full border bg-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+                  aria-hidden="true"
+                  class="border-ring pointer-events-none absolute size-2.5 -translate-x-1/2 rounded-full border bg-white shadow-sm transition-transform duration-150 group-hover:scale-125 group-focus-visible:scale-125 motion-reduce:transition-none"
                   style="left: {playerStore.volume * 100}%"
                 ></div>
               </div>
@@ -906,25 +987,21 @@
           {#if !streamsFromCatalog}
             <!-- Disabled, not missing, until the song's library row arrives (a session picked up
                  before the library loaded): its arrival must not move the buttons beside it. -->
-            <Button
-              variant="ghost"
-              size="icon"
+            <FavouriteButton
+              liked={isLiked}
               class="{isLiked
                 ? 'text-primary hover:text-primary'
                 : 'text-muted-foreground hover:text-foreground'} size-8 shrink-0 enabled:active:scale-90"
               disabled={!librarySong}
               onclick={toggleLike}
-              aria-label={isLiked ? 'Remove from favourites' : 'Add to favourites'}
-              aria-pressed={isLiked}
-            >
-              <Heart class="size-4" fill={isLiked ? 'currentColor' : 'none'} />
-            </Button>
+            />
             <Button
               variant="ghost"
               size="icon"
               class="text-muted-foreground hover:text-foreground size-8"
               onclick={openLyrics}
               data-mh-np-opener
+              {...prefetchNowPlaying}
               aria-label="Lyrics"
             >
               <Quote class="size-4" />
@@ -935,7 +1012,7 @@
             variant="ghost"
             size="icon"
             class="text-muted-foreground hover:text-foreground size-8 shrink-0"
-            onclick={() => playerStore.dismissMiniPlayer()}
+            onclick={dismissDesktopMiniPlayer}
             aria-label="Hide player"
           >
             <X class="size-4" />

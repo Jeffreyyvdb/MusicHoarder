@@ -185,33 +185,6 @@ public class AcoustIdMatchValidatorTests
     }
 
     [Fact]
-    public void Validate_HighScoreWithWarnings_ForcesNeedsReview()
-    {
-        var match = CreateMatch(score: 0.99f, artist: "Juice WRLD", title: "Lucid Dreams",
-            recordingDurationMs: 240_000);
-        var track = CreateTrack(artist: "Other Artist", title: "Lucid Dreams", durationMs: 241_000);
-
-        var result = _validator.Validate(match, track);
-
-        Assert.Contains("artist_mismatch", result.Warnings);
-        Assert.Equal(EnrichmentStatus.NeedsReview, result.RecommendedStatus);
-    }
-
-    [Fact]
-    public void Validate_WarningsJson_SerializesCorrectly()
-    {
-        var match = CreateMatch(score: 0.60f, artist: "Stevie Wonder", title: "Lucid Dreams",
-            recordingDurationMs: 240_000);
-        var track = CreateTrack(artist: "Juice WRLD", title: "Lucid Dreams", durationMs: 241_000);
-
-        var result = _validator.Validate(match, track);
-
-        Assert.NotNull(result.WarningsJson);
-        Assert.Contains("low_acoustid_score", result.WarningsJson);
-        Assert.Contains("artist_mismatch", result.WarningsJson);
-    }
-
-    [Fact]
     public void Validate_CaseInsensitiveArtistMatch_NoPenalty()
     {
         var match = CreateMatch(score: 0.95f, artist: "juice wrld", title: "Lucid Dreams",

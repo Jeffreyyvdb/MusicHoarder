@@ -79,8 +79,10 @@
             href="https://openrouter.ai/settings/credits"
             target="_blank"
             rel="noopener noreferrer"
-            class="text-primary font-medium underline">openrouter.ai/settings/credits</a
+            class="text-primary font-medium underline"
           >
+            openrouter.ai/settings/credits
+          </a>
           and grading resumes automatically.
         {:else}
           AI quality grading is failing: {run.lastError.message ?? 'unknown error'}.

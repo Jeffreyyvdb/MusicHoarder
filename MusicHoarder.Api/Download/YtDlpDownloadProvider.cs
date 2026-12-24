@@ -1,8 +1,9 @@
 using Microsoft.Extensions.Options;
+using MusicHoarder.Api.Audio;
+using MusicHoarder.Api.CleanEdits;
 using MusicHoarder.Api.Download.Cookies;
 using MusicHoarder.Api.Import;
 using MusicHoarder.Api.Logging;
-using MusicHoarder.Api.Metadata;
 using MusicHoarder.Api.Options;
 
 namespace MusicHoarder.Api.Download;
@@ -19,9 +20,12 @@ namespace MusicHoarder.Api.Download;
 /// once enrichment knows the release).
 /// </para>
 /// <para>
-/// A search request is resolved before it is downloaded: YouTube's first hit is often the clean edit,
-/// and the library always wants the original, so the first result that is not an unrequested clean
-/// edit is the one downloaded (see <see cref="CleanEditLabel"/>).
+/// A search request is resolved before it is downloaded: YouTube's first hit is often the clean edit, a
+/// longer music video or another song, so <see cref="YtDlpSearch.Pick"/> chooses which one to download.
+/// </para>
+/// <para>
+/// Also an <see cref="IUpgradeProvider"/>, but only to replace a clean edit that is itself lossy: YouTube
+/// never improves quality, and must not take the place of a lossless file.
 /// </para>
 /// Degrades gracefully (returns a failure result) when the yt-dlp binary is missing, mirroring the
 /// fpcalc-absent handling.
@@ -29,9 +33,11 @@ namespace MusicHoarder.Api.Download;
 public class YtDlpDownloadProvider(
     IOptions<MusicEnricherOptions> options,
     IYtDlpCookieJar cookieJar,
-    ILogger<YtDlpDownloadProvider> logger) : IDownloadProvider
+    ILogger<YtDlpDownloadProvider> logger) : IDownloadProvider, IUpgradeProvider
 {
-    public string Name => "yt-dlp";
+    internal const string ProviderName = "yt-dlp";
+
+    public string Name => ProviderName;
 
     /// <summary>
     /// Format chain. Prefer a native opus/webm stream so extraction copies rather than re-encodes, then
@@ -52,7 +58,6 @@ public class YtDlpDownloadProvider(
     public async Task<DownloadResult> DownloadAsync(DownloadRequest req, CancellationToken ct)
     {
         var opts = options.Value;
-        var format = string.IsNullOrWhiteSpace(opts.DownloadAudioFormat) ? "opus" : opts.DownloadAudioFormat.Trim();
 
         await using var cookies = req.IsLibraryOwner ? await cookieJar.AcquireAsync(ct) : null;
         var cookiesPath = cookies?.Path;
@@ -69,38 +74,7 @@ public class YtDlpDownloadProvider(
                 target = ImportUrlParser.YouTubeWatchUrl(picked.Id);
             }
 
-            var attempt = await RunAsync(opts, req, format, target, cookiesPath, ct);
-
-            // Authenticated cookies make yt-dlp drop every player client that can't carry them
-            // (android_vr, tv_simply, ios…), leaving only the web clients — which YouTube now gates
-            // behind a GVS PO token, so they expose no plain https formats at all and every selector
-            // ends in "Requested format is not available". The cookies are only there to get past the
-            // datacenter bot check, so when they cost us the formats outright, try once anonymously
-            // before giving up. Keeps the cookie failure as the reported one if this doesn't help.
-            if (!attempt.Succeeded && cookiesPath is not null && YtDlpErrors.LooksLikeNoUsableFormats(attempt.Stderr))
-            {
-                logger.LogInformation(
-                    "yt-dlp had no usable formats for '{Target}' with cookies (the authenticated clients are PO-token gated); retrying anonymously",
-                    LogSanitizer.ForLog(target));
-                var anonymous = await RunAsync(opts, req, format, target, null, ct);
-                if (anonymous.Succeeded)
-                    attempt = anonymous;
-            }
-
-            if (attempt.ProducedFile is not null)
-                return DownloadResult.Ok(attempt.ProducedFile, ParseFirstLine(attempt.Stdout));
-
-            // No file came out. Distinguish "nothing matched" from a real failure.
-            if (attempt.ExitCode == 0 || LooksLikeNoResults(attempt.Stderr))
-            {
-                logger.LogInformation("yt-dlp found no result for '{Target}': {Error}", LogSanitizer.ForLog(target), LogSanitizer.ForLog(YtDlpErrors.Tail(attempt.Stderr)));
-                return DownloadResult.Missing(attempt.Stderr.Length == 0 ? "no results" : YtDlpErrors.Tail(attempt.Stderr));
-            }
-
-            logger.LogWarning("yt-dlp exited {Code} for '{Target}': {Error}", attempt.ExitCode, LogSanitizer.ForLog(target), LogSanitizer.ForLog(YtDlpErrors.Tail(attempt.Stderr)));
-            // Classified: "Requested format is not available" reads like the track is at fault when it
-            // is really the server's extraction environment, and that error lands in the wishlist UI.
-            return DownloadResult.Failed(YtDlpErrors.Describe(attempt.ExitCode, attempt.Stderr));
+            return await DownloadTargetAsync(opts, req, target, cookiesPath, ct);
         }
         catch (OperationCanceledException)
         {
@@ -112,6 +86,101 @@ public class YtDlpDownloadProvider(
             logger.LogWarning(ex, "yt-dlp download failed for '{Artist} - {Title}'", LogSanitizer.ForLog(req.Artist), LogSanitizer.ForLog(req.Title));
             return DownloadResult.Failed(ex.Message);
         }
+    }
+
+    // --- IUpgradeProvider ---------------------------------------------------------------------
+
+    /// <summary>How many uploads are downloaded and checked for one song before giving up.</summary>
+    internal const int MaxExplicitAttempts = 3;
+
+    public bool OnlyReplacesCleanEdits => true;
+
+    public bool CanUpgrade(UpgradeFloor floor) =>
+        options.Value.EnableWishlistDownloads && floor.RejectClean is not null && floor.Tier < AudioCodecTier.Lossless;
+
+    /// <summary>
+    /// Downloads the uploads that can be the explicit original, one at a time, until one passes the check.
+    /// When YouTube could not be searched, or gave none of the files, the provider counts as out of service
+    /// (it blocks servers for a while): the song is then offered again soon.
+    /// </summary>
+    public async Task<DownloadResult> DownloadBetterAsync(DownloadRequest req, UpgradeFloor floor, CancellationToken ct)
+    {
+        if (!CanUpgrade(floor) || floor.RejectClean is not { } rejectClean)
+            return DownloadResult.Missing("YouTube only replaces lossy clean edits");
+
+        var opts = options.Value;
+        await using var cookies = req.IsLibraryOwner ? await cookieJar.AcquireAsync(ct) : null;
+        try
+        {
+            Directory.CreateDirectory(req.DestinationDirectory);
+            var search = await YtDlpSearch.RunAsync(
+                opts, req, cookies?.Path, ct, anonymous: !req.IsLibraryOwner, queryOverride: YtDlpSearch.ExplicitQuery(req));
+            if (search.Status == YtDlpSearchStatus.Failed)
+                return DownloadResult.ProviderUnavailable(YtDlpErrors.Describe(search.ExitCode, search.Stderr));
+
+            string? rejection = null;
+            string? downloadError = null;
+            foreach (var candidate in YtDlpSearch.ExplicitCandidates(search.Candidates, req).Take(MaxExplicitAttempts))
+            {
+                var result = await DownloadTargetAsync(
+                    opts, req, ImportUrlParser.YouTubeWatchUrl(candidate.Id), cookies?.Path, ct);
+                if (!result.Success)
+                    downloadError = result.Error;
+                else if (await rejectClean(result.FilePath!, ct) is { } reason)
+                    rejection = reason;
+                else
+                    return result;
+            }
+
+            return rejection is null && downloadError is not null
+                ? DownloadResult.ProviderUnavailable(downloadError)
+                : DownloadResult.Missing(rejection ?? "no upload of the explicit version found on YouTube");
+        }
+        catch (Exception ex) when (ex is not (OperationCanceledException or ExplicitCheckUnavailableException))
+        {
+            logger.LogWarning(ex, "yt-dlp could not look for the explicit version of '{Artist} - {Title}'",
+                LogSanitizer.ForLog(req.Artist), LogSanitizer.ForLog(req.Title));
+            return DownloadResult.ProviderUnavailable(ex.Message);
+        }
+    }
+
+    /// <summary>Downloads the audio of one video and reports how that went.</summary>
+    private async Task<DownloadResult> DownloadTargetAsync(
+        MusicEnricherOptions opts, DownloadRequest req, string target, string? cookiesPath, CancellationToken ct)
+    {
+        var format = string.IsNullOrWhiteSpace(opts.DownloadAudioFormat) ? "opus" : opts.DownloadAudioFormat.Trim();
+        var attempt = await RunAsync(opts, req, format, target, cookiesPath, ct);
+
+        // Authenticated cookies make yt-dlp drop every player client that can't carry them
+        // (android_vr, tv_simply, ios…), leaving only the web clients — which YouTube now gates
+        // behind a GVS PO token, so they expose no plain https formats at all and every selector
+        // ends in "Requested format is not available". The cookies are only there to get past the
+        // datacenter bot check, so when they cost us the formats outright, try once anonymously
+        // before giving up. Keeps the cookie failure as the reported one if this doesn't help.
+        if (!attempt.Succeeded && cookiesPath is not null && YtDlpErrors.LooksLikeNoUsableFormats(attempt.Stderr))
+        {
+            logger.LogInformation(
+                "yt-dlp had no usable formats for '{Target}' with cookies (the authenticated clients are PO-token gated); retrying anonymously",
+                LogSanitizer.ForLog(target));
+            var anonymous = await RunAsync(opts, req, format, target, null, ct);
+            if (anonymous.Succeeded)
+                attempt = anonymous;
+        }
+
+        if (attempt.ProducedFile is not null)
+            return DownloadResult.Ok(attempt.ProducedFile, ParseFirstLine(attempt.Stdout));
+
+        // No file came out. Distinguish "nothing matched" from a real failure.
+        if (attempt.ExitCode == 0 || LooksLikeNoResults(attempt.Stderr))
+        {
+            logger.LogInformation("yt-dlp found no result for '{Target}': {Error}", LogSanitizer.ForLog(target), LogSanitizer.ForLog(YtDlpErrors.Tail(attempt.Stderr)));
+            return DownloadResult.Missing(attempt.Stderr.Length == 0 ? "no results" : YtDlpErrors.Tail(attempt.Stderr));
+        }
+
+        logger.LogWarning("yt-dlp exited {Code} for '{Target}': {Error}", attempt.ExitCode, LogSanitizer.ForLog(target), LogSanitizer.ForLog(YtDlpErrors.Tail(attempt.Stderr)));
+        // Classified: "Requested format is not available" reads like the track is at fault when it
+        // is really the server's extraction environment, and that error lands in the wishlist UI.
+        return DownloadResult.Failed(YtDlpErrors.Describe(attempt.ExitCode, attempt.Stderr));
     }
 
     /// <summary>
@@ -187,13 +256,14 @@ public class YtDlpDownloadProvider(
                 return (null, DownloadResult.Failed(YtDlpErrors.Describe(outcome.ExitCode, outcome.Stderr)));
         }
 
-        foreach (var clean in outcome.Skipped)
+        foreach (var (hit, reason) in outcome.Skipped)
             logger.LogInformation(
-                "Skipping clean edit {VideoId} '{VideoTitle}' for '{Artist} - {Title}'",
-                clean.Id, LogSanitizer.ForLog(clean.Title), LogSanitizer.ForLog(req.Artist), LogSanitizer.ForLog(req.Title));
+                "Skipping {Reason} {VideoId} '{VideoTitle}' ({VideoSeconds}s) for '{Artist} - {Title}' ({RequestedSeconds}s)",
+                reason, hit.Id, LogSanitizer.ForLog(hit.Title), hit.DurationSeconds,
+                LogSanitizer.ForLog(req.Artist), LogSanitizer.ForLog(req.Title), req.DurationMs / 1000);
 
         return outcome.Picked is null
-            ? (null, DownloadResult.Missing("YouTube only has clean edits of this track"))
+            ? (null, DownloadResult.Missing(outcome.NothingSuitableMessage))
             : (outcome.Picked, null);
     }
 

@@ -3,7 +3,7 @@
 #
 # Two kinds of run, which is how deploying is kept apart from releasing:
 #
-#   • Edge (every push to main, or a manual run with no version): tags the images :edge and
+#   • Edge (after CI succeeds on main, or a manual run with no version): tags the images :edge and
 #     :sha-<commit>, bakes `<last release>-edge.g<sha>` into the API, and redeploys our own Dokploy
 #     instance — whose compose must point API_IMAGE / FRONTEND_IMAGE at the :edge tags. :latest and
 #     the semver tags are never touched, so self-hosters see nothing.
@@ -20,18 +20,14 @@
 name: Build & push (Aspire) → Dokploy
 
 on:
-  push:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
     branches: [main]
-    # Nothing the images contain: docs, the app shell (its own workflows), the perf suite.
-    paths-ignore:
-      - '**/*.md'
-      - 'docs/**'
-      - 'mobile/**'
-      - 'perf/**'
   workflow_dispatch:
     inputs:
       version:
-        description: "Release semver (e.g. 1.9.2): tags :X.Y.Z, :X.Y, :X and :latest, no redeploy. Blank: an edge build that redeploys our instance."
+        description: "Release semver (e.g. 1.9.2 or v1.9.2): tags :X.Y.Z, :X.Y, :X and :latest, no redeploy. Blank: an edge build that redeploys our instance."
         required: false
         default: ""
 
@@ -40,13 +36,125 @@ permissions:
 
 # Edge builds queue rather than overlap (GitHub keeps only the newest pending run, so a burst of
 # merges deploys once at the end). A release build has its own group and never waits on them.
+# Ineligible workflow_run completions (failed, cancelled, non-push, or fork PR) are routed to a
+# unique per-run group so they never evict a queued edge deploy before `jobs.gate.if` skips them.
 concurrency:
-  group: aspire-deploy-${{ inputs.version != '' && 'release' || 'edge' }}
+  group: >-
+    aspire-deploy-${{
+      inputs.version != '' && 'release' ||
+      ((github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'workflow_run' &&
+         github.event.workflow_run.event == 'push' &&
+         github.event.workflow_run.conclusion == 'success' &&
+         github.event.workflow_run.head_repository.full_name == github.repository))
+       && 'edge'
+       || format('ignored-{0}', github.run_id))
+    }}
   cancel-in-progress: false
 
 jobs:
+  gate:
+    name: Check CI & changed paths
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    outputs:
+      should_deploy: ${{ steps.gate.outputs.should_deploy }}
+      target_sha: ${{ steps.gate.outputs.target_sha }}
+    steps:
+      - name: Check out verified commit
+        if: github.event_name == 'workflow_run'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 50
+          persist-credentials: false
+
+      - name: Evaluate deploy eligibility
+        id: gate
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          WORKFLOW_RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            {
+              echo "target_sha=${GITHUB_SHA}"
+              echo "should_deploy=true"
+            } >> "$GITHUB_OUTPUT"
+            echo "Manual/release dispatch for ${GITHUB_SHA} — proceeding."
+            exit 0
+          fi
+
+          if ! [[ "${WORKFLOW_RUN_SHA:-}" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Invalid or missing workflow_run head_sha '${WORKFLOW_RUN_SHA:-}'"
+            exit 1
+          fi
+
+          # Rerunning an old CI run ends up here too. If a newer commit on main already has an edge
+          # image, deploying this one would move :edge back. To roll back on purpose, use the
+          # :sha-<commit> tag of the build to return to.
+          git fetch -q --depth=200 origin main
+          newer=$(git rev-list --first-parent "${WORKFLOW_RUN_SHA}..FETCH_HEAD")
+          for sha in $newer; do
+            if docker buildx imagetools inspect "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/musichoarder/frontend:sha-${sha}" > /dev/null 2>&1; then
+              {
+                echo "target_sha=${WORKFLOW_RUN_SHA}"
+                echo "should_deploy=false"
+              } >> "$GITHUB_OUTPUT"
+              echo "::notice::${sha} is newer and already built; not deploying ${WORKFLOW_RUN_SHA}."
+              exit 0
+            fi
+          done
+
+          # Queued CI and deploy runs on main are superseded by newer ones, so the commits before this
+          # one may never have been built. Compare with the last commit that has an edge image; if none
+          # is found, the diff starts at the oldest commit fetched.
+          base=""
+          for sha in $(git rev-list --first-parent "${WORKFLOW_RUN_SHA}^"); do
+            base="$sha"
+            if docker buildx imagetools inspect "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/musichoarder/frontend:sha-${sha}" > /dev/null 2>&1; then
+              break
+            fi
+          done
+
+          changed_files="${RUNNER_TEMP}/deploy-changed-files.bin"
+          git -c core.quotepath=false diff --name-only -z "$base" "$WORKFLOW_RUN_SHA" > "$changed_files"
+
+          should_deploy=false
+          while IFS= read -r -d '' file; do
+            [ -n "$file" ] || continue
+            # Ignore paths nothing the images contain: docs, the app shell (its own workflows), the perf suite.
+            case "$file" in
+              *.md|docs/*|mobile/*|perf/*)
+                ;;
+              *)
+                should_deploy=true
+                break
+                ;;
+            esac
+          done < "$changed_files"
+
+          {
+            echo "target_sha=${WORKFLOW_RUN_SHA}"
+            echo "should_deploy=${should_deploy}"
+          } >> "$GITHUB_OUTPUT"
+
+          if [ "$should_deploy" = "true" ]; then
+            echo "Deployable paths changed in ${base}..${WORKFLOW_RUN_SHA} — proceeding."
+          else
+            echo "Only ignored paths changed in ${base}..${WORKFLOW_RUN_SHA} (*.md, docs/**, mobile/**, perf/**) — skipping deploy."
+          fi
+
   push:
     name: aspire do push → GHCR
+    needs: [gate]
+    if: needs.gate.outputs.should_deploy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
@@ -61,9 +169,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # A release builds its own tag, not whatever main has moved on to since it was cut.
-          ref: ${{ inputs.version != '' && format('v{0}', inputs.version) || '' }}
-          # Tags, so an edge build can name the release it follows (git describe).
+          # A release builds its own tag; an edge run builds the exact CI-verified commit.
+          ref: ${{ inputs.version != '' && (startsWith(inputs.version, 'v') && format('refs/tags/{0}', inputs.version) || format('refs/tags/v{0}', inputs.version)) || needs.gate.outputs.target_sha }}
+          # Tags, so an edge build can name the release it follows (git describe), and the history
+          # the release notes are read from.
           fetch-depth: 0
           persist-credentials: false
 
@@ -71,6 +180,7 @@ jobs:
         id: tag
         env:
           VERSION: ${{ inputs.version }}
+          TARGET_SHA: ${{ needs.gate.outputs.target_sha }}
         run: |
           set -euo pipefail
           if [ -n "${VERSION:-}" ]; then
@@ -81,6 +191,10 @@ jobs:
               echo "mh_version=${version}"
             } >> "$GITHUB_OUTPUT"
           else
+            if ! [[ "${TARGET_SHA:-}" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error::Invalid or missing target_sha '${TARGET_SHA:-}'"
+              exit 1
+            fi
             # A pre-release of the last release: /api/version shows what is running. A release is often
             # tagged on a commit already running here as `<previous>-edge`, so the update check asks
             # GitHub whether this commit holds the latest release rather than trusting the number.
@@ -90,9 +204,14 @@ jobs:
               echo "image_tag=edge"
               # The `g` keeps the identifier alphanumeric: a short SHA that is all digits with a
               # leading zero (about 1 commit in 270) is not valid SemVer, and restore then fails.
-              echo "mh_version=${last#v}-edge.g${GITHUB_SHA::7}"
+              echo "mh_version=${last#v}-edge.g${TARGET_SHA::7}"
             } >> "$GITHUB_OUTPUT"
           fi
+
+      # GitHub's default provenance names the commit the workflow ran at, which here is the tip of main
+      # rather than the commit checked out and built. The predicate names the built one.
+      - name: Describe the build for its attestations
+        run: bash scripts/build-provenance.sh "$RUNNER_TEMP/provenance.json"
 
       - name: Setup .NET
         uses: ./.github/actions/setup-dotnet-cached
@@ -140,6 +259,12 @@ jobs:
           subject-name: ${{ steps.api_base.outputs.name }}
           subject-digest: ${{ steps.api_base.outputs.digest }}
           push-to-registry: true
+          predicate-type: https://slsa.dev/provenance/v1
+          predicate-path: ${{ runner.temp }}/provenance.json
+
+      # Settings → What's new is read from the git history, which the image's build context lacks.
+      - name: Write the release notes into the frontend's build context
+        run: node frontend/release-notes/build.mjs
 
       # `aspire do push` builds frontend/Dockerfile with a plain `docker buildx build` on the default
       # builder, which starts empty on a runner. Every deploy then gave the apk and node_modules
@@ -194,6 +319,7 @@ jobs:
         env:
           KIND: ${{ steps.tag.outputs.kind }}
           IMAGE_TAG: ${{ steps.tag.outputs.image_tag }}
+          TARGET_SHA: ${{ needs.gate.outputs.target_sha }}
           API_BASE_NAME: ${{ steps.api_base.outputs.name }}
           API_BASE_DIGEST: ${{ steps.api_base.outputs.digest }}
         run: |
@@ -211,7 +337,7 @@ jobs:
               minor="${version%.*}"        # 1.4
               tags=(-t "${img}:${minor}" -t "${img}:${major}" -t "${img}:latest")
             else
-              tags=(-t "${img}:sha-${GITHUB_SHA}")
+              tags=(-t "${img}:sha-${TARGET_SHA}")
             fi
             docker buildx imagetools create "${tags[@]}" "${img}@${digest}"
             echo "Tagged ${img}@${digest} -> ${tags[*]}"
@@ -227,6 +353,8 @@ jobs:
           subject-name: ${{ steps.images.outputs.api_name }}
           subject-digest: ${{ steps.images.outputs.api_digest }}
           push-to-registry: true
+          predicate-type: https://slsa.dev/provenance/v1
+          predicate-path: ${{ runner.temp }}/provenance.json
 
       - name: Attest frontend image
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -234,6 +362,8 @@ jobs:
           subject-name: ${{ steps.images.outputs.frontend_name }}
           subject-digest: ${{ steps.images.outputs.frontend_digest }}
           push-to-registry: true
+          predicate-type: https://slsa.dev/provenance/v1
+          predicate-path: ${{ runner.temp }}/provenance.json
 
       # SvelteKit names a build by the time it ran, so the number cannot be predicted, only read back.
       # The deploy job waits for the instance to serve exactly this one. It may well be the number
@@ -258,6 +388,8 @@ jobs:
   # run", an edge run that queueing dropped cannot lose a change.
   sidecar:
     name: spotiflac sidecar → GHCR
+    needs: [gate]
+    if: needs.gate.outputs.should_deploy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -268,8 +400,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.version != '' && format('v{0}', inputs.version) || '' }}
+          ref: ${{ inputs.version != '' && (startsWith(inputs.version, 'v') && format('refs/tags/{0}', inputs.version) || format('refs/tags/v{0}', inputs.version)) || needs.gate.outputs.target_sha }}
           persist-credentials: false
+
+      # GitHub's default provenance names the commit the workflow ran at, which here is the tip of main
+      # rather than the commit checked out and built. The predicate names the built one.
+      - name: Describe the build for its attestations
+        run: bash scripts/build-provenance.sh "$RUNNER_TEMP/provenance.json"
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
@@ -341,6 +478,8 @@ jobs:
           subject-name: ${{ steps.tree.outputs.img }}
           subject-digest: ${{ steps.build.outputs.digest }}
           push-to-registry: true
+          predicate-type: https://slsa.dev/provenance/v1
+          predicate-path: ${{ runner.temp }}/provenance.json
 
       - name: Tag
         env:

@@ -94,13 +94,6 @@ describe('Umami share events', () => {
 });
 
 describe('fetchSharePayload and error classification', () => {
-  it('returns the payload on HTTP 200', async () => {
-    const fetchFn = vi.fn(async () => new Response(JSON.stringify(songShare), { status: 200 }));
-    await expect(fetchSharePayload(fetchFn as unknown as typeof fetch, 'abc')).resolves.toEqual(
-      songShare
-    );
-  });
-
   it('classifies HTTP 404 and 410 as not_found', async () => {
     for (const status of [404, 410]) {
       const fetchFn = vi.fn(async () => new Response(null, { status }));

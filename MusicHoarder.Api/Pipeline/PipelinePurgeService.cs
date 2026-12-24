@@ -27,9 +27,11 @@ public class PipelinePurgeService(
     JobManager jobManager,
     PurgeStatusTracker tracker,
     StagedSourceReleaseTracker releaseTracker,
+    Assets.AudioAssetRegistry assetRegistry,
     ILogger<PipelinePurgeService> logger) : IPipelinePurgeService
 {
     private const int FileDeleteConcurrency = 4;
+    private const int FileDeleteBatchSize = 200;
 
     private static readonly JobType[] PipelineSteps =
         [JobType.Scan, JobType.Fingerprint, JobType.Enrich, JobType.Build];
@@ -55,15 +57,19 @@ public class PipelinePurgeService(
 
             // A released row's destination is its only copy: keep the file, and ResetPostFingerprint
             // keeps PreviousDestinationPath on such rows so the next build re-copies from it.
-            var songsWithFiles = songs
-                .Where(s => !string.IsNullOrWhiteSpace(s.DestinationPath) && !s.IsSourceReleased)
-                .ToList();
+            // So is a copy that is itself the source of a song here: the song is built from it again.
+            var sources = songs.Where(s => !s.IsSourceReleased).Select(s => s.SourcePath).ToHashSet(StringComparer.Ordinal);
+            bool LosesFile(SongMetadata s) => !string.IsNullOrWhiteSpace(s.DestinationPath) && !s.IsSourceReleased && !sources.Contains(s.DestinationPath);
+            var songsWithFiles = songs.Where(LosesFile).ToList();
             tracker.SetTotals(songs.Count, songsWithFiles.Count);
 
-            var (filesDeleted, filesFailed) = await DeleteDestinationFilesAsync(songsWithFiles, destinationRoot, ct);
-
-            foreach (var song in songs) song.ResetPostFingerprint();
-            tracker.SetSongsProcessed(songs.Count);
+            var (filesDeleted, filesFailed) = await PurgeSongsAsync(
+                songs, LosesFile, leaving: songsWithFiles, destinationRoot,
+                batch =>
+                {
+                    foreach (var song in batch)
+                        song.ResetPostFingerprint();
+                }, ct);
 
             var matchesCleared = await ClearSpotifyMatchesAsync(ownerUserId, ct);
 
@@ -98,15 +104,20 @@ public class PipelinePurgeService(
                 .IgnoreQueryFilters()
                 .Where(s => s.OwnerUserId == ownerUserId)
                 .ToListAsync(ct);
-            var songsWithFiles = songs.Where(s => !string.IsNullOrWhiteSpace(s.DestinationPath)).ToList();
-            tracker.SetTotals(songs.Count, songsWithFiles.Count);
+            static bool LosesFile(SongMetadata s) => !string.IsNullOrWhiteSpace(s.DestinationPath);
+            tracker.SetTotals(songs.Count, songs.Count(LosesFile));
 
-            var (filesDeleted, filesFailed) = await DeleteDestinationFilesAsync(songsWithFiles, destinationRoot, ct);
+            var (filesDeleted, filesFailed) = await PurgeSongsAsync(
+                songs, LosesFile, leaving: songs, destinationRoot, db.Songs.RemoveRange, ct);
+
+            if (LibraryOwner.Owns(ownerUserId))
+            {
+                using var claim = await Assets.AudioAssetRegistry.ClaimAsync(ct);
+                await Assets.AudioAssetRegistry.ReturnOwnerLeftFilesAsync(db, ct);
+                await db.SaveChangesAsync(ct);
+            }
 
             var matchesCleared = await ClearSpotifyMatchesAsync(ownerUserId, ct);
-
-            db.Songs.RemoveRange(songs);
-            tracker.SetSongsProcessed(songs.Count);
 
             await db.SaveChangesAsync(ct);
 
@@ -133,21 +144,66 @@ public class PipelinePurgeService(
         foreach (var step in PipelineSteps) jobManager.ResumeStep(step);
     }
 
-    private async Task<(int deleted, int failed)> DeleteDestinationFilesAsync(
+    /// <summary>
+    /// Deletes the library copies of the <paramref name="songs"/> that lose theirs, except a copy that is also
+    /// a stored file a song outside <paramref name="leaving"/> plays, in any library, and changes the rows with
+    /// <paramref name="update"/>. Each batch is checked, saved and deleted under one claim, so no song can be
+    /// linked to a file between its check and its delete. The rows are saved before the files go: a purge that
+    /// stops or fails can leave a file no song names, never a song that names a deleted file.
+    /// </summary>
+    private async Task<(int deleted, int failed)> PurgeSongsAsync(
         IReadOnlyList<SongMetadata> songs,
+        Func<SongMetadata, bool> losesFile,
+        IReadOnlyList<SongMetadata> leaving,
         string destinationRoot,
+        Action<IEnumerable<SongMetadata>> update,
         CancellationToken ct)
     {
         var counters = new Counters();
+        var leavingIds = leaving.Select(s => s.Id).ToHashSet();
+        var handledIds = new HashSet<int>();
+        var linked = songs.Where(s => s.AudioAssetId != null).ToLookup(s => s.AudioAssetId!.Value);
+        var processed = 0;
+        var held = new List<(int Id, string Path)>();
+        foreach (var batch in songs.Chunk(FileDeleteBatchSize))
+        {
+            // A song in a later batch still holds its file: the run may be stopped before it gets there.
+            handledIds.UnionWith(batch.Select(s => s.Id).Where(leavingIds.Contains));
+            held.AddRange(await PurgeFilesAsync(batch.Where(losesFile).Select(s => (s.Id, s.DestinationPath!)).ToList(), () => update(batch)));
+            processed += batch.Length;
+            tracker.SetSongsProcessed(processed);
+        }
+        // What only a song of a later batch held is free now.
+        foreach (var files in held.Chunk(FileDeleteBatchSize))
+            await PurgeFilesAsync(files, () => { });
+        return (counters.Deleted, counters.Failed);
 
+        async Task<IEnumerable<(int Id, string Path)>> PurgeFilesAsync(IReadOnlyCollection<(int Id, string Path)> files, Action change)
+        {
+            using var claim = await Assets.AudioAssetRegistry.ClaimAsync(ct);
+            var kept = await assetRegistry.PurgeForSongsAsync(db, files.Select(f => f.Path).ToList(), handledIds, ct);
+            // The next build registers the source of a song whose stored file is gone, also of one handled before.
+            foreach (var asset in db.AudioAssets.Local.Where(a => a.PurgedAtUtc != null).ToList())
+                foreach (var song in linked[asset.Id])
+                    song.AudioAssetId = null;
+            change();
+            await db.SaveChangesAsync(ct);
+            await DeleteFilesAsync(files.Where(f => !kept.Contains(f.Path)), destinationRoot, counters);
+            return files.Where(f => kept.Contains(f.Path));
+        }
+    }
+
+    private async Task DeleteFilesAsync(
+        IEnumerable<(int SongId, string Path)> files, string destinationRoot, Counters counters)
+    {
         await Parallel.ForEachAsync(
-            songs,
-            new ParallelOptions { MaxDegreeOfParallelism = FileDeleteConcurrency, CancellationToken = ct },
-            (song, _) =>
+            files,
+            new ParallelOptions { MaxDegreeOfParallelism = FileDeleteConcurrency },
+            (file, _) =>
             {
                 try
                 {
-                    destinationCleaner.DeleteManagedPathAndPrune(song.DestinationPath!, destinationRoot);
+                    destinationCleaner.DeleteManagedPathAndPrune(file.Path, destinationRoot);
                     var d = Interlocked.Increment(ref counters.Deleted);
                     tracker.UpdateFilesProgress(d, Volatile.Read(ref counters.Failed));
                 }
@@ -157,12 +213,10 @@ public class PipelinePurgeService(
                     tracker.UpdateFilesProgress(Volatile.Read(ref counters.Deleted), f);
                     logger.LogWarning(ex,
                         "Failed to delete destination file for song {SongId} at {Path}",
-                        song.Id, song.DestinationPath);
+                        file.SongId, file.Path);
                 }
                 return ValueTask.CompletedTask;
             });
-
-        return (counters.Deleted, counters.Failed);
     }
 
     private async Task<int> ClearSpotifyMatchesAsync(Guid ownerUserId, CancellationToken ct)

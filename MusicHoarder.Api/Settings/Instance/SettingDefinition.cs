@@ -8,7 +8,7 @@ public enum SettingKind { Text, Url, Email, Secret }
 
 /// <summary>Presentation grouping. Not the validation unit: that is the options type, so a group may
 /// span two (Lyrics is LyricsTranscription and LyricsTranslation).</summary>
-public enum SettingGroup { AcoustId, Email, AiGrading, Lyrics, Navidrome }
+public enum SettingGroup { AcoustId, Email, AiGrading, Lyrics, Navidrome, LastFm }
 
 public enum SettingSource
 {
@@ -42,8 +42,9 @@ public sealed class SettingDefinition
 
     /// <summary>
     /// Values the generated compose files of earlier releases inject when the operator set nothing
-    /// (<c>${VAR:-default}</c>). An operator value equal to one is treated as unset. Frozen history:
-    /// a new setting has none, because new compose files pass <c>${VAR:-}</c>.
+    /// (<c>${VAR:-default}</c>), the current one first. An operator value equal to one is treated as
+    /// unset and resolves to the first. When a compose default changes, put the new value in front and
+    /// keep the old ones. A new setting has none, because new compose files pass <c>${VAR:-}</c>.
     /// </summary>
     public IReadOnlyList<string> ComposeBakedValues { get; }
 

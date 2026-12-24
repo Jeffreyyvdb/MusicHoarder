@@ -13,12 +13,15 @@ const fetchInboxNameCounts = vi.fn();
 const fetchArtistDuplicates = vi.fn();
 const fetchAlbumDuplicates = vi.fn();
 const fetchSplitAlbums = vi.fn();
+vi.mock('#lib/api/overview.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('#lib/api/overview.ts')>()),
+  fetchInboxDecisionCounts: () => fetchInboxDecisionCounts(),
+  fetchInboxNameCounts: () => fetchInboxNameCounts()
+}));
 vi.mock('#lib/api-client.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('#lib/api-client.ts')>()),
-  fetchInboxDecisionCounts: () => fetchInboxDecisionCounts(),
   fetchDuplicates: () => fetchDuplicates(),
   fetchQualityOverview: () => fetchQualityOverview(),
-  fetchInboxNameCounts: () => fetchInboxNameCounts(),
   fetchArtistDuplicates: () => fetchArtistDuplicates(),
   fetchAlbumDuplicates: () => fetchAlbumDuplicates(),
   fetchSplitAlbums: () => fetchSplitAlbums()
@@ -138,7 +141,6 @@ describe('inboxCounts', () => {
     publishDecisionCounts(store);
 
     expect(store.inboxCounts()).toMatchObject({ review: 7, failed: 3, total: 7 + 2 + 1 });
-    expect(store.tagReviewCount()).toBe(7);
   });
 
   it('knows no song figure before the library has loaded', async () => {
@@ -146,7 +148,7 @@ describe('inboxCounts', () => {
     expect(store.inboxCounts()).toMatchObject({ review: null, failed: null, total: null });
   });
 
-  it('lets a published review count update inboxCounts, inboxBadgeCount, and tagReviewCount', async () => {
+  it('lets a published review count update inboxCounts and inboxBadgeCount', async () => {
     songsFake.songs = [{ id: 1 }, { id: 2 }];
     songsFake.enrichmentStatusCounts = { needsreview: 7, failed: 3 };
     const store = await freshStore();
@@ -156,13 +158,11 @@ describe('inboxCounts', () => {
 
     expect(store.inboxCounts()).toMatchObject({ review: 6, failed: 3, total: 6 + 2 + 1 });
     expect(store.inboxBadgeCount()).toBe(9);
-    expect(store.tagReviewCount()).toBe(6);
 
     store.publishInboxQueueCount('review', 0);
 
     expect(store.inboxCounts()).toMatchObject({ review: 0, failed: 3, total: 2 + 1 });
     expect(store.inboxBadgeCount()).toBe(3);
-    expect(store.tagReviewCount()).toBe(0);
   });
 
   it('ignores null when publishing the review count', async () => {
@@ -172,12 +172,10 @@ describe('inboxCounts', () => {
 
     store.publishInboxQueueCount('review', null);
     expect(store.inboxCounts().review).toBe(5);
-    expect(store.tagReviewCount()).toBe(5);
 
     store.publishInboxQueueCount('review', 4);
     store.publishInboxQueueCount('review', null);
     expect(store.inboxCounts().review).toBe(4);
-    expect(store.tagReviewCount()).toBe(4);
   });
 
   it('expires the published review count when a new array replaces songsStore.songs', async () => {
@@ -188,7 +186,6 @@ describe('inboxCounts', () => {
 
     store.publishInboxQueueCount('review', 4);
     expect(store.inboxCounts()).toMatchObject({ review: 4, total: 4 + 2 + 1 });
-    expect(store.tagReviewCount()).toBe(4);
 
     // A reload replaces songsStore.songs with a new array reference.
     songsFake.songs = [{ id: 1 }, { id: 2 }, { id: 3 }];
@@ -196,17 +193,14 @@ describe('inboxCounts', () => {
 
     expect(store.inboxCounts()).toMatchObject({ review: 9, total: 9 + 2 + 1 });
     expect(store.inboxBadgeCount()).toBe(12);
-    expect(store.tagReviewCount()).toBe(9);
 
     // A sign-out reset replaces songsStore.songs with a new empty array.
     store.publishInboxQueueCount('review', 2);
-    expect(store.tagReviewCount()).toBe(2);
 
     songsFake.songs = [];
     songsFake.enrichmentStatusCounts = {};
 
     expect(store.inboxCounts()).toMatchObject({ review: null, total: 2 + 1 });
-    expect(store.tagReviewCount()).toBeNull();
   });
 });
 

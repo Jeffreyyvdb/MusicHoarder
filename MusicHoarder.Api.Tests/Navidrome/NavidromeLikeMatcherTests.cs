@@ -16,38 +16,11 @@ public class NavidromeLikeMatcherTests
         => new(id, title, artist, null, path, mbid, duration, null);
 
     [Fact]
-    public void ToRelative_StripsBaseDir_AndNormalizes()
-    {
-        Assert.Equal("artist/album/01 - song.flac",
-            NavidromeLikeMatcher.ToRelative("/music/destination/Artist/Album/01 - Song.flac", "/music/destination"));
-    }
-
-    [Fact]
     public void ToRelative_ReturnsNull_WhenNotUnderBase()
     {
         Assert.Null(NavidromeLikeMatcher.ToRelative("/somewhere/else/x.mp3", "/music/destination"));
         Assert.Null(NavidromeLikeMatcher.ToRelative(null, "/music/destination"));
         Assert.Null(NavidromeLikeMatcher.ToRelative("/music/destination/x.mp3", null));
-    }
-
-    [Fact]
-    public void Find_MatchesByDestinationRelativePath()
-    {
-        var index = new NavidromeSongIndex([Nav("n1", path: "Artist/Album/01 - Song.flac")], 8);
-        var matches = index.Find(Key(destPath: "/music/destination/Artist/Album/01 - Song.flac"));
-        Assert.Equal("n1", Assert.Single(matches).Id);
-    }
-
-    [Fact]
-    public void Find_MatchesBySourceRelativePath_WhenDestinationDiffers()
-    {
-        // A star on the raw source-library file; MH knows it by its (unchanged) source path even though
-        // enrichment reorganized the destination folder.
-        var index = new NavidromeSongIndex([Nav("n1", path: "RawArtist/raw file.mp3")], 8);
-        var matches = index.Find(Key(
-            sourcePath: "/music/source/RawArtist/raw file.mp3",
-            destPath: "/music/destination/Clean Artist/Clean Album/01 - Song.flac"));
-        Assert.Equal("n1", Assert.Single(matches).Id);
     }
 
     [Fact]

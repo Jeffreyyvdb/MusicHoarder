@@ -114,9 +114,9 @@ public sealed class OpenRouterDecisionsClient(
             var a = prop.Value;
             if (a.ValueKind != JsonValueKind.Object) continue;
             parsed[prop.Name] = new DecisionAnswer(
-                Type: String(a, "type") ?? "",
+                Type: a.StringOrNull("type") ?? "",
                 Noul: Number(a, "noul"),
-                Choice: String(a, "choice"),
+                Choice: a.StringOrNull("choice"),
                 Score: Number(a, "score"),
                 Confidence: Number(a, "confidence"),
                 Probabilities: Probabilities(a));
@@ -132,7 +132,7 @@ public sealed class OpenRouterDecisionsClient(
                 cost = d;
         }
 
-        return new DecisionResult(parsed, String(root, "model"), String(root, "provider"),
+        return new DecisionResult(parsed, root.StringOrNull("model"), root.StringOrNull("provider"),
             inputTokens, outputTokens, cost);
     }
 
@@ -146,9 +146,6 @@ public sealed class OpenRouterDecisionsClient(
                 dict[prop.Name] = prop.Value.GetDouble();
         return dict;
     }
-
-    private static string? String(JsonElement obj, string name) =>
-        obj.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 
     private static double? Number(JsonElement obj, string name) =>
         obj.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : null;

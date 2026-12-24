@@ -30,8 +30,8 @@ const like = fc.constantFrom<Partial<ApiSong>>(
 );
 
 describe('Tracks list scope (#453)', () => {
-  it('an album-fill track is in the Tracks list exactly when it is liked, wherever it came from', () => {
-    fc.assert(
+  it('an album-fill track is in the Tracks list exactly when it is liked, wherever it came from', async () => {
+    await fc.assert(
       fc.property(fc.constantFrom(...origins), albumFillMark, like, (originSource, fill, liked) => {
         const song = {
           id: 1,

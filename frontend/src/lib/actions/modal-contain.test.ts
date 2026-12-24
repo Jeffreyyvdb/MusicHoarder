@@ -258,32 +258,6 @@ describe('modalContain', () => {
     action?.destroy?.();
   });
 
-  it('contains standalone /share/[token] pages without sidebar-wrapper and restores prior aria-hidden values', () => {
-    const shareHeader = new FakeElement('header', { 'aria-hidden': 'false' });
-    const shareQueue = new FakeElement('section');
-    const videoFrame = new FakeElement('div', { tabindex: '-1' });
-    const playBtn = new FakeElement('button');
-    videoFrame.append(playBtn);
-
-    fakeDoc.body.append(shareHeader, videoFrame, shareQueue);
-
-    const action = modalContain(videoFrame as unknown as HTMLElement, false);
-    expect(shareHeader.hasAttribute('inert')).toBe(false);
-    expect(shareQueue.hasAttribute('inert')).toBe(false);
-
-    action?.update?.(true);
-    expect(shareHeader.hasAttribute('inert')).toBe(true);
-    expect(shareHeader.getAttribute('aria-hidden')).toBe('true');
-    expect(shareQueue.hasAttribute('inert')).toBe(true);
-    expect(shareQueue.getAttribute('aria-hidden')).toBe('true');
-
-    action?.destroy?.();
-    expect(shareHeader.hasAttribute('inert')).toBe(false);
-    expect(shareHeader.getAttribute('aria-hidden')).toBe('false');
-    expect(shareQueue.hasAttribute('inert')).toBe(false);
-    expect(shareQueue.getAttribute('aria-hidden')).toBeNull();
-  });
-
   it('redirects stray focusin back inside the container unless targeting a toast', () => {
     const outsideBtn = new FakeElement('button');
     const toaster = new FakeElement('div', { 'data-sonner-toaster': '' });

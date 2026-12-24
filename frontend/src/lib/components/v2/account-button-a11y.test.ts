@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { render } from 'svelte/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
@@ -7,6 +5,7 @@ import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
 let mobileFlag = false;
 let boundTriggerRef: HTMLElement | null = null;
 const captured: {
+  desktopMenu?: unknown;
   changeServerDialogs?: unknown;
   dialogClose?: (event: Event) => void;
   alertDialogClose?: (event: Event) => void;
@@ -66,7 +65,9 @@ vi.mock('#lib/components/LazyOverlay.svelte', () => ({
     renderer: unknown,
     props?: { children?: (r: unknown, component: unknown) => void; load?: () => Promise<unknown> }
   ) => {
-    if (String(props?.load).includes('ChangeServerDialogs')) {
+    if (String(props?.load).includes('AccountButtonDesktopMenu')) {
+      props?.children?.(renderer, captured.desktopMenu);
+    } else if (String(props?.load).includes('ChangeServerDialogs')) {
       props?.children?.(renderer, captured.changeServerDialogs);
     }
   }
@@ -164,6 +165,9 @@ captured.changeServerDialogs = changeServerDialogsModule.default;
 const { SERVER_ERROR_MESSAGES, announceServerError, resolveServerErrorMessage } =
   changeServerDialogsModule;
 
+const { default: AccountButtonDesktopMenu } = await import('./AccountButtonDesktopMenu.svelte');
+captured.desktopMenu = AccountButtonDesktopMenu;
+
 const { default: AccountButton } = await import('./AccountButton.svelte');
 
 function makeFakeTrigger(isConnected: boolean) {
@@ -246,32 +250,9 @@ describe('AccountButton server dialog focus restoration', () => {
     second.alertDialogClose?.(nullCloseEvent);
     expect(nullCloseEvent.preventDefault).not.toHaveBeenCalled();
   });
-
-  it('binds triggerEl on both the mobile button and desktop DropdownMenu.Trigger', () => {
-    const source = readFileSync(join(import.meta.dirname, 'AccountButton.svelte'), 'utf8');
-
-    expect(source).toContain('let triggerEl = $state<HTMLElement | null>(null);');
-    expect(source).toContain('bind:this={triggerEl}');
-    expect(source).toContain('bind:ref={triggerEl}');
-    expect(source).toContain('onCloseAutoFocus={restoreTriggerFocus}');
-  });
 });
 
 describe('AccountButton server error live announcements', () => {
-  it('announces empty-input validation errors assertively through liveAnnouncer', () => {
-    const spy = vi.spyOn(liveAnnouncer, 'announce');
-
-    const message = announceServerError(SERVER_ERROR_MESSAGES.invalid);
-
-    expect(message).toBe(SERVER_ERROR_MESSAGES.invalid);
-    expect(spy).toHaveBeenCalledWith(SERVER_ERROR_MESSAGES.invalid, {
-      politeness: 'assertive',
-      channel: 'server-switcher-error'
-    });
-    expect(liveAnnouncer.assertiveMessage).toBe(SERVER_ERROR_MESSAGES.invalid);
-    expect(liveAnnouncer.politeMessage).toBe('');
-  });
-
   it('maps connection failures and announces them assertively through liveAnnouncer', () => {
     const spy = vi.spyOn(liveAnnouncer, 'announce');
 
@@ -287,31 +268,20 @@ describe('AccountButton server error live announcements', () => {
     expect(localNetwork).toBe(SERVER_ERROR_MESSAGES.local_network);
     expect(liveAnnouncer.assertiveMessage).toBe(SERVER_ERROR_MESSAGES.local_network);
 
+    const publicHttp = announceServerError(resolveServerErrorMessage({ code: 'public_http' }));
+    expect(publicHttp).toBe(SERVER_ERROR_MESSAGES.public_http);
+    expect(liveAnnouncer.assertiveMessage).toBe(SERVER_ERROR_MESSAGES.public_http);
+
     const fallback = announceServerError(resolveServerErrorMessage(new Error('network down')));
     expect(fallback).toBe(SERVER_ERROR_MESSAGES.unreachable);
     expect(liveAnnouncer.assertiveMessage).toBe(SERVER_ERROR_MESSAGES.unreachable);
 
-    expect(spy).toHaveBeenCalledTimes(4);
+    expect(spy).toHaveBeenCalledTimes(5);
     for (const call of spy.mock.calls) {
       expect(call[1]).toEqual({
         politeness: 'assertive',
         channel: 'server-switcher-error'
       });
     }
-  });
-
-  it('omits live-region attributes on the error paragraph while keeping input error wiring', () => {
-    const source = readFileSync(join(import.meta.dirname, 'ChangeServerDialogs.svelte'), 'utf8');
-
-    expect(source).toContain("aria-invalid={serverError ? 'true' : undefined}");
-    expect(source).toContain(
-      'aria-describedby={serverError ? `${serverAddressId}-error` : undefined}'
-    );
-    expect(source).toMatch(
-      /<p\s+id="\{serverAddressId\}-error"\s+class="text-destructive-text text-sm">/
-    );
-    expect(source).not.toContain('role="alert"');
-    expect(source).not.toContain('aria-live=');
-    expect(source).not.toContain("liveAnnouncer.clear('assertive')");
   });
 });

@@ -1,6 +1,3 @@
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Options;
-using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Spotify;
@@ -13,10 +10,8 @@ namespace MusicHoarder.Api.Enrichment.AlbumTracklist.Providers;
 /// flag plus configured app credentials (Settings UI row or options).
 /// </summary>
 public sealed class SpotifyAlbumTracklistProvider(
-    IServiceScopeFactory scopeFactory,
     ISpotifyCatalogSearchService catalog,
-    IOwnerLookupService ownerLookup,
-    IOptions<SpotifyOptions> spotifyOptions,
+    ISpotifyAppCredentialsProvider credentials,
     ILogger<SpotifyAlbumTracklistProvider> logger) : IAlbumTracklistProvider
 {
     public EnrichmentProvider Source => EnrichmentProvider.SpotifyAPI;
@@ -25,7 +20,7 @@ public sealed class SpotifyAlbumTracklistProvider(
 
     public async Task<AlbumTracklistCandidate?> FetchAsync(AlbumQuery query, CancellationToken ct = default)
     {
-        var (clientId, clientSecret) = await ResolveCredentialsAsync(ct);
+        var (clientId, clientSecret) = await credentials.ResolveAsync(ct);
         if (clientId is null || clientSecret is null)
         {
             logger.LogDebug("Spotify album tracklist skipped: no app credentials");
@@ -53,16 +48,5 @@ public sealed class SpotifyAlbumTracklistProvider(
             album.Tracks
                 .Select(t => new CandidateTrack(t.DiscNumber, t.TrackNumber, t.Title, t.DurationMs, t.Id))
                 .ToList());
-    }
-
-    private async Task<(string? ClientId, string? ClientSecret)> ResolveCredentialsAsync(CancellationToken ct)
-    {
-        using var scope = scopeFactory.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();
-        var settings = await db.SpotifySettings
-            .IgnoreQueryFilters()
-            .AsNoTracking()
-            .FirstOrDefaultAsync(s => s.OwnerUserId == ownerLookup.OwnerUserId, ct);
-        return SpotifyAppCredentialsResolver.Resolve(settings, spotifyOptions.Value);
     }
 }

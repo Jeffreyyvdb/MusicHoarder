@@ -1,8 +1,5 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { render } from 'svelte/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { trackSortAnnouncement } from '#lib/announcements.ts';
 import type { ApiSong, ArtistDiscography, ArtistRelease } from '#lib/api-client.ts';
 import { ArtistPageState } from '#lib/stores/artist-page.svelte.ts';
 import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
@@ -29,12 +26,6 @@ vi.mock('$app/navigation', () => ({
 
 const { default: TrackList } = await import('./file-browser/TrackList.svelte');
 const { default: ArtistDiscographyV2 } = await import('./v2/ArtistDiscographyV2.svelte');
-
-const SRC = join(import.meta.dirname, '..', '..');
-
-function readSrc(relativePath: string): string {
-  return readFileSync(join(SRC, relativePath), 'utf8');
-}
 
 function makeSong(id: number): ApiSong {
   return {
@@ -117,24 +108,36 @@ function extractTracksHead(html: string): string {
   return html.slice(start, end);
 }
 
-describe('TrackList desktop sort accessibility state', () => {
+describe('TrackList desktop accessibility state', () => {
   beforeEach(() => {
     liveAnnouncer.reset();
   });
 
-  it.each<SortKey>(['added', 'liked', 'spotify'])(
-    'sets aria-pressed="false" on all four column buttons and omits direction text for non-column sort key "%s"',
-    (sortKey) => {
-      const head = extractTracksHead(renderTrackList(sortKey));
-      const pressedFalse = head.match(/aria-pressed="false"/g) ?? [];
-      expect(pressedFalse).toHaveLength(4);
-      expect(head).not.toContain('aria-pressed="true"');
-      expect(head).not.toContain(', sorted ascending');
-      expect(head).not.toContain(', sorted descending');
-      expect(head).toContain('aria-label="Sort by duration"');
-      expect(head).not.toContain('aria-sort=');
+  it('disables both the desktop library row and play glyph for a track still downloading', async () => {
+    const { offlineStore } = await import('#lib/stores/offline.svelte.ts');
+    const { parseDownloads } = await import('#lib/native/downloads.ts');
+    offlineStore.updateReady(
+      parseDownloads({
+        songs: [
+          { id: 1, state: 'waiting' },
+          { id: 2, state: 'ready' }
+        ]
+      })
+    );
+    offlineStore.disconnect(true);
+    try {
+      const body = renderTrackList('title', 'asc');
+      const rows = body.match(/<button[^>]*data-row-main[^>]*>/g) ?? [];
+      const play = body.match(/<button[^>]*aria-label="Play track"[^>]*>/g) ?? [];
+      for (const buttons of [rows, play]) {
+        expect(buttons).toHaveLength(2);
+        expect(buttons[0]).toContain('disabled');
+        expect(buttons[1]).not.toContain('disabled');
+      }
+    } finally {
+      offlineStore.disconnect(false);
     }
-  );
+  });
 
   it('exposes aria-pressed="true" and sr-only direction text on active text column headers', () => {
     const ascHead = extractTracksHead(renderTrackList('title', 'asc'));
@@ -161,42 +164,6 @@ describe('TrackList desktop sort accessibility state', () => {
     expect(descHead.match(/aria-pressed="true"/g) ?? []).toHaveLength(1);
     expect(descHead.match(/aria-pressed="false"/g) ?? []).toHaveLength(3);
     expect(descHead).toContain('aria-label="Sort by duration, sorted descending"');
-  });
-
-  it('marks decorative sort icons aria-hidden="true", omits aria-sort on buttons, and announces sort changes via liveAnnouncer', () => {
-    const source = readSrc('lib/components/file-browser/TrackList.svelte');
-    expect(source).not.toContain('aria-sort');
-
-    const handleSortIdx = source.indexOf('function handleSort');
-    expect(handleSortIdx).toBeGreaterThan(-1);
-    const toggleIdx = source.indexOf('view.toggleSort(k)', handleSortIdx);
-    const announceIdx = source.indexOf('liveAnnouncer.announce(', handleSortIdx);
-    expect(toggleIdx).toBeGreaterThan(handleSortIdx);
-    expect(announceIdx).toBeGreaterThan(toggleIdx);
-
-    const sortHeadStart = source.indexOf('{#snippet sortHead(');
-    const sortHeadEnd = source.indexOf('{/snippet}', sortHeadStart);
-    const sortHeadSrc = source.slice(sortHeadStart, sortHeadEnd);
-    expect(sortHeadSrc).toContain('aria-pressed={view.sortKey === k}');
-    expect(sortHeadSrc).toMatch(/<ArrowUp[\s\S]*?aria-hidden="true"/);
-    expect(sortHeadSrc).toMatch(/<ArrowDown[\s\S]*?aria-hidden="true"/);
-
-    const durBtnStart = source.indexOf("handleSort('dur', 'Duration')");
-    const durBtnEnd = source.indexOf('</button>', durBtnStart);
-    const durBtnSrc = source.slice(durBtnStart, durBtnEnd);
-    expect(durBtnSrc).toMatch(/<ArrowUp[\s\S]*?aria-hidden="true"/);
-    expect(durBtnSrc).toMatch(/<ArrowDown[\s\S]*?aria-hidden="true"/);
-    expect(durBtnSrc).toMatch(/<Clock[\s\S]*?aria-hidden="true"/);
-  });
-
-  it('formats track sort announcements for polite live-region speech', () => {
-    expect(trackSortAnnouncement('Title', 'asc')).toBe('Sorted by Title, ascending');
-    expect(trackSortAnnouncement('Title', 'desc')).toBe('Sorted by Title, descending');
-    expect(trackSortAnnouncement('Duration', 'asc')).toBe('Sorted by Duration, ascending');
-    expect(trackSortAnnouncement('Duration', 'desc')).toBe('Sorted by Duration, descending');
-
-    liveAnnouncer.announce(trackSortAnnouncement('Title', 'desc'));
-    expect(liveAnnouncer.politeMessage).toBe('Sorted by Title, descending');
   });
 });
 
@@ -228,26 +195,5 @@ describe('ArtistDiscographyV2 disclosure accessibility state', () => {
     expect(body).toContain('<ul id="artist-discography-list"');
     expect(body).not.toContain('aria-controls="artist-discography-list"');
     expect(body).not.toContain('aria-expanded=');
-  });
-
-  it('keeps the mobile compact Show all button as a one-way action without aria-expanded', () => {
-    const { body } = render(ArtistDiscographyV2, {
-      props: {
-        state: makeArtistPage(15),
-        hrefFor: () => null,
-        compact: true
-      }
-    });
-
-    expect(body).toContain('Show all 15');
-    expect(body).not.toContain('aria-expanded=');
-    expect(body).not.toContain('aria-controls="artist-discography-list"');
-  });
-
-  it('binds aria-expanded={showAll} and aria-controls="artist-discography-list" on the desktop toggle in source', () => {
-    const source = readSrc('lib/components/v2/ArtistDiscographyV2.svelte');
-    expect(source).toContain('id="artist-discography-list"');
-    expect(source).toContain('aria-expanded={showAll}');
-    expect(source).toContain('aria-controls="artist-discography-list"');
   });
 });

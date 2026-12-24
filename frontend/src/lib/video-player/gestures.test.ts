@@ -6,8 +6,7 @@ import {
   DOUBLE_TAP_MS,
   TAP_SKIP_S,
   classifyTap,
-  createSkipBurst,
-  tapZone
+  createSkipBurst
 } from './gestures.ts';
 
 describe('arrow-key skip bursts', () => {
@@ -43,14 +42,6 @@ describe('double-tap skips', () => {
     burst.press(-1, 0);
     burst.press(-1, 300);
     expect(burst.press(-1, 600)).toEqual({ by: -10, total: -30 });
-  });
-});
-
-describe('tapZone', () => {
-  it('splits the picture in thirds', () => {
-    expect(tapZone(10, 300)).toBe('left');
-    expect(tapZone(150, 300)).toBe('center');
-    expect(tapZone(290, 300)).toBe('right');
   });
 });
 

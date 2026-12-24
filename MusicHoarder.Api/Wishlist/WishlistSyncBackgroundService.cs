@@ -214,7 +214,8 @@ public class WishlistSyncBackgroundService(
         var sourcesQuery = db.WishlistSources
             .IgnoreQueryFilters()
             .AsNoTracking()
-            .Where(s => s.OwnerUserId == ownerId && (s.AutoSync || s.CutShortByQuota));
+            .Where(s => s.OwnerUserId == ownerId && (s.AutoSync || s.CutShortByQuota)
+                && s.SourceType != WishlistSourceType.ImportedList);
         if (!full)
             sourcesQuery = sourcesQuery.Where(s => s.SourceType == WishlistSourceType.LikedSongs);
 

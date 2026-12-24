@@ -158,7 +158,7 @@ public class PushDeviceEndpointsTests
         Assert.Equal(2, outcome.Body!.Value.GetProperty("delivered").GetInt32());
         var sent = Assert.Single(apns.Sent);
         Assert.Equal(TestPush.Token('a'), sent.Token);
-        Assert.Equal(("test", "/chats"), (sent.Notification.Type, sent.Notification.Url));
+        Assert.Equal(("test", "/overview"), (sent.Notification.Type, sent.Notification.Url));
     }
 
     [Fact]
@@ -185,6 +185,38 @@ public class PushDeviceEndpointsTests
         Assert.DoesNotContain(ownerSubs, s => s.Endpoint == "https://fcm.googleapis.com/fcm/send/sub-01");
         Assert.Contains(ownerSubs, s => s.Endpoint == existingEndpoint);
         Assert.Single(await check.WebPushSubscriptions.Where(s => s.UserId == Friend.Id).ToListAsync());
+    }
+
+    [Fact]
+    public async Task Refreshing_an_existing_web_push_subscription_at_the_cap_resets_failure_count_without_evicting_rows()
+    {
+        var options = TestChat.NewOptions();
+        var cap = PushDispatcher.MaxSubscriptionsPerUser;
+
+        for (var i = 1; i <= cap; i++)
+        {
+            var outcome = await Subscribe(options, Owner, $"https://fcm.googleapis.com/fcm/send/sub-{i:D2}");
+            Assert.Equal(StatusCodes.Status204NoContent, outcome.Status);
+        }
+
+        var oldestEndpoint = "https://fcm.googleapis.com/fcm/send/sub-01";
+        await using (var db = TestChat.Db(options))
+        {
+            var oldest = await db.WebPushSubscriptions.SingleAsync(s => s.UserId == Owner.Id && s.Endpoint == oldestEndpoint);
+            oldest.FailureCount = 7;
+            await db.SaveChangesAsync();
+        }
+
+        var refresh = await Subscribe(options, Owner, oldestEndpoint);
+        Assert.Equal(StatusCodes.Status204NoContent, refresh.Status);
+
+        await using var check = TestChat.Db(options);
+        var ownerSubs = await check.WebPushSubscriptions.Where(s => s.UserId == Owner.Id).OrderBy(s => s.Id).ToListAsync();
+        Assert.Equal(cap, ownerSubs.Count);
+        for (var i = 1; i <= cap; i++)
+            Assert.Contains(ownerSubs, s => s.Endpoint == $"https://fcm.googleapis.com/fcm/send/sub-{i:D2}");
+        var refreshed = Assert.Single(ownerSubs, s => s.Endpoint == oldestEndpoint);
+        Assert.Equal(0, refreshed.FailureCount);
     }
 
     [Fact]

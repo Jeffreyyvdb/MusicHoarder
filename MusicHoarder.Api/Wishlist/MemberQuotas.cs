@@ -24,8 +24,13 @@ public readonly record struct QuotaHolder(Guid OwnerId, bool Exempt)
     public static async Task<QuotaHolder> OfAsync(MusicHoarderDbContext db, Guid ownerId, CancellationToken ct) =>
         new(ownerId, LibraryOwner.Owns(ownerId) || await db.Users
             .IgnoreQueryFilters()
-            .AnyAsync(u => u.Id == ownerId
-                && (u.Role == UserRole.Admin || (u.Capabilities & Capability.Administer) != 0), ct));
+            .AnyAsync(u => u.Id == ownerId && u.Role == UserRole.Admin, ct));
+}
+
+/// <summary>A new wishlist source was refused: its account already has as many as it may.</summary>
+public sealed class SourceQuotaExceededException(QuotaRoom room) : Exception("The account has as many wishlist sources as it may.")
+{
+    public QuotaRoom Room { get; } = room;
 }
 
 /// <summary>How much of one quota an account has used. A null limit means no limit.</summary>
@@ -39,8 +44,7 @@ public readonly record struct QuotaRoom(int? Limit, int Used)
 }
 
 /// <summary>
-/// The room <see cref="MemberQuotas.AdmitRequestsAsync"/> or <see cref="MemberQuotas.AdmitFollowsAsync"/>
-/// read, held for its account until disposed.
+/// The room read by a quota admission, held for its account until disposed.
 /// </summary>
 public sealed class QuotaAdmission : IDisposable
 {
@@ -73,12 +77,15 @@ public sealed class QuotaAdmission : IDisposable
 /// it, when it claims work, so an add never fails for it.</item>
 /// <item>Followed artists (<see cref="FollowsAsync"/>), admitted like requests through
 /// <see cref="AdmitFollowsAsync"/>.</item>
+/// <item>Wishlist sources (<see cref="SourcesAsync"/>), admitted through
+/// <see cref="AdmitSourcesAsync"/> when adding a playlist.</item>
 /// </list>
 /// </summary>
 public static class MemberQuotas
 {
     public const string RequestQuotaExceeded = "request_quota_exceeded";
     public const string FollowQuotaExceeded = "follow_quota_exceeded";
+    public const string SourceQuotaExceeded = "source_quota_exceeded";
 
     public static readonly TimeSpan DownloadWindow = TimeSpan.FromHours(24);
 
@@ -95,6 +102,7 @@ public static class MemberQuotas
 
     private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> RequestAdmissions = new();
     private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> FollowAdmissions = new();
+    private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> SourceAdmissions = new();
 
     /// <summary>
     /// <see cref="RequestsAsync"/>, read under a lock on the account that the result holds until it
@@ -115,6 +123,13 @@ public static class MemberQuotas
         holder.Exempt || options.MemberMaxFollowedArtists <= 0
             ? Task.FromResult(QuotaAdmission.Unlimited)
             : AdmitAsync(FollowAdmissions, holder, () => FollowsAsync(db, options, holder, ct), ct);
+
+    /// <summary><see cref="SourcesAsync"/>, admitted as <see cref="AdmitRequestsAsync"/> admits requests.</summary>
+    public static Task<QuotaAdmission> AdmitSourcesAsync(
+        MusicHoarderDbContext db, MusicEnricherOptions options, QuotaHolder holder, CancellationToken ct) =>
+        holder.Exempt || options.MemberMaxWishlistSources <= 0
+            ? Task.FromResult(QuotaAdmission.Unlimited)
+            : AdmitAsync(SourceAdmissions, holder, () => SourcesAsync(db, options, holder, ct), ct);
 
     private static async Task<QuotaAdmission> AdmitAsync(
         ConcurrentDictionary<Guid, SemaphoreSlim> gates, QuotaHolder holder, Func<Task<QuotaRoom>> read, CancellationToken ct)
@@ -152,7 +167,10 @@ public static class MemberQuotas
     /// account's own song row (<see cref="DownloadedSongRows"/>), setting its
     /// <see cref="SongMetadata.IndexedAtUtc"/>, and song rows are only ever soft-deleted, so removing a
     /// request or a song gives nothing back. The count is of rows, so the same file fetched twice
-    /// within the window counts once.
+    /// within the window counts once. A song answered from a file already stored
+    /// (<see cref="SongMetadata.ReusedStoredFile"/>) fetched nothing, so it does not count. An account
+    /// that is already at its limit still waits, because the limit decides whether its requests are claimed
+    /// at all.
     /// </summary>
     public static async Task<QuotaRoom> DownloadsTodayAsync(
         MusicHoarderDbContext db, MusicEnricherOptions options, QuotaHolder holder, DateTime now, CancellationToken ct)
@@ -162,7 +180,7 @@ public static class MemberQuotas
         var since = now - DownloadWindow;
         var used = await db.Songs
             .IgnoreQueryFilters()
-            .CountAsync(s => s.OwnerUserId == holder.OwnerId && s.IndexedAtUtc > since, ct);
+            .CountAsync(s => s.OwnerUserId == holder.OwnerId && s.IndexedAtUtc > since && !s.ReusedStoredFile, ct);
         return new QuotaRoom(options.MemberMaxDownloadsPerDay, used);
     }
 
@@ -176,6 +194,24 @@ public static class MemberQuotas
             .CountAsync(f => f.OwnerUserId == holder.OwnerId, ct);
         return new QuotaRoom(options.MemberMaxFollowedArtists, used);
     }
+
+    public static async Task<QuotaRoom> SourcesAsync(
+        MusicHoarderDbContext db, MusicEnricherOptions options, QuotaHolder holder, CancellationToken ct)
+    {
+        if (holder.Exempt || options.MemberMaxWishlistSources <= 0)
+            return QuotaRoom.Unlimited;
+        var used = await db.WishlistSources
+            .IgnoreQueryFilters()
+            // An imported list is never synced, so it costs what a playlist made here does.
+            .CountAsync(s => s.OwnerUserId == holder.OwnerId && s.SourceType != WishlistSourceType.ImportedList, ct);
+        return new QuotaRoom(options.MemberMaxWishlistSources, used);
+    }
+
+    public static IResult SourceRefusal(QuotaRoom room) => Refusal(
+        SourceQuotaExceeded,
+        "Playlist limit reached",
+        $"You have added {room.Used} playlists, the most this server allows. Remove one to add another.",
+        room);
 
     public static IResult RequestRefusal(QuotaRoom room) => Refusal(
         RequestQuotaExceeded,

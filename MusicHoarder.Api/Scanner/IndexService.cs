@@ -208,6 +208,21 @@ public class IndexService(
             }
         }
 
+        // A song left these files for a better copy of the same recording. They stay on disk for whoever else
+        // plays them, and a song that already has one keeps it; only a new song is not made from them.
+        if (newFilePaths.Count + unsettledNewPaths.Count > 0)
+        {
+            var left = await LeftPathsAsync(cancellationToken);
+            if (left.Count > 0)
+            {
+                bool IsLeft(string file) => left.TryGetValue(file.Replace('\\', '/'), out var size)
+                    && new FileInfo(file) is var info && (!info.Exists || info.Length == size);
+                filesToProcess.RemoveAll(file => newFilePaths.Contains(file) && IsLeft(file));
+                newFilePaths.RemoveWhere(IsLeft);
+                unsettledNewPaths.RemoveWhere(IsLeft);
+            }
+        }
+
         // In hosted storage a content-store file becomes a song only once its asset is saved, which
         // happens in the save that records whose download it is. A file without one is a download that
         // died between moving into the store and that save; indexing it would hand it to the library
@@ -413,7 +428,7 @@ public class IndexService(
         {
             try
             {
-                await WriteToDbAsync(processedChannel.Reader, opts.DbBatchSize, cancellationToken);
+                await WriteToDbAsync(processedChannel.Reader, opts.DbBatchSize, startTime, cancellationToken);
             }
             catch
             {
@@ -486,13 +501,12 @@ public class IndexService(
                     && w.DownloadedSongId != null
                     && revivedIds.Contains(w.DownloadedSongId.Value))
                 .ToListAsync(ct);
-        var hasVideo = revivedIds.Count == 0
+        var videos = revivedIds.Count == 0
             ? []
-            : (await dbContext.SongMusicVideos
+            : await dbContext.SongMusicVideos
                 .IgnoreQueryFilters()
                 .Where(v => revivedIds.Contains(v.SongId))
-                .Select(v => v.SongId)
-                .ToListAsync(ct)).ToHashSet();
+                .ToDictionaryAsync(v => v.SongId, ct);
 
         var now = DateTime.UtcNow;
         var songByPath = rows.ToDictionary(s => s.SourcePath, StringComparer.Ordinal);
@@ -508,13 +522,21 @@ public class IndexService(
                 item.UpdatedAtUtc = now;
             }
 
-            if (isRevived && hasVideo.Contains(song.Id)) continue;
+            var existingVideo = isRevived ? videos.GetValueOrDefault(song.Id) : null;
+            if (existingVideo is { PurgedAtUtc: null }) continue;
             var withVideo = claim.FirstOrDefault(w =>
                 w.DownloadedVideoFilePath is { } video && File.Exists(video));
             if (withVideo is null) continue;
             var row = WishlistDownloadProcessor.DownloadedVideoRow(withVideo, now);
-            row.Song = song;
-            dbContext.SongMusicVideos.Add(row);
+            if (existingVideo is null)
+            {
+                row.Song = song;
+                dbContext.SongMusicVideos.Add(row);
+            }
+            else
+            {
+                existingVideo.Replace(row);
+            }
             promoted.Add(song);
         }
 
@@ -589,6 +611,7 @@ public class IndexService(
     private async Task WriteToDbAsync(
         ChannelReader<SongMetadata> reader,
         int batchSize,
+        DateTime scanStartedUtc,
         CancellationToken ct)
     {
         var batch = new List<SongMetadata>(batchSize);
@@ -598,16 +621,16 @@ public class IndexService(
             batch.Add(metadata);
             if (batch.Count >= batchSize)
             {
-                await FlushBatchAsync(batch, ct);
+                await FlushBatchAsync(batch, scanStartedUtc, ct);
                 batch.Clear();
             }
         }
 
         if (batch.Count > 0)
-            await FlushBatchAsync(batch, ct);
+            await FlushBatchAsync(batch, scanStartedUtc, ct);
     }
 
-    private async Task FlushBatchAsync(List<SongMetadata> batch, CancellationToken ct)
+    private async Task FlushBatchAsync(List<SongMetadata> batch, DateTime scanStartedUtc, CancellationToken ct)
     {
         // Re-indexing a changed file clears its asset link; under the claim, so adoption or a hosted
         // build cannot save a link to the old bytes after this batch has cleared it.
@@ -637,6 +660,17 @@ public class IndexService(
             .Select(p => p.Replace('\\', '/'))
             .ToHashSet(StringComparer.Ordinal);
 
+        // Also decided here: a song may have left its file for a better one after this scan listed it.
+        var left = await LeftPathsAsync(ct);
+
+        // And here: a file read before this claim may have been deleted since (UnusedFiles). A purge from
+        // before this scan does not count, or a file put back at its old path would never be a song again.
+        var purged = (await dbContext.AudioAssets
+                .Where(a => a.PurgedAtUtc >= scanStartedUtc && lookupPaths.Contains(a.StoragePath))
+                .Select(a => a.StoragePath)
+                .ToListAsync(ct))
+            .ToHashSet(StringComparer.Ordinal);
+
         var created = new List<SongMetadata>();
         var revived = new List<SongMetadata>();
         foreach (var metadata in batch)
@@ -644,7 +678,14 @@ public class IndexService(
             if (heldForOthers.Contains(metadata.SourcePath.Replace('\\', '/')))
                 continue;
 
-            if (existingByPath.TryGetValue(metadata.SourcePath, out var existing))
+            var existing = existingByPath.GetValueOrDefault(metadata.SourcePath);
+            if (existing is not { DeletedAtUtc: null } && left.TryGetValue(metadata.SourcePath.Replace('\\', '/'), out var size) && size == metadata.FileSizeBytes)
+                continue;
+            if (existing is not { DeletedAtUtc: null }
+                && (purged.Contains(metadata.SourcePath.Replace('\\', '/')) || !File.Exists(metadata.SourcePath)))
+                continue;
+
+            if (existing is not null)
             {
                 if (existing.DeletedAtUtc is not null)
                     revived.Add(existing);
@@ -660,6 +701,10 @@ public class IndexService(
                 existing.DurationMs = metadata.DurationMs;
                 existing.Fingerprint = metadata.Fingerprint;
                 existing.Bitrate = metadata.Bitrate;
+                existing.ReplayGainTrackGain = metadata.ReplayGainTrackGain;
+                existing.ReplayGainTrackPeak = metadata.ReplayGainTrackPeak;
+                existing.ReplayGainAlbumGain = metadata.ReplayGainAlbumGain;
+                existing.ReplayGainAlbumPeak = metadata.ReplayGainAlbumPeak;
                 existing.HasCoverArt = metadata.HasCoverArt;
                 existing.IndexedAtUtc = metadata.IndexedAtUtc;
                 // Deliberately NOT overwritten: re-indexing a file whose bytes changed is the same track
@@ -694,6 +739,16 @@ public class IndexService(
         foreach (var song in promotedVideos)
             musicVideoChannel.Enqueue(new MusicVideoWorkItem(song.Id, MusicVideoWorkKind.Align));
     }
+
+    /// <summary>
+    /// Files on disk that no new song is made from (<see cref="AudioAsset.LeftPaths"/>). Few assets have any. With
+    /// their size, so that another file put in the same place does become a song.
+    /// </summary>
+    private async Task<Dictionary<string, long>> LeftPathsAsync(CancellationToken ct) =>
+        (await dbContext.AudioAssets.Where(a => a.LeftPaths != null).Select(a => new { a.LeftPaths, a.SizeBytes }).ToListAsync(ct))
+            .SelectMany(a => a.LeftPaths!.Select(path => (path, a.SizeBytes)))
+            .DistinctBy(left => left.path)
+            .ToDictionary(left => left.path, left => left.SizeBytes, StringComparer.Ordinal);
 
     /// <summary>
     /// Paths of other accounts whose file the scan must not turn into a library owner's song: either a

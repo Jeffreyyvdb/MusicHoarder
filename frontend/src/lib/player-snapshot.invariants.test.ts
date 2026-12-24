@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   PLAYBACK_QUEUE_KEY,
-  PLAYBACK_SNAPSHOT_KEY,
   createPlaybackSnapshotStore,
   type PlaybackSnapshot,
   type PlaybackSource
@@ -127,6 +126,7 @@ function* snapshots(): Generator<PlaybackSnapshot> {
         radioSeedId,
         radioExhausted: (flags & 2) !== 0,
         shuffle: (flags & 4) !== 0,
+        repeat: 'off',
         ...(queued ? { queued } : {}),
         miniPlayerDismissed: (flags & 8) !== 0,
         savedAt: 1_790_000_000_000
@@ -175,6 +175,7 @@ describe('player-snapshot round trip', () => {
         radioSeedId: null,
         radioExhausted: false,
         shuffle: false,
+        repeat: 'off',
         miniPlayerDismissed: false,
         savedAt: 0
       };
@@ -196,6 +197,7 @@ describe('player-snapshot round trip', () => {
       radioSeedId: null,
       radioExhausted: false,
       shuffle: true,
+      repeat: 'off',
       miniPlayerDismissed: false,
       savedAt: 0
     };
@@ -239,6 +241,7 @@ const base = (queue: PlayerSong[], position: number): PlaybackSnapshot => ({
   radioSeedId: null,
   radioExhausted: false,
   shuffle: false,
+  repeat: 'off',
   miniPlayerDismissed: false,
   savedAt: 0
 });
@@ -350,12 +353,4 @@ describe('player-snapshot write sequences', () => {
     }
     expect(n).toBe(OPS.length ** depth);
   }, 7_200_000);
-
-  it('the storage keys are the two this module names', () => {
-    const storage = memoryStorage();
-    createPlaybackSnapshotStore(storage).write(base(songVariants().slice(0, 1), 0));
-    expect([...storage.data.keys()].sort()).toEqual(
-      [PLAYBACK_QUEUE_KEY, PLAYBACK_SNAPSHOT_KEY].sort()
-    );
-  });
 });

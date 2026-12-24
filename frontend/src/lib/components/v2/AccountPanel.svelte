@@ -51,9 +51,11 @@
     type SegmentedControlItem
   } from '#lib/components/ui/segmented-control/index.ts';
   import { accountActions } from '#lib/auth/account-actions.svelte.ts';
-  import { canRequestMusic, isAdmin, isDemo, roleLabel } from '#lib/auth/capabilities.ts';
+  import { isAdmin, roleLabel } from '#lib/auth/capabilities.ts';
+  import { navGroupsFor } from '#lib/nav.ts';
   import { canChangeServer } from '#lib/native/shell.ts';
   import { appVersionStore } from '#lib/stores/app-version.svelte.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { inboxBadgeCount } from '#lib/stores/nav-badges.svelte.ts';
   import { pipelineOverlay } from '#lib/stores/pipeline-overlay.svelte.ts';
   import { storageUsage } from '#lib/stores/storage-usage.svelte.ts';
@@ -63,6 +65,7 @@
   import { hardwareMode } from '#lib/hardware/hardware-mode.svelte.ts';
   import { glassMode } from '#lib/glass/glass-mode.svelte.ts';
   import { looping } from '#lib/looping.svelte.ts';
+  import { offersMusicSources } from '#lib/native/ios-limits.ts';
 
   // The account panel: who you are, the other accounts this browser remembers, the
   // appearance override, the admin's storage and folder status, the version, and sign out. One
@@ -84,22 +87,17 @@
 
   const user = $derived(page.data.user);
   const admin = $derived(isAdmin(user));
-  const demo = $derived(isDemo(user));
-  const showServerSection = $derived(admin || demo);
-  const showRequestsSection = $derived(!showServerSection && canRequestMusic(user));
+  // The nav rather than canRequestMusic: the demo sees a requester's Add pages and can add nothing.
+  const showRequestsSection = $derived(!admin && navGroupsFor(user).some((g) => g.id === 'add'));
   const pipelineRunning = $derived(admin && pipelineOverlay.isAnyRunning);
   // No count: the live stream's stage counters have different scopes, so none of them is an
   // honest "tracks left".
   const pipelineSublabel = $derived(pipelineRunning ? 'Running…' : undefined);
-  const inboxPending = $derived(showServerSection ? (inboxBadgeCount() ?? 0) : 0);
+  const inboxPending = $derived(inboxBadgeCount() ?? 0);
   const version = $derived(
     appVersionStore.current ?? (page.data.appVersion as string | null | undefined) ?? null
   );
   const name = $derived(user ? user.displayName?.trim() || user.email : '');
-
-  // Admin and demo get the Settings root (demo sees every section but People, read-only); a
-  // member has exactly one section, so go straight to it rather than to a root of one row.
-  const settingsHref = $derived(admin || isDemo(user) ? '/settings' : '/settings?tab=account');
 
   // Lazy: nothing is fetched until the panel first opens. Storage and folders are admin-only
   // chrome — the chrome treats Demo as a non-admin (their endpoints would 403 or read empty). The
@@ -110,6 +108,23 @@
       loadAccounts();
       if (admin) storageUsage.ensureLoaded();
     });
+  });
+
+  let lastAccountsStatus: 'loading' | 'error' | null = null;
+  $effect(() => {
+    const status = accounts === null ? (accountsError ? 'error' : 'loading') : null;
+    if (status === 'loading' && lastAccountsStatus !== 'loading') {
+      liveAnnouncer.announce('Loading accounts…', {
+        politeness: 'polite',
+        channel: 'account-panel-loading'
+      });
+    } else if (status === 'error' && lastAccountsStatus !== 'error') {
+      liveAnnouncer.announce('Couldn’t load accounts.', {
+        politeness: 'assertive',
+        channel: 'account-panel-error'
+      });
+    }
+    lastAccountsStatus = status;
   });
 
   async function handleSwitch(account: AccountView) {
@@ -193,8 +208,10 @@
     href={SPEC01_URL}
     target="_blank"
     rel="noopener noreferrer"
-    class="text-primary underline underline-offset-2">SPEC-01</a
-  > by Shu Ding (MIT), built on Vercel's UI SDK and set in IBM Plex Mono.
+    class="text-primary underline underline-offset-2"
+  >
+    SPEC-01
+  </a> by Shu Ding (MIT), built on Vercel's UI SDK and set in IBM Plex Mono.
 {/snippet}
 
 {#snippet glassCredit()}
@@ -202,13 +219,18 @@
     href={LIQUID_GLASS_URL}
     target="_blank"
     rel="noopener noreferrer"
-    class="text-primary underline underline-offset-2">Liquid Glass UI</a
-  > by Bilal Abdullah Gürşen (MIT). It needs WebGL2; without it, controls keep their usual look.
+    class="text-primary underline underline-offset-2"
+  >
+    Liquid Glass UI
+  </a> by Bilal Abdullah Gürşen (MIT). It needs WebGL2; without it, controls keep their usual look.
 {/snippet}
 
 {#snippet storageBar(heightClass: string)}
   <span
-    class={cn('bg-muted flex w-full overflow-hidden rounded-full', heightClass)}
+    class={cn(
+      'bg-muted border-control-border flex w-full overflow-hidden rounded-full border',
+      heightClass
+    )}
     aria-hidden="true"
   >
     {#each storageSegments as segment (segment.key)}
@@ -221,10 +243,20 @@
   <!-- The folder paths as text, not a tooltip: a finger can't hover. -->
   <span class="block">{watching}</span>
   {#each folders as folder (folder.label)}
-    <span class="block break-all"
-      >{folder.label}: <span class="text-caption-1 font-mono">{folder.path}</span></span
-    >
+    <span class="block break-all">
+      {folder.label}: <span class="text-caption-1 font-mono">{folder.path}</span>
+    </span>
   {/each}
+{/snippet}
+
+{#snippet inboxCount()}
+  {#if inboxPending > 0}
+    <span
+      class="bg-warning/15 text-warning-text text-caption-1 rounded-full px-2 py-0.5 font-semibold tabular-nums"
+    >
+      {inboxPending > 99 ? '99+' : inboxPending.toLocaleString()}
+    </span>
+  {/if}
 {/snippet}
 
 {#if user}
@@ -232,7 +264,7 @@
     <div class="flex flex-col gap-7 pt-2">
       <!-- Who you are. Not a row: the Settings row below is where it leads. -->
       <GroupedList.Section>
-        <div class="flex items-center gap-3.5 px-4 py-3">
+        <div class="rr-block flex items-center gap-3.5 px-4 py-3">
           {@render avatar(name, user.email, 'size-14 text-title-3')}
           <div class="flex min-w-0 flex-col">
             <p class="text-title-3 truncate">{name}</p>
@@ -257,20 +289,29 @@
         />
       </GroupedList.Section>
 
-      <!-- Server & Curation (Admin and Demo read-only) -->
-      {#if showServerSection}
+      {#if !admin}
+        <GroupedList.Section>
+          <GroupedList.Row
+            href="/inbox?tab=review"
+            onclick={close}
+            icon={Inbox}
+            label="Songs to review"
+            trailing={inboxCount}
+            chevron
+          />
+        </GroupedList.Section>
+      {/if}
+
+      {#if admin}
         <GroupedList.Section header="Server & Curation">
-          <GroupedList.Row href="/inbox" onclick={close} icon={Inbox} label="Review Inbox" chevron>
-            {#snippet trailing()}
-              {#if inboxPending > 0}
-                <span
-                  class="bg-warning/15 text-warning-text text-caption-1 rounded-full px-2 py-0.5 font-semibold tabular-nums"
-                >
-                  {inboxPending > 99 ? '99+' : inboxPending.toLocaleString()}
-                </span>
-              {/if}
-            {/snippet}
-          </GroupedList.Row>
+          <GroupedList.Row
+            href="/inbox"
+            onclick={close}
+            icon={Inbox}
+            label="Review Inbox"
+            trailing={inboxCount}
+            chevron
+          />
           <GroupedList.Row
             href="/pipeline"
             onclick={close}
@@ -286,13 +327,15 @@
               {/if}
             {/snippet}
           </GroupedList.Row>
-          <GroupedList.Row
-            href="/add"
-            onclick={close}
-            icon={Download}
-            label="Add & Sources"
-            chevron
-          />
+          {#if offersMusicSources()}
+            <GroupedList.Row
+              href="/add"
+              onclick={close}
+              icon={Download}
+              label="Add & Sources"
+              chevron
+            />
+          {/if}
           <GroupedList.Row
             href="/manage"
             onclick={close}
@@ -322,8 +365,9 @@
                 <span class="text-body text-primary">Try again</span>
               {/snippet}
             </GroupedList.Row>
+            <span class="sr-only" role="alert" aria-live="off">Couldn’t load accounts.</span>
           {:else}
-            <GroupedList.Row label="Loading accounts…">
+            <GroupedList.Row role="status" aria-live="off" label="Loading accounts…">
               {#snippet trailing()}
                 <Loader2 class="text-muted-foreground size-5 animate-spin" aria-hidden="true" />
               {/snippet}
@@ -333,6 +377,7 @@
           {#each accounts as account (account.userId)}
             {@const accountName = account.displayName?.trim() || account.email}
             <GroupedList.Row
+              class="rr-block"
               onclick={account.isActive ? undefined : () => handleSwitch(account)}
               busy={!account.isActive && accountActions.busy}
               label={accountName}
@@ -408,7 +453,7 @@
 
       <GroupedList.Section footer={admin && folders.length ? watchingFooter : undefined}>
         <GroupedList.Row
-          href={settingsHref}
+          href="/settings"
           onclick={close}
           icon={Settings}
           label="Settings"
@@ -466,7 +511,7 @@
     </div>
   {:else}
     <!-- Desktop menu. Same content, menu idiom: items for the actions, headings for the groups. -->
-    <div class="flex items-center gap-3 px-2 py-2">
+    <div class="rr-block flex items-center gap-3 px-2 py-2">
       {@render avatar(name, user.email, 'size-10 text-sm')}
       <div class="flex min-w-0 flex-col">
         <span class="truncate text-sm font-semibold">{name}</span>
@@ -486,11 +531,16 @@
       </DropdownMenu.GroupHeading>
       {#if accounts === null}
         {#if accountsError}
+          <span class="sr-only" role="alert" aria-live="off">Couldn’t load accounts.</span>
           <DropdownMenu.Item closeOnSelect={false} onSelect={retryAccounts} class="text-xs">
             Couldn’t load accounts — try again
           </DropdownMenu.Item>
         {:else}
-          <div class="text-muted-foreground flex items-center gap-2 px-2 py-1.5 text-xs">
+          <div
+            role="status"
+            aria-live="off"
+            class="text-muted-foreground flex items-center gap-2 px-2 py-1.5 text-xs"
+          >
             <Loader2 class="size-3.5 animate-spin" aria-hidden="true" /> Loading accounts…
           </div>
         {/if}
@@ -504,14 +554,14 @@
             disabled={accountActions.busy && accountActions.switchingTo !== account.userId}
             aria-disabled={accountActions.switchingTo === account.userId ? 'true' : undefined}
             aria-busy={accountActions.switchingTo === account.userId ? 'true' : undefined}
-            class="gap-2.5"
+            class="rr-block gap-2.5"
           >
             {@render avatar(accountName, account.email, 'size-7 text-nav-xs')}
             <span class="flex min-w-0 flex-1 flex-col">
               <span class="text-nav truncate font-medium">{accountName}</span>
-              <span class="text-muted-foreground text-nav-xs truncate"
-                >{accountSubtitle(account)}</span
-              >
+              <span class="text-muted-foreground text-nav-xs truncate">
+                {accountSubtitle(account)}
+              </span>
             </span>
             {#if account.isActive}
               <Check class="text-primary size-4" aria-hidden="true" />
@@ -547,7 +597,7 @@
           <DropdownMenuPrimitive.RadioItem
             value={item.value}
             closeOnSelect={false}
-            class="data-highlighted:ring-ring data-[state=checked]:bg-segmented-thumb text-nav flex h-7 cursor-default items-center justify-center rounded-[7px] font-medium select-none focus-visible:outline-hidden data-highlighted:ring-2 data-[state=checked]:shadow-[0_1px_2px_rgb(0_0_0/0.12),0_0_0_0.5px_rgb(0_0_0/0.04)] pointer-coarse:h-9"
+            class="data-highlighted:ring-ring data-[state=checked]:bg-segmented-thumb data-[state=checked]:border-segmented-thumb-border data-[state=checked]:text-foreground text-muted-foreground hover:text-foreground text-nav flex h-7 cursor-default items-center justify-center rounded-[7px] border border-transparent font-medium transition-colors select-none focus-visible:outline-hidden data-highlighted:ring-2 data-[state=checked]:shadow-[0_1px_2px_rgb(0_0_0/0.12),0_0_0_0.5px_rgb(0_0_0/0.04)] data-[state=checked]:forced-colors:border-2 data-[state=checked]:forced-colors:border-[CanvasText] pointer-coarse:h-9"
           >
             {item.label}
           </DropdownMenuPrimitive.RadioItem>
@@ -597,7 +647,7 @@
     </DropdownMenu.Item>
     <DropdownMenu.Item>
       {#snippet child({ props })}
-        <a href={settingsHref} {...props}><Settings /> Settings</a>
+        <a href="/settings" {...props}><Settings /> Settings</a>
       {/snippet}
     </DropdownMenu.Item>
     {#if looping.active}
@@ -613,17 +663,20 @@
           <span class="text-muted-foreground text-xs tabular-nums">{storageLabel}</span>
         </span>
         {#if storageSegments.length}
-          {@render storageBar('h-1')}
+          {@render storageBar('h-1.5')}
         {/if}
       </DropdownMenu.Item>
-      {#if folders.length}
+      {#if folders.length && offersMusicSources()}
         <DropdownMenu.Item>
           {#snippet child({ props })}
             <a
               href="/settings?tab=sources"
               title={folders.map((f) => `${f.label}: ${f.path}`).join('\n')}
-              {...props}><FolderSync /> {watching}</a
+              {...props}
             >
+              <FolderSync />
+              {watching}
+            </a>
           {/snippet}
         </DropdownMenu.Item>
       {/if}
@@ -660,9 +713,9 @@
   {#if admin && presentation === 'menu'}
     <DropdownMenu.Item class="text-muted-foreground text-nav-xs">
       {#snippet child({ props })}
-        <a href="/settings?tab=updates" {...props}
-          >MusicHoarder {#if text}<span class="text-primary">{text}</span>{/if} · self-hosted</a
-        >
+        <a href="/settings?tab=updates" {...props}>
+          MusicHoarder {#if text}<span class="text-primary">{text}</span>{/if} · self-hosted
+        </a>
       {/snippet}
     </DropdownMenu.Item>
   {:else if admin}
@@ -670,8 +723,9 @@
       href="/settings?tab=updates"
       onclick={close}
       class="text-footnote text-muted-foreground focus-visible:ring-ring mx-auto flex min-h-11 items-center justify-center rounded-lg px-3 focus-visible:ring-2 focus-visible:outline-hidden"
-      >MusicHoarder&nbsp;{#if text}<span class="text-primary">{text}</span>&nbsp;{/if}· self-hosted</a
     >
+      MusicHoarder&nbsp;{#if text}<span class="text-primary">{text}</span>&nbsp;{/if}· self-hosted
+    </a>
   {:else}
     <p
       class={cn(

@@ -182,14 +182,6 @@ describe('a Next somebody pressed', () => {
     expect(recorded).toEqual([{ songId: 1, positionSeconds: 12.5, source: 'system' }]);
   });
 
-  it('comes from the assistant when an agent pressed it', async () => {
-    const { playerStore } = await playing();
-
-    playerStore.playNext('assistant');
-
-    expect(recorded).toEqual([{ songId: 1, positionSeconds: 12.5, source: 'assistant' }]);
-  });
-
   it('is counted at the end of the queue once the station supplies a song, and not before', async () => {
     vi.useFakeTimers();
     const api = await import('#lib/api-client.ts');

@@ -1,20 +1,26 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
-  import { ListVideo, Loader2, Plus, Search } from '@lucide/svelte';
+  import { FileUp, ListVideo, Loader2, Plus, Search } from '@lucide/svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { SearchField } from '#lib/components/ui/search-field/index.ts';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
+  import OfflineSongsCard from './OfflineSongsCard.svelte';
+  import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
   import PlaylistCover from '#lib/components/v2/PlaylistCover.svelte';
   import PlaylistNameSheet from '#lib/components/v2/PlaylistNameSheet.svelte';
   import type { LibraryPlaylist } from '#lib/api-client.ts';
-  import { playlistSubtitle } from '#lib/playlists.ts';
-  import { filterBySearch, indexForSearch, searchTerms } from '#lib/search/match.ts';
+  import { isSynced, playlistSubtitle } from '#lib/playlists.ts';
+  import { importListDialog } from '#lib/stores/import-list-dialog.svelte.ts';
+  import { filterRowsBySearch, type SearchEntry } from '#lib/search/match.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
+  import { useSearchStatusAnnouncer } from '#lib/hooks/search-status-announcer.svelte.ts';
+  import { offlineStore } from '#lib/stores/offline.svelte.ts';
   import { playlistsStore } from '#lib/stores/playlists.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
+  import { offersMusicSources } from '#lib/native/ios-limits.ts';
 
   // Listen → Playlists: the ones made here first, then the ones that follow a playlist collected
   // from Spotify, Deezer or YouTube (under Add). Cards like the Albums grid; a card opens the
@@ -24,6 +30,11 @@
     songsStore.revalidate();
   });
 
+  const offlineCount = $derived(
+    downloadsStore.available
+      ? downloadsStore.readySongIds.filter((id) => songsStore.songsById.has(id)).length
+      : 0
+  );
   const isInitialLoading = $derived(playlistsStore.isLoading && !playlistsStore.hasLoaded);
   $effect(() => {
     if (isInitialLoading) {
@@ -34,14 +45,32 @@
     }
   });
 
+  const online = $derived(offlineStore.canMutate);
   let query = $state('');
   let newOpen = $state(false);
+  const importName = $derived(offersMusicSources() ? 'Import list' : 'Import M3U');
 
-  const playlistIndex = $derived(indexForSearch(playlistsStore.playlists, (p) => [p.name]));
-  const matching = $derived(filterBySearch(playlistIndex, searchTerms(query)));
-  const own = $derived(matching.filter((p) => !p.source));
-  const synced = $derived(matching.filter((p) => p.source));
-  const total = $derived(playlistsStore.playlists.length);
+  const playlistSearchCache = new WeakMap<LibraryPlaylist, SearchEntry<LibraryPlaylist>>();
+  const matching = $derived(
+    filterRowsBySearch(playlistsStore.playlists, query, (p) => [p.name], playlistSearchCache)
+  );
+  const own = $derived(matching.filter((p) => !isSynced(p)));
+  const synced = $derived(matching.filter(isSynced));
+  const showOffline = $derived(
+    offlineCount > 0 && 'offline songs'.includes(query.trim().toLowerCase())
+  );
+  const total = $derived(playlistsStore.playlists.length + Number(offlineCount > 0));
+
+  useSearchStatusAnnouncer({
+    channel: 'playlists-search',
+    query: () => query,
+    shown: () => matching.length,
+    total: () => total,
+    singular: 'playlist',
+    plural: 'playlists',
+    loading: () => isInitialLoading,
+    error: () => Boolean(playlistsStore.error && !playlistsStore.hasLoaded)
+  });
   const meta = $derived(
     !playlistsStore.hasLoaded
       ? playlistsStore.error
@@ -60,10 +89,11 @@
   <SearchField bind:value={query} label="Search playlists" />
 {/snippet}
 
-{#snippet grid(list: LibraryPlaylist[])}
+{#snippet grid(list: LibraryPlaylist[], offline = false)}
   <div
     class="grid grid-cols-2 gap-x-4 gap-y-5 md:grid-cols-4 md:gap-x-5 md:gap-y-6 lg:grid-cols-5 xl:grid-cols-6"
   >
+    {#if offline}<OfflineSongsCard count={offlineCount} />{/if}
     {#each list as playlist (playlist.id)}
       <a
         href="/playlists/{playlist.id}"
@@ -97,14 +127,27 @@
     {meta}
     metaFrom="lg"
     search={playlistsStore.error && !playlistsStore.hasLoaded ? undefined : searchField}
-    matches={{ shown: matching.length, total }}
+    matches={{ shown: matching.length + Number(showOffline), total }}
   >
     {#snippet actions()}
       <Button
+        variant="outline"
+        size="sm"
+        disabled={!online}
+        aria-label={online ? importName : `${importName} — Requires connection`}
+        title={online ? importName : 'Requires connection'}
+        onclick={() => importListDialog.open()}
+        class="gap-1.5"
+      >
+        <FileUp class="size-4" aria-hidden="true" />
+        <span class="hidden sm:inline">{importName}</span>
+      </Button>
+      <Button
         variant="ghost"
         size="icon"
-        aria-label="New playlist"
-        title="New playlist"
+        disabled={!online}
+        aria-label={online ? 'New playlist' : 'New playlist — Requires connection'}
+        title={online ? 'New playlist' : 'Requires connection'}
         onclick={() => (newOpen = true)}
       >
         <Plus />
@@ -133,22 +176,43 @@
       <EmptyState
         icon={ListVideo}
         title="No playlists yet"
-        hint="Make one here, or pick Add to playlist… from any track’s ⋯ menu. Spotify, Deezer and YouTube playlists you collect under Add show up here too."
-        action={{ label: 'New Playlist', onclick: () => (newOpen = true) }}
+        hint={online
+          ? offersMusicSources()
+            ? 'Make one here, import a list, or pick Add to playlist… from any track’s ⋯ menu. Spotify, Deezer and YouTube playlists you collect under Add show up here too.'
+            : 'Make one here, import an .m3u or .m3u8 file, or pick Add to playlist… from any track’s ⋯ menu.'
+          : 'Creating or importing playlists requires a connection.'}
+        action={{
+          label: 'New Playlist',
+          disabled: !online,
+          title: online ? undefined : 'Requires connection',
+          ariaLabel: online ? undefined : 'New Playlist — Requires connection',
+          onclick: () => (newOpen = true)
+        }}
+        secondaryActions={[
+          {
+            label: importName,
+            icon: FileUp,
+            disabled: !online,
+            title: online ? undefined : 'Requires connection',
+            ariaLabel: online ? undefined : `${importName} — Requires connection`,
+            onclick: () => importListDialog.open()
+          }
+        ]}
       />
-    {:else if matching.length === 0}
+    {:else if matching.length === 0 && !showOffline}
       <EmptyState
+        role={null}
         icon={Search}
         title={`No results for “${query.trim()}”`}
         action={{ label: 'Clear search', onclick: () => (query = '') }}
       />
     {:else}
-      {#if own.length > 0}
+      {#if own.length > 0 || showOffline}
         <section aria-labelledby={synced.length > 0 ? 'playlists-own' : undefined}>
           {#if synced.length > 0}
             <h2 id="playlists-own" class="text-title-2 mb-2 px-1 md:text-lg">Made here</h2>
           {/if}
-          {@render grid(own)}
+          {@render grid(own, showOffline)}
         </section>
       {/if}
       {#if synced.length > 0}

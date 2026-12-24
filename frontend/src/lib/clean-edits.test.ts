@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { CleanEditItem, CleanEditProgress, CleanEditVerdict } from '#lib/api-client.ts';
-import { clock, evidenceLine, notCheckedCount, progressLine, verdictLabel } from './clean-edits.ts';
+import type { CleanEditItem, CleanEditVerdict } from '#lib/api-client.ts';
+import { clock, evidenceLine, notCheckedCount, replacementLine } from './clean-edits.ts';
 
 const item = (over: Partial<CleanEditItem>): CleanEditItem => ({
   songId: 1,
@@ -16,17 +16,6 @@ const item = (over: Partial<CleanEditItem>): CleanEditItem => ({
   ],
   mutedAtSeconds: [],
   checkedAtUtc: '2026-11-27T10:00:00Z',
-  ...over
-});
-
-const progress = (over: Partial<CleanEditProgress>): CleanEditProgress => ({
-  running: false,
-  stopping: false,
-  total: 0,
-  processed: 0,
-  checked: 0,
-  skipped: 0,
-  failed: 0,
   ...over
 });
 
@@ -62,28 +51,18 @@ describe('clean edits', () => {
     expect(clock(3725)).toBe('62:05');
   });
 
-  it('shows a run while it goes, and why it ended early', () => {
+  it('says what is being done about a found song, with the reason a search came up empty', () => {
+    const line = (explicitVersion: CleanEditItem['explicitVersion']) =>
+      replacementLine(item({ explicitVersion }));
+
+    expect(line(undefined)).toBeNull();
+    expect(line({ state: 'searching' })).toBe('Looking for the explicit version');
+    expect(line({ state: 'ownFile' })).toBe('Your own file, not replaced automatically');
     expect(
-      progressLine(progress({ running: true, total: 1200, processed: 34, current: 'A - B' }))
-    ).toBe('Checking 34 of 1,200 · A - B');
-    expect(progressLine(progress({ running: true, stopping: true, total: 10, processed: 3 }))).toBe(
-      'Stopping · 3 of 10'
-    );
-    expect(progressLine(progress({ stoppedReason: 'Stopped.' }))).toBe('Stopped.');
-    expect(progressLine(progress({}))).toBeNull();
-  });
-
-  it('names every verdict the server can send', () => {
-    const wire: CleanEditVerdict[] = [
-      'explicit',
-      'cleanMaster',
-      'mutedWords',
-      'inconclusive',
-      'noCleanEdition',
-      'noReference',
-      'failed'
-    ];
-
-    for (const verdict of wire) expect(verdictLabel(verdict)).not.toBe(verdict);
+      line({
+        state: 'notFound',
+        detail: 'the downloaded file is also the clean edit'
+      })
+    ).toBe('No explicit version yet: the downloaded file is also the clean edit');
   });
 });

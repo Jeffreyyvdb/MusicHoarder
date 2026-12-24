@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import {
@@ -19,15 +20,18 @@
     Plus,
     Server,
     SlidersHorizontal,
-    Workflow
+    Workflow,
+    type LucideIcon,
+    FileUp
   } from '@lucide/svelte';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+  import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import * as Sidebar from '#lib/components/ui/sidebar/index.ts';
   import BrandMark from '#lib/components/BrandMark.svelte';
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import PlaylistCover from '#lib/components/v2/PlaylistCover.svelte';
   import PlaylistNameSheet from '#lib/components/v2/PlaylistNameSheet.svelte';
-  import { fetchArtistImages, getArtistImageUrl, type ArtistPortrait } from '#lib/api-client.ts';
+  import { useArtistPortraits } from '#lib/library/artist-portraits.svelte.ts';
   import { isLibraryRoot, navGroupsFor, resolveNav } from '#lib/nav.ts';
   import { APP_HOME } from '#lib/app-home.ts';
   import { canRequestMusic, isAdmin, isDemo } from '#lib/auth/capabilities.ts';
@@ -38,6 +42,7 @@
     type LibraryFilter
   } from '#lib/library-feed.ts';
   import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
+  import { importListDialog } from '#lib/stores/import-list-dialog.svelte.ts';
   import { appVersionStore } from '#lib/stores/app-version.svelte.ts';
   import { chatStore } from '#lib/stores/chat.svelte.ts';
   import { inboxCounts } from '#lib/stores/nav-badges.svelte.ts';
@@ -46,11 +51,12 @@
   import { libraryFeedStore } from '#lib/stores/library-feed.svelte.ts';
   import { storageUsage } from '#lib/stores/storage-usage.svelte.ts';
   import { storageSummary } from '#lib/storage-usage-meta.ts';
+  import { disclosureProps } from '#lib/disclosure.ts';
   import { cn } from '#lib/utils.ts';
 
   // Desktop sidebar: consumer-first top navigation, scrollable "Your Library" with mini filters
   // and interleaved recents, and a quiet collapsed-by-default "Server & Pipeline" footer for
-  // admins and the demo account.
+  // admins.
 
   const sidebar = Sidebar.useSidebar();
 
@@ -65,8 +71,8 @@
 
   const canDiscover = $derived(navGroups.some((g) => g.id === 'add'));
   const canChats = $derived(navGroups.some((g) => g.id === 'chats'));
-  const showServerFooter = $derived(admin || demo);
-  const showRequestsLink = $derived(!showServerFooter && canAddFromLink);
+  // canDiscover rather than canAddFromLink: the demo sees a requester's Add pages and can add nothing.
+  const showRequestsLink = $derived(!admin && canDiscover);
 
   const settingsItem = $derived(
     navGroups.flatMap((g) => g.items).find((item) => item.id === 'settings') ?? null
@@ -110,35 +116,11 @@
   const visibleRows = $derived(sidebarItems.slice(0, SIDEBAR_ROW_CAP));
 
   // Bulk-fetch portraits for the artist rows the sidebar shows, not every artist in the library.
-  let artistPortraits = $state<ReadonlyMap<string, ArtistPortrait>>(new Map());
-  const artistLabelsKey = $derived(
+  const artistPortraits = useArtistPortraits(() =>
     sidebar.isMobile
-      ? ''
-      : visibleRows
-          .flatMap((item) => (item.kind === 'artist' ? [item.artist.label] : []))
-          .join('\u0001')
+      ? []
+      : visibleRows.flatMap((item) => (item.kind === 'artist' ? [item.artist.label] : []))
   );
-  $effect(() => {
-    const key = artistLabelsKey;
-    if (key === '') {
-      artistPortraits = new Map();
-      return;
-    }
-    let cancelled = false;
-    // eslint-disable-next-line local/no-silent-fetch-catch -- sidebar artist portraits fall back to album art
-    void fetchArtistImages(key.split('\u0001'))
-      .then((map) => {
-        if (!cancelled) artistPortraits = map;
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  });
-
-  function artistPortraitFor(label: string): string {
-    return artistPortraits.get(label)?.url ?? getArtistImageUrl(label);
-  }
 
   async function createPlaylist(name: string) {
     const playlist = await playlistsStore.create(name);
@@ -166,12 +148,12 @@
   }
 
   // ── Server & Pipeline footer (collapsed by default) ────────────────────────
-  let serverOpen = $state(false);
+  let { serverOpen = $bindable(false) }: { serverOpen?: boolean } = $props();
 
   const storage = $derived(storageSummary(storageUsage.snapshot, storageUsage.computing));
   const indexing = $derived(admin && pipelineOverlay.isAnyRunning);
   const inbox = $derived(inboxCounts());
-  const inboxPending = $derived(showServerFooter ? (inbox.total ?? 0) : 0);
+  const inboxPending = $derived(inbox.total ?? 0);
 
   const isServerRouteActive = $derived(
     match !== null &&
@@ -208,15 +190,92 @@
     void sidebarTotalCount;
     requestAnimationFrame(measureEdge);
   });
+  type NavLinkDensity = 'primary' | 'sub' | 'footer';
+
+  type NavLinkParams = {
+    href: string;
+    active: boolean;
+    Icon: LucideIcon;
+    label: string;
+    density: NavLinkDensity;
+    iconActive?: boolean;
+    trailing?: Snippet;
+  };
+
+  const NAV_LINK_DENSITY: Record<NavLinkDensity, { link: string; icon: string }> = {
+    primary: { link: 'min-h-9 gap-3 py-1.5', icon: 'size-4' },
+    sub: { link: 'min-h-8 gap-2.5 py-1', icon: 'size-3.5' },
+    footer: { link: 'min-h-9 gap-3 py-1.5', icon: 'size-4' }
+  };
 </script>
+
+{#snippet navLink({
+  href,
+  active,
+  Icon,
+  label,
+  density,
+  iconActive = active,
+  trailing
+}: NavLinkParams)}
+  {@const densityStyle = NAV_LINK_DENSITY[density]}
+  <a
+    {href}
+    data-mh-nav-item=""
+    data-active={active || undefined}
+    aria-current={active ? 'page' : undefined}
+    class={cn(
+      'flex w-full items-center rounded-md px-2 transition-colors',
+      densityStyle.link,
+      'text-sidebar-foreground hover:bg-sidebar-accent',
+      'data-[active=true]:bg-sidebar-accent data-[active=true]:text-primary data-[active=true]:font-medium',
+      'focus-visible:ring-sidebar-ring focus-visible:ring-2 focus-visible:outline-hidden'
+    )}
+  >
+    <Icon
+      class={cn(
+        densityStyle.icon,
+        'shrink-0',
+        iconActive ? 'text-primary' : 'text-muted-foreground'
+      )}
+      aria-hidden="true"
+    />
+    <span class="text-nav flex-1 truncate">{label}</span>
+    {@render trailing?.()}
+  </a>
+{/snippet}
+
+{#snippet chatsUnreadBadge()}
+  {#if unreadChats != null}
+    <span
+      class="bg-primary text-primary-foreground text-nav-badge rounded-full px-1.5 py-px font-semibold tabular-nums"
+    >
+      {unreadChats > 99 ? '99+' : unreadChats}
+    </span>
+  {/if}
+{/snippet}
+
+{#snippet inboxPendingCount()}
+  {#if inboxPending > 0}
+    <span class="text-warning-text text-nav-count font-medium tabular-nums">
+      {inboxPending.toLocaleString()}
+    </span>
+  {/if}
+{/snippet}
+
+{#snippet pipelinePulse()}
+  {#if indexing}
+    <span class="bg-primary mh-v2-pulse size-1.5 shrink-0 rounded-full" aria-hidden="true"></span>
+  {/if}
+{/snippet}
 
 {#if !sidebar.isMobile}
   <Sidebar.Root collapsible="offcanvas" variant="floating">
     <!-- Brand mark -> APP_HOME (/overview) for everyone -->
-    <Sidebar.Header class="gap-1 px-2 pt-2 pb-1">
+    <Sidebar.Header class="gap-2 px-3 pt-3 pb-2">
       <Sidebar.Menu>
         <Sidebar.MenuItem>
-          <Sidebar.MenuButton size="lg" tooltipContent="MusicHoarder">
+          <Sidebar.MenuButton size="lg">
             {#snippet child({ props })}
               <a {...props} href={APP_HOME}>
                 <BrandMark class="size-[30px]" aria-hidden="true" data-mh-decor="brand" />
@@ -233,110 +292,65 @@
       </Sidebar.Menu>
 
       <!-- Top navigation: Home, Discover, Chats, Listening -->
-      <nav aria-label="Primary" class="flex flex-col gap-0.5 pt-1">
-        <a
-          href={APP_HOME}
-          data-mh-nav-item=""
-          data-active={homeActive || undefined}
-          aria-current={homeActive ? 'page' : undefined}
-          class={cn(
-            'flex min-h-8 w-full items-center gap-2.5 rounded-md px-2 py-1 transition-colors',
-            'text-sidebar-foreground hover:bg-sidebar-accent',
-            'data-[active=true]:bg-sidebar-accent data-[active=true]:text-primary data-[active=true]:font-medium',
-            'focus-visible:ring-sidebar-ring focus-visible:ring-2 focus-visible:outline-hidden'
-          )}
-        >
-          <House
-            class={cn('size-4 shrink-0', homeActive ? 'text-primary' : 'text-muted-foreground')}
-            aria-hidden="true"
-          />
-          <span class="text-nav flex-1 truncate">Home</span>
-        </a>
+      <nav aria-label="Primary" class="flex flex-col gap-0.5">
+        {@render navLink({
+          href: APP_HOME,
+          active: homeActive,
+          Icon: House,
+          label: 'Home',
+          density: 'primary'
+        })}
 
         {#if canDiscover}
-          <a
-            href="/discover"
-            data-mh-nav-item=""
-            data-active={discoverActive || undefined}
-            aria-current={discoverActive ? 'page' : undefined}
-            class={cn(
-              'flex min-h-8 w-full items-center gap-2.5 rounded-md px-2 py-1 transition-colors',
-              'text-sidebar-foreground hover:bg-sidebar-accent',
-              'data-[active=true]:bg-sidebar-accent data-[active=true]:text-primary data-[active=true]:font-medium',
-              'focus-visible:ring-sidebar-ring focus-visible:ring-2 focus-visible:outline-hidden'
-            )}
-          >
-            <Compass
-              class={cn(
-                'size-4 shrink-0',
-                discoverActive ? 'text-primary' : 'text-muted-foreground'
-              )}
-              aria-hidden="true"
-            />
-            <span class="text-nav flex-1 truncate">Discover</span>
-          </a>
+          {@render navLink({
+            href: '/discover',
+            active: discoverActive,
+            Icon: Compass,
+            label: 'Discover',
+            density: 'primary'
+          })}
         {/if}
 
         {#if canChats}
-          <a
-            href="/chats"
-            data-mh-nav-item=""
-            data-active={chatsActive || undefined}
-            aria-current={chatsActive ? 'page' : undefined}
-            class={cn(
-              'flex min-h-8 w-full items-center gap-2.5 rounded-md px-2 py-1 transition-colors',
-              'text-sidebar-foreground hover:bg-sidebar-accent',
-              'data-[active=true]:bg-sidebar-accent data-[active=true]:text-primary data-[active=true]:font-medium',
-              'focus-visible:ring-sidebar-ring focus-visible:ring-2 focus-visible:outline-hidden'
-            )}
-          >
-            <MessageCircle
-              class={cn('size-4 shrink-0', chatsActive ? 'text-primary' : 'text-muted-foreground')}
-              aria-hidden="true"
-            />
-            <span class="text-nav flex-1 truncate">Chats</span>
-            {#if unreadChats != null}
-              <span
-                class="bg-primary text-primary-foreground text-nav-badge rounded-full px-1.5 py-px font-semibold tabular-nums"
-              >
-                {unreadChats > 99 ? '99+' : unreadChats}
-              </span>
-            {/if}
-          </a>
+          {@render navLink({
+            href: '/chats',
+            active: chatsActive,
+            Icon: MessageCircle,
+            label: 'Chats',
+            density: 'primary',
+            trailing: chatsUnreadBadge
+          })}
         {/if}
 
-        <a
-          href="/listening"
-          data-mh-nav-item=""
-          data-active={listeningActive || undefined}
-          aria-current={listeningActive ? 'page' : undefined}
-          class={cn(
-            'flex min-h-8 w-full items-center gap-2.5 rounded-md px-2 py-1 transition-colors',
-            'text-sidebar-foreground hover:bg-sidebar-accent',
-            'data-[active=true]:bg-sidebar-accent data-[active=true]:text-primary data-[active=true]:font-medium',
-            'focus-visible:ring-sidebar-ring focus-visible:ring-2 focus-visible:outline-hidden'
-          )}
-        >
-          <AudioLines
-            class={cn(
-              'size-4 shrink-0',
-              listeningActive ? 'text-primary' : 'text-muted-foreground'
-            )}
-            aria-hidden="true"
-          />
-          <span class="text-nav flex-1 truncate">Listening</span>
-        </a>
+        {@render navLink({
+          href: '/listening',
+          active: listeningActive,
+          Icon: AudioLines,
+          label: 'Listening',
+          density: 'primary'
+        })}
+
+        {#if !admin && (inboxPending > 0 || inboxActive)}
+          {@render navLink({
+            href: '/inbox?tab=review',
+            active: inboxActive,
+            Icon: Inbox,
+            label: 'Songs to review',
+            density: 'primary',
+            trailing: inboxPendingCount
+          })}
+        {/if}
       </nav>
 
       <!-- Your Library header + mini filter pills -->
-      <div class="border-sidebar-border mt-1.5 flex flex-col gap-1.5 border-t pt-2">
+      <div class="border-sidebar-border mt-2 flex flex-col gap-2.5 border-t pt-3">
         <div class="flex items-center justify-between gap-1 px-1">
           <a
             href="/library"
             data-active={isLibraryRootActive || undefined}
             aria-current={isLibraryRootActive ? 'page' : undefined}
             class={cn(
-              'text-muted-foreground hover:text-foreground focus-visible:ring-sidebar-ring flex min-h-6 min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1 text-xs font-semibold transition-colors focus-visible:ring-2 focus-visible:outline-hidden',
+              'text-muted-foreground hover:text-foreground focus-visible:ring-sidebar-ring flex min-h-7 min-w-0 flex-1 items-center gap-3 rounded-md px-1 py-1 text-xs font-semibold transition-colors focus-visible:ring-2 focus-visible:outline-hidden',
               isLibraryRootActive && 'text-primary'
             )}
           >
@@ -353,7 +367,7 @@
                     type="button"
                     aria-label="Create playlist or add music"
                     title="Create playlist or add music"
-                    class="text-muted-foreground hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-sidebar-ring grid size-6 shrink-0 place-items-center rounded-full transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
+                    class="text-muted-foreground hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-sidebar-ring grid size-7 shrink-0 place-items-center rounded-full transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
                   >
                     <Plus class="size-4" aria-hidden="true" />
                   </button>
@@ -366,6 +380,9 @@
                 <DropdownMenu.Item onSelect={() => addLinkDialog.open()}>
                   <Link /> Add from link
                 </DropdownMenu.Item>
+                <DropdownMenu.Item onSelect={() => importListDialog.open()}>
+                  <FileUp /> Import a list…
+                </DropdownMenu.Item>
               </DropdownMenu.Content>
             </DropdownMenu.Root>
           {:else if !demo}
@@ -374,14 +391,14 @@
               aria-label="New playlist"
               title="New playlist"
               onclick={() => (newPlaylistOpen = true)}
-              class="text-muted-foreground hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-sidebar-ring grid size-6 shrink-0 place-items-center rounded-full transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
+              class="text-muted-foreground hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-sidebar-ring grid size-7 shrink-0 place-items-center rounded-full transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
             >
               <Plus class="size-4" aria-hidden="true" />
             </button>
           {/if}
         </div>
 
-        <div class="flex items-center gap-1 px-1">
+        <div class="flex items-center gap-1.5 px-2">
           {#each SIDEBAR_FILTERS as pill (pill.id)}
             {@const active = libraryFilter === pill.id}
             <button
@@ -389,7 +406,7 @@
               aria-pressed={active}
               onclick={() => (libraryFilter = toggleLibraryFilter(libraryFilter, pill.id))}
               class={cn(
-                'focus-visible:ring-sidebar-ring text-nav-xs inline-flex min-h-6 min-w-6 items-center justify-center rounded-full px-2.5 py-0.5 font-medium transition-colors focus-visible:ring-2 focus-visible:outline-hidden',
+                'focus-visible:ring-sidebar-ring text-nav-xs inline-flex min-h-7 min-w-7 items-center justify-center rounded-full px-3 py-1 font-medium transition-colors focus-visible:ring-2 focus-visible:outline-hidden',
                 active
                   ? 'bg-primary text-primary-foreground font-semibold'
                   : 'bg-secondary text-foreground hover:bg-secondary-hover'
@@ -403,10 +420,15 @@
     </Sidebar.Header>
 
     <!-- Main scrollable body: Your Library (pinned Liked Songs & Local Files + interleaved recents) -->
-    <Sidebar.Content
-      bind:ref={contentEl}
-      data-more-below={moreBelow || undefined}
-      class="px-2 py-1 data-[more-below]:[mask-image:linear-gradient(to_bottom,#000_calc(100%-28px),transparent)]"
+    <!-- The scrollbar floats in the 12px gutter beside the rows, so it takes no width from them. -->
+    <ScrollArea
+      bind:viewportRef={contentEl}
+      class="min-h-0 flex-1"
+      viewportClass={cn(
+        'px-3 py-1',
+        moreBelow && '[mask-image:linear-gradient(to_bottom,#000_calc(100%-28px),transparent)]'
+      )}
+      scrollbarYClasses="w-2! [&>[data-slot=scroll-area-thumb]]:bg-muted-foreground/40"
     >
       <nav aria-label="Your Library" class="flex flex-col gap-0.5">
         {#each sidebarPinned as item (item.id)}
@@ -416,21 +438,21 @@
             data-active={active || undefined}
             aria-current={active ? 'page' : undefined}
             class={cn(
-              'hover:bg-sidebar-accent focus-visible:ring-sidebar-ring flex items-center gap-2.5 rounded-md px-1.5 py-1.5 transition-colors focus-visible:ring-2 focus-visible:outline-hidden',
+              'hover:bg-sidebar-accent focus-visible:ring-sidebar-ring flex items-center gap-3 rounded-md p-2 transition-colors focus-visible:ring-2 focus-visible:outline-hidden',
               active && 'bg-sidebar-accent'
             )}
           >
             {#if item.kind === 'pinned-liked'}
               <span
                 aria-hidden="true"
-                class="grid size-9 shrink-0 place-items-center rounded-[5px] bg-linear-to-br from-emerald-400 via-[#2fbd55] to-emerald-900 text-white"
+                class="grid size-10 shrink-0 place-items-center rounded-[5px] bg-linear-to-br from-emerald-400 via-[#2fbd55] to-emerald-900 text-white"
               >
                 <Heart class="size-4" fill="currentColor" />
               </span>
             {:else}
               <span
                 aria-hidden="true"
-                class="border-border relative grid size-9 shrink-0 place-items-center rounded-[5px] border bg-linear-to-br from-zinc-700 via-zinc-800 to-zinc-950 text-[#2fbd55]"
+                class="border-border relative grid size-10 shrink-0 place-items-center rounded-[5px] border bg-linear-to-br from-zinc-700 via-zinc-800 to-zinc-950 text-[#2fbd55]"
               >
                 <FolderOpen class="size-4" />
                 {#if item.needsReviewCount > 0}
@@ -464,16 +486,16 @@
             data-active={active || undefined}
             aria-current={active ? 'page' : undefined}
             class={cn(
-              'hover:bg-sidebar-accent focus-visible:ring-sidebar-ring flex items-center gap-2.5 rounded-md px-1.5 py-1.5 transition-colors focus-visible:ring-2 focus-visible:outline-hidden',
+              'hover:bg-sidebar-accent focus-visible:ring-sidebar-ring flex items-center gap-3 rounded-md p-2 transition-colors focus-visible:ring-2 focus-visible:outline-hidden',
               active && 'bg-sidebar-accent'
             )}
           >
             {#if item.kind === 'playlist'}
-              <PlaylistCover playlist={item.playlist} size={36} corner={5} dprCap={2} />
+              <PlaylistCover playlist={item.playlist} size={40} corner={5} dprCap={2} />
             {:else if item.kind === 'spotify-liked'}
               <span
                 aria-hidden="true"
-                class="grid size-9 shrink-0 place-items-center rounded-[5px] bg-linear-to-br from-teal-500 via-emerald-600 to-emerald-950 text-white"
+                class="grid size-10 shrink-0 place-items-center rounded-[5px] bg-linear-to-br from-teal-500 via-emerald-600 to-emerald-950 text-white"
               >
                 <Music2 class="size-4" />
               </span>
@@ -482,19 +504,26 @@
                 artist={item.album.artist}
                 title={item.album.title}
                 coverUrl={item.album.coverUrl}
-                size={36}
+                size={40}
                 corner={5}
                 dprCap={2}
                 class="shrink-0"
               />
+            {:else if item.kind === 'downloaded-songs'}
+              <span
+                aria-hidden="true"
+                class="bg-primary/15 text-primary grid size-10 shrink-0 place-items-center rounded-[5px]"
+              >
+                <Download class="size-4" />
+              </span>
             {:else}
               <Cover
                 artist={item.artist.coverArtist}
                 title={item.artist.coverTitle}
-                coverUrl={artistPortraitFor(item.artist.label)}
+                coverUrl={artistPortraits.urlFor(item.artist.label)}
                 fallbackUrl={item.artist.coverUrl}
-                size={36}
-                corner={18}
+                size={40}
+                corner={20}
                 dprCap={2}
                 class="shrink-0 rounded-full!"
               />
@@ -508,21 +537,20 @@
           </a>
         {/each}
       </nav>
-    </Sidebar.Content>
+    </ScrollArea>
 
-    <!-- Footer: Collapsed Server & Pipeline control (Admin/Demo) + Storage + Settings -->
-    {#if showServerFooter || showRequestsLink || settingsItem}
-      <Sidebar.Footer class="border-sidebar-border gap-1.5 border-t px-2 pt-2 pb-2.5">
-        {#if showServerFooter}
+    <!-- Footer: Collapsed Server & Pipeline control (Admin) + Storage + Settings -->
+    {#if admin || showRequestsLink || settingsItem}
+      <Sidebar.Footer class="border-sidebar-border gap-1 border-t p-3">
+        {#if admin}
           <div class="flex flex-col gap-0.5">
             <button
               type="button"
               data-mh-server-footer-toggle=""
-              aria-expanded={serverOpen}
-              aria-controls="sidebar-server-menu"
+              {...disclosureProps(serverOpen, 'sidebar-server-menu')}
               onclick={() => (serverOpen = !serverOpen)}
               class={cn(
-                'flex min-h-7 w-full items-center gap-2 rounded-md px-2 py-1 text-left transition-colors',
+                'flex min-h-9 w-full items-center gap-3 rounded-md px-2 py-1.5 text-left transition-colors',
                 'text-sidebar-foreground hover:bg-sidebar-accent',
                 isServerRouteActive && !serverOpen && 'bg-sidebar-accent text-primary font-medium',
                 'focus-visible:ring-sidebar-ring focus-visible:ring-2 focus-visible:outline-hidden'
@@ -561,140 +589,67 @@
 
             {#if serverOpen}
               <div id="sidebar-server-menu" class="flex flex-col gap-0.5 pt-0.5 pl-2">
-                <a
-                  href="/inbox"
-                  data-mh-nav-item=""
-                  data-active={inboxActive || undefined}
-                  aria-current={inboxActive ? 'page' : undefined}
-                  class={cn(
-                    'flex min-h-[26px] w-full items-center gap-2 rounded-md px-2 py-0.5 transition-colors',
-                    'text-sidebar-foreground hover:bg-sidebar-accent',
-                    'data-[active=true]:bg-sidebar-accent data-[active=true]:text-primary data-[active=true]:font-medium',
-                    'focus-visible:ring-sidebar-ring focus-visible:ring-2 focus-visible:outline-hidden'
-                  )}
-                >
-                  <Inbox
-                    class={cn(
-                      'size-3.5 shrink-0',
-                      inboxActive ? 'text-primary' : 'text-muted-foreground'
-                    )}
-                    aria-hidden="true"
-                  />
-                  <span class="text-nav flex-1 truncate">Review Inbox</span>
-                  {#if inboxPending > 0}
-                    <span class="text-warning-text text-nav-count font-medium tabular-nums">
-                      {inboxPending.toLocaleString()}
-                    </span>
-                  {/if}
-                </a>
+                {@render navLink({
+                  href: '/inbox',
+                  active: inboxActive,
+                  Icon: Inbox,
+                  label: 'Review Inbox',
+                  density: 'sub',
+                  trailing: inboxPendingCount
+                })}
 
-                <a
-                  href="/pipeline"
-                  data-mh-nav-item=""
-                  data-active={pipelineActive || undefined}
-                  aria-current={pipelineActive ? 'page' : undefined}
-                  class={cn(
-                    'flex min-h-[26px] w-full items-center gap-2 rounded-md px-2 py-0.5 transition-colors',
-                    'text-sidebar-foreground hover:bg-sidebar-accent',
-                    'data-[active=true]:bg-sidebar-accent data-[active=true]:text-primary data-[active=true]:font-medium',
-                    'focus-visible:ring-sidebar-ring focus-visible:ring-2 focus-visible:outline-hidden'
-                  )}
-                >
-                  <Workflow
-                    class={cn(
-                      'size-3.5 shrink-0',
-                      pipelineActive || indexing ? 'text-primary' : 'text-muted-foreground'
-                    )}
-                    aria-hidden="true"
-                  />
-                  <span class="text-nav flex-1 truncate">Pipeline</span>
-                  {#if indexing}
-                    <span
-                      class="bg-primary mh-v2-pulse size-1.5 shrink-0 rounded-full"
-                      aria-hidden="true"
-                    ></span>
-                  {/if}
-                </a>
+                {@render navLink({
+                  href: '/pipeline',
+                  active: pipelineActive,
+                  Icon: Workflow,
+                  label: 'Pipeline',
+                  density: 'sub',
+                  iconActive: pipelineActive || indexing,
+                  trailing: pipelinePulse
+                })}
 
-                <a
-                  href="/add"
-                  data-mh-nav-item=""
-                  data-active={addActive || undefined}
-                  aria-current={addActive ? 'page' : undefined}
-                  class={cn(
-                    'flex min-h-[26px] w-full items-center gap-2 rounded-md px-2 py-0.5 transition-colors',
-                    'text-sidebar-foreground hover:bg-sidebar-accent',
-                    'data-[active=true]:bg-sidebar-accent data-[active=true]:text-primary data-[active=true]:font-medium',
-                    'focus-visible:ring-sidebar-ring focus-visible:ring-2 focus-visible:outline-hidden'
-                  )}
-                >
-                  <Download
-                    class={cn(
-                      'size-3.5 shrink-0',
-                      addActive ? 'text-primary' : 'text-muted-foreground'
-                    )}
-                    aria-hidden="true"
-                  />
-                  <span class="text-nav flex-1 truncate">Add &amp; Sources</span>
-                </a>
+                {#if canDiscover}
+                  {@render navLink({
+                    href: '/add',
+                    active: addActive,
+                    Icon: Download,
+                    label: 'Add & Sources',
+                    density: 'sub'
+                  })}
+                {/if}
 
-                <a
-                  href="/manage"
-                  data-mh-nav-item=""
-                  data-active={manageActive || undefined}
-                  aria-current={manageActive ? 'page' : undefined}
-                  class={cn(
-                    'flex min-h-[26px] w-full items-center gap-2 rounded-md px-2 py-0.5 transition-colors',
-                    'text-sidebar-foreground hover:bg-sidebar-accent',
-                    'data-[active=true]:bg-sidebar-accent data-[active=true]:text-primary data-[active=true]:font-medium',
-                    'focus-visible:ring-sidebar-ring focus-visible:ring-2 focus-visible:outline-hidden'
-                  )}
-                >
-                  <SlidersHorizontal
-                    class={cn(
-                      'size-3.5 shrink-0',
-                      manageActive ? 'text-primary' : 'text-muted-foreground'
-                    )}
-                    aria-hidden="true"
-                  />
-                  <span class="text-nav flex-1 truncate">Manage</span>
-                </a>
+                {@render navLink({
+                  href: '/manage',
+                  active: manageActive,
+                  Icon: SlidersHorizontal,
+                  label: 'Manage',
+                  density: 'sub'
+                })}
               </div>
             {/if}
           </div>
         {/if}
 
         {#if showRequestsLink}
-          <a
-            href="/add"
-            data-mh-nav-item=""
-            data-active={addActive || undefined}
-            aria-current={addActive ? 'page' : undefined}
-            class={cn(
-              'flex min-h-7 w-full items-center gap-2 rounded-md px-2 py-1 transition-colors',
-              'text-sidebar-foreground hover:bg-sidebar-accent',
-              'data-[active=true]:bg-sidebar-accent data-[active=true]:text-primary data-[active=true]:font-medium',
-              'focus-visible:ring-sidebar-ring focus-visible:ring-2 focus-visible:outline-hidden'
-            )}
-          >
-            <Download
-              class={cn('size-4 shrink-0', addActive ? 'text-primary' : 'text-muted-foreground')}
-              aria-hidden="true"
-            />
-            <span class="text-nav flex-1 truncate">Add &amp; Sources</span>
-          </a>
+          {@render navLink({
+            href: '/add',
+            active: addActive,
+            Icon: Download,
+            label: 'Add & Sources',
+            density: 'footer'
+          })}
         {/if}
 
         {#if admin && storage}
           <button
             type="button"
-            class="hover:bg-sidebar-accent focus-visible:ring-sidebar-ring flex min-h-6 items-center gap-2.5 rounded-md px-2 py-1 text-left transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
+            class="hover:bg-sidebar-accent focus-visible:ring-sidebar-ring flex min-h-8 items-center gap-3 rounded-md px-2 py-1 text-left transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
             aria-label="Storage, {storage.label}. Show breakdown"
             title="Storage breakdown"
             onclick={() => (storageUsage.dialogOpen = true)}
           >
             <span
-              class="bg-muted flex h-[3px] min-w-0 flex-1 overflow-hidden rounded-full"
+              class="bg-muted border-control-border flex h-1.5 min-w-0 flex-1 overflow-hidden rounded-full border"
               aria-hidden="true"
             >
               {#each storage.segments as segment (segment.key)}
@@ -704,34 +659,21 @@
                 ></span>
               {/each}
             </span>
-            <span class="text-foreground text-nav-count shrink-0 whitespace-nowrap tabular-nums"
-              >{storage.label}</span
-            >
+            <span class="text-foreground text-nav-count shrink-0 whitespace-nowrap tabular-nums">
+              {storage.label}
+            </span>
           </button>
         {/if}
 
         {#if settingsItem}
           {@const settingsActive = match?.item?.id === 'settings'}
-          <a
-            href={settingsItem.href}
-            data-mh-nav-item=""
-            data-active={settingsActive || undefined}
-            aria-current={settingsActive ? 'page' : undefined}
-            class={cn(
-              'flex min-h-7 w-full items-center gap-2 rounded-md px-2 py-1 transition-colors',
-              'text-sidebar-foreground hover:bg-sidebar-accent',
-              'data-[active=true]:bg-sidebar-accent data-[active=true]:text-primary data-[active=true]:font-medium',
-              'focus-visible:ring-sidebar-ring focus-visible:ring-2 focus-visible:outline-hidden'
-            )}
-          >
-            <settingsItem.icon
-              class={cn(
-                'size-4 shrink-0',
-                settingsActive ? 'text-primary' : 'text-muted-foreground'
-              )}
-            />
-            <span class="text-nav flex-1 truncate">{settingsItem.label}</span>
-          </a>
+          {@render navLink({
+            href: settingsItem.href,
+            active: settingsActive,
+            Icon: settingsItem.icon,
+            label: settingsItem.label,
+            density: 'footer'
+          })}
         {/if}
       </Sidebar.Footer>
     {/if}

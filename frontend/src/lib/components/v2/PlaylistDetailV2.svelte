@@ -1,54 +1,78 @@
 <script lang="ts">
   import { glassSurface } from '#lib/glass/glass.svelte.ts';
   import { panelGlass } from '#lib/glass/surfaces.ts';
+  import { untrack } from 'svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import {
+    ArrowUpDown,
     ExternalLink,
     FolderDown,
     ListVideo,
     Loader2,
     Menu,
     Pencil,
-    Play,
+    Plus,
+    Search,
     Trash2
   } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
-  import ShuffleToggle from '#lib/components/v2/ShuffleToggle.svelte';
+  import PlaybackActionBar from '#lib/components/v2/PlaybackActionBar.svelte';
   import { shuffleScopes } from '#lib/shuffle-prefs.ts';
-  import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+  import LazyDropdownMenu from '#lib/components/ui/dropdown-menu/LazyDropdownMenu.svelte';
+  import type { DropdownMenuModule } from '#lib/components/ui/dropdown-menu/lazy-dropdown-menu.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
-  import Cover from '#lib/components/file-browser/Cover.svelte';
+  import { SearchField } from '#lib/components/ui/search-field/index.ts';
+  import AddTracksSheet from '#lib/components/v2/AddTracksSheet.svelte';
+  import DownloadButton from '#lib/components/v2/DownloadButton.svelte';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import PlaylistCover from '#lib/components/v2/PlaylistCover.svelte';
   import PlaylistNameSheet from '#lib/components/v2/PlaylistNameSheet.svelte';
+  import TrackRowCover from '#lib/components/v2/TrackRowCover.svelte';
   import TrackRowMenu from '#lib/components/v2/TrackRowMenu.svelte';
   import { activateTrack } from '#lib/components/v2/activate-track.ts';
   import TrackRowText from '#lib/components/v2/TrackRowText.svelte';
   import { longpress, type LongPressPoint } from '#lib/actions/long-press.ts';
   import { swipeRow } from '#lib/actions/swipe-row.ts';
   import { ADD_TO_QUEUE_ICON, queueSong } from '#lib/queue/queue-actions.ts';
-  import {
-    rowCoverFallbackForSong,
-    rowCoverUrlForSong,
-    toPlayerSong,
-    type ApiSong
-  } from '#lib/api-client.ts';
+  import { rowCoverFallbackForSong, rowCoverUrlForSong, type ApiSong } from '#lib/api/songs.ts';
+  import { toPlayerSong } from '#lib/media-urls.ts';
   import { formatDuration, formatTotalDuration } from '#lib/formatters.ts';
+  import { activeMenuContainer, captureListRemovalHandoff } from '#lib/focus-handoff.ts';
   import { createDragReorder } from '#lib/hooks/drag-reorder.svelte.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
-  import { missingLabel, playlistKindLabel, trackCountLabel, sourceLabel } from '#lib/playlists.ts';
+  import { useSearchStatusAnnouncer } from '#lib/hooks/search-status-announcer.svelte.ts';
+  import {
+    defaultPlaylistSortDir,
+    formatPlaylistSortAriaLabel,
+    isPlaylistSortDir,
+    isPlaylistSortKey,
+    PLAYLIST_SORT_KEYS,
+    PLAYLIST_SORT_LABELS,
+    type PlaylistSortDir,
+    type PlaylistSortKey
+  } from '#lib/playlist-sort-prefs.ts';
+  import {
+    missingLabel,
+    playlistKindLabel,
+    trackCountLabel,
+    isSynced,
+    sourceLabel
+  } from '#lib/playlists.ts';
+  import { playlistCustomOrderAnnouncement, trackSortAnnouncement } from '#lib/announcements.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
+  import { playlistSortPrefs } from '#lib/stores/playlist-sort-prefs.svelte.ts';
   import { playlistSongs, playlistsStore } from '#lib/stores/playlists.svelte.ts';
   import { songDetail } from '#lib/stores/song-detail.svelte.ts';
+  import { offlineStore } from '#lib/stores/offline.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { tabMemory } from '#lib/stores/tab-memory.svelte.ts';
-  import { artistOf, titleOf } from '#lib/track-list-view.svelte.ts';
+  import { artistOf, titleOf, warmSearchCache } from '#lib/track-list-view.svelte.ts';
   import { scheduleUndoableToast } from '#lib/undo-toast.ts';
   import { cn } from '#lib/utils.ts';
   import { createPlaylistPagination } from './playlist-pagination.svelte.ts';
@@ -58,18 +82,28 @@
     createPlaylistReorderQueue,
     formatPlaylistMoveAnnouncement,
     playlistReorderBounds,
-    playlistRowMoveCapabilities,
     type PendingPlaylistOrder
   } from './playlist-reorder.ts';
+  import { applyPlaylistTrackView } from './playlist-track-view.ts';
+  import { offersMusicSources } from '#lib/native/ios-limits.ts';
 
   // A playlist's page (/playlists/[id]): the album page's shape — cover, name, Play / Shuffle — over
   // the songs in play order. A synced playlist lists its own tracks first, then "Added here"; only
-  // the added ones can be removed here (the rest belong to the remote playlist).
+  // the added ones can be removed here (the rest belong to the remote playlist). An imported playlist
+  // follows nothing, so every song on it can go.
   type Props = { id: number };
   const { id }: Props = $props();
 
   const isMobile = new IsMobile();
   const compact = $derived(isMobile.current);
+
+  const initialUserId = untrack(() => page.data.user?.id);
+  if (initialUserId) playlistSortPrefs.init(initialUserId);
+
+  $effect(() => {
+    const userId = page.data.user?.id;
+    if (userId) playlistSortPrefs.init(userId);
+  });
 
   $effect(() => {
     playlistsStore.revalidate();
@@ -77,6 +111,52 @@
     songsStore.startLive();
     return () => songsStore.stopLive();
   });
+
+  let queryState = $state({ id: untrack(() => id), value: '' });
+  const query = $derived(queryState.id === id ? queryState.value : '');
+  function setQuery(next: string) {
+    queryState = { id, value: next };
+  }
+  function clearSearch() {
+    setQuery('');
+  }
+
+  const sortPref = $derived(playlistSortPrefs.get(id));
+  const sortKey = $derived(sortPref.key);
+  const sortDir = $derived(sortPref.dir);
+
+  function setSortKey(next: PlaylistSortKey) {
+    if (next === sortKey) return;
+    const nextDir = defaultPlaylistSortDir(next);
+    playlistSortPrefs.set(id, { key: next, dir: nextDir });
+    liveAnnouncer.announce(
+      next === 'custom'
+        ? playlistCustomOrderAnnouncement()
+        : trackSortAnnouncement(PLAYLIST_SORT_LABELS[next], nextDir),
+      {
+        politeness: 'polite',
+        channel: 'playlist-sort'
+      }
+    );
+  }
+
+  function setSortDir(next: PlaylistSortDir) {
+    if (sortKey === 'custom' || next === sortDir) return;
+    playlistSortPrefs.set(id, { key: sortKey, dir: next });
+    liveAnnouncer.announce(trackSortAnnouncement(PLAYLIST_SORT_LABELS[sortKey], next), {
+      politeness: 'polite',
+      channel: 'playlist-sort'
+    });
+  }
+
+  function resetToCustomOrder() {
+    clearSearch();
+    playlistSortPrefs.set(id, { key: 'custom', dir: 'asc' });
+    liveAnnouncer.announce(playlistCustomOrderAnnouncement(), {
+      politeness: 'polite',
+      channel: 'playlist-sort'
+    });
+  }
 
   const playlist = $derived(playlistsStore.byId.get(id) ?? null);
   let pendingRemoval = $state(new Set<string>());
@@ -98,8 +178,11 @@
       ? orderedSongs
       : orderedSongs.filter((s) => !pendingRemoval.has(removalKey(playlist.id, s.id)))
   );
+  const showPlaylistLoadError = $derived(
+    !playlist && Boolean(playlistsStore.error) && !playlistsStore.hasLoaded
+  );
   const isLoadingPlaylist = $derived(
-    !playlist && (playlistsStore.isLoading || !playlistsStore.hasLoaded)
+    !playlist && !showPlaylistLoadError && (playlistsStore.isLoading || !playlistsStore.hasLoaded)
   );
   const isLoadingTracks = $derived(
     Boolean(playlist) && songs.length === 0 && songsStore.isLoading && songsStore.songs.length === 0
@@ -122,9 +205,31 @@
       });
     }
   });
+  const online = $derived(offlineStore.canMutate);
+  const trackView = $derived(applyPlaylistTrackView(songs, { query, sortKey, sortDir }));
+  const displayedSongs = $derived(trackView.songs);
+  const canReorder = $derived(online && trackView.canReorder);
+
+  useSearchStatusAnnouncer({
+    channel: 'playlist-detail-search',
+    query: () => query,
+    shown: () => displayedSongs.length,
+    total: () => songs.length,
+    singular: 'track',
+    plural: 'tracks',
+    loading: () => isLoadingPlaylist || isLoadingTracks,
+    error: () => showPlaylistLoadError,
+    enabled: () => Boolean(playlist && songs.length > 0)
+  });
+
   const added = $derived(new Set(playlist?.addedSongIds ?? []));
   // Where "Added here" starts in a synced playlist (songs after it were added in MusicHoarder).
-  const firstAddedIndex = $derived(playlist?.source ? songs.findIndex((s) => added.has(s.id)) : -1);
+  // Hidden while a search query or non-custom sort is active.
+  const firstAddedIndex = $derived(
+    trackView.canReorder && playlist && isSynced(playlist)
+      ? displayedSongs.findIndex((s) => added.has(s.id))
+      : -1
+  );
   const totalSeconds = $derived(songs.reduce((sum, s) => sum + (s.durationSeconds ?? 0), 0));
   const heroMeta = $derived.by(() => {
     if (!playlist) return '';
@@ -142,8 +247,8 @@
   );
 
   // Long playlists (a synced Liked Songs runs to thousands) render in pages as you scroll, rather
-  // than mounting every row and its menu up front.
-  const pagination = createPlaylistPagination(() => id);
+  // than mounting every row and its menu up front. Resets to page 1 on playlist/search/sort change.
+  const pagination = createPlaylistPagination(() => `${id}\0${query}\0${sortKey}\0${sortDir}`);
   let sentinel = $state<HTMLElement | null>(null);
   $effect(() => {
     if (!sentinel) return;
@@ -156,10 +261,13 @@
     observer.observe(sentinel);
     return () => observer.disconnect();
   });
-  const visible = $derived(songs.slice(0, pagination.shown));
-  const reorderBounds = $derived(playlistReorderBounds(playlist, songs, visible.length));
+  const visible = $derived(displayedSongs.slice(0, pagination.shown));
+  const reorderBounds = $derived(
+    playlistReorderBounds(playlist, displayedSongs, visible.length, canReorder)
+  );
+  const baseCanReorder = $derived(playlistReorderBounds(playlist, songs, songs.length) !== null);
 
-  // ── Reorder (drag, keyboard & menu) ─────────────────────────────────────────
+  // ── Reorder (drag & keyboard handle) ───────────────────────────────────────
   const reorderQueue = createPlaylistReorderQueue(
     (playlistId, songIds) => playlistsStore.reorder(playlistId, songIds),
     {
@@ -179,22 +287,18 @@
   const reorder = createDragReorder({
     getScroller: () => scroller,
     onCommit: (from, to) => {
-      const song = songs[from];
+      if (!canReorder) return;
+      const song = displayedSongs[from];
       if (song) moveRow(from, to, song);
     }
   });
   $effect(() => () => reorder.destroy());
 
-  function moveRow(
-    from: number,
-    to: number,
-    song: ApiSong,
-    focusAttr?: 'data-playlist-handle' | 'data-playlist-menu'
-  ) {
+  function moveRow(from: number, to: number, song: ApiSong, focusAttr?: 'data-playlist-handle') {
     const currentPlaylist = playlist;
     const bounds = reorderBounds;
     if (!currentPlaylist || !bounds) return;
-    const computed = computePlaylistReorder(currentPlaylist, songs, from, to, bounds);
+    const computed = computePlaylistReorder(currentPlaylist, displayedSongs, from, to, bounds);
     if (!computed) return;
     void reorderQueue.enqueue(
       currentPlaylist.id,
@@ -239,26 +343,36 @@
       { shuffle, source: { label: playlist.name, href: `/playlists/${id}`, shuffleScope } }
     );
   }
-  /** Play: the playlist from the top, or from a random song with its Shuffle on. */
+  /** Play: the currently displayed (filtered & sorted) list from the top, or random if shuffled. */
   function playAll() {
-    playQueue(songs, 0, playerStore.shuffleFor(shuffleScope));
+    if (displayedSongs.length === 0) return;
+    playQueue(displayedSongs, 0, playerStore.shuffleFor(shuffleScope));
   }
   function activate(song: ApiSong, index: number) {
     if (compact) {
-      activateTrack(song.id, () => playQueue(songs, index));
+      activateTrack(song.id, () => playQueue(displayedSongs, index));
       return;
     }
     if (songDetail.isOpen && songDetail.target?.songId === song.id) songDetail.close();
-    else songDetail.open(song.id, undefined, { play: () => playQueue(songs, index) });
+    else songDetail.open(song.id, undefined, { play: () => playQueue(displayedSongs, index) });
   }
 
   type RowMenu = { openAt: (point: LongPressPoint) => void };
   const menus: Record<number, RowMenu | undefined> = {};
 
   // ── editing ─────────────────────────────────────────────────────────────────
+  let addTracksOpen = $state(false);
   let renameOpen = $state(false);
   let deleteOpen = $state(false);
   let heroTitleEl = $state<HTMLElement | null>(null);
+  let tracksListEl = $state<HTMLUListElement | null>(null);
+  let suppressRemoveAutoFocusSongId: number | null = null;
+
+  function handleMenuCloseAutoFocus(songId: number, e: Event) {
+    if (suppressRemoveAutoFocusSongId !== songId) return;
+    e.preventDefault();
+    suppressRemoveAutoFocusSongId = null;
+  }
 
   async function commitRemoveSong(playlistId: number, song: ApiSong) {
     const key = removalKey(playlistId, song.id);
@@ -280,7 +394,23 @@
     const playlistName = playlist.name;
     const key = removalKey(playlistId, song.id);
     if (pendingRemoval.has(key)) return;
+    const removedIndex = visible.findIndex((s) => s.id === song.id);
+    suppressRemoveAutoFocusSongId = song.id;
+    const handoff = captureListRemovalHandoff({
+      containers: [tracksListEl, activeMenuContainer()],
+      keys: visible.map((s) => s.id),
+      removedIndex,
+      resolveItem: (songId) =>
+        tracksListEl?.querySelector<HTMLElement>(
+          `li[data-playlist-song-id="${songId}"] button[aria-haspopup]`
+        ) ??
+        tracksListEl?.querySelector<HTMLElement>(
+          `li[data-playlist-song-id="${songId}"] [data-row-main]`
+        ),
+      fallbacks: [() => heroTitleEl]
+    });
     setPendingRemoval(key, true);
+    void handoff.complete();
     scheduleUndoableToast({
       message: `Removed from ${playlistName}`,
       description: titleOf(song),
@@ -332,27 +462,26 @@
   }
 </script>
 
-{#snippet playButtons()}
-  {#if compact}
-    <div class="flex w-full gap-3">
-      <Button variant="gray" size="pill" class="text-primary flex-1" onclick={playAll}>
-        <Play fill="currentColor" /> Play
-      </Button>
-      <ShuffleToggle scope={shuffleScope} appearance="pill" class="flex-1" />
-    </div>
-  {:else}
-    <div class="flex shrink-0 gap-2">
-      <Button size="sm" class="h-8 gap-1.5 rounded-full px-3" onclick={playAll}>
-        <Play class="size-4" fill="currentColor" /> Play
-      </Button>
-      <ShuffleToggle scope={shuffleScope} appearance="sm" />
-    </div>
+{#snippet downloadButton()}
+  {#if playlist}
+    <DownloadButton
+      collection={{
+        id: `playlist:${playlist.id}`,
+        title: playlist.name,
+        subtitle: playlistKindLabel(playlist),
+        artwork: songs[0] ? rowCoverUrlForSong(songs[0]) : null
+      }}
+      {songs}
+    />
   {/if}
 {/snippet}
 
-{#snippet moreItems()}
-  {#if playlist}
-    {#if !playlist.source}
+{#snippet moreItems(DropdownMenu: DropdownMenuModule)}
+  {#if playlist && online}
+    <DropdownMenu.Item onSelect={() => (addTracksOpen = true)}>
+      <Plus /> Add tracks…
+    </DropdownMenu.Item>
+    {#if !isSynced(playlist)}
       <DropdownMenu.Item onSelect={() => (renameOpen = true)}>
         <Pencil /> Rename…
       </DropdownMenu.Item>
@@ -372,7 +501,7 @@
         <FolderDown /> Export to library
       </DropdownMenu.CheckboxItem>
     {/if}
-    {#if !playlist.source}
+    {#if !isSynced(playlist)}
       <DropdownMenu.Separator />
       <DropdownMenu.Item variant="destructive" onSelect={() => (deleteOpen = true)}>
         <Trash2 /> Delete playlist…
@@ -382,13 +511,14 @@
 {/snippet}
 
 {#snippet songRow(song: ApiSong, index: number)}
+  {@const unavailable = !offlineStore.canPlay(song.id)}
   {@const isLoaded = playerStore.currentSong?.id === song.id}
   {@const isReorderable =
     reorderBounds !== null && index >= reorderBounds.start && index < reorderBounds.end}
-  {@const moveCaps = playlistRowMoveCapabilities(index, reorderBounds)}
   {@const dragging = reorder.activePos === index}
   {@const offset = reorder.offsetFor(index)}
   <li
+    data-playlist-song-id={song.id}
     use:longpress={{
       onlongpress: (p) => menus[song.id]?.openAt(p),
       disabled: reorder.isDragging
@@ -398,7 +528,7 @@
       tone: 'primary',
       icon: ADD_TO_QUEUE_ICON,
       onswipe: () => queueSong(song),
-      disabled: reorder.isDragging
+      disabled: unavailable || reorder.isDragging
     }}
     oncontextmenu={(e) => {
       e.preventDefault();
@@ -406,11 +536,12 @@
     }}
     class={cn(
       'group has-[[data-row-main]:active]:bg-accent md:hover:bg-accent relative flex min-h-16 items-center pr-1 transition-colors duration-100 md:min-h-14 md:rounded-lg',
+      unavailable && 'cursor-default opacity-50 grayscale',
       dragging
         ? 'bg-background/95 z-10 rounded-lg shadow-lg backdrop-blur-xl'
         : reorder.isDragging && 'transition-transform duration-200 ease-out',
       !reorder.isDragging &&
-        index < songs.length - 1 &&
+        index < displayedSongs.length - 1 &&
         index + 1 !== firstAddedIndex &&
         "after:bg-separator after:absolute after:right-0 after:bottom-0 after:left-[76px] after:h-(--hairline) after:content-[''] md:after:left-[68px]"
     )}
@@ -420,32 +551,21 @@
     <button
       type="button"
       data-row-main=""
+      disabled={unavailable}
+      title={unavailable ? 'Not downloaded' : undefined}
       onclick={() => activate(song, index)}
       aria-current={isLoaded ? 'true' : undefined}
       class="focus-visible:ring-ring flex min-h-16 min-w-0 flex-1 items-center gap-3 pl-4 text-left focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset md:min-h-14 md:pl-2"
     >
-      <span class="relative shrink-0">
-        <Cover
-          artist={fallbackArtist(song)}
-          title={song.album ?? titleOf(song)}
-          coverUrl={rowCoverUrlForSong(song)}
-          fallbackUrl={rowCoverFallbackForSong(song)}
-          size={48}
-          corner={6}
-          dprCap={3}
-          class="md:size-10!"
-        />
-        {#if isLoaded}
-          <span
-            class="absolute inset-0 grid place-items-center rounded-[6px] bg-black/45 text-white"
-            aria-hidden="true"
-          >
-            <span class={cn('mh-eq', playerStore.isPlaying && 'is-playing')}>
-              <i></i><i></i><i></i>
-            </span>
-          </span>
-        {/if}
-      </span>
+      <TrackRowCover
+        artist={fallbackArtist(song)}
+        title={song.album ?? titleOf(song)}
+        coverUrl={rowCoverUrlForSong(song)}
+        fallbackUrl={rowCoverFallbackForSong(song)}
+        coverClass="md:size-10!"
+        loaded={isLoaded}
+        playing={playerStore.isPlaying}
+      />
       <TrackRowText
         {song}
         loaded={isLoaded}
@@ -459,20 +579,12 @@
     <TrackRowMenu
       bind:this={() => menus[song.id], (m) => (menus[song.id] = m)}
       {song}
-      onplay={() => playQueue(songs, index)}
-      onremove={added.has(song.id) ? () => void removeSong(song) : undefined}
-      onmoveup={moveCaps.canMoveUp
-        ? () => moveRow(index, index - 1, song, 'data-playlist-menu')
+      onplay={() => playQueue(displayedSongs, index)}
+      onremove={online && playlist && (added.has(song.id) || !isSynced(playlist))
+        ? () => void removeSong(song)
         : undefined}
-      onmovedown={moveCaps.canMoveDown
-        ? () => moveRow(index, index + 1, song, 'data-playlist-menu')
-        : undefined}
-      onmovetotop={moveCaps.canMoveToTop && reorderBounds
-        ? () => moveRow(index, reorderBounds.start, song, 'data-playlist-menu')
-        : undefined}
-      triggerProps={isReorderable
-        ? { 'data-playlist-menu': index, 'data-drag-ignore': '' }
-        : undefined}
+      triggerProps={isReorderable ? { 'data-drag-ignore': '' } : undefined}
+      onCloseAutoFocus={(e) => handleMenuCloseAutoFocus(song.id, e)}
     />
     {#if isReorderable}
       <button
@@ -502,14 +614,7 @@
 {#if !playlist}
   <ScrollArea class="min-h-0 flex-1">
     <PageToolbarV2 title="Playlist" back={desktopBack} />
-    {#if playlistsStore.isLoading || !playlistsStore.hasLoaded}
-      <p
-        role="status"
-        class="text-subheadline text-muted-foreground flex items-center justify-center gap-2 py-16"
-      >
-        <Loader2 class="size-4 animate-spin" aria-hidden="true" /> Loading playlist…
-      </p>
-    {:else if playlistsStore.error}
+    {#if showPlaylistLoadError}
       <LoadErrorState
         variant="empty"
         title="Couldn't load playlist"
@@ -518,6 +623,13 @@
         announceChannel="playlist-detail-error"
         onRetry={() => playlistsStore.load()}
       />
+    {:else if isLoadingPlaylist}
+      <p
+        role="status"
+        class="text-subheadline text-muted-foreground flex items-center justify-center gap-2 py-16"
+      >
+        <Loader2 class="size-4 animate-spin" aria-hidden="true" /> Loading playlist…
+      </p>
     {:else}
       <EmptyState
         icon={ListVideo}
@@ -536,8 +648,21 @@
       largeTitle={false}
       collapseAfter={heroTitleEl}
       back={desktopBack}
-      more={moreItems}
-    />
+      more={online ? moreItems : undefined}
+    >
+      {#snippet actions()}
+        <Button
+          variant="ghost"
+          size="icon"
+          disabled={!online}
+          aria-label={online ? 'Add tracks' : 'Add tracks — Requires connection'}
+          title={online ? 'Add tracks' : 'Requires connection'}
+          onclick={() => (addTracksOpen = true)}
+        >
+          <Plus />
+        </Button>
+      {/snippet}
+    </PageToolbarV2>
 
     <div
       class="flex flex-col items-center px-4 pt-2 text-center md:flex-row md:items-end md:gap-7 md:px-7 md:text-left"
@@ -556,7 +681,8 @@
       >
         <h2
           bind:this={heroTitleEl}
-          class="text-title-2 md:text-title-1 max-w-full text-balance md:leading-tight"
+          tabindex="-1"
+          class="text-title-2 md:text-title-1 focus-visible:ring-ring max-w-full rounded-sm text-balance focus-visible:ring-2 focus-visible:outline-hidden md:leading-tight"
         >
           {playlist.name}
         </h2>
@@ -580,7 +706,13 @@
         {/if}
         {#if songs.length > 0}
           <div class="mt-4 w-full md:w-auto">
-            {@render playButtons()}
+            <PlaybackActionBar
+              appearance={compact ? 'pill' : 'sm'}
+              onplay={playAll}
+              {shuffleScope}
+              disabled={!displayedSongs.some((song) => offlineStore.canPlay(song.id))}
+              trailing={downloadButton}
+            />
           </div>
         {/if}
       </div>
@@ -608,40 +740,162 @@
             icon={ListVideo}
             title="Nothing here yet"
             hint={playlist.missingCount > 0
-              ? 'None of its tracks are in your library yet. They play here as the wishlist brings them in.'
-              : 'Tracks you add from any track’s ⋯ menu play here too.'}
+              ? offersMusicSources()
+                ? 'None of its tracks are in your library yet. They play here as the wishlist brings them in, or you can add tracks from your library now.'
+                : 'None of its tracks are in your library yet. You can add tracks from your library now.'
+              : 'Add tracks from your library to play them here.'}
+            action={{
+              label: 'Add tracks',
+              icon: Plus,
+              disabled: !online,
+              title: online ? undefined : 'Requires connection',
+              ariaLabel: online ? undefined : 'Add tracks — Requires connection',
+              onclick: () => (addTracksOpen = true)
+            }}
           />
         {:else}
           <EmptyState
             icon={ListVideo}
             title="This playlist is empty"
-            hint="Pick Add to playlist… from any track’s ⋯ menu, in My tracks, an album or Now Playing."
+            hint="Add tracks from your library to start building this playlist."
+            action={{
+              label: 'Add tracks',
+              icon: Plus,
+              disabled: !online,
+              title: online ? undefined : 'Requires connection',
+              ariaLabel: online ? undefined : 'Add tracks — Requires connection',
+              onclick: () => (addTracksOpen = true)
+            }}
           />
         {/if}
       {:else}
-        <ul aria-label="Tracks">
-          {#each visible as song, index (song.id)}
-            {#if index === firstAddedIndex && index > 0}
-              <li class="px-4 pt-5 pb-1 md:px-2" role="presentation">
-                <h3 class="text-footnote text-muted-foreground font-semibold md:text-xs">
-                  Added here
-                </h3>
-              </li>
+        <div
+          data-playlist-controls=""
+          class="flex flex-col gap-2 px-4 pb-3 sm:flex-row sm:items-center sm:justify-between md:px-2"
+        >
+          <SearchField
+            bind:value={() => query, setQuery}
+            label="Search playlist"
+            placeholder="Find in playlist"
+            class="w-full sm:max-w-xs"
+            onfocus={() => warmSearchCache(songs)}
+            onpointerdown={() => warmSearchCache(songs)}
+          />
+          <div class="flex items-center justify-between gap-2 sm:justify-end">
+            {#if trackView.isFiltered}
+              <span
+                data-playlist-match-count=""
+                class="text-footnote text-muted-foreground tabular-nums md:text-xs"
+              >
+                {displayedSongs.length.toLocaleString()} of {songs.length.toLocaleString()}
+                {songs.length === 1 ? 'track' : 'tracks'}
+              </span>
             {/if}
-            {@render songRow(song, index)}
-          {/each}
-        </ul>
-        {#if visible.length < songs.length}
-          <div bind:this={sentinel} class="h-px" aria-hidden="true"></div>
+            <LazyDropdownMenu>
+              {#snippet trigger({ props })}
+                <Button
+                  {...props}
+                  variant="ghost"
+                  size="sm"
+                  data-playlist-sort-trigger=""
+                  aria-label={formatPlaylistSortAriaLabel(sortKey, sortDir)}
+                  class="text-muted-foreground hover:text-foreground h-9 gap-1.5 rounded-full px-3 text-xs font-medium md:h-8"
+                >
+                  <ArrowUpDown class="size-3.5 shrink-0" aria-hidden="true" />
+                  <span>
+                    {PLAYLIST_SORT_LABELS[sortKey]}{#if sortKey !== 'custom'}
+                      {' '}<span aria-hidden="true">{sortDir === 'asc' ? '↑' : '↓'}</span>{/if}
+                  </span>
+                </Button>
+              {/snippet}
+              {#snippet content(DropdownMenu)}
+                <DropdownMenu.Content align="end" class="w-56">
+                  <DropdownMenu.RadioGroup
+                    value={sortKey}
+                    onValueChange={(v) => {
+                      if (isPlaylistSortKey(v)) setSortKey(v);
+                    }}
+                  >
+                    <DropdownMenu.GroupHeading
+                      class="text-muted-foreground px-2 py-1 text-xs font-medium"
+                    >
+                      Sort by
+                    </DropdownMenu.GroupHeading>
+                    {#each PLAYLIST_SORT_KEYS as key (key)}
+                      <DropdownMenu.RadioItem value={key}>
+                        {PLAYLIST_SORT_LABELS[key]}
+                      </DropdownMenu.RadioItem>
+                    {/each}
+                  </DropdownMenu.RadioGroup>
+                  {#if sortKey !== 'custom'}
+                    <DropdownMenu.Separator />
+                    <DropdownMenu.RadioGroup
+                      value={sortDir}
+                      onValueChange={(v) => {
+                        if (isPlaylistSortDir(v)) setSortDir(v);
+                      }}
+                    >
+                      <DropdownMenu.RadioItem value="asc">Ascending</DropdownMenu.RadioItem>
+                      <DropdownMenu.RadioItem value="desc">Descending</DropdownMenu.RadioItem>
+                    </DropdownMenu.RadioGroup>
+                  {/if}
+                </DropdownMenu.Content>
+              {/snippet}
+            </LazyDropdownMenu>
+          </div>
+        </div>
+
+        {#if online && !trackView.canReorder && baseCanReorder && displayedSongs.length > 0}
+          <div
+            data-playlist-reorder-paused=""
+            class="text-footnote text-muted-foreground flex flex-wrap items-center justify-between gap-2 px-4 pb-2 md:px-2 md:text-xs"
+          >
+            <span>Reordering is available in Custom order.</span>
+            <button
+              type="button"
+              onclick={resetToCustomOrder}
+              class="text-primary focus-visible:ring-ring inline-flex min-h-8 items-center rounded-sm font-medium hover:underline focus-visible:ring-2 focus-visible:outline-hidden"
+            >
+              Reset to Custom order
+            </button>
+          </div>
         {/if}
-        {#if reorderBounds}
-          <span id="mh-playlist-reorder-hint" class="sr-only">
-            Use the up and down arrow keys to move it.
-          </span>
+
+        {#if displayedSongs.length === 0}
+          <EmptyState
+            role={null}
+            icon={Search}
+            title={`No results for “${query.trim()}”`}
+            hint="Check the spelling or try another search."
+            action={{ label: 'Clear search', onclick: clearSearch }}
+          />
+        {:else}
+          <ul bind:this={tracksListEl} aria-label="Tracks">
+            {#each visible as song, index (song.id)}
+              {#if index === firstAddedIndex && index > 0}
+                <li class="px-4 pt-5 pb-1 md:px-2" role="presentation">
+                  <h3 class="text-footnote text-muted-foreground font-semibold md:text-xs">
+                    Added here
+                  </h3>
+                </li>
+              {/if}
+              {@render songRow(song, index)}
+            {/each}
+          </ul>
+          {#if visible.length < displayedSongs.length}
+            <div bind:this={sentinel} class="h-px" aria-hidden="true"></div>
+          {/if}
+          {#if reorderBounds}
+            <span id="mh-playlist-reorder-hint" class="sr-only">
+              Use the up and down arrow keys to move it.
+            </span>
+          {/if}
         {/if}
       {/if}
     </div>
   </ScrollArea>
+
+  <AddTracksSheet bind:open={addTracksOpen} {playlist} />
 
   <PlaylistNameSheet
     bind:open={renameOpen}

@@ -1,5 +1,8 @@
+using System.Diagnostics;
+using System.IO.Abstractions;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.EntityFrameworkCore;
 using MusicHoarder.Api.Artwork;
 using MusicHoarder.Api.Audio;
@@ -52,7 +55,7 @@ public static class SongsEndpoints
             .WithSummary("Generate a pronunciation guide (romanization) + English translation of this song's lyrics via LLM. Display-only; never written to file tags.")
             .WithTags("Lyrics")
             .RequireAdmin();
-        app.MapPost("/enrichment/reset", ResetEnrichmentBatch).WithName("ResetEnrichmentBatch");
+        app.MapPost("/enrichment/reset", ResetEnrichmentBatch).WithName("ResetEnrichmentBatch").RequireAdmin();
         app.MapPost("/songs/{id:int}/reset-enrichment", ResetSongEnrichment).WithName("ResetSongEnrichment");
         app.MapPost("/songs/{id:int}/unlock", UnlockSong)
             .WithName("UnlockSong")
@@ -72,13 +75,25 @@ public static class SongsEndpoints
             .WithName("GetDuplicates")
             .WithSummary("List duplicate clusters (confirmed + suspected) with keeper election and per-member match evidence.")
             .WithTags("Library")
-            .RequireAdmin()
-            .AllowDemoRead();
+            .RequireAdmin();
 
         app.MapPatch("/songs/{id:int}/manual-review", ManualReviewTrack)
             .WithName("ManualReviewTrack")
             .WithSummary("Approve or reject a track that needs manual review.")
             .WithTags("Tracks");
+
+        app.MapPatch("/songs/{id:int}/metadata", UpdateSongMetadata)
+            .WithName("UpdateSongMetadata")
+            .WithSummary("Update metadata tags on any non-deleted track and lock manual approval.")
+            .WithTags("Tracks")
+            .RequireAdmin();
+
+        app.MapPut("/songs/{id:int}/cover", UploadSongCover)
+            .WithName("UploadSongCover")
+            .WithSummary("Upload a custom cover image for a track's destination folder.")
+            .WithTags("Tracks")
+            .RequireAdmin()
+            .DisableAntiforgery();
 
         app.MapPost("/songs/bulk-approve", BulkApprove)
             .WithName("BulkApprove")
@@ -164,18 +179,45 @@ public static class SongsEndpoints
         ICurrentUserAccessor currentUser, INavidromeLikeEnqueuer navidrome,
         ITrackSyncEnqueuer trackSync, ISpotifyLikeMirrorTrigger spotifyLikes, CancellationToken ct)
     {
-        var found = await scopeResolver.ResolveSongAsync(db, id, ct);
-        if (found is null)
+        var slice = await scopeResolver.ResolveSongSliceAsync(db, id, ct);
+        if (slice is null)
             return SongNotFound();
 
-        if (!found.Value.Slice.IsSelf)
+        if (!slice.IsSelf)
         {
             var state = await UserSongStateWriter.UpsertAsync(
                 db, currentUser.UserId, id, s => s.LikedAtUtc ??= DateTime.UtcNow, ct);
             return Results.Ok(new { Id = id, state.LikedAtUtc });
         }
 
-        // Tracked read: ResolveSongAsync returns a no-tracking entity, which cannot be saved.
+        if (db.Database.IsRelational())
+        {
+            var now = DateTime.UtcNow;
+            // Ambient tenancy filter on db.Songs remains active so only the caller's own row can be updated.
+            var updated = await db.Songs
+                .Where(s => s.Id == id && s.DeletedAtUtc == null && s.LikedAtUtc == null)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.LikedAtUtc, now), ct);
+            if (updated > 0)
+            {
+                // Propagate on the flip only (idempotent re-likes needn't re-sync). Both enqueuers are inert
+                // unless their feature is configured — Navidrome creds / sync Push mode respectively.
+                navidrome.TryEnqueue(id, slice.GrantorUserId);
+                trackSync.TryEnqueue(id, slice.GrantorUserId);
+                spotifyLikes.Wake(slice.GrantorUserId);
+                return Results.Ok(new { Id = id, LikedAtUtc = (DateTime?)now });
+            }
+
+            // Zero rows updated: either already liked (idempotent) or soft-deleted concurrently.
+            var existing = await db.Songs.AsNoTracking()
+                .Where(s => s.Id == id && s.DeletedAtUtc == null)
+                .Select(s => new { s.LikedAtUtc })
+                .FirstOrDefaultAsync(ct);
+            if (existing is null)
+                return SongNotFound();
+
+            return Results.Ok(new { Id = id, existing.LikedAtUtc });
+        }
+
         var song = await db.Songs.FirstOrDefaultAsync(s => s.Id == id && s.DeletedAtUtc == null, ct);
         if (song is null)
             return SongNotFound();
@@ -200,18 +242,41 @@ public static class SongsEndpoints
         ICurrentUserAccessor currentUser, INavidromeLikeEnqueuer navidrome,
         ITrackSyncEnqueuer trackSync, ISpotifyLikeMirrorTrigger spotifyLikes, CancellationToken ct)
     {
-        var found = await scopeResolver.ResolveSongAsync(db, id, ct);
-        if (found is null)
+        var slice = await scopeResolver.ResolveSongSliceAsync(db, id, ct);
+        if (slice is null)
             return SongNotFound();
 
-        if (!found.Value.Slice.IsSelf)
+        if (!slice.IsSelf)
         {
             await UserSongStateWriter.UpsertAsync(
                 db, currentUser.UserId, id, s => s.LikedAtUtc = null, ct);
             return Results.Ok(new { Id = id, LikedAtUtc = (DateTime?)null });
         }
 
-        var song = await db.Songs.FirstOrDefaultAsync(s => s.Id == id, ct);
+        if (db.Database.IsRelational())
+        {
+            // Ambient tenancy filter on db.Songs remains active so only the caller's own row can be updated.
+            var updated = await db.Songs
+                .Where(s => s.Id == id && s.DeletedAtUtc == null && s.LikedAtUtc != null)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.LikedAtUtc, (DateTime?)null), ct);
+            if (updated > 0)
+            {
+                navidrome.TryEnqueue(id, slice.GrantorUserId);
+                trackSync.TryEnqueue(id, slice.GrantorUserId);
+                spotifyLikes.Wake(slice.GrantorUserId);
+                return Results.Ok(new { Id = id, LikedAtUtc = (DateTime?)null });
+            }
+
+            // Zero rows updated: either already unliked (idempotent) or soft-deleted concurrently.
+            var exists = await db.Songs.AsNoTracking()
+                .AnyAsync(s => s.Id == id && s.DeletedAtUtc == null, ct);
+            if (!exists)
+                return SongNotFound();
+
+            return Results.Ok(new { Id = id, LikedAtUtc = (DateTime?)null });
+        }
+
+        var song = await db.Songs.FirstOrDefaultAsync(s => s.Id == id && s.DeletedAtUtc == null, ct);
         if (song is null)
             return SongNotFound();
 
@@ -358,220 +423,53 @@ public static class SongsEndpoints
         IOptions<SyncOptions> syncOptions,
         CancellationToken ct,
         bool includeDeleted = false,
-        string? enrichmentStatus = null)
+        string? enrichmentStatus = null,
+        HttpContext? http = null,
+        OwnLibraryCache? ownLibraries = null)
     {
-        // Stamp: every Songs row of the caller, deleted ones included. The two parameters reach the
-        // ETag through the query string.
-        var query = db.Songs.AsNoTracking();
-        if (!includeDeleted)
-            query = query.Where(s => s.DeletedAtUtc == null);
-
         var parsedStatus = default(EnrichmentStatus);
         var parsedStatusFilter = !string.IsNullOrWhiteSpace(enrichmentStatus) &&
             Enum.TryParse(enrichmentStatus, ignoreCase: true, out parsedStatus);
-        if (parsedStatusFilter)
-            query = query.Where(s => s.EnrichmentStatus == parsedStatus);
 
-        // Provenance and Spotify save dates, loaded once and shared with GET /api/albums so the
-        // track list and the album grid can never disagree about when a track arrived.
-        var saveDates = await SpotifySaveDates.LoadAsync(db, ct);
+        // Stamp: who may see host paths is folded in.
+        var scope = await scopeResolver.ResolveAsync(db, ct);
+        var self = scope.Slices[0];
+
+        // Stamp: every Songs row of the caller, deleted ones included. The two parameters reach the
+        // ETag through the query string.
+        var library = includeDeleted
+            ? await OwnLibrary.ReadAsync(db, db.Songs.AsNoTracking(), previous: null, ct)
+            : await OwnLibraryCache.ReadAsync(ownLibraries, http, db, scope, ct);
 
         // Stamp: both values are folded in. Read through the same IOptions<T> the stamp uses, so the
         // two cannot see different values.
         var downloadDirectory = enricherOptions.Value.DownloadDirectory;
         var syncedSourceDirectory = syncOptions.Value.SyncedSourceDirectory;
 
-        // Stamp: who may see host paths is folded in.
-        var scope = await scopeResolver.ResolveAsync(db, ct);
-        var hostDetails = scope.Slices[0].ShowsHostDetails;
-
-        var songs = await query
-            .Select(s => new
-            {
-                s.Id,
-                s.SourcePath,
-                s.FileName,
-                s.Extension,
-                s.FileSizeBytes,
-                s.IndexedAtUtc,
-                s.AcquiredAtUtc,
-                s.DeletedAtUtc,
-                s.Artist,
-                s.Artists,
-                s.AlbumArtist,
-                s.Album,
-                s.Title,
-                s.Year,
-                s.TrackNumber,
-                // fpcalc writes DurationSeconds; a row it never measured may still know its length
-                // from its tags (DurationMs), and a list showing "—" for it reads as broken.
-                DurationSeconds = s.DurationSeconds ?? s.DurationMs / 1000,
-                s.DurationMs,
-                s.Bitrate,
-                s.HasCoverArt,
-                // The row's last-modified stamp and cover-write stamp, so the projection can compute
-                // the cover version token (the `?v=` on cover URLs that may be cached immutably).
-                s.LastModifiedUtc,
-                s.CoverUpdatedAtUtc,
-                // Stored boolean flags: avoids detoasting multi-KB Chromaprint fingerprints and
-                // lyrics blobs across the whole library in PostgreSQL.
-                s.HasFingerprint,
-                s.Isrc,
-                s.MusicBrainzId,
-                s.MusicBrainzReleaseId,
-                s.SpotifyId,
-                s.AcoustIdTrackId,
-                s.LrclibId,
-                s.Genre,
-                s.ReleaseDate,
-                s.Label,
-                s.EnrichmentStatus,
-                s.MatchedBy,
-                s.MatchConfidence,
-                s.MatchWarnings,
-                s.OriginalMetadataCaptured,
-                s.IsUnreleased,
-                s.IsDuplicate,
-                s.DuplicateOfId,
-                s.LibraryBuildStatus,
-                s.LibraryBuiltAtUtc,
-                s.DestinationPath,
-                s.AudioAssetId,
-                s.LyricsStatus,
-                s.HasSyncedLyrics,
-                s.HasPlainLyrics,
-                SyncedLyricsBlank = !s.HasNonBlankSyncedLyrics,
-                PlainLyricsBlank = !s.HasNonBlankPlainLyrics,
-                s.IsInstrumental,
-                s.HasTranscribedLyrics,
-                s.PreferredLyricsSource,
-                s.TranscriptionAlignedToReference,
-                s.LyricsSyncStatus,
-                s.LyricsSyncOffsetMs,
-                s.LikedAtUtc,
-                s.PlayCount,
-                s.LastPlayedAtUtc,
-                s.AcquisitionIntent,
-                // "There is a music video on disk for this track." Same predicate the stream endpoint
-                // gates on and the share tracklist already uses, reached through the one-to-one nav so
-                // EF emits a LEFT JOIN on the unique IX_SongMusicVideos_SongId — no extra round-trip.
-                // Deliberately NOT VideoInfoDto.FileMissing: that needs a per-row File.Exists, which is
-                // not something to do thousands of times in a full-library listing — and a file's
-                // presence is not a row version, so the list could no longer be answered with a 304.
-                // Stamp: the SongMusicVideos rows of the caller's songs.
-                HasMusicVideo = s.MusicVideo != null
-                    && s.MusicVideo.Status == MusicVideoStatus.Ready
-                    && s.MusicVideo.FilePath != null,
-            })
-            .ToListAsync(ct);
-
-        // Sort in memory rather than in PostgreSQL: an unindexed 5-column COALESCE ORDER BY over
-        // 10k+ wide tuples spends ~150ms sorting in Postgres. InvariantCulture matches the
-        // locale-aware alphabetical ordering used by AlbumProjection.Names, and Id provides a
-        // deterministic final tie-breaker since List.Sort is unstable and SQL returns unordered rows.
-        SongListOrdering.SortInPlace(songs, s => new SongSortKey(s.Artist, s.Album, s.TrackNumber, s.Title, s.FileName, s.Id));
-
-        var projected = songs.Select(s =>
+        var projected = new List<OwnSongListRow>(library.Songs.Count);
+        foreach (var song in library.Songs)
         {
+            var s = song.Columns;
+            if (parsedStatusFilter && s.EnrichmentStatus != parsedStatus)
+                continue;
+
+            var saveDates = library.SaveDates;
             var origin = SongOriginResolver.Resolve(
-                s.SourcePath,
-                saveDates.LinkFor(s.Id),
-                downloadDirectory,
-                syncedSourceDirectory);
-            var matchWarnings = DeserializeWarnings(s.MatchWarnings);
-            return new
-            {
-                s.Id,
-                SourcePath = hostDetails ? s.SourcePath : "",
-                s.FileName, s.Extension, s.FileSizeBytes,
-                // When the track entered the collection. A row from before that column existed (the
-                // migration backfilled it, so this is a safety net) takes the oldest of the two stamps
-                // it does carry, the same fallback AlbumProjection.AddedAt applies — decided here so
-                // the list need not carry IndexedAtUtc and LibraryBuiltAtUtc just for it.
-                AcquiredAtUtc = s.AcquiredAtUtc ?? OldestOf(s.LibraryBuiltAtUtc, s.IndexedAtUtc),
-                s.DeletedAtUtc,
-                s.Artist, s.Artists, s.AlbumArtist, s.Album, s.Title, s.Year, s.TrackNumber,
-                s.DurationSeconds, s.DurationMs,
-                s.Bitrate,
-                s.HasCoverArt,
-                // Content version for the cover URL: present only when the row says it has art, so
-                // artless rows don't pay for it. Lets the client cache `…/cover?v=…` immutably.
-                CoverVersion = s.HasCoverArt
-                ? CoverVersionStamp.ForSong(
-                    s.Id, s.LastModifiedUtc, s.LibraryBuiltAtUtc, s.HasCoverArt,
-                    s.DestinationPath, s.SourcePath, s.CoverUpdatedAtUtc)
-                : null,
-                s.HasFingerprint,
-                s.Isrc, s.MusicBrainzId, s.MusicBrainzReleaseId, s.SpotifyId, s.AcoustIdTrackId, s.LrclibId,
-                s.Genre, s.ReleaseDate, s.Label,
-                s.EnrichmentStatus, s.MatchedBy, s.MatchConfidence,
-                MatchWarnings = matchWarnings,
-                // Released vs unreleased (leak/snippet/stem), derived from the tracker category the
-                // enrichment match already recorded — see ReleaseClassifier.
-                ReleaseClassification = ReleaseClassifier
-                .Classify(s.IsUnreleased, s.EnrichmentStatus, s.MatchedBy, matchWarnings, s.Isrc, s.SpotifyId)
-                .ToString(),
-                s.OriginalMetadataCaptured,
-                s.IsDuplicate, s.DuplicateOfId,
-                s.LibraryBuildStatus,
-                DestinationPath = hostDetails ? s.DestinationPath : null,
-                LyricsStatus = s.LyricsStatus.ToString(),
-                s.HasSyncedLyrics,
-                s.HasPlainLyrics,
-                s.IsInstrumental,
-                s.HasTranscribedLyrics,
-                PreferredLyricsSource = s.PreferredLyricsSource.ToString(),
-                // How much AI is in the lyrics this row would display, plus what the timing check concluded —
-                // the badge in the player and the "timing looks off" affordance both read these.
-                LyricsProvenance = SongMetadata.ComputeLyricsProvenance(
-                showingTranscription:
-                    s.HasTranscribedLyrics
-                    && s.LyricsStatus != LyricsStatus.Instrumental
-                    && (s.PreferredLyricsSource == PreferredLyricsSource.Transcribed
-                        || (s.SyncedLyricsBlank && s.PlainLyricsBlank)),
-                alignedToReference: s.TranscriptionAlignedToReference,
-                hasSyncedLyrics: !s.SyncedLyricsBlank,
-                syncOffsetMs: s.LyricsSyncOffsetMs).ToString(),
-                LyricsSyncStatus = s.LyricsSyncStatus.ToString(),
-                s.LyricsSyncOffsetMs,
-                s.LikedAtUtc,
-                s.PlayCount,
-                s.LastPlayedAtUtc,
-                // Provenance — how the file got here, which collection asked for it, and Spotify's own
-                // save date (distinct from LikedAtUtc, which is the local heart). The save date takes
-                // the earliest of the wishlist link and the liked-songs match cache: both are Spotify
-                // timestamps, and the earliest is the real "when did I save this" moment.
-                OriginKind = origin.Kind.ToString(),
-                OriginSource = origin.Source.ToString(),
-                OriginDetail = origin.Detail,
-                SpotifyAddedAtUtc = saveDates.SaveDateFor(s.Id, s.SpotifyId, origin.SpotifyAddedAtUtc),
-                // Spotify's save date for the Liked Songs collection *specifically* — what the library's
-                // "Spotify Liked" filter tests and orders by. SpotifyAddedAtUtc above cannot answer that:
-                // a playlist wishlist link also carries a date (when the track entered that playlist), so
-                // a track you never saved would read as liked. Only the liked-songs link and the
-                // liked_sync match cache (already filtered to that source) contribute here.
-                SpotifyLikedAtUtc = saveDates.SaveDateFor(
-                s.Id, s.SpotifyId,
-                origin.Source == SongOriginSource.SpotifyLiked ? origin.SpotifyAddedAtUtc : null),
-                s.HasMusicVideo,
-                // Whether the owner asked for this track or album completion added it. Unlike the derived
-                // Origin* fields above this is a stored column, so it's the one "My music" filters on.
-                // Kept as a string alongside IsAlbumFill below: shipped Android builds read this name.
-                AcquisitionIntent = s.AcquisitionIntent.ToString(),
-                // Two facts both clients used to work out for themselves — from a stringly-typed enum and
-                // from a status-plus-path pair, each with its own number-or-name handling. They are
-                // decided here now, so "is this built" and "did album completion add this" have one
-                // definition instead of one per client. Both were already computed server-side for rows
-                // shared with you (SharedSongRowDto) and in the duplicates projection; emitting them for
-                // your own rows too is what removes the asymmetry, not just the duplication.
-                //
-                // The clients keep their old derivations as a fallback, because a phone from the Play
-                // Store can be newer than the self-hosted server it talks to. Those fallbacks can go once
-                // no supported server predates this field.
-                IsAlbumFill = s.AcquisitionIntent == SongAcquisitionIntent.AlbumFill,
-                IsBuilt = s.LibraryBuildStatus == LibraryBuildStatus.Done && (s.DestinationPath != null || s.AudioAssetId != null),
-            };
-        }).ToList();
+                s.SourcePath, saveDates.LinkFor(s.Id), downloadDirectory, syncedSourceDirectory);
+            projected.Add(song.ListedAs(new OwnSongContext(
+                self.ShowsHostDetails,
+                origin,
+                // The save date takes the earliest of the wishlist link and the liked-songs match
+                // cache: both are Spotify timestamps, and the earliest is the real "when did I save
+                // this" moment.
+                SpotifyAddedAtUtc: saveDates.SaveDateFor(s.Id, s.SpotifyId, origin.SpotifyAddedAtUtc),
+                // Only the liked-songs link and the liked_sync match cache (already filtered to that
+                // source) contribute here: a playlist link's date is when the track entered that
+                // playlist, so a track you never saved would read as liked.
+                SpotifyLikedAtUtc: saveDates.SaveDateFor(
+                    s.Id, s.SpotifyId,
+                    origin.Source == SongOriginSource.SpotifyLiked ? origin.SpotifyAddedAtUtc : null))));
+        }
 
         // Anything shared with the caller, appended after their own rows. `includeDeleted` and
         // `enrichmentStatus` deliberately do not apply here — they are pipeline-triage filters over
@@ -579,7 +477,7 @@ public static class SongsEndpoints
         // Stamp: the grants, the grantors' names and songs, and the caller's listening state — see
         // the reads inside the resolver and the projection.
         var (sharedSongs, grantors) =
-            await SharedSongProjection.BuildAsync(db, scope, scope.Slices[0].GrantorUserId, ct);
+            await SharedSongProjection.BuildAsync(db, scope, self.GrantorUserId, ct);
 
         // List<object> so both row shapes serialize by their runtime type. An admin with no grants
         // gets an empty `grantors` array and an otherwise byte-identical payload to before.
@@ -594,8 +492,10 @@ public static class SongsEndpoints
         Dictionary<int, OriginalTagsDto>? originalTags = null;
         if (parsedStatusFilter)
         {
-            originalTags = await query
-                .Where(s => s.OriginalMetadataCaptured)
+            originalTags = await db.Songs.AsNoTracking()
+                .Where(s => (includeDeleted || s.DeletedAtUtc == null)
+                    && s.EnrichmentStatus == parsedStatus
+                    && s.OriginalMetadataCaptured)
                 // In id order, so the object's keys are written the same way whatever order the
                 // rows lie in the table: a write the change stamp ignores still moves a row.
                 .OrderBy(s => s.Id)
@@ -624,10 +524,11 @@ public static class SongsEndpoints
     internal static readonly JsonSerializerOptions SongsListJson = new(JsonSerializerDefaults.Web)
     {
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        Converters = { new OwnSongListRow.RenderedConverter() },
     };
 
     /// <summary>The body of <c>GET /songs</c>.</summary>
-    /// <param name="Songs">Own rows (anonymous, see <see cref="ListSongs"/>) then <see cref="SharedSongRowDto"/>s.</param>
+    /// <param name="Songs">Own rows (<see cref="OwnSongListRow"/>) then <see cref="SharedSongRowDto"/>s.</param>
     /// <param name="OriginalTags">Only for a status-filtered request; absent otherwise.</param>
     internal sealed record SongsListResponse(
         int Count,
@@ -638,8 +539,6 @@ public static class SongsEndpoints
 
     /// <summary>A file's tags from before enrichment changed them, for Tag review's queue rows.</summary>
     internal sealed record OriginalTagsDto(string? Title, string? Artist, string? Album);
-
-    private static DateTime OldestOf(DateTime? a, DateTime b) => a is { } value && value < b ? value : b;
 
     private static async Task<IResult> GetTrackLyrics(
         int id, MusicHoarderDbContext db, ILibraryScopeResolver scopeResolver, CancellationToken ct)
@@ -857,6 +756,7 @@ public static class SongsEndpoints
         MusicHoarderDbContext db,
         ILyricsTranscriptionService transcriber,
         TranscriptionAudioBudget budget,
+        IOptions<MusicEnricherOptions> options,
         CancellationToken ct)
     {
         if (!await transcriber.IsAvailableAsync(ct))
@@ -902,7 +802,7 @@ public static class SongsEndpoints
             {
                 if (song.LyricsStatus == LyricsStatus.Instrumental)
                     return false;
-                applied = LyricsResync.Apply(song, result, wordsStamp);
+                applied = LyricsResync.Apply(song, result, wordsStamp, options.Value.StorageMode);
                 return true;
             }, ct);
             if (applied is not { } stored)
@@ -1045,7 +945,8 @@ public static class SongsEndpoints
         }
     }
 
-    private static async Task<IResult> SetPreferredLyrics(int id, string? source, MusicHoarderDbContext db, CancellationToken ct)
+    internal static async Task<IResult> SetPreferredLyrics(
+        int id, string? source, MusicHoarderDbContext db, IOptions<MusicEnricherOptions> options, CancellationToken ct)
     {
         PreferredLyricsSource? parsed = source?.Trim().ToLowerInvariant() switch
         {
@@ -1065,12 +966,7 @@ public static class SongsEndpoints
 
         // Promote the choice into the file too: re-tag the built destination so external players
         // (Navidrome, etc.) embed the chosen lyrics. Only when the choice actually changed.
-        var retagQueued = false;
-        if (changed && song.LibraryBuildStatus == LibraryBuildStatus.Done)
-        {
-            song.RequeueForRetag();
-            retagQueued = true;
-        }
+        var retagQueued = changed && song.RequeueForLyricsRetag(options.Value.StorageMode);
         await db.SaveChangesAsync(ct);
 
         return Results.Ok(new
@@ -1129,13 +1025,14 @@ public static class SongsEndpoints
         int id,
         MusicHoarderDbContext db,
         EnrichmentPipelineChannel channel,
+        IOptions<MusicEnricherOptions> options,
         bool restoreOriginalMetadata = true,
         bool force = false)
     {
         // ProviderAttempts must be loaded — see ResetEnrichmentBatch.
         var song = await db.Songs
             .Include(s => s.ProviderAttempts)
-            .FirstOrDefaultAsync(s => s.Id == id);
+            .FirstOrDefaultAsync(s => s.Id == id && s.DeletedAtUtc == null);
         if (song is null)
             return Results.NotFound(new { message = $"Song with id {id} not found." });
 
@@ -1148,7 +1045,7 @@ public static class SongsEndpoints
             });
 
         song.ResetEnrichment(restoreOriginalMetadata, force);
-        song.ResetLibraryBuild();
+        song.ResetLibraryBuildAfterReview(options.Value.StorageMode);
 
         await db.SaveChangesAsync();
 
@@ -1217,13 +1114,27 @@ public static class SongsEndpoints
         MusicHoarderDbContext db,
         ILibraryScopeResolver scopeResolver,
         IPcmDecoder decoder,
-        CancellationToken ct)
+        CancellationToken ct,
+        int? bitrate = null,
+        bool? skipSmaller = null,
+        ITranscodeCacheService? transcodeCache = null)
     {
-        var found = await scopeResolver.ResolveSongAsync(db, id, ct);
+        var found = await scopeResolver.ResolveSongMediaAsync(db, id, ct);
         // Paths only where the self slice shows them: for a granted row they are the grantor's.
         return found is null
             ? SongNotFound()
-            : await StreamSongFileAsync(found.Value.Song, format, decoder, ct, includePaths: found.Value.Slice.ShowsHostDetails);
+            : await StreamSongFileAsync(
+                found.Value.Song.DestinationPath,
+                found.Value.Song.SourcePath,
+                format,
+                decoder,
+                ct,
+                includePaths: found.Value.Slice.ShowsHostDetails,
+                bitrate: bitrate,
+                sourceExtension: found.Value.Song.Extension,
+                sourceBitrate: found.Value.Song.Bitrate,
+                skipSmaller: skipSmaller ?? true,
+                transcodeCache: transcodeCache);
     }
 
     /// <summary>
@@ -1245,8 +1156,8 @@ public static class SongsEndpoints
     /// </summary>
     /// <param name="format">
     /// The <c>?format=</c> query value. Absent streams the file exactly as it is on disk; <c>wav</c>
-    /// streams it decoded as it goes (see <see cref="WavStreamResult"/>), which a client asks for only
-    /// when it cannot play the original.
+    /// streams it decoded as it goes (see <see cref="WavStreamResult"/>); <c>aac</c>, <c>opus</c>,
+    /// and <c>mp3</c> transcode on demand into a bounded disk cache (<see cref="ITranscodeCacheService"/>).
     /// </param>
     /// <param name="includePaths">
     /// Whether the "file missing" body may name the paths. Defaults to FALSE so every caller is
@@ -1267,8 +1178,23 @@ public static class SongsEndpoints
         IPcmDecoder decoder,
         CancellationToken ct,
         bool includePaths = false,
-        DecodePool decodePool = DecodePool.Library) =>
-        StreamSongFileAsync(song.DestinationPath, song.SourcePath, format, decoder, ct, includePaths, decodePool);
+        DecodePool decodePool = DecodePool.Library,
+        int? bitrate = null,
+        bool skipSmaller = true,
+        ITranscodeCacheService? transcodeCache = null) =>
+        StreamSongFileAsync(
+            song.DestinationPath,
+            song.SourcePath,
+            format,
+            decoder,
+            ct,
+            includePaths,
+            decodePool,
+            bitrate,
+            song.Extension,
+            song.Bitrate,
+            skipSmaller,
+            transcodeCache);
 
     internal static async Task<IResult> StreamSongFileAsync(
         string? destinationPath,
@@ -1277,27 +1203,41 @@ public static class SongsEndpoints
         IPcmDecoder decoder,
         CancellationToken ct,
         bool includePaths = false,
-        DecodePool decodePool = DecodePool.Library)
+        DecodePool decodePool = DecodePool.Library,
+        int? bitrate = null,
+        string? sourceExtension = null,
+        int? sourceBitrate = null,
+        bool skipSmaller = true,
+        ITranscodeCacheService? transcodeCache = null)
     {
         if (!StreamFormats.TryParse(format, out var streamFormat))
             return Results.BadRequest(new { message = "Unknown stream format." });
 
-        var filePath = ResolveAudioFilePath(destinationPath, sourcePath);
+        if (!StreamFormats.TryParseBitrate(bitrate, out var resolvedBitrate))
+            return Results.BadRequest(new { message = "Unsupported stream bitrate. Allowed values: 128, 192, 256, 320." });
 
-        if (filePath is null)
-            return includePaths
-                ? Results.NotFound(new
-                {
-                    message = "Audio file not found on disk.",
-                    sourcePath,
-                    destinationPath
-                })
-                : Results.NotFound(new { message = "Audio file not found on disk." });
+        if (string.IsNullOrEmpty(destinationPath) && string.IsNullOrEmpty(sourcePath))
+            return AudioFileNotFound(sourcePath, destinationPath, includePaths);
 
         if (streamFormat == StreamFormat.Wav)
         {
+            var wavPath = await RunMediaIoAsync(
+                () => ResolveAudioFilePath(destinationPath, sourcePath),
+                ct);
+            if (wavPath is null)
+                return AudioFileNotFound(sourcePath, destinationPath, includePaths);
+
             // A body that stays generic: the share endpoints serve this to anonymous callers.
-            var frames = await decoder.CountFramesAsync(filePath, ct);
+            var asked = Stopwatch.GetTimestamp();
+            long? frames;
+            try
+            {
+                frames = await decoder.CountFramesAsync(wavPath, decodePool, ct);
+            }
+            catch (TimeoutException)
+            {
+                return StreamBusyResult.Instance;
+            }
             if (frames is not > 0)
                 return Results.Problem(
                     detail: "The server could not read this track to convert it.",
@@ -1306,9 +1246,84 @@ public static class SongsEndpoints
                 return Results.Problem(
                     detail: "This track is too long to convert for playback.",
                     statusCode: StatusCodes.Status422UnprocessableEntity);
-            return new WavStreamResult(filePath, frames.Value, decoder, decodePool);
+            return new WavStreamResult(wavPath, frames.Value, decoder, decodePool)
+            {
+                MaxWait = WavStreamResult.ReplyWithin - Stopwatch.GetElapsedTime(asked),
+            };
         }
 
+        if (StreamFormats.IsTranscoded(streamFormat))
+        {
+            var resolvedPath = await RunMediaIoAsync(
+                () => ResolveAudioFilePath(destinationPath, sourcePath),
+                ct);
+            if (resolvedPath is null)
+                return AudioFileNotFound(sourcePath, destinationPath, includePaths);
+
+            var ext = !string.IsNullOrWhiteSpace(sourceExtension)
+                ? sourceExtension
+                : Path.GetExtension(resolvedPath);
+            var skipTranscode = skipSmaller
+                && AudioQuality.TierFor(ext) == AudioCodecTier.Lossy
+                && sourceBitrate is > 0
+                && sourceBitrate.Value <= resolvedBitrate;
+
+            if (!skipTranscode)
+            {
+                if (transcodeCache is null)
+                    return Results.Problem(
+                        detail: "Audio transcoding is not available on this server.",
+                        statusCode: StatusCodes.Status503ServiceUnavailable);
+
+                var transcoded = await transcodeCache.GetOrTranscodeAsync(
+                    resolvedPath, streamFormat, resolvedBitrate, decodePool, ct);
+
+                switch (transcoded.Outcome)
+                {
+                    case TranscodeOutcome.Busy:
+                        return new RetryAfterProblemResult(
+                            "The server is busy transcoding other streams. Try again shortly.",
+                            StatusCodes.Status503ServiceUnavailable,
+                            retryAfterSeconds: 2);
+                    case TranscodeOutcome.Unavailable:
+                        return Results.Problem(
+                            detail: "Audio transcoding is unavailable because ffmpeg is not installed.",
+                            statusCode: StatusCodes.Status503ServiceUnavailable);
+                    case TranscodeOutcome.Failed:
+                        return Results.Problem(
+                            detail: "The server could not transcode this track for playback.",
+                            statusCode: StatusCodes.Status500InternalServerError);
+                }
+
+                var cachedStream = await RunMediaIoAsync(
+                    () => TryOpenMediaReadStream(transcoded.FilePath!, ct),
+                    ct,
+                    onCanceled: static s => s?.Dispose());
+                if (cachedStream is null)
+                    return Results.Problem(
+                        detail: "The transcoded track could not be opened for streaming.",
+                        statusCode: StatusCodes.Status500InternalServerError);
+
+                var entityTag = transcoded.ETag is not null
+                    ? Microsoft.Net.Http.Headers.EntityTagHeaderValue.Parse(transcoded.ETag)
+                    : null;
+                return Results.Stream(
+                    cachedStream,
+                    contentType: transcoded.ContentType ?? StreamFormats.ContentTypeFor(streamFormat),
+                    entityTag: entityTag,
+                    enableRangeProcessing: true);
+            }
+        }
+
+        var opened = await RunMediaIoAsync(
+            () => TryOpenAudioStream(destinationPath, sourcePath, ct),
+            ct,
+            onCanceled: static result => result?.Stream.Dispose());
+
+        if (opened is null)
+            return AudioFileNotFound(sourcePath, destinationPath, includePaths);
+
+        var (stream, filePath) = opened.Value;
         var mimeType = Path.GetExtension(filePath)?.ToLowerInvariant() switch
         {
             ".mp3" => "audio/mpeg",
@@ -1324,15 +1339,103 @@ public static class SongsEndpoints
             _ => "application/octet-stream"
         };
 
-        var stream = new FileStream(
-            filePath,
-            FileMode.Open,
-            FileAccess.Read,
-            FileShare.Read,
-            bufferSize: 65536,
-            useAsync: true);
-
         return Results.Stream(stream, contentType: mimeType, enableRangeProcessing: true);
+    }
+
+    private static IResult AudioFileNotFound(string? sourcePath, string? destinationPath, bool includePaths) =>
+        includePaths
+            ? Results.NotFound(new
+            {
+                message = "Audio file not found on disk.",
+                sourcePath,
+                destinationPath
+            })
+            : Results.NotFound(new { message = "Audio file not found on disk." });
+
+    private static (FileStream Stream, string FilePath)? TryOpenAudioStream(
+        string? destinationPath,
+        string? sourcePath,
+        CancellationToken ct)
+    {
+        if (!string.IsNullOrEmpty(destinationPath))
+        {
+            var destStream = TryOpenMediaReadStream(destinationPath, ct);
+            if (destStream is not null)
+                return (destStream, destinationPath);
+        }
+
+        if (!string.IsNullOrEmpty(sourcePath) && !string.Equals(sourcePath, destinationPath, StringComparison.Ordinal))
+        {
+            var sourceStream = TryOpenMediaReadStream(sourcePath, ct);
+            if (sourceStream is not null)
+                return (sourceStream, sourcePath);
+        }
+
+        return null;
+    }
+
+    internal static FileStream? TryOpenMediaReadStream(string path, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        try
+        {
+            var stream = new FileStream(
+                path,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.Read,
+                bufferSize: 65536,
+                options: FileOptions.Asynchronous | FileOptions.SequentialScan);
+
+            if (ct.IsCancellationRequested)
+            {
+                stream.Dispose();
+                ct.ThrowIfCancellationRequested();
+            }
+
+            return stream;
+        }
+        catch (FileNotFoundException)
+        {
+            return null;
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return null;
+        }
+    }
+
+    // Bounds concurrent blocking media file I/O (audio/video stream opens, existence checks) so
+    // playback bursts on slow NAS storage cannot saturate Kestrel request threads. Kept separate
+    // from CoverIoGate so album-grid cover scans cannot starve playback. Aborted requests exit at
+    // the semaphore wait before touching disk, and streams opened just before cancellation are
+    // disposed immediately.
+    internal static readonly int MaxMediaIoConcurrency = Math.Clamp(Environment.ProcessorCount, 4, 16);
+    internal static readonly SemaphoreSlim MediaIoGate = new(MaxMediaIoConcurrency, MaxMediaIoConcurrency);
+
+    internal static async Task<T> RunMediaIoAsync<T>(
+        Func<T> work,
+        CancellationToken ct,
+        Action<T>? onCanceled = null)
+    {
+        await MediaIoGate.WaitAsync(ct).ConfigureAwait(false);
+        T result;
+        try
+        {
+            result = await Task.Run(work, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            MediaIoGate.Release();
+        }
+
+        if (ct.IsCancellationRequested)
+        {
+            onCanceled?.Invoke(result);
+            ct.ThrowIfCancellationRequested();
+        }
+
+        return result;
     }
 
     // Bounds concurrent blocking cover I/O (directory scans, file stats, TagLib reads) so album-grid
@@ -1352,12 +1455,6 @@ public static class SongsEndpoints
         {
             CoverIoGate.Release();
         }
-    }
-
-    private static long SafeLastWriteTicks(string path)
-    {
-        try { return File.GetLastWriteTimeUtc(path).Ticks; }
-        catch { return 0; }
     }
 
     internal static async Task<IResult> GetSongCover(
@@ -1401,9 +1498,45 @@ public static class SongsEndpoints
         // parent song's owner, and the song was already authorized above.
         Task<string?> FallbackVideoThumbAsync() => FindMusicVideoThumbnailAsync(db, song.Id, ct);
 
-        return await ServeCoverAsync(
+        var result = await ServeCoverAsync(
             song, coverArtResolver, thumbnails, coverCache, http, size, FallbackVideoThumbAsync,
             thumbCacheControl, fullCacheControl, version);
+        if (song.HasCoverArt && result is Microsoft.AspNetCore.Http.HttpResults.NotFound)
+            await ClearStaleCoverFlagAsync(song, db, coverArtResolver, ct);
+        return result;
+    }
+
+    /// <summary>
+    /// The app asks for a cover only while <see cref="SongMetadata.HasCoverArt"/> is set, and the cover
+    /// sweep fetches one only while it is not. A flag left behind by a cover that has since gone
+    /// therefore costs a full search on every page and keeps a new cover away. Clears it once the
+    /// files prove there is none; whatever writes a cover sets it again.
+    /// </summary>
+    private static async Task ClearStaleCoverFlagAsync(
+        SongMediaRef song, MusicHoarderDbContext db, ICoverArtResolver coverArtResolver, CancellationToken ct)
+    {
+        // A music video's thumbnail counts as a cover too, and its file may only be out of reach.
+        if (await db.SongMusicVideos.IgnoreQueryFilters().AnyAsync(v => v.SongId == song.Id && v.PurgedAtUtc == null, ct))
+            return;
+
+        var proven = await RunCoverIoAsync(() =>
+        {
+            var files = new[] { song.SourcePath, song.DestinationPath }
+                .Where(path => !string.IsNullOrEmpty(path) && File.Exists(path))
+                .ToList();
+            return files.Count > 0 && files.All(path => coverArtResolver.HasNoCover(path!));
+        }, ct);
+        if (!proven)
+            return;
+
+        // Only the row the search was made for: a cover written or a file moved meanwhile stands.
+        var row = await db.Songs.IgnoreQueryFilters().FirstOrDefaultAsync(
+            s => s.Id == song.Id && s.HasCoverArt && s.DestinationPath == song.DestinationPath
+                && s.LastModifiedUtc == song.LastModifiedUtc && s.CoverUpdatedAtUtc == song.CoverUpdatedAtUtc, ct);
+        if (row is null)
+            return;
+        row.HasCoverArt = false;
+        await db.SaveChangesAsync(ct);
     }
 
     /// <summary>
@@ -1444,7 +1577,7 @@ public static class SongsEndpoints
         var now = DateTime.UtcNow;
         if (coverCache.RestatDue(entry, now))
         {
-            var stamp = await RunCoverIoAsync(() => SafeLastWriteTicks(entry.IdentityPath), ioCt);
+            var stamp = await RunCoverIoAsync(() => CoverThumbnailService.SafeLastWriteTicks(entry.IdentityPath), ioCt);
             if (stamp != entry.IdentityStamp)
                 coverCache.Invalidate(song.Id);
             else
@@ -1497,7 +1630,7 @@ public static class SongsEndpoints
         MusicHoarderDbContext db, int songId, CancellationToken ct)
     {
         var videoFilePath = await db.SongMusicVideos.IgnoreQueryFilters().AsNoTracking()
-            .Where(v => v.SongId == songId)
+            .Where(v => v.SongId == songId && v.PurgedAtUtc == null)
             .Select(v => v.FilePath)
             .FirstOrDefaultAsync(ct);
         if (videoFilePath is null)
@@ -1519,25 +1652,6 @@ public static class SongsEndpoints
     /// no real cover art resolved — the common artful case skips that query altogether.
     /// </para>
     /// </summary>
-    internal static Task<IResult> ServeCoverAsync(
-        SongMetadata song,
-        ICoverArtResolver coverArtResolver,
-        ICoverThumbnailService thumbnails,
-        ICoverResolutionCache? coverCache,
-        HttpContext http,
-        int? size,
-        string? musicVideoThumbnailPath = null) =>
-        ServeCoverAsync(
-            new SongMediaRef(
-                song.Id, song.IsSynthetic, song.SourcePath, song.DestinationPath,
-                song.LastModifiedUtc, song.LibraryBuiltAtUtc, song.HasCoverArt, song.CoverUpdatedAtUtc),
-            coverArtResolver,
-            thumbnails,
-            coverCache,
-            http,
-            size,
-            musicVideoThumbnailPath is null ? null : () => Task.FromResult<string?>(musicVideoThumbnailPath));
-
     internal static async Task<IResult> ServeCoverAsync(
         SongMediaRef song,
         ICoverArtResolver coverArtResolver,
@@ -1613,7 +1727,7 @@ public static class SongsEndpoints
         if (coverCache is not null)
         {
             var identity = cover.FilePath ?? coverSourceAudioPath;
-            var identityStamp = await RunCoverIoAsync(() => SafeLastWriteTicks(identity), ioCt);
+            var identityStamp = await RunCoverIoAsync(() => CoverThumbnailService.SafeLastWriteTicks(identity), ioCt);
             coverCache.Store(song.Id, new CoverResolutionEntry(
                 AudioFilePath: filePath,
                 CoverFilePath: cover.FilePath,
@@ -1671,7 +1785,7 @@ public static class SongsEndpoints
             .ToList();
 
         // Project ONLY the columns DuplicateGroupProjection and keeper ranking read (avoids loading
-        // lyrics, translations, and tag snapshots while preserving the full Fingerprint contract).
+        // lyrics, translations and tag snapshots), and of the fingerprint only the part a member shows.
         var songs = await db.Songs
             .AsNoTracking()
             .Where(s => songIds.Contains(s.Id) && s.DeletedAtUtc == null)
@@ -1692,7 +1806,9 @@ public static class SongsEndpoints
                 TrackNumber = s.TrackNumber,
                 DurationSeconds = s.DurationSeconds,
                 Bitrate = s.Bitrate,
-                Fingerprint = s.Fingerprint,
+                Fingerprint = s.Fingerprint == null || s.Fingerprint.Length <= DuplicateGroupProjection.FingerprintStartLength
+                    ? s.Fingerprint
+                    : s.Fingerprint.Substring(0, DuplicateGroupProjection.FingerprintStartLength),
                 IsDuplicate = s.IsDuplicate,
                 DuplicateOfId = s.DuplicateOfId,
                 EnrichmentStatus = s.EnrichmentStatus,
@@ -1705,7 +1821,10 @@ public static class SongsEndpoints
         return Results.Ok(DuplicateGroupProjection.Build(links, songs));
     }
 
-    internal static async Task<IResult> ManualReviewTrack(int id, ManualReviewRequest request, MusicHoarderDbContext db)
+    private const int MaxReviewTextLength = 512;
+
+    internal static async Task<IResult> ManualReviewTrack(
+        int id, ManualReviewRequest request, MusicHoarderDbContext db, IOptions<MusicEnricherOptions> options)
     {
         var song = await db.Songs.FirstOrDefaultAsync(s => s.Id == id);
         if (song is null)
@@ -1724,6 +1843,8 @@ public static class SongsEndpoints
         var decision = request.Decision?.Trim().ToLowerInvariant();
         if (decision is not ("approve" or "reject"))
             return Results.BadRequest(new { message = "Decision must be 'approve' or 'reject'." });
+        if (new[] { request.Artist, request.AlbumArtist, request.Album, request.Title, request.RejectReason }.Any(v => v?.Length > MaxReviewTextLength))
+            return Results.BadRequest(new { message = $"A name is limited to {MaxReviewTextLength} characters." });
 
         if (decision == "approve")
         {
@@ -1742,7 +1863,7 @@ public static class SongsEndpoints
             song.EnrichmentStatus = EnrichmentStatus.Matched;
             song.EnrichmentError = null;
             song.LockManualApproval();
-            song.ResetLibraryBuild();
+            song.ResetLibraryBuildAfterReview(options.Value.StorageMode);
         }
         else
         {
@@ -1771,7 +1892,252 @@ public static class SongsEndpoints
         });
     }
 
-    private static async Task<IResult> BulkApprove(BulkApproveRequest? request, MusicHoarderDbContext db)
+    internal const int MaxCoverUploadBytes = 10 * 1024 * 1024;
+
+    internal static async Task<IResult> UpdateSongMetadata(
+        int id,
+        UpdateSongMetadataRequest request,
+        MusicHoarderDbContext db,
+        CancellationToken ct = default)
+    {
+        var song = await db.Songs.FirstOrDefaultAsync(s => s.Id == id, ct);
+        if (song is null)
+            return Results.NotFound(new { message = $"Song with id {id} not found." });
+
+        if (!LibraryOwner.Owns(song.OwnerUserId))
+            return Results.Json(new { error = RouteHandlerBuilderExtensions.AdminRequired }, statusCode: StatusCodes.Status403Forbidden);
+
+        if (song.IsDeleted)
+            return Results.UnprocessableEntity(new { message = "Cannot edit a deleted song." });
+
+        if (request.Year is <= 0)
+            return Results.BadRequest(new { message = "Year must be a positive integer." });
+        if (request.TrackNumber is <= 0)
+            return Results.BadRequest(new { message = "Track number must be a positive integer." });
+        if (request.DiscNumber is <= 0)
+            return Results.BadRequest(new { message = "Disc number must be a positive integer." });
+
+        if (request.ClearYear && request.Year.HasValue)
+            return Results.BadRequest(new { message = "Cannot set both year and clearYear." });
+        if (request.ClearTrackNumber && request.TrackNumber.HasValue)
+            return Results.BadRequest(new { message = "Cannot set both trackNumber and clearTrackNumber." });
+        if (request.ClearDiscNumber && request.DiscNumber.HasValue)
+            return Results.BadRequest(new { message = "Cannot set both discNumber and clearDiscNumber." });
+
+        song.CaptureOriginalMetadata();
+
+        if (request.Title is not null)
+            song.Title = NormalizeOptionalTag(request.Title);
+        if (request.Artist is not null)
+        {
+            var artist = NormalizeOptionalTag(request.Artist);
+            if (!string.Equals(artist, song.Artist, StringComparison.Ordinal))
+            {
+                song.Artist = artist;
+                // The ARTISTS tag is written from this list, so the old names would live on in players
+                // that read it. Not cleared: the credit healer refills an empty list from the old match.
+                song.Artists = artist;
+                song.ArtistMusicBrainzIds = null;
+            }
+        }
+        if (request.AlbumArtist is not null)
+            song.AlbumArtist = NormalizeOptionalTag(request.AlbumArtist);
+        if (request.Album is not null)
+            song.Album = NormalizeOptionalTag(request.Album);
+        if (request.ClearYear)
+            song.Year = null;
+        else if (request.Year.HasValue)
+            song.Year = request.Year.Value;
+        if (request.ClearTrackNumber)
+            song.TrackNumber = null;
+        else if (request.TrackNumber.HasValue)
+            song.TrackNumber = request.TrackNumber.Value;
+        if (request.ClearDiscNumber)
+            song.DiscNumber = null;
+        else if (request.DiscNumber.HasValue)
+            song.DiscNumber = request.DiscNumber.Value;
+        if (request.Genre is not null)
+            song.Genre = NormalizeOptionalTag(request.Genre);
+
+        // The lock below keeps enrichment away, and only matched tracks are built: a track nobody had
+        // matched yet would otherwise never reach the library.
+        if (song.EnrichmentStatus != EnrichmentStatus.Matched)
+        {
+            song.EnrichmentStatus = EnrichmentStatus.Matched;
+            song.EnrichmentError = null;
+            song.ResetLibraryBuild();
+        }
+        song.LockManualApproval();
+
+        await db.SaveChangesAsync(ct);
+
+        return Results.Ok(new
+        {
+            song.Id,
+            song.FileName,
+            song.Title,
+            song.Artist,
+            song.AlbumArtist,
+            song.Album,
+            song.Year,
+            song.TrackNumber,
+            song.DiscNumber,
+            song.Genre,
+            song.EnrichmentStatus,
+            song.LibraryBuildStatus,
+            song.IsManuallyApproved,
+            song.ManuallyApprovedAtUtc,
+            song.HasCoverArt,
+            CoverVersion = song.HasCoverArt
+                ? CoverVersionStamp.ForSong(
+                    song.Id, song.LastModifiedUtc, song.LibraryBuiltAtUtc, song.HasCoverArt,
+                    song.DestinationPath, song.SourcePath, song.CoverUpdatedAtUtc)
+                : null,
+        });
+    }
+
+    internal static async Task<IResult> UploadSongCover(
+        int id,
+        HttpRequest httpRequest,
+        MusicHoarderDbContext db,
+        IAlbumCoverWriter coverWriter,
+        IFileSystem fileSystem,
+        CancellationToken ct = default)
+    {
+        if (httpRequest.ContentLength is > MaxCoverUploadBytes + 1024 * 64)
+            return Results.Json(
+                new { message = "Cover image must be 10 MB or smaller." },
+                statusCode: StatusCodes.Status413PayloadTooLarge);
+
+        var bodySizeFeature = httpRequest.HttpContext.Features.Get<IHttpMaxRequestBodySizeFeature>();
+        if (bodySizeFeature is { IsReadOnly: false })
+            bodySizeFeature.MaxRequestBodySize = MaxCoverUploadBytes + 1024 * 64;
+        if (!httpRequest.HasFormContentType)
+            return Results.BadRequest(new { message = "Expected multipart/form-data upload." });
+
+        IFormCollection form;
+        try
+        {
+            if (httpRequest.HttpContext.Features.Get<IFormFeature>()?.Form is null)
+            {
+                httpRequest.HttpContext.Features.Set<IFormFeature>(new FormFeature(httpRequest, new FormOptions
+                {
+                    MultipartBodyLengthLimit = MaxCoverUploadBytes + 1024 * 64,
+                }));
+            }
+            form = await httpRequest.ReadFormAsync(ct);
+        }
+        catch (Exception ex) when (ex is InvalidDataException or BadHttpRequestException)
+        {
+            return Results.Json(
+                new { message = "Cover image is too large or malformed." },
+                statusCode: StatusCodes.Status413PayloadTooLarge);
+        }
+
+        var song = await db.Songs.FirstOrDefaultAsync(s => s.Id == id, ct);
+        if (song is null)
+            return Results.NotFound(new { message = $"Song with id {id} not found." });
+
+        if (!LibraryOwner.Owns(song.OwnerUserId))
+            return Results.Json(new { error = RouteHandlerBuilderExtensions.AdminRequired }, statusCode: StatusCodes.Status403Forbidden);
+
+        if (song.IsDeleted)
+            return Results.UnprocessableEntity(new { message = "Cannot update cover for a deleted song." });
+
+        var file = form.Files.GetFile("file") ?? (form.Files.Count > 0 ? form.Files[0] : null);
+        if (file is null || file.Length == 0)
+            return Results.BadRequest(new { message = "Cover image file is required." });
+
+        if (file.Length > MaxCoverUploadBytes)
+            return Results.Json(
+                new { message = "Cover image must be 10 MB or smaller." },
+                statusCode: StatusCodes.Status413PayloadTooLarge);
+
+        byte[] bytes;
+        await using (var stream = file.OpenReadStream())
+        using (var ms = new MemoryStream((int)Math.Min(file.Length, MaxCoverUploadBytes)))
+        {
+            var buffer = new byte[81920];
+            int totalRead = 0;
+            int read;
+            while ((read = await stream.ReadAsync(buffer, ct)) > 0)
+            {
+                totalRead += read;
+                if (totalRead > MaxCoverUploadBytes)
+                {
+                    return Results.Json(
+                        new { message = "Cover image must be 10 MB or smaller." },
+                        statusCode: StatusCodes.Status413PayloadTooLarge);
+                }
+                ms.Write(buffer, 0, read);
+            }
+            bytes = ms.ToArray();
+        }
+
+        if (bytes.Length == 0)
+            return Results.BadRequest(new { message = "Cover image file is empty." });
+
+        var contentType = CoverArtResolver.SniffImageMime(bytes);
+        if (contentType is null)
+            return Results.BadRequest(new { message = "Unsupported image format. Upload a JPEG, PNG, WebP, GIF, or BMP image." });
+
+        if (string.IsNullOrWhiteSpace(song.DestinationPath))
+            return Results.UnprocessableEntity(new { message = "Track has no destination folder yet. Build the library before uploading custom cover art." });
+
+        var destinationDirectory = fileSystem.Path.GetDirectoryName(song.DestinationPath);
+        if (string.IsNullOrWhiteSpace(destinationDirectory))
+            return Results.UnprocessableEntity(new { message = "Track has no valid destination folder." });
+
+        var writeResult = await coverWriter.WriteCustomCover(destinationDirectory, bytes, contentType, ct);
+        if (!writeResult.Written)
+            return Results.UnprocessableEntity(new { message = "Destination folder does not exist on disk." });
+
+        await DestinationCoverFlagger.FlagFolderAsync(
+            db, destinationDirectory, fileSystem.Path.DirectorySeparatorChar, ct);
+
+        var staleAttempt = await db.AlbumCoverFetchAttempts
+            .FirstOrDefaultAsync(a => a.AlbumFolder == destinationDirectory, ct);
+        if (staleAttempt is not null)
+            db.AlbumCoverFetchAttempts.Remove(staleAttempt);
+
+        db.LibraryWriteEvents.Add(new LibraryWriteEvent
+        {
+            OwnerUserId = song.OwnerUserId,
+            RunId = Guid.NewGuid(),
+            SongId = song.Id,
+            Kind = LibraryWriteEventKind.AlbumCoverWritten,
+            WrittenAtUtc = DateTime.UtcNow,
+            AlbumFolder = destinationDirectory,
+            AlbumArtist = song.AlbumArtist,
+            Album = song.Album,
+            FieldName = "Cover",
+            NewValue = "manual",
+        });
+
+        await db.SaveChangesAsync(ct);
+
+        var coverVersion = CoverVersionStamp.ForSong(
+            song.Id, song.LastModifiedUtc, song.LibraryBuiltAtUtc, song.HasCoverArt,
+            song.DestinationPath, song.SourcePath, song.CoverUpdatedAtUtc);
+
+        return Results.Ok(new
+        {
+            song.Id,
+            song.HasCoverArt,
+            song.CoverUpdatedAtUtc,
+            CoverVersion = coverVersion,
+            ContentType = contentType,
+        });
+    }
+
+    private static string? NormalizeOptionalTag(string value)
+    {
+        var trimmed = value.Trim();
+        return trimmed.Length == 0 ? null : trimmed;
+    }
+
+    private static async Task<IResult> BulkApprove(
+        BulkApproveRequest? request, MusicHoarderDbContext db, IOptions<MusicEnricherOptions> options)
     {
         var minConfidence = request?.MinConfidence ?? 0.75;
 
@@ -1800,7 +2166,7 @@ public static class SongsEndpoints
             song.EnrichmentStatus = EnrichmentStatus.Matched;
             song.EnrichmentError = null;
             song.LockManualApproval();
-            song.ResetLibraryBuild();
+            song.ResetLibraryBuildAfterReview(options.Value.StorageMode);
             approvedIds.Add(song.Id);
         }
 
@@ -1878,6 +2244,8 @@ public static class SongsEndpoints
             album = song.Album,
             year = song.Year,
             trackNumber = song.TrackNumber,
+            discNumber = song.DiscNumber,
+            genre = song.Genre,
             isrc = song.Isrc,
             musicBrainzId = song.MusicBrainzId,
             musicBrainzReleaseId = song.MusicBrainzReleaseId,

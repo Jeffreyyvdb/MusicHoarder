@@ -1,6 +1,7 @@
 package com.musichoarder.nativeaudio;
 
 import android.content.Context;
+import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import androidx.annotation.NonNull;
@@ -13,16 +14,23 @@ import androidx.media3.common.MediaItem;
 import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
+import androidx.media3.common.audio.AudioProcessor;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.datasource.DataSource;
+import androidx.media3.datasource.DefaultDataSource;
 import androidx.media3.datasource.okhttp.OkHttpDataSource;
+import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.audio.AudioSink;
+import androidx.media3.exoplayer.audio.DefaultAudioSink;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
+import java.io.File;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import okhttp3.OkHttpClient;
 
 /**
@@ -49,10 +57,13 @@ final class AudioEngine implements Player.Listener {
 
     private final ExoPlayer player;
     private final Player sessionPlayer;
+    private final ReplayGainAudioProcessor gainProcessor = new ReplayGainAudioProcessor();
     private final DataSource.Factory dataSourceFactory;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final WidgetPublisher widgets;
     private final SkipOutbox skips;
+    private final DownloadCenter downloads;
+    private final DownloadCenter.FilesChangedListener filesChangedListener = this::refreshUpcomingDownloads;
 
     @Nullable
     private Listener listener;
@@ -74,16 +85,32 @@ final class AudioEngine implements Player.Listener {
         @Override
         public void run() {
             // The position only: the widgets are redrawn on changes, never on the clock.
-            if (loaded) emit("state", state());
+            if (loaded) emit("state", statePayload(false, false));
             if (player.isPlaying()) handler.postDelayed(this, TICK_MS);
         }
     };
 
     AudioEngine(Context context) {
         OkHttpClient client = AuthorisedHttp.client();
-        dataSourceFactory = new OkHttpDataSource.Factory(client);
+        dataSourceFactory = new DefaultDataSource.Factory(context, new OkHttpDataSource.Factory(client));
 
-        player = new ExoPlayer.Builder(context)
+        DefaultRenderersFactory renderersFactory = new DefaultRenderersFactory(context) {
+            @Nullable
+            @Override
+            protected AudioSink buildAudioSink(
+                Context ctx,
+                boolean enableFloatOutput,
+                boolean enableAudioTrackPlaybackParams
+            ) {
+                return new DefaultAudioSink.Builder(ctx)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .setAudioProcessors(new AudioProcessor[] { gainProcessor })
+                    .build();
+            }
+        };
+
+        player = new ExoPlayer.Builder(context, renderersFactory)
             .setMediaSourceFactory(new DefaultMediaSourceFactory(context).setDataSourceFactory(dataSourceFactory))
             .setAudioAttributes(
                 new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
@@ -98,6 +125,8 @@ final class AudioEngine implements Player.Listener {
         // A new engine holds nothing: whatever the widget says a previous one was doing is over.
         widgets = WidgetPublisher.get(context);
         skips = SkipOutbox.get(context);
+        downloads = DownloadCenter.get(context);
+        downloads.addFilesChangedListener(filesChangedListener);
         widgets.demote();
     }
 
@@ -124,6 +153,7 @@ final class AudioEngine implements Player.Listener {
     }
 
     void release() {
+        downloads.removeFilesChangedListener(filesChangedListener);
         widgets.demote();
         handler.removeCallbacksAndMessages(null);
         player.removeListener(this);
@@ -158,11 +188,12 @@ final class AudioEngine implements Player.Listener {
             // Already there: the song before it ended a moment ago.
             if (index > 0) player.removeMediaItems(0, index);
         } else {
-            player.setMediaItem(track.toMediaItem(), Math.round(position * 1000));
+            player.setMediaItem(resolveMediaItem(track), Math.round(position * 1000));
             player.prepare();
         }
+        gainProcessor.setGain(track.gain);
         player.setPlayWhenReady(autoplay);
-        emitState();
+        emitState(true);
     }
 
     /**
@@ -180,22 +211,67 @@ final class AudioEngine implements Player.Listener {
 
         // Keep what already matches: the next item is usually buffered by now.
         int keep = 0;
-        while (keep < wanted && first + keep < count && player.getMediaItemAt(first + keep).mediaId.equals(tracks.get(keep).url)) {
+        while (keep < wanted && first + keep < count) {
+            MediaItem existing = player.getMediaItemAt(first + keep);
+            Track nextTrack = tracks.get(keep);
+            MediaItem resolved = resolveMediaItem(nextTrack);
+            if (!existing.mediaId.equals(nextTrack.url) || !sameResolvedUris(existing, resolved)) {
+                break;
+            }
+            if (Math.abs(Track.gainOf(existing) - nextTrack.gain) > 0.0001f) {
+                player.replaceMediaItem(first + keep, resolved);
+            }
             keep++;
         }
         if (first + keep < count) player.removeMediaItems(first + keep, count);
         ArrayList<MediaItem> added = new ArrayList<>();
-        for (int i = keep; i < wanted; i++) added.add(tracks.get(i).toMediaItem());
+        for (int i = keep; i < wanted; i++) added.add(resolveMediaItem(tracks.get(i)));
         if (!added.isEmpty()) player.addMediaItems(added);
     }
 
-    /** New words for the track that is loaded (its library row arrived after it started). */
+    /** New words (or updated ReplayGain scaling) for the track that is loaded. */
     void setMetadata(Track track, int loadId) {
         if (!loaded || loadId != this.loadId || player.getMediaItemCount() == 0) return;
         int index = player.getCurrentMediaItemIndex();
         if (player.getMediaItemAt(index).mediaId.equals(track.url)) {
-            player.replaceMediaItem(index, track.toMediaItem());
+            gainProcessor.setGain(track.gain);
+            player.replaceMediaItem(index, resolveMediaItem(track));
         }
+    }
+
+    private MediaItem resolveMediaItem(Track track) {
+        File localAudio = downloads.localAudio(track.url);
+        File localArt = downloads.localArt(track.artwork);
+        return track.toMediaItem(
+            localAudio == null ? null : Uri.fromFile(localAudio),
+            localArt == null ? null : Uri.fromFile(localArt)
+        );
+    }
+
+    /**
+     * Refreshes queued upcoming MediaItems when a track finishes downloading or is removed, so
+     * already-queued items switch to local {@code file://} URIs before connectivity drops.
+     */
+    private void refreshUpcomingDownloads() {
+        if (!loaded || player.getMediaItemCount() <= 1) return;
+        int first = player.getCurrentMediaItemIndex() + 1;
+        int count = player.getMediaItemCount();
+        for (int i = first; i < count; i++) {
+            MediaItem existing = player.getMediaItemAt(i);
+            Track track = Track.of(existing);
+            if (track == null) continue;
+            MediaItem resolved = resolveMediaItem(track);
+            if (!sameResolvedUris(existing, resolved)) {
+                player.replaceMediaItem(i, resolved);
+            }
+        }
+    }
+
+    private static boolean sameResolvedUris(MediaItem left, MediaItem right) {
+        Uri leftAudio = left.localConfiguration == null ? null : left.localConfiguration.uri;
+        Uri rightAudio = right.localConfiguration == null ? null : right.localConfiguration.uri;
+        return Objects.equals(leftAudio, rightAudio)
+            && Objects.equals(left.mediaMetadata.artworkUri, right.mediaMetadata.artworkUri);
     }
 
     void play(int seq) {
@@ -235,6 +311,10 @@ final class AudioEngine implements Player.Listener {
         player.setVolume(volume);
     }
 
+    void setRepeatMode(String mode) {
+        player.setRepeatMode("one".equals(mode) ? Player.REPEAT_MODE_ONE : Player.REPEAT_MODE_OFF);
+    }
+
     void stop() {
         loadId += 1;
         loaded = false;
@@ -258,6 +338,10 @@ final class AudioEngine implements Player.Listener {
     }
 
     JSObject state() {
+        return statePayload(true, true);
+    }
+
+    private JSObject statePayload(boolean includeTrail, boolean includeUpcoming) {
         long duration = player.getDuration();
         // "paused" is someone's doing (Pause, a call taking the audio focus, headphones coming
         // out). Anything else that keeps a wanted song silent is "waiting", which the page's
@@ -273,18 +357,59 @@ final class AudioEngine implements Player.Listener {
         } else {
             status = player.isPlaying() ? "playing" : "waiting";
         }
-        JSArray urls = new JSArray();
-        for (String url : trail) urls.put(url);
+        List<String> upcomingUrls = null;
+        if (includeUpcoming) {
+            upcomingUrls = new ArrayList<>();
+            if (loaded) {
+                int first = player.getCurrentMediaItemIndex() + 1;
+                int count = player.getMediaItemCount();
+                for (int i = first; i < count; i++) {
+                    upcomingUrls.add(player.getMediaItemAt(i).mediaId);
+                }
+            }
+        }
+        return buildStatePayload(
+            loadId,
+            seq,
+            Math.max(0, trail.size() - 1),
+            status,
+            Math.max(0, player.getCurrentPosition()) / 1000.0,
+            duration == C.TIME_UNSET || duration <= 0 ? 0 : duration / 1000.0,
+            endedAtTail,
+            includeTrail ? trail : null,
+            upcomingUrls
+        );
+    }
 
+    static JSObject buildStatePayload(
+        int loadId,
+        int seq,
+        int index,
+        String status,
+        double position,
+        double duration,
+        boolean ended,
+        @Nullable List<String> trail,
+        @Nullable List<String> upcoming
+    ) {
         JSObject state = new JSObject();
         state.put("loadId", loadId);
         state.put("seq", seq);
-        state.put("index", Math.max(0, trail.size() - 1));
-        state.put("trail", urls);
+        state.put("index", index);
+        if (trail != null) {
+            JSArray urls = new JSArray();
+            for (String url : trail) urls.put(url);
+            state.put("trail", urls);
+        }
+        if (upcoming != null) {
+            JSArray upcomingUrls = new JSArray();
+            for (String url : upcoming) upcomingUrls.put(url);
+            state.put("upcoming", upcomingUrls);
+        }
         state.put("status", status);
-        state.put("position", Math.max(0, player.getCurrentPosition()) / 1000.0);
-        state.put("duration", duration == C.TIME_UNSET || duration <= 0 ? 0 : duration / 1000.0);
-        state.put("ended", endedAtTail);
+        state.put("position", position);
+        state.put("duration", duration);
+        state.put("ended", ended);
         return state;
     }
 
@@ -299,10 +424,11 @@ final class AudioEngine implements Player.Listener {
         if (!byItself && !asked) return;
 
         trail.add(item.mediaId);
+        gainProcessor.setGain(Track.gainOf(item));
         // The current item stays first, so "what follows" is simply the rest of the list.
         int index = player.getCurrentMediaItemIndex();
         if (index > 0) player.removeMediaItems(0, index);
-        emitState();
+        emitState(true);
     }
 
     @Override
@@ -356,7 +482,7 @@ final class AudioEngine implements Player.Listener {
 
     @Override
     public void onPositionDiscontinuity(@NonNull Player.PositionInfo oldPosition, @NonNull Player.PositionInfo newPosition, int reason) {
-        if (reason == Player.DISCONTINUITY_REASON_SEEK) emitState();
+        if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION) emitState();
     }
 
     private void emit(String event, JSObject data) {
@@ -364,8 +490,12 @@ final class AudioEngine implements Player.Listener {
     }
 
     private void emitState() {
+        emitState(false);
+    }
+
+    private void emitState(boolean includeTrail) {
         if (!loaded) return;
-        emit("state", state());
+        emit("state", statePayload(includeTrail, false));
         publishWidgets();
     }
 

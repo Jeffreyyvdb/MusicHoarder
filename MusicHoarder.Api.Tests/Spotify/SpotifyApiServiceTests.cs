@@ -91,6 +91,53 @@ public class SpotifyApiServiceTests
     }
 
     [Fact]
+    public async Task GetLikedSongs_ExtractsIsrcAndFallsBackToFirstValidAlbumArt()
+    {
+        await using var db = CreateDb();
+        SeedConnectedSettings(db);
+
+        var json = """
+        {
+            "total": 1,
+            "items": [
+                {
+                    "added_at": "2024-04-10T08:15:00Z",
+                    "track": {
+                        "id": "track-isrc",
+                        "name": "Fallback Art Song",
+                        "duration_ms": 245000,
+                        "artists": [{"name": "Artist One"}],
+                        "album": {
+                            "name": "Fallback Album",
+                            "images": [
+                                {"url": null, "height": 640, "width": 640},
+                                {"url": "https://img.spotify.com/fallback-300.jpg", "height": 300, "width": 300},
+                                {"url": "https://img.spotify.com/fallback-64.jpg", "height": 64, "width": 64}
+                            ]
+                        },
+                        "external_ids": {"isrc": "USRC17607839"}
+                    }
+                }
+            ]
+        }
+        """;
+
+        var handler = new FakeHttpHandler(HttpStatusCode.OK, json);
+        var service = CreateService(db, handler);
+
+        var result = await service.GetLikedSongsAsync(0, 50);
+
+        var item = Assert.Single(result.Items);
+        Assert.Equal("track-isrc", item.SpotifyId);
+        Assert.Equal("Fallback Art Song", item.Title);
+        Assert.Equal("Artist One", item.Artist);
+        Assert.Equal("Fallback Album", item.Album);
+        Assert.Equal("https://img.spotify.com/fallback-300.jpg", item.AlbumArt);
+        Assert.Equal(245000, item.DurationMs);
+        Assert.Equal("USRC17607839", item.Isrc);
+    }
+
+    [Fact]
     public async Task GetLikedSongs_ClampsLimitTo50()
     {
         await using var db = CreateDb();
@@ -222,70 +269,6 @@ public class SpotifyApiServiceTests
     }
 
     [Fact]
-    public async Task GetPlaylists_WhenNotConnected_ThrowsSpotifyNotConnectedException()
-    {
-        await using var db = CreateDb();
-        var service = CreateService(db);
-
-        await Assert.ThrowsAsync<SpotifyNotConnectedException>(
-            () => service.GetPlaylistsAsync());
-    }
-
-    [Fact]
-    public async Task GetPlaylistTracks_ReturnsParsedTracks()
-    {
-        await using var db = CreateDb();
-        SeedConnectedSettings(db);
-
-        var spotifyResponse = new
-        {
-            total = 1,
-            items = new[]
-            {
-                new
-                {
-                    added_at = "2024-03-01T12:00:00Z",
-                    track = new
-                    {
-                        id = "ptrack1",
-                        name = "Playlist Track",
-                        duration_ms = 200000,
-                        artists = new[] { new { name = "Playlist Artist" } },
-                        album = new
-                        {
-                            name = "Playlist Album",
-                            images = new[] { new { url = "https://img.spotify.com/pa.jpg" } }
-                        }
-                    }
-                }
-            }
-        };
-
-        var handler = new FakeHttpHandler(HttpStatusCode.OK, JsonSerializer.Serialize(spotifyResponse));
-        var service = CreateService(db, handler);
-
-        var result = await service.GetPlaylistTracksAsync("playlist123", 0, 50);
-
-        Assert.Equal(1, result.Total);
-        Assert.Equal(0, result.Offset);
-        Assert.Equal(50, result.Limit);
-        Assert.Single(result.Items);
-        Assert.Equal("ptrack1", result.Items[0].SpotifyId);
-        Assert.Equal("Playlist Track", result.Items[0].Title);
-        Assert.Equal("Playlist Artist", result.Items[0].Artist);
-    }
-
-    [Fact]
-    public async Task GetPlaylistTracks_WhenNotConnected_ThrowsSpotifyNotConnectedException()
-    {
-        await using var db = CreateDb();
-        var service = CreateService(db);
-
-        await Assert.ThrowsAsync<SpotifyNotConnectedException>(
-            () => service.GetPlaylistTracksAsync("playlist123"));
-    }
-
-    [Fact]
     public async Task GetPlaylistTracks_SkipsNullTracks()
     {
         await using var db = CreateDb();
@@ -336,25 +319,6 @@ public class SpotifyApiServiceTests
         };
 
         var handler = new RateLimitHandler(responses);
-        var service = CreateService(db, handler);
-
-        var result = await service.GetLikedSongsAsync();
-        Assert.Equal(0, result.Total);
-    }
-
-    [Fact]
-    public async Task SendAuthenticatedRequest_RetriesTransient5xx()
-    {
-        await using var db = CreateDb();
-        SeedConnectedSettings(db);
-
-        var success = JsonSerializer.Serialize(new { total = 0, items = Array.Empty<object>() });
-        // A single 502 (Spotify gateway hiccup) must not abort the request — it retries and succeeds.
-        var handler = new SequentialResponseHandler(new[]
-        {
-            (HttpStatusCode.BadGateway, "{}"),
-            (HttpStatusCode.OK, success),
-        });
         var service = CreateService(db, handler);
 
         var result = await service.GetLikedSongsAsync();

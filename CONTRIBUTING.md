@@ -28,7 +28,14 @@ dotnet user-secrets set "Parameters:source-directory" "/tmp/musichoarder-source"
 dotnet user-secrets set "Parameters:destination-directory" "/tmp/musichoarder-dest" --project MusicHoarder.AppHost
 ```
 
-See `README.md` for the architecture overview and configuration details.
+See [`README.md`](README.md) for the architecture overview and
+[`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md) for the configuration reference.
+
+To start the frontend on its own, find the API port in the Aspire dashboard and run:
+
+```bash
+cd frontend && MUSICHOARDER_API_URL=http://localhost:<api-port> PORT=3000 bun run dev
+```
 
 ## Running checks locally
 
@@ -95,6 +102,39 @@ semantic-release, and your commit subject decides the release bump.
 
 Most conventions are enforced by the lint rules in `frontend/oxlint/` and the tests; a failing
 check's message says what the rule is and why.
+
+## Releases and deployment
+
+Deploying and releasing are separate:
+
+- **Every push to `main`** that passes CI builds the `:edge` images and redeploys the maintainer's
+  instance (`aspire-deploy.yml`).
+- **Every Monday at 07:00 UTC**, or by hand, `release.yml` cuts one version for the whole repo from
+  the week's commits. It publishes the GitHub Release, the `:latest` and semver image tags, and the
+  Android and iOS builds.
+
+Each workflow in [`.github/workflows/`](.github/workflows) documents itself in its header.
+
+### Zero-downtime deploys
+
+The production compose file (`MusicHoarder.AppHost/aspire-output/docker-compose.yaml`) starts a new
+container and waits for its healthcheck before it stops the old one. This works only when the file
+runs as a Docker Swarm stack. Plain `docker compose up` ignores these keys and stops the old
+container first.
+
+- In Dokploy, set the service's **Compose Type** to **Docker Stack**.
+- Deploy with `--resolve-image always`. Swarm ignores `pull_policy`, so an unchanged tag such as
+  `:edge` is not pulled again without it.
+- Keep the `traefik.swarm.lbswarm=true` label on both services. Without it, Traefik keeps routing to
+  the stopped container for up to 15 seconds, which shows as 502 errors on every deploy.
+- A replaced frontend finishes the songs it is sending, for up to ten minutes (`stop_grace_period`).
+  When the API is replaced, the frontend asks the new one for the rest of the song.
+- The frontend keeps the JavaScript of earlier builds for a week in the `musichoarder-kept-builds`
+  volume, so an app that was open before the deploy can still load its views.
+- The old version keeps running while the new one migrates the database, so a migration must not
+  remove or rename what the old one uses. `MigrationRulesTests` checks this.
+- Use Dokploy v0.30.0 or later. Older versions cannot add their domain labels to labels written as a
+  YAML map, and the service silently loses its domain.
 
 ## License
 

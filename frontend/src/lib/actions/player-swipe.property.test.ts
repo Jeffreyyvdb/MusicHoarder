@@ -33,8 +33,8 @@ const later = fc.record({
 });
 
 describe('compact player swipes (#671)', () => {
-  it('once a sideways drag has started, every move reports its distance, wherever the finger goes', () => {
-    fc.assert(
+  it('once a sideways drag has started, every move reports its distance, wherever the finger goes', async () => {
+    await fc.assert(
       fc.property(opening, fc.array(later, { maxLength: 20 }), (first, rest) => {
         const node = new Bar();
         const ondrag = vi.fn();

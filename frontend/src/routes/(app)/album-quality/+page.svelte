@@ -5,11 +5,10 @@
   import { Disc3, History, Loader2, RefreshCw, Sparkles } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
-  import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
-  import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
+  import { Skeleton, SkeletonRegion } from '#lib/components/ui/skeleton/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import GradingNotices from '#lib/components/quality/GradingNotices.svelte';
   import { isAdmin } from '#lib/auth/capabilities.ts';
@@ -70,7 +69,6 @@
       error = null;
     } catch (e) {
       if (destroyed) return;
-      overview = null;
       error = e instanceof Error ? e.message : 'Failed to load album quality overview';
     } finally {
       if (!destroyed) loading = false;
@@ -176,7 +174,7 @@
       actions={admin ? gradeActions : undefined}
       grouped
     >
-      {#snippet more()}
+      {#snippet more(DropdownMenu)}
         {#if admin && overview && overview.outdatedCount > 0}
           <DropdownMenu.Item onSelect={() => regrade(true)} disabled={!gradingRun.canTrigger}>
             <History />
@@ -198,7 +196,7 @@
         unavailable={gradeUnavailable}
       />
 
-      {#if error}
+      {#if error && (!overview || lib === undefined)}
         <LoadErrorState
           variant="row"
           title="Couldn't load album grades"
@@ -206,29 +204,40 @@
           onRetry={load}
           retrying={loading}
         />
-      {:else if loading}
-        <GroupedList.Section>
-          {#each Array(5) as _, i (i)}
-            <div class="flex items-center justify-between px-4 py-3">
-              <Skeleton class="h-4 w-24" />
-              <Skeleton class="h-4 w-10" />
-            </div>
-          {/each}
-        </GroupedList.Section>
+      {:else if loading && (!overview || lib === undefined)}
+        <SkeletonRegion label="Loading album grades…" announceChannel="album-quality-loading">
+          <GroupedList.Section>
+            {#each Array(5) as _, i (i)}
+              <div class="flex items-center justify-between px-4 py-3">
+                <Skeleton class="h-4 w-24" />
+                <Skeleton class="h-4 w-10" />
+              </div>
+            {/each}
+          </GroupedList.Section>
+        </SkeletonRegion>
       {:else if !overview || lib === undefined}
         <p class="text-body text-muted-foreground px-8 py-14 text-center md:text-sm">
           No album grades yet.
         </p>
       {:else}
+        {#if error}
+          <LoadErrorState
+            variant="banner"
+            title="Couldn't refresh album grades"
+            detail={error}
+            onRetry={load}
+            retrying={loading}
+          />
+        {/if}
         <!-- Rollup: value rows on a phone, a strip of six figures on a desktop. -->
         <GroupedList.Section headingLevel={2} header="Summary">
           <div class="md:hidden">
             {#each rollup as r (r.label)}
               <GroupedList.Row label={r.label}>
                 {#snippet trailing()}
-                  <span class={cn('text-body tabular-nums', r.tone ?? 'text-muted-foreground')}
-                    >{r.value}</span
-                  >
+                  <span class={cn('text-body tabular-nums', r.tone ?? 'text-muted-foreground')}>
+                    {r.value}
+                  </span>
                 {/snippet}
               </GroupedList.Row>
             {/each}
@@ -312,8 +321,10 @@
           onclick={() => {
             confirmGradeAll = false;
             void regrade(false);
-          }}>Grade all</AlertDialog.Action
+          }}
         >
+          Grade all
+        </AlertDialog.Action>
       </AlertDialog.Footer>
     </AlertDialog.Content>
   </AlertDialog.Root>

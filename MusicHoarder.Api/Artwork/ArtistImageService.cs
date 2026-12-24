@@ -18,14 +18,9 @@ public interface IArtistImageService
     /// a missing or stale row is enqueued for <see cref="ArtistImagePrefetchBackgroundService"/>
     /// and whatever is cached (possibly stale, possibly null = negative cache) is returned now.
     /// <paramref name="large"/> picks the hero-sized portrait when the provider offered one.
-    /// Null when disabled, the name is blank or over-long, or no row exists yet.
-    /// </summary>
-    Task<string?> GetImageUrlAsync(string name, bool large = false, CancellationToken ct = default);
-
-    /// <summary>
-    /// <see cref="GetImageUrlAsync"/>, also saying whether a background lookup is pending for the
-    /// name — so a miss can be cached briefly while the portrait may still arrive, and for longer
-    /// once the providers have said they have none.
+    /// Null when disabled, the name is blank or over-long, or no row exists yet. Also says whether a
+    /// background lookup is pending for the name — so a miss can be cached briefly while the portrait
+    /// may still arrive, and for longer once the providers have said they have none.
     /// </summary>
     Task<ArtistImageLookup> LookupAsync(string name, bool large = false, CancellationToken ct = default);
 
@@ -58,6 +53,7 @@ public sealed class ArtistImageService : IArtistImageService
     private readonly IArtistImagePrefetcher _prefetcher;
     private readonly IOptions<MusicEnricherOptions> _options;
     private readonly IProviderRegistry _providerRegistry;
+    private readonly ICallerArtistNames _callerArtists;
     private readonly ILogger<ArtistImageService> _logger;
 
     private readonly record struct FetchResult(
@@ -74,6 +70,7 @@ public sealed class ArtistImageService : IArtistImageService
         IArtistImagePrefetcher prefetcher,
         IOptions<MusicEnricherOptions> options,
         IProviderRegistry providerRegistry,
+        ICallerArtistNames callerArtists,
         ILogger<ArtistImageService> logger)
     {
         _db = db;
@@ -82,11 +79,9 @@ public sealed class ArtistImageService : IArtistImageService
         _prefetcher = prefetcher;
         _options = options;
         _providerRegistry = providerRegistry;
+        _callerArtists = callerArtists;
         _logger = logger;
     }
-
-    public async Task<string?> GetImageUrlAsync(string name, bool large = false, CancellationToken ct = default) =>
-        (await LookupAsync(name, large, ct)).Url;
 
     public async Task<ArtistImageLookup> LookupAsync(string name, bool large = false, CancellationToken ct = default)
     {
@@ -97,6 +92,10 @@ public sealed class ArtistImageService : IArtistImageService
 
         var normalized = TitleNormalizer.NormalizeForDedup(name);
         if (normalized.Length == 0 || name.Length > MaxNameLength || IsPlaceholder(name))
+            return default;
+
+        // Answered like a name nobody has.
+        if ((await _callerArtists.FilterAsync([normalized], ct)).Count == 0)
             return default;
 
         var cached = await _db.ArtistImages.AsNoTracking()
@@ -155,6 +154,15 @@ public sealed class ArtistImageService : IArtistImageService
             if (!byNormalized.TryGetValue(normalized, out var list))
                 byNormalized[normalized] = list = [];
             list.Add(name);
+        }
+
+        // The rest are answered like names nobody has.
+        var visible = await _callerArtists.FilterAsync(byNormalized.Keys, ct);
+        foreach (var (normalized, spellings) in byNormalized.Where(n => !visible.Contains(n.Key)).ToList())
+        {
+            foreach (var name in spellings)
+                result[name] = null;
+            byNormalized.Remove(normalized);
         }
 
         var keys = byNormalized.Keys.ToList();

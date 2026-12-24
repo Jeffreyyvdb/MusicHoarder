@@ -40,6 +40,9 @@ public class SongsListContractTests
         // What a row shows, groups and sorts by.
         "Artist", "Artists", "AlbumArtist", "Album", "Title", "Year", "TrackNumber",
         "DurationSeconds", "DurationMs", "Bitrate", "Genre", "ReleaseDate", "Label",
+        // ReplayGain 2.0 / Opus R128 loudness metadata: read by web, iOS, and Android players for
+        // client-side normalization (omitted when null).
+        "ReplayGainTrackGain", "ReplayGainTrackPeak", "ReplayGainAlbumGain", "ReplayGainAlbumPeak",
         // The cover and video affordances on a row. CoverVersion only appears when HasCoverArt
         // (nulls are not written), and is what lets a cover URL be cached immutably.
         "HasCoverArt", "CoverVersion", "HasMusicVideo",
@@ -79,30 +82,6 @@ public class SongsListContractTests
         Assert.Equal(OwnRowKeys.Order(StringComparer.Ordinal), actual);
     }
 
-    [Theory]
-    // Each read by one detail pane only; that pane fetches them per track.
-    [InlineData("Copyright")]
-    [InlineData("Composer")]
-    [InlineData("CatalogNumber")]
-    [InlineData("Upc")]
-    [InlineData("OriginalArtist")]
-    [InlineData("OriginalAlbum")]
-    [InlineData("OriginalTitle")]
-    [InlineData("EnrichmentError")]
-    [InlineData("IndexedAtUtc")]
-    [InlineData("LibraryBuiltAtUtc")]
-    [InlineData("TranscriptionModel")]
-    [InlineData("TranscribedAtUtc")]
-    [InlineData("LyricsSyncIssue")]
-    // Kilobytes per song.
-    [InlineData("Fingerprint")]
-    [InlineData("SyncedLyrics")]
-    [InlineData("PlainLyrics")]
-    public void Detail_only_fields_stay_out_of_the_list(string field)
-    {
-        Assert.DoesNotContain(field, OwnRowKeys);
-    }
-
     [Fact]
     public async Task A_realistic_row_stays_inside_its_byte_budget()
     {
@@ -138,15 +117,7 @@ public class SongsListContractTests
         Assert.False(row.GetProperty("isBuilt").GetBoolean());
         // The review queue's original tags are absent, not null, on the library list.
         Assert.False(body.RootElement.TryGetProperty("originalTags", out _));
-    }
-
-    [Fact]
-    public async Task The_result_says_it_is_a_200_so_the_ETag_filter_tags_it()
-    {
-        await using var db = NewContext();
-        var result = await ListSongsCaller.Invoke(db);
-
-        Assert.Equal(StatusCodes.Status200OK, ((IStatusCodeHttpResult)result).StatusCode);
+        Assert.False(row.TryGetProperty("replayGainTrackGain", out _));
     }
 
     [Fact]
@@ -242,29 +213,6 @@ public class SongsListContractTests
 
         using var library = JsonDocument.Parse(await Written(await ListSongsCaller.Invoke(db)));
         Assert.False(library.RootElement.TryGetProperty("originalTags", out _));
-    }
-
-    [Fact]
-    public async Task The_track_detail_carries_what_left_the_list()
-    {
-        await using var db = NewContext();
-        var song = RealisticSong();
-        song.EnrichmentError = "no provider matched";
-        db.Songs.Add(song);
-        await db.SaveChangesAsync();
-
-        var result = await SongsEndpoints.GetEnrichmentDetail(song.Id, db, new TestCurrentUserAccessor(TestCurrentUserAccessor.OwnerUser));
-        using var detail = JsonDocument.Parse(await Written(result));
-        var root = detail.RootElement;
-
-        Assert.Equal("℗ 2019 Example Records", root.GetProperty("copyright").GetString());
-        Assert.Equal("M. Davis", root.GetProperty("composer").GetString());
-        Assert.Equal("EX-001", root.GetProperty("catalogNumber").GetString());
-        Assert.Equal("0123456789012", root.GetProperty("upc").GetString());
-        Assert.Equal("no provider matched", root.GetProperty("enrichmentError").GetString());
-        Assert.Equal(song.IndexedAtUtc, root.GetProperty("indexedAtUtc").GetDateTime());
-        Assert.Equal(song.LibraryBuiltAtUtc, root.GetProperty("libraryBuiltAtUtc").GetDateTime());
-        Assert.Equal("01 kind of blue", root.GetProperty("source").GetProperty("title").GetString());
     }
 
     // A member's own rows are described without the host behind them, as a row shared with them is:

@@ -94,18 +94,19 @@
   <span class="text-subheadline text-muted-foreground md:text-nav-xs truncate">
     {s.artist ?? 'Unknown artist'}{#if s.album}<span aria-hidden="true" class="mx-1">·</span><span
         class="sr-only"
-        >,
+      >
+        ,
       </span><em>{s.album}</em>{/if}
   </span>
   <span class="mt-1 flex flex-wrap items-center gap-1.5">
     {#if s.bucket === 'flagged'}
-      <Badge variant="warning" glass={false} class="md:text-nav-xs"
-        ><TriangleAlert aria-hidden="true" /> Flagged</Badge
-      >
+      <Badge variant="warning" glass={false} class="md:text-nav-xs">
+        <TriangleAlert aria-hidden="true" /> Flagged
+      </Badge>
     {:else if s.bucket === 'silent'}
-      <Badge variant="destructive" glass={false} class="md:text-nav-xs"
-        ><EarOff aria-hidden="true" /> Silent failure</Badge
-      >
+      <Badge variant="destructive" glass={false} class="md:text-nav-xs">
+        <EarOff aria-hidden="true" /> Silent failure
+      </Badge>
     {/if}
 
     <span
@@ -124,8 +125,10 @@
            text: 11–12px on a fill is where a muted grey loses too much. -->
       <span
         class="text-caption-1 bg-muted text-foreground md:text-nav-xs rounded-full px-2 py-px"
-        title={s.issues[0].code}>{issueLabel(s.issues[0].code)}</span
+        title={s.issues[0].code}
       >
+        {issueLabel(s.issues[0].code)}
+      </span>
     {/if}
 
     {#if s.isOutdated}

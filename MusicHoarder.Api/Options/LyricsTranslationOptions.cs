@@ -24,7 +24,7 @@ public class LyricsTranslationOptions
     /// Model id for the translation LLM. Needs strong multilingual coverage but no reasoning — a cheap
     /// Flash-class model is ideal, and deliberately separate from the <c>QualityGrading:Model</c> grader.
     /// </summary>
-    public string Model { get; set; } = "google/gemini-2.5-flash";
+    public string Model { get; set; } = "google/gemini-3.8-flash";
 
     /// <summary>Per-chunk LLM call timeout.</summary>
     [Range(10, 300)]

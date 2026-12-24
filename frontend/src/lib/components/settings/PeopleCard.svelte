@@ -1,5 +1,5 @@
 <script module lang="ts">
-  import type { FriendInviteView, FriendView } from '#lib/api-client.ts';
+  import type { AlbumSummaryDto, FriendInviteView, FriendView } from '#lib/api-client.ts';
 
   // The last lists this component loaded. The People list and each person are separate pages (a
   // push remounts it), so a page opens on what was just shown and refreshes behind it instead of
@@ -11,6 +11,10 @@
     friends: FriendView[];
     mintedUrls: Record<string, string>;
   } | null = null;
+
+  // Owner library albums loaded lazily when a person detail page opens. Cached across person
+  // navigations so returning to People and opening another person does not refetch the catalog.
+  let catalogCache: AlbumSummaryDto[] | null = null;
 </script>
 
 <script lang="ts">
@@ -22,16 +26,24 @@
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
+  import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import FieldRow from '#lib/components/settings/FieldRow.svelte';
+  import PeopleLibraryPicker from '#lib/components/settings/PeopleLibraryPicker.svelte';
   import SwitchRow from '#lib/components/settings/SwitchRow.svelte';
   import { COPY_FAILED_MESSAGE, copyText } from '#lib/components/settings/copy-text.ts';
   import { validateGrantFields, type GrantScope } from '#lib/components/settings/field-wiring.ts';
+  import {
+    derivePickerArtists,
+    sortPickerAlbums,
+    type PickerSelection
+  } from '#lib/components/settings/people-library-picker.ts';
   import {
     describeInviteCreatedOutcome,
     describePeopleError,
     validateInviteEmail
   } from '#lib/components/settings/people-invite.ts';
   import { createOptimisticCommitter, sameSet } from '#lib/components/settings/optimistic.ts';
+  import { activeMenuContainer, captureListRemovalHandoff } from '#lib/focus-handoff.ts';
   import { personHref } from '#lib/components/settings/sections.ts';
   import { avatar } from '#lib/components/v2/AccountAvatar.svelte';
   import { formatDate } from '#lib/formatters.ts';
@@ -39,8 +51,10 @@
   import {
     createFriendGrant,
     createFriendInvite,
+    fetchAlbums,
     listFriendInvites,
     listFriends,
+    eraseFriend,
     removeFriend,
     revokeFriendGrant,
     revokeFriendInvite,
@@ -48,6 +62,7 @@
     type Capability,
     type FriendGrantView
   } from '#lib/api-client.ts';
+  import { offersMusicSources } from '#lib/native/ios-limits.ts';
 
   /**
    * Admin-side management of people: mint/rotate/revoke invite links, and manage what each
@@ -75,6 +90,9 @@
   let invites = $state<FriendInviteView[]>(cache?.invites ?? []);
   let friends = $state<FriendView[]>(cache?.friends ?? []);
   let isLoading = $state(cache === null);
+  let hasLoaded = $state(cache !== null);
+  let loadError = $state<string | null>(null);
+  let isRetrying = $state(false);
 
   // Freshly minted links by invite id — the only place a URL can be shown from.
   let mintedUrls = $state<Record<string, string>>(cache?.mintedUrls ?? {});
@@ -86,7 +104,7 @@
   let isCreating = $state(false);
 
   $effect(() => {
-    if (isLoading) return;
+    if (!hasLoaded || isLoading || loadError !== null) return;
     cache = {
       invites: $state.snapshot(invites),
       friends: $state.snapshot(friends),
@@ -94,19 +112,47 @@
     };
   });
 
-  async function refresh() {
+  let refreshSeq = 0;
+  // The person whose details came from the server after they were opened, not from the cache.
+  let checkedPersonId = $state<string | null>(null);
+
+  async function refresh(opts?: { retrying?: boolean }) {
+    const seq = ++refreshSeq;
+    const openPersonId = personId;
+    if (opts?.retrying) isRetrying = true;
     try {
       const [i, f] = await Promise.all([listFriendInvites(), listFriends()]);
+      if (seq !== refreshSeq) return;
       invites = i;
       friends = f;
+      hasLoaded = true;
+      loadError = null;
+      checkedPersonId = openPersonId;
+      cache = {
+        invites: $state.snapshot(invites),
+        friends: $state.snapshot(friends),
+        mintedUrls: $state.snapshot(mintedUrls)
+      };
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not load people.');
+      if (seq !== refreshSeq) return;
+      const message = describePeopleError(err, 'Could not load people.');
+      if (hasLoaded) {
+        toast.error(message);
+      } else {
+        loadError = message;
+      }
     } finally {
-      isLoading = false;
+      if (seq === refreshSeq) {
+        isLoading = false;
+        isRetrying = false;
+      }
     }
   }
 
+  // Again for each person opened: a request to delete an account can be taken back at any time.
   $effect(() => {
+    void personId;
+    checkedPersonId = null;
     void refresh();
   });
 
@@ -187,20 +233,78 @@
     setTimeout(() => (copiedId = null), 2000);
   }
 
+  let grantsSectionEl = $state<HTMLElement | null>(null);
+  let pendingInvitesSectionEl = $state<HTMLElement | null>(null);
+  let suppressInviteAutoFocusId: string | null = null;
+
+  function handleInviteMenuCloseAutoFocus(inviteId: string, e: Event) {
+    if (suppressInviteAutoFocusId !== inviteId) return;
+    e.preventDefault();
+    suppressInviteAutoFocusId = null;
+  }
+
   async function handleRevokeInvite(invite: FriendInviteView) {
+    const removedIndex = invites.findIndex((i) => i.id === invite.id);
+    suppressInviteAutoFocusId = invite.id;
+    const handoff = captureListRemovalHandoff({
+      containers: [pendingInvitesSectionEl, activeMenuContainer()],
+      keys: invites.map((i) => i.id),
+      removedIndex,
+      resolveItem: (id) =>
+        pendingInvitesSectionEl?.querySelector<HTMLElement>(`[data-invite-menu="${id}"]`),
+      fallbacks: [() => document.getElementById('invite-email')]
+    });
     try {
       await revokeFriendInvite(invite.id);
       toast.success(`Invite for ${invite.email} revoked.`);
       await refresh();
+      await handoff.complete();
     } catch (err) {
       toast.error(describePeopleError(err, 'Could not revoke the invite.'));
+    } finally {
+      if (suppressInviteAutoFocusId === invite.id) {
+        suppressInviteAutoFocusId = null;
+      }
     }
   }
 
   // ── grants ─────────────────────────────────────────────────────────────────
+  let catalogAlbums = $state<AlbumSummaryDto[]>(catalogCache ?? []);
+  let catalogLoaded = $state(catalogCache !== null);
+  let catalogLoading = $state(false);
+  let catalogError = $state<string | null>(null);
+
+  const sortedCatalogAlbums = $derived(sortPickerAlbums(catalogAlbums));
+  const catalogArtists = $derived(derivePickerArtists(catalogAlbums));
+
+  async function loadCatalog() {
+    if (catalogLoading) return;
+    catalogLoading = true;
+    catalogError = null;
+    try {
+      const loaded = await fetchAlbums();
+      catalogAlbums = loaded;
+      catalogCache = loaded;
+      catalogLoaded = true;
+    } catch (err) {
+      const message = describePeopleError(err, 'Could not load your library.');
+      catalogError = message;
+      liveAnnouncer.announce(message, {
+        politeness: 'assertive',
+        channel: 'people-picker'
+      });
+    } finally {
+      catalogLoading = false;
+    }
+  }
+
+  $effect(() => {
+    if (!personId || catalogLoaded || catalogLoading || catalogError) return;
+    void loadCatalog();
+  });
+
   let grantScope = $state<Record<string, GrantScope>>({});
-  let grantArtist = $state<Record<string, string>>({});
-  let grantAlbum = $state<Record<string, string>>({});
+  let grantSelection = $state<Record<string, PickerSelection | null>>({});
   let grantArtistError = $state<Record<string, string | null>>({});
   let grantAlbumError = $state<Record<string, string | null>>({});
   let grantBusy = $state<string | null>(null);
@@ -216,8 +320,10 @@
 
   async function handleAddGrant(friend: FriendView) {
     const scope = scopeOf(friend.id);
-    const artist = (grantArtist[friend.id] ?? '').trim();
-    const album = (grantAlbum[friend.id] ?? '').trim();
+    const selected = grantSelection[friend.id] ?? null;
+    const artist =
+      scope === 'library' ? '' : selected && selected.scope === scope ? selected.artist.trim() : '';
+    const album = scope === 'album' && selected?.scope === 'album' ? selected.album.trim() : '';
     const { artistError, albumError } = validateGrantFields(scope, artist, album);
     if (artistError || albumError) {
       grantArtistError = { ...grantArtistError, [friend.id]: artistError };
@@ -232,9 +338,12 @@
         artist: scope === 'library' ? undefined : artist,
         album: scope === 'album' ? album : undefined
       });
-      grantArtist = { ...grantArtist, [friend.id]: '' };
-      grantAlbum = { ...grantAlbum, [friend.id]: '' };
+      grantSelection = { ...grantSelection, [friend.id]: null };
       toast.success('Shared.');
+      liveAnnouncer.announce('Shared.', {
+        politeness: 'polite',
+        channel: 'people-picker'
+      });
       await refresh();
     } catch (err) {
       toast.error(describePeopleError(err, 'Could not share that.'));
@@ -244,9 +353,19 @@
   }
 
   async function handleRevokeGrant(friend: FriendView, grant: FriendGrantView) {
+    const removedIndex = friend.grants.findIndex((g) => g.id === grant.id);
+    const handoff = captureListRemovalHandoff({
+      containers: grantsSectionEl,
+      keys: friend.grants.map((g) => g.id),
+      removedIndex,
+      resolveItem: (id) =>
+        grantsSectionEl?.querySelector<HTMLElement>(`[data-grant-revoke="${id}"]`),
+      fallbacks: [() => document.getElementById(`grant-scope-${friend.id}`)]
+    });
     try {
       await revokeFriendGrant(friend.id, grant.id);
       await refresh();
+      await handoff.complete();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not revoke that grant.');
     }
@@ -264,6 +383,29 @@
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not remove that person.');
     }
+  }
+
+  let eraseOpen = $state(false);
+  let erasing = $state(false);
+
+  async function handleEraseFriend(friend: FriendView) {
+    erasing = true;
+    try {
+      const { emailSent, alreadyDeleted } = await eraseFriend(
+        friend.id,
+        !!friend.deletionRequestedAtUtc
+      );
+      if (emailSent || alreadyDeleted) toast.success(`${friend.email} deleted.`);
+      else
+        toast.warning(
+          `${friend.email} deleted, but no email could be sent. Tell them yourself that it is done.`
+        );
+    } catch (err) {
+      toast.error(describePeopleError(err, 'Could not delete that account.'));
+    } finally {
+      erasing = false;
+    }
+    await refresh();
   }
 
   function grantLabel(grant: FriendGrantView): string {
@@ -326,6 +468,9 @@
       hint: 'Full access: invites, capabilities, and the whole pipeline.'
     }
   ];
+  const capabilities = CAPABILITIES.filter(
+    (c) => c.key !== 'DownloadMusic' || offersMusicSources()
+  );
 
   // Writes in flight, by `${personId}:${capability}`.
   let capabilityBusy = $state<Record<string, boolean>>({});
@@ -395,6 +540,9 @@
     {#if friend.isDisabled}
       <Badge variant="secondary">Removed</Badge>
     {/if}
+    {#if friend.deletionRequestedAtUtc}
+      <Badge variant="destructive">Delete</Badge>
+    {/if}
   </span>
 {/snippet}
 
@@ -410,11 +558,22 @@
   <!-- ── One person ────────────────────────────────────────────────────────── -->
   {#if !person}
     <GroupedList.Section
-      footer={isLoading ? undefined : 'They may have been removed from this server’s list.'}
+      footer={hasLoaded ? 'They may have been removed from this server’s list.' : undefined}
     >
       {#if isLoading}
         {@render loadingRow('Loading…')}
-      {:else}
+      {:else if !hasLoaded && loadError !== null}
+        <LoadErrorState
+          variant="row"
+          grouped={false}
+          title="Couldn’t load this person"
+          detail={loadError}
+          retryLabel="Try again"
+          retrying={isRetrying}
+          announceChannel="people-load-error"
+          onRetry={() => refresh({ retrying: true })}
+        />
+      {:else if hasLoaded}
         <GroupedList.Row label="This person isn’t on this server" disabled />
       {/if}
     </GroupedList.Section>
@@ -442,6 +601,19 @@
       </GroupedList.Row>
     </GroupedList.Section>
 
+    {#if friend.deletionRequestedAtUtc}
+      <GroupedList.Section
+        footer={checkedPersonId !== friend.id
+          ? 'They may have taken this back since. Wait for this page to load, or reload it, before you act on it.'
+          : `${friend.isAdmin ? 'They are an administrator, and the server can’t run without one. Make sure another one stays before you delete them. ' : ''}They can take this back until it is done. Delete the account within 30 days of this date, with the button at the bottom of this page; they get an email when it is done. Removing access deletes nothing, and stops them from taking it back.`}
+      >
+        <GroupedList.Row
+          label="Asked for their account to be deleted"
+          sublabel="Requested {formatDate(friend.deletionRequestedAtUtc)}"
+        />
+      </GroupedList.Section>
+    {/if}
+
     {#if !friend.isDisabled}
       <!-- Read from the switch itself rather than friend.isAdmin, so the other three settle the
            moment Administrator is flipped, not when the server answers. -->
@@ -453,7 +625,7 @@
           ? 'Administrators have every permission, so the others stay on until you turn Administrator off.'
           : undefined}
       >
-        {#each CAPABILITIES as capability (capability.key)}
+        {#each capabilities.filter((c) => c.key !== 'Administer' || friend.canBeAdmin !== false) as capability (capability.key)}
           {@const key = `${friend.id}:${capability.key}`}
           <!-- An administrator holds every other permission by implication: those switches show
                on and are held (the footer says why) instead of offering a flip the server would
@@ -473,6 +645,7 @@
 
       <!-- What is shared with them, and how to share more. -->
       <GroupedList.Section
+        bind:ref={grantsSectionEl}
         headingLevel={2}
         header="Shared with {name}"
         footer="Stopping a share hides it from them on their next refresh."
@@ -483,6 +656,7 @@
               <Button
                 variant="ghost"
                 size="icon"
+                data-grant-revoke={grant.id}
                 class="text-muted-foreground -my-2 -mr-2 rounded-full pointer-coarse:size-11"
                 aria-label={`Stop sharing ${grantLabel(grant)} with ${friend.email}`}
                 title="Stop sharing"
@@ -505,6 +679,7 @@
             value={scopeOf(friend.id)}
             onchange={(e) => {
               grantScope = { ...grantScope, [friend.id]: e.currentTarget.value as GrantScope };
+              grantSelection = { ...grantSelection, [friend.id]: null };
               clearGrantErrors(friend.id);
             }}
           >
@@ -513,46 +688,38 @@
             <option value="library">The entire library</option>
           </select>
         </FieldRow>
-        {#if scopeOf(friend.id) !== 'library'}
+        {@const activeScope = scopeOf(friend.id)}
+        {#if activeScope !== 'library'}
           <FieldRow
-            label="Artist"
-            for="grant-artist-{friend.id}"
-            error={grantArtistError[friend.id]}
+            label={activeScope === 'album' ? 'Album' : 'Artist'}
+            for="grant-picker-{friend.id}"
+            error={activeScope === 'album'
+              ? grantAlbumError[friend.id]
+              : grantArtistError[friend.id]}
           >
             {#snippet control({ describedBy, invalid })}
-              <Input
-                id="grant-artist-{friend.id}"
-                autocomplete="off"
-                enterkeyhint="next"
-                value={grantArtist[friend.id] ?? ''}
-                aria-invalid={invalid}
-                aria-describedby={describedBy}
-                oninput={(e) => {
-                  grantArtist = { ...grantArtist, [friend.id]: e.currentTarget.value };
-                  if (grantArtistError[friend.id]) {
-                    grantArtistError = { ...grantArtistError, [friend.id]: null };
-                  }
+              <PeopleLibraryPicker
+                id="grant-picker-{friend.id}"
+                scope={activeScope}
+                albums={sortedCatalogAlbums}
+                artists={catalogArtists}
+                grants={friend.grants}
+                loading={catalogLoading}
+                loadError={catalogError}
+                onRetry={() => void loadCatalog()}
+                selected={grantSelection[friend.id] ?? null}
+                onSelect={(selection) => {
+                  grantSelection = { ...grantSelection, [friend.id]: selection };
+                  clearGrantErrors(friend.id);
                 }}
-              />
-            {/snippet}
-          </FieldRow>
-        {/if}
-        {#if scopeOf(friend.id) === 'album'}
-          <FieldRow label="Album" for="grant-album-{friend.id}" error={grantAlbumError[friend.id]}>
-            {#snippet control({ describedBy, invalid })}
-              <Input
-                id="grant-album-{friend.id}"
-                autocomplete="off"
-                enterkeyhint="done"
-                value={grantAlbum[friend.id] ?? ''}
-                aria-invalid={invalid}
-                aria-describedby={describedBy}
-                oninput={(e) => {
-                  grantAlbum = { ...grantAlbum, [friend.id]: e.currentTarget.value };
-                  if (grantAlbumError[friend.id]) {
-                    grantAlbumError = { ...grantAlbumError, [friend.id]: null };
-                  }
+                onClear={() => {
+                  grantSelection = { ...grantSelection, [friend.id]: null };
+                  clearGrantErrors(friend.id);
                 }}
+                onQueryChange={() => clearGrantErrors(friend.id)}
+                {describedBy}
+                {invalid}
+                busy={grantBusy === friend.id}
               />
             {/snippet}
           </FieldRow>
@@ -575,7 +742,7 @@
               <GroupedList.Row {...props} label="Remove access…" destructive />
             {/snippet}
           </AlertDialog.Trigger>
-          <AlertDialog.Content>
+          <AlertDialog.Content class="rr-block">
             <AlertDialog.Header>
               <AlertDialog.Title>Remove {friend.email}?</AlertDialog.Title>
               <AlertDialog.Description>
@@ -599,6 +766,41 @@
         </AlertDialog.Root>
       </GroupedList.Section>
     {/if}
+
+    <GroupedList.Section
+      footer="Deletes the account and its personal data for good. Removing access keeps everything."
+    >
+      <AlertDialog.Root bind:open={eraseOpen}>
+        <AlertDialog.Trigger>
+          {#snippet child({ props })}
+            <GroupedList.Row {...props} label="Delete account…" destructive busy={erasing} />
+          {/snippet}
+        </AlertDialog.Trigger>
+        <AlertDialog.Content class="rr-block">
+          <AlertDialog.Header>
+            <AlertDialog.Title>Delete {friend.email} for good?</AlertDialog.Title>
+            <AlertDialog.Description>
+              Their profile, sign-ins, likes, listening history, playlists, requests, shares and the
+              chat messages they sent are erased. The music files stay on the server, and so do the
+              messages others sent them. You can’t undo this. A new invite to this address starts an
+              empty account.
+            </AlertDialog.Description>
+          </AlertDialog.Header>
+          <AlertDialog.Footer>
+            <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
+            <AlertDialog.Action
+              variant="destructive"
+              onclick={() => {
+                eraseOpen = false;
+                void handleEraseFriend(friend);
+              }}
+            >
+              Delete account
+            </AlertDialog.Action>
+          </AlertDialog.Footer>
+        </AlertDialog.Content>
+      </AlertDialog.Root>
+    </GroupedList.Section>
   {/if}
 {:else}
   <!-- ── Invite ─────────────────────────────────────────────────────────────── -->
@@ -641,8 +843,10 @@
         <span
           class="text-body md:text-sm {isCreating || !inviteEmail.trim()
             ? 'text-muted-foreground-dim'
-            : 'text-primary'}">Create invite</span
+            : 'text-primary'}"
         >
+          Create invite
+        </span>
         {#snippet trailing()}
           {#if isCreating}
             <Loader2 class="text-muted-foreground size-4 animate-spin" aria-hidden="true" />
@@ -654,7 +858,11 @@
 
   <!-- ── Pending invites ─────────────────────────────────────────────────────── -->
   {#if invites.length > 0}
-    <GroupedList.Section headingLevel={2} header="Pending invites">
+    <GroupedList.Section
+      bind:ref={pendingInvitesSectionEl}
+      headingLevel={2}
+      header="Pending invites"
+    >
       {#each invites as invite (invite.id)}
         <GroupedList.Row label={invite.email} sublabel="Expires {formatDate(invite.expiresAtUtc)}">
           {#snippet trailing()}
@@ -663,6 +871,7 @@
                 {#snippet child({ props })}
                   <Button
                     {...props}
+                    data-invite-menu={invite.id}
                     variant="ghost"
                     size="icon"
                     class="-my-2 -mr-2 pointer-coarse:size-11"
@@ -672,7 +881,11 @@
                   </Button>
                 {/snippet}
               </DropdownMenu.Trigger>
-              <DropdownMenu.Content align="end" class="min-w-56">
+              <DropdownMenu.Content
+                align="end"
+                class="min-w-56"
+                onCloseAutoFocus={(e) => handleInviteMenuCloseAutoFocus(invite.id, e)}
+              >
                 <!-- Two rotations, each saying whether it emails: the invite form's switch is
                      for new invites only. -->
                 <DropdownMenu.Item
@@ -733,6 +946,19 @@
   {#if isLoading}
     <GroupedList.Section headingLevel={2} header="People">
       {@render loadingRow('Loading people…')}
+    </GroupedList.Section>
+  {:else if !hasLoaded && loadError !== null}
+    <GroupedList.Section headingLevel={2} header="People">
+      <LoadErrorState
+        variant="row"
+        grouped={false}
+        title="Couldn’t load people"
+        detail={loadError}
+        retryLabel="Try again"
+        retrying={isRetrying}
+        announceChannel="people-load-error"
+        onRetry={() => refresh({ retrying: true })}
+      />
     </GroupedList.Section>
   {:else if friends.length === 0}
     <GroupedList.Section

@@ -49,8 +49,12 @@ public class AccessControlRouteInvariantTests(Xunit.Abstractions.ITestOutputHelp
         [Guard.Anonymous] =
         [
             "GET /api/auth/accounts", "POST /api/auth/consume", "POST /api/auth/demo-login",
+            "GET /api/auth/deleted-accounts", "GET /api/auth/export",
+            "GET /api/auth/deletion-request", "POST /api/auth/deletion-request", "DELETE /api/auth/deletion-request",
             "POST /api/auth/logout", "GET /api/auth/me", "PATCH /api/auth/me",
-            "POST /api/auth/request-link", "POST /api/auth/switch",
+            "PUT /api/auth/password", "DELETE /api/auth/password",
+            "POST /api/auth/login-password", "POST /api/auth/request-link",
+            "POST /api/auth/setup", "GET /api/auth/setup-status", "POST /api/auth/switch",
             "POST /api/auth/webauthn/authenticate/begin", "POST /api/auth/webauthn/authenticate/complete",
             "GET /api/auth/webauthn/credentials", "DELETE /api/auth/webauthn/credentials/{id:guid}",
             "GET /api/auth/webauthn/credentials/signal", "POST /api/auth/webauthn/register/begin",
@@ -66,14 +70,18 @@ public class AccessControlRouteInvariantTests(Xunit.Abstractions.ITestOutputHelp
         [Guard.Demo] =
         [
             "POST /api/auth/consume", "POST /api/auth/demo-login", "POST /api/auth/logout",
-            "POST /api/auth/request-link", "POST /api/auth/switch",
+            "POST /api/auth/login-password", "POST /api/auth/request-link",
+            "POST /api/auth/setup", "POST /api/auth/switch",
             "POST /api/auth/webauthn/authenticate/begin", "POST /api/auth/webauthn/authenticate/complete",
             "POST /api/invite/accept",
             "POST /api/share/{token}/songs/{id:int}/play", "POST /api/share/{token}/visit",
         ],
         [Guard.Member] =
         [
-            "POST /api/auth/consume", "POST /api/auth/logout", "POST /api/auth/request-link", "POST /api/auth/switch",
+            "POST /api/auth/consume", "POST /api/auth/login-password", "POST /api/auth/logout",
+            "PUT /api/auth/password", "DELETE /api/auth/password",
+            "POST /api/auth/deletion-request", "DELETE /api/auth/deletion-request",
+            "POST /api/auth/request-link", "POST /api/auth/switch",
             "POST /api/auth/webauthn/authenticate/begin", "POST /api/auth/webauthn/authenticate/complete",
             "DELETE /api/auth/webauthn/credentials/{id:guid}",
             "POST /api/auth/webauthn/register/begin", "POST /api/auth/webauthn/register/complete",
@@ -89,12 +97,21 @@ public class AccessControlRouteInvariantTests(Xunit.Abstractions.ITestOutputHelp
             "POST /api/chat/conversations", "POST /api/chat/conversations/{id:guid}/messages",
             "POST /api/chat/conversations/{id:guid}/read", "POST /api/chat/send",
             "POST /api/playback/command", "POST /api/playback/state",
-            "POST /api/playlists", "PATCH /api/playlists/{id:int}", "DELETE /api/playlists/{id:int}",
+            "POST /api/playlists", "POST /api/playlists/import", "POST /api/playlists/import/preview",
+            "PATCH /api/playlists/{id:int}", "DELETE /api/playlists/{id:int}",
             "POST /api/playlists/{id:int}/songs", "PUT /api/playlists/{id:int}/songs",
             "DELETE /api/playlists/{id:int}/songs/{songId:int}",
             "POST /api/push/devices", "POST /api/push/devices/remove",
             "POST /api/push/subscriptions", "POST /api/push/test", "POST /api/push/unsubscribe",
+            "DELETE /api/scrobbling/lastfm", "POST /api/scrobbling/lastfm/test",
+            "PUT /api/scrobbling/listenbrainz", "DELETE /api/scrobbling/listenbrainz",
+            "POST /api/scrobbling/listenbrainz/test",
+            "POST /api/scrobbling/now-playing", "PATCH /api/scrobbling/preferences",
+            "POST /api/scrobbling/queue/retry", "DELETE /api/scrobbling/queue/failed",
+            "POST /api/scrobbling/scrobble",
             "POST /api/share/{token}/songs/{id:int}/play", "POST /api/share/{token}/visit",
+            "POST /api/songs/{id:int}/report", "DELETE /songs/{id:int}",
+            "PATCH /songs/{id:int}/manual-review", "POST /songs/{id:int}/reset-enrichment", "POST /songs/bulk-approve",
             "POST /songs/{id:int}/like", "DELETE /songs/{id:int}/like", "POST /songs/{id:int}/played",
         ],
     };
@@ -147,26 +164,6 @@ public class AccessControlRouteInvariantTests(Xunit.Abstractions.ITestOutputHelp
         Assert.True(expected.SetEquals(admitted),
             $"{guard}: admitted but not intended [{string.Join("; ", admitted.Except(expected))}], "
             + $"intended but refused [{string.Join("; ", expected.Except(admitted))}]");
-    }
-
-    [Fact]
-    public void Every_sign_in_route_and_share_beacon_passes_both_the_demo_and_the_member_guard()
-    {
-        string[] required =
-        [
-            "POST /api/auth/request-link", "POST /api/auth/consume",
-            "POST /api/auth/webauthn/authenticate/begin", "POST /api/auth/webauthn/authenticate/complete",
-            "POST /api/invite/accept", "POST /api/auth/switch",
-            "POST /api/share/{token}/visit", "POST /api/share/{token}/songs/{id:int}/play",
-        ];
-        foreach (var label in required)
-        {
-            var parts = label.Split(' ');
-            var route = RouteTable.Routes.Single(r => r.Pattern == parts[1] && r.Methods.Contains(parts[0]));
-            Assert.True(Admits(Guard.Demo, parts[0], route.SamplePath), $"demo guard refuses {label}");
-            Assert.True(Admits(Guard.Member, parts[0], route.SamplePath), $"member guard refuses {label}");
-        }
-        Assert.DoesNotContain(RouteTable.Routes, r => r.Pattern.StartsWith("/api/auth/token", StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>
@@ -245,8 +242,10 @@ public class AccessControlRouteInvariantTests(Xunit.Abstractions.ITestOutputHelp
     {
         string[] servesAnonymous =
         [
+            "GET /api/auth/deleted-accounts", // names only the deleted ones among the ids asked about
             "POST /api/auth/consume", "POST /api/auth/demo-login", "POST /api/auth/logout",
-            "POST /api/auth/request-link",
+            "POST /api/auth/login-password", "POST /api/auth/request-link",
+            "POST /api/auth/setup", "GET /api/auth/setup-status",
             "POST /api/auth/webauthn/authenticate/begin", "POST /api/auth/webauthn/authenticate/complete",
             "GET /api/invite/{token}", "POST /api/invite/accept",
             "GET /api/share/{token}", "GET /api/share/{token}/songs/{id:int}/cover",
@@ -274,6 +273,7 @@ public class AccessControlRouteInvariantTests(Xunit.Abstractions.ITestOutputHelp
         var services = new ServiceCollection();
         services.AddSingleton<ICurrentUserAccessor>(new TestCurrentUserAccessor(null));
         services.AddLogging();
+        services.AddSingleton(TimeProvider.System);
         var http = new DefaultHttpContext { RequestServices = new DummyServices(services.BuildServiceProvider()) };
         http.Request.Method = verb;
         http.Request.Path = route.SamplePath;

@@ -25,10 +25,22 @@ import {
   updateLock,
   type LockHolder
 } from './lock.ts';
+import { checkContract, recordContract } from './load/contract.ts';
+import { ensureFixtures } from './load/fixtures.ts';
+import { renderLoad, runLoad } from './load/run.ts';
+import { DUEL_HEAD, duelRow, regressions, runDuel } from './load/versus.ts';
 import { FOOTPRINT_MB } from './memory.ts';
 import { renderHtml, renderMarkdown, type RunResult } from './report.ts';
 import { scoped, unitName, useScopes } from './scope.ts';
-import { down, target as localTarget, up } from './stack.ts';
+import {
+  down,
+  publishedApi,
+  restartApi,
+  rivalOf,
+  stopRival,
+  target as localTarget,
+  up
+} from './stack.ts';
 import { PROFILES, type WebBenchOptions, type WebReport } from './web/bench.ts';
 
 const HELP = `MusicHoarder performance suite
@@ -40,6 +52,13 @@ const HELP = `MusicHoarder performance suite
   bun perf web      [options]   measure the web app in a browser (against the running stack, or --url)
   bun perf writes   [options]   revalidate the library lists after bookkeeping writes and after visible ones
                                 (writes to the running local stack's database; --runs <n>, default 7)
+  bun perf load     [options]   k6 at a fixed arrival rate over the hot endpoints: p50, p95 and p99, alone and together
+                                (restarts the running local stack's API; --only <a,b>, --together <seconds>, default 40)
+  bun perf versus <before> <after>   two published API builds side by side, load alternating between them
+                                (--only <a,b>, --rounds <n>, --seconds <n>, --together, --quiet-wait <s>, --label <name>,
+                                --gate to fail when a p99 got worse, --slow-open <ms> as over a network mount)
+  bun perf contract record|check   lock what the read API answers, or compare the running stack with the lock
+                                (with "check": --under-load keeps the load test running meanwhile)
   bun perf down     [--purge]   stop the local stack (--purge also deletes its database and files)
   bun perf compare <before> <after>   what changed between two runs (folders or labels under results/)
   bun perf report <run>         write a run's report again from its result.json
@@ -51,6 +70,10 @@ Options
     .join(', ')} songs (default medium)
   --label <name>                   name the run (default: the git branch)
   --no-build                       reuse the last API and frontend builds
+  --api-only                       with "up": start without the frontend, for "load" and "contract"
+  --original <folder>              with "contract check": the build the lock came from, asked beside this one
+                                   about answers that move with the clock
+  --api-dir <folder>               with "load"/"contract": the published API to run (default: this checkout's last build)
   --keep                           with "all": leave the stack running afterwards (and the lock taken, until "down")
   --no-wait                        with "up"/"all": fail at once when another stack holds the machine's lock, instead of waiting
   --force                          with "up"/"all": start even when the machine looks short of memory
@@ -203,6 +226,7 @@ async function main() {
     build: !flags.has('no-build'),
     force: flags.has('force'),
     scopes,
+    web: !flags.has('api-only'),
     onStarted: lock.follow
   });
 
@@ -325,6 +349,123 @@ async function main() {
       // A stale list is always a failure; a bookkeeping write that cost a download only with --strict.
       if (report.stale.length || (flags.has('strict') && report.missed.length))
         process.exitCode = 1;
+      break;
+    }
+    case 'load': {
+      ensureFixtures(cfg);
+      await restartApi(cfg, resolve(flags.get('api-dir') ?? publishedApi));
+      const label = flags.get('label') ?? 'load';
+      const run = await runLoad(cfg, {
+        label,
+        commit: git(['rev-parse', '--short', 'HEAD']),
+        only: flags.get('only')?.split(',') ?? null,
+        togetherSeconds: Number(flags.get('together') ?? 40),
+        quietWaitMs: Number(flags.get('quiet-wait') ?? 120) * 1000
+      });
+      const dir = join(resultsRoot, 'load');
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, `${label}.json`), JSON.stringify(run, null, 1));
+      writeFileSync(join(dir, `${label}.md`), renderLoad(run));
+      console.log(`\n${renderLoad(run)}\n\nWritten to ${join(dir, label)}.json`);
+      if (run.results.some((r) => r.errors)) process.exitCode = 1;
+      break;
+    }
+    case 'versus': {
+      const [before, after] = positional.map((dir) => resolve(dir));
+      cfg.slowOpenMs = Number(flags.get('slow-open') ?? 0);
+      if (!before || !after)
+        throw new Error('versus takes two published builds: bun perf versus <before> <after>');
+      ensureFixtures(cfg);
+      try {
+        const restartBoth = async () => [
+          await restartApi(cfg, before),
+          await restartApi(rivalOf(cfg), after)
+        ];
+        const label = flags.get('label') ?? 'versus';
+        const options = {
+          only: flags.get('only')?.split(',') ?? null,
+          rounds: Number(flags.get('rounds') ?? 4),
+          seconds: Number(flags.get('seconds') ?? 5),
+          together: flags.has('together'),
+          quietSeconds: Number(flags.get('quiet-wait') ?? 0),
+          pids: await restartBoth()
+        };
+        const duels = await runDuel(cfg, options);
+        const dir = join(resultsRoot, 'load');
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, `${label}.json`), JSON.stringify(duels, null, 1));
+        const table = [DUEL_HEAD, ...duels.map(duelRow)].join('\n');
+        writeFileSync(join(dir, `${label}.md`), table);
+        console.log(`\n${table}\n`);
+        if (duels.some((d) => d.before.errors + d.after.errors)) process.exitCode = 1;
+        const suspects = flags.has('gate') ? regressions(duels) : [];
+        if (suspects.length) {
+          const asked = `Looks slower, so asked again for longer: ${suspects.join(', ')}`;
+          console.log(asked);
+          // Fresh builds, so covers made during the first run are cold again.
+          const again = await runDuel(cfg, {
+            ...options,
+            only: suspects,
+            rounds: options.rounds * 2 + 1,
+            pids: await restartBoth()
+          });
+          const slower = regressions(again);
+          const verdict = slower.length
+            ? `The tail regressed: ${slower.join(', ')}`
+            : 'Not so again.';
+          console.log(verdict);
+          const second = [DUEL_HEAD, ...again.map(duelRow)].join('\n');
+          writeFileSync(join(dir, `${label}.md`), [table, asked, second, verdict].join('\n\n'));
+          if (slower.length || again.some((d) => d.before.errors + d.after.errors))
+            process.exitCode = 1;
+        }
+      } finally {
+        await stopRival(cfg);
+      }
+      break;
+    }
+    case 'contract': {
+      ensureFixtures(cfg);
+      const restart = () => restartApi(cfg, resolve(flags.get('api-dir') ?? publishedApi));
+      await restart();
+      if (positional[0] === 'record') {
+        const lock = await recordContract(cfg, git(['rev-parse', '--short', 'HEAD']), restart);
+        console.log(`Locked ${Object.keys(lock.answers).length} answers.`);
+        for (const [key, fields] of Object.entries(lock.unstable))
+          console.log(`  not locked, differs by itself: ${key} ${fields.join(', ')}`);
+        break;
+      }
+      const original = flags.get('original');
+      if (original) await restartApi(rivalOf(cfg), resolve(original));
+      const traffic = Promise.withResolvers<void>();
+      let loadEnded = false;
+      const load = flags.has('under-load')
+        ? runLoad(cfg, {
+            label: 'under-contract',
+            commit: '',
+            only: [],
+            togetherSeconds: 60,
+            quietWaitMs: 0,
+            onTraffic: traffic.resolve
+          }).finally(() => (loadEnded = true))
+        : null;
+      // k6's container takes a moment to start sending.
+      if (load) await Promise.race([traffic.promise.then(() => Bun.sleep(4000)), load]);
+      const { checked, broken, drifted } = await checkContract(
+        cfg,
+        original ? rivalOf(cfg) : null
+      ).finally(() => (original ? stopRival(cfg) : undefined));
+      if (loadEnded) {
+        console.log('  the load ended before every answer was checked');
+        process.exitCode = 1;
+      }
+      const wrong = (await load)?.results.filter((r) => r.errors) ?? [];
+      for (const r of wrong) console.log(`  ${r.route}: ${r.errors} wrong statuses under load`);
+      if (wrong.length) process.exitCode = 1;
+      console.log(`${checked} answers checked, ${broken.length} differ from the lock.`);
+      for (const key of drifted) console.log(`  moved with the clock, the original agrees: ${key}`);
+      for (const line of broken.slice(0, 40)) console.log(`  ${line}`);
+      if (broken.length) process.exitCode = 1;
       break;
     }
     case 'all': {

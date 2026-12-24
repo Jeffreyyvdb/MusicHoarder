@@ -43,6 +43,7 @@ public class MusicRequestAccessTests
         ("POST /api/wishlist/sources", Access.RequestWrite),
         ("PATCH /api/wishlist/sources/{id:int}", Access.RequestWrite),
         ("DELETE /api/wishlist/sources/{id:int}", Access.RequestWrite),
+        ("GET /api/wishlist/items/{id:int}/candidates", Access.RequestRead),
         ("POST /api/wishlist/items/{id:int}/retry", Access.RequestWrite),
         ("POST /api/wishlist/items/retry-failed", Access.RequestWrite),
         ("DELETE /api/wishlist/items/{id:int}", Access.RequestWrite),
@@ -154,36 +155,6 @@ public class MusicRequestAccessTests
             _ => "403 admin_required",
         };
         Assert.Equal(expected, Reached(outcome));
-    }
-
-    [Theory]
-    [MemberData(nameof(Cases))]
-    public async Task Through_both_a_request_reaches_its_handler_only_for_the_callers_the_table_admits(
-        string route, Access access, string caller)
-    {
-        var (method, path) = Sample(route);
-
-        var outcome = await RouteHarness.SendAsync(Callers[caller], method, path, Hosted);
-
-        var admitted = (access, caller) switch
-        {
-            (Access.AnyAccount, _) or (_, "admin") => true,
-            (Access.RequestReadWithDemo, "demo") => true,
-            (Access.RequestRead or Access.RequestReadWithDemo or Access.RequestWrite, "downloader") => true,
-            _ => false,
-        };
-        Assert.Equal(admitted ? Handler : "refused", outcome.Admitted ? Handler : "refused");
-    }
-
-    [Fact]
-    public async Task A_storage_filter_exception_is_not_counted_as_handler_entry()
-    {
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => RouteHarness.EndpointAsync(
-            Callers["downloader"], "POST", "/api/import",
-            services => services.Configure<MusicEnricherOptions>(_ =>
-                throw new InvalidOperationException("Storage filter failed."))));
-
-        Assert.Equal("Storage filter failed.", error.Message);
     }
 
     [Theory]

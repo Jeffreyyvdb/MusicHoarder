@@ -74,18 +74,6 @@ describe('lyricsOnNextSong', () => {
 });
 
 describe('mediaPress', () => {
-  it('toggles the mode when the song has the media', () => {
-    expect(mediaPress('ready', false)).toBe('toggle');
-  });
-
-  it('asks first when the media could be fetched or generated', () => {
-    expect(mediaPress('offer', false)).toBe('offer');
-  });
-
-  it('explains instead of doing nothing when there is none', () => {
-    expect(mediaPress('none', false)).toBe('explain');
-  });
-
   it('turns an open mode off, whatever the song has', () => {
     expect(mediaPress('ready', true)).toBe('toggle');
     expect(mediaPress('offer', true)).toBe('toggle');

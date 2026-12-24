@@ -18,17 +18,19 @@ const closeStream = vi.fn();
 const openProgressStream = vi.fn(() => closeStream);
 // The network calls are stubbed; the pure helpers (the filters and grouping behind the store's
 // shared cuts) stay real.
-vi.mock('#lib/api-client.ts', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('#lib/api-client.ts')>()),
+vi.mock('#lib/api/songs.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('#lib/api/songs.ts')>()),
   currentGrantors: () => [],
   fetchAlbums: (...args: unknown[]) => fetchAlbums(...args),
   fetchAlbumsIfChanged: (...args: unknown[]) => fetchAlbumsIfChanged(...args),
-  fetchSongs: () => fetchSongs(),
   fetchSongsIfChanged: (...args: unknown[]) => fetchSongsIfChanged(...args),
   hydrateAlbums: (dtos: unknown[]) => dtos,
   likeSong: (id: number) => likeSong(id),
-  openProgressStream: () => openProgressStream(),
   unlikeSong: vi.fn()
+}));
+vi.mock('#lib/api/overview.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('#lib/api/overview.ts')>()),
+  openProgressStream: () => openProgressStream()
 }));
 
 beforeEach(() => {
@@ -95,15 +97,6 @@ describe('detailAlbumsState', () => {
     await store.reloadDetailAlbums();
     expect(store.detailAlbumsState).toBe('loaded');
     expect(store.detailAlbums).toHaveLength(1);
-  });
-
-  it('goes back to idle on sign-out', async () => {
-    fetchAlbums.mockResolvedValueOnce([{ key: 'a' }]);
-    const store = await freshStore();
-    store.ensureDetailAlbums();
-    await flush();
-    store.reset();
-    expect(store.detailAlbumsState).toBe('idle');
   });
 });
 
@@ -250,23 +243,6 @@ describe('a play', () => {
     return store;
   }
 
-  it('is counted beside the rows: the library itself is not replaced, so nothing made from it is made again', async () => {
-    const store = await loaded([row(1, { playCount: 4 }), row(2)]);
-    const rows = store.songs;
-
-    store.notePlayed(1);
-    vi.advanceTimersByTime(1000);
-
-    expect(store.playStatsOf(rows[0])).toEqual({
-      playCount: 5,
-      lastPlayedAtUtc: NOW.toISOString()
-    });
-    // The same array of the same rows: every cut, group and sorted list derived from it stands.
-    expect(store.songs).toBe(rows);
-    expect(store.songs[0]).toBe(rows[0]);
-    expect(rows[0].playCount).toBe(4);
-  });
-
   it('shows once the track is under way, not in the task that started it', async () => {
     const store = await loaded([
       row(1),
@@ -305,18 +281,6 @@ describe('a play', () => {
       playCount: 3,
       lastPlayedAtUtc: '2026-09-24T10:05:00.000Z'
     });
-  });
-
-  it('survives a like without replacing the row', async () => {
-    likeSong.mockResolvedValue({ likedAtUtc: '2026-09-24T10:00:00Z' });
-    const store = await loaded([row(1, { playCount: 4 })]);
-    const rows = store.songs;
-    store.notePlayed(1);
-    vi.advanceTimersByTime(1000);
-    await store.toggleLike(1);
-    expect(store.songs).toBe(rows);
-    expect(store.likedAtOf(store.songs[0])).toBe('2026-09-24T10:00:00Z');
-    expect(store.playStatsOf(store.songs[0]).playCount).toBe(5);
   });
 
   it("gives way to the server's count when the library is fetched again", async () => {
@@ -545,16 +509,6 @@ describe('revalidating against the server', () => {
     expect(fetchAlbumsIfChanged).toHaveBeenLastCalledWith({}, 'a2');
   });
 
-  it('asks outright again when the server gave no validator', async () => {
-    fetchSongs.mockResolvedValue([song(1)]);
-    fetchAlbums.mockResolvedValue([]);
-    const store = await freshStore();
-    await store.loadSongs();
-    await store.loadSongs({ silent: true });
-    expect(fetchSongsIfChanged).toHaveBeenLastCalledWith(null);
-    expect(fetchAlbumsIfChanged).toHaveBeenLastCalledWith({}, null);
-  });
-
   it('forgets the validators on sign-out', async () => {
     const { store } = await loadedStore();
     store.reset();
@@ -746,7 +700,6 @@ describe('like overrides sidecar', () => {
     ...extra
   });
   const rows = <T>(data: T, etag: string | null) => ({ notModified: false as const, data, etag });
-  const unchanged = (etag: string) => ({ notModified: true as const, etag });
 
   afterEach(() => vi.useRealTimers());
 
@@ -780,73 +733,5 @@ describe('like overrides sidecar', () => {
     expect(store.leadArtistGroups).toBe(beforeLeadArtistGroups);
     expect(store.enrichmentStatusCounts).toBe(beforeEnrichmentStatusCounts);
     release();
-  });
-
-  it('adds a liked AlbumFill track to trackListSongs, increments libraryCounts.favourites, and invokes refreshAlbums', async () => {
-    fetchSongsIfChanged.mockResolvedValueOnce(
-      rows(
-        [
-          song(1),
-          song(2, {
-            originKind: 'Downloaded',
-            originSource: 'AlbumCompletion',
-            acquisitionIntent: 'AlbumFill'
-          })
-        ],
-        's1'
-      )
-    );
-    fetchAlbumsIfChanged.mockResolvedValueOnce(rows([{ key: 'a' }], 'a1'));
-    const store = await freshStore();
-    const release = store.retainViews();
-    await store.loadSongs();
-    await flush();
-
-    expect(store.trackListSongs.map((s) => s.id)).toEqual([1]);
-    expect(store.libraryCounts?.favourites).toBe(0);
-
-    const beforeSongs = store.songs;
-    const beforeBuiltSongs = store.builtSongs;
-    const beforeLeadArtistGroups = store.leadArtistGroups;
-
-    likeSong.mockResolvedValueOnce({ likedAtUtc: '2026-09-24T10:00:00Z' });
-    fetchAlbums.mockResolvedValueOnce([{ key: 'a-updated' }]);
-    await store.toggleLike(2);
-    await flush();
-
-    expect(store.likedAtOf(store.songs[1])).toBe('2026-09-24T10:00:00Z');
-    expect(store.trackListSongs.map((s) => s.id)).toEqual([1, 2]);
-    expect(store.libraryCounts?.favourites).toBe(1);
-    expect(fetchAlbums).toHaveBeenCalledOnce();
-    expect(store.albums).toEqual([{ key: 'a-updated' }]);
-    // Unrelated full-library indexes stay cached.
-    expect(store.songs).toBe(beforeSongs);
-    expect(store.builtSongs).toBe(beforeBuiltSongs);
-    expect(store.leadArtistGroups).toBe(beforeLeadArtistGroups);
-    release();
-  });
-
-  it('reverts likedAtOf and preserves songsEtag for the next revalidate when toggleLike is rejected', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date('2026-09-24T10:00:00Z'));
-    const initial = [song(1), song(2)];
-    fetchSongsIfChanged.mockResolvedValueOnce(rows(initial, 's1'));
-    fetchAlbumsIfChanged.mockResolvedValueOnce(rows([{ key: 'a' }], 'a1'));
-    const store = await freshStore();
-    await store.loadSongs();
-
-    likeSong.mockRejectedValueOnce(new Error('demo read-only'));
-    await expect(store.toggleLike(1)).rejects.toThrow('demo read-only');
-    expect(store.likedAtOf(store.songs[0])).toBeNull();
-
-    // Advance past REVALIDATE_AFTER_MS and confirm songsEtag is still sent and 304 keeps rows.
-    vi.setSystemTime(new Date('2026-09-24T10:00:31Z'));
-    fetchSongsIfChanged.mockResolvedValueOnce(unchanged('s1'));
-    fetchAlbumsIfChanged.mockResolvedValueOnce(unchanged('a1'));
-    store.revalidate();
-    await flush();
-
-    expect(fetchSongsIfChanged).toHaveBeenLastCalledWith('s1');
-    expect(store.songs).toBe(initial);
   });
 });

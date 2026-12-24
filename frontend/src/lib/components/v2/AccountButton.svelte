@@ -1,13 +1,12 @@
 <script lang="ts">
   import { page } from '$app/state';
-  import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
-  import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import { isAdmin } from '#lib/auth/capabilities.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { canSetServer } from '#lib/native/shell.ts';
   import { inboxBadgeCount } from '#lib/stores/nav-badges.svelte.ts';
   import { pipelineOverlay } from '#lib/stores/pipeline-overlay.svelte.ts';
   import { storageUsage } from '#lib/stores/storage-usage.svelte.ts';
+  import { loadAccountPanel, loadAccountSheet, prefetchOnIntent } from '#lib/lazy-views.ts';
   import { cn } from '#lib/utils.ts';
   import { glassSurface } from '#lib/glass/glass.svelte.ts';
   import { chromeGlass } from '#lib/glass/surfaces.ts';
@@ -64,7 +63,7 @@
 
   const admin = $derived(isAdmin(user));
   const running = $derived(admin && pipelineOverlay.isAnyRunning);
-  const inboxPending = $derived(admin ? (inboxBadgeCount() ?? 0) : 0);
+  const inboxPending = $derived(inboxBadgeCount() ?? 0);
 
   const label = $derived.by(() => {
     const base = user ? `Account: ${user.displayName?.trim() || user.email}` : 'Account';
@@ -83,7 +82,7 @@
   <LazyOverlay
     active={open}
     keepMounted={true}
-    load={() => import('#lib/components/v2/AccountPanel.svelte')}
+    load={loadAccountPanel}
     onError={() => (open = false)}
   >
     {#snippet children(AccountPanelView)}
@@ -117,8 +116,9 @@
       aria-haspopup="dialog"
       aria-expanded={open}
       onclick={() => (open = true)}
+      {...prefetchOnIntent(loadAccountSheet, loadAccountPanel)}
       class={cn(
-        'mh-glass mh-chrome relative grid size-11 shrink-0 place-items-center rounded-full focus-visible:outline-hidden',
+        'rr-block mh-glass mh-chrome relative grid size-11 shrink-0 place-items-center rounded-full focus-visible:outline-hidden',
         'focus-visible:ring-ring transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] focus-visible:ring-2 active:scale-[0.94]',
         className
       )}
@@ -139,29 +139,81 @@
         ></span>
       {/if}
     </button>
-    <BottomSheet.Root bind:open title="Account" {onCloseAutoFocus}>
-      {#snippet trailing()}
-        <BottomSheet.Action prominent onclick={() => (open = false)}>Done</BottomSheet.Action>
+    <LazyOverlay active={open} load={loadAccountSheet} onError={() => (open = false)}>
+      {#snippet children(AccountSheet)}
+        <AccountSheet bind:open {onCloseAutoFocus}>
+          {@render accountPanel('sheet')}
+        </AccountSheet>
       {/snippet}
-      {@render accountPanel('sheet')}
-    </BottomSheet.Root>
+    </LazyOverlay>
   {:else}
-    <DropdownMenu.Root bind:open>
-      <DropdownMenu.Trigger
-        bind:ref={triggerEl}
-        aria-label={label}
-        class={cn(
-          'grid size-8 shrink-0 place-items-center rounded-full focus-visible:outline-hidden',
-          'focus-visible:ring-ring focus-visible:ring-2',
-          className
-        )}
-      >
-        {@render avatar(name, user.email, 'size-7 text-nav-xs')}
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Content align="end" class="w-72" {onCloseAutoFocus}>
-        {@render accountPanel('menu')}
-      </DropdownMenu.Content>
-    </DropdownMenu.Root>
+    <LazyOverlay
+      active={!isMobile.current}
+      keepMounted={true}
+      load={() => import('#lib/components/v2/AccountButtonDesktopMenu.svelte')}
+    >
+      {#snippet children(DesktopMenu)}
+        <DesktopMenu
+          bind:open
+          bind:triggerEl={() => triggerEl ?? undefined, (el) => (triggerEl = el ?? null)}
+          {label}
+          {name}
+          email={user.email}
+          class={className}
+          {onCloseAutoFocus}
+        >
+          {@render accountPanel('menu')}
+        </DesktopMenu>
+      {/snippet}
+      {#snippet fallback()}
+        <button
+          bind:this={triggerEl}
+          type="button"
+          aria-label={label}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          onclick={() => (open = true)}
+          class={cn(
+            'rr-block grid size-8 shrink-0 place-items-center rounded-full focus-visible:outline-hidden',
+            'focus-visible:ring-ring focus-visible:ring-2',
+            className
+          )}
+        >
+          {@render avatar(name, user.email, 'size-7 text-nav-xs')}
+        </button>
+      {/snippet}
+      {#snippet error(retry, info)}
+        <div class={cn('inline-flex items-center gap-1.5', className)}>
+          {#if info.isChunkError}
+            <button
+              type="button"
+              onclick={info.reload}
+              title="A newer version of MusicHoarder may be available"
+              class="border-border bg-secondary text-secondary-foreground hover:bg-accent focus-visible:ring-ring inline-flex h-7 shrink-0 items-center rounded-full border px-2.5 text-xs font-medium focus-visible:ring-2 focus-visible:outline-hidden"
+            >
+              Reload app
+            </button>
+          {/if}
+          <button
+            bind:this={triggerEl}
+            type="button"
+            aria-label={label}
+            aria-haspopup="menu"
+            aria-expanded={open}
+            title={info.isChunkError
+              ? 'Account menu failed to load — click to retry or reload the app'
+              : 'Account menu failed to load — click to retry'}
+            onclick={() => {
+              open = true;
+              retry();
+            }}
+            class="rr-block focus-visible:ring-ring grid size-8 shrink-0 place-items-center rounded-full focus-visible:ring-2 focus-visible:outline-hidden"
+          >
+            {@render avatar(name, user.email, 'size-7 text-nav-xs')}
+          </button>
+        </div>
+      {/snippet}
+    </LazyOverlay>
   {/if}
 
   <LazyOverlay

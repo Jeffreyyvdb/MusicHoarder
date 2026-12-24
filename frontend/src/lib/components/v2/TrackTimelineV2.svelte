@@ -8,6 +8,7 @@
     Disc3,
     Ellipsis,
     Inbox,
+    Pencil,
     RefreshCw,
     Loader2,
     AlertTriangle,
@@ -18,7 +19,7 @@
   import { page } from '$app/state';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
-  import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+  import LazyDropdownMenu from '#lib/components/ui/dropdown-menu/LazyDropdownMenu.svelte';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { tabMemory } from '#lib/stores/tab-memory.svelte.ts';
@@ -26,6 +27,7 @@
   import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
+  import LazyOverlay from '#lib/components/LazyOverlay.svelte';
   import TimelineList from '#lib/components/v2/TimelineList.svelte';
   import {
     albumKeyForSong,
@@ -53,9 +55,10 @@
     formatBitrate,
     formatTotalDuration
   } from '#lib/formatters.ts';
-  import { isAdmin, isDemo } from '#lib/auth/capabilities.ts';
+  import { isAdmin } from '#lib/auth/capabilities.ts';
   import { isBuiltSong } from '#lib/album-sections.ts';
   import { cn } from '#lib/utils.ts';
+  import { offersMusicSources } from '#lib/native/ios-limits.ts';
 
   type Props = { songId: number };
   const { songId }: Props = $props();
@@ -66,6 +69,7 @@
   let grade = $state<SongQualityGradeView | null>(null);
   let detailLoaded = $state(false);
   let reenriching = $state(false);
+  let editOpen = $state(false);
   let technicalDetailsOpen = $state(false);
   let loadSeq = 0;
 
@@ -75,6 +79,7 @@
   let missingCheckedId = $state<number | null>(null);
   let missingCheckSeq = 0;
   let missingCheckInFlightId: number | null = null;
+  const technicalDetailsId = $props.id();
   const waitingOnMissingCheck = $derived(songsStore.loaded && !song && missingCheckedId !== songId);
 
   const songsReady = $derived(
@@ -89,10 +94,8 @@
     detailLoaded = false;
     const [detailRes, gradeRes] = await Promise.allSettled([
       fetchEnrichmentDetail(id),
-      // The API refuses a member: grades are the admin's, shown read-only to the demo.
-      isAdmin(page.data.user) || isDemo(page.data.user)
-        ? fetchSongQualityGrade(id)
-        : Promise.resolve(null)
+      // Grades are the admin's: the API refuses everyone else.
+      isAdmin(page.data.user) ? fetchSongQualityGrade(id) : Promise.resolve(null)
     ]);
 
     if (seq !== loadSeq) return;
@@ -276,7 +279,7 @@
   let upgradeRequestError = $state<string | null>(null);
 
   $effect(() => {
-    if (!isOwner) return;
+    if (!isOwner || !offersMusicSources()) return;
     let cancelled = false;
     void soulseek
       .getStatus()
@@ -402,6 +405,15 @@
           </Button>
         {:else}
           <Button
+            variant="secondary"
+            size="sm"
+            class="h-8 rounded-lg px-3.5"
+            onclick={() => (editOpen = true)}
+            disabled={!song}
+          >
+            Edit tags
+          </Button>
+          <Button
             size="sm"
             class="h-8 rounded-full px-3"
             onclick={handleReenrich}
@@ -411,34 +423,40 @@
             Re-enrich
           </Button>
         {/if}
-        <DropdownMenu.Root>
-          <DropdownMenu.Trigger>
-            {#snippet child({ props })}
-              <Button {...props} variant="ghost" size="icon" aria-label="More">
-                <Ellipsis />
-              </Button>
-            {/snippet}
-          </DropdownMenu.Trigger>
-          <DropdownMenu.Content align="end" class="w-64 pointer-coarse:w-72">
-            {#if soulseekConfigured}
-              <DropdownMenu.Item
-                onSelect={handleFindBetterQuality}
-                disabled={requestingUpgrade || !song || detail?.upgrade?.active === true}
-              >
-                {#if requestingUpgrade || detail?.upgrade?.active}
-                  <Loader2 class="animate-spin" />
-                {:else}
-                  <Search />
-                {/if}
-                {upgradeActiveLabel ?? 'Find better quality'}
+        <LazyDropdownMenu>
+          {#snippet trigger({ props })}
+            <Button {...props} variant="ghost" size="icon" aria-label="More">
+              <Ellipsis />
+            </Button>
+          {/snippet}
+          {#snippet content(DropdownMenu)}
+            <DropdownMenu.Content align="end" class="w-64 pointer-coarse:w-72">
+              {#if compact}
+                <DropdownMenu.Item onSelect={() => (editOpen = true)} disabled={!song}>
+                  <Pencil />
+                  Edit tags
+                </DropdownMenu.Item>
+              {/if}
+              {#if soulseekConfigured}
+                <DropdownMenu.Item
+                  onSelect={handleFindBetterQuality}
+                  disabled={requestingUpgrade || !song || detail?.upgrade?.active === true}
+                >
+                  {#if requestingUpgrade || detail?.upgrade?.active}
+                    <Loader2 class="animate-spin" />
+                  {:else}
+                    <Search />
+                  {/if}
+                  {upgradeActiveLabel ?? 'Find better quality'}
+                </DropdownMenu.Item>
+              {/if}
+              <DropdownMenu.Item onSelect={() => void goto(libraryHref)}>
+                {#if opensInbox}<Inbox />{:else}<Disc3 />{/if}
+                {libraryLabel}
               </DropdownMenu.Item>
-            {/if}
-            <DropdownMenu.Item onSelect={() => void goto(libraryHref)}>
-              {#if opensInbox}<Inbox />{:else}<Disc3 />{/if}
-              {libraryLabel}
-            </DropdownMenu.Item>
-          </DropdownMenu.Content>
-        </DropdownMenu.Root>
+            </DropdownMenu.Content>
+          {/snippet}
+        </LazyDropdownMenu>
       {:else}
         <!-- Without admin actions a one-item menu would be a detour: the link is the button. An
              album glyph, not an "external link" one: it goes to the track's album, in the app. -->
@@ -578,7 +596,7 @@
         >
           <GroupedList.Row
             onclick={() => (technicalDetailsOpen = !technicalDetailsOpen)}
-            aria-expanded={technicalDetailsOpen}
+            disclosure={{ open: technicalDetailsOpen, controls: technicalDetailsId }}
             label="Technical details"
             sublabel="Fingerprint hash, MusicBrainz recording ID, and library paths"
           >
@@ -594,25 +612,27 @@
             {/snippet}
           </GroupedList.Row>
           {#if technicalDetailsOpen}
-            {#if detail?.fingerprint}
-              <!-- The fingerprint is long: the row shows its head and copies the whole thing. -->
-              {@render copyRow(
-                'Fingerprint',
-                `${detail.fingerprint.slice(0, 22)}…`,
-                detail.fingerprint
-              )}
-            {/if}
-            {#if song.musicBrainzId}
-              {@render copyRow('MusicBrainz recording', song.musicBrainzId, song.musicBrainzId)}
-            {/if}
-            {#if sourcePath}
-              {@render copyRow('Source path', sourcePath, sourcePath)}
-            {/if}
-            {#if destinationPath}
-              {@render copyRow('Library path', destinationPath, destinationPath)}
-            {:else}
-              <GroupedList.Row label="Library path" value="Not built yet" />
-            {/if}
+            <div id={technicalDetailsId}>
+              {#if detail?.fingerprint}
+                <!-- The fingerprint is long: the row shows its head and copies the whole thing. -->
+                {@render copyRow(
+                  'Fingerprint',
+                  `${detail.fingerprint.slice(0, 22)}…`,
+                  detail.fingerprint
+                )}
+              {/if}
+              {#if song.musicBrainzId}
+                {@render copyRow('MusicBrainz recording', song.musicBrainzId, song.musicBrainzId)}
+              {/if}
+              {#if sourcePath}
+                {@render copyRow('Source path', sourcePath, sourcePath)}
+              {/if}
+              {#if destinationPath}
+                {@render copyRow('Library path', destinationPath, destinationPath)}
+              {:else}
+                <GroupedList.Row label="Library path" value="Not built yet" />
+              {/if}
+            </div>
           {/if}
         </GroupedList.Section>
       {/if}
@@ -662,12 +682,40 @@
   </div>
 </ScrollArea>
 
+{#if isOwner && song}
+  <LazyOverlay
+    active={editOpen}
+    load={() => import('#lib/components/v2/EditTrackSheet.svelte')}
+    onError={() => (editOpen = false)}
+  >
+    {#snippet children(EditTrackSheetView)}
+      <EditTrackSheetView
+        bind:open={editOpen}
+        songId={song.id}
+        initial={{
+          title: song.title,
+          artist: song.artist,
+          albumArtist: song.albumArtist,
+          album: song.album,
+          year: song.year,
+          trackNumber: song.trackNumber,
+          discNumber: detail?.current?.discNumber,
+          genre: song.genre,
+          destinationPath: song.destinationPath,
+          fileName: song.fileName
+        }}
+        onsaved={() => void loadDetail(song.id)}
+      />
+    {/snippet}
+  </LazyOverlay>
+{/if}
+
 {#snippet copyRow(label: string, shown: string, full: string)}
   <!-- Stacked, so a long id or path reads whole; the row is the copy button. -->
   <GroupedList.Row onclick={() => copy(label, full)} {label} aria-label={`Copy ${label}`}>
-    <span class="text-subheadline text-muted-foreground font-mono break-all md:text-xs"
-      >{shown}</span
-    >
+    <span class="text-subheadline text-muted-foreground font-mono break-all md:text-xs">
+      {shown}
+    </span>
     {#snippet trailing()}
       <Copy class="text-muted-foreground size-4" aria-hidden="true" />
     {/snippet}

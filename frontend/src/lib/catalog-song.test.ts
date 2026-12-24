@@ -1,17 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { ApiSong, CatalogTrack } from '#lib/api-client.ts';
 import { buildOwnedIndex } from '#lib/catalog-match.ts';
-import { catalogFailure } from '#lib/catalog-page.svelte.ts';
 import { catalogQueueEntry, totalSeconds } from '#lib/catalog-queue.ts';
-import {
-  catalogPlayerSong,
-  isCatalogId,
-  isCatalogSong,
-  isCatalogSongId
-} from '#lib/catalog-song.ts';
-import { ApiError } from '#lib/api-client.ts';
+import { catalogPlayerSong, isCatalogId, isCatalogSong } from '#lib/catalog-song.ts';
 import { tracksSkips } from '#lib/skip-outbox.ts';
-import type { PlayerSong } from '#lib/stores/player.svelte.ts';
 
 const track = (overrides: Partial<CatalogTrack> = {}): CatalogTrack => ({
   deezerId: '3135556',
@@ -37,21 +29,6 @@ describe('a catalog track as a player entry', () => {
       album: 'Discovery',
       catalogId: '3135556'
     });
-  });
-
-  it('is told from a library song by its mark, and its id by its sign', () => {
-    const entry = catalogPlayerSong(track());
-    const library: PlayerSong = {
-      id: 7,
-      title: 'T',
-      artist: 'A',
-      streamUrl: '/api/mh/songs/7/stream'
-    };
-    expect(isCatalogSong(entry)).toBe(true);
-    expect(isCatalogSong(library)).toBe(false);
-    expect(isCatalogSongId(entry.id)).toBe(true);
-    expect(isCatalogSongId(library.id)).toBe(false);
-    expect(isCatalogSongId(null)).toBe(false);
   });
 
   it('is not a song a Next is recorded as a skip of', () => {
@@ -96,32 +73,5 @@ describe('a catalog list as a queue', () => {
   it('adds up a tracklist in whole seconds', () => {
     expect(totalSeconds([{ durationMs: 224_400 }, { durationMs: 200_400 }])).toBe(425);
     expect(totalSeconds([])).toBe(0);
-  });
-});
-
-describe('a catalog read that failed', () => {
-  it('is a missing page for an id the catalog does not have', () => {
-    expect(catalogFailure(new ApiError('Not found', 'not_found', 404))).toEqual({
-      status: 'missing'
-    });
-  });
-
-  it('says the catalog is off when the provider is', () => {
-    expect(catalogFailure(new ApiError('Off', 'provider_disabled', 503))).toEqual({
-      status: 'error',
-      message: 'The catalog is switched off on this server.'
-    });
-  });
-
-  it('is an error to retry otherwise', () => {
-    for (const err of [
-      new ApiError('Bad gateway', 'catalog_unavailable', 502),
-      new TypeError('Load failed')
-    ]) {
-      expect(catalogFailure(err)).toEqual({
-        status: 'error',
-        message: 'The catalog is not answering right now.'
-      });
-    }
   });
 });

@@ -24,14 +24,14 @@
     type PurgeSnapshot
   } from '#lib/api-client.ts';
   import { Loader2 } from '@lucide/svelte';
+  import { offersMusicSources } from '#lib/native/ios-limits.ts';
 
   type Props = {
     admin: boolean;
-    demo: boolean;
     settingsState: SettingsState;
   };
 
-  const { admin, demo, settingsState }: Props = $props();
+  const { admin, settingsState }: Props = $props();
 
   let isLoading = $state(untrack(() => admin && !settingsState.output.loaded));
 
@@ -194,7 +194,6 @@
 
   function pathText(value: string | null | undefined): string {
     if (value) return value;
-    if (demo) return 'Hidden in the demo';
     if (settingsState.settingsFailed) return 'Unavailable';
     return settingsState.settingsLoading || isLoading ? 'Loading…' : 'Not set';
   }
@@ -226,13 +225,14 @@
     <GroupedList.Row label="Destination">
       <span
         class="text-subheadline text-muted-foreground font-mono break-all select-text md:text-xs"
-        >{pathText(settingsState.settings?.paths.destinationDirectory)}</span
       >
+        {pathText(settingsState.settings?.paths.destinationDirectory)}
+      </span>
     </GroupedList.Row>
   </GroupedList.Section>
 
   <!-- An API too old to report the setting would ignore the switch, so it is not offered there. -->
-  {#if admin && settingsState.settings?.downloads.autoDownloadMusicVideos !== undefined}
+  {#if admin && offersMusicSources() && settingsState.settings?.downloads.autoDownloadMusicVideos !== undefined}
     {#snippet musicVideosFooter()}
       <div class="flex flex-col gap-2">
         {#if videoAutoError}
@@ -260,7 +260,9 @@
     </GroupedList.Section>
   {/if}
 
-  <MusicVideoAuditCard {admin} />
+  {#if offersMusicSources()}
+    <MusicVideoAuditCard />
+  {/if}
 
   <!-- Danger zone (real purge actions). Here rather than under Account: both delete what the
        pipeline built — enrichment state and the destination copies — not anything personal. -->
@@ -344,9 +346,9 @@
             for="purge-all-confirm"
             class="text-footnote text-muted-foreground font-normal md:text-xs"
           >
-            <span
-              >Type <b class="text-foreground font-semibold">{PURGE_ALL_CONFIRM_WORD}</b> to confirm</span
-            >
+            <span>
+              Type <b class="text-foreground font-semibold">{PURGE_ALL_CONFIRM_WORD}</b> to confirm
+            </span>
           </Label>
           <Input
             id="purge-all-confirm"

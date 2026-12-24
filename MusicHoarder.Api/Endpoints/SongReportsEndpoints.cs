@@ -1,30 +1,34 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Auth.EndpointFilters;
+using MusicHoarder.Api.Jobs;
 using MusicHoarder.Api.Library;
+using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Sharing;
+using MusicHoarder.Api.Wishlist;
 
 namespace MusicHoarder.Api.Endpoints;
 
 /// <summary>
 /// Reports of wrong downloads (<see cref="SongReport"/>): made from a track's menu, which usually also
-/// removes the track, and listed on Manage → Reported downloads as evidence for improving how
-/// downloads are found. Admin-only: only the library owner downloads, and removal deletes files.
-/// The list is the caller's own rows through the per-user query filter, so the demo may read it.
+/// removes the track and can ask for another copy. Anybody reports songs of their own library; what
+/// removal does to the file is <see cref="SongReportService"/>'s to decide. The list is Manage → Reported
+/// downloads, admin-only evidence for improving how downloads are found. It holds the caller's own rows
+/// through the per-user query filter.
 /// </summary>
 public static class SongReportsEndpoints
 {
     public static IEndpointRouteBuilder MapSongReportsEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapPost("/api/songs/{id:int}/report", Report)
-            .RequireAdmin()
             .WithName("ReportSong")
             .WithTags("Tracks")
-            .WithSummary("Reports a downloaded track as wrong and, by default, removes it from the library.");
+            .WithSummary("Reports a downloaded track as wrong and, by default, removes it from the library. With replace it is also requested again, from another source.");
 
         app.MapGet("/api/song-reports", List)
             .RequireAdmin()
-            .AllowDemoRead()
             .WithName("ListSongReports")
             .WithTags("Tracks")
             .WithSummary("Reported downloads, newest first: what was asked for, what arrived, and from where.");
@@ -33,7 +37,8 @@ public static class SongReportsEndpoints
     }
 
     /// <summary><paramref name="Reason"/> is a <see cref="SongReportReason"/> name ("WrongSong", "WrongVersion", …).</summary>
-    public sealed record ReportSongRequest(string? Reason, string? Note, bool? Remove);
+    /// <param name="Replace">Remove the track and request it again. Takes <see cref="Capability.DownloadMusic"/>.</param>
+    public sealed record ReportSongRequest(string? Reason, string? Note, bool? Remove, bool? Replace = null);
 
     public sealed record SongReportDto(
         int Id,
@@ -60,13 +65,28 @@ public static class SongReportsEndpoints
         string? DownloadedSourceId,
         string? SourceUrl,
         DateTime? RemovedAtUtc,
-        DateTime CreatedAtUtc);
+        DateTime CreatedAtUtc,
+        int? ReplacementItemId = null)
+    {
+        /// <summary>
+        /// The report for a caller who may not see the host (<see cref="Sharing.HostDetails"/>): neither the
+        /// file nor where it came from, which for a reused file is another account's download.
+        /// </summary>
+        public SongReportDto WithoutHostDetails() => this with
+        {
+            FileName = null,
+            DownloadProvider = null,
+            DownloadedSourceId = null,
+        };
+    }
 
     internal static async Task<IResult> Report(
         int id,
         ReportSongRequest body,
         SongReportService reports,
         ICurrentUserAccessor currentUser,
+        JobManager jobManager,
+        IOptions<MusicEnricherOptions> options,
         CancellationToken ct)
     {
         if (!Enum.TryParse<SongReportReason>(body.Reason, ignoreCase: true, out var reason)
@@ -75,14 +95,41 @@ public static class SongReportsEndpoints
         if (body.Note is { Length: > 1000 })
             return Results.BadRequest(new { message = "The note is limited to 1000 characters." });
 
-        var result = await reports.ReportAsync(currentUser.UserId, id, reason, body.Note, body.Remove ?? true, ct);
+        var replace = body.Replace ?? false;
+        if (replace)
+        {
+            if (body.Remove == false)
+                return Results.BadRequest(new { message = "Another copy replaces the track, so it cannot also stay." });
+            if (currentUser.User?.Can(Capability.DownloadMusic) != true)
+                return Results.Json(
+                    new { error = "capability_required", capability = nameof(Capability.DownloadMusic) },
+                    statusCode: StatusCodes.Status403Forbidden);
+            if (!MemberRequests.CanBeStored(options.Value.StorageMode, currentUser.UserId))
+                return MemberRequests.StorageRefusal();
+            if (!options.Value.EnableWishlistDownloads || string.IsNullOrWhiteSpace(options.Value.DownloadDirectory))
+                return Results.Conflict(new { error = "downloads_disabled", message = "Downloads are disabled on this server." });
+        }
+
+        var result = replace
+            ? await reports.ReplaceAsync(QuotaHolder.Of(currentUser), id, reason, body.Note, ct)
+            : await reports.ReportAsync(currentUser.UserId, id, reason, body.Note, body.Remove ?? true, ct);
+        if (result.ReplacementItemId is not null)
+            DownloadKick.For(jobManager, currentUser.UserId, out _);
+
         return result.Outcome switch
         {
-            SongReportOutcome.Reported => Results.Ok(ToDto(result.Report!)),
+            SongReportOutcome.Reported => Results.Ok(DtoFor(result, currentUser.User)),
+            SongReportOutcome.QuotaFull => MemberQuotas.RequestRefusal(result.Room!.Value),
             SongReportOutcome.NotFound => Results.NotFound(new { message = result.Message }),
             SongReportOutcome.NotRemovable => Results.Conflict(new { message = result.Message }),
             _ => Results.Problem(result.Message, statusCode: StatusCodes.Status500InternalServerError),
         };
+    }
+
+    private static SongReportDto DtoFor(SongReportResult result, CurrentUser? caller)
+    {
+        var dto = ToDto(result.Report!) with { ReplacementItemId = result.ReplacementItemId };
+        return HostDetails.VisibleTo(caller) ? dto : dto.WithoutHostDetails();
     }
 
     internal static async Task<IResult> List(MusicHoarderDbContext db, int? limit, CancellationToken ct)

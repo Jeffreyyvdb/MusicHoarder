@@ -26,7 +26,6 @@
   import { isAdmin } from '#lib/auth/capabilities.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
-  import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { SegmentedControl, tabpanelProps } from '#lib/components/ui/segmented-control/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
@@ -270,13 +269,17 @@
     />
     <div class="min-w-0 flex-1">
       <div class={cn('text-footnote font-semibold md:text-xs', eyebrowTone)}>{eyebrow}</div>
-      <div class="text-title-3 md:text-headline mt-0.5 line-clamp-2 md:truncate md:font-semibold">
+      <svelte:element
+        this={layout === 'pane' ? 'h2' : 'div'}
+        class="text-title-3 md:text-headline mt-0.5 line-clamp-2 md:truncate md:font-semibold"
+      >
         {cleanDisplayName(title)}
-      </div>
+      </svelte:element>
       <div class="text-subheadline text-muted-foreground truncate md:text-xs">
         {artist || 'Unknown artist'}{#if album}<span aria-hidden="true" class="mx-1">·</span><span
             class="sr-only"
-            >,
+          >
+            ,
           </span><em>{album}</em>{/if}
       </div>
     </div>
@@ -310,13 +313,13 @@
       </div>
       <div class="grid place-items-center self-stretch sm:pt-3">
         {#if marker === 'disagree'}
-          <span class="text-destructive-text text-footnote md:text-nav-xs font-semibold"
-            >≠ Disagree</span
-          >
+          <span class="text-destructive-text text-footnote md:text-nav-xs font-semibold">
+            ≠ Disagree
+          </span>
         {:else if marker === 'agree'}
-          <span class="text-muted-foreground text-footnote md:text-nav-xs font-semibold"
-            >= Agree</span
-          >
+          <span class="text-muted-foreground text-footnote md:text-nav-xs font-semibold">
+            = Agree
+          </span>
         {:else}
           <span class="text-muted-foreground text-lg" aria-hidden="true">→</span>
         {/if}
@@ -341,8 +344,9 @@
           </span>
           {#if score != null}<span
               class="text-muted-foreground text-subheadline font-normal tabular-nums md:text-xs"
-              >{score}/100</span
-            >{/if}
+            >
+              {score}/100
+            </span>{/if}
         </div>
         {#if summary}<div class="text-subheadline text-muted-foreground mt-1 md:text-xs">
             {summary}
@@ -374,10 +378,11 @@
               <span
                 class="bg-muted text-foreground md:text-nav-xs rounded-full px-2 py-0.5 text-xs"
                 title={issue.code}
-                >{issueLabel(issue.code)}{#if issue.severity}<span class="text-muted-foreground"
-                    >{` · ${issue.severity}`}</span
-                  >{/if}</span
               >
+                {issueLabel(issue.code)}{#if issue.severity}<span class="text-muted-foreground">
+                    {` · ${issue.severity}`}
+                  </span>{/if}
+              </span>
               {#if issue.detail}<span class="text-muted-foreground ml-1">{issue.detail}</span>{/if}
             </li>
           {/each}
@@ -391,9 +396,12 @@
   {#if detail}
     <div class="space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <h3 class="text-footnote text-muted-foreground font-semibold md:text-xs">
+        <svelte:element
+          this={layout === 'page' ? 'h2' : 'h3'}
+          class="text-footnote text-muted-foreground font-semibold md:text-xs"
+        >
           Provenance dossier
-        </h3>
+        </svelte:element>
         <SegmentedControl
           items={views}
           bind:value={view}
@@ -468,7 +476,7 @@
     actions={row && canRegrade ? regradeAction : undefined}
     grouped
   >
-    {#snippet more()}
+    {#snippet more(DropdownMenu)}
       {#if row}
         <DropdownMenu.Item onSelect={onCopy}>
           <Copy />

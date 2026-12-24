@@ -88,40 +88,40 @@ public sealed record WrittenTagSet(
         var compilation = identity.IsCompilation;
         var albumArtist = compilation
             ? VariousArtists
-            : NullIfEmpty(identity.AlbumArtist) ?? NullIfEmpty(song.Artist);
+            : identity.AlbumArtist.TrimToNull() ?? song.Artist.TrimToNull();
 
         return new WrittenTagSet(
-            Title: NullIfEmpty(song.Title),
+            Title: song.Title.TrimToNull(),
             // Mirror the writer: ARTIST is the single-value display credit.
             Artist: TagLibLibraryTagWriter.BuildDisplayArtist(song.Artist),
             // Mirror the writer's ARTISTS resolution: the discrete list, else the ';'-join fallback
             // (a credit without ';' yields NO ARTISTS frame, hence null here).
-            Artists: NullIfEmpty(song.Artists) ?? (song.Artist?.Contains(';') == true ? NullIfEmpty(song.Artist) : null),
-            ArtistMusicBrainzIds: NullIfEmpty(song.ArtistMusicBrainzIds),
+            Artists: song.Artists.TrimToNull() ?? (song.Artist?.Contains(';') == true ? song.Artist.TrimToNull() : null),
+            ArtistMusicBrainzIds: song.ArtistMusicBrainzIds.TrimToNull(),
             AlbumArtist: albumArtist,
-            Album: NullIfEmpty(identity.Album),
+            Album: identity.Album.TrimToNull(),
             Year: PositiveOrNull(identity.Year),
             TrackNumber: PositiveOrNull(song.TrackNumber),
             DiscNumber: PositiveOrNull(song.DiscNumber),
             TotalDiscs: PositiveOrNull(identity.TotalDiscs),
-            Isrc: NullIfEmpty(song.Isrc),
-            MusicBrainzRecordingId: NullIfEmpty(song.MusicBrainzId),
-            MusicBrainzReleaseId: NullIfEmpty(identity.MusicBrainzReleaseId),
-            MusicBrainzReleaseGroupId: NullIfEmpty(identity.MusicBrainzReleaseGroupId),
-            AlbumArtistMusicBrainzId: NullIfEmpty(identity.AlbumArtistMusicBrainzId),
-            ReleaseTypes: NullIfEmpty(identity.ReleaseTypes),
+            Isrc: song.Isrc.TrimToNull(),
+            MusicBrainzRecordingId: song.MusicBrainzId.TrimToNull(),
+            MusicBrainzReleaseId: identity.MusicBrainzReleaseId.TrimToNull(),
+            MusicBrainzReleaseGroupId: identity.MusicBrainzReleaseGroupId.TrimToNull(),
+            AlbumArtistMusicBrainzId: identity.AlbumArtistMusicBrainzId.TrimToNull(),
+            ReleaseTypes: identity.ReleaseTypes.TrimToNull(),
             IsCompilation: compilation ? "true" : "false",
-            Genre: NullIfEmpty(song.Genre),
-            ReleaseDate: NullIfEmpty(song.ReleaseDate),
-            OriginalReleaseDate: NullIfEmpty(song.OriginalReleaseDate),
-            Label: NullIfEmpty(song.Label),
-            CatalogNumber: NullIfEmpty(song.CatalogNumber),
-            Upc: NullIfEmpty(song.Upc),
-            Composer: NullIfEmpty(song.Composer),
-            Copyright: NullIfEmpty(song.Copyright),
-            ArtistSort: NullIfEmpty(song.ArtistSort),
+            Genre: song.Genre.TrimToNull(),
+            ReleaseDate: song.ReleaseDate.TrimToNull(),
+            OriginalReleaseDate: song.OriginalReleaseDate.TrimToNull(),
+            Label: song.Label.TrimToNull(),
+            CatalogNumber: song.CatalogNumber.TrimToNull(),
+            Upc: song.Upc.TrimToNull(),
+            Composer: song.Composer.TrimToNull(),
+            Copyright: song.Copyright.TrimToNull(),
+            ArtistSort: song.ArtistSort.TrimToNull(),
             // Mirror the writer: compilations sort under "Various Artists".
-            AlbumArtistSort: compilation ? VariousArtists : NullIfEmpty(song.AlbumArtistSort),
+            AlbumArtistSort: compilation ? VariousArtists : song.AlbumArtistSort.TrimToNull(),
             Lyrics: HasLyrics(song) ? "present" : null);
     }
 
@@ -144,22 +144,22 @@ public sealed record WrittenTagSet(
 
         var albumArtist = song.OriginalIsCompilation
             ? VariousArtists
-            : NullIfEmpty(song.OriginalAlbumArtist) ?? NullIfEmpty(song.OriginalArtist);
+            : song.OriginalAlbumArtist.TrimToNull() ?? song.OriginalArtist.TrimToNull();
 
         return current with
         {
-            Title = NullIfEmpty(song.OriginalTitle),
-            Artist = NullIfEmpty(song.OriginalArtist),
-            Artists = NullIfEmpty(song.OriginalArtists),
+            Title = song.OriginalTitle.TrimToNull(),
+            Artist = song.OriginalArtist.TrimToNull(),
+            Artists = song.OriginalArtists.TrimToNull(),
             AlbumArtist = albumArtist,
-            Album = NullIfEmpty(song.OriginalAlbum),
+            Album = song.OriginalAlbum.TrimToNull(),
             Year = PositiveOrNull(song.OriginalYear),
             TrackNumber = PositiveOrNull(song.OriginalTrackNumber),
             DiscNumber = PositiveOrNull(song.OriginalDiscNumber),
             TotalDiscs = PositiveOrNull(song.OriginalTotalDiscs),
-            Isrc = NullIfEmpty(song.OriginalIsrc),
-            MusicBrainzRecordingId = NullIfEmpty(song.OriginalMusicBrainzId),
-            ReleaseTypes = NullIfEmpty(song.OriginalReleaseTypes),
+            Isrc = song.OriginalIsrc.TrimToNull(),
+            MusicBrainzRecordingId = song.OriginalMusicBrainzId.TrimToNull(),
+            ReleaseTypes = song.OriginalReleaseTypes.TrimToNull(),
             IsCompilation = song.OriginalIsCompilation ? "true" : "false",
             // MusicBrainzReleaseId / ReleaseGroupId / AlbumArtistMusicBrainzId / ArtistMusicBrainzIds /
             // Lyrics: no captured original — left equal to `current` so they don't report a change on
@@ -177,8 +177,8 @@ public sealed record WrittenTagSet(
         var changes = new List<(string, string?, string?, bool)>();
         foreach (var (name, isAlbumIdentity, get) in Fields)
         {
-            var oldValue = NullIfEmpty(get(previous));
-            var newValue = NullIfEmpty(get(current));
+            var oldValue = get(previous).TrimToNull();
+            var newValue = get(current).TrimToNull();
             if (!string.Equals(oldValue, newValue, StringComparison.Ordinal))
             {
                 changes.Add((name, oldValue, newValue, isAlbumIdentity));
@@ -192,7 +192,4 @@ public sealed record WrittenTagSet(
         => !string.IsNullOrWhiteSpace(song.EffectiveSyncedLyrics) || !string.IsNullOrWhiteSpace(song.EffectivePlainLyrics);
 
     private static string? PositiveOrNull(int? value) => value is > 0 ? value.Value.ToString() : null;
-
-    private static string? NullIfEmpty(string? value)
-        => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

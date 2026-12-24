@@ -236,8 +236,9 @@
 	     truncates between them and stays centred while there is room. -->
   <div class="grid min-h-11 grid-cols-[1fr_minmax(0,auto)_1fr] items-center gap-2 px-4">
     <div class="flex min-w-0 items-center justify-start">{@render leading?.()}</div>
-    <DialogPrimitive.Title class="text-headline truncate text-center">{title}</DialogPrimitive.Title
-    >
+    <DialogPrimitive.Title class="text-headline truncate text-center">
+      {title}
+    </DialogPrimitive.Title>
     <div class="flex min-w-0 items-center justify-end">
       {#if trailing}
         {@render trailing()}
@@ -318,7 +319,7 @@
           >
             <span
               aria-hidden="true"
-              class="bg-muted-foreground/40 mt-[5px] block h-[5px] w-9 rounded-full"
+              class="bg-sheet-grabber mt-[5px] block h-[5px] w-9 rounded-full forced-colors:bg-[CanvasText]"
             ></span>
             <span class="sr-only">Close</span>
           </DialogPrimitive.Close>
@@ -333,7 +334,7 @@
       <ScrollArea
         class="flex min-h-0 flex-1 flex-col"
         viewportClass={cn(
-          'min-h-0 flex-1 overscroll-contain',
+          'min-h-0 flex-1 scroll-pt-(--mh-subheader-h,0px) overscroll-contain',
           compact ? 'pb-[max(16px,env(safe-area-inset-bottom))]' : 'pb-4',
           bodyClass
         )}

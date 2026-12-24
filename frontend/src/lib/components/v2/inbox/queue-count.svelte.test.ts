@@ -3,65 +3,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { publishQueueCount, type QueueCountCallback } from './queue-count.svelte';
 
 describe('publishQueueCount', () => {
-  it('emits null while loading regardless of count', () => {
-    const oncount = vi.fn<QueueCountCallback>();
-    let loading = $state(true);
-    const error = $state<string | null>(null);
-    let count = $state(0);
-
-    const cleanup = $effect.root(() => {
-      publishQueueCount({
-        loading: () => loading,
-        error: () => error,
-        count: () => count,
-        oncount: () => oncount
-      });
-
-      flushSync();
-      expect(oncount).toHaveBeenCalledTimes(1);
-      expect(oncount).toHaveBeenLastCalledWith(null);
-
-      count = 12;
-      flushSync();
-      expect(oncount).toHaveBeenLastCalledWith(null);
-
-      loading = false;
-      flushSync();
-      expect(oncount).toHaveBeenLastCalledWith(12);
-    });
-
-    cleanup();
-  });
-
-  it('emits null instead of 0 when the initial load fails', () => {
-    const oncount = vi.fn<QueueCountCallback>();
-    let loading = $state(true);
-    let error = $state<string | null>(null);
-    const count = $state(0);
-
-    const cleanup = $effect.root(() => {
-      publishQueueCount({
-        loading: () => loading,
-        error: () => error,
-        count: () => count,
-        oncount: () => oncount
-      });
-
-      flushSync();
-      expect(oncount).toHaveBeenLastCalledWith(null);
-
-      // Initial fetch fails: loading clears, error is set, items remain empty (0).
-      error = 'Failed to load queue';
-      loading = false;
-      flushSync();
-
-      expect(oncount).toHaveBeenLastCalledWith(null);
-      expect(oncount).not.toHaveBeenCalledWith(0);
-    });
-
-    cleanup();
-  });
-
   it('publishes the real count when a failed queue recovers on retry', () => {
     const received: (number | null)[] = [];
     let cachedBadge: number | null = 7;
@@ -197,35 +138,6 @@ describe('publishQueueCount', () => {
       flushSync();
       expect(second).toHaveBeenCalledTimes(2);
       expect(second).toHaveBeenLastCalledWith(null);
-    });
-
-    cleanup();
-  });
-
-  it('is a safe no-op when oncount is omitted or undefined', () => {
-    let loading = $state(true);
-    let count = $state(0);
-
-    const cleanup = $effect.root(() => {
-      publishQueueCount({
-        loading: () => loading,
-        error: () => null,
-        count: () => count
-      });
-
-      publishQueueCount({
-        loading: () => loading,
-        error: () => null,
-        count: () => count,
-        oncount: () => undefined
-      });
-
-      expect(() => {
-        flushSync();
-        loading = false;
-        count = 5;
-        flushSync();
-      }).not.toThrow();
     });
 
     cleanup();

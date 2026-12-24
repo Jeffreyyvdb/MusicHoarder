@@ -26,6 +26,7 @@
     videoSyncLabel,
     type SongVideo
   } from './song-video.svelte';
+  import { offersMusicSources } from '#lib/native/ios-limits.ts';
 
   /**
    * "Manage video…" from Now Playing's ⋯ › Music video: everything the floating Film popover
@@ -88,7 +89,8 @@
   // Ask for the list when the sheet opens, before anyone taps "Choose video…".
   $effect(() => {
     const id = video.songId;
-    if (!open || id === null || listFor === id || info?.status === 'Fetching') return;
+    if (!offersMusicSources() || !open || id === null) return;
+    if (listFor === id || info?.status === 'Fetching') return;
     untrack(() => void loadCandidates(false));
   });
 
@@ -223,6 +225,20 @@
     if (await startFetch(url)) urlInput = '';
   }
 
+  async function onNudge(deltaMs: number) {
+    const ok = await video.nudge(deltaMs);
+    if (!ok) {
+      toast.error('Could not save sync offset', { description: 'Try again in a moment.' });
+    }
+  }
+
+  async function onResetAuto() {
+    const ok = await video.resetAuto();
+    if (!ok) {
+      toast.error('Could not reset sync alignment', { description: 'Try again in a moment.' });
+    }
+  }
+
   function formatBytes(bytes: number | null): string {
     if (bytes == null) return 'Size unknown';
     return `${(bytes / 1024 / 1024).toFixed(0)} MB`;
@@ -283,7 +299,9 @@
       footer={info?.status === 'Failed' && info.lastError
         ? info.lastError
         : info?.status === 'Ready' && info.fileMissing
-          ? 'The saved video file is missing — download it again to restore it.'
+          ? offersMusicSources()
+            ? 'The saved video file is missing — download it again to restore it.'
+            : 'The saved video file is missing.'
           : undefined}
       footerRole={info?.status === 'Failed' && info.lastError ? 'alert' : undefined}
     >
@@ -328,19 +346,19 @@
               variant="gray"
               class="h-11 rounded-full tabular-nums md:h-8"
               aria-label={`Nudge the video ${nudge.label}`}
-              onclick={() => video.nudge(nudge.ms)}
+              onclick={() => void onNudge(nudge.ms)}
             >
               {nudge.label}
             </Button>
           {/each}
         </div>
-        <GroupedList.Row onclick={() => video.resetAuto()} icon={RotateCcw}>
+        <GroupedList.Row onclick={() => void onResetAuto()} icon={RotateCcw}>
           <span class="text-body text-primary md:text-sm">Reset to automatic alignment</span>
         </GroupedList.Row>
       </GroupedList.Section>
     {/if}
 
-    {#if info?.status !== 'Fetching'}
+    {#if offersMusicSources() && info?.status !== 'Fetching'}
       <GroupedList.Section
         header="Find a video"
         footer={pickerOpen ? 'Previewed before saving — not downloaded yet.' : undefined}
@@ -531,9 +549,14 @@
       onAction: async () => {
         try {
           await video.remove();
-        } finally {
           // The list marks the removed video as current: ask again once it is gone.
           listFor = null;
+          return true;
+        } catch {
+          toast.error('Could not remove the video', {
+            description: 'Try again in a moment.'
+          });
+          return false;
         }
       }
     }

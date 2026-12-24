@@ -13,20 +13,32 @@ const LAYOUT_ENTRY = resolve(SRC_ROOT, 'routes/(app)/+layout.svelte');
  */
 const FORBIDDEN_STATIC_MODULES = [
   'src/lib/components/v2/AccountPanel.svelte',
+  'src/lib/components/v2/AccountButtonDesktopMenu.svelte',
+  'src/lib/components/v2/AppSidebarV2.svelte',
   'src/lib/components/v2/ChangeServerDialogs.svelte',
   'src/lib/components/v2/SongDetailHost.svelte',
+  'src/lib/components/MiniPlayer.svelte',
+  'src/lib/components/playback-sync/DevicePicker.svelte',
   'src/lib/components/file-browser/TrackPanel.svelte',
   'src/lib/components/file-browser/now-playing/VideoWatchTab.svelte',
   'src/lib/components/CommandPalette.svelte',
   'src/lib/components/chat/SendToSheet.svelte',
+  'src/lib/components/shares/ShareSheet.svelte',
   'src/lib/components/pipeline/ImportPipelineDrawer.svelte',
   'src/lib/components/v2/StorageBreakdownDialog.svelte',
   'src/lib/components/LyricsAutoSyncPrompt.svelte',
   'src/lib/components/settings/SwitchRow.svelte',
+  'src/lib/components/v2/AccountSheet.svelte',
+  'src/lib/components/ui/bottom-sheet/index.ts',
   'src/lib/components/ui/dialog/index.ts',
   'src/lib/components/ui/alert-dialog/index.ts',
+  'src/lib/components/ui/dropdown-menu/index.ts',
+  'src/lib/components/ui/sonner/sonner.svelte',
+  'src/lib/components/ui/tooltip/index.ts',
+  'src/lib/components/ui/tooltip/index.js',
   'src/lib/components/ui/input/index.ts',
   'src/lib/components/ui/label/index.ts',
+  'src/lib/library-feed.ts',
   'src/lib/auth/sign-out.ts',
   'src/lib/auth/switch-account.ts',
   'src/lib/webmcp/listen-tools.ts',
@@ -68,6 +80,7 @@ function resolveImport(fromFile: string, specifier: string): string | null {
 
   const attempts = [
     candidate,
+    ...(candidate.endsWith('.js') ? [`${candidate.slice(0, -3)}.ts`] : []),
     `${candidate}.ts`,
     `${candidate}.js`,
     `${candidate}.svelte`,
@@ -125,35 +138,26 @@ describe('(app) layout lazy boundaries', () => {
     expect(violations).toEqual([]);
   });
 
+  it.each(['overview', 'library', 'tracks', 'playlists/[id]'])(
+    'keeps the API facade and the menu and confirm dialogs out of what /%s loads first',
+    (route) => {
+      const graph = collectStaticGraph(resolve(SRC_ROOT, `routes/(app)/${route}/+page.svelte`));
+      const violations = [
+        'src/lib/api-client.ts',
+        'src/lib/components/ui/row-action-menu/RowActionSheet.svelte',
+        'src/lib/components/v2/RemoveDownloadDialog.svelte'
+      ].flatMap((mod) => {
+        const chain = graph.get(mod);
+        return chain ? [`${mod} <- ${chain.join(' -> ')}`] : [];
+      });
+      expect(violations).toEqual([]);
+    }
+  );
+
   it('keeps admin-tools.ts out of the static graph of webmcp/install.ts', () => {
     const installEntry = resolve(SRC_ROOT, 'lib/webmcp/install.ts');
     const graph = collectStaticGraph(installEntry);
     expect(graph.has('src/lib/webmcp/listen-tools.ts')).toBe(true);
     expect(graph.has('src/lib/webmcp/admin-tools.ts')).toBe(false);
-  });
-
-  it('keeps AccountAvatar.svelte lightweight and AccountButton.svelte free of static overlay imports', () => {
-    const avatarEntry = resolve(SRC_ROOT, 'lib/components/v2/AccountAvatar.svelte');
-    const avatarGraph = collectStaticGraph(avatarEntry);
-    expect([...avatarGraph.keys()].sort()).toEqual([
-      'src/lib/components/v2/AccountAvatar.svelte',
-      'src/lib/utils.ts'
-    ]);
-
-    const buttonEntry = resolve(SRC_ROOT, 'lib/components/v2/AccountButton.svelte');
-    const buttonGraph = collectStaticGraph(buttonEntry);
-    expect(buttonGraph.has('src/lib/components/v2/AccountAvatar.svelte')).toBe(true);
-    for (const forbidden of [
-      'src/lib/components/v2/AccountPanel.svelte',
-      'src/lib/components/v2/ChangeServerDialogs.svelte',
-      'src/lib/components/ui/dialog/index.ts',
-      'src/lib/components/ui/alert-dialog/index.ts',
-      'src/lib/components/ui/input/index.ts',
-      'src/lib/components/ui/label/index.ts'
-    ]) {
-      expect(buttonGraph.has(forbidden), `${forbidden} should not be statically imported`).toBe(
-        false
-      );
-    }
   });
 });

@@ -21,15 +21,22 @@ public partial class SpotifyLibraryComparisonService(
     public const string SourceApiPage = "api_page";
     public const string SourcePlaylistExport = "playlist_export";
 
+    public Task<IReadOnlyDictionary<string, SpotifyLibraryMatchInfo>> UpsertMatchesForTracksAsync(
+        IReadOnlyList<SpotifyTrackItem> tracks,
+        string source,
+        CancellationToken ct = default) =>
+        UpsertMatchesForTracksAsync(tracks, source, preloadedIndex: null, ct);
+
     public async Task<IReadOnlyDictionary<string, SpotifyLibraryMatchInfo>> UpsertMatchesForTracksAsync(
         IReadOnlyList<SpotifyTrackItem> tracks,
         string source,
+        TrackIndex? preloadedIndex,
         CancellationToken ct = default)
     {
         if (tracks.Count == 0)
             return new Dictionary<string, SpotifyLibraryMatchInfo>(StringComparer.OrdinalIgnoreCase);
 
-        var index = await LoadTrackIndexAsync(ct);
+        var index = preloadedIndex ?? await LoadTrackIndexCoreAsync(ct);
         var now = DateTime.UtcNow;
 
         using var scope = scopeFactory.CreateScope();
@@ -160,7 +167,7 @@ public partial class SpotifyLibraryComparisonService(
 
     public async Task SyncLikedSongsMatchesAsync(CancellationToken ct = default)
     {
-        var index = await LoadTrackIndexAsync(ct);
+        var index = await LoadTrackIndexCoreAsync(ct);
         var now = DateTime.UtcNow;
         int total = 0, inLibrary = 0, possible = 0, notIn = 0, autoLiked = 0;
         const int batchSize = 50;
@@ -225,9 +232,11 @@ public partial class SpotifyLibraryComparisonService(
             }
 
             await db.SaveChangesAsync(ct);
+            db.ChangeTracker.Clear();
 
             if (pageAutoLikes.Count > 0 && accountId is not null)
                 autoLiked += await AutoLikeMatchedSongsAsync(db, ownerId, accountId, pageAutoLikes, pageReadAtUtc, now, ct);
+            db.ChangeTracker.Clear();
 
             // By position, not by tracks parsed: an unavailable track takes a place in the feed
             // but is left out of the page.
@@ -557,7 +566,10 @@ public partial class SpotifyLibraryComparisonService(
         target.SpotifyAddedAtUtc = from.SpotifyAddedAtUtc;
     }
 
-    private async Task<TrackIndex> LoadTrackIndexAsync(CancellationToken ct)
+    public async Task<TrackIndex?> LoadTrackIndexAsync(CancellationToken ct = default) =>
+        await LoadTrackIndexCoreAsync(ct);
+
+    private async Task<TrackIndex> LoadTrackIndexCoreAsync(CancellationToken ct)
     {
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MusicHoarderDbContext>();

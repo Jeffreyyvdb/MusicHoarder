@@ -13,12 +13,12 @@
     acquirableReleases,
     availableFilters,
     canAcquire,
-    catalogAlbumHref,
     catalogArtistCaption,
     DISCOGRAPHY_FILTERS,
     discographySummary,
     filterReleases,
     releaseCaption,
+    releasePageHref,
     releaseState,
     releaseStatusLabel,
     type DiscographyFilter
@@ -87,13 +87,10 @@
   </div>
 
   {#if page.loading && !data}
-    <div
-      class="flex gap-3 overflow-hidden px-4 pt-2 md:px-0"
-      aria-busy="true"
-      aria-label="Loading the discography"
-    >
+    <div class="flex gap-3 overflow-hidden px-4 pt-2 md:px-0" role="status" aria-busy="true">
+      <span class="sr-only">Loading the discography</span>
       {#each { length: 5 } as _, i (i)}
-        <div class="flex w-[140px] shrink-0 flex-col gap-2 md:w-[160px]">
+        <div class="flex w-[140px] shrink-0 flex-col gap-2 md:w-[160px]" aria-hidden="true">
           <div
             class="bg-muted aspect-square animate-pulse rounded-md motion-reduce:animate-none"
           ></div>
@@ -122,7 +119,7 @@
         {:else}
           No catalog artist by this name is confirmed as this one yet, so there are no releases to
           show. To follow one of them,
-          <a href="/following" class="text-primary hover:underline">search the catalog</a>.
+          <a href="/following" class="mh-inline-link">search the catalog</a>.
         {/if}
       </p>
       <ul class="mt-3 flex flex-col">
@@ -149,7 +146,7 @@
   {:else if data && data.catalog.status === 'not-found'}
     <p class="text-muted-foreground text-subheadline px-4 md:px-0 md:text-sm">
       No catalog artist goes by this name, so there is no discography to show. Under another name?
-      <a href="/following" class="text-primary hover:underline">Search the catalog</a>.
+      <a href="/following" class="mh-inline-link">Search the catalog</a>.
     </p>
   {:else if data?.releasesUnavailable}
     <LoadErrorState
@@ -169,9 +166,9 @@
       {#each DISCOGRAPHY_FILTERS.filter((f) => filters.includes(f.id)) as f (f.id)}
         <FilterChip pressed={filter === f.id} onclick={() => (filter = f.id)}>{f.label}</FilterChip>
       {/each}
-      <FilterChip pressed={missingOnly} onclick={() => (missingOnly = !missingOnly)}
-        >Missing only</FilterChip
-      >
+      <FilterChip pressed={missingOnly} onclick={() => (missingOnly = !missingOnly)}>
+        Missing only
+      </FilterChip>
     </div>
 
     {#if shown.length === 0}
@@ -215,7 +212,7 @@
           type="button"
           aria-expanded={showAll}
           aria-controls="artist-discography-list"
-          class="text-muted-foreground hover:text-foreground self-start text-sm font-semibold"
+          class="mh-target-min focus-ring text-muted-foreground hover:text-foreground self-start text-sm font-semibold"
           onclick={() => (showAll = !showAll)}
         >
           {showAll ? 'Show less' : `Show all ${shown.length}`}
@@ -247,8 +244,7 @@
 
 {#snippet card(release: ArtistRelease)}
   {@const state = releaseState(release)}
-  {@const owned = state === 'complete' || state === 'partial' ? hrefFor(release) : null}
-  {@const href = owned ?? catalogAlbumHref(release)}
+  {@const href = releasePageHref(release, hrefFor)}
   {@const status = releaseStatusLabel(release)}
   {@const busy = page.acquiring.has(release.key)}
   <div class="group relative flex flex-col gap-1.5">
@@ -284,9 +280,9 @@
 
     <div class="min-w-0">
       {#if href}
-        <a {href} class="text-subheadline block truncate font-semibold hover:underline md:text-sm"
-          >{release.title}</a
-        >
+        <a {href} class="text-subheadline block truncate font-semibold hover:underline md:text-sm">
+          {release.title}
+        </a>
       {:else}
         <p class="text-subheadline truncate font-semibold md:text-sm">{release.title}</p>
       {/if}
@@ -353,9 +349,9 @@
     </AlertDialog.Header>
     <AlertDialog.Footer>
       <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
-      <AlertDialog.Action onclick={() => void page.acquire(toGet)}
-        >Get {toGet.length} releases</AlertDialog.Action
-      >
+      <AlertDialog.Action onclick={() => void page.acquire(toGet)}>
+        Get {toGet.length} releases
+      </AlertDialog.Action>
     </AlertDialog.Footer>
   </AlertDialog.Content>
 </AlertDialog.Root>

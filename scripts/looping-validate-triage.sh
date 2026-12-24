@@ -157,11 +157,40 @@ validate_patch_path() {
   fi
 
   case "$p" in
-    .github|.github/*|.githooks|.githooks/*|.claude|.claude/*|\
-    Dockerfile|Dockerfile.*|*/Dockerfile|*/Dockerfile.*|\
-    docker|docker/*|scripts|scripts/*|frontend/scripts|frontend/scripts/*|\
-    MusicHoarder.AppHost|MusicHoarder.AppHost/*)
-      echo "::error::fix.patch is not allowed to modify protected path '${p}'." >&2
+    frontend/src/*|frontend/static/*|\
+    MusicHoarder.Api/*|MusicHoarder.Api.Tests/*|MusicHoarder.ServiceDefaults/*|\
+    mobile/www/*|mobile/test/*|sidecars/spotiflac/*)
+      ;;
+    *)
+      echo "::error::fix.patch is not allowed to modify path '${p}' outside allowed application source/test trees." >&2
+      exit 1
+      ;;
+  esac
+
+  local base="${p##*/}"
+  if [[ -z "$base" ]]; then
+    echo "::error::fix.patch contains an empty filename in path '${p}'." >&2
+    exit 1
+  fi
+
+  case "$base" in
+    *.csproj|*.props|*.targets|\
+    Dockerfile|Dockerfile.*|*.Dockerfile|*.dockerignore|\
+    package.json|bun.lock|requirements*.txt|pyproject.toml)
+      echo "::error::fix.patch is not allowed to modify build, package, or container file '${p}'." >&2
+      exit 1
+      ;;
+  esac
+}
+
+validate_patch_mode() {
+  local mode="$1"
+  case "$mode" in
+    100644|100755)
+      return 0
+      ;;
+    *)
+      echo "::error::fix.patch contains disallowed file mode '${mode}' (only regular files 100644 and 100755 are allowed)." >&2
       exit 1
       ;;
   esac
@@ -174,9 +203,16 @@ if [[ -f "$patch_file" && -s "$patch_file" ]]; then
     exit 1
   fi
 
+  # Git shows a file with a NUL byte as binary, so a text diff that holds one was made by hand. Bash
+  # also drops NULs when it reads a line, which would hide a header from the checks below.
+  if [[ "$(tr -d '\0' < "$patch_file" | wc -c | tr -d '[:space:]')" != "$patch_bytes" ]]; then
+    echo "::error::fix.patch contains NUL bytes (binary content), which is not allowed." >&2
+    exit 1
+  fi
+
   scan_for_secrets "$patch_file" "fix.patch"
 
-  # Parse all diff path headers directly to catch protected paths even before git apply.
+  # Parse all diff path, mode, and binary headers directly to catch disallowed entries even before git apply.
   saw_header=0
   while IFS= read -r line || [[ -n "$line" ]]; do
     line="${line%$'\r'}"
@@ -188,9 +224,20 @@ if [[ -f "$patch_file" && -s "$patch_file" ]]; then
       saw_header=1
       header_path="${BASH_REMATCH[2]%%$'\t'*}"
       validate_patch_path "$header_path"
-    elif [[ "$line" =~ ^(rename|copy)\ (from|to)\ (.+)$ ]]; then
+    elif [[ "$line" =~ ^(rename|copy)\ (from|to|old|new)\ (.+)$ ]]; then
       saw_header=1
       validate_patch_path "${BASH_REMATCH[3]}"
+    elif [[ "$line" =~ ^(new\ file\ mode|deleted\ file\ mode|old\ mode|new\ mode)\ (.+)$ ]]; then
+      validate_patch_mode "${BASH_REMATCH[2]}"
+    elif [[ "$line" =~ ^index\ [0-9a-fA-F]+\.\.[0-9a-fA-F]+\ (.+)$ ]]; then
+      validate_patch_mode "${BASH_REMATCH[1]}"
+    elif [[ "$line" == index\ * && ! "$line" =~ ^index\ [0-9a-fA-F]+\.\.[0-9a-fA-F]+$ ]]; then
+      # `git apply` also reads a mode from forms git never writes, such as `index .. 120000`.
+      echo "::error::fix.patch contains a malformed index header, which is not allowed." >&2
+      exit 1
+    elif [[ "$line" =~ ^GIT\ binary\ patch$ || "$line" =~ ^(Binary\ files|Files)\ .+\ differ$ ]]; then
+      echo "::error::fix.patch contains a binary diff payload, which is not allowed." >&2
+      exit 1
     fi
   done < "$patch_file"
 
@@ -202,8 +249,12 @@ if [[ -f "$patch_file" && -s "$patch_file" ]]; then
   # Also verify with git's own diff parser when running inside a git work tree.
   if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     numstat_out="$(git apply --numstat "$patch_file")"
-    while IFS=$'\t' read -r _added _deleted diff_path; do
+    while IFS=$'\t' read -r added deleted diff_path; do
       if [[ -n "$diff_path" ]]; then
+        if [[ "$added" == "-" || "$deleted" == "-" ]]; then
+          echo "::error::fix.patch contains a binary diff entry for '${diff_path}', which is not allowed." >&2
+          exit 1
+        fi
         validate_patch_path "$diff_path"
       fi
     done <<< "$numstat_out"

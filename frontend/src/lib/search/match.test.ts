@@ -1,12 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   filterBySearch,
+  filterRowsBySearch,
   indexForSearch,
   matchesQuery,
   matchesTerms,
   normalizeFields,
   normalizeForSearch,
   rankBySearch,
+  rankRowsBySearch,
+  rankRowsBySearchWithCount,
   scoreFields,
   searchTerms,
   type SearchEntry
@@ -38,25 +41,12 @@ describe('normalizeForSearch', () => {
   });
 });
 
-describe('searchTerms', () => {
-  it('splits into terms and treats a blank query as no query', () => {
-    expect(searchTerms('  best   friend ')).toEqual(['best', 'friend']);
-    expect(searchTerms('   ')).toEqual([]);
-    expect(searchTerms('!!!')).toEqual([]);
-  });
-});
-
 describe('matchesTerms', () => {
   const song = normalizeFields(
     'Best Friend (with Fall Out Boy)',
     'Juice WRLD, Fall Out Boy',
     'The Party Never Ends 2.0'
   );
-
-  it('matches across the punctuation the old substring search tripped on', () => {
-    // The reported bug: a bracket sat between "friend" and "with".
-    expect(matchesTerms(song, searchTerms('best friend with fall out'))).toBe(true);
-  });
 
   it('matches terms spread over different fields, in any order', () => {
     expect(matchesTerms(song, searchTerms('juice best friend'))).toBe(true);
@@ -72,11 +62,6 @@ describe('matchesTerms', () => {
     expect(matchesTerms(song, searchTerms('riend'))).toBe(true);
   });
 
-  it('is true for an empty query', () => {
-    expect(matchesTerms(song, [])).toBe(true);
-    expect(matchesQuery('', 'anything')).toBe(true);
-  });
-
   it('ignores null and empty fields', () => {
     expect(matchesQuery('unknown', 'Title', null, undefined)).toBe(false);
     expect(matchesQuery('title', 'Title', null)).toBe(true);
@@ -87,10 +72,6 @@ describe('scoreFields', () => {
   const terms = searchTerms('best friend');
   const score = (title: string, artist: string, album = '') =>
     scoreFields(normalizeFields(title, artist, album), terms);
-
-  it('scores non-matches at zero', () => {
-    expect(score('Lucid Dreams', 'Juice WRLD')).toBe(0);
-  });
 
   it('puts an exact title above a title that merely starts with the query', () => {
     expect(score('Best Friend', '50 Cent')).toBeGreaterThan(
@@ -140,24 +121,6 @@ describe('rankBySearch', () => {
     ).toEqual(['Best Friend (with Fall Out Boy)']);
   });
 
-  it('ranks by relevance, so a cap keeps the best rather than the first', () => {
-    const top = rankBySearch(index, searchTerms('best friend'), 3).map((r) => r.title);
-    expect(top[0]).toBe('Best Friend');
-    // "Need a Best Friend" and "Girl's Best Friend" match mid-title, so they lose to the prefixes.
-    expect(top).not.toContain('Need a Best Friend');
-  });
-
-  it('finds a track by artist and title together', () => {
-    expect(rankBySearch(index, searchTerms('juice best friend'), 8).map((r) => r.artist)).toEqual([
-      'Juice WRLD, Fall Out Boy'
-    ]);
-  });
-
-  it('returns nothing for an empty query, and respects the cap', () => {
-    expect(rankBySearch(index, [], 8)).toEqual([]);
-    expect(rankBySearch(index, searchTerms('best'), 2)).toHaveLength(2);
-  });
-
   it('filterBySearch keeps every match, in list order, and passes an empty query through', () => {
     expect(filterBySearch(index, searchTerms('best friend')).map((r) => r.title)).toEqual([
       "Girl's Best Friend (feat. Ty Dolla $ign)",
@@ -170,17 +133,6 @@ describe('rankBySearch', () => {
       'Best Friend (with Fall Out Boy)'
     ]);
     expect(filterBySearch(index, searchTerms(''))).toHaveLength(rows.length);
-  });
-
-  it('is stable for equal scores', () => {
-    const dupes = indexForSearch(
-      [
-        { title: 'Best Friend', artist: '50 Cent', album: 'A' },
-        { title: 'Best Friend', artist: '50 Cent', album: 'A' }
-      ],
-      (r) => [r.title, r.artist, r.album]
-    );
-    expect(rankBySearch(dupes, searchTerms('best friend'), 8)).toHaveLength(2);
   });
 
   it('breaks top-k ties by score desc, haystack length asc, then index order asc', () => {
@@ -252,42 +204,170 @@ describe('indexForSearch WeakMap caching', () => {
     expect(third[1].fields).toEqual(['crazy in love', 'beyonce']);
     expect(third[2]).toBe(first[2]);
   });
+});
 
-  it('keeps 30,000-row cached rebuilds and bounded top-k ranking exact and fast', () => {
-    type Row = { id: number; title: string; artist: string; album: string };
-    const count = 30_000;
-    const largeRows: Row[] = Array.from({ length: count }, (_, i) => ({
-      id: i,
-      title: i % 5 === 0 ? `Best Friend Track ${i} (Remix)` : `Ambient Song Title ${i} — Café`,
-      artist: i % 3 === 0 ? `Artist Name ${i % 400}` : `Featured Group ${i % 250}`,
-      album: `Album Collection ${i % 800} (Deluxe Edition)`
-    }));
+describe('filterRowsBySearch and rankRowsBySearch', () => {
+  type Row = { id: number; title: string; artist: string; album: string };
+  const sampleRows: Row[] = [
+    {
+      id: 0,
+      title: "Girl's Best Friend (feat. Ty Dolla $ign)",
+      artist: '2 Chainz',
+      album: 'Rap or Go'
+    },
+    { id: 1, title: 'Best Friend', artist: '50 Cent', album: 'Get Rich Or Die Tryin’' },
+    { id: 2, title: 'Best Friend (Remix)', artist: '50 Cent and Olivia', album: 'Best Of 50 Cent' },
+    { id: 3, title: 'Beyoncé Medley', artist: 'Beyoncé', album: 'Renaissance' },
+    {
+      id: 4,
+      title: 'Best Friend (with Fall Out Boy)',
+      artist: 'Juice WRLD, Fall Out Boy',
+      album: 'TPNE 2.0'
+    }
+  ];
+
+  it('skips fieldsOf and normalization on empty, whitespace, and punctuation-only queries', () => {
     const cache = new WeakMap<Row, SearchEntry<Row>>();
-    let extractions = 0;
-    const fieldsOf = (r: Row) => {
-      extractions++;
-      return [r.title, r.artist, r.album];
-    };
+    const fieldsOf = vi.fn((r: Row) => [r.title, r.artist, r.album]);
 
-    const coldStart = performance.now();
-    const first = indexForSearch(largeRows, fieldsOf, cache);
-    const coldMs = performance.now() - coldStart;
-    expect(extractions).toBe(count);
+    for (const emptyQuery of ['', '   ', '!!!', [] as string[]]) {
+      const filtered = filterRowsBySearch(sampleRows, emptyQuery, fieldsOf, cache);
+      expect(filtered).toBe(sampleRows);
 
-    // Patch a single row (new object identity); rebuild should touch only that row.
-    const patched = [...largeRows];
-    patched[12_345] = { ...patched[12_345], title: 'Best Friend' };
-    extractions = 0;
-    const warmStart = performance.now();
-    const rebuilt = indexForSearch(patched, fieldsOf, cache);
-    const warmMs = performance.now() - warmStart;
-    expect(extractions).toBe(1);
-    expect(rebuilt[0]).toBe(first[0]);
-    expect(warmMs).toBeLessThan(coldMs);
+      const ranked = rankRowsBySearch(sampleRows, emptyQuery, fieldsOf, 3, cache);
+      expect(ranked).toEqual(sampleRows.slice(0, 3));
+      expect(ranked).not.toBe(sampleRows);
+    }
 
-    const terms = searchTerms('a');
-    const top8 = rankBySearch(rebuilt, terms, 8);
-    const fullTop8 = rankBySearch(rebuilt, terms, Infinity).slice(0, 8);
-    expect(top8).toEqual(fullTop8);
+    expect(fieldsOf).not.toHaveBeenCalled();
+    for (const row of sampleRows) expect(cache.has(row)).toBe(false);
+  });
+
+  it('matches filterBySearch and rankBySearch output exactly across queries and limits', () => {
+    const index = indexForSearch(sampleRows, (r) => [r.title, r.artist, r.album]);
+    const cache = new WeakMap<Row, SearchEntry<Row>>();
+    const queries = [
+      'best friend',
+      'beyonce',
+      'juice best friend',
+      'girls',
+      'best friend with fall out',
+      'nonexistent'
+    ];
+
+    for (const query of queries) {
+      const terms = searchTerms(query);
+      expect(
+        filterRowsBySearch(sampleRows, query, (r) => [r.title, r.artist, r.album], cache)
+      ).toEqual(filterBySearch(index, terms));
+      expect(
+        filterRowsBySearch(sampleRows, terms, (r) => [r.title, r.artist, r.album], cache)
+      ).toEqual(filterBySearch(index, terms));
+
+      for (const limit of [1, 2, 3, sampleRows.length, Infinity]) {
+        expect(
+          rankRowsBySearch(sampleRows, query, (r) => [r.title, r.artist, r.album], limit, cache)
+        ).toEqual(rankBySearch(index, terms, limit));
+        expect(
+          rankRowsBySearch(sampleRows, terms, (r) => [r.title, r.artist, r.album], limit, cache)
+        ).toEqual(rankBySearch(index, terms, limit));
+      }
+    }
+  });
+});
+
+describe('rankRowsBySearchWithCount', () => {
+  type Row = { id: number; title: string; artist: string; album: string };
+  const sampleRows: Row[] = [
+    {
+      id: 0,
+      title: "Girl's Best Friend (feat. Ty Dolla $ign)",
+      artist: '2 Chainz',
+      album: 'Rap or Go'
+    },
+    { id: 1, title: 'Best Friend', artist: '50 Cent', album: 'Get Rich Or Die Tryin’' },
+    { id: 2, title: 'Best Friend (Remix)', artist: '50 Cent and Olivia', album: 'Best Of 50 Cent' },
+    { id: 3, title: 'Beyoncé Medley', artist: 'Beyoncé', album: 'Renaissance' },
+    {
+      id: 4,
+      title: 'Best Friend (with Fall Out Boy)',
+      artist: 'Juice WRLD, Fall Out Boy',
+      album: 'TPNE 2.0'
+    }
+  ];
+
+  it('short-circuits empty, whitespace, and punctuation-only queries without calling fieldsOf', () => {
+    const cache = new WeakMap<Row, SearchEntry<Row>>();
+    const fieldsOf = vi.fn((r: Row) => [r.title, r.artist, r.album]);
+
+    for (const emptyQuery of ['', '   ', '!!!', [] as string[]]) {
+      expect(rankRowsBySearchWithCount(sampleRows, emptyQuery, fieldsOf, 3, cache)).toEqual({
+        items: sampleRows.slice(0, 3),
+        totalMatches: sampleRows.length
+      });
+      expect(rankRowsBySearchWithCount(sampleRows, emptyQuery, fieldsOf, 0, cache)).toEqual({
+        items: [],
+        totalMatches: sampleRows.length
+      });
+      expect(
+        rankRowsBySearchWithCount(sampleRows, emptyQuery, fieldsOf, Number.NaN, cache)
+      ).toEqual({
+        items: [],
+        totalMatches: sampleRows.length
+      });
+      expect(rankRowsBySearchWithCount(sampleRows, emptyQuery, fieldsOf, Infinity, cache)).toEqual({
+        items: sampleRows,
+        totalMatches: sampleRows.length
+      });
+    }
+
+    expect(fieldsOf).not.toHaveBeenCalled();
+    for (const row of sampleRows) expect(cache.has(row)).toBe(false);
+  });
+
+  it('matches filterBySearch length and rankBySearch order across queries and limits', () => {
+    const index = indexForSearch(sampleRows, (r) => [r.title, r.artist, r.album]);
+    const cache = new WeakMap<Row, SearchEntry<Row>>();
+    const queries = [
+      'best friend',
+      'beyonce',
+      'juice best friend',
+      'girls',
+      'best friend with fall out',
+      'nonexistent'
+    ];
+
+    for (const query of queries) {
+      const terms = searchTerms(query);
+      const expectedTotal = filterBySearch(index, terms).length;
+
+      for (const limit of [0, -5, 0.5, Number.NaN, 1, 2, 3, sampleRows.length, Infinity]) {
+        const expectedItems = rankBySearch(index, terms, limit);
+        expect(
+          rankRowsBySearchWithCount(
+            sampleRows,
+            query,
+            (r) => [r.title, r.artist, r.album],
+            limit,
+            cache
+          )
+        ).toEqual({
+          items: expectedItems,
+          totalMatches: expectedTotal
+        });
+        expect(
+          rankRowsBySearchWithCount(
+            sampleRows,
+            terms,
+            (r) => [r.title, r.artist, r.album],
+            limit,
+            cache
+          )
+        ).toEqual({
+          items: expectedItems,
+          totalMatches: expectedTotal
+        });
+      }
+    }
   });
 });

@@ -41,30 +41,19 @@ public partial class WishlistDownloadProcessorTests
         Assert.Equal(SongAcquisitionIntent.Explicit, stamped.AcquisitionIntent);
     }
 
-    [Fact]
-    public async Task ProcessBatch_RequestedTrackNotInTheLibrary_StillDownloads()
-    {
-        await using var db = CreateDbContext();
-        AddLibrarySong(db, "Travis Scott", "Antidote", spotifyId: "1wHZx0LgzFHyeIZkUydNXq", isrc: "USSM11506105");
-        db.WishlistItems.Add(Requested("6gBFPUFcJLzWGx4lenP6h2", "Travis Scott", "goosebumps", "USSM11608563"));
-        await db.SaveChangesAsync();
-
-        var provider = new FakeDownloadProvider(_ => DownloadResult.Ok("/src/wishlist/x.opus"));
-        var (_, downloaded) = await CreateProcessor(provider).ProcessBatchAsync(db, Owner, default);
-
-        Assert.Equal(1, downloaded);
-        Assert.Equal(1, provider.Calls);
-        var item = await db.WishlistItems.IgnoreQueryFilters().SingleAsync();
-        Assert.Equal(WishlistItemStatus.Downloaded, item.Status);
-    }
-
-    [Fact]
-    public async Task ProcessBatch_OwnedIsrcAndTitle_SkipsDespiteADifferentArtistCredit()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ProcessBatch_OwnedIsrcAndTitle_SkipsDespiteADifferentArtistCredit(bool downloadedBefore)
     {
         // Spotify credits "The Game, Lil Wayne"; the library song says "The Game".
         await using var db = CreateDbContext();
         var song = AddLibrarySong(db, "The Game", "My Life (feat. Lil Wayne)", isrc: "USUM70827154");
-        db.WishlistItems.Add(Requested("4wUPzQ0cusl9je1YyA1gBu", "The Game, Lil Wayne", "My Life", "USUM70827154"));
+        var requested = Requested("4wUPzQ0cusl9je1YyA1gBu", "The Game, Lil Wayne", "My Life", "USUM70827154");
+        // Its own download still counts as picked by hand; one that is gone says nothing about the song found here.
+        requested.DownloadedFromPickedProvider = true;
+        requested.DownloadedFilePath = downloadedBefore ? song.SourcePath : null;
+        db.WishlistItems.Add(requested);
         await db.SaveChangesAsync();
 
         var requests = new ConcurrentBag<DownloadRequest>();
@@ -73,6 +62,7 @@ public partial class WishlistDownloadProcessorTests
         Assert.Empty(requests);
         var item = await db.WishlistItems.IgnoreQueryFilters().SingleAsync();
         Assert.Equal((WishlistItemStatus.SkippedOwned, song.Id), (item.Status, item.DownloadedSongId));
+        Assert.Equal(downloadedBefore, item.DownloadedFromPickedProvider);
     }
 
     [Fact]
@@ -185,22 +175,6 @@ public partial class WishlistDownloadProcessorTests
         Assert.Empty(requests);
         var item = await db.WishlistItems.IgnoreQueryFilters().SingleAsync();
         Assert.Equal(explicitCopy.Id, item.DownloadedSongId);
-    }
-
-    [Fact]
-    public async Task ProcessBatch_StoredIsrcWithSpacesAndDashes_StillMatches()
-    {
-        await using var db = CreateDbContext();
-        var song = AddLibrarySong(db, "The Game", "My Life", isrc: " usum7-0827154 ");
-        db.WishlistItems.Add(Requested("4wUPzQ0cusl9je1YyA1gBu", "The Game, Lil Wayne", "My Life", "USUM70827154"));
-        await db.SaveChangesAsync();
-
-        var requests = new ConcurrentBag<DownloadRequest>();
-        await CreateProcessor(Recording(requests)).ProcessBatchAsync(db, Owner, default);
-
-        Assert.Empty(requests);
-        var item = await db.WishlistItems.IgnoreQueryFilters().SingleAsync();
-        Assert.Equal(song.Id, item.DownloadedSongId);
     }
 
     [Theory]

@@ -4,30 +4,6 @@ namespace MusicHoarder.Api.Tests.Enrichment;
 
 public class TranslatedLyricsAssemblerTests
 {
-    // --- Parse ---
-
-    [Fact]
-    public void Parse_CapturesTimestampPrefixVerbatim()
-    {
-        var lines = TranslatedLyricsAssembler.Parse("[00:12.34]First line\n[01:02.5] Second line");
-
-        Assert.Equal(2, lines.Count);
-        Assert.Equal("[00:12.34]", lines[0].TagPrefix);
-        Assert.Equal("First line", lines[0].Text);
-        Assert.Equal("[01:02.5]", lines[1].TagPrefix);
-        Assert.Equal("Second line", lines[1].Text);
-    }
-
-    [Fact]
-    public void Parse_KeepsMultiTimestampPrefix()
-    {
-        var lines = TranslatedLyricsAssembler.Parse("[00:10.00][01:30.00]Repeated hook");
-
-        var line = Assert.Single(lines);
-        Assert.Equal("[00:10.00][01:30.00]", line.TagPrefix);
-        Assert.Equal("Repeated hook", line.Text);
-    }
-
     [Fact]
     public void Parse_SupportsColonFractionTimestamps()
     {

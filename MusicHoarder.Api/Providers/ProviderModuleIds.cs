@@ -30,6 +30,7 @@ public static class ProviderModuleIds
     public const string LyricsAppleMusic = "lyrics:apple-music";
     public const string LyricsGenius = "lyrics:genius";
     public const string LyricsAiTranscription = "lyrics:ai-transcription";
+    public const string LyricsGeminiTranscription = "lyrics:gemini-transcription";
     public const string LyricsAiTranslation = "lyrics:ai-translation";
 
     // Album covers
@@ -50,6 +51,7 @@ public static class ProviderModuleIds
     // Quality upgrades
     public const string UpgradeSpotiFlac = "upgrade:spotiflac";
     public const string UpgradeSlskd = "upgrade:slskd";
+    public const string UpgradeYtDlp = "upgrade:yt-dlp";
 
     // Music videos
     public const string MusicVideoYouTube = "music-video:youtube";
@@ -108,6 +110,7 @@ public static class ProviderModuleIds
     {
         "spotiflac" => UpgradeSpotiFlac,
         "slskd" => UpgradeSlskd,
+        "yt-dlp" => UpgradeYtDlp,
         var other => $"upgrade:{other}",
     };
 }

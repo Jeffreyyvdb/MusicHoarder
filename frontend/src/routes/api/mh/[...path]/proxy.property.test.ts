@@ -5,7 +5,10 @@ import { GET } from './+server.ts';
 
 vi.mock('#lib/server/api-target.ts', () => ({ getApiBaseUrl: () => 'http://api.test' }));
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.resetModules();
+});
 
 const HOP_BY_HOP = ['transfer-encoding', 'connection', 'keep-alive', 'proxy-connection', 'upgrade'];
 
@@ -84,5 +87,69 @@ describe('API proxy', () => {
         }
       )
     );
+  });
+
+  it('on Bun, passes a body the API compressed through as it is, with the headers that describe it', async () => {
+    vi.stubGlobal('Bun', {});
+    vi.resetModules();
+    const { GET: onBun } = await import('./+server.ts');
+    const fetched = vi.fn(async (_target: string, _init: RequestInit) =>
+      upstreamWith(
+        200,
+        [
+          ['content-type', 'application/json'],
+          ['content-encoding', 'br'],
+          ['content-length', '10']
+        ],
+        'compressed'
+      )
+    );
+    vi.stubGlobal('fetch', fetched);
+    const url = new URL('http://app.test/api/mh/songs');
+    const response = await (onBun as unknown as (e: unknown) => Promise<Response>)({
+      request: new Request(url, { headers: { 'accept-encoding': 'gzip, br' } }),
+      params: { path: 'songs' },
+      url,
+      locals: {}
+    });
+
+    expect(fetched.mock.calls[0][1]).toMatchObject({ decompress: false });
+    expect(response.headers.get('content-encoding')).toBe('br');
+    expect(response.headers.get('content-length')).toBe('10');
+    expect(await response.text()).toBe('compressed');
+  });
+
+  it('cancels a read whose client left before the headers arrived, but lets a write finish', async () => {
+    for (const [method, cancelled] of [
+      ['GET', true],
+      ['POST', false]
+    ] as const) {
+      const client = new AbortController();
+      const upstream = Promise.withResolvers<AbortSignal>();
+      const answer = Promise.withResolvers<Response>();
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((_target: string, init: RequestInit) => {
+          init.signal!.addEventListener('abort', () => answer.reject(init.signal!.reason));
+          upstream.resolve(init.signal!);
+          return answer.promise;
+        })
+      );
+      const url = new URL('http://app.test/api/mh/songs/1/stream');
+      const handle = GET as unknown as (e: unknown) => Promise<Response>;
+      const response = handle({
+        request: new Request(url, { method, signal: client.signal }),
+        params: { path: 'songs/1/stream' },
+        url,
+        locals: {}
+      });
+
+      const signal = await upstream.promise;
+      expect(signal.aborted).toBe(false);
+      client.abort();
+      expect(signal.aborted).toBe(cancelled);
+      answer.resolve(new Response('done'));
+      expect((await response).status).toBe(cancelled ? 504 : 200);
+    }
   });
 });

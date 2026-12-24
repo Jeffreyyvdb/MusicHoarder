@@ -33,8 +33,9 @@ internal static class MusicBrainzResponseMapper
             : null;
 
         // Genre: the recording's curated genres (highest-count first, Title Cased, capped at 5), falling
-        // back to freeform tags when no genre is set — SpotiFLAC's MusicBrainz-tag approach.
-        var genre = BuildGenre(r.Genres) ?? BuildGenre(r.Tags);
+        // back to the freeform tags that name a genre when none is set. A search response has only tags.
+        var genre = BuildGenre(r.Genres)
+            ?? BuildGenre(r.Tags?.Where(t => t.Name is not null && KnownGenres.Contains(t.Name)).ToList());
 
         // Label + catalog number off the release's first label-info entry that names a label.
         var labelInfo = release?.LabelInfo?.FirstOrDefault(li => !string.IsNullOrWhiteSpace(li.Label?.Name));
@@ -70,7 +71,7 @@ internal static class MusicBrainzResponseMapper
             CatalogNumber: string.IsNullOrWhiteSpace(catalogNumber) ? null : catalogNumber,
             Barcode: string.IsNullOrWhiteSpace(release?.Barcode) ? null : release!.Barcode,
             ArtistSort: BuildArtistSortCredit(r.ArtistCredit),
-            AlbumArtistSort: r.ArtistCredit is { Count: > 0 } ? NullIfBlank(r.ArtistCredit[0].Artist?.SortName) : null);
+            AlbumArtistSort: r.ArtistCredit is { Count: > 0 } ? r.ArtistCredit[0].Artist?.SortName.TrimToNull() : null);
     }
 
     internal static MusicBrainzRelease MapRelease(MusicBrainzReleaseDetailDto r)
@@ -155,10 +156,8 @@ internal static class MusicBrainzResponseMapper
 
         var sort = string.Concat(credits.Select(c =>
             (c.Artist?.SortName ?? c.Name ?? c.Artist?.Name ?? string.Empty) + (c.JoinPhrase ?? string.Empty))).Trim();
-        return NullIfBlank(sort);
+        return sort.TrimToNull();
     }
-
-    private static string? NullIfBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     private static string BuildArtistCredit(List<MusicBrainzArtistCreditDto>? credits)
     {

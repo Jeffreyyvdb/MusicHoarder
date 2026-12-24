@@ -3,13 +3,14 @@
   import { page } from '$app/state';
   import { replaceUrl } from '#lib/navigation/replace-url.ts';
   import { mapSpotifyCallbackError } from '#lib/spotify-errors.ts';
+  import { spotifyLoginNotice } from '#lib/spotify-login.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { SearchField } from '#lib/components/ui/search-field/index.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { createAsyncResource } from '#lib/async-resource.svelte.ts';
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
-  import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+  import type { DropdownMenuModule } from '#lib/components/ui/dropdown-menu/lazy-dropdown-menu.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { tabpanelProps } from '#lib/components/ui/segmented-control/index.ts';
   import {
@@ -42,6 +43,7 @@
     X
   } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
+  import { captureBannerDismissHandoff } from '#lib/focus-handoff.ts';
   import { runMutation } from '#lib/ui-feedback.ts';
   import SpotifyTrackRow from '#lib/components/spotify/SpotifyTrackRow.svelte';
   import PlaylistTileCard from '#lib/components/PlaylistTileCard.svelte';
@@ -52,7 +54,8 @@
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import FeatureSetupNotice from '#lib/components/settings/FeatureSetupNotice.svelte';
   import { sectionHref } from '#lib/components/settings/sections.ts';
-  import { filterBySearch, indexForSearch, searchTerms } from '#lib/search/match.ts';
+  import { filterRowsBySearch, type SearchEntry } from '#lib/search/match.ts';
+  import { useSearchStatusAnnouncer } from '#lib/hooks/search-status-announcer.svelte.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
 
   const statusResource = createAsyncResource(
@@ -66,6 +69,7 @@
     { fallbackError: 'Could not check your Spotify connection.' }
   );
   const status = $derived(statusResource.data?.status ?? null);
+  const loginNotice = $derived(spotifyLoginNotice(status));
   const credentials = $derived(statusResource.data?.credentials ?? null);
   const statusLoadFailed = $derived(statusResource.isError || statusResource.isRetrying);
   const isLoadingStatus = $derived(
@@ -404,7 +408,10 @@
                 connected: false,
                 connectedAt: null,
                 tokenExpired: false,
-                canSaveLikes: false
+                canSaveLikes: false,
+                reconnectNeeded: false,
+                loginExpiresAt: null,
+                loginExpiresSoon: false
               }
             });
           }
@@ -429,13 +436,44 @@
     expandedLikedMatchIds = next;
   }
 
-  const likedIndex = $derived(indexForSearch(likedSongs, (t) => [t.title, t.artist, t.album]));
-  const filteredLikedSongs = $derived(filterBySearch(likedIndex, searchTerms(likedSearchQuery)));
-
-  const playlistIndex = $derived(indexForSearch(playlists, (p) => [p.name]));
-  const filteredPlaylists = $derived(
-    filterBySearch(playlistIndex, searchTerms(playlistSearchQuery))
+  const likedSearchCache = new WeakMap<SpotifyApiTrack, SearchEntry<SpotifyApiTrack>>();
+  const filteredLikedSongs = $derived(
+    filterRowsBySearch(
+      likedSongs,
+      likedSearchQuery,
+      (t) => [t.title, t.artist, t.album],
+      likedSearchCache
+    )
   );
+
+  const playlistSearchCache = new WeakMap<SpotifyApiPlaylist, SearchEntry<SpotifyApiPlaylist>>();
+  const filteredPlaylists = $derived(
+    filterRowsBySearch(playlists, playlistSearchQuery, (p) => [p.name], playlistSearchCache)
+  );
+
+  useSearchStatusAnnouncer({
+    channel: 'spotify-liked-search',
+    query: () => likedSearchQuery,
+    shown: () => filteredLikedSongs.length,
+    total: () => likedSongs.length,
+    singular: 'liked song',
+    plural: 'liked songs',
+    loading: () => isLoadingLiked,
+    error: () => Boolean(likedError),
+    enabled: () => spotifyTab === 'liked' && Boolean(status?.connected) && !selectedPlaylist
+  });
+
+  useSearchStatusAnnouncer({
+    channel: 'spotify-playlists-search',
+    query: () => playlistSearchQuery,
+    shown: () => filteredPlaylists.length,
+    total: () => playlists.length,
+    singular: 'playlist',
+    plural: 'playlists',
+    loading: () => isLoadingPlaylists,
+    error: () => Boolean(playlistsError),
+    enabled: () => spotifyTab === 'playlists' && Boolean(status?.connected) && !selectedPlaylist
+  });
 
   // A liked-songs search covers only the songs loaded so far, so its count says so.
   const searchMatches = $derived(
@@ -474,11 +512,26 @@
       requestAnimationFrame(() => (el.scrollTop = gridScrollTop));
   });
   const tabIdPrefix = $props.id();
+  let oauthBannerEl = $state<HTMLElement | null>(null);
+
+  function dismissOauthBanner() {
+    const scope = oauthBannerEl?.closest<HTMLElement>('[data-mh-content], main') ?? null;
+    const handoff = captureBannerDismissHandoff({
+      containers: oauthBannerEl,
+      fallbacks: [
+        () => scope?.querySelector<HTMLElement>('h1[tabindex="-1"], h2[tabindex="-1"]'),
+        () => scope?.querySelector<HTMLElement>('button:not([disabled]), a[href]')
+      ]
+    });
+    oauthBanner = null;
+    void handoff.complete();
+  }
 </script>
 
 {#snippet oauthNotice()}
   {#if oauthBanner}
     <div
+      bind:this={oauthBannerEl}
       role={oauthBanner.type === 'error' ? 'alert' : 'status'}
       class="text-subheadline flex items-start gap-2 rounded-xl py-1 pr-1 pl-4 text-left md:text-sm {oauthBanner.type ===
       'success'
@@ -496,7 +549,7 @@
         size="icon"
         class="size-11 shrink-0 rounded-full md:size-8"
         aria-label="Dismiss"
-        onclick={() => (oauthBanner = null)}
+        onclick={dismissOauthBanner}
       >
         <X />
       </Button>
@@ -508,7 +561,7 @@
      playlist from its card) takes a one-time snapshot unless this is ticked; then the source keeps
      being fetched — new likes, or songs added to the playlist later. The menu stays open on a
      toggle, so the change is seen to take. -->
-{#snippet moreItems()}
+{#snippet moreItems(DropdownMenu: DropdownMenuModule)}
   <DropdownMenu.CheckboxItem bind:checked={wishlistAutoSync} closeOnSelect={false}>
     {spotifyTab === 'liked' ? 'Follow new likes' : 'Follow new songs'}
   </DropdownMenu.CheckboxItem>
@@ -591,7 +644,11 @@
     <ScrollArea class="min-h-0 flex-1" viewportClass="overscroll-contain">
       <PageToolbarV2
         title="Spotify"
-        meta={isLoadingStatus || statusLoadFailed ? null : 'Not connected'}
+        meta={isLoadingStatus || statusLoadFailed
+          ? null
+          : status?.reconnectNeeded
+            ? 'Reconnect needed'
+            : 'Not connected'}
       />
       {#if statusLoadFailed}
         <LoadErrorState
@@ -612,9 +669,14 @@
           <div class="mb-6 grid size-20 place-items-center rounded-full bg-[#1DB954] text-black">
             <Music2 class="size-10" aria-hidden="true" />
           </div>
-          <h2 class="text-title-2 mb-2 md:text-2xl md:font-bold">Connect Spotify</h2>
+          <h2
+            tabindex="-1"
+            class="text-title-2 focus-visible:ring-ring mb-2 rounded-sm focus-visible:ring-2 focus-visible:outline-hidden md:text-2xl md:font-bold"
+          >
+            {status?.reconnectNeeded ? 'Reconnect Spotify' : 'Connect Spotify'}
+          </h2>
           <p class="text-body text-muted-foreground mb-8 md:text-sm">
-            Link your Spotify account to browse your playlists and liked songs.
+            {loginNotice ?? 'Link your Spotify account to browse your playlists and liked songs.'}
           </p>
 
           {#if oauthBanner}
@@ -657,7 +719,7 @@
               {:else}
                 <ExternalLink />
               {/if}
-              Connect with Spotify
+              {status?.reconnectNeeded ? 'Reconnect with Spotify' : 'Connect with Spotify'}
             </Button>
           {/if}
         </div>
@@ -742,6 +804,30 @@
         <div class="px-4 pt-2 pb-2 md:px-7">{@render oauthNotice()}</div>
       {/if}
 
+      {#if loginNotice}
+        <div class="px-4 pt-2 pb-2 md:px-7">
+          <div
+            role="status"
+            class="bg-muted text-subheadline flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl px-4 py-2 md:text-sm"
+          >
+            <AlertCircle class="size-4 shrink-0" aria-hidden="true" />
+            <p class="min-w-0 flex-1 basis-48 py-1">{loginNotice}</p>
+            <Button
+              variant="gray"
+              class="h-11 shrink-0 rounded-full px-4 md:h-8 md:px-3"
+              onclick={handleConnect}
+              disabled={isConnecting}
+            >
+              {#if isConnecting}<Loader2 class="animate-spin" />{/if}
+              Reconnect Spotify
+            </Button>
+          </div>
+          {#if error}
+            <p role="alert" class="text-destructive-text text-footnote px-4 pt-1">{error}</p>
+          {/if}
+        </div>
+      {/if}
+
       <div {...tabpanelProps(tabIdPrefix, spotifyTab)}>
         {#if spotifyTab === 'liked'}
           {#if likedError}
@@ -765,9 +851,9 @@
               <span class="hidden max-w-[200px] md:block">Album</span>
               <span class="hidden w-24 text-right lg:block">Date added</span>
               <span class="w-12 text-right">
-                <Clock class="inline size-3.5" aria-hidden="true" /><span class="sr-only"
-                  >Duration</span
-                >
+                <Clock class="inline size-3.5" aria-hidden="true" /><span class="sr-only">
+                  Duration
+                </span>
               </span>
               <span class="w-[120px] shrink-0 text-right">Library</span>
             </div>
@@ -792,6 +878,7 @@
                 />
               {:else}
                 <EmptyState
+                  role={null}
                   icon={Heart}
                   title={compact ? 'No matches' : 'No matches on this page'}
                   hint={compact
@@ -830,6 +917,7 @@
         {:else if filteredPlaylists.length === 0}
           {#if playlistSearchQuery}
             <EmptyState
+              role={null}
               icon={ListMusic}
               title="No matching playlists"
               hint={`Nothing matches “${playlistSearchQuery}”.`}

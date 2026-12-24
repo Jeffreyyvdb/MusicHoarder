@@ -6,6 +6,8 @@
   import * as Dialog from '#lib/components/ui/dialog/index.ts';
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
   import { BottomSheet, BottomSheetAction } from '#lib/components/ui/bottom-sheet/index.ts';
+  import * as Popover from '#lib/components/ui/popover/index.ts';
+  import { Toaster } from '#lib/components/ui/sonner/index.ts';
   import { commandPalette } from '#lib/stores/command-palette.svelte.ts';
 
   let dialogOpen = $state(false);
@@ -48,12 +50,12 @@
     tempor incididunt ut labore et dolore magna aliqua.
   </p>
   <div class="mt-6 flex flex-wrap items-center gap-3">
-    <Button variant="gray" data-probe="open-dialog" onclick={() => (dialogOpen = true)}
-      >Dialog</Button
-    >
-    <Button variant="gray" data-probe="open-long" onclick={() => (longOpen = true)}
-      >Long dialog</Button
-    >
+    <Button variant="gray" data-probe="open-dialog" onclick={() => (dialogOpen = true)}>
+      Dialog
+    </Button>
+    <Button variant="gray" data-probe="open-long" onclick={() => (longOpen = true)}>
+      Long dialog
+    </Button>
     <Button variant="gray" data-probe="open-alert" onclick={() => (alertOpen = true)}>Alert</Button>
     <Button variant="gray" data-probe="open-sheet" onclick={() => (sheetOpen = true)}>Sheet</Button>
     <Button
@@ -64,11 +66,23 @@
           description: 'Track 7 is in your library now.',
           duration: 60_000,
           action: { label: 'Undo', onClick: () => undone++ }
-        })}>Toast</Button
+        })}
     >
-    <Button variant="gray" data-probe="open-palette" onclick={() => commandPalette.setOpen(true)}
-      >Palette</Button
-    >
+      Toast
+    </Button>
+    <Button variant="gray" data-probe="open-palette" onclick={() => commandPalette.setOpen(true)}>
+      Palette
+    </Button>
+    <Popover.Root>
+      <Popover.Trigger>
+        {#snippet child({ props })}
+          <Button {...props} variant="gray" data-probe="open-popover">Popover</Button>
+        {/snippet}
+      </Popover.Trigger>
+      <Popover.Content data-probe="popover" align="start">
+        <p>Popover text over the page's pictures.</p>
+      </Popover.Content>
+    </Popover.Root>
   </div>
   <p class="mt-4 text-black">
     saved: <span data-probe="saved">{saved}</span> · confirmed:
@@ -107,8 +121,10 @@
         onclick={() => {
           saved = name;
           dialogOpen = false;
-        }}>Save</Button
+        }}
       >
+        Save
+      </Button>
     </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>
@@ -140,8 +156,10 @@
       <AlertDialog.Action
         data-probe="alert-action"
         variant="destructive"
-        onclick={() => (confirmed = 'deleted')}>Delete</AlertDialog.Action
+        onclick={() => (confirmed = 'deleted')}
       >
+        Delete
+      </AlertDialog.Action>
     </AlertDialog.Footer>
   </AlertDialog.Content>
 </AlertDialog.Root>
@@ -157,8 +175,10 @@
       onclick={() => {
         sheetDone = 'done';
         sheetOpen = false;
-      }}>Done</BottomSheetAction
+      }}
     >
+      Done
+    </BottomSheetAction>
   {/snippet}
   <ul class="px-4">
     {#each Array.from({ length: 40 }, (_, i) => i) as i (i)}
@@ -171,3 +191,6 @@
 {#await import('#lib/components/CommandPalette.svelte') then { default: CommandPalette }}
   <CommandPalette />
 {/await}
+
+<!-- The app layout and the share page each bring their own; this page has neither. -->
+<Toaster position="top-center" />

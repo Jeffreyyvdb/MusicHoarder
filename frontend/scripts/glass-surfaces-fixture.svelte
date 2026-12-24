@@ -41,8 +41,9 @@
     </div>
     <Tooltip.Provider>
       <Tooltip.Root>
-        <Tooltip.Trigger class="rounded-md bg-white/70 px-3 py-1.5 text-sm">Trigger</Tooltip.Trigger
-        >
+        <Tooltip.Trigger class="rounded-md bg-white/70 px-3 py-1.5 text-sm">
+          Trigger
+        </Tooltip.Trigger>
         <Tooltip.Content side="bottom">A tooltip over bright art</Tooltip.Content>
       </Tooltip.Root>
     </Tooltip.Provider>

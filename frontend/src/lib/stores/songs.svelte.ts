@@ -9,7 +9,10 @@
  * the detail panel is still open elsewhere.
  */
 
+import { offlineStore } from './offline.svelte.ts';
 import { untrack } from 'svelte';
+import type { Revalidated } from '#lib/api/core.ts';
+import { openProgressStream, type ProgressSnapshot } from '#lib/api/overview.ts';
 import {
   buildArtistGroups,
   currentGrantors,
@@ -19,16 +22,13 @@ import {
   hydrateAlbums,
   likeSong,
   mapEnrichmentStatus,
-  openProgressStream,
   unlikeSong,
   type AlbumQuery,
   type AlbumSummaryDto,
   type ApiSong,
   type Grantor,
-  type NormalizedEnrichmentStatus,
-  type ProgressSnapshot,
-  type Revalidated
-} from '#lib/api-client.ts';
+  type NormalizedEnrichmentStatus
+} from '#lib/api/songs.ts';
 import { isBuiltSong } from '#lib/album-sections.ts';
 import { isTrackListSong } from '#lib/track-list-view.svelte.ts';
 
@@ -56,6 +56,7 @@ let detailAlbumsRequested = false;
 export type DetailAlbumsState = 'idle' | 'loading' | 'loaded' | 'error';
 let detailAlbumsState = $state<DetailAlbumsState>('idle');
 let detailAlbumsGen = 0;
+let detailAlbumsPromise: Promise<void> | null = null;
 /** The query behind {@link detailAlbumDtos}: every song, per folder, unmerged. */
 const DETAIL_ALBUMS: AlbumQuery = { builtOnly: false, merge: false };
 /**
@@ -103,6 +104,8 @@ let playStats = $state.raw<ReadonlyMap<number, PlayStats>>(new Map());
 let likeOverrides = $state.raw<ReadonlyMap<number, string | null>>(new Map());
 /** Bumped only when a like override flips a song's `isTrackListSong` membership. */
 let trackListMembershipVersion = $state(0);
+/** Bumped only after a like/unlike is confirmed by the server (never on optimistic tap or revert). */
+let confirmedLikesRevision = $state(0);
 /** Incremented on `reset()` so an in-flight `toggleLike` from a prior session cannot write back. */
 let resetGen = 0;
 /**
@@ -149,6 +152,7 @@ function appliesTo<T>(answer: Revalidated<T>, held: string | null): boolean {
 }
 
 async function loadSongs(opts?: { silent?: boolean }): Promise<void> {
+  if (offlineStore.bundled) return;
   loadsInFlight += 1;
   try {
     if (!opts?.silent) isLoading = true;
@@ -204,24 +208,45 @@ function revalidate(): void {
   else if (Date.now() - loadedAt >= REVALIDATE_AFTER_MS) void loadSongs({ silent: true });
 }
 
+/**
+ * Applies an optimistic/confirmed partial update to a single song row in memory and invalidates
+ * the list ETag so the next refresh fetches the authoritative projection.
+ */
+function applySongPatch(songId: number, patch: Partial<ApiSong>): void {
+  const index = songs.findIndex((s) => s.id === songId);
+  if (index === -1) return;
+  const next = [...songs];
+  next[index] = { ...next[index], ...patch };
+  songs = next;
+  songsEtag = null;
+  albumsEtag = null;
+  detailAlbumsEtag = null;
+}
+
 async function loadDetailAlbums(): Promise<void> {
   const gen = ++detailAlbumsGen;
   if (detailAlbumsState !== 'loaded') detailAlbumsState = 'loading';
-  try {
-    const loaded = await fetchAlbumsIfChanged(DETAIL_ALBUMS, detailAlbumsEtag);
-    if (gen !== detailAlbumsGen) return; // a newer request (or a sign-out) superseded this one
-    // Only this function and reset() touch the detail cards, and both move the generation — so an
-    // "unchanged" that gets past the line above is about the cards still held.
-    if (!loaded.notModified) {
-      detailAlbumDtos = loaded.data;
-      detailAlbumsEtag = loaded.etag;
+  const promise = (async () => {
+    try {
+      const loaded = await fetchAlbumsIfChanged(DETAIL_ALBUMS, detailAlbumsEtag);
+      if (gen !== detailAlbumsGen) return; // a newer request (or a sign-out) superseded this one
+      // Only this function and reset() touch the detail cards, and both move the generation — so an
+      // "unchanged" that gets past the line above is about the cards still held.
+      if (!loaded.notModified) {
+        detailAlbumDtos = loaded.data;
+        detailAlbumsEtag = loaded.etag;
+      }
+      detailAlbumsState = 'loaded';
+    } catch {
+      if (gen !== detailAlbumsGen) return;
+      // The library grid is unaffected either way; the panel says so and offers a retry.
+      if (detailAlbumsState !== 'loaded') detailAlbumsState = 'error';
+    } finally {
+      if (gen === detailAlbumsGen) detailAlbumsPromise = null;
     }
-    detailAlbumsState = 'loaded';
-  } catch {
-    if (gen !== detailAlbumsGen) return;
-    // The library grid is unaffected either way; the panel says so and offers a retry.
-    if (detailAlbumsState !== 'loaded') detailAlbumsState = 'error';
-  }
+  })();
+  detailAlbumsPromise = promise;
+  return promise;
 }
 
 /** Fetch once if we have no data yet and aren't already loading. */
@@ -253,6 +278,7 @@ function scheduleSongRefresh(): void {
 }
 
 function openStream(): void {
+  if (offlineStore.bundled) return;
   if (liveCleanup) return;
   // lastBuilt is kept across a reopen: what was built while the stream was closed still shows up
   // as a change, and a stream that reopens onto the same count refetches nothing.
@@ -364,6 +390,7 @@ async function toggleLike(id: number): Promise<void> {
     const current = findSong(id);
     if (!current) return;
     applyLikeOverride(current, result.likedAtUtc);
+    confirmedLikesRevision += 1;
     // Liking an album-fill track promotes it to "yours", which can move the album's added-date and
     // so its place in "Recently added". That rule is the server's now, so ask it again rather than
     // keeping a second copy here — it is one small request, and only on a real like.
@@ -465,6 +492,7 @@ function reset(): void {
   detailAlbumsRequested = false;
   detailAlbumsState = 'idle';
   detailAlbumsGen += 1;
+  detailAlbumsPromise = null;
   grantors = [];
   isLoading = false;
   error = null;
@@ -524,7 +552,10 @@ const enrichmentStatusCounts = $derived.by(() => {
     needsreview: 0,
     failed: 0
   };
-  for (const s of songs) counts[mapEnrichmentStatus(s.enrichmentStatus)] += 1;
+  // Not the rows shared with you: only their owner can review or retry those.
+  for (const s of songs) {
+    if (!s.sharedByUserId) counts[mapEnrichmentStatus(s.enrichmentStatus)] += 1;
+  }
   return counts;
 });
 /** Count of server-liked tracks in `trackListSongs` (recomputes only when `trackListSongs` changes). */
@@ -609,6 +640,33 @@ const mixedSources = $derived(
 );
 
 export const songsStore = {
+  get snapshot() {
+    return { songs, albums: albumDtos, details: detailAlbumDtos, grantors, likeOverrides };
+  },
+  /** Structural catalog state without local like overrides. */
+  get catalogSnapshot() {
+    return { songs, albums: albumDtos, details: detailAlbumDtos, grantors };
+  },
+  /** Monotonic revision incremented only after a like toggle is confirmed by the server. */
+  get confirmedLikesRevision() {
+    return confirmedLikesRevision;
+  },
+  restoreOffline(data: {
+    songs: ApiSong[];
+    albums: AlbumSummaryDto[];
+    details: AlbumSummaryDto[];
+    grantors: Grantor[];
+  }) {
+    reset();
+    songs = data.songs;
+    albumDtos = data.albums;
+    detailAlbumDtos = data.details.length ? data.details : data.albums;
+    grantors = data.grantors;
+    detailAlbumsRequested = true;
+    detailAlbumsState = 'loaded';
+    loadedSignal = hasLoaded = true;
+    loadedAt = Date.now();
+  },
   get songs() {
     return songs;
   },
@@ -669,10 +727,10 @@ export const songsStore = {
    * them; called when the panel opens rather than from the getter, because a read that quietly
    * starts a fetch is a side effect inside whatever `$derived` happens to touch it.
    */
-  ensureDetailAlbums(): void {
-    if (detailAlbumsRequested) return;
+  ensureDetailAlbums(): Promise<void> {
+    if (detailAlbumsRequested) return detailAlbumsPromise ?? Promise.resolve();
     detailAlbumsRequested = true;
-    void loadDetailAlbums();
+    return loadDetailAlbums();
   },
   /** {@link DetailAlbumsState}: whether an unresolved song means "missing" or "not loaded yet". */
   get detailAlbumsState() {
@@ -711,6 +769,7 @@ export const songsStore = {
   },
   loadSongs,
   revalidate,
+  applySongPatch,
   refreshAlbums,
   ensureLoaded,
   startLive,

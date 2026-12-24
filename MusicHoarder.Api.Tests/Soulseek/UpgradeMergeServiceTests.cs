@@ -94,6 +94,35 @@ public class UpgradeMergeServiceTests : IDisposable
         Assert.Equal(path, (await db.WishlistItems.IgnoreQueryFilters().SingleAsync()).DownloadedFilePath);
     }
 
+    [Theory]
+    [InlineData(UpgradeGoal.ExplicitEdition, ".flac", UpgradeRequestStatus.Completed)]
+    [InlineData(UpgradeGoal.ExplicitEdition, ".mp3", UpgradeRequestStatus.Failed)]
+    [InlineData(UpgradeGoal.BetterQuality, ".flac", UpgradeRequestStatus.Failed)]
+    public async Task Merge_AnExplicitOriginalReplacesACleanFlac_OfTheSameTierButNeverALowerOne(
+        UpgradeGoal goal, string extension, UpgradeRequestStatus expected)
+    {
+        await using var db = CreateDbContext();
+        var oldSource = WriteStagingFile("clean.flac");
+        var newFile = WriteStagingFile("explicit" + extension);
+        db.Songs.AddRange(
+            TargetSong(10, oldSource, extension: ".flac", bitrate: 950),
+            ProvisionalSong(11, newFile, extension: extension, bitrate: 320, fingerprint: "FP-new"));
+        var request = AwaitingIngest(1, songId: 10, downloadedPath: newFile);
+        request.Goal = goal;
+        db.UpgradeRequests.Add(request);
+        db.CleanEditChecks.Add(new CleanEditCheck { SongId = 10, OwnerUserId = Owner, Verdict = CleanEditVerdict.CleanMaster });
+        await db.SaveChangesAsync();
+
+        await CreateService(db).SweepAsync(default);
+
+        var replaced = expected == UpgradeRequestStatus.Completed;
+        Assert.Equal(expected, (await db.UpgradeRequests.SingleAsync()).Status);
+        Assert.Equal(replaced ? newFile : oldSource, (await db.Songs.SingleAsync()).SourcePath);
+        Assert.Equal(!replaced, File.Exists(oldSource));
+        // The old verdict goes with the old file, so the song leaves the clean edits list.
+        Assert.Equal(replaced ? 0 : 1, await db.CleanEditChecks.CountAsync());
+    }
+
     [Fact]
     public async Task Merge_SwapsSourcePreservingIdEnrichmentAndLyrics()
     {

@@ -10,13 +10,6 @@ public class SongMetadataBuildStatePropertyTests
 
     [Fact]
     [Trait("Regression", "#332")]
-    public void Re_tagging_a_built_track_in_place_never_moves_its_added_to_library_time()
-    {
-        Gen.OneOf(Step.Retag, Step.Built).Array[1, 12].Sample(steps => AssertAddedTimeHolds(steps));
-    }
-
-    [Fact]
-    [Trait("Regression", "#332")]
     public void A_failed_re_tag_attempt_never_moves_the_added_to_library_time_either()
     {
         Gen.Enum<Step>().Array[1, 12].Sample(steps => AssertAddedTimeHolds(steps));

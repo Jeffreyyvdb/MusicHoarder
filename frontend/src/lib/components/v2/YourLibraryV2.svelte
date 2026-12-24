@@ -3,6 +3,15 @@
   // scroll position. Scroll is kept per URL (the filter is in it): each view has its own place.
   let rememberedQuery = '';
   const rememberedScrollTop = new Map<string, number>();
+
+  /**
+   * Test helper for seeding or resetting the module-scoped query across remounts.
+   *
+   * @internal
+   */
+  export function setRememberedLibraryQuery(next: string): void {
+    rememberedQuery = next;
+  }
 </script>
 
 <script lang="ts">
@@ -11,6 +20,7 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import {
+    ArrowDownToLine,
     ArrowUpDown,
     ExternalLink,
     FolderOpen,
@@ -26,27 +36,35 @@
     Plus,
     Search,
     Shuffle,
-    X
+    X,
+    FileUp
   } from '@lucide/svelte';
   import { longpress, type LongPressPoint } from '#lib/actions/long-press.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
-  import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+  import LazyDropdownMenu from '#lib/components/ui/dropdown-menu/LazyDropdownMenu.svelte';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { MoreActionsButton } from '#lib/components/ui/more-actions-button/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { SearchField } from '#lib/components/ui/search-field/index.ts';
-  import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
+  import { Skeleton, SkeletonRegion } from '#lib/components/ui/skeleton/index.ts';
+  import DownloadMark from '#lib/components/v2/DownloadMark.svelte';
+  import DownloadsLink from '#lib/components/v2/DownloadsLink.svelte';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import PlaylistCover from '#lib/components/v2/PlaylistCover.svelte';
   import PlaylistNameSheet from '#lib/components/v2/PlaylistNameSheet.svelte';
-  import { fetchArtistImages, getArtistImageUrl, type ArtistPortrait } from '#lib/api-client.ts';
+  import { useSearchStatusAnnouncer } from '#lib/hooks/search-status-announcer.svelte.ts';
+  import { useArtistPortraits } from '#lib/library/artist-portraits.svelte.ts';
   import { canRequestMusic, isAdmin } from '#lib/auth/capabilities.ts';
+  import { disclosureProps } from '#lib/disclosure.ts';
+  import { collectionMarks } from '#lib/download-status.ts';
   import { formatCount } from '#lib/formatters.ts';
+  import { FAVOURITES_COLLECTION_ID } from '#lib/native/downloads.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import {
     availableLibraryFilters,
+    buildDownloadedSongsItem,
     isLibrarySort,
     LIBRARY_FILTER_LABELS,
     LIBRARY_SORT_KEYS,
@@ -70,12 +88,15 @@
     type LibraryFeedItem
   } from '#lib/library-playback.ts';
   import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
+  import { importListDialog } from '#lib/stores/import-list-dialog.svelte.ts';
+  import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import { playlistsStore } from '#lib/stores/playlists.svelte.ts';
   import { libraryFeedStore } from '#lib/stores/library-feed.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { cn } from '#lib/utils.ts';
-  import { carryBuiltTiles, watchNearViewport } from '#lib/viewport-fill.ts';
+  import { watchNearViewport } from '#lib/viewport-fill.ts';
+  import { createViewportBuildState } from '#lib/viewport-fill.svelte.ts';
 
   // Unified "Your Library" view at `/library`: pinned Liked Songs & Local Files (admin) above
   // an interleaved collection of playlists, albums, and artists with instant filtering, sorting,
@@ -97,6 +118,7 @@
     'playlists',
     'albums',
     'artists',
+    'downloaded',
     'local',
     'synced'
   ]);
@@ -140,7 +162,12 @@
     const el = viewport;
     if (el && scrollRestored) untrack(() => rememberedScrollTop.set(key, el.scrollTop));
   });
-  let searchOpen = $state(false);
+  let searchOpen = $state(rememberedQuery.trim().length > 0);
+  const hasActiveQuery = $derived(query.trim().length > 0);
+  const compactSearchOpen = $derived(searchOpen || hasActiveQuery);
+  $effect(() => {
+    if (compact && hasActiveQuery) searchOpen = true;
+  });
   let newPlaylistOpen = $state(false);
 
   $effect(() => {
@@ -151,34 +178,17 @@
   });
 
   // Bulk-fetch artist portraits for the interleaved artist rows/cards.
-  let artistPortraits = $state<ReadonlyMap<string, ArtistPortrait>>(new Map());
-  const artistLabelsKey = $derived(songsStore.leadArtistGroups.map((g) => g.label).join('\u0001'));
-  $effect(() => {
-    const key = artistLabelsKey;
-    if (key === '') {
-      artistPortraits = new Map();
-      return;
-    }
-    let cancelled = false;
-    // eslint-disable-next-line local/no-silent-fetch-catch -- artist portraits fall back cleanly to album art / initials
-    void fetchArtistImages(key.split('\u0001'))
-      .then((map) => {
-        if (!cancelled) artistPortraits = map;
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  });
-
-  function artistPortraitFor(label: string): string {
-    return artistPortraits.get(label)?.url ?? getArtistImageUrl(label);
-  }
+  const artistPortraits = useArtistPortraits(() => songsStore.leadArtistGroups.map((g) => g.label));
 
   const feed = $derived(libraryFeedStore.feedFor(admin));
 
+  const hasDownloaded = $derived(
+    downloadsStore.available &&
+      (downloadsStore.downloadedCollectionIds.size > 0 || downloadsStore.downloadedSongIds.size > 0)
+  );
+
   const filterPills = $derived(
-    availableLibraryFilters({ isAdmin: admin, hasSynced: feed.hasSynced })
+    availableLibraryFilters({ isAdmin: admin, hasSynced: feed.hasSynced, hasDownloaded })
   );
 
   // If the active filter is no longer available (e.g. non-admin deep-linking `?filter=local`), drop it.
@@ -186,17 +196,66 @@
     activeFilter && filterPills.includes(activeFilter) ? activeFilter : null
   );
 
+  // What each collection's row says about being on the phone.
+  const downloadMarks = $derived(
+    downloadsStore.available && hasDownloaded ? collectionMarks(downloadsStore.library) : null
+  );
+  function markOf(item: LibraryFeedItem) {
+    return downloadMarks?.get(item.kind === 'pinned-liked' ? FAVOURITES_COLLECTION_ID : item.id);
+  }
+  const DOWNLOAD_LABEL = {
+    ready: 'Downloaded',
+    waiting: 'Downloading',
+    'waiting-wifi': 'Waiting for Wi-Fi to download',
+    failed: 'Not fully downloaded'
+  };
+
+  const downloadedCollectionIds = $derived(
+    hasDownloaded && effectiveFilter === 'downloaded'
+      ? downloadsStore.downloadedCollectionIds
+      : undefined
+  );
+  const downloadedSongsItem = $derived.by(() => {
+    if (!hasDownloaded) return null;
+    if (
+      effectiveFilter === null ||
+      effectiveFilter === 'playlists' ||
+      effectiveFilter === 'downloaded'
+    ) {
+      const ids = downloadsStore.readySongIds.filter((id) => songsStore.songsById.has(id));
+      if (!ids.length) return null;
+      return {
+        ...buildDownloadedSongsItem(ids, songsStore.songsById, songsStore.playStatsOf),
+        title: 'Offline Songs' as const,
+        subtitle: formatCount(ids.length, 'song'),
+        href: '/tracks?f=downloaded&offline=1' as const,
+        searchTerms: ['Offline Songs', 'Downloaded']
+      };
+    }
+    if (effectiveFilter !== 'local') {
+      return null;
+    }
+    // Playing this collection must work offline, so a song still on its way is not part of it yet.
+    const ready = downloadsStore.readyPickedSongIds;
+    if (ready.length === 0) return null;
+    return buildDownloadedSongsItem(ready, songsStore.songsById, (song) =>
+      songsStore.playStatsOf(song)
+    );
+  });
+
   const queriedPinned = $derived(
     queryLibraryPinned(feed.pinned, {
       filter: effectiveFilter,
-      query
+      query,
+      downloadedCollectionIds
     })
   );
   const queriedItems = $derived(
-    queryLibraryItems(feed.items, {
+    queryLibraryItems(downloadedSongsItem ? [...feed.items, downloadedSongsItem] : feed.items, {
       filter: effectiveFilter,
       sort,
-      query
+      query,
+      downloadedCollectionIds
     })
   );
   const queriedTotalCount = $derived(queriedPinned.length + queriedItems.length);
@@ -207,37 +266,87 @@
   // scroll height, scroll restoration, find-in-page, and keyboard navigation stay unchanged.
   const FIRST_FILL = $derived(compact ? 20 : viewMode === 'grid' ? 36 : 24);
   let itemsContainer = $state<HTMLElement | null>(null);
-  let builtKeys = $state.raw<ReadonlySet<string>>(
-    carryBuiltTiles(
-      new Set(),
-      untrack(() => queriedItems),
-      untrack(() => FIRST_FILL),
-      (item) => item.id
-    )
+
+  // Even a light item per album and artist adds up to thousands of nodes, and mounting them in one
+  // go held the tab switch up. The page opens with the items it shows (down to the scroll position
+  // it restores), and the rest follow in steps, each in a task of its own.
+  const MOUNT_STEP = 120;
+  function firstMount(): number {
+    const top = rememberedScrollTop.get(page.url.search) ?? 0;
+    const screen = typeof window === 'undefined' ? 0 : window.innerHeight;
+    // Never under what the position needs: the shortest item, and the most columns, of each layout.
+    const [height, columns] = viewMode === 'list' ? [72, 1] : [150, compact ? 3 : 6];
+    return Math.max(MOUNT_STEP / 2, Math.ceil((top + 2 * screen) / height) * columns);
+  }
+  let mountLimit = $state(untrack(firstMount));
+  const mountedItems = $derived(
+    mountLimit < queriedItems.length ? queriedItems.slice(0, mountLimit) : queriedItems
+  );
+  $effect(() => {
+    if (mountLimit >= queriedItems.length) return;
+    const timer = setTimeout(() => (mountLimit += MOUNT_STEP), 16);
+    return () => clearTimeout(timer);
+  });
+  const buildState = createViewportBuildState();
+  buildState.sync(
+    untrack(() => queriedItems),
+    untrack(() => FIRST_FILL),
+    (item) => item.id
   );
   $effect(() => {
     const container = itemsContainer;
     const list = queriedItems;
+    void mountedItems;
     const firstFill = FIRST_FILL;
     // Before the container check: a list that emptied has no container, and must still be forgotten.
-    untrack(() => (builtKeys = carryBuiltTiles(builtKeys, list, firstFill, (item) => item.id)));
+    untrack(() => buildState.sync(list, firstFill, (item) => item.id));
     if (!container) return;
-    // A new watcher per list or view-mode switch: a changed list or switched container can hold
-    // items that did not exist a moment ago.
+    // A new watcher per list, mounted step or view-mode switch: each can hold items that did not
+    // exist a moment ago.
     const watcher = watchNearViewport(container, {
       attribute: 'data-library-key',
-      onnear: (keys) =>
-        untrack(() => {
-          const fresh = keys.filter((key) => !builtKeys.has(key));
-          if (fresh.length > 0) builtKeys = new Set([...builtKeys, ...fresh]);
-        })
+      isBuilt: (key) => buildState.peekBuilt(key),
+      onnear: (keys) => buildState.markBuilt(keys)
     });
     return () => watcher.destroy();
   });
 
-  const isLoading = $derived(songsStore.isLoading && !songsStore.loaded);
+  const isPlaylistOnlyFilter = $derived(
+    effectiveFilter === 'playlists' || effectiveFilter === 'synced'
+  );
+  const playlistsPending = $derived(!playlistsStore.hasLoaded && !playlistsStore.error);
+  const isLoading = $derived(
+    (songsStore.isLoading && !songsStore.loaded) || (isPlaylistOnlyFilter && playlistsPending)
+  );
+  const playlistsOnlyLoadError = $derived(
+    isPlaylistOnlyFilter && Boolean(playlistsStore.error) && !playlistsStore.hasLoaded
+  );
+  const loadingLabel = $derived(
+    effectiveFilter === 'playlists'
+      ? 'Loading playlists…'
+      : effectiveFilter === 'synced'
+        ? 'Loading synced playlists…'
+        : 'Loading library…'
+  );
   const loadError = $derived(songsStore.error && songsStore.songs.length === 0);
-  const totalUnfiltered = $derived(feed.pinned.length + feed.items.length);
+  // Offline Songs is on the unfiltered list too, or that list would show more items than its total.
+  const hasOfflineSongs = $derived(
+    hasDownloaded && downloadsStore.readySongIds.some((id) => songsStore.songsById.has(id))
+  );
+  const totalUnfiltered = $derived(
+    feed.pinned.length + feed.items.length + (hasOfflineSongs ? 1 : 0)
+  );
+
+  useSearchStatusAnnouncer({
+    channel: 'your-library-search',
+    query: () => query,
+    shown: () => queriedTotalCount,
+    total: () => totalUnfiltered,
+    singular: 'item',
+    plural: 'items',
+    loading: () => isLoading,
+    error: () => Boolean(loadError)
+  });
 
   const toolbarMeta = $derived.by(() => {
     if (isLoading) return null;
@@ -254,7 +363,15 @@
     return parts.join(' · ') || null;
   });
 
-  function handleFilterClick(pill: LibraryFilter) {
+  // On a phone the strip is wider than the screen, so the active pill moves up beside Clear, where
+  // it is always in view.
+  const shownPills = $derived(
+    compact && effectiveFilter
+      ? [effectiveFilter, ...filterPills.filter((pill) => pill !== effectiveFilter)]
+      : filterPills
+  );
+  function handleFilterClick(event: MouseEvent, pill: LibraryFilter) {
+    (event.currentTarget as HTMLElement).closest('[data-scroll-x]')?.scrollTo({ left: 0 });
     setFilter(toggleLibraryFilter(effectiveFilter, pill));
   }
 
@@ -263,8 +380,9 @@
   }
 
   function toggleSearch() {
-    if (searchOpen) {
+    if (compactSearchOpen) {
       query = '';
+      rememberedQuery = '';
       searchOpen = false;
     } else {
       searchOpen = true;
@@ -353,37 +471,41 @@
     const rect = button.getBoundingClientRect();
     openMenu(item, { x: rect.left, y: rect.bottom }, button);
   }
+  const searchFieldId = $props.id();
 </script>
 
 {#snippet searchField()}
-  <SearchField bind:value={query} label="Search in Your Library" />
+  <SearchField id={searchFieldId} bind:value={query} label="Search in Your Library" />
 {/snippet}
 
 {#snippet createMenu()}
   {#if canAddFromLink}
-    <DropdownMenu.Root>
-      <DropdownMenu.Trigger>
-        {#snippet child({ props })}
-          <Button
-            {...props}
-            variant="ghost"
-            size="icon"
-            aria-label="Create playlist or add music"
-            title="Create playlist or add music"
-          >
-            <Plus />
-          </Button>
-        {/snippet}
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Content align="end" class="w-56">
-        <DropdownMenu.Item onSelect={() => (newPlaylistOpen = true)}>
-          <ListPlus /> New playlist
-        </DropdownMenu.Item>
-        <DropdownMenu.Item onSelect={() => addLinkDialog.open()}>
-          <Link /> Add from link
-        </DropdownMenu.Item>
-      </DropdownMenu.Content>
-    </DropdownMenu.Root>
+    <LazyDropdownMenu>
+      {#snippet trigger({ props })}
+        <Button
+          {...props}
+          variant="ghost"
+          size="icon"
+          aria-label="Create playlist or add music"
+          title="Create playlist or add music"
+        >
+          <Plus />
+        </Button>
+      {/snippet}
+      {#snippet content(DropdownMenu)}
+        <DropdownMenu.Content align="end" class="w-56">
+          <DropdownMenu.Item onSelect={() => (newPlaylistOpen = true)}>
+            <ListPlus /> New playlist
+          </DropdownMenu.Item>
+          <DropdownMenu.Item onSelect={() => addLinkDialog.open()}>
+            <Link /> Add from link
+          </DropdownMenu.Item>
+          <DropdownMenu.Item onSelect={() => importListDialog.open()}>
+            <FileUp /> Import a list…
+          </DropdownMenu.Item>
+        </DropdownMenu.Content>
+      {/snippet}
+    </LazyDropdownMenu>
   {:else}
     <Button
       variant="ghost"
@@ -463,11 +585,21 @@
         ? 'aspect-square h-auto! w-full! shadow-[0_2px_10px_rgba(0,0,0,0.12)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.5)]'
         : 'shrink-0'}
     />
+  {:else if item.kind === 'downloaded-songs'}
+    <div
+      aria-hidden="true"
+      class={cn(
+        'bg-primary/15 text-primary grid shrink-0 place-items-center shadow-sm',
+        mode === 'list' ? 'size-14 rounded-[6px]' : 'aspect-square w-full rounded-[8px]'
+      )}
+    >
+      <ArrowDownToLine class={mode === 'list' ? 'size-6' : 'size-12'} />
+    </div>
   {:else}
     <Cover
       artist={item.artist.coverArtist}
       title={item.artist.coverTitle}
-      coverUrl={artistPortraitFor(item.artist.label)}
+      coverUrl={artistPortraits.urlFor(item.artist.label)}
       fallbackUrl={item.artist.coverUrl}
       {size}
       corner={mode === 'list' ? 28 : 90}
@@ -482,6 +614,11 @@
   {/if}
 {/snippet}
 
+{#snippet downloadMark(item: LibraryFeedItem)}
+  {@const mark = markOf(item)}
+  {#if mark}<DownloadMark state={mark} label={DOWNLOAD_LABEL[mark]} />{/if}
+{/snippet}
+
 {#snippet filterStrip()}
   {#if effectiveFilter}
     <button
@@ -493,12 +630,12 @@
       <X class="size-4" aria-hidden="true" />
     </button>
   {/if}
-  {#each filterPills as pill (pill)}
+  {#each shownPills as pill (pill)}
     {@const active = effectiveFilter === pill}
     <button
       type="button"
       aria-pressed={active}
-      onclick={() => handleFilterClick(pill)}
+      onclick={(event) => handleFilterClick(event, pill)}
       class={cn(
         'text-nav-sm focus-visible:ring-ring relative flex h-8 shrink-0 items-center rounded-full px-3.5 font-medium whitespace-nowrap transition-colors duration-150 focus-visible:ring-2 focus-visible:outline-hidden active:scale-[0.97]',
         'after:absolute after:inset-x-0 after:-inset-y-1.5',
@@ -549,6 +686,7 @@
             {#if isPinnedItem(item)}
               <div class="mt-0.5 flex flex-wrap items-center gap-1.5">
                 <Pin class="text-primary size-3 shrink-0 -rotate-45" aria-hidden="true" />
+                {@render downloadMark(item)}
                 <span class="text-footnote text-muted-foreground md:text-nav truncate">
                   {item.subtitle}
                 </span>
@@ -561,8 +699,11 @@
                 {/if}
               </div>
             {:else}
-              <p class="text-footnote text-muted-foreground md:text-nav mt-0.5 truncate">
-                {item.subtitle}
+              <p
+                class="text-footnote text-muted-foreground md:text-nav mt-0.5 flex items-center gap-1.5"
+              >
+                {@render downloadMark(item)}
+                <span class="truncate">{item.subtitle}</span>
               </p>
             {/if}
           </div>
@@ -654,11 +795,18 @@
                 class="text-footnote text-muted-foreground mt-0.5 flex items-center gap-1 truncate md:text-[0.75rem]"
               >
                 <Pin class="text-primary size-3 shrink-0 -rotate-45" aria-hidden="true" />
+                {@render downloadMark(item)}
                 <span class="truncate">{item.subtitle}</span>
               </p>
             {:else}
-              <p class="text-footnote text-muted-foreground mt-0.5 truncate md:text-[0.75rem]">
-                {item.subtitle}
+              <p
+                class={cn(
+                  'text-footnote text-muted-foreground mt-0.5 flex items-center gap-1 md:text-[0.75rem]',
+                  item.kind === 'artist' && 'justify-center'
+                )}
+              >
+                {@render downloadMark(item)}
+                <span class="truncate">{item.subtitle}</span>
               </p>
             {/if}
           </div>
@@ -709,20 +857,21 @@
     title="Your Library"
     meta={toolbarMeta}
     metaFrom="lg"
-    search={!compact || searchOpen ? searchField : undefined}
+    search={!compact || compactSearchOpen ? searchField : undefined}
     matches={{ shown: queriedTotalCount, total: totalUnfiltered }}
     filters={filterStrip}
   >
     {#snippet actions()}
+      <DownloadsLink />
       {#if compact}
         <Button
           variant="ghost"
           size="icon"
-          aria-label={searchOpen ? 'Close search' : 'Search library'}
-          aria-pressed={searchOpen}
+          aria-label="Search library"
+          {...disclosureProps(compactSearchOpen, searchFieldId)}
           onclick={toggleSearch}
         >
-          {#if searchOpen}
+          {#if compactSearchOpen}
             <X />
           {:else}
             <Search />
@@ -736,36 +885,39 @@
   <div class="mx-auto flex w-full max-w-[1400px] flex-col gap-3 px-4 pt-1 pb-6 md:px-7 md:pt-3">
     <!-- Sort + List/Grid toggle bar -->
     <div class="flex items-center justify-between gap-3">
-      <DropdownMenu.Root>
-        <DropdownMenu.Trigger>
-          {#snippet child({ props })}
-            <button
-              {...props}
-              type="button"
-              class="text-muted-foreground hover:text-foreground focus-visible:ring-ring md:text-nav -ml-1.5 flex h-9 items-center gap-1.5 rounded-full px-2 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
-            >
-              <ArrowUpDown class="size-3.5 shrink-0" aria-hidden="true" />
-              <span>{LIBRARY_SORT_LABELS[sort]}</span>
-            </button>
-          {/snippet}
-        </DropdownMenu.Trigger>
-        <DropdownMenu.Content align="start" class="w-48">
-          <DropdownMenu.RadioGroup
-            value={sort}
-            onValueChange={(v) => {
-              if (isLibrarySort(v)) sort = v;
-            }}
+      <LazyDropdownMenu>
+        {#snippet trigger({ props })}
+          <button
+            {...props}
+            type="button"
+            class="text-muted-foreground hover:text-foreground focus-visible:ring-ring md:text-nav -ml-1.5 flex h-9 items-center gap-1.5 rounded-full px-2 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
           >
-            <DropdownMenu.GroupHeading class="text-muted-foreground px-2 py-1 text-xs font-medium">
-              Sort by
-            </DropdownMenu.GroupHeading>
-            {#each LIBRARY_SORT_KEYS as key (key)}
-              <DropdownMenu.RadioItem value={key}>{LIBRARY_SORT_LABELS[key]}</DropdownMenu.RadioItem
+            <ArrowUpDown class="size-3.5 shrink-0" aria-hidden="true" />
+            <span>{LIBRARY_SORT_LABELS[sort]}</span>
+          </button>
+        {/snippet}
+        {#snippet content(DropdownMenu)}
+          <DropdownMenu.Content align="start" class="w-48">
+            <DropdownMenu.RadioGroup
+              value={sort}
+              onValueChange={(v) => {
+                if (isLibrarySort(v)) sort = v;
+              }}
+            >
+              <DropdownMenu.GroupHeading
+                class="text-muted-foreground px-2 py-1 text-xs font-medium"
               >
-            {/each}
-          </DropdownMenu.RadioGroup>
-        </DropdownMenu.Content>
-      </DropdownMenu.Root>
+                Sort by
+              </DropdownMenu.GroupHeading>
+              {#each LIBRARY_SORT_KEYS as key (key)}
+                <DropdownMenu.RadioItem value={key}>
+                  {LIBRARY_SORT_LABELS[key]}
+                </DropdownMenu.RadioItem>
+              {/each}
+            </DropdownMenu.RadioGroup>
+          </DropdownMenu.Content>
+        {/snippet}
+      </LazyDropdownMenu>
 
       <button
         type="button"
@@ -794,8 +946,10 @@
         <Button
           variant="gray"
           class="shrink-0 rounded-full"
-          onclick={() => void playlistsStore.load()}>Retry</Button
+          onclick={() => void playlistsStore.load()}
         >
+          Retry
+        </Button>
       </div>
     {/if}
 
@@ -808,21 +962,39 @@
         onRetry={() => void songsStore.loadSongs()}
       />
     {:else if isLoading}
-      <div class="flex flex-col gap-3" role="status" aria-busy="true">
-        <span class="sr-only">Loading library</span>
-        {#each { length: 8 } as _, i (i)}
-          <div class="flex items-center gap-3.5 py-1" aria-hidden="true">
-            <Skeleton class="size-14 shrink-0 rounded-[6px]" />
-            <div class="flex min-w-0 flex-1 flex-col gap-2">
-              <Skeleton class="h-4 w-2/5 rounded-full" />
-              <Skeleton class="h-3 w-1/3 rounded-full" />
-            </div>
+      <SkeletonRegion label={loadingLabel} announceChannel="your-library-loading">
+        {#if viewMode === 'list'}
+          <div class="flex flex-col gap-3">
+            {#each { length: 8 } as _, i (i)}
+              <div class="flex items-center gap-3.5 py-1">
+                <Skeleton class="size-14 shrink-0 rounded-[6px]" />
+                <div class="flex min-w-0 flex-1 flex-col gap-2">
+                  <Skeleton class="h-4 w-2/5 rounded-full" />
+                  <Skeleton class="h-3 w-1/3 rounded-full" />
+                </div>
+              </div>
+            {/each}
           </div>
-        {/each}
-      </div>
+        {:else}
+          <div
+            class="-mx-1 grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 md:grid-cols-4 md:gap-x-4 md:gap-y-6 lg:grid-cols-5 xl:grid-cols-6"
+          >
+            {#each { length: 12 } as _, i (i)}
+              <div class="flex flex-col gap-2 p-1">
+                <Skeleton class="aspect-square w-full rounded-[8px]" />
+                <div class="space-y-1.5 px-0.5">
+                  <Skeleton class="h-3.5 w-3/4 rounded-full" />
+                  <Skeleton class="h-3 w-1/2 rounded-full" />
+                </div>
+              </div>
+            {/each}
+          </div>
+        {/if}
+      </SkeletonRegion>
     {:else if queriedTotalCount === 0}
       {#if query.trim()}
         <EmptyState
+          role={null}
           icon={Search}
           title={`No results for “${query.trim()}”`}
           hint={effectiveFilter
@@ -832,14 +1004,14 @@
             ? { label: 'Clear filter', onclick: () => setFilter(null) }
             : { label: 'Clear search', onclick: () => (query = '') }}
         />
-      {:else if effectiveFilter}
+      {:else if effectiveFilter && !playlistsOnlyLoadError}
         <EmptyState
           icon={LayoutGrid}
           title={`No ${LIBRARY_FILTER_LABELS[effectiveFilter].toLowerCase()} yet`}
           hint="Try another filter or show everything in Your Library."
           action={{ label: 'Show all', onclick: () => setFilter(null) }}
         />
-      {:else}
+      {:else if !effectiveFilter}
         <EmptyState
           icon={LayoutGrid}
           title="Your Library is empty"
@@ -853,10 +1025,10 @@
           {@render libraryListRow(item)}
         {/each}
 
-        {#each queriedItems as item, i (item.id)}
+        {#each mountedItems as item, i (item.id)}
           {@render libraryListRow(
             item,
-            i < FIRST_FILL || builtKeys.has(item.id),
+            i < FIRST_FILL || buildState.isBuilt(item.id),
             i >= FIRST_FILL,
             item.id
           )}
@@ -871,10 +1043,10 @@
           {@render libraryGridCard(item)}
         {/each}
 
-        {#each queriedItems as item, i (item.id)}
+        {#each mountedItems as item, i (item.id)}
           {@render libraryGridCard(
             item,
-            i < FIRST_FILL || builtKeys.has(item.id),
+            i < FIRST_FILL || buildState.isBuilt(item.id),
             i >= FIRST_FILL,
             item.id
           )}
@@ -884,51 +1056,47 @@
   </div>
 </ScrollArea>
 
-<DropdownMenu.Root bind:open={menuOpen}>
-  <!-- Anchored to pointer, long-press, focus target, or overflow button; never a tap target. -->
-  <DropdownMenu.Trigger>
-    {#snippet child({ props })}
-      <span {...props} tabindex="-1" aria-hidden="true" class="sr-only"></span>
-    {/snippet}
-  </DropdownMenu.Trigger>
-  <DropdownMenu.Content
-    customAnchor={menuAnchor}
-    detached
-    side="bottom"
-    align="start"
-    class="w-60 pointer-coarse:w-72"
-    onCloseAutoFocus={(e) => {
-      if (!menuReturnTarget?.isConnected) return;
-      e.preventDefault();
-      menuReturnTarget.focus({ preventScroll: true });
-    }}
-  >
-    {#if menuItem}
-      {@const item = menuItem}
-      <DropdownMenu.Label class="truncate">{item.title}</DropdownMenu.Label>
-      <DropdownMenu.Group>
-        <DropdownMenu.Item disabled={!menuPlayable} onSelect={() => playItem(item)}>
-          <Play /> Play
-        </DropdownMenu.Item>
-        <DropdownMenu.Item disabled={!menuPlayable} onSelect={() => playItem(item, true)}>
-          <Shuffle /> Shuffle
-        </DropdownMenu.Item>
-      </DropdownMenu.Group>
-      <DropdownMenu.Separator />
-      {#if item.kind === 'album'}
-        <DropdownMenu.Item
-          onSelect={() => void goto(`/library?artist=${encodeURIComponent(item.album.artist)}`)}
-        >
-          <Mic2 /> Go to artist
-        </DropdownMenu.Item>
-      {:else}
-        <DropdownMenu.Item onSelect={() => void goto(item.href)}>
-          <ExternalLink /> Open
-        </DropdownMenu.Item>
+<LazyDropdownMenu bind:open={menuOpen}>
+  {#snippet content(DropdownMenu)}
+    <DropdownMenu.Content
+      customAnchor={menuAnchor}
+      detached
+      side="bottom"
+      align="start"
+      class="w-60 pointer-coarse:w-72"
+      onCloseAutoFocus={(e) => {
+        if (!menuReturnTarget?.isConnected) return;
+        e.preventDefault();
+        menuReturnTarget.focus({ preventScroll: true });
+      }}
+    >
+      {#if menuItem}
+        {@const item = menuItem}
+        <DropdownMenu.Label class="truncate">{item.title}</DropdownMenu.Label>
+        <DropdownMenu.Group>
+          <DropdownMenu.Item disabled={!menuPlayable} onSelect={() => playItem(item)}>
+            <Play /> Play
+          </DropdownMenu.Item>
+          <DropdownMenu.Item disabled={!menuPlayable} onSelect={() => playItem(item, true)}>
+            <Shuffle /> Shuffle
+          </DropdownMenu.Item>
+        </DropdownMenu.Group>
+        <DropdownMenu.Separator />
+        {#if item.kind === 'album'}
+          <DropdownMenu.Item
+            onSelect={() => void goto(`/library?artist=${encodeURIComponent(item.album.artist)}`)}
+          >
+            <Mic2 /> Go to artist
+          </DropdownMenu.Item>
+        {:else}
+          <DropdownMenu.Item onSelect={() => void goto(item.href)}>
+            <ExternalLink /> Open
+          </DropdownMenu.Item>
+        {/if}
       {/if}
-    {/if}
-  </DropdownMenu.Content>
-</DropdownMenu.Root>
+    </DropdownMenu.Content>
+  {/snippet}
+</LazyDropdownMenu>
 
 <PlaylistNameSheet
   bind:open={newPlaylistOpen}

@@ -1,3 +1,4 @@
+import { offersMusicSources } from '#lib/native/ios-limits.ts';
 import type { Capability, SessionUser } from './session-types';
 
 /**
@@ -36,21 +37,22 @@ export function can(
   return (user.capabilities ?? []).includes(capability);
 }
 
-/** True when the person may request music: an admin, or a non-demo account holding DownloadMusic. */
+/**
+ * True when the person may request music here: an admin, or a non-demo account holding DownloadMusic,
+ * outside the iOS app (which offers no music sources to anyone, see `#lib/native/ios-limits`).
+ */
 export function canRequestMusic(
   user: Pick<SessionUser, 'role' | 'isAdmin' | 'capabilities'> | null | undefined
 ): boolean {
-  return !isDemo(user) && can(user, 'DownloadMusic');
+  return offersMusicSources() && !isDemo(user) && can(user, 'DownloadMusic');
 }
 
 /**
- * True when the person has the review queues (the Inbox's Tag review): an admin, and the demo, which
- * shows the whole product. Nobody else can act on a "needs review" mark, so it is not shown to them.
+ * True when the person may change which songs their own library holds: everyone signed in except the
+ * shared demo. Whose row a song is comes from `sharedByUserId`, not from here.
  */
-export function hasReviewQueue(
-  user: Pick<SessionUser, 'role' | 'isAdmin'> | null | undefined
-): boolean {
-  return isAdmin(user) || isDemo(user);
+export function canEditLibrary(user: Pick<SessionUser, 'role'> | null | undefined): boolean {
+  return user != null && !isDemo(user);
 }
 
 /** What to CALL an account in the UI: the wire role, or 'Anonymous' for none. */

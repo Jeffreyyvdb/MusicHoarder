@@ -2,11 +2,29 @@
   import { untrack, type Snippet } from 'svelte';
   import { afterNavigate, beforeNavigate, goto, invalidate } from '$app/navigation';
   import { page } from '$app/state';
+  import { toast } from 'svelte-sonner';
+  import { offlineDownloadsAnnouncement } from '#lib/announcements.ts';
   import LazyOverlay from '#lib/components/LazyOverlay.svelte';
   import AppShellV2 from '#lib/components/v2/AppShellV2.svelte';
+  import {
+    loadAccountSheet,
+    loadAddFromUrlDialog,
+    loadCommandPalette,
+    loadRowActionSheet,
+    loadToaster,
+    prefetchViews,
+    whenIdle
+  } from '#lib/lazy-views.ts';
   import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
+  import { importListDialog } from '#lib/stores/import-list-dialog.svelte.ts';
+  import { offlineStore } from '#lib/stores/offline.svelte.ts';
+  import { offlineSync, watchOfflineLibrary } from '#lib/stores/offline-sync.svelte.ts';
+  import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
   import { chatStore } from '#lib/stores/chat.svelte.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
+  import { signOutPrompt } from '#lib/stores/sign-out-prompt.svelte.ts';
   import { sendTo } from '#lib/stores/send-to.svelte.ts';
+  import { shareSheet } from '#lib/stores/share-sheet.svelte.ts';
   import { readPendingShare, toSearchParams } from '#lib/chat/pending-share.ts';
   import { setAppBadge, syncPush } from '#lib/push/web-push.ts';
   import { initPlayer, playerStore } from '#lib/stores/player.svelte.ts';
@@ -17,17 +35,21 @@
   import { tabMemory } from '#lib/stores/tab-memory.svelte.ts';
   import { appVersionStore } from '#lib/stores/app-version.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
+  import { themeSurface } from '#lib/stores/theme-surface.svelte.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { isInboxHub, isPathAllowedFor, resolveNav } from '#lib/nav.ts';
   import { canTogglePlaybackWithSpace } from '#lib/keyboard.ts';
   import { can, canRequestMusic, isAdmin, isDemo } from '#lib/auth/capabilities.ts';
   import { createSessionWatch, SESSION_DEPENDENCY } from '#lib/auth/session-watch.ts';
-  import { fetchCurrentUser, fetchSettings } from '#lib/api-client.ts';
+  import { fetchCurrentUser } from '#lib/api/auth.ts';
+  import { fetchSettings } from '#lib/api/settings.ts';
   import { shouldAskAboutAutoSync } from '#lib/lyrics/auto-sync-choice.ts';
   import { findModelContext } from '#lib/webmcp/model-context.ts';
   import { setLoopingContext } from '#lib/looping.svelte.ts';
   import { isInstalledApp } from '#lib/hooks/viewport-insets.svelte.ts';
   import { nativePlatform } from '#lib/native/shell.ts';
+  import { canOpenOfflineDownloads, openOfflineDownloads } from '#lib/native/downloads.ts';
+  import { offersChats } from '#lib/native/ios-limits.ts';
   import { onPushOpened } from '#lib/native/push.ts';
   import { watchNativeSkips } from '#lib/native/skips.ts';
   import { startSkipOutbox } from '#lib/skip-outbox.ts';
@@ -51,6 +73,32 @@
   const WIDGET_SHELF_DELAY_MS = 5000;
 
   const isMobile = new IsMobile();
+
+  // Bottom on a phone inside the app shell; top on md+. Now Playing (the media claim) keeps them at
+  // the top too: its transport and action row fill the bottom of the screen, where the shell's
+  // clearance would put a toast right over them.
+  const toastPosition = $derived(
+    isMobile.current && !themeSurface.media ? 'bottom-center' : 'top-center'
+  );
+  // Over Now Playing on a phone a top toast would sit on its top bar (grabber, ⌄, the song and ⋯:
+  // 12px + 56px, TrackPanel's topBar), and the ⋯ menu was out of reach until it timed out. There it
+  // starts below the bar instead, over the art or lyrics.
+  const toastMobileTop = $derived(
+    themeSurface.media
+      ? 'calc(76px + env(safe-area-inset-top))'
+      : 'calc(16px + env(safe-area-inset-top))'
+  );
+
+  // The toaster is not part of the first paint, so it loads once the page is idle. A toast raised
+  // before that waits in svelte-sonner's own list and shows when the toaster mounts. On a phone the
+  // bottom sheets come along, so a menu still opens when the connection has gone by then.
+  let toasterWanted = $state(false);
+  $effect(() =>
+    whenIdle(() => {
+      toasterWanted = true;
+      if (isMobile.current) prefetchViews(loadRowActionSheet, loadAccountSheet);
+    })
+  );
 
   // The (app) group is ssr=false and the pages render their content through shared
   // components, so set the browser-tab title here in one place rather than in every
@@ -117,7 +165,7 @@
     if (nav.shallow && nav.type === 'goto') return;
 
     tabMemory.record(nav, page.data.user);
-    sessionWatch.poke();
+    if (!offlineStore.active) sessionWatch.poke();
   });
 
   // Space plays and pauses, as it does in every media app — but only when nothing else claims the
@@ -156,7 +204,7 @@
   // header/sidebar can pulse during running jobs even with the drawer closed.
   // Friends have no pipeline — skip the SSE subscription entirely.
   $effect(() => {
-    if (!isFriendSession) return pipelineOverlay.mount();
+    if (!isFriendSession && !offlineStore.active) return pipelineOverlay.mount();
   });
 
   // Before the player starts: its restored queue tells the app shell's device which songs to
@@ -167,7 +215,7 @@
       : null
   );
   $effect(() => {
-    if (!skipAccount) return;
+    if (!skipAccount || offlineStore.active) return;
     const stopOutbox = startSkipOutbox(skipAccount);
     const stopNative = watchNativeSkips();
     return () => {
@@ -186,8 +234,29 @@
   // per account; the session never starts for the demo account.
   $effect(() => {
     const user = page.data.user;
-    playbackSync.start(user);
+    if (offlineStore.active) playbackSync.stop();
+    else playbackSync.start(user);
     initPlayer(user?.id);
+  });
+  // The music kept on this phone belongs to an account (iPhone app only).
+  $effect(() => {
+    const user = page.data.user;
+    if (!user || offlineStore.bundled) return;
+    if (offlineStore.supported) return watchOfflineLibrary(user);
+    void downloadsStore.open(user.id);
+  });
+  // An account parked beside this one may have been deleted: its songs leave this phone.
+  const downloadsAccount = $derived(offlineStore.bundled ? null : (page.data.user?.id ?? null));
+  $effect(() => {
+    const id = downloadsAccount;
+    if (!id || !nativePlatform()) return;
+    void import('#lib/auth/deleted-accounts.ts').then((m) => m.removeDeletedAccounts(id));
+  });
+  $effect(() => {
+    if (offlineStore.active) offlineStore.updateReady(downloadsStore.library);
+  });
+  $effect(() => {
+    if (downloadsStore.available) playerStore.reconcileOfflineQueue();
   });
   // Leaving the app shell (signing out, the share page) closes the stream and unplugs the player.
   $effect(() => () => playbackSync.stop());
@@ -266,7 +335,7 @@
   // play. The sort runs in the timer, never in a play's own task, and
   // publishShelf drops an unchanged shelf. Never for the demo account, whose library is shared.
   $effect(() => {
-    if (!widgetsAvailable() || isDemo(page.data.user)) return;
+    if (offlineStore.active || !widgetsAvailable() || isDemo(page.data.user)) return;
     const albums = songsStore.albums;
     void songsStore.playsShown;
     if (albums.length === 0) return;
@@ -282,16 +351,18 @@
 
   // Chat: the account's conversations over the chat stream (the Chats badge, the list), and this
   // device's notification registration kept current when the account turned notifications on.
-  // Neither runs for the demo account (chat is off for it).
+  // Neither runs for the demo account (chat is off for it), and the iOS app has no Chats.
   $effect(() => {
     const user = page.data.user;
-    chatStore.start(user);
+    if (offlineStore.active) return;
+    if (offersChats()) chatStore.start(user);
     void syncPush(isDemo(user) ? null : user?.id);
   });
   $effect(() => () => chatStore.stop());
   // The installed app's icon carries the unread count, like any messaging app's.
   $effect(() => {
-    if (chatStore.loaded) setAppBadge(chatStore.unreadTotal);
+    if (!offersChats()) setAppBadge(0);
+    else if (chatStore.loaded) setAppBadge(chatStore.unreadTotal);
   });
 
   // A notification tapped while the app is open: the service worker asks this page to go there,
@@ -326,11 +397,71 @@
   // stored share as it opens, so this never pulls anyone back to it.
   $effect(() => {
     untrack(() => {
+      if (!offersChats()) return;
       const pending = readPendingShare();
       if (pending && !page.url.pathname.startsWith('/chats/share'))
         void goto(`/chats/share?${toSearchParams(pending)}`);
     });
   });
+
+  // Mid-session offline switch (iPhone app with Downloads.openOffline): when connectivity drops
+  // after the web app has already loaded, offer a one-tap switch to the bundled offline Downloads
+  // view without stopping active audio. Automatically dismissed when connectivity returns.
+  let isOffline = $state(typeof navigator !== 'undefined' && navigator.onLine === false);
+  let openingOffline = $state(false);
+  const canSwitchOffline = canOpenOfflineDownloads();
+  const showOfflineDownloadsBanner = $derived(
+    offlineStore.active ||
+      (isOffline &&
+        downloadsStore.available &&
+        !offlineStore.supported &&
+        canSwitchOffline &&
+        downloadsStore.hasReady)
+  );
+  let lastAnnounced: string | null = null;
+  $effect(() => {
+    if (!showOfflineDownloadsBanner) {
+      lastAnnounced = null;
+      return;
+    }
+    const message = offlineDownloadsAnnouncement();
+    if (message === lastAnnounced) return;
+    lastAnnounced = message;
+    liveAnnouncer.announce(message, {
+      politeness: 'polite',
+      channel: 'banner-offline-downloads'
+    });
+  });
+  $effect(() => {
+    if (offlineStore.supported || !downloadsStore.available || !canSwitchOffline) return;
+    isOffline = !navigator.onLine;
+    const onOffline = () => {
+      isOffline = true;
+    };
+    const onOnline = () => {
+      isOffline = false;
+    };
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('online', onOnline);
+    return () => {
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('online', onOnline);
+    };
+  });
+  async function handleOpenOfflineDownloads(): Promise<void> {
+    if (openingOffline) return;
+    openingOffline = true;
+    try {
+      const opened = await openOfflineDownloads();
+      if (!opened) {
+        toast.error('Couldn’t open your downloads');
+      }
+    } catch {
+      toast.error('Couldn’t open your downloads');
+    } finally {
+      openingOffline = false;
+    }
+  }
 
   const drawerOpen = $derived(pipelineOverlay.isOpen);
 
@@ -340,7 +471,7 @@
   const AUTO_SYNC_ASK_DELAY_MS = 2000;
   let askAboutAutoSync = $state(false);
   $effect(() => {
-    if (isFriendSession) return;
+    if (isFriendSession || offlineStore.active) return;
     let cancelled = false;
     const timer = setTimeout(() => {
       // eslint-disable-next-line local/no-silent-fetch-catch -- optional prompt check; skip silently on error
@@ -363,13 +494,57 @@
   <title>{pageTitle}</title>
 </svelte:head>
 
+<!-- Top offsets are the library defaults plus the status-bar inset an installed (home-screen) app
+     draws under; in a browser tab the inset is 0. On a phone inside the app, toasts rise from the
+     bottom instead, just above the tab bar / decision toolbar and the MiniPlayer
+     (`--mh-toast-bottom`, app.css): a top toast covered the nav bar's Back, chevrons and More for
+     seconds after every Accept or merge. Sonner switches to its own mobile offsets below 600px,
+     so the bottom offset is given at both widths. -->
+<LazyOverlay active={toasterWanted} load={loadToaster} onError={() => {}} errorMessage={null}>
+  {#snippet children(Toaster)}
+    <Toaster
+      position={toastPosition}
+      richColors
+      closeButton
+      offset={{ top: 'calc(24px + env(safe-area-inset-top))', bottom: 'var(--mh-toast-bottom)' }}
+      mobileOffset={{ top: toastMobileTop, bottom: 'var(--mh-toast-bottom)' }}
+    />
+  {/snippet}
+</LazyOverlay>
+
 <AppShellV2>
+  {#snippet topBanner()}
+    {#if showOfflineDownloadsBanner}
+      <div
+        data-mh-banner=""
+        class="border-separator text-muted-foreground text-nav flex min-h-9 shrink-0 items-center gap-2.5 border-b px-4 py-1.5 sm:px-7"
+      >
+        <span class="bg-warning size-1.5 shrink-0 rounded-full" aria-hidden="true"></span>
+        <p class="min-w-0 flex-1 truncate">
+          <span class="text-foreground font-medium">You’re offline</span>
+          <span class="mx-1 hidden sm:inline" aria-hidden="true">—</span>
+          <span class="hidden sm:inline">play your downloaded music without a connection.</span>
+        </p>
+        <button
+          type="button"
+          disabled={openingOffline || offlineSync.switching}
+          onclick={() =>
+            offlineStore.bundled
+              ? void offlineSync.switchMode(false)
+              : void handleOpenOfflineDownloads()}
+          class="mh-target-min text-primary hover:text-foreground focus-ring shrink-0 font-medium underline underline-offset-3 transition-colors disabled:opacity-60"
+        >
+          {offlineStore.bundled ? 'Go online' : 'Open Downloads'}
+        </button>
+      </div>
+    {/if}
+  {/snippet}
   {@render children()}
 </AppShellV2>
 
 <LazyOverlay
   active={commandPalette.open}
-  load={() => import('#lib/components/CommandPalette.svelte')}
+  load={loadCommandPalette}
   onError={() => commandPalette.setOpen(false)}
 />
 <LazyOverlay
@@ -377,13 +552,29 @@
   load={() => import('#lib/components/chat/SendToSheet.svelte')}
   onError={() => (sendTo.open = false)}
 />
+<LazyOverlay
+  active={shareSheet.open}
+  load={() => import('#lib/components/shares/ShareSheet.svelte')}
+  onError={() => (shareSheet.open = false)}
+/>
+<LazyOverlay
+  active={signOutPrompt.songs !== null}
+  load={() => import('#lib/components/v2/SignOutPrompt.svelte')}
+  onError={() => signOutPrompt.answer(false)}
+/>
 {#if canRequest}
   <LazyOverlay
     active={addLinkDialog.isOpen}
-    load={() => import('#lib/components/v2/AddFromUrlDialog.svelte')}
+    load={loadAddFromUrlDialog}
     onError={() => addLinkDialog.close()}
   />
 {/if}
+
+<LazyOverlay
+  active={importListDialog.isOpen}
+  load={() => import('#lib/components/v2/PlaylistImportSheet.svelte')}
+  onError={() => (importListDialog.isOpen = false)}
+/>
 
 {#if !isFriendSession}
   <LazyOverlay

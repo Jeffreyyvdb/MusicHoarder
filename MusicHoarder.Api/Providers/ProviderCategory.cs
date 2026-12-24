@@ -72,7 +72,7 @@ public static class ProviderCategories
             ProviderCategory.QualityUpgrade,
             "qualityUpgrade",
             "Quality upgrades",
-            "Tried in fallback order when upgrading lossy library tracks to higher-quality or lossless copies.",
+            "Tried in fallback order when upgrading lossy library tracks to higher-quality or lossless copies, or replacing clean edits with the explicit original.",
             SupportsOrdering: true),
         new(
             ProviderCategory.MusicVideo,

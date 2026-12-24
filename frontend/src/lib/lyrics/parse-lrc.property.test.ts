@@ -38,8 +38,8 @@ const timedLine = fc.record({
 const metadataLine = fc.constantFrom('[ar:Artist]', '[ti:Title]', '[length:3:21]', '', 'plain');
 
 describe('LRC timestamps (#188)', () => {
-  it('every timestamp tag yields one line at its time, whatever the tag style or line ending', () => {
-    fc.assert(
+  it('every timestamp tag yields one line at its time, whatever the tag style or line ending', async () => {
+    await fc.assert(
       fc.property(
         fc.array(fc.oneof(timedLine, metadataLine), { minLength: 1, maxLength: 12 }),
         fc.constantFrom('\n', '\r\n'),

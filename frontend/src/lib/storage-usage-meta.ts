@@ -8,7 +8,8 @@ import type {
   ApiOverview,
   StorageCategoryKey,
   StorageOriginKey,
-  StorageUsageSnapshot
+  StorageUsageSnapshot,
+  StorageVolume
 } from '#lib/api-client.ts';
 import { formatBytesShort } from '#lib/formatters.ts';
 
@@ -114,24 +115,67 @@ export function rootLabel(key: string): string {
   return ROOT_LABELS[key] ?? key;
 }
 
+/** How full one volume is. `nearlyFull` starts at 85%, while there is still time to make room. */
+export function volumeUsage(volume: StorageVolume): {
+  usedBytes: number;
+  pct: number;
+  nearlyFull: boolean;
+} {
+  const usedBytes = volume.totalBytes - volume.freeBytes;
+  const pct = volume.totalBytes > 0 ? (usedBytes / volume.totalBytes) * 100 : 0;
+  return { usedBytes, pct, nearlyFull: pct >= 85 };
+}
+
+/** The volume new music lands on: the library's, or the downloads' when there is no library folder. */
+export function libraryVolume(snapshot: StorageUsageSnapshot): StorageVolume | null {
+  const volumeOf = (key: string) => {
+    const path = snapshot.roots.find((r) => r.key === key)?.volume;
+    return snapshot.volumes.find((v) => v.samplePath === path) ?? null;
+  };
+  return volumeOf('destination') ?? volumeOf('download');
+}
+
+/** What a volume holds, in a few words: "Library and downloads". */
+export function volumeLabel(snapshot: StorageUsageSnapshot, volume: StorageVolume): string {
+  const keys = snapshot.roots.filter((r) => r.volume === volume.samplePath).map((r) => r.key);
+  const main = [
+    keys.includes('destination') && 'library',
+    keys.includes('download') && 'downloads',
+    keys.includes('source') && 'local files'
+  ].filter((name) => name !== false);
+  const label =
+    main.length > 0
+      ? new Intl.ListFormat('en').format(main)
+      : keys.length > 0
+        ? rootLabel(keys[0])
+        : 'other files';
+  return label.charAt(0).toUpperCase() + label.slice(1);
+}
+
 export type StorageSegment = { key: string; pct: number; color: string };
 
 /**
- * The storage figure and its segmented bar, as every surface shows them — the sidebar footer, the
- * Manage hub's Storage row and the account panel — so the three can't drift in wording or maths.
- * The label reads "545 GB of 1.6 TB" (the iPhone Storage phrasing), or the used figure alone when
- * the volume's capacity is unknown; "Measuring…" while the first snapshot is being computed; null
- * when there is nothing to show at all.
+ * The storage figure and its bar, as every surface shows them — the sidebar footer, the Manage
+ * hub's Storage row and the account panel — so the three can't drift in wording or maths. The label
+ * reads "920 GB of 1.0 TB" (the iPhone Storage phrasing) for the one volume the library is on:
+ * adding volumes up would show free space the library cannot use. Without a known volume it is what
+ * MusicHoarder's files take up, split by type; "Measuring…" while the first snapshot is being
+ * computed; null when there is nothing to show at all.
  */
 export function storageSummary(
   snapshot: StorageUsageSnapshot | null,
   computing: boolean
 ): { label: string; segments: StorageSegment[] } | null {
   if (!snapshot) return computing ? { label: 'Measuring…', segments: [] } : null;
-  const used = formatBytesShort(snapshot.managedBytes);
-  const label =
-    snapshot.capacityBytes > 0 ? `${used} of ${formatBytesShort(snapshot.capacityBytes)}` : used;
-  const total = snapshot.capacityBytes > 0 ? snapshot.capacityBytes : snapshot.managedBytes;
+  const volume = libraryVolume(snapshot);
+  if (volume) {
+    const { usedBytes, pct, nearlyFull } = volumeUsage(volume);
+    return {
+      label: `${formatBytesShort(usedBytes)} of ${formatBytesShort(volume.totalBytes)}`,
+      segments: [{ key: 'used', pct, color: nearlyFull ? 'bg-warning' : 'bg-chart-1' }]
+    };
+  }
+  const total = snapshot.managedBytes;
   const segments =
     total <= 0
       ? []
@@ -142,7 +186,7 @@ export function storageSummary(
             pct: (c.bytes / total) * 100,
             color: categoryMeta(c.key).color
           }));
-  return { label, segments };
+  return { label: formatBytesShort(total), segments };
 }
 
 /** The folders the pipeline watches (source, destination), from an overview. */

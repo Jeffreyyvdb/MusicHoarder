@@ -22,7 +22,7 @@
  */
 
 /** Movement before a press becomes a drag; below it a tap keeps its click. */
-const SLOP = 6;
+export const DRAG_SLOP = 6;
 
 /** A finger that rested this long before lifting is not a flick, whatever its last speed was. */
 const REST_MS = 80;
@@ -131,7 +131,7 @@ export function dragDismiss(
         return;
       }
       if (downward) e.preventDefault();
-      if (Math.hypot(dx, dy) < SLOP) return;
+      if (Math.hypot(dx, dy) < DRAG_SLOP) return;
       if (!downward) {
         gesture = null;
         return;
@@ -181,12 +181,12 @@ export function dragDismiss(
     if (!g?.handle || e.pointerId !== g.id) return;
     const dy = e.clientY - g.y0;
     if (!g.decided) {
-      if (dy < -SLOP) {
+      if (dy < -DRAG_SLOP) {
         gesture = null;
         listen(false);
         return;
       }
-      if (dy < SLOP) return;
+      if (dy < DRAG_SLOP) return;
       g.decided = true;
       // Capture only once it is a drag, so a click still lands on the button pressed.
       g.handle.setPointerCapture?.(e.pointerId);

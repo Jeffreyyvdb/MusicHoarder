@@ -16,7 +16,6 @@
   import { page } from '$app/state';
   import { isAdmin } from '#lib/auth/capabilities.ts';
   import {
-    ApiError,
     fetchSettings,
     importTrack,
     playlistProviderLabel,
@@ -28,6 +27,7 @@
   } from '#lib/api-client.ts';
   import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
   import { notifyWishlistActivity } from '#lib/wishlist-progress.ts';
+  import { createAddFromUrlController } from './add-from-url-controller.ts';
 
   // One BottomSheet at every width: a bottom sheet with a grabber below md (four fields in a
   // vertically-centred box used to end up under the iOS keyboard with nowhere to scroll), a centred
@@ -49,7 +49,6 @@
     message: string;
     field: 'url' | 'title' | null;
   };
-
   let error = $state<ImportError | null>(null);
   const errorId = $props.id();
   let submitting = $state(false);
@@ -61,37 +60,77 @@
   let subscribing = $state(false);
   // Deploy-time switch: whether subscribing also auto-downloads. null until settings load.
   let downloadsEnabled = $state<boolean | null>(null);
-  let settingsLoaded = false;
   // A Spotify playlist is read through the library owner's Spotify account, so only an admin may subscribe to one.
   const spotifyBlocked = $derived(!admin && playlist?.provider === 'spotify');
 
-  // Clear transient state whenever the sheet closes so it reopens fresh.
+  const controller = createAddFromUrlController({
+    getUrl: () => url,
+    setUrl: (value) => {
+      url = value;
+    },
+    setResolving: (value) => {
+      resolving = value;
+    },
+    getResolved: () => resolved,
+    setResolved: (value) => {
+      resolved = value;
+    },
+    getTitle: () => title,
+    setTitle: (value) => {
+      title = value;
+    },
+    getArtist: () => artist,
+    setArtist: (value) => {
+      artist = value;
+    },
+    getAlbum: () => album,
+    setAlbum: (value) => {
+      album = value;
+    },
+    setError: (value) => {
+      error = value;
+    },
+    setSubmitting: (value) => {
+      submitting = value;
+    },
+    setDone: (value) => {
+      done = value;
+    },
+    getDownloadVideo: () => downloadVideo,
+    setDownloadVideo: (value) => {
+      downloadVideo = value;
+    },
+    getPlaylist: () => playlist,
+    setPlaylist: (value) => {
+      playlist = value;
+    },
+    setSubscribing: (value) => {
+      subscribing = value;
+    },
+    getDownloadsEnabled: () => downloadsEnabled,
+    setDownloadsEnabled: (value) => {
+      downloadsEnabled = value;
+    },
+    isAdmin: () => admin,
+    onPlaylistSubscribed: (p, res) => {
+      addLinkDialog.onPlaylistSubscribed?.(p, res);
+    },
+    notifyWishlistActivity,
+    resolveImportUrl,
+    resolveDiscoverUrl,
+    subscribeToResolvedPlaylist,
+    importTrack,
+    fetchSettings
+  });
+
+  // Clear transient state and invalidate in-flight requests whenever the sheet closes.
   $effect(() => {
     if (!addLinkDialog.isOpen) {
-      url = '';
-      resolved = null;
-      title = '';
-      artist = '';
-      album = '';
-      error = null;
-      done = null;
-      resolving = false;
-      submitting = false;
-      playlist = null;
-      subscribing = false;
+      controller.reset();
       return;
     }
 
-    if (!settingsLoaded) {
-      settingsLoaded = true;
-      void (async () => {
-        try {
-          downloadsEnabled = (await fetchSettings()).downloads.enabled;
-        } catch {
-          // Non-fatal — fall back to wishlist wording.
-        }
-      })();
-    }
+    void controller.ensureSettingsLoaded();
   });
 
   // Opened with a link in hand: fill it in and look it up at once, as if it had been pasted.
@@ -107,122 +146,16 @@
     });
   });
 
-  function toResolveError(err: unknown, fallback: string): ImportError {
-    if (err instanceof ApiError && err.code === 'spotify_editorial_blocked') {
-      return { kind: 'editorial', message: err.message, field: 'url' };
-    }
-    return {
-      kind: 'generic',
-      message: err instanceof Error ? err.message : fallback,
-      field: 'url'
-    };
+  function onResolve() {
+    return controller.resolve();
   }
 
-  async function onResolve() {
-    const u = url.trim();
-    if (!u) return;
-    resolving = true;
-    error = null;
-    resolved = null;
-    playlist = null;
-    done = null;
-    try {
-      const r = await resolveImportUrl(u);
-      resolved = r;
-      title = r.title;
-      artist = r.artist;
-      // Pre-filled with the release the source knows, or (for a plain YouTube video) the single name
-      // the track would be filed under — so the album folder is never a surprise "Unknown Album".
-      album = r.album ?? r.title;
-      // A pasted YouTube link IS the video — default the clip download on there; Spotify
-      // imports would fetch a video by search, so leave that an explicit opt-in.
-      downloadVideo = r.source === 'youtube';
-    } catch (err) {
-      if (err instanceof ApiError && err.code === 'playlist_link') {
-        // Not one track: offer to keep the playlist in sync.
-        try {
-          playlist = await resolveDiscoverUrl(u);
-        } catch (inner) {
-          error = toResolveError(inner, 'Could not read that playlist.');
-        }
-      } else {
-        error = toResolveError(err, 'Could not resolve that link.');
-      }
-    } finally {
-      resolving = false;
-    }
+  function onSubscribe() {
+    return controller.subscribe();
   }
 
-  async function onSubscribe() {
-    const p = playlist;
-    if (!p || p.subscribed) return;
-    subscribing = true;
-    error = null;
-    try {
-      const res = await subscribeToResolvedPlaylist(p);
-      notifyWishlistActivity();
-      playlist = { ...p, subscribed: true };
-      addLinkDialog.onPlaylistSubscribed?.(p, res);
-      done =
-        p.provider === 'youtube'
-          ? `Subscribed to “${p.title}”. Its videos go on your wishlist${
-              downloadsEnabled ? ' and download automatically' : ' as they are read'
-            }.`
-          : `Subscribed to “${p.title}”. Its tracks go on your wishlist${
-              downloadsEnabled ? ' and download automatically' : ' as they are read'
-            }.`;
-    } catch (err) {
-      error = {
-        kind: 'generic',
-        message: err instanceof Error ? err.message : 'Could not subscribe to the playlist.',
-        field: null
-      };
-    } finally {
-      subscribing = false;
-    }
-  }
-
-  async function onConfirm() {
-    const r = resolved;
-    if (!r) return;
-    if (!title.trim()) {
-      error = { kind: 'generic', message: 'A title is required.', field: 'title' };
-      return;
-    }
-    submitting = true;
-    error = null;
-    try {
-      const res = await importTrack({
-        source: r.source,
-        title: title.trim(),
-        artist: artist.trim(),
-        album: album.trim() || undefined,
-        durationMs: r.durationMs,
-        coverUrl: r.coverUrl,
-        spotifyTrackId: r.spotifyTrackId,
-        isrc: r.isrc,
-        sourceUrl: r.sourceUrl,
-        downloadMusicVideo: admin ? downloadVideo : false
-      });
-      done = res.jobStarted
-        ? 'Downloading now — it’ll appear in your library once processed.'
-        : 'Queued — it’ll download on the next sweep.';
-      notifyWishlistActivity();
-      // Reset the preview so another link starts clean.
-      resolved = null;
-      url = '';
-      title = '';
-      artist = '';
-      album = '';
-    } catch (err) {
-      error = {
-        kind: 'generic',
-        message: err instanceof Error ? err.message : 'Could not queue the download.',
-        field: null
-      };
-    } finally {
-      submitting = false;
-    }
+  function onConfirm() {
+    return controller.confirm();
   }
 
   function onKeydown(e: KeyboardEvent) {
@@ -282,9 +215,9 @@
   }}
 >
   {#snippet leading()}
-    <BottomSheet.Action onclick={() => addLinkDialog.close()}
-      >{done ? 'Close' : 'Cancel'}</BottomSheet.Action
-    >
+    <BottomSheet.Action onclick={() => addLinkDialog.close()}>
+      {done ? 'Close' : 'Cancel'}
+    </BottomSheet.Action>
   {/snippet}
   {#snippet trailing()}
     {#if playlist}

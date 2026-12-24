@@ -1,9 +1,11 @@
 using System.IO.Abstractions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using MusicHoarder.Api.Download;
 using MusicHoarder.Api.Logging;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Wishlist;
 
 namespace MusicHoarder.Api.Library;
 
@@ -17,27 +19,39 @@ public enum SongReportOutcome
 
     /// <summary>The downloaded file could not be deleted; nothing was changed.</summary>
     DeleteFailed,
+
+    /// <summary>The account has no room for the replacement request; nothing was changed.</summary>
+    QuotaFull,
 }
 
-public sealed record SongReportResult(SongReportOutcome Outcome, SongReport? Report = null, string? Message = null);
+/// <param name="ReplacementItemId">The wishlist item queued to fetch the track again.</param>
+/// <param name="Room">The full quota, for <see cref="SongReportOutcome.QuotaFull"/>.</param>
+public sealed record SongReportResult(
+    SongReportOutcome Outcome, SongReport? Report = null, string? Message = null,
+    int? ReplacementItemId = null, QuotaRoom? Room = null);
 
 /// <summary>
 /// "This download is wrong": records a <see cref="SongReport"/> and, when asked, takes the song out of
-/// the library.
+/// the library and queues the track again.
 /// <para>
-/// Removal has to stick, which a bare <see cref="SongMetadata.SoftDelete"/> does not: the scanner
-/// treats a file whose row is soft-deleted as new and brings the row back. So the downloaded file is
-/// deleted too, and that is only allowed for files MusicHoarder put there itself — the download
-/// staging and slskd directories, as <c>UpgradeMergeService</c> decides. A file in the owner's source
-/// library is never touched (the non-destructive rule), so such a song can be reported but not removed
-/// here. The file goes first and the row after: a scan that lands in between reads the missing file as
-/// a deletion, which is the same outcome.
+/// For the library owner, removal has to stick, which a bare <see cref="SongMetadata.SoftDelete"/> does
+/// not: the scanner treats a file whose row is soft-deleted as new and brings the row back. So the
+/// downloaded file is deleted too, and that is only allowed for files MusicHoarder put there itself — the
+/// download staging and slskd directories, as <c>UpgradeMergeService</c> decides. A file in the owner's
+/// source library is never touched (the non-destructive rule), so such a song can be reported but not
+/// removed here. The file goes first and the row after: a scan that lands in between reads the missing
+/// file as a deletion, which is the same outcome.
+/// </para>
+/// <para>
+/// For anybody else only their row goes. No scan brings it back, and the stored file belongs to every
+/// library that plays it.
 /// </para>
 /// <para>
 /// The wishlist items that pointed at the song become parked failures carrying the reason, rather than
 /// staying "Downloaded": the track is no longer in the library, a parked failure is not retried on its
 /// own (album completion reads it as a tombstone, and a playlist sync keeps the existing row), and the
-/// wishlist's Retry is there for a person who wants another attempt.
+/// wishlist's Retry is there for a person who wants another attempt. A replacement queues the item that
+/// fetched the song at once; <see cref="ReportedSources"/> keeps it from fetching the same file.
 /// </para>
 /// </summary>
 public class SongReportService(
@@ -51,9 +65,32 @@ public class SongReportService(
 {
     public const string WishlistReportedError = "Reported as a wrong download and removed from the library.";
 
-    public async Task<SongReportResult> ReportAsync(
-        Guid ownerId, int songId, SongReportReason reason, string? note, bool remove, CancellationToken ct)
+    /// <summary>
+    /// How long the reporter's other requests for the track wait after a replacement was queued. By then the
+    /// new song is in the library, and they link to it instead of fetching it again.
+    /// </summary>
+    private static readonly TimeSpan OtherRequestsWait = TimeSpan.FromHours(1);
+
+    public Task<SongReportResult> ReportAsync(
+        Guid ownerId, int songId, SongReportReason reason, string? note, bool remove, CancellationToken ct) =>
+        ReportAsync(ownerId, songId, reason, note, remove, replacementFor: null, ct);
+
+    /// <summary>Reports the song, removes it and asks for the track again within the caller's request quota.</summary>
+    public Task<SongReportResult> ReplaceAsync(
+        QuotaHolder holder, int songId, SongReportReason reason, string? note, CancellationToken ct) =>
+        ReportAsync(holder.OwnerId, songId, reason, note, remove: true, replacementFor: holder, ct);
+
+    private async Task<SongReportResult> ReportAsync(
+        Guid ownerId, int songId, SongReportReason reason, string? note, bool remove, QuotaHolder? replacementFor,
+        CancellationToken ct)
     {
+        // Lock order as in the download worker: the account's requests before the stored files.
+        using var requestClaim = replacementFor is null
+            ? null
+            : await WishlistDownloadProcessor.LockClaimsAsync(ownerId, ct);
+        using var admission = replacementFor is { } holder
+            ? await MemberQuotas.AdmitRequestsAsync(db, options.Value, holder, ct)
+            : null;
         // Removal may delete a file an asset stores. The claim is held from before the requests are read
         // until the purge mark is saved, so a download of the same bytes cannot save a request for the
         // file in between and outlive the removal.
@@ -78,85 +115,168 @@ public class SongReportService(
             ?? items.FirstOrDefault(w => w.Status == WishlistItemStatus.Downloaded)
             ?? items.OrderBy(w => w.Id).FirstOrDefault();
 
+        if (admission is { Room.IsFull: true } && (fetcher is null || MemberQuotas.RequeueAdds(fetcher)))
+            return new SongReportResult(SongReportOutcome.QuotaFull, Room: admission.Room);
+
         var now = DateTime.UtcNow;
         var report = Snapshot(ownerId, song, fetcher, reason, note, now);
+        if (report.DownloadProvider is null)
+            (report.DownloadProvider, report.DownloadedSourceId) = await OriginOfStoredFileAsync(song, ct);
 
+        WishlistItem? replacement = null;
         if (remove)
         {
-            var sourceIsManaged = IsManaged(song.SourcePath);
-            if (song.SourceReleasedAtUtc is null && !sourceIsManaged)
-            {
-                return new SongReportResult(SongReportOutcome.NotRemovable, Message:
-                    "This file is in your own music folder, which MusicHoarder never deletes from. "
-                    + "Delete it there and the next scan drops it from the library.");
-            }
-
-            // A stored file another song plays stays, and so does this song: deleting the row alone
-            // would only have the next scan bring it back.
-            if (song.SourceReleasedAtUtc is null && !await assetRegistry.TryPurgeForSongAsync(db, song.SourcePath, song.Id, ct))
-            {
-                return new SongReportResult(SongReportOutcome.NotRemovable, Message:
-                    "Another song plays this same stored file, so it was left in the library.");
-            }
-
-            // The staged download first: if it stays, the next scan brings the song back, so a failure
-            // here changes nothing at all.
-            if (song.SourceReleasedAtUtc is null && !TryDelete(song.SourcePath))
-            {
-                return new SongReportResult(SongReportOutcome.DeleteFailed, Message:
-                    "The downloaded file could not be deleted, so the song was left in the library.");
-            }
-
-            // The library copy. Only ever under the destination root (the cleaner refuses anything
-            // else), and a failure leaves an orphan file rather than a song that comes back.
-            if (!string.IsNullOrWhiteSpace(song.DestinationPath))
-            {
-                try
-                {
-                    destinationCleaner.DeleteManagedPathAndPrune(song.DestinationPath, options.Value.DestinationDirectory);
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    logger.LogWarning(ex, "Report of song {SongId}: could not delete the library copy {Path}",
-                        song.Id, LogSanitizer.ForLog(song.DestinationPath));
-                }
-            }
-
-            // Its music video was fetched for the same wrong download.
-            var video = await db.SongMusicVideos.FirstOrDefaultAsync(v => v.SongId == song.Id, ct);
-            if (video is not null)
-            {
-                if (video.FilePath is not null)
-                {
-                    TryDelete(video.FilePath);
-                    TryDelete(fileSystem.Path.ChangeExtension(video.FilePath, ".jpg"));
-                }
-                db.SongMusicVideos.Remove(video);
-            }
+            if (LibraryOwner.Owns(ownerId) && await DeleteFilesAsync(song, ct) is { } refusal)
+                return refusal;
 
             song.SoftDelete();
             report.RemovedAtUtc = now;
+            report.ReplacementRequested = replacementFor is not null;
 
+            // A request that waits counts as outstanding, so without room for it, it stays put until retried by hand.
+            var spare = (admission?.Room.Remaining ?? 0) - (fetcher is null || MemberQuotas.RequeueAdds(fetcher) ? 1 : 0);
             foreach (var item in items)
             {
+                var waits = replacementFor is not null
+                    && (item == fetcher || !MemberQuotas.RequeueAdds(item) || spare-- > 0);
                 item.Status = WishlistItemStatus.Failed;
-                item.NextAttemptAtUtc = null;
+                item.NextAttemptAtUtc = waits ? now + OtherRequestsWait : null;
                 item.LastError = WishlistReportedError;
                 item.DownloadedSongId = null;
                 item.DownloadedFilePath = null;
                 item.DownloadedVideoFilePath = null;
                 item.UpdatedAtUtc = now;
             }
+
+            if (replacementFor is not null)
+                replacement = QueueReplacement(ownerId, song, fetcher, now);
         }
 
         db.SongReports.Add(report);
         await db.SaveChangesAsync(ct);
+        if (replacement is not null && report.WishlistItemId != replacement.Id)
+        {
+            report.WishlistItemId = replacement.Id;
+            await db.SaveChangesAsync(CancellationToken.None);
+        }
 
         logger.LogInformation(
-            "Song {SongId} reported as {Reason} (provider {Provider}, removed {Removed})",
-            song.Id, reason, report.DownloadProvider ?? "none", report.RemovedAtUtc is not null);
+            "Song {SongId} reported as {Reason} (provider {Provider}, removed {Removed}, replacement {Replacement})",
+            song.Id, reason, report.DownloadProvider ?? "none", report.RemovedAtUtc is not null, replacement?.Id);
 
-        return new SongReportResult(SongReportOutcome.Reported, report);
+        return new SongReportResult(SongReportOutcome.Reported, report, ReplacementItemId: replacement?.Id);
+    }
+
+    /// <summary>Deletes what MusicHoarder stored for the library owner's song. Null when the song may go.</summary>
+    private async Task<SongReportResult?> DeleteFilesAsync(SongMetadata song, CancellationToken ct)
+    {
+        if (song.SourceReleasedAtUtc is null && !IsManaged(song.SourcePath))
+        {
+            return new SongReportResult(SongReportOutcome.NotRemovable, Message:
+                "This file is in your own music folder, which MusicHoarder never deletes from. "
+                + "Delete it there and the next scan drops it from the library.");
+        }
+
+        // A stored file another song plays stays. The reporter is not told: it would show that somebody else
+        // has the song. The mark keeps the next scan from bringing the library owner's song back from it.
+        var fileIsShared = song.SourceReleasedAtUtc is null
+            && !await assetRegistry.TryPurgeForSongAsync(db, song.SourcePath, song.Id, ct);
+        if (fileIsShared)
+        {
+            var path = Assets.AudioAssetRegistry.NormalizePath(song.SourcePath);
+            foreach (var asset in await db.AudioAssets.Where(a => a.Id == song.AudioAssetId || a.StoragePath == path).ToListAsync(ct))
+                Assets.AudioAssetRegistry.MarkLeft(asset, path);
+        }
+
+        // The staged download first: if it stays, the next scan brings the song back, so a failure
+        // here changes nothing at all.
+        if (song.SourceReleasedAtUtc is null && !fileIsShared && !TryDelete(song.SourcePath))
+        {
+            return new SongReportResult(SongReportOutcome.DeleteFailed, Message:
+                "The downloaded file could not be deleted, so the song was left in the library.");
+        }
+
+        // The library copy, unless it is a stored file another song plays too. The scanner never reads
+        // the destination root, so the song stays gone with the file left there. Only ever under that
+        // root (the cleaner refuses anything else), and a failure leaves an orphan file rather than a
+        // song that comes back.
+        if (!string.IsNullOrWhiteSpace(song.DestinationPath)
+            && await assetRegistry.TryPurgeForSongAsync(db, song.DestinationPath, song.Id, ct))
+        {
+            try
+            {
+                destinationCleaner.DeleteManagedPathAndPrune(song.DestinationPath, options.Value.DestinationDirectory);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                logger.LogWarning(ex, "Report of song {SongId}: could not delete the library copy {Path}",
+                    song.Id, LogSanitizer.ForLog(song.DestinationPath));
+            }
+        }
+
+        // Its music video was fetched for the same wrong download.
+        var video = await db.SongMusicVideos.FirstOrDefaultAsync(v => v.SongId == song.Id && v.PurgedAtUtc == null, ct);
+        if (video is not null)
+        {
+            if (video.FilePath is not null)
+            {
+                TryDelete(video.FilePath);
+                TryDelete(fileSystem.Path.ChangeExtension(video.FilePath, ".jpg"));
+            }
+            db.SongMusicVideos.Remove(video);
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Queues the track the song was downloaded for: the item that fetched it, or a new one when the
+    /// account has removed that. The exact upload is dropped, since that is what was wrong.
+    /// </summary>
+    private WishlistItem QueueReplacement(Guid ownerId, SongMetadata song, WishlistItem? fetcher, DateTime now)
+    {
+        if (fetcher is null)
+        {
+            // The names it was asked for under, before a match changed them. No length: it is the wrong file's.
+            var captured = song.OriginalMetadataCaptured;
+            var title = (captured ? song.OriginalTitle : song.Title).NullIfBlank() ?? song.FileName;
+            fetcher = new WishlistItem
+            {
+                OwnerUserId = ownerId,
+                Title = title.Truncate(512)!,
+                Artist = (captured ? song.OriginalArtist : song.Artist).Truncate(512) ?? "",
+                Album = DownloadTagWriter.ResolveAlbum(captured ? song.OriginalAlbum : song.Album, title).Truncate(512),
+                Isrc = (captured ? song.OriginalIsrc : song.Isrc).Truncate(32),
+                CreatedAtUtc = now,
+            };
+            db.WishlistItems.Add(fetcher);
+        }
+
+        fetcher.Requeue(now);
+        fetcher.SourceUrl = null;
+        return fetcher;
+    }
+
+    /// <summary>
+    /// Where the file of a song nobody downloaded for this account came from: a stored file reused for it was
+    /// fetched for another one. Kept on the report so the same source is not asked again, and never shown to
+    /// the reporter.
+    /// </summary>
+    private async Task<(string? Provider, string? SourceId)> OriginOfStoredFileAsync(SongMetadata song, CancellationToken ct)
+    {
+        // By path too: a song has no stored file of its own on record until it has been built.
+        var assetId = song.AudioAssetId;
+        var origin = await db.WishlistItems
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(w => w.DownloadProvider != null
+                && (w.DownloadedFilePath == song.SourcePath
+                    || db.Songs.IgnoreQueryFilters().Any(s => s.Id == w.DownloadedSongId
+                        && (s.SourcePath == song.SourcePath || (assetId != null && s.AudioAssetId == assetId)))))
+            .OrderBy(w => w.Id)
+            .Select(w => new { w.DownloadProvider, w.DownloadedSourceId })
+            .FirstOrDefaultAsync(ct);
+        return (origin?.DownloadProvider, origin?.DownloadedSourceId);
     }
 
     private static SongReport Snapshot(
@@ -165,23 +285,23 @@ public class SongReportService(
             OwnerUserId = ownerId,
             SongId = song.Id,
             Reason = reason,
-            Note = Clip(string.IsNullOrWhiteSpace(note) ? null : note.Trim(), 1000),
-            Title = Clip(song.Title, 512),
-            Artist = Clip(song.Artist, 512),
-            Album = Clip(song.Album, 512),
+            Note = note.TrimToNull().Truncate(1000),
+            Title = song.Title.Truncate(512),
+            Artist = song.Artist.Truncate(512),
+            Album = song.Album.Truncate(512),
             DurationMs = song.DurationMs ?? (song.DurationSeconds is { } seconds ? seconds * 1000 : null),
-            FileName = Clip(song.FileName, 512),
-            MatchedBy = Clip(song.MatchedBy, 64),
+            FileName = song.FileName.Truncate(512),
+            MatchedBy = song.MatchedBy.Truncate(64),
             MatchConfidence = song.MatchConfidence,
             WishlistItemId = item?.Id,
             Origin = item?.Origin,
-            RequestedTitle = Clip(item?.Title, 512),
-            RequestedArtist = Clip(item?.Artist, 512),
-            RequestedAlbum = Clip(item?.Album, 512),
+            RequestedTitle = item?.Title.Truncate(512),
+            RequestedArtist = item?.Artist.Truncate(512),
+            RequestedAlbum = item?.Album.Truncate(512),
             RequestedDurationMs = item is { DurationMs: > 0 } ? item.DurationMs : null,
             SpotifyTrackId = item?.SpotifyTrackId,
             DeezerTrackId = item?.DeezerTrackId,
-            Isrc = item?.Isrc ?? Clip(song.Isrc, 32),
+            Isrc = item?.Isrc ?? song.Isrc.Truncate(32),
             DownloadProvider = item?.DownloadProvider,
             DownloadedSourceId = item?.DownloadedSourceId,
             SourceUrl = item?.SourceUrl,
@@ -209,7 +329,4 @@ public class SongReportService(
             return false;
         }
     }
-
-    private static string? Clip(string? value, int maxLength)
-        => value is null || value.Length <= maxLength ? value : value[..maxLength];
 }

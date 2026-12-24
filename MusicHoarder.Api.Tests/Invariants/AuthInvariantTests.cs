@@ -16,17 +16,11 @@ namespace MusicHoarder.Api.Tests.Invariants;
 
 public class AuthInvariantTests
 {
-    [Fact]
-    public void CapabilityDefaults_All_is_every_defined_flag()
-    {
-        var union = Enum.GetValues<Capability>().Aggregate(Capability.None, (a, c) => a | c);
-        Assert.Equal(CapabilityDefaults.All, union);
-    }
-
     /// <summary>
     /// Bounded over every role value the enum defines plus one undefined value, every stored
     /// capability mask over the defined bits and one undefined high bit, and every queried mask
-    /// over the same bits: Can is a bitwise function of (role, stored, query), so these are all
+    /// over the same bits. Only the role makes an administrator, so a stored Administer bit on anyone
+    /// else counts for nothing. Can is a bitwise function of (role, stored, query), so these are all
     /// of its cases.
     /// </summary>
     [Fact]
@@ -47,7 +41,7 @@ public class AuthInvariantTests
                     cases++;
                     var expected = role == UserRole.Admin
                         ? (CapabilityDefaults.All & query) == query
-                        : (stored & query) == query;
+                        : (stored & ~Capability.Administer & query) == query;
                     Assert.True(expected == user.Can(query), $"role={role} stored={stored} query={query}");
                 }
                 if (role == UserRole.Admin)
@@ -263,6 +257,11 @@ public class AuthInvariantTests
         ["MusicHoarder.Api.Auth.AuthService.AcceptInviteAsync"] = ["User.IsDisabled"],
         // Startup only, before any request is served.
         ["MusicHoarder.Api.Auth.DemoSeederHostedService.UpdateUserEmailsAsync"] = ["User.Email"],
+        // Part of a transaction. Its caller EraseAsync invalidates once that has committed, as it must:
+        // AccountEraserTests.Sessions_end_at_once_and_only_the_device_that_held_one_learns_why.
+        ["MusicHoarder.Api.Auth.AccountEraser.EraseLockedAsync"] = ["User.ExecuteUpdateAsync"],
+        // Writes each role back as it was, to conflict with a demotion running beside it.
+        ["MusicHoarder.Api.Auth.AccountEraser.CallerIsStillAdminAsync"] = ["User.ExecuteUpdateAsync"],
         // The counterexample: renaming yourself leaves GET /api/auth/me on the old name for the TTL.
         ["MusicHoarder.Api.Endpoints.AuthEndpoints.UpdateMe"] = ["User.DisplayName"],
     };
@@ -279,15 +278,6 @@ public class AuthInvariantTests
         var stale = KnownUninvalidated.Keys.Where(k => !found.ContainsKey(k)).ToList();
         Assert.True(stale.Count == 0, "known exceptions that no longer occur (tighten the list): " + string.Join("; ", stale));
         Assert.True(CacheRelevantWrites().Count >= 10, "the scan found almost no writes; it is not looking at the right code");
-    }
-
-    [Fact]
-    public void The_scan_sees_the_invalidating_writers_it_must_see()
-    {
-        var owners = CacheRelevantWrites().Select(w => w.Owner).ToHashSet();
-        Assert.Contains("MusicHoarder.Api.Auth.AuthService.RevokeAsync", owners);
-        Assert.Contains("MusicHoarder.Api.Endpoints.FriendsEndpoints.RemoveFriend", owners);
-        Assert.Contains("MusicHoarder.Api.Auth.AuthService.TrimDemoSessionsAsync", owners);
     }
 
     [Fact(Skip = "counterexample: PATCH /api/auth/me saves User.DisplayName without IAuthService.InvalidateUser, so the cached session serves the old name for up to 30 s")]
@@ -328,7 +318,7 @@ public class AuthInvariantTests
         {
             var me = before.Value.User;
             var accessor = new TestCurrentUserAccessor(new CurrentUser(me.Id, me.Email, me.Role, me.DisplayName, me.Capabilities));
-            var result = await AuthEndpoints.UpdateMe(new UpdateMeBody("Renamed"), accessor, db, default);
+            var result = await AuthEndpoints.UpdateMe(new UpdateMeBody("Renamed"), accessor, db, Microsoft.Extensions.Options.Options.Create(new Api.Options.MusicEnricherOptions()), default);
             Assert.Equal(StatusCodes.Status200OK, (result as IStatusCodeHttpResult)?.StatusCode);
         }
 

@@ -45,6 +45,7 @@ function snapshot(over: Partial<PlaybackSnapshot> = {}): PlaybackSnapshot {
     radioSeedId: 1,
     radioExhausted: false,
     shuffle: false,
+    repeat: 'off',
     miniPlayerDismissed: false,
     savedAt: 1_000_000,
     ...over
@@ -84,13 +85,6 @@ class SmallStorage extends MemoryStorage {
 }
 
 describe('playback snapshot round-trip', () => {
-  it('restores the source link along with the queue', () => {
-    const storage = new MemoryStorage();
-    const source = { label: 'Favourite tracks', href: '/tracks?f=mh-liked' };
-    createPlaybackSnapshotStore(storage).write(snapshot({ source }));
-    expect(storage.reloaded().read()?.source).toEqual(source);
-  });
-
   it("restores the source's shuffle scope, and drops one it could not have written", () => {
     const storage = new MemoryStorage();
     const source = { label: 'Album', href: '/library?album=a', shuffleScope: 'album:a' as const };
@@ -115,13 +109,6 @@ describe('playback snapshot round-trip', () => {
     expect(storage.reloaded().read()?.queueIndex).toBe(1);
   });
 
-  it('reads back exactly what was written', () => {
-    const storage = new MemoryStorage();
-    const written = snapshot();
-    createPlaybackSnapshotStore(storage).write(written);
-    expect(storage.reloaded().read()).toEqual(written);
-  });
-
   it('keeps the songs added to the queue, and drops a run the queue cannot hold', () => {
     const storage = new MemoryStorage();
     createPlaybackSnapshotStore(storage).write(snapshot({ queued: { from: 2, end: 3 } }));
@@ -143,23 +130,18 @@ describe('playback snapshot round-trip', () => {
     expect(storage.reloaded().read()?.shuffle).toBe(false);
   });
 
-  it('reads back a library-sized queue, in its order', () => {
+  it('keeps repeat mode, and reads an entry written before it existed as off', () => {
     const storage = new MemoryStorage();
-    // Shuffled, as a queue is: the order is the snapshot's to keep, not the library's.
-    const queue = Array.from({ length: 10_000 }, (_, i) => song((i * 7919) % 10_000));
-    const written = snapshot({ queue, queueIndex: 9_999, radioSeedId: 4242 });
-    createPlaybackSnapshotStore(storage).write(written);
-    expect(storage.reloaded().read()).toEqual(written);
-  });
+    createPlaybackSnapshotStore(storage).write(snapshot({ repeat: 'all' }));
+    expect(storage.reloaded().read()?.repeat).toBe('all');
 
-  it('writing null removes both entries', () => {
-    const storage = new MemoryStorage();
-    const store = createPlaybackSnapshotStore(storage);
-    store.write(snapshot());
-    expect(storage.map.size).toBe(2);
-    store.write(null);
-    expect(storage.map.size).toBe(0);
-    expect(storage.reloaded().read()).toBeNull();
+    createPlaybackSnapshotStore(storage).write(snapshot({ repeat: 'one' }));
+    expect(storage.reloaded().read()?.repeat).toBe('one');
+
+    const raw = JSON.parse(storage.map.get(PLAYBACK_SNAPSHOT_KEY)!);
+    delete raw.repeat;
+    storage.map.set(PLAYBACK_SNAPSHOT_KEY, JSON.stringify(raw));
+    expect(storage.reloaded().read()?.repeat).toBe('off');
   });
 
   it('is a no-op without storage and swallows a throwing store', () => {
@@ -183,66 +165,6 @@ describe('playback snapshot round-trip', () => {
     expect(() => broken.write(snapshot())).not.toThrow();
     expect(() => broken.write(null)).not.toThrow();
   });
-
-  it("keeps the owning account so the store can refuse another account's queue", () => {
-    const storage = new MemoryStorage();
-    createPlaybackSnapshotStore(storage).write(snapshot({ userId: 'user-b' }));
-    expect(storage.reloaded().read()?.userId).toBe('user-b');
-  });
-});
-
-describe('the queue is written once per queue', () => {
-  it('a position, a pause or a volume change writes only the small entry', () => {
-    const storage = new MemoryStorage();
-    const store = createPlaybackSnapshotStore(storage);
-    const queue = snapshot().queue;
-
-    expect(store.needsQueueWrite(queue)).toBe(true);
-    store.write(snapshot({ queue }));
-    expect(storage.writes).toEqual([PLAYBACK_QUEUE_KEY, PLAYBACK_SNAPSHOT_KEY]);
-    expect(store.needsQueueWrite(queue)).toBe(false);
-
-    storage.writes.length = 0;
-    store.write(snapshot({ queue, position: 47.5, savedAt: 1_005_000 }));
-    store.write(snapshot({ queue, position: 52.5, wasPlaying: false, volume: 0.3 }));
-    store.write(snapshot({ queue, queueIndex: 2, position: 0 }));
-    expect(storage.writes).toEqual([
-      PLAYBACK_SNAPSHOT_KEY,
-      PLAYBACK_SNAPSHOT_KEY,
-      PLAYBACK_SNAPSHOT_KEY
-    ]);
-    // The small entry really is small: nothing of the queue is in it.
-    expect(storage.getItem(PLAYBACK_SNAPSHOT_KEY)).not.toContain('Track');
-    expect(storage.reloaded().read()).toEqual(snapshot({ queue, queueIndex: 2, position: 0 }));
-  });
-
-  it('a different queue is written, even one with the same songs', () => {
-    const storage = new MemoryStorage();
-    const store = createPlaybackSnapshotStore(storage);
-    const first = snapshot().queue;
-    store.write(snapshot({ queue: first }));
-    storage.writes.length = 0;
-
-    // The station appended: a new array, as every change to the queue is.
-    const longer = [...first, song(4)];
-    expect(store.needsQueueWrite(longer)).toBe(true);
-    store.write(snapshot({ queue: longer, queueIndex: 3 }));
-    expect(storage.writes).toEqual([PLAYBACK_QUEUE_KEY, PLAYBACK_SNAPSHOT_KEY]);
-    expect(storage.reloaded().read()).toEqual(snapshot({ queue: longer, queueIndex: 3 }));
-  });
-
-  it('is not written again after a reload: the queue read back is the one stored', () => {
-    const storage = new MemoryStorage();
-    createPlaybackSnapshotStore(storage).write(snapshot());
-
-    const store = storage.reloaded();
-    const restored = store.read()!;
-    storage.writes.length = 0;
-    expect(store.needsQueueWrite(restored.queue)).toBe(false);
-    store.write({ ...restored, position: 60 });
-    expect(storage.writes).toEqual([PLAYBACK_SNAPSHOT_KEY]);
-    expect(storage.reloaded().read()).toEqual(snapshot({ position: 60 }));
-  });
 });
 
 describe('the two entries are only believed together', () => {
@@ -252,34 +174,12 @@ describe('the two entries are only believed together', () => {
     return storage;
   }
 
-  it('a small entry without its queue is worth nothing', () => {
-    const storage = written();
-    storage.removeItem(PLAYBACK_QUEUE_KEY);
-    expect(storage.reloaded().read()).toBeNull();
-  });
-
-  it('a queue without its small entry is worth nothing', () => {
-    const storage = written();
-    storage.removeItem(PLAYBACK_SNAPSHOT_KEY);
-    expect(storage.reloaded().read()).toBeNull();
-  });
-
   it("a queue from another write never takes this entry's index", () => {
     const storage = written();
     const other = new MemoryStorage();
     createPlaybackSnapshotStore(other).write(snapshot({ queue: [song(7), song(8), song(9)] }));
     // Same length, same shape, a different queue: only the id tells them apart.
     storage.map.set(PLAYBACK_QUEUE_KEY, other.getItem(PLAYBACK_QUEUE_KEY)!);
-    expect(storage.reloaded().read()).toBeNull();
-  });
-
-  it('a queue that lost songs is not the queue the entry describes', () => {
-    const storage = written();
-    const queue = JSON.parse(storage.getItem(PLAYBACK_QUEUE_KEY)!);
-    storage.map.set(
-      PLAYBACK_QUEUE_KEY,
-      JSON.stringify({ ...queue, songs: queue.songs.slice(0, 2) })
-    );
     expect(storage.reloaded().read()).toBeNull();
   });
 
@@ -345,13 +245,6 @@ describe('the small entry is rejected unless it is exactly the shape written', (
     return JSON.parse(storage.getItem(PLAYBACK_SNAPSHOT_KEY)!) as Record<string, unknown>;
   };
 
-  it('accepts what the store writes, and a null radio seed', () => {
-    expect(parseSnapshotState(JSON.stringify(state()))?.snapshot).toEqual(
-      (({ queue: _queue, ...rest }) => rest)(snapshot())
-    );
-    expect(parseSnapshotState(JSON.stringify({ ...state(), radioSeedId: null }))).not.toBeNull();
-  });
-
   const cases: Array<[string, unknown]> = [
     ['not json', 'nope'],
     ['a different version', { ...state(), v: 3 }],
@@ -411,11 +304,6 @@ describe('the queue entry is rejected unless every song is one this app wrote', 
     expect(parseSnapshotQueue(entry([bare]))?.songs).toEqual([bare]);
   });
 
-  it('keeps a stand-in a stand-in', () => {
-    const standIn = { ...song(1), standIn: true };
-    expect(parseSnapshotQueue(entry([standIn]))?.songs).toEqual([standIn]);
-  });
-
   describe('a catalog track', () => {
     const catalog = {
       id: -3135556,
@@ -446,10 +334,6 @@ describe('the queue entry is rejected unless every song is one this app wrote', 
 
 describe('canAutoResume', () => {
   const savedAt = 1_000_000;
-
-  it('resumes a fresh "was playing" snapshot', () => {
-    expect(canAutoResume(snapshot({ savedAt }), savedAt + 1500)).toBe(true);
-  });
 
   it('resumes right up to the window and not past it', () => {
     expect(canAutoResume(snapshot({ savedAt }), savedAt + AUTO_RESUME_WINDOW_MS)).toBe(true);

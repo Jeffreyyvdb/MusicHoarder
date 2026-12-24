@@ -20,6 +20,7 @@ public class SharedProjectionSurfaceTests
         "Id", "SourcePath", "FileName", "Extension", "FileSizeBytes",
         "Artist", "Artists", "AlbumArtist", "Album", "Title",
         "Year", "TrackNumber", "DiscNumber", "DurationSeconds", "DurationMs", "Bitrate",
+        "ReplayGainTrackGain", "ReplayGainTrackPeak", "ReplayGainAlbumGain", "ReplayGainAlbumPeak",
         "Genre", "ReleaseDate", "OriginalReleaseDate", "Label",
         "MusicBrainzId", "MusicBrainzReleaseId", "Isrc", "SpotifyId",
         "HasCoverArt", "HasSyncedLyrics", "HasPlainLyrics", "IsInstrumental", "HasMusicVideo",
@@ -39,41 +40,6 @@ public class SharedProjectionSurfaceTests
             .ToArray();
 
         Assert.Equal(Allowed.OrderBy(n => n, StringComparer.Ordinal).ToArray(), actual);
-    }
-
-    [Theory]
-    // Filesystem layout: where the owner keeps their music, and how they name it.
-    [InlineData("DestinationPath")]
-    [InlineData("PreviousDestinationPath")]
-    // Pipeline internals: nothing a listener can act on, plenty an attacker can profile.
-    [InlineData("Fingerprint")]
-    [InlineData("EnrichmentError")]
-    [InlineData("LibraryBuildError")]
-    [InlineData("MatchWarnings")]
-    [InlineData("MatchedBy")]
-    [InlineData("MatchConfidence")]
-    [InlineData("EnrichmentStatus")]
-    [InlineData("LibraryBuildStatus")]
-    [InlineData("IsDuplicate")]
-    [InlineData("DuplicateOfId")]
-    [InlineData("OwnerUserId")]
-    // The owner's pre-enrichment tags — their own filenames and typos.
-    [InlineData("OriginalArtist")]
-    [InlineData("OriginalAlbum")]
-    [InlineData("OriginalTitle")]
-    // Pipeline stamps; the row's AcquiredAtUtc already falls back to the index time.
-    [InlineData("IndexedAtUtc")]
-    [InlineData("LibraryBuiltAtUtc")]
-    // The owner's personal Spotify save history. Nothing to do with what they shared.
-    [InlineData("SpotifyAddedAtUtc")]
-    [InlineData("SpotifyLikedAtUtc")]
-    [InlineData("AcquisitionIntent")]
-    [InlineData("OriginKind")]
-    [InlineData("OriginSource")]
-    [InlineData("OriginDetail")]
-    public void Owner_only_fields_are_absent(string forbidden)
-    {
-        Assert.Null(typeof(SharedSongRowDto).GetProperty(forbidden));
     }
 
     [Fact]

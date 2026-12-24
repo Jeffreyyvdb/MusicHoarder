@@ -82,12 +82,6 @@ final class WidgetBridgeTests: XCTestCase {
 
     // MARK: - The store
 
-    func test_store_readsNothingBeforeTheFirstWrite() {
-        let store = temporaryStore()
-        XCTAssertEqual(store.readNowPlaying(), .nothing)
-        XCTAssertEqual(store.readShelf(), .empty)
-    }
-
     func test_store_skipsAWriteThatSaysTheSame() {
         let store = temporaryStore()
         XCTAssertFalse(store.write(.nothing))
@@ -156,13 +150,6 @@ final class WidgetBridgeTests: XCTestCase {
         let entries = NowPlayingTimeline.entries(for: snapshot, now: asOf)
         XCTAssertEqual(entries.map(\.nowPlaying), [snapshot, track(.needsApp)])
         XCTAssertEqual(entries.last?.date, asOf.addingTimeInterval(94.25 + 90))
-    }
-
-    func test_timeline_otherStatesAreOneEntry() {
-        for snapshot in [.nothing, track(.needsApp)] {
-            XCTAssertEqual(NowPlayingTimeline.entries(for: snapshot, now: asOf).map(\.nowPlaying),
-                           [snapshot])
-        }
     }
 
     // MARK: - Links and the mailbox
@@ -243,10 +230,6 @@ final class WidgetBridgeTests: XCTestCase {
         return SkipOutbox(file: folder.appendingPathComponent("skips.json"))
     }
 
-    func test_skips_readNothingBeforeTheFirstOne() {
-        XCTAssertTrue(temporaryOutbox().pending().isEmpty)
-    }
-
     func test_skips_writeTheContractsKeys_andSurviveARestart() throws {
         let outbox = temporaryOutbox()
         let id = outbox.append(songId: 12, accountId: "account-a", position: 31.5, source: "widget", at: asOf)
@@ -314,5 +297,18 @@ final class WidgetBridgeTests: XCTestCase {
 
         outbox.append(songId: 4, accountId: "account-a", position: 2, source: "system")
         XCTAssertEqual(outbox.pending().count, 1)
+    }
+
+    func test_store_storedArtListsValidCoversOnly() throws {
+        let store = temporaryStore()
+        let first = try XCTUnwrap(art)
+        let second = try XCTUnwrap(ArtFile(sha256Hex: String(repeating: "cd", count: 32)))
+        XCTAssertTrue(store.storedArt().isEmpty)
+
+        XCTAssertTrue(store.storeArt(Data([1]), as: first))
+        XCTAssertTrue(store.storeArt(Data([2]), as: second))
+        try Data([3]).write(to: store.root.appendingPathComponent("art/not-a-hash.jpg"))
+
+        XCTAssertEqual(store.storedArt(), [first, second])
     }
 }

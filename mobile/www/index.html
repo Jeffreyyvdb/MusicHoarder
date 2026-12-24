@@ -9,7 +9,8 @@
     <!-- The one page bundled with the app. It asks for the server's address when the app has none
          (the store builds name none), and says so when the server cannot be reached. Everything
          else is loaded from the server. The address goes to the ShellServer plugin
-         (mobile/plugin), which checks it is a MusicHoarder server before the app loads it. The
+         (mobile/plugin), which checks it is a MusicHoarder server before the app loads it. When
+         there is music on the phone, "cannot be reached" lists and plays it (offline.js). The
          colours are the hex copies of the app.css tokens. -->
     <style>
       :root {
@@ -20,7 +21,12 @@
         --tint: #006b1f;
         --on-tint: #ffffff;
         --error: #b71824;
+        --error-bg: #ffdad6;
+        --error-fg: #93000a;
         --field: rgb(118 118 128 / 0.12);
+        --notice-bg: rgb(255 251 235 / 0.9);
+        --notice-border: rgb(253 230 138 / 0.85);
+        --notice-icon: #b45309;
       }
       @media (prefers-color-scheme: dark) {
         :root {
@@ -30,13 +36,20 @@
           --tint: #2fbd55;
           --on-tint: #000000;
           --error: #ff6961;
+          --error-bg: rgb(255 105 97 / 0.18);
+          --error-fg: #ffd9d6;
           --field: rgb(118 118 128 / 0.24);
+          --notice-bg: rgb(245 158 11 / 0.14);
+          --notice-border: rgb(245 158 11 / 0.34);
+          --notice-icon: #fbbf24;
         }
       }
       body {
         margin: 0;
         min-height: 100dvh;
         display: grid;
+        /* Not the content's width: one long song title would push the list off the screen. */
+        grid-template-columns: minmax(0, 1fr);
         /* The top third, not the centre: the keyboard opens with the address field focused, and
            would cover a vertically centred Continue button. */
         place-items: start center;
@@ -48,8 +61,9 @@
       main {
         box-sizing: border-box;
         width: 100%;
-        padding: calc(env(safe-area-inset-top) + 12vh) 24px calc(32px + env(safe-area-inset-bottom));
-        max-width: 400px;
+        padding: calc(env(safe-area-inset-top) + 12vh) calc(24px + env(safe-area-inset-right))
+          calc(32px + env(safe-area-inset-bottom)) calc(24px + env(safe-area-inset-left));
+        max-width: calc(400px + env(safe-area-inset-left) + env(safe-area-inset-right));
       }
       h1 {
         font-size: 1.25rem;
@@ -108,14 +122,235 @@
         background: transparent;
         color: var(--tint);
       }
+      input.confirming {
+        box-shadow: inset 0 0 0 2px var(--tint);
+      }
+      input.confirming:focus-visible {
+        outline: none;
+      }
+      #local-http-notice {
+        display: flex;
+        align-items: flex-start;
+        gap: 12px;
+        margin: 4px 0 20px;
+        padding: 12px 14px;
+        border-radius: 16px;
+        background: var(--notice-bg);
+        border: 1px solid var(--notice-border);
+        text-align: left;
+      }
+      #local-http-notice .notice-icon {
+        flex: none;
+        margin-top: 2px;
+        color: var(--notice-icon);
+      }
+      #local-http-notice .notice-icon svg {
+        display: block;
+        width: 18px;
+        height: 18px;
+      }
+      #local-http-notice .notice-title {
+        margin: 0;
+        color: var(--fg);
+        font-size: 0.8125rem;
+        font-weight: 600;
+        line-height: 1.35;
+      }
+      #local-http-notice .notice-body {
+        margin: 2px 0 0;
+        color: var(--muted);
+        font-size: 0.78125rem;
+        line-height: 1.35;
+      }
       #error {
         color: var(--error);
         font-size: 0.9375rem;
         margin: 0 0 12px;
         min-height: 1.5em;
       }
+      #local-http-notice:not([hidden]) ~ #error:empty {
+        min-height: 0;
+        margin: 0;
+      }
       [hidden] {
         display: none !important;
+      }
+
+      /* The downloads: a list from the top, not a message in the middle. */
+      #downloads {
+        box-sizing: border-box;
+        width: 100%;
+        max-width: calc(640px + env(safe-area-inset-left) + env(safe-area-inset-right));
+        padding: calc(env(safe-area-inset-top) + 16px) calc(16px + env(safe-area-inset-right))
+          calc(24px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));
+        text-align: left;
+      }
+      .has-player #downloads {
+        padding-bottom: calc(180px + env(safe-area-inset-bottom));
+      }
+      .has-player.has-player-error #downloads {
+        padding-bottom: calc(240px + env(safe-area-inset-bottom));
+      }
+      #downloads h1,
+      #downloads h2 {
+        font-size: 1.75rem;
+        line-height: 1.2;
+        margin: 0 0 4px;
+        overflow-wrap: anywhere;
+      }
+      #downloads p {
+        margin: 0 0 12px;
+      }
+      #downloads ul {
+        list-style: none;
+        margin: 12px 0 0;
+        padding: 0;
+      }
+      .actions {
+        display: flex;
+        gap: 12px;
+      }
+      #downloads .actions button {
+        margin: 0;
+        padding: 10px 16px;
+        min-height: 44px;
+      }
+      .actions button.grey {
+        background: var(--field);
+        color: var(--tint);
+      }
+      #back {
+        width: auto;
+        margin: 0 0 4px;
+        padding: 10px 12px 10px 0;
+        min-height: 44px;
+      }
+      button.row {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 8px 0;
+        border-radius: 0;
+        background: transparent;
+        color: var(--fg);
+        font-weight: 400;
+        text-align: left;
+      }
+      button.row img,
+      #now-cover {
+        flex: none;
+        width: 48px;
+        height: 48px;
+        border-radius: 6px;
+        background: var(--field);
+        object-fit: cover;
+      }
+      .words {
+        flex: 1;
+        min-width: 0;
+      }
+      .name,
+      .detail {
+        display: block;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .detail {
+        color: var(--muted);
+        font-size: 0.875rem;
+      }
+      [aria-current='true'] .name {
+        color: var(--tint);
+        font-weight: 600;
+      }
+      #player {
+        position: fixed;
+        inset: auto 0 0;
+        box-sizing: border-box;
+        padding: 10px calc(16px + env(safe-area-inset-right))
+          calc(8px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));
+        background: var(--bg);
+        border-top: 1px solid var(--field);
+        text-align: left;
+      }
+      #player-error {
+        box-sizing: border-box;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        max-width: 640px;
+        margin: 0 auto 8px;
+        padding: 8px 12px;
+        border-radius: 8px;
+        background: var(--error-bg);
+        color: var(--error-fg);
+        font-size: 0.8125rem;
+        line-height: 1.35;
+      }
+      #player-error-text {
+        min-width: 0;
+      }
+      .player-error-actions {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        flex: none;
+      }
+      #player-error button {
+        width: auto;
+        min-height: 32px;
+        padding: 4px 8px;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--error-fg);
+        font-size: 0.8125rem;
+        font-weight: 600;
+      }
+      #player .bar {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        max-width: 640px;
+        margin: 0 auto;
+      }
+      #player .bar button {
+        flex: none;
+        display: grid;
+        place-items: center;
+        width: 44px;
+        min-height: 44px;
+        padding: 0;
+        background: transparent;
+        color: var(--fg);
+      }
+      #player .bar button:disabled {
+        opacity: 0.3;
+      }
+      #player svg {
+        width: 26px;
+        height: 26px;
+        fill: currentColor;
+      }
+      #scrubber {
+        display: block;
+        min-height: 28px;
+        max-width: 640px;
+        margin: 0 auto;
+        padding: 0;
+        background: transparent;
+        accent-color: var(--tint);
+      }
+      #player .times {
+        display: flex;
+        justify-content: space-between;
+        max-width: 640px;
+        margin: 2px auto 8px;
+        color: var(--muted);
+        font-size: 0.75rem;
+        line-height: 1.2;
+        font-variant-numeric: tabular-nums;
       }
     </style>
   </head>
@@ -144,14 +379,97 @@
           autocapitalize="off"
           autocorrect="off"
           spellcheck="false"
-          placeholder="music.example.com"
+          placeholder="music.example.com or http://192.168.1.50:3000"
           required
         />
+        <section id="local-http-notice" aria-label="Local network connection notice" hidden>
+          <span class="notice-icon" aria-hidden="true">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+              <path d="M7 11V7a5 5 0 0 1 9.9-1"></path>
+            </svg>
+          </span>
+          <div>
+            <p class="notice-title">Local network connection</p>
+            <p class="notice-body">
+              Traffic on your home network will not be encrypted. Only connect on networks you trust.
+            </p>
+          </div>
+        </section>
         <div id="error" role="alert" aria-live="polite"></div>
         <button id="submit" type="submit">Continue</button>
+        <button id="local-http-cancel" class="quiet" type="button" hidden>
+          Use another address
+        </button>
         <button id="cancel" class="quiet" type="button" hidden>Back</button>
       </form>
     </main>
+
+    <section id="downloads" hidden>
+      <div id="collections-page">
+        <h1>Downloads</h1>
+        <p id="downloads-reason" role="status">
+          Can't reach your server. These play without it.
+        </p>
+        <div class="actions">
+          <button id="downloads-retry" class="grey" type="button">Open library</button>
+          <button id="downloads-other" class="grey" type="button">Change server</button>
+        </div>
+        <ul id="collections"></ul>
+      </div>
+      <div id="collection" hidden>
+        <button id="back" class="quiet" type="button">‹ Downloads</button>
+        <h2 id="collection-title"></h2>
+        <p id="collection-meta"></p>
+        <div class="actions">
+          <button id="play-all" type="button">Play</button>
+          <button id="shuffle-all" class="grey" type="button">Shuffle</button>
+        </div>
+        <ul id="songs"></ul>
+      </div>
+    </section>
+
+    <section id="player" aria-label="Player" hidden>
+      <div id="player-error" role="status" aria-live="polite" hidden>
+        <span id="player-error-text"></span>
+        <span class="player-error-actions">
+          <button id="player-error-retry" type="button" hidden>Retry</button>
+          <button id="player-error-dismiss" type="button">Dismiss</button>
+        </span>
+      </div>
+      <input id="scrubber" type="range" min="0" max="1" value="0" aria-label="Position" />
+      <div class="times">
+        <span id="time-elapsed">0:00</span>
+        <span id="time-duration">0:00</span>
+      </div>
+      <div class="bar">
+        <img id="now-cover" alt="" src="data:," />
+        <span class="words">
+          <span id="now-title" class="name"></span>
+          <span id="now-artist" class="detail"></span>
+        </span>
+        <button id="previous" type="button" aria-label="Previous">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h2v14H6zM20 5v14L9 12z" /></svg>
+        </button>
+        <button id="toggle" type="button" aria-label="Play">
+          <svg id="icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z" /></svg>
+          <svg id="icon-pause" viewBox="0 0 24 24" aria-hidden="true" hidden>
+            <path d="M6 4h4v16H6zM14 4h4v16h-4z" />
+          </svg>
+        </button>
+        <button id="next" type="button" aria-label="Next">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 5h2v14h-2zM4 5v14l11-7z" /></svg>
+        </button>
+      </div>
+    </section>
+
     <script>
       (function () {
         var cap = window.Capacitor;
@@ -162,37 +480,314 @@
           return cap.nativePromise('ShellServer', method, options || {});
         }
 
+        var main = document.querySelector('main');
+        var downloads = document.getElementById('downloads');
+        var playerEl = document.getElementById('player');
         var offline = document.getElementById('offline');
         var form = document.getElementById('connect');
         var input = document.getElementById('address');
+        var localHttpNotice = document.getElementById('local-http-notice');
+        var localHttpCancel = document.getElementById('local-http-cancel');
         var error = document.getElementById('error');
         var submit = document.getElementById('submit');
         var cancel = document.getElementById('cancel');
         var server = null;
+        var returnToDownloads = false;
+        var canReturnFromConnect = false;
+        var pendingLocalHttp = null;
+        // Loaded only where there can be downloads. The rest of this page has to work without it:
+        // Android serves this one file when a server cannot be reached, and no script beside it.
+        var music = null;
+        function loadMusic() {
+          var headers = (cap && cap.PluginHeaders) || [];
+          var able = headers.some(function (header) {
+            return header.name === 'Downloads';
+          });
+          if (!able) return Promise.resolve(false);
+          return import('./offline.js')
+            .then(function (loaded) {
+              music = loaded;
+              return music.showDownloads();
+            })
+            .catch(function () {
+              return false;
+            });
+        }
         // Android 17 keeps the app off the phone's own network until the user allows it.
         var localNetworkBlocked = false;
 
+        function parseIpv4(host) {
+          var parts = host.split('.');
+          if (parts.length !== 4) return null;
+          var out = [];
+          for (var i = 0; i < 4; i += 1) {
+            var part = parts[i];
+            if (!/^(0|[1-9]\d{0,2})$/.test(part)) return null;
+            var value = Number(part);
+            if (value > 255) return null;
+            out.push(value);
+          }
+          return out;
+        }
+
+        function isPrivateIpv4(b0, b1) {
+          if (b0 === 10 || b0 === 127) return true;
+          if (b0 === 169 && b1 === 254) return true;
+          if (b0 === 172 && (b1 & 0xf0) === 16) return true;
+          if (b0 === 192 && b1 === 168) return true;
+          if (b0 === 100 && (b1 & 0xc0) === 64) return true;
+          return false;
+        }
+
+        function isPrivateIpv6(host) {
+          var work = host;
+          if (work.indexOf('.') !== -1) {
+            var lastColon = work.lastIndexOf(':');
+            if (lastColon < 0) return false;
+            var embedded = parseIpv4(work.slice(lastColon + 1));
+            if (!embedded) return false;
+            var hi = ((embedded[0] << 8) | embedded[1]).toString(16);
+            var lo = ((embedded[2] << 8) | embedded[3]).toString(16);
+            work = work.slice(0, lastColon + 1) + hi + ':' + lo;
+          }
+          var dc = work.indexOf('::');
+          if (dc !== -1 && work.indexOf('::', dc + 2) !== -1) return false;
+          var leftParts;
+          var rightParts;
+          if (dc !== -1) {
+            var left = work.slice(0, dc);
+            var right = work.slice(dc + 2);
+            leftParts = left ? left.split(':') : [];
+            rightParts = right ? right.split(':') : [];
+            if (leftParts.length + rightParts.length >= 8) return false;
+          } else {
+            leftParts = work.split(':');
+            rightParts = [];
+            if (leftParts.length !== 8) return false;
+          }
+          var groups = [];
+          var i;
+          for (i = 0; i < leftParts.length; i += 1) {
+            if (!/^[0-9a-f]{1,4}$/.test(leftParts[i])) return false;
+            groups.push(parseInt(leftParts[i], 16));
+          }
+          var zeros = 8 - leftParts.length - rightParts.length;
+          for (i = 0; i < zeros; i += 1) groups.push(0);
+          for (i = 0; i < rightParts.length; i += 1) {
+            if (!/^[0-9a-f]{1,4}$/.test(rightParts[i])) return false;
+            groups.push(parseInt(rightParts[i], 16));
+          }
+          if (
+            groups[0] === 0 &&
+            groups[1] === 0 &&
+            groups[2] === 0 &&
+            groups[3] === 0 &&
+            groups[4] === 0 &&
+            groups[5] === 0 &&
+            groups[6] === 0 &&
+            groups[7] === 1
+          ) {
+            return true;
+          }
+          var b0 = (groups[0] >> 8) & 0xff;
+          var b1 = groups[0] & 0xff;
+          if ((b0 & 0xfe) === 0xfc) return true;
+          if (b0 === 0xfe && (b1 & 0xc0) === 0x80) return true;
+          if (
+            groups[0] === 0 &&
+            groups[1] === 0 &&
+            groups[2] === 0 &&
+            groups[3] === 0 &&
+            groups[4] === 0 &&
+            groups[5] === 0xffff
+          ) {
+            return isPrivateIpv4((groups[6] >> 8) & 0xff, groups[6] & 0xff);
+          }
+          return false;
+        }
+
+        function isPrivateLanHost(host) {
+          var clean = (host || '').trim().toLowerCase();
+          if (clean.charAt(0) === '[' && clean.charAt(clean.length - 1) === ']') {
+            clean = clean.slice(1, -1);
+          }
+          var zone = clean.indexOf('%');
+          if (zone !== -1) clean = clean.slice(0, zone);
+          while (clean.endsWith('.')) clean = clean.slice(0, -1);
+          if (!clean || clean.charAt(0) === '.' || clean.indexOf('..') !== -1) return false;
+          if (clean === 'localhost' || clean.endsWith('.localhost')) return true;
+          if (clean.endsWith('.local')) return clean.length > '.local'.length;
+          var v4 = parseIpv4(clean);
+          if (v4) return isPrivateIpv4(v4[0], v4[1]);
+          if (clean.indexOf(':') !== -1) return isPrivateIpv6(clean);
+          return false;
+        }
+
+        function isPrivateLanHttp(raw) {
+          var text = (raw || '').trim();
+          if (!/^http:\/\//i.test(text)) return false;
+          try {
+            var parsed = new URL(text);
+            return parsed.protocol === 'http:' && isPrivateLanHost(parsed.hostname);
+          } catch (_e) {
+            return false;
+          }
+        }
+
+        function setLocalHttpConfirm(url) {
+          pendingLocalHttp = url;
+          var confirming = Boolean(url);
+          if (localHttpNotice) localHttpNotice.hidden = !confirming;
+          if (localHttpCancel) localHttpCancel.hidden = !confirming;
+          if (input && input.classList) input.classList.toggle('confirming', confirming);
+          cancel.hidden = confirming || !canReturnFromConnect;
+          submit.textContent = confirming ? 'Connect over local HTTP' : 'Continue';
+        }
+
         function showConnect(canGoBack) {
+          returnToDownloads = !downloads.hidden;
+          canReturnFromConnect = Boolean(canGoBack);
           offline.hidden = true;
+          downloads.hidden = true;
+          if (playerEl) playerEl.hidden = true;
+          main.hidden = false;
           form.hidden = false;
-          cancel.hidden = !canGoBack;
+          submit.disabled = false;
+          setLocalHttpConfirm(null);
           error.textContent = '';
           input.focus();
+        }
+
+        function closeConnect() {
+          if (returnToDownloads) {
+            returnToDownloads = false;
+            form.hidden = true;
+            offline.hidden = true;
+            main.hidden = true;
+            downloads.hidden = false;
+            if (playerEl && music && music.isInUse()) playerEl.hidden = false;
+            loadMusic().then(function (shown) {
+              if (!shown && !downloads.hidden) showOffline();
+            });
+            return;
+          }
+          showOffline();
+        }
+
+        function hasMethod(pluginName, methodName) {
+          var headers = (cap && cap.PluginHeaders) || [];
+          var header = headers.find(function (entry) {
+            return entry.name === pluginName;
+          });
+          return Boolean(
+            header &&
+              Array.isArray(header.methods) &&
+              header.methods.some(function (entry) {
+                return entry.name === methodName;
+              })
+          );
+        }
+
+        function verifyServer() {
+          if (!hasMethod('ShellServer', 'checkServer')) return null;
+          return plugin('checkServer').then(
+            function (answer) {
+              return (answer && answer.status) || 'unreachable';
+            },
+            function () {
+              return 'unreachable';
+            }
+          );
+        }
+
+        function statusMessage(status, inDownloads) {
+          var host = new URL(server).host;
+          if (status === 'local_network') return MESSAGES.local_network;
+          if (status === 'not_musichoarder') {
+            return inDownloads
+              ? 'The network answered with a non-MusicHoarder page instead of ' +
+                  host +
+                  '. These play without it.'
+              : 'The network answered with a non-MusicHoarder page instead of ' +
+                  host +
+                  ' (such as a Wi-Fi sign-in page or proxy error).';
+          }
+          return inDownloads
+            ? 'Still can’t reach ' + host + '. These play without it.'
+            : 'Still can’t reach ' + host + '. Check your connection.';
         }
 
         function showOffline() {
           form.hidden = true;
           offline.hidden = false;
-          document.getElementById('server-name').textContent = new URL(server).host;
+          var host = new URL(server).host;
+          var offlineReason = document.getElementById('offline-reason');
+          var retryButton = document.getElementById('retry');
+          retryButton.disabled = false;
           if (localNetworkBlocked) {
-            document.getElementById('offline-reason').textContent =
+            offlineReason.textContent =
               'Your server is on this network, and MusicHoarder needs your permission to reach devices on it.';
-            document.getElementById('retry').textContent = 'Allow';
+            retryButton.textContent = 'Allow';
+          } else {
+            offlineReason.textContent =
+              'Check your connection. MusicHoarder plays from ' + host + '.';
+            retryButton.textContent = 'Try again';
           }
+          document.getElementById('downloads-reason').textContent =
+            'Can’t reach ' + host + '. These play without it.';
+          loadMusic().then(function (shown) {
+            if (!shown || offline.hidden) return;
+            offline.hidden = true;
+            main.hidden = true;
+            downloads.hidden = false;
+          });
+        }
+
+        // From the downloads the server is asked first: leaving this page for one that does not
+        // load (or is a captive portal) would stop the music and strand the app.
+        function openLibrary() {
+          var button = document.getElementById('downloads-retry');
+          if (!server || button.disabled) return;
+          button.disabled = true;
+          button.textContent = 'Connecting…';
+          var checked = verifyServer();
+          if (checked) {
+            checked.then(function (status) {
+              if (status === 'ok') {
+                location.replace(server + '/overview');
+                return;
+              }
+              if (status === 'local_network') localNetworkBlocked = true;
+              button.disabled = false;
+              button.textContent = 'Open library';
+              document.getElementById('downloads-reason').textContent = statusMessage(status, true);
+            });
+            return;
+          }
+          fetch(server + '/manifest.webmanifest', {
+            mode: 'no-cors',
+            cache: 'no-store',
+            signal: AbortSignal.timeout(8000)
+          }).then(
+            function () {
+              location.replace(server + '/overview');
+            },
+            function () {
+              button.disabled = false;
+              button.textContent = 'Open library';
+              document.getElementById('downloads-reason').textContent = statusMessage(
+                'unreachable',
+                true
+              );
+            }
+          );
         }
 
         var MESSAGES = {
-          invalid: 'Enter an address like music.example.com. It has to use https.',
+          invalid:
+            'Enter an address like music.example.com, or http://192.168.1.50:3000 on your local network.',
+          public_http:
+            'Public server addresses must use https. Plain http is only allowed on your local network.',
           unreachable: 'Could not reach that address. Check it, and your connection.',
           not_musichoarder: 'That address does not answer as a MusicHoarder server.',
           local_network:
@@ -200,9 +795,29 @@
           no_app: 'Open this page in the MusicHoarder app.'
         };
 
+        input.addEventListener('input', function () {
+          if (pendingLocalHttp && input.value.trim() !== pendingLocalHttp) {
+            setLocalHttpConfirm(null);
+          }
+          error.textContent = '';
+        });
+
+        if (localHttpCancel) {
+          localHttpCancel.addEventListener('click', function () {
+            setLocalHttpConfirm(null);
+            error.textContent = '';
+            input.focus();
+          });
+        }
+
         form.addEventListener('submit', function (event) {
           event.preventDefault();
           error.textContent = '';
+          var raw = input.value.trim();
+          if (isPrivateLanHttp(raw) && pendingLocalHttp !== raw) {
+            setLocalHttpConfirm(raw);
+            return;
+          }
           submit.disabled = true;
           submit.textContent = 'Connecting…';
           // On success the app loads the server, which replaces this page.
@@ -210,25 +825,51 @@
             var code = failure && failure.code;
             error.textContent = MESSAGES[code] || MESSAGES.unreachable;
             submit.disabled = false;
-            submit.textContent = 'Continue';
+            submit.textContent = pendingLocalHttp ? 'Connect over local HTTP' : 'Continue';
           });
         });
 
-        cancel.addEventListener('click', showOffline);
+        cancel.addEventListener('click', closeConnect);
         document.getElementById('other').addEventListener('click', function () {
           showConnect(true);
         });
+        document.getElementById('downloads-other').addEventListener('click', function () {
+          showConnect(true);
+        });
+        document.getElementById('downloads-retry').addEventListener('click', openLibrary);
+
+        function finishRetry() {
+          var button = document.getElementById('retry');
+          var checked = verifyServer();
+          if (!checked) {
+            location.replace(server + '/overview');
+            return;
+          }
+          if (button.disabled) return;
+          button.disabled = true;
+          button.textContent = 'Connecting…';
+          checked.then(function (status) {
+            if (status === 'ok') {
+              location.replace(server + '/overview');
+              return;
+            }
+            if (status === 'local_network') localNetworkBlocked = true;
+            button.disabled = false;
+            button.textContent = localNetworkBlocked ? 'Allow' : 'Try again';
+            document.getElementById('offline-reason').textContent = statusMessage(status, false);
+          });
+        }
 
         function retry() {
           if (!server) return;
           if (!localNetworkBlocked) {
-            location.replace(server + '/overview');
+            finishRetry();
             return;
           }
           plugin('allowLocalNetwork').then(function (answer) {
             if (answer && answer.granted) {
               localNetworkBlocked = false;
-              location.replace(server + '/overview');
+              finishRetry();
             } else {
               document.getElementById('offline-reason').textContent = MESSAGES.local_network;
             }
@@ -237,13 +878,17 @@
         document.getElementById('retry').addEventListener('click', retry);
         window.addEventListener('online', function () {
           if (!offline.hidden) retry();
+          // Back by itself only when that interrupts nothing.
+          else if (!downloads.hidden && music && !music.isInUse()) openLibrary();
         });
 
         plugin('getServer').then(
           function (state) {
             server = state && state.url;
             localNetworkBlocked = Boolean(state && state.localNetworkBlocked);
-            if (server) showOffline();
+            if (server && hasMethod('Downloads', 'offlineLibrary') && location.hash !== '#fallback') {
+              location.replace('/library.html');
+            } else if (server) showOffline();
             else showConnect(false);
           },
           function () {

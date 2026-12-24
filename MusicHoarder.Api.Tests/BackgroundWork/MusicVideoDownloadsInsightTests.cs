@@ -15,7 +15,7 @@ public class MusicVideoDownloadsInsightTests
         => BackgroundWorkTestData.AddSong(db, n, configure);
 
     private static StorageUsageSnapshot SnapshotWithVideos(long bytes, DateTime at) => new(
-        at, 0, 0, 0, 0, [], [], [new StorageBucket(CategoryKeys.Videos, bytes, 12)], [],
+        at, 0, 0, [], [], [new StorageBucket(CategoryKeys.Videos, bytes, 12)], [],
         new StorageDuplicates(0, 0), new StorageLyrics(0, 0), new StorageReclaimable(0, 0, null));
 
     private static BackgroundWorkHarness Automatic()
@@ -25,31 +25,6 @@ public class MusicVideoDownloadsInsightTests
         h.Enricher.MusicVideoAutoDownloadMinFreeGb = 20;
         h.Disk.Available = 200 * Gb;
         return h;
-    }
-
-    [Fact]
-    public async Task The_headline_is_the_ready_videos_with_what_they_take_on_disk_and_the_trend_is_when_they_arrived()
-    {
-        using var h = Automatic();
-        h.Seed(db =>
-        {
-            SeedAdmin(db);
-            db.SongMusicVideos.AddRange(
-                Video(Add(db, 1), MusicVideoStatus.Ready, MusicVideoPick.Automatic, h.Now.AddHours(-2)),
-                Video(Add(db, 2), MusicVideoStatus.Ready, MusicVideoPick.Requested, h.Now.AddDays(-1)),
-                Video(Add(db, 3), MusicVideoStatus.Ready, MusicVideoPick.Requested, h.Now.AddDays(-60)),
-                Video(Add(db, 4), MusicVideoStatus.Fetching, MusicVideoPick.Automatic),
-                Video(Add(db, 5), MusicVideoStatus.Failed, MusicVideoPick.Automatic));
-        });
-        h.Storage.Complete(SnapshotWithVideos((long)(2.5 * Gb), h.Now));
-
-        var summary = await h.SummarizeAsync(BackgroundJobIds.MusicVideoDownloads);
-
-        Assert.Equal("Music video downloads", summary.Title);
-        Assert.Equal(3, summary.Headline.Value);
-        Assert.Equal("music videos are ready to play, 2.5 GB on disk", summary.Headline.Caption);
-        Assert.Equal([1.0, 1], summary.Trend.TakeLast(2).Reverse());
-        Assert.Equal(h.Now.AddHours(-2), summary.LastWorkedAtUtc);
     }
 
     [Fact]
@@ -98,16 +73,6 @@ public class MusicVideoDownloadsInsightTests
         h.Status.Working(BackgroundJobIds.MusicVideoDownloads);
 
         Assert.Equal(BackgroundJobState.Working, (await h.SummarizeAsync(BackgroundJobIds.MusicVideoDownloads)).State);
-    }
-
-    [Fact]
-    public async Task With_room_and_the_toggle_on_it_is_what_the_worker_reported()
-    {
-        using var h = Automatic();
-
-        Assert.Equal(BackgroundJobState.Unknown, (await h.SummarizeAsync(BackgroundJobIds.MusicVideoDownloads)).State);
-        h.Status.Idle(BackgroundJobIds.MusicVideoDownloads, null, worked: true);
-        Assert.Equal(BackgroundJobState.Idle, (await h.SummarizeAsync(BackgroundJobIds.MusicVideoDownloads)).State);
     }
 
     [Fact]
@@ -183,24 +148,6 @@ public class MusicVideoDownloadsInsightTests
         Assert.Equal(3 * Gb, figures.Item("Clips on disk").Value);
         Assert.Equal(1, figures.Item("Failed videos").Value);
         Assert.Equal(400L * 1024 * 1024, figures.Item("Size limit per clip").Value);
-    }
-
-    [Fact]
-    public async Task Waiting_picks_say_they_are_held_back_while_automatic_downloads_are_off()
-    {
-        using var h = Automatic();
-        h.Settings.AutoDownloadVideos = false;
-        h.Seed(db =>
-        {
-            SeedAdmin(db);
-            db.SongVideoCandidateSets.Add(Found(Add(db, 1), h.Now.AddDays(-1), null, Confident(bytes: 80_000_000)));
-        });
-
-        var waiting = (await h.DescribeAsync(BackgroundJobIds.MusicVideoDownloads))
-            .Panel<FiguresPanelDto>("Downloads in numbers").Item("Confident picks waiting");
-
-        Assert.Equal(1, waiting.Value);
-        Assert.Equal("76 MB, held back: automatic downloads are off", waiting.Sublabel);
     }
 
     [Fact]

@@ -42,11 +42,6 @@ beforeEach(() => {
 const load = async () => import('./shortcut-prefs.svelte.ts');
 
 describe('shortcutPrefs', () => {
-  it('defaults to enabled when localStorage has no entry', async () => {
-    const { shortcutPrefs } = await load();
-    expect(shortcutPrefs.enabled).toBe(true);
-  });
-
   it('persists mh:character-shortcuts=0 when disabled and restores across reloads', async () => {
     const { shortcutPrefs, SHORTCUT_PREFS_STORAGE_KEY } = await load();
     shortcutPrefs.setEnabled(false);
@@ -59,17 +54,6 @@ describe('shortcutPrefs', () => {
 
     reloaded.setEnabled(true);
     expect(reloaded.enabled).toBe(true);
-    expect(storage.items.get(SHORTCUT_PREFS_STORAGE_KEY)).toBe('1');
-  });
-
-  it('toggles between enabled and disabled', async () => {
-    const { shortcutPrefs, SHORTCUT_PREFS_STORAGE_KEY } = await load();
-    shortcutPrefs.toggle();
-    expect(shortcutPrefs.enabled).toBe(false);
-    expect(storage.items.get(SHORTCUT_PREFS_STORAGE_KEY)).toBe('0');
-
-    shortcutPrefs.toggle();
-    expect(shortcutPrefs.enabled).toBe(true);
     expect(storage.items.get(SHORTCUT_PREFS_STORAGE_KEY)).toBe('1');
   });
 

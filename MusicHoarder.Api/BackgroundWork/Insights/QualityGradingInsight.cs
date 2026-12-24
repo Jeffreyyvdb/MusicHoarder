@@ -1,10 +1,13 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.BackgroundWork.Charts;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 using MusicHoarder.Api.Quality;
 using MusicHoarder.Api.Settings;
+using Npgsql;
+using NpgsqlTypes;
 
 namespace MusicHoarder.Api.BackgroundWork.Insights;
 
@@ -29,18 +32,457 @@ public sealed class QualityGradingInsight(
 
     public string Id => BackgroundJobIds.QualityGrading;
 
-    private sealed record Data(
+    private sealed record SummaryData(
         DateTime Now,
         int Gradeable,
         int Waiting,
-        Dictionary<SongQualityVerdict, int> Current,
-        int[] ScoreHistogram,
-        int Outdated,
-        List<(DateTime At, SongQualityVerdict Verdict)> Recent,
+        DateTime? LastWorkedAtUtc,
+        IReadOnlyList<double> Trend,
         double RatePerDay,
         string? OffReason);
 
-    private async Task<Data> LoadAsync(MusicHoarderDbContext context, CancellationToken ct)
+    private sealed record DetailData(
+        SummaryData Summary,
+        Dictionary<SongQualityVerdict, int> Current,
+        int[] ScoreHistogram,
+        int Outdated,
+        IReadOnlyList<SeriesPointDto> DailyByVerdict);
+
+    private sealed class SummaryCountsSqlRow
+    {
+        public int Gradeable { get; init; }
+        public int SqlWaiting { get; init; }
+    }
+
+    private sealed class DetailCountsSqlRow
+    {
+        public int Gradeable { get; init; }
+        public int SqlWaiting { get; init; }
+        public int Excellent { get; init; }
+        public int Good { get; init; }
+        public int Questionable { get; init; }
+        public int Wrong { get; init; }
+        public int Ungradeable { get; init; }
+        public int Outdated { get; init; }
+        public int B0 { get; init; }
+        public int B1 { get; init; }
+        public int B2 { get; init; }
+        public int B3 { get; init; }
+        public int B4 { get; init; }
+        public int B5 { get; init; }
+        public int B6 { get; init; }
+        public int B7 { get; init; }
+        public int B8 { get; init; }
+        public int B9 { get; init; }
+    }
+
+    private sealed class MaybeBlankGradeSqlRow
+    {
+        public SongQualityVerdict Verdict { get; init; }
+        public string? Summary { get; init; }
+        public string? RawResponseJson { get; init; }
+        public int PromptVersion { get; init; }
+        public string? Model { get; init; }
+    }
+
+    private sealed class ActivitySummarySqlRow
+    {
+        public DateTime? Oldest { get; init; }
+        public DateTime? LastWorkedAtUtc { get; init; }
+        public int Rate7dCount { get; init; }
+    }
+
+    private sealed class DailyTotalSqlRow
+    {
+        public DateTime DayUtc { get; init; }
+        public int Count { get; init; }
+    }
+
+    private sealed class DailyVerdictSqlRow
+    {
+        public DateTime DayUtc { get; init; }
+        public SongQualityVerdict Verdict { get; init; }
+        public int Count { get; init; }
+    }
+
+    private async Task<string?> ResolveOffReasonAsync(QualityGradingOptions opts, CancellationToken ct)
+    {
+        var enabled = (await runtimeSettings.GetAsync(ct)).QualityGradingEnabled;
+        return !opts.HasCredentials
+            ? "Off: no grading model is configured."
+            : !enabled
+                ? "Off: quality grading is switched off in Settings."
+                : !opts.AutoGradeAfterEnrichment
+                    ? "Off: automatic grading is switched off; songs are graded by hand."
+                    : null;
+    }
+
+    private async Task<SummaryData> LoadSummaryAsync(MusicHoarderDbContext context, CancellationToken ct)
+    {
+        if (!context.Database.IsRelational())
+            return (await LoadInMemoryAsync(context, ct)).Summary;
+
+        var now = time.GetUtcNow().UtcDateTime;
+        var opts = options.CurrentValue;
+        var ownerId = WellKnownUsers.OwnerId;
+        var filterUserId = context.CurrentFilterUserId;
+
+        var counts = await QuerySummaryCountsSqlAsync(context, ownerId, filterUserId, ct);
+        var maybeBlankRows = await QueryCurrentMaybeBlankSqlAsync(context, ownerId, filterUserId, ct);
+        var blankCount = maybeBlankRows.Count(g => BlankGrade.IsBlank(g.Verdict, g.Summary, g.RawResponseJson));
+        var waiting = counts.SqlWaiting + blankCount;
+
+        var monthAgo = now.AddDays(-DailyBuckets);
+        var weekAgo = now.AddDays(-RateWindowDays);
+        var activity = await QueryActivitySummarySqlAsync(context, filterUserId, monthAgo, weekAgo, ct);
+
+        var trendStartUtc = DateTime.SpecifyKind(now.Date, DateTimeKind.Utc).AddDays(-(TimeBuckets.TrendDays - 1));
+        var trendEndExclusiveUtc = DateTime.SpecifyKind(now.Date, DateTimeKind.Utc).AddDays(1);
+        var dailyTotals = await QueryDailyTotalsSqlAsync(context, filterUserId, trendStartUtc, trendEndExclusiveUtc, ct);
+        var trend = TimeBuckets.DailyTotals(
+            now, TimeBuckets.TrendDays,
+            dailyTotals.Select(r => (DateTime.SpecifyKind(r.DayUtc, DateTimeKind.Utc), (double)r.Count)));
+
+        var rate = EtaEstimator.RatePerDay(activity.Rate7dCount, activity.Oldest, now, RateWindowDays);
+        var offReason = await ResolveOffReasonAsync(opts, ct);
+
+        return new SummaryData(now, counts.Gradeable, waiting, activity.LastWorkedAtUtc, trend, rate, offReason);
+    }
+
+    private async Task<DetailData> LoadDetailAsync(MusicHoarderDbContext context, CancellationToken ct)
+    {
+        if (!context.Database.IsRelational())
+            return await LoadInMemoryAsync(context, ct);
+
+        var now = time.GetUtcNow().UtcDateTime;
+        var opts = options.CurrentValue;
+        var ownerId = WellKnownUsers.OwnerId;
+        var filterUserId = context.CurrentFilterUserId;
+
+        var counts = await QueryDetailCountsSqlAsync(context, ownerId, filterUserId, opts.Model, ct);
+        var maybeBlankRows = await QueryCurrentMaybeBlankSqlAsync(context, ownerId, filterUserId, ct);
+
+        var blankCount = 0;
+        var blankOutdatedCount = 0;
+        foreach (var row in maybeBlankRows)
+        {
+            if (!BlankGrade.IsBlank(row.Verdict, row.Summary, row.RawResponseJson))
+                continue;
+            blankCount++;
+            if (GradeFreshness.IsSongGradeOutdated(row.PromptVersion, row.Model, opts.Model))
+                blankOutdatedCount++;
+        }
+
+        var waiting = counts.SqlWaiting + blankCount;
+        var current = new Dictionary<SongQualityVerdict, int>
+        {
+            [SongQualityVerdict.Excellent] = counts.Excellent,
+            [SongQualityVerdict.Good] = counts.Good,
+            [SongQualityVerdict.Questionable] = counts.Questionable,
+            [SongQualityVerdict.Wrong] = counts.Wrong,
+            [SongQualityVerdict.Ungradeable] = counts.Ungradeable - blankCount,
+        };
+        var histogram = new[]
+        {
+            counts.B0, counts.B1, counts.B2, counts.B3, counts.B4,
+            counts.B5, counts.B6, counts.B7, counts.B8, counts.B9,
+        };
+        var outdated = counts.Outdated - blankOutdatedCount;
+
+        var monthAgo = now.AddDays(-DailyBuckets);
+        var weekAgo = now.AddDays(-RateWindowDays);
+        var activity = await QueryActivitySummarySqlAsync(context, filterUserId, monthAgo, weekAgo, ct);
+
+        var seriesStartUtc = DateTime.SpecifyKind(now.Date, DateTimeKind.Utc).AddDays(-(DailyBuckets - 1));
+        var seriesEndExclusiveUtc = DateTime.SpecifyKind(now.Date, DateTimeKind.Utc).AddDays(1);
+        var dailyVerdicts = await QueryDailyVerdictsSqlAsync(context, filterUserId, seriesStartUtc, seriesEndExclusiveUtc, ct);
+
+        var dailyByVerdict = TimeBuckets.Fill(
+            now, hourly: false, DailyBuckets, Verdicts.Length,
+            dailyVerdicts.Select(r => (
+                DateTime.SpecifyKind(r.DayUtc, DateTimeKind.Utc),
+                Array.FindIndex(Verdicts, v => v.Verdict == r.Verdict),
+                (double)r.Count)));
+
+        var trend = TimeBuckets.DailyTotals(
+            now, TimeBuckets.TrendDays,
+            dailyVerdicts.Select(r => (DateTime.SpecifyKind(r.DayUtc, DateTimeKind.Utc), (double)r.Count)));
+
+        var rate = EtaEstimator.RatePerDay(activity.Rate7dCount, activity.Oldest, now, RateWindowDays);
+        var offReason = await ResolveOffReasonAsync(opts, ct);
+
+        var summary = new SummaryData(now, counts.Gradeable, waiting, activity.LastWorkedAtUtc, trend, rate, offReason);
+        return new DetailData(summary, current, histogram, outdated, dailyByVerdict);
+    }
+
+    private const string GradeableSongsCte = """
+        gradeable_songs AS (
+            SELECT s."Id", s."EnrichedAtUtc"
+            FROM "Songs" s
+            WHERE s."OwnerUserId" = @libraryOwnerId
+              AND s."DeletedAtUtc" IS NULL
+              AND NOT s."IsSynthetic"
+              AND NOT s."IsDuplicate"
+              AND s."EnrichmentStatus" IN (@matched, @needsReview)
+        )
+        """;
+
+    private const string GradeOwnerWhereClause = """WHERE g."OwnerUserId" = @ownerUserId""";
+    private const string GradeOwnerAndClause = """AND g."OwnerUserId" = @ownerUserId""";
+    private const string SubqueryGradeOwnerAndClause = """AND g2."OwnerUserId" = @ownerUserId""";
+
+    private static object[] WithOptionalOwner(Guid? filterUserId, params object[] baseParameters)
+        => filterUserId is { } ownerId
+            ? [.. baseParameters, new NpgsqlParameter<Guid>("ownerUserId", ownerId)]
+            : baseParameters;
+
+    private static async Task<SummaryCountsSqlRow> QuerySummaryCountsSqlAsync(
+        MusicHoarderDbContext context, Guid libraryOwnerId, Guid? filterUserId, CancellationToken ct)
+    {
+        if (filterUserId is { } filterOwnerId && filterOwnerId != libraryOwnerId)
+            return new SummaryCountsSqlRow();
+
+        var ownerWhere = filterUserId.HasValue ? GradeOwnerWhereClause : string.Empty;
+        var sql = $"""
+            WITH {GradeableSongsCte},
+            latest_grade AS (
+                SELECT DISTINCT ON (g."SongId")
+                    g."SongId",
+                    g."Id",
+                    g."GradedAtUtc"
+                FROM "SongQualityGrades" g
+                INNER JOIN gradeable_songs gs ON gs."Id" = g."SongId"
+                {ownerWhere}
+                ORDER BY g."SongId", g."GradedAtUtc" DESC, g."Id" DESC
+            )
+            SELECT
+                COUNT(*)::int AS "Gradeable",
+                COUNT(*) FILTER (
+                    WHERE lg."Id" IS NULL
+                       OR (gs."EnrichedAtUtc" IS NOT NULL AND lg."GradedAtUtc" < gs."EnrichedAtUtc")
+                )::int AS "SqlWaiting"
+            FROM gradeable_songs gs
+            LEFT JOIN latest_grade lg ON lg."SongId" = gs."Id"
+            """;
+
+        var row = await context.Database
+            .SqlQueryRaw<SummaryCountsSqlRow>(
+                sql,
+                WithOptionalOwner(
+                    filterUserId,
+                    new NpgsqlParameter<Guid>("libraryOwnerId", libraryOwnerId),
+                    new NpgsqlParameter<int>("matched", (int)EnrichmentStatus.Matched),
+                    new NpgsqlParameter<int>("needsReview", (int)EnrichmentStatus.NeedsReview)))
+            .SingleOrDefaultAsync(ct);
+
+        return row ?? new SummaryCountsSqlRow();
+    }
+
+    private static async Task<DetailCountsSqlRow> QueryDetailCountsSqlAsync(
+        MusicHoarderDbContext context, Guid libraryOwnerId, Guid? filterUserId, string? currentModel, CancellationToken ct)
+    {
+        if (filterUserId is { } filterOwnerId && filterOwnerId != libraryOwnerId)
+            return new DetailCountsSqlRow();
+
+        var ownerWhere = filterUserId.HasValue ? GradeOwnerWhereClause : string.Empty;
+        var sql = $"""
+            WITH {GradeableSongsCte},
+            latest_grade AS (
+                SELECT DISTINCT ON (g."SongId")
+                    g."SongId",
+                    g."Id",
+                    g."GradedAtUtc",
+                    g."Score",
+                    g."Verdict",
+                    g."PromptVersion",
+                    g."Model"
+                FROM "SongQualityGrades" g
+                INNER JOIN gradeable_songs gs ON gs."Id" = g."SongId"
+                {ownerWhere}
+                ORDER BY g."SongId", g."GradedAtUtc" DESC, g."Id" DESC
+            ),
+            classified AS (
+                SELECT
+                    (lg."Id" IS NOT NULL AND (gs."EnrichedAtUtc" IS NULL OR lg."GradedAtUtc" >= gs."EnrichedAtUtc")) AS is_current,
+                    lg."Verdict",
+                    lg."Score",
+                    lg."PromptVersion",
+                    lg."Model",
+                    LEAST(9, GREATEST(0, COALESCE(lg."Score", 0)) / 10) AS bucket
+                FROM gradeable_songs gs
+                LEFT JOIN latest_grade lg ON lg."SongId" = gs."Id"
+            )
+            SELECT
+                COUNT(*)::int AS "Gradeable",
+                COUNT(*) FILTER (WHERE NOT is_current)::int AS "SqlWaiting",
+                COUNT(*) FILTER (WHERE is_current AND "Verdict" = @excellent)::int AS "Excellent",
+                COUNT(*) FILTER (WHERE is_current AND "Verdict" = @good)::int AS "Good",
+                COUNT(*) FILTER (WHERE is_current AND "Verdict" = @questionable)::int AS "Questionable",
+                COUNT(*) FILTER (WHERE is_current AND "Verdict" = @wrong)::int AS "Wrong",
+                COUNT(*) FILTER (WHERE is_current AND "Verdict" = @ungradeable)::int AS "Ungradeable",
+                COUNT(*) FILTER (WHERE is_current AND ("PromptVersion" <> @promptVersion OR "Model" IS DISTINCT FROM @currentModel))::int AS "Outdated",
+                COUNT(*) FILTER (WHERE is_current AND "Verdict" <> @ungradeable AND bucket = 0)::int AS "B0",
+                COUNT(*) FILTER (WHERE is_current AND "Verdict" <> @ungradeable AND bucket = 1)::int AS "B1",
+                COUNT(*) FILTER (WHERE is_current AND "Verdict" <> @ungradeable AND bucket = 2)::int AS "B2",
+                COUNT(*) FILTER (WHERE is_current AND "Verdict" <> @ungradeable AND bucket = 3)::int AS "B3",
+                COUNT(*) FILTER (WHERE is_current AND "Verdict" <> @ungradeable AND bucket = 4)::int AS "B4",
+                COUNT(*) FILTER (WHERE is_current AND "Verdict" <> @ungradeable AND bucket = 5)::int AS "B5",
+                COUNT(*) FILTER (WHERE is_current AND "Verdict" <> @ungradeable AND bucket = 6)::int AS "B6",
+                COUNT(*) FILTER (WHERE is_current AND "Verdict" <> @ungradeable AND bucket = 7)::int AS "B7",
+                COUNT(*) FILTER (WHERE is_current AND "Verdict" <> @ungradeable AND bucket = 8)::int AS "B8",
+                COUNT(*) FILTER (WHERE is_current AND "Verdict" <> @ungradeable AND bucket = 9)::int AS "B9"
+            FROM classified
+            """;
+
+        var row = await context.Database
+            .SqlQueryRaw<DetailCountsSqlRow>(
+                sql,
+                WithOptionalOwner(
+                    filterUserId,
+                    new NpgsqlParameter<Guid>("libraryOwnerId", libraryOwnerId),
+                    new NpgsqlParameter<int>("matched", (int)EnrichmentStatus.Matched),
+                    new NpgsqlParameter<int>("needsReview", (int)EnrichmentStatus.NeedsReview),
+                    new NpgsqlParameter<int>("promptVersion", QualityGradingPrompt.Version),
+                    new NpgsqlParameter<int>("ungradeable", (int)SongQualityVerdict.Ungradeable),
+                    new NpgsqlParameter<int>("wrong", (int)SongQualityVerdict.Wrong),
+                    new NpgsqlParameter<int>("questionable", (int)SongQualityVerdict.Questionable),
+                    new NpgsqlParameter<int>("good", (int)SongQualityVerdict.Good),
+                    new NpgsqlParameter<int>("excellent", (int)SongQualityVerdict.Excellent),
+                    new NpgsqlParameter("currentModel", NpgsqlDbType.Text) { Value = (object?)currentModel ?? DBNull.Value }))
+            .SingleOrDefaultAsync(ct);
+
+        return row ?? new DetailCountsSqlRow();
+    }
+
+    private static async Task<List<MaybeBlankGradeSqlRow>> QueryCurrentMaybeBlankSqlAsync(
+        MusicHoarderDbContext context, Guid libraryOwnerId, Guid? filterUserId, CancellationToken ct)
+    {
+        if (filterUserId is { } filterOwnerId && filterOwnerId != libraryOwnerId)
+            return [];
+
+        var ownerAnd = filterUserId.HasValue ? GradeOwnerAndClause : string.Empty;
+        var subqueryOwnerAnd = filterUserId.HasValue ? SubqueryGradeOwnerAndClause : string.Empty;
+        var sql = $"""
+            SELECT
+                g."Verdict" AS "Verdict",
+                g."Summary" AS "Summary",
+                g."RawResponseJson" AS "RawResponseJson",
+                g."PromptVersion" AS "PromptVersion",
+                g."Model" AS "Model"
+            FROM "SongQualityGrades" g
+            INNER JOIN "Songs" s ON s."Id" = g."SongId"
+            WHERE g."Verdict" = @ungradeable
+              {ownerAnd}
+              AND (g."Summary" IS NULL OR g."Summary" = '')
+              AND s."OwnerUserId" = @libraryOwnerId
+              AND s."DeletedAtUtc" IS NULL
+              AND NOT s."IsSynthetic"
+              AND NOT s."IsDuplicate"
+              AND s."EnrichmentStatus" IN (@matched, @needsReview)
+              AND (s."EnrichedAtUtc" IS NULL OR g."GradedAtUtc" >= s."EnrichedAtUtc")
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM "SongQualityGrades" g2
+                  WHERE g2."SongId" = g."SongId"
+                    {subqueryOwnerAnd}
+                    AND (
+                        g2."GradedAtUtc" > g."GradedAtUtc"
+                        OR (g2."GradedAtUtc" = g."GradedAtUtc" AND g2."Id" > g."Id")
+                    )
+              )
+            """;
+
+        return await context.Database
+            .SqlQueryRaw<MaybeBlankGradeSqlRow>(
+                sql,
+                WithOptionalOwner(
+                    filterUserId,
+                    new NpgsqlParameter<Guid>("libraryOwnerId", libraryOwnerId),
+                    new NpgsqlParameter<int>("matched", (int)EnrichmentStatus.Matched),
+                    new NpgsqlParameter<int>("needsReview", (int)EnrichmentStatus.NeedsReview),
+                    new NpgsqlParameter<int>("ungradeable", (int)SongQualityVerdict.Ungradeable)))
+            .ToListAsync(ct);
+    }
+
+    private static async Task<ActivitySummarySqlRow> QueryActivitySummarySqlAsync(
+        MusicHoarderDbContext context, Guid? filterUserId, DateTime monthAgo, DateTime weekAgo, CancellationToken ct)
+    {
+        var ownerWhere = filterUserId.HasValue ? GradeOwnerWhereClause : string.Empty;
+        var sql = $"""
+            SELECT
+                MIN(g."GradedAtUtc") AS "Oldest",
+                MAX(g."GradedAtUtc") FILTER (WHERE g."GradedAtUtc" > @monthAgo) AS "LastWorkedAtUtc",
+                COUNT(*) FILTER (WHERE g."GradedAtUtc" > @weekAgo)::int AS "Rate7dCount"
+            FROM "SongQualityGrades" g
+            {ownerWhere}
+            """;
+
+        var row = await context.Database
+            .SqlQueryRaw<ActivitySummarySqlRow>(
+                sql,
+                WithOptionalOwner(
+                    filterUserId,
+                    new NpgsqlParameter<DateTime>("monthAgo", monthAgo),
+                    new NpgsqlParameter<DateTime>("weekAgo", weekAgo)))
+            .SingleOrDefaultAsync(ct);
+
+        return row ?? new ActivitySummarySqlRow();
+    }
+
+    private static async Task<List<DailyTotalSqlRow>> QueryDailyTotalsSqlAsync(
+        MusicHoarderDbContext context, Guid? filterUserId, DateTime startUtc, DateTime endExclusiveUtc, CancellationToken ct)
+    {
+        var ownerAnd = filterUserId.HasValue ? GradeOwnerAndClause : string.Empty;
+        var sql = $"""
+            SELECT
+                DATE_TRUNC('day', g."GradedAtUtc", 'UTC') AS "DayUtc",
+                COUNT(*)::int AS "Count"
+            FROM "SongQualityGrades" g
+            WHERE g."GradedAtUtc" >= @startUtc
+              AND g."GradedAtUtc" < @endExclusiveUtc
+              {ownerAnd}
+            GROUP BY 1
+            ORDER BY 1
+            """;
+
+        return await context.Database
+            .SqlQueryRaw<DailyTotalSqlRow>(
+                sql,
+                WithOptionalOwner(
+                    filterUserId,
+                    new NpgsqlParameter<DateTime>("startUtc", startUtc),
+                    new NpgsqlParameter<DateTime>("endExclusiveUtc", endExclusiveUtc)))
+            .ToListAsync(ct);
+    }
+
+    private static async Task<List<DailyVerdictSqlRow>> QueryDailyVerdictsSqlAsync(
+        MusicHoarderDbContext context, Guid? filterUserId, DateTime startUtc, DateTime endExclusiveUtc, CancellationToken ct)
+    {
+        var ownerAnd = filterUserId.HasValue ? GradeOwnerAndClause : string.Empty;
+        var sql = $"""
+            SELECT
+                DATE_TRUNC('day', g."GradedAtUtc", 'UTC') AS "DayUtc",
+                g."Verdict" AS "Verdict",
+                COUNT(*)::int AS "Count"
+            FROM "SongQualityGrades" g
+            WHERE g."GradedAtUtc" >= @startUtc
+              AND g."GradedAtUtc" < @endExclusiveUtc
+              {ownerAnd}
+            GROUP BY 1, g."Verdict"
+            ORDER BY 1, g."Verdict"
+            """;
+
+        return await context.Database
+            .SqlQueryRaw<DailyVerdictSqlRow>(
+                sql,
+                WithOptionalOwner(
+                    filterUserId,
+                    new NpgsqlParameter<DateTime>("startUtc", startUtc),
+                    new NpgsqlParameter<DateTime>("endExclusiveUtc", endExclusiveUtc)))
+            .ToListAsync(ct);
+    }
+
+    private async Task<DetailData> LoadInMemoryAsync(MusicHoarderDbContext context, CancellationToken ct)
     {
         var now = time.GetUtcNow().UtcDateTime;
         var opts = options.CurrentValue;
@@ -103,32 +545,31 @@ public sealed class QualityGradingInsight(
         var rate = EtaEstimator.RatePerDay(
             recent.Count(g => g.GradedAtUtc > now.AddDays(-RateWindowDays)), oldest, now, RateWindowDays);
 
-        var enabled = (await runtimeSettings.GetAsync(ct)).QualityGradingEnabled;
-        var offReason = !opts.HasCredentials
-            ? "Off: no grading model is configured."
-            : !enabled
-                ? "Off: quality grading is switched off in Settings."
-                : !opts.AutoGradeAfterEnrichment
-                    ? "Off: automatic grading is switched off; songs are graded by hand."
-                    : null;
+        var offReason = await ResolveOffReasonAsync(opts, ct);
+        var lastWorkedAtUtc = recent.Count == 0 ? (DateTime?)null : recent.Max(g => g.GradedAtUtc);
+        var trend = TimeBuckets.DailyCounts(now, TimeBuckets.TrendDays, recent.Select(g => g.GradedAtUtc));
+        var dailyByVerdict = TimeBuckets.Fill(
+            now, hourly: false, DailyBuckets, Verdicts.Length,
+            recent.Select(g => (g.GradedAtUtc, Array.FindIndex(Verdicts, v => v.Verdict == g.Verdict), 1.0)));
 
-        return new Data(now, songs.Count, waiting, current, histogram, outdated, recent, rate, offReason);
+        var summary = new SummaryData(now, songs.Count, waiting, lastWorkedAtUtc, trend, rate, offReason);
+        return new DetailData(summary, current, histogram, outdated, dailyByVerdict);
     }
 
     public Task<BackgroundJobSummaryDto> SummarizeAsync(CancellationToken ct)
         => SummarizeAsync(db, ct);
 
     public async Task<BackgroundJobSummaryDto> SummarizeAsync(MusicHoarderDbContext context, CancellationToken ct)
-        => Summarize(await LoadAsync(context, ct));
+        => Summarize(await LoadSummaryAsync(context, ct));
 
-    private BackgroundJobSummaryDto Summarize(Data d)
+    private BackgroundJobSummaryDto Summarize(SummaryData d)
     {
         var graded = d.Gradeable - d.Waiting;
         return BackgroundJobSummaries.Build(
             BackgroundJobDefinitions.QualityGrading,
             d.OffReason,
             status.Get(Id),
-            d.Recent.Count == 0 ? null : d.Recent.Max(g => g.At),
+            d.LastWorkedAtUtc,
             new BackgroundHeadlineDto(
                 graded, d.Gradeable, BackgroundFormat.Count,
                 $"of {BackgroundText.Count(d.Gradeable)} enriched songs have a current grade",
@@ -136,18 +577,18 @@ public sealed class QualityGradingInsight(
                 d.RatePerDay > 0
                     ? $"at the last {RateWindowDays} days' rate of {BackgroundText.Count(d.RatePerDay)} grades a day"
                     : null),
-            TimeBuckets.DailyCounts(d.Now, TimeBuckets.TrendDays, d.Recent.Select(g => g.At)),
+            d.Trend,
             "songs graded per day");
     }
 
     public async Task<BackgroundJobDetailDto> DescribeAsync(CancellationToken ct)
     {
-        var d = await LoadAsync(db, ct);
+        var d = await LoadDetailAsync(db, ct);
 
         var segments = new List<BackgroundPanels.Segment>(
             Verdicts.Select(v => new BackgroundPanels.Segment(v.Verdict.ToString().ToLowerInvariant(), v.Label, d.Current[v.Verdict], v.Tone)))
         {
-            new("waiting", "Waiting to be graded", d.Waiting, BackgroundTone.Pending,
+            new("waiting", "Waiting to be graded", d.Summary.Waiting, BackgroundTone.Pending,
                 "Never graded, enriched again since its grade, or its grade was an empty reply."),
         };
 
@@ -159,7 +600,7 @@ public sealed class QualityGradingInsight(
         var albumsGraded = await gradeableAlbums
             .CountAsync(a => db.CanonicalAlbumQualityGrades.Any(g => g.CanonicalAlbumId == a.Id), ct);
         var albums = await gradeableAlbums.CountAsync(ct);
-        var weekAgo = d.Now.AddDays(-RateWindowDays);
+        var weekAgo = d.Summary.Now.AddDays(-RateWindowDays);
         var shadowRuns = await db.GraderComparisonRuns.AsNoTracking()
             .CountAsync(r => r.Arm == GraderArm.Decision && r.CreatedAtUtc > weekAgo, ct);
 
@@ -175,9 +616,7 @@ public sealed class QualityGradingInsight(
                 "Every grade written, including re-grades of a song.",
                 "day", BackgroundFormat.Count, true,
                 [.. Verdicts.Select(v => new SeriesDefinitionDto(v.Verdict.ToString().ToLowerInvariant(), v.Label, v.Tone))],
-                TimeBuckets.Fill(
-                    d.Now, hourly: false, DailyBuckets, Verdicts.Length,
-                    d.Recent.Select(g => (g.At, Array.FindIndex(Verdicts, v => v.Verdict == g.Verdict), 1.0))),
+                d.DailyByVerdict,
                 []),
             new FiguresPanelDto("Around the grader", null,
             [
@@ -189,6 +628,6 @@ public sealed class QualityGradingInsight(
             ]),
         };
 
-        return new BackgroundJobDetailDto(Summarize(d), panels);
+        return new BackgroundJobDetailDto(Summarize(d.Summary), panels);
     }
 }

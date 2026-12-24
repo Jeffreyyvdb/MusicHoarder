@@ -23,7 +23,7 @@ name: PR preview (Dokploy)
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, closed]
+    types: [opened, synchronize, reopened, ready_for_review, closed]
   workflow_dispatch:
     inputs:
       pr_number:
@@ -130,14 +130,12 @@ jobs:
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       # Same Dockerfiles production uses — context `.` for the API (it bundles fpcalc + curl) and
-      # ./frontend for the SvelteKit/Bun server. Built via buildx with a GitHub Actions layer cache
-      # (separate scope per image so they don't evict each other) so repeated PR pushes reuse the
-      # expensive `dotnet restore` / `bun install` stages. provenance:false keeps a plain single-image
-      # manifest (matching the old `docker build`) so the :pr-<n> tag shape teardown prunes is intact.
-      # A PR can read only its own GHA caches and main's, and only PRs write pr-*, so each new PR
-      # used to start cold and push its own copy of the ~670 MB API runtime layers, which the host
-      # then stored once per PR. ci.yml's docker-build job writes ci-docker-* on every push to main
-      # from these same Dockerfiles; reading it gives every preview the same layers.
+      # ./frontend for the SvelteKit/Bun server. Built via buildx reading the warm ci-docker-*
+      # GitHub Actions layer caches that ci.yml's docker-build job maintains on every push to main,
+      # so previews reuse the expensive `dotnet restore` / `bun install` and runtime layers.
+      # Preview builds intentionally omit `cache-to` so PRs never write per-PR BuildKit blobs into
+      # the shared 10 GB Actions cache quota. provenance:false keeps a plain single-image manifest
+      # (matching the old `docker build`) so the :pr-<n> tag shape teardown prunes is intact.
       - name: Build & push API image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -145,10 +143,7 @@ jobs:
           file: Dockerfile
           push: true
           tags: ${{ needs.preflight.outputs.api_image }}
-          cache-from: |
-            type=gha,scope=pr-api
-            type=gha,scope=ci-docker-api
-          cache-to: type=gha,mode=max,scope=pr-api
+          cache-from: type=gha,scope=ci-docker-api
           provenance: false
 
       - name: Build & push frontend image
@@ -158,10 +153,7 @@ jobs:
           file: frontend/Dockerfile
           push: true
           tags: ${{ needs.preflight.outputs.frontend_image }}
-          cache-from: |
-            type=gha,scope=pr-frontend
-            type=gha,scope=ci-docker-frontend
-          cache-to: type=gha,mode=max,scope=pr-frontend
+          cache-from: type=gha,scope=ci-docker-frontend
           provenance: false
 
   deploy:
@@ -204,7 +196,7 @@ jobs:
           # into the API so the wishlist downloader can clear YouTube's datacenter-IP bot check.
           PREVIEW_YTDLP_COOKIES_HOST_PATH: ${{ vars.PREVIEW_YTDLP_COOKIES_HOST_PATH }}
           # AI quality grading. Key empty → grading stays a no-op in the preview. Model/base URL
-          # default in the script (deepseek/deepseek-v4-flash on OpenRouter); override via repo vars.
+          # default in the script (qwen/qwen4-35b-a3b on OpenRouter); override via repo vars.
           PREVIEW_QUALITY_GRADING_API_KEY: ${{ secrets.PREVIEW_QUALITY_GRADING_API_KEY }}
           PREVIEW_QUALITY_GRADING_MODEL: ${{ vars.PREVIEW_QUALITY_GRADING_MODEL }}
           PREVIEW_QUALITY_GRADING_BASE_URL: ${{ vars.PREVIEW_QUALITY_GRADING_BASE_URL }}
@@ -296,9 +288,52 @@ jobs:
       - uses: ./.github/actions/setup-bun-cached
         with:
           working-directory: perf
+          read-only-cache: 'true'
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
+
+      - name: Read Playwright version
+        id: playwright-version
+        working-directory: perf
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./node_modules/playwright-core/package.json').version")"
+          if [[ -z "$version" || "$version" == "undefined" ]]; then
+            echo "::error::Failed to read playwright-core version from perf/node_modules/playwright-core/package.json." >&2
+            exit 1
+          fi
+          echo "version=${version}" >>"$GITHUB_OUTPUT"
+
+      # Cache ~/.cache/ms-playwright keyed on the exact playwright-core version and perf/bun.lock.
+      # Manual workflow_dispatch runs check out the PR head under the main ref, so use read-only
+      # restore to avoid writing untrusted data into the main cache scope.
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        if: github.event_name == 'pull_request'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}-${{ hashFiles('perf/bun.lock') }}
+
+      - name: Restore Playwright browsers (read-only)
+        id: playwright-cache-restore
+        if: github.event_name != 'pull_request'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}-${{ hashFiles('perf/bun.lock') }}
+
+      # OS libraries live outside ~/.cache/ms-playwright, so always install them on fresh runners.
+      - name: Install Playwright OS dependencies
+        working-directory: perf
+        run: node node_modules/playwright-core/cli.js install-deps chromium
+
+      - name: Install Playwright Chromium
+        if: steps.playwright-cache.outputs.cache-hit != 'true' && steps.playwright-cache-restore.outputs.cache-hit != 'true'
+        working-directory: perf
+        run: node node_modules/playwright-core/cli.js install chromium
+
       - name: Check the preview
         working-directory: perf
         env:
@@ -312,7 +347,6 @@ jobs:
           fi
           # Keep URL format in sync with scripts/dokploy-preview.sh (host="pr-${PR}-${PREVIEW_BASE_DOMAIN}").
           PREVIEW_URL="https://pr-${PR}-${PREVIEW_BASE_DOMAIN}"
-          node node_modules/playwright-core/cli.js install --with-deps chromium
           node src/web/preview-checks.ts "$PREVIEW_URL"
 
   teardown:
@@ -380,12 +414,36 @@ jobs:
             enc=$(jq -rn --arg p "$pkg" '$p|@uri')
             # user-owned packages live under /users/<owner>/...; orgs under /orgs/<owner>/...
             base="/users/${OWNER}/packages/container/${enc}/versions"
-            ids=$(gh api --paginate "$base" 2>/dev/null \
-              | jq -r --arg t "pr-${PR}" '.[] | select(.metadata.container.tags | index($t)) | .id' || true)
-            for id in $ids; do
-              echo "Deleting ${pkg} version ${id} (tag pr-${PR})"
-              gh api -X DELETE "${base}/${id}" || echo "::notice::could not delete ${pkg} version ${id}"
-            done
+            if ! raw=$(gh api --paginate "$base" 2>/dev/null); then
+              echo "::notice::could not list ${pkg} versions"
+              continue
+            fi
+
+            # Only delete versions tagged exclusively with pr-<n> (never touch versions that also
+            # carry non-preview tags such as :edge, :latest, :sha-*, or another PR's tag; digests
+            # shared across PRs are reaped later by pr-preview-cleanup.yml once all PRs close).
+            actions=$(jq -r --arg t "pr-${PR}" '
+              select(type == "array") | .[]
+              | (.metadata.container.tags // []) as $tags
+              | select(any($tags[]; . == $t))
+              | if ($tags | length) > 0
+                   and all($tags[]; type == "string" and test("^pr-[0-9]+$") and . == $t)
+                then "delete\t\(.id)\t\($tags | join(","))"
+                else "skip\t\(.id)\t\($tags | map(tostring) | join(","))"
+                end
+            ' <<<"$raw" || true)
+
+            [[ -n "$actions" ]] || continue
+
+            while IFS=$'\t' read -r action id tags; do
+              [[ -n "$action" && -n "$id" ]] || continue
+              if [[ "$action" == "delete" ]]; then
+                echo "Deleting ${pkg} version ${id} (tag pr-${PR})"
+                gh api -X DELETE "${base}/${id}" || echo "::notice::could not delete ${pkg} version ${id}"
+              else
+                echo "::notice::Skipping ${pkg} version ${id}: shares tag pr-${PR} with other tags (${tags})"
+              fi
+            done <<<"$actions"
           done
 
       - name: Comment teardown + unlabel PR

@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { X } from '@lucide/svelte';
-  import { fetchLatestVersion, type LatestVersionInfo } from '#lib/api-client.ts';
   import { versionUpdateAnnouncement } from '#lib/announcements.ts';
+  import { createVersionUpdateController } from '#lib/components/version-update-controller.svelte.ts';
+  import { captureBannerDismissHandoff } from '#lib/focus-handoff.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
 
   // Shell banner policy: the AppShellV2 suppresses this notice while a
@@ -11,10 +12,24 @@
   type Props = { suppressed?: boolean };
   const { suppressed = false }: Props = $props();
 
-  let info = $state<LatestVersionInfo | null>(null);
   let dismissedVersion = $state<string | null>(null);
+  let bannerEl = $state<HTMLElement | null>(null);
 
   const dismissKey = (version: string) => `mh:update-dismissed:${version}`;
+
+  const controller = createVersionUpdateController({
+    isSuppressed: () => suppressed,
+    onInfo: (next) => {
+      if (next?.latest) {
+        try {
+          dismissedVersion = localStorage.getItem(dismissKey(next.latest));
+        } catch {
+          dismissedVersion = null;
+        }
+      }
+    }
+  });
+  const info = $derived(controller.info);
 
   // Hidden unless the backend reports a strictly-newer release the user hasn't dismissed. A failed
   // fetch leaves `info` null → nothing shows (same graceful-degrade as the other banners).
@@ -34,40 +49,24 @@
     liveAnnouncer.announce(message, { politeness: 'polite', channel: 'banner-update' });
   });
 
-  async function refresh(): Promise<void> {
-    try {
-      const next = await fetchLatestVersion();
-      info = next;
-      if (next.latest) {
-        try {
-          dismissedVersion = localStorage.getItem(dismissKey(next.latest));
-        } catch {
-          dismissedVersion = null;
-        }
-      }
-    } catch {
-      info = null;
-    }
-  }
+  $effect(() => {
+    const isSuppressed = suppressed;
+    untrack(() => controller.onSuppressedChange(isSuppressed));
+  });
 
   function dismiss(): void {
     if (!info?.latest) return;
+    const handoff = captureBannerDismissHandoff({ containers: bannerEl });
     dismissedVersion = info.latest;
     try {
       localStorage.setItem(dismissKey(info.latest), info.latest);
     } catch {
       // localStorage unavailable (private mode) — the in-memory flag still hides it this session.
     }
+    void handoff.complete();
   }
 
-  onMount(() => {
-    void refresh();
-    // The backend caches the GitHub result, so a re-check on tab focus is cheap and catches a release
-    // that landed while the tab sat in the background. No interval polling needed.
-    const onFocus = () => void refresh();
-    window.addEventListener('focus', onFocus);
-    return () => window.removeEventListener('focus', onFocus);
-  });
+  onMount(() => controller.mount());
 </script>
 
 <!--
@@ -77,6 +76,7 @@
 -->
 {#if show && info && !suppressed}
   <div
+    bind:this={bannerEl}
     data-mh-banner=""
     class="border-separator text-muted-foreground text-nav flex h-9 shrink-0 items-center gap-2.5 border-b px-4 sm:px-7"
   >
@@ -90,8 +90,9 @@
           target="_blank"
           rel="noopener noreferrer"
           class="hover:text-foreground hidden underline underline-offset-3 transition-colors sm:inline"
-          >View release notes</a
         >
+          View release notes
+        </a>
       {/if}
       <span class="mx-1" aria-hidden="true">·</span>
       <!-- ?tab=, not #updates: Settings selects its section from the query, and a hash landed an
@@ -99,8 +100,9 @@
       <a
         href="/settings?tab=updates"
         class="hover:text-foreground underline underline-offset-3 transition-colors"
-        >How to update</a
       >
+        How to update
+      </a>
     </p>
     <!-- 32px visual in the 36px strip; the after: pseudo grows the hit area to 44×44 without
          growing the strip. -->

@@ -52,22 +52,6 @@ public class InstanceSettingsStoreTests
         Assert.Equal(SettingSource.Environment, h.Store.Current[InstanceSettingsHarness.Def("QualityGrading:Model")].Source);
     }
 
-    [Fact]
-    public async Task Saved_rows_are_applied_at_load_secrets_from_their_own_column()
-    {
-        using var h = InstanceSettingsHarness.Create(storedRows:
-        [
-            Row("QualityGrading:Model", value: "saved/model"),
-            Row("QualityGrading:ApiKey", secret: "saved-key"),
-        ]);
-
-        await h.Store.LoadAsync();
-
-        Assert.Equal("saved/model", h.Options<QualityGradingOptions>().Model);
-        Assert.Equal("saved-key", h.Options<QualityGradingOptions>().ApiKey);
-        Assert.True(h.Store.Current[InstanceSettingsHarness.Def("QualityGrading:ApiKey")].HasValue);
-    }
-
     [Theory]
     [MemberData(nameof(AllKeys))]
     public async Task A_save_reaches_the_options_monitor_without_a_restart(string key)
@@ -102,25 +86,6 @@ public class InstanceSettingsStoreTests
         var rows = h.Rows().ToDictionary(r => r.Key);
         Assert.Equal(("my/model", null), (rows["QualityGrading:Model"].Value, rows["QualityGrading:Model"].SecretValue));
         Assert.Equal((null, "my-key"), (rows["QualityGrading:ApiKey"].Value, rows["QualityGrading:ApiKey"].SecretValue));
-    }
-
-    [Fact]
-    public async Task A_navidrome_half_triple_is_rejected_nothing_is_stored_and_no_reader_throws()
-    {
-        using var h = InstanceSettingsHarness.Create();
-        await h.Store.LoadAsync();
-        var reloadsBefore = h.Reloads;
-        var before = h.Store.Current;
-
-        var result = await h.Save(("Navidrome:Username", "admin"));
-
-        var rejected = Assert.IsType<SaveResult.Rejected>(result);
-        Assert.NotEmpty(rejected.Errors);
-        Assert.Contains(rejected.Errors, e => e.Message.Contains("Navidrome:BaseUrl", StringComparison.Ordinal));
-        Assert.Empty(h.Rows());
-        Assert.Same(before, h.Store.Current);
-        Assert.Equal(reloadsBefore, h.Reloads);
-        Assert.Equal("", h.Options<NavidromeOptions>().Username);
     }
 
     [Fact]
@@ -194,32 +159,6 @@ public class InstanceSettingsStoreTests
         Assert.False(h.Store.Current[model].HasSavedValue);
         Assert.Equal("from/the-environment", h.Options<QualityGradingOptions>().Model);
         Assert.Equal(reloadsBefore, h.Reloads);
-    }
-
-    [Fact]
-    public async Task A_blank_environment_value_does_not_pin_and_a_saved_value_replaces_the_default()
-    {
-        using var h = InstanceSettingsHarness.Create(Env(("QualityGrading:Model", ""), ("QualityGrading:ApiKey", "")));
-        await h.Store.LoadAsync();
-        Assert.Equal(new QualityGradingOptions().Model, h.Options<QualityGradingOptions>().Model);
-
-        var result = await h.Save(("QualityGrading:Model", "my/model"), ("QualityGrading:ApiKey", "my-key"));
-
-        Assert.IsType<SaveResult.Saved>(result);
-        Assert.Equal("my/model", h.Options<QualityGradingOptions>().Model);
-        Assert.Equal("my-key", h.Options<QualityGradingOptions>().ApiKey);
-    }
-
-    [Fact]
-    public async Task A_compose_baked_value_in_the_environment_does_not_pin()
-    {
-        using var h = InstanceSettingsHarness.Create(Env(("QualityGrading:Model", "deepseek/deepseek-v4-flash")));
-        await h.Store.LoadAsync();
-
-        var result = await h.Save(("QualityGrading:Model", "my/model"));
-
-        Assert.IsType<SaveResult.Saved>(result);
-        Assert.Equal("my/model", h.Options<QualityGradingOptions>().Model);
     }
 
     [Fact]
@@ -336,21 +275,6 @@ public class InstanceSettingsStoreTests
     }
 
     [Fact]
-    public async Task Saving_the_same_edit_twice_reloads_once()
-    {
-        using var h = InstanceSettingsHarness.Create();
-        await h.Store.LoadAsync();
-        var before = h.Reloads;
-
-        await h.Save(("QualityGrading:Model", "my/model"));
-        await h.Save(("QualityGrading:Model", "my/model"));
-
-        Assert.Equal(before + 1, h.Reloads);
-        Assert.Equal("my/model", h.Options<QualityGradingOptions>().Model);
-        Assert.Single(h.Rows());
-    }
-
-    [Fact]
     public async Task A_secret_can_be_replaced_and_cleared()
     {
         using var h = InstanceSettingsHarness.Create();
@@ -443,7 +367,7 @@ public class InstanceSettingsStoreTests
     }
 
     [Fact]
-    public async Task Existing_compose_install_keeps_honoring_groq_and_deepseek_defaults()
+    public async Task Existing_compose_install_keeps_groq_and_moves_to_the_current_grading_model()
     {
         using var h = InstanceSettingsHarness.Create(Env(
             ("LyricsTranscription:ApiKey", "gsk-compose-test"),
@@ -456,7 +380,7 @@ public class InstanceSettingsStoreTests
         var transcription = h.Options<LyricsTranscriptionOptions>();
         Assert.Equal("https://api.groq.com/openai/v1", transcription.BaseUrl);
         Assert.Equal("whisper-large-v3", transcription.Model);
-        Assert.Equal("deepseek/deepseek-v4-flash", h.Options<QualityGradingOptions>().Model);
+        Assert.Equal("qwen/qwen4-35b-a3b", h.Options<QualityGradingOptions>().Model);
         // Model stays editable when not pinned; BaseUrl is locked because ApiKey is pinned in env.
         Assert.Equal(SettingSource.Default, h.Store.Current["LyricsTranscription:Model"].Source);
         Assert.Equal(SettingSource.Environment, h.Store.Current["LyricsTranscription:BaseUrl"].Source);

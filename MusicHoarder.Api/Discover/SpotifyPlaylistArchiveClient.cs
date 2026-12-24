@@ -18,13 +18,16 @@ public sealed class SpotifyPlaylistArchiveClient(
 {
     private const string CatalogKey = "spotify_archive:catalog";
     private const string OEmbedUrl = "https://open.spotify.com/oembed?url=https://open.spotify.com/playlist/";
+    // The limit counts JSON bytes after decompression.
+    private const long MaxArchiveJsonBytes = 64 * 1024 * 1024;
     private static readonly TimeSpan FailureRetryAfter = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan CoverTtl = TimeSpan.FromHours(24);
     private static readonly TimeSpan MissingCoverTtl = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan CoverTimeout = TimeSpan.FromSeconds(5);
 
-    private readonly SemaphoreSlim catalogGate = new(1, 1);
+    private readonly Lock catalogLock = new();
     private readonly SemaphoreSlim coverGate = new(6, 6);
+    private Task<CatalogEntry>? inFlightCatalogLoad;
 
     /// <summary>The repos read when <see cref="MusicEnricherOptions.SpotifyPlaylistArchiveSources"/> is empty, oldest first.</summary>
     public static readonly string[] DefaultSources =
@@ -99,9 +102,17 @@ public sealed class SpotifyPlaylistArchiveClient(
         await coverGate.WaitAsync(ct);
         try
         {
+            // The page asks again for a cover that was late, so another caller may have found it while
+            // this one waited its turn.
+            if (cache.TryGetValue(cacheKey, out cached) && cached is not null)
+                return cached.Url;
+
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(CoverTimeout);
             var url = await FetchCoverAsync(playlistId, timeout.Token, ct);
+            // A lookup that failed never replaces one that ran beside it and found the cover.
+            if (url is null && cache.TryGetValue(cacheKey, out cached) && cached is not null)
+                return cached.Url;
             cache.Set(cacheKey, new CoverEntry(url), url is null ? MissingCoverTtl : CoverTtl);
             return url;
         }
@@ -138,59 +149,113 @@ public sealed class SpotifyPlaylistArchiveClient(
     {
         try
         {
-            using var response = await http.GetAsync($"{baseUrl}/playlists/pretty/{playlistId}.json", ct);
+            using var response = await http.GetAsync(
+                $"{baseUrl}/playlists/pretty/{playlistId}.json",
+                HttpCompletionOption.ResponseHeadersRead,
+                ct);
             if (!response.IsSuccessStatusCode)
                 return null;
             await using var body = await response.Content.ReadAsStreamAsync(ct);
-            return ArchiveFormat.ParseTracks(body);
+            return await ArchiveFormat.ParseTracksAsync(new BoundedReadStream(body, MaxArchiveJsonBytes), ct);
         }
-        catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException && !ct.IsCancellationRequested)
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or OperationCanceledException && !ct.IsCancellationRequested)
         {
             logger.LogWarning(ex, "Could not read playlist {PlaylistId} from archive source {Source}", playlistId, baseUrl);
             return null;
         }
     }
 
-    private async Task<CatalogEntry> LoadCatalogAsync(CancellationToken ct)
+    private Task<CatalogEntry> LoadCatalogAsync(CancellationToken ct)
     {
         if (cache.TryGetValue(CatalogKey, out CatalogEntry? cached) && cached is not null)
-            return cached;
+            return Task.FromResult(cached);
 
-        await catalogGate.WaitAsync(ct);
-        try
+        ct.ThrowIfCancellationRequested();
+
+        Task<CatalogEntry> load;
+        TaskCompletionSource<CatalogEntry>? owner = null;
+        lock (catalogLock)
         {
             if (cache.TryGetValue(CatalogKey, out cached) && cached is not null)
-                return cached;
+                return Task.FromResult(cached);
 
-            var sources = Sources();
-            var parsed = new List<IReadOnlyList<ArchivedPlaylist>>();
-            var newestFailed = -1;
-            for (var i = 0; i < sources.Length; i++)
+            if (inFlightCatalogLoad is not null)
             {
-                switch (await TryFetchMetadataAsync(sources[i], ct))
-                {
-                    case SourceRead.Read read: parsed.Add(read.Playlists); break;
-                    case SourceRead.Failed: newestFailed = i; break;
-                }
+                load = inFlightCatalogLoad;
             }
+            else
+            {
+                owner = new TaskCompletionSource<CatalogEntry>(TaskCreationOptions.RunContinuationsAsynchronously);
+                inFlightCatalogLoad = load = owner.Task;
+            }
+        }
 
-            var entry = parsed.Count == 0 && newestFailed >= 0
-                ? new CatalogEntry(null, newestFailed)
-                : new CatalogEntry(ArchiveFormat.Merge(parsed), newestFailed);
-            cache.Set(CatalogKey, entry, newestFailed >= 0 ? FailureRetryAfter : CacheTtl());
-            return entry;
+        if (owner is not null)
+            _ = RunCatalogRefreshAsync(owner);
+
+        return load.WaitAsync(ct);
+    }
+
+    private async Task RunCatalogRefreshAsync(TaskCompletionSource<CatalogEntry> completion)
+    {
+        try
+        {
+            var entry = await FetchCatalogAsync();
+            ClearInFlightCatalogLoad(completion.Task);
+            completion.TrySetResult(entry);
+        }
+        catch (Exception ex)
+        {
+            ClearInFlightCatalogLoad(completion.Task);
+            completion.TrySetException(ex);
+            // Observe the faulted task so if all callers cancelled via WaitAsync(ct), GC will not raise UnobservedTaskException.
+            _ = completion.Task.Exception;
         }
         finally
         {
-            catalogGate.Release();
+            ClearInFlightCatalogLoad(completion.Task);
         }
+    }
+
+    private void ClearInFlightCatalogLoad(Task<CatalogEntry> task)
+    {
+        lock (catalogLock)
+        {
+            if (ReferenceEquals(inFlightCatalogLoad, task))
+                inFlightCatalogLoad = null;
+        }
+    }
+
+    private async Task<CatalogEntry> FetchCatalogAsync()
+    {
+        var sources = Sources();
+        var reads = await Task.WhenAll(sources.Select(source => TryFetchMetadataAsync(source, CancellationToken.None)));
+        var parsed = new List<IReadOnlyList<ArchivedPlaylist>>(sources.Length);
+        var newestFailed = -1;
+        for (var i = 0; i < reads.Length; i++)
+        {
+            switch (reads[i])
+            {
+                case SourceRead.Read read: parsed.Add(read.Playlists); break;
+                case SourceRead.Failed: newestFailed = i; break;
+            }
+        }
+
+        var entry = parsed.Count == 0 && newestFailed >= 0
+            ? new CatalogEntry(null, newestFailed)
+            : new CatalogEntry(ArchiveFormat.Merge(parsed), newestFailed);
+        cache.Set(CatalogKey, entry, newestFailed >= 0 ? FailureRetryAfter : CacheTtl());
+        return entry;
     }
 
     private async Task<SourceRead> TryFetchMetadataAsync(string baseUrl, CancellationToken ct)
     {
         try
         {
-            using var response = await http.GetAsync($"{baseUrl}/playlists/metadata/metadata-full.json.br", ct);
+            using var response = await http.GetAsync(
+                $"{baseUrl}/playlists/metadata/metadata-full.json.br",
+                HttpCompletionOption.ResponseHeadersRead,
+                ct);
             // A repo that was deleted or renamed answers 404 for good: it holds nothing, which is not a failure
             // worth retrying every minute.
             if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
@@ -201,9 +266,10 @@ public sealed class SpotifyPlaylistArchiveClient(
             response.EnsureSuccessStatusCode();
             await using var compressed = await response.Content.ReadAsStreamAsync(ct);
             await using var json = new BrotliStream(compressed, CompressionMode.Decompress);
-            return new SourceRead.Read(ArchiveFormat.ParseMetadata(json, baseUrl));
+            return new SourceRead.Read(await ArchiveFormat.ParseMetadataAsync(
+                new BoundedReadStream(json, MaxArchiveJsonBytes), baseUrl, ct));
         }
-        catch (Exception ex) when (ex is HttpRequestException or JsonException or InvalidDataException or TaskCanceledException && !ct.IsCancellationRequested)
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or InvalidDataException or OperationCanceledException && !ct.IsCancellationRequested)
         {
             logger.LogWarning(ex, "Could not read the Spotify playlist archive source {Source}", baseUrl);
             return new SourceRead.Failed();
@@ -218,4 +284,41 @@ public sealed class SpotifyPlaylistArchiveClient(
             .ToArray();
 
     private TimeSpan CacheTtl() => TimeSpan.FromMinutes(Math.Max(1, options.Value.SpotifyPlaylistArchiveCacheMinutes));
+
+    /// <summary>
+    /// Limits reads to <paramref name="maxBytes"/> plus one byte to detect excess data.
+    /// A <see cref="JsonException"/> makes both fetch paths treat the file as unreadable.
+    /// </summary>
+    private sealed class BoundedReadStream(Stream inner, long maxBytes) : Stream
+    {
+        private long read;
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+
+        public override int Read(byte[] buffer, int offset, int count) =>
+            Count(inner.Read(buffer, offset, (int)Math.Min(count, maxBytes - read + 1)));
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+            Count(await inner.ReadAsync(buffer[..(int)Math.Min(buffer.Length, maxBytes - read + 1)], cancellationToken));
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        private int Count(int bytes)
+        {
+            read += bytes;
+            return read <= maxBytes
+                ? bytes
+                : throw new JsonException($"The archive file holds more than {maxBytes} bytes of JSON.");
+        }
+    }
 }

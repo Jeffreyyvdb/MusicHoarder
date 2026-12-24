@@ -1,3 +1,4 @@
+import { offlineStore } from '#lib/stores/offline.svelte.ts';
 import { nativePlatform, nativePlugin, type NativePlatform, type NativePlugin } from './shell.ts';
 
 /**
@@ -56,17 +57,22 @@ export interface NativeTrack {
   songId?: number;
   /** The account a skip of it belongs to; the device keeps it with the skip. */
   accountId?: string;
+  /** Per-track ReplayGain linear amplitude multiplier (1.0 = unity / disabled). */
+  gain?: number;
 }
 
 /** A press on the lock screen, Control Center, a headset or a car display. */
 export type RemoteCommand = 'play' | 'pause' | 'toggle' | 'next' | 'previous' | 'seek';
+
+/** Repeat mode forwarded to the native player (`one` loops the current track in place). */
+export type NativeRepeatMode = 'off' | 'all' | 'one';
 
 interface NativeState {
   loadId: number;
   seq: number;
   /** Which entry of `trail` is on the device now. */
   index: number;
-  trail: string[];
+  trail?: string[];
   status: 'playing' | 'waiting' | 'paused';
   position: number;
   duration: number;
@@ -131,6 +137,8 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
   private upcomingSent = '';
   private commands = { next: false, previous: false };
   private commandsDirty = false;
+  private repeatMode: NativeRepeatMode = 'off';
+  private repeatDirty = false;
 
   private last: NativeState | null = null;
   private lastError: { index: number; kind: string } | null = null;
@@ -280,8 +288,11 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
       this.send('stop');
       return;
     }
-    if (this.inFinish && this.catchingUp && this.trail[this.adopted] === this.url) {
-      // The track the device moved on to by itself: nothing to send.
+    const playing = this.trail[this.adopted];
+    if (this.inFinish && this.catchingUp && playing && sameStream(playing, this.url)) {
+      // The track the device moved on to by itself: nothing to send. It may have it in another
+      // quality than the store would pick now, after the network changed while the page slept.
+      this.url = playing;
       this.adopted += 1;
       this.followed = true;
       this.adoptedNow = true;
@@ -357,6 +368,14 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
     this.scheduleFlush();
   }
 
+  /** How the device handles the end of the current track (`one` loops it in place). */
+  setRepeatMode(mode: NativeRepeatMode): void {
+    if (this.repeatMode === mode) return;
+    this.repeatMode = mode;
+    this.repeatDirty = true;
+    this.scheduleFlush();
+  }
+
   /**
    * Whether there is a route sheet to open. Android's output switcher sits on the media
    * notification instead, where the system puts it.
@@ -419,6 +438,7 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
       });
       this.upcomingDirty = true;
       this.commandsDirty = true;
+      this.repeatDirty = true;
     } else if (this.adoptedNow) {
       this.adoptedNow = false;
       if (this.adopted < this.trail.length) queueMicrotask(() => this.catchUp());
@@ -432,13 +452,17 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
       this.commandsDirty = false;
       this.send('setCommands', this.commands);
     }
+    if (this.repeatDirty) {
+      this.repeatDirty = false;
+      this.send('setRepeatMode', { mode: this.repeatMode });
+    }
     // While the store is behind, its idea of what follows is behind too.
     if (this.upcomingDirty && this.url && !this.catchingUp && !this.stale) {
       this.upcomingDirty = false;
       // `at` names the track this list follows, as the device counts them: one that has moved on
       // by itself since must not take the list as following where it is now.
       const at = this.offset + this.adopted - 1;
-      const sent = `${this.loadId}:${at}:${this.upcoming.map((track) => track.url).join('\n')}`;
+      const sent = `${this.loadId}:${at}:${this.upcoming.map((track) => `${track.url}@${track.gain ?? 1}`).join('\n')}`;
       // The store says what follows on every load and queue change; mostly it is what the device
       // already holds, and 20 tracks need not cross the bridge again to say so.
       if (sent !== this.upcomingSent) {
@@ -461,7 +485,8 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
       album: this.meta?.album ?? '',
       artwork: this.meta?.artwork ? absolute(this.meta.artwork) : null,
       ...(this.meta?.songId === undefined ? {} : { songId: this.meta.songId }),
-      ...(this.meta?.accountId === undefined ? {} : { accountId: this.meta.accountId })
+      ...(this.meta?.accountId === undefined ? {} : { accountId: this.meta.accountId }),
+      ...(this.meta?.gain === undefined ? {} : { gain: this.meta.gain })
     };
   }
 
@@ -472,7 +497,9 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
    */
   private takeOver(state: NativeState | null): void {
     const at =
-      state && state.status !== 'paused' && this.url ? state.trail.lastIndexOf(this.url) : -1;
+      state && state.status !== 'paused' && this.url && Array.isArray(state.trail)
+        ? state.trail.lastIndexOf(this.url)
+        : -1;
     if (!state || at < 0 || at > state.index) {
       this.scheduleFlush(); // sent as any load is, replacing whatever the device holds
       return;
@@ -489,6 +516,7 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
     }
     this.upcomingDirty = true;
     this.commandsDirty = true;
+    this.repeatDirty = true;
     this.onState(state);
     this.scheduleFlush();
   }
@@ -503,20 +531,25 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
   }
 
   private onState(report: NativeState): void {
-    if (!report || report.loadId !== this.loadId || this.pending || !Array.isArray(report.trail)) {
+    if (!report || report.loadId !== this.loadId || this.pending) {
       return;
     }
-    const state =
-      this.offset > 0
-        ? { ...report, trail: report.trail.slice(this.offset), index: report.index - this.offset }
-        : report;
+    const index = report.index - this.offset;
+    if (Array.isArray(report.trail)) {
+      if (report.trail.length - this.offset > this.trail.length) {
+        this.trail = this.offset > 0 ? report.trail.slice(this.offset) : report.trail;
+      }
+    } else if (index >= this.trail.length) {
+      if (!this.stale) this.refresh();
+      return;
+    }
+    const state = this.offset > 0 ? { ...report, index } : report;
     this.last = state;
-    if (state.trail.length > this.trail.length) this.trail = state.trail;
     if (this.adopted < this.trail.length) {
       if (!this.catchingUp && !this.stale) this.catchUp();
       return;
     }
-    if (this.catchingUp || this.stale || state.index !== this.adopted - 1) return;
+    if (this.catchingUp || this.stale || index !== this.adopted - 1) return;
     this.apply(state);
     if (state.ended) this.tail();
   }
@@ -680,8 +713,12 @@ export class NativeAudio extends EventTarget implements PlayerAudio {
   }
 }
 
+/** Whether two URLs stream the same song, in whatever quality. */
+const sameStream = (a: string, b: string) => a.split('?')[0] === b.split('?')[0];
+
 function absolute(url: string): string {
   try {
+    if (offlineStore.bundled) return offlineStore.mediaAddress(url);
     return new URL(url, typeof location === 'undefined' ? undefined : location.href).href;
   } catch {
     return url;

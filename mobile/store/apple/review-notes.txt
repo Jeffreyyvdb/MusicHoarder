@@ -1,0 +1,24 @@
+WHAT IT IS
+MusicHoarder plays the music library on a server the user runs. The app has no server of its own: the first screen asks for an address.
+
+HOW TO SIGN IN
+1. On the first screen, enter: musichoarder.app
+2. Tap Continue.
+3. Tap "Try the demo". No username or password is needed.
+The demo is a shared, read-only account. Its music is freely licensed.
+
+ACCOUNT DELETION (5.1.1(v))
+The demo account is shared by everyone, so it cannot be deleted. To see account deletion, sign out and sign in with the email address and password in the sign-in information. Then open Settings, Account, and choose "Delete account..." at the bottom. The server records the request. An administrator carries out the deletion within 30 days, and the server sends an email to confirm it. An administrator does this because the account's songs can share stored files with other people's libraries. The person's data is erased. Stored music files stay, and https://musichoarder.app/delete-account lists what else is kept.
+Accounts exist by invitation only.
+
+NATIVE FEATURES (4.2)
+The library pages come from the user's server. These parts are native Swift code and work outside the web page:
+- Playback. The queue plays in an AVQueuePlayer. Play an album, lock the phone, and the next songs start by themselves, with controls on the lock screen and in Control Center.
+- Offline listening. Open an album and tap the round arrow button beside Play and Shuffle. The songs are copied from the user's server over Wi-Fi, also while the phone is locked. Turn on Airplane Mode, start the app again, and they play.
+- Home Screen widgets. Add "Now Playing" or "Last played" from the widget gallery. They show the current song with its controls, and the albums played most recently.
+
+MUSIC SOURCES (5.2.3)
+The app plays, and keeps offline copies of, songs that are already in the user's library on their server. It has no feature that gets music or video from other services. MusicHoarder's server is a separate open-source program that people install themselves. Its web interface in a browser also has features for adding music to a library, including from other services. The iOS app leaves those out for every user.
+
+NOTIFICATIONS
+Notifications are optional and off until the user turns them on in Settings, Preferences. The app never asks at launch.

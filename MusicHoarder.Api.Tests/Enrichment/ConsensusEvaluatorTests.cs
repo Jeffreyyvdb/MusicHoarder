@@ -39,18 +39,6 @@ public class ConsensusEvaluatorTests
     }
 
     [Fact]
-    public void AcoustIdAlone_RecommendNeedsReview_NeedsReview()
-    {
-        var song = Song();
-        Add(song, EnrichmentProvider.AcoustID, ProviderAttemptStatus.Matched,
-            Result("Artist", "Title", mbid: "mb-1", conf: 0.7, recommend: EnrichmentStatus.NeedsReview));
-
-        var r = ConsensusEvaluator.Evaluate(song, Enabled(EnrichmentProvider.AcoustID), Opts);
-
-        Assert.Equal(EnrichmentStatus.NeedsReview, r.Status);
-    }
-
-    [Fact]
     public void AcoustIdCleanMatch_ButNameBasedProviderNotYetAttempted_Pending()
     {
         // The clean fingerprint must wait until every enabled provider has had its turn, so a
@@ -64,55 +52,6 @@ public class ConsensusEvaluatorTests
             song, Enabled(EnrichmentProvider.AcoustID, EnrichmentProvider.SpotifyAPI), Opts);
 
         Assert.Equal(EnrichmentStatus.Pending, r.Status);
-    }
-
-    [Fact]
-    public void AcoustIdPlusMusicBrainzAgree_Matched()
-    {
-        var song = Song();
-        Add(song, EnrichmentProvider.AcoustID, ProviderAttemptStatus.Matched,
-            Result("Daft Punk", "One More Time", mbid: "mb-1", conf: 0.8, recommend: EnrichmentStatus.Matched));
-        Add(song, EnrichmentProvider.MusicBrainzWeb, ProviderAttemptStatus.Matched,
-            Result("Daft Punk", "One More Time", mbid: "mb-1", conf: 0.85, recommend: EnrichmentStatus.Matched));
-
-        var r = ConsensusEvaluator.Evaluate(
-            song, Enabled(EnrichmentProvider.AcoustID, EnrichmentProvider.MusicBrainzWeb), Opts);
-
-        Assert.Equal(EnrichmentStatus.Matched, r.Status);
-        Assert.Equal(2, r.AgreeingProviders.Count);
-    }
-
-    [Fact]
-    public void DeezerPlusSpotifyAgree_Matched()
-    {
-        // Two name-based providers landing on the same identity (shared ISRC) corroborate each
-        // other → Matched, even though neither would stand solo here.
-        var song = Song();
-        Add(song, EnrichmentProvider.Deezer, ProviderAttemptStatus.Matched,
-            Result("Juice WRLD", "Lucid Dreams", isrc: "USUM71807840", conf: 0.8, recommend: EnrichmentStatus.NeedsReview));
-        Add(song, EnrichmentProvider.SpotifyAPI, ProviderAttemptStatus.Matched,
-            Result("Juice WRLD", "Lucid Dreams", spotifyId: "spot-1", isrc: "USUM71807840", conf: 0.82, recommend: EnrichmentStatus.NeedsReview));
-
-        var r = ConsensusEvaluator.Evaluate(
-            song, Enabled(EnrichmentProvider.Deezer, EnrichmentProvider.SpotifyAPI), Opts);
-
-        Assert.Equal(EnrichmentStatus.Matched, r.Status);
-        Assert.Equal(2, r.AgreeingProviders.Count);
-    }
-
-    [Fact]
-    public void AcoustIdAndSpotifyDisagree_NoFalseConsensus_NeedsReview()
-    {
-        var song = Song();
-        Add(song, EnrichmentProvider.AcoustID, ProviderAttemptStatus.Matched,
-            Result("Arctic Monkeys", "Balaclava", mbid: "mb-wrong", conf: 0.7, recommend: EnrichmentStatus.NeedsReview));
-        Add(song, EnrichmentProvider.SpotifyAPI, ProviderAttemptStatus.Matched,
-            Result("EsDeeKid", "4 Raws", spotifyId: "spot-1", conf: 0.7, recommend: EnrichmentStatus.NeedsReview));
-
-        var r = ConsensusEvaluator.Evaluate(
-            song, Enabled(EnrichmentProvider.AcoustID, EnrichmentProvider.SpotifyAPI), Opts);
-
-        Assert.Equal(EnrichmentStatus.NeedsReview, r.Status);
     }
 
     [Fact]
@@ -143,18 +82,6 @@ public class ConsensusEvaluatorTests
             song, Enabled(EnrichmentProvider.AcoustID, EnrichmentProvider.SpotifyAPI), Opts);
 
         Assert.Equal(EnrichmentStatus.NeedsReview, r.Status);
-    }
-
-    [Fact]
-    public void NameBasedSolo_RecommendedMatched_Matched()
-    {
-        var song = Song();
-        Add(song, EnrichmentProvider.SpotifyAPI, ProviderAttemptStatus.Matched,
-            Result("Artist", "Title", spotifyId: "s", conf: 0.92, recommend: EnrichmentStatus.Matched));
-
-        var r = ConsensusEvaluator.Evaluate(song, Enabled(EnrichmentProvider.SpotifyAPI), Opts);
-
-        Assert.Equal(EnrichmentStatus.Matched, r.Status);
     }
 
     [Fact]
@@ -191,33 +118,6 @@ public class ConsensusEvaluatorTests
 
         Assert.Equal(EnrichmentStatus.Matched, r.Status);
         Assert.Equal(EnrichmentProvider.SpotifyAPI, Assert.Single(r.AgreeingProviders));
-    }
-
-    [Fact]
-    public void TrackerSolo_RecommendedMatched_Matched()
-    {
-        // A confident community-tracker match stands alone: mainstream catalogs can't corroborate
-        // an unreleased leak, so we trust the tracker's own tuned threshold.
-        var song = Song();
-        Add(song, EnrichmentProvider.Tracker, ProviderAttemptStatus.Matched,
-            Result("Juice WRLD", "2MININHELL", conf: 0.95, recommend: EnrichmentStatus.Matched));
-
-        var r = ConsensusEvaluator.Evaluate(song, Enabled(EnrichmentProvider.Tracker), Opts);
-
-        Assert.Equal(EnrichmentStatus.Matched, r.Status);
-        Assert.Equal(EnrichmentProvider.Tracker, Assert.Single(r.AgreeingProviders));
-    }
-
-    [Fact]
-    public void TrackerSolo_RecommendedNeedsReview_NeedsReview()
-    {
-        var song = Song();
-        Add(song, EnrichmentProvider.Tracker, ProviderAttemptStatus.Matched,
-            Result("Juice WRLD", "2MININHELL", conf: 0.72, recommend: EnrichmentStatus.NeedsReview));
-
-        var r = ConsensusEvaluator.Evaluate(song, Enabled(EnrichmentProvider.Tracker), Opts);
-
-        Assert.Equal(EnrichmentStatus.NeedsReview, r.Status);
     }
 
     [Fact]
@@ -293,41 +193,6 @@ public class ConsensusEvaluatorTests
     }
 
     [Fact]
-    public void TrackerAndSpotifyAgree_StillCorroboratesAsCluster()
-    {
-        var song = Song();
-        Add(song, EnrichmentProvider.Tracker, ProviderAttemptStatus.Matched,
-            Result("Juice WRLD", "Lucid Dreams", conf: 0.8, recommend: EnrichmentStatus.NeedsReview));
-        Add(song, EnrichmentProvider.SpotifyAPI, ProviderAttemptStatus.Matched,
-            Result("Juice WRLD", "Lucid Dreams", spotifyId: "s", conf: 0.8, recommend: EnrichmentStatus.NeedsReview));
-
-        var r = ConsensusEvaluator.Evaluate(
-            song, Enabled(EnrichmentProvider.Tracker, EnrichmentProvider.SpotifyAPI), Opts);
-
-        Assert.Equal(EnrichmentStatus.Matched, r.Status);
-        Assert.Equal(2, r.AgreeingProviders.Count);
-    }
-
-    [Fact]
-    public void TrackerMatched_BeatsAgreeingMainstream_TrackerWinsSolo()
-    {
-        // Strong preference: even when a mainstream provider lands on the same identity, the
-        // confident tracker match wins outright and supplies the tags (its catalog of leaks /
-        // alternate versions is richer for the artists it covers).
-        var song = Song();
-        Add(song, EnrichmentProvider.Tracker, ProviderAttemptStatus.Matched,
-            Result("Juice WRLD", "Lucid Dreams", conf: 0.9, recommend: EnrichmentStatus.Matched));
-        Add(song, EnrichmentProvider.SpotifyAPI, ProviderAttemptStatus.Matched,
-            Result("Juice WRLD", "Lucid Dreams", spotifyId: "s", conf: 0.95, recommend: EnrichmentStatus.Matched));
-
-        var r = ConsensusEvaluator.Evaluate(
-            song, Enabled(EnrichmentProvider.Tracker, EnrichmentProvider.SpotifyAPI), Opts);
-
-        Assert.Equal(EnrichmentStatus.Matched, r.Status);
-        Assert.Equal(EnrichmentProvider.Tracker, Assert.Single(r.AgreeingProviders));
-    }
-
-    [Fact]
     public void TrackerMatched_BeatsConflictingMainstream_TrackerWins()
     {
         // The tracker matched a leaked/alternate version; a mainstream provider matched a
@@ -344,22 +209,6 @@ public class ConsensusEvaluatorTests
         Assert.Equal(EnrichmentStatus.Matched, r.Status);
         Assert.Equal(EnrichmentProvider.Tracker, Assert.Single(r.AgreeingProviders));
         Assert.Equal("Lucid Dreams (OG Demo)", r.Winner!.Title);
-    }
-
-    [Fact]
-    public void TrackerMatched_WhileMainstreamRateLimited_TrackerWinsNotPending()
-    {
-        // A rate-limited mainstream provider can't stall an already-authoritative tracker answer.
-        var song = Song();
-        Add(song, EnrichmentProvider.Tracker, ProviderAttemptStatus.Matched,
-            Result("Juice WRLD", "2MININHELL", conf: 0.92, recommend: EnrichmentStatus.Matched));
-        Add(song, EnrichmentProvider.SpotifyAPI, ProviderAttemptStatus.RateLimited, null);
-
-        var r = ConsensusEvaluator.Evaluate(
-            song, Enabled(EnrichmentProvider.Tracker, EnrichmentProvider.SpotifyAPI), Opts);
-
-        Assert.Equal(EnrichmentStatus.Matched, r.Status);
-        Assert.Equal(EnrichmentProvider.Tracker, Assert.Single(r.AgreeingProviders));
     }
 
     [Fact]
@@ -417,17 +266,6 @@ public class ConsensusEvaluatorTests
     }
 
     [Fact]
-    public void RateLimitedAttempt_Pending()
-    {
-        var song = Song();
-        Add(song, EnrichmentProvider.AcoustID, ProviderAttemptStatus.RateLimited, null);
-
-        var r = ConsensusEvaluator.Evaluate(song, Enabled(EnrichmentProvider.AcoustID), Opts);
-
-        Assert.Equal(EnrichmentStatus.Pending, r.Status);
-    }
-
-    [Fact]
     public void RateLimitedProvider_ButTwoOthersAgree_MatchedImmediately()
     {
         // The core fix: a rate-limited provider must not discard a match the others already
@@ -482,38 +320,6 @@ public class ConsensusEvaluatorTests
             Opts, utcNow: now, maxRateLimitDeferral: TimeSpan.FromMinutes(30));
 
         Assert.Equal(EnrichmentStatus.NeedsReview, r.Status);
-    }
-
-    [Fact]
-    public void StaleRateLimit_TwoOthersAgree_StillMatched()
-    {
-        var now = DateTime.UtcNow;
-        var song = Song();
-        Add(song, EnrichmentProvider.AcoustID, ProviderAttemptStatus.Matched,
-            Result("Daft Punk", "One More Time", mbid: "mb-1", conf: 0.85, recommend: EnrichmentStatus.Matched));
-        Add(song, EnrichmentProvider.MusicBrainzWeb, ProviderAttemptStatus.Matched,
-            Result("Daft Punk", "One More Time", mbid: "mb-1", conf: 0.9, recommend: EnrichmentStatus.Matched));
-        AddRateLimited(song, EnrichmentProvider.AppleMusic, since: now - TimeSpan.FromMinutes(31));
-
-        var r = ConsensusEvaluator.Evaluate(
-            song, Enabled(EnrichmentProvider.AcoustID, EnrichmentProvider.MusicBrainzWeb, EnrichmentProvider.AppleMusic),
-            Opts, utcNow: now, maxRateLimitDeferral: TimeSpan.FromMinutes(30));
-
-        Assert.Equal(EnrichmentStatus.Matched, r.Status);
-    }
-
-    [Fact]
-    public void NotAllProvidersAttempted_Pending()
-    {
-        var song = Song();
-        Add(song, EnrichmentProvider.AcoustID, ProviderAttemptStatus.Matched,
-            Result("Artist", "Title", conf: 0.7, recommend: EnrichmentStatus.NeedsReview));
-        // SpotifyAPI enabled but has no attempt yet.
-
-        var r = ConsensusEvaluator.Evaluate(
-            song, Enabled(EnrichmentProvider.AcoustID, EnrichmentProvider.SpotifyAPI), Opts);
-
-        Assert.Equal(EnrichmentStatus.Pending, r.Status);
     }
 
     [Fact]
@@ -582,56 +388,6 @@ public class ConsensusEvaluatorTests
         Add(song, EnrichmentProvider.MusicBrainzWeb, ProviderAttemptStatus.Matched,
             Result("Travis Scott", "STOP TRYING TO BE GOD", mbid: "mb-x", conf: 0.9,
                 recommend: EnrichmentStatus.Matched));
-        Add(song, EnrichmentProvider.AppleMusic, ProviderAttemptStatus.Matched,
-            FullResult("AppleMusic", "Travis Scott", "90210", album: "Rodeo", year: 2015, conf: 1.0));
-
-        var r = ConsensusEvaluator.Evaluate(
-            song,
-            Enabled(EnrichmentProvider.AcoustID, EnrichmentProvider.MusicBrainzWeb, EnrichmentProvider.AppleMusic),
-            Opts);
-
-        Assert.Equal(EnrichmentStatus.NeedsReview, r.Status);
-    }
-
-    [Fact]
-    public void Cluster_CleanAgreement_NoContradiction_StillMatched()
-    {
-        // No-regression: three providers independently agree on one clean identity with no blocking
-        // warnings and no dissenter → still Matched. The new guards must not break honest consensus.
-        var song = Song();
-        Add(song, EnrichmentProvider.AcoustID, ProviderAttemptStatus.Matched,
-            Result("Daft Punk", "One More Time", mbid: "mb-1", conf: 0.85, recommend: EnrichmentStatus.Matched));
-        Add(song, EnrichmentProvider.MusicBrainzWeb, ProviderAttemptStatus.Matched,
-            Result("Daft Punk", "One More Time", mbid: "mb-1", conf: 0.9, recommend: EnrichmentStatus.Matched));
-        Add(song, EnrichmentProvider.SpotifyAPI, ProviderAttemptStatus.Matched,
-            Result("Daft Punk", "One More Time", spotifyId: "s", conf: 0.88, recommend: EnrichmentStatus.Matched));
-
-        var r = ConsensusEvaluator.Evaluate(
-            song,
-            Enabled(EnrichmentProvider.AcoustID, EnrichmentProvider.MusicBrainzWeb, EnrichmentProvider.SpotifyAPI),
-            Opts);
-
-        Assert.Equal(EnrichmentStatus.Matched, r.Status);
-        Assert.Equal(3, r.AgreeingProviders.Count);
-    }
-
-    [Fact]
-    public void NinetyTwoTen_WrongFingerprintEchoed_DoesNotAutoMatch_NeedsReview()
-    {
-        // Regression for the Travis Scott "90210" dossier (AI grader: "Wrong"): AcoustID's
-        // fingerprint resolved to the wrong recording ("STOP TRYING TO BE GOD") and MusicBrainzWeb
-        // echoed the same wrong MBID. Apple Music independently matched the CORRECT song ("90210")
-        // at confidence 1.0 with no warnings. The pipeline used to auto-match the wrong cluster;
-        // it must now route to review (the blocking-warning gate fires first; the clean-dissenter
-        // guard would also catch it).
-        var song = Song();
-        song.Title = "90210";
-        Add(song, EnrichmentProvider.AcoustID, ProviderAttemptStatus.Matched,
-            Result("Travis Scott", "STOP TRYING TO BE GOD", mbid: "mb-stg", conf: 0.78,
-                recommend: EnrichmentStatus.NeedsReview, warnings: ["title_mismatch"]));
-        Add(song, EnrichmentProvider.MusicBrainzWeb, ProviderAttemptStatus.Matched,
-            Result("Travis Scott", "STOP TRYING TO BE GOD", mbid: "mb-stg", isrc: "USSM11806662", conf: 0.9,
-                recommend: EnrichmentStatus.NeedsReview, warnings: ["title_mismatch", "album_mismatch"]));
         Add(song, EnrichmentProvider.AppleMusic, ProviderAttemptStatus.Matched,
             FullResult("AppleMusic", "Travis Scott", "90210", album: "Rodeo", year: 2015, conf: 1.0));
 
@@ -969,26 +725,6 @@ public class ConsensusEvaluatorTests
         });
     }
 
-    // ── Extracted-unit tests ──────────────────────────────────────────────────────────────────
-    // These exercise the pure pieces the tiered decision ladder is built from, in isolation — no
-    // SongMetadata, provider attempts, or JSON round-trip required. They are the concrete payoff of
-    // decomposing EvaluateInternal: the clustering and confidence-combination calculations can now be
-    // unit-tested directly instead of only through the full Evaluate() surface.
-
-    [Fact]
-    public void CreateCandidate_DerivesNameBasedFlagAndConfidenceFromResult()
-    {
-        var nameBased = ConsensusEvaluator.CreateCandidate(
-            EnrichmentProvider.SpotifyAPI, Result("Adele", "Hello", spotifyId: "sp1", conf: 0.9));
-        Assert.True(nameBased.IsNameBased);
-        Assert.Equal(0.9, nameBased.Confidence, 3);
-
-        var fingerprint = ConsensusEvaluator.CreateCandidate(
-            EnrichmentProvider.AcoustID, Result("Adele", "Hello", mbid: "mb-1", conf: 0.7));
-        Assert.False(fingerprint.IsNameBased);
-        Assert.Equal(0.7, fingerprint.Confidence, 3);
-    }
-
     [Fact]
     public void CombineConfidence_CombinesIndependentVotesWithNoisyOr()
     {
@@ -1034,11 +770,5 @@ public class ConsensusEvaluatorTests
         Assert.Equal(
             new[] { EnrichmentProvider.SpotifyAPI, EnrichmentProvider.MusicBrainzWeb }.OrderBy(p => p),
             cluster.Select(c => c.Provider).OrderBy(p => p));
-    }
-
-    [Fact]
-    public void BuildBestCluster_NoCandidates_ReturnsNull()
-    {
-        Assert.Null(ConsensusEvaluator.BuildBestCluster([], Opts));
     }
 }

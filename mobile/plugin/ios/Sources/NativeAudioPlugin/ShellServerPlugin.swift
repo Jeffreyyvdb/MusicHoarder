@@ -14,7 +14,8 @@ public class ShellServerPlugin: CAPPlugin, CAPBridgedPlugin {
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "getServer", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setServer", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "clearServer", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "clearServer", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "checkServer", returnType: CAPPluginReturnPromise)
     ]
 
     /// UserDefaults key of the chosen server's origin. Read by the app's ServerBridgeViewController (CapacitorView.swift).
@@ -34,10 +35,22 @@ public class ShellServerPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
-    /// Take `url` as the server, if it is a MusicHoarder server reachable over https, and load it.
-    /// Rejected with a code the page words: `invalid`, `unreachable` or `not_musichoarder`.
+    /// Take `url` as the server, if it is a MusicHoarder server reachable over https (or plain http
+    /// on a private LAN host), and load it. Rejected with a code the page words: `invalid`,
+    /// `public_http`, `unreachable` or `not_musichoarder`.
     @objc func setServer(_ call: CAPPluginCall) {
-        guard let raw = call.getString("url"), let origin = Self.parse(raw) else {
+        guard let raw = call.getString("url") else {
+            call.reject("That is not a web address.", "invalid")
+            return
+        }
+        let origin: URL
+        switch Self.parse(raw) {
+        case .valid(let parsed):
+            origin = parsed
+        case .publicHTTP:
+            call.reject("Public server addresses must use https.", "public_http")
+            return
+        case .invalid:
             call.reject("That is not a web address.", "invalid")
             return
         }
@@ -64,6 +77,29 @@ public class ShellServerPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
+    /// Check whether the active server is reachable and still answers as MusicHoarder, without
+    /// mutating stored preferences or reloading the web view. Resolves `{ status }` with `ok`,
+    /// `unreachable`, or `not_musichoarder`.
+    @objc func checkServer(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            let loaded = self.bridge?.config.serverURL
+            guard let origin = loaded.flatMap({ Self.origin(of: $0) }) else {
+                call.resolve(["status": "unreachable"])
+                return
+            }
+            Self.verify(origin) { result in
+                DispatchQueue.main.async {
+                    switch result {
+                    case .success:
+                        call.resolve(["status": "ok"])
+                    case .failure(let error):
+                        call.resolve(["status": error.code])
+                    }
+                }
+            }
+        }
+    }
+
     // MARK: - Helpers
 
     /// After the reply has had a moment to reach the page that asked.
@@ -73,24 +109,95 @@ public class ShellServerPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
+    enum ParseResult: Equatable {
+        case valid(URL)
+        case publicHTTP
+        case invalid
+    }
+
     /// "music.example.com", "https://music.example.com/overview" → "https://music.example.com".
-    /// Plain http is refused, as iOS refuses it anyway.
-    static func parse(_ raw: String) -> URL? {
-        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        if text.isEmpty { return nil }
-        if !text.contains("://") { text = "https://" + text }
-        guard let url = URL(string: text), url.scheme?.lowercased() == "https" else { return nil }
-        return origin(of: url)
+    /// Scheme-less inputs default to https. Plain http is allowed only for private LAN hosts
+    /// (RFC 1918, RFC 4193, link-local, Tailscale CGNAT, loopback, and `.local` hostnames);
+    /// public http hosts return `.publicHTTP`.
+    static func parse(_ raw: String) -> ParseResult {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.isEmpty { return .invalid }
+        let candidate = text.contains("://") ? text : "https://" + text
+        guard let components = URLComponents(string: candidate),
+              let url = components.url,
+              let normalized = origin(of: url),
+              let scheme = normalized.scheme?.lowercased(),
+              let host = normalized.host?.lowercased()
+        else { return .invalid }
+        if scheme == "https" { return .valid(normalized) }
+        if scheme == "http" {
+            return isPrivateLanHost(host) ? .valid(normalized) : .publicHTTP
+        }
+        return .invalid
     }
 
     static func origin(of url: URL) -> URL? {
         guard let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http",
-              let host = url.host?.lowercased(), !host.isEmpty else { return nil }
+              let host = url.host?.lowercased(), !host.isEmpty,
+              !host.hasPrefix("."), !host.contains("..") else { return nil }
+        if let port = url.port, port <= 0 || port > 65535 { return nil }
         var parts = URLComponents()
         parts.scheme = scheme
-        parts.host = host
+        // `URL.host` gives an IPv6 address without the brackets that `URLComponents` needs.
+        parts.host = host.contains(":") ? "[\(host)]" : host
         parts.port = url.port
         return parts.url
+    }
+
+    static func isPrivateLanHost(_ host: String) -> Bool {
+        var clean = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if clean.hasPrefix("[") && clean.hasSuffix("]") {
+            clean = String(clean.dropFirst().dropLast())
+        }
+        if let zone = clean.firstIndex(of: "%") {
+            clean = String(clean[..<zone])
+        }
+        while clean.hasSuffix(".") {
+            clean.removeLast()
+        }
+        if clean.isEmpty || clean.hasPrefix(".") || clean.contains("..") {
+            return false
+        }
+        if clean == "localhost" || clean.hasSuffix(".localhost") { return true }
+        if clean.hasSuffix(".local") { return clean.count > ".local".count }
+
+        var v4 = in_addr()
+        if inet_pton(AF_INET, clean, &v4) == 1 {
+            let ip = UInt32(bigEndian: v4.s_addr)
+            return isPrivateIPv4Bytes(UInt8((ip >> 24) & 0xff), UInt8((ip >> 16) & 0xff))
+        }
+
+        var v6 = in6_addr()
+        if inet_pton(AF_INET6, clean, &v6) == 1 {
+            let bytes = withUnsafeBytes(of: v6) { Array($0) }
+            guard bytes.count == 16 else { return false }
+            // Loopback ::1
+            if bytes[0..<15].allSatisfy({ $0 == 0 }) && bytes[15] == 1 { return true }
+            // Unique Local fc00::/7 (RFC 4193)
+            if (bytes[0] & 0xfe) == 0xfc { return true }
+            // Link-local fe80::/10
+            if bytes[0] == 0xfe && (bytes[1] & 0xc0) == 0x80 { return true }
+            // IPv4-mapped IPv6 ::ffff:a.b.c.d
+            if bytes[0..<10].allSatisfy({ $0 == 0 }) && bytes[10] == 0xff && bytes[11] == 0xff {
+                return isPrivateIPv4Bytes(bytes[12], bytes[13])
+            }
+        }
+        return false
+    }
+
+    private static func isPrivateIPv4Bytes(_ b0: UInt8, _ b1: UInt8) -> Bool {
+        if b0 == 10 { return true }                       // 10.0.0.0/8 (RFC 1918)
+        if b0 == 127 { return true }                      // 127.0.0.0/8 (loopback)
+        if b0 == 169 && b1 == 254 { return true }         // 169.254.0.0/16 (link-local)
+        if b0 == 172 && (b1 & 0xf0) == 16 { return true } // 172.16.0.0/12 (RFC 1918)
+        if b0 == 192 && b1 == 168 { return true }         // 192.168.0.0/16 (RFC 1918)
+        if b0 == 100 && (b1 & 0xc0) == 64 { return true } // 100.64.0.0/10 (Tailscale CGNAT)
+        return false
     }
 
     private struct Failure: Error {

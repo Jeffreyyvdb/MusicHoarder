@@ -475,19 +475,18 @@ public class MusicVideoCandidateCacheTests
     }
 
     [Fact]
-    public async Task An_empty_search_is_not_remembered_and_counts_as_a_failure()
+    public async Task A_refused_search_is_not_remembered_and_three_in_a_row_end_the_pass()
     {
-        // A refused search (bot challenge, rate limit) comes back empty rather than throwing.
         await using var db = NewContext();
         await SeedUsersAsync(db);
         for (var i = 1; i <= 6; i++) db.Songs.Add(Song(i));
         await db.SaveChangesAsync();
-        _downloader.OnSuggest = _ => [];
+        _downloader.OnSuggest = _ => throw new MusicVideoSearchRefusedException("yt-dlp exited 1: HTTP Error 429");
 
         Assert.Equal(0, await Prefetch(db).RunAsync(default));
         Assert.Equal(3, _downloader.SuggestCalls.Count);
         Assert.All(await db.SongVideoCandidateSets.ToListAsync(),
-            set => Assert.Equal(MusicVideoCandidateCache.NoCandidatesError, set.Error));
+            set => Assert.Equal("yt-dlp exited 1: HTTP Error 429", set.Error));
 
         // The picker searches again instead of showing "no candidates" from memory.
         _downloader.OnSuggest = null;
@@ -496,24 +495,40 @@ public class MusicVideoCandidateCacheTests
     }
 
     [Fact]
-    public async Task A_search_that_finds_only_the_attached_video_is_not_remembered()
+    public async Task Searches_YouTube_answered_with_nothing_usable_do_not_end_the_pass()
     {
-        // The search puts the pinned current video first even when YouTube answered nothing.
         await using var db = NewContext();
         await SeedUsersAsync(db);
-        var song = Song(1);
-        db.Songs.Add(song);
+        for (var i = 1; i <= 6; i++) db.Songs.Add(Song(i));
         await db.SaveChangesAsync();
-        _downloader.OnSuggest = r => [new MusicVideoCandidate(r.PinnedIdOrUrl!, "", "", null, 0, null)];
+        _downloader.OnSuggest = _ => [];
 
-        var list = await Cache().SearchAsync(db, song, "vid-zzzzz", probeTop: true, default);
+        Assert.Equal(0, await Prefetch(db).RunAsync(default));
 
-        Assert.Empty(list.Candidates);
-        Assert.Equal(MusicVideoCandidateCache.NoCandidatesError, (await db.SongVideoCandidateSets.SingleAsync()).Error);
+        Assert.Equal(6, _downloader.SuggestCalls.Count);
+        Assert.All(await db.SongVideoCandidateSets.ToListAsync(),
+            set => Assert.Equal(MusicVideoCandidateCache.NoCandidatesError, set.Error));
     }
 
     [Fact]
-    public async Task An_empty_search_again_keeps_the_good_list_remembered_before()
+    public async Task An_answered_search_ends_a_run_of_refusals()
+    {
+        await using var db = NewContext();
+        await SeedUsersAsync(db);
+        for (var i = 1; i <= 6; i++) db.Songs.Add(Song(i));
+        await db.SaveChangesAsync();
+        _downloader.OnSuggest = _ => _downloader.SuggestCalls.Count == 3
+            ? []
+            : throw new MusicVideoSearchRefusedException("yt-dlp exited 1");
+
+        await Prefetch(db).RunAsync(default);
+
+        // Two refusals, an answer, then the three in a row that stop it.
+        Assert.Equal(6, _downloader.SuggestCalls.Count);
+    }
+
+    [Fact]
+    public async Task A_refused_search_keeps_the_good_list_remembered_before()
     {
         await using var db = NewContext();
         await SeedUsersAsync(db);
@@ -522,41 +537,99 @@ public class MusicVideoCandidateCacheTests
         await db.SaveChangesAsync();
         await Cache().SearchAsync(db, song, null, probeTop: false, default);
 
-        _downloader.OnSuggest = _ => [];
-        await Cache().SearchAsync(db, song, null, probeTop: false, default);
+        _downloader.OnSuggest = _ => throw new MusicVideoSearchRefusedException("yt-dlp exited 1");
+        var refused = await Cache().SearchAsync(db, song, null, probeTop: false, default);
 
+        Assert.Equal("yt-dlp exited 1", refused.Refusal);
         Assert.Equal(4, (await Cache().GetAsync(db, song, default))!.Candidates.Count);
     }
 
-    [Fact]
-    public async Task A_list_holding_a_confident_pick_is_searched_again_in_a_month_when_the_song_is_recent()
+    private static SongVideoCandidateSet RankedBefore(SongMetadata song)
     {
-        await using var db = NewContext();
-        await SeedUsersAsync(db);
-        var song = Song(1);
-        db.Songs.Add(song);
-        await db.SaveChangesAsync();
-
-        await Cache().SearchAsync(db, song, null, probeTop: true, default);
-
-        var set = await db.SongVideoCandidateSets.SingleAsync();
-        Assert.Equal(Now.AddDays(30), set.NextSearchAtUtc);
-        Assert.Equal(0, set.EmptySearches);
+        var set = StoredUnconfidentSet(song, Now.AddDays(-10), Now.AddDays(110));
+        set.QueryKey = MusicVideoCandidateCache.QueryKeyFor(
+            song.Artist, song.Title, song.DurationMs, song.DurationSeconds, MusicVideoCandidateCache.RankingVersion - 1);
+        return set;
     }
 
     [Fact]
-    public async Task An_old_release_with_a_confident_pick_waits_half_a_year()
+    public async Task A_new_ranking_re_searches_the_library_a_few_songs_per_pass_until_all_are_done()
+    {
+        await using var db = NewContext();
+        await SeedUsersAsync(db);
+        for (var i = 1; i <= 12; i++)
+        {
+            var song = Song(i, acquired: Now.AddDays(-i));
+            db.Songs.Add(song);
+            db.SongVideoCandidateSets.Add(RankedBefore(song));
+        }
+        await db.SaveChangesAsync();
+
+        var perPass = new List<int>();
+        for (var pass = 0; pass < 4; pass++)
+            perPass.Add(await Prefetch(db).RunAsync(default));
+
+        Assert.Equal([5, 5, 2, 0], perPass); // MusicVideoReRankBatchSize, though a pass may take 20
+        Assert.Equal(Enumerable.Range(1, 12).Select(i => $"Title {i}"), _downloader.SuggestCalls.Select(c => c.Title));
+    }
+
+    [Fact]
+    public async Task Songs_waiting_for_a_new_ranking_hold_up_neither_searches_nor_downloads_of_others()
+    {
+        await using var db = NewContext();
+        await SeedUsersAsync(db);
+        _options.DownloadDirectory = "/dl";
+        _options.MusicVideoCandidatePrefetchBatchSize = 4;
+        _options.MusicVideoReRankBatchSize = 3;
+        _settings.AutoDownloadMusicVideos = true;
+        for (var i = 1; i <= 6; i++)
+        {
+            var mine = BuiltSong(i, Now.AddHours(-i), sourcePath: $"/src/{i}.opus");
+            db.Songs.Add(mine);
+            db.SongVideoCandidateSets.Add(RankedBefore(mine));
+        }
+        // All of a lower tier than the six above: two new songs, one renamed, one with a waiting pick.
+        SongMetadata Fill(int id) =>
+            BuiltSong(id, Now.AddDays(-id), sourcePath: $"/dl/{id}.opus", intent: SongAcquisitionIntent.AlbumFill);
+        var renamed = Fill(13);
+        var waiting = Fill(14);
+        db.Songs.AddRange(Fill(11), Fill(12), renamed, waiting);
+        var stale = RankedBefore(renamed);
+        stale.QueryKey = "searched under another title";
+        db.SongVideoCandidateSets.AddRange(
+            stale, StoredConfidentSet(waiting, Now.AddDays(-1), Now.AddDays(180)));
+        await db.SaveChangesAsync();
+        _downloader.OnSuggest = _ => [new MusicVideoCandidate("vid-lyric", "Song (Lyrics)", "Fan", 201, 60, null)];
+
+        await Prefetch(db).RunAsync(default);
+
+        // The pass still holds 4: the three others, and one place left for a re-rank.
+        Assert.Equal(["Title 1", "Title 11", "Title 12", "Title 13"], _downloader.SuggestCalls.Select(c => c.Title));
+        Assert.Equal([14], Queued().Select(w => w.SongId));
+    }
+
+    [Theory]
+    [InlineData("2012", 7)]
+    [InlineData("2026-11-01", 1)]
+    public async Task A_song_whose_probe_failed_is_measured_again_within_the_week(string releaseDate, int days)
     {
         await using var db = NewContext();
         await SeedUsersAsync(db);
         var song = Song(1);
-        song.ReleaseDate = "2012-05-01";
+        song.ReleaseDate = releaseDate;
         db.Songs.Add(song);
         await db.SaveChangesAsync();
+        _settings.AutoDownloadMusicVideos = true;
+        _probe.OnProbe = id => Measured(id, MusicVideoMotion.Unknown) with { Error = "Sign in to confirm you're not a bot" };
 
-        await Cache().SearchAsync(db, song, null, probeTop: true, default);
+        await Prefetch(db).RunAsync(default);
+        Assert.Equal(Now.AddDays(days), (await db.SongVideoCandidateSets.AsNoTracking().SingleAsync()).NextSearchAtUtc);
+        Assert.Empty(Queued());
 
-        Assert.Equal(Now.AddDays(180), (await db.SongVideoCandidateSets.SingleAsync()).NextSearchAtUtc);
+        _clock.Now = Now.AddDays(days);
+        _probe.OnProbe = null;
+        await Prefetch(db).RunAsync(default);
+        Assert.Equal([1], Queued().Select(w => w.SongId));
     }
 
     [Fact]
@@ -575,7 +648,7 @@ public class MusicVideoCandidateCacheTests
     }
 
     [Fact]
-    public async Task A_list_nobody_probed_has_no_confident_pick_either()
+    public async Task A_list_nobody_probed_is_searched_again_within_the_week_to_be_measured()
     {
         // The picker's own search leaves probing to its per-candidate requests.
         await using var db = NewContext();
@@ -587,7 +660,7 @@ public class MusicVideoCandidateCacheTests
 
         await Cache().SearchAsync(db, song, null, probeTop: false, default);
 
-        Assert.Equal(Now.AddDays(120), (await db.SongVideoCandidateSets.SingleAsync()).NextSearchAtUtc);
+        Assert.Equal(Now.AddDays(7), (await db.SongVideoCandidateSets.SingleAsync()).NextSearchAtUtc);
     }
 
     [Fact]
@@ -672,44 +745,6 @@ public class MusicVideoCandidateCacheTests
 
         Assert.Empty(Queued());
         Assert.False(await db.SongMusicVideos.IgnoreQueryFilters().AnyAsync(v => v.SongId == 1));
-    }
-
-    [Fact]
-    public async Task A_list_with_no_candidate_passing_the_gates_downloads_nothing()
-    {
-        await using var db = NewContext();
-        await SeedUsersAsync(db);
-        db.Songs.Add(Song(1));
-        await db.SaveChangesAsync();
-        _settings.AutoDownloadMusicVideos = true;
-        _probe.OnProbe = id => Measured(id, MusicVideoMotion.LowMotion);
-
-        await Prefetch(db).RunAsync(default);
-
-        Assert.Empty(Queued());
-        Assert.False(await db.SongMusicVideos.IgnoreQueryFilters().AnyAsync(v => v.SongId == 1));
-    }
-
-    [Fact]
-    public async Task A_song_whose_earlier_video_failed_gets_a_fresh_list_but_no_automatic_download()
-    {
-        await using var db = NewContext();
-        await SeedUsersAsync(db);
-        db.Songs.Add(Song(1));
-        db.SongMusicVideos.Add(new SongMusicVideo
-        {
-            SongId = 1, Status = MusicVideoStatus.Failed, YouTubeVideoId = "vid-zzzzz", LastError = "403",
-        });
-        await db.SaveChangesAsync();
-        _settings.AutoDownloadMusicVideos = true;
-
-        Assert.Equal(1, await Prefetch(db).RunAsync(default));
-
-        Assert.Equal([1], await db.SongVideoCandidateSets.Select(c => c.SongId).ToListAsync());
-        Assert.Empty(Queued());
-        var row = await db.SongMusicVideos.IgnoreQueryFilters().SingleAsync(v => v.SongId == 1);
-        Assert.Equal(MusicVideoStatus.Failed, row.Status);
-        Assert.Equal("vid-zzzzz", row.YouTubeVideoId);
     }
 
     [Fact]
@@ -1003,7 +1038,7 @@ public class MusicVideoCandidateCacheTests
     }
 
     [Fact]
-    public async Task Early_stop_after_three_empty_searches_does_not_drain_lower_tier_stored_picks()
+    public async Task Early_stop_after_three_refused_searches_does_not_drain_lower_tier_stored_picks()
     {
         await using var db = NewContext();
         await SeedUsersAsync(db);
@@ -1016,7 +1051,7 @@ public class MusicVideoCandidateCacheTests
         db.SongVideoCandidateSets.Add(StoredConfidentSet(storedFill, Now.AddDays(-1), Now.AddDays(180)));
         await db.SaveChangesAsync();
 
-        _downloader.OnSuggest = _ => [];
+        _downloader.OnSuggest = _ => throw new MusicVideoSearchRefusedException("yt-dlp exited 1");
         _options.MusicVideoCandidatePrefetchBatchSize = 4;
         _settings.AutoDownloadMusicVideos = true;
 

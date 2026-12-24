@@ -36,6 +36,17 @@ public class AuthOptions
     public int MagicLinkLimitWindowMinutes { get; set; } = 15;
 
     /// <summary>
+    /// Maximum failed password sign-in attempts per normalized email within
+    /// <see cref="PasswordLoginLockoutWindowMinutes"/> before subsequent attempts are rejected with
+    /// HTTP 429. Tracked per account (not per IP) because traffic arrives through the frontend proxy.
+    /// </summary>
+    [Range(1, 100)]
+    public int PasswordLoginMaxFailedAttempts { get; set; } = 5;
+
+    [Range(1, 1440)]
+    public int PasswordLoginLockoutWindowMinutes { get; set; } = 15;
+
+    /// <summary>
     /// How long a friend-invite link stays redeemable. Much longer than a magic link (the owner
     /// hands it over out-of-band and the recipient may not open it for days), still bounded so a
     /// forgotten link doesn't stay live forever. Default 7 days.

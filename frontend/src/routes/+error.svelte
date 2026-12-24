@@ -1,6 +1,6 @@
 <script lang="ts">
   import { page } from '$app/state';
-  import { Button } from '#lib/components/ui/button/index.ts';
+  import PublicButton from '#lib/components/landing/PublicButton.svelte';
   import BrandMark from '#lib/components/BrandMark.svelte';
   import { APP_HOME } from '#lib/app-home.ts';
   import { isInstalledApp } from '#lib/hooks/viewport-insets.svelte.ts';
@@ -38,8 +38,9 @@
   });
 
   // One-shot recovery taps: 50pt capsules stacked full width on a phone, a row from md.
-  const BIG =
-    'text-headline h-[50px] w-full rounded-full md:h-9 md:w-auto md:px-4 md:text-sm md:font-medium';
+  const BIG_BASE =
+    'text-headline min-h-[50px] h-auto rounded-full px-5 py-2.5 md:min-h-9 md:w-auto md:px-4 md:py-1.5 md:text-sm md:font-medium';
+  const BIG = `${BIG_BASE} w-full`;
 </script>
 
 <!-- The tab title is what VoiceOver reads first: it says what happened, as the heading does. -->
@@ -80,20 +81,36 @@
     <div class="mt-8 flex flex-col gap-3 md:mt-6 md:flex-row md:flex-wrap">
       {#if isNotFound}
         {#if inApp}
-          <Button class={BIG} href={APP_HOME}>Go to your library</Button>
+          <PublicButton size="default" class={BIG} href={APP_HOME}>Go to your library</PublicButton>
         {:else}
-          <Button class={BIG} href="/">Go to the home page</Button>
+          <PublicButton size="default" class={BIG} href="/">Go to the home page</PublicButton>
         {/if}
-        <div class="flex gap-3">
-          <Button variant="gray" class="{BIG} flex-1 md:flex-none" href="/about">About</Button>
-          <Button variant="gray" class="{BIG} flex-1 md:flex-none" href="/contact">Contact</Button>
+        <div class="flex flex-wrap gap-3">
+          <PublicButton
+            variant="gray"
+            size="default"
+            class="{BIG_BASE} flex-auto md:flex-none"
+            href="/about"
+          >
+            About
+          </PublicButton>
+          <PublicButton
+            variant="gray"
+            size="default"
+            class="{BIG_BASE} flex-auto md:flex-none"
+            href="/contact"
+          >
+            Contact
+          </PublicButton>
         </div>
       {:else}
-        <Button class={BIG} onclick={() => location.reload()}>
+        <PublicButton size="default" class={BIG} onclick={() => location.reload()}>
           <RefreshCw class="size-5 md:size-4" />
           Retry
-        </Button>
-        <Button variant="gray" class={BIG} href="/login">Sign in instead</Button>
+        </PublicButton>
+        <PublicButton variant="gray" size="default" class={BIG} href="/login">
+          Sign in instead
+        </PublicButton>
       {/if}
     </div>
 

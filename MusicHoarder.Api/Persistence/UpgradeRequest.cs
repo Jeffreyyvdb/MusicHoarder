@@ -16,10 +16,10 @@ public enum UpgradeRequestStatus
     Cancelled = 7,
 
     /// <summary>
-    /// Terminal, but only because a provider could not be reached (down / mid-redeploy) and nothing
-    /// after it had a better copy: nothing was actually searched, so the auto-sweep re-queues the song
-    /// after the short <c>MusicEnricher:QualityUpgradeDeferredRetryHours</c> instead of the long
-    /// NotFound/Failed cooldown. Appended after Cancelled — the numbers are the DB contract.
+    /// Terminal, but only because a provider was out of service (down, mid-redeploy, or locked out of the
+    /// service behind it) and nothing after it delivered a better copy: that provider never searched, so
+    /// the auto-sweep re-queues the song after the short
+    /// <c>MusicEnricher:QualityUpgradeDeferredRetryHours</c> instead of the long NotFound/Failed cooldown. Appended after Cancelled — the numbers are the DB contract.
     /// </summary>
     Deferred = 8,
 }
@@ -30,6 +30,19 @@ public enum UpgradeTrigger
 {
     Manual = 0,
     Auto = 1,
+}
+
+/// <summary>What the replacement must be. The numbers are the DB contract.</summary>
+public enum UpgradeGoal
+{
+    /// <summary>The same recording in strictly better audio quality.</summary>
+    BetterQuality = 0,
+
+    /// <summary>
+    /// The explicit original of a song found to be a clean edit, in a codec tier at least as good. The
+    /// download is checked against the explicit preview before it may replace anything.
+    /// </summary>
+    ExplicitEdition = 1,
 }
 
 /// <summary>
@@ -54,6 +67,8 @@ public class UpgradeRequest
 
     /// <summary>Whether this request was queued manually or by the automatic upgrade sweep.</summary>
     public UpgradeTrigger Trigger { get; set; } = UpgradeTrigger.Manual;
+
+    public UpgradeGoal Goal { get; set; } = UpgradeGoal.BetterQuality;
 
     /// <summary>Normalized path of the downloaded candidate in the download staging dir.</summary>
     public string? DownloadedFilePath { get; set; }

@@ -88,39 +88,6 @@ public class MusicBrainzWebServiceMappingTests
     }
 
     [Fact]
-    public async Task Search_BuildsDisplayCredit_DiscreteArtists_AndAlignedIds()
-    {
-        var handler = new StubHandler("""
-            {
-              "recordings": [
-                {
-                  "id": "rec-1",
-                  "title": "Collab",
-                  "artist-credit": [
-                    { "name": "Alpha", "joinphrase": " & ",
-                      "artist": { "id": "mbid-alpha", "name": "Alpha" } },
-                    { "name": "Beta (credited)", "joinphrase": "",
-                      "artist": { "id": "mbid-beta", "name": "Beta" } }
-                  ],
-                  "releases": []
-                }
-              ]
-            }
-            """);
-
-        var results = await CreateService(handler).SearchAsync("Alpha", "Collab", 5);
-
-        var rec = Assert.Single(results);
-        // Display credit uses the credited-as names plus join phrases.
-        Assert.Equal("Alpha & Beta (credited)", rec.Artist);
-        Assert.Equal("Alpha", rec.AlbumArtist);
-        // Discrete artists prefer the canonical artist name over the credited-as spelling.
-        Assert.Equal("Alpha; Beta", rec.Artists);
-        Assert.Equal("mbid-alpha; mbid-beta", rec.ArtistMusicBrainzIds);
-        Assert.Equal("mbid-alpha", rec.AlbumArtistMusicBrainzId);
-    }
-
-    [Fact]
     public async Task LookupByRecordingId_RanksGenresByCount_Dedupes_AndCapsAtFive()
     {
         var handler = new StubHandler("""

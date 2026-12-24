@@ -1,5 +1,7 @@
 using System.ComponentModel.DataAnnotations;
+using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Matching;
+using MusicHoarder.Api.Options;
 
 namespace MusicHoarder.Api.Persistence;
 
@@ -62,6 +64,7 @@ public enum SongAcquisitionIntent
 public class SongMetadata
 {
     private const int MaxErrorLength = 1024;
+    private const int MaxLyricsCharacters = 131_072;
 
     [Key]
     public int Id { get; set; }
@@ -81,7 +84,18 @@ public class SongMetadata
 
     public required string SourcePath { get; set; }
     public required long FileSizeBytes { get; set; }
-    public required string FileName { get; set; }
+
+    private string _fileName = string.Empty;
+    public required string FileName
+    {
+        get => _fileName;
+        set
+        {
+            _fileName = value;
+            NormalizedFileName = ComputeNormalizedFileName(value);
+        }
+    }
+
     public required string Extension { get; set; }
     public required DateTime LastModifiedUtc { get; set; }
 
@@ -93,6 +107,14 @@ public class SongMetadata
     /// </summary>
     public int? AudioAssetId { get; set; }
     public AudioAsset? AudioAsset { get; set; }
+
+    /// <summary>
+    /// The song was given a file the instance already stored for another account, and nothing was
+    /// downloaded for it (<see cref="Download.StoredTrackReuse"/>). It then does not count towards its
+    /// owner's daily downloads. Cleared when a download of the same file does arrive. Never shown to the
+    /// owner: it would tell them that somebody else has the song.
+    /// </summary>
+    public bool ReusedStoredFile { get; set; }
 
     private string? _artist;
     public string? Artist
@@ -149,8 +171,42 @@ public class SongMetadata
     /// </summary>
     public string[]? NormalizedArtistCredits { get; private set; } = [];
 
+    /// <summary>
+    /// Normalized track-title key (<see cref="TitleNormalizer.NormalizeForSearch"/> applied to
+    /// <see cref="Title"/>), enabling indexed M3U <c>#EXTINF</c> candidate lookups in SQL. Note:
+    /// private-setter columns are omitted by <c>SongColumnSet</c>, so do not read them on
+    /// light-projected entities.
+    /// </summary>
+    public string? NormalizedTitleKey { get; private set; } = string.Empty;
+
+    /// <summary>
+    /// Lowercased <see cref="FileName"/> for indexed case-insensitive M3U filename and path-leaf
+    /// candidate lookups in SQL.
+    /// </summary>
+    public string? NormalizedFileName { get; private set; } = string.Empty;
+
+    /// <summary>
+    /// Lowercased leaf segment of <see cref="DestinationPath"/> (or <c>null</c> when
+    /// <see cref="DestinationPath"/> has no path segments), enabling indexed M3U path-suffix
+    /// candidate lookups when a track's destination filename differs from <see cref="FileName"/>.
+    /// </summary>
+    public string? NormalizedDestinationFileName { get; private set; }
+
     private void UpdateNormalizedArtistKey() =>
         NormalizedArtistKey = TitleNormalizer.NormalizeForSearch(_albumArtist ?? _artist);
+
+    /// <summary>
+    /// Upper-cased first so names that are equal under <see cref="StringComparer.OrdinalIgnoreCase"/>, which
+    /// the matcher compares with, always get the same key (Greek has two lowercase sigmas for one capital).
+    /// </summary>
+    internal static string ComputeNormalizedFileName(string? fileName) =>
+        string.IsNullOrEmpty(fileName) ? string.Empty : fileName.ToUpperInvariant().ToLowerInvariant();
+
+    internal static string? ComputeNormalizedPathLeaf(string? path)
+    {
+        var segments = M3uPlaylistParser.SplitNormalizedPathSegments(path);
+        return segments.Count > 0 ? ComputeNormalizedFileName(segments[^1]) : null;
+    }
 
     internal static string[] ComputeNormalizedArtistCredits(string? artists)
     {
@@ -171,18 +227,51 @@ public class SongMetadata
     }
 
     /// <summary>
-    /// Recomputes <see cref="NormalizedArtistKey"/>, <see cref="NormalizedAlbumKey"/>, and
-    /// <see cref="NormalizedArtistCredits"/> from the current raw fields without marking those fields
-    /// modified, so startup backfill populates legacy rows without triggering
-    /// <c>RebuildOnMetadataChangeInterceptor</c>.
+    /// A title tag has no length limit, but PostgreSQL refuses a B-tree entry over about 2,700 bytes, so an
+    /// uncut key would fail the save (and the startup backfill, on every start). The key only narrows a search:
+    /// whoever looks a title up cuts it the same way and then compares the whole title.
+    /// </summary>
+    public const int NormalizedTitleKeyMaxLength = 500;
+
+    public static string ComputeNormalizedTitleKey(string? title)
+    {
+        var normalized = TitleNormalizer.NormalizeForSearch(title);
+        if (normalized.Length <= NormalizedTitleKeyMaxLength)
+            return normalized;
+        // Never cut a surrogate pair in half: PostgreSQL rejects the lone half.
+        var length = char.IsHighSurrogate(normalized[NormalizedTitleKeyMaxLength - 1])
+            ? NormalizedTitleKeyMaxLength - 1
+            : NormalizedTitleKeyMaxLength;
+        return normalized[..length];
+    }
+
+    /// <summary>
+    /// Recomputes <see cref="NormalizedArtistKey"/>, <see cref="NormalizedAlbumKey"/>,
+    /// <see cref="NormalizedArtistCredits"/>, <see cref="NormalizedTitleKey"/>,
+    /// <see cref="NormalizedFileName"/>, and <see cref="NormalizedDestinationFileName"/> from the
+    /// current raw fields without marking those fields modified, so startup backfill populates legacy
+    /// rows without triggering <c>RebuildOnMetadataChangeInterceptor</c>.
     /// </summary>
     public void RefreshNormalizedAlbumKeys()
     {
         NormalizedArtistKey = TitleNormalizer.NormalizeForSearch(_albumArtist ?? _artist);
         NormalizedAlbumKey = TitleNormalizer.NormalizeForSearch(_album);
         NormalizedArtistCredits = ComputeNormalizedArtistCredits(_artists);
+        NormalizedTitleKey = ComputeNormalizedTitleKey(_title);
+        NormalizedFileName = ComputeNormalizedFileName(_fileName);
+        NormalizedDestinationFileName = ComputeNormalizedPathLeaf(_destinationPath);
     }
-    public string? Title { get; set; }
+
+    private string? _title;
+    public string? Title
+    {
+        get => _title;
+        set
+        {
+            _title = value;
+            NormalizedTitleKey = ComputeNormalizedTitleKey(value);
+        }
+    }
     public int? Year { get; set; }
     public int? TrackNumber { get; set; }
 
@@ -323,6 +412,18 @@ public class SongMetadata
     }
     public int? Bitrate { get; set; }
 
+    /// <summary>ReplayGain 2.0 / Opus R128 track loudness adjustment in dB (relative to -18 LUFS).</summary>
+    public double? ReplayGainTrackGain { get; set; }
+
+    /// <summary>ReplayGain track sample peak (linear amplitude, typically 0..1+).</summary>
+    public double? ReplayGainTrackPeak { get; set; }
+
+    /// <summary>ReplayGain 2.0 / Opus R128 album loudness adjustment in dB (relative to -18 LUFS).</summary>
+    public double? ReplayGainAlbumGain { get; set; }
+
+    /// <summary>ReplayGain album sample peak (linear amplitude, typically 0..1+).</summary>
+    public double? ReplayGainAlbumPeak { get; set; }
+
     /// <summary>
     /// True when the scanner found album artwork for this track — either embedded in the file
     /// or as a sibling <c>cover/folder/front.*</c> image in the source directory (Navidrome's
@@ -431,7 +532,16 @@ public class SongMetadata
     /// </summary>
     public int LibraryBuildAttempts { get; set; }
     public string? LibraryBuildError { get; set; }
-    public string? DestinationPath { get; set; }
+    private string? _destinationPath;
+    public string? DestinationPath
+    {
+        get => _destinationPath;
+        set
+        {
+            _destinationPath = value;
+            NormalizedDestinationFileName = ComputeNormalizedPathLeaf(value);
+        }
+    }
     public string? PreviousDestinationPath { get; set; }
 
     /// <summary>
@@ -795,7 +905,7 @@ public class SongMetadata
     /// <summary>Fraction of probed reference words the transcript agreed with, 0-1. Diagnostics + label confidence.</summary>
     public double? LyricsSyncConfidence { get; set; }
 
-    /// <summary>How many times the paid AI timing probe has run for this song. Bounds the retry on a Suspect row.</summary>
+    /// <summary>How many times the paid AI timing probe has listened to this song. Bounds the retry on a Suspect row.</summary>
     public int LyricsSyncProbeAttempts { get; set; }
 
     /// <summary>
@@ -1382,8 +1492,21 @@ public class SongMetadata
         LibraryBuildLastAttemptedAtUtc = null;
         LibraryBuildAttempts = 0;
         LibraryBuildError = null;
-        PreviousDestinationPath = DestinationPath;
+        // A released row reset twice before it is rebuilt keeps the pointer to its only file.
+        if (DestinationPath is not null || !IsSourceReleased)
+            PreviousDestinationPath = DestinationPath;
         DestinationPath = null;
+    }
+
+    /// <summary>
+    /// <see cref="ResetLibraryBuild"/> after somebody decided what a song is. Does nothing for a song built
+    /// in <see cref="StorageMode.Hosted"/>: no file carries its tags there, and the reset would only take
+    /// the song out of the library until the next build.
+    /// </summary>
+    public void ResetLibraryBuildAfterReview(StorageMode storageMode)
+    {
+        if (storageMode != StorageMode.Hosted || !IsBuilt)
+            ResetLibraryBuild();
     }
 
     /// <summary>
@@ -1405,6 +1528,21 @@ public class SongMetadata
         LibraryBuildAttempts = 0;
         LibraryBuildError = null;
         PreviousDestinationPath = DestinationPath;
+    }
+
+    /// <summary>
+    /// <see cref="RequeueForRetag"/> for a built song whose lyrics changed, so its file carries the new
+    /// ones. Does nothing in <see cref="StorageMode.Hosted"/>: no file carries lyrics there, and the
+    /// requeue would only take the song out of the library until the next build.
+    /// </summary>
+    /// <returns>Whether a re-tag was queued.</returns>
+    public bool RequeueForLyricsRetag(StorageMode storageMode)
+    {
+        if (storageMode == StorageMode.Hosted || LibraryBuildStatus != LibraryBuildStatus.Done)
+            return false;
+
+        RequeueForRetag();
+        return true;
     }
 
     /// <summary>
@@ -1485,6 +1623,9 @@ public class SongMetadata
         && !string.IsNullOrWhiteSpace(Title)
         && !string.IsNullOrWhiteSpace(Artist);
 
+    private static string? WithinLyricsLimit(string? text) =>
+        text is null || text.Length > MaxLyricsCharacters || string.IsNullOrWhiteSpace(text) ? null : text;
+
     public void ApplyLyricsResult(
         string? syncedLyrics, string? plainLyrics, bool instrumental, int? lrclibId = null, double? lrclibDuration = null,
         LyricsOrigin origin = LyricsOrigin.Lrclib, int? geniusSongId = null)
@@ -1527,8 +1668,8 @@ public class SongMetadata
     {
         var previousPlain = PlainLyrics;
         var previousSynced = SyncedLyrics;
-        SyncedLyrics = string.IsNullOrWhiteSpace(syncedLyrics) ? null : syncedLyrics;
-        PlainLyrics = string.IsNullOrWhiteSpace(plainLyrics) ? null : plainLyrics;
+        SyncedLyrics = WithinLyricsLimit(syncedLyrics);
+        PlainLyrics = WithinLyricsLimit(plainLyrics);
         // A timing verdict, and any offset applied, was about the old LRC.
         if (SyncedLyrics != previousSynced)
             ResetLyricsSyncCheck();
@@ -1621,6 +1762,10 @@ public class SongMetadata
         string? syncedLyrics, string? plainLyrics, bool instrumental, int? lrclibId = null, double? lrclibDuration = null,
         LyricsOrigin origin = LyricsOrigin.Lrclib, int? geniusSongId = null)
     {
+        // Oversized fields cannot count as an upgrade and displace stored lyrics.
+        syncedLyrics = WithinLyricsLimit(syncedLyrics);
+        plainLyrics = WithinLyricsLimit(plainLyrics);
+
         // Already the best outcome LRCLIB can give us — nothing to upgrade.
         if (!string.IsNullOrWhiteSpace(SyncedLyrics))
             return false;
@@ -1690,8 +1835,8 @@ public class SongMetadata
         string? syncedLyrics, string? plainLyrics, string model, bool alignedToReference = false, string? lineTimingJson = null)
     {
         LyricsLineTimingJson = lineTimingJson;
-        TranscribedSyncedLyrics = string.IsNullOrWhiteSpace(syncedLyrics) ? null : syncedLyrics;
-        TranscribedPlainLyrics = string.IsNullOrWhiteSpace(plainLyrics) ? null : plainLyrics;
+        TranscribedSyncedLyrics = WithinLyricsLimit(syncedLyrics);
+        TranscribedPlainLyrics = WithinLyricsLimit(plainLyrics);
         TranscriptionStatus = TranscriptionStatus.Completed;
         TranscribedAtUtc = DateTime.UtcNow;
         TranscriptionModel = model;
@@ -1802,7 +1947,7 @@ public class SongMetadata
     public bool LyricsSyncHeard => LyricsSyncStatus == LyricsSyncStatus.Corrected
         || (LyricsSyncStatus != LyricsSyncStatus.NotChecked && LyricsSyncProbeAttempts > 0);
 
-    /// <summary>Notes that the paid AI probe ran, whatever it concluded, so a hopeless row stops being retried.</summary>
+    /// <summary>Notes that the paid AI probe listened, whatever it concluded, so a hopeless row stops being retried.</summary>
     public void RecordLyricsSyncProbeAttempt() => LyricsSyncProbeAttempts++;
 
     // --- AI pronunciation/translation lifecycle ---

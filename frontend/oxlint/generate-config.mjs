@@ -89,6 +89,58 @@ const CAPACITOR_PATTERN = {
   message:
     'The web bundle never imports @capacitor/*: the app shell injects its bridge, reached through #lib/native/shell, and the same pages run in a plain browser.'
 };
+const TV_PATH = {
+  name: 'tailwind-variants',
+  message:
+    'Import from tailwind-variants/lite: the main entry bundles its own copy of tailwind-merge, which #lib/utils already ships configured.'
+};
+const API_CLIENT_PATTERN = {
+  group: ['#lib/api-client', '#lib/api-client.*', '**/api-client', '**/api-client.*'],
+  message:
+    'The app shell and the main listening pages must not import #lib/api-client: import from #lib/api/<domain>.ts or #lib/media-urls.ts instead so unused endpoints stay out of what they load first.'
+};
+const API_CLIENT_SHELL_FILES = [
+  'src/routes/(app)/+layout.svelte',
+  'src/lib/components/v2/AppShellV2.svelte',
+  'src/lib/browse-filter.ts',
+  'src/lib/components/file-browser/TrackList.svelte',
+  'src/lib/components/v2/LibraryAlbumsGridV2.svelte',
+  'src/lib/components/v2/LibraryAlbumsMenuV2.svelte',
+  'src/lib/components/v2/LibraryAlbumsViewV2.svelte',
+  'src/lib/components/v2/LibraryOverviewV2.svelte',
+  'src/lib/components/v2/LibraryTracksViewV2.svelte',
+  'src/lib/components/v2/PlaylistCover.svelte',
+  'src/lib/components/v2/PlaylistDetailV2.svelte',
+  'src/lib/components/v2/AddTracksSheet.svelte',
+  'src/lib/components/v2/TrackRowMenu.svelte',
+  'src/lib/components/v2/TrackRowText.svelte',
+  'src/lib/download-auth-recovery.ts',
+  'src/lib/library-feed.ts',
+  'src/lib/library-playback.ts',
+  'src/lib/library/artist-portraits.svelte.ts',
+  'src/lib/library/library-route.svelte.ts',
+  'src/lib/library/overview-shelves.ts',
+  'src/lib/queue/queue-actions.ts',
+  'src/lib/components/library-offline-poll.svelte.ts',
+  'src/lib/components/version-update-controller.svelte.ts',
+  'src/lib/library/last-played.ts',
+  'src/lib/native/push.ts',
+  'src/lib/native/widgets.ts',
+  'src/lib/push/web-push.ts',
+  'src/lib/stores/app-version.svelte.ts',
+  'src/lib/stores/chat.svelte.ts',
+  'src/lib/stores/downloads.svelte.ts',
+  'src/lib/stores/nav-badges.svelte.ts',
+  'src/lib/stores/pipeline-overlay.svelte.ts',
+  'src/lib/stores/playback-sync.svelte.ts',
+  'src/lib/stores/playlists.svelte.ts',
+  'src/lib/stores/quality-progress.svelte.ts',
+  'src/lib/stores/send-to.svelte.ts',
+  'src/lib/stores/share-sheet.svelte.ts',
+  'src/lib/stores/songs.svelte.ts',
+  'src/lib/stores/storage-usage.svelte.ts',
+  'src/lib/track-list-view.svelte.ts'
+];
 
 /** no-restricted-imports takes one option set per file, so each exemption gets its own override. */
 function restrictedImportOverrides() {
@@ -96,12 +148,19 @@ function restrictedImportOverrides() {
   return [
     {
       files: SOURCES,
-      excludeFiles: [...SKIN_EXEMPT, FLY_HOME],
-      ...rule({ patterns: [...SKIN_PATTERNS, CAPACITOR_PATTERN], paths: [FLY_PATH] })
+      excludeFiles: [...SKIN_EXEMPT, FLY_HOME, ...API_CLIENT_SHELL_FILES],
+      ...rule({ patterns: [...SKIN_PATTERNS, CAPACITOR_PATTERN], paths: [FLY_PATH, TV_PATH] })
+    },
+    {
+      files: API_CLIENT_SHELL_FILES,
+      ...rule({
+        patterns: [...SKIN_PATTERNS, CAPACITOR_PATTERN, API_CLIENT_PATTERN],
+        paths: [FLY_PATH, TV_PATH]
+      })
     },
     {
       files: SKIN_EXEMPT,
-      ...rule({ patterns: [CAPACITOR_PATTERN], paths: [FLY_PATH] })
+      ...rule({ patterns: [CAPACITOR_PATTERN], paths: [FLY_PATH, TV_PATH] })
     },
     { files: [FLY_HOME], ...rule({ patterns: [...SKIN_PATTERNS, CAPACITOR_PATTERN] }) }
   ];
@@ -147,6 +206,11 @@ function buildConfig(off) {
       { files: SOURCES, excludeFiles: TESTS, rules: { 'local/no-silent-fetch-catch': 'error' } },
       {
         files: SOURCES,
+        excludeFiles: TESTS,
+        rules: { 'local/no-dynamic-aria-label-with-pressed': 'error' }
+      },
+      {
+        files: SOURCES,
         excludeFiles: [
           'src/lib/navigation/replace-url.ts',
           'src/lib/stores/tab-memory.svelte.ts',
@@ -178,6 +242,11 @@ function buildConfig(off) {
         files: SOURCES,
         excludeFiles: ['src/**/*.spec.ts', ...TESTS],
         rules: { 'local/no-px-font-size': 'error' }
+      },
+      {
+        files: SOURCES,
+        excludeFiles: ['src/**/*.spec.ts', ...TESTS],
+        rules: { 'local/no-px-line-height': 'error' }
       },
       {
         files: SOURCES,

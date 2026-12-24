@@ -39,6 +39,13 @@ public sealed class ChatHub
             channel.Writer.TryWrite(evt);
     }
 
+    /// <summary>The account was deleted: its open streams end.</summary>
+    public void Forget(Guid userId)
+    {
+        if (!_streams.TryGetValue(userId, out var streams)) return;
+        foreach (var channel in streams.Values) channel.Writer.TryComplete();
+    }
+
     private void Unsubscribe(Guid userId, Guid id)
     {
         if (!_streams.TryGetValue(userId, out var streams)) return;

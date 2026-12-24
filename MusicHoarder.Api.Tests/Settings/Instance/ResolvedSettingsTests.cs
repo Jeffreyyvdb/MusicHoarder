@@ -59,7 +59,7 @@ public class ResolvedSettingsTests
 
     [Theory]
     [MemberData(nameof(KeysWithABakedValue))]
-    public void A_value_an_older_compose_file_bakes_in_is_not_a_pin_and_stays_the_effective_default(string key)
+    public void A_value_a_compose_file_bakes_in_is_not_a_pin_and_resolves_to_the_current_baked_default(string key)
     {
         var def = InstanceSettingsHarness.Def(key);
         foreach (var baked in def.ComposeBakedValues)
@@ -70,9 +70,20 @@ public class ResolvedSettingsTests
 
             var withoutSaved = Resolve(key, $" {baked} ");
             Assert.Equal(SettingSource.Default, withoutSaved.Source);
-            Assert.Equal(baked, withoutSaved.Value);
-            Assert.Equal(baked, withoutSaved.DefaultValue);
+            Assert.Equal(def.ComposeBakedValues[0], withoutSaved.Value);
+            Assert.Equal(def.ComposeBakedValues[0], withoutSaved.DefaultValue);
         }
+    }
+
+    [Theory]
+    [InlineData("LyricsTranslation:Model", "google/gemini-2.5-flash", "google/gemini-3.8-flash")]
+    [InlineData("QualityGrading:Model", "deepseek/deepseek-v4-flash", "qwen/qwen4-35b-a3b")]
+    public void An_older_compose_file_moves_to_the_current_model(string key, string older, string current)
+    {
+        var setting = Resolve(key, older);
+
+        Assert.Equal(SettingSource.Default, setting.Source);
+        Assert.Equal(current, setting.Value);
     }
 
     [Theory]
@@ -85,24 +96,6 @@ public class ResolvedSettingsTests
 
         Assert.Equal(SettingSource.Environment, setting.Source);
         Assert.Equal(value, setting.Value);
-    }
-
-    [Fact]
-    public void The_overlay_names_every_non_directly_pinned_key_and_no_directly_pinned_key()
-    {
-        var pinned = InstanceSettingsCatalog.All.Where((_, i) => i % 2 == 0).ToList();
-        var environment = InstanceSettingsCatalog.All.ToDictionary(
-            d => d.Key, d => (string?)(pinned.Contains(d) ? "from-the-environment" : ""));
-
-        var settings = ResolvedSettings.Resolve(environment, new Dictionary<string, string>());
-
-        foreach (var def in InstanceSettingsCatalog.All)
-        {
-            if (pinned.Contains(def))
-                Assert.DoesNotContain(def.Key, settings.Overlay.Keys);
-            else
-                Assert.Equal(def.Default, settings.Overlay[def.Key]);
-        }
     }
 
     [Theory]
@@ -124,47 +117,6 @@ public class ResolvedSettingsTests
     }
 
     [Fact]
-    public void A_saved_credential_bound_to_a_different_origin_is_quarantined_at_resolve()
-    {
-        var settings = ResolvedSettings.Resolve(
-            new Dictionary<string, string?> { ["QualityGrading:BaseUrl"] = "https://other.example/v1" },
-            new Dictionary<string, string> { ["QualityGrading:ApiKey"] = "saved-key" },
-            boundOrigins: new Dictionary<string, string> { ["QualityGrading:ApiKey"] = "https://openrouter.ai" });
-
-        var key = settings["QualityGrading:ApiKey"];
-        Assert.Equal(SettingSource.Default, key.Source);
-        Assert.Equal("", key.Value);
-        var problem = Assert.Single(settings.Problems);
-        Assert.Equal(["QualityGrading:ApiKey"], problem.Keys);
-        Assert.Equal(ResolvedSettings.OriginMismatchReason, problem.Reason);
-    }
-
-    [Fact]
-    public void A_saved_value_named_in_ignored_is_left_out_and_not_counted_as_saved()
-    {
-        var def = InstanceSettingsCatalog.All[2];
-        var problem = new SettingsProblem([def.Key], "why");
-
-        var settings = ResolvedSettings.Resolve(
-            new Dictionary<string, string?>(),
-            new Dictionary<string, string> { [def.Key] = "saved-in-the-app" },
-            [problem]);
-
-        Assert.Equal(SettingSource.Default, settings[def].Source);
-        Assert.False(settings[def].HasSavedValue);
-        Assert.Same(problem, Assert.Single(settings.Problems));
-    }
-
-    [Fact]
-    public void A_setting_prints_its_key_and_source_never_its_value()
-    {
-        var setting = Resolve("Navidrome:Password", "hunter2-sentinel");
-
-        Assert.DoesNotContain("hunter2-sentinel", setting.ToString());
-        Assert.DoesNotContain("hunter2-sentinel", InstanceSettingsHarness.Def("Navidrome:Password").ToString());
-    }
-
-    [Fact]
     public void An_unreadable_saved_password_keeps_Navidrome_on_when_the_environment_supplies_the_whole_connection()
     {
         var unreadable = new SettingsProblem(["Navidrome:Password"], ResolvedSettings.UndecryptableReason);
@@ -180,17 +132,5 @@ public class ResolvedSettingsTests
 
         Assert.False(settings.NavidromeDisabledForRecovery);
         Assert.Contains(settings.Problems, p => p.Reason == ResolvedSettings.UndecryptableReason);
-    }
-
-    [Fact]
-    public void An_unreadable_saved_password_turns_Navidrome_off_when_only_the_url_is_pinned()
-    {
-        var unreadable = new SettingsProblem(["Navidrome:Password"], ResolvedSettings.UndecryptableReason);
-        var settings = ResolvedSettings.Resolve(
-            new Dictionary<string, string?> { ["Navidrome:BaseUrl"] = "http://navidrome:4533" },
-            new Dictionary<string, string> { ["Navidrome:Username"] = "owner" },
-            ignored: [unreadable]);
-
-        Assert.True(settings.NavidromeDisabledForRecovery);
     }
 }

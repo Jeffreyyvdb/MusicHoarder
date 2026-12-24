@@ -20,6 +20,12 @@ public interface IMagicLinkSender
     Task<LinkDelivery> SendInviteAsync(User inviter, string inviteeEmail, string inviteUrl, CancellationToken ct = default);
 
     /// <summary>
+    /// Tells a person that their account has been deleted. It takes the raw address, which the account no
+    /// longer has. Throws on failure; the deletion stands either way.
+    /// </summary>
+    Task<LinkDelivery> SendAccountDeletedAsync(Guid userId, string email, CancellationToken ct = default);
+
+    /// <summary>
     /// True when this sender is the no-email-fallback (links written to the logs). Drives the
     /// startup banner announcing that mode, the <c>magicLinkInLogs</c> flag on the
     /// /api/auth/request-link response (config-level, so enumeration-safe), and — in

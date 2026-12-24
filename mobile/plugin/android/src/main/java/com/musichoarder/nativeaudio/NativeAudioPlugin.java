@@ -39,6 +39,7 @@ public class NativeAudioPlugin extends Plugin implements AudioEngine.Listener {
     // Set before the first track is loaded, so kept for the engine that does not exist yet.
     private float volume = 1f;
     private float rate = 1f;
+    private String repeatMode = "off";
 
     @Override
     public void onEngineEvent(String event, JSObject data) {
@@ -127,6 +128,14 @@ public class NativeAudioPlugin extends Plugin implements AudioEngine.Listener {
     @PluginMethod
     public void setCommands(PluginCall call) {
         call.resolve();
+    }
+
+    @PluginMethod
+    public void setRepeatMode(PluginCall call) {
+        String value = call.getString("mode", "off");
+        String normalized = ("all".equals(value) || "one".equals(value)) ? value : "off";
+        main.post(() -> repeatMode = normalized);
+        withEngine(call, false, engine -> engine.setRepeatMode(normalized));
     }
 
     @PluginMethod
@@ -238,6 +247,7 @@ public class NativeAudioPlugin extends Plugin implements AudioEngine.Listener {
                 engine.setListener(this);
                 engine.setVolume(volume);
                 engine.setRate(rate);
+                engine.setRepeatMode(repeatMode);
                 List<EngineAction> actions = new ArrayList<>(waiting);
                 waiting.clear();
                 for (EngineAction action : actions) action.run(engine);
@@ -253,6 +263,8 @@ public class NativeAudioPlugin extends Plugin implements AudioEngine.Listener {
         if (!url.startsWith("https://") && !url.startsWith("http://")) return null;
         String artwork = data.isNull("artwork") ? null : data.optString("artwork", null);
         Object songId = data.opt("songId");
+        double rawGain = data.optDouble("gain", 1.0);
+        float gain = Double.isFinite(rawGain) && rawGain >= 0 ? (float) Math.min(rawGain, 10.0) : 1.0f;
         return new Track(
             url,
             data.optString("title", ""),
@@ -260,7 +272,8 @@ public class NativeAudioPlugin extends Plugin implements AudioEngine.Listener {
             data.optString("album", ""),
             artwork == null || artwork.isEmpty() ? null : artwork,
             songId instanceof Number ? ((Number) songId).longValue() : null,
-            data.isNull("accountId") ? null : data.optString("accountId", null)
+            data.isNull("accountId") ? null : data.optString("accountId", null),
+            gain
         );
     }
 }

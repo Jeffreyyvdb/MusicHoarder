@@ -13,6 +13,11 @@ type CapturedOverlay = {
   onError?: (err: unknown) => void;
   children?: (renderer: unknown, component: unknown) => void;
   fallback?: (renderer: unknown) => void;
+  error?: (
+    renderer: unknown,
+    retry: () => void,
+    info: { error: unknown; isChunkError: boolean; reload: () => void }
+  ) => void;
 };
 
 type CapturedPanelProps = {
@@ -27,7 +32,11 @@ let capturedOnCloseAutoFocus: ((event: Event) => void) | undefined;
 let capturedPanelProps: CapturedPanelProps | undefined;
 let renderPanelInOverlay = false;
 let renderFallbackInOverlay = false;
+let renderDesktopMenuFallback = false;
+let renderDesktopMenuError = false;
+let desktopMenuIsChunkError = false;
 let storageDialogOpen = false;
+const desktopMenuHolder: { component?: unknown } = {};
 
 vi.mock('$app/state', () => ({
   page: {
@@ -120,20 +129,39 @@ vi.mock('#lib/components/ui/dropdown-menu/index.ts', () => ({
 
 vi.mock('#lib/components/LazyOverlay.svelte', () => ({
   default: (renderer: unknown, props: CapturedOverlay) => {
-    const index = capturedOverlays.length;
     capturedOverlays.push(props);
-    if (index === 0 && renderPanelInOverlay) {
-      props.children?.(renderer, (_r: unknown, panelProps: CapturedPanelProps) => {
-        capturedPanelProps = panelProps;
-      });
-    } else if (index === 0 && renderFallbackInOverlay) {
-      props.fallback?.(renderer);
+    const loadSource = String(props.load);
+    if (loadSource.includes('AccountButtonDesktopMenu')) {
+      if (renderDesktopMenuError) {
+        props.error?.(renderer, vi.fn(), {
+          error: new Error('load failed'),
+          isChunkError: desktopMenuIsChunkError,
+          reload: vi.fn()
+        });
+      } else if (renderDesktopMenuFallback) {
+        props.fallback?.(renderer);
+      } else {
+        props.children?.(renderer, desktopMenuHolder.component);
+      }
+      return;
+    }
+    if (loadSource.includes('AccountPanel')) {
+      if (renderPanelInOverlay) {
+        props.children?.(renderer, (_r: unknown, panelProps: CapturedPanelProps) => {
+          capturedPanelProps = panelProps;
+        });
+      } else if (renderFallbackInOverlay) {
+        props.fallback?.(renderer);
+      }
     }
   }
 }));
 
 import { initialsOf } from '#lib/components/v2/AccountAvatar.svelte';
 import AccountButton from '#lib/components/v2/AccountButton.svelte';
+import AccountButtonDesktopMenu from '#lib/components/v2/AccountButtonDesktopMenu.svelte';
+
+desktopMenuHolder.component = AccountButtonDesktopMenu;
 
 describe('AccountAvatar', () => {
   it('computes two-letter uppercase initials from display name or email fallback', () => {
@@ -154,31 +182,30 @@ describe('AccountButton lazy overlay boundaries and focus handoff', () => {
     storageDialogOpen = false;
     renderPanelInOverlay = false;
     renderFallbackInOverlay = false;
+    renderDesktopMenuFallback = false;
+    renderDesktopMenuError = false;
+    desktopMenuIsChunkError = false;
     capturedOverlays = [];
     capturedOnCloseAutoFocus = undefined;
     capturedPanelProps = undefined;
   });
 
-  it('renders the desktop avatar trigger without activating AccountPanel or ChangeServerDialogs on initial paint', () => {
-    const { body } = render(AccountButton, { props: { class: 'ml-1' } });
+  it('keeps the desktop avatar button mounted on AccountButtonDesktopMenu load failure and surfaces Reload app for chunk errors', () => {
+    renderDesktopMenuError = true;
+    desktopMenuIsChunkError = false;
+    const transient = render(AccountButton, { props: { class: 'ml-1' } });
 
-    expect(body).toContain('aria-label="Account: Alice Example"');
-    expect(body).toContain('>AL</span>');
-    expect(capturedOverlays).toHaveLength(2);
-    expect(capturedOverlays[0].active).toBe(false);
-    expect(capturedOverlays[0].keepMounted).toBe(true);
-    expect(capturedOverlays[1].active).toBe(false);
-    expect(capturedOverlays[1].keepMounted).toBe(true);
-    expect(capturedOverlays[0].fallback).toBeTypeOf('function');
-  });
+    expect(transient.body).toContain('aria-label="Account: Alice Example"');
+    expect(transient.body).toContain('aria-haspopup="menu"');
+    expect(transient.body).toContain('>AL</span>');
+    expect(transient.body).not.toContain('Reload app');
 
-  it('renders a minimal accessible loading fallback while AccountPanel is fetching', () => {
-    renderFallbackInOverlay = true;
-    const { body } = render(AccountButton, { props: {} });
+    desktopMenuIsChunkError = true;
+    const stale = render(AccountButton, { props: { class: 'ml-1' } });
 
-    expect(body).toContain('role="status"');
-    expect(body).toContain('aria-live="polite"');
-    expect(body).toContain('Loading account…');
+    expect(stale.body).toContain('aria-label="Account: Alice Example"');
+    expect(stale.body).toContain('>AL</span>');
+    expect(stale.body).toContain('Reload app');
   });
 
   it('renders the mobile avatar trigger and status indicator without loading overlays', () => {

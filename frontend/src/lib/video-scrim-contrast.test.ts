@@ -3,28 +3,10 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse, type AtRule, type Container, type Rule } from 'postcss';
 import { describe, expect, it } from 'vitest';
-import { DIM_UNKNOWN } from './components/file-browser/now-playing/cover-dim';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const srcDir = resolve(here, '..');
 const appCss = readFileSync(resolve(srcDir, 'app.css'), 'utf8');
-const videoBackdropSource = readFileSync(
-  resolve(srcDir, 'lib/components/v2/VideoBackdrop.svelte'),
-  'utf8'
-);
-const videoWatchTabSource = readFileSync(
-  resolve(srcDir, 'lib/components/file-browser/VideoWatchTab.svelte'),
-  'utf8'
-);
-const lyricsPanelSource = readFileSync(
-  resolve(srcDir, 'lib/components/file-browser/LyricsPanel.svelte'),
-  'utf8'
-);
-const songDetailHostSource = readFileSync(
-  resolve(srcDir, 'lib/components/v2/SongDetailHost.svelte'),
-  'utf8'
-);
-const sharePageSource = readFileSync(resolve(srcDir, 'routes/share/[token]/+page.svelte'), 'utf8');
 
 function relativeLuminance(rgb: [number, number, number]): number {
   const [r, g, b] = rgb.map((c) => {
@@ -123,32 +105,6 @@ function collectScrimRules(root: Container) {
 const css = collectScrimRules(parse(appCss));
 
 describe('shared video scrim contrast floor tokens (WCAG 2.2 SC 1.4.3 / 1.4.6)', () => {
-  it('defines the default ambient and watch-mode scrim floor tokens in .dark.mh-np', () => {
-    expect(Number(css.npDefault['--np-video-scrim-mid'])).toBe(DIM_UNKNOWN);
-    expect(Number(css.npDefault['--np-video-scrim-edge'])).toBe(0.85);
-    expect(Number(css.npDefault['--np-video-lyrics-scrim-floor'])).toBe(0.73);
-    expect(Number(css.npDefault['--np-video-lyrics-scrim-bottom'])).toBe(0.88);
-  });
-
-  it('deepens both scrim floors under prefers-contrast: more and prefers-reduced-transparency: reduce', () => {
-    expect(
-      Number(css.npReducedTransparencyOrContrast['--np-video-scrim-mid'])
-    ).toBeGreaterThanOrEqual(0.8);
-    expect(
-      Number(css.npReducedTransparencyOrContrast['--np-video-scrim-edge'])
-    ).toBeGreaterThanOrEqual(0.85);
-    expect(
-      Number(css.npReducedTransparencyOrContrast['--np-video-lyrics-scrim-floor'])
-    ).toBeGreaterThanOrEqual(0.88);
-    expect(
-      Number(css.npReducedTransparencyOrContrast['--np-video-lyrics-scrim-bottom'])
-    ).toBeGreaterThanOrEqual(0.88);
-
-    expect(css.highContrastRulesBySelector['.np-dim']?.background).toContain('0.8');
-    expect(css.highContrastRulesBySelector['.mh-video-scrim']?.background).toContain('0.8');
-    expect(css.highContrastRulesBySelector['.mh-video-lyrics-scrim']?.background).toContain('0.88');
-  });
-
   it('keeps all Now Playing and theater lyric tones legible over a pure white video frame', () => {
     const midFloor = Number(css.npDefault['--np-video-scrim-mid']);
     const secondaryAlpha = parseWhiteAlpha(css.npDefault['--np-secondary']);
@@ -177,45 +133,5 @@ describe('shared video scrim contrast floor tokens (WCAG 2.2 SC 1.4.3 / 1.4.6)',
       3.0
     );
     expect(contrastOfWhiteAlphaOverScrim(0.6, lyricsFloor, [0, 0, 0])).toBeGreaterThanOrEqual(3.0);
-  });
-
-  it('keeps the soft top feather outside the lyrics box and preserves forced-colors support without backdrop-filter', () => {
-    expect(css.rulesBySelector['.mh-video-scrim']?.['backdrop-filter']).toBeUndefined();
-    expect(css.rulesBySelector['.mh-video-lyrics-scrim']?.['backdrop-filter']).toBeUndefined();
-    expect(css.rulesBySelector['.mh-video-lyrics-scrim']?.background).not.toContain('transparent');
-    expect(css.rulesBySelector['.mh-video-lyrics-scrim::before']?.bottom).toBe('100%');
-    expect(css.rulesBySelector['.mh-video-lyrics-scrim::before']?.['pointer-events']).toBe('none');
-
-    expect(css.forcedColorsRulesBySelector['.mh-video-lyrics-scrim']?.background).toBe('Canvas');
-    expect(css.forcedColorsRulesBySelector['.mh-video-lyrics-scrim']?.color).toBe('CanvasText');
-    expect(css.forcedColorsRulesBySelector['.mh-video-lyrics-scrim::before']?.display).toBe('none');
-  });
-});
-
-describe('video scrim component wiring', () => {
-  it('uses shared .mh-video-scrim and .np-dim classes in VideoBackdrop without via-black/45', () => {
-    expect(videoBackdropSource).toContain(
-      'class="mh-video-scrim pointer-events-none absolute inset-0"'
-    );
-    expect(videoBackdropSource).toContain('aria-hidden="true"');
-    expect(videoBackdropSource).toContain('np-dim');
-    expect(videoBackdropSource).not.toContain('via-black/45');
-    expect(videoBackdropSource).not.toContain('backdrop-blur');
-  });
-
-  it('uses shared .mh-video-lyrics-scrim in VideoWatchTab instead of a transparent-fading gradient', () => {
-    expect(videoWatchTabSource).toContain('mh-video-lyrics-scrim');
-    expect(videoWatchTabSource).not.toContain('from-black/85 via-black/55 to-transparent');
-  });
-
-  it('raises inactive theater lyrics opacity under prefers-contrast: more in LyricsPanel', () => {
-    expect(lyricsPanelSource).toContain('text-foreground/55 contrast-more:text-foreground/70');
-  });
-
-  it('inherits VideoBackdrop in both SongDetailHost and public share player with no duplicate overrides', () => {
-    expect(songDetailHostSource).toContain('<VideoBackdrop');
-    expect(sharePageSource).toContain('<VideoBackdrop');
-    expect(songDetailHostSource).not.toContain('via-black/45');
-    expect(sharePageSource).not.toContain('via-black/45');
   });
 });

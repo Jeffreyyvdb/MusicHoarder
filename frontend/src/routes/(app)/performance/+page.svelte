@@ -11,7 +11,7 @@
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
-  import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
+  import { Skeleton, SkeletonRegion } from '#lib/components/ui/skeleton/index.ts';
   import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
   import Sparkline from '#lib/components/performance/Sparkline.svelte';
   import { describeSeriesDelta } from '#lib/components/performance/delta.ts';
@@ -26,6 +26,7 @@
     type SnapshotCompare
   } from '#lib/api-client.ts';
   import { cn } from '#lib/utils.ts';
+  import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
 
   let snapshots = $state<SnapshotSummary[]>([]);
   let loading = $state(true);
@@ -77,11 +78,21 @@
     detailError = false;
     detailId = detailId === id ? null : id;
     if (detailId == null) return;
+    liveAnnouncer.announce('Loading snapshot config…', {
+      politeness: 'polite',
+      channel: 'performance-detail-loading'
+    });
     try {
       const result = await fetchSnapshot(id);
       if (detailId === id) detail = result;
     } catch {
-      if (detailId === id) detailError = true;
+      if (detailId === id) {
+        detailError = true;
+        liveAnnouncer.announce("Couldn't load this version's config.", {
+          politeness: 'assertive',
+          channel: 'performance-detail-error'
+        });
+      }
     }
   }
 
@@ -221,9 +232,9 @@
         onchange={(e) => onpick(Number(e.currentTarget.value))}
       >
         {#each snapshots as s (s.id)}
-          <option value={s.id}
-            >{fmtShort(s.capturedAtUtc)} · {s.version ?? 'dev'} · {s.configHash.slice(0, 8)}</option
-          >
+          <option value={s.id}>
+            {fmtShort(s.capturedAtUtc)} · {s.version ?? 'dev'} · {s.configHash.slice(0, 8)}
+          </option>
         {/each}
       </select>
     {/snippet}
@@ -297,7 +308,11 @@
       {/if}
 
       {#if loading}
-        <div class="mx-4 grid grid-cols-1 gap-3 sm:grid-cols-2 md:mx-0 xl:grid-cols-3">
+        <SkeletonRegion
+          label="Loading performance snapshots…"
+          announceChannel="performance-loading"
+          contentClass="mx-4 grid grid-cols-1 gap-3 sm:grid-cols-2 md:mx-0 xl:grid-cols-3"
+        >
           {#each Array(5) as _, i (i)}
             <div class="bg-card rounded-xl p-4">
               <Skeleton class="h-4 w-24" />
@@ -305,7 +320,7 @@
               <Skeleton class="mt-3 h-14 w-full" />
             </div>
           {/each}
-        </div>
+        </SkeletonRegion>
       {:else if snapshots.length === 0 && !error}
         <div class="mx-auto flex max-w-md flex-col items-center px-6 py-14 text-center">
           <p class="text-headline md:text-sm md:font-medium">No snapshots yet</p>
@@ -405,30 +420,33 @@
         <GroupedList.Section headingLevel={2} header="Version log">
           {#each [...snapshots].reverse() as s (s.id)}
             {@const isOpen = detailId === s.id}
+            {@const detailPanelId = `version-log-detail-${s.id}`}
             <GroupedList.Row
               onclick={() => openDetail(s.id)}
-              aria-expanded={isOpen}
+              disclosure={{ open: isOpen, controls: detailPanelId }}
               label={fmtShort(s.capturedAtUtc)}
               sublabel={`${triggerWord(s)} · ${s.version ?? 'dev'}`}
             >
               <span class="text-footnote mt-0.5 flex flex-wrap gap-x-3 tabular-nums md:text-xs">
                 <span class="text-foreground">{s.matched} matched</span>
-                <span class={s.needsReview > 0 ? 'text-warning-text' : 'text-muted-foreground'}
-                  >{s.needsReview} review</span
-                >
-                <span class={s.failed > 0 ? 'text-destructive-text' : 'text-muted-foreground'}
-                  >{s.failed} failed</span
-                >
-                {#if s.avgAiScore != null}<span class="text-muted-foreground"
-                    >AI {Math.round(s.avgAiScore)}</span
-                  >{/if}
+                <span class={s.needsReview > 0 ? 'text-warning-text' : 'text-muted-foreground'}>
+                  {s.needsReview} review
+                </span>
+                <span class={s.failed > 0 ? 'text-destructive-text' : 'text-muted-foreground'}>
+                  {s.failed} failed
+                </span>
+                {#if s.avgAiScore != null}<span class="text-muted-foreground">
+                    AI {Math.round(s.avgAiScore)}
+                  </span>{/if}
               </span>
               {#snippet trailing()}
                 <span class="flex items-center gap-1.5">
                   <span
                     class="text-footnote text-muted-foreground md:text-nav-xs font-mono"
-                    title="Config hash">{s.configHash.slice(0, 8)}</span
+                    title="Config hash"
                   >
+                    {s.configHash.slice(0, 8)}
+                  </span>
                   <ChevronRight
                     aria-hidden="true"
                     strokeWidth={2.5}
@@ -443,18 +461,27 @@
 
             {#if isOpen}
               <div
+                id={detailPanelId}
                 class="after:bg-separator relative px-4 pb-3 after:absolute after:right-0 after:bottom-0 after:left-4 after:h-(--hairline) last:after:hidden"
               >
                 {#if !detail}
-                  <p
-                    class="text-footnote text-muted-foreground flex items-center gap-1.5 md:text-xs"
-                  >
-                    {#if detailError}
+                  {#if detailError}
+                    <p
+                      role="alert"
+                      aria-live="off"
+                      class="text-footnote text-muted-foreground flex items-center gap-1.5 md:text-xs"
+                    >
                       Couldn't load this version's config.
-                    {:else}
+                    </p>
+                  {:else}
+                    <p
+                      role="status"
+                      aria-live="off"
+                      class="text-footnote text-muted-foreground flex items-center gap-1.5 md:text-xs"
+                    >
                       <Loader2 class="size-3.5 animate-spin" aria-hidden="true" /> Loading…
-                    {/if}
-                  </p>
+                    </p>
+                  {/if}
                 {:else if detail.configDiff.length === 0}
                   <p class="text-footnote text-muted-foreground md:text-xs">
                     {detail.previousSnapshotId == null
@@ -469,10 +496,12 @@
                     {#each detail.configDiff as d (d.key)}
                       <li>
                         <span class="text-muted-foreground">{d.key}:</span>
-                        <span class="text-destructive-text line-through decoration-1"
-                          >{d.from ?? '∅'}</span
-                        >
-                        <span class="text-muted-foreground" aria-label="changed to">→</span>
+                        <span class="text-destructive-text line-through decoration-1">
+                          {d.from ?? '∅'}
+                        </span>
+                        <span class="text-muted-foreground">
+                          <span aria-hidden="true">→</span><span class="sr-only"> changed to </span>
+                        </span>
                         <span class="text-foreground font-semibold">{d.to ?? '∅'}</span>
                       </li>
                     {/each}

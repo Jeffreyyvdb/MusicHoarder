@@ -1,9 +1,12 @@
 using System.IO.Abstractions;
 using System.Collections.Concurrent;
+using System.Linq.Expressions;
+using System.Reflection;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Artwork;
+using MusicHoarder.Api.Audio;
 using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
@@ -61,8 +64,8 @@ public class TagLibLibraryTagWriter : ILibraryTagWriter
         var compilation = albumIdentity.IsCompilation;
         var albumArtists = compilation ? [VariousArtists] : BuildAlbumArtistArray(albumIdentity.AlbumArtist, song.Artist);
 
-        tag.Title = NullIfEmpty(song.Title);
-        tag.Album = NullIfEmpty(albumIdentity.Album);
+        tag.Title = song.Title.TrimToNull();
+        tag.Album = albumIdentity.Album.TrimToNull();
         // Singular ARTIST is the DISPLAY credit (Navidrome uses it as the display name when the
         // plural ARTISTS frames are present) — always a single value, never a multi-valued frame.
         var displayArtist = BuildDisplayArtist(song.Artist);
@@ -76,32 +79,32 @@ public class TagLibLibraryTagWriter : ILibraryTagWriter
         tag.TrackCount = song.TotalTracks is > 0 ? (uint)song.TotalTracks.Value : 0;
         tag.Disc = song.DiscNumber is > 0 ? (uint)song.DiscNumber.Value : 0;
         tag.DiscCount = albumIdentity.TotalDiscs is > 0 ? (uint)albumIdentity.TotalDiscs.Value : 0;
-        tag.ISRC = NullIfEmpty(song.Isrc) ?? string.Empty;
+        tag.ISRC = song.Isrc.TrimToNull() ?? string.Empty;
 
         // MusicBrainz IDs — the generic Tag writes the Picard-compatible frame per format.
         // Gotcha: MusicBrainzTrackId is the field that holds the RECORDING id (track-level).
         // Only assign when present: the Xiph (FLAC) setters throw on null.
-        SetIfPresent(NullIfEmpty(song.MusicBrainzId), v => tag.MusicBrainzTrackId = v);
-        SetIfPresent(NullIfEmpty(albumIdentity.MusicBrainzReleaseId), v => tag.MusicBrainzReleaseId = v);
-        SetIfPresent(NullIfEmpty(albumIdentity.MusicBrainzReleaseGroupId), v => tag.MusicBrainzReleaseGroupId = v);
+        SetIfPresent(song.MusicBrainzId.TrimToNull(), v => tag.MusicBrainzTrackId = v);
+        SetIfPresent(albumIdentity.MusicBrainzReleaseId.TrimToNull(), v => tag.MusicBrainzReleaseId = v);
+        SetIfPresent(albumIdentity.MusicBrainzReleaseGroupId.TrimToNull(), v => tag.MusicBrainzReleaseGroupId = v);
         SetIfPresent(
-            compilation ? VariousArtistsMbid : NullIfEmpty(albumIdentity.AlbumArtistMusicBrainzId),
+            compilation ? VariousArtistsMbid : albumIdentity.AlbumArtistMusicBrainzId.TrimToNull(),
             v => tag.MusicBrainzReleaseArtistId = v);
         var artistIds = MusicHoarder.Api.Metadata.MultiValue.Split(song.ArtistMusicBrainzIds);
         SetIfPresent(artistIds.Length > 0 ? artistIds[0] : null, v => tag.MusicBrainzArtistId = v);
 
         // Embed lyrics: the user's preferred source (AI transcription or LRCLIB), synced over plain.
-        tag.Lyrics = NullIfEmpty(song.EffectiveSyncedLyrics) ?? NullIfEmpty(song.EffectivePlainLyrics) ?? string.Empty;
+        tag.Lyrics = song.EffectiveSyncedLyrics.TrimToNull() ?? song.EffectivePlainLyrics.TrimToNull() ?? string.Empty;
 
         // Descriptive metadata the generic Tag exposes natively (writes the correct per-format frame:
         // GENRE/TCON/©gen, COMPOSER/TCOM/©wrt, COPYRIGHT/TCOP/cprt, ARTISTSORT/TSOP/soar,
         // ALBUMARTISTSORT/TSO2/soaa). Multi-values become real repeated frames; empty clears the frame.
         tag.Genres = MusicHoarder.Api.Metadata.MultiValue.Split(song.Genre);
         tag.Composers = MusicHoarder.Api.Metadata.MultiValue.Split(song.Composer);
-        tag.Copyright = NullIfEmpty(song.Copyright);
+        tag.Copyright = song.Copyright.TrimToNull();
         // Sort names align positionally with the single-value display ARTIST / the album artist.
-        tag.PerformersSort = NullIfEmpty(song.ArtistSort) is string artistSort ? [artistSort] : [];
-        var albumArtistSort = compilation ? VariousArtists : NullIfEmpty(song.AlbumArtistSort);
+        tag.PerformersSort = song.ArtistSort.TrimToNull() is string artistSort ? [artistSort] : [];
+        var albumArtistSort = compilation ? VariousArtists : song.AlbumArtistSort.TrimToNull();
         tag.AlbumArtistsSort = albumArtistSort is null ? [] : [albumArtistSort];
 
         // Provisional (NeedsReview) tracks are built — when EnableBuildNeedsReview is on — but flagged so
@@ -222,8 +225,8 @@ public class TagLibLibraryTagWriter : ILibraryTagWriter
         var barcode = SingleOrEmpty(song.Upc);
         // Full-precision release dates. A present value overrides the year-only DATE the generic Tag
         // already wrote; absent, we leave that year in place (never clear it back).
-        var releaseDate = NullIfEmpty(song.ReleaseDate);
-        var originalDate = NullIfEmpty(song.OriginalReleaseDate);
+        var releaseDate = song.ReleaseDate.TrimToNull();
+        var originalDate = song.OriginalReleaseDate.TrimToNull();
         var originalYear = originalDate is not null
             ? MusicHoarder.Api.Metadata.ReleaseDateParser.ParseYear(originalDate)?.ToString()
             : null;
@@ -273,7 +276,7 @@ public class TagLibLibraryTagWriter : ILibraryTagWriter
 
     /// <summary>A single tag value as a one-element array, or empty (to clear the frame) when blank.</summary>
     private static string[] SingleOrEmpty(string? value)
-        => NullIfEmpty(value) is string v ? [v] : [];
+        => value.TrimToNull() is string v ? [v] : [];
 
     private const string DashMean = "com.apple.iTunes";
 
@@ -403,7 +406,7 @@ public class TagLibLibraryTagWriter : ILibraryTagWriter
 
     private static string[] SplitOnSemicolon(string? artist)
     {
-        var normalized = NullIfEmpty(artist);
+        var normalized = artist.TrimToNull();
         if (normalized is null)
         {
             return [];
@@ -422,18 +425,15 @@ public class TagLibLibraryTagWriter : ILibraryTagWriter
 
     private static string[] BuildAlbumArtistArray(string? albumArtist, string? artist)
     {
-        var normalizedAlbumArtist = NullIfEmpty(albumArtist);
+        var normalizedAlbumArtist = albumArtist.TrimToNull();
         if (normalizedAlbumArtist is not null)
         {
             return [normalizedAlbumArtist];
         }
 
-        var fallbackArtist = NullIfEmpty(artist);
+        var fallbackArtist = artist.TrimToNull();
         return fallbackArtist is null ? [] : [fallbackArtist];
     }
-
-    private static string? NullIfEmpty(string? value)
-        => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }
 
 // Identity is the reconciled album identity elected for this track's logical album (null when
@@ -476,6 +476,7 @@ public class LibraryBuilderService(
     IDestinationPathResolver destinationPathResolver,
     IFileSystem fileSystem,
     ILibraryDestinationCleaner destinationCleaner,
+    Assets.AudioAssetRegistry assetRegistry,
     ILibraryTagWriter tagWriter,
     IAlbumCoverWriter albumCoverWriter,
     IAlbumIdentityReconciler albumIdentityReconciler,
@@ -701,11 +702,19 @@ public class LibraryBuilderService(
                 .AsNoTracking()
                 .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic && !s.IsDuplicate
                     && s.DestinationPath != null && resolvedPaths.Contains(s.DestinationPath))
+                .Select(s => new PathGuardOccupant(
+                    s.Id,
+                    s.OwnerUserId,
+                    s.DestinationPath!,
+                    s.Title,
+                    s.FileSizeBytes,
+                    s.Extension,
+                    s.Bitrate))
                 .ToListAsync(ct))
             .Where(s => !batchIds.Contains(s.Id))
-            .GroupBy(s => s.DestinationPath!, StringComparer.Ordinal)
+            .GroupBy(s => s.DestinationPath, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g
-                .OrderByDescending(IDuplicateDetectionService.QualityScore)
+                .OrderByDescending(s => AudioQuality.Score(s.Extension, s.Bitrate))
                 .ThenByDescending(s => s.FileSizeBytes)
                 .ThenBy(s => s.Id)
                 .First(), StringComparer.Ordinal);
@@ -727,9 +736,11 @@ public class LibraryBuilderService(
             if (candidate.Song.OwnerUserId == occupant.OwnerUserId
                 && TitlesMatch(candidate.Song.Title, occupant.Title, titleThreshold))
             {
+                var candidateScore = AudioQuality.Score(candidate.Song);
+                var occupantScore = AudioQuality.Score(occupant.Extension, occupant.Bitrate);
                 var candidateWins =
-                    IDuplicateDetectionService.QualityScore(candidate.Song) > IDuplicateDetectionService.QualityScore(occupant)
-                    || (IDuplicateDetectionService.QualityScore(candidate.Song) == IDuplicateDetectionService.QualityScore(occupant)
+                    candidateScore > occupantScore
+                    || (candidateScore == occupantScore
                         && candidate.Song.FileSizeBytes > occupant.FileSizeBytes);
                 if (candidateWins)
                 {
@@ -836,21 +847,43 @@ public class LibraryBuilderService(
 
         // Already-built occupants of the affected positions (direct children of each folder). Where a
         // position already holds several copies (a pre-existing mess), the best one represents it.
-        var occupantsByPosition = new Dictionary<string, List<SongMetadata>>(StringComparer.Ordinal);
-        foreach (var folder in survivors.Select(c => c.FolderKey).Distinct(StringComparer.Ordinal))
+        var occupantsByPosition = new Dictionary<string, List<PositionGuardOccupant>>(StringComparer.Ordinal);
+        var distinctFolders = survivors
+            .Select(c => c.FolderKey)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        if (distinctFolders.Count > 0)
         {
-            var folderPrefix = folder + Path.DirectorySeparatorChar;
+            var folderSet = distinctFolders.ToHashSet(StringComparer.Ordinal);
+            var folderPrefixes = distinctFolders
+                .Select(folder => folder + Path.DirectorySeparatorChar)
+                .ToList();
+            var prefixPredicate = BuildDestinationPathStartsWithAnyPredicate(folderPrefixes);
             var occupants = await db.Songs
                 .IgnoreQueryFilters()
                 .AsNoTracking()
                 .Where(s => s.DeletedAtUtc == null && !s.IsSynthetic
                     && s.LibraryBuildStatus == LibraryBuildStatus.Done
-                    && s.DestinationPath != null && s.DestinationPath.StartsWith(folderPrefix)
+                    && s.DestinationPath != null
                     && s.TrackNumber != null)
+                .Where(prefixPredicate)
+                .Select(s => new PositionGuardOccupant(
+                    s.Id,
+                    s.OwnerUserId,
+                    s.DestinationPath!,
+                    s.DiscNumber,
+                    s.TrackNumber!.Value,
+                    s.Title,
+                    s.FileSizeBytes,
+                    s.Extension,
+                    s.Bitrate))
                 .ToListAsync(ct);
-            foreach (var occupant in occupants.Where(o => Path.GetDirectoryName(o.DestinationPath) == folder))
+            foreach (var occupant in occupants)
             {
-                var key = PositionKey(occupant.OwnerUserId, folder, occupant.DiscNumber, occupant.TrackNumber!.Value);
+                var occupantFolder = Path.GetDirectoryName(occupant.DestinationPath);
+                if (occupantFolder is null || !folderSet.Contains(occupantFolder))
+                    continue;
+                var key = PositionKey(occupant.OwnerUserId, occupantFolder, occupant.DiscNumber, occupant.TrackNumber);
                 if (!occupantsByPosition.TryGetValue(key, out var list))
                     occupantsByPosition[key] = list = [];
                 list.Add(occupant);
@@ -864,7 +897,7 @@ public class LibraryBuilderService(
             var occupant = occupantsByPosition.TryGetValue(key, out var list)
                 ? list
                     .Where(o => o.Id != candidate.Song.Id && TitlesMatch(o.Title, candidate.Song.Title, titleThreshold))
-                    .OrderByDescending(o => IDuplicateDetectionService.QualityScore(o))
+                    .OrderByDescending(o => AudioQuality.Score(o.Extension, o.Bitrate))
                     .ThenByDescending(o => o.FileSizeBytes)
                     .FirstOrDefault()
                 : null;
@@ -874,7 +907,7 @@ public class LibraryBuilderService(
                 continue;
             }
 
-            if (IDuplicateDetectionService.QualityScore(candidate.Song) > IDuplicateDetectionService.QualityScore(occupant))
+            if (AudioQuality.Score(candidate.Song) > AudioQuality.Score(occupant.Extension, occupant.Bitrate))
             {
                 logger.LogWarning(
                     "Building song {SongId} into {Folder} disc {Disc} track {Track} even though song {OccupantId} already holds that position — the new copy is higher quality, the old file stays beside it",
@@ -900,6 +933,55 @@ public class LibraryBuilderService(
 
         return accepted;
     }
+
+    private static readonly MethodInfo StringStartsWithMethod =
+        typeof(string).GetMethod(nameof(string.StartsWith), [typeof(string)])!;
+
+    // Box each prefix behind a member access on a constant object so EF Core parameterizes the
+    // value instead of baking string literals into the compiled query cache key and SQL.
+    private sealed class PrefixParameter(string value)
+    {
+        public string Value { get; } = value;
+    }
+
+    private static Expression<Func<SongMetadata, bool>> BuildDestinationPathStartsWithAnyPredicate(
+        IReadOnlyList<string> prefixes)
+    {
+        var songParam = Expression.Parameter(typeof(SongMetadata), "s");
+        var destinationPath = Expression.Property(songParam, nameof(SongMetadata.DestinationPath));
+
+        Expression? body = null;
+        foreach (var prefix in prefixes)
+        {
+            var paramValue = Expression.Property(
+                Expression.Constant(new PrefixParameter(prefix)),
+                nameof(PrefixParameter.Value));
+            var call = Expression.Call(destinationPath, StringStartsWithMethod, paramValue);
+            body = body is null ? call : Expression.OrElse(body, call);
+        }
+
+        return Expression.Lambda<Func<SongMetadata, bool>>(body!, songParam);
+    }
+
+    private sealed record PathGuardOccupant(
+        int Id,
+        Guid OwnerUserId,
+        string DestinationPath,
+        string? Title,
+        long FileSizeBytes,
+        string Extension,
+        int? Bitrate);
+
+    private sealed record PositionGuardOccupant(
+        int Id,
+        Guid OwnerUserId,
+        string DestinationPath,
+        int? DiscNumber,
+        int TrackNumber,
+        string? Title,
+        long FileSizeBytes,
+        string Extension,
+        int? Bitrate);
 
     private static bool TitlesMatch(string? a, string? b, double threshold)
         => (Matching.FuzzyTextMatch.Ratio(a, b) ?? 0) >= threshold;
@@ -1141,11 +1223,7 @@ public class LibraryBuilderService(
             // the destination is the only copy of the audio, and a crash between a delete and the
             // move would lose it. Temp lives in the destination folder, so this is a plain rename.
             fileSystem.File.Move(tempPath, destinationPath, overwrite: true);
-            if (!string.IsNullOrWhiteSpace(song.PreviousDestinationPath)
-                && !PathsEqual(song.PreviousDestinationPath, destinationPath))
-            {
-                await DeleteOldCopyUnlessHeldAsync(db, song, ct);
-            }
+            var oldPath = song.PreviousDestinationPath;
 
             // Record what actually landed on disk, diffed against the previous write (or the
             // source-original baseline on first build), as the destination-side change history the
@@ -1156,6 +1234,9 @@ public class LibraryBuilderService(
             song.MarkBuildDone(destinationPath);
             YieldToBuiltSong(duplicateHolders, songId, destinationPath);
             await db.SaveChangesAsync(ct);
+            // Only now: until the row names the new file, a stopped build must still find the old one.
+            if (!string.IsNullOrWhiteSpace(oldPath) && !PathsEqual(oldPath, destinationPath))
+                await DeleteOldCopyUnlessHeldAsync(db, song, oldPath);
             logger.LogInformation("Library build complete for {Track} (SongId={SongId}): {DestinationPath}",
                 song.TrackLabel, songId, destinationPath);
 
@@ -1220,9 +1301,8 @@ public class LibraryBuilderService(
     // row that copy is the only audio left to rebuild from). The check and the delete run under the
     // old path's build lock so a build writing there in this batch can't land between them. The lock
     // is only tried, never waited on: two songs swapping paths would each hold the other's lock.
-    private async Task DeleteOldCopyUnlessHeldAsync(MusicHoarderDbContext db, SongMetadata song, CancellationToken ct)
+    private async Task DeleteOldCopyUnlessHeldAsync(MusicHoarderDbContext db, SongMetadata song, string oldPath)
     {
-        var oldPath = song.PreviousDestinationPath!;
         using var oldPathLock = TryAcquireDestinationLock(oldPath);
         if (oldPathLock is null)
         {
@@ -1238,7 +1318,7 @@ public class LibraryBuilderService(
             .Where(s => s.Id != song.Id && s.DeletedAtUtc == null
                 && (s.DestinationPath == oldPath || s.PreviousDestinationPath == oldPath))
             .Select(s => (int?)s.Id)
-            .FirstOrDefaultAsync(ct);
+            .FirstOrDefaultAsync();
         if (holderId is { } holder)
         {
             logger.LogWarning(
@@ -1247,7 +1327,30 @@ public class LibraryBuilderService(
             return;
         }
 
-        destinationCleaner.DeleteManagedPathAndPrune(oldPath, options.Value.DestinationDirectory);
+        // An instance that ran in hosted storage registered library copies as stored files, which songs in
+        // other libraries may play.
+        using var claim = await Assets.AudioAssetRegistry.ClaimAsync(CancellationToken.None);
+        if (!await assetRegistry.TryPurgeForSongAsync(db, oldPath, song.Id, CancellationToken.None))
+        {
+            logger.LogWarning(
+                "Keeping {OldPath} after song {SongId} moved away from it: another song plays that stored file",
+                oldPath, song.Id);
+            return;
+        }
+        // Saved before the file goes and before the claim is let go, so nobody links a song to it meanwhile.
+        if (db.AudioAssets.Local.Any(a => a.Id == song.AudioAssetId && a.PurgedAtUtc != null))
+            song.AudioAssetId = null;
+        await db.SaveChangesAsync();
+
+        try
+        {
+            destinationCleaner.DeleteManagedPathAndPrune(oldPath, options.Value.DestinationDirectory);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The build itself is done and saved.
+            logger.LogWarning(ex, "Could not delete {OldPath} after song {SongId} moved away from it", oldPath, song.Id);
+        }
     }
 
     private void YieldToBuiltSong(List<SongMetadata> duplicateHolders, int songId, string destinationPath)

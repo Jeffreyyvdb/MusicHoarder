@@ -15,12 +15,12 @@ import { describe, expect, it } from 'vitest';
  */
 
 const SRC = join(import.meta.dirname, '..');
-const API_CLIENT = readFileSync(join(SRC, 'lib/api-client.ts'), 'utf8');
+const API_SONGS = readFileSync(join(SRC, 'lib/api/songs.ts'), 'utf8');
 
 function apiSongNullableFields(): string[] {
-  const start = API_CLIENT.indexOf('export interface ApiSong {');
-  const end = API_CLIENT.indexOf('\n}', start);
-  const body = API_CLIENT.slice(start, end);
+  const start = API_SONGS.indexOf('export interface ApiSong {');
+  const end = API_SONGS.indexOf('\n}', start);
+  const body = API_SONGS.slice(start, end);
   return [...body.matchAll(/^\s+(\w+)\?:[^;]*\bnull\b/gm)].map((m) => m[1]);
 }
 
@@ -73,9 +73,9 @@ describe(`song fields across ${FILES.length} source files`, () => {
 
   it("reads play counts off a row only where the reader is handed the store's stats", () => {
     const allowed = [
-      'lib/api-client.ts: (a, b) => b.playCount',
-      'lib/api-client.ts: a.playCount',
-      'lib/api-client.ts: (song) => song.lastPlayedAtUtc',
+      'lib/api/album-order.ts: (a, b) => b.playCount',
+      'lib/api/album-order.ts: a.playCount',
+      'lib/api/songs.ts: (song) => song.lastPlayedAtUtc',
       'lib/library-feed.ts: song.lastPlayedAtUtc',
       'lib/stores/songs.svelte.ts: before.playCount'
     ];
@@ -102,7 +102,8 @@ describe(`song fields across ${FILES.length} source files`, () => {
 
   it('reads likedAtUtc off a row only in the store and default helper accessors', () => {
     const allowed = [
-      'lib/api-client.ts: (song) => song.likedAtUtc',
+      'lib/api/album-order.ts: (song) => song.likedAtUtc',
+      'lib/api/songs.ts: (song) => song.likedAtUtc',
       'lib/library-feed.ts: (song: ApiSong) => song.likedAtUtc',
       'lib/stores/songs.svelte.ts: result.likedAtUtc',
       'lib/stores/songs.svelte.ts: song.likedAtUtc',

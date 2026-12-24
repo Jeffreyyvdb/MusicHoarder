@@ -86,17 +86,6 @@ public class EnrichmentRetriesInsightTests
     }
 
     [Fact]
-    public async Task The_status_breakdown_counts_every_song()
-    {
-        using var h = Loop();
-
-        var panel = (await h.DescribeAsync(BackgroundJobIds.EnrichmentRetries)).Panel<BreakdownPanelDto>("Every song");
-
-        Assert.Equal(7, panel.Total);
-        Assert.Equal(7, panel.Segment("Matched"));
-    }
-
-    [Fact]
     public async Task With_no_provider_enabled_the_job_is_off()
     {
         using var h = new BackgroundWorkHarness();

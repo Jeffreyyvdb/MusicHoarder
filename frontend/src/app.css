@@ -22,7 +22,7 @@
 }
 
 /* Hide the scrollbar while keeping the element scrollable (e.g. horizontal tab
- * strips that swipe-scroll on mobile, the sidebar content, the command list) — on touch-only
+ * strips that swipe-scroll on mobile, the command list) — on touch-only
  * devices, where a swipe scrolls and the bar is noise. With a mouse the bar stays: it is the only
  * way to scroll a horizontal row without a trackpad or Shift+wheel. */
 @utility no-scrollbar {
@@ -66,6 +66,42 @@
   align-items: center;
   min-height: 24px;
   min-width: 24px;
+}
+
+/* Shared inline prose link styling per WCAG 2.2 SC 1.4.1 (Technique G182): resting underline
+ * ensures links remain distinguishable from surrounding copy without relying on color alone,
+ * survives forced-colors (Windows High Contrast), and adds focus-ring + thicker decoration on
+ * hover (fine pointers) and :focus-visible. */
+@utility mh-inline-link {
+  color: var(--primary);
+  text-decoration-line: underline;
+  text-underline-offset: 0.15em;
+  text-decoration-thickness: 1px;
+
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      text-decoration-thickness: 2px;
+    }
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+    text-decoration-thickness: 2px;
+  }
+}
+
+/* Companion 44pt touch hit target for inline links in footnotes/compact copy without shifting
+ * line height (replaces repeated relative + ::after inset expansions). */
+@utility mh-inline-link-touch {
+  position: relative;
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset-inline: -0.25rem;
+    inset-block: -0.875rem;
+  }
 }
 
 /*
@@ -114,12 +150,13 @@
   --secondary-hover: rgb(120 120 128 / 0.24);
   --secondary-foreground: #000000;
   --muted: rgb(118 118 128 / 0.12);
-  /* 6.35:1 on white, 5.69 on grouped, 4.97 on a --muted field over grouped. */
-  --muted-foreground: #5f5f64;
+  /* 7.18:1 on white, 6.44 on grouped, 5.63 on --muted over grouped, 5.38 on --secondary over
+     grouped, 5.08 on worst-case light --chrome. */
+  --muted-foreground: #57575c;
   /* Tertiary text — the one step below --muted-foreground, replacing the old opacity ladder
-     (opacity multiplied an already-muted grey down to 1.8–3.5:1). 5.23:1 on white, 4.69 on
-     grouped. Never on a fill: 4.09 on --muted over grouped. */
-  --muted-foreground-dim: #6c6c70;
+     (opacity multiplied an already-muted grey down to 1.8–3.5:1). 5.97:1 on white, 5.35 on
+     grouped, 4.89 on --accent over grouped, 4.68 on --muted over grouped. */
+  --muted-foreground-dim: #636368;
   --accent: rgb(116 116 128 / 0.08);
   --accent-foreground: #000000;
   /* --destructive is the fill (white label 5.39:1); --destructive-text is the text, a step deeper
@@ -137,19 +174,33 @@
      --separator, which is translucent like UIKit's. */
   --border: #e5e5ea;
   --control-border: #8a8a8e;
+  /* 5.39:1 on white, 4.83:1 on grouped (#f2f2f7). */
+  --border-destructive: #cc272e;
+  /* 4.52:1 on white, 4.30 on --chrome-solid, 4.05 on grouped, 3.20 worst-case light .mh-chrome
+     glass, and 4.64 against --foreground active fill. */
+  --slider-track: #76767a;
+  /* 4.05:1 on --sheet (#f2f2f7), 4.52 on --card-elevated (#ffffff). */
+  --sheet-grabber: #76767a;
+  /* Opaque directory status indicators (>= 3:1 against white, grouped, and --muted tracks).
+     Matched: 5.47:1 on white, 4.90 on grouped, 4.74 on --muted/white, 4.29 on --muted/grouped.
+     Failed: 5.39:1 on white, 4.83 on grouped, 4.22 on --muted/grouped. */
+  --status-matched: #0f766e;
+  --status-failed: #cc272e;
   --separator: rgb(60 60 67 / 0.2);
   --input: rgb(118 118 128 / 0.12);
   /* iOS's off track. It is 1.21:1 against white on purpose — state is carried by the thumb's
      position plus the tint fill, which is the iOS model; Increase Contrast adds a ring. */
   --switch-off: rgb(120 120 128 / 0.16);
   --segmented-thumb: #ffffff;
+  /* 4.52:1 vs #ffffff thumb, 3.94:1 vs --muted on white, 3.54:1 on grouped #f2f2f7. */
+  --segmented-thumb-border: #76767a;
   --ring: #006b1f;
   /* 5.39:1 on white, 4.83:1 on grouped (#f2f2f7). */
   --ring-destructive: #cc272e;
   --chart-1: oklch(0.5 0.17 145);
   --chart-2: oklch(0.55 0.14 200);
   --chart-3: oklch(0.5 0.14 280);
-  --chart-4: oklch(0.65 0.14 60);
+  --chart-4: oklch(0.58 0.14 60);
   --chart-5: oklch(0.55 0.16 330);
   --radius: 0.625rem;
   --sidebar: #f5f5f7;
@@ -164,7 +215,7 @@
   --surface-sunken: #f2f2f7;
   /* Glass for the controls that float (tab bar, search circle, mini player, bar-item circles,
      bottom decision toolbars) — see .mh-chrome below. The fill is opaque enough that the worst
-     case (over a black cover) keeps the tint at 4.75:1 and muted text at 4.49. */
+     case (over a black cover) keeps the tint at 4.75:1 and muted text at 5.08. */
   --chrome: rgb(255 255 255 / 0.85);
   --chrome-rim: rgb(0 0 0 / 0.08);
   --chrome-solid: #f9f9f9;
@@ -196,42 +247,57 @@
   --sheet: #1c1c1e;
   --popover: #2c2c2e;
   --popover-foreground: #ffffff;
-  /* 8.53:1 on black, 6.91 on #1C1C1E, 5.66 on #2C2C2E; black label on the fill 8.53. */
-  --primary: #2fbd55;
+  /* 9.95:1 on black, 8.06 on #1C1C1E, 6.60 on #2C2C2E, 5.30 on primary/12 and 4.70 on
+     primary/18 over #2C2C2E; black label on the fill 9.95. */
+  --primary: #36cc5c;
   --primary-foreground: #000000;
   --secondary: rgb(120 120 128 / 0.32);
   --secondary-hover: rgb(120 120 128 / 0.4);
   --secondary-foreground: #ffffff;
   --muted: rgb(118 118 128 / 0.24);
-  /* 8.16:1 on black, 6.61 on #1C1C1E, 5.42 on #2C2C2E. */
-  --muted-foreground: #a1a1a6;
-  /* 6.44:1 on black, 5.22 on #1C1C1E — but 4.27 on #2C2C2E, so [data-elevated] lifts it. */
-  --muted-foreground-dim: #8e8e93;
+  /* 10.28:1 on black, 8.33 on #1C1C1E, 6.82 on #2C2C2E; 6.29 on --muted over #1C1C1E, 5.23 over
+     #2C2C2E; 5.59 on --secondary over #1C1C1E, 4.72 over #2C2C2E. */
+  --muted-foreground: #b5b5ba;
+  /* 7.50:1 on black, 6.07 on #1C1C1E, 4.98 on #2C2C2E, 4.58 on --muted over #1C1C1E. */
+  --muted-foreground-dim: #9a9a9f;
   --accent: rgb(118 118 128 / 0.18);
   --accent-foreground: #ffffff;
   --destructive: #cc272e;
   --destructive-foreground: #ffffff;
-  /* 7.45:1 on black, 6.03 on #1C1C1E, 4.94 on #2C2C2E, 4.64 on the destructive Button's /12
-     tint over #2C2C2E. */
-  --destructive-text: #ff6961;
+  /* 8.28:1 on black, 6.71 on #1C1C1E, 5.50 on #2C2C2E, 5.17 on the destructive Button's /12
+     rest tint, 4.97 on /18 hover, and 4.89 on /20 dropdown focus over #2C2C2E. */
+  --destructive-text: #ff7a73;
   --warning: #ff9f0a;
   /* 10.22:1 on black, 8.28 on #1C1C1E. */
   --warning-text: #ff9f0a;
   --border: #2c2c2e;
   --control-border: #7c7c80;
+  /* 7.45:1 on black, 6.03:1 on #1c1c1e, 4.94:1 on #2c2c2e elevated dialogs. */
+  --border-destructive: #ff6961;
+  /* 6.44:1 on black, 5.22 on --chrome-solid, 4.27 on #2C2C2E, 3.63 worst-case dark .mh-chrome
+     glass, and 3.26 against --foreground active fill. */
+  --slider-track: #8e8e93;
+  /* 5.22:1 on --sheet (#1c1c1e), 4.27 on --card-elevated (#2c2c2e). */
+  --sheet-grabber: #8e8e93;
+  /* Matched: 7.90:1 on black, 6.40 on #1c1c1e, 4.83 on --muted/card.
+     Failed: 7.45:1 on black, 6.03 on #1c1c1e, 4.55 on --muted/card. */
+  --status-matched: #38b28a;
+  --status-failed: #ff6961;
   --separator: rgb(84 84 88 / 0.45);
   --input: rgb(118 118 128 / 0.24);
   --switch-off: rgb(120 120 128 / 0.32);
   /* White label on it 5.99:1. */
   --segmented-thumb: #636366;
+  /* 3.56:1 vs #636366 thumb, 6.32:1 minimum vs --muted on #2c2c2e. */
+  --segmented-thumb-border: #c7c7cc;
   --ring: #2fbd55;
   /* 7.45:1 on black, 6.03:1 on #1c1c1e, 4.94:1 on #2c2c2e elevated dialogs. */
   --ring-destructive: #ff6961;
   --chart-1: oklch(0.65 0.2 145);
   --chart-2: oklch(0.6 0.15 200);
-  --chart-3: oklch(0.55 0.15 280);
+  --chart-3: oklch(0.67 0.15 280);
   --chart-4: oklch(0.7 0.15 60);
-  --chart-5: oklch(0.6 0.18 330);
+  --chart-5: oklch(0.68 0.18 330);
   --sidebar: #1c1c1e;
   --sidebar-foreground: #ffffff;
   --sidebar-primary: #2fbd55;
@@ -241,7 +307,7 @@
   --sidebar-border: #2c2c2e;
   --sidebar-ring: #2fbd55;
   --surface-sunken: #1c1c1e;
-  /* Over a white cover (worst case): tint 4.81:1, muted 4.60, label 11.84 — without the tab bar's
+  /* Over a white cover (worst case): tint 4.81:1, muted 5.80, label 11.84 — without the tab bar's
      selection lozenge, which lightens the backdrop under the active label (see --tab-active). */
   --chrome: rgb(28 28 30 / 0.88);
   --chrome-rim: rgb(255 255 255 / 0.14);
@@ -260,13 +326,13 @@
 
 /* Base vs elevated (iOS): a sheet, dialog or popover advances by moving its cells up a step, so a
    GroupedList inside a BottomSheet needs no prop. Set `data-elevated` on the content root. In dark
-   the tertiary text tier lifts with it: #8E8E93 is 4.27:1 on #2C2C2E, #98989D is 4.85. */
+   the tertiary text tier stays aligned at #9A9A9F (4.98:1 on #2C2C2E). */
 [data-elevated] {
   --card: var(--card-elevated);
 }
 .dark [data-elevated],
 .dark[data-elevated] {
-  --muted-foreground-dim: #98989d;
+  --muted-foreground-dim: #9a9a9f;
 }
 
 /* Increase Contrast (iOS/macOS Accessibility → Display → Increase Contrast, Windows high contrast
@@ -284,6 +350,15 @@
     --border: #8a8a8e;
     /* 5.99:1 against white. */
     --control-border: #636366;
+    /* 8.21:1 on white, 7.36:1 on grouped. */
+    --border-destructive: #9f0f1a;
+    /* 6.35:1 on white, 6.03 on --chrome-solid. */
+    --slider-track: #5f5f64;
+    --sheet-grabber: #5f5f64;
+    /* 5.22:1 on high-contrast --muted/grouped. */
+    --status-matched: #0d5f59;
+    /* 5.71:1 on high-contrast --muted/grouped. */
+    --status-failed: #9f0f1a;
     --separator: #8a8a8e;
     /* 8.25:1 on white, 7.39 on grouped; white label 8.25. */
     --primary: #005c1a;
@@ -302,16 +377,27 @@
     --accent: rgb(116 116 128 / 0.14);
     --sidebar-accent: rgb(116 116 128 / 0.18);
     --switch-off: rgb(120 120 128 / 0.5);
+    /* 7.18:1 vs #ffffff thumb, 5.01:1 minimum vs light high-contrast track. */
+    --segmented-thumb-border: #57575c;
   }
   .dark {
-    /* 12.47:1 on black, 8.28 on #2C2C2E. */
-    --muted-foreground: #c7c7cc;
+    /* 16.73:1 on black, 11.10 on #2C2C2E, 6.82 on --muted and 5.62 on --secondary over #2C2C2E. */
+    --muted-foreground: #e5e5ea;
     /* 9.50:1 on black, 6.30 on #2C2C2E. */
     --muted-foreground-dim: #aeaeb2;
     /* 5.05:1 against black, 4.09 against #1C1C1E. */
     --border: #7c7c80;
     /* 5.93:1 against #1C1C1E, 4.85 against #2C2C2E. */
     --control-border: #98989d;
+    /* 9.21:1 on black, 7.46:1 on #1C1C1E, 6.11:1 on #2C2C2E. */
+    --border-destructive: #ff8a82;
+    /* 6.61:1 on #1C1C1E, 5.42 on #2C2C2E. */
+    --slider-track: #a1a1a6;
+    --sheet-grabber: #a1a1a6;
+    /* 4.56:1 on high-contrast --muted/card. */
+    --status-matched: #4dc49c;
+    /* 4.33:1 on high-contrast --muted/card. */
+    --status-failed: #ff8a82;
     --separator: #7c7c80;
     /* 12.20:1 on black, 9.89 on #1C1C1E; black label 12.20. */
     --primary: #4ce070;
@@ -330,6 +416,8 @@
     --accent: rgb(118 118 128 / 0.32);
     --sidebar-accent: rgb(118 118 128 / 0.36);
     --switch-off: rgb(120 120 128 / 0.58);
+    /* 4.77:1 vs #636366 thumb, 6.80:1 minimum vs dark high-contrast track. */
+    --segmented-thumb-border: #e5e5ea;
   }
   .dark [data-elevated],
   .dark[data-elevated] {
@@ -465,10 +553,16 @@
   --color-tab-active: var(--tab-active);
   --color-border: var(--border);
   --color-control-border: var(--control-border);
+  --color-border-destructive: var(--border-destructive);
+  --color-slider-track: var(--slider-track);
+  --color-sheet-grabber: var(--sheet-grabber);
+  --color-status-matched: var(--status-matched);
+  --color-status-failed: var(--status-failed);
   --color-separator: var(--separator);
   --color-input: var(--input);
   --color-switch-off: var(--switch-off);
   --color-segmented-thumb: var(--segmented-thumb);
+  --color-segmented-thumb-border: var(--segmented-thumb-border);
   --color-ring: var(--ring);
   --color-ring-destructive: var(--ring-destructive);
   --color-chart-1: var(--chart-1);
@@ -583,7 +677,7 @@
    data attributes on the same element:
      data-mh-bar     tabs | toolbar | none — who owns the bottom slot on compact (bottomBar store);
                      the Inbox decision toolbar takes the tab bar's slot at the tab bar's size
-     data-mh-player  1 | 0 — the MiniPlayer is up
+     data-mh-player  1 | minimized | 0 — the MiniPlayer is up, minimized to its restore pill, or absent
      data-mh-drawer  1 | 0 — the desktop pipeline drawer is open (it pads the inset itself)
    The tab bar, the decision toolbar and the MiniPlayer all position from these vars, and the ONE
    rule below derives `--mh-content-pad` from them, so a height changes in one place. The offset
@@ -610,14 +704,21 @@
 [data-slot='sidebar-wrapper'][data-mh-player='1'] {
   --mh-player-space: calc(var(--mh-player-h) + 8px);
 }
-/* md+ has no tab bar: only the centred MiniPlayer (64px at bottom-3) needs clearing, and not while
-   the pipeline drawer is open — the inset already pads for the drawer, which covers the player. */
+[data-slot='sidebar-wrapper'][data-mh-player='minimized'] {
+  --mh-player-space: 52px;
+}
+/* md+ has no tab bar: only the centred MiniPlayer (64px at bottom-3) or its minimized restore pill
+   (44px h-11 at bottom-3) needs clearing, and not while the pipeline drawer is open — the inset
+   already pads for the drawer, which covers the player. */
 @media (width >= 48rem) {
   [data-slot='sidebar-wrapper'] {
     --mh-content-pad: 0px;
   }
   [data-slot='sidebar-wrapper'][data-mh-player='1']:not([data-mh-drawer='1']) {
     --mh-content-pad: 88px;
+  }
+  [data-slot='sidebar-wrapper'][data-mh-player='minimized']:not([data-mh-drawer='1']) {
+    --mh-content-pad: 64px;
   }
 }
 
@@ -640,6 +741,9 @@
 :root:has([data-slot='sidebar-wrapper'][data-mh-player='1']) {
   --mh-toast-player: calc(max(56px, calc(18px + 2.375rem * var(--mh-dt, 1))) + 8px);
 }
+:root:has([data-slot='sidebar-wrapper'][data-mh-player='minimized']) {
+  --mh-toast-player: 52px;
+}
 
 /* Public marketing and prose routes (PublicPageShell) scroll the document behind the sticky
    LandingNav (56px mobile / 48px md+ plus its 1px border and safe-area-inset-top). Adding an 8px
@@ -654,26 +758,34 @@
 }
 
 /* Page content scrolls behind the floating MiniPlayer / tab bar and under PageToolbarV2 (plus any
-   secondary sticky sub-header). Every vertical ScrollArea viewport inside the main content area
+   secondary sticky sub-header or bottom sticky save/composer bar). Every vertical ScrollArea
+   viewport (and native scrollport opting in via `data-mh-scrollport`) inside the main content area
    (marked `data-mh-content` in AppShellV2) reserves top scroll-padding from `--mh-navbar-h`
    (written by PageToolbarV2) and `--mh-subheader-h` (set by containers with a secondary sticky
-   bar) plus an 8px focus-ring buffer, and bottom scroll-padding/padding from `--mh-content-pad`.
+   bar) plus an 8px focus-ring buffer, and bottom scroll-padding from `--mh-content-pad` plus
+   `--mh-sticky-bar-pad` (set by containers with an active sticky bottom bar).
    Scoped so portaled dialogs / command palette / the sidebar are untouched; resolves to 0 wherever
    the custom properties are unset. Horizontal-only ScrollAreas (the overview's shelves) are
    skipped: they never scroll vertically, so the clearance would only open a gap under the row.
    Panes ending above a bar of their own (`data-mh-no-clearance`, e.g. an Inbox detail over its
-   action bar) still clear PageToolbarV2 at the top while keeping bottom clearance at 0px. */
+   action bar or ChatThread) still clear PageToolbarV2 at the top and any `--mh-sticky-bar-pad` at
+   the bottom while keeping `--mh-content-pad` bottom padding at 0px. */
 :is([data-mh-content], [data-mh-back-preview])
-  [data-slot='scroll-area']:not([data-orientation='horizontal'])
-  > .cn-scroll-area-viewport {
+  :is(
+    [data-slot='scroll-area']:not([data-orientation='horizontal']) > .cn-scroll-area-viewport,
+    [data-mh-scrollport]
+  ) {
   scroll-padding-top: calc(var(--mh-navbar-h, 0px) + var(--mh-subheader-h, 0px) + 8px);
-  scroll-padding-bottom: 0px;
+  scroll-padding-bottom: var(--mh-sticky-bar-pad, 0px);
 }
 :is([data-mh-content], [data-mh-back-preview])
-  [data-slot='scroll-area']:not([data-orientation='horizontal'], [data-mh-no-clearance])
-  > .cn-scroll-area-viewport {
+  :is(
+    [data-slot='scroll-area']:not([data-orientation='horizontal'], [data-mh-no-clearance])
+      > .cn-scroll-area-viewport,
+    [data-mh-scrollport]:not([data-mh-no-clearance])
+  ) {
   padding-bottom: var(--mh-content-pad, 0px);
-  scroll-padding-bottom: var(--mh-content-pad, 0px);
+  scroll-padding-bottom: calc(var(--mh-content-pad, 0px) + var(--mh-sticky-bar-pad, 0px));
 }
 
 /* The glass material, for the controls that float over content ONLY: the tab bar, the search
@@ -761,32 +873,17 @@ body:has(.mh-np[data-state='open']) [data-sonner-toast]:not([data-visible='false
   }
 }
 
-/* Live "job running" pulse dot shared by the sidebar, pipeline sub-nav, bottom
-   nav and pipeline home. Under prefers-reduced-motion the animation stops and
-   the dot stays as a static status indicator. */
+/* Live "job running" status dot shared by the sidebar, pipeline sub-nav, bottom
+   nav and pipeline home. Kept static (matching the ringed active dot in
+   ImportPipelineDrawer) so ongoing background work never blinks past the 5s
+   WCAG 2.2 SC 2.2.2 ceiling. */
 .mh-v2-pulse {
-  box-shadow: 0 0 0 0 color-mix(in oklab, var(--primary) 50%, transparent);
-  animation: mh-v2-pulse 2s infinite;
-}
-@keyframes mh-v2-pulse {
-  0% {
-    box-shadow: 0 0 0 0 color-mix(in oklab, var(--primary) 50%, transparent);
-  }
-  70% {
-    box-shadow: 0 0 0 6px transparent;
-  }
-  100% {
-    box-shadow: 0 0 0 0 transparent;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .mh-v2-pulse {
-    animation: none;
-  }
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--primary) 25%, transparent);
 }
 
-/* Apple-style now-playing equalizer: three bars, animated only while playing.
-   Shared by TrackList, AlbumPage, LibraryV2, CatalogTrackRows and PlaylistDetailV2. */
+/* Apple-style now-playing equalizer: three bars, animated briefly when playback starts and
+   settling into a staggered static playing pose within 5s (WCAG 2.2 SC 2.2.2 / G11).
+   Shared by TrackList, AlbumPage, LibraryV2, CatalogTrackRows, PlaylistDetailV2 and MiniPlayer. */
 .mh-eq {
   display: inline-flex;
   align-items: flex-end;
@@ -801,21 +898,25 @@ body:has(.mh-np[data-state='open']) [data-sonner-toast]:not([data-visible='false
   border-radius: 1px;
   background: currentColor;
 }
-/* While it animates, a bar is full height and drawn shorter by a transform from its foot, so
-   the animation runs on the compositor. Animating `height` laid the document out and painted
-   it on every frame, for as long as a song played with its row on screen. */
+/* While playing, a bar is full height and drawn shorter by a transform from its foot, so
+   the finite entrance animation runs on the compositor. Once the 4.5s animation completes
+   (or immediately under prefers-reduced-motion), each bar settles into its staggered
+   playing pose rather than collapsing to the flat 35% paused height. */
 .mh-eq.is-playing > i {
   height: 100%;
   transform-origin: bottom;
-  animation: mh-eq 0.9s ease-in-out infinite;
+  animation: mh-eq 0.9s ease-in-out 5;
 }
-.mh-eq > i:nth-child(1) {
+.mh-eq.is-playing > i:nth-child(1) {
+  transform: scaleY(0.6);
   animation-delay: -0.5s;
 }
-.mh-eq > i:nth-child(2) {
+.mh-eq.is-playing > i:nth-child(2) {
+  transform: scaleY(1);
   animation-delay: -0.2s;
 }
-.mh-eq > i:nth-child(3) {
+.mh-eq.is-playing > i:nth-child(3) {
+  transform: scaleY(0.75);
   animation-delay: -0.7s;
 }
 @keyframes mh-eq {
@@ -827,10 +928,9 @@ body:has(.mh-np[data-state='open']) [data-sonner-toast]:not([data-visible='false
     transform: scaleY(1);
   }
 }
-/* Belt-and-braces alongside the global reduced-motion clamp: a static three-bar pose. */
+/* Belt-and-braces alongside the global reduced-motion clamp: hold still in the staggered playing pose. */
 @media (prefers-reduced-motion: reduce) {
   .mh-eq.is-playing > i {
-    height: 35%;
     animation: none;
   }
 }
@@ -895,6 +995,7 @@ html:not(.dark) [data-glass-slider][data-glass-ready] > canvas {
   --primary-foreground: #000000;
   --ring: #ffffff;
   --ring-destructive: #ffc2be;
+  --border-destructive: #ffc2be;
   --warning-text: #ffc266;
   --destructive-text: #ffc2be;
   --muted-foreground: var(--np-secondary);
@@ -907,7 +1008,14 @@ html:not(.dark) [data-glass-slider][data-glass-ready] > canvas {
   --card: rgb(255 255 255 / 0.08);
   --separator: rgb(255 255 255 / 0.14);
   --border: rgb(255 255 255 / 0.16);
+  /* 6.78:1 on black, 3.10 on the 0.73 dim floor rgb(69,69,69), 3.05 on rgb(70,70,70), and 3.10
+     against white active fill. */
+  --slider-track: #929297;
+  /* 8.16:1 on black, 3.73 on the 0.73 dim floor rgb(69,69,69), 3.67 on rgb(70,70,70). */
+  --sheet-grabber: #a1a1a6;
   --segmented-thumb: rgb(255 255 255 / 0.28);
+  /* 7.11:1 vs stacked rgb(88 88 88) track and 3.59:1 vs stacked rgb(135 135 135) thumb on dim70. */
+  --segmented-thumb-border: #ffffff;
   /* Shared video scrim contrast floor tokens (0.73 matches DIM_UNKNOWN in cover-dim.ts,
      keeping pure white frames at <= 69/255 equivalent grey so white clears 9.4:1, secondary
      5.8:1, tertiary 4.6:1, and inactive theater lyrics 4.2:1). */
@@ -957,6 +1065,11 @@ html:not(.dark) [data-glass-slider][data-glass-ready] > canvas {
     --np-fill: rgb(255 255 255 / 0.2);
     --separator: rgb(255 255 255 / 0.4);
     --border: rgb(255 255 255 / 0.45);
+    /* 5.71:1 on the 0.80 high-contrast dim floor rgb(51,51,51), 4.34 on rgb(69,69,69). */
+    --slider-track: #aeaeb2;
+    --sheet-grabber: #b5b5ba;
+    /* 9.29:1 vs track and 4.23:1 vs thumb on the 0.80 high-contrast dim floor. */
+    --segmented-thumb-border: #ffffff;
   }
 }
 /* Increase Contrast and Reduce Transparency both ask for less of the picture showing through:

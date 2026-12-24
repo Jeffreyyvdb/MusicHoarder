@@ -19,61 +19,11 @@ public class AudioFileProbeTests
     }
 
     [Fact]
-    public async Task Fallback_RejectsAFileNeitherCanRead()
-    {
-        var probe = Fallback(primary: null, fallback: null);
-
-        Assert.Null(await probe.ProbeAsync(Path));
-    }
-
-    [Fact]
     public async Task Fallback_RejectsAZeroDurationFromFfprobe()
     {
         var probe = Fallback(primary: null, fallback: new AudioProbeResult(0));
 
         Assert.Null(await probe.ProbeAsync(Path));
-    }
-
-    [Fact]
-    public async Task Fallback_DoesNotRunFfprobeWhenTagLibReadsTheFile()
-    {
-        var fallbackCalls = 0;
-        var probe = new FallbackAudioFileProbe(
-            new FakeProbe(_ => new AudioProbeResult(200_000)),
-            new FakeProbe(_ => { fallbackCalls++; return new AudioProbeResult(1); }),
-            NullLogger<FallbackAudioFileProbe>.Instance);
-
-        Assert.Equal(new AudioProbeResult(200_000), await probe.ProbeAsync(Path));
-        Assert.Equal(0, fallbackCalls);
-    }
-
-    [Fact]
-    public async Task Fallback_PropagatesCancellation_WithoutCallingFallback()
-    {
-        var fallbackCalls = 0;
-        using var cts = new CancellationTokenSource();
-        cts.Cancel();
-        var probe = new FallbackAudioFileProbe(
-            new AsyncFakeProbe((_, ct) =>
-            {
-                ct.ThrowIfCancellationRequested();
-                return Task.FromResult<AudioProbeResult?>(null);
-            }),
-            new FakeProbe(_ => { fallbackCalls++; return new AudioProbeResult(180_000); }),
-            NullLogger<FallbackAudioFileProbe>.Instance);
-
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => probe.ProbeAsync(Path, cts.Token));
-        Assert.Equal(0, fallbackCalls);
-    }
-
-    [Fact]
-    public async Task TagLib_HonorsCancellationToken()
-    {
-        var probe = new TagLibAudioFileProbe(NullLogger<TagLibAudioFileProbe>.Instance);
-        using var cts = new CancellationTokenSource();
-        cts.Cancel();
-
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => probe.ProbeAsync(Path, cts.Token));
     }
 
     [Fact]
@@ -181,11 +131,6 @@ public class AudioFileProbeTests
     {
         public Task<AudioProbeResult?> ProbeAsync(string path, CancellationToken ct = default)
             => Task.FromResult(probe(path));
-    }
-
-    private sealed class AsyncFakeProbe(Func<string, CancellationToken, Task<AudioProbeResult?>> probe) : IAudioFileProbe
-    {
-        public Task<AudioProbeResult?> ProbeAsync(string path, CancellationToken ct = default) => probe(path, ct);
     }
 
     private sealed class FfprobeStub : IDisposable

@@ -14,12 +14,13 @@
     Pause,
     Play,
     ScanLine,
+    Settings,
     AudioLines,
     PackageCheck
   } from '@lucide/svelte';
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import BackgroundWork from '#lib/components/background-work/BackgroundWork.svelte';
-  import type { Component } from 'svelte';
+  import { untrack, type Component } from 'svelte';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
   import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
@@ -29,8 +30,8 @@
   import {
     fetchDuplicates,
     fetchQualityOverview,
-    fetchQualityProgress,
     fetchStats,
+    fetchStuckCounts,
     sortAlbumsByRecency,
     triggerEnrichmentScan,
     type AlbumSummary,
@@ -38,9 +39,10 @@
     type ApiStats,
     type DuplicatesResponse,
     type QualityOverview,
-    type QualityProgress
+    type StuckCounts
   } from '#lib/api-client.ts';
   import { addLinkDialog } from '#lib/stores/add-link-dialog.svelte.ts';
+  import { qualityProgressStore } from '#lib/stores/quality-progress.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { runMutation } from '#lib/ui-feedback.ts';
   import { activityDot } from '#lib/activity-tone.ts';
@@ -57,6 +59,7 @@
   import { formatBytesShort } from '#lib/formatters.ts';
   import { inboxCounts, publishInboxQueueCount } from '#lib/stores/nav-badges.svelte.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
+  import { offersMusicSources } from '#lib/native/ios-limits.ts';
 
   // The pipeline's home: what is running and how to hold it, what the library looks like, where
   // each stage stands, what is waiting for a decision, and what just happened. On a phone it is
@@ -65,11 +68,6 @@
   // the same sections carry the six-figure strip and the horizontal conveyor; below lg (a phone,
   // or an iPad in portrait beside the sidebar, where seven nodes and six figures truncate) they
   // stay value rows and a vertical timeline.
-  //
-  // The demo account is read-only — hide the mutating controls (Rescan, Pause/Resume, Stop; the
-  // backend rejects them regardless, this just avoids dead buttons). Defaults false so non-demo
-  // callers are unaffected.
-  let { isDemo = false }: { isDemo?: boolean } = $props();
 
   // ── data layer ────────────────────────────────────────────────────────────
   // The library itself (songs and album cards) is the shell's copy in songsStore: this page used
@@ -77,8 +75,10 @@
   // every 8 seconds for as long as the tab stayed open.
   let stats = $state<ApiStats | null>(null);
   let quality = $state<QualityOverview | null>(null);
-  let qualityProgress = $state<QualityProgress | null>(null);
+  const admin = $derived(isAdmin(page.data.user));
+  const qualityProgress = $derived(admin ? qualityProgressStore.data : null);
   let duplicates = $state<DuplicatesResponse | null>(null);
+  let stuckCounts = $state<StuckCounts | null>(null);
   let liveLoaded = $state(false);
   let countsLoaded = $state(false);
   let statsFailed = $state(false);
@@ -103,30 +103,34 @@
     };
   }
 
-  // What moves while a job runs: two small reads.
+  // What moves while a job runs: stats + library revalidation (quality progress is shared via
+  // qualityProgressStore below so this page and the shell banner do not run duplicate timers).
   const loadLive = skipWhileBusy(async () => {
     // Asks for the library again once the copy held is over 30s old; "unchanged" costs a 304.
     // Deliberately not the store's live stream: during a build that refetches the whole library
     // every few seconds, and the conveyor already shows a running build's counts from its own.
     songsStore.revalidate();
-    const [stRes, qpRes] = await Promise.allSettled([
-      fetchStats(),
-      // Admin only on the server; anyone else would poll a 403.
-      isAdmin(page.data.user) ? fetchQualityProgress() : null
-    ]);
-    if (stRes.status === 'fulfilled') stats = stRes.value;
-    if (qpRes.status === 'fulfilled') qualityProgress = qpRes.value;
-    statsFailed = stRes.status === 'rejected';
+    try {
+      stats = await fetchStats();
+      statsFailed = false;
+    } catch {
+      statsFailed = true;
+    }
     liveLoaded = true;
   });
 
   // The two that walk the library on the server. Their figures move when a person decides
   // something or a grading pass lands, not from second to second.
   const loadCounts = skipWhileBusy(async () => {
-    const [qRes, dupRes] = await Promise.allSettled([fetchQualityOverview(), fetchDuplicates()]);
+    const [qRes, dupRes, stuckRes] = await Promise.allSettled([
+      fetchQualityOverview(),
+      fetchDuplicates(),
+      admin ? fetchStuckCounts() : Promise.resolve(null)
+    ]);
     // Quality grading may be unconfigured — failure just leaves the KPI as "—".
     if (qRes.status === 'fulfilled') quality = qRes.value;
     if (dupRes.status === 'fulfilled') duplicates = dupRes.value;
+    if (stuckRes.status === 'fulfilled' && stuckRes.value != null) stuckCounts = stuckRes.value;
     // This page already holds the two responses the Inbox badge counts from; handing them over
     // keeps the badge, the Inbox hub and this page's "Awaiting you" on the same figures.
     if (dupRes.status === 'fulfilled')
@@ -140,11 +144,18 @@
   function retryAll() {
     loadLive();
     loadCounts();
+    if (admin) void qualityProgressStore.refresh();
   }
 
   // Both pause while the page is hidden. The SSE-backed conveyor updates independently.
   $effect(() => poll(loadLive, 8_000, { immediate: true }));
   $effect(() => poll(loadCounts, 30_000, { immediate: true }));
+  // Admin only on the server; anyone else would poll a 403. Shares the store's single timer with
+  // QualityGradingErrorBanner so /pipeline never runs a second `/api/quality/progress` loop.
+  $effect(() => {
+    if (!admin) return;
+    return untrack(() => qualityProgressStore.subscribe({ intervalMs: 8_000 }));
+  });
 
   // ── live pipeline (SSE) ────────────────────────────────────────────────────
   const snap = $derived(pipelineOverlay.snapshot);
@@ -210,8 +221,11 @@
     return overview?.job.tracksEnriched ?? null;
   });
 
-  // Errors — failed enrichment in the current dataset (not a fabricated 24h window).
+  // Errors — failed enrichment plus quarantined builds (from /api/enrichment/stuck for admins).
   const errorCount = $derived.by(() => {
+    if (admin && stuckCounts != null) {
+      return stuckCounts.failedEnrichment + stuckCounts.quarantined;
+    }
     if (!libraryReady) return null;
     return songsStore.enrichmentStatusCounts.failed;
   });
@@ -423,13 +437,21 @@
 
   async function handleRescan() {
     if (rescanning) return;
+    const opener =
+      typeof document !== 'undefined' &&
+      typeof HTMLElement !== 'undefined' &&
+      document.activeElement instanceof HTMLElement &&
+      document.activeElement !== document.body &&
+      document.activeElement !== document.documentElement
+        ? document.activeElement
+        : null;
     rescanning = true;
     try {
       await runMutation(() => triggerEnrichmentScan(), {
         fallbackError: 'Could not start library rescan.',
         retry: () => void handleRescan(),
         onSuccess: () => {
-          pipelineOverlay.setOpen(true);
+          pipelineOverlay.setOpen(true, { opener });
         }
       });
     } finally {
@@ -703,8 +725,10 @@
         class={cn(
           'font-medium tabular-nums',
           line.attention ? 'text-warning-text' : 'text-foreground'
-        )}>{line.value}</span
+        )}
       >
+        {line.value}
+      </span>
     {/each}
   {/if}
 {/snippet}
@@ -724,24 +748,22 @@
             <span class="sr-only">running</span>
           </span>
         {/if}
-        {#if !isDemo}
-          <Button
-            variant="gray"
-            class="rounded-full"
-            onclick={handleRescan}
-            disabled={rescanning || anyRunning}
-          >
-            <!-- The Scan stage's own glyph: Rescan runs that step. A circular arrow would read as
+        <Button
+          variant="gray"
+          class="rounded-full"
+          onclick={handleRescan}
+          disabled={rescanning || anyRunning}
+        >
+          <!-- The Scan stage's own glyph: Rescan runs that step. A circular arrow would read as
                  "refresh this page", which is what it means everywhere else. -->
-            {#if rescanning}
-              <Loader2 class="animate-spin" aria-hidden="true" />
-            {:else}
-              <ScanLine aria-hidden="true" />
-            {/if}
-            <!-- The phone bar shows the glyph alone; the word stays its accessible name. -->
-            <span class="max-md:sr-only">Rescan</span>
-          </Button>
-        {/if}
+          {#if rescanning}
+            <Loader2 class="animate-spin" aria-hidden="true" />
+          {:else}
+            <ScanLine aria-hidden="true" />
+          {/if}
+          <!-- The phone bar shows the glyph alone; the word stays its accessible name. -->
+          <span class="max-md:sr-only">Rescan</span>
+        </Button>
       {/snippet}
     </PageToolbarV2>
 
@@ -784,31 +806,29 @@
                 />
               {/if}
               {#snippet trailing()}
-                {#if !isDemo}
-                  <Button
-                    variant="gray"
-                    size="sm"
-                    class="text-nav relative h-8 rounded-full px-3 pointer-coarse:after:absolute pointer-coarse:after:-inset-1.5"
-                    onclick={() => confirm.togglePause(j.key)}
-                    disabled={j.busy}
-                    aria-label={j.paused
-                      ? `Resume ${j.label.toLowerCase()}`
-                      : `Pause ${j.label.toLowerCase()}`}
-                  >
-                    {#if j.busy}
-                      <Loader2 class="animate-spin" aria-hidden="true" />
-                    {:else if j.paused}
-                      <Play aria-hidden="true" />
-                    {:else}
-                      <Pause aria-hidden="true" />
-                    {/if}
-                    <StableLabel labels={PAUSE_LABELS} current={j.paused ? 'Resume' : 'Pause'} />
-                  </Button>
-                {/if}
+                <Button
+                  variant="gray"
+                  size="sm"
+                  class="text-nav relative h-8 rounded-full px-3 pointer-coarse:after:absolute pointer-coarse:after:-inset-1.5"
+                  onclick={() => confirm.togglePause(j.key)}
+                  disabled={j.busy}
+                  aria-label={j.paused
+                    ? `Resume ${j.label.toLowerCase()}`
+                    : `Pause ${j.label.toLowerCase()}`}
+                >
+                  {#if j.busy}
+                    <Loader2 class="animate-spin" aria-hidden="true" />
+                  {:else if j.paused}
+                    <Play aria-hidden="true" />
+                  {:else}
+                    <Pause aria-hidden="true" />
+                  {/if}
+                  <StableLabel labels={PAUSE_LABELS} current={j.paused ? 'Resume' : 'Pause'} />
+                </Button>
               {/snippet}
             </GroupedList.Row>
           {/each}
-          {#if !isDemo && pipelineOverlay.canStop}
+          {#if pipelineOverlay.canStop}
             <!-- Destructive, last in its group; confirms while the build runs (needsConfirm). -->
             <GroupedList.Row
               onclick={confirm.requestStop}
@@ -824,25 +844,27 @@
         <GroupedList.Section
           headingLevel={2}
           header="Get started"
-          footer={isDemo
-            ? 'This demo account is read-only. Explore source folders or Spotify settings.'
-            : 'Add audio files to a watched folder, run a scan, or import tracks to populate your library.'}
+          footer={offersMusicSources()
+            ? 'Add audio files to a watched folder, run a scan, or import tracks to populate your library.'
+            : 'Add audio files to a watched folder on your server, then run a scan.'}
         >
-          <GroupedList.Row
-            href="/settings?tab=sources"
-            icon={FolderOpen}
-            label="Check source folders"
-            sublabel="Confirm where MusicHoarder watches for audio files"
-            chevron
-          />
-          {#if !isDemo}
+          {#if offersMusicSources()}
             <GroupedList.Row
-              onclick={() => void handleRescan()}
-              disabled={rescanning}
-              icon={ScanLine}
-              label={rescanning ? 'Starting scan…' : 'Run first scan'}
-              sublabel="Index files from your source folders into the library"
+              href="/settings?tab=sources"
+              icon={FolderOpen}
+              label="Check source folders"
+              sublabel="Confirm where MusicHoarder watches for audio files"
+              chevron
             />
+          {/if}
+          <GroupedList.Row
+            onclick={() => void handleRescan()}
+            disabled={rescanning}
+            icon={ScanLine}
+            label={rescanning ? 'Starting scan…' : 'Run first scan'}
+            sublabel="Index files from your source folders into the library"
+          />
+          {#if offersMusicSources()}
             <GroupedList.Row
               onclick={() => addLinkDialog.open()}
               icon={Link2}
@@ -850,13 +872,16 @@
               sublabel="Paste a Spotify or YouTube link to download a track"
             />
           {/if}
-          <GroupedList.Row
-            href="/spotify"
-            icon={Music2}
-            label="Connect Spotify"
-            sublabel="Import liked tracks and playlists from Spotify"
-            chevron
-          />
+
+          {#if offersMusicSources()}
+            <GroupedList.Row
+              href="/spotify"
+              icon={Music2}
+              label="Connect Spotify"
+              sublabel="Import liked tracks and playlists from Spotify"
+              chevron
+            />
+          {/if}
         </GroupedList.Section>
       {/if}
 
@@ -914,10 +939,35 @@
               tone: avgQuality == null ? 'text-muted-foreground' : undefined
             }
           )}
-          {@render kpi('Errors', fmtNum(errorCount), null, {
-            loading: errorCount == null,
-            tone: (errorCount ?? 0) > 0 ? 'text-destructive-text' : undefined
-          })}
+          {#if admin}
+            <a
+              href="/pipeline/errors"
+              class="group hover:bg-accent focus-visible:ring-ring min-w-0 flex-1 px-4 py-4 focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset xl:px-5"
+            >
+              {#if errorCount == null}
+                {@render kpiValuePlaceholder()}
+              {:else}
+                <div
+                  class={cn(
+                    'text-xl leading-tight font-semibold tabular-nums',
+                    errorCount > 0 ? 'text-destructive-text' : undefined
+                  )}
+                >
+                  {fmtNum(errorCount)}
+                </div>
+              {/if}
+              <div
+                class="text-muted-foreground group-hover:text-foreground text-nav-sm mt-1 flex items-center gap-0.5"
+              >
+                Errors <ChevronRight class="size-3" aria-hidden="true" />
+              </div>
+            </a>
+          {:else}
+            {@render kpi('Errors', fmtNum(errorCount), null, {
+              loading: errorCount == null,
+              tone: (errorCount ?? 0) > 0 ? 'text-destructive-text' : undefined
+            })}
+          {/if}
         </div>
 
         <!-- Below lg: value rows. -->
@@ -946,6 +996,7 @@
           )}
           {@render valueRow('Errors', fmtNum(errorCount), {
             loading: errorCount == null,
+            href: admin ? '/pipeline/errors' : undefined,
             tone: (errorCount ?? 0) > 0 ? 'text-destructive-text font-medium' : undefined
           })}
         </div>
@@ -1024,15 +1075,17 @@
                   <span class="relative flex items-center">{@render stageNode(st)}</span>
                 </span>
               {/snippet}
-              <span class={cn('text-body md:text-sm', isActive && 'font-semibold')}>{st.label}</span
-              >
+              <span class={cn('text-body md:text-sm', isActive && 'font-semibold')}>
+                {st.label}
+              </span>
               {#if isActive}
                 <!-- One line whatever it says: the placeholder wrapped to two on a phone, and the
                      row then shrank under everything below it when the counts arrived. -->
                 <span
                   class="text-subheadline text-muted-foreground mt-0.5 block truncate md:text-xs"
-                  >{@render stageDetailLine()}</span
                 >
+                  {@render stageDetailLine()}
+                </span>
               {/if}
               {#snippet trailing()}
                 <span class="text-subheadline flex items-center gap-3 md:text-xs">
@@ -1095,7 +1148,7 @@
 
       <!-- Recent activity + Just landed: side by side from lg. -->
       <div class="grid grid-cols-1 items-start gap-7 lg:grid-cols-2 lg:gap-6">
-        <GroupedList.Section headingLevel={2} class="min-w-0">
+        <GroupedList.Section id="pipeline-recent-activity" headingLevel={2} class="min-w-0">
           {#snippet header()}
             {@render sectionHeader('Recent activity', { href: '/history', label: 'Open History' })}
           {/snippet}
@@ -1117,7 +1170,7 @@
               <!-- Expands in place, in the page's own scroller. -->
               <GroupedList.Row
                 onclick={() => (showAllActivity = !showAllActivity)}
-                aria-expanded={showAllActivity}
+                disclosure={{ open: showAllActivity, controls: 'pipeline-recent-activity' }}
               >
                 <span class="text-body text-primary md:text-sm">
                   {showAllActivity ? 'Show fewer' : `Show all ${allRecent.length.toLocaleString()}`}
@@ -1194,9 +1247,35 @@
               </GroupedList.Row>
             {/each}
           {:else}
-            <p class="text-body text-muted-foreground px-4 py-6 text-center md:text-sm">
-              Nothing in the library yet.
-            </p>
+            <div class="flex flex-col items-center gap-3 px-4 py-6 text-center">
+              <p class="text-body text-muted-foreground md:text-sm">Nothing in the library yet.</p>
+              <div class="flex flex-wrap items-center justify-center gap-2">
+                <Button
+                  variant="default"
+                  size="sm"
+                  onclick={() => void handleRescan()}
+                  disabled={rescanning || anyRunning}
+                  class="rounded-full"
+                >
+                  {#if rescanning}
+                    <Loader2 class="size-4 animate-spin" aria-hidden="true" />
+                    Starting scan…
+                  {:else}
+                    <ScanLine class="size-4" aria-hidden="true" />
+                    Run scan
+                  {/if}
+                </Button>
+                <Button
+                  variant="bordered"
+                  size="sm"
+                  href="/settings?tab=sources"
+                  class="rounded-full"
+                >
+                  <Settings class="size-4" aria-hidden="true" />
+                  Configure sources
+                </Button>
+              </div>
+            </div>
           {/if}
         </GroupedList.Section>
       </div>

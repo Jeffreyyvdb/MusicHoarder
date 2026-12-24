@@ -1,14 +1,16 @@
 <script lang="ts">
   import { untrack, type Snippet } from 'svelte';
-  import { ArrowDown, ArrowUp, Clock, Heart, ListMusic, Pause, Play } from '@lucide/svelte';
+  import { ArrowDown, ArrowUp, Clock, ListMusic, Pause, Play } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
-  import { page } from '$app/state';
-  import { hasReviewQueue } from '#lib/auth/capabilities.ts';
   import Cover from '#lib/components/file-browser/Cover.svelte';
+  import PlaybackEqualizer from '#lib/components/PlaybackEqualizer.svelte';
   import { Badge } from '#lib/components/ui/badge/index.ts';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
+  import { FavouriteButton } from '#lib/components/ui/favourite-button/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
+  import DownloadStateBadge from '#lib/components/v2/DownloadStateBadge.svelte';
   import SharedByBadge from '#lib/components/v2/SharedByBadge.svelte';
+  import TrackRowCover from '#lib/components/v2/TrackRowCover.svelte';
   import TrackRowMenu from '#lib/components/v2/TrackRowMenu.svelte';
   import TrackRowText from '#lib/components/v2/TrackRowText.svelte';
   import { longpress, type LongPressPoint } from '#lib/actions/long-press.ts';
@@ -20,12 +22,12 @@
   import { attachVelocityTracker } from '#lib/viewport-fill.ts';
   import {
     albumKeyForSong,
-    mapEnrichmentStatus,
+    awaitsReview,
     rowCoverFallbackForSong,
     rowCoverUrlForSong,
-    toPlayerSong,
     type ApiSong
-  } from '#lib/api-client.ts';
+  } from '#lib/api/songs.ts';
+  import { toPlayerSong } from '#lib/media-urls.ts';
   import {
     artistOf,
     hasLyrics,
@@ -37,6 +39,7 @@
   import { trackSortAnnouncement } from '#lib/announcements.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
+  import { offlineStore } from '#lib/stores/offline.svelte.ts';
   import { songsStore } from '#lib/stores/songs.svelte.ts';
   import { cn } from '#lib/utils.ts';
 
@@ -78,7 +81,6 @@
 
   const isMobile = new IsMobile();
   const compact = $derived(isMobile.current);
-  const showsReview = $derived(hasReviewQueue(page.data.user));
 
   function artistHref(s: ApiSong): string {
     return `/library?artist=${encodeURIComponent(artistOf(s))}`;
@@ -264,7 +266,7 @@
     aria-pressed={view.sortKey === k}
     onclick={() => handleSort(k, label)}
     class={cn(
-      'text-nav-xs relative flex min-h-5 items-center gap-1 font-medium transition-colors',
+      'text-nav-xs relative flex min-h-6 items-center gap-1 font-medium transition-colors',
       // Text-hugging buttons in a short header row: grow the tap height invisibly on touch
       // (an iPad at md+) rather than the visible row.
       "pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-[14px] pointer-coarse:after:content-['']",
@@ -280,15 +282,6 @@
         />{:else}<ArrowDown class="size-3 shrink-0" aria-hidden="true" />{/if}
     {/if}
   </button>
-{/snippet}
-
-{#snippet equalizer(playing: boolean, className: string)}
-  <span
-    class={cn('mh-eq pointer-events-none', playing && 'is-playing', className)}
-    aria-hidden="true"
-  >
-    <i></i><i></i><i></i>
-  </span>
 {/snippet}
 
 <!--
@@ -312,7 +305,7 @@
       <div
         data-mh-tracks-head=""
         class={cn(
-          'border-border text-muted-foreground bg-background sticky top-[var(--mh-navbar-h,0px)] z-10 grid items-center gap-3 border-b px-7 py-2.5',
+          'border-border text-muted-foreground bg-background sticky top-[var(--mh-navbar-h,0px)] z-10 grid items-center gap-3 border-b px-7 py-2',
           GRID
         )}
       >
@@ -322,12 +315,13 @@
         <span class="hidden @4xl:block">{@render sortHead('artist', 'Artist')}</span>
         <span class="hidden @xl:block">{@render sortHead('album', 'Album')}</span>
         <span></span>
+        <!-- oxlint-disable-next-line local/no-dynamic-aria-label-with-pressed -- column sort header keeps static "Sort by duration" prefix and appends sort direction -->
         <button
           type="button"
           aria-pressed={view.sortKey === 'dur'}
           onclick={() => handleSort('dur', 'Duration')}
           class={cn(
-            'relative flex min-h-5 items-center justify-end gap-1 transition-colors',
+            'relative flex min-h-6 items-center justify-end gap-1 transition-colors',
             "pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-[14px] pointer-coarse:after:content-['']",
             view.sortKey === 'dur' ? 'text-primary' : 'text-muted-foreground hover:text-foreground'
           )}
@@ -382,11 +376,11 @@
       >
         {#each visible as song, vi (song.id)}
           {@const i = startIndex + vi}
+          {@const unavailable = !offlineStore.canPlay(song.id)}
           {@const isLoaded = playerStore.currentSong?.id === song.id}
           {@const isCurrentlyPlaying = isLoaded && playerStore.isPlaying}
           {@const isLiked = Boolean(songsStore.likedAtOf(song))}
-          {@const needsReview =
-            showsReview && mapEnrichmentStatus(song.enrichmentStatus) === 'needsreview'}
+          {@const needsReview = awaitsReview(song)}
           {#if compact}
             <!-- Phone row: 48pt art, title over "artist · album", a trailing ⋯. The row is
                  two siblings, never nested controls: the main button (tap rule) and the menu. -->
@@ -399,11 +393,13 @@
                 side: 'leading',
                 tone: 'primary',
                 icon: ADD_TO_QUEUE_ICON,
+                disabled: unavailable,
                 onswipe: () => queueSong(song)
               }}
               oncontextmenu={(e) => onRowContextMenu(e, song.id)}
               class={cn(
                 'has-[[data-row-main]:active]:bg-accent absolute inset-x-0 flex items-center pr-1 transition-colors duration-100',
+                unavailable && 'cursor-default opacity-50 grayscale',
                 // Inset separator from the text column (16 margin + 48 art + 12 gap), none after the last.
                 i < sorted.length - 1 &&
                   "after:bg-separator after:absolute after:right-0 after:bottom-0 after:left-[76px] after:h-(--hairline) after:content-['']"
@@ -415,29 +411,21 @@
               <button
                 type="button"
                 data-row-main=""
+                disabled={unavailable}
+                title={unavailable ? 'Not downloaded' : undefined}
                 onclick={() => (onActivate ?? onSelect)(song)}
                 aria-current={isLoaded ? 'true' : undefined}
                 class="focus-visible:ring-ring flex h-full min-w-0 flex-1 items-center gap-3 pl-4 text-left focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset"
               >
-                <span class="relative shrink-0">
-                  <Cover
-                    eager
-                    artist={artistOf(song)}
-                    title={song.album ?? titleOf(song)}
-                    coverUrl={rowCoverUrlForSong(song)}
-                    fallbackUrl={rowCoverFallbackForSong(song)}
-                    size={48}
-                    corner={6}
-                    dprCap={3}
-                  />
-                  {#if isLoaded}
-                    <span
-                      class="absolute inset-0 grid place-items-center rounded-[6px] bg-black/45 text-white"
-                    >
-                      {@render equalizer(isCurrentlyPlaying, '')}
-                    </span>
-                  {/if}
-                </span>
+                <TrackRowCover
+                  eager
+                  artist={artistOf(song)}
+                  title={song.album ?? titleOf(song)}
+                  coverUrl={rowCoverUrlForSong(song)}
+                  fallbackUrl={rowCoverFallbackForSong(song)}
+                  loaded={isLoaded}
+                  playing={isCurrentlyPlaying}
+                />
                 <TrackRowText {song} loaded={isLoaded} opensPlayer={isLoaded && !!onActivate} />
               </button>
               <TrackRowMenu
@@ -458,6 +446,7 @@
                 'group border-separator absolute right-0 left-0 grid cursor-pointer items-center gap-3 border-b px-3 transition-colors duration-100 md:inset-x-4',
                 GRID,
                 'has-[[data-row-main]:active]:bg-accent hover:bg-accent',
+                unavailable && 'cursor-default opacity-50 grayscale',
                 isSelected && 'bg-primary/12 hover:bg-primary/12',
                 isLoaded && 'text-primary'
               )}
@@ -474,6 +463,7 @@
                      it would otherwise swallow the click. -->
                 <button
                   type="button"
+                  disabled={unavailable}
                   onclick={() => togglePlayFrom(song)}
                   aria-label={isCurrentlyPlaying ? 'Pause track' : 'Play track'}
                   class="peer text-primary focus-visible:ring-ring absolute inset-0 grid place-items-center rounded opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:outline-hidden pointer-coarse:opacity-100"
@@ -485,10 +475,10 @@
                   {/if}
                 </button>
                 {#if isLoaded}
-                  {@render equalizer(
-                    isCurrentlyPlaying,
-                    'text-primary group-hover:opacity-0 peer-focus-visible:opacity-0 pointer-coarse:opacity-0'
-                  )}
+                  <PlaybackEqualizer
+                    playing={isCurrentlyPlaying}
+                    class="text-primary pointer-events-none group-hover:opacity-0 peer-focus-visible:opacity-0 pointer-coarse:opacity-0"
+                  />
                 {:else}
                   <span
                     class="text-nav-xs pointer-events-none tabular-nums transition-opacity group-hover:opacity-0 peer-focus-visible:opacity-0 pointer-coarse:opacity-0"
@@ -518,6 +508,8 @@
                   <button
                     type="button"
                     data-row-main=""
+                    disabled={unavailable}
+                    title={unavailable ? 'Not downloaded' : undefined}
                     onclick={() => onSelect(song)}
                     aria-current={isLoaded ? 'true' : undefined}
                     aria-pressed={isSelected}
@@ -530,23 +522,24 @@
                       {#if isLoaded}<span class="sr-only">Now playing, </span>{/if}{titleOf(song)}
                     </span>
                   </button>
+                  <DownloadStateBadge songId={song.id} />
                   {#if needsReview}
                     <Badge
                       variant="warning"
                       glass={false}
                       class="min-h-0 shrink-0 px-1.5 py-px"
-                      title="Match uncertain — needs review">Review</Badge
+                      title="Match uncertain — needs review"
                     >
+                      Review
+                    </Badge>
                   {/if}
                 </div>
-                <div
-                  class="text-muted-foreground text-nav mt-0.5 flex min-w-0 items-center gap-2 @4xl:mt-0"
-                >
+                <div class="text-muted-foreground text-nav flex min-w-0 items-center gap-2">
                   <a
                     href={artistHref(song)}
-                    class="hover:text-foreground focus-visible:ring-ring relative z-10 truncate rounded-xs hover:underline focus-visible:ring-2 focus-visible:outline-hidden"
+                    class="hover:text-foreground focus-visible:ring-ring mh-target-min relative z-10 max-w-full rounded-xs hover:underline focus-visible:ring-2 focus-visible:outline-hidden"
                   >
-                    {artistOf(song)}
+                    <span class="truncate">{artistOf(song)}</span>
                   </a>
                   <!-- On hover or selection only: nearly every row has lyrics, so at rest the
                        badge was a column of "LRC" that said nothing (the With lyrics filter is
@@ -574,35 +567,29 @@
               {#if song.album}
                 <a
                   href={albumHref(song)}
-                  class="text-muted-foreground hover:text-foreground focus-visible:ring-ring text-nav relative z-10 hidden truncate rounded-xs hover:underline focus-visible:ring-2 focus-visible:outline-hidden @xl:block"
+                  class="text-muted-foreground hover:text-foreground focus-visible:ring-ring text-nav @xl:mh-target-min relative z-10 hidden max-w-full rounded-xs hover:underline focus-visible:ring-2 focus-visible:outline-hidden"
                 >
-                  {song.album}
+                  <span class="truncate">{song.album}</span>
                 </a>
               {:else}
                 <span class="text-muted-foreground text-nav hidden truncate @xl:block">—</span>
               {/if}
               <!-- like -->
-              <button
-                type="button"
+              <FavouriteButton
+                liked={isLiked}
+                size="icon-sm"
                 onclick={() => void toggleLike(song)}
-                aria-label="Favourite"
-                aria-pressed={isLiked}
-                title={isLiked ? 'Remove from favourites' : 'Add to favourites'}
                 class={cn(
-                  'focus-visible:ring-ring relative z-10 grid h-7 place-items-center rounded transition-[color,opacity,transform] duration-150 ease-out focus-visible:ring-2 focus-visible:outline-hidden active:scale-90',
+                  'focus-visible:ring-ring relative z-10 grid h-7 place-items-center rounded transition-[color,opacity,transform] duration-150 ease-out hover:bg-transparent focus-visible:ring-2 focus-visible:outline-hidden active:scale-90',
                   // The column is only 28px wide and the icon 14px; on touch (an iPad) grow the hit
                   // region with an invisible pseudo-element rather than the visible column.
                   "pointer-coarse:after:absolute pointer-coarse:after:-inset-3 pointer-coarse:after:content-['']",
                   isLiked
-                    ? 'text-primary'
+                    ? 'text-primary hover:text-primary'
                     : 'text-muted-foreground hover:text-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100'
                 )}
-              >
-                <Heart
-                  class="size-3.5 pointer-coarse:size-5"
-                  fill={isLiked ? 'currentColor' : 'none'}
-                />
-              </button>
+                iconClass="size-3.5 pointer-coarse:size-5"
+              />
               <!-- duration -->
               <span class="text-muted-foreground text-nav text-right tabular-nums">
                 {formatDuration(song.durationSeconds)}

@@ -49,8 +49,8 @@ const step = fc.oneof(
 );
 
 describe('reload snapshot (eb641f17)', () => {
-  it('stores each queue once, and reads back exactly the last snapshot written', () => {
-    fc.assert(
+  it('stores each queue once, and reads back exactly the last snapshot written', async () => {
+    await fc.assert(
       fc.property(fc.array(step, { minLength: 1, maxLength: 25 }), (steps) => {
         const storage = new MemoryStorage();
         const store = createPlaybackSnapshotStore(storage);
@@ -72,6 +72,7 @@ describe('reload snapshot (eb641f17)', () => {
               radioSeedId: null,
               radioExhausted: false,
               shuffle: false,
+              repeat: 'off',
               miniPlayerDismissed: false,
               savedAt: 1_000
             };

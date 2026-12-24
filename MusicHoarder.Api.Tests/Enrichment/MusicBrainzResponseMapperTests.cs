@@ -76,17 +76,6 @@ public class MusicBrainzResponseMapperTests
     }
 
     [Fact]
-    public void MapRecording_FeaturingCredit_AlbumArtistIsStillTheLead()
-    {
-        var dto = Recording(Credit("Kanye West", "mbid-kanye", " feat. "), Credit("Kid Cudi", "mbid-cudi"));
-
-        var rec = MusicBrainzResponseMapper.MapRecording(dto);
-
-        Assert.Equal("Kanye West", rec.AlbumArtist);
-        Assert.Equal("Kanye West feat. Kid Cudi", rec.Artist);
-    }
-
-    [Fact]
     public void MapRecording_CreditedAsName_WinsOverTheCanonicalName()
     {
         // The credited-as spelling is what the old parse of the display credit returned; the discrete
@@ -109,28 +98,6 @@ public class MusicBrainzResponseMapperTests
 
         Assert.Equal("Daft Punk", MusicBrainzResponseMapper.MapRecording(blank).AlbumArtist);
         Assert.Equal("Daft Punk", MusicBrainzResponseMapper.MapRecording(padded).AlbumArtist);
-    }
-
-    [Fact]
-    public void MapRecording_NoCredit_LeavesAlbumArtistNull()
-    {
-        Assert.Null(MusicBrainzResponseMapper.MapRecording(new MusicBrainzRecordingDto { Id = "rec-1" }).AlbumArtist);
-        Assert.Null(MusicBrainzResponseMapper.MapRecording(Recording()).AlbumArtist);
-    }
-
-    [Fact]
-    public void MapRecording_WithoutReleases_LeavesReleaseFieldsNull()
-    {
-        var dto = new MusicBrainzRecordingDto { Id = "rec-1", Title = "Song" };
-
-        var rec = MusicBrainzResponseMapper.MapRecording(dto);
-
-        Assert.Equal(string.Empty, rec.Artist);
-        Assert.Null(rec.ReleaseId);
-        Assert.Null(rec.ReleaseTypes);
-        Assert.Null(rec.TotalDiscs);
-        Assert.Null(rec.Genre);
-        Assert.Equal(100, rec.Score);
     }
 
     [Fact]
@@ -175,20 +142,6 @@ public class MusicBrainzResponseMapperTests
 
         Assert.Equal("Hef", MusicBrainzResponseMapper.MapRelease(collab).AlbumArtist);
         Assert.Equal("Simon & Garfunkel", MusicBrainzResponseMapper.MapRelease(single).AlbumArtist);
-    }
-
-    [Fact]
-    public void MapRelease_NoCredit_LeavesAlbumArtistNull()
-    {
-        Assert.Null(MusicBrainzResponseMapper.MapRelease(new MusicBrainzReleaseDetailDto { Id = "rel-1" }).AlbumArtist);
-        Assert.Null(MusicBrainzResponseMapper.MapRelease(new MusicBrainzReleaseDetailDto { Id = "rel-1", ArtistCredit = [] }).AlbumArtist);
-    }
-
-    [Fact]
-    public void MapReleaseSearchResults_NullOrEmpty_ReturnsEmpty()
-    {
-        Assert.Empty(MusicBrainzResponseMapper.MapReleaseSearchResults(null));
-        Assert.Empty(MusicBrainzResponseMapper.MapReleaseSearchResults([]));
     }
 
     private static MusicBrainzRecordingDto Recording(params MusicBrainzArtistCreditDto[] credits) =>

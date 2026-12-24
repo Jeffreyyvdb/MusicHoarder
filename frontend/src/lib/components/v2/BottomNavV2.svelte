@@ -13,6 +13,7 @@
   import { inboxBadgeCount } from '#lib/stores/nav-badges.svelte.ts';
   import { chatStore } from '#lib/stores/chat.svelte.ts';
   import { isAdmin } from '#lib/auth/capabilities.ts';
+  import { loadCommandPalette, prefetchViews } from '#lib/lazy-views.ts';
   import { cn } from '#lib/utils.ts';
 
   // The compact tab bar: a floating glass capsule of tabs plus a separate search circle (iOS 26's
@@ -25,6 +26,11 @@
   // returns to where you were in it, tapping the active one pops it to its root, and tapping it at
   // its root scrolls the page to the top — the status-bar tap an installed web app does not get.
   const user = $derived(page.data.user);
+
+  function warmSearch() {
+    songsStore.ensureLoaded();
+    prefetchViews(loadCommandPalette);
+  }
   const tabs = $derived(tabsFor(user));
   const activeId = $derived.by(() => {
     // tab-memory lights a tapped tab before its page lands; before the first navigation is
@@ -102,8 +108,10 @@
             <span
               data-mh-tab-badge=""
               class="bg-destructive text-destructive-foreground text-caption-2 absolute top-[3px] left-[calc(50%+4px)] z-10 grid h-[18px] min-w-[18px] place-items-center rounded-full px-[5px] font-semibold tabular-nums"
-              aria-hidden="true">{badge > 99 ? '99+' : badge}</span
+              aria-hidden="true"
             >
+              {badge > 99 ? '99+' : badge}
+            </span>
           {/if}
           {#if live}
             <span
@@ -122,8 +130,8 @@
       aria-label="Search"
       data-mh-tabbar-search=""
       class="mh-glass mh-chrome text-foreground focus-visible:ring-ring pointer-events-auto grid size-(--mh-tabbar-h) shrink-0 place-items-center rounded-full focus-visible:ring-2 focus-visible:outline-hidden"
-      onpointerdown={() => songsStore.ensureLoaded()}
-      onfocus={() => songsStore.ensureLoaded()}
+      onpointerdown={warmSearch}
+      onfocus={warmSearch}
       onclick={() => commandPalette.setOpen(true)}
       {@attach glassSurface(chromeGlass)}
     >

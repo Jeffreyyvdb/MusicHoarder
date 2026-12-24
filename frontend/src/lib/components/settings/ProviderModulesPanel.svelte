@@ -41,7 +41,6 @@
     loading?: boolean;
     failed?: boolean;
     admin?: boolean;
-    demo?: boolean;
     onRetry?: () => void | Promise<void>;
     onCategoriesChange: (next: ProviderCategoryDto[]) => void;
     onModuleUpdated?: (updated: ProviderModuleDto) => void;
@@ -54,7 +53,6 @@
     loading = false,
     failed = false,
     admin = false,
-    demo = false,
     onRetry,
     onCategoriesChange,
     onModuleUpdated,
@@ -65,7 +63,7 @@
   const user = $derived(page.data.user);
 
   function providerSetupLink(provider: ProviderModuleDto): { href: string; label: string } | null {
-    if (provider.ready || demo) return null;
+    if (provider.ready) return null;
     const audience =
       user ?? (admin ? { isAdmin: true, role: 'Admin' } : { isAdmin: false, role: 'Member' });
     const href = settingsTargetHref(provider.settingsTab, provider.settingsGroup, audience);
@@ -467,19 +465,7 @@
   </a>
 {/snippet}
 
-{#if demo}
-  <GroupedList.Section
-    header="Provider modules"
-    headingLevel={2}
-    footer="Provider modules, fallback priority order, and server credentials are hidden in the demo."
-  >
-    <GroupedList.Row
-      label="Metadata providers"
-      sublabel="Enrichment, album tracklists, lyrics, artwork, downloads, catalog, AI grading, and integrations."
-      value="Hidden in the demo"
-    />
-  </GroupedList.Section>
-{:else if failed}
+{#if failed}
   <GroupedList.Section header="Provider modules" headingLevel={2}>
     {#if onRetry}
       <LoadErrorState
@@ -552,7 +538,7 @@
               disabled={resetting ||
                 orderBusy ||
                 category.providers.some((provider) => savingModules[provider.id])}
-              aria-label={`Reset ${category.label} to defaults`}
+              aria-label={`Reset defaults for ${category.label}`}
               onclick={() => void handleResetCategory(category.id)}
             >
               {#if resetting}
@@ -608,8 +594,10 @@
                     'w-3 text-center text-xs font-medium tabular-nums',
                     provider.enabled ? 'text-muted-foreground' : 'text-muted-foreground-dim'
                   )}
-                  aria-hidden="true">{idx + 1}</span
+                  aria-hidden="true"
                 >
+                  {idx + 1}
+                </span>
               </button>
 
               <!-- Switch label + description + readiness note; setup link stays outside <label>. -->

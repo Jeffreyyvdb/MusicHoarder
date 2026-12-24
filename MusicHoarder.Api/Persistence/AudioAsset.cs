@@ -8,7 +8,8 @@ namespace MusicHoarder.Api.Persistence;
 /// <para>
 /// The file is either in the content store (<c>&lt;ContentStoreDirectory&gt;/ab/cd/&lt;sha256&gt;.&lt;ext&gt;</c>,
 /// where hosted downloads land) or registered where it already was: an untouched original on the
-/// source share or in the download folder. A library's tagged destination copy is never an asset.
+/// source share or in the download folder or, in hosted mode only, the library copy of a download whose
+/// staged source was released. A folder-mode library copy is never an asset, because builds rewrite it.
 /// </para>
 /// <para>
 /// Rows are never deleted. <see cref="PurgedAtUtc"/> marks one whose file was removed on purpose.
@@ -46,6 +47,21 @@ public class AudioAsset
 
     /// <summary>The last time a song was linked to this asset.</summary>
     public DateTime LastReferencedAtUtc { get; set; }
+
+    /// <summary>
+    /// Where files with these bytes still lie that a song left: for a better copy of the same recording, or
+    /// because the library owner removed it while another song plays the file. The scanner makes no new song of
+    /// a file there. Kept per path, as the bytes can also lie where nobody left them, and
+    /// <see cref="StoragePath"/> can change. A path goes once a song or a download uses the file there.
+    /// Null when there are none.
+    /// </summary>
+    public List<string>? LeftPaths { get; set; }
+
+    /// <summary>
+    /// The <see cref="LeftPaths"/> the library owner's own songs left for a better copy. When they purge their
+    /// library to start over, the scanner may make songs of those files again. Null when there are none.
+    /// </summary>
+    public List<string>? OwnerLeftPaths { get; set; }
 
     /// <summary>When the file was deleted on purpose. The row stays.</summary>
     public DateTime? PurgedAtUtc { get; set; }

@@ -1,3 +1,4 @@
+import { offlineStore } from '#lib/stores/offline.svelte.ts';
 import { untrack } from 'svelte';
 import { poll as pollWhileVisible } from '#lib/poll.ts';
 import {
@@ -25,6 +26,7 @@ const POLL_MS = 3000;
  *   $effect(() => (video.info?.status === 'Fetching' ? video.poll() : undefined));
  */
 export class SongVideo {
+  localStream = $state<string>();
   songId = $state<number | null>(null);
   info = $state<SongVideoInfo | null>(null);
   /** The first load has a definitive answer (a record, or none attached). */
@@ -39,6 +41,8 @@ export class SongVideo {
    */
   generation = $state(0);
   busy = $state(false);
+  /** Monotonic sequence counter for offset writes so stale responses never overwrite newer taps. */
+  private offsetSeq = 0;
 
   /** Ready and its file is actually on disk — fileMissing means the stream endpoint would 404. */
   get playable(): boolean {
@@ -53,13 +57,34 @@ export class SongVideo {
    */
   load(id: number): () => void {
     untrack(() => {
+      this.offsetSeq += 1;
       this.songId = id;
+      this.localStream = undefined;
       this.info = null;
       this.settled = false;
       this.infoUnavailable = false;
       this.offsetMs = 0;
     });
     const abort = new AbortController();
+    if (offlineStore.active) {
+      void offlineStore
+        .media(id)
+        .then((media) => {
+          if (abort.signal.aborted || !media?.stream || !media.video) return;
+          const info: SongVideoInfo = JSON.parse(media.video);
+          if (info.status !== 'Ready' || info.fileMissing) return;
+          this.localStream = media.stream;
+          this.info = info;
+          this.offsetMs = info.syncOffsetMs;
+        })
+        .catch(() => {
+          // An unreadable optional video leaves the track playable as audio.
+        })
+        .finally(() => {
+          if (!abort.signal.aborted) this.settled = true;
+        });
+      return () => abort.abort();
+    }
     getSongVideoInfoUntilSettled(id, {
       signal: abort.signal,
       onRetry: () => {
@@ -113,31 +138,39 @@ export class SongVideo {
     }
   }
 
-  async nudge(deltaMs: number): Promise<void> {
+  async nudge(deltaMs: number): Promise<boolean> {
     const id = this.songId;
-    if (id === null) return;
+    if (id === null) return false;
+    const seq = ++this.offsetSeq;
     const next = this.offsetMs + deltaMs;
     this.offsetMs = next; // optimistic — nudging should feel live
     try {
       const info = await setSongVideoOffset(id, next);
-      if (this.songId !== id) return;
+      if (this.songId !== id || this.offsetSeq !== seq) return true;
       this.info = info;
       this.offsetMs = info.syncOffsetMs;
+      return true;
     } catch {
-      if (this.songId === id) this.offsetMs = this.info?.syncOffsetMs ?? 0;
+      if (this.songId !== id || this.offsetSeq !== seq) return true;
+      this.offsetMs = this.info?.syncOffsetMs ?? 0;
+      return false;
     }
   }
 
-  async resetAuto(): Promise<void> {
+  async resetAuto(): Promise<boolean> {
     const id = this.songId;
-    if (id === null) return;
+    if (id === null) return false;
+    const seq = ++this.offsetSeq;
     try {
       const info = await resetSongVideoOffset(id);
-      if (this.songId !== id) return;
+      if (this.songId !== id || this.offsetSeq !== seq) return true;
       this.info = info;
       this.offsetMs = info.syncOffsetMs;
+      return true;
     } catch {
-      /* keep current */
+      if (this.songId !== id || this.offsetSeq !== seq) return true;
+      this.offsetMs = this.info?.syncOffsetMs ?? 0;
+      return false;
     }
   }
 
@@ -148,6 +181,7 @@ export class SongVideo {
     try {
       await deleteSongVideo(id);
       if (this.songId !== id) return;
+      this.offsetSeq += 1;
       this.info = null;
       this.offsetMs = 0;
     } finally {

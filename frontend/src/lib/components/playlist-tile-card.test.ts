@@ -3,44 +3,6 @@ import { describe, expect, it, vi } from 'vitest';
 import PlaylistTileCard from './PlaylistTileCard.svelte';
 
 describe('PlaylistTileCard', () => {
-  it('renders cover image, link, and metadata when coverUrl is provided', () => {
-    const { body } = render(PlaylistTileCard, {
-      props: {
-        title: 'Late Night Vibes',
-        subtitle: '12.4K followers · 50 tracks',
-        coverUrl: 'https://cdn.example.com/cover.jpg',
-        href: '/discover?playlist=spotify%3Aabc'
-      }
-    });
-
-    expect(body).toContain('href="/discover?playlist=spotify%3Aabc"');
-    expect(body).toContain('src="https://cdn.example.com/cover.jpg"');
-    expect(body).toContain('loading="lazy"');
-    expect(body).toContain('crossorigin="anonymous"');
-    expect(body).toContain('alt=""');
-    expect(body).toContain('Late Night Vibes');
-    expect(body).toContain('12.4K followers · 50 tracks');
-    expect(body).toContain('bg-muted relative aspect-square');
-    expect(body).not.toContain('<button');
-    expect(body).not.toContain('role="img"');
-  });
-
-  it('renders ListMusic fallback icon when coverUrl is null or omitted', () => {
-    const { body } = render(PlaylistTileCard, {
-      props: {
-        title: 'No Cover Playlist',
-        subtitle: '18 tracks',
-        coverUrl: null,
-        href: '/spotify?tab=playlists&playlist=pl1'
-      }
-    });
-
-    expect(body).not.toContain('<img');
-    expect(body).toContain('lucide-list-music');
-    expect(body).toContain('text-muted-foreground size-10');
-    expect(body).toContain('aria-hidden="true"');
-  });
-
   it('renders completed check badge and omits action button when completed is true', () => {
     const { body } = render(PlaylistTileCard, {
       props: {

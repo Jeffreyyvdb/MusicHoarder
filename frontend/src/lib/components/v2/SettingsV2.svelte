@@ -22,13 +22,16 @@
   import PageToolbarV2 from '#lib/components/v2/PageToolbarV2.svelte';
   import { avatar } from '#lib/components/v2/AccountAvatar.svelte';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
+  import { downloadsStore } from '#lib/stores/downloads.svelte.ts';
   import { appVersionStore } from '#lib/stores/app-version.svelte.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { isAdmin, isDemo } from '#lib/auth/capabilities.ts';
   import { toast } from 'svelte-sonner';
   import {
+    ArrowDownToLine,
     Check,
     CircleArrowUp,
+    CirclePlay,
     Copy,
     FlaskConical,
     FolderInput,
@@ -36,6 +39,8 @@
     KeyRound,
     Loader2,
     Radar,
+    SlidersHorizontal,
+    Sparkles,
     TrendingUp,
     Users
   } from '@lucide/svelte';
@@ -58,7 +63,7 @@
     appVersionStore.current ?? (page.data.appVersion as string | null | undefined) ?? null
   );
 
-  const visible = $derived(visibleSections(user));
+  const visible = $derived(visibleSections(user, downloadsStore.available));
   // Two panes need room for both. Below this width the section column would be narrower than a
   // phone's (768–1023px with the app sidebar open left it about 330px), so the page stacks
   // instead — the root list, each section pushed over it — as iPadOS Settings does in a narrow
@@ -67,7 +72,7 @@
   const PANES_MIN_WIDTH = 720;
   let pageWidth = $state(0);
   const stacked = $derived(compact || (pageWidth > 0 && pageWidth < PANES_MIN_WIDTH));
-  const view = $derived(resolveSettingsView(page.url, user, stacked));
+  const view = $derived(resolveSettingsView(page.url, user, stacked, downloadsStore.available));
   const section = $derived(view.section);
   // One person's page under People (?tab=people&person=<id>), pushed over the People list.
   const person = $derived(view.person);
@@ -149,6 +154,7 @@
   // container so pane switches preserve unsaved drafts and staged removals in memory.
   let instanceMounted = $state(untrack(() => section === 'instance' && canSee('instance')));
   let instanceDirty = $state(false);
+  let instanceStickyBarHeight = $state(0);
   let instanceCard = $state<{ discardAll: () => void } | null>(null);
   let instanceScrollViewport = $state<HTMLElement | null>(null);
   let leaveDialogOpen = $state(false);
@@ -166,6 +172,22 @@
       instanceScrollViewport.scrollTop = 0;
     }
     wasInstanceSection = isInstance;
+  });
+
+  $effect(() => {
+    const viewport = instanceScrollViewport;
+    if (!viewport) return;
+    if (instanceDirty && instanceStickyBarHeight > 0) {
+      viewport.style.setProperty(
+        '--mh-sticky-bar-pad',
+        `calc(${instanceStickyBarHeight}px + 0.75rem + 8px)`
+      );
+    } else {
+      viewport.style.setProperty('--mh-sticky-bar-pad', '0px');
+    }
+    return () => {
+      viewport.style.removeProperty('--mh-sticky-bar-pad');
+    };
   });
 
   function handleBeforeUnload(event: BeforeUnloadEvent) {
@@ -218,10 +240,6 @@
   // ── updates ──────────────────────────────────────────────────────────────────
   const UPDATE_CMD = 'docker compose pull && docker compose up -d';
   let updateCmdCopied = $state(false);
-
-  // A link inside running footer text: the type stays put and the hit area grows to 44pt.
-  const INLINE_LINK =
-    'text-primary relative underline-offset-2 hover:underline after:absolute after:-inset-x-1 after:-inset-y-3.5';
 
   async function copyUpdateCommand() {
     if (!(await copyText(UPDATE_CMD))) {
@@ -312,10 +330,10 @@
         href={sectionHref('account')}
         onclick={pane ? (e: MouseEvent) => selectPane(e, 'account') : undefined}
         label={displayName}
-        sublabel={demo ? 'Demo account' : 'Account, passkeys and mobile app'}
+        sublabel={demo ? 'Demo account' : 'Account, passkeys and devices'}
         {selected}
         chevron={!pane}
-        class={selected ? PANE_SELECTED : undefined}
+        class={['rr-block', selected && PANE_SELECTED]}
         aria-label="Account, {displayName}"
       >
         {#snippet leading()}
@@ -329,14 +347,24 @@
     </GroupedList.Section>
   {/if}
 
+  {#if canSee('playback') || canSee('preferences') || canSee('downloads')}
+    <GroupedList.Section>
+      {@render row('playback', CirclePlay)}
+      {@render row('preferences', SlidersHorizontal)}
+      {@render row('downloads', ArrowDownToLine)}
+    </GroupedList.Section>
+  {/if}
+
   <!-- Section headers are <h2>s under the nav bar's <h1> (VoiceOver's rotor jumps between them on
        a page that runs to 2000px on a phone) — except in the desktop pane list, which is
        navigation (a <nav> landmark) and must not put "Library" ahead of the page's own <h1>. -->
-  <GroupedList.Section headingLevel={pane ? undefined : 2} header="Library">
-    {@render row('sources', FolderInput)}
-    {@render row('providers', Radar, providersValue)}
-    {@render row('output', FolderOutput)}
-  </GroupedList.Section>
+  {#if canSee('sources') || canSee('providers') || canSee('output')}
+    <GroupedList.Section headingLevel={pane ? undefined : 2} header="Library">
+      {@render row('sources', FolderInput)}
+      {@render row('providers', Radar, providersValue)}
+      {@render row('output', FolderOutput)}
+    </GroupedList.Section>
+  {/if}
 
   {#if canSee('instance')}
     <GroupedList.Section headingLevel={pane ? undefined : 2} header="Server">
@@ -352,10 +380,13 @@
 
   <!-- The version only on the root list: an edge build's "v2.5.1-edge.g9b8feac" is wider than
        the pane list leaves beside the label, which then ran under it. The Updates pane shows it. -->
-  <GroupedList.Section>
-    {@render row('updates', CircleArrowUp, version && !pane ? `v${version}` : undefined)}
-    {@render row('diagnostics', FlaskConical)}
-  </GroupedList.Section>
+  {#if canSee('whats-new') || canSee('updates') || canSee('diagnostics')}
+    <GroupedList.Section>
+      {@render row('whats-new', Sparkles)}
+      {@render row('updates', CircleArrowUp, version && !pane ? `v${version}` : undefined)}
+      {@render row('diagnostics', FlaskConical)}
+    </GroupedList.Section>
+  {/if}
 {/snippet}
 
 <!-- ──────────────────────────── lightweight sections ────────────────────────── -->
@@ -373,9 +404,11 @@
     footer="Run this in your compose stack’s directory. It pulls the latest images and recreates the containers — your database and library are untouched."
   >
     <div class="flex items-center gap-2 py-1 pr-2 pl-4">
-      <code class="text-subheadline min-w-0 flex-1 py-2 font-mono break-words select-all md:text-xs"
-        >{UPDATE_CMD}</code
+      <code
+        class="text-subheadline min-w-0 flex-1 py-2 font-mono break-words select-all md:text-xs"
       >
+        {UPDATE_CMD}
+      </code>
       <!-- 44pt on touch, 32px with a mouse. -->
       <Button
         variant="ghost"
@@ -404,9 +437,11 @@
         href="https://github.com/ofkm/arcane"
         target="_blank"
         rel="noopener noreferrer"
-        class={INLINE_LINK}>Arcane</a
-      >? Add the <code class="bg-muted rounded px-1 font-mono">arcane.stack.auto-update</code> label to
-      your compose stack to let it pull and redeploy new releases for you.
+        class="mh-inline-link mh-inline-link-touch"
+      >
+        Arcane
+      </a>? Add the <code class="bg-muted rounded px-1 font-mono">arcane.stack.auto-update</code> label
+      to your compose stack to let it pull and redeploy new releases for you.
     </p>
   </GroupedList.Section>
 {/snippet}
@@ -444,7 +479,7 @@
     >
       <ScrollArea class="min-h-0 flex-1 [--mh-subheader-h:49px]" viewportClass="overscroll-contain">
         <div class="border-separator bg-background-grouped sticky top-0 z-10 shrink-0 border-b">
-          <p class="text-body flex h-12 items-center px-4 leading-[22px] font-semibold lg:px-5">
+          <p class="text-body flex min-h-12 items-center px-4 py-2 font-semibold lg:px-5">
             Settings
           </p>
         </div>
@@ -473,7 +508,7 @@
             error={panelLoadError}
           >
             {#snippet children(ProvidersSection)}
-              <ProvidersSection {admin} {demo} {settingsState} />
+              <ProvidersSection {admin} {settingsState} />
             {/snippet}
           </LazyOverlay>
         </div>
@@ -503,6 +538,7 @@
                 bind:this={instanceCard}
                 active={section === 'instance'}
                 bind:dirty={instanceDirty}
+                bind:stickyBarHeight={instanceStickyBarHeight}
               />
             {/snippet}
           </LazyOverlay>
@@ -532,7 +568,46 @@
               error={panelLoadError}
             >
               {#snippet children(AccountSection)}
-                <AccountSection {admin} {demo} {settingsState} />
+                <!-- rr-block: names and email addresses, never in a session recording (Analytics.svelte). -->
+                <div class="rr-block flex flex-col gap-8">
+                  <AccountSection {admin} {demo} {settingsState} />
+                </div>
+              {/snippet}
+            </LazyOverlay>
+          {:else if section === 'playback'}
+            <LazyOverlay
+              active={true}
+              keepMounted={false}
+              load={() => import('#lib/components/settings/PlaybackSection.svelte')}
+              fallback={loadingSection}
+              error={panelLoadError}
+            >
+              {#snippet children(PlaybackSection)}
+                <PlaybackSection />
+              {/snippet}
+            </LazyOverlay>
+          {:else if section === 'preferences'}
+            <LazyOverlay
+              active={true}
+              keepMounted={false}
+              load={() => import('#lib/components/settings/PreferencesSection.svelte')}
+              fallback={loadingSection}
+              error={panelLoadError}
+            >
+              {#snippet children(PreferencesSection)}
+                <PreferencesSection {admin} {demo} {settingsState} />
+              {/snippet}
+            </LazyOverlay>
+          {:else if section === 'downloads'}
+            <LazyOverlay
+              active={true}
+              keepMounted={false}
+              load={() => import('#lib/components/settings/DownloadsSection.svelte')}
+              fallback={loadingSection}
+              error={panelLoadError}
+            >
+              {#snippet children(DownloadsSection)}
+                <DownloadsSection />
               {/snippet}
             </LazyOverlay>
           {:else if section === 'sources'}
@@ -544,7 +619,7 @@
               error={panelLoadError}
             >
               {#snippet children(SourcesSection)}
-                <SourcesSection {admin} {demo} {settingsState} />
+                <SourcesSection {admin} {settingsState} />
               {/snippet}
             </LazyOverlay>
           {:else if section === 'output'}
@@ -556,7 +631,7 @@
               error={panelLoadError}
             >
               {#snippet children(OutputSection)}
-                <OutputSection {admin} {demo} {settingsState} />
+                <OutputSection {admin} {settingsState} />
               {/snippet}
             </LazyOverlay>
           {:else if section === 'people'}
@@ -569,7 +644,9 @@
                 error={panelLoadError}
               >
                 {#snippet children(PeopleCard)}
-                  <PeopleCard personId={person} bind:title={personTitle} />
+                  <div class="rr-block flex flex-col gap-8">
+                    <PeopleCard personId={person} bind:title={personTitle} />
+                  </div>
                 {/snippet}
               </LazyOverlay>
             {:else}
@@ -577,6 +654,18 @@
                 <GroupedList.Row label="Only an administrator can invite people and share music." />
               </GroupedList.Section>
             {/if}
+          {:else if section === 'whats-new'}
+            <LazyOverlay
+              active={true}
+              keepMounted={false}
+              load={() => import('#lib/components/settings/WhatsNewSection.svelte')}
+              fallback={loadingSection}
+              error={panelLoadError}
+            >
+              {#snippet children(WhatsNewSection)}
+                <WhatsNewSection />
+              {/snippet}
+            </LazyOverlay>
           {:else if section === 'updates'}
             {@render updatesSection()}
           {:else if section === 'diagnostics'}

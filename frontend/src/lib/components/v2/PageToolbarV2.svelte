@@ -15,7 +15,8 @@
   import { page } from '$app/state';
   import { ChevronLeft, Ellipsis } from '@lucide/svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
-  import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+  import LazyDropdownMenu from '#lib/components/ui/dropdown-menu/LazyDropdownMenu.svelte';
+  import type { DropdownMenuModule } from '#lib/components/ui/dropdown-menu/lazy-dropdown-menu.ts';
   import { SegmentedControl } from '#lib/components/ui/segmented-control/index.ts';
   import SectionTabsV2 from '#lib/components/v2/SectionTabsV2.svelte';
   import AccountButton from '#lib/components/v2/AccountButton.svelte';
@@ -104,7 +105,7 @@
      */
     back?: NavBack | null;
     /** DropdownMenu items for a trailing More (…) pull-down. The bar renders the trigger. */
-    more?: Snippet;
+    more?: Snippet<[DropdownMenuModule]>;
     /** Show the phone's large title (default). Off: the inline title shows at rest. */
     largeTitle?: boolean;
     /**
@@ -125,17 +126,14 @@
      * desktop bar must match. Defaults to the page's own surface (`surfaceFor`).
      */
     grouped?: boolean;
-    /**
-     * Optional explicit status text announced politely through the toolbar's persistent
-     * `role="status"` region (e.g. server-side search results where `shown === total`).
-     */
-    statusText?: string | null;
+    /** Heading element level for the toolbar title. Defaults to `'h1'`. */
+    headingTag?: 'h1' | 'h2' | 'h3';
   };
 
   /**
    * How much of a list a search or filter leaves. While `shown` differs from `total` the subtitle
    * reads "<shown> of <total>", then `detail` (what `meta` says besides its count), in place of
-   * `meta`; it shows from md even when `metaFrom` is lg, and is announced politely.
+   * `meta`; it shows from md even when `metaFrom` is lg.
    */
   type Matches = { shown: number; total: number; detail?: string };
 
@@ -172,7 +170,7 @@
     collapseAfter,
     titleLabel,
     grouped,
-    statusText
+    headingTag = 'h1'
   }: Props = $props();
 
   const matchCount = $derived(
@@ -180,7 +178,6 @@
       ? `${matches.shown.toLocaleString()} of ${matches.total.toLocaleString()}`
       : null
   );
-  const liveStatus = $derived(statusText ?? matchCount ?? '');
   const shownMeta = $derived(
     matchCount ? [matchCount, matches?.detail].filter(Boolean).join(' · ') : meta
   );
@@ -246,16 +243,21 @@
   // that pass is about to happen anyway.
   function scrollParentOf(el: HTMLElement): HTMLElement | null {
     for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
-      if (p.hasAttribute('data-scroll-area-viewport')) return p;
+      if (p.hasAttribute('data-scroll-area-viewport') || p.hasAttribute('data-mh-scrollport')) {
+        return p;
+      }
       const { overflowY } = getComputedStyle(p);
       if (overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay') return p;
     }
     return null;
   }
 
-  /** The ScrollArea viewport around `el`, found by attribute alone: no style is asked for. */
+  /** The ScrollArea viewport or opted-in scrollport around `el`, found by attribute alone: no style is asked for. */
   function viewportAround(el: HTMLElement): HTMLElement | null {
-    return el.parentElement?.closest<HTMLElement>('[data-scroll-area-viewport]') ?? null;
+    return (
+      el.parentElement?.closest<HTMLElement>('[data-scroll-area-viewport], [data-mh-scrollport]') ??
+      null
+    );
   }
 
   // Passed at all (even while still null) means the page's heading, not the sentinel, decides.
@@ -375,18 +377,18 @@
 {/snippet}
 
 {#snippet moreMenu(triggerClass: string)}
-  <DropdownMenu.Root>
-    <DropdownMenu.Trigger>
-      {#snippet child({ props })}
-        <Button {...props} variant="ghost" size="icon" class={triggerClass} aria-label="More">
-          <Ellipsis />
-        </Button>
-      {/snippet}
-    </DropdownMenu.Trigger>
-    <DropdownMenu.Content align="end" class="min-w-56">
-      {@render more?.()}
-    </DropdownMenu.Content>
-  </DropdownMenu.Root>
+  <LazyDropdownMenu>
+    {#snippet trigger({ props })}
+      <Button {...props} variant="ghost" size="icon" class={triggerClass} aria-label="More">
+        <Ellipsis />
+      </Button>
+    {/snippet}
+    {#snippet content(DropdownMenu)}
+      <DropdownMenu.Content align="end" class="min-w-56">
+        {@render more?.(DropdownMenu)}
+      </DropdownMenu.Content>
+    {/snippet}
+  </LazyDropdownMenu>
 {/snippet}
 
 {#snippet tabControl(segmentClass: string, stripClass: string)}
@@ -464,9 +466,9 @@
               'opacity-0 transition-opacity duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] group-data-[collapsed]/navbar:opacity-100'
           )}
         >
-          <h1 class="text-headline max-w-full truncate">
+          <svelte:element this={headingTag} class="text-headline max-w-full truncate">
             {#if titleLabel}<span class="sr-only">{`${titleLabel}, `}</span>{/if}{title}
-          </h1>
+          </svelte:element>
           {#if shownMeta}
             <p
               aria-hidden={titleLabel && shownMeta === titleLabel ? 'true' : undefined}
@@ -508,7 +510,13 @@
        their own leading, so the block adds only a hair under them. -->
   {#if largeTitle}
     <div class="shrink-0 px-4 pb-0.5">
-      <h1 bind:this={titleEl} class="text-large-title line-clamp-2 break-words">{title}</h1>
+      <svelte:element
+        this={headingTag}
+        bind:this={titleEl}
+        class="text-large-title line-clamp-2 break-words"
+      >
+        {title}
+      </svelte:element>
       {#if shownMeta}
         <p class="text-subheadline text-muted-foreground tabular-nums">{shownMeta}</p>
       {:else if shownMeta === null}
@@ -590,16 +598,21 @@
         <!-- The title never shrinks for the meta: the meta truncates (to nothing if it must)
              first, and only a title wider than the whole cap truncates itself. -->
         <div class="flex min-w-0 items-baseline gap-2">
-          <h1 class="text-body max-w-full shrink-0 truncate leading-[22px] font-semibold">
+          <svelte:element
+            this={headingTag}
+            class="text-body max-w-full shrink-0 truncate font-semibold"
+          >
             {#if titleLabel}<span class="sr-only">{`${titleLabel}, `}</span>{/if}{title}
-          </h1>
+          </svelte:element>
           {#if shownMeta}
             <span
               class={cn(
                 'text-muted-foreground text-nav-xs hidden min-w-0 truncate whitespace-nowrap tabular-nums',
                 metaFrom === 'lg' && !matchCount ? 'lg:inline' : 'md:inline'
-              )}>{shownMeta}</span
+              )}
             >
+              {shownMeta}
+            </span>
           {/if}
         </div>
       </div>
@@ -640,9 +653,6 @@
     {/if}
   </header>
 {/if}
-
-<!-- The count changes as someone types while focus stays in the field: say it without moving focus. -->
-<span class="sr-only" role="status" aria-live="polite" aria-atomic="true">{liveStatus}</span>
 
 <style>
   :global(html[data-mh-glass]) header[data-mh-navbar] {
@@ -745,6 +755,7 @@
      4px in from its edges. */
   .nav-search :global([data-slot='search-field']) {
     margin-block: -4px;
+    border-color: transparent;
     background-color: transparent;
     box-shadow: none;
     isolation: isolate;
@@ -752,8 +763,10 @@
   .nav-search :global([data-slot='search-field'])::before {
     content: '';
     position: absolute;
-    inset: 4px 0;
+    /* -1px: past the field's own transparent border, so the outline sits on the capsule's edge. */
+    inset: 3px -1px;
     z-index: -1;
+    border: 1px solid var(--control-border);
     border-radius: 9999px;
     background-color: var(--input);
     transition: box-shadow 150ms;

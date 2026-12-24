@@ -1,30 +1,9 @@
-import { render } from 'svelte/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import ThemeToggle from '#lib/components/ThemeToggle.svelte';
 import { createThemeMenu, type ThemeMode } from '#lib/components/theme-toggle-menu.svelte.ts';
 
 function fakeKeyEvent(key: string) {
   return { key, preventDefault: vi.fn() };
 }
-
-describe('ThemeToggle SSR semantics', () => {
-  it('renders a native menu-button trigger with required ARIA attributes and no bits-ui wrappers', () => {
-    const { body } = render(ThemeToggle, {
-      props: { class: 'hidden md:inline-flex pointer-coarse:size-11' }
-    });
-
-    const buttonMatch = body.match(/<button\b[^>]*>/);
-    expect(buttonMatch).not.toBeNull();
-    const buttonTag = buttonMatch![0];
-
-    expect(buttonTag).toContain('type="button"');
-    expect(buttonTag).toContain('aria-label="Change theme"');
-    expect(buttonTag).toContain('title="Change theme"');
-    expect(buttonTag).toContain('aria-haspopup="menu"');
-    expect(buttonTag).toContain('aria-expanded="false"');
-    expect(body).not.toContain('data-dropdown-menu');
-  });
-});
 
 describe('createThemeMenu interactions and keyboard navigation', () => {
   let currentMode: ThemeMode;

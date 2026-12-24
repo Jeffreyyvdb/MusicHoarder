@@ -4,7 +4,6 @@
   import { page } from '$app/state';
   import {
     fetchQualityOverview,
-    fetchQualityProgress,
     fetchQualitySongs,
     gradeAllSongs,
     gradeOutdatedSongs,
@@ -17,24 +16,25 @@
   import QualityList from '#lib/components/quality/QualityList.svelte';
   import QualityDetail from '#lib/components/quality/QualityDetail.svelte';
   import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
-  import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+  import LazyDropdownMenu from '#lib/components/ui/dropdown-menu/LazyDropdownMenu.svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { LoadErrorState } from '#lib/components/ui/load-error-state/index.ts';
   import { ScrollArea } from '#lib/components/ui/scroll-area/index.ts';
+  import { SheetStatusNotice } from '#lib/components/ui/sheet-status-notice/index.ts';
   import { createAsyncResource } from '#lib/async-resource.svelte.ts';
   import { isAdmin } from '#lib/auth/capabilities.ts';
   import { IsMobile } from '#lib/hooks/is-mobile.svelte.ts';
   import { replaceUrl } from '#lib/navigation/replace-url.ts';
   import { prefersReducedMotion } from '#lib/motion.ts';
-  import { isAbortError } from '#lib/quality-poll.ts';
   import { createGradingRunController } from '#lib/quality/grading-run.svelte.ts';
+  import { qualityProgressStore } from '#lib/stores/quality-progress.svelte.ts';
   import {
     QUALITY_BUCKETS,
     VERDICT_TABS,
     issueLabel,
     qualityCategoryLabel
   } from '#lib/quality-ui.ts';
-  import { cn } from '#lib/utils.ts';
+  import { cn, isAbortError } from '#lib/utils.ts';
   import { ChevronDown, History, Loader2, RefreshCw, Sparkles, X } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
   import { onMount, tick, untrack } from 'svelte';
@@ -57,7 +57,7 @@
   const admin = $derived(isAdmin(page.data.user));
   const gradingRun = createGradingRunController({
     user: () => page.data.user,
-    fetchProgress: fetchQualityProgress,
+    progressStore: qualityProgressStore,
     gradeAll: gradeAllSongs,
     gradeOutdated: gradeOutdatedSongs,
     onComplete: () => loadOverview()
@@ -98,8 +98,8 @@
     overviewController?.abort();
     const controller = new AbortController();
     overviewController = controller;
+    isLoading = true;
     try {
-      // Grading progress is the admin's to see; everyone else (the demo account) gets the rollups alone.
       const [ov] = await Promise.all([
         fetchQualityOverview(controller.signal),
         gradingRun.loadProgress()
@@ -313,7 +313,7 @@
     actions={admin ? gradeActions : undefined}
     grouped
   >
-    {#snippet more()}
+    {#snippet more(DropdownMenu)}
       {#if admin && overview && overview.outdatedCount > 0}
         <!-- Grades made with an older prompt or model: re-grade just those. -->
         <DropdownMenu.Item onSelect={onGradeOutdated} disabled={!gradingRun.canTrigger}>
@@ -338,50 +338,50 @@
      category (the three buckets, then the verdicts) with counts, plus the issue filter. -->
 {#snippet categoryPicker()}
   <div class="flex flex-wrap items-center justify-between gap-2">
-    <DropdownMenu.Root>
-      <DropdownMenu.Trigger>
-        {#snippet child({ props })}
-          <!-- 26px (the 18px header line plus its padding) and 9px of pseudo-element either
-               side: a 44pt target that does not push the section down. -->
-          <button
-            {...props}
-            type="button"
-            class="text-primary focus-ring relative -my-1 inline-flex items-center gap-1 rounded-md py-1 font-semibold pointer-coarse:after:absolute pointer-coarse:after:-inset-x-2 pointer-coarse:after:-inset-y-[9px]"
-          >
-            {qualityCategoryLabel(category)}
-            <span class="text-muted-foreground font-normal tabular-nums"
-              >{tabCounts[category].toLocaleString()}</span
-            >
-            <ChevronDown class="size-3.5" aria-hidden="true" />
-            <span class="sr-only">— change what the list shows</span>
-          </button>
-        {/snippet}
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Content align="start" class="min-w-60">
-        <DropdownMenu.RadioGroup
-          value={category}
-          onValueChange={(v) => selectCategory(v as QualityCategory)}
+    <LazyDropdownMenu>
+      {#snippet trigger({ props })}
+        <!-- 26px (the 18px header line plus its padding) and 9px of pseudo-element either
+             side: a 44pt target that does not push the section down. -->
+        <button
+          {...props}
+          type="button"
+          class="text-primary focus-ring relative -my-1 inline-flex items-center gap-1 rounded-md py-1 font-semibold pointer-coarse:after:absolute pointer-coarse:after:-inset-x-2 pointer-coarse:after:-inset-y-[9px]"
         >
-          {#each QUALITY_BUCKETS as b (b.id)}
-            <DropdownMenu.RadioItem value={b.id}>
-              <span class="flex-1">{b.label}</span>
-              <span class="text-muted-foreground tabular-nums"
-                >{tabCounts[b.id].toLocaleString()}</span
-              >
-            </DropdownMenu.RadioItem>
-          {/each}
-          <DropdownMenu.Separator />
-          {#each VERDICT_TABS as t (t.id)}
-            <DropdownMenu.RadioItem value={t.id}>
-              <span class="flex-1">{t.label}</span>
-              <span class="text-muted-foreground tabular-nums"
-                >{tabCounts[t.id].toLocaleString()}</span
-              >
-            </DropdownMenu.RadioItem>
-          {/each}
-        </DropdownMenu.RadioGroup>
-      </DropdownMenu.Content>
-    </DropdownMenu.Root>
+          {qualityCategoryLabel(category)}
+          <span class="text-muted-foreground font-normal tabular-nums">
+            {tabCounts[category].toLocaleString()}
+          </span>
+          <ChevronDown class="size-3.5" aria-hidden="true" />
+          <span class="sr-only">— change what the list shows</span>
+        </button>
+      {/snippet}
+      {#snippet content(DropdownMenu)}
+        <DropdownMenu.Content align="start" class="min-w-60">
+          <DropdownMenu.RadioGroup
+            value={category}
+            onValueChange={(v) => selectCategory(v as QualityCategory)}
+          >
+            {#each QUALITY_BUCKETS as b (b.id)}
+              <DropdownMenu.RadioItem value={b.id}>
+                <span class="flex-1">{b.label}</span>
+                <span class="text-muted-foreground tabular-nums">
+                  {tabCounts[b.id].toLocaleString()}
+                </span>
+              </DropdownMenu.RadioItem>
+            {/each}
+            <DropdownMenu.Separator />
+            {#each VERDICT_TABS as t (t.id)}
+              <DropdownMenu.RadioItem value={t.id}>
+                <span class="flex-1">{t.label}</span>
+                <span class="text-muted-foreground tabular-nums">
+                  {tabCounts[t.id].toLocaleString()}
+                </span>
+              </DropdownMenu.RadioItem>
+            {/each}
+          </DropdownMenu.RadioGroup>
+        </DropdownMenu.Content>
+      {/snippet}
+    </LazyDropdownMenu>
     {#if issueFilter}
       {@render issuePill()}
     {/if}
@@ -397,7 +397,7 @@
     onclick={() => (issueFilter = null)}
     aria-label="Clear the issue filter {label}"
     title={issueFilter ?? undefined}
-    class="bg-primary/12 text-primary focus-ring relative inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs pointer-coarse:after:absolute pointer-coarse:after:-inset-x-2 pointer-coarse:after:-inset-y-2.5"
+    class="mh-target-min bg-primary/12 text-primary focus-ring relative gap-1.5 rounded-full px-2.5 py-0.5 text-xs pointer-coarse:after:absolute pointer-coarse:after:-inset-x-2 pointer-coarse:after:-inset-y-2.5"
   >
     <span>{label}</span>
     <X class="size-3" aria-hidden="true" />
@@ -440,7 +440,7 @@
       >
         {@render notices()}
 
-        {#if error}
+        {#if error && !(overview && lib)}
           <LoadErrorState
             variant="row"
             title="Couldn't load quality rollups"
@@ -448,13 +448,24 @@
             onRetry={loadOverview}
             retrying={isLoading}
           />
-        {:else if isLoading}
-          <div
-            class="text-muted-foreground text-body md:text-nav flex items-center justify-center gap-2 py-10"
-          >
-            <Loader2 class="size-4 animate-spin" aria-hidden="true" /> Loading quality rollups…
-          </div>
+        {:else if isLoading && !(overview && lib)}
+          <SheetStatusNotice
+            kind="loading"
+            message="Loading quality rollups…"
+            announceChannel="quality-rollups-loading"
+            class="text-body md:text-nav"
+          />
         {:else if overview && lib}
+          {#if error}
+            <LoadErrorState
+              variant="banner"
+              title="Couldn't refresh quality rollups"
+              detail={error}
+              onRetry={loadOverview}
+              retrying={isLoading}
+              class="shrink-0"
+            />
+          {/if}
           {#if narrow}
             <!-- Drill-down, level 1. -->
             <QualityStatusCards
@@ -512,9 +523,9 @@
             {#if lib.graded === 0}
               <div class="bg-card text-muted-foreground text-nav rounded-xl px-4 py-10 text-center">
                 {#if admin}
-                  Nothing graded yet. Use <span class="text-foreground font-medium"
-                    >Re-grade library</span
-                  > to start grading, or grade a single song from the Provenance &amp; review page.
+                  Nothing graded yet. Use <span class="text-foreground font-medium">
+                    Re-grade library
+                  </span> to start grading, or grade a single song from the Provenance &amp; review page.
                 {:else}
                   Nothing graded yet.
                 {/if}
@@ -587,8 +598,10 @@
           onclick={() => {
             confirmGradeAll = false;
             void onGradeAll();
-          }}>Re-grade</AlertDialog.Action
+          }}
         >
+          Re-grade
+        </AlertDialog.Action>
       </AlertDialog.Footer>
     </AlertDialog.Content>
   </AlertDialog.Root>

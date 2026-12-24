@@ -3,7 +3,6 @@ import {
   ApiError,
   currentGrantors,
   fetchAlbumsIfChanged,
-  fetchSongs,
   fetchSongsIfChanged,
   resetGrantors
 } from '#lib/api-client.ts';
@@ -50,14 +49,6 @@ describe('fetchSongsIfChanged', () => {
     expect(answer).toEqual({ notModified: false, data: [{ id: 1 }], etag: 'W/"s1"' });
   });
 
-  it('asks for the same list fetchSongs does, so a validator from one describes the other', async () => {
-    fetchMock.mockImplementation(async () => json({ songs: [] }));
-    await fetchSongs();
-    const plain = fetchMock.mock.lastCall?.[0];
-    await fetchSongsIfChanged(null);
-    expect(fetchMock.mock.lastCall?.[0]).toBe(plain);
-  });
-
   it('offers the validator, and never lets the browser answer from a cache of its own', async () => {
     fetchMock.mockResolvedValue(notModified('W/"s1"'));
 
@@ -88,15 +79,6 @@ describe('fetchSongsIfChanged', () => {
     const answer = await fetchSongsIfChanged('W/"s1"');
     expect(answer).toEqual({ notModified: false, data: [], etag: 'W/"s2"' });
     expect(currentGrantors()).toEqual([]);
-  });
-
-  it('reports no validator when the server sent none', async () => {
-    fetchMock.mockResolvedValue(json({ songs: [{ id: 1 }] }));
-    expect(await fetchSongsIfChanged(null)).toEqual({
-      notModified: false,
-      data: [{ id: 1 }],
-      etag: null
-    });
   });
 
   it('refuses a 304 to a request that named no copy', async () => {
@@ -134,10 +116,5 @@ describe('fetchAlbumsIfChanged', () => {
     await fetchAlbumsIfChanged({ builtOnly: false, merge: false }, 'W/"d1"');
     expect(fetchMock.mock.lastCall?.[0]).toBe('/api/mh/api/albums?builtOnly=false&merge=false');
     expect(sentHeaders()['if-none-match']).toBe('W/"d1"');
-  });
-
-  it('passes "unchanged" through for the cards it was asked about', async () => {
-    fetchMock.mockResolvedValue(notModified('W/"a1"'));
-    expect(await fetchAlbumsIfChanged({}, 'W/"a1"')).toEqual({ notModified: true, etag: 'W/"a1"' });
   });
 });

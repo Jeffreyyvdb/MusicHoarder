@@ -23,7 +23,8 @@ namespace MusicHoarder.Api.Download;
 /// Every live, non-duplicate song of an admin is in scope, however old: a new single's video can come
 /// out long after the song was added. What keeps that bounded is the schedule — a song is searched
 /// again only when its set's <c>NextSearchAtUtc</c> says so (<see cref="MusicVideoSearchSchedule"/>),
-/// or its search changed (a rename, a ranking bump).
+/// or its search changed (a rename, or a ranking bump, which is worked off a few songs per pass:
+/// <see cref="MusicVideoPrefetchScope.IsReRankOnly"/>).
 /// </para>
 ///
 /// <para>
@@ -57,7 +58,10 @@ public sealed class MusicVideoCandidatePrefetch(
     ILogger<MusicVideoCandidatePrefetch> logger,
     IProviderRegistry? providerRegistry = null)
 {
-    /// <summary>Consecutive failed searches that end a pass: yt-dlp is missing, or YouTube is refusing.</summary>
+    /// <summary>
+    /// Consecutive failed searches that end a pass: yt-dlp is missing, or YouTube is refusing. A search
+    /// YouTube answered is not one, however little of the answer was usable.
+    /// </summary>
     private const int MaxConsecutiveFailures = 3;
 
     /// <summary>Stored candidate lists loaded per query while draining waiting confident picks.</summary>
@@ -125,10 +129,9 @@ public sealed class MusicVideoCandidatePrefetch(
         // Only Failed rows can exist for songs in InPrefetchScope (Ready and Fetching are excluded);
         // they name the current video for picker searches and are never downloaded automatically.
         var failedVideos = await db.SongMusicVideos.IgnoreQueryFilters().AsNoTracking()
-            .Where(v => v.Status == MusicVideoStatus.Failed)
+            .Where(v => v.Status == MusicVideoStatus.Failed && v.PurgedAtUtc == null)
             .ToDictionaryAsync(v => v.SongId, v => v.YouTubeVideoId, ct);
 
-        var searchBudget = opts.MusicVideoCandidatePrefetchBatchSize;
         var downloadSlots = 0;
         var budget = new DiskBudget();
         var gates = MusicVideoPickGates.From(opts);
@@ -147,16 +150,26 @@ public sealed class MusicVideoCandidatePrefetch(
         }
 
         // Pre-load full SongMetadata only for the due songs this pass can actually search.
-        // The first due song past searchBudget sets the frontier: nothing after it may drain a
-        // stored pick ahead of an unsearched higher-priority (or newer) song.
-        var dueBatchIds = new List<int>(Math.Max(0, searchBudget));
+        // The first due song past the batch size sets the frontier: nothing after it may drain a
+        // stored pick ahead of an unsearched higher-priority (or newer) song. Songs due only for a
+        // re-rank get what the others leave, up to their own limit, and never set the frontier: there
+        // can be a whole library of them, and nothing else should wait days for that.
+        var batchSize = opts.MusicVideoCandidatePrefetchBatchSize;
+        var dueBatchIds = new List<int>(batchSize);
+        var reRankIds = new List<int>(opts.MusicVideoReRankBatchSize);
         var searchFrontierIndex = songs.Count;
         for (var i = 0; i < songs.Count; i++)
         {
             var song = songs[i];
-            if (!MusicVideoPrefetchScope.IsDue(song, sets.GetValueOrDefault(song.Id), now))
+            var set = sets.GetValueOrDefault(song.Id);
+            if (!MusicVideoPrefetchScope.IsDue(song, set, now))
                 continue;
-            if (dueBatchIds.Count < searchBudget)
+            if (MusicVideoPrefetchScope.IsReRankOnly(song, set, now))
+            {
+                if (reRankIds.Count < opts.MusicVideoReRankBatchSize)
+                    reRankIds.Add(song.Id);
+            }
+            else if (dueBatchIds.Count < batchSize)
                 dueBatchIds.Add(song.Id);
             else
             {
@@ -164,6 +177,9 @@ public sealed class MusicVideoCandidatePrefetch(
                 break;
             }
         }
+
+        reRankIds = [.. reRankIds.Take(batchSize - dueBatchIds.Count)];
+        dueBatchIds.AddRange(reRankIds);
 
         var dueById = dueBatchIds.Count == 0
             ? new Dictionary<int, SongMetadata>()
@@ -212,6 +228,8 @@ public sealed class MusicVideoCandidatePrefetch(
 
         var searched = 0;
         var stored = 0;
+        var unmeasured = 0;
+        var reRanked = 0;
         var queued = 0;
         var failures = 0;
 
@@ -226,22 +244,28 @@ public sealed class MusicVideoCandidatePrefetch(
 
             if (isDue)
             {
-                if (searchBudget <= 0)
-                    break;
-                if (!dueById.TryGetValue(song.Id, out var entity))
+                if (!dueById.Remove(song.Id, out var entity))
                     continue;
 
-                searchBudget--;
                 searched++;
+                if (reRankIds.Contains(song.Id))
+                    reRanked++;
                 Exception? error = null;
+                string? refusal;
                 try
                 {
                     var list = await cache.SearchAsync(
                         db, entity, failedVideos.GetValueOrDefault(song.Id), probeTop: true, ct);
+                    refusal = list.Refusal;
+                    if (refusal is null)
+                        failures = 0;
                     if (list.Candidates.Count > 0)
                     {
                         stored++;
-                        failures = 0;
+                        if (MusicVideoAutoPick.OutcomeOf(
+                                list.Candidates, entity.Artist, entity.DurationMs, entity.DurationSeconds, gates)
+                            == MusicVideoSearchOutcome.Unmeasured)
+                            unmeasured++;
                         if (autoDownload
                             && !failedVideos.ContainsKey(song.Id)
                             && downloadSlots > 0
@@ -260,7 +284,8 @@ public sealed class MusicVideoCandidatePrefetch(
                         }
                         continue;
                     }
-                    // Recorded by the cache; counted here, since a refused search reads as an empty one.
+                    if (refusal is null)
+                        continue;
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested)
                 {
@@ -269,14 +294,15 @@ public sealed class MusicVideoCandidatePrefetch(
                 catch (Exception ex)
                 {
                     error = ex;
+                    refusal = ex.Message;
                     await cache.RecordFailureAsync(db, entity, ex.Message, ct);
                 }
 
                 if (++failures >= MaxConsecutiveFailures)
                 {
                     logger.LogWarning(error,
-                        "Music video candidate prefetch stopped after {Failures} failed or empty searches in a row (last: '{Artist} - {Title}')",
-                        failures, LogSanitizer.ForLog(entity.Artist), LogSanitizer.ForLog(entity.Title));
+                        "Music video candidate prefetch stopped after {Failures} refused or failed searches in a row (last: '{Artist} - {Title}'): {Reason}",
+                        failures, LogSanitizer.ForLog(entity.Artist), LogSanitizer.ForLog(entity.Title), LogSanitizer.ForLog(refusal));
                     break;
                 }
             }
@@ -310,15 +336,15 @@ public sealed class MusicVideoCandidatePrefetch(
                 }
             }
 
-            if (searchBudget <= 0 && (!autoDownload || downloadSlots <= 0 || budget.ShortnessLogged))
+            if (dueById.Count == 0 && (!autoDownload || downloadSlots <= 0 || budget.ShortnessLogged))
                 break;
         }
 
         if (searched > 0 || queued > 0)
         {
             logger.LogInformation(
-                "Music video candidate prefetch searched {Searched} song(s): {Stored} with candidates, {Queued} video(s) queued for download",
-                searched, stored, queued);
+                "Music video candidate prefetch searched {Searched} song(s), {ReRanked} for a changed ranking: {Stored} with candidates, {Unmeasured} with a failed probe, {Queued} video(s) queued for download",
+                searched, reRanked, stored, unmeasured, queued);
         }
         return stored;
     }
@@ -470,7 +496,7 @@ public sealed class MusicVideoCandidatePrefetchService(
         // Let startup (migrations, the first scan) settle before searching.
         var settle = TimeSpan.FromMinutes(2);
         status?.Idle(BackgroundJobIds.MusicVideos, DateTime.UtcNow + settle);
-        if (!await DelayAsync(settle, stoppingToken)) return;
+        if (!await BackgroundDelay.DelayAsync(settle, stoppingToken)) return;
 
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -497,20 +523,7 @@ public sealed class MusicVideoCandidatePrefetchService(
 
             // Never a hot loop: a pass that overran its interval still pauses before the next.
             var wait = TimeSpan.FromMinutes(minutes) - passStarted.Elapsed;
-            if (!await DelayAsync(wait > MinimumPause ? wait : MinimumPause, stoppingToken)) return;
-        }
-    }
-
-    private static async Task<bool> DelayAsync(TimeSpan delay, CancellationToken ct)
-    {
-        try
-        {
-            await Task.Delay(delay, ct);
-            return true;
-        }
-        catch (OperationCanceledException)
-        {
-            return false;
+            if (!await BackgroundDelay.DelayAsync(wait > MinimumPause ? wait : MinimumPause, stoppingToken)) return;
         }
     }
 }

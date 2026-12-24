@@ -14,11 +14,12 @@
     Loader2,
     Tag
   } from '@lucide/svelte';
+  import { disclosureProps } from '#lib/disclosure.ts';
   import { cleanDisplayName } from '#lib/formatters.ts';
   import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
   import { cn } from '#lib/utils.ts';
   import { Button } from '#lib/components/ui/button/index.ts';
-  import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
+  import LazyDropdownMenu from '#lib/components/ui/dropdown-menu/LazyDropdownMenu.svelte';
   import { Spinner } from '#lib/components/ui/spinner/index.ts';
   import Self from './DirectoryTreeRow.svelte';
   import SourceFileRow from './SourceFileRow.svelte';
@@ -40,6 +41,7 @@
   } = $props();
 
   let expanded = $state(false);
+  const childrenId = $props.id();
   const hasChildren = $derived(node.children.length > 0);
   const hasFiles = $derived(node.directFileCount > 0);
   const expandable = $derived(hasChildren || hasFiles);
@@ -147,7 +149,94 @@
   );
   const offerEnrich = $derived(showEnrich || isEnriching || enrichState === 'error');
   const hasMenu = $derived(!!onToggleExpected || offerEnrich);
+
+  // Below md the indent stops growing after three levels and steps 14px, not 18px: a
+  // folder four deep on a phone otherwise starts its name 80px in.
+  const rowBaseClass = cn(
+    'flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg text-left md:min-h-9',
+    'text-body md:text-nav',
+    'pl-[calc(min(var(--depth),3)*14px_+_8px)] md:pl-[calc(var(--depth)*18px_+_8px)]'
+  );
 </script>
+
+{#snippet rowContent()}
+  <ChevronRight
+    aria-hidden="true"
+    class={cn(
+      'size-4 shrink-0 transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] md:size-3.5',
+      expandable ? 'text-muted-foreground' : 'invisible',
+      expanded && 'rotate-90'
+    )}
+  />
+
+  <span
+    class="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5 py-1.5 md:flex-nowrap md:py-0"
+  >
+    <span
+      class={cn('min-w-0 truncate md:font-medium', node.expectedLow && 'text-muted-foreground')}
+      title={node.path || node.name}
+    >
+      {name}
+    </span>
+    {#if node.expectedLow}
+      <span
+        class="bg-muted text-muted-foreground text-caption-1 inline-flex shrink-0 items-center rounded-full px-2 py-px whitespace-nowrap"
+      >
+        Expected low
+      </span>
+    {:else}
+      {#if node.needsReview > 0}
+        <span
+          class="text-muted-foreground text-caption-1 inline-flex shrink-0 items-center gap-1.5 font-normal whitespace-nowrap"
+        >
+          <span class="bg-warning size-1.5 rounded-full" aria-hidden="true"></span>
+          {node.needsReview.toLocaleString()} review
+        </span>
+      {/if}
+      {#if node.failed > 0}
+        <span
+          class="text-muted-foreground text-caption-1 inline-flex shrink-0 items-center gap-1.5 font-normal whitespace-nowrap"
+        >
+          <span class="bg-status-failed size-1.5 rounded-full" aria-hidden="true"></span>
+          {node.failed.toLocaleString()} failed
+        </span>
+      {/if}
+    {/if}
+  </span>
+
+  <!-- Stacked status bar (desktop): written / matched / review / failed / queued. The same
+       figures are in the tooltip and, per folder, in the badges and counts beside it. -->
+  <span
+    aria-hidden="true"
+    class="bg-muted border-control-border hidden h-[6px] w-28 shrink-0 overflow-hidden rounded-full border md:flex"
+    title={`in library ${written} · matched ${matchedNotWritten} · review ${node.needsReview} · failed ${node.failed} · queued ${node.pending}`}
+  >
+    <span class="bg-primary h-full" style="width: {pct(written)}%"></span>
+    <span class="bg-status-matched h-full" style="width: {pct(matchedNotWritten)}%"></span>
+    <span class="bg-warning h-full" style="width: {pct(node.needsReview)}%"></span>
+    <span class="bg-status-failed h-full" style="width: {pct(node.failed)}%"></span>
+    <span class="bg-muted-foreground-dim h-full" style="width: {pct(node.pending)}%"></span>
+  </span>
+  <span class="sr-only">
+    {written.toLocaleString()} in library, {matchedNotWritten.toLocaleString()} matched, {node.pending.toLocaleString()}
+    queued
+  </span>
+
+  <span class="text-muted-foreground hidden w-16 shrink-0 text-right text-xs tabular-nums md:block">
+    <span class="text-foreground">{enriched.toLocaleString()}</span><span aria-hidden="true">
+      /
+    </span><span class="sr-only"> of </span>{node.total.toLocaleString()}
+  </span>
+
+  <span
+    class={cn(
+      'text-subheadline w-11 shrink-0 text-right tabular-nums md:w-10 md:text-xs',
+      node.expectedLow ? 'text-muted-foreground-dim' : 'text-muted-foreground'
+    )}
+  >
+    {matchedPctLabel}%
+  </span>
+{/snippet}
 
 <div class="select-none">
   <!-- A 44pt row on a phone (36 on a desktop). Expected-low folders read quieter through their
@@ -155,99 +244,21 @@
   <div
     class="group hover:bg-accent relative flex min-h-11 items-center gap-1 rounded-lg pr-1 transition-colors duration-100 md:min-h-9 md:pr-2"
   >
-    <button
-      type="button"
-      onclick={toggle}
-      class={cn(
-        'focus-ring-inset flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg text-left md:min-h-9',
-        'text-body md:text-nav',
-        // Below md the indent stops growing after three levels and steps 14px, not 18px: a
-        // folder four deep on a phone otherwise starts its name 80px in.
-        'pl-[calc(min(var(--depth),3)*14px_+_8px)] md:pl-[calc(var(--depth)*18px_+_8px)]',
-        expandable ? 'cursor-pointer' : 'cursor-default'
-      )}
-      style:--depth={depth}
-      aria-expanded={expandable ? expanded : undefined}
-    >
-      <ChevronRight
-        aria-hidden="true"
-        class={cn(
-          'size-4 shrink-0 transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] md:size-3.5',
-          expandable ? 'text-muted-foreground' : 'invisible',
-          expanded && 'rotate-90'
-        )}
-      />
-
-      <span
-        class="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5 py-1.5 md:flex-nowrap md:py-0"
+    {#if expandable}
+      <button
+        type="button"
+        onclick={toggle}
+        class={cn('focus-ring-inset cursor-pointer', rowBaseClass)}
+        style:--depth={depth}
+        {...disclosureProps(expanded, childrenId)}
       >
-        <span
-          class={cn('min-w-0 truncate md:font-medium', node.expectedLow && 'text-muted-foreground')}
-          title={node.path || node.name}
-        >
-          {name}
-        </span>
-        {#if node.expectedLow}
-          <span
-            class="bg-muted text-muted-foreground text-caption-1 inline-flex shrink-0 items-center rounded-full px-2 py-px whitespace-nowrap"
-          >
-            Expected low
-          </span>
-        {:else}
-          {#if node.needsReview > 0}
-            <span
-              class="text-muted-foreground text-caption-1 inline-flex shrink-0 items-center gap-1.5 font-normal whitespace-nowrap"
-            >
-              <span class="bg-warning size-1.5 rounded-full" aria-hidden="true"></span>
-              {node.needsReview.toLocaleString()} review
-            </span>
-          {/if}
-          {#if node.failed > 0}
-            <span
-              class="text-muted-foreground text-caption-1 inline-flex shrink-0 items-center gap-1.5 font-normal whitespace-nowrap"
-            >
-              <span class="bg-destructive size-1.5 rounded-full" aria-hidden="true"></span>
-              {node.failed.toLocaleString()} failed
-            </span>
-          {/if}
-        {/if}
-      </span>
-
-      <!-- Stacked status bar (desktop): written / matched / review / failed / queued. The same
-           figures are in the tooltip and, per folder, in the badges and counts beside it. -->
-      <span
-        aria-hidden="true"
-        class="bg-muted hidden h-[6px] w-28 shrink-0 overflow-hidden rounded-full md:flex"
-        title={`in library ${written} · matched ${matchedNotWritten} · review ${node.needsReview} · failed ${node.failed} · queued ${node.pending}`}
-      >
-        <span class="bg-primary h-full" style="width: {pct(written)}%"></span>
-        <span class="bg-primary/50 h-full" style="width: {pct(matchedNotWritten)}%"></span>
-        <span class="bg-warning h-full" style="width: {pct(node.needsReview)}%"></span>
-        <span class="bg-destructive h-full" style="width: {pct(node.failed)}%"></span>
-        <span class="bg-muted-foreground-dim h-full" style="width: {pct(node.pending)}%"></span>
-      </span>
-      <span class="sr-only">
-        {written.toLocaleString()} in library, {matchedNotWritten.toLocaleString()} matched, {node.pending.toLocaleString()}
-        queued
-      </span>
-
-      <span
-        class="text-muted-foreground hidden w-16 shrink-0 text-right text-xs tabular-nums md:block"
-      >
-        <span class="text-foreground">{enriched.toLocaleString()}</span><span aria-hidden="true"
-          >/</span
-        ><span class="sr-only"> of </span>{node.total.toLocaleString()}
-      </span>
-
-      <span
-        class={cn(
-          'text-subheadline w-11 shrink-0 text-right tabular-nums md:w-10 md:text-xs',
-          node.expectedLow ? 'text-muted-foreground-dim' : 'text-muted-foreground'
-        )}
-      >
-        {matchedPctLabel}%
-      </span>
-    </button>
+        {@render rowContent()}
+      </button>
+    {:else}
+      <div class={cn('cursor-default', rowBaseClass)} style:--depth={depth}>
+        {@render rowContent()}
+      </div>
+    {/if}
 
     <!-- Row actions. A phone gets one ••• menu (a finger cannot hover, and two 32px icons per
          row crowded the name); the state of a running enrich shows beside it. A desktop keeps
@@ -258,45 +269,49 @@
           <Spinner class="text-primary" aria-label={enrichLabel} />
         {:else if enrichState === 'error'}
           <AlertCircle class="text-destructive-text size-4" aria-hidden="true" /><span
-            class="sr-only">{enrichLabel}</span
+            class="sr-only"
           >
+            {enrichLabel}
+          </span>
         {/if}
-        <DropdownMenu.Root>
-          <DropdownMenu.Trigger>
-            {#snippet child({ props })}
-              <Button
-                {...props}
-                variant="ghost"
-                size="icon"
-                class="text-muted-foreground size-11 rounded-full"
-                aria-label="Actions for {name}"
-              >
-                <Ellipsis aria-hidden="true" />
-              </Button>
-            {/snippet}
-          </DropdownMenu.Trigger>
-          <DropdownMenu.Content align="end" class="max-w-[min(20rem,calc(100vw-2rem))] min-w-60">
-            <!-- The folder's full source path: a phone shows only its name in the row (the
-                 desktop's hover title is out of reach of a finger), and two "Disc 1"s under
-                 different albums are told apart only here. -->
-            <DropdownMenu.Label class="font-mono font-normal break-all">
-              {node.path || node.name}
-            </DropdownMenu.Label>
-            <DropdownMenu.Separator />
-            {#if offerEnrich}
-              <DropdownMenu.Item disabled={isEnriching} onSelect={handleEnrichFolder}>
-                {enrichLabel}
-                <FolderPlus />
-              </DropdownMenu.Item>
-            {/if}
-            {#if onToggleExpected}
-              <DropdownMenu.Item onSelect={() => onToggleExpected?.(node.path, !node.expectedLow)}>
-                {node.expectedLow ? 'Clear expected-low tag' : 'Mark as expected low'}
-                {#if node.expectedLow}<Check />{:else}<Tag />{/if}
-              </DropdownMenu.Item>
-            {/if}
-          </DropdownMenu.Content>
-        </DropdownMenu.Root>
+        <LazyDropdownMenu>
+          {#snippet trigger({ props })}
+            <Button
+              {...props}
+              variant="ghost"
+              size="icon"
+              class="text-muted-foreground size-11 rounded-full"
+              aria-label="Actions for {name}"
+            >
+              <Ellipsis aria-hidden="true" />
+            </Button>
+          {/snippet}
+          {#snippet content(DropdownMenu)}
+            <DropdownMenu.Content align="end" class="max-w-[min(20rem,calc(100vw-2rem))] min-w-60">
+              <!-- The folder's full source path: a phone shows only its name in the row (the
+                   desktop's hover title is out of reach of a finger), and two "Disc 1"s under
+                   different albums are told apart only here. -->
+              <DropdownMenu.Label class="font-mono font-normal break-all">
+                {node.path || node.name}
+              </DropdownMenu.Label>
+              <DropdownMenu.Separator />
+              {#if offerEnrich}
+                <DropdownMenu.Item disabled={isEnriching} onSelect={handleEnrichFolder}>
+                  {enrichLabel}
+                  <FolderPlus />
+                </DropdownMenu.Item>
+              {/if}
+              {#if onToggleExpected}
+                <DropdownMenu.Item
+                  onSelect={() => onToggleExpected?.(node.path, !node.expectedLow)}
+                >
+                  {node.expectedLow ? 'Clear expected-low tag' : 'Mark as expected low'}
+                  {#if node.expectedLow}<Check />{:else}<Tag />{/if}
+                </DropdownMenu.Item>
+              {/if}
+            </DropdownMenu.Content>
+          {/snippet}
+        </LazyDropdownMenu>
       </div>
     {/if}
 
@@ -368,7 +383,7 @@
   </div>
 
   {#if expanded}
-    <div>
+    <div id={childrenId}>
       {#each node.children as child (child.path)}
         <Self
           node={child}

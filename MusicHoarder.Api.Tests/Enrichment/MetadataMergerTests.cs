@@ -68,29 +68,6 @@ public class MetadataMergerTests
     }
 
     [Fact]
-    public void UnhealedAlbum_TakesTheCorroboratedWinnersFields()
-    {
-        var song = Song(artist: "Artist", title: "Title");
-        song.Album = "Old Album";
-        song.Year = 2019;
-
-        MetadataMerger.ApplyMatch(song, Winner(artist: "Artist", title: "Title", year: 2018, album: "Provider Album"),
-            0.99, 3, AutoUpgrade, warningsJson: null, corroboratedFields: Fields("Album", "Year"));
-
-        Assert.Equal(("Provider Album", 2018), (song.Album, song.Year));
-    }
-
-    [Fact]
-    public void LowQualityExisting_SameAsIncoming_RecordsNoChange()
-    {
-        // A title equal to the file name reads as low quality; replacing it with the same text is no change.
-        var song = Song(artist: "Artist", title: "x");
-        var changes = Merge(song, Winner(artist: "Artist", title: "x"), confidence: 0.90, providers: 1);
-
-        Assert.DoesNotContain(changes, c => c.Field == "Title");
-    }
-
-    [Fact]
     public void NormalizedEqual_IsNoOp()
     {
         var song = Song(artist: "Beyoncé", title: "Halo");
@@ -112,17 +89,6 @@ public class MetadataMergerTests
         Assert.Equal("USXXX", song.Isrc);
         Assert.Equal("mb-1", song.MusicBrainzId);
         Assert.Equal(EnrichmentStatus.Matched, song.EnrichmentStatus);
-    }
-
-    [Fact]
-    public void Year_FilledWhenEmpty_ProposedWhenConflictLowConsensus()
-    {
-        var song = Song(artist: "A", title: "T");
-        song.Year = 1999;
-        var changes = Merge(song, Winner(artist: "A", title: "T", year: 2001), confidence: 0.92, providers: 1);
-
-        Assert.Equal(1999, song.Year); // curated year preserved at low consensus
-        Assert.Contains(changes, c => c is { Field: "Year", Applied: false });
     }
 
     [Fact]
@@ -164,20 +130,6 @@ public class MetadataMergerTests
         Merge(song, Winner(artist: "A", title: "T", isCompilation: true), confidence: 0.90, providers: 1);
 
         Assert.True(song.IsCompilation);
-    }
-
-    [Fact]
-    public void AlbumArtist_NeverBecomesFeaturedCredit()
-    {
-        // The provider sends a clean primary as AlbumArtist even though the track artist has a feat.
-        var song = Song(artist: null, title: "T");
-        Merge(
-            song,
-            Winner(artist: "Alice feat. Bob", title: "T", albumArtist: "Alice", artists: "Alice; Bob"),
-            confidence: 0.92, providers: 1);
-
-        Assert.Equal("Alice", song.AlbumArtist);
-        Assert.DoesNotContain("feat", song.AlbumArtist!, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

@@ -33,10 +33,13 @@
           tag={status.tone === 'destructive' ? 'Fault' : 'Sync'}
           size="sm"
           data-mh-video-status
-          data-tone={status.tone}>{status.text}</Lcd
+          data-tone={status.tone}
         >
+          {status.text}
+        </Lcd>
       {/if}
       <div data-mh-video-key>
+        <!-- oxlint-disable-next-line local/no-dynamic-aria-label-with-pressed -- label stays static "Lyrics" when enabled; only appends unavailability reason when disabled -->
         <button
           type="button"
           class="flex size-11 items-center justify-center rounded-lg border border-black/15 bg-white/80 text-black shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 disabled:text-black/45 disabled:shadow-none aria-pressed:bg-[#d2d2c8] aria-pressed:shadow-inner"
@@ -45,8 +48,10 @@
             : 'Lyrics'}
           aria-pressed={housing.lyricsVisible}
           disabled={housing.lyricsAvailability === 'none'}
-          onclick={housing.toggleLyrics}><MessageSquareQuote class="size-5" /></button
+          onclick={housing.toggleLyrics}
         >
+          <MessageSquareQuote class="size-5" />
+        </button>
         <small aria-hidden="true">Lyrics</small>
       </div>
       <div data-mh-video-key>

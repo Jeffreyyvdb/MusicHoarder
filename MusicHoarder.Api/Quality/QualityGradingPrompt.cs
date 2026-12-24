@@ -200,7 +200,7 @@ public static class QualityGradingPrompt
             && s.ValueKind == JsonValueKind.Number && s.TryGetInt32(out var sc)
             ? Math.Clamp(sc, 0, 100)
             : null;
-        var verdictWord = ParseVerdictWord(StringProperty(root, "verdict"));
+        var verdictWord = ParseVerdictWord(root.StringOrNull("verdict"));
 
         if (score is null && verdictWord is null)
         {
@@ -217,7 +217,7 @@ public static class QualityGradingPrompt
         // Fall back to bucketing by score when the model omits/garbles the label.
         var verdict = verdictWord ?? VerdictForScore(score!.Value);
 
-        var summary = StringProperty(root, "summary");
+        var summary = root.StringOrNull("summary");
         if (summary is { Length: > 1024 }) summary = summary[..1024];
 
         var issues = new List<GradingIssue>();
@@ -226,22 +226,16 @@ public static class QualityGradingPrompt
             foreach (var item in iss.EnumerateArray())
             {
                 if (item.ValueKind != JsonValueKind.Object) continue;
-                var code = StringProperty(item, "code");
+                var code = item.StringOrNull("code");
                 if (string.IsNullOrWhiteSpace(code)) continue;
-                var severity = StringProperty(item, "severity") ?? "medium";
-                var detail = StringProperty(item, "detail");
+                var severity = item.StringOrNull("severity") ?? "medium";
+                var detail = item.StringOrNull("detail");
                 issues.Add(new GradingIssue(code, severity, detail));
             }
         }
 
         return new GradingResult(score ?? 0, verdict, summary, issues);
     }
-
-    /// <summary>The property's value when it is a JSON string; <c>null</c> when absent or of another kind.</summary>
-    private static string? StringProperty(JsonElement obj, string name) =>
-        obj.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
-            ? value.GetString()
-            : null;
 
     /// <summary>A verdict word ("good", "Wrong "…) as a verdict; null when it is not one. Shared with the grader trial.</summary>
     internal static SongQualityVerdict? ParseVerdictWord(string? raw) => raw?.Trim().ToLowerInvariant() switch

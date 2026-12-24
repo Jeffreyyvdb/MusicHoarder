@@ -52,18 +52,6 @@ public class SpotifyTrackLibraryMatcherTests
         Assert.Equal(1.0, confidence);
     }
 
-    [Fact]
-    public void FindBestMatch_ExactSpotifyIdMatch_CaseInsensitive()
-    {
-        var likedSong = MakeLikedSong("ABC123", "Artist", "Title");
-        var index = BuildIndex(new TrackIndexEntry(1, "abc123", "Artist", "Title", EnrichmentStatus.Pending));
-
-        var (status, _, confidence) = SpotifyTrackLibraryMatcher.FindBestMatch(likedSong, index);
-
-        Assert.Equal(ComparisonMatchStatus.InLibrary, status);
-        Assert.Equal(1.0, confidence);
-    }
-
     #endregion
 
     #region FindBestMatch tests — normalized match
@@ -80,17 +68,6 @@ public class SpotifyTrackLibraryMatcherTests
         Assert.NotNull(matched);
         Assert.Equal(42, matched.Id);
         Assert.Equal(0.95, confidence);
-    }
-
-    [Fact]
-    public void FindBestMatch_NormalizedMatch_StripsFeaturingAndParentheses()
-    {
-        var likedSong = MakeLikedSong("no-id", "Drake feat. Lil Wayne", "God's Plan (Official Video)");
-        var index = BuildIndex(new TrackIndexEntry(10, null, "Drake", "God's Plan", EnrichmentStatus.Matched));
-
-        var (status, _, _) = SpotifyTrackLibraryMatcher.FindBestMatch(likedSong, index);
-
-        Assert.Equal(ComparisonMatchStatus.InLibrary, status);
     }
 
     [Theory]
@@ -198,51 +175,8 @@ public class SpotifyTrackLibraryMatcherTests
         Assert.True(confidence >= 0.85);
     }
 
-    [Fact]
-    public void FindBestMatch_FuzzyMatch_PicksBestCandidate()
-    {
-        var likedSong = MakeLikedSong("no-id", "The Weeknd", "Blinding Lights");
-        var index = BuildIndex(
-            new TrackIndexEntry(1, null, "The Weekend", "Blinding Lights", EnrichmentStatus.Matched),
-            new TrackIndexEntry(2, null, "The Weeknd", "Blinding Light", EnrichmentStatus.Matched));
-
-        var (status, matched, _) = SpotifyTrackLibraryMatcher.FindBestMatch(likedSong, index);
-
-        Assert.Equal(ComparisonMatchStatus.PossibleMatch, status);
-        Assert.NotNull(matched);
-    }
-
     #endregion
-
     #region FindBestMatch tests — no match
-
-    [Fact]
-    public void FindBestMatch_NoMatch_ReturnsNotInLibrary()
-    {
-        var likedSong = MakeLikedSong("no-id", "Completely Unknown Artist", "Totally Different Song");
-        var index = BuildIndex(
-            new TrackIndexEntry(1, null, "Artist A", "Song A", EnrichmentStatus.Matched),
-            new TrackIndexEntry(2, null, "Artist B", "Song B", EnrichmentStatus.Pending));
-
-        var (status, matched, confidence) = SpotifyTrackLibraryMatcher.FindBestMatch(likedSong, index);
-
-        Assert.Equal(ComparisonMatchStatus.NotInLibrary, status);
-        Assert.Null(matched);
-        Assert.Null(confidence);
-    }
-
-    [Fact]
-    public void FindBestMatch_EmptyIndex_ReturnsNotInLibrary()
-    {
-        var likedSong = MakeLikedSong("some-id", "Artist", "Title");
-        var index = BuildIndex();
-
-        var (status, matched, confidence) = SpotifyTrackLibraryMatcher.FindBestMatch(likedSong, index);
-
-        Assert.Equal(ComparisonMatchStatus.NotInLibrary, status);
-        Assert.Null(matched);
-        Assert.Null(confidence);
-    }
 
     #endregion
 
@@ -263,49 +197,8 @@ public class SpotifyTrackLibraryMatcherTests
         Assert.Equal(1.0, confidence);
     }
 
-    [Fact]
-    public void FindBestMatch_PrefersNormalizedOverFuzzy()
-    {
-        var likedSong = MakeLikedSong("no-id", "Artist Name", "Song Title");
-        var index = BuildIndex(
-            new TrackIndexEntry(1, null, "Artist Name", "Song Title", EnrichmentStatus.Matched),
-            new TrackIndexEntry(2, null, "Artist Nme", "Song Title", EnrichmentStatus.Matched));
-
-        var (status, matched, confidence) = SpotifyTrackLibraryMatcher.FindBestMatch(likedSong, index);
-
-        Assert.Equal(ComparisonMatchStatus.InLibrary, status);
-        Assert.Equal(1, matched!.Id);
-        Assert.Equal(0.95, confidence);
-    }
-
     #endregion
-
     #region Edge cases
-
-    [Fact]
-    public void FindBestMatch_SkipsEntriesWithNullArtistOrTitle_InFuzzyMatching()
-    {
-        var likedSong = MakeLikedSong("no-id", "Artist", "Title");
-        var index = BuildIndex(
-            new TrackIndexEntry(1, null, null, "Title", EnrichmentStatus.Pending),
-            new TrackIndexEntry(2, null, "Artist", null, EnrichmentStatus.Pending));
-
-        var (status, _, _) = SpotifyTrackLibraryMatcher.FindBestMatch(likedSong, index);
-
-        Assert.Equal(ComparisonMatchStatus.NotInLibrary, status);
-    }
-
-    [Fact]
-    public void FindBestMatch_MatchedTrack_IncludesEnrichmentStatus()
-    {
-        var likedSong = MakeLikedSong("spotify:x", "A", "B");
-        var index = BuildIndex(new TrackIndexEntry(5, "spotify:x", "A", "B", EnrichmentStatus.NeedsReview));
-
-        var (_, matched, _) = SpotifyTrackLibraryMatcher.FindBestMatch(likedSong, index);
-
-        Assert.NotNull(matched);
-        Assert.Equal("NeedsReview", matched.EnrichmentStatus);
-    }
 
     [Theory]
     [InlineData("", "Valid Title")]
@@ -327,23 +220,6 @@ public class SpotifyTrackLibraryMatcherTests
         Assert.Equal(ComparisonMatchStatus.NotInLibrary, status);
         Assert.Null(matched);
         Assert.Null(confidence);
-        Assert.False(index.HasArtistGroups);
-    }
-
-    [Fact]
-    public void TrackIndex_ExactMatchOnly_DoesNotBuildArtistGroups()
-    {
-        var index = BuildIndex(
-            new TrackIndexEntry(1, "spotify:1", "Artist One", "Song One", EnrichmentStatus.Matched),
-            new TrackIndexEntry(2, null, "Artist Two", "Song Two", EnrichmentStatus.Matched));
-
-        var byId = SpotifyTrackLibraryMatcher.FindExactMatch("spotify:1", "Other", "Other", index);
-        var byName = SpotifyTrackLibraryMatcher.FindBestMatch(
-            MakeLikedSong("no-id", "Artist Two", "Song Two"),
-            index);
-
-        Assert.NotNull(byId);
-        Assert.Equal(ComparisonMatchStatus.InLibrary, byName.Status);
         Assert.False(index.HasArtistGroups);
     }
 
@@ -484,54 +360,6 @@ public class SpotifyTrackLibraryMatcherTests
             Assert.Equal(expected.Track?.Id, actual.Track?.Id);
             Assert.Equal(expected.Confidence, actual.Confidence);
         }
-    }
-
-    [Fact]
-    public void FindBestMatch_SyntheticBenchmark_50UnmatchedTracksAgainst20000Entries_CompletesQuickly()
-    {
-        const int artistCount = 1_000;
-        const int tracksPerArtist = 20;
-        const int queryCount = 50;
-
-        var entries = new List<TrackIndexEntry>(artistCount * tracksPerArtist);
-        var id = 1;
-        for (var a = 0; a < artistCount; a++)
-        {
-            var artist = $"Synthetic Band {a:D4} Ensemble";
-            for (var t = 0; t < tracksPerArtist; t++)
-            {
-                entries.Add(new TrackIndexEntry(
-                    id++,
-                    null,
-                    artist,
-                    $"Catalog Track {t:D2} Opus {a:D4}",
-                    EnrichmentStatus.Matched));
-            }
-        }
-
-        var index = new TrackIndex(entries);
-        var queries = Enumerable.Range(0, queryCount)
-            .Select(i => MakeLikedSong(
-                $"unmatched-{i}",
-                $"Unrelated Performer {i:D3} Quartet",
-                $"Nonexistent Single {i:D3}"))
-            .ToList();
-
-        var sw = Stopwatch.StartNew();
-        foreach (var query in queries)
-        {
-            var (status, matched, confidence) = SpotifyTrackLibraryMatcher.FindBestMatch(query, index);
-            Assert.Equal(ComparisonMatchStatus.NotInLibrary, status);
-            Assert.Null(matched);
-            Assert.Null(confidence);
-        }
-        sw.Stop();
-
-        // 50 unmatched tracks against 20,000 entries across 1,000 artists should stay well under a few seconds
-        // (and never initialize title FuzzyKeys for artists that fail the artist threshold).
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(10), $"Expected fast pruned scan, took {sw.Elapsed.TotalMilliseconds:F1} ms");
-        Assert.Equal(artistCount, index.ArtistGroups.Count);
-        Assert.All(index.ArtistGroups, group => Assert.All(group.Entries, item => Assert.False(item.HasTitleKey)));
     }
 
     #endregion

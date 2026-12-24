@@ -10,11 +10,10 @@
 
   type Props = {
     admin: boolean;
-    demo: boolean;
     settingsState: SettingsState;
   };
 
-  const { admin, demo, settingsState }: Props = $props();
+  const { admin, settingsState }: Props = $props();
 
   $effect(() => {
     if (!admin) return;
@@ -68,7 +67,6 @@
   loading={settingsState.providersLoading && !settingsState.providerCategories}
   failed={settingsState.providersFailed}
   {admin}
-  {demo}
   onRetry={() => void settingsState.retryProviderModules(admin)}
   onCategoriesChange={(next) => {
     settingsState.providerCategories = next;

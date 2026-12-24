@@ -9,11 +9,26 @@
     Play,
     Rewind
   } from '@lucide/svelte';
+  import { untrack } from 'svelte';
   import { Button } from '#lib/components/ui/button/index.ts';
   import { formatDuration, formatElapsed } from '#lib/formatters.ts';
   import { parseLrc } from '#lib/lyrics/parse-lrc.ts';
+  import type { SharePlaybackBridge } from '#lib/share-playback-bridge.ts';
   import { playerStore } from '#lib/stores/player.svelte.ts';
   import { blurAfterPointerClick, cn, transportGlyphClass } from '#lib/utils.ts';
+  import {
+    createScrubPreviewState,
+    dismissScrubPreview as dismissScrubPreviewState,
+    resetScrubPreview,
+    scrubPreviewDrag,
+    scrubPreviewEnterOverlay,
+    scrubPreviewEnterRegion,
+    scrubPreviewHover,
+    scrubPreviewLeaveOverlay,
+    scrubPreviewLeaveRegion,
+    type ScrubPosition,
+    type ScrubPreviewState
+  } from '#lib/video-player/chrome.ts';
   import type { MediaAvailability } from './now-playing/media-availability.ts';
   import Scrubber from './Scrubber.svelte';
   import VideoScrubPreview from './VideoScrubPreview.svelte';
@@ -27,6 +42,7 @@
     visible,
     isCurrent,
     playing,
+    playback,
     fallbackDuration,
     duration,
     previewSrc,
@@ -43,6 +59,7 @@
     visible: boolean;
     isCurrent: boolean;
     playing: boolean;
+    playback?: SharePlaybackBridge;
     fallbackDuration: number;
     duration: number;
     previewSrc: string;
@@ -56,8 +73,66 @@
     onFocusChange?: (focused: boolean) => void;
   } = $props();
 
-  let scrub = $state<{ time: number; ratio: number } | null>(null);
+  const player = $derived(playback ?? playerStore);
+  let scrubPreview = $state<ScrubPreviewState>(createScrubPreviewState());
+  let scrubDragging = false;
   const lyricLines = $derived(parseLrc(syncedLyrics ?? ''));
+
+  function applyScrubPreview(next: ScrubPreviewState) {
+    const prevPosition = scrubPreview.position;
+    scrubPreview = next;
+    if (next.position !== prevPosition) {
+      onScrub(next.position);
+    }
+  }
+
+  function clearScrubPreview() {
+    untrack(() => {
+      scrubDragging = false;
+      if (
+        scrubPreview.position === null &&
+        !scrubPreview.previewHovered &&
+        !scrubPreview.dismissed
+      ) {
+        return;
+      }
+      applyScrubPreview(resetScrubPreview());
+    });
+  }
+
+  export function dismissScrubPreview(): boolean {
+    const result = dismissScrubPreviewState(scrubPreview);
+    if (!result.dismissed) return false;
+    scrubDragging = false;
+    applyScrubPreview(result.next);
+    return true;
+  }
+
+  function handleScrub(at: ScrubPosition | null, dragging = false) {
+    if (at === null) {
+      scrubDragging = false;
+      applyScrubPreview(resetScrubPreview());
+      return;
+    }
+    scrubDragging = dragging;
+    applyScrubPreview(
+      dragging ? scrubPreviewDrag(scrubPreview, at) : scrubPreviewHover(scrubPreview, at)
+    );
+  }
+
+  let lastPreviewSrc = untrack(() => previewSrc);
+  $effect(() => {
+    if (previewSrc !== lastPreviewSrc) {
+      lastPreviewSrc = previewSrc;
+      clearScrubPreview();
+    }
+  });
+
+  $effect(() => {
+    if (!isCurrent || !visible) {
+      clearScrubPreview();
+    }
+  });
 
   function lineAt(time: number): string | null {
     const ms = time * 1000;
@@ -86,22 +161,58 @@
   }}
 >
   <div class={cn('relative mx-auto w-full', expanded && 'max-w-4xl')}>
-    {#if scrub && isCurrent}
-      <div
-        class="pointer-events-none absolute bottom-full z-20 mb-3 -translate-x-1/2"
-        style:left="clamp(6rem, {scrub.ratio * 100}%, calc(100% - 6rem))"
-      >
-        <VideoScrubPreview src={previewSrc} time={scrub.time} {offsetS} line={lineAt(scrub.time)} />
-      </div>
-    {/if}
-    <Scrubber
-      isActive={isCurrent}
-      {fallbackDuration}
-      onscrub={(at) => {
-        scrub = at;
-        onScrub(at);
+    <div
+      role="presentation"
+      class="relative"
+      onpointerenter={(e) => {
+        if (e.pointerType === 'mouse') {
+          scrubPreview = scrubPreviewEnterRegion(scrubPreview);
+        }
       }}
-    />
+      onpointerleave={(e) => {
+        if (e.pointerType === 'mouse' && !scrubDragging && e.buttons === 0) {
+          applyScrubPreview(scrubPreviewLeaveRegion());
+        }
+      }}
+      onpointerup={() => {
+        scrubDragging = false;
+      }}
+      onpointercancel={() => {
+        scrubDragging = false;
+      }}
+    >
+      {#if scrubPreview.position && isCurrent}
+        <div
+          role="presentation"
+          class="absolute bottom-full z-20 -translate-x-1/2 pb-3"
+          style:left="clamp(6rem, {scrubPreview.position.ratio * 100}%, calc(100% - 6rem))"
+          onpointerenter={(e) => {
+            if (e.pointerType === 'mouse') {
+              scrubPreview = scrubPreviewEnterOverlay(scrubPreview);
+            }
+          }}
+          onpointerleave={(e) => {
+            if (e.pointerType === 'mouse') {
+              scrubPreview = scrubPreviewLeaveOverlay(scrubPreview);
+            }
+          }}
+        >
+          <VideoScrubPreview
+            src={previewSrc}
+            time={scrubPreview.position.time}
+            {offsetS}
+            line={lineAt(scrubPreview.position.time)}
+          />
+        </div>
+      {/if}
+      <Scrubber
+        isActive={isCurrent}
+        {playback}
+        {fallbackDuration}
+        onscrub={handleScrub}
+        onScrubLeave={() => {}}
+      />
+    </div>
     <div class={cn('flex items-center', expanded ? 'mt-1 gap-3' : 'gap-1')}>
       <Button
         variant="ghost"
@@ -127,9 +238,9 @@
           class={cn(transportGlyphClass, 'size-11 disabled:opacity-30')}
           onclick={(e) => {
             blurAfterPointerClick(e);
-            playerStore.playPrevious();
+            player.playPrevious();
           }}
-          disabled={!isCurrent || !playerStore.hasPrevious}
+          disabled={!isCurrent || !player.hasPrevious}
           aria-label="Previous track"
         >
           <Rewind class="size-6" fill="currentColor" />
@@ -140,20 +251,21 @@
           class={cn(transportGlyphClass, 'size-11 disabled:opacity-30')}
           onclick={(e) => {
             blurAfterPointerClick(e);
-            playerStore.playNext();
+            player.playNext();
           }}
-          disabled={!isCurrent || !playerStore.hasNext}
+          disabled={!isCurrent || !player.hasNext}
           aria-label="Next track"
         >
           <FastForward class="size-6" fill="currentColor" />
         </Button>
       {/if}
       <span class="text-caption-1 text-foreground shrink-0 px-1 tabular-nums">
-        {isCurrent ? formatElapsed(playerStore.currentTime) : '0:00'}
+        {isCurrent ? formatElapsed(player.currentTime) : '0:00'}
         <span class="text-muted-foreground">/ {formatDuration(duration)}</span>
       </span>
       <span class="flex-1"></span>
       {#if lyrics}
+        <!-- oxlint-disable-next-line local/no-dynamic-aria-label-with-pressed -- label stays static "Lyrics" when enabled; only appends unavailability reason when disabled -->
         <Button
           variant="ghost"
           size="icon"
@@ -179,7 +291,7 @@
           variant="ghost"
           size="icon"
           class={cn(transportGlyphClass, 'shrink-0', expanded ? 'size-11' : 'size-10')}
-          aria-label={pip.active ? 'Exit picture-in-picture' : 'Picture-in-picture'}
+          aria-label="Picture-in-picture"
           aria-pressed={pip.active}
           title="Picture-in-picture (I)"
           onclick={(e) => {

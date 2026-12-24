@@ -10,9 +10,6 @@ public interface ICoverThumbnailService
     /// <summary>The on-disk cache root, so storage accounting can measure it.</summary>
     string CacheDirectory { get; }
 
-    /// <summary>Clamps an arbitrary requested size up to the nearest supported bucket.</summary>
-    int ClampToBucket(int requestedSize);
-
     /// <summary>
     /// The cache file a thumbnail for <paramref name="identityPath"/> at <paramref name="size"/>
     /// would live in, when it already exists — without touching the source image. Null when the
@@ -69,6 +66,8 @@ public interface ICoverThumbnailService
 /// </summary>
 public sealed class CoverThumbnailService(string cacheDirectory, ILogger<CoverThumbnailService> logger) : ICoverThumbnailService
 {
+    private const long MaxDecodePixels = 4096L * 4096;
+
     private static readonly int[] BucketSizes = [128, 256, 400, 640];
 
     /// <summary>The sizes grids actually ask for; prewarmed when a cover lands.</summary>
@@ -91,7 +90,7 @@ public sealed class CoverThumbnailService(string cacheDirectory, ILogger<CoverTh
 
     public string CacheDirectory => cacheDirectory;
 
-    public int ClampToBucket(int requestedSize)
+    internal static int ClampToBucket(int requestedSize)
     {
         foreach (var b in BucketSizes)
             if (requestedSize <= b)
@@ -224,6 +223,17 @@ public sealed class CoverThumbnailService(string cacheDirectory, ILogger<CoverTh
                 ? await File.ReadAllBytesAsync(source.FilePath)
                 : source.Bytes!;
 
+            // Read the size from the header first: the decode allocates every pixel at full size.
+            var bounds = SKBitmap.DecodeBounds(bytes);
+            if (bounds.Width <= 0 || bounds.Height <= 0)
+                return null; // undecodable image
+            if ((long)bounds.Width * bounds.Height > MaxDecodePixels)
+            {
+                logger.LogWarning("Cover for {Path} is {Width}x{Height}, too large to thumbnail",
+                    identityPath, bounds.Width, bounds.Height);
+                return null;
+            }
+
             using var original = SKBitmap.Decode(bytes);
             if (original is null)
                 return null; // undecodable image
@@ -255,15 +265,7 @@ public sealed class CoverThumbnailService(string cacheDirectory, ILogger<CoverTh
     }
 
     private static string ThumbnailKey(string identityPath, long stamp, int requestedSize) =>
-        $"{identityPath}|{stamp}|{ClampToBucketStatic(requestedSize)}";
-
-    private static int ClampToBucketStatic(int requestedSize)
-    {
-        foreach (var b in BucketSizes)
-            if (requestedSize <= b)
-                return b;
-        return BucketSizes[^1];
-    }
+        $"{identityPath}|{stamp}|{ClampToBucket(requestedSize)}";
 
     /// <summary>
     /// Scales <paramref name="original"/> down to fit within a <paramref name="size"/>×<paramref name="size"/>
@@ -285,7 +287,7 @@ public sealed class CoverThumbnailService(string cacheDirectory, ILogger<CoverTh
 
     private static ResolvedCover Webp(string path) => new() { FilePath = path, ContentType = "image/webp" };
 
-    private static long SafeLastWriteTicks(string path)
+    internal static long SafeLastWriteTicks(string path)
     {
         try { return File.GetLastWriteTimeUtc(path).Ticks; }
         catch { return 0; }
