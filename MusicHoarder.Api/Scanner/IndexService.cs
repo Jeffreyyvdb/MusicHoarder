@@ -428,7 +428,7 @@ public class IndexService(
         {
             try
             {
-                await WriteToDbAsync(processedChannel.Reader, opts.DbBatchSize, cancellationToken);
+                await WriteToDbAsync(processedChannel.Reader, opts.DbBatchSize, startTime, cancellationToken);
             }
             catch
             {
@@ -611,6 +611,7 @@ public class IndexService(
     private async Task WriteToDbAsync(
         ChannelReader<SongMetadata> reader,
         int batchSize,
+        DateTime scanStartedUtc,
         CancellationToken ct)
     {
         var batch = new List<SongMetadata>(batchSize);
@@ -620,16 +621,16 @@ public class IndexService(
             batch.Add(metadata);
             if (batch.Count >= batchSize)
             {
-                await FlushBatchAsync(batch, ct);
+                await FlushBatchAsync(batch, scanStartedUtc, ct);
                 batch.Clear();
             }
         }
 
         if (batch.Count > 0)
-            await FlushBatchAsync(batch, ct);
+            await FlushBatchAsync(batch, scanStartedUtc, ct);
     }
 
-    private async Task FlushBatchAsync(List<SongMetadata> batch, CancellationToken ct)
+    private async Task FlushBatchAsync(List<SongMetadata> batch, DateTime scanStartedUtc, CancellationToken ct)
     {
         // Re-indexing a changed file clears its asset link; under the claim, so adoption or a hosted
         // build cannot save a link to the old bytes after this batch has cleared it.
@@ -662,6 +663,14 @@ public class IndexService(
         // Also decided here: a song may have left its file for a better one after this scan listed it.
         var left = await LeftPathsAsync(ct);
 
+        // And here: a file read before this claim may have been deleted since (UnusedFiles). A purge from
+        // before this scan does not count, or a file put back at its old path would never be a song again.
+        var purged = (await dbContext.AudioAssets
+                .Where(a => a.PurgedAtUtc >= scanStartedUtc && lookupPaths.Contains(a.StoragePath))
+                .Select(a => a.StoragePath)
+                .ToListAsync(ct))
+            .ToHashSet(StringComparer.Ordinal);
+
         var created = new List<SongMetadata>();
         var revived = new List<SongMetadata>();
         foreach (var metadata in batch)
@@ -671,6 +680,9 @@ public class IndexService(
 
             var existing = existingByPath.GetValueOrDefault(metadata.SourcePath);
             if (existing is not { DeletedAtUtc: null } && left.TryGetValue(metadata.SourcePath.Replace('\\', '/'), out var size) && size == metadata.FileSizeBytes)
+                continue;
+            if (existing is not { DeletedAtUtc: null }
+                && (purged.Contains(metadata.SourcePath.Replace('\\', '/')) || !File.Exists(metadata.SourcePath)))
                 continue;
 
             if (existing is not null)

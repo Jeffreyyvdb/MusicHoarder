@@ -79,7 +79,7 @@ public static class MusicVideoPrefetchScope
     /// </summary>
     public static IQueryable<SongMetadata> InPrefetchScope(MusicHoarderDbContext db)
         => Eligible(db).Where(s => !db.SongMusicVideos.IgnoreQueryFilters()
-            .Any(v => v.SongId == s.Id && v.Status != MusicVideoStatus.Failed));
+            .Any(v => v.SongId == s.Id && v.Status != MusicVideoStatus.Failed && v.PurgedAtUtc == null));
 
     /// <summary>
     /// Whether the search runs at all: only where music videos are used, so an instance that has never fetched

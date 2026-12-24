@@ -174,7 +174,8 @@ internal sealed class OwnSongColumns
         // Stamp: the SongMusicVideos rows of the caller's songs.
         HasMusicVideo = s.MusicVideo != null
             && s.MusicVideo.Status == MusicVideoStatus.Ready
-            && s.MusicVideo.FilePath != null,
+            && s.MusicVideo.FilePath != null
+            && s.MusicVideo.PurgedAtUtc == null,
     });
 }
 
@@ -249,7 +250,8 @@ internal sealed record OwnLibrary(IReadOnlyList<OwnSong> Songs, SpotifySaveDates
                 // Another table's row, so the song's own version does not speak for it.
                 HasMusicVideo = s.MusicVideo != null
                     && s.MusicVideo.Status == MusicVideoStatus.Ready
-                    && s.MusicVideo.FilePath != null,
+                    && s.MusicVideo.FilePath != null
+                    && s.MusicVideo.PurgedAtUtc == null,
             })
             .ToDictionaryAsync(s => s.Id, ct);
 

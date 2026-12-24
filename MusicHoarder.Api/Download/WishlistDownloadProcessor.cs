@@ -632,7 +632,7 @@ public class WishlistDownloadProcessor(
                     if (knownAssets.TryGetValue(staged.Sha256, out var existing)
                         && existing is { PurgedAtUtc: null, Id: > 0 }
                         && MayHoldDownload(existing.StoragePath, forLibraryOwner, opts)
-                        // A delete whose purge mark did not save leaves a row without its file.
+                        // Another process may have deleted it since it was verified (UnusedFiles.DeleteAsync).
                         && File.Exists(existing.StoragePath)
                         && (verifiedStorage.GetValueOrDefault(existing.StoragePath)
                             || (assetRegistry.ContentStoreSha(existing.StoragePath) == existing.Sha256

@@ -1630,7 +1630,7 @@ public static class SongsEndpoints
         MusicHoarderDbContext db, int songId, CancellationToken ct)
     {
         var videoFilePath = await db.SongMusicVideos.IgnoreQueryFilters().AsNoTracking()
-            .Where(v => v.SongId == songId)
+            .Where(v => v.SongId == songId && v.PurgedAtUtc == null)
             .Select(v => v.FilePath)
             .FirstOrDefaultAsync(ct);
         if (videoFilePath is null)

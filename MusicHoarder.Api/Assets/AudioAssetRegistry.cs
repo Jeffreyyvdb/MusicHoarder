@@ -330,7 +330,7 @@ public sealed class AudioAssetRegistry(
             asset.OwnerLeftPaths = [.. asset.OwnerLeftPaths ?? [], left];
     }
 
-    private static void UnmarkLeft(AudioAsset asset, string path)
+    internal static void UnmarkLeft(AudioAsset asset, string path)
     {
         asset.LeftPaths = Without(asset.LeftPaths, path);
         asset.OwnerLeftPaths = Without(asset.OwnerLeftPaths, path);

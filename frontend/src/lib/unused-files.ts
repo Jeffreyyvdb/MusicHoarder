@@ -31,6 +31,11 @@ export function fileCount(count: number): string {
   return `${count.toLocaleString()} ${count === 1 ? 'file' : 'files'}`;
 }
 
+export function deletionWarning(bytes: number): string {
+  const what = bytes > 0 ? formatFileSize(bytes) : 'The selection';
+  return `${what} will be deleted from this server. This can't be undone.`;
+}
+
 export function deletionSummary({
   deleted,
   deletedBytes,

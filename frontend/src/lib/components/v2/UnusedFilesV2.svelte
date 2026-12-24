@@ -19,6 +19,7 @@
   import { formatFileSize } from '#lib/formatters.ts';
   import {
     deletionSummary,
+    deletionWarning,
     fileCount,
     MAX_SELECTION,
     unusedFileDetails,
@@ -84,9 +85,11 @@
   const selectedBytes = $derived(
     [...selected.values()].reduce((sum, file) => sum + file.sizeBytes, 0)
   );
+  const selectedSize = $derived(selectedBytes > 0 ? ` · ${formatFileSize(selectedBytes)}` : '');
   const pageSelected = $derived(
     !!data?.files.length && data.files.every((f) => selected.has(unusedFileKey(f)))
   );
+  const full = $derived(selected.size >= MAX_SELECTION);
   const headerMeta = $derived(
     data
       ? `${fileCount(data.total)}${data.total ? ` · ${formatFileSize(data.totalBytes)}` : ''}`
@@ -147,10 +150,15 @@
             onclick={() => (confirming = true)}
             disabled={deleting}
           >
-            {deleting ? 'Deleting…' : `Delete ${selected.size} · ${formatFileSize(selectedBytes)}`}
+            {deleting ? 'Deleting…' : `Delete ${selected.size}${selectedSize}`}
           </Button>
         {/if}
-        <Button variant="gray" class="rounded-full" onclick={() => load()} disabled={loading}>
+        <Button
+          variant="gray"
+          class="rounded-full"
+          onclick={() => load()}
+          disabled={loading || deleting}
+        >
           <RefreshCw class={cn(loading && 'animate-spin')} aria-hidden="true" />
           <span class="max-md:sr-only">Refresh</span>
         </Button>
@@ -214,27 +222,42 @@
               label="Order"
               items={Object.entries(SORTS).map(([value, s]) => ({
                 value: value as Order,
-                label: s.label
+                label: s.label,
+                disabled: deleting
               }))}
               value={order}
               onValueChange={changeOrder}
             />
             <div class="flex items-center gap-2">
               {#if selected.size > 0}
-                <Button variant="ghost" class="rounded-full" onclick={() => (selected = new Map())}>
+                <Button
+                  variant="ghost"
+                  class="rounded-full"
+                  onclick={() => (selected = new Map())}
+                  disabled={deleting}
+                >
                   Clear
                 </Button>
               {/if}
-              <Button variant="gray" class="rounded-full" onclick={togglePage}>
+              <Button
+                variant="gray"
+                class="rounded-full"
+                onclick={togglePage}
+                disabled={deleting || (full && !pageSelected)}
+              >
                 {pageSelected ? 'Deselect page' : 'Select page'}
               </Button>
             </div>
           </div>
 
+          {#if full}
+            <p class="text-subheadline text-muted-foreground px-8 md:px-4 md:text-sm" role="status">
+              {MAX_SELECTION} files is the most one deletion takes. Delete these before you select more.
+            </p>
+          {/if}
+
           <GroupedList.Section
-            header={selected.size > 0
-              ? `${selected.size} selected · ${formatFileSize(selectedBytes)}`
-              : 'Files'}
+            header={selected.size > 0 ? `${selected.size} selected${selectedSize}` : 'Files'}
             footer="No library uses these files. Your own music folder and library folder are never listed. Deleting removes the file from this server for good."
           >
             {#each data.files as file (unusedFileKey(file))}
@@ -244,6 +267,7 @@
                 role="checkbox"
                 aria-checked={chosen}
                 busy={deleting}
+                disabled={full && !chosen}
                 class="py-2.5"
               >
                 <span class="text-body break-words md:text-sm">{unusedFileName(file)}</span>
@@ -272,7 +296,7 @@
             offset={(page - 1) * PAGE_SIZE}
             limit={PAGE_SIZE}
             total={data.total}
-            isLoading={loading}
+            isLoading={loading || deleting}
             onPageChange={(offset) => load(offset / PAGE_SIZE + 1)}
           />
         {/if}
@@ -286,7 +310,7 @@
     <AlertDialog.Header>
       <AlertDialog.Title>Delete {fileCount(selected.size)}?</AlertDialog.Title>
       <AlertDialog.Description>
-        {formatFileSize(selectedBytes)} will be deleted from this server. This can't be undone.
+        {deletionWarning(selectedBytes)}
       </AlertDialog.Description>
     </AlertDialog.Header>
     <AlertDialog.Footer>

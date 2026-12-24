@@ -1,14 +1,19 @@
 using System.IO.Abstractions;
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
+using MusicHoarder.Api.Artwork;
 using MusicHoarder.Api.Assets;
 using MusicHoarder.Api.Download;
+using MusicHoarder.Api.Library;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
+using MusicHoarder.Api.Scanner;
 using MusicHoarder.Api.Tests.Auth;
+using MusicHoarder.Api.Tests.Download;
 using MusicHoarder.Api.Tests.Persistence;
 
 namespace MusicHoarder.Api.Tests.Assets;
@@ -234,6 +239,274 @@ public sealed class UnusedFilesTests : IAsyncLifetime
         Assert.Equal((dead.Id, (DateTime?)null, MusicVideoStatus.Fetching), (picked!.Id, picked.PurgedAtUtc, picked.Status));
     }
 
+    /// <summary>A second API process does not share the claim: its song is saved right after the marks.</summary>
+    [PostgresFact]
+    public async Task A_file_another_process_starts_to_use_before_the_delete_is_kept()
+    {
+        await using var seed = _database.NewContext();
+        var asset = Asset(seed, Stored("song"));
+        var video = Video(seed, Song(seed, Elsewhere("dead"), deleted: true), "dead", length: 4);
+        await seed.SaveChangesAsync();
+        var marked = 0;
+        await using var db = _database.NewContext(null, new AfterFirstSave(async () =>
+        {
+            await using var other = _database.NewContext();
+            marked = await other.AudioAssets.CountAsync(a => a.PurgedAtUtc != null)
+                + await other.SongMusicVideos.IgnoreQueryFilters().CountAsync(v => v.PurgedAtUtc != null);
+            Song(other, asset.StoragePath);
+            (await other.Songs.IgnoreQueryFilters().SingleAsync(s => s.Id == video.SongId)).DeletedAtUtc = null;
+            await other.SaveChangesAsync();
+        }));
+
+        var result = await Unused(db).DeleteAsync([Audio(asset), new(UnusedFileKind.Video, video.Id)], default);
+
+        Assert.Equal(2, marked);
+        Assert.Equal(new UnusedFileDeletion(0, 0, 2, 0), result);
+        Assert.True(File.Exists(asset.StoragePath));
+        Assert.True(File.Exists(video.FilePath));
+        Assert.Null((await seed.AudioAssets.AsNoTracking().SingleAsync()).PurgedAtUtc);
+        var kept = await seed.SongMusicVideos.IgnoreQueryFilters().AsNoTracking().SingleAsync();
+        Assert.Equal((null, video.FilePath, MusicVideoStatus.Ready), (kept.PurgedAtUtc, kept.FilePath, kept.Status));
+    }
+
+    [PostgresTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_scan_that_read_a_file_before_its_deletion_makes_no_song_of_it(bool removedBefore)
+    {
+        await using var db = _database.NewContext();
+        var asset = Asset(db, Stored("song"));
+        var kept = Asset(db, Stored("kept"));
+        if (removedBefore)
+            Song(db, asset.StoragePath, deleted: true);
+        await db.SaveChangesAsync();
+        var scanner = new DeletesAfterReading(asset.StoragePath, async () =>
+        {
+            await using var other = _database.NewContext();
+            Assert.Equal(1, (await Unused(other).DeleteAsync([Audio(asset)], default)).Deleted);
+        });
+
+        await Index(db, scanner).IndexAsync(Guid.NewGuid(), Downloads);
+
+        Assert.True(scanner.Deleted);
+        var live = await db.Songs.IgnoreQueryFilters().AsNoTracking().Where(s => s.DeletedAtUtc == null).ToListAsync();
+        Assert.Equal(kept.StoragePath, Assert.Single(live).SourcePath);
+    }
+
+    [PostgresFact]
+    public async Task A_file_put_back_after_its_deletion_becomes_a_song_again()
+    {
+        await using var db = _database.NewContext();
+        var asset = Asset(db, Path.Combine(Downloads, "back.flac"));
+        await db.SaveChangesAsync();
+        Assert.Equal(1, (await Unused(db).DeleteAsync([Audio(asset)], default)).Deleted);
+        Write(asset.StoragePath, new byte[3]);
+
+        await Index(db, new DeletesAfterReading("", () => Task.CompletedTask)).IndexAsync(Guid.NewGuid(), Downloads);
+
+        Assert.Equal(asset.StoragePath, (await db.Songs.IgnoreQueryFilters().SingleAsync()).SourcePath);
+    }
+
+    [PostgresFact]
+    public async Task A_live_song_saved_with_the_other_kind_of_slash_keeps_its_file()
+    {
+        await using var db = _database.NewContext();
+        var asset = Asset(db, Stored("song"));
+        Song(db, asset.StoragePath.Replace('/', '\\'));
+        await db.SaveChangesAsync();
+
+        Assert.Empty((await Unused(db).ListAsync(UnusedFileSort.Size, true, 0, 10, default)).Files);
+        Assert.Equal(new UnusedFileDeletion(0, 0, 1, 0), await Unused(db).DeleteAsync([Audio(asset)], default));
+    }
+
+    [PostgresTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_removed_download_is_listed_after_its_request_lost_the_link(bool libraryOwner)
+    {
+        await using var db = _database.NewContext();
+        var owner = libraryOwner ? Owner : await MemberAsync(db);
+        var asset = Asset(db, Stored("song"));
+        var song = Song(db, asset.StoragePath, owner: owner);
+        var video = Video(db, song, "clip", length: 4);
+        Item(db, "a", WishlistItemStatus.Downloaded, asset.StoragePath, video.FilePath, song);
+        await db.SaveChangesAsync();
+        song.SoftDelete();
+        if (!libraryOwner)
+            // Another account has had the same bytes since.
+            asset.LastReferencedAtUtc = song.DeletedAtUtc!.Value.AddMinutes(1);
+        await db.SaveChangesAsync();
+
+        await Processor().LinkDownloadedItemsAsync(db, owner, default);
+
+        Assert.Null((await db.WishlistItems.IgnoreQueryFilters().AsNoTracking().SingleAsync()).DownloadedSongId);
+        Assert.Equal(2, (await Unused(db).ListAsync(UnusedFileSort.Size, true, 0, 10, default)).Total);
+        var result = await Unused(db).DeleteAsync([Audio(asset), new(UnusedFileKind.Video, video.Id)], default);
+        Assert.Equal((2, 0), (result.Deleted, result.InUse));
+    }
+
+    [PostgresFact]
+    public async Task A_removed_song_downloaded_again_keeps_its_files_until_the_scan()
+    {
+        await using var db = _database.NewContext();
+        var asset = Asset(db, Stored("song"));
+        var removed = Song(db, asset.StoragePath, deleted: true);
+        var video = Video(db, removed, "clip", length: 4);
+        Item(db, "a", WishlistItemStatus.Downloaded, asset.StoragePath, video.FilePath);
+        asset.LastReferencedAtUtc = removed.DeletedAtUtc!.Value.AddMinutes(1);
+        await db.SaveChangesAsync();
+
+        Assert.Equal(0, (await Unused(db).ListAsync(UnusedFileSort.Size, true, 0, 10, default)).Total);
+        var result = await Unused(db).DeleteAsync([Audio(asset), new(UnusedFileKind.Video, video.Id)], default);
+        Assert.Equal((0, 2), (result.Deleted, result.InUse));
+    }
+
+    [PostgresFact]
+    public async Task A_video_two_removed_songs_share_is_listed_once_and_purged_for_both()
+    {
+        await using var db = _database.NewContext();
+        var first = Video(db, Song(db, Elsewhere("one"), deleted: true), "shared", length: 4);
+        Video(db, Song(db, Elsewhere("two"), deleted: true), "shared", length: 4);
+        Video(db, Song(db, Elsewhere("gone"), deleted: true), "gone", length: 4);
+        await db.SaveChangesAsync();
+        File.Delete(Path.Combine(Downloads, "videos", "gone.mp4"));
+
+        var page = await Unused(db).ListAsync(UnusedFileSort.Size, true, 0, 10, default);
+
+        Assert.Equal((2, 2, 4L), (page.Files.Count, page.Total, page.TotalBytes));
+        Assert.Equal([4L, 0L], page.Files.Select(f => f.SizeBytes));
+        Assert.Equal(1, (await Unused(db).DeleteAsync([new(UnusedFileKind.Video, page.Files[0].Id)], default)).Deleted);
+        Assert.Equal(2, await db.SongMusicVideos.IgnoreQueryFilters().CountAsync(v => v.PurgedAtUtc != null && v.FilePath == null));
+    }
+
+    [PostgresFact]
+    public async Task A_video_being_fetched_again_is_neither_listed_nor_deleted()
+    {
+        await using var db = _database.NewContext();
+        var video = Video(db, Song(db, Elsewhere("dead"), deleted: true), "dead", length: 4);
+        video.Status = MusicVideoStatus.Fetching;
+        await db.SaveChangesAsync();
+
+        Assert.Empty((await Unused(db).ListAsync(UnusedFileSort.Size, true, 0, 10, default)).Files);
+        Assert.Equal(new UnusedFileDeletion(0, 0, 1, 0),
+            await Unused(db).DeleteAsync([new(UnusedFileKind.Video, video.Id)], default));
+        Assert.True(File.Exists(video.FilePath));
+    }
+
+    [PostgresFact]
+    public async Task A_fetch_that_finishes_after_the_purge_leaves_a_working_video()
+    {
+        await using var db = _database.NewContext();
+        var video = Video(db, Song(db, Elsewhere("live")), "live", length: 4);
+        await db.SaveChangesAsync();
+        var path = video.FilePath!;
+        // The same path as before, so nothing but the purge changed the row's file.
+        var downloader = new FakeMusicVideoDownloader
+        {
+            OnDownload = _ =>
+            {
+                using var other = _database.NewContext();
+                other.SongMusicVideos.IgnoreQueryFilters().Single().MarkPurged(Long);
+                other.SaveChanges();
+                return MusicVideoDownloadResult.Ok(path, null, 10);
+            },
+        };
+        var worker = new MusicVideoBackgroundService(
+            null!, new MusicVideoChannel(), downloader, new NoMatte(), null!, NullLogger<MusicVideoBackgroundService>.Instance);
+
+        await worker.ProcessAsync(
+            db, new MusicVideoAlignmentService(null!, Options(), NullLogger<MusicVideoAlignmentService>.Instance),
+            new MusicVideoWorkItem(video.SongId, MusicVideoWorkKind.Fetch), default);
+
+        var row = await db.SongMusicVideos.IgnoreQueryFilters().AsNoTracking().SingleAsync();
+        Assert.Equal((null, path, MusicVideoStatus.Ready), (row.PurgedAtUtc, row.FilePath, row.Status));
+    }
+
+    [PostgresFact]
+    public async Task The_library_shows_no_video_for_a_row_marked_purged()
+    {
+        await using var db = _database.NewContext();
+        Video(db, Song(db, Elsewhere("live")), "live", length: 4).PurgedAtUtc = Long;
+        await db.SaveChangesAsync();
+
+        var library = await OwnLibrary.ReadAsync(db, db.Songs.IgnoreQueryFilters().AsNoTracking(), null, default);
+
+        Assert.False(Assert.Single(library.Songs).Columns.HasMusicVideo);
+    }
+
+    private WishlistDownloadProcessor Processor() => new(
+        [], new DownloadProgressTracker(), new FakeMusicVideoDownloader(), new MusicVideoChannel(),
+        new FakeDownloadArtworkEmbedder(), Registry(), TestDownloadedSongRows.Create(), Options(),
+        NullLogger<WishlistDownloadProcessor>.Instance);
+
+    private static async Task<Guid> MemberAsync(MusicHoarderDbContext db)
+    {
+        var member = new User { Id = Guid.NewGuid(), Email = "member@example.com" };
+        db.Users.Add(member);
+        await db.SaveChangesAsync();
+        return member.Id;
+    }
+
+    private sealed class NoMatte : IMusicVideoFileAnalyzer
+    {
+        public Task<MusicVideoFileMotion?> AnalyzeAsync(string filePath, CancellationToken ct) =>
+            Task.FromResult<MusicVideoFileMotion?>(null);
+
+        public Task<MusicVideoMatte?> MeasureMatteAsync(string filePath, CancellationToken ct) =>
+            Task.FromResult<MusicVideoMatte?>(null);
+    }
+
+    private IndexService Index(MusicHoarderDbContext db, IFileScanner scanner) => new(
+        scanner, db, new ScanProgressTracker(), new TestOwnerLookupService(),
+        new CoverArtResolver(new FileSystem(), new NoPictures()), Options(), new MusicVideoChannel(),
+        NullLogger<IndexService>.Instance);
+
+    private sealed class NoPictures : IEmbeddedPictureReader
+    {
+        public EmbeddedPicture? ReadFront(string filePath) => null;
+    }
+
+    /// <summary>Reads a file as the scanner does, then has <paramref name="path"/> deleted before the scan saves.</summary>
+    private sealed class DeletesAfterReading(string path, Func<Task> delete) : IFileScanner
+    {
+        public bool Deleted { get; private set; }
+
+        public async Task<SongMetadata?> ScanFileAsync(string filePath, bool tagsOnly = false, CancellationToken ct = default)
+        {
+            var read = new SongMetadata
+            {
+                SourcePath = filePath,
+                FileName = Path.GetFileName(filePath),
+                Extension = Path.GetExtension(filePath),
+                FileSizeBytes = new FileInfo(filePath).Length,
+                LastModifiedUtc = File.GetLastWriteTimeUtc(filePath),
+                IndexedAtUtc = DateTime.UtcNow,
+            };
+            if (filePath == path)
+            {
+                await delete();
+                Deleted = true;
+            }
+            return read;
+        }
+    }
+
+    private sealed class AfterFirstSave(Func<Task> act) : SaveChangesInterceptor
+    {
+        private bool _acted;
+
+        public override async ValueTask<int> SavedChangesAsync(
+            SaveChangesCompletedEventData eventData, int result, CancellationToken cancellationToken = default)
+        {
+            if (!_acted)
+            {
+                _acted = true;
+                await act();
+            }
+            return result;
+        }
+    }
+
     private static UnusedFileRef Audio(AudioAsset asset) => new(UnusedFileKind.Audio, asset.Id);
 
     private IOptions<MusicEnricherOptions> Options() => Microsoft.Extensions.Options.Options.Create(
@@ -286,11 +559,11 @@ public sealed class UnusedFilesTests : IAsyncLifetime
         return asset;
     }
 
-    private static SongMetadata Song(MusicHoarderDbContext db, string path, bool deleted = false)
+    private static SongMetadata Song(MusicHoarderDbContext db, string path, bool deleted = false, Guid? owner = null)
     {
         var song = new SongMetadata
         {
-            OwnerUserId = Owner,
+            OwnerUserId = owner ?? Owner,
             SourcePath = path,
             FileName = Path.GetFileName(path),
             Extension = ".flac",
@@ -315,15 +588,18 @@ public sealed class UnusedFilesTests : IAsyncLifetime
         return video;
     }
 
-    private static void Item(MusicHoarderDbContext db, string key, WishlistItemStatus status, string path) =>
+    private static void Item(MusicHoarderDbContext db, string key, WishlistItemStatus status, string path, string? video = null,
+        SongMetadata? song = null) =>
         db.WishlistItems.Add(new WishlistItem
         {
-            OwnerUserId = Owner,
+            OwnerUserId = song?.OwnerUserId ?? Owner,
+            DownloadedSong = song,
             SpotifyTrackId = key,
             Title = "Title",
             Artist = "Artist",
             Status = status,
             DownloadedFilePath = path,
+            DownloadedVideoFilePath = video,
             UpdatedAtUtc = Long,
         });
 }

@@ -397,7 +397,8 @@ public static partial class MusicVideoEndpoints
         // IgnoreQueryFilters is NOT used here: the audit is an owner tool over the caller's own
         // library, so the ambient tenant filter is exactly the scope wanted.
         var videos = await db.SongMusicVideos.AsNoTracking()
-            .Where(v => v.Status == MusicVideoStatus.Ready && v.FilePath != null && v.Song.DeletedAtUtc == null)
+            .Where(v => v.Status == MusicVideoStatus.Ready && v.FilePath != null && v.PurgedAtUtc == null
+                && v.Song.DeletedAtUtc == null)
             .OrderBy(v => v.SongId)
             .Select(v => new
             {

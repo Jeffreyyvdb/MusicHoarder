@@ -107,15 +107,21 @@ public class SongMusicVideo
     /// </summary>
     public DateTime? PurgedAtUtc { get; set; }
 
+    /// <summary>
+    /// Forgets the deleted file and all that described it, so that a later fetch searches afresh instead of
+    /// taking the old video.
+    /// </summary>
     public void MarkPurged(DateTime nowUtc)
     {
+        Replace(new SongMusicVideo
+        {
+            Status = MusicVideoStatus.Failed,
+            FetchedAtUtc = DateTime.SpecifyKind(default, DateTimeKind.Utc),
+        });
         PurgedAtUtc = nowUtc;
-        FilePath = null;
-        FileSizeBytes = null;
-        Status = MusicVideoStatus.Failed;
     }
 
-    /// <summary>Makes a purged row describe <paramref name="fresh"/>, as a song has only one row.</summary>
+    /// <summary>Makes the row describe <paramref name="fresh"/>, as a song has only one row.</summary>
     public void Replace(SongMusicVideo fresh)
     {
         FilePath = fresh.FilePath;

@@ -1,6 +1,7 @@
 using System.IO.Abstractions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using MusicHoarder.Api.Auth;
 using MusicHoarder.Api.Logging;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
@@ -50,7 +51,8 @@ public sealed record UnusedFileDeletion(int Deleted, long DeletedBytes, int InUs
 /// <para>
 /// A file is used while a live song plays it in any of the ways
 /// <see cref="AudioAssetRegistry.PurgeForSongsAsync"/> knows, or while a download or upgrade that fetched
-/// it has not become a song yet.
+/// it has not become a song yet. A video is also used while its row is being fetched. The listing and the
+/// checks around a deletion ask the same SQL.
 /// </para>
 /// </summary>
 public sealed class UnusedFiles(
@@ -71,24 +73,43 @@ public sealed class UnusedFiles(
         UpgradeRequestStatus.Downloading, UpgradeRequestStatus.AwaitingIngest,
     ];
 
-    // used_paths is the listing's form of PurgeForSongsAsync and of ClaimedPathsAsync: change them together.
+    // used_paths has to know every way of playing a file that PurgeForSongsAsync knows. Assets and videos are
+    // stored with forward slashes and songs with the system's own, so its paths are compared with forward ones.
     // "copy" is the content-store file of an asset registered somewhere else (StoredTrackReuse makes one).
+    // waiting: a finished download with no song row at its path. A removed song's row counts as one, unless
+    // the library owner downloaded the same bytes again after the removal: the scan is about to revive that
+    // row. A member's download never waits for a scan.
+    // @checking: assets a deletion has already marked and checks again. A video needs no such exception, as it
+    // keeps its path until its file is gone.
     private const string UnusedSql = """
         WITH live AS (
             SELECT "Id", "SourcePath", "DestinationPath", "PreviousDestinationPath", "AudioAssetId", "SourceReleasedAtUtc"
             FROM "Songs" WHERE "DeletedAtUtc" IS NULL
         ),
-        used_paths AS (
+        waiting AS (
+            SELECT w."DownloadedFilePath" AS path, w."DownloadedVideoFilePath" AS video
+            FROM "WishlistItems" w
+            LEFT JOIN "AudioAssets" a ON a."StoragePath" = w."DownloadedFilePath"
+            WHERE w."Status" = @downloading
+               OR (w."Status" = @downloaded AND w."DownloadedFilePath" IS NOT NULL AND NOT EXISTS (
+                   SELECT 1 FROM "Songs" s
+                   WHERE s."OwnerUserId" = w."OwnerUserId"
+                     AND replace(s."SourcePath", '\', '/') = w."DownloadedFilePath"
+                     AND (s."DeletedAtUtc" IS NULL OR w."OwnerUserId" <> @libraryOwner OR a."Id" IS NULL
+                          OR s."DeletedAtUtc" >= a."LastReferencedAtUtc")))
+        ),
+        used AS (
             SELECT "SourcePath" AS path FROM live
             UNION ALL SELECT "DestinationPath" FROM live WHERE "DestinationPath" IS NOT NULL
             UNION ALL SELECT "PreviousDestinationPath" FROM live
                 WHERE "SourceReleasedAtUtc" IS NOT NULL AND "PreviousDestinationPath" IS NOT NULL
             UNION ALL SELECT a."StoragePath" FROM "AudioAssets" a JOIN live s ON s."AudioAssetId" = a."Id"
-            UNION ALL SELECT "DownloadedFilePath" FROM "WishlistItems"
-                WHERE "DownloadedFilePath" IS NOT NULL
-                  AND ("Status" = @downloading OR ("Status" = @downloaded AND "DownloadedSongId" IS NULL))
+            UNION ALL SELECT path FROM waiting WHERE path IS NOT NULL
             UNION ALL SELECT "DownloadedFilePath" FROM "UpgradeRequests"
                 WHERE "DownloadedFilePath" IS NOT NULL AND "Status" = ANY(@upgrading)
+        ),
+        used_paths AS (
+            SELECT replace(path, '\', '/') AS path FROM used
         ),
         assets AS (
             SELECT "Id" AS id, "StoragePath" AS path, "SizeBytes" AS size, "LastReferencedAtUtc" AS used_at,
@@ -96,7 +117,7 @@ public sealed class UnusedFiles(
                     @store || substr("Sha256", 1, 2) || '/' || substr("Sha256", 3, 2) || '/' || "Sha256"
                     || CASE WHEN "Container" = '' THEN '' ELSE '.' || "Container" END
                 END AS copy
-            FROM "AudioAssets" WHERE "PurgedAtUtc" IS NULL
+            FROM "AudioAssets" WHERE "PurgedAtUtc" IS NULL OR "Id" = ANY(@checking)
         ),
         unused_audio AS (
             SELECT * FROM assets f
@@ -109,15 +130,20 @@ public sealed class UnusedFiles(
             SELECT v."Id" AS id, v."FilePath" AS path, COALESCE(v."FileSizeBytes", 0) AS size,
                 v."FetchedAtUtc" AS used_at, v."SongId" AS song_id
             FROM "SongMusicVideos" v
-            WHERE v."PurgedAtUtc" IS NULL AND v."FilePath" IS NOT NULL
+            WHERE v."FilePath" IS NOT NULL
               AND EXISTS (SELECT 1 FROM unnest(@roots) r WHERE starts_with(v."FilePath", r))
               AND NOT EXISTS (SELECT 1 FROM unnest(@protected) p WHERE starts_with(v."FilePath", p))
               AND NOT EXISTS (
-                  SELECT 1 FROM "SongMusicVideos" o JOIN live s ON s."Id" = o."SongId" WHERE o."FilePath" = v."FilePath")
+                  SELECT 1 FROM "SongMusicVideos" o LEFT JOIN live s ON s."Id" = o."SongId"
+                  WHERE o."FilePath" = v."FilePath" AND (s."Id" IS NOT NULL OR o."Status" = @fetching))
+              AND NOT EXISTS (SELECT 1 FROM waiting w WHERE w.video = v."FilePath")
               AND NOT EXISTS (
-                  SELECT 1 FROM "WishlistItems" w
-                  WHERE w."DownloadedVideoFilePath" = v."FilePath" AND w."Status" IN (@downloading, @downloaded)
-                    AND (w."DownloadedSongId" IS NULL OR w."DownloadedSongId" IN (SELECT "Id" FROM live)))
+                  SELECT 1 FROM "WishlistItems" w JOIN live s ON s."Id" = w."DownloadedSongId"
+                  WHERE w."DownloadedVideoFilePath" = v."FilePath" AND w."Status" = @downloaded)
+        ),
+        -- Removed songs can share one video file: one row for it.
+        listed_video AS (
+            SELECT DISTINCT ON (path) id, path, size FROM unused_video ORDER BY path, id
         )
         """;
 
@@ -139,12 +165,13 @@ public sealed class UnusedFiles(
             LEFT JOIN "UserSongStates" p ON p."SongId" = h.song_id
             GROUP BY f.id, f.path, f.size, f.used_at
             UNION ALL
-            SELECT 1, v.id, v.path, v.size,
-                GREATEST(v.used_at, MAX(s."LastPlayedAtUtc"), MAX(p."LastPlayedAtUtc"))
-            FROM unused_video v
+            SELECT 1, l.id, l.path, l.size,
+                GREATEST(MAX(v.used_at), MAX(s."LastPlayedAtUtc"), MAX(p."LastPlayedAtUtc"))
+            FROM listed_video l
+            JOIN unused_video v ON v.path = l.path
             JOIN "Songs" s ON s."Id" = v.song_id
             LEFT JOIN "UserSongStates" p ON p."SongId" = v.song_id
-            GROUP BY v.id, v.path, v.size, v.used_at
+            GROUP BY l.id, l.path, l.size
         ),
         page AS (
             SELECT * FROM files ORDER BY {order} LIMIT @take OFFSET @skip
@@ -156,7 +183,7 @@ public sealed class UnusedFiles(
             SELECT s."Title", s."Artist", COALESCE(u."DisplayName", u."Email") AS "Owner"
             FROM (
                 SELECT h.song_id FROM had h WHERE page.kind = 0 AND h.id = page.id
-                UNION ALL SELECT v.song_id FROM unused_video v WHERE page.kind = 1 AND v.id = page.id
+                UNION ALL SELECT v.song_id FROM unused_video v WHERE page.kind = 1 AND v.path = page.path
             ) ids
             JOIN "Songs" s ON s."Id" = ids.song_id
             LEFT JOIN "Users" u ON u."Id" = s."OwnerUserId"
@@ -169,8 +196,20 @@ public sealed class UnusedFiles(
     private const string TotalsSql = UnusedSql + """
 
         SELECT COUNT(*)::int AS "Count", COALESCE(SUM(size), 0)::bigint AS "Bytes"
-        FROM (SELECT size FROM unused_audio UNION ALL SELECT size FROM unused_video) sizes
+        FROM (SELECT size FROM unused_audio UNION ALL SELECT size FROM listed_video) sizes
         """;
+
+    private const string StillUnusedSql = UnusedSql + """
+
+        SELECT 0 AS "Kind", id AS "Id" FROM unused_audio WHERE id = ANY(@checking)
+        UNION ALL SELECT 1, id FROM unused_video WHERE id = ANY(@videos)
+        """;
+
+    private sealed class RefRow
+    {
+        public int Kind { get; set; }
+        public int Id { get; set; }
+    }
 
     private sealed class PageRow
     {
@@ -211,7 +250,7 @@ public sealed class UnusedFiles(
             totals.Bytes);
     }
 
-    private object[] Parameters()
+    private object[] Parameters(params int[] checking)
     {
         var roots = DeletableRoots.From(options.Value, syncOptions.CurrentValue);
         var store = options.Value.ResolvedContentStoreDirectory;
@@ -222,6 +261,9 @@ public sealed class UnusedFiles(
             new NpgsqlParameter("store", string.IsNullOrWhiteSpace(store) ? "" : IndexService.NormalizeRootPrefix(store)),
             new NpgsqlParameter("downloading", (int)WishlistItemStatus.Downloading),
             new NpgsqlParameter("downloaded", (int)WishlistItemStatus.Downloaded),
+            new NpgsqlParameter<int>("fetching", (int)MusicVideoStatus.Fetching),
+            new NpgsqlParameter("libraryOwner", WellKnownUsers.OwnerId),
+            new NpgsqlParameter("checking", checking),
             new NpgsqlParameter("upgrading", ActiveUpgrades.Select(s => (int)s).ToArray()),
         ];
     }
@@ -234,13 +276,19 @@ public sealed class UnusedFiles(
     {
         var unmeasured = await db.SongMusicVideos
             .IgnoreQueryFilters()
-            .Where(v => v.PurgedAtUtc == null && v.FilePath != null && v.FileSizeBytes == null
+            .Where(v => v.FilePath != null && v.FileSizeBytes == null && v.Status != MusicVideoStatus.Fetching
                 && v.Song.DeletedAtUtc != null)
             .ToListAsync(ct);
         foreach (var video in unmeasured)
         {
-            var file = fileSystem.FileInfo.New(video.FilePath!);
-            video.FileSizeBytes = file.Exists ? file.Length : 0;
+            try
+            {
+                video.FileSizeBytes = fileSystem.FileInfo.New(video.FilePath!).Length;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                video.FileSizeBytes = 0;
+            }
         }
         if (unmeasured.Count > 0)
             await db.SaveChangesAsync(ct);
@@ -254,12 +302,29 @@ public sealed class UnusedFiles(
         public int Failed;
     }
 
+    /// <summary>A file to delete, with every row that names it and all it has on disk.</summary>
+    private sealed record Candidate(UnusedFileRef File, string[] Paths, AudioAsset[] Assets, SongMusicVideo[] Videos)
+    {
+        public void Mark(DateTime? purgedAtUtc)
+        {
+            foreach (var asset in Assets)
+                asset.PurgedAtUtc = purgedAtUtc;
+            foreach (var video in Videos)
+                video.PurgedAtUtc = purgedAtUtc;
+        }
+    }
+
     /// <summary>
-    /// Deletes the files that are still unused. Each batch is checked and deleted under
-    /// <see cref="AudioAssetRegistry.ClaimAsync"/>, held until the purge marks are saved, so nothing can
-    /// start using a file in between. The file goes first and its row is marked after: a delete that fails,
-    /// or a run that stops midway, leaves an unmarked row (with or without its file) that is listed again,
-    /// and never a file no row accounts for, which a scan would make a song of.
+    /// Deletes the files that are still unused. Each batch runs under <see cref="AudioAssetRegistry.ClaimAsync"/>,
+    /// so nothing in this process can start using a file in between. A rolling deploy runs a second process for
+    /// a while, which does not share that claim, so the order is: check, save the purge marks, check again, and
+    /// only then delete. A file the second check finds in use loses its mark and stays.
+    /// <para>
+    /// What remains: another process that starts to use a file after the second check, while this batch is
+    /// being deleted, and that looked at the file or its mark before then, ends up with a row without a file.
+    /// A run that dies between the marks and the deletes leaves files on disk: a video is listed again, a marked
+    /// audio file is not, until a download of the same bytes takes it over.
+    /// </para>
     /// </summary>
     public async Task<UnusedFileDeletion> DeleteAsync(IReadOnlyCollection<UnusedFileRef> files, CancellationToken ct)
     {
@@ -269,9 +334,40 @@ public sealed class UnusedFiles(
         {
             using var claim = await AudioAssetRegistry.ClaimAsync(ct);
             db.ChangeTracker.Clear();
-            await DeleteAudioAsync(Ids(batch, UnusedFileKind.Audio), roots, tally, ct);
-            await DeleteVideosAsync(Ids(batch, UnusedFileKind.Video), roots, tally, ct);
-            // Not the request's token: the files are gone, so the marks are saved even if the caller left.
+            var candidates = await CandidatesAsync(batch, ct);
+            tally.Failed += candidates.RemoveAll(c => !c.Paths.All(roots.Allows));
+            var unused = await StillUnusedAsync(candidates, ct);
+            tally.InUse += candidates.RemoveAll(c => !unused.Contains(c.File));
+
+            var now = time.GetUtcNow().UtcDateTime;
+            foreach (var candidate in candidates)
+                candidate.Mark(now);
+            await db.SaveChangesAsync(ct);
+
+            // Not the request's token from here: the marks have to end as true or be taken back.
+            unused = await StillUnusedAsync(candidates, CancellationToken.None);
+            foreach (var candidate in candidates)
+            {
+                if (!unused.Contains(candidate.File))
+                {
+                    candidate.Mark(null);
+                    tally.InUse++;
+                }
+                else if (!TryDelete(candidate.Paths, out var bytes))
+                {
+                    candidate.Mark(null);
+                    tally.Failed++;
+                }
+                else
+                {
+                    foreach (var asset in candidate.Assets)
+                        AudioAssetRegistry.UnmarkLeft(asset, asset.StoragePath);
+                    foreach (var video in candidate.Videos)
+                        video.MarkPurged(now);
+                    tally.Deleted++;
+                    tally.Bytes += bytes;
+                }
+            }
             await db.SaveChangesAsync(CancellationToken.None);
         }
         db.ChangeTracker.Clear();
@@ -279,57 +375,44 @@ public sealed class UnusedFiles(
             "Deleted {Deleted} unused files ({Bytes} bytes); {InUse} in use again, {Failed} failed",
             tally.Deleted, tally.Bytes, tally.InUse, tally.Failed);
         return new UnusedFileDeletion(tally.Deleted, tally.Bytes, tally.InUse, tally.Failed);
-
-        static List<int> Ids(IEnumerable<UnusedFileRef> batch, UnusedFileKind kind) =>
-            [.. batch.Where(f => f.Kind == kind).Select(f => f.Id)];
     }
 
-    private async Task DeleteAudioAsync(List<int> ids, DeletableRoots roots, Tally tally, CancellationToken ct)
+    private async Task<List<Candidate>> CandidatesAsync(UnusedFileRef[] batch, CancellationToken ct)
     {
-        if (ids.Count == 0)
-            return;
+        var audioIds = batch.Where(f => f.Kind == UnusedFileKind.Audio).Select(f => f.Id).ToList();
+        var videoIds = batch.Where(f => f.Kind == UnusedFileKind.Video).Select(f => f.Id).ToList();
+        // With every other row at the same path: the file goes for all of them.
+        var assets = await db.AudioAssets
+            .Where(a => a.PurgedAtUtc == null
+                && db.AudioAssets.Any(o => audioIds.Contains(o.Id) && o.PurgedAtUtc == null && o.StoragePath == a.StoragePath))
+            .ToListAsync(ct);
+        var videos = await db.SongMusicVideos
+            .IgnoreQueryFilters()
+            .Where(v => v.FilePath != null
+                && db.SongMusicVideos.IgnoreQueryFilters().Any(o => videoIds.Contains(o.Id) && o.FilePath == v.FilePath))
+            .ToListAsync(ct);
 
-        var assets = await db.AudioAssets.Where(a => a.PurgedAtUtc == null && ids.Contains(a.Id)).ToListAsync(ct);
-        var candidates = new List<(AudioAsset Asset, string[] Paths)>();
-        foreach (var asset in assets)
-        {
-            var paths = PathsOf(asset);
-            if (paths.All(roots.Allows))
-                candidates.Add((asset, paths));
-            else
-                tally.Failed++;
-        }
+        return
+        [
+            .. assets.Where(a => audioIds.Contains(a.Id)).Select(a => new Candidate(
+                new(UnusedFileKind.Audio, a.Id), PathsOf(a), [.. assets.Where(o => o.StoragePath == a.StoragePath)], [])),
+            .. videos.Where(v => videoIds.Contains(v.Id)).DistinctBy(v => v.FilePath).Select(v => new Candidate(
+                new(UnusedFileKind.Video, v.Id), [v.FilePath!, Path.ChangeExtension(v.FilePath!, ".jpg")],
+                [], [.. videos.Where(o => o.FilePath == v.FilePath)])),
+        ];
+    }
 
-        var claimed = await ClaimedPathsAsync(candidates.SelectMany(c => c.Paths).ToList(), ct);
-        tally.InUse += candidates.RemoveAll(c => c.Paths.Any(claimed.Contains));
-        var played = await registry.PurgeForSongsAsync(
-            db, candidates.SelectMany(c => c.Paths).ToList(), new HashSet<int>(), ct);
+    private async Task<HashSet<UnusedFileRef>> StillUnusedAsync(List<Candidate> candidates, CancellationToken ct)
+    {
+        if (candidates.Count == 0)
+            return [];
+        var rows = await db.Database
+            .SqlQueryRaw<RefRow>(StillUnusedSql,
+                [.. Parameters(Ids(UnusedFileKind.Audio)), new NpgsqlParameter("videos", Ids(UnusedFileKind.Video))])
+            .ToListAsync(ct);
+        return [.. rows.Select(r => new UnusedFileRef((UnusedFileKind)r.Kind, r.Id))];
 
-        foreach (var (asset, paths) in candidates)
-        {
-            if (paths.Any(played.Contains))
-            {
-                Keep(asset.StoragePath);
-                tally.InUse++;
-            }
-            else if (TryDelete(paths, out var bytes))
-            {
-                tally.Deleted++;
-                tally.Bytes += bytes;
-            }
-            else
-            {
-                Keep(asset.StoragePath);
-                tally.Failed++;
-            }
-        }
-
-        // Drops the purge marks PurgeForSongsAsync put on the assets at a path that stays.
-        void Keep(string storagePath)
-        {
-            foreach (var entry in db.ChangeTracker.Entries<AudioAsset>().Where(e => e.Entity.StoragePath == storagePath))
-                entry.State = EntityState.Unchanged;
-        }
+        int[] Ids(UnusedFileKind kind) => [.. candidates.Where(c => c.File.Kind == kind).Select(c => c.File.Id)];
     }
 
     /// <summary>The content-store copy first, when the asset is registered elsewhere, then the asset's own file.</summary>
@@ -339,72 +422,6 @@ public sealed class UnusedFiles(
             return [asset.StoragePath];
         var copy = registry.ContentPath(asset.Sha256, asset.Container);
         return copy == asset.StoragePath ? [asset.StoragePath] : [copy, asset.StoragePath];
-    }
-
-    private async Task<HashSet<string>> ClaimedPathsAsync(List<string> paths, CancellationToken ct)
-    {
-        var downloads = await db.WishlistItems
-            .IgnoreQueryFilters()
-            .Where(w => w.DownloadedFilePath != null && paths.Contains(w.DownloadedFilePath)
-                && (w.Status == WishlistItemStatus.Downloading
-                    || (w.Status == WishlistItemStatus.Downloaded && w.DownloadedSongId == null)))
-            .Select(w => w.DownloadedFilePath!)
-            .ToListAsync(ct);
-        var upgrades = await db.UpgradeRequests
-            .IgnoreQueryFilters()
-            .Where(u => u.DownloadedFilePath != null && paths.Contains(u.DownloadedFilePath)
-                && ActiveUpgrades.Contains(u.Status))
-            .Select(u => u.DownloadedFilePath!)
-            .ToListAsync(ct);
-        return downloads.Concat(upgrades).ToHashSet(StringComparer.Ordinal);
-    }
-
-    private async Task DeleteVideosAsync(List<int> ids, DeletableRoots roots, Tally tally, CancellationToken ct)
-    {
-        if (ids.Count == 0)
-            return;
-
-        var selected = await db.SongMusicVideos
-            .IgnoreQueryFilters()
-            .Where(v => ids.Contains(v.Id) && v.PurgedAtUtc == null && v.FilePath != null)
-            .Select(v => v.FilePath!)
-            .ToListAsync(ct);
-        var paths = selected.Distinct().ToList();
-        var rows = await db.SongMusicVideos
-            .IgnoreQueryFilters()
-            .Include(v => v.Song)
-            .Where(v => v.FilePath != null && paths.Contains(v.FilePath))
-            .ToListAsync(ct);
-        var wanted = await db.WishlistItems
-            .IgnoreQueryFilters()
-            .Where(w => w.DownloadedVideoFilePath != null && paths.Contains(w.DownloadedVideoFilePath)
-                && (w.Status == WishlistItemStatus.Downloading || w.Status == WishlistItemStatus.Downloaded)
-                && (w.DownloadedSongId == null
-                    || db.Songs.IgnoreQueryFilters().Any(s => s.Id == w.DownloadedSongId && s.DeletedAtUtc == null)))
-            .Select(w => w.DownloadedVideoFilePath!)
-            .ToListAsync(ct);
-
-        var now = time.GetUtcNow().UtcDateTime;
-        foreach (var path in paths)
-        {
-            var sharing = rows.Where(v => v.FilePath == path).ToList();
-            if (wanted.Contains(path) || sharing.Any(v => v.Song.DeletedAtUtc == null))
-            {
-                tally.InUse++;
-            }
-            else if (!roots.Allows(path) || !TryDelete([path], out var bytes))
-            {
-                tally.Failed++;
-            }
-            else
-            {
-                TryDelete([Path.ChangeExtension(path, ".jpg")], out var thumbnail);
-                tally.Deleted++;
-                tally.Bytes += bytes + thumbnail;
-                foreach (var video in sharing)
-                    video.MarkPurged(now);
-            }
-        }
     }
 
     /// <summary>Deletes in order and stops at the first failure. A file already gone is not one.</summary>

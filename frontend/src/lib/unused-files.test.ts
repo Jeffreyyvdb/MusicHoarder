@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { UnusedFile } from '#lib/api-client.ts';
-import { deletionSummary, unusedFileKey, unusedFileName } from './unused-files.ts';
+import { deletionSummary, deletionWarning, unusedFileKey, unusedFileName } from './unused-files.ts';
 
 const file: UnusedFile = {
   kind: 'audio',
@@ -22,6 +22,11 @@ describe('unused files', () => {
 
   it('keeps an audio file and a video with the same id apart', () => {
     expect(unusedFileKey(file)).not.toBe(unusedFileKey({ ...file, kind: 'video' }));
+  });
+
+  it('warns without a size when none is known', () => {
+    expect(deletionWarning(3 * 1024 ** 2)).toMatch(/^3\.0 MB will be deleted/);
+    expect(deletionWarning(0)).toMatch(/^The selection will be deleted/);
   });
 
   it('says what was deleted and what stayed', () => {

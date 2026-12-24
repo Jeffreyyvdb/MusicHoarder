@@ -22,6 +22,16 @@ public sealed class PostgresFactAttribute : FactAttribute
     }
 }
 
+/// <summary><see cref="PostgresFactAttribute"/> for a theory.</summary>
+public sealed class PostgresTheoryAttribute : TheoryAttribute
+{
+    public PostgresTheoryAttribute()
+    {
+        if (string.IsNullOrWhiteSpace(PostgresTestDatabase.ServerConnectionString))
+            Skip = $"{PostgresTestDatabase.EnvironmentVariable} is not set";
+    }
+}
+
 /// <summary>A throwaway database migrated to the current schema, dropped on dispose.</summary>
 public sealed class PostgresTestDatabase : IAsyncDisposable
 {
