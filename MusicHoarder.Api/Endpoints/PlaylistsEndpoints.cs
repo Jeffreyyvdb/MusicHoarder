@@ -551,6 +551,8 @@ public static class PlaylistsEndpoints
         LibraryPlaylistExportQueue exportQueue,
         CancellationToken ct)
     {
+        // An import rewrites the same rows by position, so one read here could be another song's by now.
+        using var turn = await ListImporter.LockAsync(currentUser.UserId, ct);
         var playlist = await db.Playlists.Include(p => p.Entries).FirstOrDefaultAsync(p => p.Id == id, ct);
         if (playlist is null)
             return NotFound(id);

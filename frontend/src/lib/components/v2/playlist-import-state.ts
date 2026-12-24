@@ -122,7 +122,8 @@ export function importPlan(
 function nothingToRequest(preview: PlaylistImportPreview, excludedCount: number): string {
   if (preview.unmatchedCount > 0)
     return 'The missing songs have no artist and title in this file, so they cannot be requested.';
-  if (excludedCount > 0) return 'Select at least one song.';
+  if (preview.matchedCount > 0 && excludedCount === preview.matchedCount)
+    return 'Select at least one song.';
   return 'Every song in this file is already in your library or requested.';
 }
 

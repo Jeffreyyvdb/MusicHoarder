@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Text;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -412,6 +413,76 @@ public sealed class ListImportTests
         Assert.Equal(2, await db.WishlistSources.CountAsync());
         Assert.Equal(2, await db.Playlists.CountAsync());
         Assert.Equal(5, await db.WishlistSourceTracks.CountAsync());
+    }
+
+    [PostgresFact]
+    public async Task A_connection_lost_right_after_the_commit_imports_nothing_twice()
+    {
+        await using var database = await UsePostgresAsync();
+        await SeedSong(MemberId, 1, "Band", "Owned");
+
+        var asked = Value<PlaylistImportResponse>(await Import(
+            Member, "list.csv", TwoPlaylists, request: true, limit: 2, interceptors: new LosesTheFirstCommitReply()));
+        await Import(Member, "list.csv", TwoPlaylists, request: false, interceptors: new LosesTheFirstCommitReply());
+
+        Assert.Equal((2, 1), (asked.Requested, asked.LeftOut));
+        await using var db = new MusicHoarderDbContext(_options);
+        Assert.Equal(2, await db.WishlistItems.CountAsync(w => w.Status == WishlistItemStatus.Pending));
+        Assert.Equal(2, await db.Playlists.CountAsync(p => p.WishlistSourceId == null));
+    }
+
+    [Fact]
+    public async Task A_request_keeps_the_identifier_a_repeat_in_the_file_gave_it()
+    {
+        const string header = "Track name,Artist name,Spotify - id\n";
+        await Imported(Member, header + $"Song,Band,\nSong,Band,{new string('A', 22)}\n");
+
+        var other = await Imported(Member, header + $"Song,Band,{new string('B', 22)}\n");
+
+        Assert.Equal((1, 0), (other.Requested, other.AlreadyRequested));
+    }
+
+    [Fact]
+    public async Task An_import_that_only_settles_an_old_request_names_the_playlist_it_filled()
+    {
+        const string csv = "Artist,Title\nBand,Later\n";
+        var first = await Imported(Member, csv);
+        await SeedSong(MemberId, 1, "Band", "Later");
+
+        var second = await Imported(Member, csv);
+
+        Assert.Equal(first.PlaylistIds, second.PlaylistIds);
+        Assert.Equal([1], (await Playlist(Member, first.PlaylistIds[0])).SongIds);
+    }
+
+    [Fact]
+    public async Task Taking_a_song_off_waits_for_an_import_of_the_same_account()
+    {
+        await SeedSong(MemberId, 1, "Band", "Owned");
+        var playlist = (await Imported(Member, TwoPlaylists)).PlaylistIds[0];
+
+        Task<IResult> removal;
+        using (await ListImporter.LockAsync(MemberId, default))
+        {
+            removal = RemoveSong(Member, playlist, 1);
+            await Task.Delay(100);
+            Assert.False(removal.IsCompleted);
+        }
+
+        Assert.Empty(Value<PlaylistDto>(await removal).SongIds);
+    }
+
+    private sealed class LosesTheFirstCommitReply : DbTransactionInterceptor
+    {
+        private bool _lost;
+
+        public override Task TransactionCommittedAsync(
+            DbTransaction transaction, TransactionEndEventData eventData, CancellationToken cancellationToken = default)
+        {
+            if (_lost) return Task.CompletedTask;
+            _lost = true;
+            throw new TimeoutException("The reply to the commit was lost.");
+        }
     }
 
     private sealed class FailsOnSourceTracks : SaveChangesInterceptor

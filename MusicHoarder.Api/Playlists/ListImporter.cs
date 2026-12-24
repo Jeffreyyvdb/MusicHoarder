@@ -41,7 +41,7 @@ public sealed record ImportRequested(int Id, int? DownloadedSongId, RecordingIds
 /// <summary>One distinct track of an upload, checked against the caller's library and wishlist.</summary>
 public sealed class ImportTrack(ImportRow row)
 {
-    public ImportRow Row { get; } = row;
+    public ImportRow Row { get; private set; } = row;
     public ImportSong? Song { get; set; }
     public ImportRequested? Requested { get; set; }
 
@@ -53,6 +53,13 @@ public sealed class ImportTrack(ImportRow row)
     public bool IsNew => Song is null && Requested is null && CanBeRequested;
 
     public bool IsUnmatched => Song is null && Requested is null;
+
+    /// <summary>
+    /// Takes on the identifiers a repeat of this track names, so its request tells it apart from another
+    /// recording of the name later on.
+    /// </summary>
+    public void Learn(RecordingIds ids) =>
+        Row = Row with { SpotifyTrackId = Row.SpotifyTrackId ?? ids.SpotifyTrackId, Isrc = Row.Isrc ?? ids.Isrc };
 }
 
 /// <summary>A named playlist of an upload, its tracks in the file's order.</summary>
@@ -84,13 +91,20 @@ public sealed class ListImporter(
 {
     private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> Imports = new();
 
+    // One row the running import made, if any.
+    private WishlistItem? _madeItem;
+    private Playlist? _madePlaylist;
+
     /// <summary>
     /// Held from reading a file to answering for it, so one account has one file in memory at a time and
     /// a double submit adds nothing twice.
     /// </summary>
-    public async Task<IDisposable> LockAsync(CancellationToken ct)
+    public Task<IDisposable> LockAsync(CancellationToken ct) => LockAsync(currentUser.UserId, ct);
+
+    /// <summary>For anything else that changes the tracks of an account's imported lists.</summary>
+    public static async Task<IDisposable> LockAsync(Guid accountId, CancellationToken ct)
     {
-        var gate = Imports.GetOrAdd(currentUser.UserId, _ => new SemaphoreSlim(1, 1));
+        var gate = Imports.GetOrAdd(accountId, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(ct);
         return new Releaser(gate);
     }
@@ -184,6 +198,9 @@ public sealed class ListImporter(
             else
             {
                 duplicates++;
+                // Unless another request has that Spotify id already: an account asks for one only once.
+                if (row.SpotifyTrackId is null || !requests.HasSpotifyId(row.SpotifyTrackId))
+                    track.Learn(ids);
             }
 
             if (row.SpotifyTrackId is { } id)
@@ -234,19 +251,21 @@ public sealed class ListImporter(
         if (!db.Database.IsRelational())
             return await PlanAndWriteAsync();
 
-        // Run again when the connection drops, also at the commit, so the plan is made inside: a second
-        // run finds what the first one saved.
-        return await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        // Run again when the connection drops, so the plan is made inside. When it drops at the commit, a
+        // first row it made tells whether that went through: a second run would ask for the quota's worth again.
+        return await db.Database.CreateExecutionStrategy().ExecuteInTransactionAsync(
+            _ => PlanAndWriteAsync(), _ => WasSavedAsync(), ct);
+
+        async Task<bool> WasSavedAsync()
         {
-            await using var tx = await db.Database.BeginTransactionAsync(ct);
-            var result = await PlanAndWriteAsync();
-            await tx.CommitAsync(ct);
-            return result;
-        });
+            return (_madeItem is { } item && await db.WishlistItems.AsNoTracking().AnyAsync(w => w.Id == item.Id, ct))
+                || (_madePlaylist is { } playlist && await db.Playlists.AsNoTracking().AnyAsync(p => p.Id == playlist.Id, ct));
+        }
 
         async Task<ImportResult?> PlanAndWriteAsync()
         {
             db.ChangeTracker.Clear();
+            (_madeItem, _madePlaylist) = (null, null);
             var plan = await PlanAsync(list, excluded, ct);
             var lists = list.IsOnePlaylist
                 ? [new ImportPlaylistPlan(
@@ -274,7 +293,7 @@ public sealed class ListImporter(
         var missing = plan.Tracks.Where(t => t.IsNew).ToList();
         var items = missing.Take(room.Remaining).ToDictionary(t => t, t => NewItem(ownerId, t.Row, now));
         var requested = items.Count;
-        await LinkOwnedAsync(plan, now, ct);
+        var linked = await LinkOwnedAsync(plan, now, ct);
 
         var targets = new List<(ImportPlaylistPlan List, WishlistSource Source, Playlist Playlist, bool Changed)>();
         foreach (var list in lists)
@@ -293,9 +312,11 @@ public sealed class ListImporter(
                     item.WishlistSource ??= source;
             }
             var appended = Append(playlist, list.Tracks.Where(PlaysSharedSong).Select(t => t.Song!.Id), now);
-            targets.Add((list, source, playlist, appended || db.Entry(playlist).State == EntityState.Added));
+            var filledIn = list.Tracks.Any(t => t.Requested is { } r && linked.Contains(r.Id));
+            targets.Add((list, source, playlist, appended || filledIn || db.Entry(playlist).State == EntityState.Added));
         }
         db.WishlistItems.AddRange(items.Values);
+        _madeItem = items.Values.FirstOrDefault();
         await db.SaveChangesAsync(ct);
 
         var changed = new List<int>();
@@ -333,13 +354,14 @@ public sealed class ListImporter(
     /// Settles the caller's requests for songs that are in their library by now, which would otherwise
     /// count as missing from the playlist. A download that is running links its own song.
     /// </summary>
-    private async Task LinkOwnedAsync(ImportPlan plan, DateTime now, CancellationToken ct)
+    /// <returns>The requests it settled.</returns>
+    private async Task<HashSet<int>> LinkOwnedAsync(ImportPlan plan, DateTime now, CancellationToken ct)
     {
         var songs = plan.Tracks
             .Where(t => t.Song is { IsOwn: true } && t.Requested is { DownloadedSongId: null })
             .ToDictionary(t => t.Requested!.Id, t => t.Song!.Id);
         if (songs.Count == 0)
-            return;
+            return [];
 
         var ids = songs.Keys.ToList();
         var items = await db.WishlistItems
@@ -351,6 +373,7 @@ public sealed class ListImporter(
             item.DownloadedSongId = songs[item.Id];
             item.UpdatedAtUtc = now;
         }
+        return [.. items.Select(i => i.Id)];
     }
 
     private async Task<List<int>> AddNativePlaylistsAsync(IReadOnlyList<ImportPlaylistPlan> lists, CancellationToken ct)
@@ -364,6 +387,7 @@ public sealed class ListImporter(
                 made.Add(playlist);
         }
         db.Playlists.AddRange(made);
+        _madePlaylist = made.FirstOrDefault();
         await db.SaveChangesAsync(ct);
         return [.. made.Select(p => p.Id)];
     }
@@ -582,6 +606,8 @@ public sealed class ListImporter(
             }
             return index;
         }
+
+        public bool HasSpotifyId(string id) => _bySpotifyId.ContainsKey(id);
 
         public ImportRequested? ForSong(int songId) => _bySong.GetValueOrDefault(songId);
 
