@@ -33,20 +33,26 @@ internal sealed record ReportedSources(
     /// since says nothing about the file the song plays now.
     /// </summary>
     public static async Task<ILookup<int, StoredOrigin>> OriginsAsync(
-        MusicHoarderDbContext db, IReadOnlyCollection<int> assetIds, CancellationToken ct) =>
-        (await db.AudioAssets
+        MusicHoarderDbContext db, IReadOnlyCollection<int> assetIds, CancellationToken ct)
+    {
+        var downloads = db.WishlistItems.IgnoreQueryFilters().Where(w =>
+            w.DownloadProvider != null
+            && w.Status == WishlistItemStatus.Downloaded
+            && !db.UpgradeRequests.IgnoreQueryFilters().Any(u =>
+                u.SongId == w.DownloadedSongId && u.Status == UpgradeRequestStatus.Completed));
+        // Two joins on one column each: with both in one condition the database compares every request to every file.
+        var byPath = await db.AudioAssets
             .Where(a => assetIds.Contains(a.Id))
-            .SelectMany(
-                a => db.WishlistItems.IgnoreQueryFilters().Where(w =>
-                    w.DownloadProvider != null
-                    && w.Status == WishlistItemStatus.Downloaded
-                    && (w.DownloadedFilePath == a.StoragePath
-                        || db.Songs.IgnoreQueryFilters().Any(s => s.Id == w.DownloadedSongId && s.AudioAssetId == a.Id))
-                    && !db.UpgradeRequests.IgnoreQueryFilters().Any(u =>
-                        u.SongId == w.DownloadedSongId && u.Status == UpgradeRequestStatus.Completed)),
+            .Join(downloads, a => a.StoragePath, w => w.DownloadedFilePath,
                 (a, w) => new { a.Id, w.DownloadProvider, w.DownloadedSourceId })
-            .ToListAsync(ct))
-        .ToLookup(o => o.Id, o => new StoredOrigin(o.DownloadProvider!, o.DownloadedSourceId));
+            .ToListAsync(ct);
+        var bySong = await db.Songs.IgnoreQueryFilters()
+            .Where(s => s.AudioAssetId != null && assetIds.Contains(s.AudioAssetId.Value))
+            .Join(downloads, s => (int?)s.Id, w => w.DownloadedSongId,
+                (s, w) => new { Id = s.AudioAssetId!.Value, w.DownloadProvider, w.DownloadedSourceId })
+            .ToListAsync(ct);
+        return byPath.Concat(bySong).ToLookup(o => o.Id, o => new StoredOrigin(o.DownloadProvider!, o.DownloadedSourceId));
+    }
 
     /// <summary>
     /// Item id → what was reported for its track. An item pinned to a URL is left out: that upload was asked

@@ -43,15 +43,13 @@ public sealed class StoredTrackReuse(
         var opts = options.Value;
         var settled = new HashSet<int>();
         var matches = await StoredTrackLookup.FindAsync(db, ownerId, items, opts, ct);
-        if (matches.Keys.Any(reported.ContainsKey))
+        var suspect = matches.Where(m => reported.ContainsKey(m.Key)).ToList();
+        if (suspect.Count > 0)
         {
             var origins = await ReportedSources.OriginsAsync(
-                db, [.. matches.Values.SelectMany(m => m).Select(t => t.AssetId).Distinct()], ct);
-            foreach (var (itemId, tracks) in matches)
-            {
-                if (reported.TryGetValue(itemId, out var wrong))
-                    tracks.RemoveAll(t => wrong.Cover(t, origins[t.AssetId]));
-            }
+                db, [.. suspect.SelectMany(m => m.Value).Select(t => t.AssetId).Distinct()], ct);
+            foreach (var (itemId, tracks) in suspect)
+                tracks.RemoveAll(t => reported[itemId].Cover(t, origins[t.AssetId]));
         }
         if (matches.Count == 0)
             return (settled, 0);
