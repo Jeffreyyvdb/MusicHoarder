@@ -21,7 +21,7 @@ public static class SpotifyEndpoints
             {
                 var redirectUri = ResolveOAuthRedirectUri(context.Request, spotifyOptions.Value);
                 // The relay bounces the browser back here; encode this env's own public origin so it knows where.
-                var returnOrigin = NormalizePublicBaseUrl(frontendOptions.Value.PublicBaseUrl);
+                var returnOrigin = FrontendUrlResolver.NormalizePublicBaseUrl(frontendOptions.Value.PublicBaseUrl);
 
                 try
                 {
@@ -49,7 +49,7 @@ public static class SpotifyEndpoints
                 CancellationToken ct) =>
             {
                 var redirectUri = ResolveOAuthRedirectUri(context.Request, spotifyOptions.Value);
-                var baseUrl = NormalizePublicBaseUrl(frontendOptions.Value.PublicBaseUrl);
+                var baseUrl = FrontendUrlResolver.NormalizePublicBaseUrl(frontendOptions.Value.PublicBaseUrl);
                 var useBrowserRedirect = baseUrl.Length > 0;
 
                 // The frontend's server-side /api/spotify/callback route forwards the request here
@@ -218,13 +218,6 @@ public static class SpotifyEndpoints
             .WithSummary("Returns paginated tracks for a specific Spotify playlist.");
 
         return app;
-    }
-
-    private static string NormalizePublicBaseUrl(string? url)
-    {
-        if (string.IsNullOrWhiteSpace(url))
-            return string.Empty;
-        return url.Trim().TrimEnd('/');
     }
 
     private static string ResolveOAuthRedirectUri(HttpRequest request, SpotifyOptions spotifyOptions)

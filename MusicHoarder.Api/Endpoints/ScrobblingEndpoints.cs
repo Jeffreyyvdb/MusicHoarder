@@ -137,7 +137,7 @@ public static class ScrobblingEndpoints
         IOptionsMonitor<FrontendOptions> frontendOptions,
         CancellationToken ct)
     {
-        var baseUrl = NormalizePublicBaseUrl(frontendOptions.CurrentValue.PublicBaseUrl);
+        var baseUrl = FrontendUrlResolver.NormalizePublicBaseUrl(frontendOptions.CurrentValue.PublicBaseUrl);
         var useBrowserRedirect = baseUrl.Length > 0;
         var jsonMode = string.Equals(
             context.Request.Headers["X-Scrobble-Callback-Mode"],
@@ -619,14 +619,11 @@ public static class ScrobblingEndpoints
 
     private static string ResolvePublicOrigin(HttpRequest request, FrontendOptions frontend)
     {
-        var configured = NormalizePublicBaseUrl(frontend.PublicBaseUrl);
+        var configured = FrontendUrlResolver.NormalizePublicBaseUrl(frontend.PublicBaseUrl);
         if (configured.Length > 0)
             return configured;
         return $"{request.Scheme}://{request.Host}";
     }
-
-    private static string NormalizePublicBaseUrl(string? raw) =>
-        string.IsNullOrWhiteSpace(raw) ? string.Empty : raw.Trim().TrimEnd('/');
 }
 
 public sealed record ScrobblingStatusResponse(

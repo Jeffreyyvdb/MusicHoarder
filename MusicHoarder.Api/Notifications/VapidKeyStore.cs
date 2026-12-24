@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MusicHoarder.Api.Auth;
+using MusicHoarder.Api.Endpoints;
 using MusicHoarder.Api.Options;
 using MusicHoarder.Api.Persistence;
 
@@ -107,7 +108,7 @@ public sealed class VapidKeyStore(
             || configured.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
             return configured;
 
-        var origin = frontend.Value.PublicBaseUrl.Trim().TrimEnd('/');
+        var origin = FrontendUrlResolver.NormalizePublicBaseUrl(frontend.Value.PublicBaseUrl);
         if (origin.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
             && !origin.Contains("localhost", StringComparison.OrdinalIgnoreCase))
             return origin;
