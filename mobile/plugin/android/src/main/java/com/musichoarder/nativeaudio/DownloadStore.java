@@ -36,7 +36,14 @@ import org.json.JSONException;
  */
 final class DownloadStore {
 
-    static final int DEFAULT_FLUSH_THRESHOLD = 25;
+    /**
+     * Every write is the whole manifest, so finished songs wait for each other. A kill before the
+     * write loses none of them: the constructor finds their audio files.
+     */
+    static final int DEFAULT_FLUSH_THRESHOLD = 500;
+
+    /** A failure is nowhere but in the manifest, so it waits for fewer changes. */
+    static final int FAILURE_FLUSH_THRESHOLD = 25;
 
     static final class Snapshot {
 
@@ -115,6 +122,7 @@ final class DownloadStore {
 
     private DownloadManifest manifest;
     private int dirtyMutationCount = 0;
+    private boolean hasUnsavedFailure = false;
 
     private final Set<String> presentArtFiles = new HashSet<>();
     private final Map<String, String> artNameCache = new HashMap<>();
@@ -304,6 +312,7 @@ final class DownloadStore {
         DownloadManifest.Song song = manifest.song(songId);
         if (song == null || !song.address().equals(url) || song.state != DownloadManifest.State.WAITING) return;
         manifest.failed(songId, url, failure);
+        hasUnsavedFailure = true;
         markDirty();
     }
 
@@ -343,6 +352,7 @@ final class DownloadStore {
         missingArtUrls.clear();
         readyBytes = 0L;
         dirtyMutationCount = 0;
+        hasUnsavedFailure = false;
         if (root.exists() && !deleteRecursively(root)) {
             throw new IOException("Could not remove downloads directory: " + root.getAbsolutePath());
         }
@@ -507,7 +517,8 @@ final class DownloadStore {
 
     private void markDirty() throws IOException {
         dirtyMutationCount++;
-        if (dirtyMutationCount >= flushThreshold) {
+        int limit = hasUnsavedFailure ? Math.min(flushThreshold, FAILURE_FLUSH_THRESHOLD) : flushThreshold;
+        if (dirtyMutationCount >= limit) {
             save();
         }
     }
@@ -531,6 +542,7 @@ final class DownloadStore {
             }
         }
         dirtyMutationCount = 0;
+        hasUnsavedFailure = false;
     }
 
     private static void writeAtomic(File target, byte[] data) throws IOException {
