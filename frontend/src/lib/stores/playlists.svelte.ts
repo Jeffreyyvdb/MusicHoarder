@@ -16,9 +16,11 @@ import {
   type PlaylistImportOptions,
   type PlaylistImportResult,
   removePlaylistSong,
+  removePlaylistSongs,
   reorderPlaylistSongs,
   updatePlaylist,
   type LibraryPlaylist,
+  type PlaylistRemoveSongsResult,
   type PlaylistSongsResult
 } from '#lib/api/playlists.ts';
 import type { ApiSong } from '#lib/api/songs.ts';
@@ -114,6 +116,12 @@ async function removeSong(id: number, songId: number): Promise<LibraryPlaylist> 
   return upsert(await removePlaylistSong(id, songId));
 }
 
+async function removeSongs(id: number, songIds: number[]): Promise<PlaylistRemoveSongsResult> {
+  const result = await removePlaylistSongs(id, songIds);
+  upsert(result.playlist);
+  return result;
+}
+
 async function reorder(id: number, songIds: number[]): Promise<LibraryPlaylist> {
   return upsert(await reorderPlaylistSongs(id, songIds));
 }
@@ -182,6 +190,7 @@ export const playlistsStore = {
   importPlaylist,
   addSongs,
   removeSong,
+  removeSongs,
   reorder,
   rename,
   setExport,
