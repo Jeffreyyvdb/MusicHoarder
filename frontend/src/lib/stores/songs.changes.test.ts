@@ -17,6 +17,8 @@ class ModelServer {
   songsBytes: number[] = [];
   whole = 0;
   hold: Promise<void> | null = null;
+  /** Leaves a removed song out of the next change, as a wrong count of what a client holds would. */
+  forgetsRemoved = false;
 
   row = (id: number, extra: Partial<Row> = {}): Row =>
     ({ id, fileName: `${id}.flac`, title: `T${id}`, isBuilt: true, playCount: 0, ...extra }) as Row;
@@ -71,11 +73,16 @@ class ModelServer {
       else at.push(i);
     });
     const now = new Set(this.rows.map((r) => r.id));
+    let check = 0;
+    for (const r of this.rows) check = Math.imul(Math.imul(check, 31) + r.id, 1);
+    const wrong = this.forgetsRemoved;
+    this.forgetsRemoved = false;
     return {
+      check,
       etag,
       at,
       songs: at.map((i) => this.rows[i]),
-      removed: held.rows.filter((r) => !now.has(r.id)).map((r) => r.id),
+      removed: wrong ? [] : held.rows.filter((r) => !now.has(r.id)).map((r) => r.id),
       ...(held.grantors === this.grantors ? {} : { grantors: this.grantors })
     };
   }
@@ -253,6 +260,35 @@ describe('changes since the rows held', () => {
     expect(store.error).toBeNull();
     expect(shown()).toEqual(server.rows);
     expect(server.whole).toBe(1);
+  });
+
+  it('a change that does not lead to the server’s list is answered by the whole list', async () => {
+    const { refresh, shown } = await loaded();
+    server.rows = server.rows.filter((r) => r.id !== 2);
+    server.edit(3, { title: 'New' });
+    server.forgetsRemoved = true;
+    await refresh();
+    expect(shown()).toEqual(server.rows);
+    expect(server.whole).toBe(2);
+
+    server.edit(1, { title: 'New' });
+    await refresh();
+    expect(shown()).toEqual(server.rows);
+    expect(server.whole).toBe(2);
+  });
+
+  it('a whole list that lands after a sign-out is not shown to the next account', async () => {
+    const { songsStore: store } = await import('./songs.svelte');
+    let release = () => {};
+    server.hold = new Promise((r) => (release = r));
+    const late = store.loadSongs({ silent: true });
+    store.reset();
+    server.hold = null;
+    server.rows = [server.row(50)];
+    server.version += 1;
+    release();
+    await late;
+    expect(store.songs).toEqual(server.rows);
   });
 
   it('a change that lands after a sign-out is not applied to the next account', async () => {

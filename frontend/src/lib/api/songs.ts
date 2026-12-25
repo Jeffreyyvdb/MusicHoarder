@@ -981,6 +981,7 @@ interface SongChangesResponse {
   grantors?: Grantor[];
   at?: number[];
   removed?: number[];
+  check?: number;
 }
 
 /** What turns the rows held under `since` into the library of now. See {@link applySongChanges}. */
@@ -992,6 +993,8 @@ export interface SongChanges {
   /** Where each of {@link songs} stands in the new list, ascending. */
   at: number[];
   removed: number[];
+  /** What {@link isListOf} compares; absent from a server that does not send it. */
+  check?: number;
   /** Absent when they are the ones already held. */
   grantors?: Grantor[];
 }
@@ -1011,12 +1014,20 @@ export async function fetchSongsIfChanged(
       const answer = await requestJson<SongChangesResponse>(
         `/songs/changes?since=${encodeURIComponent(etag)}`
       );
-      const { songs, at, removed = [], grantors: sharedBy } = answer;
+      const { songs, at, removed = [], check, grantors: sharedBy } = answer;
       if (!at) return wholeList(answer, answer.etag ?? null);
       if (answer.etag === etag) return { notModified: true, etag };
       return {
         notModified: false,
-        changes: { since: etag, etag: answer.etag ?? null, songs, at, removed, grantors: sharedBy }
+        changes: {
+          since: etag,
+          etag: answer.etag ?? null,
+          songs,
+          at,
+          removed,
+          check,
+          grantors: sharedBy
+        }
       };
     } catch (err) {
       // A server from before this route: ask it as it always was asked.
@@ -1057,6 +1068,18 @@ export function applySongChanges(held: readonly ApiSong[], changes: SongChanges)
   });
   while (from < kept.length) next.push(kept[from++]);
   return next;
+}
+
+/** Whether `songs` are the server's list after the changes: the same songs, in the same order. */
+export function isListOf(songs: readonly ApiSong[], { check }: SongChanges): boolean {
+  if (check === undefined) return true;
+  let own = 0;
+  // A change that does not fit the rows held leaves gaps, so an entry can be missing here.
+  for (const song of songs as readonly (ApiSong | undefined)[]) {
+    own = Math.imul(own, 31) + (song?.id ?? 0);
+  }
+  // Wrapped to 32 bits, as the server's is.
+  return Math.imul(own, 1) === check;
 }
 
 // ── Likes ────────────────────────────────────────────────────────────────────

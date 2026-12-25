@@ -264,6 +264,8 @@ public class SongChangesPostgresTests
                 _rows = songs;
             }
             Assert.Equal(body.GetProperty("count").GetInt32(), _rows.Count);
+            if (body.TryGetProperty("check", out var check))
+                Assert.Equal(_rows.Aggregate(0, (sum, row) => unchecked((sum * 31) + row.Id)), check.GetInt32());
             return body;
         }
 

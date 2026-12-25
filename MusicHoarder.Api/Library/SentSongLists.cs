@@ -68,7 +68,17 @@ internal sealed class SentSongList(string? tag, string stamp, object[] rows, IRe
         }
 
         return new SongChanges(
-            Tag, Rows.Length, songs, held.Grantors.SequenceEqual(Grantors) ? null : Grantors, at, [.. before.Keys]);
+            Tag, Rows.Length, songs, held.Grantors.SequenceEqual(Grantors) ? null : Grantors, at, [.. before.Keys],
+            CheckOf(Rows));
+    }
+
+    /// <summary>One number for which songs a list holds and in what order. The web app computes the same.</summary>
+    internal static int CheckOf(object[] rows)
+    {
+        var check = 0;
+        foreach (var row in rows)
+            check = unchecked((check * 31) + IdOf(row));
+        return check;
     }
 
     private static Dictionary<int, int> IndexById(object[] rows)
@@ -96,13 +106,17 @@ internal sealed class SentSongList(string? tag, string stamp, object[] rows, IRe
 /// <param name="Count">Songs in the list afterwards.</param>
 /// <param name="Grantors">Absent when they are the ones the client has.</param>
 /// <param name="At">Ascending, one per song.</param>
+/// <param name="Check">
+/// <see cref="SentSongList.CheckOf"/> of the list afterwards. A client whose own differs asks for the whole list.
+/// </param>
 internal sealed record SongChanges(
     string? Etag,
     int Count,
     IReadOnlyList<object> Songs,
     IReadOnlyList<GrantorDto>? Grantors,
     IReadOnlyList<int>? At,
-    IReadOnlyList<int>? Removed);
+    IReadOnlyList<int>? Removed,
+    int? Check = null);
 
 /// <summary>The last few lists one caller was sent, oldest first. Its owner locks around it.</summary>
 internal sealed class SentSongLists
