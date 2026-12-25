@@ -14,6 +14,10 @@
 #     is installed on PATH.
 set -euo pipefail
 
+# From a git hook GIT_DIR names the real repository, and the fixture below must never touch that.
+mapfile -t git_env < <(git rev-parse --local-env-vars)
+unset "${git_env[@]}"
+
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PRE_PUSH="$ROOT/.githooks/pre-push"
 PARITY_CHECKER="$ROOT/scripts/check-pre-push-parity.sh"
@@ -109,6 +113,7 @@ for rel in "${all_ci_scripts[@]}"; do
 #!/usr/bin/env bash
 set -euo pipefail
 printf '%s\n' "$rel" >> "\${PRE_PUSH_TEST_LOG:?}"
+[[ -z "\${GIT_DIR:-}" ]] || printf 'GIT_DIR is set\n' >> "\${PRE_PUSH_TEST_LOG}"
 if [[ "\${PRE_PUSH_FAIL_SCRIPT:-}" == "$rel" ]]; then
   exit 1
 fi
@@ -301,6 +306,16 @@ if grep -Fq "scripts/check-dependabot-labels.sh" "$tmp_dir/missing-jq-skips-depe
   fail_case "missing-jq-did-not-run-jq-scripts" "jq-dependent scripts unexpectedly ran without jq"
 else
   pass_case "missing-jq-did-not-run-jq-scripts"
+fi
+
+# Git exports GIT_DIR to its hooks; no check may see it.
+if GIT_DIR="$repo_dir/.git" run_hook_case "git-env-not-passed-on" \
+  "scripts/looping-validate-triage.sh" \
+  "scripts/test-looping-validate-triage.sh" \
+  && ! grep -Fq "GIT_DIR is set" "$tmp_dir/git-env-not-passed-on.log"; then
+  pass_case "git-env-hidden-from-checks"
+else
+  fail_case "git-env-hidden-from-checks" "a check ran with GIT_DIR set"
 fi
 
 # 3. shellcheck --severity=style on hook and parity scripts when available
