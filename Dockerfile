@@ -26,6 +26,7 @@ RUN dotnet publish MusicHoarder.Api/MusicHoarder.Api.csproj \
     -c Release \
     -a $TARGETARCH \
     --self-contained false \
+    -p:RunAnalyzers=false \
     -o /app/publish \
     --no-restore
 
