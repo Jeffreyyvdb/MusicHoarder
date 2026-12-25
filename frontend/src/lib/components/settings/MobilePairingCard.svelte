@@ -137,7 +137,7 @@
 <GroupedList.Section
   headingLevel={2}
   header="Pair mobile app"
-  footer="Pairing QR codes and 6-digit Quick Connect codes expire after 5 minutes and can only be used once."
+  footer="Pairing QR codes and 6-digit Quick Connect codes expire after 5 minutes and can only be used once. Approving a code signs that device in as you, so only enter one from a device in front of you."
 >
   <div class="px-4 py-3">
     <p class="text-headline flex items-center gap-2 md:text-sm md:font-semibold">
