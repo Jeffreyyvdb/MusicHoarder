@@ -24,14 +24,27 @@ type Claim = {
 };
 
 let claims = $state.raw<Claim[]>([]);
+let tabBarHeight = $state<number | undefined>(undefined);
 
 export const bottomBar = {
   get kind(): BottomBarKind {
     return claims.at(-1)?.kind ?? 'tabs';
   },
-  /** The slot owner's height in px, when it reported one; the tab bar's otherwise. */
+  /** The slot owner's live height in px, when reported; falls back to CSS `--mh-tabbar-h`. */
   get height(): number | undefined {
-    return claims.at(-1)?.height?.();
+    const active = claims.at(-1);
+    if (active) return active.height?.();
+    return tabBarHeight;
+  },
+  /**
+   * Report the rendered tab bar height in px (from ResizeObserver). Rounds to whole pixels, maps
+   * hidden/zero heights to `undefined`, and ignores unchanged values to prevent feedback loops.
+   */
+  setTabBarHeight(height: number | undefined): void {
+    const rounded = height != null && height > 0 ? Math.round(height) : undefined;
+    untrack(() => {
+      if (tabBarHeight !== rounded) tabBarHeight = rounded;
+    });
   },
   /**
    * Take the slot. Returns the release; calling it more than once is harmless. `height`, read
