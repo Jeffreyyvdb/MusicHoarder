@@ -27,8 +27,12 @@ public final class DownloadWorker extends Worker {
     @Nullable
     private volatile Call activeCall;
 
+    /** Pauses since a song last arrived, carried from one work request to the next. */
+    private int pauses;
+
     public DownloadWorker(@NonNull Context context, @NonNull WorkerParameters workerParams) {
         super(context, workerParams);
+        pauses = workerParams.getInputData().getInt(DownloadCenter.KEY_PAUSES, 0);
     }
 
     @Override
@@ -103,6 +107,7 @@ public final class DownloadWorker extends Worker {
                             return Result.retry();
                         }
                         serverRetries.remove(item.songId);
+                        pauses = 0;
                         center.commitSong(item, tempFile);
                         tempFile = null;
                         return null;
@@ -112,7 +117,7 @@ public final class DownloadWorker extends Worker {
                         return Result.success();
                     case RETRY:
                         serverRetries.put(item.songId, attempt + 1);
-                        return Result.retry();
+                        return pause(center, item, response.header("Retry-After"));
                     case FAIL:
                     default:
                         serverRetries.remove(item.songId);
@@ -134,7 +139,7 @@ public final class DownloadWorker extends Worker {
             }
             // If Wi-Fi dropped mid-transfer, leave the song waiting and let WorkManager resume on Wi-Fi.
             if (!center.isUnmeteredNetworkNow()) {
-                return Result.retry();
+                return pause(center, item, null);
             }
             center.recordSongFailure(item, DownloadManifest.Failure.NETWORK);
             return null;
@@ -146,6 +151,13 @@ public final class DownloadWorker extends Worker {
             activeCall = null;
             if (tempFile != null && tempFile.exists()) tempFile.delete();
         }
+    }
+
+    /** Ends this run, so that nothing keeps the phone awake during the pause. */
+    private Result pause(DownloadCenter center, DownloadCenter.WorkItem item, @Nullable String retryAfter) {
+        center.resumeAfter(item, DownloadBackoff.pauseMs(pauses, retryAfter), pauses + 1);
+        // The new request replaces this one; this result only counts if it could not be made.
+        return Result.retry();
     }
 
     private void downloadArt(DownloadCenter center, DownloadCenter.WorkItem item, Set<String> skippedArt) {
