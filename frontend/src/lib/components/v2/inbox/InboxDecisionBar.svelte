@@ -2,6 +2,8 @@
   import type { Snippet } from 'svelte';
   import { bottomBar } from '#lib/stores/bottom-bar.svelte.ts';
   import { DYNAMIC_TYPE_CHANGE } from '#lib/dynamic-type.ts';
+  import { glassSurface } from '#lib/glass/glass.svelte.ts';
+  import { barGlass } from '#lib/glass/surfaces.ts';
 
   // The compact decision toolbar of a pushed Inbox detail (Tag review, Duplicates, AI flagged).
   // It takes the tab bar's slot rather than stacking above it — UIKit's hidesBottomBarWhenPushed,
@@ -64,6 +66,7 @@
   role="toolbar"
   aria-label={label}
   class="mh-glass mh-chrome fixed right-[max(16px,env(safe-area-inset-right))] bottom-(--mh-tabbar-offset) left-[max(16px,env(safe-area-inset-left))] z-40 flex h-(--mh-tabbar-h) items-center gap-1 rounded-full px-2 md:hidden"
+  {@attach glassSurface(barGlass)}
 >
   {@render children()}
 </div>
