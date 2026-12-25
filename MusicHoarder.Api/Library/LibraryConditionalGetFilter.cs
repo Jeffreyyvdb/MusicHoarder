@@ -40,7 +40,7 @@ public sealed class LibraryConditionalGetFilter : IEndpointFilter
         var etag = EtagFor(stamp, http.Request);
         if (IsHeldByClient(http.Request, etag))
         {
-            http.Response.Headers.ETag = etag.ToString();
+            SetValidator(http.Response, etag);
             http.Response.Headers.Append(HeaderNames.Vary, HeaderNames.AcceptEncoding);
             return Results.StatusCode(StatusCodes.Status304NotModified);
         }
@@ -50,7 +50,7 @@ public sealed class LibraryConditionalGetFilter : IEndpointFilter
         var variant = $"{http.Request.PathBase}{http.Request.Path}{http.Request.QueryString}";
         if (cache is not null && cache.TryGet(caller, variant, etag, out var stored))
         {
-            http.Response.Headers.ETag = etag.ToString();
+            SetValidator(http.Response, etag);
             return new StoredBodyResult(stored);
         }
 
@@ -60,13 +60,23 @@ public sealed class LibraryConditionalGetFilter : IEndpointFilter
         if (result is not (IResult list and IStatusCodeHttpResult { StatusCode: StatusCodes.Status200OK }))
             return result;
 
-        http.Response.Headers.ETag = etag.ToString();
+        SetValidator(http.Response, etag);
         if (cache is null)
             return result;
 
         var body = await RenderAsync(list, http);
         cache.Set(caller, variant, etag, body);
         return new StoredBodyResult(body);
+    }
+
+    /// <summary>
+    /// The browser may keep the list, but has to ask before every use: the next request can come from
+    /// another account on the same browser. A proxy in between may not keep it at all.
+    /// </summary>
+    private static void SetValidator(HttpResponse response, EntityTagHeaderValue etag)
+    {
+        response.Headers.ETag = etag.ToString();
+        response.Headers.CacheControl = "private, no-cache";
     }
 
     /// <summary>

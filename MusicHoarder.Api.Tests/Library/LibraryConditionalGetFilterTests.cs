@@ -101,6 +101,20 @@ public class LibraryConditionalGetFilterTests
                 _ => throw new InvalidOperationException("database is down")));
 
         Assert.False(http.Response.Headers.ContainsKey("ETag"));
+        Assert.False(http.Response.Headers.ContainsKey("Cache-Control"));
+    }
+
+    [Fact]
+    public async Task Only_the_browser_may_keep_the_list_and_it_asks_before_every_use()
+    {
+        var cache = new LibraryListBodyCache();
+        var stamp = new FakeStamp(() => "s1");
+        var built = await Run(stamp, cache: cache);
+        var stored = await Run(stamp, cache: cache);
+        var unchanged = await Run(stamp, ifNoneMatch: built.Etag, cache: cache);
+
+        Assert.Equal([200, 200, 304], new[] { built.Status, stored.Status, unchanged.Status });
+        Assert.All([built, stored, unchanged], answer => Assert.Equal("private, no-cache", answer.CacheControl));
     }
 
     [Fact]
@@ -238,7 +252,7 @@ public class LibraryConditionalGetFilterTests
 
     // ── helpers ─────────────────────────────────────────────────────────────────────────────
 
-    private sealed record Call(int Status, string? Etag, bool HandlerRan, string Body, string? ContentType);
+    private sealed record Call(int Status, string? Etag, bool HandlerRan, string Body, string? ContentType, string CacheControl);
 
     private sealed class FakeStamp(Func<string?> value) : ILibraryChangeStamp
     {
@@ -271,7 +285,8 @@ public class LibraryConditionalGetFilterTests
         await Assert.IsAssignableFrom<IResult>(result).ExecuteAsync(http);
         var etag = http.Response.Headers.ETag.ToString();
         var body = System.Text.Encoding.UTF8.GetString(((MemoryStream)http.Response.Body).ToArray());
-        return new Call(http.Response.StatusCode, etag.Length > 0 ? etag : null, handlerRan, body, http.Response.ContentType);
+        return new Call(http.Response.StatusCode, etag.Length > 0 ? etag : null, handlerRan, body, http.Response.ContentType,
+            http.Response.Headers.CacheControl.ToString());
     }
 
     private static DefaultHttpContext NewContext(

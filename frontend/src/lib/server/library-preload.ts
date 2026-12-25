@@ -14,8 +14,8 @@ import { hasSessionCookie } from '#lib/server/session.ts';
  *
  * **Chromium only.** A preload is worth something only when the later `fetch()` reuses it, and in
  * Playwright's three engines only Chromium does. WebKit downloaded the library a second time in
- * every variant tried (header or `<link>`, in flight or finished, `fetch` or XHR), and Firefox does
- * for the store's `cache: 'no-store'`. So Safari, every iOS browser and the installed iOS app
+ * every variant tried (header or `<link>`, in flight or finished, `fetch` or XHR), and Firefox did
+ * when the store fetched with `cache: 'no-store'`. So Safari, every iOS browser and the installed iOS app
  * (all WebKit) and Firefox get no header: for them it would only double the download. A script in
  * app.html that starts the requests itself does work in every engine, and was measured too: a few
  * percent in WebKit at best, nothing on the throttled phone profile, and slower than no preload in
