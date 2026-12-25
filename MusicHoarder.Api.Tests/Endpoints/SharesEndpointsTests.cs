@@ -1058,7 +1058,8 @@ public class SharesEndpointsTests
         {
             seed.Playlists.AddRange(
                 new Playlist { Id = 10, OwnerUserId = TestUsers.OwnerId, Name = "Road Trip", CreatedAtUtc = DateTime.UtcNow, UpdatedAtUtc = DateTime.UtcNow },
-                new Playlist { Id = 20, OwnerUserId = OtherOwnerId, Name = "Not Mine", CreatedAtUtc = DateTime.UtcNow, UpdatedAtUtc = DateTime.UtcNow });
+                new Playlist { Id = 20, OwnerUserId = OtherOwnerId, Name = "Not Mine", CreatedAtUtc = DateTime.UtcNow, UpdatedAtUtc = DateTime.UtcNow },
+                new Playlist { Id = 30, OwnerUserId = TestUsers.OwnerId, Name = "Smart", SmartRulesJson = "{}", CreatedAtUtc = DateTime.UtcNow, UpdatedAtUtc = DateTime.UtcNow });
             await seed.SaveChangesAsync();
         }
 
@@ -1087,6 +1088,12 @@ public class SharesEndpointsTests
             db, accessor, CancellationToken.None);
         Assert.IsAssignableFrom<IStatusCodeHttpResult>(forbidden);
         Assert.Equal(StatusCodes.Status404NotFound, ((IStatusCodeHttpResult)forbidden).StatusCode);
+
+        // A smart playlist gets no public link.
+        var smart = await SharesEndpoints.CreateShare(
+            new SharesEndpoints.CreateShareRequest(Scope: "playlist", PlaylistId: 30),
+            db, accessor, CancellationToken.None);
+        Assert.Equal(StatusCodes.Status400BadRequest, ((IStatusCodeHttpResult)smart).StatusCode);
 
         // Missing PlaylistId is rejected with HTTP 400.
         var missing = await SharesEndpoints.CreateShare(

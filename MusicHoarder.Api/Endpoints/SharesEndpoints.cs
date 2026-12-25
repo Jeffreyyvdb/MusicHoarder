@@ -100,6 +100,11 @@ public static class SharesEndpoints
                 .FirstOrDefaultAsync(p => p.Id == playlistId, ct);
             if (playlist is null)
                 return Results.NotFound(new { message = $"Playlist with id {playlistId} not found." });
+            // A smart playlist is worked out from the whole library on every read, which every anonymous
+            // cover and stream request of a share page would repeat; its rules would also publish songs
+            // the owner has not seen in it yet.
+            if (playlist.IsSmart)
+                return Results.BadRequest(new { message = "A smart playlist can't be shared with a public link." });
 
             var playlistShare = await SongShareFactory.GetOrCreatePlaylistAsync(
                 db, currentUser.UserId, playlistId, nowUtc, ct, body.Skin, updateSkin: true,

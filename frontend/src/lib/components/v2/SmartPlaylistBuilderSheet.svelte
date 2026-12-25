@@ -1,0 +1,530 @@
+<script lang="ts">
+  import { FolderPlus, Loader2, Plus, Sparkles, Trash2 } from '@lucide/svelte';
+  import * as BottomSheet from '#lib/components/ui/bottom-sheet/index.ts';
+  import { Button } from '#lib/components/ui/button/index.ts';
+  import * as GroupedList from '#lib/components/ui/grouped-list/index.ts';
+  import {
+    previewSmartPlaylist,
+    type SmartPlaylistPreviewResponse,
+    type SmartPlaylistRules,
+    type SmartRuleField,
+    type SmartRuleGroup,
+    type SmartRuleMatch,
+    type SmartRuleOperator,
+    type SmartRuleSortDirection
+  } from '#lib/api/playlists.ts';
+  import { formatDuration } from '#lib/formatters.ts';
+  import { trackCountLabel } from '#lib/playlists.ts';
+  import {
+    addConditionToGroup,
+    addSubgroupToGroup,
+    changeConditionField,
+    changeConditionOperator,
+    cloneSmartRules,
+    countConditions,
+    createDefaultSmartRules,
+    fieldDefinition,
+    MAX_SMART_CONDITIONS,
+    MAX_SMART_RESULT_LIMIT,
+    MAX_SMART_RULE_DEPTH,
+    normalizeDraftForApi,
+    operatorDefinition,
+    operatorsForField,
+    removeNodeFromGroup,
+    setGroupMatch,
+    SMART_FIELDS,
+    updateNodeInGroup,
+    validateDraftRules
+  } from './smart-playlist-builder.ts';
+
+  type Props = {
+    open?: boolean;
+    title?: string;
+    actionLabel?: string;
+    initialName?: string;
+    initialRules?: SmartPlaylistRules | null;
+    onsubmit: (name: string, rules: SmartPlaylistRules) => Promise<void>;
+  };
+
+  let {
+    open = $bindable(false),
+    title = 'New Smart Playlist',
+    actionLabel = 'Create',
+    initialName = '',
+    initialRules = null,
+    onsubmit
+  }: Props = $props();
+
+  let name = $state('');
+  let rules = $state<SmartPlaylistRules>(createDefaultSmartRules());
+  let limitEnabled = $state(true);
+  let limitText = $state('50');
+  let saving = $state(false);
+  let saveError = $state<string | null>(null);
+
+  let preview = $state<SmartPlaylistPreviewResponse | null>(null);
+  let previewLoading = $state(false);
+  let previewError = $state<string | null>(null);
+
+  let nameInput = $state<HTMLInputElement | null>(null);
+
+  $effect(() => {
+    if (open) {
+      name = initialName;
+      const seed = initialRules ? cloneSmartRules(initialRules) : createDefaultSmartRules();
+      rules = seed;
+      limitEnabled = seed.limit != null;
+      limitText = seed.limit != null ? String(seed.limit) : '50';
+      saving = false;
+      saveError = null;
+      preview = null;
+      previewError = null;
+    }
+  });
+
+  const effectiveLimit = $derived.by((): number | null => {
+    if (!limitEnabled) return null;
+    const trimmed = limitText.trim();
+    if (!trimmed) return Number.NaN;
+    return Number(trimmed);
+  });
+
+  const currentRules = $derived<SmartPlaylistRules>({
+    ...rules,
+    limit: effectiveLimit
+  });
+
+  const totalConditions = $derived(countConditions(rules.root));
+  const draftValidationError = $derived(validateDraftRules(currentRules));
+  const canSave = $derived(!saving && name.trim().length > 0 && draftValidationError === null);
+
+  // Live debounced preview whenever the draft rules change while the sheet is open.
+  $effect(() => {
+    if (!open) return;
+    const validation = draftValidationError;
+    if (validation !== null) {
+      preview = null;
+      previewError = null;
+      previewLoading = false;
+      return;
+    }
+
+    const payload = normalizeDraftForApi(currentRules);
+    const controller = new AbortController();
+    previewLoading = true;
+    previewError = null;
+
+    const timer = setTimeout(() => {
+      void previewSmartPlaylist(payload, controller.signal)
+        .then((res) => {
+          if (controller.signal.aborted) return;
+          preview = res;
+          previewError = null;
+        })
+        .catch((err: unknown) => {
+          if (controller.signal.aborted) return;
+          preview = null;
+          previewError = err instanceof Error ? err.message : 'Could not preview rules.';
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) previewLoading = false;
+        });
+    }, 250);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  });
+
+  function onMatchChange(path: readonly number[], next: SmartRuleMatch) {
+    rules = { ...rules, root: setGroupMatch(rules.root, path, next) };
+  }
+
+  function onAddRule(path: readonly number[]) {
+    rules = { ...rules, root: addConditionToGroup(rules.root, path, 'genre') };
+  }
+
+  function onAddGroup(path: readonly number[], depth: number) {
+    rules = { ...rules, root: addSubgroupToGroup(rules.root, path, depth) };
+  }
+
+  function onRemoveNode(path: readonly number[], index: number) {
+    rules = { ...rules, root: removeNodeFromGroup(rules.root, path, index) };
+  }
+
+  function onFieldChange(path: readonly number[], index: number, nextField: SmartRuleField) {
+    const group = getGroupAtPath(rules.root, path);
+    const node = group?.rules[index];
+    if (!node || node.type !== 'condition') return;
+    rules = {
+      ...rules,
+      root: updateNodeInGroup(rules.root, path, index, changeConditionField(node, nextField))
+    };
+  }
+
+  function onOperatorChange(path: readonly number[], index: number, nextOp: SmartRuleOperator) {
+    const group = getGroupAtPath(rules.root, path);
+    const node = group?.rules[index];
+    if (!node || node.type !== 'condition') return;
+    rules = {
+      ...rules,
+      root: updateNodeInGroup(rules.root, path, index, changeConditionOperator(node, nextOp))
+    };
+  }
+
+  function onValueChange(
+    path: readonly number[],
+    index: number,
+    raw: string,
+    mode: 'text' | 'number' | 'date' | 'days'
+  ) {
+    const group = getGroupAtPath(rules.root, path);
+    const node = group?.rules[index];
+    if (!node || node.type !== 'condition') return;
+    const nextValue =
+      mode === 'number' || mode === 'days' ? (raw.trim() === '' ? '' : Number(raw)) : raw;
+    rules = {
+      ...rules,
+      root: updateNodeInGroup(rules.root, path, index, { ...node, value: nextValue })
+    };
+  }
+
+  function getGroupAtPath(root: SmartRuleGroup, path: readonly number[]): SmartRuleGroup | null {
+    let current: SmartRuleGroup = root;
+    for (const idx of path) {
+      const child = current.rules[idx];
+      if (!child || child.type !== 'group') return null;
+      current = { match: child.match ?? 'all', rules: child.rules ?? [] };
+    }
+    return current;
+  }
+
+  async function submit() {
+    if (!canSave) return;
+    saving = true;
+    saveError = null;
+    try {
+      await onsubmit(name.trim(), normalizeDraftForApi(currentRules));
+      open = false;
+    } catch (err) {
+      saveError = err instanceof Error ? err.message : 'Could not save smart playlist.';
+    } finally {
+      saving = false;
+    }
+  }
+</script>
+
+{#snippet renderGroup(group: SmartRuleGroup, path: readonly number[], depth: number)}
+  <div
+    class={depth === 1
+      ? 'border-border bg-card flex flex-col gap-3 rounded-xl border p-3'
+      : 'border-border bg-muted flex flex-col gap-2.5 rounded-lg border p-2.5'}
+  >
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2 text-xs font-medium">
+        <span class="text-muted-foreground">Match</span>
+        <select
+          aria-label={depth === 1 ? 'Root match mode' : `Nested group match mode at level ${depth}`}
+          value={group.match}
+          onchange={(e) => onMatchChange(path, e.currentTarget.value as SmartRuleMatch)}
+          class="border-input bg-background focus-visible:ring-ring h-9 rounded-md border px-2 text-xs font-medium focus-visible:ring-2 focus-visible:outline-hidden"
+        >
+          <option value="all">all (AND)</option>
+          <option value="any">any (OR)</option>
+        </select>
+        <span class="text-muted-foreground">of the following</span>
+      </div>
+
+      <div class="flex items-center gap-1.5">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={totalConditions >= MAX_SMART_CONDITIONS}
+          onclick={() => onAddRule(path)}
+          aria-label="Add rule to group"
+          class="h-9 gap-1 px-2.5 text-xs"
+        >
+          <Plus class="size-3.5" aria-hidden="true" />
+          Rule
+        </Button>
+        {#if depth < MAX_SMART_RULE_DEPTH}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={totalConditions >= MAX_SMART_CONDITIONS}
+            onclick={() => onAddGroup(path, depth)}
+            aria-label="Add nested rule group"
+            class="h-9 gap-1 px-2.5 text-xs"
+          >
+            <FolderPlus class="size-3.5" aria-hidden="true" />
+            Group
+          </Button>
+        {/if}
+      </div>
+    </div>
+
+    <div class="flex flex-col gap-2">
+      {#each group.rules as node, idx (idx)}
+        {#if node.type === 'group'}
+          <div class="flex flex-col gap-1.5">
+            {@render renderGroup(
+              { match: node.match ?? 'all', rules: node.rules ?? [] },
+              [...path, idx],
+              depth + 1
+            )}
+            {#if group.rules.length > 1}
+              <div class="flex justify-end">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onclick={() => onRemoveNode(path, idx)}
+                  aria-label={`Remove nested group ${idx + 1}`}
+                  class="text-muted-foreground hover:text-destructive h-9 gap-1 px-2 text-xs"
+                >
+                  <Trash2 class="size-3.5" aria-hidden="true" />
+                  Remove group
+                </Button>
+              </div>
+            {/if}
+          </div>
+        {:else}
+          {@const field = node.field ?? 'genre'}
+          {@const ops = operatorsForField(field)}
+          {@const op = node.operator ?? fieldDefinition(field).defaultOperator}
+          {@const opDef = operatorDefinition(field, op)}
+          {@const fieldDef = fieldDefinition(field)}
+          <div class="flex flex-wrap items-center gap-2">
+            <select
+              aria-label={`Field for rule ${idx + 1}`}
+              value={field}
+              onchange={(e) => onFieldChange(path, idx, e.currentTarget.value as SmartRuleField)}
+              class="border-input bg-background focus-visible:ring-ring h-9 min-w-[120px] flex-1 rounded-md border px-2 text-xs focus-visible:ring-2 focus-visible:outline-hidden sm:flex-none"
+            >
+              {#each SMART_FIELDS as f (f.value)}
+                <option value={f.value}>{f.label}</option>
+              {/each}
+            </select>
+
+            <select
+              aria-label={`Operator for rule ${idx + 1}`}
+              value={op}
+              onchange={(e) =>
+                onOperatorChange(path, idx, e.currentTarget.value as SmartRuleOperator)}
+              class="border-input bg-background focus-visible:ring-ring h-9 min-w-[130px] flex-1 rounded-md border px-2 text-xs focus-visible:ring-2 focus-visible:outline-hidden sm:flex-none"
+            >
+              {#each ops as o (o.value)}
+                <option value={o.value}>{o.label}</option>
+              {/each}
+            </select>
+
+            {#if opDef.needsValue && opDef.valueMode}
+              {@const mode = opDef.valueMode}
+              <input
+                type={mode === 'date'
+                  ? 'date'
+                  : mode === 'number' || mode === 'days'
+                    ? 'number'
+                    : 'text'}
+                min={mode === 'days' ? 1 : mode === 'number' ? 0 : undefined}
+                value={node.value ?? ''}
+                placeholder={mode === 'days' ? '30' : (fieldDef.placeholder ?? 'Value')}
+                aria-label={`Value for ${fieldDef.label} rule ${idx + 1}`}
+                oninput={(e) => onValueChange(path, idx, e.currentTarget.value, mode)}
+                class="border-input bg-background placeholder:text-muted-foreground focus-visible:ring-ring h-9 min-w-[120px] flex-1 rounded-md border px-2.5 text-xs focus-visible:ring-2 focus-visible:outline-hidden"
+              />
+            {/if}
+
+            {#if group.rules.length > 1}
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onclick={() => onRemoveNode(path, idx)}
+                aria-label={`Remove rule ${idx + 1}`}
+                title="Remove rule"
+                class="text-muted-foreground hover:text-destructive size-9 shrink-0"
+              >
+                <Trash2 class="size-4" aria-hidden="true" />
+              </Button>
+            {/if}
+          </div>
+        {/if}
+      {/each}
+    </div>
+  </div>
+{/snippet}
+
+<BottomSheet.Root
+  bind:open
+  {title}
+  description="Updates automatically as your library and listening history change."
+  onOpenAutoFocus={(e) => {
+    e.preventDefault();
+    nameInput?.focus();
+  }}
+>
+  {#snippet leading()}
+    <BottomSheet.Action onclick={() => (open = false)}>Cancel</BottomSheet.Action>
+  {/snippet}
+  {#snippet trailing()}
+    <BottomSheet.Action prominent onclick={submit} disabled={!canSave}>
+      {#if saving}
+        <Loader2 class="size-4 animate-spin" aria-hidden="true" />
+      {/if}
+      {actionLabel}
+    </BottomSheet.Action>
+  {/snippet}
+
+  <div class="flex flex-col gap-5 pt-1 pb-4">
+    {#if saveError}
+      <p
+        role="alert"
+        class="bg-destructive/10 text-destructive rounded-lg px-3 py-2 text-xs font-medium"
+      >
+        {saveError}
+      </p>
+    {/if}
+
+    <GroupedList.Section header="Name">
+      <GroupedList.Row>
+        <input
+          bind:this={nameInput}
+          bind:value={name}
+          type="text"
+          maxlength={200}
+          autocapitalize="sentences"
+          autocomplete="off"
+          aria-label="Smart playlist name"
+          placeholder="e.g. Modern Rock Favourites"
+          class="placeholder:text-muted-foreground text-body w-full min-w-0 bg-transparent py-2.5 focus-visible:outline-hidden md:py-1.5 md:text-sm"
+        />
+      </GroupedList.Row>
+    </GroupedList.Section>
+
+    <div class="flex flex-col gap-2">
+      <div class="flex items-center justify-between px-1">
+        <h3 class="text-footnote text-muted-foreground font-semibold tracking-wide uppercase">
+          Rules
+        </h3>
+        <span class="text-footnote text-muted-foreground tabular-nums">
+          {totalConditions} / {MAX_SMART_CONDITIONS} conditions
+        </span>
+      </div>
+      {@render renderGroup(rules.root, [], 1)}
+    </div>
+
+    <div class="border-border bg-card flex flex-col gap-3 rounded-xl border p-3">
+      <h3 class="text-footnote text-muted-foreground font-semibold tracking-wide uppercase">
+        Order &amp; limit
+      </h3>
+      <div class="flex flex-wrap items-center gap-2">
+        <label class="text-muted-foreground text-xs" for="smart-sort-field">Sort by</label>
+        <select
+          id="smart-sort-field"
+          value={rules.sortBy ?? 'acquiredAtUtc'}
+          onchange={(e) => (rules = { ...rules, sortBy: e.currentTarget.value as SmartRuleField })}
+          class="border-input bg-background focus-visible:ring-ring h-9 rounded-md border px-2 text-xs focus-visible:ring-2 focus-visible:outline-hidden"
+        >
+          {#each SMART_FIELDS as f (f.value)}
+            <option value={f.value}>{f.label}</option>
+          {/each}
+        </select>
+
+        <select
+          aria-label="Sort direction"
+          value={rules.sortDirection ?? 'desc'}
+          onchange={(e) =>
+            (rules = { ...rules, sortDirection: e.currentTarget.value as SmartRuleSortDirection })}
+          class="border-input bg-background focus-visible:ring-ring h-9 rounded-md border px-2 text-xs focus-visible:ring-2 focus-visible:outline-hidden"
+        >
+          <option value="desc">Descending</option>
+          <option value="asc">Ascending</option>
+        </select>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <label class="flex min-h-9 cursor-pointer items-center gap-2 text-xs">
+          <input
+            type="checkbox"
+            bind:checked={limitEnabled}
+            class="border-input accent-primary size-4 rounded"
+          />
+          <span>Limit tracks</span>
+        </label>
+        {#if limitEnabled}
+          <input
+            type="number"
+            min={1}
+            max={MAX_SMART_RESULT_LIMIT}
+            bind:value={limitText}
+            aria-label="Maximum number of tracks"
+            class="border-input bg-background focus-visible:ring-ring h-9 w-24 rounded-md border px-2.5 text-xs tabular-nums focus-visible:ring-2 focus-visible:outline-hidden"
+          />
+          <span class="text-footnote text-muted-foreground">max {MAX_SMART_RESULT_LIMIT}</span>
+        {/if}
+      </div>
+    </div>
+
+    <div class="border-border bg-muted flex flex-col gap-2.5 rounded-xl border p-3">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-1.5 text-xs font-semibold">
+          <Sparkles class="text-primary size-3.5" aria-hidden="true" />
+          <span>Live preview</span>
+        </div>
+        <div
+          role="status"
+          aria-live="polite"
+          class="text-footnote text-muted-foreground tabular-nums"
+        >
+          {#if draftValidationError}
+            Incomplete rules
+          {:else if previewLoading}
+            Checking library…
+          {:else if preview}
+            {trackCountLabel(preview.matchCount)} matched
+          {/if}
+        </div>
+      </div>
+
+      {#if draftValidationError}
+        <p class="text-footnote text-muted-foreground">{draftValidationError}</p>
+      {:else if previewError}
+        <p role="alert" class="text-destructive text-xs">{previewError}</p>
+      {:else if preview && preview.sampleTracks.length > 0}
+        <ul class="divide-border/60 divide-y" aria-label="Sample matching tracks">
+          {#each preview.sampleTracks.slice(0, 6) as track (track.songId)}
+            <li class="flex items-center justify-between gap-3 py-1.5 text-xs">
+              <div class="min-w-0 flex-1">
+                <p class="truncate font-medium">{track.title}</p>
+                <p class="text-muted-foreground truncate">
+                  {track.artist}{track.album ? ` · ${track.album}` : ''}{track.year
+                    ? ` · ${track.year}`
+                    : ''}
+                </p>
+              </div>
+              {#if track.durationSeconds}
+                <span class="text-muted-foreground shrink-0 tabular-nums">
+                  {formatDuration(track.durationSeconds)}
+                </span>
+              {/if}
+            </li>
+          {/each}
+        </ul>
+        {#if preview.matchCount > 6}
+          <p class="text-footnote text-muted-foreground">
+            Showing 6 of {preview.matchCount.toLocaleString()} matching tracks.
+          </p>
+        {/if}
+      {:else if preview && !previewLoading}
+        <p class="text-footnote text-muted-foreground">
+          No tracks match these rules yet. You can still save and matching tracks will appear
+          automatically.
+        </p>
+      {/if}
+    </div>
+  </div>
+</BottomSheet.Root>
