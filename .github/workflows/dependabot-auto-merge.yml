@@ -159,12 +159,46 @@ jobs:
           AUTO_MERGE_APP_ID: ${{ secrets.AUTO_MERGE_APP_ID }}
           AUTO_MERGE_APP_PRIVATE_KEY: ${{ secrets.AUTO_MERGE_APP_PRIVATE_KEY }}
           POLICY_ELIGIBLE: ${{ steps.policy.outputs.eligible }}
+          POLICY_CATEGORY: ${{ steps.policy.outputs.category }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
-          if [ -n "${AUTO_MERGE_APP_ID:-}" ] && [ -n "${AUTO_MERGE_APP_PRIVATE_KEY:-}" ]; then
-            echo "configured=true" >> "$GITHUB_OUTPUT"
+          has_app_id=false
+          has_private_key=false
+          if [ -n "${AUTO_MERGE_APP_ID:-}" ]; then
+            has_app_id=true
+          fi
+          if [ -n "${AUTO_MERGE_APP_PRIVATE_KEY:-}" ]; then
+            has_private_key=true
+          fi
+
+          if [ "$has_app_id" = "true" ] && [ "$has_private_key" = "true" ]; then
+            configured=true
           else
-            echo "configured=false" >> "$GITHUB_OUTPUT"
+            configured=false
+          fi
+
+          {
+            echo "configured=${configured}"
+            echo "has_app_id=${has_app_id}"
+            echo "has_private_key=${has_private_key}"
+          } >> "$GITHUB_OUTPUT"
+
+          jq -n \
+            --argjson configured "$configured" \
+            --argjson has_app_id "$has_app_id" \
+            --argjson has_private_key "$has_private_key" \
+            --arg category "$POLICY_CATEGORY" \
+            --argjson pr_number "$PR_NUMBER" \
+            '{
+              configured: $configured,
+              has_app_id: $has_app_id,
+              has_private_key: $has_private_key,
+              category: $category,
+              pr_number: $pr_number
+            }' > "${RUNNER_TEMP}/dependabot-app-secrets-status.json"
+
+          if [ "$configured" = "false" ]; then
             if [ "${POLICY_ELIGIBLE}" = "true" ]; then
               echo "::warning::AUTO_MERGE_APP_ID or AUTO_MERGE_APP_PRIVATE_KEY is not configured in Dependabot secrets; skipping auto-merge instead of falling back to GITHUB_TOKEN so post-merge push runs (CI, CodeQL, Dokploy deploy) on main are not suppressed. Configure both Dependabot secrets under Settings > Secrets and variables > Dependabot, or merge this PR manually."
               {
@@ -173,8 +207,26 @@ jobs:
                 echo ""
                 echo "Configure \`AUTO_MERGE_APP_ID\` and \`AUTO_MERGE_APP_PRIVATE_KEY\` under **Settings > Secrets and variables > Dependabot** to enable auto-merge without suppressing post-merge \`CI\`, \`CodeQL\`, and deploy runs on \`main\`."
               } >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "::warning::AUTO_MERGE_APP_ID or AUTO_MERGE_APP_PRIVATE_KEY is not configured in Dependabot secrets; skipping the breaking-change manual-review notice comment. Configure both Dependabot secrets under Settings > Secrets and variables > Dependabot."
+              {
+                echo ""
+                echo "### Breaking-change notice skipped (missing GitHub App secrets)"
+                echo ""
+                echo "Configure \`AUTO_MERGE_APP_ID\` and \`AUTO_MERGE_APP_PRIVATE_KEY\` under **Settings > Secrets and variables > Dependabot** so breaking Dependabot updates receive manual-review notice comments and eligible updates can auto-merge."
+              } >> "$GITHUB_STEP_SUMMARY"
             fi
           fi
+
+      - name: Upload GitHub App readiness status
+        if: steps.app-creds.outputs.configured != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dependabot-app-secrets-status
+          path: ${{ runner.temp }}/dependabot-app-secrets-status.json
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
 
       - name: Mint GitHub App token
         id: app-token
