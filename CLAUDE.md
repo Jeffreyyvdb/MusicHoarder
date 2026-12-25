@@ -19,6 +19,10 @@ Conventions live in lint rules (`frontend/oxlint/`; `.oxlintrc.json` is generate
 
 Keep this file to what applies across the repo and cannot be read from the code. Document a script, workflow, secret or CI rule in its own header.
 
+## ui-sdk
+
+`frontend/` uses `@ui-sdk/svelte` and `@ui-sdk/core`. Before you use ui-sdk, follow the `ui-sdk` skill (`.agents/skills/ui-sdk/`) and read `frontend/node_modules/@ui-sdk/svelte/docs/llms.txt`. To build a new component, also search `frontend/node_modules/@ui-sdk/svelte/docs/core.md` by heading, and read `rendering.md` next to it.
+
 ## Commits
 
 Conventional Commits. The PR title becomes the squash commit and sets the release: `feat` is minor, `fix` and `perf` are patch, `!` is major, `chore`/`docs`/`refactor`/`test`/`ci` release nothing.

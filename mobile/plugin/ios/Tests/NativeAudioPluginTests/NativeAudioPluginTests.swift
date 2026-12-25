@@ -687,6 +687,87 @@ final class NativeAudioPluginTests: XCTestCase {
         }
     }
 
+    func testShellServerStorageKey() {
+        XCTAssertEqual(ShellServerPlugin.storageKey, "MusicHoarderServerURL")
+    }
+
+    func testShellServerIsAllowedServerURLAllowsHTTPS() throws {
+        let httpsURLs = [
+            "https://music.example.com",
+            "https://MUSIC.example.com:8443/overview",
+            "https://192.168.1.50:3000",
+            "https://[2606:4700::1111]:8443",
+        ]
+        for raw in httpsURLs {
+            let url = try XCTUnwrap(URL(string: raw), raw)
+            XCTAssertTrue(ShellServerPlugin.isAllowedServerURL(url), raw)
+        }
+    }
+
+    func testShellServerIsAllowedServerURLAllowsPrivateLanHTTP() throws {
+        let privateHTTPURLs = [
+            "http://10.0.0.5:3000",
+            "http://172.16.0.1:3000",
+            "http://172.31.255.254:3000",
+            "http://192.168.1.50:3000/overview",
+            "http://169.254.10.1:3000",
+            "http://100.64.0.1:3000",
+            "http://100.127.255.254:3000",
+            "http://127.0.0.1:3000",
+            "http://localhost:3000",
+            "http://music.localhost:3000",
+            "http://nas.local:3000",
+            "HTTP://NAS.LOCAL:3000/login",
+            "http://[::1]:3000",
+            "http://[fc00::1]:3000",
+            "http://[fd7a:115c:a1e0::1]:3000",
+            "http://[fe80::1]:3000",
+            "http://[::ffff:192.168.1.50]:3000",
+        ]
+        for raw in privateHTTPURLs {
+            let url = try XCTUnwrap(URL(string: raw), raw)
+            XCTAssertTrue(ShellServerPlugin.isAllowedServerURL(url), raw)
+        }
+    }
+
+    func testShellServerIsAllowedServerURLRejectsPublicHTTPNonHTTPAndEmptyHost() throws {
+        let disallowedURLs = [
+            "http://music.example.com",
+            "http://music.example.com:3000",
+            "http://8.8.8.8:3000",
+            "http://93.184.216.34",
+            "http://172.15.255.255:3000",
+            "http://172.32.0.1:3000",
+            "http://100.63.255.255:3000",
+            "http://100.128.0.1:3000",
+            "http://[2606:4700::1111]:3000",
+            "http://[::ffff:8.8.8.8]:3000",
+            "http://local:3000",
+            "http://.local:3000",
+            "ftp://192.168.1.50",
+            "javascript://music.example.com/%0aalert(1)",
+            "file:///tmp/index.html",
+            "musichoarder://auth",
+            "https:///overview",
+            "http:///overview",
+            "/overview",
+        ]
+        for raw in disallowedURLs {
+            let url = try XCTUnwrap(URL(string: raw), raw)
+            XCTAssertFalse(ShellServerPlugin.isAllowedServerURL(url), raw)
+        }
+
+        var emptyHTTPS = URLComponents()
+        emptyHTTPS.scheme = "https"
+        emptyHTTPS.host = ""
+        XCTAssertFalse(ShellServerPlugin.isAllowedServerURL(try XCTUnwrap(emptyHTTPS.url)))
+
+        var emptyHTTP = URLComponents()
+        emptyHTTP.scheme = "http"
+        emptyHTTP.host = ""
+        XCTAssertFalse(ShellServerPlugin.isAllowedServerURL(try XCTUnwrap(emptyHTTP.url)))
+    }
+
     // MARK: - EqualizerDSP & EqualizerProcessor
 
     func testEqualizerClampsBandsAndComputesHeadroom() {
