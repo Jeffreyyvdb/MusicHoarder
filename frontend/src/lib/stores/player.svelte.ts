@@ -32,6 +32,12 @@ import {
 } from '#lib/player-snapshot.ts';
 import { describeDevice } from '#lib/playback-sync/device.ts';
 import { computeTrackGain } from '#lib/audio/replay-gain.ts';
+import {
+  clampBandGainDb,
+  computeEqualizerHeadroomLinear,
+  EQUALIZER_BANDS,
+  EQUALIZER_PEAKING_Q
+} from '#lib/audio/equalizer.ts';
 import { playbackSettingsStore } from '#lib/stores/playback-settings.svelte.ts';
 import { previousAction } from '#lib/player-seek.ts';
 import { shuffleUpcoming, startShuffled, unshuffle } from '#lib/player-shuffle.ts';
@@ -1078,14 +1084,16 @@ function confirmSuspectedFormat() {
   });
 }
 
-// ── Web Audio ReplayGain GainNode ──────────────────────────────────────────
-// Routes the browser's HTMLAudioElement through a GainNode so per-track linear gain (both
-// attenuation and boost with anti-clipping peak limiting) multiplies user volume without
-// modifying source files or server streams. Connected lazily when normalization is enabled; once
+// ── Web Audio ReplayGain + 10-Band Graphic Equalizer ───────────────────────
+// Routes the browser's HTMLAudioElement through 10 ISO BiquadFilterNodes (lowshelf at 31 Hz,
+// peaking filters from 62 Hz to 8 kHz, highshelf at 16 kHz) and an output GainNode so per-track
+// ReplayGain scaling and equalizer shaping apply locally without modifying source files or server
+// streams. Connected lazily when normalization or the equalizer is enabled; once
 // `createMediaElementSource` binds the singleton `<audio>` element it stays bound for the
-// element's lifetime, so disabling normalization or activating AirPlay falls back to unity
-// `GainNode` gain (`1 * volumeState`) rather than recreating the element mid-track.
+// element's lifetime, so disabling EQ/normalization or activating AirPlay zeroes all filter gains
+// and falls back to unity `GainNode` gain (`1 * volumeState`) rather than recreating the element.
 let audioCtx: AudioContext | null = null;
+let eqFilterNodes: BiquadFilterNode[] = [];
 let gainNode: GainNode | null = null;
 let webAudioElement: PlayerAudio | null = null;
 let webAudioUnavailable = false;
@@ -1115,15 +1123,43 @@ function ensureWebAudioGain(el: PlayerAudio): GainNode | null {
     }
     const source = ctx.createMediaElementSource(el as HTMLAudioElement);
     const gain = ctx.createGain();
-    source.connect(gain);
+    const filters: BiquadFilterNode[] = [];
+    if (typeof ctx.createBiquadFilter === 'function') {
+      let previous: AudioNode = source;
+      for (const band of EQUALIZER_BANDS) {
+        const filter = ctx.createBiquadFilter();
+        filter.type = band.filterType;
+        filter.frequency.value = band.frequency;
+        if (band.filterType === 'peaking') {
+          filter.Q.value = EQUALIZER_PEAKING_Q;
+        }
+        filter.gain.value = 0;
+        previous.connect(filter);
+        previous = filter;
+        filters.push(filter);
+      }
+      previous.connect(gain);
+    } else {
+      source.connect(gain);
+    }
     gain.connect(ctx.destination);
     audioCtx = ctx;
+    eqFilterNodes = filters;
     gainNode = gain;
     webAudioElement = el;
     return gain;
   } catch {
     webAudioUnavailable = true;
     return null;
+  }
+}
+
+function applyEqualizerFilters() {
+  if (eqFilterNodes.length !== EQUALIZER_BANDS.length) return;
+  const active = playbackSettingsStore.equalizerEnabled && !airPlayWireless;
+  const bands = playbackSettingsStore.equalizerBands;
+  for (let i = 0; i < eqFilterNodes.length; i++) {
+    eqFilterNodes[i].gain.value = active ? clampBandGainDb(bands[i] ?? 0) : 0;
   }
 }
 
@@ -1137,10 +1173,18 @@ function applyCurrentGain() {
     return;
   }
 
-  const effective = Math.max(0, volumeState * nextGain);
-  if (playbackSettingsStore.enabled && !airPlayWireless) {
+  const eqActive = playbackSettingsStore.equalizerEnabled && !airPlayWireless;
+  const eqHeadroom = eqActive
+    ? computeEqualizerHeadroomLinear(playbackSettingsStore.equalizerBands, true)
+    : 1;
+  const effective = Math.max(0, volumeState * nextGain * eqHeadroom);
+  const wantsWebAudio =
+    (playbackSettingsStore.enabled || playbackSettingsStore.equalizerEnabled) && !airPlayWireless;
+
+  if (wantsWebAudio) {
     const node = ensureWebAudioGain(el);
     if (node) {
+      applyEqualizerFilters();
       el.volume = 1;
       node.gain.value = effective;
       if (audioCtx?.state === 'suspended' && !el.paused) {
@@ -1151,6 +1195,7 @@ function applyCurrentGain() {
   }
 
   if (gainNode && webAudioElement === el) {
+    applyEqualizerFilters();
     el.volume = 1;
     gainNode.gain.value = effective;
     if (audioCtx?.state === 'suspended' && !el.paused) {
@@ -1159,7 +1204,8 @@ function applyCurrentGain() {
     return;
   }
 
-  el.volume = Math.max(0, Math.min(1, effective));
+  // No audio graph, so no boost to leave headroom for.
+  el.volume = Math.max(0, Math.min(1, volumeState * nextGain));
 }
 
 function onNormalizationSettingsChanged() {
@@ -1172,7 +1218,20 @@ function onNormalizationSettingsChanged() {
   });
 }
 
+function onEqualizerSettingsChanged() {
+  untrack(() => {
+    applyCurrentGain();
+    if (nativeEl) {
+      nativeEl.setEqualizer(
+        playbackSettingsStore.equalizerEnabled,
+        playbackSettingsStore.equalizerBands
+      );
+    }
+  });
+}
+
 playbackSettingsStore.subscribe(onNormalizationSettingsChanged);
+playbackSettingsStore.subscribeEqualizer(onEqualizerSettingsChanged);
 
 /**
  * Own the audio element imperatively rather than rendering it in a component.
@@ -1202,6 +1261,10 @@ function ensureAudioEl(): PlayerAudio | null {
     native.onRemote = remoteCommand;
     nativeEl = native;
     airPlayAvailable = native.hasRoutePicker; // iOS's route sheet is always there to open
+    native.setEqualizer(
+      playbackSettingsStore.equalizerEnabled,
+      playbackSettingsStore.equalizerBands
+    );
   } else if (typeof window !== 'undefined' && 'WebKitPlaybackTargetAvailabilityEvent' in window) {
     el.setAttribute('x-webkit-airplay', 'allow');
     el.addEventListener('webkitplaybacktargetavailabilitychanged', (event) => {
