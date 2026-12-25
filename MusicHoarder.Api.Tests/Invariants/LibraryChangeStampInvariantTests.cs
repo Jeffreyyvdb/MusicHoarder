@@ -65,7 +65,8 @@ public class LibraryChangeStampInvariantTests(ITestOutputHelper output)
     [Fact]
     public void The_coverage_model_is_the_stamps_own_sql()
     {
-        var sql = System.Text.RegularExpressions.Regex.Replace(StampSql(), @"\s+", " ");
+        var sql = System.Text.RegularExpressions.Regex.Replace(
+            StampSql().Replace(SnapshotCache.ServerRunSql, "", StringComparison.Ordinal), @"\s+", " ");
         output.WriteLine(sql);
         string[] fragments =
         [

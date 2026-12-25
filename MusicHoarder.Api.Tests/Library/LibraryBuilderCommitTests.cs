@@ -83,8 +83,7 @@ public class LibraryBuilderCommitTests
         Assert.Equal(Destination, built.DestinationPath);
         var fields = await db.LibraryWriteEvents.IgnoreQueryFilters().Where(e => e.SongId != null)
             .Select(e => e.FieldName).ToListAsync();
-        Assert.NotEmpty(fields);
-        Assert.Equal(fields.Distinct().Count(), fields.Count);
+        Assert.Equal(["Album", "Title"], fields.Order());
     }
 
     [PostgresFact]
@@ -121,11 +120,27 @@ public class LibraryBuilderCommitTests
         Assert.NotNull((await db.Songs.SingleAsync()).LastWrittenTagsJson);
     }
 
+    [PostgresFact]
+    public async Task TheServerRunNamesTheCheckpointer_WhichACrashStartsAnew()
+    {
+        await using var pg = await PostgresTestDatabase.CreateAsync();
+        await using var db = pg.NewContext();
+
+        var run = await db.Database.SqlQueryRaw<string>($"SELECT {SnapshotCache.ServerRunSql} AS \"Value\"").SingleAsync();
+
+        Assert.All(run.Split('/'), part => Assert.True(DateTimeOffset.TryParse(part, out _), run));
+        Assert.Equal(2, run.Split('/').Length);
+    }
+
     private static async Task AddAsync(PostgresTestDatabase pg, params SongMetadata[] songs)
     {
         await using var db = pg.NewContext();
         foreach (var song in songs)
-            song.Genre = "House";
+        {
+            song.CaptureOriginalMetadata();
+            song.OriginalTitle = "track";
+            song.OriginalAlbum = "album";
+        }
         db.Songs.AddRange(songs);
         await db.SaveChangesAsync();
     }

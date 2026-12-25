@@ -21,11 +21,21 @@ namespace MusicHoarder.Api.Persistence;
 public sealed class SnapshotCache
 {
     /// <summary>
+    /// Names one run of the database server as SQL text. When a single backend is killed, Postgres recovers
+    /// from its log without a new start time, and commits that did not wait for the disk
+    /// (<c>synchronous_commit = off</c>) are gone: their transaction ids and row versions are handed out
+    /// again. The checkpointer is started anew then. A role that may not see it gets the start time alone.
+    /// </summary>
+    internal const string ServerRunSql =
+        "concat_ws('/', pg_postmaster_start_time(), "
+        + "(SELECT backend_start FROM pg_stat_get_activity(NULL) WHERE backend_type = 'checkpointer'))";
+
+    /// <summary>
     /// The snapshot as SQL text, with the database and the server run it belongs to: a restore to an
     /// earlier point hands the same transaction ids out again, and cannot happen without a restart.
     /// </summary>
     internal const string SnapshotSql =
-        "concat_ws('|', current_database(), pg_postmaster_start_time(), pg_current_snapshot())";
+        $"concat_ws('|', current_database(), {ServerRunSql}, pg_current_snapshot())";
 
     /// <summary>Answers held over all accounts. The callers keep them small: counts and short lists.</summary>
     private const int MaxHeld = 500;
