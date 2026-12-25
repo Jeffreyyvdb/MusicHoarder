@@ -155,6 +155,8 @@ public final class DownloadWorker extends Worker {
 
     /** Ends this run, so that nothing keeps the phone awake during the pause. */
     private Result pause(DownloadCenter center, DownloadCenter.WorkItem item, @Nullable String retryAfter) {
+        // Stopped means a newer request may already be running: leave that one alone.
+        if (isStopped()) return Result.retry();
         center.resumeAfter(item, DownloadBackoff.pauseMs(pauses, retryAfter), pauses + 1);
         // The new request replaces this one; this result only counts if it could not be made.
         return Result.retry();
