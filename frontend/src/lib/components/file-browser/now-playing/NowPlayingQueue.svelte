@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ListMusic, Menu } from '@lucide/svelte';
+  import { ListMusic, Menu, Repeat, Repeat1 } from '@lucide/svelte';
   import Cover from '#lib/components/file-browser/Cover.svelte';
   import { EmptyState } from '#lib/components/ui/empty-state/index.ts';
   import { swipeRow } from '#lib/actions/swipe-row.ts';
@@ -50,10 +50,20 @@
 
   const current = $derived(playerStore.currentSong);
   const upNext = $derived(playerStore.upNext);
+  const repeat = $derived(playerStore.repeat);
+  const repeatLoop = $derived(playerStore.repeatLoop);
   const addedFrom = $derived(playerStore.upNextAddedFrom);
   const addedEnd = $derived(addedFrom + playerStore.upNextAdded);
   const editable = $derived(playerStore.queueEditable);
   const shown = $derived(Math.min(upNext.length, Math.max(addedEnd, 0) + listRows));
+  const shownLoop = $derived(
+    upNext.length > shown
+      ? 0
+      : Math.min(repeatLoop.length, Math.max(0, Math.max(addedEnd, 0) + listRows - upNext.length))
+  );
+  const showEmptyState = $derived(
+    upNext.length === 0 && !(current && (repeat === 'all' || repeat === 'one'))
+  );
 
   type Section = { kind: 'added' | 'list'; start: number; end: number };
   /**
@@ -90,6 +100,17 @@
     });
   });
 
+  const loopKeys = $derived.by(() => {
+    const seen = new Map<number, number>();
+    return repeatLoop.slice(0, shownLoop).map((song) => {
+      const n = seen.get(song.id) ?? 0;
+      seen.set(song.id, n + 1);
+      return `loop:${song.id}:${n}`;
+    });
+  });
+
+  const allKeys = $derived([...keys, ...loopKeys]);
+
   // Rows are built where someone can see them: a screenful on the first frame, then each one that
   // comes within two screens of the view (`#lib/viewport-fill.ts`). Opening the queue built all of
   // up to a hundred rows in one frame before anything moved.
@@ -99,13 +120,13 @@
   let nowPlayingHeadingEl = $state<HTMLHeadingElement | null>(null);
   const buildState = createViewportBuildState();
   buildState.sync(
-    untrack(() => keys),
+    untrack(() => allKeys),
     FIRST_FILL,
     (key) => key
   );
   $effect(() => {
     const list = listEl;
-    const rowKeys = keys;
+    const rowKeys = allKeys;
     untrack(() => buildState.sync(rowKeys, FIRST_FILL, (key) => key));
     if (!list) return;
     const watcher = watchNearViewport(list, {
@@ -204,14 +225,19 @@
     ]);
   }
 
-  const moreCount = $derived(upNext.length - shown);
+  const moreCount = $derived(upNext.length - shown + (repeatLoop.length - shownLoop));
 </script>
 
-{#snippet sectionHeader(section: Section)}
+{#snippet sectionHeader(section: Section, isFirst: boolean)}
   <div class="flex min-h-11 items-end justify-between gap-3 px-4 pt-4 pb-1.5">
-    <h3 class="text-headline md:text-[0.9375rem] md:font-semibold">
-      {section.kind === 'added' ? 'Next in queue' : 'Up next'}
-    </h3>
+    <div class="min-w-0">
+      <h3 class="text-headline md:text-[0.9375rem] md:font-semibold">
+        {section.kind === 'added' ? 'Next in queue' : 'Up next'}
+      </h3>
+      {#if repeat === 'one' && isFirst}
+        <p class="text-footnote text-muted-foreground">Plays after repeat ends</p>
+      {/if}
+    </div>
     {#if section.kind === 'added' && editable}
       <button
         type="button"
@@ -240,7 +266,7 @@
   )}
 >
   {#if current}
-    <div class="flex min-h-11 items-end px-4 pt-2 pb-1.5">
+    <div class="flex min-h-11 items-end justify-between gap-3 px-4 pt-2 pb-1.5">
       <h3
         bind:this={nowPlayingHeadingEl}
         tabindex="-1"
@@ -248,6 +274,14 @@
       >
         Now playing
       </h3>
+      {#if repeat === 'one'}
+        <span
+          class="text-footnote inline-flex shrink-0 items-center gap-1.5 font-medium text-[var(--np-liked,var(--primary))]"
+        >
+          <Repeat1 class="size-3.5 shrink-0" aria-hidden="true" />
+          Repeating this song
+        </span>
+      {/if}
     </div>
     <div class="flex h-16 items-center gap-3 px-4 md:h-14">
       <Cover
@@ -263,7 +297,7 @@
     </div>
   {/if}
 
-  {#if upNext.length === 0}
+  {#if showEmptyState}
     <div
       bind:this={emptyStateEl}
       tabindex="-1"
@@ -280,8 +314,8 @@
   {/if}
 
   <div bind:this={listEl}>
-    {#each sections as section (`${section.kind}:${section.start}`)}
-      {@render sectionHeader(section)}
+    {#each sections as section, sectionIdx (`${section.kind}:${section.start}`)}
+      {@render sectionHeader(section, sectionIdx === 0)}
       <ol class="relative" aria-label={section.kind === 'added' ? 'Next in queue' : 'Up next'}>
         {#each upNext.slice(section.start, section.end) as song, i (keys[section.start + i])}
           {@const pos = section.start + i}
@@ -368,6 +402,50 @@
         {/each}
       </ol>
     {/each}
+
+    {#if shownLoop > 0}
+      <div class="flex min-h-11 items-end justify-between gap-3 px-4 pt-4 pb-1.5">
+        <h3 class="text-headline flex items-center gap-2 md:text-[0.9375rem] md:font-semibold">
+          <span>Repeating from start</span>
+          <Repeat
+            class="size-4 shrink-0 text-[var(--np-liked,var(--primary))]"
+            aria-hidden="true"
+          />
+        </h3>
+      </div>
+      <ol class="relative" aria-label="Repeating from start">
+        {#each repeatLoop.slice(0, shownLoop) as song, i (loopKeys[i])}
+          {@const key = loopKeys[i]}
+          {#if !buildState.isBuilt(key)}
+            <li class="h-16 md:h-14" data-queue-key={key}>
+              <span class="sr-only">{song.title}, {song.artist}</span>
+            </li>
+          {:else}
+            <li data-queue-key={key} class="group relative flex h-16 items-center md:h-14">
+              <button
+                type="button"
+                class="focus-visible:ring-ring flex h-full min-w-0 flex-1 items-center gap-3 rounded-lg px-4 text-left focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset active:bg-[var(--np-fill)]"
+                aria-label={`Play ${song.title} by ${song.artist} now`}
+                disabled={!editable}
+                onclick={() => playerStore.skipToRepeatLoop(i)}
+              >
+                <Cover
+                  eager
+                  artist={song.artist}
+                  title={song.album ?? song.title}
+                  coverUrl={song.coverUrl}
+                  size={48}
+                  corner={6}
+                  dprCap={3}
+                  class="md:size-10!"
+                />
+                {@render songText(song)}
+              </button>
+            </li>
+          {/if}
+        {/each}
+      </ol>
+    {/if}
   </div>
 
   {#if moreCount > 0}

@@ -5,7 +5,6 @@ import { liveAnnouncer } from '#lib/stores/live-announcer.svelte.ts';
 let mobileFlag = false;
 let boundTriggerRef: HTMLElement | null = null;
 const captured: {
-  desktopMenu?: unknown;
   changeServerDialogs?: unknown;
   dialogClose?: (event: Event) => void;
   alertDialogClose?: (event: Event) => void;
@@ -65,11 +64,22 @@ vi.mock('#lib/components/LazyOverlay.svelte', () => ({
     renderer: unknown,
     props?: { children?: (r: unknown, component: unknown) => void; load?: () => Promise<unknown> }
   ) => {
-    if (String(props?.load).includes('AccountButtonDesktopMenu')) {
-      props?.children?.(renderer, captured.desktopMenu);
-    } else if (String(props?.load).includes('ChangeServerDialogs')) {
+    if (String(props?.load).includes('ChangeServerDialogs')) {
       props?.children?.(renderer, captured.changeServerDialogs);
     }
+  }
+}));
+
+vi.mock('#lib/components/ui/dropdown-menu/LazyDropdownMenu.svelte', () => ({
+  default: (
+    renderer: unknown,
+    props?: {
+      triggerRef?: HTMLElement | null;
+      trigger?: (r: unknown, args: { props: Record<string, unknown> }) => void;
+    }
+  ) => {
+    if (props && props.triggerRef !== boundTriggerRef) props.triggerRef = boundTriggerRef;
+    props?.trigger?.(renderer, { props: {} });
   }
 }));
 
@@ -164,9 +174,6 @@ const changeServerDialogsModule = (await import('./ChangeServerDialogs.svelte'))
 captured.changeServerDialogs = changeServerDialogsModule.default;
 const { SERVER_ERROR_MESSAGES, announceServerError, resolveServerErrorMessage } =
   changeServerDialogsModule;
-
-const { default: AccountButtonDesktopMenu } = await import('./AccountButtonDesktopMenu.svelte');
-captured.desktopMenu = AccountButtonDesktopMenu;
 
 const { default: AccountButton } = await import('./AccountButton.svelte');
 

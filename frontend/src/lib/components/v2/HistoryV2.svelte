@@ -26,6 +26,7 @@
     historyFilterSummary,
     historyIcon,
     isDefaultHistoryFilter,
+    resolveHistoryDateWindow,
     resolveHistoryEmptyState,
     type HistoryEmptyActionId,
     type HistoryRangeKey
@@ -69,22 +70,20 @@
   let forbidden = $state(false);
   let expanded = $state<Set<string>>(new Set());
 
-  // The {from,to} ISO window for the current range. `null` for a half-filled custom range.
-  const dateWindow = $derived.by((): { from?: string; to?: string } | null => {
-    if (range === 'custom') {
-      if (!customFrom || !customTo) return null;
-      // Inclusive end-of-day for `to` so the whole day is covered.
-      return {
-        from: new Date(customFrom).toISOString(),
-        to: new Date(`${customTo}T23:59:59.999`).toISOString()
-      };
-    }
-    const to = new Date();
-    const from = new Date();
-    if (range === '1') from.setHours(0, 0, 0, 0);
-    else from.setDate(from.getDate() - Number(range));
-    return { from: from.toISOString(), to: to.toISOString() };
-  });
+  // The {from,to} ISO window for the current range. `null` for an incomplete or invalid custom range.
+  const dateWindowResult = $derived(resolveHistoryDateWindow({ range, customFrom, customTo }));
+  const dateWindow = $derived(dateWindowResult.status === 'valid' ? dateWindowResult.window : null);
+  const customRangeInvalid = $derived(range === 'custom' && dateWindowResult.status === 'invalid');
+  const customRangeReversed = $derived(
+    range === 'custom' &&
+      dateWindowResult.status === 'invalid' &&
+      dateWindowResult.reason === 'reversed'
+  );
+  const customRangeError = $derived(
+    range === 'custom' && dateWindowResult.status === 'invalid' ? dateWindowResult.message : null
+  );
+  const desktopRangeErrorId = 'history-desktop-custom-range-error';
+  const mobileRangeErrorId = 'history-mobile-custom-range-error';
 
   const selected = $derived([...categories]);
   const anythingInWindow = $derived(Object.values(counts).some((n) => (n ?? 0) > 0));
@@ -108,9 +107,10 @@
   // figure at all — "0 events · Last 7 days" over "History is for administrators" contradicts it.
   const headerMeta = $derived.by(() => {
     if (forbidden) return undefined;
-    const events = loading
-      ? null
-      : `${totalEvents.toLocaleString()} event${totalEvents === 1 ? '' : 's'}`;
+    const events =
+      loading || (range === 'custom' && dateWindow === null)
+        ? null
+        : `${totalEvents.toLocaleString()} event${totalEvents === 1 ? '' : 's'}`;
     if (!compact) return events ?? undefined;
     return [events, historyFilterSummary(filterState)].filter(Boolean).join(' · ') || null;
   });
@@ -205,6 +205,12 @@
     categories = new Set();
   }
 
+  function swapCustomDates() {
+    const prevFrom = customFrom;
+    customFrom = customTo;
+    customTo = prevFrom;
+  }
+
   function handleEmptyAction(id: HistoryEmptyActionId) {
     switch (id) {
       case 'clear-categories':
@@ -269,6 +275,20 @@
         }
       );
     }
+  });
+
+  let lastRangeError: string | null = null;
+  $effect(() => {
+    if (!customRangeError) {
+      lastRangeError = null;
+      return;
+    }
+    if (customRangeError === lastRangeError) return;
+    lastRangeError = customRangeError;
+    liveAnnouncer.announce(customRangeError, {
+      politeness: 'polite',
+      channel: 'history-range-error'
+    });
   });
 
   const rangeItems = HISTORY_RANGES.map((r) => ({ value: r.key, label: r.label }));
@@ -339,7 +359,14 @@
       bind:value={customFrom}
       max={customTo || today}
       aria-label="From date"
-      class="bg-input border-control-border focus-visible:border-ring text-nav-sm focus-ring h-8 shrink-0 rounded-full border px-3"
+      aria-invalid={customRangeInvalid ? 'true' : undefined}
+      aria-describedby={customRangeInvalid ? desktopRangeErrorId : undefined}
+      class={cn(
+        'bg-input text-nav-sm focus-ring h-8 shrink-0 rounded-full border px-3',
+        customRangeInvalid
+          ? 'border-destructive focus-visible:border-destructive'
+          : 'border-control-border focus-visible:border-ring'
+      )}
     />
     <span class="text-muted-foreground text-nav-xs shrink-0" aria-hidden="true">→</span>
     <input
@@ -348,8 +375,30 @@
       min={customFrom || undefined}
       max={today}
       aria-label="To date"
-      class="bg-input border-control-border focus-visible:border-ring text-nav-sm focus-ring h-8 shrink-0 rounded-full border px-3"
+      aria-invalid={customRangeInvalid ? 'true' : undefined}
+      aria-describedby={customRangeInvalid ? desktopRangeErrorId : undefined}
+      class={cn(
+        'bg-input text-nav-sm focus-ring h-8 shrink-0 rounded-full border px-3',
+        customRangeInvalid
+          ? 'border-destructive focus-visible:border-destructive'
+          : 'border-control-border focus-visible:border-ring'
+      )}
     />
+    {#if customRangeError}
+      <span id={desktopRangeErrorId} class="text-destructive-text text-nav-xs shrink-0">
+        {customRangeError}
+      </span>
+      {#if customRangeReversed}
+        <Button
+          variant="gray"
+          size="sm"
+          class="text-primary rounded-full"
+          onclick={swapCustomDates}
+        >
+          Swap dates
+        </Button>
+      {/if}
+    {/if}
   {/if}
   <span class="bg-separator mx-1 h-5 w-px shrink-0" aria-hidden="true"></span>
   <!-- Severity is a different axis from subsystem, so it sits with the range rather than among
@@ -443,16 +492,40 @@
         />
       {:else if range === 'custom' && dateWindow === null}
         <div class="flex flex-col items-center">
-          {@render message('Pick a start and end date')}
-          {#if compact}
-            <Button
-              variant="gray"
-              size="pill"
-              class="text-primary -mt-8"
-              onclick={() => (filtersOpen = true)}
-            >
-              Choose dates
-            </Button>
+          {#if customRangeError}
+            {@render message(
+              customRangeReversed ? 'Start date is after end date' : 'Invalid date range',
+              customRangeError
+            )}
+            <div class="-mt-8 flex flex-wrap justify-center gap-2 px-6">
+              {#if customRangeReversed}
+                <Button variant="gray" size="pill" class="text-primary" onclick={swapCustomDates}>
+                  Swap dates
+                </Button>
+              {/if}
+              {#if compact}
+                <Button
+                  variant="gray"
+                  size="pill"
+                  class="text-primary"
+                  onclick={() => (filtersOpen = true)}
+                >
+                  Choose dates
+                </Button>
+              {/if}
+            </div>
+          {:else}
+            {@render message('Pick a start and end date')}
+            {#if compact}
+              <Button
+                variant="gray"
+                size="pill"
+                class="text-primary -mt-8"
+                onclick={() => (filtersOpen = true)}
+              >
+                Choose dates
+              </Button>
+            {/if}
           {/if}
         </div>
       {:else if loading}
@@ -665,17 +738,44 @@
       </div>
 
       {#if range === 'custom'}
+        {#snippet mobileRangeFooter()}
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span>{customRangeError}</span>
+            {#if customRangeReversed}
+              <Button
+                variant="gray"
+                size="sm"
+                class="text-primary rounded-full"
+                onclick={swapCustomDates}
+              >
+                Swap dates
+              </Button>
+            {/if}
+          </div>
+        {/snippet}
         <!-- Native date pickers (iOS's wheel), 16px so focusing one never zooms the page. The
              field is 44pt tall and draws iOS's 36pt pill behind it (DATE_TARGET). -->
-        <GroupedList.Section header="Custom range">
+        <GroupedList.Section
+          header="Custom range"
+          footer={customRangeError ? mobileRangeFooter : undefined}
+          footerId={customRangeError ? mobileRangeErrorId : undefined}
+          footerRole={customRangeError ? 'alert' : undefined}
+        >
           <GroupedList.Row label="From">
             {#snippet trailing()}
-              <label class={DATE_TARGET}>
+              <label
+                class={cn(
+                  DATE_TARGET,
+                  customRangeInvalid && 'before:border-destructive before:border'
+                )}
+              >
                 <input
                   type="date"
                   bind:value={customFrom}
                   max={customTo || today}
                   aria-label="From date"
+                  aria-invalid={customRangeInvalid ? 'true' : undefined}
+                  aria-describedby={customRangeInvalid ? mobileRangeErrorId : undefined}
                   class={DATE_FIELD}
                 />
               </label>
@@ -683,13 +783,20 @@
           </GroupedList.Row>
           <GroupedList.Row label="To">
             {#snippet trailing()}
-              <label class={DATE_TARGET}>
+              <label
+                class={cn(
+                  DATE_TARGET,
+                  customRangeInvalid && 'before:border-destructive before:border'
+                )}
+              >
                 <input
                   type="date"
                   bind:value={customTo}
                   min={customFrom || undefined}
                   max={today}
                   aria-label="To date"
+                  aria-invalid={customRangeInvalid ? 'true' : undefined}
+                  aria-describedby={customRangeInvalid ? mobileRangeErrorId : undefined}
                   class={DATE_FIELD}
                 />
               </label>

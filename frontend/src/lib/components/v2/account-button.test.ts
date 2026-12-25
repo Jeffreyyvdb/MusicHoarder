@@ -27,16 +27,28 @@ type CapturedPanelProps = {
   onchangeserver: () => void;
 };
 
+type CapturedLazyDropdownProps = {
+  open?: boolean;
+  triggerRef?: HTMLElement | null;
+  trigger?: (renderer: unknown, args: { props: Record<string, unknown> }) => void;
+  content?: (renderer: unknown, mod: unknown, anchor: unknown) => void;
+  error?: (
+    renderer: unknown,
+    retry: () => void,
+    info: { error: unknown; isChunkError: boolean; updateReady: boolean; reload: () => void },
+    props: Record<string, unknown>
+  ) => void;
+};
+
 let capturedOverlays: CapturedOverlay[] = [];
 let capturedOnCloseAutoFocus: ((event: Event) => void) | undefined;
 let capturedPanelProps: CapturedPanelProps | undefined;
+let capturedDesktopTriggerProps: Record<string, unknown> | undefined;
 let renderPanelInOverlay = false;
 let renderFallbackInOverlay = false;
-let renderDesktopMenuFallback = false;
 let renderDesktopMenuError = false;
 let desktopMenuIsChunkError = false;
 let storageDialogOpen = false;
-const desktopMenuHolder: { component?: unknown } = {};
 
 vi.mock('$app/state', () => ({
   page: {
@@ -102,7 +114,7 @@ vi.mock('#lib/components/ui/bottom-sheet/index.ts', () => ({
   Action: () => {}
 }));
 
-vi.mock('#lib/components/ui/dropdown-menu/index.ts', () => ({
+const mockDropdownMenu = {
   Root: (renderer: unknown, props?: { children?: (r: unknown) => void }) => {
     props?.children?.(renderer);
   },
@@ -125,26 +137,42 @@ vi.mock('#lib/components/ui/dropdown-menu/index.ts', () => ({
     capturedOnCloseAutoFocus = props?.onCloseAutoFocus;
     props?.children?.(renderer);
   }
+};
+
+vi.mock('#lib/components/ui/dropdown-menu/index.ts', () => mockDropdownMenu);
+
+vi.mock('#lib/components/ui/dropdown-menu/LazyDropdownMenu.svelte', () => ({
+  default: (renderer: unknown, props: CapturedLazyDropdownProps) => {
+    const triggerProps: Record<string, unknown> = {
+      'aria-haspopup': 'menu',
+      'aria-expanded': Boolean(props.open),
+      onclick: vi.fn(),
+      onkeydown: vi.fn()
+    };
+    capturedDesktopTriggerProps = triggerProps;
+    if (renderDesktopMenuError) {
+      props.error?.(
+        renderer,
+        vi.fn(),
+        {
+          error: new Error('load failed'),
+          isChunkError: desktopMenuIsChunkError,
+          updateReady: false,
+          reload: vi.fn()
+        },
+        triggerProps
+      );
+      return;
+    }
+    props.trigger?.(renderer, { props: triggerProps });
+    props.content?.(renderer, mockDropdownMenu, null);
+  }
 }));
 
 vi.mock('#lib/components/LazyOverlay.svelte', () => ({
   default: (renderer: unknown, props: CapturedOverlay) => {
     capturedOverlays.push(props);
     const loadSource = String(props.load);
-    if (loadSource.includes('AccountButtonDesktopMenu')) {
-      if (renderDesktopMenuError) {
-        props.error?.(renderer, vi.fn(), {
-          error: new Error('load failed'),
-          isChunkError: desktopMenuIsChunkError,
-          reload: vi.fn()
-        });
-      } else if (renderDesktopMenuFallback) {
-        props.fallback?.(renderer);
-      } else {
-        props.children?.(renderer, desktopMenuHolder.component);
-      }
-      return;
-    }
     if (loadSource.includes('AccountPanel')) {
       if (renderPanelInOverlay) {
         props.children?.(renderer, (_r: unknown, panelProps: CapturedPanelProps) => {
@@ -159,9 +187,6 @@ vi.mock('#lib/components/LazyOverlay.svelte', () => ({
 
 import { initialsOf } from '#lib/components/v2/AccountAvatar.svelte';
 import AccountButton from '#lib/components/v2/AccountButton.svelte';
-import AccountButtonDesktopMenu from '#lib/components/v2/AccountButtonDesktopMenu.svelte';
-
-desktopMenuHolder.component = AccountButtonDesktopMenu;
 
 describe('AccountAvatar', () => {
   it('computes two-letter uppercase initials from display name or email fallback', () => {
@@ -182,15 +207,25 @@ describe('AccountButton lazy overlay boundaries and focus handoff', () => {
     storageDialogOpen = false;
     renderPanelInOverlay = false;
     renderFallbackInOverlay = false;
-    renderDesktopMenuFallback = false;
     renderDesktopMenuError = false;
     desktopMenuIsChunkError = false;
     capturedOverlays = [];
     capturedOnCloseAutoFocus = undefined;
     capturedPanelProps = undefined;
+    capturedDesktopTriggerProps = undefined;
   });
 
-  it('keeps the desktop avatar button mounted on AccountButtonDesktopMenu load failure and surfaces Reload app for chunk errors', () => {
+  it('renders the desktop avatar button through LazyDropdownMenu with menu ARIA attributes', () => {
+    const { body } = render(AccountButton, { props: { class: 'ml-1' } });
+
+    expect(body).toContain('aria-label="Account: Alice Example"');
+    expect(body).toContain('aria-haspopup="menu"');
+    expect(body).toContain('aria-expanded="false"');
+    expect(body).toContain('>AL</span>');
+    expect(capturedDesktopTriggerProps).toBeDefined();
+  });
+
+  it('keeps the desktop avatar button mounted on LazyDropdownMenu load failure and surfaces Reload app for chunk errors', () => {
     renderDesktopMenuError = true;
     desktopMenuIsChunkError = false;
     const transient = render(AccountButton, { props: { class: 'ml-1' } });
@@ -204,6 +239,7 @@ describe('AccountButton lazy overlay boundaries and focus handoff', () => {
     const stale = render(AccountButton, { props: { class: 'ml-1' } });
 
     expect(stale.body).toContain('aria-label="Account: Alice Example"');
+    expect(stale.body).toContain('aria-haspopup="menu"');
     expect(stale.body).toContain('>AL</span>');
     expect(stale.body).toContain('Reload app');
   });

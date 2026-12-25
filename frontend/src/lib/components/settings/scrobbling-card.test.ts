@@ -90,4 +90,113 @@ describe('ScrobblingCard', () => {
     expect(html).toContain('All caught up');
     expect(html).toContain('Refresh delivery queue');
   });
+
+  function extractInputTag(html: string, id: string): string {
+    const match = html.match(new RegExp(`<input\\b[^>]*\\bid="${id}"[^>]*>`));
+    if (!match) throw new Error(`Expected <input id="${id}"> to be rendered`);
+    return match[0];
+  }
+
+  it('omits aria-invalid and aria-describedby on ListenBrainz inputs when feedback is absent', () => {
+    const settingsState = createSettingsState();
+    settingsState.account.scrobblingLoaded = true;
+    settingsState.account.scrobblingStatus = makeStatus({
+      listenBrainzConnected: false,
+      listenBrainzUsername: null
+    });
+
+    const html = render(ScrobblingCard, {
+      props: { admin: true, settingsState }
+    }).body;
+
+    const serverUrlInput = extractInputTag(html, 'lb-server-url');
+    const userTokenInput = extractInputTag(html, 'lb-user-token');
+
+    expect(serverUrlInput).not.toContain('aria-invalid=');
+    expect(serverUrlInput).not.toContain('aria-describedby=');
+    expect(userTokenInput).not.toContain('aria-invalid=');
+    expect(userTokenInput).not.toContain('aria-describedby=');
+    expect(html).not.toContain('id="lb-feedback-error"');
+  });
+
+  it('omits aria-invalid and aria-describedby on ListenBrainz inputs when feedback has a success tone', () => {
+    const settingsState = createSettingsState();
+    settingsState.account.scrobblingLoaded = true;
+    settingsState.account.scrobblingStatus = makeStatus({
+      listenBrainzConnected: false,
+      listenBrainzUsername: null
+    });
+
+    const html = render(ScrobblingCard, {
+      props: {
+        admin: true,
+        settingsState,
+        initialLbFeedback: { tone: 'success', message: 'Connected as alex_lb.' }
+      }
+    }).body;
+
+    const serverUrlInput = extractInputTag(html, 'lb-server-url');
+    const userTokenInput = extractInputTag(html, 'lb-user-token');
+
+    expect(serverUrlInput).not.toContain('aria-invalid=');
+    expect(serverUrlInput).not.toContain('aria-describedby=');
+    expect(userTokenInput).not.toContain('aria-invalid=');
+    expect(userTokenInput).not.toContain('aria-describedby=');
+    expect(html).not.toContain('id="lb-feedback-error"');
+    expect(html).toContain('role="status"');
+    expect(html).toContain('Connected as alex_lb.');
+  });
+
+  it('links both ListenBrainz inputs to lb-feedback-error when feedback has an error tone', () => {
+    const settingsState = createSettingsState();
+    settingsState.account.scrobblingLoaded = true;
+    settingsState.account.scrobblingStatus = makeStatus({
+      listenBrainzConnected: false,
+      listenBrainzUsername: null
+    });
+
+    const html = render(ScrobblingCard, {
+      props: {
+        admin: true,
+        settingsState,
+        initialLbFeedback: { tone: 'error', message: 'Invalid ListenBrainz user token.' }
+      }
+    }).body;
+
+    const serverUrlInput = extractInputTag(html, 'lb-server-url');
+    const userTokenInput = extractInputTag(html, 'lb-user-token');
+
+    expect(serverUrlInput).toContain('aria-invalid="true"');
+    expect(serverUrlInput).toContain('aria-describedby="lb-feedback-error"');
+    expect(userTokenInput).toContain('aria-invalid="true"');
+    expect(userTokenInput).toContain('aria-describedby="lb-feedback-error"');
+    expect(html).toContain('id="lb-feedback-error"');
+    expect(html).toContain('role="alert"');
+    expect(html).toContain('Invalid ListenBrainz user token.');
+  });
+
+  it('links the user token input to lb-feedback-error for non-admin users when feedback has an error tone', () => {
+    const settingsState = createSettingsState();
+    settingsState.account.scrobblingLoaded = true;
+    settingsState.account.scrobblingStatus = makeStatus({
+      listenBrainzConnected: false,
+      listenBrainzUsername: null
+    });
+
+    const html = render(ScrobblingCard, {
+      props: {
+        admin: false,
+        settingsState,
+        initialLbFeedback: { tone: 'error', message: 'Invalid ListenBrainz user token.' }
+      }
+    }).body;
+
+    const userTokenInput = extractInputTag(html, 'lb-user-token');
+
+    expect(html).not.toContain('id="lb-server-url"');
+    expect(userTokenInput).toContain('aria-invalid="true"');
+    expect(userTokenInput).toContain('aria-describedby="lb-feedback-error"');
+    expect(html).toContain('id="lb-feedback-error"');
+    expect(html).toContain('role="alert"');
+  });
 });

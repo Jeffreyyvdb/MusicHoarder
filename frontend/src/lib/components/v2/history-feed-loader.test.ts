@@ -5,6 +5,7 @@ import {
   type HistoryFeedResponse,
   type HistorySummary
 } from '#lib/api-client.ts';
+import { resolveHistoryDateWindow } from '#lib/history.ts';
 import { createHistoryFeedLoader, type HistoryDateWindow } from './history-feed-loader.ts';
 
 function deferred<T>() {
@@ -370,5 +371,40 @@ describe('createHistoryFeedLoader', () => {
     expect(onForbidden).toHaveBeenCalledTimes(1);
     expect(onError).not.toHaveBeenCalled();
     expect(loadMoreError).toBeNull();
+  });
+
+  it('suppresses fetchPage and clears summaries when custom range is reversed', async () => {
+    const fetchPage = vi.fn();
+    const onEmptyWindow = vi.fn();
+    const onLoadingChange = vi.fn();
+    const resolved = resolveHistoryDateWindow({
+      range: 'custom',
+      customFrom: '2026-08-15',
+      customTo: '2026-08-12'
+    });
+
+    const loader = createHistoryFeedLoader({
+      getDateWindow: () => (resolved.status === 'valid' ? resolved.window : null),
+      getSelectedCategories: () => undefined,
+      getProblemsOnly: () => false,
+      getSummaries: () => [makeSummary('row-1')],
+      getNextCursor: () => 'cursor-1',
+      fetchPage,
+      onLoadingChange,
+      onLoadingMoreChange: vi.fn(),
+      onLoadSuccess: vi.fn(),
+      onEmptyWindow,
+      onForbidden: vi.fn(),
+      onError: vi.fn(),
+      onLoadMoreErrorChange: vi.fn(),
+      onAppendPage: vi.fn()
+    });
+
+    await loader.load();
+
+    expect(resolved.status).toBe('invalid');
+    expect(fetchPage).not.toHaveBeenCalled();
+    expect(onEmptyWindow).toHaveBeenCalledTimes(1);
+    expect(onLoadingChange).toHaveBeenCalledWith(false);
   });
 });
