@@ -292,10 +292,26 @@ final class DownloadManifest {
         return !waitingSongIds.isEmpty();
     }
 
+    /**
+     * The waiting song the server refused least often, by id among equals, so a song it cannot
+     * deliver does not hold up the ones it can.
+     */
     @Nullable
-    Song nextWaiting() {
-        if (waitingSongIds.isEmpty()) return null;
-        Song song = songs.get(waitingSongIds.first());
+    Song nextWaiting(Map<Integer, Integer> refusals) {
+        Integer next = null;
+        int fewest = Integer.MAX_VALUE;
+        for (Integer id : waitingSongIds) {
+            Integer count = refusals.get(id);
+            if (count == null) {
+                next = id;
+                break;
+            }
+            if (count < fewest) {
+                next = id;
+                fewest = count;
+            }
+        }
+        Song song = next == null ? null : songs.get(next);
         return song == null ? null : song.copy();
     }
 

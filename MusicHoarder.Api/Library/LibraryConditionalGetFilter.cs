@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.WebUtilities;
@@ -40,33 +41,48 @@ public sealed class LibraryConditionalGetFilter : IEndpointFilter
         var etag = EtagFor(stamp, http.Request);
         if (IsHeldByClient(http.Request, etag))
         {
-            http.Response.Headers.ETag = etag.ToString();
+            SetValidator(http.Response, etag);
             http.Response.Headers.Append(HeaderNames.Vary, HeaderNames.AcceptEncoding);
             return Results.StatusCode(StatusCodes.Status304NotModified);
         }
 
+        http.Features.Set(new LibraryStampFeature(stamp));
         var cache = http.RequestServices.GetService<LibraryListBodyCache>();
-        var caller = http.RequestServices.GetService<Auth.ICurrentUserAccessor>()?.UserId ?? Guid.Empty;
-        var variant = $"{http.Request.PathBase}{http.Request.Path}{http.Request.QueryString}";
-        if (cache is not null && cache.TryGet(caller, variant, etag, out var stored))
+        object? result = null;
+        if (cache is null)
         {
-            http.Response.Headers.ETag = etag.ToString();
-            return new StoredBodyResult(stored);
+            result = await next(context);
+            if (IsList(result))
+                SetValidator(http.Response, etag);
+            return result;
         }
 
-        http.Features.Set(new LibraryStampFeature(stamp));
-        var result = await next(context);
-        // Only once the handler has produced the list: a failure must not go out carrying a tag.
-        if (result is not (IResult list and IStatusCodeHttpResult { StatusCode: StatusCodes.Status200OK }))
+        var caller = http.RequestServices.GetService<Auth.ICurrentUserAccessor>()?.UserId ?? Guid.Empty;
+        var variant = $"{http.Request.PathBase}{http.Request.Path}{http.Request.QueryString}";
+        var body = await cache.GetOrRenderAsync(caller, variant, etag, async () =>
+        {
+            result = await next(context);
+            return IsList(result) ? await RenderAsync((IResult)result!, http) : null;
+        }, http.RequestAborted);
+        if (body is null)
             return result;
 
-        http.Response.Headers.ETag = etag.ToString();
-        if (cache is null)
-            return result;
-
-        var body = await RenderAsync(list, http);
-        cache.Set(caller, variant, etag, body);
+        SetValidator(http.Response, etag);
         return new StoredBodyResult(body);
+    }
+
+    /// <summary>Anything else the handler answers, a failure above all, must not go out carrying a tag.</summary>
+    private static bool IsList(object? result) =>
+        result is IResult and IStatusCodeHttpResult { StatusCode: StatusCodes.Status200OK };
+
+    /// <summary>
+    /// The browser may keep the list, but has to ask before every use: the next request can come from
+    /// another account on the same browser. A proxy in between may not keep it at all.
+    /// </summary>
+    private static void SetValidator(HttpResponse response, EntityTagHeaderValue etag)
+    {
+        response.Headers.ETag = etag.ToString();
+        response.Headers.CacheControl = "private, no-cache";
     }
 
     /// <summary>
@@ -77,7 +93,7 @@ public sealed class LibraryConditionalGetFilter : IEndpointFilter
     private static async Task<LibraryListBodyCache.Body> RenderAsync(IResult result, HttpContext http)
     {
         var original = http.Response.Body;
-        using var buffer = new MemoryStream();
+        using var buffer = new LibraryListBodyCache.Compressor();
         http.Response.Body = buffer;
         try
         {
@@ -92,7 +108,7 @@ public sealed class LibraryConditionalGetFilter : IEndpointFilter
         // buffer looks like a finished one. Kept, it would be sent as the caller's library until the next change.
         http.RequestAborted.ThrowIfCancellationRequested();
 
-        return new LibraryListBodyCache.Body(buffer.ToArray(), http.Response.ContentType);
+        return buffer.Finish(http.Response.ContentType);
     }
 
     private sealed class StoredBodyResult(LibraryListBodyCache.Body body) : IResult, IStatusCodeHttpResult, IContentTypeHttpResult
@@ -100,19 +116,23 @@ public sealed class LibraryConditionalGetFilter : IEndpointFilter
         public int? StatusCode => StatusCodes.Status200OK;
         public string? ContentType => body.ContentType;
 
-        public Task ExecuteAsync(HttpContext httpContext)
+        public async Task ExecuteAsync(HttpContext httpContext)
         {
-            httpContext.Response.StatusCode = StatusCodes.Status200OK;
-            httpContext.Response.ContentType = body.ContentType;
-            httpContext.Response.Headers.Append(HeaderNames.Vary, HeaderNames.AcceptEncoding);
-            var bytes = body.Bytes;
+            var response = httpContext.Response;
+            response.StatusCode = StatusCodes.Status200OK;
+            response.ContentType = body.ContentType;
+            response.Headers.Append(HeaderNames.Vary, HeaderNames.AcceptEncoding);
             if (TakesBrotli(httpContext.Request))
             {
-                bytes = body.Brotli;
-                httpContext.Response.Headers.ContentEncoding = "br";
+                response.Headers.ContentEncoding = "br";
+                response.ContentLength = body.Brotli.Length;
+                await response.Body.WriteAsync(body.Brotli, httpContext.RequestAborted);
+                return;
             }
-            httpContext.Response.ContentLength = bytes.Length;
-            return httpContext.Response.Body.WriteAsync(bytes, httpContext.RequestAborted).AsTask();
+
+            response.ContentLength = body.PlainLength;
+            await using var plain = new BrotliStream(new MemoryStream(body.Brotli), CompressionMode.Decompress);
+            await plain.CopyToAsync(response.Body, httpContext.RequestAborted);
         }
     }
 

@@ -9,6 +9,7 @@ import static org.junit.Assert.assertTrue;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import org.junit.Test;
 
 public class DownloadManifestTest {
@@ -196,10 +197,24 @@ public class DownloadManifestTest {
     }
 
     @Test
+    public void nextWaiting_leaves_refused_songs_until_the_others_are_done() {
+        DownloadManifest manifest = new DownloadManifest();
+        manifest.keep(
+            collection("album:1", 10, 20, 30),
+            Arrays.asList(song(10, "flac"), song(20, "flac"), song(30, "flac")),
+            false
+        );
+
+        assertEquals(20, manifest.nextWaiting(Map.of(10, 1)).id);
+        assertEquals(30, manifest.nextWaiting(Map.of(10, 1, 20, 1)).id);
+        assertEquals(20, manifest.nextWaiting(Map.of(10, 2, 20, 1, 30, 1)).id);
+    }
+
+    @Test
     public void nextWaiting_returns_lowest_id_and_tracks_all_state_transitions() {
         DownloadManifest manifest = new DownloadManifest();
         assertFalse(manifest.hasWaiting());
-        assertNull(manifest.nextWaiting());
+        assertNull(manifest.nextWaiting(Collections.emptyMap()));
 
         DownloadManifest.Song s30 = song(30, "mp3");
         DownloadManifest.Song s10 = song(10, "flac");
@@ -207,36 +222,36 @@ public class DownloadManifestTest {
         manifest.keep(collection("album:1", 30, 10, 20), Arrays.asList(s30, s10, s20), false);
 
         assertTrue(manifest.hasWaiting());
-        assertEquals(10, manifest.nextWaiting().id);
+        assertEquals(10, manifest.nextWaiting(Collections.emptyMap()).id);
 
         manifest.arrived(10, s10.url, 512L);
         assertTrue(manifest.hasWaiting());
-        assertEquals(20, manifest.nextWaiting().id);
+        assertEquals(20, manifest.nextWaiting(Collections.emptyMap()).id);
 
         manifest.failed(20, s20.url, DownloadManifest.Failure.NETWORK);
         assertTrue(manifest.hasWaiting());
-        assertEquals(30, manifest.nextWaiting().id);
+        assertEquals(30, manifest.nextWaiting(Collections.emptyMap()).id);
 
         assertEquals(1, manifest.failAllWaiting(DownloadManifest.Failure.SPACE));
         assertFalse(manifest.hasWaiting());
-        assertNull(manifest.nextWaiting());
+        assertNull(manifest.nextWaiting(Collections.emptyMap()));
 
         assertEquals(1, manifest.retryFailed(DownloadManifest.Failure.SPACE));
         assertTrue(manifest.hasWaiting());
-        assertEquals(30, manifest.nextWaiting().id);
+        assertEquals(30, manifest.nextWaiting(Collections.emptyMap()).id);
 
         assertEquals(1, manifest.retryFailed(null));
-        assertEquals(20, manifest.nextWaiting().id);
+        assertEquals(20, manifest.nextWaiting(Collections.emptyMap()).id);
 
         manifest.lost(10);
-        assertEquals(10, manifest.nextWaiting().id);
+        assertEquals(10, manifest.nextWaiting(Collections.emptyMap()).id);
 
         manifest.removeSong(10);
-        assertEquals(20, manifest.nextWaiting().id);
+        assertEquals(20, manifest.nextWaiting(Collections.emptyMap()).id);
 
         manifest.removeCollection("album:1");
         assertFalse(manifest.hasWaiting());
-        assertNull(manifest.nextWaiting());
+        assertNull(manifest.nextWaiting(Collections.emptyMap()));
     }
 
     @Test
@@ -251,13 +266,13 @@ public class DownloadManifestTest {
         manifest.arrived(2, s2.url, 2000L);
         manifest.failed(3, s3.url, DownloadManifest.Failure.SERVER);
         assertFalse(manifest.hasWaiting());
-        assertNull(manifest.nextWaiting());
+        assertNull(manifest.nextWaiting(Collections.emptyMap()));
 
         // Re-keeping: song 1 stays READY, song 2 changes extension -> WAITING, song 3 resets from FAILED -> WAITING.
         DownloadManifest.Song s2NewExt = song(2, "m4a");
         manifest.keep(collection("album:1", 1, 2, 3), Arrays.asList(s1, s2NewExt, s3), false);
         assertTrue(manifest.hasWaiting());
-        assertEquals(2, manifest.nextWaiting().id);
+        assertEquals(2, manifest.nextWaiting(Collections.emptyMap()).id);
 
         // Changing URL on a READY song resets it to WAITING and puts it first in queue.
         DownloadManifest.Song s1NewUrl = new DownloadManifest.Song(
@@ -271,7 +286,7 @@ public class DownloadManifestTest {
             "flac"
         );
         manifest.keep(collection("album:1", 1, 2, 3), Arrays.asList(s1NewUrl, s2NewExt, s3), false);
-        assertEquals(1, manifest.nextWaiting().id);
+        assertEquals(1, manifest.nextWaiting(Collections.emptyMap()).id);
 
         // Fail all, then askAgain() for song 3 with a new source -> becomes WAITING.
         manifest.failAllWaiting(DownloadManifest.Failure.NETWORK);
@@ -279,13 +294,13 @@ public class DownloadManifestTest {
         String transcoded = s3.url + "?format=aac";
         manifest.askAgain(Collections.singletonList(song(3, "m4a").from(transcoded)));
         assertTrue(manifest.hasWaiting());
-        assertEquals(3, manifest.nextWaiting().id);
-        assertEquals(transcoded, manifest.nextWaiting().address());
+        assertEquals(3, manifest.nextWaiting(Collections.emptyMap()).id);
+        assertEquals(transcoded, manifest.nextWaiting(Collections.emptyMap()).address());
 
         // Round-trip via JSON keeps waitingSongIds accurate.
         DownloadManifest restored = DownloadManifest.fromJson(manifest.toJson());
         assertTrue(restored.hasWaiting());
-        assertEquals(3, restored.nextWaiting().id);
-        assertEquals(transcoded, restored.nextWaiting().address());
+        assertEquals(3, restored.nextWaiting(Collections.emptyMap()).id);
+        assertEquals(transcoded, restored.nextWaiting(Collections.emptyMap()).address());
     }
 }
